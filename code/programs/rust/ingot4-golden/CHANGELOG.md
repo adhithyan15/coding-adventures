@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+### Added: three-way lock-step (issue #20807, plan item 8)
+
+- `check` and `gen` now run **three** models in lock step on every corpus program: the behavioural
+  `intel4004-simulator`, the gate-level `intel4004-gatelevel` and the Ingot-4 netlist (`TopCpu` on the
+  HNL simulator, through `ingot4_oracles::NetlistOracle`), the netlist at PC width 8 and at 12.
+  Agreement is required at every instruction (the PF46 section 10.1 tuple, stack renumbered), at the
+  final PC, with the PF46 section 10.3 final state, and the two widths must agree with each other.
+- The netlist must report no PF46d section 10.2 undefined behaviour (out-of-subset opcode, wrapped PC,
+  truncated jump target): `GoldenError::Undefined`.  A netlist that cannot be built is
+  `GoldenError::Netlist`.  An image over 256 bytes does not fit W = 8 and is refused at load
+  (`GoldenError::Lockstep`), never truncated.
+- `pipeline::run_both` is now `pipeline::run_all`; `NETLIST_WIDTHS` is exported.  The expectation
+  files record nothing new (`gen` output is byte-identical): the models agree, so they hold one state.
+- Hostile-input handling, fail-closed behaviour, `printable` and the panic hook are unchanged.
+
 ### Fixed (round-2 security review, LOW only)
 
 - Compile and assembler messages echo hostile source; they now go through `printable`, a

@@ -196,3 +196,16 @@ fn a_looping_wrap_keeps_a_bounded_event_list() {
         }
     )));
 }
+
+#[test]
+fn a_jump_at_the_end_of_the_address_space_is_not_a_wrap() {
+    // JUN 5 sits in the last two bytes (254, 255): the sequential next address is 256,
+    // but the jump leaves, so the PC does not fall through the end.
+    let mut rom = vec![0u8; 256];
+    rom[254..256].copy_from_slice(&[0x40, 0x05]);
+    rom[5] = 0x01;
+    rom[0..2].copy_from_slice(&[0x40, 0xFE]); // JUN 254 first
+    let (verdict, net) = two_way(8, &rom, 20);
+    assert!(matches!(verdict.unwrap(), Verdict::Agree(_)));
+    assert!(net.undefined().is_empty(), "{:?}", net.undefined());
+}

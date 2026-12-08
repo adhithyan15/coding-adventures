@@ -1,0 +1,9 @@
+cargo fmt --package ingot4-oracles -- --check
+cargo clippy --locked -p ingot4-oracles --all-targets -- -D warnings
+set RUSTDOCFLAGS=-D warnings&& cargo doc --locked -p ingot4-oracles --no-deps
+cargo test --locked -q -p ingot4-oracles --lib --test oracle --test units --test hostile
+cargo test --locked --release -q -p ingot4-oracles --test threeway --test mutation -- --include-ignored
+cargo test --locked --release -q -p ingot4-oracles --test hostile
+cargo run --locked -q -p coding_adventures_ca_capability_analyzer -- --dir .
+cargo run --locked -q -p coding_adventures_ca_capability_analyzer -- --dir . --check-module
+cargo run --locked -q -p coding_adventures_ca_capability_analyzer -- --dir . --verify-cert effect_certificate.json

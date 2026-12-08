@@ -111,7 +111,9 @@ fn random_item(
     calls: &[usize],
     underflow: bool,
 ) -> Item {
-    let forward = block_len - 1 - at; // how many later items exist
+    // How many later items exist: at least 1, because `at` is never the block's last item
+    // (the `HLT` or `BBL`), so a forward jump always has a target.
+    let forward = block_len - 1 - at;
     match rng.below(20) {
         0 => Item::One(0x80 | rng.nibble()),     // ADD
         1 => Item::One(0x90 | rng.nibble()),     // SUB
@@ -121,8 +123,8 @@ fn random_item(
         6 => Item::Fim(0x20 | ((rng.below(8) as u8) << 1), rng.below(256) as u8),
         7..=11 => Item::One(ACC_GROUP[rng.below(ACC_GROUP.len())]),
         12 => Item::One(0x00), // NOP
-        13 | 14 if forward > 0 => Item::Jcn(rng.nibble(), at + 1 + rng.below(forward)),
-        15 if forward > 0 => Item::Jun(at + 1 + rng.below(forward)),
+        13 | 14 => Item::Jcn(rng.nibble(), at + 1 + rng.below(forward)),
+        15 => Item::Jun(at + 1 + rng.below(forward)),
         16 | 17 if !calls.is_empty() => Item::Jms(calls[rng.below(calls.len())]),
         18 if underflow => Item::One(0xC0 | rng.nibble()), // BBL on whatever the stack holds
         _ => Item::One(0xA0 | rng.nibble()),

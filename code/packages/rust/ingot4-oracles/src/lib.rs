@@ -14,7 +14,7 @@
 //! | module | what it holds |
 //! |---|---|
 //! | [`netlist_oracle`] | [`NetlistOracle`]: the adapter, the boundary rule, the stack renumbering, [`Undefined`] |
-//! | [`mutants`] | the single-cell [`Fault`](mutants::Fault) plan and how a fault edits a cell |
+//! | [`mutants`] | the single-cell [`Fault`] plan and how a fault edits a cell |
 //! | [`opcodes`] | the 21-opcode table (mnemonic and length), independent of the simulators |
 //!
 //! ## Why it lives in its own crate

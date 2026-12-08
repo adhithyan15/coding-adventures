@@ -188,44 +188,51 @@ fn a_dropped_reset_is_caught_because_the_netlist_is_warmed_up_first() {
         panic!("a flop that ignores reset must be seen");
     };
     assert_eq!(d.step, 0, "caught at power-on, before any instruction");
-    assert_eq!(
-        d.fields[0].field.starts_with('a') || d.fields[0].field == "carry",
-        true
-    );
+    assert!(d.fields[0].field.starts_with('a') || d.fields[0].field == "carry");
 }
 
+/// Every mutant, on a tiny ROM: collect the first thing the netlist oracle complains
+/// about.  The point is that each kind of complaint the adapter can make (a wrong clock
+/// count, no boundary, a pin that disagrees with its flop, a halted machine that moved)
+/// is *reachable* by some single-cell fault, so none of those checks is dead code.
 #[test]
-fn every_error_kind_the_adapter_can_raise_is_reachable_by_a_decoder_mutant() {
-    // Sample the mutants of the decoder and glue (every 7th) on a tiny ROM and
-    // collect what the netlist oracle says.
+#[ignore = "builds ~2 400 simulators: run with --release --include-ignored"]
+fn every_error_kind_the_adapter_can_raise_is_reachable_by_a_mutant() {
     let mut net = NetlistOracle::new(8).unwrap();
-    let mut kinds = std::collections::BTreeSet::new();
-    let rom = [0x50, 0x04, 0xD3, 0x00, 0x00, 0x01];
-    let candidates: Vec<usize> = (0..net.mutation_count())
-        .filter(|&i| net.mutation(i).unwrap().name.starts_with("u_dec"))
-        .step_by(7)
-        .collect();
-    assert!(candidates.len() > 20);
-    for i in candidates {
+    let mut kinds = std::collections::BTreeMap::new();
+    let rom = [0x50, 0x04, 0xD3, 0x00, 0x01];
+    for i in 0..net.mutation_count() {
         net.set_mutation(Some(i)).unwrap();
         net.reset();
         net.load(&rom).unwrap();
         for _ in 0..8 {
-            match net.step() {
-                Ok(_) => {}
-                Err(e) => {
-                    let kind = ["clock(s)", "no instruction boundary", "pin ", "halted"]
-                        .into_iter()
-                        .find(|k| e.0.contains(k))
-                        .unwrap_or("other");
-                    kinds.insert(kind);
-                    break;
-                }
+            if let Err(e) = net.step() {
+                let kind = [
+                    "clock(s)",
+                    "no instruction boundary",
+                    "pin ",
+                    "halted netlist changed state",
+                    "is halted",
+                ]
+                .into_iter()
+                .find(|k| e.0.contains(k))
+                .unwrap_or("other");
+                kinds
+                    .entry(kind)
+                    .or_insert_with(|| net.mutation_label(i).unwrap());
+                break;
             }
         }
     }
-    println!("error kinds seen: {kinds:?}");
-    assert!(kinds.contains("clock(s)"), "{kinds:?}");
+    println!("first mutant per error kind: {kinds:#?}");
+    for k in [
+        "clock(s)",
+        "no instruction boundary",
+        "pin ",
+        "halted netlist changed state",
+    ] {
+        assert!(kinds.contains_key(k), "no mutant provokes {k:?}: {kinds:?}");
+    }
 }
 
 /// A spread sample (every 25th mutant) of the whole plan, through the real sweep.
@@ -306,4 +313,31 @@ fn full_sweep_of_the_whole_corpus_at_both_widths() {
         );
         assert!(killed * 100 >= total * 78, "W={w}: {killed}/{total}");
     }
+}
+
+/// The page-crossing carry of the program counter: no program that stays inside one
+/// 256-byte page ever carries out of PC bit 7, so the incrementer's high carry terms
+/// survive both the corpus and the random programs.  A NOP sled that runs from page 0
+/// across the 0x800 boundary sets every lower PC bit and kills them.
+#[test]
+fn a_nop_sled_across_a_page_kills_the_pc_high_carry_mutants() {
+    let mut rom = vec![0u8; 0x802];
+    rom[0x801] = 0x01; // HLT
+    let mut net = NetlistOracle::new(12).unwrap();
+    let carries: Vec<usize> = (0..net.mutation_count())
+        .filter(|&i| {
+            let m = net.mutation(i).unwrap();
+            m.name.starts_with("u_pc_u_and2_") && matches!(m.fault, Fault::Stuck(false))
+        })
+        .collect();
+    assert!(carries.len() >= 4);
+    let mut sim = SimulatorOracle::new();
+    let mut killed = 0;
+    for i in carries {
+        net.set_mutation(Some(i)).unwrap();
+        let v = run_lockstep(&mut [&mut sim as &mut dyn Oracle, &mut net], &rom, 3_000).unwrap();
+        killed += usize::from(matches!(v, Verdict::Diverged(_)));
+    }
+    assert!(killed >= 4, "{killed} carry mutants killed by the sled");
+    net.set_mutation(None).unwrap();
 }

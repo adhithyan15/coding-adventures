@@ -11,14 +11,17 @@ code/specs/data/ingot4/golden/
 ```
 
 ```sh
-cargo run -- gen     # compile, run both oracles, write .hex and .expect.json
-cargo run -- check   # recompile; fail on any byte of drift; lock-step both oracles; compare with the PF46 table
+cargo run -- gen     # compile, run the three models in lock step, write .hex and .expect.json
+cargo run -- check   # recompile; fail on any byte of drift; lock-step the three models; compare with the PF46 table
 # both accept  --dir DIR  (trusted operator input: a path containing `..` is refused as a typo guard,
 # but that does not confine writes; an absolute path or a symlinked directory is accepted as given)
 ```
 
-`check` is what BUILD runs.  Each program runs through `cpu-lockstep` on
-`intel4004-simulator` and `intel4004-gatelevel` with one shared step bound (10,000), and the
+`check` is what BUILD runs.  Each program runs through `cpu-lockstep` on **three** models:
+`intel4004-simulator`, `intel4004-gatelevel` and the Ingot-4 netlist (`ingot4-oracles`, the HNL
+simulation of `ingot4-netlist::build_top`), the netlist at W = 8 and again at W = 12, with one shared
+step bound (10,000).  They must agree after every instruction, on the final PC, and the netlist must
+report no undefined behaviour (PF46d section 10.2).  The
 final state is compared with the table in `src/corpus.rs`: the recorded expectation from PF46
 section 10.3 (measured 2026-12-07 on `intel4004-simulator`, which is oracle 1; it guards against
 drift, it is not independent evidence of correctness).  U1 has no row in PF46, so its numbers were
@@ -36,7 +39,7 @@ measured here on the same oracles.
 | G7 | 37 | 180 | R1=1 R2=13 R3=5 R4=7 R5=7 |
 | U1 | 15 | 15 | R2=9 R3=2 R4=1 R5=1 |
 
-Both oracles agree on all nine; the test `the_pf46_10_3_hex_images_match_the_generated_corpus`
+All three models agree on all nine, at both widths; the test `the_pf46_10_3_hex_images_match_the_generated_corpus`
 reads the flat hex images of G1-G7 straight out of `code/specs/PF46-ingot-4-cpu.md` section 10.3
 and requires the compiler's bytes to equal them.
 
@@ -75,7 +78,7 @@ programs-wide workspace); `cpu-lockstep` is a member of the packages workspace.
 | G2 hostile tests | met: `tests/hostile_check.rs` (malformed hex and JSON, hostile Nib and assembler sources), `tests/hostile_names.rs` (`..`, separators, symlinks, hard links, FIFOs, oversize, partial-rename) |
 | G-sec weakness matrix | pending (see below; no row is "proved") |
 | G3 integration | met: `tests/integration_gen_check.rs` (gen idempotent against committed files; real binary gen/check) |
-| G4 lock-step | met: both oracles agree on every program |
+| G4 lock-step | met: simulator, gate-level and netlist (W=8, W=12) agree on every program, every instruction |
 | G5-G7 | pending / not applicable |
 | `forbid(unsafe_code)`, narrow `required_capabilities.json` (fs read/list/write under the golden directory, env args, stdout), analyzer `--dir .` | met |
 | clippy `--all-targets -D warnings`, rustfmt | met |

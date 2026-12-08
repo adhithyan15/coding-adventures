@@ -71,10 +71,10 @@
 //! unchecked, every loop is bounded (`retire` runs at most two clocks) and no
 //! path panics.
 
-use crate::mutants::{apply, plan, Mutation};
+use crate::mutants::{apply, plan, Fault, Mutation};
 use crate::opcodes::{decode, Decoded};
 use cpu_lockstep::{ArchState, GateMutable, Oracle, OracleError, Retired};
-use gate_netlist_format::Netlist;
+use gate_netlist_format::{Instance, Netlist};
 use ingot4_netlist::{build_top, CpuState, TopCpu, TopError};
 
 /// Most [`Undefined`] events kept per run (a program that wraps in a loop would
@@ -340,47 +340,51 @@ impl NetlistOracle {
         Ok(())
     }
 
-    /// Replace the simulator by one built from the netlist with `cell` edited.
+    /// A simulator built from the netlist with mutant `index` applied.
+    ///
+    /// The edit is made to the one instance in place, the simulator is built, and the
+    /// instance is put back before anything else happens, so `flat` is healthy again
+    /// whatever the outcome.
     fn build_mutant(&mut self, index: usize) -> Result<TopCpu, OracleError> {
-        let m = self
-            .plan
-            .get(index)
-            .ok_or_else(|| {
-                OracleError::new(format!(
-                    "mutation {index} out of range (0..{})",
-                    self.plan.len()
-                ))
-            })?
-            .clone();
-        let top = self.flat.top.clone();
-        let inst = self
-            .flat
-            .modules
-            .get_mut(&top)
-            .and_then(|module| module.instances.get_mut(m.cell))
-            .ok_or_else(|| OracleError::new("mutation plan does not match the netlist"))?;
-        let original = inst.clone();
-        let applied = apply(inst, m.fault);
-        let built = if applied {
-            Some(warmed_up(&self.flat))
-        } else {
-            None
-        };
-        // Revert before anything else, so `flat` is healthy again whatever happened.
-        if let Some(inst) = self
-            .flat
-            .modules
-            .get_mut(&top)
-            .and_then(|module| module.instances.get_mut(m.cell))
-        {
-            *inst = original;
-        }
-        built.unwrap_or_else(|| {
-            Err(OracleError::new(format!(
-                "mutation {index} does not apply to its cell"
-            )))
-        })
+        let m = self.plan.get(index).cloned().ok_or_else(|| {
+            OracleError::new(format!(
+                "mutation {index} out of range (0..{})",
+                self.plan.len()
+            ))
+        })?;
+        let original = edit(&mut self.flat, m.cell, m.fault)?;
+        let built = warmed_up(&self.flat);
+        restore(&mut self.flat, m.cell, original);
+        built
     }
+}
+
+/// The instance `cell` of the top module, mutably.
+fn instance_mut(flat: &mut Netlist, cell: usize) -> Option<&mut Instance> {
+    let top = flat.top.clone();
+    flat.modules
+        .get_mut(&top)
+        .and_then(|module| module.instances.get_mut(cell))
+}
+
+/// Apply `fault` to instance `cell`; return the original instance for [`restore`].
+fn edit(flat: &mut Netlist, cell: usize, fault: Fault) -> Result<Instance, OracleError> {
+    let inst = instance_mut(flat, cell)
+        .ok_or_else(|| OracleError::new("mutation plan does not match the netlist"))?;
+    let original = inst.clone();
+    if apply(inst, fault) {
+        Ok(original)
+    } else {
+        *inst = original;
+        Err(OracleError::new(format!(
+            "{fault:?} does not apply to its cell"
+        )))
+    }
+}
+
+/// Put `original` back in slot `cell` (it was just read from there, so it exists).
+fn restore(flat: &mut Netlist, cell: usize, original: Instance) {
+    let _ = instance_mut(flat, cell).map(|slot| *slot = original);
 }
 
 /// A simulator for `flat`, warmed up (see the module docs).
@@ -493,5 +497,56 @@ impl GateMutable for NetlistOracle {
 
     fn active_mutation(&self) -> Option<usize> {
         self.active
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_plan_entry_that_does_not_fit_its_cell_is_an_error_and_changes_nothing() {
+        let mut n = NetlistOracle::new(8).unwrap();
+        let (cell, name) = {
+            let m = n.mutation(0).unwrap();
+            (m.cell, m.name.clone())
+        };
+        // A reset-drop on a cell that has no reset pin does not apply.
+        n.plan.push(Mutation {
+            cell,
+            name: name.clone(),
+            kind: "X".into(),
+            fault: Fault::DropReset,
+        });
+        let last = n.plan.len() - 1;
+        let e = n.set_mutation(Some(last)).unwrap_err();
+        assert!(e.0.contains("does not apply"), "{e}");
+        assert_eq!(n.active_mutation(), None);
+        // A plan entry pointing past the netlist is refused too.
+        n.plan.push(Mutation {
+            cell: usize::MAX,
+            name,
+            kind: "X".into(),
+            fault: Fault::Stuck(true),
+        });
+        let last = n.plan.len() - 1;
+        let e = n.set_mutation(Some(last)).unwrap_err();
+        assert!(e.0.contains("does not match"), "{e}");
+        // The shared netlist is still healthy and usable.
+        n.set_mutation(Some(0)).unwrap();
+        n.set_mutation(None).unwrap();
+    }
+
+    #[test]
+    fn the_scrambling_program_dirties_what_it_claims_to() {
+        let mut cpu = TopCpu::build(8).unwrap();
+        cpu.run(&WARM_UP, WARM_UP_CLOCKS).unwrap();
+        let s = cpu.state();
+        assert_eq!(
+            (s.halted, s.carry, s.acc, s.regs),
+            (true, true, 15, [15; 16])
+        );
+        assert_eq!(s.stack_ptr, 1);
+        assert_eq!(s.stack.iter().filter(|&&e| e == 0).count(), 0);
     }
 }

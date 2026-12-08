@@ -21,17 +21,27 @@
 use cpu_lockstep::adapters::SimulatorOracle;
 use cpu_lockstep::{mutation_sweep, run_lockstep, GateMutable, Oracle, Verdict};
 use gate_netlist_format::{Direction, Netlist};
-use ingot4_oracles::stimulus::random_program;
+use ingot4_oracles::stimulus::random_program_in_page;
 use ingot4_oracles::NetlistOracle;
 use std::collections::{HashMap, HashSet};
 use std::time::Instant;
 
 const ALL: [&str; 9] = ["G1", "G2", "G3", "G4", "G5", "G5e", "G6", "G7", "U1"];
 
+/// The code page for seed `seed`: page 0 at W = 8, any of 16 at W = 12.
+fn page(seed: u64, width: usize) -> usize {
+    if width >= 12 {
+        (seed % 16) as usize
+    } else {
+        0
+    }
+}
+
 /// A golden program by id, or `randN`: the seeded random program `N` (60 instructions).
-fn image(name: &str) -> Vec<u8> {
+fn image(name: &str, width: usize) -> Vec<u8> {
     if let Some(seed) = name.strip_prefix("rand") {
-        return random_program(seed.parse().expect("seed"), 60);
+        let seed: u64 = seed.parse().expect("seed");
+        return random_program_in_page(seed, 60, page(seed, width));
     }
     let path = format!(
         "{}/../../../specs/data/ingot4/golden/{name}.expect.json",
@@ -131,8 +141,13 @@ fn main() {
     for name in &programs {
         let start = Instant::now();
         let mut sim = SimulatorOracle::new();
-        let outcomes = mutation_sweep(&mut sim as &mut dyn Oracle, &mut net, &image(name), 400)
-            .expect("sweep");
+        let outcomes = mutation_sweep(
+            &mut sim as &mut dyn Oracle,
+            &mut net,
+            &image(name, width),
+            400,
+        )
+        .expect("sweep");
         let kills = outcomes.iter().filter(|o| o.killed()).count();
         println!(
             "  {name:<4} killed {kills:>4} of {total} ({:.1}%) in {:.1?}",
@@ -151,7 +166,9 @@ fn main() {
     // Survivors of the sweeps meet `extra` more random programs, each mutant built once.
     let mut extra_kills: Vec<Option<u64>> = vec![None; total];
     if extra > 0 {
-        let rom: Vec<Vec<u8>> = (0..extra).map(|k| random_program(1000 + k, 60)).collect();
+        let rom: Vec<Vec<u8>> = (0..extra)
+            .map(|k| random_program_in_page(1000 + k, 60, page(1000 + k, width)))
+            .collect();
         let mut sim = SimulatorOracle::new();
         let start = Instant::now();
         for i in (0..total).filter(|&i| killed_by[i].is_empty()) {
