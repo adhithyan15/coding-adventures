@@ -32329,3 +32329,200 @@ fn posix_exit_status_folds_only_negative_bytes() {
     let expect_neg3 = if cfg!(windows) { 253 } else { -3 };
     assert_eq!(posix_exit_status(Some(-3)), Some(expect_neg3));
 }
+
+/// Execute an already compiled IIR module on Erlang, optionally retaining the
+/// exact BEAM bytes and process result in a caller-owned evidence directory.
+fn run_beam_iir(
+    module: &interpreter_ir::IIRModule,
+    module_name: &str,
+    catch_traps: bool,
+    capture_dir: Option<&std::path::Path>,
+) -> Result<std::process::Output, String> {
+    if !erl_ok() {
+        return Err("Erlang/OTP is unavailable".into());
+    }
+    let bytes = lang_aot::compile_iir_to_beam(module.clone(), module_name)
+        .map_err(|error| format!("BEAM lowering failed: {error:?}"))?;
+    let temporary = if capture_dir.is_none() {
+        Some(tempfile::tempdir().map_err(|error| format!("create BEAM temp dir: {error}"))?)
+    } else {
+        None
+    };
+    let dir = capture_dir.unwrap_or_else(|| temporary.as_ref().expect("temporary BEAM dir").path());
+    std::fs::create_dir_all(dir).map_err(|error| format!("create BEAM workdir: {error}"))?;
+    std::fs::write(dir.join(format!("{module_name}.beam")), &bytes)
+        .map_err(|error| format!("write BEAM module: {error}"))?;
+    let eval = if catch_traps {
+        format!(
+            "try {module_name}:main() of R -> io:format(\"<<R>>~w<</R>>~n\",[R]) catch error:K -> io:format(\"<<T>>~w<</T>>~n\",[K]) end, halt(0)."
+        )
+    } else {
+        format!("io:format(\"<<R>>~w<</R>>~n\",[{module_name}:main()]),halt(0).")
+    };
+    let mut command = Command::new("erl");
+    command
+        .current_dir(dir)
+        .args(["-noshell", "-pa"])
+        .arg(dir)
+        .arg("-eval")
+        .arg(eval);
+    let output = output_with_stdin(command, &[])
+        .ok_or_else(|| "could not spawn or collect Erlang process".to_string())?;
+    if capture_dir.is_some() {
+        std::fs::write(dir.join("process.stdout"), &output.stdout)
+            .map_err(|error| format!("retain Erlang stdout: {error}"))?;
+        std::fs::write(dir.join("process.stderr"), &output.stderr)
+            .map_err(|error| format!("retain Erlang stderr: {error}"))?;
+        #[cfg(unix)]
+        let signal = {
+            use std::os::unix::process::ExitStatusExt;
+            output.status.signal()
+        };
+        #[cfg(not(unix))]
+        let signal: Option<i32> = None;
+        let details = format!("code={:?}\nsignal={signal:?}\n", output.status.code());
+        std::fs::write(dir.join("process.status.details"), details)
+            .map_err(|error| format!("retain Erlang status: {error}"))?;
+    }
+    Ok(output)
+}
+
+/// LANG100 executes canonical source IIR on real Erlang, requiring a typed
+/// zero-divisor trap while preserving signed nonzero remainder values.
+#[test]
+#[ignore = "LANG100 BEAM remainder-zero typed-trap regression; requires Erlang/OTP"]
+fn twig_beam_remainder_zero_raises_exact_divzero_trap() {
+    use interpreter_ir::{instr::Operand, IIRFunction, IIRInstr, IIRModule};
+
+    let artifact_root = std::path::PathBuf::from(
+        std::env::var_os("LANG100_ARTIFACT_DIR")
+            .expect("LANG100_ARTIFACT_DIR must name a new empty directory"),
+    );
+    std::fs::create_dir_all(&artifact_root).expect("create LANG100 artifact directory");
+    assert!(
+        std::fs::read_dir(&artifact_root)
+            .expect("read LANG100 artifact directory")
+            .next()
+            .is_none(),
+        "LANG100 artifact directory must be empty to prevent overwriting evidence"
+    );
+    assert!(erl_ok(), "LANG100 requires the real Erlang runtime");
+
+    let cases: [(&str, &str, Option<i32>); 4] = [
+        ("literal-zero", "(remainder -17 0)", None),
+        ("dynamic-zero", "(define (f x y) (remainder x y)) (f -17 0)", None),
+        (
+            "negative-result-control",
+            "(define (f x y) (remainder x y)) (let ((r (f -17 5))) (if (= r -2) (if (= r -1) 99 42) 99))",
+            Some(-2),
+        ),
+        (
+            "negative-divisor-control",
+            "(define (f x y) (remainder x y)) (let ((r (f 17 -5))) (if (= r 2) (if (= r 3) 99 42) 99))",
+            Some(2),
+        ),
+    ];
+
+    for (name, source, expected_remainder) in cases {
+        let canonical = lang_aot::compile_source_to_iir(Language::Twig, source, "main")
+            .unwrap_or_else(|error| panic!("LANG100 {name}: compile ordinary Twig source once: {error:?}"));
+        assert_eq!(canonical.validate(), Vec::<String>::new(), "LANG100 {name}: canonical IIR validates");
+        assert!(
+            canonical.functions.iter().flat_map(|function| &function.instructions).any(|instruction| {
+                instruction.op == "call_builtin"
+                    && instruction.srcs.first().and_then(Operand::as_var) == Some("remainder")
+            }),
+            "LANG100 {name}: source must retain the intended remainder operation"
+        );
+        let canonical_bytes = interpreter_ir::serialise::serialise(&canonical);
+        let case_dir = artifact_root.join(name);
+        std::fs::create_dir(&case_dir).expect("create LANG100 case artifact directory");
+        std::fs::write(case_dir.join("source.twig"), source.as_bytes()).expect("retain LANG100 source");
+        std::fs::write(case_dir.join("canonical.iir"), &canonical_bytes).expect("retain LANG100 canonical IIR");
+        std::fs::write(case_dir.join("canonical.debug.txt"), format!("{canonical:#?}\n"))
+            .expect("retain LANG100 canonical IIR debug view");
+
+        let module_name = "lang100";
+        let output = run_beam_iir(&canonical, module_name, expected_remainder.is_none(), Some(&case_dir))
+            .unwrap_or_else(|error| panic!("LANG100 {name}: execute canonical IIR: {error}"));
+        #[cfg(unix)]
+        let signal = {
+            use std::os::unix::process::ExitStatusExt;
+            output.status.signal()
+        };
+        #[cfg(not(unix))]
+        let signal: Option<i32> = None;
+        let details = format!("code={:?}\nsignal={signal:?}\n", output.status.code());
+        let raw = String::from_utf8_lossy(&output.stdout);
+
+        assert!(output.status.success(), "LANG100 {name}: Erlang wrapper exits normally: {details} {raw:?}");
+        assert_eq!(signal, None, "LANG100 {name}: Erlang did not signal");
+        assert_eq!(output.status.code(), Some(0), "LANG100 {name}: Erlang wrapper status");
+        assert!(output.stderr.is_empty(), "LANG100 {name}: unexpected Erlang stderr: {:?}", String::from_utf8_lossy(&output.stderr));
+        match expected_remainder {
+            None => {
+                let (before, rest) = raw.split_once("<<T>>")
+                    .unwrap_or_else(|| panic!("LANG100 {name}: expected trap marker, got {raw:?}"));
+                let (kind, _) = rest.split_once("<</T>>")
+                    .unwrap_or_else(|| panic!("LANG100 {name}: unterminated trap marker, got {raw:?}"));
+                assert!(before.trim().is_empty(), "LANG100 {name}: no output before trap: {before:?}");
+                assert_eq!(kind.trim().trim_matches('\''), "Trap.DivZero", "LANG100 {name}: exact typed trap");
+            }
+            Some(_) => {
+                let (before, rest) = raw.split_once("<<R>>")
+                    .unwrap_or_else(|| panic!("LANG100 {name}: expected result marker, got {raw:?}"));
+                let (value, _) = rest.split_once("<</R>>")
+                    .unwrap_or_else(|| panic!("LANG100 {name}: unterminated result marker, got {raw:?}"));
+                assert!(before.trim().is_empty(), "LANG100 {name}: no stdout before result: {before:?}");
+                assert_eq!(value.trim().parse::<i32>().ok(), Some(42), "LANG100 {name}: signed result oracle");
+            }
+        }
+    }
+
+    // BEAM's generic `rem/2` error for a non-integer operand is preserved.
+    // The operands are valid IIR registers with different numeric hints; only
+    // their runtime values choose the BIF's existing `badarith` path.
+    for (name, float_first) in [("noninteger-left", true), ("noninteger-right", false)] {
+        let mut function = IIRFunction::new("main", vec![], "i64", vec![]);
+        let (left, right) = if float_first {
+            function.instructions.extend([
+                IIRInstr::new("const", Some("left".into()), vec![Operand::Float(1.5)], "f64"),
+                IIRInstr::new("const", Some("right".into()), vec![Operand::Int(0)], "i64"),
+            ]);
+            ("left", "right")
+        } else {
+            function.instructions.extend([
+                IIRInstr::new("const", Some("left".into()), vec![Operand::Int(7)], "i64"),
+                IIRInstr::new("const", Some("right".into()), vec![Operand::Float(0.0)], "f64"),
+            ]);
+            ("left", "right")
+        };
+        function.instructions.extend([
+            IIRInstr::new("mod", Some("result".into()), vec![Operand::Var(left.into()), Operand::Var(right.into())], "i64"),
+            IIRInstr::new("ret", None, vec![Operand::Var("result".into())], "i64"),
+        ]);
+        let mut module = IIRModule::new("lang100", "twig");
+        module.entry_point = Some("main".into());
+        module.add_or_replace(function);
+        assert_eq!(module.validate(), Vec::<String>::new(), "LANG100 {name}: direct mixed-kind IIR validates");
+        let canonical_bytes = interpreter_ir::serialise::serialise(&module);
+        let case_dir = artifact_root.join(name);
+        std::fs::create_dir(&case_dir).expect("create LANG100 noninteger case directory");
+        std::fs::write(case_dir.join("canonical.iir"), &canonical_bytes)
+            .expect("retain LANG100 mixed-kind canonical IIR");
+        std::fs::write(case_dir.join("canonical.debug.txt"), format!("{module:#?}\n"))
+            .expect("retain LANG100 mixed-kind IIR debug view");
+        let output = run_beam_iir(&module, "lang100", true, Some(&case_dir))
+            .unwrap_or_else(|error| panic!("LANG100 {name}: execute mixed-kind IIR: {error}"));
+        let raw = String::from_utf8_lossy(&output.stdout);
+        assert!(output.status.success(), "LANG100 {name}: caught badarith exits normally: {raw:?}");
+        assert_eq!(output.status.code(), Some(0));
+        assert!(output.stderr.is_empty(), "LANG100 {name}: unexpected Erlang stderr: {:?}", String::from_utf8_lossy(&output.stderr));
+        let (before, rest) = raw.split_once("<<T>>")
+            .unwrap_or_else(|| panic!("LANG100 {name}: expected generic trap marker, got {raw:?}"));
+        let (kind, _) = rest.split_once("<</T>>")
+            .unwrap_or_else(|| panic!("LANG100 {name}: unterminated trap marker, got {raw:?}"));
+        assert!(before.trim().is_empty(), "LANG100 {name}: no output before generic error");
+        assert_eq!(kind.trim().trim_matches('\''), "badarith", "LANG100 {name}: non-integer behavior remains generic");
+    }
+}

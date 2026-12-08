@@ -136,6 +136,25 @@ func TestRecoverOrdersManifestBeforeSingleListing(t *testing.T) {
 	}
 }
 
+func TestDiscoverReturnsDetachedCatalogWithoutWALReads(t *testing.T) {
+	directory := testDirectory(t)
+	directory.entries = []fs.DirEntry{
+		listedEntry{name: "CURRENT"}, listedEntry{name: "MANIFEST-7"},
+		listedEntry{name: "000003.log"}, listedEntry{name: "notes.txt"},
+	}
+	got, err := Discover(directory, "leveldb.BytewiseComparator", testLimits().Manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Manifest.Pointer.Name != "MANIFEST-7" || len(got.Tables) != 0 || len(got.Logs) != 1 || got.Logs[0].Name != "000003.log" {
+		t.Fatalf("discovery=%+v", got)
+	}
+	wantPrefix := []string{"open:CURRENT", "open:MANIFEST-7", "list:."}
+	if !reflect.DeepEqual(directory.events, wantPrefix) {
+		t.Fatalf("events=%q, want exact discovery prefix %q", directory.events, wantPrefix)
+	}
+}
+
 func TestRecoverManifestRefusalStopsBeforeListing(t *testing.T) {
 	directory := testDirectory(t)
 	directory.MapFS["CURRENT"].Data = []byte("broken\n")
@@ -333,4 +352,132 @@ func FuzzDirectoryEntryBasename(f *testing.F) {
 			t.Fatalf("valid basename %q: Recover=(%+v,%v), listings=%d", name, got, err, directory.listingCalls)
 		}
 	})
+}
+
+func TestDiscoverWithFileNamesPreservesFullListingAndCatalog(t *testing.T) {
+	entries := []fs.DirEntry{
+		listedEntry{name: "notes.txt"},
+		listedEntry{name: "CURRENT"},
+		listedEntry{name: "000001.log"},
+		listedEntry{name: "MANIFEST-7"},
+		listedEntry{name: "000003.log"},
+		listedEntry{name: "000080.dbtmp"},
+		listedEntry{name: "000090.ldb"},
+		listedEntry{name: "notes.txt"},
+	}
+	wantNames := []string{"notes.txt", "CURRENT", "000001.log", "MANIFEST-7", "000003.log", "000080.dbtmp", "000090.ldb", "notes.txt"}
+
+	directory := testDirectory(t)
+	directory.entries = entries
+	got, names, err := DiscoverWithFileNames(directory, "leveldb.BytewiseComparator", testLimits().Manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(names, wantNames) {
+		t.Fatalf("names=%q, want listing order %q", names, wantNames)
+	}
+	if directory.listingCalls != 1 {
+		t.Fatalf("ReadDir calls=%d, want exactly one", directory.listingCalls)
+	}
+	if !reflect.DeepEqual(directory.events, []string{"open:CURRENT", "open:MANIFEST-7", "list:."}) {
+		t.Fatalf("events=%q, want manifest reads followed by one listing", directory.events)
+	}
+	if len(got.Logs) != 1 || got.Logs[0].Name != "000003.log" || len(got.Tables) != 0 {
+		t.Fatalf("selected catalog changed: %+v", got)
+	}
+
+	legacyDirectory := testDirectory(t)
+	legacyDirectory.entries = entries
+	legacy, err := Discover(legacyDirectory, "leveldb.BytewiseComparator", testLimits().Manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got, legacy) {
+		t.Fatalf("new API catalog=%+v, legacy catalog=%+v", got, legacy)
+	}
+	if legacyDirectory.listingCalls != 1 {
+		t.Fatalf("legacy ReadDir calls=%d, want exactly one", legacyDirectory.listingCalls)
+	}
+
+	// Mutating the returned slice cannot change the directory entries or a
+	// later call's independently detached name result.
+	names[0] = "changed"
+	againDirectory := testDirectory(t)
+	againDirectory.entries = entries
+	_, again, err := DiscoverWithFileNames(againDirectory, "leveldb.BytewiseComparator", testLimits().Manifest)
+	if err != nil || !reflect.DeepEqual(again, wantNames) {
+		t.Fatalf("second detached names=%q err=%v", again, err)
+	}
+}
+
+func TestDiscoverWithFileNamesRefusalReturnsNoNames(t *testing.T) {
+	listingErr := errors.New("listing device failure")
+	t.Run("raw listing error", func(t *testing.T) {
+		directory := testDirectory(t)
+		directory.listingErr = listingErr
+		got, names, err := DiscoverWithFileNames(directory, "leveldb.BytewiseComparator", testLimits().Manifest)
+		if err != listingErr || !reflect.DeepEqual(got, Discovery{}) || names != nil || directory.listingCalls != 1 {
+			t.Fatalf("DiscoverWithFileNames=(%+v,%q,%v), calls=%d", got, names, err, directory.listingCalls)
+		}
+	})
+	for _, name := range []string{"", ".", "..", "sub/file", "bad\x00name"} {
+		t.Run("invalid basename "+name, func(t *testing.T) {
+			directory := testDirectory(t)
+			directory.entries = []fs.DirEntry{listedEntry{name: "already-seen"}, listedEntry{name: name}}
+			got, names, err := DiscoverWithFileNames(directory, "leveldb.BytewiseComparator", testLimits().Manifest)
+			if err != ErrInvalidEntryBasename || !reflect.DeepEqual(got, Discovery{}) || names != nil || directory.listingCalls != 1 {
+				t.Fatalf("DiscoverWithFileNames=(%+v,%q,%v), calls=%d", got, names, err, directory.listingCalls)
+			}
+		})
+	}
+	t.Run("nil entry", func(t *testing.T) {
+		directory := testDirectory(t)
+		directory.entries = []fs.DirEntry{nil}
+		got, names, err := DiscoverWithFileNames(directory, "leveldb.BytewiseComparator", testLimits().Manifest)
+		if err != ErrNilDirectoryEntry || !reflect.DeepEqual(got, Discovery{}) || names != nil {
+			t.Fatalf("DiscoverWithFileNames=(%+v,%q,%v)", got, names, err)
+		}
+	})
+	t.Run("manifest refusal before list", func(t *testing.T) {
+		directory := testDirectory(t)
+		directory.MapFS["CURRENT"].Data = []byte("broken\\n")
+		got, names, err := DiscoverWithFileNames(directory, "leveldb.BytewiseComparator", testLimits().Manifest)
+		if err == nil || !reflect.DeepEqual(got, Discovery{}) || names != nil || directory.listingCalls != 0 {
+			t.Fatalf("DiscoverWithFileNames=(%+v,%q,%v), calls=%d", got, names, err, directory.listingCalls)
+		}
+	})
+}
+
+func TestDiscoverWithFileNamesCatalogRefusalReturnsNoNames(t *testing.T) {
+	smallest, err := storageleveldbinternalkey.Encode(storageleveldbinternalkey.Key{UserKey: []byte("a"), Sequence: 1, Kind: storageleveldbinternalkey.Value})
+	if err != nil {
+		t.Fatal(err)
+	}
+	largest, err := storageleveldbinternalkey.Encode(storageleveldbinternalkey.Key{UserKey: []byte("z"), Sequence: 1, Kind: storageleveldbinternalkey.Value})
+	if err != nil {
+		t.Fatal(err)
+	}
+	directory := testDirectoryWithEdit(t, storageleveldbversionedit.Edit{
+		Comparator:     storageleveldbversionedit.OptionalBytes{Present: true, Value: []byte("leveldb.BytewiseComparator")},
+		LogNumber:      storageleveldbversionedit.OptionalNumber{Present: true, Value: 3},
+		NextFileNumber: storageleveldbversionedit.OptionalNumber{Present: true, Value: 9},
+		LastSequence:   storageleveldbversionedit.OptionalNumber{Present: true, Value: 5},
+		NewFiles:       []storageleveldbversionedit.NewFile{{Level: 0, Number: 4, FileSize: 20, Smallest: smallest, Largest: largest}},
+	})
+	directory.entries = []fs.DirEntry{listedEntry{name: "000003.log"}, listedEntry{name: "foreign.txt"}}
+	got, names, err := DiscoverWithFileNames(directory, "leveldb.BytewiseComparator", testLimits().Manifest)
+	if err != storageleveldbtablecatalog.ErrMissingTable || !reflect.DeepEqual(got, Discovery{}) || names != nil || directory.listingCalls != 1 {
+		t.Fatalf("DiscoverWithFileNames=(%+v,%q,%v), calls=%d", got, names, err, directory.listingCalls)
+	}
+	if !reflect.DeepEqual(directory.events, []string{"open:CURRENT", "open:MANIFEST-7", "list:."}) {
+		t.Fatalf("events=%q, unexpected effects before catalog refusal", directory.events)
+	}
+}
+
+func TestDiscoverWithFileNamesRejectsNilDirectoryBeforeAccess(t *testing.T) {
+	var directory *observedFS
+	got, names, err := DiscoverWithFileNames(directory, "leveldb.BytewiseComparator", testLimits().Manifest)
+	if err != ErrNilDirectory || !reflect.DeepEqual(got, Discovery{}) || names != nil {
+		t.Fatalf("DiscoverWithFileNames=(%+v,%q,%v), want zero result and nil names", got, names, err)
+	}
 }

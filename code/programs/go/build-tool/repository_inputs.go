@@ -122,9 +122,32 @@ var (
 		"code/scripts/ct_compare_conformance.py",
 		"code/scripts/tfv.py",
 	}
-	ctCompareCorpusPaths          = []string{"code/specs/fixtures/ct-compare-v1/cases.json"}
-	boardVMProtocolVectorsPath    = "code/fixtures/board-vm/protocol/v1/frames.tsv"
-	boardVMProtocolReferencePath  = "code/fixtures/board-vm/protocol/v1/reference.py"
+	ctCompareCorpusPaths              = []string{"code/specs/fixtures/ct-compare-v1/cases.json"}
+	boardVMProtocolVectorsPath        = "code/fixtures/board-vm/protocol/v1/frames.tsv"
+	boardVMProtocolReferencePath      = "code/fixtures/board-vm/protocol/v1/reference.py"
+	boardVMBluetoothWriteControlPaths = []string{
+		".cargo/config.toml",
+		"code/packages/rust/.cargo/config.toml",
+		"code/packages/rust/Cargo.lock",
+		"code/packages/rust/Cargo.toml",
+		"code/packages/rust/board-vm-bluetooth/BUILD",
+		"code/scripts/board_vm_bluetooth_write_controls.py",
+		"code/scripts/tests/test_board_vm_bluetooth_write_controls.py",
+		"code/scripts/warrant_negctl.py",
+	}
+	// These refusal-only leaf paths are appended to the exported selector path
+	// list, but stay out of the rootless required hash list above. Kiln v1
+	// handles them as an absent empty-tree, present file, or directory tree.
+	boardVMBluetoothOptionalRefusalPaths = []string{
+		".cargo/config",
+		"code/packages/rust/.cargo/config",
+		"rust-toolchain",
+		"rust-toolchain.toml",
+	}
+	boardVMBluetoothWriteControlRoutePaths = append(
+		append([]string(nil), boardVMBluetoothWriteControlPaths...),
+		boardVMBluetoothOptionalRefusalPaths...,
+	)
 	javaBoardVMProtocolInputPaths = []string{
 		"code/specs/BVM12-java-board-vm-protocol-foundation.md",
 		"code/specs/BVM01-board-vm-protocol.md",
@@ -1046,6 +1069,12 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 		treePaths: boardVMProtocolEvidenceTreePaths,
 	},
 	{
+		name: "rust/board-vm-bluetooth", language: "rust",
+		inputs:  "the native macOS write-waiter mutation controller and shared bounded process supervisor",
+		matches: isBoardVMBluetoothWriteControlInput,
+		paths:   boardVMBluetoothWriteControlRoutePaths,
+	},
+	{
 		name:     "java/board-vm-protocol",
 		language: "java",
 		inputs:   "the Java BVM01 codec contract, shared v1 corpus, and independent Python reference",
@@ -1905,6 +1934,7 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 	warrantEvidenceRow("note-frequency"),
 	warrantEvidenceRow("pcm-audio"),
 	warrantEvidenceRow("sha1"),
+	warrantEvidenceRow("sha256"),
 	warrantEvidenceRow("wasm-leb128"),
 	warrantEvidenceRow("x25519"),
 	warrantEvidenceRow("zeroize"),
@@ -3408,6 +3438,20 @@ func isBoardVMProtocolVectorsInput(changed string) bool {
 	return changed == boardVMProtocolVectorsPath || changed == boardVMProtocolReferencePath
 }
 
+func isBoardVMBluetoothWriteControlInput(changed string) bool {
+	for _, input := range boardVMBluetoothWriteControlPaths {
+		if changed == input {
+			return true
+		}
+	}
+	for _, input := range boardVMBluetoothOptionalRefusalPaths {
+		if changed == input || strings.HasPrefix(changed, input+"/") {
+			return true
+		}
+	}
+	return false
+}
+
 func isBoardVMResponseExchangeInput(changed string) bool {
 	return changed == boardVMResponseExchangesPath
 }
@@ -3507,7 +3551,12 @@ func isGoRV32IBranchDepthInput(changed string) bool {
 
 // repositoryInputsForPackage returns exact repository-relative files that
 // package tests read and that must participate in the fallback cache key.
+// Absence-sensitive BLE refusal paths are intentionally excluded here because
+// their bytes are added by the root-aware BLE hash dispatcher only when present.
 func repositoryInputsForPackage(packageName string) []string {
+	if packageName == "rust/board-vm-bluetooth" {
+		return append([]string(nil), boardVMBluetoothWriteControlPaths...)
+	}
 	if packageName == "python/warrant-oracle" {
 		// Its bounded CRC checker runs Cargo from a temporary mirror, so it must
 		// pass this repository linker configuration explicitly with --config.

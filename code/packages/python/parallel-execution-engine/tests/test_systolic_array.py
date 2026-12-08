@@ -158,11 +158,12 @@ class TestSystolicArrayInput:
         # The input should be in the queue
 
     def test_feed_input_out_of_range(self) -> None:
-        import pytest
+        from _harness import raises
+
         array = SystolicArray(SystolicConfig(rows=2, cols=2), Clock())
-        with pytest.raises(IndexError):
+        with raises(IndexError):
             array.feed_input(2, 1.0)
-        with pytest.raises(IndexError):
+        with raises(IndexError):
             array.feed_input(-1, 1.0)
 
     def test_feed_input_vector(self) -> None:

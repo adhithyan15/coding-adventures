@@ -45,56 +45,83 @@ type Recovered struct {
 	LastSequence uint64
 }
 
+// Discovery is the detached catalog selected from one stable directory view.
+// It contains no open files and can be passed to a later WAL replay step.
+type Discovery struct {
+	Manifest storageleveldbheldversionrecovery.Recovered
+	Tables   []storageleveldbtablecatalog.Table
+	Logs     []storageleveldbwalcatalog.Log
+}
+
+// Discover recovers CURRENT and its manifest, performs exactly one root
+// listing, binds live tables, and selects the WAL basenames needed by the
+// manifest. It performs no WAL opens or data reads.
+func Discover(directory Directory, comparatorName string, limits storageleveldbheldversionrecovery.Limits) (Discovery, error) {
+	discovery, _, err := DiscoverWithFileNames(directory, comparatorName, limits)
+	return discovery, err
+}
+
+// DiscoverWithFileNames recovers CURRENT and its manifest, performs exactly
+// one root listing, binds live tables, and selects the WAL basenames needed by
+// the manifest. It performs no WAL opens or data reads. On success, names is a
+// detached copy of every admitted basename in directory listing order,
+// including names not selected by either catalog. On refusal, it returns zero
+// Discovery and a nil names slice.
+func DiscoverWithFileNames(directory Directory, comparatorName string, limits storageleveldbheldversionrecovery.Limits) (Discovery, []string, error) {
+	if absent(directory) {
+		return Discovery{}, nil, ErrNilDirectory
+	}
+	manifest, err := storageleveldbcurrentrecovery.Recover(directory, comparatorName, limits)
+	if err != nil {
+		return Discovery{}, nil, err
+	}
+	entries, err := directory.ReadDir(".")
+	if err != nil {
+		return Discovery{}, nil, err
+	}
+	names := make([]string, 0, len(entries))
+	for _, entry := range entries {
+		if absent(entry) {
+			return Discovery{}, nil, ErrNilDirectoryEntry
+		}
+		name := entry.Name()
+		if !validBasename(name) {
+			return Discovery{}, nil, ErrInvalidEntryBasename
+		}
+		names = append(names, name)
+	}
+	tables, err := storageleveldbtablecatalog.Bind(manifest.Snapshot.Files, names)
+	if err != nil {
+		return Discovery{}, nil, err
+	}
+	logs, err := storageleveldbwalcatalog.Select(names, manifest.Snapshot.Counters.LogNumber, manifest.Snapshot.Counters.PrevLogNumber)
+	if err != nil {
+		return Discovery{}, nil, err
+	}
+	return Discovery{Manifest: manifest, Tables: tables, Logs: logs}, names, nil
+}
+
 // Recover reads CURRENT and its held manifest, obtains one root listing,
 // binds live tables, then selects and replays WALs through the same directory.
 // The directory and its eligible file views must remain stable for the call.
 // Every refusal returns a zero Recovered value.
 func Recover(directory Directory, comparatorName string, limits Limits) (Recovered, error) {
-	if absent(directory) {
-		return Recovered{}, ErrNilDirectory
+	discovery, err := Discover(directory, comparatorName, limits.Manifest)
+	if err != nil {
+		return Recovered{}, err
 	}
-
-	manifest, err := storageleveldbcurrentrecovery.Recover(directory, comparatorName, limits.Manifest)
+	wal, err := storageleveldbwalcatalogrecovery.Recover(directory, discovery.Logs, limits.WAL)
 	if err != nil {
 		return Recovered{}, err
 	}
 
-	entries, err := directory.ReadDir(".")
-	if err != nil {
-		return Recovered{}, err
-	}
-	names := make([]string, 0, len(entries))
-	for _, entry := range entries {
-		if absent(entry) {
-			return Recovered{}, ErrNilDirectoryEntry
-		}
-		name := entry.Name()
-		if !validBasename(name) {
-			return Recovered{}, ErrInvalidEntryBasename
-		}
-		names = append(names, name)
-	}
-
-	tables, err := storageleveldbtablecatalog.Bind(manifest.Snapshot.Files, names)
-	if err != nil {
-		return Recovered{}, err
-	}
-	logs, err := storageleveldbwalcatalog.Select(names, manifest.Snapshot.Counters.LogNumber, manifest.Snapshot.Counters.PrevLogNumber)
-	if err != nil {
-		return Recovered{}, err
-	}
-	wal, err := storageleveldbwalcatalogrecovery.Recover(directory, logs, limits.WAL)
-	if err != nil {
-		return Recovered{}, err
-	}
-
-	lastSequence := manifest.Snapshot.Counters.LastSequence
+	lastSequence := discovery.Manifest.Snapshot.Counters.LastSequence
 	if wal.HasSequence && wal.LastSequence > lastSequence {
 		lastSequence = wal.LastSequence
 	}
 	return Recovered{
-		Manifest:     manifest,
-		Tables:       tables,
+		Manifest:     discovery.Manifest,
+		Tables:       discovery.Tables,
 		WAL:          wal,
 		LastSequence: lastSequence,
 	}, nil
