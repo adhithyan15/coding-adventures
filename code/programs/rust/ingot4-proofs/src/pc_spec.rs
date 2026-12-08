@@ -96,12 +96,11 @@ impl Spec for PcSpec {
         let one = d.constant(self.w, 1);
         let plus1 = d.add(&q, &one);
         let inc = d.mux(en, &plus1, &q);
-        let chosen = if self.count_beats_load {
-            // Wrong on purpose: counting when enabled, loading only otherwise.
-            d.mux(en, &inc, load_val)
-        } else {
-            d.mux(load, load_val, &inc)
-        };
+        // Both forms are built and the knob indexes between them (no branch on a field).
+        // The wrong one is wrong on purpose: counting when enabled, loading only otherwise.
+        let load_wins = d.mux(load, load_val, &inc);
+        let count_wins = d.mux(en, &inc, load_val);
+        let chosen = [load_wins, count_wins][usize::from(self.count_beats_load)].clone();
         let next_pc = d.mux(rst, &zero, &chosen);
         // ... and put the next value back in flop order.
         let mut next = d.bit(&next_pc, order[0]);

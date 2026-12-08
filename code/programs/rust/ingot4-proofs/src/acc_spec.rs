@@ -45,13 +45,13 @@ impl Spec for AccSpec {
         let zero4 = d.constant(4, 0);
         let acc_gated = d.mux(acc_we, &acc_delta, &zero4);
         let acc_next = d.xor(&acc, &acc_gated);
-        let cy_next = if self.ignore_cy_we {
-            cy_d.clone()
-        } else {
+        let cy_next = {
             let delta = d.xor(&cy, cy_d);
             let zero1 = d.constant(1, 0);
             let gated = d.mux(cy_we, &delta, &zero1);
-            d.xor(&cy, &gated)
+            let kept = d.xor(&cy, &gated);
+            // Wrong on purpose when the knob is set: written on every clock.
+            [kept, cy_d.clone()][usize::from(self.ignore_cy_we)].clone()
         };
         let joined = d.concat(&cy_next, &acc_next);
         let next = d.mux(rst, &zero5, &joined);
