@@ -12,7 +12,7 @@
       "mode": "repository_boundary",
       "language": "typescript",
       "package_root": "code/packages/typescript/arithmetic",
-      "boundary_sha256": "9bc9fc91ba2a5cdcb21caaa144d42adb79dfeb8d23e16694d28ce6bc983812e1",
+      "boundary_sha256": "a0bcedf95dba38605c0a62a3fb8a906a3f66f838b107c678744283e144aa22b7",
       "candidates": [
         {"path": "code/packages/rust/Cargo.toml", "kind": "file", "tracked": true, "content_hex": "727573740a"},
         {"path": "code/packages/typescript/.env", "kind": "file", "tracked": true, "content_hex": "7365637265740a"},

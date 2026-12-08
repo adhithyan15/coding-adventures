@@ -193,7 +193,6 @@ enum RepositorySourceInputBoundaryProjection {
               "applies_to": {
                 "exact_roots": [
                   "code/packages/python/assembler",
-                  "code/packages/python/blas-library",
                   "code/packages/python/ca-capability-analyzer",
                   "code/packages/python/clock",
                   "code/packages/python/clr-simulator",

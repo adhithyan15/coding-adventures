@@ -15,6 +15,10 @@ import (
 
 var ErrLogCorruption = errors.New("LevelDB WAL recovery: log corruption")
 
+// ErrEntryLimit reports that replay would install more WriteBatch operations
+// than the caller's per-file conservative entry budget.
+var ErrEntryLimit = errors.New("LevelDB WAL recovery: entry limit exceeded")
+
 // CorruptionError retains the exact report that stopped physical replay.
 type CorruptionError struct {
 	Report storageleveldblogreplaystream.Report
@@ -46,7 +50,19 @@ type Recovered struct {
 // not close or retain source, and returns no prefix if any report or record
 // refuses. It shares traversal and error behavior with RecoverForAppend.
 func Recover(source io.ReaderAt, fileSize int64, limits Limits) (Recovered, error) {
-	recovered, _, err := recoverWAL(source, fileSize, limits)
+	recovered, _, err := recoverWAL(source, fileSize, limits, ^uint64(0))
+	return recovered, err
+}
+
+// RecoverWithEntryLimit replays one stable physical WAL view with a maximum
+// operation-count budget for this file. The budget is conservative: each
+// decoded WriteBatch operation is charged as one possible retained memtable
+// entry, even if a later operation replaces the same internal key. A zero
+// budget admits empty files and batches but refuses the first nonempty batch.
+// The source is borrowed and is not closed. Any refusal withholds the entire
+// recovered prefix.
+func RecoverWithEntryLimit(source io.ReaderAt, fileSize int64, limits Limits, maxEntries uint64) (Recovered, error) {
+	recovered, _, err := recoverWAL(source, fileSize, limits, maxEntries)
 	return recovered, err
 }
 
@@ -55,12 +71,19 @@ func Recover(source io.ReaderAt, fileSize int64, limits Limits) (Recovered, erro
 // admitted WriteBatch. The end is zero when no complete batch was admitted.
 // Any error withholds both results. It does not modify or truncate source.
 func RecoverForAppend(source io.ReaderAt, fileSize int64, limits Limits) (Recovered, int64, error) {
-	return recoverWAL(source, fileSize, limits)
+	return recoverWAL(source, fileSize, limits, ^uint64(0))
+}
+
+// RecoverForAppendWithEntryLimit is RecoverForAppend with a conservative
+// per-file WriteBatch operation budget. On any refusal it returns a zero
+// result and zero physical end. The borrowed source is never closed.
+func RecoverForAppendWithEntryLimit(source io.ReaderAt, fileSize int64, limits Limits, maxEntries uint64) (Recovered, int64, error) {
+	return recoverWAL(source, fileSize, limits, maxEntries)
 }
 
 // recoverWAL is the common traversal for both public entry points. It does not
 // expose the private memtable until replay reaches successful EOF.
-func recoverWAL(source io.ReaderAt, fileSize int64, limits Limits) (Recovered, int64, error) {
+func recoverWAL(source io.ReaderAt, fileSize int64, limits Limits, maxEntries uint64) (Recovered, int64, error) {
 	stream, err := storageleveldblogreplaystream.NewWithReportPolicy(source, fileSize, limits.MaxRecordBytes, func(report storageleveldblogreplaystream.Report) error {
 		return &CorruptionError{Report: report}
 	})
@@ -74,6 +97,7 @@ func recoverWAL(source io.ReaderAt, fileSize int64, limits Limits) (Recovered, i
 	var memtable storagelsmversionedmemtable.Memtable
 	var lastSequence uint64
 	var hasSequence bool
+	remainingEntries := maxEntries
 	for {
 		record, ok, err := stream.Next()
 		if err != nil {
@@ -82,10 +106,22 @@ func recoverWAL(source io.ReaderAt, fileSize int64, limits Limits) (Recovered, i
 		if !ok {
 			break
 		}
-		span, err := storageleveldbwalbatchapply.Apply(&memtable, record.Bytes, limits.MaxOperations, limits.MaxFieldBytes)
+		prepared, err := storageleveldbwalbatchapply.Prepare(record.Bytes, limits.MaxOperations, limits.MaxFieldBytes)
 		if err != nil {
 			return Recovered{}, 0, err
 		}
+		span := prepared.Span()
+		batchEntries := uint64(0)
+		if span.Present {
+			batchEntries = span.Last - span.First + 1
+			if batchEntries > remainingEntries {
+				return Recovered{}, 0, ErrEntryLimit
+			}
+		}
+		if _, err := storageleveldbwalbatchapply.InstallPrepared(&memtable, prepared); err != nil {
+			return Recovered{}, 0, err
+		}
+		remainingEntries -= batchEntries
 		if span.Present && (!hasSequence || span.Last > lastSequence) {
 			lastSequence = span.Last
 			hasSequence = true
