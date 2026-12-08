@@ -270,6 +270,7 @@ pub fn count_kind(nl: &Netlist, kind: &str) -> usize {
         .filter(|i| i.cell_type == kind)
         .count()
 }
+pub mod lockstep;
 pub mod oracle;
 
 /// Every single-cell mutant of `nl` (flattened): each cell is rewritten, one at
