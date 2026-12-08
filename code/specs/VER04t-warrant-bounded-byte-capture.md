@@ -101,15 +101,33 @@ behavior. The legacy decoded `run_command` is not an evidence-byte source.
 
 ## 7. Validation record
 
-The previously recorded v14 focused/full/trace/Ruff results came from a stale
-private baseline. That baseline changed the existing `run_command` cwd/environment
-parameters and removed three legacy `RunCommandContext` tests. Those results are
-historical evidence for that stale candidate only; they do not qualify an additive
-change on the pinned main source.
+The implementation was rebuilt additively on the authenticated pinned-main
+preimages (commit `2a3580b6f521c7a1cc145c18df8417295d88ac77`). The original
+`run_command` implementation and all 69 existing test methods remain unchanged;
+14 fake-provider tests were added. The helper keeps its upstream executable mode
+and the test file keeps its upstream non-executable mode.
 
-The current candidate is rebuilt from the exact pinned main helper and test-file
-preimages. It retains the existing `run_command` implementation and all existing
-test classes unchanged, and adds only the typed capture API, its imports, and the
-new fake-provider contract tests. Fresh focused, full, statement-trace, project
-Ruff, and externally judged mutation-control results are pending for this rebased
-candidate. No native provider, producer, compiler, or CI execution is claimed.
+Fresh guarded results for the byte-identical implementation and test contents:
+
+- The focused capture suite passed 14/14 tests.
+- The full helper and workflow suite passed 83/83 tests: 69 retained tests and
+  14 new capture tests.
+- Python's standard-library statement tracer passed all 83 tests. It observed
+  426/453 helper statements (94% rounded) and 791/805 test-module statements
+  (98% rounded). The added API interval, including adjacent constants, covered
+  184/185 statements; the sole unexecuted statement was the `Protocol` ellipsis.
+  The new test class covered 265/267 statements; its fake provider's success
+  branch was not reached because that test exercises denials. These are statement
+  counts, with no branch-coverage claim.
+- Ruff 0.17.4 passed both files using normal config discovery and `--no-cache`
+  after the candidate's file modes were corrected to match pinned main. The first
+  mode-mismatched attempt reported `EXE001`; the corrected helper mode was
+  verified against the pinned tree and lint passed.
+- Three baseline-selected tests passed, and exact one-clause mutants for the
+  aggregate byte cap, returned-request identity, and cleanup-error checks each
+  failed their paired assertion with the externally judged expected subcase.
+
+The full and trace runs preceded the mode-only correction; their source bytes are
+identical to the final candidate, and all source modes now match pinned main.
+No native adapter, real process capture, producer/compiler invocation, CI run,
+filesystem custody, or OS-confinement result is claimed.
