@@ -119,6 +119,10 @@ pub enum Collapsed {
 pub enum ControlKind {
     /// A SAT control, replayed.
     Sat,
+    /// A SAT control, replayed, whose netlist edit was the whole reset network at once
+    /// (`Mutation::ResetNetwork`, VER18 7.1: every `DFF_R` and `DFF_S` flipped together). The row
+    /// says so because a reader should know the obligation was not sensitive to any single edit.
+    SatResetNetwork,
     /// An enumeration on which the control failed.
     Killed,
 }
@@ -566,6 +570,14 @@ impl Row {
                 }
             }
         }
+        if self.control == ControlKind::SatResetNetwork
+            && !matches!(
+                self.kind,
+                Some(RowKind::Reset | RowKind::InvariantBase | RowKind::Bmc)
+            )
+        {
+            return bad("the reset-network control belongs to a reset, base or bmc row");
+        }
         if self.label == crate::labels::LABEL_INDUCTION
             && !matches!(
                 self.kind,
@@ -637,6 +649,7 @@ impl Row {
         };
         let control = match self.control {
             ControlKind::Sat => "sat",
+            ControlKind::SatResetNetwork => "sat-reset-network",
             ControlKind::Killed => "killed",
         };
         let conj = self

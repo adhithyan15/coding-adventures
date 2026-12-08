@@ -527,3 +527,30 @@ fn rungs_distrust_a_self_cite_or_a_cite_of_the_wrong_kind() {
     let rs = rungs(&many);
     assert_eq!(rs.len(), many.len());
 }
+
+#[test]
+fn a_row_whose_control_was_the_whole_reset_network_says_so() {
+    use hw_proof::receipt::ControlKind;
+    let (rst, p) = (RstInput, NotThree);
+    let net = counter();
+    // `!(q1 & q0)` after reset holds even if one flop resets to the wrong value: only the whole
+    // network sabotaged moves the base row.
+    let r = prove(
+        &Claim::invariant("gate/c/inv", "inv", &rst).with_predicate(&p),
+        &net,
+        &Limits::default(),
+    )
+    .unwrap();
+    let base = r.rows.iter().find(|x| x.id.ends_with("/base")).unwrap();
+    let step = r.rows.iter().find(|x| x.id.ends_with("/step")).unwrap();
+    assert_eq!(base.control, ControlKind::SatResetNetwork);
+    assert_eq!(step.control, ControlKind::Sat);
+    assert!(base
+        .render()
+        .unwrap()
+        .contains(" control sat-reset-network "));
+    // It belongs to a reset, base or bmc row only.
+    let mut forged = step.clone();
+    forged.control = ControlKind::SatResetNetwork;
+    assert_eq!(forged.render().unwrap_err().code(), Some(Code::Hw10));
+}

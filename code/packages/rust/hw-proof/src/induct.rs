@@ -768,6 +768,7 @@ struct ObOut {
     collapse: Option<CollapseReason>,
     evidence: Evidence,
     control_index: usize,
+    control_is_reset_network: bool,
     control: String,
     survivors: Vec<String>,
     conj: (usize, usize),
@@ -1120,6 +1121,7 @@ fn run_obligation(ctx: &Ctx<'_, '_>, obl: Obl, row_id: &str) -> Result<ObOut, Fa
         collapse,
         evidence,
         control_index,
+        control_is_reset_network: mutation == Mutation::ResetNetwork,
         control: describe(&mutation),
         survivors,
         conj: (killed, modes.len()),
@@ -1366,7 +1368,11 @@ pub(crate) fn prove_transition(
             env: env_id.clone(),
             verdict: RowVerdict::Unsat,
             collapsed: out.collapse.map_or(Collapsed::No, Collapsed::Reason),
-            control: ControlKind::Sat,
+            control: if out.control_is_reset_network {
+                ControlKind::SatResetNetwork
+            } else {
+                ControlKind::Sat
+            },
             control_index: Some(out.control_index),
             conj_controls: Some(out.conj),
             witness: true,
