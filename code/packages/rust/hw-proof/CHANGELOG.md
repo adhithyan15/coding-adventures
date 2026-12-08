@@ -17,6 +17,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `Limits::{max_conjuncts, max_bmc_depth, max_state_bits}` with ceilings validated as `HW01`.
 - Tests: `reset`, `invariant`, `vacuity`, `citation`, `receipt_rows`, `transition_hostile`, `fuzz` (400 random designs against explicit-state BFS on `hnl_flat::Machine`), and unit tests in `induct` and `receipt`; an ignored measurement test (32 flops, 32 conjuncts, then `bmc(32)`).
 
+### Fixed (review of 0.2.0)
+- The citation closure compared the `inv` and `rst` parts of `iface` but not `env`: a step claim could cite an invariant proved under an `Env` it did not state (or the reverse). The closure now requires `env` equal (both absent or both the same digest) against every cited row, invariant and reset rows alike (`HW10`).
+- `gen` no longer panics when a citing job precedes a failing job that precedes the cited job; the first failure of the job list is returned before any citation is resolved.
+- `closure` refuses a job list with duplicate row ids; a comb-equiv claim stated under an invariant is `HW10` (`RowKind::CombEquiv` is removed: it could never be emitted).
+- `Row::render` refuses rows whose method, kind, `k`, `bounded`, citation and label contradict each other; `rungs` trusts a cite only to an existing reset or invariant row other than itself and is linear in the number of rows.
+- `Env` is checked to read no state bit at every clock of a `bmc(N)` unrolling.
+- New control kind `sat-reset-network` in the receipt's `control` field when the whole reset network flip was the killing control.
+- Dead guards removed by construction (fail-closed values in place of unreachable errors); a conjunct added to a claim that states no invariant is ignored.
+
+### Tests (review)
+- `review_slice2` (latch scenario, reordered failure, module check, duplicate ids, wrong-kind citations, exact collapse fields, conjunct sets, 22 forged row shapes, rung scale), wider `fuzz` (240 rounds, 1 to 5 flops, `DFF_R`/`DFF_S`/`DFF_RS`, random `Env` and `Rst`, 1 to 3 conjuncts, random init, a citation scenario, tallies asserted), hostile symbolic predicates (foreign edges, diverging forms, later-clock state reads, predicate drift), more unit tests in `induct`, `receipt`, `labels`.
+- Coverage (llvm-cov, own numbers): lines 97.47 percent, branches 95.15 percent (38 of 784 missed).
+
 ### Changed
 - `Claim::inv: Option<..>` became a conjunct vector; `with_inv` still sets the first conjunct, `with_inv_conjunct` adds more. `iface` is now `K=<n>[,env=..][,inv=..][,rst=..]`.
 - `gen` no longer refuses every claim that carries an `inv` or `reset` (the unconditional slice-1 refusal): it refuses one whose citation does not close.

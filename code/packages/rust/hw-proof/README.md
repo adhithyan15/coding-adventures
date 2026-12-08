@@ -128,13 +128,21 @@ claims are `invariant` and `reset` claims, which cite nothing.
 
 A row of a new kind, or one that cites, ends with ` kind <k> bounded <n|-> cites <ids|->`;
 the chip client's slice-1 rows have none of it and stay byte-identical. `kind` is one of
-`reset`, `invariant-base`, `invariant-step`, `bmc`, `step-equiv`, `comb-equiv`. `iface` is
+`reset`, `invariant-base`, `invariant-step`, `bmc`, `step-equiv` (a comb-equiv claim cannot be stated under an invariant, so it has no slice 2 kind). `iface` is
 `K=<n>[,env=..][,inv=..][,rst=..]` where `inv` is the digest of the **sorted conjunct cone
 digests** and `rst` the cone digest of `Rst`. Example, a `bmc(3)` row (digests shortened):
 
 ```text
 claim gate/c/bmc netlist hnlf-sha256:a2aa.. module mod3 module-sha hnlf-sha256:a2aa.. method sat-drat k 3 domain - cases - and 21 vars 25 clauses 62 cnf 780b.. spec 4596.. abs - iface K=3,inv=2cba..,rst=27c2.. inv - reset - env - verdict unsat collapsed propagation-only control sat control-index 0 conj-controls 3/3 witness witnessed diff-start - label bounded_model_check_to_3_clocks_after_reset,_DRAT_certificate_checked_by_drat-check kind bmc bounded 3 cites -
 ```
+
+Reading `control`: `sat` is a netlist mutation the obligation's SAT query killed; `sat-reset-network`
+is the whole reset network flipped at once (every `DFF_R` to `DFF_S` and back), offered only when at
+least two reset or set flops lie in the cone of influence of the obligation and used when no single
+mutation killed it; `control-index` is the position of the killing control in the candidate list the
+obligation was offered (netlist mutations first, the reset network last). Every citing row also names
+the `env` digest it was proved under: the closure refuses a citation whose `env` differs from the cited
+rows' (both absent counts as equal).
 
 The `bmc(3)` row above carries `bounded 3`, `k 3` and the label `labels::label_bmc(3)`.
 
@@ -154,7 +162,7 @@ The `bmc(3)` row above carries `bounded 3`, `k 3` and the label `labels::label_b
 | input refused, over a limit (including more than `max_conjuncts` conjuncts, `max_bmc_depth` clocks or `max_state_bits` bits, and an unrolling past `max_ands`) | HW01 | `limits`, `induct` | `hostile`, `transition_hostile`, `invariant`, `induct::tests` |
 | a reset or base row whose reset value is wrong, an invariant that is not 1-inductive (the step row's counterexample may be unreachable: the row says which obligation, not that the property is false), a bmc violation | HW03 | `induct::counterexample` | `reset`, `invariant`, `fuzz` |
 | a transition claim with no killing control, an empty conjunct, or a constant property | HW06 / HW07 | `induct::run_obligation`, `induct::nonvacuity` | `vacuity`, `invariant` |
-| a citation that is missing, failed, mismatched or of the wrong kind; a transition claim that cites; a forged row | HW10 | `receipt::closure`, `receipt::Row::render`, `induct::check_claim` | `citation`, `receipt_rows`, `transition_hostile` |
+| a citation that is missing, failed, mismatched (module, `inv`, `rst` or `env` digest) or of the wrong kind, a comb-equiv claim stated under an invariant, duplicate row ids; a transition claim that cites; a forged row (fields that contradict each other) | HW10 | `receipt::closure`, `receipt::Row::render`, `induct::check_claim` | `citation`, `receipt_rows`, `transition_hostile` |
 | SAT that does not replay, lying model, or a disagreement the independent cycle model does not reproduce | internal error | `prove`, `solve::judge`, `eval::machine_confirms` | `outcomes`, `flaky`, `solve::tests`, `eval::tests` |
 
 Every SAT counterexample, for the claim and for each control, is replayed twice: on the AIG
@@ -217,8 +225,10 @@ of at most 2^30 patterns (2^24 words); a miter of at most 2^22 AND nodes, and a 
 Slice 2 realistic sizes (release, `tests/invariant.rs::a_thirty_two_flop_chain_stays_inside_the_budget`,
 run with `--ignored --nocapture`): 32 flops with 32 conjuncts (64 rows) in about 85 ms; `bmc(32)`
 over the same design in about 30 ms; peak resident set about 6 MB. In debug builds the same run is
-about 0.55 s and 0.4 s. The structured fuzz (400 designs, three claim kinds, each cross-checked
-against explicit-state BFS) takes about 0.4 s in release.
+about 0.55 s and 0.4 s. The structured fuzz (240 designs of 1 to 5 flops of every reset style, random
+`Env`/`Rst` truth-table predicates, 1 to 3 conjuncts, random reset images, a citation scenario;
+each verdict cross-checked against explicit-state BFS on `hnl_flat::Machine`, with tallies
+asserted so that every verdict is exercised) takes about 1.5 s in release and about 12 s in debug.
 
 ## Pending
 

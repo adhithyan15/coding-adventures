@@ -1167,10 +1167,11 @@ enumeration. The emitter writes only the manifest fields of VER01; it MUST NOT w
   claim failed (the `HALTED`-as-plain-`DFF` example of section 5.3) is therefore never emitted, even
   though its own miter is UNSAT. The same rule applies to a `step-equiv` under `Inv` and to every
   split claim. The citation is also checked structurally: the cited row's `iface` parts
-  (`boundary`, `inv`, `abs`, `rst`) MUST equal the citing row's (`HW10` otherwise).
+  (`boundary`, `inv`, `abs`, `rst`, `env`) MUST equal the citing row's (`HW10` otherwise); `env` is
+  equal when both are present and absent when both are.
 * **Slice 2 closure.** Implemented for a comb or step claim stated under an `Inv`: its `cites` are every
   row of the cited `invariant` claim and the cited `reset` claim, all of which must be in the same job
-  list and pass in the same run. The structural check compares `module-sha` and the `inv` and `rst`
+  list and pass in the same run. The structural check compares `module-sha` and the `inv`, `rst` and `env`
   parts of `iface`; the citing claim must state its `Rst` (`with_rst`) for that comparison to exist.
   A citing row ranks no higher than its weakest cited row. Cycles cannot occur yet (only `invariant`
   and `reset` claims are cited, and they cite nothing); the group rule above is for `refine`.
@@ -1598,16 +1599,30 @@ Where the implementation made a call the text left open:
   counterexample may be an unreachable state. The message names the obligation; it never claims the property
   fails.
 * **Citation closure (8.8), what is checked.** For a citing row: every cited row exists, is about the same
-  module (`module-sha`), and its `inv` and `rst` `iface` parts equal the citing row's; the citing claim states
-  `Rst` (`with_rst`); the cited claims are of kind `invariant` and `reset` and are in the job list and passed.
-  The `inv` part is the digest of the **conjunct set**, so a step claim stated under `P` cites an invariant
-  claim proved over a set whose digest is that of `P` (one unnamed conjunct, or the same named set).
-  A strict `gen` reports a prove failure first and citation failures in job order afterwards; duplicate claim
-  ids are `HW10`. Rungs: `rungs(&rows)` runs a fixpoint over `cites`; `rung_of` alone cannot see the closure and
-  ranks any row that cites at `tested`.
-* **Hidden assumption of an invariant.** `Env` is part of every invariant row's constraints. An invariant proved
-  under an `Env` is a statement about runs under that `Env`; the composition rules (section 10) MUST conjoin it
-  for any claim that cites the invariant.
+  module (`module-sha`), and its `iface` parts equal the citing row's: `inv` (against every invariant row),
+  `rst`, and `env` (against both the invariant and the reset rows; both absent, or both present and equal).
+  The citing claim states `Rst` (`with_rst`); the cited claims are of kind `invariant` and `reset` and are in
+  the job list and passed. Only a step-equiv claim may be stated under an invariant: a comb-equiv claim has no
+  state, and a stated `Inv` or `Reset` on one is `HW10`. The `inv` part is the digest of the **conjunct set**,
+  so a step claim stated under `P` cites an invariant claim proved over a set whose digest is that of `P`
+  (one unnamed conjunct, or the same named set, in any order; a subset is a different digest).
+  A strict `gen` returns the first prove failure of the job list before resolving any citation, then citation
+  failures in job order; duplicate claim ids are `HW10`, also in `closure`. Rungs: `rungs(&rows)` runs a
+  fixpoint over `cites` and trusts a cite only if the cited row exists, is not the citing row, and is a reset
+  or invariant row; otherwise the row is `tested`. `rung_of` alone cannot see the closure and ranks any row that
+  cites at `tested`. `Row::render` refuses rows whose fields tell two stories (method, kind, `k`, `bounded`,
+  citation and label must agree).
+* **The environment of an invariant is now enforced, not deferred.** `Env` is part of every invariant row's
+  constraints, so an invariant proved under an `Env` is a statement about runs under that `Env`. The closure
+  requires the citing claim to state the same `Env` (equal digest) or none where the cited rows state none.
+  A step claim that names an invariant proved under `Env` but adds no `Env` of its own (or the reverse) is
+  `HW10`: the two are about different input spaces. `Env` is also checked to read no state bit at **every**
+  clock of a `bmc(N)` unrolling, not only clock 0.
+* **Row control field.** `control sat-reset-network` marks a row whose killing control was the whole reset
+  network flipped at once (it is offered only when at least two `DFF_R`/`DFF_S` flops lie in the obligation's
+  cone of influence). `control-index` is the position of the killing control in the obligation's candidate
+  list the obligation was offered (netlist mutations first, the reset network last when offered); it is present
+  on every transition row.
 * **Reset predicate.** `Rst` that reads a state bit is `HW10`. Its structural cone digest is the `rst` part of
   `iface`; a reset claim has no `inv` part.
 * **Limits.** `max_conjuncts` (32), `max_bmc_depth` (32), `max_state_bits` (1024), each with a ceiling the
