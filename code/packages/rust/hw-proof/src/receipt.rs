@@ -142,6 +142,12 @@ pub enum RowKind {
     /// A `step-equiv` claim stated under an `Inv` (it cites). A `comb-equiv` claim has no
     /// state, so no invariant can be stated for it and it has no kind of its own.
     StepEquiv,
+    /// The second form of the `reset` claim (VER18 5.3): one clock from any state with `Rst`
+    /// reaches `Boundary and Inv and Init_A(abs)`. It cites nothing; a `refine` row cites it.
+    ResetSecondForm,
+    /// A `refine` claim (VER18 5.6): one row, citing an `invariant` claim and a second-form
+    /// `reset` claim.
+    Refine,
 }
 
 impl RowKind {
@@ -153,6 +159,8 @@ impl RowKind {
             RowKind::InvariantStep => "invariant-step",
             RowKind::Bmc => "bmc",
             RowKind::StepEquiv => "step-equiv",
+            RowKind::ResetSecondForm => "reset-second-form",
+            RowKind::Refine => "refine",
         }
     }
 }
@@ -457,6 +465,12 @@ fn sha_id(what: &str, s: &str) -> Result<(), Failure> {
 /// The `iface` field: `K=<n>`, then `,env=<64 hex>`, `,inv=<64 hex>` and `,rst=<64 hex>`,
 /// each optional, in that order, at least one present. `K` is 1 except for a `bmc(N)` row.
 fn iface_grammar(s: &str) -> Result<(), Failure> {
+    if s.split(',')
+        .nth(1)
+        .is_some_and(|p| p.starts_with("boundary="))
+    {
+        return refine_iface_grammar(s);
+    }
     let bad = || {
         Failure::finding(
             Code::Hw10,
@@ -503,6 +517,67 @@ fn iface_grammar(s: &str) -> Result<(), Failure> {
     Ok(())
 }
 
+/// The `iface` of a `refine` or second-form `reset` row (VER18 8.2):
+///
+/// ```text
+///   K=<n>,boundary=<h>,bonly=<name>:<h>[+<name>:<h>...],inv=<h>,abs=<h>,rst=<h>[,env=<h>]
+///        [,ext=<h>,done=<h>[,obs=<h>],mem=<n>]          (the last group: a refine row only)
+/// ```
+///
+/// `bonly` may be empty (a claim whose Boundary has no conjunct has nothing to list).
+fn refine_iface_grammar(s: &str) -> Result<(), Failure> {
+    let bad = || {
+        Failure::finding(
+            Code::Hw10,
+            "the iface field of a refine row must follow the refine grammar (K, boundary, bonly, inv, abs, rst, optional env, then ext, done, optional obs, mem)",
+        )
+    };
+    let parts: Vec<&str> = s.split(',').collect();
+    let at = std::cell::Cell::new(0usize);
+    let next = |name: &str| -> Option<&str> {
+        let v = parts.get(at.get())?.strip_prefix(name)?.strip_prefix('=')?;
+        at.set(at.get() + 1);
+        Some(v)
+    };
+    let k = next("K").ok_or_else(bad)?;
+    if k.is_empty() || k.len() > 2 || !k.bytes().all(|b| b.is_ascii_digit()) || k.starts_with('0') {
+        return Err(bad());
+    }
+    hex64("an iface digest", next("boundary").ok_or_else(bad)?)?;
+    let bonly = next("bonly").ok_or_else(bad)?;
+    if !bonly.is_empty() {
+        for item in bonly.split('+') {
+            let (name, h) = item.rsplit_once(':').ok_or_else(bad)?;
+            if name.is_empty() || name.contains(':') {
+                return Err(bad());
+            }
+            token("a boundary conjunct name", name)?;
+            hex64("an iface digest", h)?;
+        }
+    }
+    for name in ["inv", "abs", "rst"] {
+        hex64("an iface digest", next(name).ok_or_else(bad)?)?;
+    }
+    if let Some(h) = next("env") {
+        hex64("an iface digest", h)?;
+    }
+    if at.get() < parts.len() {
+        hex64("an iface digest", next("ext").ok_or_else(bad)?)?;
+        hex64("an iface digest", next("done").ok_or_else(bad)?)?;
+        if let Some(h) = next("obs") {
+            hex64("an iface digest", h)?;
+        }
+        let m = next("mem").ok_or_else(bad)?;
+        if m.is_empty() || m.len() > 3 || !m.bytes().all(|b| b.is_ascii_digit()) {
+            return Err(bad());
+        }
+    }
+    if at.get() != parts.len() {
+        return Err(bad());
+    }
+    Ok(())
+}
+
 /// The value of one part of an `iface` field (`inv`, `rst`, `env`), if present. The field is
 /// a row's own text, already validated by [`iface_grammar`] when it was rendered.
 pub(crate) fn iface_part<'a>(iface: &'a str, name: &str) -> Option<&'a str> {
@@ -538,6 +613,14 @@ fn dash<T: ToString>(v: &Option<T>) -> String {
 }
 
 impl Row {
+    /// Whether this row may be cited for `gate.isa-equivalence` (VER18 5.6): a `refine` row
+    /// that observed its memory ports (the [`LABEL_REFINE_OBS`](crate::labels::LABEL_REFINE_OBS)
+    /// label). A row without memory observations says "correct given supplied bytes" and is
+    /// never a basis for ISA equivalence, whatever else it proves.
+    pub fn supports_isa_equivalence(&self) -> bool {
+        self.kind == Some(RowKind::Refine) && self.label == crate::labels::LABEL_REFINE_OBS
+    }
+
     /// The fields of a row must tell one story (VER18 8.2): the method and `k` follow from the
     /// kind, a row that cites is a stated-under-`Inv` row and the reverse, and a label of the
     /// induction family belongs to an invariant row. A row that does not is one somebody built
@@ -561,7 +644,12 @@ impl Row {
             .is_some_and(|i| iface_part(i, "inv").is_some());
         let about_predicates = matches!(
             self.kind,
-            Some(RowKind::InvariantBase | RowKind::InvariantStep | RowKind::Bmc)
+            Some(
+                RowKind::InvariantBase
+                    | RowKind::InvariantStep
+                    | RowKind::Bmc
+                    | RowKind::ResetSecondForm
+            )
         );
         if inv_part != (about_predicates || citing) {
             return bad(
@@ -604,6 +692,20 @@ impl Row {
                     return bad("a step-equiv kind belongs to a row stated under an invariant");
                 }
             }
+            Some(RowKind::ResetSecondForm) => {
+                if method != Method::SatDrat || k.is_some() || citing {
+                    return bad(
+                        "a second-form reset row is a sat-drat row with no k and no citation",
+                    );
+                }
+            }
+            Some(RowKind::Refine) => {
+                if method != Method::SatDrat || k.is_none() || !citing {
+                    return bad(
+                        "a refine row is a sat-drat row with a k that cites an invariant and a second-form reset",
+                    );
+                }
+            }
             None => {
                 if method == Method::Induction || citing {
                     return bad("an induction row, or a row that cites, needs its kind");
@@ -613,10 +715,17 @@ impl Row {
         if self.control == ControlKind::SatResetNetwork
             && !matches!(
                 self.kind,
-                Some(RowKind::Reset | RowKind::InvariantBase | RowKind::Bmc)
+                Some(
+                    RowKind::Reset
+                        | RowKind::ResetSecondForm
+                        | RowKind::InvariantBase
+                        | RowKind::Bmc
+                )
             )
         {
-            return bad("the reset-network control belongs to a reset, base or bmc row");
+            return bad(
+                "the reset-network control belongs to a reset, second-form reset, base or bmc row",
+            );
         }
         if self.label == crate::labels::LABEL_INDUCTION
             && !matches!(
@@ -877,18 +986,32 @@ fn pre_check(jobs: &[Job<'_>], k: usize) -> Result<Option<(usize, usize)>, Failu
                 "a claim that cites an invariant must also cite its reset claim, and the reverse",
             )),
         };
-    if c.kind != Kind::Step {
+    if !matches!(c.kind, Kind::Step | Kind::Refine) {
         return Err(hw10(
-            "only a step-equiv claim is stated under an invariant (a comb-equiv claim has no state)",
+            "only a step-equiv or refine claim is stated under an invariant (a comb-equiv claim has no state)",
         ));
     }
-    if c.rst.is_none() {
+    if c.kind == Kind::Step && c.rst.is_none() {
         return Err(hw10(
             "a claim stated under an invariant must state its Rst predicate (with_rst) so that the citation can be checked structurally against the cited rows",
         ));
     }
     let a = target(jobs, inv, Kind::Invariant, "invariant")?;
-    let b = target(jobs, reset, Kind::Reset, "reset")?;
+    let want = if c.kind == Kind::Refine {
+        Kind::ResetSecondForm
+    } else {
+        Kind::Reset
+    };
+    let b = target(
+        jobs,
+        reset,
+        want,
+        if c.kind == Kind::Refine {
+            "second-form reset"
+        } else {
+            "reset"
+        },
+    )?;
     Ok(Some((a, b)))
 }
 
@@ -905,9 +1028,19 @@ fn structural(
     }
     for r in citing {
         let r_iface = r.iface.as_deref().unwrap_or("");
+        // A second-form reset row is about the whole refinement interface (VER18 8.8), not
+        // only the reset predicate: every part it shares with the refine row must be equal.
+        let second_form = reset_rows
+            .iter()
+            .all(|c| c.kind == Some(RowKind::ResetSecondForm));
+        let reset_parts: &[&str] = if second_form {
+            &["boundary", "bonly", "inv", "abs", "rst", "env"]
+        } else {
+            &["rst", "env"]
+        };
         for (cited, parts) in [
             (inv_rows, &["inv", "rst", "env"][..]),
-            (reset_rows, &["rst", "env"][..]),
+            (reset_rows, reset_parts),
         ] {
             for c in cited {
                 if c.module_sha != r.module_sha {
@@ -964,7 +1097,7 @@ pub(crate) fn planned_row_ids(claim: &Claim<'_>) -> Vec<String> {
             format!("{}/miter", claim.id),
             format!("{}/exhaustive", claim.id),
         ],
-        Kind::Reset | Kind::ResetSecondForm | Kind::Bmc => vec![claim.id.clone()],
+        Kind::Reset | Kind::ResetSecondForm | Kind::Bmc | Kind::Refine => vec![claim.id.clone()],
         Kind::Invariant => (0..claim.conj_names.len())
             .flat_map(|j| crate::induct::invariant_row_ids(claim, j))
             .collect(),
@@ -1333,9 +1466,18 @@ fn audit_row(rows: &[&Row], index: &Index<'_>, k: usize) -> Result<(), &'static 
                 }
                 inv_rows.push(cited);
             }
-            Some(RowKind::Reset) => {
+            Some(kind @ (RowKind::Reset | RowKind::ResetSecondForm)) => {
                 if cited.id != *reset {
                     return Err("a cited reset row is not the row the reset field names");
+                }
+                // A refine row rests on the second form, a step row on the first.
+                let want = if row.kind == Some(RowKind::Refine) {
+                    RowKind::ResetSecondForm
+                } else {
+                    RowKind::Reset
+                };
+                if kind != want {
+                    return Err("a cited reset row is not of the form the citing row needs");
                 }
                 reset_rows.push(cited);
             }

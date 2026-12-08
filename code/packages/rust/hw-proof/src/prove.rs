@@ -335,6 +335,9 @@ pub fn prove(claim: &Claim<'_>, net: &FlatNetlist, limits: &Limits) -> Result<Re
     // The claim id is caller text that every message and row will carry: validate it first.
     crate::receipt::id_token("a claim id", &claim.id)?;
     limits.validate()?;
+    if matches!(claim.kind, Kind::Refine | Kind::ResetSecondForm) {
+        return crate::refine_prove::prove_refine(claim, net, limits);
+    }
     if claim.kind.is_transition() {
         return crate::induct::prove_transition(claim, net, limits);
     }

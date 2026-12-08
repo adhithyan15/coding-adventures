@@ -95,6 +95,8 @@ pub(crate) mod miter;
 pub mod mutate;
 pub mod prove;
 pub mod receipt;
+pub mod refine;
+pub(crate) mod refine_prove;
 pub mod solve;
 
 pub use capabilities::PureCapabilities;
@@ -108,3 +110,4 @@ pub use receipt::{
     check, closure, compare, gen, rung_of, rungs, Closure, Generated, Job, Refusal, Row, RowKind,
     Rung,
 };
+pub use refine::{AbsMap, FieldDef, Machine, Refinement};

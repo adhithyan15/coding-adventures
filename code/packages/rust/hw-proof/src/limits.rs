@@ -26,6 +26,10 @@
 //! | `max_conjuncts` | conjuncts of one invariant (2 rows, 2 controls each) | 32 |
 //! | `max_bmc_depth` | `N` of a `bmc(N)` claim (N copies of the cut, N control solves) | 32 |
 //! | `max_state_bits` | state bits a `reset` claim covers (one control solve per bit) | 1024 |
+//! | `max_refine_k` | `K` of a `refine` claim (K copies of the cut, one clause group per clock) | 8 |
+//! | `max_refine_ands` | AND nodes of the unrolled `refine` miter (K copies of the cut, the spec step, the cones) | 2^22 |
+//! | `max_obs_ports` | netlist output ports a `refine` claim observes (one conjunct control each) | 64 |
+//! | `max_cases` | specification classes a `refine` claim witnesses (one non-vacuity solve each) | 256 |
 //!
 //! The miter is additionally refused before solving when its CNF has more variables than the
 //! checker's default `max_vars` (2^20): the checker would reject the proof, so the obligation
@@ -50,6 +54,15 @@ pub const MAX_CONJUNCTS: usize = 32;
 pub const MAX_BMC_DEPTH: u32 = 32;
 /// The most state bits a `reset` claim may cover: it has one spec-side control per state bit.
 pub const MAX_STATE_BITS: usize = 1024;
+/// The largest `K` of a `refine` claim (VER18 5.6). Ingot-4 has `K = 2`; the unrolled miter is
+/// `K` copies of the cut, so `max_refine_ands` binds first for a big design.
+pub const MAX_REFINE_K: u32 = 8;
+/// The hard ceiling of `max_refine_ands`: the unrolled graph of a `refine` miter.
+pub const MAX_REFINE_ANDS_CEILING: usize = 1 << 22;
+/// The most output ports a `refine` claim may observe (memory ports and optional pins).
+pub const MAX_OBS_PORTS: usize = 64;
+/// The most specification classes a `refine` claim may witness (VER18 6.4 (ii)).
+pub const MAX_CASES: usize = 256;
 
 /// The budgets of one run. See the module documentation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -70,6 +83,14 @@ pub struct Limits {
     pub max_bmc_depth: u32,
     /// At most this many state bits in a `reset` claim.
     pub max_state_bits: usize,
+    /// At most this large a `K` in a `refine` claim.
+    pub max_refine_k: u32,
+    /// At most this many AND nodes in the unrolled graph of a `refine` miter.
+    pub max_refine_ands: usize,
+    /// At most this many observed output ports in a `refine` claim.
+    pub max_obs_ports: usize,
+    /// At most this many specification classes a `refine` claim witnesses.
+    pub max_cases: usize,
 }
 
 impl Limits {
@@ -83,6 +104,10 @@ impl Limits {
         max_conjuncts: MAX_CONJUNCTS,
         max_bmc_depth: MAX_BMC_DEPTH,
         max_state_bits: MAX_STATE_BITS,
+        max_refine_k: MAX_REFINE_K,
+        max_refine_ands: 1 << 21,
+        max_obs_ports: MAX_OBS_PORTS,
+        max_cases: MAX_CASES,
     };
 
     /// Refuse a limit above its ceiling (`HW01`). Called at the top of every public run.
@@ -136,6 +161,30 @@ impl Limits {
                 self.max_state_bits as u64,
                 MAX_STATE_BITS as u64,
             );
+        }
+        if self.max_refine_k > MAX_REFINE_K {
+            return over(
+                "max_refine_k",
+                u64::from(self.max_refine_k),
+                u64::from(MAX_REFINE_K),
+            );
+        }
+        if self.max_refine_ands > MAX_REFINE_ANDS_CEILING {
+            return over(
+                "max_refine_ands",
+                self.max_refine_ands as u64,
+                MAX_REFINE_ANDS_CEILING as u64,
+            );
+        }
+        if self.max_obs_ports > MAX_OBS_PORTS {
+            return over(
+                "max_obs_ports",
+                self.max_obs_ports as u64,
+                MAX_OBS_PORTS as u64,
+            );
+        }
+        if self.max_cases > MAX_CASES {
+            return over("max_cases", self.max_cases as u64, MAX_CASES as u64);
         }
         Ok(())
     }

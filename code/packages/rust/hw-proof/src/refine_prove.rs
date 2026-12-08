@@ -1,0 +1,2078 @@
+//! # The `refine` obligation and the second form of `reset` (VER18 5.3, 5.6, 6.1, 7.2)
+//!
+//! One `refine` claim is one obligation, one CNF, one row. Its miter unrolls `K` copies of the
+//! cut transition, a fresh input vector per clock, and derives `Bad` from the transition edges
+//! (VER18 6.2):
+//!
+//! ```text
+//!   s_0 = s                      s_k = d(s_{k-1}, i_k)            o_k = o(s_{k-1}, i_k)
+//!   a   = abs(s)                 wiring: the mapped state bits, field by field
+//!
+//!   constraints (unit clauses):  Boundary(s)  Inv(s)  Env(i_k)  NOT Rst(i_k)      k = 1..K
+//!
+//!   done_k      the SPECIFICATION's statement that the instruction is complete after k clocks
+//!   mid_k       = NOT done_1 and ... and NOT done_k              (mid_0 = true)
+//!   c = k       = done_k and mid_{k-1}                           c is decided on the spec side
+//!   e           = ext_k(i_1..i_k) where c = k                    one mux over k
+//!   step        = step_A(a, e)
+//!
+//!   (a)   Bad_a      = mid_K                                          not done within K clocks
+//!   (b)   Bad_b[j]   = OR_k  c=k  and  NOT B_j(s_k)        per Boundary conjunct j
+//!         Bad_b[j]   = OR_k  c=k  and  NOT P_j(s_k)        per Inv conjunct j
+//!   (b')  Bad_b'     = OR_{k<K}  mid_k  and  Boundary(s_k)           mid state taken for a boundary
+//!   (c)   Bad_c[f]   = OR_k  c=k  and  abs_f(s_k) /= step_f          per abs field f
+//!   (d)   Bad_d[p]   = OR_k  mid_{k-1}  and  o_k[p] /= obs_k[p]      per observed port p
+//!
+//!   Bad = OR of every conjunct's Bad
+//! ```
+//!
+//! `step_A` is built **once**, on `e` selected by `done` (`e_1` if `done_1`, else `e_2` ...),
+//! which is the same formula as `K` copies of `c = k and abs(s_k) /= step_A(a, e_k)` and `K`
+//! times smaller.
+//!
+//! The second form of the reset claim (VER18 5.3) is one clock from any state with `Rst`:
+//!
+//! ```text
+//!   constraints:  Env(i)  Rst(i)                (s free)
+//!   Bad = OR_j NOT B_j(d)  or  OR_j NOT P_j(d)  or  NOT Init_A(abs(d))
+//! ```
+//!
+//! ## Every predicate is called once per build
+//!
+//! As in `induct`: each predicate and each machine function is **called once** over the cut's
+//! own variables; every other instance (a state predicate at clock `k`, `Env` at clock `k`) is a
+//! structural copy made by [`Template::over`]. The structural digest in `iface` is of the
+//! one call that is proved.
+//!
+//! ## Per-conjunct controls
+//!
+//! The conjuncts of the list above (a, one per Boundary conjunct, one per Inv conjunct, b', one
+//! per abs field, one per observed port; for the second form, one per Boundary conjunct, Inv
+//! conjunct and `Init_A`) each get a **flipped** control: the conjunct's violation clauses are
+//! replaced by their holding counterparts, so the control is SAT exactly where the conjunct
+//! holds and *is reached* (its guard `c = k`, `mid_{k-1}`, ... is true). The model must satisfy
+//! the constraints, flip that conjunct, and leave the real obligation holding on the
+//! unmutated netlist, on both engines. `conj-controls k/n` records how many were SAT. As the
+//! engine documents for `invariant` (VER18 14.4), on an emitted row this is logic, not
+//! independent evidence: it is a self-check that the builder reads each conjunct and that a
+//! conjunct's guard is reachable. A conjunct that **cannot** be reached is `HW06`: for
+//! example `(b')` on a netlist whose every instruction takes one clock, which says `K` is
+//! larger than the machine needs.
+//!
+//! ## Two engines on every model
+//!
+//! A decoded model `(s, i_1..i_K)` is replayed on `CutAig::step64` **and**
+//! `hnl_flat::Machine` (next states **and** outputs must agree) and the predicates and the
+//! machine are run in the [`Concrete`] domain, which does not call the AIG builder. The
+//! graph's own edges are evaluated with `Aig::eval`. Any disagreement is an internal error.
+
+use crate::claim::{Claim, Constraint, Kind, SpecIo};
+use crate::domain::{BvDomain, Concrete, Lanes, Symbolic};
+use crate::error::{echo, Code, Counterexample, Failure};
+use crate::eval::{broadcast, io_lanes, one_bit_lanes, port_map};
+use crate::induct::{
+    cone_inputs_within, eval_pred, instantiate_both, io_over, run_clocks_out, Point, Template,
+};
+use crate::labels::{CollapseReason, LABEL_REFINE_NO_OBS, LABEL_REFINE_OBS, LABEL_SAT_DRAT};
+use crate::limits::Limits;
+use crate::miter::{
+    cone_digest, ensure_same_domain, extends, groups_digest, nodes_are_ordered, predicate_edge,
+    set_digest, Encoded,
+};
+use crate::mutate::{
+    apply, catalogue, catalogue_in_reserving, cone_of_flops, reset_network_candidates, Mutation,
+};
+use crate::prove::{check_checker_size, Report, RowEvidence, Uncommitted};
+use crate::receipt::{id_token, Collapsed, ControlKind, Method, Row, RowKind, RowVerdict};
+use crate::refine::{AbsMap, FieldDef, MachineObj, Named, PortClass, Refinement};
+use crate::solve::{
+    judge, model_satisfies, propagation_refutes, solve_cnf, Evidence, Judged, Verdict,
+};
+use bit_blaster::aig::{Aig, Edge, Node};
+use bit_blaster::bv::BitVec;
+use bit_blaster::tseitin::Tseitin;
+use cdcl_sat::{write_dimacs, Cnf};
+use coding_adventures_sha256::sha256_hex;
+use hnl_aig::{import, CutAig};
+use hnl_flat::FlatNetlist;
+
+fn hw(code: Code, m: impl Into<String>) -> Failure {
+    Failure::finding(code, m)
+}
+
+// ------------------------------------------------------------------- the plan --
+
+/// One observed output port of the netlist.
+#[derive(Clone, Debug)]
+pub(crate) struct ObsPort {
+    pub name: String,
+    /// Offset of the port's first bit in the flat output vector (`cut.o`).
+    pub off: usize,
+    pub width: usize,
+    pub memory: bool,
+}
+
+/// What the claim's structural checks learned about the netlist: the resolved abstraction map
+/// (per machine field, in machine order: the state bit of each field bit), the observed ports
+/// in declaration order, the data inputs and the classes.
+pub(crate) struct Plan {
+    pub k: usize,
+    pub fields: Vec<(FieldDef, Vec<usize>)>,
+    pub mapped: Vec<bool>,
+    pub obs: Vec<ObsPort>,
+    pub cases: Vec<String>,
+}
+
+/// The first few indices of `bits` for a message (at most 8).
+fn few(bits: &[usize]) -> String {
+    let mut t: Vec<String> = bits.iter().take(8).map(|b| b.to_string()).collect();
+    if bits.len() > 8 {
+        t.push("...".to_string());
+    }
+    t.join(",")
+}
+
+/// The primary-input variables (indices into the AIG's input list) in the cone of `roots`.
+/// Iterative; one visit per node.
+fn reached_inputs(aig: &Aig, roots: &[Edge]) -> Vec<usize> {
+    let mut seen = vec![false; aig.num_nodes()];
+    let mut stack: Vec<usize> = roots.iter().map(|e| e.node()).collect();
+    let mut vars = Vec::new();
+    while let Some(n) = stack.pop() {
+        if n >= seen.len() || seen[n] {
+            continue;
+        }
+        seen[n] = true;
+        match aig.node(n) {
+            Node::False => {}
+            Node::Input(k) => vars.push(k),
+            Node::And(a, b) => {
+                stack.push(a.node());
+                stack.push(b.node());
+            }
+        }
+    }
+    vars.sort_unstable();
+    vars
+}
+
+/// The structural checks of VER18 5.6 that need no solver and no unrolled graph: completeness
+/// and coverage of `abs`, the classification of the output ports, the netlist side of the
+/// memory-port rule. `full` is false for the second form, which has no ports and no `K`.
+pub(crate) fn plan(
+    rf: &Refinement<'_>,
+    cut: &CutAig,
+    limits: &Limits,
+    full: bool,
+) -> Result<Plan, Failure> {
+    let (n_i, n_s) = (cut.i.len(), cut.s.len());
+    if rf.k == 0 {
+        return Err(hw(
+            Code::Hw10,
+            "a refine claim needs a bound K of at least 1",
+        ));
+    }
+    if rf.k > limits.max_refine_k {
+        return Err(hw(
+            Code::Hw01,
+            format!("K = {} is over the limit {}", rf.k, limits.max_refine_k),
+        ));
+    }
+    if n_s == 0 {
+        return Err(hw(
+            Code::Hw10,
+            "a refine claim needs at least one flip-flop",
+        ));
+    }
+    if n_s > limits.max_state_bits {
+        return Err(hw(
+            Code::Hw01,
+            format!(
+                "a refine claim covers {n_s} state bits, over the limit {}",
+                limits.max_state_bits
+            ),
+        ));
+    }
+    let Some(map) = &rf.abs else {
+        return Err(hw(
+            Code::Hw10,
+            "the refinement has no abstraction map (abs)",
+        ));
+    };
+    if rf.rst.is_none() {
+        return Err(hw(
+            Code::Hw10,
+            "the refinement has no reset predicate Rst (VER18 5.3)",
+        ));
+    }
+    for (what, list) in [("Boundary", &rf.boundary), ("Inv", &rf.invs)] {
+        if list.is_empty() {
+            return Err(hw(
+                Code::Hw10,
+                format!("the refinement has no {what} conjunct: it needs at least one"),
+            ));
+        }
+        if list.len() > limits.max_conjuncts {
+            return Err(hw(
+                Code::Hw01,
+                format!(
+                    "{} {what} conjuncts, over the limit {}",
+                    list.len(),
+                    limits.max_conjuncts
+                ),
+            ));
+        }
+    }
+    let mut seen: Vec<&str> = Vec::new();
+    for n in &rf.boundary {
+        id_token("a Boundary conjunct name", &n.name)?;
+        // The name is printed inside the `iface` field as `name:digest+name:digest`, so it
+        // must not hold the separators of that field.
+        if n.name
+            .bytes()
+            .any(|b| matches!(b, b':' | b'+' | b',' | b'='))
+        {
+            return Err(hw(
+                Code::Hw10,
+                "a Boundary conjunct name may not hold ':', '+', ',' or '='",
+            ));
+        }
+        if seen.contains(&n.name.as_str()) {
+            return Err(hw(Code::Hw10, "two Boundary conjuncts have the same name"));
+        }
+        seen.push(&n.name);
+    }
+
+    // The machine's fields.
+    let defs = rf.machine.fields();
+    if defs.is_empty() || defs.len() > n_s {
+        return Err(hw(
+            Code::Hw10,
+            format!(
+                "the specification machine has {} fields; it needs between 1 and the {n_s} state bits",
+                defs.len()
+            ),
+        ));
+    }
+    let mut names: Vec<&str> = Vec::new();
+    for f in &defs {
+        id_token("a specification field name", &f.name)?;
+        if f.width == 0 {
+            return Err(hw(Code::Hw10, "a specification field is 0 bits wide"));
+        }
+        if names.contains(&f.name.as_str()) {
+            return Err(hw(
+                Code::Hw10,
+                "two specification fields have the same name",
+            ));
+        }
+        names.push(&f.name);
+    }
+
+    // Coverage of A: every field mapped exactly once, widths matching.
+    if map.fields.len() > defs.len() {
+        // A name mapped twice (or a field the machine does not have): the first duplicate is
+        // found below, this only bounds the loop.
+        let mut dup = Vec::new();
+        for (k, (n, _)) in map.fields.iter().enumerate() {
+            if map.fields[..k].iter().any(|(m, _)| m == n) {
+                dup.push(n.as_str());
+            }
+        }
+        return Err(hw(
+            Code::Hw10,
+            match dup.first() {
+                Some(n) => format!(
+                    "specification field {} is mapped twice: every field must be mapped from exactly one set of state bits",
+                    echo(n)
+                ),
+                None => format!(
+                    "the map names {} fields, the machine has {}",
+                    map.fields.len(),
+                    defs.len()
+                ),
+            },
+        ));
+    }
+    let mut fields: Vec<(FieldDef, Vec<usize>)> = Vec::with_capacity(defs.len());
+    for def in &defs {
+        let mut hits = map.fields.iter().filter(|(n, _)| *n == def.name);
+        let Some((_, bits)) = hits.next() else {
+            return Err(hw(
+                Code::Hw10,
+                format!(
+                    "specification field {} is not mapped: coverage of A needs every field",
+                    echo(&def.name)
+                ),
+            ));
+        };
+        if hits.next().is_some() {
+            return Err(hw(
+                Code::Hw10,
+                format!(
+                    "specification field {} is mapped twice: every field must be mapped from exactly one set of state bits",
+                    echo(&def.name)
+                ),
+            ));
+        }
+        if bits.len() != def.width {
+            return Err(hw(
+                Code::Hw10,
+                format!(
+                    "specification field {} is {} bits wide, its map has {} state bits",
+                    echo(&def.name),
+                    def.width,
+                    bits.len()
+                ),
+            ));
+        }
+        fields.push((def.clone(), bits.clone()));
+    }
+    for (n, _) in &map.fields {
+        if !defs.iter().any(|d| d.name == *n) {
+            return Err(hw(
+                Code::Hw10,
+                format!(
+                    "the map names field {}, which the specification machine does not have",
+                    echo(n)
+                ),
+            ));
+        }
+    }
+
+    // Completeness: every state bit has exactly one role.
+    let mut role: Vec<Option<&'static str>> = vec![None; n_s];
+    let mut claim_bit = |b: usize, r: &'static str| -> Result<(), Failure> {
+        let Some(slot) = role.get_mut(b) else {
+            return Err(hw(
+                Code::Hw10,
+                format!("state bit {b} is out of range: the netlist has {n_s} state bits"),
+            ));
+        };
+        match *slot {
+            None => {
+                *slot = Some(r);
+                Ok(())
+            }
+            Some(prev) => Err(hw(
+                Code::Hw10,
+                match (prev, r) {
+                    ("dont-care", "mapped") | ("mapped", "dont-care") => format!(
+                        "state bit {b} is a don't-care bit but abs reads it: a D bit may not be in the cone of abs (VER18 5.3)"
+                    ),
+                    ("mapped", "mapped") => format!(
+                        "state bit {b} feeds two specification field bits: every state bit has exactly one role"
+                    ),
+                    _ => format!(
+                        "state bit {b} has two roles ({prev} and {r}): every state bit is mapped, control or don't-care, exactly one"
+                    ),
+                },
+            )),
+        }
+    };
+    // Order of the checks is the order of the messages a reader wants: a D bit that abs
+    // reads is reported as that, not as a double role.
+    for b in &map.dont_care {
+        claim_bit(*b, "dont-care")?;
+    }
+    for (_, bits) in &fields {
+        for b in bits {
+            claim_bit(*b, "mapped")?;
+        }
+    }
+    for b in &map.control {
+        claim_bit(*b, "control")?;
+    }
+    let missing: Vec<usize> = role
+        .iter()
+        .enumerate()
+        .filter(|(_, r)| r.is_none())
+        .map(|(b, _)| b)
+        .collect();
+    if !missing.is_empty() {
+        return Err(hw(
+            Code::Hw10,
+            format!(
+                "state bits {} are in no role: every flip-flop must be mapped, control or don't-care (a dropped state element)",
+                few(&missing)
+            ),
+        ));
+    }
+    let mapped: Vec<bool> = role.iter().map(|r| *r == Some("mapped")).collect();
+
+    // Output ports and data inputs.
+    let mut obs: Vec<ObsPort> = Vec::new();
+    let mut data_idx: Vec<usize> = Vec::new();
+    if full {
+        if rf.ports.len() > cut.output_ports.len() {
+            return Err(hw(
+                Code::Hw10,
+                "more output port declarations than the netlist has output ports (a port declared twice?)",
+            ));
+        }
+        let mut offsets = Vec::with_capacity(cut.output_ports.len());
+        let mut off = 0usize;
+        for p in &cut.output_ports {
+            offsets.push((p.name.as_str(), off, p.bits.width()));
+            off += p.bits.width();
+        }
+        let mut classified: Vec<&str> = Vec::new();
+        for (name, class) in &rf.ports {
+            let Some(&(_, off, width)) = offsets.iter().find(|(n, _, _)| *n == name.as_str())
+            else {
+                return Err(hw(
+                    Code::Hw10,
+                    format!(
+                        "output port {} is declared but the netlist has no such output",
+                        echo(name)
+                    ),
+                ));
+            };
+            if classified.contains(&name.as_str()) {
+                return Err(hw(
+                    Code::Hw10,
+                    format!("output port {} is classified twice", echo(name)),
+                ));
+            }
+            classified.push(name);
+            if *class != PortClass::Ignored {
+                obs.push(ObsPort {
+                    name: name.clone(),
+                    off,
+                    width,
+                    memory: *class == PortClass::Memory,
+                });
+            }
+        }
+        for (name, _, _) in &offsets {
+            if !classified.contains(name) {
+                return Err(hw(
+                    Code::Hw10,
+                    format!(
+                        "output port {} is not classified: declare it observe_memory, observe or ignore_output (a port nobody mentioned would be silently unobserved)",
+                        echo(name)
+                    ),
+                ));
+            }
+        }
+        if obs.len() > limits.max_obs_ports {
+            return Err(hw(
+                Code::Hw01,
+                format!(
+                    "{} observed ports, over the limit {}",
+                    obs.len(),
+                    limits.max_obs_ports
+                ),
+            ));
+        }
+        // Data inputs.
+        if rf.data_inputs.len() > cut.input_ports.len() {
+            return Err(hw(
+                Code::Hw10,
+                "more data input declarations than the netlist has input ports",
+            ));
+        }
+        let map_idx = port_map(cut)?;
+        for name in &rf.data_inputs {
+            let Some(pi) = cut.input_ports.iter().position(|p| p.name == *name) else {
+                return Err(hw(
+                    Code::Hw10,
+                    format!(
+                        "data input {} is declared but the netlist has no such input",
+                        echo(name)
+                    ),
+                ));
+            };
+            for k in map_idx[pi].iter().flatten() {
+                if data_idx.contains(k) {
+                    return Err(hw(
+                        Code::Hw10,
+                        format!("data input {} is declared twice", echo(name)),
+                    ));
+                }
+                data_idx.push(*k);
+            }
+        }
+        let has_memory = obs.iter().any(|p| p.memory);
+        if has_memory && data_idx.is_empty() {
+            return Err(hw(
+                Code::Hw10,
+                "the claim observes a memory port but declares no data input: the netlist-side rule (the cone of a memory port contains no data input of its clock, VER18 5.6) cannot be checked",
+            ));
+        }
+        // The netlist side: the cone of each memory port contains no data input.
+        for p in obs.iter().filter(|p| p.memory) {
+            let roots: Vec<Edge> = (p.off..p.off + p.width)
+                .filter_map(|b| cut.o.get(b).copied())
+                .collect();
+            let reached = reached_inputs(&cut.aig, &roots);
+            if let Some(v) = reached.iter().find(|v| data_idx.contains(v)) {
+                return Err(hw(
+                    Code::Hw10,
+                    format!(
+                        "the cone of memory port {} contains the data input bit {v} of its own clock: the free-input cut would hide a combinational loop through the memory (VER18 5.6)",
+                        echo(&p.name)
+                    ),
+                ));
+            }
+        }
+        let _ = n_i;
+    }
+    let cases = rf.machine.cases();
+    if cases.len() > limits.max_cases {
+        return Err(hw(
+            Code::Hw01,
+            format!(
+                "{} specification classes, over the limit {}",
+                cases.len(),
+                limits.max_cases
+            ),
+        ));
+    }
+    for c in &cases {
+        id_token("a specification class name", c)?;
+    }
+    Ok(Plan {
+        k: rf.k as usize,
+        fields,
+        mapped,
+        obs,
+        cases,
+    })
+}
+
+// ------------------------------------------------------------------ conjuncts --
+
+/// One compared conjunct (see the module documentation).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Conj {
+    /// (a)
+    Done,
+    /// (b) for Boundary conjunct `j`, and the second form's `Boundary_j(d)`.
+    Boundary(usize),
+    /// (b) for Inv conjunct `j`, and the second form's `Inv_j(d)`.
+    Inv(usize),
+    /// (b')
+    Mid,
+    /// (c) for abs field `f`.
+    Field(usize),
+    /// (d) for observed port `p`.
+    Port(usize),
+    /// The second form's `Init_A(abs(d))`.
+    Init,
+}
+
+fn conj_list(refine: bool, plan: &Plan, nb: usize, ni: usize) -> Vec<Conj> {
+    let mut v = Vec::new();
+    if refine {
+        v.push(Conj::Done);
+    }
+    v.extend((0..nb).map(Conj::Boundary));
+    v.extend((0..ni).map(Conj::Inv));
+    if refine {
+        if plan.k > 1 {
+            v.push(Conj::Mid);
+        }
+        v.extend((0..plan.fields.len()).map(Conj::Field));
+        v.extend((0..plan.obs.len()).map(Conj::Port));
+    } else {
+        v.push(Conj::Init);
+    }
+    v
+}
+
+fn conj_name(rf: &Refinement<'_>, plan: &Plan, c: Conj) -> String {
+    match c {
+        Conj::Done => "(a) the instruction completes within K clocks".to_string(),
+        Conj::Boundary(j) => format!(
+            "(b) Boundary conjunct {} holds where the instruction ends",
+            rf.boundary.get(j).map_or("?", |n| n.name.as_str())
+        ),
+        Conj::Inv(j) => format!("(b) Inv conjunct {j} holds where the instruction ends"),
+        Conj::Mid => "(b') a mid state is not taken for a boundary".to_string(),
+        Conj::Field(f) => format!(
+            "(c) abs field {} commutes with step_A",
+            plan.fields.get(f).map_or("?", |(d, _)| d.name.as_str())
+        ),
+        Conj::Port(p) => format!(
+            "(d) observed port {}",
+            plan.obs.get(p).map_or("?", |o| o.name.as_str())
+        ),
+        Conj::Init => "Init_A holds after the reset clock".to_string(),
+    }
+}
+
+// ----------------------------------------------------------------------- frame --
+
+/// Everything the formulas read, in one domain: built from edges (symbolic) or from a point
+/// (concrete), consumed by one generic function, so the obligation is written **once**.
+pub(crate) struct Frame<V> {
+    pub k: usize,
+    /// `[clock 0..=K][conjunct]`: `Boundary_j(s_clock)`, 1 bit. (The second form uses
+    /// clock 1, the state after the reset clock.)
+    pub bnd: Vec<Vec<V>>,
+    pub inv: Vec<Vec<V>>,
+    /// `done_k`, index `k - 1`.
+    pub done: Vec<V>,
+    /// `[clock 0..=K][field]`: `abs(s_clock)`.
+    pub abs: Vec<Vec<V>>,
+    /// `step_A(abs(s), e)` per field.
+    pub step: Vec<V>,
+    /// `[k - 1][port]`: the specification's observation at clock `k`.
+    pub obs: Vec<Vec<V>>,
+    /// `[k - 1][port]`: what the netlist drives at clock `k`.
+    pub out: Vec<Vec<V>>,
+    /// `Init_A(abs(d))` (second form).
+    pub init: Option<V>,
+}
+
+fn or_all<D: BvDomain>(d: &mut D, xs: &[D::V]) -> D::V {
+    let mut acc = d.constant(1, 0);
+    for x in xs {
+        acc = d.or(&acc, x);
+    }
+    acc
+}
+
+fn and_all<D: BvDomain>(d: &mut D, xs: &[D::V]) -> D::V {
+    let mut acc = d.constant(1, 1);
+    for x in xs {
+        acc = d.and(&acc, x);
+    }
+    acc
+}
+
+/// The violation of a property `holds` (1 bit): its negation, or, in a flipped control, the
+/// property itself.
+fn viol<D: BvDomain>(d: &mut D, holds: &D::V, flipped: bool) -> D::V {
+    if flipped {
+        holds.clone()
+    } else {
+        d.not(holds)
+    }
+}
+
+/// `mid[k]` = `NOT done_1 and ... and NOT done_k` (`mid[0]` = true), and `ceq[k - 1]` =
+/// `c = k` = `done_k and mid[k - 1]`.
+struct Guards<V> {
+    mid: Vec<V>,
+    ceq: Vec<V>,
+}
+
+fn guards<D: BvDomain>(d: &mut D, done: &[D::V]) -> Guards<D::V> {
+    let mut mid = vec![d.constant(1, 1)];
+    let mut ceq = Vec::with_capacity(done.len());
+    for (k, dk) in done.iter().enumerate() {
+        ceq.push(d.and(dk, &mid[k]));
+        let nd = d.not(dk);
+        let next = d.and(&mid[k], &nd);
+        mid.push(next);
+    }
+    Guards { mid, ceq }
+}
+
+/// The violation of conjunct `c` of a `refine` obligation (a 1-bit value), `flipped` as
+/// described in the module documentation.
+fn refine_conj_bad<D: BvDomain>(
+    d: &mut D,
+    f: &Frame<D::V>,
+    g: &Guards<D::V>,
+    c: Conj,
+    flipped: bool,
+) -> D::V {
+    let mut terms: Vec<D::V> = Vec::new();
+    match c {
+        Conj::Done => {
+            let m = g.mid[f.k].clone();
+            return if flipped { d.not(&m) } else { m };
+        }
+        Conj::Boundary(j) | Conj::Inv(j) => {
+            let table = if matches!(c, Conj::Boundary(_)) {
+                &f.bnd
+            } else {
+                &f.inv
+            };
+            for k in 1..=f.k {
+                let holds = &table[k][j];
+                let v = viol(d, holds, flipped);
+                terms.push(d.and(&g.ceq[k - 1], &v));
+            }
+        }
+        Conj::Mid => {
+            for k in 1..f.k {
+                let b = and_all(d, &f.bnd[k]);
+                let v = if flipped { d.not(&b) } else { b };
+                terms.push(d.and(&g.mid[k], &v));
+            }
+        }
+        Conj::Field(fi) => {
+            for k in 1..=f.k {
+                let holds = d.eq(&f.abs[k][fi], &f.step[fi]);
+                let v = viol(d, &holds, flipped);
+                terms.push(d.and(&g.ceq[k - 1], &v));
+            }
+        }
+        Conj::Port(p) => {
+            for k in 1..=f.k {
+                let holds = d.eq(&f.out[k - 1][p], &f.obs[k - 1][p]);
+                let v = viol(d, &holds, flipped);
+                terms.push(d.and(&g.mid[k - 1], &v));
+            }
+        }
+        // Not a conjunct of a refine obligation: a malformed list reads as no violation.
+        Conj::Init => {}
+    }
+    or_all(d, &terms)
+}
+
+/// The violation of conjunct `c` of the second form.
+fn reset2_conj_bad<D: BvDomain>(d: &mut D, f: &Frame<D::V>, c: Conj, flipped: bool) -> D::V {
+    match c {
+        Conj::Boundary(j) => viol(d, &f.bnd[1][j].clone(), flipped),
+        Conj::Inv(j) => viol(d, &f.inv[1][j].clone(), flipped),
+        Conj::Init => match &f.init {
+            Some(i) => viol(d, &i.clone(), flipped),
+            None => d.constant(1, 1),
+        },
+        _ => d.constant(1, 0),
+    }
+}
+
+// ------------------------------------------------------------------ the build --
+
+/// How the obligation is read.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum RMode {
+    /// The real obligation.
+    Real,
+    /// Conjunct `j` (an index into the conjunct list) with its violation clauses flipped,
+    /// and **only** that conjunct as `Bad`.
+    Flip(usize),
+}
+
+/// Structural digests of everything the claim's code built in one build. Two builds of the
+/// same claim must agree (VER18 14.2 "predicate stability").
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct RDigests {
+    boundary: Vec<String>,
+    inv: Vec<String>,
+    abs: String,
+    rst: String,
+    env: Option<String>,
+    ext: String,
+    done: String,
+    obs: String,
+    step: String,
+    init: String,
+    cases: Vec<String>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Role {
+    RstSat,
+    NotRstSat,
+    BoundarySat,
+    InvSat,
+    PremiseSat,
+    CaseSat(usize),
+}
+
+impl Role {
+    fn complaint(self, cases: &[String]) -> String {
+        match self {
+            Role::RstSat => "the reset predicate (with the environment) is unsatisfiable: no input asserts reset, so every claim under it would hold vacuously".to_string(),
+            Role::NotRstSat => "the environment together with not Rst is unsatisfiable: reset is asserted on every input, so the refinement (which asserts not Rst at every clock) would hold vacuously".to_string(),
+            Role::BoundarySat => "Boundary is unsatisfiable: there is no boundary state, so the refinement holds vacuously (is Boundary wired to a stuck flop?)".to_string(),
+            Role::InvSat => "Inv is unsatisfiable: every state is excluded, so the refinement holds vacuously".to_string(),
+            Role::PremiseSat => "Boundary, Inv and the environment (with not Rst) are jointly unsatisfiable: the refinement would hold vacuously".to_string(),
+            Role::CaseSat(j) => format!(
+                "the specification class {} is empty under Boundary, Inv and Env: a class that Inv or Env accidentally excludes would hold vacuously (VER18 6.4 (ii))",
+                echo(cases.get(j).map_or("?", String::as_str))
+            ),
+        }
+    }
+}
+
+/// The graph of one obligation.
+pub(crate) struct Rb {
+    aig: Aig,
+    n_i: usize,
+    n_s: usize,
+    clocks: usize,
+    constraints: Vec<Edge>,
+    bad: Edge,
+    digests: RDigests,
+    witnesses: Vec<(Role, Vec<Edge>)>,
+}
+
+/// What kind of variable an AIG input index is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Var {
+    /// The primary inputs of clock `c` (1-based).
+    Input(usize),
+    /// State bit `b` (of the premise state `s`).
+    State(usize),
+}
+
+fn var_of(idx: usize, n_i: usize, n_s: usize) -> Var {
+    if idx < n_i {
+        Var::Input(1)
+    } else if idx < n_i + n_s {
+        Var::State(idx - n_i)
+    } else {
+        Var::Input(2 + (idx - n_i - n_s) / n_i.max(1))
+    }
+}
+
+/// `value` as one value of `width` bits from the state edges `bits`.
+fn field_values(edges: &[Edge], fields: &[(FieldDef, Vec<usize>)]) -> Vec<BitVec> {
+    fields
+        .iter()
+        .map(|(_, bits)| BitVec {
+            bits: bits
+                .iter()
+                .map(|&b| edges.get(b).copied().unwrap_or(Edge::FALSE))
+                .collect(),
+        })
+        .collect()
+}
+
+fn bit(e: Edge) -> BitVec {
+    BitVec { bits: vec![e] }
+}
+
+fn one(v: &BitVec, what: &str) -> Result<Edge, Failure> {
+    if v.width() == 1 {
+        Ok(v.bits[0])
+    } else {
+        Err(hw(
+            Code::Hw10,
+            format!("{what} is {} bits wide, not 1", v.width()),
+        ))
+    }
+}
+
+/// A function of the specification may not misuse the domain: the one fault it may pass on is
+/// the size budget (`HW01`).
+fn domain_ok(sym: &Symbolic, id: u64) -> Result<(), Failure> {
+    ensure_same_domain(sym, id)?;
+    match sym.fault() {
+        None => Ok(()),
+        Some(crate::domain::DomainFault::TooLarge { .. }) => Err(hw(
+            Code::Hw01,
+            format!(
+                "the obligation is over its size budget: {}",
+                sym.fault().map(ToString::to_string).unwrap_or_default()
+            ),
+        )),
+        Some(f) => Err(hw(
+            Code::Hw10,
+            format!("a function of the specification misused an operation: {f}"),
+        )),
+    }
+}
+
+impl Rb {
+    /// Build the obligation of `rf` (`refine`, or the second form when `refine` is false).
+    pub(crate) fn build(
+        rf: &Refinement<'_>,
+        plan: &Plan,
+        refine: bool,
+        cut: &CutAig,
+        mode: RMode,
+        limits: &Limits,
+    ) -> Result<Rb, Failure> {
+        let (n_i, n_s) = (cut.i.len(), cut.s.len());
+        let clocks = if refine { plan.k } else { 1 };
+        let budget = limits.max_refine_ands;
+        let mut sym = Symbolic::new(cut.aig.clone(), budget);
+        let sym_id = sym.id();
+
+        // The unrolling. The size is checked BEFORE each copy is added.
+        let mut ins: Vec<Vec<Edge>> = vec![cut.i.clone()];
+        let mut outs: Vec<Vec<Edge>> = vec![cut.o.clone()];
+        let mut nexts: Vec<Vec<Edge>> = vec![cut.d.clone()];
+        for t in 1..clocks {
+            if sym.aig().num_ands().saturating_add(cut.aig.num_ands()) > budget {
+                return Err(hw(
+                    Code::Hw01,
+                    format!("unrolling {clocks} clocks needs more than the budget of {budget} AND nodes"),
+                ));
+            }
+            let fresh: Vec<Edge> = (0..n_i).map(|_| sym.aig_mut().input()).collect();
+            let (o, d) = instantiate_both(sym.aig_mut(), cut, &fresh, &nexts[t - 1]);
+            ins.push(fresh);
+            outs.push(o);
+            nexts.push(d);
+        }
+
+        // The predicates and the machine: each called ONCE, over clock 1 and the premise state.
+        let io0 = io_over(cut, &ins[0], &cut.s)?;
+        let env0 = predicate_edge(
+            &mut sym,
+            sym_id,
+            rf.env.as_ref().map(|c| &c.sym),
+            &io0,
+            "environment",
+        )?;
+        let rst0 = predicate_edge(
+            &mut sym,
+            sym_id,
+            rf.rst.as_ref().map(|c| &c.sym),
+            &io0,
+            "reset",
+        )?
+        .ok_or_else(|| hw(Code::Hw01, "the obligation is over its size budget"))?;
+        let mut conj_edges = |list: &[Named<'_>], what: &str| -> Result<Vec<Edge>, Failure> {
+            let mut v = Vec::with_capacity(list.len());
+            for n in list {
+                let e = predicate_edge(&mut sym, sym_id, Some(&n.c.sym), &io0, what)?
+                    .ok_or_else(|| hw(Code::Hw01, "the obligation is over its size budget"))?;
+                v.push(e);
+            }
+            Ok(v)
+        };
+        let bnd_s = conj_edges(&rf.boundary, "Boundary")?;
+        let inv_s = conj_edges(&rf.invs, "Inv")?;
+
+        let machine: &dyn MachineObj = rf.machine;
+        let ins_io: Vec<SpecIo<BitVec>> = ins
+            .iter()
+            .map(|i| io_over(cut, i, &[]))
+            .collect::<Result<_, _>>()?;
+        let abs0 = field_values(&cut.s, &plan.fields);
+        let field_widths: Vec<usize> = plan.fields.iter().map(|(d, _)| d.width).collect();
+        let shape = |vals: &[BitVec], want: &[usize], what: &str| -> Result<(), Failure> {
+            if vals.len() != want.len() || vals.iter().zip(want).any(|(v, w)| v.width() != *w) {
+                return Err(hw(
+                    Code::Hw10,
+                    format!("{what} does not have the shape the claim declared (count and widths)"),
+                ));
+            }
+            Ok(())
+        };
+
+        // Machine functions of the refine obligation.
+        let mut ext_k: Vec<Vec<BitVec>> = Vec::new();
+        let mut done_e: Vec<Edge> = Vec::new();
+        let mut obs_k: Vec<Vec<BitVec>> = Vec::new();
+        let mut step_v: Vec<BitVec> = Vec::new();
+        let mut case_e: Vec<Edge> = Vec::new();
+        let mut init_e: Option<Edge> = None;
+        if refine {
+            for k in 1..=clocks {
+                ext_k.push(machine.ext_s(&mut sym, k, &ins_io));
+            }
+            for k in 1..=clocks {
+                let v = machine.done_s(&mut sym, k, &abs0, &ins_io);
+                done_e.push(one(&v, "done_k")?);
+            }
+            let port_widths: Vec<usize> = plan.obs.iter().map(|p| p.width).collect();
+            for k in 1..=clocks {
+                let v = machine.obs_s(&mut sym, k, &abs0, &ins_io);
+                shape(&v, &port_widths, "obs_k")?;
+                obs_k.push(v);
+            }
+            domain_ok(&sym, sym_id)?;
+            // `e` has one shape for every k.
+            let widths: Vec<usize> = ext_k[0].iter().map(BitVec::width).collect();
+            for e in &ext_k {
+                shape(e, &widths, "ext")?;
+            }
+            // `e` selected by `done`: e_1 if done_1, else e_2 if done_2, ... else e_K.
+            let mut e_sel = ext_k[clocks - 1].clone();
+            for k in (0..clocks - 1).rev() {
+                let c = bit(done_e[k]);
+                for (j, slot) in e_sel.iter_mut().enumerate() {
+                    *slot = sym.mux(&c, &ext_k[k][j], slot);
+                }
+            }
+            step_v = machine.step_s(&mut sym, &abs0, &e_sel);
+            shape(&step_v, &field_widths, "step_A")?;
+            for j in 0..plan.cases.len() {
+                let v = machine.case_s(&mut sym, j, &abs0, &ins_io);
+                case_e.push(one(&v, "a class predicate")?);
+            }
+        } else {
+            let abs_d = field_values(&cut.d, &plan.fields);
+            let v = machine.init_s(&mut sym, &abs_d);
+            init_e = Some(one(&v, "Init_A")?);
+        }
+        domain_ok(&sym, sym_id)?;
+
+        // The claim's code has run, for the last time in this build; nothing it built is
+        // trusted yet.
+        let expected = n_i + n_s + (clocks - 1) * n_i;
+        if sym.aig().num_inputs() != expected {
+            return Err(hw(
+                Code::Hw10,
+                format!(
+                    "the obligation has {} free variables, expected {expected} input and state bits",
+                    sym.aig().num_inputs()
+                ),
+            ));
+        }
+        if !extends(sym.aig(), &cut.aig) {
+            return Err(hw(
+                Code::Hw10,
+                "a function of the claim replaced the netlist's part of the obligation's graph",
+            ));
+        }
+        let nodes = sym.aig().num_nodes();
+        let all_edges = env0
+            .iter()
+            .chain([&rst0])
+            .chain(&bnd_s)
+            .chain(&inv_s)
+            .chain(&done_e)
+            .chain(&case_e)
+            .chain(init_e.iter());
+        let foreign = all_edges.clone().any(|e| e.node() >= nodes)
+            || ext_k
+                .iter()
+                .chain(&obs_k)
+                .flatten()
+                .chain(&step_v)
+                .flat_map(|v| v.bits.iter())
+                .any(|e| e.node() >= nodes);
+        if foreign || !nodes_are_ordered(sym.aig(), cut.aig.num_nodes()) {
+            return Err(hw(
+                Code::Hw10,
+                "a function of the claim used an edge that is not a node of the obligation's graph (an edge of a foreign AIG?)",
+            ));
+        }
+
+        // VER18 5.4 / 5.5 / 5.6: the cones.
+        for e in env0.iter().chain([&rst0]) {
+            if !cone_inputs_within(sym.aig(), *e, &(0..n_i)) {
+                return Err(hw(
+                    Code::Hw10,
+                    "Env and Rst are predicates over the input bits of one clock only; one reads a state bit",
+                ));
+            }
+        }
+        for e in bnd_s.iter().chain(&inv_s) {
+            if !cone_inputs_within(sym.aig(), *e, &(n_i..n_i + n_s)) {
+                return Err(hw(
+                    Code::Hw10,
+                    "Boundary and Inv are predicates over state bits only; one reads a primary input bit",
+                ));
+            }
+        }
+        let allowed_state = |b: usize| plan.mapped.get(b).copied().unwrap_or(false);
+        // `up_to`: the highest clock whose inputs the function may read.
+        let cone_ok = |roots: &[Edge], up_to: usize, what: &str| -> Result<(), Failure> {
+            for v in reached_inputs(sym.aig(), roots) {
+                match var_of(v, n_i, n_s) {
+                    Var::Input(c) if c > up_to => {
+                        return Err(hw(
+                            Code::Hw10,
+                            format!(
+                                "{what} is not causal: its cone reads an input of clock {c}, and it may read clocks up to {up_to} only (VER18 5.6)"
+                            ),
+                        ))
+                    }
+                    Var::State(b) if !allowed_state(b) => {
+                        return Err(hw(
+                            Code::Hw10,
+                            format!("{what} reads state bit {b}, which abs does not map"),
+                        ))
+                    }
+                    _ => {}
+                }
+            }
+            Ok(())
+        };
+        if refine {
+            for k in 1..=clocks {
+                let roots: Vec<Edge> = ext_k[k - 1].iter().flat_map(|v| v.bits.clone()).collect();
+                cone_ok(&roots, k, &format!("ext for clock {k}"))?;
+                cone_ok(&[done_e[k - 1]], k, &format!("done_{k}"))?;
+                let roots: Vec<Edge> = obs_k[k - 1].iter().flat_map(|v| v.bits.clone()).collect();
+                cone_ok(
+                    &roots,
+                    k - 1,
+                    &format!(
+                        "obs_{k} (it may read the inputs of the clocks before {k}, never its own)"
+                    ),
+                )?;
+            }
+            let roots: Vec<Edge> = step_v.iter().flat_map(|v| v.bits.clone()).collect();
+            cone_ok(&roots, clocks, "step_A")?;
+            cone_ok(&case_e, 1, "a class predicate")?;
+        } else if let Some(e) = init_e {
+            cone_ok(&[e], 0, "Init_A")?;
+        }
+
+        // Instances at the other clocks, derived (never called again).
+        let env_t: Vec<Edge> = match env0 {
+            None => Vec::new(),
+            Some(e) => {
+                let t = Template::of(sym.aig(), e);
+                let mut v = vec![e];
+                for fresh in ins.iter().skip(1) {
+                    v.push(t.over(sym.aig_mut(), budget, |k| fresh.get(k).copied())?);
+                }
+                v
+            }
+        };
+        let rst_t: Vec<Edge> = {
+            let t = Template::of(sym.aig(), rst0);
+            let mut v = vec![rst0];
+            for fresh in ins.iter().skip(1) {
+                v.push(t.over(sym.aig_mut(), budget, |k| fresh.get(k).copied())?);
+            }
+            v
+        };
+        let at_state = |sym: &mut Symbolic, e: Edge, next: &[Edge]| -> Result<Edge, Failure> {
+            let t = Template::of(sym.aig(), e);
+            t.over(sym.aig_mut(), budget, |k| {
+                k.checked_sub(n_i).and_then(|b| next.get(b).copied())
+            })
+        };
+        // [clock 0..=K][conjunct]
+        let mut bnd_at: Vec<Vec<Edge>> = vec![bnd_s.clone()];
+        let mut inv_at: Vec<Vec<Edge>> = vec![inv_s.clone()];
+        for next in &nexts {
+            let mut b = Vec::new();
+            for &e in &bnd_s {
+                b.push(at_state(&mut sym, e, next)?);
+            }
+            let mut i = Vec::new();
+            for &e in &inv_s {
+                i.push(at_state(&mut sym, e, next)?);
+            }
+            bnd_at.push(b);
+            inv_at.push(i);
+        }
+
+        // Digests, over the edges the claim built.
+        let groups = |vs: &[Vec<BitVec>]| -> Vec<Vec<Edge>> {
+            vs.iter()
+                .flat_map(|k| k.iter().map(|v| v.bits.clone()))
+                .collect()
+        };
+        let digests = RDigests {
+            boundary: bnd_s.iter().map(|&e| cone_digest(sym.aig(), e)).collect(),
+            inv: inv_s.iter().map(|&e| cone_digest(sym.aig(), e)).collect(),
+            abs: groups_digest(
+                sym.aig(),
+                &abs0.iter().map(|v| v.bits.clone()).collect::<Vec<_>>(),
+            ),
+            rst: cone_digest(sym.aig(), rst0),
+            env: env0.map(|e| cone_digest(sym.aig(), e)),
+            ext: groups_digest(sym.aig(), &groups(&ext_k)),
+            done: groups_digest(
+                sym.aig(),
+                &done_e.iter().map(|&e| vec![e]).collect::<Vec<_>>(),
+            ),
+            obs: groups_digest(sym.aig(), &groups(&obs_k)),
+            step: groups_digest(
+                sym.aig(),
+                &step_v.iter().map(|v| v.bits.clone()).collect::<Vec<_>>(),
+            ),
+            init: init_e.map_or_else(String::new, |e| cone_digest(sym.aig(), e)),
+            cases: case_e.iter().map(|&e| cone_digest(sym.aig(), e)).collect(),
+        };
+
+        // The frame, the constraints, the witnesses and Bad.
+        let mut constraints: Vec<Edge> = Vec::new();
+        let mut witnesses: Vec<(Role, Vec<Edge>)> = Vec::new();
+        let env_first: Vec<Edge> = env0.into_iter().collect();
+        let bits1 = |e: &[Edge]| -> Vec<BitVec> { e.iter().map(|&x| bit(x)).collect() };
+        let nb = bnd_s.len();
+        let ni = inv_s.len();
+        let conjs = conj_list(refine, plan, nb, ni);
+        let bad = if refine {
+            constraints.extend(&env_t);
+            constraints.extend(rst_t.iter().map(|&r| !r));
+            constraints.extend(&bnd_s);
+            constraints.extend(&inv_s);
+            witnesses.push((Role::RstSat, [env_first.clone(), vec![rst0]].concat()));
+            witnesses.push((Role::NotRstSat, [env_first.clone(), vec![!rst0]].concat()));
+            witnesses.push((Role::BoundarySat, bnd_s.clone()));
+            witnesses.push((Role::InvSat, inv_s.clone()));
+            witnesses.push((Role::PremiseSat, constraints.clone()));
+            for (j, &c) in case_e.iter().enumerate() {
+                let mut v = constraints.clone();
+                v.push(c);
+                witnesses.push((Role::CaseSat(j), v));
+            }
+            let mut abs_all = vec![abs0.clone()];
+            for next in &nexts {
+                abs_all.push(field_values(next, &plan.fields));
+            }
+            let mut out_ports: Vec<Vec<BitVec>> = Vec::new();
+            for o in &outs {
+                out_ports.push(
+                    plan.obs
+                        .iter()
+                        .map(|p| BitVec {
+                            bits: o.get(p.off..p.off + p.width).unwrap_or(&[]).to_vec(),
+                        })
+                        .collect(),
+                );
+            }
+            let frame = Frame {
+                k: clocks,
+                bnd: bnd_at.iter().map(|r| bits1(r)).collect(),
+                inv: inv_at.iter().map(|r| bits1(r)).collect(),
+                done: bits1(&done_e),
+                abs: abs_all,
+                step: step_v,
+                obs: obs_k,
+                out: out_ports,
+                init: None,
+            };
+            let g = guards(&mut sym, &frame.done);
+            match mode {
+                RMode::Real => {
+                    let all: Vec<BitVec> = conjs
+                        .iter()
+                        .map(|&c| refine_conj_bad(&mut sym, &frame, &g, c, false))
+                        .collect();
+                    one(&or_all(&mut sym, &all), "Bad")?
+                }
+                RMode::Flip(j) => {
+                    // A conjunct out of range reads FALSE: the control is then UNSAT and refused.
+                    let c = conjs.get(j).copied();
+                    match c {
+                        Some(c) => one(&refine_conj_bad(&mut sym, &frame, &g, c, true), "Bad")?,
+                        None => Edge::FALSE,
+                    }
+                }
+            }
+        } else {
+            constraints.extend(env_first.iter().copied());
+            constraints.push(rst0);
+            witnesses.push((Role::RstSat, [env_first.clone(), vec![rst0]].concat()));
+            witnesses.push((Role::NotRstSat, [env_first.clone(), vec![!rst0]].concat()));
+            let abs_d = field_values(&nexts[0], &plan.fields);
+            let frame = Frame {
+                k: 1,
+                bnd: bnd_at.iter().map(|r| bits1(r)).collect(),
+                inv: inv_at.iter().map(|r| bits1(r)).collect(),
+                done: Vec::new(),
+                abs: vec![abs0.clone(), abs_d],
+                step: Vec::new(),
+                obs: Vec::new(),
+                out: Vec::new(),
+                init: init_e.map(bit),
+            };
+            match mode {
+                RMode::Real => {
+                    let all: Vec<BitVec> = conjs
+                        .iter()
+                        .map(|&c| reset2_conj_bad(&mut sym, &frame, c, false))
+                        .collect();
+                    one(&or_all(&mut sym, &all), "Bad")?
+                }
+                RMode::Flip(j) => match conjs.get(j).copied() {
+                    Some(c) => one(&reset2_conj_bad(&mut sym, &frame, c, true), "Bad")?,
+                    None => Edge::FALSE,
+                },
+            }
+        };
+        domain_ok(&sym, sym_id)?;
+        let aig = sym.into_aig();
+        if aig.num_ands() > budget {
+            return Err(hw(
+                Code::Hw01,
+                format!(
+                    "the obligation has {} AND nodes, over the budget {budget}",
+                    aig.num_ands()
+                ),
+            ));
+        }
+        Ok(Rb {
+            aig,
+            n_i,
+            n_s,
+            clocks,
+            constraints,
+            bad,
+            digests,
+            witnesses,
+        })
+    }
+
+    /// One CNF, no assumptions: the constraints as unit clauses, then `Bad`.
+    fn encode(&self) -> Encoded {
+        let mut cnf = Cnf::new(0);
+        let mut t = Tseitin::new();
+        for &e in &self.constraints {
+            t.assert_true(&self.aig, e, &mut cnf);
+        }
+        t.assert_true(&self.aig, self.bad, &mut cnf);
+        Encoded { cnf, tseitin: t }
+    }
+
+    fn encode_edges(&self, edges: &[Edge]) -> Encoded {
+        let mut cnf = Cnf::new(0);
+        let mut t = Tseitin::new();
+        for &e in edges {
+            t.assert_true(&self.aig, e, &mut cnf);
+        }
+        Encoded { cnf, tseitin: t }
+    }
+
+    /// A model read back as a point (an input outside every asserted cone reads `false`).
+    fn decode(&self, enc: &Encoded, model: &[bool]) -> Point {
+        let val = |k: usize| {
+            enc.tseitin
+                .input_value(&self.aig, k, model)
+                .unwrap_or(false)
+        };
+        let is = (0..self.clocks)
+            .map(|t| {
+                (0..self.n_i)
+                    .map(|k| {
+                        if t == 0 {
+                            val(k)
+                        } else {
+                            val(self.n_i + self.n_s + (t - 1) * self.n_i + k)
+                        }
+                    })
+                    .collect()
+            })
+            .collect();
+        let s = (self.n_i..self.n_i + self.n_s).map(val).collect();
+        Point { s, is }
+    }
+
+    fn assignment(&self, pt: &Point) -> Vec<bool> {
+        let mut all: Vec<bool> = pt.is.first().cloned().unwrap_or_default();
+        all.extend(&pt.s);
+        for later in pt.is.iter().skip(1) {
+            all.extend(later);
+        }
+        all
+    }
+
+    /// What the graph itself says at a point: do the constraints hold, is `Bad` true?
+    fn edges_say(&self, pt: &Point) -> (bool, bool) {
+        let all = self.assignment(pt);
+        (
+            self.constraints.iter().all(|&e| self.aig.eval(e, &all)),
+            self.aig.eval(self.bad, &all),
+        )
+    }
+}
+
+// --------------------------------------------------------------------- replay --
+
+/// A concrete reading of a point.
+#[derive(Clone, Debug)]
+pub(crate) struct Conc {
+    /// `Env(i_k)` per clock.
+    env: Vec<bool>,
+    /// `Rst(i_k)` per clock.
+    rst: Vec<bool>,
+    /// `Boundary(s)` and `Inv(s)` (every conjunct).
+    bnd0: bool,
+    inv0: bool,
+    /// The class predicates.
+    cases: Vec<bool>,
+    /// Per conjunct, the real violation and the flipped one.
+    real: Vec<bool>,
+    flipped: Vec<bool>,
+}
+
+impl Conc {
+    /// The constraints of the obligation hold.
+    fn holds(&self, refine: bool) -> bool {
+        if refine {
+            self.env.iter().all(|&e| e) && self.rst.iter().all(|&r| !r) && self.bnd0 && self.inv0
+        } else {
+            self.env.iter().all(|&e| e) && self.rst.iter().all(|&r| r)
+        }
+    }
+}
+
+fn lane0(dom: &Concrete, v: Lanes, what: &str) -> Result<bool, Failure> {
+    Ok(one_bit_lanes(dom, v, what)? & 1 == 1)
+}
+
+fn lanes_of(bits: &[bool]) -> Vec<Lanes> {
+    broadcast(bits).into_iter().map(|w| vec![w]).collect()
+}
+
+/// Replay a point on the concrete side (see the module documentation).
+pub(crate) fn conc_eval(
+    rf: &Refinement<'_>,
+    plan: &Plan,
+    refine: bool,
+    net: &FlatNetlist,
+    cut: &CutAig,
+    pt: &Point,
+) -> Result<Conc, Failure> {
+    let (n_i, n_s) = (cut.i.len(), cut.s.len());
+    let clocks = if refine { plan.k } else { 1 };
+    if pt.s.len() != n_s || pt.is.len() != clocks || pt.is.iter().any(|i| i.len() != n_i) {
+        return Err(Failure::Internal(
+            "a replayed point has the wrong shape".to_string(),
+        ));
+    }
+    let (states, outs) = run_clocks_out(net, cut, &pt.s, &pt.is)?;
+    let before: Vec<&[bool]> = (0..clocks)
+        .map(|t| {
+            if t == 0 {
+                &pt.s[..]
+            } else {
+                &states[t - 1][..]
+            }
+        })
+        .collect();
+    let zero = vec![false; n_i];
+
+    // The constraints.
+    let mut env = Vec::new();
+    let mut rst = Vec::new();
+    for t in 0..clocks {
+        env.push(match &rf.env {
+            Some(c) => eval_pred(c, cut, &pt.is[t], before[t], "environment")?,
+            None => true,
+        });
+        rst.push(match &rf.rst {
+            Some(c) => eval_pred(c, cut, &pt.is[t], before[t], "reset")?,
+            None => false,
+        });
+    }
+    let conj_at = |list: &[Named<'_>], state: &[bool], what: &str| -> Result<Vec<bool>, Failure> {
+        list.iter()
+            .map(|n| eval_pred(&n.c, cut, &zero, state, what))
+            .collect()
+    };
+    let bnd0v = conj_at(&rf.boundary, &pt.s, "Boundary")?;
+    let inv0v = conj_at(&rf.invs, &pt.s, "Inv")?;
+
+    // The machine, in the Concrete domain (it does not call the AIG builder).
+    let mut dom = Concrete::new();
+    let machine: &dyn MachineObj = rf.machine;
+    let ins_io: Vec<SpecIo<Lanes>> = pt
+        .is
+        .iter()
+        .map(|i| io_lanes(cut, &broadcast(i), &[]))
+        .collect::<Result<_, _>>()?;
+    let fields = |state: &[bool]| -> Vec<Lanes> {
+        let w = broadcast(state);
+        plan.fields
+            .iter()
+            .map(|(_, bits)| {
+                bits.iter()
+                    .map(|&b| w.get(b).copied().unwrap_or(0))
+                    .collect()
+            })
+            .collect()
+    };
+    let abs0 = fields(&pt.s);
+    let conjs = conj_list(refine, plan, rf.boundary.len(), rf.invs.len());
+    let (real, flipped, cases);
+    if refine {
+        let mut abs_all = vec![abs0.clone()];
+        let mut bnd = vec![bnd0v.clone()];
+        let mut inv = vec![inv0v.clone()];
+        for st in &states {
+            abs_all.push(fields(st));
+            bnd.push(conj_at(&rf.boundary, st, "Boundary")?);
+            inv.push(conj_at(&rf.invs, st, "Inv")?);
+        }
+        let to_lanes =
+            |t: &[Vec<bool>]| -> Vec<Vec<Lanes>> { t.iter().map(|r| lanes_of(r)).collect() };
+        let mut ext_k = Vec::new();
+        let mut done = Vec::new();
+        let mut obs = Vec::new();
+        for k in 1..=clocks {
+            ext_k.push(machine.ext_c(&mut dom, k, &ins_io));
+        }
+        for k in 1..=clocks {
+            done.push(machine.done_c(&mut dom, k, &abs0, &ins_io));
+            obs.push(machine.obs_c(&mut dom, k, &abs0, &ins_io));
+        }
+        let mut e_sel = ext_k[clocks - 1].clone();
+        for k in (0..clocks - 1).rev() {
+            for (j, slot) in e_sel.iter_mut().enumerate() {
+                *slot = dom.mux(&done[k], &ext_k[k][j], slot);
+            }
+        }
+        let step = machine.step_c(&mut dom, &abs0, &e_sel);
+        let out: Vec<Vec<Lanes>> = outs
+            .iter()
+            .map(|o| {
+                plan.obs
+                    .iter()
+                    .map(|p| broadcast(o.get(p.off..p.off + p.width).unwrap_or(&[])))
+                    .collect()
+            })
+            .collect();
+        let mut case_v = Vec::new();
+        for j in 0..plan.cases.len() {
+            let v = machine.case_c(&mut dom, j, &abs0, &ins_io);
+            case_v.push(lane0(&dom, v, "a class predicate")?);
+        }
+        let frame = Frame {
+            k: clocks,
+            bnd: to_lanes(&bnd),
+            inv: to_lanes(&inv),
+            done,
+            abs: abs_all,
+            step,
+            obs,
+            out,
+            init: None,
+        };
+        if let Some(f) = dom.fault() {
+            return Err(Failure::Internal(format!(
+                "the specification machine misused an operation in the concrete domain: {f}"
+            )));
+        }
+        let g = guards(&mut dom, &frame.done);
+        let mut r = Vec::new();
+        let mut fl = Vec::new();
+        for &c in &conjs {
+            let v = refine_conj_bad(&mut dom, &frame, &g, c, false);
+            r.push(lane0(&dom, v, "a conjunct")?);
+            let v = refine_conj_bad(&mut dom, &frame, &g, c, true);
+            fl.push(lane0(&dom, v, "a conjunct")?);
+        }
+        (real, flipped, cases) = (r, fl, case_v);
+    } else {
+        let d_state = &states[0];
+        let abs_d = fields(d_state);
+        let init = machine.init_c(&mut dom, &abs_d);
+        let frame = Frame {
+            k: 1,
+            bnd: vec![
+                lanes_of(&bnd0v),
+                lanes_of(&conj_at(&rf.boundary, d_state, "Boundary")?),
+            ],
+            inv: vec![
+                lanes_of(&inv0v),
+                lanes_of(&conj_at(&rf.invs, d_state, "Inv")?),
+            ],
+            done: Vec::new(),
+            abs: vec![abs0.clone(), abs_d],
+            step: Vec::new(),
+            obs: Vec::new(),
+            out: Vec::new(),
+            init: Some(init),
+        };
+        if let Some(f) = dom.fault() {
+            return Err(Failure::Internal(format!(
+                "the specification machine misused an operation in the concrete domain: {f}"
+            )));
+        }
+        let mut r = Vec::new();
+        let mut fl = Vec::new();
+        for &c in &conjs {
+            let v = reset2_conj_bad(&mut dom, &frame, c, false);
+            r.push(lane0(&dom, v, "a conjunct")?);
+            let v = reset2_conj_bad(&mut dom, &frame, c, true);
+            fl.push(lane0(&dom, v, "a conjunct")?);
+        }
+        (real, flipped, cases) = (r, fl, Vec::new());
+    }
+    Ok(Conc {
+        env,
+        rst,
+        bnd0: bnd0v.iter().all(|&b| b),
+        inv0: inv0v.iter().all(|&b| b),
+        cases,
+        real,
+        flipped,
+    })
+}
+
+// --------------------------------------------------------------------- driver --
+
+struct Ctx<'c, 'a> {
+    rf: &'c Refinement<'a>,
+    plan: &'c Plan,
+    refine: bool,
+    net: &'c FlatNetlist,
+    cut: &'c CutAig,
+    limits: &'c Limits,
+    reference: RDigests,
+    conjs: Vec<Conj>,
+}
+
+struct ObOut {
+    ands: usize,
+    vars: usize,
+    clauses: usize,
+    cnf: String,
+    collapse: Option<CollapseReason>,
+    evidence: Evidence,
+    control_index: usize,
+    control_is_reset_network: bool,
+    control: String,
+    survivors: Vec<String>,
+    conj: (usize, usize),
+}
+
+/// A SAT model of a non-vacuity set is trusted only when the solver's model satisfies its own
+/// formula, the graph agrees, and the concrete predicates agree.
+fn witness_concrete(role: Role, refine: bool, c: &Conc) -> bool {
+    let first = |v: &[bool]| v.first().copied().unwrap_or(false);
+    let premise = c.holds(true);
+    match role {
+        Role::RstSat => first(&c.env) && first(&c.rst),
+        Role::NotRstSat => first(&c.env) && !first(&c.rst),
+        Role::BoundarySat => c.bnd0,
+        Role::InvSat => c.inv0,
+        Role::PremiseSat => refine && premise,
+        Role::CaseSat(j) => refine && premise && c.cases.get(j).copied().unwrap_or(false),
+    }
+}
+
+fn nonvacuity(ctx: &Ctx<'_, '_>, rb: &Rb) -> Result<(), Failure> {
+    for (role, edges) in &rb.witnesses {
+        let enc = rb.encode_edges(edges);
+        check_checker_size(&enc.cnf)?;
+        let out = solve_cnf(&enc.cnf, ctx.limits.max_conflicts, false);
+        match out.verdict {
+            Verdict::Unknown => {
+                return Err(hw(
+                    Code::Hw05,
+                    "no verdict: the conflict budget ran out checking that the constraints are satisfiable",
+                ))
+            }
+            Verdict::Unsat => return Err(hw(Code::Hw07, role.complaint(&ctx.plan.cases))),
+            Verdict::Sat(model) => {
+                let formula_ok = model_satisfies(&enc.cnf, &model);
+                let pt = rb.decode(&enc, &model);
+                let all = rb.assignment(&pt);
+                let edges_hold = edges.iter().all(|&e| rb.aig.eval(e, &all));
+                let conc = conc_eval(ctx.rf, ctx.plan, ctx.refine, ctx.net, ctx.cut, &pt)?;
+                let concrete = witness_concrete(*role, ctx.refine, &conc);
+                if !formula_ok {
+                    return Err(Failure::Internal(
+                        "the non-vacuity model violates its own formula".to_string(),
+                    ));
+                }
+                if !(edges_hold && concrete) {
+                    return Err(Failure::Internal(
+                        "the non-vacuity model does not satisfy the constraints when replayed"
+                            .to_string(),
+                    ));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The conjuncts a replayed point violates, as messages (at most 8).
+fn violated(ctx: &Ctx<'_, '_>, c: &Conc) -> Vec<String> {
+    ctx.conjs
+        .iter()
+        .zip(&c.real)
+        .filter(|(_, &v)| v)
+        .take(8)
+        .map(|(&j, _)| conj_name(ctx.rf, ctx.plan, j))
+        .collect()
+}
+
+/// A SAT model of the real obligation: replay it on both engines and the graph, and turn it
+/// into a counterexample. A model that does not replay is an internal error.
+fn counterexample(
+    ctx: &Ctx<'_, '_>,
+    rb: &Rb,
+    enc: &Encoded,
+    model: &[bool],
+    row_id: &str,
+) -> Failure {
+    let pt = rb.decode(enc, model);
+    let conc = match conc_eval(ctx.rf, ctx.plan, ctx.refine, ctx.net, ctx.cut, &pt) {
+        Ok(c) => c,
+        Err(e) => return e,
+    };
+    let (holds, bad) = rb.edges_say(&pt);
+    if !conc.holds(ctx.refine) || !holds {
+        return Failure::Internal(
+            "SAT model violates the claim's own constraints when replayed".to_string(),
+        );
+    }
+    if !conc.real.iter().any(|&b| b) || !bad {
+        return Failure::Internal(
+            "the solver found a counterexample that does not replay: the obligation holds at the decoded point"
+                .to_string(),
+        );
+    }
+    Failure::Counterexample(Box::new(Counterexample {
+        claim: row_id.to_string(),
+        i: pt.is.iter().flatten().copied().collect(),
+        s: pt.s,
+        groups: violated(ctx, &conc),
+    }))
+}
+
+/// One control attempt on `(net, cut)` read as `mode`. `Ok(None)`: UNSAT (a survivor, proof
+/// checked). `Ok(Some)`: SAT and every replay passed.
+fn attempt(
+    ctx: &Ctx<'_, '_>,
+    (net, cut): (&FlatNetlist, &CutAig),
+    mode: RMode,
+) -> Result<Option<Point>, Failure> {
+    let rb = Rb::build(ctx.rf, ctx.plan, ctx.refine, cut, mode, ctx.limits)?;
+    if rb.digests != ctx.reference {
+        return Err(hw(
+            Code::Hw10,
+            "a function of the claim changed between two builds of the same claim: the build of a control does not reproduce the obligation that was solved",
+        ));
+    }
+    let enc = rb.encode();
+    check_checker_size(&enc.cnf)?;
+    let out = solve_cnf(&enc.cnf, ctx.limits.max_conflicts, true);
+    let model = match judge(&enc.cnf, &out, ctx.limits)? {
+        Judged::Holds(_) => return Ok(None),
+        Judged::Model(m) => m,
+    };
+    let pt = rb.decode(&enc, &model);
+    // (b) on the sabotaged side the constraints hold and the violation is true, by the
+    // concrete engines and by the graph.
+    let conc = conc_eval(ctx.rf, ctx.plan, ctx.refine, net, cut, &pt)?;
+    let (holds, bad) = rb.edges_say(&pt);
+    let said = match mode {
+        RMode::Real => conc.real.iter().any(|&b| b),
+        RMode::Flip(j) => conc.flipped.get(j).copied().unwrap_or(false),
+    };
+    if !conc.holds(ctx.refine) || !holds {
+        return Err(hw(
+            Code::Hw06,
+            "the control's model violates the constraints",
+        ));
+    }
+    if !said || !bad {
+        return Err(hw(
+            Code::Hw06,
+            "the control is SAT but its model does not replay: the sabotaged obligation holds there",
+        ));
+    }
+    // (d) the unsabotaged obligation (the original netlist, the real property) holds there, so
+    // the disagreement is caused by the sabotage and not by the harness; for a flipped
+    // conjunct, that means no conjunct at all is violated.
+    let real = conc_eval(ctx.rf, ctx.plan, ctx.refine, ctx.net, ctx.cut, &pt)?;
+    if !real.holds(ctx.refine) || real.real.iter().any(|&b| b) {
+        return Err(hw(
+            Code::Hw06,
+            "the unmutated obligation also fails at the control's model: the mutation did not cause it",
+        ));
+    }
+    Ok(Some(pt))
+}
+
+fn describe(m: &Mutation) -> String {
+    format!("{} {:?}", m.id(), m)
+}
+
+/// The first candidate that makes the obligation SAT (and replay), with the survivors before it.
+fn pick_control(
+    ctx: &Ctx<'_, '_>,
+    candidates: &[Mutation],
+) -> Result<(usize, Mutation, Vec<String>), Failure> {
+    let mut survivors = Vec::new();
+    for (index, m) in candidates
+        .iter()
+        .enumerate()
+        .take(ctx.limits.max_candidates)
+    {
+        let Some(mutant_net) = apply(ctx.net, m) else {
+            return Err(hw(
+                Code::Hw06,
+                format!("candidate {index} ({}) is not a netlist edit", m.id()),
+            ));
+        };
+        let mutant = import(&mutant_net).map_err(|e| {
+            hw(
+                Code::Hw06,
+                format!("candidate {index} ({}) is not a valid netlist: {e}", m.id()),
+            )
+        })?;
+        if mutant.i.len() != ctx.cut.i.len() || mutant.s.len() != ctx.cut.s.len() {
+            return Err(hw(
+                Code::Hw06,
+                format!("candidate {index} ({}) changed the interface", m.id()),
+            ));
+        }
+        if attempt(ctx, (&mutant_net, &mutant), RMode::Real)?.is_some() {
+            return Ok((index, m.clone(), survivors));
+        }
+        survivors.push(format!("{index}: {}", describe(m)));
+    }
+    Err(hw(
+        Code::Hw06,
+        format!(
+            "no control: none of the {} candidate mutations made the obligation SAT",
+            candidates.len().min(ctx.limits.max_candidates)
+        ),
+    ))
+}
+
+fn run_obligation(ctx: &Ctx<'_, '_>, row_id: &str) -> Result<ObOut, Failure> {
+    let rb = Rb::build(
+        ctx.rf,
+        ctx.plan,
+        ctx.refine,
+        ctx.cut,
+        RMode::Real,
+        ctx.limits,
+    )?;
+    if rb.digests != ctx.reference {
+        return Err(hw(
+            Code::Hw10,
+            "a function of the claim changed between two builds of the same claim",
+        ));
+    }
+    nonvacuity(ctx, &rb)?;
+    let enc = rb.encode();
+    check_checker_size(&enc.cnf)?;
+    let out = solve_cnf(&enc.cnf, ctx.limits.max_conflicts, true);
+    let evidence = match judge(&enc.cnf, &out, ctx.limits)? {
+        Judged::Holds(ev) => ev,
+        Judged::Model(model) => return Err(counterexample(ctx, &rb, &enc, &model, row_id)),
+    };
+    let dimacs = write_dimacs(&enc.cnf);
+    let collapse = if rb.bad == Edge::FALSE {
+        Some(CollapseReason::ConstantFold)
+    } else if propagation_refutes(&enc.cnf) {
+        Some(CollapseReason::PropagationOnly)
+    } else {
+        None
+    };
+
+    // The mandatory control: a netlist mutation (VER18 7.2 rule 1). `refine` keeps the plain
+    // catalogue order; the second form starts from the reset image and so reserves slots for
+    // flop edits and the whole reset network (rule 2), like `reset` and `base`.
+    let candidates: Vec<Mutation> = if ctx.refine {
+        catalogue(ctx.net, ctx.limits.max_candidates)
+    } else {
+        let all = vec![true; ctx.net.flops.len()];
+        let (cells, flops) = cone_of_flops(ctx.net, &all);
+        let network = reset_network_candidates(ctx.net, &flops);
+        let single_budget = ctx.limits.max_candidates.saturating_sub(network.len());
+        let mut v = catalogue_in_reserving(ctx.net, &cells, &flops, single_budget);
+        v.extend(network);
+        v.truncate(ctx.limits.max_candidates);
+        v
+    };
+    let (control_index, mutation, survivors) = pick_control(ctx, &candidates)?;
+
+    // Per-conjunct controls.
+    let mut killed = 0usize;
+    for j in 0..ctx.conjs.len() {
+        if attempt(ctx, (ctx.net, ctx.cut), RMode::Flip(j))?.is_none() {
+            return Err(hw(
+                Code::Hw06,
+                format!(
+                    "the control for the compared conjunct \"{}\" is UNSAT: it is not really compared, or it is never reached (a vacuous miter)",
+                    conj_name(ctx.rf, ctx.plan, ctx.conjs[j])
+                ),
+            ));
+        }
+        killed += 1;
+    }
+
+    Ok(ObOut {
+        ands: rb.aig.num_ands(),
+        vars: enc.cnf.num_vars,
+        clauses: enc.cnf.clauses.len(),
+        cnf: sha256_hex(dimacs.as_bytes()),
+        collapse,
+        evidence,
+        control_index,
+        control_is_reset_network: mutation == Mutation::ResetNetwork,
+        control: describe(&mutation),
+        survivors,
+        conj: (killed, ctx.conjs.len()),
+    })
+}
+
+/// The `iface` field of a refine or second-form row (VER18 8.2).
+fn iface(rf: &Refinement<'_>, plan: &Plan, d: &RDigests, refine: bool) -> String {
+    let mut parts = vec![format!("K={}", if refine { plan.k } else { 1 })];
+    parts.push(format!("boundary={}", set_digest(&d.boundary)));
+    let mut bonly: Vec<(&str, &String)> = rf
+        .boundary
+        .iter()
+        .map(|n| n.name.as_str())
+        .zip(&d.boundary)
+        .collect();
+    bonly.sort();
+    parts.push(format!(
+        "bonly={}",
+        bonly
+            .iter()
+            .map(|(n, h)| format!("{n}:{h}"))
+            .collect::<Vec<_>>()
+            .join("+")
+    ));
+    parts.push(format!("inv={}", set_digest(&d.inv)));
+    parts.push(format!("abs={}", d.abs));
+    parts.push(format!("rst={}", d.rst));
+    parts.extend(d.env.iter().map(|e| format!("env={e}")));
+    if refine {
+        parts.push(format!("ext={}", d.ext));
+        parts.push(format!("done={}", d.done));
+        if !plan.obs.is_empty() {
+            parts.push(format!("obs={}", d.obs));
+        }
+        parts.push(format!(
+            "mem={}",
+            plan.obs.iter().filter(|p| p.memory).count()
+        ));
+    }
+    parts.join(",")
+}
+
+/// The `spec` digest: the model source and everything about the claim that is not a predicate.
+fn spec_digest(rf: &Refinement<'_>, plan: &Plan, refine: bool) -> String {
+    let mut bytes = rf.source.as_bytes().to_vec();
+    bytes.push(0xff);
+    for (d, _) in &plan.fields {
+        bytes.extend(format!("field {} {}\n", d.name, d.width).bytes());
+    }
+    for c in &plan.cases {
+        bytes.extend(format!("case {c}\n").bytes());
+    }
+    if refine {
+        bytes.extend(format!("K {}\n", plan.k).bytes());
+        for (name, class) in &rf.ports {
+            let c = match class {
+                PortClass::Memory => "memory",
+                PortClass::Optional => "optional",
+                PortClass::Ignored => "ignored",
+            };
+            bytes.extend(format!("port {name} {c}\n").bytes());
+        }
+        for n in &rf.data_inputs {
+            bytes.extend(format!("data {n}\n").bytes());
+        }
+    }
+    sha256_hex(&bytes)
+}
+
+/// Prove a `refine` claim or the second form of a `reset` claim: every gate, fail closed.
+pub(crate) fn prove_refine(
+    claim: &Claim<'_>,
+    net: &FlatNetlist,
+    limits: &Limits,
+) -> Result<Report, Failure> {
+    let refine = claim.kind == Kind::Refine;
+    let Some(rf) = claim.refinement else {
+        return Err(hw(
+            Code::Hw10,
+            "the second form of the reset claim (Boundary, Inv and Init_A, VER18 5.3) is stated over the edges of a refinement; this claim has none (use Claim::reset_second_form_of)",
+        ));
+    };
+    if refine != (claim.inv_id.is_some() && claim.reset.is_some())
+        || (!refine && (claim.inv_id.is_some() || claim.reset.is_some()))
+    {
+        return Err(hw(
+            Code::Hw10,
+            "a refine claim cites an invariant claim and a second-form reset claim; the second form cites nothing",
+        ));
+    }
+    let hnlf = hnl_flat::write(net).map_err(|e| {
+        hw(
+            Code::Hw01,
+            format!("the netlist is not a valid HNLF value: {e}"),
+        )
+    })?;
+    let netlist_id = hnl_flat::identity(&hnlf);
+    let cut =
+        import(net).map_err(|e| hw(Code::Hw01, format!("the netlist cannot be imported: {e}")))?;
+    let plan = plan(rf, &cut, limits, refine)?;
+    let conjs = conj_list(refine, &plan, rf.boundary.len(), rf.invs.len());
+    let reference = Rb::build(rf, &plan, refine, &cut, RMode::Real, limits)?.digests;
+    let ctx = Ctx {
+        rf,
+        plan: &plan,
+        refine,
+        net,
+        cut: &cut,
+        limits,
+        reference,
+        conjs,
+    };
+    let id = claim.id.clone();
+    let out = run_obligation(&ctx, &id)?;
+    let map: &AbsMap = rf.abs.as_ref().ok_or_else(|| hw(Code::Hw10, "no abs"))?;
+    let memory = plan.obs.iter().any(|p| p.memory);
+    let label = if refine {
+        if memory {
+            LABEL_REFINE_OBS.to_string()
+        } else {
+            LABEL_REFINE_NO_OBS.to_string()
+        }
+    } else {
+        match out.collapse {
+            None => LABEL_SAT_DRAT.to_string(),
+            Some(r) => crate::labels::label_sat_collapsed(r),
+        }
+    };
+    let row = Row {
+        id: id.clone(),
+        netlist: netlist_id.clone(),
+        module: net.top.clone(),
+        module_sha: netlist_id,
+        method: Method::SatDrat,
+        k: refine.then_some(plan.k as u32),
+        domain: "-".to_string(),
+        cases: None,
+        ands: Some(out.ands),
+        vars: Some(out.vars),
+        clauses: Some(out.clauses),
+        cnf: Some(out.cnf),
+        spec: spec_digest(rf, &plan, refine),
+        abs: Some(sha256_hex(&map.canonical())),
+        iface: Some(iface(rf, &plan, &ctx.reference, refine)),
+        inv: claim.inv_id.clone(),
+        reset: claim.reset.clone(),
+        env: rf.env.as_ref().map(|c| c.id.clone()),
+        verdict: RowVerdict::Unsat,
+        collapsed: out.collapse.map_or(Collapsed::No, Collapsed::Reason),
+        control: if out.control_is_reset_network {
+            ControlKind::SatResetNetwork
+        } else {
+            ControlKind::Sat
+        },
+        control_index: Some(out.control_index),
+        conj_controls: Some(out.conj),
+        witness: true,
+        diff_start: None,
+        label,
+        kind: Some(if refine {
+            RowKind::Refine
+        } else {
+            RowKind::ResetSecondForm
+        }),
+        bounded: None,
+        cites: Vec::new(),
+    };
+    let ev = RowEvidence {
+        id,
+        evidence: out.evidence.clone(),
+        control: out.control.clone(),
+        survivors: out.survivors.clone(),
+    };
+    Ok(Report {
+        rows: vec![row],
+        uncommitted: Uncommitted {
+            evidence: out.evidence,
+            control: out.control,
+            survivors: out.survivors,
+            notes: vec![
+                "control and counterexample models replayed on the AIG evaluator, the concrete predicates and machine, and hnl_flat::Machine (next states and outputs); the hardware-vm simulator is a later slice"
+                    .to_string(),
+                format!("claim {}", echo(&claim.id)),
+            ],
+            rows: vec![ev],
+        },
+        calibration: None,
+    })
+}
+
+// Silence an unused import on the `Constraint` alias used only by the doc.
+#[allow(dead_code)]
+type _Unused<'a> = Constraint<'a>;
