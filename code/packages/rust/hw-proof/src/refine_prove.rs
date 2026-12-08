@@ -994,8 +994,10 @@ impl Rb {
                 case_e.push(one(&v, "a class predicate")?);
             }
         } else {
-            let abs_d = field_values(&cut.d, &plan.fields);
-            let v = machine.init_s(&mut sym, &abs_d);
+            // Called once, over the abstraction of the *state* variables; the instance at the
+            // reset clock's next state is derived below by substitution (never a second call),
+            // so its cone can be checked on its own: it may read no input at all.
+            let v = machine.init_s(&mut sym, &abs0);
             init_e = Some(one(&v, "Init_A")?);
         }
         domain_ok(&sym, sym_id)?;
@@ -1248,6 +1250,10 @@ impl Rb {
             witnesses.push((Role::RstSat, [env_first.clone(), vec![rst0]].concat()));
             witnesses.push((Role::NotRstSat, [env_first.clone(), vec![!rst0]].concat()));
             let abs_d = field_values(&nexts[0], &plan.fields);
+            let init_d = match init_e {
+                Some(e) => Some(at_state(&mut sym, e, &nexts[0])?),
+                None => None,
+            };
             let frame = Frame {
                 k: 1,
                 bnd: bnd_at.iter().map(|r| bits1(r)).collect(),
@@ -1257,7 +1263,7 @@ impl Rb {
                 step: Vec::new(),
                 obs: Vec::new(),
                 out: Vec::new(),
-                init: init_e.map(bit),
+                init: init_d.map(bit),
             };
             match mode {
                 RMode::Real => {

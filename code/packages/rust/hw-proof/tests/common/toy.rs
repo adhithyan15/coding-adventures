@@ -1,0 +1,384 @@
+//! The toy multi-cycle machine of the `refine` tests (VER18 5.6): an accumulator CPU with an
+//! external ROM, 1-byte and 2-byte instructions, a phase flop and an address output.
+//!
+//! ```text
+//!   ROM byte b (4 bits):  b[3] = "two bytes"   b[2:0] = payload
+//!
+//!   1-byte instruction (b[3] = 0):   acc <- acc + b[2:0]                pc <- pc + 1     1 clock
+//!   2-byte instruction (b[3] = 1):   acc <- acc + b[2:0] + b'[2:0]      pc <- pc + 2     2 clocks
+//!                                    (b' is the byte at pc + 1, read at clock 2)
+//!
+//!   netlist state, in flop order. The flat netlist orders flops by the name of their `Q`
+//!   wire, so the raw state bit numbers of the cut are alphabetical, not creation order:
+//!
+//!     bit   0..3   acc     the accumulator
+//!     bit   3..6   lat     the payload of the first byte, held for clock 2 (0 otherwise)
+//!     bit   6..9   pc      the program counter
+//!     bit   9      phase   0 at a boundary; 1 between the two clocks of a 2-byte instruction
+//!     bit  10      z       a hold register: reset to 0, never changed (the Inv-dependent bug)
+//!
+//!   outputs:  addr (3)  = pc + phase   a MEMORY port: the ROM address of this clock
+//!             acc  (3)  = acc          an OPTIONAL observed pin
+//!             ph   (1)  = phase        ignored
+//! ```
+//!
+//! `Inv` of the correct claim has two conjuncts, and each is *needed*:
+//!
+//! ```text
+//!   !z                       the adder's carry-in is z: with z = 1 the sum is off by one
+//!   phase = 0  ->  lat = 0   the operand `lat` is added at every firing clock: a 1-byte
+//!                            instruction adds the stale `lat` unless it is 0
+//! ```
+//!
+//! `Boundary` is `phase = 0`. The netlist and the specification each have a table of bugs
+//! ([`ToyNet`], [`ToyBug`]); the correct pair is `ToyNet::Good` and `ToyBug::None`.
+#![allow(dead_code)]
+
+use super::{flat, StateLow};
+use gate_netlist_format::Netlist;
+use hnl_builder::{NetlistBuilder, Sig};
+use hnl_flat::FlatNetlist;
+use hw_proof::{AbsMap, BvDomain, FieldDef, Machine, Pred, Refinement, SpecIo};
+
+/// The netlist variants: one correct, the rest each carrying one bug.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ToyNet {
+    Good,
+    /// `addr` tied to constant 0.
+    AddrZero,
+    /// `addr = (pc + phase) xor rom[2:0]`: the ROM byte of the same clock in the address cone.
+    AddrXorRom,
+    /// `addr = (pc + phase) xor lat`: the latched payload in the address (a state bit).
+    AddrXorLat,
+    /// `phase` is sticky: once 1, it stays 1 (the instruction never finishes).
+    NeverFinishes,
+    /// A 2-byte instruction advances `pc` by 1 instead of 2.
+    PcNoSkip,
+    /// The second byte's payload is not added (`lat` is dropped from the sum).
+    AccIgnoresLat,
+}
+
+fn half_inc(b: &mut NetlistBuilder, x: &[Sig], by: Sig) -> Vec<Sig> {
+    // x + by, 3 bits: ripple of half adders.
+    let mut carry = by;
+    let mut out = Vec::new();
+    for &bit in x {
+        out.push(b.xor(bit, carry));
+        carry = b.and(bit, carry);
+    }
+    out
+}
+
+fn adder3(b: &mut NetlistBuilder, x: &[Sig], y: &[Sig], cin: Sig) -> Vec<Sig> {
+    let mut carry = cin;
+    let mut out = Vec::new();
+    for k in 0..3 {
+        let s = b.cell("XOR3", &[x[k], y[k], carry]);
+        let xy = b.and(x[k], y[k]);
+        let xc = b.and(x[k], carry);
+        let yc = b.and(y[k], carry);
+        carry = b.or_n(&[xy, xc, yc]);
+        out.push(s);
+    }
+    out
+}
+
+/// The toy CPU as an HNL netlist (before flattening).
+pub fn toy_cpu_hnl(v: ToyNet) -> Netlist {
+    let mut b = NetlistBuilder::new("toycpu");
+    let clk = b.input_bit("clk");
+    let rst = b.input_bit("rst");
+    let rom = b.input("rom", 4);
+    let pc = b.wires("pc", 3);
+    let acc = b.wires("acc", 3);
+    let phase = b.wire("phase");
+    let lat = b.wires("lat", 3);
+    let z = b.wire("z");
+    let zero = b.konst(false);
+    let one = b.konst(true);
+
+    let b3 = rom[3];
+    let nb3 = b.not(b3);
+    let nphase = b.not(phase);
+    let fire = b.or(phase, nb3);
+
+    // pc + 1, pc + 2.
+    let inc1 = half_inc(&mut b, &pc, one);
+    let inc2 = vec![pc[0], b.not(pc[1]), b.xor(pc[2], pc[1])];
+    let skip = if v == ToyNet::PcNoSkip { &inc1 } else { &inc2 };
+    let hold_or_inc: Vec<Sig> = (0..3).map(|k| b.mux(inc1[k], pc[k], b3)).collect();
+    let pc_next: Vec<Sig> = (0..3).map(|k| b.mux(hold_or_inc[k], skip[k], phase)).collect();
+
+    // phase' and lat'.
+    let go = b.and(nphase, b3);
+    let phase_next = if v == ToyNet::NeverFinishes {
+        b.or(phase, b3)
+    } else {
+        go
+    };
+    let lat_next: Vec<Sig> = (0..3).map(|k| b.and(go, rom[k])).collect();
+
+    // acc' = fire ? acc + rom[2:0] + z + lat : acc.
+    let payload = [rom[0], rom[1], rom[2]];
+    let sum1 = adder3(&mut b, &acc, &payload, z);
+    let sum2 = if v == ToyNet::AccIgnoresLat {
+        sum1.clone()
+    } else {
+        adder3(&mut b, &sum1, &lat, zero)
+    };
+    let acc_next: Vec<Sig> = (0..3).map(|k| b.mux(acc[k], sum2[k], fire)).collect();
+
+    for k in 0..3 {
+        b.dff_r_into(pc_next[k], clk, rst, pc[k]);
+    }
+    for k in 0..3 {
+        b.dff_r_into(acc_next[k], clk, rst, acc[k]);
+    }
+    b.dff_r_into(phase_next, clk, rst, phase);
+    for k in 0..3 {
+        b.dff_r_into(lat_next[k], clk, rst, lat[k]);
+    }
+    let z_next = b.buf(z);
+    b.dff_r_into(z_next, clk, rst, z);
+
+    // addr = pc + phase.
+    let addr_good = half_inc(&mut b, &pc, phase);
+    let addr: Vec<Sig> = match v {
+        ToyNet::AddrZero => vec![zero, zero, zero],
+        ToyNet::AddrXorRom => (0..3).map(|k| b.xor(addr_good[k], rom[k])).collect(),
+        ToyNet::AddrXorLat => (0..3).map(|k| b.xor(addr_good[k], lat[k])).collect(),
+        _ => addr_good,
+    };
+    b.output_bus("addr", &addr);
+    b.output_bus("acc", &acc);
+    b.output_sig("ph", phase);
+    b.finish().expect("the toy cpu builds")
+}
+
+/// The toy CPU, flattened.
+pub fn toy_cpu(v: ToyNet) -> FlatNetlist {
+    flat(toy_cpu_hnl(v))
+}
+
+/// The input port numbers of the toy CPU (`clk`, `rst`, `rom`).
+pub const PORT_RST: usize = 1;
+pub const PORT_ROM: usize = 2;
+
+/// `Boundary` conjunct: `phase = 0`.
+pub struct PhaseLow;
+
+impl Pred for PhaseLow {
+    fn eval<D: BvDomain>(&self, d: &mut D, io: &SpecIo<D::V>) -> D::V {
+        let p = d.bit(&io.state, 9);
+        d.not(&p)
+    }
+}
+
+/// `Inv` conjunct: `phase = 0 -> lat = 0`.
+pub struct LatClearInPhase0;
+
+impl Pred for LatClearInPhase0 {
+    fn eval<D: BvDomain>(&self, d: &mut D, io: &SpecIo<D::V>) -> D::V {
+        let p = d.bit(&io.state, 9);
+        let lat = d.slice(&io.state, 5, 3);
+        let zero = d.constant(3, 0);
+        let clear = d.eq(&lat, &zero);
+        d.or(&p, &clear)
+    }
+}
+
+/// The abstraction map of the correct claim.
+pub fn toy_abs() -> AbsMap {
+    AbsMap::new()
+        .field_range("pc", 6, 3)
+        .field_range("acc", 0, 3)
+        .control(&[3, 4, 5, 9, 10])
+}
+
+/// Where the specification of the toy machine is wrong on purpose.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ToyBug {
+    None,
+    /// `done_1` reads the input of clock 2 (not causal).
+    DoneReadsFuture,
+    /// `obs_1` reads the input of clock 1 (the ROM has zero latency: not causal for `obs`).
+    ObsReadsNow,
+    /// `ext` at clock 1 reads the input of clock 2.
+    ExtReadsFuture,
+    /// `step` adds the payload twice (a wrong specification).
+    StepWrong,
+    /// `obs_2` says the address is `pc` (not `pc + 1`): a wrong specification.
+    ObsWrongAddr,
+    /// `done_1` says every instruction is done after one clock.
+    DoneAlways,
+    /// `Init_A` is unsatisfiable by the reset image: it asks `acc = 1`.
+    InitWrong,
+    /// Two classes, the second of which is empty under Boundary (`b[3] = 1 and b[3] = 0`).
+    EmptyClass,
+}
+
+/// The specification machine of the toy CPU.
+pub struct ToyIsa {
+    pub bug: ToyBug,
+    /// Declare the two instruction classes (`short`, `long`).
+    pub cases: bool,
+}
+
+impl ToyIsa {
+    pub fn good() -> ToyIsa {
+        ToyIsa {
+            bug: ToyBug::None,
+            cases: false,
+        }
+    }
+    pub fn with_bug(bug: ToyBug) -> ToyIsa {
+        ToyIsa { bug, cases: false }
+    }
+}
+
+fn rom_of<D: BvDomain>(ins: &[SpecIo<D::V>], clock0: usize) -> D::V {
+    ins[clock0].inputs[PORT_ROM].clone()
+}
+
+impl Machine for ToyIsa {
+    fn fields(&self) -> Vec<FieldDef> {
+        vec![FieldDef::new("pc", 3), FieldDef::new("acc", 3)]
+    }
+
+    fn step<D: BvDomain>(&self, d: &mut D, a: &[D::V], e: &[D::V]) -> Vec<D::V> {
+        // e = [imm (3), two (1)]
+        let one = d.constant(3, 1);
+        let two = d.constant(2, 0);
+        let two = d.concat(&two, &e[1]);
+        let inc = d.add(&one, &two);
+        let pc = d.add(&a[0], &inc);
+        let acc = d.add(&a[1], &e[0]);
+        let acc = if self.bug == ToyBug::StepWrong {
+            d.add(&acc, &e[0])
+        } else {
+            acc
+        };
+        vec![pc, acc]
+    }
+
+    fn init<D: BvDomain>(&self, d: &mut D, a: &[D::V]) -> D::V {
+        let z3 = d.constant(3, 0);
+        let want = d.constant(3, u128::from(self.bug == ToyBug::InitWrong));
+        let p = d.eq(&a[0], &z3);
+        let c = d.eq(&a[1], &want);
+        d.and(&p, &c)
+    }
+
+    fn ext<D: BvDomain>(&self, d: &mut D, k: usize, ins: &[SpecIo<D::V>]) -> Vec<D::V> {
+        let first = if self.bug == ToyBug::ExtReadsFuture && k == 1 {
+            rom_of::<D>(ins, 1)
+        } else {
+            rom_of::<D>(ins, 0)
+        };
+        let p1 = d.slice(&first, 2, 0);
+        if k == 1 {
+            let no = d.constant(1, 0);
+            vec![p1, no]
+        } else {
+            let second = rom_of::<D>(ins, 1);
+            let p2 = d.slice(&second, 2, 0);
+            let sum = d.add(&p1, &p2);
+            let yes = d.constant(1, 1);
+            vec![sum, yes]
+        }
+    }
+
+    fn done<D: BvDomain>(&self, d: &mut D, k: usize, _a: &[D::V], ins: &[SpecIo<D::V>]) -> D::V {
+        if k >= 2 || self.bug == ToyBug::DoneAlways {
+            return d.constant(1, 1);
+        }
+        let src = if self.bug == ToyBug::DoneReadsFuture {
+            rom_of::<D>(ins, 1)
+        } else {
+            rom_of::<D>(ins, 0)
+        };
+        let b3 = d.bit(&src, 3);
+        d.not(&b3)
+    }
+
+    fn obs<D: BvDomain>(&self, d: &mut D, k: usize, a: &[D::V], ins: &[SpecIo<D::V>]) -> Vec<D::V> {
+        // [addr (memory port), acc (optional port)]
+        let addr = if k == 1 {
+            if self.bug == ToyBug::ObsReadsNow {
+                let r = rom_of::<D>(ins, 0);
+                let low = d.slice(&r, 2, 0);
+                d.xor(&a[0], &low)
+            } else {
+                a[0].clone()
+            }
+        } else if self.bug == ToyBug::ObsWrongAddr {
+            a[0].clone()
+        } else {
+            let one = d.constant(3, 1);
+            d.add(&a[0], &one)
+        };
+        vec![addr, a[1].clone()]
+    }
+
+    fn cases(&self) -> Vec<String> {
+        if self.cases || self.bug == ToyBug::EmptyClass {
+            vec!["short".to_string(), "long".to_string()]
+        } else {
+            Vec::new()
+        }
+    }
+
+    fn case<D: BvDomain>(&self, d: &mut D, j: usize, _a: &[D::V], ins: &[SpecIo<D::V>]) -> D::V {
+        let b3 = d.bit(&ins[0].inputs[PORT_ROM], 3);
+        match (j, self.bug) {
+            (0, _) => d.not(&b3),
+            (_, ToyBug::EmptyClass) => {
+                let nb = d.not(&b3);
+                d.and(&b3, &nb)
+            }
+            _ => b3,
+        }
+    }
+}
+
+/// Everything a toy claim borrows, owned in one place so a test can build a [`Refinement`]
+/// without a tangle of lifetimes.
+pub struct ToyParts {
+    pub isa: ToyIsa,
+    pub phase0: PhaseLow,
+    pub zlow: StateLow,
+    pub lat_clear: LatClearInPhase0,
+    pub rst: super::RstInput,
+}
+
+pub const TOY_SRC: &str = "toy isa 1";
+
+impl ToyParts {
+    pub fn new(isa: ToyIsa) -> ToyParts {
+        ToyParts {
+            isa,
+            phase0: PhaseLow,
+            zlow: StateLow(10),
+            lat_clear: LatClearInPhase0,
+            rst: super::RstInput,
+        }
+    }
+
+    pub fn good() -> ToyParts {
+        ToyParts::new(ToyIsa::good())
+    }
+
+    /// The refinement of the correct claim (K = 2).
+    pub fn refinement(&self) -> Refinement<'_> {
+        Refinement::new(&self.isa, TOY_SRC, 2)
+            .abs(toy_abs())
+            .boundary("phase0", &self.phase0)
+            .inv(&self.zlow)
+            .inv(&self.lat_clear)
+            .rst(&self.rst)
+            .observe_memory("addr")
+            .observe("acc")
+            .ignore_output("ph")
+            .data_input("rom")
+    }
+}

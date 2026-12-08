@@ -3,6 +3,8 @@
 //! inside `hw_proof::prove`.
 #![allow(dead_code)]
 
+pub mod toy;
+
 use gate_netlist_format::Netlist;
 use hnl_builder::{NetlistBuilder, Sig};
 use hnl_flat::{from_netlist, FlatNetlist};
