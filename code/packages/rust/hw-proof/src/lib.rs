@@ -98,7 +98,7 @@ pub mod receipt;
 pub mod solve;
 
 pub use capabilities::PureCapabilities;
-pub use claim::{Claim, Kind, NativeIo, NativeOut, Pred, Spec, SpecIo, SpecOut};
+pub use claim::{Claim, Kind, NativeIo, NativeOut, Pred, PredicateClaim, Spec, SpecIo, SpecOut};
 pub use domain::{BvDomain, Concrete, DomainFault, Lanes, Symbolic, MAX_WIDTH};
 pub use error::{Code, Counterexample, Failure};
 pub use limits::Limits;

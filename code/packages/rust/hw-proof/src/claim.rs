@@ -16,6 +16,8 @@
 //!   Claim::reset(id, source, &rst, &init)      VER18 5.3  first form: Env(i), Rst(i) => d(s,i) = init
 //!   Claim::invariant(id, source, &rst)         VER18 5.5  base_j: Rst => P_j(d);  step_j: P(s) => P_j(d)
 //!       .with_conjunct(name, &p) | .with_predicate(&p)     the conjunct set P (named, or one unnamed)
+//!                                                  (a `PredicateClaim`: these two builders exist
+//!                                                   on no other kind of claim)
 //!   Claim::bmc(id, source, &rst, n)            VER18 5.5  P holds on the first n states after reset
 //! ```
 //!
@@ -242,52 +244,30 @@ impl<'a> Claim<'a> {
     }
 
     /// An `invariant` claim (VER18 5.5, 1-induction). Add its conjuncts with
-    /// [`Claim::with_conjunct`] (at least one). `rst` is the reset predicate of the base case
-    /// (over input bits only). Every conjunct `P_j` gets a `base_j` row and a `step_j` row;
-    /// every step row uses the whole conjunction as its premise.
-    pub fn invariant<P: Pred>(id: &str, source: &str, rst: &'a P) -> Claim<'a> {
+    /// [`PredicateClaim::with_conjunct`] (at least one). `rst` is the reset predicate of the
+    /// base case (over input bits only). Every conjunct `P_j` gets a `base_j` row and a
+    /// `step_j` row; every step row uses the whole conjunction as its premise.
+    ///
+    /// The result is a [`PredicateClaim`], not a [`Claim`]: the conjunct builders exist only
+    /// on that type, so a `comb`, `step` or `reset` claim cannot be handed a conjunct.
+    pub fn invariant<P: Pred>(id: &str, source: &str, rst: &'a P) -> PredicateClaim<'a> {
         let mut c = Claim::transition(Kind::Invariant, id, source);
         c.rst = Some(Constraint {
             id: format!("{id}/rst"),
             sym: Box::new(move |d, io| rst.eval(d, io)),
             conc: Box::new(move |d, io| rst.eval(d, io)),
         });
-        c
+        PredicateClaim(c)
     }
 
     /// A `bmc(N)` claim (VER18 5.5): the conjunction of the conjuncts holds on the `n`
     /// states `s_0 .. s_{n-1}` after the reset image, for every start state and every input
     /// sequence (reset input free after the first clock). Rung `bounded(n)` at best.
-    pub fn bmc<P: Pred>(id: &str, source: &str, rst: &'a P, n: u32) -> Claim<'a> {
+    pub fn bmc<P: Pred>(id: &str, source: &str, rst: &'a P, n: u32) -> PredicateClaim<'a> {
         let mut c = Claim::invariant(id, source, rst);
-        c.kind = Kind::Bmc;
-        c.bound = n;
+        c.0.kind = Kind::Bmc;
+        c.0.bound = n;
         c
-    }
-
-    /// Add a conjunct `P_j(s)` (a predicate over state bits only: `HW10` if it reads an
-    /// input) to an `invariant` or `bmc` claim. `name` is part of the row ids
-    /// (`<id>/<name>/base`, `<id>/<name>/step`).
-    pub fn with_conjunct<P: Pred>(mut self, name: &str, pred: &'a P) -> Claim<'a> {
-        self.invs.push(Constraint {
-            id: format!("{}/{name}", self.id),
-            sym: Box::new(move |d, io| pred.eval(d, io)),
-            conc: Box::new(move |d, io| pred.eval(d, io)),
-        });
-        self.conj_names.push(Some(name.to_string()));
-        self
-    }
-
-    /// An `invariant` or `bmc` claim with a single, unnamed predicate: its rows are
-    /// `<id>/base` and `<id>/step`.
-    pub fn with_predicate<P: Pred>(mut self, pred: &'a P) -> Claim<'a> {
-        self.invs.push(Constraint {
-            id: format!("{}/p", self.id),
-            sym: Box::new(move |d, io| pred.eval(d, io)),
-            conc: Box::new(move |d, io| pred.eval(d, io)),
-        });
-        self.conj_names.push(None);
-        self
     }
 
     /// State the reset predicate `Rst` of a citing claim (a step or comb claim built
@@ -441,5 +421,99 @@ impl<'a> Claim<'a> {
     /// Whether any constraint (environment or invariant) is present.
     pub fn has_constraints(&self) -> bool {
         self.env.is_some() || !self.invs.is_empty()
+    }
+}
+
+/// An `invariant` or `bmc` claim under construction: a [`Claim`] whose predicate set `P` can
+/// still grow.
+///
+/// ## Why this is a type of its own
+///
+/// The conjuncts of an invariant and the `Inv` a step claim is stated under live in the same
+/// place inside a claim, because the miter treats both the same way: it assumes them. What
+/// differs is what the receipt must then say. A step claim under an `Inv` *cites* the
+/// `invariant` claim that proves it (VER18 8.8), and [`Claim::with_inv`] records that
+/// citation. A conjunct added to a step claim by any other route would be an assumption with
+/// no citation: a narrower claim printed as an unconditional one.
+///
+/// So the only builders that add a conjunct without a citation are here, and the only way to
+/// get a `PredicateClaim` is [`Claim::invariant`] or [`Claim::bmc`]:
+///
+/// ```text
+///   Claim::invariant(..) | Claim::bmc(..)  ->  PredicateClaim   .with_conjunct / .with_predicate / .with_env
+///   Claim::comb(..) | step(..) | reset(..) ->  Claim            .with_inv (cites) / .with_env / ...
+/// ```
+///
+/// A `PredicateClaim` reads as a `&Claim` (it dereferences to one) and converts into a
+/// `Claim` with `into()`. A step claim cannot be given a conjunct:
+///
+/// ```compile_fail
+/// use hw_proof::{BvDomain, Claim, Pred, Spec, SpecIo, SpecOut};
+/// struct P;
+/// impl Pred for P {
+///     fn eval<D: BvDomain>(&self, d: &mut D, _io: &SpecIo<D::V>) -> D::V { d.constant(1, 1) }
+/// }
+/// struct S;
+/// impl Spec for S {
+///     fn eval<D: BvDomain>(&self, _d: &mut D, io: &SpecIo<D::V>) -> SpecOut<D::V> {
+///         SpecOut { outputs: vec![], next: Some(io.state.clone()) }
+///     }
+/// }
+/// let _ = Claim::step("gate/c/x", "src", &S).with_predicate(&P);
+/// ```
+pub struct PredicateClaim<'a>(pub(crate) Claim<'a>);
+
+impl<'a> PredicateClaim<'a> {
+    /// Add a conjunct `P_j(s)` (a predicate over state bits only: `HW10` if it reads an
+    /// input). `name` is part of the row ids (`<id>/<name>/base`, `<id>/<name>/step`).
+    pub fn with_conjunct<P: Pred>(mut self, name: &str, pred: &'a P) -> PredicateClaim<'a> {
+        let c = &mut self.0;
+        c.invs.push(Constraint {
+            id: format!("{}/{name}", c.id),
+            sym: Box::new(move |d, io| pred.eval(d, io)),
+            conc: Box::new(move |d, io| pred.eval(d, io)),
+        });
+        c.conj_names.push(Some(name.to_string()));
+        self
+    }
+
+    /// A single, unnamed predicate: the rows are `<id>/base` and `<id>/step`.
+    pub fn with_predicate<P: Pred>(mut self, pred: &'a P) -> PredicateClaim<'a> {
+        let c = &mut self.0;
+        c.invs.push(Constraint {
+            id: format!("{}/p", c.id),
+            sym: Box::new(move |d, io| pred.eval(d, io)),
+            conc: Box::new(move |d, io| pred.eval(d, io)),
+        });
+        c.conj_names.push(None);
+        self
+    }
+
+    /// Constrain the inputs with an environment predicate: see [`Claim::with_env`].
+    pub fn with_env<P: Pred>(self, id: &str, pred: &'a P) -> PredicateClaim<'a> {
+        PredicateClaim(self.0.with_env(id, pred))
+    }
+
+    /// See [`Claim::with_env_parts`].
+    pub fn with_env_parts(
+        self,
+        id: &str,
+        sym: impl Fn(&mut Symbolic, &SpecIo<BitVec>) -> BitVec + 'a,
+        conc: impl Fn(&mut Concrete, &SpecIo<Lanes>) -> Lanes + 'a,
+    ) -> PredicateClaim<'a> {
+        PredicateClaim(self.0.with_env_parts(id, sym, conc))
+    }
+}
+
+impl<'a> std::ops::Deref for PredicateClaim<'a> {
+    type Target = Claim<'a>;
+    fn deref(&self) -> &Claim<'a> {
+        &self.0
+    }
+}
+
+impl<'a> From<PredicateClaim<'a>> for Claim<'a> {
+    fn from(c: PredicateClaim<'a>) -> Claim<'a> {
+        c.0
     }
 }

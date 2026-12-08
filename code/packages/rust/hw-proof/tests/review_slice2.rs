@@ -67,7 +67,7 @@ fn latch_jobs<'a>(
     if step_env {
         step = step.with_env(L_ENV, &w.in_low);
     }
-    [reset, inv, step]
+    [reset, inv.into(), step]
         .into_iter()
         .map(|claim| Job { claim, net: &w.net })
         .collect()
@@ -121,7 +121,9 @@ fn a_failing_job_between_a_citing_job_and_its_cited_job_does_not_panic_gen() {
                 net: &net,
             },
             Job {
-                claim: Claim::invariant("gate/c/inv", "inv", &rst).with_predicate(&p),
+                claim: Claim::invariant("gate/c/inv", "inv", &rst)
+                    .with_predicate(&p)
+                    .into(),
                 net: &net,
             },
         ]
@@ -161,7 +163,9 @@ fn equal_predicate_digests_on_a_different_module_are_refused() {
             net: &a,
         },
         Job {
-            claim: Claim::invariant("gate/c/inv", "inv", &rst).with_predicate(&p),
+            claim: Claim::invariant("gate/c/inv", "inv", &rst)
+                .with_predicate(&p)
+                .into(),
             net: &a,
         },
         Job {
@@ -187,11 +191,15 @@ fn a_bmc_claim_named_like_a_row_of_another_claim_is_a_duplicate_row_id() {
     let (rst, p) = (RstInput, NotThree);
     let jobs = vec![
         Job {
-            claim: Claim::invariant("gate/c/inv", "inv", &rst).with_predicate(&p),
+            claim: Claim::invariant("gate/c/inv", "inv", &rst)
+                .with_predicate(&p)
+                .into(),
             net: &net,
         },
         Job {
-            claim: Claim::bmc("gate/c/inv/base", "bmc", &rst, 2).with_predicate(&p),
+            claim: Claim::bmc("gate/c/inv/base", "bmc", &rst, 2)
+                .with_predicate(&p)
+                .into(),
             net: &net,
         },
     ];
@@ -215,11 +223,15 @@ fn a_bmc_or_invariant_claim_is_not_a_reset_or_an_invariant_citation_target() {
         net: &net,
     };
     let inv = || Job {
-        claim: Claim::invariant("gate/c/inv", "inv", &rst).with_predicate(&p),
+        claim: Claim::invariant("gate/c/inv", "inv", &rst)
+            .with_predicate(&p)
+            .into(),
         net: &net,
     };
     let bmc = || Job {
-        claim: Claim::bmc("gate/c/bmc", "bmc", &rst, 3).with_predicate(&p),
+        claim: Claim::bmc("gate/c/bmc", "bmc", &rst, 3)
+            .with_predicate(&p)
+            .into(),
         net: &net,
     };
     let step = |i: &str, r: &str| Job {
@@ -319,7 +331,7 @@ fn a_step_claim_cites_a_multi_conjunct_invariant_by_the_digest_of_the_set() {
                 net: &net,
             },
             Job {
-                claim: inv(inv_first_a),
+                claim: inv(inv_first_a).into(),
                 net: &net,
             },
             Job {
@@ -365,11 +377,15 @@ fn real_rows() -> (Row, Row, Row, Row, Vec<Row>) {
             net: &net,
         },
         Job {
-            claim: Claim::invariant("gate/c/inv", "inv", &rst).with_predicate(&p),
+            claim: Claim::invariant("gate/c/inv", "inv", &rst)
+                .with_predicate(&p)
+                .into(),
             net: &net,
         },
         Job {
-            claim: Claim::bmc("gate/c/bmc", "bmc", &rst, 3).with_predicate(&p),
+            claim: Claim::bmc("gate/c/bmc", "bmc", &rst, 3)
+                .with_predicate(&p)
+                .into(),
             net: &net,
         },
         Job {

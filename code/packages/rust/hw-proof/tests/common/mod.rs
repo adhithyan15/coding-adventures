@@ -88,6 +88,38 @@ pub fn counter() -> FlatNetlist {
     flat(b.finish().expect("counter builds"))
 }
 
+/// The mod-3 counter with one more input, `spare`, that nothing reads (`sabotaged`: with the
+/// `OR2` of [`counter_or`]). A second variable input is what lets two reset predicates differ
+/// while both are honest: `rst`, and the narrower `rst & spare`.
+pub fn counter_spare(sabotaged: bool) -> FlatNetlist {
+    let mut b = NetlistBuilder::new("mod3");
+    let clk = b.input_bit("clk");
+    let rst = b.input_bit("rst");
+    let _spare = b.input_bit("spare");
+    let q0 = b.wire("q0");
+    let q1 = b.wire("q1");
+    let d0 = if sabotaged {
+        b.or(q1, q0)
+    } else {
+        b.nor(q1, q0)
+    };
+    let d1 = b.buf(q0);
+    b.dff_r_into(d0, clk, rst, q0);
+    b.dff_r_into(d1, clk, rst, q1);
+    b.output_bus("q", &vec![q0, q1]);
+    flat(b.finish().expect("counter builds"))
+}
+
+/// `Rst(i) = input 1 & input 2`: on [`counter_spare`], `rst & spare`; on [`latch`],
+/// `rst & in`. A reset claim under it is true where the claim under `rst` is, and says less.
+pub struct RstAndNext;
+
+impl Pred for RstAndNext {
+    fn eval<D: BvDomain>(&self, d: &mut D, io: &SpecIo<D::V>) -> D::V {
+        d.and(&io.inputs[1], &io.inputs[2])
+    }
+}
+
 /// The mod-3 counter with the sabotage of VER18 5.5: `NOR2(q1,q0)` replaced by `OR2(q1,q0)`,
 /// so state 1 goes to 3 and the invariant `!(q1 & q0)` is not preserved.
 pub fn counter_or() -> FlatNetlist {

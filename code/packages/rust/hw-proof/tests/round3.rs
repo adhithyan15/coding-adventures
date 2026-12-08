@@ -259,8 +259,11 @@ fn a_row_renders_only_when_every_field_fits_its_grammar() {
     r.label = hw_proof::labels::label_sat_collapsed(hw_proof::labels::CollapseReason::ConstantFold);
     assert!(r.render().is_ok());
     let mut r = good.clone();
-    r.iface = Some(format!("K=1,inv={h}"));
+    r.iface = Some(format!("K=1,env={h}"));
     assert!(r.render().is_ok());
+    // An invariant digest on a row that cites nothing is an assumption nobody proved.
+    r.iface = Some(format!("K=1,inv={h}"));
+    assert_eq!(r.render().unwrap_err().code(), Some(Code::Hw10));
     // No constraint, no witness.
     let net = adder(4);
     let spec = AdderSpec { w: 4, bug: false };

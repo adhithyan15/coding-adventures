@@ -50,6 +50,9 @@ enum J {
         right: bool,
         /// Proved on the sabotaged counter: another module.
         other_net: bool,
+        /// Under `Rst = rst & spare` instead of `rst`: a true claim about fewer reset
+        /// clocks, with another `rst` digest than every invariant and citing claim has.
+        narrow: bool,
     },
     Invariant {
         id: &'static str,
@@ -70,14 +73,26 @@ enum J {
         /// Under `Env = !rst`.
         env: bool,
     },
+    /// A step claim that cites nothing. It is false on the counter (state 3 is unreachable
+    /// and the specification does not follow the netlist there), so it never has rows:
+    /// the only thing that could make it pass is an assumption, and an assumption needs a
+    /// citation. `conjunct`: with `with_inv_conjunct`, which a claim that has no `with_inv`
+    /// ignores (the one public builder that could have smuggled an assumption in).
+    Uncited {
+        id: &'static str,
+        conjunct: bool,
+        rst: bool,
+    },
 }
 
 impl J {
     fn id(&self) -> &'static str {
         match self {
-            J::Reset { id, .. } | J::Invariant { id, .. } | J::Bmc { id } | J::Step { id, .. } => {
-                id
-            }
+            J::Reset { id, .. }
+            | J::Invariant { id, .. }
+            | J::Bmc { id }
+            | J::Step { id, .. }
+            | J::Uncited { id, .. } => id,
         }
     }
 
@@ -86,7 +101,9 @@ impl J {
         match self {
             J::Reset { id, .. } | J::Bmc { id } => vec![id.to_string()],
             J::Invariant { id, .. } => vec![format!("{id}/base"), format!("{id}/step")],
-            J::Step { id, .. } => vec![format!("{id}/miter"), format!("{id}/exhaustive")],
+            J::Step { id, .. } | J::Uncited { id, .. } => {
+                vec![format!("{id}/miter"), format!("{id}/exhaustive")]
+            }
         }
     }
 }
@@ -95,6 +112,7 @@ struct World {
     net: hnl_flat::FlatNetlist,
     other: hnl_flat::FlatNetlist,
     rst: RstInput,
+    rst_narrow: RstAndNext,
     rst_low: InputLow,
     no_reset: NoReset,
     not_three: NotThree,
@@ -105,9 +123,10 @@ struct World {
 
 fn world() -> World {
     World {
-        net: counter(),
-        other: counter_or(),
+        net: counter_spare(false),
+        other: counter_spare(true),
         rst: RstInput,
+        rst_narrow: RstAndNext,
         rst_low: InputLow(1),
         no_reset: NoReset,
         not_three: NotThree,
@@ -119,7 +138,28 @@ fn world() -> World {
 
 fn job<'a>(w: &'a World, j: J) -> Job<'a> {
     let claim = match j {
-        J::Reset { id, right, .. } => Claim::reset(id, "reset spec", &w.rst, &[!right, false]),
+        J::Reset {
+            id, right, narrow, ..
+        } => {
+            if narrow {
+                Claim::reset(id, "reset spec", &w.rst_narrow, &[!right, false])
+            } else {
+                Claim::reset(id, "reset spec", &w.rst, &[!right, false])
+            }
+        }
+        J::Uncited { id, conjunct, rst } => {
+            let c = Claim::step(id, "counter spec", &w.spec);
+            let c = if conjunct {
+                c.with_inv_conjunct(&w.not_three)
+            } else {
+                c
+            };
+            if rst {
+                c.with_rst(&w.rst)
+            } else {
+                c
+            }
+        }
         J::Invariant { id, p, env } => {
             let c = Claim::invariant(id, "inv spec", &w.rst);
             let c = match p {
@@ -128,12 +168,14 @@ fn job<'a>(w: &'a World, j: J) -> Job<'a> {
                 P::Unpreserved => c.with_predicate(&w.not_one),
             };
             if env {
-                c.with_env("gate/c/env", &w.no_reset)
+                c.with_env("gate/c/env", &w.no_reset).into()
             } else {
-                c
+                c.into()
             }
         }
-        J::Bmc { id } => Claim::bmc(id, "bmc spec", &w.rst, 2).with_predicate(&w.not_three),
+        J::Bmc { id } => Claim::bmc(id, "bmc spec", &w.rst, 2)
+            .with_predicate(&w.not_three)
+            .into(),
         J::Step {
             id,
             inv,
@@ -206,6 +248,7 @@ const GOOD_RESET: J = J::Reset {
     id: RESET,
     right: true,
     other_net: false,
+    narrow: false,
 };
 const GOOD_INV: J = J::Invariant {
     id: INV,
@@ -246,6 +289,42 @@ fn assert_closed(rows: &[Row], context: &str) -> usize {
     let mut citing = 0;
     for r in rows {
         let states = r.inv.is_some() || r.reset.is_some();
+        // No assumption without a citation: a row whose interface carries the digest of a
+        // state predicate is a row ABOUT that predicate (invariant, bmc) or a row that
+        // cites the claim proving it. And a restricted domain says what restricted it.
+        let about_predicates = matches!(
+            r.kind,
+            Some(RowKind::InvariantBase | RowKind::InvariantStep | RowKind::Bmc)
+        );
+        assert_eq!(
+            part(r, "inv").is_some(),
+            about_predicates || states,
+            "{context}: {} carries an inv digest exactly when it is about a predicate or cites",
+            r.id
+        );
+        if let Some(ids) = r.domain.strip_prefix("restricted:") {
+            let want: Vec<&str> = [r.env.as_deref(), r.inv.as_deref()]
+                .into_iter()
+                .flatten()
+                .collect();
+            assert!(
+                !want.is_empty(),
+                "{context}: {} restricted by nothing",
+                r.id
+            );
+            assert_eq!(ids, want.join("+"), "{context}: domain of {}", r.id);
+        } else {
+            assert!(
+                r.domain == "-" || r.domain == "full",
+                "{context}: domain {} of {}",
+                r.domain,
+                r.id
+            );
+        }
+        // A block row (no slice-2 kind) cites nothing and assumes no state predicate.
+        if r.kind.is_none() {
+            assert!(!states && part(r, "inv").is_none(), "{context}: {}", r.id);
+        }
         assert_eq!(
             states,
             !r.cites.is_empty(),
@@ -418,6 +497,7 @@ fn a_collision_is_a_list_error_whichever_claims_would_have_passed() {
             id: "gate/c/counter/exhaustive",
             right: true,
             other_net: false,
+            narrow: false,
         },
     ];
     let e = closure("c", &Limits::default(), &jobs(&w, &list)).unwrap_err();
@@ -605,10 +685,18 @@ fn random_list(rng: &mut Rng) -> Vec<J> {
     let mut list: Vec<J> = Vec::new();
     match rng.below(20) {
         0..=1 => {}
-        2..=4 => list.push(J::Reset {
+        2..=3 => list.push(J::Reset {
             id: RESET,
             right: false,
             other_net: false,
+            narrow: false,
+        }),
+        // True, under a narrower reset predicate than anything that cites it states.
+        4..=8 => list.push(J::Reset {
+            id: RESET,
+            right: true,
+            other_net: false,
+            narrow: true,
         }),
         _ => list.push(GOOD_RESET),
     }
@@ -618,11 +706,19 @@ fn random_list(rng: &mut Rng) -> Vec<J> {
             id: "gate/c/reset2",
             right: true,
             other_net: true,
+            narrow: false,
+        }),
+        7 => list.push(J::Reset {
+            id: "gate/c/reset2",
+            right: true,
+            other_net: false,
+            narrow: true,
         }),
         _ => list.push(J::Reset {
             id: "gate/c/reset2",
             right: true,
             other_net: false,
+            narrow: false,
         }),
     }
     match rng.below(20) {
@@ -725,6 +821,14 @@ fn random_list(rng: &mut Rng) -> Vec<J> {
             env: rng.below(10) == 0,
         });
     }
+    // A step claim that cites nothing (and so may assume nothing).
+    if rng.below(5) == 0 {
+        list.push(J::Uncited {
+            id: "gate/c/u",
+            conjunct: rng.below(2) == 0,
+            rst: rng.below(2) == 0,
+        });
+    }
     // A random order (Fisher-Yates).
     for i in (1..list.len()).rev() {
         list.swap(i, rng.below(i + 1));
@@ -786,6 +890,40 @@ struct Tally {
     citers_refused_own: usize,
     citers_refused_by_closure: usize,
     cited_failed: usize,
+    /// Citing claims refused for the cited RESET row's `rst` digest alone: the invariant
+    /// rows are emitted and agree on everything, the reset row is emitted, on the same
+    /// module, and differs only in `rst`.
+    refused_for_reset_rst: usize,
+    /// Step claims that cite nothing: never emitted.
+    uncited: usize,
+}
+
+/// Whether the one thing between step job `j` and a closed citation is the `rst` digest of
+/// the cited reset row.
+fn only_the_reset_rst_differs(j: &J, c: &Closure, own: &[Row]) -> bool {
+    let J::Step { inv, reset, .. } = j else {
+        return false;
+    };
+    let row = |id: String| c.emitted.iter().find(|r| r.id == id);
+    let (Some(base), Some(step), Some(rr)) = (
+        row(format!("{inv}/base")),
+        row(format!("{inv}/step")),
+        row(reset.to_string()),
+    ) else {
+        return false;
+    };
+    rr.kind == Some(RowKind::Reset)
+        && own.iter().all(|r| {
+            [base, step].iter().all(|x| {
+                x.module_sha == r.module_sha
+                    && ["inv", "rst", "env"]
+                        .iter()
+                        .all(|p| part(x, p) == part(r, p))
+            }) && rr.module_sha == r.module_sha
+                && part(rr, "env") == part(r, "env")
+                && part(rr, "rst").is_some()
+                && part(rr, "rst") != part(r, "rst")
+        })
 }
 
 #[test]
@@ -794,7 +932,7 @@ fn on_random_job_lists_every_emitted_citation_closes_within_the_emitted_set() {
     let lim = Limits::default();
     let mut rng = Rng(0xC10_5ED5_E7A1_1CE5);
     let mut t = Tally::default();
-    for round in 0..240 {
+    for round in 0..400 {
         let list = random_list(&mut rng);
         if list.is_empty() {
             continue;
@@ -825,6 +963,12 @@ fn on_random_job_lists_every_emitted_citation_closes_within_the_emitted_set() {
                 .iter()
                 .any(|id| c.emitted.iter().any(|r| &r.id == id));
             let citer = matches!(j, J::Step { .. });
+            if matches!(j, J::Uncited { .. }) {
+                // False without an assumption, and no public builder gives it one.
+                assert!(c.reports[k].is_none() && !has_rows, "{ctx}: {j:?}");
+                t.uncited += 1;
+                continue;
+            }
             match &c.reports[k] {
                 None => {
                     assert!(!has_rows, "{ctx}: {j:?}");
@@ -836,6 +980,17 @@ fn on_random_job_lists_every_emitted_citation_closes_within_the_emitted_set() {
                     assert_eq!(has_rows, should, "{ctx}: {j:?}");
                     t.citers_emitted += usize::from(citer && has_rows);
                     t.citers_refused_by_closure += usize::from(citer && !has_rows);
+                    if citer && only_the_reset_rst_differs(j, &c, &rep.rows) {
+                        assert!(!has_rows, "{ctx}: {j:?} emitted over another rst");
+                        let why = c.refused.iter().find(|r| r.claim == j.id()).unwrap();
+                        let why = why.failure.to_string();
+                        assert!(why.contains("rst digest"), "{ctx}: {why}");
+                        assert!(
+                            why.contains(RESET) || why.contains("reset2"),
+                            "{ctx}: {why}"
+                        );
+                        t.refused_for_reset_rst += 1;
+                    }
                 }
             }
         }
@@ -843,13 +998,15 @@ fn on_random_job_lists_every_emitted_citation_closes_within_the_emitted_set() {
     eprintln!("closure tally: {t:?}");
     // Lower bounds with slack (about half of what this seed gives), so every branch of the
     // property is exercised and a change of generator cannot silently hollow the test out.
-    // Observed: lists 240, list_errors 23, all_emitted 34, citing_rows 50, citers_emitted 25,
-    // citers_refused_own 180 (a citation that is malformed on its face counts as the claim's
-    // own failure: it is never proved), citers_refused_by_closure 60, cited_failed 70.
-    assert!(t.lists >= 150, "{t:?}");
-    assert!(t.list_errors >= 10, "{t:?}");
-    assert!(t.all_emitted >= 15, "{t:?}");
-    assert!(t.citing_rows >= 25 && t.citers_emitted >= 12, "{t:?}");
-    assert!(t.citers_refused_by_closure >= 30, "{t:?}");
-    assert!(t.citers_refused_own >= 90 && t.cited_failed >= 35, "{t:?}");
+    // Observed: lists 400, list_errors 37, all_emitted 43, citing_rows 74, citers_emitted 37,
+    // citers_refused_own 318 (a citation that is malformed on its face counts as the claim's
+    // own failure: it is never proved), citers_refused_by_closure 85, cited_failed 92,
+    // refused_for_reset_rst 8, uncited 82.
+    assert!(t.lists >= 250, "{t:?}");
+    assert!(t.list_errors >= 18, "{t:?}");
+    assert!(t.all_emitted >= 20, "{t:?}");
+    assert!(t.citing_rows >= 36 && t.citers_emitted >= 18, "{t:?}");
+    assert!(t.citers_refused_by_closure >= 40, "{t:?}");
+    assert!(t.citers_refused_own >= 150 && t.cited_failed >= 45, "{t:?}");
+    assert!(t.refused_for_reset_rst >= 4 && t.uncited >= 40, "{t:?}");
 }

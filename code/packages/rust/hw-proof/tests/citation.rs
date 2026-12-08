@@ -37,7 +37,9 @@ fn reset_job<'a>(f: &'a Fixture, init: &[bool]) -> Job<'a> {
 
 fn inv_job<'a>(f: &'a Fixture) -> Job<'a> {
     Job {
-        claim: Claim::invariant(INV, "inv spec", &f.rst).with_predicate(&f.not_three),
+        claim: Claim::invariant(INV, "inv spec", &f.rst)
+            .with_predicate(&f.not_three)
+            .into(),
         net: &f.net,
     }
 }
@@ -189,7 +191,9 @@ fn a_failed_invariant_leaves_the_citing_claim_absent() {
     let jobs = vec![
         reset_job(&f, &[false, false]),
         Job {
-            claim: Claim::invariant(INV, "wrong", &f.rst).with_predicate(&wrong),
+            claim: Claim::invariant(INV, "wrong", &f.rst)
+                .with_predicate(&wrong)
+                .into(),
             net: &f.net,
         },
         step_job(&f, &wrong, &f.rst),
@@ -377,4 +381,215 @@ fn a_row_that_cites_cannot_be_rendered_without_its_closure() {
     let mut row = r.rows[0].clone();
     row.cites = vec!["gate/c/inv/base".to_string()];
     assert!(row.render().is_ok());
+}
+
+// ---------------------------------------- the reset row's own Rst (VER18 8.8) --
+
+/// The reset claim proves the reset image under ITS `Rst`. A citing claim states one `Rst`,
+/// and the comparison with the invariant's rows does not cover the reset row: it is a
+/// comparison of its own.
+///
+/// ```text
+///   invariant   Rst = rst            citing step   Rst = rst
+///   reset       Rst = rst & spare    (true: it says the counter clears on fewer clocks)
+/// ```
+///
+/// The invariant's base case needs "after any clock with `rst`, the state is 0"; the reset
+/// row only says so for clocks with `rst & spare`. The citation is refused, naming the reset
+/// row and the `rst` digest.
+#[test]
+fn a_reset_claim_under_another_rst_than_its_citers_is_not_a_citable_reset() {
+    let net = counter_spare(false);
+    let lim = Limits::default();
+    let (rst, narrow, p, spec) = (RstInput, RstAndNext, NotThree, CounterSpec);
+    let jobs = |reset_narrow: bool, step_narrow: bool| -> Vec<Job<'_>> {
+        let reset = if reset_narrow {
+            Claim::reset(RESET, "reset spec", &narrow, &[false, false])
+        } else {
+            Claim::reset(RESET, "reset spec", &rst, &[false, false])
+        };
+        let step = Claim::step(STEP, "counter spec", &spec).with_inv(INV, RESET, &p);
+        let step = if step_narrow {
+            step.with_rst(&narrow)
+        } else {
+            step.with_rst(&rst)
+        };
+        vec![
+            Job {
+                claim: reset,
+                net: &net,
+            },
+            Job {
+                claim: Claim::invariant(INV, "inv spec", &rst)
+                    .with_predicate(&p)
+                    .into(),
+                net: &net,
+            },
+            Job {
+                claim: step,
+                net: &net,
+            },
+        ]
+    };
+    // All three under `rst`: closed.
+    let g = gen("c", &lim, &jobs(false, false)).unwrap();
+    assert_eq!(g.rows.len(), 5);
+    // The narrow reset claim is true on its own, and its row has another `rst` digest.
+    let c = closure("c", &lim, &jobs(true, false)).unwrap();
+    assert!(
+        c.reports.iter().all(|r| r.is_some()),
+        "every claim passes its own gates"
+    );
+    assert_eq!(
+        ids(&c.emitted),
+        [RESET, "gate/c/inv/base", "gate/c/inv/step"]
+    );
+    let part = |r: &Row, name: &str| -> String {
+        let iface = r.iface.clone().unwrap();
+        let found = iface
+            .split(',')
+            .find_map(|p| p.strip_prefix(&format!("{name}=")));
+        found.unwrap().to_string()
+    };
+    assert_ne!(part(&c.emitted[0], "rst"), part(&c.emitted[1], "rst"));
+    assert_eq!(part(&c.emitted[1], "rst"), part(&c.emitted[2], "rst"));
+    // The citing claim agrees with the invariant rows on everything and is refused for the
+    // reset row alone.
+    assert_eq!(c.refused.len(), 1);
+    assert_eq!(c.refused[0].claim, STEP);
+    assert_eq!(c.refused[0].failure.code(), Some(Code::Hw10));
+    let why = c.refused[0].failure.to_string();
+    assert!(why.contains("the rst digest"), "{why}");
+    assert!(why.contains(&format!("the cited row {RESET}'s")), "{why}");
+    let e = gen("c", &lim, &jobs(true, false)).unwrap_err();
+    assert_eq!(e.code(), Some(Code::Hw10), "{e}");
+    // The citing claim under the reset claim's Rst instead: now the INVARIANT rows differ.
+    let c = closure("c", &lim, &jobs(true, true)).unwrap();
+    assert_eq!(c.refused.len(), 1);
+    let why = c.refused[0].failure.to_string();
+    assert!(why.contains("the rst digest"), "{why}");
+    assert!(why.contains("gate/c/inv/"), "{why}");
+}
+
+// ------------------------------------------- rungs trusts no hand-built row --
+
+/// `rungs` is handed rows, not jobs: anything a caller built. It runs the audit `gen` runs
+/// on its own output, and whatever fails it ranks `tested`.
+#[test]
+fn rungs_rank_a_citation_that_would_not_pass_the_audit_as_tested() {
+    let f = fixture();
+    let g = gen("c", &Limits::default(), &all_three(&f)).unwrap();
+    let at = |rows: &[Row], id: &str| rows.iter().position(|r| r.id == id).unwrap();
+    let miter = at(&g.rows, "gate/c/counter/miter");
+    assert_eq!(rungs(&g.rows)[miter], Rung::Checked);
+    let tested = |what: &str, edit: &dyn Fn(&mut Vec<Row>)| {
+        let mut rows = g.rows.clone();
+        edit(&mut rows);
+        let k = at(&rows, "gate/c/counter/miter");
+        assert_eq!(rungs(&rows)[k], Rung::Tested, "{what}");
+    };
+    // Cites only the reset row; only the invariant rows; a base without its step.
+    tested("only the reset", &|rows| {
+        rows[miter].cites = vec![RESET.to_string()];
+    });
+    tested("only the invariant", &|rows| {
+        rows[miter].cites = vec!["gate/c/inv/base".into(), "gate/c/inv/step".into()];
+    });
+    tested("no step row", &|rows| {
+        rows[miter].cites = vec!["gate/c/inv/base".into(), RESET.to_string()];
+    });
+    tested("no base row", &|rows| {
+        rows[miter].cites = vec!["gate/c/inv/step".into(), RESET.to_string()];
+    });
+    // The cited rows are about another module, or carry another interface.
+    tested("another module digest", &|rows| {
+        let b = at(rows, "gate/c/inv/base");
+        rows[b].module_sha = rows[b]
+            .module_sha
+            .replace(|c: char| c.is_ascii_digit(), "f");
+        assert_ne!(rows[b].module_sha, g.rows[b].module_sha);
+    });
+    tested("another module name", &|rows| {
+        let b = at(rows, RESET);
+        rows[b].module = "other".into();
+    });
+    tested("another interface", &|rows| {
+        let b = at(rows, RESET);
+        let iface = rows[b].iface.clone().unwrap();
+        let (head, digest) = iface.rsplit_once('=').unwrap();
+        let flipped: String = digest
+            .chars()
+            .map(|c| if c == '0' { '1' } else { '0' })
+            .collect();
+        rows[b].iface = Some(format!("{head}={flipped}"));
+    });
+    // The `inv` or `reset` field names another claim than the cited rows belong to.
+    tested("another inv id", &|rows| {
+        rows[miter].inv = Some("gate/c/other".into());
+    });
+    tested("another reset id", &|rows| {
+        rows[miter].reset = Some("gate/c/other".into());
+    });
+    // The cites out of order, or one twice.
+    tested("unsorted", &|rows| rows[miter].cites.reverse());
+    tested("twice", &|rows| {
+        let first = rows[miter].cites[0].clone();
+        rows[miter].cites.insert(0, first);
+    });
+    // A row whose own fields disagree, citing or not.
+    tested("no inv digest", &|rows| {
+        let iface = rows[miter].iface.clone().unwrap();
+        let kept: Vec<&str> = iface
+            .split(',')
+            .filter(|p| !p.starts_with("inv="))
+            .collect();
+        rows[miter].iface = Some(kept.join(","));
+    });
+    // A row id used twice: neither row, nor a row citing it, is ranked above tested.
+    let mut rows = g.rows.clone();
+    rows.push(g.rows[at(&g.rows, RESET)].clone());
+    let rr = rungs(&rows);
+    assert_eq!(rr[at(&rows, RESET)], Rung::Tested);
+    assert_eq!(*rr.last().unwrap(), Rung::Tested);
+    assert_eq!(rr[miter], Rung::Tested);
+    assert_eq!(rr[at(&rows, "gate/c/inv/base")], Rung::Checked);
+    // An uncited block row with an invariant digest (the shape of the first finding).
+    let mut rows = g.rows.clone();
+    rows[miter].inv = None;
+    rows[miter].reset = None;
+    rows[miter].kind = None;
+    rows[miter].cites.clear();
+    assert_eq!(rungs(&rows)[miter], Rung::Tested);
+}
+
+#[test]
+fn rungs_do_linear_work_on_rows_with_enormous_cites_lists() {
+    let f = fixture();
+    let g = gen("c", &Limits::default(), &all_three(&f)).unwrap();
+    let miter = g
+        .rows
+        .iter()
+        .find(|r| r.id == "gate/c/counter/miter")
+        .unwrap();
+    // 3000 citing rows, each with 3000 cites of each other: nine million cites. A row with
+    // more than the receipt's limit of cites fails the audit before its list is walked, so
+    // this is a few thousand length checks, not a fixed point over nine million edges.
+    let n = 3000;
+    let names: Vec<String> = (0..n).map(|k| format!("gate/c/many{k:05}")).collect();
+    let mut rows: Vec<Row> = names
+        .iter()
+        .map(|id| {
+            let mut r = miter.clone();
+            r.id = id.clone();
+            r.cites = names.clone();
+            r
+        })
+        .collect();
+    rows.extend(g.rows.iter().cloned());
+    let start = std::time::Instant::now();
+    let rr = rungs(&rows);
+    let took = start.elapsed();
+    assert!(rr[..n].iter().all(|r| *r == Rung::Tested));
+    assert_eq!(rr[n..], rungs(&g.rows)[..]);
+    assert!(took.as_secs() < 5, "{took:?}");
 }

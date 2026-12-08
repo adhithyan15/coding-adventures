@@ -1654,11 +1654,15 @@ mod tests {
         let net = toggler(false);
         let cut = hnl_aig::import(&net).unwrap();
         let lim = Limits::default();
-        let mut c = Claim::invariant("a/b/inv", "s", &Rst);
+        let mut c: Claim<'_> = Claim::invariant("a/b/inv", "s", &Rst).into();
         c.rst = None;
         let e = check_claim(&c, &cut, &lim).unwrap_err();
         assert_eq!(e.code(), Some(Code::Hw10), "{e}");
-        let c = Claim::reset("a/b/reset", "s", &Rst, &[false]).with_predicate(&Rst);
+        // Not constructible through the public builders (`PredicateClaim` is the only type
+        // with `with_predicate`); the engine refuses the shape all the same.
+        let c = crate::PredicateClaim(Claim::reset("a/b/reset", "s", &Rst, &[false]))
+            .with_predicate(&Rst)
+            .0;
         let e = check_claim(&c, &cut, &lim).unwrap_err();
         assert_eq!(e.code(), Some(Code::Hw10), "{e}");
     }
@@ -1674,12 +1678,11 @@ mod tests {
             assert_eq!(e.code(), Some(want), "{what}: {e}");
         };
         // A claim that cites.
-        let c = Claim::invariant("a/b/i", "s", &Rst)
-            .with_predicate(&Rst)
+        let c = Claim::from(Claim::invariant("a/b/i", "s", &Rst).with_predicate(&Rst))
             .with_inv("a/b/x", "a/b/y", &Rst);
         refuse(&c, &lim, Code::Hw10, "cites an invariant");
         let mut c = Claim::invariant("a/b/i", "s", &Rst).with_predicate(&Rst);
-        c.reset = Some("a/b/y".into());
+        c.0.reset = Some("a/b/y".into());
         refuse(&c, &lim, Code::Hw10, "cites a reset");
         // Reset shapes.
         let c = Claim::reset("a/b/r", "s", &Rst, &[false]).with_dont_care(&[0]);
@@ -1953,9 +1956,9 @@ mod tests {
         let mut reset = Claim::reset("a/b/reset", "s", &Rst, &[false]);
         reset.rst = None;
         let mut inv = Claim::invariant("a/b/inv", "s", &Rst).with_predicate(&Low);
-        inv.rst = None;
+        inv.0.rst = None;
         let mut bmc = Claim::bmc("a/b/bmc", "s", &Rst, 2).with_predicate(&Low);
-        bmc.rst = None;
+        bmc.0.rst = None;
         for (claim, obl) in [(&reset, Obl::Reset), (&inv, Obl::Base(0)), (&bmc, Obl::Bmc)] {
             let e = Ob::build(claim, &cut, obl, Mode::Real, &lim).err().unwrap();
             assert_eq!(e.code(), Some(Code::Hw10), "{obl:?}: {e}");
@@ -2025,7 +2028,7 @@ mod tests {
             is: vec![vec![true], vec![false]],
         };
         let mut no_rst = Claim::invariant("a/b/inv", "s", &Rst).with_predicate(&Low);
-        no_rst.rst = None;
+        no_rst.0.rst = None;
         let rep = replay(&no_rst, &net, &cut, Obl::Base(0), Mode::Real, &pt).unwrap();
         assert!(!rep.holds);
         let rep = replay(&inv, &net, &cut, Obl::Base(7), Mode::Real, &pt).unwrap();

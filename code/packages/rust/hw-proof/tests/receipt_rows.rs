@@ -16,11 +16,15 @@ fn jobs<'a>(n: &'a hnl_flat::FlatNetlist, r: &'a RstInput, p: &'a NotThree) -> V
             net: n,
         },
         Job {
-            claim: Claim::invariant("gate/r/inv", "inv", r).with_predicate(p),
+            claim: Claim::invariant("gate/r/inv", "inv", r)
+                .with_predicate(p)
+                .into(),
             net: n,
         },
         Job {
-            claim: Claim::bmc("gate/r/bmc", "bmc", r, 3).with_predicate(p),
+            claim: Claim::bmc("gate/r/bmc", "bmc", r, 3)
+                .with_predicate(p)
+                .into(),
             net: n,
         },
     ]

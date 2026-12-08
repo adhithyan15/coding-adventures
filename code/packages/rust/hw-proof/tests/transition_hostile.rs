@@ -86,7 +86,13 @@ fn conjuncts_are_all_named_or_one_unnamed() {
 #[test]
 fn a_reset_claim_with_conjuncts_is_refused() {
     let net = counter();
-    let c = Claim::reset("gate/t/reset", "s", &RstInput, &[false, false]).with_predicate(&NotThree);
+    // A reset claim has no conjunct builder (`with_predicate` exists on `PredicateClaim`
+    // only); the one way left to hand it a predicate is a citation, and that is refused.
+    let c = Claim::reset("gate/t/reset", "s", &RstInput, &[false, false]).with_inv(
+        "gate/t/inv",
+        "gate/t/reset",
+        &NotThree,
+    );
     let e = prove(&c, &net, &Limits::default()).unwrap_err();
     assert_eq!(e.code(), Some(Code::Hw10), "{e}");
 }
@@ -310,17 +316,21 @@ fn a_concrete_form_that_disagrees_with_the_symbolic_one_is_never_a_pass() {
             ),
             Claim::invariant("gate/t/inv", "s", &RstInput)
                 .with_predicate(&p)
-                .with_env_parts("gate/t/env", sym, conc),
+                .with_env_parts("gate/t/env", sym, conc)
+                .into(),
             Claim::bmc("gate/t/bmc", "s", &RstInput, 3)
                 .with_predicate(&p)
-                .with_env_parts("gate/t/env", sym, conc),
+                .with_env_parts("gate/t/env", sym, conc)
+                .into(),
             // Properties that really fail, so a SAT model is decoded and replayed.
             Claim::invariant("gate/t/bad", "s", &RstInput)
                 .with_predicate(&bad)
-                .with_env_parts("gate/t/env", sym, conc),
+                .with_env_parts("gate/t/env", sym, conc)
+                .into(),
             Claim::bmc("gate/t/bad-bmc", "s", &RstInput, 5)
                 .with_predicate(&bad)
-                .with_env_parts("gate/t/env", sym, conc),
+                .with_env_parts("gate/t/env", sym, conc)
+                .into(),
         ];
         for claim in claims {
             calls.set(0);

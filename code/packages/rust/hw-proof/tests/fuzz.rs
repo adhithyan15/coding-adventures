@@ -687,7 +687,7 @@ fn the_engine_agrees_with_explicit_state_enumeration_on_random_designs() {
                     c = c.with_conjunct(&format!("c{j}"), p);
                 }
             }
-            wenv(has_env, &env, c)
+            wenv(has_env, &env, c.into())
         };
         let mut inv_accepted = false;
         match prove(&build_inv(), &net, &limits) {
@@ -751,7 +751,7 @@ fn the_engine_agrees_with_explicit_state_enumeration_on_random_designs() {
         for (j, p) in ps.iter().enumerate() {
             bmc = bmc.with_conjunct(&format!("c{j}"), p);
         }
-        match prove(&wenv(has_env, &env, bmc), &net, &limits) {
+        match prove(&wenv(has_env, &env, bmc.into()), &net, &limits) {
             Ok(r) => {
                 assert!(
                     o.has_reset() && o.bounded_ok(&ps, n),

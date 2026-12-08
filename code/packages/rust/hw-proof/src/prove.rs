@@ -274,9 +274,33 @@ fn iface(miter: &Miter) -> Option<String> {
     (parts.len() > 1).then(|| parts.join(","))
 }
 
+/// An assumption needs a citation (VER18 8.8): a block claim (comb or step) whose miter would
+/// assume a state predicate must name the `invariant` claim that proves it.
+///
+/// ```text
+///   invs      inv_id     the miter assumes     the row says            verdict
+///   empty     none       nothing               nothing                 fine
+///   P         some(id)   P                     inv=<digest>, cites     fine (gen checks the citation)
+///   P         none       P                     NOTHING                 refused here
+/// ```
+///
+/// The third shape is a claim about fewer states than its row admits to. The public builders
+/// cannot produce it ([`crate::PredicateClaim`] is the only type with a conjunct builder, and
+/// [`Claim::with_inv`] always records the citation); this check does not rely on that.
+pub(crate) fn check_assumptions(claim: &Claim<'_>) -> Result<(), Failure> {
+    if !claim.kind.is_transition() && !claim.invs.is_empty() && claim.inv_id.is_none() {
+        return Err(hw(
+            Code::Hw10,
+            "the claim assumes a state predicate without citing the invariant claim that establishes it: a block claim is stated under an invariant only through with_inv",
+        ));
+    }
+    Ok(())
+}
+
 /// The shape rule of VER18 5.1 and 5.2: a combinational claim has no flip-flops, a step claim
-/// has some.
+/// has some. And no assumption without a citation ([`check_assumptions`]).
 fn check_shape(claim: &Claim<'_>, cut: &CutAig) -> Result<(), Failure> {
+    check_assumptions(claim)?;
     match (claim.kind, cut.s.is_empty()) {
         (Kind::Comb, false) => Err(hw(
             Code::Hw10,

@@ -280,58 +280,47 @@ pub fn rung_of(row: &Row) -> Rung {
     own_rung(row)
 }
 
-/// The rung of every row of a receipt, citations resolved (VER18 8.8): a row that cites
-/// ranks **no higher than its weakest cited row**, and a citation that names no row of
-/// `rows`, or a citing row with nothing in `cites`, ranks `Tested`. Index `k` of the result
+/// The rung of every row of a receipt, citations resolved (VER18 8.8). Index `k` of the result
 /// is the rung of `rows[k]`.
+///
+/// `rows` may be anything a caller built by hand, so this function trusts nothing: it runs
+/// the same per-row audit as `gen` runs on what it emits ([`audit_row`]), and a row that
+/// fails it ranks `Tested`, the lowest rung.
+///
+/// ```text
+///   the row fails the audit (inconsistent fields, an id used twice,
+///   a citation that does not close)                                   tested
+///   the row cites nothing                                             its own rung
+///   the row cites                                                     min(its own rung, each cited row's rung)
+/// ```
+///
+/// A cited row cites nothing itself (the audit requires it), so one level of `min` is the
+/// whole fixed point, and the work is linear in the size of the rows: every `cites` list is
+/// at most [`MAX_CITES`] long or the row fails the audit before the list is walked.
 pub fn rungs(rows: &[Row]) -> Vec<Rung> {
-    // Ids indexed once (the first row of an id wins; a duplicate id is refused elsewhere).
-    let mut index: std::collections::HashMap<&str, usize> =
-        std::collections::HashMap::with_capacity(rows.len());
-    for (k, row) in rows.iter().enumerate() {
-        index.entry(row.id.as_str()).or_insert(k);
-    }
-    let cites_ok = |k: usize, row: &Row| -> bool {
-        // A cited row must exist, be another row, and be a `reset` or an `invariant` row.
-        row.cites.iter().all(|c| {
-            index.get(c.as_str()).is_some_and(|&j| {
-                j != k
-                    && matches!(
-                        rows[j].kind,
-                        Some(RowKind::Reset | RowKind::InvariantBase | RowKind::InvariantStep)
-                    )
-            })
-        })
-    };
-    let mut r: Vec<Rung> = rows
-        .iter()
-        .enumerate()
-        .map(|(k, row)| {
-            let citing = row.inv.is_some() || row.reset.is_some();
-            if (citing && row.cites.is_empty()) || !cites_ok(k, row) {
-                Rung::Tested
-            } else {
-                own_rung(row)
-            }
+    let refs: Vec<&Row> = rows.iter().collect();
+    let index = Index::of(&refs);
+    let alone: Vec<Rung> = (0..refs.len())
+        .map(|k| match audit_row(&refs, &index, k) {
+            Ok(()) => own_rung(refs[k]),
+            Err(_) => Rung::Tested,
         })
         .collect();
-    // A fixpoint, at most one round per row: a rung only goes down, so the loop ends.
-    for _ in 0..rows.len() {
-        let mut changed = false;
-        for (k, row) in rows.iter().enumerate() {
-            for c in &row.cites {
-                let cited = index.get(c.as_str()).map_or(Rung::Tested, |&j| r[j]);
-                if cited < r[k] {
-                    r[k] = cited;
-                    changed = true;
-                }
+    refs.iter()
+        .enumerate()
+        .map(|(k, row)| {
+            // A row that failed the audit is already `Tested`: its `cites` list (possibly
+            // enormous) is not walked. A row that passed has at most `MAX_CITES` cites, each
+            // of which resolves.
+            if alone[k] == Rung::Tested {
+                return Rung::Tested;
             }
-        }
-        if !changed {
-            break;
-        }
-    }
-    r
+            row.cites
+                .iter()
+                .map(|c| index.unique(c).map_or(Rung::Tested, |j| alone[j]))
+                .fold(alone[k], Rung::min)
+        })
+        .collect()
 }
 
 /// The most rows one row may cite (a bound on the line length).
@@ -354,6 +343,24 @@ pub(crate) fn token(what: &str, s: &str) -> Result<(), Failure> {
                 "{what} must be 1 to 256 characters of [A-Za-z0-9_./:+-] (got {} bytes)",
                 s.len()
             ),
+        ))
+    }
+}
+
+/// The `domain` field: `-`, `full`, or `restricted:` and one or more ids joined by `+`. An
+/// empty list (`restricted:`) says the domain was narrowed and not by what: refused.
+pub(crate) fn domain_grammar(s: &str) -> Result<(), Failure> {
+    token("a domain", s)?;
+    let ok = match s.strip_prefix("restricted:") {
+        Some(ids) => ids.split('+').all(|id| id_token("a domain id", id).is_ok()),
+        None => s == "-" || s == "full",
+    };
+    if ok {
+        Ok(())
+    } else {
+        Err(Failure::finding(
+            Code::Hw10,
+            "a domain must be -, full, or restricted:<id>[+<id>...] with no empty id",
         ))
     }
 }
@@ -540,6 +547,35 @@ impl Row {
         if citing && (self.inv.is_none() || self.reset.is_none()) {
             return bad("a row that cites an invariant must also cite its reset claim");
         }
+        // An assumed state predicate is always visible: the `inv=` digest is in the `iface`
+        // exactly when the row is about a predicate set (invariant, bmc) or cites one. A
+        // block row with an `inv=` digest and no citation would be a claim under an
+        // assumption nobody proved; a citing row without one would cite nothing checkable.
+        let inv_part = self
+            .iface
+            .as_deref()
+            .is_some_and(|i| iface_part(i, "inv").is_some());
+        let about_predicates = matches!(
+            self.kind,
+            Some(RowKind::InvariantBase | RowKind::InvariantStep | RowKind::Bmc)
+        );
+        if inv_part != (about_predicates || citing) {
+            return bad(
+                "a row's iface carries an inv digest exactly when it is an invariant or bmc row or it cites an invariant",
+            );
+        }
+        // A restricted enumeration names what restricted it: the row's env and inv ids.
+        if let Some(ids) = self.domain.strip_prefix("restricted:") {
+            let want: Vec<&str> = [self.env.as_deref(), self.inv.as_deref()]
+                .into_iter()
+                .flatten()
+                .collect();
+            if want.is_empty() || ids != want.join("+") {
+                return bad(
+                    "a restricted domain names the row's env and inv ids, and at least one",
+                );
+            }
+        }
         let (method, k) = (self.method, self.k);
         match self.kind {
             Some(RowKind::Reset) => {
@@ -612,7 +648,7 @@ impl Row {
                 id_token(what, v)?;
             }
         }
-        token("a domain", &self.domain)?;
+        domain_grammar(&self.domain)?;
         // Every other free-form field has a fixed grammar; a row that does not fit it is a row
         // somebody built by hand, and is refused rather than printed.
         sha_id("a netlist digest", &self.netlist)?;
@@ -828,6 +864,7 @@ fn target(jobs: &[Job<'_>], id: &str, want: Kind, what: &str) -> Result<usize, F
 /// of the cited `invariant` and `reset` jobs, or `None` for a claim that cites nothing.
 fn pre_check(jobs: &[Job<'_>], k: usize) -> Result<Option<(usize, usize)>, Failure> {
     let c = &jobs[k].claim;
+    crate::prove::check_assumptions(c)?;
     let (inv, reset) =
         match (&c.inv_id, &c.reset) {
             (None, None) => return Ok(None),
@@ -856,8 +893,8 @@ fn pre_check(jobs: &[Job<'_>], k: usize) -> Result<Option<(usize, usize)>, Failu
 /// or equal) equal the citing row's. Returns the sorted ids of the rows cited.
 fn structural(
     citing: &[Row],
-    inv_rows: &[Row],
-    reset_rows: &[Row],
+    inv_rows: &[&Row],
+    reset_rows: &[&Row],
 ) -> Result<Vec<String>, Failure> {
     if inv_rows.is_empty() || reset_rows.is_empty() {
         return Err(hw10("a cited claim has no rows"));
@@ -1132,8 +1169,12 @@ fn resolve(entries: &[Entry<'_>]) -> Result<Vec<Result<Emitted, Failure>>, Failu
                         (Some(Err(f)), _) => Some(Err(cited_refusal(entries, a, f))),
                         (_, Some(Err(f))) => Some(Err(cited_refusal(entries, b, f))),
                         (Some(Ok(inv)), Some(Ok(reset))) => Some(
-                            structural(rows, &inv.rows, &reset.rows)
-                                .and_then(|ids| finish(e, rows, &ids)),
+                            structural(
+                                rows,
+                                &inv.rows.iter().collect::<Vec<_>>(),
+                                &reset.rows.iter().collect::<Vec<_>>(),
+                            )
+                            .and_then(|ids| finish(e, rows, &ids)),
                         ),
                         // A cited job is not decided yet (or does not exist): wait.
                         _ => None,
@@ -1168,58 +1209,144 @@ fn resolve(entries: &[Entry<'_>]) -> Result<Vec<Result<Emitted, Failure>>, Failu
     Ok(resolved)
 }
 
-/// **The invariant of the emitted set**, checked on the rows themselves after the closure has
-/// been computed (a second, independent reading: it knows nothing of jobs):
+/// Where each row id is, and whether it is the id of exactly one row.
+struct Index<'a> {
+    /// `Some(k)`: row `k` alone has the id. `None`: two or more rows have it.
+    at: std::collections::HashMap<&'a str, Option<usize>>,
+}
+
+impl<'a> Index<'a> {
+    fn of(rows: &[&'a Row]) -> Index<'a> {
+        let mut at = std::collections::HashMap::with_capacity(rows.len());
+        for (k, row) in rows.iter().enumerate() {
+            at.entry(row.id.as_str())
+                .and_modify(|e| *e = None)
+                .or_insert(Some(k));
+        }
+        Index { at }
+    }
+
+    /// The one row with this id, if there is exactly one.
+    fn unique(&self, id: &str) -> Option<usize> {
+        self.at.get(id).copied().flatten()
+    }
+}
+
+/// The conjunct a cited invariant row is about, and whether it is the base row: the id is
+/// `<inv>/base`, `<inv>/step`, `<inv>/<name>/base` or `<inv>/<name>/step`.
+fn conjunct_of<'r>(inv: &str, id: &'r str) -> Option<(&'r str, bool)> {
+    let rest = id.strip_prefix(inv)?;
+    let (name, base) = match rest.strip_suffix("/base") {
+        Some(n) => (n, true),
+        None => (rest.strip_suffix("/step")?, false),
+    };
+    // `name` is empty (one unnamed predicate) or `/<name>`.
+    (name.is_empty() || name.starts_with('/')).then_some((name, base))
+}
+
+/// **The invariant of one row among a set of rows**, read from the rows alone (it knows
+/// nothing of jobs or claims). `gen` runs it on every row it is about to emit ([`audit`]);
+/// [`rungs`] runs it on whatever rows it is handed.
 ///
-/// 1. no row id appears twice;
-/// 2. a row states an `inv` or a `reset` exactly when it cites rows;
-/// 3. every cited id is another row **of the emitted set**, of kind `reset` or `invariant`
-///    (at least one of each);
-/// 4. the cited rows are about the same module and carry the same `inv`, `rst` and `env`
-///    interface parts ([`structural`]).
-///
-/// The resolver guarantees all four, so a violation is an internal error, never a refusal:
-/// the whole run fails rather than print a receipt whose citations do not close.
-fn audit(emitted: &[&Row]) -> Result<(), Failure> {
-    let internal = |m: &str| Failure::Internal(format!("citation closure audit: {m}"));
-    let mut index: std::collections::BTreeMap<&str, usize> = std::collections::BTreeMap::new();
-    for (k, row) in emitted.iter().enumerate() {
-        if index.insert(row.id.as_str(), k).is_some() {
-            return Err(internal("a row id is emitted twice"));
+/// ```text
+///   1. the row's id is the id of no other row;
+///   2. the row's own fields agree with each other (`Row::consistent`): among them, it
+///      states an `inv` and a `reset` exactly when it cites rows, and its `iface` carries
+///      an `inv=` digest exactly when it is an invariant or bmc row or it cites;
+///   and, for a row that cites:
+///   3. at most `MAX_CITES` ids, strictly ascending (sorted, none twice);
+///   4. every cited id is the id of exactly one other row of the set, of kind `reset` or
+///      `invariant`, which cites nothing itself;
+///   5. exactly ONE reset row is cited, and its id is the row's `reset` field;
+///   6. every cited invariant row is a row of the claim the `inv` field names, and each
+///      conjunct cited comes with its base row AND its step row (at least one conjunct);
+///   7. the cited rows are about the same module (name, netlist and digest) and carry the
+///      same `inv`, `rst` and `env` interface parts ([`structural`]).
+/// ```
+fn audit_row(rows: &[&Row], index: &Index<'_>, k: usize) -> Result<(), &'static str> {
+    let row = rows[k];
+    if index.unique(&row.id) != Some(k) {
+        return Err("a row id is emitted twice");
+    }
+    let citing = row.inv.is_some() || row.reset.is_some();
+    if citing != !row.cites.is_empty() {
+        return Err("a row cites rows without stating an inv and a reset, or the reverse");
+    }
+    if row.consistent().is_err() {
+        return Err("a row's fields do not agree with each other");
+    }
+    let (Some(inv), Some(reset)) = (&row.inv, &row.reset) else {
+        // Not citing (a half-stated citation is not consistent).
+        return Ok(());
+    };
+    if row.cites.len() > MAX_CITES || !row.cites.windows(2).all(|w| w[0] < w[1]) {
+        return Err("a cites list is too long, out of order, or names a row twice");
+    }
+    let (mut inv_rows, mut reset_rows): (Vec<&Row>, Vec<&Row>) = (Vec::new(), Vec::new());
+    // Per conjunct: (base row cited, step row cited).
+    let mut conjuncts: std::collections::BTreeMap<&str, (bool, bool)> =
+        std::collections::BTreeMap::new();
+    for c in &row.cites {
+        let cited = match index.unique(c) {
+            Some(j) if j != k => rows[j],
+            _ => return Err("a cited row is not in the emitted set"),
+        };
+        if !cited.cites.is_empty() || cited.inv.is_some() || cited.reset.is_some() {
+            return Err("a cited row cites rows itself");
+        }
+        if cited.module != row.module || cited.netlist != row.netlist {
+            return Err(
+                "a citing row and the rows it cites do not agree on module, inv, rst or env",
+            );
+        }
+        match cited.kind {
+            Some(RowKind::InvariantBase | RowKind::InvariantStep) => {
+                let is_base = cited.kind == Some(RowKind::InvariantBase);
+                match conjunct_of(inv, &cited.id) {
+                    Some((name, base)) if base == is_base => {
+                        let e = conjuncts.entry(name).or_insert((false, false));
+                        if base {
+                            e.0 = true;
+                        } else {
+                            e.1 = true;
+                        }
+                    }
+                    _ => return Err("a cited invariant row is not a row of the cited inv"),
+                }
+                inv_rows.push(cited);
+            }
+            Some(RowKind::Reset) => {
+                if cited.id != *reset {
+                    return Err("a cited reset row is not the row the reset field names");
+                }
+                reset_rows.push(cited);
+            }
+            _ => return Err("a cited row is not a reset or an invariant row"),
         }
     }
-    for (k, row) in emitted.iter().enumerate() {
-        let citing = row.inv.is_some() || row.reset.is_some();
-        if citing != !row.cites.is_empty() {
-            return Err(internal(
-                "a row cites rows without stating an inv and a reset, or the reverse",
-            ));
-        }
-        if !citing {
-            continue;
-        }
-        let (mut inv_rows, mut reset_rows): (Vec<Row>, Vec<Row>) = (Vec::new(), Vec::new());
-        for c in &row.cites {
-            let cited = match index.get(c.as_str()) {
-                Some(&j) if j != k => emitted[j],
-                _ => return Err(internal("a cited row is not in the emitted set")),
-            };
-            match cited.kind {
-                Some(RowKind::InvariantBase | RowKind::InvariantStep) => {
-                    inv_rows.push(cited.clone());
-                }
-                Some(RowKind::Reset) => reset_rows.push(cited.clone()),
-                _ => return Err(internal("a cited row is not a reset or an invariant row")),
-            }
-        }
-        match structural(std::slice::from_ref(*row), &inv_rows, &reset_rows) {
-            Ok(ids) if ids == row.cites => {}
-            _ => {
-                return Err(internal(
-                    "a citing row and the rows it cites do not agree on module, inv, rst or env",
-                ))
-            }
-        }
+    if reset_rows.len() != 1
+        || conjuncts.is_empty()
+        || conjuncts.values().any(|&e| e != (true, true))
+    {
+        return Err("a citing row must cite one reset row, and a base and a step row per conjunct");
+    }
+    match structural(std::slice::from_ref(row), &inv_rows, &reset_rows) {
+        Ok(ids) if ids == row.cites => Ok(()),
+        _ => Err("a citing row and the rows it cites do not agree on module, inv, rst or env"),
+    }
+}
+
+/// **The invariant of the emitted set**, checked on the rows themselves after the closure has
+/// been computed (a second, independent reading: it knows nothing of jobs): [`audit_row`]
+/// holds for every row.
+///
+/// The resolver guarantees it, so a violation is an internal error, never a refusal: the
+/// whole run fails rather than print a receipt whose citations do not close.
+fn audit(emitted: &[&Row]) -> Result<(), Failure> {
+    let index = Index::of(emitted);
+    for k in 0..emitted.len() {
+        audit_row(emitted, &index, k)
+            .map_err(|m| Failure::Internal(format!("citation closure audit: {m}")))?;
     }
     Ok(())
 }
@@ -1405,8 +1532,11 @@ mod tests {
     fn a_half_stated_citation_is_refused_before_anything_is_proved() {
         let n = net();
         let mut c = Claim::invariant("a/b/i", "s", &Any).with_predicate(&Any);
-        c.inv_id = Some("a/b/x".into());
-        let jobs = [Job { claim: c, net: &n }];
+        c.0.inv_id = Some("a/b/x".into());
+        let jobs = [Job {
+            claim: c.into(),
+            net: &n,
+        }];
         let e = pre_check(&jobs, 0).unwrap_err();
         assert_eq!(e.code(), Some(Code::Hw10), "{e}");
         let c = Claim::comb("a/b/c", "s", &AnySpec);
@@ -1417,8 +1547,11 @@ mod tests {
         let e = pre_check(&jobs, 0).unwrap_err();
         assert!(e.to_string().contains("comb-equiv"), "{e}");
         let mut c = Claim::invariant("a/b/i", "s", &Any).with_predicate(&Any);
-        c.reset = Some("a/b/y".into());
-        let jobs = [Job { claim: c, net: &n }];
+        c.0.reset = Some("a/b/y".into());
+        let jobs = [Job {
+            claim: c.into(),
+            net: &n,
+        }];
         assert!(pre_check(&jobs, 0).is_err());
     }
 
@@ -1427,7 +1560,7 @@ mod tests {
         let e = structural(&[], &[], &[]).unwrap_err();
         assert_eq!(e.code(), Some(Code::Hw10), "{e}");
         let r = row(Some("K=1,inv=a,rst=b"));
-        let e = structural(std::slice::from_ref(&r), std::slice::from_ref(&r), &[]).unwrap_err();
+        let e = structural(std::slice::from_ref(&r), &[&r], &[]).unwrap_err();
         assert_eq!(e.code(), Some(Code::Hw10), "{e}");
     }
 
@@ -1470,22 +1603,12 @@ mod tests {
         // Both rows lack the invariant digest: absent on both sides is not agreement, except
         // for the optional environment.
         let r = row(Some("K=1,rst=b"));
-        let e = structural(
-            std::slice::from_ref(&r),
-            std::slice::from_ref(&r),
-            std::slice::from_ref(&r),
-        )
-        .unwrap_err();
+        let e = structural(std::slice::from_ref(&r), &[&r], &[&r]).unwrap_err();
         assert_eq!(e.code(), Some(Code::Hw10), "{e}");
         assert!(e.to_string().contains("inv digest"), "{e}");
         // With every required part present on both sides and no env at all, it holds.
         let r = row(Some("K=1,inv=a,rst=b"));
-        assert!(structural(
-            std::slice::from_ref(&r),
-            std::slice::from_ref(&r),
-            std::slice::from_ref(&r)
-        )
-        .is_ok());
+        assert!(structural(std::slice::from_ref(&r), &[&r], &[&r]).is_ok());
     }
 
     #[test]
@@ -1523,7 +1646,11 @@ mod tests {
             } else {
                 Method::SatDrat
             },
-            k: induction.then_some(1),
+            k: match kind {
+                RowKind::Bmc => Some(2),
+                _ => induction.then_some(1),
+            },
+            bounded: (kind == RowKind::Bmc).then_some(2),
             spec: HEX_C.into(),
             iface: Some(iface),
             inv: citing.then(|| "gate/c/inv".to_string()),
@@ -1727,48 +1854,180 @@ mod tests {
     #[test]
     fn the_audit_refuses_every_emitted_set_whose_citations_do_not_close() {
         let base = good("gate/c/inv/base", RowKind::InvariantBase);
+        let stp = good("gate/c/inv/step", RowKind::InvariantStep);
         let reset = good("gate/c/reset", RowKind::Reset);
         let mut step = good("gate/c/s/miter", RowKind::StepEquiv);
-        step.cites = vec![base.id.clone(), reset.id.clone()];
-        assert!(audit(&[&base, &reset, &step]).is_ok());
+        step.cites = vec![base.id.clone(), stp.id.clone(), reset.id.clone()];
+        assert!(audit(&[&base, &stp, &reset, &step]).is_ok());
         let refused = |rows: &[&Row], what: &str| {
             let e = audit(rows).unwrap_err();
             assert!(matches!(e, Failure::Internal(_)), "{what}: {e}");
             assert!(e.to_string().contains(what), "{what}: {e}");
         };
         // The cited invariant row is not in the emitted set (the finding this guards).
-        refused(&[&reset, &step], "not in the emitted set");
+        refused(&[&stp, &reset, &step], "not in the emitted set");
         // A citing row with no cites, and a row with cites that states no inv.
         let mut bare = step.clone();
         bare.cites.clear();
-        refused(&[&base, &reset, &bare], "without stating");
+        refused(&[&base, &stp, &reset, &bare], "without stating");
         let mut loose = reset.clone();
         loose.cites = vec![base.id.clone()];
         refused(&[&base, &loose], "without stating");
         // A row that cites itself.
         let mut selfish = step.clone();
         selfish.cites = vec![step.id.clone()];
-        refused(&[&base, &reset, &selfish], "not in the emitted set");
+        refused(&[&base, &stp, &reset, &selfish], "not in the emitted set");
         // A cited row of the wrong kind: a bmc row, and a slice-1 row with no kind.
-        let mut bmc = good("gate/c/bmc", RowKind::Bmc);
+        let bmc = good("gate/c/bmc", RowKind::Bmc);
         let mut on_bmc = step.clone();
         on_bmc.cites = vec![bmc.id.clone(), reset.id.clone()];
         refused(&[&bmc, &reset, &on_bmc], "not a reset or an invariant row");
-        bmc.kind = None;
-        refused(&[&bmc, &reset, &on_bmc], "not a reset or an invariant row");
-        // Only one of the two kinds cited.
-        let mut half = step.clone();
-        half.cites = vec![reset.id.clone()];
-        refused(&[&base, &reset, &half], "do not agree");
-        // Cited rows that carry another predicate, and a cites list out of order.
+        let mut plain = good("gate/c/bmc", RowKind::Reset);
+        plain.kind = None;
+        refused(
+            &[&plain, &reset, &on_bmc],
+            "not a reset or an invariant row",
+        );
+        // Only the reset cited; only the invariant; a base with no step, a step with no base.
+        for (cites, what) in [
+            (vec![&reset], "one reset row, and a base and a step"),
+            (vec![&base, &stp], "one reset row, and a base and a step"),
+            (vec![&base, &reset], "one reset row, and a base and a step"),
+            (vec![&stp, &reset], "one reset row, and a base and a step"),
+        ] {
+            let mut half = step.clone();
+            half.cites = cites.iter().map(|r| r.id.clone()).collect();
+            refused(&[&base, &stp, &reset, &half], what);
+        }
+        // Two conjuncts, one of them without its step row.
+        let a_base = good("gate/c/inv/a/base", RowKind::InvariantBase);
+        let a_step = good("gate/c/inv/a/step", RowKind::InvariantStep);
+        let b_base = good("gate/c/inv/b/base", RowKind::InvariantBase);
+        let b_step = good("gate/c/inv/b/step", RowKind::InvariantStep);
+        let mut two = step.clone();
+        two.cites = vec![
+            a_base.id.clone(),
+            a_step.id.clone(),
+            b_base.id.clone(),
+            b_step.id.clone(),
+            reset.id.clone(),
+        ];
+        assert!(audit(&[&a_base, &a_step, &b_base, &b_step, &reset, &two]).is_ok());
+        two.cites.remove(3);
+        refused(
+            &[&a_base, &a_step, &b_base, &b_step, &reset, &two],
+            "one reset row, and a base and a step",
+        );
+        // An invariant row of some other claim, a base row under a step id, and a row whose
+        // id only starts like the cited inv.
+        for (id, kind) in [
+            ("gate/c/other/base", RowKind::InvariantBase),
+            ("gate/c/inv/step", RowKind::InvariantBase),
+            ("gate/c/invx/base", RowKind::InvariantBase),
+            ("gate/c/inv/q", RowKind::InvariantStep),
+        ] {
+            let alien = good(id, kind);
+            let mut on_alien = step.clone();
+            on_alien.cites = vec![alien.id.clone(), reset.id.clone()];
+            on_alien.cites.sort();
+            refused(&[&alien, &reset, &on_alien], "not a row of the cited inv");
+        }
+        // A second reset row, and a reset row that is not the one the `reset` field names.
+        let reset2 = good("gate/c/reset2", RowKind::Reset);
+        let mut two_resets = step.clone();
+        two_resets.cites.push(reset2.id.clone());
+        refused(
+            &[&base, &stp, &reset, &reset2, &two_resets],
+            "not the row the reset field names",
+        );
+        // A cited row that cites.
+        let mut citing_base = base.clone();
+        citing_base.cites = vec![reset.id.clone()];
+        refused(&[&citing_base, &stp, &reset, &step], "without stating");
+        let mut deep = good("gate/c/inv/base", RowKind::InvariantBase);
+        deep.inv = Some("gate/c/x".into());
+        deep.reset = Some("gate/c/y".into());
+        deep.cites = vec![reset.id.clone()];
+        let e = audit_row(
+            &[&deep, &stp, &reset, &step],
+            &Index::of(&[&deep, &stp, &reset, &step]),
+            3,
+        )
+        .unwrap_err();
+        assert!(e.contains("cites rows itself"), "{e}");
+        // Cited rows about another module name or netlist.
+        for field in 0..2 {
+            let mut far = base.clone();
+            if field == 0 {
+                far.module = "other".into();
+            } else {
+                far.netlist = format!("hnlf-sha256:{HEX_A}");
+            }
+            refused(&[&far, &stp, &reset, &step], "do not agree");
+        }
+        // Cited rows that carry another predicate, and a cites list out of order or with a
+        // row twice, or too long.
         let mut other = base.clone();
         other.iface = Some(format!("K=1,inv={HEX_C},rst={HEX_B}"));
-        refused(&[&other, &reset, &step], "do not agree");
+        refused(&[&other, &stp, &reset, &step], "do not agree");
         let mut unsorted = step.clone();
         unsorted.cites.reverse();
-        refused(&[&base, &reset, &unsorted], "do not agree");
+        refused(&[&base, &stp, &reset, &unsorted], "out of order");
+        let mut twice = step.clone();
+        twice.cites.insert(0, base.id.clone());
+        refused(&[&base, &stp, &reset, &twice], "names a row twice");
+        let mut long = step.clone();
+        long.cites = (0..=MAX_CITES).map(|n| format!("gate/c/r{n:04}")).collect();
+        refused(&[&base, &stp, &reset, &long], "too long");
+        // A row whose own fields disagree: an inv digest on a row that neither cites nor is
+        // about a predicate set (the finding this guards), and the reverse.
+        let mut silent = good("gate/c/s/miter", RowKind::StepEquiv);
+        silent.kind = None;
+        silent.inv = None;
+        silent.reset = None;
+        refused(&[&silent], "do not agree with each other");
+        let mut blind = step.clone();
+        blind.iface = Some(format!("K=1,rst={HEX_B}"));
+        refused(
+            &[&base, &stp, &reset, &blind],
+            "do not agree with each other",
+        );
         // The same row id twice.
         refused(&[&base, &base], "emitted twice");
+    }
+
+    #[test]
+    fn a_domain_names_what_restricted_it() {
+        for ok in ["-", "full", "restricted:gate/c/env", "restricted:a+b"] {
+            assert!(domain_grammar(ok).is_ok(), "{ok}");
+        }
+        for bad in [
+            "restricted:",
+            "restricted:a+",
+            "restricted:+a",
+            "restricted:a++b",
+            "restricted:-",
+            "restricted",
+            "fuller",
+            "",
+            "a b",
+        ] {
+            let e = domain_grammar(bad).unwrap_err();
+            assert_eq!(e.code(), Some(Code::Hw10), "{bad:?}");
+        }
+        // The list is the row's own env and inv ids, in that order.
+        let mut r = good("gate/c/x/exhaustive", RowKind::Reset);
+        r.kind = None;
+        r.iface = Some(format!("K=1,env={HEX_A}"));
+        r.method = Method::Enumerated;
+        r.env = Some("gate/c/env".into());
+        r.domain = "restricted:gate/c/env".into();
+        assert!(r.consistent().is_ok(), "{:?}", r.consistent());
+        r.domain = "restricted:gate/c/other".into();
+        assert!(r.consistent().is_err());
+        r.env = None;
+        r.domain = "restricted:".into();
+        assert!(r.consistent().is_err());
     }
 
     /// `q <- q`, reset to 0 by input 1: ids 0 and 1 are the constants, 2 is `clk`, 3 is `rst`,
@@ -1821,15 +2080,95 @@ mod tests {
         }
     }
 
+    /// "The next state is 0", on `holder`: false (from `q = 1` without reset the next state
+    /// is 1), and true on the states `Low` allows.
+    struct ZeroNext;
+    impl crate::Spec for ZeroNext {
+        fn eval<D: BvDomain>(&self, d: &mut D, io: &SpecIo<D::V>) -> crate::SpecOut<D::V> {
+            crate::SpecOut {
+                outputs: vec![io.state.clone()],
+                next: Some(d.constant(1, 0)),
+            }
+        }
+    }
+
+    /// The finding: a step claim that assumes a state predicate and cites nothing. The miter
+    /// would assume it, the claim would pass, and its row would say `inv -  reset -` with no
+    /// kind and no cites: a narrower claim printed as an unconditional one.
+    ///
+    /// No public builder makes this claim any more (`with_predicate` and `with_conjunct`
+    /// exist on `PredicateClaim` only), so it is forged here through the crate-private
+    /// fields, and refused wherever a claim enters the engine.
+    #[test]
+    fn a_block_claim_that_assumes_a_predicate_without_citing_it_is_refused_everywhere() {
+        let n = holder();
+        let lim = Limits::default();
+        // The honest claim is false: the counterexample is the state the predicate excludes.
+        let honest = Claim::step("gate/h/hold", "s", &ZeroNext);
+        let e = crate::prove(&honest, &n, &lim).unwrap_err();
+        assert_eq!(e.code(), Some(Code::Hw03), "{e}");
+        let forged = |named: bool| -> Claim<'_> {
+            let c = crate::PredicateClaim(Claim::step("gate/h/hold", "s", &ZeroNext));
+            if named {
+                c.with_conjunct("x", &Low).0
+            } else {
+                c.with_predicate(&Low).0
+            }
+        };
+        for named in [false, true] {
+            // The assumption is really there, and would really make the claim hold.
+            let cut = hnl_aig::import(&n).unwrap();
+            let miter = crate::miter::Miter::build(&forged(named), &cut, None, &lim).unwrap();
+            assert!(miter.has_constraints());
+            let e = crate::prove(&forged(named), &n, &lim).unwrap_err();
+            assert_eq!(e.code(), Some(Code::Hw10), "{e}");
+            assert!(e.to_string().contains("without citing"), "{e}");
+            let e = crate::obligation_cnf(&forged(named), &n, &lim).unwrap_err();
+            assert_eq!(e.code(), Some(Code::Hw10), "{e}");
+            let jobs = [Job {
+                claim: forged(named),
+                net: &n,
+            }];
+            let e = pre_check(&jobs, 0).unwrap_err();
+            assert!(e.to_string().contains("without citing"), "{e}");
+            let e = gen("h", &lim, &jobs).unwrap_err();
+            assert_eq!(e.code(), Some(Code::Hw10), "{e}");
+            let c = closure("h", &lim, &jobs).unwrap();
+            assert!(c.emitted.is_empty(), "{:?}", c.emitted);
+            assert_eq!(c.refused.len(), 1);
+            assert!(check("h", &lim, &jobs, "hw-proof 1\n").is_err());
+        }
+        // The same predicate WITH its citation is the ordinary citing claim: it passes its
+        // own gates (and is emitted only with the cited rows).
+        let cited = Claim::step("gate/h/hold", "s", &ZeroNext)
+            .with_inv("gate/h/inv", "gate/h/reset", &Low)
+            .with_rst(&Rst);
+        crate::prove(&cited, &n, &lim).unwrap();
+        // A reset or comb claim forged the same way is refused too.
+        let c = crate::PredicateClaim(Claim::comb("gate/h/c", "s", &ZeroNext))
+            .with_predicate(&Low)
+            .0;
+        assert_eq!(
+            crate::prove(&c, &n, &lim).unwrap_err().code(),
+            Some(Code::Hw10)
+        );
+    }
+
     #[test]
     fn the_planned_row_ids_are_the_ids_prove_gives_its_rows() {
         let n = holder();
         let lim = Limits::default();
         let claims = [
             Claim::reset("gate/h/reset", "s", &Rst, &[false]),
-            Claim::invariant("gate/h/inv", "s", &Rst).with_predicate(&Low),
-            Claim::invariant("gate/h/named", "s", &Rst).with_conjunct("low", &Low),
-            Claim::bmc("gate/h/bmc", "s", &Rst, 2).with_predicate(&Low),
+            Claim::invariant("gate/h/inv", "s", &Rst)
+                .with_predicate(&Low)
+                .into(),
+            Claim::invariant("gate/h/named", "s", &Rst)
+                .with_conjunct("low", &Low)
+                .into(),
+            Claim::bmc("gate/h/bmc", "s", &Rst, 2)
+                .with_predicate(&Low)
+                .into(),
         ];
         for c in &claims {
             let rows = prove(c, &n, &lim).unwrap().rows;
@@ -1861,11 +2200,15 @@ mod tests {
         let lim = Limits::default();
         let jobs = [
             Job {
-                claim: Claim::bmc("gate/h/inv/base", "s", &Rst, 2).with_predicate(&Low),
+                claim: Claim::bmc("gate/h/inv/base", "s", &Rst, 2)
+                    .with_predicate(&Low)
+                    .into(),
                 net: &n,
             },
             Job {
-                claim: Claim::invariant("gate/h/inv", "s", &Rst).with_predicate(&Low),
+                claim: Claim::invariant("gate/h/inv", "s", &Rst)
+                    .with_predicate(&Low)
+                    .into(),
                 net: &n,
             },
         ];

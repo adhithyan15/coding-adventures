@@ -147,13 +147,17 @@ fn a_conclusion_that_differs_from_the_digested_premise_is_refused() {
     // Through the receipt: nothing is emitted.
     let p = TwoFaced::new(2, 0);
     let jobs = [Job {
-        claim: Claim::invariant("gate/t/inv", "s", &RstInput).with_predicate(&p),
+        claim: Claim::invariant("gate/t/inv", "s", &RstInput)
+            .with_predicate(&p)
+            .into(),
         net: &net,
     }];
     assert!(gen("t", &lim, &jobs).is_err());
     let p = TwoFaced::new(2, 0);
     let jobs = [Job {
-        claim: Claim::invariant("gate/t/inv", "s", &RstInput).with_predicate(&p),
+        claim: Claim::invariant("gate/t/inv", "s", &RstInput)
+            .with_predicate(&p)
+            .into(),
         net: &net,
     }];
     let c = hw_proof::closure("t", &lim, &jobs).unwrap();

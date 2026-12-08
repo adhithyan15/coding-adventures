@@ -119,8 +119,7 @@ fn predicates_over_the_wrong_kind_of_bit_are_refused() {
 #[test]
 fn a_transition_claim_cites_nothing() {
     let (rst, p) = (RstInput, NotThree);
-    let c = Claim::invariant("gate/t/inv", "s", &rst)
-        .with_predicate(&p)
+    let c = Claim::from(Claim::invariant("gate/t/inv", "s", &rst).with_predicate(&p))
         .with_inv("gate/t/i", "gate/t/r", &p);
     // `with_inv` replaced the conjunct set and set a citation: refused (HW10).
     assert_eq!(
