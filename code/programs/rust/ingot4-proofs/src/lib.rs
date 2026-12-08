@@ -418,10 +418,9 @@ pub fn generate(blocks: &Blocks, specs: &Specs) -> Result<Generated, Failure> {
 /// This is the second half of [`check_bytes`], split out so a test can tamper with the
 /// committed bytes thousands of ways against **one** generation instead of regenerating (re-solving
 /// and re-checking every certificate) for each. A committed text that is not UTF-8 is refused as a
-/// stale receipt (`HW09`), the same code as any other difference. The message names the first
-/// differing line and echoes at most 160 printable ASCII characters of each side, with any word the
-/// engine forbids in a label masked, so a hostile receipt cannot make a long, multi-line or
-/// forbidden-word message.
+/// stale receipt (`HW09`), the same code as any other difference; the comparison itself, and its
+/// message (first differing line, each side echoed printable, clipped, forbidden words withheld),
+/// is the engine's own [`hw_proof::compare`], so there is one copy of it.
 pub fn compare_receipt(generated: &str, committed: &[u8]) -> Result<(), Failure> {
     let Ok(text) = std::str::from_utf8(committed) else {
         return Err(Failure::finding(
@@ -429,47 +428,7 @@ pub fn compare_receipt(generated: &str, committed: &[u8]) -> Result<(), Failure>
             "the committed receipt is not UTF-8 text, so it cannot be the receipt this program writes",
         ));
     };
-    let (mut a, mut b) = (text.split('\n'), generated.split('\n'));
-    let mut line = 0;
-    loop {
-        line += 1;
-        match (a.next(), b.next()) {
-            (None, None) => return Ok(()),
-            (x, y) if x == y => {}
-            (x, y) => {
-                return Err(Failure::finding(
-                    hw_proof::Code::Hw09,
-                    format!(
-                        "the receipts are stale: line {line} differs; committed {:?}, regenerated {:?}",
-                        echo(x.unwrap_or("<end of file>")),
-                        echo(y.unwrap_or("<end of file>"))
-                    ),
-                ));
-            }
-        }
-    }
-}
-
-/// Printable ASCII only, at most 160 characters, forbidden words masked.
-fn echo(text: &str) -> String {
-    let shown: String = text
-        .chars()
-        .take(160)
-        .map(|c| {
-            if c.is_ascii_graphic() || c == ' ' {
-                c
-            } else {
-                '?'
-            }
-        })
-        .collect();
-    if hw_proof::labels::forbidden_word_in(&shown).is_some() {
-        "<text withheld: carries a forbidden word>".to_string()
-    } else if text.chars().count() > 160 {
-        format!("{shown}...")
-    } else {
-        shown
-    }
+    hw_proof::compare(text, generated)
 }
 
 /// Regenerate everything and compare with `committed` byte for byte ([`compare_receipt`]). A

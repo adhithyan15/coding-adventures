@@ -1487,18 +1487,17 @@ fn first_difference(committed: &str, regenerated: &str) -> Option<(usize, String
     }
 }
 
-/// Regenerate everything in memory and compare with `committed` byte for byte (`HW09` on a
-/// difference). Any other failure of regeneration is returned as it is: a receipt cannot be
-/// "current" for a design that no longer passes its gates.
-pub fn check(
-    chip: &str,
-    limits: &Limits,
-    jobs: &[Job<'_>],
-    committed: &str,
-) -> Result<Generated, Failure> {
-    let generated = gen(chip, limits, jobs)?;
-    match first_difference(committed, &generated.text) {
-        None => Ok(generated),
+/// Compare a committed receipt with one already regenerated, byte for byte: `Ok` when they
+/// are equal, `HW09` naming the first differing line otherwise. The message echoes each side
+/// through `echo` (printable, clipped, forbidden words withheld), so a hostile committed file
+/// cannot shape it.
+///
+/// This is the comparison half of [`check`], public so a client can compare many candidate
+/// texts against **one** generation (a tamper test, for instance) without re-solving every
+/// obligation per candidate, and without keeping a second copy of the comparison.
+pub fn compare(committed: &str, regenerated: &str) -> Result<(), Failure> {
+    match first_difference(committed, regenerated) {
+        None => Ok(()),
         Some((line, old, new)) => Err(Failure::finding(
             Code::Hw09,
             format!(
@@ -1508,6 +1507,20 @@ pub fn check(
             ),
         )),
     }
+}
+
+/// Regenerate everything in memory and compare with `committed` byte for byte (`HW09` on a
+/// difference, [`compare`]). Any other failure of regeneration is returned as it is: a receipt
+/// cannot be "current" for a design that no longer passes its gates.
+pub fn check(
+    chip: &str,
+    limits: &Limits,
+    jobs: &[Job<'_>],
+    committed: &str,
+) -> Result<Generated, Failure> {
+    let generated = gen(chip, limits, jobs)?;
+    compare(committed, &generated.text)?;
+    Ok(generated)
 }
 
 #[cfg(test)]

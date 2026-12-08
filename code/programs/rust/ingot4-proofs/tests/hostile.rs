@@ -58,7 +58,13 @@ fn a_difference_message_masks_a_forbidden_word_and_marks_an_overlong_line() {
             .replacen("hw-proof 1", &format!("all {}ified ok", "ver"), 1)
             .as_bytes(),
     );
-    assert!(e.to_string().contains("withheld"), "{e}");
+    // The engine's echo overwrites the forbidden word with `*`: it never reaches the message.
+    let m = e.to_string();
+    assert!(
+        !m.to_ascii_lowercase().contains(&format!("{}ified", "ver")),
+        "{m}"
+    );
+    assert!(m.contains("********"), "{m}");
     let long = format!("{}{}", "z".repeat(300), COMMITTED);
     let e = refused(long.as_bytes()).to_string();
     assert!(e.contains("..."), "{e}");
