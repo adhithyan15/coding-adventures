@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "pipeline": "coding-adventures-products",
   "reproducible": true,
-  "contentId": "sha256:392f116ea81b1b634b53df10577610eb78be30a84e9c57af973d0b5ad7b49712",
+  "contentId": "sha256:0ef3d1363c41d6af2dea581c2ca710302f4b310c6b128b5a9dacf9b74fc4e71f",
   "stages": [
     {
       "id": "source",
@@ -41,8 +41,8 @@
     },
     {
       "path": "factory/index.html",
-      "bytes": 57845,
-      "sha256": "de8ee404a6f0fe769a93bf0c6b6ef5ae6b6dc0b3583c4db1b60d6862e54a970b"
+      "bytes": 57817,
+      "sha256": "a6fb54e44517ebc0024ecf854032918bde6460d9520712c935d91d8fddd624a4"
     },
     {
       "path": "factory/lessons/index.html",
@@ -51,8 +51,8 @@
     },
     {
       "path": "factory/now-building/index.html",
-      "bytes": 40103,
-      "sha256": "c75dab6ec9d08c777718089695105d5ff04f9c2aa202f000be26b910fcbfd97e"
+      "bytes": 39871,
+      "sha256": "caf99ce258aef521b6f4f468b3db73c0b31f3f436b4b0c868b2c184a92c05721"
     },
     {
       "path": "factory/playbook/index.html",
@@ -86,43 +86,48 @@
     },
     {
       "path": "products/cli-builder/docs/getting-started/index.html",
-      "bytes": 30807,
-      "sha256": "5cc1fd9fbd85c0624e22e2dd29cfef91116d2fb9512d94ad2901c35a730e1ce3"
+      "bytes": 30921,
+      "sha256": "ca3a62a93f0b4097bc53c323576991fe90126837965697cde0918f6897343340"
     },
     {
       "path": "products/cli-builder/docs/help-errors-did-you-mean/index.html",
-      "bytes": 16767,
-      "sha256": "70483ea4afbb2feecea2d2c94bb53b54262c911d70041c33491183b88f5d3551"
+      "bytes": 16881,
+      "sha256": "76bf72c660367492ec2408e3677581fe8b11e0cf778c04960c4a89c5589eb718"
     },
     {
       "path": "products/cli-builder/docs/index.html",
-      "bytes": 11052,
-      "sha256": "a3c853aaf1968918374f4c31d38cb6ee4484a8d9313a5dd351b79ac858913410"
+      "bytes": 11605,
+      "sha256": "803f5dafecba27c9f80990f8c773866348e1cd941ec710a43c8e4e42d891b576"
     },
     {
       "path": "products/cli-builder/docs/spec-format/index.html",
-      "bytes": 28940,
-      "sha256": "53d3b74a4dd518ceb3f989f5915318d5ca2161335e4c5f22a6d76e1a7d6485dc"
+      "bytes": 29054,
+      "sha256": "02556d190b58e46313c9950276dbda04a2bcb9304b3c1873821d5733ce154cf1"
+    },
+    {
+      "path": "products/cli-builder/docs/unix-tools/index.html",
+      "bytes": 17440,
+      "sha256": "cec47b5706fb8b44923511fa3d4f87641250c63b4107e1f95508dad3c8e488a4"
     },
     {
       "path": "products/cli-builder/docs/used-across-the-repository/index.html",
-      "bytes": 76873,
-      "sha256": "eeef2079f7c290009ee14c0a91f53221acc8c29882a479ada17d25c0f62d48b9"
+      "bytes": 76987,
+      "sha256": "5cdf8ba457e08d60240e77184871252bb767eceac9bf1023a980dd1a560f1854"
     },
     {
       "path": "products/cli-builder/docs/whats-new-in-v1-1/index.html",
-      "bytes": 31697,
-      "sha256": "6a6d23cd863b136bfff2925de17fba62cc25c1382e5266b5a4114673a4d3ec35"
+      "bytes": 31811,
+      "sha256": "0f84020a459f59c49865ca0f997cec7e84f3be9220f74410e49321fcbdcd2987"
     },
     {
       "path": "products/cli-builder/docs/why-a-json-shaped-cli/index.html",
-      "bytes": 15304,
-      "sha256": "2a09e3179692a4802a1866655256b77fa0d5a981f98a4284fa647598e3a762a0"
+      "bytes": 15446,
+      "sha256": "cda3a18a30e0dae47d8a181452e80974279c6e0e30b882a2414fb0f8913127ca"
     },
     {
       "path": "products/cli-builder/index.html",
-      "bytes": 15991,
-      "sha256": "0fb6314e405a99faeac149e0123c205e5a2a43dfff200b6065e1f6ced67ecfd7"
+      "bytes": 16363,
+      "sha256": "4adbb4f24b9ae6f2d5b2d24849b9d71034ac041c8fb1f4037164be3b94b6505b"
     },
     {
       "path": "products/database/index.html",
@@ -147,7 +152,7 @@
     {
       "path": "products/forme/docs/built-with-forme/index.html",
       "bytes": 37227,
-      "sha256": "027e5d548854189a7c403aa86b15f44c3988274dbd40071467ec74e54418fdd6"
+      "sha256": "95f06a6fc1f03bf391f1b629d811e21acca020833608d3a4fb73cc1d87106080"
     },
     {
       "path": "products/forme/docs/gates/index.html",
