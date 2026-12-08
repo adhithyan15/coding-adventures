@@ -1,10 +1,12 @@
 //! # ingot4-proofs: the first chip client of the hardware-proof engine
 //!
 //! `hw-proof` (VER18) knows no chip. This program is the chip: it supplies the Ingot-4 ALU,
-//! instruction decoder and JCN condition netlists (`ingot4-netlist`), their specifications
-//! (PF46, written here from the spec text and not from the netlist code), and the claim ids,
-//! and asks the engine for evidence. Issues #20800 (exhaustive ALU and decoder) and #20801
-//! (ALU SAT miter with a DRAT certificate and a sabotage control), part of epic #20816.
+//! instruction decoder, JCN condition, program counter (W = 8 and W = 12) and accumulator +
+//! carry netlists (`ingot4-netlist`), their specifications (PF46, written here from the spec
+//! text and not from the netlist code), and the claim ids, and asks the engine for evidence.
+//! Issues #20800 (exhaustive ALU and decoder), #20801 (ALU SAT miter with a DRAT certificate
+//! and a sabotage control) and #20802 (one-clock `step-equiv` claims for the sequential
+//! blocks), part of epic #20816.
 //!
 //! ```text
 //!   ingot4-netlist  --hnl_flat::from_netlist-->  FlatNetlist
@@ -17,12 +19,15 @@
 //!                                       receipts/blocks.txt   (gen writes, check regenerates)
 //! ```
 //!
-//! For each block the receipt has two rows. `<claim>/miter` is the SAT miter: UNSAT, with a
-//! DRAT certificate that `drat-check` accepted (rung `checked`). `<claim>/exhaustive` is the
-//! enumeration of **every** input pattern against the native-integer form of the
-//! specification (`domain: full`, rung `exhaustive`). Both rows also carry the sabotage
-//! control: a one-edit mutation of the netlist that the same pipeline must report SAT, with a
-//! model that replays (`control sat`, and `conj-controls n/n` for the per-output controls).
+//! Each block has a `<claim>/miter` row: the SAT miter, UNSAT, with a DRAT certificate that
+//! `drat-check` accepted (rung `checked`). Every block but the `W = 12` program counter also
+//! has a `<claim>/exhaustive` row: the enumeration of **every** input pattern (and, for a
+//! sequential block, every state) against the native-integer form of the specification
+//! (`domain: full`, rung `exhaustive`). The `W = 12` counter is above `enum_bits`, has one
+//! form of its specification and so one row. So the receipt has six claims and eleven rows.
+//! Every row also carries the sabotage control: a one-edit mutation of the netlist that the
+//! same pipeline must report SAT, with a model that replays (`control sat`, and
+//! `conj-controls n/n` for the per-output controls).
 //!
 //! Nothing here says more than `checked` or `exhaustive`.
 
@@ -57,10 +62,11 @@ pub const PC12_ID: &str = "gate/ingot4/pc-w12";
 pub const ACC_ID: &str = "gate/ingot4/acc-cy";
 
 /// The budgets of this receipt: the route budget with `enum_bits` 24. The `W = 12` program
-/// counter has 27 AIG input bits (12 + 3 inputs, 12 state), so it is **not** enumerated (a
-/// 2^27 enumeration is about twenty times the time budget of the whole check); its claim is
-/// written once, without a native form, and gets the `/miter` row only. Everything else in
-/// the receipt (at most 19 bits) is enumerated as before.
+/// counter has 27 AIG input bits (12 + 3 inputs, 12 state), so it is **not** enumerated
+/// (measured, release: 2^27 patterns take about 49 s, against about 0.15 s for the whole
+/// `check`; W = 11 with 2^25 about 12 s, W = 13 with 2^29 about 224 s); its claim is written
+/// once, without a native form, and gets the `/miter` row only. Everything else in the
+/// receipt (at most 19 bits) is enumerated as before.
 pub fn limits() -> Limits {
     Limits {
         enum_bits: 24,

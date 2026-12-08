@@ -14,8 +14,15 @@ Slice #20802: `step-equiv` claims for the sequential blocks.
 - Specifications are shaped differently from the netlists so no miter folds (`collapsed no`).
 - Flop order is by name bytes (`0 1 10 11 2 ...` from W = 11); the counter specification applies
   it and a test checks it against the netlist symbols.
-- Tests: `tests/seq.rs` (11), full sabotage sweeps (99, 151 and 20 mutants, all caught), wrong
-  specifications, port completeness.
+- Tests: `tests/seq.rs` (17 and one opt-in), full sabotage sweeps (99, 151 and 20 mutants, all
+  caught), wrong specifications, port completeness.
+- Review fixes: `tests/hostile.rs` runs in the debug (overflow-checked) BUILD line again; literal
+  PF46 vectors for the counter and the accumulator (native form and netlist), and the test
+  models' header no longer reads as independent of the specifications; an `#[ignore]`d two-form
+  W = 11 counter claim compares the permuted native form with the symbolic form (about 12 s,
+  `cargo test --release --test seq -- --ignored`); the unsupported "twenty times the budget" is
+  replaced by the measurements; `PcSpec`/`pc_native` refuse a width outside 1..=16; stale 0.1.0
+  text (crate description, headers, BUILD comment, VER18 14.3) brought up to date.
 
 ## 0.1.0
 

@@ -1,7 +1,7 @@
-//! # The three netlists under check
+//! # The netlists under check
 //!
 //! Each block is built by `ingot4-netlist`'s **module** generator (`alu_module`,
-//! `decode_module`, `jcn_taken_module`), that module is made the top of the netlist, and the
+//! `decode_module`, `jcn_taken_module`, `pc_module`, `acc_cy_module`), that module is made the top of the netlist, and the
 //! netlist is converted to the flat form the engine reads (`hnl_flat::from_netlist`). So what
 //! is checked is the module the CPU top level instantiates, with its own ports, and the receipt
 //! names it (`module ingot4_alu`).
@@ -10,7 +10,8 @@ use hnl_builder::NetlistBuilder;
 use hnl_flat::{from_netlist, FlatNetlist};
 use ingot4_netlist::{acc_cy_module, alu_module, decode_module, jcn_taken_module, pc_module};
 
-/// The ALU, the decoder and the JCN condition, as flat netlists.
+/// The ALU, the decoder, the JCN condition, the program counter (W = 8 and 12) and the
+/// accumulator + carry, as flat netlists.
 #[derive(Clone, Debug)]
 pub struct Blocks {
     /// `ingot4_alu`: `op[4] a[4] b[4] cy -> result[4] cy_out`.
@@ -71,7 +72,7 @@ pub fn acc_net() -> Result<FlatNetlist, String> {
 }
 
 impl Blocks {
-    /// Build all three blocks.
+    /// Build all six netlists.
     pub fn build() -> Result<Blocks, String> {
         Ok(Blocks {
             alu: alu_net()?,

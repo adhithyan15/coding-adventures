@@ -149,8 +149,11 @@ a function of the inputs *and the present state*, and the claim is that for **al
 inputs, the outputs and the next state equal the specification's (`src/pc_spec.rs`,
 `src/acc_spec.rs`). The flops' asynchronous reset is part of that cut semantics: a flop's
 effective output is `q_eff = rst ? 0 : q`, the logic and the outputs read `q_eff`, and the next
-state is 0 under reset. `rst` is simply one more input of each claim, so "the block resets to 0"
-and "a held reset beats a load or a write" are covered cycle by cycle.
+state is 0 under reset. `rst` is simply one more input of each claim, so what is covered is one
+clock: **a clock with `rst = 1` yields next state 0 from any state** (and the outputs read 0,
+except the counter's `next` output, which is `0 + en`), and a held reset beats a load or a write
+in that clock. That is a statement about one cycle from every state; it is not a reset proof and
+not an invariant over runs (see "What is not covered").
 
 * **Program counter:** `next = q + en`, loads beat counting, reset clears. Two claims share one
   specification (`PcSpec { w }`).
@@ -163,8 +166,10 @@ compared groups each have a control: for the counter `q`, `next` and the next st
 `domain: full` row needs enumeration of *inputs and state together*: the accumulator has 8 + 5 =
 13 bits and the W = 8 counter 8 + 3 + 8 = 19, so both are enumerated (8192 and 524288 cases) against
 a native-integer form of the specification and are `exhaustive`. The W = 12 counter has 12 + 3 +
-12 = 27 bits, which is above `enum_bits`, which this receipt sets to **24** (a 2^27 enumeration
-is about twenty times the whole check's time budget). So the W = 12 claim is the specification
+12 = 27 bits, which is above `enum_bits`, which this receipt sets to **24**. Enumeration has no
+wall-clock budget in VER18 14.2 (it bounds patterns); measured in release, 2^27 patterns take about
+49 s against about 0.15 s for the whole `check` (W = 11, 2^25, about 12 s; W = 13, 2^29, about
+224 s), so this receipt does not enumerate it. So the W = 12 claim is the specification
 written once, with no native form (the engine refuses a claim with two forms above `enum_bits`),
 and it gets the `/miter` row only: `checked`, no `exhaustive`. The *same generic* specification
 text runs at W = 8 under enumeration against its native form, which is what cross-checks the
@@ -181,6 +186,17 @@ bytes. The counter's bits are named by decimal index, so from W = 11 the order i
 `0 1 10 11 2 ... 9`. The W = 8 counter cannot show this (the two orders agree below 11), the
 W = 12 one does; `flop_order` in `pc_spec.rs` encodes it and a test checks it against the
 netlist's symbol table.
+
+**The permuted native form against the symbolic form (W = 11, opt-in).** At W = 8 the flop
+permutation is the identity, so the enumeration there does not compare `pc_native`'s *non-identity*
+permutation with the symbolic one. W = 11 is the smallest width where it is not (`0 1 10 2 ... 9`)
+and has 2^25 patterns, which the default `enum_bits` 30 allows but this receipt's 24 does not. The
+test `the_two_form_pc_claim_at_w11_compares_the_permuted_native_form_with_the_symbolic_form` does
+that (about 12 s in release) and is `#[ignore]`d; run it with
+
+```text
+cargo test --release --test seq -- --ignored
+```
 
 **What is not covered.** No `reset` claim and no `invariant` claim: the claims cite none (the
 engine refuses them in this slice), so nothing here shows that the machine *starts* in the
