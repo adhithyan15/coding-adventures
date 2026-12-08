@@ -436,6 +436,13 @@ impl Ob {
         // The claim's code has run, for the last time in this build; nothing it built is
         // trusted yet (the four checks of `Miter::build`, for a graph that also holds the
         // unrolled copies).
+        //
+        // Reachability of the two refusals below: a caller outside this crate cannot add a
+        // variable or edit the graph in place (`Symbolic::aig_mut` is crate-private), and
+        // assigning a whole new `Symbolic` is refused earlier, by `ensure_same_domain`. They
+        // are kept as the builder's own check of what it is about to trust, and the unit
+        // tests reach them with crate access
+        // (`a_predicate_that_adds_a_variable_or_replaces_the_graph_is_hw10`).
         let expected = n_i + n_s + (clocks - 1) * n_i;
         if sym.aig().num_inputs() != expected {
             return Err(hw(
@@ -771,6 +778,10 @@ fn replay(
     pt: &Point,
 ) -> Result<Rep, Failure> {
     let (n_i, n_s) = (cut.i.len(), cut.s.len());
+    // Every point replayed in a run was decoded by this module from a CNF built on `cut`, so
+    // its shape is right by construction; a point of another shape is a defect of the engine
+    // (an internal error, never a verdict), and only a unit test can hand one in
+    // (`a_point_of_the_wrong_shape_is_not_replayed`).
     if pt.s.len() != n_s || pt.is.iter().any(|i| i.len() != n_i) || pt.is.is_empty() {
         return Err(Failure::Internal(
             "a replayed point has the wrong shape".to_string(),
@@ -1423,9 +1434,10 @@ fn iface(claim: &Claim<'_>, d: &Digests, clocks: usize) -> String {
     if matches!(claim.kind, Kind::Invariant | Kind::Bmc) {
         parts.push(format!("inv={}", set_digest(&d.conj)));
     }
-    if let Some(r) = &d.rst {
-        parts.push(format!("rst={r}"));
-    }
+    // Every transition obligation was built from a claim with a reset predicate (`Ob::build`
+    // refuses one without), so the digest is there; `extend` writes it without a second
+    // story for "absent".
+    parts.extend(d.rst.iter().map(|r| format!("rst={r}")));
     parts.join(",")
 }
 
@@ -2119,6 +2131,31 @@ mod tests {
             assert_eq!(e.code(), Some(Code::Hw06), "{e}");
             assert!(e.to_string().contains("is UNSAT"), "{e}");
         }
+    }
+
+    /// A control candidate is a copy of the netlist with one edit, and must have the cut's
+    /// interface: the control's model is decoded against the original's inputs and state. No
+    /// mutation of the catalogue changes the interface, so the guard is checked here with a
+    /// cut that is not the mutated netlist's (one more input).
+    #[test]
+    fn a_candidate_with_another_interface_is_refused() {
+        let net = toggler(false);
+        let cut = hnl_aig::import(&net).unwrap();
+        let m = crate::mutate::catalogue(&net, 8)
+            .into_iter()
+            .next()
+            .expect("the inverter can be mutated");
+        assert!(candidate(0, &m, &net, &cut).is_ok());
+        let mut wider = net.clone();
+        wider.inputs.push(InputPort {
+            name: "spare".into(),
+            width: 1,
+        });
+        let other = hnl_aig::import(&wider).unwrap();
+        assert_ne!(other.i.len(), cut.i.len());
+        let e = candidate(0, &m, &net, &other).unwrap_err();
+        assert_eq!(e.code(), Some(Code::Hw06), "{e}");
+        assert!(e.to_string().contains("changed the interface"), "{e}");
     }
 
     /// A template instantiated over other variables is the same function of them; and its

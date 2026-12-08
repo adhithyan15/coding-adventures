@@ -568,6 +568,7 @@ pub(crate) fn group_names(cut: &CutAig, claim: &Claim<'_>) -> Vec<String> {
 mod tests {
     use super::*;
     use crate::claim::Kind;
+    use crate::{Concrete, Lanes};
     use hnl_aig::import;
     use hnl_flat::{Cell, CellKind, FlatNetlist, InputPort, OutputPort};
 
@@ -647,9 +648,13 @@ mod tests {
         // predicate sharing a node with a mutated cell looks like to the controls.
         let (a, ra) = two_ands(true);
         let (b, rb) = two_ands(false);
-        let (Node::And(a0, a1), Node::And(b0, b1)) = (a.node(ra.node()), b.node(rb.node())) else {
-            panic!("an OR is a complemented AND")
+        // An OR is a complemented AND: both roots are AND nodes.
+        let operands = |g: &Aig, root: Edge| match g.node(root.node()) {
+            Node::And(x, y) => Some((x, y)),
+            _ => None,
         };
+        let (a0, a1) = operands(&a, ra).expect("an AND node");
+        let (b0, b1) = operands(&b, rb).expect("an AND node");
         assert_ne!(
             (a.node(a0.node()), a.node(a1.node())),
             (b.node(b0.node()), b.node(b1.node())),
@@ -679,10 +684,7 @@ mod tests {
                     outputs: vec![d.bit(&io.inputs[0], 0)],
                     next: None,
                 },
-                |d, io| SpecOut {
-                    outputs: vec![d.bit(&io.inputs[0], 0)],
-                    next: None,
-                },
+                NO_CONCRETE_SPEC,
             )
             .with_env_parts(
                 "gate/t/env",
@@ -690,10 +692,7 @@ mod tests {
                     let (a0, a1) = (d.bit(&io.inputs[0], 0), d.bit(&io.inputs[0], 1));
                     d.and(&a0, &a1)
                 },
-                |d, io| {
-                    let (a0, a1) = (d.bit(&io.inputs[0], 0), d.bit(&io.inputs[0], 1));
-                    d.and(&a0, &a1)
-                },
+                NO_CONCRETE_PRED,
             )
         };
         let net = and_net();
@@ -756,22 +755,23 @@ mod tests {
         assert!(!extends(&other, &g), "same length, a different node");
     }
 
-    /// A comb claim on `and_net` whose symbolic form is `sym`; the concrete form is honest.
+    /// The concrete form of a claim in these tests. `Miter::build` is the symbolic half of
+    /// the engine and never evaluates a concrete form, so the tests state that instead of
+    /// writing a second copy of each specification that nothing would run.
+    const NO_CONCRETE_SPEC: fn(&mut Concrete, &SpecIo<Lanes>) -> SpecOut<Lanes> =
+        |_, _| unreachable!("Miter::build does not evaluate the concrete form");
+    const NO_CONCRETE_PRED: fn(&mut Concrete, &SpecIo<Lanes>) -> Lanes =
+        |_, _| unreachable!("Miter::build does not evaluate the concrete form");
+
+    /// A comb claim on `and_net` whose symbolic form is `sym`; no concrete form is run.
     fn hostile(
         sym: impl Fn(&mut Symbolic, &SpecIo<BitVec>) -> SpecOut<BitVec> + 'static,
     ) -> Failure {
-        let claim = Claim::from_parts(Kind::Comb, "gate/t/and", "s", sym, |d, io| {
-            let (a0, a1) = (d.bit(&io.inputs[0], 0), d.bit(&io.inputs[0], 1));
-            SpecOut {
-                outputs: vec![d.and(&a0, &a1)],
-                next: None,
-            }
-        });
+        let claim = Claim::from_parts(Kind::Comb, "gate/t/and", "s", sym, NO_CONCRETE_SPEC);
         let cut = import(&and_net()).unwrap();
-        match Miter::build(&claim, &cut, None, &Limits::ROUTE) {
-            Err(e) => e,
-            Ok(_) => panic!("a hostile claim built a miter"),
-        }
+        Miter::build(&claim, &cut, None, &Limits::ROUTE)
+            .err()
+            .expect("a hostile claim is refused")
     }
 
     #[test]
@@ -818,6 +818,24 @@ mod tests {
             }
         });
         assert!(e.to_string().contains("replaced the"), "{e}");
+        // The same swap done IN PLACE, through the graph inside the same domain (crate code
+        // only: `aig_mut` is not public). The domain is the one that was handed out, so the
+        // identity check passes, and the prefix check is what refuses it.
+        let e = hostile(|d, _| {
+            let (mut g, x) = graph(2);
+            let y = g.and(x[0], !x[1]);
+            *d.aig_mut() = g;
+            SpecOut {
+                outputs: vec![BitVec { bits: vec![y] }],
+                next: None,
+            }
+        });
+        assert_eq!(e.code(), Some(Code::Hw10));
+        assert!(
+            e.to_string()
+                .contains("the netlist's part of the miter's graph"),
+            "{e}"
+        );
     }
 
     #[test]
@@ -900,19 +918,9 @@ mod tests {
                     next: None,
                 }
             },
-            |d, io| {
-                let (a0, a1) = (d.bit(&io.inputs[0], 0), d.bit(&io.inputs[0], 1));
-                SpecOut {
-                    outputs: vec![d.and(&a0, &a1)],
-                    next: None,
-                }
-            },
+            NO_CONCRETE_SPEC,
         )
-        .with_env_parts(
-            "gate/t/env",
-            |d, _| d.constant(2, 3),
-            |d, _| d.constant(2, 3),
-        );
+        .with_env_parts("gate/t/env", |d, _| d.constant(2, 3), NO_CONCRETE_PRED);
         let cut = import(&and_net()).unwrap();
         let e = Miter::build(&claim, &cut, None, &Limits::ROUTE)
             .err()
