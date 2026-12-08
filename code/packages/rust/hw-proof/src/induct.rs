@@ -433,19 +433,38 @@ impl Ob {
         let env_first: Vec<Edge> = env0.into_iter().collect();
         let need_rst = matches!(obl, Obl::Reset | Obl::Base(_) | Obl::Bmc);
         if need_rst {
-            // `check_claim` guarantees the reset predicate. Were it missing, FALSE would make the
-            // constraint set unsatisfiable and the non-vacuity witness would refuse (HW07).
-            let r = rst0.unwrap_or(Edge::FALSE);
+            // `check_claim` guarantees the reset predicate, and this function does not rely on
+            // it: a default here would have to be an edge, and both constants are wrong. FALSE
+            // makes the constraint set unsatisfiable, so `Bad` is UNSAT, which is the PASS
+            // direction (only the separate non-vacuity witness would then stand between a
+            // malformed claim and a row); TRUE proves the claim for every input, reset or not.
+            // Absence is a refusal, stated here.
+            let Some(r) = rst0 else {
+                return Err(hw(Code::Hw10, "the claim has no reset predicate"));
+            };
             constraints.push(r);
             witnesses.push((Role::RstSat, [env_first.clone(), vec![r]].concat()));
             witnesses.push((Role::NotRstSat, [env_first.clone(), vec![!r]].concat()));
         }
         let bad = match obl {
             Obl::Reset => {
+                // One intended value per next-state edge, no more and no fewer. A missing value
+                // has no safe default: `false` would silently claim (and, on a design that
+                // resets to 0, prove) a value nobody wrote. `check_claim` refuses the same
+                // shape first; the builder refuses it again rather than trust its caller.
+                if claim.init.len() != cut.d.len() {
+                    return Err(hw(
+                        Code::Hw10,
+                        format!(
+                            "the reset claim gives {} initial values, the netlist has {} state bits",
+                            claim.init.len(),
+                            cut.d.len()
+                        ),
+                    ));
+                }
                 let mut diffs = Vec::with_capacity(n_s);
-                for (k, &d) in cut.d.iter().enumerate() {
-                    let want =
-                        claim.init.get(k).copied().unwrap_or(false) ^ (mode == Mode::FlipBit(k));
+                for (&d, &init) in cut.d.iter().zip(&claim.init) {
+                    let want = init ^ (mode == Mode::FlipBit(diffs.len()));
                     diffs.push(sym.aig_mut().xor(d, Edge::constant(want)));
                 }
                 sym.aig_mut().or_all(&diffs)
@@ -711,8 +730,13 @@ fn replay(
             bits = states[0]
                 .iter()
                 .enumerate()
+                // A state bit with no intended value counts as violated: the concrete reading
+                // of a malformed claim fails, it never passes.
                 .map(|(k, &d)| {
-                    d != (claim.init.get(k).copied().unwrap_or(false) ^ (mode == Mode::FlipBit(k)))
+                    claim
+                        .init
+                        .get(k)
+                        .is_none_or(|&init| d != (init ^ (mode == Mode::FlipBit(k))))
                 })
                 .collect();
             bits.iter().any(|&b| b)
@@ -954,10 +978,13 @@ fn attempt(
     mode: Mode,
 ) -> Result<Option<Point>, Failure> {
     let ob = Ob::build(ctx.claim, cut, obl, mode, ctx.limits)?;
+    // A control is evidence about the obligation that was solved only if it is the same
+    // obligation with one thing changed. A predicate that reads differently in this build (a
+    // counter, hidden state) changed a second thing, so the control proves nothing.
     if ob.digests != ctx.reference {
         return Err(hw(
             Code::Hw10,
-            "a predicate changed between two builds of the same claim",
+            "a predicate changed between two builds of the same claim: the build of a control does not reproduce the predicates the obligation was solved with",
         ));
     }
     let enc = ob.encode();
@@ -1818,5 +1845,99 @@ mod tests {
         )
         .unwrap();
         assert_eq!((i, m, survivors.len()), (1, Mutation::ResetNetwork, 1));
+    }
+
+    // ------------------------------------------- no default in the passing direction --
+
+    #[test]
+    fn an_obligation_that_needs_a_reset_predicate_is_refused_without_one() {
+        // `check_claim` refuses the claim first; the builder does not lean on it. The default
+        // it once had (the constant FALSE) made the constraint set unsatisfiable, which is the
+        // direction in which an obligation PASSES.
+        let net = toggler(true);
+        let cut = hnl_aig::import(&net).unwrap();
+        let lim = Limits::default();
+        let mut reset = Claim::reset("a/b/reset", "s", &Rst, &[false]);
+        reset.rst = None;
+        let mut inv = Claim::invariant("a/b/inv", "s", &Rst).with_predicate(&Low);
+        inv.rst = None;
+        let mut bmc = Claim::bmc("a/b/bmc", "s", &Rst, 2).with_predicate(&Low);
+        bmc.rst = None;
+        for (claim, obl) in [(&reset, Obl::Reset), (&inv, Obl::Base(0)), (&bmc, Obl::Bmc)] {
+            let e = Ob::build(claim, &cut, obl, Mode::Real, &lim).err().unwrap();
+            assert_eq!(e.code(), Some(Code::Hw10), "{obl:?}: {e}");
+            assert!(e.to_string().contains("no reset predicate"), "{e}");
+        }
+        // The step obligation reads no reset predicate: it builds, and its premise is P.
+        let ob = Ob::build(&inv, &cut, Obl::Step(0), Mode::Real, &lim).unwrap();
+        assert_eq!(ob.constraints.len(), 1);
+        assert_eq!(ob.witnesses.len(), 1);
+    }
+
+    #[test]
+    fn a_reset_obligation_needs_one_intended_value_per_state_bit() {
+        let net = toggler(true);
+        let cut = hnl_aig::import(&net).unwrap();
+        let lim = Limits::default();
+        for init in [&[][..], &[false, false][..]] {
+            let claim = Claim::reset("a/b/reset", "s", &Rst, init);
+            let e = Ob::build(&claim, &cut, Obl::Reset, Mode::Real, &lim)
+                .err()
+                .unwrap();
+            assert_eq!(e.code(), Some(Code::Hw10), "{e}");
+            assert!(e.to_string().contains("initial values"), "{e}");
+        }
+        // The concrete reading of the same malformed claim: a state bit with no intended value
+        // is violated, whatever the design does. (`false` as a default would have agreed with a
+        // design that resets to 0.)
+        let claim = Claim::reset("a/b/reset", "s", &Rst, &[]);
+        let pt = Point {
+            s: vec![true],
+            // The cut's one variable input is `rst` (the clock is not a variable): asserted.
+            is: vec![vec![true]],
+        };
+        let rep = replay(&claim, &net, &cut, Obl::Reset, Mode::Real, &pt).unwrap();
+        assert_eq!(rep.bits, [true]);
+        assert!(rep.bad);
+        // With the value stated, the same point is a reset to 0 that agrees.
+        let claim = Claim::reset("a/b/reset", "s", &Rst, &[false]);
+        let rep = replay(&claim, &net, &cut, Obl::Reset, Mode::Real, &pt).unwrap();
+        assert_eq!(rep.bits, [false]);
+        assert!(rep.holds && !rep.bad);
+    }
+
+    #[test]
+    fn every_missing_part_reads_in_the_failing_direction() {
+        // The remaining defaults of this module, each checked for its direction: SAT, a
+        // violated property or a constraint that does not hold. None of them can turn a
+        // malformed claim into UNSAT.
+        let net = toggler(true);
+        let cut = hnl_aig::import(&net).unwrap();
+        let lim = Limits::default();
+        let inv = Claim::invariant("a/b/inv", "s", &Rst).with_predicate(&Low);
+        // A conjunct index past the set: `Bad` is the constant TRUE (a counterexample at
+        // once), and its control, the constant FALSE (UNSAT: the control is refused).
+        let ob = Ob::build(&inv, &cut, Obl::Base(7), Mode::Real, &lim).unwrap();
+        assert_eq!(ob.bad, Edge::TRUE);
+        let ob = Ob::build(&inv, &cut, Obl::Base(7), Mode::FlipProp(0), &lim).unwrap();
+        assert_eq!(ob.bad, Edge::FALSE);
+        // A bmc control for a clock past the depth: FALSE, so the control is UNSAT and refused.
+        let bmc = Claim::bmc("a/b/bmc", "s", &Rst, 2).with_predicate(&Low);
+        let ob = Ob::build(&bmc, &cut, Obl::Bmc, Mode::FlipProp(9), &lim).unwrap();
+        assert_eq!(ob.bad, Edge::FALSE);
+        // Concretely: a missing reset predicate does not hold, a missing conjunct is violated,
+        // a clock past the depth is not a kill.
+        let pt = Point {
+            s: vec![false],
+            is: vec![vec![true], vec![false]],
+        };
+        let mut no_rst = Claim::invariant("a/b/inv", "s", &Rst).with_predicate(&Low);
+        no_rst.rst = None;
+        let rep = replay(&no_rst, &net, &cut, Obl::Base(0), Mode::Real, &pt).unwrap();
+        assert!(!rep.holds);
+        let rep = replay(&inv, &net, &cut, Obl::Base(7), Mode::Real, &pt).unwrap();
+        assert!(rep.holds && rep.bad);
+        let rep = replay(&bmc, &net, &cut, Obl::Bmc, Mode::FlipProp(9), &pt).unwrap();
+        assert!(!rep.bad);
     }
 }

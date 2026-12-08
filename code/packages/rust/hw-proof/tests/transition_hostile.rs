@@ -165,6 +165,72 @@ fn a_predicate_that_changes_between_builds_is_never_a_pass() {
     panic!("no drift point reached a build comparison: {seen:?}");
 }
 
+/// The control builds are compared too (`induct::attempt`). The predicate is honest for the
+/// reference build and for the build that is solved, and flips only later, somewhere among
+/// the controls: the proof itself is then about the stated predicate, and what would be
+/// wrong is the evidence that the proof is not vacuous. Every such drift is a refusal.
+#[test]
+fn a_predicate_that_flips_during_the_controls_is_refused_by_the_control_build() {
+    let net = counter();
+    // The honest run: the same predicate with a flip point it never reaches. `total` is the
+    // number of times a whole run evaluates the predicate (both domains).
+    let never = Drifting {
+        calls: std::cell::Cell::new(0),
+        from: u32::MAX,
+    };
+    let honest = prove(
+        &Claim::invariant("gate/t/inv", "s", &RstInput).with_predicate(&never),
+        &net,
+        &Limits::default(),
+    )
+    .unwrap();
+    let total = never.calls.get();
+    assert_eq!(honest.rows.len(), 2);
+    let (mut by_control, mut by_obligation, mut refused) = (0, 0, 0);
+    for from in 1..total + 4 {
+        let p = Drifting {
+            calls: std::cell::Cell::new(0),
+            from,
+        };
+        let c = Claim::invariant("gate/t/inv", "s", &RstInput).with_predicate(&p);
+        match prove(&c, &net, &Limits::default()) {
+            // A pass is the honest run: the same rows, and no evaluation drifted except
+            // possibly the very last one (a concrete replay of one point, at which the two
+            // predicates happen to agree; nothing is built or solved after it).
+            Ok(r) => {
+                assert_eq!(r.rows, honest.rows, "from {from}");
+                assert!(
+                    from + 1 >= total,
+                    "from {from} of {total}: drifted and passed"
+                );
+            }
+            Err(e) => {
+                assert!(p.calls.get() > from, "from {from}: refused, no drift: {e}");
+                refused += 1;
+                let m = e.to_string();
+                if m.contains("the build of a control does not reproduce") {
+                    assert_eq!(e.code(), Some(Code::Hw10), "{e}");
+                    by_control += 1;
+                } else if m.contains("changed between two builds") {
+                    by_obligation += 1;
+                }
+            }
+        }
+    }
+    // Every flip point before the last evaluation is refused, by one gate or another (a
+    // build comparison, a counterexample, a control that no longer replays). Both build
+    // comparisons fire, the control's many times: most evaluations happen in the controls.
+    assert!(
+        refused + 2 >= total,
+        "{refused} of {total} flip points refused"
+    );
+    assert!(by_control >= 10, "control builds caught {by_control}");
+    assert!(
+        by_obligation >= 2,
+        "obligation builds caught {by_obligation}"
+    );
+}
+
 // ---------------------------------------------------------- hostile symbolic forms --
 
 /// A chain of ANDs in an `Aig` that is not the obligation's: its last edge names a high node.
