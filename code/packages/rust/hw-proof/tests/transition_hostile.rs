@@ -119,3 +119,48 @@ fn more_than_eight_wrong_reset_bits_are_listed_with_a_tail() {
     assert_eq!(e.code(), Some(Code::Hw03), "{e}");
     assert!(e.to_string().contains("more state bits"), "{e}");
 }
+
+/// A predicate whose graph changes after `from` evaluations: two builds of one claim then
+/// disagree, which no honest claim does.
+struct Drifting {
+    calls: std::cell::Cell<u32>,
+    from: u32,
+}
+
+impl Pred for Drifting {
+    fn eval<D: BvDomain>(&self, d: &mut D, io: &SpecIo<D::V>) -> D::V {
+        let n = self.calls.get();
+        self.calls.set(n + 1);
+        let q0 = d.bit(&io.state, 0);
+        let q1 = d.bit(&io.state, 1);
+        let both = d.and(&q0, &q1);
+        if n < self.from {
+            d.not(&both)
+        } else {
+            d.not(&q0)
+        }
+    }
+}
+
+#[test]
+fn a_predicate_that_changes_between_builds_is_never_a_pass() {
+    let net = counter();
+    let mut seen = std::collections::BTreeSet::new();
+    for from in 1..60u32 {
+        let p = Drifting {
+            calls: std::cell::Cell::new(0),
+            from,
+        };
+        let c = Claim::invariant("gate/t/inv", "s", &RstInput).with_predicate(&p);
+        match prove(&c, &net, &Limits::default()) {
+            Ok(_) => {}
+            Err(e) => {
+                seen.insert(e.to_string().split(':').next().unwrap_or("").to_string());
+                if e.to_string().contains("changed between two builds") {
+                    return;
+                }
+            }
+        }
+    }
+    panic!("no drift point reached a build comparison: {seen:?}");
+}
