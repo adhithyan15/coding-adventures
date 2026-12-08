@@ -144,11 +144,11 @@ gate/ingot4/acc-cy/miter           sat-drat    rung checked     control sat   3/
 gate/ingot4/acc-cy/exhaustive      enumerated  domain full      8192 cases    rung exhaustive
 gate/ingot4/stack-w8/miter         sat-drat    rung checked     control sat   3/3 groups   (no exhaustive row)
 gate/ingot4/stack-w12/miter        sat-drat    rung checked     control sat   3/3 groups   (no exhaustive row)
-gate/ingot4/stack-w3-scaled/miter  sat-drat    rung checked     control sat   3/3 groups
-gate/ingot4/stack-w3-scaled/exhaustive  enumerated domain full  131072 cases  rung exhaustive
+gate/ingot4/model/stack-d3-w3/miter  sat-drat    rung checked     control sat   3/3 groups
+gate/ingot4/model/stack-d3-w3/exhaustive  enumerated domain full  131072 cases  rung exhaustive
 gate/ingot4/regfile-16x4/miter     sat-drat    rung checked     control sat   2/2 groups   (no exhaustive row)
-gate/ingot4/regfile-4x1-scaled/miter  sat-drat rung checked     control sat   2/2 groups
-gate/ingot4/regfile-4x1-scaled/exhaustive  enumerated domain full  32768 cases  rung exhaustive
+gate/ingot4/model/regfile-4x1/miter  sat-drat rung checked     control sat   2/2 groups
+gate/ingot4/model/regfile-4x1/exhaustive  enumerated domain full  32768 cases  rung exhaustive
 ```
 
 ## The sequential blocks (`step-equiv`, VER18 5.2)
@@ -226,15 +226,16 @@ clock from every state, reachable or not.
   storage, and the literal vectors in `tests/mem.rs` exercise it the way those instructions do
   (`XCH R5` through port 0, `FIM P3` through both ports, a pair read, two-at-a-time fills).
 
-**Sources, honestly.** Three facts are not in PF46 and come only from the headers of
-`ingot4-netlist/src/stack.rs`, `ingot4-netlist/src/regs.rs` and `hnl-builder/src/datapath/seq.rs`,
-so for them the specifications are *not* an independent source: push beats pop when both are
-asserted (the decoder never does that); reset clears the three entries as well as the pointer
-(PF46 section 5 names only the pointer); and, in the register file, when both write ports hit
-the same register the higher-numbered port wins. The pointer is two bits, so the value 3 exists
-though it counts modulo 3; a step claim holds for every state, so the stack spec says what the
-netlist does there (it indexes like 2, a push writes slot 2 and wraps to 0, a pop goes to 2). That
-is the netlist's convention, not PF46's, and it is not reachable from reset.
+**Sources, honestly.** PF46 section 5 and PF46d section 7 give reset (the stack entries and
+pointer, all 64 register bits), and PF46 section 6.4 gives "push wins when both are asserted" and
+"port 1 wins a same-register write". But section 6.4 is titled "as built" and was written from
+the `ingot4-netlist` crate, so for those facts the specifications are *not* an independent
+source of the netlist's behaviour (the same rules are in the headers of `stack.rs`, `regs.rs`
+and `hnl-builder/src/datapath/seq.rs`). One fact is in no PF46 text: the pointer is two bits, so
+the value 3 exists though it counts modulo 3. A step claim holds for every state, so the stack
+spec says what the netlist does there (it indexes like 2, a push writes slot 2 and wraps to 0,
+a pop goes to 2); this slice added that line to PF46 section 6.4, and it is not reachable from
+reset.
 
 **Which rung each row gets, and why.** The stack at W = 8 has 8 + 2 inputs + 1 reset and 26 flops,
 37 AIG input bits; at W = 12 it has 47; the register file has 23 input bits and 64 flops, 87.
@@ -252,9 +253,13 @@ symbolic form by enumeration of every input and state: those rows are `exhaustiv
 full`, 131072 and 32768 cases). The specifications are generic in the width (and, for the
 register file, the register count), so the enumerated sibling cross-checks the same code the
 real-width miter relies on, as the W = 8 counter does for the W = 12 one. The siblings are
-models: their netlists are not Ingot-4's, and their claim ids say `-scaled`. (The register file at
-4 x 1 keeps a full 2-bit address decode and both write ports; it does not exercise data paths
-wider than a bit, which the 16 x 4 miter does. A 4 x 2 sibling, 21 bits, enumerates in 0.4 s in
+models: their netlists are not Ingot-4's, and their claim ids live under `gate/ingot4/model/`
+(`model/stack-d3-w3`, `model/regfile-4x1`), outside the chip-block names; no composition may cite
+a model row as evidence for the W = 8/12 stack or the 16 x 4 file. They also do **not** exercise
+the `0 1 10 11 2 ...` bit order (it needs W >= 11) or the `R0 R10 .. R15 R1 ..` register order
+(it needs 11 or more registers): those rest on the real-width miters and on the symbol-table test.
+(The register file at 4 x 1 keeps a full 2-bit address decode and both write ports; it does not
+exercise data paths wider than a bit, which the 16 x 4 miter does. A 4 x 2 sibling, 21 bits, enumerates in 0.4 s in
 release but made the debug `check` 10 s, so the width was cut to 1.)
 
 **The miters do not fold** (every row says `collapsed no`): the stack spec writes the pointer

@@ -8,7 +8,8 @@ cargo clippy --locked --all-targets -- -D warnings
 # The oracle crate (intel4004-gatelevel) simulates every gate in software: release profile.
 cargo test --locked --release -q
 # The sabotage and specification tests also run in DEBUG, where arithmetic overflow panics.
-# tests/hostile.rs is included: hostile input must run with overflow checks (about 60 s in debug).
+# tests/hostile.rs is included: hostile input must run with overflow checks (measured: hostile about 70 s,
+# mem about 40 s, the whole debug line about 2 minutes).
 cargo test --locked -q --test engine --test words --test specs --test pf46_semantics --test seq --test mem --test hostile
 cargo run --locked --release -q -- check
 # Narrow capability declaration (one receipt file), re-checked every build.

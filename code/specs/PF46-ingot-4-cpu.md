@@ -469,13 +469,16 @@ input has a deterministic result, which the decoder and ALU proofs rely on.
   instructions take a second byte.
 - **PC.** `pc.next = pc + en` (W bits, wrapping). `JMS` pushes `pc.next`, so
   the return address is the byte after the `JMS` operand.
-- **Register file.** It has two write ports for `XCH`. If both ports write the
-  same register in one clock, port 1 wins. The decoder never does this, and
+- **Register file.** It has two write ports: `XCH` writes `ACC` through port 0
+  and `FIM` writes `R(2p)` and `R(2p+1)` through ports 0 and 1 in one clock. If
+  both ports write the same register in one clock, port 1 wins. The decoder never does this, and
   the rule is pinned so the behaviour is still defined.
 - **Return stack** (3 deep). If push and pop are both asserted, push wins.
   Underflow wraps silently, like the 4004. Internal slot numbering is an
   implementation detail. Lock-step compares the stack as the oracles expose
-  it (section 10.1), and the observable behaviour is identical.
+  it (section 10.1), and the observable behaviour is identical. The pointer is
+  two bits, so the value 3 exists but is unreachable from reset; as built it
+  indexes like 2, a push writes slot 2 and wraps to 0, and a pop goes to 2.
 - **Reset** dominates the clock for every flop (asynchronous, section 5).
 - **TEST pin.** It is a live input of the `JCN` condition (section 7.3). The
   oracles hard-wire it to 0, so every lock-step run ties `TEST` low (section
