@@ -48,7 +48,10 @@
 //! * Per-conjunct controls: for `reset` one per state bit (the spec side `init` flipped in that
 //!   bit alone; the model must violate that bit and no other), for `base_j`/`step_j` the
 //!   negated property edge, for `bmc` one per clock. The receipt's `conj-controls k/n` must
-//!   have `k = n`.
+//!   have `k = n`. This is a **self-check of the engine** (the builder reads each conjunct,
+//!   and the model replays), not independent evidence: on a row whose obligation is UNSAT and
+//!   whose witness passed, the negated conjunct is satisfiable by logic alone. See
+//!   `conjunct_controls`.
 //!
 //! ## Two engines on every model
 //!
@@ -1218,18 +1221,7 @@ fn run_obligation(ctx: &Ctx<'_, '_>, obl: Obl, row_id: &str) -> Result<ObOut, Fa
         Obl::Base(_) | Obl::Step(_) => vec![Mode::FlipProp(0)],
         Obl::Bmc => (0..ctx.claim.bound as usize).map(Mode::FlipProp).collect(),
     };
-    let mut killed = 0;
-    for mode in &modes {
-        match attempt(ctx, (ctx.net, ctx.cut), obl, *mode)? {
-            Some(_) => killed += 1,
-            None => {
-                return Err(hw(
-                    Code::Hw06,
-                    format!("the control for compared conjunct {mode:?} is UNSAT: it is not really compared (vacuous miter)"),
-                ))
-            }
-        }
-    }
+    let killed = conjunct_controls(ctx, obl, &modes)?;
 
     Ok(ObOut {
         ands: ob.aig.num_ands(),
@@ -1244,6 +1236,47 @@ fn run_obligation(ctx: &Ctx<'_, '_>, obl: Obl, row_id: &str) -> Result<ObOut, Fa
         survivors,
         conj: (killed, modes.len()),
     })
+}
+
+/// The per-conjunct controls of one obligation: every `mode` must be SAT with a model that
+/// replays. Returns how many were (all of them, or an error).
+///
+/// ## What `conj-controls n/n` is, and is not, evidence of
+///
+/// A per-conjunct control negates what one conjunct compares (a reset bit's intended value,
+/// the property edge of a base or step obligation, the property at one bmc clock) and solves
+/// the result. Read as logic, it **cannot fail on a row that is about to be emitted**:
+///
+/// ```text
+///   the obligation is UNSAT          every point of the premise satisfies the conjunct
+///   the witness passed               the premise has a point
+///   --------------------------------------------------------------------------------
+///   the negated obligation is SAT    (that point satisfies the conjunct, so it "violates"
+///                                     the negation)
+/// ```
+///
+/// So the count is `n/n` on every emitted row, and it is **not independent evidence** that
+/// the conjunct matters: that is what the netlist control is (a mutation that must flip the
+/// verdict) and what the `M-relax` necessity control of VER18 7.2 would add (not done in
+/// this slice; VER18 14).
+///
+/// What it does check is the engine, by a second route: the builder really reads that
+/// conjunct (a builder that dropped it, or folded it to a constant, gives an UNSAT control,
+/// `HW06` below), the encoder and solver agree with the proof run, and the model replays on
+/// both engines and on the concrete predicates as "the conjunct holds here" (`attempt`
+/// refuses a model that does not). The `UNSAT` arm is therefore a guard against a defect of
+/// this crate, kept fail-closed and exercised by a unit test with a conjunct the builder
+/// does not have.
+fn conjunct_controls(ctx: &Ctx<'_, '_>, obl: Obl, modes: &[Mode]) -> Result<usize, Failure> {
+    for mode in modes {
+        if attempt(ctx, (ctx.net, ctx.cut), obl, *mode)?.is_none() {
+            return Err(hw(
+                Code::Hw06,
+                format!("the control for compared conjunct {mode:?} is UNSAT: it is not really compared (vacuous miter)"),
+            ));
+        }
+    }
+    Ok(modes.len())
 }
 
 /// The structural checks that need no solver, before any obligation is built.
@@ -2035,6 +2068,56 @@ mod tests {
         assert!(rep.holds && rep.bad);
         let rep = replay(&bmc, &net, &cut, Obl::Bmc, Mode::FlipProp(9), &pt).unwrap();
         assert!(!rep.bad);
+    }
+
+    /// The per-conjunct controls cannot come out UNSAT on an obligation that holds and is
+    /// witnessed (see `conjunct_controls`); the arm that refuses one is a guard against a
+    /// builder that does not read the conjunct. Here the builder is asked for conjuncts it
+    /// does not have (a bmc clock past the depth, a conjunct index past the set): the
+    /// control is the constant FALSE, UNSAT, and the row is refused with `HW06`.
+    #[test]
+    fn a_conjunct_control_that_is_unsat_refuses_the_row() {
+        let net = toggler(true);
+        let cut = hnl_aig::import(&net).unwrap();
+        let lim = Limits::default();
+        for (claim, obl, good, bad) in [
+            (
+                Claim::bmc("a/b/bmc", "s", &Rst, 2).with_predicate(&Low),
+                Obl::Bmc,
+                vec![Mode::FlipProp(0), Mode::FlipProp(1)],
+                Mode::FlipProp(9),
+            ),
+            (
+                Claim::invariant("a/b/inv", "s", &Rst).with_predicate(&Low),
+                Obl::Base(7),
+                vec![],
+                Mode::FlipProp(0),
+            ),
+        ] {
+            let reference = Ob::build(&claim, &cut, obl, Mode::Real, &lim)
+                .unwrap()
+                .digests;
+            let ctx = Ctx {
+                claim: &claim,
+                net: &net,
+                cut: &cut,
+                limits: &lim,
+                reference,
+            };
+            // The controls `run_obligation` asks for: all SAT, all replayed.
+            assert_eq!(conjunct_controls(&ctx, obl, &good).unwrap(), good.len());
+            assert_eq!(conjunct_controls(&ctx, obl, &[]).unwrap(), 0);
+            // One the builder has nothing for.
+            let mut modes = good.clone();
+            modes.push(bad);
+            match conjunct_controls(&ctx, obl, &modes) {
+                Err(e) => {
+                    assert_eq!(e.code(), Some(Code::Hw06), "{e}");
+                    assert!(e.to_string().contains("is UNSAT"), "{e}");
+                }
+                Ok(n) => panic!("{obl:?}: {n} controls passed, one of them {bad:?}"),
+            }
+        }
     }
 
     /// A template instantiated over other variables is the same function of them; and its

@@ -51,6 +51,11 @@
 //! be SAT, the model must replay, and it must violate **that group and no other**. The receipt
 //! records `conj-controls k/n` and the run fails unless `k = n`: one control proves only that
 //! *something* is compared, not that *each* thing is.
+//!
+//! What this is evidence of: that the miter builder reads each group and that the replay
+//! agrees, nothing more. Once the miter is UNSAT and its constraints are witnessed, a negated
+//! group is satisfiable by logic alone, so `k = n` on every emitted row; the control that
+//! could have come out the other way is the netlist mutation.
 
 use crate::claim::Claim;
 use crate::error::{Code, Failure};

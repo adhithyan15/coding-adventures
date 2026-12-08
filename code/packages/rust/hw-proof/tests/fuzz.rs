@@ -526,8 +526,41 @@ impl Oracle {
     }
 }
 
+/// A predicate with state: the wrapped predicate on the symbolic calls whose index is
+/// `phase` modulo `period`, the constant TRUE (the weakest predicate, which every obligation
+/// about it proves at once) on the others. Its concrete form is always the wrapped one.
+///
+/// The engine calls a predicate once per build and compares the builds, so the only way such
+/// a predicate is accepted is that its two faces are the same graph.
+struct TwoFaced<'a> {
+    inner: &'a RandPred,
+    calls: std::cell::Cell<usize>,
+    period: usize,
+    phase: usize,
+}
+
+impl Pred for TwoFaced<'_> {
+    fn eval<D: BvDomain>(&self, d: &mut D, io: &SpecIo<D::V>) -> D::V {
+        if !std::any::type_name::<D>().ends_with("Symbolic") {
+            return self.inner.eval(d, io);
+        }
+        let n = self.calls.get();
+        self.calls.set(n + 1);
+        if n % self.period == self.phase {
+            self.inner.eval(d, io)
+        } else {
+            d.constant(1, 1)
+        }
+    }
+}
+
 #[derive(Default, Debug)]
 struct Tally {
+    /// The stateful mode: runs, runs refused because two builds differed, runs accepted
+    /// (only ever with the honest rows).
+    stateful: usize,
+    stateful_drift: usize,
+    stateful_ok: usize,
     ok: usize,
     cex_base: usize,
     cex_step_benign: usize,
@@ -773,6 +806,53 @@ fn the_engine_agrees_with_explicit_state_enumeration_on_random_designs() {
             Err(e) => panic!("round {round}: bmc: {e}"),
         }
 
+        // The stateful mode: the same conjuncts, each honest on one symbolic call in `period`
+        // and TRUE on the others. Whatever the engine says, it must not accept a set the
+        // oracle refuses; and it accepts only when the faces cannot be told apart.
+        {
+            let period = 2 + rng.below(3);
+            let faced: Vec<TwoFaced<'_>> = ps
+                .iter()
+                .map(|p| TwoFaced {
+                    inner: p,
+                    calls: std::cell::Cell::new(0),
+                    period,
+                    phase: rng.below(period),
+                })
+                .collect();
+            let as_bmc = rng.below(2) == 0;
+            let mut c = if as_bmc {
+                Claim::bmc("gate/f/two", "fuzz", &rst, n as u32)
+            } else {
+                Claim::invariant("gate/f/two", "fuzz", &rst)
+            };
+            for (j, p) in faced.iter().enumerate() {
+                c = c.with_conjunct(&format!("c{j}"), p);
+            }
+            t.stateful += 1;
+            let outcome = prove(&wenv(has_env, &env, c.into()), &net, &limits);
+            match outcome {
+                Ok(_) => {
+                    let sound = if as_bmc {
+                        o.bounded_ok(&ps, n)
+                    } else {
+                        o.reachable_ok(&ps) && o.rows_ok(&ps)
+                    };
+                    assert!(
+                        o.has_reset() && sound,
+                        "round {round}: UNSOUND, a two-faced {ps:?} accepted (bmc {as_bmc})"
+                    );
+                    t.stateful_ok += 1;
+                }
+                Err(e) => {
+                    let m = e.to_string();
+                    t.stateful_drift += usize::from(
+                        e.code() == Some(Code::Hw10) && m.contains("changed between two builds"),
+                    );
+                }
+            }
+        }
+
         // The citation scenario: a reset claim, the invariant, and a step claim (the design's
         // own transition table as its specification) stated under the invariant. Run on
         // every small design whose invariant was accepted (so the closing path is common) and
@@ -849,10 +929,11 @@ fn the_engine_agrees_with_explicit_state_enumeration_on_random_designs() {
     }
     eprintln!("fuzz tally: {t:?}");
     // The fuzz must actually exercise both verdicts of every claim kind, and the boundaries.
-    // Observed on this seed: ok 84, multi 52, cex_base 19, step_real 55, step_benign 23,
-    // reset_ok 74, reset_bad 212, bmc_ok 146, bmc_bad 48, of which 22 at the last clock of the
-    // unrolling; 27 bmc accepted one clock short of the first violation; env 150, cite_ok 20,
-    // cite_refused 44, no_verdict 253; 77 loose and 122 shallow predicate sets, 149 chains.
+    // Observed on this seed: ok 94, multi 58, cex_base 26, step_real 44, step_benign 23,
+    // reset_ok 62, reset_bad 211, bmc_ok 157, bmc_bad 43, of which 15 at the last clock of the
+    // unrolling; 28 bmc accepted one clock short of the first violation; env 136, cite_ok 24,
+    // cite_refused 50, no_verdict 251; 72 loose and 107 shallow predicate sets, 159 chains;
+    // stateful 300, of which 259 refused on the build comparison and 0 accepted.
     //
     // Every bound is a LOWER bound at about half of the observed count (never the observed
     // count itself): a generator change that hollows a category out fails here, and one that
@@ -862,10 +943,12 @@ fn the_engine_agrees_with_explicit_state_enumeration_on_random_designs() {
     assert!(t.cex_step_benign >= 10, "{t:?}");
     assert!(t.reset_ok >= 35 && t.reset_bad >= 100, "{t:?}");
     assert!(t.bmc_ok >= 70 && t.bmc_bad >= 24, "{t:?}");
-    assert!(t.bmc_bad_at_last_clock >= 10, "{t:?}");
+    assert!(t.bmc_bad_at_last_clock >= 7, "{t:?}");
     assert!(t.bmc_ok_just_before >= 12, "{t:?}");
     assert!(t.with_env >= 75, "{t:?}");
     assert!(t.cite_ok >= 8 && t.cite_refused >= 20, "{t:?}");
     assert!(t.loose >= 35 && t.shallow >= 60 && t.chains >= 75, "{t:?}");
     assert!(t.no_verdict < 340, "too many undecided: {t:?}");
+    // The stateful mode ran every round and most of its runs died on the build comparison.
+    assert!(t.stateful >= 290 && t.stateful_drift >= 130, "{t:?}");
 }

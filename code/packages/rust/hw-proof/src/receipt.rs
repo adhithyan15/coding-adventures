@@ -204,7 +204,11 @@ pub struct Row {
     pub control: ControlKind,
     /// The control's index in the candidate list.
     pub control_index: Option<usize>,
-    /// Per-group controls killed over total.
+    /// Per-conjunct controls killed over total (VER18 7.2). Always `n/n` on an emitted row:
+    /// a self-check that the engine reads each compared conjunct and that the model replays,
+    /// **not** independent evidence that the conjunct is necessary (once the obligation is
+    /// UNSAT and its premise is witnessed, the negated conjunct is satisfiable by logic
+    /// alone). The evidence that the netlist matters is the `control` field.
     pub conj_controls: Option<(usize, usize)>,
     /// Whether the constraint set was shown satisfiable.
     pub witness: bool,
