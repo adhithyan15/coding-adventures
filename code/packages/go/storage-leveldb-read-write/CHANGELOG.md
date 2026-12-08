@@ -10,3 +10,19 @@
 - Refuse locked creation in directories containing unrelated files, including
   orphan WALs, before any bootstrap files are created.
 - Verify unsupported locked operations preserve a pre-existing CURRENT file.
+- Add opt-in locked retry of recognized bootstrap projections and transfer the
+  retained assessment session to the writable DB owner.
+
+- Add locked-owner WAL rotation that durably prepares and attaches a successor
+  before switching the active writer, preserving one pending old WAL for reads.
+
+- Add locked `DB.Flush` to merge the pending and recovered WAL runs into a
+  bounded SST, append its checked MANIFEST edit, and install the held table
+  only after durable acknowledgement. After installation, attempt retirement
+  of captured WAL names made unselected by that edit; report retirement
+  failures separately from successful data installation. Add caller-held
+  opaque tickets for same-owner retry after uncertain WAL retirement.
+
+- Add explicit locked-owner cold WAL cleanup using fresh CURRENT, manifest,
+  and directory discovery, with bounded same-owner retries after uncertain
+  removal or directory-sync acknowledgements.

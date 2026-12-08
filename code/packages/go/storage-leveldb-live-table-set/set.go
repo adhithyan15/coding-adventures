@@ -1,5 +1,7 @@
-// Package storageleveldblivetableset owns an ordered set of verified live
-// LevelDB tables and exposes the manifest-version point callback.
+// Package storageleveldblivetableset owns verified live LevelDB tables and
+// exposes the manifest-version point callback. Prepare/Install/Abort separate
+// file verification from in-memory publication when an owner needs to hold a
+// wider publication lock.
 package storageleveldblivetableset
 
 import (
@@ -16,6 +18,10 @@ import (
 var (
 	ErrInvalidBindingOrder  = errors.New("LevelDB live table set: bindings must have positive strictly increasing numbers")
 	ErrUnknownFileNumber    = errors.New("LevelDB live table set: unknown file number")
+	ErrDuplicateFileNumber  = errors.New("LevelDB live table set: duplicate file number")
+	ErrInvalidCandidate     = errors.New("LevelDB live table set: invalid prepared candidate")
+	ErrCandidateOwner       = errors.New("LevelDB live table set: candidate belongs to another set")
+	ErrCandidateConsumed    = errors.New("LevelDB live table set: candidate is no longer pending")
 	ErrDeclaredSizeMismatch = errors.New("LevelDB live table set: lookup extent differs from admitted extent")
 )
 
@@ -74,6 +80,24 @@ func Open(directory fs.FS, bindings []storageleveldbtablecatalog.Table) (Set, er
 	set := Set{state: &setState{ordered: ordered, byNumber: byNumber}}
 	complete = true
 	return set, nil
+}
+
+// Add verifies and adopts one additional table. A positive file number must
+// not already be present. Admission I/O happens without the set lock, so
+// lookups of existing tables continue; the set is rechecked before adoption
+// to serialize concurrent additions and Close. If Close or a duplicate wins
+// during admission, the newly opened candidate is closed exactly once and
+// the primary refusal is returned.
+func (set Set) Add(directory fs.FS, binding storageleveldbtablecatalog.Table) error {
+	candidate, err := set.Prepare(directory, binding)
+	if err != nil {
+		return err
+	}
+	err = set.Install(candidate)
+	if err != nil {
+		_ = candidate.Abort()
+	}
+	return err
 }
 
 // Lookup implements the manifest-version table callback. Unknown numbers and

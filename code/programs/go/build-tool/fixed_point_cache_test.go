@@ -23,9 +23,10 @@ import (
 
 func writeFixedPointCacheFixture(t *testing.T) (string, discovery.Package, *directedgraph.Graph) {
 	t.Helper()
-	root := t.TempDir()
+	root := canonicalBluetoothTempDir(t)
 	repositoryRoot := toolchainFixtureRepoRoot(t)
 	copyFixedPointReaderInputs(t, repositoryRoot, root)
+	ensureBoardVMBluetoothFixturePackage(t, root)
 	for _, input := range []string{"code/specs/fixtures/game-clock-v1/cases.json", "code/specs/game-clock.warrant"} {
 		original, err := os.ReadFile(filepath.Join(repositoryRoot, filepath.FromSlash(input)))
 		if err != nil {
@@ -484,7 +485,7 @@ func TestFixedPointRustFilteredPlanEmitAndReplaySelectsAllInputs(t *testing.T) {
 		wantAffected := []string{"rust/fixed-point"}
 		switch input {
 		case ".cargo/config.toml", "code/packages/rust/.cargo/config.toml", "code/packages/rust/Cargo.lock", "code/packages/rust/Cargo.toml":
-			wantAffected = []string{"rust/ca-assurance-report", "rust/fixed-point", "rust/game-clock", "rust/warrant-ir"}
+			wantAffected = []string{"rust/board-vm-bluetooth", "rust/ca-assurance-report", "rust/fixed-point", "rust/game-clock", "rust/warrant-ir"}
 			if input == "code/packages/rust/Cargo.lock" {
 				wantAffected = append(wantAffected, "rust/board-vm-ir", "rust/warrant-grammar")
 				sort.Strings(wantAffected)

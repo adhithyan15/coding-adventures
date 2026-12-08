@@ -1,10 +1,12 @@
 // Package storageleveldbreadwrite owns one existing LevelDB directory view for
-// latest point reads and durable writes through its reusable newest WAL.
+// latest point reads, durable writes, WAL rotation, locked WAL flush, and
+// explicit obsolete-WAL cleanup.
 package storageleveldbreadwrite
 
 import (
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"sync"
@@ -12,11 +14,19 @@ import (
 	storageleveldbbootstraplinuxdirectory "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-bootstrap-linux-directory"
 	storageleveldbbootstrapplan "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-bootstrap-plan"
 	storageleveldbbootstrappublish "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-bootstrap-publish"
+	storageleveldbbootstrapretryexecute "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-bootstrap-retry-execute"
 	storageleveldbdirectorylock "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-directory-lock"
 	storageleveldbdirectoryrecovery "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-directory-recovery"
+	storageleveldbdurabletablewrite "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-durable-table-write"
+	storageleveldbfilenumberreservation "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-file-number-reservation"
+	storageleveldbheldmanifestwriter "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-held-manifest-writer"
+	storageleveldbheldversionrecovery "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-held-version-recovery"
 	storageleveldblivetableset "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-live-table-set"
 	storageleveldblogdurableappend "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-log-durable-append"
 	storageleveldbrecoveredpoint "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-recovered-point"
+	storageleveldbretaineddirectory "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-retained-directory"
+	storageleveldbwalfilerecovery "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-wal-file-recovery"
+	storageleveldbwallinuxdirectory "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-wal-linux-directory"
 	storageleveldbwalpoint "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-wal-point"
 	storageleveldbwaltailrestore "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-wal-tail-restore"
 	storageleveldbwritablewalopen "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-writable-wal-open"
@@ -43,16 +53,37 @@ func (err *ExistingDirectoryEntryError) Is(target error) bool {
 	return target == ErrDirectoryNotEmpty
 }
 
+type tableDirectoryOwner interface {
+	storageleveldbdurabletablewrite.Directory
+	Close() error
+}
+
 type state struct {
-	mu             sync.RWMutex
-	closed         bool
-	closeOnce      sync.Once
-	closeErr       error
-	directoryLease storageleveldbdirectorylock.Lease
-	tables         storageleveldblivetableset.Set
-	wal            storageleveldbwritablewalrecovery.Recovered
-	older          storageleveldbdirectoryrecovery.Recovered
-	cutoff         uint64
+	mu                 sync.RWMutex
+	closed             bool
+	closeOnce          sync.Once
+	closeErr           error
+	directoryLease     io.Closer
+	rotationDir        rotationDirectory
+	rotationErr        error
+	tables             storageleveldblivetableset.Set
+	wal                liveWAL
+	pending            *liveWAL
+	fileCursor         storageleveldbfilenumberreservation.Cursor
+	fileCursorErr      error
+	walLimits          storageleveldbwalfilerecovery.Limits
+	older              storageleveldbdirectoryrecovery.Recovered
+	cutoff             uint64
+	manifestLimits     storageleveldbheldversionrecovery.Limits
+	manifestFile       *os.File
+	flushWriter        *storageleveldbheldmanifestwriter.Writer
+	flushRoot          *os.Root
+	tableReadDirectory *storageleveldbretaineddirectory.Directory
+	tableDirectory     tableDirectoryOwner
+	flushUnavailable   error
+	flushPoison        error
+	flushDone          chan struct{}
+	coldWALCleanup     *coldWALCleanupPending
 }
 
 // DB is one opened existing directory owner. Copies share lifecycle and close
@@ -67,10 +98,11 @@ func Open(directory storageleveldbdirectoryrecovery.Directory, open storagelevel
 	if directory == nil {
 		return DB{}, storageleveldbwaltailrestore.Receipt{}, ErrNilDirectory
 	}
-	discovery, err := storageleveldbdirectoryrecovery.Discover(directory, "leveldb.BytewiseComparator", limits.Manifest)
+	discovery, names, err := storageleveldbdirectoryrecovery.DiscoverWithFileNames(directory, "leveldb.BytewiseComparator", limits.Manifest)
 	if err != nil {
 		return DB{}, storageleveldbwaltailrestore.Receipt{}, err
 	}
+	cursor, cursorErr := recoveredFileCursor(discovery.Manifest.Snapshot.Counters.NextFileNumber, names)
 	tables, err := storageleveldblivetableset.Open(directory, discovery.Tables)
 	if err != nil {
 		return DB{}, storageleveldbwaltailrestore.Receipt{}, err
@@ -92,10 +124,14 @@ func Open(directory storageleveldbdirectoryrecovery.Directory, open storagelevel
 		WAL:      wal.Earlier,
 	}
 	owner := &state{
-		tables: tables,
-		wal:    wal,
-		cutoff: cutoff,
-		older:  older,
+		tables:         tables,
+		wal:            liveWAL{ActiveLog: wal.ActiveLog, Writer: wal.Writer, closer: &wal},
+		fileCursor:     cursor,
+		fileCursorErr:  cursorErr,
+		walLimits:      limits.WAL,
+		cutoff:         cutoff,
+		older:          older,
+		manifestLimits: limits.Manifest,
 	}
 	return DB{state: owner}, receipt, nil
 }
@@ -120,12 +156,23 @@ func OpenLockedRoot(root *os.Root, limits storageleveldbdirectoryrecovery.Limits
 	if err != nil {
 		return DB{}, storageleveldbwaltailrestore.Receipt{}, err
 	}
+	rotationDir, rotationErr := storageleveldbwallinuxdirectory.Open(root)
 	db, receipt, err := OpenRoot(root, limits)
 	if err != nil {
+		if rotationDir != nil {
+			_ = rotationDir.Close()
+		}
 		_ = lease.Close()
 		return DB{}, receipt, err
 	}
 	db.state.directoryLease = lease
+	db.state.rotationDir = rotationDir
+	db.state.rotationErr = rotationErr
+	if ownedRoot, rootErr := root.OpenRoot("."); rootErr != nil {
+		db.state.flushUnavailable = rootErr
+	} else {
+		db.state.flushRoot = ownedRoot
+	}
 	return db, receipt, nil
 }
 
@@ -133,6 +180,13 @@ func OpenLockedRoot(root *os.Root, limits storageleveldbdirectoryrecovery.Limits
 // Recovery is zero when creation fails before OpenRoot succeeds.
 type CreateReceipt struct {
 	Bootstrap storageleveldbbootstrappublish.Receipt
+	Recovery  storageleveldbwaltailrestore.Receipt
+}
+
+// RetryReceipt keeps the bootstrap action report and any subsequent writable
+// WAL recovery receipt, including when the later open refuses.
+type RetryReceipt struct {
+	Bootstrap storageleveldbbootstrapretryexecute.Receipt
 	Recovery  storageleveldbwaltailrestore.Receipt
 }
 
@@ -172,13 +226,24 @@ func CreateLockedRoot(root *os.Root, limits storageleveldbdirectoryrecovery.Limi
 		_ = lease.Close()
 		return DB{}, receipt, closeErr
 	}
+	rotationDir, rotationErr := storageleveldbwallinuxdirectory.Open(root)
 	db, recoveryReceipt, err := OpenRoot(root, limits)
 	if err != nil {
+		if rotationDir != nil {
+			_ = rotationDir.Close()
+		}
 		_ = lease.Close()
 		return DB{}, receipt, err
 	}
 	receipt.Recovery = recoveryReceipt
 	db.state.directoryLease = lease
+	db.state.rotationDir = rotationDir
+	db.state.rotationErr = rotationErr
+	if ownedRoot, rootErr := root.OpenRoot("."); rootErr != nil {
+		db.state.flushUnavailable = rootErr
+	} else {
+		db.state.flushRoot = ownedRoot
+	}
 	return db, receipt, nil
 }
 
@@ -215,6 +280,17 @@ func (db DB) Get(user []byte) (storageleveldbrecoveredpoint.Result, error) {
 	active := storageleveldbwalpoint.Result{Point: point}
 	if point.Kind != 0 {
 		active.LogNumber = db.state.wal.ActiveLog.Number
+	}
+	if db.state.pending != nil {
+		olderPoint, err := db.state.pending.Writer.Get(user)
+		if err != nil {
+			return storageleveldbrecoveredpoint.Result{}, err
+		}
+		if olderPoint.Kind != 0 {
+			active = storageleveldbwalpoint.Choose(active, storageleveldbwalpoint.Result{
+				Point: olderPoint, LogNumber: db.state.pending.ActiveLog.Number,
+			})
+		}
 	}
 	return storageleveldbrecoveredpoint.LookupWithActive(db.state.older, db.state.tables.Lookup, user, db.state.cutoff, active)
 }
@@ -254,13 +330,49 @@ func (db DB) Close() error {
 	state.closeOnce.Do(func() {
 		state.mu.Lock()
 		state.closed = true
+		done := state.flushDone
 		state.mu.Unlock()
+		if done != nil {
+			<-done
+		}
 		state.closeErr = state.wal.Close()
+		if state.pending != nil {
+			if err := state.pending.Close(); state.closeErr == nil {
+				state.closeErr = err
+			}
+		}
 		if err := state.tables.Close(); state.closeErr == nil {
 			state.closeErr = err
 		}
-		if err := state.directoryLease.Close(); state.closeErr == nil {
-			state.closeErr = err
+		if state.manifestFile != nil {
+			if err := state.manifestFile.Close(); state.closeErr == nil {
+				state.closeErr = err
+			}
+		}
+		if state.tableDirectory != nil {
+			if err := state.tableDirectory.Close(); state.closeErr == nil {
+				state.closeErr = err
+			}
+		}
+		if state.flushRoot != nil {
+			if err := state.flushRoot.Close(); state.closeErr == nil {
+				state.closeErr = err
+			}
+		}
+		if state.tableReadDirectory != nil {
+			if err := state.tableReadDirectory.Close(); state.closeErr == nil {
+				state.closeErr = err
+			}
+		}
+		if state.rotationDir != nil {
+			if err := state.rotationDir.Close(); state.closeErr == nil {
+				state.closeErr = err
+			}
+		}
+		if state.directoryLease != nil {
+			if err := state.directoryLease.Close(); state.closeErr == nil {
+				state.closeErr = err
+			}
 		}
 	})
 	return state.closeErr
