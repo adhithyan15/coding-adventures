@@ -277,3 +277,23 @@ impl Pred for BothOne {
         d.and(&io.inputs[0], &io.inputs[1])
     }
 }
+
+/// The native-integer form of the `w`-bit adder: `a + b + cin` as machine integers.
+pub fn adder_native(w: usize) -> impl Fn(&hw_proof::NativeIo) -> hw_proof::NativeOut {
+    move |io| {
+        let t = io.inputs[0] + io.inputs[1] + io.inputs[2];
+        hw_proof::NativeOut {
+            outputs: vec![t & ((1 << w) - 1), t >> w],
+            next: 0,
+        }
+    }
+}
+
+/// `Env(i) = !cin`: restricts the adder to carry-in 0.
+pub struct CinZero;
+
+impl hw_proof::Pred for CinZero {
+    fn eval<D: hw_proof::BvDomain>(&self, d: &mut D, io: &hw_proof::SpecIo<D::V>) -> D::V {
+        d.not(&io.inputs[2])
+    }
+}

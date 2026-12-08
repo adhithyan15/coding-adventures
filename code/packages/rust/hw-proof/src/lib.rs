@@ -51,7 +51,13 @@
 //!     }
 //! }
 //!
-//! let claim = Claim::comb("gate/demo/ha", "half adder, sum of two bits", &HalfAdder);
+//! // A native-integer form of the same specification (VER18 7.5). With it the run also
+//! // emits a `domain: full` row; without it only the `/miter` row is emitted.
+//! let claim = Claim::comb("gate/demo/ha", "half adder, sum of two bits", &HalfAdder)
+//!     .with_native(|io| {
+//!         let t = io.inputs[0] + io.inputs[1];
+//!         hw_proof::NativeOut { outputs: vec![t & 1, t >> 1], next: 0 }
+//!     });
 //! let report = prove(&claim, &net, &Limits::default())?;
 //! assert_eq!(report.rows.len(), 2); // gate/demo/ha/miter and gate/demo/ha/exhaustive
 //! # Ok::<(), Box<dyn std::error::Error>>(())

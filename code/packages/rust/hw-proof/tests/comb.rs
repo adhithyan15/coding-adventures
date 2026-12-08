@@ -13,7 +13,8 @@ fn adder_claim<'a>(spec: &'a AdderSpec) -> Claim<'a> {
 fn a_four_bit_adder_holds_with_a_checked_drat_and_enumeration_agrees() {
     let net = adder(4);
     let spec = AdderSpec { w: 4, bug: false };
-    let report = prove(&adder_claim(&spec), &net, &Limits::default()).expect("the adder holds");
+    let claim = adder_claim(&spec).with_native(adder_native(4));
+    let report = prove(&claim, &net, &Limits::default()).expect("the adder holds");
     assert_eq!(report.rows.len(), 2);
     let (miter, exhaustive) = (&report.rows[0], &report.rows[1]);
     assert_eq!(miter.id, "gate/t/adder/miter");
@@ -179,4 +180,20 @@ fn a_wide_adder_is_sat_proved_without_enumeration() {
     assert_eq!(r.rows.len(), 1);
     assert!(r.calibration.is_none());
     assert_eq!(r.rows[0].conj_controls, Some((2, 2)));
+}
+
+#[test]
+fn without_a_native_form_there_is_no_full_domain_row() {
+    // VER18 7.5: the `domain: full` label says "checked against a native function". A claim
+    // without one still enumerates (calibration), but only the `/miter` row is emitted.
+    let net = adder(4);
+    let spec = AdderSpec { w: 4, bug: false };
+    let report = prove(&adder_claim(&spec), &net, &Limits::default()).unwrap();
+    assert_eq!(report.rows.len(), 1);
+    assert_eq!(report.rows[0].id, "gate/t/adder/miter");
+    assert_eq!(
+        report.calibration.expect("calibration still ran").cases,
+        512
+    );
+    assert!(report.rows.iter().all(|r| r.domain != "full"));
 }

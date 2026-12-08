@@ -40,9 +40,9 @@
 
 use crate::claim::Claim;
 use crate::error::{Code, Failure};
-use crate::eval::{groups, point_eval};
+use crate::eval::{groups, machine_confirms, point_eval};
 use crate::limits::Limits;
-use crate::miter::Miter;
+use crate::miter::{Miter, PredicateDigests};
 use crate::mutate::{apply, Mutation};
 use crate::solve::{judge, solve_cnf, Judged};
 use hnl_aig::{import, CutAig};
@@ -85,12 +85,19 @@ fn hw06(msg: impl Into<String>) -> Failure {
 /// SAT model that replayed.
 fn attempt(
     claim: &Claim<'_>,
-    original: &CutAig,
-    mutant: &CutAig,
+    (original_net, original): (&FlatNetlist, &CutAig),
+    (mutant_net, mutant): (&FlatNetlist, &CutAig),
     flip: Option<usize>,
+    reference: &PredicateDigests,
     limits: &Limits,
 ) -> Result<Option<Point>, Failure> {
     let miter = Miter::build(claim, mutant, flip, limits)?;
+    if miter.predicates() != *reference {
+        return Err(Failure::finding(
+            Code::Hw10,
+            "the environment or invariant predicate changed between two builds of the same claim",
+        ));
+    }
     let enc = miter.encode(true);
     crate::prove::check_checker_size(&enc.cnf)?;
     let out = solve_cnf(&enc.cnf, limits.max_conflicts, true);
@@ -108,8 +115,11 @@ fn attempt(
                     "the control is SAT but its model does not replay: the mutant and the specification agree there",
                 ));
             }
+            // The same disagreement must show on the independent cycle model.
+            machine_confirms(claim, mutant_net, mutant, &i, &s, flip, &at_mutant)?;
             // (d) the unmutated netlist against the unflipped spec agrees.
             let at_original = point_eval(claim, original, &i, &s, None)?;
+            machine_confirms(claim, original_net, original, &i, &s, None, &at_original)?;
             if at_original.any_bad() {
                 return Err(hw06(
                     "the unmutated netlist also disagrees at the control's model: the mutation did not cause it",
@@ -130,6 +140,7 @@ pub fn first_kill(
     candidates: &[Mutation],
     limits: &Limits,
 ) -> Result<ControlOutcome, Failure> {
+    let mut reference: Option<PredicateDigests> = None;
     let mut survivors = Vec::new();
     for (index, m) in candidates.iter().enumerate().take(limits.max_candidates) {
         let Some(mutant_net) = apply(net, m) else {
@@ -152,7 +163,21 @@ pub fn first_kill(
                 m.id()
             )));
         }
-        if let Some((i, s)) = attempt(claim, original, &mutant, None, limits)? {
+        // Built after the interface check, so a candidate of the wrong shape is refused first.
+        let r = match reference.take() {
+            Some(r) => r,
+            None => Miter::build(claim, original, None, limits)?.predicates(),
+        };
+        let found = attempt(
+            claim,
+            (net, original),
+            (&mutant_net, &mutant),
+            None,
+            &r,
+            limits,
+        )?;
+        reference = Some(r);
+        if let Some((i, s)) = found {
             return Ok(ControlOutcome {
                 index,
                 mutation: m.clone(),
@@ -175,9 +200,11 @@ pub fn first_kill(
 /// receipt prints.
 pub fn conj_controls(
     claim: &Claim<'_>,
+    net: &FlatNetlist,
     cut: &CutAig,
     limits: &Limits,
 ) -> Result<ConjOutcome, Failure> {
+    let reference = Miter::build(claim, cut, None, limits)?.predicates();
     let g = groups(cut, claim.kind);
     let mut killed = 0;
     let mut total = 0;
@@ -186,7 +213,7 @@ pub fn conj_controls(
             continue;
         }
         total += 1;
-        match attempt(claim, cut, cut, Some(k), limits)? {
+        match attempt(claim, (net, cut), (net, cut), Some(k), &reference, limits)? {
             Some(_) => killed += 1,
             None => {
                 return Err(hw06(format!(

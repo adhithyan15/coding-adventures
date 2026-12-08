@@ -183,6 +183,23 @@ impl<'a> Claim<'a> {
         self
     }
 
+    /// Like [`Claim::with_env`], with the symbolic and concrete forms written separately
+    /// (VER18 7.5). The two must mean the same thing; the engine replays every model on the
+    /// concrete form to catch a pair that does not.
+    pub fn with_env_parts(
+        mut self,
+        id: &str,
+        sym: impl Fn(&mut Symbolic, &SpecIo<BitVec>) -> BitVec + 'a,
+        conc: impl Fn(&mut Concrete, &SpecIo<Lanes>) -> Lanes + 'a,
+    ) -> Claim<'a> {
+        self.env = Some(Constraint {
+            id: id.to_string(),
+            sym: Box::new(sym),
+            conc: Box::new(conc),
+        });
+        self
+    }
+
     /// Constrain the state with an invariant `inv` (VER18 5.2). Its cone must contain no input
     /// bit (`HW10`). The claim cites the `invariant` claim `id` that establishes it and the
     /// `reset` claim `reset_id` (VER18 8.2: `reset` is required on a step claim that cites an
@@ -212,6 +229,11 @@ impl<'a> Claim<'a> {
     /// The claim kind.
     pub fn kind(&self) -> Kind {
         self.kind
+    }
+
+    /// Whether a native-integer form of the specification was supplied (VER18 7.5).
+    pub fn has_native(&self) -> bool {
+        self.native.is_some()
     }
 
     /// Whether any constraint (environment or invariant) is present.

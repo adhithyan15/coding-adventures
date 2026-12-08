@@ -15,48 +15,84 @@ enum Mode {
     Fault,
 }
 
-/// True for the first `after` calls, then misbehaves as `mode`.
-struct Flaky {
-    calls: Cell<u32>,
-    after: u32,
-    mode: Mode,
-}
-
-impl Flaky {
-    fn new(after: u32, mode: Mode) -> Flaky {
-        Flaky {
-            calls: Cell::new(0),
-            after,
-            mode,
-        }
-    }
-}
-
-impl Pred for Flaky {
-    fn eval<D: BvDomain>(&self, d: &mut D, _io: &SpecIo<D::V>) -> D::V {
-        let n = self.calls.get();
-        self.calls.set(n + 1);
-        if n < self.after {
-            return d.constant(1, 1);
-        }
-        match self.mode {
-            Mode::False => d.constant(1, 0),
-            Mode::Wide => d.constant(2, 3),
-            Mode::Fault => {
-                let a = d.constant(1, 1);
-                let b = d.constant(2, 1);
-                d.add(&a, &b)
-            }
-        }
-    }
-}
-
+/// The concrete form of an environment that is true for the first `after` calls and then
+/// misbehaves as `mode`. Its symbolic form is the constant true, so the two forms drift apart
+/// the way a hand-written pair can; the engine must notice, never pass.
 fn run(after: u32, mode: Mode, bug: bool) -> Result<hw_proof::Report, Failure> {
     let net = adder(4);
     let spec = AdderSpec { w: 4, bug };
-    let p = Flaky::new(after, mode);
-    let claim = Claim::comb("gate/t/flaky", "s", &spec).with_env("flaky", &p);
+    // Call 0 is reserved (the symbolic build in earlier revisions); the numbers below count
+    // concrete evaluations in the order non-vacuity, replay, enumeration, controls.
+    let calls = Cell::new(1u32);
+    let claim = Claim::comb("gate/t/flaky", "s", &spec).with_env_parts(
+        "flaky",
+        |d, _| d.constant(1, 1),
+        |d, _| {
+            let n = calls.get();
+            calls.set(n + 1);
+            if n < after {
+                return d.constant(1, 1);
+            }
+            match mode {
+                Mode::False => d.constant(1, 0),
+                Mode::Wide => d.constant(2, 3),
+                Mode::Fault => {
+                    let a = d.constant(1, 1);
+                    let b = d.constant(2, 1);
+                    d.add(&a, &b)
+                }
+            }
+        },
+    );
     prove(&claim, &net, &Limits::default())
+}
+
+/// A `Pred` whose symbolic form changes on every build: the receipt's `iface` digest would
+/// describe the first build while the controls ran on another.
+struct Drifting {
+    builds: Cell<u32>,
+    from: u32,
+}
+
+impl Pred for Drifting {
+    fn eval<D: BvDomain>(&self, d: &mut D, io: &SpecIo<D::V>) -> D::V {
+        let n = self.builds.get();
+        self.builds.set(n + 1);
+        if n < self.from {
+            d.constant(1, 1)
+        } else {
+            d.not(&io.inputs[2])
+        }
+    }
+}
+
+#[test]
+fn a_predicate_that_changes_between_builds_is_hw10() {
+    let net = adder(4);
+    let spec = AdderSpec { w: 4, bug: false };
+    // Sweep the build at which the predicate starts to change: whichever build it is, the
+    // engine either never sees it (it changes after the last build) or refuses with HW10 (or
+    // an internal error from the replay of the first build's model); it never passes a claim
+    // whose constraint changed while it was being used.
+    let mut caught = 0;
+    for from in 1..80 {
+        let p = Drifting {
+            builds: Cell::new(0),
+            from,
+        };
+        let claim = Claim::comb("gate/t/drift", "s", &spec).with_env("drift", &p);
+        match prove(&claim, &net, &Limits::default()) {
+            // A change after the last use of the predicate changes nothing that was checked.
+            Ok(_) => assert!(from > 20, "from {from}: a changed predicate passed"),
+            Err(e) => {
+                if e.to_string().contains("changed between two builds") {
+                    assert_eq!(e.code(), Some(Code::Hw10), "{e}");
+                    caught += 1;
+                }
+            }
+        }
+    }
+    assert!(caught > 0);
 }
 
 /// The message of the failure of `run`, with its code.
@@ -99,15 +135,12 @@ fn a_constraint_that_drifts_after_the_proof_cannot_produce_a_pass() {
             );
         }
     }
-    let (code, msg) = fail(11, Mode::False, false);
+    let (code, msg) = fail(3, Mode::False, false);
     assert_eq!(code, Some(Code::Hw06));
     assert!(msg.contains("violates the constraints"), "{msg}");
-    let (code, msg) = fail(18, Mode::False, false);
+    let (code, msg) = fail(19, Mode::False, false);
     assert_eq!(code, Some(Code::Hw08));
     assert!(msg.contains("calibration"), "{msg}");
-    let (code, msg) = fail(12, Mode::False, false);
-    assert_eq!(code, Some(Code::Hw06));
-    assert!(msg.contains("UNSAT"), "{msg}");
 }
 
 #[test]
@@ -127,8 +160,11 @@ fn a_constraint_that_always_holds_is_a_pass_and_the_budget_zero_is_no_verdict() 
     assert!(run(u32::MAX, Mode::False, false).is_ok());
     let net = adder(4);
     let spec = AdderSpec { w: 4, bug: false };
-    let p = Flaky::new(u32::MAX, Mode::False);
-    let claim = Claim::comb("gate/t/flaky", "s", &spec).with_env("flaky", &p);
+    let claim = Claim::comb("gate/t/flaky", "s", &spec).with_env_parts(
+        "flaky",
+        |d, _| d.constant(1, 1),
+        |d, _| d.constant(1, 1),
+    );
     let l = Limits {
         max_conflicts: 0,
         ..Limits::default()

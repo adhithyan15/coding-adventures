@@ -187,21 +187,52 @@ pub fn rung_of(row: &Row) -> Rung {
     }
 }
 
-/// A token: non-empty, at most 256 bytes, printable ASCII without space (so a field can never
-/// contain a separator or a newline).
+/// A domain field: `-`, `full`, or `restricted:<id>[+<id>]`, so 1 to 256 characters of
+/// `[A-Za-z0-9_./:+-]` (no space, no `=` and no `,`, so it can never forge another field).
 pub(crate) fn token(what: &str, s: &str) -> Result<(), Failure> {
-    let ok = !s.is_empty() && s.len() <= 256 && s.bytes().all(|b| b.is_ascii_graphic());
+    let ok = !s.is_empty()
+        && s.len() <= 256
+        && s.bytes().all(|b| {
+            b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b'/' | b':' | b'+' | b'-')
+        });
     if ok {
         Ok(())
     } else {
         Err(Failure::finding(
             Code::Hw10,
             format!(
-                "{what} must be 1 to 256 printable ASCII characters without space (got {} bytes)",
+                "{what} must be 1 to 256 characters of [A-Za-z0-9_./:+-] (got {} bytes)",
                 s.len()
             ),
         ))
     }
+}
+
+/// An identifier (a claim id, a constraint id, a module name): 1 to 256 characters of
+/// `[A-Za-z0-9_./-]`, at least one of them not `-` (a lone `-` is the receipt's "absent"
+/// marker), and none of the words a receipt may never contain (VER18 8.6).
+pub(crate) fn id_token(what: &str, s: &str) -> Result<(), Failure> {
+    let ok = !s.is_empty()
+        && s.len() <= 256
+        && s.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b'/' | b'-'))
+        && s.bytes().any(|b| b != b'-');
+    if !ok {
+        return Err(Failure::finding(
+            Code::Hw10,
+            format!(
+                "{what} must be 1 to 256 characters of [A-Za-z0-9_./-], not only dashes (got {} bytes)",
+                s.len()
+            ),
+        ));
+    }
+    if let Some(w) = crate::labels::forbidden_word_in(s) {
+        return Err(Failure::finding(
+            Code::Hw10,
+            format!("{what} contains the word {w:?}, which a receipt never carries"),
+        ));
+    }
+    Ok(())
 }
 
 fn dash<T: ToString>(v: &Option<T>) -> String {
@@ -211,15 +242,15 @@ fn dash<T: ToString>(v: &Option<T>) -> String {
 impl Row {
     /// The row as one line (no trailing newline), after validating every free-text field.
     pub fn render(&self) -> Result<String, Failure> {
-        token("a claim id", &self.id)?;
-        token("a module name", &self.module)?;
+        id_token("a claim id", &self.id)?;
+        id_token("a module name", &self.module)?;
         for (what, v) in [
             ("an inv id", &self.inv),
             ("a reset id", &self.reset),
             ("an env id", &self.env),
         ] {
             if let Some(v) = v {
-                token(what, v)?;
+                id_token(what, v)?;
             }
         }
         token("a domain", &self.domain)?;
@@ -353,6 +384,26 @@ pub fn gen(chip: &str, limits: &Limits, jobs: &[Job<'_>]) -> Result<Generated, F
             text.push('\n');
         }
         reports.push(report);
+    }
+    // A row under an `Inv` cites an `invariant` row and a `reset` row (VER18 8.2). Slice 1
+    // can establish neither, so a citation must resolve to a row of this very receipt, and
+    // none can: a claim that uses an `Inv` is refused rather than printed at rung `checked`.
+    for report in &reports {
+        for row in &report.rows {
+            for (what, cited) in [("inv", &row.inv), ("reset", &row.reset)] {
+                if let Some(c) = cited {
+                    if !seen.contains(c) {
+                        return Err(Failure::finding(
+                            Code::Hw10,
+                            format!(
+                                "row {} cites {what} {c}, which is not a row of this receipt; slice 1 cannot establish invariants or resets, so a claim that uses an Inv is refused",
+                                row.id
+                            ),
+                        ));
+                    }
+                }
+            }
+        }
     }
     text.push_str("end\n");
     Ok(Generated { text, reports })

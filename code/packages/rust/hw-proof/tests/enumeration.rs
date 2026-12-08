@@ -95,7 +95,7 @@ fn the_domain_is_full_only_without_constraints_and_dropping_a_pattern_changes_it
     let net = adder(2);
     let spec = AdderSpec { w: 2, bug: false };
     let full = prove(
-        &Claim::comb("gate/t/a", "s", &spec),
+        &Claim::comb("gate/t/a", "s", &spec).with_native(adder_native(2)),
         &net,
         &Limits::default(),
     )
@@ -190,7 +190,10 @@ impl Spec for One {
 fn a_design_with_no_input_bits_has_exactly_one_case() {
     let net = constant_design();
     let r = prove(
-        &Claim::comb("gate/t/k", "s", &One),
+        &Claim::comb("gate/t/k", "s", &One).with_native(|_| hw_proof::NativeOut {
+            outputs: vec![1],
+            next: 0,
+        }),
         &net,
         &Limits::default(),
     )

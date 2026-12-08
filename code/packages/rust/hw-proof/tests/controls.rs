@@ -142,7 +142,7 @@ fn a_vacuous_miter_has_unsat_controls_so_it_cannot_pass() {
             .code(),
         Some(Code::Hw06)
     );
-    let e = conj_controls(&claim, &cut, &Limits::default()).unwrap_err();
+    let e = conj_controls(&claim, &net, &cut, &Limits::default()).unwrap_err();
     assert_eq!(e.code(), Some(Code::Hw06));
     assert!(e.to_string().contains("UNSAT"), "{e}");
 }
@@ -152,7 +152,7 @@ fn per_group_controls_kill_every_compared_group() {
     let (net, spec) = setup();
     let claim = Claim::comb("gate/t/adder", "s", &spec);
     let cut = import(&net).unwrap();
-    let c = conj_controls(&claim, &cut, &Limits::default()).unwrap();
+    let c = conj_controls(&claim, &net, &cut, &Limits::default()).unwrap();
     assert_eq!((c.killed, c.total), (2, 2), "sum and cout");
 }
 

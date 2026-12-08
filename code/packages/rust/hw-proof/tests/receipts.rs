@@ -8,35 +8,29 @@ use hw_proof::{check, gen, rung_of, Claim, Code, Failure, Job, Limits, Rung};
 
 struct World {
     adder: hnl_flat::FlatNetlist,
-    counter: hnl_flat::FlatNetlist,
     aspec: AdderSpec,
-    cspec: CounterSpec,
-    inv: NotThree,
+    env: CinZero,
 }
 
 fn world() -> World {
     World {
         adder: adder(4),
-        counter: counter(),
         aspec: AdderSpec { w: 4, bug: false },
-        cspec: CounterSpec,
-        inv: NotThree,
+        env: CinZero,
     }
 }
 
 fn jobs(w: &World) -> Vec<Job<'_>> {
     vec![
         Job {
-            claim: Claim::comb("gate/chip1/adder", "adder spec v1", &w.aspec),
+            claim: Claim::comb("gate/chip1/adder", "adder spec v1", &w.aspec)
+                .with_native(adder_native(w.aspec.w)),
             net: &w.adder,
         },
         Job {
-            claim: Claim::step("gate/chip1/counter", "counter spec v1", &w.cspec).with_inv(
-                "gate/chip1/inv/ptr",
-                "gate/chip1/reset",
-                &w.inv,
-            ),
-            net: &w.counter,
+            claim: Claim::comb("gate/chip1/adder-cin0", "adder spec v1, cin 0", &w.aspec)
+                .with_env("gate/chip1/env/cin0", &w.env),
+            net: &w.adder,
         },
     ]
 }

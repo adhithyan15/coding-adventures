@@ -38,7 +38,7 @@
 use crate::claim::{Claim, Kind};
 use crate::enumerate::{enumerate, EnumResult};
 use crate::error::{Code, Counterexample, Failure};
-use crate::eval::point_eval;
+use crate::eval::{machine_confirms, point_eval};
 use crate::labels::{
     label_sat_collapsed, CollapseReason, LABEL_ENUM_FULL, LABEL_ENUM_RESTRICTED, LABEL_SAT_DRAT,
 };
@@ -92,13 +92,13 @@ fn hw(code: Code, m: impl Into<String>) -> Failure {
 }
 
 /// Refuse a CNF the checker's default `max_vars` would reject: the obligation is too big for
-/// this encoding and there is no point solving it (`HW05`, no verdict).
+/// this encoding and there is no point solving it (`HW04`: a checker limit, VER18 6.5).
 pub(crate) fn check_checker_size(cnf: &Cnf) -> Result<(), Failure> {
     if cnf.num_vars > drat_check::DEFAULT_MAX_VARS {
         return Err(hw(
-            Code::Hw05,
+            Code::Hw04,
             format!(
-                "no verdict: the CNF has {} variables, above the checker's default limit {}; the remedy is a better encoding",
+                "the CNF has {} variables, above the checker's default limit {}, so no proof of it can be checked; the remedy is a better encoding",
                 cnf.num_vars,
                 drat_check::DEFAULT_MAX_VARS
             ),
@@ -111,6 +111,7 @@ pub(crate) fn check_checker_size(cnf: &Cnf) -> Result<(), Failure> {
 /// the concrete side. A model that does not replay is an **internal error**, never a pass.
 pub(crate) fn replayed_counterexample(
     claim: &Claim<'_>,
+    net: &FlatNetlist,
     cut: &CutAig,
     miter: &Miter,
     enc: &Encoded,
@@ -127,6 +128,10 @@ pub(crate) fn replayed_counterexample(
                 .to_string(),
         ),
         Ok(p) => {
+            // The disagreement must also reproduce on the independent cycle model.
+            if let Err(e) = machine_confirms(claim, net, cut, &i, &s, None, &p) {
+                return e;
+            }
             let names = group_names(cut, claim);
             let groups = p
                 .bad
@@ -172,20 +177,45 @@ fn check_nonvacuity(
                 ));
             }
             let (i, s) = miter.decode(&enc, &model);
-            let p = point_eval(claim, cut, &i, &s, None)?;
-            let all: Vec<bool> = i.iter().chain(&s).copied().collect();
-            let edges_hold = [miter.env, miter.inv]
-                .into_iter()
-                .flatten()
-                .all(|e| miter.aig.eval(e, &all));
-            if !p.ok || !edges_hold {
-                return Err(Failure::Internal(
-                    "the non-vacuity model does not satisfy the constraints when replayed".to_string(),
-                ));
-            }
-            Ok(())
+            replay_nonvacuity(claim, cut, miter, &i, &s)
         }
     }
+}
+
+/// The replay of a non-vacuity model (VER18 6.4): both predicates must hold at the decoded
+/// point on the concrete side **and** on the miter's own graph (`Aig::eval`). A model that
+/// satisfies the CNF but not the graph it was encoded from would be an encoder fault.
+fn replay_nonvacuity(
+    claim: &Claim<'_>,
+    cut: &CutAig,
+    miter: &Miter,
+    i: &[bool],
+    s: &[bool],
+) -> Result<(), Failure> {
+    let p = point_eval(claim, cut, i, s, None)?;
+    let all: Vec<bool> = i.iter().chain(s).copied().collect();
+    let edges_hold = [miter.env, miter.inv]
+        .into_iter()
+        .flatten()
+        .all(|e| miter.aig.eval(e, &all));
+    if !p.ok || !edges_hold {
+        return Err(Failure::Internal(
+            "the non-vacuity model does not satisfy the constraints when replayed".to_string(),
+        ));
+    }
+    Ok(())
+}
+
+/// The calibration of the control (VER18 7.4): enumeration over the mutant must find failing
+/// patterns, and the SAT model the control was killed with must be among them.
+fn check_control_calibration(em: &EnumResult) -> Result<(), Failure> {
+    if em.failing == 0 || em.probe_failing != Some(true) {
+        return Err(hw(
+            Code::Hw08,
+            "calibration: the control is SAT with a replayed model, but enumeration does not list that model among the failing patterns",
+        ));
+    }
+    Ok(())
 }
 
 fn pattern_of(i: &[bool], s: &[bool]) -> u64 {
@@ -272,7 +302,9 @@ pub fn prove(claim: &Claim<'_>, net: &FlatNetlist, limits: &Limits) -> Result<Re
     let evidence = match judge(&enc.cnf, &out, limits)? {
         Judged::Holds(ev) => ev,
         Judged::Model(model) => {
-            return Err(replayed_counterexample(claim, &cut, &miter, &enc, &model))
+            return Err(replayed_counterexample(
+                claim, net, &cut, &miter, &enc, &model,
+            ))
         }
     };
     let dimacs = write_dimacs(&enc.cnf);
@@ -308,9 +340,17 @@ pub fn prove(claim: &Claim<'_>, net: &FlatNetlist, limits: &Limits) -> Result<Re
     // The mandatory control: a netlist mutation that must be SAT and replay.
     let candidates = catalogue(net, limits.max_candidates);
     let ctl = crate::control::first_kill(claim, net, &cut, &candidates, limits)?;
-    let conj = crate::control::conj_controls(claim, &cut, limits)?;
+    let conj = crate::control::conj_controls(claim, net, &cut, limits)?;
     if conj.killed != conj.total {
         return Err(hw(Code::Hw06, "a per-group control survived"));
+    }
+    // The controls rebuilt the predicates; they must be the ones the proof used. (Each control
+    // is also compared with the build the controls started from, in `control`.)
+    if Miter::build(claim, &cut, None, limits)?.predicates() != miter.predicates() {
+        return Err(hw(
+            Code::Hw10,
+            "the environment or invariant predicate changed between two builds of the same claim",
+        ));
     }
 
     // Calibration of the control: enumeration must fail on it and contain the SAT model.
@@ -319,12 +359,7 @@ pub fn prove(claim: &Claim<'_>, net: &FlatNetlist, limits: &Limits) -> Result<Re
             let probe = pattern_of(&ctl.i, &ctl.s);
             let em: EnumResult =
                 enumerate(claim, &ctl.mutant, limits.enum_bits, None, Some(probe))?;
-            if em.failing == 0 || em.probe_failing != Some(true) {
-                return Err(hw(
-                    Code::Hw08,
-                    "calibration: the control is SAT with a replayed model, but enumeration does not list that model among the failing patterns",
-                ));
-            }
+            check_control_calibration(&em)?;
             Some(Calibration {
                 cases: r.cases,
                 control_failing: em.failing,
@@ -370,7 +405,12 @@ pub fn prove(claim: &Claim<'_>, net: &FlatNetlist, limits: &Limits) -> Result<Re
         label,
     }];
 
-    if let Some(r) = &enum_original {
+    // A row is emitted for an enumeration only when it supports its own label. The `full`
+    // label says "specification checked against a native function" (VER18 7.5), so a full
+    // row needs the claim's native form; without one the enumeration was only calibration
+    // and the `/miter` row stands alone. A restricted row's label makes no native claim.
+    let emit_enum = claim.has_native() || claim.has_constraints();
+    if let Some(r) = enum_original.as_ref().filter(|_| emit_enum) {
         // `domain: full` only if no constraint removed a pattern (VER18 2.2 condition 2).
         let domain = if claim.has_constraints() {
             let ids: Vec<&str> = [env_id.as_deref(), inv_id.as_deref()]
@@ -452,10 +492,100 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_cnf_above_the_checker_variable_limit_is_no_verdict() {
+    fn a_cnf_above_the_checker_variable_limit_is_hw04() {
         assert!(check_checker_size(&Cnf::new(drat_check::DEFAULT_MAX_VARS)).is_ok());
         let e = check_checker_size(&Cnf::new(drat_check::DEFAULT_MAX_VARS + 1)).unwrap_err();
-        assert_eq!(e.code(), Some(Code::Hw05));
-        assert!(e.to_string().contains("no verdict"));
+        assert_eq!(e.code(), Some(Code::Hw04));
+        assert!(e.to_string().contains("variables"));
+    }
+
+    use crate::claim::{Kind, SpecOut};
+    use crate::domain::BvDomain;
+    use hnl_flat::{Cell, CellKind, InputPort, OutputPort};
+
+    fn and_net() -> FlatNetlist {
+        FlatNetlist {
+            top: "and".into(),
+            inputs: vec![InputPort {
+                name: "a".into(),
+                width: 2,
+            }],
+            outputs: vec![OutputPort {
+                name: "y".into(),
+                bits: vec![4],
+            }],
+            flops: vec![],
+            cells: vec![Cell {
+                kind: CellKind::And2,
+                ins: vec![2, 3],
+            }],
+            symbols: vec![],
+        }
+    }
+
+    /// `y = a0 & a1`, with an environment whose symbolic form is `!a0` and whose concrete form
+    /// is the constant true: the two disagree wherever `a0 = 1`.
+    fn drifting_claim() -> Claim<'static> {
+        Claim::from_parts(
+            Kind::Comb,
+            "gate/t/and",
+            "s",
+            |d, io| {
+                let a0 = d.bit(&io.inputs[0], 0);
+                let a1 = d.bit(&io.inputs[0], 1);
+                SpecOut {
+                    outputs: vec![d.and(&a0, &a1)],
+                    next: None,
+                }
+            },
+            |d, io| {
+                let a0 = d.bit(&io.inputs[0], 0);
+                let a1 = d.bit(&io.inputs[0], 1);
+                SpecOut {
+                    outputs: vec![d.and(&a0, &a1)],
+                    next: None,
+                }
+            },
+        )
+        .with_env_parts(
+            "gate/t/env",
+            |d, io| {
+                let a0 = d.bit(&io.inputs[0], 0);
+                d.not(&a0)
+            },
+            |d, _| d.constant(1, 1),
+        )
+    }
+
+    #[test]
+    fn the_non_vacuity_replay_also_checks_the_miters_own_graph() {
+        // (VER18 6.4) The concrete form holds at a0 = 1; the graph's edge does not. Only the
+        // `Aig::eval` half of the replay can see that, so dropping it would pass this point.
+        let net = and_net();
+        let cut = import(&net).unwrap();
+        let claim = drifting_claim();
+        let miter = Miter::build(&claim, &cut, None, &Limits::ROUTE).unwrap();
+        assert!(replay_nonvacuity(&claim, &cut, &miter, &[false, true], &[]).is_ok());
+        let e = replay_nonvacuity(&claim, &cut, &miter, &[true, true], &[]).unwrap_err();
+        assert!(matches!(e, Failure::Internal(_)), "{e}");
+    }
+
+    #[test]
+    fn the_control_calibration_needs_failing_patterns_that_include_the_model() {
+        // (VER18 7.4) The failing set must contain the SAT model the control was killed with.
+        let ok = |failing, probe_failing| EnumResult {
+            cases: 8,
+            patterns: 8,
+            failing,
+            first_failing: None,
+            probe_failing,
+        };
+        assert!(check_control_calibration(&ok(3, Some(true))).is_ok());
+        for bad in [ok(0, Some(true)), ok(3, Some(false)), ok(3, None)] {
+            assert_eq!(
+                check_control_calibration(&bad).unwrap_err().code(),
+                Some(Code::Hw08)
+            );
+        }
     }
 }

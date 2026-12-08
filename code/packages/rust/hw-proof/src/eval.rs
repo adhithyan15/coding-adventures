@@ -26,6 +26,7 @@ use crate::claim::{Claim, Kind, SpecIo, SpecOut};
 use crate::domain::{BvDomain, Concrete, Lanes};
 use crate::error::{Code, Failure};
 use hnl_aig::CutAig;
+use hnl_flat::{FlatNetlist, Machine};
 
 /// The compared groups of a cut: names and widths, outputs first, then `next-state`.
 pub(crate) fn groups(cut: &CutAig, kind: Kind) -> Vec<(String, usize)> {
@@ -260,6 +261,62 @@ pub(crate) fn point_eval(
     })
 }
 
+/// An independent replay of one point (VER18 7, the cycle model E1): run the netlist on
+/// `hnl_flat::Machine`, which shares no code with `hnl-aig` or the miter, and require that
+/// the disagreement pattern it sees is exactly `expect`'s (the one the AIG evaluator saw).
+///
+/// Enumeration, the counterexample replay and the control replay otherwise all read the
+/// outputs through `CutAig::step64`, the same graph the miter was built on; a bug in the AIG
+/// import would be common to all of them. This check is the second, unrelated witness. Any
+/// mismatch is an **internal error**: two engines that should agree do not.
+pub(crate) fn machine_confirms(
+    claim: &Claim<'_>,
+    net: &FlatNetlist,
+    cut: &CutAig,
+    i: &[bool],
+    s: &[bool],
+    flip: Option<usize>,
+    expect: &PointEval,
+) -> Result<(), Failure> {
+    let internal = |m: String| Failure::Internal(format!("cycle-model replay: {m}"));
+    let map = port_map(cut)?;
+    // The input vector in HNLF port order; the clock bit reads 0 and is ignored by the model.
+    let u: Vec<bool> = map
+        .iter()
+        .flat_map(|row| row.iter().map(|b| b.is_some_and(|k| i[k])))
+        .collect();
+    let mut m = Machine::new(net).map_err(|e| internal(format!("netlist refused: {e}")))?;
+    m.set_state(s).map_err(|e| internal(e.to_string()))?;
+    let outs = m.step(&u).map_err(|e| internal(e.to_string()))?;
+    let next = m.state().to_vec();
+
+    let e = lanes_eval(claim, cut, &broadcast(i), &broadcast(s), flip)?;
+    let mut bad = Vec::with_capacity(e.spec.len());
+    let mut off = 0usize;
+    for (g, lanes) in e.spec.iter().enumerate() {
+        let imp: &[bool] = if g < cut.output_ports.len() {
+            let w = cut.output_ports[g].bits.width();
+            let r = outs
+                .get(off..off + w)
+                .ok_or_else(|| internal("the model returned too few output bits".to_string()))?;
+            off += w;
+            r
+        } else {
+            &next
+        };
+        bad.push(
+            imp.len() != lanes.len() || imp.iter().zip(lanes).any(|(&a, &w)| a != (w & 1 == 1)),
+        );
+    }
+    if bad != expect.bad {
+        return Err(internal(format!(
+            "the cycle model sees disagreement {bad:?} where the AIG evaluator saw {:?}",
+            expect.bad
+        )));
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -302,5 +359,66 @@ mod tests {
         c.i.push(extra);
         let e = port_map(&c).unwrap_err();
         assert!(e.to_string().contains("cover"), "{e}");
+    }
+
+    #[test]
+    fn the_cycle_model_replay_agrees_or_is_an_internal_error() {
+        use crate::claim::{Claim, Kind, SpecOut};
+        let net = FlatNetlist {
+            top: "inv".into(),
+            inputs: vec![InputPort {
+                name: "a".into(),
+                width: 2,
+            }],
+            outputs: vec![OutputPort {
+                name: "y".into(),
+                bits: vec![4],
+            }],
+            flops: vec![],
+            cells: vec![Cell {
+                kind: CellKind::And2,
+                ins: vec![2, 3],
+            }],
+            symbols: vec![],
+        };
+        let c = hnl_aig::import(&net).unwrap();
+        // A specification that is wrong exactly when a0 = 1: y = a1.
+        let claim = Claim::from_parts(
+            Kind::Comb,
+            "gate/t/y",
+            "s",
+            |d, io| SpecOut {
+                outputs: vec![d.bit(&io.inputs[0], 1)],
+                next: None,
+            },
+            |d, io| SpecOut {
+                outputs: vec![d.bit(&io.inputs[0], 1)],
+                next: None,
+            },
+        );
+        for (i, want) in [([true, true], false), ([false, true], true)] {
+            let p = point_eval(&claim, &c, &i, &[], None).unwrap();
+            assert_eq!(p.bad, vec![want]);
+            assert!(machine_confirms(&claim, &net, &c, &i, &[], None, &p).is_ok());
+            // A claim about what the AIG saw that the model does not see is refused.
+            let lie = PointEval {
+                bad: vec![!want],
+                ok: true,
+            };
+            let e = machine_confirms(&claim, &net, &c, &i, &[], None, &lie).unwrap_err();
+            assert!(matches!(e, Failure::Internal(_)), "{e}");
+        }
+        // A netlist the model refuses, and one whose input width is not the cut's.
+        let p = point_eval(&claim, &c, &[true, true], &[], None).unwrap();
+        let mut invalid = net.clone();
+        invalid.cells[0].ins = vec![90, 91];
+        let e = machine_confirms(&claim, &invalid, &c, &[true, true], &[], None, &p).unwrap_err();
+        assert!(e.to_string().contains("netlist refused"), "{e}");
+        let mut wider = net.clone();
+        wider.inputs[0].width = 3;
+        assert!(machine_confirms(&claim, &wider, &c, &[true, true], &[], None, &p).is_err());
+        // A state vector of the wrong length is the model's refusal, surfaced as internal.
+        let p = point_eval(&claim, &c, &[true, true], &[], None).unwrap();
+        assert!(machine_confirms(&claim, &net, &c, &[true, true], &[true], None, &p).is_err());
     }
 }

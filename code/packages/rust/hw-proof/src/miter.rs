@@ -108,7 +108,10 @@ pub(crate) fn cone_reach(aig: &Aig, root: Edge, n_i: usize) -> (bool, bool) {
 }
 
 /// SHA-256 (hex) of the canonical sub-AIG of `root`: every node of its cone in index order,
-/// as `tag, operand edges`, then the root edge itself.
+/// as `tag, operand edges`, then the root edge itself. Nodes are named by their **rank within
+/// the cone**, not by their index in the whole graph, so the same predicate built over a
+/// different netlist (a mutant, say) has the same digest; that is what makes a drift between
+/// two builds of the predicate detectable ([`Miter::predicates`]).
 pub(crate) fn cone_digest(aig: &Aig, root: Edge) -> String {
     let mut seen = vec![false; aig.num_nodes()];
     let mut stack = vec![root.node()];
@@ -122,10 +125,14 @@ pub(crate) fn cone_digest(aig: &Aig, root: Edge) -> String {
             stack.push(b.node());
         }
     }
-    let raw = |e: Edge| ((e.node() as u32) << 1) | u32::from(e.is_complemented());
+    let mut rank = vec![0u32; seen.len()];
+    for (r, n) in (0..seen.len()).filter(|&n| seen[n]).enumerate() {
+        rank[n] = r as u32;
+    }
+    let raw = |e: Edge| (rank[e.node()] << 1) | u32::from(e.is_complemented());
     let mut h = Sha256Hasher::new();
     for n in (0..seen.len()).filter(|&n| seen[n]) {
-        h.update(&(n as u32).to_be_bytes());
+        h.update(&rank[n].to_be_bytes());
         match aig.node(n) {
             Node::False => h.update(&[0]),
             Node::Input(k) => {
@@ -142,6 +149,9 @@ pub(crate) fn cone_digest(aig: &Aig, root: Edge) -> String {
     h.update(&raw(root).to_be_bytes());
     h.hex_digest()
 }
+
+/// The digests of a miter's constraint cones: `(env, inv)`.
+pub(crate) type PredicateDigests = (Option<String>, Option<String>);
 
 impl Miter {
     /// Build the miter of `claim` against `cut`. `flip = Some(g)` negates the specification's
@@ -191,11 +201,28 @@ impl Miter {
         let widths: Vec<usize> = outputs.iter().map(BitVec::width).collect();
         check_out_shape(&widths, next.as_ref().map(BitVec::width), cut, claim.kind)?;
 
+        // Every edge the claim handed back must name a node of *this* graph. A claim that
+        // smuggles in an edge of some other `Aig` would index past the node table when the
+        // XORs or the Tseitin encoder read it; refuse it as a misuse instead.
+        let nodes = sym.aig().num_nodes();
+        let foreign = outputs
+            .iter()
+            .chain(next.iter())
+            .flat_map(|g| g.bits.iter())
+            .chain(env.iter())
+            .chain(inv.iter())
+            .any(|e| e.node() >= nodes);
+        if foreign {
+            return Err(hw10(
+                "the claim returned an edge that is not a node of the miter's graph (an edge of a foreign AIG?)",
+            ));
+        }
+
         // Structural checks of section 5.4: the cones, walked iteratively.
         if let Some(e) = env {
             if cone_reach(sym.aig(), e, n_i).1 {
                 return Err(hw10(
-                    "the environment predicate reads a state bit; a state constraint enters only through a proved invariant",
+                    "the environment predicate reads a state bit; a state constraint enters only through an established invariant",
                 ));
             }
         }
@@ -237,7 +264,13 @@ impl Miter {
                 ),
             ));
         }
-        debug_assert_eq!(aig.num_inputs(), n_i + n_s);
+        if aig.num_inputs() != n_i + n_s {
+            return Err(hw10(format!(
+                "the miter has {} free variables, expected {} primary-input and state bits",
+                aig.num_inputs(),
+                n_i + n_s
+            )));
+        }
         Ok(Miter {
             aig,
             bad,
@@ -246,6 +279,17 @@ impl Miter {
             n_i,
             n_s,
         })
+    }
+
+    /// The digests of the `Env` and `Inv` cones. Two builds of one claim must agree: a
+    /// predicate whose symbolic form changes from build to build (hidden state, a counter)
+    /// would let the receipt's `iface` digest the first build while a control or the
+    /// proof ran on another.
+    pub fn predicates(&self) -> PredicateDigests {
+        (
+            self.env.map(|e| cone_digest(&self.aig, e)),
+            self.inv.map(|e| cone_digest(&self.aig, e)),
+        )
     }
 
     /// Whether the claim has any constraint edge.

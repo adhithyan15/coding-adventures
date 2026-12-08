@@ -26,7 +26,7 @@
 //!
 //! The miter is additionally refused before solving when its CNF has more variables than the
 //! checker's default `max_vars` (2^20): the checker would reject the proof, so the obligation
-//! is "too big" and the remedy is a better encoding (section 11.1), reported as `HW05`.
+//! is "too big" and the remedy is a better encoding (section 11.1), reported as `HW04` (a checker limit, VER18 6.5).
 
 use crate::error::{Code, Failure};
 

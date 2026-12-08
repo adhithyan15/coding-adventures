@@ -47,8 +47,11 @@ use hnl_aig::CutAig;
 /// The result of an enumeration.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct EnumResult {
-    /// Patterns visited: `2^n`.
+    /// Live cases: the patterns on which the constraints hold, which is what a receipt's
+    /// `cases` field reports (equal to `patterns` when the claim has no constraint).
     pub cases: u64,
+    /// Patterns visited: `2^n`.
+    pub patterns: u64,
     /// Patterns (satisfying the constraints) on which impl and spec disagree.
     pub failing: u64,
     /// The first failing pattern, if any.
@@ -109,6 +112,7 @@ pub fn enumerate(
     let words = total.div_ceil(64);
     let map = port_map(cut)?;
     let mut failing = 0u64;
+    let mut live_cases = 0u64;
     let mut first_failing = None;
     let mut probe_failing = probe.map(|_| false);
 
@@ -125,6 +129,7 @@ pub fn enumerate(
         let bad_any = e.bad.iter().fold(0u64, |a, &b| a | b);
         let live = valid & e.ok;
         let fails = bad_any & live;
+        live_cases += u64::from(live.count_ones());
         failing += u64::from(fails.count_ones());
         if first_failing.is_none() && fails != 0 {
             first_failing = Some(base + u64::from(fails.trailing_zeros()));
@@ -139,7 +144,8 @@ pub fn enumerate(
         }
     }
     Ok(EnumResult {
-        cases: total,
+        cases: live_cases,
+        patterns: total,
         failing,
         first_failing,
         probe_failing,

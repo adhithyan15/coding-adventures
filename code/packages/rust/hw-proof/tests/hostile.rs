@@ -446,7 +446,11 @@ fn a_very_deep_chain_is_handled_without_recursion_on_a_small_stack() {
             r.rows.len()
         })
         .unwrap();
-    assert_eq!(h.join().unwrap(), 2);
+    assert_eq!(
+        h.join().unwrap(),
+        1,
+        "no native form, so no full-domain row"
+    );
 }
 
 #[test]

@@ -53,5 +53,6 @@ fn constraints_that_pin_every_input_collapse_by_propagation_only() {
     // Restricted enumeration: one case survives of four, and the domain is not `full`.
     let e = &r.rows[1];
     assert_eq!(e.domain, "restricted:gate/t/env-ones");
-    assert_eq!(e.cases, Some(4));
+    // `cases` is the live count: the one pattern the constraints leave, not 2^n.
+    assert_eq!(e.cases, Some(1));
 }

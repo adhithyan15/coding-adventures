@@ -16,7 +16,7 @@
 //! |---|---|---|
 //! | UNSAT | accepted, `work <= max_check_work` | `Holds` |
 //! | UNSAT | accepted, `work > max_check_work` | `HW05` no verdict |
-//! | UNSAT | the default work limit ran out | `HW05` no verdict |
+//! | UNSAT | the default work limit ran out | `HW04` (VER18 6.5: a checker limit is not a checked proof) |
 //! | UNSAT | rejected (not RUP/RAT, parse error, no empty clause, no proof at all) | `HW04` |
 //! | Unknown (conflict budget) | not run | `HW05` |
 //! | SAT, model satisfies the CNF | not run | `Model` (the caller replays it) |
@@ -183,29 +183,45 @@ pub fn judge(cnf: &Cnf, out: &SolveOut, limits: &Limits) -> Result<Judged, Failu
                     "the solver reported UNSAT without a DRAT proof",
                 ));
             };
-            match check_default(cnf, drat) {
-                CheckResult::Accepted { work } if work <= limits.max_check_work => Ok(Judged::Holds(Evidence {
-                    conflicts: out.conflicts,
-                    check_work: work,
-                    certificate: certificate_id(&write_dimacs(cnf), drat),
-                })),
-                CheckResult::Accepted { work } => Err(Failure::finding(
-                    Code::Hw05,
-                    format!(
-                        "no verdict: the proof was accepted but needed {work} units of checker work, above the budget {}",
-                        limits.max_check_work
-                    ),
-                )),
-                CheckResult::OverLimit => Err(Failure::finding(
-                    Code::Hw05,
-                    "no verdict: the checker's default work limit ran out; the obligation is too big for this encoding",
-                )),
-                CheckResult::Rejected(why) => Err(Failure::finding(
-                    Code::Hw04,
-                    format!("the DRAT proof was rejected under the default limits: {why}"),
-                )),
-            }
+            judge_checked(cnf, out, drat, limits, check_default(cnf, drat))
         }
+    }
+}
+
+/// The checker's answer mapped through the table of VER18 6.5: accepted within `check_work`
+/// is a pass; accepted but over the `check_work` budget is `HW05`; **rejected, or over the
+/// checker's own limit, is `HW04`** (the obligation is not proved and the limit is never
+/// raised).
+pub fn judge_checked(
+    cnf: &Cnf,
+    out: &SolveOut,
+    drat: &str,
+    limits: &Limits,
+    result: CheckResult,
+) -> Result<Judged, Failure> {
+    match result {
+        CheckResult::Accepted { work } if work <= limits.max_check_work => {
+            Ok(Judged::Holds(Evidence {
+                conflicts: out.conflicts,
+                check_work: work,
+                certificate: certificate_id(&write_dimacs(cnf), drat),
+            }))
+        }
+        CheckResult::Accepted { work } => Err(Failure::finding(
+            Code::Hw05,
+            format!(
+                "no verdict: the proof was accepted but needed {work} units of checker work, above the budget {}",
+                limits.max_check_work
+            ),
+        )),
+        CheckResult::OverLimit => Err(Failure::finding(
+            Code::Hw04,
+            "the proof exceeded the checker's default limits, so it is not a checked proof; the obligation is too big for this encoding",
+        )),
+        CheckResult::Rejected(why) => Err(Failure::finding(
+            Code::Hw04,
+            format!("the DRAT proof was rejected under the default limits: {why}"),
+        )),
     }
 }
 
