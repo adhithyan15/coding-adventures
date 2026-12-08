@@ -104,11 +104,7 @@ pub fn from_netlist_with(nl: &Netlist, limits: &Limits) -> Result<FlatNetlist, C
     if let Some(first) = report.errors.first() {
         return Err(ConvertError::from_report(first));
     }
-    let Some(module) = flat.modules.get(&flat.top) else {
-        return Err(ConvertError::Malformed(
-            "the flattened netlist has no top module".to_string(),
-        ));
-    };
+    let module = top_module(&flat)?;
     name_ok(NameKind::Top, &flat.top, limits)?;
 
     // ---- step 2: ports ----------------------------------------------------
@@ -293,6 +289,14 @@ fn from_flatten_error(e: NetlistError) -> ConvertError {
         NetlistError::LimitExceeded(_) => ConvertError::FlattenLimit(e.to_string()),
         other => ConvertError::Flatten(other.to_string()),
     }
+}
+
+/// The one module `flatten` leaves. (Its absence is an internal
+/// inconsistency; reported, not unwrapped.)
+fn top_module(flat: &Netlist) -> Result<&Module, ConvertError> {
+    flat.modules.get(&flat.top).ok_or_else(|| {
+        ConvertError::Malformed("the flattened netlist has no top module".to_string())
+    })
 }
 
 /// Step 7: a name is verbatim or it is an error.
@@ -772,4 +776,164 @@ fn check_clock_and_resets(
         }
     }
     Ok(())
+}
+
+// ---------------------------------------------------------------------------
+// Unit tests of the branches `flatten` and `validate` make unreachable through
+// the public API. The conversion does not trust them (spec 5.1 step 1 says
+// "flatten and validate"; it never says "and therefore nothing below can go
+// wrong"), so each defensive refusal is exercised directly.
+// ---------------------------------------------------------------------------
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gate_netlist_format::{Net, Port};
+
+    fn inst(name: &str, ty: &str, pins: &[(&str, &str, u32)]) -> Instance {
+        let mut i = Instance::new(name, ty);
+        for &(p, n, b) in pins {
+            i = i.connect(p, NetSlice::single(n, b));
+        }
+        i
+    }
+
+    fn module_with_nets(names: &[&str]) -> Module {
+        let mut m = Module::new("m");
+        m.ports = vec![Port::new("a", Direction::Input, 2)];
+        m.nets = names.iter().map(|n| Net::new(*n, 1)).collect();
+        m
+    }
+
+    #[test]
+    fn a_missing_top_module_is_reported_not_unwrapped() {
+        let nl = Netlist::new("nowhere");
+        assert!(matches!(top_module(&nl), Err(ConvertError::Malformed(_))));
+    }
+
+    #[test]
+    fn a_slice_must_be_exactly_one_in_range_bit_of_a_declared_net() {
+        let m = module_with_nets(&["n"]);
+        let space = Space::new(&m).unwrap();
+        assert_eq!(space.node(&NetSlice::single("a", 1)), Some(1));
+        assert_eq!(space.node(&NetSlice::single("n", 0)), Some(2));
+        // out of range, unknown net, two bits, no bits
+        assert_eq!(space.node(&NetSlice::single("a", 2)), None);
+        assert_eq!(space.node(&NetSlice::single("zzz", 0)), None);
+        let two = NetSlice {
+            net: "a".into(),
+            bits: vec![0, 1],
+        };
+        assert_eq!(space.node(&two), None);
+        let none = NetSlice {
+            net: "a".into(),
+            bits: vec![],
+        };
+        assert_eq!(space.node(&none), None);
+        // ... and `pin_node` turns that into Malformed, not a panic
+        let i = inst("g", "NOT", &[("A", "a", 7)]);
+        assert!(matches!(
+            pin_node(&space, &i, "A"),
+            Err(ConvertError::Malformed(_))
+        ));
+        assert_eq!(pin_node(&space, &i, "Y").unwrap(), None);
+    }
+
+    #[test]
+    fn a_net_that_shadows_an_earlier_declaration_is_ignored_like_the_validator_does() {
+        // Port `a` (2 bits), then nets `a` (1 bit, shadowed) and `n`.
+        let m = module_with_nets(&["a", "n"]);
+        let space = Space::new(&m).unwrap();
+        assert_eq!(space.total, 3);
+        assert_eq!(space.base("a"), 0);
+        assert_eq!(space.base("n"), 2);
+        assert_eq!(space.base("undeclared"), 0);
+    }
+
+    #[test]
+    fn a_second_driver_is_refused_even_though_validate_refuses_it_first() {
+        let i = inst("g", "NOT", &[]);
+        let mut drv = vec![None; 2];
+        drive(&mut drv, 1, Rd::Id(5), &i).unwrap();
+        assert!(matches!(
+            drive(&mut drv, 1, Rd::Cell(0), &i),
+            Err(ConvertError::MultipleDrivers(m)) if m.contains("`g`")
+        ));
+        assert_eq!(drv[1], Some(Rd::Id(5)), "the first driver stays");
+    }
+
+    #[test]
+    fn a_read_of_an_undriven_or_unconnected_pin_is_refused() {
+        let m = module_with_nets(&["n"]);
+        let space = Space::new(&m).unwrap();
+        let drv = vec![None; space.total];
+        let pins = Pins {
+            space: &space,
+            drv: &drv,
+        };
+        let reads_n = inst("g", "NOT", &[("A", "n", 0)]);
+        assert!(matches!(
+            pins.rd(&reads_n, "A"),
+            Err(ConvertError::UndrivenRead(_))
+        ));
+        // pin not connected at all
+        assert!(matches!(
+            pins.rd(&reads_n, "B"),
+            Err(ConvertError::Malformed(_))
+        ));
+    }
+
+    #[test]
+    fn an_instance_of_an_unknown_type_is_refused_by_classify() {
+        let mut m = Module::new("m");
+        m.instances = vec![inst("x", "FROBNICATE", &[])];
+        assert!(matches!(
+            classify(&m, &Limits::CEILING),
+            Err(ConvertError::UnsupportedCell { cell_type, .. }) if cell_type == "FROBNICATE"
+        ));
+        m.instances = vec![inst("x", "DLATCH", &[])];
+        assert!(matches!(
+            classify(&m, &Limits::CEILING),
+            Err(ConvertError::Latch { .. })
+        ));
+    }
+
+    #[test]
+    fn kahn_finds_a_cycle_on_its_own_and_names_the_smallest_stuck_cell() {
+        // b reads c, c reads b: a cycle. a reads an input and is fine.
+        let (a, b, c) = (
+            inst("a", "NOT", &[]),
+            inst("b", "BUF", &[]),
+            inst("c", "BUF", &[]),
+        );
+        fn cell(i: &Instance, rd: Rd) -> PCell<'_> {
+            PCell {
+                inst: i,
+                kind: CellKind::Buf,
+                ins: [rd, Rd::Id(0), Rd::Id(0), Rd::Id(0)],
+            }
+        }
+        let pcells = vec![
+            cell(&a, Rd::Id(2)),
+            cell(&b, Rd::Cell(2)),
+            cell(&c, Rd::Cell(1)),
+        ];
+        let by_rank = vec![0u32, 1, 2];
+        match kahn(&pcells, &by_rank) {
+            Err(ConvertError::CombinationalLoop(m)) => assert!(m.contains("`b`"), "{m}"),
+            other => panic!("{other:?}"),
+        }
+        // without the back edge it is a chain and gets an order
+        let pcells = vec![
+            cell(&a, Rd::Id(2)),
+            cell(&b, Rd::Cell(0)),
+            cell(&c, Rd::Cell(1)),
+        ];
+        assert_eq!(kahn(&pcells, &by_rank).unwrap(), vec![0, 1, 2]);
+    }
+
+    #[test]
+    fn the_inverse_permutation_inverts() {
+        assert_eq!(by_pos(&[2, 0, 1]), vec![1, 2, 0]);
+    }
 }
