@@ -1003,6 +1003,20 @@ fn check_job_list(chip: &str, limits: &Limits, jobs: &[Job<'_>]) -> Result<(), F
         if claims.insert(&job.claim.id, k).is_some() {
             return Err(hw10(format!("duplicate claim id {}", echo(&job.claim.id))));
         }
+        // Bound the work of this check itself before it allocates: `planned_row_ids` builds
+        // two strings per conjunct, so an over-long conjunct list is refused here, with the
+        // same limit (and the same code, HW01) that `check_claim` applies when the claim runs.
+        let n = job.claim.invs.len().max(job.claim.conj_names.len());
+        if n > limits.max_conjuncts {
+            return Err(Failure::finding(
+                Code::Hw01,
+                format!(
+                    "claim {}: {n} conjuncts, over the limit {}",
+                    echo(&job.claim.id),
+                    limits.max_conjuncts
+                ),
+            ));
+        }
         for id in planned_row_ids(&job.claim) {
             // Two conjuncts of ONE claim with the same name are that claim's own fault and
             // are refused when it is proved; only a collision between two jobs is a list error.

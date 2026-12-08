@@ -593,3 +593,48 @@ fn rungs_do_linear_work_on_rows_with_enormous_cites_lists() {
     assert_eq!(rr[n..], rungs(&g.rows)[..]);
     assert!(took.as_secs() < 5, "{took:?}");
 }
+
+/// The job-list check bounds its own work: it plans two row ids per conjunct, so an invariant
+/// with more conjuncts than `max_conjuncts` is refused (HW01) by `gen` and `closure` before any
+/// row id is built or any claim is proved, with the limit `check_claim` applies later.
+#[test]
+fn a_job_list_whose_invariant_has_too_many_conjuncts_is_refused_before_planning() {
+    let f = fixture();
+    let tight = Limits {
+        max_conjuncts: 2,
+        ..Limits::default()
+    };
+    let three = Job {
+        claim: Claim::invariant(INV, "inv spec", &f.rst)
+            .with_conjunct("a", &f.not_three)
+            .with_conjunct("b", &f.not_three)
+            .with_conjunct("c", &f.not_three)
+            .into(),
+        net: &f.net,
+    };
+    let e = hw_proof::gen("c", &tight, &[three]).unwrap_err();
+    assert_eq!(e.code(), Some(Code::Hw01), "{e}");
+    assert!(
+        e.to_string().contains("3 conjuncts, over the limit 2"),
+        "{e}"
+    );
+    let three = Job {
+        claim: Claim::invariant(INV, "inv spec", &f.rst)
+            .with_conjunct("a", &f.not_three)
+            .with_conjunct("b", &f.not_three)
+            .with_conjunct("c", &f.not_three)
+            .into(),
+        net: &f.net,
+    };
+    let e = closure("c", &tight, &[three]).unwrap_err();
+    assert_eq!(e.code(), Some(Code::Hw01), "{e}");
+    // At the limit the list is accepted and the claim is proved as usual.
+    let two = Job {
+        claim: Claim::invariant(INV, "inv spec", &f.rst)
+            .with_conjunct("a", &f.not_three)
+            .with_conjunct("b", &f.not_three)
+            .into(),
+        net: &f.net,
+    };
+    assert!(closure("c", &tight, &[two]).is_ok());
+}
