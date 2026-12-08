@@ -1223,7 +1223,9 @@ fn check_claim(claim: &Claim<'_>, cut: &CutAig, limits: &Limits) -> Result<(), F
     Ok(())
 }
 
-/// The row id of an invariant obligation.
+/// The row id of an obligation: the claim id for `reset` and `bmc`; for conjunct `j` of an
+/// invariant, `<id>/<name>/base` and `<id>/<name>/step` (`<id>/base` and `<id>/step` for the
+/// single unnamed predicate).
 fn row_id(claim: &Claim<'_>, obl: Obl) -> String {
     match obl {
         Obl::Reset | Obl::Bmc => claim.id.clone(),
@@ -1239,6 +1241,13 @@ fn row_id(claim: &Claim<'_>, obl: Obl) -> String {
             }
         }
     }
+}
+
+/// The two row ids of conjunct `j` of an invariant claim, for the job-list check of `gen`
+/// (it must know every row id before anything is proved, from the same function that names
+/// the rows).
+pub(crate) fn invariant_row_ids(claim: &Claim<'_>, j: usize) -> [String; 2] {
+    [row_id(claim, Obl::Base(j)), row_id(claim, Obl::Step(j))]
 }
 
 /// The `spec` digest of a transition claim: the source text, and for `reset` the intended

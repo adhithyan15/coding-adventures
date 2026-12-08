@@ -905,13 +905,40 @@ fn structural(
     Ok(ids)
 }
 
-/// The validated, ordered run of every job. `strict` stops at the first job that fails.
-fn run_jobs(
-    chip: &str,
-    limits: &Limits,
-    jobs: &[Job<'_>],
-    strict: bool,
-) -> Result<Vec<Result<Report, Failure>>, Failure> {
+/// Every row id the claim may emit, known **before anything is proved** (it depends on the
+/// claim's shape only):
+///
+/// ```text
+///   comb-equiv, step-equiv   <id>/miter, <id>/exhaustive   (the second only when enumerable)
+///   reset, bmc               <id>
+///   invariant                <id>[/<conjunct>]/base, <id>[/<conjunct>]/step   per conjunct
+/// ```
+///
+/// It is a superset of what a run emits (a block too big to enumerate has no `/exhaustive`
+/// row), on purpose: whether two claims collide must not depend on `enum_bits` or on which
+/// of them passes.
+pub(crate) fn planned_row_ids(claim: &Claim<'_>) -> Vec<String> {
+    match claim.kind {
+        Kind::Comb | Kind::Step => vec![
+            format!("{}/miter", claim.id),
+            format!("{}/exhaustive", claim.id),
+        ],
+        Kind::Reset | Kind::ResetSecondForm | Kind::Bmc => vec![claim.id.clone()],
+        Kind::Invariant => (0..claim.conj_names.len())
+            .flat_map(|j| crate::induct::invariant_row_ids(claim, j))
+            .collect(),
+    }
+}
+
+/// **The shape of the job list**, checked before any job runs (VER18 8.8). An error here is an
+/// error of the whole list: nothing is proved, nothing is emitted, and [`closure`] returns
+/// `Err` rather than a refusal for one of the jobs.
+///
+/// Why duplicates are a list error and not a refusal of the later job: "which of two claims
+/// keeps the id" would depend on the job order, and a claim that cites the one that lost
+/// would be resolved against a job whose rows are not in the receipt. With unique claim ids
+/// and disjoint row ids, a job and its rows name each other without ambiguity.
+fn check_job_list(chip: &str, limits: &Limits, jobs: &[Job<'_>]) -> Result<(), Failure> {
     check_chip(chip)?;
     if jobs.is_empty() {
         return Err(hw10(
@@ -920,6 +947,10 @@ fn run_jobs(
     }
     limits.validate()?;
     let prefix = format!("gate/{chip}/");
+    // Claim ids and planned row ids, each mapped to the job that owns it. A `BTreeMap`: the
+    // order of iteration never reaches the output, and no hash is involved (3.7).
+    let mut claims: std::collections::BTreeMap<&str, usize> = std::collections::BTreeMap::new();
+    let mut rows: std::collections::BTreeMap<String, usize> = std::collections::BTreeMap::new();
     for (k, job) in jobs.iter().enumerate() {
         if !job.claim.id.starts_with(&prefix) || job.claim.id.len() == prefix.len() {
             return Err(hw10(format!(
@@ -928,132 +959,359 @@ fn run_jobs(
             )));
         }
         // A citation is resolved by claim id, so ids are unique.
-        if jobs[..k].iter().any(|j| j.claim.id == job.claim.id) {
+        if claims.insert(&job.claim.id, k).is_some() {
             return Err(hw10(format!("duplicate claim id {}", echo(&job.claim.id))));
         }
+        for id in planned_row_ids(&job.claim) {
+            // Two conjuncts of ONE claim with the same name are that claim's own fault and
+            // are refused when it is proved; only a collision between two jobs is a list error.
+            if rows.get(&id).is_some_and(|&other| other != k) {
+                return Err(hw10(format!(
+                    "duplicate row id {}: two claims of the job list would emit it (a claim named like a row of another claim?)",
+                    echo(&id)
+                )));
+            }
+            rows.insert(id, k);
+        }
     }
+    Ok(())
+}
+
+/// The validated, ordered run of every job. `strict` stops at the first job that fails.
+///
+/// The result always has **one entry per job**. In a strict run the jobs after the first
+/// failure are not proved; each carries a refusal that says so, and [`gen`] reports the
+/// failure that stopped the run, never one of these.
+fn run_jobs(
+    chip: &str,
+    limits: &Limits,
+    jobs: &[Job<'_>],
+    strict: bool,
+) -> Result<Vec<Result<Report, Failure>>, Failure> {
+    check_job_list(chip, limits, jobs)?;
     let mut results: Vec<Result<Report, Failure>> = Vec::with_capacity(jobs.len());
+    let mut stopped = false;
     for k in 0..jobs.len() {
+        if stopped {
+            results.push(Err(hw10(
+                "the claim was not run: an earlier claim of the job list failed",
+            )));
+            continue;
+        }
         let r = match pre_check(jobs, k) {
             Err(e) => Err(e),
             Ok(_) => prove(&jobs[k].claim, jobs[k].net, limits),
         };
-        let failed = r.is_err();
+        stopped = strict && r.is_err();
         results.push(r);
-        if failed && strict {
-            break;
-        }
     }
     Ok(results)
 }
 
-/// Run every job and resolve the citations (VER18 8.8). A job emits rows only if it passed
-/// every gate **and** every claim it cites passed in this run and carries the same `inv` and
-/// `rst` digests; otherwise it emits none and its [`Refusal`] says why. Unlike [`gen`], a
-/// failing job does not stop the run: the manifest emitter needs to know which claims are
-/// absent. Errors in the job list itself (an empty list, a bad chip, a duplicate id, a limit
-/// above its ceiling) are `Err`.
-pub fn closure(chip: &str, limits: &Limits, jobs: &[Job<'_>]) -> Result<Closure, Failure> {
-    let results = run_jobs(chip, limits, jobs, false)?;
-    let mut emitted: Vec<Row> = Vec::new();
-    let mut refused = Vec::new();
-    let mut reports: Vec<Option<Report>> = Vec::with_capacity(jobs.len());
-    for (k, r) in results.iter().enumerate() {
-        reports.push(r.as_ref().ok().cloned());
-        let claim = jobs[k].claim.id.clone();
-        let own = match r {
-            Ok(rep) => rep,
-            Err(e) => {
-                refused.push(Refusal {
-                    claim,
-                    failure: e.clone(),
-                });
+// ------------------------------------------------- the citation closure (8.8) --
+//
+// One function, [`resolve`], decides which jobs emit rows. `gen`, `check` and `closure` all
+// go through it (by way of [`resolve_jobs`]), so they cannot disagree about the closure.
+//
+// ```text
+//   the contract (VER18 8.8):   a job emits rows  <=>  it passed its own gates
+//                                                  AND every job it cites EMITTED its rows
+//                                                  AND the cited rows are structurally equal
+//
+//   the computation: a LEAST fixed point over the job list
+//
+//       emitted := {}
+//       repeat
+//           for each undecided job k:
+//               own failure                        -> refused(k)
+//               cites a refused job                -> refused(k)      (transitive)
+//               every cited job is in `emitted`    -> emitted += k    (after the structural check)
+//               otherwise                          -> still undecided
+//       until nothing changes
+//       every job still undecided                  -> refused         (a citation cycle)
+// ```
+//
+// Two things make the contract hold **by construction** rather than by a list of cases:
+//
+// * The question asked about a cited job is "is it in the emitted set?", and the emitted
+//   set is the only thing rows are ever taken from. A new way for a job to be refused (now:
+//   its own failure, a citation that does not hold, a row that cannot be rendered, a row id
+//   it did not plan; later: anything) removes it from that set, and every job that rests on
+//   it follows without a line of code naming the reason.
+// * The fixed point is the *least* one: a job enters only after the jobs it cites. A cycle
+//   of citations has no first member, so none of its jobs ever enters. (A greatest fixed
+//   point, "start with everything and strike what fails", would keep a cycle in which every
+//   job vouches for the next.)
+//
+// Jobs are identified by their **position** in the job list, never by an id string: a row id
+// that happens to equal another job's cannot stand in for it.
+
+/// One job as the resolver sees it.
+struct Entry<'r> {
+    /// The claim id, for messages.
+    id: &'r str,
+    /// Every row id the job may emit ([`planned_row_ids`]).
+    planned: Vec<String>,
+    /// What the job's own gates said: its rows, or its failure.
+    own: Result<&'r [Row], Failure>,
+    /// The positions of the cited `invariant` and `reset` jobs, for a job that cites.
+    cites: Option<(usize, usize)>,
+}
+
+/// The rows a job emits: `cites` filled, every row rendered.
+#[derive(Clone, Debug)]
+struct Emitted {
+    rows: Vec<Row>,
+    /// `rows[k].render()`, so nothing is emitted that cannot be printed.
+    lines: Vec<String>,
+}
+
+/// The last step before a job enters the emitted set: fill `cites`, and check that every row
+/// is one the job planned, is not repeated, and renders. A row that fails any of these was
+/// built by a bug or by hand; the job is refused, and so is everything that cites it.
+fn finish(e: &Entry<'_>, rows: &[Row], cites: &[String]) -> Result<Emitted, Failure> {
+    let mut out = Emitted {
+        rows: Vec::with_capacity(rows.len()),
+        lines: Vec::with_capacity(rows.len()),
+    };
+    for r in rows {
+        let repeated = out.rows.iter().any(|x| x.id == r.id);
+        if repeated || !e.planned.contains(&r.id) {
+            return Err(Failure::Internal(format!(
+                "the claim {} produced a row id it did not plan, or the same row id twice",
+                echo(e.id)
+            )));
+        }
+        let mut row = r.clone();
+        row.cites = cites.to_vec();
+        out.lines.push(row.render()?);
+        out.rows.push(row);
+    }
+    Ok(out)
+}
+
+/// Why job `k` is refused when the job `j` it cites is not emitted.
+fn cited_refusal(entries: &[Entry<'_>], j: usize, why: &Failure) -> Failure {
+    let code = why.code().map_or("internal error", Code::as_str);
+    let id = entries.get(j).map_or("", |e| e.id);
+    // The cited job's own gates failed, or it passed them and was refused by the closure.
+    if entries.get(j).is_some_and(|e| e.own.is_err()) {
+        hw10(format!(
+            "the cited claim {} did not pass ({code}), so nothing that rests on it is emitted",
+            echo(id)
+        ))
+    } else {
+        hw10(format!(
+            "the cited claim {} was not emitted in this run ({code}), so nothing that rests on it is emitted",
+            echo(id)
+        ))
+    }
+}
+
+/// **The citation closure**: which jobs emit rows (see the comment above). Index `k` of the
+/// result is job `k`'s rows, or why it emits none. `Err` is an internal error: the emitted
+/// set failed its own audit.
+fn resolve(entries: &[Entry<'_>]) -> Result<Vec<Result<Emitted, Failure>>, Failure> {
+    let n = entries.len();
+    let mut state: Vec<Option<Result<Emitted, Failure>>> = vec![None; n];
+    // At most one round per job decides nothing new, so the loop ends within `n + 1` rounds.
+    loop {
+        let mut changed = false;
+        for k in 0..n {
+            if state[k].is_some() {
                 continue;
             }
-        };
-        match resolve(jobs, &results, k, own) {
-            Ok(rows) => {
-                // A row id is unique in a receipt (a bmc claim named like another claim's
-                // row would otherwise print the same id twice).
-                if let Some(dup) = rows.iter().find(|r| emitted.iter().any(|e| e.id == r.id)) {
-                    refused.push(Refusal {
-                        claim,
-                        failure: hw10(format!("duplicate row id {}", echo(&dup.id))),
-                    });
-                } else {
-                    emitted.extend(rows);
+            let e = &entries[k];
+            let decided: Option<Result<Emitted, Failure>> = match (&e.own, e.cites) {
+                (Err(f), _) => Some(Err(f.clone())),
+                (Ok(rows), None) => Some(finish(e, rows, &[])),
+                (Ok(rows), Some((a, b))) => {
+                    // A position outside the list names no job: it is never emitted.
+                    let look = |j: usize| state.get(j).and_then(|s| s.as_ref());
+                    match (look(a), look(b)) {
+                        (Some(Err(f)), _) => Some(Err(cited_refusal(entries, a, f))),
+                        (_, Some(Err(f))) => Some(Err(cited_refusal(entries, b, f))),
+                        (Some(Ok(inv)), Some(Ok(reset))) => Some(
+                            structural(rows, &inv.rows, &reset.rows)
+                                .and_then(|ids| finish(e, rows, &ids)),
+                        ),
+                        // A cited job is not decided yet (or does not exist): wait.
+                        _ => None,
+                    }
                 }
+            };
+            if decided.is_some() {
+                state[k] = decided;
+                changed = true;
             }
-            Err(e) => refused.push(Refusal { claim, failure: e }),
+        }
+        if !changed {
+            break;
+        }
+    }
+    let resolved: Vec<Result<Emitted, Failure>> = state
+        .into_iter()
+        .map(|s| {
+            s.unwrap_or_else(|| {
+                Err(hw10(
+                    "the claim's citations never resolve: it cites itself, a claim that is not in the job list, or a cycle of claims that each rest on the next; nothing in such a chain is established, so none of it is emitted",
+                ))
+            })
+        })
+        .collect();
+    let emitted: Vec<&Row> = resolved
+        .iter()
+        .filter_map(|r| r.as_ref().ok())
+        .flat_map(|e| e.rows.iter())
+        .collect();
+    audit(&emitted)?;
+    Ok(resolved)
+}
+
+/// **The invariant of the emitted set**, checked on the rows themselves after the closure has
+/// been computed (a second, independent reading: it knows nothing of jobs):
+///
+/// 1. no row id appears twice;
+/// 2. a row states an `inv` or a `reset` exactly when it cites rows;
+/// 3. every cited id is another row **of the emitted set**, of kind `reset` or `invariant`
+///    (at least one of each);
+/// 4. the cited rows are about the same module and carry the same `inv`, `rst` and `env`
+///    interface parts ([`structural`]).
+///
+/// The resolver guarantees all four, so a violation is an internal error, never a refusal:
+/// the whole run fails rather than print a receipt whose citations do not close.
+fn audit(emitted: &[&Row]) -> Result<(), Failure> {
+    let internal = |m: &str| Failure::Internal(format!("citation closure audit: {m}"));
+    let mut index: std::collections::BTreeMap<&str, usize> = std::collections::BTreeMap::new();
+    for (k, row) in emitted.iter().enumerate() {
+        if index.insert(row.id.as_str(), k).is_some() {
+            return Err(internal("a row id is emitted twice"));
+        }
+    }
+    for (k, row) in emitted.iter().enumerate() {
+        let citing = row.inv.is_some() || row.reset.is_some();
+        if citing != !row.cites.is_empty() {
+            return Err(internal(
+                "a row cites rows without stating an inv and a reset, or the reverse",
+            ));
+        }
+        if !citing {
+            continue;
+        }
+        let (mut inv_rows, mut reset_rows): (Vec<Row>, Vec<Row>) = (Vec::new(), Vec::new());
+        for c in &row.cites {
+            let cited = match index.get(c.as_str()) {
+                Some(&j) if j != k => emitted[j],
+                _ => return Err(internal("a cited row is not in the emitted set")),
+            };
+            match cited.kind {
+                Some(RowKind::InvariantBase | RowKind::InvariantStep) => {
+                    inv_rows.push(cited.clone());
+                }
+                Some(RowKind::Reset) => reset_rows.push(cited.clone()),
+                _ => return Err(internal("a cited row is not a reset or an invariant row")),
+            }
+        }
+        match structural(std::slice::from_ref(*row), &inv_rows, &reset_rows) {
+            Ok(ids) if ids == row.cites => {}
+            _ => {
+                return Err(internal(
+                    "a citing row and the rows it cites do not agree on module, inv, rst or env",
+                ))
+            }
+        }
+    }
+    Ok(())
+}
+
+/// [`resolve`] over a job list and the results of [`run_jobs`]: the one path from "what each
+/// job's gates said" to "what is emitted", shared by [`gen`], [`check`] and [`closure`].
+fn resolve_jobs(
+    jobs: &[Job<'_>],
+    results: &[Result<Report, Failure>],
+) -> Result<Vec<Result<Emitted, Failure>>, Failure> {
+    let entries: Vec<Entry<'_>> = jobs
+        .iter()
+        .zip(results)
+        .enumerate()
+        .map(|(k, (job, result))| {
+            // A job with a static citation error never ran (`run_jobs` recorded the error as
+            // its result). The citation is read again here, from the claim, so that a result
+            // can never be resolved against a citation that was not checked.
+            let (own, cites) = match result {
+                Err(e) => (Err(e.clone()), None),
+                Ok(rep) => match pre_check(jobs, k) {
+                    Ok(c) => (Ok(&rep.rows[..]), c),
+                    Err(e) => (Err(e), None),
+                },
+            };
+            Entry {
+                id: &job.claim.id,
+                planned: planned_row_ids(&job.claim),
+                own,
+                cites,
+            }
+        })
+        .collect();
+    resolve(&entries)
+}
+
+/// Run every job and resolve the citations (VER18 8.8). **A job emits rows only if it passed
+/// every gate and every claim it cites was itself emitted in this run** with the same module
+/// and the same `inv`, `rst` and `env` digests; otherwise it emits none and its [`Refusal`]
+/// says why. A refusal is transitive: whatever the reason a cited claim emitted nothing, no
+/// claim that rests on it is emitted (see `resolve`). Unlike [`gen`], a failing job does not
+/// stop the run: the manifest emitter needs to know which claims are absent.
+///
+/// Errors in the **job list itself** are `Err` and nothing is run: an empty list, a bad chip
+/// name, a claim id outside `gate/<chip>/`, a duplicate claim id, two claims that could emit
+/// the same row id, a limit above its ceiling.
+pub fn closure(chip: &str, limits: &Limits, jobs: &[Job<'_>]) -> Result<Closure, Failure> {
+    let results = run_jobs(chip, limits, jobs, false)?;
+    let resolved = resolve_jobs(jobs, &results)?;
+    let mut emitted: Vec<Row> = Vec::new();
+    let mut refused = Vec::new();
+    for (job, r) in jobs.iter().zip(resolved) {
+        match r {
+            Ok(e) => emitted.extend(e.rows),
+            Err(failure) => refused.push(Refusal {
+                claim: job.claim.id.clone(),
+                failure,
+            }),
         }
     }
     Ok(Closure {
         emitted,
         refused,
-        reports,
+        reports: results.into_iter().map(Result::ok).collect(),
     })
-}
-
-/// The rows of job `k` with their `cites` filled, or why the citation does not hold.
-fn resolve(
-    jobs: &[Job<'_>],
-    results: &[Result<Report, Failure>],
-    k: usize,
-    own: &Report,
-) -> Result<Vec<Row>, Failure> {
-    let Some((a, b)) = pre_check(jobs, k)? else {
-        return Ok(own.rows.clone());
-    };
-    let cited = |j: usize| -> Result<&Report, Failure> {
-        results[j].as_ref().map_err(|e| {
-            hw10(format!(
-                "the cited claim {} did not pass ({}), so nothing that rests on it is emitted",
-                echo(&jobs[j].claim.id),
-                e.code().map_or("internal error", Code::as_str)
-            ))
-        })
-    };
-    let (inv, reset) = (cited(a)?, cited(b)?);
-    let ids = structural(&own.rows, &inv.rows, &reset.rows)?;
-    let mut rows = own.rows.clone();
-    for r in &mut rows {
-        r.cites = ids.clone();
-    }
-    Ok(rows)
 }
 
 /// Run every job and render the receipt. Fails on the first job that does not pass every gate
 /// (or whose citation cannot be established): there is no partial receipt. For a run that
-/// reports which jobs were refused, see [`closure`].
+/// reports which jobs were refused, see [`closure`]; both decide what is emitted with the same
+/// function (`resolve`).
 pub fn gen(chip: &str, limits: &Limits, jobs: &[Job<'_>]) -> Result<Generated, Failure> {
     let results = run_jobs(chip, limits, jobs, true)?;
-    let mut text = header(chip, limits);
-    let mut reports = Vec::with_capacity(jobs.len());
-    let mut all_rows: Vec<Row> = Vec::new();
-    let mut seen: Vec<String> = Vec::new();
-    // A strict run stops at its first failure, so `results` may be shorter than `jobs`; a
-    // failure takes precedence over every citation question (and over the cited job that
-    // never ran).
+    // A job's own failure takes precedence over every citation question. A strict run stops
+    // at the first one, so it is the only real failure in `results`.
     if let Some(Err(e)) = results.iter().find(|r| r.is_err()) {
         return Err(e.clone());
     }
-    for k in 0..jobs.len() {
-        let Some(Ok(own)) = results.get(k) else {
-            return Err(Failure::Internal("a job produced no result".to_string()));
-        };
-        let rows = resolve(jobs, &results, k, own)?;
-        for row in &rows {
-            if seen.contains(&row.id) {
-                return Err(hw10(format!("duplicate row id {}", echo(&row.id))));
-            }
-            seen.push(row.id.clone());
-            text.push_str(&row.render()?);
+    let resolved = resolve_jobs(jobs, &results)?;
+    let mut text = header(chip, limits);
+    let mut reports: Vec<Report> = Vec::with_capacity(jobs.len());
+    let mut all_rows: Vec<Row> = Vec::new();
+    // Every result is `Ok` here, so flattening keeps one report per job, in job order.
+    for (mut report, r) in results.into_iter().flatten().zip(resolved) {
+        let e = r?;
+        for line in &e.lines {
+            text.push_str(line);
             text.push('\n');
         }
-        let mut report = own.clone();
-        report.rows = rows.clone();
+        report.rows = e.rows.clone();
         reports.push(report);
-        all_rows.extend(rows);
+        all_rows.extend(e.rows);
     }
     text.push_str("end\n");
     Ok(Generated {
@@ -1235,5 +1493,428 @@ mod tests {
         for bad in ["K=", "K=0", "K=0001", "K=x", "J=1", "K=1234", ""] {
             assert!(iface_grammar(bad).is_err(), "{bad:?} must not be an iface");
         }
+    }
+
+    // ------------------------------------------------ the closure, by construction --
+    //
+    // The resolver is tested on hand-built entries: the public constructors cannot make a
+    // claim that cites a claim that cites (the cited kinds cite nothing in this slice), and
+    // the contract has to hold for the shapes a later slice will be able to make.
+
+    const HEX_A: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    const HEX_B: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+    const HEX_C: &str = "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc";
+
+    /// A row of `kind` that renders: the fields `prove` would give it.
+    fn good(id: &str, kind: RowKind) -> Row {
+        let induction = matches!(kind, RowKind::InvariantBase | RowKind::InvariantStep);
+        let citing = kind == RowKind::StepEquiv;
+        let iface = match kind {
+            RowKind::Reset => format!("K=1,rst={HEX_B}"),
+            _ => format!("K=1,inv={HEX_A},rst={HEX_B}"),
+        };
+        Row {
+            id: id.into(),
+            netlist: format!("hnlf-sha256:{HEX_C}"),
+            module: "m".into(),
+            module_sha: format!("hnlf-sha256:{HEX_C}"),
+            method: if induction {
+                Method::Induction
+            } else {
+                Method::SatDrat
+            },
+            k: induction.then_some(1),
+            spec: HEX_C.into(),
+            iface: Some(iface),
+            inv: citing.then(|| "gate/c/inv".to_string()),
+            reset: citing.then(|| "gate/c/reset".to_string()),
+            label: if induction {
+                crate::labels::LABEL_INDUCTION.to_string()
+            } else {
+                crate::labels::LABEL_SAT_DRAT.to_string()
+            },
+            kind: Some(kind),
+            ..row(None)
+        }
+    }
+
+    fn entry<'r>(id: &'r str, own: &'r [Row], cites: Option<(usize, usize)>) -> Entry<'r> {
+        Entry {
+            id,
+            planned: own.iter().map(|r| r.id.clone()).collect(),
+            own: Ok(own),
+            cites,
+        }
+    }
+
+    fn failed(id: &str, code: Code) -> Entry<'_> {
+        Entry {
+            id,
+            planned: vec![],
+            own: Err(Failure::finding(code, "the claim's own gates failed")),
+            cites: None,
+        }
+    }
+
+    /// The emitted rows of a resolution, flattened.
+    fn emitted_ids(r: &[Result<Emitted, Failure>]) -> Vec<String> {
+        r.iter()
+            .filter_map(|x| x.as_ref().ok())
+            .flat_map(|e| e.rows.iter().map(|r| r.id.clone()))
+            .collect()
+    }
+
+    fn why(r: &[Result<Emitted, Failure>], k: usize) -> String {
+        r[k].as_ref().unwrap_err().to_string()
+    }
+
+    #[test]
+    fn a_closed_citation_is_emitted_with_its_cites_whatever_the_order() {
+        let inv = [
+            good("gate/c/inv/base", RowKind::InvariantBase),
+            good("gate/c/inv/step", RowKind::InvariantStep),
+        ];
+        let reset = [good("gate/c/reset", RowKind::Reset)];
+        let step = [good("gate/c/s/miter", RowKind::StepEquiv)];
+        // The citing job first: it is decided in the second round, after the jobs it cites.
+        let r = resolve(&[
+            entry("gate/c/s", &step, Some((1, 2))),
+            entry("gate/c/inv", &inv, None),
+            entry("gate/c/reset", &reset, None),
+        ])
+        .unwrap();
+        let s = r[0].as_ref().unwrap();
+        assert_eq!(
+            s.rows[0].cites,
+            ["gate/c/inv/base", "gate/c/inv/step", "gate/c/reset"]
+        );
+        assert_eq!(s.lines.len(), 1);
+        assert!(s.lines[0].ends_with("cites gate/c/inv/base,gate/c/inv/step,gate/c/reset"));
+        assert_eq!(emitted_ids(&r).len(), 4);
+    }
+
+    #[test]
+    fn a_refusal_propagates_to_every_claim_that_rests_on_it_transitively() {
+        // c cites b, b cites a, a failed its own gates. Listed so that each round of the fixed
+        // point decides exactly one more job: [c, b, a, reset].
+        let b_rows = [good("gate/c/b/base", RowKind::InvariantBase)];
+        let c_rows = [good("gate/c/c/miter", RowKind::StepEquiv)];
+        let reset = [good("gate/c/reset", RowKind::Reset)];
+        let r = resolve(&[
+            entry("gate/c/c", &c_rows, Some((1, 3))),
+            entry("gate/c/b", &b_rows, Some((2, 3))),
+            failed("gate/c/a", Code::Hw03),
+            entry("gate/c/reset", &reset, None),
+        ])
+        .unwrap();
+        assert_eq!(emitted_ids(&r), ["gate/c/reset"]);
+        assert_eq!(r[2].as_ref().unwrap_err().code(), Some(Code::Hw03));
+        // b: its cited claim failed. c: its cited claim passed its own gates and was not
+        // emitted. Neither message is about c's or b's own rows.
+        assert!(
+            why(&r, 1).contains("gate/c/a did not pass (HW03)"),
+            "{}",
+            why(&r, 1)
+        );
+        assert!(
+            why(&r, 0).contains("gate/c/b was not emitted in this run (HW10)"),
+            "{}",
+            why(&r, 0)
+        );
+        // The same through the reset side of the citation.
+        let r = resolve(&[
+            entry("gate/c/c", &c_rows, Some((1, 2))),
+            entry("gate/c/inv", &b_rows, None),
+            failed("gate/c/reset", Code::Hw05),
+        ])
+        .unwrap();
+        assert_eq!(emitted_ids(&r), ["gate/c/b/base"]);
+        assert!(why(&r, 0).contains("gate/c/reset did not pass (HW05)"));
+    }
+
+    #[test]
+    fn a_cited_claim_refused_for_any_reason_takes_its_citers_with_it() {
+        let reset = [good("gate/c/reset", RowKind::Reset)];
+        let step = [good("gate/c/s/miter", RowKind::StepEquiv)];
+        let inv = [good("gate/c/inv/base", RowKind::InvariantBase)];
+        // Each way a job that PASSED ITS OWN GATES can still fail to be emitted.
+        let unplanned = Entry {
+            planned: vec!["gate/c/inv/other".into()],
+            ..entry("gate/c/inv", &inv, None)
+        };
+        let twice = [inv[0].clone(), inv[0].clone()];
+        let mut unprintable = inv.clone();
+        unprintable[0].label = "not a label".into();
+        for (bad, what) in [
+            (unplanned, "an unplanned row id"),
+            (entry("gate/c/inv", &twice, None), "a row id twice"),
+            (
+                entry("gate/c/inv", &unprintable, None),
+                "a row that does not render",
+            ),
+        ] {
+            let r = resolve(&[
+                bad,
+                entry("gate/c/reset", &reset, None),
+                entry("gate/c/s", &step, Some((0, 1))),
+            ])
+            .unwrap();
+            assert_eq!(emitted_ids(&r), ["gate/c/reset"], "{what}");
+            assert!(r[0].is_err(), "{what}");
+            assert!(
+                why(&r, 2).contains("gate/c/inv was not emitted in this run"),
+                "{what}: {}",
+                why(&r, 2)
+            );
+        }
+    }
+
+    #[test]
+    fn a_citation_cycle_a_self_citation_and_a_missing_position_emit_nothing() {
+        let a = [good("gate/c/a/miter", RowKind::StepEquiv)];
+        let b = [good("gate/c/b/miter", RowKind::StepEquiv)];
+        let reset = [good("gate/c/reset", RowKind::Reset)];
+        // a rests on b, b rests on a: neither has a first member to stand on.
+        let r = resolve(&[
+            entry("gate/c/a", &a, Some((1, 2))),
+            entry("gate/c/b", &b, Some((0, 2))),
+            entry("gate/c/reset", &reset, None),
+        ])
+        .unwrap();
+        assert_eq!(emitted_ids(&r), ["gate/c/reset"]);
+        for k in [0, 1] {
+            assert_eq!(r[k].as_ref().unwrap_err().code(), Some(Code::Hw10));
+            assert!(why(&r, k).contains("never resolve"), "{}", why(&r, k));
+        }
+        // A claim that cites itself, and one that cites a position past the list.
+        let r = resolve(&[
+            entry("gate/c/a", &a, Some((0, 2))),
+            entry("gate/c/b", &b, Some((2, 9))),
+            entry("gate/c/reset", &reset, None),
+        ])
+        .unwrap();
+        assert_eq!(emitted_ids(&r), ["gate/c/reset"]);
+        assert!(why(&r, 0).contains("never resolve"));
+        assert!(why(&r, 1).contains("never resolve"));
+    }
+
+    #[test]
+    fn a_structural_mismatch_refuses_the_citing_job_only() {
+        let inv = [good("gate/c/inv/base", RowKind::InvariantBase)];
+        let reset = [good("gate/c/reset", RowKind::Reset)];
+        let mut step = [good("gate/c/s/miter", RowKind::StepEquiv)];
+        step[0].iface = Some(format!("K=1,inv={HEX_C},rst={HEX_B}"));
+        let r = resolve(&[
+            entry("gate/c/inv", &inv, None),
+            entry("gate/c/reset", &reset, None),
+            entry("gate/c/s", &step, Some((0, 1))),
+        ])
+        .unwrap();
+        assert_eq!(emitted_ids(&r), ["gate/c/inv/base", "gate/c/reset"]);
+        assert!(why(&r, 2).contains("inv digest"), "{}", why(&r, 2));
+    }
+
+    #[test]
+    fn two_jobs_that_emit_one_row_id_fail_the_whole_run() {
+        // The job-list check makes this unreachable through `gen` and `closure`; the audit
+        // stands behind it.
+        let a = [good("gate/c/x", RowKind::Reset)];
+        let e = resolve(&[entry("gate/c/a", &a, None), entry("gate/c/b", &a, None)]).unwrap_err();
+        assert!(matches!(e, Failure::Internal(_)), "{e}");
+        assert!(e.to_string().contains("emitted twice"), "{e}");
+    }
+
+    #[test]
+    fn the_audit_refuses_every_emitted_set_whose_citations_do_not_close() {
+        let base = good("gate/c/inv/base", RowKind::InvariantBase);
+        let reset = good("gate/c/reset", RowKind::Reset);
+        let mut step = good("gate/c/s/miter", RowKind::StepEquiv);
+        step.cites = vec![base.id.clone(), reset.id.clone()];
+        assert!(audit(&[&base, &reset, &step]).is_ok());
+        let refused = |rows: &[&Row], what: &str| {
+            let e = audit(rows).unwrap_err();
+            assert!(matches!(e, Failure::Internal(_)), "{what}: {e}");
+            assert!(e.to_string().contains(what), "{what}: {e}");
+        };
+        // The cited invariant row is not in the emitted set (the finding this guards).
+        refused(&[&reset, &step], "not in the emitted set");
+        // A citing row with no cites, and a row with cites that states no inv.
+        let mut bare = step.clone();
+        bare.cites.clear();
+        refused(&[&base, &reset, &bare], "without stating");
+        let mut loose = reset.clone();
+        loose.cites = vec![base.id.clone()];
+        refused(&[&base, &loose], "without stating");
+        // A row that cites itself.
+        let mut selfish = step.clone();
+        selfish.cites = vec![step.id.clone()];
+        refused(&[&base, &reset, &selfish], "not in the emitted set");
+        // A cited row of the wrong kind: a bmc row, and a slice-1 row with no kind.
+        let mut bmc = good("gate/c/bmc", RowKind::Bmc);
+        let mut on_bmc = step.clone();
+        on_bmc.cites = vec![bmc.id.clone(), reset.id.clone()];
+        refused(&[&bmc, &reset, &on_bmc], "not a reset or an invariant row");
+        bmc.kind = None;
+        refused(&[&bmc, &reset, &on_bmc], "not a reset or an invariant row");
+        // Only one of the two kinds cited.
+        let mut half = step.clone();
+        half.cites = vec![reset.id.clone()];
+        refused(&[&base, &reset, &half], "do not agree");
+        // Cited rows that carry another predicate, and a cites list out of order.
+        let mut other = base.clone();
+        other.iface = Some(format!("K=1,inv={HEX_C},rst={HEX_B}"));
+        refused(&[&other, &reset, &step], "do not agree");
+        let mut unsorted = step.clone();
+        unsorted.cites.reverse();
+        refused(&[&base, &reset, &unsorted], "do not agree");
+        // The same row id twice.
+        refused(&[&base, &base], "emitted twice");
+    }
+
+    /// `q <- q`, reset to 0 by input 1: ids 0 and 1 are the constants, 2 is `clk`, 3 is `rst`,
+    /// 4 is `q`, 5 an inverter on `q` (so the catalogue has a cell to mutate).
+    fn holder() -> FlatNetlist {
+        use hnl_flat::{Cell, CellKind, Flop, FlopKind, InputPort, OutputPort};
+        FlatNetlist {
+            top: "hold".into(),
+            inputs: vec![
+                InputPort {
+                    name: "clk".into(),
+                    width: 1,
+                },
+                InputPort {
+                    name: "rst".into(),
+                    width: 1,
+                },
+            ],
+            outputs: vec![OutputPort {
+                name: "q".into(),
+                bits: vec![4],
+            }],
+            flops: vec![Flop {
+                kind: FlopKind::DffR,
+                d: 4,
+                clk: 2,
+                r: Some(3),
+                s: None,
+            }],
+            cells: vec![Cell {
+                kind: CellKind::Not,
+                ins: vec![4],
+            }],
+            symbols: vec![],
+        }
+    }
+
+    struct Rst;
+    impl Pred for Rst {
+        fn eval<D: BvDomain>(&self, _d: &mut D, io: &SpecIo<D::V>) -> D::V {
+            io.inputs[1].clone()
+        }
+    }
+
+    struct Low;
+    impl Pred for Low {
+        fn eval<D: BvDomain>(&self, d: &mut D, io: &SpecIo<D::V>) -> D::V {
+            let q = d.bit(&io.state, 0);
+            d.not(&q)
+        }
+    }
+
+    #[test]
+    fn the_planned_row_ids_are_the_ids_prove_gives_its_rows() {
+        let n = holder();
+        let lim = Limits::default();
+        let claims = [
+            Claim::reset("gate/h/reset", "s", &Rst, &[false]),
+            Claim::invariant("gate/h/inv", "s", &Rst).with_predicate(&Low),
+            Claim::invariant("gate/h/named", "s", &Rst).with_conjunct("low", &Low),
+            Claim::bmc("gate/h/bmc", "s", &Rst, 2).with_predicate(&Low),
+        ];
+        for c in &claims {
+            let rows = prove(c, &n, &lim).unwrap().rows;
+            let ids: Vec<String> = rows.into_iter().map(|r| r.id).collect();
+            assert_eq!(ids, planned_row_ids(c), "{}", c.id);
+        }
+        assert_eq!(
+            planned_row_ids(&claims[2]),
+            ["gate/h/named/low/base", "gate/h/named/low/step"]
+        );
+        // A block claim plans both of its rows, whether or not it will enumerate; the form
+        // that is never proved still owns its id.
+        assert_eq!(
+            planned_row_ids(&Claim::step("gate/h/s", "s", &AnySpec)),
+            ["gate/h/s/miter", "gate/h/s/exhaustive"]
+        );
+        assert_eq!(
+            planned_row_ids(&Claim::reset_second_form("gate/h/r2", "s")),
+            ["gate/h/r2"]
+        );
+    }
+
+    #[test]
+    fn a_colliding_row_id_that_slips_past_the_list_check_fails_the_run() {
+        // The finding this module was rewritten for: a bmc claim named like the base row of an
+        // invariant claim. `check_job_list` refuses the list; here it is bypassed, and the
+        // resolver must still not print a receipt.
+        let n = holder();
+        let lim = Limits::default();
+        let jobs = [
+            Job {
+                claim: Claim::bmc("gate/h/inv/base", "s", &Rst, 2).with_predicate(&Low),
+                net: &n,
+            },
+            Job {
+                claim: Claim::invariant("gate/h/inv", "s", &Rst).with_predicate(&Low),
+                net: &n,
+            },
+        ];
+        let e = check_job_list("h", &lim, &jobs).unwrap_err();
+        assert_eq!(e.code(), Some(Code::Hw10), "{e}");
+        assert!(e.to_string().contains("duplicate row id"), "{e}");
+        let results: Vec<Result<Report, Failure>> =
+            jobs.iter().map(|j| prove(&j.claim, j.net, &lim)).collect();
+        assert!(results.iter().all(Result::is_ok));
+        let e = resolve_jobs(&jobs, &results).unwrap_err();
+        assert!(matches!(e, Failure::Internal(_)), "{e}");
+    }
+
+    #[test]
+    fn a_result_is_never_resolved_against_a_citation_that_was_not_checked() {
+        // A report handed in for a job whose citation is malformed (it names no reset claim):
+        // `run_jobs` would never have proved it, and `resolve_jobs` does not take its word.
+        let n = holder();
+        let lim = Limits::default();
+        let good_report =
+            prove(&Claim::reset("gate/h/reset", "s", &Rst, &[false]), &n, &lim).unwrap();
+        let mut claim = Claim::reset("gate/h/reset", "s", &Rst, &[false]);
+        claim.inv_id = Some("gate/h/inv".into());
+        let jobs = [Job { claim, net: &n }];
+        let r = resolve_jobs(&jobs, &[Ok(good_report)]).unwrap();
+        assert_eq!(r[0].as_ref().unwrap_err().code(), Some(Code::Hw10));
+    }
+
+    #[test]
+    fn a_strict_run_has_one_result_per_job() {
+        let n = holder();
+        let lim = Limits::default();
+        let jobs = [
+            Job {
+                claim: Claim::reset("gate/h/wrong", "s", &Rst, &[true]),
+                net: &n,
+            },
+            Job {
+                claim: Claim::reset("gate/h/reset", "s", &Rst, &[false]),
+                net: &n,
+            },
+        ];
+        let strict = run_jobs("h", &lim, &jobs, true).unwrap();
+        assert_eq!(strict.len(), 2);
+        assert_eq!(strict[0].as_ref().unwrap_err().code(), Some(Code::Hw03));
+        let skipped = strict[1].as_ref().unwrap_err();
+        assert!(skipped.to_string().contains("was not run"), "{skipped}");
+        // A run that is not strict proves the second job.
+        let all = run_jobs("h", &lim, &jobs, false).unwrap();
+        assert!(all[1].is_ok());
     }
 }

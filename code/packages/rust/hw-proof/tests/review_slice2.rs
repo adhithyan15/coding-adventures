@@ -198,14 +198,12 @@ fn a_bmc_claim_named_like_a_row_of_another_claim_is_a_duplicate_row_id() {
     let e = gen("c", &Limits::default(), &jobs).unwrap_err();
     assert_eq!(e.code(), Some(Code::Hw10), "{e}");
     assert!(e.to_string().contains("duplicate row id"), "{e}");
-    let c = closure("c", &Limits::default(), &jobs).unwrap();
-    let ids: Vec<&str> = c.emitted.iter().map(|r| r.id.as_str()).collect();
-    assert_eq!(ids.iter().filter(|i| **i == "gate/c/inv/base").count(), 1);
-    assert_eq!(c.refused.len(), 1);
-    assert!(c.refused[0]
-        .failure
-        .to_string()
-        .contains("duplicate row id"));
+    // A list error, not a refusal of one of the two jobs: which of them "keeps" the id would
+    // depend on the job order, and a claim that cites the loser would rest on rows that are
+    // not in the receipt (tests/closure.rs has the finding and every permutation of it).
+    let c = closure("c", &Limits::default(), &jobs).unwrap_err();
+    assert_eq!(c.code(), Some(Code::Hw10), "{c}");
+    assert_eq!(c.to_string(), e.to_string());
 }
 
 #[test]
