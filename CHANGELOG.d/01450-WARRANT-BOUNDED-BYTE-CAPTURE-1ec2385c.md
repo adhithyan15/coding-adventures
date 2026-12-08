@@ -1,4 +1,4 @@
-# Warrant bounded byte capture
+### Warrant bounded byte capture
 
 Added a separate typed byte-capture API to the existing Warrant negative-control helper. The API validates the exact role-bound request, preserves raw stdout and stderr bytes, and refuses inconsistent, incomplete, over-cap, or unsuccessfully cleaned-up injected-provider attempts. It does not add a native process adapter or establish OS confinement, process ownership, custody, or concurrent-drain behavior. The legacy decoded `run_command` implementation and its existing regression tests are retained unchanged.
 
