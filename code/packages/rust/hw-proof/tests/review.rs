@@ -173,7 +173,7 @@ fn prove_accepts_an_inv_but_its_rows_are_never_checked_and_never_rendered() {
     }
     // With neither, the same row is an ordinary `checked` row.
     let mut row = report.rows[0].clone();
-    (row.inv, row.reset, row.iface) = (None, None, None);
+    (row.inv, row.reset, row.iface, row.kind) = (None, None, None, None);
     assert_eq!(hw_proof::rung_of(&row), hw_proof::Rung::Checked);
     assert!(row.render().is_ok());
 }

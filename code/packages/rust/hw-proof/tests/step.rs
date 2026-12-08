@@ -60,7 +60,7 @@ fn an_environment_restricts_the_domain_and_is_listed() {
     assert!(iface.contains(",env="), "iface binds the environment cone");
     // Without the invariant citation the same row renders, with the environment listed.
     let mut row = r.rows[0].clone();
-    (row.inv, row.reset) = (None, None);
+    (row.inv, row.reset, row.kind) = (None, None, None);
     let line = row.render().unwrap();
     assert!(line.contains(" env gate/t/env-no-reset "));
 }

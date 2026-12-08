@@ -23,7 +23,7 @@
 //!
 //! ```text
 //!   ... label <label> kind <kind> bounded <n|-> cites <row-id,row-id,...|->
-//!   kind   reset | invariant-base | invariant-step | bmc | step-equiv | comb-equiv
+//!   kind   reset | invariant-base | invariant-step | bmc | step-equiv
 //!   bounded  N for a bmc row (its rung is bounded(N)), `-` otherwise
 //!   cites  the ids of every row a citing claim rests on: all rows of its invariant claim
 //!          and of its reset claim, sorted. `gen` fills it after the citation closure
@@ -124,7 +124,7 @@ pub enum ControlKind {
 }
 
 /// What a row is about (the slice 2 `kind` field). A row without a kind is a slice-1 block
-/// row (`comb-equiv` or `step-equiv` that cites nothing) and prints no slice 2 field.
+/// row (a `comb-equiv` or `step-equiv` that cites nothing) and prints no slice 2 field.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RowKind {
     /// A `reset` claim (VER18 5.3, first form).
@@ -135,10 +135,9 @@ pub enum RowKind {
     InvariantStep,
     /// A `bmc(N)` claim.
     Bmc,
-    /// A `step-equiv` claim stated under an `Inv` (it cites).
+    /// A `step-equiv` claim stated under an `Inv` (it cites). A `comb-equiv` claim has no
+    /// state, so no invariant can be stated for it and it has no kind of its own.
     StepEquiv,
-    /// A `comb-equiv` claim stated under an `Inv` (it cites).
-    CombEquiv,
 }
 
 impl RowKind {
@@ -150,7 +149,6 @@ impl RowKind {
             RowKind::InvariantStep => "invariant-step",
             RowKind::Bmc => "bmc",
             RowKind::StepEquiv => "step-equiv",
-            RowKind::CombEquiv => "comb-equiv",
         }
     }
 }
@@ -283,11 +281,30 @@ pub fn rung_of(row: &Row) -> Rung {
 /// `rows`, or a citing row with nothing in `cites`, ranks `Tested`. Index `k` of the result
 /// is the rung of `rows[k]`.
 pub fn rungs(rows: &[Row]) -> Vec<Rung> {
+    // Ids indexed once (the first row of an id wins; a duplicate id is refused elsewhere).
+    let mut index: std::collections::HashMap<&str, usize> =
+        std::collections::HashMap::with_capacity(rows.len());
+    for (k, row) in rows.iter().enumerate() {
+        index.entry(row.id.as_str()).or_insert(k);
+    }
+    let cites_ok = |k: usize, row: &Row| -> bool {
+        // A cited row must exist, be another row, and be a `reset` or an `invariant` row.
+        row.cites.iter().all(|c| {
+            index.get(c.as_str()).is_some_and(|&j| {
+                j != k
+                    && matches!(
+                        rows[j].kind,
+                        Some(RowKind::Reset | RowKind::InvariantBase | RowKind::InvariantStep)
+                    )
+            })
+        })
+    };
     let mut r: Vec<Rung> = rows
         .iter()
-        .map(|row| {
+        .enumerate()
+        .map(|(k, row)| {
             let citing = row.inv.is_some() || row.reset.is_some();
-            if citing && row.cites.is_empty() {
+            if (citing && row.cites.is_empty()) || !cites_ok(k, row) {
                 Rung::Tested
             } else {
                 own_rung(row)
@@ -299,10 +316,7 @@ pub fn rungs(rows: &[Row]) -> Vec<Rung> {
         let mut changed = false;
         for (k, row) in rows.iter().enumerate() {
             for c in &row.cites {
-                let cited = rows
-                    .iter()
-                    .position(|x| x.id == *c)
-                    .map_or(Rung::Tested, |j| r[j]);
+                let cited = index.get(c.as_str()).map_or(Rung::Tested, |&j| r[j]);
                 if cited < r[k] {
                     r[k] = cited;
                     changed = true;
@@ -509,6 +523,60 @@ fn dash<T: ToString>(v: &Option<T>) -> String {
 }
 
 impl Row {
+    /// The fields of a row must tell one story (VER18 8.2): the method and `k` follow from the
+    /// kind, a row that cites is a stated-under-`Inv` row and the reverse, and a label of the
+    /// induction family belongs to an invariant row. A row that does not is one somebody built
+    /// by hand (or a bug), and is refused rather than printed.
+    fn consistent(&self) -> Result<(), Failure> {
+        let bad = |m: &str| Err(Failure::finding(Code::Hw10, m.to_string()));
+        let citing = self.inv.is_some() || self.reset.is_some();
+        if citing != !self.cites.is_empty() {
+            return bad("a row cites rows exactly when it states an inv or a reset");
+        }
+        if citing && (self.inv.is_none() || self.reset.is_none()) {
+            return bad("a row that cites an invariant must also cite its reset claim");
+        }
+        let (method, k) = (self.method, self.k);
+        match self.kind {
+            Some(RowKind::Reset) => {
+                if method != Method::SatDrat || k.is_some() || citing {
+                    return bad("a reset row is a sat-drat row with no k and no citation");
+                }
+            }
+            Some(RowKind::InvariantBase | RowKind::InvariantStep) => {
+                if method != Method::Induction || k != Some(1) || citing {
+                    return bad("an invariant row is an induction row with k 1 and no citation");
+                }
+            }
+            Some(RowKind::Bmc) => {
+                if method != Method::SatDrat || k != self.bounded || k.is_none() || citing {
+                    return bad(
+                        "a bmc row is a sat-drat row whose k is its bound, with no citation",
+                    );
+                }
+            }
+            Some(RowKind::StepEquiv) => {
+                if method == Method::Induction || k.is_some() || !citing {
+                    return bad("a step-equiv kind belongs to a row stated under an invariant");
+                }
+            }
+            None => {
+                if method == Method::Induction || citing {
+                    return bad("an induction row, or a row that cites, needs its kind");
+                }
+            }
+        }
+        if self.label == crate::labels::LABEL_INDUCTION
+            && !matches!(
+                self.kind,
+                Some(RowKind::InvariantBase | RowKind::InvariantStep)
+            )
+        {
+            return bad("the induction label belongs to an invariant row");
+        }
+        Ok(())
+    }
+
     /// The row as one line (no trailing newline), after validating every free-text field.
     pub fn render(&self) -> Result<String, Failure> {
         id_token("a claim id", &self.id)?;
@@ -587,6 +655,7 @@ impl Row {
                 "a bmc row must carry the bmc(N) label",
             ));
         }
+        self.consistent()?;
         // The slice 2 fields exist only on a row of a new kind or a citing row.
         let tail = if self.kind.is_some() || !self.cites.is_empty() {
             let kind = self
@@ -754,9 +823,9 @@ fn pre_check(jobs: &[Job<'_>], k: usize) -> Result<Option<(usize, usize)>, Failu
                 "a claim that cites an invariant must also cite its reset claim, and the reverse",
             )),
         };
-    if !matches!(c.kind, Kind::Comb | Kind::Step) {
+    if c.kind != Kind::Step {
         return Err(hw10(
-            "only a comb-equiv or step-equiv claim is stated under an invariant",
+            "only a step-equiv claim is stated under an invariant (a comb-equiv claim has no state)",
         ));
     }
     if c.rst.is_none() {
@@ -770,8 +839,8 @@ fn pre_check(jobs: &[Job<'_>], k: usize) -> Result<Option<(usize, usize)>, Failu
 }
 
 /// The structural citation check of VER18 8.8, on the rows the jobs produced: every cited row
-/// is about the same module, and the cited `iface` parts (`inv`, `rst`) equal the citing
-/// row's. Returns the sorted ids of the rows cited.
+/// is about the same module, and the cited `iface` parts (`inv`, `rst`, and `env`: both absent
+/// or equal) equal the citing row's. Returns the sorted ids of the rows cited.
 fn structural(
     citing: &[Row],
     inv_rows: &[Row],
@@ -782,7 +851,10 @@ fn structural(
     }
     for r in citing {
         let r_iface = r.iface.as_deref().unwrap_or("");
-        for (cited, parts) in [(inv_rows, &["inv", "rst"][..]), (reset_rows, &["rst"][..])] {
+        for (cited, parts) in [
+            (inv_rows, &["inv", "rst", "env"][..]),
+            (reset_rows, &["rst", "env"][..]),
+        ] {
             for c in cited {
                 if c.module_sha != r.module_sha {
                     return Err(hw10(format!(
@@ -795,6 +867,9 @@ fn structural(
                 for part in parts {
                     match (iface_part(c_iface, part), iface_part(r_iface, part)) {
                         (Some(a), Some(b)) if a == b => {}
+                        // The environment is optional: a claim proved under no `Env` and a
+                        // claim proved under one are about different input spaces.
+                        (None, None) if *part == "env" => {}
                         _ => {
                             return Err(hw10(format!(
                                 "the {part} digest of the citing row {} is not the cited row {}'s: the citation names a different predicate",
@@ -867,7 +942,7 @@ fn run_jobs(
 /// above its ceiling) are `Err`.
 pub fn closure(chip: &str, limits: &Limits, jobs: &[Job<'_>]) -> Result<Closure, Failure> {
     let results = run_jobs(chip, limits, jobs, false)?;
-    let mut emitted = Vec::new();
+    let mut emitted: Vec<Row> = Vec::new();
     let mut refused = Vec::new();
     let mut reports: Vec<Option<Report>> = Vec::with_capacity(jobs.len());
     for (k, r) in results.iter().enumerate() {
@@ -884,7 +959,18 @@ pub fn closure(chip: &str, limits: &Limits, jobs: &[Job<'_>]) -> Result<Closure,
             }
         };
         match resolve(jobs, &results, k, own) {
-            Ok(rows) => emitted.extend(rows),
+            Ok(rows) => {
+                // A row id is unique in a receipt (a bmc claim named like another claim's
+                // row would otherwise print the same id twice).
+                if let Some(dup) = rows.iter().find(|r| emitted.iter().any(|e| e.id == r.id)) {
+                    refused.push(Refusal {
+                        claim,
+                        failure: hw10(format!("duplicate row id {}", echo(&dup.id))),
+                    });
+                } else {
+                    emitted.extend(rows);
+                }
+            }
             Err(e) => refused.push(Refusal { claim, failure: e }),
         }
     }
@@ -932,10 +1018,15 @@ pub fn gen(chip: &str, limits: &Limits, jobs: &[Job<'_>]) -> Result<Generated, F
     let mut reports = Vec::with_capacity(jobs.len());
     let mut all_rows: Vec<Row> = Vec::new();
     let mut seen: Vec<String> = Vec::new();
+    // A strict run stops at its first failure, so `results` may be shorter than `jobs`; a
+    // failure takes precedence over every citation question (and over the cited job that
+    // never ran).
+    if let Some(Err(e)) = results.iter().find(|r| r.is_err()) {
+        return Err(e.clone());
+    }
     for k in 0..jobs.len() {
-        let own = match &results[k] {
-            Ok(r) => r,
-            Err(e) => return Err(e.clone()),
+        let Some(Ok(own)) = results.get(k) else {
+            return Err(Failure::Internal("a job produced no result".to_string()));
         };
         let rows = resolve(jobs, &results, k, own)?;
         for row in &rows {

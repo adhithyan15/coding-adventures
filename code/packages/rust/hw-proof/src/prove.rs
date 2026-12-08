@@ -243,10 +243,7 @@ fn check_control_calibration(em: &EnumResult) -> Result<(), Failure> {
 
 /// The slice 2 `kind` of a block row: only a claim stated under an invariant has one.
 fn citing_kind(claim: &Claim<'_>) -> Option<RowKind> {
-    (claim.inv_id.is_some() || claim.reset.is_some()).then_some(match claim.kind {
-        Kind::Comb => RowKind::CombEquiv,
-        _ => RowKind::StepEquiv,
-    })
+    (claim.inv_id.is_some() || claim.reset.is_some()).then_some(RowKind::StepEquiv)
 }
 
 fn pattern_of(i: &[bool], s: &[bool]) -> u64 {
