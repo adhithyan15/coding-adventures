@@ -4,6 +4,28 @@
 
 The top level (issue #20797, PF-046d; spec PF46d).
 
+### Security review (before first push)
+
+- **MEDIUM fixed: `top()` panicked on a builder that failed part-way.**  It
+  checked the builder once, then sliced `cur` and `rom_data` by nibble
+  offsets; a failed builder hands back empty buses, so calling `top` twice,
+  declaring `clk`/`rst`/`rom_data`/`test` first, or a tight resource limit
+  panicked (`range end index 4 out of range`).  It now stops as soon as the
+  builder has failed, and `finish()` reports the sticky error.  New test
+  `hostile_top::a_builder_that_fails_part_way_through_top_reports_an_error_not_a_panic`
+  (failed on the old code) also sweeps 64 storage budgets below the need.
+- **LOW fixed: `TopCpu::new` trusted the `rom_addr` width.**  A crafted
+  70-bit port overflowed a shift in `state()`; a 20-bit one was silently
+  truncated into the `u16` PC.  New `TopError::BadWidth` for anything outside
+  `1..=MAX_PC_WIDTH`.
+- **LOW fixed: the HALTED freeze test drove only NOPs.**  It clocked a
+  one-byte ROM at PC 4, so the pins always read 0x00.  The byte is now
+  placed at the frozen PC and clocked twice.
+- `Cargo.toml` version raised to 0.2.0 to match this entry; one test renamed
+  to say what it checks (termination and invariants).
+- Not changed: a two-byte instruction at 0xFF at W=8 shows as a false
+  divergence in the test lock-step helper (it fails closed).
+
 ### Added
 
 - `build_top(width)` (`src/top.rs`): the whole Ingot-4 CPU as an HNL netlist

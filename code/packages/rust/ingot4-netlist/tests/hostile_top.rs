@@ -231,7 +231,7 @@ fn seeded_subset_programs_run_long_in_lockstep() {
 }
 
 #[test]
-fn the_test_pin_value_never_changes_halting_or_termination() {
+fn whatever_the_test_pin_value_runs_terminate_and_keep_their_invariants() {
     // With TEST asserted the netlist may legitimately differ from the oracle
     // (which hard-wires TEST = 0); it must still terminate and stay in range.
     let mut rng = Rng::new(5);
@@ -246,4 +246,46 @@ fn the_test_pin_value_never_changes_halting_or_termination() {
             check_invariants(&cpu.state(), w, &format!("test pin W={w} #{n}"));
         }
     }
+}
+
+/// Security review (MEDIUM): `top()` once indexed buses that a failed
+/// builder returns empty, and panicked.  Every way of failing the builder
+/// part-way through must end in an `Err` from `finish()`, never a panic:
+/// calling `top` twice, a port name the caller already used, and resource
+/// limits so tight that the builder gives up at a different point each time.
+#[test]
+fn a_builder_that_fails_part_way_through_top_reports_an_error_not_a_panic() {
+    use hnl_builder::{Limits, NetlistBuilder};
+    for w in [8usize, 12] {
+        let mut b = NetlistBuilder::new("t");
+        top(&mut b, w);
+        top(&mut b, w);
+        assert!(b.finish().is_err(), "w={w}: top twice");
+        for taken in ["clk", "rst", "rom_data", "test"] {
+            let mut b = NetlistBuilder::new("t");
+            b.input_bit(taken);
+            top(&mut b, w);
+            assert!(b.finish().is_err(), "w={w}: {taken} declared first");
+        }
+    }
+    // Sweep the storage budget from far too small to just short of enough,
+    // so the builder runs out inside a different block on each pass.
+    let need = {
+        let mut b = NetlistBuilder::new("t");
+        top(&mut b, 12);
+        let u = b.usage();
+        assert!(b.is_ok());
+        u.stored_bytes as usize
+    };
+    let mut refused = 0;
+    for step in 1..=64 {
+        let mut limits = Limits::DEFAULT;
+        limits.max_stored_bytes = need * step / 65;
+        let mut b = NetlistBuilder::with_limits("t", limits);
+        top(&mut b, 12);
+        if b.finish().is_err() {
+            refused += 1;
+        }
+    }
+    assert_eq!(refused, 64, "every budget below the need is refused");
 }

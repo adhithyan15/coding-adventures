@@ -155,6 +155,14 @@ pub fn top(b: &mut NetlistBuilder, w: usize) {
     // In phase 1 the instruction is the one captured in IR; its second byte
     // is on rom_data.
     let cur = b.mux_bus(&rom_data, &ir, phase);
+    // Everything below slices `cur` and `rom_data` by fixed nibble offsets.  A
+    // builder that has already failed (a port name the caller declared
+    // first, `top` called twice, a resource limit) hands back empty buses;
+    // its error is sticky and `finish()` reports it, so stop here rather
+    // than index an empty bus (security review, MEDIUM).
+    if !b.is_ok() || cur.len() != 8 || rom_data.len() != 8 {
+        return;
+    }
     let ctl = decode_inst(b, inst::DECODER, &cur, phase);
     let run = b.not(halted);
     let gate = |b: &mut NetlistBuilder, s: Sig| b.and(s, run);

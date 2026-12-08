@@ -53,6 +53,9 @@ pub enum TopError {
     MissingState(String),
     /// [`TopCpu::peek`] needs a halted machine.
     NotHalted,
+    /// The netlist's `rom_addr` port is not a width an Ingot-4 PC can have
+    /// (`1..=`[`crate::MAX_PC_WIDTH`]).
+    BadWidth(usize),
 }
 
 impl fmt::Display for TopError {
@@ -62,6 +65,11 @@ impl fmt::Display for TopError {
             TopError::Build(e) => write!(f, "build: {e}"),
             TopError::MissingState(n) => write!(f, "no such flip-flop in the netlist: {n}"),
             TopError::NotHalted => f.write_str("the debug peek needs a halted machine"),
+            TopError::BadWidth(w) => write!(
+                f,
+                "rom_addr is {w} bits; an Ingot-4 PC is 1..={} bits",
+                crate::MAX_PC_WIDTH
+            ),
         }
     }
 }
@@ -172,6 +180,12 @@ impl TopCpu {
     pub fn new(netlist: &Netlist) -> Result<Self, TopError> {
         let sim = HnlSimulator::new(netlist)?;
         let width = sim.read_lanes("rom_addr")?.len();
+        // The state readers shift by bit position and pack the PC and stack
+        // into `u16`: a wider (crafted) port would overflow the shift or be
+        // silently truncated (security review, LOW).
+        if width == 0 || width > crate::MAX_PC_WIDTH {
+            return Err(TopError::BadWidth(width));
+        }
         let index: HashMap<&str, usize> = sim
             .flop_names()
             .into_iter()

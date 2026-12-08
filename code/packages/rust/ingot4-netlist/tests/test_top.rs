@@ -314,17 +314,27 @@ fn halted_freezes_everything_whatever_the_rom_pins_do_and_reset_releases_it() {
         assert_eq!((r.clocks, r.retired), (4, 4));
         let frozen = c.state();
         assert!(frozen.halted && frozen.pc == 4 && frozen.acc == 9 && frozen.regs[3] == 5);
-        // Hammer the machine with every possible ROM byte for many clocks.
+        // Hammer the machine with every possible byte *on the ROM pins*: the
+        // byte sits at the frozen PC, which is what rom_addr shows, and each
+        // is clocked twice so a two-byte opcode's second clock is covered
+        // too.  (A short ROM would put 0x00 on the pins whatever the byte.)
+        let at = usize::from(frozen.pc);
         for byte in 0..=255u8 {
-            c.clock(&[byte]).unwrap();
-            assert_eq!(
-                c.state(),
-                frozen,
-                "byte {byte:#04x} changed a halted machine"
-            );
+            let mut pins = vec![0u8; at + 1];
+            pins[at] = byte;
+            for _ in 0..2 {
+                c.clock(&pins).unwrap();
+                assert_eq!(
+                    c.state(),
+                    frozen,
+                    "byte {byte:#04x} changed a halted machine"
+                );
+            }
         }
-        // retire() on a halted machine is one idle clock.
-        assert_eq!(c.retire(&[0xD1]).unwrap().clocks, 1);
+        // retire() on a halted machine is one idle clock, LDM 1 on the pins.
+        let mut pins = vec![0u8; at + 1];
+        pins[at] = 0xD1;
+        assert_eq!(c.retire(&pins).unwrap().clocks, 1);
         assert_eq!(c.state(), frozen);
         // The peek reads every register without changing anything.
         for reg in 0..16u8 {
@@ -566,4 +576,22 @@ fn counts_are_consistent_and_match_the_documented_blocks() {
     let (a, b) = (block_counts(8).unwrap(), block_counts(12).unwrap());
     assert!(b.total.cells > a.total.cells);
     assert_eq!(PROFILE_WIDTHS, [8, 12]);
+}
+
+#[test]
+fn a_netlist_whose_rom_addr_is_not_an_ingot4_pc_width_is_refused() {
+    // TopCpu packs the PC into a u16 and shifts by bit position: a crafted
+    // netlist with a 17- or 70-bit rom_addr is refused before any flop is
+    // looked up (security review, LOW).
+    use hnl_builder::NetlistBuilder;
+    for width in [17usize, 70] {
+        let mut b = NetlistBuilder::new("t");
+        let a = b.input("a", width);
+        b.output_bus("rom_addr", &a);
+        let nl = b.finish().unwrap();
+        assert!(
+            matches!(TopCpu::new(&nl), Err(TopError::BadWidth(w)) if w == width),
+            "{width}"
+        );
+    }
 }
