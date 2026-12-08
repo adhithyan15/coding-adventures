@@ -33,11 +33,15 @@ fn every_label_and_id_is_clean() {
         assert_eq!(forbidden_word_in_id(id), None, "{id}");
     }
     // The only statuses a row can reach are the two this program reports.
+    // (A row stated under an invariant is `tested` read alone and ranked through its closure:
+    // see `tests/reset_inv.rs`.)
     for r in g.reports.iter().flat_map(|r| &r.rows) {
-        assert!(matches!(
-            hw_proof::rung_of(r),
-            hw_proof::Rung::Checked | hw_proof::Rung::Exhaustive
-        ));
+        assert!(
+            matches!(
+                hw_proof::rung_of(r),
+                hw_proof::Rung::Checked | hw_proof::Rung::Exhaustive
+            ) || r.inv.is_some()
+        );
     }
 }
 

@@ -351,8 +351,8 @@ fn the_report_names_every_row_and_the_uncommitted_evidence() {
     let lines = report(&g);
     assert_eq!(
         lines.len(),
-        29,
-        "18 rows (the W = 12 counter, the two real stacks and the 16 x 4 register file have only a miter row) and an evidence line per claim"
+        59,
+        "35 rows (18 of the first eleven claims, 7 resets, 6 invariant rows, 4 rows under the invariant) and an evidence line per claim (24)"
     );
     assert!(lines[2].trim_start().starts_with("conflicts "));
     assert!(lines[2].contains("certificate ") && lines[2].contains("control M-"));
