@@ -1,7 +1,7 @@
 {
   "schema_version": "ver24-effect-cert-v1",
   "package": "rust/ingot4-oracles",
-  "source_digest": "12bab7f7725f4a0510adbe84305682925c0d2aa8a053c9f670b355c1ca1c89b8",
+  "source_digest": "ca80368e429675ed425f3b33733fcbe91a8c28593710895d24e4397d4909bb50",
   "manifest_digest": "29225820c597559b740ca83fdec16a880b4350fbbf3e2f8af6bbd19d305b04d1",
   "declared_effects": [],
   "entry_points": [],

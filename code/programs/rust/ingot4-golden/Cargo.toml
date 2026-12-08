@@ -16,7 +16,8 @@ name = "ingot4-golden"
 path = "src/main.rs"
 
 # A standalone cargo root, like the other programs under code/programs/rust (see
-# vos-model-sat): every dependency is an in-repository path dependency, no third-party crate.
+# vos-model-sat): every direct dependency is an in-repository path crate (transitively serde,
+# serde_json, regex and hex come in through them; Cargo.lock pins them).
 [dependencies]
 cpu-lockstep = { path = "../../../packages/rust/cpu-lockstep" }
 ingot4-oracles = { path = "../../../packages/rust/ingot4-oracles" }

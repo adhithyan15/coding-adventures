@@ -75,7 +75,7 @@ use crate::mutants::{apply, plan, Fault, Mutation};
 use crate::opcodes::{decode, Decoded};
 use cpu_lockstep::{ArchState, GateMutable, Oracle, OracleError, Retired};
 use gate_netlist_format::{Instance, Netlist};
-use ingot4_netlist::{build_top, CpuState, TopCpu, TopError};
+use ingot4_netlist::{build_top, CpuState, TopCpu, TopError, MAX_PC_WIDTH};
 
 /// Most [`Undefined`] events kept per run (a program that wraps in a loop would
 /// otherwise grow the list without bound).
@@ -175,6 +175,7 @@ impl NetlistOracle {
     /// is not an Ingot-4 top level.
     pub fn from_netlist(netlist: &Netlist) -> Result<Self, OracleError> {
         let flat = netlist.flatten().map_err(OracleError::new)?;
+        check_width(rom_addr_width(&flat))?;
         let cpu = healthy_cpu(&flat)?;
         let width = cpu.width();
         let plan = plan(&flat);
@@ -255,7 +256,12 @@ impl NetlistOracle {
         }
         let size = 1u64 << self.width;
         let next = address + u64::from(d.len);
-        if next >= size && u64::from(pc_after) == next & (size - 1) {
+        // Only an instruction that falls through (or may, like JCN and ISZ,
+        // whose same-page target is also past the end) can wrap.  JUN, JMS
+        // and BBL set the PC outright: one that lands on the wrapped
+        // address is a jump, not a wrap.
+        let sets_pc = matches!(d.mnemonic, "JUN" | "JMS" | "BBL");
+        if !sets_pc && next >= size && u64::from(pc_after) == next & (size - 1) {
             self.record(Undefined::PcWrapped {
                 address: at,
                 next: u32::try_from(next).unwrap_or(u32::MAX),
@@ -392,6 +398,29 @@ fn warmed_up(flat: &Netlist) -> Result<TopCpu, OracleError> {
     let mut cpu = TopCpu::new(flat).map_err(OracleError::new)?;
     warm_up(&mut cpu).map_err(OracleError::new)?;
     Ok(cpu)
+}
+
+/// The width of the top module's `rom_addr` port (0 when there is none).
+fn rom_addr_width(flat: &Netlist) -> u32 {
+    flat.modules
+        .get(&flat.top)
+        .and_then(|m| m.ports.iter().find(|p| p.name == "rom_addr"))
+        .map_or(0, |p| p.width)
+}
+
+/// A caller-supplied netlist sets the PC width, and the oracle shifts by it
+/// (`1 << W`) and sizes its halt-freeze probe ROM at 2^W bytes.  Only the
+/// widths the Ingot-4 PC can be built at are accepted: `1..=`
+/// [`MAX_PC_WIDTH`] (16).  Without this a crafted 64-bit `rom_addr` would
+/// overflow the shift, and a 40-bit one would ask for a terabyte probe ROM
+/// (security review, LOW).
+fn check_width(width: u32) -> Result<(), OracleError> {
+    if width == 0 || width as usize > MAX_PC_WIDTH {
+        return Err(OracleError::new(format!(
+            "the netlist's rom_addr port is {width} bits; an Ingot-4 PC is 1..={MAX_PC_WIDTH}"
+        )));
+    }
+    Ok(())
 }
 
 fn healthy_cpu(flat: &Netlist) -> Result<TopCpu, OracleError> {

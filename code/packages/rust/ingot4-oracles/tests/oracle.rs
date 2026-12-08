@@ -180,6 +180,60 @@ fn a_jump_target_wider_than_the_pc_is_truncated_and_reported() {
 }
 
 #[test]
+fn a_jump_that_lands_on_the_wrapped_address_is_a_jump_not_a_wrap() {
+    // JUN 0x0FE at 0, and at 0xFE (the last two bytes at W = 8) JUN 0x000:
+    // the PC after the second jump equals "0xFE + 2 wrapped", but the jump set
+    // it, so nothing undefined happened (security review, INFO).
+    let mut rom = vec![0u8; 256];
+    rom[0..2].copy_from_slice(&[0x40, 0xFE]);
+    rom[0xFE..].copy_from_slice(&[0x40, 0x00]);
+    let mut net = NetlistOracle::new(8).unwrap();
+    net.load(&rom).unwrap();
+    for _ in 0..8 {
+        net.step().unwrap();
+    }
+    assert!(net.undefined().is_empty(), "{:?}", net.undefined());
+    // The same bytes, with the jump at the end replaced by a fall-through
+    // NOP pair, do wrap.
+    rom[0xFE..].copy_from_slice(&[0x00, 0x00]);
+    net.load(&rom).unwrap();
+    for _ in 0..3 {
+        net.step().unwrap();
+    }
+    assert_eq!(
+        net.undefined(),
+        [Undefined::PcWrapped {
+            address: 255,
+            next: 256
+        }]
+    );
+}
+
+#[test]
+fn a_netlist_whose_pc_is_wider_than_an_ingot4_pc_is_refused() {
+    // A caller-supplied netlist sets the width the oracle shifts by and sizes
+    // its probe ROM from: 0 and anything past 16 bits are refused up front
+    // (security review, LOW).  Checked before any simulator is built.
+    use gate_netlist_format::{Direction, Module, Netlist, Port};
+    for width in [0u32, 17, 40, 64] {
+        let mut nl = Netlist::new("t");
+        let mut m = Module::new("t");
+        if width > 0 {
+            m.ports
+                .push(Port::new("rom_addr", Direction::Output, width));
+        }
+        nl.modules.insert("t".into(), m);
+        let Err(e) = NetlistOracle::from_netlist(&nl) else {
+            panic!("{width}: a {width}-bit rom_addr was accepted");
+        };
+        assert!(
+            e.0.contains(&format!("rom_addr port is {width} bits")),
+            "{width}: {e}"
+        );
+    }
+}
+
+#[test]
 fn a_looping_wrap_keeps_a_bounded_event_list() {
     // The runner stops at the first divergence, so drive the oracle directly.
     let mut net = NetlistOracle::new(8).unwrap();

@@ -4,6 +4,22 @@
 
 Plan item 8 of Ingot-4, acceptance for issue #20807: the netlist joins the lock-step.
 
+### Security review (before first push)
+
+Passed with LOW/INFO findings; fixed:
+
+- LOW (CWE-190/789): `NetlistOracle::from_netlist` took the PC width from
+  a caller-supplied netlist's `rom_addr` port unchecked; the oracle shifts
+  by it and sizes its halt-freeze probe ROM at 2^W bytes.  It now refuses
+  any width outside `1..=MAX_PC_WIDTH` (16) before building a simulator.
+- `PcWrapped` was also recorded for a JUN, JMS or BBL in the last bytes
+  whose target happened to equal the wrapped address.  Only instructions
+  that fall through (or may: JCN, ISZ) are flagged now.
+- BUILD and BUILD_windows run the doctests.
+- Not changed: `examples/mutation_report.rs` is a developer tool (unbounded
+  `--extra`, unvalidated report name); the `cy` pin and the TEST pin stay
+  uncovered (issue #21054).
+
 ### Added
 
 - `NetlistOracle` (`src/netlist_oracle.rs`): the Ingot-4 top level (`ingot4_netlist::TopCpu`) as a

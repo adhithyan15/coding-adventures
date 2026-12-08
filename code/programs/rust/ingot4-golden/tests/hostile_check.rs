@@ -365,3 +365,25 @@ fn printable_passes_only_space_and_visible_ascii() {
         format!("{}...[truncated]", "x".repeat(300))
     );
 }
+
+/// Security review (INFO): the three-way run fails closed on a program that
+/// does not fit the 256-byte W=8 address space.  The W=12 netlist could run
+/// it, but skipping the W=8 build would make "both widths agree" a lie, so
+/// the whole run is refused as a lock-step error naming the program.
+#[test]
+fn a_program_too_big_for_the_8_bit_pc_is_refused_not_skipped() {
+    let mut image = vec![0u8; 300];
+    image[299] = 0x01; // HLT at the end: a valid 4004 program
+    let err = ingot4_golden::run_all("big", &image).unwrap_err();
+    assert!(
+        matches!(&err, GoldenError::Lockstep { name, .. } if name == "big"),
+        "{err}"
+    );
+    // 255 bytes fit: NOPs up to an HLT at 0xFE agree three ways.  (An HLT in
+    // the very last byte would not: the 4004 leaves its PC at 0x100 after
+    // it, which an 8-bit PC cannot hold.)
+    let mut image = vec![0u8; 255];
+    image[254] = 0x01;
+    let run = ingot4_golden::run_all("fits", &image).expect("fits at W=8 and W=12");
+    assert_eq!(run.steps, 255);
+}
