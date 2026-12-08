@@ -1459,4 +1459,83 @@ mod tests {
         let e = check_claim(&c, &cut, &lim).unwrap_err();
         assert_eq!(e.code(), Some(Code::Hw10), "{e}");
     }
+
+    /// `check_claim` on a forged claim of every shape: each refusal names its code.
+    #[test]
+    fn every_malformed_claim_shape_is_refused_by_name() {
+        let net = toggler(false);
+        let cut = hnl_aig::import(&net).unwrap();
+        let lim = Limits::default();
+        let refuse = |c: &Claim<'_>, l: &Limits, want: Code, what: &str| {
+            let e = check_claim(c, &cut, l).unwrap_err();
+            assert_eq!(e.code(), Some(want), "{what}: {e}");
+        };
+        // A claim that cites.
+        let c = Claim::invariant("a/b/i", "s", &Rst)
+            .with_predicate(&Rst)
+            .with_inv("a/b/x", "a/b/y", &Rst);
+        refuse(&c, &lim, Code::Hw10, "cites an invariant");
+        let mut c = Claim::invariant("a/b/i", "s", &Rst).with_predicate(&Rst);
+        c.reset = Some("a/b/y".into());
+        refuse(&c, &lim, Code::Hw10, "cites a reset");
+        // Reset shapes.
+        let c = Claim::reset("a/b/r", "s", &Rst, &[false]).with_dont_care(&[0]);
+        refuse(&c, &lim, Code::Hw10, "don't-care");
+        let c = Claim::reset("a/b/r", "s", &Rst, &[false, false]);
+        refuse(&c, &lim, Code::Hw10, "init width");
+        let small = Limits {
+            max_state_bits: 0,
+            ..Limits::default()
+        };
+        let c = Claim::reset("a/b/r", "s", &Rst, &[false]);
+        refuse(&c, &small, Code::Hw01, "too many state bits");
+        // Invariant shapes.
+        let c = Claim::invariant("a/b/i", "s", &Rst);
+        refuse(&c, &lim, Code::Hw10, "no conjunct");
+        let c = Claim::invariant("a/b/i", "s", &Rst)
+            .with_conjunct("a", &Rst)
+            .with_conjunct("b", &Rst);
+        let one = Limits {
+            max_conjuncts: 1,
+            ..Limits::default()
+        };
+        refuse(&c, &one, Code::Hw01, "too many conjuncts");
+        let c = Claim::invariant("a/b/i", "s", &Rst)
+            .with_conjunct("a", &Rst)
+            .with_conjunct("a", &Rst);
+        refuse(&c, &lim, Code::Hw10, "duplicate names");
+        let c = Claim::invariant("a/b/i", "s", &Rst).with_conjunct("a b", &Rst);
+        refuse(&c, &lim, Code::Hw10, "hostile name");
+        let c = Claim::invariant("a/b/i", "s", &Rst)
+            .with_predicate(&Rst)
+            .with_predicate(&Rst);
+        refuse(&c, &lim, Code::Hw10, "unnamed twice");
+        // Bmc shapes.
+        let c = Claim::bmc("a/b/m", "s", &Rst, 0).with_predicate(&Rst);
+        refuse(&c, &lim, Code::Hw10, "depth 0");
+        let c = Claim::bmc("a/b/m", "s", &Rst, 33).with_predicate(&Rst);
+        refuse(&c, &lim, Code::Hw01, "depth over the limit");
+        // A well-formed bmc claim passes.
+        let c = Claim::bmc("a/b/m", "s", &Rst, 2).with_predicate(&Rst);
+        assert!(check_claim(&c, &cut, &lim).is_ok());
+        // No flip-flop.
+        let comb = hnl_aig::import(&FlatNetlist {
+            top: "w".into(),
+            inputs: vec![InputPort {
+                name: "a".into(),
+                width: 1,
+            }],
+            outputs: vec![OutputPort {
+                name: "y".into(),
+                bits: vec![2],
+            }],
+            flops: vec![],
+            cells: vec![],
+            symbols: vec![],
+        })
+        .unwrap();
+        let c = Claim::invariant("a/b/i", "s", &Rst).with_predicate(&Rst);
+        let e = check_claim(&c, &comb, &lim).unwrap_err();
+        assert_eq!(e.code(), Some(Code::Hw10), "{e}");
+    }
 }
