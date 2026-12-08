@@ -354,7 +354,8 @@ fn an_environment_that_reads_state_only_at_a_later_clock_is_hw10() {
     use std::cell::Cell;
     let net = counter();
     let p = NotThree;
-    // Clean at clock 0 (the first call of each build), a read of the state at clocks 1 and 2.
+    // `Env` is called once per build: clean in builds 0, 3, 6, ..., a read of the state in the
+    // others, so the first control build is the one refused.
     let calls = Cell::new(0u32);
     let claim = Claim::bmc("gate/t/bmc", "s", &RstInput, 3)
         .with_predicate(&p)

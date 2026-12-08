@@ -74,8 +74,8 @@ use crate::labels::{
 };
 use crate::limits::Limits;
 use crate::miter::{
-    cone_digest, cone_reach, ensure_same_domain, extends, nodes_are_ordered, predicate_edge,
-    set_digest, Encoded,
+    cone_digest, ensure_same_domain, extends, nodes_are_ordered, predicate_edge, set_digest,
+    Encoded,
 };
 use crate::mutate::{apply, catalogue_in, cone_of_flops, reset_network_candidates, Mutation};
 use crate::prove::{check_checker_size, RowEvidence, Uncommitted};
@@ -251,6 +251,92 @@ fn cone_inputs_within(aig: &Aig, root: Edge, allowed: &std::ops::Range<usize>) -
         .all(|n| !seen[n] || !matches!(aig.node(n), Node::Input(k) if !allowed.contains(&k)))
 }
 
+/// **One call of a predicate, reusable over other variables.**
+///
+/// A predicate is called once per build and returns an edge `root` whose cone reads some of
+/// the graph's variables. A `Template` is that cone, remembered as the ascending list of its
+/// node indices (a topological order: an AND reads only lower nodes). [`Template::over`]
+/// rebuilds the same structure with every variable `Input(k)` replaced by an edge the caller
+/// names:
+///
+/// ```text
+///   P(s) = !(s0 & s1)          cone:  Input(s0), Input(s1), And(s0, s1)        root = !And
+///   over(s0 -> d0, s1 -> d1):         d0,        d1,        And(d0, d1)        root = !And'
+/// ```
+///
+/// The result is `P` of the new variables **by construction**: no claim code runs, so the
+/// instance cannot differ from the one that was digested. This is what `instantiate` does for
+/// the cut's own logic at each clock, applied to the predicates.
+///
+/// Cost: the cone is walked once to make the template and once per instance; an operand is
+/// found by binary search in the cone list, so no table of the graph's size is allocated per
+/// instance (a bmc makes `clocks x conjuncts` instances).
+struct Template {
+    root: Edge,
+    /// The cone's node indices, ascending.
+    cone: Vec<usize>,
+}
+
+impl Template {
+    /// The template of the cone of `root` in `aig`.
+    fn of(aig: &Aig, root: Edge) -> Template {
+        let seen = cone_nodes(aig, root);
+        Template {
+            root,
+            cone: (0..seen.len()).filter(|&n| seen[n]).collect(),
+        }
+    }
+
+    /// The same structure over other variables: `leaf(k)` is the edge that stands for
+    /// `Input(k)`. `None` (a variable the caller has no replacement for) is an internal
+    /// error: the cone checks of [`Ob::build`] run before any substitution and refuse a
+    /// predicate that reads a variable outside its domain. The graph is refused past
+    /// `max_ands` **before** the instance is added.
+    fn over(
+        &self,
+        aig: &mut Aig,
+        max_ands: usize,
+        leaf: impl Fn(usize) -> Option<Edge>,
+    ) -> Result<Edge, Failure> {
+        if aig.num_ands().saturating_add(self.cone.len()) > max_ands {
+            return Err(hw(
+                Code::Hw01,
+                format!(
+                    "the instances of the predicates need more than the budget of {max_ands} AND nodes"
+                ),
+            ));
+        }
+        // `image[p]` is what cone node `self.cone[p]` became. An operand of an AND is a lower
+        // node of the same cone, so it is already in `image` when the AND is reached; were it
+        // not (a graph out of order), that is an internal error, never a silent constant.
+        let lost = || {
+            Failure::Internal(
+                "a predicate instance reads a variable or a node it has no replacement for"
+                    .to_string(),
+            )
+        };
+        let mut image: Vec<Edge> = Vec::with_capacity(self.cone.len());
+        let mapped = |image: &[Edge], e: Edge| -> Option<Edge> {
+            let p = self.cone.binary_search(&e.node()).ok()?;
+            let m = image.get(p).copied()?;
+            Some(if e.is_complemented() { !m } else { m })
+        };
+        for &n in &self.cone {
+            let e = match aig.node(n) {
+                Node::False => Edge::FALSE,
+                Node::Input(k) => leaf(k).ok_or_else(lost)?,
+                Node::And(a, b) => {
+                    let x = mapped(&image, a).ok_or_else(lost)?;
+                    let y = mapped(&image, b).ok_or_else(lost)?;
+                    aig.and(x, y)
+                }
+            };
+            image.push(e);
+        }
+        mapped(&image, self.root).ok_or_else(lost)
+    }
+}
+
 impl Ob {
     /// Build the obligation `obl` of `claim` over `cut`, read as `mode`.
     pub(crate) fn build(
@@ -290,12 +376,30 @@ impl Ob {
             nexts.push(d);
         }
 
-        // The predicates. P is built over the real state `s` (to check its cone and for the
-        // step premise) and over each next state, where it reads **no inputs** (they are
-        // constant 0: P is a predicate over state bits, and a P that read an input is refused
-        // by the cone check on the first build).
+        // ------------------------------------------------------------------------------
+        // The predicates: CLAIM CODE RUNS EXACTLY ONCE PER PREDICATE PER BUILD.
+        //
+        // An obligation needs each predicate in several places: P on the state `s` (the step
+        // premise) and on every next state (the conclusion), Env at every clock of a bmc.
+        // Calling the claim's closure once per place would make each place a separate
+        // statement by the claim: a closure with hidden state could answer `!x` where its
+        // answer is digested and `!x | z` where it is the conclusion, and the row would carry
+        // the digest of a predicate that was never proved. (The conclusion would be RESTATED
+        // by the claim, not DERIVED: VER18 6.2 and the lesson
+        // `a-sat-miter-must-derive-its-negated-invariant-from-the-transition`.)
+        //
+        // So each closure is called once, over the cut's own variables (`i_0` and `s`), and
+        // that one graph is the predicate: it is the thing digested, and every other place
+        // is the SAME graph with its variables replaced, by `Template::over`, which is engine
+        // code. There is no second call that could differ.
+        //
+        //   called once                derived by substitution (never by a call)
+        //   -----------------------    ------------------------------------------------------
+        //   Env(i_0)                   Env(i_t)                 i_0  ->  i_t        (bmc, t > 0)
+        //   Rst(i_0)                   (used at clock 0 only)
+        //   P_j(s)                     P_j(d_t(s, i_0..i_t))    s    ->  next state of clock t
+        // ------------------------------------------------------------------------------
         let io0 = io_over(cut, &ins[0], &cut.s)?;
-        let zeros = vec![Edge::FALSE; n_i];
         let env0 = predicate_edge(
             &mut sym,
             sym_id,
@@ -316,33 +420,6 @@ impl Ob {
                 conj_s.push(e);
             }
         }
-        let mut env_t: Vec<Edge> = env0.into_iter().collect();
-        if claim.env.is_some() {
-            for t in 1..clocks {
-                let io = io_over(cut, &ins[t], &nexts[t - 1])?;
-                if let Some(e) = predicate_edge(
-                    &mut sym,
-                    sym_id,
-                    claim.env.as_ref().map(|c| &c.sym),
-                    &io,
-                    "environment",
-                )? {
-                    env_t.push(e);
-                }
-            }
-        }
-        // P_j(s_t) for every clock t of the unrolling (t = 0 is the state after the reset clock).
-        let mut conj_d: Vec<Vec<Edge>> = Vec::new();
-        for next in nexts.iter().take(if obl == Obl::Bmc { clocks } else { 1 }) {
-            let io = io_over(cut, &zeros, next)?;
-            let mut row = Vec::new();
-            for c in &claim.invs {
-                if let Some(e) = predicate_edge(&mut sym, sym_id, Some(&c.sym), &io, "invariant")? {
-                    row.push(e);
-                }
-            }
-            conj_d.push(row);
-        }
         ensure_same_domain(&sym, sym_id)?;
         // `predicate_edge` has already refused every misuse of an operation (`HW10`); the one
         // fault it passes on is the size budget.
@@ -353,8 +430,9 @@ impl Ob {
             ));
         }
 
-        // The claim's code has run; nothing it built is trusted yet (the four checks of
-        // `Miter::build`, for a graph that also holds the unrolled copies).
+        // The claim's code has run, for the last time in this build; nothing it built is
+        // trusted yet (the four checks of `Miter::build`, for a graph that also holds the
+        // unrolled copies).
         let expected = n_i + n_s + (clocks - 1) * n_i;
         if sym.aig().num_inputs() != expected {
             return Err(hw(
@@ -372,11 +450,10 @@ impl Ob {
             ));
         }
         let nodes = sym.aig().num_nodes();
-        let foreign = env_t
+        let foreign = env0
             .iter()
             .chain(rst0.iter())
             .chain(conj_s.iter())
-            .chain(conj_d.iter().flatten())
             .any(|e| e.node() >= nodes);
         if foreign || !nodes_are_ordered(sym.aig(), cut.aig.num_nodes()) {
             return Err(hw(
@@ -384,19 +461,12 @@ impl Ob {
                 "a predicate used an edge that is not a node of the obligation's graph (an edge of a foreign AIG?)",
             ));
         }
-        // VER18 5.4 / 5.5: Env and Rst read input bits only; P reads state bits only. The
-        // environment of clock `t` reads only the inputs of clock `t`: those of clock 0 are the
-        // cut's, those of a later clock are the fresh variables the unrolling made for it.
-        let clock_inputs = |t: usize| -> std::ops::Range<usize> {
-            if t == 0 {
-                0..n_i
-            } else {
-                let lo = n_i + n_s + (t - 1) * n_i;
-                lo..lo + n_i
-            }
-        };
-        for (t, e) in env_t.iter().enumerate() {
-            if !cone_inputs_within(sym.aig(), *e, &clock_inputs(t)) {
+        // VER18 5.4 / 5.5: Env and Rst read input bits only, and only those of clock 0 (the
+        // variables they were called over: not the state, not the inputs the unrolling made
+        // for a later clock); P reads state bits only. These checks are also what makes the
+        // substitutions below total: every variable in a cone is one the substitution maps.
+        for e in env0.iter() {
+            if !cone_inputs_within(sym.aig(), *e, &(0..n_i)) {
                 return Err(hw(
                     Code::Hw10,
                     "the environment predicate reads a state bit (or an input of another clock); it is a predicate over the input bits of its own clock only",
@@ -404,20 +474,43 @@ impl Ob {
             }
         }
         for e in rst0.iter() {
-            if cone_reach(sym.aig(), *e, n_i).1 {
+            if !cone_inputs_within(sym.aig(), *e, &(0..n_i)) {
                 return Err(hw(
                     Code::Hw10,
-                    "the reset predicate reads a state bit; it is a predicate over input bits only",
+                    "the reset predicate reads a state bit (or an input of another clock); it is a predicate over input bits only",
                 ));
             }
         }
         for &e in &conj_s {
-            if cone_reach(sym.aig(), e, n_i).0 {
+            if !cone_inputs_within(sym.aig(), e, &(n_i..n_i + n_s)) {
                 return Err(hw(
                     Code::Hw10,
                     "the invariant predicate reads a primary input bit; P is a predicate over state bits only",
                 ));
             }
+        }
+
+        // Every other instance, derived. `Env(i_t)`: the inputs of clock 0 become those of
+        // clock `t`. `P_j(s_t)`: the state becomes the next-state edges of clock `t` (clock 0
+        // is the state after the reset clock).
+        let budget = limits.max_ands;
+        let mut env_t: Vec<Edge> = env0.into_iter().collect();
+        if let Some(e) = env0 {
+            let env = Template::of(sym.aig(), e);
+            for fresh in ins.iter().skip(1) {
+                env_t.push(env.over(sym.aig_mut(), budget, |k| fresh.get(k).copied())?);
+            }
+        }
+        let templates: Vec<Template> = conj_s.iter().map(|&e| Template::of(sym.aig(), e)).collect();
+        let mut conj_d: Vec<Vec<Edge>> = Vec::new();
+        for next in nexts.iter().take(if obl == Obl::Bmc { clocks } else { 1 }) {
+            let mut row = Vec::with_capacity(templates.len());
+            for p in &templates {
+                row.push(p.over(sym.aig_mut(), budget, |k| {
+                    k.checked_sub(n_i).and_then(|b| next.get(b).copied())
+                })?);
+            }
+            conj_d.push(row);
         }
 
         let digests = Digests {
@@ -1939,5 +2032,59 @@ mod tests {
         assert!(rep.holds && rep.bad);
         let rep = replay(&bmc, &net, &cut, Obl::Bmc, Mode::FlipProp(9), &pt).unwrap();
         assert!(!rep.bad);
+    }
+
+    /// A template instantiated over other variables is the same function of them; and its
+    /// two refusals: past the node budget (before a node is added), and a variable with no
+    /// replacement (an internal error, never a silent constant).
+    #[test]
+    fn a_template_is_the_same_structure_over_other_variables() {
+        let mut g = Aig::new();
+        let (a, b, c, d) = (g.input(), g.input(), g.input(), g.input());
+        // f(a, b) = a & !b, complemented at the root.
+        let f = !g.and(a, !b);
+        let t = Template::of(&g, f);
+        let over = t
+            .over(&mut g, 100, |k| {
+                [Some(c), Some(d)].get(k).copied().flatten()
+            })
+            .unwrap();
+        for bits in 0..16u32 {
+            let ins: Vec<bool> = (0..4).map(|k| bits >> k & 1 == 1).collect();
+            assert_eq!(g.eval(over, &ins), !(ins[2] && !ins[3]), "{bits:04b}");
+        }
+        // The constant keeps no variable.
+        let k = Template::of(&g, Edge::TRUE);
+        assert_eq!(k.over(&mut g, 100, |_| None).unwrap(), Edge::TRUE);
+        // The budget counts the instance before it is added.
+        let before = g.num_ands();
+        let e = t.over(&mut g, before, |_| Some(c)).unwrap_err();
+        assert_eq!(e.code(), Some(Code::Hw01), "{e}");
+        assert_eq!(g.num_ands(), before);
+        // A variable with no replacement.
+        let e = t.over(&mut g, 100, |k| (k == 0).then_some(c)).unwrap_err();
+        assert!(
+            e.code().is_none() && e.to_string().contains("no replacement"),
+            "{e}"
+        );
+        // A template whose root is outside its own cone list (a graph out of order).
+        let broken = Template {
+            root: f,
+            cone: Vec::new(),
+        };
+        assert!(broken
+            .over(&mut g, 100, |_| Some(c))
+            .unwrap_err()
+            .code()
+            .is_none());
+        let broken = Template {
+            root: f,
+            cone: vec![f.node()],
+        };
+        assert!(broken
+            .over(&mut g, 100, |_| Some(c))
+            .unwrap_err()
+            .code()
+            .is_none());
     }
 }
