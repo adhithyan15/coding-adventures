@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import math
 
-import pytest
+from _harness import assert_raises, register_module_tests
+from coding_adventures_test_bootstrap import Suite
 
 from dsp_conv import (
     BoundaryMode,
@@ -123,5 +124,12 @@ def test_convolve2d_nested_and_flat() -> None:
     )
     assert len(flat_same) == 9
 
-    with pytest.raises(ImageSizeMismatchError):
-        convolve2d(img_2d, flat_ker)  # Missing kernel dimensions for flat kernel
+    assert_raises(
+        ImageSizeMismatchError,
+        lambda: convolve2d(img_2d, flat_ker),
+    )
+
+
+def register_tests(suite: Suite, prefix: str = "two_d") -> None:
+    """Register all 2-D convolution tests on ``suite``."""
+    register_module_tests(suite, prefix, globals())

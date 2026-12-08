@@ -1,12 +1,89 @@
 package main
 
 import (
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
 
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/discovery"
+	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/hasher"
 )
+
+func TestBoardVMCRCReferenceWindowsFrontAndCargoConfigHash(t *testing.T) {
+	repoRoot, err := filepath.Abs(filepath.Join("..", "..", "..", ".."))
+	if err != nil {
+		t.Fatal(err)
+	}
+	oracleDir := filepath.Join(repoRoot, "code", "packages", "python", "warrant-oracle")
+	front := discovery.GetBuildFileForPlatform(oracleDir, "windows")
+	if filepath.Base(front) != "BUILD_windows" {
+		t.Fatalf("Windows selected %q, want the package's BUILD_windows", front)
+	}
+	lines := discovery.ReadLines(front)
+	const expected = `set PYTHONPATH=src&& python tests\test_board_vm_crc_reference.py`
+	count := 0
+	for _, line := range lines {
+		if line == expected {
+			count++
+		}
+	}
+	if count != 1 {
+		t.Fatalf("active Windows oracle front has CRC checker line %d times, want once: %q", count, expected)
+	}
+
+	changed := warrantOracleCargoConfig
+	packages := []discovery.Package{{Name: "python/warrant-oracle", Language: "python"}}
+	consumers, err := repositoryInputConsumersForChange([]string{changed}, packages, "python")
+	if err != nil || !reflect.DeepEqual(consumers, map[string]bool{"python/warrant-oracle": true}) {
+		t.Fatalf("Cargo config change selected %v (err %v), want only python/warrant-oracle", consumers, err)
+	}
+	inputs := repositoryInputsForPackage("python/warrant-oracle")
+	if !reflect.DeepEqual(inputs, []string{warrantOracleCargoConfig}) {
+		t.Fatalf("oracle package hash inputs = %v, want the exact Cargo config", inputs)
+	}
+
+	root := t.TempDir()
+	packageRoot := filepath.Join(root, "code", "packages", "python", "warrant-oracle")
+	checker := filepath.Join(packageRoot, "tests", "test_board_vm_crc_reference.py")
+	config := filepath.Join(root, filepath.FromSlash(warrantOracleCargoConfig))
+	for _, path := range []string{checker, config} {
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(checker, []byte("# first checker source\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(config, []byte("[target]\nlinker = \"rust-lld\"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	pkg := discovery.Package{Name: "python/warrant-oracle", Language: "python", Path: packageRoot}
+	hash := func() string {
+		t.Helper()
+		digest, hashErr := hasher.HashPackageWithRepositoryInputs(pkg, root, repositoryInputsForPackage(pkg.Name))
+		if hashErr != nil {
+			t.Fatalf("hash oracle package: %v", hashErr)
+		}
+		return digest
+	}
+	before := hash()
+	if err := os.WriteFile(config, []byte("[target]\nlinker = \"different-linker\"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	afterConfig := hash()
+	if before == afterConfig {
+		t.Fatal("editing the consumed Cargo config did not change the oracle package hash")
+	}
+	if err := os.WriteFile(checker, []byte("# second checker source\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	afterChecker := hash()
+	if afterConfig == afterChecker {
+		t.Fatal("editing the CRC checker source did not change the oracle package hash")
+	}
+}
 
 // CV2-S3d: the committed ct-compare warrant-corpus-v2 fixture is checked by two
 // packages whose own directories do not contain it. rust/warrant-corpus-gen's
@@ -19,13 +96,22 @@ func TestWarrantCorpusV2FixtureSelectsGeneratorAndOracle(t *testing.T) {
 		{Name: "rust/warrant-corpus-gen", Language: "rust"},
 		{Name: "python/warrant-oracle", Language: "python"},
 		{Name: "rust/warrant-grammar", Language: "rust"},
+		{Name: "rust/board-vm-bluetooth", Language: "rust"},
+		{Name: "rust/board-vm-client", Language: "rust"},
+		{Name: "rust/vos-pool-any", Language: "rust"},
+		{Name: "rust/vos-pool-bitmap", Language: "rust"},
+		{Name: "rust/vos-sched-any", Language: "rust"},
+		{Name: "rust/vos-sched-fp-bitmap", Language: "rust"},
+		{Name: "rust/vos-sched-rr", Language: "rust"},
+		{Name: "rust/board-vm-protocol", Language: "rust"},
+		{Name: "rust/board-vm-ir", Language: "rust"},
+		{Name: "typescript/board-vm-client", Language: "typescript"},
 		{Name: "rust/ca-assurance-report", Language: "rust"},
 		{Name: "rust/ct-compare", Language: "rust"},
 		{Name: "python/warrant-corpus", Language: "python"},
 		{Name: "python/ct-compare", Language: "python"},
 		{Name: "typescript/warrant-corpus", Language: "typescript"},
 		{Name: "typescript/ct-compare", Language: "typescript"},
-		{Name: "typescript/board-vm-client", Language: "typescript"},
 		{Name: "go/warrant-corpus", Language: "go"},
 		{Name: "go/ct-compare", Language: "go"},
 		{Name: "rust/arithmetic", Language: "rust"},
@@ -48,6 +134,7 @@ func TestWarrantCorpusV2FixtureSelectsGeneratorAndOracle(t *testing.T) {
 		}
 		if strings.HasSuffix(changed, "/evidence.bindings") {
 			want["go/programs/build-tool"] = true
+			want["rust/warrant-grammar"] = true
 		}
 		return want
 	}
@@ -66,8 +153,12 @@ func TestWarrantCorpusV2FixtureSelectsGeneratorAndOracle(t *testing.T) {
 			t.Fatalf("%s selected %v (err %v), want exactly the generator and the oracle", changed, got, err)
 		}
 		// A single-language run keeps only that language's consumer.
-		if got, _ := repositoryInputConsumersForChange([]string{changed}, packages, "rust"); !reflect.DeepEqual(got, map[string]bool{"rust/warrant-corpus-gen": true}) {
-			t.Fatalf("%s: rust-only run selected %v", changed, got)
+		wantRust := map[string]bool{"rust/warrant-corpus-gen": true}
+		if strings.HasSuffix(changed, "/evidence.bindings") {
+			wantRust["rust/warrant-grammar"] = true
+		}
+		if got, _ := repositoryInputConsumersForChange([]string{changed}, packages, "rust"); !reflect.DeepEqual(got, wantRust) {
+			t.Fatalf("%s: rust-only run selected %v, want %v", changed, got, wantRust)
 		}
 		if got, _ := repositoryInputConsumersForChange([]string{changed}, packages, "python"); !reflect.DeepEqual(got, map[string]bool{"python/warrant-oracle": true}) {
 			t.Fatalf("%s: python-only run selected %v", changed, got)
@@ -88,8 +179,12 @@ func TestWarrantCorpusV2FixtureSelectsGeneratorAndOracle(t *testing.T) {
 		if err != nil || !reflect.DeepEqual(got, bothFor(changed)) {
 			t.Fatalf("%s selected %v (err %v), want exactly the generator and the oracle", changed, got, err)
 		}
-		if got, _ := repositoryInputConsumersForChange([]string{changed}, packages, "rust"); !reflect.DeepEqual(got, map[string]bool{"rust/warrant-corpus-gen": true}) {
-			t.Fatalf("%s: rust-only run selected %v", changed, got)
+		wantRust := map[string]bool{"rust/warrant-corpus-gen": true}
+		if strings.HasSuffix(changed, "/evidence.bindings") {
+			wantRust["rust/warrant-grammar"] = true
+		}
+		if got, _ := repositoryInputConsumersForChange([]string{changed}, packages, "rust"); !reflect.DeepEqual(got, wantRust) {
+			t.Fatalf("%s: rust-only run selected %v, want %v", changed, got, wantRust)
 		}
 		if got, _ := repositoryInputConsumersForChange([]string{changed}, packages, "python"); !reflect.DeepEqual(got, map[string]bool{"python/warrant-oracle": true}) {
 			t.Fatalf("%s: python-only run selected %v", changed, got)
@@ -111,8 +206,12 @@ func TestWarrantCorpusV2FixtureSelectsGeneratorAndOracle(t *testing.T) {
 		if err != nil || !reflect.DeepEqual(got, bothFor(changed)) {
 			t.Fatalf("%s selected %v (err %v), want exactly the generator and the oracle", changed, got, err)
 		}
-		if got, _ := repositoryInputConsumersForChange([]string{changed}, packages, "rust"); !reflect.DeepEqual(got, map[string]bool{"rust/warrant-corpus-gen": true}) {
-			t.Fatalf("%s: rust-only run selected %v", changed, got)
+		wantRust := map[string]bool{"rust/warrant-corpus-gen": true}
+		if strings.HasSuffix(changed, "/evidence.bindings") {
+			wantRust["rust/warrant-grammar"] = true
+		}
+		if got, _ := repositoryInputConsumersForChange([]string{changed}, packages, "rust"); !reflect.DeepEqual(got, wantRust) {
+			t.Fatalf("%s: rust-only run selected %v, want %v", changed, got, wantRust)
 		}
 		if got, _ := repositoryInputConsumersForChange([]string{changed}, packages, "python"); !reflect.DeepEqual(got, map[string]bool{"python/warrant-oracle": true}) {
 			t.Fatalf("%s: python-only run selected %v", changed, got)
@@ -134,8 +233,12 @@ func TestWarrantCorpusV2FixtureSelectsGeneratorAndOracle(t *testing.T) {
 		if err != nil || !reflect.DeepEqual(got, bothFor(changed)) {
 			t.Fatalf("%s selected %v (err %v), want exactly the generator and the oracle", changed, got, err)
 		}
-		if got, _ := repositoryInputConsumersForChange([]string{changed}, packages, "rust"); !reflect.DeepEqual(got, map[string]bool{"rust/warrant-corpus-gen": true}) {
-			t.Fatalf("%s: rust-only run selected %v", changed, got)
+		wantRust := map[string]bool{"rust/warrant-corpus-gen": true}
+		if strings.HasSuffix(changed, "/evidence.bindings") {
+			wantRust["rust/warrant-grammar"] = true
+		}
+		if got, _ := repositoryInputConsumersForChange([]string{changed}, packages, "rust"); !reflect.DeepEqual(got, wantRust) {
+			t.Fatalf("%s: rust-only run selected %v, want %v", changed, got, wantRust)
 		}
 		if got, _ := repositoryInputConsumersForChange([]string{changed}, packages, "python"); !reflect.DeepEqual(got, map[string]bool{"python/warrant-oracle": true}) {
 			t.Fatalf("%s: python-only run selected %v", changed, got)
@@ -171,8 +274,12 @@ func TestWarrantCorpusV2FixtureSelectsGeneratorAndOracle(t *testing.T) {
 		if err != nil || !reflect.DeepEqual(got, bothFor(changed)) {
 			t.Fatalf("%s selected %v (err %v), want exactly the generator and the oracle", changed, got, err)
 		}
-		if got, _ := repositoryInputConsumersForChange([]string{changed}, packages, "rust"); !reflect.DeepEqual(got, map[string]bool{"rust/warrant-corpus-gen": true}) {
-			t.Fatalf("%s: rust-only run selected %v", changed, got)
+		wantRust := map[string]bool{"rust/warrant-corpus-gen": true}
+		if strings.HasSuffix(changed, "/evidence.bindings") {
+			wantRust["rust/warrant-grammar"] = true
+		}
+		if got, _ := repositoryInputConsumersForChange([]string{changed}, packages, "rust"); !reflect.DeepEqual(got, wantRust) {
+			t.Fatalf("%s: rust-only run selected %v, want %v", changed, got, wantRust)
 		}
 		if got, _ := repositoryInputConsumersForChange([]string{changed}, packages, "python"); !reflect.DeepEqual(got, map[string]bool{"python/warrant-oracle": true}) {
 			t.Fatalf("%s: python-only run selected %v", changed, got)
@@ -196,8 +303,12 @@ func TestWarrantCorpusV2FixtureSelectsGeneratorAndOracle(t *testing.T) {
 		if err != nil || !reflect.DeepEqual(got, bothFor(changed)) {
 			t.Fatalf("%s selected %v (err %v), want exactly the generator and the oracle", changed, got, err)
 		}
-		if got, _ := repositoryInputConsumersForChange([]string{changed}, packages, "rust"); !reflect.DeepEqual(got, map[string]bool{"rust/warrant-corpus-gen": true}) {
-			t.Fatalf("%s: rust-only run selected %v", changed, got)
+		wantRust := map[string]bool{"rust/warrant-corpus-gen": true}
+		if strings.HasSuffix(changed, "/evidence.bindings") {
+			wantRust["rust/warrant-grammar"] = true
+		}
+		if got, _ := repositoryInputConsumersForChange([]string{changed}, packages, "rust"); !reflect.DeepEqual(got, wantRust) {
+			t.Fatalf("%s: rust-only run selected %v, want %v", changed, got, wantRust)
 		}
 		if got, _ := repositoryInputConsumersForChange([]string{changed}, packages, "python"); !reflect.DeepEqual(got, map[string]bool{"python/warrant-oracle": true}) {
 			t.Fatalf("%s: python-only run selected %v", changed, got)
@@ -292,18 +403,39 @@ func TestWarrantCorpusV2FixtureSelectsGeneratorAndOracle(t *testing.T) {
 		t.Fatalf("shared process supervisor path selected wrong CRC consumers")
 	}
 	got, err = repositoryInputConsumersForChange([]string{crcSupervisor}, packages, "all")
-	wantCRCSupervisor := map[string]bool{
+	wantCRCConsumers := map[string]bool{
 		"python/warrant-oracle":      true,
 		"rust/warrant-grammar":       true,
+		"rust/board-vm-bluetooth":    true,
+		"rust/board-vm-protocol":     true,
+		"rust/board-vm-ir":           true,
+		"rust/board-vm-client":       true,
 		"typescript/board-vm-client": true,
+		"rust/vos-pool-any":          true,
+		"rust/vos-pool-bitmap":       true,
+		"rust/vos-sched-any":         true,
+		"rust/vos-sched-fp-bitmap":   true,
+		"rust/vos-sched-rr":          true,
 	}
-	if err != nil || !reflect.DeepEqual(got, wantCRCSupervisor) {
-		t.Fatalf("%s selected %v (err %v), want all three direct supervisor consumers", crcSupervisor, got, err)
+	if err != nil || !reflect.DeepEqual(got, wantCRCConsumers) {
+		t.Fatalf("%s selected %v (err %v), want %v", crcSupervisor, got, err, wantCRCConsumers)
 	}
 	if got, _ := repositoryInputConsumersForChange([]string{crcSupervisor}, packages, "python"); !reflect.DeepEqual(got, map[string]bool{"python/warrant-oracle": true}) {
 		t.Fatalf("%s: python-only run selected %v", crcSupervisor, got)
 	}
-	if got, _ := repositoryInputConsumersForChange([]string{crcSupervisor}, packages, "rust"); !reflect.DeepEqual(got, map[string]bool{"rust/warrant-grammar": true}) {
+	wantRustSupervisor := map[string]bool{
+		"rust/warrant-grammar":     true,
+		"rust/board-vm-bluetooth":  true,
+		"rust/board-vm-protocol":   true,
+		"rust/board-vm-ir":         true,
+		"rust/board-vm-client":     true,
+		"rust/vos-pool-any":        true,
+		"rust/vos-pool-bitmap":     true,
+		"rust/vos-sched-any":       true,
+		"rust/vos-sched-fp-bitmap": true,
+		"rust/vos-sched-rr":        true,
+	}
+	if got, _ := repositoryInputConsumersForChange([]string{crcSupervisor}, packages, "rust"); !reflect.DeepEqual(got, wantRustSupervisor) {
 		t.Fatalf("%s: rust-only run selected %v", crcSupervisor, got)
 	}
 	if got, _ := repositoryInputConsumersForChange([]string{crcSupervisor}, packages, "typescript"); !reflect.DeepEqual(got, map[string]bool{"typescript/board-vm-client": true}) {

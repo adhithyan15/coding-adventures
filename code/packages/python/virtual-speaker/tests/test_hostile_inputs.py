@@ -8,7 +8,7 @@ from fractions import Fraction
 from numbers import Real
 from pathlib import Path
 
-import pytest
+from _harness import parametrize, raises
 
 from virtual_speaker import MAX_SPEAKER_GAIN, LinearSpeakerSignal
 
@@ -23,7 +23,7 @@ class _FixedSignal:
 
 
 class TestCwe20TypeAndNumericValidation:
-    @pytest.mark.parametrize(
+    @parametrize(
         "bad_val",
         [
             True,
@@ -37,18 +37,18 @@ class TestCwe20TypeAndNumericValidation:
         ],
     )
     def test_rejects_bool_non_finite_and_non_real(self, bad_val: object) -> None:
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             LinearSpeakerSignal(_FixedSignal(0.0), speaker_gain=bad_val)  # type: ignore[arg-type]
 
         speaker = LinearSpeakerSignal(_FixedSignal(0.0), speaker_gain=1.0)
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             speaker.value_at(bad_val)  # type: ignore[arg-type]
 
         bad_speaker = LinearSpeakerSignal(_FixedSignal(bad_val), speaker_gain=1.0)
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             bad_speaker.value_at(0.0)
 
-    @pytest.mark.parametrize(
+    @parametrize(
         "huge_real",
         [10**400, -(10**400), Fraction(10**400, 3), Fraction(-(10**400), 3)],
         ids=["int-pos", "int-neg", "frac-pos", "frac-neg"],
@@ -56,47 +56,47 @@ class TestCwe20TypeAndNumericValidation:
     def test_huge_real_overflows_raise_value_error_not_overflow_error(
         self, huge_real: object
     ) -> None:
-        with pytest.raises(ValueError, match="overflows float range"):
+        with raises(ValueError, match="overflows float range"):
             LinearSpeakerSignal(_FixedSignal(0.0), speaker_gain=huge_real)  # type: ignore[arg-type]
 
         speaker = LinearSpeakerSignal(_FixedSignal(0.0), speaker_gain=1.0)
-        with pytest.raises(ValueError, match="overflows float range"):
+        with raises(ValueError, match="overflows float range"):
             speaker.value_at(huge_real)  # type: ignore[arg-type]
 
         bad_speaker = LinearSpeakerSignal(_FixedSignal(huge_real), speaker_gain=1.0)
-        with pytest.raises(ValueError, match="overflows float range"):
+        with raises(ValueError, match="overflows float range"):
             bad_speaker.value_at(0.0)
 
     def test_output_multiplication_overflow_rejected(self) -> None:
         speaker = LinearSpeakerSignal(_FixedSignal(1e305), speaker_gain=1e6)
-        with pytest.raises(ValueError, match="must be finite"):
+        with raises(ValueError, match="must be finite"):
             speaker.value_at(0.0)
 
     def test_invalid_analog_signal_rejected(self) -> None:
         class _NonCallableValueAt:
             value_at = 42
 
-        with pytest.raises(ValueError, match="value_at"):
+        with raises(ValueError, match="value_at"):
             LinearSpeakerSignal(_NonCallableValueAt())  # type: ignore[arg-type]
 
 
 class TestCwe190SafeRepr:
     def test_huge_string_and_small_string_repr_bounded(self) -> None:
-        with pytest.raises(ValueError, match="<str len=5000>") as exc:
+        with raises(ValueError, match="<str len=5000>") as exc:
             LinearSpeakerSignal(_FixedSignal(0.0), speaker_gain="x" * 5000)  # type: ignore[arg-type]
         assert len(str(exc.value)) < 160
 
-        with pytest.raises(ValueError, match="'bad'"):
+        with raises(ValueError, match="'bad'"):
             LinearSpeakerSignal(_FixedSignal(0.0), speaker_gain="bad")  # type: ignore[arg-type]
 
 
 class TestCwe400SpeakerGainBounds:
-    @pytest.mark.parametrize(
+    @parametrize(
         "bad_gain",
         [MAX_SPEAKER_GAIN + 0.1, -(MAX_SPEAKER_GAIN + 0.1)],
     )
     def test_rejects_excessive_gain(self, bad_gain: float) -> None:
-        with pytest.raises(ValueError, match="MAX_SPEAKER_GAIN"):
+        with raises(ValueError, match="MAX_SPEAKER_GAIN"):
             LinearSpeakerSignal(_FixedSignal(0.0), speaker_gain=bad_gain)
 
 

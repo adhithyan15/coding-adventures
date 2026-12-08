@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use coding_adventures_sha256::sha256_hex;
 use coding_adventures_test_bootstrap::Verdict;
 use coding_adventures_warrant_grammar::binding::{
-    BindingManifest, ErrorNormalization, EvidenceBindingFile, OpBinding,
+    parse_evidence_bindings, BindingManifest, EvidenceBindingFile, OpBinding,
 };
 use coding_adventures_warrant_grammar::checker::check_warrant;
 use coding_adventures_warrant_grammar::codegen::{CodegenErrorKind, DiagnosticCode};
@@ -37,39 +37,21 @@ fn with_parsed<R>(src: &str, f: impl FnOnce(&WarrantFile) -> R) -> R {
     f(&file)
 }
 
-fn bind(export: &str, widths: &[&str], fresh: bool, norm: Option<&str>) -> OpBinding {
+fn bind(export: &str, widths: &[&str], fresh: bool, fault: &str) -> OpBinding {
     OpBinding {
         export: Some(export.into()),
         driver: None,
         static_params: widths.iter().map(|s| s.to_string()).collect(),
         fresh,
-        error_normalization: norm.map(|c| ErrorNormalization {
-            kind: "panic_to_error".into(),
-            error_case: c.into(),
-        }),
-        negative_controls: vec!["x".into()],
+        error_normalization: None,
+        negative_controls: vec![fault.into()],
     }
 }
 
 fn ct_bindings() -> BindingManifest {
-    let mut b = BTreeMap::new();
-    b.insert("eq".into(), bind("ct_eq", &[], false, None));
-    b.insert("eq_fixed".into(), bind("ct_eq_fixed", &["N"], false, None));
-    b.insert(
-        "select_bytes".into(),
-        bind(
-            "ct_select_bytes",
-            &[],
-            true,
-            Some("CT_SELECT_LENGTH_MISMATCH"),
-        ),
-    );
-    b.insert("eq_u64".into(), bind("ct_eq_u64", &[], false, None));
-    BindingManifest {
-        package: "coding_adventures_ct_compare".into(),
-        revision: "0.1.0".into(),
-        bindings: b,
-    }
+    parse_evidence_bindings(include_str!("../../ct-compare/evidence.bindings"))
+        .expect("checked-in CT bindings")
+        .manifest
 }
 
 fn options(spec: &str) -> EvidenceOptions {
@@ -113,6 +95,7 @@ fn wrap(manifest: BindingManifest) -> EvidenceBindingFile {
         proofs_not_live: BTreeMap::new(),
         hosts: Default::default(),
         realizations: BTreeMap::new(),
+        state_roles: BTreeMap::new(),
     }
 }
 
@@ -128,7 +111,9 @@ fn checked_in_harness_matches_the_spec_and_generator() {
         "tests/generated/warrant_evidence.rs is stale; run the gen_evidence example"
     );
     assert!(CHECKED_IN.contains(&sha256_hex(SPEC.as_bytes())));
-    assert!(CHECKED_IN.contains("run::main_recorded(&suite, write_manifest)"));
+    assert!(CHECKED_IN.contains("run::main_recorded(&suite, finish)"));
+    assert!(CHECKED_IN.contains("warrant: cannot write evidence manifest"));
+    assert!(CHECKED_IN.contains("manifest::write(&path, &doc)"));
     assert!(!CHECKED_IN.contains("main_recorded_with_preterminal"));
 }
 
@@ -242,7 +227,7 @@ fn fault_names_round_trip() {
 fn generator_refuses_what_it_cannot_translate() {
     let head = "warrant t\n  op eq(a: Bytes, b: Bytes) -> Bool\n  assume platform:\n    none\n  assume environment:\n    none\n  bound eq:\n    steps <= 10\n";
     let mut b = BTreeMap::new();
-    b.insert("eq".to_string(), bind("ct_eq", &[], false, None));
+    b.insert("eq".to_string(), bind("ct_eq", &[], false, "invert"));
     let bindings = BindingManifest {
         package: "p".into(),
         revision: "0".into(),
@@ -307,7 +292,7 @@ fn generator_refuses_unadaptable_signatures_and_missing_normalization() {
     // Three-Bytes operation has no adapter shape.
     let src = "warrant t\n  op tri(a: Bytes, b: Bytes, c: Bytes) -> Bool\n  assume platform:\n    none\n  assume environment:\n    none\n  bound tri:\n    steps <= 10\n  claim c:\n    forall a: Bytes. tri(a, a, a) == true\n";
     let mut b = BTreeMap::new();
-    b.insert("tri".to_string(), bind("tri", &[], false, None));
+    b.insert("tri".to_string(), bind("tri", &[], false, "x"));
     let bindings = BindingManifest {
         package: "p".into(),
         revision: "0".into(),
@@ -321,7 +306,7 @@ fn generator_refuses_unadaptable_signatures_and_missing_normalization() {
     // select shape without error normalization is a binding error.
     let src = "warrant t\n  error E = BAD\n  op sel(a: Bytes, b: Bytes, c: Bool) -> Result<Bytes, E> fresh\n  assume platform:\n    none\n  assume environment:\n    none\n  bound sel:\n    steps <= 10\n  claim c:\n    forall a: Bytes, b: Bytes | len(a) == len(b), c: Bool. sel(a, b, c) == Ok(a)\n";
     let mut b = BTreeMap::new();
-    b.insert("sel".to_string(), bind("sel", &[], true, None));
+    b.insert("sel".to_string(), bind("sel", &[], true, "x"));
     let bindings = BindingManifest {
         package: "p".into(),
         revision: "0".into(),
@@ -329,6 +314,7 @@ fn generator_refuses_unadaptable_signatures_and_missing_normalization() {
     };
     let (code, msg) = generate_src(src, &bindings).unwrap_err();
     assert_eq!(code, DiagnosticCode::W0704, "{msg}");
+    assert!(msg.contains("no error normalization"), "{msg}");
     let _ = CodegenErrorKind::DivisionByZero;
 }
 
@@ -348,7 +334,7 @@ fn missing_binding_is_rejected_by_validation() {
 fn model_calling_an_operation_is_rejected() {
     let src = "warrant t\n  model m(a: Bytes) -> Bool = eq(a, a)\n  op eq(a: Bytes, b: Bytes) -> Bool\n  assume platform:\n    none\n  assume environment:\n    none\n  bound eq:\n    steps <= 10\n  claim c:\n    forall a: Bytes. eq(a, a) == m(a)\n";
     let mut b = BTreeMap::new();
-    b.insert("eq".to_string(), bind("ct_eq", &[], false, None));
+    b.insert("eq".to_string(), bind("ct_eq", &[], false, "invert"));
     let bindings = BindingManifest {
         package: "p".into(),
         revision: "0".into(),
@@ -365,7 +351,7 @@ fn model_calling_an_operation_is_rejected() {
 fn eq_head() -> (&'static str, BindingManifest) {
     let head = "warrant t\n  op eq(a: Bytes, b: Bytes) -> Bool\n  assume platform:\n    none\n  assume environment:\n    none\n  bound eq:\n    steps <= 10\n";
     let mut b = BTreeMap::new();
-    b.insert("eq".to_string(), bind("ct_eq", &[], false, None));
+    b.insert("eq".to_string(), bind("ct_eq", &[], false, "invert"));
     (
         head,
         BindingManifest {
@@ -469,7 +455,7 @@ fn oversized_fixed_widths_are_refused_with_w0707() {
     let mut b = BTreeMap::new();
     b.insert(
         "eq_fixed".to_string(),
-        bind("ct_eq_fixed", &["N"], false, None),
+        bind("ct_eq_fixed", &["N"], false, "x"),
     );
     let bindings = BindingManifest {
         package: "p".into(),

@@ -39,12 +39,10 @@ import (
 	"fmt"
 	"go/token"
 	"path/filepath"
-	"sort"
-	"strings"
 )
 
 func normalizedFindingPath(file string) string {
-	return strings.ReplaceAll(filepath.ToSlash(filepath.Clean(file)), "\\", "/")
+	return filepath.ToSlash(filepath.Clean(file))
 }
 
 func physicalSourceOffset(fset *token.FileSet, pos token.Pos) int {
@@ -157,48 +155,6 @@ func compareOriginKeys(a, b []findingOriginKey) int {
 	return compareInt(len(a), len(b))
 }
 
-func orderViolations(items []Violation) {
-	sort.SliceStable(items, func(i, j int) bool {
-		a, b := items[i], items[j]
-		if a.scopeOrder != b.scopeOrder {
-			return a.scopeOrder < b.scopeOrder
-		}
-		if a.fileOrder != b.fileOrder {
-			return a.fileOrder < b.fileOrder
-		}
-		if a.sourceOffset != b.sourceOffset {
-			return a.sourceOffset < b.sourceOffset
-		}
-		if a.Code != b.Code {
-			return a.Code < b.Code
-		}
-		if a.semanticPrimary != b.semanticPrimary {
-			return a.semanticPrimary < b.semanticPrimary
-		}
-		if a.semanticSecondary != b.semanticSecondary {
-			return a.semanticSecondary < b.semanticSecondary
-		}
-		if comparison := compareOriginKeys(a.tokenOrder, b.tokenOrder); comparison != 0 {
-			return comparison < 0
-		}
-		return a.ordinalOrder < b.ordinalOrder
-	})
-}
-
-func setDetectionScope(items []DetectedCapability, name string) {
-	order := scopeOrder(name)
-	for i := range items {
-		items[i].scopeOrder = order
-	}
-}
-
-// CapabilityString is the canonical string form of a detected capability,
-// e.g., "fs:read:*" or "net:*:*". The format matches entries in
-// required_capabilities.json, making comparison straightforward.
-//
-// Using a named type instead of plain string prevents accidentally passing
-// arbitrary strings where capability strings are expected. The compiler
-// will catch the mismatch.
 type CapabilityString string
 
 // DetectedCapability records a single raw OS call and the capability it implies.
@@ -207,6 +163,9 @@ type CapabilityString string
 // a developer should be able to open the file, navigate to the line, and
 // immediately understand what to add to required_capabilities.json.
 type DetectedCapability struct {
+	// source is the canonical physical source identity for ordering/deduplication.
+	source sourcePosition
+
 	// File is the path to the source file, relative to the analyzed directory.
 	File string
 
@@ -220,10 +179,8 @@ type DetectedCapability struct {
 	// e.g., "os.ReadFile call". Included in violation messages.
 	Evidence string
 
-	// sourceOffset is the physical byte offset of the syntax event. It is
-	// deliberately private: ordering must not change the public report schema.
-	sourceOffset int
-	scopeOrder   int
+	// A1 helper proof facts are retained only after ordinary source and
+	// semantic ordering have been applied.
 	orderToken   []findingOriginKey
 	orderOrdinal int
 }
@@ -233,6 +190,9 @@ type DetectedCapability struct {
 // everything else remains a CAP002 violation because it defeats static
 // capability analysis (dynamic dispatch, native code interop, linker tricks).
 type BannedConstruct struct {
+	// source is the canonical physical source identity for ordering.
+	source sourcePosition
+
 	// File is the path to the source file, relative to the analyzed directory.
 	File string
 
@@ -245,9 +205,7 @@ type BannedConstruct struct {
 
 	// Kind identifies the banned construct, e.g., "unsafe.Pointer",
 	// `import "C"`, "reflect.Value.Call", "go:linkname".
-	Kind         string
-	sourceOffset int
-	scopeOrder   int
+	Kind string
 }
 
 // Violation is a single reportable issue. The CLI iterates violations and
@@ -259,19 +217,19 @@ type BannedConstruct struct {
 //     Fix: remove it, or for supported FFI-style constructs add the matching
 //     banned_construct_exceptions entry plus the required ffi capability.
 type Violation struct {
+	// source and semantic tie fields carry ordinary source-order identity.
+	source        sourcePosition
+	sortPrimary   string
+	sortSecondary string
+
 	// Code is the short error code, "CAP001" or "CAP002".
 	Code string
 
 	// Message is the full human-readable line, e.g.:
 	//   "lexer.go:42: [CAP001] undeclared capability: fs:read:* (os.ReadFile call)"
-	Message           string
-	scopeOrder        int
-	fileOrder         string
-	sourceOffset      int
-	semanticPrimary   string
-	semanticSecondary string
-	tokenOrder        []findingOriginKey
-	ordinalOrder      int
+	Message      string
+	tokenOrder   []findingOriginKey
+	ordinalOrder int
 }
 
 // Format returns the violation as a printable string. Identical to Message
@@ -328,14 +286,12 @@ func (r *AnalysisResult) Passed() bool {
 // The fix instruction is embedded so developers can act immediately.
 func newViolationCAP001(d DetectedCapability) Violation {
 	return Violation{
-		Code:              "CAP001",
-		scopeOrder:        d.scopeOrder,
-		fileOrder:         normalizedFindingPath(d.File),
-		sourceOffset:      d.sourceOffset,
-		semanticPrimary:   string(d.Capability),
-		semanticSecondary: d.Evidence,
-		tokenOrder:        d.orderToken,
-		ordinalOrder:      d.orderOrdinal,
+		source:        d.source,
+		sortPrimary:   string(d.Capability),
+		sortSecondary: d.Evidence,
+		Code:          "CAP001",
+		tokenOrder:    d.orderToken,
+		ordinalOrder:  d.orderOrdinal,
 		Message: fmt.Sprintf(
 			"%s:%d: [CAP001] undeclared capability: %s (%s) — add to required_capabilities.json and regenerate gen_capabilities.go",
 			d.File, d.Line, d.Capability, d.Evidence,
@@ -360,12 +316,10 @@ func newViolationCAP002Hint(b BannedConstruct, hint string) Violation {
 		message += " — " + hint
 	}
 	return Violation{
-		Code:              "CAP002",
-		Message:           message,
-		scopeOrder:        b.scopeOrder,
-		fileOrder:         normalizedFindingPath(b.File),
-		sourceOffset:      b.sourceOffset,
-		semanticPrimary:   b.Kind,
-		semanticSecondary: b.Construct,
+		source:        b.source,
+		sortPrimary:   b.Construct,
+		sortSecondary: b.Kind,
+		Code:          "CAP002",
+		Message:       message,
 	}
 }

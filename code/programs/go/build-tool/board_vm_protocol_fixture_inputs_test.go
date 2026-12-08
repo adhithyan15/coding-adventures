@@ -4,50 +4,212 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/discovery"
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/hasher"
 )
 
-func TestBoardVMProtocolCorpusSelectsRustAndTypeScriptConsumers(t *testing.T) {
-	packages := []discovery.Package{
-		{Name: "rust/board-vm-protocol", Language: "rust"},
-		{Name: "rust/board-vm-ir", Language: "rust"},
-		{Name: "go/build-tool", Language: "go"},
-		{Name: "typescript/board-vm-client", Language: "typescript"},
-		{Name: "java/board-vm-protocol", Language: "java"},
+func expectedBoardVMProtocolRepositoryInputs() []string {
+	return []string{
+		"code/fixtures/board-vm/protocol/v1/frames.tsv",
+		"code/fixtures/board-vm/protocol/v1/reference.py",
+		"code/specs/board-vm-protocol.warrant",
+		"code/packages/rust/board-vm-protocol/evidence.bindings",
+		boardVMCRC16FixtureTree,
+		"code/packages/rust/board-vm-protocol/tests/generated/warrant_evidence.rs",
+		"code/packages/rust/board-vm-protocol/tests/generated/tables/crc16_singletons.tfv",
+		"code/packages/rust/board-vm-protocol/tests/warrant_evidence.rs",
+		"code/packages/rust/board-vm-protocol/evidence/test-manifest.json",
+		"code/packages/rust/board-vm-protocol/BUILD",
+		"code/packages/rust/board-vm-protocol/BUILD_windows",
+		"code/scripts/run_board_vm_crc_evidence.py",
+		"code/scripts/test_run_board_vm_crc_evidence.py",
+		"code/scripts/warrant_negctl.py",
+		"code/scripts/tests/test_warrant_negctl.py",
+		"code/scripts/check_board_vm_crc_mutant.py",
+		"code/scripts/test_board_vm_crc_mutant.py",
 	}
-	want := map[string]bool{
-		"rust/board-vm-protocol":     true,
-		"typescript/board-vm-client": true,
-		"java/board-vm-protocol":     true,
-	}
-	for _, input := range []string{boardVMProtocolVectorsPath, boardVMProtocolReferencePath} {
-		selected, err := repositoryInputConsumersForChange([]string{input}, packages, "all")
-		if err != nil || !reflect.DeepEqual(selected, want) {
-			t.Errorf("%s (all) selected %v, err %v; want %v", input, selected, err, want)
-		}
-		for language, expected := range map[string]map[string]bool{
-			"go":         {},
-			"python":     {},
-			"rust":       {"rust/board-vm-protocol": true},
-			"typescript": {"typescript/board-vm-client": true},
-		} {
-			selected, err := repositoryInputConsumersForChange([]string{input}, packages, language)
-			if err != nil || !reflect.DeepEqual(selected, expected) {
-				t.Errorf("%s (%s) selected %v, err %v; want %v", input, language, selected, err, expected)
-			}
-		}
-	}
+}
 
-	for _, lookalike := range []string{
+// Keep this expected list independent of the production selector. If the
+// selector widens, tests must not widen their oracle with it.
+func expectedJavaBoardVMProtocolInputPaths() []string {
+	return []string{
+		"code/specs/BVM12-java-board-vm-protocol-foundation.md",
+		"code/specs/BVM01-board-vm-protocol.md",
+		"code/specs/BVM09-board-vm-protocol-conformance-corpus.md",
+		"code/fixtures/board-vm/protocol/v1/frames.tsv",
+		"code/fixtures/board-vm/protocol/v1/reference.py",
+	}
+}
+
+func expectsJavaBoardVMProtocolInput(input string) bool {
+	for _, expected := range expectedJavaBoardVMProtocolInputPaths() {
+		if input == expected {
+			return true
+		}
+	}
+	return false
+}
+
+func boardVMProtocolLookalikeInputs() []string {
+	return []string{
 		boardVMProtocolVectorsPath + ".bak",
 		"code/fixtures/board-vm/protocol/v10/frames.tsv",
 		"code/fixtures/board-vm/protocol/v1/README.md",
 		"code/fixtures/board-vm/protocol/v1/nested/frames.tsv",
 		`code\fixtures\board-vm\protocol\v1\frames.tsv`,
-	} {
+		"code/specs/board-vm-protocol.warrant.draft",
+		"code/packages/rust/board-vm-protocol/evidence.bindings.bak",
+		"code/specs/fixtures/board-vm-crc16-v1x/crc16-singletons.tfv",
+		"code/specs/fixtures/board-vm-crc16-v1/../board-vm-crc16-v1x/file.tfv",
+		"code/specs/fixtures/board-vm-crc16-v1//nested/file.tfv",
+		`code\specs\fixtures\board-vm-crc16-v1\nested\file.tfv`,
+		"code/packages/rust/board-vm-protocol/tests/generated/warrant_evidence.rs.bak",
+		"code/packages/rust/board-vm-protocol/tests/generated/tables/crc16_singletons.tfv.bak",
+		"code/packages/rust/board-vm-protocol/BUILD_unix",
+		"code/packages/rust/board-vm-protocol/BUILD_windows.bak",
+		"code/scripts/run_board_vm_crc_evidence.py.bak",
+		"code/scripts/tests/test_run_board_vm_crc_evidence.py",
+		"code/scripts/warrant_negctl.pyc",
+		"code/scripts/tests/test_warrant_negctl.pyc",
+		"code/scripts/check_board_vm_crc_mutant.pyc",
+		"code/scripts/test_board_vm_crc_mutant.py.bak",
+	}
+}
+
+func TestBoardVMProtocolCorpusSelectsDeclaredConsumers(t *testing.T) {
+	packages := []discovery.Package{
+		{Name: "rust/board-vm-protocol", Language: "rust"},
+		{Name: "rust/board-vm-client", Language: "rust"},
+		{Name: "rust/board-vm-bluetooth", Language: "rust"},
+		{Name: "rust/board-vm-ir", Language: "rust"},
+		{Name: "rust/warrant-grammar", Language: "rust"},
+		{Name: "rust/vos-pool-any", Language: "rust"},
+		{Name: "rust/vos-pool-bitmap", Language: "rust"},
+		{Name: "rust/vos-sched-any", Language: "rust"},
+		{Name: "rust/vos-sched-fp-bitmap", Language: "rust"},
+		{Name: "rust/vos-sched-rr", Language: "rust"},
+		{Name: "python/warrant-oracle", Language: "python"},
+		{Name: "go/build-tool", Language: "go"},
+		{Name: "go/programs/build-tool", Language: "go"},
+		{Name: "typescript/board-vm-client", Language: "typescript"},
+		{Name: "java/board-vm-protocol", Language: "java"},
+	}
+	protocolOnly := map[string]bool{"rust/board-vm-protocol": true}
+	allInputs := append([]string(nil), expectedBoardVMProtocolRepositoryInputs()...)
+	allInputs = append(allInputs, expectedJavaBoardVMProtocolInputPaths()...)
+	seenInputs := make(map[string]bool, len(allInputs))
+	for _, input := range allInputs {
+		if seenInputs[input] {
+			continue
+		}
+		seenInputs[input] = true
+
+		want := map[string]bool{}
+		if containsString(expectedBoardVMProtocolRepositoryInputs(), input) {
+			want = protocolOnly
+			if input == boardVMProtocolVectorsPath || input == boardVMProtocolReferencePath {
+				want = map[string]bool{"rust/board-vm-protocol": true, "typescript/board-vm-client": true}
+			}
+			if input == "code/specs/board-vm-protocol.warrant" {
+				want = map[string]bool{"rust/board-vm-protocol": true, "rust/warrant-grammar": true}
+			}
+			if input == "code/specs/fixtures/board-vm-crc16-v1/crc16-singletons.tfv" ||
+				input == "code/packages/rust/board-vm-protocol/tests/generated/tables/crc16_singletons.tfv" {
+				// BVMS-43's repository-wide compatibility test now consumes both the
+				// external table and the adopter's embedded table copy.
+				want = map[string]bool{"rust/board-vm-protocol": true, "rust/warrant-grammar": true}
+			}
+			if input == "code/scripts/warrant_negctl.py" {
+				// The implementation is shared by the protocol, IR, Bluetooth,
+				// Warrant grammar, and Python oracle consumers.
+				want = map[string]bool{
+					"rust/board-vm-protocol":     true,
+					"rust/board-vm-ir":           true,
+					"rust/board-vm-bluetooth":    true,
+					"rust/board-vm-client":       true,
+					"rust/warrant-grammar":       true,
+					"rust/vos-pool-any":          true,
+					"rust/vos-pool-bitmap":       true,
+					"rust/vos-sched-any":         true,
+					"rust/vos-sched-fp-bitmap":   true,
+					"rust/vos-sched-rr":          true,
+					"python/warrant-oracle":      true,
+					"typescript/board-vm-client": true,
+				}
+			}
+			if input == "code/scripts/tests/test_warrant_negctl.py" {
+				// The test file is input to the three Rust BUILD fronts only.
+				want = map[string]bool{"rust/board-vm-protocol": true, "rust/board-vm-ir": true, "rust/warrant-grammar": true}
+			}
+			if input == "code/scripts/run_board_vm_crc_evidence.py" ||
+				input == "code/scripts/check_board_vm_crc_mutant.py" {
+				want = map[string]bool{"rust/board-vm-protocol": true, "rust/board-vm-ir": true}
+			}
+			if input == "code/packages/rust/board-vm-protocol/evidence.bindings" {
+				want = map[string]bool{"rust/board-vm-protocol": true, "rust/warrant-grammar": true, "go/programs/build-tool": true}
+			}
+			if input == "code/packages/rust/board-vm-protocol/tests/generated/warrant_evidence.rs" {
+				want = map[string]bool{"rust/board-vm-protocol": true, "rust/warrant-grammar": true}
+			}
+		}
+		if expectsJavaBoardVMProtocolInput(input) {
+			withJava := make(map[string]bool, len(want)+1)
+			for consumer := range want {
+				withJava[consumer] = true
+			}
+			withJava["java/board-vm-protocol"] = true
+			want = withJava
+		}
+
+		for _, language := range []string{"all", "rust", "go", "python", "typescript", "java"} {
+			languageWant := map[string]bool{}
+			switch language {
+			case "all":
+				languageWant = want
+			case "rust":
+				for name := range want {
+					if strings.HasPrefix(name, "rust/") {
+						languageWant[name] = true
+					}
+				}
+			case "typescript":
+				if input == boardVMProtocolVectorsPath || input == boardVMProtocolReferencePath || input == "code/scripts/warrant_negctl.py" {
+					languageWant["typescript/board-vm-client"] = true
+				}
+			case "python":
+				if input == "code/scripts/warrant_negctl.py" {
+					languageWant["python/warrant-oracle"] = true
+				}
+			case "go":
+				if input == "code/packages/rust/board-vm-protocol/evidence.bindings" {
+					languageWant["go/programs/build-tool"] = true
+				}
+			case "java":
+				if expectsJavaBoardVMProtocolInput(input) {
+					languageWant["java/board-vm-protocol"] = true
+				}
+			}
+			selected, err := repositoryInputConsumersForChange([]string{input}, packages, language)
+			if err != nil || !reflect.DeepEqual(selected, languageWant) {
+				t.Errorf("%s (%s) selected %v, err %v; want %v", input, language, selected, err, languageWant)
+			}
+		}
+	}
+
+	// This Rust-only contract is intentionally close to the Java BVM01 Markdown
+	// input; it must never be promoted into the Java route.
+	if selected, err := repositoryInputConsumersForChange([]string{"code/specs/board-vm-protocol.warrant"}, packages, "all"); err != nil || !reflect.DeepEqual(selected, map[string]bool{"rust/board-vm-protocol": true, "rust/warrant-grammar": true}) {
+		t.Fatalf("Rust-only Warrant contract selected %v, err %v; want only Rust readers", selected, err)
+	}
+	if selected, err := repositoryInputConsumersForChange([]string{"code/specs/board-vm-protocol.warrant"}, packages, "java"); err != nil || len(selected) != 0 {
+		t.Fatalf("Rust-only Warrant contract selected Java readers %v, err %v", selected, err)
+	}
+
+	for _, lookalike := range boardVMProtocolLookalikeInputs() {
 		if isBoardVMProtocolCorpusInput(lookalike) {
 			t.Errorf("source-input predicate accepted lookalike %q", lookalike)
 		}
@@ -56,35 +218,402 @@ func TestBoardVMProtocolCorpusSelectsRustAndTypeScriptConsumers(t *testing.T) {
 			t.Errorf("lookalike %q selected %v, err %v; want none", lookalike, selected, err)
 		}
 	}
+	for _, treeDescendant := range []string{
+		boardVMCRC16FixtureTree + "/crc16-singletons.tfv",
+		boardVMCRC16FixtureTree + "/nested/new-table.tfv",
+	} {
+		if !isBoardVMProtocolCorpusInput(treeDescendant) {
+			t.Errorf("CRC fixture tree predicate rejected %q", treeDescendant)
+		}
+		selected, err := repositoryInputConsumersForChange([]string{treeDescendant}, packages, "all")
+		want := protocolOnly
+		if containsString(warrantGrammarBoardVMTablePaths, treeDescendant) {
+			want = map[string]bool{"rust/board-vm-protocol": true, "rust/warrant-grammar": true}
+		}
+		if err != nil || !reflect.DeepEqual(selected, want) {
+			t.Errorf("tree descendant %q selected %v, err %v; want %v", treeDescendant, selected, err, want)
+		}
+	}
 	if _, err := repositoryInputConsumersForChange([]string{boardVMProtocolVectorsPath}, packages[1:], "all"); err == nil {
 		t.Fatal("fixture-only change without its Rust consumer must fail closed")
 	}
-	if _, err := repositoryInputConsumersForChange([]string{boardVMProtocolVectorsPath}, packages[:3], "typescript"); err == nil {
-		t.Fatal("TypeScript-filtered fixture change without its consumer must fail closed")
-	}
 
-	wantInputs := []string{boardVMProtocolVectorsPath, boardVMProtocolReferencePath}
+	wantInputs := expectedBoardVMProtocolRepositoryInputs()
+	if !reflect.DeepEqual(boardVMProtocolEvidencePaths, wantInputs) {
+		t.Fatalf("matcher inputs = %v; want exact BVM09/BVM11 paths %v", boardVMProtocolEvidencePaths, wantInputs)
+	}
 	if got := repositoryInputsForPackage("rust/board-vm-protocol"); !reflect.DeepEqual(got, wantInputs) {
-		t.Fatalf("fallback hash inputs = %v; want %v", got, wantInputs)
+		t.Fatalf("concrete fallback hash inputs = %v; want %v", got, wantInputs)
 	}
-	exported := repositoryInputsByPackage()["rust/board-vm-protocol"]
-	if exported == nil || !reflect.DeepEqual(exported.paths, wantInputs) || len(exported.globs) != 0 || exported.unknown {
-		t.Fatalf("Kiln input export = %#v; want exact fixture and oracle paths", exported)
+	wantTypeScriptInputs := []string{
+		boardVMProtocolVectorsPath,
+		boardVMProtocolReferencePath,
+		boardVMResponseExchangesPath,
+		boardVMTypeScriptBaseConfigPath,
+		boardVMTypeScriptInputControlsPath,
+		boardVMTypeScriptInputSupervisorPath,
 	}
-	wantTypeScriptInputs := append(append([]string(nil), wantInputs...), boardVMTypeScriptBaseConfigPath, boardVMTypeScriptInputControlsPath, boardVMTypeScriptInputSupervisorPath)
 	if got := repositoryInputsForPackage("typescript/board-vm-client"); !reflect.DeepEqual(got, wantTypeScriptInputs) {
 		t.Fatalf("TypeScript fallback hash inputs = %v; want %v", got, wantTypeScriptInputs)
 	}
-	exported = repositoryInputsByPackage()["typescript/board-vm-client"]
-	if exported == nil || !reflect.DeepEqual(exported.paths, wantTypeScriptInputs) || len(exported.globs) != 0 || exported.unknown {
-		t.Fatalf("TypeScript Kiln input export = %#v; want exact fixture, oracle, controller, and supervisor paths", exported)
+	if got := repositoryInputsByPackage()["typescript/board-vm-client"]; got == nil || !reflect.DeepEqual(got.paths, wantTypeScriptInputs) || len(got.globs) != 0 || got.unknown {
+		t.Fatalf("TypeScript Kiln input export = %#v; want exact fixture, config, and helper inputs", got)
+	}
+	if got := repositoryInputTreesForPackage("rust/board-vm-protocol"); !reflect.DeepEqual(got, boardVMProtocolEvidenceTreePaths) {
+		t.Fatalf("protocol tree inputs = %v; want %v", got, boardVMProtocolEvidenceTreePaths)
+	}
+	exported := repositoryInputsByPackage()["rust/board-vm-protocol"]
+	if exported == nil || !reflect.DeepEqual(exported.paths, wantInputs) || len(exported.globs) != 0 || exported.unknown {
+		t.Fatalf("Kiln input export = %#v; want exact fixture, evidence, and helper paths", exported)
+	}
+	protocolRow := rowForRepositoryInputConsumer(t, "rust/board-vm-protocol")
+	if !reflect.DeepEqual(protocolRow.treePaths, boardVMProtocolEvidenceTreePaths) {
+		t.Fatalf("protocol tree classification = %v; want %v", protocolRow.treePaths, boardVMProtocolEvidenceTreePaths)
 	}
 }
 
+func TestBoardVMResponseExchangeFixtureSelectsHighLevelClients(t *testing.T) {
+	packages := []discovery.Package{
+		{Name: "rust/board-vm-protocol", Language: "rust"},
+		{Name: "rust/board-vm-client", Language: "rust"},
+		{Name: "typescript/board-vm-client", Language: "typescript"},
+		{Name: "go/board-vm-client", Language: "go"},
+		{Name: "java/board-vm-protocol", Language: "java"},
+	}
+	want := map[string]bool{
+		"rust/board-vm-client":       true,
+		"typescript/board-vm-client": true,
+	}
+	for language, expected := range map[string]map[string]bool{
+		"all":        want,
+		"rust":       {"rust/board-vm-client": true},
+		"typescript": {"typescript/board-vm-client": true},
+		"go":         {},
+		"java":       {},
+	} {
+		selected, err := repositoryInputConsumersForChange([]string{boardVMResponseExchangesPath}, packages, language)
+		if err != nil || !reflect.DeepEqual(selected, expected) {
+			t.Errorf("%s selected %v, err %v; want %v", language, selected, err, expected)
+		}
+	}
+	for _, lookalike := range []string{
+		boardVMResponseExchangesPath + ".bak",
+		"code/fixtures/board-vm/protocol/v10/response-exchanges.tsv",
+		"code/fixtures/board-vm/protocol/v1/nested/response-exchanges.tsv",
+		`code\fixtures\board-vm\protocol\v1\response-exchanges.tsv`,
+	} {
+		if isBoardVMResponseExchangeInput(lookalike) {
+			t.Errorf("response-exchange predicate accepted lookalike %q", lookalike)
+		}
+		selected, err := repositoryInputConsumersForChange([]string{lookalike}, packages, "all")
+		if err != nil || len(selected) != 0 {
+			t.Errorf("lookalike %q selected %v, err %v; want none", lookalike, selected, err)
+		}
+	}
+	if _, err := repositoryInputConsumersForChange([]string{boardVMResponseExchangesPath}, packages[2:], "all"); err == nil {
+		t.Fatal("fixture-only change without Rust consumer must fail closed")
+	}
+	if _, err := repositoryInputConsumersForChange([]string{boardVMResponseExchangesPath}, packages[:2], "typescript"); err == nil {
+		t.Fatal("TypeScript-filtered fixture change without TypeScript consumer must fail closed")
+	}
+	wantRustClientInputs := []string{
+		boardVMResponseExchangesPath,
+		boardVMClientResetControlsPath,
+		boardVMClientResetControlsTestPath,
+		boardVMTypeScriptInputSupervisorPath,
+		boardVMClientRustCargoConfigPath,
+	}
+	if got := repositoryInputsForPackage("rust/board-vm-client"); !reflect.DeepEqual(got, wantRustClientInputs) {
+		t.Fatalf("Rust client fallback inputs = %v; want %v", got, wantRustClientInputs)
+	}
+	exported := repositoryInputsByPackage()["rust/board-vm-client"]
+	if exported == nil || !reflect.DeepEqual(exported.paths, wantRustClientInputs) || len(exported.globs) != 0 || exported.unknown {
+		t.Fatalf("Rust client exported inputs = %#v; want %v", exported, wantRustClientInputs)
+	}
+	wantJavaInputs := []string{
+		"code/specs/BVM12-java-board-vm-protocol-foundation.md",
+		"code/specs/BVM01-board-vm-protocol.md",
+		"code/specs/BVM09-board-vm-protocol-conformance-corpus.md",
+		boardVMProtocolVectorsPath,
+		boardVMProtocolReferencePath,
+	}
+	if got := repositoryInputsForPackage("java/board-vm-protocol"); !reflect.DeepEqual(got, wantJavaInputs) {
+		t.Fatalf("Java codec fallback inputs = %v; want BVM01 inputs only", got)
+	}
+	exported = repositoryInputsByPackage()["java/board-vm-protocol"]
+	if exported == nil || !reflect.DeepEqual(exported.paths, wantJavaInputs) || len(exported.globs) != 0 || exported.unknown {
+		t.Fatalf("Java codec exported inputs = %#v; want BVM01 inputs only", exported)
+	}
+}
+
+func TestBoardVMBluetoothWriteControlsSelectDeclaredConsumer(t *testing.T) {
+	// Independent contract pin: do not derive these from the production routing
+	// slice, or removing a declared input could silently shrink this test.
+	wantBluetoothInputs := []string{
+		".cargo/config.toml",
+		"code/packages/rust/.cargo/config.toml",
+		"code/packages/rust/Cargo.lock",
+		"code/packages/rust/Cargo.toml",
+		"code/packages/rust/board-vm-bluetooth/BUILD",
+		"code/scripts/board_vm_bluetooth_write_controls.py",
+		"code/scripts/tests/test_board_vm_bluetooth_write_controls.py",
+		"code/scripts/warrant_negctl.py",
+	}
+	if got := repositoryInputsForPackage("rust/board-vm-bluetooth"); !reflect.DeepEqual(got, wantBluetoothInputs) {
+		t.Fatalf("Bluetooth controller inputs = %v; want independently pinned %v", got, wantBluetoothInputs)
+	}
+	bluetoothPackageInventory := []discovery.Package{{Name: "rust/board-vm-bluetooth", Language: "rust"}}
+	for _, consumer := range repositoryInputConsumers {
+		bluetoothPackageInventory = append(bluetoothPackageInventory, discovery.Package{Name: consumer.name, Language: consumer.language})
+	}
+	for _, input := range wantBluetoothInputs {
+		selected, err := repositoryInputConsumersForChange([]string{input}, bluetoothPackageInventory, "all")
+		if err != nil || !selected["rust/board-vm-bluetooth"] {
+			t.Errorf("independent input %s selected %v, err %v; want Bluetooth consumer", input, selected, err)
+		}
+	}
+}
+
+func TestBoardVMProtocolAndIRDirectInputHashesStayScoped(t *testing.T) {
+	root := t.TempDir()
+	allFiles := append(
+		repositoryFileInputsExcludingTrees(boardVMIREvidencePaths, boardVMIREvidenceTreePaths),
+		repositoryFileInputsExcludingTrees(boardVMProtocolEvidencePaths, boardVMProtocolEvidenceTreePaths)...,
+	)
+	seen := make(map[string]bool)
+	for _, input := range allFiles {
+		if seen[input] {
+			continue
+		}
+		seen[input] = true
+		writeBoardVMHashFixture(t, root, input, []byte("stable evidence input\n"))
+	}
+	for _, tree := range append(append([]string{}, boardVMIREvidenceTreePaths...), boardVMProtocolEvidenceTreePaths...) {
+		writeBoardVMHashFixture(t, root, tree+"/fixture", []byte("stable tree input\n"))
+	}
+	protocolRoot := filepath.Join(root, "code", "packages", "rust", "board-vm-protocol")
+	irRoot := filepath.Join(root, "code", "packages", "rust", "board-vm-ir")
+	writeBoardVMHashFixture(t, root, "code/packages/rust/board-vm-protocol/src/lib.rs", []byte("pub fn protocol_probe() {}\n"))
+	writeBoardVMHashFixture(t, root, "code/packages/rust/board-vm-ir/src/lib.rs", []byte("pub fn ir_probe() {}\n"))
+	packages := []discovery.Package{
+		{Name: "rust/board-vm-protocol", Language: "rust", Path: protocolRoot},
+		{Name: "rust/board-vm-ir", Language: "rust", Path: irRoot},
+	}
+	byName := map[string]discovery.Package{}
+	for _, pkg := range packages {
+		byName[pkg.Name] = pkg
+	}
+	hash := func(name string) string {
+		t.Helper()
+		got, err := hashPackageWithRepositoryInputs(byName[name], root, hasher.HashPackage)
+		if err != nil {
+			t.Fatalf("hash %s: %v", name, err)
+		}
+		return got
+	}
+
+	protocolOnly := []string{
+		"code/packages/rust/board-vm-protocol/src/lib.rs",
+		"code/packages/rust/board-vm-protocol/evidence/test-manifest.json",
+		"code/scripts/test_run_board_vm_crc_evidence.py",
+		"code/scripts/test_board_vm_crc_mutant.py",
+	}
+	for _, input := range protocolOnly {
+		var selected map[string]bool
+		var err error
+		if input == "code/packages/rust/board-vm-protocol/src/lib.rs" {
+			selected, err = changedPackageRootsForPlatformAndLanguage([]string{input}, packages, root, "linux", "rust")
+			if err != nil || !selected["rust/board-vm-protocol"] || selected["rust/board-vm-ir"] {
+				t.Fatalf("package-source selection for %s = %v, err %v; want protocol only", input, selected, err)
+			}
+			consumers, consumerErr := repositoryInputConsumersForChange([]string{input}, packages, "all")
+			if consumerErr != nil || consumers["rust/board-vm-ir"] {
+				t.Fatalf("direct repository-input consumers for protocol source %s = %v, err %v; want no IR direct match", input, consumers, consumerErr)
+			}
+		} else {
+			selected, err = repositoryInputConsumersForChange([]string{input}, packages, "all")
+		}
+		if err != nil || !selected["rust/board-vm-protocol"] || selected["rust/board-vm-ir"] {
+			t.Fatalf("direct selection for %s = %v, err %v; want protocol only", input, selected, err)
+		}
+		beforeProtocol, beforeIR := hash("rust/board-vm-protocol"), hash("rust/board-vm-ir")
+		path := filepath.Join(root, filepath.FromSlash(input))
+		before, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, append(before, []byte("changed\n")...), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if got := hash("rust/board-vm-protocol"); got == beforeProtocol {
+			t.Errorf("protocol hash did not change for direct input %s", input)
+		}
+		if got := hash("rust/board-vm-ir"); got != beforeIR {
+			t.Errorf("IR hash changed for protocol-only direct input %s", input)
+		}
+	}
+
+	for _, input := range []string{"code/scripts/run_board_vm_crc_evidence.py", "code/scripts/check_board_vm_crc_mutant.py"} {
+		selected, err := repositoryInputConsumersForChange([]string{input}, packages, "all")
+		want := map[string]bool{"rust/board-vm-protocol": true, "rust/board-vm-ir": true}
+		if err != nil || !reflect.DeepEqual(selected, want) {
+			t.Fatalf("direct selection for shared helper %s = %v, err %v; want %v", input, selected, err, want)
+		}
+		beforeProtocol, beforeIR := hash("rust/board-vm-protocol"), hash("rust/board-vm-ir")
+		path := filepath.Join(root, filepath.FromSlash(input))
+		before, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, append(before, []byte("changed\n")...), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if got := hash("rust/board-vm-protocol"); got == beforeProtocol {
+			t.Errorf("protocol hash did not change for shared helper %s", input)
+		}
+		if got := hash("rust/board-vm-ir"); got == beforeIR {
+			t.Errorf("IR hash did not change for shared helper %s", input)
+		}
+	}
+}
+
+func writeBoardVMHashFixture(t *testing.T, root, input string, contents []byte) {
+	t.Helper()
+	path := filepath.Join(root, filepath.FromSlash(input))
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, contents, 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestBoardVMProtocolCorpusInputsChangeTheConsumerHash(t *testing.T) {
+	root := t.TempDir()
+	packageRoot := filepath.Join(root, "code", "packages", "rust", "board-vm-protocol")
+	if err := os.MkdirAll(packageRoot, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(packageRoot, "marker.rs"), []byte("// package\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	inputs := expectedBoardVMProtocolRepositoryInputs()
+	if got := repositoryInputsForPackage("rust/board-vm-protocol"); !reflect.DeepEqual(got, inputs) {
+		t.Fatalf("concrete repository hash inputs = %v; want %v", got, inputs)
+	}
+	trees := repositoryInputTreesForPackage("rust/board-vm-protocol")
+	files := repositoryFileInputsExcludingTrees(inputs, trees)
+	for _, input := range files {
+		path := filepath.Join(root, filepath.FromSlash(input))
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte("initial\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, tree := range trees {
+		treeRoot := filepath.Join(root, filepath.FromSlash(tree))
+		if err := os.MkdirAll(filepath.Join(treeRoot, "nested"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(treeRoot, "initial.tfv"), []byte("initial tree\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(treeRoot, "nested", "initial.tfv"), []byte("initial nested tree\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	pkg := discovery.Package{Name: "rust/board-vm-protocol", Language: "rust", Path: packageRoot}
+	for _, input := range files {
+		before, err := hashPackageWithRepositoryInputs(pkg, root, hasher.HashPackage)
+		if err != nil {
+			t.Fatal(err)
+		}
+		path := filepath.Join(root, filepath.FromSlash(input))
+		if err := os.WriteFile(path, []byte("changed\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		after, err := hashPackageWithRepositoryInputs(pkg, root, hasher.HashPackage)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if before == after {
+			t.Errorf("editing declared source input %s did not change the Rust package hash", input)
+		}
+	}
+	for _, tree := range trees {
+		before, err := hashPackageWithRepositoryInputs(pkg, root, hasher.HashPackage)
+		if err != nil {
+			t.Fatal(err)
+		}
+		path := filepath.Join(root, filepath.FromSlash(tree), "nested", "initial.tfv")
+		if err := os.WriteFile(path, []byte("changed nested tree\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		after, err := hashPackageWithRepositoryInputs(pkg, root, hasher.HashPackage)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if before == after {
+			t.Errorf("editing nested tree source %s did not change the Rust package hash", path)
+		}
+		before = after
+		if err := os.WriteFile(filepath.Join(root, filepath.FromSlash(tree), "added.tfv"), []byte("new tree member\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		after, err = hashPackageWithRepositoryInputs(pkg, root, hasher.HashPackage)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if before == after {
+			t.Errorf("adding tree source under %s did not change the Rust package hash", tree)
+		}
+	}
+
+	for _, lookalike := range boardVMProtocolLookalikeInputs() {
+		// A literal backslash in a Git path is a distinct non-match on every
+		// host, but filepath.FromSlash interprets it as a separator on Windows
+		// and aliases the registered slash path. Its selector behavior is
+		// covered above; do not model it as a distinct filesystem file here.
+		if strings.Contains(lookalike, `\`) || filepath.ToSlash(filepath.Clean(filepath.FromSlash(lookalike))) != lookalike {
+			continue
+		}
+		path := filepath.Join(root, filepath.FromSlash(lookalike))
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte("lookalike before\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		before, err := hashPackageWithRepositoryInputs(pkg, root, hasher.HashPackage)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte("lookalike after\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		after, err := hashPackageWithRepositoryInputs(pkg, root, hasher.HashPackage)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if before != after {
+			t.Errorf("lookalike input %s changed the Rust package hash", lookalike)
+		}
+	}
+}
 func TestBoardVMTypeScriptInputControlsSelectOnlyTypeScriptConsumer(t *testing.T) {
 	packages := []discovery.Package{
 		{Name: "rust/board-vm-protocol", Language: "rust"},
+		{Name: "rust/board-vm-ir", Language: "rust"},
+		{Name: "rust/board-vm-client", Language: "rust"},
 		{Name: "rust/warrant-grammar", Language: "rust"},
+		{Name: "rust/board-vm-bluetooth", Language: "rust"},
+		{Name: "rust/vos-pool-any", Language: "rust"},
+		{Name: "rust/vos-pool-bitmap", Language: "rust"},
+		{Name: "rust/vos-sched-any", Language: "rust"},
+		{Name: "rust/vos-sched-fp-bitmap", Language: "rust"},
+		{Name: "rust/vos-sched-rr", Language: "rust"},
 		{Name: "typescript/board-vm-client", Language: "typescript"},
 		{Name: "typescript/game-input-frame", Language: "typescript"},
 		{Name: "python/warrant-oracle", Language: "python"},
@@ -116,9 +645,29 @@ func TestBoardVMTypeScriptInputControlsSelectOnlyTypeScriptConsumer(t *testing.T
 			all: map[string]bool{
 				"typescript/board-vm-client": true,
 				"rust/warrant-grammar":       true,
+				"rust/board-vm-bluetooth":    true,
+				"rust/board-vm-protocol":     true,
+				"rust/board-vm-ir":           true,
+				"rust/board-vm-client":       true,
 				"python/warrant-oracle":      true,
+				"rust/vos-pool-any":          true,
+				"rust/vos-pool-bitmap":       true,
+				"rust/vos-sched-any":         true,
+				"rust/vos-sched-fp-bitmap":   true,
+				"rust/vos-sched-rr":          true,
 			},
-			rust:   map[string]bool{"rust/warrant-grammar": true},
+			rust: map[string]bool{
+				"rust/warrant-grammar":     true,
+				"rust/board-vm-bluetooth":  true,
+				"rust/board-vm-protocol":   true,
+				"rust/board-vm-ir":         true,
+				"rust/vos-pool-any":        true,
+				"rust/vos-pool-bitmap":     true,
+				"rust/vos-sched-any":       true,
+				"rust/vos-sched-fp-bitmap": true,
+				"rust/vos-sched-rr":        true,
+				"rust/board-vm-client":     true,
+			},
 			python: map[string]bool{"python/warrant-oracle": true},
 		},
 	} {
@@ -179,6 +728,272 @@ func TestBoardVMTypeScriptInputControlsSelectOnlyTypeScriptConsumer(t *testing.T
 	}
 }
 
+func TestBoardVMBluetoothUniqueScriptRegistrationOmissionIsDetected(t *testing.T) {
+	const uniqueScript = "code/scripts/board_vm_bluetooth_write_controls.py"
+	// This path is deliberately unique to the BLE controller; unlike Cargo
+	// manifests/config, another package's global route cannot mask its removal.
+	original := append([]string(nil), boardVMBluetoothWriteControlPaths...)
+	defer func() { boardVMBluetoothWriteControlPaths = original }()
+
+	root := canonicalBluetoothTempDir(t)
+	packageRoot := filepath.Join(root, "code/packages/rust/board-vm-bluetooth")
+	if err := os.MkdirAll(packageRoot, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(packageRoot, "marker"), []byte("package\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, input := range boardVMBluetoothWriteControlPaths {
+		path := filepath.Join(root, filepath.FromSlash(input))
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte("baseline input\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	pkg := discovery.Package{
+		Name: "rust/board-vm-bluetooth", Language: "rust", Path: packageRoot,
+	}
+	baselineHash, err := hashPackageWithRepositoryInputs(pkg, root, hasher.HashPackage)
+	if err != nil {
+		t.Fatal(err)
+	}
+	scriptPath := filepath.Join(root, filepath.FromSlash(uniqueScript))
+	if err := os.WriteFile(scriptPath, []byte("controller changed once\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	registeredChangeHash, err := hashPackageWithRepositoryInputs(pkg, root, hasher.HashPackage)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if registeredChangeHash == baselineHash {
+		t.Fatal("production hasher omitted the unique external control script")
+	}
+
+	// Apply the narrow omission mutant to the production route data. Both the
+	// actual selector and production hash dispatcher must now miss this script.
+	boardVMBluetoothWriteControlPaths = make([]string, 0, len(original)-1)
+	for _, input := range original {
+		if input != uniqueScript {
+			boardVMBluetoothWriteControlPaths = append(boardVMBluetoothWriteControlPaths, input)
+		}
+	}
+	selected, selectErr := repositoryInputConsumersForChange([]string{uniqueScript}, []discovery.Package{pkg}, "all")
+	mutantHash, hashErr := hashPackageWithRepositoryInputs(pkg, root, hasher.HashPackage)
+	if selectErr != nil || selected[pkg.Name] {
+		// A passing test under the mutant means the selector omission escaped.
+		t.Fatalf("omission control not detected by actual selector: selected=%v err=%v", selected, selectErr)
+	}
+	if hashErr != nil {
+		t.Fatal(hashErr)
+	}
+	if err := os.WriteFile(scriptPath, []byte("controller changed twice\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	afterOmittedMutationHash, err := hashPackageWithRepositoryInputs(pkg, root, hasher.HashPackage)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if afterOmittedMutationHash != mutantHash {
+		t.Fatalf("omission mutant did not remove script from actual hash: before=%s after=%s", mutantHash, afterOmittedMutationHash)
+	}
+}
+
+func TestBoardVMResetControlsSelectAndHashRustClient(t *testing.T) {
+	packages := []discovery.Package{
+		{Name: "rust/board-vm-client", Language: "rust"},
+		{Name: "rust/board-vm-bluetooth", Language: "rust"},
+		{Name: "rust/board-vm-protocol", Language: "rust"},
+		{Name: "rust/board-vm-ir", Language: "rust"},
+		{Name: "rust/fixed-point", Language: "rust"},
+		{Name: "rust/game-clock", Language: "rust"},
+		{Name: "rust/ca-assurance-report", Language: "rust"},
+		{Name: "rust/warrant-ir", Language: "rust"},
+		{Name: "rust/warrant-grammar", Language: "rust"},
+		{Name: "rust/vos-pool-any", Language: "rust"},
+		{Name: "rust/vos-pool-bitmap", Language: "rust"},
+		{Name: "rust/vos-sched-any", Language: "rust"},
+		{Name: "rust/vos-sched-fp-bitmap", Language: "rust"},
+		{Name: "rust/vos-sched-rr", Language: "rust"},
+		{Name: "python/warrant-oracle", Language: "python"},
+		{Name: "typescript/board-vm-client", Language: "typescript"},
+		{Name: "typescript/game-input-frame", Language: "typescript"},
+		{Name: "go/build-tool", Language: "go"},
+	}
+	wantInputs := []string{
+		boardVMResponseExchangesPath,
+		boardVMClientResetControlsPath,
+		boardVMClientResetControlsTestPath,
+		boardVMTypeScriptInputSupervisorPath,
+		boardVMClientRustCargoConfigPath,
+	}
+	for _, input := range wantInputs {
+		all, err := repositoryInputConsumersForChange([]string{input}, packages, "all")
+		if err != nil {
+			t.Fatalf("select %s (all): %v", input, err)
+		}
+		rust, err := repositoryInputConsumersForChange([]string{input}, packages, "rust")
+		if err != nil || !rust["rust/board-vm-client"] {
+			t.Errorf("%s (rust) selected %v, err %v", input, rust, err)
+		}
+		if !all["rust/board-vm-client"] {
+			t.Errorf("%s did not select rust/board-vm-client: %v", input, all)
+		}
+		if input != boardVMResponseExchangesPath && input != boardVMTypeScriptInputSupervisorPath && input != boardVMClientRustCargoConfigPath && len(all) != 1 {
+			t.Errorf("client-only input %s selected unrelated consumers: %v", input, all)
+		}
+		if input == boardVMTypeScriptInputSupervisorPath {
+			wantAll := map[string]bool{
+				"rust/board-vm-client": true, "rust/warrant-grammar": true,
+				"rust/board-vm-bluetooth": true,
+				"rust/board-vm-protocol":  true, "rust/board-vm-ir": true,
+				"rust/vos-pool-any": true, "rust/vos-pool-bitmap": true,
+				"rust/vos-sched-any": true, "rust/vos-sched-fp-bitmap": true,
+				"rust/vos-sched-rr": true, "python/warrant-oracle": true,
+				"typescript/board-vm-client": true,
+			}
+			if !reflect.DeepEqual(all, wantAll) {
+				t.Errorf("shared supervisor selected %v; want all direct consumers %v", all, wantAll)
+			}
+			wantRust := map[string]bool{
+				"rust/board-vm-client": true, "rust/warrant-grammar": true,
+				"rust/board-vm-bluetooth": true,
+				"rust/board-vm-protocol":  true, "rust/board-vm-ir": true,
+				"rust/vos-pool-any": true, "rust/vos-pool-bitmap": true,
+				"rust/vos-sched-any": true, "rust/vos-sched-fp-bitmap": true,
+				"rust/vos-sched-rr": true,
+			}
+			if !reflect.DeepEqual(rust, wantRust) {
+				t.Errorf("shared supervisor (rust) selected %v; want %v", rust, wantRust)
+			}
+		}
+		if input == boardVMClientRustCargoConfigPath {
+			for _, name := range []string{
+				"rust/board-vm-client",
+				"rust/board-vm-bluetooth",
+				"rust/fixed-point",
+				"rust/game-clock",
+				"rust/ca-assurance-report",
+				"rust/warrant-ir",
+				"typescript/game-input-frame",
+				"python/warrant-oracle",
+			} {
+				if !all[name] {
+					t.Errorf("shared Rust Cargo config did not select %s: %v", name, all)
+				}
+			}
+			if len(all) != 8 {
+				t.Errorf("shared Rust Cargo config selected %d consumers, want eight: %v", len(all), all)
+			}
+		}
+		if input == boardVMClientRustCargoConfigPath {
+			wantRust := map[string]bool{
+				"rust/board-vm-client":     true,
+				"rust/board-vm-bluetooth":  true,
+				"rust/fixed-point":         true,
+				"rust/game-clock":          true,
+				"rust/ca-assurance-report": true,
+				"rust/warrant-ir":          true,
+			}
+			if err != nil || !reflect.DeepEqual(rust, wantRust) {
+				t.Errorf("shared Rust Cargo config (rust) selected %v, err %v; want %v", rust, err, wantRust)
+			}
+		}
+		typescript, err := repositoryInputConsumersForChange([]string{input}, packages, "typescript")
+		if input != boardVMResponseExchangesPath && input != boardVMTypeScriptInputSupervisorPath && input != boardVMClientRustCargoConfigPath && (err != nil || len(typescript) != 0) {
+			t.Errorf("client-only input %s (typescript) selected %v, err %v", input, typescript, err)
+		}
+		if input == boardVMClientRustCargoConfigPath && (err != nil || len(typescript) != 1 || !typescript["typescript/game-input-frame"]) {
+			t.Errorf("shared Rust Cargo config (typescript) selected %v, err %v; want TypeScript game-input-frame", typescript, err)
+		}
+		python, err := repositoryInputConsumersForChange([]string{input}, packages, "python")
+		if input == boardVMClientRustCargoConfigPath && (err != nil || !reflect.DeepEqual(python, map[string]bool{"python/warrant-oracle": true})) {
+			t.Errorf("shared Rust Cargo config (python) selected %v, err %v; want only python/warrant-oracle", python, err)
+		}
+	}
+	for _, lookalike := range []string{
+		boardVMClientResetControlsPath + ".bak",
+		boardVMClientResetControlsTestPath + "c",
+		boardVMClientRustCargoConfigPath + ".bak",
+		"code/scripts/sub/board_vm_client_reset_controls.py",
+	} {
+		if isBoardVMClientResetControlInput(lookalike) {
+			t.Errorf("RESET control input predicate accepted lookalike %q", lookalike)
+		}
+		selected, err := repositoryInputConsumersForChange([]string{lookalike}, packages, "all")
+		if err != nil || len(selected) != 0 {
+			t.Errorf("lookalike %q selected %v, err %v; want none", lookalike, selected, err)
+		}
+	}
+	if _, err := repositoryInputConsumersForChange([]string{boardVMClientResetControlsPath}, packages[1:], "all"); err == nil {
+		t.Fatal("RESET control change without its Rust client consumer must fail closed")
+	}
+	if got := repositoryInputsForPackage("rust/board-vm-client"); !reflect.DeepEqual(got, wantInputs) {
+		t.Fatalf("Rust Board VM client fallback hash inputs = %v; want %v", got, wantInputs)
+	}
+	exported := repositoryInputsByPackage()["rust/board-vm-client"]
+	if exported == nil || !reflect.DeepEqual(exported.paths, wantInputs) || len(exported.globs) != 0 || exported.unknown {
+		t.Fatalf("Rust Board VM client Kiln inputs = %#v; want five exact paths", exported)
+	}
+
+	root := t.TempDir()
+	allHashInputs := append(append([]string(nil), wantInputs...), repositoryInputsForPackage("rust/board-vm-protocol")...)
+	for _, input := range allHashInputs {
+		path := filepath.Join(root, filepath.FromSlash(input))
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte("initial\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	clientRoot := filepath.Join(root, "code/packages/rust/board-vm-client")
+	otherRoot := filepath.Join(root, "code/packages/rust/board-vm-protocol")
+	for _, dir := range []string{clientRoot, otherRoot} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "marker"), []byte("source\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	client := discovery.Package{Name: "rust/board-vm-client", Language: "rust", Path: clientRoot}
+	other := discovery.Package{Name: "rust/board-vm-protocol", Language: "rust", Path: otherRoot}
+	for _, input := range wantInputs {
+		clientBefore, err := hasher.HashPackageWithRepositoryInputs(client, root, wantInputs)
+		if err != nil {
+			t.Fatal(err)
+		}
+		otherBefore, err := hasher.HashPackageWithRepositoryInputs(other, root, repositoryInputsForPackage(other.Name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		path := filepath.Join(root, filepath.FromSlash(input))
+		if err := os.WriteFile(path, []byte("changed\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		clientAfter, err := hasher.HashPackageWithRepositoryInputs(client, root, wantInputs)
+		if err != nil {
+			t.Fatal(err)
+		}
+		otherAfter, err := hasher.HashPackageWithRepositoryInputs(other, root, repositoryInputsForPackage(other.Name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if clientBefore == clientAfter {
+			t.Errorf("editing declared RESET input %s did not change the Rust client hash", input)
+		}
+		wantProtocolChange := input == boardVMTypeScriptInputSupervisorPath
+		if protocolChanged := otherBefore != otherAfter; protocolChanged != wantProtocolChange {
+			t.Errorf("editing RESET input %s changed the protocol hash: %t; want %t", input, protocolChanged, wantProtocolChange)
+		}
+		if err := os.WriteFile(path, []byte("initial\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 func TestBoardVMTypeScriptInputControlChangesOnlyItsConsumerHash(t *testing.T) {
 	root := t.TempDir()
 	allInputs := append([]string(nil), repositoryInputsForPackage("typescript/board-vm-client")...)
@@ -198,6 +1013,7 @@ func TestBoardVMTypeScriptInputControlChangesOnlyItsConsumerHash(t *testing.T) {
 	}{
 		{"typescript/board-vm-client", "typescript", "// package\n"},
 		{"rust/board-vm-protocol", "rust", "// package\n"},
+		{"rust/board-vm-ir", "rust", "// package\n"},
 		{"rust/warrant-grammar", "rust", "// package\n"},
 	} {
 		packageRoot := filepath.Join(root, filepath.FromSlash("code/packages/"+consumer.name))
@@ -220,6 +1036,10 @@ func TestBoardVMTypeScriptInputControlChangesOnlyItsConsumerHash(t *testing.T) {
 		Name: "rust/warrant-grammar", Language: "rust",
 		Path: filepath.Join(root, filepath.FromSlash("code/packages/rust/warrant-grammar")),
 	}
+	irPkg := discovery.Package{
+		Name: "rust/board-vm-ir", Language: "rust",
+		Path: filepath.Join(root, filepath.FromSlash("code/packages/rust/board-vm-ir")),
+	}
 	inputs := repositoryInputsForPackage("typescript/board-vm-client")
 	beforeTS, err := hasher.HashPackageWithRepositoryInputs(typescriptPkg, root, inputs)
 	if err != nil {
@@ -232,6 +1052,10 @@ func TestBoardVMTypeScriptInputControlChangesOnlyItsConsumerHash(t *testing.T) {
 	}
 	warrantInputs := []string{boardVMTypeScriptInputSupervisorPath}
 	beforeWarrant, err := hasher.HashPackageWithRepositoryInputs(warrantPkg, root, warrantInputs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	beforeIR, err := hasher.HashPackageWithRepositoryInputs(irPkg, root, []string{boardVMTypeScriptInputSupervisorPath})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -251,6 +1075,10 @@ func TestBoardVMTypeScriptInputControlChangesOnlyItsConsumerHash(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	afterIR, err := hasher.HashPackageWithRepositoryInputs(irPkg, root, []string{boardVMTypeScriptInputSupervisorPath})
+	if err != nil {
+		t.Fatal(err)
+	}
 	if beforeTS == afterTS {
 		t.Fatal("editing the TypeScript input-control helper did not change its package hash")
 	}
@@ -259,6 +1087,9 @@ func TestBoardVMTypeScriptInputControlChangesOnlyItsConsumerHash(t *testing.T) {
 	}
 	if beforeWarrant != afterWarrant {
 		t.Fatal("editing the unrelated TypeScript helper changed the Warrant package hash")
+	}
+	if beforeIR != afterIR {
+		t.Fatal("editing the TypeScript-only helper changed the IR package hash")
 	}
 	if err := os.WriteFile(controlPath, []byte("initial\n"), 0o644); err != nil {
 		t.Fatal(err)
@@ -279,11 +1110,15 @@ func TestBoardVMTypeScriptInputControlChangesOnlyItsConsumerHash(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if beforeTS == afterTS || beforeWarrant == afterWarrant {
-		t.Fatal("editing the shared process-tree supervisor did not change both intended package hashes")
+	afterIR, err = hasher.HashPackageWithRepositoryInputs(irPkg, root, []string{boardVMTypeScriptInputSupervisorPath})
+	if err != nil {
+		t.Fatal(err)
 	}
-	if beforeRust != afterRust {
-		t.Fatal("editing the process-tree supervisor changed the Rust protocol package hash")
+	if beforeTS == afterTS || beforeWarrant == afterWarrant {
+		t.Fatal("editing the shared process-tree supervisor did not change both TypeScript and Warrant package hashes")
+	}
+	if beforeRust == afterRust || beforeIR == afterIR {
+		t.Fatal("editing the shared process-tree supervisor did not change protocol and IR hashes")
 	}
 	baseConfigPath := filepath.Join(root, filepath.FromSlash(boardVMTypeScriptBaseConfigPath))
 	beforeBaseConfigTS, err := hasher.HashPackageWithRepositoryInputs(typescriptPkg, root, inputs)
@@ -304,49 +1139,183 @@ func TestBoardVMTypeScriptInputControlChangesOnlyItsConsumerHash(t *testing.T) {
 
 func TestBoardVMProtocolCorpusInputsChangeBothConsumerHashes(t *testing.T) {
 	root := t.TempDir()
-	inputs := repositoryInputsForPackage("rust/board-vm-protocol")
-	for _, input := range inputs {
-		path := filepath.Join(root, filepath.FromSlash(input))
-		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(path, []byte("initial\n"), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	for _, consumer := range []struct {
-		name, language, marker string
+	consumers := []struct {
+		name, language string
 	}{
-		{"rust/board-vm-protocol", "rust", "// package\n"},
-		{"typescript/board-vm-client", "typescript", "// package\n"},
-	} {
+		{"rust/board-vm-protocol", "rust"},
+		{"typescript/board-vm-client", "typescript"},
+		{"java/board-vm-protocol", "java"},
+	}
+	allFiles := make(map[string]bool)
+	allTrees := make(map[string]bool)
+	for _, consumer := range consumers {
+		inputs := repositoryInputsForPackage(consumer.name)
+		trees := repositoryInputTreesForPackage(consumer.name)
+		for _, tree := range trees {
+			allTrees[tree] = true
+		}
+		for _, file := range repositoryFileInputsExcludingTrees(inputs, trees) {
+			allFiles[file] = true
+		}
 		packageRoot := filepath.Join(root, filepath.FromSlash("code/packages/"+consumer.name))
 		if err := os.MkdirAll(packageRoot, 0o755); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(filepath.Join(packageRoot, "marker"), []byte(consumer.marker), 0o644); err != nil {
+		if err := os.WriteFile(filepath.Join(packageRoot, "marker"), []byte("package\n"), 0o644); err != nil {
 			t.Fatal(err)
 		}
+	}
+	for input := range allFiles {
+		writeBoardVMHashFixture(t, root, input, []byte("initial\n"))
+	}
+	for tree := range allTrees {
+		writeBoardVMHashFixture(t, root, tree+"/nested/initial.tfv", []byte("tree\n"))
+	}
+
+	hash := func(consumer struct{ name, language string }) string {
+		t.Helper()
+		packageRoot := filepath.Join(root, filepath.FromSlash("code/packages/"+consumer.name))
 		pkg := discovery.Package{Name: consumer.name, Language: consumer.language, Path: packageRoot}
-		for _, input := range inputs {
-			before, err := hasher.HashPackageWithRepositoryInputs(pkg, root, inputs)
-			if err != nil {
-				t.Fatal(err)
-			}
-			path := filepath.Join(root, filepath.FromSlash(input))
-			if err := os.WriteFile(path, []byte("changed\n"), 0o644); err != nil {
-				t.Fatal(err)
-			}
-			after, err := hasher.HashPackageWithRepositoryInputs(pkg, root, inputs)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if before == after {
-				t.Errorf("editing declared source input %s did not change the %s package hash", input, consumer.name)
-			}
-			if err := os.WriteFile(path, []byte("initial\n"), 0o644); err != nil {
-				t.Fatal(err)
+		var value string
+		var err error
+		if consumer.name == "rust/board-vm-protocol" {
+			value, err = hashPackageWithRepositoryInputs(pkg, root, hasher.HashPackage)
+		} else {
+			value, err = hasher.HashPackageWithRepositoryInputs(pkg, root, repositoryInputsForPackage(consumer.name))
+		}
+		if err != nil {
+			t.Fatalf("hash %s: %v", consumer.name, err)
+		}
+		return value
+	}
+
+	for _, input := range []string{boardVMProtocolVectorsPath, boardVMProtocolReferencePath} {
+		before := make([]string, len(consumers))
+		for i, consumer := range consumers {
+			before[i] = hash(consumer)
+		}
+		writeBoardVMHashFixture(t, root, input, []byte("changed\n"))
+		for i, consumer := range consumers {
+			if after := hash(consumer); before[i] == after {
+				t.Errorf("editing shared input %s did not change %s package hash", input, consumer.name)
 			}
 		}
+		writeBoardVMHashFixture(t, root, input, []byte("initial\n"))
+		for i, consumer := range consumers {
+			if restored := hash(consumer); before[i] != restored {
+				t.Errorf("restoring shared input %s did not restore %s package hash", input, consumer.name)
+			}
+		}
+	}
+}
+
+func TestBoardVMResponseExchangeFixtureChangesBothClientHashesOnly(t *testing.T) {
+	root := t.TempDir()
+	consumers := []discovery.Package{
+		{Name: "rust/board-vm-client", Language: "rust"},
+		{Name: "typescript/board-vm-client", Language: "typescript"},
+		{Name: "rust/board-vm-protocol", Language: "rust"},
+		{Name: "java/board-vm-protocol", Language: "java"},
+	}
+	inputSeen := map[string]bool{}
+	treeSeen := map[string]bool{}
+	var allFiles, allTrees []string
+	for i := range consumers {
+		pkg := &consumers[i]
+		pkg.Path = filepath.Join(root, filepath.FromSlash("code/packages/"+pkg.Name))
+		writeBoardVMHashFixture(t, root, "code/packages/"+pkg.Name+"/marker", []byte("// package\n"))
+		for _, input := range repositoryFileInputsExcludingTrees(repositoryInputsForPackage(pkg.Name), repositoryInputTreesForPackage(pkg.Name)) {
+			if !inputSeen[input] {
+				inputSeen[input] = true
+				allFiles = append(allFiles, input)
+			}
+		}
+		for _, tree := range repositoryInputTreesForPackage(pkg.Name) {
+			if !treeSeen[tree] {
+				treeSeen[tree] = true
+				allTrees = append(allTrees, tree)
+			}
+		}
+	}
+	for _, input := range allFiles {
+		writeBoardVMHashFixture(t, root, input, []byte("initial\n"))
+	}
+	for _, tree := range allTrees {
+		writeBoardVMHashFixture(t, root, tree+"/nested/initial.tfv", []byte("tree input\n"))
+	}
+	hash := func(pkg discovery.Package) string {
+		t.Helper()
+		got, err := hashPackageWithRepositoryInputs(pkg, root, hasher.HashPackage)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	before := make(map[string]string, len(consumers))
+	for _, pkg := range consumers {
+		before[pkg.Name] = hash(pkg)
+	}
+	writeBoardVMHashFixture(t, root, boardVMResponseExchangesPath, []byte("changed response exchange row\n"))
+	for _, pkg := range consumers {
+		after := hash(pkg)
+		if pkg.Name == "rust/board-vm-client" || pkg.Name == "typescript/board-vm-client" {
+			if before[pkg.Name] == after {
+				t.Errorf("editing %s did not change %s package hash", boardVMResponseExchangesPath, pkg.Name)
+			}
+		} else if before[pkg.Name] != after {
+			t.Errorf("editing %s unexpectedly changed nonconsumer %s package hash", boardVMResponseExchangesPath, pkg.Name)
+		}
+	}
+}
+
+func TestBoardVMJavaAndResetRepositoryInputRoutesCoexist(t *testing.T) {
+	packages := []discovery.Package{
+		{Name: "java/board-vm-protocol", Language: "java"},
+		{Name: "rust/board-vm-client", Language: "rust"},
+		{Name: "rust/board-vm-bluetooth", Language: "rust"},
+		{Name: "rust/fixed-point", Language: "rust"},
+		{Name: "rust/game-clock", Language: "rust"},
+		{Name: "rust/ca-assurance-report", Language: "rust"},
+		{Name: "rust/warrant-ir", Language: "rust"},
+		{Name: "python/warrant-oracle", Language: "python"},
+		{Name: "typescript/game-input-frame", Language: "typescript"},
+	}
+	changed := []string{javaBoardVMProtocolInputPaths[0], boardVMClientRustCargoConfigPath}
+	wantByLanguage := map[string]map[string]bool{
+		"all": {
+			"java/board-vm-protocol":      true,
+			"rust/board-vm-client":        true,
+			"rust/board-vm-bluetooth":     true,
+			"rust/fixed-point":            true,
+			"rust/game-clock":             true,
+			"rust/ca-assurance-report":    true,
+			"rust/warrant-ir":             true,
+			"python/warrant-oracle":       true,
+			"typescript/game-input-frame": true,
+		},
+		"java": {"java/board-vm-protocol": true},
+		"rust": {
+			"rust/board-vm-client":     true,
+			"rust/board-vm-bluetooth":  true,
+			"rust/fixed-point":         true,
+			"rust/game-clock":          true,
+			"rust/ca-assurance-report": true,
+			"rust/warrant-ir":          true,
+		},
+		"python":     {"python/warrant-oracle": true},
+		"typescript": {"typescript/game-input-frame": true},
+		"go":         {},
+	}
+	for language, want := range wantByLanguage {
+		got, err := repositoryInputConsumersForChange(changed, packages, language)
+		if err != nil || !reflect.DeepEqual(got, want) {
+			t.Errorf("Java+RESET changes (%s) selected %v, err %v; want %v", language, got, err, want)
+		}
+	}
+	if got, want := repositoryInputsForPackage("java/board-vm-protocol"), javaBoardVMProtocolInputPaths; !reflect.DeepEqual(got, want) {
+		t.Errorf("Java package inputs = %v; want %v", got, want)
+	}
+	if got, want := repositoryInputsForPackage("python/warrant-oracle"), []string{warrantOracleCargoConfig}; !reflect.DeepEqual(got, want) {
+		t.Errorf("Warrant oracle fallback inputs = %v; want %v", got, want)
 	}
 }

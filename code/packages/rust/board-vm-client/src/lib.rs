@@ -3,7 +3,8 @@ use board_vm_protocol::{
     decode_caps_report_header, decode_error_payload, decode_frame, decode_hello_ack,
     decode_program_begin, decode_program_chunk, decode_program_end, decode_run_report_header,
     ErrorPayload, HelloAck, MessageType, ProgramBegin, ProgramChunk, ProgramEnd, ProtocolError,
-    RunReportHeader, RunStatus, Value, FLAG_IS_ERROR_RESPONSE, FLAG_IS_RESPONSE, PROTOCOL_VERSION,
+    RunReportHeader, RunStatus, Value, FLAG_IS_ERROR_RESPONSE, FLAG_IS_RESPONSE,
+    FLAG_RESPONSE_REQUIRED, PROTOCOL_VERSION,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -33,6 +34,15 @@ pub enum ClientError {
     RequestIdMismatch {
         expected: u16,
         actual: u16,
+    },
+    /// A response carried the correct response marker plus an unsupported
+    /// request-side flag. `ClientError` is exhaustive today, so adding this
+    /// variant is a source-compatibility change for exhaustive downstream
+    /// matches; callers should generally match the relevant variants with a
+    /// wildcard when they need forward compatibility.
+    ResponseFlagsMismatch {
+        expected: u8,
+        actual: u8,
     },
     ResponseNotMarked,
     ResponseLengthOutOfBounds {
@@ -429,6 +439,16 @@ where
         self.expect_run_report(written.request_id, written.len)
     }
 
+    pub fn reset_vm(&mut self) -> Result<(), ClientError> {
+        let written = self.session.reset_vm_frame(&mut self.request)?;
+        let payload =
+            self.exchange_checked(written.request_id, written.len, MessageType::RESET_VM)?;
+        if !payload.is_empty() {
+            return Err(ClientError::Protocol(ProtocolError::PayloadLengthMismatch));
+        }
+        Ok(())
+    }
+
     pub fn ping(&mut self) -> Result<(), ClientError> {
         let written = self.session.ping_frame(&mut self.request)?;
         self.exchange_checked(written.request_id, written.len, MessageType::PONG)?;
@@ -517,6 +537,16 @@ where
                 actual: frame.request_id,
             });
         }
+        if frame.flags & FLAG_IS_RESPONSE != 0 && frame.flags & FLAG_RESPONSE_REQUIRED != 0 {
+            return Err(ClientError::ResponseFlagsMismatch {
+                expected: if frame.flags & FLAG_IS_ERROR_RESPONSE != 0 {
+                    FLAG_IS_RESPONSE | FLAG_IS_ERROR_RESPONSE
+                } else {
+                    FLAG_IS_RESPONSE
+                },
+                actual: frame.flags,
+            });
+        }
         if frame.flags & FLAG_IS_RESPONSE == 0 {
             return Err(ClientError::ResponseNotMarked);
         }
@@ -561,9 +591,174 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+    use board_vm_device::{BoardVmDevice, DeviceDescriptor};
+    use board_vm_ir::CapabilitySet;
     use board_vm_loopback::{FakeEvent, LoopbackBoard, LOOPBACK_BOARD_ID, LOOPBACK_RUNTIME_ID};
-    use board_vm_protocol::{RunStatus, CAP_PROGRAM_RAM_EXEC};
-    use board_vm_runtime::{GpioMode, Level};
+    use board_vm_protocol::{RunStatus, CAP_PROGRAM_RAM_EXEC, NO_BYTECODE_OFFSET};
+    use board_vm_runtime::{BoardHal, GpioMode, HalError, Level};
+    use std::collections::VecDeque;
+
+    const RESET_REQUEST_ID_1: [u8; 8] = [1, 1, 0x0B, 1, 0, 0, 0xCE, 0xC8];
+    const RESET_RESPONSE_ID_1: [u8; 8] = [1, 2, 0x0B, 1, 0, 0, 0x1C, 0x26];
+
+    /// Independent BVM01 frame writer for test responses and request oracles.
+    /// It writes the v1 header, canonical ULEB payload length, and CCITT-FALSE
+    /// CRC directly instead of calling the production protocol encoder.
+    fn reference_raw_frame(
+        flags: u8,
+        message_type: u8,
+        request_id: u16,
+        payload: &[u8],
+    ) -> Vec<u8> {
+        let mut bytes = vec![1, flags, message_type];
+        bytes.extend_from_slice(&request_id.to_le_bytes());
+        let mut remaining = payload.len() as u32;
+        while remaining >= 0x80 {
+            bytes.push(((remaining & 0x7F) as u8) | 0x80);
+            remaining >>= 7;
+        }
+        bytes.push(remaining as u8);
+        bytes.extend_from_slice(payload);
+
+        let mut crc = 0xFFFFu16;
+        for byte in &bytes {
+            crc ^= u16::from(*byte) << 8;
+            for _ in 0..8 {
+                crc = if crc & 0x8000 != 0 {
+                    (crc << 1) ^ 0x1021
+                } else {
+                    crc << 1
+                };
+            }
+        }
+        bytes.extend_from_slice(&crc.to_le_bytes());
+        bytes
+    }
+
+    fn reset_error_payload(request_id: u16) -> Vec<u8> {
+        let mut payload = vec![7, 0];
+        payload.extend_from_slice(&request_id.to_le_bytes());
+        payload.extend_from_slice(&42u16.to_le_bytes());
+        payload.extend_from_slice(&NO_BYTECODE_OFFSET.to_le_bytes());
+        payload.push(12);
+        payload.extend_from_slice(b"close failed");
+        payload
+    }
+
+    struct ScriptedResetTransport {
+        responses: VecDeque<Vec<u8>>,
+        requests: Vec<Vec<u8>>,
+    }
+
+    impl ScriptedResetTransport {
+        fn new(responses: Vec<Vec<u8>>) -> Self {
+            Self {
+                responses: responses.into(),
+                requests: Vec::new(),
+            }
+        }
+    }
+
+    impl RawFrameTransport for ScriptedResetTransport {
+        fn exchange_raw_frame(
+            &mut self,
+            request: &[u8],
+            response_out: &mut [u8],
+        ) -> Result<usize, TransportError> {
+            self.requests.push(request.to_vec());
+            let response = self.responses.pop_front().ok_or(TransportError::Io)?;
+            if response.len() > response_out.len() {
+                return Err(TransportError::ResponseTooLarge);
+            }
+            response_out[..response.len()].copy_from_slice(&response);
+            Ok(response.len())
+        }
+    }
+
+    #[derive(Default)]
+    struct ResetHal {
+        close_attempts: usize,
+        fail_first_close: bool,
+    }
+
+    impl ResetHal {
+        fn new(fail_first_close: bool) -> Self {
+            Self {
+                close_attempts: 0,
+                fail_first_close,
+            }
+        }
+    }
+
+    impl BoardHal for ResetHal {
+        fn capabilities(&self) -> CapabilitySet {
+            CapabilitySet::blink_mvp()
+        }
+
+        fn gpio_open(&mut self, _pin: u16, _mode: GpioMode) -> Result<u32, HalError> {
+            Ok(1)
+        }
+
+        fn gpio_write(&mut self, _token: u32, _level: Level) -> Result<(), HalError> {
+            Ok(())
+        }
+
+        fn gpio_read(&mut self, _token: u32) -> Result<Level, HalError> {
+            Ok(Level::Low)
+        }
+
+        fn gpio_close(&mut self, _token: u32) -> Result<(), HalError> {
+            self.close_attempts += 1;
+            if self.fail_first_close {
+                self.fail_first_close = false;
+                Err(HalError::BoardFault)
+            } else {
+                Ok(())
+            }
+        }
+
+        fn sleep_ms(&mut self, _duration_ms: u16) -> Result<(), HalError> {
+            Ok(())
+        }
+
+        fn now_ms(&self) -> u32 {
+            0
+        }
+    }
+
+    type ResetDevice = BoardVmDevice<'static, ResetHal, 256, 8, 8>;
+
+    struct DeviceTransport {
+        device: ResetDevice,
+        payload: [u8; 256],
+        requests: Vec<Vec<u8>>,
+    }
+
+    impl DeviceTransport {
+        fn new(fail_first_close: bool) -> Self {
+            Self {
+                device: BoardVmDevice::new(
+                    DeviceDescriptor::blink_mvp("reset-client-test", 0x1234),
+                    ResetHal::new(fail_first_close),
+                ),
+                payload: [0; 256],
+                requests: Vec::new(),
+            }
+        }
+    }
+
+    impl RawFrameTransport for DeviceTransport {
+        fn exchange_raw_frame(
+            &mut self,
+            request: &[u8],
+            response_out: &mut [u8],
+        ) -> Result<usize, TransportError> {
+            self.requests.push(request.to_vec());
+            self.device
+                .handle_raw_frame(request, &mut self.payload, response_out)
+                .map_err(|_| TransportError::Io)
+        }
+    }
 
     struct LoopbackTransport {
         board: LoopbackBoard<256, 8, 8>,
@@ -868,6 +1063,212 @@ mod tests {
         let stop = client.stop().unwrap();
         assert_eq!(stop.status, RunStatus::Stopped);
         assert_eq!(stop.open_handles, 0);
+    }
+
+    #[test]
+    fn reset_vm_emits_the_literal_empty_request_and_accepts_only_empty_ack() {
+        assert_eq!(
+            reference_raw_frame(
+                board_vm_protocol::FLAG_RESPONSE_REQUIRED,
+                MessageType::RESET_VM.0,
+                1,
+                &[],
+            ),
+            RESET_REQUEST_ID_1
+        );
+        assert_eq!(
+            reference_raw_frame(
+                board_vm_protocol::FLAG_IS_RESPONSE,
+                MessageType::RESET_VM.0,
+                1,
+                &[],
+            ),
+            RESET_RESPONSE_ID_1
+        );
+
+        let mut client: BoardVmClient<_, 256, 512, 512> =
+            BoardVmClient::new(ScriptedResetTransport::new(vec![
+                RESET_RESPONSE_ID_1.to_vec()
+            ]));
+        assert_eq!(client.reset_vm(), Ok(()));
+        assert_eq!(
+            client.transport().requests,
+            vec![RESET_REQUEST_ID_1.to_vec()],
+            "one RESET call must write one empty correlated request"
+        );
+    }
+
+    #[test]
+    fn reset_vm_rejects_nonempty_ack_and_uses_next_request_id_after_refusal() {
+        let nonempty = reference_raw_frame(
+            board_vm_protocol::FLAG_IS_RESPONSE,
+            MessageType::RESET_VM.0,
+            1,
+            &[0xA5],
+        );
+        let next_ack = reference_raw_frame(
+            board_vm_protocol::FLAG_IS_RESPONSE,
+            MessageType::RESET_VM.0,
+            2,
+            &[],
+        );
+        let mut client: BoardVmClient<_, 256, 512, 512> =
+            BoardVmClient::new(ScriptedResetTransport::new(vec![nonempty, next_ack]));
+
+        assert_eq!(
+            client.reset_vm(),
+            Err(ClientError::Protocol(ProtocolError::PayloadLengthMismatch)),
+            "a nonempty RESET_VM ACK must be refused"
+        );
+        assert_eq!(client.reset_vm(), Ok(()));
+        assert_eq!(
+            client.transport().requests,
+            vec![
+                RESET_REQUEST_ID_1.to_vec(),
+                reference_raw_frame(
+                    board_vm_protocol::FLAG_RESPONSE_REQUIRED,
+                    MessageType::RESET_VM.0,
+                    2,
+                    &[],
+                ),
+            ],
+            "a refusal leaves the client ready to issue the next session id"
+        );
+    }
+
+    #[test]
+    fn reset_vm_keeps_wrong_envelopes_as_typed_refusals() {
+        let mut bad_crc = reference_raw_frame(
+            board_vm_protocol::FLAG_IS_RESPONSE,
+            MessageType::RESET_VM.0,
+            1,
+            &[],
+        );
+        let last_byte = bad_crc.len() - 1;
+        bad_crc[last_byte] ^= 0x01;
+        let cases = [
+            (bad_crc, ClientError::Protocol(ProtocolError::BadCrc)),
+            (
+                reference_raw_frame(
+                    board_vm_protocol::FLAG_IS_RESPONSE,
+                    MessageType::CAPS_REPORT.0,
+                    1,
+                    &[],
+                ),
+                ClientError::UnexpectedMessage {
+                    expected: MessageType::RESET_VM,
+                    actual: MessageType::CAPS_REPORT,
+                },
+            ),
+            (
+                reference_raw_frame(
+                    board_vm_protocol::FLAG_IS_RESPONSE,
+                    MessageType::RESET_VM.0,
+                    2,
+                    &[],
+                ),
+                ClientError::RequestIdMismatch {
+                    expected: 1,
+                    actual: 2,
+                },
+            ),
+            (
+                reference_raw_frame(0, MessageType::RESET_VM.0, 1, &[]),
+                ClientError::ResponseNotMarked,
+            ),
+        ];
+        for (response, expected) in cases {
+            let mut client: BoardVmClient<_, 256, 512, 512> =
+                BoardVmClient::new(ScriptedResetTransport::new(vec![response]));
+            assert_eq!(client.reset_vm(), Err(expected));
+            assert_eq!(client.transport().requests.len(), 1);
+        }
+    }
+
+    #[test]
+    fn reset_vm_returns_correlated_cleanup_error_and_can_retry() {
+        let board_error = reference_raw_frame(
+            board_vm_protocol::FLAG_IS_RESPONSE | board_vm_protocol::FLAG_IS_ERROR_RESPONSE,
+            MessageType::ERROR.0,
+            1,
+            &reset_error_payload(1),
+        );
+        let valid_retry = reference_raw_frame(
+            board_vm_protocol::FLAG_IS_RESPONSE,
+            MessageType::RESET_VM.0,
+            2,
+            &[],
+        );
+        let mut client: BoardVmClient<_, 256, 512, 512> =
+            BoardVmClient::new(ScriptedResetTransport::new(vec![board_error, valid_retry]));
+        assert_eq!(
+            client.reset_vm(),
+            Err(ClientError::Board(BoardError {
+                code: 7,
+                request_id: 1,
+                program_id: 42,
+                bytecode_offset: NO_BYTECODE_OFFSET,
+                message: "close failed".to_string(),
+            })),
+            "a correlated cleanup ERROR must remain a board error"
+        );
+        assert_eq!(client.reset_vm(), Ok(()));
+        assert_eq!(
+            client.transport().requests,
+            vec![
+                RESET_REQUEST_ID_1.to_vec(),
+                reference_raw_frame(
+                    board_vm_protocol::FLAG_RESPONSE_REQUIRED,
+                    MessageType::RESET_VM.0,
+                    2,
+                    &[],
+                ),
+            ]
+        );
+    }
+
+    #[test]
+    fn reset_vm_cleans_up_device_runtime_and_reports_retryable_cleanup_failure() {
+        let mut client: BoardVmClient<_, 256, 512, 512> =
+            BoardVmClient::new(DeviceTransport::new(true));
+        let run = client.blink_onboard_led(7, 100).unwrap();
+        assert_eq!(run.open_handles, 1);
+        assert_eq!(client.transport().device.loaded_program_id(), Some(7));
+
+        let cleanup_error = client.reset_vm().unwrap_err();
+        let ClientError::Board(cleanup_error) = cleanup_error else {
+            panic!("device cleanup failure must remain a typed board error");
+        };
+        assert_eq!(cleanup_error.request_id, 5);
+        assert_eq!(cleanup_error.bytecode_offset, NO_BYTECODE_OFFSET);
+        assert_eq!(client.transport().device.hal().close_attempts, 1);
+
+        assert_eq!(client.reset_vm(), Ok(()));
+        assert_eq!(client.transport().device.hal().close_attempts, 2);
+        let requests = &client.transport().requests;
+        assert_eq!(
+            requests.len(),
+            6,
+            "upload/run/reset/retry must be serialized"
+        );
+        assert_eq!(
+            requests[4],
+            reference_raw_frame(
+                board_vm_protocol::FLAG_RESPONSE_REQUIRED,
+                MessageType::RESET_VM.0,
+                5,
+                &[],
+            )
+        );
+        assert_eq!(
+            requests[5],
+            reference_raw_frame(
+                board_vm_protocol::FLAG_RESPONSE_REQUIRED,
+                MessageType::RESET_VM.0,
+                6,
+                &[],
+            )
+        );
     }
 
     #[test]
@@ -1342,14 +1743,14 @@ mod tests {
     fn exhaustively_checks_all_response_flag_bytes_and_correlation_relations() {
         use board_vm_protocol::{
             crc16_ccitt_false, ALLOWED_V1_FLAGS, FLAG_IS_ERROR_RESPONSE, FLAG_IS_RESPONSE,
+            FLAG_RESPONSE_REQUIRED,
         };
 
-        // This public-path oracle is derived from the protocol contract rather
-        // than the implementation's sequence of checks. Reserved bits reject
-        // during frame decode. For admitted flags, the outer ID and response
-        // marker are required; error marker/type/inner ID must agree; normal
-        // replies must have the expected type. Bit 0 remains allowed on
-        // responses because v1 does not prohibit it.
+        // This exhaustive matrix calls the shared production envelope
+        // validator directly (it is not 4,096 end-to-end client calls). Its
+        // dispositions come from the protocol contract, not the implementation
+        // sequence: reserved bits reject in frame decode; admitted replies
+        // require correlation and exact response forms.
         let message_types = [
             MessageType::PONG,
             MessageType::ERROR,
@@ -1388,6 +1789,17 @@ mod tests {
                             Err(ClientError::RequestIdMismatch {
                                 expected: 7,
                                 actual: 8,
+                            })
+                        } else if flags & FLAG_IS_RESPONSE != 0
+                            && flags & FLAG_RESPONSE_REQUIRED != 0
+                        {
+                            Err(ClientError::ResponseFlagsMismatch {
+                                expected: if flags & FLAG_IS_ERROR_RESPONSE != 0 {
+                                    FLAG_IS_RESPONSE | FLAG_IS_ERROR_RESPONSE
+                                } else {
+                                    FLAG_IS_RESPONSE
+                                },
+                                actual: flags,
                             })
                         } else if flags & FLAG_IS_RESPONSE == 0 {
                             Err(ClientError::ResponseNotMarked)
@@ -1433,6 +1845,141 @@ mod tests {
             }
         }
         assert_eq!(cases, 256 * 4 * 2 * 2);
+    }
+
+    #[test]
+    fn shared_response_exchange_vectors_reach_public_ping() {
+        struct VectorTransport {
+            flags: u8,
+            message_type: u8,
+            outer_matches: bool,
+            inner_matches: bool,
+            error_payload: bool,
+        }
+
+        impl RawFrameTransport for VectorTransport {
+            fn exchange_raw_frame(
+                &mut self,
+                request: &[u8],
+                response_out: &mut [u8],
+            ) -> Result<usize, TransportError> {
+                let request = decode_frame(request).map_err(|_| TransportError::Io)?;
+                let outer_id = if self.outer_matches {
+                    request.request_id
+                } else {
+                    request.request_id.wrapping_add(1)
+                };
+                let payload = if self.error_payload {
+                    encoded_board_error(if self.inner_matches {
+                        request.request_id
+                    } else {
+                        request.request_id.wrapping_add(1)
+                    })
+                } else {
+                    Vec::new()
+                };
+                board_vm_protocol::encode_frame(
+                    &board_vm_protocol::Frame {
+                        flags: self.flags,
+                        message_type: MessageType(self.message_type),
+                        request_id: outer_id,
+                        payload: &payload,
+                    },
+                    response_out,
+                )
+                .map_err(|_| TransportError::Io)
+            }
+        }
+
+        let mut cases = 0;
+        let mut case_names = Vec::new();
+        for line in
+            include_str!("../../../../fixtures/board-vm/protocol/v1/response-exchanges.tsv").lines()
+        {
+            if line.is_empty() || line.starts_with('#') {
+                continue;
+            }
+            let fields: Vec<_> = line.split('\t').collect();
+            assert_eq!(fields.len(), 8, "fixture row: {line}");
+            case_names.push(fields[0]);
+            let transport = VectorTransport {
+                flags: fields[1].parse().unwrap(),
+                message_type: fields[2].parse().unwrap(),
+                outer_matches: fields[3] == "match",
+                inner_matches: fields[4] == "match",
+                error_payload: fields[5] == "error",
+            };
+            let mut client: BoardVmClient<_, 64, 64, 64> = BoardVmClient::new(transport);
+            let actual = client.ping();
+            match fields[6] {
+                "ok" => assert_eq!(actual, Ok(()), "{}", fields[0]),
+                "flags-mismatch" => assert_eq!(
+                    actual,
+                    Err(ClientError::ResponseFlagsMismatch {
+                        expected: if fields[1] == "7" { 6 } else { 2 },
+                        actual: fields[1].parse().unwrap(),
+                    }),
+                    "{}",
+                    fields[0]
+                ),
+                "response-not-marked" => {
+                    assert_eq!(actual, Err(ClientError::ResponseNotMarked), "{}", fields[0])
+                }
+                "board-error" => assert!(
+                    matches!(actual, Err(ClientError::Board(BoardError { code: 9, .. }))),
+                    "{}",
+                    fields[0]
+                ),
+                "error-id-mismatch" => assert!(
+                    matches!(
+                        actual,
+                        Err(ClientError::ErrorPayloadRequestIdMismatch { .. })
+                    ),
+                    "{}",
+                    fields[0]
+                ),
+                "error-wrong-type" => assert!(
+                    matches!(actual, Err(ClientError::ErrorResponseWrongType { .. })),
+                    "{}",
+                    fields[0]
+                ),
+                "error-not-marked" => assert_eq!(
+                    actual,
+                    Err(ClientError::ErrorResponseNotMarked),
+                    "{}",
+                    fields[0]
+                ),
+                "outer-id-mismatch" => assert!(
+                    matches!(actual, Err(ClientError::RequestIdMismatch { .. })),
+                    "{}",
+                    fields[0]
+                ),
+                expected => panic!("unknown expected outcome {expected:?} in {}", fields[0]),
+            }
+            cases += 1;
+        }
+        let expected_case_names = [
+            "normal_exact",
+            "normal_response_required",
+            "normal_unmarked",
+            "error_exact",
+            "error_response_required",
+            "error_wrong_inner_id",
+            "error_wrong_type",
+            "error_unmarked",
+            "outer_id_mismatch",
+            "error_marker_without_response",
+        ];
+        assert_eq!(cases, expected_case_names.len());
+        assert_eq!(
+            case_names
+                .iter()
+                .collect::<std::collections::HashSet<_>>()
+                .len(),
+            case_names.len(),
+            "shared response vector IDs must be unique"
+        );
+        assert_eq!(case_names, expected_case_names);
     }
 
     #[test]

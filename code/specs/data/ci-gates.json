@@ -557,10 +557,11 @@
     },
     "build-macos-os-suites": {
       "scope": "step",
-      "description": "Suites that run only on the macOS build leg, independent of any toolchain flag.",
+      "description": "Suites that run only on macOS plus the Go capability analyzer tests whose temp-path and architecture checks are platform-sensitive.",
       "packages": [
         "typescript/forme-sandbox-core",
-        "typescript/forme-sandbox-macos"
+        "typescript/forme-sandbox-macos",
+        "go/ca-capability-analyzer"
       ],
       "paths": [
         "code/scripts/adj_stdlib_provenance.py",
@@ -606,6 +607,21 @@
         "code/scripts/check-perl-extension-windows.ps1",
         "code/specs/CV02-checked-bounded-provenance-graphs.md",
         "code/specs/FM02-forme-plugin-host.md"
+      ]
+    },
+    "go-build-tool-native-resolver": {
+      "scope": "job",
+      "description": "Native macOS and Windows resolver regressions for the Go build tool.",
+      "packages": [
+        "go/programs/build-tool"
+      ],
+      "paths": [
+        "code/programs/go/build-tool/**",
+        "code/scripts/tests/test_go_build_tool_native_resolver_ci.py",
+        "code/specs/fixtures/build-tool-v1/cases/resolution-go-field-aware.json",
+        "code/specs/ci-gate-registry.md",
+        "code/specs/data/ci-gates.json",
+        ".github/workflows/ci.yml"
       ]
     },
     "kiln-sandbox": {

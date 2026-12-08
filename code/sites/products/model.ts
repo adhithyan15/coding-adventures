@@ -20,6 +20,8 @@
  * deployed URL?) live in claims.ts, because they need the file system.
  */
 
+import { parseDocs, type DocEntry } from "./docs-model.ts";
+
 /** Status values, strongest first (PF00 §2.1). */
 export const STATUSES = ["Live", "Ready", "Prototype", "Research", "Spec"] as const;
 export type Status = (typeof STATUSES)[number];
@@ -109,6 +111,8 @@ export interface ProductModel {
   readonly usedBy: readonly string[];
   /** Blog post identifiers, e.g. `2026-05-12-why-forme`. */
   readonly posts: readonly string[];
+  /** Optional documentation pages (PF-021); rendered at /products/<slug>/docs/. */
+  readonly docs: readonly DocEntry[];
 }
 
 const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
@@ -123,7 +127,7 @@ export function parseProductModel(raw: unknown, where = "product"): ProductModel
   exactKeys(o, [
     "slug", "name", "line", "status", "evidence", "pitch", "why", "how", "demo",
     "commands", "limitations", "timeline", "paths", "builtFrom", "usedBy", "posts",
-  ], where);
+  ], where, ["docs"]);
   const slug = slugField(o.slug, `${where}.slug`);
   const line = oneOf(o.line, LINES.map(item => item.name), `${where}.line`);
   const status = oneOf(o.status, STATUSES, `${where}.status`);
@@ -203,6 +207,7 @@ export function parseProductModel(raw: unknown, where = "product"): ProductModel
     builtFrom: arr(o.builtFrom, `${where}.builtFrom`).map((p, i) => slugField(p, `${where}.builtFrom[${i}]`)),
     usedBy: arr(o.usedBy, `${where}.usedBy`).map((p, i) => slugField(p, `${where}.usedBy[${i}]`)),
     posts,
+    docs: o.docs === undefined ? [] : parseDocs(o.docs, `${where}.docs`),
   };
 }
 
@@ -232,12 +237,12 @@ function obj(value: unknown, at: string): Record<string, unknown> {
   return value as Record<string, unknown>;
 }
 
-function exactKeys(value: Record<string, unknown>, keys: readonly string[], at: string): void {
+function exactKeys(value: Record<string, unknown>, keys: readonly string[], at: string, optional: readonly string[] = []): void {
   for (const key of keys) {
     if (!(key in value)) throw new Error(`${at} is missing required field ${JSON.stringify(key)}`);
   }
   for (const key of Object.keys(value)) {
-    if (!keys.includes(key)) throw new Error(`${at} has unknown field ${JSON.stringify(key)}`);
+    if (!keys.includes(key) && !optional.includes(key)) throw new Error(`${at} has unknown field ${JSON.stringify(key)}`);
   }
 }
 

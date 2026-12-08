@@ -30,10 +30,11 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt::Write as _;
 use std::path::Path;
+use std::sync::Arc;
 
 use crate::binding::{
     is_rust_identifier, is_rust_path, validate_bindings, validate_host_spec, BindingManifest,
-    EvidenceBindingFile, HostShape, HostSpec, HostTy, InoutForm, MAX_EXPORT_SEGMENTS,
+    EvidenceBindingFile, HostShape, HostSpec, HostTy, InoutForm, OpBinding, MAX_EXPORT_SEGMENTS,
 };
 use crate::checker::{
     CheckedOp, CheckedWarrantModule, DiagnosticCode as CheckerCode, PostSlot, Type as CheckedType,
@@ -52,6 +53,7 @@ use crate::vectors::{self, LoadedTable, Shape as ColShape};
 
 mod driver_gen;
 mod inout;
+pub mod state_roles;
 
 /// The runtime prelude embedded verbatim in every generated harness.
 const PRELUDE: &str = include_str!("evidence_prelude.rs.txt");
@@ -75,6 +77,24 @@ pub const DOMAIN_BYTES_BUDGET: u64 = 64 * 1024 * 1024;
 /// Upper bound on the heap/stack footprint of one `V` value besides its
 /// payload bytes.
 pub const VALUE_OVERHEAD: u64 = 32;
+
+/// Maximum number of concrete registrations exposed by the checked evidence
+/// registration planner. This is intentionally below the report reader's
+/// 16-MiB manifest cap even for rows with short identifiers.
+pub const MAX_EVIDENCE_REGISTRATION_ROWS: usize = 262_144;
+
+/// Maximum number of operation-reference edges across complete applied-call
+/// membership and profile-filtered telemetry membership in one plan.
+pub const MAX_EVIDENCE_REGISTRATION_CALL_EDGES: usize = 1_048_576;
+
+/// Maximum deterministic planner work units. One unit is charged for each
+/// source-call membership, inverted control membership, union visit, and
+/// registration metadata row processed after AST parsing.
+pub const MAX_EVIDENCE_REGISTRATION_WORK_UNITS: usize = 4_194_304;
+
+/// Aggregate UTF-8 byte budget for operation names and registration metadata
+/// owned by one plan (including all registration identifiers).
+pub const MAX_EVIDENCE_REGISTRATION_PLAN_BYTES: usize = 16 * 1024 * 1024;
 
 /// The allocation cap of the WX-H observer, per observed adapter call (VER04j
 /// section 6.3: a tool-profile value, 64 MiB by default).  It is echoed into the
@@ -205,6 +225,15 @@ pub enum Ty {
     Res(Box<Ty>, Vec<String>, ErrName),
     /// WX-A: `List<T>`.
     List(Box<Ty>),
+    /// WX-F: a `Bytes` binder of a claim calling a driven operation with
+    /// `lengths=` hints (VER04k 3.7): the base byte-string domain plus the
+    /// `00`/`a5` fills at each hinted length (sorted, deduplicated).
+    BytesHinted(Vec<u64>),
+    /// WX-F: a `List<Bytes>` binder of a claim calling a driven operation
+    /// (VER04k 3.7). Identical to `List<Bytes>` in domain, size and draws;
+    /// the mark exists so the property generator's relation bias can
+    /// re-chunk pairs of them (same bytes, new split) instead of cloning.
+    ListDriven,
 }
 
 impl Ty {
@@ -220,6 +249,10 @@ impl Ty {
             Ty::U64 => "Ty::U64".into(),
             Ty::Nat => "Ty::Nat".into(),
             Ty::Bytes => "Ty::Bytes".into(),
+            Ty::BytesHinted(ls) => {
+                let items: Vec<String> = ls.iter().map(|l| l.to_string()).collect();
+                format!("Ty::BytesHinted(&[{}])", items.join(", "))
+            }
             Ty::BytesN(n) => format!("Ty::BytesN({n})"),
             Ty::Tuple(cs) => {
                 let items: Vec<String> = cs.iter().map(Ty::rust).collect();
@@ -241,6 +274,7 @@ impl Ty {
                 format!("Ty::Res(&{}, &[{}])", t.rust(), items.join(", "))
             }
             Ty::List(t) => format!("Ty::List(&{})", t.rust()),
+            Ty::ListDriven => "Ty::ListDriven".into(),
         }
     }
 
@@ -269,6 +303,9 @@ impl Ty {
             Ty::Fx(f) if f.bits() <= 16 => Some(1u64 << f.bits()),
             Ty::Fx(f) | Ty::FxEdge(f) => Some(fixed::edge_domain(*f).len() as u64),
             Ty::Bytes => Some(1 + 256 + 16 + 64 + 10),
+            // The base domain plus two fills (`00`/`a5`) per hinted length,
+            // exactly what the prelude enumerates.
+            Ty::BytesHinted(ls) => 347u64.checked_add((ls.len() as u64).checked_mul(2)?),
             Ty::BytesN(n) if *n > MAX_FIXED_WIDTH => None,
             Ty::BytesN(0) => Some(1),
             Ty::BytesN(1) => Some(256),
@@ -284,6 +321,8 @@ impl Ty {
             }
             Ty::Opt(t) => t.domain_size()?.checked_add(1),
             Ty::Res(t, cases, _) => t.domain_size()?.checked_add(cases.len() as u64),
+            // Marked binders enumerate exactly like `List<Bytes>`.
+            Ty::ListDriven => Ty::List(Box::new(Ty::Bytes)).domain_size(),
             Ty::List(t) => {
                 let n = t.domain_size()?;
                 let (d, e) = (n.min(16), n.min(4));
@@ -301,6 +340,13 @@ impl Ty {
         let node = VALUE_OVERHEAD;
         match self {
             Ty::Bytes => node.checked_add(8),
+            // Upper bound like every other arm: the longest fill (or the
+            // base 8-byte payload, whichever is more) plus the node.
+            // Mirrored exactly by the prelude's `domain_bytes`.
+            Ty::BytesHinted(ls) => {
+                let longest = ls.iter().copied().max().unwrap_or(0).max(8);
+                node.checked_add(longest)
+            }
             Ty::BytesN(n) => node.checked_add(*n),
             Ty::Tuple(cs) => {
                 let mut c = node;
@@ -323,6 +369,7 @@ impl Ty {
             Ty::Opt(t) => node.checked_add(t.elem_cost()?),
             Ty::Res(t, _, _) => node.checked_add(t.elem_cost()?.max(2 * node)),
             Ty::List(t) => node.checked_add(t.elem_cost()?.checked_mul(3)?),
+            Ty::ListDriven => Ty::List(Box::new(Ty::Bytes)).elem_cost(),
             _ => Some(node),
         }
     }
@@ -474,6 +521,24 @@ pub fn type_mentions(file: &WarrantFile<'_>, t: &TypeExpr<'_>, target: &str) -> 
     let env = TyEnv::new(file);
     let mut seen = Seen::default();
     mentions_in(&env, t, target, 0, &mut seen)
+}
+
+/// Whether the generated `tuple1-field-flip-last` mutation is eligible for this checked
+/// operation's resolved return type. CC11 uses this same predicate when it admits a natural-pair
+/// successor, so the component checker cannot promise a fault that the writer will reject.
+pub fn tuple1_field_flip_last_eligible(file: &WarrantFile<'_>, op: &OpDecl<'_>) -> bool {
+    let env = TyEnv::new(file);
+    let v1 = file.version == Version::V1;
+    ty_of_type(&op.return_type, &env, v1, op.span, 0)
+        .is_ok_and(|ty| tuple1_last_numeric_eligible(&ty))
+}
+
+fn tuple1_last_numeric_eligible(full: &Ty) -> bool {
+    matches!(full, Ty::Tuple(cs)
+        if cs.len() == 2
+            && matches!(&cs[1], Ty::Data { record: true, ctors, .. }
+                if ctors.len() == 1
+                    && ctors[0].1.iter().filter(|ty| is_numeric(ty)).count() >= 2))
 }
 
 fn mentions_in<'a>(
@@ -1204,7 +1269,9 @@ fn lemma_domain_is_complete(ty: &Ty) -> bool {
         | Ty::NatCount
         | Ty::Bytes
         | Ty::BytesN(_)
-        | Ty::List(_) => false,
+        | Ty::List(_)
+        | Ty::BytesHinted(_)
+        | Ty::ListDriven => false,
     }
 }
 
@@ -1537,22 +1604,42 @@ fn fault_block(used: &BTreeSet<String>) -> String {
 /// features `v0` and `v1`, so a v0 document's output is the v0 text unchanged.
 fn expand_prelude(faults: &str, features: &BTreeSet<&str>) -> String {
     let mut out = String::new();
-    let mut stack: Vec<bool> = Vec::new();
+    let mut stack: Vec<(bool, bool)> = Vec::new();
+    let mut skip_empty_after_disabled_state_roles = false;
     for line in PRELUDE.lines() {
         if let Some(f) = line.strip_prefix("//@if ") {
-            let outer = stack.last().copied().unwrap_or(true);
-            stack.push(outer && features.contains(f.trim()));
+            let outer = stack.last().map(|(active, _)| *active).unwrap_or(true);
+            let enabled = outer && features.contains(f.trim());
+            stack.push((enabled, f.trim() == "state_roles" && !enabled));
             continue;
         }
         if line == "//@endif" {
-            stack.pop();
+            if stack
+                .pop()
+                .is_some_and(|(_, disabled_state_roles)| disabled_state_roles)
+            {
+                skip_empty_after_disabled_state_roles = true;
+            }
             continue;
         }
-        if !stack.last().copied().unwrap_or(true) {
+        if !stack.last().map(|(active, _)| *active).unwrap_or(true) {
             continue;
         }
+        if skip_empty_after_disabled_state_roles && line.is_empty() && out.ends_with("\n\n") {
+            skip_empty_after_disabled_state_roles = false;
+            continue;
+        }
+        skip_empty_after_disabled_state_roles = false;
         if line == "//@@FAULTS@@" {
             out.push_str(faults);
+        } else if line.contains("//@@STATE_ROLE_PUBLICATION_GUARD@@") {
+            let guard = if features.contains("state_roles") {
+                "\n        && publication.source_sha256.len() == 64\n        && publication.source_sha256.bytes().all(|byte| byte.is_ascii_hexdigit())\n        && STATE_ROLE_BINDINGS_SHA256.len() == 64\n        && STATE_ROLE_BINDINGS_SHA256.bytes().all(|byte| byte.is_ascii_hexdigit());"
+            } else {
+                ";"
+            };
+            out.push_str(&line.replace("//@@STATE_ROLE_PUBLICATION_GUARD@@", guard));
+            out.push('\n');
         } else {
             out.push_str(line);
             out.push('\n');
@@ -1697,6 +1784,108 @@ fn shape_of<'a>(op: &OpDecl<'a>, v1: bool, env: &TyEnv<'a>) -> Result<Shape, Cod
     }
 }
 
+/// Validate the fault selector against the same adapter shape in both the
+/// static registration planner and Rust producer. This is deliberately a
+/// metadata check; it never renders an adapter.
+fn validate_fault_shape_eligibility(
+    op: &OpDecl<'_>,
+    shape: Shape,
+    binding: &OpBinding,
+) -> Result<(), CodegenError> {
+    if shape == Shape::Select {
+        select_error_case(
+            op,
+            binding
+                .error_normalization
+                .as_ref()
+                .map(|n| n.error_case.as_str()),
+        )?;
+    }
+    for fault in &binding.negative_controls {
+        if fault_variant(fault).is_none() {
+            return Err(unsupported(
+                format!("unknown fault `{fault}` for `{}`", op.name),
+                op.span,
+            ));
+        }
+        // A fixed adapter emits its built-in fault roster. Do not silently
+        // replace a binding's inapplicable selector with that roster.
+        let fixed_faults = shape.faults();
+        if !fixed_faults.is_empty() && !fixed_faults.iter().any(|(name, _)| name == fault) {
+            return Err(unsupported(
+                format!(
+                    "fault `{fault}` does not apply to fixed adapter `{}`",
+                    op.name
+                ),
+                op.span,
+            ));
+        }
+        if (WXH_FAULTS.iter().any(|(name, _)| name == fault)
+            || D021_FAULTS.contains(&fault.as_str()))
+            && shape != Shape::Composite
+        {
+            return Err(unsupported(
+                format!(
+                    "fault `{fault}` of operation `{}` needs a composite-adapter operation",
+                    op.name
+                ),
+                op.span,
+            ));
+        }
+        if WXG_FAULTS.iter().any(|(name, _)| name == fault) && shape != Shape::Inout {
+            return Err(unsupported(
+                format!(
+                    "fault `{fault}` of operation `{}` needs an operation with an inout parameter",
+                    op.name
+                ),
+                op.span,
+            ));
+        }
+        match shape {
+            Shape::Scalar { fallible } => {
+                if scalar_fault(fault).is_none() {
+                    return Err(unsupported(
+                        format!(
+                            "operation `{}` names unknown scalar fault `{fault}`",
+                            op.name
+                        ),
+                        op.span,
+                    ));
+                }
+                if fault == "missing-error" && !fallible {
+                    return Err(unsupported(
+                        format!(
+                            "fault `missing-error` needs a fallible operation, `{}` is total",
+                            op.name
+                        ),
+                        op.span,
+                    ));
+                }
+            }
+            Shape::ScalarV1(ret) => {
+                if fault == "missing-error" {
+                    if !matches!(ret, RetV1::Res(_)) {
+                        return Err(unsupported(
+                            format!(
+                                "fault `missing-error` needs a fallible operation, `{}` is total",
+                                op.name
+                            ),
+                            op.span,
+                        ));
+                    }
+                } else if v1_fault(fault).is_none() {
+                    return Err(unsupported(
+                        format!("operation `{}` names unknown v1 fault `{fault}`", op.name),
+                        op.span,
+                    ));
+                }
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
 fn returns_u8(t: &TypeExpr<'_>) -> bool {
     matches!(t, TypeExpr::Named { name: "U8", .. })
 }
@@ -1715,6 +1904,20 @@ fn ty_of_op_param<'a>(p: &Parameter<'a>, v1: bool, env: &TyEnv<'a>) -> Result<Ty
         } => Ok(Ty::BytesN(0)),
         _ => ty_of(p, v1, env),
     }
+}
+
+fn select_error_case<'a>(
+    op: &OpDecl<'_>,
+    err_case: Option<&'a str>,
+) -> Result<&'a str, CodegenError> {
+    err_case.ok_or_else(|| CodegenError {
+        code: DiagnosticCode::W0704,
+        kind: CodegenErrorKind::MissingBinding(format!(
+            "binding for `{}` has no error normalization",
+            op.name
+        )),
+        span: op.span,
+    })
 }
 
 fn adapter(
@@ -1787,13 +1990,7 @@ fn adapter(
             );
         }
         Shape::Select => {
-            let case = err_case.ok_or_else(|| CodegenError {
-                code: DiagnosticCode::W0704,
-                kind: CodegenErrorKind::MissingBinding(format!(
-                    "binding for `{n}` has no error normalization"
-                )),
-                span: op.span,
-            })?;
+            let case = select_error_case(op, err_case)?;
             let _ = write!(
                 s,
                 "fn op_{n}(_w: &[u64], args: &[V], fault: Fault) -> V {{\n\
@@ -1826,6 +2023,52 @@ fn adapter(
         }
     }
     Ok(s)
+}
+
+fn scalar_v1_argument_types(
+    op: &OpDecl<'_>,
+    options: &EvidenceOptions,
+    faults: &[String],
+) -> Result<Vec<String>, CodegenError> {
+    let n = op.name;
+    let tys: Vec<Ty> = op
+        .params
+        .iter()
+        .map(|p| ty_of_op_param(p, true, &TyEnv::default()))
+        .collect::<Result<_, _>>()?;
+    let given = options.arg_types.get(n);
+    if let Some(g) = given {
+        if g.len() != tys.len() {
+            return Err(unsupported(
+                format!(
+                    "operation `{n}` arg_types has {} entries for {} parameters",
+                    g.len(),
+                    tys.len()
+                ),
+                op.span,
+            ));
+        }
+    }
+    let rts = tys
+        .iter()
+        .enumerate()
+        .map(|(i, ty)| {
+            rust_arg_type(ty, given.map(|g| g[i].as_str()))
+                .map_err(|bad| unsupported(format!("argument type `{bad}` of `{n}`"), op.span))
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    if !rts.iter().any(|rt| rt.starts_with('i')) {
+        if let Some(fault) = faults
+            .iter()
+            .find(|f| matches!(v1_fault(f), Some(V1Fault::PreAll(_))))
+        {
+            return Err(unsupported(
+                format!("fault `{fault}` needs a signed argument, `{n}` has none"),
+                op.span,
+            ));
+        }
+    }
+    Ok(rts)
 }
 
 /// Adapter for a scalar-parameter operation returning `U8` or `Result<U8, E>`.
@@ -2161,36 +2404,15 @@ fn scalar_adapter_v1(
     options: &EvidenceOptions,
 ) -> Result<String, CodegenError> {
     let n = op.name;
-    let tys: Vec<Ty> = op
-        .params
-        .iter()
-        .map(|p| ty_of_op_param(p, true, &TyEnv::default()))
-        .collect::<Result<_, _>>()?;
-    let given = options.arg_types.get(n);
-    if let Some(g) = given {
-        if g.len() != tys.len() {
-            return Err(unsupported(
-                format!(
-                    "operation `{n}` arg_types has {} entries for {} parameters",
-                    g.len(),
-                    tys.len()
-                ),
-                op.span,
-            ));
-        }
-    }
+    let rts = scalar_v1_argument_types(op, options, faults)?;
     let mut conv = String::new();
     let mut names = Vec::new();
-    let mut rts = Vec::new();
-    for (i, t) in tys.iter().enumerate() {
-        let rt = rust_arg_type(t, given.map(|g| g[i].as_str()))
-            .map_err(|bad| unsupported(format!("argument type `{bad}` of `{n}`"), op.span))?;
+    for (i, rt) in rts.iter().enumerate() {
         let _ = writeln!(
             conv,
             "    let p{i} = {rt}::try_from(args[{i}].int()).expect(\"argument {i} of {n} fits {rt}\");"
         );
         names.push(format!("p{i}"));
-        rts.push(rt);
     }
     let arglist = names.join(", ");
     let t0 = rts[0].clone();
@@ -2225,7 +2447,7 @@ fn scalar_adapter_v1(
     let mut replace_arms = String::new();
     let mut post_arms = String::new();
     let mut missing = false;
-    let last = tys.len() - 1;
+    let last = rts.len() - 1;
     for f in faults {
         if f == "missing-error" {
             if !matches!(ret, RetV1::Res(_)) {
@@ -2262,23 +2484,15 @@ fn scalar_adapter_v1(
                 );
             }
             V1Fault::PreAll(t) => {
-                let mut any = false;
                 for (i, rt) in rts.iter().enumerate() {
                     if !rt.starts_with('i') {
                         continue;
                     }
-                    any = true;
                     let body = subst(t).replace("{pt}", rt);
                     let _ = writeln!(
                         pre,
                         "    let p{i} = if fault == Fault::{variant} {{ let p = p{i}; {body} }} else {{ p{i} }};"
                     );
-                }
-                if !any {
-                    return Err(unsupported(
-                        format!("fault `{f}` needs a signed argument, `{n}` has none"),
-                        op.span,
-                    ));
                 }
             }
         }
@@ -2705,6 +2919,11 @@ fn first_value_expr(t: &Ty, depth: usize) -> Option<String> {
     })
 }
 
+fn has_predecessor_values(t: &Ty) -> bool {
+    matches!(t, Ty::Data { record: false, ctors, .. } if ctors.len() >= 2)
+        && supported_predecessor_payload(t, 0)
+}
+
 fn predecessor_values(t: &Ty) -> Option<Vec<String>> {
     let Ty::Data {
         name,
@@ -2714,7 +2933,7 @@ fn predecessor_values(t: &Ty) -> Option<Vec<String>> {
     else {
         return None;
     };
-    if ctors.len() < 2 || !supported_predecessor_payload(t, 0) {
+    if !has_predecessor_values(t) {
         return None;
     }
     ctors
@@ -2737,7 +2956,7 @@ fn fault_source_values(t: &Ty) -> String {
     predecessor_values(t).unwrap_or_default().join(", ")
 }
 
-fn record_change(t: &Ty) -> Option<(usize, RecordChange, Vec<String>)> {
+fn record_change(t: &Ty) -> Option<(usize, RecordChange, Option<&Ty>)> {
     let Ty::Data {
         ctors,
         record: true,
@@ -2751,13 +2970,17 @@ fn record_change(t: &Ty) -> Option<(usize, RecordChange, Vec<String>)> {
     };
     for (i, field) in fields.iter().enumerate() {
         if matches!(field, Ty::Bool) {
-            return Some((i, RecordChange::Bool, Vec::new()));
+            return Some((i, RecordChange::Bool, None));
         }
         if is_numeric(field) {
-            return Some((i, RecordChange::Numeric, Vec::new()));
+            return Some((i, RecordChange::Numeric, None));
         }
         if matches!(field, Ty::Data { record: false, ctors, .. } if ctors.len() >= 2) {
-            return Some((i, RecordChange::Variant, predecessor_values(field)?));
+            return has_predecessor_values(field).then_some((
+                i,
+                RecordChange::Variant,
+                Some(field),
+            ));
         }
     }
     None
@@ -2770,20 +2993,30 @@ fn drop_state_update_applies(checked_op: Option<&CheckedOp>) -> bool {
     })
 }
 
+#[derive(Clone, Copy)]
 struct CompositeTypeContext<'file, 'context> {
     env: &'context TyEnv<'file>,
     checked_op: Option<&'context CheckedOp>,
 }
 
-fn composite_adapter<'file, 'context>(
+struct CompositeMetadata {
+    ptys: Vec<Ty>,
+    hargs: Vec<HostTy>,
+    full: Ty,
+    payload: Ty,
+    cases: Vec<String>,
+    is_result: bool,
+    hret: HostTy,
+    core: Ty,
+}
+
+fn composite_metadata<'file, 'context>(
     op: &OpDecl<'file>,
     types: CompositeTypeContext<'file, 'context>,
-    export: &str,
-    err_case: Option<&str>,
     faults: &[String],
     options: &EvidenceOptions,
     limit: Option<usize>,
-) -> Result<String, CodegenError> {
+) -> Result<CompositeMetadata, CodegenError> {
     let CompositeTypeContext { env, checked_op } = types;
     let n = op.name;
     let bad = |m: String| unsupported(format!("operation `{n}`: {m}"), op.span);
@@ -2837,10 +3070,10 @@ fn composite_adapter<'file, 'context>(
     for f in faults {
         let ok = match f.as_str() {
             "tuple0-wrong-ctor" => {
-                matches!(&full, Ty::Tuple(cs) if cs.len() == 2 && predecessor_values(&cs[0]).is_some())
+                matches!(&full, Ty::Tuple(cs) if cs.len() == 2 && has_predecessor_values(&cs[0]))
             }
             "tuple1-wrong-ctor" => {
-                matches!(&full, Ty::Tuple(cs) if cs.len() == 2 && predecessor_values(&cs[1]).is_some())
+                matches!(&full, Ty::Tuple(cs) if cs.len() == 2 && has_predecessor_values(&cs[1]))
             }
             "tuple1-field-zero" | "tuple1-field-flip" => {
                 matches!(&full, Ty::Tuple(cs) if cs.len() == 2 && matches!(&cs[1], Ty::Data { record: true, ctors, .. } if ctors.len() == 1 && ctors[0].1.iter().any(is_numeric)))
@@ -2848,9 +3081,7 @@ fn composite_adapter<'file, 'context>(
             "tuple1-bool-field-flip" => {
                 matches!(&full, Ty::Tuple(cs) if cs.len() == 2 && matches!(&cs[1], Ty::Data { record: true, ctors, .. } if ctors.len() == 1 && ctors[0].1.iter().any(|t| matches!(t, Ty::Bool))))
             }
-            "tuple1-field-flip-last" => {
-                matches!(&full, Ty::Tuple(cs) if cs.len() == 2 && matches!(&cs[1], Ty::Data { record: true, ctors, .. } if ctors.len() == 1 && ctors[0].1.iter().filter(|t| is_numeric(t)).count() >= 2))
-            }
+            "tuple1-field-flip-last" => tuple1_last_numeric_eligible(&full),
             "record-change" => record_change(&full).is_some(),
             "tuple1-record-change" => {
                 matches!(&full, Ty::Tuple(cs) if cs.len() == 2 && record_change(&cs[1]).is_some())
@@ -2899,6 +3130,44 @@ fn composite_adapter<'file, 'context>(
             )));
         }
     }
+    if limit.is_some_and(|index| !matches!(hargs.get(index), Some(HostTy::Int(_)))) {
+        return Err(bad("the limit parameter needs an integer host type".into()));
+    }
+    Ok(CompositeMetadata {
+        ptys,
+        hargs,
+        full,
+        payload,
+        cases,
+        is_result,
+        hret,
+        core,
+    })
+}
+
+fn composite_adapter<'file, 'context>(
+    op: &OpDecl<'file>,
+    types: CompositeTypeContext<'file, 'context>,
+    export: &str,
+    err_case: Option<&str>,
+    faults: &[String],
+    options: &EvidenceOptions,
+    limit: Option<usize>,
+) -> Result<String, CodegenError> {
+    let CompositeMetadata {
+        ptys,
+        hargs,
+        full,
+        payload,
+        cases,
+        is_result,
+        hret,
+        core,
+    } = composite_metadata(op, types, faults, options, limit)?;
+    let env = types.env;
+    let n = op.name;
+    let bad = |m: String| unsupported(format!("operation `{n}`: {m}"), op.span);
+    let host = options.hosts.ops.get(n);
     let mut hc = HostCx {
         op: n.to_string(),
         spec: &options.hosts,
@@ -3078,8 +3347,9 @@ fn composite_adapter<'file, 'context>(
                     };
                     (&cs[1], "Some(1)")
                 };
-                let (field, mode, values) =
+                let (field, mode, variant) =
                     record_change(t).expect("validated record-change shape");
+                let values = variant.and_then(predecessor_values).unwrap_or_default();
                 let mode = match mode {
                     RecordChange::Bool => 0,
                     RecordChange::Numeric => 1,
@@ -3377,6 +3647,1269 @@ impl TableSet<'_> {
     }
 }
 
+/// Evidence lane represented by one generated suite registration.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum RegistrationCredit {
+    /// A positive example, subject claim tier, or vectors-table test.
+    Subject,
+    /// A model-only lemma suite; it is not subject strength or claim coverage.
+    ModelLemma,
+    /// A sabotage/negative-control execution; never positive evidence.
+    NegativeControl,
+    /// A WX-F driver diagnostic row; it does not prove operation behavior.
+    DriverDiagnostic,
+}
+
+/// Metadata for one actual `reg(&mut suite, Meta, ...)` call in emitted order.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct PlannedRegistration {
+    /// Exact identifier written to the test manifest.
+    id: String,
+    /// Exact manifest kind (`example`, `exhaustive`, `negctl`, and so on).
+    kind: &'static str,
+    /// Exact claim label (empty for non-claim rows).
+    claim: String,
+    /// Exact primary operation attribution (empty for operation-free lemmas).
+    op: String,
+    /// Index into `EvidenceRegistrationPlan::source_call_sets`.
+    call_set: u32,
+    /// Index into `EvidenceRegistrationPlan::telemetry_call_sets`.
+    telemetry_set: u32,
+    /// Whether the row is positive subject evidence or a noncrediting lane.
+    credit: RegistrationCredit,
+    /// Suite target for a negative control (`example`, `property`, etc.).
+    control_target: Option<String>,
+    /// Fault name for a negative-control row or driver diagnostic obligation.
+    fault: Option<String>,
+}
+
+impl PlannedRegistration {
+    pub fn id(&self) -> &str {
+        &self.id
+    }
+    pub fn kind(&self) -> &str {
+        self.kind
+    }
+    pub fn claim(&self) -> &str {
+        &self.claim
+    }
+    pub fn op(&self) -> &str {
+        &self.op
+    }
+    pub fn credit(&self) -> RegistrationCredit {
+        self.credit
+    }
+    pub fn control_target(&self) -> Option<&str> {
+        self.control_target.as_deref()
+    }
+    pub fn fault(&self) -> Option<&str> {
+        self.fault.as_deref()
+    }
+}
+
+/// Complete deterministic registration list for a checked Warrant document.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct EvidenceRegistrationPlan {
+    /// Operation names in Warrant declaration order. Registration call vectors
+    /// index this table to avoid cloning names for every edge.
+    operation_names: Vec<String>,
+    /// Interned complete applied-call sets. Each set contains operation-name
+    /// indices in source traversal order, with duplicate names removed.
+    source_call_sets: Vec<Arc<[u32]>>,
+    /// Interned telemetry subsets, ordered by Warrant operation declaration.
+    telemetry_call_sets: Vec<Arc<[u32]>>,
+    /// Every generated suite row, in the producer's actual registration order.
+    registrations: Vec<PlannedRegistration>,
+    /// Source-derived role identities. `None` means the checked bindings have
+    /// no role declarations; raw source context is still validated in that case.
+    state_role_plan: Option<crate::evidence::state_roles::CheckedStateRolePlan>,
+    /// Deterministically charged planner work; this is resource accounting,
+    /// not evidence about execution or assurance strength.
+    work_units: usize,
+}
+
+impl EvidenceRegistrationPlan {
+    pub fn operation_names(&self) -> &[String] {
+        &self.operation_names
+    }
+    pub fn registrations(&self) -> &[PlannedRegistration] {
+        &self.registrations
+    }
+    pub fn state_role_plan(&self) -> Option<&crate::evidence::state_roles::CheckedStateRolePlan> {
+        self.state_role_plan.as_ref()
+    }
+    pub fn work_units(&self) -> usize {
+        self.work_units
+    }
+
+    /// Resolve one registration's complete source-call set.
+    pub fn source_calls(&self, row: &PlannedRegistration) -> Option<&[u32]> {
+        self.source_call_sets
+            .get(row.call_set as usize)
+            .map(AsRef::as_ref)
+    }
+
+    /// Resolve one registration's declaration-ordered telemetry subset.
+    pub fn telemetry_ops(&self, row: &PlannedRegistration) -> Option<&[u32]> {
+        self.telemetry_call_sets
+            .get(row.telemetry_set as usize)
+            .map(AsRef::as_ref)
+    }
+}
+
+struct RegistrationPlanCursor<'a> {
+    plan: &'a EvidenceRegistrationPlan,
+    index: usize,
+}
+
+struct RegistrationExpectation<'a> {
+    kind: &'a str,
+    id: &'a str,
+    claim: &'a str,
+    op: &'a str,
+    target: Option<&'a str>,
+    fault: Option<&'a str>,
+    span: (usize, usize),
+}
+
+impl<'a> RegistrationPlanCursor<'a> {
+    fn new(plan: &'a EvidenceRegistrationPlan) -> Self {
+        Self { plan, index: 0 }
+    }
+
+    fn take(
+        &mut self,
+        expected: RegistrationExpectation<'_>,
+    ) -> Result<&'a PlannedRegistration, CodegenError> {
+        let Some(row) = self.plan.registrations.get(self.index) else {
+            return Err(unsupported(
+                "generated suite has more rows than the registration plan",
+                expected.span,
+            ));
+        };
+        if row.kind != expected.kind
+            || row.id != expected.id
+            || row.claim != expected.claim
+            || row.op != expected.op
+            || row.control_target.as_deref() != expected.target
+            || row.fault.as_deref() != expected.fault
+        {
+            return Err(unsupported(
+                format!(
+                    "generated registration row {} disagrees with the checked plan",
+                    self.index
+                ),
+                expected.span,
+            ));
+        }
+        self.index += 1;
+        Ok(row)
+    }
+
+    fn finish(&self, span: (usize, usize)) -> Result<(), CodegenError> {
+        if self.index != self.plan.registrations.len() {
+            return Err(unsupported(
+                "generated suite has fewer rows than the registration plan",
+                span,
+            ));
+        }
+        Ok(())
+    }
+}
+
+fn telemetry_ops_literal(
+    plan: &EvidenceRegistrationPlan,
+    row: &PlannedRegistration,
+) -> Result<String, CodegenError> {
+    let mut names = Vec::new();
+    let telemetry_ops = plan.telemetry_ops(row).ok_or_else(|| {
+        registration_plan_error("telemetry call-set id is outside the plan", (0, 0))
+    })?;
+    names.try_reserve(telemetry_ops.len()).map_err(|_| {
+        registration_plan_error("unable to reserve telemetry operation names", (0, 0))
+    })?;
+    for index in telemetry_ops {
+        let Some(name) = plan.operation_names.get(*index as usize) else {
+            return Err(registration_plan_error(
+                "telemetry operation index is outside the operation-name table",
+                (0, 0),
+            ));
+        };
+        names.push(format!("{name:?}"));
+    }
+    Ok(format!("&[{}]", names.join(", ")))
+}
+
+fn registration_plan_error(message: impl Into<String>, span: (usize, usize)) -> CodegenError {
+    CodegenError {
+        code: DiagnosticCode::W0602,
+        kind: CodegenErrorKind::UnsupportedTarget(message.into()),
+        span,
+    }
+}
+
+#[derive(Clone, Copy)]
+struct RegistrationPlanBudget {
+    rows: usize,
+    call_edges: usize,
+    bytes: usize,
+    work_units: usize,
+}
+
+impl RegistrationPlanBudget {
+    fn charge_work(&mut self, units: usize, span: (usize, usize)) -> Result<(), CodegenError> {
+        self.work_units = self
+            .work_units
+            .checked_add(units)
+            .filter(|count| *count <= MAX_EVIDENCE_REGISTRATION_WORK_UNITS)
+            .ok_or_else(|| {
+                registration_plan_error(
+                    "registration planning exceeds the deterministic work budget",
+                    span,
+                )
+            })?;
+        Ok(())
+    }
+
+    fn add_edges(&mut self, edges: usize, span: (usize, usize)) -> Result<(), CodegenError> {
+        self.call_edges = self
+            .call_edges
+            .checked_add(edges)
+            .filter(|count| *count <= MAX_EVIDENCE_REGISTRATION_CALL_EDGES)
+            .ok_or_else(|| {
+                registration_plan_error(
+                    "registration call edges exceed the planner edge budget",
+                    span,
+                )
+            })?;
+        Ok(())
+    }
+
+    fn check_edges_add(&self, edges: usize, span: (usize, usize)) -> Result<(), CodegenError> {
+        self.call_edges
+            .checked_add(edges)
+            .filter(|count| *count <= MAX_EVIDENCE_REGISTRATION_CALL_EDGES)
+            .map(|_| ())
+            .ok_or_else(|| {
+                registration_plan_error(
+                    "registration call edges exceed the planner edge budget",
+                    span,
+                )
+            })
+    }
+
+    fn add_row(
+        mut self,
+        call_edges: usize,
+        metadata_bytes: usize,
+        span: (usize, usize),
+    ) -> Result<Self, CodegenError> {
+        self.charge_work(1, span)?;
+        let rows = self
+            .rows
+            .checked_add(1)
+            .filter(|count| *count <= MAX_EVIDENCE_REGISTRATION_ROWS)
+            .ok_or_else(|| {
+                registration_plan_error("registration rows exceed the planner row budget", span)
+            })?;
+        let call_edges = self
+            .call_edges
+            .checked_add(call_edges)
+            .filter(|count| *count <= MAX_EVIDENCE_REGISTRATION_CALL_EDGES)
+            .ok_or_else(|| {
+                registration_plan_error(
+                    "registration call edges exceed the planner edge budget",
+                    span,
+                )
+            })?;
+        let bytes = self
+            .bytes
+            .checked_add(metadata_bytes)
+            .filter(|count| *count <= MAX_EVIDENCE_REGISTRATION_PLAN_BYTES)
+            .ok_or_else(|| {
+                registration_plan_error(
+                    "registration metadata exceeds the planner byte budget",
+                    span,
+                )
+            })?;
+        Ok(Self {
+            rows,
+            call_edges,
+            bytes,
+            work_units: self.work_units,
+        })
+    }
+
+    fn check_next_row(&self, span: (usize, usize)) -> Result<(), CodegenError> {
+        self.rows
+            .checked_add(1)
+            .filter(|count| *count <= MAX_EVIDENCE_REGISTRATION_ROWS)
+            .map(|_| ())
+            .ok_or_else(|| {
+                registration_plan_error("registration rows exceed the planner row budget", span)
+            })
+    }
+}
+
+#[derive(Default)]
+struct RegistrationCallSetPool {
+    sets: Vec<Arc<[u32]>>,
+    ids: HashMap<Arc<[u32]>, u32>,
+}
+
+impl RegistrationCallSetPool {
+    fn intern(
+        &mut self,
+        values: &[u32],
+        budget: &mut RegistrationPlanBudget,
+        span: (usize, usize),
+    ) -> Result<u32, CodegenError> {
+        budget.charge_work(values.len(), span)?;
+        if let Some(id) = self.ids.get(values) {
+            return Ok(*id);
+        }
+        let id = u32::try_from(self.sets.len())
+            .map_err(|_| registration_plan_error("too many interned call sets", span))?;
+        budget.add_edges(values.len(), span)?;
+        self.sets
+            .try_reserve(1)
+            .map_err(|_| registration_plan_error("unable to reserve call-set table", span))?;
+        self.ids
+            .try_reserve(1)
+            .map_err(|_| registration_plan_error("unable to reserve call-set index", span))?;
+        let mut owned = Vec::new();
+        owned
+            .try_reserve(values.len())
+            .map_err(|_| registration_plan_error("unable to reserve interned call set", span))?;
+        owned.extend_from_slice(values);
+        let value: Arc<[u32]> = owned.into();
+        self.sets.push(Arc::clone(&value));
+        self.ids.insert(value, id);
+        Ok(id)
+    }
+}
+
+struct EvidenceRegistrationPlanBuilder {
+    plan: EvidenceRegistrationPlan,
+    source_pool: RegistrationCallSetPool,
+    telemetry_pool: RegistrationCallSetPool,
+    seen_ids: HashSet<String>,
+    budget: RegistrationPlanBudget,
+}
+
+struct RegistrationPlanRow<'a> {
+    id: String,
+    kind: &'static str,
+    claim: String,
+    op: String,
+    source_calls: &'a [u32],
+    telemetry_calls: &'a [u32],
+    credit: RegistrationCredit,
+    control_target: Option<String>,
+    fault: Option<String>,
+    span: (usize, usize),
+}
+
+struct PlannedExample {
+    name: String,
+    op: String,
+    calls: Vec<u32>,
+}
+
+struct PlannedClaim {
+    name: String,
+    op: String,
+    kind: ClaimKind,
+    calls: Vec<u32>,
+    span: (usize, usize),
+}
+
+struct PlannedTable {
+    name: String,
+    op: String,
+    calls: Vec<u32>,
+    span: (usize, usize),
+}
+
+#[derive(Clone, Copy)]
+enum PlannedMemberRef {
+    Example(usize),
+    Claim(usize),
+    Table(usize),
+}
+
+fn planned_member_calls<'a>(
+    member: PlannedMemberRef,
+    examples: &'a [PlannedExample],
+    claims: &'a [PlannedClaim],
+    tables: &'a [PlannedTable],
+) -> &'a [u32] {
+    match member {
+        PlannedMemberRef::Example(index) => &examples[index].calls,
+        PlannedMemberRef::Claim(index) => &claims[index].calls,
+        PlannedMemberRef::Table(index) => &tables[index].calls,
+    }
+}
+
+fn index_control_membership(
+    groups: &mut HashMap<(u8, u32), Vec<PlannedMemberRef>>,
+    builder: &mut EvidenceRegistrationPlanBuilder,
+    target: u8,
+    member: PlannedMemberRef,
+    calls: &[u32],
+    span: (usize, usize),
+) -> Result<(), CodegenError> {
+    for operation in calls {
+        builder.budget.charge_work(1, span)?;
+        builder.budget.add_edges(1, span)?;
+        let key = (target, *operation);
+        if !groups.contains_key(&key) {
+            groups.try_reserve(1).map_err(|_| {
+                registration_plan_error("unable to reserve control membership map", span)
+            })?;
+            groups.insert(key, Vec::new());
+        }
+        let Some(members) = groups.get_mut(&key) else {
+            return Err(registration_plan_error(
+                "control membership map lost an inserted group",
+                span,
+            ));
+        };
+        members
+            .try_reserve(1)
+            .map_err(|_| registration_plan_error("unable to reserve control member row", span))?;
+        members.push(member);
+    }
+    Ok(())
+}
+
+fn telemetry_operation_indices(
+    calls: &[u32],
+    tracked_ops: &[bool],
+    budget: &mut RegistrationPlanBudget,
+    span: (usize, usize),
+) -> Result<Vec<u32>, CodegenError> {
+    budget.charge_work(calls.len(), span)?;
+    budget.check_edges_add(calls.len(), span)?;
+    let mut indices = Vec::new();
+    indices
+        .try_reserve(calls.len())
+        .map_err(|_| registration_plan_error("unable to reserve telemetry membership", span))?;
+    for index in calls {
+        if tracked_ops.get(*index as usize).copied().unwrap_or(false) {
+            indices.push(*index);
+        }
+    }
+    indices.sort_unstable();
+    indices.dedup();
+    Ok(indices)
+}
+
+fn operation_call_indices(
+    calls: impl IntoIterator<Item = impl AsRef<str>>,
+    op_index: &HashMap<&str, u32>,
+    budget: &mut RegistrationPlanBudget,
+    span: (usize, usize),
+) -> Result<Vec<u32>, CodegenError> {
+    let mut indices = Vec::new();
+    for name in calls {
+        budget.charge_work(1, span)?;
+        let name = name.as_ref();
+        let Some(index) = op_index.get(name).copied() else {
+            return Err(unsupported(
+                format!("source call names unknown operation `{name}`"),
+                span,
+            ));
+        };
+        budget.check_edges_add(1, span)?;
+        budget.add_edges(1, span)?;
+        indices
+            .try_reserve(1)
+            .map_err(|_| registration_plan_error("unable to reserve source-call indices", span))?;
+        indices.push(index);
+    }
+    Ok(indices)
+}
+
+impl EvidenceRegistrationPlanBuilder {
+    fn add(&mut self, row: RegistrationPlanRow<'_>) -> Result<(), CodegenError> {
+        let RegistrationPlanRow {
+            id,
+            kind,
+            claim,
+            op,
+            source_calls,
+            telemetry_calls,
+            credit,
+            control_target,
+            fault,
+            span,
+        } = row;
+        self.budget.check_next_row(span)?;
+        if self.seen_ids.contains(&id) {
+            return Err(unsupported(
+                format!("duplicate planned registration identifier `{id}`"),
+                span,
+            ));
+        }
+        let row_bytes = id
+            .len()
+            .checked_add(claim.len())
+            .and_then(|n| n.checked_add(op.len()))
+            .and_then(|n| n.checked_add(control_target.as_ref().map_or(0, String::len)))
+            .and_then(|n| n.checked_add(fault.as_ref().map_or(0, String::len)))
+            .ok_or_else(|| {
+                registration_plan_error("registration metadata byte count overflow", span)
+            })?;
+        // Check row and metadata caps before interning any additional data for
+        // this registration.
+        let next_row_budget = self.budget.add_row(0, row_bytes, span)?;
+        self.budget.charge_work(source_calls.len(), span)?;
+        let call_set = self
+            .source_pool
+            .intern(source_calls, &mut self.budget, span)?;
+        let telemetry_set = self
+            .telemetry_pool
+            .intern(telemetry_calls, &mut self.budget, span)?;
+        self.budget.charge_work(1, span)?;
+        self.budget.rows = next_row_budget.rows;
+        self.budget.bytes = next_row_budget.bytes;
+        self.seen_ids.try_reserve(1).map_err(|_| {
+            registration_plan_error("unable to reserve registration identifier set", span)
+        })?;
+        self.plan.registrations.try_reserve(1).map_err(|_| {
+            registration_plan_error("unable to reserve registration-plan row", span)
+        })?;
+        self.seen_ids.insert(id.clone());
+        self.plan.registrations.push(PlannedRegistration {
+            id,
+            kind,
+            claim,
+            op,
+            call_set,
+            telemetry_set,
+            credit,
+            control_target,
+            fault,
+        });
+        Ok(())
+    }
+
+    fn finish(mut self) -> EvidenceRegistrationPlan {
+        self.plan.source_call_sets = self.source_pool.sets;
+        self.plan.telemetry_call_sets = self.telemetry_pool.sets;
+        self.plan.work_units = self.budget.work_units;
+        self.plan
+    }
+}
+
+/// Build the complete registration roster for an already checked document.
+///
+/// This planner does not read vector files or any other package path. Table
+/// identities and call membership come from the checked Warrant declarations;
+/// the normal generator separately verifies that the pinned TFV inputs exist.
+/// The returned rows are ordered exactly as `build_suite` registers them.
+fn build_evidence_registration_plan(
+    file: &WarrantFile<'_>,
+    checked: Option<&CheckedWarrantModule>,
+    manifest: &BindingManifest,
+    options: &EvidenceOptions,
+    state_role_plan: Option<&crate::evidence::state_roles::CheckedStateRolePlan>,
+    prerequisite_work: usize,
+) -> Result<EvidenceRegistrationPlan, CodegenError> {
+    let module = file.name;
+    let v1 = file.version == Version::V1;
+    let env = TyEnv::new(file);
+    // Account for the bounded number of whole-declaration passes below before
+    // any metadata tables are allocated. AST expression edges are charged as
+    // they are indexed and expanded.
+    let declaration_work = file
+        .declarations
+        .len()
+        .checked_mul(8)
+        .and_then(|units| units.checked_add(prerequisite_work))
+        .filter(|units| *units <= MAX_EVIDENCE_REGISTRATION_WORK_UNITS)
+        .ok_or_else(|| {
+            registration_plan_error(
+                "registration declarations exceed the deterministic work budget",
+                file.span,
+            )
+        })?;
+    let mut op_decls = Vec::new();
+    let op_count = file
+        .declarations
+        .iter()
+        .filter(|declaration| matches!(declaration, Declaration::Op(_)))
+        .count();
+    if op_count > MAX_EVIDENCE_REGISTRATION_ROWS || op_count > u32::MAX as usize {
+        return Err(registration_plan_error(
+            "operation table exceeds the planner index or row range",
+            file.span,
+        ));
+    }
+    op_decls.try_reserve(op_count).map_err(|_| {
+        registration_plan_error("unable to reserve operation declaration table", file.span)
+    })?;
+    for declaration in &file.declarations {
+        if let Declaration::Op(op) = declaration {
+            op_decls.push(op);
+        }
+    }
+    let mut operation_names = Vec::new();
+    let mut op_index = HashMap::new();
+    operation_names.try_reserve(op_decls.len()).map_err(|_| {
+        registration_plan_error("unable to reserve operation-name table", file.span)
+    })?;
+    op_index
+        .try_reserve(op_decls.len())
+        .map_err(|_| registration_plan_error("unable to reserve operation index", file.span))?;
+    let mut plan_bytes = 0usize;
+    for (index, op) in op_decls.iter().enumerate() {
+        plan_bytes = plan_bytes
+            .checked_add(op.name.len())
+            .filter(|n| *n <= MAX_EVIDENCE_REGISTRATION_PLAN_BYTES)
+            .ok_or_else(|| {
+                registration_plan_error(
+                    "operation names exceed the registration-plan byte budget",
+                    op.span,
+                )
+            })?;
+        operation_names.push(op.name.to_string());
+        op_index.insert(op.name, index as u32);
+    }
+    let mut op_names = HashSet::new();
+    op_names.try_reserve(op_decls.len()).map_err(|_| {
+        registration_plan_error("unable to reserve operation-name lookup", file.span)
+    })?;
+    op_names.extend(op_decls.iter().map(|op| op.name));
+
+    let mut bound_ops = vec![false; op_decls.len()];
+    let mut output_bound_by_op = vec![None; op_decls.len()];
+    let mut ensure_ops = vec![false; op_decls.len()];
+    let mut ensures_by_op = vec![None; op_decls.len()];
+    let mut has_output_bound = false;
+    if v1 {
+        for declaration in &file.declarations {
+            match declaration {
+                Declaration::Bound(bound) => {
+                    let Some(index) = op_index.get(bound.name).copied() else {
+                        continue;
+                    };
+                    for row in &bound.rows {
+                        if matches!(row.name, "heap" | "output") {
+                            bound_ops[index as usize] = true;
+                        }
+                        if row.name == "output" {
+                            output_bound_by_op[index as usize] = Some(&row.bound);
+                            has_output_bound = true;
+                        }
+                    }
+                }
+                Declaration::Ensures(ensures) => {
+                    let Some(index) = op_index.get(ensures.op).copied() else {
+                        continue;
+                    };
+                    ensure_ops[index as usize] = true;
+                    ensures_by_op[index as usize] = Some(ensures);
+                }
+                _ => {}
+            }
+        }
+    }
+    let roles = state_role_plan.map_or(&[][..], |plan| plan.roles.as_slice());
+    let mut role_ops = vec![false; op_decls.len()];
+    for role in roles {
+        let Some(index) = op_index.get(role.op.as_str()).copied() else {
+            return Err(unsupported(
+                format!("role plan names unknown operation `{}`", role.op),
+                file.span,
+            ));
+        };
+        role_ops[index as usize] = true;
+    }
+    let b1_mixed =
+        bound_ops.iter().any(|enabled| *enabled) && ensure_ops.iter().any(|enabled| *enabled);
+    let mixed = b1_mixed || !roles.is_empty();
+    let tracked_ops: Vec<bool> = (0..op_decls.len())
+        .map(|index| mixed && (bound_ops[index] || ensure_ops[index] || role_ops[index]))
+        .collect();
+
+    let mut builder = EvidenceRegistrationPlanBuilder {
+        plan: EvidenceRegistrationPlan {
+            operation_names,
+            source_call_sets: Vec::new(),
+            telemetry_call_sets: Vec::new(),
+            registrations: Vec::new(),
+            state_role_plan: state_role_plan
+                .filter(|role_plan| !role_plan.roles.is_empty())
+                .cloned(),
+            work_units: declaration_work,
+        },
+        source_pool: RegistrationCallSetPool::default(),
+        telemetry_pool: RegistrationCallSetPool::default(),
+        seen_ids: HashSet::new(),
+        budget: RegistrationPlanBudget {
+            rows: 0,
+            call_edges: 0,
+            bytes: plan_bytes,
+            work_units: declaration_work,
+        },
+    };
+
+    let row_id = |kind: &str, suffix: &str| format!("warrant/{module}/{kind}/{suffix}");
+
+    let mut examples = Vec::new();
+    let example_count = file
+        .declarations
+        .iter()
+        .filter(|declaration| matches!(declaration, Declaration::Example(_)))
+        .count();
+    if example_count > MAX_EVIDENCE_REGISTRATION_ROWS {
+        return Err(registration_plan_error(
+            "example declarations exceed the registration row budget",
+            file.span,
+        ));
+    }
+    examples
+        .try_reserve(example_count)
+        .map_err(|_| registration_plan_error("unable to reserve example metadata", file.span))?;
+    for declaration in &file.declarations {
+        let Declaration::Example(example) = declaration else {
+            continue;
+        };
+        let primary = find_operation_in_expr(&example.body, &op_names).ok_or_else(|| {
+            unsupported(
+                format!("example {} calls no operation", example.name),
+                example.span,
+            )
+        })?;
+        let calls = operation_call_indices(
+            find_all_operations_in_expr(&example.body, &op_names),
+            &op_index,
+            &mut builder.budget,
+            example.span,
+        )?;
+        examples.push(PlannedExample {
+            name: example.name.to_string(),
+            op: primary.to_string(),
+            calls,
+        });
+    }
+    for example in &examples {
+        let telemetry = if mixed {
+            telemetry_operation_indices(
+                &example.calls,
+                &tracked_ops,
+                &mut builder.budget,
+                file.span,
+            )?
+        } else {
+            Vec::new()
+        };
+        builder.add(RegistrationPlanRow {
+            id: row_id("example", &example.name),
+            kind: "example",
+            claim: String::new(),
+            op: example.op.clone(),
+            source_calls: &example.calls,
+            telemetry_calls: &telemetry,
+            credit: RegistrationCredit::Subject,
+            control_target: None,
+            fault: None,
+            span: file.span,
+        })?;
+    }
+
+    let classified = classify_claims(file)?;
+    let mut claims = Vec::new();
+    let claim_capacity = classified
+        .len()
+        .checked_add(op_decls.len().saturating_mul(2))
+        .filter(|count| *count <= MAX_EVIDENCE_REGISTRATION_ROWS)
+        .ok_or_else(|| {
+            registration_plan_error(
+                "claim declarations exceed the registration row budget",
+                file.span,
+            )
+        })?;
+    claims
+        .try_reserve(claim_capacity)
+        .map_err(|_| registration_plan_error("unable to reserve claim metadata", file.span))?;
+    for claim in &classified {
+        claims.push(PlannedClaim {
+            name: claim.id.to_string(),
+            op: claim.primary_op.clone().unwrap_or_default(),
+            kind: claim.kind,
+            calls: operation_call_indices(
+                claim.operations.iter(),
+                &op_index,
+                &mut builder.budget,
+                claim.span,
+            )?,
+            span: claim.span,
+        });
+    }
+    let mut claim_names: HashSet<String> = HashSet::new();
+    claim_names
+        .try_reserve(claims.len())
+        .map_err(|_| registration_plan_error("unable to reserve claim-name lookup", file.span))?;
+    claim_names.extend(claims.iter().map(|claim| claim.name.clone()));
+    for (op_index, op) in op_decls.iter().enumerate() {
+        let output_claim_name = format!("{}/output-bound", op.name);
+        if claim_names.contains(&output_claim_name) {
+            continue;
+        }
+        if !has_output_bound || output_bound_by_op[op_index].is_none() {
+            continue;
+        }
+        if !op.static_params.is_empty() {
+            return Err(unsupported(
+                format!("operation `{}`: an `output` bound on an operation with static widths is not supported", op.name),
+                op.span,
+            ));
+        }
+        claims.push(PlannedClaim {
+            name: output_claim_name,
+            op: op.name.to_string(),
+            kind: ClaimKind::Subject,
+            calls: vec![op_index as u32],
+            span: op.span,
+        });
+    }
+    for (op_index, op) in op_decls.iter().enumerate() {
+        let Some(ensures) = ensures_by_op[op_index] else {
+            continue;
+        };
+        claims.push(PlannedClaim {
+            name: format!("{}/post", op.name),
+            op: op.name.to_string(),
+            kind: ClaimKind::Subject,
+            calls: vec![op_index as u32],
+            span: ensures.span,
+        });
+    }
+    for claim in &claims {
+        if claim.kind == ClaimKind::Lemma {
+            builder.add(RegistrationPlanRow {
+                id: row_id("lemma", &claim.name),
+                kind: "lemma",
+                claim: claim.name.clone(),
+                op: String::new(),
+                source_calls: &claim.calls,
+                telemetry_calls: &[],
+                credit: RegistrationCredit::ModelLemma,
+                control_target: None,
+                fault: None,
+                span: claim.span,
+            })?;
+            continue;
+        }
+        let telemetry = if mixed {
+            telemetry_operation_indices(
+                &claim.calls,
+                &tracked_ops,
+                &mut builder.budget,
+                claim.span,
+            )?
+        } else {
+            Vec::new()
+        };
+        for kind in ["exhaustive", "property", "fuzz"] {
+            builder.add(RegistrationPlanRow {
+                id: row_id(kind, &claim.name),
+                kind,
+                claim: claim.name.clone(),
+                op: claim.op.clone(),
+                source_calls: &claim.calls,
+                telemetry_calls: &telemetry,
+                credit: RegistrationCredit::Subject,
+                control_target: None,
+                fault: None,
+                span: claim.span,
+            })?;
+        }
+    }
+
+    let mut planned_tables = Vec::new();
+    let table_count = file
+        .declarations
+        .iter()
+        .filter(|declaration| matches!(declaration, Declaration::Vectors(_)))
+        .count();
+    if table_count > MAX_EVIDENCE_REGISTRATION_ROWS {
+        return Err(registration_plan_error(
+            "table declarations exceed the registration row budget",
+            file.span,
+        ));
+    }
+    planned_tables
+        .try_reserve(table_count)
+        .map_err(|_| registration_plan_error("unable to reserve table metadata", file.span))?;
+    for declaration in &file.declarations {
+        let Declaration::Vectors(table) = declaration else {
+            continue;
+        };
+        let op = find_operation_in_expr(&table.holds, &op_names).ok_or_else(|| {
+            unsupported(
+                format!("table {} calls no operation", table.name),
+                table.span,
+            )
+        })?;
+        let calls = operation_call_indices(
+            find_all_operations_in_expr(&table.holds, &op_names),
+            &op_index,
+            &mut builder.budget,
+            table.span,
+        )?;
+        planned_tables.push(PlannedTable {
+            name: table.name.to_string(),
+            op: op.to_string(),
+            calls,
+            span: table.span,
+        });
+    }
+    for table in &planned_tables {
+        let telemetry = if mixed {
+            telemetry_operation_indices(
+                &table.calls,
+                &tracked_ops,
+                &mut builder.budget,
+                table.span,
+            )?
+        } else {
+            Vec::new()
+        };
+        builder.add(RegistrationPlanRow {
+            id: row_id("table", &table.name),
+            kind: "table",
+            claim: table.name.clone(),
+            op: table.op.clone(),
+            source_calls: &table.calls,
+            telemetry_calls: &telemetry,
+            credit: RegistrationCredit::Subject,
+            control_target: None,
+            fault: None,
+            span: table.span,
+        })?;
+    }
+
+    if claims.is_empty() {
+        return Err(unsupported(
+            "document has no claims to generate evidence for",
+            file.span,
+        ));
+    }
+
+    // WX-F driver rows are diagnostics and therefore never receive subject
+    // credit. Their identities come from the checked operation and driver
+    // declarations, not from any inferred source call.
+    for op in &op_decls {
+        let Some(driver) = manifest
+            .bindings
+            .get(op.name)
+            .and_then(|binding| binding.driver.as_ref())
+        else {
+            continue;
+        };
+        let controls = &manifest.bindings[op.name].negative_controls;
+        let obligations = driver_gen::obligation_names(op, &env, driver, controls, options)?;
+        for obligation in obligations {
+            builder.add(RegistrationPlanRow {
+                id: row_id("driver", &format!("{}/{obligation}", op.name)),
+                kind: "driver",
+                claim: String::new(),
+                op: op.name.to_string(),
+                source_calls: &[],
+                telemetry_calls: &[],
+                credit: RegistrationCredit::DriverDiagnostic,
+                control_target: None,
+                fault: Some(obligation.to_string()),
+                span: op.span,
+            })?;
+        }
+    }
+
+    let mut shape_by_op = BTreeMap::new();
+    let mut faults_by_op: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for (op_number, op) in op_decls.iter().enumerate() {
+        let binding = &manifest.bindings[op.name];
+        let shape = if binding.driver.is_some() {
+            Shape::Driver
+        } else {
+            shape_of(op, v1, &env)?
+        };
+        validate_fault_shape_eligibility(op, shape, binding)?;
+        match shape {
+            Shape::Composite => {
+                let limit = output_bound_by_op[op_number]
+                    .map(|expr| limit_param(op, expr, v1, &env))
+                    .transpose()?
+                    .flatten();
+                composite_metadata(
+                    op,
+                    CompositeTypeContext {
+                        env: &env,
+                        checked_op: checked.and_then(|m| m.operations.get(op.name)),
+                    },
+                    &binding.negative_controls,
+                    options,
+                    limit,
+                )?;
+            }
+            Shape::Inout => {
+                inout::inout_metadata(op, &env, &binding.negative_controls, options)?;
+            }
+            Shape::ScalarV1(_) => {
+                scalar_v1_argument_types(op, options, &binding.negative_controls)?;
+            }
+            _ => {}
+        }
+        shape_by_op.insert(op.name.to_string(), shape);
+        let faults = if shape.faults().is_empty() {
+            binding.negative_controls.clone()
+        } else {
+            shape
+                .faults()
+                .iter()
+                .map(|(name, _)| name.to_string())
+                .collect()
+        };
+        faults_by_op.insert(op.name.to_string(), faults);
+    }
+
+    let target_names = ["example", "exhaustive", "property", "fuzz", "table"];
+    let mut control_groups: HashMap<(u8, u32), Vec<PlannedMemberRef>> = HashMap::new();
+    for (index, example) in examples.iter().enumerate() {
+        index_control_membership(
+            &mut control_groups,
+            &mut builder,
+            0,
+            PlannedMemberRef::Example(index),
+            &example.calls,
+            file.span,
+        )?;
+    }
+    for (index, claim) in claims.iter().enumerate() {
+        if claim.kind != ClaimKind::Subject {
+            continue;
+        }
+        for target in 1..=3 {
+            index_control_membership(
+                &mut control_groups,
+                &mut builder,
+                target,
+                PlannedMemberRef::Claim(index),
+                &claim.calls,
+                claim.span,
+            )?;
+        }
+    }
+    for (index, table) in planned_tables.iter().enumerate() {
+        index_control_membership(
+            &mut control_groups,
+            &mut builder,
+            4,
+            PlannedMemberRef::Table(index),
+            &table.calls,
+            table.span,
+        )?;
+    }
+
+    // BTreeMap iteration preserves the producer's lexical operation ordering;
+    // the inverted membership index avoids rescanning every example/claim/table
+    // for every operation.
+    for op in shape_by_op.keys() {
+        let Some(operation) = op_index.get(op.as_str()).copied() else {
+            return Err(unsupported(
+                format!("planned control operation `{op}` is unknown"),
+                file.span,
+            ));
+        };
+        let faults = &faults_by_op[op];
+        for (target_index, target) in target_names.iter().enumerate() {
+            builder.budget.charge_work(1, file.span)?;
+            let Some(members) = control_groups.get(&(target_index as u8, operation)) else {
+                continue;
+            };
+            let mut union_work = 0usize;
+            for member in members {
+                union_work = union_work
+                    .checked_add(
+                        planned_member_calls(*member, &examples, &claims, &planned_tables).len(),
+                    )
+                    .ok_or_else(|| {
+                        registration_plan_error("control union work overflow", file.span)
+                    })?;
+            }
+            // Bound the complete candidate expansion before allocating it.
+            let expansion_work = union_work
+                .checked_mul(2)
+                .ok_or_else(|| registration_plan_error("control union work overflow", file.span))?;
+            builder.budget.charge_work(expansion_work, file.span)?;
+            builder.budget.check_edges_add(union_work, file.span)?;
+            let mut seen_calls = HashSet::<u32>::new();
+            seen_calls
+                .try_reserve(union_work.min(op_decls.len()))
+                .map_err(|_| {
+                    registration_plan_error("unable to reserve control call set", file.span)
+                })?;
+            let mut calls = Vec::new();
+            calls
+                .try_reserve(union_work.min(op_decls.len()))
+                .map_err(|_| {
+                    registration_plan_error("unable to reserve control call union", file.span)
+                })?;
+            for member in members {
+                for call in planned_member_calls(*member, &examples, &claims, &planned_tables) {
+                    if seen_calls.insert(*call) {
+                        calls.push(*call);
+                    }
+                }
+            }
+            for fault in faults {
+                builder.add(RegistrationPlanRow {
+                    id: row_id("negctl", &format!("{target}/{op}/{fault}")),
+                    kind: "negctl",
+                    claim: String::new(),
+                    op: op.clone(),
+                    source_calls: &calls,
+                    telemetry_calls: &[],
+                    credit: RegistrationCredit::NegativeControl,
+                    control_target: Some((*target).to_string()),
+                    fault: Some(fault.clone()),
+                    span: file.span,
+                })?;
+            }
+        }
+    }
+
+    Ok(builder.finish())
+}
+
+// The source has already passed the parser's node, size and depth caps. Charge
+// one source traversal for authentication/role indexing and an upper bound
+// of two document traversals (labels/bounds, then exercise) per driver.
+fn prerequisite_scan_work(
+    bytes: usize,
+    drivers: usize,
+    span: (usize, usize),
+) -> Result<usize, CodegenError> {
+    drivers
+        .checked_mul(2)
+        .and_then(|n| n.checked_add(1))
+        .and_then(|passes| passes.checked_mul(bytes))
+        .filter(|units| *units <= MAX_EVIDENCE_REGISTRATION_WORK_UNITS)
+        .ok_or_else(|| {
+            registration_plan_error(
+                "driver prerequisites exceed the deterministic work budget",
+                span,
+            )
+        })
+}
+
+/// Derive the complete static registration roster for a checked Warrant and
+/// its parsed evidence-binding snapshot.
+///
+/// The planner derives table identity and operation membership from the
+/// Warrant AST, so callers do not need to read pinned table files. It returns
+/// every positive, synthetic, diagnostic, and negative-control registration in
+/// the exact order used by the generated suite.
+pub fn plan_evidence_registrations(
+    file: &WarrantFile<'_>,
+    checked: &CheckedWarrantModule,
+    bindings: &EvidenceBindingFile,
+    options: &EvidenceOptions,
+    context: crate::evidence::state_roles::EvidenceSourceContext<'_, '_, '_>,
+) -> Result<EvidenceRegistrationPlan, CodegenError> {
+    // Driver exercise checks can visit every expression once per driven operation.
+    // The raw source size bounds the number of tokens/nodes visited in each scan.
+    // Charge those scans before performing the first one, including on error paths.
+    let driver_count = bindings
+        .manifest
+        .bindings
+        .values()
+        .filter(|b| b.driver.is_some())
+        .count();
+    let prerequisite_work =
+        prerequisite_scan_work(context.warrant.original().len(), driver_count, file.span)?;
+    if options.package_crate != bindings.manifest.package
+        || options.spec_path != bindings.spec
+        || options.seed != bindings.seed
+        || options.property_cases != bindings.property_cases
+        || options.fuzz_iterations != bindings.fuzz_iterations
+        || options.negctl_fuzz_iterations != bindings.negctl_fuzz_iterations
+        || options.exhaustive_budget != bindings.exhaustive_budget
+        || options.arg_types != bindings.arg_types
+        || options.hosts != bindings.hosts
+    {
+        return Err(unsupported(
+            "registration-plan options do not match the parsed binding snapshot",
+            file.span,
+        ));
+    }
+    let role_plan = crate::evidence::state_roles::derive_checked_state_roles(
+        file,
+        checked,
+        bindings,
+        context,
+        &options.spec_sha256,
+    )?;
+    validate_bindings(checked, &bindings.manifest).map_err(|e| CodegenError {
+        code: DiagnosticCode::W0704,
+        kind: CodegenErrorKind::MissingBinding(format!("{:?}", e.kind)),
+        span: e.span,
+    })?;
+    let evaluator_work = crate::driver::validate_driver_consistency_bounded(
+        file,
+        bindings,
+        MAX_EVIDENCE_REGISTRATION_WORK_UNITS - prerequisite_work,
+    )
+    .map_err(|e| {
+        if e.code == CheckerCode::W0602 {
+            return registration_plan_error(
+                "driver evaluations exceed the registration work budget",
+                e.span,
+            );
+        }
+        let detail = format!("{:?}", e.kind);
+        let (code, kind) = match e.code {
+            CheckerCode::W0711 => (
+                DiagnosticCode::W0711,
+                CodegenErrorKind::DriverInconsistency(detail),
+            ),
+            CheckerCode::W0502 => (
+                DiagnosticCode::W0502,
+                CodegenErrorKind::DriverFaultSet(detail),
+            ),
+            CheckerCode::W0701 => (
+                DiagnosticCode::W0701,
+                CodegenErrorKind::DriverFaultSet(detail),
+            ),
+            CheckerCode::W0601 => (
+                DiagnosticCode::W0601,
+                CodegenErrorKind::DriverFaultSet(detail),
+            ),
+            _ => (
+                DiagnosticCode::W0704,
+                CodegenErrorKind::DriverInconsistency(detail),
+            ),
+        };
+        CodegenError {
+            code,
+            kind,
+            span: e.span,
+        }
+    })?;
+    build_evidence_registration_plan(
+        file,
+        Some(checked),
+        &bindings.manifest,
+        options,
+        Some(&role_plan),
+        prerequisite_work + evaluator_work,
+    )
+}
+
 /// The shape of values a column of generator type `t` carries in a TFV row.
 fn shape_of_ty(t: &Ty) -> ColShape {
     match t {
@@ -3386,6 +4919,7 @@ fn shape_of_ty(t: &Ty) -> ColShape {
         Ty::Nat | Ty::NatCount => ColShape::nat(),
         Ty::Fx(f) | Ty::FxEdge(f) => ColShape::fixed(*f),
         Ty::Bytes => ColShape::Bytes,
+        Ty::BytesHinted(_) => ColShape::Bytes,
         Ty::BytesN(n) => ColShape::BytesN(*n),
         Ty::Tuple(cs) => ColShape::Tuple(cs.iter().map(shape_of_ty).collect()),
         Ty::Data { name, ctors, .. } => {
@@ -3404,6 +4938,7 @@ fn shape_of_ty(t: &Ty) -> ColShape {
         }
         Ty::Opt(t) => ColShape::Opt(Box::new(shape_of_ty(t))),
         Ty::List(t) => ColShape::List(Box::new(shape_of_ty(t))),
+        Ty::ListDriven => ColShape::List(Box::new(shape_of_ty(&Ty::Bytes))),
         Ty::Res(t, cases, _) => ColShape::Result(Box::new(shape_of_ty(t)), cases.clone()),
     }
 }
@@ -3508,6 +5043,12 @@ pub fn compile_rust_evidence_harness_with_tables(
     options: &EvidenceOptions,
     tables: &TableSet<'_>,
 ) -> Result<String, CodegenError> {
+    if !bindings.state_roles.is_empty() {
+        return Err(unsupported(
+            "D005b2 role bindings require the source-pinned generation entry point",
+            file.span,
+        ));
+    }
     validate_bindings(checked, &bindings.manifest).map_err(|e| CodegenError {
         code: DiagnosticCode::W0704,
         kind: CodegenErrorKind::MissingBinding(format!("{:?}", e.kind)),
@@ -3561,6 +5102,88 @@ pub fn compile_rust_evidence_harness_with_tables(
         options,
         tables,
         Some(checked),
+        None,
+    )
+}
+
+/// Compile a role-enabled harness from the exact immutable source buffers used
+/// by the caller's parser and binding loader. All adapter and generation
+/// options must agree with the parsed binding snapshot.
+pub fn compile_rust_evidence_harness_with_source_context(
+    file: &WarrantFile<'_>,
+    checked: &CheckedWarrantModule,
+    bindings: &EvidenceBindingFile,
+    options: &EvidenceOptions,
+    tables: &TableSet<'_>,
+    context: crate::evidence::state_roles::EvidenceSourceContext<'_, '_, '_>,
+) -> Result<String, CodegenError> {
+    let matches_bindings = options.package_crate == bindings.manifest.package
+        && options.spec_path == bindings.spec
+        && options.seed == bindings.seed
+        && options.property_cases == bindings.property_cases
+        && options.fuzz_iterations == bindings.fuzz_iterations
+        && options.negctl_fuzz_iterations == bindings.negctl_fuzz_iterations
+        && options.exhaustive_budget == bindings.exhaustive_budget
+        && options.arg_types == bindings.arg_types
+        && options.hosts == bindings.hosts;
+    if !matches_bindings {
+        return Err(unsupported(
+            "D005b2 generation options do not match the parsed evidence binding snapshot",
+            file.span,
+        ));
+    }
+    let plan = crate::evidence::state_roles::derive_checked_state_roles(
+        file,
+        checked,
+        bindings,
+        context,
+        &options.spec_sha256,
+    )?;
+    if plan.roles.is_empty() {
+        return compile_rust_evidence_harness_with_tables(file, checked, bindings, options, tables);
+    }
+    validate_bindings(checked, &bindings.manifest).map_err(|e| CodegenError {
+        code: DiagnosticCode::W0704,
+        kind: CodegenErrorKind::MissingBinding(format!("{:?}", e.kind)),
+        span: e.span,
+    })?;
+    validate_driver_consistency(file, bindings).map_err(|e| {
+        let detail = format!("{:?}", e.kind);
+        let (code, kind) = match e.code {
+            CheckerCode::W0711 => (
+                DiagnosticCode::W0711,
+                CodegenErrorKind::DriverInconsistency(detail),
+            ),
+            CheckerCode::W0502 => (
+                DiagnosticCode::W0502,
+                CodegenErrorKind::DriverFaultSet(detail),
+            ),
+            CheckerCode::W0701 => (
+                DiagnosticCode::W0701,
+                CodegenErrorKind::DriverFaultSet(detail),
+            ),
+            CheckerCode::W0601 => (
+                DiagnosticCode::W0601,
+                CodegenErrorKind::DriverFaultSet(detail),
+            ),
+            _ => (
+                DiagnosticCode::W0704,
+                CodegenErrorKind::MissingBinding(detail),
+            ),
+        };
+        CodegenError {
+            code,
+            kind,
+            span: e.span,
+        }
+    })?;
+    generate_evidence_harness_with_tables_checked(
+        file,
+        &bindings.manifest,
+        options,
+        tables,
+        Some(checked),
+        Some(&plan),
     )
 }
 
@@ -3582,7 +5205,7 @@ pub fn generate_evidence_harness_with_tables(
     options: &EvidenceOptions,
     table_set: &TableSet<'_>,
 ) -> Result<String, CodegenError> {
-    generate_evidence_harness_with_tables_checked(file, manifest, options, table_set, None)
+    generate_evidence_harness_with_tables_checked(file, manifest, options, table_set, None, None)
 }
 
 fn generate_evidence_harness_with_tables_checked(
@@ -3591,7 +5214,9 @@ fn generate_evidence_harness_with_tables_checked(
     options: &EvidenceOptions,
     table_set: &TableSet<'_>,
     checked: Option<&CheckedWarrantModule>,
+    state_role_plan: Option<&crate::evidence::state_roles::CheckedStateRolePlan>,
 ) -> Result<String, CodegenError> {
+    let _ = state_role_plan;
     // Everything spliced into generated Rust source as code must be an
     // identifier; the spec path lands inside a string literal and must not be
     // able to close it.  The bindings parser checks the same things, but a
@@ -3805,6 +5430,14 @@ fn generate_evidence_harness_with_tables_checked(
         }
     }
     let obs = !obs_ops.is_empty();
+    let b1_mixed_monitors = has_post && obs;
+    let state_roles = state_role_plan.map_or(&[][..], |plan| plan.roles.as_slice());
+    let role_enabled = !state_roles.is_empty();
+    let mixed_monitors = b1_mixed_monitors || role_enabled;
+    let role_by_op: BTreeMap<&str, &crate::evidence::state_roles::CheckedStateRole> = state_roles
+        .iter()
+        .map(|role| (role.op.as_str(), role))
+        .collect();
 
     let mut models = HashSet::new();
     let mut errors = HashSet::new();
@@ -3840,13 +5473,27 @@ fn generate_evidence_harness_with_tables_checked(
     let mut features: BTreeSet<&str> = BTreeSet::new();
     features.insert(if v1 { "v1" } else { "v0" });
     features.insert(if comp { "comp" } else { "plain" });
-    if obs {
+    // The shared mixed publication runtime lives beside the observer support
+    // types. B2-only uses the ticket/telemetry half without adding B1
+    // observation rows, so include those support types for every mixed doc.
+    if obs || mixed_monitors {
         features.insert("obs");
     } else {
         features.insert("noobs");
     }
     if has_post {
         features.insert("post");
+    }
+    if mixed_monitors {
+        features.insert("mixed");
+    } else {
+        features.insert("obs_legacy");
+    }
+    if role_enabled {
+        features.insert("state_roles");
+    }
+    if b1_mixed_monitors {
+        features.insert("b1mixed");
     }
     if !table_decls.is_empty() {
         features.insert("vec");
@@ -3897,7 +5544,7 @@ fn generate_evidence_harness_with_tables_checked(
                     e.span,
                 ));
             };
-            if obs_ops.contains_key(e.op) {
+            if obs_ops.contains_key(e.op) && !b1_mixed_monitors {
                 return Err(unsupported(
                     format!(
                         "operation `{}` has both an `ensures` block and an observed `bound`",
@@ -3906,15 +5553,28 @@ fn generate_evidence_harness_with_tables_checked(
                     o.span,
                 ));
             }
-            body.push_str(&inout::post_monitor(
-                o,
-                e,
-                &models,
-                &ops,
-                &errors,
-                &env.ctors,
-                &mut widths,
-            )?);
+            let generated_post = if b1_mixed_monitors || role_by_op.contains_key(e.op) {
+                inout::post_monitor_mixed(
+                    o,
+                    e,
+                    &models,
+                    &ops,
+                    &errors,
+                    &env.ctors,
+                    &mut widths,
+                    role_by_op
+                        .get(e.op)
+                        .filter(|role| role.role == crate::binding::StateRole::Step)
+                        .and_then(|role| role.closure.as_ref())
+                        .and_then(|row| usize::try_from(row.row).ok()),
+                    role_by_op.get(e.op).is_some_and(|role| {
+                        role.role == crate::binding::StateRole::Init && role.init_example.is_some()
+                    }),
+                )?
+            } else {
+                inout::post_monitor(o, e, &models, &ops, &errors, &env.ctors, &mut widths)?
+            };
+            body.push_str(&generated_post);
             ensures_of.insert(e.op, e);
         }
     }
@@ -3944,6 +5604,21 @@ fn generate_evidence_harness_with_tables_checked(
                 .iter()
                 .map(|s| s.to_string())
                 .collect();
+            let init_scope = role_by_op.values().find_map(|role| {
+                (role.role == crate::binding::StateRole::Init
+                    && role
+                        .init_example
+                        .as_ref()
+                        .is_some_and(|identity| identity.name == ex.name)
+                    && all_ops.iter().any(|called| called == &role.op))
+                .then_some(role.op.as_str())
+            });
+            let init_scope_begin = init_scope.map_or_else(String::new, |op| {
+                format!(
+                    "    let _init_example_scope = mixed_begin_init_example({op:?}, {:?});\n",
+                    ex.name
+                )
+            });
             let mut cx = Cx {
                 binders: HashSet::new(),
                 models: &models,
@@ -3954,7 +5629,22 @@ fn generate_evidence_harness_with_tables_checked(
                 v1,
                 ctors: &env.ctors,
             };
-            if obs {
+            if mixed_monitors {
+                let unroled_post_error = if role_enabled && has_post {
+                    "        Err(p) if p.is::<PostViolation>() => post_failed(p),\n"
+                } else {
+                    ""
+                };
+                // Mixed monitors record soft failures without unwinding, so the
+                // expression can finish and every applicable monitor can run.
+                let _ = write!(
+                    body,
+                    "#[allow(unused_variables)]\npub fn example_{}(fault: Fault) -> bool {{\n    mixed_reset_case();\n{init_scope_begin}    let result = match catch_unwind(AssertUnwindSafe(|| {}.truthy())) {{\n        Ok(v) => v,\n{unroled_post_error}        Err(p) => obs_failed(p),\n    }};\n    result && !mixed_case_failed()\n}}\n\n",
+                    ex.name,
+                    emit(&ex.body, &mut cx)?,
+                    init_scope_begin = init_scope_begin,
+                );
+            } else if obs {
                 // An observed instance that the observer fails is a failed
                 // example, not a panic (VER04j section 14.2 item 34).
                 let _ = write!(
@@ -4032,6 +5722,18 @@ fn generate_evidence_harness_with_tables_checked(
             jobs.push(Job::Post(o));
         }
     }
+    // WX-F (VER04k 3.7): `lengths=` hints by driven operation, for the
+    // per-claim domain augmentation below.
+    let driver_lengths: HashMap<&str, &[u64]> = manifest
+        .bindings
+        .iter()
+        .filter_map(|(op, b)| {
+            b.driver
+                .as_ref()
+                .and_then(|r| r.lengths.as_deref())
+                .map(|ls| (op.as_str(), ls))
+        })
+        .collect();
     let mut claims: Vec<Cl> = Vec::new();
     for job in &jobs {
         let Work {
@@ -4092,7 +5794,7 @@ fn generate_evidence_harness_with_tables_checked(
                 span,
             ));
         }
-        let (tys, demoted) = resolve_claim_tys(
+        let (mut tys, demoted) = resolve_claim_tys(
             binders,
             cbody,
             &env,
@@ -4125,6 +5827,58 @@ fn generate_evidence_harness_with_tables_checked(
                 return Err(refusal(format!(
                     "raw pre-refinement product {raw_product} or bytes {raw_bytes} exceeds the configured budget"
                 )));
+            }
+        }
+        // WX-F (VER04k 3.7): every `Bytes` binder of a claim calling a
+        // driven operation with `lengths=` draws from the base domain plus
+        // the fills. Several drivers union (sorted, deduplicated).
+        // Synthesized jobs have no body; their one operation is the driver.
+        let called: Vec<&str> = match cbody {
+            Some(body) => find_all_operations_in_expr(body, &op_names),
+            None => vec![op.as_str()],
+        };
+        // Union, sorted and deduplicated (`BTreeSet` iterates in order).
+        let hinted: Vec<u64> = called
+            .iter()
+            .filter_map(|o| driver_lengths.get(o))
+            .flat_map(|ls| ls.iter().copied())
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .collect();
+        // WX-F (VER04k 3.7): `List<Bytes>` binders of a claim calling any
+        // driven operation are marked for the re-chunking relation
+        // (same bytes, new split). The mark changes nothing but pairing:
+        // domains, sizes and draws delegate to `List<Bytes>` exactly.
+        let calls_driver = called
+            .iter()
+            .any(|o| manifest.bindings.get(*o).is_some_and(|b| b.driver.is_some()));
+        if calls_driver {
+            for t in tys.iter_mut() {
+                if matches!(t, Ty::List(inner) if **inner == Ty::Bytes) {
+                    *t = Ty::ListDriven;
+                }
+            }
+        }
+        if !hinted.is_empty() {
+            for t in tys.iter_mut() {
+                if *t == Ty::Bytes {
+                    *t = Ty::BytesHinted(hinted.clone());
+                }
+            }
+            // The fills count against the budgets with checked arithmetic.
+            let over = match claim_domain(&tys) {
+                Some((p, b)) => p > options.exhaustive_budget || b > DOMAIN_BYTES_BUDGET,
+                None => true,
+            };
+            if over {
+                return Err(CodegenError {
+                    code: DiagnosticCode::W0706,
+                    kind: CodegenErrorKind::UnsupportedTarget(format!(
+                        "claim {label} exhaustive domain with lengths hints exceeds budget {} cases / {DOMAIN_BYTES_BUDGET} bytes",
+                        options.exhaustive_budget
+                    )),
+                    span,
+                });
             }
         }
         if tys.contains(&Ty::U8) {
@@ -4190,10 +5944,17 @@ fn generate_evidence_harness_with_tables_checked(
                     .iter()
                     .map(|p| format!("b_{}.clone()", p.name))
                     .collect();
-                format!(
-                    "V::Bool({{ let bound = op_{op}_output(env); obs_output_ok(op_{op}(&[], &[{}], fault), bound) }})",
-                    args.join(", ")
-                )
+                if b1_mixed_monitors {
+                    format!(
+                        "V::Bool(mixed_output_suite(\"{op}\", || op_{op}_output(env), |call_index| op_{op}_mixed_invoke(&[], &[{}], fault, call_index)))",
+                        args.join(", ")
+                    )
+                } else {
+                    format!(
+                        "V::Bool({{ let bound = op_{op}_output(env); obs_output_ok(op_{op}(&[], &[{}], fault), bound) }})",
+                        args.join(", ")
+                    )
+                }
             }
         };
         let tys_src: Vec<String> = tys.iter().map(|t| t.rust()).collect();
@@ -4244,10 +6005,17 @@ fn generate_evidence_harness_with_tables_checked(
         if comp {
             // A value a host integer cannot hold raises `Unreachable`: the case
             // is skipped and counted, never narrowed (VER04j section 4.6).
-            let _ = write!(
-                body,
-                "#[allow(unused_variables, unused_mut)]\nfn claim_{n}_holds(env: &[V], fault: Fault) -> bool {{\n{binds}    match catch_unwind(AssertUnwindSafe(|| {holds}.truthy())) {{\n        Ok(v) => v,\n        Err(p) if p.is::<Unreachable>() => {{\n            count_unreach();\n            true\n        }}\n{obs_arm}        Err(p) => std::panic::resume_unwind(p),\n    }}\n}}\n\n"
-            );
+            if mixed_monitors {
+                let _ = write!(
+                    body,
+                    "#[allow(unused_variables, unused_mut)]\nfn claim_{n}_holds(env: &[V], fault: Fault) -> bool {{\n{binds}    mixed_reset_case();\n    let result = match catch_unwind(AssertUnwindSafe(|| {holds}.truthy())) {{\n        Ok(v) => v,\n        Err(p) if p.is::<Unreachable>() => {{\n            count_unreach();\n            true\n        }}\n{obs_arm}        Err(p) => std::panic::resume_unwind(p),\n    }};\n    result && !mixed_case_failed()\n}}\n\n"
+                );
+            } else {
+                let _ = write!(
+                    body,
+                    "#[allow(unused_variables, unused_mut)]\nfn claim_{n}_holds(env: &[V], fault: Fault) -> bool {{\n{binds}    match catch_unwind(AssertUnwindSafe(|| {holds}.truthy())) {{\n        Ok(v) => v,\n        Err(p) if p.is::<Unreachable>() => {{\n            count_unreach();\n            true\n        }}\n{obs_arm}        Err(p) => std::panic::resume_unwind(p),\n    }}\n}}\n\n"
+                );
+            }
             let _ = write!(
                 body,
                 "pub fn exh_{n}(fault: Fault) -> (Verdict, Stats) {{\n    take_unreach();\n{reset_monitored}    let (v, mut s) = exhaustive(CLAIM_{up}_TYS, claim_{n}_admit, claim_{n}_holds, fault);\n    s.unreachable = take_unreach();\n{monitored}{lemma_zero_guard}    (v, s)\n}}\n\n"
@@ -4350,6 +6118,15 @@ fn generate_evidence_harness_with_tables_checked(
         } else {
             ""
         };
+        let mixed_table_body = if mixed_monitors {
+            format!(
+                "    mixed_reset_case();\n    let result = match catch_unwind(AssertUnwindSafe(|| {holds}.truthy())) {{\n        Ok(v) => v,\n{obs_arm}        Err(_) => false,\n    }};\n    result && !mixed_case_failed()\n"
+            )
+        } else {
+            format!(
+                "    match catch_unwind(AssertUnwindSafe(|| {holds}.truthy())) {{\n        Ok(v) => v,\n{obs_arm}        Err(_) => false,\n    }}\n"
+            )
+        };
         let (n, up) = (v.name, v.name.to_uppercase());
         let _ = write!(
             body,
@@ -4357,12 +6134,13 @@ fn generate_evidence_harness_with_tables_checked(
              const TABLE_{up}_SHA256: &str = \"{sha}\";\n\
              const TABLE_{up}_ROWS: usize = {rows};\n\
              const TABLE_{up}_COLUMNS: &[(&str, Ty)] = &[{cols}];\n\n\
-             #[allow(unused_variables, unused_mut)]\nfn table_{n}_holds(env: &[V], fault: Fault) -> bool {{\n{binds}    match catch_unwind(AssertUnwindSafe(|| {holds}.truthy())) {{\n        Ok(v) => v,\n{obs_arm}        Err(_) => false,\n    }}\n}}\n\n\
+             #[allow(unused_variables, unused_mut)]\nfn table_{n}_holds(env: &[V], fault: Fault) -> bool {{\n{binds}{mixed_table_body}}}\n\n\
              pub fn tab_{n}(fault: Fault) -> (Verdict, TableStats) {{\n    run_table(\"{n}\", TABLE_{up}_BYTES, TABLE_{up}_SHA256, TABLE_{up}_ROWS, TABLE_{up}_COLUMNS, table_{n}_holds, fault)\n}}\n\n",
             dir = table_set.dir,
             sha = t.sha256,
             rows = t.rows.len(),
             cols = cols.join(", "),
+            mixed_table_body = mixed_table_body,
         );
         tabs.push(Tb {
             name: v.name.to_string(),
@@ -4425,6 +6203,57 @@ fn generate_evidence_harness_with_tables_checked(
     let mut adapters = String::new();
     for op in &op_decls {
         let binding = &manifest.bindings[op.name];
+        let mixed_role = role_by_op.get(op.name).copied();
+        let selected_init = mixed_role.filter(|role| {
+            role.role == crate::binding::StateRole::Init && role.init_example.is_some()
+        });
+        let mut role_init_admission_fn = String::new();
+        if selected_init.is_some() {
+            let mut init_cx = Cx {
+                binders: op
+                    .params
+                    .iter()
+                    .map(|param| param.name.to_string())
+                    .collect(),
+                models: &models,
+                ops: &ops,
+                errors: &errors,
+                allow_ops: false,
+                widths: &mut widths,
+                v1,
+                ctors: &env.ctors,
+            };
+            let binds: String = op
+                .params
+                .iter()
+                .enumerate()
+                .map(|(index, param)| {
+                    format!("    let b_{} = args[{index}].clone();\n", param.name)
+                })
+                .collect();
+            let refinements: Vec<String> = op
+                .params
+                .iter()
+                .filter_map(|param| param.refinement.as_ref())
+                .map(|refinement| emit(refinement, &mut init_cx))
+                .collect::<Result<_, _>>()?;
+            let admitted = if refinements.is_empty() {
+                "true".to_string()
+            } else {
+                format!(
+                    "catch_unwind(AssertUnwindSafe(|| {})).unwrap_or(false)",
+                    refinements
+                        .iter()
+                        .map(|expr| format!("({expr}).truthy()"))
+                        .collect::<Vec<_>>()
+                        .join(" && ")
+                )
+            };
+            role_init_admission_fn = format!(
+                "#[allow(unused_variables)]\nfn op_{}_role_init_admitted(args: &[V]) -> bool {{\n{binds}    {admitted}\n}}\n\n",
+                op.name,
+            );
+        }
         // WX-F slice 4: driven operations generate a driver adapter. Both
         // fields set, or neither, is refused (the entry gate catches these
         // first; this is defense in depth for direct callers).
@@ -4456,6 +6285,7 @@ fn generate_evidence_harness_with_tables_checked(
         } else {
             shape_of(op, v1, &env)?
         };
+        validate_fault_shape_eligibility(op, shape, binding)?;
         // Export path only from here in the non-driver arms; the driver
         // branch below carries its record instead.
         let export = binding.export.as_deref().unwrap_or_default();
@@ -4466,47 +6296,12 @@ fn generate_evidence_harness_with_tables_checked(
             Some(expr) => limit_param(op, expr, v1, &env)?,
             None => None,
         };
-        for f in &binding.negative_controls {
-            if WXH_FAULTS.iter().any(|(n, _)| n == f) && shape != Shape::Composite {
-                return Err(unsupported(
-                    format!(
-                        "fault `{f}` of operation `{}` needs a composite-adapter operation",
-                        op.name
-                    ),
-                    op.span,
-                ));
-            }
-            if D021_FAULTS.contains(&f.as_str()) && shape != Shape::Composite {
-                return Err(unsupported(
-                    format!(
-                        "fault `{f}` of operation `{}` needs a composite-adapter operation",
-                        op.name
-                    ),
-                    op.span,
-                ));
-            }
-        }
         let empty = BTreeSet::new();
         let err_case = binding
             .error_normalization
             .as_ref()
             .map(|n| n.error_case.as_str());
         // WX-G: the post-state faults need an `inout` parameter to rewrite.
-        if shape != Shape::Inout {
-            if let Some(f) = binding
-                .negative_controls
-                .iter()
-                .find(|f| WXG_FAULTS.iter().any(|(k, _)| k == f))
-            {
-                return Err(unsupported(
-                    format!(
-                        "fault `{f}` of operation `{}` needs an operation with an inout parameter",
-                        op.name
-                    ),
-                    op.span,
-                ));
-            }
-        }
         if shape == Shape::Driver {
             // A driven `inout` operation has unspecified semantics (VER04k
             // covers drivers and post-states separately); refuse explicitly
@@ -4642,7 +6437,104 @@ fn generate_evidence_harness_with_tables_checked(
                     .collect(),
             );
         }
-        if let Some(rows) = obs_ops.get(op.name) {
+        let mixed_obs = mixed_monitors.then(|| obs_ops.get(op.name)).flatten();
+        let mixed_post = (b1_mixed_monitors || role_by_op.contains_key(op.name))
+            && ensures_of.contains_key(op.name);
+        if mixed_monitors && (mixed_obs.is_some() || mixed_post || mixed_role.is_some()) {
+            let emitted = adapters.split_off(adapters_before);
+            let from = format!("fn op_{}(", op.name);
+            let raw_name = format!("op_{}_mixed_raw", op.name);
+            let to = format!("fn {raw_name}(");
+            if !emitted.contains(&from) {
+                return Err(unsupported(
+                    format!(
+                        "operation `{}` has no adapter for mixed monitoring",
+                        op.name
+                    ),
+                    op.span,
+                ));
+            }
+            let emitted = if mixed_obs.is_some() && shape != Shape::Driver {
+                scope_export_calls(&emitted, export).ok_or_else(|| {
+                    unsupported(
+                        format!(
+                            "the adapter of `{}` has no call of `{}` to observe",
+                            op.name, export
+                        ),
+                        op.span,
+                    )
+                })?
+            } else {
+                emitted
+            };
+            adapters.push_str(&emitted.replacen(&from, &to, 1));
+            let mut core = raw_name.clone();
+            if let Some(rows) = mixed_obs {
+                let observed_name = format!("op_{}_mixed_observed", op.name);
+                let resolve = if shape.scoped() {
+                    format!("    let fault = fault_for(\"{}\", fault);\n", op.name)
+                } else {
+                    String::new()
+                };
+                let heap = if rows.heap.is_some() {
+                    format!(
+                        "    let heap = Some(match catch_unwind(AssertUnwindSafe(|| op_{}_heap(args))) {{ Ok(bound) => bound, Err(payload) => mixed_raise_obs_failure(\"{}\", call_index, \"heap-bound-preflight\", payload), }});\n",
+                        op.name, op.name
+                    )
+                } else {
+                    "    let heap: Option<i128> = None;\n".to_string()
+                };
+                let _ = writeln!(
+                    adapters,
+                    "#[allow(unused_variables)]\nfn {observed_name}(w: &[u64], args: &[V], fault: Fault, call_index: u64) -> V {{\n{resolve}{heap}    let (w, a) = (w.to_vec(), args.to_vec());\n    obs_observe_mixed(\"{}\", call_index, heap, move || {raw_name}(&w, &a, fault))\n}}\n",
+                    op.name,
+                );
+                core = observed_name;
+            }
+            let core_call = if mixed_obs.is_some() {
+                format!("{core}(w, args, fault, call_index)")
+            } else {
+                format!("{core}(w, args, fault)")
+            };
+            let init_probe = if selected_init.is_some() && !mixed_post {
+                format!(
+                    "    let role_init_admitted = mixed_init_example_active(\"{}\") && op_{}_role_init_admitted(args);\n",
+                    op.name, op.name,
+                )
+            } else {
+                String::new()
+            };
+            let init_credit = if selected_init.is_some() {
+                format!(
+                    " if mixed_init_example_active(\"{}\") && role_init_admitted {{ mixed_init_admitted_completed(\"{}\"); }}",
+                    op.name, op.name
+                )
+            } else {
+                String::new()
+            };
+            let post_completion = if selected_init.is_some() {
+                format!(
+                    "let role_init_admitted = post_{}(args, &value, call_index);{init_credit}",
+                    op.name
+                )
+            } else {
+                format!("post_{}(args, &value, call_index);", op.name)
+            };
+            let invoke_name = format!("op_{}_mixed_invoke", op.name);
+            if mixed_post {
+                let _ = writeln!(
+                    adapters,
+                    "#[allow(unused_variables)]\nfn {invoke_name}(w: &[u64], args: &[V], fault: Fault, call_index: u64) -> V {{\n{init_probe}    match catch_unwind(AssertUnwindSafe(|| {core_call})) {{\n        Ok(value) => {{ mixed_complete(\"{}\"); {post_completion} value }},\n        Err(payload) => mixed_unwind(\"{}\", call_index, payload),\n    }}\n}}\n\n#[allow(unused_variables)]\nfn op_{}(w: &[u64], args: &[V], fault: Fault) -> V {{\n    let call_index = mixed_attempt(\"{}\");\n    {invoke_name}(w, args, fault, call_index)\n}}\n",
+                    op.name, op.name, op.name, op.name,
+                );
+            } else {
+                let _ = writeln!(
+                    adapters,
+                    "#[allow(unused_variables)]\nfn {invoke_name}(w: &[u64], args: &[V], fault: Fault, call_index: u64) -> V {{\n{init_probe}    match catch_unwind(AssertUnwindSafe(|| {core_call})) {{\n        Ok(value) => {{ mixed_complete(\"{}\");{init_credit} value }},\n        Err(payload) => mixed_unwind(\"{}\", call_index, payload),\n    }}\n}}\n\n#[allow(unused_variables)]\nfn op_{}(w: &[u64], args: &[V], fault: Fault) -> V {{\n    let call_index = mixed_attempt(\"{}\");\n    {invoke_name}(w, args, fault, call_index)\n}}\n",
+                    op.name, op.name, op.name, op.name,
+                );
+            }
+        } else if let Some(rows) = obs_ops.get(op.name) {
             // The adapter just emitted becomes `op_<n>_raw`; `op_<n>` runs it on
             // the observer worker inside an allocation window and compares the
             // peak with the `heap` row (VER04j section 6.3).
@@ -4687,7 +6579,9 @@ fn generate_evidence_harness_with_tables_checked(
                 "#[allow(unused_variables)]\nfn op_{n}(w: &[u64], args: &[V], fault: Fault) -> V {{\n{resolve}{heap}    let (w, a) = (w.to_vec(), args.to_vec());\n    obs_observe(\"{n}\", heap, move || op_{n}_raw(&w, &a, fault))\n}}\n\n"
             );
         }
-        if ensures_of.contains_key(op.name) {
+        if ensures_of.contains_key(op.name)
+            && !(b1_mixed_monitors || role_by_op.contains_key(op.name))
+        {
             // WX-G: every call of a monitored operation goes through the wrapper.
             let emitted = adapters.split_off(adapters_before);
             let from = format!("fn op_{}(", op.name);
@@ -4701,6 +6595,7 @@ fn generate_evidence_harness_with_tables_checked(
             adapters.push_str(&emitted.replacen(&from, &to, 1));
             adapters.push_str(&inout::post_wrapper(op.name));
         }
+        adapters.push_str(&role_init_admission_fn);
         for (n, _) in &op_faults[op.name] {
             used_faults.insert(n.clone());
         }
@@ -4719,41 +6614,251 @@ fn generate_evidence_harness_with_tables_checked(
             rows.join(", ")
         );
     }
+    if mixed_monitors {
+        let monitored: Vec<String> = op_decls
+            .iter()
+            .filter_map(|op| {
+                let observed = obs_ops.get(op.name);
+                let post = ensures_of.get(op.name);
+                (observed.is_some() || post.is_some() || role_by_op.contains_key(op.name)).then(
+                    || {
+                        format!(
+                            "(\"{}\", {}, {}, {}, {})",
+                            op.name,
+                            observed.is_some(),
+                            observed.is_some_and(|rows| rows.heap.is_some()),
+                            post.map_or(0, |ensures| ensures.rows.len()),
+                            observed.is_some_and(|rows| rows.output.is_some()),
+                        )
+                    },
+                )
+            })
+            .collect();
+        let _ = writeln!(
+            adapters,
+            "/// Operations covered by the mixed WX-G/WX-H telemetry profile.\nconst MIXED_OPS: &[(&str, bool, bool, u64, bool)] = &[{}];\n",
+            monitored.join(", "),
+        );
+    }
+    if role_enabled {
+        let static_roles: Vec<String> =
+            state_roles
+                .iter()
+                .map(|role| {
+                    let optional = |value: Option<&str>| {
+                        value.map_or_else(|| "None".to_string(), |value| format!("Some({value:?})"))
+                    };
+                    let closure_row = role
+                        .closure
+                        .as_ref()
+                        .map_or_else(|| "None".to_string(), |row| format!("Some({})", row.row));
+                    let closure_sha = optional(
+                        role.closure
+                            .as_ref()
+                            .map(|row| row.expression_sha256.as_str()),
+                    );
+                    let init = optional(
+                        role.init_example
+                            .as_ref()
+                            .map(|example| example.name.as_str()),
+                    );
+                    let init_sha = optional(
+                        role.init_example
+                            .as_ref()
+                            .map(|example| example.expression_sha256.as_str()),
+                    );
+                    let config_type = optional(role.init_example.as_ref().and_then(|example| {
+                        match &example.argument {
+                            crate::evidence::state_roles::InitArgumentIdentity::Ground {
+                                config_type,
+                                ..
+                            } => Some(config_type.as_str()),
+                            crate::evidence::state_roles::InitArgumentIdentity::NoArgument => None,
+                        }
+                    }));
+                    let config_sha = optional(role.init_example.as_ref().and_then(|example| {
+                        match &example.argument {
+                            crate::evidence::state_roles::InitArgumentIdentity::Ground {
+                                config_sha256,
+                                ..
+                            } => Some(config_sha256.as_str()),
+                            crate::evidence::state_roles::InitArgumentIdentity::NoArgument => None,
+                        }
+                    }));
+                    let init_no_argument = matches!(
+                        &role.init_argument,
+                        Some(crate::evidence::state_roles::InitArgumentKind::NoArgument)
+                    );
+                    format!(
+                        "({:?}, {:?}, {:?}, {:?}, {}, {}, {}, {}, {}, {}, {})",
+                        role.op,
+                        role.role.as_str(),
+                        role.role_inv,
+                        role.state_type,
+                        closure_row,
+                        closure_sha,
+                        init,
+                        init_sha,
+                        config_sha,
+                        config_type,
+                        init_no_argument,
+                    )
+                })
+                .collect();
+        let _ = writeln!(
+            adapters,
+            "const STATE_ROLE_BINDINGS_SHA256: &str = {:?};\nconst STATE_ROLE_OPS: &[(&str, &str, &str, &str, Option<u64>, Option<&str>, Option<&str>, Option<&str>, Option<&str>, Option<&str>, bool)] = &[{}];\n",
+            state_role_plan.expect("role plan present").bindings_sha256,
+            static_roles.join(", "),
+        );
+    }
 
-    // Suite registration.
+    // Suite registration. The checked planner is the source of row identity,
+    // call attribution, and telemetry ordering; this emitter only supplies the
+    // executable closure for each already planned row.
+    let registration_plan =
+        build_evidence_registration_plan(file, checked, manifest, options, state_role_plan, 0)?;
+    let mut registration_cursor = RegistrationPlanCursor::new(&registration_plan);
     let id = |kind: &str, rest: &str| format!("warrant/{module}/{kind}/{rest}");
     let mut suite = String::new();
-    suite.push_str(
-        "pub fn build_suite(fault: Fault) -> Suite {\n    let mut suite = Suite::new();\n",
-    );
+    if mixed_monitors {
+        suite.push_str(
+            "pub fn build_suite(fault: Fault) -> Suite {\n    let mixed_filter_os = std::env::var_os(\"WARRANT_EVIDENCE_FILTER\");\n    let mixed_filter = mixed_filter_os.as_ref().and_then(|value| value.to_str().map(str::to_owned));\n    let mixed_allowed = fault == Fault::None\n        && std::env::var_os(\"WARRANT_EVIDENCE_FAULT\").is_none()\n        && mixed_filter_os.is_none()\n        && std::env::var_os(\"WARRANT_EVIDENCE_ATTACK\").is_none();\n    let mixed_ticket = mixed_run_start(mixed_allowed, mixed_filter);\n    let mut suite = Suite::new();\n",
+        );
+    } else {
+        suite.push_str(
+            "pub fn build_suite(fault: Fault) -> Suite {\n    let mut suite = Suite::new();\n",
+        );
+    }
     for ex in &examples {
+        let planned = registration_cursor.take(RegistrationExpectation {
+            kind: "example",
+            id: &id("example", &ex.name),
+            claim: "",
+            op: &ex.op,
+            target: None,
+            fault: None,
+            span: file.span,
+        })?;
+        let meta = if mixed_monitors {
+            format!(
+                "Meta::new({:?}, {:?}, {:?}, {:?}).with_operations({})",
+                planned.id,
+                planned.kind,
+                planned.op,
+                planned.claim,
+                telemetry_ops_literal(&registration_plan, planned)?,
+            )
+        } else {
+            format!(
+                "Meta::new({:?}, {:?}, {:?}, {:?})",
+                planned.id, planned.kind, planned.op, planned.claim,
+            )
+        };
         let _ = write!(
             suite,
-            "    reg(&mut suite, Meta::new(\"{}\", \"example\", \"{}\", \"\"), move || {{\n        (example_verdict(example_{}(fault)), Stats::default(), String::new())\n    }});\n",
-            id("example", &ex.name),
-            ex.op,
+            "    reg(&mut suite, {meta}, move || {{\n        (example_verdict(example_{}(fault)), Stats::default(), String::new())\n    }});\n",
             ex.name
         );
     }
     for c in &claims {
         if c.kind == ClaimKind::Lemma {
+            let planned = registration_cursor.take(RegistrationExpectation {
+                kind: "lemma",
+                id: &id("lemma", &c.name),
+                claim: &c.name,
+                op: "",
+                target: None,
+                fault: None,
+                span: file.span,
+            })?;
             let _ = write!(
                 suite,
-                "    reg(&mut suite, Meta::new(\"{}\", \"lemma\", \"\", \"{}\"), move || {{\n        let (v, s) = exh_{}(fault);\n        (v, s, String::new())\n    }});\n",
-                id("lemma", &c.name),
-                c.name,
+                "    reg(&mut suite, Meta::new({:?}, {:?}, {:?}, {:?}), move || {{\n        let (v, s) = exh_{}(fault);\n        (v, s, String::new())\n    }});\n",
+                planned.id,
+                planned.kind,
+                planned.op,
+                planned.claim,
                 c.ident,
             );
             continue;
         }
+        let exhaustive = registration_cursor.take(RegistrationExpectation {
+            kind: "exhaustive",
+            id: &id("exhaustive", &c.name),
+            claim: &c.name,
+            op: &c.op,
+            target: None,
+            fault: None,
+            span: file.span,
+        })?;
+        let property = registration_cursor.take(RegistrationExpectation {
+            kind: "property",
+            id: &id("property", &c.name),
+            claim: &c.name,
+            op: &c.op,
+            target: None,
+            fault: None,
+            span: file.span,
+        })?;
+        let fuzz = registration_cursor.take(RegistrationExpectation {
+            kind: "fuzz",
+            id: &id("fuzz", &c.name),
+            claim: &c.name,
+            op: &c.op,
+            target: None,
+            fault: None,
+            span: file.span,
+        })?;
+        let exhaustive_id = exhaustive.id.clone();
+        let exhaustive_kind = exhaustive.kind;
+        let exhaustive_op = exhaustive.op.clone();
+        let exhaustive_claim = exhaustive.claim.clone();
+        let property_id = property.id.clone();
+        let property_kind = property.kind;
+        let property_op = property.op.clone();
+        let property_claim = property.claim.clone();
+        let fuzz_id = fuzz.id.clone();
+        let fuzz_kind = fuzz.kind;
+        let fuzz_op = fuzz.op.clone();
+        let fuzz_claim = fuzz.claim.clone();
+        let exhaustive_operations = telemetry_ops_literal(&registration_plan, exhaustive)?;
+        let property_operations = telemetry_ops_literal(&registration_plan, property)?;
+        let fuzz_operations = telemetry_ops_literal(&registration_plan, fuzz)?;
+        let meta = if mixed_monitors {
+            format!(
+                "Meta::new({exhaustive_id:?}, {exhaustive_kind:?}, {exhaustive_op:?}, {exhaustive_claim:?}).with_operations({exhaustive_operations})",
+            )
+        } else {
+            format!(
+                "Meta::new({exhaustive_id:?}, {exhaustive_kind:?}, {exhaustive_op:?}, {exhaustive_claim:?})",
+            )
+        };
+        let property_meta = if mixed_monitors {
+            format!(
+                "Meta::new({property_id:?}, {property_kind:?}, {property_op:?}, {property_claim:?}).with_operations({property_operations})",
+            )
+        } else {
+            format!(
+                "Meta::new({property_id:?}, {property_kind:?}, {property_op:?}, {property_claim:?})",
+            )
+        };
+        let fuzz_meta = if mixed_monitors {
+            format!(
+                "Meta::new({fuzz_id:?}, {fuzz_kind:?}, {fuzz_op:?}, {fuzz_claim:?}).with_operations({fuzz_operations})",
+            )
+        } else {
+            format!("Meta::new({fuzz_id:?}, {fuzz_kind:?}, {fuzz_op:?}, {fuzz_claim:?})",)
+        };
         let _ = write!(
             suite,
-            "    reg(&mut suite, Meta {{ domain: {describe}, {demoted}..Meta::new(\"{id1}\", \"exhaustive\", \"{op}\", \"{label}\") }}, move || {{\n        let (v, s) = exh_{n}(fault);\n        (v, s, String::new())\n    }});\n\
-             \x20   reg(&mut suite, Meta {{ seed: seed_of(\"claim/{module}/{label}\").to_string(), ..Meta::new(\"{id2}\", \"property\", \"{op}\", \"{label}\") }}, move || {{\n        let (v, s) = prop_{n}(fault);\n        (v, s, String::new())\n    }});\n\
-             \x20   reg(&mut suite, Meta {{ seed: seed_of(\"fuzz/{module}/{label}\").to_string(), ..Meta::new(\"{id3}\", \"fuzz\", \"{op}\", \"{label}\") }}, move || {{\n        let (v, s) = fuz_{n}(fault, FUZZ_ITERATIONS);\n        (v, s, String::new())\n    }});\n",
+            "    reg(&mut suite, Meta {{ domain: {describe}, {demoted}..{meta} }}, move || {{\n        let (v, s) = exh_{n}(fault);\n        (v, s, String::new())\n    }});\n\
+             \x20   reg(&mut suite, Meta {{ seed: seed_of(\"claim/{module}/{label}\").to_string(), ..{property_meta} }}, move || {{\n        let (v, s) = prop_{n}(fault);\n        (v, s, String::new())\n    }});\n\
+             \x20   reg(&mut suite, Meta {{ seed: seed_of(\"fuzz/{module}/{label}\").to_string(), ..{fuzz_meta} }}, move || {{\n        let (v, s) = fuz_{n}(fault, FUZZ_ITERATIONS);\n        (v, s, String::new())\n    }});\n",
             n = c.ident,
             label = c.name,
-            op = c.op,
+            property_meta = property_meta,
+            fuzz_meta = fuzz_meta,
             describe = if v1 {
                 format!(
                     "describe(CLAIM_{}_TYS, CLAIM_{}_NAMES)",
@@ -4771,17 +6876,33 @@ fn generate_evidence_harness_with_tables_checked(
             } else {
                 String::new()
             },
-            id1 = id("exhaustive", &c.name),
-            id2 = id("property", &c.name),
-            id3 = id("fuzz", &c.name),
         );
     }
     for t in &tabs {
+        let planned = registration_cursor.take(RegistrationExpectation {
+            kind: "table",
+            id: &id("table", &t.name),
+            claim: &t.name,
+            op: &t.op,
+            target: None,
+            fault: None,
+            span: file.span,
+        })?;
+        let operations = telemetry_ops_literal(&registration_plan, planned)?;
+        let meta = if mixed_monitors {
+            format!(
+                "Meta::new({:?}, {:?}, {:?}, {:?}).with_operations({operations})",
+                planned.id, planned.kind, planned.op, planned.claim,
+            )
+        } else {
+            format!(
+                "Meta::new({:?}, {:?}, {:?}, {:?})",
+                planned.id, planned.kind, planned.op, planned.claim,
+            )
+        };
         let _ = write!(
             suite,
-            "    reg(&mut suite, Meta::new(\"{id}\", \"table\", \"{op}\", \"{n}\"), move || {{\n        let (v, _) = tab_{n}(fault);\n        (v, Stats::default(), String::new())\n    }});\n",
-            id = id("table", &t.name),
-            op = t.op,
+            "    reg(&mut suite, {meta}, move || {{\n        let (v, _) = tab_{n}(fault);\n        (v, Stats::default(), String::new())\n    }});\n",
             n = t.name,
         );
     }
@@ -4808,6 +6929,15 @@ fn generate_evidence_harness_with_tables_checked(
                 .join(", ")
         );
         for ob in &obs {
+            let planned = registration_cursor.take(RegistrationExpectation {
+                kind: "driver",
+                id: &id("driver", &format!("{}/{}", op.name, ob)),
+                claim: "",
+                op: op.name,
+                target: None,
+                fault: Some(ob),
+                span: op.span,
+            })?;
             let note = if *ob == "shape" {
                 "\"signatures pinned at compile time\".into()"
             } else {
@@ -4815,9 +6945,11 @@ fn generate_evidence_harness_with_tables_checked(
             };
             let _ = write!(
                 suite,
-                "    reg(&mut suite, Meta::new(\"{}\", \"driver\", \"{}\", \"\"), move || {{\n        let (v, s) = obl_{}_{}(fault);\n        (v, s, {})\n    }});\n",
-                id("driver", &format!("{}/{}", op.name, ob)),
-                op.name,
+                "    reg(&mut suite, Meta::new({:?}, {:?}, {:?}, {:?}), move || {{\n        let (v, s) = obl_{}_{}(fault);\n        (v, s, {})\n    }});\n",
+                planned.id,
+                planned.kind,
+                planned.op,
+                planned.claim,
                 op.name,
                 ob.replace('-', "_"),
                 note,
@@ -4882,6 +7014,15 @@ fn generate_evidence_harness_with_tables_checked(
             }
             let scoped = shapes[op].scoped();
             for (fname, frust) in &op_faults[op] {
+                let planned = registration_cursor.take(RegistrationExpectation {
+                    kind: "negctl",
+                    id: &id("negctl", &format!("{kind}/{op}/{fname}")),
+                    claim: "",
+                    op,
+                    target: Some(kind),
+                    fault: Some(fname),
+                    span: file.span,
+                })?;
                 if scoped {
                     // The fault attacks this operation only: another scalar
                     // adapter that lists the same fault must stay honest, or a
@@ -4902,12 +7043,17 @@ fn generate_evidence_harness_with_tables_checked(
                     if needy {
                         let _ = write!(
                             suite,
-                            "    reg(&mut suite, Meta {{ fault: \"{fname}\".into(), target: \"{kind}\".into(), ..Meta::new(\"{idn}\", \"negctl\", \"{op}\", \"\") }}, || {{\n\
+                        "    reg(&mut suite, Meta {{ fault: {fault:?}.into(), target: {target:?}.into(), ..Meta::new({idn:?}, {kind:?}, {op:?}, {claim:?}) }}, || {{\n\
                              \x20       let runs: [(&str, fn(Fault) -> Verdict); {len}] = [{members}];\n\
                              \x20       driver_take_max_driven(\"{op}\");\n\
                              \x20       let caught: Vec<&str> = attacking(\"{op}\", || runs.iter().find(|(_, f)| is_detected(&f({frust}))).map(|(n, _)| *n).into_iter().collect());\n\
                              \x20       negctl_result_driver(caught, \"{fname}\", driver_take_max_driven(\"{op}\"))\n    }});\n",
-                            idn = id("negctl", &format!("{kind}/{op}/{fname}")),
+                            fault = planned.fault.as_deref().unwrap_or_default(),
+                            target = planned.control_target.as_deref().unwrap_or_default(),
+                            idn = planned.id,
+                            kind = planned.kind,
+                            op = planned.op,
+                            claim = planned.claim,
                             len = members.len(),
                             members = members.join(", "),
                         );
@@ -4915,11 +7061,16 @@ fn generate_evidence_harness_with_tables_checked(
                     }
                     let _ = write!(
                         suite,
-                        "    reg(&mut suite, Meta {{ fault: \"{fname}\".into(), target: \"{kind}\".into(), ..Meta::new(\"{idn}\", \"negctl\", \"{op}\", \"\") }}, || {{\n\
+                    "    reg(&mut suite, Meta {{ fault: {fault:?}.into(), target: {target:?}.into(), ..Meta::new({idn:?}, {row_kind:?}, {op:?}, {claim:?}) }}, || {{\n\
                          \x20       let runs: [(&str, fn(Fault) -> Verdict); {len}] = [{members}];\n\
                          \x20       let caught: Vec<&str> = attacking(\"{op}\", || runs.iter().find(|(_, f)| is_detected(&f({frust}))).map(|(n, _)| *n).into_iter().collect());\n\
                          \x20       negctl_result(caught, \"{fname}\")\n    }});\n",
-                        idn = id("negctl", &format!("{kind}/{op}/{fname}")),
+                        fault = planned.fault.as_deref().unwrap_or_default(),
+                        target = planned.control_target.as_deref().unwrap_or_default(),
+                        idn = planned.id,
+                        row_kind = planned.kind,
+                        op = planned.op,
+                        claim = planned.claim,
                         len = members.len(),
                         members = members.join(", "),
                     );
@@ -4927,16 +7078,25 @@ fn generate_evidence_harness_with_tables_checked(
                 }
                 let _ = write!(
                     suite,
-                    "    reg(&mut suite, Meta {{ fault: \"{fname}\".into(), target: \"{kind}\".into(), ..Meta::new(\"{idn}\", \"negctl\", \"{op}\", \"\") }}, || {{\n\
+                "    reg(&mut suite, Meta {{ fault: {fault:?}.into(), target: {target:?}.into(), ..Meta::new({idn:?}, {row_kind:?}, {op:?}, {claim:?}) }}, || {{\n\
                      \x20       let runs: [(&str, fn(Fault) -> Verdict); {len}] = [{members}];\n\
                      \x20       let caught: Vec<&str> = runs.iter().filter(|(_, f)| is_detected(&f({frust}))).map(|(n, _)| *n).collect();\n\
                      \x20       negctl_result(caught, \"{fname}\")\n    }});\n",
-                    idn = id("negctl", &format!("{kind}/{op}/{fname}")),
+                    fault = planned.fault.as_deref().unwrap_or_default(),
+                    target = planned.control_target.as_deref().unwrap_or_default(),
+                    idn = planned.id,
+                    row_kind = planned.kind,
+                    op = planned.op,
+                    claim = planned.claim,
                     len = members.len(),
                     members = members.join(", "),
                 );
             }
         }
+    }
+    registration_cursor.finish(file.span)?;
+    if mixed_monitors {
+        suite.push_str("    mixed_run_finish(mixed_ticket);\n");
     }
     suite.push_str("    suite\n}\n");
 
@@ -4955,6 +7115,14 @@ fn generate_evidence_harness_with_tables_checked(
         || body.contains("V::seq_slice(")
     {
         features.insert("seqsplit");
+    }
+    // WX-F lengths hints: the region ships only when some binder uses it.
+    if body.contains("Ty::BytesHinted(") {
+        features.insert("lengths");
+    }
+    // WX-F re-chunking: the region ships only when some binder is marked.
+    if body.contains("Ty::ListDriven") {
+        features.insert("rechunk");
     }
     if body.contains("V::fixed_n(") {
         features.insert("fixedn");
@@ -5075,7 +7243,7 @@ fn generate_evidence_harness_with_tables_checked(
         bbudget = DOMAIN_BYTES_BUDGET,
         maxw = MAX_FIXED_WIDTH,
         vo = VALUE_OVERHEAD,
-        obs_cap = if obs {
+        obs_cap = if obs || mixed_monitors {
             format!("pub const OBSERVER_CAP_BYTES: u64 = {OBSERVER_CAP_BYTES};\n")
         } else {
             String::new()
@@ -5100,6 +7268,18 @@ mod scope_tests {
             ctors: vec![("Record".into(), fields)],
             record: true,
         }
+    }
+
+    #[test]
+    fn prerequisite_scans_refuse_before_driver_expansion() {
+        use super::prerequisite_scan_work;
+        let bytes = 16_384;
+        assert_eq!(
+            prerequisite_scan_work(bytes, 127, (0, 0)).unwrap(),
+            255 * bytes
+        );
+        assert!(prerequisite_scan_work(bytes, 128, (0, 0)).is_err());
+        assert!(prerequisite_scan_work(usize::MAX, usize::MAX, (0, 0)).is_err());
     }
 
     #[test]

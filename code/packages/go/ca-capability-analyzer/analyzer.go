@@ -46,6 +46,7 @@ import (
 // deduplicated by capability — use buildCapabilitySet for that.
 func DetectCapabilities(fset *token.FileSet, files map[string]*ast.File) []DetectedCapability {
 	var detected []DetectedCapability
+	sourceIdentities := normalizedSourceIdentities(files)
 
 	for filename, f := range files {
 		// Skip generated files entirely. They contain intentional raw OS calls
@@ -54,10 +55,17 @@ func DetectCapabilities(fset *token.FileSet, files map[string]*ast.File) []Detec
 			continue
 		}
 
-		detected = append(detected, detectInFile(fset, f, filename)...)
+		fileDetections := detectInFile(fset, f, filename)
+		for index := range fileDetections {
+			identity := sourceIdentities[filename]
+			fileDetections[index].source.path = identity.path
+			fileDetections[index].source.namespace = identity.namespace
+			fileDetections[index].source.aliasRank = identity.aliasRank
+		}
+		detected = append(detected, fileDetections...)
 	}
-	sortDetectedCapabilities(detected)
 
+	sortDetectedCapabilities(detected)
 	return detected
 }
 
@@ -86,16 +94,17 @@ func detectInFile(fset *token.FileSet, f *ast.File, filename string) []DetectedC
 			// exists (avoid flagging unused imports that the compiler would reject
 			// anyway). For import-level rules we do flag the import itself.
 			_ = localName // local name used in phase 2; here we flag the import line
-			importLine := importLine(fset, f, rule.ImportPath)
+			importPos := importSpecPosition(f, rule.ImportPath)
+			importLine := fset.Position(importPos).Line
 			if isNolintLine(commentsByLine, importLine) {
 				continue
 			}
 			detected = append(detected, DetectedCapability{
-				File:         filename,
-				Line:         importLine,
-				sourceOffset: importOffset(fset, f, rule.ImportPath),
-				Capability:   rule.Capability,
-				Evidence:     rule.Evidence,
+				File:       filename,
+				Line:       importLine,
+				Capability: rule.Capability,
+				source:     physicalSourcePosition(filename, fset, importPos),
+				Evidence:   rule.Evidence,
 			})
 		}
 	}
@@ -147,11 +156,11 @@ func detectInFile(fset *token.FileSet, f *ast.File, filename string) []DetectedC
 			}
 
 			detected = append(detected, DetectedCapability{
-				File:         filename,
-				Line:         callLine,
-				sourceOffset: physicalSourceOffset(fset, call.Pos()),
-				Capability:   rule.Capability,
-				Evidence:     rule.Evidence,
+				File:       filename,
+				Line:       callLine,
+				Capability: rule.Capability,
+				source:     physicalSourcePosition(filename, fset, call.Pos()),
+				Evidence:   rule.Evidence,
 			})
 		}
 		return true
@@ -196,11 +205,11 @@ func detectGoStatements(
 			return true
 		}
 		detected = append(detected, DetectedCapability{
-			File:         filename,
-			Line:         line,
-			sourceOffset: physicalSourceOffset(fset, stmt.Pos()),
-			Capability:   "thread:spawn:*",
-			Evidence:     "go statement",
+			File:       filename,
+			Line:       line,
+			Capability: "thread:spawn:*",
+			source:     physicalSourcePosition(filename, fset, stmt.Pos()),
+			Evidence:   "go statement",
 		})
 		return true
 	})
@@ -249,31 +258,31 @@ func detectSpecialCalls(
 						case "Stdout":
 							if outer.Sel.Name == "Write" || outer.Sel.Name == "WriteString" {
 								detected = append(detected, DetectedCapability{
-									File:         filename,
-									Line:         callLine,
-									sourceOffset: physicalSourceOffset(fset, call.Pos()),
-									Capability:   "stdout:write:*",
-									Evidence:     "os.Stdout." + outer.Sel.Name + " call",
+									File:       filename,
+									Line:       callLine,
+									Capability: "stdout:write:*",
+									Evidence:   "os.Stdout." + outer.Sel.Name + " call",
+									source:     physicalSourcePosition(filename, fset, call.Pos()),
 								})
 							}
 						case "Stderr":
 							if outer.Sel.Name == "Write" || outer.Sel.Name == "WriteString" {
 								detected = append(detected, DetectedCapability{
-									File:         filename,
-									Line:         callLine,
-									sourceOffset: physicalSourceOffset(fset, call.Pos()),
-									Capability:   "stdout:write:*",
-									Evidence:     "os.Stderr." + outer.Sel.Name + " call",
+									File:       filename,
+									Line:       callLine,
+									Capability: "stdout:write:*",
+									Evidence:   "os.Stderr." + outer.Sel.Name + " call",
+									source:     physicalSourcePosition(filename, fset, call.Pos()),
 								})
 							}
 						case "Stdin":
 							if outer.Sel.Name == "Read" {
 								detected = append(detected, DetectedCapability{
-									File:         filename,
-									Line:         callLine,
-									sourceOffset: physicalSourceOffset(fset, call.Pos()),
-									Capability:   "stdin:read:*",
-									Evidence:     "os.Stdin.Read call",
+									File:       filename,
+									Line:       callLine,
+									Capability: "stdin:read:*",
+									Evidence:   "os.Stdin.Read call",
+									source:     physicalSourcePosition(filename, fset, call.Pos()),
 								})
 							}
 						}
@@ -293,11 +302,11 @@ func detectSpecialCalls(
 							if argIdent, ok := argSel.X.(*ast.Ident); ok && argIdent.Name == osLocal {
 								if argSel.Sel.Name == "Stdout" || argSel.Sel.Name == "Stderr" {
 									detected = append(detected, DetectedCapability{
-										File:         filename,
-										Line:         callLine,
-										sourceOffset: physicalSourceOffset(fset, call.Pos()),
-										Capability:   "stdout:write:*",
-										Evidence:     "fmt.Fprintf(" + osLocal + "." + argSel.Sel.Name + ", ...) call",
+										File:       filename,
+										Line:       callLine,
+										Capability: "stdout:write:*",
+										Evidence:   "fmt.Fprintf(" + osLocal + "." + argSel.Sel.Name + ", ...) call",
+										source:     physicalSourcePosition(filename, fset, call.Pos()),
 									})
 								}
 							}
@@ -333,14 +342,11 @@ func flattenScopedResult(scopes *ScopedAnalysisResult) *AnalysisResult {
 	result := &AnalysisResult{Dir: scopes.Dir}
 	result.Detected = append(result.Detected, scopes.Production.Detected...)
 	result.Detected = append(result.Detected, scopes.Tests.Detected...)
-	sortDetectedCapabilities(result.Detected)
 	result.Banned = append(result.Banned, scopes.Production.Banned...)
 	result.Banned = append(result.Banned, scopes.Tests.Banned...)
-	sortBannedConstructs(result.Banned)
 	result.Declared = append(result.Declared, scopes.Production.Declared...)
 	result.Violations = append(result.Violations, scopes.Production.Violations...)
 	result.Violations = append(result.Violations, scopes.Tests.Violations...)
-	orderViolations(result.Violations)
 	result.ParseErrors = append(result.ParseErrors, scopes.Production.ParseErrors...)
 	result.ParseErrors = append(result.ParseErrors, scopes.Tests.ParseErrors...)
 	result.Errors = append(result.Errors, scopes.Production.Errors...)
@@ -562,26 +568,15 @@ func isOperationsCall(call *ast.CallExpr) bool {
 	return false
 }
 
-// importLine returns the 1-based line number of the import statement for
-// the given import path in file f.
-//
-// If the import is not found, returns 0 (the caller should check hasImport first).
-func importLine(fset *token.FileSet, f *ast.File, importPath string) int {
+// importSpecPosition returns the physical import-spec position for an import
+// path already admitted by activeImports.
+func importSpecPosition(f *ast.File, importPath string) token.Pos {
 	for _, spec := range f.Imports {
 		if strings.Trim(spec.Path.Value, `"`) == importPath {
-			return fset.Position(spec.Pos()).Line
+			return spec.Pos()
 		}
 	}
-	return 0
-}
-
-func importOffset(fset *token.FileSet, f *ast.File, importPath string) int {
-	for _, spec := range f.Imports {
-		if strings.Trim(spec.Path.Value, `"`) == importPath {
-			return physicalSourceOffset(fset, spec.Pos())
-		}
-	}
-	return 0
+	return token.NoPos
 }
 
 // buildCapabilitySet converts a slice of DetectedCapability to a set of

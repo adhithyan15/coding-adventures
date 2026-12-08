@@ -122,9 +122,32 @@ var (
 		"code/scripts/ct_compare_conformance.py",
 		"code/scripts/tfv.py",
 	}
-	ctCompareCorpusPaths          = []string{"code/specs/fixtures/ct-compare-v1/cases.json"}
-	boardVMProtocolVectorsPath    = "code/fixtures/board-vm/protocol/v1/frames.tsv"
-	boardVMProtocolReferencePath  = "code/fixtures/board-vm/protocol/v1/reference.py"
+	ctCompareCorpusPaths              = []string{"code/specs/fixtures/ct-compare-v1/cases.json"}
+	boardVMProtocolVectorsPath        = "code/fixtures/board-vm/protocol/v1/frames.tsv"
+	boardVMProtocolReferencePath      = "code/fixtures/board-vm/protocol/v1/reference.py"
+	boardVMBluetoothWriteControlPaths = []string{
+		".cargo/config.toml",
+		"code/packages/rust/.cargo/config.toml",
+		"code/packages/rust/Cargo.lock",
+		"code/packages/rust/Cargo.toml",
+		"code/packages/rust/board-vm-bluetooth/BUILD",
+		"code/scripts/board_vm_bluetooth_write_controls.py",
+		"code/scripts/tests/test_board_vm_bluetooth_write_controls.py",
+		"code/scripts/warrant_negctl.py",
+	}
+	// These refusal-only leaf paths are appended to the exported selector path
+	// list, but stay out of the rootless required hash list above. Kiln v1
+	// handles them as an absent empty-tree, present file, or directory tree.
+	boardVMBluetoothOptionalRefusalPaths = []string{
+		".cargo/config",
+		"code/packages/rust/.cargo/config",
+		"rust-toolchain",
+		"rust-toolchain.toml",
+	}
+	boardVMBluetoothWriteControlRoutePaths = append(
+		append([]string(nil), boardVMBluetoothWriteControlPaths...),
+		boardVMBluetoothOptionalRefusalPaths...,
+	)
 	javaBoardVMProtocolInputPaths = []string{
 		"code/specs/BVM12-java-board-vm-protocol-foundation.md",
 		"code/specs/BVM01-board-vm-protocol.md",
@@ -132,9 +155,13 @@ var (
 		boardVMProtocolVectorsPath,
 		boardVMProtocolReferencePath,
 	}
+	boardVMResponseExchangesPath         = "code/fixtures/board-vm/protocol/v1/response-exchanges.tsv"
 	boardVMTypeScriptBaseConfigPath      = "code/packages/typescript/tsconfig.base.json"
 	boardVMTypeScriptInputControlsPath   = "code/scripts/board_vm_typescript_input_controls.py"
 	boardVMTypeScriptInputSupervisorPath = "code/scripts/warrant_negctl.py"
+	boardVMClientResetControlsPath       = "code/scripts/board_vm_client_reset_controls.py"
+	boardVMClientResetControlsTestPath   = "code/scripts/tests/test_board_vm_client_reset_controls.py"
+	boardVMClientRustCargoConfigPath     = "code/packages/rust/.cargo/config.toml"
 	historicalUnixFixturePath            = "code/specs/fixtures/historical-unix-v1/file-read.json"
 	historicalUnixReplayPath             = "code/specs/fixtures/historical-unix-v1/replay_cli.py"
 	historicalUnixElixirBuildPath        = "code/specs/fixtures/historical-unix-v1/build_elixir.py"
@@ -301,12 +328,22 @@ var (
 		"code/packages/rust/state-machine",
 		"code/packages/rust/toml-lexer",
 		"code/packages/rust/toml-parser",
-		// VOS-039a: vos-link reads the evidence manifest with bounded-json, and every
-		// generated BUILD runs its sabotage lines through the shared negative-control checker.
+		// VOS-039a: vos-link reads the evidence manifest with bounded-json.
 		"code/packages/rust/bounded-json",
-		"code/scripts/warrant_negctl.py",
 		"code/grammars/vos_contract",
 		"code/grammars/vos_document",
+	}
+	// vosToolFiles are shared VOS BUILD inputs that are individual files rather than
+	// directories; they need exact-path matching so file edits select every VOS consumer.
+	vosToolFiles = []string{
+		"code/scripts/warrant_negctl.py",
+	}
+	vosNegctlImplementationCrates = map[string]bool{
+		"vos-pool-any":        true,
+		"vos-pool-bitmap":     true,
+		"vos-sched-any":       true,
+		"vos-sched-fp-bitmap": true,
+		"vos-sched-rr":        true,
 	}
 	// vosContractSatPaths are what a contract crate's BUILD runs ONLY when its vos.toml says
 	// `sat = "model"` (VOS-040c, VOS31 10.1 and 10.4): the host model-SAT lane,
@@ -411,6 +448,7 @@ var (
 	dt17HashFunctionsPaths             = []string{"code/specs/DT17-hash-functions.md", "code/specs/DT17b-hash-functions-dart-profile.md", "code/specs/fixtures/hash-functions-v1"}
 	microbenchmarkPairsFixturePath     = "code/specs/fixtures/microbenchmark-pairs-v1.json"
 	historicalWebVectorsPath           = "code/specs/fixtures/historical-web-v1/vectors.json"
+	wasmMicrobenchmarkConsumerPath     = "code/tests/wasm-microbenchmark-consumer/consumer.mjs"
 	historicalWebHTML2ParagraphsPath   = "code/specs/fixtures/historical-web-html2-paragraphs-v1/vectors.json"
 	historicalWebHTTP10RequestLinePath = "code/specs/fixtures/historical-web-http10-request-line-v1/vectors.json"
 	historicalWebHTTP10StatusLinePath  = "code/specs/fixtures/historical-web-http10-status-line-v1/vectors.json"
@@ -546,6 +584,45 @@ var (
 		"code/specs/fixtures/ct-compare-warrant-v1/corpus.json",
 		"code/specs/fixtures/ct-compare-warrant-v1/consumers.json",
 		"code/specs/fixtures/ct-compare-warrant-v1/consumers.schema.json",
+		// BVMS-43: v0_compat reads each table fixture and its generated package
+		// copy while checking the table-aware evidence harness.
+		"code/specs/fixtures/board-vm-crc16-v1/crc16-singletons.tfv",
+		"code/packages/rust/board-vm-protocol/tests/generated/tables/crc16_singletons.tfv",
+		// The combined BVMS-43 integration sweep also reads the IR adopter's
+		// tables and checks the copies embedded in its package.
+		"code/specs/fixtures/board-vm-ir-v1/call-u8.tfv",
+		"code/specs/fixtures/board-vm-ir-v1/call-u16.tfv",
+		"code/packages/rust/board-vm-ir/tests/generated/tables/call_u8.tfv",
+		"code/packages/rust/board-vm-ir/tests/generated/tables/call_u16.tfv",
+		"code/specs/board-vm-ir.warrant",
+		"code/packages/rust/board-vm-ir/evidence.bindings",
+	}
+	// BVMS-43 direct file inputs for the shared warrant-grammar compatibility
+	// sweep. Keep this list exact; adopter-specific routes may select their own
+	// consumers independently.
+	warrantGrammarBoardVMTablePaths = []string{
+		"code/specs/fixtures/board-vm-crc16-v1/crc16-singletons.tfv",
+		"code/packages/rust/board-vm-protocol/tests/generated/tables/crc16_singletons.tfv",
+		"code/specs/fixtures/board-vm-ir-v1/call-u8.tfv",
+		"code/specs/fixtures/board-vm-ir-v1/call-u16.tfv",
+		"code/packages/rust/board-vm-ir/tests/generated/tables/call_u8.tfv",
+		"code/packages/rust/board-vm-ir/tests/generated/tables/call_u16.tfv",
+	}
+	warrantGrammarBoardVMAdopterPaths = []string{
+		"code/specs/board-vm-ir.warrant",
+		"code/packages/rust/board-vm-ir/evidence.bindings",
+	}
+	warrantGrammarBoardVMCompatPaths = append(append([]string{}, warrantGrammarBoardVMAdopterPaths...), warrantGrammarBoardVMTablePaths...)
+	warrantGrammarTreePaths          = []string{
+		"code/grammars/warrant",
+		"code/specs/fixtures/warrant-syntax-v1",
+		"code/specs/fixtures/warrant-profile-algorithm-v1",
+		"code/specs/fixtures/warrant-vectors-synthetic-v1",
+	}
+	warrantGrammarReaderGlobs = []string{
+		warrantDocumentGlob,
+		"code/packages/rust/?*/evidence.bindings",
+		"code/packages/rust/?*/tests/generated/*.rs",
 	}
 	// warrantConformanceFixture is the shared runner conformance fixture
 	// (VER04i 9.1, WD-100). Every lane's runner package runs all of its cases
@@ -595,6 +672,9 @@ var (
 	warrantGoRunnerPackage   = "code/packages/go/warrant-corpus"
 	warrantGoLaneCorpusPaths = append(append([]string{}, warrantGoLaneInputs...), warrantConformanceFixture)
 	warrantGoLanePilotPaths  = append(append([]string{}, warrantGoLaneInputs...), warrantGoRunnerPackage)
+	// warrantOracleCargoConfig is the Cargo configuration explicitly passed by
+	// the CRC model checker when it regenerates from a temporary mirror.
+	warrantOracleCargoConfig = "code/packages/rust/.cargo/config.toml"
 	// warrantOraclePaths are the files the independent Warrant oracle
 	// (python/warrant-oracle, VER04r section 10) reads: every adopter
 	// specification it parses and the one v1 corpus it gates against. The
@@ -613,6 +693,7 @@ var (
 		"code/specs/indian-music-theory.warrant",
 		"code/specs/board-vm-crc.warrant",
 		"code/packages/python/warrant-oracle/tests/test_board_vm_crc_reference.py",
+		warrantOracleCargoConfig,
 		"code/scripts/warrant_negctl.py",
 		"code/specs/fixtures/ct-compare-warrant-v1/corpus.json",
 		// CV2-S3d: the BUILD also runs verify-v2 on each adopter's committed v2 fixture, with
@@ -824,6 +905,103 @@ var historicalWebGoInputPaths = []string{
 
 var openFileDescriptionPythonPaths = []string{openFileDescriptionFixturePath, openFileDescriptionPythonReplayPath}
 
+// boardVMProtocolEvidencePaths are the exact BVM09 and BVM11 inputs consumed
+// by the Rust protocol package's corpus and CRC evidence checks. The CRC v1
+// fixture directory is a recursive tree because the Warrant generator resolves
+// every declared table below code/specs/fixtures.
+const boardVMCRC16FixtureTree = "code/specs/fixtures/board-vm-crc16-v1"
+
+var boardVMProtocolEvidenceTreePaths = []string{boardVMCRC16FixtureTree}
+
+// boardVMIREvidencePaths are the exact BVM11d Warrant adopter inputs.
+var boardVMIREvidencePaths = []string{
+	"code/packages/rust/Cargo.lock",
+	"code/specs/board-vm-ir.warrant",
+	"code/packages/rust/board-vm-ir/evidence.bindings",
+	"code/specs/fixtures/board-vm-ir-v1/call-u8.tfv",
+	"code/specs/fixtures/board-vm-ir-v1/call-u16.tfv",
+	"code/specs/fixtures/board-vm-ir-v1/generate.py",
+	"code/specs/fixtures/board-vm-ir-v1/test_generate.py",
+	"code/specs/fixtures/board-vm-ir-v1/README.md",
+	"code/packages/rust/board-vm-ir/tests/generated/warrant_evidence.rs",
+	"code/packages/rust/board-vm-ir/tests/generated/tables/call_u8.tfv",
+	"code/packages/rust/board-vm-ir/tests/generated/tables/call_u16.tfv",
+	"code/packages/rust/board-vm-ir/tests/warrant_evidence.rs",
+	"code/packages/rust/board-vm-ir/evidence/test-manifest.json",
+	"code/packages/rust/board-vm-ir/Cargo.toml",
+	"code/packages/rust/board-vm-ir/BUILD",
+	"code/packages/rust/board-vm-ir/BUILD_windows",
+	"code/scripts/run_board_vm_ir_evidence.py",
+	"code/scripts/test_run_board_vm_ir_evidence.py",
+	"code/scripts/run_board_vm_crc_evidence.py",
+	"code/scripts/check_board_vm_ir_mutant.py",
+	"code/scripts/test_board_vm_ir_mutant.py",
+	"code/scripts/check_board_vm_crc_mutant.py",
+	"code/scripts/warrant_negctl.py",
+	"code/scripts/tests/test_warrant_negctl.py",
+	"code/packages/rust/warrant-grammar/Cargo.toml",
+	"code/packages/rust/warrant-grammar/src",
+	"code/packages/rust/ct-compare/Cargo.toml",
+	"code/packages/rust/ct-compare/src",
+	"code/packages/rust/sha256/Cargo.toml",
+	"code/packages/rust/sha256/src",
+	"code/packages/rust/test-bootstrap/Cargo.toml",
+	"code/packages/rust/test-bootstrap/src",
+	"code/packages/rust/zeroize/Cargo.toml",
+	"code/packages/rust/zeroize/src",
+	"code/packages/rust/directed-graph/Cargo.toml",
+	"code/packages/rust/directed-graph/src",
+	"code/packages/rust/grammar-tools/Cargo.toml",
+	"code/packages/rust/grammar-tools/src",
+	"code/packages/rust/graph/Cargo.toml",
+	"code/packages/rust/graph/src",
+	"code/packages/rust/lexer/Cargo.toml",
+	"code/packages/rust/lexer/src",
+	"code/packages/rust/parser/Cargo.toml",
+	"code/packages/rust/parser/src",
+	"code/packages/rust/state-machine/Cargo.toml",
+	"code/packages/rust/state-machine/src",
+	"code/grammars/warrant",
+}
+
+var boardVMIREvidenceTreePaths = append(append([]string{}, boardVMIRGeneratorTreePaths...), "code/grammars/warrant")
+
+var boardVMIRGeneratorTreePaths = []string{
+	"code/packages/rust/warrant-grammar/src",
+	"code/packages/rust/ct-compare/src",
+	"code/packages/rust/sha256/src",
+	"code/packages/rust/test-bootstrap/src",
+	"code/packages/rust/zeroize/src",
+	"code/packages/rust/directed-graph/src",
+	"code/packages/rust/grammar-tools/src",
+	"code/packages/rust/graph/src",
+	"code/packages/rust/lexer/src",
+	"code/packages/rust/parser/src",
+	"code/packages/rust/state-machine/src",
+}
+
+// boardVMProtocolEvidencePaths are the exact BVM09 and BVM11 files consumed
+// by the Rust protocol package's corpus and CRC evidence checks.
+var boardVMProtocolEvidencePaths = []string{
+	"code/fixtures/board-vm/protocol/v1/frames.tsv",
+	"code/fixtures/board-vm/protocol/v1/reference.py",
+	"code/specs/board-vm-protocol.warrant",
+	"code/packages/rust/board-vm-protocol/evidence.bindings",
+	boardVMCRC16FixtureTree,
+	"code/packages/rust/board-vm-protocol/tests/generated/warrant_evidence.rs",
+	"code/packages/rust/board-vm-protocol/tests/generated/tables/crc16_singletons.tfv",
+	"code/packages/rust/board-vm-protocol/tests/warrant_evidence.rs",
+	"code/packages/rust/board-vm-protocol/evidence/test-manifest.json",
+	"code/packages/rust/board-vm-protocol/BUILD",
+	"code/packages/rust/board-vm-protocol/BUILD_windows",
+	"code/scripts/run_board_vm_crc_evidence.py",
+	"code/scripts/test_run_board_vm_crc_evidence.py",
+	"code/scripts/warrant_negctl.py",
+	"code/scripts/tests/test_warrant_negctl.py",
+	"code/scripts/check_board_vm_crc_mutant.py",
+	"code/scripts/test_board_vm_crc_mutant.py",
+}
+
 const (
 	tlsP256FieldSquareInverseCasesPath  = "code/specs/data/tls-p256-field-square-inverse/cases.json"
 	tlsP256FieldSquareInverseOraclePath = "code/specs/data/tls-p256-field-square-inverse/oracle.py"
@@ -831,19 +1009,42 @@ const (
 
 var repositoryInputConsumers = []repositoryInputConsumer{
 	{
+		name:     "unknown/products",
+		language: "unknown",
+		inputs:   "the docs sources, statistics, manifests and CLI spec files its render stage reads",
+		matches:  isProductsDocsInput,
+		paths:    productsDocsPaths,
+		globs:    productsDocsGlobs,
+	},
+	{
 		name:     "go/programs/microbenchmark-experiments",
 		language: "go",
 		inputs:   "the predeclared traversal and growth experiment plans",
 		matches:  isMicrobenchmarkExperimentPlan,
 		paths:    microbenchmarkExperimentPlanPaths,
 	},
-	// BVM09: the protocol integration test reads the canonical vectors, and the
-	// package BUILD checks the independent standard-library reference oracle.
+	// BVM11d binds the IR evidence and the locked Warrant generator dependency tree.
+	{
+		name: "rust/board-vm-ir", language: "rust",
+		inputs:    "the BVM11d evidence and the locked Warrant generator plus its local Cargo source dependency tree",
+		matches:   isBoardVMIREvidenceInput,
+		paths:     boardVMIREvidencePaths,
+		treePaths: boardVMIREvidenceTreePaths,
+	},
+	// BVM09/BVM11: the protocol corpus and CRC evidence checks consume these
+	// exact Warrant, fixture, generated evidence, and helper files.
 	{
 		name: "rust/board-vm-protocol", language: "rust",
-		inputs:  "the language-neutral BVM01 v1 vectors and independent Python reference",
-		matches: isBoardVMProtocolCorpusInput,
-		paths:   []string{boardVMProtocolVectorsPath, boardVMProtocolReferencePath},
+		inputs:    "the BVM01 protocol vectors/reference and BVM11 Warrant, CRC, fresh-output and mutation evidence inputs",
+		matches:   isBoardVMProtocolCorpusInput,
+		paths:     boardVMProtocolEvidencePaths,
+		treePaths: boardVMProtocolEvidenceTreePaths,
+	},
+	{
+		name: "rust/board-vm-bluetooth", language: "rust",
+		inputs:  "the native macOS write-waiter mutation controller and shared bounded process supervisor",
+		matches: isBoardVMBluetoothWriteControlInput,
+		paths:   boardVMBluetoothWriteControlRoutePaths,
 	},
 	{
 		name:     "java/board-vm-protocol",
@@ -855,14 +1056,32 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 	{
 		name: "typescript/board-vm-client", language: "typescript",
 		inputs:  "the language-neutral BVM01 v1 vectors and independent Python reference",
-		matches: isBoardVMProtocolCorpusInput,
+		matches: isBoardVMProtocolVectorsInput,
 		paths:   []string{boardVMProtocolVectorsPath, boardVMProtocolReferencePath},
+	},
+	{
+		name: "rust/board-vm-client", language: "rust",
+		inputs:  "the shared high-level response exchange cases",
+		matches: isBoardVMResponseExchangeInput,
+		paths:   []string{boardVMResponseExchangesPath},
+	},
+	{
+		name: "typescript/board-vm-client", language: "typescript",
+		inputs:  "the shared high-level response exchange cases",
+		matches: isBoardVMResponseExchangeInput,
+		paths:   []string{boardVMResponseExchangesPath},
 	},
 	{
 		name: "typescript/board-vm-client", language: "typescript",
 		inputs:  "the shared TypeScript base config, isolated source-mutation controller, and process-tree supervisor",
 		matches: isBoardVMTypeScriptInputControl,
 		paths:   []string{boardVMTypeScriptBaseConfigPath, boardVMTypeScriptInputControlsPath, boardVMTypeScriptInputSupervisorPath},
+	},
+	{
+		name: "rust/board-vm-client", language: "rust",
+		inputs:  "the isolated RESET client source-control runner, its selector tests, shared process-tree supervisor, and canonical Rust Cargo config",
+		matches: isBoardVMClientResetControlInput,
+		paths:   []string{boardVMClientResetControlsPath, boardVMClientResetControlsTestPath, boardVMTypeScriptInputSupervisorPath, boardVMClientRustCargoConfigPath},
 	},
 	// F02's public Python replay reads the canonical Rust-owned corpus and its
 	// independent candidate oracle. Register both exact inputs for selection,
@@ -1282,6 +1501,177 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 	historicalUnixBuildOcamlSwiftRow("ocaml"),
 	historicalUnixBuildOcamlSwiftRow("swift"),
 	{
+		name:     "rust/twig-guest-microbenchmark",
+		language: "rust",
+		inputs:   "the shared paired microbenchmark results fixture",
+		matches:  isMicrobenchmarkPairsFixture,
+		paths:    []string{microbenchmarkPairsFixturePath},
+	},
+	// The WASM package BUILD runs the independent Node consumer after producing
+	// the artifact. Keep the exact script in both selection and hash inputs; the
+	// test directory is not a separately discovered package root.
+	{
+		name:     "wasm/microbenchmark",
+		language: "wasm",
+		inputs:   "the external Node consumer that loads and exercises the emitted WASM artifact",
+		matches:  isWasmMicrobenchmarkConsumer,
+		paths:    []string{wasmMicrobenchmarkConsumerPath},
+	},
+	{
+		name:     "rust/wasm-guest-microbenchmark",
+		language: "rust",
+		inputs:   "the shared paired microbenchmark results fixture",
+		matches:  isMicrobenchmarkPairsFixture,
+		paths:    []string{microbenchmarkPairsFixturePath},
+	},
+	{
+		name:     "go/programs/benchmark-tool",
+		language: "go",
+		inputs:   "the shared paired microbenchmark results fixture",
+		matches:  isMicrobenchmarkPairsFixture,
+		paths:    []string{microbenchmarkPairsFixturePath},
+	},
+	{
+		name:     "csharp/microbenchmark",
+		language: "csharp",
+		inputs:   "the shared paired microbenchmark results fixture",
+		matches:  isMicrobenchmarkPairsFixture,
+		paths:    []string{microbenchmarkPairsFixturePath},
+	},
+	{
+		name:     "csharp/rank-statistics",
+		language: "csharp",
+		inputs:   "the shared paired microbenchmark results fixture",
+		matches:  isMicrobenchmarkPairsFixture,
+		paths:    []string{microbenchmarkPairsFixturePath},
+	},
+	{
+		name:     "fsharp/microbenchmark",
+		language: "fsharp",
+		inputs:   "the shared paired microbenchmark results fixture",
+		matches:  isMicrobenchmarkPairsFixture,
+		paths:    []string{microbenchmarkPairsFixturePath},
+	},
+	{
+		name:     "fsharp/rank-statistics",
+		language: "fsharp",
+		inputs:   "the shared paired microbenchmark results fixture",
+		matches:  isMicrobenchmarkPairsFixture,
+		paths:    []string{microbenchmarkPairsFixturePath},
+	},
+	{
+		name:     "java/microbenchmark",
+		language: "java",
+		inputs:   "the shared paired microbenchmark results fixture",
+		matches:  isMicrobenchmarkPairsFixture,
+		paths:    []string{microbenchmarkPairsFixturePath},
+	},
+	{
+		name:     "java/rank-statistics",
+		language: "java",
+		inputs:   "the shared paired microbenchmark results fixture",
+		matches:  isMicrobenchmarkPairsFixture,
+		paths:    []string{microbenchmarkPairsFixturePath},
+	},
+	{
+		name:     "kotlin/microbenchmark",
+		language: "kotlin",
+		inputs:   "the shared paired microbenchmark results fixture",
+		matches:  isMicrobenchmarkPairsFixture,
+		paths:    []string{microbenchmarkPairsFixturePath},
+	},
+	{
+		name:     "kotlin/rank-statistics",
+		language: "kotlin",
+		inputs:   "the shared paired microbenchmark results fixture",
+		matches:  isMicrobenchmarkPairsFixture,
+		paths:    []string{microbenchmarkPairsFixturePath},
+	},
+	{
+		name:     "c/microbenchmark",
+		language: "c",
+		inputs:   "the shared paired microbenchmark results fixture",
+		matches:  isMicrobenchmarkPairsFixture,
+		paths:    []string{microbenchmarkPairsFixturePath},
+	},
+	{
+		name:     "c/rank-statistics",
+		language: "c",
+		inputs:   "the shared paired microbenchmark results fixture",
+		matches:  isMicrobenchmarkPairsFixture,
+		paths:    []string{microbenchmarkPairsFixturePath},
+	},
+	{
+		name:     "swift/microbenchmark",
+		language: "swift",
+		inputs:   "the shared paired microbenchmark results fixture",
+		matches:  isMicrobenchmarkPairsFixture,
+		paths:    []string{microbenchmarkPairsFixturePath},
+	},
+	{
+		name:     "swift/rank-statistics",
+		language: "swift",
+		inputs:   "the shared paired microbenchmark results fixture",
+		matches:  isMicrobenchmarkPairsFixture,
+		paths:    []string{microbenchmarkPairsFixturePath},
+	},
+	{
+		name:     "cpp/microbenchmark",
+		language: "cpp",
+		inputs:   "the shared paired microbenchmark results fixture",
+		matches:  isMicrobenchmarkPairsFixture,
+		paths:    []string{microbenchmarkPairsFixturePath},
+	},
+	{
+		name:     "cpp/rank-statistics",
+		language: "cpp",
+		inputs:   "the shared paired microbenchmark results fixture",
+		matches:  isMicrobenchmarkPairsFixture,
+		paths:    []string{microbenchmarkPairsFixturePath},
+	},
+	{
+		name:     "ruby/microbenchmark",
+		language: "ruby",
+		inputs:   "the shared paired microbenchmark results fixture",
+		matches:  isMicrobenchmarkPairsFixture,
+		paths:    []string{microbenchmarkPairsFixturePath},
+	},
+	{
+		name:     "ruby/rank_statistics",
+		language: "ruby",
+		inputs:   "the shared paired microbenchmark results fixture",
+		matches:  isMicrobenchmarkPairsFixture,
+		paths:    []string{microbenchmarkPairsFixturePath},
+	},
+	{
+		name:     "rust/microbenchmark",
+		language: "rust",
+		inputs:   "the shared paired microbenchmark results fixture",
+		matches:  isMicrobenchmarkPairsFixture,
+		paths:    []string{microbenchmarkPairsFixturePath},
+	},
+	{
+		name:     "rust/rank-statistics",
+		language: "rust",
+		inputs:   "the shared paired microbenchmark results fixture",
+		matches:  isMicrobenchmarkPairsFixture,
+		paths:    []string{microbenchmarkPairsFixturePath},
+	},
+	{
+		name:     "typescript/microbenchmark",
+		language: "typescript",
+		inputs:   "the shared paired microbenchmark results fixture",
+		matches:  isMicrobenchmarkPairsFixture,
+		paths:    []string{microbenchmarkPairsFixturePath},
+	},
+	{
+		name:     "typescript/rank-statistics",
+		language: "typescript",
+		inputs:   "the shared paired microbenchmark results fixture",
+		matches:  isMicrobenchmarkPairsFixture,
+		paths:    []string{microbenchmarkPairsFixturePath},
+	},
+	{
 		name:     "go/microbenchmark",
 		language: "go",
 		inputs:   "the shared paired microbenchmark results fixture",
@@ -1310,8 +1700,85 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 		paths:    []string{microbenchmarkPairsFixturePath},
 	},
 	{
-		name:     "typescript/rank-statistics",
-		language: "typescript",
+		name:     "dart/microbenchmark",
+		language: "dart",
+		inputs:   "the shared paired microbenchmark results fixture",
+		matches:  isMicrobenchmarkPairsFixture,
+		paths:    []string{microbenchmarkPairsFixturePath},
+	},
+	{
+		name:     "dart/rank-statistics",
+		language: "dart",
+		inputs:   "the shared paired microbenchmark results fixture",
+		matches:  isMicrobenchmarkPairsFixture,
+		paths:    []string{microbenchmarkPairsFixturePath},
+	},
+	{
+		name:     "elixir/microbenchmark",
+		language: "elixir",
+		inputs:   "the shared paired microbenchmark results fixture",
+		matches:  isMicrobenchmarkPairsFixture,
+		paths:    []string{microbenchmarkPairsFixturePath},
+	},
+	{
+		name:     "elixir/rank_statistics",
+		language: "elixir",
+		inputs:   "the shared paired microbenchmark results fixture",
+		matches:  isMicrobenchmarkPairsFixture,
+		paths:    []string{microbenchmarkPairsFixturePath},
+	},
+	{
+		name:     "lua/microbenchmark",
+		language: "lua",
+		inputs:   "the shared paired microbenchmark results fixture",
+		matches:  isMicrobenchmarkPairsFixture,
+		paths:    []string{microbenchmarkPairsFixturePath},
+	},
+	{
+		name:     "lua/rank_statistics",
+		language: "lua",
+		inputs:   "the shared paired microbenchmark results fixture",
+		matches:  isMicrobenchmarkPairsFixture,
+		paths:    []string{microbenchmarkPairsFixturePath},
+	},
+	{
+		name:     "perl/microbenchmark",
+		language: "perl",
+		inputs:   "the shared paired microbenchmark results fixture",
+		matches:  isMicrobenchmarkPairsFixture,
+		paths:    []string{microbenchmarkPairsFixturePath},
+	},
+	{
+		name:     "perl/rank-statistics",
+		language: "perl",
+		inputs:   "the shared paired microbenchmark results fixture",
+		matches:  isMicrobenchmarkPairsFixture,
+		paths:    []string{microbenchmarkPairsFixturePath},
+	},
+	{
+		name:     "haskell/microbenchmark",
+		language: "haskell",
+		inputs:   "the shared paired microbenchmark results fixture",
+		matches:  isMicrobenchmarkPairsFixture,
+		paths:    []string{microbenchmarkPairsFixturePath},
+	},
+	{
+		name:     "haskell/rank-statistics",
+		language: "haskell",
+		inputs:   "the shared paired microbenchmark results fixture",
+		matches:  isMicrobenchmarkPairsFixture,
+		paths:    []string{microbenchmarkPairsFixturePath},
+	},
+	{
+		name:     "ocaml/microbenchmark",
+		language: "ocaml",
+		inputs:   "the shared paired microbenchmark results fixture",
+		matches:  isMicrobenchmarkPairsFixture,
+		paths:    []string{microbenchmarkPairsFixturePath},
+	},
+	{
+		name:     "ocaml/rank-statistics",
+		language: "ocaml",
 		inputs:   "the shared paired microbenchmark results fixture",
 		matches:  isMicrobenchmarkPairsFixture,
 		paths:    []string{microbenchmarkPairsFixturePath},
@@ -1419,6 +1886,7 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 	},
 	vosImplementationRow("vos-sched-fp-bitmap"),
 	vosImplementationRow("vos-pool-any"),
+	vosImplementationRow("vos-pool-bitmap"),
 	vosImplementationRow("vos-sched-any"),
 	vosImplementationRow("vos-sched-rr"),
 	vosImplementationRow("vos-probe-ready"),
@@ -1438,6 +1906,7 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 	warrantEvidenceRow("note-frequency"),
 	warrantEvidenceRow("pcm-audio"),
 	warrantEvidenceRow("sha1"),
+	warrantEvidenceRow("sha256"),
 	warrantEvidenceRow("wasm-leb128"),
 	warrantEvidenceRow("x25519"),
 	warrantEvidenceRow("zeroize"),
@@ -2566,12 +3035,13 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 		paths:    testBootstrapPaths,
 	},
 	{
-		name:     "rust/warrant-grammar",
-		language: "rust",
-		inputs:   "canonical Warrant grammars, syntax corpus, vector fixtures, transport gate and the shared negative-control checker",
-		matches:  isWarrantGrammarInput,
-		paths:    warrantGrammarPaths,
-		globs:    []string{warrantDocumentGlob},
+		name:      "rust/warrant-grammar",
+		language:  "rust",
+		inputs:    "canonical Warrant grammars, v0 reader documents and bound Rust evidence files, syntax corpus, vector fixtures, and the shared negative-control checker",
+		matches:   isWarrantGrammarInput,
+		paths:     warrantGrammarPaths,
+		treePaths: warrantGrammarTreePaths,
+		globs:     warrantGrammarReaderGlobs,
 	},
 	{
 		name:      "rust/ca-assurance-report",
@@ -2694,6 +3164,12 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 // directory paths, and noncanonical spellings must not select these tests.
 func isMicrobenchmarkPairsFixture(changed string) bool {
 	return changed == microbenchmarkPairsFixturePath
+}
+
+// isWasmMicrobenchmarkConsumer matches only the external host script that the
+// WASM package BUILD executes against its emitted artifact.
+func isWasmMicrobenchmarkConsumer(changed string) bool {
+	return changed == wasmMicrobenchmarkConsumerPath
 }
 
 var microbenchmarkExperimentPlanPaths = []string{
@@ -2904,8 +3380,52 @@ func isRustRiscvD05Input(changed string) bool {
 	return changed == goRiscvD05FixtureInputPath
 }
 
+func isBoardVMIREvidenceInput(changed string) bool {
+	for _, path := range boardVMIREvidencePaths {
+		if changed == path {
+			return true
+		}
+	}
+	for _, tree := range boardVMIREvidenceTreePaths {
+		if strings.HasPrefix(changed, tree+"/") {
+			return true
+		}
+	}
+	return false
+}
+
 func isBoardVMProtocolCorpusInput(changed string) bool {
+	if path.Clean(changed) != changed || strings.Contains(changed, `\`) {
+		return false
+	}
+	for _, path := range boardVMProtocolEvidencePaths {
+		if changed == path || slices.Contains(boardVMProtocolEvidenceTreePaths, path) && strings.HasPrefix(changed, path+"/") {
+			return true
+		}
+	}
+	return false
+}
+
+func isBoardVMProtocolVectorsInput(changed string) bool {
 	return changed == boardVMProtocolVectorsPath || changed == boardVMProtocolReferencePath
+}
+
+func isBoardVMBluetoothWriteControlInput(changed string) bool {
+	for _, input := range boardVMBluetoothWriteControlPaths {
+		if changed == input {
+			return true
+		}
+	}
+	for _, input := range boardVMBluetoothOptionalRefusalPaths {
+		if changed == input || strings.HasPrefix(changed, input+"/") {
+			return true
+		}
+	}
+	return false
+}
+
+func isBoardVMResponseExchangeInput(changed string) bool {
+	return changed == boardVMResponseExchangesPath
 }
 
 func isJavaBoardVMProtocolInput(changed string) bool {
@@ -2919,6 +3439,22 @@ func isJavaBoardVMProtocolInput(changed string) bool {
 
 func isBoardVMTypeScriptInputControl(changed string) bool {
 	return changed == boardVMTypeScriptBaseConfigPath || changed == boardVMTypeScriptInputControlsPath || changed == boardVMTypeScriptInputSupervisorPath
+}
+
+// repositoryFileInputsExcludingTrees partitions one registered path list into
+// file inputs and typed recursive trees without inferring kinds from disk.
+func repositoryFileInputsExcludingTrees(paths, trees []string) []string {
+	files := make([]string, 0, len(paths))
+	for _, path := range paths {
+		if !slices.Contains(trees, path) {
+			files = append(files, path)
+		}
+	}
+	return files
+}
+
+func isBoardVMClientResetControlInput(changed string) bool {
+	return changed == boardVMClientResetControlsPath || changed == boardVMClientResetControlsTestPath || changed == boardVMTypeScriptInputSupervisorPath || changed == boardVMClientRustCargoConfigPath
 }
 
 func isRustRiscvDmemReadyInput(changed string) bool {
@@ -2987,7 +3523,17 @@ func isGoRV32IBranchDepthInput(changed string) bool {
 
 // repositoryInputsForPackage returns exact repository-relative files that
 // package tests read and that must participate in the fallback cache key.
+// Absence-sensitive BLE refusal paths are intentionally excluded here because
+// their bytes are added by the root-aware BLE hash dispatcher only when present.
 func repositoryInputsForPackage(packageName string) []string {
+	if packageName == "rust/board-vm-bluetooth" {
+		return append([]string(nil), boardVMBluetoothWriteControlPaths...)
+	}
+	if packageName == "python/warrant-oracle" {
+		// Its bounded CRC checker runs Cargo from a temporary mirror, so it must
+		// pass this repository linker configuration explicitly with --config.
+		return []string{warrantOracleCargoConfig}
+	}
 	if packageName == "java/board-vm-protocol" {
 		return append([]string(nil), javaBoardVMProtocolInputPaths...)
 	}
@@ -3104,16 +3650,23 @@ func repositoryInputsForPackage(packageName string) []string {
 		return inputs
 	}
 	switch packageName {
+	case "rust/warrant-grammar":
+		return append([]string(nil), warrantGrammarBoardVMCompatPaths...)
+	case "rust/board-vm-ir":
+		return append([]string(nil), boardVMIREvidencePaths...)
 	case "rust/board-vm-protocol":
-		return []string{boardVMProtocolVectorsPath, boardVMProtocolReferencePath}
+		return append([]string(nil), boardVMProtocolEvidencePaths...)
 	case "typescript/board-vm-client":
 		return []string{
 			boardVMProtocolVectorsPath,
 			boardVMProtocolReferencePath,
+			boardVMResponseExchangesPath,
 			boardVMTypeScriptBaseConfigPath,
 			boardVMTypeScriptInputControlsPath,
 			boardVMTypeScriptInputSupervisorPath,
 		}
+	case "rust/board-vm-client":
+		return []string{boardVMResponseExchangesPath, boardVMClientResetControlsPath, boardVMClientResetControlsTestPath, boardVMTypeScriptInputSupervisorPath, boardVMClientRustCargoConfigPath}
 	case "rust/tls-limb-arithmetic":
 		return []string{tlsLimbArithmeticCasesPath, tlsLimbArithmeticOraclePath, tlsLimbMultiplyCasesPath, tlsLimbMultiplyOraclePath}
 	case "rust/tls-p256-field":
@@ -3164,7 +3717,22 @@ func repositoryInputsForPackage(packageName string) []string {
 		return []string{dartPbtV1CasesPath}
 	case "dart/fuzz":
 		return []string{dartFuzzV1CasesPath}
-	case "go/microbenchmark", "go/rank-statistics", "python/microbenchmark", "python/rank-statistics", "typescript/rank-statistics":
+	case "wasm/microbenchmark":
+		return []string{wasmMicrobenchmarkConsumerPath}
+	case "go/programs/benchmark-tool", "go/microbenchmark", "go/rank-statistics", "python/microbenchmark", "python/rank-statistics",
+		"cpp/microbenchmark", "cpp/rank-statistics", "ruby/microbenchmark", "ruby/rank_statistics",
+		"rust/twig-guest-microbenchmark", "rust/wasm-guest-microbenchmark", "rust/microbenchmark", "rust/rank-statistics", "typescript/microbenchmark", "typescript/rank-statistics",
+		"c/microbenchmark", "c/rank-statistics", "swift/microbenchmark", "swift/rank-statistics",
+		"csharp/microbenchmark", "csharp/rank-statistics",
+		"fsharp/microbenchmark", "fsharp/rank-statistics",
+		"java/microbenchmark", "java/rank-statistics",
+		"kotlin/microbenchmark", "kotlin/rank-statistics",
+		"dart/microbenchmark", "dart/rank-statistics",
+		"elixir/microbenchmark", "elixir/rank_statistics",
+		"lua/microbenchmark", "lua/rank_statistics",
+		"perl/microbenchmark", "perl/rank-statistics",
+		"haskell/microbenchmark", "haskell/rank-statistics",
+		"ocaml/microbenchmark", "ocaml/rank-statistics":
 		return []string{microbenchmarkPairsFixturePath}
 	case "rust/game-clock":
 		return gameClockInputPaths
@@ -3207,6 +3775,12 @@ func repositoryInputsForPackage(packageName string) []string {
 // trees. The WAT guest's fixture-side build helper compiles these local Rust
 // sources, so edits/additions/deletions must invalidate its package cache.
 func repositoryInputTreesForPackage(packageName string) []string {
+	if packageName == "rust/warrant-grammar" {
+		return append([]string(nil), warrantGrammarTreePaths...)
+	}
+	if packageName == "rust/board-vm-protocol" {
+		return append([]string(nil), boardVMProtocolEvidenceTreePaths...)
+	}
 	if packageName == "wasm/unix-history-simulator" {
 		return append([]string{}, historicalUnixWasmCompilerTrees...)
 	}
@@ -3488,7 +4062,8 @@ func isWarrantDocument(changed string) bool {
 // and slash-delimited prefixes avoid selecting lookalike versions/directories.
 // Validator-test edits select the consumer too: its BUILD runs those tests.
 func isWarrantGrammarInput(changed string) bool {
-	return isWarrantDocument(changed) ||
+	return isWarrantDocument(changed) || isWarrantGrammarReaderPath(changed) ||
+		slices.Contains(warrantGrammarBoardVMCompatPaths, changed) ||
 		strings.HasPrefix(changed, "code/grammars/warrant/") ||
 		strings.HasPrefix(changed, "code/specs/fixtures/warrant-syntax-v1/") ||
 		// ADL-001a: the profile-header and `realizes` diagnostics corpus that
@@ -3509,6 +4084,8 @@ func isWarrantGrammarInput(changed string) bool {
 		changed == "code/specs/fixtures/ct-compare-warrant-v1/corpus.json" ||
 		changed == "code/specs/fixtures/ct-compare-warrant-v1/consumers.json" ||
 		changed == "code/specs/fixtures/ct-compare-warrant-v1/consumers.schema.json" ||
+		changed == "code/specs/fixtures/board-vm-crc16-v1/crc16-singletons.tfv" ||
+		changed == "code/packages/rust/board-vm-protocol/tests/generated/tables/crc16_singletons.tfv" ||
 		changed == "code/specs/VER04-warrant-language.md" ||
 		changed == "code/specs/VER04a-warrant-source-admission.md" ||
 		changed == "code/specs/VER04p-warrant-floats.md"
@@ -3590,15 +4167,23 @@ func isVosPublishInput(changed string) bool {
 }
 
 // isVosToolInput reports whether a changed path is a source of a tool that a VOS
-// implementation's BUILD runs outside Cargo (VOS-D066): a directory of vosToolPaths
-// (the repository-relative path with a trailing slash, never a lookalike) or one of the
-// two vos_* grammars.
+// implementation's BUILD runs outside Cargo (VOS-D066): a file from vosToolPaths,
+// one of the exact vosToolFiles, or one of the two vos_* grammars.
 //
 //	code/programs/rust/vos-link/src/check.rs   → true
 //	code/packages/rust/vos-manifest-x/src/a.rs → false
 func isVosToolInput(changed string) bool {
 	for _, d := range vosToolPaths {
 		if strings.HasPrefix(changed, d+"/") {
+			return true
+		}
+	}
+	return false
+}
+
+func isVosToolFileInput(changed string) bool {
+	for _, file := range vosToolFiles {
+		if changed == file {
 			return true
 		}
 	}
@@ -3613,12 +4198,20 @@ func isVosToolInput(changed string) bool {
 // (VOS02 D-GD3: the document name is exactly the crate name).
 func vosImplementationRow(crate string) repositoryInputConsumer {
 	doc := "code/specs/" + crate + ".warrant"
+	paths := append([]string{doc}, vosToolPaths...)
+	inputs := "its generated document " + doc + " and the VOS tools its BUILD runs outside Cargo (vos-link check-doc, vos-shape-check, the evidence generator, and the capability analyzer)"
+	if vosNegctlImplementationCrates[crate] {
+		paths = append(paths, vosToolFiles...)
+		inputs += " plus the shared warrant_negctl.py sabotage helper"
+	}
 	return repositoryInputConsumer{
 		name:     "rust/" + crate,
 		language: "rust",
-		inputs:   "its generated document " + doc + " and the VOS tools its BUILD runs outside Cargo (vos-link check-doc, vos-shape-check, the evidence generator, the capability analyzer)",
-		matches:  func(changed string) bool { return changed == doc || isVosToolInput(changed) },
-		paths:    append([]string{doc}, vosToolPaths...),
+		inputs:   inputs,
+		matches: func(changed string) bool {
+			return changed == doc || isVosToolInput(changed) || (vosNegctlImplementationCrates[crate] && isVosToolFileInput(changed))
+		},
+		paths: paths,
 	}
 }
 

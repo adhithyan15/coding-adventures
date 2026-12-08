@@ -13,7 +13,8 @@ from __future__ import annotations
 import ast
 from pathlib import Path
 
-import pytest
+from _harness import assert_raises, register_module_tests
+from coding_adventures_test_bootstrap import Suite
 
 from dsp_complex import (
     MAX_SAMPLES,
@@ -26,43 +27,65 @@ from dsp_complex import (
 
 def test_cwe20_nan_and_inf_rejected_in_try_from_real() -> None:
     for bad in [float("nan"), float("inf"), float("-inf")]:
-        with pytest.raises(InvalidInputError, match="non-finite"):
-            ComplexTensor.try_from_real([1.0, bad, 2.0])
+        assert_raises(
+            InvalidInputError,
+            lambda bad=bad: ComplexTensor.try_from_real([1.0, bad, 2.0]),
+            match="non-finite",
+        )
 
 
 def test_cwe20_nan_and_inf_rejected_in_from_real_imag() -> None:
     for bad in [float("nan"), float("inf"), float("-inf")]:
-        with pytest.raises(InvalidInputError, match="non-finite"):
-            ComplexTensor.from_real_imag([1.0, bad], [0.0, 0.0])
-        with pytest.raises(InvalidInputError, match="non-finite"):
-            ComplexTensor.from_real_imag([1.0, 0.0], [bad, 0.0])
+        assert_raises(
+            InvalidInputError,
+            lambda bad=bad: ComplexTensor.from_real_imag([1.0, bad], [0.0, 0.0]),
+            match="non-finite",
+        )
+        assert_raises(
+            InvalidInputError,
+            lambda bad=bad: ComplexTensor.from_real_imag([1.0, 0.0], [bad, 0.0]),
+            match="non-finite",
+        )
 
 
 def test_cwe20_nan_and_inf_rejected_in_from_interleaved() -> None:
     for bad in [float("nan"), float("inf"), float("-inf")]:
-        with pytest.raises(InvalidInputError, match="non-finite"):
-            ComplexTensor.from_interleaved([1.0, 0.0, bad, 0.0])
+        assert_raises(
+            InvalidInputError,
+            lambda bad=bad: ComplexTensor.from_interleaved([1.0, 0.0, bad, 0.0]),
+            match="non-finite",
+        )
 
 
 def test_cwe20_nan_and_inf_rejected_in_from_complex_list() -> None:
     for bad in [float("nan"), float("inf"), float("-inf")]:
-        with pytest.raises(InvalidInputError, match="non-finite"):
-            ComplexTensor.from_complex_list([complex(bad, 0.0)])
-        with pytest.raises(InvalidInputError, match="non-finite"):
-            ComplexTensor.from_complex_list([complex(0.0, bad)])
+        assert_raises(
+            InvalidInputError,
+            lambda bad=bad: ComplexTensor.from_complex_list([complex(bad, 0.0)]),
+            match="non-finite",
+        )
+        assert_raises(
+            InvalidInputError,
+            lambda bad=bad: ComplexTensor.from_complex_list([complex(0.0, bad)]),
+            match="non-finite",
+        )
 
 
 def test_length_mismatch_error() -> None:
-    with pytest.raises(LengthMismatchError) as exc_info:
-        ComplexTensor.from_real_imag([1.0, 2.0], [1.0])
-    assert exc_info.value.real_len == 2
-    assert exc_info.value.imag_len == 1
+    exc = assert_raises(
+        LengthMismatchError,
+        lambda: ComplexTensor.from_real_imag([1.0, 2.0], [1.0]),
+    )
+    assert exc.real_len == 2
+    assert exc.imag_len == 1
 
 
 def test_odd_interleaved_length_error() -> None:
-    with pytest.raises(OddInterleavedLengthError) as exc_info:
-        ComplexTensor.from_interleaved([1.0, 2.0, 3.0])
-    assert exc_info.value.length == 3
+    exc = assert_raises(
+        OddInterleavedLengthError,
+        lambda: ComplexTensor.from_interleaved([1.0, 2.0, 3.0]),
+    )
+    assert exc.length == 3
 
 
 def test_cwe400_max_samples_bound() -> None:
@@ -75,18 +98,30 @@ def test_cwe400_max_samples_bound() -> None:
             return self._size
 
     fake = FakeHugeSequence(MAX_SAMPLES + 1)
-    with pytest.raises(InvalidInputError, match="exceeds MAX_SAMPLES"):
-        ComplexTensor.try_from_real(fake)
+    assert_raises(
+        InvalidInputError,
+        lambda: ComplexTensor.try_from_real(fake),
+        match="exceeds MAX_SAMPLES",
+    )
 
-    with pytest.raises(InvalidInputError, match="exceeds MAX_SAMPLES"):
-        ComplexTensor.from_real_imag(fake, fake)
+    assert_raises(
+        InvalidInputError,
+        lambda: ComplexTensor.from_real_imag(fake, fake),
+        match="exceeds MAX_SAMPLES",
+    )
 
     fake_interleaved = FakeHugeSequence(2 * (MAX_SAMPLES + 1))
-    with pytest.raises(InvalidInputError, match="exceeds MAX_SAMPLES"):
-        ComplexTensor.from_interleaved(fake_interleaved)
+    assert_raises(
+        InvalidInputError,
+        lambda: ComplexTensor.from_interleaved(fake_interleaved),
+        match="exceeds MAX_SAMPLES",
+    )
 
-    with pytest.raises(InvalidInputError, match="exceeds MAX_SAMPLES"):
-        ComplexTensor.from_complex_list(fake)
+    assert_raises(
+        InvalidInputError,
+        lambda: ComplexTensor.from_complex_list(fake),
+        match="exceeds MAX_SAMPLES",
+    )
 
 
 def test_cwe1333_zero_regex_imports() -> None:
@@ -99,3 +134,8 @@ def test_cwe1333_zero_regex_imports() -> None:
                     assert alias.name != "re", f"re imported in {py_file}"
             elif isinstance(node, ast.ImportFrom):
                 assert node.module != "re", f"re imported in {py_file}"
+
+
+def register_tests(suite: Suite, prefix: str = "hostile_inputs") -> None:
+    """Register all hostile input tests on ``suite``."""
+    register_module_tests(suite, prefix, globals())

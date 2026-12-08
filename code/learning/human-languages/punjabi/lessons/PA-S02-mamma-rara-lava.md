@@ -7,6 +7,9 @@ delivery: script
 chapter: 2
 type: writing
 headword: "ਮ · ਰ · ੇ"
+script_units: [ਮ, ਰ, ੇ]
+script_unit_atoms: [PA-SCRIPT-RECOG-MA-01, PA-SCRIPT-RECOG-RA-01, PA-SCRIPT-RECOG-LAVA-01]
+script_instruction_stage: recognition
 romanization: "ma · ra · -e"
 gloss: "three pieces of Gurmukhi, met inside a word you already say"
 prerequisites: [PA-C01-practice, PA-C01-dhanvaad, PA-C01-shukriya]

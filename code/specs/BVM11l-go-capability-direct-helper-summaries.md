@@ -1,6 +1,6 @@
 # BVM11l: Go capability analysis direct helper summaries
 
-**Status: A1 is implemented in the reviewed local draft successor; the frozen analyzer in PR #20918 remains unchanged. Publication is blocked pending PR #20918's merge to `main` and required CI gates, including native Windows execution. This specification does not qualify the Go SDK or imply a scanner PASS.**
+**Status: A1 is implemented in PR #20942, based on PR #20918, which is merged to `main`. No terminal current-head CI qualification has been observed for #20942; required checks remain pending. Parent PR #20918 Windows job 146029892308 reported the analyzer built; that result applies to the parent source, not this refreshed #20942 candidate. This specification does not qualify the Go SDK or imply a scanner PASS.**
 
 ## 1. Purpose and boundary
 

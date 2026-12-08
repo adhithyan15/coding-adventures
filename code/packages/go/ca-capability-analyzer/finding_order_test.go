@@ -48,13 +48,13 @@ func TestAnalyzeSourceScopeOrdersDistinctSameLineEventsAcrossCodes(t *testing.T)
 	if !strings.Contains(result.Violations[0].Message, `os.ReadFile call`) || !strings.Contains(result.Violations[1].Message, `os.ReadFile call`) {
 		t.Fatalf("same-line calls were not both retained in source order: %+v", result.Violations)
 	}
-	if result.Detected[0].sourceOffset >= result.Detected[1].sourceOffset {
+	if result.Detected[0].source.offset >= result.Detected[1].source.offset {
 		t.Fatalf("physical offsets are not strictly ordered: %+v", result.Detected)
 	}
 }
 
 func TestRunPrintsCanonicalPathAndViolationOrder(t *testing.T) {
-	dir := t.TempDir()
+	dir := physicalTestDir(t)
 	ensureTestModule(t, dir, "go/test-pkg")
 	writeManifestInDir(t, dir, `{"version":1,"package":"go/test-pkg","capabilities":[],"justification":"ordering fixture"}`)
 	// Create in reverse path order to make directory/map iteration observable.
@@ -84,8 +84,8 @@ func TestRunPrintsCanonicalPathAndViolationOrder(t *testing.T) {
 	}
 	for i, want := range wantProduction {
 		got := api.Production.Detected[i]
-		if got.File != want.file || got.Line != want.line || got.sourceOffset != want.offset {
-			t.Fatalf("API production detection[%d]=(%s,%d,%d), want (%s,%d,%d)", i, got.File, got.Line, got.sourceOffset, want.file, want.line, want.offset)
+		if got.File != want.file || got.Line != want.line || got.source.offset != want.offset {
+			t.Fatalf("API production detection[%d]=(%s,%d,%d), want (%s,%d,%d)", i, got.File, got.Line, got.source.offset, want.file, want.line, want.offset)
 		}
 	}
 	if len(api.Tests.Detected) != 2 || api.Tests.Detected[0].File != "m_test.go" || api.Tests.Detected[1].File != "m_test.go" {

@@ -346,8 +346,10 @@ language-neutral process-free oracle.
 The primary change detection mode uses git:
 
 ```
-git diff --name-only <base>...HEAD
+git diff --no-renames --name-only -z <base>...HEAD --
 ```
+
+Every implementation MUST read paths as raw, NUL-delimited records (`-z`). Without it Git C-quotes any path holding non-ASCII bytes, `"`, `\` or a control character, the quoted text matches no package prefix, and the owning package is silently not selected. Paths are never trimmed or split on newlines. Rename detection MUST be off (`--no-renames`), so a rename lists both its old and its new path. A tool that needs each path's status uses `--name-status` in place of `--name-only`. The revisions MUST be closed with `--`, so that a committed file named like a revision cannot make Git refuse to answer.
 
 This produces the list of files that changed relative to the base branch (typically `origin/main`). Changed files are mapped to packages by path prefix matching. The dependency graph is then used to find all affected packages — both directly changed packages and their transitive dependents. A package whose only changes are additions or edits of package-local metadata (its root changelog, capability manifest or assurance evidence; see below) is rebuilt without its dependents.
 
@@ -403,6 +405,19 @@ hop so they trigger nothing. Keeping the relation out of the graph is also
 what keeps the graph acyclic: Cargo allows A to dev-depend on B while B
 depends on A (the repository has such pairs), and as a graph edge that cycle
 would fail every package's build.
+
+For the full resolver, after the existing Mosaic-name collision check, strict
+admission of selected Rust/WASM package trigger manifests happens before
+normal graph expansion, language package-name probing, or traversal of other
+trigger paths. The resolver captures each manifest once with the strict
+reader's regular-file, opened-file identity, and size checks; package identity,
+ordinary link edges, and test-trigger rows are derived from those same bytes.
+A refused trigger manifest therefore cannot cause an earlier unguarded Cargo
+name read. Selected roots are admitted in caller order, with no map iteration
+choosing which refusal is returned. This order does not turn dev-dependencies
+into build-graph edges or cause a closure-only dependency to follow its own
+test triggers. The detailed snapshot, role, and error-order contract is in
+`build-tool-conformance.md`.
 
 Entries resolve **by path, not by name**: only entries with a `path` field
 count. `filepath.Join(manifest directory, path)` has every symlink resolved
@@ -517,6 +532,16 @@ outside it:
   continuing past 256 lines or 64 KiB. The file is opened once, and the open
   handle must be the very regular file the size check saw (`os.SameFile`),
   so a symlink swapped in between is refused rather than followed.
+
+The regression test for these limits constructs its manifest before starting
+the parser timer. Its strict one-second budget measures refusal of the
+oversized continued entry, not temporary-directory creation or writing the
+1 MiB fixture. Repository-backed resolver tests may reuse a discovered package
+and graph snapshot only within the same checked-out repository root. The
+cached snapshot is immutable: tests that vary platform-selected BUILD content
+or otherwise mutate packages must work on deep copies, and discovery or
+resolution errors must still fail the test. Hand-built temporary repository
+fixtures remain isolated per test.
 
 A leading UTF-8 byte-order mark is stripped, as TOML allows.
 

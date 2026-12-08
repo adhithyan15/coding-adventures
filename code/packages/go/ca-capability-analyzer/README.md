@@ -70,6 +70,13 @@ lexer.go:42: [CAP001] undeclared capability: fs:read:* (os.ReadFile call) — ad
 main.go:7: [CAP002] banned construct: import "C" (CGo)
 ```
 
+Findings within each scope are ordered by normalized source path, physical byte
+offset, source namespace, alias rank among equivalent namespace/path keys, and
+semantic fields. Relative sources precede absolute sources when normalized
+path and offset match. These internal identity fields do not change displayed
+file names or line numbers. Distinct source events on the same displayed line
+remain separate.
+
 ## Capability Detection Rules
 
 ### Import-level rules
@@ -129,9 +136,9 @@ its regular `go.mod`.
 result. The CLI has no partial-scope mode: both scopes must pass. `--verbose`
 prints authorized detections from both scopes.
 
-### Bounded private helper summaries (A1 draft)
+### Bounded private helper summaries (A1)
 
-The A1 draft can carry a proven network acquisition through eligible direct
+The analyzer can carry a proven network acquisition through eligible direct
 calls to private package-level helpers. A helper is eligible only when it is
 source-present, non-generic, non-variadic, type-correct in its scope, and called
 through a direct identifier that resolves to that exact Go object. The analyzer
@@ -158,13 +165,16 @@ entries, 512 direct callsites, 4,096 tracked object uses, 32 slots per body,
 scratch caps allow 65,536 origin-state slot/token pairs and 65,536 result-use
 index entries per source scope. Exceeding any limit disables affected A1
 precision and reports a deterministic nonpassing diagnostic while retaining
-recognized acquisitions and coarse findings. Production and test budgets and
-verdicts remain separate.
+recognized acquisitions and coarse findings. The five additive limits (bodies,
+caller inventory, direct callsites, tracked uses, and transfer work) aggregate
+across checker contexts owned by the same source scope. Production and tests
+remain separate owners; tracked slots stay per body and forwarding hops per
+token path.
 
-A1 also orders reported events deterministically: production before tests,
-then normalized relative source path, physical byte offset, and semantic/token
-tie keys. `//line` directives do not change physical ordering. Distinct uses
-on one line remain distinct events even when their rendered lines are equal.
+Findings retain the deterministic order described above, with helper-origin and
+token fields used as semantic tie keys. `//line` directives do not change
+physical ordering. Distinct uses on one line remain separate events even when
+their rendered lines are equal.
 
 ### Special patterns
 
@@ -297,16 +307,7 @@ provenance.
 
 ## Current qualification status
 
-The A1 analyzer change is a reviewed local draft successor based on PR #20918;
-the frozen #20918 analyzer remains unchanged. Publication is blocked until
-that parent is merged to `main` and the required CI gates pass, including
-native Windows execution. The measured statement
-coverage for the current four-package qualification is 84.9% overall (83.0% for
-the analyzer), below the repository's 95% library target. No coverage threshold
-or SDK scanner PASS is claimed. The Board VM SDK's exported owner handoff,
-fields, readers, callbacks, accepted-connection transfers, and helper-mediated
-adapters require separately reviewed A2/B work and a fresh exact-source
-all-scope scan before any SDK adoption claim.
+The A1 change is the open #20942 successor based on analyzer #20918, which is merged to `main`. No terminal current-head CI qualification has been observed for #20942; its required checks remain pending. Parent PR #20918 Windows job 146029892308 reported the analyzer built; that result applies to the parent source, not this refreshed #20942 candidate. An earlier four-package run on source/tests `132bb67e` measured 84.9% statement coverage overall (83.0% for the analyzer), below the repository's 95% library target; that measurement does not qualify this refreshed current-main candidate. No coverage threshold, SDK adoption, runtime jail, release tier, formal proof, or scanner PASS is claimed. The Board VM SDK's exported owner handoff, fields, readers, callbacks, accepted-connection transfers, and helper-mediated adapters require separately reviewed A2/B work and a fresh exact-source all-scope scan before any SDK adoption claim.
 
 ## Dependencies
 

@@ -23,6 +23,7 @@ use std::path::{Component, Path, PathBuf};
 /// A JSON value restricted to what manifests need.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Json {
+    Null,
     Bool(bool),
     Num(u64),
     Str(String),
@@ -51,6 +52,7 @@ impl Json {
 
     fn write(&self, out: &mut String, depth: usize) {
         match self {
+            Json::Null => out.push_str("null"),
             Json::Bool(b) => out.push_str(if *b { "true" } else { "false" }),
             Json::Num(n) => out.push_str(&n.to_string()),
             Json::Str(s) => quote(s, out),
@@ -621,11 +623,12 @@ mod tests {
             ("a", Json::str("x\"y\n\u{1}")),
             ("c", Json::Arr(vec![Json::Bool(true), Json::Arr(vec![])])),
             ("d", Json::Obj(BTreeMap::new())),
+            ("z", Json::Null),
         ]);
         let text = doc.render();
         assert_eq!(
             text,
-            "{\n  \"a\": \"x\\\"y\\n\\u0001\",\n  \"b\": 2,\n  \"c\": [\n    true,\n    []\n  ],\n  \"d\": {}\n}\n"
+            "{\n  \"a\": \"x\\\"y\\n\\u0001\",\n  \"b\": 2,\n  \"c\": [\n    true,\n    []\n  ],\n  \"d\": {},\n  \"z\": null\n}\n"
         );
         assert_eq!(text, doc.render());
     }
@@ -652,6 +655,50 @@ mod tests {
             std::fs::read_to_string(&path).unwrap(),
             "{\n  \"k\": 1\n}\n"
         );
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn exhausted_temp_names_return_error_without_replacing_the_old_manifest() {
+        // Claim an exclusive directory before writing anything. Never clear a
+        // predictable path: another process may already own it.
+        let temp_root = trusted_temp_dir();
+        let mut owned_dir = None;
+        for suffix in 0..128u32 {
+            let candidate = temp_root.join(format!(
+                "tb-manifest-collisions-{}-{suffix}",
+                std::process::id()
+            ));
+            match std::fs::create_dir(&candidate) {
+                Ok(()) => {
+                    owned_dir = Some(candidate);
+                    break;
+                }
+                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
+                Err(error) => panic!("cannot create owned manifest test directory: {error}"),
+            }
+        }
+        let dir = owned_dir.expect("all bounded manifest test directory names were occupied");
+        let path = dir.join("collision-target.json");
+        let old_bytes = b"previous complete manifest\n";
+        std::fs::write(&path, old_bytes).unwrap();
+        let process_id = std::process::id();
+        let blockers: Vec<_> = (0..16u32)
+            .map(|attempt| dir.join(format!(".collision-target.json.{process_id}.{attempt}.tmp")))
+            .collect();
+        for (attempt, blocker) in blockers.iter().enumerate() {
+            std::fs::write(blocker, format!("occupied {attempt}")).unwrap();
+        }
+
+        let error = write(&path, &Json::obj([("k", Json::Num(2))])).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::AlreadyExists);
+        assert_eq!(std::fs::read(&path).unwrap(), old_bytes);
+        for (attempt, blocker) in blockers.iter().enumerate() {
+            assert_eq!(
+                std::fs::read(blocker).unwrap(),
+                format!("occupied {attempt}").as_bytes()
+            );
+        }
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

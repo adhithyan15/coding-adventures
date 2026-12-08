@@ -101,23 +101,73 @@ func TestRngCorpusSelectsEveryFixedLane(t *testing.T) {
 	}
 }
 
-func TestMicrobenchmarkPairsFixtureSelectsFiveConsumers(t *testing.T) {
+func TestMicrobenchmarkPairsFixtureSelectsThirtyNineConsumers(t *testing.T) {
 	packages := []discovery.Package{
+		{Name: "rust/twig-guest-microbenchmark", Language: "rust"},
+		{Name: "rust/wasm-guest-microbenchmark", Language: "rust"},
+		{Name: "go/programs/benchmark-tool", Language: "go"},
+		{Name: "dart/microbenchmark", Language: "dart"},
+		{Name: "dart/rank-statistics", Language: "dart"},
+		{Name: "elixir/microbenchmark", Language: "elixir"},
+		{Name: "elixir/rank_statistics", Language: "elixir"},
+		{Name: "lua/microbenchmark", Language: "lua"},
+		{Name: "lua/rank_statistics", Language: "lua"},
+		{Name: "perl/microbenchmark", Language: "perl"},
+		{Name: "perl/rank-statistics", Language: "perl"},
+		{Name: "haskell/microbenchmark", Language: "haskell"},
+		{Name: "haskell/rank-statistics", Language: "haskell"},
+		{Name: "ocaml/microbenchmark", Language: "ocaml"},
+		{Name: "ocaml/rank-statistics", Language: "ocaml"},
+		{Name: "csharp/microbenchmark", Language: "csharp"},
+		{Name: "csharp/rank-statistics", Language: "csharp"},
+		{Name: "fsharp/microbenchmark", Language: "fsharp"},
+		{Name: "fsharp/rank-statistics", Language: "fsharp"},
+		{Name: "java/microbenchmark", Language: "java"},
+		{Name: "java/rank-statistics", Language: "java"},
+		{Name: "kotlin/microbenchmark", Language: "kotlin"},
+		{Name: "kotlin/rank-statistics", Language: "kotlin"},
+		{Name: "c/microbenchmark", Language: "c"},
+		{Name: "c/rank-statistics", Language: "c"},
+		{Name: "swift/microbenchmark", Language: "swift"},
+		{Name: "swift/rank-statistics", Language: "swift"},
+		{Name: "cpp/microbenchmark", Language: "cpp"},
+		{Name: "cpp/rank-statistics", Language: "cpp"},
+		{Name: "ruby/microbenchmark", Language: "ruby"},
+		{Name: "ruby/rank_statistics", Language: "ruby"},
+		{Name: "rust/microbenchmark", Language: "rust"},
+		{Name: "rust/rank-statistics", Language: "rust"},
+		{Name: "typescript/microbenchmark", Language: "typescript"},
+		{Name: "typescript/rank-statistics", Language: "typescript"},
 		{Name: "go/microbenchmark", Language: "go"},
 		{Name: "go/rank-statistics", Language: "go"},
 		{Name: "python/microbenchmark", Language: "python"},
 		{Name: "python/rank-statistics", Language: "python"},
-		{Name: "typescript/rank-statistics", Language: "typescript"},
 	}
 	fixture := []string{microbenchmarkPairsFixturePath}
-	want := map[string]bool{"go/microbenchmark": true, "go/rank-statistics": true, "python/microbenchmark": true, "python/rank-statistics": true, "typescript/rank-statistics": true}
+	want := map[string]bool{"rust/twig-guest-microbenchmark": true, "rust/wasm-guest-microbenchmark": true, "go/programs/benchmark-tool": true, "csharp/microbenchmark": true, "csharp/rank-statistics": true, "fsharp/microbenchmark": true, "fsharp/rank-statistics": true, "java/microbenchmark": true, "java/rank-statistics": true, "kotlin/microbenchmark": true, "kotlin/rank-statistics": true, "c/microbenchmark": true, "c/rank-statistics": true, "swift/microbenchmark": true, "swift/rank-statistics": true, "cpp/microbenchmark": true, "cpp/rank-statistics": true, "ruby/microbenchmark": true, "ruby/rank_statistics": true, "rust/microbenchmark": true, "rust/rank-statistics": true, "typescript/microbenchmark": true, "typescript/rank-statistics": true, "go/microbenchmark": true, "go/rank-statistics": true, "python/microbenchmark": true, "python/rank-statistics": true, "dart/microbenchmark": true, "dart/rank-statistics": true, "elixir/microbenchmark": true, "elixir/rank_statistics": true, "lua/microbenchmark": true, "lua/rank_statistics": true, "perl/microbenchmark": true, "perl/rank-statistics": true, "haskell/microbenchmark": true, "haskell/rank-statistics": true, "ocaml/microbenchmark": true, "ocaml/rank-statistics": true}
 	if got, err := repositoryInputConsumersForChange(fixture, packages, "all"); err != nil || !reflect.DeepEqual(got, want) {
 		t.Fatalf("all-language fixture selection got %v, err %v; want %v", got, err, want)
 	}
 	for language, expected := range map[string]map[string]bool{
-		"go":         {"go/microbenchmark": true, "go/rank-statistics": true},
+		"csharp":     {"csharp/microbenchmark": true, "csharp/rank-statistics": true},
+		"fsharp":     {"fsharp/microbenchmark": true, "fsharp/rank-statistics": true},
+		"java":       {"java/microbenchmark": true, "java/rank-statistics": true},
+		"kotlin":     {"kotlin/microbenchmark": true, "kotlin/rank-statistics": true},
+		"c":          {"c/microbenchmark": true, "c/rank-statistics": true},
+		"swift":      {"swift/microbenchmark": true, "swift/rank-statistics": true},
+		"cpp":        {"cpp/microbenchmark": true, "cpp/rank-statistics": true},
+		"ruby":       {"ruby/microbenchmark": true, "ruby/rank_statistics": true},
+		"rust":       {"rust/twig-guest-microbenchmark": true, "rust/wasm-guest-microbenchmark": true, "rust/microbenchmark": true, "rust/rank-statistics": true},
+		"typescript": {"typescript/microbenchmark": true, "typescript/rank-statistics": true},
+		"haskell":    {"haskell/microbenchmark": true, "haskell/rank-statistics": true},
+		"wasm":       {},
+		"dart":       {"dart/microbenchmark": true, "dart/rank-statistics": true},
+		"elixir":     {"elixir/microbenchmark": true, "elixir/rank_statistics": true},
+		"lua":        {"lua/microbenchmark": true, "lua/rank_statistics": true},
+		"perl":       {"perl/microbenchmark": true, "perl/rank-statistics": true},
+		"ocaml":      {"ocaml/microbenchmark": true, "ocaml/rank-statistics": true},
+		"go":         {"go/programs/benchmark-tool": true, "go/microbenchmark": true, "go/rank-statistics": true},
 		"python":     {"python/microbenchmark": true, "python/rank-statistics": true},
-		"typescript": {"typescript/rank-statistics": true},
 	} {
 		if got, err := repositoryInputConsumersForChange(fixture, packages, language); err != nil || !reflect.DeepEqual(got, expected) {
 			t.Errorf("%s fixture selection got %v, err %v; want %v", language, got, err, expected)
@@ -134,24 +184,32 @@ func TestMicrobenchmarkPairsFixtureSelectsFiveConsumers(t *testing.T) {
 			t.Errorf("isMicrobenchmarkPairsFixture(%q) = %v, want %v", path, got, matches)
 		}
 	}
-	if got, err := repositoryInputConsumersForChange([]string{microbenchmarkPairsFixturePath}, packages[:3], "all"); err == nil || len(got) != 0 {
-		t.Fatalf("missing consumer must fail closed with no partial selection: got %v, err %v", got, err)
+	// Every absent consumer must fail closed, including ports appended later.
+	for index, missing := range packages {
+		incomplete := append([]discovery.Package{}, packages[:index]...)
+		incomplete = append(incomplete, packages[index+1:]...)
+		if got, err := repositoryInputConsumersForChange(fixture, incomplete, "all"); err == nil || len(got) != 0 {
+			t.Errorf("missing %s must fail closed: got %v, err %v", missing.Name, got, err)
+		}
 	}
 }
 
 func TestGameClockInputsSelectRustConsumerAndGlobalWarrantChecker(t *testing.T) {
 	packages := []discovery.Package{
+		{Name: "rust/board-vm-client", Language: "rust"},
 		{Name: "rust/game-clock", Language: "rust"},
 		{Name: "rust/fixed-point", Language: "rust"},
 		{Name: "rust/ca-assurance-report", Language: "rust"},
 		{Name: "rust/warrant-ir", Language: "rust"},
 		{Name: "typescript/game-clock", Language: "typescript"},
 		{Name: "rust/warrant-grammar", Language: "rust"},
+		{Name: "rust/board-vm-ir", Language: "rust"},
 		{Name: "rust/wasm-leb128", Language: "rust"},
 		// wasm-leb128 is a warrantAdopters row since its adopter PR (CV2 S10), so a change to its spec
 		// selects the generator too, and a consumer missing from discovery is a hard error
 		{Name: "rust/warrant-corpus-gen", Language: "rust"},
 		{Name: "python/warrant-oracle", Language: "python"},
+		{Name: "rust/board-vm-bluetooth", Language: "rust"},
 		{Name: "go/warrant-corpus", Language: "go"},
 		{Name: "go/build-tool", Language: "go"},
 	}
@@ -230,11 +288,15 @@ func TestGameClockInputsSelectRustConsumerAndGlobalWarrantChecker(t *testing.T) 
 
 func TestGameInputFrameV1SelectsRustAndTypeScriptConsumers(t *testing.T) {
 	packages := []discovery.Package{
+		{Name: "rust/board-vm-client", Language: "rust"},
 		{Name: "rust/game-input-frame", Language: "rust"},
 		{Name: "rust/game-clock", Language: "rust"},
 		{Name: "rust/fixed-point", Language: "rust"},
 		{Name: "rust/ca-assurance-report", Language: "rust"},
 		{Name: "rust/warrant-ir", Language: "rust"},
+		{Name: "rust/board-vm-bluetooth", Language: "rust"},
+		{Name: "rust/board-vm-ir", Language: "rust"},
+		{Name: "python/warrant-oracle", Language: "python"},
 		{Name: "typescript/game-input-frame", Language: "typescript"},
 		{Name: "typescript/board-vm-client", Language: "typescript"},
 	}
@@ -3711,20 +3773,30 @@ func TestRepositoryInputConsumersPlan(t *testing.T) {
 
 func TestFixedPointInputConsumersSelectExactRustReaders(t *testing.T) {
 	packages := []discovery.Package{
+		{Name: "rust/board-vm-client", Language: "rust"},
 		{Name: "rust/fixed-point", Language: "rust"},
+		{Name: "rust/board-vm-bluetooth", Language: "rust"},
 		{Name: "rust/game-clock", Language: "rust"},
 		{Name: "rust/ca-assurance-report", Language: "rust"},
 		{Name: "rust/warrant-ir", Language: "rust"},
 		{Name: "rust/warrant-grammar", Language: "rust"},
+		{Name: "rust/board-vm-ir", Language: "rust"},
 	}
 	for _, input := range fixedPointInputPaths {
 		selected, err := repositoryInputConsumersForChange([]string{input}, packages, "rust")
 		want := map[string]bool{"rust/fixed-point": true}
 		switch input {
 		case ".cargo/config.toml", "code/packages/rust/.cargo/config.toml", "code/packages/rust/Cargo.toml", "code/packages/rust/Cargo.lock":
+			want["rust/board-vm-bluetooth"] = true
 			want["rust/game-clock"] = true
 			want["rust/ca-assurance-report"] = true
 			want["rust/warrant-ir"] = true
+			if input == "code/packages/rust/Cargo.lock" {
+				want["rust/board-vm-ir"] = true
+			}
+			if input == "code/packages/rust/.cargo/config.toml" {
+				want["rust/board-vm-client"] = true
+			}
 		case "code/specs/fixed-point.warrant":
 			want["rust/ca-assurance-report"] = true
 			want["rust/warrant-ir"] = true
@@ -3757,7 +3829,7 @@ func TestFixedPointInputConsumersSelectExactRustReaders(t *testing.T) {
 	}{
 		{"code/packages/rust/fixed-point/src/lib.rs", map[string]bool{"rust/ca-assurance-report": true, "rust/warrant-ir": true}},
 		{"code/packages/rust/fixed-point/evidence/proof-manifest.json", map[string]bool{"rust/ca-assurance-report": true}},
-		{"code/packages/rust/fixed-point/evidence.bindings", map[string]bool{"rust/ca-assurance-report": true, "rust/warrant-ir": true}},
+		{"code/packages/rust/fixed-point/evidence.bindings", map[string]bool{"rust/ca-assurance-report": true, "rust/warrant-grammar": true, "rust/warrant-ir": true}},
 		{"code/packages/rust/fixed-point/Cargo.toml", map[string]bool{"rust/ca-assurance-report": true, "rust/warrant-ir": true}},
 	} {
 		selected, err := repositoryInputConsumersForChange([]string{tc.input}, packages, "rust")
@@ -3780,6 +3852,7 @@ func TestFixedPointBindingsSelectGoVerifierForAllLanguages(t *testing.T) {
 		{Name: "rust/fixed-point", Language: "rust"},
 		{Name: "rust/ca-assurance-report", Language: "rust"},
 		{Name: "rust/warrant-ir", Language: "rust"},
+		{Name: "rust/warrant-grammar", Language: "rust"},
 		{Name: "go/programs/build-tool", Language: "go"},
 	}
 	got, err := repositoryInputConsumersForChange(
@@ -3787,6 +3860,7 @@ func TestFixedPointBindingsSelectGoVerifierForAllLanguages(t *testing.T) {
 	)
 	want := map[string]bool{
 		"rust/ca-assurance-report": true,
+		"rust/warrant-grammar":     true,
 		"rust/warrant-ir":          true,
 		"go/programs/build-tool":   true,
 	}
@@ -3798,6 +3872,7 @@ func TestFixedPointBindingsSelectGoVerifierForAllLanguages(t *testing.T) {
 	)
 	wantRust := map[string]bool{
 		"rust/ca-assurance-report": true,
+		"rust/warrant-grammar":     true,
 		"rust/warrant-ir":          true,
 	}
 	if err != nil || !reflect.DeepEqual(gotRust, wantRust) {

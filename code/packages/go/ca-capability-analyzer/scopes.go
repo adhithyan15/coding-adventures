@@ -61,23 +61,26 @@ func (r *ScopedAnalysisResult) Passed() bool {
 }
 
 type sourceScope struct {
-	name                       string
-	files                      map[string]*ast.File
-	paths                      map[string]string
-	snapshots                  map[string][]byte
-	manifestData               []byte
-	manifestPresent            bool
-	manifestErr                error
-	fset                       *token.FileSet
-	parseErrs                  []string
-	module                     string
-	analysisErrors             []string
-	typedContexts              []netTypedContext
-	extraDetections            []DetectedCapability
-	helperUseInventory         []helperUseInventoryRecord
-	helperUseInventoryReady    bool
-	helperUseInventoryComplete bool
-	helperTestSourceIncomplete bool
+	name                             string
+	files                            map[string]*ast.File
+	paths                            map[string]string
+	snapshots                        map[string][]byte
+	manifestData                     []byte
+	manifestPresent                  bool
+	manifestErr                      error
+	fset                             *token.FileSet
+	parseErrs                        []string
+	module                           string
+	analysisErrors                   []string
+	typedContexts                    []netTypedContext
+	extraDetections                  []DetectedCapability
+	helperUseInventory               []helperUseInventoryRecord
+	helperUseInventoryReady          bool
+	helperUseInventoryComplete       bool
+	helperTestSourceIncomplete       bool
+	helperProductionSourceIncomplete bool
+	helperOwnerLedger                *helperOwnerLedger
+	helperCheckerContext             string
 }
 
 func AnalyzeScopes(dir string) (*ScopedAnalysisResult, error) {
@@ -151,11 +154,19 @@ func analyzeScopes(dir string, bundle *typeExportBundle) (*ScopedAnalysisResult,
 		}
 	}
 	prod.typedContexts, tests.typedContexts = typedContexts, typedContexts
+	ownerLimits := defaultHelperOwnerLimits()
+	prod.helperOwnerLedger = newHelperOwnerLedger("production", ownerLimits)
+	tests.helperOwnerLedger = newHelperOwnerLedger("tests", ownerLimits)
 	if bundle != nil && len(typedContexts) != 0 {
 		findings, errors := crossScopeHelperUses(prod, tests, typedContexts)
 		tests.extraDetections = append(tests.extraDetections, findings...)
-		prod.analysisErrors = append(prod.analysisErrors, errors...)
-		tests.analysisErrors = append(tests.analysisErrors, errors...)
+		for _, message := range errors {
+			prod.analysisErrors = append(prod.analysisErrors, message)
+			// crossScopeHelperUses returns only shared intake/metadata errors.
+			// Structured owner-budget refusals stay on the production ledger and
+			// are routed by the production coordinator below.
+			tests.analysisErrors = append(tests.analysisErrors, message)
+		}
 	}
 	result.Production = analyzeSourceScope(absDir, identity, "production", prod, bundle, prodInfo, prodTypeErrors, packageHasNetImports)
 	result.Tests = analyzeSourceScope(absDir, identity, "tests", tests, bundle, testInfo, testTypeErrors, packageHasNetImports)
@@ -354,6 +365,9 @@ func recordSourceParseError(scope *sourceScope, name, message string) {
 	if scope.name == "tests" && strings.HasSuffix(name, "_test.go") {
 		scope.helperTestSourceIncomplete = true
 	}
+	if scope.name == "production" && strings.HasSuffix(name, ".go") && !strings.HasSuffix(name, "_test.go") {
+		scope.helperProductionSourceIncomplete = true
+	}
 }
 
 func validatePackageSelfImports(module, productionName string, production, tests *sourceScope) {
@@ -374,7 +388,18 @@ func validatePackageSelfImports(module, productionName string, production, tests
 }
 
 func analyzeSourceScope(dir, identity, scopeName string, scope *sourceScope, bundle *typeExportBundle, typeInfo map[string]*types.Info, typeErrors []string, packageHasNetImports bool) AnalysisResult {
+	limits := helperAnalysisLimits{originStateEntries: maxHelperOriginStateEntries, resultOccurrences: maxHelperResultOccurrences}
+	return analyzeSourceScopeWithLimits(dir, identity, scopeName, scope, bundle, typeInfo, typeErrors, packageHasNetImports, limits)
+}
+
+func analyzeSourceScopeWithLimits(dir, identity, scopeName string, scope *sourceScope, bundle *typeExportBundle, typeInfo map[string]*types.Info, typeErrors []string, packageHasNetImports bool, limits helperAnalysisLimits) AnalysisResult {
+	result, _ := analyzeSourceScopeWithBudgetDetails(dir, identity, scopeName, scope, bundle, typeInfo, typeErrors, packageHasNetImports, limits)
+	return result
+}
+
+func analyzeSourceScopeWithBudgetDetails(dir, identity, scopeName string, scope *sourceScope, bundle *typeExportBundle, typeInfo map[string]*types.Info, typeErrors []string, packageHasNetImports bool, limits helperAnalysisLimits) (AnalysisResult, *helperScopeBudgets) {
 	result := AnalysisResult{Dir: dir}
+	var budgetDetails *helperScopeBudgets
 	result.ParseErrors = append(result.ParseErrors, scope.parseErrs...)
 	result.Errors = append(result.Errors, typeErrors...)
 	var manifest *ManifestData
@@ -399,23 +424,32 @@ func analyzeSourceScope(dir, identity, scopeName string, scope *sourceScope, bun
 			continue
 		}
 		banned := DetectBanned(scope.fset, parsed, file)
-		for i := range banned {
-			banned[i].scopeOrder = scopeOrder(scopeName)
-		}
 		result.Banned = append(result.Banned, banned...)
 	}
 	if packageHasNetImports {
 		if bundle == nil {
 			result.Detected = append(result.Detected, coarseNetFinding(scope.fset, scope.files)...)
-		} else if len(typeErrors) == 0 && len(typeInfo) > 0 {
-			result.Detected = append(result.Detected, classifyNetOperations(scope, typeInfo)...)
+		} else {
+			netFindings, netErrors, budgets := classifyNetOperationsByOwnerContextWithBudgetDetails(scope, scopeName, limits)
+			budgetDetails = budgets
+			result.Detected = append(result.Detected, netFindings...)
+			result.Errors = append(result.Errors, netErrors...)
 		}
 	}
 	result.Detected = append(result.Detected, scope.extraDetections...)
-	setDetectionScope(result.Detected, scopeName)
 	result.Errors = append(result.Errors, scope.analysisErrors...)
+	sourceIdentities := normalizedSourceIdentities(scope.files)
+	for i := range result.Detected {
+		if identity, ok := sourceIdentities[result.Detected[i].File]; ok {
+			result.Detected[i].source = applySourceIdentity(result.Detected[i].source, identity)
+		}
+	}
+	for i := range result.Banned {
+		if identity, ok := sourceIdentities[result.Banned[i].File]; ok {
+			result.Banned[i].source = applySourceIdentity(result.Banned[i].source, identity)
+		}
+	}
 	result.Detected = dedupeDetections(result.Detected)
-	sortDetectedCapabilities(result.Detected)
 	for _, detection := range result.Detected {
 		if !capabilityAuthorized(manifest, detection.Capability) {
 			result.Violations = append(result.Violations, newViolationCAP001(detection))
@@ -423,7 +457,6 @@ func analyzeSourceScope(dir, identity, scopeName string, scope *sourceScope, bun
 	}
 	remainingBanned := make([]BannedConstruct, 0, len(result.Banned))
 	for _, banned := range result.Banned {
-		banned.scopeOrder = scopeOrder(scopeName)
 		allowed, hint := allowBannedConstruct(manifest, banned)
 		if !allowed {
 			remainingBanned = append(remainingBanned, banned)
@@ -431,25 +464,129 @@ func analyzeSourceScope(dir, identity, scopeName string, scope *sourceScope, bun
 		}
 	}
 	result.Banned = remainingBanned
-	sortBannedConstructs(result.Banned)
-	for i := range result.Violations {
-		result.Violations[i].scopeOrder = scopeOrder(scopeName)
-	}
-	orderViolations(result.Violations)
-	return result
+	sortAnalysisFindings(&result)
+	return result, budgetDetails
 }
 
-func scopeOrder(name string) int {
-	switch name {
-	case "production":
-		return 0
-	case "tests", "internal-tests":
-		return 1
-	case "external-tests":
-		return 2
-	default:
-		return 3
+// classifyNetOperationsByOwnerContext only uses completed checker contexts for
+// their own files. It prepares all complete contexts under one source-scope
+// scratch budget before rendering any typed results; an incomplete context
+// falls back to source-based coarse findings for its files.
+func classifyNetOperationsByOwnerContext(scope *sourceScope, scopeName string) ([]DetectedCapability, []string) {
+	limits := helperAnalysisLimits{originStateEntries: maxHelperOriginStateEntries, resultOccurrences: maxHelperResultOccurrences}
+	return classifyNetOperationsByOwnerContextWithLimits(scope, scopeName, limits)
+}
+
+type preparedNetContext struct {
+	scope *sourceScope
+	infos map[string]*types.Info
+	flow  *helperOriginFlow
+}
+
+// classifyNetOperationsByOwnerContextWithLimits prepares all complete checker
+// contexts in an owner scope before publishing any A1-refined findings. The
+// limits are an immutable per-invocation value; production always supplies the
+// package constants, while tests may exercise the same coordinator at a small
+// finite boundary.
+func classifyNetOperationsByOwnerContextWithLimits(scope *sourceScope, scopeName string, limits helperAnalysisLimits) ([]DetectedCapability, []string) {
+	findings, errors, _ := classifyNetOperationsByOwnerContextWithBudgetDetails(scope, scopeName, limits)
+	return findings, errors
+}
+
+func classifyNetOperationsByOwnerContextWithBudgetDetails(scope *sourceScope, scopeName string, limits helperAnalysisLimits) ([]DetectedCapability, []string, *helperScopeBudgets) {
+	if scope.helperOwnerLedger == nil {
+		scope.helperOwnerLedger = newHelperOwnerLedger(scopeName, defaultHelperOwnerLimits())
 	}
+	contexts := append([]netTypedContext(nil), scope.typedContexts...)
+	sort.Slice(contexts, func(i, j int) bool { return contexts[i].name < contexts[j].name })
+	seen := make(map[string]bool, len(scope.files))
+	var findings []DetectedCapability
+	var errors []string
+	budgets := newHelperScopeBudgets(limits)
+	var prepared []preparedNetContext
+	for _, context := range contexts {
+		files := make(map[string]*ast.File)
+		infos := make(map[string]*types.Info)
+		for _, name := range sortedFileKeys(context.files) {
+			if context.owners[name] != scopeName || scopeName == "production" && context.name != "production" {
+				continue
+			}
+			file := context.files[name]
+			if file == nil {
+				continue
+			}
+			files[name] = file
+			seen[name] = true
+			if info := context.infos[name]; info != nil {
+				infos[name] = info
+			}
+		}
+		if len(files) == 0 {
+			continue
+		}
+		if !context.complete {
+			findings = append(findings, coarseNetFinding(scope.fset, files)...)
+			continue
+		}
+		complete := true
+		for name := range files {
+			if infos[name] == nil {
+				complete = false
+				break
+			}
+		}
+		if !complete {
+			findings = append(findings, coarseNetFinding(scope.fset, files)...)
+			continue
+		}
+		contextScope := *scope
+		contextScope.files = files
+		contextScope.typedContexts = scope.typedContexts
+		contextScope.helperCheckerContext = context.name
+		contextScope.analysisErrors = nil
+		flow := buildHelperOriginFlowWithBudgets(&contextScope, infos, budgets, false)
+		prepared = append(prepared, preparedNetContext{scope: &contextScope, infos: infos, flow: flow})
+	}
+
+	// A refusal in any checker context invalidates all tentative precision for
+	// this owner scope. Render only after this rollback, so earlier contexts
+	// cannot publish certificates before a later context crosses the shared cap.
+	if len(budgets.errors()) != 0 {
+		for _, item := range prepared {
+			item.flow.precisionAllowed = false
+			clearHelperOriginPrecision(item.flow)
+		}
+		errors = append(errors, budgets.errors()...)
+	}
+	ownerFailures := scope.helperOwnerLedger.failures()
+	if len(ownerFailures) != 0 {
+		for _, item := range prepared {
+			item.flow.precisionAllowed = false
+			clearHelperOriginPrecision(item.flow)
+		}
+		for _, failure := range ownerFailures {
+			errors = append(errors, failure.Error())
+		}
+	}
+	for _, item := range prepared {
+		findings = append(findings, classifyNetOperationsWithFlow(item.scope, item.infos, item.flow)...)
+		errors = append(errors, item.scope.analysisErrors...)
+	}
+	var omitted map[string]*ast.File
+	for _, name := range sortedFileKeys(scope.files) {
+		if seen[name] {
+			continue
+		}
+		if omitted == nil {
+			omitted = make(map[string]*ast.File)
+		}
+		omitted[name] = scope.files[name]
+	}
+	if len(omitted) != 0 {
+		findings = append(findings, coarseNetFinding(scope.fset, omitted)...)
+	}
+	sort.Strings(errors)
+	return findings, errors, budgets
 }
 
 func loadStrictScopeManifest(dir, name, identity string, optional bool) (*ManifestData, error) {
@@ -663,58 +800,19 @@ func packageIdentitySnapshot(dir string) (string, string, []byte, error) {
 }
 
 func dedupeDetections(items []DetectedCapability) []DetectedCapability {
-	seen := make(map[string]bool, len(items))
+	type eventKey struct {
+		source     sourcePosition
+		capability CapabilityString
+		evidence   string
+	}
+	seen := make(map[eventKey]bool, len(items))
 	out := make([]DetectedCapability, 0, len(items))
 	for _, item := range items {
-		key := fmt.Sprintf("%d\x00%s\x00%d\x00%s\x00%s\x00%#v\x00%d", item.scopeOrder, normalizedFindingPath(item.File), item.sourceOffset, item.Capability, item.Evidence, item.orderToken, item.orderOrdinal)
+		key := eventKey{source: item.source, capability: item.Capability, evidence: item.Evidence}
 		if !seen[key] {
 			seen[key] = true
 			out = append(out, item)
 		}
 	}
 	return out
-}
-
-func sortDetectedCapabilities(items []DetectedCapability) {
-	sort.SliceStable(items, func(i, j int) bool {
-		a, b := items[i], items[j]
-		if a.scopeOrder != b.scopeOrder {
-			return a.scopeOrder < b.scopeOrder
-		}
-		if normalizedFindingPath(a.File) != normalizedFindingPath(b.File) {
-			return normalizedFindingPath(a.File) < normalizedFindingPath(b.File)
-		}
-		if a.sourceOffset != b.sourceOffset {
-			return a.sourceOffset < b.sourceOffset
-		}
-		if a.Capability != b.Capability {
-			return a.Capability < b.Capability
-		}
-		if a.Evidence != b.Evidence {
-			return a.Evidence < b.Evidence
-		}
-		if comparison := compareOriginKeys(a.orderToken, b.orderToken); comparison != 0 {
-			return comparison < 0
-		}
-		return a.orderOrdinal < b.orderOrdinal
-	})
-}
-
-func sortBannedConstructs(items []BannedConstruct) {
-	sort.SliceStable(items, func(i, j int) bool {
-		a, b := items[i], items[j]
-		if a.scopeOrder != b.scopeOrder {
-			return a.scopeOrder < b.scopeOrder
-		}
-		if normalizedFindingPath(a.File) != normalizedFindingPath(b.File) {
-			return normalizedFindingPath(a.File) < normalizedFindingPath(b.File)
-		}
-		if a.sourceOffset != b.sourceOffset {
-			return a.sourceOffset < b.sourceOffset
-		}
-		if a.Construct != b.Construct {
-			return a.Construct < b.Construct
-		}
-		return a.Kind < b.Kind
-	})
 }

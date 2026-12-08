@@ -2,6 +2,10 @@
 
 All notable changes to `audio-device-sink` will be documented in this file.
 
+## Unreleased
+
+- Regenerate the source-bound Warrant evidence harness for the shared manifest writer contract: requested manifest write failures now produce exit status 1 after complete TAP output.
+
 ## 0.3.0
 
 - Upgraded `code/specs/audio-device-sink.warrant` and local `audio-device-sink.warrant` to Warrant v1 with pure oracle models, examples, and claims for `validate_format`, `frame_count_checked`, and `checked_pcm_byte_len_u64` (VER04h).

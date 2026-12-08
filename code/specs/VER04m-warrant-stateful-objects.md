@@ -160,6 +160,7 @@ gains no field (VER04k section 1.3 item 3).
 | Element | Kind | Slice | In a v0 document |
 |---|---|---|---|
 | `state=explicit`, `inv=`, `states=`, `omit=` on an `op` line | binding keys | S1 | W0501 (the checker never sees them; a v0 *document* cannot carry `inout`, so a binding that uses them on a v0 operation is W0730) |
+| `state_role=step|init`, `role_inv=`, `init_example=` on an `op` line | D005b2 binding keys (v1 only) | D005b2 | malformed, unknown, duplicate, or contradictory role keys refuse; v0 does not acquire these meanings |
 | `codec` line, `strmap` host type, `slice-of:struct:` and `vec-of:struct:` host forms | binding vocabulary | S1 | as above |
 | `frame-leak:<field>`, state obligations | faults, obligations | S1 | not applicable |
 | `dispatch=` driver entries, `abs=`, `reset=` on a `driver` line | binding vocabulary | S2 | W0711 (a driver on a v0 operation) |
@@ -368,6 +369,301 @@ separate claim. Closure never changes a claim's own label; it decides whether th
 claim meets VER29 section 14 condition 5 (E14). The report also prints
 `init: evidenced (example <name>)` when an `example` of the form
 `M(<ground initial state>) == true` exists, else `init: not stated`.
+
+**E8a.** (By-value roles; D005b2.) E8's printed closure/init fields MAY also be
+earned by a by-value state-passing API, but only through explicit binding roles and
+the witnesses below. This is a separate evidence path from Mode E: it does not
+declare `state=explicit`, does not use `inout`, and does not infer state from an
+operation's name, fault set, argument/result shape alone, or a wrapper. A role line
+uses the new invariant binding `role_inv=M` and exactly one closed role value:
+`state_role=step` or `state_role=init`. This is separate from Mode E's `inv=`
+binding, which retains its existing `inout` meaning. `init_example=<example-name>`
+is allowed only with `state_role=init`; omitting it means no named initializer
+witness was selected. `state_role` and `role_inv` are required together; an
+orphaned `role_inv` is malformed. Unknown role values, duplicate role keys, an
+initializer key on a step, roles on driven operations, or contradictory
+simultaneous `inout`/by-value roles are refusals. A missing role is simply no
+by-value evidence.
+The by-value role is orthogonal to the legacy Mode E `state=explicit`/`inout`
+mechanism; a role-bearing operation itself is by-value and cannot also declare
+`inout` or `state=explicit`.
+
+The `role_inv` model `M` MUST be a checked, pure unary `S -> Bool` model. For the
+`step` role, `param0` means the source identifier of the first declared parameter.
+The operation MUST be a direct export with a by-value first argument of nominal
+type `S` and a direct result tuple whose slot 1 has that same alias-resolved
+nominal type `S`; aliases are resolved before comparison, and no result wrapper
+or inferred projection is stripped. The operation's `ensures` block MAY contain the exact AST
+row `M(param0) => M(result.1)`. The report records its one-based source row index
+and a digest of that row's checked source expression only when the exact row
+exists. If multiple rows match, the selected row is the first exact match in
+source order; an artifact cannot choose a later match. For matching only, the
+parser's `Grouped` nodes for parentheses are ignored; the digest still covers the
+original source span. Other wrappers, equivalent rewrites, or a different tuple
+slot do not match. An absent row or nonmatching row leaves closure open; it does not
+invalidate otherwise well-typed role metadata. The role observation then reports
+`closure_row: null` and omits row-only counters. If a report names a row or digest
+that disagrees with checked source, generation or checking refuses. The row
+expression digest is SHA-256 over the exact UTF-8 source bytes in its half-open
+parser span within the hash-pinned Warrant file, not a pretty-printed AST digest.
+
+Finding that row in source is not a closure witness. At least one registered,
+unfaulted positive call of the bound operation MUST actually visit the row with a
+true antecedent and a satisfied consequent, and that call's parent registered
+test point MUST have verdict Pass. The witness is observed during that
+row's one actual evaluation; the implementation MUST NOT call the model or native
+operation a second time to create a witness. Only input-admitted, usable calls
+count. Calls outside input refinements and calls with unavailable refinement do
+not count as witnesses. Because an implication's ordinary
+`satisfied` counter also includes false-antecedent calls, the B2 observation MUST
+record the antecedent result for the designated row on the same call; it cannot be
+reconstructed from B1 postcondition counters. A false row, an unevaluable row, a
+not-reached row, or a call with false antecedent cannot witness closure. The
+manifest and report MUST reconcile the operation identity, checked source/spec
+identity, the SHA-256 of the exact on-disk UTF-8 `evidence.bindings` bytes (no
+map reserialization or newline normalization), role, invariant identity, row
+index/digest, and the matching actual row antecedent/result observation.
+Keep counts tied to one registered positive test point, one operation, and its one
+selected row; do not combine different operations, rows, or tests to manufacture
+a witness. Closure is
+`evidenced` only with at least one true-antecedent satisfied visit under a passing
+parent and no failed, unevaluable, or contradictory visit for that row anywhere
+in the honest positive run. All contrary row observations are retained, including
+observations attached to a failing parent; they cannot be cherry-picked away.
+A legitimately absent recognized row or runtime witness remains `closure: open`;
+a missing required identity, counter, or roster field is malformed and rejected.
+
+For the initializer role, the direct export MUST return the same alias-resolved
+nominal type `S` by value and have either zero parameters or exactly one by-value
+parameter. This selects one closed source-derived initializer form:
+`NoArgument`, or `Ground{config_type, config_sha256}`. The one-argument form
+retains the D005b2 rules below. The zero-argument form has no configuration
+argument or configuration identity; it is not represented by a fabricated unit,
+dummy, or wrapper argument. This form is an optional selector derived from the
+checked operation signature and matching example, not another binding key. With
+no `init_example`, the role remains unselected and its status is not stated; the
+source-derived nullary/unary form still determines which observation fields are
+legal whenever an example is selected.
+
+A present `init_example` names one checked straight-line positive `example`. For
+the one-argument form, its expression has the exact form
+`M(init(ground_config)) == true`. The direct call is to the bound initializer;
+its argument is a well-typed closed ground value of the declared parameter type,
+and the example applies that initializer exactly once. For the zero-argument
+form, the exact expression is `M(init()) == true`, with a direct zero-argument
+call to that bound initializer. Matching ignores only parser `Grouped` nodes;
+the example-expression digest still covers the original source span. A bare
+initializer reference, dummy argument, indirect call, nested wrapper, or wrong
+arity does not match. In both forms, the exact checked expression, operation,
+invariant, and example identities are required. Runtime counters report the
+actual call independently of its parent verdict; only an evidenced status
+requires one usable completion and a passing registered result.
+
+For the one-argument form, the configuration MUST satisfy the initializer's
+checked input refinements; false, unevaluable, or unavailable admission is not a
+witness. Neither initializer form requires an `ensures` row or cost/heap bound.
+The reported unary witness joins the
+checked spec and source identities, the SHA-256 of the exact on-disk UTF-8
+`evidence.bindings` bytes (no map reserialization or newline normalization),
+initializer role, invariant identity, example identity and expression digest,
+and typed ground-configuration identity. The example-expression and
+configuration-expression digests are each SHA-256 over the exact UTF-8 source
+bytes in the corresponding half-open parser span within the hash-pinned Warrant
+file; the configuration identity also includes its checked alias-resolved
+parameter type. This states only the named configuration witness; it does not
+assert that all initial configurations satisfy `M`, or that any other `S` value
+is reachable.
+
+For the zero-argument form, no configuration fields are serialized. A selected
+initializer summary and its selected-point observation carry the literal
+`init_no_argument: true`, the selected example name, and the example-expression
+digest. They omit all configuration type/digest fields. The marker and complete
+selected-example identity are required for the selected observation and summary
+regardless of runtime outcome. The marker is forbidden on unary records and
+non-selected points; false, null, partial, mixed unary/nullary, or contradictory
+marker fields refuse. The selected point records actual call counters
+independently of its verdict: `A` counts the attempt, `C` the usable completion,
+and `init_admitted_completed` the admitted usable completion. For a nullary
+initializer admission is vacuous, so `init_admitted_completed = C`; a returned
+state with `M` false records `A = C = init_admitted_completed = 1` and a failing
+parent, while a panic records `A = 1`, `C = init_admitted_completed = 0`. Only
+derived `init: evidenced` requires all three counters to be one and the
+registered parent verdict to be Pass. These counters and identities do not
+attest any external configuration or compiled setting. An honest failing or
+panicking selected example, false/unevaluable model result, or absent runtime
+witness remains not stated and preserves its diagnostic and verdict. No sibling
+operation or test point can donate credit; a failure cannot be erased by a
+passing point. A missing selector means not stated. A present name that is
+missing or malformed, missing
+required identity/counter fields, or a report that claims evidence contrary to
+the recorded example outcome is rejected.
+
+For a VOS adopter, a nullary initializer witness alone MUST NOT support a
+configuration-labelled claim. Such a claim requires a separate source-pinned
+join of the raw contract's declared configuration with its exact direct bound
+getter/literal example and an actual passing observation in the same run,
+publication window, source, and context. This join does not grant a general
+Cargo-feature or compiled-configuration attestation. If that join is needed, it
+is a distinct gate before D021b; it does not expand this initializer witness.
+
+These fields are evidence about the checked model and observed witness only. E8a
+does not establish hidden-state coverage, complete state-space reachability,
+functional equivalence, an E15 obligation, a VER29 strength, or a universal trace
+claim. Those require their own specified and satisfied obligations.
+
+**E8b.** (Validated host-run snapshots; VOS-D171a.) A caller that needs the
+source-checked, host-observed portion of E8a without constructing a full
+assurance report MAY use the report library's single snapshot validator. Its
+input is one bounded immutable bundle containing a caller-trusted expected
+package identity and expected logical Warrant path, the exact UTF-8 Warrant
+bytes, exact raw `evidence.bindings` bytes (including the established legacy
+absence semantics), one `warrant-src-v1` framed native-source snapshot, and the
+exact bytes of one `warrant-test-evidence-v1` test manifest. The validator
+returns either an error or an opaque `ValidatedHostRun` value with private
+state. It exposes only read-only access to validated registered points,
+source-ordered applied-operation identities, registered parent verdicts, validated
+B1 operation telemetry, B2 role observations and derived role summaries, and
+the exact test-manifest, Warrant, native-source and binding digests. Callers
+MUST NOT construct, mutate, or supply a replacement expected-registration
+plan. The manifest's own `spec` path MUST NOT choose or locate the Warrant
+input. The expected path and package are bounded trusted inputs and MUST agree
+with the document and manifest identities.
+
+The host adapter captures each input once under its path and resource limits;
+reads MUST reject linked parents/reparse points and special-file substitutions.
+The source-frame parser MUST validate the `warrant-src-v1` framing itself:
+bounded file counts and lengths, sorted unique normalized relative paths,
+complete consumption, and rejection of truncated, trailing, overflowing,
+duplicate, absolute, or traversal entries. Hashing arbitrary unparsed frame
+bytes is not source validation. A pure byte-snapshot validator and the
+filesystem adapter remain separate responsibilities; the latter performs
+path and link checks before passing captured bytes to the former.
+Reuse or extract the bounded structural walker in
+`warrant-ir::source_equivalence::crate_root_source_from_snapshot` without
+importing that helper's crate-root `lib.rs`, frontend-refusal policy, or
+nonempty-root restriction; the producer can emit a valid empty source tree.
+This validator needs the generic frame structure and contents only and MUST
+NOT tighten the existing full-loader legacy behavior.
+The framing follows VER04h section 8's magic and little-endian length-prefix
+format. Source acquisition retains the `test-bootstrap` limits: at most 4,096
+Rust files, 8,192 tree entries, depth 32, 8 MiB per file, and 64 MiB aggregate
+source bytes. The host validator additionally caps the complete frame at
+128 MiB and each relative path at 16 KiB before allocating. Its portable path
+profile requires normalized UTF-8 `/`-separated relative paths and rejects
+absolute paths, empty, `.` or `..` components, and components containing a
+colon or backslash. This deliberately excludes some names a POSIX producer can
+emit; it is a host-validator restriction only and MUST NOT change the writer or
+legacy full-loader behavior. Within that profile, the parser accepts a generic valid
+zero-file frame and does not require `lib.rs` or apply frontend-refusal policy.
+For a generated implementation document the adapter MUST compare the exact
+Warrant bytes with the canonical assembly of the approved contract parts and
+implementation fragment before validation. Hashing, parsing and semantic
+validation MUST use those same captured bytes. The validator MUST reject a
+missing, duplicate, foreign, reordered or producer-inconsistent
+source/spec/binding/test identity, including disagreement with any
+`source_sha256`, `spec_sha256`, or role-active `state_role_bindings_sha256`
+pin. It MUST also reject disagreement with any independently trusted expected
+digest supplied by the host adapter. Without such an independent expectation,
+a different but internally coherent input is a different snapshot, not a
+detectable mismatch. The returned manifest digest is computed from the exact
+received manifest bytes. This is a single-snapshot consistency check, not an
+authentication protocol.
+
+Before exposing any role summary, the validator MUST derive a complete,
+authoritative registration plan from the checked Warrant and exact bindings by
+the same shared checked registration planner that builds the generated suite;
+the report path MUST NOT maintain a weaker duplicate planner or infer the plan
+from test-manifest rows, a caller-supplied ID list, or counts. The planner keeps
+full source-ordered calls separate from profile-filtered B1/B2 telemetry
+rosters and retains the producer's registration ordering. It covers every
+expected example, table, subject claim suite,
+synthetic per-operation post/output-bound suite, model-lemma and
+negative-control registration, and WX-F `driver` registration/classification
+that applies to that input. Driver rows remain non-crediting for roles. For
+every registration it includes the exact ID, kind, claim, operation identity,
+and complete ordered applied-operation set from checked source. The received
+test manifest MUST equal that plan when the exact bindings make the plan
+authoritative: every required point is present once, no extra point is admitted,
+and no point can be removed or reclassified as a lemma, negative control,
+driver, or other kind to hide a contrary observation. A positive-point parent
+verdict is the registered verdict, not a fact inferred from counter arithmetic.
+The validator rejects malformed verdicts and verdicts contradicted by producer
+rules or other recorded facts. Faulted, filtered, sabotage, driver and
+negative-control rows never donate role credit. Planning MUST apply the
+existing bounded type/registration limits before cloning IDs or expanding
+registration edges; it MUST share or borrow repeated operation membership
+rather than introduce quadratic output growth.
+
+For each required positive point, the validator checks each telemetry roster
+required by the active producer profile. When B1 telemetry is active, its
+source-derived operation roster is complete; when B2 state-role telemetry is
+active, its source-derived role roster is complete. An active roster includes an
+explicit empty array when no operation applies. An inactive profile does not
+require or accept that roster as a substitute for active telemetry. The
+validator checks the applied-operation order, all source identities and exact
+raw binding-byte identity, all bounded counters, and every existing B1/B2
+shared A/C, refinement, row and postcondition equality.
+Every counter is parsed as an exact nonnegative integer no greater than 2^53;
+the existing manifest, path, collection, and source-size limits apply before
+allocation or iteration. The existing equations, one-publication-window rules,
+and parent-verdict rules of VER04k section 4.12 and VER04m E8a remain in force.
+An omitted sole failed or unevaluable point, a reclassified point, an invalid
+or producer-contradicted parent verdict, an incomplete or reordered call
+roster, a missing active empty roster, or any B1/B2 disagreement MUST refuse
+before status derivation. A caller cannot supply a summary; summaries are
+derived locally only after validation. A coherent unsigned change to a recorded
+verdict and its dependent fields may form a different internally consistent
+snapshot. The validator returns its new fingerprint and recorded verdict but
+cannot prove which snapshot was executed. A passing sibling cannot erase a
+contrary row elsewhere in a complete authoritative run.
+
+The returned role result distinguishes `NoRoles` from a valid `Open` step
+closure or `NotStated` initializer and from malformed input, which is an error.
+With exact usable bindings, a no-role document may still receive ordinary
+source-derived point and active telemetry validation, but earns no role credit.
+When legacy bindings are absent and binding-dependent registrations cannot be
+reconstructed, `NoRoles` exposes no validated point or telemetry view. A
+role-active document without enough exact binding input is an error, not
+`NoRoles`. Unexpected role fields, or a missing role roster when checked source
+and the active profile require it, are malformed; they cannot be relabeled
+`NoRoles`. A role summary is derived only from the complete authoritative
+registration set and validated observations. `closure: evidenced` and
+`init: evidenced` retain all E8a requirements, including a passing registered
+parent verdict for the witness; counts or a source digest alone cannot promote
+either status. An init-only document with no postcondition or cost bound remains
+valid and does not acquire a closure row.
+
+`ValidatedHostRun` fingerprints the exact snapshot it checked but does not
+attest that a native test process actually ran, that a manifest is unforgeable,
+that the binary was compiled from the framed source, or that a host observation
+is a proof. A coherently forged snapshot can be internally consistent; no
+signature or execution witness is introduced here. The API does not load or
+optionally accept proof, certificate, assurance-profile, effect, bench,
+catalogue, or anchor sidecars and MUST NOT return VER29 strength, E0/E2/E5/E15,
+functional-report, or complete-X1 credit. Full `Evidence::load`,
+`verify_evidence`, `ca-assurance-report --check`, their sidecar requirements,
+cross-manifest ID checks and legacy refusals remain unchanged and stricter.
+This API is not a weaker command-line check mode and cannot replace the full
+report path.
+
+The D171a tests use actual writer-produced B2 snapshots, not hand-authored
+passing telemetry. They cover a passing parent (`A=C=1`), an honest false-model
+failure (`A=C=1`), a native panic (`A=1,C=0`), a sole violated closure point, a
+sole unevaluable closure point, D167 initializer outcomes, a role-only
+init document without `ensures` or bounds, a roleless legacy document, and an
+explicit empty roster. They also cover mixed positive and WX-F driver
+registrations, and legacy absent-binding `NoRoles` without a point/telemetry
+view where the producer plan cannot be reconstructed. Tamper controls remove
+the sole contrary point, reclassify it as lemma/negative-control/driver, add or
+duplicate an ID, change kind/claim/op, change applied-operation order, omit an
+active empty roster, provide a malformed or producer-contradicted verdict,
+corrupt a counter, break B1/B2 equality, or mismatch an independently trusted
+source/spec/binding/frame/manifest expectation; each MUST refuse before
+returning summaries. A coherent unsigned verdict-and-field change is checked
+as a distinct fingerprint, not promised to be detectable; summaries are never
+accepted as caller input. The full report path separately continues to reject
+missing or mismatched proof/profile/effect/catalogue inputs and unverified
+attestations under its ordinary check mode.
 
 **E9.** (`inv=total`.) With `inv=total`, a step claim whose reach class is not R1 is
 W0732. `inv=total` is realistic only for small state types (a record of `Bool`
@@ -1603,3 +1899,21 @@ suspected defects found by reading are logged (SEC-010, SEC-011), each needing a
   complete applied-operation discovery and negative-control membership, bounded full-domain lemma
   evaluation, one manifest entry per lemma, and fail-closed report reconciliation. No new Warrant
   source syntax or by-value E8 behavior is specified here; the separate D005b gate owns the latter.
+* D005b2 (2026-11-30): E8a specifies explicit, typed by-value `step` and `init` roles;
+  exact AST closure and named-configuration initializer witnesses; same-evaluation witness
+  reconciliation; and fail-closed identity handling. This adds no broader state-space, hidden-state,
+  functional-equivalence, or subject-strength entitlement. The binding parser and report consumer
+  implementation, malformed/tamper controls, and real generated-manifest integration remain
+  implementation work; no source-language or runtime change is made by this amendment.
+* VOS-D167 (2026-11-30): E8a also permits a direct zero-argument initializer with an exact
+  named `M(init()) == true` example. The report marks this form explicitly and emits no
+  configuration identity. It is not evidence for a compiled setting; configuration-labelled
+  adopter claims still require a separate source-pinned getter/example join before D021b where
+  applicable. The nullary implementation and compiled fixtures remain pending review.
+* VOS-D171a (2026-11-30): E8b defines an opaque host-run snapshot validator over one exact,
+  bounded source/spec/binding/test-manifest snapshot. The expected registration plan comes from
+  the checked source and producer rules, so omission or reclassification of a contrary point
+  cannot manufacture a summary. It exposes read-only host facts without loading proof/profile/
+  effect sidecars or claiming strength, execution authenticity, compiled behavior or X1. Full
+  `Evidence::load` and report-check requirements remain unchanged; VOS-specific configuration
+  joins are the separate D171b gate.

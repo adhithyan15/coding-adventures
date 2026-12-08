@@ -24,7 +24,7 @@
  * pages are sorted by slug and nothing reads a clock.
  */
 
-import { readFile } from "node:fs/promises";
+import { readFile, readdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import {
   KERNEL_API_VERSION,
@@ -37,16 +37,47 @@ import {
 import { createOutputProvenance } from "@coding-adventures/forme-identity";
 import { defineStage } from "@coding-adventures/forme-stage";
 import { REPORT_JSON_ROUTE, REPORT_PAGE_ROUTE, REPORT_SLUG, buildReport, describeOutput, reportJson, type PublishedBuildReport } from "./build-report.ts";
+import { BASE, FORME_LINK, REPO_URL, SITE_ORIGIN, attr, document, html } from "./site-shell.ts";
+import { parsePageModel, type PageModel } from "./page-model.ts";
+import { WAYBACK_ROUTE, WAYBACK_SLUG, parseWaybackCollection, waybackEntries, type WaybackCollection } from "./wayback-model.ts";
+import { renderWayback, renderWaybackSubpage } from "./render-wayback.ts";
+import { pageDescription, plain, renderPage } from "./render-pages.ts";
+import { readLessons, repoLessonIo } from "./lessons.ts";
+import { loadStats } from "./stats.ts";
+import { NOW_BUILDING_PAGE } from "./now-building-page.ts";
+import { NO_ACTIVITY, loadActivity, type ActivityContext } from "./activity.ts";
+import { loadWordlist } from "./claims.ts";
+import { renderRecentActivity } from "./render-activity.ts";
+import { gitRepoIo } from "./docs-generators.ts";
+import { docsHref, docsInventory, docsRoutes, renderDocs } from "./render-docs.ts";
 import { LINES, MEASURED_AT, lineId, parseProductModel, type ProductModel } from "./model.ts";
+import { indexPackages, loadPackages, parsePackages, slugsOfLine, type PackagesIndex } from "./packages-model.ts";
+import { PACKAGES_ROUTE, packageRoutes, productPackageLinks, renderPackages } from "./render-packages.ts";
 
-export const SITE_ORIGIN = "https://adhithyan15.github.io";
-export const BASE = "/coding-adventures";
-export const REPO_URL = "https://github.com/adhithyan15/coding-adventures";
-/** The "Built with Forme" link target: the post that explains the pipeline. */
-export const FORME_LINK = `${BASE}/blog/2026-05-12-why-forme.html`;
+export { BASE, FORME_LINK, REPO_URL, SITE_ORIGIN };
 
 interface RenderProductsConfig {
   readonly cssPath: string;
+  /** Directory of `*.page` prose pages. */
+  readonly pagesDir: string;
+  /** The wayback collection (`data/wayback.collection`), rendered at /products/wayback/. */
+  readonly waybackPath: string;
+  /** Directory holding portfolio-stats.json and ci-time-series.json. */
+  readonly statsDir: string;
+  readonly activityDir?: string;
+  /**
+   * Render the package pages (PF-020b) for only the packages of this product line
+   * (the staged rollout), or for every package when null.
+   */
+  readonly packagesLine?: string | null;
+  /** Repository root, where `git ls-files lessons.d` is asked. */
+  readonly repoRoot: string;
+  /**
+   * Digest of the repository state the stage reads (repo-state.ts).  The stage
+   * does not use the value; it is part of the configuration so that Forme's
+   * cache sees a change when a docs source, manifest or spec changes.
+   */
+  readonly repoStateDigest?: string;
 }
 
 const renderProducts = defineStage({
@@ -59,8 +90,17 @@ const renderProducts = defineStage({
   capabilities: ["storage:read"],
   configSchema: {
     type: "object",
-    required: ["cssPath"],
-    properties: { cssPath: { type: "string" } },
+    required: ["cssPath", "pagesDir", "waybackPath", "statsDir", "repoRoot"],
+    properties: {
+      cssPath: { type: "string" },
+      pagesDir: { type: "string" },
+      waybackPath: { type: "string" },
+      statsDir: { type: "string" },
+      activityDir: { type: "string" },
+      packagesLine: { type: ["string", "null"] },
+      repoRoot: { type: "string" },
+      repoStateDigest: { type: "string" },
+    },
   },
   async *run(rawInput, rawConfig, ctx) {
     const config = rawConfig as RenderProductsConfig;
@@ -84,6 +124,42 @@ const renderProducts = defineStage({
     if (models.some(model => model.slug === REPORT_SLUG)) {
       throw new Error(`site-products-render: "${REPORT_SLUG}" is reserved for the build report`);
     }
+    if (models.some(model => model.slug === WAYBACK_SLUG)) {
+      throw new Error(`site-products-render: "${WAYBACK_SLUG}" is reserved for the wayback collection page`);
+    }
+    // The wayback collection links some entries to product pages: every such
+    // slug must be a real page, so the link can never dangle.
+    const wayback = await loadWayback(config.waybackPath);
+    for (const entry of waybackEntries(wayback)) {
+      if (entry.product !== null && !models.some(model => model.slug === entry.product)) {
+        throw new Error(`site-products-render: wayback entry ${entry.id} links product ${entry.product}, which has no page`);
+      }
+    }
+    // Documentation sites (PF-021): products with a `docs` list.  The "Built with
+    // Forme" generator needs to know every route this site publishes, so the
+    // inventory is assembled from the models before any docs page is rendered.
+    const pagesList = [...await loadPages(config.pagesDir), NOW_BUILDING_PAGE];
+    const waybackRoutes = [`/${WAYBACK_ROUTE}/index.html`, ...wayback.sections.flatMap(section => section.subpage === null ? [] : [`/${WAYBACK_ROUTE}/${section.subpage}/index.html`])];
+    // The package pages (PF-020b): generated data read from the shared data directory.
+    const packagesData = parsePackages(loadPackages(config.statsDir));
+    const scope = config.packagesLine === undefined || config.packagesLine === null ? null : slugsOfLine(config.packagesLine, models, packagesData);
+    const packages = indexPackages(packagesData, models, scope);
+    const scopeNote = scope === null ? null : `This is the first stage of the rollout: only the ${packages.data.packages.length} packages of the ${config.packagesLine} product line have pages so far.`;
+    const inventory = {
+      routes: [
+        "/products/index.html", ...nodes.map(node => node.route!), ...waybackRoutes,
+        ...pagesList.map(page => `/${page.route}/index.html`), ...docsRoutes(models), ...packageRoutes(packages), REPORT_JSON_ROUTE, REPORT_PAGE_ROUTE,
+      ].sort(),
+      docs: docsInventory(models),
+    };
+
+    // The prose pages.  They read generated inputs (stats JSON, the lessons
+    // that git tracks), so the build is a pure function of the repository.
+    const { stats, ci } = loadStats(config.statsDir);
+    const lessons = readLessons(repoLessonIo(resolve(config.repoRoot)));
+    // Optional feed files (PF-019): absent in a plain checkout, written by the
+    // deploy workflow.  A build without them is complete, just without a feed.
+    const activity = loadActivity(config.activityDir ?? config.statsDir, loadWordlist());
     const published: ReturnType<typeof describeOutput>[] = [];
     const catalogHtml = renderCatalog(models, css);
     published.push(describeOutput("/products/index.html", catalogHtml));
@@ -99,7 +175,7 @@ const renderProducts = defineStage({
 
     for (const [index, node] of nodes.entries()) {
       const model = models[index]!;
-      const pageHtml = renderProductPage(model, models, css);
+      const pageHtml = renderProductPage(model, models, css, activity, packages);
       published.push(describeOutput(node.route!, pageHtml));
       yield {
         route: node.route!,
@@ -109,6 +185,81 @@ const renderProducts = defineStage({
         usedAssets: [],
         meta: meta(model.name, model.pitch, `${SITE_ORIGIN}${BASE}/products/${model.slug}/`),
         provenance: createOutputProvenance([node]),
+      } satisfies RenderedPage as never;
+    }
+
+    const waybackHtml = renderWayback(wayback, css);
+    published.push(describeOutput("/products/wayback/index.html", waybackHtml));
+    yield {
+      route: "/products/wayback/index.html",
+      html: waybackHtml,
+      usedStyle: [],
+      usedIslands: [],
+      usedAssets: [],
+      meta: meta(wayback.title, wayback.description, `${SITE_ORIGIN}${BASE}/${wayback.route}/`),
+      provenance: createOutputProvenance(nodes),
+    } satisfies RenderedPage as never;
+
+    // Wayback sections that live on their own page (the gate-level zoo).
+    for (const section of wayback.sections) {
+      if (section.subpage === null) continue;
+      const route = `/${wayback.route}/${section.subpage}/index.html`;
+      const subpageHtml = renderWaybackSubpage(wayback, section, css);
+      published.push(describeOutput(route, subpageHtml));
+      yield {
+        route,
+        html: subpageHtml,
+        usedStyle: [],
+        usedIslands: [],
+        usedAssets: [],
+        meta: meta(section.title, section.intro, `${SITE_ORIGIN}${BASE}/${wayback.route}/${section.subpage}/`),
+        provenance: createOutputProvenance(nodes),
+      } satisfies RenderedPage as never;
+    }
+
+    // The documentation sites.
+    const docsPages = models.some(model => model.docs.length > 0)
+      ? renderDocs(models, gitRepoIo(resolve(config.repoRoot)), inventory, css)
+      : [];
+    for (const docs of docsPages) {
+      published.push(describeOutput(docs.route, docs.html));
+      yield {
+        route: docs.route,
+        html: docs.html,
+        usedStyle: [],
+        usedIslands: [],
+        usedAssets: [],
+        meta: meta(docs.title, docs.description, docs.canonicalUrl),
+        provenance: createOutputProvenance(nodes),
+      } satisfies RenderedPage as never;
+    }
+
+    // The package pages: the index, one page per first letter, one page per package.
+    for (const page of renderPackages(packages, models, css, scopeNote)) {
+      published.push(describeOutput(page.route, page.html));
+      yield {
+        route: page.route,
+        html: page.html,
+        usedStyle: [],
+        usedIslands: [],
+        usedAssets: [],
+        meta: meta(page.title, page.description, page.canonicalUrl),
+        provenance: createOutputProvenance(nodes),
+      } satisfies RenderedPage as never;
+    }
+
+    // The prose pages (inputs were loaded above).
+    for (const page of pagesList) {
+      const pageHtml = renderPage(page, { css, stats, ci, lessons, activity });
+      published.push(describeOutput(`/${page.route}/index.html`, pageHtml));
+      yield {
+        route: `/${page.route}/index.html`,
+        html: pageHtml,
+        usedStyle: [],
+        usedIslands: [],
+        usedAssets: [],
+        meta: meta(plain(page.title), pageDescription(page), `${SITE_ORIGIN}${BASE}/${page.route}/`),
+        provenance: createOutputProvenance(nodes),
       } satisfies RenderedPage as never;
     }
 
@@ -151,6 +302,25 @@ function meta(title: string, description: string, canonicalUrl: string): PageMet
 
 // ─── pages ──────────────────────────────────────────────────────────────
 
+/** Read and validate every `*.page` file, sorted by file name; routes must be unique. */
+export async function loadPages(dir: string): Promise<PageModel[]> {
+  const names = (await readdir(resolve(dir))).filter(name => name.endsWith(".page")).sort();
+  const pages: PageModel[] = [];
+  for (const name of names) {
+    const raw = JSON.parse(await readFile(resolve(dir, name), "utf8"));
+    const page = parsePageModel(raw, name);
+    if (pages.some(other => other.route === page.route)) throw new Error(`${name}: duplicate route ${page.route}`);
+    if (page.route === "products" || page.route.startsWith("products/")) throw new Error(`${name}: route ${page.route} belongs to the product pages`);
+    pages.push(page);
+  }
+  return pages;
+}
+
+/** Read and validate the wayback collection. */
+export async function loadWayback(path: string): Promise<WaybackCollection> {
+  return parseWaybackCollection(JSON.parse(await readFile(resolve(path), "utf8")), path);
+}
+
 export function renderCatalog(models: readonly ProductModel[], css: string): string {
   const have = new Set(models.map(model => model.slug));
   const sections = LINES.map(line => {
@@ -164,7 +334,9 @@ export function renderCatalog(models: readonly ProductModel[], css: string): str
   }).join("\n    ");
   const main = `<main id="main">
     <header class="page-head"><h1>Products</h1>
-    <p class="lede">What the factory has built, one page per product. Every page states its status and links the evidence, and anything below Live says what is not done yet.</p></header>
+    <p class="lede">What the factory has built, one page per product. Every page states its status and links the evidence, and anything below Live says what is not done yet. To see how the factory itself works, read <a href="${BASE}/factory/">How it's built</a>, or <a href="${BASE}/about/">About</a> for who maintains it.</p></header>
+    <p class="callout wayback-link"><a href="${BASE}/products/wayback/"><strong>Wayback machine collection</strong></a>: old technology brought back to life, from ENIAC and EDSAC to gate-level CPUs, historical languages and the early web.</p>
+    <p class="callout wayback-link"><a href="${BASE}/${PACKAGES_ROUTE}/"><strong>Packages</strong></a>: a generated page for every package in the repository, with what is computed about it and what is still pending.</p>
     ${sections}
   </main>`;
   return document({
@@ -204,7 +376,7 @@ function card(model: ProductModel): string {
     <ul class="badges" aria-label="Status and evidence">${badges(model)}</ul></li>`;
 }
 
-export function renderProductPage(model: ProductModel, all: readonly ProductModel[], css: string): string {
+export function renderProductPage(model: ProductModel, all: readonly ProductModel[], css: string, activity: ActivityContext = NO_ACTIVITY, packages: PackagesIndex | null = null): string {
   const known = new Set(all.map(item => item.slug));
   const line = LINES.find(item => item.name === model.line)!;
   const sections: string[] = [];
@@ -219,11 +391,13 @@ export function renderProductPage(model: ProductModel, all: readonly ProductMode
   }
   sections.push(section("lego", "Built from and used by", `<div class="two-col">
     <div><h3>Built from</h3>${linkList(model.builtFrom, known, "Nothing recorded yet.")}</div>
-    <div><h3>Used by</h3>${linkList(model.usedBy, known, "Nothing recorded yet.")}</div></div>`));
+    <div><h3>Used by</h3>${linkList(model.usedBy, known, "Nothing recorded yet.")}</div></div>${packages === null ? "" : productPackageLinks(model.slug, packages)}`));
   if (model.timeline.length > 0) {
     sections.push(section("timeline", "Timeline", `<ol class="timeline">${model.timeline.map(t =>
       `<li><time datetime="${attr(t.date)}">${html(t.date)}</time> <a href="${REPO_URL}/pull/${t.pr}">#${t.pr}</a> ${html(t.note)}</li>`).join("")}</ol>`));
   }
+  const recent = renderRecentActivity(model.slug, activity);
+  if (recent !== null) sections.push(section("recent", "Recent activity", recent));
   sections.push(section("source", "Source paths", `<ul class="paths">${model.paths.map(p => `<li>${sourceLink(p)}</li>`).join("")}</ul>`));
   sections.push(section("posts", "Related posts", model.posts.length === 0
     ? `<p class="empty">No related posts yet.</p>`
@@ -234,7 +408,8 @@ export function renderProductPage(model: ProductModel, all: readonly ProductMode
     <header class="hero"><p class="crumb"><a href="${BASE}/products/">Products</a> / ${html(line.name)}</p>
     <h1>${html(model.name)}</h1>
     <p class="lede">${html(model.pitch)}</p>
-    <ul class="badges" aria-label="Status and evidence">${badges(model)}</ul></header>
+    <ul class="badges" aria-label="Status and evidence">${badges(model)}</ul>${model.docs.length === 0 ? "" : `
+    <p><a class="button" href="${docsHref(model.slug, null)}">Read the ${html(model.name)} docs</a></p>`}</header>
     ${sections.join("\n    ")}
     </article>
   </main>`;
@@ -292,49 +467,6 @@ function statusBadge(model: ProductModel): string {
 
 function evidenceBadge(badge: string, tag: "li" | "span" = "li"): string {
   return `<${tag} class="badge evidence-badge"><span class="sr-only">Evidence: </span>${html(badge)}</${tag}>`;
-}
-
-function document(page: { title: string; description: string; canonical: string; css: string; body: string }): string {
-  return `<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="color-scheme" content="light dark">
-  <meta name="description" content="${attr(page.description)}">
-  <link rel="canonical" href="${attr(page.canonical)}">
-  <meta property="og:type" content="website">
-  <meta property="og:title" content="${attr(page.title)}">
-  <meta property="og:description" content="${attr(page.description)}">
-  <meta property="og:url" content="${attr(page.canonical)}">
-  <meta name="generator" content="Forme">
-  <title>${html(page.title)}</title>
-  <style>
-${page.css}
-  </style>
-</head>
-<body>
-  <!-- Generated by Forme. Edit data/*.product or products.css, not this file. -->
-  <a class="skip-link" href="#main">Skip to content</a>
-  <header class="site-header"><div class="shell">
-    <a class="brand" href="${BASE}/">coding-adventures</a>
-    <nav aria-label="Primary navigation"><a href="${BASE}/products/">Products</a><a href="${BASE}/blog/index.html">Blog</a><a href="${REPO_URL}">Source</a></nav>
-  </div></header>
-  <div class="shell">
-  ${page.body}
-  </div>
-  <footer class="site-footer"><div class="shell"><p>Built with <a href="${FORME_LINK}">Forme</a>, the repository's own static-site pipeline. <a href="${BASE}/products/build-report/">Build report</a>.</p></div></footer>
-</body>
-</html>
-`;
-}
-
-function html(value: string): string {
-  return value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
-}
-
-function attr(value: string): string {
-  return html(value).replaceAll('"', "&quot;").replaceAll("'", "&#39;");
 }
 
 export default renderProducts;

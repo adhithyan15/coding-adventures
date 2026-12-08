@@ -3,7 +3,8 @@
 **Status:** Draft. The contract package `vos-pool-contract` is introduced by
 VOS-C01c. The bitmap and most-general implementations are separate work
 (VOS-C01i and VOS-C01a); no implementation or compiled-code proof is claimed
-here. X1 is pinned to `B = 8`. No second shipped width is claimed.
+here. The first implementation is specified in [VOS12](VOS12-pool-bitmap-implementation.md).
+X1 is pinned to `B = 8`. No second shipped width is claimed.
 
 **Layer:** Program model, the first fixed-id pool contract. It instantiates the
 contract anatomy of [VOS01](VOS01-component-contract-model.md) in the interface

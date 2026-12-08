@@ -21,7 +21,7 @@ func TestAnalyzeScopesWithOfflineExports(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("the local toolchain fixture uses the host go executable path")
 	}
-	root := t.TempDir()
+	root := physicalTestDir(t)
 	writeExportFixture(t, root)
 	module := exportTestModule
 	writeFixture(t, root, "client.go", `package fixture
@@ -123,7 +123,7 @@ func TestExternalImport(t *testing.T) { _ = fixture.NewDialer() }
 	writeFixture(t, root, "required_capabilities.json", `{"version":1,"package":"go/export-fixture","capabilities":[{"category":"net","action":"connect","target":"*:*","justification":"Connect to configured service endpoints."},{"category":"net","action":"dns","target":"lookup.example","justification":"Resolve the explicitly requested lookup name."},{"category":"net","action":"dns","target":"ip.example","justification":"Resolve the explicitly requested IP lookup name."},{"category":"net","action":"dns","target":"netip.example","justification":"Resolve the explicitly requested IP lookup name."},{"category":"net","action":"dns","target":"srv.example","justification":"Resolve the explicitly requested service name."},{"category":"net","action":"dns","target":"cname.example","justification":"Resolve the explicitly requested canonical name."},{"category":"net","action":"dns","target":"198.51.100.7","justification":"Resolve the explicitly requested reverse name."},{"category":"net","action":"dns","target":"mx.example","justification":"Resolve the explicitly requested mail name."},{"category":"net","action":"dns","target":"ns.example","justification":"Resolve the explicitly requested name server."},{"category":"net","action":"dns","target":"txt.example","justification":"Resolve the explicitly requested text records."}],"justification":"This package dials and explicitly looks up service endpoints."}`)
 	writeFixture(t, root, testManifestName, `{"version":1,"package":"go/export-fixture","capabilities":[{"category":"net","action":"listen","target":"127.0.0.1:*","justification":"Bind a loopback listener for tests."}],"justification":"Tests bind only a loopback listener."}`)
 
-	goenv := filepath.Join(t.TempDir(), "ambient-go.env")
+	goenv := filepath.Join(physicalTestDir(t), "ambient-go.env")
 	if err := os.WriteFile(goenv, []byte("GOOS=windows\nGOARCH=386\nGOFLAGS=-tags=ambient\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -195,7 +195,7 @@ func TestIncompleteInternalTestIntakeDisablesProductionHelperPrecision(t *testin
 	if runtime.GOOS == "windows" {
 		t.Skip("the local toolchain fixture uses the host go executable path")
 	}
-	root := t.TempDir()
+	root := physicalTestDir(t)
 	writeExportFixture(t, root)
 	writeFixture(t, root, "client.go", `package fixture
 import "net"
@@ -289,19 +289,19 @@ func TestExternal(t *testing.T) { fixture.Public() }
 }
 
 func TestAnalyzeScopesWithTypeExportsRejectsMissingOrEmptyBundle(t *testing.T) {
-	root := t.TempDir()
+	root := physicalTestDir(t)
 	writeExportFixture(t, root)
 	writeFixture(t, root, "client.go", "package fixture\nconst value = 1\n")
 	if _, err := AnalyzeScopesWithTypeExports(root, ""); err == nil || !strings.Contains(err.Error(), "path is empty") {
 		t.Fatalf("empty export bundle path must fail closed: %v", err)
 	}
-	if _, err := AnalyzeScopesWithTypeExports(root, filepath.Join(t.TempDir(), "missing")); err == nil || !strings.Contains(err.Error(), "link or unreadable component") {
+	if _, err := AnalyzeScopesWithTypeExports(root, filepath.Join(physicalTestDir(t), "missing")); err == nil || !strings.Contains(err.Error(), "link or unreadable component") {
 		t.Fatalf("missing export bundle must fail closed: %v", err)
 	}
 }
 
 func TestTypeExportBundleRejectsArchiveMutationAndWrongContext(t *testing.T) {
-	root := t.TempDir()
+	root := physicalTestDir(t)
 	writeExportFixture(t, root)
 	writeFixture(t, root, "client.go", `package fixture
 import "net"
@@ -363,7 +363,7 @@ func NewDialer() net.Dialer { return net.Dialer{} }
 }
 
 func TestClosedImporterRejectsMissingArchiveWithoutFallback(t *testing.T) {
-	root := t.TempDir()
+	root := physicalTestDir(t)
 	writeExportFixture(t, root)
 	writeFixture(t, root, "client.go", "package fixture\nimport \"net\"\nvar _ net.Conn\n")
 	bundleDir := filepath.Join(privateTestDir(t), "exports")
@@ -381,7 +381,7 @@ func TestClosedImporterRejectsMissingArchiveWithoutFallback(t *testing.T) {
 }
 
 func TestTypeExportBundleTargetContextAndIdentityMismatchesFailBothScopes(t *testing.T) {
-	root := t.TempDir()
+	root := physicalTestDir(t)
 	writeExportFixture(t, root)
 	writeFixture(t, root, "client.go", `package fixture
 import "net"
@@ -437,7 +437,7 @@ func dialer() net.Dialer { return net.Dialer{} }
 }
 
 func TestTypeExportManifestRejectsMalformedInventories(t *testing.T) {
-	root := t.TempDir()
+	root := physicalTestDir(t)
 	writeExportFixture(t, root)
 	writeFixture(t, root, "client.go", `package fixture
 import "net"
@@ -490,7 +490,7 @@ var _ net.Conn
 }
 
 func TestTypeExportBundleLoaderRejectsUnknownTrailingAndUnsafePaths(t *testing.T) {
-	root := t.TempDir()
+	root := physicalTestDir(t)
 	writeExportFixture(t, root)
 	writeFixture(t, root, "client.go", "package fixture\nimport \"net\"\nvar _ net.Conn\n")
 	bundleDir := filepath.Join(privateTestDir(t), "exports")
@@ -573,7 +573,7 @@ func TestTypeExportBundleLoaderRejectsUnknownTrailingAndUnsafePaths(t *testing.T
 		t.Fatalf("traversing archive path accepted: %v", err)
 	}
 	writeManifest(original)
-	alias := filepath.Join(t.TempDir(), "exports-link")
+	alias := filepath.Join(physicalTestDir(t), "exports-link")
 	if err := os.Symlink(bundleDir, alias); err != nil {
 		t.Skipf("directory symlinks unavailable: %v", err)
 	}
@@ -583,7 +583,7 @@ func TestTypeExportBundleLoaderRejectsUnknownTrailingAndUnsafePaths(t *testing.T
 }
 
 func TestNetTypeOnlyReferenceDoesNotRequireAuthority(t *testing.T) {
-	root := t.TempDir()
+	root := physicalTestDir(t)
 	writeExportFixture(t, root)
 	writeFixture(t, root, "types.go", `package fixture
 import "net"
@@ -633,7 +633,7 @@ const answer = 42
 	}
 	for _, test := range cases {
 		t.Run(test.name, func(t *testing.T) {
-			root := t.TempDir()
+			root := physicalTestDir(t)
 			writeExportFixture(t, root)
 			writeFixture(t, root, "client.go", test.source)
 			writeFixture(t, root, "required_capabilities.json", `{"version":1,"package":"go/export-fixture","capabilities":[],"justification":"This package has no declared authority."}`)
@@ -650,7 +650,7 @@ const answer = 42
 }
 
 func TestDynamicNetworkLikeMethodInSiblingFileRemainsCoarse(t *testing.T) {
-	root := t.TempDir()
+	root := physicalTestDir(t)
 	writeExportFixture(t, root)
 	writeFixture(t, root, "network_types.go", `package fixture
 import "net"
@@ -688,7 +688,7 @@ var lookupHost = net.LookupHost
 }
 
 func TestNetworkHandleEscapeRemainsCoarseAfterResolvedDial(t *testing.T) {
-	root := t.TempDir()
+	root := physicalTestDir(t)
 	writeExportFixture(t, root)
 	writeFixture(t, root, "client.go", `package fixture
 import "net"
@@ -714,7 +714,7 @@ func escaped() {
 }
 
 func TestTypedNetClassifierHandlesDotValuesUnknownIOAndNonIdentifierEscapes(t *testing.T) {
-	root := t.TempDir()
+	root := physicalTestDir(t)
 	writeExportFixture(t, root)
 	source := `package fixture
 import (
@@ -880,7 +880,7 @@ func resolverMethodExpression(r *Resolver) {
 			doubleEscapeFindings = append(doubleEscapeFindings, finding)
 		}
 	}
-	if len(doubleEscapeFindings) != 2 || doubleEscapeFindings[0].sourceOffset >= doubleEscapeFindings[1].sourceOffset || doubleEscapeFindings[0].orderOrdinal != 0 || doubleEscapeFindings[1].orderOrdinal != 1 {
+	if len(doubleEscapeFindings) != 2 || doubleEscapeFindings[0].source.offset >= doubleEscapeFindings[1].source.offset || doubleEscapeFindings[0].orderOrdinal != 0 || doubleEscapeFindings[1].orderOrdinal != 1 {
 		t.Fatalf("two argument uses must remain distinct and ordered: %+v", doubleEscapeFindings)
 	}
 	var cliOut, cliErr strings.Builder
@@ -896,7 +896,7 @@ func resolverMethodExpression(r *Resolver) {
 }
 
 func TestListenPacketWriteToDoesNotInheritListenerTarget(t *testing.T) {
-	root := t.TempDir()
+	root := physicalTestDir(t)
 	writeExportFixture(t, root)
 	writeFixture(t, root, "client.go", `package fixture
 import "net"
@@ -922,7 +922,7 @@ func sendPacket() {
 }
 
 func TestGeneratedCapabilitySourceRemainsTypeContextButHasNoAnalyzerFindings(t *testing.T) {
-	root := t.TempDir()
+	root := physicalTestDir(t)
 	writeExportFixture(t, root)
 	writeFixture(t, root, "client.go", "package fixture\nconst value = 1\n")
 	writeFixture(t, root, "gen_capabilities.go", `package fixture
@@ -950,7 +950,7 @@ func generatedRawCalls() {
 }
 
 func TestBundleDirectRootsMustExactlyMatchAdmittedSourceImports(t *testing.T) {
-	root := t.TempDir()
+	root := physicalTestDir(t)
 	writeExportFixture(t, root)
 	writeFixture(t, root, "client.go", "package fixture\nimport \"net\"\nvar _ net.Conn\n")
 	writeFixture(t, root, "required_capabilities.json", `{"version":1,"package":"go/export-fixture","capabilities":[],"justification":"This package only names a network type."}`)
@@ -985,7 +985,7 @@ func TestBundleDirectRootsMustExactlyMatchAdmittedSourceImports(t *testing.T) {
 }
 
 func TestExplicitBundleTypeChecksPurePackageWithoutNetImports(t *testing.T) {
-	root := t.TempDir()
+	root := physicalTestDir(t)
 	writeExportFixture(t, root)
 	writeFixture(t, root, "client.go", "package fixture\nvar value int = \"wrong type\"\n")
 	writeFixture(t, root, "required_capabilities.json", `{"version":1,"package":"go/export-fixture","capabilities":[],"justification":"This package is intended to be pure."}`)
@@ -1003,7 +1003,7 @@ func TestExplicitBundleTypeChecksPurePackageWithoutNetImports(t *testing.T) {
 }
 
 func TestCrossScopeNetTypesStillClassifyTestEffects(t *testing.T) {
-	root := t.TempDir()
+	root := physicalTestDir(t)
 	writeExportFixture(t, root)
 	writeFixture(t, root, "client.go", `package fixture
 import "net"
@@ -1043,7 +1043,7 @@ func TestAliasDial(t *testing.T) {
 }
 
 func TestProductionTypeCheckFailureBlocksBothScopes(t *testing.T) {
-	root := t.TempDir()
+	root := physicalTestDir(t)
 	writeExportFixture(t, root)
 	writeFixture(t, root, "client.go", `package fixture
 import "net"
@@ -1069,7 +1069,7 @@ func TestNoop(t *testing.T) {}
 }
 
 func TestExternalTestsCannotResolveUnexportedProductionNames(t *testing.T) {
-	root := t.TempDir()
+	root := physicalTestDir(t)
 	writeExportFixture(t, root)
 	writeFixture(t, root, "client.go", `package fixture
 func privateName() int { return 42 }
@@ -1114,7 +1114,7 @@ func TestPrivate(t *testing.T) {
 }
 
 func TestLookupPortRemainsNonAuthorizableCoarseFinding(t *testing.T) {
-	root := t.TempDir()
+	root := physicalTestDir(t)
 	writeExportFixture(t, root)
 	writeFixture(t, root, "port.go", `package fixture
 import "net"
@@ -1192,7 +1192,7 @@ func TestNetworkHostCanonicalizationAndGoArchFeatureContract(t *testing.T) {
 }
 
 func TestEmptyTestManifestPresenceChangesPackageDigest(t *testing.T) {
-	root := t.TempDir()
+	root := physicalTestDir(t)
 	writeExportFixture(t, root)
 	writeFixture(t, root, "plain.go", "package fixture\n")
 	prod, tests, err := readSourceScopes(root, exportTestModule, buildContextForTest())
@@ -1230,7 +1230,7 @@ func TestEmptyTestManifestPresenceChangesPackageDigest(t *testing.T) {
 }
 
 func TestProducerRejectsForeignSameBasenameImport(t *testing.T) {
-	root := t.TempDir()
+	root := physicalTestDir(t)
 	writeExportFixture(t, root)
 	writeFixture(t, root, "plain.go", "package fixture\n")
 	writeFixture(t, root, "external_test.go", `package fixture_test
@@ -1247,7 +1247,7 @@ func TestProducerRefusesPreexistingOutputAndSourceSymlink(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("symlink creation requires platform-specific privileges on Windows")
 	}
-	root := t.TempDir()
+	root := physicalTestDir(t)
 	writeExportFixture(t, root)
 	writeFixture(t, root, "plain.go", "package fixture\n")
 	preexisting := filepath.Join(privateTestDir(t), "exports")
@@ -1258,7 +1258,7 @@ func TestProducerRefusesPreexistingOutputAndSourceSymlink(t *testing.T) {
 		t.Fatalf("preexisting output was not refused: %v", err)
 	}
 
-	external := filepath.Join(t.TempDir(), "outside.go")
+	external := filepath.Join(physicalTestDir(t), "outside.go")
 	writeFixture(t, filepath.Dir(external), filepath.Base(external), "package fixture\n")
 	if err := os.Symlink(external, filepath.Join(root, "linked.go")); err != nil {
 		t.Fatal(err)
@@ -1276,7 +1276,7 @@ func TestProducerRefusesPreexistingOutputAndSourceSymlink(t *testing.T) {
 }
 
 func TestProductionAndTestDeclarationsDoNotUnion(t *testing.T) {
-	root := t.TempDir()
+	root := physicalTestDir(t)
 	writeExportFixture(t, root)
 	writeFixture(t, root, "prod.go", `package fixture
 import "os"
@@ -1315,7 +1315,7 @@ func TestScopeManifestValidationFailsClosed(t *testing.T) {
 	}
 	for _, test := range cases {
 		t.Run(test.name, func(t *testing.T) {
-			root := t.TempDir()
+			root := physicalTestDir(t)
 			writeExportFixture(t, root)
 			writeFixture(t, root, "plain.go", "package fixture\n")
 			writeFixture(t, root, "required_capabilities.json", test.manifest)
@@ -1331,7 +1331,7 @@ func TestScopeManifestValidationFailsClosed(t *testing.T) {
 }
 
 func TestFFIExceptionAndGrantAreScopeLocal(t *testing.T) {
-	root := t.TempDir()
+	root := physicalTestDir(t)
 	writeExportFixture(t, root)
 	writeFixture(t, root, "prod.go", `package fixture
 import "plugin"
@@ -1416,7 +1416,7 @@ func containsSubstring(values []string, wanted string) bool {
 
 func privateTestDir(t *testing.T) string {
 	t.Helper()
-	dir := t.TempDir()
+	dir := physicalTestDir(t)
 	if runtime.GOOS != "windows" {
 		if err := os.Chmod(dir, 0o700); err != nil {
 			t.Fatal(err)

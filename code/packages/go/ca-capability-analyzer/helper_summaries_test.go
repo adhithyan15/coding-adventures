@@ -337,16 +337,16 @@ func TestOriginStateStorageCapThroughClassifier(t *testing.T) {
 	for _, fixture := range []struct {
 		name         string
 		aliases      int
-		wantAdmitted int
+		wantRetained int
 		wantRefused  bool
 	}{
-		{name: "exact-boundary", aliases: maxHelperOriginStateEntries - 32768 - 1, wantAdmitted: maxHelperOriginStateEntries},
-		{name: "plus-one", aliases: maxHelperOriginStateEntries - 32768, wantAdmitted: maxHelperOriginStateEntries, wantRefused: true},
+		{name: "exact-boundary", aliases: maxHelperOriginStateEntries - 32768 - 1, wantRetained: maxHelperOriginStateEntries},
+		{name: "plus-one", aliases: maxHelperOriginStateEntries - 32768, wantRetained: 0, wantRefused: true},
 	} {
 		t.Run(fixture.name, func(t *testing.T) {
 			source := originStateCapSource(32768, fixture.aliases)
 			sourcePairCount := 32768 + fixture.aliases + 1 // acquisitions + aliases + consume's admitted formal
-			if sourcePairCount != fixture.wantAdmitted && !(fixture.wantRefused && sourcePairCount == maxHelperOriginStateEntries+1) {
+			if sourcePairCount != fixture.wantRetained && !(fixture.wantRefused && sourcePairCount == maxHelperOriginStateEntries+1) {
 				t.Fatalf("independent source pair arithmetic = %d for %+v", sourcePairCount, fixture)
 			}
 			fset, file, info := typecheckHelperSource(t, source)
@@ -382,17 +382,20 @@ func TestOriginStateStorageCapThroughClassifier(t *testing.T) {
 				t.Fatalf("independent normative transfer-work oracle = %d, exceeds limit", expectedWork)
 			}
 			t.Logf("independent normative counters: bodies=1 caller-inventory=%d callsites=%d tracked-object-uses=%d tracked-slots=1 forwarding-hops=1 transfer-work=%d; origin-state source arithmetic=%d", callerUses, len(flow.analysis.callSites), uses, expectedWork, sourcePairCount)
-			if got := len(flow.workFacts); got != fixture.wantAdmitted {
-				t.Fatalf("admitted origin-state entries = %d, want %d", got, fixture.wantAdmitted)
+			if got := len(flow.workFacts); got != fixture.wantRetained {
+				t.Fatalf("retained origin-state entries after cleanup = %d, want %d", got, fixture.wantRetained)
 			}
 			if !fixture.wantRefused {
 				if flow.analysis.counts.Work != expectedWork || flow.analysis.counts.Bodies != 1 || flow.analysis.counts.CallerUses != callerUses || flow.analysis.counts.Callsites != 1 || flow.analysis.counts.ObjectUses != uses || flow.analysis.counts.MaxHops != 1 || flow.analysis.counts.SlotsPerBody[function.key] != 1 {
 					t.Fatalf("origin-state boundary counters=%+v, expected work=%d and one body/caller/call/use/slot/hop", flow.analysis.counts, expectedWork)
 				}
 			} else {
-				t.Logf("+1 scope oracle: bodies=1 caller-inventory=%d callsites=1 tracked-object-uses=%d tracked-slots=1 forwarding-hops=1 normative-transfer-work=%d; storage admitted=%d attempted=%d", callerUses, uses, expectedWork, len(flow.workFacts), sourcePairCount)
+				t.Logf("+1 scope oracle: bodies=1 caller-inventory=%d callsites=1 tracked-object-uses=%d tracked-slots=1 forwarding-hops=1 normative-transfer-work=%d; retained after cleanup=%d source-derived attempted=%d", callerUses, uses, expectedWork, len(flow.workFacts), sourcePairCount)
 			}
 			if fixture.wantRefused {
+				if flow.scopeBudgets == nil || flow.scopeBudgets.originStateCount != maxHelperOriginStateEntries || flow.scopeBudgets.originStateAttempted != maxHelperOriginStateEntries+1 {
+					t.Fatalf("scope ledger count/attempted = %v, want %d/%d", flow.scopeBudgets, maxHelperOriginStateEntries, maxHelperOriginStateEntries+1)
+				}
 				if !flow.budgetExceeded || !flow.originStateRefused || flow.transferWork != 0 || len(flow.supportedArgs) != 0 || len(flow.facts) != 0 || len(flow.originsByUse) != 0 {
 					t.Fatalf("+1 storage refusal retained A1 proof state or charged normative work: exceeded=%t refused=%t transferWork=%d supported=%d facts=%d origins=%d", flow.budgetExceeded, flow.originStateRefused, flow.transferWork, len(flow.supportedArgs), len(flow.facts), len(flow.originsByUse))
 				}
@@ -491,8 +494,11 @@ func TestOriginStateDiagnosticNamesCrossingInternalContext(t *testing.T) {
 	fset, files, infos, contexts := typecheckMixedHelperContexts(t, internalSource, externalSource)
 	scope := &sourceScope{name: "tests", files: files, fset: fset, typedContexts: contexts}
 	flow := buildHelperOriginFlow(scope, infos)
-	if len(flow.workFacts) != maxHelperOriginStateEntries || !flow.originStateRefused || len(flow.errors) != 1 {
-		t.Fatalf("mixed-context storage cap outcome entries=%d refused=%t errors=%v", len(flow.workFacts), flow.originStateRefused, flow.errors)
+	if len(flow.workFacts) != 0 || !flow.originStateRefused || len(flow.errors) != 1 {
+		t.Fatalf("mixed-context storage cap retained entries=%d refused=%t errors=%v", len(flow.workFacts), flow.originStateRefused, flow.errors)
+	}
+	if flow.scopeBudgets == nil || flow.scopeBudgets.originStateCount != maxHelperOriginStateEntries || flow.scopeBudgets.originStateAttempted != maxHelperOriginStateEntries+1 {
+		t.Fatalf("mixed-context scope ledger count/attempted = %v, want %d/%d", flow.scopeBudgets, maxHelperOriginStateEntries, maxHelperOriginStateEntries+1)
 	}
 	if flow.typedContexts["internal_test.go"] != "internal-tests" || flow.typedContexts["external_test.go"] != "external-tests" {
 		t.Fatalf("typed context mapping by admitted file = %v", flow.typedContexts)
@@ -511,8 +517,11 @@ func TestOriginStateTwoFormalCrossingIsSourceOrdered(t *testing.T) {
 	if 32768+32767+2 != maxHelperOriginStateEntries+1 {
 		t.Fatal("two-formal boundary source arithmetic changed")
 	}
-	if len(flow.workFacts) != maxHelperOriginStateEntries || !flow.originStateRefused || flow.transferWork != 0 {
-		t.Fatalf("two-formal storage refusal entries=%d refused=%t transferWork=%d errors=%v", len(flow.workFacts), flow.originStateRefused, flow.transferWork, flow.errors)
+	if len(flow.workFacts) != 0 || !flow.originStateRefused || flow.transferWork != 0 {
+		t.Fatalf("two-formal storage refusal retained entries=%d refused=%t transferWork=%d errors=%v", len(flow.workFacts), flow.originStateRefused, flow.transferWork, flow.errors)
+	}
+	if flow.scopeBudgets == nil || flow.scopeBudgets.originStateCount != maxHelperOriginStateEntries || flow.scopeBudgets.originStateAttempted != maxHelperOriginStateEntries+1 {
+		t.Fatalf("two-formal scope ledger count/attempted = %v, want %d/%d", flow.scopeBudgets, maxHelperOriginStateEntries, maxHelperOriginStateEntries+1)
 	}
 	if len(flow.errors) != 1 || !strings.Contains(flow.errors[0], "kind=parameter ordinal=1") || !strings.Contains(flow.errors[0], fmt.Sprintf("file=fixture.go offset=%d kind=connection action=connect target=198.51.100.2:8081 result=0", secondTokenOffset)) {
 		t.Fatalf("two-formal crossing diagnostic = %v; want ordinal 1 and the second acquisition token at offset %d", flow.errors, secondTokenOffset)

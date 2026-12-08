@@ -6,9 +6,9 @@ import math
 import struct
 from collections.abc import Iterator
 
-import pytest
+from _harness import MonkeyPatch, raises, wrap_test
+from coding_adventures_test_bootstrap import Suite
 from oscillator import SampleBuffer
-
 from pcm_audio import (
     DEFAULT_BIT_DEPTH,
     DEFAULT_CHANNEL_COUNT,
@@ -90,30 +90,8 @@ def test_pcm_format_validates_v1_shape() -> None:
     assert pcm_format.integer_sample_rate() == 8
 
 
-@pytest.mark.parametrize(
-    ("kwargs", "message"),
-    [
-        ({"sample_rate_hz": 0.0}, "sample_rate_hz"),
-        ({"sample_rate_hz": math.inf}, "sample_rate_hz"),
-        ({"sample_rate_hz": MAX_SAMPLE_RATE_HZ + 1.0}, "MAX_SAMPLE_RATE_HZ"),
-        ({"channel_count": 2}, "mono"),
-        ({"channel_count": 9}, "MAX_CHANNELS"),
-        ({"channel_count": True}, "channel_count"),
-        ({"bit_depth": 24}, "16-bit"),
-        ({"bit_depth": 0}, "bit_depth"),
-        ({"full_scale_voltage": 0.0}, "full_scale_voltage"),
-    ],
-)
-def test_pcm_format_rejects_invalid_shapes(
-    kwargs: dict[str, object],
-    message: str,
-) -> None:
-    with pytest.raises(ValueError, match=message):
-        PCMFormat(**kwargs)
-
-
 def test_integer_sample_rate_rejects_fractional_rates() -> None:
-    with pytest.raises(ValueError, match="integer-valued"):
+    with raises(ValueError, match="integer-valued"):
         PCMFormat(sample_rate_hz=44_100.5).integer_sample_rate()
 
 
@@ -124,16 +102,6 @@ def test_float_to_pcm16_clips_and_reports_clipping() -> None:
     assert float_to_pcm16(2.0) == (32767, True)
     assert float_to_pcm16(-2.0) == (-32768, True)
     assert _safe_round_sample(0.5) == safe_round_sample(0.5)
-
-
-@pytest.mark.parametrize(
-    "sample", [math.nan, math.inf, -math.inf, True, False, object()]
-)
-def test_float_to_pcm16_rejects_non_finite_or_non_real_samples(
-    sample: object,
-) -> None:
-    with pytest.raises(ValueError, match="sample"):
-        float_to_pcm16(sample)  # type: ignore[arg-type]
 
 
 def test_encode_sample_buffer_tracks_clipping_and_timing() -> None:
@@ -165,45 +133,29 @@ def test_pcm_buffer_packs_little_endian_bytes() -> None:
     assert pcm.to_little_endian_bytes() == b"\x00\x00\xff\x7f\x00\x80"
 
 
-@pytest.mark.parametrize(
-    ("samples", "message"),
-    [
-        ((True,), "PCM integer"),
-        ((32768,), "signed 16-bit"),
-        ((-32769,), "signed 16-bit"),
-    ],
-)
-def test_pcm_buffer_rejects_invalid_integer_samples(
-    samples: tuple[object, ...],
-    message: str,
-) -> None:
-    with pytest.raises(ValueError, match=message):
-        PCMBuffer(samples, PCMFormat())
-
-
 def test_pcm_buffer_rejects_invalid_metadata() -> None:
-    with pytest.raises(ValueError, match="pcm_format"):
+    with raises(ValueError, match="pcm_format"):
         PCMBuffer((0,), object())  # type: ignore[arg-type]
-    with pytest.raises(ValueError, match="start_time_seconds"):
+    with raises(ValueError, match="start_time_seconds"):
         PCMBuffer((0,), PCMFormat(), start_time_seconds=math.nan)
-    with pytest.raises(ValueError, match="clipped_sample_count"):
+    with raises(ValueError, match="clipped_sample_count"):
         PCMBuffer((0,), PCMFormat(), clipped_sample_count=-1)
-    with pytest.raises(ValueError, match="clipped_sample_count"):
+    with raises(ValueError, match="clipped_sample_count"):
         PCMBuffer((0,), PCMFormat(), clipped_sample_count=True)  # type: ignore[arg-type]
 
 
 def test_pcm_buffer_rejects_invalid_indexes() -> None:
     pcm = PCMBuffer((0,), PCMFormat())
-    with pytest.raises(ValueError, match="index"):
+    with raises(ValueError, match="index"):
         pcm.time_at(1)
-    with pytest.raises(ValueError, match="index"):
+    with raises(ValueError, match="index"):
         pcm.time_at(True)  # type: ignore[arg-type]
-    with pytest.raises(ValueError, match="index"):
+    with raises(ValueError, match="index"):
         pcm.time_at(-1)
 
 
 def test_encode_sample_buffer_rejects_non_sample_buffer() -> None:
-    with pytest.raises(ValueError, match="sample_buffer"):
+    with raises(ValueError, match="sample_buffer"):
         encode_sample_buffer(object())  # type: ignore[arg-type]
 
 
@@ -215,39 +167,39 @@ def test_pcm_buffer_rejects_oversized_allocation() -> None:
         def __iter__(self) -> Iterator[int]:
             return iter(())
 
-    with pytest.raises(ValueError, match="MAX_SAMPLES"):
+    with raises(ValueError, match="MAX_SAMPLES"):
         PCMBuffer(samples=FakeOversizedSeq(), pcm_format=PCMFormat())  # type: ignore[arg-type]
 
 
 def test_pcm_buffer_to_little_endian_bytes_rejects_oversized(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: MonkeyPatch,
 ) -> None:
     import pcm_audio.pcm_audio as pcm_mod
 
     monkeypatch.setattr(pcm_mod, "MAX_WAV_BYTES", 4)
     pcm = PCMBuffer((0, 1, 2), PCMFormat())
-    with pytest.raises(ValueError, match="MAX_WAV_BYTES"):
+    with raises(ValueError, match="MAX_WAV_BYTES"):
         pcm.to_little_endian_bytes()
 
 
 def test_encode_sample_buffer_rejects_oversized(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: MonkeyPatch,
 ) -> None:
     import pcm_audio.pcm_audio as pcm_mod
 
     monkeypatch.setattr(pcm_mod, "MAX_SAMPLES", 2)
     buf = SampleBuffer(samples=(0.0, 0.1, 0.2), sample_rate_hz=100.0)
-    with pytest.raises(ValueError, match="MAX_SAMPLES"):
+    with raises(ValueError, match="MAX_SAMPLES"):
         encode_sample_buffer(buf)
 
 
 def test_samples_to_pcm_buffer_rejects_oversized(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: MonkeyPatch,
 ) -> None:
     import pcm_audio.pcm_audio as pcm_mod
 
     monkeypatch.setattr(pcm_mod, "MAX_SAMPLES", 2)
-    with pytest.raises(ValueError, match="MAX_SAMPLES"):
+    with raises(ValueError, match="MAX_SAMPLES"):
         samples_to_pcm_buffer((0.0, 0.1, 0.2), sample_rate_hz=100.0)
 
 
@@ -322,7 +274,7 @@ def test_validate_wav_header_rejects_unaligned_data_chunk() -> None:
         bits_per_sample=16,
         pcm_data=b"\x00\x00\x00",
     )
-    with pytest.raises(ValueError, match="multiple of block align"):
+    with raises(ValueError, match="multiple of block align"):
         validate_wav_header(wav_bytes)
 
 
@@ -333,67 +285,50 @@ def test_from_wav_bytes_rejects_multi_channel() -> None:
         bits_per_sample=16,
         pcm_data=b"\x00\x00\x00\x00",
     )
-    with pytest.raises(ValueError, match="only mono WAV files are supported"):
+    with raises(ValueError, match="only mono WAV files are supported"):
         from_wav_bytes(wav_bytes)
 
 
-@pytest.mark.parametrize(
-    ("corrupt_bytes", "msg"),
-    [
-        (b"RIFF1234NOTW".ljust(44, b"\x00"), "WAV"),
-        (b"NOTR1234WAVE".ljust(44, b"\x00"), "RIFF"),
-        (b"RIFF\x00\x00\x00\x00WAVE".ljust(44, b"\x00"), "RIFF payload size too small"),
-        (b"short", "smaller than minimum header size"),
-    ],
-)
-def test_validate_wav_header_rejects_corrupted_magic(
-    corrupt_bytes: bytes,
-    msg: str,
-) -> None:
-    with pytest.raises(ValueError, match=msg):
-        validate_wav_header(corrupt_bytes)
-
-
 def test_validate_wav_header_rejects_non_bytes() -> None:
-    with pytest.raises(ValueError, match="wav_bytes must be bytes"):
+    with raises(ValueError, match="wav_bytes must be bytes"):
         validate_wav_header("not bytes")  # type: ignore[arg-type]
 
 
-def test_validate_wav_header_rejects_oversized(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_validate_wav_header_rejects_oversized(monkeypatch: MonkeyPatch) -> None:
     import pcm_audio.pcm_audio as pcm_mod
 
     monkeypatch.setattr(pcm_mod, "MAX_WAV_BYTES", 10)
-    with pytest.raises(ValueError, match="MAX_WAV_BYTES"):
+    with raises(ValueError, match="MAX_WAV_BYTES"):
         validate_wav_header(b"0" * 20)
 
 
 def test_validate_wav_header_rejects_chunk_exceeding_buffer() -> None:
     bad_chunk = struct.pack("<4sI4s4sI", b"RIFF", 100, b"WAVE", b"fmt ", 1000)
-    with pytest.raises(ValueError, match="exceeds buffer"):
+    with raises(ValueError, match="exceeds buffer"):
         validate_wav_header(bad_chunk.ljust(50, b"\x00"))
 
 
 def test_validate_wav_header_rejects_unsupported_audio_format() -> None:
     wav_bytes = _build_test_wav_bytes(audio_format=7)
-    with pytest.raises(ValueError, match="unsupported WAV audio format"):
+    with raises(ValueError, match="unsupported WAV audio format"):
         validate_wav_header(wav_bytes)
 
 
 def test_validate_wav_header_rejects_bad_channel_count() -> None:
     wav_bytes = _build_test_wav_bytes(channels=0)
-    with pytest.raises(ValueError, match="unsupported channel count"):
+    with raises(ValueError, match="unsupported channel count"):
         validate_wav_header(wav_bytes)
 
 
 def test_validate_wav_header_rejects_bad_sample_rate() -> None:
     wav_bytes = _build_test_wav_bytes(sample_rate=0)
-    with pytest.raises(ValueError, match="sample rate 0"):
+    with raises(ValueError, match="sample rate 0"):
         validate_wav_header(wav_bytes)
 
 
 def test_validate_wav_header_rejects_bad_bit_depth() -> None:
     wav_bytes = _build_test_wav_bytes(bits_per_sample=24)
-    with pytest.raises(ValueError, match="unsupported bit depth"):
+    with raises(ValueError, match="unsupported bit depth"):
         validate_wav_header(wav_bytes)
 
 
@@ -414,7 +349,7 @@ def test_validate_wav_header_rejects_bad_float_bit_depth() -> None:
     )
     header = struct.pack("<4sI4s", b"RIFF", 4 + len(fmt) + 8, b"WAVE")
     data = struct.pack("<4sI", b"data", 0)
-    with pytest.raises(ValueError, match="IEEE float"):
+    with raises(ValueError, match="IEEE float"):
         validate_wav_header(header + fmt + data)
 
 
@@ -424,16 +359,16 @@ def test_validate_wav_header_rejects_small_fmt_chunk() -> None:
     extra = struct.pack("<4sI", b"JUNK", 8) + b"\x00" * 8
     header = struct.pack("<4sI4s", b"RIFF", 4 + len(fmt) + len(extra) + 8, b"WAVE")
     data = struct.pack("<4sI", b"data", 0)
-    with pytest.raises(ValueError, match="fmt chunk size too small"):
+    with raises(ValueError, match="fmt chunk size too small"):
         validate_wav_header(header + fmt + extra + data)
 
 
 def test_finite_float_rejects_non_finite_start_time() -> None:
-    with pytest.raises(ValueError, match="start_time_seconds must be finite"):
+    with raises(ValueError, match="start_time_seconds must be finite"):
         samples_to_pcm_buffer(
             (0.0,), sample_rate_hz=100.0, start_time_seconds=float("nan")
         )
-    with pytest.raises(ValueError, match="start_time_seconds must be a finite real"):
+    with raises(ValueError, match="start_time_seconds must be a finite real"):
         samples_to_pcm_buffer(
             (0.0,),
             sample_rate_hz=100.0,
@@ -444,14 +379,14 @@ def test_finite_float_rejects_non_finite_start_time() -> None:
 def test_validate_wav_header_rejects_inconsistent_block_align() -> None:
     wav = bytearray(_build_test_wav_bytes())
     wav[32] = 99
-    with pytest.raises(ValueError, match="inconsistent block align"):
+    with raises(ValueError, match="inconsistent block align"):
         validate_wav_header(bytes(wav))
 
 
 def test_validate_wav_header_rejects_inconsistent_byte_rate() -> None:
     wav = bytearray(_build_test_wav_bytes())
     wav[28] = 99
-    with pytest.raises(ValueError, match="inconsistent byte rate"):
+    with raises(ValueError, match="inconsistent byte rate"):
         validate_wav_header(bytes(wav))
 
 
@@ -459,7 +394,7 @@ def test_validate_wav_header_rejects_missing_chunks() -> None:
     # 44 bytes total, but data chunk appears before fmt
     header = struct.pack("<4sI4s", b"RIFF", 36, b"WAVE")
     data_chunk = struct.pack("<4sI", b"data", 24) + b"\x00" * 24
-    with pytest.raises(ValueError, match="data chunk before fmt chunk"):
+    with raises(ValueError, match="data chunk before fmt chunk"):
         validate_wav_header(header + data_chunk)
 
 
@@ -467,25 +402,25 @@ def test_validate_wav_header_rejects_missing_fmt_and_data() -> None:
     # 44 bytes, valid other chunk but no fmt and no data
     header = struct.pack("<4sI4s", b"RIFF", 36, b"WAVE")
     other_chunk = struct.pack("<4sI", b"JUNK", 24) + b"\x00" * 24
-    with pytest.raises(ValueError, match="missing fmt chunk"):
+    with raises(ValueError, match="missing fmt chunk"):
         validate_wav_header(header + other_chunk)
 
     # Valid fmt chunk, but no data chunk
     fmt = struct.pack("<4sIHHIIHH", b"fmt ", 16, 1, 1, 44100, 88200, 2, 16)
     other = struct.pack("<4sI", b"JUNK", 8) + b"\x00" * 8
     hdr = struct.pack("<4sI4s", b"RIFF", 4 + len(fmt) + len(other), b"WAVE")
-    with pytest.raises(ValueError, match="missing data chunk"):
+    with raises(ValueError, match="missing data chunk"):
         validate_wav_header(hdr + fmt + other)
 
 
 def test_from_wav_bytes_rejects_sample_count_too_large(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: MonkeyPatch,
 ) -> None:
     import pcm_audio.pcm_audio as pcm_mod
 
     monkeypatch.setattr(pcm_mod, "MAX_SAMPLES", 1)
     wav_bytes = _build_test_wav_bytes(pcm_data=b"\x00\x00\x00\x00")  # 2 samples
-    with pytest.raises(ValueError, match="MAX_SAMPLES"):
+    with raises(ValueError, match="MAX_SAMPLES"):
         from_wav_bytes(wav_bytes)
 
 
@@ -528,3 +463,84 @@ def test_splitmix64_pbt_pcm_buffer_little_endian_roundtrip() -> None:
             struct.unpack_from("<h", raw_bytes, i * 2)[0] for i in range(length)
         ]
         assert recovered == samples
+
+
+def register_parametrized(suite: Suite) -> None:
+    """Register parametrized pcm_audio test cases."""
+    invalid_shapes: tuple[tuple[dict[str, object], str], ...] = (
+        ({"sample_rate_hz": 0.0}, "sample_rate_hz"),
+        ({"sample_rate_hz": math.inf}, "sample_rate_hz"),
+        ({"sample_rate_hz": MAX_SAMPLE_RATE_HZ + 1.0}, "MAX_SAMPLE_RATE_HZ"),
+        ({"channel_count": 2}, "mono"),
+        ({"channel_count": 9}, "MAX_CHANNELS"),
+        ({"channel_count": True}, "channel_count"),
+        ({"bit_depth": 24}, "16-bit"),
+        ({"bit_depth": 0}, "bit_depth"),
+        ({"full_scale_voltage": 0.0}, "full_scale_voltage"),
+    )
+    for idx, (kwargs, message) in enumerate(invalid_shapes):
+
+        def _check_shape(
+            kw: dict[str, object] = kwargs, msg: str = message
+        ) -> None:
+            with raises(ValueError, match=msg):
+                PCMFormat(**kw)  # type: ignore[arg-type]
+
+        suite.add(
+            f"test_pcm_audio/test_pcm_format_rejects_invalid_shapes.{idx}",
+            wrap_test(_check_shape),
+        )
+
+    bad_samples: tuple[object, ...] = (
+        math.nan,
+        math.inf,
+        -math.inf,
+        True,
+        False,
+        object(),
+    )
+    for idx, sample in enumerate(bad_samples):
+
+        def _check_sample(val: object = sample) -> None:
+            with raises(ValueError, match="sample"):
+                float_to_pcm16(val)  # type: ignore[arg-type]
+
+        suite.add(
+            f"test_pcm_audio/test_float_to_pcm16_rejects_non_finite_or_non_real_samples.{idx}",
+            wrap_test(_check_sample),
+        )
+
+    bad_ints: tuple[tuple[tuple[object, ...], str], ...] = (
+        ((True,), "PCM integer"),
+        ((32768,), "signed 16-bit"),
+        ((-32769,), "signed 16-bit"),
+    )
+    for idx, (samples, message) in enumerate(bad_ints):
+
+        def _check_ints(
+            vals: tuple[object, ...] = samples, msg: str = message
+        ) -> None:
+            with raises(ValueError, match=msg):
+                PCMBuffer(vals, PCMFormat())  # type: ignore[arg-type]
+
+        suite.add(
+            f"test_pcm_audio/test_pcm_buffer_rejects_invalid_integer_samples.{idx}",
+            wrap_test(_check_ints),
+        )
+
+    corrupt_headers: tuple[tuple[bytes, str], ...] = (
+        (b"RIFF1234NOTW".ljust(44, b"\x00"), "WAV"),
+        (b"NOTR1234WAVE".ljust(44, b"\x00"), "RIFF"),
+        (b"RIFF\x00\x00\x00\x00WAVE".ljust(44, b"\x00"), "RIFF payload size too small"),
+        (b"short", "smaller than minimum header size"),
+    )
+    for idx, (corrupt_bytes, msg) in enumerate(corrupt_headers):
+
+        def _check_magic(data: bytes = corrupt_bytes, expected: str = msg) -> None:
+            with raises(ValueError, match=expected):
+                validate_wav_header(data)
+
+        suite.add(
+            f"test_pcm_audio/test_validate_wav_header_rejects_corrupted_magic.{idx}",
+            wrap_test(_check_magic),
+        )

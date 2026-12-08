@@ -109,7 +109,7 @@ enum RepositorySourceInputBoundaryProjection {
     private static let embeddedJSON = #"""
         {
           "schema_version": 1,
-          "language_source_input_registry_sha256": "6b61f49f20ac3abe849aec6a8d24af11a30564f2865b0fb0946775e1f355fe0a",
+          "language_source_input_registry_sha256": "812b64a02199082e549b368d4e0ec8a30319d8dd56e16e83fa689f9c5f5c294d",
           "boundaries": [
             {
               "id": "dart-hash-map-v1-corpus-input",
@@ -194,24 +194,11 @@ enum RepositorySourceInputBoundaryProjection {
                 "exact_roots": [
                   "code/packages/python/assembler",
                   "code/packages/python/blas-library",
-                  "code/packages/python/bytecode-compiler",
                   "code/packages/python/ca-capability-analyzer",
                   "code/packages/python/clock",
                   "code/packages/python/clr-simulator",
-                  "code/packages/python/daw-envelope-lfo",
-                  "code/packages/python/daw-eq-dynamics",
-                  "code/packages/python/daw-mixer",
-                  "code/packages/python/daw-time-fx",
-                  "code/packages/python/daw-timeline",
                   "code/packages/python/device-simulator",
-                  "code/packages/python/dsp-complex",
-                  "code/packages/python/dsp-conv",
-                  "code/packages/python/dsp-dct",
-                  "code/packages/python/dsp-fft",
-                  "code/packages/python/dsp-filters",
-                  "code/packages/python/dsp-stft",
                   "code/packages/python/dsp-wavelets",
-                  "code/packages/python/fp-arithmetic",
                   "code/packages/python/gpu-core",
                   "code/packages/python/grammar-tools",
                   "code/packages/python/indian-music-theory",
@@ -226,19 +213,12 @@ enum RepositorySourceInputBoundaryProjection {
                   "code/packages/python/lexer",
                   "code/packages/python/logic-gates",
                   "code/packages/python/music-analysis",
-                  "code/packages/python/parallel-execution-engine",
-                  "code/packages/python/parser",
-                  "code/packages/python/riscv-simulator",
-                  "code/packages/python/rom-bios",
-                  "code/packages/python/simulator-protocol",
                   "code/packages/python/state-machine",
                   "code/packages/python/synth-fm-wavetable",
                   "code/packages/python/synth-physical-granular",
                   "code/packages/python/synth-subtractive",
                   "code/packages/python/test-bootstrap",
-                  "code/packages/python/tree-set-native",
-                  "code/packages/python/virtual-machine",
-                  "code/packages/python/wasm-simulator"
+                  "code/packages/python/tree-set-native"
                 ],
                 "descendant_roots": [],
                 "excluded_roots": []
