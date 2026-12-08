@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "pipeline": "coding-adventures-products",
   "reproducible": true,
-  "contentId": "sha256:cba0ec7a130ab97150b0dcde8580932cc5bc0ce7d2566cfcafa2364f8f4fe678",
+  "contentId": "sha256:2eeeb9488813810f93f520cf87a625549830e50478b889ecd7830282ab6dc8fc",
   "stages": [
     {
       "id": "source",
@@ -41,18 +41,18 @@
     },
     {
       "path": "factory/index.html",
-      "bytes": 54989,
-      "sha256": "3dfde37f32c17e40e55cfa60000d8a9ede07ec6ca90d11a8684ffd961ba591ff"
+      "bytes": 55129,
+      "sha256": "efde3644878214ccc70fbd5e15fb00db2eaf0099329f1481baf328d7c978ea8f"
     },
     {
       "path": "factory/lessons/index.html",
-      "bytes": 62018,
-      "sha256": "4189bb98ec8781a327ba34d0e49d54bd04c6ed4c108443b4fff03b87832e893f"
+      "bytes": 61961,
+      "sha256": "e3ded90cf3334059f7dbbdd70e5f62d5bd9ab491b5f9da5e6780b48b7d6866f8"
     },
     {
       "path": "factory/now-building/index.html",
-      "bytes": 36743,
-      "sha256": "f23bf5df2bf046aaa4ee52d0d76659ed385a610d213d30597ade402d6a3f37b0"
+      "bytes": 36964,
+      "sha256": "1069b5649074d9f69b01e0daf074033f0e6fa7e9db8ce47be7ed2002f3a49698"
     },
     {
       "path": "factory/playbook/index.html",
@@ -71,8 +71,8 @@
     },
     {
       "path": "products/build-tool/index.html",
-      "bytes": 14666,
-      "sha256": "785f52eae7d4b1e4d53857c2abe11092075c05b0f6a7414ab14578a16e5df8b0"
+      "bytes": 14767,
+      "sha256": "b2cd341c5417aa9bd52e19cfe21e088a4c2e928d97cac68dde184fcd79c8cb31"
     },
     {
       "path": "products/capability-security/index.html",
@@ -176,8 +176,8 @@
     },
     {
       "path": "products/forme/index.html",
-      "bytes": 22716,
-      "sha256": "eb5b53bac0459fb720660ec65874322d5f6eaf62d2b8bb8ae8a980d8c3b90cee"
+      "bytes": 22827,
+      "sha256": "d81dc65f0dc49a0462a5b16c85e6ac3eaa6124149e633dd454e9388c731b15d9"
     },
     {
       "path": "products/grammar-engine/index.html",
@@ -10736,8 +10736,8 @@
     },
     {
       "path": "products/warrant/index.html",
-      "bytes": 20198,
-      "sha256": "ab4b9ab1f7eac05334587c52a5fea6d47c1b69091f191e4922be64f59cf6e017"
+      "bytes": 19862,
+      "sha256": "515b7c158239e9551f3dd5a5130755d2696561c2adb8d7c6c107400ccf5713d8"
     },
     {
       "path": "products/wayback/gate-level/index.html",
