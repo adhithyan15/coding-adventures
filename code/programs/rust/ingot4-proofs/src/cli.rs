@@ -12,13 +12,17 @@
 //!
 //! `check` never trusts the committed file: it regenerates the receipt in memory, which re-runs
 //! the SAT miters, the DRAT checks, the enumerations and the controls, and then compares text.
-//! The file is read as bytes (at most [`MAX_RECEIPT`], regular files only, never a symlink), so
-//! a truncated, padded or non-UTF-8 receipt is a refusal, never a panic.
+//! The file is read as bytes (at most [`MAX_RECEIPT`]), so a truncated, padded or non-UTF-8
+//! receipt is a refusal, never a panic. A path that is a symlink or not a regular file is
+//! refused before it is opened, and the opened handle is checked to be a regular file again.
+//! What this does not guarantee: a link swapped in between the check and the open by another
+//! process is followed (without `libc`, and no `unsafe`, there is no `O_NOFOLLOW`); the handle
+//! check and the size cap bound what such a swap can do, they do not prevent it.
 
 use crate::{check_bytes, generate, Blocks, Specs};
 use hw_proof::{Failure, Generated};
 use std::fs;
-use std::io::Read;
+use std::io::{Read, Write};
 use std::path::{Component, Path, PathBuf};
 
 /// The receipt, relative to the program directory.
@@ -65,54 +69,110 @@ pub fn validate_path(p: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// A path as it appears in a message: lossy, escaped, at most 160 characters.
+fn show(p: &Path) -> String {
+    let t: String = p.to_string_lossy().chars().take(160).collect();
+    format!("{}", t.escape_debug())
+}
+
 /// Read a receipt file: a regular file (not a symlink), at most [`MAX_RECEIPT`] bytes.
 pub fn read_receipt(p: &Path) -> Result<Vec<u8>, String> {
     validate_path(p)?;
-    let meta =
-        fs::symlink_metadata(p).map_err(|e| format!("cannot stat the receipt: {}", e.kind()))?;
+    let not_regular = || {
+        format!(
+            "the receipt {} must be a regular file, not a symlink or a directory",
+            show(p)
+        )
+    };
+    let meta = fs::symlink_metadata(p)
+        .map_err(|e| format!("cannot stat the receipt {}: {}", show(p), e.kind()))?;
     if !meta.is_file() {
-        return Err("the receipt must be a regular file, not a symlink or a directory".to_string());
+        return Err(not_regular());
     }
-    let file = fs::File::open(p).map_err(|e| format!("cannot open the receipt: {}", e.kind()))?;
+    let file = fs::File::open(p)
+        .map_err(|e| format!("cannot open the receipt {}: {}", show(p), e.kind()))?;
+    // The handle, not the name: whatever was opened must be a regular file.
+    file.metadata()
+        .is_ok_and(|m| m.is_file())
+        .then_some(())
+        .ok_or_else(not_regular)?;
     // Read one byte more than the cap: a file over it is refused without reading the rest.
     let mut bytes = Vec::new();
     file.take(MAX_RECEIPT + 1)
         .read_to_end(&mut bytes)
-        .map_err(|e| format!("cannot read the receipt: {}", e.kind()))?;
+        .map_err(|e| format!("cannot read the receipt {}: {}", show(p), e.kind()))?;
     if bytes.len() as u64 > MAX_RECEIPT {
         return Err(format!("the receipt is larger than {MAX_RECEIPT} bytes"));
     }
     Ok(bytes)
 }
 
-/// Write a receipt: into a fresh temporary beside it (`create_new`, so a planted link is never
-/// written through), then renamed over the target. A symlink at the target is replaced.
+/// How many temporary names `write_receipt` tries before giving up.
+pub const TEMP_ATTEMPTS: u32 = 8;
+
+/// The `attempt`-th temporary name beside `p`: `<p>.tmp-<pid>-<attempt>`.
+pub fn temp_name(p: &Path, attempt: u32) -> PathBuf {
+    p.with_extension(format!("tmp-{}-{attempt}", std::process::id()))
+}
+
+/// Write a receipt: into a fresh temporary beside it (`create_new`, so a planted link or a
+/// stale file from a killed run is never written through or removed: the next name is tried),
+/// then renamed over the target. A symlink at the target is replaced.
 pub fn write_receipt(p: &Path, text: &str) -> Result<(), String> {
-    use std::io::Write;
     validate_path(p)?;
     if let Some(dir) = p.parent().filter(|d| !d.as_os_str().is_empty()) {
         fs::create_dir_all(dir)
-            .map_err(|e| format!("cannot create the directory: {}", e.kind()))?;
+            .map_err(|e| format!("cannot create the directory of {}: {}", show(p), e.kind()))?;
     }
-    let tmp = p.with_extension(format!("tmp-{}", std::process::id()));
-    // `create_new` fails if the name exists, and then it is not ours to remove.
-    let mut file = fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&tmp)
-        .map_err(|e| format!("cannot write the receipt: {}", e.kind()))?;
-    if let Err(e) = file
+    let mut staged = None;
+    for attempt in 0..TEMP_ATTEMPTS {
+        let tmp = temp_name(p, attempt);
+        match fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&tmp)
+        {
+            Ok(file) => {
+                staged = Some((tmp, file));
+                break;
+            }
+            // Not ours to remove: try the next name.
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(e) => {
+                return Err(format!(
+                    "cannot create the temporary file {}: {}",
+                    show(&tmp),
+                    e.kind()
+                ))
+            }
+        }
+    }
+    let Some((tmp, mut file)) = staged else {
+        return Err(format!(
+            "cannot create a temporary file beside {}: {TEMP_ATTEMPTS} names are taken",
+            show(p)
+        ));
+    };
+    let written = file
         .write_all(text.as_bytes())
-        .and_then(|()| file.sync_all())
-    {
-        drop(file);
-        let _ = fs::remove_file(&tmp);
-        return Err(format!("cannot write the receipt: {}", e.kind()));
-    }
+        .and_then(|()| file.sync_all());
     drop(file);
+    written.map_err(|e| {
+        let _ = fs::remove_file(&tmp);
+        format!(
+            "cannot write the temporary file {}: {}",
+            show(&tmp),
+            e.kind()
+        )
+    })?;
     fs::rename(&tmp, p).map_err(|e| {
         let _ = fs::remove_file(&tmp);
-        format!("cannot move the receipt into place: {}", e.kind())
+        format!(
+            "cannot move {} into place as {}: {}",
+            show(&tmp),
+            show(p),
+            e.kind()
+        )
     })
 }
 
@@ -177,4 +237,28 @@ pub fn run_with(cmd: &Cmd, blocks: &Blocks, specs: &Specs) -> (u8, Vec<String>, 
             }
         }
     }
+}
+
+/// The whole program: arguments in, two writers out, exit code back. `main` only calls this,
+/// so every path is testable. An argument that is not UTF-8 arrives as `None` and is a usage
+/// error (exit 2), and a failed write to standard output is exit 2, never a panic.
+pub fn main_with(args: &[Option<String>], out: &mut dyn Write, err: &mut dyn Write) -> u8 {
+    let text: Option<Vec<String>> = args.iter().cloned().collect();
+    let Some(cmd) = text.as_deref().and_then(parse) else {
+        let _ = writeln!(err, "usage: ingot4-proofs <gen|check> [--receipt <path>]");
+        return 2;
+    };
+    let (code, lines, errors) = run(&cmd);
+    for l in errors {
+        let _ = writeln!(err, "{l}");
+    }
+    let wrote = lines
+        .iter()
+        .try_for_each(|l| writeln!(out, "{l}"))
+        .and_then(|()| out.flush());
+    if wrote.is_err() {
+        let _ = writeln!(err, "cannot write to standard output");
+        return 2;
+    }
+    code
 }

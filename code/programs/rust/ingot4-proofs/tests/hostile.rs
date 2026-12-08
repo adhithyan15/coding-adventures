@@ -2,8 +2,8 @@
 
 use hw_proof::Code;
 use ingot4_proofs::cli::{
-    parse, read_receipt, report, run, run_with, validate_path, write_receipt, Cmd, DEFAULT_RECEIPT,
-    MAX_RECEIPT,
+    main_with, parse, read_receipt, report, run, run_with, temp_name, validate_path, write_receipt,
+    Cmd, DEFAULT_RECEIPT, MAX_RECEIPT, TEMP_ATTEMPTS,
 };
 use ingot4_proofs::{check_bytes, generate, Blocks, Specs};
 use std::fs;
@@ -19,11 +19,20 @@ fn refused(bytes: &[u8]) -> hw_proof::Failure {
     check_bytes(&blocks(), &Specs::default(), bytes).expect_err("a bad receipt is refused")
 }
 
-/// A fresh empty directory for one test.
+/// A fresh empty directory for one test: an unpredictable name, created with `create_dir`, so
+/// it fails if the name exists (nothing planted beforehand is ever reused).
 fn scratch(name: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("ingot4-proofs-{}-{name}", std::process::id()));
-    let _ = fs::remove_dir_all(&d);
-    fs::create_dir_all(&d).expect("a scratch directory");
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static N: AtomicU64 = AtomicU64::new(0);
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos());
+    let d = std::env::temp_dir().join(format!(
+        "ingot4-proofs-{}-{nanos}-{}-{name}",
+        std::process::id(),
+        N.fetch_add(1, Ordering::Relaxed)
+    ));
+    fs::create_dir(&d).expect("a fresh scratch directory (the name must not exist)");
     d
 }
 
@@ -206,18 +215,36 @@ fn the_file_layer_refuses_what_it_should_and_reads_what_it_should() {
         "no temporary file is left behind"
     );
     assert!(write_receipt(&PathBuf::from("../x"), "x").is_err());
-    // A temporary name that is already taken is refused, not overwritten.
+    // Temporary names already taken (a stale file from a killed run with this pid) are skipped,
+    // never overwritten or removed; when every name is taken the error names the target.
     let taken = d.join("taken.txt");
-    let tmp = taken.with_extension(format!("tmp-{}", std::process::id()));
-    fs::write(&tmp, "mine").unwrap();
-    assert!(write_receipt(&taken, "x").is_err());
-    assert_eq!(fs::read_to_string(&tmp).unwrap(), "mine");
-    // A bare file name has no parent directory to create (the test's working directory is the
-    // program directory; the file is removed again).
-    let bare = PathBuf::from(format!("ingot4-proofs-bare-{}.txt", std::process::id()));
-    write_receipt(&bare, "bare\n").unwrap();
-    assert_eq!(read_receipt(&bare).unwrap(), b"bare\n");
-    fs::remove_file(&bare).unwrap();
+    for attempt in 0..TEMP_ATTEMPTS - 1 {
+        fs::write(temp_name(&taken, attempt), "mine").unwrap();
+    }
+    write_receipt(&taken, "x").unwrap();
+    assert_eq!(fs::read_to_string(&taken).unwrap(), "x");
+    for attempt in 0..TEMP_ATTEMPTS - 1 {
+        assert_eq!(
+            fs::read_to_string(temp_name(&taken, attempt)).unwrap(),
+            "mine"
+        );
+    }
+    fs::write(temp_name(&taken, TEMP_ATTEMPTS - 1), "mine").unwrap();
+    let e = write_receipt(&taken, "y").unwrap_err();
+    assert!(
+        e.contains("taken.txt") && e.contains("names are taken"),
+        "{e}"
+    );
+    assert_eq!(fs::read_to_string(&taken).unwrap(), "x");
+    // A file name too long for the temporary name (the target itself fits): not "taken", an error.
+    let long_target = d.join("t".repeat(250));
+    let e = write_receipt(&long_target, "x").unwrap_err();
+    assert!(e.contains("cannot create the temporary file"), "{e}");
+    // Errors name the path, escaped and short.
+    let e = read_receipt(&d.join("odd\nname")).unwrap_err();
+    assert!(e.contains("odd\\nname") && !e.contains('\n'), "{e}");
+    let long = d.join("n".repeat(200));
+    assert!(read_receipt(&long).unwrap_err().len() < 400);
     let _ = fs::remove_dir_all(&d);
 }
 
@@ -339,4 +366,110 @@ fn the_binary_checks_the_committed_receipt_and_prints_usage() {
         .expect("runs");
     assert_eq!(stale.status.code(), Some(1));
     assert!(String::from_utf8_lossy(&stale.stderr).starts_with("HW09:"));
+}
+
+fn os(v: &[&str]) -> Vec<Option<String>> {
+    v.iter().map(|s| Some(s.to_string())).collect()
+}
+
+/// A writer that always fails.
+struct Broken;
+
+impl std::io::Write for Broken {
+    fn write(&mut self, _: &[u8]) -> std::io::Result<usize> {
+        Err(std::io::Error::other("closed"))
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Err(std::io::Error::other("closed"))
+    }
+}
+
+#[test]
+fn main_with_handles_bad_arguments_and_broken_pipes_without_panicking() {
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    assert_eq!(main_with(&os(&["verify"]), &mut out, &mut err), 2);
+    assert!(String::from_utf8_lossy(&err).starts_with("usage:"));
+    // A non-UTF-8 argument is a usage error, not a panic.
+    // An argument that is not UTF-8 arrives as `None`: a usage error, not a panic.
+    let bad = vec![
+        Some("check".to_string()),
+        Some("--receipt".to_string()),
+        None,
+    ];
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    assert_eq!(main_with(&bad, &mut out, &mut err), 2);
+    assert!(out.is_empty() && String::from_utf8_lossy(&err).starts_with("usage:"));
+    // A failed write to standard output is exit 2 (also when the error stream fails too).
+    let d = scratch("broken");
+    let path = d.join("r.txt");
+    fs::write(&path, COMMITTED).unwrap();
+    let a = os(&["check", "--receipt", path.to_str().unwrap()]);
+    let mut err = Vec::new();
+    assert_eq!(main_with(&a, &mut Broken, &mut err), 2);
+    assert!(String::from_utf8_lossy(&err).contains("standard output"));
+    assert_eq!(main_with(&a, &mut Broken, &mut Broken), 2);
+    // A good run through the same entry point.
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    assert_eq!(main_with(&a, &mut out, &mut err), 0);
+    assert!(String::from_utf8_lossy(&out).contains("is current") && err.is_empty());
+    // A flush that fails after every line was written is also exit 2.
+    struct FlushFails;
+    impl std::io::Write for FlushFails {
+        fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
+            Ok(b.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Err(std::io::Error::other("closed"))
+        }
+    }
+    assert_eq!(main_with(&a, &mut FlushFails, &mut Vec::new()), 2);
+    // A finding keeps exit 1 and writes nothing to standard output.
+    fs::write(&path, "stale").unwrap();
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    assert_eq!(main_with(&a, &mut out, &mut err), 1);
+    assert!(out.is_empty() && String::from_utf8_lossy(&err).starts_with("HW09:"));
+    let _ = fs::remove_dir_all(&d);
+}
+
+#[cfg(unix)]
+#[test]
+fn the_binary_survives_a_full_disk_and_a_non_utf8_argument_and_a_bare_file_name() {
+    use std::os::unix::ffi::OsStringExt;
+    let exe = env!("CARGO_BIN_EXE_ingot4-proofs");
+    let dir = env!("CARGO_MANIFEST_DIR");
+    // stdout to /dev/full: every write fails with ENOSPC.
+    if let Ok(full) = fs::OpenOptions::new().write(true).open("/dev/full") {
+        let o = std::process::Command::new(exe)
+            .arg("check")
+            .current_dir(dir)
+            .stdout(full)
+            .output()
+            .expect("runs");
+        assert_eq!(
+            o.status.code(),
+            Some(2),
+            "{}",
+            String::from_utf8_lossy(&o.stderr)
+        );
+    }
+    let o = std::process::Command::new(exe)
+        .arg(std::ffi::OsString::from_vec(vec![0xFF]))
+        .output()
+        .expect("runs");
+    assert_eq!(o.status.code(), Some(2));
+    // gen with a bare file name (no directory part) in a scratch working directory.
+    let d = scratch("bare");
+    let o = std::process::Command::new(exe)
+        .args(["gen", "--receipt", "r.txt"])
+        .current_dir(&d)
+        .output()
+        .expect("runs");
+    assert_eq!(
+        o.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&o.stderr)
+    );
+    assert_eq!(fs::read_to_string(d.join("r.txt")).unwrap(), COMMITTED);
+    let _ = fs::remove_dir_all(&d);
 }
