@@ -2,7 +2,7 @@
 category: Testing & coverage
 ---
 
-# A refusal test must distinguish attempted budget entries from retained post-cleanup state
+# Refusal tests must separate attempted counts from post-cleanup state
 
 A bounded analysis can count an attempted entry, refuse the batch, and clear its precision maps before returning. Do not use the retained map length as the attempted-count oracle: after a refusal, the map may correctly be empty even when the source fixture independently proves the limit plus one was attempted.
 
