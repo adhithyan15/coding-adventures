@@ -216,13 +216,15 @@ func coarseNetFinding(fset *token.FileSet, files map[string]*ast.File) []Detecte
 		})
 		if used {
 			line := 1
+			anchor := token.Pos(0) // File-level wildcard without a net import sorts at byte offset zero.
 			for _, spec := range file.Imports {
 				if unquoteImportPath(spec.Path.Value) == "net" {
-					line = fset.Position(spec.Pos()).Line
+					anchor = spec.Pos()
+					line = fset.Position(anchor).Line
 					break
 				}
 			}
-			out = append(out, DetectedCapability{File: name, Line: line, Capability: "net:*:*", Evidence: "unresolved net operation requires offline type exports"})
+			out = append(out, DetectedCapability{File: name, Line: line, Capability: "net:*:*", Evidence: "unresolved net operation requires offline type exports", source: physicalSourcePosition(name, fset, anchor)})
 		}
 	}
 	return out
@@ -442,14 +444,14 @@ func classifyNetOperations(scope *sourceScope, infos map[string]*types.Info) []D
 			if fn == nil {
 				if selector, ok := call.Fun.(*ast.SelectorExpr); ok && mayHaveNetEffect(selector.Sel.Name) {
 					line := scope.fset.Position(call.Pos()).Line
-					result = append(result, DetectedCapability{File: name, Line: line, Capability: "net:*:*", Evidence: "unresolved network method call"})
+					result = append(result, DetectedCapability{File: name, Line: line, Capability: "net:*:*", Evidence: "unresolved network method call", source: physicalSourcePosition(name, scope.fset, call.Pos())})
 				}
 				return true
 			}
 			if methodExpr {
 				if fn.Pkg() != nil && fn.Pkg().Path() == "net" && !pureNetFunction(fn.Name()) && !pureNetMethod(fn.Name()) && (netOperationMethodName(fn.Name()) || knownNetHandleMethod(fn.Name())) {
 					line := scope.fset.Position(call.Pos()).Line
-					result = append(result, DetectedCapability{File: name, Line: line, Capability: "net:*:*", Evidence: "net method expression has an explicit receiver and remains coarse"})
+					result = append(result, DetectedCapability{File: name, Line: line, Capability: "net:*:*", Evidence: "net method expression has an explicit receiver and remains coarse", source: physicalSourcePosition(name, scope.fset, call.Pos())})
 				}
 				return true
 			}
@@ -461,16 +463,16 @@ func classifyNetOperations(scope *sourceScope, infos map[string]*types.Info) []D
 			line := scope.fset.Position(call.Pos()).Line
 			if fn.Pkg() == nil || fn.Pkg().Path() != "net" {
 				if selector, ok := call.Fun.(*ast.SelectorExpr); ok && netOperationMethodName(selector.Sel.Name) {
-					result = append(result, DetectedCapability{File: name, Line: line, Capability: "net:*:*", Evidence: "network-like method receiver is not statically classified"})
+					result = append(result, DetectedCapability{File: name, Line: line, Capability: "net:*:*", Evidence: "network-like method receiver is not statically classified", source: physicalSourcePosition(name, scope.fset, call.Pos())})
 				}
 				return true
 			}
 			if op, known := classifyNetCall(fn, receiver, call, info, origins, line); known {
 				if op.cap != "" {
-					result = append(result, DetectedCapability{File: name, Line: line, Capability: op.cap, Evidence: op.evidence})
+					result = append(result, DetectedCapability{File: name, Line: line, Capability: op.cap, Evidence: op.evidence, source: physicalSourcePosition(name, scope.fset, call.Pos())})
 				}
 			} else {
-				result = append(result, DetectedCapability{File: name, Line: line, Capability: "net:*:*", Evidence: "unclassified net operation"})
+				result = append(result, DetectedCapability{File: name, Line: line, Capability: "net:*:*", Evidence: "unclassified net operation", source: physicalSourcePosition(name, scope.fset, call.Pos())})
 			}
 			return true
 		})
@@ -501,7 +503,7 @@ func classifyNetOperations(scope *sourceScope, infos map[string]*types.Info) []D
 				return true
 			}
 			line := scope.fset.Position(sel.Pos()).Line
-			result = append(result, DetectedCapability{File: name, Line: line, Capability: "net:*:*", Evidence: "net operation used as a function value"})
+			result = append(result, DetectedCapability{File: name, Line: line, Capability: "net:*:*", Evidence: "net operation used as a function value", source: physicalSourcePosition(name, scope.fset, sel.Pos())})
 			return true
 		})
 		// Dot-imported net functions have no SelectorExpr. A function value
@@ -516,7 +518,7 @@ func classifyNetOperations(scope *sourceScope, infos map[string]*types.Info) []D
 				return true
 			}
 			line := scope.fset.Position(ident.Pos()).Line
-			result = append(result, DetectedCapability{File: name, Line: line, Capability: "net:*:*", Evidence: "net operation used as a function value"})
+			result = append(result, DetectedCapability{File: name, Line: line, Capability: "net:*:*", Evidence: "net operation used as a function value", source: physicalSourcePosition(name, scope.fset, ident.Pos())})
 			return true
 		})
 		// Unresolved I/O on typed network handles remains coarse. Acquired
@@ -545,7 +547,7 @@ func classifyNetOperations(scope *sourceScope, infos map[string]*types.Info) []D
 			}
 			if knownNetHandleMethod(method) {
 				line := scope.fset.Position(call.Pos()).Line
-				result = append(result, DetectedCapability{File: name, Line: line, Capability: "net:*:*", Evidence: "network handle has unresolved origin or operation"})
+				result = append(result, DetectedCapability{File: name, Line: line, Capability: "net:*:*", Evidence: "network handle has unresolved origin or operation", source: physicalSourcePosition(name, scope.fset, call.Pos())})
 			}
 			return true
 		})
@@ -565,7 +567,7 @@ func classifyNetOperations(scope *sourceScope, infos map[string]*types.Info) []D
 					continue
 				}
 				line := scope.fset.Position(arg.Pos()).Line
-				result = append(result, DetectedCapability{File: name, Line: line, Capability: "net:*:*", Evidence: "network handle escapes to an unclassified call"})
+				result = append(result, DetectedCapability{File: name, Line: line, Capability: "net:*:*", Evidence: "network handle escapes to an unclassified call", source: physicalSourcePosition(name, scope.fset, arg.Pos())})
 			}
 			return true
 		})

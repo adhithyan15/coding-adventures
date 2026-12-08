@@ -10,6 +10,8 @@ import (
 	"sync"
 	"testing"
 
+	"golang.org/x/sys/unix"
+
 	storageleveldbbootstrapplan "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-bootstrap-plan"
 	storageleveldbbootstrappublish "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-bootstrap-publish"
 )
@@ -21,6 +23,190 @@ func rootFor(t *testing.T, path string) *os.Root {
 		t.Fatal(err)
 	}
 	return root
+}
+
+func TestOpenExistingReturnsIdentityBoundWritableDescriptor(t *testing.T) {
+	path := t.TempDir()
+	name := storageleveldbbootstrapplan.ManifestName
+	originalPath := filepath.Join(path, name)
+	if err := os.WriteFile(originalPath, []byte("old"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	root := rootFor(t, path)
+	adapter, err := Open(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	file, err := adapter.OpenExisting(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var held unix.Stat_t
+	if err := unix.Fstat(int(file.Fd()), &held); err != nil {
+		t.Fatal(err)
+	}
+	var entry unix.Stat_t
+	if err := unix.Fstatat(int(adapter.dir.Fd()), name, &entry, unix.AT_SYMLINK_NOFOLLOW); err != nil {
+		t.Fatal(err)
+	}
+	if !sameIdentity(&held, &entry) {
+		t.Fatal("returned descriptor does not identify the current directory entry")
+	}
+
+	renamed := filepath.Join(path, "retained-original")
+	if err := os.Rename(originalPath, renamed); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(originalPath, []byte("new"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := file.WriteAt([]byte("held"), 0); err != nil || n != 4 {
+		t.Fatalf("WriteAt=(%d,%v)", n, err)
+	}
+	if err := file.Sync(); err != nil {
+		t.Fatal(err)
+	}
+	if err := file.Close(); err != nil {
+		t.Fatal(err)
+	}
+	heldBytes, err := os.ReadFile(renamed)
+	if err != nil || string(heldBytes) != "held" {
+		t.Fatalf("held object=%q err=%v", heldBytes, err)
+	}
+	replacement, err := os.ReadFile(originalPath)
+	if err != nil || string(replacement) != "new" {
+		t.Fatalf("replacement object=%q err=%v", replacement, err)
+	}
+	if err := adapter.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := root.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestOpenExistingRefusesSymlinkDirectoryAndFIFO(t *testing.T) {
+	cases := []struct {
+		name string
+		make func(string) error
+	}{
+		{name: "symlink", make: func(path string) error { return os.Symlink("target", path) }},
+		{name: "directory", make: func(path string) error { return os.Mkdir(path, 0700) }},
+		{name: "fifo", make: func(path string) error { return unix.Mkfifo(path, 0600) }},
+	}
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			path := t.TempDir()
+			name := filepath.Join(path, storageleveldbbootstrapplan.ManifestName)
+			if err := test.make(name); err != nil {
+				t.Fatal(err)
+			}
+			root := rootFor(t, path)
+			adapter, err := Open(root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			file, err := adapter.OpenExisting(storageleveldbbootstrapplan.ManifestName)
+			if file != nil {
+				_ = file.Close()
+			}
+			if err != ErrNotRegular {
+				t.Fatalf("OpenExisting error=%v, want ErrNotRegular", err)
+			}
+			if err := adapter.Close(); err != nil {
+				t.Fatal(err)
+			}
+			if err := root.Close(); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
+func TestOpenExclusiveCreatesOnlyPermittedNames(t *testing.T) {
+	path := t.TempDir()
+	root := rootFor(t, path)
+	adapter, err := Open(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	file, err := adapter.OpenExclusive(storageleveldbbootstrapplan.WALName, 0600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := file.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := adapter.OpenExclusive("000007.log", 0600); err != ErrInvalidName {
+		t.Fatalf("outside OpenExclusive=%v", err)
+	}
+	if file, err := adapter.OpenExclusive(storageleveldbbootstrapplan.ManifestName, fs.ModeSetuid|0600); file != nil || err != fs.ErrInvalid {
+		t.Fatalf("unsupported OpenExclusive mode=(%v,%v), want nil and fs.ErrInvalid", file, err)
+	}
+	if _, err := os.Lstat(filepath.Join(path, storageleveldbbootstrapplan.ManifestName)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("invalid OpenExclusive mode created a file: %v", err)
+	}
+	if _, err := adapter.OpenExclusive(storageleveldbbootstrapplan.WALName, 0600); !errors.Is(err, os.ErrExist) {
+		t.Fatalf("duplicate OpenExclusive=%v", err)
+	}
+	created, err := adapter.CreateExclusive(storageleveldbbootstrapplan.WALName, 0600)
+	pathError, pathErrorOK := err.(*os.PathError)
+	if created != nil || !pathErrorOK || !errors.Is(err, os.ErrExist) || pathError.Op == "" {
+		t.Fatalf("duplicate CreateExclusive=(%v,%#v), want nil and PathError wrapping EEXIST", created, err)
+	}
+	if file, err := adapter.CreateExclusive(storageleveldbbootstrapplan.ManifestName, fs.ModeSetuid|0600); file != nil {
+		t.Fatalf("unsupported CreateExclusive mode returned a handle: %v", file)
+	} else if _, ok := err.(*os.PathError); !ok {
+		t.Fatalf("unsupported CreateExclusive mode error=%#v, want PathError", err)
+	}
+	if _, err := os.Lstat(filepath.Join(path, storageleveldbbootstrapplan.ManifestName)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("unsupported CreateExclusive mode created a file: %v", err)
+	}
+	if err := adapter.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := root.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSameIdentityDistinguishesActualInodes(t *testing.T) {
+	path := t.TempDir()
+	leftPath, rightPath := filepath.Join(path, "left"), filepath.Join(path, "right")
+	if err := os.WriteFile(leftPath, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(rightPath, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	var left, right unix.Stat_t
+	if err := unix.Lstat(leftPath, &left); err != nil {
+		t.Fatal(err)
+	}
+	if err := unix.Lstat(rightPath, &right); err != nil {
+		t.Fatal(err)
+	}
+	if !sameIdentity(&left, &left) {
+		t.Fatal("same inode did not compare equal")
+	}
+	if sameIdentity(&left, &right) {
+		t.Fatal("distinct inodes compared equal")
+	}
+}
+
+func TestCloseFDPreservesFirstLowerErrorAndStillCloses(t *testing.T) {
+	fd, err := unix.Open("/dev/null", unix.O_RDONLY|unix.O_CLOEXEC, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lower := errors.New("first lower error")
+	if got := closeFD(fd, lower); got != lower {
+		t.Fatalf("closeFD error=%v, want exact first error", got)
+	}
+	var stat unix.Stat_t
+	if err := unix.Fstat(fd, &stat); err != unix.EBADF {
+		t.Fatalf("fd remains open after cleanup: %v", err)
+	}
 }
 
 func TestPublishAfterBorrowedRootCloseAndDirectoryRename(t *testing.T) {

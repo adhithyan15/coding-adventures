@@ -56,10 +56,76 @@ mutations = [
         "test": "^TestCreateLockedRootRefusesExistingNameAndReleasesLease$",
         "witness": "failed create leaked LOCK",
     },
+    {
+        "name": "retry-releases-lock-before-return",
+        "file": "read_write_retry_linux.go",
+        "old": "db.state.directoryLease = session\n\tdb.state.rotationDir = rotationDir\n\tdb.state.rotationErr = rotationErr\n\tif closeErr := owned.Close(); closeErr != nil {",
+        "new": "db.state.directoryLease = session\n\tdb.state.rotationDir = rotationDir\n\tdb.state.rotationErr = rotationErr\n\t_ = session.Close()\n\tif closeErr := owned.Close(); closeErr != nil {",
+        "count": 1,
+        "test": "^TestRetryLockedRootOwnsSessionAfterBorrowedRootClose$",
+        "witness": "RetryLockedRoot DB did not adopt returned assessment session",
+    },
+    {
+        "name": "retry-session-adopted-by-db-owner",
+        "file": "read_write_retry_linux.go",
+        "old": "db.state.directoryLease = session\n\tdb.state.rotationDir = rotationDir\n\tdb.state.rotationErr = rotationErr\n\tif closeErr := owned.Close(); closeErr != nil {",
+        "new": "db.state.directoryLease = nil\n\tdb.state.rotationDir = rotationDir\n\tdb.state.rotationErr = rotationErr\n\tif closeErr := owned.Close(); closeErr != nil {",
+        "count": 1,
+        "test": "^TestRetryLockedRootOwnsSessionAfterBorrowedRootClose$",
+        "witness": "DB.Close did not release retained session:",
+    },
 ]
 
+mutations.extend([
+    {
+        "name": "rotation-cursor-includes-unbound-numeric-files",
+        "file": "rotation.go",
+        "old": "numbers = append(numbers, file.Number)",
+        "new": "continue",
+        "count": 1,
+        "test": "^TestOpenSeedsRotationCursorFromSingleFullDirectoryListing$",
+        "witness": "next file number=10, want 12",
+    },
+    {
+        "name": "rotation-refuses-poisoned-writer-before-create",
+        "file": "rotation.go",
+        "old": "if _, err := state.wal.Writer.Write(nil); err != nil {\n\t\treturn RotationReceipt{}, err\n\t}",
+        "new": "if false { return RotationReceipt{}, nil }",
+        "count": 1,
+        "test": "^TestRotateWALRejectsPoisonedWriterBeforeCreate$",
+        "witness": "poisoned refusal",
+    },
+    {
+        "name": "rotation-keeps-old-wal-in-read-order",
+        "file": "read_write.go",
+        "old": "if db.state.pending != nil {\n\t\tolderPoint, err := db.state.pending.Writer.Get(user)",
+        "new": "if false {\n\t\tolderPoint, err := db.state.pending.Writer.Get(user)",
+        "count": 1,
+        "test": "^TestRotateWALKeepsOldAndNewDataVisibleAndColdRecoverable$",
+        "witness": "old WAL read=",
+    },
+    {
+        "name": "rotation-does-not-install-before-writer-attachment",
+        "file": "rotation.go",
+        "old": "device, ok := prepared.File.(preparedWriterDevice)",
+        "new": "state.wal.ActiveLog.Number = prepared.Receipt.Candidate.ActiveWAL\n\tdevice, ok := prepared.File.(preparedWriterDevice)",
+        "count": 1,
+        "test": "^TestRotateWALKeepsOldWriterOnActivationRefusalAndReportsCleanup$",
+        "witness": "failed activation changed live WAL state",
+    },
+    {
+        "name": "rotation-blocks-while-immutable-wal-pending",
+        "file": "rotation.go",
+        "old": "if state.pending != nil {\n\t\treturn RotationReceipt{}, storageleveldbwalrotationplan.ErrImmutablePending\n\t}",
+        "new": "if false {\n\t\treturn RotationReceipt{}, storageleveldbwalrotationplan.ErrImmutablePending\n\t}",
+        "count": 1,
+        "test": "^TestRotateWALKeepsOldAndNewDataVisibleAndColdRecoverable$",
+        "witness": "second rotation error=",
+    },
+])
+
 for mutation in mutations:
-    source = package / mutation["file"]
+    source = package / mutation.get("file", "read_write.go")
     text = source.read_text()
     if text.count(mutation["old"]) != mutation["count"]:
         raise SystemExit(f"{mutation['name']}: source anchor count changed")
