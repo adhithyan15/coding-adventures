@@ -1,0 +1,23 @@
+[package]
+name = "cpu-lockstep"
+version = "0.1.0"
+edition = "2021"
+description = "N-way lock-step differential harness for 4-bit CPU models (PF46 section 10.1): oracle trait, trace normaliser, bounded runner, first-divergence report and gate-mutation sweep"
+license = "MIT"
+
+# The core (state, normaliser, runner, mutation sweep) has NO dependencies.  The two
+# oracle adapters live in `src/adapters.rs`, each behind its own cargo feature, so a
+# consumer that only wants the harness (for example the future Ingot-4 netlist adapter)
+# can say `default-features = false` and pull in nothing.  Both features are on by
+# default so a plain `cargo test` exercises the adapters.
+[features]
+default = ["simulator", "gatelevel"]
+simulator = ["dep:intel4004-simulator"]
+gatelevel = ["simulator", "dep:intel4004-gatelevel"]
+
+[dependencies]
+intel4004-simulator = { path = "../intel4004-simulator", optional = true }
+intel4004-gatelevel = { path = "../intel4004-gatelevel", optional = true }
+
+[dev-dependencies]
+nib-compiler = { path = "../nib-compiler" }

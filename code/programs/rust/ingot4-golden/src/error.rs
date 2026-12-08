@@ -1,0 +1,61 @@
+//! One error type for the whole program.  Every failure path ends here as a value;
+//! nothing in this crate panics on file contents, names or paths.
+
+use cpu_lockstep::LockstepError;
+
+/// Everything that can go wrong in gen or check.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum GoldenError {
+    /// A file name outside the allowed grammar (empty, `..`, a separator, ...).
+    BadName(String),
+    /// The data directory argument is unusable (contains `..`, not a directory).
+    BadDir(String),
+    /// A filesystem operation failed.
+    Io { file: String, message: String },
+    /// A file exceeded [`crate::store::MAX_FILE_BYTES`].
+    TooLarge { file: String, len: usize },
+    /// A file that must exist does not.
+    Missing(String),
+    /// A source file is not valid UTF-8.
+    NotUtf8(String),
+    /// The compiler or assembler rejected a source.
+    Compile { name: String, message: String },
+    /// The compiled image is empty or longer than 4 KiB.
+    BadImage { name: String, len: usize },
+    /// The lock-step harness refused or failed the run.
+    Lockstep { name: String, error: LockstepError },
+    /// The program did not halt within the step bound.
+    NotHalted { name: String, steps: u64 },
+    /// The final state, byte count or step count differs from the recorded PF46 section 10.3 expectation.
+    StateMismatch { name: String, detail: String },
+    /// A committed generated file differs from what the compiler produces now.
+    Drift { file: String, detail: String },
+    /// Bad command line.
+    Usage(String),
+}
+
+impl std::fmt::Display for GoldenError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::BadName(n) => write!(f, "refused file name {n:?}"),
+            Self::BadDir(d) => write!(f, "refused data directory: {d}"),
+            Self::Io { file, message } => write!(f, "{file}: {message}"),
+            Self::TooLarge { file, len } => write!(f, "{file}: {len} bytes exceeds the size cap"),
+            Self::Missing(file) => write!(f, "{file}: missing"),
+            Self::NotUtf8(file) => write!(f, "{file}: not valid UTF-8"),
+            Self::Compile { name, message } => write!(f, "{name}: compile failed: {message}"),
+            Self::BadImage { name, len } => write!(f, "{name}: unusable image of {len} bytes"),
+            Self::Lockstep { name, error } => write!(f, "{name}: lock-step: {error}"),
+            Self::NotHalted { name, steps } => {
+                write!(f, "{name}: did not halt within {steps} steps")
+            }
+            Self::StateMismatch { name, detail } => write!(f, "{name}: {detail}"),
+            Self::Drift { file, detail } => {
+                write!(f, "{file}: differs from regenerated ({detail})")
+            }
+            Self::Usage(m) => write!(f, "usage: {m}"),
+        }
+    }
+}
+
+impl std::error::Error for GoldenError {}
