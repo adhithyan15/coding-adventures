@@ -216,18 +216,35 @@ fn measure_symbols(scenario: &str, net: &FlatNetlist, lim: &ImportLimits) {
     });
 }
 
-const ALL: [&str; 10] = [
+const ALL: [&str; 12] = [
     "default_xor3",
     "default_bits",
     "default_ports",
     "default_symbols",
+    "default_symbols_adv",
     "default_longnames",
     "default_portnames",
     "ceiling_chain",
     "ceiling_xor3",
     "ceiling_bits",
     "ceiling_symbols",
+    "ceiling_symbols_adv",
 ];
+
+/// A symbol on every flop and cell: 256-byte names that share a 248-byte
+/// prefix and differ in the last eight digits.
+fn adversarial_symbols(n: &mut FlatNetlist) {
+    let q0 = 2 + n.input_bits() as u32;
+    let total = (n.flops.len() + n.cells.len()) as u32;
+    let prefix = "s".repeat(248);
+    n.symbols = (0..total)
+        .map(|k| Symbol {
+            id: q0 + k,
+            name: format!("{prefix}{k:08}"),
+            bit: 0,
+        })
+        .collect();
+}
 
 fn scenario(name: &str) {
     let d = ImportLimits::default();
@@ -294,6 +311,22 @@ fn scenario(name: &str) {
                 &d,
             );
             measure_symbols("default_symbols: StateSymbols view", &n, &d)
+        }
+        // Adversarial for the symbol sort: every flop and cell has a symbol
+        // (200,000), names of 256 bytes sharing a 248-byte prefix.
+        "default_symbols_adv" => {
+            let mut n = design(&Spec {
+                f: 100_000,
+                c: 100_000,
+                kind: CellKind::Buf,
+                ..base
+            });
+            adversarial_symbols(&mut n);
+            measure_symbols(
+                "default_symbols_adv: StateSymbols view (200k, 248-byte shared prefix)",
+                &n,
+                &d,
+            )
         }
         // The hostile case: 200,000 symbols of 1,500 bytes (300 MB of names).
         // import never reads symbols; StateSymbols refuses by length.
@@ -366,6 +399,22 @@ fn scenario(name: &str) {
                 ..base
             });
             measure("ceiling_xor3 (4 Mi XOR3, budget 3 Mi ANDs)", &n, &c)
+        }
+        // The ceiling's worst case for the symbol sort: 5,242,880 symbols
+        // (every flop and cell), 256-byte names sharing a 248-byte prefix.
+        "ceiling_symbols_adv" => {
+            let mut n = design(&Spec {
+                f: 1 << 20,
+                c: 4 << 20,
+                kind: CellKind::Buf,
+                ..base
+            });
+            adversarial_symbols(&mut n);
+            measure_symbols(
+                "ceiling_symbols_adv: StateSymbols view (5,242,880, 248-byte shared prefix)",
+                &n,
+                &c,
+            )
         }
         "ceiling_bits" => {
             let n = design(&Spec {

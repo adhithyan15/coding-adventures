@@ -38,7 +38,8 @@
 //! `cells::controlled`). [`FlopCut::q_eff`] exposes that edge, and
 //! [`FlopCut::q`] the raw state input, so a miter can state either.
 
-use crate::error::ShapeError;
+use crate::error::{ImportError, ShapeError};
+use crate::symbols::StateSymbols;
 use bit_blaster::aig::{edge_value, Aig, Edge};
 use bit_blaster::bv::BitVec;
 use hnl_flat::FlopKind;
@@ -179,6 +180,31 @@ impl CutAig {
         self.find(name)
             .and_then(|k| k.checked_sub(pi))
             .and_then(|k| self.output_ports.get(k))
+    }
+
+    /// The state edge `s[k]` and the next-state edge `d[k]` of the flop that
+    /// the symbol `(name, bit)` names.
+    ///
+    /// **`symbols` and `self` must come from the same netlist**: the flop
+    /// index in the symbol table is only meaningful for the cut built from
+    /// that netlist. The flop counts are compared and a difference is
+    /// [`ImportError::NetlistMismatch`] (equal counts of different netlists
+    /// cannot be told apart here: build both from one `FlatNetlist` value).
+    /// Fails closed like [`StateSymbols::get`] (unknown symbol, a cell).
+    pub fn state_edges(
+        &self,
+        symbols: &StateSymbols<'_>,
+        name: &str,
+        bit: u32,
+    ) -> Result<(Edge, Edge), ImportError> {
+        if symbols.flop_count() != self.s.len() {
+            return Err(ImportError::NetlistMismatch {
+                symbols_flops: symbols.flop_count(),
+                cut_flops: self.s.len(),
+            });
+        }
+        let k = symbols.get(name, bit)?;
+        Ok((self.s[k], self.d[k]))
     }
 
     /// Where the clock sits among the input ports: `(port index, bit index)`,

@@ -109,6 +109,16 @@ pub enum ImportError {
         pin: ControlPin,
         id: u32,
     },
+    /// A port name that is empty or outside `[A-Za-z_][A-Za-z0-9_.$]*`.
+    BadPortName { port: String },
+    /// The design name is empty or outside `[A-Za-z_][A-Za-z0-9_.$]*`.
+    BadTopName,
+    /// A `StateSymbols` view and a `CutAig` come from netlists with different
+    /// flop counts.
+    NetlistMismatch {
+        symbols_flops: usize,
+        cut_flops: usize,
+    },
     /// A symbol on an id outside the flop and cell range.
     SymbolIdOutOfRange { id: u32 },
     /// Two symbols with the same `(name, bit)`.
@@ -170,6 +180,15 @@ impl fmt::Display for ImportError {
             }
             SymbolIdOutOfRange { id } => write!(f, "symbol on id {id}, outside flops and cells"),
             DuplicateSymbol { name, bit } => write!(f, "symbol {name}[{bit}] is used twice"),
+            BadPortName { port } => write!(f, "port name {port} is illegal"),
+            BadTopName => write!(f, "the design name is illegal"),
+            NetlistMismatch {
+                symbols_flops,
+                cut_flops,
+            } => write!(
+                f,
+                "symbols come from a netlist with {symbols_flops} flops, the cut has {cut_flops}"
+            ),
             SymbolOrder { id } => write!(f, "symbol on id {id} is not in increasing id order"),
             SymbolNameTooLong { id } => write!(f, "symbol on id {id} has a name that is too long"),
             BadSymbolName { id } => write!(f, "symbol on id {id} has an illegal name"),

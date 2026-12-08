@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.1.0] - issue #20799 (review fixes included)
 
+### Review fixes, round 3
+- `StateSymbols` sorts `(u64 fingerprint, u32 flop)` pairs and compares names only inside equal-fingerprint runs; `get` searches the fingerprint then compares bytes. Adversarial ceiling case (5,242,880 symbols, 248-byte shared prefix): about 13 s down to about 1 s, 84 MB. Ignored test and worst-case rows added.
+- `check_shape` applies the name grammar to port names (`BadPortName`) and to `top` (`BadTopName`, and `TooLarge "top name length"`).
+- `CutAig::state_edges(&StateSymbols, name, bit)` returns `(s[k], d[k])`; `NetlistMismatch` if the flop counts differ.
+- Boundary tests for a symbol on exactly the first cell id (`SymbolNotState`) and on the id below it (`Ok(F-1)`); `symbols.rs` doc now says "bounded recursion depth (the std sort)".
+
 ### Review fixes
 - `ImportLimits::max_name_len` (default and ceiling 256): every port name is length-checked before it is copied or sorted. Port names are copied once, into their `Port`; lookup binary-searches a sorted `Vec<u32>` (the cloned name map is gone). Heap above the input no longer depends on name bytes.
 - Symbols are no longer read or copied by `import`. `CutAig::state_index` is replaced by `StateSymbols` (a borrowed, checked view) and `state_index(&net, name, bit)`: they refuse symbols out of id order or twice on an id, duplicate `(name, bit)` (flops and cells alike), a bit at or above the port width limit, illegal or over-long names, ids outside `[Q0, T)`, and a symbol that names a cell (`SymbolNotState`). New variants: `SymbolOrder`, `SymbolNameTooLong`, `BadSymbolName`, `SymbolBitOutOfRange`, `SymbolNotFound`, `SymbolNotState`.

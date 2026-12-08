@@ -93,7 +93,9 @@ from the reader. Each refusal is its own `ImportError` variant and a one-line AS
 | the clock feeds a cell, `D`, `R`, `S` or an output | `ClockUsedAsData { site }` |
 | an `R` or `S` cone reaches a flop `Q` | `ControlNotStateIndependent` |
 | zero-width port; duplicate port name | `PortWidthZero`, `DuplicatePortName` |
-| a port name over `max_name_len` | `TooLarge { what: "port name length" }` |
+| a port name over `max_name_len`; a top name over it | `TooLarge { what: "port name length" / "top name length" }` |
+| an empty, control-byte or non-ASCII port name | `BadPortName` |
+| an invalid design (`top`) name | `BadTopName` |
 | a size above the caller's `ImportLimits` (including the AND budget) | `TooLarge { what, got, max }` |
 | a limit above the format's ceiling | `LimitAboveCeiling` |
 
@@ -174,7 +176,8 @@ on the importer). The bar is about 2 s and 256 MB.
 | default_bits (65,536 in + 65,536 out) | 415 ANDs | 2 ms | 4.7 MB | 5 MB |
 | default_ports (1,024 + 1,024 ports) | 415 ANDs | 2 ms | 4.9 MB | 6 MB |
 | default_symbols: import (100k flops, 256-byte names) | 207,996 ANDs | 24 ms | 18.8 MB | 73 MB |
-| default_symbols: StateSymbols view | view built | 25 ms | 0.8 MB | 73 MB |
+| default_symbols: StateSymbols view | view built | 19 ms | 1.6 MB | 73 MB |
+| **default_symbols_adv: StateSymbols view (200k symbols, 248-byte shared prefix)** | view built | 37 ms | 3.2 MB | 121 MB |
 | **default_longnames: import (200k symbols, 1,500-byte names = 300 MB)** | 200,000 ANDs | 23 ms | 19.3 MB | 329 MB |
 | default_longnames: StateSymbols view | refused: name too long | 0 ms | 0.0 MB | 329 MB |
 | default_portnames (2,048 ports, 256-byte names) | 0 ANDs | 1 ms | 0.7 MB | 4 MB |
@@ -182,7 +185,8 @@ on the importer). The bar is about 2 s and 256 MB.
 | ceiling_xor3 (4 Mi XOR3, budget 3 Mi ANDs) | refused: AND nodes | 333 ms | 161.6 MB | 418 MB |
 | ceiling_bits (1 Mi in + 1 Mi out) | 0 ANDs | 36 ms | 67.1 MB | 56 MB |
 | ceiling_symbols: import (1 Mi flops, 256-byte names) | 2,105,148 ANDs | 361 ms | 237.0 MB | 786 MB |
-| ceiling_symbols: StateSymbols view | view built | 254 ms | 8.4 MB | 786 MB |
+| ceiling_symbols: StateSymbols view | view built | 313 ms | 16.8 MB | 786 MB |
+| **ceiling_symbols_adv: StateSymbols view (5,242,880 symbols, 256-byte names, 248-byte shared prefix)** | view built | 991 ms | 83.9 MB | 3160 MB |
 
 (Port names of 50 kB are refused by length before any copy: tested, at most 2 KiB allocated.)
 
@@ -192,7 +196,8 @@ on the importer). The bar is about 2 s and 256 MB.
   design without symbols (a test asserts equality within 4 KiB).
 - **The ceilings are opt-in.** Time stays under 2 s. `ceiling_chain` (the largest value
   without ANDs) takes 270 MB of heap, a little over the 256 MB bar; every other row is
-  under it (`ceiling_symbols` was 588 MB before symbols stopped being copied).
+  under it (`ceiling_symbols` was 588 MB before symbols stopped being copied). The adversarial symbol
+  row's RSS (3 GB) is the generated input of 1.4 GB of names, not the view (84 MB).
 - **Refusals are cheap.** A count above its limit is refused after reading the counts
   only (tested: at most 2 KiB allocated); a structural error found late allocates one
   flag per cell and no AIG (tested).
@@ -222,7 +227,17 @@ the cycle and state after every edge. The HNL simulator writes inputs one port a
 `import` does not read symbols. State is resolved by `StateSymbols::new(&net, &limits)` (or
 the one-shot `state_index`), a borrowed view that checks HNLF 1.7 itself (ids in `[Q0, T)` and
 strictly increasing, name grammar and length, bit below the port width limit, `(name, bit)`
-unique) and refuses a symbol that names a cell. Nothing in it is copied.
+unique) and refuses a symbol that names a cell. Nothing in it is copied. The view holds one
+`(u64 fingerprint, u32 flop)` pair per flop symbol (16 bytes each, no sort buffer): the
+sort key is a fingerprint of the name, so name bytes are scanned once (grammar and hash)
+and compared only inside runs of equal fingerprint (the duplicate check); `get` binary
+searches the fingerprint, then compares bytes. The adversarial ceiling case (5,242,880
+symbols, 256-byte names sharing a 248-byte prefix) takes about 1 s in release (13 s with a
+sort on the names themselves); an ignored test pins it under 2 s and 256 MB.
+
+`CutAig::state_edges(&symbols, name, bit)` returns `(s[k], d[k])` for the flop a symbol
+names. The view and the cut must come from the same netlist; the flop count is checked and
+a mismatch is `NetlistMismatch`.
 
 The clock is not an AIG input, so the clock bit of an input port reads `Edge::FALSE` in
 `Port::bits`; `Port::clock_bit` and `CutAig::clock_port()` mark it, and a miter must exclude

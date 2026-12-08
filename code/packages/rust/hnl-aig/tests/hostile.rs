@@ -1088,6 +1088,12 @@ fn every_error_has_a_distinct_one_line_ascii_message() {
             bit: 0,
         },
         ImportError::SymbolNotState { id: 9 },
+        ImportError::BadPortName { port: "p".into() },
+        ImportError::BadTopName,
+        ImportError::NetlistMismatch {
+            symbols_flops: 1,
+            cut_flops: 2,
+        },
     ];
     let msgs: BTreeSet<String> = all.iter().map(|e| e.to_string()).collect();
     assert_eq!(msgs.len(), all.len(), "every refusal reads differently");
@@ -1153,4 +1159,109 @@ fn the_importer_refuses_what_the_reader_refuses() {
         let e = read(bytes, &Limits::default()).unwrap_err();
         assert_eq!(e.kind, kind, "{}", String::from_utf8_lossy(bytes));
     }
+}
+
+// ---- review round 3 -------------------------------------------------------
+
+/// The boundary between flops and cells: base has Q0 = 5, C0 = 7, F = 2.
+#[test]
+fn a_symbol_exactly_on_the_first_cell_is_not_state() {
+    let n = base();
+    assert_eq!(n.first_cell_id(), 7);
+    let mut n = n;
+    n.symbols = vec![sym(6, "last_flop", 0), sym(7, "first_cell", 0)];
+    let t = StateSymbols::new(&n, &ImportLimits::default()).unwrap();
+    assert_eq!(t.get("last_flop", 0), Ok(1)); // C0 - 1 is flop F - 1
+    assert_eq!(
+        t.get("first_cell", 0),
+        Err(ImportError::SymbolNotState { id: 7 })
+    );
+    n.symbols = vec![sym(5, "first_flop", 0)];
+    assert_eq!(state_index(&n, "first_flop", 0), Ok(0));
+}
+
+#[test]
+fn the_design_name_and_port_names_follow_the_grammar() {
+    for bad in ["", "1a", "a b", "a\nb", "a-b", "\u{e9}", "a\u{0}"] {
+        let mut n = base();
+        n.top = bad.into();
+        assert_eq!(invalid(&n), ImportError::BadTopName, "top {bad:?}");
+        let mut n = base();
+        n.inputs[1].name = bad.into();
+        assert!(
+            matches!(invalid(&n), ImportError::BadPortName { .. }),
+            "input {bad:?}"
+        );
+        let mut n = base();
+        n.outputs[0].name = bad.into();
+        assert!(
+            matches!(invalid(&n), ImportError::BadPortName { .. }),
+            "output {bad:?}"
+        );
+    }
+    let mut n = base();
+    n.top = "_a.$9".into();
+    n.inputs[1].name = "R$.x_9".into();
+    import(&n).unwrap();
+    n.top = "t".repeat(257);
+    too_large(&n, &lim(), "top name length");
+    n.top = "t".repeat(256);
+    import(&n).unwrap();
+}
+
+/// A symbol lookup is tied to its CPU model: the flop counts must agree.
+#[test]
+fn state_edges_tie_a_symbol_to_its_cut() {
+    let n = base();
+    let cut = import(&n).unwrap();
+    let t = StateSymbols::new(&n, &ImportLimits::default()).unwrap();
+    assert_eq!(cut.state_edges(&t, "q", 1).unwrap(), (cut.s[1], cut.d[1]));
+    assert_eq!(cut.state_edges(&t, "q", 0).unwrap(), (cut.s[0], cut.d[0]));
+    assert_eq!(
+        cut.state_edges(&t, "nope", 0).unwrap_err(),
+        ImportError::SymbolNotFound {
+            name: "nope".into(),
+            bit: 0
+        }
+    );
+    let mut with_cell = n.clone();
+    with_cell.symbols.push(sym(8, "w", 0));
+    let t2 = StateSymbols::new(&with_cell, &ImportLimits::default()).unwrap();
+    assert_eq!(
+        cut.state_edges(&t2, "w", 0).unwrap_err(),
+        ImportError::SymbolNotState { id: 8 }
+    );
+    let mut other = n.clone();
+    other.flops.push(other.flops[0].clone());
+    let t3 = StateSymbols::new(&other, &ImportLimits::default()).unwrap();
+    assert_eq!(
+        cut.state_edges(&t3, "q", 0).unwrap_err(),
+        ImportError::NetlistMismatch {
+            symbols_flops: 3,
+            cut_flops: 2
+        }
+    );
+}
+
+/// The fingerprint is only a sort key: symbols sharing a long prefix are told
+/// apart by their bytes, and equal symbols are found as duplicates.
+#[test]
+fn lookups_are_exact_for_symbols_sharing_long_prefixes() {
+    let mut n = base();
+    let prefix = "p".repeat(240);
+    n.symbols = (0..5u32)
+        .map(|k| sym(5 + k, &format!("{prefix}{:08}", k * 7), k % 3))
+        .collect();
+    let t = StateSymbols::new(&n, &ImportLimits::default()).unwrap();
+    for (k, s) in n.symbols.iter().enumerate() {
+        let r = t.get(&s.name, s.bit);
+        if k < 2 {
+            assert_eq!(r, Ok(k));
+        } else {
+            assert_eq!(r, Err(ImportError::SymbolNotState { id: s.id }));
+        }
+    }
+    assert!(t.get(&format!("{prefix}00000001"), 0).is_err());
+    n.symbols = vec![sym(5, &prefix, 0), sym(6, &prefix, 1), sym(7, &prefix, 0)];
+    assert!(matches!(sym_err(&n), ImportError::DuplicateSymbol { .. }));
 }

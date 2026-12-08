@@ -230,7 +230,7 @@ fn long_symbol_names_cost_the_import_nothing() {
     let (r, heap, _) = measured(|| StateSymbols::new(&n, &ImportLimits::default()).map(|_| ()));
     assert_eq!(r, Err(ImportError::SymbolNameTooLong { id: q0 }));
     assert!(heap <= 2048, "{heap}");
-    // names within the limit: a sorted view of 4-byte indices only
+    // names within the limit: a sorted view of 16-byte (fingerprint, index) pairs only
     for (k, s) in n.symbols.iter_mut().enumerate() {
         s.name = format!("s{k}"); // distinct, short
         s.bit = 0;
@@ -238,7 +238,7 @@ fn long_symbol_names_cost_the_import_nothing() {
     let (r, heap, _) = measured(|| StateSymbols::new(&n, &ImportLimits::default()).map(|_| ()));
     assert!(r.is_ok());
     assert!(
-        heap <= 8 * 200_000 + 4096,
+        heap <= 16 * 200_000 + 4096,
         "{heap} B: indices plus the sort buffer"
     );
 }
@@ -316,5 +316,35 @@ fn the_ceiling_values_are_accepted_or_refused_in_bounded_time() {
             ..
         })
     ));
+    assert!(secs < 2.0 && heap < 256_000_000, "{secs} s, {heap} B");
+}
+
+/// The worst case for the symbol view at the ceiling: 5,242,880 symbols, 256
+/// byte names sharing a 248-byte prefix. The sort key is a fingerprint, so
+/// name bytes are scanned once (grammar and hash) and compared only inside
+/// equal-fingerprint runs. Ignored: the value is about 1.6 GB.
+#[test]
+#[ignore = "builds 5,242,880 symbols of 256 bytes (about 1.6 GB); BUILD runs it in release"]
+fn the_ceiling_symbol_view_stays_inside_the_time_bar() {
+    let _g = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    let mut n = design(4096, 4096, 1 << 20, 4 << 20, CellKind::Buf);
+    let q0 = 2 + n.input_bits() as u32;
+    let prefix = "s".repeat(248);
+    n.symbols = (0..(n.flops.len() + n.cells.len()) as u32)
+        .map(|k| Symbol {
+            id: q0 + k,
+            name: format!("{prefix}{k:08}"),
+            bit: 0,
+        })
+        .collect();
+    assert_eq!(n.symbols.len(), 5_242_880);
+    let (r, heap, secs) = measured(|| {
+        StateSymbols::new(&n, &ImportLimits::CEILING).map(|t| t.get(&n.symbols[77].name, 0))
+    });
+    println!(
+        "ceiling symbol view: {:.1} MB heap, {secs:.2} s",
+        heap as f64 / 1e6
+    );
+    assert_eq!(r.unwrap(), Ok(77));
     assert!(secs < 2.0 && heap < 256_000_000, "{secs} s, {heap} B");
 }

@@ -66,6 +66,7 @@ use crate::cells::{controlled, lower};
 use crate::cut::{CutAig, FlopCut, Port};
 use crate::error::{ClockSite, ControlPin, ImportError};
 use crate::limits::ImportLimits;
+use crate::symbols::legal_name;
 use bit_blaster::aig::{Aig, Edge};
 use bit_blaster::bv::BitVec;
 use hnl_flat::{escape_token, FlatNetlist};
@@ -117,6 +118,17 @@ fn echo(name: &str) -> String {
 /// counts are checked first. The symbol *count* is limited here too, but
 /// symbols themselves are not read by `import`.
 fn check_shape(net: &FlatNetlist, lim: &ImportLimits) -> Result<Shape, ImportError> {
+    // The design name: bounded length first, then one scan of the grammar.
+    if net.top.len() as u64 > lim.max_name_len {
+        return Err(too_large(
+            "top name length",
+            net.top.len() as u64,
+            lim.max_name_len,
+        ));
+    }
+    if !legal_name(net.top.as_bytes()) {
+        return Err(ImportError::BadTopName);
+    }
     let (pi, po) = (net.inputs.len() as u64, net.outputs.len() as u64);
     if pi > lim.max_ports {
         return Err(too_large("input ports", pi, lim.max_ports));
@@ -147,6 +159,11 @@ fn check_shape(net: &FlatNetlist, lim: &ImportLimits) -> Result<Shape, ImportErr
                 lim.max_name_len,
             ));
         }
+        if !legal_name(p.name.as_bytes()) {
+            return Err(ImportError::BadPortName {
+                port: echo(&p.name),
+            });
+        }
         ib += u64::from(p.width);
     }
     if ib > lim.max_bits {
@@ -172,6 +189,11 @@ fn check_shape(net: &FlatNetlist, lim: &ImportLimits) -> Result<Shape, ImportErr
                 p.name.len() as u64,
                 lim.max_name_len,
             ));
+        }
+        if !legal_name(p.name.as_bytes()) {
+            return Err(ImportError::BadPortName {
+                port: echo(&p.name),
+            });
         }
         ob += p.bits.len() as u64;
     }
