@@ -85,9 +85,9 @@ fn the_counter_cuts_to_the_spec_formulas() {
         }
     }
     // Symbols on flops resolve to the flop index.
-    assert_eq!(cut.state_index("q", 0), Some(0));
-    assert_eq!(cut.state_index("q", 1), Some(1));
-    assert_eq!(cut.state_index("q", 2), None);
+    assert_eq!(hnl_aig::state_index(&net, "q", 0), Ok(0));
+    assert_eq!(hnl_aig::state_index(&net, "q", 1), Ok(1));
+    assert!(hnl_aig::state_index(&net, "q", 2).is_err());
 }
 
 #[test]

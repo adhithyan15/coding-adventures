@@ -10,16 +10,17 @@
 //! The contract checked for every input:
 //!
 //! * the importer never panics;
-//! * it refuses *exactly* the values the HNLF validator refuses (the two are
-//!   independent implementations of the same rules, so any disagreement is a
-//!   bug in one of them: names and symbol order are excluded from the
-//!   mutations, and are not something the cut depends on);
+//! * it refuses *exactly* the values the HNLF validator refuses, **ignoring
+//!   symbols** (the two are independent implementations of the same rules, so
+//!   any disagreement is a bug in one of them). The cut does not read symbols
+//!   at all: they are resolved by `StateSymbols`, which is fuzzed separately
+//!   below against the validator's symbol rules;
 //! * whatever it accepts passes the differential check against
 //!   `hnl_flat::Machine` on all 64 lanes.
 
 mod common;
 use common::*;
-use hnl_aig::import;
+use hnl_aig::{import, ImportError, ImportLimits, StateSymbols};
 use hnl_flat::{Cell, CellKind, FlatNetlist, Flop, FlopKind, InputPort, OutputPort};
 
 fn boundary_id(rng: &mut Rng, t: u32, own: u32) -> u32 {
@@ -115,14 +116,38 @@ fn mutate(rng: &mut Rng, n: &mut FlatNetlist) {
     }
 }
 
+/// `StateSymbols` never panics, and on a value the validator accepts it
+/// accepts, and resolves every flop symbol to its flop index and refuses every
+/// cell symbol as not-state.
+fn symbols_agree(n: &FlatNetlist) {
+    let t = StateSymbols::new(n, &ImportLimits::CEILING);
+    if n.validate().is_ok() {
+        let t = t.expect("the validator accepted the symbols");
+        let (q0, c0) = (n.first_flop_id() as u32, n.first_cell_id() as u32);
+        for s in &n.symbols {
+            match t.get(&s.name, s.bit) {
+                Ok(k) => assert_eq!(k as u32, s.id - q0),
+                Err(e) => {
+                    assert!(s.id >= c0, "{e}");
+                    assert_eq!(e, ImportError::SymbolNotState { id: s.id });
+                }
+            }
+        }
+    }
+}
+
 /// The contract, for one value.
 fn check(n: &FlatNetlist, rng: &mut Rng) -> bool {
-    let valid = n.validate().is_ok();
+    symbols_agree(n);
+    // Symbols are outside the cut: compare on a copy without them.
+    let mut bare = n.clone();
+    bare.symbols.clear();
+    let valid = bare.validate().is_ok();
     match import(n) {
         Ok(cut) => {
             assert!(valid, "importer accepted what the validator refuses: {n:?}");
             let probs = probs_mixed(&cut);
-            diff_machine(n, &cut, rng, 12, 64, &probs);
+            diff_machine(&bare, &cut, rng, 12, 64, &probs);
             true
         }
         Err(e) => {
@@ -216,4 +241,48 @@ fn garbage_values_never_panic() {
         }
     }
     println!("garbage: {ok} of 3000 were valid by chance");
+}
+
+/// Mutate only the symbols of a valid design: `StateSymbols` accepts exactly
+/// when the validator (an independent implementation of HNLF 1.7) does.
+#[test]
+fn symbol_mutants_agree_with_the_validator() {
+    let mut rng = Rng::new(0xF022_0003);
+    let (mut ok, mut refused) = (0u32, 0u32);
+    for _ in 0..3000 {
+        let mut n = random_flat(&mut rng, Cfg::SMALL);
+        let t = n.id_count() as u32;
+        for _ in 0..1 + rng.below(3) {
+            let id = rng.below(u64::from(t) + 2) as u32;
+            let names = ["a", "b", "", "9x", "a b", "x.y$", "_"];
+            let sym = hnl_flat::Symbol {
+                id,
+                name: if rng.below(8) == 0 {
+                    "n".repeat(257)
+                } else {
+                    rng.pick(&names).to_string()
+                },
+                bit: rng.pick(&[0u32, 1, 4095, 4096, u32::MAX]),
+            };
+            let at = rng.below(n.symbols.len() as u64 + 1) as usize;
+            if rng.below(3) == 0 && !n.symbols.is_empty() {
+                let last = n.symbols.len() - 1;
+                n.symbols[at.min(last)] = sym;
+            } else {
+                n.symbols.insert(at, sym);
+            }
+        }
+        let valid = n.validate().is_ok();
+        let t = StateSymbols::new(&n, &ImportLimits::CEILING);
+        assert_eq!(t.is_ok(), valid, "{:?}", n.symbols);
+        if valid {
+            ok += 1;
+        } else {
+            refused += 1;
+        }
+        // the cut never cares
+        import(&n).unwrap();
+    }
+    println!("symbol mutants: {ok} valid, {refused} refused");
+    assert!(ok > 50 && refused > 500);
 }

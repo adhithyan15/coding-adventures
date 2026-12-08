@@ -13,7 +13,7 @@
 //!        |    4  cells: arity, read only smaller ids, clock not data,
 //!        |              and the state-independence flag of each cell
 //!        |    5  R and S cones state-independent
-//!        |    6  symbols
+//!        |    (symbols are not read here: see symbols.rs, StateSymbols)
 //!        v
 //!   BUILD  every precondition holds; only the AND budget can still refuse
 //!        |    inputs i, state inputs s
@@ -57,18 +57,18 @@
 //! | `ids`, `indep`, `i`, `s`, `o`, `d`, `flops` vectors | `T`, `C`, `IB`, `F`, `OB`, `F`: allocated after the counts passed |
 //! | AIG nodes | `1 + IB + F + max_ands + 6` (budget checked per cell and flop) |
 //! | `Aig::and` calls | at most 6 per cell, 4 per flop |
-//! | name map, symbol map | `P` and `N` entries, `O(log)` per insert |
+//! | name index | `P_in + P_out` `u32` indices, sorted by borrowed name, no copy |
+//! | names | each port name copied once into its `Port`, at most `max_name_len` bytes (checked first) |
 //! | recursion | none |
 //! | hash-map iteration | none (`BTreeMap` only, and it is never iterated into output) |
 
 use crate::cells::{controlled, lower};
-use crate::cut::{CutAig, FlopCut, Port, Slot};
+use crate::cut::{CutAig, FlopCut, Port};
 use crate::error::{ClockSite, ControlPin, ImportError};
 use crate::limits::ImportLimits;
 use bit_blaster::aig::{Aig, Edge};
 use bit_blaster::bv::BitVec;
 use hnl_flat::{escape_token, FlatNetlist};
-use std::collections::BTreeMap;
 
 /// Import with the default limits ([`ImportLimits::default`]).
 pub fn import(net: &FlatNetlist) -> Result<CutAig, ImportError> {
@@ -86,8 +86,7 @@ pub fn import_with(net: &FlatNetlist, limits: &ImportLimits) -> Result<CutAig, I
     check_outputs(net, &shape)?;
     let indep = check_cells(net, &shape)?;
     check_controls(net, &shape, &indep)?;
-    let state_symbols = check_symbols(net, &shape)?;
-    build(net, limits, &shape, &indep, state_symbols)
+    build(net, limits, &shape, &indep)
 }
 
 /// The facts every later step uses, derived once from counts that have
@@ -101,8 +100,8 @@ struct Shape {
     t: u32,
     /// The clock id (the `CLK` of flop 0), `None` when `F = 0`.
     clock: Option<u32>,
-    /// Port name to port, inputs then outputs.
-    port_index: BTreeMap<String, Slot>,
+    /// Combined port indices (inputs, then outputs) sorted by name.
+    port_order: Vec<u32>,
 }
 
 fn too_large(what: &'static str, got: u64, max: u64) -> ImportError {
@@ -113,8 +112,10 @@ fn echo(name: &str) -> String {
     escape_token(name.as_bytes())
 }
 
-/// Step 1: counts, widths, names. Allocates only the port-name map, which has
-/// at most `2 * max_ports` entries because the port counts are checked first.
+/// Step 1: counts, widths, name lengths, name uniqueness. Allocates only the
+/// sorted index of port names, at most `2 * max_ports` `u32`s because the port
+/// counts are checked first. The symbol *count* is limited here too, but
+/// symbols themselves are not read by `import`.
 fn check_shape(net: &FlatNetlist, lim: &ImportLimits) -> Result<Shape, ImportError> {
     let (pi, po) = (net.inputs.len() as u64, net.outputs.len() as u64);
     if pi > lim.max_ports {
@@ -139,6 +140,13 @@ fn check_shape(net: &FlatNetlist, lim: &ImportLimits) -> Result<Shape, ImportErr
                 lim.max_port_width,
             ));
         }
+        if p.name.len() as u64 > lim.max_name_len {
+            return Err(too_large(
+                "port name length",
+                p.name.len() as u64,
+                lim.max_name_len,
+            ));
+        }
         ib += u64::from(p.width);
     }
     if ib > lim.max_bits {
@@ -156,6 +164,13 @@ fn check_shape(net: &FlatNetlist, lim: &ImportLimits) -> Result<Shape, ImportErr
                 "output port width",
                 p.bits.len() as u64,
                 lim.max_port_width,
+            ));
+        }
+        if p.name.len() as u64 > lim.max_name_len {
+            return Err(too_large(
+                "port name length",
+                p.name.len() as u64,
+                lim.max_name_len,
             ));
         }
         ob += p.bits.len() as u64;
@@ -183,29 +198,33 @@ fn check_shape(net: &FlatNetlist, lim: &ImportLimits) -> Result<Shape, ImportErr
     let t = c0 + c;
 
     // Port names share one namespace across inputs and outputs (HNLF 1.6).
-    let mut port_index = BTreeMap::new();
-    let named = net
-        .inputs
-        .iter()
-        .enumerate()
-        .map(|(k, p)| (&p.name, Slot::In(k)))
-        .chain(
-            net.outputs
-                .iter()
-                .enumerate()
-                .map(|(k, p)| (&p.name, Slot::Out(k))),
-        );
-    for (name, slot) in named {
-        if port_index.insert(name.clone(), slot).is_some() {
-            return Err(ImportError::DuplicatePortName { name: echo(name) });
+    // Sort the combined port indices by the *borrowed* names (no copy) and
+    // look for equal neighbours. At most 2 * max_ports indices of 4 bytes.
+    let pin = net.inputs.len();
+    let name_at = |k: u32| -> &str {
+        let k = k as usize;
+        if k < pin {
+            &net.inputs[k].name
+        } else {
+            &net.outputs[k - pin].name
         }
+    };
+    let mut port_order: Vec<u32> = (0..(pin + net.outputs.len()) as u32).collect();
+    port_order.sort_by(|&a, &b| name_at(a).cmp(name_at(b)));
+    if let Some(w) = port_order
+        .windows(2)
+        .find(|w| name_at(w[0]) == name_at(w[1]))
+    {
+        return Err(ImportError::DuplicatePortName {
+            name: echo(name_at(w[0])),
+        });
     }
     Ok(Shape {
         q0: q0 as u32,
         c0: c0 as u32,
         t: t as u32,
         clock: net.flops.first().map(|f| f.clk),
-        port_index,
+        port_order,
     })
 }
 
@@ -335,30 +354,6 @@ fn check_controls(net: &FlatNetlist, sh: &Shape, indep: &[bool]) -> Result<(), I
     Ok(())
 }
 
-/// Step 6: symbols. Only those on flops are kept (a symbol on a cell names a
-/// wire); `(name, bit)` must be unique among them.
-fn check_symbols(
-    net: &FlatNetlist,
-    sh: &Shape,
-) -> Result<BTreeMap<(String, u32), usize>, ImportError> {
-    let mut map = BTreeMap::new();
-    for sym in &net.symbols {
-        if sym.id < sh.q0 || sym.id >= sh.t {
-            return Err(ImportError::SymbolIdOutOfRange { id: sym.id });
-        }
-        if sym.id < sh.c0 {
-            let flop = (sym.id - sh.q0) as usize;
-            if map.insert((sym.name.clone(), sym.bit), flop).is_some() {
-                return Err(ImportError::DuplicateSymbol {
-                    name: echo(&sym.name),
-                    bit: sym.bit,
-                });
-            }
-        }
-    }
-    Ok(map)
-}
-
 /// Refuse when the AIG has outgrown its budget. Called after every cell and
 /// every flop, so the overshoot is at most the 6 ANDs of one cell.
 fn within_budget(aig: &Aig, lim: &ImportLimits) -> Result<(), ImportError> {
@@ -376,7 +371,6 @@ fn build(
     lim: &ImportLimits,
     sh: &Shape,
     indep: &[bool],
-    state_symbols: BTreeMap<(String, u32), usize>,
 ) -> Result<CutAig, ImportError> {
     let (q0, c0) = (sh.q0 as usize, sh.c0 as usize);
     let mut aig = Aig::new();
@@ -455,10 +449,17 @@ fn build(
     let mut id = 2usize;
     for p in &net.inputs {
         let bits = (0..p.width as usize).map(|b| edge[id + b]).collect();
+        // Which bit of this port (if any) is the clock: it reads FALSE.
+        let clock_bit = sh
+            .clock
+            .map(|c| c as usize)
+            .filter(|&c| c >= id && c < id + p.width as usize)
+            .map(|c| c - id);
         id += p.width as usize;
         input_ports.push(Port {
             name: p.name.clone(),
             bits: BitVec { bits },
+            clock_bit,
         });
     }
     let mut o = Vec::new();
@@ -469,6 +470,7 @@ fn build(
         output_ports.push(Port {
             name: p.name.clone(),
             bits: BitVec { bits },
+            clock_bit: None,
         });
     }
 
@@ -483,7 +485,6 @@ fn build(
         input_ports,
         output_ports,
         clock: sh.clock,
-        port_index: sh.port_index.clone(),
-        state_symbols,
+        port_order: sh.port_order.clone(),
     })
 }

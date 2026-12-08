@@ -77,9 +77,11 @@ mod cut;
 mod error;
 mod import;
 mod limits;
+mod symbols;
 
 pub use capabilities::PureCapabilities;
 pub use cut::{CutAig, FlopCut, Port, Step64};
 pub use error::{ClockSite, ControlPin, ImportError, ShapeError};
 pub use import::{import, import_with};
 pub use limits::ImportLimits;
+pub use symbols::{state_index, StateSymbols};

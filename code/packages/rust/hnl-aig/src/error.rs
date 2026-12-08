@@ -25,7 +25,8 @@
 //!   a flop's R/S pins disagree with its kind                       FlopPinsDisagreeWithKind
 //!   an id (flop pin, output bit, symbol) past the last id          *OutOfRange
 //!   a size above the limits the caller allows                      TooLarge
-//!   a name used twice (ports; state symbols)                       Duplicate*
+//!   a name used twice (ports; symbols)                             Duplicate*
+//!   a port name or symbol name over the length limit               TooLarge / SymbolNameTooLong
 //! ```
 //!
 //! ## Unknown cell kinds
@@ -110,8 +111,20 @@ pub enum ImportError {
     },
     /// A symbol on an id outside the flop and cell range.
     SymbolIdOutOfRange { id: u32 },
-    /// Two symbols on flops with the same `(name, bit)`.
+    /// Two symbols with the same `(name, bit)`.
     DuplicateSymbol { name: String, bit: u32 },
+    /// Symbol ids not strictly increasing (so two on one id, or out of order).
+    SymbolOrder { id: u32 },
+    /// A symbol name longer than the limit.
+    SymbolNameTooLong { id: u32 },
+    /// A symbol name that is empty or outside `[A-Za-z_][A-Za-z0-9_.$]*`.
+    BadSymbolName { id: u32 },
+    /// A symbol bit at or above the maximum port width.
+    SymbolBitOutOfRange { id: u32, bit: u32 },
+    /// No symbol has this `(name, bit)`.
+    SymbolNotFound { name: String, bit: u32 },
+    /// The symbol resolves to an id that is not a flop (a cell: a wire).
+    SymbolNotState { id: u32 },
 }
 
 impl fmt::Display for ImportError {
@@ -157,6 +170,17 @@ impl fmt::Display for ImportError {
             }
             SymbolIdOutOfRange { id } => write!(f, "symbol on id {id}, outside flops and cells"),
             DuplicateSymbol { name, bit } => write!(f, "symbol {name}[{bit}] is used twice"),
+            SymbolOrder { id } => write!(f, "symbol on id {id} is not in increasing id order"),
+            SymbolNameTooLong { id } => write!(f, "symbol on id {id} has a name that is too long"),
+            BadSymbolName { id } => write!(f, "symbol on id {id} has an illegal name"),
+            SymbolBitOutOfRange { id, bit } => {
+                write!(
+                    f,
+                    "symbol on id {id} has bit {bit}, above the port width limit"
+                )
+            }
+            SymbolNotFound { name, bit } => write!(f, "no symbol {name}[{bit}]"),
+            SymbolNotState { id } => write!(f, "symbol id {id} is a cell, not a flop"),
         }
     }
 }

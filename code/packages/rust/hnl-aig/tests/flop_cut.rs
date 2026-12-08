@@ -220,6 +220,11 @@ fn downstream_flop_sees_q_eff_in_the_same_cycle() {
     diff_machine(&flat, &cut, &mut rng, 200, 64, &probs);
 }
 
+/// THE guard for VER18 3.4 (canonical input order). The differential harness
+/// maps its stimulus *through* `cut.i_ids`, so it cannot see a wrong input
+/// order (for example the clock included in `i`, or ids not ascending): only
+/// the explicit assertions here, in `mod3`, `determinism` and `hostile`
+/// catch that. Keep them.
 #[test]
 fn state_and_input_orders_are_canonical() {
     // inputs: a(2 bits) clk(1 bit) b(1 bit): clock id 4 is skipped.
@@ -291,4 +296,83 @@ fn state_and_input_orders_are_canonical() {
     assert_eq!(cut.d, vec![cut.i[0], cut.i[1]]);
     assert!(cut.input_port("o").is_none() && cut.output_port("a").is_none());
     assert!(cut.input_port("zzz").is_none());
+}
+
+/// The clock bit of an input port reads constant FALSE and is *marked*, so a
+/// miter can exclude it instead of mistaking a constant for a free input. A
+/// wide port may carry the clock in one bit and data in the others.
+#[test]
+fn the_clock_bit_of_a_wide_port_is_marked_and_constant() {
+    // ctl[0..3] = ids 2 3 4, the clock is ctl[1] (id 3); en = id 5.
+    let flat = FlatNetlist {
+        top: "bus".into(),
+        inputs: vec![
+            InputPort {
+                name: "ctl".into(),
+                width: 3,
+            },
+            InputPort {
+                name: "en".into(),
+                width: 1,
+            },
+        ],
+        outputs: vec![OutputPort {
+            name: "q".into(),
+            bits: vec![6],
+        }],
+        flops: vec![Flop {
+            kind: FlopKind::Dff,
+            d: 4,
+            clk: 3,
+            r: None,
+            s: None,
+        }],
+        cells: vec![],
+        symbols: vec![],
+    };
+    let cut = import(&flat).unwrap();
+    assert_eq!(cut.clock, Some(3));
+    assert_eq!(cut.clock_port(), Some((0, 1)));
+    let ctl = cut.input_port("ctl").unwrap();
+    assert_eq!(ctl.clock_bit, Some(1));
+    assert_eq!(ctl.bits.bits.len(), 3);
+    assert_eq!(
+        ctl.bits.bits[1],
+        bit_blaster::aig::Edge::FALSE,
+        "constant, not a variable"
+    );
+    assert_eq!(ctl.bits.bits[0], cut.i[0]);
+    assert_eq!(ctl.bits.bits[2], cut.i[1]);
+    assert!(
+        !cut.i.contains(&ctl.bits.bits[1]),
+        "the clock is not an AIG input"
+    );
+    assert_eq!(cut.i_ids, vec![2, 4, 5]);
+    assert_eq!(cut.input_port("en").unwrap().clock_bit, None);
+    assert_eq!(cut.output_port("q").unwrap().clock_bit, None);
+    // a design with no flop has no clock
+    let comb = FlatNetlist {
+        flops: vec![],
+        outputs: vec![OutputPort {
+            name: "q".into(),
+            bits: vec![4],
+        }],
+        ..flat
+    };
+    let cut = import(&comb).unwrap();
+    assert_eq!(cut.clock_port(), None);
+    assert!(cut.input_port("ctl").unwrap().clock_bit.is_none());
+    assert_eq!(cut.i.len(), 4);
+}
+
+/// `Debug` prints sizes and edges but never the structural-hash table, so it
+/// is the same on every run (never digest it all the same).
+#[test]
+fn debug_is_deterministic() {
+    let flat = random_flat(&mut Rng::new(5), Cfg::SMALL);
+    let a = format!("{:?}", imp(&flat));
+    for _ in 0..5 {
+        assert_eq!(a, format!("{:?}", imp(&flat)));
+    }
+    assert!(a.contains("CutAig") && !a.contains("strash"));
 }

@@ -38,7 +38,10 @@ let cut = import(&net)?;
 // AIG outputs:                   cut.o  (primary outputs  o(s,i), file order)
 //                                cut.d  (next state       d(s,i), flop order)
 // Per flop: cut.flops[k] = { kind, q, q_eff, r, s, d_pin, next }
-// By name:  cut.input_port("rst"), cut.output_port("q"), cut.state_index("q", 0)
+// By name:  cut.input_port("rst"), cut.output_port("q"); the clock bit of an
+//           input port is marked (Port::clock_bit, cut.clock_port()) and reads
+//           FALSE: a miter must exclude it.
+// Symbols:  hnl_aig::state_index(&net, "q", 0) or a StateSymbols view (fail closed)
 
 // 64 lanes at once: bit l of each word is lane l.
 let step = cut.step64(&[0b10], &[0, 0])?;
@@ -90,7 +93,7 @@ from the reader. Each refusal is its own `ImportError` variant and a one-line AS
 | the clock feeds a cell, `D`, `R`, `S` or an output | `ClockUsedAsData { site }` |
 | an `R` or `S` cone reaches a flop `Q` | `ControlNotStateIndependent` |
 | zero-width port; duplicate port name | `PortWidthZero`, `DuplicatePortName` |
-| a symbol outside the flop and cell ids; a repeated flop symbol | `SymbolIdOutOfRange`, `DuplicateSymbol` |
+| a port name over `max_name_len` | `TooLarge { what: "port name length" }` |
 | a size above the caller's `ImportLimits` (including the AND budget) | `TooLarge { what, got, max }` |
 | a limit above the format's ceiling | `LimitAboveCeiling` |
 
@@ -117,6 +120,7 @@ Folds go left to right so the node numbering (hence CNF and digest) is fixed.
 | | `ImportLimits::default()` (the `hnl-flat` reader policy) | `ImportLimits::CEILING` (the format) |
 |---|---|---|
 | ports, each direction | 1,024 | 65,536 |
+| port or symbol name, bytes | 256 | 256 |
 | port width | 4,096 | 65,536 |
 | input bits, output bits | 65,536 | 1,048,576 |
 | flops | 100,000 | 1,048,576 |
@@ -136,12 +140,13 @@ compared with `ImportLimits` before anything that scales with them is allocated.
 
 | Where | Loop or allocation | Bound |
 |---|---|---|
-| `check_shape` | two port loops, the port-name map | `P` (port counts are checked first), `2P` entries |
+| `check_shape` | two port loops (name length checked in each); sorted index of port names | `P` (port counts are checked first); `2P` `u32`s, no name copied |
 | `check_flops` | one loop | `F`, 3 pins each |
 | `check_outputs` | loop over output bits | `OB` |
 | `check_cells` | loop over cells; `Vec<bool>` of cell flags | `C`, at most 4 pins each; `C` bytes |
 | `check_controls` | loop over flops | `F` |
-| `check_symbols` | loop over symbols; map of flop symbols | `N`, `O(log)` per insert |
+| `StateSymbols::new` | one check loop, one sort of `Vec<u32>` by borrowed `(name, bit)`, one adjacent scan | `N`; `8N` bytes (indices and the sort buffer); no string copy; names length-checked first |
+| `StateSymbols::get`, `CutAig::input_port` / `output_port` | binary search | `O(log N)` / `O(log P)` |
 | `build`: `edge`, `i`, `i_ids`, `s`, `flops`, `d`, port `BitVec`s, `o` | one `Vec` each | `T`, `IB`, `IB`, `F`, `F`, `F`, `IB`/`OB`, `OB` |
 | `build`: passes A and B, flop loops | each cell once, each flop twice | `C`, `2F`; at most 6 `Aig::and` per cell, 4 per flop |
 | AIG nodes | grow with `Aig::and` | `1 + IB + F + max_ands + 6` (checked after every cell and flop) |
@@ -150,8 +155,11 @@ compared with `ImportLimits` before anything that scales with them is allocated.
 | recursion | none (a 64 KiB stack imports a 100,000-cell chain: tested) | |
 | hash-map iteration | none (`BTreeMap` for names; the `HashMap` inside `bit_blaster::Aig` is only probed, never iterated) | |
 
-Allocation is proportional to the input: the only copies of input data are the port
-names and the names of symbols on flops (each at most 256 bytes in a reader-checked value).
+Allocation does not depend on name bytes beyond one bounded copy: every port name is
+length-checked (`max_name_len`, 256) before it is copied, each port name is copied exactly
+once (into its `Port`; lookups binary-search a sorted `Vec<u32>`), and symbols are never
+copied (`import` does not read them; `StateSymbols` borrows). So the heap above the input is
+at most `2 * max_ports * max_name_len` bytes (0.5 MB) of names, whatever the input holds.
 
 ## Worst case at the limits
 
@@ -162,22 +170,29 @@ on the importer). The bar is about 2 s and 256 MB.
 
 | scenario | result | time | heap (peak, above input) | RSS (process peak) |
 |---|---|---|---|---|
-| default_xor3 (100k DFF_RS + 100k XOR3) | 999,996 ANDs | 121 ms | 76.3 MB | 85 MB |
+| default_xor3 (100k DFF_RS + 100k XOR3) | 999,996 ANDs | 125 ms | 76.3 MB | 85 MB |
 | default_bits (65,536 in + 65,536 out) | 415 ANDs | 2 ms | 4.7 MB | 5 MB |
-| default_ports (1,024 + 1,024 ports) | 415 ANDs | 3 ms | 5.2 MB | 6 MB |
-| default_symbols (100k flops, 256-byte names) | 207,996 ANDs | 72 ms | 52.2 MB | 107 MB |
-| ceiling_chain (1 Mi flops, 4 Mi BUF) | 2,097,152 ANDs | 524 ms | 270.5 MB | 553 MB |
-| ceiling_xor3 (4 Mi XOR3, budget 3 Mi ANDs) | refused: AND nodes | 548 ms | 161.6 MB | 418 MB |
-| ceiling_bits (1 Mi in + 1 Mi out) | 0 ANDs | 35 ms | 67.1 MB | 56 MB |
-| ceiling_symbols (1 Mi flops, 256-byte names) | 2,105,148 ANDs | 886 ms | 587.6 MB | 1146 MB |
+| default_ports (1,024 + 1,024 ports) | 415 ANDs | 2 ms | 4.9 MB | 6 MB |
+| default_symbols: import (100k flops, 256-byte names) | 207,996 ANDs | 24 ms | 18.8 MB | 73 MB |
+| default_symbols: StateSymbols view | view built | 25 ms | 0.8 MB | 73 MB |
+| **default_longnames: import (200k symbols, 1,500-byte names = 300 MB)** | 200,000 ANDs | 23 ms | 19.3 MB | 329 MB |
+| default_longnames: StateSymbols view | refused: name too long | 0 ms | 0.0 MB | 329 MB |
+| default_portnames (2,048 ports, 256-byte names) | 0 ANDs | 1 ms | 0.7 MB | 4 MB |
+| ceiling_chain (1 Mi flops, 4 Mi BUF) | 2,097,152 ANDs | 423 ms | 270.5 MB | 553 MB |
+| ceiling_xor3 (4 Mi XOR3, budget 3 Mi ANDs) | refused: AND nodes | 333 ms | 161.6 MB | 418 MB |
+| ceiling_bits (1 Mi in + 1 Mi out) | 0 ANDs | 36 ms | 67.1 MB | 56 MB |
+| ceiling_symbols: import (1 Mi flops, 256-byte names) | 2,105,148 ANDs | 361 ms | 237.0 MB | 786 MB |
+| ceiling_symbols: StateSymbols view | view built | 254 ms | 8.4 MB | 786 MB |
 
-- **The default limits are inside the bar everywhere**: at most 0.12 s and 76 MB of
-  heap (the largest AIG the default counts can make).
-- **The ceilings are opt-in.** Time stays under 2 s, but memory does not always stay
-  under 256 MB: `ceiling_chain` (the largest value without ANDs) takes 270 MB, and
-  `ceiling_symbols` (the importer keeps a copy of every flop symbol name, so a hostile
-  value with a million 256-byte names costs as much again as the value itself) 588 MB
-  heap. A consumer that lifts the limits to the ceilings must budget about 1 GB.
+(Port names of 50 kB are refused by length before any copy: tested, at most 2 KiB allocated.)
+
+- **The default limits are inside the bar everywhere**: at most 0.13 s and 76 MB of
+  heap (the largest AIG the default counts can make). The heap above the input does
+  **not** depend on name bytes: the 300 MB-of-names row costs the same 19 MB as the same
+  design without symbols (a test asserts equality within 4 KiB).
+- **The ceilings are opt-in.** Time stays under 2 s. `ceiling_chain` (the largest value
+  without ANDs) takes 270 MB of heap, a little over the 256 MB bar; every other row is
+  under it (`ceiling_symbols` was 588 MB before symbols stopped being copied).
 - **Refusals are cheap.** A count above its limit is refused after reading the counts
   only (tested: at most 2 KiB allocated); a structural error found late allocates one
   flag per cell and no AIG (tested).
@@ -187,20 +202,32 @@ on the importer). The bar is about 2 s and 256 MB.
 | File | What it checks |
 |---|---|
 | `tests/cell_conformance.rs` | VER18 4.3: every cell kind, every input row, E1 (HNL simulator) and E2 (this crate) against the spec 3.3 table; the pinned `MUX2` rows; chains of cells |
-| `tests/flop_cut.rs` | every flop kind with every `Q`/`R`/`S`/`D` combination against the 3.5 tables; `q_eff` seen downstream in the same cycle; canonical order |
+| `tests/flop_cut.rs` | every flop kind with every `Q`/`R`/`S`/`D` combination against the 3.5 tables; `q_eff` seen downstream in the same cycle; canonical order (the only guard for VER18 3.4); the clock bit of a wide port; deterministic `Debug` |
 | `tests/mod3.rs` | the mod-3 counter of VER18 3.8 as a golden test (table, formulas, reset image, `Inv`) |
 | `tests/differential.rs` | VER18 4.1: random designs, 64 lanes per `Aig::simulate` call, against `hnl_flat::Machine` and `hardware-vm`'s `HnlSimulator64` |
 | `tests/real_designs.rs` | every `ingot4-netlist` block, both engines, 64 lanes; small combinational blocks over *every* input |
 | `tests/ingot4_top.rs` | the top level at W = 8 (113 flops, 686 cells) and W = 12 (129, 734): deterministic conversion, byte-identical write and re-read, both engines |
 | `tests/determinism.rs` | import twice and from another thread: identical nodes, edges, flops, ports; pinned digests |
-| `tests/hostile.rs` | one test per refusal above, every limit, every message |
-| `tests/hostile_resources.rs` | time and heap at the limits (counting allocator), no recursion, cheap refusals; the ceiling scenarios are `#[ignore]` and run by `BUILD` in release |
-| `tests/fuzz.rs` | mutants and garbage: never panics, refuses exactly what the validator refuses, whatever it accepts passes the differential check |
+| `tests/hostile.rs` | one test per refusal above, every limit, every message; every `StateSymbols` rule (HNLF 1.7), port name lengths, port lookup |
+| `tests/hostile_resources.rs` | time and heap at the limits (counting allocator), no recursion, cheap refusals, heap independent of port and symbol name bytes; the ceiling scenarios are `#[ignore]` and run by `BUILD` in release |
+| `tests/fuzz.rs` | mutants and garbage: never panics, refuses exactly what the validator refuses (symbols aside), whatever it accepts passes the differential check; symbol mutants against the validator's symbol rules |
 
 The differential test starts from loaded **arbitrary** states (lane 0 all-zero, lane 1
 all-one, the rest random), not only reset-reachable ones, and compares outputs during
 the cycle and state after every edge. The HNL simulator writes inputs one port at a time
 (issue #21060), so for that engine each flop's `R`/`S` cone reads a single input port.
+
+## Symbols and the clock bit
+
+`import` does not read symbols. State is resolved by `StateSymbols::new(&net, &limits)` (or
+the one-shot `state_index`), a borrowed view that checks HNLF 1.7 itself (ids in `[Q0, T)` and
+strictly increasing, name grammar and length, bit below the port width limit, `(name, bit)`
+unique) and refuses a symbol that names a cell. Nothing in it is copied.
+
+The clock is not an AIG input, so the clock bit of an input port reads `Edge::FALSE` in
+`Port::bits`; `Port::clock_bit` and `CutAig::clock_port()` mark it, and a miter must exclude
+it. `Debug` for `CutAig` prints sizes and edge vectors, never the graph's hash table: do not
+digest the `Debug` form.
 
 ## Spec notes
 

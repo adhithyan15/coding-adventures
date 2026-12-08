@@ -59,6 +59,9 @@ pub struct ImportLimits {
     pub max_symbols: u64,
     /// Most AND nodes in the finished AIG.
     pub max_ands: u64,
+    /// Longest port or symbol name, in bytes. Checked before a name is
+    /// copied, so no allocation depends on name bytes beyond this.
+    pub max_name_len: u64,
 }
 
 impl ImportLimits {
@@ -72,9 +75,11 @@ impl ImportLimits {
         max_cells: Limits::CEILING.max_cells,
         max_symbols: Limits::CEILING.max_symbols,
         max_ands: 3 << 20,
+        max_name_len: Limits::CEILING.max_name_len,
     };
 
     /// Build an `ImportLimits`, refusing any field above its ceiling.
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         max_ports: u64,
         max_port_width: u64,
@@ -83,6 +88,7 @@ impl ImportLimits {
         max_cells: u64,
         max_symbols: u64,
         max_ands: u64,
+        max_name_len: u64,
     ) -> Result<ImportLimits, ImportError> {
         let l = ImportLimits {
             max_ports,
@@ -92,6 +98,7 @@ impl ImportLimits {
             max_cells,
             max_symbols,
             max_ands,
+            max_name_len,
         };
         l.validate()?;
         Ok(l)
@@ -101,7 +108,7 @@ impl ImportLimits {
     /// field.
     pub fn validate(&self) -> Result<(), ImportError> {
         let c = ImportLimits::CEILING;
-        let fields: [(&'static str, u64, u64); 7] = [
+        let fields: [(&'static str, u64, u64); 8] = [
             ("max_ports", self.max_ports, c.max_ports),
             ("max_port_width", self.max_port_width, c.max_port_width),
             ("max_bits", self.max_bits, c.max_bits),
@@ -109,6 +116,7 @@ impl ImportLimits {
             ("max_cells", self.max_cells, c.max_cells),
             ("max_symbols", self.max_symbols, c.max_symbols),
             ("max_ands", self.max_ands, c.max_ands),
+            ("max_name_len", self.max_name_len, c.max_name_len),
         ];
         for (field, value, ceiling) in fields {
             if value > ceiling {
@@ -133,6 +141,7 @@ impl Default for ImportLimits {
             max_cells: 100_000,
             max_symbols: 200_000,
             max_ands: 1 << 20,
+            max_name_len: 256,
         }
     }
 }

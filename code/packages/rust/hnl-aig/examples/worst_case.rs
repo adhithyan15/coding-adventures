@@ -18,7 +18,7 @@
 //!
 //! The bar (ING00 section 9 / VER18): at most about 2 s and 256 MB.
 
-use hnl_aig::{import_with, ImportError, ImportLimits};
+use hnl_aig::{import_with, ImportError, ImportLimits, StateSymbols};
 use hnl_flat::{Cell, CellKind, FlatNetlist, Flop, FlopKind, InputPort, OutputPort, Symbol};
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
@@ -177,19 +177,14 @@ fn design(s: &Spec) -> FlatNetlist {
     }
 }
 
-/// Run `import_with`, print one table row.
-fn measure(scenario: &str, net: &FlatNetlist, lim: &ImportLimits) {
+/// Run `f` (which returns the outcome text), print one table row.
+fn row(scenario: &str, f: impl FnOnce() -> String) {
     let base = CURRENT.load(Relaxed);
     PEAK.store(base, Relaxed);
     let t = Instant::now();
-    let r = import_with(net, lim);
+    let outcome = f();
     let ms = t.elapsed().as_secs_f64() * 1000.0;
     let heap = PEAK.load(Relaxed).saturating_sub(base);
-    let outcome = match &r {
-        Ok(cut) => format!("{} ANDs", cut.aig.num_ands()),
-        Err(ImportError::TooLarge { what, .. }) => format!("refused: {what}"),
-        Err(e) => format!("ERROR {e}"),
-    };
     println!(
         "| {scenario} | {outcome} | {ms:.0} ms | {:.1} MB | {:.0} MB |",
         heap as f64 / 1e6,
@@ -197,11 +192,37 @@ fn measure(scenario: &str, net: &FlatNetlist, lim: &ImportLimits) {
     );
 }
 
-const ALL: [&str; 8] = [
+fn outcome<T>(r: Result<T, ImportError>, ok: impl FnOnce(T) -> String) -> String {
+    match r {
+        Ok(v) => ok(v),
+        Err(ImportError::TooLarge { what, .. }) => format!("refused: {what}"),
+        Err(e) => format!("refused: {e}"),
+    }
+}
+
+/// Run `import_with`, print one table row.
+fn measure(scenario: &str, net: &FlatNetlist, lim: &ImportLimits) {
+    row(scenario, || {
+        outcome(import_with(net, lim), |cut| {
+            format!("{} ANDs", cut.aig.num_ands())
+        })
+    });
+}
+
+/// Resolve symbols (the sorted borrowed view), print one table row.
+fn measure_symbols(scenario: &str, net: &FlatNetlist, lim: &ImportLimits) {
+    row(scenario, || {
+        outcome(StateSymbols::new(net, lim), |_| "view built".to_string())
+    });
+}
+
+const ALL: [&str; 10] = [
     "default_xor3",
     "default_bits",
     "default_ports",
     "default_symbols",
+    "default_longnames",
+    "default_portnames",
     "ceiling_chain",
     "ceiling_xor3",
     "ceiling_bits",
@@ -267,7 +288,58 @@ fn scenario(name: &str) {
                 sym_len: 256,
                 ..base
             });
-            measure("default_symbols (100k flops, 256-byte names)", &n, &d)
+            measure(
+                "default_symbols: import (100k flops, 256-byte names)",
+                &n,
+                &d,
+            );
+            measure_symbols("default_symbols: StateSymbols view", &n, &d)
+        }
+        // The hostile case: 200,000 symbols of 1,500 bytes (300 MB of names).
+        // import never reads symbols; StateSymbols refuses by length.
+        "default_longnames" => {
+            let mut n = design(&Spec {
+                f: 100_000,
+                c: 100_000,
+                kind: CellKind::Buf,
+                ..base
+            });
+            let q0 = 2 + n.input_bits() as u32;
+            let name = "n".repeat(1500);
+            n.symbols = (0..200_000u32)
+                .map(|k| Symbol {
+                    id: q0 + k,
+                    name: name.clone(),
+                    bit: 0,
+                })
+                .collect();
+            measure(
+                "default_longnames: import (200k symbols, 1,500-byte names)",
+                &n,
+                &d,
+            );
+            measure_symbols("default_longnames: StateSymbols view", &n, &d)
+        }
+        // 1,024 + 1,024 ports with 256-byte names (the longest allowed).
+        "default_portnames" => {
+            let pad = "p".repeat(251);
+            let n = FlatNetlist {
+                top: "names".into(),
+                inputs: (0..1024)
+                    .map(|k| InputPort {
+                        name: format!("{pad}i{k:04}"),
+                        width: 1,
+                    })
+                    .collect(),
+                outputs: (0..1024)
+                    .map(|k| OutputPort {
+                        name: format!("{pad}o{k:04}"),
+                        bits: vec![0],
+                    })
+                    .collect(),
+                ..FlatNetlist::default()
+            };
+            measure("default_portnames (2,048 ports, 256-byte names)", &n, &d)
         }
         // The ceilings of the format, with cells that cost no AND: the
         // largest value the importer can accept at CEILING.
@@ -314,7 +386,12 @@ fn scenario(name: &str) {
                 sym_len: 256,
                 ..base
             });
-            measure("ceiling_symbols (1 Mi flops, 256-byte names)", &n, &c)
+            measure(
+                "ceiling_symbols: import (1 Mi flops, 256-byte names)",
+                &n,
+                &c,
+            );
+            measure_symbols("ceiling_symbols: StateSymbols view", &n, &c)
         }
         other => {
             eprintln!("unknown scenario {other}");

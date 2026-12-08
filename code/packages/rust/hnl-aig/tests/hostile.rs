@@ -15,7 +15,10 @@
 
 mod common;
 use common::*;
-use hnl_aig::{import, import_with, ClockSite, ControlPin, ImportError, ImportLimits, ShapeError};
+use hnl_aig::{
+    import, import_with, state_index, ClockSite, ControlPin, ImportError, ImportLimits, ShapeError,
+    StateSymbols,
+};
 use hnl_flat::{
     read, Cell, CellKind, ErrorKind, FlatNetlist, Flop, FlopKind, InputPort, Limits, OutputPort,
     Symbol,
@@ -376,36 +379,228 @@ fn port_names_are_unique_across_inputs_and_outputs() {
     );
 }
 
+/// `import` does not read symbols; symbols are resolved by `StateSymbols`,
+/// which checks HNLF 1.7 itself and fails closed.
 #[test]
-fn symbols_are_checked() {
+fn import_ignores_symbols_and_does_not_copy_them() {
     let mut n = base();
-    n.symbols[1] = Symbol {
-        id: 6,
-        name: "q".into(),
-        bit: 0,
-    }; // (q,0) twice
+    n.symbols = vec![
+        Symbol {
+            id: 9,
+            name: "".into(),
+            bit: u32::MAX,
+        },
+        Symbol {
+            id: 5,
+            name: "\n".into(),
+            bit: 0,
+        },
+    ];
+    import(&n).unwrap(); // garbage symbols are not the cut's business
+}
+
+fn sym(id: u32, name: &str, bit: u32) -> Symbol {
+    Symbol {
+        id,
+        name: name.into(),
+        bit,
+    }
+}
+
+fn sym_err(n: &FlatNetlist) -> ImportError {
+    StateSymbols::new(n, &ImportLimits::default()).unwrap_err()
+}
+
+#[test]
+fn symbols_resolve_state_and_fail_closed() {
+    let n = base();
+    let t = StateSymbols::new(&n, &ImportLimits::default()).unwrap();
+    assert_eq!(t.get("q", 0), Ok(0));
+    assert_eq!(t.get("q", 1), Ok(1));
+    assert_eq!(state_index(&n, "q", 1), Ok(1));
     assert_eq!(
-        invalid(&n),
+        t.get("q", 2),
+        Err(ImportError::SymbolNotFound {
+            name: "q".into(),
+            bit: 2
+        })
+    );
+    assert_eq!(
+        state_index(&n, "zz", 0),
+        Err(ImportError::SymbolNotFound {
+            name: "zz".into(),
+            bit: 0
+        })
+    );
+    // the one-shot form fails closed on a bad table too
+    let mut bad = base();
+    bad.symbols = vec![sym(5, "", 0)];
+    assert_eq!(
+        state_index(&bad, "q", 0),
+        Err(ImportError::BadSymbolName { id: 5 })
+    );
+    // a symbol on a cell is a wire, not state
+    let mut n = base();
+    n.symbols.push(sym(8, "t", 0));
+    let t = StateSymbols::new(&n, &ImportLimits::default()).unwrap();
+    assert_eq!(t.get("t", 0), Err(ImportError::SymbolNotState { id: 8 }));
+    assert_eq!(t.get("q", 1), Ok(1));
+}
+
+#[test]
+fn a_repeated_name_and_bit_is_refused_across_flops_and_cells() {
+    // two flops
+    let mut n = base();
+    n.symbols = vec![sym(5, "q", 0), sym(6, "q", 0)];
+    assert_eq!(
+        sym_err(&n),
         ImportError::DuplicateSymbol {
             name: "q".into(),
             bit: 0
         }
     );
-    for id in [0u32, 4, 10, u32::MAX] {
-        let mut n = base();
-        n.symbols[0].id = id;
-        assert_eq!(invalid(&n), ImportError::SymbolIdOutOfRange { id });
-    }
-    // a symbol on a cell is allowed and ignored; one on a flop is found
+    // a flop and a cell
     let mut n = base();
-    n.symbols.push(Symbol {
-        id: 8,
-        name: "t".into(),
-        bit: 0,
-    });
-    let cut = import(&n).unwrap();
-    assert_eq!(cut.state_index("t", 0), None, "a cell symbol names a wire");
-    assert_eq!(cut.state_index("q", 1), Some(1));
+    n.symbols = vec![sym(5, "q", 0), sym(8, "q", 0)];
+    assert_eq!(
+        sym_err(&n),
+        ImportError::DuplicateSymbol {
+            name: "q".into(),
+            bit: 0
+        }
+    );
+    // not adjacent in id order: sorting finds it
+    let mut n = base();
+    n.symbols = vec![sym(5, "q", 0), sym(6, "r", 0), sym(7, "q", 0)];
+    assert_eq!(
+        sym_err(&n),
+        ImportError::DuplicateSymbol {
+            name: "q".into(),
+            bit: 0
+        }
+    );
+    // same name, different bit: fine
+    let mut n = base();
+    n.symbols = vec![sym(5, "q", 0), sym(6, "q", 1), sym(7, "q", 2)];
+    StateSymbols::new(&n, &ImportLimits::default()).unwrap();
+}
+
+#[test]
+fn symbols_out_of_order_or_twice_on_one_id_are_refused() {
+    let mut n = base();
+    n.symbols = vec![sym(6, "a", 0), sym(5, "b", 0)];
+    assert_eq!(sym_err(&n), ImportError::SymbolOrder { id: 5 });
+    let mut n = base();
+    n.symbols = vec![sym(5, "a", 0), sym(5, "b", 0)]; // two on one flop
+    assert_eq!(sym_err(&n), ImportError::SymbolOrder { id: 5 });
+}
+
+#[test]
+fn symbol_ids_must_be_flops_or_cells() {
+    for id in [0u32, 1, 4, 10, u32::MAX] {
+        let mut n = base();
+        n.symbols = vec![sym(id, "x", 0)];
+        assert_eq!(sym_err(&n), ImportError::SymbolIdOutOfRange { id });
+    }
+}
+
+#[test]
+fn symbol_names_and_bits_are_checked() {
+    for bad in ["", "1a", "a b", "a\n", "a-b", "\u{e9}"] {
+        let mut n = base();
+        n.symbols = vec![sym(5, bad, 0)];
+        assert_eq!(sym_err(&n), ImportError::BadSymbolName { id: 5 }, "{bad:?}");
+    }
+    let mut n = base();
+    n.symbols = vec![sym(5, &"x".repeat(257), 0)];
+    assert_eq!(sym_err(&n), ImportError::SymbolNameTooLong { id: 5 });
+    n.symbols = vec![sym(5, &"x".repeat(256), 0)];
+    StateSymbols::new(&n, &ImportLimits::default()).unwrap();
+    for bit in [4096u32, u32::MAX] {
+        n.symbols = vec![sym(5, "x", bit)];
+        assert_eq!(sym_err(&n), ImportError::SymbolBitOutOfRange { id: 5, bit });
+    }
+    n.symbols = vec![sym(5, "x", 4095), sym(6, "_a.$9", 0)];
+    StateSymbols::new(&n, &ImportLimits::default()).unwrap();
+}
+
+#[test]
+fn symbol_counts_and_input_ports_are_limited_before_use() {
+    let n = base();
+    let l = ImportLimits {
+        max_symbols: 1,
+        ..ImportLimits::default()
+    };
+    assert!(matches!(
+        StateSymbols::new(&n, &l),
+        Err(ImportError::TooLarge {
+            what: "symbols",
+            ..
+        })
+    ));
+    let l = ImportLimits {
+        max_ports: 2,
+        ..ImportLimits::default()
+    };
+    assert!(matches!(
+        StateSymbols::new(&n, &l),
+        Err(ImportError::TooLarge {
+            what: "input ports",
+            ..
+        })
+    ));
+    let l = ImportLimits {
+        max_name_len: 0,
+        ..ImportLimits::default()
+    };
+    assert_eq!(
+        StateSymbols::new(&n, &l).unwrap_err(),
+        ImportError::SymbolNameTooLong { id: 5 }
+    );
+    let l = ImportLimits {
+        max_ports: u64::MAX,
+        ..ImportLimits::default()
+    };
+    assert!(matches!(
+        StateSymbols::new(&n, &l),
+        Err(ImportError::LimitAboveCeiling { .. })
+    ));
+}
+
+/// Port names are limited before they are copied or sorted.
+#[test]
+fn port_names_are_length_limited() {
+    let long = "p".repeat(257);
+    let mut n = base();
+    n.inputs[0].name = long.clone();
+    too_large(&n, &lim(), "port name length");
+    let mut n = base();
+    n.outputs[0].name = long;
+    too_large(&n, &lim(), "port name length");
+    let mut n = base();
+    n.outputs[0].name = "p".repeat(256);
+    import(&n).unwrap();
+    too_large(
+        &n,
+        &ImportLimits {
+            max_name_len: 255,
+            ..lim()
+        },
+        "port name length",
+    );
+}
+
+/// The lookups find every port by name and never confuse the namespaces.
+#[test]
+fn ports_are_found_by_name() {
+    let cut = import(&base()).unwrap();
+    for (k, p) in cut.input_ports.iter().enumerate() {
+        assert_eq!(cut.input_port(&p.name), Some(&cut.input_ports[k]));
+        assert!(cut.output_port(&p.name).is_none());
+    }
+    assert_eq!(cut.output_port("q"), Some(&cut.output_ports[0]));
+    assert!(cut.input_port("q").is_none());
+    assert!(cut.input_port("").is_none() && cut.output_port("zzzz").is_none());
 }
 
 // -------------------------------------------------------------- limits ---
@@ -413,7 +608,14 @@ fn symbols_are_checked() {
 #[test]
 fn limits_above_the_ceiling_are_refused() {
     let c = ImportLimits::CEILING;
-    let fields: [(&str, ImportLimits); 7] = [
+    let fields: [(&str, ImportLimits); 8] = [
+        (
+            "max_name_len",
+            ImportLimits {
+                max_name_len: c.max_name_len + 1,
+                ..c
+            },
+        ),
         (
             "max_ports",
             ImportLimits {
@@ -471,8 +673,8 @@ fn limits_above_the_ceiling_are_refused() {
             ImportError::LimitAboveCeiling { field }
         );
     }
-    assert!(ImportLimits::new(1, 1, 1, 1, 1, 1, 1).is_ok());
-    assert!(ImportLimits::new(c.max_ports + 1, 1, 1, 1, 1, 1, 1).is_err());
+    assert!(ImportLimits::new(1, 1, 1, 1, 1, 1, 1, 1).is_ok());
+    assert!(ImportLimits::new(c.max_ports + 1, 1, 1, 1, 1, 1, 1, 1).is_err());
     assert_eq!(ImportLimits::default().validate(), Ok(()));
     assert_eq!(ImportLimits::CEILING.validate(), Ok(()));
 }
@@ -877,6 +1079,15 @@ fn every_error_has_a_distinct_one_line_ascii_message() {
             name: "q".into(),
             bit: 0,
         },
+        ImportError::SymbolOrder { id: 9 },
+        ImportError::SymbolNameTooLong { id: 9 },
+        ImportError::BadSymbolName { id: 9 },
+        ImportError::SymbolBitOutOfRange { id: 9, bit: 7 },
+        ImportError::SymbolNotFound {
+            name: "q".into(),
+            bit: 0,
+        },
+        ImportError::SymbolNotState { id: 9 },
     ];
     let msgs: BTreeSet<String> = all.iter().map(|e| e.to_string()).collect();
     assert_eq!(msgs.len(), all.len(), "every refusal reads differently");

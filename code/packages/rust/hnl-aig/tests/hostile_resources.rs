@@ -10,8 +10,8 @@
 
 mod common;
 use common::*;
-use hnl_aig::{import, import_with, ImportError, ImportLimits};
-use hnl_flat::{Cell, CellKind, FlatNetlist, Flop, FlopKind, InputPort, OutputPort};
+use hnl_aig::{import, import_with, ImportError, ImportLimits, StateSymbols};
+use hnl_flat::{Cell, CellKind, FlatNetlist, Flop, FlopKind, InputPort, OutputPort, Symbol};
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 use std::time::Instant;
@@ -203,6 +203,88 @@ fn a_late_structural_error_allocates_no_aig() {
     let (r, heap, _) = measured(|| import(&n));
     assert!(matches!(r, Err(ImportError::ForwardRead { .. })));
     assert!(heap <= 100_000 + 4096, "{heap} bytes: only the indep flags");
+}
+
+/// The reviewer's hostile case: 100,000 flops with 200,000 symbols of 1,500
+/// bytes each (300 MB of names). The heap of an import must not depend on the
+/// name bytes: `import` does not read symbols, and `StateSymbols` refuses the
+/// names by length before copying or sorting anything.
+#[test]
+fn long_symbol_names_cost_the_import_nothing() {
+    let _g = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    let mut n = design(64, 64, 100_000, 100_000, CellKind::Buf);
+    let (_, base_heap, _) = measured(|| import(&n).map(|c| c.aig.num_nodes()));
+    let q0 = 2 + 64;
+    let name = "n".repeat(1500);
+    n.symbols = (0..200_000u32)
+        .map(|k| Symbol {
+            id: q0 + k,
+            name: name.clone(),
+            bit: k,
+        })
+        .collect();
+    let (r, heap, _) = measured(|| import(&n).map(|c| c.aig.num_nodes()));
+    assert!(r.is_ok());
+    println!("symbols: heap {heap} B with 300 MB of names, {base_heap} B without");
+    assert!(heap <= base_heap + 4096, "heap {heap} vs {base_heap}");
+    let (r, heap, _) = measured(|| StateSymbols::new(&n, &ImportLimits::default()).map(|_| ()));
+    assert_eq!(r, Err(ImportError::SymbolNameTooLong { id: q0 }));
+    assert!(heap <= 2048, "{heap}");
+    // names within the limit: a sorted view of 4-byte indices only
+    for (k, s) in n.symbols.iter_mut().enumerate() {
+        s.name = format!("s{k}"); // distinct, short
+        s.bit = 0;
+    }
+    let (r, heap, _) = measured(|| StateSymbols::new(&n, &ImportLimits::default()).map(|_| ()));
+    assert!(r.is_ok());
+    assert!(
+        heap <= 8 * 200_000 + 4096,
+        "{heap} B: indices plus the sort buffer"
+    );
+}
+
+/// 1,024 + 1,024 ports with 50 kB names: refused by name length before any
+/// copy or sort; with 256-byte names accepted, with heap bounded by the
+/// 2,048 names (0.5 MB) and nothing else.
+#[test]
+fn long_port_names_cost_the_import_nothing() {
+    let _g = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    let ports = |len: usize| -> FlatNetlist {
+        let pad = "p".repeat(len - 5);
+        FlatNetlist {
+            top: "names".into(),
+            inputs: (0..1024)
+                .map(|k| InputPort {
+                    name: format!("{pad}i{k:04}"),
+                    width: 1,
+                })
+                .collect(),
+            outputs: (0..1024)
+                .map(|k| OutputPort {
+                    name: format!("{pad}o{k:04}"),
+                    bits: vec![0],
+                })
+                .collect(),
+            ..FlatNetlist::default()
+        }
+    };
+    let n = ports(50_000);
+    let (r, heap, _) = measured(|| import(&n).map(|_| ()));
+    assert!(matches!(
+        r,
+        Err(ImportError::TooLarge {
+            what: "port name length",
+            ..
+        })
+    ));
+    assert!(heap <= 2048, "{heap}");
+    let n = ports(256);
+    let (r, heap, _) = measured(|| import(&n));
+    let cut = r.unwrap();
+    println!("ports: 2,048 names of 256 bytes: {heap} B heap");
+    assert!(heap < 2_000_000, "{heap}");
+    assert!(cut.input_port(&n.inputs[1023].name).is_some());
+    assert!(cut.output_port(&n.outputs[0].name).is_some());
 }
 
 #[test]

@@ -5,7 +5,15 @@ All notable changes to the `hnl-aig` package will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [0.1.0] - issue #20799
+## [0.1.0] - issue #20799 (review fixes included)
+
+### Review fixes
+- `ImportLimits::max_name_len` (default and ceiling 256): every port name is length-checked before it is copied or sorted. Port names are copied once, into their `Port`; lookup binary-searches a sorted `Vec<u32>` (the cloned name map is gone). Heap above the input no longer depends on name bytes.
+- Symbols are no longer read or copied by `import`. `CutAig::state_index` is replaced by `StateSymbols` (a borrowed, checked view) and `state_index(&net, name, bit)`: they refuse symbols out of id order or twice on an id, duplicate `(name, bit)` (flops and cells alike), a bit at or above the port width limit, illegal or over-long names, ids outside `[Q0, T)`, and a symbol that names a cell (`SymbolNotState`). New variants: `SymbolOrder`, `SymbolNameTooLong`, `BadSymbolName`, `SymbolBitOutOfRange`, `SymbolNotFound`, `SymbolNotState`.
+- `Port::clock_bit` and `CutAig::clock_port()` mark the clock bit of an input port, which reads constant FALSE (a miter must exclude it).
+- `Debug` for `CutAig` is hand-written and deterministic (no hash-table dump).
+- Tests: symbol rules, name lengths, port lookup, wide clock-bearing port, `Debug` determinism, heap independent of name bytes, symbol-mutant fuzz; the fuzz documentation now says what it checks. `flop_cut` documents that its order assertions are the only guard of VER18 3.4.
+
 
 ### Added
 - `import(&FlatNetlist)` and `import_with(&FlatNetlist, &ImportLimits)`: one HNLF netlist to a `bit_blaster::Aig`, every flip-flop cut into a state input and a next-state output (VER18 section 3).
