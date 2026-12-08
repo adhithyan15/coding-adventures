@@ -153,7 +153,8 @@ pub trait Model {
 pub struct SeqIn {
     pub name: &'static str,
     pub width: u32,
-    /// Probability of a 1 bit is `2^-sparse` (0 = uniform).
+    /// Probability of a 1 bit is `2^-(sparse + 1)`: `sparse + 1` random
+    /// words are ANDed (so 0 gives one half, uniform).
     pub sparse: u32,
 }
 

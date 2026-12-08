@@ -4,6 +4,28 @@
 
 The top level (issue #20797, PF-046d; spec PF46d).
 
+### Security review (before first push)
+
+- **MEDIUM fixed: `top()` panicked on a builder that failed part-way.**  It
+  checked the builder once, then sliced `cur` and `rom_data` by nibble
+  offsets; a failed builder hands back empty buses, so calling `top` twice,
+  declaring `clk`/`rst`/`rom_data`/`test` first, or a tight resource limit
+  panicked (`range end index 4 out of range`).  It now stops as soon as the
+  builder has failed, and `finish()` reports the sticky error.  New test
+  `hostile_top::a_builder_that_fails_part_way_through_top_reports_an_error_not_a_panic`
+  (failed on the old code) also sweeps 64 storage budgets below the need.
+- **LOW fixed: `TopCpu::new` trusted the `rom_addr` width.**  A crafted
+  70-bit port overflowed a shift in `state()`; a 20-bit one was silently
+  truncated into the `u16` PC.  New `TopError::BadWidth` for anything outside
+  `1..=MAX_PC_WIDTH`.
+- **LOW fixed: the HALTED freeze test drove only NOPs.**  It clocked a
+  one-byte ROM at PC 4, so the pins always read 0x00.  The byte is now
+  placed at the frozen PC and clocked twice.
+- `Cargo.toml` version raised to 0.2.0 to match this entry; one test renamed
+  to say what it checks (termination and invariants).
+- Not changed: a two-byte instruction at 0xFF at W=8 shows as a false
+  divergence in the test lock-step helper (it fails closed).
+
 ### Added
 
 - `build_top(width)` (`src/top.rs`): the whole Ingot-4 CPU as an HNL netlist
@@ -61,11 +83,29 @@ Initial release (issue #21019; epic #20816, PF46 section 10.2).
   asserted that exactly `Limits::DEFAULT.max_cells / 109` (917) ALU instances
   fit.  Under the builder's new accounting an instance costs 1 plus the cells
   of its module (110), and two byte ledgers exist; the binding one is
-  `max_flat_bytes` (100 MiB, about 138 KB per ALU), which stops the 752nd ALU
-  with `BuildError::TooManyFlatBytes`.  The test now derives N = 751 from
+  `max_flat_bytes` (120 MiB at the final defaults; the per-ALU price moved
+  with each round of the builder's cost model, from about 138 KB and 751
+  ALUs at 100 MiB), which stops the next ALU with
+  `BuildError::TooManyFlatBytes`.  The test derives N at run time from
   `NetlistBuilder::usage().flat_bytes` on an oracle builder with the limit
   lifted to `HARD_MAX_FLAT_BYTES`, asserts the cell and storage ledgers have
   room at N, that N ALUs build and N + 1 is refused with the typed error.
+
+### Security review (before first push)
+
+Passed with LOW/INFO findings; the cheap ones are fixed:
+
+- `test_integration::lockstep` compared `oracle.pc & mask` at W=8, which
+  would have hidden an oracle PC past the netlist's 8 bits.  It now fails
+  if the oracle's PC is outside the mask and compares unmasked.
+- The `jcn_taken` oracle sample covers every accumulator value (was 0, 1,
+  8, 15).
+- Stale "100 MiB / 751 ALUs" figures and the `SeqIn::sparse` probability
+  (`2^-(sparse + 1)`, not `2^-sparse`) corrected.
+- Not changed: the ALU boundary test shows N instances are accepted at
+  instance time, not that `finish()` succeeds (it re-prices and may refuse,
+  failing closed); module forms trust an existing module of the same name
+  (only the caller's own builder can define one).
 
 ### Added
 

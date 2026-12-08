@@ -92,11 +92,13 @@ fn hostile_hierarchy_amplification_is_counted_not_expanded() {
     //   2. stored bytes (`max_stored_bytes`, 112 MiB): about 2.5 KB per
     //      instance (its record, its 14 pin connections and its output
     //      nets)                           -> thousands of ALUs;
-    //   3. flat bytes (`max_flat_bytes`, 100 MiB): what `flatten()` will
-    //      charge for the instance's cloned cells and prefixed names,
-    //      about 138 KB per ALU            -> 751 ALUs (measured).
+    //   3. flat bytes (`max_flat_bytes`, 120 MiB): what `flatten()` will
+    //      charge (and really allocate) for the instance's cloned cells and
+    //      prefixed names, well over 100 KB per ALU -> several hundred
+    //      ALUs; the exact figure moves with the builder's cost model, so
+    //      it is derived below, never written down.
     //
-    // So the *flat-byte* ledger binds first (751 < 909 < thousands),
+    // So the *flat-byte* ledger binds first (and the test asserts it),
     // which is why the old "max_cells / 109" figure (917) was wrong.  The
     // exact boundary is read off the builder's own published figure,
     // `NetlistBuilder::usage().flat_bytes`: it is cumulative and an instance
@@ -145,7 +147,9 @@ fn hostile_hierarchy_amplification_is_counted_not_expanded() {
     );
     assert!(fit > 100, "sanity: the cap is not absurdly small ({fit})");
 
-    // The real builder, default limits: N fit, N + 1 is refused with the
+    // The real builder, default limits: N fit (accepted at instance time;
+    // `finish()` re-prices with the final names and may still refuse,
+    // which fails closed), N + 1 is refused with the
     // typed flat-byte error naming the limit.
     let b = alu_farm(limits, fit);
     assert!(b.is_ok(), "{fit} ALUs must fit: {:?}", b.error());

@@ -1,6 +1,6 @@
 [package]
 name = "ingot4-netlist"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 description = "The six Ingot-4 CPU blocks (ALU, accumulator+carry, register file, program counter, return stack, decoder) as gate-netlist generators on the hnl-builder kit."
 license = "MIT"

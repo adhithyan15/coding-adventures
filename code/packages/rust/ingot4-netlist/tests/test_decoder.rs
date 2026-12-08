@@ -129,7 +129,7 @@ fn jcn_condition_matches_the_oracle_cpu() {
     let base = cpu.snapshot();
     let mut oracle = std::collections::HashMap::new();
     for c in 0..16u8 {
-        for a in [0u8, 1, 8, 15] {
+        for a in 0..16u8 {
             for carry in [false, true] {
                 let mut s = base.clone();
                 s.rom[0] = 0x10 | c;
