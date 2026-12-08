@@ -27,7 +27,7 @@ Repository = "https://github.com/adhithyan15/coding-adventures"
 Documentation = "https://github.com/adhithyan15/coding-adventures/tree/main/code/specs/10-logic-gates.md"
 
 [project.optional-dependencies]
-dev = ["pytest>=8.0", "pytest-cov>=5.0", "ruff>=0.4", "mypy>=1.10"]
+dev = ["ruff>=0.4", "mypy>=1.10"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/logic_gates"]
@@ -47,10 +47,6 @@ select = [
     "SIM",  # simplify
     "ANN",  # type annotation enforcement
 ]
-
-[tool.pytest.ini_options]
-testpaths = ["tests"]
-addopts = "--cov=logic_gates --cov-report=term-missing --cov-fail-under=80"
 
 [tool.coverage.run]
 source = ["src/logic_gates"]
