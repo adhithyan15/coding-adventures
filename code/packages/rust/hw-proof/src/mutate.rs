@@ -62,6 +62,12 @@ pub enum Mutation {
         /// The flop index.
         flop: usize,
     },
+    /// `M-sibling`, applied to **every** `DFF_R` and `DFF_S` at once: the polarity of the whole
+    /// reset network is flipped. A transition-system obligation (a reset claim, the base of an
+    /// invariant) can be robust to any single wrong reset value (a pointer reset to `01` or `10`
+    /// still satisfies `!(p1 & p0)`), and then no single edit is a control; this one sets
+    /// every register at once.
+    ResetNetwork,
     /// `M-invert`: complement the output of cell `cell`.
     Invert {
         /// The cell index.
@@ -86,9 +92,10 @@ impl Mutation {
     pub fn id(&self) -> &'static str {
         match self {
             Mutation::Identity => "identity",
-            Mutation::Sibling { .. } | Mutation::MuxSwap { .. } | Mutation::FlopSibling { .. } => {
-                "M-sibling"
-            }
+            Mutation::Sibling { .. }
+            | Mutation::MuxSwap { .. }
+            | Mutation::FlopSibling { .. }
+            | Mutation::ResetNetwork => "M-sibling",
             Mutation::Invert { .. } => "M-invert",
             Mutation::Stuck { .. } => "M-stuck",
             Mutation::SpecFlip { .. } => "M-spec",
@@ -179,15 +186,85 @@ pub fn cone_cells(net: &FlatNetlist) -> Vec<bool> {
     in_cone
 }
 
+/// The cone of influence of a chosen set of flops' next-state edges (the cone of a
+/// transition-system obligation, VER18 7.2 rule 2: candidates are restricted to the cone of
+/// `Bad`). Returns `(cells, flops)`: the cells and the flops that can change the next state of
+/// a flop in `chosen`.
+///
+/// Backward from each chosen flop's `D`, `R` and `S` pins, through cells. A flop's `Q` read by
+/// a cell is the flop's **effective** output (`!R & Q`, VER18 3.5), so reaching a `Q` id puts
+/// that flop in the cone and continues from *its* `R` and `S` pins (not its `D`: the next state
+/// of one clock does not depend on another flop's next state). Iterative, one visit per cell
+/// and per flop; ids outside the id space are ignored, so a hostile value cannot index out of
+/// range.
+pub fn cone_of_flops(net: &FlatNetlist, chosen: &[bool]) -> (Vec<bool>, Vec<bool>) {
+    let f0 = net.first_flop_id();
+    let c0 = net.first_cell_id();
+    let mut cells = vec![false; net.cells.len()];
+    let mut flops = vec![false; net.flops.len()];
+    let mut stack: Vec<u32> = Vec::new();
+    for (k, f) in net.flops.iter().enumerate() {
+        if chosen.get(k).copied().unwrap_or(false) {
+            flops[k] = true;
+            stack.push(f.d);
+            stack.extend(f.r);
+            stack.extend(f.s);
+        }
+    }
+    while let Some(id) = stack.pop() {
+        let id = u64::from(id);
+        if id >= f0 && id < c0 {
+            let Some(k) = usize::try_from(id - f0)
+                .ok()
+                .filter(|&k| k < net.flops.len())
+            else {
+                continue;
+            };
+            if !flops[k] {
+                flops[k] = true;
+                stack.extend(net.flops[k].r);
+                stack.extend(net.flops[k].s);
+            }
+            continue;
+        }
+        if id < c0 {
+            continue;
+        }
+        let Some(j) = usize::try_from(id - c0)
+            .ok()
+            .filter(|&j| j < net.cells.len())
+        else {
+            continue;
+        };
+        if cells[j] {
+            continue;
+        }
+        cells[j] = true;
+        stack.extend(net.cells[j].ins.iter().copied());
+    }
+    (cells, flops)
+}
+
 /// The candidate list for `net`: at most `max` mutations, in the order of the module docs.
 pub fn catalogue(net: &FlatNetlist, max: usize) -> Vec<Mutation> {
-    let cone = cone_cells(net);
+    let all_flops = vec![true; net.flops.len()];
+    catalogue_in(net, &cone_cells(net), &all_flops, max)
+}
+
+/// The candidate list restricted to a cone (`cells`, `flops`, as [`cone_of_flops`] returns):
+/// the same order as [`catalogue`], skipping every cell and flop outside it.
+pub fn catalogue_in(
+    net: &FlatNetlist,
+    cells: &[bool],
+    flops: &[bool],
+    max: usize,
+) -> Vec<Mutation> {
     let mut out: Vec<Mutation> = Vec::new();
     for (j, cell) in net.cells.iter().enumerate() {
         if out.len() >= max {
             break;
         }
-        if !cone[j] {
+        if !cells.get(j).copied().unwrap_or(false) {
             continue;
         }
         for to in siblings(cell.kind) {
@@ -208,12 +285,51 @@ pub fn catalogue(net: &FlatNetlist, max: usize) -> Vec<Mutation> {
         }
     }
     for (k, f) in net.flops.iter().enumerate() {
-        if matches!(f.kind, FlopKind::DffR | FlopKind::DffS) {
+        if flops.get(k).copied().unwrap_or(false)
+            && matches!(f.kind, FlopKind::DffR | FlopKind::DffS)
+        {
             out.push(Mutation::FlopSibling { flop: k });
         }
     }
     out.truncate(max);
     out
+}
+
+/// `DFF_R` becomes `DFF_S` and back (the pin moves with it); `false` for any other kind.
+fn flip_reset(f: &mut hnl_flat::Flop) -> bool {
+    match f.kind {
+        FlopKind::DffR => {
+            f.kind = FlopKind::DffS;
+            f.s = f.r.take();
+            true
+        }
+        FlopKind::DffS => {
+            f.kind = FlopKind::DffR;
+            f.r = f.s.take();
+            true
+        }
+        FlopKind::Dff | FlopKind::DffRs => false,
+    }
+}
+
+/// The candidates that edit the whole reset network at once, for the obligations that start
+/// from the reset image (VER18 7.2: such a mutation is a netlist edit like any other). One
+/// candidate, offered only when at least two `DFF_R`/`DFF_S` flops are in `flops`.
+pub fn reset_network_candidates(net: &FlatNetlist, flops: &[bool]) -> Vec<Mutation> {
+    let n = net
+        .flops
+        .iter()
+        .enumerate()
+        .filter(|(k, f)| {
+            flops.get(*k).copied().unwrap_or(false)
+                && matches!(f.kind, FlopKind::DffR | FlopKind::DffS)
+        })
+        .count();
+    if n >= 2 {
+        vec![Mutation::ResetNetwork]
+    } else {
+        Vec::new()
+    }
 }
 
 /// Apply `m` to a copy of `net`. `None` for a spec-side mutation (no netlist edit) or an edit
@@ -232,16 +348,17 @@ pub fn apply(net: &FlatNetlist, m: &Mutation) -> Option<FlatNetlist> {
         }
         Mutation::FlopSibling { flop } => {
             let f = out.flops.get_mut(flop)?;
-            match f.kind {
-                FlopKind::DffR => {
-                    f.kind = FlopKind::DffS;
-                    f.s = f.r.take();
-                }
-                FlopKind::DffS => {
-                    f.kind = FlopKind::DffR;
-                    f.r = f.s.take();
-                }
-                FlopKind::Dff | FlopKind::DffRs => return None,
+            if !flip_reset(f) {
+                return None;
+            }
+        }
+        Mutation::ResetNetwork => {
+            let mut any = false;
+            for f in &mut out.flops {
+                any |= flip_reset(f);
+            }
+            if !any {
+                return None;
             }
         }
         Mutation::Invert { cell } => {

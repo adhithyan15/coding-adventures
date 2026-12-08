@@ -71,8 +71,13 @@ pub(crate) struct Miter {
     pub bad: Edge,
     /// The environment predicate's edge, if the claim has one.
     pub env: Option<Edge>,
-    /// The invariant predicate's edge, if the claim has one.
+    /// The invariant predicate's edge (the conjunction of `inv_parts`), if the claim has one.
     pub inv: Option<Edge>,
+    /// The conjuncts of the invariant, in the claim's order.
+    pub inv_parts: Vec<Edge>,
+    /// The reset predicate of a citing claim: not a constraint of this miter, only digested
+    /// (the `rst` part of `iface`), so `gen` can compare it with the cited rows'.
+    pub rst: Option<Edge>,
     /// Primary input bits (AIG inputs `0..n_i`).
     pub n_i: usize,
     /// State bits (AIG inputs `n_i..n_i+n_s`).
@@ -195,7 +200,26 @@ pub(crate) fn cone_digest(aig: &Aig, root: Edge) -> String {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PredicateDigests {
     pub(crate) env: Option<String>,
+    /// The digest of the conjunct **set** ([`set_digest`]).
     pub(crate) inv: Option<String>,
+    pub(crate) rst: Option<String>,
+}
+
+/// The digest of a conjunct set: SHA-256 of a tag, the count, and the **sorted** structural
+/// digests of the conjuncts. Sorted, so the order a claim lists its conjuncts in does not
+/// matter; counted and not deduplicated, so adding or removing a conjunct (even one
+/// structurally equal to another) changes it (VER18 5.5: "adding or removing a conjunct
+/// changes every row's identity").
+pub(crate) fn set_digest(parts: &[String]) -> String {
+    let mut sorted: Vec<&String> = parts.iter().collect();
+    sorted.sort();
+    let mut h = Sha256Hasher::new();
+    h.update(&[4]);
+    h.update(&(parts.len() as u64).to_be_bytes());
+    for p in sorted {
+        h.update(p.as_bytes());
+    }
+    h.hex_digest()
 }
 
 /// Is every node of `aig` from index `from` on well formed: an AND reads only nodes **below
@@ -250,13 +274,20 @@ impl Miter {
             &io,
             "environment",
         )?;
-        let inv = predicate_edge(
+        let mut inv_parts: Vec<Edge> = Vec::new();
+        for c in &claim.invs {
+            if let Some(e) = predicate_edge(&mut sym, sym_id, Some(&c.sym), &io, "invariant")? {
+                inv_parts.push(e);
+            }
+        }
+        let rst = predicate_edge(
             &mut sym,
             sym_id,
-            claim.inv.as_ref().map(|c| &c.sym),
+            claim.rst.as_ref().map(|c| &c.sym),
             &io,
-            "invariant",
+            "reset",
         )?;
+        let inv = (!inv_parts.is_empty()).then(|| sym.aig_mut().and_all(&inv_parts));
         if let Some(f) = sym.fault() {
             return Err(match f {
                 crate::domain::DomainFault::TooLarge { .. } => Failure::finding(
@@ -298,6 +329,8 @@ impl Miter {
             .flat_map(|g| g.bits.iter())
             .chain(env.iter())
             .chain(inv.iter())
+            .chain(inv_parts.iter())
+            .chain(rst.iter())
             .any(|e| e.node() >= nodes);
         if foreign || !nodes_are_ordered(sym.aig(), cut.aig.num_nodes()) {
             return Err(hw10(
@@ -313,10 +346,17 @@ impl Miter {
                 ));
             }
         }
-        if let Some(e) = inv {
+        for &e in &inv_parts {
             if cone_reach(sym.aig(), e, n_i).0 {
                 return Err(hw10(
                     "the invariant predicate reads a primary input bit; an input constraint belongs to the environment",
+                ));
+            }
+        }
+        if let Some(e) = rst {
+            if cone_reach(sym.aig(), e, n_i).1 {
+                return Err(hw10(
+                    "the reset predicate reads a state bit; Rst is a predicate over input bits only",
                 ));
             }
         }
@@ -356,6 +396,8 @@ impl Miter {
             bad,
             env,
             inv,
+            inv_parts,
+            rst,
             n_i,
             n_s,
         })
@@ -368,7 +410,15 @@ impl Miter {
     pub fn predicates(&self) -> PredicateDigests {
         PredicateDigests {
             env: self.env.map(|e| cone_digest(&self.aig, e)),
-            inv: self.inv.map(|e| cone_digest(&self.aig, e)),
+            inv: (!self.inv_parts.is_empty()).then(|| {
+                let parts: Vec<String> = self
+                    .inv_parts
+                    .iter()
+                    .map(|&e| cone_digest(&self.aig, e))
+                    .collect();
+                set_digest(&parts)
+            }),
+            rst: self.rst.map(|e| cone_digest(&self.aig, e)),
         }
     }
 
@@ -410,7 +460,7 @@ impl Miter {
 /// which would discard the sticky fault and the AND budget the builder installed. Every
 /// `Symbolic` has an identity the constructors hand out; a different one after the closure
 /// returns means the domain was replaced (`HW10`).
-fn ensure_same_domain(sym: &Symbolic, expected: u64) -> Result<(), Failure> {
+pub(crate) fn ensure_same_domain(sym: &Symbolic, expected: u64) -> Result<(), Failure> {
     if sym.id() == expected {
         Ok(())
     } else {
@@ -420,7 +470,7 @@ fn ensure_same_domain(sym: &Symbolic, expected: u64) -> Result<(), Failure> {
     }
 }
 
-fn predicate_edge(
+pub(crate) fn predicate_edge(
     sym: &mut Symbolic,
     sym_id: u64,
     f: Option<&crate::claim::SymPred<'_>>,

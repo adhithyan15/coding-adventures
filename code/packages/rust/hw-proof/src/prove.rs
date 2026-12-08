@@ -43,9 +43,9 @@ use crate::labels::{
     label_sat_collapsed, CollapseReason, LABEL_ENUM_FULL, LABEL_ENUM_RESTRICTED, LABEL_SAT_DRAT,
 };
 use crate::limits::Limits;
-use crate::miter::{cone_digest, group_names, Encoded, Miter};
+use crate::miter::{group_names, Encoded, Miter};
 use crate::mutate::{catalogue, Mutation};
-use crate::receipt::{Collapsed, ControlKind, Method, Row, RowVerdict};
+use crate::receipt::{Collapsed, ControlKind, Method, Row, RowKind, RowVerdict};
 use crate::solve::{
     judge, model_satisfies, propagation_refutes, solve_cnf, Evidence, Judged, Verdict,
 };
@@ -57,7 +57,8 @@ use hnl_flat::FlatNetlist;
 /// What a run learned that is **not committed** (VER18 8.1): printed, gated, never compared.
 #[derive(Clone, Debug)]
 pub struct Uncommitted {
-    /// The solve's evidence: conflicts, `check_work`, certificate id.
+    /// The solve's evidence: conflicts, `check_work`, certificate id. For a claim with
+    /// several rows (an invariant), the first row's; see `rows`.
     pub evidence: Evidence,
     /// The first-kill control: its catalogue id and a description.
     pub control: String,
@@ -65,6 +66,22 @@ pub struct Uncommitted {
     pub survivors: Vec<String>,
     /// Replay notes (which engines confirmed what).
     pub notes: Vec<String>,
+    /// The same three things for **every** obligation of a transition claim (`reset`,
+    /// `invariant`, `bmc`), in row order. Empty for `comb-equiv` and `step-equiv`.
+    pub rows: Vec<RowEvidence>,
+}
+
+/// What one obligation of a transition claim learned that is not committed.
+#[derive(Clone, Debug)]
+pub struct RowEvidence {
+    /// The row id.
+    pub id: String,
+    /// The solve's evidence.
+    pub evidence: Evidence,
+    /// The first-kill control.
+    pub control: String,
+    /// Candidates before the control that stayed UNSAT.
+    pub survivors: Vec<String>,
 }
 
 /// Enumeration and SAT agreed (VER18 7.4).
@@ -220,6 +237,14 @@ fn check_control_calibration(em: &EnumResult) -> Result<(), Failure> {
     Ok(())
 }
 
+/// The slice 2 `kind` of a block row: only a claim stated under an invariant has one.
+fn citing_kind(claim: &Claim<'_>) -> Option<RowKind> {
+    (claim.inv_id.is_some() || claim.reset.is_some()).then_some(match claim.kind {
+        Kind::Comb => RowKind::CombEquiv,
+        _ => RowKind::StepEquiv,
+    })
+}
+
 fn pattern_of(i: &[bool], s: &[bool]) -> u64 {
     i.iter()
         .chain(s)
@@ -231,14 +256,19 @@ fn describe(m: &Mutation) -> String {
     format!("{} {:?}", m.id(), m)
 }
 
-/// The `iface` field: structural digests of the constraint cones (VER18 8.2), or `None`.
+/// The `iface` field: structural digests of the constraint cones (VER18 8.2), or `None`:
+/// `K=1`, then `env`, `inv` (the digest of the conjunct **set**) and `rst`, each if present.
 fn iface(miter: &Miter) -> Option<String> {
+    let d = miter.predicates();
     let mut parts = vec!["K=1".to_string()];
-    if let Some(e) = miter.env {
-        parts.push(format!("env={}", cone_digest(&miter.aig, e)));
+    if let Some(e) = d.env {
+        parts.push(format!("env={e}"));
     }
-    if let Some(e) = miter.inv {
-        parts.push(format!("inv={}", cone_digest(&miter.aig, e)));
+    if let Some(e) = d.inv {
+        parts.push(format!("inv={e}"));
+    }
+    if let Some(e) = d.rst {
+        parts.push(format!("rst={e}"));
     }
     (parts.len() > 1).then(|| parts.join(","))
 }
@@ -280,6 +310,9 @@ pub fn prove(claim: &Claim<'_>, net: &FlatNetlist, limits: &Limits) -> Result<Re
     // The claim id is caller text that every message and row will carry: validate it first.
     crate::receipt::id_token("a claim id", &claim.id)?;
     limits.validate()?;
+    if claim.kind.is_transition() {
+        return crate::induct::prove_transition(claim, net, limits);
+    }
     // `write` validates the value and gives the bytes the identity is the hash of.
     let hnlf = hnl_flat::write(net).map_err(|e| {
         hw(
@@ -382,7 +415,7 @@ pub fn prove(claim: &Claim<'_>, net: &FlatNetlist, limits: &Limits) -> Result<Re
     let spec_sha = sha256_hex(&claim.spec_source);
     let iface = iface(&miter);
     let env_id = claim.env.as_ref().map(|c| c.id.clone());
-    let inv_id = claim.inv.as_ref().map(|c| c.id.clone());
+    let inv_id = claim.inv_id.clone();
     let label = collapse.map_or_else(|| LABEL_SAT_DRAT.to_string(), label_sat_collapsed);
     let collapsed = collapse.map_or(Collapsed::No, Collapsed::Reason);
     let module = net.top.clone();
@@ -414,6 +447,9 @@ pub fn prove(claim: &Claim<'_>, net: &FlatNetlist, limits: &Limits) -> Result<Re
         witness: witnessed,
         diff_start: None,
         label,
+        kind: citing_kind(claim),
+        bounded: None,
+        cites: Vec::new(),
     }];
 
     // A row is emitted for an enumeration only when it supports its own label. The `full`
@@ -464,6 +500,9 @@ pub fn prove(claim: &Claim<'_>, net: &FlatNetlist, limits: &Limits) -> Result<Re
             witness: witnessed,
             diff_start: None,
             label: label.to_string(),
+            kind: citing_kind(claim),
+            bounded: None,
+            cites: Vec::new(),
         });
     }
 
@@ -477,6 +516,7 @@ pub fn prove(claim: &Claim<'_>, net: &FlatNetlist, limits: &Limits) -> Result<Re
                 "control and counterexample models replayed on the AIG evaluator, the concrete specification and hnl_flat::Machine (the hardware-vm simulator is a later slice)"
                     .to_string(),
             ],
+            rows: Vec::new(),
         },
         calibration,
     })

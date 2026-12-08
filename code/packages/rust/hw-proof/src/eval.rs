@@ -75,7 +75,7 @@ pub(crate) fn port_map(cut: &CutAig) -> Result<Vec<Vec<Option<usize>>>, Failure>
 }
 
 /// The concrete [`SpecIo`] for the input and state words.
-fn io_lanes(cut: &CutAig, i: &[u64], s: &[u64]) -> Result<SpecIo<Lanes>, Failure> {
+pub(crate) fn io_lanes(cut: &CutAig, i: &[u64], s: &[u64]) -> Result<SpecIo<Lanes>, Failure> {
     let map = port_map(cut)?;
     let inputs = map
         .iter()
@@ -118,6 +118,9 @@ pub(crate) fn check_out_shape(
         (Kind::Comb, None) => Ok(()),
         (Kind::Comb, Some(_)) => Err(hw10("a comb-equiv specification returns a next state")),
         (Kind::Step, None) => Err(hw10("a step-equiv specification returns no next state")),
+        (Kind::Reset | Kind::ResetSecondForm | Kind::Invariant | Kind::Bmc, _) => Err(hw10(
+            "a reset, invariant or bmc claim has no specification output to compare",
+        )),
         (Kind::Step, Some(w)) if w == cut.s.len() => Ok(()),
         (Kind::Step, Some(w)) => Err(hw10(format!(
             "the specification's next state is {w} bits, the netlist has {} state bits",
@@ -158,13 +161,11 @@ pub(crate) fn lanes_eval(
         }
         None => !0,
     };
-    let ok_inv = match &claim.inv {
-        Some(c) => {
-            let v = (c.conc)(&mut dom, &io);
-            one_bit_lanes(&dom, v, "invariant")?
-        }
-        None => !0,
-    };
+    let mut ok_inv = !0u64;
+    for c in &claim.invs {
+        let v = (c.conc)(&mut dom, &io);
+        ok_inv &= one_bit_lanes(&dom, v, "invariant")?;
+    }
     if let Some(f) = dom.fault() {
         return Err(hw10(format!(
             "the specification misused a bit-vector operation: {f}"
@@ -211,7 +212,7 @@ pub(crate) fn lanes_eval(
     })
 }
 
-fn one_bit_lanes(dom: &Concrete, v: Lanes, what: &str) -> Result<u64, Failure> {
+pub(crate) fn one_bit_lanes(dom: &Concrete, v: Lanes, what: &str) -> Result<u64, Failure> {
     if let Some(f) = dom.fault() {
         return Err(hw10(format!(
             "the {what} predicate misused an operation: {f}"
@@ -242,7 +243,7 @@ impl PointEval {
     }
 }
 
-fn broadcast(bits: &[bool]) -> Vec<u64> {
+pub(crate) fn broadcast(bits: &[bool]) -> Vec<u64> {
     bits.iter().map(|&b| if b { !0 } else { 0 }).collect()
 }
 

@@ -76,6 +76,28 @@ pub enum Kind {
     Comb,
     /// `step-equiv` (5.2): one clock of a sequential module.
     Step,
+    /// `reset` (5.3, first form): from any state, one reset clock reaches `init`.
+    Reset,
+    /// The second form of `reset` (5.3: `Boundary`, `Inv`, `Init_A`). It belongs to the
+    /// `refine` claim, which does not exist yet: a claim of this kind is refused (`HW10`).
+    ResetSecondForm,
+    /// `invariant` (5.5): a conjunct set proved 1-inductive (a base row and a step row per
+    /// conjunct).
+    Invariant,
+    /// `bmc(N)` (5.5): the conjunction holds on the first `N` states after the reset image;
+    /// the rung is `bounded(N)`.
+    Bmc,
+}
+
+impl Kind {
+    /// Whether the kind is a transition-system claim (reset, invariant, bmc): it is not
+    /// stated by a [`Spec`] but by predicates over the cut's next-state edges.
+    pub fn is_transition(self) -> bool {
+        matches!(
+            self,
+            Kind::Reset | Kind::ResetSecondForm | Kind::Invariant | Kind::Bmc
+        )
+    }
 }
 
 /// The native-integer form of a specification: ports as `u64` values (at most 64 bits each).
@@ -117,8 +139,24 @@ pub struct Claim<'a> {
     pub(crate) sym: SymSpec<'a>,
     pub(crate) conc: ConcSpec<'a>,
     pub(crate) env: Option<Constraint<'a>>,
-    pub(crate) inv: Option<Constraint<'a>>,
+    /// The conjunct set of an invariant: the claim's own (an `invariant` or `bmc` claim) or
+    /// the one a step claim is stated under (`with_inv`, `with_inv_conjunct`). Its
+    /// conjunction is `Inv`.
+    pub(crate) invs: Vec<Constraint<'a>>,
+    /// The id of the cited `invariant` claim (a step claim under `Inv`).
+    pub(crate) inv_id: Option<String>,
+    /// The reset predicate `Rst`: the claim's own (`reset`, `invariant`, `bmc`), or the one a
+    /// citing claim states so its `rst` digest can be compared with the cited rows'.
+    pub(crate) rst: Option<Constraint<'a>>,
     pub(crate) reset: Option<String>,
+    /// `reset`: the intended initial value of every state bit, flop order.
+    pub(crate) init: Vec<bool>,
+    /// `reset`: the declared don't-care state bits (must be empty in this slice).
+    pub(crate) dont_care: Vec<usize>,
+    /// `bmc`: the depth `N`.
+    pub(crate) bound: u32,
+    /// Names of the conjuncts of an invariant (`None`: the single unnamed predicate).
+    pub(crate) conj_names: Vec<Option<String>>,
     pub(crate) native: Option<NativeFn<'a>>,
     /// Whether any form was written separately for the two domains (`from_parts`,
     /// `with_env_parts`): the two forms are then only known to agree where something compares
@@ -135,11 +173,128 @@ impl<'a> Claim<'a> {
             sym,
             conc,
             env: None,
-            inv: None,
+            invs: Vec::new(),
+            inv_id: None,
+            rst: None,
             reset: None,
+            init: Vec::new(),
+            dont_care: Vec::new(),
+            bound: 0,
+            conj_names: Vec::new(),
             native: None,
             separate_forms: false,
         }
+    }
+
+    /// The shell of a transition-system claim: the specification closures are never run (the
+    /// kind is dispatched before any miter is built), so they return nothing.
+    fn transition(kind: Kind, id: &str, source: &str) -> Claim<'a> {
+        Claim::new(
+            kind,
+            id,
+            source,
+            Box::new(|_, _| SpecOut {
+                outputs: Vec::new(),
+                next: None,
+            }),
+            Box::new(|_, _| SpecOut {
+                outputs: Vec::new(),
+                next: None,
+            }),
+        )
+    }
+
+    /// A `reset` claim, first form (VER18 5.3): for all `s, i` with `Rst(i)` (and `Env(i)`),
+    /// every next-state bit `d(s,i)` equals `init`, the intended initial value of the
+    /// corresponding flop (flop order, one `bool` per state bit). `rst` is a predicate over
+    /// input bits only (`HW10` if its cone reads a state bit). The row id is the claim id.
+    ///
+    /// The don't-care set `D` is empty here; see [`Claim::with_dont_care`].
+    pub fn reset<P: Pred>(id: &str, source: &str, rst: &'a P, init: &[bool]) -> Claim<'a> {
+        let mut c = Claim::transition(Kind::Reset, id, source);
+        c.rst = Some(Constraint {
+            id: format!("{id}/rst"),
+            sym: Box::new(move |d, io| rst.eval(d, io)),
+            conc: Box::new(move |d, io| rst.eval(d, io)),
+        });
+        c.init = init.to_vec();
+        c
+    }
+
+    /// Declare state bits as don't-care (`D`, VER18 5.3). A non-empty `D` must be justified
+    /// by a `refine` claim that quantifies over those bits, and that claim does not exist
+    /// yet, so `prove` refuses a reset claim with a non-empty `D` (`HW10`).
+    pub fn with_dont_care(mut self, bits: &[usize]) -> Claim<'a> {
+        self.dont_care = bits.to_vec();
+        self
+    }
+
+    /// The second form of the reset claim (`Boundary`, `Inv`, `Init_A`, VER18 5.3). It is a
+    /// `refine` obligation and is not implemented: `prove` refuses it with `HW10`.
+    pub fn reset_second_form(id: &str, source: &str) -> Claim<'a> {
+        Claim::transition(Kind::ResetSecondForm, id, source)
+    }
+
+    /// An `invariant` claim (VER18 5.5, 1-induction). Add its conjuncts with
+    /// [`Claim::with_conjunct`] (at least one). `rst` is the reset predicate of the base case
+    /// (over input bits only). Every conjunct `P_j` gets a `base_j` row and a `step_j` row;
+    /// every step row uses the whole conjunction as its premise.
+    pub fn invariant<P: Pred>(id: &str, source: &str, rst: &'a P) -> Claim<'a> {
+        let mut c = Claim::transition(Kind::Invariant, id, source);
+        c.rst = Some(Constraint {
+            id: format!("{id}/rst"),
+            sym: Box::new(move |d, io| rst.eval(d, io)),
+            conc: Box::new(move |d, io| rst.eval(d, io)),
+        });
+        c
+    }
+
+    /// A `bmc(N)` claim (VER18 5.5): the conjunction of the conjuncts holds on the `n`
+    /// states `s_0 .. s_{n-1}` after the reset image, for every start state and every input
+    /// sequence (reset input free after the first clock). Rung `bounded(n)` at best.
+    pub fn bmc<P: Pred>(id: &str, source: &str, rst: &'a P, n: u32) -> Claim<'a> {
+        let mut c = Claim::invariant(id, source, rst);
+        c.kind = Kind::Bmc;
+        c.bound = n;
+        c
+    }
+
+    /// Add a conjunct `P_j(s)` (a predicate over state bits only: `HW10` if it reads an
+    /// input) to an `invariant` or `bmc` claim. `name` is part of the row ids
+    /// (`<id>/<name>/base`, `<id>/<name>/step`).
+    pub fn with_conjunct<P: Pred>(mut self, name: &str, pred: &'a P) -> Claim<'a> {
+        self.invs.push(Constraint {
+            id: format!("{}/{name}", self.id),
+            sym: Box::new(move |d, io| pred.eval(d, io)),
+            conc: Box::new(move |d, io| pred.eval(d, io)),
+        });
+        self.conj_names.push(Some(name.to_string()));
+        self
+    }
+
+    /// An `invariant` or `bmc` claim with a single, unnamed predicate: its rows are
+    /// `<id>/base` and `<id>/step`.
+    pub fn with_predicate<P: Pred>(mut self, pred: &'a P) -> Claim<'a> {
+        self.invs.push(Constraint {
+            id: format!("{}/p", self.id),
+            sym: Box::new(move |d, io| pred.eval(d, io)),
+            conc: Box::new(move |d, io| pred.eval(d, io)),
+        });
+        self.conj_names.push(None);
+        self
+    }
+
+    /// State the reset predicate `Rst` of a citing claim (a step or comb claim built
+    /// `with_inv`). It is not used in the claim's own miter; its structural digest is the
+    /// `rst` part of the row's `iface`, which `gen` compares with the cited rows' (VER18
+    /// 8.8). Over input bits only (`HW10` otherwise).
+    pub fn with_rst<P: Pred>(mut self, pred: &'a P) -> Claim<'a> {
+        self.rst = Some(Constraint {
+            id: format!("{}/rst", self.id),
+            sym: Box::new(move |d, io| pred.eval(d, io)),
+            conc: Box::new(move |d, io| pred.eval(d, io)),
+        });
+        self
     }
 
     /// A `comb-equiv` claim. `source` is the text of the specification model (typically
@@ -218,14 +373,34 @@ impl<'a> Claim<'a> {
     /// Constrain the state with an invariant `inv` (VER18 5.2). Its cone must contain no input
     /// bit (`HW10`). The claim cites the `invariant` claim `id` that establishes it and the
     /// `reset` claim `reset_id` (VER18 8.2: `reset` is required on a step claim that cites an
-    /// `Inv`).
+    /// `Inv`). `pred` is the first (or only) conjunct of the invariant; add the others with
+    /// [`Claim::with_inv_conjunct`]. The citation is honoured only by `gen` (VER18 8.8): see
+    /// [`crate::gen`].
     pub fn with_inv<P: Pred>(mut self, id: &str, reset_id: &str, pred: &'a P) -> Claim<'a> {
-        self.inv = Some(Constraint {
+        self.invs.clear();
+        self.invs.push(Constraint {
             id: id.to_string(),
             sym: Box::new(move |d, io| pred.eval(d, io)),
             conc: Box::new(move |d, io| pred.eval(d, io)),
         });
+        self.inv_id = Some(id.to_string());
         self.reset = Some(reset_id.to_string());
+        self
+    }
+
+    /// Add another conjunct to the invariant a claim is stated under: `Inv` is the
+    /// conjunction of every conjunct, and the digest of the conjunct set is what `gen`
+    /// compares with the cited `invariant` claim's. Ignored by a claim that has no
+    /// [`Claim::with_inv`].
+    pub fn with_inv_conjunct<P: Pred>(mut self, pred: &'a P) -> Claim<'a> {
+        if self.inv_id.is_some() {
+            let n = self.invs.len();
+            self.invs.push(Constraint {
+                id: format!("{}#{n}", self.inv_id.as_deref().unwrap_or("")),
+                sym: Box::new(move |d, io| pred.eval(d, io)),
+                conc: Box::new(move |d, io| pred.eval(d, io)),
+            });
+        }
         self
     }
 
@@ -259,6 +434,6 @@ impl<'a> Claim<'a> {
 
     /// Whether any constraint (environment or invariant) is present.
     pub fn has_constraints(&self) -> bool {
-        self.env.is_some() || self.inv.is_some()
+        self.env.is_some() || !self.invs.is_empty()
     }
 }

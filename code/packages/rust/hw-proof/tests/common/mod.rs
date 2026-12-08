@@ -88,6 +88,65 @@ pub fn counter() -> FlatNetlist {
     flat(b.finish().expect("counter builds"))
 }
 
+/// The mod-3 counter with the sabotage of VER18 5.5: `NOR2(q1,q0)` replaced by `OR2(q1,q0)`,
+/// so state 1 goes to 3 and the invariant `!(q1 & q0)` is not preserved.
+pub fn counter_or() -> FlatNetlist {
+    let mut b = NetlistBuilder::new("mod3");
+    let clk = b.input_bit("clk");
+    let rst = b.input_bit("rst");
+    let q0 = b.wire("q0");
+    let q1 = b.wire("q1");
+    let d0 = b.or(q1, q0);
+    let d1 = b.buf(q0);
+    b.dff_r_into(d0, clk, rst, q0);
+    b.dff_r_into(d1, clk, rst, q1);
+    b.output_bus("q", &vec![q0, q1]);
+    flat(b.finish().expect("counter builds"))
+}
+
+/// VER18 5.3's sticky `halted`: inputs `clk`, `rst`, `hlt`; `halted` is set by `hlt` and stays
+/// set. `with_reset = false`: a plain `DFF` with `D = OR2(halted, hlt)` and **no reset path**, so
+/// a simulator that powers up at 0 and is reset sees nothing wrong. `true`: `DFF_R`.
+pub fn sticky(with_reset: bool) -> FlatNetlist {
+    let mut b = NetlistBuilder::new("sticky");
+    let clk = b.input_bit("clk");
+    let rst = b.input_bit("rst");
+    let hlt = b.input_bit("hlt");
+    let halted = b.wire("halted");
+    let d = b.or(halted, hlt);
+    if with_reset {
+        b.dff_r_into(d, clk, rst, halted);
+    } else {
+        b.dff_into(d, clk, halted);
+    }
+    b.output_sig("halted", halted);
+    flat(b.finish().expect("sticky builds"))
+}
+
+/// `Rst(i) = rst`: input port 1 in the designs above.
+pub struct RstInput;
+
+impl Pred for RstInput {
+    fn eval<D: BvDomain>(&self, _d: &mut D, io: &SpecIo<D::V>) -> D::V {
+        io.inputs[1].clone()
+    }
+}
+
+/// `P(s) = !(q1 & q0)` named for the invariant tests (same as [`NotThree`]).
+/// `P(s) = !(q0 & !q1)`: "the counter is not in state 1" (true but not preserved by the
+/// counter, a wrong invariant: 0 goes to 1).
+pub struct NotOne;
+
+impl Pred for NotOne {
+    fn eval<D: BvDomain>(&self, d: &mut D, io: &SpecIo<D::V>) -> D::V {
+        let q0 = d.bit(&io.state, 0);
+        let q1 = d.bit(&io.state, 1);
+        let nq1 = d.not(&q1);
+        let one = d.and(&q0, &nq1);
+        d.not(&one)
+    }
+}
+
 // ------------------------------------------------------------------ specs --
 
 /// `{cout, sum} = a + b + cin`, the integer sum, written with `add` on zero-extended values.

@@ -85,6 +85,7 @@ pub mod domain;
 pub mod enumerate;
 pub mod error;
 pub(crate) mod eval;
+pub(crate) mod induct;
 pub mod labels;
 pub mod limits;
 pub(crate) mod miter;
@@ -99,5 +100,7 @@ pub use domain::{BvDomain, Concrete, DomainFault, Lanes, Symbolic, MAX_WIDTH};
 pub use error::{Code, Counterexample, Failure};
 pub use limits::Limits;
 pub use mutate::Mutation;
-pub use prove::{calibrate, obligation_cnf, prove, Calibration, Report, Uncommitted};
-pub use receipt::{check, gen, rung_of, Generated, Job, Row, Rung};
+pub use prove::{calibrate, obligation_cnf, prove, Calibration, Report, RowEvidence, Uncommitted};
+pub use receipt::{
+    check, closure, gen, rung_of, rungs, Closure, Generated, Job, Refusal, Row, RowKind, Rung,
+};

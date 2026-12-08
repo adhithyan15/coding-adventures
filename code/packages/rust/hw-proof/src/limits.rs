@@ -23,6 +23,9 @@
 //! | `enum_bits` | AIG input bits (inputs and state) an enumeration may cover | 2^30 patterns, 2^24 words |
 //! | `max_ands` | AND nodes of the miter AIG (impl + spec + miter) | 2^22, about 12.6M clauses |
 //! | `max_candidates` | control candidates tried | 256 (VER18 section 7.2) |
+//! | `max_conjuncts` | conjuncts of one invariant (2 rows, 2 controls each) | 32 |
+//! | `max_bmc_depth` | `N` of a `bmc(N)` claim (N copies of the cut, N control solves) | 32 |
+//! | `max_state_bits` | state bits a `reset` claim covers (one control solve per bit) | 1024 |
 //!
 //! The miter is additionally refused before solving when its CNF has more variables than the
 //! checker's default `max_vars` (2^20): the checker would reject the proof, so the obligation
@@ -40,6 +43,13 @@ pub const MAX_ENUM_BITS: u32 = 30;
 pub const MAX_CANDIDATES: usize = 256;
 /// The hard ceiling of `max_ands`.
 pub const MAX_ANDS_CEILING: usize = 1 << 22;
+/// The most conjuncts one invariant may have (VER18 5.5). Each has two rows and two controls.
+pub const MAX_CONJUNCTS: usize = 32;
+/// The deepest `bmc(N)` (VER18 5.5). The unrolled graph is `N` copies of the cut, so
+/// `max_ands` binds first for a big design; this bounds the control and witness work too.
+pub const MAX_BMC_DEPTH: u32 = 32;
+/// The most state bits a `reset` claim may cover: it has one spec-side control per state bit.
+pub const MAX_STATE_BITS: usize = 1024;
 
 /// The budgets of one run. See the module documentation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -54,6 +64,12 @@ pub struct Limits {
     pub max_ands: usize,
     /// At most this many control candidates are tried.
     pub max_candidates: usize,
+    /// At most this many conjuncts in one invariant.
+    pub max_conjuncts: usize,
+    /// At most this deep a `bmc(N)`.
+    pub max_bmc_depth: u32,
+    /// At most this many state bits in a `reset` claim.
+    pub max_state_bits: usize,
 }
 
 impl Limits {
@@ -64,6 +80,9 @@ impl Limits {
         enum_bits: MAX_ENUM_BITS,
         max_ands: 1 << 19,
         max_candidates: MAX_CANDIDATES,
+        max_conjuncts: MAX_CONJUNCTS,
+        max_bmc_depth: MAX_BMC_DEPTH,
+        max_state_bits: MAX_STATE_BITS,
     };
 
     /// Refuse a limit above its ceiling (`HW01`). Called at the top of every public run.
@@ -95,6 +114,27 @@ impl Limits {
                 "max_candidates",
                 self.max_candidates as u64,
                 MAX_CANDIDATES as u64,
+            );
+        }
+        if self.max_conjuncts > MAX_CONJUNCTS {
+            return over(
+                "max_conjuncts",
+                self.max_conjuncts as u64,
+                MAX_CONJUNCTS as u64,
+            );
+        }
+        if self.max_bmc_depth > MAX_BMC_DEPTH {
+            return over(
+                "max_bmc_depth",
+                u64::from(self.max_bmc_depth),
+                u64::from(MAX_BMC_DEPTH),
+            );
+        }
+        if self.max_state_bits > MAX_STATE_BITS {
+            return over(
+                "max_state_bits",
+                self.max_state_bits as u64,
+                MAX_STATE_BITS as u64,
             );
         }
         Ok(())
