@@ -1413,6 +1413,8 @@ come from PF46 sections 4 to 7; the netlist does not exist yet (#20797), so ever
 | `gate/ingot4/stack/step` | `step-equiv` under `Inv` | sat-drat only (3W + 2 state bits) | stack slots, pointer, push, pop, data | `checked` (under `gate/ingot4/inv/stack-ptr`) |
 | `gate/ingot4/reset` | `reset` | sat-drat | all 113 or 129 state bits, `rst` | `checked` |
 | `gate/ingot4/inv/stack-ptr/{base,step}` | `invariant` (1-induction) | sat-drat | pointer `!= 3` | `checked` |
+| `gate/ingot4/step-refinement` | `refine`, `K = 2`, **including the address-bus observation at each clock** (section 5.6; there is no separate observation-free row to cite) | sat-drat (case-split on failure to fit the budget) | state, two ROM bytes, `TEST`, reset input | `checked`; supports `gate.isa-equivalence` and `uarch.fetch.pc-trace` |
+| `gate/ingot4/bmc/...` | `bmc(N)` for any invariant that is not inductive | sat-drat | | `bounded(N)` only |
 
 As built in `ingot4-proofs` (slice 2), the three stack rows above are one per stack width, because an
 `invariant` claim and the reset claim it cites are about one netlist: the reset claim is
@@ -1421,8 +1423,6 @@ As built in `ingot4-proofs` (slice 2), the three stack rows above are one per st
 under it `gate/ingot4/stack-w8-under-inv/miter` (and `-w12`, `model/stack-d3-w3-under-inv`), which cites
 both. The all-states stack claims (`stack-w8` and the others) remain. The program counter,
 accumulator and register-file reset claims are `<block>/reset` (`regfile-16x4/reset` and `model/regfile-4x1/reset`).
-| `gate/ingot4/step-refinement` | `refine`, `K = 2`, **including the address-bus observation at each clock** (section 5.6; there is no separate observation-free row to cite) | sat-drat (case-split on failure to fit the budget) | state, two ROM bytes, `TEST`, reset input | `checked`; supports `gate.isa-equivalence` and `uarch.fetch.pc-trace` |
-| `gate/ingot4/bmc/...` | `bmc(N)` for any invariant that is not inductive | sat-drat | | `bounded(N)` only |
 
 The first block rows are the **calibration** rows of section 7.4: ALU and decoder are enumerable, so the
 `enumerated` and `sat-drat` verdicts must agree, including on their controls. The register file, the
