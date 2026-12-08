@@ -11,7 +11,8 @@
 //!   row means a transition from a `P`-state to a non-`P`-state exists. A true but
 //!   non-inductive invariant fails the step with a counterexample to induction (the start
 //!   state unreachable): that is the expected, benign outcome and is counted.
-//! * The designs have 1 to 5 flops (so at most 2^5 states times 8 input points for the oracle),
+//! * The designs have 1 to 5 flops (so at most 2^5 states times 8 input points for the oracle).
+//!   Half are shift chains (`chain_design`: depth in the reachable set), half random logic with
 //!   a mix of `DFF`, `DFF_R`, `DFF_S` and `DFF_RS` flops (the latter two reset by `rst` and set
 //!   by `a`), gated, held and unreset flops. The claims carry 1 to 3 conjuncts (the oracle checks
 //!   the conjunction as the premise of every step row), a random environment over the input
@@ -20,6 +21,17 @@
 //!   three designs goes through `gen` with a reset claim, the invariant and a step claim stated
 //!   under it (its specification is the design's own transition table), cross-checked against
 //!   the oracle.
+//! * **Predicates chosen to sit on the boundaries.** A random predicate is rarely interesting,
+//!   so most rounds derive the conjuncts from the oracle's own reachability: the exact
+//!   reachable set (inductive), a *loose* superset of it (a TRUE invariant that is usually
+//!   not inductive: an unreachable state of the set steps outside it, the benign
+//!   counterexample to induction), or the states within a few clocks of the reset image (it
+//!   holds on the first clocks and fails at a known later one).
+//! * **bmc depths chosen at the boundary.** Two thirds of the depths are the oracle's
+//!   first-violation depth `d` (the claim must be refused: the violation is at the LAST clock
+//!   of the unrolling) and `d - 1` (it must pass: no clock too many is read). An engine that
+//!   skipped its last clock, or read one more, would be caught there and nowhere else; both
+//!   are tallied.
 //! * `HW06` (no control: the property is insensitive to every edit) and `HW07` (a vacuous
 //!   constraint set) are no verdict, never a pass; they are counted. Anything else (an
 //!   internal error, a code that makes no sense) fails the test.
@@ -117,6 +129,54 @@ fn random_design(rng: &mut Rng, k: usize) -> FlatNetlist {
         }
     }
     net
+}
+
+/// A **shift chain**: `q0 <- f(a, b, q..)` for a random small `f`, then `q1 <- q0`,
+/// `q2 <- q1`, ... every flop reset by `rst`. Same ports as [`random_design`].
+///
+/// The random designs above mostly fall into a fixed point one clock after reset, so their
+/// reachable set has no depth and few interesting unreachable states. A chain has both:
+///
+/// ```text
+///   clock after reset      0      1      2      3
+///   bits that can be 1     none   q0     q0,q1  q0,q1,q2     (a new layer of states per clock)
+/// ```
+///
+/// so "the states within r clocks of reset" is violated for the first time at a known later
+/// clock (what a bmc depth on the boundary needs), and when `f` forbids some patterns (say
+/// `q0 <- a & !q0`: never two adjacent ones) the reachable set is a true invariant whose
+/// loose supersets are **not inductive**: an unreachable pattern shifts into another
+/// unreachable pattern that the superset happens not to hold.
+fn chain_design(rng: &mut Rng, k: usize) -> FlatNetlist {
+    let mut b = NetlistBuilder::new("chain");
+    let clk = b.input_bit("clk");
+    let rst = b.input_bit("rst");
+    let a = b.input_bit("a");
+    let inb = b.input_bit("b");
+    let q: Vec<Sig> = (0..k).map(|i| b.wire(&format!("q{i}"))).collect();
+    let mut pool: Vec<Sig> = vec![a, inb];
+    pool.extend(&q);
+    let mut f = a;
+    for _ in 0..(1 + rng.below(3)) {
+        let (x, y) = (pool[rng.below(pool.len())], pool[rng.below(pool.len())]);
+        f = match rng.below(5) {
+            0 => b.and(f, x),
+            1 => b.or(f, x),
+            2 => b.xor(f, x),
+            3 => {
+                let n = b.not(x);
+                b.and(f, n)
+            }
+            _ => b.mux(x, f, y),
+        };
+        pool.push(f);
+    }
+    b.dff_r_into(f, clk, rst, q[0]);
+    for i in 1..k {
+        b.dff_r_into(q[i - 1], clk, rst, q[i]);
+    }
+    b.output_bus("q", &q);
+    flat(b.finish().expect("builds"))
 }
 
 /// A random predicate over the state bits in reverse Polish form.
@@ -405,6 +465,28 @@ impl Oracle {
         seen
     }
 
+    /// The states within `r` clocks of the reset image (`r = 0`: the image itself).
+    fn within(&self, r: usize) -> Vec<bool> {
+        let mut seen = vec![false; 1 << self.k];
+        let mut layer = self.image();
+        for depth in 0..=r {
+            let mut nxt: Vec<usize> = Vec::new();
+            for &s in &layer {
+                if !std::mem::replace(&mut seen[s], true) && depth < r {
+                    nxt.extend(self.succ(s));
+                }
+            }
+            layer = nxt;
+        }
+        seen
+    }
+
+    /// The smallest `n <= max` for which `bmc(n)` is false: the first clock at which some
+    /// state violates the set is clock `n - 1`, the last one a `bmc(n)` unrolling reads.
+    fn first_violation(&self, ps: &[RandPred], max: usize) -> Option<usize> {
+        (1..=max).find(|&n| !self.bounded_ok(ps, n))
+    }
+
     /// Explicit-state reachability from the reset image: does the set hold on every state?
     fn reachable_ok(&self, ps: &[RandPred]) -> bool {
         let mut seen = vec![false; 1 << self.k];
@@ -459,6 +541,15 @@ struct Tally {
     with_env: usize,
     cite_ok: usize,
     cite_refused: usize,
+    /// `bmc(d)` refused where `d >= 2` is the oracle's first-violation depth: the violation
+    /// is at the last clock of the unrolling and at no earlier one.
+    bmc_bad_at_last_clock: usize,
+    /// `bmc(d - 1)` accepted: one clock short of the first violation.
+    bmc_ok_just_before: usize,
+    /// The predicate modes that were drawn.
+    loose: usize,
+    shallow: usize,
+    chains: usize,
 }
 
 fn no_verdict(e: &Failure) -> bool {
@@ -487,9 +578,18 @@ fn wenv<'a>(has_env: bool, env: &'a TruthPred, c: Claim<'a>) -> Claim<'a> {
 fn the_engine_agrees_with_explicit_state_enumeration_on_random_designs() {
     let mut rng = Rng(0x9E37_79B9_7F4A_7C15);
     let mut t = Tally::default();
-    for round in 0..240 {
+    for round in 0..300 {
         let k = 1 + rng.below(5);
-        let net = random_design(&mut rng, k);
+        // Every other design is a shift chain (depth in its reachable set); the others are
+        // random logic with every reset style.
+        let chain = rng.below(2) == 0;
+        let net = if chain {
+            chain_design(&mut rng, k.max(2))
+        } else {
+            random_design(&mut rng, k)
+        };
+        let k = net.flops.len();
+        t.chains += usize::from(chain);
         // The reset predicate: the pin `rst` or any truth table over (rst, a, b); the
         // environment: none, or any non-empty truth table over the input pins.
         let rst_mask = if rng.below(2) == 0 {
@@ -541,20 +641,40 @@ fn the_engine_agrees_with_explicit_state_enumeration_on_random_designs() {
 
         // 1-induction and bmc of one to three random conjuncts.
         let m = 1 + rng.below(3);
-        // Random conjuncts, or (most of the time) the exact reachable set and supersets of it:
-        // those are inductive as a set, so the accepting paths get exercised too.
-        let informed = o.has_reset() && rng.below(5) < 3;
+        // How the conjuncts are chosen (see the module documentation). Without a reset point
+        // there is no image to derive anything from: random.
+        //
+        //   0 random     any predicate over the state bits
+        //   1 informed   conjunct 0 is exactly the reachable set, the others supersets of it:
+        //                inductive as a set, so the accepting paths get exercised
+        //   2 loose      EVERY conjunct holds the reachable set and the same random unreachable
+        //                states U, so the conjunction is reach + U: true on every reachable
+        //                state, and not inductive as soon as a state of U steps outside
+        //   3 shallow    the states within r clocks of the reset image: true for r + 1 clocks
+        //                of a bmc and false at the next when the design keeps moving
+        let mode = if o.has_reset() {
+            [0, 0, 1, 1, 2, 2, 2, 3, 3, 3, 3, 3][rng.below(12)]
+        } else {
+            0
+        };
+        t.loose += usize::from(mode == 2);
+        t.shallow += usize::from(mode == 3);
         let reach = o.reachable();
+        let core: Vec<bool> = match mode {
+            2 => reach.iter().map(|&r| r || rng.below(2) == 0).collect(),
+            3 => o.within(rng.below(2)),
+            _ => reach.clone(),
+        };
         let ps: Vec<RandPred> = (0..m)
             .map(|j| {
-                if informed {
-                    let set: Vec<bool> = reach
+                if mode == 0 {
+                    RandPred::random(&mut rng, k)
+                } else {
+                    let set: Vec<bool> = core
                         .iter()
                         .map(|&r| r || (j > 0 && rng.below(3) == 0))
                         .collect();
                     RandPred(vec![Op::Member(set)])
-                } else {
-                    RandPred::random(&mut rng, k)
                 }
             })
             .collect();
@@ -569,8 +689,10 @@ fn the_engine_agrees_with_explicit_state_enumeration_on_random_designs() {
             }
             wenv(has_env, &env, c)
         };
+        let mut inv_accepted = false;
         match prove(&build_inv(), &net, &limits) {
             Ok(r) => {
+                inv_accepted = true;
                 assert_eq!(r.rows.len(), 2 * m);
                 // SOUNDNESS: checked implies no reachable violation.
                 assert!(
@@ -615,7 +737,16 @@ fn the_engine_agrees_with_explicit_state_enumeration_on_random_designs() {
             Err(e) => panic!("round {round}: invariant: {e}"),
         }
 
-        let n = 1 + rng.below(4);
+        // The depth. When the oracle finds a boundary, five depths in six sit on it: the first
+        // depth `d` at which bmc is false (the violation is at the LAST clock read, so an
+        // engine that dropped its last clock would accept), and `d - 1` (an engine that read a
+        // clock too many would refuse).
+        let first = o.first_violation(&ps, 6);
+        let n = match (rng.below(6), first) {
+            (1..=2, Some(d)) => d,
+            (3..=5, Some(d)) if d >= 2 => d - 1,
+            _ => 1 + rng.below(4),
+        };
         let mut bmc = Claim::bmc("gate/f/bmc", "fuzz", &rst, n as u32);
         for (j, p) in ps.iter().enumerate() {
             bmc = bmc.with_conjunct(&format!("c{j}"), p);
@@ -628,6 +759,7 @@ fn the_engine_agrees_with_explicit_state_enumeration_on_random_designs() {
                 );
                 assert_eq!(r.rows[0].bounded, Some(n as u32));
                 t.bmc_ok += 1;
+                t.bmc_ok_just_before += usize::from(first == Some(n + 1));
             }
             Err(Failure::Counterexample(_)) => {
                 assert!(
@@ -635,14 +767,17 @@ fn the_engine_agrees_with_explicit_state_enumeration_on_random_designs() {
                     "round {round}: bmc({n}) refused {ps:?}, oracle holds"
                 );
                 t.bmc_bad += 1;
+                t.bmc_bad_at_last_clock += usize::from(first == Some(n) && n >= 2);
             }
             Err(e) if no_verdict(&e) => t.no_verdict += 1,
             Err(e) => panic!("round {round}: bmc: {e}"),
         }
 
         // The citation scenario: a reset claim, the invariant, and a step claim (the design's
-        // own transition table as its specification) stated under the invariant.
-        if round % 3 == 0 && k <= 3 {
+        // own transition table as its specification) stated under the invariant. Run on
+        // every small design whose invariant was accepted (so the closing path is common) and
+        // on one design in three whatever the invariant did.
+        if (round % 3 == 0 || inv_accepted) && k <= 3 {
             let spec = TableSpec {
                 k,
                 next: o.next.clone(),
@@ -713,15 +848,24 @@ fn the_engine_agrees_with_explicit_state_enumeration_on_random_designs() {
         }
     }
     eprintln!("fuzz tally: {t:?}");
-    // The fuzz must actually exercise both verdicts of every claim kind. Observed on this
-    // seed: ok 70, multi 46, cex_base 38, step_real 9, step_benign 1, reset_ok 30, reset_bad
-    // 189, bmc_ok 92, bmc_bad 51, env 100, cite_ok 6, cite_refused 32, no_verdict 253.
-    assert!(t.ok >= 50 && t.multi_conjunct_ok >= 30, "{t:?}");
-    assert!(t.cex_base >= 25 && t.cex_step_real >= 5, "{t:?}");
-    assert!(t.cex_step_benign >= 1, "{t:?}");
-    assert!(t.reset_ok >= 20 && t.reset_bad >= 120, "{t:?}");
-    assert!(t.bmc_ok >= 60 && t.bmc_bad >= 35, "{t:?}");
-    assert!(t.with_env >= 80, "{t:?}");
-    assert!(t.cite_ok >= 4 && t.cite_refused >= 20, "{t:?}");
-    assert!(t.no_verdict < 280, "too many undecided: {t:?}");
+    // The fuzz must actually exercise both verdicts of every claim kind, and the boundaries.
+    // Observed on this seed: ok 84, multi 52, cex_base 19, step_real 55, step_benign 23,
+    // reset_ok 74, reset_bad 212, bmc_ok 146, bmc_bad 48, of which 22 at the last clock of the
+    // unrolling; 27 bmc accepted one clock short of the first violation; env 150, cite_ok 20,
+    // cite_refused 44, no_verdict 253; 77 loose and 122 shallow predicate sets, 149 chains.
+    //
+    // Every bound is a LOWER bound at about half of the observed count (never the observed
+    // count itself): a generator change that hollows a category out fails here, and one that
+    // merely moves the numbers does not.
+    assert!(t.ok >= 40 && t.multi_conjunct_ok >= 25, "{t:?}");
+    assert!(t.cex_base >= 9 && t.cex_step_real >= 25, "{t:?}");
+    assert!(t.cex_step_benign >= 10, "{t:?}");
+    assert!(t.reset_ok >= 35 && t.reset_bad >= 100, "{t:?}");
+    assert!(t.bmc_ok >= 70 && t.bmc_bad >= 24, "{t:?}");
+    assert!(t.bmc_bad_at_last_clock >= 10, "{t:?}");
+    assert!(t.bmc_ok_just_before >= 12, "{t:?}");
+    assert!(t.with_env >= 75, "{t:?}");
+    assert!(t.cite_ok >= 8 && t.cite_refused >= 20, "{t:?}");
+    assert!(t.loose >= 35 && t.shallow >= 60 && t.chains >= 75, "{t:?}");
+    assert!(t.no_verdict < 340, "too many undecided: {t:?}");
 }
