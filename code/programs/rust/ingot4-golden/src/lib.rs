@@ -12,12 +12,15 @@
 //!
 //! Two operations, both thin wrappers over the pure pipeline in [`pipeline`]:
 //!
-//! * **gen** compiles every input, runs both 4004 oracles in lock step, and
-//!   writes `<name>.hex` and `<name>.expect.json`.  It refuses to write anything
-//!   if the oracles disagree or a final state differs from the recorded PF46 section 10.3 expectation.
+//! * **gen** compiles every input, runs the three CPU models in lock step (the
+//!   behavioural simulator, the gate-level model and the Ingot-4 netlist, the netlist
+//!   at W=8 and W=12), and writes `<name>.hex` and `<name>.expect.json`.  It refuses
+//!   to write anything if the models disagree at any instruction or a final state
+//!   differs from the recorded PF46 section 10.3 expectation.  (The expectation files
+//!   record nothing netlist-specific: the three models agree, so they hold one state.)
 //! * **check** recompiles and fails if any committed file differs byte for byte
 //!   (the compiler drifted, or someone hand-edited a fixture), then repeats the
-//!   lock-step run and the final-state assertions.  It never writes.
+//!   three-way lock-step run and the final-state assertions.  It never writes.
 //!
 //! All file access goes through the [`store::Store`] trait, so the pipeline is
 //! tested with an in-memory store and the real [`store::DirStore`] is only
@@ -32,5 +35,7 @@ pub mod store;
 
 pub use corpus::{find, Golden, Kind, CORPUS};
 pub use error::GoldenError;
-pub use pipeline::{check, expect_json, generate, printable, CheckLine, STEP_BOUND};
+pub use pipeline::{
+    check, expect_json, generate, printable, run_all, CheckLine, NETLIST_WIDTHS, STEP_BOUND,
+};
 pub use store::{validate_file_name, DirStore, MemStore, Store, MAX_FILE_BYTES};

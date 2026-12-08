@@ -1,16 +1,19 @@
 //! The gen / check pipeline, pure apart from the injected [`Store`].
 //!
 //! ```text
-//!   source file --compile--> image bytes --lock-step (both oracles)--> Run
+//!   source file --compile--> image bytes --lock-step (three oracles, W=8 and W=12)--> Run
 //!        |                        |                                      |
 //!        |                  <name>.hex  <------ text from the compiler   |
 //!        |                  <name>.expect.json <------ rendered from Run |
 //!   gen writes them; check re-derives them and compares byte for byte.
 //! ```
 //!
-//! Every program is run through `cpu-lockstep` with *both* oracles and the one
-//! shared step bound [`STEP_BOUND`].  Agreement alone is not enough (two oracles
-//! can share a bug), so the final state is also compared with the table in
+//! Every program is run through `cpu-lockstep` with *three* oracles (the behavioural
+//! `intel4004-simulator`, the gate-level `intel4004-gatelevel` and the Ingot-4 netlist
+//! on the HNL simulator, from `ingot4-oracles`), once with the netlist at PC width 8
+//! (Tiny Tapeout) and once at 12 (architectural), under the one shared step bound
+//! [`STEP_BOUND`].  Agreement alone is not enough (oracles can share a bug), so the
+//! final state is also compared with the table in
 //! [`crate::corpus`]: the recorded expectation from PF46 section 10.3 (measured
 //! 2026-12-07 on `intel4004-simulator`; it guards against drift, it is not
 //! independent evidence of correctness).
@@ -22,6 +25,10 @@ use cpu_lockstep::adapters::{GateLevelOracle, SimulatorOracle};
 use cpu_lockstep::{
     run_lockstep, Oracle, Run, Termination, Verdict, MAX_PROGRAM_BYTES, MAX_STEP_BOUND,
 };
+use ingot4_oracles::NetlistOracle;
+
+/// The PC widths the netlist runs at: 8 (Tiny Tapeout) and 12 (architectural).
+pub const NETLIST_WIDTHS: [usize; 2] = [8, 12];
 
 /// The single step bound used for every golden run (the longest program is 180
 /// steps; this is generous but far below the harness's hard cap).
@@ -142,31 +149,73 @@ pub fn compile(g: &Golden, source: &str) -> Result<Compiled, GoldenError> {
     Ok(Compiled { bytes, hex })
 }
 
-/// Run an image on both oracles in lock step and require agreement and a halt.
-pub fn run_both(name: &str, image: &[u8]) -> Result<Run, GoldenError> {
+/// Run an image on all three oracles in lock step, at both netlist widths, and
+/// require agreement at every instruction, a halt, and no undefined behaviour.
+///
+/// For each width in [`NETLIST_WIDTHS`] the simulator, the gate-level model and the
+/// netlist run together; the run must agree at *every instruction* (the runner
+/// compares the PF46 section 10.1 tuple after each one, and the final PC), must halt
+/// within [`STEP_BOUND`], and the netlist must report no PF46d section 10.2
+/// undefined behaviour (an out-of-subset opcode, a PC that wrapped or a jump target
+/// that was truncated).  The two widths must also agree with each other.  The
+/// `Run` returned is the width-8 one.
+///
+/// Fail-closed: a program that does not fit the 256-byte W=8 address space is a
+/// [`GoldenError::Lockstep`] (the netlist refuses to load it), not a silent skip.
+pub fn run_all(name: &str, image: &[u8]) -> Result<Run, GoldenError> {
     let wrap = |error| GoldenError::Lockstep {
         name: name.to_string(),
         error,
     };
-    let mut sim = SimulatorOracle::new();
-    let mut gate = GateLevelOracle::new();
-    let verdict = run_lockstep(
-        &mut [&mut sim as &mut dyn Oracle, &mut gate],
-        image,
-        STEP_BOUND,
-    )
-    .map_err(wrap)?;
-    let run = match verdict {
-        Verdict::Agree(run) => run,
-        d @ Verdict::Diverged(_) => return Err(wrap(d.into_agreement().unwrap_err())),
-    };
-    if run.termination == Termination::BoundReached {
-        return Err(GoldenError::NotHalted {
+    let mut first: Option<Run> = None;
+    for width in NETLIST_WIDTHS {
+        let mut sim = SimulatorOracle::new();
+        let mut gate = GateLevelOracle::new();
+        let mut net = NetlistOracle::new(width).map_err(|e| GoldenError::Netlist {
             name: name.to_string(),
-            steps: run.steps,
-        });
+            width,
+            message: printable(&e.0),
+        })?;
+        let verdict = run_lockstep(
+            &mut [&mut sim as &mut dyn Oracle, &mut gate, &mut net],
+            image,
+            STEP_BOUND,
+        )
+        .map_err(wrap)?;
+        let run = match verdict {
+            Verdict::Agree(run) => run,
+            d @ Verdict::Diverged(_) => return Err(wrap(d.into_agreement().unwrap_err())),
+        };
+        if run.termination == Termination::BoundReached {
+            return Err(GoldenError::NotHalted {
+                name: name.to_string(),
+                steps: run.steps,
+            });
+        }
+        if let Some(event) = net.undefined().first() {
+            return Err(GoldenError::Undefined {
+                name: name.to_string(),
+                width,
+                detail: format!("{event:?}"),
+            });
+        }
+        match &first {
+            None => first = Some(run),
+            Some(earlier)
+                if earlier.steps == run.steps && earlier.final_state == run.final_state => {}
+            Some(earlier) => {
+                return Err(GoldenError::StateMismatch {
+                    name: name.to_string(),
+                    detail: format!(
+                        "W={width} ends after {} steps in {:?}, W=8 after {} steps in {:?}",
+                        run.steps, run.final_state, earlier.steps, earlier.final_state
+                    ),
+                })
+            }
+        }
     }
-    Ok(run)
+    // NETLIST_WIDTHS is non-empty, so a run was recorded.
+    first.ok_or_else(|| GoldenError::Usage("no netlist width configured".to_string()))
 }
 
 /// Compare a run with the recorded PF46 section 10.3 expectation.
@@ -249,7 +298,7 @@ struct Built {
 fn build_one(store: &dyn Store, g: &Golden) -> Result<Built, GoldenError> {
     let source = read_source(store, g)?;
     let compiled = compile(g, &source)?;
-    let run = run_both(g.name, &compiled.bytes)?;
+    let run = run_all(g.name, &compiled.bytes)?;
     verify_final(g, compiled.bytes.len(), &run)?;
     Ok(Built {
         json: expect_json(g, &compiled.bytes, &run),

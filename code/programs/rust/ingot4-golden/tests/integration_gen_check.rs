@@ -3,7 +3,7 @@
 
 mod common;
 use common::{committed, data_dir, sources_only};
-use ingot4_golden::pipeline::{compile, run_both, verify_final};
+use ingot4_golden::pipeline::{compile, run_all, verify_final};
 use ingot4_golden::{check, expect_json, find, generate, DirStore, Store, CORPUS};
 use std::process::Command;
 
@@ -29,7 +29,7 @@ fn every_program_agrees_on_both_oracles_and_matches_the_recorded_pf46_expectatio
         )
         .unwrap();
         let c = compile(g, &src).unwrap();
-        let run = run_both(g.name, &c.bytes).unwrap();
+        let run = run_all(g.name, &c.bytes).unwrap();
         verify_final(g, c.bytes.len(), &run).unwrap();
     }
 }
@@ -179,7 +179,7 @@ fn expect_json_is_deterministic_and_well_formed() {
     let g = find("G3").unwrap();
     let src = String::from_utf8(committed().files["G3.nib"].clone()).unwrap();
     let c = compile(g, &src).unwrap();
-    let run = run_both("G3", &c.bytes).unwrap();
+    let run = run_all("G3", &c.bytes).unwrap();
     let a = expect_json(g, &c.bytes, &run);
     assert_eq!(a, expect_json(g, &c.bytes, &run));
     assert!(a.starts_with("{\n  \"name\": \"G3\""));
@@ -191,7 +191,7 @@ fn verify_final_rejects_each_kind_of_mismatch() {
     let g = find("G1").unwrap();
     let src = String::from_utf8(committed().files["G1.nib"].clone()).unwrap();
     let c = compile(g, &src).unwrap();
-    let run = run_both("G1", &c.bytes).unwrap();
+    let run = run_all("G1", &c.bytes).unwrap();
     assert!(verify_final(g, c.bytes.len() + 1, &run).is_err());
     let mut wrong_steps = run.clone();
     wrong_steps.steps += 1;
@@ -211,8 +211,8 @@ fn verify_final_rejects_each_kind_of_mismatch() {
 }
 
 #[test]
-fn run_both_rejects_an_empty_image() {
-    assert!(run_both("E", &[]).is_err());
+fn run_all_rejects_an_empty_image() {
+    assert!(run_all("E", &[]).is_err());
 }
 
 #[test]
