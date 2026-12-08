@@ -8,7 +8,7 @@
 
 use hnl_builder::NetlistBuilder;
 use hnl_flat::{from_netlist, FlatNetlist};
-use ingot4_netlist::{alu_module, decode_module, jcn_taken_module};
+use ingot4_netlist::{acc_cy_module, alu_module, decode_module, jcn_taken_module, pc_module};
 
 /// The ALU, the decoder and the JCN condition, as flat netlists.
 #[derive(Clone, Debug)]
@@ -19,6 +19,12 @@ pub struct Blocks {
     pub decoder: FlatNetlist,
     /// `ingot4_jcn_taken`: `cond[4] acc_zero cy test -> taken`.
     pub jcn: FlatNetlist,
+    /// `ingot4_pc_w8`: `load_val[8] load en clk rst -> q[8] next[8]`.
+    pub pc8: FlatNetlist,
+    /// `ingot4_pc_w12`: the same at the architectural width.
+    pub pc12: FlatNetlist,
+    /// `ingot4_acc_cy`: `d[4] acc_we cy_d cy_we clk rst -> acc[4] cy`.
+    pub acc: FlatNetlist,
 }
 
 fn fail<E: std::fmt::Debug>(what: &str) -> impl FnOnce(E) -> String + '_ {
@@ -54,6 +60,16 @@ pub fn jcn_net() -> Result<FlatNetlist, String> {
     module_as_top("jcn netlist", jcn_taken_module)
 }
 
+/// The program counter module at width `w` as a flat netlist.
+pub fn pc_net(w: usize) -> Result<FlatNetlist, String> {
+    module_as_top("pc netlist", |b| pc_module(b, w))
+}
+
+/// The accumulator and carry module as a flat netlist.
+pub fn acc_net() -> Result<FlatNetlist, String> {
+    module_as_top("acc netlist", acc_cy_module)
+}
+
 impl Blocks {
     /// Build all three blocks.
     pub fn build() -> Result<Blocks, String> {
@@ -61,6 +77,9 @@ impl Blocks {
             alu: alu_net()?,
             decoder: decoder_net()?,
             jcn: jcn_net()?,
+            pc8: pc_net(8)?,
+            pc12: pc_net(12)?,
+            acc: acc_net()?,
         })
     }
 }

@@ -28,11 +28,13 @@
 
 #![forbid(unsafe_code)]
 
+pub mod acc_spec;
 pub mod alu_spec;
 pub mod blocks;
 pub mod cli;
 pub mod decoder_spec;
 pub mod jcn_spec;
+pub mod pc_spec;
 
 use hw_proof::{Claim, Failure, Generated, Job, Limits};
 
@@ -47,8 +49,27 @@ pub const DECODER_ID: &str = "gate/ingot4/decoder";
 /// The claim id of the JCN condition.
 pub const JCN_ID: &str = "gate/ingot4/jcn-condition";
 
+/// The claim id of the program counter at `W = 8` (Tiny Tapeout profile).
+pub const PC8_ID: &str = "gate/ingot4/pc-w8";
+/// The claim id of the program counter at `W = 12` (architectural width).
+pub const PC12_ID: &str = "gate/ingot4/pc-w12";
+/// The claim id of the accumulator and carry flag.
+pub const ACC_ID: &str = "gate/ingot4/acc-cy";
+
+/// The budgets of this receipt: the route budget with `enum_bits` 24. The `W = 12` program
+/// counter has 27 AIG input bits (12 + 3 inputs, 12 state), so it is **not** enumerated (a
+/// 2^27 enumeration is about twenty times the time budget of the whole check); its claim is
+/// written once, without a native form, and gets the `/miter` row only. Everything else in
+/// the receipt (at most 19 bits) is enumerated as before.
+pub fn limits() -> Limits {
+    Limits {
+        enum_bits: 24,
+        ..Limits::default()
+    }
+}
+
 /// The specifications the claims run. Only a test changes a field (a wrong ALU).
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug)]
 pub struct Specs {
     /// The ALU specification.
     pub alu: alu_spec::AluSpec,
@@ -56,6 +77,25 @@ pub struct Specs {
     pub decoder: decoder_spec::DecoderSpec,
     /// The JCN specification.
     pub jcn: jcn_spec::JcnSpec,
+    /// The program counter specification at `W = 8`.
+    pub pc8: pc_spec::PcSpec,
+    /// The program counter specification at `W = 12`.
+    pub pc12: pc_spec::PcSpec,
+    /// The accumulator and carry specification.
+    pub acc: acc_spec::AccSpec,
+}
+
+impl Default for Specs {
+    fn default() -> Specs {
+        Specs {
+            alu: alu_spec::AluSpec::default(),
+            decoder: decoder_spec::DecoderSpec,
+            jcn: jcn_spec::JcnSpec,
+            pc8: pc_spec::PcSpec::new(8),
+            pc12: pc_spec::PcSpec::new(12),
+            acc: acc_spec::AccSpec::default(),
+        }
+    }
 }
 
 /// The ALU claim: `comb-equiv` with a native form, so the receipt gets a `domain: full` row.
@@ -74,7 +114,23 @@ pub fn jcn_claim(spec: &jcn_spec::JcnSpec) -> Claim<'_> {
     Claim::comb(JCN_ID, include_str!("jcn_spec.rs"), spec).with_native(jcn_spec::jcn_native)
 }
 
-/// The three jobs, in receipt order: ALU, decoder, JCN condition.
+/// The `W = 8` program counter claim: `step-equiv` with a native form (enumerated, 19 bits).
+pub fn pc8_claim(spec: &pc_spec::PcSpec) -> Claim<'_> {
+    Claim::step(PC8_ID, include_str!("pc_spec.rs"), spec).with_native(pc_spec::pc_native(spec.w))
+}
+
+/// The `W = 12` program counter claim: the same specification, written once (no native form,
+/// because the block is above `enum_bits`).
+pub fn pc12_claim(spec: &pc_spec::PcSpec) -> Claim<'_> {
+    Claim::step(PC12_ID, include_str!("pc_spec.rs"), spec)
+}
+
+/// The accumulator and carry claim.
+pub fn acc_claim(spec: &acc_spec::AccSpec) -> Claim<'_> {
+    Claim::step(ACC_ID, include_str!("acc_spec.rs"), spec).with_native(acc_spec::acc_native)
+}
+
+/// The jobs, in receipt order: ALU, decoder, JCN condition, PC (8 and 12), accumulator.
 pub fn jobs<'a>(blocks: &'a Blocks, specs: &'a Specs) -> Vec<Job<'a>> {
     vec![
         Job {
@@ -89,12 +145,24 @@ pub fn jobs<'a>(blocks: &'a Blocks, specs: &'a Specs) -> Vec<Job<'a>> {
             claim: jcn_claim(&specs.jcn),
             net: &blocks.jcn,
         },
+        Job {
+            claim: pc8_claim(&specs.pc8),
+            net: &blocks.pc8,
+        },
+        Job {
+            claim: pc12_claim(&specs.pc12),
+            net: &blocks.pc12,
+        },
+        Job {
+            claim: acc_claim(&specs.acc),
+            net: &blocks.acc,
+        },
     ]
 }
 
 /// Run every claim and render the receipt (the engine's `gen`, route budget).
 pub fn generate(blocks: &Blocks, specs: &Specs) -> Result<Generated, Failure> {
-    hw_proof::gen(CHIP, &Limits::default(), &jobs(blocks, specs))
+    hw_proof::gen(CHIP, &limits(), &jobs(blocks, specs))
 }
 
 /// Regenerate everything and compare with `committed` byte for byte. A committed text that is
@@ -106,5 +174,5 @@ pub fn check_bytes(blocks: &Blocks, specs: &Specs, committed: &[u8]) -> Result<G
             "the committed receipt is not UTF-8 text, so it cannot be the receipt this program writes",
         ));
     };
-    hw_proof::check(CHIP, &Limits::default(), &jobs(blocks, specs), text)
+    hw_proof::check(CHIP, &limits(), &jobs(blocks, specs), text)
 }
