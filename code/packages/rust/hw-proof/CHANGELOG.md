@@ -45,6 +45,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `fuzz`: 300 rounds; half of the designs are shift chains; predicate sets derived from the oracle's reachability (exact, loose supersets that are true and not inductive, the states within `r` clocks of reset); bmc depths on the oracle's first-violation depth and the one before; every tally a lower bound at about half the observed count. Verified to fail against a bmc that drops its last clock (both ways of dropping it).
 - Coverage (llvm-cov, own numbers): lines 97.64 percent, branches 95.35 percent (38 of 818 missed).
 
+### Fixed (third review of 0.2.0)
+- **An assumption without a citation.** `with_conjunct` / `with_predicate` accepted any claim; on a step claim the miter assumed the predicate and the row said nothing of it (`inv -`, `reset -`, no kind, no cites, plus an `/exhaustive` row with `domain restricted:` and no id). **API change:** `Claim::invariant` and `Claim::bmc` now return `PredicateClaim`, the only type with those two builders (it derefs to `&Claim`; `into()` gives the `Claim` a `Job` holds). Independently, a block claim with a predicate and no cited invariant is `HW10` in `prove`, `obligation_cnf`, `gen`, `check` and `closure`; `Row::render` requires an `inv=` part in `iface` exactly when the row is an invariant or bmc row or cites, and a `restricted:` domain that lists the row's `env` and `inv` ids.
+- **A predicate called twice could be two predicates.** `P(d)` in a step obligation and `Env` at the later clocks of a `bmc(N)` were further calls of the claim's code, and only the first call was digested. Each of `Env`, `Rst` and every conjunct is now called exactly once per build; the other instances are structural copies of that cone with its variables substituted (`induct::Template`). The cross-build comparison of block claims now includes the specification's compared bits (`PredicateDigests::spec`).
+- `rungs` runs the per-row audit `gen` runs on its output and ranks a failing row `tested`: one reset row, a base and a step row per cited conjunct, equal module and interface, cited rows that cite nothing, at most 256 sorted cites. It is linear.
+- Documentation: `conj-controls` is a self-check of the engine, always `n/n` on an emitted row, not independent evidence (README, `Row::conj_controls`, VER18 8.2 and 14.4). VER18 8.8 said "a comb or step claim stated under an `Inv`"; it is a step claim only.
+
+### Tests (third review)
+- `tests/single_call.rs`: both proofs of concept; predicates periodic in their symbolic call count (periods 2 to 7, every phase, invariant and bmc); a later-clock `Env`; call counts independent of the depth; a specification that differs between the proof and a control (swept over every build).
+- `tests/citation.rs`: a reset claim under a narrower `Rst` than its citers (the comparison against the reset row, which no test reached); 14 hand-built citation shapes that `rungs` ranks `tested`; nine million cites in under five seconds.
+- `tests/closure.rs`: 400 random lists on a counter with a spare input, with narrow reset claims and step claims that cite nothing; the oracle also asserts the `inv=` rule and the domain rule on every emitted row.
+- `tests/fuzz.rs`: a stateful mode every round (each conjunct honest on one symbolic call in `period`, TRUE on the others): 300 runs, 259 refused on the build comparison, none accepted.
+- Unit tests: the forged uncited claim through every entry point, every clause of the per-row audit, the domain grammar, `Template::over` and its two refusals, the UNSAT arm of the per-conjunct controls.
+- Coverage (llvm-cov, own numbers): lines 97.78 percent, branches 95.56 percent (38 of 856 missed); `induct.rs` branches 94.27 percent (was 91.18), `miter.rs` lines 94.63 percent.
+
 ### Changed
 - `Claim::inv: Option<..>` became a conjunct vector; `with_inv` still sets the first conjunct, `with_inv_conjunct` adds more. `iface` is now `K=<n>[,env=..][,inv=..][,rst=..]`.
 - `gen` no longer refuses every claim that carries an `inv` or `reset` (the unconditional slice-1 refusal): it refuses one whose citation does not close.

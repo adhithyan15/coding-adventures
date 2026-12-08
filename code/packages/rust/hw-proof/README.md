@@ -102,6 +102,8 @@ impl Spec for Mux {
 ```rust,ignore
 // The mod-3 counter of VER18 3.8: reset reaches 0, and `!(q1 & q0)` is 1-inductive.
 let reset = Claim::reset("gate/c/reset", "reset spec", &RstInput, &[false, false]);
+// `Claim::invariant` and `Claim::bmc` return a `PredicateClaim`: the only type with
+// `with_predicate` / `with_conjunct`. `.into()` makes it a `Claim` (for a `Job`).
 let inv = Claim::invariant("gate/c/inv", "inv spec", &RstInput).with_predicate(&NotThree);
 let step = Claim::step("gate/c/counter", "counter spec", &CounterSpec)
     .with_inv("gate/c/inv", "gate/c/reset", &NotThree)
@@ -133,10 +135,37 @@ and still emit nothing, and whatever cites it must then emit nothing either. So:
                    POSITIONS: a job enters the emitted set only after the jobs it cites are in
                    it. A cited job that emits nothing, for ANY reason, takes its citers with
                    it, transitively; a citation cycle never enters.
-  audit            the emitted rows, read alone: no id twice; every cited id is an emitted
-                   reset or invariant row with equal module, inv, rst and env. A violation is
-                   an internal error: nothing is printed.
+  audit            the emitted rows, read alone, row by row: no id twice; consistent fields;
+                   at most 256 sorted cites; every cited id an emitted reset or invariant row
+                   that cites nothing; ONE reset row (the row's `reset`); a base AND a step
+                   row per cited conjunct of the row's `inv`; equal module, inv, rst and env.
+                   A violation is an internal error: nothing is printed.
+  rungs            runs the same per-row audit on whatever rows it is handed, and ranks a
+                   row that fails it `tested`.
 ```
+
+**No assumption without a citation.** The miter of a step claim assumes the `Inv` it is stated
+under. The only way to state one is `with_inv`, which records the citation; the conjunct
+builders that add a predicate without one exist on `PredicateClaim` only, and the engine
+refuses (`HW10`) a block claim with a predicate and no cited invariant however it was built. In
+the receipt, an `inv=` digest appears in a row's `iface` exactly when the row is an invariant
+or bmc row or it cites, and a `restricted:` domain names the `env` and `inv` ids that
+restricted it (never an empty list).
+
+**The reset row has its own `Rst`.** The `rst` digest of a citing row is compared with the
+invariant rows' and with the reset row's. A reset claim proved under a narrower `Rst` (true on
+fewer reset clocks) is a true claim and not a citable one
+(`citation::a_reset_claim_under_another_rst_than_its_citers_is_not_a_citable_reset`).
+
+**Claim code is called once per build.** `Env`, `Rst` and each conjunct of an `invariant` or
+`bmc` claim are called exactly once per build, over the clock-0 inputs and the state variables.
+`P(d(s,i))` in a step obligation and `Env` at each later clock of a `bmc(N)` are **structural
+copies** of that one cone with its variables substituted, not further calls. The checks and the
+`iface` digest are of that single instance, so a predicate with internal state cannot be one
+function where it is assumed and another where it is proved. Between builds (the proof, every
+control, every witness) the digests of `Env`, `Rst`, each conjunct and the specification's
+compared bits must be equal (`HW10`); `tests/single_call.rs` has predicates periodic in their
+call count, and the fuzz runs a two-faced predicate set every round.
 
 A `bmc` claim named `gate/c/inv/base` beside an invariant claim `gate/c/inv` is the list error
 the first line is about (`tests/closure.rs` has that list in every order, and a property test
@@ -170,6 +199,13 @@ the `env` digest it was proved under: the closure refuses a citation whose `env`
 rows' (both absent counts as equal).
 
 The `bmc(3)` row above carries `bounded 3`, `k 3` and the label `labels::label_bmc(3)`.
+
+Reading `conj-controls k/n`: always `n/n` on an emitted row, and **not independent evidence**.
+A per-conjunct control negates what one conjunct compares and must be SAT with a model that
+replays; once the obligation is UNSAT and its premise is witnessed, that is true by logic
+alone. It checks that the builder really reads each conjunct and that the replay agrees. The
+control that could have come out the other way is the netlist mutation (`control`,
+`control-index`); the `M-relax` necessity control is not done (see Pending).
 
 ## Outcomes
 
@@ -229,7 +265,8 @@ ordinary name. The price: a word glued to other letters with no separator is a d
 | `control` | one solve per candidate, then one per compared group | `max_candidates`, group count |
 | `receipt::check_job_list` | one ordered-map insertion per claim id and per planned row id (two per conjunct of an invariant claim) | job list, conjuncts given |
 | `receipt::resolve` | at most `jobs + 1` rounds of one pass over the jobs (each round decides at least one job or is the last); the structural check is citing rows times cited rows | job list |
-| `receipt::audit` | one ordered-map lookup per cited id; cited rows cloned per citing row | emitted rows, `MAX_CITES` per row |
+| `receipt::audit`, `rungs` | one hash-map insertion per row; per citing row at most `MAX_CITES` lookups (a longer list fails before it is walked), no row cloned; `rungs` adds one `min` per cite | rows given, `MAX_CITES` per row |
+| `induct::Template::over` | one new node per cone node of the single predicate instance, refused past `max_ands` before any is added; one binary search per operand | `max_ands` |
 | `receipt::gen`/`check` | rows times a constant; ids and tokens validated | job list |
 | `induct::Ob::build` | `max_bmc_depth` copies of the cut, each admitted only if `max_ands` still holds *before* it is added | `Limits::max_bmc_depth`, `max_ands` |
 | `induct::run_obligation` | `2 x` conjuncts + 1 obligations, each one CNF and one solve; per-conjunct controls plus the netlist candidates | `max_conjuncts`, `max_candidates` |
