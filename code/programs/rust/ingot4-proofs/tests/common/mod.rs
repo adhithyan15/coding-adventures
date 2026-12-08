@@ -138,3 +138,156 @@ pub fn sweep(claim: impl Fn() -> Claim<'static>, net: &FlatNetlist, m: &Model) -
     }
     s
 }
+
+// ------------------------------------------------------------ step blocks --
+
+/// A sequential block's one-clock model: AIG input bits `i` and state bits `s` (flop order),
+/// each packed LSB first, to `(outputs, next state)`, each packed LSB first.
+pub struct StepModel {
+    pub n_i: usize,
+    pub n_s: usize,
+    pub f: Box<dyn Fn(u64, u64) -> (u64, u64)>,
+}
+
+fn pack(words: &[u64], lane: u64) -> u64 {
+    words
+        .iter()
+        .enumerate()
+        .fold(0, |acc, (k, w)| acc | (((w >> lane) & 1) << k))
+}
+
+/// The outputs and next state of `net` at one point, by the AIG evaluator.
+pub fn step_eval(net: &FlatNetlist, i: &[bool], s: &[bool]) -> (u64, u64) {
+    let cut = import(net).expect("imports");
+    let w = |bits: &[bool]| -> Vec<u64> { bits.iter().map(|&b| if b { !0 } else { 0 }).collect() };
+    let st = cut.step64(&w(i), &w(s)).expect("step");
+    (pack(&st.o, 0), pack(&st.d, 0))
+}
+
+/// Does `net` equal the model on every `(i, s)`? (64 lanes at a time.) Only for small blocks.
+pub fn matches_step_model(net: &FlatNetlist, m: &StepModel) -> bool {
+    let cut = import(net).expect("imports");
+    assert_eq!((cut.i.len(), cut.s.len()), (m.n_i, m.n_s));
+    let n = m.n_i + m.n_s;
+    let total = 1u64 << n;
+    let mut base = 0;
+    while base < total {
+        let words: Vec<u64> = (0..n)
+            .map(|k| {
+                (0..64u64)
+                    .filter(|l| (((base + l) >> k) & 1) == 1)
+                    .fold(0u64, |acc, l| acc | (1 << l))
+            })
+            .collect();
+        let (iw, sw) = words.split_at(m.n_i);
+        let st = cut.step64(iw, sw).expect("step");
+        for l in 0..64u64.min(total - base) {
+            let p = base + l;
+            let want = (m.f)(p & ((1 << m.n_i) - 1), p >> m.n_i);
+            if (pack(&st.o, l), pack(&st.d, l)) != want {
+                return false;
+            }
+        }
+        base += 64;
+    }
+    true
+}
+
+/// [`sweep`] for a step block. A verdict other than a counterexample needs the exhaustive
+/// ground truth, which is only affordable for small blocks (`exhaustive`); a block too big
+/// for it must have every mutant caught, or the test fails.
+pub fn sweep_step(
+    claim: impl Fn() -> Claim<'static>,
+    net: &FlatNetlist,
+    m: &StepModel,
+    exhaustive: bool,
+) -> Sweep {
+    let mutations = catalogue(net, usize::MAX);
+    let mut s = Sweep {
+        total: mutations.len(),
+        ..Sweep::default()
+    };
+    for mu in &mutations {
+        let mutant = apply(net, mu).expect("a netlist edit");
+        let truth = || {
+            assert!(
+                exhaustive,
+                "{mu:?}: not caught, and too big to judge exhaustively"
+            );
+            matches_step_model(&mutant, m)
+        };
+        match hw_proof::prove(&claim(), &mutant, &ingot4_proofs::limits()) {
+            Ok(_) => {
+                assert!(
+                    truth(),
+                    "{mu:?}: accepted a netlist that is wrong somewhere"
+                );
+                s.equivalent += 1;
+            }
+            Err(Failure::Counterexample(c)) => {
+                let (i, st) = (pattern(&c.i), pattern(&c.s));
+                assert_ne!(
+                    step_eval(&mutant, &c.i, &c.s),
+                    (m.f)(i, st),
+                    "{mu:?}: the counterexample does not replay"
+                );
+                assert!(!c.groups.is_empty());
+                s.caught += 1;
+            }
+            Err(Failure::Finding {
+                code: Code::Hw06, ..
+            }) => assert!(truth(), "{mu:?}: a failed control hid a wrong netlist"),
+            Err(e) => panic!("{mu:?}: unexpected {e}"),
+        }
+    }
+    s
+}
+
+/// The program counter's model at width `w`, from the native form of the specification.
+pub fn pc_model(w: usize) -> StepModel {
+    let native = ingot4_proofs::pc_spec::pc_native(w);
+    StepModel {
+        n_i: w + 3,
+        n_s: w,
+        f: Box::new(move |i, s| {
+            let mask = (1u64 << w) - 1;
+            // AIG inputs: load_val, load, en, rst (the clock is not an input).
+            let io = hw_proof::NativeIo {
+                inputs: vec![
+                    i & mask,
+                    (i >> w) & 1,
+                    (i >> (w + 1)) & 1,
+                    0,
+                    (i >> (w + 2)) & 1,
+                ],
+                state: s,
+            };
+            let o = native(&io);
+            (o.outputs[0] | (o.outputs[1] << w), o.next)
+        }),
+    }
+}
+
+/// The accumulator and carry model.
+pub fn acc_model() -> StepModel {
+    StepModel {
+        n_i: 8,
+        n_s: 5,
+        f: Box::new(|i, s| {
+            // AIG inputs: d, acc_we, cy_d, cy_we, rst.
+            let io = hw_proof::NativeIo {
+                inputs: vec![
+                    i & 15,
+                    (i >> 4) & 1,
+                    (i >> 5) & 1,
+                    (i >> 6) & 1,
+                    0,
+                    (i >> 7) & 1,
+                ],
+                state: s,
+            };
+            let o = ingot4_proofs::acc_spec::acc_native(&io);
+            (o.outputs[0] | (o.outputs[1] << 4), o.next)
+        }),
+    }
+}

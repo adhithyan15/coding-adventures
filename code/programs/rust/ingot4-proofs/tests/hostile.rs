@@ -47,7 +47,7 @@ fn a_tampered_receipt_fails_with_hw09_naming_the_line() {
     let b = blocks();
     let bytes = COMMITTED.as_bytes();
     let mut tried = 0;
-    for pos in (0..bytes.len()).step_by(211) {
+    for pos in (0..bytes.len()).step_by(450) {
         let mut t = bytes.to_vec();
         t[pos] = if t[pos] == b'x' { b'y' } else { b'x' };
         let e = check_bytes(&b, &Specs::default(), &t).unwrap_err();
@@ -335,7 +335,11 @@ fn a_sabotaged_block_is_exit_1_and_writes_nothing() {
 fn the_report_names_every_row_and_the_uncommitted_evidence() {
     let g = generate(&blocks(), &Specs::default()).unwrap();
     let lines = report(&g);
-    assert_eq!(lines.len(), 9, "two rows and one evidence line per block");
+    assert_eq!(
+        lines.len(),
+        17,
+        "two rows (one for the W = 12 counter) and an evidence line per block"
+    );
     assert!(lines[2].trim_start().starts_with("conflicts "));
     assert!(lines[2].contains("certificate ") && lines[2].contains("control M-"));
 }

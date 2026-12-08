@@ -107,7 +107,11 @@ fn the_committed_receipt_is_current() {
 #[test]
 fn every_block_has_a_checked_miter_row_and_a_full_exhaustive_row() {
     let g = generate(&blocks(), &Specs::default()).expect("every gate passes");
-    assert_eq!(g.reports.len(), 3);
+    assert_eq!(
+        g.reports.len(),
+        6,
+        "three combinational and three sequential claims"
+    );
     let want = [(ALU_ID, 8192), (DECODER_ID, 512), (JCN_ID, 128)];
     for (report, (id, cases)) in g.reports.iter().zip(want) {
         assert_eq!(report.rows.len(), 2, "{id}");
