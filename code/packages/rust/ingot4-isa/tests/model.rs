@@ -300,7 +300,7 @@ fn packing_round_trips_and_masks_to_the_architectural_width() {
     s.pc = 0x1234;
     s.stack = [0x1FF, 2, 3];
     s.stack_ptr = 0xFF;
-    let back = unpack_states(&pack_states(&isa, &[s, st()]).unwrap(), 2);
+    let back = unpack_states(&pack_states(&isa, &[s, st()]).unwrap(), 2).unwrap();
     assert_eq!(back[0].acc, 0xF);
     assert_eq!(back[0].regs[2], 0xA);
     assert_eq!(back[0].pc, 0x34);
@@ -309,9 +309,9 @@ fn packing_round_trips_and_masks_to_the_architectural_width() {
     assert_eq!(back[1], st());
     assert_eq!(reset_state(), ArchState::default());
     // lanes_of / values_of
-    let l = lanes_of(3, &[5, 2, 7]);
+    let l = lanes_of(3, &[5, 2, 7]).unwrap();
     assert_eq!(l, vec![0b101, 0b110, 0b101]);
-    assert_eq!(values_of(&l, 3), vec![5, 2, 7]);
+    assert_eq!(values_of(&l, 3).unwrap(), vec![5, 2, 7]);
 }
 
 #[test]
@@ -435,14 +435,14 @@ fn errors_say_what_is_wrong() {
 }
 
 #[test]
-fn output_layout_is_the_state_then_consumed() {
-    assert_eq!(output_widths(12).len(), FIELD_COUNT + 1);
+fn output_layout_is_the_state_then_consumed_clocks_done() {
+    assert_eq!(output_widths(12).len(), FIELD_COUNT + 3);
     assert_eq!(
         output_widths(12).iter().sum::<usize>(),
-        12 + 4 + 1 + 64 + 36 + 2 + 1 + 2
+        12 + 4 + 1 + 64 + 36 + 2 + 1 + 2 + 2 + 1
     );
-    assert_eq!(output_names().last(), Some(&"consumed"));
-    assert_eq!(output_names().len(), FIELD_COUNT + 1);
+    assert_eq!(output_names().last(), Some(&"done_1"));
+    assert_eq!(output_names().len(), FIELD_COUNT + 3);
 }
 
 #[test]
@@ -461,4 +461,103 @@ fn the_defect_list_is_well_formed() {
             assert!(step_scalar(&isa, &c, Some(d)).is_ok());
         }
     }
+}
+
+// ---- clocks, done_1 and the fetch addresses (VER18 sections 5.6 and 12.4) -----------------
+
+#[test]
+fn clocks_are_max_of_consumed_and_one_and_done_1_says_one_clock() {
+    use ingot4_isa::concrete::step_one;
+    let isa = Isa::new(12).unwrap();
+    let mut rng = Rng(0xC10C);
+    for b0 in 0..=255u8 {
+        for halted in [false, true] {
+            let mut c = random_case(&mut rng, 12, b0, 0x5A);
+            c.state.halted = halted;
+            let o = step_one(&isa, &c, None).unwrap();
+            assert_eq!(
+                o.clocks,
+                o.consumed.max(1),
+                "byte {b0:#04x} halted {halted}"
+            );
+            assert_eq!(o.consumed == 0, halted);
+            // done_1 is a function of the same two bits.
+            let mut d = hw_proof::Concrete::new();
+            let batch = pack_cases(&isa, &[c]).unwrap();
+            let r = isa
+                .step(
+                    &mut d,
+                    &batch.state,
+                    &batch.byte0,
+                    &batch.byte1,
+                    &batch.test,
+                )
+                .unwrap();
+            assert_eq!(values_of(&r.done_1, 1).unwrap()[0] == 1, o.clocks != 2);
+        }
+    }
+}
+
+#[test]
+fn fetch_addresses_are_pc_then_pc_plus_one_and_pc_when_halted() {
+    use ingot4_isa::concrete::fetch_addresses_scalar;
+    for w in 8..=12usize {
+        let isa = Isa::new(w).unwrap();
+        let top = ((1u32 << w) - 1) as u16;
+        for pc in [0u16, 1, 0x7F, 0xFF & top, top - 1, top] {
+            let mut s = ArchState {
+                pc,
+                ..ArchState::default()
+            };
+            assert_eq!(
+                fetch_addresses_scalar(&isa, &s).unwrap(),
+                (pc, pc.wrapping_add(1) & top),
+                "W={w} pc={pc:#x}"
+            );
+            s.halted = true;
+            assert_eq!(fetch_addresses_scalar(&isa, &s).unwrap(), (pc, pc));
+        }
+    }
+}
+
+// ---- hostile packing: the crate promises never to panic on caller input (L1) --------------
+
+#[test]
+fn lane_packing_refuses_what_would_shift_out_of_range() {
+    use ingot4_isa::IsaError;
+    let sixty_five = vec![1u64; 65];
+    assert_eq!(
+        lanes_of(4, &sixty_five).err(),
+        Some(IsaError::TooManyLanes { got: 65 })
+    );
+    assert!(matches!(
+        lanes_of(65, &[1]),
+        Err(IsaError::Shape {
+            what: "lane width",
+            ..
+        })
+    ));
+    assert!(lanes_of(64, &[u64::MAX; 64]).is_ok());
+    let wide: hw_proof::Lanes = vec![0; 65];
+    assert!(matches!(
+        values_of(&wide, 1),
+        Err(IsaError::Shape {
+            what: "lane width",
+            ..
+        })
+    ));
+    assert_eq!(
+        values_of(&vec![0; 4], 65).err(),
+        Some(IsaError::TooManyLanes { got: 65 })
+    );
+    let isa = Isa::new(8).unwrap();
+    let packed = pack_states(&isa, &[st()]).unwrap();
+    assert_eq!(
+        unpack_states(&packed, 65).err(),
+        Some(IsaError::TooManyLanes { got: 65 })
+    );
+    // Exactly 64 is fine, and a full 64-bit width round-trips.
+    assert_eq!(unpack_states(&packed, 64).unwrap().len(), 64);
+    let l = lanes_of(64, &[u64::MAX, 0, 1 << 63]).unwrap();
+    assert_eq!(values_of(&l, 3).unwrap(), vec![u64::MAX, 0, 1 << 63]);
 }

@@ -2,7 +2,8 @@
 //!
 //! A lock-step harness that cannot see a wrong rule is not evidence of anything. So the model
 //! can be run with **one rule broken**, chosen from this list, and the harness must notice
-//! (`cpu_lockstep::mutation_sweep`; the sweep is in `tests/mutation.rs`). Each defect is the
+//! (`cpu_lockstep::mutation_sweep`; the sweep is `every_broken_rule_is_killed_by_the_lockstep` in
+//! `tests/lockstep.rs`). Each defect is the
 //! kind of slip a person makes reading the 4004 manual: a carry-in dropped, a nibble swapped,
 //! a page computed from the wrong address.
 //!
@@ -45,11 +46,39 @@ pub enum Defect {
     HltFreezesPc,
     /// `FIM` writes the two nibbles to the registers the wrong way round.
     FimSwapsNibbles,
+    /// `LD Rn` reads `R[n + 1]`.
+    LdReadsRnPlus1,
+    /// `LDM` loads the high nibble of the byte (always 0xD) instead of the immediate.
+    LdmHighNibble,
+    /// `CLB` clears `acc` but leaves `cy` alone.
+    ClbKeepsCarry,
+    /// `CLC` does nothing.
+    ClcNoop,
+    /// `CMA` does nothing.
+    CmaNoop,
+    /// `RAR` shifts a 0 in at the top instead of the carry.
+    RarIgnoresCarry,
+    /// `TCC` loads `acc` from `cy` but does not clear `cy`.
+    TccKeepsCarry,
+    /// `JMS` at the top slot lets the stack pointer run on to 3 instead of wrapping to 0.
+    PushNoWrap,
+    /// `BBL` returns to the slot the next `JMS` would write, not to the top of the stack.
+    BblPopsNextWriteSlot,
+    /// Every undefined first byte of row 7 (`0x70..0x7F`) is a two-byte instruction instead of a
+    /// one-byte `NOP`. The oracles cannot see this: only the netlist check can (PF46 4.3).
+    UndefinedIsTwoBytes,
+    /// `CMA` still acts while the machine is halted. Only the netlist check can see this: the
+    /// oracles never present a halted state to the model.
+    HaltedNotGated,
+    /// The undefined byte `0xFB` acts as `TCS`. Netlist-only, like the two above.
+    FbActsAsTcs,
+    /// The undefined row `0xE0..0xEF` acts as `LDM`. Netlist-only.
+    ERowActsAsLdm,
 }
 
 impl Defect {
     /// Every defect, in a fixed order (the index is the mutant number of `IsaOracle`).
-    pub const ALL: [Defect; 16] = [
+    pub const ALL: [Defect; 29] = [
         Defect::AddIgnoresCarry,
         Defect::SubIgnoresBorrow,
         Defect::SubCarryInverted,
@@ -66,7 +95,33 @@ impl Defect {
         Defect::BblKeepsAcc,
         Defect::HltFreezesPc,
         Defect::FimSwapsNibbles,
+        Defect::LdReadsRnPlus1,
+        Defect::LdmHighNibble,
+        Defect::ClbKeepsCarry,
+        Defect::ClcNoop,
+        Defect::CmaNoop,
+        Defect::RarIgnoresCarry,
+        Defect::TccKeepsCarry,
+        Defect::PushNoWrap,
+        Defect::BblPopsNextWriteSlot,
+        Defect::UndefinedIsTwoBytes,
+        Defect::HaltedNotGated,
+        Defect::FbActsAsTcs,
+        Defect::ERowActsAsLdm,
     ];
+
+    /// Can the two 4004 oracles tell this defect from the healthy model? `false` for the
+    /// defects that live where only PF46 and the netlist define behaviour (undefined bytes and
+    /// the halted machine): those are killed by `tests/netlist.rs`, not by the lock-step.
+    pub fn visible_to_the_oracles(self) -> bool {
+        !matches!(
+            self,
+            Defect::UndefinedIsTwoBytes
+                | Defect::HaltedNotGated
+                | Defect::FbActsAsTcs
+                | Defect::ERowActsAsLdm
+        )
+    }
 
     /// A short human-readable label.
     pub fn label(self) -> &'static str {
@@ -87,6 +142,19 @@ impl Defect {
             Defect::BblKeepsAcc => "BBL keeps acc",
             Defect::HltFreezesPc => "HLT freezes pc",
             Defect::FimSwapsNibbles => "FIM swaps nibbles",
+            Defect::LdReadsRnPlus1 => "LD reads R[n+1]",
+            Defect::LdmHighNibble => "LDM loads the high nibble",
+            Defect::ClbKeepsCarry => "CLB keeps carry",
+            Defect::ClcNoop => "CLC is a no-op",
+            Defect::CmaNoop => "CMA is a no-op",
+            Defect::RarIgnoresCarry => "RAR without carry-in",
+            Defect::TccKeepsCarry => "TCC keeps carry",
+            Defect::PushNoWrap => "JMS does not wrap the stack pointer",
+            Defect::BblPopsNextWriteSlot => "BBL pops the next-write slot",
+            Defect::UndefinedIsTwoBytes => "undefined 0x7_ bytes are two bytes",
+            Defect::HaltedNotGated => "CMA not gated by halted",
+            Defect::FbActsAsTcs => "0xFB acts as TCS",
+            Defect::ERowActsAsLdm => "0xE_ acts as LDM",
         }
     }
 }

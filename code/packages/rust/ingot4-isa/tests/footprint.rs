@@ -97,8 +97,8 @@ macro_rules! footprint_sim {
     ($($name:ident: $class:literal),* $(,)?) => {$(
         #[test]
         fn $name() {
-            let n12 = run_footprint($class, 12, true, false, 0x1000 + line!() as u64, (0, 1));
-            let n8 = run_footprint($class, 8, true, false, 0x2000 + line!() as u64, (0, 1));
+            let n12 = run_footprint($class, 12, true, false, 0x1000 + class_seed($class), (0, 1));
+            let n8 = run_footprint($class, 8, true, false, 0x2000 + class_seed($class), (0, 1));
             assert!(n12 > 0 && n8 > 0);
         }
     )*};
@@ -121,7 +121,7 @@ macro_rules! footprint_gate {
         fn $name() {
             let part = footprint_gate!(@part $($part)?);
             // The seed depends on the class only, so the parts of one class are slices of one list.
-            let seed = 0x3000 + $class.len() as u64 * 977 + $class.as_bytes()[0] as u64;
+            let seed = 0x3000 + class_seed($class);
             assert!(run_footprint($class, 12, false, true, seed, part) > 0);
         }
     )*};
@@ -201,10 +201,15 @@ fn every_broken_rule_disagrees_with_the_simulator_on_some_footprint_case() {
     for (class, _) in classes() {
         cases.extend(footprint_cases(class, 12, true, &mut rng));
     }
+    // The defects that live in undefined bytes and the halted machine are invisible to the
+    // oracles by construction; `tests/netlist.rs` kills those.
     // The page-edge cases of JCN, where `JcnPageOfCurrent` differs, are in the footprint list
     // (EDGE_PCS); the jump-nibble cases of JUN/JMS expose `JumpDropsHighNibble`.
     let oracle: Vec<Option<ArchState>> = cases.iter().map(|c| sim.step(c)).collect();
-    for defect in Defect::ALL {
+    for defect in Defect::ALL
+        .into_iter()
+        .filter(|d| d.visible_to_the_oracles())
+    {
         let broken = step_cases(&isa, &cases, Some(defect)).unwrap();
         let wrong = broken
             .iter()

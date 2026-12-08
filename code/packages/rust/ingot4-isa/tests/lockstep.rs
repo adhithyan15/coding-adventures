@@ -277,8 +277,11 @@ fn probe_program() -> Vec<u8> {
     body.extend([0xF5, 0xF5, 0xF6, 0xF6]); // RAL RAL RAR RAR
     body.extend([0xF7, 0xF9, 0xF4, 0xF0]); // TCC TCS CMA CLB
     body.extend([0xD5, 0xB4, 0xB4]); // LDM 5; XCH R4; XCH R4
-                                     // JCN with each condition, for acc zero and nonzero, cy clear and set. Each jump skips one
-                                     // `LDM`, so the taken and not-taken outcomes leave different accumulators.
+                                     // Carry observed through TCC (acc <- cy): CMC CLB TCC (CLB must clear cy), CMC CLC TCC
+                                     // (CLC must), CMC TCC TCC (TCC must clear cy: the second reads 0).
+    body.extend([0xF3, 0xF0, 0xF7, 0xF3, 0xF1, 0xF7, 0xF3, 0xF7, 0xF7]);
+    // JCN with each condition, for acc zero and nonzero, cy clear and set. Each jump skips one
+    // `LDM`, so the taken and not-taken outcomes leave different accumulators.
     for (acc, cy) in [(5u8, false), (5, true), (0, false), (0, true)] {
         body.extend([0xD0 | acc, 0xF1]); // LDM acc; CLC
         if cy {
@@ -325,6 +328,9 @@ fn every_broken_rule_is_killed_by_the_lockstep() {
         }
     }
     for (i, k) in killed.iter().enumerate() {
+        if !Defect::ALL[i].visible_to_the_oracles() {
+            continue; // killed by tests/netlist.rs
+        }
         assert!(
             k,
             "the lock-step did not notice: {}",
@@ -347,9 +353,10 @@ fn the_sweep_refuses_a_healthy_model_that_already_disagrees() {
 fn mutation_interface_edges() {
     use cpu_lockstep::GateMutable;
     let mut m = IsaOracle::new(8).unwrap();
-    assert_eq!(m.mutation_count(), 16);
-    assert!(m.mutation_label(16).is_none());
-    assert!(m.set_mutation(Some(16)).is_err());
+    let n = Defect::ALL.len();
+    assert_eq!(m.mutation_count(), n);
+    assert!(m.mutation_label(n).is_none());
+    assert!(m.set_mutation(Some(n)).is_err());
     assert_eq!(m.active_mutation(), None);
     m.set_mutation(Some(3)).unwrap();
     m.reset();

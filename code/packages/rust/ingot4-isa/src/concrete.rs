@@ -40,32 +40,57 @@ pub struct Case {
 }
 
 /// Pack scalar values (low `width` bits each) into one bit-sliced vector, lane `i` = `values[i]`.
-pub fn lanes_of(width: usize, values: &[u64]) -> Lanes {
-    (0..width)
+///
+/// Refused, not panicked on: more than [`LANES`] values or a `width` over 64 (a shift by 64 or
+/// more would panic in a debug build and give a wrong answer in a release build).
+pub fn lanes_of(width: usize, values: &[u64]) -> Result<Lanes, IsaError> {
+    if values.len() > LANES {
+        return Err(IsaError::TooManyLanes { got: values.len() });
+    }
+    if width > 64 {
+        return Err(IsaError::Shape {
+            what: "lane width",
+            expected: 64,
+            got: width,
+        });
+    }
+    Ok((0..width)
         .map(|j| {
             values
                 .iter()
                 .enumerate()
                 .fold(0u64, |word, (lane, v)| word | (((v >> j) & 1) << lane))
         })
-        .collect()
+        .collect())
 }
 
-/// The value in each of the first `n` lanes.
-pub fn values_of(lanes: &Lanes, n: usize) -> Vec<u64> {
-    (0..n)
+/// The value in each of the first `n` lanes. `n` over [`LANES`] and a vector wider than 64 bits
+/// are refused (the same shifts as [`lanes_of`]).
+pub fn values_of(lanes: &Lanes, n: usize) -> Result<Vec<u64>, IsaError> {
+    if n > LANES {
+        return Err(IsaError::TooManyLanes { got: n });
+    }
+    if lanes.len() > 64 {
+        return Err(IsaError::Shape {
+            what: "lane width",
+            expected: 64,
+            got: lanes.len(),
+        });
+    }
+    Ok((0..n)
         .map(|lane| {
             lanes
                 .iter()
                 .enumerate()
                 .fold(0u64, |v, (j, word)| v | (((word >> lane) & 1) << j))
         })
-        .collect()
+        .collect())
 }
 
 /// A mask of the low `width` bits.
 fn mask(width: usize) -> u64 {
-    (1u64 << width) - 1
+    // Only called with 1..=12 (a state field), so the shift is in range.
+    (1u64 << (width & 63)) - 1
 }
 
 /// Pack up to 64 scalar states into one bit-sliced [`State`] (unused lanes are 0).
@@ -79,28 +104,39 @@ pub fn pack_states(isa: &Isa, states: &[ArchState]) -> Result<State<Lanes>, IsaE
         lanes_of(width, &v)
     };
     Ok(State {
-        pc: col(w, &|s| u64::from(s.pc)),
-        acc: col(4, &|s| u64::from(s.acc)),
-        cy: col(1, &|s| u64::from(s.carry)),
+        pc: col(w, &|s| u64::from(s.pc))?,
+        acc: col(4, &|s| u64::from(s.acc))?,
+        cy: col(1, &|s| u64::from(s.carry))?,
         regs: (0..REGISTERS)
             .map(|i| col(4, &|s| u64::from(s.regs[i])))
-            .collect(),
-        stack: (0..3).map(|i| col(w, &|s| u64::from(s.stack[i]))).collect(),
-        sp: col(2, &|s| u64::from(s.stack_ptr)),
-        halted: col(1, &|s| u64::from(s.halted)),
+            .collect::<Result<_, _>>()?,
+        stack: (0..3)
+            .map(|i| col(w, &|s| u64::from(s.stack[i])))
+            .collect::<Result<_, _>>()?,
+        sp: col(2, &|s| u64::from(s.stack_ptr))?,
+        halted: col(1, &|s| u64::from(s.halted))?,
     })
 }
 
-/// The first `n` lanes of a bit-sliced [`State`] as scalar states.
-pub fn unpack_states(state: &State<Lanes>, n: usize) -> Vec<ArchState> {
-    let pc = values_of(&state.pc, n);
-    let acc = values_of(&state.acc, n);
-    let cy = values_of(&state.cy, n);
-    let regs: Vec<Vec<u64>> = state.regs.iter().map(|r| values_of(r, n)).collect();
-    let stack: Vec<Vec<u64>> = state.stack.iter().map(|r| values_of(r, n)).collect();
-    let sp = values_of(&state.sp, n);
-    let halted = values_of(&state.halted, n);
-    (0..n)
+/// The first `n` lanes of a bit-sliced [`State`] as scalar states. `n` over [`LANES`] is
+/// refused.
+pub fn unpack_states(state: &State<Lanes>, n: usize) -> Result<Vec<ArchState>, IsaError> {
+    let pc = values_of(&state.pc, n)?;
+    let acc = values_of(&state.acc, n)?;
+    let cy = values_of(&state.cy, n)?;
+    let regs = state
+        .regs
+        .iter()
+        .map(|r| values_of(r, n))
+        .collect::<Result<Vec<_>, _>>()?;
+    let stack = state
+        .stack
+        .iter()
+        .map(|r| values_of(r, n))
+        .collect::<Result<Vec<_>, _>>()?;
+    let sp = values_of(&state.sp, n)?;
+    let halted = values_of(&state.halted, n)?;
+    Ok((0..n)
         .map(|l| {
             let mut r = [0u8; REGISTERS];
             for (slot, col) in r.iter_mut().zip(&regs) {
@@ -120,7 +156,7 @@ pub fn unpack_states(state: &State<Lanes>, n: usize) -> Vec<ArchState> {
                 halted: halted[l] == 1,
             }
         })
-        .collect()
+        .collect())
 }
 
 /// The inputs of one batch, bit-sliced: the state, `byte0`, `byte1`, `test`.
@@ -145,19 +181,26 @@ pub fn pack_cases(isa: &Isa, cases: &[Case]) -> Result<Batch, IsaError> {
     let t: Vec<u64> = cases.iter().map(|c| u64::from(c.test)).collect();
     Ok(Batch {
         state: pack_states(isa, &states)?,
-        byte0: lanes_of(8, &b0),
-        byte1: lanes_of(8, &b1),
-        test: lanes_of(1, &t),
+        byte0: lanes_of(8, &b0)?,
+        byte1: lanes_of(8, &b1)?,
+        test: lanes_of(1, &t)?,
         n: cases.len(),
     })
 }
 
-/// One bit-sliced evaluation of a batch: the next states and the bytes consumed per lane.
-fn run_batch(
-    isa: &Isa,
-    batch: &Batch,
-    defect: Option<Defect>,
-) -> Result<(Vec<ArchState>, Vec<u64>), IsaError> {
+/// What one case did: the next state, the ROM bytes it used and the clocks it took.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Outcome {
+    /// The state after the instruction.
+    pub next: ArchState,
+    /// ROM bytes consumed: 0 (halted), 1 or 2.
+    pub consumed: u8,
+    /// Clocks taken: `max(consumed, 1)`.
+    pub clocks: u8,
+}
+
+/// One bit-sliced evaluation of a batch.
+fn run_batch(isa: &Isa, batch: &Batch, defect: Option<Defect>) -> Result<Vec<Outcome>, IsaError> {
     let mut d = Concrete::new();
     let r = isa.step_with(
         &mut d,
@@ -167,25 +210,43 @@ fn run_batch(
         &batch.test,
         defect,
     )?;
-    Ok((
-        unpack_states(&r.next, batch.n),
-        values_of(&r.consumed, batch.n),
-    ))
+    let next = unpack_states(&r.next, batch.n)?;
+    let consumed = values_of(&r.consumed, batch.n)?;
+    let clocks = values_of(&r.clocks, batch.n)?;
+    Ok(next
+        .into_iter()
+        .zip(consumed.into_iter().zip(clocks))
+        .map(|(next, (consumed, clocks))| Outcome {
+            next,
+            consumed: consumed as u8,
+            clocks: clocks as u8,
+        })
+        .collect())
 }
 
-/// Run [`Isa::step_with`] on any number of cases, 64 per evaluation; the result for each case
-/// is the next state and the number of bytes consumed.
+/// Run [`Isa::step_with`] on any number of cases, 64 per evaluation.
+pub fn step_outcomes(
+    isa: &Isa,
+    cases: &[Case],
+    defect: Option<Defect>,
+) -> Result<Vec<Outcome>, IsaError> {
+    let mut out = Vec::with_capacity(cases.len());
+    for chunk in cases.chunks(LANES) {
+        out.extend(run_batch(isa, &pack_cases(isa, chunk)?, defect)?);
+    }
+    Ok(out)
+}
+
+/// [`step_outcomes`] reduced to the next state and the number of bytes consumed.
 pub fn step_cases(
     isa: &Isa,
     cases: &[Case],
     defect: Option<Defect>,
 ) -> Result<Vec<(ArchState, u8)>, IsaError> {
-    let mut out = Vec::with_capacity(cases.len());
-    for chunk in cases.chunks(LANES) {
-        let (next, used) = run_batch(isa, &pack_cases(isa, chunk)?, defect)?;
-        out.extend(next.into_iter().zip(used.into_iter().map(|u| u as u8)));
-    }
-    Ok(out)
+    Ok(step_outcomes(isa, cases, defect)?
+        .into_iter()
+        .map(|o| (o.next, o.consumed))
+        .collect())
 }
 
 /// One case, one answer.
@@ -194,9 +255,25 @@ pub fn step_scalar(
     case: &Case,
     defect: Option<Defect>,
 ) -> Result<(ArchState, u8), IsaError> {
+    let o = step_one(isa, case, defect)?;
+    Ok((o.next, o.consumed))
+}
+
+/// One case, the full [`Outcome`] (with the clock count).
+pub fn step_one(isa: &Isa, case: &Case, defect: Option<Defect>) -> Result<Outcome, IsaError> {
     let batch = pack_cases(isa, std::slice::from_ref(case))?;
-    let (next, used) = run_batch(isa, &batch, defect)?;
-    Ok((next[0], used[0] as u8))
+    run_batch(isa, &batch, defect)?
+        .into_iter()
+        .next()
+        .ok_or(IsaError::TooManyLanes { got: 0 })
+}
+
+/// The two fetch addresses ([`Isa::fetch_addresses`]) of one scalar state: clock 1 and clock 2.
+pub fn fetch_addresses_scalar(isa: &Isa, state: &ArchState) -> Result<(u16, u16), IsaError> {
+    let packed = pack_states(isa, std::slice::from_ref(state))?;
+    let mut d = Concrete::new();
+    let (a1, a2) = isa.fetch_addresses(&mut d, &packed)?;
+    Ok((values_of(&a1, 1)?[0] as u16, values_of(&a2, 1)?[0] as u16))
 }
 
 /// The all-zero reset state as a scalar (PF46 section 5).

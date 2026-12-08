@@ -4,6 +4,7 @@
 
 use cpu_lockstep::ArchState;
 use ingot4_isa::concrete::Case;
+use ingot4_isa::opcodes::length;
 use intel4004_gatelevel::{GateState, Intel4004GateLevel};
 use intel4004_simulator::Intel4004Simulator;
 
@@ -25,6 +26,14 @@ impl Rng {
     pub fn bit(&mut self) -> bool {
         self.next() & 1 == 1
     }
+}
+
+/// A seed that depends on a class name only (FNV-1a), so seeds never collide across classes and
+/// never depend on where in a file a test sits.
+pub fn class_seed(class: &str) -> u64 {
+    class.bytes().fold(0xCBF2_9CE4_8422_2325u64, |h, b| {
+        (h ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01B3)
+    }) & 0xFFFF_FFFF
 }
 
 /// A random reachable state at PC width `w`: `sp` in 0..=2, never halted.
@@ -53,7 +62,8 @@ pub fn random_state(rng: &mut Rng, w: usize) -> ArchState {
 pub fn random_case(rng: &mut Rng, w: usize, byte0: u8, byte1: u8) -> Case {
     let mut state = random_state(rng, w);
     // Keep pc+1 inside the oracles' 4 KiB ROM, so a second byte can always be fetched.
-    if usize::from(state.pc) + 1 >= 4096 {
+    // One-byte instructions are left where they are, even at 0xFFF.
+    if length(byte0) == 2 && usize::from(state.pc) + 1 >= 4096 {
         state.pc -= 2;
     }
     Case {
@@ -191,7 +201,9 @@ pub fn classes() -> Vec<(&'static str, Vec<u8>)> {
 }
 
 /// Pcs that sit on a page or address-space boundary: where `pc+2` carries into the page.
-pub const EDGE_PCS: [u16; 8] = [0x000, 0x001, 0x0FD, 0x0FE, 0x0FF, 0x100, 0x1FE, 0xFFD];
+pub const EDGE_PCS: [u16; 9] = [
+    0x000, 0x001, 0x0FD, 0x0FE, 0x0FF, 0x100, 0x1FE, 0xFFD, 0xFFE,
+];
 
 /// Cases that enumerate **every value of what the instruction reads** (its footprint), with the
 /// rest of the state drawn from `rng`. `full_r`: enumerate every register index `r` as well
@@ -205,11 +217,14 @@ pub fn footprint_cases(class: &str, w: usize, full_r: bool, rng: &mut Rng) -> Ve
         mutate(&mut c);
         out.push(c);
     };
+    // With `full_r` every register index is enumerated. Otherwise one `r` per case, chosen so
+    // that it is never the *value* being loaded (`n = v` for LD, so `7n + 3` is odd-offset and
+    // never equal to it) and mixes in the accumulator for XCH (`n = 16 acc + v`).
     let rs = |n: usize| -> Vec<u8> {
         if full_r {
             (0..16).collect()
         } else {
-            vec![(n % 16) as u8]
+            vec![((7 * n + n / 16 + 3) % 16) as u8]
         }
     };
     let mut n = 0usize;
@@ -314,7 +329,7 @@ pub fn footprint_cases(class: &str, w: usize, full_r: bool, rng: &mut Rng) -> Ve
                     for cy in [false, true] {
                         for k in 0..4usize {
                             let pc = if k == 0 {
-                                Some(EDGE_PCS[n % EDGE_PCS.len()] & ((1 << w) - 1))
+                                Some(EDGE_PCS[(n / 4) % EDGE_PCS.len()] & ((1 << w) - 1))
                             } else {
                                 None
                             };
@@ -377,9 +392,23 @@ pub fn random_cases(class: &str, w: usize, n: usize, rng: &mut Rng) -> Vec<Case>
             let mut c = random_case(rng, w, b0, b1);
             // One time in eight, sit on an edge of the address space.
             if rng.below(8) == 0 {
-                c.state.pc = EDGE_PCS[rng.below(8) as usize] & ((1 << w) - 1);
+                c.state.pc = EDGE_PCS[rng.below(EDGE_PCS.len() as u64) as usize] & ((1 << w) - 1);
             }
             c
         })
         .collect()
+}
+
+/// The architectural state of the Ingot-4 netlist, read from its flip-flops.
+pub fn arch(cpu: &ingot4_netlist::TopCpu) -> ArchState {
+    let s = cpu.state();
+    ArchState {
+        acc: s.acc,
+        carry: s.carry,
+        regs: s.regs,
+        pc: s.pc,
+        stack: s.oracle_stack(),
+        stack_ptr: s.stack_ptr,
+        halted: s.halted,
+    }
 }

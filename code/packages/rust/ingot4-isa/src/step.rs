@@ -55,6 +55,12 @@ pub struct Step<V> {
     /// This is the clock count of the netlist (PF46 section 6.1: one clock per byte) and what
     /// the refinement's `done_k` is defined from (VER18 section 5.6).
     pub consumed: V,
+    /// How many clocks the netlist spends on it: `max(consumed, 1)`, two bits. A halted machine
+    /// consumes no ROM byte but still ticks one idle clock (VER18 section 12.4: `c = 1`).
+    pub clocks: V,
+    /// One bit: the instruction retires on clock 1 (`clocks != 2`), VER18 section 5.6's
+    /// `done_1`.
+    pub done_1: V,
 }
 
 /// The Ingot-4 ISA at one PC width.
@@ -82,7 +88,10 @@ impl Isa {
     /// One instruction. See the module documentation and `ISA-ingot4-step-model.md`.
     ///
     /// `byte0` is `ROM[pc]`, `byte1` is `ROM[pc + 1]` (used only by `JCN FIM JUN JMS`) and
-    /// `test` is the `TEST` pin (1 bit).
+    /// `test` is the `TEST` pin (1 bit), **as sampled at the clock that executes the
+    /// instruction**: the clock that fetches the last byte, which is clock 2 of a two-byte
+    /// instruction (the netlist reads `i_c.test` there). Only `JCN` reads it, and `JCN` is
+    /// two bytes, so the pin's value at clock 1 of a `JCN` is irrelevant.
     pub fn step<D: BvDomain>(
         &self,
         d: &mut D,
@@ -121,6 +130,33 @@ impl Isa {
         match d.fault() {
             Some(f) => Err(IsaError::Domain(f.clone())),
             None => Ok(out),
+        }
+    }
+
+    /// The ROM addresses the machine puts on its fetch port in the two clocks of the next
+    /// instruction (VER18 section 5.6: `obs_1 = PC`, `obs_2 = PC + 1`):
+    ///
+    /// ```text
+    ///   clock 1:  address = pc
+    ///   clock 2:  address = (pc + 1) mod 2^W       (only a two-byte instruction has one)
+    ///   halted:   the PC holds, so the address is pc on every clock
+    /// ```
+    ///
+    /// It depends on the state alone, not on the bytes fetched, which is why a bit-blasted
+    /// step needs no ROM to name them. Written over the domain like [`Isa::step`], so the
+    /// whole-CPU miter can XOR the netlist's `rom_addr` against it.
+    pub fn fetch_addresses<D: BvDomain>(
+        &self,
+        d: &mut D,
+        s: &State<D::V>,
+    ) -> Result<(D::V, D::V), IsaError> {
+        s.check(d, self.w)?;
+        let one = d.constant(self.w, 1);
+        let next = d.add(&s.pc, &one);
+        let second = d.mux(&s.halted, &s.pc, &next);
+        match d.fault() {
+            Some(f) => Err(IsaError::Domain(f.clone())),
+            None => Ok((s.pc.clone(), second)),
         }
     }
 }
@@ -228,7 +264,15 @@ fn build<D: BvDomain>(
     let ld = row(d, 0xA);
     let xch = row(d, 0xB);
     let bbl = row(d, 0xC);
-    let ldm = row(d, 0xD);
+    let ldm = {
+        let r = row(d, 0xD);
+        if has(Defect::ERowActsAsLdm) {
+            let e = row(d, 0xE);
+            d.or(&r, &e)
+        } else {
+            r
+        }
+    };
     let f_row = row(d, 0xF);
     let f = |d: &mut D, k: u128| {
         let l = is(d, &lo, k);
@@ -242,18 +286,39 @@ fn build<D: BvDomain>(
     let ral = f(d, 0x5);
     let rar = f(d, 0x6);
     let tcc = f(d, 0x7);
-    let tcs = f(d, 0x9);
+    let tcs = {
+        let t = f(d, 0x9);
+        if has(Defect::FbActsAsTcs) {
+            let fb = f(d, 0xB);
+            d.or(&t, &fb)
+        } else {
+            t
+        }
+    };
 
     // PF46 4.2 "Bytes": the two-byte instructions. byte1 is read only by these.
     let two = {
         let a = d.or(&jcn, &fim);
         let b = d.or(&jun, &jms);
-        d.or(&a, &b)
+        let t = d.or(&a, &b);
+        if has(Defect::UndefinedIsTwoBytes) {
+            let r7 = row(d, 0x7);
+            d.or(&t, &r7)
+        } else {
+            t
+        }
     };
 
     // --- values -----------------------------------------------------------------------
     let acc_zero = is(d, &s.acc, 0);
     let rn = read_reg(d, &s.regs, &lo); // Rn, the register named by the low nibble
+    let rn_for_ld = if has(Defect::LdReadsRnPlus1) {
+        let one4 = d.constant(4, 1);
+        let next = d.add(&lo, &one4);
+        read_reg(d, &s.regs, &next)
+    } else {
+        rn.clone()
+    };
     let zero1 = d.constant(1, 0);
     let one1 = d.constant(1, 1);
     let zero4 = d.constant(4, 0);
@@ -288,7 +353,11 @@ fn build<D: BvDomain>(
     let iac_cy = is(d, &s.acc, 15);
 
     // CMA: ~acc. RAL / RAR rotate {cy, acc} (PF46 4.3 A2).
-    let cma_acc = d.not(&s.acc);
+    let cma_acc = if has(Defect::CmaNoop) {
+        s.acc.clone()
+    } else {
+        d.not(&s.acc)
+    };
     let acc_lo3 = d.slice(&s.acc, 2, 0);
     let acc_hi3 = d.slice(&s.acc, 3, 1);
     let acc3 = d.bit(&s.acc, 3);
@@ -301,7 +370,12 @@ fn build<D: BvDomain>(
         &s.cy
     };
     let ral_acc = d.concat(&acc_lo3, ral_in);
-    let rar_acc = d.concat(&s.cy, &acc_hi3);
+    let rar_in = if has(Defect::RarIgnoresCarry) {
+        &zero1
+    } else {
+        &s.cy
+    };
+    let rar_acc = d.concat(rar_in, &acc_hi3);
 
     // TCC: acc <- cy.  TCS: acc <- 9 + cy (PF46 4.2 rows 17 and 8).
     let tcc_acc = d.concat(&zero3, &s.cy);
@@ -325,7 +399,11 @@ fn build<D: BvDomain>(
     let h_clb = g(d, &clb);
     let h_clc = g(d, &clc);
     let h_cmc = g(d, &cmc);
-    let h_cma = g(d, &cma);
+    let h_cma = if has(Defect::HaltedNotGated) {
+        cma.clone() // the broken rule: no `run` gate
+    } else {
+        g(d, &cma)
+    };
     let h_ral = g(d, &ral);
     let h_rar = g(d, &rar);
     let h_tcc = g(d, &tcc);
@@ -339,12 +417,17 @@ fn build<D: BvDomain>(
     } else {
         lo.clone()
     };
+    let ldm_acc = if has(Defect::LdmHighNibble) {
+        hi.clone()
+    } else {
+        lo.clone()
+    };
     let acc_next = chain(
         d,
         &s.acc,
         &[
-            (h_ldm.clone(), lo.clone()),
-            (h_ld.clone(), rn.clone()),
+            (h_ldm.clone(), ldm_acc),
+            (h_ld.clone(), rn_for_ld),
             (h_xch.clone(), rn.clone()),
             (h_add.clone(), add_sum),
             (h_sub.clone(), sub_diff),
@@ -370,22 +453,25 @@ fn build<D: BvDomain>(
     } else {
         not_cy
     };
-    let cy_next = chain(
-        d,
-        &s.cy,
-        &[
-            (h_add, add_cy),
-            (h_sub, sub_cy),
-            (h_iac, iac_cy_next),
-            (h_clb, zero1.clone()),
-            (h_clc, zero1.clone()),
-            (h_cmc, not_cy_cmc),
-            (h_ral, acc3),
-            (h_rar, acc0),
-            (h_tcc, zero1.clone()),
-            (h_tcs, zero1.clone()),
-        ],
-    );
+    let mut cy_cases = vec![
+        (h_add, add_cy),
+        (h_sub, sub_cy),
+        (h_iac, iac_cy_next),
+        (h_cmc, not_cy_cmc),
+        (h_ral, acc3),
+        (h_rar, acc0),
+        (h_tcs, zero1.clone()),
+    ];
+    if !has(Defect::ClbKeepsCarry) {
+        cy_cases.push((h_clb, zero1.clone()));
+    }
+    if !has(Defect::ClcNoop) {
+        cy_cases.push((h_clc, zero1.clone()));
+    }
+    if !has(Defect::TccKeepsCarry) {
+        cy_cases.push((h_tcc, zero1.clone()));
+    }
+    let cy_next = chain(d, &s.cy, &cy_cases);
 
     // --- the register file (PF46 4.2 rows 3 and 9) -------------------------------------------
     //   XCH Rn : Rn <- acc (the old acc; the new acc is Rn, above)
@@ -426,7 +512,11 @@ fn build<D: BvDomain>(
     let p2_is2 = is(d, &p2, 2);
     // top = stack[(p2 - 1) mod 3]
     let p2_m1 = d.sub(&p2, &one2);
-    let top_idx = d.mux(&p2_is0, &two2, &p2_m1);
+    let top_idx = if has(Defect::BblPopsNextWriteSlot) {
+        p2.clone()
+    } else {
+        d.mux(&p2_is0, &two2, &p2_m1)
+    };
     let top = {
         let t0 = d.bit(&top_idx, 0);
         let t1 = d.bit(&top_idx, 1);
@@ -434,7 +524,11 @@ fn build<D: BvDomain>(
         d.mux(&t1, &s.stack[2], &low)
     };
     let p2_p1 = d.add(&p2, &one2);
-    let sp_after_push = d.mux(&p2_is2, &zero2, &p2_p1);
+    let sp_after_push = if has(Defect::PushNoWrap) {
+        p2_p1
+    } else {
+        d.mux(&p2_is2, &zero2, &p2_p1)
+    };
     // pop: sp <- sp - 1, but 0 wraps to 2 (and 3 -> 2, which is 3 - 1)
     let sp_is0 = is(d, &s.sp, 0);
     let sp_m1 = d.sub(&s.sp, &one2);
@@ -533,6 +627,13 @@ fn build<D: BvDomain>(
     let len1 = d.constant(2, 1);
     let len = d.mux(&two, &len2, &len1);
     let consumed = d.mux(&s.halted, &zero2, &len);
+    // The netlist ticks one idle clock when halted (VER18 section 12.4: `c = 1`), so the clock
+    // count is `max(consumed, 1)`; `done_1` says the instruction retires on clock 1.
+    let clocks = d.mux(&s.halted, &len1, &len);
+    let done_1 = {
+        let is_two = is(d, &clocks, 2);
+        d.not(&is_two)
+    };
 
     Step {
         next: State {
@@ -545,6 +646,8 @@ fn build<D: BvDomain>(
             halted: halted_next,
         },
         consumed,
+        clocks,
+        done_1,
     }
 }
 
@@ -552,13 +655,13 @@ fn build<D: BvDomain>(
 /// callers that flatten an output (the bit-blaster does).
 pub fn output_widths(w: usize) -> Vec<usize> {
     let mut v = field_widths(w).to_vec();
-    v.push(2);
+    v.extend([2, 2, 1]);
     v
 }
 
 /// Names of the outputs, parallel to [`output_widths`].
 pub fn output_names() -> Vec<&'static str> {
     let mut v = FIELD_NAMES.to_vec();
-    v.push("consumed");
+    v.extend(["consumed", "clocks", "done_1"]);
     v
 }
