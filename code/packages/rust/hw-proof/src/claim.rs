@@ -11,6 +11,12 @@
 //!       .with_env(env_id, &pred)               a predicate over INPUT bits only  (5.4, HW10)
 //!       .with_inv(inv_id, reset_id, &pred)     a predicate over STATE bits only; cites its reset
 //!       .with_native(f)                        a native-integer second form (7.5)
+//!       .with_rst(&pred)                       Rst, so that a citation can be compared (8.8)
+//!
+//!   Claim::reset(id, source, &rst, &init)      VER18 5.3  first form: Env(i), Rst(i) => d(s,i) = init
+//!   Claim::invariant(id, source, &rst)         VER18 5.5  base_j: Rst => P_j(d);  step_j: P(s) => P_j(d)
+//!       .with_conjunct(name, &p) | .with_predicate(&p)     the conjunct set P (named, or one unnamed)
+//!   Claim::bmc(id, source, &rst, n)            VER18 5.5  P holds on the first n states after reset
 //! ```
 //!
 //! ## What the specification sees

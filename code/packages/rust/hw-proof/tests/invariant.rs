@@ -339,3 +339,66 @@ fn a_bmc_under_an_environment_constrains_every_clock() {
         .with_env("gate/t/env-in-low", &env);
     assert!(prove(&held, &latch(), &Limits::default()).is_ok());
 }
+
+/// A chain of `n` reset flops with `d_k = q_k | q_{k-1}` (and `d_0 = q_0`): from reset it stays
+/// all-zero. `!q_k` for every `k` is 1-inductive **only as a set** (`step_k` needs `!q_{k-1}`).
+fn chain(n: usize) -> hnl_flat::FlatNetlist {
+    let mut b = hnl_builder::NetlistBuilder::new("chain");
+    let clk = b.input_bit("clk");
+    let rst = b.input_bit("rst");
+    let q: Vec<_> = (0..n).map(|k| b.wire(&format!("q{k}"))).collect();
+    for k in 0..n {
+        let d = if k == 0 { q[0] } else { b.or(q[k], q[k - 1]) };
+        b.dff_r_into(d, clk, rst, q[k]);
+    }
+    b.output_bus("q", &q);
+    flat(b.finish().expect("chain builds"))
+}
+
+#[test]
+fn a_conjunct_set_is_inductive_only_as_a_set() {
+    let net = chain(4);
+    let lows: Vec<StateLow> = (0..4).map(StateLow).collect();
+    let mut set = Claim::invariant("gate/t/chain", "s", &RstInput);
+    for (k, p) in lows.iter().enumerate() {
+        set = set.with_conjunct(&format!("q{k}"), p);
+    }
+    prove(&set, &net, &Limits::default()).expect("the whole set is inductive");
+    // Alone, `!q3` is not: its step needs `!q2` as a premise.
+    let alone = Claim::invariant("gate/t/chain", "s", &RstInput).with_predicate(&lows[3]);
+    let e = prove(&alone, &net, &Limits::default()).unwrap_err();
+    assert!(matches!(e, Failure::Counterexample(_)), "{e}");
+}
+
+/// The realistic-size run of the README's worst-case table: 32 flops, 32 conjuncts (64 rows),
+/// then `bmc(32)` over the same design. Run with `--ignored --nocapture` in release.
+#[test]
+#[ignore = "timing and memory measurement: run in release with --ignored --nocapture"]
+fn a_thirty_two_flop_chain_stays_inside_the_budget() {
+    let net = chain(32);
+    let lows: Vec<StateLow> = (0..32).map(StateLow).collect();
+    let mut set = Claim::invariant("gate/t/chain", "s", &RstInput);
+    for (k, p) in lows.iter().enumerate() {
+        set = set.with_conjunct(&format!("q{k}"), p);
+    }
+    let t0 = std::time::Instant::now();
+    let r = prove(&set, &net, &Limits::default()).expect("inductive");
+    let t_inv = t0.elapsed();
+    let bmc = Claim::bmc("gate/t/chain-bmc", "s", &RstInput, 32).with_predicate(&lows[31]);
+    let t1 = std::time::Instant::now();
+    let rb = prove(&bmc, &net, &Limits::default()).expect("bmc holds");
+    let t_bmc = t1.elapsed();
+    let hwm = std::fs::read_to_string("/proc/self/status")
+        .ok()
+        .and_then(|s| {
+            s.lines()
+                .find(|l| l.starts_with("VmHWM"))
+                .map(str::to_string)
+        })
+        .unwrap_or_default();
+    println!(
+        "chain32: invariant {} rows in {t_inv:?}; bmc(32) {} rows in {t_bmc:?}; {hwm}",
+        r.rows.len(),
+        rb.rows.len()
+    );
+}

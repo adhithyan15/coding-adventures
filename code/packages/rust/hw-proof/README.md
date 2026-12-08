@@ -5,8 +5,21 @@ The chip-generic hardware-proof engine of VER18 (`code/specs/VER18-hardware-proo
 and keeps the discipline that makes the answer evidence. It is a **library only and contains no
 chip names**: a chip is a sibling program that supplies netlists, specifications and claim ids.
 
-**Slice 1** (this version, 0.1.0) implements `comb-equiv` (VER18 5.1) and `step-equiv` (5.2),
-with the enumeration, sabotage controls, non-vacuity check and receipts around them.
+**Slice 1** (0.1.0) implements `comb-equiv` (VER18 5.1) and `step-equiv` (5.2), with the
+enumeration, sabotage controls, non-vacuity check and receipts around them.
+
+**Slice 2** (this version, 0.2.0; issues #20803 and #20804) adds the transition-system claims
+and the citation closure that makes a step claim stated under an invariant mean something:
+
+| Claim | Constructor | Rows | Rung |
+|---|---|---|---|
+| `reset`, first form (5.3): from any state, one reset clock reaches `init` | `Claim::reset(id, src, &rst, &init)` | one, id = claim id | `checked` |
+| `invariant` (5.5): a conjunct set, 1-induction | `Claim::invariant(id, src, &rst)` then `with_conjunct(name, &p)` or one `with_predicate(&p)` | `base_j` and `step_j` per conjunct | `checked` |
+| `bmc(N)` (5.5): the conjunction holds on the first `N` states after the reset image | `Claim::bmc(id, src, &rst, n)` | one, id = claim id, `bounded N` | `bounded(N)`, below `checked` |
+| citation closure (8.8) | `with_inv(inv_id, reset_id, &p)` and `with_rst(&p)` on a comb or step claim | adds `cites` to the citing rows | the weakest cited row at most |
+
+The second form of `reset` (boundary, `Inv`, `Init_A`) and a non-empty don't-care set are
+refused (`HW10`): they belong to `refine`, which does not exist yet.
 
 ## Where it sits in the stack
 
@@ -16,7 +29,7 @@ with the enumeration, sabotage controls, non-vacuity check and receipts around t
                                       +-----------+-----------+
                                                   v
    bit-blaster (Aig, Tseitin) -> cdcl-sat (conflict budget, DRAT) -> drat-check (default limits)
-   hw-proof: domain, claim, eval, miter, solve, enumerate, mutate, control, prove, receipt
+   hw-proof: domain, claim, eval, miter, solve, enumerate, mutate, control, induct, prove, receipt
 ```
 
 It depends on `hnl-flat`, `hnl-aig`, `bit-blaster`, `cdcl-sat`, `drat-check` and
@@ -86,15 +99,44 @@ impl Spec for Mux {
 // let report = prove(&claim, &net, &Limits::default())?;
 ```
 
+```rust,ignore
+// The mod-3 counter of VER18 3.8: reset reaches 0, and `!(q1 & q0)` is 1-inductive.
+let reset = Claim::reset("gate/c/reset", "reset spec", &RstInput, &[false, false]);
+let inv = Claim::invariant("gate/c/inv", "inv spec", &RstInput).with_predicate(&NotThree);
+let step = Claim::step("gate/c/counter", "counter spec", &CounterSpec)
+    .with_inv("gate/c/inv", "gate/c/reset", &NotThree)
+    .with_rst(&RstInput);
+// gen(chip, &limits, &[job(reset), job(inv), job(step)]) emits all five rows, the step rows
+// citing `gate/c/inv/base`, `gate/c/inv/step` and `gate/c/reset`.
+```
+
 `Claim::step` takes a `Spec` whose `SpecOut::next` is the successor state; `with_env`,
 `with_inv` and `with_native` add the environment, the invariant and a native-integer
-cross-check. `gen` **refuses every claim that carries an `inv` or a `reset`** (HW10), before
-running it: such a row cites an `invariant` row and a `reset` row, and slice 1 has neither claim
-kind, so no citation can be established, whatever id it names (a missing row, the claim itself,
-an unrelated row). `Row::render` refuses such a row too, and `rung_of` ranks it no higher than
-`tested`. `prove` still accepts `with_inv` (the engine's own tests use it).
+cross-check. `prove` on a claim stated under an invariant still runs; **`gen` emits it only
+if the citation closes** (VER18 8.8): the cited invariant claim and its reset claim must be
+in the same job list and pass in the same run, the citing claim must state its `Rst`
+(`with_rst`), and the `inv` (digest of the conjunct set) and `rst` parts of its `iface` must be
+structurally equal to the cited rows'. A missing, failed or mismatched citation is `HW10` and no
+row of the citing claim is written; a row that cites carries `cites`, and `rungs(&rows)` ranks it
+no higher than its weakest cited row (`rung_of` alone ranks it `tested`: it cannot see the
+closure). `Row::render` refuses a row that cites without `cites`. No cycle can exist: the cited
+claims are `invariant` and `reset` claims, which cite nothing.
 `gen(chip, &limits, &jobs)` renders a receipt and `check(chip, &limits, &jobs,
 &text)` regenerates it and compares byte for byte.
+
+### New receipt fields (additive)
+
+A row of a new kind, or one that cites, ends with ` kind <k> bounded <n|-> cites <ids|->`;
+the chip client's slice-1 rows have none of it and stay byte-identical. `kind` is one of
+`reset`, `invariant-base`, `invariant-step`, `bmc`, `step-equiv`, `comb-equiv`. `iface` is
+`K=<n>[,env=..][,inv=..][,rst=..]` where `inv` is the digest of the **sorted conjunct cone
+digests** and `rst` the cone digest of `Rst`. Example, a `bmc(3)` row (digests shortened):
+
+```text
+claim gate/c/bmc netlist hnlf-sha256:a2aa.. module mod3 module-sha hnlf-sha256:a2aa.. method sat-drat k 3 domain - cases - and 21 vars 25 clauses 62 cnf 780b.. spec 4596.. abs - iface K=3,inv=2cba..,rst=27c2.. inv - reset - env - verdict unsat collapsed propagation-only control sat control-index 0 conj-controls 3/3 witness witnessed diff-start - label bounded_model_check_to_3_clocks_after_reset,_DRAT_certificate_checked_by_drat-check kind bmc bounded 3 cites -
+```
+
+The `bmc(3)` row above carries `bounded 3`, `k 3` and the label `labels::label_bmc(3)`.
 
 ## Outcomes
 
@@ -109,7 +151,10 @@ an unrelated row). `Row::render` refuses such a row too, and `rung_of` ranks it 
 | enumeration, native form or control disagree with SAT | HW08 | `enumerate`, `prove::calibrate` | `enumeration`, `flaky` |
 | stale or malformed receipt | HW09 | `receipt::check` | `receipts` |
 | claim misuse (a claim that replaces the symbolic domain it was given, a two-form claim above `enum_bits`, an empty job list, a chip name with a forbidden word, `Env` reads state, width, fault, a foreign AIG edge as a result or as an operand, extra free variables, a replaced graph, a predicate that changes between builds, a claim that cites an `inv` or a `reset` given to `gen`, an id that is not `[A-Za-z0-9_./-]` or carries a forbidden word as a token) | HW10 | `miter`, `eval`, `receipt`, `control` | `step`, `hostile`, `flaky`, `review`, `miter::tests` |
-| input refused, over a limit | HW01 | `limits`, `eval`, `import` | `hostile` |
+| input refused, over a limit (including more than `max_conjuncts` conjuncts, `max_bmc_depth` clocks or `max_state_bits` bits, and an unrolling past `max_ands`) | HW01 | `limits`, `induct` | `hostile`, `transition_hostile`, `invariant`, `induct::tests` |
+| a reset or base row whose reset value is wrong, an invariant that is not 1-inductive (the step row's counterexample may be unreachable: the row says which obligation, not that the property is false), a bmc violation | HW03 | `induct::counterexample` | `reset`, `invariant`, `fuzz` |
+| a transition claim with no killing control, an empty conjunct, or a constant property | HW06 / HW07 | `induct::run_obligation`, `induct::nonvacuity` | `vacuity`, `invariant` |
+| a citation that is missing, failed, mismatched or of the wrong kind; a transition claim that cites; a forged row | HW10 | `receipt::closure`, `receipt::Row::render`, `induct::check_claim` | `citation`, `receipt_rows`, `transition_hostile` |
 | SAT that does not replay, lying model, or a disagreement the independent cycle model does not reproduce | internal error | `prove`, `solve::judge`, `eval::machine_confirms` | `outcomes`, `flaky`, `solve::tests`, `eval::tests` |
 
 Every SAT counterexample, for the claim and for each control, is replayed twice: on the AIG
@@ -147,7 +192,10 @@ ordinary name. The price: a word glued to other letters with no separator is a d
 | `enumerate` | 2^enum_bits patterns, 64 per word | `enum_bits` at most 30 |
 | `mutate::catalogue` | at most `max_candidates` candidates | `Limits` (256 at most) |
 | `control` | one solve per candidate, then one per compared group | `max_candidates`, group count |
-| `receipt::gen`/`check` | rows times a constant; ids and tokens validated | job list |
+| `receipt::gen`/`check` | rows times a constant; ids and tokens validated; citation closure is one lookup per cited claim | job list |
+| `induct::Ob::build` | `max_bmc_depth` copies of the cut, each admitted only if `max_ands` still holds *before* it is added | `Limits::max_bmc_depth`, `max_ands` |
+| `induct::run_obligation` | `2 x` conjuncts + 1 obligations, each one CNF and one solve; per-conjunct controls plus the netlist candidates | `max_conjuncts`, `max_candidates` |
+| `induct::run_clocks` | one pass per clock, two engines | `max_bmc_depth` |
 | `propagation_refutes` | one visit per clause per assignment | fixed point of unit propagation |
 | `cone_cells`, `cone_reach` | iterative, one visit per node | netlist size |
 
@@ -166,14 +214,21 @@ Ceilings: 50,000 conflicts; checker work 2^31 under a checker that stops at 2^32
 of at most 2^30 patterns (2^24 words); a miter of at most 2^22 AND nodes, and a CNF of at most
 2^20 variables (above that: `HW04`, a limit of the checker).
 
-## Pending (not in slice 1)
+Slice 2 realistic sizes (release, `tests/invariant.rs::a_thirty_two_flop_chain_stays_inside_the_budget`,
+run with `--ignored --nocapture`): 32 flops with 32 conjuncts (64 rows) in about 85 ms; `bmc(32)`
+over the same design in about 30 ms; peak resident set about 6 MB. In debug builds the same run is
+about 0.55 s and 0.4 s. The structured fuzz (400 designs, three claim kinds, each cross-checked
+against explicit-state BFS) takes about 0.4 s in release.
 
-- `reset` (5.3), `invariant` and `bmc` k-induction (5.5), `refine` (5.6), and the case split (11.2).
+## Pending
+
+- `refine` (5.6), k-induction with k > 1, and the case split (11.2).
+- The reset second form and non-empty don't-care sets (they need `refine`).
+- The enumeration calibration of 7.4 for the new kinds (the fuzz against BFS stands in for it).
 - The `M-relax` and `M-spec` necessity controls, and the cycle-simulator (`hardware-vm`) replay of 7
   (the independent replay here is `hnl_flat::Machine`, the reference model).
 - Enumeration through the independent cycle model (only the counterexample and control replays use it).
 - A per-run wall-clock budget for enumeration.
-- Establishing an `Inv` or `reset` (`gen` refuses any claim that cites either until it can).
 - A partial `check` at a lower `enum-bits`.
 - The `abs`, `k` and `diff-start` receipt fields.
 - The `ingot4-proofs` program and every chip claim: this crate names no chip.

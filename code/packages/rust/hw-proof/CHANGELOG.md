@@ -5,6 +5,23 @@ All notable changes to the `hw-proof` package will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.0] - issues #20803 and #20804
+
+### Added
+- `reset` claims, first form (VER18 5.3): `Claim::reset(id, src, &rst, &init)`. The second form and a non-empty don't-care set are refused (`HW10`).
+- `invariant` claims, 1-induction over a conjunct set (5.5): `Claim::invariant`, `with_conjunct(name, &p)` or one `with_predicate(&p)`. A `base_j` and a `step_j` row per conjunct; every step row uses the whole conjunction as its premise and no row assumes another conjunct on `d(s,i)`; `iface` carries the digest of the conjunct set.
+- `bmc(N)` claims: `Claim::bmc(id, src, &rst, n)`; rung and label `bounded(N)`, below `checked`; `N` at most `Limits::max_bmc_depth`.
+- Citation closure (8.8): `gen` emits a comb or step claim stated under an `Inv` only when the cited `invariant` claim and its `reset` claim are in the same job list and pass in the same run, with equal `inv` and `rst` `iface` parts; the citing row carries `cites`. `closure`, `Closure`, `Refusal`, `rungs` (a citing row ranks no higher than its weakest cited row).
+- Receipt trailer ` kind <k> bounded <n|-> cites <ids|->` on rows of a new kind and on citing rows; `RowKind`, `Row::{kind, bounded, cites}`, `Method::Induction`. Slice-1 rows are byte-identical, so the chip client's receipt is unchanged.
+- `Mutation::ResetNetwork` (every reset pin flipped at once) for reset, base and bmc obligations; `mutate::cone_of_flops`.
+- `Limits::{max_conjuncts, max_bmc_depth, max_state_bits}` with ceilings validated as `HW01`.
+- Tests: `reset`, `invariant`, `vacuity`, `citation`, `receipt_rows`, `transition_hostile`, `fuzz` (400 random designs against explicit-state BFS on `hnl_flat::Machine`), and unit tests in `induct` and `receipt`; an ignored measurement test (32 flops, 32 conjuncts, then `bmc(32)`).
+
+### Changed
+- `Claim::inv: Option<..>` became a conjunct vector; `with_inv` still sets the first conjunct, `with_inv_conjunct` adds more. `iface` is now `K=<n>[,env=..][,inv=..][,rst=..]`.
+- `gen` no longer refuses every claim that carries an `inv` or `reset` (the unconditional slice-1 refusal): it refuses one whose citation does not close.
+- VER18 gains section 14.4 (slice 2 notes) and inline fixes in 5.3, 5.5, 8.2 and 8.8.
+
 ## [0.1.0] - issues #20800 and #20801
 
 ### Added

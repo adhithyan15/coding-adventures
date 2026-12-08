@@ -8,9 +8,11 @@
 //! crate is that engine. It has **no chip names in it**: a chip is a sibling program that
 //! supplies netlists, specifications and ids.
 //!
-//! **Slice 1** (this version) covers `comb-equiv` (VER18 5.1) and `step-equiv` (5.2) with the
-//! enumeration, controls, non-vacuity and receipts around them. The README lists what is
-//! pending.
+//! **Slice 1** covers `comb-equiv` (VER18 5.1) and `step-equiv` (5.2) with the enumeration,
+//! controls, non-vacuity and receipts around them. **Slice 2** (this version) adds `reset`
+//! (5.3, first form), `invariant` (5.5, 1-induction over a conjunct set), `bmc(N)` and the
+//! citation closure of 8.8: see `induct` for how a transition obligation is built and `receipt`
+//! for how a citing row is admitted. The README lists what is pending.
 //!
 //! ```text
 //!   hnl-flat FlatNetlist --hnl-aig--> CutAig              spec written once: BvDomain
@@ -21,6 +23,7 @@
 //!    claim   (Spec, Pred, Claim)                 enumerate (every pattern, 64 at a time)
 //!    miter   (Bad from the transition, Env/Inv cones checked)
 //!    solve   (cdcl-sat under a conflict budget, drat-check under Limits::default())
+//!    induct  (reset / invariant / bmc obligations: one CNF each, replayed on two engines)
 //!    mutate + control  (sabotage: must be SAT, must replay)
 //!    prove   (all of it, fail closed)            receipt (rows, labels, gen, check)
 //! ```

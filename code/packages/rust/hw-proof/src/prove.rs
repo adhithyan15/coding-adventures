@@ -19,6 +19,10 @@
 //!   Report { rows (one per obligation), uncommitted evidence }
 //! ```
 //!
+//! A `reset`, `invariant` or `bmc` claim takes the same road through `induct::prove_transition`
+//! (one obligation per row, each with its own CNF, controls and replays) and returns several
+//! rows in `Report::rows`.
+//!
 //! **The only `Ok` is "every gate above passed".** There is no path that returns rows after a
 //! SAT, an `Unknown`, a rejected proof, an unsatisfiable constraint set or a failed control.
 //!
