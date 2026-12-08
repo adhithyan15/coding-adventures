@@ -8020,6 +8020,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "hw-proof"
+version = "0.1.0"
+dependencies = [
+ "bit-blaster",
+ "cdcl-sat",
+ "coding_adventures_sha256",
+ "drat-check",
+ "gate-netlist-format",
+ "hnl-aig",
+ "hnl-builder",
+ "hnl-flat",
+]
+
+[[package]]
 name = "hybrid-array"
 version = "0.4.15"
 source = "registry+https://github.com/rust-lang/crates.io-index"

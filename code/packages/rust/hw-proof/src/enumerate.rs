@@ -1,0 +1,217 @@
+//! # Exhaustive enumeration, 64 patterns at a time (VER18 sections 2.2, 5.1, 7.4)
+//!
+//! For a block small enough (`n <= enum_bits` AIG input bits, **inputs and state bits both
+//! counted**) every one of the `2^n` assignments is evaluated, 64 per word, and compared with
+//! the specification. Pattern `p` is the assignment whose bit `k` is bit `k` of `p`; AIG input
+//! order is the primary inputs `i` then the state `s`.
+//!
+//! ```text
+//!   word w covers patterns 64w .. 64w+63
+//!   input word k, k < 6 :  a fixed alternating mask      (bit k of the lane number)
+//!                  k >= 6:  all-ones or all-zeros         (bit k of 64w)
+//!   lane l is valid iff 64w + l < 2^n   (only matters for n < 6)
+//! ```
+//!
+//! ## `domain: full` (VER18 2.2)
+//!
+//! The result is `full` if and only if all of these hold, and `restricted:<ids>` otherwise:
+//!
+//! 1. every AIG input bit was enumerated, so `cases = 2^n` exactly;
+//! 2. no constraint (environment or invariant) removed a pattern: the claim has none;
+//! 3. the comparison was against a specification evaluator separate from the circuit
+//!    (the [`Concrete`](crate::domain::Concrete) domain, whose adder is not the AIG builder's).
+//!
+//! A claim with a constraint is evaluated only on the lanes where the constraint holds (and
+//! is `restricted`), and `cases` still counts the `2^n` patterns visited. Dropping one
+//! pattern or adding one constraint changes the string; a test asserts both.
+//!
+//! ## The native cross-check (VER18 7.5)
+//!
+//! If the claim carries a native-integer form of the specification, each valid lane where the
+//! constraints hold is also evaluated natively and compared with the concrete form. A
+//! disagreement means the *specification* has two spellings that differ: `HW08`, neither
+//! trusted.
+//!
+//! ## Cost
+//!
+//! `ceil(2^n / 64)` words, each one `step64` (one pass over the AIG) plus one concrete
+//! specification evaluation: at the ceiling `n = 30` that is 2^24 words.
+
+use crate::claim::{Claim, Kind, NativeIo};
+use crate::domain::Lanes;
+use crate::error::{Code, Failure};
+use crate::eval::{lanes_eval, port_map};
+use crate::limits::MAX_ENUM_BITS;
+use hnl_aig::CutAig;
+
+/// The result of an enumeration.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EnumResult {
+    /// Patterns visited: `2^n`.
+    pub cases: u64,
+    /// Patterns (satisfying the constraints) on which impl and spec disagree.
+    pub failing: u64,
+    /// The first failing pattern, if any.
+    pub first_failing: Option<u64>,
+    /// For a probed pattern: did enumeration find it failing? (`None` if no probe.)
+    pub probe_failing: Option<bool>,
+}
+
+/// The alternating masks: bit `l` of `LANE_BIT[k]` is bit `k` of the lane number `l`.
+const LANE_BIT: [u64; 6] = [
+    0xAAAA_AAAA_AAAA_AAAA,
+    0xCCCC_CCCC_CCCC_CCCC,
+    0xF0F0_F0F0_F0F0_F0F0,
+    0xFF00_FF00_FF00_FF00,
+    0xFFFF_0000_FFFF_0000,
+    0xFFFF_FFFF_0000_0000,
+];
+
+/// Input word `k` for the 64 patterns starting at `base` (a multiple of 64).
+fn word(k: usize, base: u64) -> u64 {
+    if k < 6 {
+        LANE_BIT[k]
+    } else if (base >> k) & 1 == 1 {
+        !0
+    } else {
+        0
+    }
+}
+
+/// The value of lane `l` of a bit-sliced value.
+fn lane_value(v: &Lanes, l: u32) -> u64 {
+    v.iter().enumerate().fold(0u64, |acc, (j, &w)| acc | (((w >> l) & 1) << j))
+}
+
+/// Enumerate every pattern of `claim` against `cut`. `flip` negates one spec group (a
+/// spec-side control); `probe` asks whether that pattern was found failing.
+///
+/// Refuses (`HW01`) when the AIG input bits exceed `enum_bits`; the caller decides whether to
+/// enumerate at all, this is the second line of defence.
+pub fn enumerate(
+    claim: &Claim<'_>,
+    cut: &CutAig,
+    enum_bits: u32,
+    flip: Option<usize>,
+    probe: Option<u64>,
+) -> Result<EnumResult, Failure> {
+    let (n_i, n_s) = (cut.i.len(), cut.s.len());
+    let n = n_i + n_s;
+    if enum_bits > MAX_ENUM_BITS || n > enum_bits as usize {
+        return Err(Failure::finding(
+            Code::Hw01,
+            format!("{n} AIG input bits are more than the enumeration limit {enum_bits}"),
+        ));
+    }
+    let total: u64 = 1u64 << n;
+    let words = total.div_ceil(64);
+    let map = port_map(cut)?;
+    let mut failing = 0u64;
+    let mut first_failing = None;
+    let mut probe_failing = probe.map(|_| false);
+
+    for w in 0..words {
+        let base = w * 64;
+        let valid: u64 = if total - base >= 64 {
+            !0
+        } else {
+            (1u64 << (total - base)) - 1
+        };
+        let all: Vec<u64> = (0..n).map(|k| word(k, base)).collect();
+        let (iw, sw) = all.split_at(n_i);
+        let e = lanes_eval(claim, cut, iw, sw, flip)?;
+        let bad_any = e.bad.iter().fold(0u64, |a, &b| a | b);
+        let live = valid & e.ok;
+        let fails = bad_any & live;
+        failing += u64::from(fails.count_ones());
+        if first_failing.is_none() && fails != 0 {
+            first_failing = Some(base + u64::from(fails.trailing_zeros()));
+        }
+        if let Some(p) = probe {
+            if p / 64 == w {
+                probe_failing = Some((fails >> (p % 64)) & 1 == 1);
+            }
+        }
+        if flip.is_none() && claim.native.is_some() {
+            native_cross_check(claim, cut, &map, iw, sw, &e.spec, live, base)?;
+        }
+    }
+    Ok(EnumResult {
+        cases: total,
+        failing,
+        first_failing,
+        probe_failing,
+    })
+}
+
+/// Compare the native form with the concrete form on every live lane (VER18 7.5).
+#[allow(clippy::too_many_arguments)]
+fn native_cross_check(
+    claim: &Claim<'_>,
+    cut: &CutAig,
+    map: &[Vec<Option<usize>>],
+    iw: &[u64],
+    sw: &[u64],
+    spec: &[Lanes],
+    live: u64,
+    base: u64,
+) -> Result<(), Failure> {
+    let native = claim.native.as_ref().expect("checked by the caller");
+    // At most 30 AIG input bits are enumerated, so inputs, ports' data bits and the state fit a
+    // u64; an output port can still be wider.
+    for p in &cut.output_ports {
+        if p.bits.width() > 64 {
+            return Err(Failure::finding(
+                Code::Hw10,
+                format!("the native form needs output ports of at most 64 bits, {} has {}", p.name, p.bits.width()),
+            ));
+        }
+    }
+    for l in (0..64u32).filter(|&l| (live >> l) & 1 == 1) {
+        let inputs: Vec<u64> = map
+            .iter()
+            .map(|row| {
+                row.iter().enumerate().fold(0u64, |acc, (b, k)| {
+                    acc | (k.map_or(0, |k| (iw[k] >> l) & 1) << b)
+                })
+            })
+            .collect();
+        let state = sw.iter().enumerate().fold(0u64, |acc, (b, &w)| acc | (((w >> l) & 1) << b));
+        let out = native(&NativeIo { inputs, state });
+        let mask = |w: usize| if w >= 64 { !0u64 } else { (1u64 << w) - 1 };
+        let mismatch = |what: &str, got: u64, want: u64| {
+            Failure::finding(
+                Code::Hw08,
+                format!(
+                    "the native and concrete forms of the specification disagree on {what} at pattern {}: native {got:#x}, concrete {want:#x}",
+                    base + u64::from(l)
+                ),
+            )
+        };
+        if out.outputs.len() != cut.output_ports.len() {
+            return Err(Failure::finding(
+                Code::Hw10,
+                format!(
+                    "the native form returns {} outputs, the netlist has {} output ports",
+                    out.outputs.len(),
+                    cut.output_ports.len()
+                ),
+            ));
+        }
+        for (g, port) in cut.output_ports.iter().enumerate() {
+            let w = port.bits.width();
+            let (got, want) = (out.outputs[g] & mask(w), lane_value(&spec[g], l));
+            if got != want {
+                return Err(mismatch(&port.name, got, want));
+            }
+        }
+        if claim.kind == Kind::Step {
+            let w = cut.s.len();
+            let (got, want) = (out.next & mask(w), lane_value(&spec[cut.output_ports.len()], l));
+            if got != want {
+                return Err(mismatch("next-state", got, want));
+            }
+        }
+    }
+    Ok(())
+}

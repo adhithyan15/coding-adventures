@@ -1,0 +1,250 @@
+//! # Concrete evaluation: one function that enumeration and replay share
+//!
+//! A counterexample is only believed after it is **replayed** on the concrete side: the
+//! netlist through `CutAig::step64` (the AIG evaluator, an independent reading of the cells)
+//! and the specification through the [`Concrete`] domain. Enumeration does the same on 64
+//! patterns at a time. Both go through [`lanes_eval`], so "the replay reproduces the
+//! disagreement" and "enumeration found a failing pattern" are literally the same computation
+//! on different inputs. A single point is 64 identical lanes; lane 0 is read.
+//!
+//! ```text
+//!   i words, s words --step64--> impl o, d          (impl lanes)
+//!        |
+//!        +--> SpecIo --Concrete spec--> outputs, next    (spec lanes)
+//!        |
+//!        +--> Env, Inv --Concrete--> ok mask             (lanes where the constraints hold)
+//!   bad[g] = OR over bits of (impl[g] ^ spec[g])         per compared group g
+//! ```
+//!
+//! ## Groups
+//!
+//! The compared *groups* are the output ports in order, then (step claims) `next-state`.
+//! `flip = Some(g)` negates every spec bit of group `g`: the spec-side control (`M-spec`, one
+//! per group, VER18 7.2 "per-conjunct controls").
+
+use crate::claim::{Claim, Kind, SpecIo, SpecOut};
+use crate::domain::{BvDomain, Concrete, Lanes};
+use crate::error::{Code, Failure};
+use hnl_aig::CutAig;
+
+/// The compared groups of a cut: names and widths, outputs first, then `next-state`.
+pub(crate) fn groups(cut: &CutAig, kind: Kind) -> Vec<(String, usize)> {
+    let mut g: Vec<(String, usize)> = cut
+        .output_ports
+        .iter()
+        .map(|p| (p.name.clone(), p.bits.width()))
+        .collect();
+    if kind == Kind::Step {
+        g.push(("next-state".to_string(), cut.s.len()));
+    }
+    g
+}
+
+/// For each input port, for each bit: the index into the primary-input vector `i`, or `None`
+/// for the clock bit. Also checks that the walk covers `i` exactly once, in order, and that
+/// each non-clock bit really is that `i` edge: the miter's shared inputs and this mapping
+/// must agree, or the replay would read the wrong bits.
+pub(crate) fn port_map(cut: &CutAig) -> Result<Vec<Vec<Option<usize>>>, Failure> {
+    let mut next = 0usize;
+    let mut map = Vec::with_capacity(cut.input_ports.len());
+    for p in &cut.input_ports {
+        let mut row = Vec::with_capacity(p.bits.width());
+        for (b, &edge) in p.bits.bits.iter().enumerate() {
+            if p.clock_bit == Some(b) {
+                row.push(None);
+            } else if cut.i.get(next) == Some(&edge) {
+                row.push(Some(next));
+                next += 1;
+            } else {
+                return Err(Failure::Internal(format!(
+                    "input port {} bit {b} is not primary input {next} of the cut",
+                    p.name
+                )));
+            }
+        }
+        map.push(row);
+    }
+    if next != cut.i.len() {
+        return Err(Failure::Internal(format!(
+            "the input ports cover {next} of {} primary inputs",
+            cut.i.len()
+        )));
+    }
+    Ok(map)
+}
+
+/// The concrete [`SpecIo`] for the input and state words.
+fn io_lanes(cut: &CutAig, i: &[u64], s: &[u64]) -> Result<SpecIo<Lanes>, Failure> {
+    let map = port_map(cut)?;
+    let inputs = map
+        .iter()
+        .map(|row| row.iter().map(|b| b.map_or(0, |k| i[k])).collect())
+        .collect();
+    Ok(SpecIo {
+        inputs,
+        state: s.to_vec(),
+    })
+}
+
+fn hw10(what: impl Into<String>) -> Failure {
+    Failure::finding(Code::Hw10, what)
+}
+
+/// Refuse a specification output whose shape is not the cut's (`HW10`).
+pub(crate) fn check_out_shape(
+    out_widths: &[usize],
+    next_width: Option<usize>,
+    cut: &CutAig,
+    kind: Kind,
+) -> Result<(), Failure> {
+    if out_widths.len() != cut.output_ports.len() {
+        return Err(hw10(format!(
+            "the specification returns {} outputs, the netlist has {} output ports",
+            out_widths.len(),
+            cut.output_ports.len()
+        )));
+    }
+    for (k, (&w, p)) in out_widths.iter().zip(&cut.output_ports).enumerate() {
+        if w != p.bits.width() {
+            return Err(hw10(format!(
+                "specification output {k} is {w} bits, port {} is {} bits",
+                p.name,
+                p.bits.width()
+            )));
+        }
+    }
+    match (kind, next_width) {
+        (Kind::Comb, None) => Ok(()),
+        (Kind::Comb, Some(_)) => Err(hw10("a comb-equiv specification returns a next state")),
+        (Kind::Step, None) => Err(hw10("a step-equiv specification returns no next state")),
+        (Kind::Step, Some(w)) if w == cut.s.len() => Ok(()),
+        (Kind::Step, Some(w)) => Err(hw10(format!(
+            "the specification's next state is {w} bits, the netlist has {} state bits",
+            cut.s.len()
+        ))),
+    }
+}
+
+/// The result of evaluating a claim on 64 lanes.
+pub(crate) struct LaneEval {
+    /// Per group: the lanes where impl and spec disagree.
+    pub bad: Vec<u64>,
+    /// The lanes where the environment and the invariant both hold.
+    pub ok: u64,
+    /// Per group: the spec's lanes (after any `flip`), for the native cross-check.
+    pub spec: Vec<Lanes>,
+}
+
+/// Evaluate `claim` against `cut` on the words `i` (one per primary input) and `s` (one per
+/// flop), 64 patterns at a time. See the module documentation.
+pub(crate) fn lanes_eval(
+    claim: &Claim<'_>,
+    cut: &CutAig,
+    i: &[u64],
+    s: &[u64],
+    flip: Option<usize>,
+) -> Result<LaneEval, Failure> {
+    let step = cut
+        .step64(i, s)
+        .map_err(|e| Failure::Internal(format!("step64: {e}")))?;
+    let io = io_lanes(cut, i, s)?;
+    let mut dom = Concrete::new();
+    let SpecOut { outputs, next } = (claim.conc)(&mut dom, &io);
+    let ok_env = match &claim.env {
+        Some(c) => {
+            let v = (c.conc)(&mut dom, &io);
+            one_bit_lanes(&dom, v, "environment")?
+        }
+        None => !0,
+    };
+    let ok_inv = match &claim.inv {
+        Some(c) => {
+            let v = (c.conc)(&mut dom, &io);
+            one_bit_lanes(&dom, v, "invariant")?
+        }
+        None => !0,
+    };
+    if let Some(f) = dom.fault() {
+        return Err(hw10(format!("the specification misused a bit-vector operation: {f}")));
+    }
+    let widths: Vec<usize> = outputs.iter().map(Vec::len).collect();
+    check_out_shape(&widths, next.as_ref().map(Vec::len), cut, claim.kind)?;
+
+    let mut spec: Vec<Lanes> = outputs;
+    if let Some(n) = next {
+        spec.push(n);
+    }
+    if let Some(g) = flip {
+        let lanes = spec
+            .get_mut(g)
+            .ok_or_else(|| Failure::Internal(format!("flip group {g} does not exist")))?;
+        for w in lanes.iter_mut() {
+            *w = !*w;
+        }
+    }
+
+    // The impl lanes of each group: the output bits are flat in port order.
+    let mut bad = Vec::with_capacity(spec.len());
+    let mut off = 0usize;
+    for (g, lanes) in spec.iter().enumerate() {
+        let imp: &[u64] = if g < cut.output_ports.len() {
+            let w = cut.output_ports[g].bits.width();
+            let r = &step.o[off..off + w];
+            off += w;
+            r
+        } else {
+            &step.d
+        };
+        bad.push(imp.iter().zip(lanes).fold(0u64, |acc, (&a, &b)| acc | (a ^ b)));
+    }
+    Ok(LaneEval {
+        bad,
+        ok: ok_env & ok_inv,
+        spec,
+    })
+}
+
+fn one_bit_lanes(dom: &Concrete, v: Lanes, what: &str) -> Result<u64, Failure> {
+    if let Some(f) = dom.fault() {
+        return Err(hw10(format!("the {what} predicate misused an operation: {f}")));
+    }
+    if v.len() != 1 {
+        return Err(hw10(format!("the {what} predicate is {} bits wide, not 1", v.len())));
+    }
+    Ok(v[0])
+}
+
+/// The result of evaluating a claim at one point.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct PointEval {
+    /// Per group: do impl and spec disagree here?
+    pub bad: Vec<bool>,
+    /// Do the environment and the invariant both hold here?
+    pub ok: bool,
+}
+
+impl PointEval {
+    /// Whether any group disagrees.
+    pub fn any_bad(&self) -> bool {
+        self.bad.iter().any(|&b| b)
+    }
+}
+
+fn broadcast(bits: &[bool]) -> Vec<u64> {
+    bits.iter().map(|&b| if b { !0 } else { 0 }).collect()
+}
+
+/// Evaluate at one point: lane 0 of an all-equal-lanes evaluation.
+pub(crate) fn point_eval(
+    claim: &Claim<'_>,
+    cut: &CutAig,
+    i: &[bool],
+    s: &[bool],
+    flip: Option<usize>,
+) -> Result<PointEval, Failure> {
+    let e = lanes_eval(claim, cut, &broadcast(i), &broadcast(s), flip)?;
+    Ok(PointEval {
+        bad: e.bad.iter().map(|w| w & 1 == 1).collect(),
+        ok: e.ok & 1 == 1,
+    })
+}

@@ -1,0 +1,418 @@
+//! # `prove`: one claim, one netlist, the whole pipeline (VER18 sections 5.1, 5.2, 6, 7)
+//!
+//! ```text
+//!   FlatNetlist --hnl_aig::import--> CutAig                                   HW01 on refusal
+//!        |
+//!        +--> shape checks (comb has no flops, step has some)                  HW10
+//!        +--> Miter::build  (env/inv cones checked: HW10)                      HW01 if too big
+//!        +--> non-vacuity: CNF of Env and Inv alone is SAT, model replayed     HW07, HW05
+//!        +--> CNF = Env, Inv, Bad (one CNF, no assumptions)
+//!        +--> solve (conflict budget) -> judge:
+//!                 UNSAT + accepted DRAT  -> holds
+//!                 SAT                    -> decode, REPLAY -> HW03 (or internal error)
+//!                 Unknown / over budget  -> HW05          rejected DRAT -> HW04
+//!        +--> enumeration, if n <= enum_bits: must agree with SAT              HW08
+//!        +--> first-kill control (netlist mutation) must be SAT and replay     HW06
+//!        |       and, if enumerable, enumeration must agree on it too          HW08
+//!        +--> per-group spec-side controls: all must be killed                 HW06
+//!        v
+//!   Report { rows (one per obligation), uncommitted evidence }
+//! ```
+//!
+//! **The only `Ok` is "every gate above passed".** There is no path that returns rows after a
+//! SAT, an `Unknown`, a rejected proof, an unsatisfiable constraint set or a failed control.
+//!
+//! ## Row identities
+//!
+//! A claim with id `X` produces `X/miter` (method `sat-drat`) and, when the block is small
+//! enough to enumerate, `X/exhaustive` (method `enumerated`), per VER18 8.5. `module-sha` is
+//! the digest of the HNLF the claim ran on: a claim that runs directly on its block's own
+//! HNLF file has `module-sha` equal to `netlist`.
+//!
+//! ## What "calibrated" means (VER18 7.4)
+//!
+//! Where both enumeration and SAT can run they must agree, on the original (both say "holds")
+//! and on the chosen control (both say "fails", and the SAT model is among the failing
+//! patterns enumeration found). [`calibrate`] is this check on its own.
+
+use crate::claim::{Claim, Kind};
+use crate::enumerate::{enumerate, EnumResult};
+use crate::error::{Code, Counterexample, Failure};
+use crate::eval::point_eval;
+use crate::labels::{label_sat_collapsed, CollapseReason, LABEL_ENUM_FULL, LABEL_ENUM_RESTRICTED, LABEL_SAT_DRAT};
+use crate::limits::Limits;
+use crate::miter::{cone_digest, group_names, Encoded, Miter};
+use crate::mutate::{catalogue, Mutation};
+use crate::receipt::{Collapsed, ControlKind, Method, Row, RowVerdict};
+use crate::solve::{judge, model_satisfies, propagation_refutes, solve_cnf, Evidence, Judged, Verdict};
+use cdcl_sat::{write_dimacs, Cnf};
+use coding_adventures_sha256::sha256_hex;
+use hnl_aig::{import, CutAig};
+use hnl_flat::FlatNetlist;
+
+/// What a run learned that is **not committed** (VER18 8.1): printed, gated, never compared.
+#[derive(Clone, Debug)]
+pub struct Uncommitted {
+    /// The solve's evidence: conflicts, `check_work`, certificate id.
+    pub evidence: Evidence,
+    /// The first-kill control: its catalogue id and a description.
+    pub control: String,
+    /// Candidates before the control that stayed UNSAT (redundant logic).
+    pub survivors: Vec<String>,
+    /// Replay notes (which engines confirmed what).
+    pub notes: Vec<String>,
+}
+
+/// Enumeration and SAT agreed (VER18 7.4).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Calibration {
+    /// Patterns enumerated.
+    pub cases: u64,
+    /// Patterns on which the control failed (at least 1, and it contains the SAT model).
+    pub control_failing: u64,
+}
+
+/// The result of a successful run.
+#[derive(Clone, Debug)]
+pub struct Report {
+    /// One row per obligation: `<id>/miter`, then `<id>/exhaustive` when enumerable.
+    pub rows: Vec<Row>,
+    /// The uncommitted evidence.
+    pub uncommitted: Uncommitted,
+    /// Present exactly when the block was small enough to enumerate.
+    pub calibration: Option<Calibration>,
+}
+
+fn hw(code: Code, m: impl Into<String>) -> Failure {
+    Failure::finding(code, m)
+}
+
+/// Refuse a CNF the checker's default `max_vars` would reject: the obligation is too big for
+/// this encoding and there is no point solving it (`HW05`, no verdict).
+pub(crate) fn check_checker_size(cnf: &Cnf) -> Result<(), Failure> {
+    if cnf.num_vars > drat_check::DEFAULT_MAX_VARS {
+        return Err(hw(
+            Code::Hw05,
+            format!(
+                "no verdict: the CNF has {} variables, above the checker's default limit {}; the remedy is a better encoding",
+                cnf.num_vars,
+                drat_check::DEFAULT_MAX_VARS
+            ),
+        ));
+    }
+    Ok(())
+}
+
+/// Decode a SAT model of the claim's miter and replay it: the disagreement must reproduce on
+/// the concrete side. A model that does not replay is an **internal error**, never a pass.
+pub(crate) fn replayed_counterexample(
+    claim: &Claim<'_>,
+    cut: &CutAig,
+    miter: &Miter,
+    enc: &Encoded,
+    model: &[bool],
+) -> Failure {
+    let (i, s) = miter.decode(enc, model);
+    match point_eval(claim, cut, &i, &s, None) {
+        Err(e) => e,
+        Ok(p) if !p.ok => Failure::Internal(
+            "SAT model violates the claim's own constraints when replayed".to_string(),
+        ),
+        Ok(p) if !p.any_bad() => Failure::Internal(
+            "the solver found a counterexample that does not replay: the netlist and the specification agree at the decoded point"
+                .to_string(),
+        ),
+        Ok(p) => {
+            let names = group_names(cut, claim);
+            let groups = p
+                .bad
+                .iter()
+                .enumerate()
+                .filter(|(_, &b)| b)
+                .map(|(k, _)| names[k].clone())
+                .collect();
+            Failure::Counterexample(Box::new(Counterexample {
+                claim: claim.id.clone(),
+                i,
+                s,
+                groups,
+            }))
+        }
+    }
+}
+
+/// Non-vacuity (VER18 6.4): the CNF of the constraints alone must be SAT, and its model must
+/// satisfy both predicates when replayed (the concrete domain *and* `Aig::eval`).
+fn check_nonvacuity(claim: &Claim<'_>, cut: &CutAig, miter: &Miter, limits: &Limits) -> Result<(), Failure> {
+    let enc = miter.encode(false);
+    check_checker_size(&enc.cnf)?;
+    let out = solve_cnf(&enc.cnf, limits.max_conflicts, false);
+    match out.verdict {
+        Verdict::Unknown => Err(hw(
+            Code::Hw05,
+            "no verdict: the conflict budget ran out checking that the constraints are satisfiable",
+        )),
+        Verdict::Unsat => Err(hw(
+            Code::Hw07,
+            "the constraints (environment and invariant) are unsatisfiable: every claim under them would hold vacuously",
+        )),
+        Verdict::Sat(model) => {
+            if !model_satisfies(&enc.cnf, &model) {
+                return Err(Failure::Internal(
+                    "the non-vacuity model violates its own formula".to_string(),
+                ));
+            }
+            let (i, s) = miter.decode(&enc, &model);
+            let p = point_eval(claim, cut, &i, &s, None)?;
+            let all: Vec<bool> = i.iter().chain(&s).copied().collect();
+            let edges_hold = [miter.env, miter.inv]
+                .into_iter()
+                .flatten()
+                .all(|e| miter.aig.eval(e, &all));
+            if !p.ok || !edges_hold {
+                return Err(Failure::Internal(
+                    "the non-vacuity model does not satisfy the constraints when replayed".to_string(),
+                ));
+            }
+            Ok(())
+        }
+    }
+}
+
+fn pattern_of(i: &[bool], s: &[bool]) -> u64 {
+    i.iter()
+        .chain(s)
+        .enumerate()
+        .fold(0u64, |acc, (k, &b)| acc | (u64::from(b) << k))
+}
+
+fn describe(m: &Mutation) -> String {
+    format!("{} {:?}", m.id(), m)
+}
+
+/// The `iface` field: structural digests of the constraint cones (VER18 8.2), or `None`.
+fn iface(miter: &Miter) -> Option<String> {
+    let mut parts = vec!["K=1".to_string()];
+    if let Some(e) = miter.env {
+        parts.push(format!("env={}", cone_digest(&miter.aig, e)));
+    }
+    if let Some(e) = miter.inv {
+        parts.push(format!("inv={}", cone_digest(&miter.aig, e)));
+    }
+    (parts.len() > 1).then(|| parts.join(","))
+}
+
+/// The shape rule of VER18 5.1 and 5.2: a combinational claim has no flip-flops, a step claim
+/// has some.
+fn check_shape(claim: &Claim<'_>, cut: &CutAig) -> Result<(), Failure> {
+    match (claim.kind, cut.s.is_empty()) {
+        (Kind::Comb, false) => Err(hw(
+            Code::Hw10,
+            "a comb-equiv claim needs a purely combinational module; a module with flip-flops is step-equiv",
+        )),
+        (Kind::Step, true) => Err(hw(
+            Code::Hw10,
+            "a step-equiv claim needs at least one flip-flop; a module without state is comb-equiv",
+        )),
+        _ => Ok(()),
+    }
+}
+
+/// The CNF of the claim's obligation on `net` (`Env`, `Inv`, `Bad`; one CNF, no assumptions),
+/// exactly what [`prove`] solves. Exposed so a caller can write DIMACS, and so a test can hand
+/// the solver path a tampered proof.
+pub fn obligation_cnf(claim: &Claim<'_>, net: &FlatNetlist, limits: &Limits) -> Result<Cnf, Failure> {
+    limits.validate()?;
+    let cut = import(net).map_err(|e| hw(Code::Hw01, format!("the netlist cannot be imported: {e}")))?;
+    check_shape(claim, &cut)?;
+    let miter = Miter::build(claim, &cut, None, limits)?;
+    Ok(miter.encode(true).cnf)
+}
+
+/// Run every gate for `claim` on `net`. See the module documentation.
+pub fn prove(claim: &Claim<'_>, net: &FlatNetlist, limits: &Limits) -> Result<Report, Failure> {
+    limits.validate()?;
+    // `write` validates the value and gives the bytes the identity is the hash of.
+    let hnlf = hnl_flat::write(net).map_err(|e| hw(Code::Hw01, format!("the netlist is not a valid HNLF value: {e}")))?;
+    let netlist_id = hnl_flat::identity(&hnlf);
+    let cut = import(net).map_err(|e| hw(Code::Hw01, format!("the netlist cannot be imported: {e}")))?;
+
+    check_shape(claim, &cut)?;
+
+    let miter = Miter::build(claim, &cut, None, limits)?;
+    let witnessed = miter.has_constraints();
+    if witnessed {
+        check_nonvacuity(claim, &cut, &miter, limits)?;
+    }
+
+    // The obligation: one CNF, no assumptions.
+    let enc = miter.encode(true);
+    check_checker_size(&enc.cnf)?;
+    let out = solve_cnf(&enc.cnf, limits.max_conflicts, true);
+    let evidence = match judge(&enc.cnf, &out, limits)? {
+        Judged::Holds(ev) => ev,
+        Judged::Model(model) => return Err(replayed_counterexample(claim, &cut, &miter, &enc, &model)),
+    };
+    let dimacs = write_dimacs(&enc.cnf);
+
+    let collapse = if miter.bad == bit_blaster::aig::Edge::FALSE {
+        Some(CollapseReason::ConstantFold)
+    } else if propagation_refutes(&enc.cnf) {
+        Some(CollapseReason::PropagationOnly)
+    } else {
+        None
+    };
+
+    // Calibration of the original (VER18 7.4): enumeration must also say "holds".
+    let n_bits = cut.i.len() + cut.s.len();
+    let enumerable = n_bits <= limits.enum_bits as usize;
+    let enum_original = if enumerable {
+        let r = enumerate(claim, &cut, limits.enum_bits, None, None)?;
+        if r.failing != 0 {
+            return Err(hw(
+                Code::Hw08,
+                format!(
+                    "calibration: the DRAT-checked SAT miter is UNSAT but enumeration found {} failing patterns (first {}); neither is trusted",
+                    r.failing,
+                    r.first_failing.unwrap_or(0)
+                ),
+            ));
+        }
+        Some(r)
+    } else {
+        None
+    };
+
+    // The mandatory control: a netlist mutation that must be SAT and replay.
+    let candidates = catalogue(net, limits.max_candidates);
+    let ctl = crate::control::first_kill(claim, net, &cut, &candidates, limits)?;
+    let conj = crate::control::conj_controls(claim, &cut, limits)?;
+    if conj.killed != conj.total {
+        return Err(hw(Code::Hw06, "a per-group control survived"));
+    }
+
+    // Calibration of the control: enumeration must fail on it and contain the SAT model.
+    let calibration = match &enum_original {
+        Some(r) => {
+            let probe = pattern_of(&ctl.i, &ctl.s);
+            let em: EnumResult = enumerate(claim, &ctl.mutant, limits.enum_bits, None, Some(probe))?;
+            if em.failing == 0 || em.probe_failing != Some(true) {
+                return Err(hw(
+                    Code::Hw08,
+                    "calibration: the control is SAT with a replayed model, but enumeration does not list that model among the failing patterns",
+                ));
+            }
+            Some(Calibration {
+                cases: r.cases,
+                control_failing: em.failing,
+            })
+        }
+        None => None,
+    };
+
+    let spec_sha = sha256_hex(&claim.spec_source);
+    let iface = iface(&miter);
+    let env_id = claim.env.as_ref().map(|c| c.id.clone());
+    let inv_id = claim.inv.as_ref().map(|c| c.id.clone());
+    let label = collapse.map_or_else(|| LABEL_SAT_DRAT.to_string(), label_sat_collapsed);
+    let collapsed = collapse.map_or(Collapsed::No, Collapsed::Reason);
+    let module = net.top.clone();
+
+    let mut rows = vec![Row {
+        id: format!("{}/miter", claim.id),
+        netlist: netlist_id.clone(),
+        module: module.clone(),
+        module_sha: netlist_id.clone(),
+        method: Method::SatDrat,
+        k: None,
+        domain: "-".to_string(),
+        cases: None,
+        ands: Some(miter.aig.num_ands()),
+        vars: Some(enc.cnf.num_vars),
+        clauses: Some(enc.cnf.clauses.len()),
+        cnf: Some(sha256_hex(dimacs.as_bytes())),
+        spec: spec_sha.clone(),
+        abs: None,
+        iface: iface.clone(),
+        inv: inv_id.clone(),
+        reset: claim.reset.clone(),
+        env: env_id.clone(),
+        verdict: RowVerdict::Unsat,
+        collapsed,
+        control: ControlKind::Sat,
+        control_index: Some(ctl.index),
+        conj_controls: Some((conj.killed, conj.total)),
+        witness: witnessed,
+        diff_start: None,
+        label,
+    }];
+
+    if let Some(r) = &enum_original {
+        // `domain: full` only if no constraint removed a pattern (VER18 2.2 condition 2).
+        let domain = if claim.has_constraints() {
+            let ids: Vec<&str> = [env_id.as_deref(), inv_id.as_deref()].into_iter().flatten().collect();
+            format!("restricted:{}", ids.join("+"))
+        } else {
+            "full".to_string()
+        };
+        let label = if claim.has_constraints() {
+            LABEL_ENUM_RESTRICTED
+        } else {
+            LABEL_ENUM_FULL
+        };
+        rows.push(Row {
+            id: format!("{}/exhaustive", claim.id),
+            netlist: netlist_id.clone(),
+            module,
+            module_sha: netlist_id,
+            method: Method::Enumerated,
+            k: None,
+            domain,
+            cases: Some(r.cases),
+            ands: None,
+            vars: None,
+            clauses: None,
+            cnf: None,
+            spec: spec_sha,
+            abs: None,
+            iface,
+            inv: inv_id,
+            reset: claim.reset.clone(),
+            env: env_id,
+            verdict: RowVerdict::EnumeratedEqual,
+            collapsed: Collapsed::NotApplicable,
+            control: ControlKind::Killed,
+            control_index: Some(ctl.index),
+            conj_controls: None,
+            witness: witnessed,
+            diff_start: None,
+            label: label.to_string(),
+        });
+    }
+
+    Ok(Report {
+        rows,
+        uncommitted: Uncommitted {
+            evidence,
+            control: describe(&ctl.mutation),
+            survivors: ctl.survivors.iter().map(|(k, m)| format!("{k}: {}", describe(m))).collect(),
+            notes: vec![
+                "control replayed on the AIG evaluator and the concrete specification (the cycle simulator is a later slice)"
+                    .to_string(),
+            ],
+        },
+        calibration,
+    })
+}
+
+/// The calibration of VER18 7.4 on its own: both enumeration and SAT are run on the original
+/// and on the control and must agree. Refuses (`HW01`) a block too big to enumerate.
+pub fn calibrate(claim: &Claim<'_>, net: &FlatNetlist, limits: &Limits) -> Result<Calibration, Failure> {
+    let report = prove(claim, net, limits)?;
+    report.calibration.ok_or_else(|| {
+        hw(
+            Code::Hw01,
+            "the block has more AIG input bits than the enumeration limit, so there is nothing to calibrate against",
+        )
+    })
+}

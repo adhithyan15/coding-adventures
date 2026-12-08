@@ -1352,6 +1352,7 @@ members = [
     "ingot4-oracles",
     "hnl-flat",
     "hnl-aig",
+    "hw-proof",
     "synthesis",
     "tech-mapping",
     "sky130-pdk",
