@@ -38,6 +38,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `eval::machine_confirms` names its call site in the internal error; tests hand each of the three call sites a wrong netlist. Tests for the digest, the per-control comparison and the wiring kill the mutants that survived the previous round.
 - Corrected stale text: a CNF above the checker's variable limit is HW04, not HW05.
 
+### Third review round (L1-L6)
+- `prove` refuses (HW10) a claim with separately written or native forms on a block above `enum_bits`; `Symbolic` replacement through `&mut Symbolic` is detected (HW10).
+- `Row::render` enforces a grammar on every field; claim ids are validated at the top of `prove`; messages echo caller text escaped, capped and with forbidden words masked.
+- The chip name is checked for forbidden words; an empty job list is HW10.
+- Tests for the survivors of the reviewer's mutation run (shape rules, `cnf` digest, native cross-check on every port, clock bit, limit validation, predicate width, `witness none`, the `enum_bits` boundary, non-vacuity Unknown, extra lines after `end`).
+- Docs: `cases`/`patterns` in `enumerate.rs`, the uncommitted note names `Machine`, README and VER18 14.2 say enumeration has no wall-clock budget (measured).
+
 ### Divergences from VER18 (recorded in the spec)
 - Control candidates are in cell-index order (HNLF has no cell names).
 - M-invert uses the complement cell kind.

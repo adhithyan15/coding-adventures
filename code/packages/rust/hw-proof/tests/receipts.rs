@@ -228,7 +228,11 @@ fn free_text_cannot_forge_a_row_or_a_field() {
         let e = gen(chip, &limits, &[]).unwrap_err();
         assert_eq!(e.code(), Some(Code::Hw10), "{chip:?}");
     }
-    assert!(gen("a-b_9", &limits, &[]).is_ok());
+    // A good chip name with no claim is still refused (an empty receipt says nothing).
+    assert_eq!(
+        gen("a-b_9", &limits, &[]).unwrap_err().code(),
+        Some(Code::Hw10)
+    );
     // Duplicate row ids are refused.
     let jobs = vec![
         Job {

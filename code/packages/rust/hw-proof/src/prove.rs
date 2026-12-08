@@ -277,6 +277,8 @@ pub fn obligation_cnf(
 
 /// Run every gate for `claim` on `net`. See the module documentation.
 pub fn prove(claim: &Claim<'_>, net: &FlatNetlist, limits: &Limits) -> Result<Report, Failure> {
+    // The claim id is caller text that every message and row will carry: validate it first.
+    crate::receipt::id_token("a claim id", &claim.id)?;
     limits.validate()?;
     // `write` validates the value and gives the bytes the identity is the hash of.
     let hnlf = hnl_flat::write(net).map_err(|e| {
@@ -290,6 +292,20 @@ pub fn prove(claim: &Claim<'_>, net: &FlatNetlist, limits: &Limits) -> Result<Re
         import(net).map_err(|e| hw(Code::Hw01, format!("the netlist cannot be imported: {e}")))?;
 
     check_shape(claim, &cut)?;
+
+    // A claim whose forms are only compared by enumeration cannot be accepted where it cannot
+    // be enumerated (VER18 7.5): above `enum_bits` nothing would ever compare them.
+    let n_bits = cut.i.len() + cut.s.len();
+    let enumerable = n_bits <= limits.enum_bits as usize;
+    if !enumerable && claim.needs_enumeration() {
+        return Err(hw(
+            Code::Hw10,
+            format!(
+                "the claim has separately written or native forms, which only enumeration compares, and the block has {n_bits} AIG input bits, above the enumeration limit {}",
+                limits.enum_bits
+            ),
+        ));
+    }
 
     let miter = Miter::build(claim, &cut, None, limits)?;
     let witnessed = miter.has_constraints();
@@ -320,8 +336,6 @@ pub fn prove(claim: &Claim<'_>, net: &FlatNetlist, limits: &Limits) -> Result<Re
     };
 
     // Calibration of the original (VER18 7.4): enumeration must also say "holds".
-    let n_bits = cut.i.len() + cut.s.len();
-    let enumerable = n_bits <= limits.enum_bits as usize;
     let enum_original = if enumerable {
         let r = enumerate(claim, &cut, limits.enum_bits, None, None)?;
         if r.failing != 0 {
@@ -460,7 +474,7 @@ pub fn prove(claim: &Claim<'_>, net: &FlatNetlist, limits: &Limits) -> Result<Re
             control: describe(&ctl.mutation),
             survivors: ctl.survivors.iter().map(|(k, m)| format!("{k}: {}", describe(m))).collect(),
             notes: vec![
-                "control replayed on the AIG evaluator and the concrete specification (the cycle simulator is a later slice)"
+                "control and counterexample models replayed on the AIG evaluator, the concrete specification and hnl_flat::Machine (the hardware-vm simulator is a later slice)"
                     .to_string(),
             ],
         },
@@ -633,5 +647,26 @@ mod tests {
                 .contains("cycle-model replay of the counterexample"),
             "{e}"
         );
+    }
+
+    #[test]
+    fn a_non_vacuity_solve_that_runs_out_of_conflicts_is_hw05_not_a_pass() {
+        // `check_nonvacuity` on its own (the main solve would hit the same budget in `prove`,
+        // which is why only a direct call can tell a refusal here from one there).
+        let net = and_net();
+        let cut = import(&net).unwrap();
+        let claim = drifting_claim();
+        let miter = Miter::build(&claim, &cut, None, &Limits::ROUTE).unwrap();
+        let none = Limits {
+            max_conflicts: 0,
+            ..Limits::ROUTE
+        };
+        match check_nonvacuity(&claim, &cut, &miter, &none) {
+            Err(e) => assert_eq!(e.code(), Some(Code::Hw05), "{e}"),
+            // A solver that finds the model with no conflict at all has not run out: then the
+            // budget-zero case cannot be reached with this formula, and the next one must.
+            Ok(()) => panic!("a zero conflict budget did not give Unknown on the constraints"),
+        }
+        assert!(check_nonvacuity(&claim, &cut, &miter, &Limits::ROUTE).is_ok());
     }
 }

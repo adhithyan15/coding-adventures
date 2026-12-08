@@ -240,15 +240,19 @@ impl Miter {
                 bits: cut.s.clone(),
             },
         };
+        let sym_id = sym.id();
         let SpecOut { outputs, next } = (claim.sym)(&mut sym, &io);
+        ensure_same_domain(&sym, sym_id)?;
         let env = predicate_edge(
             &mut sym,
+            sym_id,
             claim.env.as_ref().map(|c| &c.sym),
             &io,
             "environment",
         )?;
         let inv = predicate_edge(
             &mut sym,
+            sym_id,
             claim.inv.as_ref().map(|c| &c.sym),
             &io,
             "invariant",
@@ -402,14 +406,30 @@ impl Miter {
     }
 }
 
+/// A claim's closures get `&mut Symbolic`, so they can assign a whole new value through it,
+/// which would discard the sticky fault and the AND budget the builder installed. Every
+/// `Symbolic` has an identity the constructors hand out; a different one after the closure
+/// returns means the domain was replaced (`HW10`).
+fn ensure_same_domain(sym: &Symbolic, expected: u64) -> Result<(), Failure> {
+    if sym.id() == expected {
+        Ok(())
+    } else {
+        Err(hw10(
+            "the claim replaced the symbolic domain it was given, which discards its fault record and size budget",
+        ))
+    }
+}
+
 fn predicate_edge(
     sym: &mut Symbolic,
+    sym_id: u64,
     f: Option<&crate::claim::SymPred<'_>>,
     io: &SpecIo<BitVec>,
     what: &str,
 ) -> Result<Option<Edge>, Failure> {
     let Some(f) = f else { return Ok(None) };
     let v = f(sym, io);
+    ensure_same_domain(sym, sym_id)?;
     if let Some(fault) = sym.fault() {
         // A TooLarge fault is reported by the caller; everything else is the predicate's.
         if !matches!(fault, crate::domain::DomainFault::TooLarge { .. }) {
@@ -679,7 +699,7 @@ mod tests {
             }
         });
         assert_eq!(e.code(), Some(Code::Hw10));
-        assert!(e.to_string().contains("replaced the netlist's part"), "{e}");
+        assert!(e.to_string().contains("replaced the"), "{e}");
         // A graph that is too short is the same refusal.
         let e = hostile(|d, _| {
             let (g, x) = graph(2);
@@ -689,7 +709,26 @@ mod tests {
                 next: None,
             }
         });
-        assert!(e.to_string().contains("replaced the netlist's part"), "{e}");
+        assert!(e.to_string().contains("replaced the"), "{e}");
+    }
+
+    #[test]
+    fn a_claim_that_replaces_the_domain_to_dodge_its_budget_is_hw10() {
+        // The replacement keeps the netlist's graph (so the prefix check passes) but is a
+        // fresh domain: no sticky fault, an unlimited AND budget.
+        let e = hostile(|d, _| {
+            let g = d.aig().clone();
+            *d = Symbolic::new(g, usize::MAX);
+            SpecOut {
+                outputs: vec![BitVec::constant(1, 0)],
+                next: None,
+            }
+        });
+        assert_eq!(e.code(), Some(Code::Hw10));
+        assert!(
+            e.to_string().contains("replaced the symbolic domain"),
+            "{e}"
+        );
     }
 
     #[test]
@@ -724,5 +763,53 @@ mod tests {
             e.to_string().contains("not a node of the miter's graph"),
             "{e}"
         );
+    }
+
+    #[test]
+    fn a_symbolic_output_of_the_wrong_width_is_refused_by_the_miter_itself() {
+        // The miter checks the shape of what the symbolic form returned; enumeration checks
+        // the concrete form separately. Narrow (zero bits) and wide (two bits) are both HW10.
+        for bits in [0usize, 2] {
+            let e = hostile(move |_, _| SpecOut {
+                outputs: vec![BitVec::constant(bits, 0)],
+                next: None,
+            });
+            assert_eq!(e.code(), Some(Code::Hw10), "{bits}");
+            assert!(e.to_string().contains("specification output 0 is"), "{e}");
+        }
+    }
+
+    #[test]
+    fn a_two_bit_predicate_is_refused_by_the_miter_itself() {
+        let claim = Claim::from_parts(
+            Kind::Comb,
+            "gate/t/and",
+            "s",
+            |d, io| {
+                let (a0, a1) = (d.bit(&io.inputs[0], 0), d.bit(&io.inputs[0], 1));
+                SpecOut {
+                    outputs: vec![d.and(&a0, &a1)],
+                    next: None,
+                }
+            },
+            |d, io| {
+                let (a0, a1) = (d.bit(&io.inputs[0], 0), d.bit(&io.inputs[0], 1));
+                SpecOut {
+                    outputs: vec![d.and(&a0, &a1)],
+                    next: None,
+                }
+            },
+        )
+        .with_env_parts(
+            "gate/t/env",
+            |d, _| d.constant(2, 3),
+            |d, _| d.constant(2, 3),
+        );
+        let cut = import(&and_net()).unwrap();
+        let e = Miter::build(&claim, &cut, None, &Limits::ROUTE)
+            .err()
+            .expect("refused");
+        assert_eq!(e.code(), Some(Code::Hw10));
+        assert!(e.to_string().contains("2 bits wide"), "{e}");
     }
 }

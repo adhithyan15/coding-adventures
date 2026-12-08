@@ -370,7 +370,14 @@ pub struct Symbolic {
     aig: Aig,
     max_ands: usize,
     fault: Option<DomainFault>,
+    /// Which value this is. Every constructor takes a fresh number, so a closure that
+    /// assigns `*d = Symbolic::new(..)` (to wipe the sticky fault or lift the AND budget)
+    /// leaves a domain with a different identity, which the miter builder detects.
+    id: u64,
 }
+
+/// The source of [`Symbolic`] identities.
+static NEXT_SYMBOLIC_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
 
 impl Symbolic {
     /// A domain over `aig`, refusing to grow it past `max_ands` AND nodes.
@@ -379,7 +386,13 @@ impl Symbolic {
             aig,
             max_ands,
             fault: None,
+            id: NEXT_SYMBOLIC_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
         }
+    }
+
+    /// The identity of this value (see the field).
+    pub(crate) fn id(&self) -> u64 {
+        self.id
     }
 
     /// The graph.

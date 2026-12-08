@@ -120,6 +120,10 @@ pub struct Claim<'a> {
     pub(crate) inv: Option<Constraint<'a>>,
     pub(crate) reset: Option<String>,
     pub(crate) native: Option<NativeFn<'a>>,
+    /// Whether any form was written separately for the two domains (`from_parts`,
+    /// `with_env_parts`): the two forms are then only known to agree where something compares
+    /// them, which is enumeration.
+    pub(crate) separate_forms: bool,
 }
 
 impl<'a> Claim<'a> {
@@ -134,6 +138,7 @@ impl<'a> Claim<'a> {
             inv: None,
             reset: None,
             native: None,
+            separate_forms: false,
         }
     }
 
@@ -162,6 +167,13 @@ impl<'a> Claim<'a> {
     }
 
     /// A claim whose symbolic and concrete forms are written separately (VER18 7.5).
+    ///
+    /// The two forms must mean the same thing, and nothing proves that they do except
+    /// enumeration, which compares the concrete form with the netlist on every input pattern
+    /// (and with `with_native`, the native form too). So `prove` **refuses** such a claim
+    /// (`HW10`) when the block has more AIG input bits than `Limits::enum_bits`: above that,
+    /// the forms would only be touched at replay points, and a symbolic form that differs from
+    /// the concrete one could earn a `checked` row.
     pub fn from_parts(
         kind: Kind,
         id: &str,
@@ -169,7 +181,9 @@ impl<'a> Claim<'a> {
         sym: impl Fn(&mut Symbolic, &SpecIo<BitVec>) -> SpecOut<BitVec> + 'a,
         conc: impl Fn(&mut Concrete, &SpecIo<Lanes>) -> SpecOut<Lanes> + 'a,
     ) -> Claim<'a> {
-        Claim::new(kind, id, source, Box::new(sym), Box::new(conc))
+        let mut c = Claim::new(kind, id, source, Box::new(sym), Box::new(conc));
+        c.separate_forms = true;
+        c
     }
 
     /// Constrain the inputs with an environment predicate `env` (VER18 5.4). Its cone must
@@ -197,6 +211,7 @@ impl<'a> Claim<'a> {
             sym: Box::new(sym),
             conc: Box::new(conc),
         });
+        self.separate_forms = true;
         self
     }
 
@@ -229,6 +244,12 @@ impl<'a> Claim<'a> {
     /// The claim kind.
     pub fn kind(&self) -> Kind {
         self.kind
+    }
+
+    /// Whether the claim has two forms that only enumeration compares: separately written
+    /// forms, or a native form.
+    pub(crate) fn needs_enumeration(&self) -> bool {
+        self.separate_forms || self.native.is_some()
     }
 
     /// Whether a native-integer form of the specification was supplied (VER18 7.5).

@@ -607,30 +607,41 @@ fn a_predicate_restrictive_only_on_the_first_and_one_later_build_never_passes() 
     // is no final rebuild any more: every control build is compared with the proof build, so
     // the first permissive build is HW10, whichever later build is the restrictive one.
     use std::cell::Cell;
+    /// `!cin` on the symbolic builds numbered 0 and `last`, the constant true on every other
+    /// symbolic build; the concrete form is fixed. (One form written once, so the claim has
+    /// no separately written forms and is not subject to the enumeration rule.)
+    struct Builds {
+        n: Cell<u32>,
+        last: u32,
+        concrete_restrictive: bool,
+    }
+    impl Pred for Builds {
+        fn eval<D: BvDomain>(&self, d: &mut D, io: &SpecIo<D::V>) -> D::V {
+            if std::any::type_name::<D>().ends_with("Symbolic") {
+                let n = self.n.get();
+                self.n.set(n + 1);
+                if n == 0 || n == self.last {
+                    d.not(&io.inputs[2])
+                } else {
+                    d.constant(1, 1)
+                }
+            } else if self.concrete_restrictive {
+                d.not(&io.inputs[2])
+            } else {
+                d.constant(1, 1)
+            }
+        }
+    }
     let net = adder(4);
     let spec = AdderSpec { w: 4, bug: false };
     for last in 0..24u32 {
         for concrete_restrictive in [false, true] {
-            let builds = Cell::new(0u32);
-            let claim = Claim::comb("gate/t/p9", "s", &spec).with_env_parts(
-                "gate/t/env",
-                |d, io| {
-                    let n = builds.get();
-                    builds.set(n + 1);
-                    if n == 0 || n == last {
-                        d.not(&io.inputs[2])
-                    } else {
-                        d.constant(1, 1)
-                    }
-                },
-                move |d, io| {
-                    if concrete_restrictive {
-                        d.not(&io.inputs[2])
-                    } else {
-                        d.constant(1, 1)
-                    }
-                },
-            );
+            let p = Builds {
+                n: Cell::new(0),
+                last,
+                concrete_restrictive,
+            };
+            let claim = Claim::comb("gate/t/p9", "s", &spec).with_env("gate/t/env", &p);
             let l = Limits {
                 enum_bits: 0,
                 ..Limits::default()
@@ -638,7 +649,7 @@ fn a_predicate_restrictive_only_on_the_first_and_one_later_build_never_passes() 
             let e = prove(&claim, &net, &l).expect_err("a drifting predicate passed");
             assert_eq!(e.code(), Some(Code::Hw10), "last {last}: {e}");
             assert!(e.to_string().contains("changed between two builds"), "{e}");
-            assert!(builds.get() >= 2, "a control build was reached");
+            assert!(p.n.get() >= 2, "a control build was reached");
         }
     }
 }

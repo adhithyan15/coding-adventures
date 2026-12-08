@@ -16,13 +16,14 @@
 //!
 //! The result is `full` if and only if all of these hold, and `restricted:<ids>` otherwise:
 //!
-//! 1. every AIG input bit was enumerated, so `cases = 2^n` exactly;
+//! 1. every AIG input bit was enumerated, so `patterns = 2^n` exactly (and `cases = patterns`, since nothing was removed);
 //! 2. no constraint (environment or invariant) removed a pattern: the claim has none;
 //! 3. the comparison was against a specification evaluator separate from the circuit
 //!    (the [`Concrete`](crate::domain::Concrete) domain, whose adder is not the AIG builder's).
 //!
 //! A claim with a constraint is evaluated only on the lanes where the constraint holds (and
-//! is `restricted`), and `cases` still counts the `2^n` patterns visited. Dropping one
+//! is `restricted`), and `cases` is the **live** count: the patterns on which the constraints
+//! hold (`patterns` still reports the `2^n` visited). Dropping one
 //! pattern or adding one constraint changes the string; a test asserts both.
 //!
 //! ## The native cross-check (VER18 7.5)

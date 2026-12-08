@@ -42,6 +42,20 @@ It depends on `hnl-flat`, `hnl-aig`, `bit-blaster`, `cdcl-sat`, `drat-check` and
    against a native function; without one, only the `/miter` row is emitted. A restricted row
    (a claim with `Env` or `Inv`) is `tested`, and its `cases` field is the **live** count: the
    patterns on which the constraints hold, not `2^n`.
+
+   **Two forms are only compared by enumeration.** A claim with separately written symbolic
+   and concrete forms (`from_parts`, `with_env_parts`) or a native form is **refused** (`HW10`)
+   when the block has more AIG input bits than `enum_bits`: above that, nothing would compare
+   the forms, and a symbolic form that differs from the concrete one could earn a `checked` row
+   (`round3::a_two_form_claim_on_a_block_too_big_to_enumerate_is_refused_not_checked`, a 16-bit
+   adder with a one-point trojan). A claim written once (`comb`, `step`, `with_env`) is not
+   affected.
+
+   **Enumeration has no wall-clock budget.** `enum_bits` (at most 30) bounds the patterns, not
+   the time. Measured here on the ripple adder with a native form (whole `prove`, including the
+   SAT proof and the controls): 17 input bits 17 ms, 21 bits 0.26 s, 23 bits 1.1 s in release
+   (13.8 s in a debug build); the cost doubles with each bit, so a 30-bit block is two minutes
+   or more even for a small design. Lower `enum_bits` to bound the time.
 6. **Sabotage controls** (7): a one-edit mutation of the netlist (or a flipped specification
    group) must come back SAT *and* replay, for the claim and for each compared group. A control
    that comes back UNSAT fails the run (`HW06`). `Env` and `Inv` are rebuilt for every control;
@@ -94,7 +108,7 @@ an unrelated row). `Row::render` refuses such a row too, and `rung_of` ranks it 
 | vacuous constraints | HW07 | `prove::check_nonvacuity` | `step` (contradictory `Env`) |
 | enumeration, native form or control disagree with SAT | HW08 | `enumerate`, `prove::calibrate` | `enumeration`, `flaky` |
 | stale or malformed receipt | HW09 | `receipt::check` | `receipts` |
-| claim misuse (`Env` reads state, width, fault, a foreign AIG edge as a result or as an operand, extra free variables, a replaced graph, a predicate that changes between builds, a claim that cites an `inv` or a `reset` given to `gen`, an id that is not `[A-Za-z0-9_./-]` or carries a forbidden word as a token) | HW10 | `miter`, `eval`, `receipt`, `control` | `step`, `hostile`, `flaky`, `review`, `miter::tests` |
+| claim misuse (a claim that replaces the symbolic domain it was given, a two-form claim above `enum_bits`, an empty job list, a chip name with a forbidden word, `Env` reads state, width, fault, a foreign AIG edge as a result or as an operand, extra free variables, a replaced graph, a predicate that changes between builds, a claim that cites an `inv` or a `reset` given to `gen`, an id that is not `[A-Za-z0-9_./-]` or carries a forbidden word as a token) | HW10 | `miter`, `eval`, `receipt`, `control` | `step`, `hostile`, `flaky`, `review`, `miter::tests` |
 | input refused, over a limit | HW01 | `limits`, `eval`, `import` | `hostile` |
 | SAT that does not replay, lying model, or a disagreement the independent cycle model does not reproduce | internal error | `prove`, `solve::judge`, `eval::machine_confirms` | `outcomes`, `flaky`, `solve::tests`, `eval::tests` |
 
@@ -158,6 +172,7 @@ of at most 2^30 patterns (2^24 words); a miter of at most 2^22 AND nodes, and a 
 - The `M-relax` and `M-spec` necessity controls, and the cycle-simulator (`hardware-vm`) replay of 7
   (the independent replay here is `hnl_flat::Machine`, the reference model).
 - Enumeration through the independent cycle model (only the counterexample and control replays use it).
+- A per-run wall-clock budget for enumeration.
 - Establishing an `Inv` or `reset` (`gen` refuses any claim that cites either until it can).
 - A partial `check` at a lower `enum-bits`.
 - The `abs`, `k` and `diff-start` receipt fields.

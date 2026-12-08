@@ -169,6 +169,40 @@ fn bits_text(bits: &[bool]) -> String {
     t
 }
 
+/// Echo caller-controlled text in a message: printable ASCII only (anything else becomes `?`),
+/// at most 160 characters, and every forbidden word (VER18 8.6) overwritten with `*`, so a
+/// message can never carry what a receipt may not, and can never be made huge or multi-line.
+pub(crate) fn echo(text: &str) -> String {
+    let mut out: String = text
+        .chars()
+        .take(160)
+        .map(|c| {
+            if c.is_ascii_graphic() || c == ' ' {
+                c
+            } else {
+                '?'
+            }
+        })
+        .collect();
+    let lower = out.to_ascii_lowercase();
+    let mut bytes = out.clone().into_bytes();
+    for w in crate::labels::FORBIDDEN_WORDS {
+        let mut from = 0;
+        while let Some(pos) = lower[from..].find(w) {
+            for b in &mut bytes[from + pos..from + pos + w.len()] {
+                *b = b'*';
+            }
+            from += pos + w.len();
+        }
+    }
+    // Only ASCII bytes were replaced by ASCII `*`, so this is valid UTF-8.
+    out = String::from_utf8(bytes).unwrap_or_default();
+    if text.chars().count() > 160 {
+        out.push_str("...");
+    }
+    out
+}
+
 impl fmt::Display for Failure {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -176,7 +210,7 @@ impl fmt::Display for Failure {
             Failure::Counterexample(c) => write!(
                 f,
                 "HW03: counterexample for {}: input bits (LSB first) {} state bits {} differ in {}",
-                c.claim,
+                echo(&c.claim),
                 bits_text(&c.i),
                 bits_text(&c.s),
                 c.groups.join(","),

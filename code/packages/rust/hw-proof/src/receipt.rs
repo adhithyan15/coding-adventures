@@ -53,7 +53,7 @@
 //! `Checked`. There is **no variant above `Checked`**, so no row can claim more.
 
 use crate::claim::Claim;
-use crate::error::{Code, Failure};
+use crate::error::{echo, Code, Failure};
 use crate::labels::{label_token, CollapseReason};
 use crate::limits::Limits;
 use crate::prove::{prove, Report};
@@ -263,6 +263,83 @@ pub(crate) fn refuse_citations(inv: Option<&str>, reset: Option<&str>) -> Result
     ))
 }
 
+/// 64 lower-case hex digits (a SHA-256).
+fn hex64(what: &str, s: &str) -> Result<(), Failure> {
+    if s.len() == 64 && s.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
+        Ok(())
+    } else {
+        Err(Failure::finding(
+            Code::Hw10,
+            format!(
+                "{what} must be 64 lower-case hex digits (got {} bytes)",
+                s.len()
+            ),
+        ))
+    }
+}
+
+/// `hnlf-sha256:` and 64 lower-case hex digits (an HNLF identity).
+fn sha_id(what: &str, s: &str) -> Result<(), Failure> {
+    match s.strip_prefix("hnlf-sha256:") {
+        Some(h) => hex64(what, h),
+        None => Err(Failure::finding(
+            Code::Hw10,
+            format!(
+                "{what} must be hnlf-sha256:<64 hex digits> (got {} bytes)",
+                s.len()
+            ),
+        )),
+    }
+}
+
+/// The `iface` field: `K=1` then `,env=<64 hex>` and/or `,inv=<64 hex>`, in that order.
+fn iface_grammar(s: &str) -> Result<(), Failure> {
+    let bad = || {
+        Failure::finding(Code::Hw10, "the iface field must be K=1,env=<hex>,inv=<hex> (each part optional, at least one present)")
+    };
+    let mut parts = s.split(',');
+    if parts.next() != Some("K=1") {
+        return Err(bad());
+    }
+    let rest: Vec<&str> = parts.collect();
+    let order: Vec<&str> = rest
+        .iter()
+        .map(|p| p.split('=').next().unwrap_or(""))
+        .collect();
+    let shape_ok = matches!(order.as_slice(), ["env"] | ["inv"] | ["env", "inv"]);
+    if !shape_ok {
+        return Err(bad());
+    }
+    for p in rest {
+        match p.split_once('=') {
+            Some((_, h)) => hex64("an iface digest", h)?,
+            None => return Err(bad()),
+        }
+    }
+    Ok(())
+}
+
+/// Whether `label` is one of the exact strings a row may carry (VER18 8.6), including the
+/// `collapsed (<reason>)` forms of the SAT label.
+fn known_label(label: &str) -> bool {
+    use crate::labels::*;
+    [
+        LABEL_ENUM_FULL,
+        LABEL_ENUM_RESTRICTED,
+        LABEL_SAT_DRAT,
+        LABEL_INDUCTION,
+        LABEL_REFINE_OBS,
+        LABEL_REFINE_NO_OBS,
+    ]
+    .contains(&label)
+        || [
+            CollapseReason::ConstantFold,
+            CollapseReason::PropagationOnly,
+        ]
+        .into_iter()
+        .any(|r| label == label_sat_collapsed(r))
+}
+
 fn dash<T: ToString>(v: &Option<T>) -> String {
     v.as_ref().map_or_else(|| "-".to_string(), T::to_string)
 }
@@ -283,6 +360,31 @@ impl Row {
             }
         }
         token("a domain", &self.domain)?;
+        // Every other free-form field has a fixed grammar; a row that does not fit it is a row
+        // somebody built by hand, and is refused rather than printed.
+        sha_id("a netlist digest", &self.netlist)?;
+        sha_id("a module digest", &self.module_sha)?;
+        hex64("a spec digest", &self.spec)?;
+        for (what, v) in [("a cnf digest", &self.cnf), ("an abs digest", &self.abs)] {
+            if let Some(v) = v {
+                hex64(what, v)?;
+            }
+        }
+        if let Some(i) = &self.iface {
+            iface_grammar(i)?;
+        }
+        if !matches!(self.diff_start, None | Some("loaded" | "reachable-only")) {
+            return Err(Failure::finding(
+                Code::Hw10,
+                "diff-start must be loaded or reachable-only",
+            ));
+        }
+        if !known_label(&self.label) {
+            return Err(Failure::finding(
+                Code::Hw10,
+                "a row's label must be one of the exact label strings of VER18 8.6",
+            ));
+        }
         let collapsed = match self.collapsed {
             Collapsed::No => "no",
             Collapsed::Reason(r) => r.as_str(),
@@ -343,12 +445,12 @@ fn check_chip(chip: &str) -> Result<(), Failure> {
         && chip
             .bytes()
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'-');
-    if ok {
+    if ok && crate::labels::forbidden_word_in_id(chip).is_none() {
         Ok(())
     } else {
         Err(Failure::finding(
             Code::Hw10,
-            "the chip name must be 1 to 64 characters of [a-z0-9_-], starting with a letter or digit",
+            "the chip name must be 1 to 64 characters of [a-z0-9_-], starting with a letter or digit, and must not carry a word a receipt never contains",
         ))
     }
 }
@@ -385,6 +487,12 @@ pub struct Generated {
 /// there is no partial receipt.
 pub fn gen(chip: &str, limits: &Limits, jobs: &[Job<'_>]) -> Result<Generated, Failure> {
     check_chip(chip)?;
+    if jobs.is_empty() {
+        return Err(Failure::finding(
+            Code::Hw10,
+            "a receipt needs at least one claim: an empty job list would print a receipt that says nothing, and an empty list is how a dropped claim looks",
+        ));
+    }
     limits.validate()?;
     let prefix = format!("gate/{chip}/");
     let mut text = header(chip, limits);
@@ -396,7 +504,7 @@ pub fn gen(chip: &str, limits: &Limits, jobs: &[Job<'_>]) -> Result<Generated, F
                 Code::Hw10,
                 format!(
                     "claim id {:?} must start with {prefix} and name a claim",
-                    job.claim.id
+                    echo(&job.claim.id)
                 ),
             ));
         }
@@ -410,7 +518,7 @@ pub fn gen(chip: &str, limits: &Limits, jobs: &[Job<'_>]) -> Result<Generated, F
             if seen.contains(&row.id) {
                 return Err(Failure::finding(
                     Code::Hw10,
-                    format!("duplicate row id {}", row.id),
+                    format!("duplicate row id {}", echo(&row.id)),
                 ));
             }
             seen.push(row.id.clone());
@@ -442,25 +550,6 @@ fn first_difference(committed: &str, regenerated: &str) -> Option<(usize, String
             }
         }
     }
-}
-
-/// Echo a line for a message: control characters escaped, at most 160 characters.
-fn echo(line: &str) -> String {
-    let mut out: String = line
-        .chars()
-        .take(160)
-        .map(|c| {
-            if c.is_ascii_graphic() || c == ' ' {
-                c
-            } else {
-                '?'
-            }
-        })
-        .collect();
-    if line.chars().count() > 160 {
-        out.push_str("...");
-    }
-    out
 }
 
 /// Regenerate everything in memory and compare with `committed` byte for byte (`HW09` on a
