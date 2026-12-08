@@ -1,14 +1,14 @@
 //! # The three netlists under check
 //!
 //! Each block is built by `ingot4-netlist`'s **module** generator (`alu_module`,
-//! `decode_module`, `jcn_taken_module`, through the instance form), wrapped in a top module
-//! whose ports are exactly the block's ports, and converted to the flat form the engine reads
-//! (`hnl_flat::from_netlist`, which flattens the hierarchy). So what is checked is the module
-//! the CPU top level instantiates, not a copy.
+//! `decode_module`, `jcn_taken_module`), that module is made the top of the netlist, and the
+//! netlist is converted to the flat form the engine reads (`hnl_flat::from_netlist`). So what
+//! is checked is the module the CPU top level instantiates, with its own ports, and the receipt
+//! names it (`module ingot4_alu`).
 
 use hnl_builder::NetlistBuilder;
 use hnl_flat::{from_netlist, FlatNetlist};
-use ingot4_netlist::{alu_inst, decode_inst, jcn_taken_module};
+use ingot4_netlist::{alu_module, decode_module, jcn_taken_module};
 
 /// The ALU, the decoder and the JCN condition, as flat netlists.
 #[derive(Clone, Debug)]
@@ -25,68 +25,33 @@ fn fail<E: std::fmt::Debug>(what: &str) -> impl FnOnce(E) -> String + '_ {
     move |e| format!("{what}: {e:?}")
 }
 
-/// The ALU block as a flat netlist.
+/// Define a block's module with `define` and make **that module the top** of the netlist, so
+/// the flat netlist has exactly the module's own ports (no wrapper that lists them again, which
+/// a new port could silently drift from) and the receipt's `module` field is the module's name.
+fn module_as_top(
+    what: &str,
+    define: impl FnOnce(&mut NetlistBuilder) -> String,
+) -> Result<FlatNetlist, String> {
+    let mut b = NetlistBuilder::new("ingot4_unused_root");
+    let name = define(&mut b);
+    let mut nl = b.finish().map_err(fail(what))?;
+    nl.top = name;
+    from_netlist(&nl).map_err(fail(what))
+}
+
+/// The ALU module as a flat netlist.
 pub fn alu_net() -> Result<FlatNetlist, String> {
-    let mut b = NetlistBuilder::new("ingot4_alu_top");
-    let op = b.input("op", 4);
-    let a = b.input("a", 4);
-    let x = b.input("b", 4);
-    let cy = b.input_bit("cy");
-    let o = alu_inst(&mut b, "u_alu", &op, &a, &x, cy);
-    b.output_bus("result", &o.result);
-    b.output_sig("cy_out", o.cy_out);
-    let nl = b.finish().map_err(fail("alu netlist"))?;
-    from_netlist(&nl).map_err(fail("alu conversion"))
+    module_as_top("alu netlist", alu_module)
 }
 
-/// The decoder block as a flat netlist.
+/// The decoder module as a flat netlist.
 pub fn decoder_net() -> Result<FlatNetlist, String> {
-    let mut b = NetlistBuilder::new("ingot4_decoder_top");
-    let op = b.input("op", 8);
-    let phase = b.input_bit("phase");
-    let d = decode_inst(&mut b, "u_dec", &op, phase);
-    b.output_bus("alu_op", &d.alu_op);
-    for (name, sig) in [
-        ("b_imm", d.b_imm),
-        ("acc_we", d.acc_we),
-        ("cy_we", d.cy_we),
-        ("xch_we", d.xch_we),
-        ("fim_we", d.fim_we),
-        ("push", d.push),
-        ("ret", d.ret),
-        ("jump", d.jump),
-        ("jcn", d.jcn),
-        ("halt", d.halt),
-        ("next_phase", d.next_phase),
-    ] {
-        b.output_sig(name, sig);
-    }
-    let nl = b.finish().map_err(fail("decoder netlist"))?;
-    from_netlist(&nl).map_err(fail("decoder conversion"))
+    module_as_top("decoder netlist", decode_module)
 }
 
-/// The JCN condition block as a flat netlist.
+/// The JCN condition module as a flat netlist.
 pub fn jcn_net() -> Result<FlatNetlist, String> {
-    let mut b = NetlistBuilder::new("ingot4_jcn_top");
-    let cond = b.input("cond", 4);
-    let acc_zero = b.input_bit("acc_zero");
-    let cy = b.input_bit("cy");
-    let test = b.input_bit("test");
-    let module = jcn_taken_module(&mut b);
-    let o = b.instance(
-        "u_jcn",
-        &module,
-        &[
-            ("cond", &cond),
-            ("acc_zero", &vec![acc_zero]),
-            ("cy", &vec![cy]),
-            ("test", &vec![test]),
-        ],
-    );
-    let taken = b.out_sig(&o, "taken");
-    b.output_sig("taken", taken);
-    let nl = b.finish().map_err(fail("jcn netlist"))?;
-    from_netlist(&nl).map_err(fail("jcn conversion"))
+    module_as_top("jcn netlist", jcn_taken_module)
 }
 
 impl Blocks {

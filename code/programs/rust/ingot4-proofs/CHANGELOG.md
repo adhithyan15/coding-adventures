@@ -2,9 +2,20 @@
 
 ## 0.1.0
 
+Review round 1: the sabotage sweep is the whole catalogue (514/372/24, all caught, asserted
+equal to the total); each block's module is the netlist top (`module ingot4_alu`, no wrapper);
+`tests/pf46_semantics.rs` re-derives every decoder line from instruction semantics; the
+decoder specification now cites its real sources; the command line takes `args_os` and maps a
+failed write to standard output to exit 2; the receipt reader re-checks the opened handle and
+names the path in errors; temporary names are tried in turn instead of failing on a stale one;
+tests use fresh scratch directories only and the word scan covers BUILD_windows, the
+capability file and the tests.
+
 First chip client of the hardware-proof engine (VER18; #20800, #20801; epic #20816).
 
-- Specifications written from PF46 and independent of the netlist builders: the ALU (every op,
+- Specifications written from PF46 (the decoder's control-line names and `alu_op` assignments
+  from PF46d section 4 and the header of `ingot4-netlist/src/decoder.rs`) and independent of the
+  builders' gate networks: the ALU (every op,
   carry and borrow), the instruction decoder (all 256 opcodes in both phases, every control
   line) and the JCN condition, each in two forms (`BvDomain` for the SAT miter and the 64-lane
   enumeration, and a plain-integer native form), so the receipt can say `domain: full`.

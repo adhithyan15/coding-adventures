@@ -24,6 +24,76 @@ static JCN_SPEC: JcnSpec = JcnSpec;
 
 const COMMITTED: &[u8] = include_bytes!("../receipts/blocks.txt");
 
+#[test]
+fn the_netlists_have_exactly_the_ports_the_specifications_read() {
+    // Port order and width are the contract between a netlist and a specification: a new
+    // port, a renamed port or a changed width in `ingot4-netlist` fails here, not silently.
+    let b = blocks();
+    let ports = |n: &hnl_flat::FlatNetlist| {
+        (
+            n.inputs
+                .iter()
+                .map(|p| (p.name.clone(), p.width as usize))
+                .collect::<Vec<_>>(),
+            n.outputs
+                .iter()
+                .map(|p| (p.name.clone(), p.bits.len()))
+                .collect::<Vec<_>>(),
+        )
+    };
+    let want = |i: &[(&str, usize)], o: &[(&str, usize)]| {
+        let f = |v: &[(&str, usize)]| {
+            v.iter()
+                .map(|(n, w)| (n.to_string(), *w))
+                .collect::<Vec<_>>()
+        };
+        (f(i), f(o))
+    };
+    assert_eq!(
+        ports(&b.alu),
+        want(
+            &[("op", 4), ("a", 4), ("b", 4), ("cy", 1)],
+            &[("result", 4), ("cy_out", 1)]
+        )
+    );
+    assert_eq!(
+        ports(&b.decoder),
+        want(
+            &[("op", 8), ("phase", 1)],
+            &[
+                ("alu_op", 4),
+                ("b_imm", 1),
+                ("acc_we", 1),
+                ("cy_we", 1),
+                ("xch_we", 1),
+                ("fim_we", 1),
+                ("push", 1),
+                ("ret", 1),
+                ("jump", 1),
+                ("jcn", 1),
+                ("halt", 1),
+                ("next_phase", 1),
+            ]
+        )
+    );
+    assert_eq!(
+        ports(&b.jcn),
+        want(
+            &[("cond", 4), ("acc_zero", 1), ("cy", 1), ("test", 1)],
+            &[("taken", 1)]
+        )
+    );
+    assert_eq!(
+        [
+            b.alu.top.as_str(),
+            b.decoder.top.as_str(),
+            b.jcn.top.as_str()
+        ],
+        ["ingot4_alu", "ingot4_decoder", "ingot4_jcn_taken"],
+        "the module itself is the top: no wrapper that lists the ports again"
+    );
+}
+
 fn blocks() -> Blocks {
     Blocks::build().expect("the blocks build")
 }
@@ -89,13 +159,21 @@ fn every_block_has_a_checked_miter_row_and_a_full_exhaustive_row() {
 
 // ------------------------------------------------------------ sabotage --
 
+/// Every candidate of the whole catalogue was caught: no mutant survived and none was
+/// equivalent (the full sweep found 514 ALU, 372 decoder and 24 JCN candidates; a catalogue
+/// that shrank below `at_least` would make this check weaker without failing).
+fn assert_every_mutant_caught(s: &Sweep, at_least: usize) {
+    assert!(s.total >= at_least, "swept only {}", s.total);
+    assert_eq!(s.caught, s.total, "{s:?}");
+    assert_eq!(s.equivalent, 0, "{s:?}");
+}
+
 #[test]
 fn a_sabotaged_alu_is_caught_with_a_counterexample_that_replays() {
     let b = blocks();
     let s = sweep(|| alu_claim(&ALU_SPEC), &b.alu, &ALU);
     println!("alu: {s:?}");
-    assert!(s.total > 80, "swept {}", s.total);
-    assert!(s.caught > 80 && s.caught + s.equivalent <= s.total);
+    assert_every_mutant_caught(&s, 500);
 }
 
 #[test]
@@ -103,8 +181,7 @@ fn a_sabotaged_decoder_is_caught_with_a_counterexample_that_replays() {
     let b = blocks();
     let s = sweep(|| decoder_claim(&DEC_SPEC), &b.decoder, &DECODER);
     println!("decoder: {s:?}");
-    assert!(s.total > 60, "swept {}", s.total);
-    assert!(s.caught > 60);
+    assert_every_mutant_caught(&s, 350);
 }
 
 #[test]
@@ -112,7 +189,7 @@ fn a_sabotaged_jcn_condition_is_caught_with_a_counterexample_that_replays() {
     let b = blocks();
     let s = sweep(|| jcn_claim(&JCN_SPEC), &b.jcn, &JCN);
     println!("jcn: {s:?}");
-    assert!(s.total >= 5 && s.caught >= 5);
+    assert_every_mutant_caught(&s, 20);
 }
 
 #[test]

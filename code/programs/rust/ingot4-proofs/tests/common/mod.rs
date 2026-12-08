@@ -18,12 +18,12 @@ pub struct Model {
     pub f: fn(u64) -> u64,
 }
 
-fn alu_packed(p: u64) -> u64 {
+pub fn alu_packed(p: u64) -> u64 {
     let (r, c) = alu_model(p & 15, (p >> 4) & 15, (p >> 8) & 15, (p >> 12) & 1);
     r | (c << 4)
 }
 
-fn decoder_packed(p: u64) -> u64 {
+pub fn decoder_packed(p: u64) -> u64 {
     let o = decoder_model(p & 255, (p >> 8) & 1);
     o.iter().enumerate().fold(0, |acc, (k, &v)| {
         // alu_op is 4 bits wide, every other line is one bit.
@@ -102,11 +102,11 @@ pub struct Sweep {
     pub total: usize,
 }
 
-/// Mutate `net` one edit at a time and run `claim` on every mutant. Each verdict is judged
+/// Mutate `net` one edit at a time (the **whole** catalogue, no cap) and run `claim` on every mutant. Each verdict is judged
 /// against an exhaustive evaluation of the mutant, and every counterexample is replayed
 /// independently of the engine: the mutant's output at that point must differ from the model.
 pub fn sweep(claim: impl Fn() -> Claim<'static>, net: &FlatNetlist, m: &Model) -> Sweep {
-    let mutations = catalogue(net, 256);
+    let mutations = catalogue(net, usize::MAX);
     let mut s = Sweep {
         total: mutations.len(),
         ..Sweep::default()

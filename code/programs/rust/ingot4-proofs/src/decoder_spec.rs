@@ -1,11 +1,31 @@
-//! # The Ingot-4 instruction decoder, as PF46 sections 4 and 6.4 state it
+//! # The Ingot-4 instruction decoder
 //!
 //! The decoder is a pure function of the instruction byte and the fetch phase. This file is
-//! its **specification** (hashed into the receipt's `spec` field) and it is a *table*, the
-//! way PF46 section 4 is a table: one row per opcode family, saying which bytes it matches
-//! (`byte & mask == value`), in which phase, and which control lines it asserts. The netlist
-//! (`ingot4_netlist::decode`) is a different shape (one AND per high nibble, an OR per line);
-//! nothing here reads it.
+//! its **specification** (hashed into the receipt's `spec` field), written as a *table*: one
+//! row per opcode family, saying which bytes it matches (`byte & mask == value`), in which
+//! phase, and which control lines it asserts.
+//!
+//! ## Where each fact comes from
+//!
+//! * Which bytes are which instruction, and what each does (what it writes, whether it takes
+//!   a second byte): PF46 section 4.2 (the subset) and 4.3 (decisions: every other byte is a
+//!   one-byte NOP, `SRC` and `ISZ` included).
+//! * The phase model (one-byte instructions act in the clock that reads them, two-byte
+//!   instructions act in the clock that reads the second byte): PF46 section 6.1 and PF46d
+//!   section 4.1.
+//! * The **names and meanings of the control lines** (`b_imm`, `acc_we`, `cy_we`, `xch_we`,
+//!   `fim_we`, `push`, `ret`, `jump`, `jcn`, `halt`, `next_phase`) and the `alu_op` of each
+//!   opcode: PF46d sections 4.1 to 4.3 and the header comment of
+//!   `ingot4-netlist/src/decoder.rs`. PF46 section 4 has no control-line table; the table
+//!   below copies that header's assignments, so for the *names* of the lines this file is
+//!   not independent of the builder's documentation.
+//!
+//! What is independent is the **shape**: the netlist (`ingot4_netlist::decode`) is one AND per
+//! high nibble and an OR per line; this file never reads that network. And
+//! `tests/pf46_semantics.rs` re-derives every line from the instruction semantics of PF46
+//! section 4.2 (which opcodes write `ACC`, write `CY`, push, pop, jump, halt, take a second
+//! byte), without this table, and checks the native form, this specification and the netlist
+//! against it on all 512 inputs.
 //!
 //! ```text
 //!  byte   name  phase 0 (first or only byte)         phase 1 (second byte)
@@ -77,7 +97,7 @@ const NEXT: u16 = 1 << 14;
 /// `byte & mask == value` asserts `word`.
 type Row = (u8, u8, u8, u16);
 
-/// PF46 section 4, row by row.
+/// One row per opcode family (see the header for the sources).
 const TABLE: [Row; 24] = [
     (0, 0xFF, 0x01, HALT),
     (0, 0xF0, 0x10, NEXT),

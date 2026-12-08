@@ -74,8 +74,7 @@ impl Spec for AluSpec {
         // incoming borrow is CY itself (CY = 0: plain a - b, as in the PF46 worked example).
         // The carry-out is "no borrow", written with a comparison rather than the netlist's
         // inverted-operand adder.
-        let borrow5 = d.concat(&zero4, cy);
-        let b_plus = d.add(&b5, &borrow5);
+        let b_plus = d.add(&b5, &cy5);
         let diff = d.sub(&a5, &b_plus);
         let diff4 = d.slice(&diff, 3, 0);
         let lt = d.ult(&a5, &b_plus);

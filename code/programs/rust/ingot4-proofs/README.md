@@ -81,9 +81,17 @@ conditioning):
 | 12 | TCS | 9 + cy | 0 |
 | 13 to 15 | reserved | a (as HOLD) | cy |
 
-`src/decoder_spec.rs` is the opcode table of PF46 section 4 (24 rows: byte mask, value, phase,
-control lines), and `src/jcn_spec.rs` is the JCN rule `taken = (C2 & ACC==0 | C1 & CY | C0 &
-TEST) XOR C3`. Each spec is also written a second time as plain integer code (the `*_native`
+`src/decoder_spec.rs` is a 24-row table (byte mask, value, phase, control lines). Its sources:
+which bytes are which instruction and what each does come from PF46 section 4.2 and 4.3, the
+phase model from PF46 section 6.1 and PF46d section 4.1, and the **names and meanings of the
+control lines and each opcode's `alu_op`** from PF46d section 4 and the header comment of
+`ingot4-netlist/src/decoder.rs` (PF46 section 4 has no control-line table). So the table is
+independent of the builder's gate network, not of the builder's documentation for the line
+names. `tests/pf46_semantics.rs` closes part of that gap: it re-derives every line from the
+instruction semantics (which opcodes write ACC or CY, push, pop, jump, halt, take a second byte)
+without the table and checks the native form, the specification and the netlist on all 512
+inputs. And `src/jcn_spec.rs` is the JCN rule `taken = (C2 & ACC==0 | C1 & CY | C0 &
+TEST) XOR C3`. Each specification is also written a second time as plain integer code (the `*_native`
 functions), with no shared helper.
 
 ## `domain: full`, and why it is the `exhaustive` rung
@@ -108,6 +116,14 @@ specification really do disagree on that input. The receipt records `control sat
 candidate's index, and `conj-controls n/n`: for each output port, flipping that port in the
 specification is also caught. If any control came back UNSAT, the run fails (`HW06`) and no row
 is written, because an UNSAT that survives sabotage proves nothing.
+
+## The module is the top
+
+Each netlist handed to the engine is the block's own module (`alu_module`, `decode_module`,
+`jcn_taken_module`) made the top of the netlist, so the ports are the module's and the receipt's
+`module` field is `ingot4_alu`, `ingot4_decoder`, `ingot4_jcn_taken`. There is no wrapper that
+lists ports again; `tests/engine.rs` pins each block's port names and widths, which are the
+contract with the specifications' input and output order.
 
 ## The receipt
 
@@ -159,8 +175,8 @@ variables and 1153 clauses).
 
 ## Tests
 
-* `tests/engine.rs`: the committed receipt is current and has the rows above; every single-gate
-  edit of each block is judged against an exhaustive evaluation and each counterexample is
+* `tests/engine.rs`: the committed receipt is current and has the rows above; **every** single-gate
+  edit of each block (the whole catalogue: 514 ALU, 372 decoder, 24 JCN candidates, no cap) must be caught, none equivalent, judged against an exhaustive evaluation and each counterexample is
   replayed independently; a specification with one op's carry inverted (every op, 1 to 12) is
   caught by SAT and by enumeration, which agree on the failing pattern and on exactly 512 failing
   patterns; the same for a decoder with `halt` inverted; a wrong native form is `HW08`.
@@ -171,6 +187,7 @@ variables and 1153 clauses).
 * `tests/hostile.rs`: tampered bytes, edited verdicts, truncated, extended, CRLF, non-UTF-8,
   huge-line and control-character receipts (all `HW09`, one short printable line); the file layer
   (`..`, symlink, directory, oversize, missing, unwritable); the command line.
+* `tests/pf46_semantics.rs`: the decoder lines re-derived from instruction semantics (see above).
 * `tests/specs.rs`: hand-written rows of PF46 against the models. `tests/words.rs`: forbidden
   words.
 

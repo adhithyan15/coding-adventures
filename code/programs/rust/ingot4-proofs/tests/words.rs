@@ -78,8 +78,25 @@ fn the_sources_and_the_documents_carry_no_forbidden_word() {
         .unwrap()
         .map(|e| e.unwrap().path())
         .collect();
-    files.extend(["README.md", "CHANGELOG.md", "BUILD", "Cargo.toml"].map(|f| root.join(f)));
-    assert!(files.len() >= 10);
+    files.extend(
+        [
+            "README.md",
+            "CHANGELOG.md",
+            "BUILD",
+            "BUILD_windows",
+            "Cargo.toml",
+            "required_capabilities.json",
+        ]
+        .map(|f| root.join(f)),
+    );
+    // The tests, except this file (which has to name the words it checks).
+    for e in fs::read_dir(root.join("tests")).unwrap() {
+        let p = e.unwrap().path();
+        if p.extension().is_some_and(|x| x == "rs") && p.file_name().unwrap() != "words.rs" {
+            files.push(p);
+        }
+    }
+    assert!(files.len() >= 18, "{} files", files.len());
     for f in files {
         let text = fs::read_to_string(&f).unwrap();
         assert_eq!(forbidden_word_in(&text), None, "{}", f.display());
