@@ -189,7 +189,17 @@ fn lockstep(nl: &Netlist, w: u32, rom: &[u8], max_steps: usize) -> Result<Stats,
                 Err(format!("{ctx}: {what} got {got:#x} want {want:#x}"))
             }
         };
-        eq("pc", sim.read("pc").unwrap(), oracle.pc as u64 & mask)?;
+        // The oracle's PC is 12 bits; at W=8 the netlist's is 8.  The
+        // stimulus keeps code inside the low page, and this makes sure: a
+        // masked compare must never hide an oracle PC past the netlist's
+        // reach.
+        if oracle.pc as u64 > mask {
+            return Err(format!(
+                "{ctx}: oracle pc {:#x} is outside the {mask:#x} the netlist can hold",
+                oracle.pc
+            ));
+        }
+        eq("pc", sim.read("pc").unwrap(), oracle.pc as u64)?;
         eq(
             "acc",
             sim.read("acc").unwrap(),
