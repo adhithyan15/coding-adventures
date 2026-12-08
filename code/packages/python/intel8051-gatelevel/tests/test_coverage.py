@@ -1,6 +1,6 @@
 """Additional coverage tests to hit all instruction paths in the simulator and decoder."""
 
-import pytest
+from _harness import raises
 from intel8051_simulator.state import SFR_B
 
 from intel8051_gatelevel import Intel8051GateLevelSimulator
@@ -8,7 +8,6 @@ from intel8051_gatelevel import Intel8051GateLevelSimulator
 HALT = 0xA5
 
 
-@pytest.fixture
 def sim():
     return Intel8051GateLevelSimulator()
 
@@ -632,7 +631,7 @@ class TestMiscCoverage:
                       HALT])
         sim.load(prog)
         sim.step()  # MOV R0, #0x80
-        with pytest.raises(ValueError, match="Indirect address"):
+        with raises(ValueError, match="Indirect address"):
             sim.step()  # MOV A, @R0
 
     def test_execute_captures_indirect_error(self, sim):

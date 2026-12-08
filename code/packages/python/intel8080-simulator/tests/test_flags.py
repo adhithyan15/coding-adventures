@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
-import pytest
+from functools import partial
+
+from _harness import wrap_test
+from coding_adventures_test_bootstrap import Suite
 
 from intel8080_simulator import (
     compute_ac_add,
@@ -42,15 +45,17 @@ class TestZeroFlag:
         assert compute_z(0xFF) is False
 
 
+_PARITY_CASES = [
+    (0x00, True),   # 0 ones → even
+    (0xFF, True),   # 8 ones → even
+    (0xAA, True),   # 4 ones → even (10101010)
+    (0x01, False),  # 1 one → odd
+    (0x03, False),  # 2 ones → even? No: 0b00000011 has 2 ones → even
+]
+
+
 class TestParityFlag:
-    @pytest.mark.parametrize("value,expected", [
-        (0x00, True),   # 0 ones → even
-        (0xFF, True),   # 8 ones → even
-        (0xAA, True),   # 4 ones → even (10101010)
-        (0x01, False),  # 1 one → odd
-        (0x03, False),  # 2 ones → even? No: 0b00000011 has 2 ones → even
-    ])
-    def test_parity(self, value: int, expected: bool) -> None:
+    def _check_parity(self, value: int, expected: bool) -> None:
         # Recompute expected using brute force
         actual_expected = bin(value & 0xFF).count("1") % 2 == 0
         assert compute_p(value) == actual_expected
@@ -178,3 +183,13 @@ class TestFlagsFromByte:
         assert ac == state.flag_ac
         assert p == state.flag_p
         assert cy == state.flag_cy
+
+
+def register_parametrized(suite: Suite) -> None:
+    """Register parametrized parity flag cases."""
+    inst = TestParityFlag()
+    for value, expected in _PARITY_CASES:
+        suite.add(
+            f"test_flags/TestParityFlag.test_parity/{value:#x}_{expected}",
+            wrap_test(partial(inst._check_parity, value, expected)),  # noqa: SLF001
+        )
