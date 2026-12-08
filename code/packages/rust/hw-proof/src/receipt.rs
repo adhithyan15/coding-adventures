@@ -1002,3 +1002,57 @@ pub fn check(
         )),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{BvDomain, Pred, SpecIo};
+
+    struct Any;
+    impl Pred for Any {
+        fn eval<D: BvDomain>(&self, _d: &mut D, io: &SpecIo<D::V>) -> D::V {
+            io.inputs[0].clone()
+        }
+    }
+
+    fn net() -> FlatNetlist {
+        FlatNetlist {
+            top: "n".into(),
+            inputs: vec![hnl_flat::InputPort {
+                name: "a".into(),
+                width: 1,
+            }],
+            outputs: vec![],
+            flops: vec![],
+            cells: vec![],
+            symbols: vec![],
+        }
+    }
+
+    #[test]
+    fn a_half_stated_citation_is_refused_before_anything_is_proved() {
+        let n = net();
+        let mut c = Claim::invariant("a/b/i", "s", &Any).with_predicate(&Any);
+        c.inv_id = Some("a/b/x".into());
+        let jobs = [Job { claim: c, net: &n }];
+        let e = pre_check(&jobs, 0).unwrap_err();
+        assert_eq!(e.code(), Some(Code::Hw10), "{e}");
+        let mut c = Claim::invariant("a/b/i", "s", &Any).with_predicate(&Any);
+        c.reset = Some("a/b/y".into());
+        let jobs = [Job { claim: c, net: &n }];
+        assert!(pre_check(&jobs, 0).is_err());
+    }
+
+    #[test]
+    fn a_citation_that_names_no_rows_is_refused() {
+        let e = structural(&[], &[], &[]).unwrap_err();
+        assert_eq!(e.code(), Some(Code::Hw10), "{e}");
+    }
+
+    #[test]
+    fn the_iface_grammar_rejects_malformed_depths() {
+        for bad in ["K=", "K=0", "K=0001", "K=x", "J=1", "K=1234", ""] {
+            assert!(iface_grammar(bad).is_err(), "{bad:?} must not be an iface");
+        }
+    }
+}

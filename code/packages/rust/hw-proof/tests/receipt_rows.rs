@@ -69,7 +69,7 @@ fn forged_rows_are_refused_at_render_time() {
     let base = bmc_row();
     assert!(base.render().is_ok());
     type Forge = (&'static str, fn(&mut Row));
-    let forge: [Forge; 7] = [
+    let forge: [Forge; 9] = [
         ("bound differs from the label", |r| r.bounded = Some(4)),
         ("a bmc label on a non-bmc row", |r| {
             r.kind = Some(RowKind::Reset)
@@ -83,6 +83,17 @@ fn forged_rows_are_refused_at_render_time() {
             r.kind = None;
             r.bounded = None;
             r.label = "tested".into();
+            r.cites = vec!["gate/r/x".into()];
+        }),
+        ("a bmc kind with another label", |r| {
+            r.label = "tested".into();
+        }),
+        ("a citation of a kind-less row", |r| {
+            r.kind = None;
+            r.bounded = None;
+            r.label = "tested".into();
+            r.inv = Some("gate/r/i".into());
+            r.reset = Some("gate/r/r".into());
             r.cites = vec!["gate/r/x".into()];
         }),
         ("a hostile cited id", |r| r.cites = vec!["a b".into()]),

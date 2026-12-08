@@ -750,6 +750,22 @@ struct ObOut {
     conj: (usize, usize),
 }
 
+/// Why a non-vacuity model cannot be trusted, if it cannot: the solver's model must satisfy
+/// its own formula, and the graph and the concrete predicates must both see the set hold.
+fn witness_inconsistency(
+    formula_ok: bool,
+    edges_hold: bool,
+    concrete: bool,
+) -> Option<&'static str> {
+    if !formula_ok {
+        Some("the non-vacuity model violates its own formula")
+    } else if !(edges_hold && concrete) {
+        Some("the non-vacuity model does not satisfy the constraints when replayed")
+    } else {
+        None
+    }
+}
+
 fn nonvacuity(ctx: &Ctx<'_, '_>, ob: &Ob) -> Result<(), Failure> {
     for (role, edges) in &ob.witnesses {
         let enc = ob.encode_edges(edges);
@@ -764,21 +780,14 @@ fn nonvacuity(ctx: &Ctx<'_, '_>, ob: &Ob) -> Result<(), Failure> {
             }
             Verdict::Unsat => return Err(hw(Code::Hw07, role.complaint())),
             Verdict::Sat(model) => {
-                if !model_satisfies(&enc.cnf, &model) {
-                    return Err(Failure::Internal(
-                        "the non-vacuity model violates its own formula".to_string(),
-                    ));
-                }
+                let formula_ok = model_satisfies(&enc.cnf, &model);
                 let pt = ob.decode(&enc, &model);
                 // The graph and the concrete predicates must both see the set hold.
                 let all = ob.assignment(&pt);
                 let edges_hold = edges.iter().all(|&e| ob.aig.eval(e, &all));
                 let concrete = witness_concrete(ctx, *role, &pt)?;
-                if !edges_hold || !concrete {
-                    return Err(Failure::Internal(
-                        "the non-vacuity model does not satisfy the constraints when replayed"
-                            .to_string(),
-                    ));
+                if let Some(why) = witness_inconsistency(formula_ok, edges_hold, concrete) {
+                    return Err(Failure::Internal(why.to_string()));
                 }
             }
         }
@@ -807,6 +816,27 @@ fn witness_concrete(ctx: &Ctx<'_, '_>, role: Role, pt: &Point) -> Result<bool, F
                 all
             }
         })
+}
+
+/// Why a replayed SAT model cannot be trusted, if it cannot: the constraints must hold and
+/// `Bad` must be true by both the concrete engines and the graph. `control` says whether the
+/// model is a control's (a disagreement then is `HW06`, a harness fault, not an internal one).
+fn replay_inconsistency(rep: &Rep, say: &EdgeSay, control: bool) -> Option<&'static str> {
+    if !rep.holds || !say.holds {
+        Some(if control {
+            "the control's model violates the constraints"
+        } else {
+            "SAT model violates the claim's own constraints when replayed"
+        })
+    } else if !rep.bad || !say.bad {
+        Some(if control {
+            "the control is SAT but its model does not replay: the sabotaged obligation holds there"
+        } else {
+            "the solver found a counterexample that does not replay: the obligation holds at the decoded point"
+        })
+    } else {
+        None
+    }
 }
 
 /// A short, bounded list of the groups a replayed point violates, for the message.
@@ -865,16 +895,8 @@ fn counterexample(
         Err(e) => return e,
     };
     let say = ob.edges_say(&pt);
-    if !rep.holds || !say.holds {
-        return Failure::Internal(
-            "SAT model violates the claim's own constraints when replayed".to_string(),
-        );
-    }
-    if !rep.bad || !say.bad {
-        return Failure::Internal(
-            "the solver found a counterexample that does not replay: the obligation holds at the decoded point"
-                .to_string(),
-        );
+    if let Some(why) = replay_inconsistency(&rep, &say, false) {
+        return Failure::Internal(why.to_string());
     }
     Failure::Counterexample(Box::new(Counterexample {
         claim: row_id.to_string(),
@@ -882,6 +904,22 @@ fn counterexample(
         s: pt.s,
         groups: violated_groups(ctx.claim, obl, &rep),
     }))
+}
+
+/// Why a control's model does not prove what a control must: the unmutated obligation must
+/// hold at it (`real`), and a reset-bit control must violate that bit and no other.
+fn control_inconsistency(rep: &Rep, real: &Rep, mode: Mode) -> Option<&'static str> {
+    if !real.holds || real.bad {
+        return Some(
+            "the unmutated obligation also fails at the control's model: the mutation did not cause it",
+        );
+    }
+    if let Mode::FlipBit(b) = mode {
+        if rep.bits.iter().enumerate().any(|(k, &x)| x != (k == b)) {
+            return Some("the spec-side control for a state bit violates other bits too");
+        }
+    }
+    None
 }
 
 /// One control attempt on `(net, cut)` read as `mode`. `Ok(None)`: UNSAT (a survivor, proof
@@ -911,35 +949,14 @@ fn attempt(
     // and by the graph.
     let rep = replay(ctx.claim, net, cut, obl, mode, &pt)?;
     let say = ob.edges_say(&pt);
-    if !rep.holds || !say.holds {
-        return Err(hw(
-            Code::Hw06,
-            "the control's model violates the constraints",
-        ));
-    }
-    if !rep.bad || !say.bad {
-        return Err(hw(
-            Code::Hw06,
-            "the control is SAT but its model does not replay: the sabotaged obligation holds there",
-        ));
+    if let Some(why) = replay_inconsistency(&rep, &say, true) {
+        return Err(hw(Code::Hw06, why));
     }
     // (d) the unsabotaged obligation (the original netlist, the real property) holds there, so
     // the disagreement is caused by the sabotage and not by the harness.
     let real = replay(ctx.claim, ctx.net, ctx.cut, obl, Mode::Real, &pt)?;
-    if !real.holds || real.bad {
-        return Err(hw(
-            Code::Hw06,
-            "the unmutated obligation also fails at the control's model: the mutation did not cause it",
-        ));
-    }
-    // A reset bit control must violate that bit and no other.
-    if let Mode::FlipBit(b) = mode {
-        if rep.bits.iter().enumerate().any(|(k, &x)| x != (k == b)) {
-            return Err(hw(
-                Code::Hw06,
-                "the spec-side control for a state bit violates other bits too",
-            ));
-        }
+    if let Some(why) = control_inconsistency(&rep, &real, mode) {
+        return Err(hw(Code::Hw06, why));
     }
     Ok(Some(pt))
 }
@@ -1399,6 +1416,14 @@ mod tests {
         }
     }
 
+    struct Low;
+    impl Pred for Low {
+        fn eval<D: BvDomain>(&self, d: &mut D, io: &SpecIo<D::V>) -> D::V {
+            let q = d.bit(&io.state, 0);
+            d.not(&q)
+        }
+    }
+
     #[test]
     fn a_cut_and_a_cycle_model_that_disagree_are_an_internal_error() {
         let cut = hnl_aig::import(&toggler(false)).unwrap();
@@ -1537,5 +1562,85 @@ mod tests {
         let c = Claim::invariant("a/b/i", "s", &Rst).with_predicate(&Rst);
         let e = check_claim(&c, &comb, &lim).unwrap_err();
         assert_eq!(e.code(), Some(Code::Hw10), "{e}");
+    }
+
+    #[test]
+    fn a_replay_that_disagrees_with_the_solver_is_named() {
+        let good = Rep {
+            holds: true,
+            bad: true,
+            bits: vec![false, true],
+            clock_ok: vec![],
+        };
+        let say = |holds, bad| EdgeSay { holds, bad };
+        for control in [false, true] {
+            assert!(replay_inconsistency(&good, &say(true, true), control).is_none());
+            assert!(replay_inconsistency(&good, &say(false, true), control).is_some());
+            let mut r = good.clone();
+            r.holds = false;
+            assert!(replay_inconsistency(&r, &say(true, true), control).is_some());
+            assert!(replay_inconsistency(&good, &say(true, false), control).is_some());
+            let mut r = good.clone();
+            r.bad = false;
+            assert!(replay_inconsistency(&r, &say(true, true), control).is_some());
+        }
+        // The two audiences read differently.
+        let msg = |c| replay_inconsistency(&good, &say(false, true), c).unwrap();
+        assert_ne!(msg(true), msg(false));
+        let msg = |c| replay_inconsistency(&good, &say(true, false), c).unwrap();
+        assert_ne!(msg(true), msg(false));
+    }
+
+    #[test]
+    fn a_control_that_fails_for_the_wrong_reason_is_named() {
+        let rep = |bits: Vec<bool>| Rep {
+            holds: true,
+            bad: true,
+            bits,
+            clock_ok: vec![],
+        };
+        let real = |holds, bad| Rep {
+            holds,
+            bad,
+            bits: vec![],
+            clock_ok: vec![],
+        };
+        let one = rep(vec![false, true]);
+        assert!(control_inconsistency(&one, &real(true, false), Mode::Real).is_none());
+        assert!(control_inconsistency(&one, &real(true, false), Mode::FlipBit(1)).is_none());
+        assert!(control_inconsistency(&one, &real(true, false), Mode::FlipBit(0)).is_some());
+        assert!(control_inconsistency(&one, &real(true, true), Mode::Real).is_some());
+        assert!(control_inconsistency(&one, &real(false, false), Mode::Real).is_some());
+    }
+
+    #[test]
+    fn a_witness_the_graph_or_the_predicates_do_not_see_is_named() {
+        assert!(witness_inconsistency(true, true, true).is_none());
+        assert!(witness_inconsistency(false, true, true).is_some());
+        assert!(witness_inconsistency(true, false, true).is_some());
+        assert!(witness_inconsistency(true, true, false).is_some());
+    }
+
+    #[test]
+    fn a_budget_that_the_final_assembly_overruns_is_hw01() {
+        let net = toggler(false);
+        let cut = hnl_aig::import(&net).unwrap();
+        let claim = Claim::bmc("a/b/m", "s", &Rst, 6).with_predicate(&Low);
+        // Somewhere between "the unrolling fits" and "everything fits" the OR over the clocks
+        // pushes the graph past the budget after the domain's own check passed.
+        let mut tails = 0;
+        for budget in 0..64 {
+            let lim = Limits {
+                max_ands: budget,
+                ..Limits::default()
+            };
+            if let Err(e) = Ob::build(&claim, &cut, Obl::Bmc, Mode::Real, &lim) {
+                assert_eq!(e.code(), Some(Code::Hw01), "{budget}: {e}");
+                if e.to_string().contains("AND nodes, over the budget") {
+                    tails += 1;
+                }
+            }
+        }
+        assert!(tails > 0);
     }
 }
