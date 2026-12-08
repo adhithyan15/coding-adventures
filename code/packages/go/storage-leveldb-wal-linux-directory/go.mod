@@ -5,6 +5,7 @@ go 1.26
 require (
 	github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-file-name v0.0.0
 	github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-file-number-reservation v0.0.0
+	github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-retained-directory v0.0.0
 	github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-wal-prepare v0.0.0
 	github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-wal-rotation-plan v0.0.0
 )
@@ -16,6 +17,8 @@ replace github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveld
 replace github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-file-number-reservation => ../storage-leveldb-file-number-reservation
 
 replace github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-internal-key => ../storage-leveldb-internal-key
+
+replace github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-retained-directory => ../storage-leveldb-retained-directory
 
 replace github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-wal-prepare => ../storage-leveldb-wal-prepare
 

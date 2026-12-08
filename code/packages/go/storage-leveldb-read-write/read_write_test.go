@@ -1087,8 +1087,9 @@ func (directory *noEffectRotationDirectory) CreateExclusive(string) (storageleve
 	directory.creates++
 	return nil, errors.New("unexpected create")
 }
-func (*noEffectRotationDirectory) Sync() error  { return nil }
-func (*noEffectRotationDirectory) Close() error { return nil }
+func (*noEffectRotationDirectory) Sync() error            { return nil }
+func (*noEffectRotationDirectory) RemoveWAL(string) error { return fs.ErrNotExist }
+func (*noEffectRotationDirectory) Close() error           { return nil }
 
 func TestOpenSeedsRotationCursorFromSingleFullDirectoryListing(t *testing.T) {
 	directory := fixture(t)
@@ -1338,7 +1339,8 @@ func (directory *fakeRotationDirectory) Sync() error {
 	directory.syncs++
 	return nil
 }
-func (*fakeRotationDirectory) Close() error { return nil }
+func (*fakeRotationDirectory) RemoveWAL(string) error { return nil }
+func (*fakeRotationDirectory) Close() error           { return nil }
 
 func TestRotateWALKeepsOldWriterOnActivationRefusalAndReportsCleanup(t *testing.T) {
 	active := &memoryFile{}
