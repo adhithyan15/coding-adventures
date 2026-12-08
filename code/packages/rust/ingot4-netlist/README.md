@@ -443,16 +443,16 @@ Asserted, surprising-but-intended (`tests/observed.rs`, `tests/test_decoder.rs`,
 
 | gate | result |
 |---|---|
-| `cargo test --release -p ingot4-netlist` | 94 tests (92 integration + 2 doctests), all pass (about 1 minute) |
-| hostile tests in **debug** (overflow checks on) | 25 tests, all pass (`hostile_top` takes about a minute in debug) |
+| `cargo test --release -p ingot4-netlist` | 96 tests (94 integration + 2 doctests), all pass (about 1 minute) |
+| hostile tests in **debug** (overflow checks on) | 26 tests, all pass (`hostile_top` takes about a minute in debug) |
 | `cargo clippy --all-targets -- -D warnings` | clean |
 | `cargo fmt --check` | clean |
 | `RUSTDOCFLAGS="-D warnings" cargo doc --no-deps` | clean |
 | analyzer `--dir .`, `--check-module`, `--verify-cert` | PASS (see above) |
 | line coverage, six blocks (`src/*`, llvm-cov) | 99.32 % (582 / 586 lines) |
 | branch coverage, six blocks (llvm-cov branch method) | 98.75 % (79 / 80 branches) |
-| line coverage, top level (`src/top.rs`, `src/topsim.rs`) | 100 % (338 / 338 lines) |
-| branch coverage, top level | 100 % (14 / 14 branches) |
+| line coverage, top level (`src/top.rs`, `src/topsim.rs`) | 100 % (346 / 346 lines) |
+| branch coverage, top level | 87.5 % (21 / 24 branches): the three not reached are defensive arms added by the security review: the two bus-length checks in `top()`, which cannot fire while the builder is ok, and one uncovered arm of `TopCpu::new`'s width check.  Crate-wide, with the six blocks: 96.2 % (100 / 104) |
 
 All coverage figures exceed the 95 % floor.  The oracle checks are heavy, so
 BUILD runs them in release.
