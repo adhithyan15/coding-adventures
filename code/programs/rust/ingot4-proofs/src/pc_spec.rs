@@ -42,10 +42,20 @@ pub fn flop_order(w: usize) -> Vec<usize> {
     v
 }
 
+/// The widths this specification is written for (PF46 section 5: `W` is 8 or 12; the
+/// range 1 to 16 is what the 64-bit native form and a sane test can hold).
+pub const WIDTHS: std::ops::RangeInclusive<usize> = 1..=16;
+
+/// Refuse a width outside [`WIDTHS`] (a zero-width value or a shift past 63 bits would panic or
+/// wrap far from its cause).
+fn check_width(w: usize) {
+    assert!(WIDTHS.contains(&w), "pc width {w} is outside 1..=16");
+}
+
 /// The program counter specification at width `w`.
 #[derive(Clone, Copy, Debug)]
 pub struct PcSpec {
-    /// The address width, 1 to 16.
+    /// The address width, 1 to 16 (checked by [`PcSpec::new`] and when the spec is evaluated).
     pub w: usize,
     /// Only a test sets this: when true the load/count priority is reversed (a wrong
     /// specification).
@@ -54,7 +64,11 @@ pub struct PcSpec {
 
 impl PcSpec {
     /// The correct specification at width `w`.
+    ///
+    /// # Panics
+    /// If `w` is not in 1 to 16.
     pub fn new(w: usize) -> PcSpec {
+        check_width(w);
         PcSpec {
             w,
             count_beats_load: false,
@@ -64,6 +78,7 @@ impl PcSpec {
 
 impl Spec for PcSpec {
     fn eval<D: BvDomain>(&self, d: &mut D, io: &SpecIo<D::V>) -> SpecOut<D::V> {
+        check_width(self.w);
         let (load_val, load, en, rst) =
             (&io.inputs[0], &io.inputs[1], &io.inputs[2], &io.inputs[4]);
         let zero = d.constant(self.w, 0);
@@ -102,7 +117,11 @@ impl Spec for PcSpec {
 }
 
 /// The native-integer form at width `w`.
+///
+/// # Panics
+/// If `w` is not in 1 to 16.
 pub fn pc_native(w: usize) -> impl Fn(&NativeIo) -> NativeOut {
+    check_width(w);
     let mask = (1u64 << w) - 1;
     let order = flop_order(w);
     move |io| {
