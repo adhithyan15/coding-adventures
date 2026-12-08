@@ -1,6 +1,6 @@
-# Ingot-4 block claims (VER18; #20800, #20801, #20802): the SAT miter with a DRAT certificate, the
+# Ingot-4 block claims (VER18; #20800, #20801, #20802, #20804): the SAT miter with a DRAT certificate, the
 # enumeration and the sabotage controls of the ALU, the decoder, the JCN condition, the program
-# counter (W = 8, 12) and the accumulator + carry.
+# counter (W = 8, 12), the accumulator + carry, the return stack and the register file.
 # `check` regenerates every row (re-solves, re-checks the DRAT, re-runs the controls) and fails
 # on any byte of difference from receipts/blocks.txt.  Regenerate with `cargo run --release -- gen`.
 cargo fmt -- --check
@@ -8,8 +8,8 @@ cargo clippy --locked --all-targets -- -D warnings
 # The oracle crate (intel4004-gatelevel) simulates every gate in software: release profile.
 cargo test --locked --release -q
 # The sabotage and specification tests also run in DEBUG, where arithmetic overflow panics.
-# tests/hostile.rs is included: hostile input must run with overflow checks (about 53 s in debug).
-cargo test --locked -q --test engine --test words --test specs --test pf46_semantics --test seq --test hostile
+# tests/hostile.rs is included: hostile input must run with overflow checks (about 60 s in debug).
+cargo test --locked -q --test engine --test words --test specs --test pf46_semantics --test seq --test mem --test hostile
 cargo run --locked --release -q -- check
 # Narrow capability declaration (one receipt file), re-checked every build.
 cargo run --locked -q --manifest-path ../../../packages/rust/Cargo.toml -p coding_adventures_ca_capability_analyzer -- --dir .
