@@ -466,3 +466,58 @@ fn many_candidates_on_a_wide_design_stay_within_the_candidate_cap() {
     );
     let _ = Kind::Comb;
 }
+
+#[test]
+fn a_claim_reports_its_id_and_kind() {
+    let spec = Wires(1);
+    let c = Claim::comb("gate/t/x", "s", &spec);
+    assert_eq!((c.id(), c.kind()), ("gate/t/x", Kind::Comb));
+    let c = Claim::step("gate/t/y", "s", &spec);
+    assert_eq!((c.id(), c.kind()), ("gate/t/y", Kind::Step));
+}
+
+#[test]
+fn every_code_names_itself() {
+    let names: Vec<&str> = Code::ALL.iter().map(|c| c.as_str()).collect();
+    assert_eq!(names.len(), 10);
+    assert!(names.contains(&"HW02") && names.contains(&"HW10"));
+    for c in Code::ALL {
+        assert!(!c.meaning().is_empty());
+    }
+}
+
+#[test]
+fn a_dead_cell_and_a_shared_cell_in_the_cone() {
+    // y = NOT(NOT(a)); a second NOT of `a` is dead; the inner NOT is reached once per reader.
+    let net = FlatNetlist {
+        top: "dead".into(),
+        inputs: vec![InputPort {
+            name: "a".into(),
+            width: 1,
+        }],
+        outputs: vec![OutputPort {
+            name: "y".into(),
+            bits: vec![4, 4],
+        }],
+        flops: vec![],
+        cells: vec![
+            Cell {
+                kind: CellKind::Not,
+                ins: vec![2],
+            },
+            Cell {
+                kind: CellKind::Not,
+                ins: vec![3],
+            },
+            Cell {
+                kind: CellKind::Not,
+                ins: vec![2],
+            },
+        ],
+        symbols: vec![],
+    };
+    assert_eq!(cone_cells(&net), vec![true, true, false]);
+    assert!(catalogue(&net, 100)
+        .iter()
+        .all(|m| !format!("{m:?}").contains("cell: 2")));
+}

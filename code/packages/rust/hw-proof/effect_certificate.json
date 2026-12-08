@@ -1,0 +1,11 @@
+{
+  "schema_version": "ver24-effect-cert-v1",
+  "package": "rust/hw-proof",
+  "source_digest": "6dddaa698217f98d6c72cc864600b469b460e2b4a65045ca69334091740ddabe",
+  "manifest_digest": "bee4bb29307f01d8691589590706732f3a5b0eae5f97de13a70a05842530e03f",
+  "declared_effects": [],
+  "entry_points": [],
+  "unconditional_roots": [],
+  "banned_construct_exceptions": [],
+  "label": "proved"
+}

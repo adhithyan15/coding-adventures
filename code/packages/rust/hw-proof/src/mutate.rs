@@ -257,3 +257,177 @@ pub fn apply(net: &FlatNetlist, m: &Mutation) -> Option<FlatNetlist> {
     }
     Some(out)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use hnl_flat::{Cell, Flop, InputPort, OutputPort};
+
+    const ALL: [CellKind; 21] = {
+        use CellKind::*;
+        [
+            Buf, Not, And2, And3, And4, Or2, Or3, Or4, Nand2, Nand3, Nand4, Nor2, Nor3, Nor4, Xor2,
+            Xor3, Xnor2, Xnor3, Mux2, Buf, Not,
+        ]
+    };
+
+    /// One cell of every kind, every output observed, plus one flop of each kind.
+    fn zoo(flops: &[FlopKind]) -> FlatNetlist {
+        let fl: Vec<Flop> = flops
+            .iter()
+            .map(|&kind| Flop {
+                kind,
+                d: 2,
+                clk: 1,
+                r: matches!(kind, FlopKind::DffR | FlopKind::DffRs).then_some(2),
+                s: matches!(kind, FlopKind::DffS | FlopKind::DffRs).then_some(2),
+            })
+            .collect();
+        let c0 = 2 + 4 + fl.len() as u32;
+        let cells: Vec<Cell> = ALL
+            .iter()
+            .map(|&kind| Cell {
+                kind,
+                ins: vec![2; kind.arity()],
+            })
+            .collect();
+        let n = cells.len() as u32;
+        FlatNetlist {
+            top: "zoo".into(),
+            inputs: vec![InputPort {
+                name: "a".into(),
+                width: 4,
+            }],
+            outputs: vec![OutputPort {
+                name: "y".into(),
+                bits: (c0..c0 + n).collect(),
+            }],
+            flops: fl,
+            cells,
+            symbols: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn every_kind_has_the_documented_candidates() {
+        let net = zoo(&[]);
+        let cat = catalogue(&net, 10_000);
+        let sib = cat
+            .iter()
+            .filter(|m| matches!(m, Mutation::Sibling { .. }))
+            .count();
+        // 6 AND/OR/NAND/NOR groups x 2 siblings x 3 arities = 24, plus the 4 xor/xnor.
+        assert_eq!(sib, 28);
+        // Mux2 on three equal inputs is not swapped; every other kind has a complement.
+        assert!(!cat.iter().any(|m| matches!(m, Mutation::MuxSwap { .. })));
+        for (j, cell) in net.cells.iter().enumerate() {
+            let inv = apply(&net, &Mutation::Invert { cell: j });
+            assert_eq!(
+                inv.is_some(),
+                cell.kind != CellKind::Mux2,
+                "{:?}",
+                cell.kind
+            );
+        }
+        assert_eq!(
+            cat.iter()
+                .map(Mutation::id)
+                .filter(|i| *i == "M-stuck")
+                .count(),
+            2 * ALL.len()
+        );
+    }
+
+    #[test]
+    fn a_buf_of_a_constant_is_not_stuck_again() {
+        let mut net = zoo(&[]);
+        net.cells[0] = Cell {
+            kind: CellKind::Buf,
+            ins: vec![1],
+        };
+        let cat = catalogue(&net, 10_000);
+        let stuck0: Vec<_> = cat
+            .iter()
+            .filter(|m| matches!(m, Mutation::Stuck { cell: 0, .. }))
+            .collect();
+        assert_eq!(stuck0.len(), 1);
+        assert!(matches!(stuck0[0], Mutation::Stuck { value: false, .. }));
+    }
+
+    #[test]
+    fn flop_siblings_swap_reset_and_set() {
+        let net = zoo(&[
+            FlopKind::DffR,
+            FlopKind::DffS,
+            FlopKind::Dff,
+            FlopKind::DffRs,
+        ]);
+        let cat = catalogue(&net, 10_000);
+        let flops: Vec<_> = cat
+            .iter()
+            .filter(|m| matches!(m, Mutation::FlopSibling { .. }))
+            .collect();
+        assert_eq!(flops.len(), 2);
+        let a = apply(&net, &Mutation::FlopSibling { flop: 0 }).unwrap();
+        assert_eq!(
+            (a.flops[0].kind, a.flops[0].r, a.flops[0].s),
+            (FlopKind::DffS, None, Some(2))
+        );
+        let b = apply(&net, &Mutation::FlopSibling { flop: 1 }).unwrap();
+        assert_eq!(
+            (b.flops[1].kind, b.flops[1].r, b.flops[1].s),
+            (FlopKind::DffR, Some(2), None)
+        );
+        assert!(apply(&net, &Mutation::FlopSibling { flop: 2 }).is_none());
+        assert!(apply(&net, &Mutation::FlopSibling { flop: 3 }).is_none());
+        assert!(apply(&net, &Mutation::FlopSibling { flop: 9 }).is_none());
+    }
+
+    #[test]
+    fn apply_refuses_what_does_not_exist() {
+        let mut net = zoo(&[]);
+        let n = net.cells.len();
+        assert!(apply(
+            &net,
+            &Mutation::Sibling {
+                cell: n,
+                to: CellKind::Or2
+            }
+        )
+        .is_none());
+        assert!(apply(&net, &Mutation::Invert { cell: n }).is_none());
+        assert!(apply(
+            &net,
+            &Mutation::Stuck {
+                cell: n,
+                value: true
+            }
+        )
+        .is_none());
+        assert!(apply(&net, &Mutation::MuxSwap { cell: n }).is_none());
+        assert!(apply(&net, &Mutation::SpecFlip { group: 0 }).is_none());
+        assert!(apply(&net, &Mutation::Identity).is_some());
+        net.cells[2].ins.truncate(2);
+        assert!(apply(&net, &Mutation::MuxSwap { cell: 2 }).is_some());
+        net.cells[2].ins.truncate(1);
+        assert!(apply(&net, &Mutation::MuxSwap { cell: 2 }).is_none());
+    }
+
+    #[test]
+    fn a_distinct_mux_is_swappable_and_reads_outside_the_id_space_are_ignored() {
+        let mut net = zoo(&[]);
+        let mux = net
+            .cells
+            .iter()
+            .position(|c| c.kind == CellKind::Mux2)
+            .unwrap();
+        net.cells[mux].ins = vec![2, 3, 4];
+        assert!(catalogue(&net, 10_000).contains(&Mutation::MuxSwap { cell: mux }));
+        let m = apply(&net, &Mutation::MuxSwap { cell: mux }).unwrap();
+        assert_eq!(m.cells[mux].ins, vec![3, 2, 4]);
+        net.outputs[0].bits.push(u32::MAX);
+        net.flops.clear();
+        assert!(cone_cells(&net).iter().all(|&b| b));
+        assert_eq!(catalogue(&net, 3).len(), 3);
+    }
+}

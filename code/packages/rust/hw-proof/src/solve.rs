@@ -282,3 +282,132 @@ pub fn propagation_refutes(cnf: &Cnf) -> bool {
     }
     false
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn lit(v: i64) -> Lit {
+        Lit::from_dimacs(v).unwrap()
+    }
+
+    fn cnf(nv: usize, clauses: &[&[i64]]) -> Cnf {
+        let mut c = Cnf::new(nv);
+        for cl in clauses {
+            let ls: Vec<Lit> = cl.iter().map(|&v| lit(v)).collect();
+            c.add_clause(&ls);
+        }
+        c
+    }
+
+    /// Every sign pattern over two variables: unsatisfiable, and not by propagation alone.
+    fn four() -> Cnf {
+        cnf(2, &[&[1, 2], &[1, -2], &[-1, 2], &[-1, -2]])
+    }
+
+    #[test]
+    fn a_small_unsat_is_accepted_and_over_budget_work_is_no_verdict() {
+        let f = four();
+        let out = solve_cnf(&f, 1000, true);
+        assert_eq!(out.verdict, Verdict::Unsat);
+        let drat = out.drat.clone().unwrap();
+        assert!(matches!(
+            check_default(&f, &drat),
+            CheckResult::Accepted { .. }
+        ));
+        let mut l = Limits::ROUTE;
+        assert!(matches!(judge(&f, &out, &l), Ok(Judged::Holds(_))));
+        // The proof is valid but costs more checker work than the budget allows.
+        l.max_check_work = 0;
+        let e = judge(&f, &out, &l).unwrap_err();
+        assert_eq!(e.code(), Some(Code::Hw05));
+    }
+
+    #[test]
+    fn a_work_limit_of_one_is_over_limit() {
+        let f = four();
+        let out = solve_cnf(&f, 1000, true);
+        let drat = out.drat.unwrap();
+        let tiny = CheckLimits {
+            max_vars: 16,
+            max_work: 1,
+        };
+        assert_eq!(check_under(&f, &drat, tiny), CheckResult::OverLimit);
+    }
+
+    #[test]
+    fn a_wrong_proof_is_rejected_and_a_missing_proof_is_hw04() {
+        let f = four();
+        assert!(matches!(
+            check_default(&f, "1 0\n"),
+            CheckResult::Rejected(_)
+        ));
+        let mut out = solve_cnf(&f, 1000, true);
+        out.drat = Some("1 0\n".to_string());
+        assert_eq!(
+            judge(&f, &out, &Limits::ROUTE).unwrap_err().code(),
+            Some(Code::Hw04)
+        );
+        out.drat = None;
+        assert_eq!(
+            judge(&f, &out, &Limits::ROUTE).unwrap_err().code(),
+            Some(Code::Hw04)
+        );
+    }
+
+    #[test]
+    fn unknown_and_a_lying_sat_are_handled() {
+        let f = four();
+        let unk = SolveOut {
+            verdict: Verdict::Unknown,
+            conflicts: 7,
+            drat: None,
+        };
+        assert_eq!(
+            judge(&f, &unk, &Limits::ROUTE).unwrap_err().code(),
+            Some(Code::Hw05)
+        );
+        let lie = SolveOut {
+            verdict: Verdict::Sat(vec![false, false, false]),
+            conflicts: 0,
+            drat: None,
+        };
+        assert!(matches!(
+            judge(&f, &lie, &Limits::ROUTE),
+            Err(Failure::Internal(_))
+        ));
+        let sat = cnf(2, &[&[1], &[-2]]);
+        let out = solve_cnf(&sat, 10, false);
+        let Verdict::Sat(m) = &out.verdict else {
+            panic!("expected SAT")
+        };
+        assert!(model_satisfies(&sat, m));
+        assert!(matches!(
+            judge(&sat, &out, &Limits::ROUTE),
+            Ok(Judged::Model(_))
+        ));
+        assert!(model_satisfies(&cnf(1, &[&[-1]]), &[]));
+    }
+
+    #[test]
+    fn propagation_refutes_only_what_propagation_can() {
+        assert!(!propagation_refutes(&four()));
+        assert!(propagation_refutes(&cnf(1, &[&[1], &[-1]])));
+        assert!(propagation_refutes(&cnf(2, &[&[1], &[-1, 2], &[-2]])));
+        assert!(propagation_refutes(&cnf(1, &[&[]])));
+        assert!(!propagation_refutes(&cnf(2, &[&[1, 2]])));
+        assert!(!propagation_refutes(&cnf(0, &[])));
+        // A unit queued twice is the second time a no-op.
+        assert!(!propagation_refutes(&cnf(2, &[&[1], &[1, 2], &[1, -2]])));
+        // A tautological unit chain whose forced literal was already forced the other way.
+        assert!(propagation_refutes(&cnf(2, &[&[1], &[-1, 2], &[-1, -2]])));
+    }
+
+    #[test]
+    fn the_certificate_id_depends_on_both_texts() {
+        let a = certificate_id("p cnf 1 0\n", "");
+        assert_ne!(a, certificate_id("p cnf 2 0\n", ""));
+        assert_ne!(a, certificate_id("p cnf 1 0\n", "0\n"));
+        assert_eq!(a, certificate_id("p cnf 1 0\n", ""));
+    }
+}

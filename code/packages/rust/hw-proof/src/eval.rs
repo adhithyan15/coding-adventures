@@ -259,3 +259,48 @@ pub(crate) fn point_eval(
         ok: e.ok & 1 == 1,
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use hnl_flat::{Cell, CellKind, FlatNetlist, InputPort, OutputPort};
+
+    fn cut() -> CutAig {
+        let net = FlatNetlist {
+            top: "inv".into(),
+            inputs: vec![InputPort {
+                name: "a".into(),
+                width: 2,
+            }],
+            outputs: vec![OutputPort {
+                name: "y".into(),
+                bits: vec![4],
+            }],
+            flops: vec![],
+            cells: vec![Cell {
+                kind: CellKind::And2,
+                ins: vec![2, 3],
+            }],
+            symbols: vec![],
+        };
+        hnl_aig::import(&net).unwrap()
+    }
+
+    #[test]
+    fn the_port_map_walks_the_primary_inputs_in_order() {
+        let c = cut();
+        assert_eq!(port_map(&c).unwrap(), vec![vec![Some(0), Some(1)]]);
+    }
+
+    #[test]
+    fn a_port_map_that_disagrees_with_the_cut_is_an_internal_error() {
+        let mut c = cut();
+        c.i.swap(0, 1);
+        assert!(matches!(port_map(&c), Err(Failure::Internal(_))));
+        let mut c = cut();
+        let extra = c.i[0];
+        c.i.push(extra);
+        let e = port_map(&c).unwrap_err();
+        assert!(e.to_string().contains("cover"), "{e}");
+    }
+}

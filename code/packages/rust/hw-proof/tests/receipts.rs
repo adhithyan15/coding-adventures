@@ -130,6 +130,10 @@ fn a_tampered_receipt_byte_fails_check_with_hw09_naming_the_line() {
         tried += 1;
     }
     assert!(tried > 10);
+    // A control character in a line is echoed as `?`, never raw.
+    let t = text.replacen("claim ", "claim \u{1}", 1);
+    let e = check("chip1", &limits, &jobs(&w), &t).unwrap_err();
+    assert!(!e.to_string().contains('\u{1}'), "{e}");
     // Structural tampering: dropped `end`, truncation, an extra row, empty and no trailing newline.
     for t in [
         text.replace("end\n", ""),

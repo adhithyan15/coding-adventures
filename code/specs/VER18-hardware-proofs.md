@@ -1531,6 +1531,18 @@ Open questions HQ1 to HQ8 are resolved in the table above.
 
 ---
 
+### 14.2 Slice 1 implementation notes (`hw-proof` 0.1.0)
+
+Where the first implementation made a call the text left open, or tightened it:
+
+* **Candidate order (7.2).** HNLF carries no cell names, so control candidates are ordered by cell index, then by the catalogue order of 7.1, not by name.
+* **`M-invert`** complements the cell by switching to the complement kind (`AND2` to `NAND2`, `BUF` to `NOT`); `MUX2` has no complement and is skipped.
+* **`Inv` and inputs (5.2).** An `Inv` whose cone contains a primary input is refused with `HW10`, symmetric to an `Env` that reads state.
+* **Size guards (11.1).** An AND-node count above `max_ands` is `HW01` (input refused); a CNF above the checker's default `max_vars` (2^20) is `HW05` before solving, because the checker would reject the proof.
+* **Reset citation (8.2).** A step claim that uses `Inv` must cite its `reset` claim id; the engine records it but does not yet prove it (`reset` is pending).
+* **Budgets (11.1).** `Limits` above the route budget (50,000 conflicts, 2^31 checker work) are refused with `HW01`; there is no API to a bigger budget.
+* **Pending in slice 1:** `reset`, `invariant`/`bmc`, `refine`, the case split, the `M-relax` and `M-spec` necessity controls, the cycle-simulator replay, a partial `check`, and the `abs`/`k`/`diff-start` receipt fields.
+
 ## 15. Amendments to other specifications
 
 Proposals; made by the PRs that implement the corresponding slices. The review amendments to *this* document are listed in section 14.1.

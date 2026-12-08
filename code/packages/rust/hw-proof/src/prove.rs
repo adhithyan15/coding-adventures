@@ -446,3 +446,16 @@ pub fn calibrate(
         )
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_cnf_above_the_checker_variable_limit_is_no_verdict() {
+        assert!(check_checker_size(&Cnf::new(drat_check::DEFAULT_MAX_VARS)).is_ok());
+        let e = check_checker_size(&Cnf::new(drat_check::DEFAULT_MAX_VARS + 1)).unwrap_err();
+        assert_eq!(e.code(), Some(Code::Hw05));
+        assert!(e.to_string().contains("no verdict"));
+    }
+}
