@@ -632,6 +632,15 @@ Adapted from the Lattice page's sections:
 
 The page uses no JavaScript by default. Interactive demos are separate apps that the page links to, which keeps the strict CSP intact.
 
+The first incremental CLI Builder docs improvement is a source-backed Unix-tools
+walkthrough: show the actual `head` contract, generated help, a successful
+invocation, an invalid flag with its exit status, and `wc` as a second consumer.
+Include source-checkout prerequisites without implying an npm release exists.
+Render the walkthrough from the TypeScript package README, link it from the
+product page, and verify the documented commands against the real programs.
+The broader sandbox, hostile-input, property, recorded-fuzz and quality gates
+remain separate delivery slices; they do not block this documentation change.
+
 ### 5.4 Gates, all fail-closed in CI
 1. **Accessibility and performance.** Extend `code/sites/blog/web-quality.ts` to cover `/`, `/products/`, one product page and `/factory/`. Accessibility must be 1.0 and performance at least 0.95 (median of 5), with per-resource byte ceilings, a no-JS fallback and the strict CSP.
 2. **Reproducibility.** `reproducibleBuild: true` for the products site. A two-build byte-identical check runs in CI, and a sha256 manifest is verified as in `verify.ts`.
