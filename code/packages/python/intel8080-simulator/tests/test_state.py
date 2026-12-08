@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import FrozenInstanceError
 
-import pytest
+from _harness import raises
 
 from intel8080_simulator import Intel8080Simulator, Intel8080State
 
@@ -26,13 +26,13 @@ def _make_state(**overrides: object) -> Intel8080State:
 class TestStateImmutability:
     def test_frozen(self) -> None:
         state = _make_state()
-        with pytest.raises(FrozenInstanceError):
+        with raises(FrozenInstanceError):
             state.a = 99  # type: ignore[misc]
 
     def test_memory_is_tuple(self) -> None:
         state = _make_state()
         assert isinstance(state.memory, tuple)
-        with pytest.raises(TypeError):
+        with raises(TypeError):
             state.memory[0] = 1  # type: ignore[index]
 
     def test_input_ports_is_tuple(self) -> None:

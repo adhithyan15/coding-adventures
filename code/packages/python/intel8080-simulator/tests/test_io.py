@@ -5,7 +5,7 @@ Covers: IN port, OUT port, EI, DI, NOP
 
 from __future__ import annotations
 
-import pytest
+from _harness import raises
 
 from intel8080_simulator import Intel8080Simulator
 
@@ -44,12 +44,12 @@ class TestIN:
 
     def test_set_input_port_invalid_port(self) -> None:
         sim = Intel8080Simulator()
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             sim.set_input_port(256, 0)
 
     def test_set_input_port_invalid_value(self) -> None:
         sim = Intel8080Simulator()
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             sim.set_input_port(0, 256)
 
 
@@ -76,7 +76,7 @@ class TestOUT:
 
     def test_get_output_port_invalid(self) -> None:
         sim = Intel8080Simulator()
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             sim.get_output_port(256)
 
 
