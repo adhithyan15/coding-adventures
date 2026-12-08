@@ -510,8 +510,17 @@ bounded by a caller's limits; `from_netlist` uses `Limits::CEILING`.) The same H
 the same HNLF bytes and identity, on every machine and in every
 implementation. The steps are:
 
-1. **Flatten and validate** with `gate-netlist-format` (`flatten()`, then
-   `validate()`). Any error there is a `ConvertError`.
+1. **Validate the hierarchical netlist, flatten, validate the result**, with
+   `gate-netlist-format` (`validate()`, `flatten()`, `validate()`). Any error
+   there is a `ConvertError`. The first validate matters: `flatten()` quietly
+   resolves defects that only the hierarchical validate reports (a duplicate
+   port name, a child input the parent leaves unconnected, a child driving its
+   own input), and a design must not get an identity by an accident of the
+   flattener. Two things neither validate checks, and flattening erases, are
+   checked on every module reachable from the top before flattening: a port
+   or net name declared twice in one module (a net that shadows a port is
+   the usual case; `DuplicateDeclaration`) and an `inout` port (`InoutPort`,
+   step 8) at any depth.
 2. **Ports.** Inputs are listed in the order they appear in the top module's
    `ports` list, skipping outputs. Outputs are listed the same way, skipping
    inputs. Each output bit becomes the id of the net bit that drives it.

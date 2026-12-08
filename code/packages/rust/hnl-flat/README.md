@@ -132,6 +132,15 @@ let back: Netlist = to_netlist(&flat)?;   // spec 5.2: one module, nets `hnlf_<i
 
 - `from_netlist(&Netlist)` uses `Limits::CEILING`; `from_netlist_with(&Netlist,
   &Limits)` refuses any result above a caller's limits.
+- The hierarchy is checked before it is flattened: the hierarchical
+  `validate()` first (so a duplicate port name in a child, an input left
+  unconnected by its parent, or a child driving its own input is refused, not
+  resolved by `flatten()`), then `check_declarations`: a port or net name
+  declared twice in a module reachable from the top (`DuplicateDeclaration`,
+  e.g. a net that shadows a port) and an `inout` port at any depth
+  (`InoutPort`). Unknown cell types, missing tops, dangling connections
+  and recursion now surface as `Invalid` (rules R1, R2, R3, R6, R7, R11)
+  rather than `Flatten`.
 - Every step-8 refusal is its own `ConvertError` variant (`Latch`,
   `TriStateBuffer`, `ClockNotTopInput`, `MultipleClocks`, `ClockUsedAsData`,
   `ResetNotIndependent`, ...); R8, R9 and R10 from `validate` are
@@ -149,7 +158,7 @@ let back: Netlist = to_netlist(&flat)?;   // spec 5.2: one module, nets `hnlf_<i
 - Tests (`--features hnl`): `convert_golden` (the spec example is byte-exact),
   `convert_lockstep` (spec 5.3 against `hardware-vm`'s `HnlSimulator`, seven
   designs), `convert_determinism` (30 shuffled rebuilds per design),
-  `convert_hostile` (one test per refusal, the ceilings, a 64 KiB stack),
+  `convert_hostile` (one test per refusal, hierarchy defects, the ceilings, a 64 KiB stack),
   `convert_fuzz` (a seeded structured generator with 25 defect kinds, no
   `rand`; `HNLF_FUZZ_ITERS`, default 120).
 - Lock-step note: `HnlSimulator` settles under all-zero inputs at power-up,
@@ -181,8 +190,8 @@ llvm-cov report --show-branch-summary --instr-profile=cov/all.profdata <test bin
 | `cargo fmt -p hnl-flat --check` | clean |
 | `#![forbid(unsafe_code)]` | yes (lib.rs); analyzer `unsafe_code=absent` |
 | Capability analyzer, `--check-module`, `--verify-cert effect_certificate.json` | pass (no capabilities; label `proved`; certificate re-emitted for 0.2.0) |
-| Coverage of the conversions (`--features hnl`: `src/convert/*.rs`, `src/sort.rs`) | lines 99.12% (796 lines, 7 missed), branches 97.06% (102, 3 missed); `error.rs`, `mod.rs`, `to_netlist.rs` and `sort.rs` are 100%; the misses are in `from_netlist.rs`'s defensive refusals that `validate` makes unreachable (a second driver, an undriven read) |
-| Tests | without the feature: 152 pass (2 `#[ignore]`, release-only); with `--features hnl`: 232 pass (2 ignored); all pass in debug and release |
+| Coverage of the conversions (`--features hnl`: `src/convert/*.rs`, `src/sort.rs`) | lines 98.61% (862 lines, 12 missed), branches 95.76% (118, 5 missed); `error.rs`, `mod.rs`, `to_netlist.rs` and `sort.rs` are 100%; the misses are in `from_netlist.rs`'s defensive refusals that `validate` makes unreachable (a second driver, an undriven read) |
+| Tests | without the feature: 152 pass (2 `#[ignore]`, release-only); with `--features hnl`: 239 pass (2 ignored); all pass in debug and release |
 
 The two ignored tests (`a_file_near_every_ceiling_round_trips`,
 `the_writer_refuses_counts_and_sizes_above_the_ceilings`) run in `BUILD` with
@@ -319,7 +328,9 @@ rest.
 
 | Site | Loop / allocation | Bound |
 |---|---|---|
-| `flatten`, `validate` | in `gate-netlist-format` | `FC`, `FB`, `MAX_HIER_DEPTH` 64, names 256 bytes |
+| hierarchical `validate` (before `flatten`) | in `gate-netlist-format`, once over the unflattened netlist | `MAX_MODULES`, its size checks (run before the bit-level rules), `MAX_DIAGNOSTICS_PER_RULE`; no flattening, so no amplification |
+| `check_declarations` | explicit stack from the top, each module visited once (a `HashSet` of names); per module one pass over ports, nets and instances, plus a name set of `ports + nets` entries | `O(declarations + instances)` over the modules `validate` has just bounded; no recursion |
+| `flatten`, flat `validate` | in `gate-netlist-format` | `FC`, `FB`, `MAX_HIER_DEPTH` 64, names 256 bytes |
 | name checks (top, ports, symbols) | grammar scan | length first, then at most 256 bytes per name |
 | `collect_ports` | one pass over the top module's ports | `L.max_ports`, widths `<= MAX_WIDTH` 4096; refused above `L.max_bits` |
 | `Space::new` | one entry per port and net, base offsets | declared bits `<= FB`, checked before allocating |
@@ -376,10 +387,10 @@ rows, the value and the output). The bar is about 2 s and 256 MB.
 | ceiling_flops_cells | read | 44.0 MB | 337 ms | 184.5 MB | 340 MB |
 | ceiling_flops_cells | write | 44.0 MB | 117 ms | 67.1 MB | 383 MB |
 | ceiling_flops_cells | identity | 44.0 MB | 293 ms | 0.0 MB | 383 MB |
-| convert_max (50,000 flops + 49,990 chained BUFs, `hnl`) | from_netlist | n/a | 664 ms | 91.8 MB | 207 MB |
-| convert_max | write | n/a | 33 ms | 4.2 MB | 207 MB |
+| convert_max (50,000 flops + 49,990 chained BUFs, `hnl`) | from_netlist | n/a | 998 ms | 91.8 MB | 207 MB |
+| convert_max | write | n/a | 8 ms | 4.2 MB | 207 MB |
 | convert_max | to_netlist | 2.1 MB | 57 ms | 62.1 MB | 207 MB |
-| convert_long_names (12,000 + 12,000, 200-byte names, `hnl`) | from_netlist | n/a | 220 ms | 60.5 MB | 111 MB |
+| convert_long_names (12,000 + 12,000, 200-byte names, `hnl`) | from_netlist | n/a | 281 ms | 60.5 MB | 124 MB |
 | convert_long_names | write | n/a | 4 ms | 4.2 MB | 111 MB |
 | convert_long_names | to_netlist | 2.9 MB | 15 ms | 15.1 MB | 111 MB |
 | convert_wide (999,924 input bits, `hnl`) | from_netlist | n/a | 33 ms | 24.1 MB | 27 MB |
@@ -399,7 +410,7 @@ How to read it:
   measurement, so "input" is n/a (the `to_netlist` row shows the bytes it
   converts back). The HNL flatten limits (100,000 cells, 1,000,000 bits)
   already cap the input, so the conversions stay inside the bar everywhere:
-  at most 0.7 s and 207 MB process RSS (which includes the generated HNL
+  at most 1.0 s and 207 MB process RSS (which includes the generated HNL
   value). Unlike the reader, the conversions do not need the 0.5 GB budget.
 
 - **Default limits** (the reader policy): the largest realistic file (4 MB:

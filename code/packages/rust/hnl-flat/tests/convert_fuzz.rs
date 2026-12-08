@@ -818,7 +818,7 @@ fn expected(d: Defect, e: &ConvertError) -> bool {
             true
         }
         (Defect::UnconnectedPin, Invalid(m)) => m.starts_with("R3"),
-        (Defect::UnknownType, Flatten(_)) => true,
+        (Defect::UnknownType, Invalid(m)) => m.starts_with("R2"),
         _ => false,
     }
 }

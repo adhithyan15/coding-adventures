@@ -19,6 +19,7 @@
 //!   refusal kind                   variant
 //!   ----------------------------   ---------------------------------
 //!   latch / tri-state / inout      Latch / Tristate / InoutPort
+//!   name declared twice            DuplicateDeclaration
 //!   CLK not a top input            ClockNotTopInput
 //!   two clock ids                  MultipleClocks
 //!   clock read as data             ClockUsedAsData
@@ -94,6 +95,11 @@ pub enum ConvertError {
     // ---- step 8: outside v1 ----------------------------------------------
     /// An `inout` port. A bidirectional pin has no single driver.
     InoutPort { port: String },
+    /// A port or net name declared twice in one module (a net that shadows a
+    /// port, two ports, or two nets of one name). `flatten` resolves such a
+    /// clash silently (first declaration wins), so the conversion refuses it
+    /// instead of letting an accident of the flattener decide the design.
+    DuplicateDeclaration { module: String, name: String },
     /// A `DLATCH`: level-sensitive, a combinational loop in disguise.
     Latch { instance: String },
     /// A `TBUF`: a tri-state driver has no single driver.
@@ -192,6 +198,10 @@ impl fmt::Display for ConvertError {
             Latch { instance } => write!(
                 f,
                 "hnlf convert: DLATCH `{instance}` is outside HNLF v1 (a latch is a combinational loop in disguise); use a DFF"
+            ),
+            DuplicateDeclaration { module, name } => write!(
+                f,
+                "hnlf convert: module `{module}` declares `{name}` more than once (a port or net name may be declared once); rename one"
             ),
             Tristate { instance } => write!(
                 f,

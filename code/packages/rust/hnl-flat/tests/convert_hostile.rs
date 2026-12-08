@@ -638,20 +638,25 @@ fn two_flops_or_two_cells_with_one_name_are_refused() {
 }
 
 #[test]
-fn a_connection_that_names_nothing_is_refused_by_flatten() {
+fn a_connection_that_names_nothing_is_refused() {
     let nl = with(|m| {
         m.nets.push(net("z", 1));
         m.instances
             .push(inst("bad", "NOT", &[("A", "ghost", 0), ("Y", "z", 0)]));
     });
-    assert!(matches!(err(&nl), ConvertError::Flatten(_)));
+    // the hierarchical validate sees these before flatten does
+    let e = err(&nl);
+    assert!(
+        matches!(&e, ConvertError::Invalid(m) if m.starts_with("R6") || m.starts_with("R7")),
+        "{e:?}"
+    );
     let nl = with(|m| {
         m.instances.push(inst("unk", "FROB", &[]));
     });
-    assert!(matches!(err(&nl), ConvertError::Flatten(_)));
+    assert!(matches!(err(&nl), ConvertError::Invalid(m) if m.starts_with("R2")));
     let mut nl = base();
     nl.top = "missing".into();
-    assert!(matches!(err(&nl), ConvertError::Flatten(_)));
+    assert!(matches!(err(&nl), ConvertError::Invalid(m) if m.starts_with("R1")));
     // a module that instantiates itself
     let mut nl = base();
     nl.modules
@@ -659,7 +664,11 @@ fn a_connection_that_names_nothing_is_refused_by_flatten() {
         .unwrap()
         .instances
         .push(Instance::new("me", "t"));
-    assert!(matches!(err(&nl), ConvertError::Flatten(_)));
+    let e = err(&nl);
+    assert!(
+        matches!(e, ConvertError::Invalid(_) | ConvertError::Flatten(_)),
+        "{e:?}"
+    );
 }
 
 #[test]
@@ -745,22 +754,30 @@ fn hierarchy_depth_and_instance_amplification_are_refused_before_any_work() {
     let mut nl = Netlist::new("m0");
     for i in 0..=20 {
         let mut m = Module::new(format!("m{i}"));
-        m.ports = vec![input("a", 1), output("y", 2)];
+        m.ports = vec![input("a", 1), output("y", 1)];
         if i < 20 {
-            m.instances = (0..2)
+            m.nets = vec![net("n0", 1), net("n1", 1)];
+            let mut v: Vec<Instance> = (0..2)
                 .map(|k| {
                     Instance::new(format!("c{k}"), format!("m{}", i + 1))
                         .connect("a", NetSlice::single("a", 0))
-                        .connect("y", NetSlice::range("y", 1, 0))
+                        .connect("y", NetSlice::single(format!("n{k}"), 0))
                 })
                 .collect();
+            v.push(inst(
+                "g",
+                "OR2",
+                &[("A", "n0", 0), ("B", "n1", 0), ("Y", "y", 0)],
+            ));
+            m.instances = v;
         } else {
             m.instances = vec![inst("leaf", "BUF", &[("A", "a", 0), ("Y", "y", 0)])];
         }
         nl.modules.insert(format!("m{i}"), m);
     }
     let t = std::time::Instant::now();
-    assert!(matches!(err(&nl), ConvertError::FlattenLimit(_)));
+    let e = err(&nl);
+    assert!(matches!(e, ConvertError::FlattenLimit(_)), "{e:?}");
     assert!(
         t.elapsed().as_secs() < 5,
         "refused quickly: {:?}",
@@ -1116,6 +1133,10 @@ fn every_variant_has_a_one_line_ascii_message_that_says_what_to_do() {
         UndrivenRead("R9: x".into()),
         CombinationalLoop("R10: x".into()),
         InoutPort { port: "io".into() },
+        DuplicateDeclaration {
+            module: "m".into(),
+            name: "n".into(),
+        },
         Latch {
             instance: "l".into(),
         },
@@ -1187,4 +1208,147 @@ fn every_variant_has_a_one_line_ascii_message_that_says_what_to_do() {
         let source: &dyn std::error::Error = &e;
         assert_eq!(source.to_string(), t);
     }
+}
+
+// ------------------------------------- the hierarchy, before it is flattened
+//
+// `flatten()` quietly resolves several defects that the hierarchical
+// `validate()` reports (or, for the last three tests, that nothing reports
+// and that flattening erases). The conversion must refuse all of them.
+
+/// `top` instantiates `c` once (`u`, `a` = top input `x`, `y` = top output
+/// `o`); `c` is whatever the caller makes of it.
+fn parent_of(c: Module) -> Netlist {
+    let mut nl = one_module(
+        "top",
+        vec![input("x", 1), output("o", 1)],
+        vec![],
+        vec![inst("u", "c", &[("a", "x", 0), ("y", "o", 0)])],
+    );
+    nl.modules.insert("c".to_string(), c);
+    nl
+}
+
+fn child(ports: Vec<gate_netlist_format::Port>, nets: Vec<gate_netlist_format::Net>) -> Module {
+    let mut m = Module::new("c");
+    m.ports = ports;
+    m.nets = nets;
+    m.instances = vec![inst("g", "BUF", &[("A", "a", 0), ("Y", "y", 0)])];
+    m
+}
+
+#[test]
+fn a_child_with_duplicate_port_names_is_refused() {
+    let c = child(
+        vec![
+            input("a", 1),
+            output("y", 1),
+            port("a", Direction::Output, 1),
+        ],
+        vec![],
+    );
+    match err(&parent_of(c)) {
+        ConvertError::Invalid(m) => assert!(m.contains("duplicate port names"), "{m}"),
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn a_child_input_left_unconnected_and_driven_by_the_child_is_refused() {
+    // The child drives its own input `a` from CONST_1; the parent connects
+    // only `y`. Hierarchical validate reports R3 (and R8); flatten alone
+    // would have accepted it.
+    let mut c = child(vec![input("a", 1), output("y", 1)], vec![]);
+    c.instances.push(inst("k", "CONST_1", &[("Y", "a", 0)]));
+    let mut nl = parent_of(c);
+    nl.modules.get_mut("top").unwrap().instances = vec![inst("u", "c", &[("y", "o", 0)])];
+    match err(&nl) {
+        ConvertError::Invalid(m) | ConvertError::MultipleDrivers(m) => {
+            assert!(m.starts_with("R3") || m.starts_with("R8"), "{m}")
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn a_child_driving_its_own_input_port_is_refused() {
+    // Even connected by the parent, a child must not drive an input (R8).
+    let mut c = child(vec![input("a", 1), output("y", 1)], vec![]);
+    c.instances.push(inst("k", "CONST_1", &[("Y", "a", 0)]));
+    match err(&parent_of(c)) {
+        ConvertError::MultipleDrivers(m) => assert!(m.starts_with("R8"), "{m}"),
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn a_top_level_net_that_shadows_a_port_is_refused() {
+    let nl = one_module(
+        "t",
+        vec![input("i", 1), output("o", 1)],
+        vec![net("i", 1)],
+        vec![inst("g", "BUF", &[("A", "i", 0), ("Y", "o", 0)])],
+    );
+    assert_eq!(
+        err(&nl),
+        ConvertError::DuplicateDeclaration {
+            module: "t".into(),
+            name: "i".into()
+        }
+    );
+}
+
+#[test]
+fn a_child_net_that_shadows_a_port_is_refused() {
+    // `flatten` erases the evidence, so this is checked before it runs.
+    let c = child(vec![input("a", 1), output("y", 1)], vec![net("a", 1)]);
+    assert_eq!(
+        err(&parent_of(c)),
+        ConvertError::DuplicateDeclaration {
+            module: "c".into(),
+            name: "a".into()
+        }
+    );
+}
+
+#[test]
+fn an_unreachable_module_may_declare_what_it_likes_only_if_it_validates() {
+    // A shadow in a module nobody instantiates is not part of the design;
+    // it is not refused by the declaration walk (the walk follows the tree
+    // from the top).
+    let mut nl = base();
+    let c = child(vec![input("a", 1), output("y", 1)], vec![net("a", 1)]);
+    nl.modules.insert("unused".to_string(), c);
+    assert!(from_netlist(&nl).is_ok());
+}
+
+#[test]
+fn an_inout_port_in_a_submodule_is_refused() {
+    let c = child(
+        vec![
+            input("a", 1),
+            output("y", 1),
+            port("io", Direction::Inout, 1),
+        ],
+        vec![],
+    );
+    assert_eq!(
+        err(&parent_of(c)),
+        ConvertError::InoutPort { port: "io".into() }
+    );
+}
+
+#[test]
+fn a_repeated_declaration_is_echoed_escaped_and_capped() {
+    let long = format!("n\n{}", "x".repeat(300));
+    let nl = one_module(
+        "t",
+        vec![input("i", 1), output("o", 1)],
+        vec![net(&long, 1), net(&long, 1)],
+        vec![inst("g", "BUF", &[("A", "i", 0), ("Y", "o", 0)])],
+    );
+    // names this long are refused by validate first; either way no raw
+    // newline reaches the message.
+    let e = err(&nl);
+    assert!(!e.to_string().contains('\n'), "{e}");
 }

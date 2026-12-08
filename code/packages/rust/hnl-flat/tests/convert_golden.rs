@@ -457,23 +457,3 @@ fn from_netlist_of_to_netlist_keeps_the_flop_order_because_ids_are_padded() {
     assert_eq!(back.cells.len(), 1);
     assert_eq!(back.cells[0].ins, vec![13]);
 }
-
-#[test]
-fn a_net_that_shadows_a_port_resolves_to_the_port_as_the_validator_does() {
-    // `a` is declared as an input port and again as a 2-bit net. Every
-    // connection named `a` means the port (first declaration wins), so the
-    // extra net is dead weight and the result equals the design without it.
-    let plain = one_module(
-        "s",
-        vec![input("a", 1), output("y", 1)],
-        vec![],
-        vec![inst("g", "NOT", &[("A", "a", 0), ("Y", "y", 0)])],
-    );
-    let shadowed = one_module(
-        "s",
-        vec![input("a", 1), output("y", 1)],
-        vec![net("a", 2)],
-        vec![inst("g", "NOT", &[("A", "a", 0), ("Y", "y", 0)])],
-    );
-    assert_eq!(bytes(&plain), bytes(&shadowed));
-}

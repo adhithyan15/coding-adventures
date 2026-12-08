@@ -18,6 +18,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `BUILD` and `BUILD_windows` run the tests without and with `--features hnl`.
 - README: conversions section, audit table for `src/convert/`, conversion rows of the worst-case table. Spec: sections 5.1 and 5.2 updated (see Changed).
 
+### Security review fixes
+- `from_netlist` now runs the hierarchical `validate()` before `flatten()` (an invalid hierarchy used to get an identity because `flatten()` resolves duplicate port names, an unconnected child input and a child driving its own input by accident). Consequence: unknown cell types, a missing top, dangling connections and recursion are `Invalid` (R1/R2/R3/R6/R7/R11) instead of `Flatten`.
+- New `ConvertError::DuplicateDeclaration { module, name }`: a port or net name declared twice in a module (a net shadowing a port) is refused, in the top and in every module reachable from it, before `flatten()` erases the evidence; `Space::new` refuses it too (defence in depth).
+- An `inout` port in any reachable submodule is refused (`InoutPort`), as spec 5.1 step 8 says; it was only checked on the top. The walk is iterative, each module visited once.
+- Tests: one hostile test per probe (duplicate child ports, unconnected-and-driven child input, child driving its input, top and child net shadowing a port, child inout, escaped echo); `convert_hostile` now has 48 tests; with the feature 239 pass. Two existing tests changed variant (`Flatten` to `Invalid`) and one flatten-amplification design was made valid (two children drove one net). Coverage of the new code: 98.61% lines, 95.76% branches.
+- Spec 5.1 step 1 now reads "validate the hierarchical netlist, flatten, validate the result".
+
 ### Changed
 - Spec 5.2: `to_netlist` returns `Result<Netlist, ConvertError>` (it validates its input, refuses `hnlf_`-prefixed port names, and bounds its output by the HNL flatten limits).
 - Spec 5.1 step 6: a flop whose Q pin is unconnected is refused (`FlopWithoutQNet`); it has no net name for its symbol. The spec now says so.

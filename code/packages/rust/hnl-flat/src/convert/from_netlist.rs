@@ -48,7 +48,7 @@
 //! the stack use is constant.
 
 use std::cmp::Reverse;
-use std::collections::{BinaryHeap, HashMap};
+use std::collections::{BinaryHeap, HashMap, HashSet};
 
 use gate_netlist_format::{
     Direction, Instance, Module, NetSlice, Netlist, NetlistError, MAX_FLAT_BITS,
@@ -98,7 +98,20 @@ pub fn from_netlist(nl: &Netlist) -> Result<FlatNetlist, ConvertError> {
 pub fn from_netlist_with(nl: &Netlist, limits: &Limits) -> Result<FlatNetlist, ConvertError> {
     limits.validate().map_err(ConvertError::Hnlf)?;
 
-    // ---- step 1: flatten and validate -----------------------------------
+    // ---- step 1: validate the hierarchy, flatten, validate the result ----
+    //
+    // `flatten` quietly tolerates defects that the hierarchical `validate`
+    // reports (a duplicate port name, an input left unconnected by its
+    // parent, a child driving its own input): it resolves each by an accident
+    // of its own algorithm. A design whose meaning depends on that accident
+    // must not get an identity, so the hierarchy is validated first. Its cost
+    // is bounded by `gate-netlist-format`'s own limits (MAX_MODULES, its size
+    // checks run before the bit-level rules).
+    let hier = nl.validate();
+    if let Some(first) = hier.errors.first() {
+        return Err(ConvertError::from_report(first));
+    }
+    check_declarations(nl)?;
     let flat = nl.flatten().map_err(from_flatten_error)?;
     let report = flat.validate();
     if let Some(first) = report.errors.first() {
@@ -291,6 +304,51 @@ fn from_flatten_error(e: NetlistError) -> ConvertError {
     }
 }
 
+/// What `validate` does not look at and `flatten` erases: an `inout` port or a
+/// repeated port or net name in any module reachable from the top. Iterative
+/// (an explicit stack), each module visited once, each instance looked at once
+/// per module: `O(total declarations + instances)`, which `validate` has just
+/// bounded by `MAX_MODULES` and its size limits.
+fn check_declarations(nl: &Netlist) -> Result<(), ConvertError> {
+    let mut seen: HashSet<&str> = HashSet::new();
+    let mut stack: Vec<&str> = vec![nl.top.as_str()];
+    while let Some(name) = stack.pop() {
+        if !seen.insert(name) {
+            continue;
+        }
+        let Some(m) = nl.modules.get(name) else {
+            continue; // a built-in cell, or a module `flatten` will name
+        };
+        let mut names: HashSet<&str> = HashSet::with_capacity(m.ports.len() + m.nets.len());
+        for p in &m.ports {
+            if p.direction == Direction::Inout {
+                return Err(ConvertError::InoutPort {
+                    port: ConvertError::echo(&p.name),
+                });
+            }
+        }
+        for n in m
+            .ports
+            .iter()
+            .map(|p| p.name.as_str())
+            .chain(m.nets.iter().map(|n| n.name.as_str()))
+        {
+            if !names.insert(n) {
+                return Err(ConvertError::DuplicateDeclaration {
+                    module: ConvertError::echo(name),
+                    name: ConvertError::echo(n),
+                });
+            }
+        }
+        for i in &m.instances {
+            if nl.modules.contains_key(i.cell_type.as_str()) {
+                stack.push(i.cell_type.as_str());
+            }
+        }
+    }
+    Ok(())
+}
+
 /// The one module `flatten` leaves. (Its absence is an internal
 /// inconsistency; reported, not unwrapped.)
 fn top_module(flat: &Netlist) -> Result<&Module, ConvertError> {
@@ -418,10 +476,15 @@ impl<'a> Space<'a> {
             .map(|p| (p.name.as_str(), p.width))
             .chain(module.nets.iter().map(|n| (n.name.as_str(), n.width)));
         for (name, width) in decls {
-            if index.contains_key(name) {
-                continue;
+            // Declared once: `check_declarations` refused repeats before
+            // `flatten`, and `flatten` only makes names more distinct, so
+            // this is defence in depth, not a path the public API reaches.
+            if index.insert(name, (total as usize, width)).is_some() {
+                return Err(ConvertError::DuplicateDeclaration {
+                    module: ConvertError::echo(&module.name),
+                    name: ConvertError::echo(name),
+                });
             }
-            index.insert(name, (total as usize, width));
             total += u64::from(width);
             // Declared bits are limited by `flatten` already; this keeps the
             // table bounded even if that ever changes.
@@ -840,12 +903,16 @@ mod tests {
     }
 
     #[test]
-    fn a_net_that_shadows_an_earlier_declaration_is_ignored_like_the_validator_does() {
-        // Port `a` (2 bits), then nets `a` (1 bit, shadowed) and `n`.
+    fn a_net_that_shadows_a_port_is_refused_by_the_table() {
+        // Port `a` (2 bits), then net `a` again.
         let m = module_with_nets(&["a", "n"]);
+        assert!(matches!(
+            Space::new(&m),
+            Err(ConvertError::DuplicateDeclaration { name, .. }) if name == "a"
+        ));
+        let m = module_with_nets(&["n"]);
         let space = Space::new(&m).unwrap();
         assert_eq!(space.total, 3);
-        assert_eq!(space.base("a"), 0);
         assert_eq!(space.base("n"), 2);
         assert_eq!(space.base("undeclared"), 0);
     }
