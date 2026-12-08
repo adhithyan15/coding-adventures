@@ -226,7 +226,7 @@ fn hierarchical_and_flattened_tops_simulate_identically_clock_by_clock() {
             for clock in 0..400 {
                 assert_eq!(h.state(), f.state(), "{name} W={w} clock {clock}");
                 assert_eq!(h.rom_addr().unwrap(), f.rom_addr().unwrap());
-                assert_eq!(h.dbg().unwrap(), f.dbg().unwrap());
+                assert_eq!(h.dbg_pins().unwrap(), f.dbg_pins().unwrap());
                 if h.halted().unwrap() {
                     break;
                 }
@@ -349,7 +349,7 @@ fn the_peek_is_refused_while_running_and_dbg_shows_acc() {
     let mut c = cpu(8);
     assert!(matches!(c.peek(0), Err(TopError::NotHalted)));
     c.clock(&[0xD7]).unwrap(); // LDM 7
-    assert_eq!(c.dbg().unwrap(), 7, "running: dbg = ACC");
+    assert_eq!(c.dbg_pins().unwrap(), 7, "running: dbg = ACC");
     assert_eq!(c.state().acc, 7);
 }
 

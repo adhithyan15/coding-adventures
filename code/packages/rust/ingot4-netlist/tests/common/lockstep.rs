@@ -69,24 +69,19 @@ pub fn compare(s: &CpuState, o: &Intel4004Simulator, w: usize) -> Result<(), Str
     chk("pc".into(), u64::from(s.pc), o.pc as u64 & mask);
     chk("acc".into(), u64::from(s.acc), u64::from(o.accumulator));
     chk("carry".into(), u64::from(s.carry), u64::from(o.carry));
-    for r in 0..16 {
-        chk(
-            format!("R{r}"),
-            u64::from(s.regs[r]),
-            u64::from(o.registers[r]),
-        );
+    for (r, (&got, &want)) in s.regs.iter().zip(&o.registers).enumerate() {
+        chk(format!("R{r}"), u64::from(got), u64::from(want));
     }
     chk(
         "stack_ptr".into(),
         u64::from(s.stack_ptr),
         o.stack_pointer as u64,
     );
-    let st = s.oracle_stack();
-    for k in 0..3 {
+    for (k, (&got, &want)) in s.oracle_stack().iter().zip(&o.hw_stack).enumerate() {
         chk(
             format!("stack[{k}]"),
-            u64::from(st[k]),
-            u64::from(o.hw_stack[k]) & mask,
+            u64::from(got),
+            u64::from(want) & mask,
         );
     }
     chk("halted".into(), u64::from(s.halted), u64::from(o.halted));
