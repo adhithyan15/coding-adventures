@@ -1625,6 +1625,12 @@ under R1 it is needed before any `proved`, so KRN-019 moves up to P1.
 - **2026-11-23, Q10**: `wasm-leb128` is the first adopter for proved input
   contracts, with ct-compare `select_bytes` as the fallback.
 
+- **2026-12-07, Q5 and Q7 confirmed** by the owner. The G-M1 registration
+  proposal (`code/assumptions/PROPOSED-gm1-registration.md`, bucket-file revision
+  2) now carries them: `kernel.logic.consistent` as an (a) floor, and
+  `wir.cost.step-model` and `wir.memory.provenance-model` moved to (b). Q3's id
+  enters at K-M2.
+
 These bucket decisions take effect through the VER31 mechanism, not this
 document: an amendment to VER31 §3.4 and a new owner-signed revision of
 `code/assumptions/buckets-v1.json` (backlog KRN-011). Until that revision is
