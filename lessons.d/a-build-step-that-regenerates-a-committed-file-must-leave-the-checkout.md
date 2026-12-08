@@ -17,3 +17,5 @@ Neither package failed, so the cause showed up only in whichever later package c
 - A change to a generator's output text, here the wording in `ca-assurance-report`, must regenerate every committed copy in the same PR.
 - A BUILD step that writes into the source tree must write only ignored paths, or a file that is byte-identical to the committed one.
 - When a CI failure names a "dirty checkout", read the file list in the error first. The packages that wrote those files are the cause, not the one that refused.
+
+**It happened again on #21047.** The macOS shard built about 40 `typescript/forme-*` packages. `forme-capability` has no `.gitignore`, and its `tsconfig.test.json` writes `dist-test/`. The untracked output made BVMS58 refuse to run, in a PR that touched only `rust/gate-netlist-format`. Fixing one package at a time does not scale: many forme packages lack the ignore. The fix was to add `dist-test/` to the root `.gitignore`, beside `dist/` and `coverage/`, which are already there. When a tool's default output directory is used across many packages, ignore it once at the root.
