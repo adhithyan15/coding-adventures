@@ -915,6 +915,12 @@ imported by `hnl-aig` like any other). `M-spec` edits the spec circuit. `M-relax
    is checked to violate that conjunct and no other. The receipt records `conj-controls k/n`
    (`k` killed of `n` conjuncts, which MUST be equal). One control proves only that *something* is
    compared, not that *each* thing is.
+   **Do not over-trust this field.** The per-conjunct control is a MUST because it is cheap and it
+   catches a builder that drops a conjunct; it is **not independent evidence** that the conjunct is
+   necessary. Once the obligation is UNSAT and its premise is witnessed, the negated conjunct is
+   satisfiable by logic alone, so `k = n` holds on every emitted row (sections 8.2 and 14.4). The
+   control whose outcome is not implied by the proof is the netlist mutation of rule 1; the necessity
+   of a precondition is `M-relax`, which is additional and may legitimately stay UNSAT.
 3. **The control uses the real pipeline.** It runs the same miter builder, Tseitin encoding and solver
    as the obligation, on the mutant. It does not reuse the obligation's CNF, and it does not skip
    proof logging.
