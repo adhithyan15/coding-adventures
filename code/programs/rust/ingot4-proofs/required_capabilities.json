@@ -1,0 +1,56 @@
+{
+  "$schema": "https://raw.githubusercontent.com/adhithyan15/coding-adventures/main/code/specs/schemas/required_capabilities.schema.json",
+  "version": 1,
+  "package": "rust/ingot4-proofs",
+  "capabilities": [
+    {
+      "category": "fs",
+      "action": "read",
+      "target": "*",
+      "justification": "check reads the one receipt file the caller names (default receipts/blocks.txt): a regular file, never a symlink, at most 1 MiB, a path containing .. is refused."
+    },
+    {
+      "category": "fs",
+      "action": "list",
+      "target": "*",
+      "justification": "The analyzer reports symlink_metadata and is_file as list: the reader checks that the receipt is a regular file and not a symlink before the single open; nothing is enumerated."
+    },
+    {
+      "category": "fs",
+      "action": "create",
+      "target": "*",
+      "justification": "gen creates the directory that holds the receipt (create_dir_all) when it does not exist yet."
+    },
+    {
+      "category": "fs",
+      "action": "write",
+      "target": "*",
+      "justification": "gen writes the receipt into a create_new temporary beside the target and renames it over the target, so a link planted at the target is replaced and never written through; check never writes."
+    },
+    {
+      "category": "fs",
+      "action": "delete",
+      "target": "*",
+      "justification": "gen removes only its own temporary file (created with create_new in the same call) when a write or the rename fails; it deletes no other file."
+    },
+    {
+      "category": "env",
+      "action": "read",
+      "target": "*",
+      "justification": "Reads the command-line arguments (gen or check, and --receipt); no environment variable is read."
+    },
+    {
+      "category": "stdout",
+      "action": "write",
+      "target": "*",
+      "justification": "Prints the per-row report to standard output and findings and usage to standard error."
+    },
+    {
+      "category": "proc",
+      "action": "exec",
+      "target": "*",
+      "justification": "Reported by the analyzer for std::process::ExitCode (sets the exit status) and std::process::id (the number in the temporary file name); the program spawns no process."
+    }
+  ],
+  "justification": "A host gen/check program: runs the hardware-proof engine in process on three in-memory netlists and reads or writes one receipt file the caller names. No network, no subprocess."
+}
