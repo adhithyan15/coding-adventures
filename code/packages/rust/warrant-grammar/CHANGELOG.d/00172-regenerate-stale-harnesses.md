@@ -6,3 +6,8 @@ returned `()` while `tests/support/b2_runner.rs` (changed by #20883) requires
 `std::io::Result<()>`.  `d171_role_driver_evidence` no longer compiled on main.
 They are regenerated with `WARRANT_REGEN=1` from the current generator; the
 regeneration tests and all three evidence targets pass.
+
+With `write_manifest_for` returning a `Result` again, the hand-written
+`tests/wxf_lengths_evidence.rs` dropped it, which `cargo clippy -D warnings`
+refuses (`unused_must_use`).  It now calls `.expect("write evidence
+manifest")`, like every other caller.
