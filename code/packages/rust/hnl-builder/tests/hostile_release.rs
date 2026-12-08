@@ -18,15 +18,16 @@ use std::process::Command;
 
 /// Wall-clock ceiling per shape, seconds.
 const MAX_SECS: f64 = 2.0;
-/// Memory ceiling per shape, KiB (256 MiB).
-const MAX_KB: u64 = 256 * 1024;
-/// Documented ceiling for the shapes that raise every limit to its hard
-/// ceiling: measured 255 MB at most (a flat design that fills the format's
-/// whole 128 MiB flatten budget), which is the edge of the default
-/// envelope, so they get a little more room.
-const RAISED_KB: u64 = 288 * 1024;
+/// Memory ceiling per shape with the DEFAULT limits, KiB: 230 MiB.  The bar
+/// is 256 MB; the defaults are calibrated so that the worst case found
+/// (`combined_worst`: both ledgers full at once, measured 209 MiB) leaves
+/// headroom under it, and this threshold is what keeps it that way.
+const MAX_KB: u64 = 230 * 1024;
+/// Ceiling for the shapes that raise every limit to its hard ceiling: the
+/// bar itself, 256 MiB (measured: 223 MiB at most, `combined_worst_raised`).
+const RAISED_KB: u64 = 256 * 1024;
 /// ... and their time ceiling.
-const RAISED_SECS: f64 = 2.5;
+const RAISED_SECS: f64 = 2.0;
 
 fn example() -> PathBuf {
     let exe = std::env::current_exe().expect("current_exe");
@@ -95,7 +96,7 @@ fn accepted_shapes_fit_the_envelope() {
         "ports_61x4096",
         "modules_4096",
         "ports_99k_instance",
-        "ports_150k_instance",
+        "ports_max_instance",
         "long_names",
         "deep_chain_63",
         "unused_plus_amplified",
@@ -103,6 +104,7 @@ fn accepted_shapes_fit_the_envelope() {
         "long_prefix_amplified",
         "work_max",
         "builder_ids_1m",
+        "combined_worst",
     ] {
         check(s, "ok");
     }
@@ -113,7 +115,7 @@ fn refused_shapes_are_refused_inside_the_envelope() {
     for (s, why) in [
         ("fanout_outputs", "bytes_stored"),
         ("empty_instances", "100000_cells"),
-        ("gather_instances", "100000_cells"),
+        ("gather_instances", "bytes_stored"),
         ("wide_instance_outputs", "250000_nets"),
         ("hier_doubling", "100000_cells"),
         ("total_bits", "net_bits_over_all_modules"),
@@ -152,40 +154,103 @@ fn round2_medium_unflattenable_designs_are_refused_early() {
     check("mods_4097", "4096_modules");
 }
 
-/// The limits are tight: one step past the largest accepted flat design is
-/// refused, and the largest accepted one really is accepted (so the flat
-/// ledger neither over- nor under-states `flatten()` for a flat design:
-/// `finish()` would have reported `Unflattenable` if it under-stated).
+/// Review round 3, MEDIUM: the reviewer's combined probe, verbatim.  The
+/// storage ledger under-charged one-port instances by 11% and the flat
+/// ledger under-charged colliding names by 21%; together the design was
+/// accepted at 259 MB with the default limits and 318 MB with every limit
+/// raised.  The storage filler alone is now refused two thirds of the way.
 #[test]
-fn the_flat_byte_limit_is_exact_for_flat_designs() {
-    let (ok, _, _) = shape_with(&["mux_flat_max", "70849"]);
+fn round3_combined_probe_is_refused() {
+    check("review3_combined", "bytes_stored");
+    check("review3_combined_raised", "bytes_stored");
+}
+
+/// The combined worst case at its exact accept boundary: the storage
+/// ledger full of the filler whose real memory is closest to its charge,
+/// and the flat ledger full of colliding names, in one process.
+///
+/// `check` above already holds `combined_worst` to 230 MiB.  Here: the
+/// sizes really are the boundary (one more of either is refused, by the
+/// ledger it belongs to), so no larger design of this kind exists.
+#[test]
+fn the_combined_worst_case_sits_on_both_boundaries() {
+    // default limits: 33 521 filler instances, 195 towers
+    let (v, _, _) = shape_with(&["combined_worst", "33522", "195"]);
+    assert!(v.contains("bytes_stored"), "{v}");
+    let (v, _, _) = shape_with(&["combined_worst", "32521", "196"]);
+    assert!(v.contains("flattening_would_need_more_than"), "{v}");
+    // every limit at its ceiling: 35 917 and 208
+    let (v, secs, kb) = shape("combined_worst_raised");
+    assert_eq!(v, "ok");
+    assert!(secs <= RAISED_SECS, "{secs}s");
+    assert!(kb <= RAISED_KB, "{kb} KiB");
+    let (v, _, _) = shape_with(&["combined_worst_raised", "35918", "208"]);
+    assert!(v.contains("bytes_stored"), "{v}");
+    let (v, _, _) = shape_with(&["combined_worst_raised", "34917", "209"]);
+    assert!(v.contains("flattening_would_need_more_than"), "{v}");
+}
+
+/// Review round 3, (a): the storage cost model is an upper bound of real
+/// memory.  Each `fill_*` shape fills the storage ledger to the brim with
+/// the stored thing that has the most allocator overhead per charged byte
+/// (one-port instances were at 1.11 times their charge, one-pin cells on
+/// one net at 1.16), in modules nobody instantiates.  The WHOLE process,
+/// allocator, binary and stack included, must stay under what was charged.
+#[test]
+fn round3_real_memory_never_exceeds_the_storage_charge() {
+    for (s, why) in [
+        ("fill_one_port", "ok"),
+        ("fill_long_ports", "ok"),
+        ("fill_long_names", "ok"),
+        ("fill_tiny_modules", "ok"),
+        ("fill_const_same", "failed_validation"),
+    ] {
+        check(s, why);
+        let _guard = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+        let out = Command::new(example()).arg(s).output().expect("run");
+        let text = String::from_utf8_lossy(&out.stdout).to_string();
+        let kb: u64 = field(&text, "hwm_kb=").parse().expect("hwm");
+        let stored: u64 = field(&text, "stored=").parse().expect("stored");
+        assert!(stored > 50 << 20, "{s}: the ledger was filled ({stored})");
+        assert!(
+            kb * 1024 <= stored,
+            "{s}: {kb} KiB used, {stored} bytes charged (ratio {:.3})",
+            (kb * 1024) as f64 / stored as f64
+        );
+    }
+}
+
+/// The limits are tight: one step past the largest accepted flat design is
+/// refused, and the largest accepted one really is accepted (`Ok` means
+/// `flatten()` was run and succeeded).
+#[test]
+fn the_byte_limits_are_sharp_for_flat_designs() {
+    let (ok, _, _) = shape_with(&["mux_flat_max", "70044"]);
     assert_eq!(ok, "ok");
-    let (no, secs, kb) = shape_with(&["mux_flat_max", "70850"]);
+    let (no, secs, kb) = shape_with(&["mux_flat_max", "70045"]);
     assert!(no.contains("flattening_would_need_more_than"), "{no}");
     assert!(secs <= MAX_SECS && kb <= MAX_KB);
-    // with the limit raised to the format's own ceiling, the builder's
-    // verdict flips exactly where `flatten()`'s does: 90 687 cells flatten
-    // (`Ok` means `flatten()` was run and succeeded) ...
-    let (ok, _, _) = shape_with(&["cells_raised", "90687"]);
+    // with every limit at its ceiling the storage ledger is what stops a
+    // flat chain of 4-pin cells: 75 935 are accepted, 75 936 refused
+    let (ok, _, _) = shape_with(&["cells_raised", "75935"]);
     assert_eq!(ok, "ok");
-    // ... and 90 688 are refused by the ledger, not by `flatten()`.
-    let (no, _, _) = shape_with(&["cells_raised", "90688"]);
-    assert!(no.contains("flattening_would_need_more_than"), "{no}");
+    let (no, _, _) = shape_with(&["cells_raised", "75936"]);
+    assert!(no.contains("bytes_stored"), "{no}");
+    // one instance takes 130 371 one-bit ports and not one more
+    let (no, _, _) = shape_with(&["ports_max_instance", "130372"]);
+    assert!(no.contains("bytes_stored"), "{no}");
 }
 
 /// Not defaults: a caller who raises every limit to its hard ceiling gets
-/// the largest netlists that can still be flattened at all, and pays for
-/// them.  The README quotes these figures; this test pins them.
+/// larger netlists and pays for them, but still inside the bar.  The README
+/// quotes these figures; this test pins them.
 #[test]
-fn raised_to_ceiling_shapes_stay_under_the_documented_figure() {
+fn raised_to_ceiling_shapes_stay_under_the_bar() {
     for s in ["wires_raised", "cells_raised", "raised_both_ledgers"] {
         let (verdict, secs, kb) = shape(s);
         assert_eq!(verdict, "ok", "{s}");
         assert!(secs <= RAISED_SECS, "{s}: {secs}s");
-        assert!(
-            kb <= RAISED_KB,
-            "{s}: {kb} KiB exceeds the documented figure"
-        );
+        assert!(kb <= RAISED_KB, "{s}: {kb} KiB exceeds the bar");
     }
 }
 
@@ -206,7 +271,7 @@ fn every_shape_is_covered() {
         "ports_61x4096",
         "modules_4096",
         "ports_99k_instance",
-        "ports_150k_instance",
+        "ports_max_instance",
         "long_names",
         "deep_chain_63",
         "unused_plus_amplified",
@@ -214,6 +279,15 @@ fn every_shape_is_covered() {
         "long_prefix_amplified",
         "work_max",
         "builder_ids_1m",
+        "combined_worst",
+        "fill_one_port",
+        "fill_long_ports",
+        "fill_long_names",
+        "fill_tiny_modules",
+        "fill_const_same",
+        "review3_combined",
+        "review3_combined_raised",
+        "combined_worst_raised",
         "fanout_outputs",
         "empty_instances",
         "gather_instances",

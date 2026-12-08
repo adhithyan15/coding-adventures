@@ -7,18 +7,21 @@
 //! cargo run --release -p hnl-builder --example worst_case -- wires_1m
 //! cargo run --release -p hnl-builder --example worst_case -- all     # re-runs itself per shape
 //! cargo run --release -p hnl-builder --example worst_case -- list    # the shape names
-//! cargo run --release -p hnl-builder --example worst_case -- mux_flat_max 70849
+//! cargo run --release -p hnl-builder --example worst_case -- mux_flat_max 70045
 //! ```
 //!
 //! A number after the shape name overrides its main size (and a second
 //! number its second size), for finding where a limit starts to bite.
 //!
-//! Each line is `shape=<name> verdict=<ok|refused:why> secs=<f> hwm_kb=<n>`.
+//! Each line is `shape=<name> verdict=<ok|refused:why> secs=<f> hwm_kb=<n>
+//! stored=<bytes>` (`stored` is what the storage ledger charged, printed by
+//! the `fill_*` shapes only).
 //! `tests/hostile_release.rs` runs every shape and asserts the 2 s / 256 MB
 //! envelope (release builds only).  This example, not the library, reads the
 //! clock and `/proc`: the library itself stays free of both.
 
 use std::process::Command;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Instant;
 
 use hnl_builder::datapath::{clog2, regfile, RegFileCfg, WritePort};
@@ -37,7 +40,7 @@ pub const SHAPES: &[&str] = &[
     "ports_61x4096",
     "modules_4096",
     "ports_99k_instance",
-    "ports_150k_instance",
+    "ports_max_instance",
     "long_names",
     "deep_chain_63",
     "unused_plus_amplified",
@@ -45,6 +48,14 @@ pub const SHAPES: &[&str] = &[
     "long_prefix_amplified",
     "work_max",
     "builder_ids_1m",
+    "combined_worst",
+    // storage ledger filled to the brim with the things that have the most
+    // allocator overhead per charged byte (`stored=` is what was charged)
+    "fill_one_port",
+    "fill_long_ports",
+    "fill_long_names",
+    "fill_tiny_modules",
+    "fill_const_same",
     // refused with the default limits
     "fanout_outputs",
     "empty_instances",
@@ -64,10 +75,13 @@ pub const SHAPES: &[&str] = &[
     "long_name_wires",
     "work_amp",
     "mods_4097",
+    "review3_combined",
+    "review3_combined_raised",
     // limits raised to their hard ceilings (outside the default envelope)
     "wires_raised",
     "cells_raised",
     "raised_both_ledgers",
+    "combined_worst_raised",
 ];
 
 fn hwm_kb() -> u64 {
@@ -99,23 +113,196 @@ fn raised() -> Limits {
 }
 
 /// One-bit wires with every limit raised to its ceiling.
-const WIRES_RAISED_MAX: usize = 430_000;
+const WIRES_RAISED_MAX: usize = 374_487;
 /// MUX2 cells in the largest flat chain the default limits accept.
-const MUX_FLAT_MAX: usize = 70_800;
+const MUX_FLAT_MAX: usize = 70_044;
 /// ... and with every limit raised to its ceiling.
-const MUX_RAISED_MAX: usize = 90_600;
+const MUX_RAISED_MAX: usize = 75_935;
 /// NOT cells in the module nobody instantiates.
-const UNUSED_CELLS: usize = 95_000;
-/// Instances of the 100-cell module in `unused_plus_amplified` (734 is the
+const UNUSED_CELLS: usize = 99_000;
+/// Instances of the 100-cell module in `unused_plus_amplified` (639 is the
 /// most the flat-byte limit allows).
-const AMPLIFIED: usize = 730;
+const AMPLIFIED: usize = 635;
 /// The same two sizes for `raised_both_ledgers`.
-const RAISED_UNUSED_CELLS: usize = 145_000;
-const RAISED_AMPLIFIED: usize = 930;
+const RAISED_UNUSED_CELLS: usize = 108_000;
+const RAISED_AMPLIFIED: usize = 650;
 /// Pairs of colliding instances in `name_clash_amplified`.
-const CLASH_PAIRS: usize = 360;
+const CLASH_PAIRS: usize = 315;
 /// Towers in `long_prefix_amplified`.
-const LONG_PREFIX_TOWERS: usize = 22;
+const LONG_PREFIX_TOWERS: usize = 20;
+
+/// Ports of the single instance in `ports_max_instance`.
+const PORTS_MAX: usize = 130_371;
+/// `combined_worst`: instances in the storage filler, and top instances of
+/// the colliding tower.  Both are at their accept boundary: one more of
+/// either is refused (`tests/hostile_release.rs` checks it).
+const COMBINED_FILL: usize = 33_521;
+const COMBINED_TOWERS: usize = 195;
+/// The same with every limit at its ceiling.
+const COMBINED_RAISED_FILL: usize = 35_917;
+const COMBINED_RAISED_TOWERS: usize = 208;
+
+/// Storage filler, part 1 (review round 3): `n` instances of a module with
+/// a single one-bit port, in modules nobody instantiates.  A one-port
+/// instance is the stored thing with the most allocator overhead per
+/// payload byte: a 320-byte connection table for one entry and five heap
+/// blocks of the 32-byte minimum.
+fn fill_one_port_instances(b: &mut NetlistBuilder, n: usize) {
+    b.define_module("e1", |m| {
+        let _ = m.input("a", 1);
+    });
+    let (mut left, mut k) = (n, 0);
+    while left > 0 && b.is_ok() {
+        let count = left.min(90_000);
+        left -= count;
+        b.define_module(&format!("fill{k}"), |m| {
+            let a = m.input("a", 1);
+            for _ in 0..count {
+                let _ = m.instance("u", "e1", &[("a", &a)]);
+            }
+            m.output_bus("y", &a);
+        });
+        k += 1;
+    }
+}
+
+/// Storage filler, part 2: `n` instances of a module with ten ports whose
+/// names are 100 bytes long, in modules nobody instantiates.  Nearly all
+/// of what is charged for them is the finished netlist itself (pin names
+/// are copied into every instance), so this is the filler whose real
+/// memory comes closest to the charge (measured: 0.96).
+fn fill_long_port_instances(b: &mut NetlistBuilder, n: usize) {
+    let names: Vec<String> = (0..10).map(|i| format!("{}{i}", "q".repeat(100))).collect();
+    b.define_module("ep", |m| {
+        for p in &names {
+            let _ = m.input(p, 1);
+        }
+    });
+    let (mut left, mut k) = (n, 0);
+    while left > 0 && b.is_ok() {
+        let count = left.min(20_000);
+        left -= count;
+        b.define_module(&format!("fill{k}"), |m| {
+            let a = m.input("a", 1);
+            let conns: Vec<(&str, &Bus)> = names.iter().map(|p| (p.as_str(), &a)).collect();
+            for i in 0..count {
+                let _ = m.instance(&format!("u{i}"), "ep", &conns);
+            }
+            m.output_bus("y", &a);
+        });
+        k += 1;
+    }
+}
+
+/// Flat load (review round 3): `towers` top-level instances of a six-level
+/// tower whose leaves are two modules of 100 undriven wires each, named so
+/// that every flattened net name of one collides with one of the other
+/// (`..._u` + `w..._N` against `...` + `u_w..._N`), with 100 to 120 byte
+/// names at every level.  The stored netlist is tiny; `flatten()` creates
+/// 200 nets with names of about 900 bytes per tower.
+fn colliding_towers(b: &mut NetlistBuilder, towers: usize) {
+    let wires = |b: &mut NetlistBuilder, name: &str, hint: &str| {
+        b.define_module(name, |m| {
+            let a = m.input_bit("a");
+            for _ in 0..100 {
+                let _ = m.wire(hint);
+            }
+            m.output_sig("y", a);
+        });
+    };
+    let h = "w".repeat(100);
+    wires(b, "c1", &h);
+    wires(b, "c2", &format!("u_{h}"));
+    let y = "y".repeat(100);
+    b.define_module("w0", |m| {
+        let a = m.input("a", 1);
+        let _ = m.instance(&y, "c2", &[("a", &a)]);
+        let _ = m.instance(&format!("{y}_u"), "c1", &[("a", &a)]);
+    });
+    let z = "z".repeat(120);
+    for d in 1..6 {
+        let prev = format!("w{}", d - 1);
+        b.define_module(&format!("w{d}"), |m| {
+            let a = m.input("a", 1);
+            let _ = m.instance(&z, &prev, &[("a", &a)]);
+        });
+    }
+    let a = b.input("a", 1);
+    let pfx = "p".repeat(110);
+    for i in 0..towers {
+        let _ = b.instance(&format!("{pfx}{i}"), "w5", &[("a", &a)]);
+    }
+}
+
+/// What the storage ledger had charged when the last `fill_*` shape was
+/// finished (printed as `stored=`; 0 for every other shape).
+static STORED: AtomicU64 = AtomicU64::new(0);
+
+/// Fill the storage ledger to within 64 KiB of its limit with `kind`, in
+/// modules nobody instantiates (so the flat ledger stays empty and the
+/// high-water mark is the storage alone), then finish.
+///
+/// These are the shapes with the most allocator overhead per charged
+/// byte.  `tests/hostile_release.rs` asserts that the process high-water
+/// mark does not exceed what was charged: the cost model is an upper bound
+/// of real memory, not an average.
+fn fill_to_the_brim(kind: &str) -> String {
+    let mut b = NetlistBuilder::new("top");
+    let limit = b.limits().max_stored_bytes as u64;
+    let room = |m: &NetlistBuilder| m.usage().stored_bytes + (64 << 10) < limit;
+    let long = "n".repeat(100);
+    let ports: Vec<String> = (0..10).map(|i| format!("{}{i}", "q".repeat(100))).collect();
+    b.define_module("e1", |m| {
+        let _ = m.input("a", 1);
+    });
+    b.define_module("ep", |m| {
+        for p in &ports {
+            let _ = m.input(p, 1);
+        }
+    });
+    let mut k = 0;
+    while room(&b) && k < 4000 {
+        b.define_module(&format!("fill{k}"), |m| {
+            let a = m.input("a", 1);
+            let conns: Vec<(&str, &Bus)> = ports.iter().map(|p| (p.as_str(), &a)).collect();
+            if kind == "fill_tiny_modules" {
+                // 4 000 modules of 20 ports: the module and port records
+                for p in 0..20 {
+                    let _ = m.input(&format!("p{p}"), 1);
+                }
+                return;
+            }
+            for i in 0..90_000 {
+                if !room(m) {
+                    break;
+                }
+                match kind {
+                    // one connection: a 320-byte table and five 32-byte blocks
+                    "fill_one_port" => {
+                        let _ = m.instance("u", "e1", &[("a", &a)]);
+                    }
+                    // ten connections with 100-byte pin names
+                    "fill_long_ports" => {
+                        let _ = m.instance(&format!("u{i}"), "ep", &conns);
+                    }
+                    // a wire and a cell with 100-byte names
+                    "fill_long_names" => {
+                        let w = m.wire(&long);
+                        m.cell_into("CONST_0", &[], w);
+                    }
+                    // one-pin cells all driving one net (refused by
+                    // `validate()`, after it has looked at all of them)
+                    _ => m.cell_into("CONST_0", &[], a[0]),
+                }
+            }
+        });
+        k += 1;
+    }
+    let a = b.input_bit("a");
+    b.output_sig("y", a);
+    STORED.store(b.usage().stored_bytes, Ordering::Relaxed);
+    verdict(b.finish())
+}
 
 /// A module of 100 chained MUX2 cells whose wires are named `{hint}_{n}`.
 /// (MUX2 has four pins: per cell it is the most expensive thing to flatten
@@ -139,8 +326,9 @@ fn run(shape: &str, n: Option<usize>, m: Option<usize>) -> String {
     match shape {
         "wires_250k" | "wires_raised" => {
             // `wires_raised` lifts every limit to its hard ceiling; the most
-            // one-bit wires that still flatten is then about 430 000 (the
-            // format charges 312 bytes per flat net against 128 MiB).
+            // one-bit wires the storage ledger then holds is 374 487 (a
+            // wire is charged 320 bytes: its record and name, and what
+            // `validate()` keeps for it).
             let (mut left, mut b) = if shape == "wires_250k" {
                 (n.unwrap_or(249_000), NetlistBuilder::new("top"))
             } else {
@@ -217,11 +405,14 @@ fn run(shape: &str, n: Option<usize>, m: Option<usize>) -> String {
             }
             verdict(b.finish())
         }
-        "ports_99k_instance" | "ports_150k_instance" => {
+        "ports_99k_instance" | "ports_max_instance" => {
+            // One instance with as many one-bit ports as the storage ledger
+            // allows (each port is a record in three tables and a
+            // connection of three heap blocks).
             let k = if shape == "ports_99k_instance" {
                 99_000
             } else {
-                150_000
+                n.unwrap_or(PORTS_MAX)
             };
             let mut b = NetlistBuilder::new("top");
             b.define_module("wide", |m| {
@@ -317,9 +508,10 @@ fn run(shape: &str, n: Option<usize>, m: Option<usize>) -> String {
         }
         // ---- shapes added after review round 2 ----
         "mux_flat_max" | "cells_raised" => {
-            // The largest flat design of 4-pin cells: MUX2 costs flatten
-            // 1 416 bytes per cell and net, so the flat-byte limit, not the
-            // cell limit, is what stops it.
+            // The largest flat design of 4-pin cells: flattening a MUX2 and
+            // its output net really allocates about 1 750 bytes, so the
+            // flat-byte limit, not the cell limit, is what stops it (and,
+            // with every limit raised, the storage ledger).
             let (n, mut b) = if shape == "mux_flat_max" {
                 (n.unwrap_or(MUX_FLAT_MAX), NetlistBuilder::new("top"))
             } else {
@@ -337,7 +529,7 @@ fn run(shape: &str, n: Option<usize>, m: Option<usize>) -> String {
             verdict(b.finish())
         }
         "and4_100k" => {
-            // 5-pin cells: refused by the flat-byte ledger at about 75 000.
+            // 5-pin cells: refused by the storage ledger at about 62 000.
             let mut b = NetlistBuilder::new("top");
             let x = b.input_bit("a");
             let mut y = x;
@@ -555,8 +747,8 @@ fn run(shape: &str, n: Option<usize>, m: Option<usize>) -> String {
         "name_clash_amplified" => {
             // As above, but every other instance flattens to names that
             // collide with its neighbour's (`x7` + `u_w_0` and `x7_u` +
-            // `w_0`), which the format charges for and the builder's flat
-            // ledger does not model.
+            // `w_0`), which the format charges for; the builder's flat
+            // ledger charges every prefixed name as if it collided.
             let mut b = NetlistBuilder::new("top");
             b.define_module("unused", |m| {
                 let mut x = m.input_bit("a");
@@ -595,6 +787,50 @@ fn run(shape: &str, n: Option<usize>, m: Option<usize>) -> String {
             }
             verdict(b.finish())
         }
+        "fill_one_port" | "fill_long_ports" | "fill_long_names" | "fill_tiny_modules"
+        | "fill_const_same" => fill_to_the_brim(shape),
+        "review3_combined" | "review3_combined_raised" => {
+            // The reviewer's round-3 probe, verbatim: a storage ledger
+            // filled with one-port instances (then under-charged by 11%)
+            // next to a flat ledger filled with colliding names (then
+            // under-charged by 21%).  Accepted at 259 MB with the default
+            // limits and at 318 MB with every limit raised; now the filler
+            // alone runs out of storage two thirds of the way.
+            let raise = shape == "review3_combined_raised";
+            let mut b = if raise {
+                NetlistBuilder::with_limits("top", raised())
+            } else {
+                NetlistBuilder::new("top")
+            };
+            let (fill, towers) = if raise {
+                (284_500, 258)
+            } else {
+                (199_030, 246)
+            };
+            fill_one_port_instances(&mut b, n.unwrap_or(fill));
+            colliding_towers(&mut b, m.unwrap_or(towers));
+            verdict(b.finish())
+        }
+        "combined_worst" | "combined_worst_raised" => {
+            // Both ledgers full at once, each with the load whose real
+            // memory is closest to what it is charged: the long-port
+            // filler in storage, the colliding towers in the flat ledger.
+            // The sizes are the accept boundary of each ledger.
+            let raise = shape == "combined_worst_raised";
+            let mut b = if raise {
+                NetlistBuilder::with_limits("top", raised())
+            } else {
+                NetlistBuilder::new("top")
+            };
+            let (fill, towers) = if raise {
+                (COMBINED_RAISED_FILL, COMBINED_RAISED_TOWERS)
+            } else {
+                (COMBINED_FILL, COMBINED_TOWERS)
+            };
+            fill_long_port_instances(&mut b, n.unwrap_or(fill));
+            colliding_towers(&mut b, m.unwrap_or(towers));
+            verdict(b.finish())
+        }
         other => format!("unknown_shape:{other}"),
     }
 }
@@ -619,8 +855,9 @@ fn main() {
     let size = |i: usize| std::env::args().nth(i).and_then(|s| s.parse().ok());
     let v = run(&arg, size(2), size(3));
     println!(
-        "shape={arg} verdict={v} secs={:.3} hwm_kb={}",
+        "shape={arg} verdict={v} secs={:.3} hwm_kb={} stored={}",
         t.elapsed().as_secs_f64(),
-        hwm_kb()
+        hwm_kb(),
+        STORED.load(Ordering::Relaxed)
     );
 }
