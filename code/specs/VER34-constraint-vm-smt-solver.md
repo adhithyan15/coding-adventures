@@ -1093,11 +1093,12 @@ cannot enable it: `FeatureNotAllowed`). No `Init`, no Lean `BitVec`, no
   abstract sort's elements, equality of function-typed or array-typed terms
   (extensionality), existentials, quantified conclusions. That needs
   `Classical.choice`, `propext`, `Quot.sound`.
-- **`kernel.logic.consistent` is bucket (c), open, until the owner decides** (VER32
-  §9.2, VER11a Q5). A claim whose footprint includes the three axioms therefore
-  **cannot be `proved`** today, and VER34 does not pre-empt that decision (the
-  first draft called it bucket (a)). A classical claim reaches `checked` at best
-  until Q5 of VER11a is decided.
+- **`kernel.logic.consistent` stays open until the owner signs bucket-file
+  revision 2** (VER32 §9.2, VER11a Q5). A claim whose footprint includes the three
+  axioms therefore **cannot be `proved`** today. The owner decided Q5 (2026-11-23,
+  confirmed 2026-12-07): the id is an (a) floor, and the proposed revision 2
+  registers it so. A classical claim reaches `checked` at best until that revision
+  is signed.
 - **Where the axioms come from:** the **axioms file placed after the model**
   (above), which binds `eq`, `iff`, `nonempty`, `quot` and then the `axiom.*` roles
   structurally (VER32 A1, 3.5). The model's and libraries' digests are unaffected;

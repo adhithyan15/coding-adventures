@@ -11,12 +11,12 @@
     "options": {
       "mode": "repository_boundary",
       "language": "python",
-      "package_root": "code/packages/python/logic-gates",
-      "boundary_sha256": "748ff2e0ef36b0c5b988e70e5ed54a5e711f0eb4c99e03bdc19de36a27e0c71b",
+      "package_root": "code/packages/python/ca-capability-analyzer",
+      "boundary_sha256": "70dcd581afdc7894d49575d3f20e61b9878788dc0cc6d67c6a4d25b08c46c017",
       "candidates": [
         {"path": "code/packages/python/pyproject.toml", "kind": "file", "tracked": true, "content_hex": "736f757263650a"},
         {"path": "code/packages/python/uv.lock", "kind": "file", "tracked": false, "content_hex": "6c6f63616c0a"},
-        {"path": "code/packages/python/logic-gates/pyproject.toml", "kind": "file", "tracked": true, "content_hex": "7061636b6167650a"}
+        {"path": "code/packages/python/ca-capability-analyzer/pyproject.toml", "kind": "file", "tracked": true, "content_hex": "7061636b6167650a"}
       ]
     }
   },

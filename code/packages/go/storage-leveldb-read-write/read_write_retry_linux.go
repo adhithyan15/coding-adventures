@@ -46,6 +46,11 @@ func RetryLockedRoot(root *os.Root, limits storageleveldbdirectoryrecovery.Limit
 	db.state.directoryLease = session
 	db.state.rotationDir = rotationDir
 	db.state.rotationErr = rotationErr
+	if retainedRoot, rootErr := owned.OpenRoot("."); rootErr != nil {
+		db.state.flushUnavailable = rootErr
+	} else {
+		db.state.flushRoot = retainedRoot
+	}
 	if closeErr := owned.Close(); closeErr != nil {
 		_ = db.Close()
 		return DB{}, receipt, closeErr
