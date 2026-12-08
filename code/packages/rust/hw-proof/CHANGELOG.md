@@ -26,6 +26,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - New control kind `sat-reset-network` in the receipt's `control` field when the whole reset network flip was the killing control.
 - Dead guards removed by construction (fail-closed values in place of unreachable errors); a conjunct added to a claim that states no invariant is ignored.
 
+### Fixed (found by the Ingot-4 reset claims)
+- A reset obligation on a design with many cells in its cone failed with `HW06` ("no control") although the design was correct. The candidate list is capped at `max_candidates` and lists the cell edits first. The flop edits and the whole-reset-network candidate came last, so they were truncated away. For `DFF_R` flops, only those edits can break a reset, because the reset pin overrides `D`. The 16 x 4 register file of Ingot-4 (64 flops) hit this. `catalogue_in` now reserves slots for the flop edits, and the reset/base/bmc obligations reserve one for the reset-network candidate. The cell edits get what is left. The order is unchanged, and so is any list that was under the cap.
+- Test `crowded_cone`: a ring of 40 `DFF_R` flops whose cone holds over 256 cell edits. All three tests fail on the old code.
+
 ### Tests (review)
 - `review_slice2` (latch scenario, reordered failure, module check, duplicate ids, wrong-kind citations, exact collapse fields, conjunct sets, 22 forged row shapes, rung scale), wider `fuzz` (240 rounds, 1 to 5 flops, `DFF_R`/`DFF_S`/`DFF_RS`, random `Env` and `Rst`, 1 to 3 conjuncts, random init, a citation scenario, tallies asserted), hostile symbolic predicates (foreign edges, diverging forms, later-clock state reads, predicate drift), more unit tests in `induct`, `receipt`, `labels`.
 - Coverage (llvm-cov, own numbers): lines 97.47 percent, branches 95.15 percent (38 of 784 missed).

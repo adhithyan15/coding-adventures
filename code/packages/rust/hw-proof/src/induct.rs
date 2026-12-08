@@ -1217,13 +1217,19 @@ fn run_obligation(ctx: &Ctx<'_, '_>, obl: Obl, row_id: &str) -> Result<ObOut, Fa
         Obl::Reset | Obl::Bmc => vec![true; ctx.net.flops.len()],
     };
     let (cells, flops) = cone_of_flops(ctx.net, &chosen);
-    let mut candidates = catalogue_in(ctx.net, &cells, &flops, ctx.limits.max_candidates);
     // After the single edits, the whole reset network at once (the base obligation can be
-    // robust to any single wrong reset value).
-    if matches!(obl, Obl::Reset | Obl::Base(_) | Obl::Bmc) {
-        candidates.extend(reset_network_candidates(ctx.net, &flops));
-        candidates.truncate(ctx.limits.max_candidates);
-    }
+    // robust to any single wrong reset value). Its slot is **reserved**: the single edits get
+    // the cap minus it, so a cone with many cells cannot push it off the end of the list
+    // (it used to be appended and then truncated away; see `mutate.rs`, "Order").
+    let network = if matches!(obl, Obl::Reset | Obl::Base(_) | Obl::Bmc) {
+        reset_network_candidates(ctx.net, &flops)
+    } else {
+        Vec::new()
+    };
+    let single_budget = ctx.limits.max_candidates.saturating_sub(network.len());
+    let mut candidates = catalogue_in(ctx.net, &cells, &flops, single_budget);
+    candidates.extend(network);
+    candidates.truncate(ctx.limits.max_candidates);
     let (control_index, mutation, survivors) = pick_control(ctx, obl, &candidates)?;
 
     // Per-conjunct controls: each compared conjunct is really compared.

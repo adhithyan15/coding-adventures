@@ -36,6 +36,20 @@
 //!
 //! Cells in index order; for each cell the `M-sibling` options in the order of the table above,
 //! then `M-invert`, then `M-stuck` at 0, then at 1; then the flops. At most `max_candidates`.
+//!
+//! **The flop edits have reserved slots.** The cell edits get `max_candidates` minus the number of
+//! flop edits, so the flop edits are always offered, however many cells the cone holds. Without
+//! this, a cone with many cells fills the list with cell edits and the flop edits are cut off. For a
+//! reset obligation on `DFF_R` flops that was fatal: there, a cell edit in the `D` logic cannot change
+//! the verdict, because the reset pin overrides `D`, so only a flop or reset-network edit can be the
+//! control. The 16 x 4 register file (64 flops, a cone of hundreds of cells) failed with `HW06` that
+//! way. The reset-network candidate is reserved the same way by its caller (`induct.rs`).
+//!
+//! ```text
+//!   flop edits f = min(#DFF_R/DFF_S flops in the cone, max)
+//!   cell edits   = the first (max - f) in the order above
+//!   list         = cell edits ++ flop edits          (still the fixed order; length <= max)
+//! ```
 
 use hnl_flat::{CellKind, FlatNetlist, FlopKind};
 
@@ -259,9 +273,22 @@ pub fn catalogue_in(
     flops: &[bool],
     max: usize,
 ) -> Vec<Mutation> {
+    // The flop edits first, so their slots can be reserved (see "Order" above).
+    let mut flop_edits: Vec<Mutation> = Vec::new();
+    for (k, f) in net.flops.iter().enumerate() {
+        if flop_edits.len() >= max {
+            break;
+        }
+        if flops.get(k).copied().unwrap_or(false)
+            && matches!(f.kind, FlopKind::DffR | FlopKind::DffS)
+        {
+            flop_edits.push(Mutation::FlopSibling { flop: k });
+        }
+    }
+    let cell_budget = max - flop_edits.len();
     let mut out: Vec<Mutation> = Vec::new();
     for (j, cell) in net.cells.iter().enumerate() {
-        if out.len() >= max {
+        if out.len() >= cell_budget {
             break;
         }
         if !cells.get(j).copied().unwrap_or(false) {
@@ -284,14 +311,8 @@ pub fn catalogue_in(
             }
         }
     }
-    for (k, f) in net.flops.iter().enumerate() {
-        if flops.get(k).copied().unwrap_or(false)
-            && matches!(f.kind, FlopKind::DffR | FlopKind::DffS)
-        {
-            out.push(Mutation::FlopSibling { flop: k });
-        }
-    }
-    out.truncate(max);
+    out.truncate(cell_budget);
+    out.extend(flop_edits);
     out
 }
 
