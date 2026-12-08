@@ -78,6 +78,9 @@ pub(crate) struct Miter {
     /// The reset predicate of a citing claim: not a constraint of this miter, only digested
     /// (the `rst` part of `iface`), so `gen` can compare it with the cited rows'.
     pub rst: Option<Edge>,
+    /// What the specification returned: the bits of each compared group (each output port,
+    /// then the next state), unflipped. Only digested ([`Miter::predicates`]).
+    pub spec: Vec<Vec<Edge>>,
     /// Primary input bits (AIG inputs `0..n_i`).
     pub n_i: usize,
     /// State bits (AIG inputs `n_i..n_i+n_s`).
@@ -146,59 +149,111 @@ pub(crate) fn cone_reach(aig: &Aig, root: Edge, n_i: usize) -> (bool, bool) {
 /// topological order because [`Miter::build`] has checked that every AND reads only nodes
 /// below itself. The memo is one 32-byte hash per **cone** node, not per graph node.
 pub(crate) fn cone_digest(aig: &Aig, root: Edge) -> String {
-    const NOT_IN_CONE: u32 = u32::MAX;
-    let mut slot = vec![NOT_IN_CONE; aig.num_nodes()];
-    let mut stack = vec![root.node()];
-    let mut cone: Vec<usize> = Vec::new();
-    while let Some(n) = stack.pop() {
-        if slot[n] != NOT_IN_CONE {
-            continue;
-        }
-        slot[n] = 0;
-        cone.push(n);
-        if let Node::And(a, b) = aig.node(n) {
-            stack.push(a.node());
-            stack.push(b.node());
-        }
-    }
-    cone.sort_unstable();
-    let mut hashes: Vec<[u8; 32]> = Vec::with_capacity(cone.len());
-    // An operand as bytes: the hash of its node, then one byte for the complement.
-    let operand = |hashes: &[[u8; 32]], slot: &[u32], e: Edge| -> [u8; 33] {
-        let mut out = [0u8; 33];
-        out[..32].copy_from_slice(&hashes[slot[e.node()] as usize]);
-        out[32] = u8::from(e.is_complemented());
-        out
-    };
-    for (k, &n) in cone.iter().enumerate() {
-        let mut h = Sha256Hasher::new();
-        match aig.node(n) {
-            Node::False => h.update(&[0]),
-            Node::Input(i) => {
-                h.update(&[1]);
-                h.update(&(i as u64).to_be_bytes());
-            }
-            Node::And(a, b) => {
-                let (x, y) = (operand(&hashes, &slot, a), operand(&hashes, &slot, b));
-                let (lo, hi) = if x <= y { (x, y) } else { (y, x) };
-                h.update(&[2]);
-                h.update(&lo);
-                h.update(&hi);
-            }
-        }
-        hashes.push(h.digest());
-        slot[n] = k as u32;
-    }
-    let mut h = Sha256Hasher::new();
-    h.update(&[3]);
-    h.update(&operand(&hashes, &slot, root));
-    h.hex_digest()
+    let h = ConeHashes::of(aig, std::iter::once(root));
+    let mut out = Sha256Hasher::new();
+    out.update(&[3]);
+    out.update(&h.operand(root));
+    out.hex_digest()
 }
 
-/// The digests of a claim's constraint cones (`Env`, `Inv`) in one build of its miter. Two
-/// builds of the same claim must give equal values; see [`crate::control`].
+/// The Merkle hashes of the union of the cones of some roots (the `h` of [`cone_digest`]):
+/// one hash per cone node, computed once, in index order.
+struct ConeHashes {
+    /// `slot[n]`: the position of node `n` in `hashes`, or `NOT_IN_CONE`.
+    slot: Vec<u32>,
+    hashes: Vec<[u8; 32]>,
+}
+
+const NOT_IN_CONE: u32 = u32::MAX;
+
+impl ConeHashes {
+    fn of(aig: &Aig, roots: impl Iterator<Item = Edge>) -> ConeHashes {
+        let mut slot = vec![NOT_IN_CONE; aig.num_nodes()];
+        let mut stack: Vec<usize> = roots.map(Edge::node).collect();
+        let mut cone: Vec<usize> = Vec::new();
+        while let Some(n) = stack.pop() {
+            if slot[n] != NOT_IN_CONE {
+                continue;
+            }
+            slot[n] = 0;
+            cone.push(n);
+            if let Node::And(a, b) = aig.node(n) {
+                stack.push(a.node());
+                stack.push(b.node());
+            }
+        }
+        cone.sort_unstable();
+        let mut this = ConeHashes {
+            slot,
+            hashes: Vec::with_capacity(cone.len()),
+        };
+        for (k, &n) in cone.iter().enumerate() {
+            let mut h = Sha256Hasher::new();
+            match aig.node(n) {
+                Node::False => h.update(&[0]),
+                Node::Input(i) => {
+                    h.update(&[1]);
+                    h.update(&(i as u64).to_be_bytes());
+                }
+                Node::And(a, b) => {
+                    let (x, y) = (this.operand(a), this.operand(b));
+                    let (lo, hi) = if x <= y { (x, y) } else { (y, x) };
+                    h.update(&[2]);
+                    h.update(&lo);
+                    h.update(&hi);
+                }
+            }
+            this.hashes.push(h.digest());
+            this.slot[n] = k as u32;
+        }
+        this
+    }
+
+    /// An operand as bytes: the hash of its node, then one byte for the complement.
+    fn operand(&self, e: Edge) -> [u8; 33] {
+        let mut out = [0u8; 33];
+        out[..32].copy_from_slice(&self.hashes[self.slot[e.node()] as usize]);
+        out[32] = u8::from(e.is_complemented());
+        out
+    }
+}
+
+/// SHA-256 (hex) of the structure of **what a specification returned**: every bit of every
+/// compared group, in order, with the group boundaries.
+///
+/// ```text
+///   digest(groups) = H( 5 , u64be(#groups) , for each group: u64be(#bits) , operand(bit).. )
+/// ```
+///
+/// The same Merkle hashes as [`cone_digest`] (no node index enters), computed once for the
+/// union of all the cones, so a wide specification costs one walk and not one per bit.
+pub(crate) fn groups_digest(aig: &Aig, groups: &[Vec<Edge>]) -> String {
+    let h = ConeHashes::of(aig, groups.iter().flatten().copied());
+    let mut out = Sha256Hasher::new();
+    out.update(&[5]);
+    out.update(&(groups.len() as u64).to_be_bytes());
+    for g in groups {
+        out.update(&(g.len() as u64).to_be_bytes());
+        for &e in g {
+            out.update(&h.operand(e));
+        }
+    }
+    out.hex_digest()
+}
+
+/// The digests of **everything the claim's code built** in one build of its miter: the
+/// specification's compared bits and the constraint cones (`Env`, `Inv`, `Rst`). Two builds of
+/// the same claim must give equal values; see [`crate::control`].
+///
+/// Each of these is the result of exactly one call of claim code per build (the miter is one
+/// clock, so nothing is needed twice). What a build cannot see is another build: a
+/// specification or predicate with hidden state can be one thing for the proof and another
+/// for a control, and this is what catches it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PredicateDigests {
+    /// The digest of the specification's compared groups ([`groups_digest`]), before any
+    /// spec-side control flips one.
+    pub(crate) spec: String,
     pub(crate) env: Option<String>,
     /// The digest of the conjunct **set** ([`set_digest`]).
     pub(crate) inv: Option<String>,
@@ -367,6 +422,7 @@ impl Miter {
         if let Some(n) = next {
             spec_groups.push(n);
         }
+        let spec_edges: Vec<Vec<Edge>> = spec_groups.iter().map(|g| g.bits.clone()).collect();
         let mut diffs: Vec<Edge> = Vec::new();
         for (g, spec) in spec_groups.iter().enumerate() {
             let imp: &[Edge] = if g < cut.output_ports.len() {
@@ -398,17 +454,19 @@ impl Miter {
             inv,
             inv_parts,
             rst,
+            spec: spec_edges,
             n_i,
             n_s,
         })
     }
 
-    /// The digests of the `Env` and `Inv` cones. Two builds of one claim must agree: a
-    /// predicate whose symbolic form changes from build to build (hidden state, a counter)
-    /// would let the receipt's `iface` digest the first build while a control or the
-    /// proof ran on another.
+    /// The digests of the specification's compared bits and of the `Env`, `Inv` and `Rst`
+    /// cones. Two builds of one claim must agree: claim code whose symbolic form changes from
+    /// build to build (hidden state, a counter) would let the receipt carry the first build
+    /// while a control ran on another.
     pub fn predicates(&self) -> PredicateDigests {
         PredicateDigests {
+            spec: groups_digest(&self.aig, &self.spec),
             env: self.env.map(|e| cone_digest(&self.aig, e)),
             inv: (!self.inv_parts.is_empty()).then(|| {
                 let parts: Vec<String> = self
