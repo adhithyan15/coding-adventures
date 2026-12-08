@@ -1,36 +1,36 @@
 """Tests for alu.py — gate-level ALU operations."""
 
-import pytest
+from _harness import raises
 
 from intel8086_gatelevel.alu import (
     aaa,
     aad,
     aam,
     aas,
-    add16,
     add8,
-    and16,
+    add16,
     and8,
+    and16,
     daa,
     das,
-    dec16,
     dec8,
-    div16,
+    dec16,
     div8,
-    idiv16,
+    div16,
     idiv8,
-    imul16,
+    idiv16,
     imul8,
-    inc16,
+    imul16,
     inc8,
-    mul16,
+    inc16,
     mul8,
-    neg16,
+    mul16,
     neg8,
-    not16,
+    neg16,
     not8,
-    or16,
+    not16,
     or8,
+    or16,
     rcl,
     rcr,
     rol,
@@ -38,12 +38,11 @@ from intel8086_gatelevel.alu import (
     sar,
     shl,
     shr,
-    sub16,
     sub8,
-    xor16,
+    sub16,
     xor8,
+    xor16,
 )
-
 
 # ── add16 ─────────────────────────────────────────────────────────────────────
 
@@ -535,7 +534,7 @@ class TestDiv:
         assert r == 0
 
     def test_div8_zero_raises(self):
-        with pytest.raises(ZeroDivisionError):
+        with raises(ZeroDivisionError):
             div8(10, 0)
 
     def test_div16_simple(self):
@@ -564,15 +563,15 @@ class TestDiv:
         assert q & 0xFFFF == 3
 
     def test_div16_zero_raises(self):
-        with pytest.raises(ZeroDivisionError):
+        with raises(ZeroDivisionError):
             div16(10, 0)
 
     def test_idiv8_zero_raises(self):
-        with pytest.raises(ZeroDivisionError):
+        with raises(ZeroDivisionError):
             idiv8(10, 0)
 
     def test_idiv16_zero_raises(self):
-        with pytest.raises(ZeroDivisionError):
+        with raises(ZeroDivisionError):
             idiv16(10, 0)
 
 

@@ -198,7 +198,7 @@ Simulation time is an integer (picoseconds default). `timescale` directive scale
 
 ## HNL front end (v0.1.0 addition, PF-046b)
 
-`hardware-vm` consumes HIR, but the Nibble-4 CPU (PF46) is generated as an HNL
+`hardware-vm` consumes HIR, but the Ingot-4 CPU (PF46) is generated as an HNL
 netlist, and no HIR `always` support exists yet. `hardware_vm.HnlSimulator`
 therefore executes a flat HNL `Netlist` directly, with the same
 `set_input` / `read` / event surface as `HardwareVM`.

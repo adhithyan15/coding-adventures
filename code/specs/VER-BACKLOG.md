@@ -173,7 +173,7 @@ can progress independently once their prerequisites are available.
 | VER12 | General verification-condition generation after Warrant/WIR settles |
 | VER13, VER14 | Assumption catalogues, subset conformance and other WIR front ends |
 | VER16 | Native attack harness, checked allocator/interpreter and private triage |
-| VER18 | Hardware equivalence/translation validation/k-induction; Busicom/Nib pilot |
+| VER18 | Hardware equivalence/translation validation/k-induction; Busicom/Nib pilot. Spec: [VER18-hardware-proofs.md](VER18-hardware-proofs.md); tasks: GitHub epic #20816 |
 | VER21, publishing VER01 | BLOCKED: resolve VER00 section 12.1 trust-root/device/build-hook findings |
 | VER26 follow-on | Busicom-to-gates, a capability-bearing pilot, then other languages |
 
