@@ -54,6 +54,28 @@ print(BigDouble.fromInt(2).sqrt(60, RoundingMode.halfEven).toDecimal());
 - `internalScaleLimit` is exported as documented test support (mirrors the
   in-crate access the reference tests enjoy).
 
+## Trust boundaries (DoS budgets)
+
+Horner parsing and scale alignment are quadratic, so this lane
+budgets them where the reference does not (fail-closed
+`StateError`s, all covered by `test/security_test.dart`):
+
+- `BigInteger.parse`/`parseRadix` accept at most
+  `defaultMaxParseDigits` (100,000) digits per call
+  (`ParseBigIntTooLong` past it, overridable via `maxDigits`);
+  `BigRational.parse` applies the same budget per part.
+- `BigDecimal` addition, subtraction, and `toRational` refuse
+  scale gaps past `maxScale` (1M digits) instead of
+  materializing `10^gap`; comparison short-circuits on sign and
+  decimal exponent first and only aligns on equal exponents.
+- `divRound`/`roundToScale` reject over-ceiling target scales
+  before doing any arithmetic.
+
+Untrusted input should still prefer the `tryPow`/`tryShl` checked
+forms (and modest `maxDigits`) the way the reference directs;
+bare `pow`/`mul` on caller-held giants cost proportionally to
+what the caller already holds.
+
 ## Validation
 
 - **Unit** (`test/big_integer_test.dart`, `test/bitwise_test.dart`,
@@ -72,4 +94,7 @@ print(BigDouble.fromInt(2).sqrt(60, RoundingMode.halfEven).toDecimal());
 - **Fuzz** (`test/fuzz_test.dart`): 2,000-iteration hostile campaign over
   the in-lane `fuzz` package; only the typed parse errors escape, and
   every parse is deterministic and display-round-trips.
+- **Security** (`test/security_test.dart`): regression pins for the
+  pre-release review — fail-fast scale guards, unsigned-domain
+  enforcement, the comparison short-circuit, and both cost budgets.
 - **Coverage**: 100% lines, branches, and functions.

@@ -216,9 +216,18 @@ final class BigDecimal implements Comparable<BigDecimal> {
   BigDecimal abs() => BigDecimal._(_mant.abs(), _scale);
 
   /// The two mantissas re-expressed at the common (finer) scale, with that
-  /// scale. Exact — only appends zeros.
+  /// scale. Exact — only appends zeros. Throws a [StateError] when either
+  /// gap exceeds [maxScale]: materializing 10^gap is quadratic, and
+  /// opposite-extreme scales turn short inputs into minute-long
+  /// alignments. (Deliberate hardening beyond the reference, which
+  /// budgets only parsing; see the README trust-boundary notes.)
   (BigInteger, BigInteger, int) _alignedMantissas(BigDecimal other) {
     final target = _scale > other._scale ? _scale : other._scale;
+    final gapA = target - _scale;
+    final gapB = target - other._scale;
+    if (gapA > maxScale || gapB > maxScale) {
+      throw StateError('scale alignment gap exceeds the cost budget');
+    }
     final a = _mant.mul(
         _tenPow(_scaleDiffToU32(BigInt.from(target) - BigInt.from(_scale))));
     final b = other._mant.mul(_tenPow(
@@ -232,7 +241,12 @@ final class BigDecimal implements Comparable<BigDecimal> {
   double toDouble() => double.parse(toString());
 
   /// The exact value as a [BigRational] — no rounding, no [double] hop.
+  /// Throws a [StateError] past [maxScale] (same cost budget as
+  /// [_alignedMantissas]).
   BigRational toRational() {
+    if (_scale > maxScale || _scale < -maxScale) {
+      throw StateError('decimal scale exceeds the conversion budget');
+    }
     if (_scale > 0) {
       final denom = _tenPow(_scaleDiffToU32(BigInt.from(_scale)));
       return BigRational(_mant, denom);
@@ -302,8 +316,13 @@ final class BigDecimal implements Comparable<BigDecimal> {
     return BigDecimal.fromParts(_mant.mul(other._mant), sum.toInt());
   }
 
-  /// Raises to a non-negative integer power (exact).
+  /// Raises to a non-negative integer power (exact). Throws a
+  /// [StateError] on a negative exponent (unrepresentable in the
+  /// reference's `u32` domain).
   BigDecimal pow(int exp) {
+    if (exp < 0) {
+      throw StateError('pow exponent must be non-negative');
+    }
     final product = BigInt.from(_scale) * BigInt.from(exp);
     if (product < BigInt.from(-9223372036854775808) ||
         product > BigInt.from(9223372036854775807)) {
@@ -331,9 +350,17 @@ final class BigDecimal implements Comparable<BigDecimal> {
         e > BigInt.from(9223372036854775807)) {
       throw StateError('scale overflow in division');
     }
+    final shift = _scaleDiffToU32(e >= BigInt.zero ? e : -e);
+    // Fail fast before materializing 10^shift below: fromParts would
+    // reject an over-ceiling targetScale anyway (after unbounded
+    // work). Compared without .abs() (it wraps on MIN).
+    if (targetScale > internalScaleLimit || targetScale < -internalScaleLimit) {
+      throw StateError(
+          'BigDecimal scale magnitude exceeds the internal ceiling');
+    }
     final rounded = e >= BigInt.zero
-        ? _roundDiv(_mant.mul(_tenPow(_scaleDiffToU32(e))), other._mant, mode)
-        : _roundDiv(_mant, other._mant.mul(_tenPow(_scaleDiffToU32(-e))), mode);
+        ? _roundDiv(_mant.mul(_tenPow(shift)), other._mant, mode)
+        : _roundDiv(_mant, other._mant.mul(_tenPow(shift)), mode);
     return BigDecimal.fromParts(rounded, targetScale);
   }
 
@@ -343,6 +370,12 @@ final class BigDecimal implements Comparable<BigDecimal> {
     if (targetScale >= _scale) return BigDecimal._(_mant, _scale);
     final drop =
         _scaleDiffToU32(BigInt.from(_scale) - BigInt.from(targetScale));
+    // Fail fast before materializing 10^drop below (same rationale
+    // as checkedDivRound). Compared without .abs() (MIN would wrap).
+    if (targetScale > internalScaleLimit || targetScale < -internalScaleLimit) {
+      throw StateError(
+          'BigDecimal scale magnitude exceeds the internal ceiling');
+    }
     return BigDecimal.fromParts(
         _roundDiv(_mant, _tenPow(drop), mode), targetScale);
   }
@@ -442,6 +475,20 @@ final class BigDecimal implements Comparable<BigDecimal> {
 
   @override
   int compareTo(BigDecimal other) {
+    // Short-circuit before alignment: different signs, then different
+    // decimal exponents, decide without materializing 10^gap (which
+    // is quadratic in adversarially opposed scales). On equal
+    // exponents the gap is bounded by the held digit counts. (The
+    // aligned mantissas stay signed, so the fallback needs no
+    // negation.)
+    final sa = signum(), sb = other.signum();
+    if (sa != sb) return sa.compareTo(sb);
+    if (sa == 0) return 0;
+    final expA = significantDigits() - 1 - _scale;
+    final expB = other.significantDigits() - 1 - other._scale;
+    if (expA != expB) {
+      return sa > 0 ? expA.compareTo(expB) : expB.compareTo(expA);
+    }
     final (a, b, _) = _alignedMantissas(other);
     return a.compareTo(b);
   }

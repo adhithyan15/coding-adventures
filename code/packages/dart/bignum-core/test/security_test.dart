@@ -1,0 +1,157 @@
+/// Regression tests for the pre-release security review: fail-fast
+/// scale guards, unsigned-domain enforcement on powers/shifts, and
+/// the comparison short-circuit. Each test pins behavior that was
+/// verified broken (hang/OOM or silent wrong value) before the fix.
+library;
+
+import 'package:coding_adventures_bignum_core/bignum_core.dart';
+import 'package:test/test.dart';
+
+void main() {
+  group('scale guards fail fast', () {
+    test('divRound rejects over-ceiling target scales up front', () {
+      final one = BigDecimal.fromInteger(BigInteger.fromInt(1));
+      // Would materialize 10^4e9 before throwing; must throw at once.
+      expect(() => one.divRound(one, 4000000000, RoundingMode.down),
+          throwsA(isA<StateError>()));
+      expect(() => one.divRound(one, -4000000000, RoundingMode.down),
+          throwsA(isA<StateError>()));
+      expect(one.divRound(one, 10, RoundingMode.down).toString(), equals('1'));
+    });
+
+    test('roundToScale rejects over-ceiling target scales up front', () {
+      final v = BigDecimal.parse('1.5');
+      expect(() => v.roundToScale(-4000000000, RoundingMode.down),
+          throwsA(isA<StateError>()));
+      // Raising the scale is an exact no-op and never consults the
+      // ceiling — even past it.
+      expect(v.roundToScale(4000000000, RoundingMode.down), equals(v));
+    });
+  });
+
+  group('unsigned domains reject negatives', () {
+    test('integer powers and shifts throw on negative counts', () {
+      final two = BigInteger.fromInt(2);
+      expect(() => two.pow(-1), throwsA(isA<StateError>()));
+      expect(() => two.tryPow(-1, 100), throwsA(isA<StateError>()));
+      expect(() => BigInteger.fromInt(8).shl(-1), throwsA(isA<StateError>()));
+      expect(() => BigInteger.fromInt(8).tryShl(-1, 100),
+          throwsA(isA<StateError>()));
+      expect(() => BigInteger.fromInt(8).shr(-1), throwsA(isA<StateError>()));
+      expect(two.pow(3), equals(BigInteger.fromInt(8)));
+    });
+
+    test('decimal pow throws on negative exponents', () {
+      final two = BigDecimal.fromInteger(BigInteger.fromInt(2));
+      expect(() => two.pow(-3), throwsA(isA<StateError>()));
+      expect(two.pow(3).toString(), equals('8'));
+    });
+
+    test('rational pow enforces the i32 exponent domain', () {
+      final two = BigRational(BigInteger.fromInt(2), BigInteger.fromInt(1));
+      expect(() => two.pow(-9223372036854775808), throwsA(isA<StateError>()));
+      expect(() => two.pow(2147483648), throwsA(isA<StateError>()));
+      expect(() => two.tryPow(-9223372036854775808, 100),
+          throwsA(isA<StateError>()));
+      // i32::MIN itself is exactly representable (|min| fits int64):
+      // 1^n stays 1 without hanging or wrapping.
+      expect(BigRational.one().pow(-2147483648), equals(BigRational.one()));
+      expect(two.pow(-1).toString(), equals('1/2'));
+    });
+  });
+
+  group('comparison short-circuit', () {
+    test('signs decide without aligning', () {
+      final neg = BigDecimal.parse('-1e1000000');
+      final pos = BigDecimal.parse('1e-1000000');
+      final sw = Stopwatch()..start();
+      expect(neg.compareTo(pos), lessThan(0));
+      expect(pos.compareTo(neg), greaterThan(0));
+      sw.stop();
+      // Aligning these would materialize 10^2000000 (~a minute);
+      // the sign check answers in microseconds. Bound is generous.
+      expect(sw.elapsedMilliseconds, lessThan(10000));
+    });
+
+    test('exponents decide without aligning', () {
+      expect(BigDecimal.parse('100').compareTo(BigDecimal.parse('2')),
+          greaterThan(0));
+      expect(BigDecimal.parse('-100').compareTo(BigDecimal.parse('-2')),
+          lessThan(0));
+      expect(BigDecimal.parse('2').compareTo(BigDecimal.parse('100')),
+          lessThan(0));
+    });
+
+    test('equal exponents fall through to aligned compare', () {
+      expect(BigDecimal.parse('100').compareTo(BigDecimal.parse('101')),
+          lessThan(0));
+      expect(BigDecimal.parse('-100').compareTo(BigDecimal.parse('-101')),
+          greaterThan(0));
+      expect(
+          BigDecimal.parse('42').compareTo(BigDecimal.parse('42')), equals(0));
+    });
+  });
+
+  group('alignment cost budget', () {
+    test('opposed extremes refuse to align', () {
+      final hi = BigDecimal.parse('1e1000000');
+      final lo = BigDecimal.parse('1e-1000000');
+      expect(() => hi.add(lo), throwsA(isA<StateError>()));
+      expect(() => hi.sub(lo), throwsA(isA<StateError>()));
+      // Comparison short-circuits on the exponent instead.
+      expect(hi.compareTo(lo), greaterThan(0));
+      // Ordinary scales are unaffected.
+      expect(BigDecimal.parse('1.5').add(BigDecimal.parse('2.5')).toString(),
+          equals('4'));
+    });
+
+    test('toRational honors the same budget', () {
+      final big = BigDecimal.fromParts(BigInteger.fromInt(1), 1000001);
+      expect(() => big.toRational(), throwsA(isA<StateError>()));
+      final neg = BigDecimal.fromParts(BigInteger.fromInt(1), -1000001);
+      expect(() => neg.toRational(), throwsA(isA<StateError>()));
+      final ok = BigDecimal.fromParts(BigInteger.fromInt(1), 3);
+      expect(ok.toRational().toString(), equals('1/1000'));
+    });
+  });
+
+  group('parse digit budget', () {
+    test('over-long literals are rejected', () {
+      final long = '9' * 100001;
+      expect(
+          () => BigInteger.parse(long),
+          throwsA(predicate(
+              (e) => e is ParseBigIntTooLong && e.maxDigits == 100000)));
+      expect(
+          () => BigInteger.parse('12345', maxDigits: 3),
+          throwsA(
+              predicate((e) => e is ParseBigIntTooLong && e.maxDigits == 3)));
+      expect(
+          BigInteger.parse('12345', maxDigits: 5).toString(), equals('12345'));
+    });
+
+    test('exactly the default budget still parses', () {
+      final atCap = '9' * 100000;
+      expect(BigInteger.parse(atCap).toString().length, equals(100000));
+    });
+
+    test('too-long error compares hashes and renders', () {
+      expect(const ParseBigIntTooLong(100000),
+          equals(const ParseBigIntTooLong(100000)));
+      expect(const ParseBigIntTooLong(100000) == const ParseBigIntTooLong(3),
+          isFalse);
+      expect(const ParseBigIntTooLong(100000).hashCode,
+          equals(const ParseBigIntTooLong(100000).hashCode));
+      expect(const ParseBigIntTooLong(100000).toString(), contains('100000'));
+    });
+
+    test('rational parts honor the budget', () {
+      expect(() => BigRational.parse('${'9' * 100001}/1'),
+          throwsA(isA<ParseRatioInvalidInteger>()));
+      expect(() => BigRational.parse('12/34', maxDigits: 1),
+          throwsA(isA<ParseRatioInvalidInteger>()));
+      expect(
+          BigRational.parse('12/34', maxDigits: 2).toString(), equals('6/17'));
+    });
+  });
+}

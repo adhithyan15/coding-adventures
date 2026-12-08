@@ -64,6 +64,28 @@ final class ParseBigIntInvalidRadix extends ParseBigIntError {
   String toString() => 'invalid radix $radix: must be in 2..=36';
 }
 
+/// The digit string exceeded the parse budget. Horner accumulation
+/// is quadratic in digits, so unbounded input is a denial-of-service
+/// vector (cf. CVE-2020-10735); pass a larger `maxDigits` explicitly
+/// when huge inputs are legitimate.
+final class ParseBigIntTooLong extends ParseBigIntError {
+  const ParseBigIntTooLong(this.maxDigits);
+
+  /// The budget that was exceeded.
+  final int maxDigits;
+
+  @override
+  bool operator ==(Object other) =>
+      other is ParseBigIntTooLong && other.maxDigits == maxDigits;
+
+  @override
+  int get hashCode => Object.hash(0x51c9, maxDigits);
+
+  @override
+  String toString() =>
+      'integer literal exceeds the $maxDigits-digit parse budget';
+}
+
 /// Renders a single Latin-1 character exactly like Rust's `{:?}` for `char`:
 /// short escapes for NUL/TAB/CR/LF/backslash/single-quote, passthrough for
 /// printables (including `"`), lowercase minimal-digit `\u{h...}` otherwise.
@@ -647,6 +669,9 @@ final class BigInteger implements Comparable<BigInteger> {
   /// The result grows linearly in [exp]; with an untrusted exponent use
   /// [tryPow] instead.
   BigInteger pow(int exp) {
+    if (exp < 0) {
+      throw StateError('pow exponent must be non-negative');
+    }
     var result = BigInteger.one();
     var base = _clone();
     var e = exp;
@@ -665,6 +690,9 @@ final class BigInteger implements Comparable<BigInteger> {
   /// Projections saturate at the maximum `int` (the reference saturates at
   /// `u64::MAX`); everyday magnitudes are exact.
   BigInteger tryPow(int exp, int maxBits) {
+    if (exp < 0) {
+      throw StateError('pow exponent must be non-negative');
+    }
     final BigInt projected;
     if (exp == 0 || isZero || bitLen() <= 1) {
       projected = BigInt.one;
@@ -742,6 +770,9 @@ final class BigInteger implements Comparable<BigInteger> {
   /// shift count is already an `int`, so the limb count always fits.
   BigInteger shl(int bits) {
     _requireNonNegative();
+    if (bits < 0) {
+      throw StateError('shl bits must be non-negative');
+    }
     if (isZero || bits == 0) return _clone();
     final limbShift = bits ~/ 32;
     final bitShift = bits % 32;
@@ -763,6 +794,9 @@ final class BigInteger implements Comparable<BigInteger> {
   /// be wider than [maxBits].
   BigInteger tryShl(int bits, int maxBits) {
     _requireNonNegative();
+    if (bits < 0) {
+      throw StateError('shl bits must be non-negative');
+    }
     if (isZero) return BigInteger.zero();
     final projected = BigInt.from(bitLen()) + BigInt.from(bits);
     if (projected > BigInt.from(maxBits)) {
@@ -779,6 +813,9 @@ final class BigInteger implements Comparable<BigInteger> {
   /// `0` once `bits >= bitLen`. Throws on a negative `this`.
   BigInteger shr(int bits) {
     _requireNonNegative();
+    if (bits < 0) {
+      throw StateError('shr bits must be non-negative');
+    }
     if (bits >= bitLen()) return BigInteger.zero();
     final limbShift = bits ~/ 32;
     final bitShift = bits % 32;
@@ -823,7 +860,13 @@ final class BigInteger implements Comparable<BigInteger> {
   /// Parses [s] in [radix] (`2..=36`): optional leading `+`/`-`, then digits.
   /// `"0"`, `"-0"`, and `"+000"` all parse to canonical zero. Throws a
   /// [ParseBigIntError] — never anything else — on bad input.
-  static BigInteger parseRadix(String s, int radix) {
+  /// Default digit budget for [parseRadix]/[parse]: inputs past this
+  /// many digits are rejected with [ParseBigIntTooLong] instead of
+  /// running the quadratic Horner loop.
+  static const int defaultMaxParseDigits = 100000;
+
+  static BigInteger parseRadix(String s, int radix,
+      {int maxDigits = defaultMaxParseDigits}) {
     if (radix < 2 || radix > 36) {
       throw ParseBigIntInvalidRadix(radix);
     }
@@ -837,6 +880,9 @@ final class BigInteger implements Comparable<BigInteger> {
       start = 1;
     }
     if (start >= s.length) throw const ParseBigIntEmpty();
+    if (s.length - start > maxDigits) {
+      throw ParseBigIntTooLong(maxDigits);
+    }
     // Horner accumulation: mag = mag * radix + digit.
     var mag = <int>[];
     for (var i = start; i < s.length; i++) {
@@ -856,7 +902,8 @@ final class BigInteger implements Comparable<BigInteger> {
   }
 
   /// Parses a base-10 string (see [parseRadix]).
-  static BigInteger parse(String s) => BigInteger.parseRadix(s, 10);
+  static BigInteger parse(String s, {int maxDigits = defaultMaxParseDigits}) =>
+      BigInteger.parseRadix(s, 10, maxDigits: maxDigits);
 
   /// Renders the value in [radix] (`2..=36`), lowercase, with a leading `-`
   /// for negatives. Zero renders as `"0"`. Repeated division, exactly like

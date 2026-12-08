@@ -207,9 +207,14 @@ final class BigRational implements Comparable<BigRational> {
 
   /// Raises to an integer power (negative exponents take the reciprocal).
   /// `x.pow(0)` is `1` for every `x`. Unbounded — use [tryPow] for an
-  /// untrusted exponent.
+  /// untrusted exponent. Throws a [StateError] outside the reference's
+  /// `i32` exponent domain.
   BigRational pow(int exp) {
     if (exp == 0) return BigRational.one();
+    if (exp < -2147483648 || exp > 2147483647) {
+      throw StateError('pow exponent outside the i32 range');
+    }
+    // Exact: |i32::MIN| fits int64 (the reference's unsigned_abs).
     final n = exp.abs();
     final numPow = _num.pow(n);
     final denPow = _den.pow(n);
@@ -222,6 +227,10 @@ final class BigRational implements Comparable<BigRational> {
   /// exponent of zero (a domain error, not a size error).
   BigRational tryPow(int exp, int maxBits) {
     if (exp == 0) return BigRational.one();
+    if (exp < -2147483648 || exp > 2147483647) {
+      throw StateError('pow exponent outside the i32 range');
+    }
+    // Exact: |i32::MIN| fits int64 (the reference's unsigned_abs).
     final n = exp.abs();
     final numPow = _num.tryPow(n, maxBits);
     final denPow = _den.tryPow(n, maxBits);
@@ -230,8 +239,10 @@ final class BigRational implements Comparable<BigRational> {
   }
 
   /// Parses `"num/den"` or a bare integer `"num"` (base 10). Whitespace is
-  /// not trimmed.
-  static BigRational parse(String s) {
+  /// not trimmed. Each part honors [BigInteger.defaultMaxParseDigits]
+  /// (over-long parts surface as [ParseRatioInvalidInteger]).
+  static BigRational parse(String s,
+      {int maxDigits = BigInteger.defaultMaxParseDigits}) {
     final parts = s.split('/');
     final numStr = parts[0];
     final denStr = parts.length > 1 ? parts[1] : null;
@@ -239,7 +250,7 @@ final class BigRational implements Comparable<BigRational> {
     if (numStr.isEmpty) throw const ParseRatioEmpty();
     BigInteger num;
     try {
-      num = BigInteger.parse(numStr);
+      num = BigInteger.parse(numStr, maxDigits: maxDigits);
     } on ParseBigIntError {
       throw const ParseRatioInvalidInteger();
     }
@@ -247,7 +258,7 @@ final class BigRational implements Comparable<BigRational> {
     if (denStr.isEmpty) throw const ParseRatioEmpty();
     BigInteger den;
     try {
-      den = BigInteger.parse(denStr);
+      den = BigInteger.parse(denStr, maxDigits: maxDigits);
     } on ParseBigIntError {
       throw const ParseRatioInvalidInteger();
     }

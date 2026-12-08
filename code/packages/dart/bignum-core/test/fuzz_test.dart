@@ -2,8 +2,9 @@
 /// `fuzz` package: raw bytes decode (malformed sequences become U+FFFD) and
 /// drive all four parse paths plus arithmetic. Only the typed parse errors
 /// may escape; every successful parse must be deterministic and must
-/// round-trip through its own display. Fixed seed, so the campaign reproduces
-/// exactly.
+/// round-trip through its own display (within the parse digit budget —
+/// over-budget displays must refuse instead). Fixed seed, so the campaign
+/// reproduces exactly.
 library;
 
 import 'dart:convert';
@@ -12,6 +13,17 @@ import 'dart:typed_data';
 import 'package:coding_adventures_bignum_core/bignum_core.dart';
 import 'package:coding_adventures_fuzz/coding_adventures_fuzz.dart';
 import 'package:test/test.dart';
+
+/// Count of ASCII digit characters in a display string (signs, dots,
+/// and slashes excluded) — the quantity the parse budget measures.
+int _digitCount(String s) {
+  var n = 0;
+  for (var i = 0; i < s.length; i++) {
+    final c = s.codeUnitAt(i);
+    if (c >= 0x30 && c <= 0x39) n++;
+  }
+  return n;
+}
 
 FuzzOutcome target(Uint8List input, CoverageBitmap cov) {
   final text = utf8.decode(input, allowMalformed: true);
@@ -35,8 +47,20 @@ FuzzOutcome target(Uint8List input, CoverageBitmap cov) {
   }
   if (i1 != null) {
     cov.recordEdge(101);
-    if (BigInteger.parse(i1.toString()) != i1) {
-      return const OutcomeCrash('model-divergence', ['int-roundtrip']);
+    final display = i1.toString();
+    BigInteger? rt;
+    try {
+      rt = BigInteger.parse(display);
+    } on ParseBigIntError {
+      rt = null;
+    }
+    if (rt != null) {
+      if (rt != i1) {
+        return const OutcomeCrash('model-divergence', ['int-roundtrip']);
+      }
+    } else if (_digitCount(display) <= BigInteger.defaultMaxParseDigits) {
+      // A re-parse may only refuse an over-budget display.
+      return const OutcomeCrash('model-divergence', ['int-roundtrip-refused']);
     }
     // Arithmetic on hostile-but-valid values must stay consistent.
     final doubled = i1.add(i1);
@@ -67,8 +91,23 @@ FuzzOutcome target(Uint8List input, CoverageBitmap cov) {
     return const OutcomeCrash('model-divergence', ['ratio-nondeterministic']);
   }
   if (r1 != null) {
-    if (BigRational.parse(r1.toString()) != r1) {
-      return const OutcomeCrash('model-divergence', ['ratio-roundtrip']);
+    final display = r1.toString();
+    BigRational? rt;
+    try {
+      rt = BigRational.parse(display);
+    } on ParseRatioError {
+      rt = null;
+    }
+    if (rt != null) {
+      if (rt != r1) {
+        return const OutcomeCrash('model-divergence', ['ratio-roundtrip']);
+      }
+    } else if (display
+        .split('/')
+        .every((p) => _digitCount(p) <= BigInteger.defaultMaxParseDigits)) {
+      // A re-parse may only refuse an over-budget display.
+      return const OutcomeCrash(
+          'model-divergence', ['ratio-roundtrip-refused']);
     }
     if (r1.add(r1).sub(r1) != r1) {
       return const OutcomeCrash('model-divergence', ['ratio-add-sub']);
@@ -91,8 +130,21 @@ FuzzOutcome target(Uint8List input, CoverageBitmap cov) {
     return const OutcomeCrash('model-divergence', ['decimal-nondeterministic']);
   }
   if (d1 != null) {
-    if (BigDecimal.parse(d1.toString()) != d1) {
-      return const OutcomeCrash('model-divergence', ['decimal-roundtrip']);
+    final display = d1.toString();
+    BigDecimal? rt;
+    try {
+      rt = BigDecimal.parse(display);
+    } on ParseDecimalError {
+      rt = null;
+    }
+    if (rt != null) {
+      if (rt != d1) {
+        return const OutcomeCrash('model-divergence', ['decimal-roundtrip']);
+      }
+    } else if (_digitCount(display) <= BigInteger.defaultMaxParseDigits) {
+      // A re-parse may only refuse an over-budget display.
+      return const OutcomeCrash(
+          'model-divergence', ['decimal-roundtrip-refused']);
     }
     if (d1.add(d1).sub(d1) != d1) {
       return const OutcomeCrash('model-divergence', ['decimal-add-sub']);
