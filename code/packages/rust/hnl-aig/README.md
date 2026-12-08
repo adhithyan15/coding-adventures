@@ -194,7 +194,9 @@ on the importer). The bar is about 2 s and 256 MB.
   heap (the largest AIG the default counts can make). The heap above the input does
   **not** depend on name bytes: the 300 MB-of-names row costs the same 19 MB as the same
   design without symbols (a test asserts equality within 4 KiB).
-- **The ceilings are opt-in.** Time stays under 2 s. `ceiling_chain` (the largest value
+- **The ceilings are opt-in.** Time stays under 2 s for every row in the table, with one
+  exception: a crafted fingerprint-collision symbol table (below) takes about 20 s at the
+  ceiling. `ceiling_chain` (the largest value
   without ANDs) takes 270 MB of heap, a little over the 256 MB bar; every other row is
   under it (`ceiling_symbols` was 588 MB before symbols stopped being copied). The adversarial symbol
   row's RSS (3 GB) is the generated input of 1.4 GB of names, not the view (84 MB).
@@ -228,12 +230,22 @@ the cycle and state after every edge. The HNL simulator writes inputs one port a
 the one-shot `state_index`), a borrowed view that checks HNLF 1.7 itself (ids in `[Q0, T)` and
 strictly increasing, name grammar and length, bit below the port width limit, `(name, bit)`
 unique) and refuses a symbol that names a cell. Nothing in it is copied. The view holds one
-`(u64 fingerprint, u32 flop)` pair per flop symbol (16 bytes each, no sort buffer): the
+`(u64 fingerprint, u32 symbol index)` pair per symbol, cells included (16 bytes each, no sort buffer): the
 sort key is a fingerprint of the name, so name bytes are scanned once (grammar and hash)
 and compared only inside runs of equal fingerprint (the duplicate check); `get` binary
 searches the fingerprint, then compares bytes. The adversarial ceiling case (5,242,880
 symbols, 256-byte names sharing a 248-byte prefix) takes about 1 s in release (13 s with a
 sort on the names themselves); an ignored test pins it under 2 s and 256 MB.
+
+**The fingerprint is unkeyed, so collisions can be crafted** (the 2026-12-08 review built a
+5,242,880-name multicollision in milliseconds). Correctness does not depend on it: a
+fingerprint is never taken as equality, every run of equal fingerprints is sorted and
+searched by the full bytes, and lookups and duplicate detection stayed exact under crafted
+collisions. Only time degrades. A table whose symbols all share one fingerprint is one run
+and gets a full-byte sort: about 0.27 s at the default limits (inside the bar) and about
+20 s at the opt-in ceiling. The hash is deliberately not keyed with process randomness,
+which would make the crate depend on an entropy source; a multikey string quicksort for
+large runs is the known fix if the ceiling ever needs the 2 s bar under attack.
 
 `CutAig::state_edges(&symbols, name, bit)` returns `(s[k], d[k])` for the flop a symbol
 names. The view and the cut must come from the same netlist; the flop count is checked and

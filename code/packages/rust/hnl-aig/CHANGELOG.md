@@ -7,8 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.1.0] - issue #20799 (review fixes included)
 
+### Review notes, round 4
+- README: the fingerprint is unkeyed, so collisions can be crafted. Lookups and duplicate detection stay exact under them (verified by review), but a table on one fingerprint costs a full-byte sort: about 0.27 s at the default limits and about 20 s at the opt-in ceiling. The README no longer claims 2 s for every ceiling case. The view's entry is described correctly (one pair per symbol, cells included).
+
 ### Review fixes, round 3
-- `StateSymbols` sorts `(u64 fingerprint, u32 flop)` pairs and compares names only inside equal-fingerprint runs; `get` searches the fingerprint then compares bytes. Adversarial ceiling case (5,242,880 symbols, 248-byte shared prefix): about 13 s down to about 1 s, 84 MB. Ignored test and worst-case rows added.
+- `StateSymbols` sorts `(u64 fingerprint, u32 symbol index)` pairs and compares names only inside equal-fingerprint runs; `get` searches the fingerprint then compares bytes. Adversarial ceiling case (5,242,880 symbols, 248-byte shared prefix): about 13 s down to about 1 s, 84 MB. Ignored test and worst-case rows added.
 - `check_shape` applies the name grammar to port names (`BadPortName`) and to `top` (`BadTopName`, and `TooLarge "top name length"`).
 - `CutAig::state_edges(&StateSymbols, name, bit)` returns `(s[k], d[k])`; `NetlistMismatch` if the flop counts differ.
 - Boundary tests for a symbol on exactly the first cell id (`SymbolNotState`) and on the id below it (`Ok(F-1)`); `symbols.rs` doc now says "bounded recursion depth (the std sort)".
