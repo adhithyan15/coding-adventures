@@ -1,5 +1,9 @@
 # Changelog
 
+## [Unreleased]
+
+- Port test suite from `pytest` / `pytest-cov` to zero-dependency `coding_adventures_test_bootstrap` TAP v14 runner (`tests/test_array.py`).
+
 ## 0.2.0 — SIR22 "APL addendum" (Phase A Slice 3)
 
 Adds the nine-node SIR22 "APL addendum" this package's 0.1.0 release

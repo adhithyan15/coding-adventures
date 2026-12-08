@@ -16,7 +16,7 @@ const repoRoot = resolve(fileURLToPath(new URL(".", import.meta.url)), "../../..
 describe("the real docs entries", () => {
   it("render from the repository sources and cover every promised page", () => {
     const models = ["cli-builder", "forme"].map(slug => parseProductModel(JSON.parse(readFileSync(new URL(`./data/${slug}.product`, import.meta.url), "utf8"))));
-    expect(models[0]!.docs.map(d => d.slug)).toEqual(["why-a-json-shaped-cli", "getting-started", "spec-format", "whats-new-in-v1-1", "help-errors-did-you-mean", "used-across-the-repository"]);
+    expect(models[0]!.docs.map(d => d.slug)).toEqual(["unix-tools", "why-a-json-shaped-cli", "getting-started", "spec-format", "whats-new-in-v1-1", "help-errors-did-you-mean", "used-across-the-repository"]);
     expect(models[1]!.docs.map(d => d.slug)).toEqual(["what-forme-is", "stages-dag-capabilities", "style-and-interactivity-ir", "aot-cli-deploy", "authoring-shell", "gates", "built-with-forme"]);
     // Every file a docs entry names is a tracked repository file.
     const tracked = new Set(gitRepoIo(repoRoot).files());
