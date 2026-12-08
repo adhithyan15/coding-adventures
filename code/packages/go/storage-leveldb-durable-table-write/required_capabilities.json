@@ -1,0 +1,20 @@
+{
+  "$schema": "https://raw.githubusercontent.com/adhithyan15/coding-adventures/main/code/specs/schemas/required_capabilities.schema.json",
+  "version": 1,
+  "package": "go/storage-leveldb-durable-table-write",
+  "capabilities": [
+    {
+      "category": "fs",
+      "action": "create",
+      "target": "one canonical positive numbered .ldb basename in a caller-provided directory",
+      "justification": "The supplied Directory callback exclusively creates only the name formatted from the current file-number cursor."
+    },
+    {
+      "category": "fs",
+      "action": "write",
+      "target": "the newly created table file and its containing directory metadata",
+      "justification": "The supplied file callback writes and syncs table bytes, and the directory callback syncs the entry after the file closes."
+    }
+  ],
+  "justification": "The package creates and durably writes one caller-provided table byte slice under a canonical internally selected basename; it does not delete or inspect filesystem entries."
+}
