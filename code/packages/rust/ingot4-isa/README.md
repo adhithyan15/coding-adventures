@@ -130,9 +130,10 @@ The target page is the page of the **next** instruction, `((pc + 2) mod 2^W)[W-1
 | Golden corpus G1-G7, G5e, U1 | recorded final states, and both oracles step by step | `run_lockstep`, 3 machines, `W = 8` and `W = 12` |
 | Random programs | both oracles | `run_lockstep`, seeded |
 | `TEST = 1`, undefined opcodes, `HLT` then more bytes, PC wrap at `W < 12`, jump target truncation | the **netlist** (`ingot4-netlist::TopCpu`) | random ROMs, `W = 8, 10, 12`; the oracles cannot vote here |
-| `sp = 3` | `ingot4-proofs/src/stack_spec.rs` (proved equal to the netlist) | unit test of the rule only |
+| **All 256** first bytes (93 undefined), clock count, fetch address at each clock, `TEST` toggled between the two clocks of a `JCN`, the whole `JCN` table, all 256 `rom_data` values on a halted machine | the **netlist** | `tests/netlist_directed.rs`: five reached states x three places x `W = 8, 12`; 12 080 cases per width, 256/256 bytes at each |
+| `sp = 3` | the stack block is `checked` (sat-drat) against `ingot4-proofs/src/stack_spec.rs`; this model restates that rule | unit test of the rule only (not reachable in the oracles or the netlist) |
 | Symbolic == concrete | each other | AIG simulated on the same 64-lane batches, every output bit |
-| The test itself | sixteen deliberately broken rules | footprint run and `mutation_sweep` must catch every one |
+| The test itself | 29 deliberately broken rules | 25 are caught by the footprint run and `mutation_sweep`; the 4 only the netlist can see (undefined bytes, halted) by `netlist_directed` |
 
 "Exhaustive over the footprint" means, for example, `ADD Rr`: every `(acc, Rr, cy)` for every `r`
 (8 192 cases); `XCH`: `acc x Rr x r`; `JUN`/`JMS`: every `(nibble, byte)`; `JCN`: every
@@ -142,16 +143,19 @@ drawn from a seeded RNG (SplitMix64, fixed seeds). The gate-level oracle is put 
 (every footprint value is still enumerated), and its random sample is smaller (150 states per
 class at `W = 12`, 75 at `W = 8`); the simulator gets 10 000 per class at each width.
 
-## The gap, as catalogue ids
+## The gap, as proposed catalogue ids
 
-The model is **Rust, not Warrant**. VER18 section 12 already carries the ids, so this crate
-adds none:
+The model is **Rust, not Warrant**. VER18 section 9.2 **proposes** two ids for this; they are
+*not yet in the catalogue*, and this crate adds none:
 
 * `gate.isa-model.rust-not-warrant` - the specification machine of the refinement is this Rust
   model (interim, #20805), not a Warrant `machine` (#21020). Until it is, the refinement is to a
   model whose own fidelity to the oracles is by lock-step, not proof. Discharged when the
   Warrant machine replaces it and is bound to the netlist digest (#20812).
-* `gate.isa-model.matches-oracles` - this crate's lock-step evidence, `tested`.
+* `gate.isa-model.matches-oracles` - this crate's lock-step evidence, `tested`. **Scope: only what
+  the oracles vote on.** `TEST = 1`, undefined bytes, the halted hold, wrap at `W < 12`, target
+  truncation, the clock count and the fetch addresses rest on PF46 plus the netlist check, not on
+  the oracles.
 
 The catalogue (`code/assumptions/`) is not edited here: the owner signs ids.
 
@@ -169,30 +173,33 @@ The catalogue (`code/assumptions/`) is not edited here: the owner signs ids.
 
 ```text
  AIG of one step                inputs  outputs  AND nodes (live)
-   W =  8  (Tiny Tapeout)         121     106    1289 (1287)
-   W = 12  (architectural)        137     122    1445 (1443)
+   W =  8  (Tiny Tapeout)         121     109    1291 (1289)
+   W = 12  (architectural)        137     125    1447 (1445)
 ```
 
-Test suite (release profile, 4 cores): 96 tests (94 integration, 2 doc), about 5 s wall and 16 s of
-CPU. The gate-level oracle dominates: putting it in a state (`restore`) costs ~0.3 ms, and the
-footprint run does that about 14 000 times.
+Test suite (release profile, 4 cores): 108 tests (106 integration, 2 doc), about 7.3 s of test
+time run binary after binary (each binary runs its tests in parallel) and about 21 CPU-seconds.
+The gate-level oracle dominates the footprint binary: putting it in a state (`restore`) costs
+~0.3 ms, and that run does it about 14 000 times. The netlist sweep is the other large one.
 
 ```text
- binary      tests   wall    cpu      what
- footprint     51    3.1 s   11.3 s   exhaustive footprints x 2 oracles, 10k random per class
- lockstep      13    1.0 s    2.8 s   corpus and random programs, three machines; mutation sweep
- netlist        5    0.5 s    1.2 s   as-built rules against the HNL netlist
- model         17    0.3 s    0.3 s   the rules by hand, hostile inputs
- symbolic       8    0.04 s   0.09 s  AIG vs concrete, every footprint case
+ binary            tests   wall    cpu      what
+ footprint           51    2.4 s   ~9 s     exhaustive footprints x 2 oracles, 10k random per class
+ lockstep            13    1.2 s   ~3 s     corpus and random programs, three machines; mutation sweep
+ netlist              5    0.4 s   ~1 s     as-built rules against the HNL netlist, random ROMs
+ netlist_directed     5    3.1 s   ~6 s     all 256 first bytes x 5 states x 3 places x W=8,12
+ model               20    0.2 s   ~0.3 s   the rules by hand, hostile inputs
+ symbolic            12    0.03 s  ~0.2 s   AIG vs concrete, cone structure, hostile callers
 ```
 
-The simulator-only parts, the model and the AIG together run in well under a second; to get the
-whole suite near 2 s the gate-level footprint of the 8-bit-operand opcodes (`JUN JMS FIM JCN`,
-~10 000 cases) would have to be sampled instead of enumerated. It is enumerated. The integration
-tests run in the release profile only (`BUILD`).
+The suite is about 7 s, not the 2 s first hoped for: the two big costs (the gate-level footprint
+and the exhaustive netlist sweep) are both enumerations, kept exhaustive on purpose. The
+integration tests run in the release profile only (`BUILD`).
 
-Coverage (`-C instrument-coverage -Z coverage-options=branch`, tests only): 99.9 % of lines and
-97.2 % of branches in `src/` (802 of 803 lines, 70 of 72 branches).
+Coverage (`-C instrument-coverage -Z coverage-options=branch`, tests only, per-binary lcov merged
+by maximum count): 99.8 % of lines (950 of 952) and 100 % of branches (102 of 102) in `src/`. The
+two uncovered lines are the `Err` arms of a domain-fault read-out that a well-formed step cannot
+reach.
 
 ## Layout
 
@@ -203,6 +210,6 @@ src/opcodes.rs   an independent opcode table
 src/concrete.rs  scalar <-> bit-sliced conversion, step_cases
 src/symbolic.rs  bit_blast: the AIG of one step
 src/oracle.rs    IsaOracle: cpu_lockstep::Oracle and GateMutable
-src/defect.rs    the sixteen broken rules
-tests/           footprint, lockstep, netlist, model, symbolic
+src/defect.rs    the 29 broken rules
+tests/           footprint, lockstep, netlist, netlist_directed, model, symbolic
 ```

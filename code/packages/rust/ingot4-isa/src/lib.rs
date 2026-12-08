@@ -56,7 +56,7 @@
 //! | [`concrete`] | scalar <-> bit-sliced conversion; run the model on many cases |
 //! | [`symbolic`] | build the AIG of one step; report its size; simulate it |
 //! | [`oracle`] | [`IsaOracle`], the model as a `cpu_lockstep::Oracle` and `GateMutable` |
-//! | [`defect`] | [`Defect`], sixteen deliberately broken rules for the test of the test |
+//! | [`defect`] | [`Defect`], 29 deliberately broken rules for the test of the test |
 //!
 //! ## Width
 //!
@@ -64,14 +64,16 @@
 //! Tapeout profile, 12 the architectural one. `BvDomain` widths are runtime values anyway, so
 //! a const generic would only force every caller to be generic.
 //!
-//! ## The gap, as a catalogue id
+//! ## The gap, as proposed catalogue ids
 //!
-//! The model is Rust, not a Warrant machine. VER18 section 12 already names the gap
+//! The model is Rust, not a Warrant machine. VER18 section 9.2 **proposes** the ids
 //! **`gate.isa-model.rust-not-warrant`** (discharged when the Warrant machine of #21020 is
-//! bound to the netlist digest) and the evidence this crate supplies,
-//! **`gate.isa-model.matches-oracles`** (lock-step against `intel4004-simulator` and
-//! `intel4004-gatelevel`, exhaustive per instruction footprint, sampled elsewhere). The
-//! catalogue is not edited here; the owner signs ids.
+//! bound to the netlist digest) and **`gate.isa-model.matches-oracles`** (lock-step against
+//! `intel4004-simulator` and `intel4004-gatelevel`, exhaustive per instruction footprint,
+//! sampled elsewhere). They are *not yet in the catalogue*, which is not edited here; the
+//! owner signs ids. The scope of `matches-oracles` is only what the oracles vote on: `TEST = 1`,
+//! undefined bytes, the halted hold, wrap at `W < 12`, target truncation, the clock count and
+//! the fetch addresses rest on PF46 plus the netlist check.
 //!
 //! ## Honest status
 //!

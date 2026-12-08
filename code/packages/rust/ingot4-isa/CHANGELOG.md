@@ -22,11 +22,34 @@
 - `symbolic`: `bit_blast(w, max_ands, defect)` builds the AIG of one step (1289 AND nodes at
   `W = 8`, 1445 at `W = 12`) and simulates it on 64 patterns at once.
 - `IsaOracle`: the model as a `cpu_lockstep::Oracle` and `GateMutable`.
-- `Defect`: sixteen deliberately broken rules, for the test of the test.
+- `Defect`: 29 deliberately broken rules, for the test of the test (16 first, then 11 more
+  and 2 undefined-byte decode defects); `Defect::visible_to_the_oracles` says which 4 only the
+  netlist sweep can kill (undefined `0x7_` two bytes, `0xFB` as `TCS`, `0xE_` as `LDM`, `CMA`
+  not gated by `halted`).
+- Review fixes: `Step::clocks` (`max(consumed, 1)`, a halted machine ticks one clock, VER18
+  12.4) and `Step::done_1`; `Isa::fetch_addresses` (clock 1 = `pc`, clock 2 = `pc + 1`, halted
+  = `pc`); `TEST` is documented as read at the executing clock and active high (PF46 4.2
+  note); `concrete::{step_one, step_outcomes, Outcome, fetch_addresses_scalar}`.
+- Hostile callers: `lanes_of`, `values_of`, `unpack_states` return `Result` (more than 64 lanes,
+  a width over 64 refused); `StepAig` fields are private (accessors) and `simulate` checks the
+  input length; `bit_blast` clamps `max_ands` to `AND_CEILING` (2^22).
+- Docs: the gap ids are *proposed* in VER18 section 9.2, not yet in the catalogue, and the scope
+  of `matches-oracles` is stated; the `sp = 3` rule is described as `checked` against
+  `stack_spec.rs` and restated here, not "proved".
 - `required_capabilities.json` (empty), generated `src/capabilities.rs`, effect certificate,
   `BUILD` and `BUILD_windows` with the capability analyzer lines.
 
 ### Tests
+
+- `tests/netlist_directed.rs`: all 256 first bytes (93 undefined) at `W = 8` and `W = 12`, from
+  five reached states at three places (middle, `size - 2`, `size - 1`), `TEST` driven
+  independently at each clock; state, clock count, fetch address per clock and `phase` are
+  compared with the model; all 256 `rom_data` values on a halted machine; the whole `JCN` table.
+  The four netlist-only defects each fail it.
+- JCN edge pcs are actually visited (0xFFE added), one-byte instructions are lock-stepped at
+  `0xFFF`, seeds are per-class, the gate-level `r` is decorrelated from the loaded value,
+  the AIG cone of `consumed` is within `{halted, byte0}`, outputs ignore `byte1` unless the
+  instruction is two bytes.
 
 - Footprint-exhaustive lock-step against `intel4004-simulator` (both widths) and
   `intel4004-gatelevel` (`W = 12`), per opcode class; 10 000 random full states per class
@@ -38,5 +61,5 @@
   then more bytes, PC wrap, target truncation, at `W = 8, 10, 12`.
 - Concrete and symbolic forms agree on random, footprint and awkward states, with and without
   each broken rule.
-- Every one of the sixteen broken rules is caught by the footprint run and by
-  `cpu_lockstep::mutation_sweep`.
+- Each of the 25 broken rules the oracles can see is caught by the footprint run and by
+  `cpu_lockstep::mutation_sweep`; the other 4 are caught by the directed netlist sweep.
