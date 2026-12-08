@@ -1,0 +1,22 @@
+[package]
+name = "ingot4-oracles"
+version = "0.1.0"
+edition = "2021"
+description = "The Ingot-4 netlist (TopCpu on the HNL simulator) as a cpu-lockstep Oracle at W=8 and W=12, with a single-cell gate-mutation hook (GateMutable) and the instruction-boundary and undefined-behaviour rules of PF46d section 10"
+license = "MIT"
+readme = "README.md"
+
+# The adapter lives HERE, not in `cpu-lockstep` (which must stay dependency-free: it would
+# otherwise drag in hardware-vm) and not in `ingot4-netlist` (which must not depend on a
+# test harness).  This crate is the one place that knows both sides.
+[dependencies]
+cpu-lockstep = { path = "../cpu-lockstep", default-features = false }
+ingot4-netlist = { path = "../ingot4-netlist" }
+gate-netlist-format = { path = "../gate-netlist-format" }
+
+[dev-dependencies]
+# The two 4004 oracles come from cpu-lockstep's feature-gated adapters.
+cpu-lockstep = { path = "../cpu-lockstep", features = ["gatelevel"] }
+intel4004-simulator = { path = "../intel4004-simulator" }
+nib-compiler = { path = "../nib-compiler" }
+hnl-builder = { path = "../hnl-builder" }

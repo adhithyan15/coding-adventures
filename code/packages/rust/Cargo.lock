@@ -8603,6 +8603,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "ingot4-oracles"
+version = "0.1.0"
+dependencies = [
+ "cpu-lockstep",
+ "gate-netlist-format",
+ "hnl-builder",
+ "ingot4-netlist",
+ "intel4004-simulator",
+ "nib-compiler",
+]
+
+[[package]]
 name = "inout"
 version = "0.2.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"

@@ -1349,6 +1349,7 @@ members = [
     "gate-netlist-format",
     "hnl-builder",
     "ingot4-netlist",
+    "ingot4-oracles",
     "synthesis",
     "tech-mapping",
     "sky130-pdk",
