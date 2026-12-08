@@ -90,7 +90,12 @@ fn every_cell_kind_matches_the_table_through_e2_and_e1() {
             assert_eq!(got >> r & 1 == 1, want, "{} row {r:#b} (E2)", kind.name());
             assert_eq!(e1 >> r & 1 == 1, want, "{} row {r:#b} (E1)", kind.name());
             // and the reference model's own function agrees with the table
-            assert_eq!(kind.eval(&v), Some(want), "{} row {r:#b} (eval)", kind.name());
+            assert_eq!(
+                kind.eval(&v),
+                Some(want),
+                "{} row {r:#b} (eval)",
+                kind.name()
+            );
         }
     }
     println!(
@@ -130,7 +135,9 @@ fn chains_of_cells_match_the_table() {
         for j in 0..12u32 {
             let kind = rng.pick(&CellKind::ALL);
             let own = 2 + ib + j;
-            let ins = (0..kind.arity()).map(|_| rng.below(u64::from(own)) as u32).collect();
+            let ins = (0..kind.arity())
+                .map(|_| rng.below(u64::from(own)) as u32)
+                .collect();
             cells.push(Cell { kind, ins });
         }
         let flat = FlatNetlist {
@@ -159,7 +166,11 @@ fn chains_of_cells_match_the_table() {
                 val.push(table(c.kind.name(), &v));
             }
             for j in 0..12usize {
-                assert_eq!(out[j] >> r & 1 == 1, val[(2 + ib) as usize + j], "round {round} row {r} cell {j}");
+                assert_eq!(
+                    out[j] >> r & 1 == 1,
+                    val[(2 + ib) as usize + j],
+                    "round {round} row {r} cell {j}"
+                );
             }
         }
     }

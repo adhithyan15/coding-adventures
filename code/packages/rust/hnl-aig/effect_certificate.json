@@ -1,0 +1,11 @@
+{
+  "schema_version": "ver24-effect-cert-v1",
+  "package": "rust/hnl-aig",
+  "source_digest": "0e84a4d2e1af738aeb273bc2df63e4244085e48f82fa2e711ec3a4cc265c51ad",
+  "manifest_digest": "6d62e74990ff5ded8cfb0c3f419dca8ffa412048a86734fd550cd63028686bb8",
+  "declared_effects": [],
+  "entry_points": [],
+  "unconditional_roots": [],
+  "banned_construct_exceptions": [],
+  "label": "proved"
+}

@@ -138,9 +138,9 @@ pub fn random_flat(rng: &mut Rng, cfg: Cfg) -> FlatNetlist {
     for j in 0..c {
         let kind = rng.pick(&CellKind::ALL);
         let ins: Vec<u32> = (0..kind.arity()).map(|_| rng.pick(&readable)).collect();
-        let m = ins.iter().try_fold(0u64, |acc, &id| {
-            mask[id as usize].map(|x| acc | x)
-        });
+        let m = ins
+            .iter()
+            .try_fold(0u64, |acc, &id| mask[id as usize].map(|x| acc | x));
         mask[(c0 + j) as usize] = m;
         readable.push(c0 + j);
         cells.push(Cell { kind, ins });

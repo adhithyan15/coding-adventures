@@ -182,6 +182,10 @@ types"): `BUF`, `NOT`, `AND2..4`, `OR2..4`, `NAND2..4`, `NOR2..4`, `XOR2`, `XOR3
 
 A cell type that is valid HNL but not listed (a future registry addition) is rejected as unknown. The
 importer fails closed.
+In `hnl-aig` the HNLF cell and flip-flop kinds are closed enums, so an unknown kind cannot be written in
+the input value at all, and the cell table is an exhaustive `match` with no wildcard arm: a kind added
+to `hnl-flat` is a build failure of `hnl-aig`, not a runtime guess. Resource limits (counts and an AND
+budget) are refusals too (`TooLarge`, finding `HW01`).
 
 ### 3.2 Hierarchy: convert to HNLF first
 

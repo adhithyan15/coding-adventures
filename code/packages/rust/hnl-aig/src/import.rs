@@ -56,7 +56,7 @@
 //! | every `for` loop | `P`, `IB`, `OB`, `F`, `C` (each cell has at most 4 pins), `N`: all limited |
 //! | `ids`, `indep`, `i`, `s`, `o`, `d`, `flops` vectors | `T`, `C`, `IB`, `F`, `OB`, `F`: allocated after the counts passed |
 //! | AIG nodes | `1 + IB + F + max_ands + 6` (budget checked per cell and flop) |
-//! | `Aig::and` calls | at most 9 per cell, 6 per flop |
+//! | `Aig::and` calls | at most 6 per cell, 4 per flop |
 //! | name map, symbol map | `P` and `N` entries, `O(log)` per insert |
 //! | recursion | none |
 //! | hash-map iteration | none (`BTreeMap` only, and it is never iterated into output) |
@@ -128,7 +128,9 @@ fn check_shape(net: &FlatNetlist, lim: &ImportLimits) -> Result<Shape, ImportErr
     let mut ib = 0u64;
     for p in &net.inputs {
         if p.width == 0 {
-            return Err(ImportError::PortWidthZero { port: echo(&p.name) });
+            return Err(ImportError::PortWidthZero {
+                port: echo(&p.name),
+            });
         }
         if u64::from(p.width) > lim.max_port_width {
             return Err(too_large(
@@ -145,7 +147,9 @@ fn check_shape(net: &FlatNetlist, lim: &ImportLimits) -> Result<Shape, ImportErr
     let mut ob = 0u64;
     for p in &net.outputs {
         if p.bits.is_empty() {
-            return Err(ImportError::PortWidthZero { port: echo(&p.name) });
+            return Err(ImportError::PortWidthZero {
+                port: echo(&p.name),
+            });
         }
         if p.bits.len() as u64 > lim.max_port_width {
             return Err(too_large(
@@ -262,7 +266,9 @@ fn check_outputs(net: &FlatNetlist, sh: &Shape) -> Result<(), ImportError> {
             }
             if Some(id) == sh.clock {
                 return Err(ImportError::ClockUsedAsData {
-                    site: ClockSite::Output { port: echo(&p.name) },
+                    site: ClockSite::Output {
+                        port: echo(&p.name),
+                    },
                 });
             }
         }
@@ -354,7 +360,7 @@ fn check_symbols(
 }
 
 /// Refuse when the AIG has outgrown its budget. Called after every cell and
-/// every flop, so the overshoot is at most the 9 ANDs of one cell.
+/// every flop, so the overshoot is at most the 6 ANDs of one cell.
 fn within_budget(aig: &Aig, lim: &ImportLimits) -> Result<(), ImportError> {
     let ands = aig.num_ands() as u64;
     if ands > lim.max_ands {
@@ -382,10 +388,10 @@ fn build(
     // AIG inputs, part 1: the vector i (HNLF input ids ascending, no clock).
     let mut i = Vec::with_capacity(q0 - 2);
     let mut i_ids = Vec::with_capacity(q0 - 2);
-    for id in 2..q0 {
+    for (id, slot) in edge.iter_mut().enumerate().take(q0).skip(2) {
         if Some(id as u32) != sh.clock {
             let e = aig.input();
-            edge[id] = e;
+            *slot = e;
             i.push(e);
             i_ids.push(id as u32);
         }

@@ -24,16 +24,20 @@
 //! separate budget, [`ImportLimits::max_ands`], checked after every cell and
 //! flop, which bounds the AIG itself (and with it the structural-hash table
 //! that `bit_blaster::Aig` keeps). Work is bounded the same way: the importer
-//! makes at most 9 `Aig::and` calls per cell and 6 per flop.
+//! makes at most 6 `Aig::and` calls per cell and 4 per flop.
 //!
 //! ```text
 //!   nodes <= 1 (constant) + IB + F + max_ands + 6 (overshoot of one cell)
 //! ```
 //!
-//! At the default 2,097,152 ANDs the AIG is about 150 MB at its very worst
-//! (16-byte node, a hash-table entry of about 40 bytes, vector doubling); the
-//! worst case table in the README measures it. At the ceiling (8,388,608) a
-//! worst-case design needs about 0.6 GB, which is why the ceiling is opt-in.
+//! At the default 1,048,576 ANDs the budget is never the binding limit (the
+//! default counts cannot make more: 6 per cell and 4 per flop is at most
+//! 1,000,000), and the worst case measured in the README is 76 MB of heap.
+//! The budget exists for callers who raise the counts: an AND node costs
+//! 50 to 75 bytes (the node, its structural-hash entry, vector slack), so at
+//! the ceiling (3,145,728 ANDs) the AIG of the worst design measured is
+//! 162 MB, and the largest accepted design (1 Mi flops, 4 Mi cells) 270 MB.
+//! The ceilings are opt-in; see the README table.
 
 use crate::error::ImportError;
 use hnl_flat::Limits;
@@ -59,7 +63,7 @@ pub struct ImportLimits {
 
 impl ImportLimits {
     /// The hard ceilings: the format's own (`hnl_flat::Limits::CEILING`) and
-    /// an AIG budget of 2^23 AND nodes.
+    /// an AIG budget of 3,145,728 AND nodes.
     pub const CEILING: ImportLimits = ImportLimits {
         max_ports: Limits::CEILING.max_ports,
         max_port_width: Limits::CEILING.max_port_width,
@@ -67,7 +71,7 @@ impl ImportLimits {
         max_flops: Limits::CEILING.max_flops,
         max_cells: Limits::CEILING.max_cells,
         max_symbols: Limits::CEILING.max_symbols,
-        max_ands: 1 << 23,
+        max_ands: 3 << 20,
     };
 
     /// Build an `ImportLimits`, refusing any field above its ceiling.
@@ -117,7 +121,9 @@ impl ImportLimits {
 
 impl Default for ImportLimits {
     /// The reader policy of `hnl-flat` (`Limits::default()`), and an AIG
-    /// budget of 2^21 AND nodes.
+    /// budget of 2^20 (1,048,576) AND nodes. That is exactly
+    /// enough for every design the default counts allow: at most 6 ANDs per
+    /// cell and 4 per flop is 1,000,000.
     fn default() -> Self {
         ImportLimits {
             max_ports: 1_024,
@@ -126,7 +132,7 @@ impl Default for ImportLimits {
             max_flops: 100_000,
             max_cells: 100_000,
             max_symbols: 200_000,
-            max_ands: 1 << 21,
+            max_ands: 1 << 20,
         }
     }
 }

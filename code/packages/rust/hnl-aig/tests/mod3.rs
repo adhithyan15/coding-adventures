@@ -36,7 +36,10 @@ fn the_counter_cuts_to_the_spec_formulas() {
     let net = read(&mod3_bytes(), &Limits::default()).unwrap();
     let cut = import(&net).unwrap();
     // i = [rst], s = [q0, q1]
-    assert_eq!((cut.i.len(), cut.s.len(), cut.d.len(), cut.o.len()), (1, 2, 2, 2));
+    assert_eq!(
+        (cut.i.len(), cut.s.len(), cut.d.len(), cut.o.len()),
+        (1, 2, 2, 2)
+    );
     assert_eq!(cut.i_ids, vec![3]);
     let w = |b: bool| if b { !0u64 } else { 0 };
     for state in 0..4u8 {
@@ -56,19 +59,28 @@ fn the_counter_cuts_to_the_spec_formulas() {
     // The table of section 3.8, with rst = 0, as the next *state number*.
     let next_of = |s: u8| -> u8 {
         let w = |b: bool| if b { !0u64 } else { 0 };
-        let st = cut.step64(&[0], &[w(s & 1 == 1), w(s >> 1 & 1 == 1)]).unwrap();
+        let st = cut
+            .step64(&[0], &[w(s & 1 == 1), w(s >> 1 & 1 == 1)])
+            .unwrap();
         ((st.d[0] & 1) | (st.d[1] & 1) << 1) as u8
     };
-    assert_eq!([next_of(0), next_of(1), next_of(2), next_of(3)], [1, 2, 0, 2]);
+    assert_eq!(
+        [next_of(0), next_of(1), next_of(2), next_of(3)],
+        [1, 2, 0, 2]
+    );
     // Init-image: with rst = 1, d(s, i) = 0 for every s.
     for s in 0..4u8 {
-        let st = cut.step64(&[!0], &[w(s & 1 == 1), w(s >> 1 & 1 == 1)]).unwrap();
+        let st = cut
+            .step64(&[!0], &[w(s & 1 == 1), w(s >> 1 & 1 == 1)])
+            .unwrap();
         assert_eq!((st.d[0], st.d[1]), (0, 0), "reset image from state {s}");
     }
     // Inv(s) = !(q1 & q0) is inductive: from 0, 1, 2 the next state is not 3.
     for s in 0..3u8 {
         for rst in [false, true] {
-            let st = cut.step64(&[w(rst)], &[w(s & 1 == 1), w(s >> 1 & 1 == 1)]).unwrap();
+            let st = cut
+                .step64(&[w(rst)], &[w(s & 1 == 1), w(s >> 1 & 1 == 1)])
+                .unwrap();
             assert!(st.d[0] & st.d[1] & 1 == 0, "state {s} rst {rst} reaches 3");
         }
     }

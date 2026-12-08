@@ -177,7 +177,11 @@ impl CutAig {
         };
         Ok(Step64 {
             o: read(&self.o),
-            q_eff: self.flops.iter().map(|f| edge_value(&values, f.q_eff)).collect(),
+            q_eff: self
+                .flops
+                .iter()
+                .map(|f| edge_value(&values, f.q_eff))
+                .collect(),
             d: read(&self.d),
         })
     }

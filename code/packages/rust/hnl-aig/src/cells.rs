@@ -60,8 +60,8 @@ fn xor_n(aig: &mut Aig, ins: &[Edge]) -> Edge {
 /// in order; only the first `kind.arity()` entries are read, so the caller
 /// pads with anything and cannot get an arity wrong).
 ///
-/// At most 9 calls of `Aig::and` per cell (`XOR3` and `XNOR3`: two XORs of
-/// three ANDs each, and the 4-input AND/OR fold: three; `MUX2`: three).
+/// At most 6 calls of `Aig::and` per cell (`XOR3` and `XNOR3`: two XORs of
+/// three calls each; the 4-input AND/OR fold: three; `MUX2`: three).
 pub(crate) fn lower(aig: &mut Aig, kind: CellKind, ins: &[Edge; 4]) -> Edge {
     let used = &ins[..kind.arity()];
     match kind {

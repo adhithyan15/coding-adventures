@@ -1,0 +1,21 @@
+# Changelog
+
+All notable changes to the `hnl-aig` package will be documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [0.1.0] - issue #20799
+
+### Added
+- `import(&FlatNetlist)` and `import_with(&FlatNetlist, &ImportLimits)`: one HNLF netlist to a `bit_blaster::Aig`, every flip-flop cut into a state input and a next-state output (VER18 section 3).
+- `CutAig`: the graph; the canonical input vectors `i` (input ids ascending, clock skipped) and `s` (flop `Q`, flop order); output edges `o(s,i)` in file order; next-state edges `d(s,i)` in flop order; per flop `FlopCut { kind, q, q_eff, r, s, d_pin, next }`; ports as `bit_blaster::BitVec` by name; state symbols; `step64` (64-lane evaluation).
+- The cell table of spec 3.3 (`MUX2` as `mux(S, B, A)`, left-to-right folds) and the `q_eff` and `DFF`/`DFF_R`/`DFF_S`/`DFF_RS` next-state rules of spec 3.5, one function for both.
+- `ImportError`, one variant per refusal (finding `HW01`): `ForwardRead`, `CellArity`, `FlopPinsDisagreeWithKind`, `FlopPinOutOfRange`, `OutputIdOutOfRange`, `ClockNotAnInput`, `SecondClock`, `ClockUsedAsData`, `ControlNotStateIndependent`, `PortWidthZero`, `DuplicatePortName`, `SymbolIdOutOfRange`, `DuplicateSymbol`, `TooLarge`, `LimitAboveCeiling`. Every check of spec 3.1 marked "itself" is repeated on the value; the reader and `validate` are not trusted. Messages are one line of ASCII; names are escaped and cut to 32 bytes.
+- `ImportLimits` (default: the `hnl-flat` reader policy; `CEILING`: the format) with an AND-node budget.
+- Tests: cell conformance (all 19 kinds, E1 and E2), the flop cut (all 4 kinds, all combinations), the mod-3 golden, the 64-lane differential test (random designs against `Machine` and `HnlSimulator64`; every Ingot-4 block; the Ingot-4 top at W = 8 and 12), determinism with pinned digests, 28 hostile tests, resource tests with a counting allocator, a structured fuzzer. Coverage 100% lines, 100% branches.
+- `examples/worst_case.rs` and the worst-case table in the README.
+- `BUILD`, `BUILD_windows`, `required_capabilities.json`, `effect_certificate.json`.
+
+### Spec
+- VER18 section 3.1: a clarification that unknown cell kinds are unrepresentable in HNLF and fail the build, and that resource limits are refusals. No change of meaning.

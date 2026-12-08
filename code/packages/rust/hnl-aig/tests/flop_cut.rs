@@ -37,14 +37,32 @@ fn one_flop(kind: FlopKind) -> FlatNetlist {
     FlatNetlist {
         top: "ff".into(),
         inputs: vec![
-            InputPort { name: "clk".into(), width: 1 },
-            InputPort { name: "r".into(), width: 1 },
-            InputPort { name: "s".into(), width: 1 },
-            InputPort { name: "d".into(), width: 1 },
+            InputPort {
+                name: "clk".into(),
+                width: 1,
+            },
+            InputPort {
+                name: "r".into(),
+                width: 1,
+            },
+            InputPort {
+                name: "s".into(),
+                width: 1,
+            },
+            InputPort {
+                name: "d".into(),
+                width: 1,
+            },
         ],
         outputs: vec![
-            OutputPort { name: "q".into(), bits: vec![6] },
-            OutputPort { name: "nq".into(), bits: vec![7] },
+            OutputPort {
+                name: "q".into(),
+                bits: vec![6],
+            },
+            OutputPort {
+                name: "nq".into(),
+                bits: vec![7],
+            },
         ],
         flops: vec![Flop {
             kind,
@@ -53,7 +71,10 @@ fn one_flop(kind: FlopKind) -> FlatNetlist {
             r: kind.has_r().then_some(3),
             s: kind.has_s().then_some(4),
         }],
-        cells: vec![Cell { kind: CellKind::Not, ins: vec![6] }],
+        cells: vec![Cell {
+            kind: CellKind::Not,
+            ins: vec![6],
+        }],
         symbols: vec![],
     }
 }
@@ -73,14 +94,31 @@ fn every_flop_kind_every_combination() {
         // i = [r, s, d] (the clock is not an input), s = [q]
         let step = cut.step64(&[rw, sw, dw], &[qw]).unwrap();
         for l in 0..16u64 {
-            let (q, r, s, d) = (l & 1 == 1, l >> 1 & 1 == 1, l >> 2 & 1 == 1, l >> 3 & 1 == 1);
+            let (q, r, s, d) = (
+                l & 1 == 1,
+                l >> 1 & 1 == 1,
+                l >> 2 & 1 == 1,
+                l >> 3 & 1 == 1,
+            );
             let (er, es) = (r && kind.has_r(), s && kind.has_s());
             let qe = q_eff(kind, q, er, es);
             let bit = |w: u64| w >> l & 1 == 1;
             assert_eq!(bit(step.q_eff[0]), qe, "{kind:?} q_eff lane {l}");
-            assert_eq!(bit(step.o[0]), qe, "{kind:?} output q reads q_eff, lane {l}");
-            assert_eq!(bit(step.o[1]), !qe, "{kind:?} NOT cell reads q_eff, lane {l}");
-            assert_eq!(bit(step.d[0]), next(kind, r, s, d), "{kind:?} next, lane {l}");
+            assert_eq!(
+                bit(step.o[0]),
+                qe,
+                "{kind:?} output q reads q_eff, lane {l}"
+            );
+            assert_eq!(
+                bit(step.o[1]),
+                !qe,
+                "{kind:?} NOT cell reads q_eff, lane {l}"
+            );
+            assert_eq!(
+                bit(step.d[0]),
+                next(kind, r, s, d),
+                "{kind:?} next, lane {l}"
+            );
         }
     }
 }
@@ -119,14 +157,38 @@ fn downstream_flop_sees_q_eff_in_the_same_cycle() {
     let flat = FlatNetlist {
         top: "pair".into(),
         inputs: vec![
-            InputPort { name: "clk".into(), width: 1 },
-            InputPort { name: "rst".into(), width: 1 },
-            InputPort { name: "d".into(), width: 1 },
+            InputPort {
+                name: "clk".into(),
+                width: 1,
+            },
+            InputPort {
+                name: "rst".into(),
+                width: 1,
+            },
+            InputPort {
+                name: "d".into(),
+                width: 1,
+            },
         ],
-        outputs: vec![OutputPort { name: "q".into(), bits: vec![5, 6] }],
+        outputs: vec![OutputPort {
+            name: "q".into(),
+            bits: vec![5, 6],
+        }],
         flops: vec![
-            Flop { kind: FlopKind::DffR, d: 4, clk: 2, r: Some(3), s: None },
-            Flop { kind: FlopKind::Dff, d: 5, clk: 2, r: None, s: None },
+            Flop {
+                kind: FlopKind::DffR,
+                d: 4,
+                clk: 2,
+                r: Some(3),
+                s: None,
+            },
+            Flop {
+                kind: FlopKind::Dff,
+                d: 5,
+                clk: 2,
+                r: None,
+                s: None,
+            },
         ],
         cells: vec![],
         symbols: vec![],
@@ -134,11 +196,23 @@ fn downstream_flop_sees_q_eff_in_the_same_cycle() {
     let cut = import(&flat).unwrap();
     let w = |b: bool| if b { !0u64 } else { 0 };
     // state (f0, f1) = (1, 0)
-    let held = cut.step64(&[w(false), w(true)], &[w(true), w(false)]).unwrap();
-    assert_eq!((held.d[0] & 1, held.d[1] & 1), (1, 1), "no reset: f1 loads f0");
-    let reset = cut.step64(&[w(true), w(true)], &[w(true), w(false)]).unwrap();
+    let held = cut
+        .step64(&[w(false), w(true)], &[w(true), w(false)])
+        .unwrap();
+    assert_eq!(
+        (held.d[0] & 1, held.d[1] & 1),
+        (1, 1),
+        "no reset: f1 loads f0"
+    );
+    let reset = cut
+        .step64(&[w(true), w(true)], &[w(true), w(false)])
+        .unwrap();
     assert_eq!(reset.d[0] & 1, 0, "f0 is reset");
-    assert_eq!(reset.d[1] & 1, 0, "f1 loads q_eff(f0) = 0, not the stale Q = 1");
+    assert_eq!(
+        reset.d[1] & 1,
+        0,
+        "f1 loads q_eff(f0) = 0, not the stale Q = 1"
+    );
     assert_eq!(reset.o[0] & 1, 0, "the output reads q_eff too");
     // And a differential run over every kind in feedback.
     let mut rng = Rng::new(99);
@@ -152,14 +226,38 @@ fn state_and_input_orders_are_canonical() {
     let flat = FlatNetlist {
         top: "order".into(),
         inputs: vec![
-            InputPort { name: "a".into(), width: 2 },
-            InputPort { name: "clk".into(), width: 1 },
-            InputPort { name: "b".into(), width: 1 },
+            InputPort {
+                name: "a".into(),
+                width: 2,
+            },
+            InputPort {
+                name: "clk".into(),
+                width: 1,
+            },
+            InputPort {
+                name: "b".into(),
+                width: 1,
+            },
         ],
-        outputs: vec![OutputPort { name: "o".into(), bits: vec![2, 3, 5, 6, 7] }],
+        outputs: vec![OutputPort {
+            name: "o".into(),
+            bits: vec![2, 3, 5, 6, 7],
+        }],
         flops: vec![
-            Flop { kind: FlopKind::Dff, d: 2, clk: 4, r: None, s: None },
-            Flop { kind: FlopKind::Dff, d: 3, clk: 4, r: None, s: None },
+            Flop {
+                kind: FlopKind::Dff,
+                d: 2,
+                clk: 4,
+                r: None,
+                s: None,
+            },
+            Flop {
+                kind: FlopKind::Dff,
+                d: 3,
+                clk: 4,
+                r: None,
+                s: None,
+            },
         ],
         cells: vec![],
         symbols: vec![],
@@ -175,12 +273,21 @@ fn state_and_input_orders_are_canonical() {
     }
     assert_eq!(cut.aig.num_inputs(), 5);
     // The clock bit of port "clk" reads false; the others are the edges.
-    assert_eq!(cut.input_port("clk").unwrap().bits.bits, vec![bit_blaster::aig::Edge::FALSE]);
-    assert_eq!(cut.input_port("a").unwrap().bits.bits, vec![cut.i[0], cut.i[1]]);
+    assert_eq!(
+        cut.input_port("clk").unwrap().bits.bits,
+        vec![bit_blaster::aig::Edge::FALSE]
+    );
+    assert_eq!(
+        cut.input_port("a").unwrap().bits.bits,
+        vec![cut.i[0], cut.i[1]]
+    );
     assert_eq!(cut.input_port("b").unwrap().bits.bits, vec![cut.i[2]]);
     // Outputs (ids 2 3 5 6 7) read: a0, a1, b, then the two flops (no R or S, so q_eff = Q).
     assert_eq!(cut.output_port("o").unwrap().bits.bits, cut.o);
-    assert_eq!(cut.o, vec![cut.i[0], cut.i[1], cut.i[2], cut.s[0], cut.s[1]]);
+    assert_eq!(
+        cut.o,
+        vec![cut.i[0], cut.i[1], cut.i[2], cut.s[0], cut.s[1]]
+    );
     assert_eq!(cut.d, vec![cut.i[0], cut.i[1]]);
     assert!(cut.input_port("o").is_none() && cut.output_port("a").is_none());
     assert!(cut.input_port("zzz").is_none());
