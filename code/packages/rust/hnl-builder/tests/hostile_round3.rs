@@ -72,14 +72,16 @@ fn high1_input_and_output_pins_are_both_charged_to_the_storage_ledger() {
     let names: Vec<String> = (0..50).map(|p| format!("i{p}")).collect();
     let conns: Vec<(&str, &Bus)> = names.iter().map(|n| (n.as_str(), &x)).collect();
 
-    let s0 = b.usage().stored_bytes;
+    let s0 = b.usage().netlist_bytes;
     let _ = b.instance("u_in", "ins", &conns);
-    let s1 = b.usage().stored_bytes;
+    let s1 = b.usage().netlist_bytes;
     let _ = b.instance("u_out", "outs", &[]);
-    let s2 = b.usage().stored_bytes;
+    let s2 = b.usage().netlist_bytes;
     assert!(b.is_ok());
-    // a connection is at least its map entry (176 bytes) and two names
-    assert!(s1 - s0 >= 50 * (176 + 16 + 16), "inputs: {}", s1 - s0);
+    // a connection is a 73-byte bucket of the connection table (which has
+    // 64 buckets for 50 entries) and three heap blocks of at least 32
+    // bytes: the pin name, the net name and the bit list
+    assert!(s1 - s0 >= 64 * 73 + 50 * 3 * 32, "inputs: {}", s1 - s0);
     // outputs cost the same connections plus the 50 fresh nets
     assert!(s2 - s1 >= s1 - s0, "outputs: {} < {}", s2 - s1, s1 - s0);
     assert!(b.finish().is_ok());
@@ -95,14 +97,16 @@ fn high1_long_port_names_are_charged_per_pin() {
             m.input(name, 1);
         });
         let x = b.input("x", 1);
-        let s0 = b.usage().stored_bytes;
+        let s0 = b.usage().netlist_bytes;
         let _ = b.instance("u", "m", &[(name, &x)]);
         assert!(b.is_ok());
-        b.usage().stored_bytes - s0
+        b.usage().netlist_bytes - s0
     };
     let short = cost_of("p");
     let long = cost_of(&"p".repeat(100));
-    assert_eq!(long - short, 112 - 16, "r16(100) - r16(1)");
+    // a 1-byte name is a 32-byte block (the allocator's minimum), a
+    // 100-byte name a 112-byte block (8 bytes of header, rounded to 16)
+    assert_eq!(long - short, 112 - 32, "chunk(100) - chunk(1)");
 }
 
 #[test]
@@ -261,12 +265,13 @@ fn high2_names_are_charged() {
     // The same 100 wires cost more with 100-byte names.
     let cost_of = |hint: &str| {
         let mut b = NetlistBuilder::new("top");
-        let s0 = b.usage().stored_bytes;
+        let s0 = b.usage().netlist_bytes;
         let _ = b.wires(hint, 100);
-        b.usage().stored_bytes - s0
+        b.usage().netlist_bytes - s0
     };
     let long = "n".repeat(100);
-    assert!(cost_of(&long) >= cost_of("n") + 100 * 4 * 96);
+    // each name is one block in the finished netlist: 112+ bytes, not 32
+    assert!(cost_of(&long) >= cost_of("n") + 100 * 80);
 }
 
 // ------------------------------------------------------------------ MEDIUM
@@ -459,14 +464,27 @@ fn medium_flat_bytes_are_checked_exactly_at_finish() {
         b.finish().unwrap_err(),
         BuildError::TooManyFlatBytes { limit }
     );
-    // 100 one-bit wires charge 312 bytes each when flattened
-    let ok = with(|l| l.max_flat_bytes = 100 * 312);
-    let mut b = NetlistBuilder::with_limits("top", ok);
-    let _ = b.wires("w", 100);
-    assert!(b.finish().is_ok());
-    let mut b = NetlistBuilder::with_limits("top", with(|l| l.max_flat_bytes = 100 * 312 - 1));
-    let _ = b.wires("w", 100);
-    assert!(b.finish().is_err());
+    // 100 one-bit wires are charged 312 bytes each by the format when
+    // flattened: the builder never accepts them for less ...
+    let verdict = |limit: usize| {
+        let mut b = NetlistBuilder::with_limits("top", with(|l| l.max_flat_bytes = limit));
+        let _ = b.wires("w", 100);
+        b.finish().is_ok()
+    };
+    assert!(!verdict(100 * 312 - 1));
+    // ... and its own figure (what flatten() really allocates: the name
+    // tables are sized in powers of two) is a sharp threshold not far above
+    let (mut lo, mut hi) = (100 * 312 - 1, 1 << 20);
+    assert!(verdict(hi));
+    while hi - lo > 1 {
+        let mid = lo + (hi - lo) / 2;
+        if verdict(mid) {
+            hi = mid;
+        } else {
+            lo = mid;
+        }
+    }
+    assert!((100 * 312..3 * 100 * 312).contains(&hi), "{hi}");
 }
 
 #[test]
@@ -533,14 +551,15 @@ fn clash_towers(limits: Limits, pairs: usize) -> NetlistBuilder {
 }
 
 #[test]
-fn medium_colliding_flat_names_are_caught_by_flatten_itself() {
-    // The one thing the flat ledger does not model: `flatten()` charges a
-    // little more when two flattened names collide.  With the flat limit
-    // raised to the format's own ceiling a design can sit just under the
-    // ledger and just over the format: finish() must then say so, with a
-    // typed error, rather than return a netlist that cannot be flattened.
+fn medium_colliding_flat_names_are_charged_by_the_ledger() {
+    // Round 3 of the review: `flatten()` charges more when two flattened
+    // names collide (one more name-set entry and one more copy of the
+    // name), and the ledger used not to model that, so a design could sit
+    // under the ledger and over the format.  The ledger now charges the
+    // collision for every prefixed name.  With the flat limit at its hard
+    // ceiling (the format's own limit), the most colliding pairs the
+    // ledger accepts must still flatten.
     let raised = with(|l| l.max_flat_bytes = MAX_FLAT_BYTES as usize);
-    // find the most pairs the ledger accepts
     let mut probe = clash_towers(raised, 0);
     let a = probe.input("b", 1);
     let mut pairs = 0;
@@ -553,36 +572,29 @@ fn medium_colliding_flat_names_are_caught_by_flatten_itself() {
         probe.error(),
         Some(BuildError::TooManyFlatBytes { .. })
     ));
-    assert!(pairs > 10, "{pairs}");
-    // the running figure is a lower bound, so the exact check at finish may
-    // refuse the last pair or two; step back until the ledger accepts
+    assert!(pairs > 5, "{pairs}");
+    // the running figure is a lower bound, so the exact check at finish
+    // may refuse the last pair or two; step back until the ledger accepts
     let mut verdict = clash_towers(raised, pairs).finish();
     while matches!(verdict, Err(BuildError::TooManyFlatBytes { .. })) {
         pairs -= 1;
         verdict = clash_towers(raised, pairs).finish();
     }
-    match verdict {
-        Err(BuildError::Unflattenable(msg)) => {
-            assert!(msg.contains("exceed"), "{msg}");
-            let shown = BuildError::Unflattenable(msg).to_string();
-            assert!(
-                shown.starts_with("netlist cannot be flattened: "),
-                "{shown}"
-            );
-        }
-        other => panic!("expected Unflattenable, got {:?}", other.map(|_| ())),
-    }
-    // With the DEFAULT limit the same design, at the most pairs the ledger
-    // accepts, flattens: the default leaves the format 28 MiB of slack for
-    // exactly this.
-    let mut verdict = clash_towers(Limits::DEFAULT, pairs).finish();
-    while matches!(verdict, Err(BuildError::TooManyFlatBytes { .. })) {
-        pairs -= 1;
-        verdict = clash_towers(Limits::DEFAULT, pairs).finish();
-    }
-    let nl = verdict.expect("accepted by the ledger and by flatten()");
-    assert!(replay(&nl).clashes > 0);
+    let nl = verdict.expect("accepted by the ledger, so flatten() accepts it");
+    let r = replay(&nl);
+    assert!(r.clashes > 0, "the design does collide");
+    assert!(r.peak <= MAX_FLAT_BYTES, "{} charged by the format", r.peak);
     assert!(nl.flatten().is_ok());
+    // one pair more is refused by the ledger, with the typed error
+    assert_eq!(
+        clash_towers(raised, pairs + 1).finish().unwrap_err(),
+        BuildError::TooManyFlatBytes {
+            limit: MAX_FLAT_BYTES as usize
+        }
+    );
+    // (`Unflattenable` remains as the safety net behind the ledger)
+    let shown = BuildError::Unflattenable("x\ny".to_string()).to_string();
+    assert_eq!(shown, "netlist cannot be flattened: x\\ny");
 }
 
 // ------------------------------------------------------------------- LOW 1
@@ -850,6 +862,324 @@ fn info_a_panic_two_levels_down_poisons_every_level() {
     assert_eq!(b.finish().unwrap_err(), BuildError::Poisoned);
 }
 
+// ------------------------------------------------- review round 3, MEDIUM
+//
+// (a) the storage model counts allocations, not payload
+
+#[test]
+fn round3_allocator_arithmetic() {
+    use hnl_builder::builder::cost::{chunk, grown, table};
+    // a heap block: 8 bytes of header, rounded to 16, at least 32
+    assert_eq!(
+        [0, 1, 24, 25, 40, 41, 100, 4096].map(chunk),
+        [0, 32, 32, 48, 48, 64, 112, 4112]
+    );
+    assert_eq!(chunk(usize::MAX), u64::MAX / 16 * 16);
+    // a hash table: 4, 8, 16, 32 buckets ... of slot + 1 bytes, plus 16
+    let buckets = |entries| (table(entries, 72) - 8 - 16) / 73;
+    assert_eq!(table(0, 72), 0);
+    assert_eq!(
+        [1, 3, 4, 7, 8, 14, 15, 28, 29].map(buckets),
+        [4, 4, 8, 8, 16, 16, 32, 32, 64]
+    );
+    assert_eq!(table(1, 72), 320, "one connection is a 320-byte table");
+    // a growing table at its worst: 3 buckets per 7/8 of an entry
+    assert_eq!(grown(24), 86);
+    // absurd sizes saturate instead of overflowing
+    assert_eq!(table(usize::MAX, usize::MAX), u64::MAX / 16 * 16);
+    assert_eq!(table(usize::MAX / 2, 72), u64::MAX / 16 * 16);
+    assert_eq!(grown(usize::MAX), u64::MAX.div_ceil(7));
+}
+
+#[test]
+fn round3_a_one_port_instance_is_charged_what_it_allocates() {
+    // The reviewer's filler: 199 650 instances of `e1 { input a }` used 1.11
+    // times their charge.  In the finished netlist one such instance is the
+    // 144-byte record, a 320-byte connection table for its single entry,
+    // and five heap blocks of the 32-byte minimum (name, type, pin name,
+    // net name, bit list): 624 bytes.
+    let mut b = NetlistBuilder::new("top");
+    b.define_module("e1", |m| {
+        m.input("a", 1);
+    });
+    let a = b.input("a", 1);
+    let before = b.usage();
+    let _ = b.instance("u", "e1", &[("a", &a)]);
+    let after = b.usage();
+    assert_eq!(
+        after.netlist_bytes - before.netlist_bytes,
+        144 + 320 + 5 * 32
+    );
+    // ... and the ledger charges more than the netlist: what the builder
+    // itself holds until the module is emitted
+    assert!(after.stored_bytes - before.stored_bytes > 624 + 200);
+    // a one-pin cell (the other shape the reviewer measured) is the same
+    let before = b.usage();
+    b.cell_into("CONST_0", &[], a[0]);
+    let after = b.usage();
+    assert_eq!(
+        after.netlist_bytes - before.netlist_bytes,
+        144 + 320 + 5 * 32
+    );
+    // an instance with no ports at all has no table and no connections
+    b.define_module("e0", |_| {});
+    let before = b.usage();
+    let _ = b.instance("v", "e0", &[]);
+    assert_eq!(b.usage().netlist_bytes - before.netlist_bytes, 144 + 2 * 32);
+}
+
+#[test]
+fn round3_every_new_name_hint_is_charged() {
+    // Each distinct hint adds an entry to the builder's name-counter map: a
+    // caller who uses a new hint for every wire pays for every entry.  (The
+    // entries are builder-side memory: they count in the `build` figure,
+    // which shows in the total wherever it exceeds the `check` figure, as it
+    // does for cells whose names clash, below.)
+    let cost_of = |distinct: bool| {
+        let mut b = NetlistBuilder::new("top");
+        let s0 = b.usage().stored_bytes;
+        for i in 0..100 {
+            let hint = if distinct {
+                format!("h{i:03}")
+            } else {
+                "h000".to_string()
+            };
+            let _ = b.wire(&hint);
+        }
+        assert!(b.is_ok());
+        b.usage().stored_bytes - s0
+    };
+    assert!(cost_of(true) >= cost_of(false));
+    // ... and is refused when it does not fit, leaving the builder inert
+    let mut b = NetlistBuilder::with_limits("top", with(|l| l.max_stored_bytes = 2000));
+    let mut made = 0;
+    while b.is_ok() && made < 100 {
+        let _ = b.wire(&format!("h{made}"));
+        made += usize::from(b.is_ok());
+    }
+    assert_eq!(b.error(), Some(&BuildError::TooMuchStorage { limit: 2000 }));
+    assert!(made < 10, "{made}");
+    // the same for clashing cell names: the clash counter is charged
+    let mut b = NetlistBuilder::new("top");
+    b.define_module("e0", |_| {});
+    let _ = b.instance("u", "e0", &[]);
+    let s0 = b.usage().stored_bytes;
+    let _ = b.instance("v", "e0", &[]);
+    let fresh = b.usage().stored_bytes - s0;
+    let s0 = b.usage().stored_bytes;
+    let _ = b.instance("u", "e0", &[]); // clashes: becomes `u_1`
+    let clash = b.usage().stored_bytes - s0;
+    assert_eq!(clash - fresh, 114 + 32, "a map entry and its key");
+    let mut b = NetlistBuilder::with_limits("top", with(|l| l.max_stored_bytes = 3200));
+    b.define_module("e0", |_| {});
+    let _ = b.instance("u", "e0", &[]);
+    let mut made = 0;
+    while b.is_ok() && made < 100 {
+        let _ = b.instance("u", "e0", &[]);
+        made += usize::from(b.is_ok());
+    }
+    assert_eq!(b.error(), Some(&BuildError::TooMuchStorage { limit: 3200 }));
+    let a = b.input("late", 1);
+    assert!(a.is_empty(), "inert after the refusal");
+}
+
+#[test]
+fn round3_the_three_figures_of_the_storage_ledger() {
+    // stored = netlist + max(build, check): wires are cheap in the netlist
+    // and dear in validate(); instances with wide ports are the opposite.
+    let mut b = NetlistBuilder::new("top");
+    let s0 = b.usage();
+    let _ = b.wires("w", 100);
+    let s1 = b.usage();
+    assert_eq!(s1.netlist_bytes - s0.netlist_bytes, 100 * (32 + 32));
+    // what validate() holds for a wire dominates: 256 bytes each
+    assert!(s1.stored_bytes - s0.stored_bytes >= 100 * (64 + 152));
+    assert!(s1.stored_bytes >= s1.netlist_bytes);
+}
+
+#[test]
+fn round3_every_charge_site_refuses_at_its_own_byte() {
+    // Sweep the storage limit one byte at a time across a small design, so
+    // that each charge in turn is the one that does not fit: the counter
+    // entry of a clashing instance name, the instance itself, the counter
+    // entry of a new wire hint, the wire.  Whatever the limit, the builder
+    // either finishes or reports `TooMuchStorage`, and never charges more
+    // than its limit.
+    let build = |limit: usize| {
+        let mut b = NetlistBuilder::with_limits("top", with(|l| l.max_stored_bytes = limit));
+        b.define_module("e0", |_| {});
+        for i in 0..5 {
+            for _ in 0..2 {
+                let _ = b.instance(&format!("u{i}"), "e0", &[]);
+            }
+        }
+        for i in 0..5 {
+            let _ = b.wire(&format!("h{i}"));
+        }
+        b
+    };
+    let empty = {
+        let mut b = NetlistBuilder::new("top");
+        b.define_module("e0", |_| {});
+        b.usage().stored_bytes as usize
+    };
+    let full = build(usize::MAX).usage().stored_bytes as usize;
+    assert!(full > empty + 5 * 2 * 300);
+    let mut refused_at = std::collections::BTreeSet::new();
+    for limit in empty..full {
+        let b = build(limit);
+        assert_eq!(
+            b.error(),
+            Some(&BuildError::TooMuchStorage { limit }),
+            "limit {limit}"
+        );
+        assert!(b.usage().stored_bytes <= limit as u64);
+        refused_at.insert(b.usage().stored_bytes);
+    }
+    // 10 instances, 5 clash counters, 5 wires and their 5 hint counters:
+    // every one of them was, for some limit, the charge that was refused
+    assert!(refused_at.len() >= 20, "{}", refused_at.len());
+    assert!(build(full).is_ok());
+}
+
+#[test]
+fn round3_a_reduction_stops_when_the_builder_fails_midway() {
+    for xor in [false, true] {
+        let mut b = NetlistBuilder::with_limits("top", with(|l| l.max_cells = 3));
+        let a = b.input("a", 64);
+        // (what comes back is some signal; the builder is failed, so it
+        // can never reach a netlist)
+        let _ = if xor { b.xor_n(&a) } else { b.and_n(&a) };
+        assert_eq!(b.error(), Some(&BuildError::TooManyCells { limit: 3 }));
+        assert!(b.usage().flat_cells <= 3);
+    }
+}
+
+// (b) the flat ledger is conservative for colliding names too
+
+#[test]
+fn round3_colliding_net_names_under_a_tower_are_not_under_charged() {
+    // The reviewer's flat load at small scale: two leaves of undriven wires
+    // whose flattened names collide pairwise (`y_u` + `w_N` against `y` +
+    // `u_w_N`), under a tower of wrappers with long instance names.  The
+    // format charges each collision one more name-set entry and one more
+    // copy of the name; the ledger used to be 21% under.
+    let build = |limits: Limits| {
+        let mut b = NetlistBuilder::with_limits("top", limits);
+        let h = "w".repeat(100);
+        for (name, hint) in [("c1", h.clone()), ("c2", format!("u_{h}"))] {
+            b.define_module(name, |m| {
+                let a = m.input_bit("a");
+                for _ in 0..20 {
+                    let _ = m.wire(&hint);
+                }
+                m.output_sig("y", a);
+            });
+        }
+        let y = "y".repeat(100);
+        b.define_module("w0", |m| {
+            let a = m.input("a", 1);
+            let _ = m.instance(&y, "c2", &[("a", &a)]);
+            let _ = m.instance(&format!("{y}_u"), "c1", &[("a", &a)]);
+        });
+        let z = "z".repeat(120);
+        for d in 1..6 {
+            let prev = format!("w{}", d - 1);
+            b.define_module(&format!("w{d}"), |m| {
+                let a = m.input("a", 1);
+                let _ = m.instance(&z, &prev, &[("a", &a)]);
+            });
+        }
+        let a = b.input("a", 1);
+        for i in 0..4 {
+            let _ = b.instance(&format!("{}{i}", "p".repeat(110)), "w5", &[("a", &a)]);
+        }
+        b
+    };
+    let nl = build(Limits::DEFAULT).finish().expect("small");
+    let r = replay(&nl);
+    assert_eq!(r.clashes, 4 * 20, "every net of one leaf collides");
+    let ledger = ledger_bytes(&build);
+    assert!(
+        ledger >= r.peak,
+        "ledger {ledger} under-states the format's {}",
+        r.peak
+    );
+}
+
+// (e) INFO
+
+#[test]
+fn round3_names_in_errors_show_only_printable_ascii() {
+    // `{:?}` leaves "printable" but invisible characters alone: U+3164
+    // HANGUL FILLER, U+115F HANGUL CHOSEONG FILLER, U+2800 BRAILLE BLANK.
+    // Two different names could look identical in a log.
+    let sneaky = "a\u{3164}\u{115f}\u{2800}\"b\\c\n";
+    let n = || sneaky.to_string();
+    for e in [
+        BuildError::InvalidName(n()),
+        BuildError::DuplicateName(n()),
+        BuildError::UnknownPort(n()),
+        BuildError::UnknownModule(n()),
+        BuildError::UnknownCellKind(n()),
+        BuildError::ModuleExists(n()),
+        BuildError::ReservedName(n()),
+        BuildError::Unconnected {
+            instance: n(),
+            port: n(),
+        },
+        BuildError::NoSuchInput {
+            instance: n(),
+            port: n(),
+        },
+    ] {
+        let shown = e.to_string();
+        assert!(is_clean(&shown), "{shown:?}");
+        assert!(shown.contains("\\u{3164}\\u{115f}\\u{2800}"), "{shown}");
+    }
+    // a name is quoted, and a quote or backslash inside it is escaped
+    assert_eq!(
+        BuildError::InvalidName("a\"b\\c".to_string()).to_string(),
+        "invalid name \"a\\\"b\\\\c\""
+    );
+    // reached through the public API
+    let mut b = NetlistBuilder::new("top");
+    b.input("x\u{3164}", 1);
+    assert_eq!(
+        b.error().unwrap().to_string(),
+        "invalid name \"x\\u{3164}\""
+    );
+}
+
+#[test]
+fn round3_a_failed_builder_copies_nothing_from_its_caller() {
+    // An unknown kind is refused before anything is derived from it (it
+    // used to be lower-cased first: a megabyte kind was copied) ...
+    let huge = "K".repeat(1 << 20);
+    let mut b = NetlistBuilder::new("top");
+    let before = b.usage();
+    let s = b.cell(&huge, &[]);
+    assert_eq!(s, b.placeholder());
+    assert!(matches!(b.error(), Some(BuildError::UnknownCellKind(k)) if k.len() == 64));
+    assert_eq!(b.usage(), before, "no wire was made for it");
+    // ... and once failed, cells and reductions return the placeholder
+    // without looking at their inputs
+    let xs = vec![b.placeholder(); 10_000];
+    assert_eq!(b.cell("AND2", &xs), b.placeholder());
+    assert_eq!(b.and_n(&xs), b.placeholder());
+    assert_eq!(b.or_n(&xs), b.placeholder());
+    assert_eq!(b.xor_n(&xs), b.placeholder());
+    assert_eq!(b.usage(), before);
+    // (on a healthy builder they still work)
+    let mut ok = NetlistBuilder::new("top");
+    let a = ok.input("a", 5);
+    let y = ok.xor_n(&a);
+    let z = ok.and_n(&a);
+    ok.output_sig("y", y);
+    ok.output_sig("z", z);
+    assert!(ok.finish().is_ok());
+}
+
 // --------------------------------------------- storage ledger: fine print
 
 #[test]
@@ -880,12 +1210,12 @@ fn renaming_a_wire_to_a_long_output_name_is_charged_at_finish() {
     assert_eq!(
         b.finish().unwrap_err(),
         BuildError::TooMuchStorage { limit: stored },
-        "51 cell pins and one instance pin grew by 96 bytes each"
+        "51 cell pins and one instance pin grew by 80 bytes each"
     );
-    // 52 pins x (r16(100) - r16(5)) more is enough
-    let room = with(|l| l.max_stored_bytes = stored + 52 * 96);
+    // 52 pins x (chunk(100) - chunk(5)) more is enough
+    let room = with(|l| l.max_stored_bytes = stored + 52 * 80);
     assert!(build(room, &long).finish().is_ok());
-    let tight = with(|l| l.max_stored_bytes = stored + 52 * 96 - 1);
+    let tight = with(|l| l.max_stored_bytes = stored + 52 * 80 - 1);
     assert!(build(tight, &long).finish().is_err());
     // a short output name grows nothing
     let stored = build(Limits::DEFAULT, "y").usage().stored_bytes as usize;
@@ -1308,60 +1638,47 @@ fn replay_matches_the_builders_ledgers_on_random_designs() {
         assert!(usage.flat_bits as u64 >= r.bits, "seed {seed}: bits");
         assert!(usage.flat_work >= r.work, "seed {seed}: work");
         assert_eq!(usage.flat_depth, r.depth, "seed {seed}: depth");
-        // ... and the running byte figure is a lower bound
-        assert!(usage.flat_bytes <= r.peak, "seed {seed}: bytes lower bound");
-        // 3. the exact byte figure of finish().  (Every module must also
-        //    fit the flat limit on its own, so the comparison is made on
-        //    designs whose modules are all instantiated; an unused module
-        //    bigger than the top would be what the search finds.)
+        // 3. the byte figure of finish() never under-states what the
+        //    format charges: flat, hierarchical, and with colliding names.
+        //    (Every module must also fit the flat limit on its own, so the
+        //    comparison is made on designs whose modules are all
+        //    instantiated; an unused module bigger than the top would be
+        //    what the search finds.)
         if r.reached.len() != nl.modules.len() {
             continue;
         }
         let exact = ledger_bytes(&|l| random_design(seed, l));
+        // the running byte figure was a lower bound of it
+        assert!(usage.flat_bytes <= exact, "seed {seed}: bytes lower bound");
+        assert!(
+            exact >= r.peak,
+            "seed {seed}: ledger {exact} under-states flatten {} ({} clashes)",
+            r.peak,
+            r.clashes
+        );
+        // ... and stays in proportion: it also covers what flatten() really
+        // allocates (tables in powers of two, a block per name), and every
+        // prefixed name is charged as if it collided
+        assert!(
+            exact <= 4 * r.peak + (64 << 10),
+            "seed {seed}: ledger {exact} far above flatten {}",
+            r.peak
+        );
         if r.user_instances == 0 {
-            // flat: equal, up to the bits one cell holds for a moment
             flat += 1;
-            assert!(
-                exact >= r.peak && exact - r.peak <= 24 * 5,
-                "seed {seed}: flat design, ledger {exact} vs flatten {}",
-                r.peak
-            );
         } else if r.clashes == 0 {
-            // never under: names under a prefix are rounded up by 15 bytes
-            // instead of to the next 16, and the deepest scope is assumed
-            // to be open at the very end
             hierarchical += 1;
-            assert!(
-                exact >= r.peak,
-                "seed {seed}: ledger {exact} under-states flatten {}",
-                r.peak
-            );
-            assert!(
-                exact <= r.peak + r.peak / 4,
-                "seed {seed}: ledger {exact} far above flatten {}",
-                r.peak
-            );
-            worst_slack = worst_slack.max((exact - r.peak) * 1000 / r.peak);
         } else {
-            // colliding names: the format charges more than the ledger
-            // models, by at most the collision charges
             with_clashes += 1;
-            assert!(
-                exact + r.clashes * (48 + 256 + 16 * 64) >= r.peak,
-                "seed {seed}: ledger {exact}, flatten {}, {} clashes",
-                r.peak,
-                r.clashes
-            );
         }
+        worst_slack = worst_slack.max((exact - r.peak) * 1000 / r.peak.max(1));
     }
-    // the ledger over-states a clash-free hierarchical design by a few
-    // percent at most (printed with --nocapture)
+    // (printed with --nocapture)
     println!(
-        "worst over-statement: {}.{}%",
+        "worst over-statement of the format's charge: {}.{}%",
         worst_slack / 10,
         worst_slack % 10
     );
-    assert!(worst_slack <= 150, "{worst_slack} per mille");
     assert!(accepted >= 100, "{accepted} designs accepted");
     assert!(
         flat >= 10 && hierarchical >= 50,

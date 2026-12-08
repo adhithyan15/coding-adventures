@@ -124,6 +124,7 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt;
+use std::mem::size_of;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
@@ -215,53 +216,336 @@ fn r16(n: usize) -> u64 {
 /// costs eight times a pin called `A`.  Charging bytes makes one budget
 /// cover all of them, including the names.
 ///
-/// ## Where the numbers come from
+/// ## The storage model counts allocations, not payload
 ///
-/// The per-record constants are the ones `gate-netlist-format` measured for
-/// its own flatten accounting (`NET_BYTES`, `CONN_BYTES`, `INST_BYTES`,
-/// `SET_SLOT_BYTES`, `BIT_BYTES`, `ENTRY_BYTES`): the finished [`Netlist`] is
-/// made of exactly those records (`Net`, `Instance`, one `HashMap` entry per
-/// connection), whether the builder emits them or `flatten()` copies them.
-/// The flat formulas in `FlatAcc` must stay in step with
-/// `gate-netlist-format/src/flatten.rs`; the storage formulas add what the
-/// builder itself keeps while building (its own net table, name sets and pin
-/// arena).  Names are rounded up to 16 bytes, as the allocator does.
+/// Review round 3 measured a netlist of 199 650 one-port instances at 1.11
+/// times what the previous model charged for it.  That model priced the
+/// *payload* (a name of 1 byte costs 16) and an average hash-map entry.
+/// Memory is not spent that way:
+///
+/// * **Every separate heap block has a floor.**  The allocator hands out
+///   blocks of at least 32 bytes, in steps of 16, with 8 bytes of header:
+///   [`cost::chunk`].  A one-byte name costs 32 bytes, not 16, and a finished
+///   instance is made of many such blocks (its name, its type, and per
+///   connection the pin name, the net name and the bit list).
+/// * **A hash table is sized in powers of two and never smaller than four
+///   buckets.**  The `connections` map of an instance with a single
+///   connection is a 320-byte block, not "one entry":
+///   [`cost::table`].
+/// * **A growing `Vec` or hash table holds up to twice what it uses**, and
+///   a hash table that is being regrown holds the old and the new table at
+///   once: [`cost::grown`].  The builder's own tables are charged at that worst
+///   point.  The vectors of the finished module are allocated at their
+///   exact size, so they have no such slack.
+///
+/// Record sizes are not typed in: they are `size_of` the real types, so the
+/// model follows the format if a field is added.
+///
+/// ## Three figures per stored thing
+///
+/// Memory is not all alive at once, so one thing is charged three figures
+/// (the private `Cost`):
+///
+/// ```text
+///   netlist  what it occupies in the finished `Netlist`, for good
+///   build    what the builder keeps for it until its module is emitted
+///   check    what `validate()` keeps for it while `finish()` checks it
+/// ```
+///
+/// and the ledger compares `netlist + max(build, check)` with the limit:
+/// the builder's tables are gone before `validate()` builds its own.
+/// Adding all three would refuse a 100 000-cell design for memory that is
+/// never alive together.
+///
+/// ## The flat model: the format's charge, and real memory
+///
+/// The flat constants ([`cost::NET`], [`cost::SET_SLOT`], [`cost::INST`],
+/// [`cost::CONN`], [`cost::BIT`], [`cost::ENTRY`]) are the ones
+/// `gate-netlist-format` charges in its own flatten accounting; the
+/// formulas in `FlatAcc` must stay in step with
+/// `gate-netlist-format/src/flatten.rs`.  The format's charge is itself a
+/// payload model, so the flat ledger keeps a second figure built from the
+/// allocator arithmetic above and compares the **larger** of the two with
+/// [`Limits::max_flat_bytes`] (see `FlatAcc`, "two estimates").
 pub mod cost {
-    /// A net record: `Net`, its name header, bookkeeping.
+    use gate_netlist_format::{Instance, Net, NetSlice, Port};
+    use std::mem::size_of;
+
+    // ------------------------------------------------------------------
+    // Flat ledger: the format's own constants (flatten.rs).
+    // ------------------------------------------------------------------
+
+    /// Flat: a net record (`NET_BYTES`).
     pub const NET: u64 = 128;
-    /// One entry of a name set (`HashSet<String>`): header, control byte,
-    /// load-factor slack.
+    /// Flat: one entry of a name set (`SET_SLOT_BYTES`).
     pub const SET_SLOT: u64 = 48;
-    /// One instance record: the struct, two map headers, the type name.
+    /// Flat: one cloned instance record (`INST_BYTES`).
     pub const INST: u64 = 192;
-    /// One connection of an instance: map bucket, key header, `NetSlice`.
+    /// Flat: one cloned connection (`CONN_BYTES`).
     pub const CONN: u64 = 176;
-    /// One bound bit held while flattening (`Rc<str>` handle + bit index),
-    /// and one net bit while validating.
+    /// Flat: one bound bit held while flattening (`BIT_BYTES`).
     pub const BIT: u64 = 24;
-    /// One scope entry while flattening (map slot, key header, `Vec` header).
+    /// Flat: one scope entry while flattening (`ENTRY_BYTES`).
     pub const ENTRY: u64 = 64;
-    /// One module: the `Module` record, its entry in the netlist map, the
-    /// shared port table and the flat summary (measured: 1.1 to 1.2 KiB
-    /// each for 4 094 empty modules).
+    /// Flat: the longest suffix `flatten()` appends to a colliding name
+    /// (`_` and a `u32` counter), rounded up to the allocator's granule.
+    pub const CLASH_SUFFIX: u64 = 16;
+
+    // ------------------------------------------------------------------
+    // Storage ledger: allocator arithmetic.
+    // ------------------------------------------------------------------
+
+    /// Bytes the allocator really uses for one heap block of `payload`
+    /// bytes: an 8-byte header, rounded up to 16, never less than 32.
+    /// Nothing is allocated for an empty payload.
+    ///
+    /// ```text
+    ///   payload   0    1..=24   25..=40   41..=56   120    4 096
+    ///   chunk     0    32       48        64        128    4 112
+    /// ```
+    pub const fn chunk(payload: usize) -> u64 {
+        if payload == 0 {
+            return 0;
+        }
+        let n = (payload as u64).saturating_add(8 + 15) / 16 * 16;
+        if n < 32 {
+            32
+        } else {
+            n
+        }
+    }
+
+    /// Bytes of a hash table (`HashMap`/`HashSet`) holding `entries`
+    /// entries of `slot` bytes each, allocated at its final size: the
+    /// bucket count is the next power of two above `entries * 8 / 7` and
+    /// at least 4, each bucket has one control byte, and 16 more control
+    /// bytes trail the table.
+    ///
+    /// ```text
+    ///   entries   1..=3   4..=7   8..=14   15..=28
+    ///   buckets   4       8       16       32
+    /// ```
+    pub const fn table(entries: usize, slot: usize) -> u64 {
+        if entries == 0 {
+            return 0;
+        }
+        let buckets = if entries < 4 {
+            4
+        } else if entries < 8 {
+            8
+        } else {
+            match entries
+                .saturating_mul(8)
+                .div_ceil(7)
+                .checked_next_power_of_two()
+            {
+                Some(n) => n,
+                None => usize::MAX,
+            }
+        };
+        chunk(
+            buckets
+                .saturating_mul(slot.saturating_add(1))
+                .saturating_add(16),
+        )
+    }
+
+    /// Bytes per entry of a hash table that grows one entry at a time, at
+    /// its worst moment: just after it doubled it is 7/16 full, and while
+    /// it doubles the old table (half the size) is still there.  That is
+    /// `3 * (slot + 1)` bytes of buckets for `7/8` of an entry.
+    pub const fn grown(slot: usize) -> u64 {
+        (slot as u64)
+            .saturating_add(1)
+            .saturating_mul(24)
+            .div_ceil(7)
+    }
+
+    /// One `Net` of the finished module (its name is a separate block).
+    pub const NET_REC: u64 = size_of::<Net>() as u64;
+    /// One `Port` record (its name is a separate block).
+    pub const PORT_REC: u64 = size_of::<Port>() as u64;
+    /// One `Instance` of the finished module: two `String` headers and two
+    /// map headers.  Its name, type and connection table are separate
+    /// blocks.
+    pub const INST_REC: u64 = size_of::<Instance>() as u64;
+    /// One bucket of an instance's `connections` map: the key `String` and
+    /// the `NetSlice` (two more headers).
+    pub const CONN_SLOT: usize = size_of::<(String, NetSlice)>();
+
+    /// One module: the `Module` record, its entries in the builder's
+    /// module tables and in the netlist's module map (at its worst
+    /// fill), the shared port table and flat summary, and the child
+    /// builder itself while the module is open.  Measured: 4 094 empty
+    /// modules use 0.3 to 0.6 KiB each.
     pub const MODULE: u64 = 1280;
-    /// One port, on top of its net: the `Port` record in the module and in
-    /// the shared port table, and the name index entry.
-    pub const PORT: u64 = 160;
-    /// What a net costs besides its record in the finished netlist: the
-    /// builder's own net record while building, then the tables
-    /// `validate()` holds for it (measured: 249 000 one-bit wires peak at
-    /// about 300 bytes each, during `validate()`).
-    pub const BUILD_NET: u64 = 88;
-    /// What the builder itself keeps per cell or instance while building:
-    /// its own record and the cell-name set entry.
-    pub const BUILD_ITEM: u64 = 112;
-    /// What the builder keeps per stored pin bit (its 8-byte pin record),
-    /// plus the 4-byte bit index in the emitted `NetSlice`.
-    pub const PIN_BIT: u64 = 12;
+    /// What `validate()` keeps per net while it checks a module, on top of
+    /// its bits and of what grows with the name (see [`check_net`]).
+    pub const CHECK_NET: u64 = 152;
+    /// What `validate()` keeps per cell or instance record.
+    pub const CHECK_RECORD: u64 = 24;
+
+    /// What `validate()` keeps for one net of `width` bits whose name has
+    /// `name` bytes.  Measured on one-bit wires at the table sizes where
+    /// the cost per net is highest (just past a power of two): 241 bytes
+    /// with 3-byte names, 292 with 52, 444 with 122.  The slope is about
+    /// two bytes per name byte, so the model charges a block holding the
+    /// name twice plus 70 bytes of text.
+    ///
+    /// ```text
+    ///   name bytes    3     52     122
+    ///   measured      241   292    444
+    ///   charged       256   352    496
+    /// ```
+    pub const fn check_net(name: usize, width: u64) -> u64 {
+        CHECK_NET
+            .saturating_add(chunk(name.saturating_mul(2).saturating_add(70)))
+            .saturating_add(CHECK_BIT.saturating_mul(width))
+    }
+    /// What `validate()` keeps per net bit.
+    pub const CHECK_BIT: u64 = 24;
+    /// What `validate()` keeps per connected pin bit.
+    pub const CHECK_PIN: u64 = 12;
+    /// What the builder keeps per driven output bit until the module is
+    /// emitted: the drive pair (in a growing `Vec`), its entry in the
+    /// "already driven" set and in the two rename maps, and the buffer
+    /// list.
+    pub const DRIVE: u64 = 2 * 16 + grown(8) + 2 * grown(16) + 2 * 16;
     /// Room left for the decimal counter in a generated name (`usize::MAX`
     /// has 20 digits) plus its `_`.
     pub const COUNTER_DIGITS: usize = 21;
+}
+
+/// What one stored thing costs, in the three figures of the [`cost`] model.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct Cost {
+    /// Bytes in the finished netlist.
+    netlist: u64,
+    /// Bytes the builder holds until the module is emitted.
+    build: u64,
+    /// Bytes `validate()` holds while checking.
+    check: u64,
+}
+
+impl Cost {
+    fn new(netlist: u64, build: u64, check: u64) -> Self {
+        Cost {
+            netlist,
+            build,
+            check,
+        }
+    }
+
+    fn plus(self, o: Cost) -> Cost {
+        Cost {
+            netlist: self.netlist.saturating_add(o.netlist),
+            build: self.build.saturating_add(o.build),
+            check: self.check.saturating_add(o.check),
+        }
+    }
+
+    fn times(self, n: u64) -> Cost {
+        Cost {
+            netlist: self.netlist.saturating_mul(n),
+            build: self.build.saturating_mul(n),
+            check: self.check.saturating_mul(n),
+        }
+    }
+
+    /// The figure compared with the limit: the netlist plus whichever of
+    /// the two transient tables is larger (they are never alive together).
+    fn peak(self) -> u64 {
+        self.netlist.saturating_add(self.build.max(self.check))
+    }
+}
+
+/// `{hint}_{n}` built at its exact length.  `format!` grows its buffer by
+/// doubling, so a name made with it can hold up to twice its length for as
+/// long as it lives; a stored name must cost what the model charges.
+fn joined(hint: &str, n: usize) -> String {
+    let digits = n.to_string();
+    let mut s = String::with_capacity(hint.len() + 1 + digits.len());
+    s.push_str(hint);
+    s.push('_');
+    s.push_str(&digits);
+    s
+}
+
+/// Room for the `_{k}` suffix a cell or instance name may get when the
+/// name is already taken; `k` counts cells, which the ledgers keep far
+/// below 10^7.
+const NAME_SUFFIX: usize = 8;
+
+/// What a wire costs: its `Net` and name in the module, the builder's own
+/// record (in a growing `Vec`; the name moves into the module, so it is
+/// counted once), and what `validate()` holds for it.
+fn wire_cost(name: usize, width: u64) -> Cost {
+    Cost::new(
+        cost::NET_REC + cost::chunk(name),
+        // (+ its slot in the port-position table and, for a wide wire, in
+        // the rename table that `into_module` builds)
+        2 * size_of::<NetInfo>() as u64 + 4 + cost::grown(size_of::<(u32, bool)>()),
+        cost::check_net(name, width),
+    )
+}
+
+/// What a port costs.  Its name is stored six times: in the module's port
+/// list, in the shared port table and that table's index, in the builder's
+/// net record and port-name set, and (outputs) in the output index.
+fn port_cost(name: usize, width: u64) -> Cost {
+    let c = cost::chunk(name);
+    Cost::new(
+        // module port, shared port table, its name index, its pin counter
+        2 * cost::PORT_REC + 3 * c + cost::grown(size_of::<(String, u32)>()) + 8,
+        // net record, port-name set, port order, output index
+        2 * size_of::<NetInfo>() as u64
+            + 3 * c
+            + cost::grown(size_of::<String>())
+            + 2 * 4
+            + cost::grown(size_of::<(String, u32)>()),
+        cost::check_net(name, width),
+    )
+}
+
+/// What a new name-counter entry costs (one per distinct hint or clashing
+/// base name): a slot of a growing map and the key.
+fn counter_cost(key: usize) -> Cost {
+    Cost::new(
+        0,
+        cost::grown(size_of::<(String, usize)>()) + cost::chunk(key),
+        0,
+    )
+}
+
+/// What a cell or instance record costs **without its connections**: the
+/// `Instance`, its name and type, and the connection table sized for
+/// `conns` entries; in the builder its own record (in a growing `Vec`) and
+/// a second copy of the name in the name set.
+fn record_cost(name: usize, type_name: usize, conns: usize) -> Cost {
+    let name = cost::chunk(name + NAME_SUFFIX);
+    Cost::new(
+        cost::INST_REC + name + cost::chunk(type_name) + cost::table(conns, cost::CONN_SLOT),
+        2 * size_of::<Item>() as u64 + cost::grown(size_of::<String>()) + name,
+        cost::CHECK_RECORD,
+    )
+}
+
+/// What one connection of `width` bits costs: three separate blocks in the
+/// netlist (pin name, net name, bit list), the builder's 8-byte pin record
+/// per bit (`doubled` when it sits in the growing pin arena of built-in
+/// cells; an instance's pins are allocated at their exact size and charged
+/// by the caller), and what `validate()` holds per pin bit.
+fn conn_cost(pin: usize, net: usize, width: u64, doubled: bool) -> Cost {
+    let bits = usize::try_from(width).unwrap_or(usize::MAX);
+    Cost::new(
+        cost::chunk(pin) + cost::chunk(net) + cost::chunk(bits.saturating_mul(4)),
+        if doubled {
+            width.saturating_mul(2 * size_of::<Pin>() as u64)
+        } else {
+            0
+        },
+        cost::CHECK_PIN.saturating_mul(width),
+    )
 }
 
 /// Resource limits.  Every limit is checked before the work it bounds.
@@ -271,7 +555,7 @@ pub struct Limits {
     pub max_width: usize,
     /// Largest number of cells in one module **after flattening** (an
     /// instance counts as itself plus everything its module flattens to,
-    /// exactly as `flatten()` counts).
+    /// as `flatten()` counts, or slightly more: see [`Usage::flat_cells`]).
     pub max_cells: usize,
     /// Largest number of net **bits** in one module **after flattening**:
     /// the widths of its own ports and wires (counting instance outputs and
@@ -288,8 +572,10 @@ pub struct Limits {
     /// module, port, net, cell, instance and pin, charged with the [`cost`]
     /// model.  One budget shared by all modules.
     pub max_stored_bytes: usize,
-    /// Bytes `flatten()` would charge for the top module (names, cloned
-    /// cells, bound bits), in the units of the format's `MAX_FLAT_BYTES`.
+    /// Bytes flattening the top module needs: the larger of what
+    /// `flatten()` would charge against the format's `MAX_FLAT_BYTES`
+    /// (assuming every prefixed name collides) and an estimate of what it
+    /// really allocates (names, cloned cells, bound bits, tables).
     pub max_flat_bytes: usize,
 }
 
@@ -307,24 +593,28 @@ impl Limits {
     /// | `max_modules` | 4,096 | the format's `MAX_MODULES`, counting the top |
     /// | `max_module_depth` | 32 | closure nesting; the instance hierarchy is separately capped at the format's `MAX_HIER_DEPTH` (64) |
     /// | `max_name_len` | 128 | half the format's `MAX_NAME_LEN` |
-    /// | `max_flat_bytes` | 100 MiB | the smallest round value at which a flat chain of 99 990 `NOT` cells flattens (it charges 98.6 MiB); the format's own ceiling is 128 MiB |
-    /// | `max_stored_bytes` | 112 MiB | the smallest round value that stores that chain (109.1 MiB charged; the 512 x 32 register file charges 104.2 MiB, a 150 000-port instance 104.7 MiB, 249 000 one-bit wires 72.2 MiB) |
+    /// | `max_flat_bytes` | 120 MiB | the smallest round value at which the 512 x 32 register file flattens (the ledger estimates 116.6 MiB, 113.7 MiB really allocated; a flat chain of 99 990 `NOT` cells is estimated at 111.1 MiB) |
+    /// | `max_stored_bytes` | 112 MiB | the smallest round value that stores that chain (109.2 MiB charged; the register file charges about 107 MiB, 249 000 one-bit wires 79.8 MiB) |
     ///
-    /// Measured (README, "Worst case at the limits"): the most expensive
-    /// design these defaults accept is a flat chain of 70 849 `MUX2` cells,
-    /// 202 MB and 0.75 s including the `flatten()` that `finish()` runs.
-    /// That leaves about 50 MB of the 256 MB envelope.
+    /// The two ledgers are spent by the same process, and a caller can fill
+    /// both: the storage ledger with modules nobody instantiates, the flat
+    /// ledger with a small design that flattens to a lot.  Measured (README,
+    /// "Worst case at the limits"): the worst such combination these defaults
+    /// accept, with both ledgers on their accept boundary, peaks at 209 MiB
+    /// and 0.66 s for the whole process; the most expensive single design is
+    /// a flat chain of 70 044 `MUX2` cells at 196 MiB.  The release tests
+    /// bind both at 230 MiB.
     ///
     /// The planned chips are far below both byte limits: 25 000 cells of
-    /// three to four pins charge about 35 MiB to each ledger.  The format's
-    /// flatten budget (128 MiB, about 90 000 four-pin cells) is what stops
-    /// "10x" from being reachable for flat designs; the builder cannot grant
-    /// more than `flatten()` will accept.
+    /// three to four pins charge about 35 MiB to each ledger.  Memory, not
+    /// the cell count, is what stops "10x" from being reachable for every
+    /// flat design: 100 000 two-pin cells fit, 100 000 four-pin cells do not.
     ///
     /// Both byte limits can be raised to their hard ceilings
-    /// ([`HARD_MAX_STORED_BYTES`], [`HARD_MAX_FLAT_BYTES`]).  The largest
-    /// design that then still flattens (90 687 `MUX2` cells) peaks at 255 MB:
-    /// the very edge of the envelope, which is why it is not the default.
+    /// ([`HARD_MAX_STORED_BYTES`], [`HARD_MAX_FLAT_BYTES`]).  The worst
+    /// combination that is then accepted peaks at 223 MiB; the ceilings are
+    /// set so that it stays inside 256 MB, which is why the storage ceiling
+    /// is only 8 MiB above the default.
     pub const DEFAULT: Limits = Limits {
         max_width: gate_netlist_format::MAX_WIDTH as usize,
         max_cells: gate_netlist_format::MAX_FLAT_CELLS as usize,
@@ -333,7 +623,7 @@ impl Limits {
         max_module_depth: 32,
         max_name_len: 128,
         max_stored_bytes: 112 * 1024 * 1024,
-        max_flat_bytes: 100 * 1024 * 1024,
+        max_flat_bytes: 120 * 1024 * 1024,
     };
 }
 
@@ -354,11 +644,13 @@ pub const HARD_MAX_CELLS: usize = MAX_FLAT_CELLS as usize;
 /// [`Limits::max_stored_bytes`] the storage ledger stops a netlist long
 /// before this.
 pub const HARD_MAX_TOTAL_BITS: usize = MAX_TOTAL_BITS as usize;
-/// Absolute ceiling on [`Limits::max_stored_bytes`]: 160 MiB.  A flat
-/// design that charges the whole of the format's `MAX_FLAT_BYTES` (128 MiB)
-/// when flattened stores about 1.1 times that, so more storage than this
-/// could only hold a netlist `flatten()` refuses.
-pub const HARD_MAX_STORED_BYTES: usize = 160 * 1024 * 1024;
+/// Absolute ceiling on [`Limits::max_stored_bytes`]: 120 MiB.  It was
+/// 160 MiB until review round 3 showed that the two byte ledgers add up in
+/// one process: with both limits at their ceilings, a full storage ledger
+/// beside a full flat ledger then peaked at 310 MiB.  With this ceiling the
+/// same combination peaks at 223 MiB, and the largest flat design that fits
+/// both ledgers (75 935 `MUX2` cells) at 211 MiB.
+pub const HARD_MAX_STORED_BYTES: usize = 120 * 1024 * 1024;
 /// Absolute ceiling on [`Limits::max_flat_bytes`]: the format's
 /// `MAX_FLAT_BYTES`.
 pub const HARD_MAX_FLAT_BYTES: usize = MAX_FLAT_BYTES as usize;
@@ -484,16 +776,39 @@ impl fmt::Display for Shown<'_> {
     }
 }
 
+/// Displays a name in double quotes with the same escaping as [`Shown`],
+/// plus `"` and `\\` themselves.  (`{:?}` is not enough: it leaves
+/// invisible but "printable" characters such as U+3164 HANGUL FILLER,
+/// U+115F and U+2800 BRAILLE BLANK as they are, so two different names
+/// could look the same in a log.)
+struct Quoted<'a>(&'a str);
+
+impl fmt::Display for Quoted<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        use fmt::Write;
+        f.write_char('"')?;
+        for c in self.0.chars() {
+            if c != '"' && c != '\\' && (c == ' ' || c.is_ascii_graphic()) {
+                f.write_char(c)?;
+            } else {
+                write!(f, "{}", c.escape_default())?;
+            }
+        }
+        f.write_char('"')
+    }
+}
+
 impl fmt::Display for BuildError {
-    /// Every string field is printed escaped (names with `{:?}`, labels and
-    /// messages through `Shown`), so an error
+    /// Every string field is printed escaped (names through `Quoted`,
+    /// labels and messages through `Shown`: only printable ASCII is ever
+    /// written as it is), so an error
     /// built from hostile text (a name, or the `what` label of
     /// [`NetlistBuilder::check_width`]) cannot smuggle a newline or a
     /// terminal escape sequence into a log (CWE-117/150).
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            BuildError::InvalidName(n) => write!(f, "invalid name {n:?}"),
-            BuildError::DuplicateName(n) => write!(f, "duplicate name {n:?}"),
+            BuildError::InvalidName(n) => write!(f, "invalid name {}", Quoted(n)),
+            BuildError::DuplicateName(n) => write!(f, "duplicate name {}", Quoted(n)),
             BuildError::ZeroWidth(w) => write!(f, "{}: width must be >= 1", Shown(w)),
             BuildError::WidthTooLarge { what, width, max } => {
                 write!(f, "{}: width {width} exceeds the limit {max}", Shown(what))
@@ -505,9 +820,9 @@ impl fmt::Display for BuildError {
             } => {
                 write!(f, "{}: expected width {expected}, got {got}", Shown(what))
             }
-            BuildError::UnknownPort(p) => write!(f, "no such port {p:?}"),
-            BuildError::UnknownModule(m) => write!(f, "no such module {m:?}"),
-            BuildError::UnknownCellKind(k) => write!(f, "unknown cell kind {k:?}"),
+            BuildError::UnknownPort(p) => write!(f, "no such port {}", Quoted(p)),
+            BuildError::UnknownModule(m) => write!(f, "no such module {}", Quoted(m)),
+            BuildError::UnknownCellKind(k) => write!(f, "unknown cell kind {}", Quoted(k)),
             BuildError::BadPinCount {
                 kind,
                 expected,
@@ -518,15 +833,21 @@ impl fmt::Display for BuildError {
             BuildError::Unconnected { instance, port } => {
                 write!(
                     f,
-                    "instance {}: input {port:?} unconnected",
-                    Shown(instance)
+                    "instance {}: input {} unconnected",
+                    Shown(instance),
+                    Quoted(port)
                 )
             }
             BuildError::NoSuchInput { instance, port } => {
-                write!(f, "instance {}: no input port {port:?}", Shown(instance))
+                write!(
+                    f,
+                    "instance {}: no input port {}",
+                    Shown(instance),
+                    Quoted(port)
+                )
             }
             BuildError::DrivenTwice(p) => write!(f, "output {} driven twice", Shown(p)),
-            BuildError::ModuleExists(m) => write!(f, "module {m:?} already defined"),
+            BuildError::ModuleExists(m) => write!(f, "module {} already defined", Quoted(m)),
             BuildError::TooManyCells { limit } => write!(f, "more than {limit} cells"),
             BuildError::TooManyNets { limit } => write!(f, "more than {limit} nets"),
             BuildError::TooManyModules { limit } => write!(f, "more than {limit} modules"),
@@ -534,7 +855,7 @@ impl fmt::Display for BuildError {
             BuildError::Overflow(w) => write!(f, "arithmetic overflow computing {w}"),
             BuildError::ForeignSignal => write!(f, "signal does not belong to this builder"),
             BuildError::BadParameter(p) => write!(f, "bad parameter: {}", Shown(p)),
-            BuildError::ReservedName(n) => write!(f, "name {n:?} is a built-in cell type"),
+            BuildError::ReservedName(n) => write!(f, "name {} is a built-in cell type", Quoted(n)),
             BuildError::TooManyTotalBits { limit } => {
                 write!(f, "more than {limit} net bits over all modules")
             }
@@ -614,7 +935,12 @@ struct ModInfo {
 /// quantities `gate-netlist-format` counts, computed from the module as it
 /// was emitted.
 ///
-/// Counts are exact.  Bytes depend on where the module is instantiated: every
+/// Counts are upper bounds, exact for most designs: `cells`, `bits` and
+/// `work` are what `flatten()` counts, except that an output driven by a
+/// signal that already has a name is charged the `BUF` and the steps of the
+/// general case when it is driven (the builder may later emit a rename
+/// instead), and that the top module's own ports count as flat bits.
+/// Bytes depend on where the module is instantiated: every
 /// name inside it is prefixed with the instance path (`u_alu_u_fa0_`), so a
 /// module's byte cost is a straight line in the prefix length `L`:
 ///
@@ -645,6 +971,15 @@ struct FlatSum {
     pb: u64,
     sa: u64,
     sb: u64,
+    /// Nets `flatten()` creates for one instance of this module (its own
+    /// wires and everything below).
+    nets: u64,
+    /// The same two lines in **real** bytes (see [`FlatAcc`], "two
+    /// estimates"): `rpa + rpb * L` and `rsa + rsb * L`.
+    rpa: u64,
+    rpb: u64,
+    rsa: u64,
+    rsb: u64,
     /// Per port (declaration order): how many flattened cell pins end up on
     /// the net bound to this port.  Each of them is re-emitted with the name
     /// of that net, which only the instantiating module knows.
@@ -661,7 +996,39 @@ impl FlatSum {
         self.sa
             .saturating_add(self.sb.saturating_mul(prefix as u64))
     }
+
+    fn real_persistent(&self, prefix: usize) -> u64 {
+        self.rpa
+            .saturating_add(self.rpb.saturating_mul(prefix as u64))
+    }
+
+    fn real_scope(&self, prefix: usize) -> u64 {
+        self.rsa
+            .saturating_add(self.rsb.saturating_mul(prefix as u64))
+    }
 }
+
+/// `chunk(x + L) <= chunk(x) + 15 + L`: the block of a name of `x` bytes
+/// that will be prefixed with `L` more, as a line in `L`.  `x` already
+/// includes room for the clash suffix `flatten()` may append.
+fn prefixed(x: usize) -> u64 {
+    cost::chunk(x + CLASH) + 15
+}
+
+/// The longest suffix `flatten()` appends to a colliding name: `_` and a
+/// `u32` counter.
+const CLASH: usize = 11;
+
+/// One entry of `flatten()`'s clash-counter map (a growing map keyed by the
+/// colliding name), on top of the key itself.
+const CLASH_ENTRY: u64 = cost::grown(size_of::<(String, u32)>());
+
+/// One entry of a `flatten()` scope (a growing map from a local name to
+/// its bound bits), on top of the key and the bit list.
+const SCOPE_ENTRY: u64 = cost::grown(size_of::<(String, Vec<u8>)>());
+
+/// One bound bit in a scope: an `Rc<str>` handle and a bit index.
+const BOUND_BIT: usize = 24;
 
 /// Where a pin's net lives, as far as flattening is concerned.
 #[derive(Clone, Copy)]
@@ -685,10 +1052,34 @@ enum NetRef {
 ///
 /// The formulas below are the ones in `gate-netlist-format/src/flatten.rs`
 /// (`fresh_net`, `step`, `flatten_module`); each method names the charge it
-/// mirrors.  One thing is **not** modelled: when two flattened names collide
-/// (`a_b` + `c` and `a` + `b_c`), the format renames one and charges a little
-/// more.  The builder cannot see that without building the flat name set, so
-/// `finish()` runs `flatten()` itself as the final word.
+/// mirrors.
+///
+/// ## Two estimates
+///
+/// Review round 3 found the mirror 21% under what really happens for one
+/// family of designs, and the format's charge itself under real memory.
+/// The ledger therefore computes two figures and uses the larger:
+///
+/// * **E, the format's charge, collisions included.**  When two flattened
+///   names collide (`a_b` + `c` against `a` + `b_c`), the format renames
+///   one, and charges one more name-set entry and one more copy of the
+///   name.  The builder cannot know which names will collide without
+///   building the flat name set, so it charges that extra for **every**
+///   name that gets a prefix (every net and every cell below the top), and
+///   [`cost::CLASH_SUFFIX`] more for every pin that might name a renamed
+///   net.  E is therefore never below what `flatten()` charges; for a
+///   hierarchical design it is up to about twice that.  A flat top module
+///   has no prefixed names, cannot collide, and is charged exactly.
+/// * **R, the real allocations** (`rtop`, `rpa`, ...): every `String`,
+///   `Vec` and hash table `flatten()` allocates, priced with
+///   [`cost::chunk`], [`cost::table`] and [`cost::grown`], including the
+///   result vectors at their final capacity, the name tables and the clash
+///   counters.  Measured against a counting allocator, R is between 1.02
+///   and 1.03 times the real peak of `flatten()` for flat designs.
+///
+/// `finish()` still runs `flatten()` itself as the final word; with E an
+/// upper bound, `Unflattenable` is a safety net and not an expected
+/// answer.
 #[derive(Default)]
 struct FlatAcc {
     sum: FlatSum,
@@ -704,6 +1095,23 @@ struct FlatAcc {
     top_scope: u64,
     /// The largest "resolved bits" a single cell holds for a moment.
     transient: u64,
+    // ---- the real estimate (see "two estimates" above) ----
+    /// Real bytes that stay allocated when this module is the top, without
+    /// the tables whose size depends on totals (`real_top_bytes` adds them).
+    rtop: u64,
+    /// The largest child frame, in real bytes, when this module is the top.
+    rtop_scope: u64,
+    /// Real scope of the deepest child frame, as a line in the prefix.
+    rchild_sa: u64,
+    rchild_sb: u64,
+    /// This module's own ports, wires, items (cells and instances) and
+    /// built-in cells; and the nets and cells its instances flatten to.
+    own_ports: u64,
+    own_nets: u64,
+    own_items: u64,
+    own_cells: u64,
+    child_nets: u64,
+    child_cells: u64,
 }
 
 impl FlatAcc {
@@ -724,6 +1132,15 @@ impl FlatAcc {
             cost::ENTRY + r16(name) + cost::BIT * w + cost::SET_SLOT + r16(name),
         );
         self.sum.port_pins.push(0);
+        // real: the bound-bit list and the scope entry with its key; as the
+        // top also the name in the used-names set and the `Rc<str>` name
+        let bits = cost::chunk(BOUND_BIT.saturating_mul(width as usize));
+        Self::add(&mut self.sum.rsa, SCOPE_ENTRY + cost::chunk(name) + bits);
+        Self::add(
+            &mut self.rtop,
+            2 * cost::chunk(name) + cost::chunk(name + 16) + bits,
+        );
+        Self::add(&mut self.own_ports, 1);
     }
 
     /// An internal net (`fresh_net`): a flat net of the same width, its name
@@ -732,25 +1149,60 @@ impl FlatAcc {
         let (w, n) = (u64::from(width), name as u64);
         Self::add(&mut self.sum.bits, w);
         Self::add(&mut self.frame_work, 1 + w);
-        Self::add(&mut self.sum.pa, cost::NET + cost::SET_SLOT + 2 * (n + 15));
-        Self::add(&mut self.sum.pb, 2);
+        // ... and, if the prefixed name collides with one already used,
+        // one more name-set entry and a third copy of the name: charged
+        // for EVERY net, because nearly every one can be made to collide.
+        Self::add(
+            &mut self.sum.pa,
+            cost::NET + 2 * cost::SET_SLOT + 3 * (n + 15),
+        );
+        Self::add(&mut self.sum.pb, 3);
         Self::add(&mut self.sum.sa, cost::ENTRY + n + 15 + cost::BIT * w);
         Self::add(&mut self.sum.sb, 1);
         Self::add(
             &mut self.top,
             cost::ENTRY + r16(name) + cost::BIT * w + cost::NET + cost::SET_SLOT + 2 * r16(name),
         );
+        // real, as a child: the name in the flat `Net` and in the used-names
+        // set, a clash-counter entry keyed by the name; in the scope an
+        // entry keyed by the LOCAL name, the `Rc<str>` flat name and the
+        // bound bits.  As the top: the name three times (net, set, scope
+        // key), the `Rc<str>` and the bits.  (`Net` records and the name
+        // tables themselves are sized from the totals in `real_top_bytes`.)
+        let bits = cost::chunk(BOUND_BIT.saturating_mul(width as usize));
+        Self::add(&mut self.sum.nets, 1);
+        Self::add(&mut self.own_nets, 1);
+        Self::add(
+            &mut self.sum.rpa,
+            2 * prefixed(name) + CLASH_ENTRY + prefixed(name),
+        );
+        Self::add(&mut self.sum.rpb, 3);
+        Self::add(
+            &mut self.sum.rsa,
+            SCOPE_ENTRY + cost::chunk(name) + prefixed(name + 16) + bits,
+        );
+        Self::add(&mut self.sum.rsb, 1);
+        Self::add(
+            &mut self.rtop,
+            3 * cost::chunk(name) + cost::chunk(name + 16) + bits,
+        );
     }
 
     /// A built-in cell with one-bit pins (`step`, the built-in branch): one
     /// cloned record, its flat name twice, and per pin a connection, the pin
     /// name, the flat net name and a one-entry bit list.
-    fn cell(&mut self, name: usize, pins: impl Iterator<Item = (usize, NetRef)>) {
+    fn cell(&mut self, name: usize, kind: usize, pins: impl Iterator<Item = (usize, NetRef)>) {
         let n = name as u64;
+        let (mut real_child, mut real_top, mut real_names) = (0u64, 0u64, 0u64);
         Self::add(&mut self.sum.cells, 1);
         Self::add(&mut self.sum.work, 1);
-        Self::add(&mut self.sum.pa, cost::INST + cost::SET_SLOT + 2 * (n + 15));
-        Self::add(&mut self.sum.pb, 2);
+        // (as for nets: the third name copy and second set entry are what
+        // a collision of the prefixed cell name costs)
+        Self::add(
+            &mut self.sum.pa,
+            cost::INST + 2 * cost::SET_SLOT + 3 * (n + 15),
+        );
+        Self::add(&mut self.sum.pb, 3);
         Self::add(
             &mut self.top,
             cost::SET_SLOT + r16(name) + cost::INST + r16(name),
@@ -759,22 +1211,47 @@ impl FlatAcc {
         for (pin, net) in pins {
             count += 1;
             let fixed = cost::CONN + r16(pin) + r16(4);
-            Self::add(&mut self.sum.pa, fixed);
+            // Under a prefix, the net this pin ends on may have been
+            // renamed with a clash suffix, wherever in the hierarchy it
+            // was created.
+            Self::add(&mut self.sum.pa, fixed + cost::CLASH_SUFFIX);
             Self::add(&mut self.top, fixed);
+            // real: the pin name and the one-entry bit list are blocks of
+            // their own, and so is the net name
+            let fixed = cost::chunk(pin) + cost::chunk(4);
+            real_child += fixed;
+            real_top += fixed;
             match net {
                 NetRef::Internal(len) => {
                     Self::add(&mut self.sum.pa, len as u64 + 15);
                     Self::add(&mut self.sum.pb, 1);
                     Self::add(&mut self.top, r16(len));
+                    real_child += prefixed(len);
+                    real_names += 1;
+                    real_top += cost::chunk(len);
                 }
                 NetRef::Port(i, len) => {
                     if let Some(c) = self.sum.port_pins.get_mut(i) {
                         *c = c.saturating_add(1);
                     }
                     Self::add(&mut self.top, r16(len));
+                    real_top += cost::chunk(len);
                 }
             }
         }
+        // real: the type name and the connection table of the copy; its
+        // flat name twice (the copy and the used-names set) and, under a
+        // prefix, a clash-counter entry keyed by it.  (The `Instance`
+        // records and the name table are sized from the totals.)
+        let record = cost::chunk(kind) + cost::table(count as usize, cost::CONN_SLOT);
+        Self::add(
+            &mut self.sum.rpa,
+            record + real_child + 2 * prefixed(name) + CLASH_ENTRY + prefixed(name),
+        );
+        Self::add(&mut self.sum.rpb, 3 + real_names);
+        Self::add(&mut self.rtop, record + real_top + 2 * cost::chunk(name));
+        Self::add(&mut self.own_items, 1);
+        Self::add(&mut self.own_cells, 1);
         // one step per connection and one per connection bit
         Self::add(&mut self.sum.work, 2 * count);
         self.transient = self.transient.max(cost::BIT * count);
@@ -804,6 +1281,21 @@ impl FlatAcc {
             cost::SET_SLOT + r16(name) + child.persistent(prefix),
         );
         self.top_scope = self.top_scope.max(child.scope(prefix));
+        // real: the same inheritance, in real bytes; as the top, also the
+        // instance's own name in the used-names set
+        Self::add(&mut self.sum.nets, child.nets);
+        Self::add(&mut self.child_nets, child.nets);
+        Self::add(&mut self.child_cells, child.cells);
+        Self::add(&mut self.own_items, 1);
+        Self::add(&mut self.sum.rpa, child.real_persistent(prefix));
+        Self::add(&mut self.sum.rpb, child.rpb);
+        self.rchild_sa = self.rchild_sa.max(child.real_scope(prefix));
+        self.rchild_sb = self.rchild_sb.max(child.rsb);
+        Self::add(
+            &mut self.rtop,
+            cost::chunk(name) + child.real_persistent(prefix),
+        );
+        self.rtop_scope = self.rtop_scope.max(child.real_scope(prefix));
         for (port, width, net) in conns {
             Self::add(&mut self.sum.work, 1 + u64::from(width));
             let pins = child.port_pins.get(port).copied().unwrap_or(0);
@@ -812,12 +1304,16 @@ impl FlatAcc {
                     Self::add(&mut self.sum.pa, pins.saturating_mul(len as u64 + 15));
                     Self::add(&mut self.sum.pb, pins);
                     Self::add(&mut self.top, pins.saturating_mul(r16(len)));
+                    Self::add(&mut self.sum.rpa, pins.saturating_mul(prefixed(len)));
+                    Self::add(&mut self.sum.rpb, pins);
+                    Self::add(&mut self.rtop, pins.saturating_mul(cost::chunk(len)));
                 }
                 NetRef::Port(i, len) => {
                     if let Some(c) = self.sum.port_pins.get_mut(i) {
                         *c = c.saturating_add(pins);
                     }
                     Self::add(&mut self.top, pins.saturating_mul(r16(len)));
+                    Self::add(&mut self.rtop, pins.saturating_mul(cost::chunk(len)));
                 }
             }
         }
@@ -830,8 +1326,91 @@ impl FlatAcc {
             .saturating_add(self.transient)
     }
 
+    /// Real bytes `flatten()` allocates at its peak when this module is the
+    /// top: the per-item blocks counted so far, plus the tables and record
+    /// vectors whose size is a step function of the **totals** (a hash
+    /// table holds a power of two of buckets, a pushed-to vector a power of
+    /// two of records).  `shared` is what the cell-type table costs, which
+    /// depends on every module of the netlist.
+    ///
+    /// ```text
+    ///   Vec<Net>        32 B  x capacity (doubles while fresh nets arrive)
+    ///   Vec<Instance>   144 B x next power of two of the flat cells
+    ///   used net names  one 25 B bucket per name, next power of two / (7/8)
+    ///   used cell names the same
+    ///   top scope       one 49 B bucket per top port and net
+    /// ```
+    ///
+    /// A table that grew is charged 1.5 times its final size: while it
+    /// doubles, the old half is still allocated.
+    fn real_top_bytes(&self, shared: u64) -> u64 {
+        let grew = |entries: u64, slot: usize, grows: bool| {
+            let t = cost::table(usize::try_from(entries).unwrap_or(usize::MAX), slot);
+            if grows {
+                t.saturating_add(t / 2)
+            } else {
+                t
+            }
+        };
+        let nets = self.own_nets.saturating_add(self.child_nets);
+        let net_cap = if self.child_nets == 0 {
+            self.own_nets
+        } else {
+            nets.saturating_mul(2)
+        };
+        let cells = self.own_cells.saturating_add(self.child_cells);
+        let cell_cap = match cells {
+            0 => 0,
+            n => n.checked_next_power_of_two().unwrap_or(u64::MAX).max(4),
+        };
+        let own_names = self.own_ports.saturating_add(self.own_nets);
+        self.rtop
+            .saturating_add(self.rtop_scope)
+            .saturating_add(self.real_transient())
+            .saturating_add(cost::NET_REC.saturating_mul(net_cap))
+            .saturating_add(cost::INST_REC.saturating_mul(cell_cap))
+            .saturating_add(grew(
+                own_names.saturating_add(self.child_nets),
+                size_of::<String>(),
+                self.child_nets > 0,
+            ))
+            .saturating_add(grew(
+                self.own_items.saturating_add(self.child_cells),
+                size_of::<String>(),
+                self.child_cells > 0,
+            ))
+            .saturating_add(grew(own_names, size_of::<(String, Vec<u8>)>(), true))
+            .saturating_add(shared)
+    }
+
+    /// What one cell holds for a moment while it is copied: its resolved
+    /// bits (a block per pin) and a small map of them.
+    fn real_transient(&self) -> u64 {
+        self.transient.saturating_mul(3).saturating_add(1024)
+    }
+
+    /// The figure compared with [`Limits::max_flat_bytes`]: the larger of
+    /// what the format will charge and what it will really allocate.
+    fn flat_bytes(&self, shared: u64) -> u64 {
+        self.top_bytes().max(self.real_top_bytes(shared))
+    }
+
     /// The summary instances of this module inherit.
     fn into_sum(mut self) -> FlatSum {
+        // real: the frame of this module holds its prefix string (built
+        // with `format!`, so up to twice its length) and the deepest frame
+        // below it
+        self.sum.rsa = self
+            .sum
+            .rsa
+            .saturating_add(self.rchild_sa)
+            .saturating_add(self.real_transient())
+            .saturating_add(32);
+        self.sum.rsb = self
+            .sum
+            .rsb
+            .saturating_add(self.rchild_sb)
+            .saturating_add(2);
         // the prefix string itself is charged once per instance (`step`)
         Self::add(&mut self.sum.pb, 1);
         self.sum.work = self.sum.work.saturating_add(self.frame_work);
@@ -857,8 +1436,25 @@ struct Defs {
     /// [`HARD_MAX_TOTAL_BITS`]).
     total_bits: usize,
     /// The storage ledger: estimated bytes of everything stored in every
-    /// module (capped at [`Limits::max_stored_bytes`]).
-    stored: u64,
+    /// module (its `peak()` is capped at [`Limits::max_stored_bytes`]).
+    stored: Cost,
+    /// Ports over every module: `flatten()` builds a pin table of all of
+    /// them, whichever module is the top.
+    total_ports: u64,
+}
+
+impl Defs {
+    /// Real bytes of the cell-type table `flatten()` builds first: per
+    /// port a pin record, an input index and a name-index bucket; per
+    /// module a bucket of the type map and three small headers.
+    fn pin_table_bytes(&self) -> u64 {
+        const PER_PORT: u64 = 96;
+        const PER_MODULE: u64 = 320;
+        PER_PORT
+            .saturating_mul(self.total_ports)
+            .saturating_add(PER_MODULE.saturating_mul(self.modules.len() as u64 + 1))
+            .saturating_add(4096)
+    }
 }
 
 /// Outputs of an [`NetlistBuilder::instance`] call, by port name.  It shares
@@ -884,19 +1480,28 @@ impl InstOut {
 /// built; `stored_bytes` and `total_bits` are for the whole netlist.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Usage {
-    /// Charged against [`Limits::max_stored_bytes`] (all modules).
+    /// Charged against [`Limits::max_stored_bytes`] (all modules): the
+    /// netlist plus the larger of what the builder and what `validate()`
+    /// hold on top of it.
     pub stored_bytes: u64,
+    /// The part of `stored_bytes` that is the finished netlist itself.
+    pub netlist_bytes: u64,
     /// Declared net bits over all modules.
     pub total_bits: usize,
-    /// Charged against [`Limits::max_cells`].
+    /// Charged against [`Limits::max_cells`].  An upper bound of what
+    /// `flatten()` will count (an output driven by a named signal is
+    /// charged a `BUF` even if a rename is emitted instead).
     pub flat_cells: usize,
-    /// Charged against [`Limits::max_nets`].
+    /// Charged against [`Limits::max_nets`]: flat net bits, the top
+    /// module's own ports included.
     pub flat_bits: usize,
-    /// Charged against the format's `MAX_FLAT_WORK`.
+    /// Charged against the format's `MAX_FLAT_WORK` (an upper bound, like
+    /// `flat_cells`).
     pub flat_work: u64,
     /// A lower bound of what will be charged against
-    /// [`Limits::max_flat_bytes`]: cells and instances only.  The exact
-    /// figure needs the final net names and is computed by `finish()`.
+    /// [`Limits::max_flat_bytes`]: cells and instances only, the larger of
+    /// the two estimates.  The final figure needs the net names and the
+    /// totals, and is computed by `finish()`.
     pub flat_bytes: u64,
     /// Hierarchy levels below and including this module.
     pub flat_depth: usize,
@@ -936,6 +1541,8 @@ pub struct NetlistBuilder {
     flat_work: u64,
     /// Lower bound of the flat bytes (cells and instances).
     flat_bytes: u64,
+    /// The same lower bound in real bytes (see [`FlatAcc`]).
+    flat_real: u64,
     /// Deepest hierarchy below this module, counting this module.
     flat_depth: usize,
     /// Port net ids in declaration order.
@@ -943,6 +1550,9 @@ pub struct NetlistBuilder {
     /// `(output port bit, source)` pairs recorded by `drive_output`.
     drives: Vec<(Pin, Pin)>,
     driven: HashSet<Pin>,
+    /// Bits charged as gather buffers so far: an upper bound of the `BUF`
+    /// cells `into_module` adds for them (so it can reserve exactly once).
+    gather_bits: usize,
     consts: [Option<Sig>; 2],
     defs: Defs,
 }
@@ -1021,16 +1631,18 @@ impl NetlistBuilder {
             flat_cells: 0,
             flat_work: 0,
             flat_bytes: 0,
+            flat_real: 0,
             flat_depth: 1,
             port_order: Vec::new(),
             drives: Vec::new(),
             driven: HashSet::new(),
+            gather_bits: 0,
             consts: [None, None],
             defs: Defs::default(),
         };
         // The top module is a module too: it is charged like any other.
         if b.check_module_name(name) {
-            b.charge_store(cost::MODULE + 3 * r16(name.len()));
+            b.charge_store(Cost::new(cost::MODULE + 4 * cost::chunk(name.len()), 0, 0));
         }
         b
     }
@@ -1048,12 +1660,13 @@ impl NetlistBuilder {
     /// How much of each budget has been used so far.
     pub fn usage(&self) -> Usage {
         Usage {
-            stored_bytes: self.defs.stored,
+            stored_bytes: self.defs.stored.peak(),
+            netlist_bytes: self.defs.stored.netlist,
             total_bits: self.defs.total_bits,
             flat_cells: self.flat_cells,
             flat_bits: self.bits,
             flat_work: self.flat_work,
-            flat_bytes: self.flat_bytes,
+            flat_bytes: self.flat_bytes.max(self.flat_real),
             flat_depth: self.flat_depth,
         }
     }
@@ -1162,38 +1775,41 @@ impl NetlistBuilder {
     }
 
     /// Charge the flat ledger of this module: `cells` more flattened cells,
-    /// `work` more elementary steps and `bytes` more (lower-bound) flat
-    /// bytes.  All three are checked before anything is recorded.
-    fn charge_flat(&mut self, cells: Option<usize>, work: u64, bytes: u64) -> bool {
+    /// `work` more elementary steps and a lower bound of the flat bytes in
+    /// both estimates (`bytes.0` as the format charges, `bytes.1` as really
+    /// allocated).  All are checked before anything is recorded.
+    fn charge_flat(&mut self, cells: Option<usize>, work: u64, bytes: (u64, u64)) -> bool {
         if !self.budget(cells) {
             return false;
         }
         let work = self.flat_work.saturating_add(work);
-        let bytes = self.flat_bytes.saturating_add(bytes);
+        let charged = self.flat_bytes.saturating_add(bytes.0);
+        let real = self.flat_real.saturating_add(bytes.1);
         if work > HARD_MAX_FLAT_WORK {
             self.fail(BuildError::TooMuchFlatWork {
                 limit: HARD_MAX_FLAT_WORK,
             });
-        } else if bytes > self.limits.max_flat_bytes as u64 {
+        } else if charged.max(real) > self.limits.max_flat_bytes as u64 {
             self.fail(BuildError::TooManyFlatBytes {
                 limit: self.limits.max_flat_bytes,
             });
         } else {
             self.flat_cells += cells.unwrap_or(0);
             self.flat_work = work;
-            self.flat_bytes = bytes;
+            self.flat_bytes = charged;
+            self.flat_real = real;
         }
         self.err.is_none()
     }
 
     /// Charge `bytes` to the netlist-wide storage ledger, **before** the
     /// thing they pay for is stored.
-    fn charge_store(&mut self, bytes: u64) -> bool {
+    fn charge_store(&mut self, cost: Cost) -> bool {
         if self.err.is_some() {
             return false;
         }
-        let total = self.defs.stored.saturating_add(bytes);
-        if total > self.limits.max_stored_bytes as u64 {
+        let total = self.defs.stored.plus(cost);
+        if total.peak() > self.limits.max_stored_bytes as u64 {
             self.fail(BuildError::TooMuchStorage {
                 limit: self.limits.max_stored_bytes,
             });
@@ -1301,12 +1917,25 @@ impl NetlistBuilder {
     }
 
     fn fresh_net_name(&mut self, hint: &str) -> String {
+        self.net_name(hint, false)
+    }
+
+    /// `prepaid`: the counter entry was charged by the call that made this
+    /// name necessary (a gather net is named when the module is emitted).
+    fn net_name(&mut self, hint: &str, prepaid: bool) -> String {
+        // A hint seen for the first time adds an entry to the counter map:
+        // it is charged first (a caller can use a new hint for every wire).
+        if !self.counters.contains_key(hint) {
+            if !prepaid && !self.charge_store(counter_cost(hint.len())) {
+                return String::new();
+            }
+            self.counters.insert(hint.to_string(), 0);
+        }
         loop {
-            let n = match self.counters.get_mut(hint) {
-                Some(n) => n,
-                None => self.counters.entry(hint.to_string()).or_insert(0),
+            let Some(n) = self.counters.get_mut(hint) else {
+                return String::new();
             };
-            let name = format!("{hint}_{n}");
+            let name = joined(hint, *n);
             *n += 1;
             if !self.port_names.contains(&name) {
                 return self.fit_name(name);
@@ -1315,15 +1944,29 @@ impl NetlistBuilder {
     }
 
     fn fresh_cell_name(&mut self, base: &str) -> String {
+        self.cell_name(base, false)
+    }
+
+    /// `prepaid`: as for [`net_name`](Self::net_name) (buffers are named
+    /// when the module is emitted, and were charged with a counter entry).
+    fn cell_name(&mut self, base: &str, prepaid: bool) -> String {
         if self.cell_names.insert(base.to_string()) {
             return self.fit_name(base.to_string());
         }
         // A per-base counter makes N clashing names cost O(N) in total, not
         // O(N^2): the search resumes where the last one stopped.
+        if !self.cell_counters.contains_key(base) {
+            if !prepaid && !self.charge_store(counter_cost(base.len())) {
+                return String::new();
+            }
+            self.cell_counters.insert(base.to_string(), 0);
+        }
         loop {
-            let k = self.cell_counters.entry(base.to_string()).or_insert(0);
+            let Some(k) = self.cell_counters.get_mut(base) else {
+                return String::new();
+            };
             *k += 1;
-            let name = format!("{base}_{k}");
+            let name = joined(base, *k);
             if self.cell_names.insert(name.clone()) {
                 return self.fit_name(name);
             }
@@ -1335,21 +1978,18 @@ impl NetlistBuilder {
     // ---------------------------------------------------------------
 
     /// Add a net of `width` bits; `None` when a limit is hit (error recorded).
-    ///
-    /// The storage charge is the net record in the finished netlist, what
-    /// the builder and `validate()` hold for it, four copies of the name
-    /// (measured with 120-byte names: 3.5 copies at the peak) and, per bit,
-    /// what `validate()` holds for it.
+    /// The storage charge is [`wire_cost`] or [`port_cost`].
     fn add_net(&mut self, name: String, width: usize, kind: Kind) -> Option<u32> {
-        let mut bytes = cost::NET
-            + cost::BUILD_NET
-            + 4 * r16(name.len())
-            + cost::BIT.saturating_mul(width as u64);
-        if kind != Kind::Wire {
-            bytes += cost::PORT + 3 * r16(name.len());
-        }
-        if !self.charge_bits(width) || !self.charge_store(bytes) {
+        let cost = if kind == Kind::Wire {
+            wire_cost(name.len(), width as u64)
+        } else {
+            port_cost(name.len(), width as u64)
+        };
+        if !self.charge_bits(width) || !self.charge_store(cost) {
             return None;
+        }
+        if kind != Kind::Wire {
+            self.defs.total_ports += 1;
         }
         self.nets.push(NetInfo {
             name,
@@ -1429,14 +2069,22 @@ impl NetlistBuilder {
 
     /// Storage and flat cost of `n` `BUF` cells that `finish()` may add
     /// (output buffers, gather buffers): each is a two-pin cell with a short
-    /// generated name.
-    fn charge_bufs(&mut self, n: usize) -> bool {
+    /// generated name (`u_buf_out_{n}`, `u_gather_{n}`: at most 32 bytes).
+    /// `net_names` is what the net names on their pins cost in total, which
+    /// the caller knows; `extra` is charged once per buffer on top.
+    fn charge_bufs(&mut self, n: usize, net_names: u64, extra: Cost) -> bool {
         let n64 = n as u64;
-        // u_gather_{n} / u_buf_out_{n}: at most 32 bytes; nets counted apart
-        let each = cost::INST + cost::BUILD_ITEM + 2 * 32 + 2 * (cost::CONN + 16 + 32 + 16);
+        let each = record_cost(32, 3, 2)
+            .plus(conn_cost(1, 0, 1, true).times(2))
+            // gathered buffers wait in a growing list before they are
+            // appended to the module
+            .plus(Cost::new(0, 2 * cost::INST_REC, 0))
+            // its name may clash with a caller's and need a counter entry
+            .plus(counter_cost(32))
+            .plus(extra);
         // flat: one step for the cell, two connections, two bits
-        self.charge_flat(Some(n), n64.saturating_mul(5), 0)
-            && self.charge_store(n64.saturating_mul(each))
+        self.charge_flat(Some(n), n64.saturating_mul(5), (0, 0))
+            && self.charge_store(each.times(n64).plus(Cost::new(net_names, 0, 0)))
     }
 
     /// Say that output port `name` is fed by `bus` (same width, LSB first).
@@ -1456,7 +2104,15 @@ impl NetlistBuilder {
         }
         // One BUF per bit is charged even though most bits end up renamed
         // instead: which ones is only known at `finish()`.
-        if !self.valid_bus(bus) || !self.charge_bufs(width) {
+        if !self.valid_bus(bus) {
+            return;
+        }
+        let dst_name = cost::chunk(self.nets[id].name.len());
+        let net_names = bus.iter().fold(0u64, |sum, s| {
+            sum.saturating_add(cost::chunk(self.net_name_len(s.net)))
+                .saturating_add(dst_name)
+        });
+        if !self.charge_bufs(width, net_names, Cost::new(0, cost::DRIVE, 0)) {
             return;
         }
         for (i, &src) in bus.iter().enumerate() {
@@ -1549,21 +2205,26 @@ impl NetlistBuilder {
             format!("u_{}", net.name)
         };
         let pins = ins.len() as u64 + 1;
-        // The name may still grow a `_{k}` clash suffix; `k` counts cells,
-        // which the storage ledger keeps far below 10^7.
-        let mut store = cost::INST
-            + cost::BUILD_ITEM
-            + 2 * r16(base.len() + 8)
-            + pins * (cost::CONN + 16 + r16(4) + cost::PIN_BIT);
-        for s in ins.iter().chain(std::iter::once(&out)) {
-            store += r16(self.net_name_len(s.net));
+        let mut store = record_cost(base.len(), kind.len(), ins.len() + 1);
+        let pin_names = sig.inputs.iter().chain(sig.outputs.iter());
+        for (pin, s) in pin_names.zip(ins.iter().chain(std::iter::once(&out))) {
+            store = store.plus(conn_cost(pin.len(), self.net_name_len(s.net), 1, true));
         }
         // flat lower bound: the top-level formula with the shortest names
         let flat = cost::SET_SLOT + cost::INST + 32 + pins * (cost::CONN + 48);
-        if !self.charge_flat(Some(1), 1 + 2 * pins, flat) || !self.charge_store(store) {
+        // ... and the same in real bytes: type, table, name twice, and
+        // three blocks per pin
+        let real = cost::chunk(kind.len())
+            + cost::table(ins.len() + 1, cost::CONN_SLOT)
+            + 2 * 32
+            + pins * 3 * 32;
+        if !self.charge_flat(Some(1), 1 + 2 * pins, (flat, real)) || !self.charge_store(store) {
             return;
         }
         let name = self.fresh_cell_name(&base);
+        if self.err.is_some() {
+            return;
+        }
         let start = self.cell_pins.len() as u32;
         self.cell_pins.extend(ins.iter().map(|&s| Pin::from(s)));
         self.cell_pins.push(out.into());
@@ -1572,7 +2233,17 @@ impl NetlistBuilder {
 
     /// Instantiate built-in cell `kind` and return its (new) output wire,
     /// named `{kind lowercase}_{n}`.
+    ///
+    /// The kind is looked up before anything is derived from it: a failed
+    /// builder, or an unknown (possibly enormous) `kind`, copies nothing.
     pub fn cell(&mut self, kind: &str, ins: &[Sig]) -> Sig {
+        if self.err.is_some() {
+            return DUMMY;
+        }
+        if !BUILTIN_CELL_TYPES.contains_key(kind) {
+            self.fail(BuildError::UnknownCellKind(clip(kind)));
+            return DUMMY;
+        }
         let out = self.wire(&kind.to_lowercase());
         self.cell_into(kind, ins, out);
         out
@@ -1634,6 +2305,10 @@ impl NetlistBuilder {
     ///
     /// Iterative (a loop over levels), never recursive.
     fn reduce_wide(&mut self, fam: &str, xs: &[Sig], identity: bool) -> Sig {
+        // (a failed builder copies nothing, however long `xs` is)
+        if self.err.is_some() {
+            return DUMMY;
+        }
         if xs.is_empty() {
             return self.konst(identity);
         }
@@ -1663,6 +2338,9 @@ impl NetlistBuilder {
 
     /// N-ary XOR (balanced tree of XOR2): the parity of `xs`.  Empty gives 0.
     pub fn xor_n(&mut self, xs: &[Sig]) -> Sig {
+        if self.err.is_some() {
+            return DUMMY;
+        }
         if xs.is_empty() {
             return self.konst(false);
         }
@@ -1890,12 +2568,12 @@ impl NetlistBuilder {
         let mut child = NetlistBuilder::with_limits(name, self.limits);
         // `with_limits` charged the child's module record to an empty
         // ledger; move that charge onto the shared one.
-        let module_bytes = child.defs.stored;
+        let module_cost = child.defs.stored;
         child.defs = defs;
         child.depth = self.depth + 1;
         child.ancestors = self.ancestors.clone();
         child.ancestors.push(self.name.clone());
-        child.charge_store(module_bytes);
+        child.charge_store(module_cost);
         let child_id = child.id;
         let mut guard = ChildGuard {
             parent: self,
@@ -2013,13 +2691,16 @@ impl NetlistBuilder {
         let mut gather = 0usize;
         let mut pin_bits = 0u64;
         let mut out_bits = 0usize;
-        let mut store = cost::INST + cost::BUILD_ITEM + 3 * r16(name_len + 8) + r16(module.len());
+        let mut store = record_cost(name_len, module.len(), info.ports.len());
+        // what the net names on the pins of the gather buffers cost
+        let mut gather_names = 0u64;
         for (p, slot) in info.ports.iter().zip(&slots) {
             let width = p.width as usize;
             pin_bits += u64::from(p.width);
             // The net this port will name: an existing net, or a net the
             // builder names `{inst}_{port}_{n}` (an output, or a gather net).
-            let generated = name_len + 1 + p.name.len() + cost::COUNTER_DIGITS;
+            let hint = name_len + NAME_SUFFIX + 1 + p.name.len();
+            let generated = hint + cost::COUNTER_DIGITS;
             let mut net_name = generated;
             if p.direction == Direction::Input {
                 let Some(bus) = slot else {
@@ -2040,31 +2721,36 @@ impl NetlistBuilder {
                 }
                 if bus.windows(2).any(|w| w[0].net != w[1].net) {
                     // A gather net: `finish()` adds one net of this width,
-                    // named `{inst}_{port}_{n}`, and one BUF per bit (the
-                    // BUFs are charged below).  If the bits turn out to be
-                    // renamed onto one output port instead, the connection
-                    // names that port: charge the longest name there is.
+                    // named `{inst}_{port}_{n}` (with its own name counter),
+                    // and one BUF per bit (charged below).  If the bits turn
+                    // out to be renamed onto one output port instead, the
+                    // connection names that port: charge the longest name
+                    // there is.
                     gather = gather.saturating_add(width);
                     net_name = self.limits.max_name_len;
-                    store = store.saturating_add(
-                        cost::NET
-                            + cost::BUILD_NET
-                            + 4 * r16(generated)
-                            + cost::BIT.saturating_mul(u64::from(p.width)),
-                    );
+                    store = store
+                        .plus(wire_cost(generated, u64::from(p.width)))
+                        .plus(counter_cost(hint));
+                    for s in bus.iter() {
+                        gather_names = gather_names
+                            .saturating_add(cost::chunk(self.net_name_len(s.net)))
+                            .saturating_add(cost::chunk(generated));
+                    }
                 } else {
                     net_name = bus.first().map_or(0, |s| self.net_name_len(s.net));
                 }
             } else {
+                // (the output net and its name counter are charged when the
+                // net is made, below)
                 out_bits = out_bits.saturating_add(width);
             }
-            store = store.saturating_add(
-                cost::CONN
-                    + r16(p.name.len())
-                    + r16(net_name)
-                    + cost::PIN_BIT.saturating_mul(u64::from(p.width)),
-            );
+            store = store.plus(conn_cost(p.name.len(), net_name, u64::from(p.width), false));
         }
+        // the builder's pin list of this instance, allocated at its exact size
+        let pin_bytes = usize::try_from(pin_bits)
+            .unwrap_or(usize::MAX)
+            .saturating_mul(size_of::<Pin>());
+        store = store.plus(Cost::new(0, cost::chunk(pin_bytes), 0));
         // 3. Charge.  Flat: this instance, its module's flattened contents
         //    and one more level of hierarchy.
         let flat = &info.flat;
@@ -2082,8 +2768,11 @@ impl NetlistBuilder {
         if !self.charge_flat(
             cells,
             work.saturating_add(flat.work),
-            flat.persistent(name_len + 1),
-        ) || !self.charge_bufs(gather)
+            (
+                flat.persistent(name_len + 1),
+                flat.real_persistent(name_len + 1),
+            ),
+        ) || !self.charge_bufs(gather, gather_names, Cost::default())
             || !self.charge_net_bits(inherited_bits.saturating_add(gather), gather)
             || !self.bits_fit(out_bits)
             || !self.charge_store(store)
@@ -2091,9 +2780,13 @@ impl NetlistBuilder {
             return out;
         }
         self.flat_depth = self.flat_depth.max(flat.depth + 1);
+        self.gather_bits = self.gather_bits.saturating_add(gather);
         // 4. Store: the bits of every port in port order, with fresh nets
         //    for the outputs (each net is charged as it is allocated).
         let cell_name = self.fresh_cell_name(inst);
+        if self.err.is_some() {
+            return out;
+        }
         let mut bits: Vec<Pin> = Vec::with_capacity(pin_bits as usize);
         let mut outs: Vec<(u32, Bus)> = Vec::new();
         for (i, (p, slot)) in info.ports.iter().zip(&slots).enumerate() {
@@ -2174,7 +2867,7 @@ impl NetlistBuilder {
     /// The flat ledger exists so that this last step is cheap and almost
     /// never the one that refuses: a design whose flattened size is over a
     /// limit is refused with a typed error by the call that pushed it over,
-    /// or here by the exact byte check, before `flatten()` is even tried.
+    /// or here by the final byte check, before `flatten()` is even tried.
     pub fn finish(mut self) -> Result<Netlist, BuildError> {
         if let Some(e) = self.err.take() {
             return Err(e);
@@ -2185,10 +2878,12 @@ impl NetlistBuilder {
         if let Some(e) = err {
             return Err(e);
         }
-        // The exact figure `flatten()` will charge for this top module (the
+        // The final figure for this top module: the larger of the format's
+        // charge (collisions assumed) and the real-allocation estimate.  The
         // running `flat_bytes` was a lower bound: it could not know the
-        // final net names).
-        if acc.top_bytes() > limit as u64 {
+        // final net names or the table sizes.
+        let flat_bytes = acc.flat_bytes(defs.pin_table_bytes());
+        if flat_bytes > limit as u64 {
             return Err(BuildError::TooManyFlatBytes { limit });
         }
         defs.modules.insert(top.clone(), module);
@@ -2254,7 +2949,12 @@ impl NetlistBuilder {
 
         // 2. Ports.  `port_at[net]` is a port's position in the port list.
         let mut acc = FlatAcc::default();
+        // Every vector of the finished module is allocated ONCE, at its
+        // final size: a vector that grows by pushing ends up with up to
+        // twice the capacity it needs, and the storage model charges the
+        // records, not the slack.
         let mut module = Module::new(self.name.clone());
+        module.ports.reserve_exact(self.port_order.len());
         let mut port_at: Vec<u32> = vec![u32::MAX; self.nets.len()];
         for (at, &id) in self.port_order.iter().enumerate() {
             let n = &self.nets[id as usize];
@@ -2274,7 +2974,9 @@ impl NetlistBuilder {
         //    copied.
         let items = std::mem::take(&mut self.items);
         let cell_pins = std::mem::take(&mut self.cell_pins);
-        module.instances.reserve(items.len());
+        module
+            .instances
+            .reserve_exact(items.len() + self.gather_bits + bufs.len());
         let mut gather_cells: Vec<Instance> = Vec::new();
         let mut buf_counter = 0usize;
         for item in items {
@@ -2295,7 +2997,7 @@ impl NetlistBuilder {
                         let name = self.nets[r.net as usize].name.clone();
                         inst = inst.connect(pin, NetSlice::single(name, r.bit));
                     }
-                    acc.cell(name_len, refs.into_iter());
+                    acc.cell(name_len, c.sig.name.len(), refs.into_iter());
                     module.instances.push(inst);
                 }
                 Item::Inst(pi) => {
@@ -2320,17 +3022,18 @@ impl NetlistBuilder {
                             }
                             _ => {
                                 // Gather bits of different nets into one fresh net.
-                                let g = self.fresh_net_name(&format!("{}_{}", pi.name, port.name));
+                                let g = self.net_name(&format!("{}_{}", pi.name, port.name), true);
                                 acc.net(g.len(), port.width);
                                 conns.push((at, port.width, NetRef::Internal(g.len())));
                                 gather_nets.push(Net::new(g.clone(), res.len() as u32));
                                 for (i, s) in res.iter().enumerate() {
                                     let bname =
-                                        self.fresh_cell_name(&format!("u_gather_{buf_counter}"));
+                                        self.cell_name(&format!("u_gather_{buf_counter}"), true);
                                     buf_counter += 1;
                                     let src = self.nets[s.net as usize].name.clone();
                                     acc.cell(
                                         bname.len(),
+                                        3,
                                         [
                                             (1, self.net_ref(&port_at, s.net)),
                                             (1, NetRef::Internal(g.len())),
@@ -2364,9 +3067,10 @@ impl NetlistBuilder {
             let s = resolve(src);
             let sname = self.nets[s.net as usize].name.clone();
             let dname = self.nets[dst.net as usize].name.clone();
-            let cname = self.fresh_cell_name(&format!("u_buf_out_{n}"));
+            let cname = self.cell_name(&format!("u_buf_out_{n}"), true);
             acc.cell(
                 cname.len(),
+                3,
                 [
                     (1, self.net_ref(&port_at, s.net)),
                     (1, self.net_ref(&port_at, dst.net)),
@@ -2383,16 +3087,24 @@ impl NetlistBuilder {
         // the names it needs, so the names can be MOVED into the module
         // instead of copied (halving peak memory for netlists of millions
         // of one-bit nets).  Gather nets follow the wires, as before.
-        module.nets.reserve(self.nets.len() + gather_nets.len());
+        let renamed = |id: usize| {
+            alias.contains_key(&Pin {
+                net: id as u32,
+                bit: 0,
+            })
+        };
+        let kept = self
+            .nets
+            .iter()
+            .enumerate()
+            .filter(|(id, n)| n.kind == Kind::Wire && !renamed(*id))
+            .count();
+        module.nets.reserve_exact(kept + gather_nets.len());
         for (id, n) in self.nets.iter_mut().enumerate() {
             if n.kind != Kind::Wire {
                 continue;
             }
-            let renamed = alias.contains_key(&Pin {
-                net: id as u32,
-                bit: 0,
-            });
-            if !renamed {
+            if !renamed(id) {
                 acc.net(n.name.len(), n.width);
                 module
                     .nets
@@ -2419,9 +3131,9 @@ impl NetlistBuilder {
     /// longer name: charge the difference before the name is copied.
     fn top_up(&mut self, was: Pin, now: Pin) {
         if was.net != now.net {
-            let extra =
-                r16(self.net_name_len(now.net)).saturating_sub(r16(self.net_name_len(was.net)));
-            self.charge_store(extra);
+            let extra = cost::chunk(self.net_name_len(now.net))
+                .saturating_sub(cost::chunk(self.net_name_len(was.net)));
+            self.charge_store(Cost::new(extra, 0, 0));
         }
     }
 }
