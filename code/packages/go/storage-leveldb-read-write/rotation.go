@@ -35,6 +35,7 @@ type RotationReceipt struct {
 
 type rotationDirectory interface {
 	storageleveldbwalprepare.Directory
+	RemoveWAL(string) error
 	Close() error
 }
 
