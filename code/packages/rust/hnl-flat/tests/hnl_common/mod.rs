@@ -110,6 +110,111 @@ pub fn spec_counter_hnl() -> Netlist {
     )
 }
 
+/// Flops with R and S of every kind. R and S are state-independent but not
+/// bare inputs: `NOT nrst`, `rs[0] AND 1`, `rs[1] OR 0`, a constant 0, and
+/// plain ports.
+///
+/// `lockstep` writes input ports one at a time, so the R and S cones of one
+/// flop must read the same input port (here the 2-bit `rs`): otherwise the
+/// moment between two writes is a valuation the atomic `Machine` input never
+/// has, and a sticky asynchronous set or reset could latch in the simulator
+/// alone.
+pub fn rs_flops_hnl() -> Netlist {
+    let nets: Vec<Net> = [
+        "nr", "one", "zero", "ra", "so", "x0", "x1", "x2", "x3", "x4", "x5",
+    ]
+    .iter()
+    .map(|n| net(n, 1))
+    .collect();
+    one_module(
+        "rs",
+        vec![
+            input("clk", 1),
+            input("rst", 1),
+            input("nrst", 1),
+            input("set", 1),
+            input("rs", 2),
+            input("d", 2),
+            output("q", 6),
+        ],
+        nets,
+        vec![
+            inst("k1", "CONST_1", &[("Y", "one", 0)]),
+            inst("k0", "CONST_0", &[("Y", "zero", 0)]),
+            inst("inv", "NOT", &[("A", "nrst", 0), ("Y", "nr", 0)]),
+            inst("ra", "AND2", &[("A", "rs", 0), ("B", "one", 0), ("Y", "ra", 0)]),
+            inst("so", "OR2", &[("A", "rs", 1), ("B", "zero", 0), ("Y", "so", 0)]),
+            // data: each flop loads something that depends on state
+            inst("g0", "XOR2", &[("A", "q", 0), ("B", "d", 0), ("Y", "x0", 0)]),
+            inst("g1", "XNOR2", &[("A", "q", 1), ("B", "d", 1), ("Y", "x1", 0)]),
+            inst("g2", "NAND2", &[("A", "q", 0), ("B", "q", 2), ("Y", "x2", 0)]),
+            inst("g3", "NOR2", &[("A", "q", 3), ("B", "d", 0), ("Y", "x3", 0)]),
+            inst("g4", "MUX2", &[("A", "q", 3), ("B", "q", 1), ("S", "d", 1), ("Y", "x4", 0)]),
+            inst("g5", "XOR3", &[("A", "q", 4), ("B", "q", 5), ("C", "d", 0), ("Y", "x5", 0)]),
+            // f0: R = rs[0] AND 1, S = rs[1] OR 0       (DFF_RS, derived)
+            inst(
+                "f0",
+                "DFF_RS",
+                &[("D", "x0", 0), ("CLK", "clk", 0), ("R", "ra", 0), ("S", "so", 0), ("Q", "q", 0)],
+            ),
+            // f1: S = set                               (DFF_S)
+            inst(
+                "f1",
+                "DFF_S",
+                &[("D", "x1", 0), ("CLK", "clk", 0), ("S", "set", 0), ("Q", "q", 1)],
+            ),
+            // f2: R = NOT nrst                          (DFF_R, derived)
+            inst(
+                "f2",
+                "DFF_R",
+                &[("D", "x2", 0), ("CLK", "clk", 0), ("R", "nr", 0), ("Q", "q", 2)],
+            ),
+            // f3: R tied to constant 0                  (DFF_R that never resets)
+            inst(
+                "f3",
+                "DFF_R",
+                &[("D", "x3", 0), ("CLK", "clk", 0), ("R", "zero", 0), ("Q", "q", 3)],
+            ),
+            // f4: R = rs[0], S = rs[1]                  (DFF_RS, reset beats set)
+            inst(
+                "f4",
+                "DFF_RS",
+                &[("D", "x4", 0), ("CLK", "clk", 0), ("R", "rs", 0), ("S", "rs", 1), ("Q", "q", 4)],
+            ),
+            // f5: R = rst                               (DFF_R)
+            inst(
+                "f5",
+                "DFF_R",
+                &[("D", "x5", 0), ("CLK", "clk", 0), ("R", "rst", 0), ("Q", "q", 5)],
+            ),
+        ],
+    )
+}
+
+/// The clock is one bit of a 3-bit input port that also carries data
+/// (`ctl[0]` = clock, `ctl[1]` = enable, `ctl[2]` = data).
+pub fn clock_in_a_bus_hnl() -> Netlist {
+    one_module(
+        "bus_clk",
+        vec![input("ctl", 3), input("rst", 1), output("q", 2)],
+        vec![net("t", 1), net("n", 1)],
+        vec![
+            inst("g0", "AND2", &[("A", "ctl", 1), ("B", "q", 0), ("Y", "t", 0)]),
+            inst("g1", "XOR2", &[("A", "t", 0), ("B", "ctl", 2), ("Y", "n", 0)]),
+            inst(
+                "ff0",
+                "DFF_R",
+                &[("D", "n", 0), ("CLK", "ctl", 0), ("R", "rst", 0), ("Q", "q", 0)],
+            ),
+            inst(
+                "ff1",
+                "DFF_R",
+                &[("D", "q", 0), ("CLK", "ctl", 0), ("R", "rst", 0), ("Q", "q", 1)],
+            ),
+        ],
+    )
+}
+
 // ---------------------------------------------------- builder designs --
 
 pub mod designs {
@@ -214,13 +319,15 @@ pub mod designs {
 
 // ------------------------------------------------------------ lock-step --
 
-/// Input probability (as `1 / n`) of a bit being 1: reset-like ports are
-/// asserted rarely, so state is exercised between resets.
-fn bit_odds(name: &str) -> u64 {
-    if name.starts_with("rst") || name.starts_with("reset") {
-        6
+/// One random input bit. Reset-like ports are asserted rarely (one cycle in
+/// six), so state is exercised between resets; `nrst` is active low.
+fn draw_bit(name: &str, rng: &mut Rng) -> bool {
+    if name.starts_with("rst") || name.starts_with("reset") || name.starts_with("rs") {
+        rng.below(6) == 0
+    } else if name.starts_with("nrst") {
+        rng.below(6) != 0
     } else {
-        2
+        rng.below(2) == 1
     }
 }
 
@@ -231,9 +338,8 @@ fn draw_inputs(flat: &FlatNetlist, rng: &mut Rng) -> Vec<bool> {
     let mut u = Vec::new();
     let mut id = 2u32;
     for p in &flat.inputs {
-        let odds = bit_odds(&p.name);
         for _ in 0..p.width {
-            u.push(Some(id) != clock && rng.below(odds) == 0);
+            u.push(Some(id) != clock && draw_bit(&p.name, rng));
             id += 1;
         }
     }
