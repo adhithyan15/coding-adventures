@@ -39,12 +39,16 @@ use crate::claim::{Claim, Kind};
 use crate::enumerate::{enumerate, EnumResult};
 use crate::error::{Code, Counterexample, Failure};
 use crate::eval::point_eval;
-use crate::labels::{label_sat_collapsed, CollapseReason, LABEL_ENUM_FULL, LABEL_ENUM_RESTRICTED, LABEL_SAT_DRAT};
+use crate::labels::{
+    label_sat_collapsed, CollapseReason, LABEL_ENUM_FULL, LABEL_ENUM_RESTRICTED, LABEL_SAT_DRAT,
+};
 use crate::limits::Limits;
 use crate::miter::{cone_digest, group_names, Encoded, Miter};
 use crate::mutate::{catalogue, Mutation};
 use crate::receipt::{Collapsed, ControlKind, Method, Row, RowVerdict};
-use crate::solve::{judge, model_satisfies, propagation_refutes, solve_cnf, Evidence, Judged, Verdict};
+use crate::solve::{
+    judge, model_satisfies, propagation_refutes, solve_cnf, Evidence, Judged, Verdict,
+};
 use cdcl_sat::{write_dimacs, Cnf};
 use coding_adventures_sha256::sha256_hex;
 use hnl_aig::{import, CutAig};
@@ -143,7 +147,12 @@ pub(crate) fn replayed_counterexample(
 
 /// Non-vacuity (VER18 6.4): the CNF of the constraints alone must be SAT, and its model must
 /// satisfy both predicates when replayed (the concrete domain *and* `Aig::eval`).
-fn check_nonvacuity(claim: &Claim<'_>, cut: &CutAig, miter: &Miter, limits: &Limits) -> Result<(), Failure> {
+fn check_nonvacuity(
+    claim: &Claim<'_>,
+    cut: &CutAig,
+    miter: &Miter,
+    limits: &Limits,
+) -> Result<(), Failure> {
     let enc = miter.encode(false);
     check_checker_size(&enc.cnf)?;
     let out = solve_cnf(&enc.cnf, limits.max_conflicts, false);
@@ -221,9 +230,14 @@ fn check_shape(claim: &Claim<'_>, cut: &CutAig) -> Result<(), Failure> {
 /// The CNF of the claim's obligation on `net` (`Env`, `Inv`, `Bad`; one CNF, no assumptions),
 /// exactly what [`prove`] solves. Exposed so a caller can write DIMACS, and so a test can hand
 /// the solver path a tampered proof.
-pub fn obligation_cnf(claim: &Claim<'_>, net: &FlatNetlist, limits: &Limits) -> Result<Cnf, Failure> {
+pub fn obligation_cnf(
+    claim: &Claim<'_>,
+    net: &FlatNetlist,
+    limits: &Limits,
+) -> Result<Cnf, Failure> {
     limits.validate()?;
-    let cut = import(net).map_err(|e| hw(Code::Hw01, format!("the netlist cannot be imported: {e}")))?;
+    let cut =
+        import(net).map_err(|e| hw(Code::Hw01, format!("the netlist cannot be imported: {e}")))?;
     check_shape(claim, &cut)?;
     let miter = Miter::build(claim, &cut, None, limits)?;
     Ok(miter.encode(true).cnf)
@@ -233,9 +247,15 @@ pub fn obligation_cnf(claim: &Claim<'_>, net: &FlatNetlist, limits: &Limits) -> 
 pub fn prove(claim: &Claim<'_>, net: &FlatNetlist, limits: &Limits) -> Result<Report, Failure> {
     limits.validate()?;
     // `write` validates the value and gives the bytes the identity is the hash of.
-    let hnlf = hnl_flat::write(net).map_err(|e| hw(Code::Hw01, format!("the netlist is not a valid HNLF value: {e}")))?;
+    let hnlf = hnl_flat::write(net).map_err(|e| {
+        hw(
+            Code::Hw01,
+            format!("the netlist is not a valid HNLF value: {e}"),
+        )
+    })?;
     let netlist_id = hnl_flat::identity(&hnlf);
-    let cut = import(net).map_err(|e| hw(Code::Hw01, format!("the netlist cannot be imported: {e}")))?;
+    let cut =
+        import(net).map_err(|e| hw(Code::Hw01, format!("the netlist cannot be imported: {e}")))?;
 
     check_shape(claim, &cut)?;
 
@@ -251,7 +271,9 @@ pub fn prove(claim: &Claim<'_>, net: &FlatNetlist, limits: &Limits) -> Result<Re
     let out = solve_cnf(&enc.cnf, limits.max_conflicts, true);
     let evidence = match judge(&enc.cnf, &out, limits)? {
         Judged::Holds(ev) => ev,
-        Judged::Model(model) => return Err(replayed_counterexample(claim, &cut, &miter, &enc, &model)),
+        Judged::Model(model) => {
+            return Err(replayed_counterexample(claim, &cut, &miter, &enc, &model))
+        }
     };
     let dimacs = write_dimacs(&enc.cnf);
 
@@ -295,7 +317,8 @@ pub fn prove(claim: &Claim<'_>, net: &FlatNetlist, limits: &Limits) -> Result<Re
     let calibration = match &enum_original {
         Some(r) => {
             let probe = pattern_of(&ctl.i, &ctl.s);
-            let em: EnumResult = enumerate(claim, &ctl.mutant, limits.enum_bits, None, Some(probe))?;
+            let em: EnumResult =
+                enumerate(claim, &ctl.mutant, limits.enum_bits, None, Some(probe))?;
             if em.failing == 0 || em.probe_failing != Some(true) {
                 return Err(hw(
                     Code::Hw08,
@@ -350,7 +373,10 @@ pub fn prove(claim: &Claim<'_>, net: &FlatNetlist, limits: &Limits) -> Result<Re
     if let Some(r) = &enum_original {
         // `domain: full` only if no constraint removed a pattern (VER18 2.2 condition 2).
         let domain = if claim.has_constraints() {
-            let ids: Vec<&str> = [env_id.as_deref(), inv_id.as_deref()].into_iter().flatten().collect();
+            let ids: Vec<&str> = [env_id.as_deref(), inv_id.as_deref()]
+                .into_iter()
+                .flatten()
+                .collect();
             format!("restricted:{}", ids.join("+"))
         } else {
             "full".to_string()
@@ -407,7 +433,11 @@ pub fn prove(claim: &Claim<'_>, net: &FlatNetlist, limits: &Limits) -> Result<Re
 
 /// The calibration of VER18 7.4 on its own: both enumeration and SAT are run on the original
 /// and on the control and must agree. Refuses (`HW01`) a block too big to enumerate.
-pub fn calibrate(claim: &Claim<'_>, net: &FlatNetlist, limits: &Limits) -> Result<Calibration, Failure> {
+pub fn calibrate(
+    claim: &Claim<'_>,
+    net: &FlatNetlist,
+    limits: &Limits,
+) -> Result<Calibration, Failure> {
     let report = prove(claim, net, limits)?;
     report.calibration.ok_or_else(|| {
         hw(

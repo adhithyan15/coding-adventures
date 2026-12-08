@@ -111,7 +111,9 @@ impl fmt::Display for DomainFault {
             DomainFault::WidthMismatch { op, left, right } => {
                 write!(f, "{op}: operand widths {left} and {right} differ")
             }
-            DomainFault::NotOneBit { op, got } => write!(f, "{op}: expected a 1-bit value, got {got} bits"),
+            DomainFault::NotOneBit { op, got } => {
+                write!(f, "{op}: expected a 1-bit value, got {got} bits")
+            }
             DomainFault::BadSlice { width, hi, lo } => {
                 write!(f, "slice [{hi}:{lo}] is outside a {width}-bit value")
             }
@@ -119,7 +121,10 @@ impl fmt::Display for DomainFault {
                 write!(f, "{op}: width {width} is above the maximum {MAX_WIDTH}")
             }
             DomainFault::TooLarge { ands, max } => {
-                write!(f, "the specification grew the graph to {ands} AND nodes (budget {max})")
+                write!(
+                    f,
+                    "the specification grew the graph to {ands} AND nodes (budget {max})"
+                )
             }
         }
     }
@@ -227,11 +232,20 @@ impl BvDomain for Concrete {
             return Vec::new();
         }
         if width > MAX_WIDTH {
-            self.set(DomainFault::TooWide { op: "constant", width });
+            self.set(DomainFault::TooWide {
+                op: "constant",
+                width,
+            });
             return Vec::new();
         }
         (0..width)
-            .map(|j| if j < 128 && (value >> j) & 1 == 1 { !0 } else { 0 })
+            .map(|j| {
+                if j < 128 && (value >> j) & 1 == 1 {
+                    !0
+                } else {
+                    0
+                }
+            })
             .collect()
     }
 
@@ -299,7 +313,10 @@ impl BvDomain for Concrete {
             return vec![0; t.len()];
         }
         if c.len() != 1 {
-            self.set(DomainFault::NotOneBit { op: "mux", got: c.len() });
+            self.set(DomainFault::NotOneBit {
+                op: "mux",
+                got: c.len(),
+            });
             return vec![0; t.len()];
         }
         if !self.pair("mux", t, e) {
@@ -314,7 +331,11 @@ impl BvDomain for Concrete {
             return Vec::new();
         }
         if lo > hi || hi >= a.len() {
-            self.set(DomainFault::BadSlice { width: a.len(), hi, lo });
+            self.set(DomainFault::BadSlice {
+                width: a.len(),
+                hi,
+                lo,
+            });
             return Vec::new();
         }
         a[lo..=hi].to_vec()
@@ -326,7 +347,10 @@ impl BvDomain for Concrete {
         }
         let width = lo.len().saturating_add(hi.len());
         if width > MAX_WIDTH {
-            self.set(DomainFault::TooWide { op: "concat", width });
+            self.set(DomainFault::TooWide {
+                op: "concat",
+                width,
+            });
             return Vec::new();
         }
         lo.iter().chain(hi).copied().collect()
@@ -422,7 +446,10 @@ impl BvDomain for Symbolic {
             return Symbolic::zeros(0);
         }
         if width > MAX_WIDTH {
-            self.set(DomainFault::TooWide { op: "constant", width });
+            self.set(DomainFault::TooWide {
+                op: "constant",
+                width,
+            });
             return Symbolic::zeros(0);
         }
         BitVec::constant(width, value)
@@ -500,7 +527,10 @@ impl BvDomain for Symbolic {
             return Symbolic::zeros(t.width());
         }
         if c.width() != 1 {
-            self.set(DomainFault::NotOneBit { op: "mux", got: c.width() });
+            self.set(DomainFault::NotOneBit {
+                op: "mux",
+                got: c.width(),
+            });
             return Symbolic::zeros(t.width());
         }
         if !self.pair("mux", t, e) {
@@ -532,7 +562,10 @@ impl BvDomain for Symbolic {
         }
         let width = lo.width().saturating_add(hi.width());
         if width > MAX_WIDTH {
-            self.set(DomainFault::TooWide { op: "concat", width });
+            self.set(DomainFault::TooWide {
+                op: "concat",
+                width,
+            });
             return Symbolic::zeros(0);
         }
         bv::concat(hi, lo)

@@ -74,6 +74,9 @@ pub struct ConjOutcome {
     pub total: usize,
 }
 
+/// A replayed model: the primary-input bits and the state bits.
+type Point = (Vec<bool>, Vec<bool>);
+
 fn hw06(msg: impl Into<String>) -> Failure {
     Failure::finding(Code::Hw06, msg)
 }
@@ -86,7 +89,7 @@ fn attempt(
     mutant: &CutAig,
     flip: Option<usize>,
     limits: &Limits,
-) -> Result<Option<(Vec<bool>, Vec<bool>)>, Failure> {
+) -> Result<Option<Point>, Failure> {
     let miter = Miter::build(claim, mutant, flip, limits)?;
     let enc = miter.encode(true);
     crate::prove::check_checker_size(&enc.cnf)?;
@@ -132,12 +135,22 @@ pub fn first_kill(
         let Some(mutant_net) = apply(net, m) else {
             // A candidate with no netlist edit is a mistake of the caller (a spec flip given
             // to the netlist control), not something to skip silently.
-            return Err(hw06(format!("candidate {index} ({}) is not a netlist edit", m.id())));
+            return Err(hw06(format!(
+                "candidate {index} ({}) is not a netlist edit",
+                m.id()
+            )));
         };
-        let mutant = import(&mutant_net)
-            .map_err(|e| hw06(format!("candidate {index} ({}) is not a valid netlist: {e}", m.id())))?;
+        let mutant = import(&mutant_net).map_err(|e| {
+            hw06(format!(
+                "candidate {index} ({}) is not a valid netlist: {e}",
+                m.id()
+            ))
+        })?;
         if mutant.i.len() != original.i.len() || mutant.s.len() != original.s.len() {
-            return Err(hw06(format!("candidate {index} ({}) changed the interface", m.id())));
+            return Err(hw06(format!(
+                "candidate {index} ({}) changed the interface",
+                m.id()
+            )));
         }
         if let Some((i, s)) = attempt(claim, original, &mutant, None, limits)? {
             return Ok(ControlOutcome {
@@ -160,7 +173,11 @@ pub fn first_kill(
 /// The per-group spec-side controls. Fails (`HW06`) on the first group whose control is not
 /// SAT-and-replayed, so a returned `killed` always equals `total`; the struct is what the
 /// receipt prints.
-pub fn conj_controls(claim: &Claim<'_>, cut: &CutAig, limits: &Limits) -> Result<ConjOutcome, Failure> {
+pub fn conj_controls(
+    claim: &Claim<'_>,
+    cut: &CutAig,
+    limits: &Limits,
+) -> Result<ConjOutcome, Failure> {
     let g = groups(cut, claim.kind);
     let mut killed = 0;
     let mut total = 0;

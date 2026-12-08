@@ -80,7 +80,9 @@ fn word(k: usize, base: u64) -> u64 {
 
 /// The value of lane `l` of a bit-sliced value.
 fn lane_value(v: &Lanes, l: u32) -> u64 {
-    v.iter().enumerate().fold(0u64, |acc, (j, &w)| acc | (((w >> l) & 1) << j))
+    v.iter()
+        .enumerate()
+        .fold(0u64, |acc, (j, &w)| acc | (((w >> l) & 1) << j))
 }
 
 /// Enumerate every pattern of `claim` against `cut`. `flip` negates one spec group (a
@@ -163,7 +165,11 @@ fn native_cross_check(
         if p.bits.width() > 64 {
             return Err(Failure::finding(
                 Code::Hw10,
-                format!("the native form needs output ports of at most 64 bits, {} has {}", p.name, p.bits.width()),
+                format!(
+                    "the native form needs output ports of at most 64 bits, {} has {}",
+                    p.name,
+                    p.bits.width()
+                ),
             ));
         }
     }
@@ -176,7 +182,10 @@ fn native_cross_check(
                 })
             })
             .collect();
-        let state = sw.iter().enumerate().fold(0u64, |acc, (b, &w)| acc | (((w >> l) & 1) << b));
+        let state = sw
+            .iter()
+            .enumerate()
+            .fold(0u64, |acc, (b, &w)| acc | (((w >> l) & 1) << b));
         let out = native(&NativeIo { inputs, state });
         let mask = |w: usize| if w >= 64 { !0u64 } else { (1u64 << w) - 1 };
         let mismatch = |what: &str, got: u64, want: u64| {
@@ -207,7 +216,10 @@ fn native_cross_check(
         }
         if claim.kind == Kind::Step {
             let w = cut.s.len();
-            let (got, want) = (out.next & mask(w), lane_value(&spec[cut.output_ports.len()], l));
+            let (got, want) = (
+                out.next & mask(w),
+                lane_value(&spec[cut.output_ports.len()], l),
+            );
             if got != want {
                 return Err(mismatch("next-state", got, want));
             }

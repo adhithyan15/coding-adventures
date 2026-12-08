@@ -81,13 +81,21 @@ impl Limits {
             return over("max_check_work", self.max_check_work, ROUTE_MAX_CHECK_WORK);
         }
         if self.enum_bits > MAX_ENUM_BITS {
-            return over("enum_bits", u64::from(self.enum_bits), u64::from(MAX_ENUM_BITS));
+            return over(
+                "enum_bits",
+                u64::from(self.enum_bits),
+                u64::from(MAX_ENUM_BITS),
+            );
         }
         if self.max_ands > MAX_ANDS_CEILING {
             return over("max_ands", self.max_ands as u64, MAX_ANDS_CEILING as u64);
         }
         if self.max_candidates > MAX_CANDIDATES {
-            return over("max_candidates", self.max_candidates as u64, MAX_CANDIDATES as u64);
+            return over(
+                "max_candidates",
+                self.max_candidates as u64,
+                MAX_CANDIDATES as u64,
+            );
         }
         Ok(())
     }
@@ -95,7 +103,8 @@ impl Limits {
     /// The budget class a receipt header prints: `route` when both numbers are the route
     /// budget's, `reduced` otherwise (every other valid value is smaller).
     pub fn class(&self) -> &'static str {
-        if self.max_conflicts == ROUTE_MAX_CONFLICTS && self.max_check_work == ROUTE_MAX_CHECK_WORK {
+        if self.max_conflicts == ROUTE_MAX_CONFLICTS && self.max_check_work == ROUTE_MAX_CHECK_WORK
+        {
             "route"
         } else {
             "reduced"

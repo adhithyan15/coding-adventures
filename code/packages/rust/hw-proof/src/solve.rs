@@ -171,7 +171,8 @@ pub fn judge(cnf: &Cnf, out: &SolveOut, limits: &Limits) -> Result<Judged, Failu
                 Ok(Judged::Model(model.clone()))
             } else {
                 Err(Failure::Internal(
-                    "the solver reported SAT with a model that violates its own formula".to_string(),
+                    "the solver reported SAT with a model that violates its own formula"
+                        .to_string(),
                 ))
             }
         }

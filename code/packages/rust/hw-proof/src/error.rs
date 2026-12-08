@@ -158,7 +158,11 @@ impl Failure {
 /// Render bits LSB first as `0`/`1` text, at most 64 of them, then `...`: a counterexample
 /// can be wide and a message must stay short (a diagnostic is work too).
 fn bits_text(bits: &[bool]) -> String {
-    let mut t: String = bits.iter().take(64).map(|&b| if b { '1' } else { '0' }).collect();
+    let mut t: String = bits
+        .iter()
+        .take(64)
+        .map(|&b| if b { '1' } else { '0' })
+        .collect();
     if bits.len() > 64 {
         t.push_str("...");
     }

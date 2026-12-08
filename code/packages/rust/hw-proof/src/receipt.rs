@@ -196,7 +196,10 @@ pub(crate) fn token(what: &str, s: &str) -> Result<(), Failure> {
     } else {
         Err(Failure::finding(
             Code::Hw10,
-            format!("{what} must be 1 to 256 printable ASCII characters without space (got {} bytes)", s.len()),
+            format!(
+                "{what} must be 1 to 256 printable ASCII characters without space (got {} bytes)",
+                s.len()
+            ),
         ))
     }
 }
@@ -210,7 +213,11 @@ impl Row {
     pub fn render(&self) -> Result<String, Failure> {
         token("a claim id", &self.id)?;
         token("a module name", &self.module)?;
-        for (what, v) in [("an inv id", &self.inv), ("a reset id", &self.reset), ("an env id", &self.env)] {
+        for (what, v) in [
+            ("an inv id", &self.inv),
+            ("a reset id", &self.reset),
+            ("an env id", &self.env),
+        ] {
             if let Some(v) = v {
                 token(what, v)?;
             }
@@ -229,7 +236,9 @@ impl Row {
             ControlKind::Sat => "sat",
             ControlKind::Killed => "killed",
         };
-        let conj = self.conj_controls.map_or_else(|| "-".to_string(), |(k, n)| format!("{k}/{n}"));
+        let conj = self
+            .conj_controls
+            .map_or_else(|| "-".to_string(), |(k, n)| format!("{k}/{n}"));
         Ok(format!(
             "claim {} netlist {} module {} module-sha {} method {} k {} domain {} cases {} and {} vars {} clauses {} cnf {} spec {} abs {} iface {} inv {} reset {} env {} verdict {} collapsed {} control {} control-index {} conj-controls {} witness {} diff-start {} label {}",
             self.id,
@@ -267,8 +276,13 @@ impl Row {
 fn check_chip(chip: &str) -> Result<(), Failure> {
     let ok = !chip.is_empty()
         && chip.len() <= 64
-        && chip.bytes().next().is_some_and(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
-        && chip.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'-');
+        && chip
+            .bytes()
+            .next()
+            .is_some_and(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
+        && chip
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'-');
     if ok {
         Ok(())
     } else {
@@ -320,13 +334,19 @@ pub fn gen(chip: &str, limits: &Limits, jobs: &[Job<'_>]) -> Result<Generated, F
         if !job.claim.id.starts_with(&prefix) || job.claim.id.len() == prefix.len() {
             return Err(Failure::finding(
                 Code::Hw10,
-                format!("claim id {:?} must start with {prefix} and name a claim", job.claim.id),
+                format!(
+                    "claim id {:?} must start with {prefix} and name a claim",
+                    job.claim.id
+                ),
             ));
         }
         let report = prove(&job.claim, job.net, limits)?;
         for row in &report.rows {
             if seen.contains(&row.id) {
-                return Err(Failure::finding(Code::Hw10, format!("duplicate row id {}", row.id)));
+                return Err(Failure::finding(
+                    Code::Hw10,
+                    format!("duplicate row id {}", row.id),
+                ));
             }
             seen.push(row.id.clone());
             text.push_str(&row.render()?);
@@ -349,7 +369,11 @@ fn first_difference(committed: &str, regenerated: &str) -> Option<(usize, String
             (None, None) => return None,
             (x, y) if x == y => {}
             (x, y) => {
-                return Some((n, x.unwrap_or("<end of file>").to_string(), y.unwrap_or("<end of file>").to_string()))
+                return Some((
+                    n,
+                    x.unwrap_or("<end of file>").to_string(),
+                    y.unwrap_or("<end of file>").to_string(),
+                ))
             }
         }
     }
@@ -360,7 +384,13 @@ fn echo(line: &str) -> String {
     let mut out: String = line
         .chars()
         .take(160)
-        .map(|c| if c.is_ascii_graphic() || c == ' ' { c } else { '?' })
+        .map(|c| {
+            if c.is_ascii_graphic() || c == ' ' {
+                c
+            } else {
+                '?'
+            }
+        })
         .collect();
     if line.chars().count() > 160 {
         out.push_str("...");
@@ -371,7 +401,12 @@ fn echo(line: &str) -> String {
 /// Regenerate everything in memory and compare with `committed` byte for byte (`HW09` on a
 /// difference). Any other failure of regeneration is returned as it is: a receipt cannot be
 /// "current" for a design that no longer passes its gates.
-pub fn check(chip: &str, limits: &Limits, jobs: &[Job<'_>], committed: &str) -> Result<Generated, Failure> {
+pub fn check(
+    chip: &str,
+    limits: &Limits,
+    jobs: &[Job<'_>],
+    committed: &str,
+) -> Result<Generated, Failure> {
     let generated = gen(chip, limits, jobs)?;
     match first_difference(committed, &generated.text) {
         None => Ok(generated),

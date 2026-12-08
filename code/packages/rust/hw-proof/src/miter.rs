@@ -146,22 +146,46 @@ pub(crate) fn cone_digest(aig: &Aig, root: Edge) -> String {
 impl Miter {
     /// Build the miter of `claim` against `cut`. `flip = Some(g)` negates the specification's
     /// bits of group `g` (the spec-side control).
-    pub fn build(claim: &Claim<'_>, cut: &CutAig, flip: Option<usize>, limits: &Limits) -> Result<Miter, Failure> {
+    pub fn build(
+        claim: &Claim<'_>,
+        cut: &CutAig,
+        flip: Option<usize>,
+        limits: &Limits,
+    ) -> Result<Miter, Failure> {
         let (n_i, n_s) = (cut.i.len(), cut.s.len());
         let mut sym = Symbolic::new(cut.aig.clone(), limits.max_ands);
         let io = SpecIo {
-            inputs: cut.input_ports.iter().map(|p| p.bits.clone()).collect::<Vec<BitVec>>(),
-            state: BitVec { bits: cut.s.clone() },
+            inputs: cut
+                .input_ports
+                .iter()
+                .map(|p| p.bits.clone())
+                .collect::<Vec<BitVec>>(),
+            state: BitVec {
+                bits: cut.s.clone(),
+            },
         };
         let SpecOut { outputs, next } = (claim.sym)(&mut sym, &io);
-        let env = predicate_edge(&mut sym, claim.env.as_ref().map(|c| &c.sym), &io, "environment")?;
-        let inv = predicate_edge(&mut sym, claim.inv.as_ref().map(|c| &c.sym), &io, "invariant")?;
+        let env = predicate_edge(
+            &mut sym,
+            claim.env.as_ref().map(|c| &c.sym),
+            &io,
+            "environment",
+        )?;
+        let inv = predicate_edge(
+            &mut sym,
+            claim.inv.as_ref().map(|c| &c.sym),
+            &io,
+            "invariant",
+        )?;
         if let Some(f) = sym.fault() {
             return Err(match f {
-                crate::domain::DomainFault::TooLarge { .. } => {
-                    Failure::finding(Code::Hw01, format!("the miter is over its size budget: {f}"))
-                }
-                _ => hw10(format!("the specification misused a bit-vector operation: {f}")),
+                crate::domain::DomainFault::TooLarge { .. } => Failure::finding(
+                    Code::Hw01,
+                    format!("the miter is over its size budget: {f}"),
+                ),
+                _ => hw10(format!(
+                    "the specification misused a bit-vector operation: {f}"
+                )),
             });
         }
         let widths: Vec<usize> = outputs.iter().map(BitVec::width).collect();
@@ -247,7 +271,11 @@ impl Miter {
     /// Read a model back as `(i, s)`: one value per primary input and state bit. An AIG input
     /// outside every asserted cone is unconstrained and reads `false`.
     pub fn decode(&self, enc: &Encoded, model: &[bool]) -> (Vec<bool>, Vec<bool>) {
-        let val = |k: usize| enc.tseitin.input_value(&self.aig, k, model).unwrap_or(false);
+        let val = |k: usize| {
+            enc.tseitin
+                .input_value(&self.aig, k, model)
+                .unwrap_or(false)
+        };
         let i = (0..self.n_i).map(val).collect();
         let s = (self.n_i..self.n_i + self.n_s).map(val).collect();
         (i, s)
@@ -265,17 +293,25 @@ fn predicate_edge(
     if let Some(fault) = sym.fault() {
         // A TooLarge fault is reported by the caller; everything else is the predicate's.
         if !matches!(fault, crate::domain::DomainFault::TooLarge { .. }) {
-            return Err(hw10(format!("the {what} predicate misused an operation: {fault}")));
+            return Err(hw10(format!(
+                "the {what} predicate misused an operation: {fault}"
+            )));
         }
         return Ok(None);
     }
     if v.width() != 1 {
-        return Err(hw10(format!("the {what} predicate is {} bits wide, not 1", v.width())));
+        return Err(hw10(format!(
+            "the {what} predicate is {} bits wide, not 1",
+            v.width()
+        )));
     }
     Ok(Some(v.bits[0]))
 }
 
 /// The group names and widths of a claim against a cut (for messages).
 pub(crate) fn group_names(cut: &CutAig, claim: &Claim<'_>) -> Vec<String> {
-    groups(cut, claim.kind).into_iter().map(|(n, _)| n).collect()
+    groups(cut, claim.kind)
+        .into_iter()
+        .map(|(n, _)| n)
+        .collect()
 }

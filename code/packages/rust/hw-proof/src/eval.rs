@@ -165,7 +165,9 @@ pub(crate) fn lanes_eval(
         None => !0,
     };
     if let Some(f) = dom.fault() {
-        return Err(hw10(format!("the specification misused a bit-vector operation: {f}")));
+        return Err(hw10(format!(
+            "the specification misused a bit-vector operation: {f}"
+        )));
     }
     let widths: Vec<usize> = outputs.iter().map(Vec::len).collect();
     check_out_shape(&widths, next.as_ref().map(Vec::len), cut, claim.kind)?;
@@ -195,7 +197,11 @@ pub(crate) fn lanes_eval(
         } else {
             &step.d
         };
-        bad.push(imp.iter().zip(lanes).fold(0u64, |acc, (&a, &b)| acc | (a ^ b)));
+        bad.push(
+            imp.iter()
+                .zip(lanes)
+                .fold(0u64, |acc, (&a, &b)| acc | (a ^ b)),
+        );
     }
     Ok(LaneEval {
         bad,
@@ -206,10 +212,15 @@ pub(crate) fn lanes_eval(
 
 fn one_bit_lanes(dom: &Concrete, v: Lanes, what: &str) -> Result<u64, Failure> {
     if let Some(f) = dom.fault() {
-        return Err(hw10(format!("the {what} predicate misused an operation: {f}")));
+        return Err(hw10(format!(
+            "the {what} predicate misused an operation: {f}"
+        )));
     }
     if v.len() != 1 {
-        return Err(hw10(format!("the {what} predicate is {} bits wide, not 1", v.len())));
+        return Err(hw10(format!(
+            "the {what} predicate is {} bits wide, not 1",
+            v.len()
+        )));
     }
     Ok(v[0])
 }

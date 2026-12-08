@@ -86,7 +86,9 @@ impl Mutation {
     pub fn id(&self) -> &'static str {
         match self {
             Mutation::Identity => "identity",
-            Mutation::Sibling { .. } | Mutation::MuxSwap { .. } | Mutation::FlopSibling { .. } => "M-sibling",
+            Mutation::Sibling { .. } | Mutation::MuxSwap { .. } | Mutation::FlopSibling { .. } => {
+                "M-sibling"
+            }
             Mutation::Invert { .. } => "M-invert",
             Mutation::Stuck { .. } => "M-stuck",
             Mutation::SpecFlip { .. } => "M-spec",
@@ -162,7 +164,10 @@ pub fn cone_cells(net: &FlatNetlist) -> Vec<bool> {
         if id < c0 {
             continue;
         }
-        let Some(j) = usize::try_from(id - c0).ok().filter(|&j| j < net.cells.len()) else {
+        let Some(j) = usize::try_from(id - c0)
+            .ok()
+            .filter(|&j| j < net.cells.len())
+        else {
             continue;
         };
         if in_cone[j] {
