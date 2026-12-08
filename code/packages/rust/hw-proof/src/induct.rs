@@ -244,6 +244,13 @@ fn cone_nodes(aig: &Aig, root: Edge) -> Vec<bool> {
     seen
 }
 
+/// Whether every primary input in the cone of `root` has an index in `allowed`.
+fn cone_inputs_within(aig: &Aig, root: Edge, allowed: &std::ops::Range<usize>) -> bool {
+    let seen = cone_nodes(aig, root);
+    (0..aig.num_nodes())
+        .all(|n| !seen[n] || !matches!(aig.node(n), Node::Input(k) if !allowed.contains(&k)))
+}
+
 impl Ob {
     /// Build the obligation `obl` of `claim` over `cut`, read as `mode`.
     pub(crate) fn build(
@@ -337,17 +344,13 @@ impl Ob {
             conj_d.push(row);
         }
         ensure_same_domain(&sym, sym_id)?;
+        // `predicate_edge` has already refused every misuse of an operation (`HW10`); the one
+        // fault it passes on is the size budget.
         if let Some(f) = sym.fault() {
-            return Err(match f {
-                crate::domain::DomainFault::TooLarge { .. } => hw(
-                    Code::Hw01,
-                    format!("the obligation is over its size budget: {f}"),
-                ),
-                _ => hw(
-                    Code::Hw10,
-                    format!("a predicate misused a bit-vector operation: {f}"),
-                ),
-            });
+            return Err(hw(
+                Code::Hw01,
+                format!("the obligation is over its size budget: {f}"),
+            ));
         }
 
         // The claim's code has run; nothing it built is trusted yet (the four checks of
@@ -381,16 +384,30 @@ impl Ob {
                 "a predicate used an edge that is not a node of the obligation's graph (an edge of a foreign AIG?)",
             ));
         }
-        // VER18 5.4 / 5.5: Env and Rst read input bits only; P reads state bits only.
-        for (e, what) in env0
-            .iter()
-            .map(|e| (e, "the environment predicate"))
-            .chain(rst0.iter().map(|e| (e, "the reset predicate")))
-        {
+        // VER18 5.4 / 5.5: Env and Rst read input bits only; P reads state bits only. The
+        // environment of clock `t` reads only the inputs of clock `t`: those of clock 0 are the
+        // cut's, those of a later clock are the fresh variables the unrolling made for it.
+        let clock_inputs = |t: usize| -> std::ops::Range<usize> {
+            if t == 0 {
+                0..n_i
+            } else {
+                let lo = n_i + n_s + (t - 1) * n_i;
+                lo..lo + n_i
+            }
+        };
+        for (t, e) in env_t.iter().enumerate() {
+            if !cone_inputs_within(sym.aig(), *e, &clock_inputs(t)) {
+                return Err(hw(
+                    Code::Hw10,
+                    "the environment predicate reads a state bit (or an input of another clock); it is a predicate over the input bits of its own clock only",
+                ));
+            }
+        }
+        for e in rst0.iter() {
             if cone_reach(sym.aig(), *e, n_i).1 {
                 return Err(hw(
                     Code::Hw10,
-                    format!("{what} reads a state bit; it is a predicate over input bits only"),
+                    "the reset predicate reads a state bit; it is a predicate over input bits only",
                 ));
             }
         }
@@ -416,7 +433,9 @@ impl Ob {
         let env_first: Vec<Edge> = env0.into_iter().collect();
         let need_rst = matches!(obl, Obl::Reset | Obl::Base(_) | Obl::Bmc);
         if need_rst {
-            let r = rst0.ok_or_else(|| hw(Code::Hw10, "the claim has no reset predicate"))?;
+            // `check_claim` guarantees the reset predicate. Were it missing, FALSE would make the
+            // constraint set unsatisfiable and the non-vacuity witness would refuse (HW07).
+            let r = rst0.unwrap_or(Edge::FALSE);
             constraints.push(r);
             witnesses.push((Role::RstSat, [env_first.clone(), vec![r]].concat()));
             witnesses.push((Role::NotRstSat, [env_first.clone(), vec![!r]].concat()));
@@ -435,11 +454,13 @@ impl Ob {
                 if matches!(obl, Obl::Step(_)) {
                     constraints.push(pall_s);
                 }
+                // `j` indexes the claim's own conjuncts. Were it out of range, FALSE makes the
+                // obligation a counterexample at once: it can never pass.
                 let p = conj_d
                     .first()
                     .and_then(|r| r.get(j))
                     .copied()
-                    .ok_or_else(|| hw(Code::Hw10, "no such conjunct"))?;
+                    .unwrap_or(Edge::FALSE);
                 if mode == Mode::Real {
                     !p
                 } else {
@@ -452,10 +473,8 @@ impl Ob {
                     per_clock.push(sym.aig_mut().and_all(row));
                 }
                 match mode {
-                    Mode::FlipProp(t) => per_clock
-                        .get(t)
-                        .copied()
-                        .ok_or_else(|| hw(Code::Hw10, "no such clock"))?,
+                    // A clock out of range reads FALSE: the control is then UNSAT and refused.
+                    Mode::FlipProp(t) => per_clock.get(t).copied().unwrap_or(Edge::FALSE),
                     _ => {
                         let negs: Vec<Edge> = per_clock.iter().map(|&e| !e).collect();
                         sym.aig_mut().or_all(&negs)
@@ -664,16 +683,20 @@ fn replay(
         }
     }
     if matches!(obl, Obl::Reset | Obl::Base(_) | Obl::Bmc) {
-        let rst = constraint_ref(&claim.rst)
-            .ok_or_else(|| hw(Code::Hw10, "the claim has no reset predicate"))?;
-        holds &= eval_pred(rst, cut, &pt.is[0], &pt.s, "reset")?;
+        // A claim with no reset predicate never reaches here (`check_claim`); it would not hold.
+        holds &= constraint_ref(&claim.rst)
+            .map(|rst| eval_pred(rst, cut, &pt.is[0], &pt.s, "reset"))
+            .transpose()?
+            .unwrap_or(false);
     }
     let pj = |j: usize, i: &[bool], s: &[bool]| -> Result<bool, Failure> {
-        let c = claim
+        // `j` indexes the claim's own conjuncts; a missing one does not hold.
+        Ok(claim
             .invs
             .get(j)
-            .ok_or_else(|| hw(Code::Hw10, "no such conjunct"))?;
-        eval_pred(c, cut, i, s, "invariant")
+            .map(|c| eval_pred(c, cut, i, s, "invariant"))
+            .transpose()?
+            .unwrap_or(false))
     };
     let pall = |i: &[bool], s: &[bool]| -> Result<bool, Failure> {
         for j in 0..claim.invs.len() {
@@ -805,8 +828,9 @@ fn witness_concrete(ctx: &Ctx<'_, '_>, role: Role, pt: &Point) -> Result<bool, F
         && match role {
             Role::RstSat | Role::NotRstSat => {
                 let rst = constraint_ref(&claim.rst)
-                    .ok_or_else(|| hw(Code::Hw10, "the claim has no reset predicate"))?;
-                eval_pred(rst, cut, &pt.is[0], &pt.s, "reset")? == (role == Role::RstSat)
+                    .map(|rst| eval_pred(rst, cut, &pt.is[0], &pt.s, "reset"))
+                    .transpose()?;
+                rst == Some(role == Role::RstSat)
             }
             Role::PremiseSat => {
                 let mut all = true;
@@ -965,6 +989,62 @@ fn describe(m: &Mutation) -> String {
     format!("{} {:?}", m.id(), m)
 }
 
+/// The netlist and cut of candidate `index`, which must be a valid netlist with the claim's
+/// own interface (`expect`): a control that changed the ports would compare nothing.
+fn candidate(
+    index: usize,
+    m: &Mutation,
+    net: &FlatNetlist,
+    expect: &CutAig,
+) -> Result<(FlatNetlist, CutAig), Failure> {
+    let Some(mutant_net) = apply(net, m) else {
+        return Err(hw(
+            Code::Hw06,
+            format!("candidate {index} ({}) is not a netlist edit", m.id()),
+        ));
+    };
+    let mutant = import(&mutant_net).map_err(|e| {
+        hw(
+            Code::Hw06,
+            format!("candidate {index} ({}) is not a valid netlist: {e}", m.id()),
+        )
+    })?;
+    if mutant.i.len() != expect.i.len() || mutant.s.len() != expect.s.len() {
+        return Err(hw(
+            Code::Hw06,
+            format!("candidate {index} ({}) changed the interface", m.id()),
+        ));
+    }
+    Ok((mutant_net, mutant))
+}
+
+/// The first candidate that makes the obligation SAT (and replay), with the survivors before it.
+fn pick_control(
+    ctx: &Ctx<'_, '_>,
+    obl: Obl,
+    candidates: &[Mutation],
+) -> Result<(usize, Mutation, Vec<String>), Failure> {
+    let mut survivors = Vec::new();
+    for (index, m) in candidates
+        .iter()
+        .enumerate()
+        .take(ctx.limits.max_candidates)
+    {
+        let (mutant_net, mutant) = candidate(index, m, ctx.net, ctx.cut)?;
+        if attempt(ctx, (&mutant_net, &mutant), obl, Mode::Real)?.is_some() {
+            return Ok((index, m.clone(), survivors));
+        }
+        survivors.push(format!("{index}: {}", describe(m)));
+    }
+    Err(hw(
+        Code::Hw06,
+        format!(
+            "no control: none of the {} candidate mutations in the cone of Bad made the obligation SAT",
+            candidates.len().min(ctx.limits.max_candidates)
+        ),
+    ))
+}
+
 /// Run every gate for one obligation.
 fn run_obligation(ctx: &Ctx<'_, '_>, obl: Obl, row_id: &str) -> Result<ObOut, Failure> {
     let ob = Ob::build(ctx.claim, ctx.cut, obl, Mode::Real, ctx.limits)?;
@@ -1011,46 +1091,7 @@ fn run_obligation(ctx: &Ctx<'_, '_>, obl: Obl, row_id: &str) -> Result<ObOut, Fa
         candidates.extend(reset_network_candidates(ctx.net, &flops));
         candidates.truncate(ctx.limits.max_candidates);
     }
-    let mut survivors = Vec::new();
-    let mut found: Option<(usize, Mutation)> = None;
-    for (index, m) in candidates
-        .iter()
-        .enumerate()
-        .take(ctx.limits.max_candidates)
-    {
-        let Some(mutant_net) = apply(ctx.net, m) else {
-            return Err(hw(
-                Code::Hw06,
-                format!("candidate {index} ({}) is not a netlist edit", m.id()),
-            ));
-        };
-        let mutant = import(&mutant_net).map_err(|e| {
-            hw(
-                Code::Hw06,
-                format!("candidate {index} ({}) is not a valid netlist: {e}", m.id()),
-            )
-        })?;
-        if mutant.i.len() != ctx.cut.i.len() || mutant.s.len() != ctx.cut.s.len() {
-            return Err(hw(
-                Code::Hw06,
-                format!("candidate {index} ({}) changed the interface", m.id()),
-            ));
-        }
-        if attempt(ctx, (&mutant_net, &mutant), obl, Mode::Real)?.is_some() {
-            found = Some((index, m.clone()));
-            break;
-        }
-        survivors.push(format!("{index}: {}", describe(m)));
-    }
-    let Some((control_index, mutation)) = found else {
-        return Err(hw(
-            Code::Hw06,
-            format!(
-                "no control: none of the {} candidate mutations in the cone of Bad made the obligation SAT",
-                candidates.len().min(ctx.limits.max_candidates)
-            ),
-        ));
-    };
+    let (control_index, mutation, survivors) = pick_control(ctx, obl, &candidates)?;
 
     // Per-conjunct controls: each compared conjunct is really compared.
     let modes: Vec<Mode> = match obl {
@@ -1133,7 +1174,8 @@ fn check_claim(claim: &Claim<'_>, cut: &CutAig, limits: &Limits) -> Result<(), F
                 ));
             }
         }
-        Kind::Invariant | Kind::Bmc => {
+        // `Invariant` and `Bmc`: `prove_transition` is called for no other kind.
+        _ => {
             let n = claim.invs.len();
             if n == 0 {
                 return Err(hw(
@@ -1177,7 +1219,6 @@ fn check_claim(claim: &Claim<'_>, cut: &CutAig, limits: &Limits) -> Result<(), F
                 }
             }
         }
-        _ => {}
     }
     Ok(())
 }
@@ -1250,14 +1291,27 @@ pub(crate) fn prove_transition(
         import(net).map_err(|e| hw(Code::Hw01, format!("the netlist cannot be imported: {e}")))?;
     check_claim(claim, &cut, limits)?;
 
+    // The obligations, the first one apart (a claim always has one: the evidence the report
+    // carries is the first row's).
+    let (head, tail): ((Obl, RowKind), Vec<(Obl, RowKind)>) = match claim.kind {
+        Kind::Reset => ((Obl::Reset, RowKind::Reset), Vec::new()),
+        Kind::Bmc => ((Obl::Bmc, RowKind::Bmc), Vec::new()),
+        _ => (
+            (Obl::Base(0), RowKind::InvariantBase),
+            std::iter::once((Obl::Step(0), RowKind::InvariantStep))
+                .chain((1..claim.invs.len()).flat_map(|j| {
+                    [
+                        (Obl::Base(j), RowKind::InvariantBase),
+                        (Obl::Step(j), RowKind::InvariantStep),
+                    ]
+                }))
+                .collect(),
+        ),
+    };
+
     // The reference: the predicates of the first obligation's build, which every later build
     // (every obligation, every control) must reproduce.
-    let first = match claim.kind {
-        Kind::Reset => Obl::Reset,
-        Kind::Bmc => Obl::Bmc,
-        _ => Obl::Base(0),
-    };
-    let reference = Ob::build(claim, &cut, first, Mode::Real, limits)?.digests;
+    let reference = Ob::build(claim, &cut, head.0, Mode::Real, limits)?.digests;
     let ctx = Ctx {
         claim,
         net,
@@ -1266,24 +1320,9 @@ pub(crate) fn prove_transition(
         reference,
     };
 
-    let obls: Vec<(Obl, RowKind)> = match claim.kind {
-        Kind::Reset => vec![(Obl::Reset, RowKind::Reset)],
-        Kind::Bmc => vec![(Obl::Bmc, RowKind::Bmc)],
-        _ => (0..claim.invs.len())
-            .flat_map(|j| {
-                [
-                    (Obl::Base(j), RowKind::InvariantBase),
-                    (Obl::Step(j), RowKind::InvariantStep),
-                ]
-            })
-            .collect(),
-    };
-
     let spec = spec_digest(claim);
     let env_id = claim.env.as_ref().map(|c| c.id.clone());
-    let mut rows = Vec::with_capacity(obls.len());
-    let mut per_row: Vec<RowEvidence> = Vec::with_capacity(obls.len());
-    for (obl, kind) in obls {
+    let one = |obl: Obl, kind: RowKind| -> Result<(Row, RowEvidence), Failure> {
         let id = row_id(claim, obl);
         let out = run_obligation(&ctx, obl, &id)?;
         let clocks = if obl == Obl::Bmc {
@@ -1298,7 +1337,7 @@ pub(crate) fn prove_transition(
             _ => LABEL_INDUCTION.to_string(),
         };
         let induction = matches!(kind, RowKind::InvariantBase | RowKind::InvariantStep);
-        rows.push(Row {
+        let row = Row {
             id: id.clone(),
             netlist: netlist_id.clone(),
             module: net.top.clone(),
@@ -1336,22 +1375,28 @@ pub(crate) fn prove_transition(
             kind: Some(kind),
             bounded: (kind == RowKind::Bmc).then_some(claim.bound),
             cites: Vec::new(),
-        });
-        per_row.push(RowEvidence {
+        };
+        let ev = RowEvidence {
             id,
             evidence: out.evidence,
             control: out.control,
             survivors: out.survivors,
-        });
-    }
-    let (evidence, control, survivors) = match per_row.first() {
-        Some(r) => (r.evidence.clone(), r.control.clone(), r.survivors.clone()),
-        None => {
-            return Err(Failure::Internal(
-                "a transition claim produced no obligation".to_string(),
-            ))
-        }
+        };
+        Ok((row, ev))
     };
+    let (first_row, first_ev) = one(head.0, head.1)?;
+    let (evidence, control, survivors) = (
+        first_ev.evidence.clone(),
+        first_ev.control.clone(),
+        first_ev.survivors.clone(),
+    );
+    let mut rows = vec![first_row];
+    let mut per_row = vec![first_ev];
+    for (obl, kind) in tail {
+        let (r, e) = one(obl, kind)?;
+        rows.push(r);
+        per_row.push(e);
+    }
     Ok(crate::prove::Report {
         rows,
         uncommitted: Uncommitted {
@@ -1642,5 +1687,123 @@ mod tests {
             }
         }
         assert!(tails > 0);
+    }
+
+    #[test]
+    fn a_predicate_that_adds_a_variable_or_replaces_the_graph_is_hw10() {
+        use bit_blaster::bv::BitVec;
+        let net = toggler(false);
+        let cut = hnl_aig::import(&net).unwrap();
+        let lim = Limits::default();
+        let conc = |d: &mut Concrete, _io: &SpecIo<crate::Lanes>| d.constant(1, 1);
+        // An extra free variable.
+        let claim = Claim::invariant("a/b/i", "s", &Rst)
+            .with_predicate(&Low)
+            .with_env_parts(
+                "a/b/e",
+                |d: &mut Symbolic, io: &SpecIo<BitVec>| {
+                    d.aig_mut().input();
+                    io.inputs[0].clone()
+                },
+                conc,
+            );
+        let e = Ob::build(&claim, &cut, Obl::Base(0), Mode::Real, &lim)
+            .err()
+            .unwrap();
+        assert!(e.to_string().contains("free variables"), "{e}");
+        // The netlist's part of the graph replaced by another graph of the same shape.
+        let claim = Claim::invariant("a/b/i", "s", &Rst)
+            .with_predicate(&Low)
+            .with_env_parts(
+                "a/b/e",
+                |d: &mut Symbolic, _io: &SpecIo<BitVec>| {
+                    let mut g = Aig::new();
+                    let a = g.input();
+                    g.input();
+                    *d.aig_mut() = g;
+                    BitVec { bits: vec![a] }
+                },
+                conc,
+            );
+        let e = Ob::build(&claim, &cut, Obl::Base(0), Mode::Real, &lim)
+            .err()
+            .unwrap();
+        assert!(e.to_string().contains("replaced the netlist's part"), "{e}");
+    }
+
+    #[test]
+    fn a_candidate_that_is_not_an_edit_not_valid_or_not_the_interface_is_hw06() {
+        let net = toggler(false);
+        let cut = hnl_aig::import(&net).unwrap();
+        let hw06 = |r: Result<(FlatNetlist, CutAig), Failure>, what: &str| {
+            let e = r.err().unwrap();
+            assert_eq!(e.code(), Some(Code::Hw06), "{e}");
+            assert!(e.to_string().contains(what), "{e}");
+        };
+        hw06(
+            candidate(
+                0,
+                &Mutation::Sibling {
+                    cell: 99,
+                    to: CellKind::Buf,
+                },
+                &net,
+                &cut,
+            ),
+            "not a netlist edit",
+        );
+        hw06(
+            candidate(
+                1,
+                &Mutation::Sibling {
+                    cell: 0,
+                    to: CellKind::And3,
+                },
+                &net,
+                &cut,
+            ),
+            "not a valid netlist",
+        );
+        // A netlist with another number of flops is another interface.
+        let mut two = toggler(false);
+        two.flops.push(two.flops[0].clone());
+        let other = hnl_aig::import(&two).unwrap();
+        hw06(
+            candidate(2, &Mutation::Identity, &net, &other),
+            "changed the interface",
+        );
+        assert!(candidate(3, &Mutation::Identity, &net, &cut).is_ok());
+    }
+
+    #[test]
+    fn a_control_search_that_finds_nothing_names_its_survivors() {
+        let net = toggler(false);
+        let cut = hnl_aig::import(&net).unwrap();
+        let lim = Limits::default();
+        let claim = Claim::reset("a/b/r", "s", &Rst, &[false]);
+        let reference = Ob::build(&claim, &cut, Obl::Reset, Mode::Real, &lim)
+            .unwrap()
+            .digests;
+        let ctx = Ctx {
+            claim: &claim,
+            net: &net,
+            cut: &cut,
+            limits: &lim,
+            reference,
+        };
+        // No candidates at all, and a list whose only entry cannot kill the obligation.
+        for list in [vec![], vec![Mutation::Identity]] {
+            let e = pick_control(&ctx, Obl::Reset, &list).unwrap_err();
+            assert_eq!(e.code(), Some(Code::Hw06), "{e}");
+            assert!(e.to_string().contains("no control"), "{e}");
+        }
+        // The reset network is a control for the reset obligation.
+        let (i, m, survivors) = pick_control(
+            &ctx,
+            Obl::Reset,
+            &[Mutation::Identity, Mutation::ResetNetwork],
+        )
+        .unwrap();
+        assert_eq!((i, m, survivors.len()), (1, Mutation::ResetNetwork, 1));
     }
 }

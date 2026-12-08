@@ -164,3 +164,149 @@ fn a_predicate_that_changes_between_builds_is_never_a_pass() {
     }
     panic!("no drift point reached a build comparison: {seen:?}");
 }
+
+// ---------------------------------------------------------- hostile symbolic forms --
+
+/// A chain of ANDs in an `Aig` that is not the obligation's: its last edge names a high node.
+fn foreign_edge() -> bit_blaster::aig::Edge {
+    let mut other = bit_blaster::aig::Aig::new();
+    let mut e = other.input();
+    for _ in 0..1000 {
+        let x = other.input();
+        e = other.and(e, x);
+    }
+    e
+}
+
+#[test]
+fn a_foreign_edge_in_a_transition_environment_is_hw10_not_a_panic() {
+    use bit_blaster::bv::BitVec;
+    use hw_proof::{Concrete, Lanes, Symbolic};
+    let net = counter();
+    let p = NotThree;
+    // Returned as the environment itself.
+    let claim = Claim::invariant("gate/t/inv", "s", &RstInput)
+        .with_predicate(&p)
+        .with_env_parts(
+            "gate/t/env",
+            |_d: &mut Symbolic, _io: &SpecIo<BitVec>| BitVec {
+                bits: vec![foreign_edge()],
+            },
+            |d: &mut Concrete, _io: &SpecIo<Lanes>| d.constant(1, 1),
+        );
+    let e = prove(&claim, &net, &Limits::default()).unwrap_err();
+    assert_eq!(e.code(), Some(Code::Hw10), "{e}");
+    assert!(
+        e.to_string().contains("not a node of the obligation"),
+        "{e}"
+    );
+    // Handed to an operation, so the dangling child sits inside the predicate's own cone.
+    let claim = Claim::bmc("gate/t/bmc", "s", &RstInput, 2)
+        .with_predicate(&p)
+        .with_env_parts(
+            "gate/t/env",
+            |d: &mut Symbolic, io: &SpecIo<BitVec>| {
+                let f = BitVec {
+                    bits: vec![foreign_edge()],
+                };
+                d.or(&io.inputs[1], &f)
+            },
+            |d: &mut Concrete, _io: &SpecIo<Lanes>| d.constant(1, 1),
+        );
+    let e = prove(&claim, &net, &Limits::default()).unwrap_err();
+    assert_eq!(e.code(), Some(Code::Hw10), "{e}");
+}
+
+// ---------------------------------------------- symbolic and concrete forms diverge --
+
+#[test]
+fn a_concrete_form_that_disagrees_with_the_symbolic_one_is_never_a_pass() {
+    use bit_blaster::bv::BitVec;
+    use hw_proof::{Concrete, Lanes, Symbolic};
+    use std::cell::Cell;
+    let net = counter();
+    let p = NotThree;
+    let bad = NotOne;
+    let mut seen = std::collections::BTreeSet::new();
+    for after in 0..200u32 {
+        let calls = Cell::new(0u32);
+        let conc = |d: &mut Concrete, _io: &SpecIo<Lanes>| {
+            let n = calls.get();
+            calls.set(n + 1);
+            d.constant(1, u128::from(n < after))
+        };
+        let sym = |d: &mut Symbolic, _io: &SpecIo<BitVec>| d.constant(1, 1);
+        let claims = [
+            Claim::reset("gate/t/reset", "s", &RstInput, &[false, false]).with_env_parts(
+                "gate/t/env",
+                sym,
+                conc,
+            ),
+            Claim::invariant("gate/t/inv", "s", &RstInput)
+                .with_predicate(&p)
+                .with_env_parts("gate/t/env", sym, conc),
+            Claim::bmc("gate/t/bmc", "s", &RstInput, 3)
+                .with_predicate(&p)
+                .with_env_parts("gate/t/env", sym, conc),
+            // Properties that really fail, so a SAT model is decoded and replayed.
+            Claim::invariant("gate/t/bad", "s", &RstInput)
+                .with_predicate(&bad)
+                .with_env_parts("gate/t/env", sym, conc),
+            Claim::bmc("gate/t/bad-bmc", "s", &RstInput, 5)
+                .with_predicate(&bad)
+                .with_env_parts("gate/t/env", sym, conc),
+        ];
+        for claim in claims {
+            calls.set(0);
+            match prove(&claim, &net, &Limits::default()) {
+                Ok(_) => {}
+                Err(e) => {
+                    let m = e.to_string();
+                    seen.insert(m.chars().take(48).collect::<String>());
+                }
+            }
+        }
+    }
+    eprintln!("{seen:#?}");
+    for needle in [
+        "non-vacuity model does not s",
+        "SAT model violates the clai",
+        "the control's model violate",
+        "the unmutated obligation al",
+    ] {
+        assert!(
+            seen.iter().any(|m| m.contains(needle)),
+            "{needle}: {seen:#?}"
+        );
+    }
+}
+
+#[test]
+fn an_environment_that_reads_state_only_at_a_later_clock_is_hw10() {
+    use bit_blaster::bv::BitVec;
+    use hw_proof::{Concrete, Lanes, Symbolic};
+    use std::cell::Cell;
+    let net = counter();
+    let p = NotThree;
+    // Clean at clock 0 (the first call of each build), a read of the state at clocks 1 and 2.
+    let calls = Cell::new(0u32);
+    let claim = Claim::bmc("gate/t/bmc", "s", &RstInput, 3)
+        .with_predicate(&p)
+        .with_env_parts(
+            "gate/t/env",
+            |d: &mut Symbolic, io: &SpecIo<BitVec>| {
+                let n = calls.get();
+                calls.set(n + 1);
+                if n.is_multiple_of(3) {
+                    d.constant(1, 1)
+                } else {
+                    let q = d.bit(&io.state, 0);
+                    d.or(&q, &io.inputs[1])
+                }
+            },
+            |d: &mut Concrete, _io: &SpecIo<Lanes>| d.constant(1, 1),
+        );
+    let e = prove(&claim, &net, &Limits::default()).unwrap_err();
+    assert_eq!(e.code(), Some(Code::Hw10), "{e}");
+    assert!(e.to_string().contains("reads a state bit"), "{e}");
+}

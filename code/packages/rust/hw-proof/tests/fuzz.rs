@@ -11,6 +11,15 @@
 //!   row means a transition from a `P`-state to a non-`P`-state exists. A true but
 //!   non-inductive invariant fails the step with a counterexample to induction (the start
 //!   state unreachable): that is the expected, benign outcome and is counted.
+//! * The designs have 1 to 5 flops (so at most 2^5 states times 8 input points for the oracle),
+//!   a mix of `DFF`, `DFF_R`, `DFF_S` and `DFF_RS` flops (the latter two reset by `rst` and set
+//!   by `a`), gated, held and unreset flops. The claims carry 1 to 3 conjuncts (the oracle checks
+//!   the conjunction as the premise of every step row), a random environment over the input
+//!   pins that restricts the oracle's transitions, a reset predicate that is any truth table over
+//!   the pins `rst`, `a`, `b` (not only `rst`), and a random initial value. One scenario per
+//!   three designs goes through `gen` with a reset claim, the invariant and a step claim stated
+//!   under it (its specification is the design's own transition table), cross-checked against
+//!   the oracle.
 //! * `HW06` (no control: the property is insensitive to every edit) and `HW07` (a vacuous
 //!   constraint set) are no verdict, never a pass; they are counted. Anything else (an
 //!   internal error, a code that makes no sense) fails the test.
@@ -20,7 +29,7 @@ use common::*;
 use gate_netlist_format::Netlist;
 use hnl_builder::{NetlistBuilder, Sig};
 use hnl_flat::{FlatNetlist, Machine};
-use hw_proof::{BvDomain, Claim, Code, Failure, Limits, Pred, SpecIo};
+use hw_proof::{BvDomain, Claim, Code, Failure, Job, Limits, Pred, SpecIo};
 
 struct Rng(u64);
 
@@ -89,7 +98,25 @@ fn random_design(rng: &mut Rng, k: usize) -> FlatNetlist {
     }
     b.output_bus("q", &q);
     let nl: Netlist = b.finish().expect("builds");
-    flat(nl)
+    let mut net = flat(nl);
+    // Ids: 0 and 1 are the constants, then `clk` 2, `rst` 3, `a` 4, `b` 5. A `DFF_R` becomes a
+    // `DFF_S` (set by `rst`) or a `DFF_RS` (reset by `rst`, set by `a`) a third of the time each.
+    for f in &mut net.flops {
+        if f.kind == hnl_flat::FlopKind::DffR {
+            match rng.below(3) {
+                0 => {
+                    f.kind = hnl_flat::FlopKind::DffS;
+                    f.s = f.r.take();
+                }
+                1 => {
+                    f.kind = hnl_flat::FlopKind::DffRs;
+                    f.s = Some(4);
+                }
+                _ => {}
+            }
+        }
+    }
+    net
 }
 
 /// A random predicate over the state bits in reverse Polish form.
@@ -100,6 +127,8 @@ enum Op {
     And,
     Or,
     Xor,
+    /// A leaf: the state is a member of the set (indexed by the state as a number).
+    Member(Vec<bool>),
 }
 
 #[derive(Clone, Debug)]
@@ -133,6 +162,13 @@ impl RandPred {
         for op in &self.0 {
             match op {
                 Op::Bit(k) => st.push(s[*k]),
+                Op::Member(set) => {
+                    let n = s
+                        .iter()
+                        .enumerate()
+                        .fold(0, |a, (i, &b)| a | (usize::from(b) << i));
+                    st.push(set[n]);
+                }
                 Op::Not => {
                     let a = st.pop().unwrap();
                     st.push(!a);
@@ -157,6 +193,16 @@ impl Pred for RandPred {
         for op in &self.0 {
             match op {
                 Op::Bit(k) => st.push(d.bit(&io.state, *k)),
+                Op::Member(set) => {
+                    let w = d.width(&io.state);
+                    let mut acc = d.constant(1, 0);
+                    for (n, _) in set.iter().enumerate().filter(|(_, &m)| m) {
+                        let c = d.constant(w, n as u128);
+                        let is = d.eq(&io.state, &c);
+                        acc = d.or(&acc, &is);
+                    }
+                    st.push(acc);
+                }
                 Op::Not => {
                     let a = st.pop().unwrap();
                     st.push(d.not(&a));
@@ -175,6 +221,62 @@ impl Pred for RandPred {
     }
 }
 
+/// A predicate over the input pins `(rst, a, b)` that is true exactly on the points whose bit is
+/// set in `mask` (point = `rst | a << 1 | b << 2`).
+struct TruthPred(u8);
+
+impl Pred for TruthPred {
+    fn eval<D: BvDomain>(&self, d: &mut D, io: &SpecIo<D::V>) -> D::V {
+        let lit = |d: &mut D, v: &D::V, bit: bool| if bit { v.clone() } else { d.not(v) };
+        let mut acc = d.constant(1, 0);
+        for point in 0..8usize {
+            if self.0 >> point & 1 == 0 {
+                continue;
+            }
+            let r = lit(d, &io.inputs[1], point & 1 == 1);
+            let a = lit(d, &io.inputs[2], point & 2 == 2);
+            let b = lit(d, &io.inputs[3], point & 4 == 4);
+            let ra = d.and(&r, &a);
+            let term = d.and(&ra, &b);
+            acc = d.or(&acc, &term);
+        }
+        acc
+    }
+}
+
+/// The design's own transition and output tables as a step specification.
+struct TableSpec {
+    k: usize,
+    next: Vec<[usize; 8]>,
+    out: Vec<[usize; 8]>,
+}
+
+impl hw_proof::Spec for TableSpec {
+    fn eval<D: BvDomain>(&self, d: &mut D, io: &SpecIo<D::V>) -> hw_proof::SpecOut<D::V> {
+        let ra = d.concat(&io.inputs[2], &io.inputs[1]);
+        let inp = d.concat(&io.inputs[3], &ra);
+        let mut next = d.constant(self.k, 0);
+        let mut out = d.constant(self.k, 0);
+        for s in 0..1usize << self.k {
+            let cs = d.constant(self.k, s as u128);
+            let is_s = d.eq(&io.state, &cs);
+            for i in 0..8usize {
+                let ci = d.constant(3, i as u128);
+                let is_i = d.eq(&inp, &ci);
+                let cond = d.and(&is_s, &is_i);
+                let n = d.constant(self.k, self.next[s][i] as u128);
+                let o = d.constant(self.k, self.out[s][i] as u128);
+                next = d.mux(&cond, &n, &next);
+                out = d.mux(&cond, &o, &out);
+            }
+        }
+        hw_proof::SpecOut {
+            outputs: vec![out],
+            next: Some(next),
+        }
+    }
+}
+
 /// One clock on the cycle model: `u = [clk, rst, a, b]`.
 fn step(m: &mut Machine, s: &[bool], rst: bool, a: bool, b: bool) -> Vec<bool> {
     m.set_state(s).unwrap();
@@ -190,20 +292,31 @@ struct Oracle {
     k: usize,
     /// `next[s][input]`, input = rst | a << 1 | b << 2 (state and next as numbers).
     next: Vec<[usize; 8]>,
+    /// The outputs at the same points.
+    out: Vec<[usize; 8]>,
+    /// The input points the environment allows.
+    env: [bool; 8],
+    /// The input points that are a reset (and allowed).
+    rst: [bool; 8],
 }
 
 impl Oracle {
-    fn new(net: &FlatNetlist, k: usize) -> Oracle {
+    fn new(net: &FlatNetlist, k: usize, env_mask: u8, rst_mask: u8) -> Oracle {
         let mut m = Machine::new(net).unwrap();
         let num = |v: &[bool]| {
             v.iter()
                 .enumerate()
                 .fold(0, |a, (i, &b)| a | (usize::from(b) << i))
         };
+        let mut out = Vec::new();
         let next = (0..1usize << k)
             .map(|s| {
                 let mut row = [0usize; 8];
+                let mut orow = [0usize; 8];
                 for (inp, slot) in row.iter_mut().enumerate() {
+                    let u = [false, inp & 1 == 1, inp & 2 == 2, inp & 4 == 4];
+                    m.set_state(&bits(s, k)).unwrap();
+                    orow[inp] = num(&m.outputs(&u).unwrap());
                     *slot = num(&step(
                         &mut m,
                         &bits(s, k),
@@ -212,23 +325,44 @@ impl Oracle {
                         inp & 4 == 4,
                     ));
                 }
+                out.push(orow);
                 row
             })
             .collect();
-        Oracle { k, next }
+        let env: [bool; 8] = std::array::from_fn(|p| env_mask >> p & 1 == 1);
+        let rst: [bool; 8] = std::array::from_fn(|p| env[p] && rst_mask >> p & 1 == 1);
+        Oracle {
+            k,
+            next,
+            out,
+            env,
+            rst,
+        }
     }
 
-    /// The reset image: every state reached by one clock with `rst = 1`, from any state.
+    /// The reset image: every state reached by one clock on a reset input point, from any state.
     fn image(&self) -> Vec<usize> {
         let mut v: Vec<usize> = Vec::new();
         for row in &self.next {
-            for inp in (1..8).step_by(2) {
+            for inp in (0..8).filter(|&p| self.rst[p]) {
                 if !v.contains(&row[inp]) {
                     v.push(row[inp]);
                 }
             }
         }
         v
+    }
+
+    /// Successors of `s` under the environment.
+    fn succ(&self, s: usize) -> impl Iterator<Item = usize> + '_ {
+        (0..8)
+            .filter(|&p| self.env[p])
+            .map(move |p| self.next[s][p])
+    }
+
+    /// Whether a reset point exists at all (otherwise `Rst and Env` is vacuous).
+    fn has_reset(&self) -> bool {
+        self.rst.iter().any(|&b| b)
     }
 
     fn reset_ok(&self, init: usize) -> bool {
@@ -239,43 +373,65 @@ impl Oracle {
         p.native(&bits(s, self.k))
     }
 
+    fn holds_all(&self, ps: &[RandPred], s: usize) -> bool {
+        ps.iter().all(|p| self.holds(p, s))
+    }
+
     fn base_ok(&self, p: &RandPred) -> bool {
         self.image().iter().all(|&s| self.holds(p, s))
     }
 
-    fn step_ok(&self, p: &RandPred) -> bool {
+    /// Step row `j` of a set: from every state where the whole set holds, every allowed
+    /// successor satisfies conjunct `j`.
+    fn step_ok(&self, ps: &[RandPred], j: usize) -> bool {
         (0..1usize << self.k)
-            .filter(|&s| self.holds(p, s))
-            .all(|s| self.next[s].iter().all(|&t| self.holds(p, t)))
+            .filter(|&s| self.holds_all(ps, s))
+            .all(|s| self.succ(s).all(|t| self.holds(&ps[j], t)))
     }
 
-    /// Explicit-state reachability from the reset image: does `P` hold on every state?
-    fn reachable_ok(&self, p: &RandPred) -> bool {
+    fn rows_ok(&self, ps: &[RandPred]) -> bool {
+        (0..ps.len()).all(|j| self.base_ok(&ps[j]) && self.step_ok(ps, j))
+    }
+
+    /// The states reachable from the reset image under the environment.
+    fn reachable(&self) -> Vec<bool> {
+        let mut seen = vec![false; 1 << self.k];
+        let mut todo = self.image();
+        while let Some(s) = todo.pop() {
+            if !std::mem::replace(&mut seen[s], true) {
+                todo.extend(self.succ(s));
+            }
+        }
+        seen
+    }
+
+    /// Explicit-state reachability from the reset image: does the set hold on every state?
+    fn reachable_ok(&self, ps: &[RandPred]) -> bool {
         let mut seen = vec![false; 1 << self.k];
         let mut todo = self.image();
         while let Some(s) = todo.pop() {
             if std::mem::replace(&mut seen[s], true) {
                 continue;
             }
-            if !self.holds(p, s) {
+            if !self.holds_all(ps, s) {
                 return false;
             }
-            todo.extend(self.next[s].iter().copied());
+            todo.extend(self.succ(s));
         }
         true
     }
 
-    /// `P` on `s_0 .. s_{n-1}`: the image, then `n - 1` more clocks of any input.
-    fn bounded_ok(&self, p: &RandPred, n: usize) -> bool {
+    /// The set on `s_0 .. s_{n-1}`: the image, then `n - 1` more clocks of any allowed input.
+    fn bounded_ok(&self, ps: &[RandPred], n: usize) -> bool {
         let mut layer = self.image();
         for step in 0..n {
-            if layer.iter().any(|&s| !self.holds(p, s)) {
+            if layer.iter().any(|&s| !self.holds_all(ps, s)) {
                 return false;
             }
             if step + 1 < n {
                 let mut nxt: Vec<usize> = Vec::new();
                 for &s in &layer {
-                    for &t in &self.next[s] {
+                    for t in self.succ(s) {
                         if !nxt.contains(&t) {
                             nxt.push(t);
                         }
@@ -299,36 +455,82 @@ struct Tally {
     reset_bad: usize,
     bmc_ok: usize,
     bmc_bad: usize,
+    multi_conjunct_ok: usize,
+    with_env: usize,
+    cite_ok: usize,
+    cite_refused: usize,
 }
 
 fn no_verdict(e: &Failure) -> bool {
     matches!(e.code(), Some(Code::Hw06 | Code::Hw07))
 }
 
+/// The index of the conjunct a row id names (`gate/f/inv/c1/step` is 1; an unnamed one is 0).
+fn conjunct_of(row: &str, many: bool) -> usize {
+    if !many {
+        return 0;
+    }
+    let parts: Vec<&str> = row.split('/').collect();
+    parts[parts.len() - 2][1..].parse().unwrap()
+}
+
+/// The claim under the environment `env`, when there is one.
+fn wenv<'a>(has_env: bool, env: &'a TruthPred, c: Claim<'a>) -> Claim<'a> {
+    if has_env {
+        c.with_env("gate/f/env", env)
+    } else {
+        c
+    }
+}
+
 #[test]
 fn the_engine_agrees_with_explicit_state_enumeration_on_random_designs() {
     let mut rng = Rng(0x9E37_79B9_7F4A_7C15);
     let mut t = Tally::default();
-    for round in 0..400 {
+    for round in 0..240 {
         let k = 1 + rng.below(5);
         let net = random_design(&mut rng, k);
-        let o = Oracle::new(&net, k);
-        let rst = RstInput;
+        // The reset predicate: the pin `rst` or any truth table over (rst, a, b); the
+        // environment: none, or any non-empty truth table over the input pins.
+        let rst_mask = if rng.below(2) == 0 {
+            0xAA
+        } else {
+            1 + rng.below(255) as u8
+        };
+        let env_mask = if rng.below(2) == 0 {
+            0xFF
+        } else {
+            1 + rng.below(255) as u8
+        };
+        let rst = TruthPred(rst_mask);
+        let env = TruthPred(env_mask);
+        let has_env = env_mask != 0xFF;
+        t.with_env += usize::from(has_env);
+        let o = Oracle::new(&net, k, env_mask, rst_mask);
         let limits = Limits::default();
 
-        // reset (init all 0).
-        let claim = Claim::reset("gate/f/reset", "fuzz", &rst, &vec![false; k]);
+        // reset, to a random initial value (all zeros half of the time).
+        let init_n = if rng.below(2) == 0 {
+            0
+        } else {
+            rng.below(1 << k)
+        };
+        let claim = wenv(
+            has_env,
+            &env,
+            Claim::reset("gate/f/reset", "fuzz", &rst, &bits(init_n, k)),
+        );
         match prove(&claim, &net, &limits) {
             Ok(_) => {
                 assert!(
-                    o.reset_ok(0),
+                    o.has_reset() && o.reset_ok(init_n),
                     "round {round}: reset accepted but the oracle disagrees"
                 );
                 t.reset_ok += 1;
             }
             Err(Failure::Counterexample(_)) => {
                 assert!(
-                    !o.reset_ok(0),
+                    !o.reset_ok(init_n),
                     "round {round}: reset refused but the oracle agrees"
                 );
                 t.reset_bad += 1;
@@ -337,39 +539,72 @@ fn the_engine_agrees_with_explicit_state_enumeration_on_random_designs() {
             Err(e) => panic!("round {round}: reset: {e}"),
         }
 
-        // 1-induction and bmc of a random predicate.
-        let p = RandPred::random(&mut rng, k);
-        let inv = Claim::invariant("gate/f/inv", "fuzz", &rst).with_predicate(&p);
-        match prove(&inv, &net, &limits) {
+        // 1-induction and bmc of one to three random conjuncts.
+        let m = 1 + rng.below(3);
+        // Random conjuncts, or (most of the time) the exact reachable set and supersets of it:
+        // those are inductive as a set, so the accepting paths get exercised too.
+        let informed = o.has_reset() && rng.below(5) < 3;
+        let reach = o.reachable();
+        let ps: Vec<RandPred> = (0..m)
+            .map(|j| {
+                if informed {
+                    let set: Vec<bool> = reach
+                        .iter()
+                        .map(|&r| r || (j > 0 && rng.below(3) == 0))
+                        .collect();
+                    RandPred(vec![Op::Member(set)])
+                } else {
+                    RandPred::random(&mut rng, k)
+                }
+            })
+            .collect();
+        let build_inv = || {
+            let mut c = Claim::invariant("gate/f/inv", "fuzz", &rst);
+            if m == 1 {
+                c = c.with_predicate(&ps[0]);
+            } else {
+                for (j, p) in ps.iter().enumerate() {
+                    c = c.with_conjunct(&format!("c{j}"), p);
+                }
+            }
+            wenv(has_env, &env, c)
+        };
+        match prove(&build_inv(), &net, &limits) {
             Ok(r) => {
-                assert_eq!(r.rows.len(), 2);
+                assert_eq!(r.rows.len(), 2 * m);
                 // SOUNDNESS: checked implies no reachable violation.
                 assert!(
-                    o.reachable_ok(&p),
-                    "round {round}: UNSOUND, accepted {p:?} but a reachable state violates it"
+                    o.has_reset() && o.reachable_ok(&ps),
+                    "round {round}: UNSOUND, accepted {ps:?} but a reachable state violates it"
                 );
-                assert!(o.base_ok(&p) && o.step_ok(&p), "round {round}: {p:?}");
+                assert!(o.rows_ok(&ps), "round {round}: {ps:?}");
                 t.ok += 1;
+                t.multi_conjunct_ok += usize::from(m > 1);
             }
             Err(Failure::Counterexample(c)) => {
+                let j = conjunct_of(&c.claim, m > 1);
+                // The rows run in the order base_0, step_0, base_1, step_1 ...: every row
+                // before the refused one holds.
+                for i in 0..j {
+                    assert!(o.base_ok(&ps[i]) && o.step_ok(&ps, i), "round {round}");
+                }
                 if c.claim.ends_with("/base") {
-                    assert!(!o.base_ok(&p), "round {round}: base refused, oracle holds");
                     assert!(
-                        !o.reachable_ok(&p),
-                        "round {round}: an image state violates P"
+                        !o.base_ok(&ps[j]),
+                        "round {round}: base refused, oracle holds"
                     );
                     t.cex_base += 1;
                 } else {
                     assert!(c.claim.ends_with("/step"), "{}", c.claim);
                     assert!(
-                        o.base_ok(&p),
-                        "round {round}: the base would have failed first"
+                        o.base_ok(&ps[j]),
+                        "round {round}: the base would fail first"
                     );
                     assert!(
-                        !o.step_ok(&p),
+                        !o.step_ok(&ps, j),
                         "round {round}: step refused, oracle inductive"
                     );
-                    if o.reachable_ok(&p) {
+                    if o.reachable_ok(&ps) {
                         t.cex_step_benign += 1;
                     } else {
                         t.cex_step_real += 1;
@@ -381,33 +616,112 @@ fn the_engine_agrees_with_explicit_state_enumeration_on_random_designs() {
         }
 
         let n = 1 + rng.below(4);
-        let bmc = Claim::bmc("gate/f/bmc", "fuzz", &rst, n as u32).with_predicate(&p);
-        match prove(&bmc, &net, &limits) {
+        let mut bmc = Claim::bmc("gate/f/bmc", "fuzz", &rst, n as u32);
+        for (j, p) in ps.iter().enumerate() {
+            bmc = bmc.with_conjunct(&format!("c{j}"), p);
+        }
+        match prove(&wenv(has_env, &env, bmc), &net, &limits) {
             Ok(r) => {
                 assert!(
-                    o.bounded_ok(&p, n),
-                    "round {round}: bmc({n}) accepted {p:?}, oracle disagrees"
+                    o.has_reset() && o.bounded_ok(&ps, n),
+                    "round {round}: bmc({n}) accepted {ps:?}, oracle disagrees"
                 );
                 assert_eq!(r.rows[0].bounded, Some(n as u32));
                 t.bmc_ok += 1;
             }
             Err(Failure::Counterexample(_)) => {
                 assert!(
-                    !o.bounded_ok(&p, n),
-                    "round {round}: bmc({n}) refused {p:?}, oracle holds"
+                    !o.bounded_ok(&ps, n),
+                    "round {round}: bmc({n}) refused {ps:?}, oracle holds"
                 );
                 t.bmc_bad += 1;
             }
             Err(e) if no_verdict(&e) => t.no_verdict += 1,
             Err(e) => panic!("round {round}: bmc: {e}"),
         }
+
+        // The citation scenario: a reset claim, the invariant, and a step claim (the design's
+        // own transition table as its specification) stated under the invariant.
+        if round % 3 == 0 && k <= 3 {
+            let spec = TableSpec {
+                k,
+                next: o.next.clone(),
+                out: o.out.clone(),
+            };
+            // The reset value is the image's state when it is a single one.
+            let cinit = o.image().first().copied().unwrap_or(0);
+            let reset = wenv(
+                has_env,
+                &env,
+                Claim::reset("gate/f/reset", "fuzz", &rst, &bits(cinit, k)),
+            );
+            let step = {
+                let mut c = Claim::step("gate/f/step", "fuzz", &spec)
+                    .with_inv("gate/f/inv", "gate/f/reset", &ps[0])
+                    .with_rst(&rst);
+                for p in &ps[1..] {
+                    c = c.with_inv_conjunct(p);
+                }
+                wenv(has_env, &env, c)
+            };
+            let jobs = vec![
+                Job {
+                    claim: reset,
+                    net: &net,
+                },
+                Job {
+                    claim: build_inv(),
+                    net: &net,
+                },
+                Job {
+                    claim: step,
+                    net: &net,
+                },
+            ];
+            // With one conjunct the invariant claim states it unnamed; the digest of a set of
+            // one is the same either way.
+            match gen("f", &limits, &jobs) {
+                Ok(g) => {
+                    assert!(
+                        o.has_reset() && o.reset_ok(cinit) && o.rows_ok(&ps),
+                        "round {round}: the closure emitted rows the oracle does not support"
+                    );
+                    let rr = hw_proof::rungs(&g.rows);
+                    for (row, rung) in g.rows.iter().zip(&rr) {
+                        if row.id.starts_with("gate/f/step/miter") {
+                            assert_eq!(*rung, hw_proof::Rung::Checked, "round {round}");
+                            assert_eq!(row.cites.len(), 1 + 2 * m, "round {round}");
+                        }
+                    }
+                    t.cite_ok += 1;
+                }
+                Err(e) if no_verdict(&e) => t.no_verdict += 1,
+                Err(Failure::Counterexample(c)) => {
+                    assert!(
+                        !c.claim.starts_with("gate/f/step"),
+                        "round {round}: the exact specification was refused: {c:?}"
+                    );
+                    if c.claim.starts_with("gate/f/reset") {
+                        assert!(!o.reset_ok(cinit), "round {round}");
+                    } else {
+                        assert!(!o.rows_ok(&ps), "round {round}");
+                    }
+                    t.cite_refused += 1;
+                }
+                Err(e) => panic!("round {round}: citation scenario: {e}"),
+            }
+        }
     }
     eprintln!("fuzz tally: {t:?}");
-    // The fuzz must actually exercise both verdicts of every claim kind.
-    assert!(t.ok >= 5, "{t:?}");
-    assert!(t.cex_base >= 3 && t.cex_step_real >= 3, "{t:?}");
+    // The fuzz must actually exercise both verdicts of every claim kind. Observed on this
+    // seed: ok 70, multi 46, cex_base 38, step_real 9, step_benign 1, reset_ok 30, reset_bad
+    // 189, bmc_ok 92, bmc_bad 51, env 100, cite_ok 6, cite_refused 32, no_verdict 253.
+    assert!(t.ok >= 50 && t.multi_conjunct_ok >= 30, "{t:?}");
+    assert!(t.cex_base >= 25 && t.cex_step_real >= 5, "{t:?}");
     assert!(t.cex_step_benign >= 1, "{t:?}");
-    assert!(t.reset_ok >= 3 && t.reset_bad >= 3, "{t:?}");
-    assert!(t.bmc_ok >= 3 && t.bmc_bad >= 3, "{t:?}");
-    assert!(t.no_verdict < 400 * 3 / 2, "too many undecided: {t:?}");
+    assert!(t.reset_ok >= 20 && t.reset_bad >= 120, "{t:?}");
+    assert!(t.bmc_ok >= 60 && t.bmc_bad >= 35, "{t:?}");
+    assert!(t.with_env >= 80, "{t:?}");
+    assert!(t.cite_ok >= 4 && t.cite_refused >= 20, "{t:?}");
+    assert!(t.no_verdict < 280, "too many undecided: {t:?}");
 }
