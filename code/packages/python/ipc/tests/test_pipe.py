@@ -11,7 +11,7 @@ These tests verify:
 8. Properties (is_empty, is_full, available, space, is_eof, capacity)
 """
 
-import pytest
+from _harness import raises
 
 from ipc import Pipe
 
@@ -187,14 +187,14 @@ class TestPipeEOFAndBrokenPipe:
         """
         pipe = Pipe(capacity=64)
         pipe.close_read()
-        with pytest.raises(BrokenPipeError):
+        with raises(BrokenPipeError):
             pipe.write(b"nobody home")
 
     def test_write_after_close_write(self) -> None:
         """Writing after close_write raises BrokenPipeError."""
         pipe = Pipe(capacity=64)
         pipe.close_write()
-        with pytest.raises(BrokenPipeError):
+        with raises(BrokenPipeError):
             pipe.write(b"too late")
 
     def test_read_after_close_read(self) -> None:
