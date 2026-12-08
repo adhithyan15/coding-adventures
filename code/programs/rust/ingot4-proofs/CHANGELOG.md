@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.4.0
+
+Slice 2 claims (VER18 5.3, 5.5, 8.8, 12.2, 12.3): reset, the stack-pointer invariant, and the
+stack stated under it.
+
+- `src/reset_spec.rs`: `RstAt` (the `rst` predicate, by port index; a test checks the port is
+  named `rst`) and seven `reset` claims, `<block>/reset` for `pc-w8`, `pc-w12`, `acc-cy`,
+  `stack-w8`, `stack-w12`, `model/stack-d3-w3` and `model/regfile-4x1`: from any state, with
+  `rst = 1`, one clock gives all-zero (PF46 section 5, PF46d section 7), no don't-care flop.
+- `src/stack_inv.rs`: `PtrNotThree` (`NOT(ptr[1] AND ptr[0])`, VER18 12.3), the three invariant
+  claims `inv/stack-ptr-w8`, `inv/stack-ptr-w12`, `model/inv/stack-ptr-w3` (1-induction, base and
+  step rows), and `StackModSpec`, the pure mod-3 stack with nothing about `ptr = 3`, in three
+  step claims `stack-w8-under-inv`, `stack-w12-under-inv`, `model/stack-d3-w3-under-inv` that cite
+  the invariant and the reset claim. The all-states stack claims are kept. The netlist satisfies
+  the invariant at every width.
+- The necessity control (VER18 7.2) is a test, because the engine has no `M-relax`: the same pure
+  specification without `with_inv` is SAT with `ptr = 3`.
+- Not added: a reset claim for `regfile-16x4`. The engine refuses it (`HW06`: its control search
+  truncates the candidate list at 256 before appending the reset-network candidate; see README).
+- Receipt: 24 claims, 35 rows; `gen` and `check` about 0.8 s and 12 MB in release.
+- Tests: `tests/reset_inv.rs` (12). Existing count assertions updated (`engine.rs`, `hostile.rs`);
+  `words.rs` accepts a row stated under an invariant as `tested` when read alone.
+- VER18 12.2/12.3 updated: per-width ids for the invariant and the under-invariant stack claim.
+
 ## 0.3.0
 
 Slice #20804 (step-equivalence part): the return stack and the register file.
