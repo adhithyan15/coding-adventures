@@ -139,13 +139,12 @@ impl Oracle for IsaOracle {
         };
         let (next, used) =
             step_scalar(&self.isa, &case, self.defect()).map_err(OracleError::new)?;
-        if pc + usize::from(used) >= size
-            && next.pc == ((pc + usize::from(used)) & (size - 1)) as u16
-        {
-            // Fell through the end of the address space. (A jump to the same address is not a wrap.)
-            self.wrapped = self.wrapped
-                || decode(byte0).is_none_or(|o| !matches!(o.mnemonic, "JUN" | "JMS" | "BBL"));
-        }
+        // Fell through the end of the address space? (`JUN JMS BBL` set the PC outright, so
+        // landing on the wrapped address is a jump, not a wrap.) Non-short-circuit `&` keeps
+        // this one expression, not three paths.
+        let end = pc + usize::from(used);
+        let sets_pc = matches!(mnemonic(byte0), "JUN" | "JMS" | "BBL");
+        self.wrapped |= (end >= size) & !sets_pc & (usize::from(next.pc) == end & (size - 1));
         self.state = next;
         if decode(byte0).is_none() {
             if self.undefined.len() < MAX_UNDEFINED {

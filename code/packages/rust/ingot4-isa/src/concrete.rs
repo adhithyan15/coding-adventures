@@ -9,7 +9,7 @@
 //!   lane:     0   1   2  ...  63
 //!   acc[0]:  w0  bit0 of acc in lane 0 is bit 0 of word 0, in lane 1 bit 1, ...
 //!
-//!   values 5, 2, 7 in lanes 0, 1, 2:  word[0] = 0b101   word[1] = 0b100   word[2] = 0b101
+//!   values 5, 2, 7 in lanes 0, 1, 2:  word[0] = 0b101   word[1] = 0b110   word[2] = 0b101
 //! ```
 //!
 //! Scalars are masked to their architectural width on the way in (an `acc` of `0x1F` becomes

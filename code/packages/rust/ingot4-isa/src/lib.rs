@@ -22,12 +22,36 @@
 //! The contract is `code/specs/ISA-ingot4-step-model.md`; PF46 section numbers are cited
 //! inline at each rule in [`step`]. The README has the diagrams and truth tables.
 //!
+//! ## An example: one `ADD`, then the same step as a circuit
+//!
+//! ```
+//! use ingot4_isa::concrete::{step_scalar, Case};
+//! use ingot4_isa::symbolic::{bit_blast, DEFAULT_MAX_ANDS};
+//! use ingot4_isa::Isa;
+//! use cpu_lockstep::ArchState;
+//!
+//! let isa = Isa::new(12)?; // the architectural 12-bit PC
+//! let mut before = ArchState::default();
+//! before.acc = 9;
+//! before.regs[3] = 8;
+//! before.carry = true;
+//! // ADD R3 (0x83): 9 + 8 + carry 1 = 18 = 1 0010, so acc = 2 and the carry is set.
+//! let case = Case { state: before, byte0: 0x83, byte1: 0, test: false };
+//! let (after, consumed) = step_scalar(&isa, &case, None)?;
+//! assert_eq!((after.acc, after.carry, after.pc, consumed), (2, true, 1, 1));
+//!
+//! // The very same function, built as an AIG for the miter:
+//! let circuit = bit_blast(12, DEFAULT_MAX_ANDS, None)?;
+//! assert!(circuit.ands() > 1000);
+//! # Ok::<(), ingot4_isa::IsaError>(())
+//! ```
+//!
 //! ## Module map
 //!
 //! | module | what it holds |
 //! |---|---|
 //! | [`step`] | [`Isa`] and the one definition of the semantics |
-//! | [`state`] | [`State`], generic over the value type; the 25 fields and their widths |
+//! | [`state`] | [`State`], generic over the value type; the 24 fields and their widths |
 //! | [`opcodes`] | an independent opcode table (length, mnemonic) |
 //! | [`concrete`] | scalar <-> bit-sliced conversion; run the model on many cases |
 //! | [`symbolic`] | build the AIG of one step; report its size; simulate it |

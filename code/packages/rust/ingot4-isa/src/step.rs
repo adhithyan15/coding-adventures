@@ -548,7 +548,7 @@ fn build<D: BvDomain>(
     }
 }
 
-/// The widths of the step's 25 output fields at PC width `w` plus `consumed` (2 bits), for
+/// The widths of the step's 24 output fields at PC width `w` plus `consumed` (2 bits), for
 /// callers that flatten an output (the bit-blaster does).
 pub fn output_widths(w: usize) -> Vec<usize> {
     let mut v = field_widths(w).to_vec();

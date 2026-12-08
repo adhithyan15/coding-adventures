@@ -17,7 +17,7 @@
 //! what the netlist sees at its ROM port, so "for any ROM contents" is a quantifier over the
 //! two byte inputs and not over a memory.
 //!
-//! The 25 fields, in the order [`State::fields`] returns them: `pc`, `acc`, `cy`,
+//! The 24 fields, in the order [`State::fields`] returns them: `pc`, `acc`, `cy`,
 //! `regs[0..16]`, `stack[0..3]`, `sp`, `halted`.
 
 use crate::error::IsaError;
@@ -53,7 +53,7 @@ pub struct State<V> {
     pub halted: V,
 }
 
-/// The width of each of the 25 fields at PC width `w`, in [`State::fields`] order.
+/// The width of each of the 24 fields at PC width `w`, in [`State::fields`] order.
 pub fn field_widths(w: usize) -> [usize; FIELD_COUNT] {
     let mut out = [4; FIELD_COUNT];
     out[0] = w;
@@ -67,14 +67,14 @@ pub fn field_widths(w: usize) -> [usize; FIELD_COUNT] {
     out
 }
 
-/// Names of the 25 fields, in [`State::fields`] order (for diagnostics).
+/// Names of the 24 fields, in [`State::fields`] order (for diagnostics).
 pub const FIELD_NAMES: [&str; FIELD_COUNT] = [
     "pc", "acc", "cy", "r0", "r1", "r2", "r3", "r4", "r5", "r6", "r7", "r8", "r9", "r10", "r11",
     "r12", "r13", "r14", "r15", "stack0", "stack1", "stack2", "sp", "halted",
 ];
 
 impl<V> State<V> {
-    /// The 25 fields in order: `pc`, `acc`, `cy`, `R0..R15`, `stack0..2`, `sp`, `halted`.
+    /// The 24 fields in order: `pc`, `acc`, `cy`, `R0..R15`, `stack0..2`, `sp`, `halted`.
     pub fn fields(&self) -> Vec<&V> {
         let mut out = Vec::with_capacity(FIELD_COUNT);
         out.push(&self.pc);
@@ -87,7 +87,7 @@ impl<V> State<V> {
         out
     }
 
-    /// Build a state from its 25 fields in [`State::fields`] order.
+    /// Build a state from its 24 fields in [`State::fields`] order.
     pub fn from_fields(fields: Vec<V>) -> Result<State<V>, IsaError> {
         let all: [V; FIELD_COUNT] =
             fields

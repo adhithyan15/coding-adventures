@@ -39,7 +39,7 @@ pub struct StepAig {
     pub width: usize,
     /// The output edges, flattened in the order of the module documentation.
     pub outputs: Vec<Edge>,
-    /// How many bits each output field has, in order (the 25 state fields, then `consumed`).
+    /// How many bits each output field has, in order (the 24 state fields, then `consumed`).
     pub output_widths: Vec<usize>,
 }
 

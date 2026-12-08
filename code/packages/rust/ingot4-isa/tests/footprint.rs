@@ -188,3 +188,34 @@ random_gate! {
     random_states_against_the_gate_level_c: 11..16,
     random_states_against_the_gate_level_d: 16..21,
 }
+
+// ---- the test of the test: a model with one rule broken is caught by the footprint run ----
+
+#[test]
+fn every_broken_rule_disagrees_with_the_simulator_on_some_footprint_case() {
+    use ingot4_isa::Defect;
+    let isa = Isa::new(12).unwrap();
+    let mut sim = SimDriver::new();
+    let mut rng = Rng(0xBAD);
+    let mut cases = Vec::new();
+    for (class, _) in classes() {
+        cases.extend(footprint_cases(class, 12, true, &mut rng));
+    }
+    // The page-edge cases of JCN, where `JcnPageOfCurrent` differs, are in the footprint list
+    // (EDGE_PCS); the jump-nibble cases of JUN/JMS expose `JumpDropsHighNibble`.
+    let oracle: Vec<Option<ArchState>> = cases.iter().map(|c| sim.step(c)).collect();
+    for defect in Defect::ALL {
+        let broken = step_cases(&isa, &cases, Some(defect)).unwrap();
+        let wrong = broken
+            .iter()
+            .zip(&oracle)
+            .filter(|((m, _), o)| o.is_some_and(|o| mask_state(o, 12) != *m))
+            .count();
+        assert!(wrong > 0, "{} escaped the footprint run", defect.label());
+        eprintln!(
+            "{:<34} caught on {wrong} of {} cases",
+            defect.label(),
+            cases.len()
+        );
+    }
+}
