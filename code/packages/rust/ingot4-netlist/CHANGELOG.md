@@ -1,5 +1,50 @@
 # Changelog: `ingot4-netlist`
 
+## 0.2.0 (2026-12-08)
+
+The top level (issue #20797, PF-046d; spec PF46d).
+
+### Added
+
+- `build_top(width)` (`src/top.rs`): the whole Ingot-4 CPU as an HNL netlist
+  `ingot4_top_w{W}` for `W = 1..=16` (8 = Tiny Tapeout, 12 = architectural).
+  The six blocks and `jcn_taken` are module instances; the top adds the fetch
+  phase flop, an 8-bit instruction register, HALTED, the operand / jump-target
+  / peek multiplexers and the `run = !HALTED` gating.  Ports: `clk`, `rst`,
+  `rom_data[8]`, `test` in; `rom_addr[W]`, `dbg[4]`, `cy`, `halted`, `phase`
+  out.  113 flops at W = 8 and 129 at W = 12 (PF46 section 5).
+- `top(&mut NetlistBuilder, W)` (the inline form), `block_counts(W)` (per block,
+  glue and total, flattened), `inst::*` instance names, `PROFILE_WIDTHS`.
+- `TopCpu` (`src/topsim.rs`): a ROM-fed harness on `hardware-vm::hnl`.
+  `clock`, `retire`, bounded `run`, `peek`, `reset`, `set_test`, and
+  `state() -> CpuState` (PC, ACC, carry, R0..R15, stack slots and pointer,
+  HALTED, phase, IR, read from the flops by name; a missing name is
+  `TopError::MissingState`).  Never panics; every loop is bounded.
+- `examples/top_counts.rs`: the README's count table.
+- Tests: `tests/test_top.rs` (G1-G7, G5e, U1 against `intel4004-simulator` at
+  every instruction boundary at both widths, 4-deep call wrap, hierarchical vs
+  flat, HALTED freeze, reset, peek, JCN page, TEST pin, counts, error paths),
+  `tests/hostile_top.rs` (hostile and seeded random ROMs), the lock-step
+  harness `tests/common/lockstep.rs`.
+- `code/specs/PF46d-ingot-4-top-level.md`: the top-level design (a new file;
+  PF46 is untouched) with nine recorded decisions (D1-D9).
+- `code/specs/data/ingot4/golden/`: byte-identical copy of the golden corpus
+  from `claude/ingot-cpu-lockstep` (same paths, so the branches merge cleanly).
+
+### Changed
+
+- `hardware-vm` and `gate-netlist-format` are now normal dependencies (the
+  harness is library code); `nib-compiler` is a dev-dependency (the test that
+  the committed images equal what the compiler emits).
+- `effect_certificate.json` re-emitted for the new sources.
+
+### Results
+
+- G1-G7, G5e, U1: no divergence from `intel4004-simulator` at any instruction
+  boundary, W = 8 and W = 12.
+- Cells / flops (flattened): W = 8: 803 / 113; W = 12: 867 / 129 (of which 58 /
+  66 `BUF` glue cells).
+
 ## 0.1.0 (2026-12-07)
 
 Initial release (issue #21019; epic #20816, PF46 section 10.2).
