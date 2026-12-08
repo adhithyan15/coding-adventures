@@ -353,12 +353,10 @@ pub fn apply(net: &FlatNetlist, m: &Mutation) -> Option<FlatNetlist> {
             }
         }
         Mutation::ResetNetwork => {
-            let mut any = false;
+            // Offered only when some flop has a reset; on a netlist with none this
+            // is a no-op, which a control reads as a mutant that survives.
             for f in &mut out.flops {
-                any |= flip_reset(f);
-            }
-            if !any {
-                return None;
+                flip_reset(f);
             }
         }
         Mutation::Invert { cell } => {

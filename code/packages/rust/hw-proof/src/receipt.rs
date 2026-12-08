@@ -670,7 +670,7 @@ impl Row {
         }
         self.consistent()?;
         // The slice 2 fields exist only on a row of a new kind or a citing row.
-        let tail = if self.kind.is_some() || !self.cites.is_empty() {
+        let tail = if self.kind.is_some() {
             let kind = self
                 .kind
                 .ok_or_else(|| Failure::finding(Code::Hw10, "a row that cites needs a kind"))?;
@@ -1119,6 +1119,16 @@ mod tests {
         }
     }
 
+    struct AnySpec;
+    impl crate::Spec for AnySpec {
+        fn eval<D: BvDomain>(&self, _d: &mut D, _io: &SpecIo<D::V>) -> crate::SpecOut<D::V> {
+            crate::SpecOut {
+                outputs: vec![],
+                next: None,
+            }
+        }
+    }
+
     fn net() -> FlatNetlist {
         FlatNetlist {
             top: "n".into(),
@@ -1141,6 +1151,13 @@ mod tests {
         let jobs = [Job { claim: c, net: &n }];
         let e = pre_check(&jobs, 0).unwrap_err();
         assert_eq!(e.code(), Some(Code::Hw10), "{e}");
+        let c = Claim::comb("a/b/c", "s", &AnySpec);
+        let mut c = c;
+        c.inv_id = Some("a/b/x".into());
+        c.reset = Some("a/b/y".into());
+        let jobs = [Job { claim: c, net: &n }];
+        let e = pre_check(&jobs, 0).unwrap_err();
+        assert!(e.to_string().contains("comb-equiv"), "{e}");
         let mut c = Claim::invariant("a/b/i", "s", &Any).with_predicate(&Any);
         c.reset = Some("a/b/y".into());
         let jobs = [Job { claim: c, net: &n }];
@@ -1151,6 +1168,66 @@ mod tests {
     fn a_citation_that_names_no_rows_is_refused() {
         let e = structural(&[], &[], &[]).unwrap_err();
         assert_eq!(e.code(), Some(Code::Hw10), "{e}");
+        let r = row(Some("K=1,inv=a,rst=b"));
+        let e = structural(std::slice::from_ref(&r), std::slice::from_ref(&r), &[]).unwrap_err();
+        assert_eq!(e.code(), Some(Code::Hw10), "{e}");
+    }
+
+    fn row(iface: Option<&str>) -> Row {
+        Row {
+            id: "gate/c/x".into(),
+            netlist: "n".into(),
+            module: "m".into(),
+            module_sha: "s".into(),
+            method: Method::SatDrat,
+            k: None,
+            domain: "-".into(),
+            cases: None,
+            ands: None,
+            vars: None,
+            clauses: None,
+            cnf: None,
+            spec: "p".into(),
+            abs: None,
+            iface: iface.map(str::to_string),
+            inv: None,
+            reset: None,
+            env: None,
+            verdict: RowVerdict::Unsat,
+            collapsed: Collapsed::No,
+            control: ControlKind::Sat,
+            control_index: None,
+            conj_controls: None,
+            witness: false,
+            diff_start: None,
+            label: String::new(),
+            kind: None,
+            bounded: None,
+            cites: vec![],
+        }
+    }
+
+    #[test]
+    fn a_cited_row_must_carry_every_required_interface_part() {
+        // Both rows lack the invariant digest: absent on both sides is not agreement, except
+        // for the optional environment.
+        let r = row(Some("K=1,rst=b"));
+        let e = structural(
+            std::slice::from_ref(&r),
+            std::slice::from_ref(&r),
+            std::slice::from_ref(&r),
+        )
+        .unwrap_err();
+        assert_eq!(e.code(), Some(Code::Hw10), "{e}");
+        assert!(e.to_string().contains("inv digest"), "{e}");
+        // With every required part present on both sides and no env at all, it holds.
+        let r = row(Some("K=1,inv=a,rst=b"));
+        assert!(structural(
+            std::slice::from_ref(&r),
+            std::slice::from_ref(&r),
+            std::slice::from_ref(&r)
+        )
+        .is_ok());
     }
 
     #[test]

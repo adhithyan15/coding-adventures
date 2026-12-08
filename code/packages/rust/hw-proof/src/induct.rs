@@ -509,16 +509,14 @@ impl Ob {
         })
     }
 
-    /// One CNF, no assumptions: the constraints as unit clauses, then (if asked) `Bad`.
-    fn encode(&self, with_bad: bool) -> Encoded {
+    /// One CNF, no assumptions: the constraints as unit clauses, then `Bad`.
+    fn encode(&self) -> Encoded {
         let mut cnf = Cnf::new(0);
         let mut t = Tseitin::new();
         for &e in &self.constraints {
             t.assert_true(&self.aig, e, &mut cnf);
         }
-        if with_bad {
-            t.assert_true(&self.aig, self.bad, &mut cnf);
-        }
+        t.assert_true(&self.aig, self.bad, &mut cnf);
         Encoded { cnf, tseitin: t }
     }
 
@@ -962,7 +960,7 @@ fn attempt(
             "a predicate changed between two builds of the same claim",
         ));
     }
-    let enc = ob.encode(true);
+    let enc = ob.encode();
     check_checker_size(&enc.cnf)?;
     let out = solve_cnf(&enc.cnf, ctx.limits.max_conflicts, true);
     let model = match judge(&enc.cnf, &out, ctx.limits)? {
@@ -1057,7 +1055,7 @@ fn run_obligation(ctx: &Ctx<'_, '_>, obl: Obl, row_id: &str) -> Result<ObOut, Fa
     }
     nonvacuity(ctx, &ob)?;
 
-    let enc = ob.encode(true);
+    let enc = ob.encode();
     check_checker_size(&enc.cnf)?;
     let out = solve_cnf(&enc.cnf, ctx.limits.max_conflicts, true);
     let evidence = match judge(&enc.cnf, &out, ctx.limits)? {

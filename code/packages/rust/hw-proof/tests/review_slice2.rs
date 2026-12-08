@@ -459,6 +459,24 @@ fn impossible_combinations_of_row_fields_are_not_rendered() {
         ("an induction method with no kind", base.clone(), |r| {
             r.kind = None;
         }),
+        ("a step-equiv with a reset and no inv", step.clone(), |r| {
+            r.inv = None;
+        }),
+        ("an invariant row that cites", base.clone(), |r| {
+            r.inv = Some("gate/c/inv".into());
+            r.reset = Some("gate/c/reset".into());
+            r.cites = vec!["gate/c/inv/base".into()];
+        }),
+        ("a bmc row that cites", bmc.clone(), |r| {
+            r.inv = Some("gate/c/inv".into());
+            r.reset = Some("gate/c/reset".into());
+            r.cites = vec!["gate/c/inv/base".into()];
+        }),
+        ("a bmc row with no bound at all", bmc.clone(), |r| {
+            r.k = None;
+            r.bounded = None;
+        }),
+        ("a step-equiv row with a k", step.clone(), |r| r.k = Some(1)),
     ];
     for (what, row, f) in forge {
         let mut r = row;
@@ -553,4 +571,34 @@ fn a_row_whose_control_was_the_whole_reset_network_says_so() {
     let mut forged = step.clone();
     forged.control = ControlKind::SatResetNetwork;
     assert_eq!(forged.render().unwrap_err().code(), Some(Code::Hw10));
+}
+
+#[test]
+fn bmc_label_bounds_are_read_back_only_from_the_canonical_text() {
+    use hw_proof::labels::bmc_label_bound;
+    assert_eq!(bmc_label_bound(&label_bmc(3)), Some(3));
+    // N = 0 is not a bound, and a leading zero is not the canonical spelling.
+    assert_eq!(bmc_label_bound(&label_bmc(0)), None);
+    assert_eq!(
+        bmc_label_bound(&label_bmc(3).replace("to 3 ", "to 03 ")),
+        None
+    );
+}
+
+#[test]
+fn a_conjunct_added_to_a_claim_that_states_no_invariant_is_ignored() {
+    // `with_inv_conjunct` extends an invariant a claim is stated under; with none stated it
+    // must not invent one (the claim then still cites nothing and is checked as a plain step).
+    let w = latch_world();
+    let jobs = vec![Job {
+        claim: Claim::step(L_STEP, "step", &LatchSpec)
+            .with_rst(&w.rst)
+            .with_inv_conjunct(&w.x_low),
+        net: &w.net,
+    }];
+    let c = closure("l", &Limits::default(), &jobs).unwrap();
+    assert!(c
+        .emitted
+        .iter()
+        .all(|r| r.inv.is_none() && r.cites.is_empty()));
 }
