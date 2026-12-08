@@ -1,3 +1,2 @@
-uv venv --quiet --clear
-uv pip install -e ../virtual-machine -e ../garbage-collector -e ".[dev]" --quiet
-.venv/bin/python -m pytest tests/ -v
+# build-tool: deps=python/test-bootstrap,python/virtual-machine,python/garbage-collector
+PYTHONPATH="src:../test-bootstrap/src:../virtual-machine/src:../garbage-collector/src" python3 tests/test_vm.py

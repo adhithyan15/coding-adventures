@@ -10,13 +10,17 @@ import (
 	"testing"
 	"time"
 
+	storageexactreadat "github.com/adhithyan15/coding-adventures/code/packages/go/storage-exact-read-at"
 	storageleveldbcurrentpointer "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-current-pointer"
 	storageleveldbinternalkey "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-internal-key"
 	storageleveldblevelfiles "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-level-files"
 	storageleveldblogfragment "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-log-fragment"
+	storageleveldblogreadblock "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-log-read-block"
 	storageleveldblogreassembly "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-log-reassembly"
 	storageleveldbmanifestopen "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-manifest-open"
 	storageleveldbversionedit "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-version-edit"
+	storageleveldbversioneditentry "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-version-edit-entry"
+	storageleveldbversionrecovery "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-version-recovery"
 	storageleveldbversionscalars "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-version-scalars"
 )
 
@@ -85,6 +89,89 @@ func TestRecoverBindsExactHeldPointerAndSnapshot(t *testing.T) {
 	}
 	if err := manifest.Close(); err != nil || manifestFile.closeCount != 1 {
 		t.Fatalf("caller Close = %v, close count %d", err, manifestFile.closeCount)
+	}
+}
+
+func TestRecoverViewReturnsFinalSnapshotAndExactPhysicalEnd(t *testing.T) {
+	first := completeRecord("cmp")
+	first.NewFiles = []storageleveldbversionedit.NewFile{newFile(0, 12, "a", "z", 120)}
+	second := storageleveldbversionedit.Edit{LastSequence: optional(900)}
+	image := manifestImage(t, first, second)
+	snapshot, end, err := RecoverView(bytes.NewReader(image), int64(len(image)), "cmp", standardLimits())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if end != int64(len(image)) {
+		t.Fatalf("physical end=%d, want %d", end, len(image))
+	}
+	if snapshot.Counters != (storageleveldbversionscalars.Counters{NextFileNumber: 100, LogNumber: 4, LastSequence: 900}) {
+		t.Fatalf("snapshot counters=%#v", snapshot.Counters)
+	}
+	if file, ok := snapshot.Files.Find(12); !ok {
+		t.Fatal("snapshot lacks NewFile from earlier edit")
+	} else if metadata, _ := file.Metadata(); metadata.Level != 0 || metadata.FileSize != 120 {
+		t.Fatalf("snapshot metadata=%#v", metadata)
+	}
+}
+
+func TestRecoverViewUsesLastAdmittedEndForTornTail(t *testing.T) {
+	valid := manifestImage(t, completeRecord("cmp"))
+	partial, err := storageleveldblogfragment.Encode(int64(len(valid)), storageleveldblogfragment.First, []byte("torn manifest suffix"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	image := append(append([]byte(nil), valid...), partial...)
+	snapshot, end, err := RecoverView(bytes.NewReader(image), int64(len(image)), "cmp", standardLimits())
+	if err != nil || end != int64(len(valid)) || snapshot.Counters.LastSequence != 77 {
+		t.Fatalf("torn recovery=(%#v,%d,%v), safe prefix end=%d", snapshot, end, err, len(valid))
+	}
+}
+
+func TestRecoverViewRefusalsReturnNoPartialSnapshotOrEnd(t *testing.T) {
+	overlapFirst := completeRecord("cmp")
+	overlapFirst.NewFiles = []storageleveldbversionedit.NewFile{newFile(2, 1, "a", "z", 10)}
+	overlapSecond := storageleveldbversionedit.Edit{NewFiles: []storageleveldbversionedit.NewFile{newFile(2, 2, "m", "q", 20)}}
+	changedAfterValid := append(append([]byte(nil), manifestImage(t, completeRecord("cmp"))...), rawFrame(t, int64(len(manifestImage(t, completeRecord("cmp")))), []byte{0x7f})...)
+	for _, test := range []struct {
+		name       string
+		image      []byte
+		comparator string
+		want       error
+	}{
+		{"comparator mismatch", manifestImage(t, completeRecord("other")), "cmp", storageleveldbversionscalars.ErrComparatorMismatch},
+		{"missing counters", manifestImage(t, storageleveldbversionedit.Edit{Comparator: storageleveldbversionedit.OptionalBytes{Present: true, Value: []byte("cmp")}}), "cmp", storageleveldbversionscalars.ErrMissingNextFileNumber},
+		{"version overlap", manifestImage(t, overlapFirst, overlapSecond), "cmp", storageleveldblevelfiles.ErrOverlappingFiles},
+		{"invalid edit after valid prefix", changedAfterValid, "cmp", storageleveldbversioneditentry.ErrUnknownTag},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			got, end, err := RecoverView(bytes.NewReader(test.image), int64(len(test.image)), test.comparator, standardLimits())
+			if err != test.want || !reflect.DeepEqual(got, storageleveldbversionrecovery.Snapshot{}) || end != 0 {
+				t.Fatalf("RecoverView refusal=(%#v,%d,%v), want zero output and %v", got, end, err, test.want)
+			}
+		})
+	}
+}
+
+func TestRecoverViewPreservesConstructorAndSourceErrors(t *testing.T) {
+	if got, end, err := RecoverView(nil, -1, "cmp", standardLimits()); err != storageexactreadat.ErrNilReader || !reflect.DeepEqual(got, storageleveldbversionrecovery.Snapshot{}) || end != 0 {
+		t.Fatalf("nil source precedence=(%#v,%d,%v)", got, end, err)
+	}
+	if got, end, err := RecoverView(bytes.NewReader(nil), -1, "cmp", standardLimits()); err != storageleveldblogreadblock.ErrNegativeFileSize || !reflect.DeepEqual(got, storageleveldbversionrecovery.Snapshot{}) || end != 0 {
+		t.Fatalf("negative size=(%#v,%d,%v)", got, end, err)
+	}
+	deviceError := errors.New("held view read failure")
+	image := manifestImage(t, completeRecord("cmp"))
+	source := &testFile{name: "held-manifest", data: image, readErr: deviceError}
+	if got, end, err := RecoverView(source, int64(len(image)), "cmp", standardLimits()); err != deviceError || !reflect.DeepEqual(got, storageleveldbversionrecovery.Snapshot{}) || end != 0 {
+		t.Fatalf("source error=(%#v,%d,%v)", got, end, err)
+	}
+}
+
+func TestRecoverViewFinishFailureReturnsNoEnd(t *testing.T) {
+	image := manifestImage(t, storageleveldbversionedit.Edit{Comparator: storageleveldbversionedit.OptionalBytes{Present: true, Value: []byte("cmp")}})
+	got, end, err := RecoverView(bytes.NewReader(image), int64(len(image)), "cmp", standardLimits())
+	if err != storageleveldbversionscalars.ErrMissingNextFileNumber || !reflect.DeepEqual(got, storageleveldbversionrecovery.Snapshot{}) || end != 0 {
+		t.Fatalf("finish failure=(%#v,%d,%v), want zero snapshot/end", got, end, err)
 	}
 }
 
