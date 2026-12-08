@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Changed
+
+- Port test suite from `pytest` / `pytest-cov` to zero-dependency `coding_adventures_test_bootstrap` TAP v14 runner (`tests/run_tests.py`).
+
 ### Added — VMCOND00 Phase 4: RESTART_OPS and EXIT_OPS opcode sets
 
 Implements the opcode-metadata side of VMCOND00 Layers 4 and 5 — named restarts
