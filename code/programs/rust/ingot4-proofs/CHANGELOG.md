@@ -2,6 +2,22 @@
 
 ## 0.4.0
 
+Review fixes (slice 2):
+
+- `tests/reset_inv.rs`: the "reset removed" test was mislabelled (`FlopSibling` makes a DFF_S, which
+  sets the flop). It is renamed `a_flop_that_is_set_instead_of_reset...`; a new test really removes
+  the reset (hand-built `FlopKind::Dff`, `r = None`) at the first, a middle and the last flop of all
+  eight blocks and asserts the counterexample is on that bit.
+- `stack_inv::stack_mod_native` and `stack3_under_inv_claim`: an independently written native-integer
+  form for the enumerated W = 3 under-Inv claim (VER18 7.5). Receipt: only the `spec` source-digest
+  field changed, on every row citing `stack_spec.rs` or `stack_inv.rs` (their source text changed);
+  no verdict, count or control changed.
+- `check_bytes` calls `hw_proof::check` again; a non-UTF-8 receipt is refused (`HW09`) directly.
+- The teeth test names `rst` as the receipt's claim does and asserts `rst = 0` in the counterexample.
+- `stack_inv.rs` and the README state that under the invariant `StackModSpec` equals `StackSpec`, so
+  the under-Inv rows are entailed by the all-states rows; the duplicate `gather` is shared.
+- VER18 12.2: the slice-2 paragraph moved below the claim table, which is whole again.
+
 Slice 2 claims (VER18 5.3, 5.5, 8.8, 12.2, 12.3): reset, the stack-pointer invariant, and the
 stack stated under it.
 

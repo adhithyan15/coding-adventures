@@ -55,7 +55,7 @@ pub mod stack_spec;
 
 use hw_proof::{Claim, Failure, Generated, Job, Limits};
 use reset_spec::{zero_init, RstAt, ACC_RST, PC_RST, REGS_RST, STACK_RST};
-use stack_inv::{PtrNotThree, StackModSpec};
+use stack_inv::{stack_mod_native, PtrNotThree, StackModSpec};
 
 pub use blocks::Blocks;
 
@@ -277,6 +277,20 @@ pub fn stack_under_inv_claim<'a>(
         .with_rst(rst)
 }
 
+/// The scaled (`W = 3`) pure mod-3 stack claim under the invariant: the same claim with its
+/// native-integer second form, so it is enumerated over the restricted domain (like
+/// [`stack3_claim`]). `W = 8` and `W = 12` are above the enumeration limit and keep one form.
+pub fn stack3_under_inv_claim<'a>(
+    id: &str,
+    inv_id: &str,
+    block: &str,
+    spec: &'a StackModSpec,
+    pred: &'a PtrNotThree,
+    rst: &'a RstAt,
+) -> Claim<'a> {
+    stack_under_inv_claim(id, inv_id, block, spec, pred, rst).with_native(stack_mod_native(spec.w))
+}
+
 /// The jobs, in receipt order: ALU, decoder, JCN condition, PC (8 and 12), accumulator, stack
 /// (8, 12, then the scaled model), register file (16 x 4, then the scaled model); then the
 /// slice-2 claims: the eight reset claims (PC 8 and 12, accumulator, the three stacks, both
@@ -395,7 +409,7 @@ pub fn jobs<'a>(blocks: &'a Blocks, specs: &'a Specs) -> Vec<Job<'a>> {
             net: &blocks.stack12,
         },
         Job {
-            claim: stack_under_inv_claim(
+            claim: stack3_under_inv_claim(
                 STACK3_INV_ID,
                 INV_STACK3_ID,
                 STACK3_ID,
@@ -415,7 +429,7 @@ pub fn generate(blocks: &Blocks, specs: &Specs) -> Result<Generated, Failure> {
 
 /// Compare a receipt text that was already generated with `committed`, byte for byte.
 ///
-/// This is the second half of [`check_bytes`], split out so a test can tamper with the
+/// This is the comparison half of [`check_bytes`], split out so a test can tamper with the
 /// committed bytes thousands of ways against **one** generation instead of regenerating (re-solving
 /// and re-checking every certificate) for each. A committed text that is not UTF-8 is refused as a
 /// stale receipt (`HW09`), the same code as any other difference; the comparison itself, and its
@@ -423,21 +437,25 @@ pub fn generate(blocks: &Blocks, specs: &Specs) -> Result<Generated, Failure> {
 /// is the engine's own [`hw_proof::compare`], so there is one copy of it.
 pub fn compare_receipt(generated: &str, committed: &[u8]) -> Result<(), Failure> {
     let Ok(text) = std::str::from_utf8(committed) else {
-        return Err(Failure::finding(
-            hw_proof::Code::Hw09,
-            "the committed receipt is not UTF-8 text, so it cannot be the receipt this program writes",
-        ));
+        return Err(not_utf8());
     };
     hw_proof::compare(text, generated)
 }
 
-/// Regenerate everything and compare with `committed` byte for byte ([`compare_receipt`]). A
-/// committed text that is not UTF-8 is refused before anything is regenerated.
+/// Regenerate everything and compare with `committed` byte for byte: the engine's own
+/// [`hw_proof::check`], so anything `check` gains later is gained here. A committed text that is
+/// not UTF-8 cannot be the receipt this program writes and is refused first (`HW09`, the code of
+/// every other difference), before anything is regenerated.
 pub fn check_bytes(blocks: &Blocks, specs: &Specs, committed: &[u8]) -> Result<Generated, Failure> {
-    if std::str::from_utf8(committed).is_err() {
-        compare_receipt("", committed)?;
-    }
-    let generated = generate(blocks, specs)?;
-    compare_receipt(&generated.text, committed)?;
-    Ok(generated)
+    let Ok(text) = std::str::from_utf8(committed) else {
+        return Err(not_utf8());
+    };
+    hw_proof::check(CHIP, &limits(), &jobs(blocks, specs), text)
+}
+
+fn not_utf8() -> Failure {
+    Failure::finding(
+        hw_proof::Code::Hw09,
+        "the committed receipt is not UTF-8 text, so it cannot be the receipt this program writes",
+    )
 }

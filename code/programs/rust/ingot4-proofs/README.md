@@ -306,8 +306,11 @@ for every flop (PF46 section 5 and PF46d section 7; the generators build each st
 async-reset flop with reset value 0, and the claim checks that against the netlist, flop by
 flop: `conj-controls n/n`). No flop is a don't-care, so `with_dont_care` is not used (the engine
 would refuse it anyway). A simulator that powers up at 0 cannot see a flop whose reset is missing;
-this claim quantifies over all states and can (`tests/reset_inv.rs` removes the reset of one flop
-and gets a counterexample, and gives a wrong initial value and gets one).
+this claim quantifies over all states and can. `tests/reset_inv.rs` removes the reset of the first,
+a middle and the last flop of each of the eight blocks (a hand-built mutant: `FlopKind::Dff`, no reset
+pin) and gets a counterexample on that bit each time; it gives a wrong initial value and gets one;
+and the engine's `FlopSibling` mutation, which turns a DFF_R into a DFF_S (it **sets** the flop
+instead of clearing it, it does not remove the reset), fails the claim on that bit too.
 
 **The invariant** (`src/stack_inv.rs`), `inv/stack-ptr-w8`, `-w12` and `model/inv/stack-ptr-w3`:
 `NOT(ptr[1] AND ptr[0])`, by 1-induction, a `/base` row (the reset image is inside it) and a
@@ -327,6 +330,12 @@ ranks them through the closure: the miter rows are `checked`; the W = 3 enumerat
 `restricted:<inv>`, hence `tested` (the receipt's `domain` field says which invariant). The
 original all-states claims (`stack-w8`, `stack-w12`, `model/stack-d3-w3`) are kept: they are
 evidence about what the netlist does at pointer 3, which the pure specification does not say.
+On a pointer in {0, 1, 2} `StackModSpec` is *equal* to the all-states `StackSpec`, so the under-Inv
+rows are logically **entailed** by the all-states rows: their value is the cleaner PF46 statement
+(nothing about a pointer value PF46 does not have), not extra proof strength. The W = 3 claim
+also carries an independently written native-integer form (`stack_mod_native`: plain integers,
+`(p + 1) % 3`, an array of slots), which VER18 7.5 asks of an enumerated obligation; W = 8 and 12
+are above the enumeration limit and keep one form.
 
 **The necessity control** (VER18 7.2). The engine has no `M-relax` control yet (it is listed under
 its Pending section), so this program does the control as a test: `tests/reset_inv.rs`
@@ -413,7 +422,7 @@ counter's enumeration of 2^19 patterns is the next cost). The debug build's `che
   registers, reset clears all 64 bits), each run on the netlist and the native form.
 * `tests/reset_inv.rs`: the slice-2 claims. The `rst` pin of each block is the port named `rst`;
   every reset claim holds and each has an all-zero init; a wrong initial value (first and last
-  flop) fails on that bit; a flop with its reset removed fails; the invariant holds at W = 3, 8,
+  flop) fails on that bit; a flop with its reset removed (first, middle, last, every block) fails; a flop set instead of reset fails; the invariant holds at W = 3, 8,
   12; a stack with no wrap on `+1` makes the invariant step SAT with `ptr = 2, push = 1` (and
   still resets); the pure stack holds under the invariant, rows cite the invariant and the reset,
   and rank through the closure; the necessity control above; a pure spec with pop removed is

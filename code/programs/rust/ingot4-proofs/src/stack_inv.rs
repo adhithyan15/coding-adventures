@@ -20,7 +20,15 @@
 //! all-states claim is evidence about the netlist at 3, this one is the clean statement about
 //! the states that can occur.
 //!
+//! ## What this adds, and what it does not
+//!
+//! On a pointer in {0, 1, 2} [`StackModSpec`] is **equal** to the all-states `StackSpec`: the two
+//! differ only at `ptr = 3`, which the invariant excludes. So the under-Inv rows are logically
+//! *entailed* by the all-states rows. Their value is the cleaner PF46 statement (nothing about
+//! a pointer value PF46 does not have), not extra proof strength.
+//!
 //! ## The pure specification
+//!
 //!
 //! ```text
 //!   slot p      the slot named by the pointer, p in {0, 1, 2}
@@ -45,8 +53,8 @@
 //! slots"); [`StackLayout`] gives the flop order and this file converts at the edges the same
 //! way: `s_j = e_((j + 1) mod 3)`.
 
-use crate::stack_spec::{Field, StackLayout};
-use hw_proof::{BvDomain, Pred, Spec, SpecIo, SpecOut};
+use crate::stack_spec::{gather, Field, StackLayout};
+use hw_proof::{BvDomain, NativeIo, NativeOut, Pred, Spec, SpecIo, SpecOut};
 
 /// `Inv_stack(s) = NOT(ptr[1] AND ptr[0])` over the flops of a stack at entry width `w`.
 #[derive(Clone, Copy, Debug)]
@@ -87,16 +95,6 @@ impl StackModSpec {
         assert!((1..=16).contains(&w), "stack width {} is outside 1..=16", w);
         StackModSpec { w }
     }
-}
-
-/// Bits `positions[0]`, `positions[1]`, ... of `v`, as one value (bit 0 first).
-fn gather<D: BvDomain>(d: &mut D, v: &D::V, positions: &[usize]) -> D::V {
-    let mut out = d.bit(v, positions[0]);
-    for &p in &positions[1..] {
-        let b = d.bit(v, p);
-        out = d.concat(&b, &out);
-    }
-    out
 }
 
 impl Spec for StackModSpec {
@@ -189,6 +187,57 @@ impl Spec for StackModSpec {
         SpecOut {
             outputs: vec![top, p],
             next: Some(next),
+        }
+    }
+}
+
+/// The native-integer form of [`StackModSpec`] (VER18 7.5: an enumerated obligation compares the
+/// bit-vector form with a native function). Written on purpose in a different style: plain
+/// integers, `(p + 1) % 3`, an array of slots indexed by the pointer, no bit-vector operators.
+/// It is only compared where the invariant holds, so it says nothing about `ptr = 3`.
+///
+/// Conventions as in `stack_spec::stack_native`: inputs `push, pop, din, clk, rst`; outputs
+/// `top, ptr`; the state is the flops in [`StackLayout`] order; entry `e_k` is PF46 slot
+/// `(k + 2) % 3`.
+pub fn stack_mod_native(w: usize) -> impl Fn(&NativeIo) -> NativeOut {
+    assert!((1..=16).contains(&w), "stack width {w} is outside 1..=16");
+    let lay = StackLayout::new(w);
+    move |io| {
+        let push = io.inputs[0] & 1 == 1;
+        let pop = io.inputs[1] & 1 == 1;
+        let din = io.inputs[2] & ((1u64 << w) - 1);
+        let reset = io.inputs[4] & 1 == 1;
+        // Reset: the logic sees an all-zero state, and the next state is all zero.
+        let state = if reset { 0 } else { io.state };
+        // Unpack: slot[j] is the kit entry (j + 1) % 3.
+        let mut slot = [0u64; 3];
+        let mut ptr = 0usize;
+        for (k, f) in lay.owner.iter().enumerate() {
+            let bit = (state >> k) & 1;
+            match *f {
+                Field::Entry(i, b) => slot[(i + 2) % 3] |= bit << b,
+                Field::Ptr(b) => ptr |= (bit as usize) << b,
+            }
+        }
+        let top = slot[(ptr + 2) % 3];
+        let mut next_ptr = ptr;
+        if push {
+            slot[ptr] = din;
+            next_ptr = (ptr + 1) % 3;
+        } else if pop {
+            next_ptr = (ptr + 2) % 3;
+        }
+        let mut next = 0u64;
+        for (k, f) in lay.owner.iter().enumerate() {
+            let bit = match *f {
+                Field::Entry(i, b) => (slot[(i + 2) % 3] >> b) & 1,
+                Field::Ptr(b) => ((next_ptr >> b) & 1) as u64,
+            };
+            next |= bit << k;
+        }
+        NativeOut {
+            outputs: vec![top, ptr as u64],
+            next: if reset { 0 } else { next },
         }
     }
 }
