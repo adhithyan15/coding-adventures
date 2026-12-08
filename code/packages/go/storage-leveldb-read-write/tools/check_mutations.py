@@ -2,6 +2,7 @@
 import json
 import os
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
@@ -59,8 +60,8 @@ mutations = [
     {
         "name": "retry-releases-lock-before-return",
         "file": "read_write_retry_linux.go",
-        "old": "db.state.directoryLease = session\n\tdb.state.rotationDir = rotationDir\n\tdb.state.rotationErr = rotationErr\n\tif closeErr := owned.Close(); closeErr != nil {",
-        "new": "db.state.directoryLease = session\n\tdb.state.rotationDir = rotationDir\n\tdb.state.rotationErr = rotationErr\n\t_ = session.Close()\n\tif closeErr := owned.Close(); closeErr != nil {",
+        "old": "if closeErr := owned.Close(); closeErr != nil {",
+        "new": "_ = session.Close()\n\tif closeErr := owned.Close(); closeErr != nil {",
         "count": 1,
         "test": "^TestRetryLockedRootOwnsSessionAfterBorrowedRootClose$",
         "witness": "RetryLockedRoot DB did not adopt returned assessment session",
@@ -68,12 +69,13 @@ mutations = [
     {
         "name": "retry-session-adopted-by-db-owner",
         "file": "read_write_retry_linux.go",
-        "old": "db.state.directoryLease = session\n\tdb.state.rotationDir = rotationDir\n\tdb.state.rotationErr = rotationErr\n\tif closeErr := owned.Close(); closeErr != nil {",
-        "new": "db.state.directoryLease = nil\n\tdb.state.rotationDir = rotationDir\n\tdb.state.rotationErr = rotationErr\n\tif closeErr := owned.Close(); closeErr != nil {",
+        "old": "db.state.directoryLease = session",
+        "new": "db.state.directoryLease = nil",
         "count": 1,
         "test": "^TestRetryLockedRootOwnsSessionAfterBorrowedRootClose$",
         "witness": "DB.Close did not release retained session:",
     },
+
 ]
 
 mutations.extend([
@@ -123,6 +125,44 @@ mutations.extend([
         "witness": "second rotation error=",
     },
 ])
+
+mutations.extend([
+    {
+        "name": "cold-cleanup-admits-stale-manifest",
+        "file": "wal_cleanup.go",
+        "old": "if discovery.Manifest.Pointer.Name != manifest.Pointer.Name || discovery.Manifest.Pointer.Number != manifest.Pointer.Number || !sameManifestSnapshot(discovery.Manifest.Snapshot, manifest.Snapshot) {",
+        "new": "if false {",
+        "count": 1,
+        "test": "^TestCleanupObsoleteWALsRefusesBusyPoisonedAndChangedViews$",
+        "witness": "stale cleanup=",
+    },
+    {
+        "name": "cold-cleanup-refuses-absent-newly-selected-number",
+        "file": "wal_cleanup.go",
+        "old": "if log.Number >= logNumber || log.Number == prevLogNumber {",
+        "new": "if log.Number >= logNumber {",
+        "count": 1,
+        "test": "^TestCleanupRetryRefusesAbsentTargetSelectedByFreshCounters$",
+        "witness": "absent newly selected target validation=",
+    },
+    {
+        "name": "cold-cleanup-retains-pending-after-uncertain-sync",
+        "file": "wal_cleanup.go",
+        "old": "if err == nil && receipt.Stage == storageleveldbwalretirementexecute.StageDurable {",
+        "new": "if true {",
+        "count": 1,
+        "test": "^TestCleanupObsoleteWALsRetriesLostDirectorySyncAfterAllNamesAbsent$",
+        "witness": "retry=",
+    },
+])
+
+selected = set(sys.argv[1:])
+if selected:
+    names = {mutation["name"] for mutation in mutations}
+    unknown = selected - names
+    if unknown:
+        raise SystemExit(f"unknown mutation name(s): {', '.join(sorted(unknown))}")
+    mutations = [mutation for mutation in mutations if mutation["name"] in selected]
 
 for mutation in mutations:
     source = package / mutation.get("file", "read_write.go")
