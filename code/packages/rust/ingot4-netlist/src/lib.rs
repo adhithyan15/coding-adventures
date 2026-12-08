@@ -69,6 +69,8 @@ mod decoder;
 mod pc;
 mod regs;
 mod stack;
+mod top;
+mod topsim;
 
 pub use acc::{acc_cy, acc_cy_inst, acc_cy_module};
 pub use alu::{alu, alu_inst, alu_module, alu_op, AluOut};
@@ -79,6 +81,9 @@ pub use stack::{
     return_stack, return_stack_inst, return_stack_module, return_stack_n, MAX_STACK_DEPTH,
     STACK_DEPTH,
 };
+
+pub use top::{block_counts, build_top, inst, top, Count, TopCounts, PROFILE_WIDTHS};
+pub use topsim::{CpuState, Retired, RunEnd, RunSummary, TopCpu, TopError};
 
 use hnl_builder::{Bus, Sig};
 

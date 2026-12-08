@@ -8,10 +8,11 @@ readme = "README.md"
 
 [dependencies]
 hnl-builder = { path = "../hnl-builder" }
-
-[dev-dependencies]
 gate-netlist-format = { path = "../gate-netlist-format" }
 hardware-vm = { path = "../hardware-vm" }
+
+[dev-dependencies]
 intel4004-gatelevel = { path = "../intel4004-gatelevel" }
 intel4004-simulator = { path = "../intel4004-simulator" }
 serde_json = "1"
+nib-compiler = { path = "../nib-compiler" }
