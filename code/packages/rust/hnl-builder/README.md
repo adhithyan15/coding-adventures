@@ -136,7 +136,13 @@ Widths, depths and names are caller-supplied, so they are treated as hostile.
      the last two are never alive together.  The model is checked against
      the process itself: `hostile_release` fills the ledger with the things
      that have the most overhead per byte and asserts that the **whole
-     process** stays under what was charged (table below).
+     process** stays under what was charged (table below).  One part
+     of `validate()` is not priced per item: the graph of combinational
+     summary edges it builds for instances, which the format caps
+     (`MAX_EDGES`, `MAX_TOTAL_PAIRS`) at about 20 to 30 MB.  It is freed
+     before `flatten()` starts, so it never stacks with the flat peak; the
+     headroom between the 230 MiB test threshold and the 256 MB bar is
+     what absorbs it.
 
      112 MiB is the smallest round figure that admits the designs the
      defaults must accept: 99 990 chained NOT cells charge 109.2 MiB, the
@@ -274,7 +280,7 @@ Measured on the CI-class container, release profile, default limits:
 | 249 000 one-bit wires (net-bit cap) | accepted | 0.44 | 113 000 |
 | 99 990 chained NOT cells (cell cap) | accepted | 0.53 | 185 000 |
 | register file 512 x 32, 2 read ports | accepted | 0.61 | 193 000 |
-| 70 044 MUX2 cells, flat (flat-byte limit; 70 045 are refused) | accepted | 0.59 | 200 000 |
+| 70 031 MUX2 cells, flat (flat-byte limit; 70 032 are refused) | accepted | 0.59 | 200 000 |
 | 61 input ports of 4 096 bits | accepted | 0.007 | 9 000 |
 | 4 095 modules + top | accepted | 0.03 | 13 000 |
 | instance with 99 000 / 130 371 ports (130 372 are refused) | accepted | 0.40 / 0.64 | 85 000 / 135 000 |
@@ -315,7 +321,7 @@ them): 7.4 s / 2.30 GB and 20 s / 2.47 GB (HIGH 1), 5.2 s / 966 MB,
 of a process is reached inside `finish()`, where the builder's storage, the
 `Netlist` and the flattened copy are alive together.  One design can fill
 at most one ledger well: a flat chain of cells fills both about equally
-(the 70 044 MUX2 cells, 196 MiB).  A hostile caller does better with two
+(the 70 031 MUX2 cells, 196 MiB).  A hostile caller does better with two
 unrelated parts: modules nobody instantiates (they are stored but never
 flattened) made of whatever has the most real memory per charged byte, and
 a small top that flattens to a lot.  `combined_worst` is that design with
@@ -353,7 +359,7 @@ would refuse the register file (116.6 MiB estimated).
 
 **A flat design of 100 000 cells only fits if its cells are small.**  The
 flat estimate for one MUX2 cell and its output net is about 1.8 KiB, so
-the default 120 MiB is used up by 70 044 of them, and both ceilings by
+the default 120 MiB is used up by 70 031 of them, and both ceilings by
 75 935.  100 000 NOT cells fit; 100 000 AND4 cells do not, and are refused
 early (0.03 s) with `TooMuchStorage` rather than built and then rejected.
 The largest planned chip is about 25 000 cells.  Hierarchical designs are

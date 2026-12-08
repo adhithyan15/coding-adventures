@@ -602,7 +602,7 @@ impl Limits {
     /// "Worst case at the limits"): the worst such combination these defaults
     /// accept, with both ledgers on their accept boundary, peaks at 209 MiB
     /// and 0.66 s for the whole process; the most expensive single design is
-    /// a flat chain of 70 044 `MUX2` cells at 196 MiB.  The release tests
+    /// a flat chain of 70 031 `MUX2` cells at 196 MiB.  The release tests
     /// bind both at 230 MiB.
     ///
     /// The planned chips are far below both byte limits: 25 000 cells of
@@ -1030,6 +1030,16 @@ const SCOPE_ENTRY: u64 = cost::grown(size_of::<(String, Vec<u8>)>());
 /// One bound bit in a scope: an `Rc<str>` handle and a bit index.
 const BOUND_BIT: usize = 24;
 
+/// What `flatten()` allocates whatever the design: the output netlist's
+/// maps and module record, the walker's stacks and sets at their first
+/// size, the formatted prefixes of the top.  Measured at about 10 KiB on
+/// one-cell designs (`tests/flat_ledger_alloc.rs`); priced at 16 KiB.
+const FLATTEN_BASE: u64 = 16 * 1024;
+
+/// One bucket of `flatten()`'s per-instance `resolved` table: a borrowed
+/// pin name and that pin's bit list (`(&str, Vec<FlatBit>)`).
+const RESOLVED_SLOT: usize = size_of::<(&str, Vec<u8>)>();
+
 /// Where a pin's net lives, as far as flattening is concerned.
 #[derive(Clone, Copy)]
 enum NetRef {
@@ -1074,8 +1084,12 @@ enum NetRef {
 ///   `Vec` and hash table `flatten()` allocates, priced with
 ///   [`cost::chunk`], [`cost::table`] and [`cost::grown`], including the
 ///   result vectors at their final capacity, the name tables and the clash
-///   counters.  Measured against a counting allocator, R is between 1.02
-///   and 1.03 times the real peak of `flatten()` for flat designs.
+///   counters, the per-instance pin list and `resolved` table, and a fixed
+///   [`FLATTEN_BASE`].  Measured against a counting allocator
+///   (`tests/flat_ledger_alloc.rs` asserts it), R is 1.02 to 1.03 times
+///   the real peak of `flatten()` for large flat designs, about 1.05 for
+///   one instance with tens of thousands of ports, and 1.2 to 1.8 for
+///   hierarchical designs, where it over-charges.
 ///
 /// `finish()` still runs `flatten()` itself as the final word; with E an
 /// upper bound, `Unflattenable` is a safety net and not an expected
@@ -1289,14 +1303,23 @@ impl FlatAcc {
         Self::add(&mut self.own_items, 1);
         Self::add(&mut self.sum.rpa, child.real_persistent(prefix));
         Self::add(&mut self.sum.rpb, child.rpb);
-        self.rchild_sa = self.rchild_sa.max(child.real_scope(prefix));
         self.rchild_sb = self.rchild_sb.max(child.rsb);
         Self::add(
             &mut self.rtop,
             cost::chunk(name) + child.real_persistent(prefix),
         );
-        self.rtop_scope = self.rtop_scope.max(child.real_scope(prefix));
+        // real: what `step` holds for this instance alone while the child's
+        // scope is built (review round 4, LOW-1): the sorted pin-name list
+        // (one `&String` per connection), the `resolved` table (one growing
+        // bucket per connection) and each connection's bit list.
+        let mut n_conns = 0usize;
+        let mut bit_lists = 0u64;
         for (port, width, net) in conns {
+            n_conns += 1;
+            Self::add(
+                &mut bit_lists,
+                cost::chunk((width as usize).saturating_mul(BOUND_BIT)),
+            );
             Self::add(&mut self.sum.work, 1 + u64::from(width));
             let pins = child.port_pins.get(port).copied().unwrap_or(0);
             match net {
@@ -1317,6 +1340,13 @@ impl FlatAcc {
                 }
             }
         }
+        let resolved = cost::table(n_conns, RESOLVED_SLOT);
+        let per_instance = cost::chunk(n_conns.saturating_mul(size_of::<&String>()))
+            .saturating_add(resolved.saturating_add(resolved / 2))
+            .saturating_add(bit_lists);
+        let scope = child.real_scope(prefix).saturating_add(per_instance);
+        self.rchild_sa = self.rchild_sa.max(scope);
+        self.rtop_scope = self.rtop_scope.max(scope);
     }
 
     /// Bytes `flatten()` charges at its peak when this module is the top.
@@ -1365,6 +1395,7 @@ impl FlatAcc {
         };
         let own_names = self.own_ports.saturating_add(self.own_nets);
         self.rtop
+            .saturating_add(FLATTEN_BASE)
             .saturating_add(self.rtop_scope)
             .saturating_add(self.real_transient())
             .saturating_add(cost::NET_REC.saturating_mul(net_cap))

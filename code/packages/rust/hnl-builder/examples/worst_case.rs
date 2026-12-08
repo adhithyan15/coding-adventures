@@ -7,7 +7,7 @@
 //! cargo run --release -p hnl-builder --example worst_case -- wires_1m
 //! cargo run --release -p hnl-builder --example worst_case -- all     # re-runs itself per shape
 //! cargo run --release -p hnl-builder --example worst_case -- list    # the shape names
-//! cargo run --release -p hnl-builder --example worst_case -- mux_flat_max 70045
+//! cargo run --release -p hnl-builder --example worst_case -- mux_flat_max 70032
 //! ```
 //!
 //! A number after the shape name overrides its main size (and a second
@@ -24,6 +24,7 @@ use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Instant;
 
+use gate_netlist_format::{MAX_HIER_DEPTH, MAX_NAME_LEN};
 use hnl_builder::datapath::{clog2, regfile, RegFileCfg, WritePort};
 use hnl_builder::{
     Bus, Limits, NetlistBuilder, HARD_MAX_FLAT_BYTES, HARD_MAX_NETS, HARD_MAX_STORED_BYTES,
@@ -108,6 +109,9 @@ fn raised() -> Limits {
         max_nets: HARD_MAX_NETS,
         max_stored_bytes: HARD_MAX_STORED_BYTES,
         max_flat_bytes: HARD_MAX_FLAT_BYTES,
+        // review round 4, INFO-1: names and nesting at their ceilings too
+        max_name_len: MAX_NAME_LEN,
+        max_module_depth: MAX_HIER_DEPTH,
         ..Limits::DEFAULT
     }
 }
@@ -115,7 +119,7 @@ fn raised() -> Limits {
 /// One-bit wires with every limit raised to its ceiling.
 const WIRES_RAISED_MAX: usize = 374_487;
 /// MUX2 cells in the largest flat chain the default limits accept.
-const MUX_FLAT_MAX: usize = 70_044;
+const MUX_FLAT_MAX: usize = 70_031;
 /// ... and with every limit raised to its ceiling.
 const MUX_RAISED_MAX: usize = 75_935;
 /// NOT cells in the module nobody instantiates.

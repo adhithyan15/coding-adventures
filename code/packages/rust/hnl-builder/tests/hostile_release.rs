@@ -225,9 +225,9 @@ fn round3_real_memory_never_exceeds_the_storage_charge() {
 /// `flatten()` was run and succeeded).
 #[test]
 fn the_byte_limits_are_sharp_for_flat_designs() {
-    let (ok, _, _) = shape_with(&["mux_flat_max", "70044"]);
+    let (ok, _, _) = shape_with(&["mux_flat_max", "70031"]);
     assert_eq!(ok, "ok");
-    let (no, secs, kb) = shape_with(&["mux_flat_max", "70045"]);
+    let (no, secs, kb) = shape_with(&["mux_flat_max", "70032"]);
     assert!(no.contains("flattening_would_need_more_than"), "{no}");
     assert!(secs <= MAX_SECS && kb <= MAX_KB);
     // with every limit at its ceiling the storage ledger is what stops a
