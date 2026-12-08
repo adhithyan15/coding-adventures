@@ -30,6 +30,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `review_slice2` (latch scenario, reordered failure, module check, duplicate ids, wrong-kind citations, exact collapse fields, conjunct sets, 22 forged row shapes, rung scale), wider `fuzz` (240 rounds, 1 to 5 flops, `DFF_R`/`DFF_S`/`DFF_RS`, random `Env` and `Rst`, 1 to 3 conjuncts, random init, a citation scenario, tallies asserted), hostile symbolic predicates (foreign edges, diverging forms, later-clock state reads, predicate drift), more unit tests in `induct`, `receipt`, `labels`.
 - Coverage (llvm-cov, own numbers): lines 97.47 percent, branches 95.15 percent (38 of 784 missed).
 
+### Fixed (second review of 0.2.0)
+- **Citation closure.** `closure` emitted a citing claim whose cited invariant claim had been refused for a duplicate row id (a `bmc` claim named like the invariant's base row): the citation was resolved against the cited job's `prove` result, not against what was emitted. Now (VER18 8.8, 14.4):
+  - the job list is checked before anything runs; two claims that could emit the same row id (known from the claims' shapes, `planned_row_ids`) are an error of the **whole list** (`HW10`), like a duplicate claim id. `closure` returns `Err` for it rather than refusing the later job;
+  - `gen`, `check` and `closure` share one resolver (`receipt::resolve`): a least fixed point over job positions, so a job is emitted only after the jobs it cites are in the emitted set, and a refusal of a cited job (its own failure, a citation that does not close, a row that is unplanned, repeated or unprintable) refuses every job that rests on it, transitively. A citation cycle emits nothing;
+  - the emitted rows are audited before printing (unique ids; every cited id an emitted reset or invariant row with equal module, `inv`, `rst`, `env`); a violation is an internal error.
+- `Ob::build` refuses (`HW10`) an obligation that needs `Rst` and has none, and a reset claim whose `init` is not one value per state bit. The first used to default to the constant FALSE, which makes the constraint set unsatisfiable (the passing direction); the second defaulted a missing bit to `false`. The concrete replay counts a state bit with no intended value as violated.
+- The message of a predicate drift caught on a control build says so (`the build of a control does not reproduce the predicates the obligation was solved with`).
+
+### Tests (second review)
+- `tests/closure.rs`: the reported job order and all 24 permutations; every order of a closed list and of a list with a failed cited claim; a citing claim under a strictly stronger `Env` against an invariant inductive without one (refused: exact digest equality, VER18 14.4); a citing claim whose `Rst` reads a state bit; a property test over 240 random job lists with an oracle written against the rows alone (every emitted citing row's cited rows are in the emitted set with matching kind and `iface` parts; a job that passed its own gates is emitted exactly when its citation closes; `gen` and `check` agree).
+- `receipt` unit tests: transitive refusal, cycles, self citation, each way a passing job can fail to be emitted, every clause of the audit, the planned row ids against `prove`.
+- `induct` unit tests for the refusals above and for the direction of every remaining default; `transition_hostile`: a predicate that flips during the controls, swept over every flip point of a run.
+- `fuzz`: 300 rounds; half of the designs are shift chains; predicate sets derived from the oracle's reachability (exact, loose supersets that are true and not inductive, the states within `r` clocks of reset); bmc depths on the oracle's first-violation depth and the one before; every tally a lower bound at about half the observed count. Verified to fail against a bmc that drops its last clock (both ways of dropping it).
+- Coverage (llvm-cov, own numbers): lines 97.64 percent, branches 95.35 percent (38 of 818 missed).
+
 ### Changed
 - `Claim::inv: Option<..>` became a conjunct vector; `with_inv` still sets the first conjunct, `with_inv_conjunct` adds more. `iface` is now `K=<n>[,env=..][,inv=..][,rst=..]`.
 - `gen` no longer refuses every claim that carries an `inv` or `reset` (the unconditional slice-1 refusal): it refuses one whose citation does not close.

@@ -1175,6 +1175,25 @@ enumeration. The emitter writes only the manifest fields of VER01; it MUST NOT w
   parts of `iface`; the citing claim must state its `Rst` (`with_rst`) for that comparison to exist.
   A citing row ranks no higher than its weakest cited row. Cycles cannot occur yet (only `invariant`
   and `reset` claims are cited, and they cite nothing); the group rule above is for `refine`.
+* **"Emitted", not "passed".** The closure asks whether the cited claim's rows are **in the emitted
+  set of this run**, never whether the cited claim passed its own gates: a claim can pass and still emit
+  nothing (its own citation does not close, a row of it cannot be printed), and a claim that rests on it
+  must then emit nothing either. The implementation MUST therefore compute the emitted set as a **least
+  fixed point** over the job list (a claim enters only after every claim it cites has entered; whatever
+  never enters is refused), so that a refusal is transitive for every reason, present and future, and
+  MUST resolve a citation to a **job** (a position in the job list), never to a row id. `gen`, `check`
+  and the per-claim report (`closure`) MUST decide what is emitted with the same function.
+* **The job list has a shape, checked before anything is proved.** Claim ids are unique, and so is every
+  **row id any claim of the list could emit** (`<id>/miter`, `<id>/exhaustive`, `<id>`,
+  `<id>[/<conjunct>]/base|step`, known from the claim's shape alone). A list that breaks either rule is
+  refused as a whole (`HW10`, no row of any claim): refusing only the later of two colliding claims
+  would make the receipt depend on the job order, and a claim that cites the one that lost would be
+  resolved against rows that are not in the receipt. (A `bmc` claim named `gate/c/inv/base` beside an
+  invariant claim `gate/c/inv` is the example.)
+* **The emitted set is audited on the rows alone** before anything is printed: no row id twice; every
+  cited id is another emitted row of kind `reset` or `invariant-base`/`invariant-step`, at least one of
+  each, about the same module, with equal `inv`, `rst` and `env` parts. A violation is an internal
+  error for the whole run, not a refusal of one claim.
 * **The manifest certificate must come from the same run that passed `check`** (HQ3): the emitter
   runs `check`, and writes the DRAT digests of that run; it never reads a stored one.
 * The row is emitted only when every obligation of the claim has a receipt row, its control passed,
@@ -1607,11 +1626,36 @@ Where the implementation made a call the text left open:
   so a step claim stated under `P` cites an invariant claim proved over a set whose digest is that of `P`
   (one unnamed conjunct, or the same named set, in any order; a subset is a different digest).
   A strict `gen` returns the first prove failure of the job list before resolving any citation, then citation
-  failures in job order; duplicate claim ids are `HW10`, also in `closure`. Rungs: `rungs(&rows)` runs a
+  failures in job order; duplicate claim ids, and two claims that could emit the same row id, are `HW10` for
+  the whole job list, also in `closure` (which returns an error, not a refusal of one job). Rungs: `rungs(&rows)` runs a
   fixpoint over `cites` and trusts a cite only if the cited row exists, is not the citing row, and is a reset
   or invariant row; otherwise the row is `tested`. `rung_of` alone cannot see the closure and ranks any row that
   cites at `tested`. `Row::render` refuses rows whose fields tell two stories (method, kind, `k`, `bounded`,
   citation and label must agree).
+* **Citation closure, how it is computed (review of 0.2.0, second round).** `receipt::resolve` is the one
+  function behind `gen`, `check` and `closure`. It is the least fixed point of 8.8 over job positions, so a
+  job is emitted only after the jobs it cites are in the emitted set; a cited job that emits nothing, for any
+  reason, takes its citers with it, transitively. Before a job enters, each of its rows must be an id the job
+  planned (`planned_row_ids`), must not repeat, and must render. A citation cycle has no first member and
+  never enters: **in this slice a cycle emits nothing** (no public constructor can build one). The group rule
+  of 8.8 (the reset claim and the `refine` claim cite each other and are emitted together or not at all) is
+  NOT implemented by this resolver; `refine` will need it, as a strongly connected component treated as one
+  node of the same fixed point. The audit of 8.8 runs on the emitted rows afterwards.
+* **The `Env` citation rule is exact digest equality, which is conservative.** A citing claim proved under a
+  **strictly stronger** `Env` than the cited invariant's is refused (`HW10`), although citing would be sound:
+  an invariant that is inductive under `Env_inv` holds on every run under `Env_inv and X`. The extreme case is
+  an invariant that is inductive with no `Env` at all and a step claim stated under some `Env`: refused
+  (`closure::a_citing_claim_under_a_stronger_environment_is_refused_even_though_it_would_be_sound`). The **case
+  split (11.2) will need the weaker form**, "the cited `Env` is a conjunct of the citing `Env`" (each case adds
+  its own case predicate to a shared environment), checked structurally on the conjunct digests the way `inv`
+  is a digest of a conjunct set; the same form must hold against the cited `reset` rows. Until then a claim
+  under a stronger `Env` needs its invariant and reset claims restated under that `Env`.
+* **No default in the passing direction.** A missing part of a transition claim is refused where it is read,
+  not defaulted: `Ob::build` returns `HW10` for an obligation that needs `Rst` and has none, and for a reset
+  claim whose `init` is not one value per state bit. (A default of the constant FALSE for `Rst` made the
+  constraint set unsatisfiable, the direction in which an obligation passes; `false` for a missing `init` bit
+  agreed with every design that resets to 0.) The defaults that remain read as SAT, as a violated property or
+  as a constraint that does not hold, and a test pins each.
 * **The environment of an invariant is now enforced, not deferred.** `Env` is part of every invariant row's
   constraints, so an invariant proved under an `Env` is a statement about runs under that `Env`. The closure
   requires the citing claim to state the same `Env` (equal digest) or none where the cited rows state none.
@@ -1628,9 +1672,11 @@ Where the implementation made a call the text left open:
 * **Limits.** `max_conjuncts` (32), `max_bmc_depth` (32), `max_state_bits` (1024), each with a ceiling the
   validator enforces as `HW01`.
 * **Not done: the enumeration calibration (7.4) for the new kinds.** The oracle for the new kinds is a
-  structured fuzz (random 1 to 5 flop designs of mixed reset styles, reverse-Polish predicates) cross-checked
-  against explicit-state breadth-first search on `hnl_flat::Machine` for the reset verdict, the 1-induction
-  verdicts and the bmc verdicts; the engine and the oracle agreed on every design.
+  structured fuzz (random 1 to 5 flop designs of mixed reset styles and shift chains, reverse-Polish and
+  reachability-derived predicates) cross-checked against explicit-state breadth-first search on
+  `hnl_flat::Machine` for the reset verdict, the 1-induction verdicts and the bmc verdicts; the engine and the
+  oracle agreed on every design. Most bmc depths sit on the oracle's boundary (the first-violation depth and
+  the depth before it), and the fuzz was checked to fail against an engine whose bmc drops its last clock.
 * **Not done:** the `M-relax` necessity control, k-induction with k > 1, the second reset form and the don't-care
   set (they belong to `refine`), and the cycle-simulator replay.
 * **Counterexample shape for `bmc`.** `Counterexample.i` is the concatenation, clock-major, of the per-clock

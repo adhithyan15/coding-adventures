@@ -121,6 +121,31 @@ row of the citing claim is written; a row that cites carries `cites`, and `rungs
 no higher than its weakest cited row (`rung_of` alone ranks it `tested`: it cannot see the
 closure). `Row::render` refuses a row that cites without `cites`. No cycle can exist: the cited
 claims are `invariant` and `reset` claims, which cite nothing.
+
+**The closure holds by construction.** "Passed" is not "emitted": a claim can pass its own gates
+and still emit nothing, and whatever cites it must then emit nothing either. So:
+
+```text
+  check_job_list   before anything runs: unique claim ids, and no two claims that could emit
+                   the same row id (planned from the claims' shapes). A list that breaks this is
+                   refused whole (HW10): gen AND closure return Err, no row of any claim.
+  resolve          ONE function behind gen, check and closure. A least fixed point over job
+                   POSITIONS: a job enters the emitted set only after the jobs it cites are in
+                   it. A cited job that emits nothing, for ANY reason, takes its citers with
+                   it, transitively; a citation cycle never enters.
+  audit            the emitted rows, read alone: no id twice; every cited id is an emitted
+                   reset or invariant row with equal module, inv, rst and env. A violation is
+                   an internal error: nothing is printed.
+```
+
+A `bmc` claim named `gate/c/inv/base` beside an invariant claim `gate/c/inv` is the list error
+the first line is about (`tests/closure.rs` has that list in every order, and a property test
+over random job lists).
+
+**The `Env` rule is exact equality.** The citing claim's `env` digest must equal the cited rows'
+(or be absent where theirs is). A claim under a *stronger* `Env` than its invariant's is refused
+even though citing would be sound; the case split will need "the cited `Env` is a conjunct of
+the citing `Env`" (VER18 14.4).
 `gen(chip, &limits, &jobs)` renders a receipt and `check(chip, &limits, &jobs,
 &text)` regenerates it and compares byte for byte.
 
@@ -162,7 +187,9 @@ The `bmc(3)` row above carries `bounded 3`, `k 3` and the label `labels::label_b
 | input refused, over a limit (including more than `max_conjuncts` conjuncts, `max_bmc_depth` clocks or `max_state_bits` bits, and an unrolling past `max_ands`) | HW01 | `limits`, `induct` | `hostile`, `transition_hostile`, `invariant`, `induct::tests` |
 | a reset or base row whose reset value is wrong, an invariant that is not 1-inductive (the step row's counterexample may be unreachable: the row says which obligation, not that the property is false), a bmc violation | HW03 | `induct::counterexample` | `reset`, `invariant`, `fuzz` |
 | a transition claim with no killing control, an empty conjunct, or a constant property | HW06 / HW07 | `induct::run_obligation`, `induct::nonvacuity` | `vacuity`, `invariant` |
-| a citation that is missing, failed, mismatched (module, `inv`, `rst` or `env` digest) or of the wrong kind, a comb-equiv claim stated under an invariant, duplicate row ids; a transition claim that cites; a forged row (fields that contradict each other) | HW10 | `receipt::closure`, `receipt::Row::render`, `induct::check_claim` | `citation`, `receipt_rows`, `transition_hostile` |
+| a citation that is missing, failed, not emitted, mismatched (module, `inv`, `rst` or `env` digest) or of the wrong kind, a comb-equiv claim stated under an invariant; a transition claim that cites; a forged row (fields that contradict each other) | HW10 | `receipt::resolve`, `receipt::Row::render`, `induct::check_claim` | `citation`, `closure`, `receipt_rows`, `transition_hostile` |
+| a job list with a duplicate claim id, or two claims that could emit the same row id (the whole list is refused, in `gen` and in `closure`) | HW10 | `receipt::check_job_list` | `closure`, `review_slice2` |
+| a transition obligation with no `Rst` where one is read, or a reset claim without one `init` value per state bit | HW10 | `induct::check_claim`, `induct::Ob::build` | `induct::tests` |
 | SAT that does not replay, lying model, or a disagreement the independent cycle model does not reproduce | internal error | `prove`, `solve::judge`, `eval::machine_confirms` | `outcomes`, `flaky`, `solve::tests`, `eval::tests` |
 
 Every SAT counterexample, for the claim and for each control, is replayed twice: on the AIG
@@ -200,7 +227,10 @@ ordinary name. The price: a word glued to other letters with no separator is a d
 | `enumerate` | 2^enum_bits patterns, 64 per word | `enum_bits` at most 30 |
 | `mutate::catalogue` | at most `max_candidates` candidates | `Limits` (256 at most) |
 | `control` | one solve per candidate, then one per compared group | `max_candidates`, group count |
-| `receipt::gen`/`check` | rows times a constant; ids and tokens validated; citation closure is one lookup per cited claim | job list |
+| `receipt::check_job_list` | one ordered-map insertion per claim id and per planned row id (two per conjunct of an invariant claim) | job list, conjuncts given |
+| `receipt::resolve` | at most `jobs + 1` rounds of one pass over the jobs (each round decides at least one job or is the last); the structural check is citing rows times cited rows | job list |
+| `receipt::audit` | one ordered-map lookup per cited id; cited rows cloned per citing row | emitted rows, `MAX_CITES` per row |
+| `receipt::gen`/`check` | rows times a constant; ids and tokens validated | job list |
 | `induct::Ob::build` | `max_bmc_depth` copies of the cut, each admitted only if `max_ands` still holds *before* it is added | `Limits::max_bmc_depth`, `max_ands` |
 | `induct::run_obligation` | `2 x` conjuncts + 1 obligations, each one CNF and one solve; per-conjunct controls plus the netlist candidates | `max_conjuncts`, `max_candidates` |
 | `induct::run_clocks` | one pass per clock, two engines | `max_bmc_depth` |
@@ -225,10 +255,12 @@ of at most 2^30 patterns (2^24 words); a miter of at most 2^22 AND nodes, and a 
 Slice 2 realistic sizes (release, `tests/invariant.rs::a_thirty_two_flop_chain_stays_inside_the_budget`,
 run with `--ignored --nocapture`): 32 flops with 32 conjuncts (64 rows) in about 85 ms; `bmc(32)`
 over the same design in about 30 ms; peak resident set about 6 MB. In debug builds the same run is
-about 0.55 s and 0.4 s. The structured fuzz (240 designs of 1 to 5 flops of every reset style, random
-`Env`/`Rst` truth-table predicates, 1 to 3 conjuncts, random reset images, a citation scenario;
-each verdict cross-checked against explicit-state BFS on `hnl_flat::Machine`, with tallies
-asserted so that every verdict is exercised) takes about 1.5 s in release and about 12 s in debug.
+about 0.55 s and 0.4 s. The structured fuzz (300 designs of 1 to 5 flops, half of them shift chains and
+half random logic of every reset style; random `Env`/`Rst` truth-table predicates; 1 to 3 conjuncts drawn
+at random or from the oracle's reachability; random reset images; bmc depths on the oracle's
+first-violation boundary; a citation scenario; each verdict cross-checked against explicit-state BFS on
+`hnl_flat::Machine`, with tallies asserted as lower bounds so that every verdict is exercised) takes
+about 3 s in release and about 26 s in debug.
 
 ## Pending
 
