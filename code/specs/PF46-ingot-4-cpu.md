@@ -275,6 +275,14 @@ JCN condition truth table (`T` = test result, then optionally inverted):
   any combo  | OR of the selected tests  | XOR with C3
 ```
 
+**`TEST` polarity.** Ingot-4's `TEST` condition is **active high**: the pin at 1 makes
+condition bit 0 true. On a real 4004 the `JCN` test condition fires when the `TEST`
+pin is *low* (it is an active-low input), and both oracles hard-wire the pin, so they
+never exercise either polarity. The model and the netlist define the active-high
+reading; `TEST = 1` is therefore checked against the netlist alone
+(`ISA-ingot4-step-model.md` section 2). The pin is sampled at the clock that executes
+the `JCN`, which is its second clock.
+
 ### 4.3 Beyond the measured set (decisions)
 
 | Tier | Opcodes | Decision |

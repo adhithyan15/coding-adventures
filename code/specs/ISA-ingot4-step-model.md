@@ -54,6 +54,15 @@ port (PF46 section 7.2, option B).
 The inputs of one step are `byte0`, `byte1` (8 bits each) and `test` (1 bit, the
 `TEST` pin, which `JCN` reads, PF46 section 4.2 and section 6.4).
 
+**`TEST` polarity and timing.** `TEST` is **active high** here: `test = 1` makes `JCN`
+condition bit 0 true. On a real 4004 that condition fires when the pin is *low*, and
+both oracles hard-wire the pin (to a value that never fires), so neither polarity is
+voted on by them; the active-high reading is the netlist's, and the model follows it
+(PF46 section 4.2 note). The value the step reads is the pin **at the executing clock**
+(`i_c.test` of VER18 section 5.6): the clock that fetches the last byte, which for the
+two-byte `JCN` is clock 2. A `TEST` that differs between the two clocks of a `JCN` is
+therefore decided by clock 2; `tests/netlist_directed.rs` toggles it between the clocks.
+
 **Width.** `W` is a **runtime parameter** in `8..=12`, not a const generic. The
 reason is that `BvDomain` widths are runtime values already, so a const generic
 would buy nothing and would force every caller (the proofs program builds both
@@ -68,8 +77,10 @@ Let `run = NOT halted`, `hi = byte0[7:4]`, `lo = byte0[3:0]`,
 
 | Rule | Statement | Source |
 |---|---|---|
-| **Halted** | If `halted`, nothing changes and `consumed = 0`. PF46d section 5: every write enable is gated with `run`, so `PC` and every flop hold whatever `byte0` is. | PF46d 5 |
+| **Halted** | If `halted`, nothing changes, `consumed = 0` and `clocks = 1`. PF46d section 5: every write enable is gated with `run`, so `PC` and every flop hold whatever `byte0` is. | PF46d 5 |
 | **Length** | `consumed = 2` for `JCN`, `FIM` (even low nibble), `JUN`, `JMS`; `consumed = 1` for everything else. `byte1` is read **only** by these four. | PF46 4.2, 6.4 |
+| **Clocks** | `clocks = max(consumed, 1)`: one per ROM byte, and exactly one idle clock for a halted machine, which the netlist ticks although it reads no byte (VER18 section 12.4: `c = 1`). `done_1 = (clocks != 2)`. Exported as `Step::clocks` and `Step::done_1`. | PF46 6.1, VER18 5.6 |
+| **Fetch addresses** | The ROM address on clock 1 is `pc`; on clock 2 it is `(pc + 1) mod 2^W`; a halted machine holds, so both are `pc` (VER18 section 5.6: `obs_1 = PC`, `obs_2 = PC + 1`). `Isa::fetch_addresses`, generic over `BvDomain`, depends on the state only. | VER18 5.6 |
 | **Fall through** | An instruction that does not set `PC` sets `pc <- pc + consumed`, modulo 2^W. | PF46 5, 6.1 |
 | **Undefined opcode** | Any first byte outside the 21 opcodes of PF46 sections 4.2 and 4.3 (tiers A, A2, B) is a one-byte `NOP`. This includes bytes the 4004 treats as two-byte (`ISZ`, `0x7_`) and `SRC` (odd `0x2_`): their second byte is fetched as a new instruction. **As built** (PF46 section 6.4 "Unimplemented opcodes are one byte"; PF46 section 4.3 tier D "decode as `NOP`"). | PF46 4.3, 6.4 |
 | `NOP` `00` | `pc <- pc1` | PF46 4.3 B |
@@ -118,8 +129,10 @@ oldest return address and a `BBL` on an empty stack pops whatever the slot holds
 
 **`sp = 3`.** The pointer has two bits, so the value 3 exists although it counts
 modulo 3 and is unreachable from reset (`Inv`: `sp != 3`, VER18 section 5.6). The
-model is total anyway, and says what the netlist does (as built, PF46 section 6.4,
-proved equal to the netlist by `ingot4-proofs/src/stack_spec.rs`): `sp = 3`
+model is total anyway, and restates what the netlist does (as built, PF46 section 6.4):
+the stack block is `checked` (sat-drat) against the rule in
+`ingot4-proofs/src/stack_spec.rs`, and this model **restates that rule** and is
+unit-tested only; nothing here is a proof about the netlist. `sp = 3`
 indexes like 2; a push writes slot 2 and sets `sp <- 0`; a pop reads slot 1 and
 sets `sp <- 2`. This clause is outside the oracles' domain (both reject
 `sp >= 3`) and is therefore checked by unit test, not by lock-step.
@@ -153,12 +166,17 @@ refuses to fetch past 4 KiB, which is the oracle not voting, not a disagreement.
   a stand-alone AIG for the whole step (`ingot4_isa::symbolic::bit_blast`) so that
   the AND count is reported and the Concrete and Symbolic forms are compared by
   simulation on the same inputs.
-* **The gap.** The model is Rust, not a Warrant machine. VER18 section 12 already
-  carries this as the catalogue ids `gate.isa-model.rust-not-warrant` (the
-  statement of the gap; discharged when the Warrant machine of #21020 is bound to
-  the netlist digest) and `gate.isa-model.matches-oracles` (the lock-step
-  evidence of this document). This model does not add a third id. The catalogue
-  itself (`code/assumptions/`) is not edited here: the owner signs ids.
+* **The gap.** The model is Rust, not a Warrant machine. VER18 section 9.2
+  **proposes** the ids `gate.isa-model.rust-not-warrant` (the statement of the gap;
+  discharged when the Warrant machine of #21020 is bound to the netlist digest) and
+  `gate.isa-model.matches-oracles` (the lock-step evidence of this document). They
+  are proposals, **not yet in the catalogue**; this model does not add a third id and
+  the catalogue itself (`code/assumptions/`) is not edited here: the owner signs ids.
+  **Scope of `gate.isa-model.matches-oracles`:** only what the oracles vote on (the 21
+  opcodes on reachable states with `TEST = 0`). `TEST = 1`, the undefined bytes, the
+  halted hold, `PC` wrap at `W < 12`, `JUN`/`JMS` target truncation, `sp = 3`, the clock
+  count and the fetch addresses rest on PF46 plus the netlist check
+  (`tests/netlist.rs`, `tests/netlist_directed.rs`), not on the oracles.
 
 ## 6. Acceptance (issue #20805)
 
@@ -171,6 +189,6 @@ refuses to fetch past 4 KiB, which is the oracle not voting, not a disagreement.
 3. The model, built in `Symbolic`, produces an AIG at `W = 8` and `W = 12`, and
    the two forms agree on simulation.
 4. A model with one rule broken (for example `ADD` without carry-in) is caught by
-   lock-step. Every one of the broken-rule mutants is killed.
+   lock-step. Every one of the broken-rule mutants is killed: those the oracles can see by lock-step, the four that live in undefined bytes and the halted machine by the directed netlist sweep.
 5. All 256 first bytes are classified; no undefined byte panics or changes state
    other than `pc <- pc + 1`.
