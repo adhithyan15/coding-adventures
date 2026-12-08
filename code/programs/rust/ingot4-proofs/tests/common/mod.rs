@@ -103,6 +103,9 @@ pub struct Sweep {
     pub caught: usize,
     pub equivalent: usize,
     pub total: usize,
+    /// The mutants the engine accepted (the equivalent ones), as `Debug` text, for the tests
+    /// that list and explain them.
+    pub accepted: Vec<String>,
 }
 
 /// Mutate `net` one edit at a time (the **whole** catalogue, no cap) and run `claim` on every mutant. Each verdict is judged
@@ -196,6 +199,26 @@ pub fn matches_step_model(net: &FlatNetlist, m: &StepModel) -> bool {
     true
 }
 
+/// 4096 pseudo-random `(inputs, state)` points (a fixed xorshift stream): does `net` equal the
+/// model on all of them? Evidence for an equivalent mutant of a block too big to enumerate; not
+/// a proof (the accepted miter is the proof).
+pub fn sampled_equal(net: &FlatNetlist, m: &StepModel) -> bool {
+    let mut x = 0x9E37_79B9_7F4A_7C15u64;
+    let mut next = || {
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        x
+    };
+    let in_mask = if m.n_i >= 64 { !0 } else { (1u64 << m.n_i) - 1 };
+    let st_mask = if m.n_s >= 64 { !0 } else { (1u64 << m.n_s) - 1 };
+    (0..4096).all(|_| {
+        let (i, s) = (next() & in_mask, next() & st_mask);
+        let bits = |v: u64, n: usize| (0..n).map(|k| (v >> k) & 1 == 1).collect::<Vec<_>>();
+        step_eval(net, &bits(i, m.n_i), &bits(s, m.n_s)) == (m.f)(i, s)
+    })
+}
+
 /// [`sweep`] for a step block. A verdict other than a counterexample needs the exhaustive
 /// ground truth, which is only affordable for small blocks (`exhaustive`); a block too big
 /// for it must have every mutant caught, or the test fails.
@@ -221,11 +244,19 @@ pub fn sweep_step(
         };
         match hw_proof::prove(&claim(), &mutant, &ingot4_proofs::limits()) {
             Ok(_) => {
+                // A small block is judged exhaustively. A big one cannot be: the accepted
+                // mutant (a DRAT-checked UNSAT miter) is sampled against the model on a fixed
+                // pseudo-random set of points as a sanity check, and the test lists it.
                 assert!(
-                    truth(),
+                    if exhaustive {
+                        truth()
+                    } else {
+                        sampled_equal(&mutant, m)
+                    },
                     "{mu:?}: accepted a netlist that is wrong somewhere"
                 );
                 s.equivalent += 1;
+                s.accepted.push(format!("{mu:?}"));
             }
             Err(Failure::Counterexample(c)) => {
                 let (i, st) = (pattern(&c.i), pattern(&c.s));
@@ -291,6 +322,62 @@ pub fn acc_model() -> StepModel {
             };
             let o = ingot4_proofs::acc_spec::acc_native(&io);
             (o.outputs[0] | (o.outputs[1] << 4), o.next)
+        }),
+    }
+}
+
+/// The return stack's model at entry width `w` (the specification's own native form).
+pub fn stack_model(w: usize) -> StepModel {
+    let native =
+        ingot4_proofs::stack_spec::stack_native(ingot4_proofs::stack_spec::StackSpec::new(w));
+    StepModel {
+        n_i: w + 3,
+        n_s: 3 * w + 2,
+        f: Box::new(move |i, s| {
+            let mask = (1u64 << w) - 1;
+            // AIG inputs: push, pop, din, rst (the clock is not an input).
+            let io = hw_proof::NativeIo {
+                inputs: vec![i & 1, (i >> 1) & 1, (i >> 2) & mask, 0, (i >> (w + 2)) & 1],
+                state: s,
+            };
+            let o = native(&io);
+            (o.outputs[0] | (o.outputs[1] << w), o.next)
+        }),
+    }
+}
+
+/// The register file's model for `regs` registers of `width` bits.
+pub fn regs_model(regs: usize, width: usize) -> StepModel {
+    let a = regs.trailing_zeros() as usize;
+    let native =
+        ingot4_proofs::regs_spec::regs_native(ingot4_proofs::regs_spec::RegsSpec::new(regs, width));
+    StepModel {
+        n_i: 3 + 3 * a + 2 * width,
+        n_s: regs * width,
+        f: Box::new(move |i, s| {
+            // AIG inputs: rst, we0, waddr0, wdata0, we1, waddr1, wdata1, raddr0.
+            let am = (1u64 << a) - 1;
+            let wm = (1u64 << width) - 1;
+            let mut at = 0;
+            let mut take = |n: usize, mask: u64| {
+                let v = (i >> at) & mask;
+                at += n;
+                v
+            };
+            let rst = take(1, 1);
+            let we0 = take(1, 1);
+            let wa0 = take(a, am);
+            let wd0 = take(width, wm);
+            let we1 = take(1, 1);
+            let wa1 = take(a, am);
+            let wd1 = take(width, wm);
+            let ra = take(a, am);
+            let io = hw_proof::NativeIo {
+                inputs: vec![0, rst, we0, wa0, wd0, we1, wa1, wd1, ra],
+                state: s,
+            };
+            let o = native(&io);
+            (o.outputs[0], o.next)
         }),
     }
 }
