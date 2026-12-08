@@ -389,7 +389,6 @@ fn main_with_handles_bad_arguments_and_broken_pipes_without_panicking() {
     let (mut out, mut err) = (Vec::new(), Vec::new());
     assert_eq!(main_with(&os(&["verify"]), &mut out, &mut err), 2);
     assert!(String::from_utf8_lossy(&err).starts_with("usage:"));
-    // A non-UTF-8 argument is a usage error, not a panic.
     // An argument that is not UTF-8 arrives as `None`: a usage error, not a panic.
     let bad = vec![
         Some("check".to_string()),

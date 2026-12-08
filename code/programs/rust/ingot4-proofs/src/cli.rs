@@ -110,7 +110,8 @@ pub fn read_receipt(p: &Path) -> Result<Vec<u8>, String> {
 /// How many temporary names `write_receipt` tries before giving up.
 pub const TEMP_ATTEMPTS: u32 = 8;
 
-/// The `attempt`-th temporary name beside `p`: `<p>.tmp-<pid>-<attempt>`.
+/// The `attempt`-th temporary name beside `p`: its extension replaced by
+/// `tmp-<pid>-<attempt>` (so `blocks.txt` becomes `blocks.tmp-<pid>-<attempt>`).
 pub fn temp_name(p: &Path, attempt: u32) -> PathBuf {
     p.with_extension(format!("tmp-{}-{attempt}", std::process::id()))
 }
