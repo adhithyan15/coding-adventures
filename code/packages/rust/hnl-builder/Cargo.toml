@@ -1,0 +1,14 @@
+[package]
+name = "hnl-builder"
+version = "0.1.0"
+edition = "2021"
+description = "Chip-generic Rust kit for writing gate netlists (HNL): a netlist builder with sub-modules plus a width-parametric datapath library (adders, muxes, decoders, registers, register files, counters, stacks)."
+license = "MIT"
+readme = "README.md"
+
+[dependencies]
+gate-netlist-format = { path = "../gate-netlist-format" }
+
+[dev-dependencies]
+hardware-vm = { path = "../hardware-vm" }
+serde_json = "1"
