@@ -13,6 +13,7 @@ pub mod assumptions;
 pub mod catalogue;
 pub mod checker;
 pub mod evidence;
+pub mod hardware;
 pub mod json;
 pub mod lane_evidence;
 pub mod lane_loader;

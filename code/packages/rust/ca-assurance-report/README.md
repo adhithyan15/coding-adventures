@@ -23,6 +23,7 @@ Assurance report generator and weakness registry evaluator for the verified ship
   [`code/assumptions/catalogue-v1.json`](../../../assumptions/catalogue-v1.json). The report pins the
   catalogue, `evidence-kinds.json` and `non-claims.json` by SHA-256 in its `catalogue` object, and `--check`
   enforces the [VER13 section 6](../../../specs/VER13-assumption-catalogue.md) rules AC-1..AC-14 (see below).
+- **Hardware claim rows (VER18 section 8.8, #20808):** `--check-hw-claims <manifest>` reads a manifest of hardware proof results (`ingot4-proofs`' `evidence/hw-claims.json`, one claim row per receipt row) and holds every row to the VER31 ladder: `enumerated` over a full domain is `exhaustive`, a restricted enumeration `tested`, `sat-drat` and `induction(k)` rows `checked` (a DRAT certificate accepted by our own `drat-check`, over our own encoder: never `proved`), `bmc(N)` `bounded(N)`; a row that cites others ranks no higher than its weakest cited row. It **recomputes every rung** and refuses a manifest whose stated rung or method differs, any row that spells the strongest word, a certificate-backed row that omits `tcb.drat.checker-correct` or `tcb.bitblast.encoding-correct`, an unknown field, and an assumption id that is in neither `catalogue-v1.json` nor the **unsigned** proposal `code/assumptions/ingot4-ids.proposed.json`. Ids that only the proposal names are reported on each row as open and unsigned and can never be discharged; signing them is the owner's step. The module is `hardware`; it re-runs no proof (that is the chip client's `check`). The signed catalogue, the bucket file and every existing report are untouched.
 - **Zero Third-Party Dependencies:** Implemented exclusively with standard library Rust (`std`).
 
 ## How assumptions are derived and checked
@@ -126,6 +127,11 @@ cargo run -p coding_adventures_ca_assurance_report -- --check ../ct-compare/assu
 
 # ...and fail on unused catalogue entries (AC-10) instead of warning
 cargo run -p coding_adventures_ca_assurance_report -- --check ../ct-compare/assurance_report.json --allow-unverified --strict
+```
+
+```bash
+# Check a hardware claim manifest (VER18 8.8); prints one line per row, then the rung counts and the unsigned ids
+cargo run -p coding_adventures_ca_assurance_report -- --check-hw-claims ../../../programs/rust/ingot4-proofs/evidence/hw-claims.json
 ```
 
 After any edit to `code/assumptions/*.json`, regenerate every report with

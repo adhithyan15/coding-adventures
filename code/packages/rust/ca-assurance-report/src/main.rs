@@ -64,6 +64,9 @@ fn print_usage() {
     eprintln!("                         exits 0, unless --require-active is given");
     eprintln!("  --require-active       With --check-lane: exit 1 unless the lane is active and every readiness check passed");
     eprintln!("  --repo-root <DIR>      With --check-lane: the repository root (default: .)");
+    eprintln!("  --check-hw-claims <FILE>  Check a hardware claim manifest (VER18 section 8.8, e.g. an ingot4-proofs");
+    eprintln!("                         evidence/hw-claims.json) against the signed catalogue and the unsigned id proposal,");
+    eprintln!("                         recompute every rung, and print the rows; exit 1 on any refusal");
     eprintln!("  --registry <FILE>      Path to weakness-registry-v1.json");
     eprintln!("  --commit <SHA>         Commit SHA to record in generated report");
     eprintln!("  --help                 Display this help message");
@@ -111,6 +114,7 @@ fn main() {
     let mut commit_sha = "HEAD".to_string();
     let mut check_lane: Option<String> = None;
     let mut require_active = false;
+    let mut check_hw: Option<PathBuf> = None;
     let mut repo_root: Option<PathBuf> = None;
     // Set only by an explicit `--profile`: the profile file's name must equal it.
     let mut profile_requested: Option<String> = None;
@@ -151,6 +155,14 @@ fn main() {
             }
             "--require-active" => {
                 require_active = true;
+            }
+            "--check-hw-claims" => {
+                i += 1;
+                if i >= args.len() {
+                    eprintln!("Error: --check-hw-claims requires an argument");
+                    exit(2);
+                }
+                check_hw = Some(PathBuf::from(&args[i]));
             }
             "--repo-root" => {
                 i += 1;
@@ -212,6 +224,24 @@ fn main() {
             }
         }
         i += 1;
+    }
+
+    // Hardware claim manifest (VER18 8.8): its own mode, like the lane check.
+    if let Some(manifest) = check_hw {
+        if check_file.is_some() || generate || check_lane.is_some() {
+            eprintln!("Error: --check-hw-claims cannot be combined with --check, --generate or --check-lane");
+            exit(2);
+        }
+        match coding_adventures_ca_assurance_report::hardware::check_hw_claims_file(&manifest) {
+            Ok(report) => {
+                print!("{}", report.render());
+                exit(0);
+            }
+            Err(e) => {
+                eprintln!("HARDWARE CLAIMS CHECK FAILED: {e}");
+                exit(1);
+            }
+        }
     }
 
     // Lane check (VER04i 8.3): a different mode from --check and --generate, which are
