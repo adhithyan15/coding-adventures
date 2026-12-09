@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "files": {
+    "index.html": {
+      "outputPath": "index.html",
+      "sha256": "1ou5fFG0SkdwdUu8jT3hY6poG3SlyP33fi+WlTRrpx4="
+    },
+    "gone/index.html": {
+      "outputPath": "gone/index.html",
+      "sha256": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+    }
+  }
+}
