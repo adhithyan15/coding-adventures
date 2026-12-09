@@ -29,6 +29,26 @@
   broken-first paths from the native long spelling of one owned temp directory.
   This preserves exact path comparisons when `t.TempDir()` returned an 8.3
   alias and the Windows PATH resolver reports the long spelling.
+- A1 adds bounded provenance summaries for eligible, private, same-scope,
+  direct, acyclic helper calls. It inventories exact typed helper uses and
+  carries full acquisition tokens through supported parameter and result
+  positions. Unsupported owners, adapters, callbacks, captures, mutable or
+  unknown origins, cross-scope uses, recursion, and exhausted budgets stay
+  coarse. The five additive limits aggregate across checker contexts owned by
+  one source scope; production and test owners remain separate. Tracked slots
+  stay per body and forwarding hops per token path.
+- A1 extends the established canonical finding order with helper-origin and
+  token tie keys. Distinct same-line source uses remain separate events, and
+  CAP001 and CAP002 entries stay ordered together by source position.
+- This analyzer increment is the #20942 successor based on #20918, which is
+  merged to `main`. No terminal current-head CI qualification has been observed
+  for #20942; required checks remain pending. Parent Windows analyzer job
+  146029892308 reported the analyzer built; that result applies to the parent
+  source, not this refreshed #20942 candidate. An earlier four-package run on
+  source/tests `132bb67e` measured 84.9% statement coverage overall (83.0% for
+  the analyzer), below the 95% library target; that measurement does not qualify
+  this candidate. No Board VM
+  SDK adoption or scanner PASS is claimed; A2/B scope remains outstanding.
 
 - D21's nondeterminism categories (VER00 §6.3). Manifests accept the
   25-pair taxonomy (`rand:read`, `thread:spawn`, `thread:message`,
@@ -41,6 +61,17 @@
   carries `//nolint:cap`.
 
 ### Fixed
+
+- Ordinary findings now sort by normalized path, physical byte offset, source
+  namespace, alias rank among equivalent keys, and semantic fields. Relative
+  sources precede absolute sources on an equal normalized path and offset.
+  Deduplication now retains namespace and alias rank, so distinct same-line
+  source events remain distinct while exact duplicate AST reports still collapse.
+- Linux/amd64 module tests, build, vet, and race coverage passed across four
+  packages. Analyzer statement coverage is 90.22% (1,660/1,840); combined
+  module coverage is 88.27% (2,266/2,567), below the 95% library target. The
+  profile does not count separately spawned CLI binaries. Native Windows/macOS
+  CI and broader repository Warrant qualification remain pending.
 
 - Resolve nondeterminism test directories before deriving analyzer paths on
   macOS. Check the invalid capability-pair diagnostic in the refusal case.

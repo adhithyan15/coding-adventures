@@ -1,6 +1,6 @@
 ---
 title: A proof checker small enough to trust
-date: 2026-12-11
+date: 2026-12-03
 excerpt: We wrote our own checker for Lean 4's type theory and our own proof file format, and kept the kernel under a line budget. Here is what it checks, how big it is, what it assumes, and which proofs we do not have yet.
 ---
 

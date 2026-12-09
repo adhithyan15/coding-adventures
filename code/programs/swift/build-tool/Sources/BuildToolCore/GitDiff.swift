@@ -1,16 +1,27 @@
 import Foundation
 
 public enum GitDiff {
+    /// Lists the paths that differ between `diffBase` and HEAD.
+    ///
+    /// `-z` keeps path bytes unquoted and NUL-terminated. `--no-renames` lists
+    /// a rename as its old path and its new path: with rename detection on,
+    /// git reports only the new name, so the package a file left would never
+    /// be rebuilt. The closing `--` ends the revisions: without it, a committed
+    /// file named like a revision makes git refuse to answer.
+    ///
+    /// A path that is not portable (a newline or a quote, for example) rejects
+    /// the whole diff. The empty result sends the caller to hash-based change
+    /// detection, so nothing is skipped on the strength of a partial list.
     public static func getChangedFiles(repoRoot: String, diffBase: String = "origin/main") -> [String] {
         if let paths = try? runGitPaths(
-            arguments: ["diff", "--name-only", "-z", "\(diffBase)...HEAD"],
+            arguments: ["diff", "--no-renames", "--name-only", "-z", "\(diffBase)...HEAD", "--"],
             cwd: repoRoot
         ), !paths.isEmpty {
             return paths
         }
 
         if let paths = try? runGitPaths(
-            arguments: ["diff", "--name-only", "-z", diffBase, "HEAD"],
+            arguments: ["diff", "--no-renames", "--name-only", "-z", diffBase, "HEAD", "--"],
             cwd: repoRoot
         ), !paths.isEmpty {
             return paths
