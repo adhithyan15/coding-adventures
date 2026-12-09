@@ -51,8 +51,7 @@ class Intel4004Assembler {
 
 /// Assembles [text] into 4004 machine-code bytes (see
 /// [Intel4004Assembler.assemble]).
-List<int> assemble(String text) =>
-    const Intel4004Assembler().assemble(text);
+List<int> assemble(String text) => const Intel4004Assembler().assemble(text);
 
 // ---------------------------------------------------------------------------
 // Whitespace: exactly Rust `char::is_whitespace` (the Unicode
@@ -202,10 +201,10 @@ List<_ParsedLine> _lexProgram(String text) {
     final operands = operandText.isEmpty
         ? <String>[]
         : operandText
-              .split(',')
-              .map(_rustTrim)
-              .where((operand) => operand.isNotEmpty)
-              .toList();
+            .split(',')
+            .map(_rustTrim)
+            .where((operand) => operand.isNotEmpty)
+            .toList();
     out.add(
       _ParsedLine()
         ..label = label
@@ -255,6 +254,10 @@ List<int> _pass2(List<_ParsedLine> lines, Map<String, int> symbols) {
       continue;
     }
     if (line.mnemonic == 'ORG') {
+      // These two guards cannot fire: pass 1 validates every ORG
+      // line on these same lines first. Kept to mirror the
+      // reference rung-for-rung; they throw its exact texts as
+      // self-consistency tripwires.
       if (line.operands.isEmpty) {
         throw const AssemblerError('ORG requires an operand');
       }
@@ -580,8 +583,7 @@ int _resolveOperand(String text, Map<String, int> symbols) {
 
 /// The reference `{:#05x}`: lowercase hex with a `0x` prefix, padded
 /// to five characters total (longer values print unpadded).
-String _hex5(int value) =>
-    '0x${value.toRadixString(16).padLeft(3, '0')}';
+String _hex5(int value) => '0x${value.toRadixString(16).padLeft(3, '0')}';
 
 // ---------------------------------------------------------------------------
 // `{:?}` string escaping for `AssemblerError`'s Debug mirror. Short
