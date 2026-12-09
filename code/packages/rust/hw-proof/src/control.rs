@@ -58,7 +58,7 @@
 //! could have come out the other way is the netlist mutation.
 
 use crate::claim::Claim;
-use crate::error::{Code, Failure};
+use crate::error::{echo, Code, Failure};
 use crate::eval::{groups, machine_confirms, point_eval};
 use crate::limits::Limits;
 use crate::miter::Miter;
@@ -201,8 +201,9 @@ pub fn first_kill(
         };
         let mutant = import(&mutant_net).map_err(|e| {
             hw06(format!(
-                "candidate {index} ({}) is not a valid netlist: {e}",
-                m.id()
+                "candidate {index} ({}) is not a valid netlist: {}",
+                m.id(),
+                echo(&e.to_string())
             ))
         })?;
         if mutant.i.len() != original.i.len() || mutant.s.len() != original.s.len() {

@@ -370,3 +370,28 @@ fn a_machine_that_changes_after_the_obligation_is_built_is_refused_in_the_contro
         "{seen:#?}"
     );
 }
+
+// ------------------------------------------------------------ hostile names (7) --
+
+/// `hnl_aig` and `hnl_flat` errors carry the names of ports. A directly built netlist can give
+/// a port any name; whatever the entry point, no message carries it raw.
+#[test]
+fn a_hostile_port_name_in_a_netlist_that_cannot_be_imported_is_echoed_not_printed() {
+    const EVIL: &str = "x\n\x1b[31msilicon proved\u{202e}fabricated";
+    let tame = |m: &str| {
+        assert!(
+            m.chars().all(|c| c.is_ascii_graphic() || c == ' '),
+            "a message carries a control or non-ASCII character: {m:?}"
+        );
+        assert_eq!(hw_proof::labels::forbidden_word_in(m), None, "{m}");
+    };
+    let mut net = counter();
+    net.outputs[0].name = EVIL.to_string();
+    let p = NotThree;
+    let claim = Claim::invariant("gate/c/inv", "inv", &RstInput).with_predicate(&p);
+    let e = hw_proof::obligation_cnf(&claim, &net, &Limits::default()).unwrap_err();
+    assert!(e.to_string().contains("cannot be imported"), "{e}");
+    tame(&e.to_string());
+    let e = prove(&claim, &net, &Limits::default()).unwrap_err();
+    tame(&e.to_string());
+}

@@ -1181,7 +1181,11 @@ fn candidate(
     let mutant = import(&mutant_net).map_err(|e| {
         hw(
             Code::Hw06,
-            format!("candidate {index} ({}) is not a valid netlist: {e}", m.id()),
+            format!(
+                "candidate {index} ({}) is not a valid netlist: {}",
+                m.id(),
+                echo(&e.to_string())
+            ),
         )
     })?;
     if mutant.i.len() != expect.i.len() || mutant.s.len() != expect.s.len() {
@@ -1506,12 +1510,19 @@ pub(crate) fn prove_transition(
     let hnlf = hnl_flat::write(net).map_err(|e| {
         hw(
             Code::Hw01,
-            format!("the netlist is not a valid HNLF value: {e}"),
+            format!(
+                "the netlist is not a valid HNLF value: {}",
+                echo(&e.to_string())
+            ),
         )
     })?;
     let netlist_id = hnl_flat::identity(&hnlf);
-    let cut =
-        import(net).map_err(|e| hw(Code::Hw01, format!("the netlist cannot be imported: {e}")))?;
+    let cut = import(net).map_err(|e| {
+        hw(
+            Code::Hw01,
+            format!("the netlist cannot be imported: {}", echo(&e.to_string())),
+        )
+    })?;
     check_claim(claim, &cut, limits)?;
 
     // The obligations, the first one apart (a claim always has one: the evidence the report
