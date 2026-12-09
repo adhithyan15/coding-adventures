@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Warn-skip the new `overflow-x`, `overflow-wrap` and `margin-inline` kinds (no terminal box model); extend the exhaustiveness test.
+
 - Migrate test suite from Vitest to `@coding-adventures/test-bootstrap` and
   native `node --test` with `--experimental-transform-types` and
   `--experimental-test-coverage`.
