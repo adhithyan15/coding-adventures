@@ -97,4 +97,6 @@ what the caller already holds.
 - **Security** (`test/security_test.dart`): regression pins for the
   pre-release review — fail-fast scale guards, unsigned-domain
   enforcement, the comparison short-circuit, and both cost budgets.
-- **Coverage**: 100% lines, branches, and functions.
+- **Coverage**: 98.4% lines, 96.7% branches, 100% functions
+  (remainder: provably-dead defensive arms kept for reference
+  fidelity, plus one intentionally-unreachable retry cap).

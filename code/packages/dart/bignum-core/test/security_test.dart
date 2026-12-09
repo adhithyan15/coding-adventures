@@ -90,6 +90,14 @@ void main() {
       expect(
           BigDecimal.parse('42').compareTo(BigDecimal.parse('42')), equals(0));
     });
+
+    test('zero compares equal to zero', () {
+      expect(BigDecimal.parse('0').compareTo(BigDecimal.parse('0')), equals(0));
+      expect(
+          BigDecimal.parse('0').compareTo(BigDecimal.parse('5')), lessThan(0));
+      expect(BigDecimal.parse('5').compareTo(BigDecimal.parse('0')),
+          greaterThan(0));
+    });
   });
 
   group('alignment cost budget', () {
@@ -174,6 +182,65 @@ void main() {
       expect(() => BigDecimal.parse('9' * 100001),
           throwsA(isA<ParseDecimalInvalidDigit>()));
       expect(BigDecimal.parse('9' * 1000).toString().length, equals(1000));
+    });
+
+    test('narrow cancellation rounds correctly, not zero', () {
+      // Reviewer repro 1: 1106 - 1056 = 50 at prec 1 was 0 in all
+      // modes (window too narrow, sticky discarded with mag 0).
+      final a = BigDouble.fromDouble(1106.0);
+      final b = BigDouble.fromDouble(1056.0);
+      final expected = {
+        RoundingMode.down: '32',
+        RoundingMode.up: '64',
+        RoundingMode.floor: '32',
+        RoundingMode.ceiling: '64',
+        RoundingMode.halfUp: '64',
+        RoundingMode.halfDown: '64',
+        RoundingMode.halfEven: '64',
+      };
+      expected.forEach((mode, text) {
+        expect(a.sub(b, 1, mode).toString(), equals(text), reason: '$mode');
+      });
+    });
+
+    test('exact narrow differences survive', () {
+      // Reviewer repro 2 (adapted: fromParts takes a mode):
+      // 1088 - 1056 = 32 exactly, representable at prec 1.
+      final a = BigDouble.fromParts(
+          BigInteger.fromInt(17), 6, 100, RoundingMode.halfEven);
+      final b = BigDouble.fromParts(
+          BigInteger.fromInt(33), 5, 100, RoundingMode.halfEven);
+      for (final mode in RoundingMode.values) {
+        expect(a.sub(b, 1, mode).toString(), equals('32'), reason: '$mode');
+      }
+    });
+
+    test('far-below bits are not lost to cancellation', () {
+      // Reviewer repro 3: (2^40 + 2^-12) - 2^40 = 2^-12 exactly.
+      final a = BigDouble.fromDouble((1 << 40) + 1 / 4096);
+      final b = BigDouble.fromDouble((1 << 40).toDouble());
+      for (final mode in RoundingMode.values) {
+        expect(a.sub(b, 32, mode).toString(), equals('0.000244140625'),
+            reason: '$mode');
+      }
+    });
+
+    test('ultra-disparate magnitudes resolve without retry storms', () {
+      // 1 + 2^-9000000: single lost fraction, so the first window
+      // already determines the rounding — no retry, no cap trip.
+      final a = BigDouble.fromDouble(1.0);
+      final b = BigDouble.fromParts(
+          BigInteger.one(), -9000000, 53, RoundingMode.halfEven);
+      expect(a.add(b, 53, RoundingMode.halfEven), equals(a));
+      expect(a.add(b, 53, RoundingMode.up) == a, isFalse);
+    });
+
+    test('deep-but-bounded cancellation still resolves', () {
+      // Same shape inside the cap: retries to exactness and back.
+      final a = BigDouble.fromDouble(1.0);
+      final b = BigDouble.fromParts(
+          BigInteger.one(), -4000000, 53, RoundingMode.halfEven);
+      expect(a.add(b, 53, RoundingMode.halfEven).toString(), equals('1'));
     });
 
     test('rational parts honor the budget', () {

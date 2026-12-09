@@ -3,8 +3,6 @@
 /// hashing, and the directed sticky-pad rounding paths.
 library;
 
-import 'dart:math' as math;
-
 import 'package:coding_adventures_bignum_core/bignum_core.dart';
 import 'package:test/test.dart';
 
@@ -363,36 +361,24 @@ void main() {
       expect(tiny.isNegative, isFalse);
     });
 
-    test('sticky pad rounds by directed mode', () {
-      // a = 1 + 2^-50 + 2^-60, b = -(1 - 2^-50): the sum keeps a sub-ULP
-      // sticky fraction below a small magnitude, so directed modes nudge one
-      // ULP and the rest leave it alone.
+    test('cancelled sums round exactly in every mode', () {
+      // a = 1 + 2^-50 + 2^-60, b = -(1 - 2^-50): the exact sum is
+      // 2^-49 + 2^-60 (12 significant bits), so every mode returns
+      // it exactly, as does the negated pair. (Before the addition
+      // retry fix, directed-away modes returned 2^-49 + 2^-101 here
+      // — the pad path counted a wide sticky fraction as a single
+      // ULP. Same bug family as the reviewer's cancellation
+      // repros; the retry loop now resolves the exact sum first.)
       BigDouble pa(BigInt m) => BigDouble.fromParts(
           BigInteger.fromBigInt(m), -60, 100, RoundingMode.halfEven);
       final a = pa((BigInt.one << 60) + (BigInt.one << 10) + BigInt.one);
       final b = pa(-((BigInt.one << 60) - (BigInt.one << 10)));
       BigDouble at53(RoundingMode mode) => a.add(b, 53, mode);
-      // The directed bump lands after padding to 53 bits (one ULP at the
-      // padded scale), exactly like the reference.
-      final up = BigDouble.fromParts(
-          BigInteger.fromBigInt((BigInt.one << 52) + BigInt.one),
-          -101,
-          53,
-          RoundingMode.halfEven);
-      final down = BigDouble.fromParts(
-          BigInteger.fromInt(128), -56, 53, RoundingMode.halfEven);
-      expect(at53(RoundingMode.up), equals(up));
-      expect(at53(RoundingMode.ceiling), equals(up));
-      expect(at53(RoundingMode.down), equals(down));
-      expect(at53(RoundingMode.floor), equals(down));
-      expect(at53(RoundingMode.halfUp), equals(down));
-      expect(at53(RoundingMode.halfDown), equals(down));
-      expect(at53(RoundingMode.halfEven), equals(down));
-      expect(
-          at53(RoundingMode.up).toDouble(),
-          equals((((BigInt.one << 52) + BigInt.one).toDouble()) *
-              math.pow(2, -101)));
-      // Negated: floor now rounds away, ceiling stays.
+      final exact = BigDouble.fromParts(
+          BigInteger.fromInt(2049), -60, 53, RoundingMode.halfEven);
+      for (final mode in RoundingMode.values) {
+        expect(at53(mode), equals(exact), reason: '$mode');
+      }
       BigDouble nat53(RoundingMode mode) => BigDouble.fromParts(
               BigInteger.fromBigInt(
                   -((BigInt.one << 60) + (BigInt.one << 10) + BigInt.one)),
@@ -408,17 +394,11 @@ void main() {
                   RoundingMode.halfEven),
               53,
               mode);
-      final nUp = BigDouble.fromParts(
-          BigInteger.fromBigInt(-((BigInt.one << 52) + BigInt.one)),
-          -101,
-          53,
-          RoundingMode.halfEven);
-      final nDown = BigDouble.fromParts(
-          BigInteger.fromInt(-128), -56, 53, RoundingMode.halfEven);
-      expect(nat53(RoundingMode.floor), equals(nUp));
-      expect(nat53(RoundingMode.up), equals(nUp));
-      expect(nat53(RoundingMode.ceiling), equals(nDown));
-      expect(nat53(RoundingMode.down), equals(nDown));
+      final negExact = BigDouble.fromParts(
+          BigInteger.fromInt(-2049), -60, 53, RoundingMode.halfEven);
+      for (final mode in RoundingMode.values) {
+        expect(nat53(mode), equals(negExact), reason: 'neg $mode');
+      }
     });
 
     test('sticky pad carry renormalizes', () {

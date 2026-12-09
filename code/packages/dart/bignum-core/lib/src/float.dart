@@ -23,6 +23,18 @@ const int _maxDecimalExponent = 8000000;
 /// decision is exact.
 const int _guard = 3;
 
+/// Maximum total window width, in bits, for [BigDouble.add]'s retry
+/// loop. Generous on purpose: operands and precisions top out around
+/// a million bits, retries are linear-time, and anything past this is
+/// either adversarial or physically meaningless — fail closed.
+///
+/// Provably unreachable while mantissas stay within [maxPrecision]
+/// (at an 8M-bit window at most one operand still drops bits, and a
+/// lone fraction never defeats the determinedness check — see
+/// [_roundingDetermined]); kept as defense-in-depth, so the throw
+/// arm below is intentionally uncovered.
+const int _maxAddWindowBits = 1 << 23;
+
 /// Minimum Dart integer (the `i64` range floor, used as the zero sentinel).
 const int _minInt64 = -9223372036854775808;
 
@@ -323,33 +335,90 @@ final class BigDouble implements Comparable<BigDouble> {
     final top = _msbPosition() > other._msbPosition()
         ? _msbPosition()
         : other._msbPosition();
-    final keepExp = top + BigInt.one - BigInt.from(checked + _guard + 1);
-    final (ca, sa) = _contributionAt(keepExp);
-    final (cb, sb) = other._contributionAt(keepExp);
-    final summed = ca.add(cb);
-    final negative = summed.isNegative;
-    var mag = summed.abs();
-    // A lost fraction carries its own operand's sign: same-sign-as-result is
-    // an ordinary sticky; opposite-sign is a borrow, rewritten as
-    // `(|summed| − 1) + (1 − f)`.
-    var sticky = false;
-    final lost = [sa, sb];
-    final negOps = [_mant.isNegative, other._mant.isNegative];
-    for (var i = 0; i < 2; i++) {
-      if (!lost[i]) continue;
-      if (negOps[i] == negative || mag.isZero) {
-        sticky = true;
-      } else {
-        mag = mag.sub(BigInteger.one());
-        sticky = true;
+    // Ziv-style retry: a narrow window can leave the rounding
+    // undetermined (cancellation leaves few kept bits while dropped
+    // fractions survive in sticky). Widen geometrically until the
+    // result is provably determined, failing closed past the cap
+    // (retries are linear-time, so the cap bites long before any
+    // memory/time concern).
+    var width = checked + _guard + 1;
+    var keepExp = top + BigInt.one - BigInt.from(width);
+    for (;;) {
+      final (ca, sa) = _contributionAt(keepExp);
+      final (cb, sb) = other._contributionAt(keepExp);
+      final summed = ca.add(cb);
+      final negative = summed.isNegative;
+      var mag = summed.abs();
+      // A lost fraction carries its own operand's sign: same-sign-as-result
+      // is an ordinary sticky; opposite-sign is a borrow, rewritten as
+      // `(|summed| − 1) + (1 − f)`.
+      var sticky = false;
+      final lost = [sa, sb];
+      final negOps = [_mant.isNegative, other._mant.isNegative];
+      for (var i = 0; i < 2; i++) {
+        if (!lost[i]) continue;
+        if (negOps[i] == negative || mag.isZero) {
+          sticky = true;
+        } else {
+          mag = mag.sub(BigInteger.one());
+          sticky = true;
+        }
       }
+      final lostCount = (sa ? 1 : 0) + (sb ? 1 : 0);
+      if (!sticky || _roundingDetermined(mag, lostCount, checked, mode)) {
+        return _roundToBigdouble(negative, mag, keepExp, sticky, checked, mode);
+      }
+      width *= 2;
+      if (width > _maxAddWindowBits) {
+        throw StateError('addition window exceeds the cost budget; '
+            'operands too wide or too far apart to round exactly');
+      }
+      keepExp = top + BigInt.one - BigInt.from(width);
     }
-    return _roundToBigdouble(negative, mag, keepExp, sticky, checked, mode);
   }
 
   /// Correctly-rounded difference.
   BigDouble sub(BigDouble other, int prec, RoundingMode mode) =>
       add(other.neg(), prec, mode);
+
+  /// Whether rounding `mag` (with a nonzero dropped fraction) is
+  /// provably unaffected by the fraction's exact value, so no retry
+  /// is needed. Call only with sticky set (the exact case returns
+  /// directly).
+  ///
+  /// Proof sketch. Each lost fraction contributes a term in (0, 1):
+  /// same-sign fractions add, borrows rewrite exactly as
+  /// `(mag − 1) + (1 − f)`. So with `lostCount` fractions the true
+  /// value is `mag + F` for `F` in (0, lostCount), same sign as
+  /// `mag` (a zero-magnitude borrow would have left `mag` at zero,
+  /// and `mag.bitLen() > prec` below excludes that). Below-`prec`
+  /// magnitudes always retry (the pad path cannot see `F`). Above:
+  /// one fraction can never straddle a rounding boundary or wrap a
+  /// quantum; two fractions can only straddle at `rem == half − 1`
+  /// (to-nearest) or wrap at `rem == quantum − 1` (directed) — both
+  /// checked explicitly.
+  bool _roundingDetermined(
+      BigInteger mag, int lostCount, int prec, RoundingMode mode) {
+    final bl = mag.bitLen();
+    if (bl <= prec) return false;
+    if (lostCount < 2) return true;
+    final drop = bl - prec;
+    final rem = mag.rem(_pow2(drop));
+    if (_isNearest(mode)) {
+      final half = _pow2(drop - 1);
+      return rem.add(BigInteger.one()) != half;
+    } else {
+      final max = _pow2(drop).sub(BigInteger.one());
+      return rem != max;
+    }
+  }
+
+  /// Whether [mode] rounds to nearest (vs directed, which any nonzero
+  /// fraction decides the same way).
+  bool _isNearest(RoundingMode mode) =>
+      mode == RoundingMode.halfUp ||
+      mode == RoundingMode.halfDown ||
+      mode == RoundingMode.halfEven;
 
   /// This value's mantissa expressed at exponent [keepExp], with a sticky
   /// flag for bits shifted off.
