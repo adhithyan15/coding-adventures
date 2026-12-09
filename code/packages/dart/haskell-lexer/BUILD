@@ -1,7 +1,10 @@
-cd ../grammar-tools && dart pub get
-cd ../lexer && dart pub get
-cd ../pbt && dart pub get
 cd ../fuzz && dart pub get
+cd ../pbt && dart pub get
+cd ../test-bootstrap && dart pub get
+cd ../grammar-tools && dart pub get
+cd ../directed-graph && dart pub get
+cd ../state-machine && dart pub get
+cd ../lexer && dart pub get
 cd ../haskell-lexer && dart pub get
 dart format --output=none --set-exit-if-changed lib test
 dart analyze --fatal-infos
