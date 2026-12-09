@@ -1,0 +1,24 @@
+name: coding_adventures_x509_subject_public_key_info
+version: 0.1.0
+description: 'Generic RFC 5280 SubjectPublicKeyInfo values.'
+repository: https://github.com/adhithyan15/coding-adventures/tree/main/code/packages/dart/x509-subject-public-key-info
+publish_to: none
+
+environment:
+  sdk: ^3.0.0
+
+dependencies:
+  coding_adventures_der_asn1:
+    path: ../der-asn1
+  coding_adventures_der_tlv:
+    path: ../der-tlv
+  coding_adventures_x509_algorithm_identifier:
+    path: ../x509-algorithm-identifier
+
+dev_dependencies:
+  test: ^1.24.0
+  coverage: ^1.6.0
+  coding_adventures_pbt:
+    path: ../pbt
+  coding_adventures_fuzz:
+    path: ../fuzz
