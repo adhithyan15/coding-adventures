@@ -122,6 +122,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import posixpath
 import re
 import stat
 import subprocess
@@ -208,11 +209,32 @@ def canonical(raw: str) -> str:
     segment first (Go module paths, ``file:../x``, ``path = "../x"``).
     """
 
-    text = raw.strip().strip("\"'")
-    text = text.removeprefix("file:")
-    text = text.rstrip("/")
+    text = raw.strip().strip("\"'`")
+    # npm-style protocol prefixes.  ``npm:@scope/name@1`` aliases another
+    # package, so drop the version after the last ``@`` (but keep a leading
+    # scope ``@``); the other protocols name a path.
+    for prefix in ("file:", "link:", "workspace:", "portal:"):
+        text = text.removeprefix(prefix)
+    if text.startswith("npm:"):
+        text = text.removeprefix("npm:")
+        at = text.rfind("@")
+        if at > 0:
+            text = text[:at]
     if "/" in text:
-        text = text.rsplit("/", 1)[1]
+        # Resolve the path text before taking its last segment, so that
+        # ``../compiler-ir/.`` and ``../x/../compiler-ir`` still name
+        # ``compiler-ir`` (the security review showed a trailing ``/.``
+        # made the name vanish).  ``.``/``..``/empty segments never name a
+        # package, so they are dropped rather than returned.
+        segments = [
+            segment
+            for segment in posixpath.normpath(text).split("/")
+            if segment not in ("", ".", "..")
+        ]
+        # Go major-version suffix: ``example.com/x/compiler-ir/v2``.
+        if len(segments) > 1 and re.fullmatch(r"v[0-9]+", segments[-1]):
+            segments.pop()
+        text = segments[-1] if segments else ""
     if re.search(r"[A-Z]", text):
         text = _CAMEL_PREFIX_RE.sub("", text)
         text = _CAMEL_SPLIT_RE.sub("-", text)
@@ -305,6 +327,7 @@ def parse_pyproject(text: str, label: str) -> list[str]:
 
 
 NPM_TABLES = ("dependencies", "devDependencies", "peerDependencies", "optionalDependencies")
+NPM_VALUE_PROTOCOLS = ("file:", "link:", "workspace:", "portal:", "npm:")
 
 
 def parse_package_json(text: str, label: str) -> list[str]:
@@ -320,9 +343,40 @@ def parse_package_json(text: str, label: str) -> list[str]:
         if isinstance(table, dict):
             for key, value in table.items():
                 out.append(str(key))
-                if isinstance(value, str) and value.startswith("file:"):
+                # The key of an npm alias is arbitrary, so the value is
+                # what names the real package: ``file:``/``link:`` paths,
+                # ``workspace:`` and ``npm:`` aliases.  Plain version
+                # ranges canonicalise to nothing that names a package.
+                if isinstance(value, str) and value.startswith(NPM_VALUE_PROTOCOLS):
                     out.append(value)
     return out
+
+
+def strip_line_comment(line: str, marker: str, quotes: str) -> str:
+    """Drop a trailing comment that starts *outside* a quoted string.
+
+    ``line.split(marker, 1)[0]`` is not enough: the security review showed
+    that a marker inside a string (``"x--"`` in Lua, ``"#"`` in Elixir) would
+    hide the rest of the line from the gate.  Here a marker only counts when
+    no quote is open.  Backslash escapes are honoured inside quotes.
+    """
+
+    open_quote = ""
+    index = 0
+    while index < len(line):
+        char = line[index]
+        if open_quote:
+            if char == "\\" and open_quote != "`":
+                index += 2
+                continue
+            if char == open_quote:
+                open_quote = ""
+        elif char in quotes:
+            open_quote = char
+        elif line.startswith(marker, index):
+            return line[:index]
+        index += 1
+    return line
 
 
 _GO_REQUIRE_RE = re.compile(r"^\s*(?:require\s+)?(\S+)\s+v\S+")
@@ -333,7 +387,7 @@ def parse_go_mod(text: str, label: str) -> list[str]:
     out: list[str] = []
     block = ""
     for raw in text.splitlines():
-        line = raw.split("//", 1)[0].strip()
+        line = strip_line_comment(raw, "//", "\"`").strip()
         if not line:
             continue
         if block:
@@ -364,7 +418,12 @@ def parse_go_mod(text: str, label: str) -> list[str]:
 _GEMSPEC_RE = re.compile(
     r"""add(?:_runtime|_development)?_dependency\s*\(?\s*["']([^"']+)["']"""
 )
-_GEM_RE = re.compile(r"""^\s*gem\s+["']([^"']+)["'](?:[^#\n]*?path:\s*["']([^"']+)["'])?""", re.MULTILINE)
+# ``[ \t]`` rather than ``\s``: with MULTILINE, ``^\s*`` can run across
+# newlines, which made a run of blank lines quadratic (security review).
+_GEM_RE = re.compile(
+    r"""^[ \t]*gem[ \t]+["']([^"'\n]+)["'](?:[^#\n]*?path:[ \t]*["']([^"'\n]+)["'])?""",
+    re.MULTILINE,
+)
 
 
 def parse_ruby(text: str, label: str) -> list[str]:
@@ -382,8 +441,10 @@ _CPAN_RE = re.compile(r"""^\s*(?:requires|recommends|suggests|test_requires)\s+[
 
 def parse_perl(text: str, label: str, name: str) -> list[str]:
     out: list[str] = []
-    for raw in text.splitlines():
-        line = raw.split("#", 1)[0]
+    # Comments are not stripped: a commented-out dependency is a false
+    # positive, which fails closed, whereas naive stripping let a ``#``
+    # inside a string hide a real dependency (security review).
+    for line in text.splitlines():
         if name == "cpanfile":
             match = _CPAN_RE.match(line)
             if match:
@@ -398,9 +459,9 @@ _QUOTED_RE = re.compile(r"""["']([^"']+)["']""")
 
 
 def parse_rockspec(text: str, label: str) -> list[str]:
-    stripped = "\n".join(line.split("--", 1)[0] for line in text.splitlines())
+    # Comments are not stripped (fail closed; see parse_perl).
     out: list[str] = []
-    for body in _ROCK_TABLE_RE.findall(stripped):
+    for body in _ROCK_TABLE_RE.findall(text):
         for item in _QUOTED_RE.findall(body):
             name = _requirement_name(item)
             if name:
@@ -414,8 +475,8 @@ _MIX_PATH_RE = re.compile(r"""path:\s*["']([^"']+)["']""")
 
 def parse_mix(text: str, label: str) -> list[str]:
     out: list[str] = []
-    for raw in text.splitlines():
-        line = raw.split("#", 1)[0]
+    # Comments are not stripped (fail closed; see parse_perl).
+    for line in text.splitlines():
         out.extend(_MIX_DEP_RE.findall(line))
         out.extend(_MIX_PATH_RE.findall(line))
     return out
@@ -428,7 +489,9 @@ def parse_cabal(text: str, label: str) -> list[str]:
     """``build-depends`` fields; continuation lines are indented deeper."""
 
     out: list[str] = []
-    lines = [line.split("--", 1)[0].rstrip() for line in text.splitlines()]
+    # Cabal comments are whole lines starting with ``--``; a ``--`` later in
+    # a line is not a comment, so it must not hide the rest of the line.
+    lines = ["" if line.lstrip().startswith("--") else line.rstrip() for line in text.splitlines()]
     index = 0
     while index < len(lines):
         match = _CABAL_FIELD_RE.match(lines[index])
@@ -504,13 +567,27 @@ def parse_manifest(filename: str, text: str, label: str) -> list[str] | None:
 
 
 def tracked_files(root: Path) -> list[str]:
+    # ``-s`` adds the mode so symlinks (120000) and gitlinks (160000) can be
+    # refused: a symlinked package directory would let ``file:../alias``
+    # name compiler-ir under another name, and a submodule's manifests are
+    # invisible to this walk (security review).  None are tracked today.
     result = subprocess.run(
-        ["git", "ls-files", "-z", "--", "code/packages", "code/programs"],
+        ["git", "ls-files", "-s", "-z", "--", "code/packages", "code/programs"],
         cwd=root, check=False, capture_output=True,
     )
     if result.returncode != 0:
         raise FreezeError(f"git ls-files failed: {result.stderr.decode(errors='replace').strip()}")
-    return [name for name in result.stdout.decode("utf-8").split("\0") if name]
+    names: list[str] = []
+    for entry in result.stdout.decode("utf-8").split("\0"):
+        if not entry:
+            continue
+        meta, _, name = entry.partition("\t")
+        mode = meta.split(" ", 1)[0]
+        if mode in ("120000", "160000"):
+            kind = "symlink" if mode == "120000" else "submodule"
+            raise FreezeError(f"{name}: tracked {kind} under a package root is not allowed")
+        names.append(name)
+    return names
 
 
 def read_manifest(root: Path, name: str) -> str | None:

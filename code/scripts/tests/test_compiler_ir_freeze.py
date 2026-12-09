@@ -270,7 +270,10 @@ defmodule A.MixProject do
   end
 end
 """)
-        self.assertEqual(self.deps_of(path), ("compiler-ir",))
+        # Comments are deliberately not stripped: a commented-out Route-A
+        # dependency counts (fails closed) because naive ``#`` stripping let
+        # a ``"#"`` string hide a real dependency.
+        self.assertEqual(self.deps_of(path), ("compiler-ir", "ir-optimizer"))
 
     def test_cabal_build_depends_with_leading_commas_and_self(self) -> None:
         path = self.pkg("haskell", "a", "a.cabal", """
@@ -339,6 +342,85 @@ test-suite spec
     def test_invalid_toml_is_an_error(self) -> None:
         self.pkg("rust", "a", "Cargo.toml", "[dependencies\n")
         with self.assertRaises(freeze.FreezeError):
+            freeze.collect_packages(self.tree.root)
+
+    # -- Security-review regressions: each of these spellings used to make
+    # -- the dependency vanish, so the gate passed when it should fail.
+
+    def test_dot_and_dotdot_path_spellings_still_name_the_target(self) -> None:
+        for raw in (
+            "file:../compiler-ir/.",
+            "file:../compiler-ir/../compiler-ir/.",
+            "link:../compiler-ir/",
+            "../x/./../compiler-ir",
+        ):
+            with self.subTest(raw=raw):
+                self.assertEqual(freeze.canonical(raw), "compiler-ir")
+        self.assertEqual(freeze.canonical("."), "")
+        self.assertEqual(freeze.canonical(".."), "")
+
+    def test_go_major_version_suffix_and_backtick_quotes(self) -> None:
+        self.assertEqual(freeze.canonical("example.com/x/compiler-ir/v2"), "compiler-ir")
+        self.assertEqual(freeze.canonical("`compiler-ir`"), "compiler-ir")
+        # A bare ``v2`` module name is still its own name.
+        self.assertEqual(freeze.canonical("v2"), "v2")
+
+    def test_npm_alias_values_name_the_real_package(self) -> None:
+        self.assertEqual(freeze.canonical("npm:@coding-adventures/compiler-ir@1"), "compiler-ir")
+        self.assertEqual(freeze.canonical("npm:ir-optimizer@^2.0.0"), "ir-optimizer")
+        self.pkg(
+            "typescript",
+            "a",
+            "package.json",
+            json.dumps({"dependencies": {
+                "alias-one": "file:../compiler-ir/.",
+                "alias-two": "npm:@coding-adventures/ir-optimizer@1",
+                "alias-three": "link:../ir-to-wasm-compiler",
+            }}),
+        )
+        deps = self.deps_of("code/packages/typescript/a")
+        for name in ("compiler-ir", "ir-optimizer", "ir-to-wasm-compiler"):
+            self.assertIn(name, deps)
+
+    def test_comment_markers_inside_strings_do_not_hide_dependencies(self) -> None:
+        self.assertIn(
+            "coding-adventures-compiler-ir",
+            freeze.parse_rockspec('dependencies = { "x--", "coding-adventures-compiler-ir" }', "l"),
+        )
+        self.assertIn("ir_to_beam", freeze.parse_mix('["#", {:ir_to_beam, path: "../ir-to-beam"}]', "l"))
+        self.assertIn(
+            "CodingAdventures::CompilerIr",
+            freeze.parse_perl("my $x = '#'; PREREQ_PM => { 'CodingAdventures::CompilerIr' => 0 }", "l", "Makefile.PL"),
+        )
+        self.assertIn(
+            "compiler-ir",
+            freeze.parse_cabal("build-depends: base, foo--bar, compiler-ir\n", "l"),
+        )
+        # A real go.mod comment is still stripped; a ``//`` inside quotes is not.
+        self.assertEqual(
+            freeze.parse_go_mod('require "a//b" v1.0.0 // example.com/compiler-ir v1.0.0\n', "l"),
+            ['"a//b"'],
+        )
+
+    def test_whole_line_cabal_comment_is_still_ignored(self) -> None:
+        self.assertEqual(
+            freeze.parse_cabal("-- build-depends: compiler-ir\nbuild-depends: base\n", "l"),
+            ["base"],
+        )
+
+    def test_gemfile_regex_is_linear_on_blank_lines(self) -> None:
+        import time
+
+        started = time.monotonic()
+        freeze.parse_ruby("\n" * freeze.MAX_MANIFEST_BYTES, "l")
+        self.assertLess(time.monotonic() - started, 5.0)
+        self.assertEqual(freeze.parse_ruby("\n\n  gem 'compiler-ir'\n", "l"), ["compiler-ir"])
+
+    def test_tracked_symlink_under_a_package_root_is_an_error(self) -> None:
+        self.tree.write("code/packages/typescript/compiler-ir/package.json", "{}")
+        (self.tree.root / "code/packages/typescript/alias").symlink_to("compiler-ir")
+        run_git(self.tree.root, "add", "-A")
+        with self.assertRaisesRegex(freeze.FreezeError, "tracked symlink"):
             freeze.collect_packages(self.tree.root)
 
 

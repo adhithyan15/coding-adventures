@@ -141,7 +141,21 @@ working.
    under `code/packages/<lang>/<name>` and `code/programs/<lang>/<name>` are
    scanned, with manifests at most two directories below the package root;
    the generic token scan for other ecosystems is coarse and has never run
-   against a real Route-A dependent. The seeded allowlist holds 145 packages
+   against a real Route-A dependent.
+
+   Fail-closed choices from the security review:
+   - Path-like names are resolved with `normpath` before the last segment is taken, so `file:../compiler-ir/.` still names `compiler-ir`.
+   - A Go major-version suffix (`/v2`) is dropped, and backticks are stripped.
+   - npm `file:`, `link:`, `workspace:`, `portal:` and `npm:` alias values are read, because an alias key is arbitrary.
+   - Comments are not stripped from `mix.exs`, rockspecs or Perl manifests, so a commented-out dependency counts.
+   - `go.mod` comments are stripped only outside quotes, and Cabal comments only as whole lines.
+   - A tracked symlink or submodule under a package root is an error.
+
+   Two limits are accepted, not solved:
+   - The gate runs from the PR's own checkout, so a PR can weaken the script or its CI step. That is the same trust model as every other repo gate, and review of `code/scripts/` changes is the backstop.
+   - A base ref with no allowlist is treated as the bootstrap. That is safe only while `origin/main` carries the allowlist.
+
+   The seeded allowlist holds 145 packages
    (Python 41, Rust 31, Go 19, TypeScript 15, Elixir 9, Haskell 8, Perl 8,
    Lua 7, Ruby 7).
 
