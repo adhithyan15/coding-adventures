@@ -119,6 +119,21 @@ fn the_layout_refuses_a_netlist_that_is_not_the_cpu() {
     n.inputs[PORT_ROM].width = 4;
     assert!(TopLayout::of(&n).unwrap_err().contains("8 bits"));
     let mut n = c.w8.clone();
+    n.inputs[PORT_TEST].width = 2;
+    assert!(TopLayout::of(&n).unwrap_err().contains("8 bits"));
+    let mut n = c.w8.clone();
+    n.inputs[CPU_RST.0].width = 2;
+    assert!(TopLayout::of(&n).unwrap_err().contains("8 bits"));
+    // A symbol that names a cell (not a flop) is not a role: the layout is unchanged by it.
+    let mut n = c.w8.clone();
+    let cell0 = n.first_cell_id() as u32;
+    n.symbols.push(hnl_flat::Symbol {
+        id: cell0,
+        name: "some_cell".into(),
+        bit: 0,
+    });
+    assert_eq!(TopLayout::of(&n).unwrap(), TopLayout::of(&c.w8).unwrap());
+    let mut n = c.w8.clone();
     n.outputs.retain(|p| p.name != "rom_addr");
     assert!(TopLayout::of(&n).unwrap_err().contains("rom_addr"));
     // The ports the predicates read by index are where the layout says.

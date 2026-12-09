@@ -20,8 +20,10 @@ use hw_proof::{
 };
 use ingot4_isa::Defect;
 use ingot4_proofs::cpu::{
-    check_bytes, cpu_id, generate, inv_id, jobs, limits, refine_id, reset_id, CpuSpecs, Cpus, CHIP,
+    check_bytes, cpu_id, generate, inv_id, jobs, limits, refine_id, reset_all_id, reset_id,
+    CpuSpecs, Cpus, CHIP,
 };
+use ingot4_proofs::cpu_dbg::dbg_id;
 use ingot4_proofs::cpu_spec::{InitRule, LengthRule, CPU_RST, ORACLE_FROM_KIT};
 use std::sync::OnceLock;
 
@@ -76,7 +78,7 @@ fn at(
 // ------------------------------------------------------------------ the receipt --
 
 #[test]
-fn the_receipt_is_four_claims_a_width_every_row_unsat_and_checked() {
+fn the_receipt_is_five_claims_a_width_every_row_unsat_and_checked() {
     let g = generated();
     let ids: Vec<&str> = g.rows.iter().map(|r| r.id.as_str()).collect();
     let mut want: Vec<String> = Vec::new();
@@ -85,6 +87,8 @@ fn the_receipt_is_four_claims_a_width_every_row_unsat_and_checked() {
         want.push(format!("{}/step", inv_id(w)));
         want.push(reset_id(w));
         want.push(refine_id(w));
+        want.push(reset_all_id(w));
+        want.push(format!("{}/miter", dbg_id(w)));
     }
     assert_eq!(ids, want);
     let ladder = rungs(&g.rows);
@@ -95,9 +99,13 @@ fn the_receipt_is_four_claims_a_width_every_row_unsat_and_checked() {
         assert_eq!(forbidden_word_in(&line), None, "{line}");
         assert!(line.contains(" verdict unsat "), "{line}");
         assert!(line.contains(" control sat"), "{line}");
-        assert!(row.witness, "{}: the premise was shown satisfiable", row.id);
-        let (k, n) = row.conj_controls.unwrap();
-        assert_eq!(k, n, "{}", row.id);
+        // A claim with a premise (a boundary, an invariant, `Rst`) shows it satisfiable; the
+        // dbg comb claim has none.
+        let premise = !row.id.ends_with("/dbg/miter");
+        assert_eq!(row.witness, premise, "{}: premise witness", row.id);
+        if let Some((k, n)) = row.conj_controls {
+            assert_eq!(k, n, "{}", row.id);
+        }
     }
     // The rung of the refinement read alone is `tested`: it cites, and `rungs` is what resolves
     // the citations (engine behaviour, VER18 8.8).
@@ -121,16 +129,16 @@ fn the_refine_rows_say_what_they_cover_and_cite_what_they_rest_on() {
         let iface = row.iface.as_deref().unwrap();
         for part in [
             "memory=rom_addr",
-            "optional=cy+halted",
-            "ignored=dbg+phase",
+            "optional=cy+halted+phase",
+            "ignored=dbg",
             "data=rom_data",
             ",bonly=phase0:",
         ] {
             assert!(iface.contains(part), "{iface}");
         }
         assert_eq!(row.cites.len(), 3, "{:?}", row.cites);
-        // 3 observed ports + 24 abs fields + (a) + (b' ) + Boundary + Inv, all with controls.
-        assert!(row.conj_controls.unwrap().0 >= 27);
+        // 4 observed ports + 24 abs fields + (a) + (b' ) + Boundary + Inv, all with controls.
+        assert!(row.conj_controls.unwrap().0 >= 28);
         // The size of the miter: 2 clocks of the CPU, the ISA step and the cones.
         let ands = row.ands.unwrap();
         assert!(
@@ -216,17 +224,17 @@ fn the_closure_is_one_group_the_claims_are_emitted_together_or_not_at_all() {
     let s = specs();
     let refs = s.refinements();
     let all = jobs(cpus(), s, &refs);
-    assert_eq!(all.len(), 6);
+    assert_eq!(all.len(), 10);
     let c = closure(CHIP, &limits(), &all).expect("the closure holds");
     assert!(c.refused.is_empty(), "{:?}", c.refused);
-    assert_eq!(c.emitted.len(), 8);
+    assert_eq!(c.emitted.len(), 12);
     // Leave out the invariant of W = 8: the W = 8 refinement cites a claim that is not in the
     // job list, so it emits nothing and says why; the W = 12 claims are unaffected.
     let missing: Vec<Job<'_>> = jobs(cpus(), s, &refs)
         .into_iter()
         .filter(|j| j.claim.id() != inv_id(8))
         .collect();
-    assert_eq!(missing.len(), 5);
+    assert_eq!(missing.len(), 9);
     let c = closure(CHIP, &limits(), &missing).expect("a job list that is well-formed");
     let refused: Vec<&str> = c.refused.iter().map(|r| r.claim.as_str()).collect();
     assert_eq!(refused, [refine_id(8)]);

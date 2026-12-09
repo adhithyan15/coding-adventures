@@ -262,9 +262,24 @@ fn gen_cpu_then_check_cpu_round_trip_and_a_stale_file_is_a_finding() {
     assert_eq!(code, 2);
     assert!(err[0].contains("run_with"), "{err:?}");
     let blocks = Blocks::build().unwrap();
-    let (code, _, err) = run_with(&Cmd::GenCpu(path), &blocks, &Specs::default());
+    let (code, _, err) = run_with(&Cmd::GenCpu(path.clone()), &blocks, &Specs::default());
     assert_eq!(code, 2);
     assert!(err[0].contains("run_cpu_with"), "{err:?}");
+    // A specification that does not hold: `gen-cpu` finds it (exit 1) and writes nothing.
+    let mut bad = CpuSpecs::new(c).unwrap();
+    bad.w8.machine = bad.w8.machine.with_defect(ingot4_isa::Defect::CmaNoop);
+    let target = d.join("never.txt");
+    let (code, _, err) = run_cpu_with(&Cmd::GenCpu(target.clone()), c, &bad);
+    assert_eq!(code, 1, "{err:?}");
+    assert!(!target.exists());
+    // ... and `check-cpu` of the good receipt against it is a finding too.
+    assert_eq!(run_cpu_with(&Cmd::CheckCpu(path.clone()), c, &bad).0, 1);
+    // The Ok arm of `run_cpu_built` is `run_cpu_with` (the file is stale at this point: exit 1).
+    let (code, _, _) = run_cpu_built(
+        &Cmd::CheckCpu(path.clone()),
+        Ok((c.clone(), CpuSpecs::new(c).unwrap())),
+    );
+    assert_eq!(code, 1);
     // Netlists that failed to build are exit 2 with the reason.
     let (code, _, err) = run_cpu_built(&Cmd::CheckCpu(d.join("x")), Err("no netlist".into()));
     assert_eq!(code, 2);
