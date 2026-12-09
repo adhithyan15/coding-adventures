@@ -1,0 +1,18 @@
+name: coding_adventures_game_input_frame
+version: 0.1.0
+description: 'Deterministic per-player input levels for one simulation tick.'
+repository: https://github.com/adhithyan15/coding-adventures/tree/main/code/packages/dart/game-input-frame
+publish_to: none
+
+environment:
+  sdk: ^3.0.0
+
+dev_dependencies:
+  test: ^1.24.0
+  coverage: ^1.6.0
+  coding_adventures_pbt:
+    path: ../pbt
+  coding_adventures_fuzz:
+    path: ../fuzz
+  coding_adventures_sha256:
+    path: ../sha256
