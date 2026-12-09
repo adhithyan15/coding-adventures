@@ -226,17 +226,8 @@ pub(crate) fn plan(
     let mut seen: Vec<&str> = Vec::new();
     for n in &rf.boundary {
         id_token("a Boundary conjunct name", &n.name)?;
-        // The name is printed inside the `iface` field as `name:digest+name:digest`, so it
-        // must not hold the separators of that field.
-        if n.name
-            .bytes()
-            .any(|b| matches!(b, b':' | b'+' | b',' | b'='))
-        {
-            return Err(hw(
-                Code::Hw10,
-                "a Boundary conjunct name may not hold ':', '+', ',' or '='",
-            ));
-        }
+        // `id_token` leaves out ':', '+', ',' and '=', the separators of the `bonly` part of the
+        // `iface` field (`name:digest+name:digest`), so a name cannot forge the field.
         if seen.contains(&n.name.as_str()) {
             return Err(hw(Code::Hw10, "two Boundary conjuncts have the same name"));
         }
@@ -328,17 +319,8 @@ pub(crate) fn plan(
         }
         fields.push((def.clone(), bits.clone()));
     }
-    for (n, _) in &map.fields {
-        if !defs.iter().any(|d| d.name == *n) {
-            return Err(hw(
-                Code::Hw10,
-                format!(
-                    "the map names field {}, which the specification machine does not have",
-                    echo(n)
-                ),
-            ));
-        }
-    }
+    // (A name the machine does not have cannot get here: every field was found exactly once
+    // above, and the map is not longer than the machine's list.)
 
     // Completeness: every state bit has exactly one role.
     let mut role: Vec<Option<&'static str>> = vec![None; n_s];
@@ -963,17 +945,24 @@ impl Rb {
             for k in 1..=clocks {
                 ext_k.push(machine.ext_s(&mut sym, k, &ins_io));
             }
-            for k in 1..=clocks {
-                let v = machine.done_s(&mut sym, k, &abs0, &ins_io);
-                done_e.push(one(&v, "done_k")?);
+            // The machine's functions run first and the domain is asked afterwards: a fault
+            // (the size budget, a misused operation) leaves values of no particular shape, and
+            // the fault, not the shape, is what the finding must say.
+            let done_raw: Vec<BitVec> = (1..=clocks)
+                .map(|k| machine.done_s(&mut sym, k, &abs0, &ins_io))
+                .collect();
+            let obs_raw: Vec<Vec<BitVec>> = (1..=clocks)
+                .map(|k| machine.obs_s(&mut sym, k, &abs0, &ins_io))
+                .collect();
+            domain_ok(&sym, sym_id)?;
+            for v in &done_raw {
+                done_e.push(one(v, "done_k")?);
             }
             let port_widths: Vec<usize> = plan.obs.iter().map(|p| p.width).collect();
-            for k in 1..=clocks {
-                let v = machine.obs_s(&mut sym, k, &abs0, &ins_io);
+            for v in obs_raw {
                 shape(&v, &port_widths, "obs_k")?;
                 obs_k.push(v);
             }
-            domain_ok(&sym, sym_id)?;
             // `e` has one shape for every k.
             let widths: Vec<usize> = ext_k[0].iter().map(BitVec::width).collect();
             for e in &ext_k {
@@ -988,6 +977,7 @@ impl Rb {
                 }
             }
             step_v = machine.step_s(&mut sym, &abs0, &e_sel);
+            domain_ok(&sym, sym_id)?;
             shape(&step_v, &field_widths, "step_A")?;
             for j in 0..plan.cases.len() {
                 let v = machine.case_s(&mut sym, j, &abs0, &ins_io);
@@ -1235,14 +1225,10 @@ impl Rb {
                         .collect();
                     one(&or_all(&mut sym, &all), "Bad")?
                 }
-                RMode::Flip(j) => {
-                    // A conjunct out of range reads FALSE: the control is then UNSAT and refused.
-                    let c = conjs.get(j).copied();
-                    match c {
-                        Some(c) => one(&refine_conj_bad(&mut sym, &frame, &g, c, true), "Bad")?,
-                        None => Edge::FALSE,
-                    }
-                }
+                // A conjunct out of range reads FALSE: the control is then UNSAT and refused.
+                RMode::Flip(j) => conjs.get(j).copied().map_or(Ok(Edge::FALSE), |c| {
+                    one(&refine_conj_bad(&mut sym, &frame, &g, c, true), "Bad")
+                })?,
             }
         } else {
             constraints.extend(env_first.iter().copied());
@@ -1250,10 +1236,9 @@ impl Rb {
             witnesses.push((Role::RstSat, [env_first.clone(), vec![rst0]].concat()));
             witnesses.push((Role::NotRstSat, [env_first.clone(), vec![!rst0]].concat()));
             let abs_d = field_values(&nexts[0], &plan.fields);
-            let init_d = match init_e {
-                Some(e) => Some(at_state(&mut sym, e, &nexts[0])?),
-                None => None,
-            };
+            let init_d = init_e
+                .map(|e| at_state(&mut sym, e, &nexts[0]))
+                .transpose()?;
             let frame = Frame {
                 k: 1,
                 bnd: bnd_at.iter().map(|r| bits1(r)).collect(),
@@ -1273,10 +1258,9 @@ impl Rb {
                         .collect();
                     one(&or_all(&mut sym, &all), "Bad")?
                 }
-                RMode::Flip(j) => match conjs.get(j).copied() {
-                    Some(c) => one(&reset2_conj_bad(&mut sym, &frame, c, true), "Bad")?,
-                    None => Edge::FALSE,
-                },
+                RMode::Flip(j) => conjs.get(j).copied().map_or(Ok(Edge::FALSE), |c| {
+                    one(&reset2_conj_bad(&mut sym, &frame, c, true), "Bad")
+                })?,
             }
         };
         domain_ok(&sym, sym_id)?;
