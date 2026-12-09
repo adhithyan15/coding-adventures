@@ -1,0 +1,26 @@
+name: coding_adventures_derive_vm
+version: 0.1.0
+description: 'Derive v0 interpreter: executes IIR modules against the dynval-runtime value model.'
+repository: https://github.com/adhithyan15/coding-adventures/tree/main/code/packages/dart/derive-vm
+publish_to: none
+
+environment:
+  sdk: ^3.0.0
+
+dependencies:
+  # Mirrors the reference's dependencies. Promote these lanes first:
+  # interpreter-ir, dynval-runtime, lang-runtime-core.
+  coding_adventures_interpreter_ir:
+    path: ../interpreter-ir
+  coding_adventures_dynval_runtime:
+    path: ../dynval-runtime
+  coding_adventures_lang_runtime_core:
+    path: ../lang-runtime-core
+
+dev_dependencies:
+  test: ^1.24.0
+  coverage: ^1.6.0
+  coding_adventures_pbt:
+    path: ../pbt
+  coding_adventures_fuzz:
+    path: ../fuzz
