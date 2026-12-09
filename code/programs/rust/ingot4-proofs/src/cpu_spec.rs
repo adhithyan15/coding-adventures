@@ -25,8 +25,8 @@
 //! | `abs` | [`abs_map`]: pure wiring, with the stack rotation below |
 //! | `ext` | `[rom_1, 0, test_1]` at clock 1, `[rom_1, rom_2, test_2]` at clock 2 |
 //! | `done_k` | `done_1 = halted OR length(b1) = 1`, `done_2 = true` |
-//! | `obs_k` | `rom_addr` (a memory port) is `PC` at clock 1 and `PC + 1` at clock 2; `cy` and `halted` are observed too |
-//! | `Rst`, `Init_A` | the `rst` pin high; every field of the ISA state is 0 |
+//! | `obs_k` | `rom_addr` (a memory port) is `PC` at clock 1 and `PC + 1` at clock 2; `cy`, `halted` and `phase` (0 at clock 1, 1 at clock 2) are observed too |
+//! | `Rst`, `Init_A` | the `rst` pin high; `Init_A` is the ISA model's own reset state (`State::reset`: every field 0) |
 //!
 //! ## The abstraction: wiring, with one rotation
 //!
@@ -79,9 +79,23 @@
 //!
 //! The instruction register `IR` is read only in fetch phase 1, so on a boundary state it is
 //! irrelevant: the claim does not constrain it and nothing reads it. It is listed as a
-//! **control** flop (a bit the specification does not see), not as a don't-care, because the
-//! second form of the `reset` claim already puts `IR` at its documented zero value; the
-//! don't-care set `D` stays empty and the first-form reset claim is not needed (VER18 5.3).
+//! **control** flop (a bit the specification does not see), and the don't-care set `D` stays
+//! empty. What justifies this is **the refine row itself**: `IR` is a free variable on every
+//! boundary state, so the row says the abstract result is the same for every `IR` there (a
+//! stale `IR` read at a boundary is a SAT mutant, `tests/cpu.rs`). It is *not* the
+//! second-form `reset` claim: that claim only reaches `Boundary`, `Inv` and `Init_A`, none of
+//! which mentions `IR`, so it does not see `IR`'s reset value at all (flipping the reset value
+//! of an `IR` flop leaves it, the invariant and the refinement UNSAT). PF46d section 7 says
+//! `rst` clears **every** flop, `IR` included; that statement is the first-form `reset` claim
+//! `gate/ingot4/cpu-w{w}/reset-all` ([`crate::cpu`]), which does see each of the flops.
+//!
+//! ## What the refinement does not look at: `dbg`
+//!
+//! The `dbg` pin is `halted ? R[rom_data[3:0]] : ACC`. While halted it reads the **same**
+//! clock's `rom_data`, so its cone contains a data input of the clock it is observed at, which
+//! a specification observation may not read (the ROM has zero latency, `obs_k` may read clocks
+//! before `k` only). `dbg` stays `ignore_output` here and has its own combinational claim,
+//! `gate/ingot4/cpu-w{w}/dbg`, on the netlist with its state cut ([`dbg_cut`]).
 //!
 //! ## What the model's mutants are for
 //!
@@ -167,9 +181,11 @@ impl TopLayout {
         let q0 = net.first_flop_id();
         let mut at = std::collections::HashMap::new();
         for s in &net.symbols {
-            let id = u64::from(s.id);
-            if id >= q0 && id < q0 + net.flops.len() as u64 {
-                at.insert((s.name.as_str(), s.bit), (id - q0) as usize);
+            let k = u64::from(s.id)
+                .checked_sub(q0)
+                .filter(|&k| k < net.flops.len() as u64);
+            if let Some(k) = k {
+                at.insert((s.name.as_str(), s.bit), k as usize);
             }
         }
         let find = |name: &str, bit: u32| -> Result<usize, String> {
@@ -395,18 +411,19 @@ impl Machine for Ingot4Machine {
         Ok(fields.into_iter().cloned().collect())
     }
 
-    /// `Init_A`: every field is 0 (PF46 section 5).
+    /// `Init_A`: the ISA model's own reset state (`State::reset`, PF46 section 5), field by
+    /// field. It is derived from the model, not written a second time here.
     fn init<D: BvDomain>(&self, d: &mut D, a: &[D::V]) -> Result<D::V, String> {
-        let mut all = d.constant(1, 1);
-        let fields = match self.init {
-            InitRule::AllZero => a,
-            InitRule::PcZeroOnly => &a[..1],
+        let reset = State::<D::V>::reset(d, self.isa.width());
+        let want: Vec<D::V> = reset.fields().into_iter().cloned().collect();
+        let n = match self.init {
+            InitRule::AllZero => want.len(),
+            InitRule::PcZeroOnly => 1,
         };
-        for f in fields {
-            let w = d.width(f);
-            let z = d.constant(w, 0);
-            let is_zero = d.eq(f, &z);
-            all = d.and(&all, &is_zero);
+        let mut all = d.constant(1, 1);
+        for (f, z) in a.iter().zip(&want).take(n) {
+            let same = d.eq(f, z);
+            all = d.and(&all, &same);
         }
         Ok(all)
     }
@@ -446,9 +463,11 @@ impl Machine for Ingot4Machine {
         Ok(d.or(halted, &one))
     }
 
-    /// `[rom_addr, cy, halted]`: the address is the fetch address of the clock (`PC`, then
-    /// `PC + 1`); `cy` and `halted` are the pins, which a two-byte instruction's first clock
-    /// leaves alone.
+    /// `[rom_addr, cy, halted, phase]`: the address is the fetch address of the clock (`PC`,
+    /// then `PC + 1`); `cy` and `halted` are the pins, which a two-byte instruction's first
+    /// clock leaves alone; `phase` is the fetch-phase pin: 0 at clock 1 (a boundary state), 1
+    /// at clock 2 (the state after the first byte of a two-byte instruction, the only case in
+    /// which a second clock is observed).
     fn obs<D: BvDomain>(
         &self,
         d: &mut D,
@@ -459,7 +478,8 @@ impl Machine for Ingot4Machine {
         let s = Self::state::<D>(a)?;
         let (first, second) = self.isa.fetch_addresses(d, &s).map_err(|e| e.to_string())?;
         let addr = if k == 1 { first } else { second };
-        Ok(vec![addr, s.cy.clone(), s.halted.clone()])
+        let phase = d.constant(1, (k - 1) as u128);
+        Ok(vec![addr, s.cy.clone(), s.halted.clone(), phase])
     }
 }
 
@@ -508,8 +528,8 @@ impl CpuParts {
             .observe_memory("rom_addr")
             .observe("cy")
             .observe("halted")
+            .observe("phase")
             .ignore_output("dbg")
-            .ignore_output("phase")
             .data_input("rom_data")
     }
 }
