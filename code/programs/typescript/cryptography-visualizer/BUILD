@@ -1,8 +1,8 @@
 cd ../../../packages/typescript/directed-graph && npm ci
+cd ../../../packages/typescript/state-machine && npm ci
 cd ../../../packages/typescript/cli-builder && npm ci
 cd ../../../packages/typescript/grammar-tools && npm ci
 cd ../../../packages/typescript/lexer && npm ci
-cd ../../../packages/typescript/state-machine && npm ci
 cd ../../../packages/typescript/lattice-lexer && npm ci
 cd ../../../packages/typescript/parser && npm ci
 cd ../../../packages/typescript/lattice-parser && npm ci
