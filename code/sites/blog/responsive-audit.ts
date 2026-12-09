@@ -101,6 +101,15 @@ export interface AuditHost {
   readFile(dir: string, relativePath: string, maxBytes: number): Promise<Uint8Array | null>;
   /** UTF-8 text of a file, or `null` when it does not exist. */
   readOptionalText(path: string): Promise<string | null>;
+  /**
+   * Where Forme leaves the deploy manifest for a dist directory:
+   * `<dir>/../.forme/deploy-input/deploy-manifest.json`, spelled in the host's
+   * own path syntax.  The core never joins or resolves host paths itself --
+   * it treats them as opaque strings -- so the same audit runs unchanged
+   * against a POSIX disk, a Windows disk (`C:\\site\\dist`) or an in-memory
+   * test host.  Only the host knows what ".." means for its paths.
+   */
+  defaultManifestPath(dir: string): string;
   writeReport(path: string, text: string): Promise<void>;
   now(): number;
 }
@@ -182,7 +191,9 @@ export async function runAudit(config: AuditConfig, host: AuditHost, driver: Bro
   for (const config1 of config.mounts) {
     const id = resolveMountId(config1.dest, taken);
     taken.add(id);
-    const mount = { id, prefix: mountPrefix(config1.dest), dir: resolve(config1.dir) };
+    // `dir` stays exactly as the caller spelled it: an opaque host path (the CLI
+    // resolves it to an absolute native path at the boundary, before calling us).
+    const mount = { id, prefix: mountPrefix(config1.dest), dir: config1.dir };
     mounts.push(mount);
     const relativePaths = await host.listFiles(mount.dir);
     listings.push({ mount, relativePaths });
@@ -202,7 +213,7 @@ export async function runAudit(config: AuditConfig, host: AuditHost, driver: Bro
     routes.push(...inventory.routes);
 
     // 2. Reconcile against the deploy manifest (explicit, or next to the dist directory).
-    const manifestPath = config1.manifest ?? resolve(mount.dir, "..", ".forme", "deploy-input", "deploy-manifest.json");
+    const manifestPath = config1.manifest ?? host.defaultManifestPath(mount.dir);
     const manifestText = await host.readOptionalText(manifestPath);
     if (manifestText === null) {
       if (config1.manifest !== undefined) throw new Error(`manifest not found: ${config1.manifest}`);
@@ -334,6 +345,11 @@ export function createNodeHost(): AuditHost {
       if (!full.startsWith(root + sep)) return null;
       const info = await lstat(full).catch(() => null);
       if (info === null || !info.isFile() || info.size > maxBytes) return null;
+      // lstat only vets the last path component.  Re-resolve the whole path so a
+      // parent directory swapped for a symlink after listing cannot lead outside
+      // the mount (time-of-check/time-of-use between listFiles and readFile).
+      const real = await realpath(full).catch(() => null);
+      if (real === null || !real.startsWith(root + sep)) return null;
       return new Uint8Array(await readFile(full));
     },
     async readOptionalText(path) {
@@ -343,6 +359,9 @@ export function createNodeHost(): AuditHost {
         if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
         throw error;
       }
+    },
+    defaultManifestPath(dir) {
+      return resolve(dir, "..", ".forme", "deploy-input", "deploy-manifest.json");
     },
     async writeReport(path, text) {
       await mkdir(dirname(path), { recursive: true });
@@ -554,7 +573,13 @@ async function main(): Promise<number> {
   const host = createNodeHost();
   const driver = await createPuppeteerDriver(chromePath);
   try {
-    const report = await runAudit({ mounts: options.mounts, bounds: options.bounds, allowMissingManifest: options.allowMissingManifest }, host, driver);
+    // The application boundary is the one place native paths are interpreted:
+    // turn every operator-supplied directory and manifest into an absolute path
+    // here, so the core can treat them as opaque strings on every OS.
+    const mounts = options.mounts.map((mount) =>
+      mount.manifest === undefined ? { ...mount, dir: resolve(mount.dir) } : { ...mount, dir: resolve(mount.dir), manifest: resolve(mount.manifest) },
+    );
+    const report = await runAudit({ mounts, bounds: options.bounds, allowMissingManifest: options.allowMissingManifest }, host, driver);
     await host.writeReport(resolve(options.out), `${JSON.stringify(report, null, 1)}\n`);
     console.log(formatSummary(report));
     console.log(`report: ${resolve(options.out)}`);

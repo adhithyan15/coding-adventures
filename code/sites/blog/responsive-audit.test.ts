@@ -5,7 +5,7 @@
  */
 import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, posix } from "node:path";
 import { describe, expect, it } from "vitest";
 import { sha256Base64 } from "./responsive-audit-core.js";
 import {
@@ -38,6 +38,11 @@ function fakeHost(files: Record<string, string>, clock = { t: 0, step: 0 }): Aud
     },
     async readOptionalText(path) {
       return files[path] ?? null;
+    },
+    // In-memory paths are POSIX-shaped on every OS, so the fake answers with
+    // posix rules; this is what proves the core never applies native path rules.
+    defaultManifestPath(dir) {
+      return posix.join(posix.dirname(dir), ".forme", "deploy-input", "deploy-manifest.json");
     },
     async writeReport(path, text) {
       written.set(path, text);
@@ -157,6 +162,17 @@ describe("runAudit", () => {
       junk: "reject:unparsable URL",
       traversal: "reject:no audited file at this path",
     });
+  });
+
+  it("treats host paths as opaque: a Windows-shaped mount inventories the same on every OS", async () => {
+    // Regression: the core used to resolve() mount directories with the native
+    // path rules, so on Windows "/d" became "D:\\d" and an in-memory host found
+    // nothing (every route INCOMPLETE).  Only the host may interpret its paths.
+    const dir = "C:\\site\\dist";
+    const host = fakeHost({ [`${dir}/index.html`]: "<h1>x" });
+    const report = await runAudit({ mounts: [{ dir, dest: "" }], allowMissingManifest: true }, host, fakeDriver(clean));
+    expect(report.routes.map((r) => r.url)).toEqual(["/coding-adventures/"]);
+    expect(report.mounts[0]!.dir).toBe(dir);
   });
 
   it("serves the bytes it hashed, even if the file changes afterwards", async () => {
@@ -304,6 +320,7 @@ describe("node host", () => {
       await expect(host.readOptionalText(root)).rejects.toThrow();
       await host.writeReport(join(root, "out", "r.json"), "{}");
       expect(await host.readOptionalText(join(root, "out", "r.json"))).toBe("{}");
+      expect(host.defaultManifestPath(dist)).toBe(join(root, ".forme", "deploy-input", "deploy-manifest.json"));
       expect(host.now()).toBeGreaterThan(0);
     } finally {
       await rm(root, { recursive: true });
