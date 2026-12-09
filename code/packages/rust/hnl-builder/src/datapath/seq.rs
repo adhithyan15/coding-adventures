@@ -259,6 +259,13 @@ pub fn regfile_inst(
     reads: &[Bus],
 ) -> Vec<Bus> {
     let m = regfile_module(b, cfg);
+    // A shape `regfile_check` refused, or a builder that had already failed,
+    // gives no outputs (as `out_bus` does) *before* any loop: the loops below
+    // run over the caller's `writes`, `reads` and `cfg.read_ports`, and a
+    // refused `read_ports` (up to `usize::MAX`) must cost nothing.
+    if !b.is_ok() {
+        return Vec::new();
+    }
     let (clk, rst) = (one(clk), one(rst));
     let mut names: Vec<(String, Bus)> = vec![("clk".into(), clk), ("rst".into(), rst)];
     for (p, w) in writes.iter().enumerate() {

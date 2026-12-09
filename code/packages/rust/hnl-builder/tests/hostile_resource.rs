@@ -393,3 +393,27 @@ fn hard_ceilings_clamp_limits_a_caller_raises() {
         BuildError::WidthTooLarge { .. }
     ));
 }
+
+/// `regfile_inst` used to loop `0..cfg.read_ports` over the caller's count
+/// even when `regfile_check` had refused the shape: `read_ports = usize::MAX`
+/// was a capacity-overflow panic and `1 << 40` an uncatchable allocation
+/// abort.  A refused shape now returns no outputs before any loop, at no cost.
+#[test]
+fn a_refused_regfile_instance_does_no_work_for_its_read_port_count() {
+    for read_ports in [usize::MAX, 1usize << 40, 1usize << 20] {
+        for regs in [0usize, 4] {
+            let mut b = NetlistBuilder::new("t");
+            let clk = b.input_bit("clk");
+            let rst = b.input_bit("rst");
+            let cfg = RegFileCfg {
+                regs,
+                width: 4,
+                read_ports,
+                write_ports: 1,
+            };
+            let outs = regfile_inst(&mut b, "rf", cfg, clk, rst, &[], &[]);
+            assert!(outs.is_empty(), "read_ports {read_ports}: {outs:?}");
+            assert!(!b.is_ok(), "read_ports {read_ports} must be refused");
+        }
+    }
+}
