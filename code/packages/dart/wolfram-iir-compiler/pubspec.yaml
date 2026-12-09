@@ -1,0 +1,34 @@
+name: coding_adventures_wolfram_iir_compiler
+version: 0.1.0
+description: 'Wolfram CST to IIRModule lowering for the v0 subset: worksheets, integer arithmetic, assignment, symbolic expressions.'
+repository: https://github.com/adhithyan15/coding-adventures/tree/main/code/packages/dart/wolfram-iir-compiler
+publish_to: none
+
+environment:
+  sdk: ^3.0.0
+
+dependencies:
+  # Mirrors the reference's dependencies. Promote these lanes first:
+  # wolfram-parser, interpreter-ir, symbolic-ir.
+  coding_adventures_wolfram_parser:
+    path: ../wolfram-parser
+  coding_adventures_interpreter_ir:
+    path: ../interpreter-ir
+  coding_adventures_lexer:
+    path: ../lexer
+  coding_adventures_parser:
+    path: ../parser
+  coding_adventures_symbolic_ir:
+    path: ../symbolic-ir
+
+dev_dependencies:
+  test: ^1.24.0
+  coverage: ^1.6.0
+  coding_adventures_pbt:
+    path: ../pbt
+  coding_adventures_fuzz:
+    path: ../fuzz
+  coding_adventures_wolfram_vm:
+    path: ../wolfram-vm
+  coding_adventures_dynval_runtime:
+    path: ../dynval-runtime
