@@ -10,7 +10,8 @@ architecture is the target destination.
 LANG29 delivers the **first usable increment**: four direct IIR backends that lower a typed
 `IIRModule` to target bytecode without routing through the deprecated `compiler-ir::IrProgram`
 layer.  The `compiler-ir` / `IrOp` layer is deprecated; all new compilation paths consume
-`IIRModule` / `IIRInstr` from `interpreter-ir`.
+`IIRModule` / `IIRInstr` from `interpreter-ir`.  The retirement plan (Rust deletion, freeze
+elsewhere) is [LANG106](LANG106-retire-compiler-ir-route.md).
 
 ## Pipeline position
 
@@ -32,8 +33,12 @@ Language frontend (Tetrad, BASIC, Nib, Brainfuck, …)
 ```
 
 Target-specific *encoding* infrastructure is reused from existing crates; only the *lowering
-pass* (IIR → backend IR) is new.  Each crate depends on `interpreter-ir` but NOT on
-`compiler-ir`.
+pass* (IIR → backend IR) is new.  Each crate depends on `interpreter-ir`; the intent was that none depends on `compiler-ir`.
+**Correction (2026-12-09):** that intent was never fully met.  `iir-to-beam` and
+`iir-to-cil-bytecode` import their IIR lowering and encoders from the Route-A hybrids
+`ir-to-beam` and `ir-to-cil-bytecode`, and every IIR crate reaches `compiler-ir` transitively
+through `codegen-core`'s `IrProgramOptimizer`.  [LANG106](LANG106-retire-compiler-ir-route.md)
+Phase 1 removes those edges.
 
 ## V1 scope: typed scalar core
 

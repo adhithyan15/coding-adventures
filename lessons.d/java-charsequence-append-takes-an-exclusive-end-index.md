@@ -1,3 +1,7 @@
+---
+category: Compiler / VM / language pipeline
+---
+
 # Java CharSequence append takes an exclusive end index
 
 ### The failure

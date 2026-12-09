@@ -22,7 +22,15 @@
 html { scroll-behavior: smooth; -webkit-text-size-adjust: 100%; }
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
 body { margin: 0; background: var(--bg); color: var(--fg);
-  font: 1rem/1.6 ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+  font: 1rem/1.6 ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  /* PF02: long unbreakable tokens (test names, crate paths, URLs) in captions,
+   * evidence lists and card text otherwise set the min-content width of their
+   * block/grid parents and push the page past a 320px viewport. `anywhere`
+   * (unlike `break-word`) also lowers min-content, so grid/flex items shrink.
+   * Code and tables opt back out below: they scroll inside their own boxes
+   * instead of being re-flowed. */
+  overflow-wrap: anywhere; }
+pre, table, .table-wrap { overflow-wrap: normal; }
 .shell { max-width: 62rem; margin: 0 auto; padding: 0 1rem; }
 a { color: var(--link); text-underline-offset: 0.15em; }
 a:focus-visible, pre:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; border-radius: 2px; }
@@ -55,7 +63,13 @@ pre { background: var(--card); border: 1px solid var(--line); border-radius: 6px
 code { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 0.9em; overflow-wrap: anywhere; }
 pre code { overflow-wrap: normal; }
 .command { margin: 1rem 0; }
-figcaption { margin-top: 0.5rem; }
+/* Captions may hold long unbroken identifiers (test names, commands): wrap them. */
+figcaption { margin-top: 0.5rem; overflow-wrap: anywhere; }
+/* Screenshots (PF01 section 7): never wider than the column, aspect ratio kept
+   by the width and height attributes; no inline style, so a strict CSP holds. */
+.screenshot { margin: 1rem 0; }
+.screenshot img { display: block; max-width: 100%; height: auto; border: 1px solid var(--line); border-radius: 4px; }
+.screenshot code { overflow-wrap: anywhere; word-break: break-all; }
 .evidence, .paths { padding-left: 1.25rem; }
 .evidence li, .timeline li { margin-bottom: 0.5rem; }
 .evidence .badge { display: inline-block; }
