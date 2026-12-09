@@ -272,6 +272,8 @@ class MetadataConsumerSplitTests(unittest.TestCase):
         )
         # `-k` that matches nothing exits 0; the step must reject that.
         self.assertIn("grep -qx 'Ran 1 test in .*'", registry)
+        self.assertIn("grep -qx 'OK'", registry)
+        self.assertIn('$RUNNER_TEMP', registry)
         self.assertIn('test "${PIPESTATUS[0]}" -eq 0', registry)
         self.assertIn(
             f"{REGISTRY_FLAG}: ${{{{ steps.detect.outputs.{REGISTRY_FLAG} }}}}", self.ci

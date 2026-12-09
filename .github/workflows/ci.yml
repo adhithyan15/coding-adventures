@@ -1009,9 +1009,12 @@ jobs:
         run: |
           # `-k` that matches nothing exits 0, which would fail open if the
           # test were renamed, so require that exactly one test ran.
-          python3 -m unittest discover -s code/scripts/tests -p 'test_build_tool_conformance_runner.py' -k test_language_source_input_registry_covers_reviewed_repository_inputs -v 2>&1 | tee /tmp/source-registry.log
+          # A skipped test still prints "Ran 1 test", so also require a plain OK.
+          log="$RUNNER_TEMP/source-registry.log"
+          python3 -m unittest discover -s code/scripts/tests -p 'test_build_tool_conformance_runner.py' -k test_language_source_input_registry_covers_reviewed_repository_inputs -v 2>&1 | tee "$log"
           test "${PIPESTATUS[0]}" -eq 0
-          grep -qx 'Ran 1 test in .*' /tmp/source-registry.log
+          grep -qx 'Ran 1 test in .*' "$log"
+          grep -qx 'OK' "$log"
 
       - name: Verify selected consumer steps ran
         if: always()
