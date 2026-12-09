@@ -1,3 +1,9 @@
+from __future__ import annotations
+
+from collections.abc import Callable
+
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
+
 from codabar import (
     __version__,
     InvalidCodabarInputError,
@@ -45,3 +51,27 @@ def test_draw_codabar_returns_barcode_scene() -> None:
     scene = draw_codabar("40156")
     assert scene.metadata["symbology"] == "codabar"
     assert scene.width > 0
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def register_tests(suite: Suite) -> None:
+    """Register all codabar tests into ``suite``."""
+    for name, obj in list(globals().items()):
+        if name.startswith("test_") and callable(obj):
+            suite.add(f"codabar/{name}", _wrap(obj))
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))
