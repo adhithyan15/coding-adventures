@@ -1,6 +1,7 @@
-cd ../starlark-compiler && dart pub get
-cd ../pbt && dart pub get
 cd ../fuzz && dart pub get
+cd ../pbt && dart pub get
+cd ../test-bootstrap && dart pub get
+cd ../starlark-compiler && dart pub get
 cd ../starlark-vm && dart pub get
 dart format --output=none --set-exit-if-changed lib test
 dart analyze --fatal-infos
