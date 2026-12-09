@@ -17,6 +17,11 @@ All notable changes to the products site are recorded here.
   described as open. Lang platform: dropped the stale-header limitation.
 - Related posts filled in for Forme, Build tool, Kiln, Capability security and
   Mosaic (only posts dated on or before 2026-12-09).
+- Add the Language Platform `compiler-paths` documentation page (LANG105):
+  source-linked Twig, Dartmouth BASIC and Brainfuck IIR routes; separate Rust
+  Semantic IR translation and older Python SIR00; explicit checker, annotation,
+  backend and execution-evidence boundaries. The page is a source audit, not a
+  new matrix run. Existing Products Markdown navigation publishes the page.
 
 - Supply a deterministic activity fixture to package build tests. The Blog
   build waits for the Products output it checks.
