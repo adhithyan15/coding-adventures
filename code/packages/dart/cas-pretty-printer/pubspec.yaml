@@ -1,0 +1,22 @@
+name: coding_adventures_cas_pretty_printer
+version: 0.1.0
+description: 'Pretty-printer for symbolic-ir expressions in multiple CAS dialects (Macsyma, Maple, Mathematica, Lisp).'
+repository: https://github.com/adhithyan15/coding-adventures/tree/main/code/packages/dart/cas-pretty-printer
+publish_to: none
+
+environment:
+  sdk: ^3.0.0
+
+dependencies:
+  # Mirrors the reference's dependencies. Promote these lanes first:
+  # symbolic-ir.
+  coding_adventures_symbolic_ir:
+    path: ../symbolic-ir
+
+dev_dependencies:
+  test: ^1.24.0
+  coverage: ^1.6.0
+  coding_adventures_pbt:
+    path: ../pbt
+  coding_adventures_fuzz:
+    path: ../fuzz
