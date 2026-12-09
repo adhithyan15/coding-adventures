@@ -15,9 +15,11 @@ html {
 }
 
 body {
-  display: inline-block;
+  display: block;
   max-width: 72ch;
+  margin-left: auto; margin-right: auto;
   text-align: start;
+  overflow-wrap: anywhere;
   font-family: ui-sans-serif, system-ui, "-apple-system", BlinkMacSystemFont, "Segoe UI", sans-serif;
   font-size: 1rem;
   line-height: 1.65;
@@ -86,6 +88,8 @@ pre {
   padding: 1rem 1rem 1rem 1rem;
   background-color: #f1f5f9;
   border-radius: 9px;
+  overflow-x: auto;
+  overflow-wrap: normal;
 }
 
 pre code {
@@ -223,7 +227,7 @@ th {
 <h2>The negative control: a claim that must fail</h2>
 <p>An UNSAT answer is the <em>absence</em> of something, and absence is cheap: a broken encoder that always says UNSAT would pass every &quot;no cheaper path exists&quot; check. So for each reachable case, the harness also makes a false claim on purpose: &quot;there is a path cheaper than (best cost + 1)&quot;. That is plainly true, because the real best path qualifies. The solver must answer SAT, and its witness must replay as a valid path with cost below the bound. If the encoder were secretly always-UNSAT, this check would catch it on the first case.</p>
 <p>I wanted to see the whole apparatus notice a real bug too. So in a scratch edit (reverted immediately; <code>git status</code> was clean afterwards) I changed line 222 of <code>algorithms.go</code>, the line that adds an edge's weight to the running distance, so that every edge cost 1. The test failed on its first bad graph:</p>
-<pre><code>--- FAIL: TestShortestPathAgainstPositionalSAT (0.36s)
+<pre tabindex="0" role="region" aria-label="Code sample, scrolls horizontally"><code>--- FAIL: TestShortestPathAgainstPositionalSAT (0.36s)
     graph_sat_test.go:164: representation=adjacency_list vertices=4 topology=123
     edges=[{0 2 2} {0 3 1} {1 2 1} {1 3 1}] endpoints=0-&gt;1:
     ShortestPath path=[v0 v2 v1] cost=3 replay_error=&lt;nil&gt; oracle_min=2
@@ -231,11 +235,11 @@ th {
 </code></pre>
 <p>Vertex 0 reaches vertex 1 either through vertex 2 (cost 2 + 1 = 3, two hops) or through vertex 3 (cost 1 + 1 = 2, also two hops). A function that counts hops instead of weights cannot tell them apart and picks the wrong one. The failure message prints the graph, the layout and the endpoints, so the failing case is reproducible without any random seed. That mutation is our own demonstration, not a test in the repository, but it shows the harness has teeth.</p>
 <h2>Running it</h2>
-<pre><code class="language-sh">cd code/programs/go/graph-shortest-path-sat
+<pre tabindex="0" role="region" aria-label="Code sample, scrolls horizontally"><code class="language-sh">cd code/programs/go/graph-shortest-path-sat
 go test -race -count=1 -v -cover ./...
 </code></pre>
 <p>At the commit above this printed, among the usual lines:</p>
-<pre><code>graph_sat_test.go:197: positional SAT checks: 17832 ordered graph/layout/endpoint cases
+<pre tabindex="0" role="region" aria-label="Code sample, scrolls horizontally"><code>graph_sat_test.go:197: positional SAT checks: 17832 ordered graph/layout/endpoint cases
 --- PASS: TestShortestPathAgainstPositionalSAT (19.67s)
 --- PASS: FuzzPositionalSATAgainstOracle (0.00s)
 coverage: 90.7% of statements

@@ -43,8 +43,20 @@
   {
     "code": "style-property-dropped",
     "ruleId": "shell-body",
+    "propertyKind": "margin-inline",
+    "message": "margin-inline: no terminal equivalent (terminals don't have a layout box model)"
+  },
+  {
+    "code": "style-property-dropped",
+    "ruleId": "shell-body",
     "propertyKind": "align",
     "message": "align: no terminal equivalent (terminals don't have a layout box model)"
+  },
+  {
+    "code": "style-property-dropped",
+    "ruleId": "shell-body",
+    "propertyKind": "overflow-wrap",
+    "message": "overflow-wrap: no terminal equivalent (terminals don't have a layout box model)"
   },
   {
     "code": "style-property-dropped",

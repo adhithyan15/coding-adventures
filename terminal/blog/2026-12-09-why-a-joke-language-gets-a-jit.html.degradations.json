@@ -20,8 +20,20 @@
   {
     "code": "style-property-dropped",
     "ruleId": "shell-body",
+    "propertyKind": "margin-inline",
+    "message": "margin-inline: no terminal equivalent (terminals don't have a layout box model)"
+  },
+  {
+    "code": "style-property-dropped",
+    "ruleId": "shell-body",
     "propertyKind": "align",
     "message": "align: no terminal equivalent (terminals don't have a layout box model)"
+  },
+  {
+    "code": "style-property-dropped",
+    "ruleId": "shell-body",
+    "propertyKind": "overflow-wrap",
+    "message": "overflow-wrap: no terminal equivalent (terminals don't have a layout box model)"
   },
   {
     "code": "style-property-dropped",
@@ -184,6 +196,18 @@
     "ruleId": "code-block",
     "propertyKind": "border-radius",
     "message": "border-radius: no terminal equivalent (decorative properties require a graphics-capable backend)"
+  },
+  {
+    "code": "style-property-dropped",
+    "ruleId": "code-block",
+    "propertyKind": "overflow-x",
+    "message": "overflow-x: no terminal equivalent (terminals don't have a layout box model)"
+  },
+  {
+    "code": "style-property-dropped",
+    "ruleId": "code-block",
+    "propertyKind": "overflow-wrap",
+    "message": "overflow-wrap: no terminal equivalent (terminals don't have a layout box model)"
   },
   {
     "code": "style-property-dropped",

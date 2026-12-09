@@ -15,9 +15,11 @@ html {
 }
 
 body {
-  display: inline-block;
+  display: block;
   max-width: 72ch;
+  margin-left: auto; margin-right: auto;
   text-align: start;
+  overflow-wrap: anywhere;
   font-family: ui-sans-serif, system-ui, "-apple-system", BlinkMacSystemFont, "Segoe UI", sans-serif;
   font-size: 1rem;
   line-height: 1.65;
@@ -86,6 +88,8 @@ pre {
   padding: 1rem 1rem 1rem 1rem;
   background-color: #f1f5f9;
   border-radius: 9px;
+  overflow-x: auto;
+  overflow-wrap: normal;
 }
 
 pre code {
@@ -173,7 +177,7 @@ th {
 <li><strong>What a name means across a branch.</strong> The Brainfuck compiler's own header explains a trap here. The IIR looks SSA-shaped, one destination per instruction, but the VM's frames are plain mutable slots, and there are no phi-nodes. If a frontend renamed values SSA-style, a name assigned only inside a skipped loop body would be undefined afterwards. So the Brainfuck frontend gives up on fresh names and uses four fixed registers: <code>ptr</code>, <code>v</code>, <code>c</code>, <code>k</code> (<code>code/packages/python/brainfuck-iir-compiler/src/brainfuck_iir_compiler/compiler.py</code>).</li>
 </ul>
 <p>Here is what that costs. This is real output from the compiler for the program <code>+&gt;-</code>, with the run command below:</p>
-<pre><code class="language-text">const ptr [0] u32
+<pre tabindex="0" role="region" aria-label="Code sample, scrolls horizontally"><code class="language-text">const ptr [0] u32
 load_mem v ['ptr'] u8
 const k [1] u8
 add v ['v', 'k'] u8
@@ -207,7 +211,7 @@ ret_void None [] void
 <h3>The oracle in practice</h3>
 <p>The Python package tests the JIT against the interpreter directly. <code>test_jit.py</code> runs the same program with <code>jit=False</code> and <code>jit=True</code> and asserts identical bytes for both I/O-free programs and I/O programs. A flag, <code>is_jit_compiled</code>, says whether the JIT actually ran, which matters because the fallback is silent: if anything in the compile or run path fails, <code>_try_jit_run</code> returns false and the interpreter takes over. Without the flag, a JIT test can pass while testing the interpreter.</p>
 <p>Here is a real run, on Hello World, with the interpreter and the JIT:</p>
-<pre><code class="language-text">b'Hello World!\n' False
+<pre tabindex="0" role="region" aria-label="Code sample, scrolls horizontally"><code class="language-text">b'Hello World!\n' False
 b'Hello World!\n' True
 </code></pre>
 <p>Same bytes, and the second line's <code>True</code> says the WASM path ran. The generic JIT's history has a better example of why the oracle matters. In Phase I of <code>LANG-PLATFORM-MATRIX.md</code>, running every language through the JIT surfaced a bug that had nothing to do with Brainfuck: <code>GenericCirJit::run</code> ignored its arguments, so Nib's <code>double(x)</code> read its parameter from a zeroed register and returned 0. It was fixed in <code>jit-core</code> 0.4.0 by binding parameters to registers <code>0..n</code>. A separate entry in the Rust <code>jit-core</code> changelog (the #18470 re-review) records a boolean reaching a builtin as an integer on the compiled tier, so a function answered <code>#f</code> interpreted and <code>#t</code> compiled. Both were found because two engines disagreed on one program.</p>
@@ -246,7 +250,7 @@ b'Hello World!\n' True
 <h2>What to take from it</h2>
 <p>The humour is real but not decorative. Brainfuck is useful because it is hard to hide behind. A register VM with four registers and eight source characters still forces you to choose an operand encoding, a loop shape the next stage recognises, a story for the tape, and a way to prove the fast path equals the slow one. A language that large would bury each of those under its own feature list.</p>
 <h2>How to check any of this yourself</h2>
-<pre><code class="language-sh">cd code/packages/python/brainfuck-iir-compiler
+<pre tabindex="0" role="region" aria-label="Code sample, scrolls horizontally"><code class="language-sh">cd code/packages/python/brainfuck-iir-compiler
 PYTHONPATH=&quot;src:../test-bootstrap/src:...&quot; python3 tests/run_tests.py
 </code></pre>
 <p>The <code>BUILD</code> file lists the full <code>PYTHONPATH</code>. On our run it printed TAP <code>1..74</code> and every test was <code>ok</code>, including <code>test_hello_world_jits_via_wasi</code> and the two interpreter-versus-JIT parity tests. The lane's source files are the ones named above.</p>

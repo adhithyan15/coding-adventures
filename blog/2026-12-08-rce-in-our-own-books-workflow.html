@@ -15,9 +15,11 @@ html {
 }
 
 body {
-  display: inline-block;
+  display: block;
   max-width: 72ch;
+  margin-left: auto; margin-right: auto;
   text-align: start;
+  overflow-wrap: anywhere;
   font-family: ui-sans-serif, system-ui, "-apple-system", BlinkMacSystemFont, "Segoe UI", sans-serif;
   font-size: 1rem;
   line-height: 1.65;
@@ -86,6 +88,8 @@ pre {
   padding: 1rem 1rem 1rem 1rem;
   background-color: #f1f5f9;
   border-radius: 9px;
+  overflow-x: auto;
+  overflow-wrap: normal;
 }
 
 pre code {
@@ -162,7 +166,7 @@ th {
 <p>Our rule is that a sub-agent performs a security review of every diff before it is pushed. This post is about three bugs from August 2026 that the rule is meant to catch, and one of them is the kind of bug you do not want to find in your own CI: a pull request could add a file and get arbitrary code running on the runner.</p>
 <h2>The hole: #12758</h2>
 <p>One workflow, <code>human-languages-books.yml</code>, compiled every human-language book with:</p>
-<pre><code>cd &quot;$book_dir&quot;
+<pre tabindex="0" role="region" aria-label="Code sample, scrolls horizontally"><code>cd &quot;$book_dir&quot;
 latexmk -xelatex -interaction=nonstopmode -halt-on-error book.tex
 </code></pre>
 <p><code>latexmk</code> reads a <code>latexmkrc</code> (or <code>.latexmkrc</code>) from its working directory and passes it to Perl's <code>eval</code>. The working directory is repository content, <code>code/learning/human-languages/&lt;track&gt;/book</code>. So a pull request that adds <code>&lt;track&gt;/book/latexmkrc</code> runs arbitrary Perl before TeX parses a single line. The same command also ran with TeX Live's restricted shell escape enabled.</p>

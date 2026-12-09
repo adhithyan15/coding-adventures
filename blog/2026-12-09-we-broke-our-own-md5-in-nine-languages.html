@@ -15,9 +15,11 @@ html {
 }
 
 body {
-  display: inline-block;
+  display: block;
   max-width: 72ch;
+  margin-left: auto; margin-right: auto;
   text-align: start;
+  overflow-wrap: anywhere;
   font-family: ui-sans-serif, system-ui, "-apple-system", BlinkMacSystemFont, "Segoe UI", sans-serif;
   font-size: 1rem;
   line-height: 1.65;
@@ -86,6 +88,8 @@ pre {
   padding: 1rem 1rem 1rem 1rem;
   background-color: #f1f5f9;
   border-radius: 9px;
+  overflow-x: auto;
+  overflow-wrap: normal;
 }
 
 pre code {
@@ -146,7 +150,7 @@ blockquote {
 <p>A good fingerprint makes two promises. Change one byte of the input and the fingerprint changes completely. And nobody can find two <em>different</em> inputs with the <em>same</em> fingerprint. That second promise is called collision resistance, and it is what lets you treat a fingerprint as a stand-in for the file itself. If I can show you two files with one fingerprint, then a signature on the fingerprint is a signature on both files.</p>
 <h2>Attack 1: a collision you can hold in your hand</h2>
 <p>In 2004, Xiaoyun Wang and Hongbo Yu published the first practical way to find MD5 collisions. The demo's header attributes its pair to that work (the file says &quot;Wang &amp; Yu, 2004&quot;); we have not re-derived the pair, and the post treats it as the published artefact the program says it is. It is two 128-byte messages that differ in only six bytes. From <code>code/programs/python/hash-breaker/main.py</code>, run with <code>python3 main.py</code>:</p>
-<pre><code>Blocks differ at 6 byte positions: [19, 45, 59, 83, 109, 123]
+<pre tabindex="0" role="region" aria-label="Code sample, scrolls horizontally"><code>Blocks differ at 6 byte positions: [19, 45, 59, 83, 109, 123]
   Byte 19: A=0x87  B=0x07
   Byte 45: A=0x71  B=0xf1
   ...
@@ -166,7 +170,7 @@ SHA-1 distinguishes them? YES
 <p>MD5 reads its input in 64-byte blocks. It keeps a running state of four 32-bit numbers, folds each block into that state, and at the end <em>the final state is the fingerprint</em>. That design is called Merkle-Damgård, and it has a consequence: if you know a fingerprint, you know the machine's state at the end of that message. You can restart the machine from that state and keep feeding it.</p>
 <p>Now imagine a server that signs messages with <code>MAC = md5(secret || message)</code>, where <code>||</code> means &quot;stuck together&quot;. An attacker who sees one message and its MAC, and who knows how long the secret is, can append their own data and compute a valid MAC for the longer message, without ever learning the secret. The one complication is padding: MD5 pads every message out to a block boundary with a <code>0x80</code> byte, zeros, and the length in bits. The attacker's forged message has to include that padding in the middle of it, which is fine, because they can compute it.</p>
 <p>The demo runs exactly this. The server's MAC covers <code>supersecretkey!!</code> (16 bytes the attacker never sees) plus <code>amount=100&amp;to=alice</code>. The attacker appends <code>&amp;amount=1000000&amp;to=mallory</code>:</p>
-<pre><code>MAC = md5(secret || message): fddd6285f69a31ccd176db8f10a701d8
+<pre tabindex="0" role="region" aria-label="Code sample, scrolls horizontally"><code>MAC = md5(secret || message): fddd6285f69a31ccd176db8f10a701d8
 Length of (secret || message): 35 bytes
 
 Step 1: Extract MD5 internal state from the hash
@@ -187,7 +191,7 @@ Step 5: Verify — compute actual md5(secret || message || padding || evil_data)
 <h2>Attack 3: the birthday attack, on a deliberately weakened hash</h2>
 <p>The birthday paradox says that in a room of 23 people, two probably share a birthday, which feels wrong until you count pairs. The same arithmetic means that for a hash with <code>N</code> possible outputs you find a collision after only about <code>√N</code> tries, instead of <code>N</code>.</p>
 <p>Full MD5 has 2^128 outputs, so a plain birthday attack costs around 2^64 hashes: far too many for a demo. So the program truncates MD5 to its first 32 bits and looks for two random 8-byte messages whose truncated fingerprints match. With 2^32 outputs, the square root is 2^16 = 65,536.</p>
-<pre><code>COLLISION FOUND after 105751 attempts!
+<pre tabindex="0" role="region" aria-label="Code sample, scrolls horizontally"><code>COLLISION FOUND after 105751 attempts!
 
   Message 1: 2f2c0aacb3821567
   Message 2: e383af67ce06e37d
@@ -209,7 +213,7 @@ Step 5: Verify — compute actual md5(secret || message || padding || evil_data)
 <p>It shows three things, each with a different cause: MD5's compression function can be attacked (collision), MD5's structure leaks its state (length extension), and 128 bits is too few to be comfortable (birthday). The first two are specific to MD5 and designs like it; the third is generic.</p>
 <p>It does not show that our MD5 is <em>secure</em>, because MD5 is not. It also does not show that every MD5 we ship is correct on every input. The repository's own README says &quot;MD5 is cryptographically broken... Do NOT use for passwords, digital signatures, or TLS&quot; (<code>code/packages/python/md5/README.md</code>). What the demo does give you is a good set of cross-checks: a published collision pair, an RFC test vector, an agreement with <code>hashlib</code>, and a forgery that only works if the compression function is implemented bit-exactly.</p>
 <h2>Try it yourself</h2>
-<pre><code class="language-sh">cd code/programs/python/hash-breaker
+<pre tabindex="0" role="region" aria-label="Code sample, scrolls horizontally"><code class="language-sh">cd code/programs/python/hash-breaker
 PYTHONPATH=../../../packages/python/md5/src:../../../packages/python/sha1/src \
   python3 main.py
 </code></pre>

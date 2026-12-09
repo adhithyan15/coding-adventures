@@ -15,9 +15,11 @@ html {
 }
 
 body {
-  display: inline-block;
+  display: block;
   max-width: 72ch;
+  margin-left: auto; margin-right: auto;
   text-align: start;
+  overflow-wrap: anywhere;
   font-family: ui-sans-serif, system-ui, "-apple-system", BlinkMacSystemFont, "Segoe UI", sans-serif;
   font-size: 1rem;
   line-height: 1.65;
@@ -86,6 +88,8 @@ pre {
   padding: 1rem 1rem 1rem 1rem;
   background-color: #f1f5f9;
   border-radius: 9px;
+  overflow-x: auto;
+  overflow-wrap: normal;
 }
 
 pre code {
@@ -300,7 +304,7 @@ rest stay with the existing selector.</li>
 shadow ledger's cache reuse is worth keeping and how batches of packages
 migrate, and both depend on measurements we do not have.</p>
 <h2>How to check any of this yourself</h2>
-<pre><code class="language-sh">cd code/programs/go/kiln
+<pre tabindex="0" role="region" aria-label="Code sample, scrolls horizontally"><code class="language-sh">cd code/programs/go/kiln
 go test ./internal/key ./internal/envscrub ./internal/host ./internal/ledger
 go test -run Plan .
 </code></pre>

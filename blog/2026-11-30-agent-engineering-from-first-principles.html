@@ -15,9 +15,11 @@ html {
 }
 
 body {
-  display: inline-block;
+  display: block;
   max-width: 72ch;
+  margin-left: auto; margin-right: auto;
   text-align: start;
+  overflow-wrap: anywhere;
   font-family: ui-sans-serif, system-ui, "-apple-system", BlinkMacSystemFont, "Segoe UI", sans-serif;
   font-size: 1rem;
   line-height: 1.65;
@@ -82,6 +84,8 @@ pre {
   padding: 1rem 1rem 1rem 1rem;
   background-color: #f1f5f9;
   border-radius: 9px;
+  overflow-x: auto;
+  overflow-wrap: normal;
 }
 
 pre code {
@@ -211,7 +215,7 @@ implementing. The log started as a single <code>lessons.md</code>. Because every
 appended to it, concurrent PRs kept conflicting on it and auto-merge stalled.
 PR #15145 (merged 14 September 2026) split the 640 KB file into one file per
 lesson, 502 at the time. As of <code>f3807c8a39</code> there are 2,416:</p>
-<pre><code class="language-sh">git ls-tree -r --name-only origin/main lessons.d/ | grep -v _meta.md | grep -c '\.md$'
+<pre tabindex="0" role="region" aria-label="Code sample, scrolls horizontally"><code class="language-sh">git ls-tree -r --name-only origin/main lessons.d/ | grep -v _meta.md | grep -c '\.md$'
 </code></pre>
 <p>Those files, read beside the PR and CI history, show how the workflow changed
 from one experiment to the next.</p>

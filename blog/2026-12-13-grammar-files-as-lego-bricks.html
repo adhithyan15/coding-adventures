@@ -15,9 +15,11 @@ html {
 }
 
 body {
-  display: inline-block;
+  display: block;
   max-width: 72ch;
+  margin-left: auto; margin-right: auto;
   text-align: start;
+  overflow-wrap: anywhere;
   font-family: ui-sans-serif, system-ui, "-apple-system", BlinkMacSystemFont, "Segoe UI", sans-serif;
   font-size: 1rem;
   line-height: 1.65;
@@ -82,6 +84,8 @@ pre {
   padding: 1rem 1rem 1rem 1rem;
   background-color: #f1f5f9;
   border-radius: 9px;
+  overflow-x: auto;
+  overflow-wrap: normal;
 }
 
 pre code {
@@ -148,7 +152,7 @@ li {
 <h2>The idea, and the count</h2>
 <p>A grammar-driven front end in this repository is two text files. A <code>.tokens</code> file lists the lexical rules (token names and patterns, skip rules, keywords). A <code>.grammar</code> file lists the syntax rules in an EBNF-like notation. A generic lexer and a generic parser read both, so a new language needs no new lexer or parser engine, only data and thin wrapper packages.</p>
 <p>As of <code>aa4440111d</code> on main, <code>code/grammars</code> contains:</p>
-<pre><code class="language-sh">git ls-tree -r --name-only origin/main code/grammars | grep -c '\.tokens$'   # 309
+<pre tabindex="0" role="region" aria-label="Code sample, scrolls horizontally"><code class="language-sh">git ls-tree -r --name-only origin/main code/grammars | grep -c '\.tokens$'   # 309
 git ls-tree -r --name-only origin/main code/grammars | grep -c '\.grammar$'  # 306
 </code></pre>
 <p>Those files sit in 63 top-level directories. The count overstates the number of distinct languages: one directory (<code>perl</code>) holds 238 of them across release versions, and C#, Java, F#, Python, ECMAScript and Haskell are each stored as a family of versioned pairs. The same two file formats describe JSON, CSS, TOML, XML, SQL, ALGOL 60, Prolog, Mermaid (34 <code>.grammar</code> files under <code>code/grammars/mermaid</code>), and a <code>strace</code> line format used by Kiln's tracer.</p>
@@ -185,7 +189,7 @@ git ls-tree -r --name-only origin/main code/grammars | grep -c '\.grammar$'  # 3
 <h2>What we would claim</h2>
 <p>The grammar files, the validator and the compiled projections are checked by tests in the lanes CI selects, and the pieces really do compose. We would not claim the engines are equivalent across 15 languages. The closest check is small: <code>code/specs/fixtures/language-frontends-v1</code> holds one expected token stream and syntax tree for each of 12 grammar families, produced by the Python engine and replayed by 16 Dart lexer and parser tests and one Swift test. Its README says these simple cases do not establish parity for indentation, preprocessing and other contextual features. We also would not claim that Lattice or Kiln are &quot;just grammars&quot;: the evaluator, the emitter and the build planner are ordinary code per language. The bricks are real, but they are the cheap part.</p>
 <h2>Check it yourself</h2>
-<pre><code class="language-sh">git ls-tree -r --name-only origin/main code/grammars | grep -c '\.tokens$'
+<pre tabindex="0" role="region" aria-label="Code sample, scrolls horizontally"><code class="language-sh">git ls-tree -r --name-only origin/main code/grammars | grep -c '\.tokens$'
 git ls-tree -r --name-only origin/main code/grammars | grep -c '\.grammar$'
 git show origin/main:code/specs/compiled-grammars.md | head -20
 git show origin/main:code/programs/go/kiln/nativeplan.go | sed -n 20,50p
