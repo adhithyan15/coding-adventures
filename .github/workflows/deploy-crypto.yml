@@ -1,0 +1,115 @@
+# ================================================================
+# Deploy Cryptography Visualizer to GitHub Pages
+# ================================================================
+#
+# Builds the Vite app and deploys it to the gh-pages branch
+# under the crypto/ subdirectory, preserving other content
+# (e.g., commonmark/, logic-gates/, busicom/) already on GitHub Pages.
+#
+# Pages is configured to serve from the gh-pages branch (legacy mode).
+# The peaceiris action pushes built assets into crypto/ on that
+# branch, so the app is available at:
+#   https://adhithyan15.github.io/coding-adventures/crypto/
+#
+# The Vite base path is set to /coding-adventures/crypto/ in
+# vite.config.ts so all asset URLs resolve correctly.
+#
+# Dependency install order (leaf → root), runtime `file:` deps only:
+#   directed-graph        — no local deps
+#   state-machine         — depends on directed-graph
+#   cli-builder           — depends on directed-graph, state-machine
+#   grammar-tools         — depends on cli-builder
+#   lexer                 — depends on directed-graph, grammar-tools,
+#                           state-machine
+#   parser                — depends on lexer, grammar-tools,
+#                           directed-graph, state-machine
+#   lattice-lexer         — depends on grammar-tools, lexer,
+#                           directed-graph, state-machine
+#   lattice-parser        — depends on lattice-lexer, grammar-tools,
+#                           parser, lexer, directed-graph, state-machine
+#   lattice-ast-to-css    — depends on lattice-parser, lattice-lexer,
+#                           grammar-tools, parser, lexer, directed-graph,
+#                           state-machine
+#   lattice-transpiler    — depends on lattice-ast-to-css, lattice-parser,
+#                           lattice-lexer, grammar-tools, parser, lexer,
+#                           directed-graph, state-machine
+#   atbash-cipher         — no runtime local deps
+#   caesar-cipher         — no runtime local deps
+#   cryptography-visualizer (app)
+
+name: Deploy Cryptography Visualizer
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "code/programs/typescript/cryptography-visualizer/**"
+      - "code/packages/typescript/atbash-cipher/**"
+      - "code/packages/typescript/caesar-cipher/**"
+      - "code/packages/typescript/lattice-transpiler/**"
+      - "code/packages/typescript/lattice-ast-to-css/**"
+      - "code/packages/typescript/lattice-parser/**"
+      - "code/packages/typescript/lattice-lexer/**"
+      - "code/packages/typescript/parser/**"
+      - "code/packages/typescript/lexer/**"
+      - "code/packages/typescript/grammar-tools/**"
+      - "code/packages/typescript/cli-builder/**"
+      - "code/packages/typescript/state-machine/**"
+      - "code/packages/typescript/directed-graph/**"
+      - ".github/workflows/deploy-crypto.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: gh-pages-deployment
+  cancel-in-progress: false
+  queue: max
+
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: "20.20.2"
+
+      - name: Install dependencies (packages, leaf → root)
+        run: |
+          cd code/packages/typescript/directed-graph && npm install
+          cd ../state-machine && npm install
+          cd ../cli-builder && npm install
+          cd ../grammar-tools && npm install
+          cd ../lexer && npm install
+          cd ../parser && npm install
+          cd ../lattice-lexer && npm install
+          cd ../lattice-parser && npm install
+          cd ../lattice-ast-to-css && npm install
+          cd ../lattice-transpiler && npm install
+          cd ../atbash-cipher && npm install
+          cd ../caesar-cipher && npm install
+
+      - name: Install dependencies (app)
+        run: |
+          cd code/programs/typescript/cryptography-visualizer
+          npm install
+
+      - name: Build
+        run: |
+          cd code/programs/typescript/cryptography-visualizer
+          npm run build
+
+      - name: Deploy to GitHub Pages (crypto/ subdirectory)
+        uses: peaceiris/actions-gh-pages@84c30a85c19949d7eee79c4ff27748b70285e453 # v4.1.0
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          publish_dir: code/programs/typescript/cryptography-visualizer/dist
+          destination_dir: crypto
+          keep_files: true
