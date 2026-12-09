@@ -1,0 +1,15 @@
+[package]
+name = "mermaid-diagram-ir-json"
+version = "0.1.0"
+edition = "2021"
+description = "Versioned, bounded, deterministic JSON bridge from the Mermaid parser's graph IR to the TypeScript Diagram IR (MD04)"
+
+[dependencies]
+coding_adventures_sha256 = { path = "../sha256" }
+diagram-ir = { path = "../diagram-ir" }
+mermaid-parser = { path = "../mermaid-parser" }
+
+[dev-dependencies]
+# Tests only: parse the emitted JSON to assert it is well formed and
+# semantically identical between compact and pretty forms.
+serde_json = "1"
