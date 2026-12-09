@@ -2,6 +2,13 @@
   "$schema": "https://raw.githubusercontent.com/adhithyan15/coding-adventures/main/code/specs/schemas/required_capabilities.schema.json",
   "version": 1,
   "package": "dart/dynval-runtime",
-  "capabilities": [],
+  "capabilities": [
+    {
+      "category": "stdout",
+      "action": "write",
+      "target": "*",
+      "justification": "The `(print x)` builtin writes its argument plus a newline to stdout via stdout.writeln, matching the reference; nothing else touches the host.",
+    }
+  ],
   "justification": "Language runtime: tagged values, heap, interning, and builtins. The `print` builtin writes to stdout, matching the reference exactly; no filesystem, network, or process access."
 }
