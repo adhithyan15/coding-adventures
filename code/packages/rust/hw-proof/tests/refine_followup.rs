@@ -114,3 +114,90 @@ fn the_toy_refine_row_does_not_fold() {
         Collapsed::Reason(CollapseReason::ConstantFold)
     ));
 }
+
+// ------------------------------------------------------------ the control kind (2) --
+
+/// `!(state[0] & state[1])`.
+struct NotBoth;
+impl Pred for NotBoth {
+    fn eval<D: BvDomain>(&self, d: &mut D, io: &SpecIo<D::V>) -> D::V {
+        let a = d.bit(&io.state, 0);
+        let b = d.bit(&io.state, 1);
+        let both = d.and(&a, &b);
+        d.not(&both)
+    }
+}
+
+/// Two fields `x0`, `x1`; `Init_A = !(x0 & x1)`.
+struct Pair;
+impl Machine for Pair {
+    fn fields(&self) -> Vec<FieldDef> {
+        vec![FieldDef::new("x0", 1), FieldDef::new("x1", 1)]
+    }
+    fn step<D: BvDomain>(&self, _d: &mut D, a: &[D::V], e: &[D::V]) -> Result<Vec<D::V>, String> {
+        Ok(vec![e[0].clone(), a[0].clone()])
+    }
+    fn init<D: BvDomain>(&self, d: &mut D, a: &[D::V]) -> Result<D::V, String> {
+        let both = d.and(&a[0], &a[1]);
+        Ok(d.not(&both))
+    }
+    fn ext<D: BvDomain>(
+        &self,
+        _d: &mut D,
+        _k: usize,
+        ins: &[SpecIo<D::V>],
+    ) -> Result<Vec<D::V>, String> {
+        Ok(vec![ins[0].inputs[2].clone()])
+    }
+    fn done<D: BvDomain>(
+        &self,
+        d: &mut D,
+        _k: usize,
+        _a: &[D::V],
+        _ins: &[SpecIo<D::V>],
+    ) -> Result<D::V, String> {
+        Ok(d.constant(1, 1))
+    }
+    fn obs<D: BvDomain>(
+        &self,
+        _d: &mut D,
+        _k: usize,
+        _a: &[D::V],
+        _ins: &[SpecIo<D::V>],
+    ) -> Result<Vec<D::V>, String> {
+        Ok(Vec::new())
+    }
+}
+
+/// Two flops that both reset to 0: after the reset clock `!(x0 & x1)` holds even if ONE flop
+/// resets to the wrong value, so no single flop edit moves the second form. Only the edit of
+/// the whole reset network does, and the row says so.
+#[test]
+fn a_second_form_whose_first_kill_is_the_reset_network_says_so() {
+    use hw_proof::receipt::ControlKind;
+    let mut b = NetlistBuilder::new("pair");
+    let clk = b.input_bit("clk");
+    let rst = b.input_bit("rst");
+    let inp = b.input_bit("in");
+    let q0 = b.wire("q0");
+    let q1 = b.wire("q1");
+    b.dff_r_into(inp, clk, rst, q0);
+    b.dff_r_into(q0, clk, rst, q1);
+    b.output_sig("o", q1);
+    let net = flat(b.finish().unwrap());
+    let (m, rstp, t) = (Pair, RstInput, NotBoth);
+    let r = Refinement::new(&m, "pair", 1)
+        .abs(AbsMap::new().field("x0", &[0]).field("x1", &[1]))
+        .boundary("t", &True)
+        .inv(&t)
+        .rst(&rstp)
+        .ignore_output("o");
+    let rep = prove(
+        &Claim::reset_second_form_of("gate/p/reset2", &r),
+        &net,
+        &Limits::default(),
+    )
+    .expect("the second form holds");
+    assert_eq!(rep.rows[0].control, ControlKind::SatResetNetwork);
+    assert!(rep.uncommitted.control.contains("ResetNetwork"));
+}
