@@ -112,13 +112,22 @@ const renderProducts = defineStage({
     if (typeof config?.cssPath !== "string" || config.cssPath.length === 0) {
       throw new Error("site-products-render: config.cssPath must be a non-empty string");
     }
+    // The reader is scoped to exactly the files the config names: the CSS
+    // fallback and the Lattice sources. Anything else is refused, so the
+    // style loader cannot be talked into reading another file.
+    const latticePaths = config.latticePaths ?? [];
+    const readable = new Set([config.cssPath, ...latticePaths].map(path => resolve(path)));
     const css = await loadSiteCss({
       cssPath: config.cssPath,
-      latticePaths: config.latticePaths ?? [],
-      readText: path => readFile(resolve(path), "utf8"),
+      latticePaths,
+      readText: path => {
+        const full = resolve(path);
+        if (!readable.has(full)) return Promise.reject(new Error(`site-products-render: ${path} is not a configured style source`));
+        return readFile(full, "utf8");
+      },
       compiler: createTranspilerLatticeCompiler(),
     });
-    if (css.includes("</style")) throw new Error("site-products-render: CSS must not contain a closing style tag");
+    if (/<\/style/i.test(css)) throw new Error("site-products-render: CSS must not contain a closing style tag");
 
     // The catalog needs every product, so drain the stream first, then sort
     // by slug: output order never depends on file-system or stage timing.

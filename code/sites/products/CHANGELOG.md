@@ -9,7 +9,9 @@ All notable changes to the products site are recorded here.
   dark-scheme override that opened `products.css`; `site-styles.ts` compiles it
   with `forme-style-lattice` and puts it in front of `products.css`. The emitted
   rules are the same; `styles.test.ts` compares them to the original, selectors
-  and order included. A Lattice error fails the build with file, line and column.
+  and order included. A Lattice error fails the build with file, line and column. The style reader only
+  opens the configured CSS and Lattice files, and the closing-style-tag guard is
+  case-insensitive.
 - Supply a deterministic activity fixture to package build tests. The Blog
   build waits for the Products output it checks.
 
