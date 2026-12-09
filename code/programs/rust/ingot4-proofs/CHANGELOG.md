@@ -7,19 +7,35 @@ Slice 3 client (#20806, VER18 5.6, 12.4): the whole-CPU step refinement.
 - `src/cpu_spec.rs`: the layout of the flat top netlist found **by symbol name** (`TopLayout`), the
   `abs` wiring table with the kit-to-oracle stack rotation, the `Boundary` (`phase = 0`) and
   `Inv` (stack pointer not 3) predicates, `Ingot4Machine` (the `ingot4-isa` step as an `hw_proof::Machine`:
-  `ext = [b1, b2, test]`, `done_1 = halted OR one-byte`, observation `rom_addr` PC then PC + 1, `cy`, `halted`),
-  and test-only variants (`LengthRule`, `InitRule`, `with_defect`).
-- `src/cpu.rs`: per width 8 and 12, `gate/ingot4/cpu-w{w}/inv/stack-ptr/{base,step}`, `/reset` (second form) and
-  `/refine` (K = 2), emitted together, under `cpu::limits()`.
+  `ext = [b1, b2, test]`, `done_1 = halted OR one-byte`, observation `rom_addr` PC then PC + 1, `cy`, `halted`,
+  `phase` 0 then 1), and test-only variants (`LengthRule`, `InitRule`, `with_defect`). `Init_A` is derived from the
+  ISA model's `State::reset`.
+- `src/cpu_dbg.rs`: the debug pin. `dbg_cut` (the CPU netlist with every flop turned into an input bit of a new
+  port `q`, only `dbg` kept), `DbgSpec` (`dbg = halted ? R[rom_data[3:0]] : ACC`) and the `comb-equiv` claim.
+- `src/cpu.rs`: per width 8 and 12, `gate/ingot4/cpu-w{w}/inv/stack-ptr/{base,step}`, `/reset` (second form),
+  `/refine` (K = 2), `/reset-all` (first form: every flop cleared, `IR` included) and `/dbg/miter`, emitted together,
+  under `cpu::limits()` (4 observed ports).
 - `src/cli.rs`: `gen-cpu` and `check-cpu` (default `receipts/cpu.txt`); `gen` and `check` are unchanged and
-  `receipts/blocks.txt` is byte for byte the same.
-- `receipts/cpu.txt`: 8 rows, all `checked`. Refine: 5,170 AND nodes (W = 8) and 5,834 (W = 12), UNSAT with
-  DRAT accepted, 4,398 and 3,992 conflicts, 0.72 s and 0.87 s, 13 MB. No case split.
+  `receipts/blocks.txt` is byte for byte the same. The printed rung of a row that cites others is now the one of
+  `rungs` over the whole receipt (it printed `tested` for the refine rows, from `rung_of`).
+- `receipts/cpu.txt`: 12 rows, all `checked`. Refine: 5,173 AND nodes (W = 8) and 5,837 (W = 12), UNSAT with
+  DRAT accepted, 4,198 and 4,218 conflicts, about 1 s each, 13 MB. No case split. `gen-cpu` takes about 3.4 s on
+  this machine (2.3 s was measured before `reset-all` and `dbg`, on a machine of unknown relative speed; `reset-all` is
+  about 0.4 s a width).
+- Review follow-ups: the claim that the second-form reset zeroes `IR` was false (flipping an `IR` flop's reset
+  value leaves the second form, the invariant and the refinement UNSAT); the text now says `IR` is a
+  don't-care in substance, justified by the refine row, and the first-form `reset-all` claim covers `rst` clearing
+  every flop. `dbg` was outside the claim and the scope was unstated: `phase` is now observed, `dbg` has its own
+  claim, and VER18 12.4.2 states the scope. `Inv` is shown decorative (constant-true `Inv` also holds) and why
+  that is harmless. `Cpus::at` removed.
 - Tests: `tests/cpu_layout.rs` (layout, lock-step against `TopCpu` and `step_scalar`, length rule),
   `tests/cpu.rs` (rows, closure, wrong rotations, wrong length rules, all 29 ISA defects, gate-edit sample),
-  `tests/cpu_hostile.rs` (tampered refine rows, wrong `mach=`/`init=`/`abs=`, missing invariant, CLI),
-  `tests/cpu_sweep.rs` (every gate edit of the cone of `Bad` at W = 8: 2,594 edits, 2,536 caught, 58 equivalent
-  and shown identical on random boundary states; W = 12 every sixth edit).
+  `tests/cpu_hostile.rs` (tampered refine rows, wrong `mach=`/`init=`/`abs=`, missing invariant, CLI, a failing
+  specification), `tests/cpu_reset_dbg.rs` (every flop's reset value, stale `IR`, `phase` pin tied, the `dbg` cut
+  and claim and its mutants, constant-true `Inv`, `Init_A` against the scalar reset state, the printed rung) and
+  `tests/cpu_sweep.rs` (every gate edit of the cone of `Bad` at W = 8: 2,594 edits, 2,536 caught, 58 equivalent; W = 12
+  every sixth edit). The equivalents are checked independently of the claim's `Boundary` and `Inv`, from every
+  program-reachable state shape, comparing all outputs and all flops (`dbg`, `phase`, `IR` included).
 - BUILD and BUILD_windows run `check-cpu` and `cpu_layout` in debug; `required_capabilities.json` text names `receipts/cpu.txt`.
 - Dependencies: `ingot4-isa`; dev: `cpu-lockstep`.
 - No `effect_certificate.json` is committed: this crate has none today, and `--verify-cert` wants a generated
