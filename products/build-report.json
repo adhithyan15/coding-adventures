@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "pipeline": "coding-adventures-products",
   "reproducible": true,
-  "contentId": "sha256:5ebbd51d012678e817b7e126ef79d332af1d6fb3a655468b68952e932055af0e",
+  "contentId": "sha256:03bdd79e3c8f9e92874645b2c711fbeb08529ccf5438ac927cbc8f1edb518263",
   "stages": [
     {
       "id": "source",
@@ -41,18 +41,18 @@
     },
     {
       "path": "factory/index.html",
-      "bytes": 58206,
-      "sha256": "c9cf6c6c0474b9505a93423d5aa442fbcea285c0fca28f9b95f9dceaffbf0c2b"
+      "bytes": 59888,
+      "sha256": "3b6504625ec3e96513c62e02e0966e3e6979adc30a6012f8f42d8910d7603344"
     },
     {
       "path": "factory/lessons/index.html",
-      "bytes": 60693,
-      "sha256": "ed53c07a405cae9b8086dedffa9b63c4fdb4caf8ef43632b8ebce2d57fbd6bea"
+      "bytes": 60587,
+      "sha256": "858cf19a12d0f34bd4124f9a5e101a4737efe8f5d4c1e76f8ff7380899f7a91e"
     },
     {
       "path": "factory/now-building/index.html",
-      "bytes": 42583,
-      "sha256": "bb7eb3833f7e636c44beb283fef19d4ef04a7595e532f7fcc71cceefe6724148"
+      "bytes": 46647,
+      "sha256": "6c6756750b1a61b4dc0bf0669a2c333bdca94e37526d4e60c587c9c1d970f6d8"
     },
     {
       "path": "factory/playbook/index.html",
@@ -65,14 +65,24 @@
       "sha256": "ef6dae70543fa3beddba3a05199c764506d667f82237607b75c29e948ded644b"
     },
     {
+      "path": "products/algol-60/index.html",
+      "bytes": 23245,
+      "sha256": "a12a3d83d0ddb964304d28670461141f5385f4254620fd8c8b0e3c3634370d59"
+    },
+    {
       "path": "products/board-vm/index.html",
       "bytes": 20412,
       "sha256": "42cca592a313ac3c8d56c69dd1e6a4ce2686163c274fc2c7418a266179854560"
     },
     {
+      "path": "products/brainfuck/index.html",
+      "bytes": 25526,
+      "sha256": "a99e11580dcde430e8b3cbfd87bc9b904ef9bac98515bc6542ab79bf9f683648"
+    },
+    {
       "path": "products/build-tool/index.html",
-      "bytes": 14419,
-      "sha256": "fa78eda6e5c522e4cd15a8f38356d8a944eb6ba2e0017a5e37d81d9a826e08d7"
+      "bytes": 16489,
+      "sha256": "d3887028cf3dea976e7cbbc7d42f346097eae79c86c27e99e7c0ace776ffe40a"
     },
     {
       "path": "products/capability-security/index.html",
@@ -126,8 +136,13 @@
     },
     {
       "path": "products/cli-builder/index.html",
-      "bytes": 16386,
-      "sha256": "26546d406c77c5dd6c55b139e7ef06564cd38599ffae1fde6459649a7d5741da"
+      "bytes": 16776,
+      "sha256": "355cfee2bf66e2dc24deea79f639f0513b408e5d82acbf0c9e6be77f060dd3d1"
+    },
+    {
+      "path": "products/dartmouth-basic/index.html",
+      "bytes": 26192,
+      "sha256": "d41373caf1252ec3131bde8d42ad51e42f125ac7b1d0b036670cc370d6f05114"
     },
     {
       "path": "products/database/index.html",
@@ -136,8 +151,8 @@
     },
     {
       "path": "products/engram/index.html",
-      "bytes": 15451,
-      "sha256": "4cf58a22ae12a7339f9532847eb704c2e8f2d1a96bb82a2c1c946f4a5de92cf6"
+      "bytes": 15841,
+      "sha256": "ddf47e626e16d4c4e7ea0d32add714cff77c572c3d0ba5689e3b06c9172e41e1"
     },
     {
       "path": "products/forme/docs/aot-cli-deploy/index.html",
@@ -152,7 +167,7 @@
     {
       "path": "products/forme/docs/built-with-forme/index.html",
       "bytes": 37389,
-      "sha256": "793f49cb56d5a440493c7f1be22905796e8a32f751e6b0e9e14fcb3f5c8caacc"
+      "sha256": "812f85e4d3e45cd628ab03f1a9db89373952de157ac0e6ea4955631db45bc93d"
     },
     {
       "path": "products/forme/docs/gates/index.html",
@@ -181,18 +196,18 @@
     },
     {
       "path": "products/forme/index.html",
-      "bytes": 20552,
-      "sha256": "1fe79ddf419a12ddcfe5e1f00f0571e6dd41ad10fc33df6f341d3ef5966f1d98"
+      "bytes": 20630,
+      "sha256": "e71e50d0556abbb61231e0c0d2295f57b2f27fbfcdbf8ae63fbec766bbffe5ee"
     },
     {
       "path": "products/grammar-engine/index.html",
-      "bytes": 18750,
-      "sha256": "566bec3a2b8b112e71cab0992d4d858a29a4540bf0cbddb7f9e4d9da2f15dc1b"
+      "bytes": 20954,
+      "sha256": "c0164990181c550150d5b94de0eb8b545fe28705600912ed5b34a5746cd86bbb"
     },
     {
       "path": "products/index.html",
-      "bytes": 20206,
-      "sha256": "032c982d71ef5c86faf2d13b5631c4fc7a3cb5e125e3695eb7f2eeb3e8dda661"
+      "bytes": 26450,
+      "sha256": "af25093dda0dcf58610f05c54261ebbde8bd94f14ca716a824a5601aed789b45"
     },
     {
       "path": "products/kiln/index.html",
@@ -211,8 +226,13 @@
     },
     {
       "path": "products/lang-platform/index.html",
-      "bytes": 19431,
-      "sha256": "e8b93ddd029fc14085a1139d795b2ceb04c91aa9a4de40a95f107d4ed220062e"
+      "bytes": 22214,
+      "sha256": "97b7294c9225a1780c676f587079dd2ce37f418b34eec440bec823d948114f2f"
+    },
+    {
+      "path": "products/lang-vm/index.html",
+      "bytes": 27713,
+      "sha256": "36308da5d576914cd6fd90e703460fa5978f7b59d1d59ab0538f588ef752fac1"
     },
     {
       "path": "products/lattice/index.html",
@@ -220,29 +240,39 @@
       "sha256": "5a49d059f11df198eca0032a85f3dee40afe54871f3a08fd358dac082c0cf86b"
     },
     {
+      "path": "products/mccarthy-lisp/index.html",
+      "bytes": 26085,
+      "sha256": "a43972f58cf1370629582616b64fa8520c0905ce7bf9ab5e794224e3807a8a44"
+    },
+    {
       "path": "products/mosaic/index.html",
       "bytes": 17196,
       "sha256": "522e5839ecb63a2aa808b51dbabe9ffafdff17dda6056796172857270f32f01b"
     },
     {
+      "path": "products/neural/index.html",
+      "bytes": 25071,
+      "sha256": "98f1e298cc0dced11ece1484ad4428d6f8a8d2103a488ee2b81f7bb477e3226a"
+    },
+    {
       "path": "products/nib/index.html",
-      "bytes": 20131,
-      "sha256": "dfe0105104727212212bd295b776ae065e425222865614f475307b50ea9b09f2"
+      "bytes": 20405,
+      "sha256": "17351863aa1a3acfdee746441d22f57aab17e9967db673bbe13a6615f578486e"
     },
     {
       "path": "products/nibble-4/index.html",
-      "bytes": 22675,
-      "sha256": "5a2cb8bd65dabcd74e7b7b3b4e2d318d56425655b7a2139f06689f5cba6bc6a6"
+      "bytes": 24066,
+      "sha256": "d42475122dabc75fb6373e92739443a87f0850658e1660fdaf609c02a1f3d8f1"
     },
     {
       "path": "products/package-index/a/index.html",
-      "bytes": 16956,
-      "sha256": "80981f85a83e7ad511171de87b0542c4740968f430af93ef8215961ebc1f2056"
+      "bytes": 17003,
+      "sha256": "91d8b4d5bd4a0f51e0cdc2625e62264982043f2ac34d86526f456fea0213ea6d"
     },
     {
       "path": "products/package-index/b/index.html",
-      "bytes": 15853,
-      "sha256": "4cf470c02c726616d3622c4398935854b992d4220624eff125bd235e0432356d"
+      "bytes": 15940,
+      "sha256": "f9b7104f03d7a8d19fac5f0f44e86ddbb7d52b7dd259a884ff5a7af05cefdc5c"
     },
     {
       "path": "products/package-index/c/index.html",
@@ -251,8 +281,8 @@
     },
     {
       "path": "products/package-index/d/index.html",
-      "bytes": 14796,
-      "sha256": "66bb9f530af0dd700ce2acff0de4039a54bdefe6daa978aa395c508cbe9af296"
+      "bytes": 14903,
+      "sha256": "6f2c69c8b9c9fe6ddbb28966b6709a71dd6b78135ad43d2adbb861878fe004fc"
     },
     {
       "path": "products/package-index/e/index.html",
@@ -266,23 +296,23 @@
     },
     {
       "path": "products/package-index/g/index.html",
-      "bytes": 9596,
-      "sha256": "f0009b131f47d1014ccec7eda4c880640c2a285a568a4ea5f807b1e70206f857"
+      "bytes": 9649,
+      "sha256": "97a75fab0b52e764a0e37e65ca3462e964789d434b5a7639b30f92c94ae3f122"
     },
     {
       "path": "products/package-index/h/index.html",
-      "bytes": 12999,
-      "sha256": "a28cf2fe20737403f70cf5dd5760a8ef82a635923de7fdaa9388dedac935a471"
+      "bytes": 13011,
+      "sha256": "a58052f40a25bf7fd7142b1382f7d3a57aafb0c95354a97d111c4e0e2294c0a4"
     },
     {
       "path": "products/package-index/i/index.html",
-      "bytes": 21401,
-      "sha256": "86ef87975d91663b0229ed9ce407609d52c5e8090d2ca035bd5323bef50fc1f7"
+      "bytes": 21514,
+      "sha256": "cefebae0287f71d44169efb712f37645ea101e3100d8245bdf74127150ef2842"
     },
     {
       "path": "products/package-index/j/index.html",
-      "bytes": 9791,
-      "sha256": "2c0ab4dc1e3c362114b968a426589b9618bc84aa81b7758f13401d2d66a8eddf"
+      "bytes": 9817,
+      "sha256": "0072f8c6fcdb66eb16ecf33c513fd77bda09eba503f2369aa08999d3c13e82f5"
     },
     {
       "path": "products/package-index/k/index.html",
@@ -291,18 +321,18 @@
     },
     {
       "path": "products/package-index/l/index.html",
-      "bytes": 13188,
-      "sha256": "86250c9059c0203720ea69028b315496b95531d839b079946b27b830fbe4f4da"
+      "bytes": 13283,
+      "sha256": "b5f999621376424722b1912e897ec93b42815b00c7125f47e49199af96273f2d"
     },
     {
       "path": "products/package-index/m/index.html",
-      "bytes": 26887,
-      "sha256": "f267dec634517db5ace997d5a14711f9d1d24eef232da55fbe7105587dfa7d58"
+      "bytes": 26986,
+      "sha256": "701ae0ea18094c0902264afb4769e85b9956d8ef22ed439971bf3095815b8fdd"
     },
     {
       "path": "products/package-index/n/index.html",
-      "bytes": 11117,
-      "sha256": "f01f391e4305797b9923d9b6cf79cf176b62e040b1285136eeec857d6c438396"
+      "bytes": 11174,
+      "sha256": "a49f6f565e393fd2358ce339cede5f9c4f282e24f1e4e54cd13c0e06b3dc39df"
     },
     {
       "path": "products/package-index/o/index.html",
@@ -311,8 +341,8 @@
     },
     {
       "path": "products/package-index/p/index.html",
-      "bytes": 17101,
-      "sha256": "147cc208522d188190ae1991e6b6e44faaae6e8602a9d5cca6c5648d2996daea"
+      "bytes": 17284,
+      "sha256": "04c018a12d9085333086fbf1e5cf38b44d407d38ff56b9a67ca040dc0edc32f6"
     },
     {
       "path": "products/package-index/q/index.html",
@@ -321,18 +351,18 @@
     },
     {
       "path": "products/package-index/r/index.html",
-      "bytes": 14330,
-      "sha256": "dc6498f89050fda05cfbd4bed273241f723aae300174bb2a291def869dabb7fe"
+      "bytes": 14345,
+      "sha256": "6193b7146fdc585388807945b496d13f55f38dfaa09ec2c8c2814c06f628799a"
     },
     {
       "path": "products/package-index/s/index.html",
-      "bytes": 50866,
-      "sha256": "dc050ce4b5e201c576ec28338f0e89acb86e90b8b731f8dacafba01a8000832d"
+      "bytes": 50971,
+      "sha256": "48faf2d8348108459a6a2c328003cb2507ed5ef595b714ee805b0c9a838e3f1f"
     },
     {
       "path": "products/package-index/t/index.html",
-      "bytes": 23236,
-      "sha256": "fed28eb11e3501fd71f8b6547acad8d39cb422de94c454eb814f831fc82cdc0c"
+      "bytes": 23251,
+      "sha256": "6f85980ae3cf1fa043beb42d358c373f96441f40979077f2cffcb4be359add91"
     },
     {
       "path": "products/package-index/u/index.html",
@@ -341,13 +371,13 @@
     },
     {
       "path": "products/package-index/v/index.html",
-      "bytes": 15646,
-      "sha256": "725a76327704a3f135b35bcb6656114ff67b5d4bbf15ba4460e5e74e9e005bda"
+      "bytes": 15667,
+      "sha256": "a2f1a7a81a77f11984773cddf65a5b3f4deed22125de53a3bff52bf682b0b180"
     },
     {
       "path": "products/package-index/w/index.html",
-      "bytes": 11127,
-      "sha256": "a00a68ac7cdbcf9e703796ab86b8354c9a091c907d98a96f4c07e71311ae8ac5"
+      "bytes": 11288,
+      "sha256": "a1c1cc260cebf8f48d8bfa34c374dfc7faa2239b1327ead0f3ebe70b41247d85"
     },
     {
       "path": "products/package-index/x/index.html",
@@ -511,8 +541,8 @@
     },
     {
       "path": "products/packages/algol-iir-compiler/index.html",
-      "bytes": 12221,
-      "sha256": "57c136b31b161db69de4d99257e08c5458fe1f8db9dd4587e7800ed2421eda63"
+      "bytes": 12272,
+      "sha256": "2c6dbb06d154a488eebcf991c32b11eaaaa165a6ea31902bede5dbda72106df7"
     },
     {
       "path": "products/packages/algol-ir-compiler/index.html",
@@ -521,13 +551,13 @@
     },
     {
       "path": "products/packages/algol-lexer/index.html",
-      "bytes": 18614,
-      "sha256": "50bdffa3c4570a3d41d7db5403141c33921d9ba9a7349a178a6dba09aebc0ddc"
+      "bytes": 18665,
+      "sha256": "f5b8cdb994e278b3268efd91d721408e113f9df26d5907e9a7f5acd5b76a3bca"
     },
     {
       "path": "products/packages/algol-parser/index.html",
-      "bytes": 22320,
-      "sha256": "9712db2681162adfef78515cbcac452653e8ea426fdc051b37630c63d0ecdc07"
+      "bytes": 22371,
+      "sha256": "8e03b29419fb9851ef3d0e1855a0c2c29736aa9415324d68a73ed4c655c053ff"
     },
     {
       "path": "products/packages/algol-type-checker/index.html",
@@ -556,8 +586,8 @@
     },
     {
       "path": "products/packages/aot-core/index.html",
-      "bytes": 13507,
-      "sha256": "141a3bf436a1b6e3f0e8442959aa6907ad289da009c7190df2c0f2afada927fb"
+      "bytes": 13556,
+      "sha256": "adc03c4198ae1a9cd3e1f2f06c2032cfb60fd6334d305053d26fd8ab750c5e16"
     },
     {
       "path": "products/packages/aot-debug/index.html",
@@ -1146,23 +1176,23 @@
     },
     {
       "path": "products/packages/brainfuck-clr-compiler/index.html",
-      "bytes": 13713,
-      "sha256": "467ce61287d43ba497c2c8ef318937d780e0183bd6e23c43edd7d853480ca352"
+      "bytes": 13766,
+      "sha256": "22cf9255789184bdc400a79d3dcb340119bc54774e9fed099103d32a043dfcf7"
     },
     {
       "path": "products/packages/brainfuck-iir-compiler/index.html",
-      "bytes": 14099,
-      "sha256": "b9b7a9d5a1e46db51b6757bdd8913f89e5266716fa23a1f910bda55ae9b183d0"
+      "bytes": 14219,
+      "sha256": "2319f9fb7154516fd2393b49905949adb859454bf3f2ddf4d821a587048fbba4"
     },
     {
       "path": "products/packages/brainfuck-ir-compiler/index.html",
-      "bytes": 23063,
-      "sha256": "4396b182b18965e51de84c2504ac6a201fa4712df7d6100bd2082b26c74c07dd"
+      "bytes": 23116,
+      "sha256": "344e3b7f358aa7454bfdfa65a2666917b596d8c26bce2dd5ef523383b9e2a6b1"
     },
     {
       "path": "products/packages/brainfuck-jvm-compiler/index.html",
-      "bytes": 17350,
-      "sha256": "efe4f0e7b0a8322a7739108e266e4e149902b9773237a5ad4e93694458151808"
+      "bytes": 17403,
+      "sha256": "b38baa6794704f72601f4d235db3eabe810b46179c569c0c582e83184d19a71f"
     },
     {
       "path": "products/packages/brainfuck-riscv-compiler/index.html",
@@ -1171,13 +1201,13 @@
     },
     {
       "path": "products/packages/brainfuck-wasm-compiler/index.html",
-      "bytes": 26720,
-      "sha256": "c32a67d880fe06507efedda8ab3b3e356f55163335a5859bcc55822c3f981284"
+      "bytes": 26773,
+      "sha256": "7bf682e39f8eae525a233c903fd17ce6050ab22d40e6022d65147c0d60ea3780"
     },
     {
       "path": "products/packages/brainfuck/index.html",
-      "bytes": 21123,
-      "sha256": "891edb25149b62f98d0784f6dc42bd43e4ee3d12b79396e8c1b167ecbdd9266b"
+      "bytes": 21176,
+      "sha256": "627bed186f32e2a8a02a6ec6c2171dc8be3030260cebdcd6e997495008a0cd54"
     },
     {
       "path": "products/packages/branch-predictor/index.html",
@@ -2161,18 +2191,18 @@
     },
     {
       "path": "products/packages/dartmouth-basic-ge225-compiler/index.html",
-      "bytes": 13997,
-      "sha256": "f94247a64a11c338abd0056ce0ae211e5887e0aa477899d03182b13781ed5707"
+      "bytes": 14062,
+      "sha256": "bd0d33d8f1f34076386eb4fc1add33f98282e32c887505ed58bdad495f5165de"
     },
     {
       "path": "products/packages/dartmouth-basic-iir-compiler/index.html",
-      "bytes": 13785,
-      "sha256": "b47c5e0da72fbfc3a1d5df0ec7f543583dc95972d5eda410dc22615046f67a26"
+      "bytes": 13850,
+      "sha256": "8e7bbe588d278df30abbe10624cb9e0eaf2a452d8a2f5f898862105e27d6f79c"
     },
     {
       "path": "products/packages/dartmouth-basic-ir-compiler/index.html",
-      "bytes": 19025,
-      "sha256": "90b5d7bb343ff67b64f0ac5b9a76104b7c51daed062b6a93f9f6ffec1171ab3a"
+      "bytes": 19090,
+      "sha256": "2444ef3b1d7dbf30144d78178b9d7c0cc94675c25ffd946277e6003ac240a0cb"
     },
     {
       "path": "products/packages/dartmouth-basic-jvm-compiler/index.html",
@@ -2181,13 +2211,13 @@
     },
     {
       "path": "products/packages/dartmouth-basic-lexer/index.html",
-      "bytes": 19150,
-      "sha256": "9e514fe11d6547c3c86b5956ee47eb7aa00f75efa72b512a3f2911e5922b8d49"
+      "bytes": 19215,
+      "sha256": "a9eb2ba1f7a80d20e4602d69a22656a1203db6590430569fc7047b2984f1f8da"
     },
     {
       "path": "products/packages/dartmouth-basic-parser/index.html",
-      "bytes": 22037,
-      "sha256": "b9a3f736236a9758f70bda8fec351574523c421ae587fafbb33b7af3b944c270"
+      "bytes": 22102,
+      "sha256": "a369a336aa6656a978f53c01b4ec890463f48e2c5ac21f447df5e06196480d79"
     },
     {
       "path": "products/packages/dartmouth-basic-riscv-compiler/index.html",
@@ -2381,8 +2411,8 @@
     },
     {
       "path": "products/packages/diagram-to-paint/index.html",
-      "bytes": 12957,
-      "sha256": "4c309da5055191192c5103d8af3d16c32d0ff22d65080728cbd131057acd18f5"
+      "bytes": 13008,
+      "sha256": "b2094f8822fabe5ce181c5b3b8274777f51c62f30ca6bddbc2144095d37faa2d"
     },
     {
       "path": "products/packages/directed-graph-native/index.html",
@@ -3556,8 +3586,8 @@
     },
     {
       "path": "products/packages/ge225-backend/index.html",
-      "bytes": 11797,
-      "sha256": "579a47c1d1d6783a5244365642c43cf0517d0af6dff319fcc20b6d765d5c59df"
+      "bytes": 11941,
+      "sha256": "8124b4b02e1ab104fe9a024c3a0c8f107fd9892abf7dcb4585348000e3a817be"
     },
     {
       "path": "products/packages/ge225-encoder/index.html",
@@ -3571,8 +3601,8 @@
     },
     {
       "path": "products/packages/ge225-simulator/index.html",
-      "bytes": 11698,
-      "sha256": "3c3973afb4fb72ace65bb44778fc4b530595e9b6a5a3146112a7c8af564def99"
+      "bytes": 11763,
+      "sha256": "1346f1417960052350f2482c26ad4c0f074e93f05ecffb84314b69178b0f15e8"
     },
     {
       "path": "products/packages/generic-job-protocol/index.html",
@@ -3836,8 +3866,8 @@
     },
     {
       "path": "products/packages/html-to-paint/index.html",
-      "bytes": 13346,
-      "sha256": "53f77c4ba43422fda95c96e51a7bf5dd114917f552b7c65de1e0031fb0db077c"
+      "bytes": 13397,
+      "sha256": "65096dec2a1dedb6b073ee9f17e0d47b08370b7c40fb27b9525f431b57bd7b95"
     },
     {
       "path": "products/packages/html-tree-builder/index.html",
@@ -4001,13 +4031,13 @@
     },
     {
       "path": "products/packages/ibm704-backend/index.html",
-      "bytes": 11317,
-      "sha256": "a055360a9c4070232a7e2a67fb42db4ca492ac866b3bfc4836551057c70cc4cb"
+      "bytes": 11378,
+      "sha256": "b9bb446020d62e68eb3222122de3243c3b42ebc2dae3a510f7f7484c0fe521cf"
     },
     {
       "path": "products/packages/ibm704-encoder/index.html",
-      "bytes": 11291,
-      "sha256": "6c41cf8d41ff3fb8a3c60c0124882d346550f99c979fae67f5f77ebe63e48412"
+      "bytes": 11352,
+      "sha256": "9e3ad7947258dcd8855b79b0aa2add7cdc43261933da9672b1892049d813c362"
     },
     {
       "path": "products/packages/ibm704-gatelevel/index.html",
@@ -4016,8 +4046,8 @@
     },
     {
       "path": "products/packages/ibm704-simulator/index.html",
-      "bytes": 11629,
-      "sha256": "8c2ab76e66ea9917f1c0b27dd55e5e1066409458bb133127c417845e519d1e64"
+      "bytes": 11690,
+      "sha256": "10febdfde356664e759ecdf745c8480e29efbd726efd2618e2ea140551e71895"
     },
     {
       "path": "products/packages/idl-lexer/index.html",
@@ -4111,8 +4141,8 @@
     },
     {
       "path": "products/packages/iir-to-wasm/index.html",
-      "bytes": 12732,
-      "sha256": "d25be8cce0af840b4105f6240eed9d3a4fcff99042b9fc67a572b7befcff6413"
+      "bytes": 12865,
+      "sha256": "70f26ec4fabb1db7983f6b8e784efcc34a5a9ee62760fbbefa837b6172b02e78"
     },
     {
       "path": "products/packages/iir-type-checker/index.html",
@@ -4281,8 +4311,8 @@
     },
     {
       "path": "products/packages/index.html",
-      "bytes": 17087,
-      "sha256": "243260082a62d0936ab097e87fdec1658a6510bbd1eeb45c89d5cdd3bf25a69f"
+      "bytes": 18102,
+      "sha256": "aafe884b6005db96c2c1cb04df9ef46ce1714d03aadbabc3bf3171a090a2d912"
     },
     {
       "path": "products/packages/indexeddb/index.html",
@@ -4451,8 +4481,8 @@
     },
     {
       "path": "products/packages/interpreter-ir/index.html",
-      "bytes": 18704,
-      "sha256": "30d29ae76d40700d2fc9fc11a00487e82aba92c05fc81c9678ed907ceda1e0ac"
+      "bytes": 18753,
+      "sha256": "6ac99a7e4f718e80aada5c71ac048aebf982373bc0a26a656c82d19a4aec022c"
     },
     {
       "path": "products/packages/interrupt-handler/index.html",
@@ -4491,8 +4521,8 @@
     },
     {
       "path": "products/packages/ir-to-ge225-compiler/index.html",
-      "bytes": 13606,
-      "sha256": "53204e8b15f658f46c03fa773458d646759f87c373b8a2367de66ccec9a87649"
+      "bytes": 13671,
+      "sha256": "6d0aa09a46bb054cc0d9801d47c099b5c2c2602362422a722b5887198de7707d"
     },
     {
       "path": "products/packages/ir-to-intel-4004-compiler/index.html",
@@ -4661,8 +4691,8 @@
     },
     {
       "path": "products/packages/javascript-to-semantic-ir/index.html",
-      "bytes": 12170,
-      "sha256": "714e3f7fbd1db3d21d7dc5897b95dd02f20fb660aab458e49c2a75c164263fa1"
+      "bytes": 12227,
+      "sha256": "a2d0830db209adcee4611389afcc70c5ecccfb87a6edee895f01f52900c79861"
     },
     {
       "path": "products/packages/javascript-tokens/index.html",
@@ -4676,8 +4706,8 @@
     },
     {
       "path": "products/packages/jit-core/index.html",
-      "bytes": 16746,
-      "sha256": "11950bbfc3b737ff064ed746734638bd84cc47d84f517c62b8cfb84a905c8d01"
+      "bytes": 16795,
+      "sha256": "8c353f7df07cd90845e24ff2e2a75e62290ec0f2e4bf3ccb9fe0e9ef79cab358"
     },
     {
       "path": "products/packages/jit-loader-macos/index.html",
@@ -4796,8 +4826,8 @@
     },
     {
       "path": "products/packages/lang-aot/index.html",
-      "bytes": 22268,
-      "sha256": "aa527584b957f8f2ec2bfaf7a4d7f3d64f5cca0342246180f2b16e0ea0d2948a"
+      "bytes": 22721,
+      "sha256": "ce027fef3bd7263b9b6e8d9fddec24b9e2e58ef32ca074cca060733e1fe653a5"
     },
     {
       "path": "products/packages/lang-refined-types/index.html",
@@ -4941,8 +4971,8 @@
     },
     {
       "path": "products/packages/layout-to-paint/index.html",
-      "bytes": 14134,
-      "sha256": "4309e8e47431d5d62ea9fdb6601ffb14aec97a134eb4aa15f1a8f95833f73c51"
+      "bytes": 14185,
+      "sha256": "0e7cd554eb9b74b3573400f199103ab4e97191be74e0052a121d264850fce219"
     },
     {
       "path": "products/packages/ldp-format/index.html",
@@ -5361,8 +5391,8 @@
     },
     {
       "path": "products/packages/matrix/index.html",
-      "bytes": 14848,
-      "sha256": "680416bd996b9edf7fa2d8f933cb2562b2d06dcec7ff6a29fedc5f6b5470b820"
+      "bytes": 14904,
+      "sha256": "be349d30f70311a70d26cb95fad439da563ecd919798bdd5ff387a0cc3f4a3c4"
     },
     {
       "path": "products/packages/matter-core/index.html",
@@ -5391,23 +5421,23 @@
     },
     {
       "path": "products/packages/mccarthy-lisp-iir-compiler/index.html",
-      "bytes": 12524,
-      "sha256": "42cc789eb648b1b10906b61ab35134b3f592e098bfef277d5b32f992108d2ce3"
+      "bytes": 12585,
+      "sha256": "b3bc9edd458f5d6cdfe4502b169d73edde64b5949c2275aece8fcab4590e9f68"
     },
     {
       "path": "products/packages/mccarthy-lisp-lexer/index.html",
-      "bytes": 11809,
-      "sha256": "27904c5e0ee79d95eca0bec8da638bf3ab9fbd694fc91eec48461d6074a3b5ce"
+      "bytes": 11870,
+      "sha256": "ab723ee45c58b247ba21dcbca2ca64287007300b30e0035ec2870d0131123520"
     },
     {
       "path": "products/packages/mccarthy-lisp-parser/index.html",
-      "bytes": 12636,
-      "sha256": "ad41e037404843eeffe49936d3f15d1af5056481ab3e5d92100dfbb7a8576409"
+      "bytes": 12697,
+      "sha256": "db0ca4099ff33dfb365fd6fd70f09b4af2ffa4c986687c8bce0c65be637d0188"
     },
     {
       "path": "products/packages/mccarthy-lisp-vm/index.html",
-      "bytes": 12576,
-      "sha256": "af1d12ef8e15ea8c72858e5eb0a59df74b0429acf8aec53a34d3adb294620db4"
+      "bytes": 12637,
+      "sha256": "b7c1cf8a468829575ca644ef9da4b48eb35201910d755b95fddad57d5ced190e"
     },
     {
       "path": "products/packages/md5-c/index.html",
@@ -5616,8 +5646,8 @@
     },
     {
       "path": "products/packages/mosaic-emit-paint/index.html",
-      "bytes": 13036,
-      "sha256": "bd899289e188671b7872b736c47af47fe4aea282825ae632f99786e7c68be151"
+      "bytes": 13087,
+      "sha256": "17b52be1d5fbefabc8872d4f3cf960ca715779743cc1e5ebf9c0e87b619be9ac"
     },
     {
       "path": "products/packages/mosaic-emit-qt/index.html",
@@ -6036,13 +6066,13 @@
     },
     {
       "path": "products/packages/neural-framework/index.html",
-      "bytes": 13599,
-      "sha256": "96f9bb9137832d9568be2a9e4fd8de6fe8fae9fefb003f272174b88de11e8a15"
+      "bytes": 13655,
+      "sha256": "41794074672c2ef7a25766079d322906fb9cf5b09122c0054413f9f9fe628e94"
     },
     {
       "path": "products/packages/neural-graph-vm/index.html",
-      "bytes": 14353,
-      "sha256": "4f17025d8e9aba443c9f04a7c9878f0ef605502b69a5affdef1ba672b94fe992"
+      "bytes": 14409,
+      "sha256": "0a1a23c0e966803577555efd7346b55a0cb97089650087717d2c87ead41b977a"
     },
     {
       "path": "products/packages/neural-learning-capi/index.html",
@@ -6051,8 +6081,8 @@
     },
     {
       "path": "products/packages/neural-network/index.html",
-      "bytes": 11888,
-      "sha256": "75e6b72f5eaaad6ee1ee422288b8b7f23c9f37885b05881fbaddc51e01373d6c"
+      "bytes": 11944,
+      "sha256": "16594cfebab9aeaf9abfd59d4151d904b18fa7514cb6dd5a692049c31e6e3751"
     },
     {
       "path": "products/packages/nib-clr-compiler/index.html",
@@ -6416,8 +6446,8 @@
     },
     {
       "path": "products/packages/paint-instructions/index.html",
-      "bytes": 18242,
-      "sha256": "588a8fa7cc7675a05be35270260c62ced272d0e4b45e44172345b6ebc67225f8"
+      "bytes": 18293,
+      "sha256": "7ac53fa796da67325f28f01b57570a4cc9d6438fc2093818d8712cef29c17440"
     },
     {
       "path": "products/packages/paint-metal/index.html",
@@ -6431,18 +6461,18 @@
     },
     {
       "path": "products/packages/paint-vm-ascii/index.html",
-      "bytes": 13725,
-      "sha256": "e151188649c9f769fba8fcd916c48be5df9377a7303eba9860608ef300c7ee74"
+      "bytes": 13776,
+      "sha256": "597b931e68c3702a3777ad1de2978d543f78d37f11726069db30e841685e5e5f"
     },
     {
       "path": "products/packages/paint-vm-cairo/index.html",
-      "bytes": 11638,
-      "sha256": "16b6e1ab9bd524b91d11113e749222dc364e30489bad397128d045aa76bd6a66"
+      "bytes": 11689,
+      "sha256": "cd8489b70c9cbe720e211c0ec45e0f67b9a1ce111088774db29d4f654186290a"
     },
     {
       "path": "products/packages/paint-vm-canvas/index.html",
-      "bytes": 14527,
-      "sha256": "f45253bd1680866973cbc5c59b4b6d160686bd5c266d9b5d26a7093eafffb33e"
+      "bytes": 14578,
+      "sha256": "27e4a5dcb5ff715fd053b922ef79bfbcb397b22f54ae608e8d1db88c4d9f0094"
     },
     {
       "path": "products/packages/paint-vm-direct2d-c/index.html",
@@ -6451,8 +6481,8 @@
     },
     {
       "path": "products/packages/paint-vm-direct2d/index.html",
-      "bytes": 12648,
-      "sha256": "bf4831ae950230e5b8b50a31f065f00b3e7b6c172ce590660bf876fae020f8d3"
+      "bytes": 12699,
+      "sha256": "d32df8a090e7f6b301caaae670614d5199824fa6a0615bb3cea04ebc190010b4"
     },
     {
       "path": "products/packages/paint-vm-gdi-direct/index.html",
@@ -6461,13 +6491,13 @@
     },
     {
       "path": "products/packages/paint-vm-gdi/index.html",
-      "bytes": 12447,
-      "sha256": "cb64b29fd963a85b403317971a7106d0120357020f692e52a1dc67367028f5bf"
+      "bytes": 12498,
+      "sha256": "8b814f788af1b5991b1031047093d72b3570b3485c62c99e98a475f0767e9bc6"
     },
     {
       "path": "products/packages/paint-vm-gpu-core/index.html",
-      "bytes": 11110,
-      "sha256": "2dd59117946d65a7b9868b985145261a7c3e5fbebdbbebcec61859b4e2feb9c3"
+      "bytes": 11161,
+      "sha256": "023194cb7a31410371858286a38b46b8586b4943e4e7ede1437889a59da39740"
     },
     {
       "path": "products/packages/paint-vm-mesa/index.html",
@@ -6491,8 +6521,8 @@
     },
     {
       "path": "products/packages/paint-vm-opengl/index.html",
-      "bytes": 11100,
-      "sha256": "d82bcb630c6734712a5d2f2561310756b95eec2882b7e3daf6d62c466b04e919"
+      "bytes": 11151,
+      "sha256": "c0a1a7f47fcfa241973fdce3916d7fa015cc7c06beda2a725acd89ca8489cfc3"
     },
     {
       "path": "products/packages/paint-vm-raster/index.html",
@@ -6501,33 +6531,33 @@
     },
     {
       "path": "products/packages/paint-vm-runtime/index.html",
-      "bytes": 11756,
-      "sha256": "739425f5923e0886c9fc312500186c09fefe6da02b920066b561f6857f6669a7"
+      "bytes": 11807,
+      "sha256": "45c8373a7f1d73fb7361c876fe1908120d6bbf1a3ae3a0531326a09e79fab3ba"
     },
     {
       "path": "products/packages/paint-vm-skia/index.html",
-      "bytes": 11917,
-      "sha256": "2f4f9f68d17f68a9d4cf8436ae2918666efe9f72b69832a1200162863622d223"
+      "bytes": 11968,
+      "sha256": "aff8afe5050f687c1446969228e19f6e1e10a691c9871ff7911a6f7d2851f77c"
     },
     {
       "path": "products/packages/paint-vm-svg/index.html",
-      "bytes": 13698,
-      "sha256": "7e16624be16d90e95ff48a121db9e2325388f51a301e6d0a7a534f9150d610db"
+      "bytes": 13749,
+      "sha256": "395616318859c238ba7befa965b0cf93b5dedc68369764270baf7d830cbba8f1"
     },
     {
       "path": "products/packages/paint-vm-vulkan/index.html",
-      "bytes": 11100,
-      "sha256": "8a4a216ee9115e3a5cf955c8c39fa820cbd0ea4b8c7bfc491882987e097f4eee"
+      "bytes": 11151,
+      "sha256": "331fafb9e614ad248e67d6e8786ea45be54e984c14313afd8ee9d65dde26638c"
     },
     {
       "path": "products/packages/paint-vm-wgpu/index.html",
-      "bytes": 11232,
-      "sha256": "e23f8520c081a8c0bed8a22ebd3176938ff1ce16e3545f03676bb992708a6c40"
+      "bytes": 11283,
+      "sha256": "f39cb4efb7c045769533f98c613b004408acbef4f79b03d2e3637fae7c97c0cc"
     },
     {
       "path": "products/packages/paint-vm/index.html",
-      "bytes": 13688,
-      "sha256": "35de90dfd123d88ed652eed5a67ea9348710e29121cbea8a5403ac404ed84cc1"
+      "bytes": 13739,
+      "sha256": "3756edbeaa6977b2a6ecdd3211dc923b5213b6a73bb0829c718c88abc432c733"
     },
     {
       "path": "products/packages/paintcodecpngnative/index.html",
@@ -6856,8 +6886,8 @@
     },
     {
       "path": "products/packages/python-to-semantic-ir/index.html",
-      "bytes": 12038,
-      "sha256": "f4ca5312433cd281f365077b0d3a200c92e6f969422498e279da6a334df1d057"
+      "bytes": 12095,
+      "sha256": "bcdad5dc5c30cb9f82343b415884e4f8d0d362f8d4f4d6a1b75dac9f7c48fa0b"
     },
     {
       "path": "products/packages/q-lexer/index.html",
@@ -7256,8 +7286,8 @@
     },
     {
       "path": "products/packages/ruby-to-semantic-ir/index.html",
-      "bytes": 13224,
-      "sha256": "3138a1091e77f7a401ea184f958ae90edceebe25b20646fe6113ec1791605bcf"
+      "bytes": 13281,
+      "sha256": "520eab28fc437dcbf9e4d0c12401cca5686168d2900bb03ec4c6ab0cae9e1be1"
     },
     {
       "path": "products/packages/s-lexer/index.html",
@@ -7336,13 +7366,13 @@
     },
     {
       "path": "products/packages/semantic-ir-to-c/index.html",
-      "bytes": 12880,
-      "sha256": "cb7a1da3e05cc3eef6c774d524329281b0a947308bb586930934dcad2046c763"
+      "bytes": 12937,
+      "sha256": "644828e7b89910de48510b8e8f5bbbac0db232aa7cc4da3945edfbb546037d41"
     },
     {
       "path": "products/packages/semantic-ir-to-go/index.html",
-      "bytes": 11639,
-      "sha256": "d03ed38ac055173578b815e9037021833ca5d28163895922c62b68ba7d2b7ba6"
+      "bytes": 11696,
+      "sha256": "917f81d54cd6ecfb4901f7f32d8c583179d7ca936184d5eb5b49f1bf8ebdee20"
     },
     {
       "path": "products/packages/semantic-ir-to-javascript/index.html",
@@ -7361,18 +7391,18 @@
     },
     {
       "path": "products/packages/semantic-ir-to-rust/index.html",
-      "bytes": 11888,
-      "sha256": "1c323e2f4fcfc170fe6e9569e61a3a1d5c6b46c598369ddf90d5d70ca858511e"
+      "bytes": 11945,
+      "sha256": "51626ed7f3dfdbc45419c4bcb654a9a25f01d1af4fab5b82d66c7530aadca107"
     },
     {
       "path": "products/packages/semantic-ir-to-typescript/index.html",
-      "bytes": 11286,
-      "sha256": "dd6e092e891024eb3e5ca3a49566e15d17a0e343377fc65ca05f6417b05ab603"
+      "bytes": 11343,
+      "sha256": "75ca16be519c88af5274366dfd2833c1982b26a7066605e334ac459563608b78"
     },
     {
       "path": "products/packages/semantic-ir/index.html",
-      "bytes": 15016,
-      "sha256": "6c756a086fb9f65e26ccb9f295f6e0ab438a8c4916a83dcee29b59e5231e6246"
+      "bytes": 15073,
+      "sha256": "bbec373a841197273b990db705b86715011476b02d4091e1c7de7df47d8364e2"
     },
     {
       "path": "products/packages/sha1-native/index.html",
@@ -7506,13 +7536,13 @@
     },
     {
       "path": "products/packages/sir-bench/index.html",
-      "bytes": 12611,
-      "sha256": "42a2e49dacd28f7b18990cd0020410a02e22342b8a947f697cf52e9667a5da0e"
+      "bytes": 12668,
+      "sha256": "c84873e8c061d35400a34da43b9bd4fb528f39c559e904e777c856ddc85dd106"
     },
     {
       "path": "products/packages/sir-conformance/index.html",
-      "bytes": 14511,
-      "sha256": "9f3e535e76eb820fd433791b17d286ea3a7dfd78e777fe4949bcfe7e97aa09d9"
+      "bytes": 14568,
+      "sha256": "bf1d97ac84d0ff0823efc50f478523aa836fa68612495d6b046726114c41b3aa"
     },
     {
       "path": "products/packages/sir-runtime-array/index.html",
@@ -9441,8 +9471,8 @@
     },
     {
       "path": "products/packages/twig-to-semantic-ir/index.html",
-      "bytes": 11725,
-      "sha256": "c2e80a5e72dd0468881146ae3d803370d1d44780ff5b45a0dee4b32a16b2f15d"
+      "bytes": 11782,
+      "sha256": "8a46e07bd2798ddebec445e68c7252b5a00cc4ebed9d3ba523997f579d603f75"
     },
     {
       "path": "products/packages/twig-to-wasm/index.html",
@@ -9796,8 +9826,8 @@
     },
     {
       "path": "products/packages/venture-browser-core/index.html",
-      "bytes": 13303,
-      "sha256": "f1a46a316d07adf3237c19c15c262b27a109b522a79f2eb8c463fab024cbbfd6"
+      "bytes": 13372,
+      "sha256": "cf04618b6186ee138af8f117dac7bb26dc3dcc54b902aa5ba40296b47171a737"
     },
     {
       "path": "products/packages/venture-browser-macos/index.html",
@@ -9906,8 +9936,8 @@
     },
     {
       "path": "products/packages/vm-core/index.html",
-      "bytes": 17162,
-      "sha256": "910cfde79979d5cf422adad9e743999d75c2f88a689b3a02af78696ae448495b"
+      "bytes": 17211,
+      "sha256": "5b26ce0dcc579ae431bde1f17177a2cadd339a159446e9b6d8a1cf0df70e467e"
     },
     {
       "path": "products/packages/vm-debug/index.html",
@@ -10016,13 +10046,13 @@
     },
     {
       "path": "products/packages/wasm-conformance/index.html",
-      "bytes": 13969,
-      "sha256": "671cc2b3504fda1909fb7ffa2f4a7e793b9b39ca44a316d6c483a913f69b227f"
+      "bytes": 14035,
+      "sha256": "6b3d007ccca270b80fd08fd526bb3136eb9960a8d16adac9cd02fe9d2f1999a3"
     },
     {
       "path": "products/packages/wasm-execution/index.html",
-      "bytes": 18133,
-      "sha256": "05e117627022b9c163fe8067e1ccb3a216ea01b28b69f928125e90c37e6d10ec"
+      "bytes": 18199,
+      "sha256": "51f50c695e704f9d55eed4f441ef04bad7048c804a5adfd254d250d440ea93f3"
     },
     {
       "path": "products/packages/wasm-leb128/index.html",
@@ -10036,8 +10066,8 @@
     },
     {
       "path": "products/packages/wasm-module-parser/index.html",
-      "bytes": 16094,
-      "sha256": "084a63e84850d142dcb7b9fc0996ac956e10cea4ed23b99478371454583956c5"
+      "bytes": 16160,
+      "sha256": "b59c90be11e6b757f74d7ade2d3ac03908c007c0b34ee24dca9d5c528be77be5"
     },
     {
       "path": "products/packages/wasm-opcodes/index.html",
@@ -10046,13 +10076,13 @@
     },
     {
       "path": "products/packages/wasm-runtime/index.html",
-      "bytes": 25603,
-      "sha256": "e7796ec2288697d5c00fdece0dc202b52b5acd6fa4f339c62379d7eba712768d"
+      "bytes": 25669,
+      "sha256": "690ad34f762538fbb6ca126af02f7a9dd883d40812971aaefb8b5d144ce1d6a0"
     },
     {
       "path": "products/packages/wasm-simulator/index.html",
-      "bytes": 15526,
-      "sha256": "7508e15f93dcfe5f37f58e1e65641316ba58d552e467b1129a385fea5175c3f0"
+      "bytes": 15592,
+      "sha256": "0400f2172555cd7b066bdf37d9a68524f45dd6372c770678a6f1e230a0db6688"
     },
     {
       "path": "products/packages/wasm-types/index.html",
@@ -10061,13 +10091,13 @@
     },
     {
       "path": "products/packages/wasm-validator/index.html",
-      "bytes": 18726,
-      "sha256": "bda167fea655fab4d848b17a835b702d42ec06f3d454b0af524bf9912ad1999b"
+      "bytes": 18792,
+      "sha256": "668347239277f1c5a7204526bb7a3658e0eeb2add4502332829cf8755a5a7e05"
     },
     {
       "path": "products/packages/wasm-wast-parser/index.html",
-      "bytes": 13051,
-      "sha256": "1d5369387eb926ad0ec271bc2c20c4b315a6cca633292620f3d770ec8abb1347"
+      "bytes": 13117,
+      "sha256": "fc78c3e4794b2c9e4e524f7a671abf88376112798bf1586984685f6a8c14c7e4"
     },
     {
       "path": "products/packages/wav-sink/index.html",
@@ -10730,9 +10760,19 @@
       "sha256": "f668fbefa446b57ba29142871111a37cc0f6b89378140d19607a818211b503b7"
     },
     {
+      "path": "products/paint-vm/index.html",
+      "bytes": 27223,
+      "sha256": "90f59d4f975d25a2373dd6505409bf5de042067bb06b08fbe4a5bd5d16a15da2"
+    },
+    {
       "path": "products/proof-kernel/index.html",
-      "bytes": 22140,
-      "sha256": "1d1b992e35e1d37de9c6296b99acfdbe744fdc50bb540e7bf9784f3862346e09"
+      "bytes": 22977,
+      "sha256": "f156886b5bcdc7740392de2cc171f2e57a30aae4b2ec24aeffed9c7e710dd993"
+    },
+    {
+      "path": "products/semantic-ir/index.html",
+      "bytes": 26017,
+      "sha256": "f04c43c850c84b6caa9df31585701b3686a79bbe9d7463c1646047a7bb5dcfa9"
     },
     {
       "path": "products/trestle/index.html",
@@ -10741,8 +10781,8 @@
     },
     {
       "path": "products/twig/index.html",
-      "bytes": 20788,
-      "sha256": "7210b1ebdd59d1e9d7d0321b6121880085aad6f9e3ad47a1ffcf21876ed358dd"
+      "bytes": 23454,
+      "sha256": "70ddf164265fd8add6e84a2443466d881d5d522d186e9db5bd90420f437dbeec"
     },
     {
       "path": "products/venture/index.html",
@@ -10753,6 +10793,11 @@
       "path": "products/warrant/index.html",
       "bytes": 23304,
       "sha256": "dcc98265956f5f9646978bbcc081477e6604d8c5325e4fedbe6f82ef12f92711"
+    },
+    {
+      "path": "products/wasm-runtime/index.html",
+      "bytes": 26664,
+      "sha256": "2337144c444da8a1ae27d7db1880b2face1c22a1f230cd335dbf9a3f4599e7b1"
     },
     {
       "path": "products/wayback/gate-level/index.html",
