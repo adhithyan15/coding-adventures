@@ -1,0 +1,276 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="light dark">
+  <meta name="description" content="Twig, Dartmouth BASIC and Brainfuck through IIR, alongside the separate Semantic IR translation path and their checking boundaries.">
+  <link rel="canonical" href="https://adhithyan15.github.io/coding-adventures/products/lang-platform/docs/compiler-paths/">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="How the compiler paths fit together · Language Platform docs · Coding Adventures products">
+  <meta property="og:description" content="Twig, Dartmouth BASIC and Brainfuck through IIR, alongside the separate Semantic IR translation path and their checking boundaries.">
+  <meta property="og:url" content="https://adhithyan15.github.io/coding-adventures/products/lang-platform/docs/compiler-paths/">
+  <meta name="generator" content="Forme">
+  <title>How the compiler paths fit together · Language Platform docs · Coding Adventures products</title>
+  <style>
+:root{--bg:#fbfaf6;--fg:#15231f;--muted:#3f4f49;--card:#ffffff;--line:#c9d1cc;--accent:#a82c10;--link:#0b5a8f;--focus:#0b5a8f;--live:#0b5a2b;--ready:#0b5a8f;--proto:#7a4a00;--research:#5a2a8a;--spec:#4a4a4a}@media (prefers-color-scheme:dark){:root{--bg:#101816;--fg:#eef3f0;--muted:#b8c6bf;--card:#18221f;--line:#34443e;--accent:#ff9b80;--link:#8cc8f5;--focus:#8cc8f5;--live:#7fdc9f;--ready:#8cc8f5;--proto:#f0c070;--research:#d2aef5;--spec:#c8c8c8}}*{box-sizing:border-box}html{scroll-behavior:smooth;-webkit-text-size-adjust:100%}@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}body{margin:0;background:var(--bg);color:var(--fg);font:1rem/1.6 ui-sans-serif,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}.shell{max-width:62rem;margin:0 auto;padding:0 1rem}a{color:var(--link);text-underline-offset:0.15em}a:focus-visible,pre:focus-visible{outline:3px solid var(--focus);outline-offset:2px;border-radius:2px}.skip-link{position:absolute;left:-999px;top:0;background:var(--card);color:var(--fg);padding:0.5rem 1rem;z-index:10}.skip-link:focus{left:0.5rem;top:0.5rem}.site-header{border-bottom:1px solid var(--line)}.site-header .shell{display:flex;flex-wrap:wrap;gap:0.5rem 1.5rem;align-items:center;justify-content:space-between;padding-top:0.75rem;padding-bottom:0.75rem}.brand{font-weight:800;color:var(--fg);text-decoration:none}nav a{margin-right:1rem}h1{font:800 clamp(2rem,7vw,3.25rem)/1.1 Georgia,"Iowan Old Style",serif;margin:0.25rem 0 0.75rem;overflow-wrap:anywhere}h2{font-size:1.5rem;line-height:1.25;margin:0 0 0.75rem}h3{font-size:1.125rem;margin:0 0 0.35rem}section{padding:1.5rem 0;border-top:1px solid var(--line)}.crumb,.asof,.recorded,.empty{color:var(--muted)}.lede{font-size:1.2rem;max-width:46rem;color:var(--muted)}pre{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:0.75rem;overflow-x:auto;margin:0}code{font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace;font-size:0.9em;overflow-wrap:anywhere}pre code{overflow-wrap:normal}figcaption{margin-top:0.5rem}.site-footer{border-top:1px solid var(--line);margin-top:2rem;padding:1.5rem 0;color:var(--muted)}.muted{color:var(--muted)}table{border-collapse:collapse;width:100%}th,td{text-align:left;padding:0.35rem 0.6rem;border-bottom:1px solid var(--line);vertical-align:top}td code{overflow-wrap:anywhere;word-break:break-all}section p,section li{max-width:50rem}caption{text-align:left;color:var(--muted);padding-bottom:0.5rem}th[scope="row"]{font-weight:600}.docs{display:grid;grid-template-columns:minmax(0,1fr);gap:1rem;padding-top:1rem}@media (min-width:56rem){.docs{grid-template-columns:15rem minmax(0,1fr);gap:2rem}.docs-nav{position:sticky;top:1rem;align-self:start;max-height:calc(100vh - 2rem);overflow-y:auto}}.docs-nav{border:1px solid var(--line);border-radius:8px;background:var(--card);padding:0.75rem 1rem}.docs-nav-title{margin:0 0 0.5rem;font-weight:800}.docs-nav ol{list-style:none;margin:0;padding:0}.docs-nav li a,.doc-toc li a,.plain li a{display:inline-block;padding:0.2rem 0}.docs-nav a[aria-current="page"]{color:var(--fg);font-weight:800;text-decoration:none;border-left:4px solid var(--accent);padding-left:0.5rem;margin-left:-0.75rem}.doc{min-width:0;padding-bottom:2rem}.doc h1{margin-top:0}.doc-body h2{margin-top:2rem;padding-top:0.5rem;border-top:1px solid var(--line)}.doc-body h3{margin-top:1.5rem;font-size:1.2rem}.doc-body h4,.doc-body h5,.doc-body h6{margin:1.25rem 0 0.35rem}.doc-body p,.doc-body li{max-width:46rem;overflow-wrap:anywhere}.anchor{margin-left:0.4rem;font-weight:400;text-decoration:none;color:var(--muted);display:inline-block;min-width:1.5rem;min-height:1.5rem;text-align:center}.doc-toc{border:1px solid var(--line);border-radius:8px;padding:0.5rem 1rem;margin:1rem 0;background:var(--card)}.doc-toc-title{margin:0;font-weight:800}.doc-toc ol{list-style:none;margin:0.25rem 0 0;padding:0}.code{margin:1rem 0;border:1px solid var(--line);border-radius:6px;background:var(--card)}.code figcaption{margin:0;padding:0.15rem 0.75rem;border-bottom:1px solid var(--line);color:var(--muted);font:700 0.75rem/1.6 ui-monospace,"SF Mono",Menlo,Consolas,monospace;text-transform:uppercase;letter-spacing:0.06em}.code pre{border:0;border-radius:0 0 6px 6px}.table-scroll{overflow-x:auto;margin:1rem 0}.table-scroll:focus-visible{outline:3px solid var(--focus);outline-offset:2px}table{border-collapse:collapse;width:100%;font-size:0.95rem}th,td{border:1px solid var(--line);padding:0.4rem 0.6rem;text-align:left;vertical-align:top}thead th{background:var(--card)}.doc-body blockquote{margin:1rem 0;padding:0.25rem 1rem;border-left:4px solid var(--line);color:var(--muted)}.doc-source{margin-top:1.5rem;padding-top:0.75rem;border-top:1px dashed var(--line);color:var(--muted);font-size:0.9rem}.pager{display:grid;gap:0.75rem;margin-top:2rem}@media (min-width:40rem){.pager{grid-template-columns:1fr 1fr}}.pager a{display:block;border:1px solid var(--line);border-radius:8px;padding:0.75rem 1rem;background:var(--card);text-decoration:none;font-weight:700}.pager .muted{display:block;font-weight:400;font-size:0.85rem}section h4{margin:1rem 0 0.35rem}abbr[title]{text-decoration:underline dotted;text-underline-offset:0.2em}
+  </style>
+</head>
+<body>
+  <!-- Generated by Forme. Edit data/*.product, data/pages/*.page or products.css, not this file. -->
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="site-header"><div class="shell">
+    <a class="brand" href="/coding-adventures/">coding-adventures</a>
+    <nav aria-label="Primary navigation"><a href="/coding-adventures/products/">Products</a><a href="/coding-adventures/factory/">How it's built</a><a href="/coding-adventures/about/">About</a><a href="/coding-adventures/blog/index.html">Blog</a><a href="https://github.com/adhithyan15/coding-adventures">Source</a></nav>
+  </div></header>
+  <div class="shell">
+  <div class="docs"><nav class="docs-nav" aria-label="Language Platform documentation">
+    <p class="docs-nav-title"><a href="/coding-adventures/products/lang-platform/">Language Platform</a> docs</p>
+    <ol><li><a href="/coding-adventures/products/lang-platform/docs/">Documentation home</a></li><li><a href="/coding-adventures/products/lang-platform/docs/compiler-paths/" aria-current="page">How the compiler paths fit together</a></li></ol>
+  </nav>
+  <main id="main"><article class="doc">
+    <p class="crumb"><a href="/coding-adventures/products/">Products</a> / <a href="/coding-adventures/products/lang-platform/">Language Platform</a> / <a href="/coding-adventures/products/lang-platform/docs/">Docs</a></p>
+    <h1>How the compiler paths fit together</h1>
+    <p class="lede">Twig, Dartmouth BASIC and Brainfuck through IIR, alongside the separate Semantic IR translation path and their checking boundaries.</p>
+    <nav class="doc-toc" aria-label="On this page"><p class="doc-toc-title">On this page</p><ol><li class="toc-2"><a href="#two-shared-representations">Two shared representations</a></li><li class="toc-2"><a href="#twig-parsing-checking-and-iir-emission">Twig: parsing, checking and IIR emission</a></li><li class="toc-2"><a href="#basic-and-brainfuck-enter-iir-directly">BASIC and Brainfuck enter IIR directly</a></li><li class="toc-2"><a href="#iir-has-several-execution-routes">IIR has several execution routes</a></li><li class="toc-2"><a href="#twigs-semantic-ir-translation-path">Twig's Semantic IR translation path</a></li><li class="toc-2"><a href="#follow-an-example-without-overstating-its-evidence">Follow an example without overstating its evidence</a></li><li class="toc-2"><a href="#read-the-contracts-in-more-detail">Read the contracts in more detail</a></li></ol></nav>
+    <div class="doc-body">
+<p>Twig, Dartmouth BASIC and Brainfuck reach shared execution machinery through
+Interpreter IR (IIR). Twig also has a separate Semantic IR path that produces
+source code in another language. Understanding the boundary makes it possible
+to ask a precise question: which frontend, checker, representation and runtime
+actually handled this program?</p>
+<p>This map follows source inspected at
+<a href="https://github.com/adhithyan15/coding-adventures/tree/b8c46151789851bd285ee041d4d45468fbb22742">b8c46151789851bd285ee041d4d45468fbb22742</a>.
+It records implementation connections, not a new compiler or backend test run.
+The linked repository files make those connections inspectable; their current
+versions can advance beyond this snapshot.</p>
+<h2 id="two-shared-representations">Two shared representations <a class="anchor" href="#two-shared-representations" aria-label="Link to this section">#</a></h2>
+<div class="table-scroll" role="region" aria-label="Table 1" tabindex="0"><table>
+<thead>
+<tr>
+<th>Representation</th>
+<th>What it carries</th>
+<th>What consumes it</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a href="https://github.com/adhithyan15/coding-adventures/blob/main/code/packages/rust/interpreter-ir/README.md">Interpreter IR</a>, <code>IIRModule</code></td>
+<td>Functions and instruction operands, control flow, type hints, runtime operations and profiling state</td>
+<td>The VM/JIT machinery and execution backends selected by the driver</td>
+</tr>
+<tr>
+<td><a href="https://github.com/adhithyan15/coding-adventures/blob/main/code/packages/rust/semantic-ir/README.md">Rust Semantic IR</a>, <code>semantic_ir::Module</code></td>
+<td>Explicit semantic nodes, scopes, closures, effects, optional types, source positions and feature manifests</td>
+<td>Validators and source-language emitters, such as the TypeScript backend</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>The two representations solve different problems. A source emitter produces an
+artifact that still needs its target toolchain/runtime. An IIR execution path
+selects a concrete value representation and execution backend. This map does
+not establish a general Semantic IR-to-IIR adapter.</p>
+<p>There is also an older <a href="https://github.com/adhithyan15/coding-adventures/blob/main/code/packages/python/semantic-ir/README.md">Python Semantic IR</a>
+following <a href="https://github.com/adhithyan15/coding-adventures/blob/main/code/specs/SIR00-semantic-ir.md">SIR00</a>. The Rust narrow-waist
+design follows <a href="https://github.com/adhithyan15/coding-adventures/blob/main/code/specs/SIR10-narrow-waist-semantic-ir.md">SIR10</a>;
+the two designs are intentionally incompatible.</p>
+<h2 id="twig-parsing-checking-and-iir-emission">Twig: parsing, checking and IIR emission <a class="anchor" href="#twig-parsing-checking-and-iir-emission" aria-label="Link to this section">#</a></h2>
+<figure class="code"><figcaption>text</figcaption><pre tabindex="0"><code class="language-text">Twig source
+  -&gt; twig_parser::parse_to_ast
+  -&gt; grammar parse tree (CST)
+  -&gt; twig_ir_compiler::compile_ast
+       budgets + check_cst + optional type-check gate
+       -&gt; borrowed-tree lowering
+  -&gt; interpreter_ir::IIRModule
+</code></pre></figure>
+<p>The arrows above are implemented by
+<a href="https://github.com/adhithyan15/coding-adventures/blob/main/code/packages/rust/twig-ir-compiler/src/lib.rs"><code>twig-ir-compiler</code></a>.
+Its source entrypoint checks the source budget before parsing. The CST
+entrypoint validates the tree and calls <code>type_check_gate</code> before emission.
+The optional gate invokes <code>twig_type_checker::check_cst_with_globals</code> for a
+module with a typed-mode declaration. Strict errors stop compilation;
+lenient errors are warnings; absent/off checking does not provide the same
+admission guarantee.</p>
+<p>The checker's diagnostics decide whether lowering proceeds. They are not a
+proof object passed into the emitter. Separately, the
+<a href="https://github.com/adhithyan15/coding-adventures/blob/main/code/packages/rust/twig-ir-compiler/src/compiler.rs">emitter</a> records
+selected parameter and return refinements on IIR functions. An annotation,
+a type hint and a discharged obligation are different things.</p>
+<p>The <a href="https://github.com/adhithyan15/coding-adventures/blob/main/code/packages/rust/twig-module-driver/README.md">module driver</a>
+and <a href="https://github.com/adhithyan15/coding-adventures/blob/main/code/packages/rust/twigc/src/lib.rs"><code>twigc_check</code></a> add their own
+module-resolution and checking stages. One inspected AOT entrypoint,
+<code>compile_module_macos_arm64_object_with_mode</code> in
+<a href="https://github.com/adhithyan15/coding-adventures/blob/main/code/packages/rust/twig-aot/src/lib.rs"><code>twig-aot</code></a>, runs the IIR
+refinement pass before changing the module. Its mode controls how unresolved
+obligations are handled. That callsite does not establish the same check on
+every other backend entrypoint.</p>
+<p>Refinement types are Twig's experimental focus: a range or membership contract
+should constrain admitted programs, and guard facts must be justified on the
+branch where they are used. The open
+<a href="https://github.com/adhithyan15/coding-adventures/issues/20864">Twig lab audit</a>
+tracks branch soundness and call-boundary gaps. Strict syntax alone does not
+establish whole-program soundness or correct execution on every backend.</p>
+<h2 id="basic-and-brainfuck-enter-iir-directly">BASIC and Brainfuck enter IIR directly <a class="anchor" href="#basic-and-brainfuck-enter-iir-directly" aria-label="Link to this section">#</a></h2>
+<p><a href="https://github.com/adhithyan15/coding-adventures/blob/main/code/packages/rust/lang-aot/src/lib.rs"><code>lang_aot::compile_source_to_iir_at</code></a>
+dispatches the three languages through different frontends:</p>
+<div class="table-scroll" role="region" aria-label="Table 2" tabindex="0"><table>
+<thead>
+<tr>
+<th>Language</th>
+<th>Frontend entrypoint</th>
+<th>Driver step after frontend emission</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Twig</td>
+<td><code>twig_ir_compiler::compile_source</code></td>
+<td>Returns its IIR module</td>
+</tr>
+<tr>
+<td>Dartmouth BASIC</td>
+<td><code>dartmouth_basic_iir_compiler::compile_source</code></td>
+<td>Returns its IIR module</td>
+</tr>
+<tr>
+<td>Brainfuck</td>
+<td><code>brainfuck_iir_compiler::compile_source</code></td>
+<td>Applies <code>lower_brainfuck_for_aot</code> before returning the module</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>The <a href="https://github.com/adhithyan15/coding-adventures/blob/main/code/packages/rust/dartmouth-basic-iir-compiler/src/lib.rs">BASIC IIR frontend</a>
+parses line-numbered BASIC and emits IIR directly. It coexists with
+<a href="https://github.com/adhithyan15/coding-adventures/blob/main/code/packages/rust/dartmouth-basic-ir-compiler/README.md"><code>dartmouth-basic-ir-compiler</code></a>,
+which uses <code>compiler_ir::IrProgram</code> for the historical GE-225 route. The word
+“IR” in both package names does not make their outputs interchangeable.</p>
+<p>The <a href="https://github.com/adhithyan15/coding-adventures/blob/main/code/packages/rust/brainfuck-iir-compiler/src/compiler.rs">Brainfuck frontend</a>
+emits a <code>main</code> function with byte-cell and pointer hints and tape-oriented
+operations. The driver's adaptation allocates an explicit tape, rewrites its
+memory operations, widens narrow register hints for the shared AOT/LLVM model,
+and supplies an integer process return. Byte-cell width is retained at the
+tape load/store boundary. A walkthrough must say whether it runs the frontend
+module or the driver's adapted module.</p>
+<h2 id="iir-has-several-execution-routes">IIR has several execution routes <a class="anchor" href="#iir-has-several-execution-routes" aria-label="Link to this section">#</a></h2>
+<figure class="code"><figcaption>text</figcaption><pre tabindex="0"><code class="language-text">language frontend -&gt; IIRModule
+                       |
+                       +-&gt; VM wrapper -&gt; vm-core interpretation
+                       |
+                       +-&gt; JIT wrapper -&gt; profiling / specialisation
+                       |                   -&gt; selected backend or fallback
+                       |
+                       +-&gt; lang-aot target entrypoint
+                            -&gt; operation support check
+                            -&gt; target-specific lowering / representation
+                            -&gt; artifact -&gt; matching runtime or host
+</code></pre></figure>
+<p>This is a map of alternative callers, not a rule that every artifact travels
+through the VM and then the JIT. Read the actual target entrypoint in
+<a href="https://github.com/adhithyan15/coding-adventures/blob/main/code/packages/rust/lang-aot/src/lib.rs"><code>lang-aot</code></a> to find its passes.
+For example, <code>compile_iir_to_llvm</code> checks LLVM operation support, checks
+reserved function names, and performs its global/closure/heap/dynamic-value
+lowerings before calling <code>iir_to_llvm::lower_iir_to_llvm</code>.</p>
+<p><a href="https://github.com/adhithyan15/coding-adventures/blob/main/code/packages/rust/lang-aot/src/op_check.rs"><code>check_module_for</code></a>
+consults the selected backend's support table. The
+<a href="https://github.com/adhithyan15/coding-adventures/blob/main/code/specs/LANG83-iir-standard-operation-registry.md">standard operation registry</a>
+distinguishes supported operations from explicit refusals. A backend's presence
+does not imply support for every dynamic representation, builtin or program.</p>
+<p>Names such as “JIT” need a second question: what executes the result? In the
+inspected <a href="https://github.com/adhithyan15/coding-adventures/blob/main/code/packages/rust/brainfuck-iir-compiler/src/vm.rs">Brainfuck wrapper</a>,
+the selected backend compiles specialised CIR to packed register-machine
+bytecode and interprets that bytecode. Unsupported shapes can fall back to
+the generic VM. That path is not evidence of native machine-code execution.</p>
+<h2 id="twigs-semantic-ir-translation-path">Twig's Semantic IR translation path <a class="anchor" href="#twigs-semantic-ir-translation-path" aria-label="Link to this section">#</a></h2>
+<figure class="code"><figcaption>text</figcaption><pre tabindex="0"><code class="language-text">Twig source
+  -&gt; twig_parser::parse
+  -&gt; twig_parser::Program (typed AST data structure)
+  -&gt; twig_to_semantic_ir::compile
+  -&gt; semantic_ir::Module
+  -&gt; semantic_ir_to_typescript::compile
+       structural validation + target capability checks
+  -&gt; Artifact containing TypeScript source
+  -&gt; target toolchain / runtime (a separate execution step)
+</code></pre></figure>
+<p>The <a href="https://github.com/adhithyan15/coding-adventures/blob/main/code/packages/rust/twig-to-semantic-ir/src/lib.rs">frontend convenience API</a>
+calls the parser and lowerer. It does not call the Twig type checker. Here
+“typed AST” describes the Rust data structure; it is not a statement that the
+program passed refinement checking.</p>
+<p>The <a href="https://github.com/adhithyan15/coding-adventures/blob/main/code/packages/rust/twig-to-semantic-ir/src/lower.rs">lowerer</a> fills
+function parameter type carriers with <code>None</code> on this path. It refuses selected
+forms, including records/unions/type aliases, rather than translating the
+entire evolving Twig language. Do not carry the IIR strict-mode guarantee into
+this API or assume a refinement annotation survives translation as a target
+runtime check.</p>
+<p>The <a href="https://github.com/adhithyan15/coding-adventures/blob/main/code/packages/rust/semantic-ir-to-typescript/src/lib.rs">TypeScript emitter</a>
+validates the module and checks target features/intrinsics before emission.
+Structural validity and capability acceptance do not prove source/target
+semantic equivalence. Its
+<a href="https://github.com/adhithyan15/coding-adventures/blob/main/code/packages/rust/semantic-ir-to-typescript/README.md">documentation</a>
+also explains that accepted optional types are currently widened to the
+backend's dynamic value type. A successful source-generation call is not a
+successful run of the generated program.</p>
+<h2 id="follow-an-example-without-overstating-its-evidence">Follow an example without overstating its evidence <a class="anchor" href="#follow-an-example-without-overstating-its-evidence" aria-label="Link to this section">#</a></h2>
+<p>These are starting points for inspecting the map, not fresh execution results:</p>
+<div class="table-scroll" role="region" aria-label="Table 3" tabindex="0"><table>
+<thead>
+<tr>
+<th>Question</th>
+<th>Source example or test to inspect</th>
+<th>Evidence available on this page</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>How does a tiny Twig expression enter IIR?</td>
+<td><code>compile_source</code>'s <code>(+ 1 2)</code> example in the Twig IIR compiler</td>
+<td>Source-inspected parsing/gating/emission path</td>
+</tr>
+<tr>
+<td>Where do BASIC and Brainfuck join the backend driver?</td>
+<td>BASIC and Brainfuck rows in the <a href="https://github.com/adhithyan15/coding-adventures/blob/main/code/packages/rust/lang-aot/tests/lang_matrix.rs">language matrix</a></td>
+<td>Source-inspected driver and declared test routes; no new backend execution</td>
+</tr>
+<tr>
+<td>How are Twig closures translated?</td>
+<td><a href="https://github.com/adhithyan15/coding-adventures/blob/main/code/packages/rust/semantic-ir-to-typescript/tests/twig_pairs_and_closures.rs">SIR closure integration tests</a></td>
+<td>Existing test source; not rerun for this map</td>
+</tr>
+<tr>
+<td>What does the published Twig matrix checkpoint establish?</td>
+<td><a href="https://github.com/adhithyan15/coding-adventures/blob/main/code/packages/rust/lang-aot/verification/LANG94-signed-comparison-2026-12-06/LANG94-observation.md">LANG94 observation</a> and its <a href="https://github.com/adhithyan15/coding-adventures/blob/main/code/packages/rust/lang-aot/verification/LANG94-signed-comparison-2026-12-06/publication-scope.md">publication scope</a></td>
+<td>A retained historical result, separate from current-main qualification</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>For a fresh execution claim, retain the source revision and exact input, emitted
+IR/artifact, backend and tool/runtime versions, stdout/stderr and exit status,
+expected behavior and a meaningful negative control. Missing tools and skipped
+cells remain visible. Site-build checks validate this documentation's rendering
+and links; they do not rerun the compiler examples.</p>
+<h2 id="read-the-contracts-in-more-detail">Read the contracts in more detail <a class="anchor" href="#read-the-contracts-in-more-detail" aria-label="Link to this section">#</a></h2>
+<ul>
+<li><a href="https://github.com/adhithyan15/coding-adventures/blob/main/code/specs/LANG00-generic-language-pipeline.md">Generic execution pipeline</a>
+and <a href="https://github.com/adhithyan15/coding-adventures/blob/main/code/specs/LANG01-interpreter-ir.md">IIR contract</a>.</li>
+<li><a href="https://github.com/adhithyan15/coding-adventures/blob/main/code/packages/rust/interpreter-ir/README.md">IIR package reference</a>,
+including validation, the operation registry and serialization boundaries.</li>
+<li><a href="https://github.com/adhithyan15/coding-adventures/blob/main/code/specs/SIR10-narrow-waist-semantic-ir.md">Semantic IR design</a>,
+<a href="https://github.com/adhithyan15/coding-adventures/blob/main/code/specs/SIR11-twig-to-semantic-ir.md">Twig frontend</a> and
+<a href="https://github.com/adhithyan15/coding-adventures/blob/main/code/specs/SIR12-semantic-ir-to-typescript.md">TypeScript emitter</a>.</li>
+<li><a href="https://github.com/adhithyan15/coding-adventures/blob/main/code/sites/products/data/twig.product">Twig</a> and
+<a href="https://github.com/adhithyan15/coding-adventures/blob/main/code/sites/products/data/lang-platform.product">Language Platform</a> source records.</li>
+</ul>
+<p>The <a href="https://github.com/adhithyan15/coding-adventures/issues/21028">incremental delivery program</a>
+tracks the detailed IIR chapters, executed Semantic IR walkthrough and individual
+BASIC/Brainfuck pages. Those later deliveries can build on this map without
+silently upgrading source inspection into runtime evidence.</p>
+<p class="doc-source">Rendered from <code>code/sites/products/docs/compiler-paths.md</code>. <a href="https://github.com/adhithyan15/coding-adventures/blob/main/code/sites/products/docs/compiler-paths.md">Read the file on GitHub</a>.</p>
+    </div>
+    <nav class="pager" aria-label="Previous and next pages"><a class="prev" rel="prev" href="/coding-adventures/products/lang-platform/docs/"><span class="muted">Back to</span> Documentation home</a></nav>
+  </article></main></div>
+  </div>
+  <footer class="site-footer"><div class="shell"><p>Built with <a href="/coding-adventures/blog/2026-05-12-why-forme.html">Forme</a>, the repository's own static-site pipeline. <a href="/coding-adventures/products/build-report/">Build report</a>. <a href="/coding-adventures/products/wayback/">Wayback machine</a>. <a href="/coding-adventures/factory/">How it's built</a>. <a href="/coding-adventures/about/">About</a>.</p></div></footer>
+</body>
+</html>
