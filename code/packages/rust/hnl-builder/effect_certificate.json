@@ -1,7 +1,7 @@
 {
   "schema_version": "ver24-effect-cert-v1",
   "package": "rust/hnl-builder",
-  "source_digest": "a3f30b2847879428b724e625575cfae8bcd9f2702a326c6c84c620d945ebee4b",
+  "source_digest": "7d55dba1a6dfc074dfb7920b548bd20311b466370414ea713338b16d7107b404",
   "manifest_digest": "fc286de998725db242ac16a19451a92b7a7ca09a1cfab52f246fad22e5dd228b",
   "declared_effects": [],
   "entry_points": [],
