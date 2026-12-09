@@ -84,10 +84,10 @@ public enum Hasher {
     /// environment authority, and compared field-for-field in the test suite.
     static let languageSourceInputRegistry = LanguageSourceInputRegistryProjection.value
     static let languageSourceInputRegistryDigest =
-        "812b64a02199082e549b368d4e0ec8a30319d8dd56e16e83fa689f9c5f5c294d"
+        "5f432fb4475ee60211cbe09c01f27ebb6ddc51905b65d25cdd4c736e84ded2c5"
     static let repositorySourceInputBoundaryRegistry = RepositorySourceInputBoundaryProjection.value
     static let repositorySourceInputBoundaryDigest =
-        "b0cb03cb262ce8d73a8ec88c2c97680232bc3e18237573ba6c419ac8c5c42ded"
+        "49b7b2bec0be2c9782622d177fc40dc56e6db0d8bfe9d3c15476e450f886d923"
     static var repositoryBoundaryRegisteredPaths: [String] {
         repositorySourceInputBoundaryRegistry.registeredInputPaths
     }
