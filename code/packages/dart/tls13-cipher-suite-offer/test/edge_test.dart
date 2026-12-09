@@ -213,5 +213,36 @@ void main() {
       expect(offer.encode(output), 4);
       expect(output, Uint8List.fromList([0, 2, 0x13, 0x03]));
     });
+
+    test('offers compare wires and policy by value', () {
+      ClientCipherSuiteOffer offer(List<int> wires, CipherSuitePolicy policy) =>
+          ClientCipherSuiteOffer(wires, policy);
+      final full = policy([
+        CipherSuite.tlsAes128GcmSha256,
+        CipherSuite.tlsAes256GcmSha384,
+      ]);
+      expect(
+        offer([0x1301, 0x1302], full),
+        offer([0x1301, 0x1302], full),
+      );
+      expect(
+        offer([0x1301, 0x1302], full).hashCode,
+        offer([0x1301, 0x1302], full).hashCode,
+      );
+      expect(
+        offer([0x1301, 0x1302], full) == offer([0x1302, 0x1301], full),
+        isFalse,
+      );
+      expect(
+        offer([0x1301, 0x1302], full) == offer([0x1301], full),
+        isFalse,
+      );
+      expect(
+        offer([0x1301], full) ==
+            offer([0x1301], policy([CipherSuite.tlsAes128GcmSha256])),
+        isFalse,
+      );
+      expect(offer([0x1301], full) == 'nope', isFalse);
+    });
   });
 }

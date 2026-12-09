@@ -252,6 +252,27 @@ final class ClientCipherSuiteOffer {
   String toString() =>
       'ClientCipherSuiteOffer { cipher_suite_count: ${_wireIds.length}, '
       'wire_ids: "[OPAQUE POLICY DATA]", .. }';
+
+  @override
+  bool operator ==(Object other) =>
+      other is ClientCipherSuiteOffer &&
+      _wireIdsEqual(other._wireIds, _wireIds) &&
+      other._policy == _policy;
+
+  @override
+  int get hashCode => Object.hash(Object.hashAll(_wireIds), _policy);
+}
+
+bool _wireIdsEqual(List<int> a, List<int> b) {
+  if (a.length != b.length) {
+    return false;
+  }
+  for (var i = 0; i < a.length; i++) {
+    if (a[i] != b[i]) {
+      return false;
+    }
+  }
+  return true;
 }
 
 bool _selectOk(CipherSuitePolicy policy, int wireId) {

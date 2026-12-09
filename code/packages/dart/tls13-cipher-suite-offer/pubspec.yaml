@@ -1,5 +1,5 @@
 name: coding_adventures_tls13_cipher_suite_offer
-version: 0.1.0
+version: 0.1.1
 description: 'Bounded TLS 1.3 client cipher-suite offer framing and selection binding.'
 repository: https://github.com/adhithyan15/coding-adventures/tree/main/code/packages/dart/tls13-cipher-suite-offer
 publish_to: none
