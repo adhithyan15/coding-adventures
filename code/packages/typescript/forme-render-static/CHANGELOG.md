@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Render code blocks with `focusableCodeBlocks` so scrollable `<pre>` regions are focusable and named (PF02).
+
 - Migrated test suite from Vitest to `@coding-adventures/test-bootstrap` and native Node `--test --experimental-transform-types --experimental-test-coverage`.
 
 - **Security:** Fixed CodeQL `js/polynomial-redos` alert (`#235`) in `publicUrl` (`src/index.ts:286`) by replacing `siteUrl.replace(/\/+$/, "")` with an O(N) trailing `'/'` loop (`charCodeAt(end - 1) === 47`), and added `tests/public-url.test.ts`.
