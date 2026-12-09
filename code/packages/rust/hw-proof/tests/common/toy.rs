@@ -56,6 +56,9 @@ pub enum ToyNet {
     PcNoSkip,
     /// The second byte's payload is not added (`lat` is dropped from the sum).
     AccIgnoresLat,
+    /// `phase` has no reset: the refinement still holds (it starts from a boundary state),
+    /// but one reset clock does not reach a boundary state (the second form of `reset`).
+    PhaseNoReset,
 }
 
 fn half_inc(b: &mut NetlistBuilder, x: &[Sig], by: Sig) -> Vec<Sig> {
@@ -134,7 +137,11 @@ pub fn toy_cpu_hnl(v: ToyNet) -> Netlist {
     for k in 0..3 {
         b.dff_r_into(acc_next[k], clk, rst, acc[k]);
     }
-    b.dff_r_into(phase_next, clk, rst, phase);
+    if v == ToyNet::PhaseNoReset {
+        b.dff_into(phase_next, clk, phase);
+    } else {
+        b.dff_r_into(phase_next, clk, rst, phase);
+    }
     for k in 0..3 {
         b.dff_r_into(lat_next[k], clk, rst, lat[k]);
     }
@@ -381,4 +388,93 @@ impl ToyParts {
             .ignore_output("ph")
             .data_input("rom")
     }
+}
+
+// -------------------------------------------------------------------- the oracle --
+
+fn val(bits: &[bool]) -> u8 {
+    bits.iter()
+        .enumerate()
+        .fold(0, |a, (k, &b)| a | (u8::from(b) << k))
+}
+
+/// **The explicit-state oracle** of the toy refinement: it runs the netlist on
+/// `hnl_flat::Machine` (the cycle model, which shares no code with the AIG the engine proves
+/// over) from state `s` with the inputs `i` of two clocks (`rst`, `rom[0..4]` each), and
+/// checks every obligation of VER18 5.6 against a plain-Rust model of the toy ISA (which
+/// shares no code with [`ToyIsa`]).
+///
+/// `None` when the point is outside the premise (the start state is not a boundary state
+/// satisfying `Inv`, or `Rst` is asserted at a clock). Otherwise the obligations violated:
+/// `"(b')"`, `"(b)"`, `"(c)"`, `"(d)"`, in the order found, without repeats.
+pub fn toy_oracle_with(m: &mut hnl_flat::Machine, s: &[bool], i: &[bool]) -> Option<Vec<&'static str>> {
+    if s[9] || s[10] || val(&s[3..6]) != 0 || i[0] || i[5] {
+        return None;
+    }
+    let (rom1, rom2) = (val(&i[1..5]), val(&i[6..10]));
+    let two = rom1 & 8 != 0;
+    let c: usize = if two { 2 } else { 1 };
+    let (pc, acc) = (val(&s[6..9]), val(&s[0..3]));
+    let imm = ((rom1 & 7) + if two { rom2 & 7 } else { 0 }) & 7;
+    let (pc_want, acc_want) = ((pc + c as u8) & 7, (acc + imm) & 7);
+    m.set_state(s).expect("the state has the right width");
+    let mut v: Vec<&'static str> = Vec::new();
+    let mut push = |v: &mut Vec<&'static str>, t: &'static str| {
+        if !v.contains(&t) {
+            v.push(t);
+        }
+    };
+    for k in 0..c {
+        let mut ins = vec![false];
+        ins.extend_from_slice(&i[5 * k..5 * k + 5]);
+        let o = m.step(&ins).expect("the cycle model steps");
+        if val(&o[0..3]) != (pc + k as u8) & 7 || val(&o[3..6]) != acc {
+            push(&mut v, "(d)");
+        }
+        if k + 1 < c && !m.state()[9] {
+            push(&mut v, "(b')");
+        }
+    }
+    let end = m.state();
+    if end[9] || end[10] || val(&end[3..6]) != 0 {
+        push(&mut v, "(b)");
+    }
+    if val(&end[6..9]) != pc_want || val(&end[0..3]) != acc_want {
+        push(&mut v, "(c)");
+    }
+    Some(v)
+}
+
+/// [`toy_oracle_with`] on a fresh machine.
+pub fn toy_oracle(net: &FlatNetlist, s: &[bool], i: &[bool]) -> Option<Vec<&'static str>> {
+    let mut m = hnl_flat::Machine::new(net).expect("the netlist runs");
+    toy_oracle_with(&mut m, s, i)
+}
+
+/// The oracle over **every** boundary state satisfying `Inv` and every input pair: the
+/// violations that occur anywhere. Empty: the refinement holds.
+pub fn toy_oracle_exhaustive(net: &FlatNetlist) -> Vec<&'static str> {
+    let mut m = hnl_flat::Machine::new(net).expect("the netlist runs");
+    let mut all: Vec<&'static str> = Vec::new();
+    for st in 0..64u32 {
+        // acc = bits 0..3, pc = bits 6..9; everything else 0 (phase, z, lat).
+        let mut s = vec![false; 11];
+        for b in 0..3 {
+            s[b] = (st >> b) & 1 == 1;
+            s[6 + b] = (st >> (3 + b)) & 1 == 1;
+        }
+        for r in 0..256u32 {
+            let mut i = vec![false; 10];
+            for b in 0..4 {
+                i[1 + b] = (r >> b) & 1 == 1;
+                i[6 + b] = (r >> (4 + b)) & 1 == 1;
+            }
+            for t in toy_oracle_with(&mut m, &s, &i).expect("in the premise") {
+                if !all.contains(&t) {
+                    all.push(t);
+                }
+            }
+        }
+    }
+    all
 }
