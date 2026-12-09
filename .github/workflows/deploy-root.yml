@@ -106,6 +106,12 @@ jobs:
 
       - name: Prove write-free target plan
         working-directory: code/sites/landing-page
+        env:
+          # The dry run only reads repository metadata, but authenticating its
+          # GitHub API requests avoids the shared unauthenticated rate limit
+          # (60 requests an hour per runner IP), which failed this step on
+          # unrelated PRs. The job's token is read-only (contents: read).
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: npm run deploy:dry-run
 
       - name: Prove filesystem rollback contract

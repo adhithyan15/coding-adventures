@@ -14,7 +14,7 @@
       "packages": [],
       "dependency_edges": [],
       "orphan_package_root_snapshot": {
-        "registry_sha256": "44ab659088bba5123fe5af33b7091f77c4abf3bb0b25c31fbb61aeda59236d9b",
+        "registry_sha256": "69f3898136e3a4020418d19cce548b7b744c9eb67369b6d322b04204221d13f9",
         "roots": [
           {"path": "code/packages/csharp/alpha", "language": "csharp", "kind": "package", "source_evidence": "code/packages/csharp/alpha/Program.cs"},
           {"path": "code/packages/dart/alpha", "language": "dart", "kind": "package", "source_evidence": "code/packages/dart/alpha/lib/main.dart"},

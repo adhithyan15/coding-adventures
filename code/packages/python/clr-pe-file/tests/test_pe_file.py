@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-import pytest
+from collections.abc import Callable
 
 from clr_pe_file import decode_clr_pe_file
 from clr_pe_file.pe_file import (
@@ -12,6 +12,14 @@ from clr_pe_file.pe_file import (
     _resolve_typedef_or_ref_name,
 )
 from clr_pe_file.testing import hello_world_dll_bytes
+from coding_adventures_test_bootstrap import (
+    PASS,
+    Ctx,
+    HarnessVerdict,
+    Suite,
+    expect,
+    run_main,
+)
 
 
 def test_decode_hello_world_clr_assembly() -> None:
@@ -74,5 +82,30 @@ def test_compressed_uint_and_invalid_pe_cases() -> None:
     assert _read_compressed_uint(bytes([0x80, 0x80]), 0) == (128, 2)
     assert _read_compressed_uint(bytes([0xC0, 0x00, 0x01, 0x00]), 0) == (256, 4)
 
-    with pytest.raises(ValueError, match="Expected PE signature"):
-        decode_clr_pe_file(b"not-a-pe")
+    expect(lambda: decode_clr_pe_file(b"not-a-pe")).to_raise(
+        ValueError, "Expected PE signature"
+    )
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def register_tests(suite: Suite) -> None:
+    """Register all clr-pe-file tests into ``suite``."""
+    for name, obj in list(globals().items()):
+        if name.startswith("test_") and callable(obj):
+            suite.add(f"pe_file/{name}", _wrap(obj))
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))

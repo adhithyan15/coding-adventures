@@ -310,7 +310,7 @@ hashingSpec = describe "package hashing" $ do
         languageSourceInputRegistryValue `shouldBe` checked
         canonicalRegistryDigest checked `shouldBe` languageSourceInputRegistryDigest
         languageSourceInputRegistryDigest
-            `shouldBe` "44ab659088bba5123fe5af33b7091f77c4abf3bb0b25c31fbb61aeda59236d9b"
+            `shouldBe` "69f3898136e3a4020418d19cce548b7b744c9eb67369b6d322b04204221d13f9"
 
     it "makes every embedded registry language reachable from discovery" $ do
         let rules = registryLanguages languageSourceInputRegistry
