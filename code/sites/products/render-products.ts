@@ -37,7 +37,7 @@ import {
 import { createOutputProvenance } from "@coding-adventures/forme-identity";
 import { defineStage } from "@coding-adventures/forme-stage";
 import { REPORT_JSON_ROUTE, REPORT_PAGE_ROUTE, REPORT_SLUG, buildReport, describeOutput, reportJson, type PublishedBuildReport } from "./build-report.ts";
-import { BASE, FORME_LINK, REPO_URL, SITE_ORIGIN, attr, document, html } from "./site-shell.ts";
+import { BASE, FORME_LINK, REPO_URL, SITE_ORIGIN, attr, document, html, preOpen } from "./site-shell.ts";
 import { parsePageModel, type PageModel } from "./page-model.ts";
 import { WAYBACK_ROUTE, WAYBACK_SLUG, parseWaybackCollection, waybackEntries, type WaybackCollection } from "./wayback-model.ts";
 import { renderWayback, renderWaybackSubpage } from "./render-wayback.ts";
@@ -488,7 +488,7 @@ function tryIt(model: ProductModel): string {
     ? ""
     : `<p><a class="button" href="${attr(model.demo.href)}">${html(model.demo.label)}</a></p>`;
   const commands = model.commands.map(c => `<figure class="command">
-      <pre tabindex="0"><code>${html(c.cmd)}</code></pre>
+      ${preOpen("Terminal command")}<code>${html(c.cmd)}</code></pre>
       <figcaption><strong>Expected:</strong> ${html(c.expected)} <span class="recorded">Recorded by hand from the PF00 audit; CI does not run it yet.</span></figcaption></figure>`).join("");
   return demo + commands || `<p class="empty">No commands recorded yet.</p>`;
 }

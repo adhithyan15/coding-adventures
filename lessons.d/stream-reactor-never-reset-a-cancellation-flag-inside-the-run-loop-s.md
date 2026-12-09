@@ -1,3 +1,7 @@
+---
+category: Native extensions & FFI
+---
+
 # stream-reactor — never reset a cancellation flag inside the run loop's own entry
 
 **Date:** 2026-06-14

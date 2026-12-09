@@ -1,0 +1,111 @@
+{
+  "schema_version": 1,
+  "bridge": {
+    "name": "mermaid-diagram-ir-json",
+    "version": "0.1.0"
+  },
+  "parser": {
+    "name": "mermaid-parser",
+    "version": "0.172.0",
+    "mermaid_compat": "11.16.1"
+  },
+  "source": {
+    "bytes": 134,
+    "sha256": "1a9da4758bb4a36afb24f560b0988099533cb6ccd2862032ea0946c0595fac50"
+  },
+  "status": "ok",
+  "family": "state",
+  "diagram": {
+    "kind": "graph",
+    "direction": "tb",
+    "nodes": [
+      {
+        "id": "s1",
+        "label": {
+          "text": "A described state"
+        },
+        "shape": "rounded_rect",
+        "sourceShape": "rounded_rect"
+      },
+      {
+        "id": "ln",
+        "label": {
+          "text": "Long name"
+        },
+        "shape": "rounded_rect",
+        "sourceShape": "rounded_rect"
+      },
+      {
+        "id": "fk",
+        "label": {
+          "text": ""
+        },
+        "shape": "rect",
+        "sourceShape": "bar",
+        "style": {
+          "fill": "#111827",
+          "stroke": "#111827"
+        }
+      },
+      {
+        "id": "__state_start_0",
+        "label": {
+          "text": ""
+        },
+        "shape": "ellipse",
+        "sourceShape": "ellipse"
+      },
+      {
+        "id": "__state_end_1",
+        "label": {
+          "text": ""
+        },
+        "shape": "ellipse",
+        "sourceShape": "ellipse"
+      }
+    ],
+    "edges": [
+      {
+        "from": {
+          "node": "__state_start_0"
+        },
+        "to": {
+          "node": "s1"
+        },
+        "kind": "directed",
+        "sourceKind": "directed"
+      },
+      {
+        "from": {
+          "node": "s1"
+        },
+        "to": {
+          "node": "fk"
+        },
+        "kind": "directed",
+        "sourceKind": "directed"
+      },
+      {
+        "from": {
+          "node": "fk"
+        },
+        "to": {
+          "node": "ln"
+        },
+        "kind": "directed",
+        "sourceKind": "directed"
+      },
+      {
+        "from": {
+          "node": "ln"
+        },
+        "to": {
+          "node": "__state_end_1"
+        },
+        "kind": "directed",
+        "sourceKind": "directed"
+      }
+    ],
+    "hideEmptyDescriptions": false
+  }
+}

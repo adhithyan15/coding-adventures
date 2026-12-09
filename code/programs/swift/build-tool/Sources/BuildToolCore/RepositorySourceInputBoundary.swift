@@ -109,7 +109,7 @@ enum RepositorySourceInputBoundaryProjection {
     private static let embeddedJSON = #"""
         {
           "schema_version": 1,
-          "language_source_input_registry_sha256": "f55656b8e0f5e29690bda8b1a31885e695e724ff09c8ace81fdaab967c33a73c",
+          "language_source_input_registry_sha256": "56b0038f6f73ac0779511ad53928da26ff15dfc9d3c84e0484ec0e59bccf38d8",
           "boundaries": [
             {
               "id": "dart-hash-map-v1-corpus-input",
