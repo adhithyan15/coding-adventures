@@ -1,3 +1,7 @@
+---
+category: Rust
+---
+
 # Native failure assertions should print the registered outcome
 
 - **Category:** Rust

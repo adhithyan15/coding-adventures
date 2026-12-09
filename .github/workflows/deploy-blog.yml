@@ -148,6 +148,67 @@ jobs:
           test -n "$(find code/sites/blog/dist/blog/assets -type f -name 'forme-pipeline.*.svg' -print -quit)"
           ! grep -R "forme-asset:" code/sites/blog/dist/blog
 
+      - name: Install reviewed Chrome for Testing
+        id: chrome
+        uses: browser-actions/setup-chrome@48ad923757ca74d66703209fe939badbdf80f2f4 # v2.2.0
+        with:
+          chrome-version: 154.0.8037.92
+          install-dependencies: true
+
+      - name: Install the reviewed Chrome SUID sandbox
+        env:
+          CHROME_PATH: ${{ steps.chrome.outputs.chrome-path }}
+          FORME_CHROME_SANDBOX_SHA256: 24beb85e4149c65db5bf40fa307721143d0883ab8952e60dde1158606f644dee
+        run: |
+          sandbox_source="$(dirname "$CHROME_PATH")/chrome_sandbox"
+          sandbox_target=/usr/local/sbin/forme-chrome-sandbox
+          test -f "$sandbox_source"
+          test ! -L "$sandbox_source"
+          test "$(stat -c '%F %h' "$sandbox_source")" = "regular file 1"
+          test "$(sha256sum "$sandbox_source" | cut -d ' ' -f 1)" = \
+            "$FORME_CHROME_SANDBOX_SHA256"
+          sudo install -o root -g root -m 0755 "$sandbox_source" "$sandbox_target"
+          sudo chmod 4755 "$sandbox_target"
+          test "$(stat -c '%F %h %U:%G %a' "$sandbox_target")" = \
+            "regular file 1 root:root 4755"
+          test "$(sha256sum "$sandbox_target" | cut -d ' ' -f 1)" = \
+            "$FORME_CHROME_SANDBOX_SHA256"
+
+      - name: Bootstrap the responsive-audit harness (blog package)
+        working-directory: code/sites/blog
+        run: npm run bootstrap
+
+      # PF02a negative controls: the real audit must FAIL each hand-written bad
+      # fixture and PASS the clean one.  Without CHROME_PATH they skip (NOT_RUN),
+      # so they run here, where the pinned Chrome exists, before the gate itself.
+      - name: Prove the responsive gate fails on bad pages (PF02a negative controls)
+        working-directory: code/sites/blog
+        env:
+          CHROME_PATH: ${{ steps.chrome.outputs.chrome-path }}
+          CHROME_DEVEL_SANDBOX: /usr/local/sbin/forme-chrome-sandbox
+        run: npx vitest run responsive-audit.fixtures.test.ts
+
+      # PF02a: every built HTML route at 320/360/390/768/1280 CSS px, blocking.
+      # Exit 0 PASS; 1 FAIL; 2 INCOMPLETE; 3 usage/environment error.
+      - name: Enforce every-page responsive geometry (PF02a)
+        working-directory: code/sites/blog
+        env:
+          CHROME_PATH: ${{ steps.chrome.outputs.chrome-path }}
+          CHROME_DEVEL_SANDBOX: /usr/local/sbin/forme-chrome-sandbox
+        run: >
+          npm run quality:responsive --
+          --out "$RUNNER_TEMP/responsive-report-blog.json"
+          =../blog/dist
+
+      - name: Upload responsive geometry report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: pf02a-responsive-report-blog
+          path: ${{ runner.temp }}/responsive-report-blog.json
+          if-no-files-found: warn
+          retention-days: 14
+
       - name: Prove write-free target plan
         working-directory: code/sites/blog
         env:

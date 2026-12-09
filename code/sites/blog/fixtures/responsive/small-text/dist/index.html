@@ -1,0 +1,18 @@
+<!doctype html>
+<!-- PF02a negative-control fixture "small-text".
+Two unreadable texts: 9px font, and 16px text shrunk by transform scale(0.4)
+to 6.4px rendered. Triggers small-text twice at 320px.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>body{margin:0;font:16px/1.5 sans-serif}.tiny{font-size:9px}.shrunk{transform:scale(.4);transform-origin:0 0}</style>
+<title>fixture: small-text</title>
+</head>
+<body>
+<h1>Small text</h1>
+<p class="tiny">Nine pixel text.</p>
+<div class="shrunk">Shrunk by a transform.</div>
+</body>
+</html>
