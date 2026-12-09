@@ -1,0 +1,16 @@
+name: coding_adventures_protobuf
+version: 0.1.0
+description: 'Protocol Buffers wire-format codec: varints, fixed and length-delimited fields.'
+repository: https://github.com/adhithyan15/coding-adventures/tree/main/code/packages/dart/protobuf
+publish_to: none
+
+environment:
+  sdk: ^3.0.0
+
+dev_dependencies:
+  test: ^1.24.0
+  coverage: ^1.6.0
+  coding_adventures_pbt:
+    path: ../pbt
+  coding_adventures_fuzz:
+    path: ../fuzz
