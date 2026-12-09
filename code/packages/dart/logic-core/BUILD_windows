@@ -1,7 +1,8 @@
-cd ../bignum-core && dart pub get
-cd ../grammar-tools && dart pub get
-cd ../pbt && dart pub get
 cd ../fuzz && dart pub get
+cd ../pbt && dart pub get
+cd ../bignum-core && dart pub get
+cd ../test-bootstrap && dart pub get
+cd ../grammar-tools && dart pub get
 cd ../logic-core && dart pub get
 dart format --output=none --set-exit-if-changed lib test
 dart analyze --fatal-infos
