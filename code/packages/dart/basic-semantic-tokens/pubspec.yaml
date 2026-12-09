@@ -1,0 +1,22 @@
+name: coding_adventures_basic_semantic_tokens
+version: 0.1.0
+description: 'Semantic-token extraction for Dartmouth BASIC editors and LSP servers.'
+repository: https://github.com/adhithyan15/coding-adventures/tree/main/code/packages/dart/basic-semantic-tokens
+publish_to: none
+
+environment:
+  sdk: ^3.0.0
+
+dependencies:
+  coding_adventures_dartmouth_basic_lexer:
+    path: ../dartmouth-basic-lexer
+  coding_adventures_lexer:
+    path: ../lexer
+
+dev_dependencies:
+  test: ^1.24.0
+  coverage: ^1.6.0
+  coding_adventures_pbt:
+    path: ../pbt
+  coding_adventures_fuzz:
+    path: ../fuzz
