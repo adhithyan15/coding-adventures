@@ -4,6 +4,20 @@ All notable changes to the products site are recorded here.
 
 ## [Unreleased]
 
+### Fixed (stale facts, checked against merged PRs)
+
+- Nib: codegen fixes #20601/#20602/#20604/#20605 and fail-closed follow-ups
+  #20608/#20612/#20614/#20616 are merged; removed the "not on main"
+  limitations and corrected the timeline.
+- Wayback: VisiCalc, Macsyma and Unix First Edition are Live (their deploy
+  workflows ran green); their routes are now preserved routes.
+- Capability security: PF-041 install sandbox (#20610) is on main; capability
+  manifest and Rust crate counts now match `portfolio-stats.json`.
+- Board VM (#20589), Mosaic gallery (#20592), Nibble-4 (#21025): no longer
+  described as open. Lang platform: dropped the stale-header limitation.
+- Related posts filled in for Forme, Build tool, Kiln, Capability security and
+  Mosaic (only posts dated on or before 2026-12-09).
+
 - Supply a deterministic activity fixture to package build tests. The Blog
   build waits for the Products output it checks.
 
