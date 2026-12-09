@@ -1,0 +1,34 @@
+name: coding_adventures_tls13_record_protection
+version: 0.1.0
+description: 'Data-driven routing for reviewed TLS 1.3 record protection.'
+repository: https://github.com/adhithyan15/coding-adventures/tree/main/code/packages/dart/tls13-record-protection
+publish_to: none
+
+environment:
+  sdk: ^3.0.0
+
+dependencies:
+  coding_adventures_tls13_aes128_gcm_record:
+    path: ../tls13-aes128-gcm-record
+  coding_adventures_tls13_chacha20_poly1305_record:
+    path: ../tls13-chacha20-poly1305-record
+  coding_adventures_tls13_cipher_suite_policy:
+    path: ../tls13-cipher-suite-policy
+  coding_adventures_tls13_inner_plaintext:
+    path: ../tls13-inner-plaintext
+  coding_adventures_tls13_record:
+    path: ../tls13-record
+  coding_adventures_tls13_record_protection_state:
+    path: ../tls13-record-protection-state
+
+dev_dependencies:
+  test: ^1.24.0
+  coverage: ^1.6.0
+  coding_adventures_hkdf:
+    path: ../hkdf
+  coding_adventures_tls13_traffic_key_material:
+    path: ../tls13-traffic-key-material
+  coding_adventures_pbt:
+    path: ../pbt
+  coding_adventures_fuzz:
+    path: ../fuzz
