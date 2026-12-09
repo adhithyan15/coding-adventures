@@ -44,6 +44,15 @@ import type { Token } from "@coding-adventures/lexer";
 import { TOKEN_GRAMMAR } from "./_grammar.js";
 
 /**
+ * Lattice skips whitespace and comments, but CSS selectors give whitespace
+ * meaning: `.a .b` (descendant) is not `.a.b` (compound).  Requesting source
+ * info stamps every token with `startOffset`/`endOffset`, so downstream
+ * stages can tell "adjacent" tokens from "separated by skipped text" without
+ * the grammar having to carry a whitespace token (see issue #21009).
+ */
+const LEXER_OPTIONS = { preserveSourceInfo: true } as const;
+
+/**
  * Create a GrammarLexer instance configured for Lattice source text.
  *
  * This function:
@@ -61,7 +70,7 @@ import { TOKEN_GRAMMAR } from "./_grammar.js";
  *     const tokens = lexer.tokenize();
  */
 export function createLatticeLexer(source: string): GrammarLexer {
-  return new GrammarLexer(source, TOKEN_GRAMMAR);
+  return new GrammarLexer(source, TOKEN_GRAMMAR, LEXER_OPTIONS);
 }
 
 /**
@@ -103,7 +112,7 @@ export function createLatticeLexer(source: string): GrammarLexer {
  *     //  Token(NUMBER, "1"), Token(SEMICOLON, ";"), Token(EOF, "")]
  */
 export function tokenizeLatticeLexer(source: string): Token[] {
-  return grammarTokenize(source, TOKEN_GRAMMAR);
+  return grammarTokenize(source, TOKEN_GRAMMAR, LEXER_OPTIONS);
 }
 
 // Re-export Token type for consumers that need it
