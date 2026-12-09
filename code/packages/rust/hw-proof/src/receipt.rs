@@ -296,7 +296,7 @@ pub fn rung_of(row: &Row) -> Rung {
 /// is the rung of `rows[k]`.
 ///
 /// `rows` may be anything a caller built by hand, so this function trusts nothing: it runs
-/// the same per-row audit as `gen` runs on what it emits ([`audit_row`]), and a row that
+/// the same per-row audit as `gen` runs on what it emits (the private `audit_row`), and a row that
 /// fails it ranks `Tested`, the lowest rung.
 ///
 /// ```text
@@ -308,7 +308,7 @@ pub fn rung_of(row: &Row) -> Rung {
 ///
 /// A cited row cites nothing itself (the audit requires it), so one level of `min` is the
 /// whole fixed point, and the work is linear in the size of the rows: every `cites` list is
-/// at most [`MAX_CITES`] long or the row fails the audit before the list is walked.
+/// at most `MAX_CITES` long or the row fails the audit before the list is walked.
 pub fn rungs(rows: &[Row]) -> Vec<Rung> {
     let refs: Vec<&Row> = rows.iter().collect();
     let index = Index::of(&refs);
