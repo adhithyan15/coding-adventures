@@ -1,11 +1,12 @@
-cd ../pbt && dart pub get
 cd ../fuzz && dart pub get
+cd ../pbt && dart pub get
 cd ../constraint-core && dart pub get
-cd ../constraint-instructions && dart pub get
+cd ../drat-check && dart pub get
 cd ../cdcl-sat && dart pub get
 cd ../bit-blaster && dart pub get
-cd ../drat-check && dart pub get
+cd ../constraint-instructions && dart pub get
 cd ../constraint-engine && dart pub get
+cd ../smt-lib-format && dart pub get
 cd ../constraint-vm && dart pub get
 cd ../lang-refined-types && dart pub get
 cd ../lang-refinement-checker && dart pub get
