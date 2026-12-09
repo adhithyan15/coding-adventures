@@ -1,5 +1,6 @@
-cd ../document-ast && dart pub get
 cd ../pbt && dart pub get
+cd ../test-bootstrap && dart pub get
+cd ../document-ast && dart pub get
 cd ../fuzz && dart pub get
 cd ../gfm-parser && dart pub get
 dart format --output=none --set-exit-if-changed lib test
