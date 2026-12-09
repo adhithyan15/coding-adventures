@@ -108,6 +108,39 @@ class Matrix {
     );
   }
 
+  /// Solves the linear system `A * x = b` for `x` via Gaussian
+  /// elimination with partial pivoting, where `A` is this matrix.
+  ///
+  /// Throws [ArgumentError] when this matrix is not square or `b`
+  /// has the wrong length, and [StateError] when the matrix is
+  /// singular (or numerically indistinguishable from singular).
+  /// Error texts match the reference crate's `solve` exactly.
+  List<double> solve(List<double> b) {
+    if (rows != cols) {
+      throw ArgumentError(
+        'solve requires a square matrix, got ${rows}x$cols',
+      );
+    }
+    if (b.length != rows) {
+      throw ArgumentError(
+        'solve: b has ${b.length} entries, matrix has $rows rows',
+      );
+    }
+    final n = rows;
+    // NOTE: the reference returns an empty vector for n == 0, but
+    // this lane cannot construct a 0x0 matrix (`Matrix` rejects
+    // empty input), so that arm is provably unreachable here and
+    // omitted rather than carried untestable.
+
+    // Augmented working matrix [A | b], eliminated in place.
+    final aug = <List<double>>[
+      for (var i = 0; i < n; i++) [..._data[i], b[i]],
+    ];
+
+    _eliminateForward(aug, n);
+    return _backSubstitute(aug, n);
+  }
+
   double get(int row, int column) {
     _checkIndex(row, column);
     return _data[row][column];
@@ -363,5 +396,61 @@ class Matrix {
     if (rows <= 0 || cols <= 0) {
       throw ArgumentError('matrix dimensions must be positive');
     }
+  }
+
+  /// Pivot magnitude below which a matrix counts as singular.
+  static const double _singularEpsilon = 1e-10;
+
+  /// Forward-eliminate the augmented `n x (n+1)` matrix in place,
+  /// choosing each pivot by partial pivoting (largest absolute
+  /// value in the column, last one winning ties — exactly the
+  /// reference's `max_by` + `total_cmp` semantics, where the
+  /// absolute values are non-negative or NaN).
+  static void _eliminateForward(List<List<double>> aug, int n) {
+    for (var k = 0; k < n; k++) {
+      var pivotRow = k;
+      for (var i = k + 1; i < n; i++) {
+        final a = aug[i][k].abs();
+        final b = aug[pivotRow][k].abs();
+        final cmp =
+            a.isNaN ? (b.isNaN ? 0 : 1) : (b.isNaN ? -1 : a.compareTo(b));
+        if (cmp >= 0) {
+          pivotRow = i;
+        }
+      }
+      if (aug[pivotRow][k].abs() < _singularEpsilon) {
+        throw StateError(
+          'matrix is singular (or numerically indistinguishable from singular)',
+        );
+      }
+      if (pivotRow != k) {
+        final tmp = aug[pivotRow];
+        aug[pivotRow] = aug[k];
+        aug[k] = tmp;
+      }
+      for (var r = k + 1; r < n; r++) {
+        final factor = aug[r][k] / aug[k][k];
+        if (factor != 0.0) {
+          for (var c = k; c <= n; c++) {
+            aug[r][c] -= factor * aug[k][c];
+          }
+        }
+      }
+    }
+  }
+
+  /// Back-substitute a row-echelon-form augmented `n x (n+1)`
+  /// matrix (as produced by [_eliminateForward]) to recover the
+  /// solution vector.
+  static List<double> _backSubstitute(List<List<double>> aug, int n) {
+    final x = List<double>.filled(n, 0.0);
+    for (var i = n - 1; i >= 0; i--) {
+      var sum = aug[i][n];
+      for (var j = i + 1; j < n; j++) {
+        sum -= aug[i][j] * x[j];
+      }
+      x[i] = sum / aug[i][i];
+    }
+    return x;
   }
 }
