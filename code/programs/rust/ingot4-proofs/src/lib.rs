@@ -45,6 +45,8 @@ pub mod acc_spec;
 pub mod alu_spec;
 pub mod blocks;
 pub mod cli;
+pub mod cpu;
+pub mod cpu_spec;
 pub mod decoder_spec;
 pub mod jcn_spec;
 pub mod pc_spec;
