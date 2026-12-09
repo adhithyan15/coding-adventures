@@ -1,0 +1,18 @@
+name: coding_adventures_rsa_pkcs1_v1_5_sha256
+version: 0.1.0
+description: 'Exact RFC 8017 PKCS #1 v1.5 SHA-256 encoded-message validation.'
+repository: https://github.com/adhithyan15/coding-adventures/tree/main/code/packages/dart/rsa-pkcs1-v1-5-sha256
+publish_to: none
+
+environment:
+  sdk: ^3.0.0
+
+dependencies:
+
+dev_dependencies:
+  test: ^1.24.0
+  coverage: ^1.6.0
+  coding_adventures_pbt:
+    path: ../pbt
+  coding_adventures_fuzz:
+    path: ../fuzz
