@@ -402,6 +402,21 @@ fn val(bits: &[bool]) -> u8 {
         .fold(0, |a, (k, &b)| a | (u8::from(b) << k))
 }
 
+/// What the oracle is asked about: the bound `K` and which `Inv` conjuncts the claim assumes
+/// (and so which the end state must satisfy). `Boundary` is always `phase = 0`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct OracleCfg {
+    pub k: usize,
+    pub inv_z: bool,
+    pub inv_lat: bool,
+}
+
+pub const FULL: OracleCfg = OracleCfg {
+    k: 2,
+    inv_z: true,
+    inv_lat: true,
+};
+
 /// **The explicit-state oracle** of the toy refinement: it runs the netlist on
 /// `hnl_flat::Machine` (the cycle model, which shares no code with the AIG the engine proves
 /// over) from state `s` with the inputs `i` of two clocks (`rst`, `rom[0..4]` each), and
@@ -409,21 +424,32 @@ fn val(bits: &[bool]) -> u8 {
 /// shares no code with [`ToyIsa`]).
 ///
 /// `None` when the point is outside the premise (the start state is not a boundary state
-/// satisfying `Inv`, or `Rst` is asserted at a clock). Otherwise the obligations violated:
-/// `"(b')"`, `"(b)"`, `"(c)"`, `"(d)"`, in the order found, without repeats.
-pub fn toy_oracle_with(m: &mut hnl_flat::Machine, s: &[bool], i: &[bool]) -> Option<Vec<&'static str>> {
-    if s[9] || s[10] || val(&s[3..6]) != 0 || i[0] || i[5] {
+/// satisfying the assumed `Inv`, or `Rst` is asserted at a clock). Otherwise the obligations
+/// violated: `"(a)"`, `"(b')"`, `"(b)"`, `"(c)"`, `"(d)"`, in the order found, without
+/// repeats. A point where the instruction needs more clocks than `K` has only `"(a)"`.
+pub fn toy_oracle_cfg(
+    m: &mut hnl_flat::Machine,
+    s: &[bool],
+    i: &[bool],
+    cfg: OracleCfg,
+) -> Option<Vec<&'static str>> {
+    if s[9] || (cfg.inv_z && s[10]) || (cfg.inv_lat && val(&s[3..6]) != 0) || i[0] || i[5] {
         return None;
     }
     let (rom1, rom2) = (val(&i[1..5]), val(&i[6..10]));
     let two = rom1 & 8 != 0;
     let c: usize = if two { 2 } else { 1 };
+    if c > cfg.k {
+        return Some(vec!["(a)"]);
+    }
     let (pc, acc) = (val(&s[6..9]), val(&s[0..3]));
+    // The specification adds the payloads; the netlist's own `z` and `lat` are what the
+    // cycle model reports, never what the specification assumes.
     let imm = ((rom1 & 7) + if two { rom2 & 7 } else { 0 }) & 7;
     let (pc_want, acc_want) = ((pc + c as u8) & 7, (acc + imm) & 7);
     m.set_state(s).expect("the state has the right width");
     let mut v: Vec<&'static str> = Vec::new();
-    let mut push = |v: &mut Vec<&'static str>, t: &'static str| {
+    let push = |v: &mut Vec<&'static str>, t: &'static str| {
         if !v.contains(&t) {
             v.push(t);
         }
@@ -440,7 +466,7 @@ pub fn toy_oracle_with(m: &mut hnl_flat::Machine, s: &[bool], i: &[bool]) -> Opt
         }
     }
     let end = m.state();
-    if end[9] || end[10] || val(&end[3..6]) != 0 {
+    if end[9] || (cfg.inv_z && end[10]) || (cfg.inv_lat && val(&end[3..6]) != 0) {
         push(&mut v, "(b)");
     }
     if val(&end[6..9]) != pc_want || val(&end[0..3]) != acc_want {
@@ -449,23 +475,39 @@ pub fn toy_oracle_with(m: &mut hnl_flat::Machine, s: &[bool], i: &[bool]) -> Opt
     Some(v)
 }
 
+/// [`toy_oracle_cfg`] for the correct claim (`K = 2`, both `Inv` conjuncts).
+pub fn toy_oracle_with(
+    m: &mut hnl_flat::Machine,
+    s: &[bool],
+    i: &[bool],
+) -> Option<Vec<&'static str>> {
+    toy_oracle_cfg(m, s, i, FULL)
+}
+
 /// [`toy_oracle_with`] on a fresh machine.
 pub fn toy_oracle(net: &FlatNetlist, s: &[bool], i: &[bool]) -> Option<Vec<&'static str>> {
     let mut m = hnl_flat::Machine::new(net).expect("the netlist runs");
     toy_oracle_with(&mut m, s, i)
 }
 
-/// The oracle over **every** boundary state satisfying `Inv` and every input pair: the
+/// The oracle over **every** start state of the claim's premise and every input pair: the
 /// violations that occur anywhere. Empty: the refinement holds.
-pub fn toy_oracle_exhaustive(net: &FlatNetlist) -> Vec<&'static str> {
+pub fn toy_oracle_exhaustive_cfg(net: &FlatNetlist, cfg: OracleCfg) -> Vec<&'static str> {
     let mut m = hnl_flat::Machine::new(net).expect("the netlist runs");
     let mut all: Vec<&'static str> = Vec::new();
-    for st in 0..64u32 {
-        // acc = bits 0..3, pc = bits 6..9; everything else 0 (phase, z, lat).
+    // Free state bits: acc (0..3), pc (6..9); lat (3..6) unless assumed 0; z (10) unless
+    // assumed 0. phase (9) is 0 (Boundary).
+    let mut free: Vec<usize> = vec![0, 1, 2, 6, 7, 8];
+    if !cfg.inv_lat {
+        free.extend([3, 4, 5]);
+    }
+    if !cfg.inv_z {
+        free.push(10);
+    }
+    for st in 0..(1u32 << free.len()) {
         let mut s = vec![false; 11];
-        for b in 0..3 {
-            s[b] = (st >> b) & 1 == 1;
-            s[6 + b] = (st >> (3 + b)) & 1 == 1;
+        for (n, &b) in free.iter().enumerate() {
+            s[b] = (st >> n) & 1 == 1;
         }
         for r in 0..256u32 {
             let mut i = vec![false; 10];
@@ -473,7 +515,7 @@ pub fn toy_oracle_exhaustive(net: &FlatNetlist) -> Vec<&'static str> {
                 i[1 + b] = (r >> b) & 1 == 1;
                 i[6 + b] = (r >> (4 + b)) & 1 == 1;
             }
-            for t in toy_oracle_with(&mut m, &s, &i).expect("in the premise") {
+            for t in toy_oracle_cfg(&mut m, &s, &i, cfg).expect("in the premise") {
                 if !all.contains(&t) {
                     all.push(t);
                 }
@@ -481,6 +523,11 @@ pub fn toy_oracle_exhaustive(net: &FlatNetlist) -> Vec<&'static str> {
         }
     }
     all
+}
+
+/// [`toy_oracle_exhaustive_cfg`] for the correct claim.
+pub fn toy_oracle_exhaustive(net: &FlatNetlist) -> Vec<&'static str> {
+    toy_oracle_exhaustive_cfg(net, FULL)
 }
 
 /// `Rst = rst & rom[0]`: a narrower reset predicate than `RstInput`, still honest (reset
