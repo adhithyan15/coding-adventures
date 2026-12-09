@@ -258,9 +258,36 @@ impl<M: Machine> MachineObj for M {
 /// `hnl_aig::state_index`). Every state bit must have exactly one role (`HW10` otherwise).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct AbsMap {
-    pub(crate) fields: Vec<(String, Vec<usize>)>,
+    pub(crate) fields: Vec<(String, FieldBits)>,
     pub(crate) control: Vec<usize>,
     pub(crate) dont_care: Vec<usize>,
+}
+
+/// The state bits of one mapped field: a list, or a range that is **not** expanded until the
+/// claim has checked it against the netlist's state width (a range of `usize::MAX` bits must
+/// cost a comparison, never an allocation).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum FieldBits {
+    List(Vec<usize>),
+    Range { first: usize, n: usize },
+}
+
+impl FieldBits {
+    /// The number of bits the entry declares.
+    pub(crate) fn len(&self) -> usize {
+        match self {
+            FieldBits::List(v) => v.len(),
+            FieldBits::Range { n, .. } => *n,
+        }
+    }
+
+    /// The bits, in order. Call it only after `len()` has been bounded.
+    pub(crate) fn expand(&self) -> Vec<usize> {
+        match self {
+            FieldBits::List(v) => v.clone(),
+            FieldBits::Range { first, n } => (0..*n).map(|i| first.saturating_add(i)).collect(),
+        }
+    }
 }
 
 impl AbsMap {
@@ -273,14 +300,18 @@ impl AbsMap {
     /// first). A name given twice is refused when the claim is checked (`HW10`), not here: a
     /// builder that silently replaced the first entry would hide the mistake.
     pub fn field(mut self, name: &str, bits: &[usize]) -> AbsMap {
-        self.fields.push((name.to_string(), bits.to_vec()));
+        self.fields
+            .push((name.to_string(), FieldBits::List(bits.to_vec())));
         self
     }
 
     /// Map field `name` onto the `n` consecutive state bits `first .. first + n`.
-    pub fn field_range(self, name: &str, first: usize, n: usize) -> AbsMap {
-        let bits: Vec<usize> = (first..first.saturating_add(n)).collect();
-        self.field(name, &bits)
+    pub fn field_range(mut self, name: &str, first: usize, n: usize) -> AbsMap {
+        // Not expanded here: `n` is the claimant's word, and the netlist's width is not known
+        // yet. The claim bounds it (`HW10`) before it is ever collected.
+        self.fields
+            .push((name.to_string(), FieldBits::Range { first, n }));
+        self
     }
 
     /// State bits that are *control*: phase, fetch latches, anything the specification does
@@ -303,7 +334,7 @@ impl AbsMap {
         let mut t = String::from("abs-map 1\n");
         for (name, bits) in &self.fields {
             t.push_str(&format!("field {name} {}", bits.len()));
-            for b in bits {
+            for b in bits.expand() {
                 t.push_str(&format!(" {b}"));
             }
             t.push('\n');

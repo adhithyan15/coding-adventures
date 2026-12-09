@@ -520,16 +520,20 @@ fn iface_grammar(s: &str) -> Result<(), Failure> {
 /// The `iface` of a `refine` or second-form `reset` row (VER18 8.2):
 ///
 /// ```text
-///   K=<n>,boundary=<h>,bonly=<name>:<h>[+<name>:<h>...],inv=<h>,abs=<h>,rst=<h>[,env=<h>]
-///        [,ext=<h>,done=<h>[,obs=<h>],mem=<n>]          (the last group: a refine row only)
+///   K=<n>,boundary=<h>,bonly=<name>:<h>[+<name>:<h>...],inv=<h>,abs=<h>,rst=<h>[,env=<h>],
+///        init=<h>,mach=<h>
+///        [,ext=<h>,done=<h>[,obs=<h>],memory=<names>,optional=<names>,ignored=<names>,
+///         data=<names>,mem=<n>]          (the last group: a refine row only)
 /// ```
 ///
-/// `bonly` may be empty (a claim whose Boundary has no conjunct has nothing to list).
+/// `bonly` may be empty (a claim whose Boundary has no conjunct has nothing to list). Each of
+/// the four name lists is `name+name+...` (sorted, possibly empty), and `mem` is the number of
+/// names in `memory`.
 fn refine_iface_grammar(s: &str) -> Result<(), Failure> {
     let bad = || {
         Failure::finding(
             Code::Hw10,
-            "the iface field of a refine row must follow the refine grammar (K, boundary, bonly, inv, abs, rst, optional env, then ext, done, optional obs, mem)",
+            "the iface field of a refine row must follow the refine grammar (K, boundary, bonly, inv, abs, rst, optional env, init, mach, then ext, done, optional obs, memory, optional, ignored, data, mem)",
         )
     };
     let parts: Vec<&str> = s.split(',').collect();
@@ -561,14 +565,40 @@ fn refine_iface_grammar(s: &str) -> Result<(), Failure> {
     if let Some(h) = next("env") {
         hex64("an iface digest", h)?;
     }
+    for name in ["init", "mach"] {
+        hex64("an iface digest", next(name).ok_or_else(bad)?)?;
+    }
     if at.get() < parts.len() {
         hex64("an iface digest", next("ext").ok_or_else(bad)?)?;
         hex64("an iface digest", next("done").ok_or_else(bad)?)?;
         if let Some(h) = next("obs") {
             hex64("an iface digest", h)?;
         }
+        let mut named = 0usize;
+        for list in ["memory", "optional", "ignored", "data"] {
+            let names = next(list).ok_or_else(bad)?;
+            if names.is_empty() {
+                continue;
+            }
+            let mut last = "";
+            for name in names.split('+') {
+                id_token("a port name", name)?;
+                // Sorted and without repeats: one reading of the same claim.
+                if name <= last {
+                    return Err(bad());
+                }
+                last = name;
+                if list == "memory" {
+                    named += 1;
+                }
+            }
+        }
         let m = next("mem").ok_or_else(bad)?;
-        if m.is_empty() || m.len() > 3 || !m.bytes().all(|b| b.is_ascii_digit()) {
+        if m.is_empty()
+            || m.len() > 3
+            || !m.bytes().all(|b| b.is_ascii_digit())
+            || m.parse::<usize>().ok() != Some(named)
+        {
             return Err(bad());
         }
     }
@@ -615,10 +645,36 @@ fn dash<T: ToString>(v: &Option<T>) -> String {
 impl Row {
     /// Whether this row may be cited for `gate.isa-equivalence` (VER18 5.6): a `refine` row
     /// that observed its memory ports (the [`LABEL_REFINE_OBS`](crate::labels::LABEL_REFINE_OBS)
-    /// label). A row without memory observations says "correct given supplied bytes" and is
-    /// never a basis for ISA equivalence, whatever else it proves.
-    pub fn supports_isa_equivalence(&self) -> bool {
-        self.kind == Some(RowKind::Refine) && self.label == crate::labels::LABEL_REFINE_OBS
+    /// label) **and** observed each of `required_memory` as a memory port. A row without
+    /// memory observations says "correct given supplied bytes" and is never a basis for ISA
+    /// equivalence, whatever else it proves.
+    ///
+    /// The names are read from the row's own `iface` (`memory=`), not from its label: a claim
+    /// that declared `acc` its memory port and ignored the real address output has the label
+    /// but not the port a client such as `rom_addr` needs. The row must also tell one story
+    /// ([`Row::render`] would print it: the label, `mem`, `K` and the grammar agree, it cites
+    /// what it states), and a row whose obligation folded to a constant (nothing was left to
+    /// prove) is never a basis. `required_memory` empty asks only that at least one memory
+    /// port was observed.
+    pub fn supports_isa_equivalence(&self, required_memory: &[&str]) -> bool {
+        let Some(iface) = self.iface.as_deref() else {
+            return false;
+        };
+        if self.kind != Some(RowKind::Refine)
+            || self.label != crate::labels::LABEL_REFINE_OBS
+            || matches!(
+                self.collapsed,
+                Collapsed::Reason(CollapseReason::ConstantFold)
+            )
+            || iface_grammar(iface).is_err()
+            || self.consistent().is_err()
+        {
+            return false;
+        }
+        let memory: Vec<&str> = iface_part(iface, "memory")
+            .map(|m| m.split('+').filter(|n| !n.is_empty()).collect())
+            .unwrap_or_default();
+        !memory.is_empty() && required_memory.iter().all(|r| memory.contains(r))
     }
 
     /// The fields of a row must tell one story (VER18 8.2): the method and `k` follow from the
@@ -734,6 +790,55 @@ impl Row {
             )
         {
             return bad("the induction label belongs to an invariant row");
+        }
+        self.refine_story()
+    }
+
+    /// The part of [`Row::consistent`] that is about the refine family: the refine labels, the
+    /// refine `iface` grammar and its `K`, `ext`, `done` and `mem` parts belong to a refine
+    /// row (and the second form's grammar to a second-form row), and to no other.
+    fn refine_story(&self) -> Result<(), Failure> {
+        let bad = |m: &str| Err(Failure::finding(Code::Hw10, m.to_string()));
+        let label = self.label.as_str();
+        let refine_label =
+            label == crate::labels::LABEL_REFINE_OBS || label == crate::labels::LABEL_REFINE_NO_OBS;
+        let iface = self.iface.as_deref().unwrap_or("");
+        let refine_form = iface_part(iface, "boundary").is_some();
+        let has = |name: &str| iface_part(iface, name).is_some();
+        let parsed = |name: &str| iface_part(iface, name).and_then(|v| v.parse::<u32>().ok());
+        match self.kind {
+            Some(RowKind::Refine) => {
+                if !refine_form || !has("ext") || !has("done") || !has("mem") {
+                    return bad(
+                        "a refine row carries the refine iface with its ext, done and mem parts",
+                    );
+                }
+                if parsed("K").is_none() || parsed("K") != self.k {
+                    return bad("the K of a refine row's iface is the row's k");
+                }
+                let mem = parsed("mem").unwrap_or(0);
+                if !refine_label || (label == crate::labels::LABEL_REFINE_OBS) != (mem >= 1) {
+                    return bad(
+                        "a refine row carries a refine label, and the memory-observed label exactly when it observed a memory port",
+                    );
+                }
+            }
+            Some(RowKind::ResetSecondForm) => {
+                if !refine_form || has("ext") || has("done") || has("mem") || has("obs") {
+                    return bad("a second-form reset row carries the refine iface without its ext, done, obs and mem parts");
+                }
+                if parsed("K") != Some(1) {
+                    return bad("the K of a second-form reset row's iface is 1");
+                }
+                if refine_label {
+                    return bad("the refine labels belong to a refine row");
+                }
+            }
+            _ => {
+                if refine_form || refine_label {
+                    return bad("the refine iface and the refine labels belong to refine and second-form rows");
+                }
+            }
         }
         Ok(())
     }
@@ -1034,7 +1139,9 @@ fn structural(
             .iter()
             .all(|c| c.kind == Some(RowKind::ResetSecondForm));
         let reset_parts: &[&str] = if second_form {
-            &["boundary", "bonly", "inv", "abs", "rst", "env"]
+            &[
+                "boundary", "bonly", "inv", "abs", "rst", "env", "init", "mach",
+            ]
         } else {
             &["rst", "env"]
         };

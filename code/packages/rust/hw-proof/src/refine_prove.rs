@@ -80,7 +80,8 @@ use crate::miter::{
     set_digest, Encoded,
 };
 use crate::mutate::{
-    apply, catalogue, catalogue_in_reserving, cone_of_flops, reset_network_candidates, Mutation,
+    apply, catalogue_in, catalogue_in_reserving, cone_of_flops, cone_of_flops_and,
+    reset_network_candidates, Mutation,
 };
 use crate::prove::{check_checker_size, Report, RowEvidence, Uncommitted};
 use crate::receipt::{id_token, Collapsed, ControlKind, Method, Row, RowKind, RowVerdict};
@@ -95,6 +96,7 @@ use cdcl_sat::{write_dimacs, Cnf};
 use coding_adventures_sha256::sha256_hex;
 use hnl_aig::{import, CutAig};
 use hnl_flat::FlatNetlist;
+use std::collections::{HashMap, HashSet};
 
 fn hw(code: Code, m: impl Into<String>) -> Failure {
     Failure::finding(code, m)
@@ -119,6 +121,8 @@ pub(crate) struct Plan {
     pub k: usize,
     pub fields: Vec<(FieldDef, Vec<usize>)>,
     pub mapped: Vec<bool>,
+    /// State bits declared don't-care (`D`).
+    pub dont_care: Vec<bool>,
     pub obs: Vec<ObsPort>,
     pub cases: Vec<String>,
 }
@@ -165,7 +169,7 @@ pub(crate) fn plan(
     limits: &Limits,
     full: bool,
 ) -> Result<Plan, Failure> {
-    let (n_i, n_s) = (cut.i.len(), cut.s.len());
+    let n_s = cut.s.len();
     if rf.k == 0 {
         return Err(hw(
             Code::Hw10,
@@ -193,6 +197,18 @@ pub(crate) fn plan(
             ),
         ));
     }
+    // The netlist's own graph is bounded before anything copies it (the unrolling and the
+    // `Symbolic` domain clone it).
+    if cut.aig.num_ands() > limits.max_refine_ands {
+        return Err(hw(
+            Code::Hw01,
+            format!(
+                "the netlist has {} AND nodes, over the budget {}",
+                cut.aig.num_ands(),
+                limits.max_refine_ands
+            ),
+        ));
+    }
     let Some(map) = &rf.abs else {
         return Err(hw(
             Code::Hw10,
@@ -204,6 +220,9 @@ pub(crate) fn plan(
             Code::Hw10,
             "the refinement has no reset predicate Rst (VER18 5.3)",
         ));
+    }
+    if let Some(env) = &rf.env {
+        id_token("the Env id", &env.id)?;
     }
     for (what, list) in [("Boundary", &rf.boundary), ("Inv", &rf.invs)] {
         if list.is_empty() {
@@ -223,15 +242,14 @@ pub(crate) fn plan(
             ));
         }
     }
-    let mut seen: Vec<&str> = Vec::new();
+    let mut seen: HashSet<&str> = HashSet::new();
     for n in &rf.boundary {
-        id_token("a Boundary conjunct name", &n.name)?;
         // `id_token` leaves out ':', '+', ',' and '=', the separators of the `bonly` part of the
         // `iface` field (`name:digest+name:digest`), so a name cannot forge the field.
-        if seen.contains(&n.name.as_str()) {
+        id_token("a Boundary conjunct name", &n.name)?;
+        if !seen.insert(n.name.as_str()) {
             return Err(hw(Code::Hw10, "two Boundary conjuncts have the same name"));
         }
-        seen.push(&n.name);
     }
 
     // The machine's fields.
@@ -245,50 +263,58 @@ pub(crate) fn plan(
             ),
         ));
     }
-    let mut names: Vec<&str> = Vec::new();
+    let mut names: HashSet<&str> = HashSet::new();
     for f in &defs {
         id_token("a specification field name", &f.name)?;
         if f.width == 0 {
             return Err(hw(Code::Hw10, "a specification field is 0 bits wide"));
         }
-        if names.contains(&f.name.as_str()) {
+        if !names.insert(f.name.as_str()) {
             return Err(hw(
                 Code::Hw10,
                 "two specification fields have the same name",
             ));
         }
-        names.push(&f.name);
     }
 
-    // Coverage of A: every field mapped exactly once, widths matching.
-    if map.fields.len() > defs.len() {
-        // A name mapped twice (or a field the machine does not have): the first duplicate is
-        // found below, this only bounds the loop.
-        let mut dup = Vec::new();
-        for (k, (n, _)) in map.fields.iter().enumerate() {
-            if map.fields[..k].iter().any(|(m, _)| m == n) {
-                dup.push(n.as_str());
-            }
-        }
+    // Coverage of A: every field mapped exactly once, widths matching. The map is the
+    // claimant's text: it is bounded by the state width before it is scanned.
+    if map.fields.len() > n_s {
         return Err(hw(
             Code::Hw10,
-            match dup.first() {
-                Some(n) => format!(
+            format!(
+                "the map names {} fields, the netlist has only {n_s} state bits",
+                map.fields.len()
+            ),
+        ));
+    }
+    let mut count: HashMap<&str, usize> = HashMap::new();
+    for (n, _) in &map.fields {
+        let c = count.entry(n.as_str()).or_insert(0);
+        *c += 1;
+        if *c == 2 {
+            return Err(hw(
+                Code::Hw10,
+                format!(
                     "specification field {} is mapped twice: every field must be mapped from exactly one set of state bits",
                     echo(n)
                 ),
-                None => format!(
-                    "the map names {} fields, the machine has {}",
-                    map.fields.len(),
-                    defs.len()
-                ),
-            },
+            ));
+        }
+    }
+    if map.fields.len() > defs.len() {
+        return Err(hw(
+            Code::Hw10,
+            format!(
+                "the map names {} fields, the machine has {}",
+                map.fields.len(),
+                defs.len()
+            ),
         ));
     }
     let mut fields: Vec<(FieldDef, Vec<usize>)> = Vec::with_capacity(defs.len());
     for def in &defs {
-        let mut hits = map.fields.iter().filter(|(n, _)| *n == def.name);
-        let Some((_, bits)) = hits.next() else {
+        let Some((_, bits)) = map.fields.iter().find(|(n, _)| *n == def.name) else {
             return Err(hw(
                 Code::Hw10,
                 format!(
@@ -297,15 +323,6 @@ pub(crate) fn plan(
                 ),
             ));
         };
-        if hits.next().is_some() {
-            return Err(hw(
-                Code::Hw10,
-                format!(
-                    "specification field {} is mapped twice: every field must be mapped from exactly one set of state bits",
-                    echo(&def.name)
-                ),
-            ));
-        }
         if bits.len() != def.width {
             return Err(hw(
                 Code::Hw10,
@@ -317,10 +334,19 @@ pub(crate) fn plan(
                 ),
             ));
         }
-        fields.push((def.clone(), bits.clone()));
+        if def.width > n_s {
+            return Err(hw(
+                Code::Hw10,
+                format!(
+                    "specification field {} is wider than the netlist's {n_s} state bits",
+                    echo(&def.name)
+                ),
+            ));
+        }
+        fields.push((def.clone(), bits.expand()));
     }
-    // (A name the machine does not have cannot get here: every field was found exactly once
-    // above, and the map is not longer than the machine's list.)
+    // (A name the machine does not have cannot get here: the map is not longer than the
+    // machine's list, no name is mapped twice, and every field of the machine was found.)
 
     // Completeness: every state bit has exactly one role.
     let mut role: Vec<Option<&'static str>> = vec![None; n_s];
@@ -353,7 +379,8 @@ pub(crate) fn plan(
         }
     };
     // Order of the checks is the order of the messages a reader wants: a D bit that abs
-    // reads is reported as that, not as a double role.
+    // reads is reported as that, not as a double role. (Each list is bounded by the number of
+    // state bits: the first repeat is a double role and stops the scan.)
     for b in &map.dont_care {
         claim_bit(*b, "dont-care")?;
     }
@@ -381,27 +408,38 @@ pub(crate) fn plan(
         ));
     }
     let mapped: Vec<bool> = role.iter().map(|r| *r == Some("mapped")).collect();
+    let dont_care: Vec<bool> = role.iter().map(|r| *r == Some("dont-care")).collect();
 
     // Output ports and data inputs.
     let mut obs: Vec<ObsPort> = Vec::new();
-    let mut data_idx: Vec<usize> = Vec::new();
     if full {
+        if cut.output_ports.len() > limits.max_refine_ports {
+            return Err(hw(
+                Code::Hw01,
+                format!(
+                    "the netlist has {} output ports, over the limit {}",
+                    cut.output_ports.len(),
+                    limits.max_refine_ports
+                ),
+            ));
+        }
         if rf.ports.len() > cut.output_ports.len() {
             return Err(hw(
                 Code::Hw10,
                 "more output port declarations than the netlist has output ports (a port declared twice?)",
             ));
         }
-        let mut offsets = Vec::with_capacity(cut.output_ports.len());
+        let mut offsets: HashMap<&str, (usize, usize)> = HashMap::new();
         let mut off = 0usize;
         for p in &cut.output_ports {
-            offsets.push((p.name.as_str(), off, p.bits.width()));
+            offsets
+                .entry(p.name.as_str())
+                .or_insert((off, p.bits.width()));
             off += p.bits.width();
         }
-        let mut classified: Vec<&str> = Vec::new();
+        let mut classified: HashSet<&str> = HashSet::new();
         for (name, class) in &rf.ports {
-            let Some(&(_, off, width)) = offsets.iter().find(|(n, _, _)| *n == name.as_str())
-            else {
+            let Some(&(off, width)) = offsets.get(name.as_str()) else {
                 return Err(hw(
                     Code::Hw10,
                     format!(
@@ -410,13 +448,13 @@ pub(crate) fn plan(
                     ),
                 ));
             };
-            if classified.contains(&name.as_str()) {
+            id_token("an output port name", name)?;
+            if !classified.insert(name.as_str()) {
                 return Err(hw(
                     Code::Hw10,
                     format!("output port {} is classified twice", echo(name)),
                 ));
             }
-            classified.push(name);
             if *class != PortClass::Ignored {
                 obs.push(ObsPort {
                     name: name.clone(),
@@ -426,16 +464,18 @@ pub(crate) fn plan(
                 });
             }
         }
-        for (name, _, _) in &offsets {
-            if !classified.contains(name) {
-                return Err(hw(
-                    Code::Hw10,
-                    format!(
-                        "output port {} is not classified: declare it observe_memory, observe or ignore_output (a port nobody mentioned would be silently unobserved)",
-                        echo(name)
-                    ),
-                ));
-            }
+        if let Some(p) = cut
+            .output_ports
+            .iter()
+            .find(|p| !classified.contains(p.name.as_str()))
+        {
+            return Err(hw(
+                Code::Hw10,
+                format!(
+                    "output port {} is not classified: declare it observe_memory, observe or ignore_output (a port nobody mentioned would be silently unobserved)",
+                    echo(&p.name)
+                ),
+            ));
         }
         if obs.len() > limits.max_obs_ports {
             return Err(hw(
@@ -455,6 +495,7 @@ pub(crate) fn plan(
             ));
         }
         let map_idx = port_map(cut)?;
+        let mut data_idx: HashSet<usize> = HashSet::new();
         for name in &rf.data_inputs {
             let Some(pi) = cut.input_ports.iter().position(|p| p.name == *name) else {
                 return Err(hw(
@@ -465,14 +506,14 @@ pub(crate) fn plan(
                     ),
                 ));
             };
+            id_token("a data input name", name)?;
             for k in map_idx[pi].iter().flatten() {
-                if data_idx.contains(k) {
+                if !data_idx.insert(*k) {
                     return Err(hw(
                         Code::Hw10,
                         format!("data input {} is declared twice", echo(name)),
                     ));
                 }
-                data_idx.push(*k);
             }
         }
         let has_memory = obs.iter().any(|p| p.memory);
@@ -498,7 +539,6 @@ pub(crate) fn plan(
                 ));
             }
         }
-        let _ = n_i;
     }
     let cases = rf.machine.cases();
     if cases.len() > limits.max_cases {
@@ -518,6 +558,7 @@ pub(crate) fn plan(
         k: rf.k as usize,
         fields,
         mapped,
+        dont_care,
         obs,
         cases,
     })
@@ -563,7 +604,14 @@ fn conj_list(refine: bool, plan: &Plan, nb: usize, ni: usize) -> Vec<Conj> {
     v
 }
 
+/// A conjunct's name for a message or a counterexample. The names come from the claim and the
+/// netlist; the whole text goes through [`echo`], so a hostile port or field name (a newline,
+/// escape codes, a forbidden word, ten thousand characters) never reaches a finding as it is.
 fn conj_name(rf: &Refinement<'_>, plan: &Plan, c: Conj) -> String {
+    echo(&conj_name_raw(rf, plan, c))
+}
+
+fn conj_name_raw(rf: &Refinement<'_>, plan: &Plan, c: Conj) -> String {
     match c {
         Conj::Done => "(a) the instruction completes within K clocks".to_string(),
         Conj::Boundary(j) => format!(
@@ -726,9 +774,18 @@ fn reset2_conj_bad<D: BvDomain>(d: &mut D, f: &Frame<D::V>, c: Conj, flipped: bo
 pub(crate) enum RMode {
     /// The real obligation.
     Real,
-    /// Conjunct `j` (an index into the conjunct list) with its violation clauses flipped,
-    /// and **only** that conjunct as `Bad`.
+    /// The real obligation with conjunct `j` (an index into the conjunct list) flipped: its
+    /// violation clauses are replaced by their holding counterparts. Every other conjunct is
+    /// still the real one, and on a netlist that passed the obligation none can be violated,
+    /// so the model of a SAT control is a model of the flipped conjunct.
     Flip(usize),
+}
+
+impl RMode {
+    /// Whether the conjunct at position `i` of the list is the flipped one.
+    fn flips(self, i: usize) -> bool {
+        self == RMode::Flip(i)
+    }
 }
 
 /// Structural digests of everything the claim's code built in one build. Two builds of the
@@ -744,6 +801,7 @@ pub(crate) struct RDigests {
     done: String,
     obs: String,
     step: String,
+    step_probe: String,
     init: String,
     cases: Vec<String>,
 }
@@ -867,6 +925,15 @@ impl Rb {
         let (n_i, n_s) = (cut.i.len(), cut.s.len());
         let clocks = if refine { plan.k } else { 1 };
         let budget = limits.max_refine_ands;
+        if cut.aig.num_ands() > budget {
+            return Err(hw(
+                Code::Hw01,
+                format!(
+                    "the netlist has {} AND nodes, over the budget {budget}",
+                    cut.aig.num_ands()
+                ),
+            ));
+        }
         let mut sym = Symbolic::new(cut.aig.clone(), budget);
         let sym_id = sym.id();
 
@@ -940,7 +1007,9 @@ impl Rb {
         let mut obs_k: Vec<Vec<BitVec>> = Vec::new();
         let mut step_v: Vec<BitVec> = Vec::new();
         let mut case_e: Vec<Edge> = Vec::new();
-        let mut init_e: Option<Edge> = None;
+        // `step_A` on the clock-1 `ext` alone: the same function in both forms, so the digest
+        // of the machine can be compared between a refine row and its second-form row.
+        let step_probe: Vec<BitVec>;
         if refine {
             for k in 1..=clocks {
                 ext_k.push(machine.ext_s(&mut sym, k, &ins_io));
@@ -979,17 +1048,35 @@ impl Rb {
             step_v = machine.step_s(&mut sym, &abs0, &e_sel);
             domain_ok(&sym, sym_id)?;
             shape(&step_v, &field_widths, "step_A")?;
+            // With K = 1 the selected `e` is `ext_1` itself and the probe is the step.
+            step_probe = if clocks == 1 {
+                step_v.clone()
+            } else {
+                let v = machine.step_s(&mut sym, &abs0, &ext_k[0]);
+                domain_ok(&sym, sym_id)?;
+                shape(&v, &field_widths, "step_A at clock 1")?;
+                v
+            };
             for j in 0..plan.cases.len() {
                 let v = machine.case_s(&mut sym, j, &abs0, &ins_io);
                 case_e.push(one(&v, "a class predicate")?);
             }
         } else {
-            // Called once, over the abstraction of the *state* variables; the instance at the
-            // reset clock's next state is derived below by substitution (never a second call),
-            // so its cone can be checked on its own: it may read no input at all.
-            let v = machine.init_s(&mut sym, &abs0);
-            init_e = Some(one(&v, "Init_A")?);
+            // The second form calls `ext` and `step_A` at clock 1 only, to digest the machine
+            // the same way the refine claim does.
+            let e1 = machine.ext_s(&mut sym, 1, &ins_io);
+            ext_k.push(e1);
+            let v = machine.step_s(&mut sym, &abs0, &ext_k[0]);
+            domain_ok(&sym, sym_id)?;
+            shape(&v, &field_widths, "step_A at clock 1")?;
+            step_probe = v;
         }
+        // `Init_A`: called once, over the abstraction of the *state* variables, in both forms
+        // (the refine row's `iface` carries its digest so that the second form that cites it
+        // is about the same initial states). The instance at the reset clock's next state is
+        // derived below by substitution, never a second call.
+        let init_v = machine.init_s(&mut sym, &abs0);
+        let init_e: Option<Edge> = Some(one(&init_v, "Init_A")?);
         domain_ok(&sym, sym_id)?;
 
         // The claim's code has run, for the last time in this build; nothing it built is
@@ -1025,6 +1112,7 @@ impl Rb {
                 .chain(&obs_k)
                 .flatten()
                 .chain(&step_v)
+                .chain(&step_probe)
                 .flat_map(|v| v.bits.iter())
                 .any(|e| e.node() >= nodes);
         if foreign || !nodes_are_ordered(sym.aig(), cut.aig.num_nodes()) {
@@ -1092,8 +1180,31 @@ impl Rb {
             let roots: Vec<Edge> = step_v.iter().flat_map(|v| v.bits.clone()).collect();
             cone_ok(&roots, clocks, "step_A")?;
             cone_ok(&case_e, 1, "a class predicate")?;
-        } else if let Some(e) = init_e {
-            cone_ok(&[e], 0, "Init_A")?;
+        } else {
+            let roots: Vec<Edge> = ext_k[0].iter().flat_map(|v| v.bits.clone()).collect();
+            cone_ok(&roots, 1, "ext for clock 1")?;
+        }
+        let roots: Vec<Edge> = step_probe.iter().flat_map(|v| v.bits.clone()).collect();
+        cone_ok(&roots, 1, "step_A at clock 1")?;
+        // `Init_A` is a predicate over the abstract state: it reads no input at all.
+        let init_roots: Vec<Edge> = init_e.into_iter().collect();
+        cone_ok(&init_roots, 0, "Init_A")?;
+
+        // `D` has a checked meaning (VER18 5.3): a bit declared don't-care is one no claim that
+        // reads it can observe, so a Boundary or Inv conjunct may not read it.
+        for (what, edges) in [("Boundary", &bnd_s), ("Inv", &inv_s)] {
+            for v in reached_inputs(sym.aig(), edges) {
+                if let Var::State(b) = var_of(v, n_i, n_s) {
+                    if plan.dont_care.get(b).copied().unwrap_or(false) {
+                        return Err(hw(
+                            Code::Hw10,
+                            format!(
+                                "a {what} conjunct reads state bit {b}, which is declared don't-care (D): a predicate over a D bit says something about a bit nobody may observe (VER18 5.3)"
+                            ),
+                        ));
+                    }
+                }
+            }
         }
 
         // Instances at the other clocks, derived (never called again).
@@ -1116,23 +1227,25 @@ impl Rb {
             }
             v
         };
-        let at_state = |sym: &mut Symbolic, e: Edge, next: &[Edge]| -> Result<Edge, Failure> {
-            let t = Template::of(sym.aig(), e);
+        let at_state = |sym: &mut Symbolic, t: &Template, next: &[Edge]| -> Result<Edge, Failure> {
             t.over(sym.aig_mut(), budget, |k| {
                 k.checked_sub(n_i).and_then(|b| next.get(b).copied())
             })
         };
+        // One template per conjunct, made once: an instance per clock is a substitution.
+        let bnd_t: Vec<Template> = bnd_s.iter().map(|&e| Template::of(sym.aig(), e)).collect();
+        let inv_t: Vec<Template> = inv_s.iter().map(|&e| Template::of(sym.aig(), e)).collect();
         // [clock 0..=K][conjunct]
         let mut bnd_at: Vec<Vec<Edge>> = vec![bnd_s.clone()];
         let mut inv_at: Vec<Vec<Edge>> = vec![inv_s.clone()];
         for next in &nexts {
             let mut b = Vec::new();
-            for &e in &bnd_s {
-                b.push(at_state(&mut sym, e, next)?);
+            for t in &bnd_t {
+                b.push(at_state(&mut sym, t, next)?);
             }
             let mut i = Vec::new();
-            for &e in &inv_s {
-                i.push(at_state(&mut sym, e, next)?);
+            for t in &inv_t {
+                i.push(at_state(&mut sym, t, next)?);
             }
             bnd_at.push(b);
             inv_at.push(i);
@@ -1162,6 +1275,13 @@ impl Rb {
             step: groups_digest(
                 sym.aig(),
                 &step_v.iter().map(|v| v.bits.clone()).collect::<Vec<_>>(),
+            ),
+            step_probe: groups_digest(
+                sym.aig(),
+                &step_probe
+                    .iter()
+                    .map(|v| v.bits.clone())
+                    .collect::<Vec<_>>(),
             ),
             init: init_e.map_or_else(String::new, |e| cone_digest(sym.aig(), e)),
             cases: case_e.iter().map(|&e| cone_digest(sym.aig(), e)).collect(),
@@ -1217,28 +1337,28 @@ impl Rb {
                 init: None,
             };
             let g = guards(&mut sym, &frame.done);
-            match mode {
-                RMode::Real => {
-                    let all: Vec<BitVec> = conjs
-                        .iter()
-                        .map(|&c| refine_conj_bad(&mut sym, &frame, &g, c, false))
-                        .collect();
-                    one(&or_all(&mut sym, &all), "Bad")?
-                }
-                // A conjunct out of range reads FALSE: the control is then UNSAT and refused.
-                RMode::Flip(j) => conjs.get(j).copied().map_or(Ok(Edge::FALSE), |c| {
-                    one(&refine_conj_bad(&mut sym, &frame, &g, c, true), "Bad")
-                })?,
-            }
+            // One loop for the real obligation and for every control: a control differs from
+            // the obligation in the flip of ONE conjunct, so a conjunct this loop leaves out
+            // is left out of the control too, and that control is UNSAT (`HW06`).
+            let all: Vec<BitVec> = conjs
+                .iter()
+                .enumerate()
+                .map(|(i, &c)| refine_conj_bad(&mut sym, &frame, &g, c, mode.flips(i)))
+                .collect();
+            one(&or_all(&mut sym, &all), "Bad")?
         } else {
             constraints.extend(env_first.iter().copied());
             constraints.push(rst0);
             witnesses.push((Role::RstSat, [env_first.clone(), vec![rst0]].concat()));
             witnesses.push((Role::NotRstSat, [env_first.clone(), vec![!rst0]].concat()));
             let abs_d = field_values(&nexts[0], &plan.fields);
-            let init_d = init_e
-                .map(|e| at_state(&mut sym, e, &nexts[0]))
-                .transpose()?;
+            let init_d = match init_e {
+                Some(e) => {
+                    let t = Template::of(sym.aig(), e);
+                    Some(at_state(&mut sym, &t, &nexts[0])?)
+                }
+                None => None,
+            };
             let frame = Frame {
                 k: 1,
                 bnd: bnd_at.iter().map(|r| bits1(r)).collect(),
@@ -1250,18 +1370,12 @@ impl Rb {
                 out: Vec::new(),
                 init: init_d.map(bit),
             };
-            match mode {
-                RMode::Real => {
-                    let all: Vec<BitVec> = conjs
-                        .iter()
-                        .map(|&c| reset2_conj_bad(&mut sym, &frame, c, false))
-                        .collect();
-                    one(&or_all(&mut sym, &all), "Bad")?
-                }
-                RMode::Flip(j) => conjs.get(j).copied().map_or(Ok(Edge::FALSE), |c| {
-                    one(&reset2_conj_bad(&mut sym, &frame, c, true), "Bad")
-                })?,
-            }
+            let all: Vec<BitVec> = conjs
+                .iter()
+                .enumerate()
+                .map(|(i, &c)| reset2_conj_bad(&mut sym, &frame, c, mode.flips(i)))
+                .collect();
+            one(&or_all(&mut sym, &all), "Bad")?
         };
         domain_ok(&sym, sym_id)?;
         let aig = sym.into_aig();
@@ -1479,6 +1593,24 @@ pub(crate) fn conc_eval(
             done.push(machine.done_c(&mut dom, k, &abs0, &ins_io));
             obs.push(machine.obs_c(&mut dom, k, &abs0, &ins_io));
         }
+        // The machine answered in the concrete domain with the shape it answered with in the
+        // symbolic one (the build checked that): `ext` the same at every clock, `done` one
+        // bit, `obs` one value per observed port, as wide as the port. A machine that
+        // answers differently in the two domains is an internal error, never an index panic.
+        let ext_widths: Vec<usize> = ext_k[0].iter().map(Vec::len).collect();
+        let port_widths: Vec<usize> = plan.obs.iter().map(|p| p.width).collect();
+        let field_widths: Vec<usize> = plan.fields.iter().map(|(d, _)| d.width).collect();
+        let shaped = |vals: &[Lanes], want: &[usize]| {
+            (vals.len() == want.len()) & vals.iter().zip(want).all(|(v, w)| v.len() == *w)
+        };
+        if !(ext_k.iter().all(|e| shaped(e, &ext_widths))
+            & done.iter().all(|d| d.len() == 1)
+            & obs.iter().all(|o| shaped(o, &port_widths)))
+        {
+            return Err(Failure::Internal(
+                "the specification machine answered with another shape in the concrete domain (ext, done or obs)".to_string(),
+            ));
+        }
         let mut e_sel = ext_k[clocks - 1].clone();
         for k in (0..clocks - 1).rev() {
             for (j, slot) in e_sel.iter_mut().enumerate() {
@@ -1486,6 +1618,11 @@ pub(crate) fn conc_eval(
             }
         }
         let step = machine.step_c(&mut dom, &abs0, &e_sel);
+        if !shaped(&step, &field_widths) {
+            return Err(Failure::Internal(
+                "the specification machine answered with another shape in the concrete domain (step_A)".to_string(),
+            ));
+        }
         let out: Vec<Vec<Lanes>> = outs
             .iter()
             .map(|o| {
@@ -1814,6 +1951,48 @@ fn run_obligation(ctx: &Ctx<'_, '_>, row_id: &str) -> Result<ObOut, Failure> {
             "a function of the claim changed between two builds of the same claim",
         ));
     }
+    // The mandatory control: a netlist mutation (VER18 7.2 rule 1). `refine` restricts the
+    // candidates to the cone of `Bad`: the flops' next-state logic and the observed output
+    // ports (an output nobody compares cannot be what the obligation notices), in the plain
+    // catalogue order. The second form starts from the reset image and so reserves slots for
+    // flop edits and the whole reset network (rule 2), like `reset` and `base`. The list is
+    // made before the first solve, so the total work can be refused before any of it is done.
+    let candidates: Vec<Mutation> = if ctx.refine {
+        let all = vec![true; ctx.net.flops.len()];
+        let seen: Vec<u32> = ctx
+            .net
+            .outputs
+            .iter()
+            .filter(|p| ctx.plan.obs.iter().any(|o| o.name == p.name))
+            .flat_map(|p| p.bits.iter().copied())
+            .collect();
+        let (cells, flops) = cone_of_flops_and(ctx.net, &all, &seen);
+        catalogue_in(ctx.net, &cells, &flops, ctx.limits.max_candidates)
+    } else {
+        let all = vec![true; ctx.net.flops.len()];
+        let (cells, flops) = cone_of_flops(ctx.net, &all);
+        let network = reset_network_candidates(ctx.net, &flops);
+        let single_budget = ctx.limits.max_candidates.saturating_sub(network.len());
+        let mut v = catalogue_in_reserving(ctx.net, &cells, &flops, single_budget);
+        v.extend(network);
+        v.truncate(ctx.limits.max_candidates);
+        v
+    };
+    let solves = rb
+        .witnesses
+        .len()
+        .saturating_add(1)
+        .saturating_add(candidates.len())
+        .saturating_add(ctx.conjs.len());
+    if solves > ctx.limits.max_refine_solves {
+        return Err(hw(
+            Code::Hw01,
+            format!(
+                "the claim needs {solves} solves (witnesses, the proof, the first-kill candidates and one control per conjunct), over the limit {}",
+                ctx.limits.max_refine_solves
+            ),
+        ));
+    }
     nonvacuity(ctx, &rb)?;
     let enc = rb.encode();
     check_checker_size(&enc.cnf)?;
@@ -1831,21 +2010,6 @@ fn run_obligation(ctx: &Ctx<'_, '_>, row_id: &str) -> Result<ObOut, Failure> {
         None
     };
 
-    // The mandatory control: a netlist mutation (VER18 7.2 rule 1). `refine` keeps the plain
-    // catalogue order; the second form starts from the reset image and so reserves slots for
-    // flop edits and the whole reset network (rule 2), like `reset` and `base`.
-    let candidates: Vec<Mutation> = if ctx.refine {
-        catalogue(ctx.net, ctx.limits.max_candidates)
-    } else {
-        let all = vec![true; ctx.net.flops.len()];
-        let (cells, flops) = cone_of_flops(ctx.net, &all);
-        let network = reset_network_candidates(ctx.net, &flops);
-        let single_budget = ctx.limits.max_candidates.saturating_sub(network.len());
-        let mut v = catalogue_in_reserving(ctx.net, &cells, &flops, single_budget);
-        v.extend(network);
-        v.truncate(ctx.limits.max_candidates);
-        v
-    };
     let (control_index, mutation, survivors) = pick_control(ctx, &candidates)?;
 
     // Per-conjunct controls.
@@ -1878,7 +2042,49 @@ fn run_obligation(ctx: &Ctx<'_, '_>, row_id: &str) -> Result<ObOut, Failure> {
     })
 }
 
-/// The `iface` field of a refine or second-form row (VER18 8.2).
+/// A text with its length in front: concatenations of these cannot be re-split differently.
+fn lp(bytes: &mut Vec<u8>, text: &str) {
+    bytes.extend(format!("{}:{text}\n", text.len()).bytes());
+}
+
+/// The digest of the specification machine, the same in a refine row and in the second-form
+/// row it cites (VER18 8.8): the model source, the fields (names and widths), and the
+/// structural digest of `step_A` at clock 1. `Init_A` has a part of its own in the `iface`.
+fn machine_digest(rf: &Refinement<'_>, plan: &Plan, d: &RDigests) -> String {
+    let mut bytes = Vec::new();
+    lp(&mut bytes, "machine 1");
+    lp(&mut bytes, &sha256_hex(rf.source.as_bytes()));
+    for (f, _) in &plan.fields {
+        lp(&mut bytes, &f.name);
+        lp(&mut bytes, &f.width.to_string());
+    }
+    lp(&mut bytes, &d.step_probe);
+    sha256_hex(&bytes)
+}
+
+/// The names declared with `class`, sorted, joined with `+` (empty: no names). They passed
+/// `id_token` in the plan, so none holds a separator of the `iface` field.
+fn port_list(rf: &Refinement<'_>, class: PortClass) -> String {
+    let mut v: Vec<&str> = rf
+        .ports
+        .iter()
+        .filter(|(_, c)| *c == class)
+        .map(|(n, _)| n.as_str())
+        .collect();
+    v.sort_unstable();
+    v.join("+")
+}
+
+/// The `iface` field of a refine or second-form row (VER18 8.2):
+///
+/// ```text
+///   K=<n>,boundary=<h>,bonly=<name>:<h>[+..],inv=<h>,abs=<h>,rst=<h>[,env=<h>],init=<h>,mach=<h>
+///        [,ext=<h>,done=<h>[,obs=<h>],memory=<names>,optional=<names>,ignored=<names>,
+///         data=<names>,mem=<n>]                         (the last group: a refine row only)
+/// ```
+///
+/// The port and data-input names are in clear, like the boundary-only conjuncts: whether a row
+/// observed the ports a client needs is read from the row, not taken on the claimant's word.
 fn iface(rf: &Refinement<'_>, plan: &Plan, d: &RDigests, refine: bool) -> String {
     let mut parts = vec![format!("K={}", if refine { plan.k } else { 1 })];
     parts.push(format!("boundary={}", set_digest(&d.boundary)));
@@ -1901,12 +2107,20 @@ fn iface(rf: &Refinement<'_>, plan: &Plan, d: &RDigests, refine: bool) -> String
     parts.push(format!("abs={}", d.abs));
     parts.push(format!("rst={}", d.rst));
     parts.extend(d.env.iter().map(|e| format!("env={e}")));
+    parts.push(format!("init={}", d.init));
+    parts.push(format!("mach={}", machine_digest(rf, plan, d)));
     if refine {
         parts.push(format!("ext={}", d.ext));
         parts.push(format!("done={}", d.done));
         if !plan.obs.is_empty() {
             parts.push(format!("obs={}", d.obs));
         }
+        parts.push(format!("memory={}", port_list(rf, PortClass::Memory)));
+        parts.push(format!("optional={}", port_list(rf, PortClass::Optional)));
+        parts.push(format!("ignored={}", port_list(rf, PortClass::Ignored)));
+        let mut data: Vec<&str> = rf.data_inputs.iter().map(String::as_str).collect();
+        data.sort_unstable();
+        parts.push(format!("data={}", data.join("+")));
         parts.push(format!(
             "mem={}",
             plan.obs.iter().filter(|p| p.memory).count()
@@ -1916,27 +2130,36 @@ fn iface(rf: &Refinement<'_>, plan: &Plan, d: &RDigests, refine: bool) -> String
 }
 
 /// The `spec` digest: the model source and everything about the claim that is not a predicate.
+/// Every name is length-prefixed, so two different claims cannot hash the same bytes.
 fn spec_digest(rf: &Refinement<'_>, plan: &Plan, refine: bool) -> String {
-    let mut bytes = rf.source.as_bytes().to_vec();
-    bytes.push(0xff);
+    let mut bytes = Vec::new();
+    lp(&mut bytes, "spec 2");
+    lp(&mut bytes, &rf.source);
     for (d, _) in &plan.fields {
-        bytes.extend(format!("field {} {}\n", d.name, d.width).bytes());
+        lp(&mut bytes, "field");
+        lp(&mut bytes, &d.name);
+        lp(&mut bytes, &d.width.to_string());
     }
     for c in &plan.cases {
-        bytes.extend(format!("case {c}\n").bytes());
+        lp(&mut bytes, "case");
+        lp(&mut bytes, c);
     }
     if refine {
-        bytes.extend(format!("K {}\n", plan.k).bytes());
+        lp(&mut bytes, "K");
+        lp(&mut bytes, &plan.k.to_string());
         for (name, class) in &rf.ports {
             let c = match class {
                 PortClass::Memory => "memory",
                 PortClass::Optional => "optional",
                 PortClass::Ignored => "ignored",
             };
-            bytes.extend(format!("port {name} {c}\n").bytes());
+            lp(&mut bytes, "port");
+            lp(&mut bytes, name);
+            lp(&mut bytes, c);
         }
         for n in &rf.data_inputs {
-            bytes.extend(format!("data {n}\n").bytes());
+            lp(&mut bytes, "data");
+            lp(&mut bytes, n);
         }
     }
     sha256_hex(&bytes)

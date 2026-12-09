@@ -30,6 +30,8 @@
 //! | `max_refine_ands` | AND nodes of the unrolled `refine` miter (K copies of the cut, the spec step, the cones) | 2^22 |
 //! | `max_obs_ports` | netlist output ports a `refine` claim observes (one conjunct control each) | 64 |
 //! | `max_cases` | specification classes a `refine` claim witnesses (one non-vacuity solve each) | 256 |
+//! | `max_refine_ports` | output ports of a netlist a `refine` claim must classify | 4096 |
+//! | `max_refine_solves` | solves one `refine` or second-form claim may need (non-vacuity witnesses, the proof, the first-kill candidates, one control per conjunct) | 4096 |
 //!
 //! The miter is additionally refused before solving when its CNF has more variables than the
 //! checker's default `max_vars` (2^20): the checker would reject the proof, so the obligation
@@ -63,6 +65,13 @@ pub const MAX_REFINE_ANDS_CEILING: usize = 1 << 22;
 pub const MAX_OBS_PORTS: usize = 64;
 /// The most specification classes a `refine` claim may witness (VER18 6.4 (ii)).
 pub const MAX_CASES: usize = 256;
+/// The most output ports a `refine` claim must classify (every port is named, so the claim's
+/// own text grows with the netlist's port list; the structural scans are linear in it).
+pub const MAX_REFINE_PORTS: usize = 4096;
+/// The most solves one `refine` or second-form claim may need: the non-vacuity witnesses,
+/// the proof, the first-kill candidates and one control per compared conjunct. Refused as
+/// `HW01` before the first solve.
+pub const MAX_REFINE_SOLVES: usize = 4096;
 
 /// The budgets of one run. See the module documentation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -91,6 +100,10 @@ pub struct Limits {
     pub max_obs_ports: usize,
     /// At most this many specification classes a `refine` claim witnesses.
     pub max_cases: usize,
+    /// At most this many output ports in a netlist a `refine` claim classifies.
+    pub max_refine_ports: usize,
+    /// At most this many solves in one `refine` or second-form claim (counted before the first).
+    pub max_refine_solves: usize,
 }
 
 impl Limits {
@@ -108,6 +121,8 @@ impl Limits {
         max_refine_ands: 1 << 21,
         max_obs_ports: MAX_OBS_PORTS,
         max_cases: MAX_CASES,
+        max_refine_ports: MAX_REFINE_PORTS,
+        max_refine_solves: MAX_REFINE_SOLVES,
     };
 
     /// Refuse a limit above its ceiling (`HW01`). Called at the top of every public run.
@@ -185,6 +200,20 @@ impl Limits {
         }
         if self.max_cases > MAX_CASES {
             return over("max_cases", self.max_cases as u64, MAX_CASES as u64);
+        }
+        if self.max_refine_ports > MAX_REFINE_PORTS {
+            return over(
+                "max_refine_ports",
+                self.max_refine_ports as u64,
+                MAX_REFINE_PORTS as u64,
+            );
+        }
+        if self.max_refine_solves > MAX_REFINE_SOLVES {
+            return over(
+                "max_refine_solves",
+                self.max_refine_solves as u64,
+                MAX_REFINE_SOLVES as u64,
+            );
         }
         Ok(())
     }

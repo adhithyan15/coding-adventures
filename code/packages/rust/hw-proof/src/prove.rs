@@ -323,6 +323,15 @@ pub fn obligation_cnf(
     limits: &Limits,
 ) -> Result<Cnf, Failure> {
     limits.validate()?;
+    if matches!(claim.kind, Kind::Refine | Kind::ResetSecondForm) {
+        // A refine obligation is built from the edges of a `Refinement` and several graphs (the
+        // proof, the controls, the witnesses); there is no one CNF that is "the" obligation to
+        // hand out. Refused, not answered with some other claim's CNF.
+        return Err(hw(
+            Code::Hw10,
+            "obligation_cnf has no form for a refine or second-form reset claim: its CNF is built by prove",
+        ));
+    }
     let cut =
         import(net).map_err(|e| hw(Code::Hw01, format!("the netlist cannot be imported: {e}")))?;
     check_shape(claim, &cut)?;

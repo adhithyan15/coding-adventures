@@ -350,7 +350,7 @@ fn a_no_observation_claim_closes_but_is_not_an_isa_basis() {
     let g = gen("toy", &Limits::default(), &jobs).unwrap();
     let row = g.rows.iter().find(|r| r.id == REFINE).unwrap();
     assert_eq!(row.label, hw_proof::labels::LABEL_REFINE_NO_OBS);
-    assert!(!row.supports_isa_equivalence());
+    assert!(!row.supports_isa_equivalence(&["addr"]));
     assert!(
         g.text.contains("not_a_basis_for_gate.isa-equivalence"),
         "{}",

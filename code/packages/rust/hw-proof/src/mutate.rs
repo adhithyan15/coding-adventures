@@ -223,11 +223,22 @@ pub fn cone_cells(net: &FlatNetlist) -> Vec<bool> {
 /// and per flop; ids outside the id space are ignored, so a hostile value cannot index out of
 /// range.
 pub fn cone_of_flops(net: &FlatNetlist, chosen: &[bool]) -> (Vec<bool>, Vec<bool>) {
+    cone_of_flops_and(net, chosen, &[])
+}
+
+/// [`cone_of_flops`] with extra roots: the cone of the next-state edges of the `chosen` flops
+/// **and** of the signals `extra` (for an obligation that also compares output ports, the
+/// bits of the observed ports). An output nobody compares is in neither.
+pub fn cone_of_flops_and(
+    net: &FlatNetlist,
+    chosen: &[bool],
+    extra: &[u32],
+) -> (Vec<bool>, Vec<bool>) {
     let f0 = net.first_flop_id();
     let c0 = net.first_cell_id();
     let mut cells = vec![false; net.cells.len()];
     let mut flops = vec![false; net.flops.len()];
-    let mut stack: Vec<u32> = Vec::new();
+    let mut stack: Vec<u32> = extra.to_vec();
     for (k, f) in net.flops.iter().enumerate() {
         if chosen.get(k).copied().unwrap_or(false) {
             flops[k] = true;

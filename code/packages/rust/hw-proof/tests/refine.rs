@@ -122,7 +122,7 @@ fn the_correct_toy_machine_is_unsat_on_every_row_and_ranks_checked() {
     // (a), 1 Boundary conjunct, 2 Inv conjuncts, (b'), 2 abs fields, 2 observed ports.
     assert_eq!(refine.conj_controls, Some((9, 9)));
     assert!(refine.witness);
-    assert!(refine.supports_isa_equivalence());
+    assert!(refine.supports_isa_equivalence(&["addr"]));
     assert_eq!(
         refine.cites,
         [
@@ -148,7 +148,7 @@ fn the_correct_toy_machine_is_unsat_on_every_row_and_ranks_checked() {
         Some((4, 4)),
         "Boundary, 2 Inv, Init_A"
     );
-    assert!(!second.supports_isa_equivalence());
+    assert!(!second.supports_isa_equivalence(&[]));
     // The line carries the refine fields and no forbidden word; check regenerates it.
     let line = refine.render().unwrap();
     assert!(line.contains(" iface K=2,boundary="), "{line}");
@@ -813,12 +813,24 @@ fn a_no_observation_row_carries_the_label_that_says_so() {
     let rep = run(&net, &r).unwrap();
     let row = &rep.rows[0];
     assert_eq!(row.label, LABEL_REFINE_NO_OBS);
-    assert!(!row.supports_isa_equivalence());
+    assert!(!row.supports_isa_equivalence(&["addr"]));
     assert_eq!(row.kind, Some(RowKind::Refine));
     // The same claim with the memory declaration carries the other label.
     let ok = run(&net, &p.refinement()).unwrap();
     assert_eq!(ok.rows[0].label, LABEL_REFINE_OBS);
-    assert!(ok.rows[0].supports_isa_equivalence());
+    // A row straight from `prove` is not closed (it states an inv and a reset nobody
+    // resolved): only the row the closure emitted is a basis.
+    assert!(!ok.rows[0].supports_isa_equivalence(&["addr"]));
+    let good = p.refinement();
+    let jobs = jobs_of(&net, &p, &good);
+    let g = gen("toy", &Limits::default(), &jobs).unwrap();
+    let closed = g.rows.last().unwrap();
+    assert!(closed.supports_isa_equivalence(&["addr"]));
+    assert!(closed.supports_isa_equivalence(&[]));
+    assert!(
+        !closed.supports_isa_equivalence(&["addr", "rom_addr"]),
+        "a client that needs a port the row did not observe as memory"
+    );
 }
 
 // -------------------------------------------------------------------- non-vacuity --
