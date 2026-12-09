@@ -130,7 +130,9 @@ entry is an object with exactly:
 A screenshot must be reproducible: `commit` plus `command` is the recipe, and a
 caption never claims more than the capture shows. The site build hands each
 `src` to Forme's asset stages, which copy the file under a content hash, so
-the page never links to an unhashed or external image. The page renders each
+the page never links to an unhashed or external image. Each image carries a
+committed identity sidecar `.<file>.id.json` (`{"logicalId": "<uuid-v7>"}`, as
+for `.product` files) so two clean builds stay byte-identical. The page renders each
 entry as a `<figure>` with `<img src alt width height loading="lazy">` and a
 `<figcaption>`, scaled with `max-width: 100%; height: auto` from the site
 stylesheet (no inline style, so a strict Content-Security-Policy holds).

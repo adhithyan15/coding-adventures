@@ -14,6 +14,8 @@ const files = (await readdir(dataDir)).filter(name => name.endsWith(".product"))
 const raws = await Promise.all(files.map(async name => JSON.parse(await readFile(new URL(name, dataDir), "utf8"))));
 const models = raws.map((raw, i) => parseProductModel(raw, files[i]));
 const kiln = models.find(model => model.slug === "kiln")!;
+/** Stand-ins for the placeholders Forme's resolve-assets stage would attach. */
+const fakeAssets = (model: ProductModel) => new Map(model.screenshots.map((shot, i) => [shot.src, `forme-asset:test-${i}`]));
 const raw = (slug: string) => structuredClone(raws[files.indexOf(`${slug}.product`)]);
 
 describe("product model", () => {
@@ -149,7 +151,7 @@ describe("published build report", () => {
     const css = "";
     expect(renderCatalog(models, css)).toContain('href="/coding-adventures/products/build-report/"');
     for (const model of models) {
-      expect(renderProductPage(model, models, css)).toContain('href="/coding-adventures/products/build-report/"');
+      expect(renderProductPage(model, models, css, undefined, null, fakeAssets(model))).toContain('href="/coding-adventures/products/build-report/"');
     }
   });
 });

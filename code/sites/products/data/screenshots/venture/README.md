@@ -31,3 +31,7 @@ cargo run -p venture-browser-visual-fixtures --example capture -- target/venture
 The example writes uncompressed PNGs (about 115 KB each). The committed files are
 the same pixels recompressed losslessly (Pillow `optimize=True`), which is why they
 are a few KB. Compare decoded pixels, not file bytes.
+
+Each PNG has a hidden `.<name>.png.id.json` sidecar holding its Forme logical id.
+Keep it when replacing a picture: without it the build assigns a random id and two
+clean builds stop being byte-identical.
