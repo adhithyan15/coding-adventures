@@ -1,0 +1,24 @@
+name: coding_adventures_rsa_pss_sha512
+version: 0.1.0
+description: 'Exact RFC 8017 EMSA-PSS SHA-512 encoded-message validation.'
+repository: https://github.com/adhithyan15/coding-adventures/tree/main/code/packages/dart/rsa-pss-sha512
+publish_to: none
+
+environment:
+  sdk: ^3.0.0
+
+dependencies:
+  coding_adventures_rsa_pss_encoded_message_layout:
+    path: ../rsa-pss-encoded-message-layout
+  coding_adventures_rsa_pss_mgf1_sha512:
+    path: ../rsa-pss-mgf1-sha512
+  coding_adventures_sha512:
+    path: ../sha512
+
+dev_dependencies:
+  test: ^1.24.0
+  coverage: ^1.6.0
+  coding_adventures_pbt:
+    path: ../pbt
+  coding_adventures_fuzz:
+    path: ../fuzz
