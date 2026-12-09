@@ -474,6 +474,19 @@ fn the_receipts_must_be_consistent_before_they_are_translated() {
     bare[at(CITING)].inv = None;
     bare[at(CITING)].reset = Some("gate/ingot4/stack-w8/reset".to_string());
     err(&bare, "must cite the rows");
+    // A row that names an inv or a reset but cites nothing rests on rows it cannot see.
+    let mut blind = rows.clone();
+    blind[at(SAT)].inv = Some("gate/ingot4/inv/stack-ptr-w8".to_string());
+    err(&blind, "names an inv or a reset but cites nothing");
+    // A cited row that itself cites: with the citing row first, the walk reaches the cited row
+    // only through the citing row, so the "which itself cites" guard is the one that fires.
+    let mut deep = rows.clone();
+    let first = deep.remove(at(CITING));
+    let cited = first.cites[0].clone();
+    deep.insert(0, first);
+    let j = deep.iter().position(|r| r.id == cited).unwrap();
+    deep[j].cites = vec![SAT.to_string()];
+    err(&deep, "which itself cites");
 }
 
 #[test]
@@ -731,6 +744,11 @@ fn bmc_is_bounded_and_only_bmc_is_bounded() {
     // A bound on a row that is not a bmc row would hide a lower rung behind a name.
     refuses_row(
         &format!("{sat} kind reset bounded 6 cites -"),
+        "no other kind may carry bounded",
+    );
+    // Even a bound of 0 is a bound: it is refused on a row that is not a bmc row too.
+    refuses_row(
+        &format!("{sat} kind reset bounded 0 cites -"),
         "no other kind may carry bounded",
     );
     // The bound is at least one and has one spelling (probe p13).

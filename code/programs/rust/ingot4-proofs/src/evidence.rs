@@ -679,3 +679,21 @@ pub fn compare(committed: &str, regenerated: &str) -> Result<(), String> {
         clip(b.get(first).copied().unwrap_or("<end of file>"))
     ))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{plain, token_ok};
+
+    /// `plain` is the reader's charset rule on its own: `token_ok` already keeps `"` and `\` out
+    /// of every receipt word, so only a direct call can show that `plain` refuses them as well.
+    #[test]
+    fn plain_is_the_readers_charset_with_the_readers_cap() {
+        assert!(plain("gate/ingot4/alu:x+y-z_1.2"));
+        for bad in ["", "a b", "a\"b", "a\\b", "a,b", "\u{e9}", "a\nb"] {
+            assert!(!plain(bad), "{bad:?} was accepted");
+        }
+        assert!(plain(&"a".repeat(256)));
+        assert!(!plain(&"a".repeat(257)));
+        assert!(!token_ok("a\"b") && !token_ok("a\\b") && !token_ok("a b"));
+    }
+}
