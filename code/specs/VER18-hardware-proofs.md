@@ -1054,7 +1054,7 @@ end
 | `cases` | enumerated pattern count (`2^n` for `full`). |
 | `and`, `vars`, `clauses`, `cnf` | the miter AIG's AND count, CNF variable and clause counts, the CNF digest. `-` for an enumeration. |
 | `spec`, `abs` | SHA-256 of the specification model source(s) and of the abstraction map, so editing either regenerates the row. |
-| `iface` | the structural digests of the interface edges the CNF was built from, one `name=<sha256>` part each, comma-separated: `K=<n>`, `boundary`, `inv` (including the conjunct set), `abs`, `rst`, `env`, `ext`, `done`, `obs`; a case row adds `case=<digest of its case_j edge>`; a coverage row adds `cases=<digest list in case order>`. The digests are of the canonical AIG sub-cone, so they bind the row to the exact predicates it used (the CNF digest alone also binds them, but cannot be compared between rows). `-` for a block row with no interface. |
+| `iface` | the structural digests of the interface edges the CNF was built from, one `name=<sha256>` part each, comma-separated: `K=<n>`, `boundary`, `inv` (including the conjunct set), `abs`, `rst`, `env`, `ext`, `done`, `obs` (a `refine` or second-form row also `bonly`, `init`, `mach`, and a `refine` row the port lists `memory`, `optional`, `ignored`, `data` and `mem`: 14.5); a case row adds `case=<digest of its case_j edge>`; a coverage row adds `cases=<digest list in case order>`. The digests are of the canonical AIG sub-cone, so they bind the row to the exact predicates it used (the CNF digest alone also binds them, but cannot be compared between rows). `-` for a block row with no interface. |
 | `inv`, `reset`, `env` | ids of the invariant claim, the reset claim (second form, section 5.3) and the environment predicate the row depends on. `reset` is **required** on a `refine`, and on a `step-equiv` or split claim that cites an `Inv`. |
 | `conj-controls` | per-conjunct controls killed over total (section 7.2). `k = n` on every emitted row. It is a **self-check of the engine** (the builder reads each conjunct, the model replays), not independent evidence that a conjunct is necessary: once the obligation is UNSAT and its premise is witnessed, the negated conjunct is satisfiable by logic alone (section 14.4). |
 | `verdict` | `unsat` (SAT-miter holds), `enumerated-equal` (enumeration agrees). A SAT or unknown result has **no row**. |
@@ -1777,7 +1777,9 @@ divergence is also in the commit message of the change that made it.
   form of 6.1. `NOT Rst` and `Env` hold at every clock (HQ7).
 * **Structural checks, all `HW10`.** K at least 1 (and `HW01` over `Limits::max_refine_k`); completeness (every
   state bit mapped, control or don't-care); coverage of A (every field mapped exactly once, widths equal, no
-  unknown field); no D bit in the cone of abs (a bit that is both mapped and don't-care); causality of `done_k`
+  unknown field); no D bit in the cone of abs (a bit that is both mapped and don't-care) and none in the cone
+  of a Boundary or Inv conjunct (a D bit has no observable meaning, so a predicate over it has none either);
+  causality of `done_k`
   and `ext` (clocks up to k) and of `obs_k` (clocks before k); `Init_A` reads no input; every cone of the claim
   reads only mapped state bits; Env and Rst read only inputs, Boundary and Inv read only state; the netlist-side
   memory-port rule; a Boundary conjunct name that could forge the `iface` field.
@@ -1788,28 +1790,51 @@ divergence is also in the commit message of the change that made it.
   reserving order plus the reset-network edit for the second form. Per-conjunct controls: (a), (b) per Boundary
   and Inv conjunct, (b'), (c) per abs field, (d) per observed port; the second form has one per Boundary conjunct,
   per Inv conjunct and `Init_A`. `conj-controls k/n` is, as for slice 2, a self-check of the builder and the
-  replay, not independent evidence. A guard that no run reaches (the (b') control on a design in which every
+  replay, not independent evidence. A control is **the real loop with one conjunct flipped**, not that conjunct
+  alone, so a conjunct the real obligation leaves out is left out of its control and the control is UNSAT (`HW06`).
+  The first-kill candidates of `refine` are the catalogue of the cone of `Bad` (the flops' next-state logic and the
+  observed ports), not of the whole netlist. A guard that no run reaches (the (b') control on a design in which every
   instruction takes one clock) is `HW06`: it is refused, never skipped.
 * **Replay.** A SAT model is replayed on `CutAig::step64` and on `hnl_flat::Machine` for next states **and
   outputs** (outputs are needed for (d)), and the formulas are evaluated by the `Concrete` domain (the
   specification side shares no code with the AIG builder). A disagreement is an internal error, never a verdict.
 * **Receipts.** New kinds `refine` and `reset-second-form` with the slice 2 trailer. `iface` for both is
-  `K=<n>,boundary=<h>,bonly=<n>:<h>[+..],inv=<h>,abs=<h>,rst=<h>[,env=<h>]` and, for `refine`, `[,ext=<h>,done=<h>,
-  [obs=<h>,]mem=<m>]`. A refine row has `k <K>` and its label is `LABEL_REFINE_OBS` when a memory port is observed
-  and `LABEL_REFINE_NO_OBS` otherwise; `Row::supports_isa_equivalence()` is true only for the first. Slice 1 and 2
+  `K=<n>,boundary=<h>,bonly=<n>:<h>[+..],inv=<h>,abs=<h>,rst=<h>[,env=<h>],init=<h>,mach=<h>` and, for `refine`,
+  `,ext=<h>,done=<h>[,obs=<h>],memory=<names>,optional=<names>,ignored=<names>,data=<names>,mem=<m>`. `init` is the
+  structural digest of `Init_A`; `mach` is the SHA-256 of the model source, the field names and widths and the
+  digest of `step_A` at clock 1 (the same function in both forms); the name lists are sorted, joined with `+` and
+  escaped like a claim id (`bonly` and the lists are in clear so that a reader, and the closure, need not take a
+  label on trust). A refine row has `k <K>` and its label is `LABEL_REFINE_OBS` when a memory port is observed and
+  `LABEL_REFINE_NO_OBS` otherwise; `Row::supports_isa_equivalence(required)` is true only for the first, only when
+  every name in `required` is in `memory=`, only when `Row::consistent` accepts the row (labels, kind, `K`, `mem` and
+  the grammar tell one story), and never when the row's obligation folded to a constant. Slice 1 and 2
   rows are byte-identical (`tests/slice12_golden.rs` compares the text with the text printed by the commit that
   precedes slice 3).
 * **Citation closure.** A `refine` row cites the rows of the `invariant` claim and the row of the second-form
   `reset` claim; both must be in the job list and emitted in the same run, with equal `inv`, `rst`, `env` parts,
-  and the second-form row additionally equal `boundary`, `bonly`, `abs`. A refine row cannot cite a first-form
+  and the second-form row additionally equal `boundary`, `bonly`, `abs`, `init` and `mach`: a second form built from
+  another machine with the same field layout is refused (`HW10`). A refine row cannot cite a first-form
   `reset`, and a `step-equiv` row cannot cite a second-form one. `rungs` audits the new kinds like the old.
 * **Limits.** `max_refine_k` (8), `max_refine_ands` (2^21, ceiling 2^22), `max_obs_ports` (64), `max_cases` (256),
-  each with a ceiling validated as `HW01`; the unrolled graph is refused before it is solved.
+  `max_refine_ports` (4096) and `max_refine_solves` (4096), each with a ceiling validated as `HW01`; the unrolled
+  graph is refused before it is solved, and the number of solves (witnesses, the proof, the first-kill candidates,
+  one control per conjunct) is counted and refused before the first one.
 * **Settled open points.** The second form of `reset` is no longer refused. The first form with a non-empty `D`
   stays refused with `HW10`: its justification is the `refine` claim, and a `refine` claim does not cite the first
   form here, so no citation cycle exists and no SCC rule is needed (14.1 left the rule open; it is still open for a
   design where the justification cycle is real). Inv must have at least one conjunct and so must Boundary.
-* **Not done (pending).** The case split of 11.2: the classes of `Machine::cases` are witnessed non-vacuous
+* **Review of slice 3.** The soundness review found that the second form was not tied to the machine (a second
+  form of another machine with the same layout closed): `init` and `mach` are now in both `iface`s and compared.
+  The same review made the ports readable from the row (`supports_isa_equivalence` takes the memory ports a
+  client needs), tied the refine labels, `K` and `mem` to the kind (`Row::consistent`), refused a D bit in a
+  Boundary or Inv cone, made the per-conjunct control the real loop with one flip, shape-checked the concrete
+  replay, and restricted the first-kill candidates. The security review: scans are hashed and bounded before
+  they run, `AbsMap::field_range` is not collected before it is bounded, the HNLF and import errors are
+  `echo`ed (a hostile port name reached a message through them). `Machine` methods return `Result<_, String>` (an
+  `Err` is an internal error). `induct::run_clocks` now also compares **outputs** on the two engines, which also
+  applies to the slice 2 replays (no receipt changed).
+* **Not done (pending).** The *realisable* flag of a SAT counterexample (5.6, ROM cut item 1: a counterexample
+  whose addresses differ from the specification's could be supplied by a real ROM). The case split of 11.2: the classes of `Machine::cases` are witnessed non-vacuous
   (6.4 (ii), `HW07` for an empty class) but the miter is not split; the toy and the Ingot-4 designs fit the
   default budget. The `M-relax` and `M-spec` necessity controls as engine-run controls (the tests show the
   necessity of each toy `Inv` conjunct by dropping it from the claim). The cycle-simulator replay of 7.
@@ -1822,7 +1847,14 @@ divergence is also in the commit message of the change that made it.
      conjunct of the citing Env" (14.4).
   4. Every output port must be classified; should an unclassified port be a finding or default to `ignore`? It is a
      finding (the conservative option).
-  5. `bonly` lists Boundary conjuncts by the name the chip gave them; the names are not part of any digest but the
+  5. `mach` binds the source, the fields and `step_A` at clock 1; the refine row's own `ext`, `done` and `obs`
+     digests bind the rest of the machine to that row only, and the second form has no `ext_k` for k > 1. A second
+     form of a machine whose `ext_2` or `done_2` differs but whose source text is the same is not told apart by a
+     digest; the source hash in `mach` is what separates them. Is a digest of every function at every clock worth
+     the extra calls?
+  6. A constant-folded refine row (`collapsed constant-fold`) is not a basis for `gate.isa-equivalence`; a
+     propagation-only collapse is. Should the label say so (it keeps the refine label here)?
+  7. `bonly` lists Boundary conjuncts by the name the chip gave them; the names are not part of any digest but the
      list, so renaming a conjunct changes the row without changing the claim. Acceptable?
 
 ### 14.3 Implementation notes for the first chip client (`ingot4-proofs` 0.3.0)

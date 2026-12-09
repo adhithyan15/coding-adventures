@@ -33,6 +33,7 @@ justification is the `refine` claim, which does not cite the first form here.
 
 ```rust,ignore
 // The specification machine: fields, step_A, Init_A, ext, done_k, obs_k (generic over BvDomain).
+// Each function returns `Result<_, String>`: an `Err` (an ISA model that failed) is an internal error.
 impl Machine for ToyIsa { /* fields, step, init, ext, done, obs */ }
 
 let isa = ToyIsa::new();
@@ -55,6 +56,10 @@ let jobs = vec![
     Job { claim: Claim::refine("gate/c/refine", &r, "gate/c/inv", "gate/c/reset2"), net: &net },
 ];
 let receipt = gen("c", &Limits::default(), &jobs)?;
+
+// A client that needs the ROM address to have been observed asks for it by name:
+let refine_row = receipt.rows.iter().find(|r| r.id == "gate/c/refine").unwrap();
+assert!(refine_row.supports_isa_equivalence(&["addr"]));   // read from the row's iface, not its label
 ```
 
 The refine row is emitted only if the invariant and the second-form reset are in the same job list,
@@ -73,7 +78,14 @@ Honest limits of slice 3:
   are witnessed non-vacuous (`HW07` if one is empty) but the miter is not split; the toy design fits
   the default budget (`max_refine_ands` 2^21).
 - A claim with no `observe_memory` port builds and its row carries `LABEL_REFINE_NO_OBS`; it is not a
-  basis for `gate.isa-equivalence` (`Row::supports_isa_equivalence`).
+  basis for `gate.isa-equivalence` (`Row::supports_isa_equivalence(required)`, which also reads the
+  memory port names from the row's `iface`, so a claim that declared `acc` its memory port and
+  ignored the address is not a basis for `addr`; and is false for a row whose obligation folded to a
+  constant).
+- The second form is bound to the refine claim by `init` (the digest of `Init_A`) and `mach` (the
+  digest of the model source, the field layout and `step_A` at clock 1), as well as `boundary`,
+  `bonly`, `inv`, `abs`, `rst` and `env`.
+- A `SAT` counterexample is not classified as *realisable* by a real ROM (VER18 5.6): not done.
 - `abs` is wiring: no inversion, no arithmetic.
 - `conj-controls` on a refine row is, like slice 2, a self-check of the builder and the replay.
 - The model is Rust, not a formal specification language (the label says so).
@@ -241,8 +253,8 @@ A row of a new kind, or one that cites, ends with ` kind <k> bounded <n|-> cites
 the chip client's slice-1 rows have none of it and stay byte-identical. `kind` is one of
 `reset`, `invariant-base`, `invariant-step`, `bmc`, `step-equiv` (a comb-equiv claim cannot be stated under an invariant, so it has no slice 2 kind),
 and, from slice 3, `reset-second-form` and `refine`. The `iface` of the last two is
-`K=<n>,boundary=<h>,bonly=<name>:<h>[+..],inv=<h>,abs=<h>,rst=<h>[,env=<h>]`, and for `refine` also
-`[,ext=<h>,done=<h>][,obs=<h>],mem=<m>`. `iface` is
+`K=<n>,boundary=<h>,bonly=<name>:<h>[+..],inv=<h>,abs=<h>,rst=<h>[,env=<h>],init=<h>,mach=<h>`, and for
+`refine` also `,ext=<h>,done=<h>[,obs=<h>],memory=<names>,optional=<names>,ignored=<names>,data=<names>,mem=<m>`. `iface` is
 `K=<n>[,env=..][,inv=..][,rst=..]` where `inv` is the digest of the **sorted conjunct cone
 digests** and `rst` the cone digest of `Rst`. Example, a `bmc(3)` row (digests shortened):
 
@@ -279,16 +291,17 @@ control that could have come out the other way is the netlist mutation (`control
 | vacuous constraints | HW07 | `prove::check_nonvacuity` | `step` (contradictory `Env`) |
 | enumeration, native form or control disagree with SAT | HW08 | `enumerate`, `prove::calibrate` | `enumeration`, `flaky` |
 | stale or malformed receipt | HW09 | `receipt::check` | `receipts` |
-| a `refine` or second-form claim with a structural fault (completeness or coverage of `abs`, a D bit read, a non-causal `done`, `ext` or `obs`, a data input in the cone of a memory port, an unclassified output port, `Env`/`Rst` reading state, `Boundary`/`Inv` reading an input, K = 0, a name that forges the `iface`), a citation of the wrong form | HW10 | `refine_prove::plan`, `refine_prove::Rb::build`, `receipt` | `refine`, `refine_citation` |
+| a `refine` or second-form claim with a structural fault (completeness or coverage of `abs`, a D bit read, a non-causal `done`, `ext` or `obs`, a data input in the cone of a memory port, an unclassified output port, `Env`/`Rst` reading state, `Boundary`/`Inv` reading an input, K = 0, a name that forges the `iface`, a don't-care bit read by Boundary or Inv, a row whose label, kind, `K` or `mem` disagree), a citation of the wrong form or to another machine (`init` or `mach` differ) | HW10 | `refine_prove::plan`, `refine_prove::Rb::build`, `receipt` | `refine`, `refine_citation`, `refine_review` |
 | a refinement obligation that is SAT ((a) to (d), or `Init_A` / a Boundary or Inv conjunct on the second form) | HW03 | `refine_prove::counterexample` | `refine`, `refine_fuzz` |
 | claim misuse (a claim that replaces the symbolic domain it was given, a two-form claim above `enum_bits`, an empty job list, a chip name with a forbidden word, `Env` reads state, width, fault, a foreign AIG edge as a result or as an operand, extra free variables, a replaced graph, a predicate that changes between builds, a claim that cites an `inv` or a `reset` given to `gen`, an id that is not `[A-Za-z0-9_./-]` or carries a forbidden word as a token) | HW10 | `miter`, `eval`, `receipt`, `control` | `step`, `hostile`, `flaky`, `review`, `miter::tests` |
-| input refused, over a limit (including `K` over `max_refine_k`, an unrolling past `max_refine_ands`, more than `max_obs_ports` observed ports or `max_cases` classes, more than `max_conjuncts` conjuncts, `max_bmc_depth` clocks or `max_state_bits` bits, and an unrolling past `max_ands`) | HW01 | `limits`, `induct` | `hostile`, `transition_hostile`, `invariant`, `induct::tests` |
+| input refused, over a limit (including `K` over `max_refine_k`, an unrolling past `max_refine_ands`, more than `max_obs_ports` observed ports, `max_refine_ports` output ports, `max_refine_solves` solves or `max_cases` classes, more than `max_conjuncts` conjuncts, `max_bmc_depth` clocks or `max_state_bits` bits, and an unrolling past `max_ands`) | HW01 | `limits`, `induct` | `hostile`, `transition_hostile`, `invariant`, `induct::tests` |
 | a reset or base row whose reset value is wrong, an invariant that is not 1-inductive (the step row's counterexample may be unreachable: the row says which obligation, not that the property is false), a bmc violation | HW03 | `induct::counterexample` | `reset`, `invariant`, `fuzz` |
 | a transition claim with no killing control, an empty conjunct, or a constant property | HW06 / HW07 | `induct::run_obligation`, `induct::nonvacuity` | `vacuity`, `invariant` |
 | a citation that is missing, failed, not emitted, mismatched (module, `inv`, `rst` or `env` digest) or of the wrong kind, a comb-equiv claim stated under an invariant; a transition claim that cites; a forged row (fields that contradict each other) | HW10 | `receipt::resolve`, `receipt::Row::render`, `induct::check_claim` | `citation`, `closure`, `receipt_rows`, `transition_hostile` |
 | a job list with a duplicate claim id, or two claims that could emit the same row id (the whole list is refused, in `gen` and in `closure`) | HW10 | `receipt::check_job_list` | `closure`, `review_slice2` |
 | a transition obligation with no `Rst` where one is read, or a reset claim without one `init` value per state bit | HW10 | `induct::check_claim`, `induct::Ob::build` | `induct::tests` |
 | SAT that does not replay, lying model, or a disagreement the independent cycle model does not reproduce | internal error | `prove`, `solve::judge`, `eval::machine_confirms` | `outcomes`, `flaky`, `solve::tests`, `eval::tests` |
+| a specification machine function that returns `Err`, or whose concrete answers have another shape than its symbolic ones (a count or a width), in a model replay | internal error | `refine_prove::conc_eval`, `refine_prove::machine_failed` | `refine_review` |
 
 Every SAT counterexample, for the claim and for each control, is replayed twice: on the AIG
 evaluator and on `hnl_flat::Machine`, the reference cycle model, which shares no code with
