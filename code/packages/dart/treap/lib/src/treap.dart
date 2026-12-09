@@ -145,7 +145,8 @@ class Treap<K extends Comparable<dynamic>> {
   static Treap<T> merge<T extends Comparable<dynamic>>(
     Treap<T> left,
     Treap<T> right,
-  ) => Treap._(_mergeRec(_clone(left._root), _clone(right._root)));
+  ) =>
+      Treap._(_mergeRec(_clone(left._root), _clone(right._root)));
 
   /// The least key, or null when empty.
   K? minKey() => _minKey(_root);
@@ -166,7 +167,7 @@ class Treap<K extends Comparable<dynamic>> {
   List<K> toSortedArray() => _toSortedArray(_root);
 
   /// Whether BST order, heap order, and sizes all hold.
-  bool isValidTreap() => _validate(_root, null, null, null) != null;
+  bool isValidTreap() => _validate<K>(_root, null, null, null) != null;
 
   /// The longest root-to-leaf path in edges (-1 when empty).
   int height() => _height(_root);
@@ -184,7 +185,7 @@ class Treap<K extends Comparable<dynamic>> {
   bool operator ==(Object other) => other is Treap<K> && other._root == _root;
 
   @override
-  int get hashCode => Object.hash(_root);
+  int get hashCode => _root.hashCode;
 }
 
 /// Searches [root] for [key], returning the subtree (a copy) or
@@ -192,7 +193,8 @@ class Treap<K extends Comparable<dynamic>> {
 TreapNode<K>? treapSearch<K extends Comparable<dynamic>>(
   TreapNode<K>? root,
   K key,
-) => _clone(_searchRec(root, key));
+) =>
+    _clone(_searchRec(root, key));
 
 /// Inserts [key] into [root] (drawing a priority when [priority]
 /// is null) and returns the new root. The input is cloned first:
@@ -210,21 +212,24 @@ TreapNode<K>? treapInsert<K extends Comparable<dynamic>>(
 TreapNode<K>? treapDelete<K extends Comparable<dynamic>>(
   TreapNode<K>? root,
   K key,
-) => _deleteRec(_clone(root), key);
+) =>
+    _deleteRec(_clone(root), key);
 
 /// Splits a copy of [root] into keys less than or equal to [key]
 /// and keys greater than [key].
 (TreapNode<K>?, TreapNode<K>?) treapSplit<K extends Comparable<dynamic>>(
   TreapNode<K>? root,
   K key,
-) => _splitRec(_clone(root), key);
+) =>
+    _splitRec(_clone(root), key);
 
 /// Merges copies of [left] and [right] (every left key precedes
 /// every right key) into one tree.
 TreapNode<K>? treapMerge<K extends Comparable<dynamic>>(
   TreapNode<K>? left,
   TreapNode<K>? right,
-) => _mergeRec(_clone(left), _clone(right));
+) =>
+    _mergeRec(_clone(left), _clone(right));
 
 /// The least key, or null when empty.
 K? treapMinKey<K extends Comparable<dynamic>>(TreapNode<K>? root) =>
@@ -242,7 +247,7 @@ int treapSize<K>(TreapNode<K>? root) => _sizeOf(root);
 
 /// Whether BST order, heap order, and sizes all hold.
 bool isValidTreap<K extends Comparable<dynamic>>(TreapNode<K>? root) =>
-    _validate(root, null, null, null) != null;
+    _validate<K>(root, null, null, null) != null;
 
 TreapNode<K>? _searchRec<K extends Comparable<dynamic>>(
   TreapNode<K>? root,
