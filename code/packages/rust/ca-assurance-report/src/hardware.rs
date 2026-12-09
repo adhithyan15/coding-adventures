@@ -861,6 +861,67 @@ pub fn find_root(start: &Path) -> Result<PathBuf, HwError> {
     ))
 }
 
+/// `O_NONBLOCK` where the platform's value is known. Opening a FIFO for reading without it blocks
+/// until a writer appears, so the path check above must not be the only defence against a
+/// swapped-in FIFO: with the flag, `open` returns at once and the handle's own metadata refuses it.
+#[cfg(all(
+    unix,
+    any(target_os = "linux", target_os = "android"),
+    not(any(
+        target_arch = "mips",
+        target_arch = "mips64",
+        target_arch = "sparc",
+        target_arch = "sparc64",
+        target_arch = "powerpc",
+        target_arch = "powerpc64"
+    ))
+))]
+const O_NONBLOCK: i32 = 0o4000;
+#[cfg(all(
+    unix,
+    any(
+        target_os = "macos",
+        target_os = "ios",
+        target_os = "freebsd",
+        target_os = "netbsd",
+        target_os = "openbsd",
+        target_os = "dragonfly"
+    )
+))]
+const O_NONBLOCK: i32 = 0x4;
+
+/// Open `path` for reading without ever blocking on a special file (see [`O_NONBLOCK`]).
+fn open_nonblocking(path: &Path) -> std::io::Result<std::fs::File> {
+    let mut options = std::fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(all(
+        unix,
+        any(
+            target_os = "linux",
+            target_os = "android",
+            target_os = "macos",
+            target_os = "ios",
+            target_os = "freebsd",
+            target_os = "netbsd",
+            target_os = "openbsd",
+            target_os = "dragonfly"
+        ),
+        not(any(
+            target_arch = "mips",
+            target_arch = "mips64",
+            target_arch = "sparc",
+            target_arch = "sparc64",
+            target_arch = "powerpc",
+            target_arch = "powerpc64"
+        ))
+    ))]
+    {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        options.custom_flags(O_NONBLOCK);
+    }
+    options.open(path)
+}
+
 /// Read a regular file of at most `cap` bytes, refusing a symlink or a special file (a FIFO,
 /// a device, a directory). The path is checked with `symlink_metadata` (it does not follow a
 /// link), and the opened handle is checked again, so a swap between the two is also caught.
@@ -873,7 +934,7 @@ pub fn read_regular(path: &Path, cap: u64) -> Result<Vec<u8>, HwError> {
             "{shown} is not a regular file (a symlink or special file is refused)"
         ));
     }
-    let file = std::fs::File::open(path).map_err(|e| HwError(format!("{shown}: {e}")))?;
+    let file = open_nonblocking(path).map_err(|e| HwError(format!("{shown}: {e}")))?;
     let opened = file
         .metadata()
         .map_err(|e| HwError(format!("{shown}: {e}")))?;
