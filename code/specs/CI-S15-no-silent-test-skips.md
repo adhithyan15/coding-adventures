@@ -115,14 +115,13 @@ disambiguating identical statements in one function. The allowlist is
   fails. Growth requires reviewers to see a change to the rule, not just to the
   list. Entries have a reason of at least 20 characters.
 
-Seed state: 112 entries, all `tracked-follow-up`, 105 `unfiled` and 7 pointing at
-#21092 (the GE-225 sites), as D1 27 / D2 3 / D3 74 / D4 8. `intrinsic-platform`
-and `missing-tool-with-floor` start at cap 0.
+Seed state: 105 entries, all `tracked-follow-up` and `unfiled`, as D1 20 /
+D2 3 / D3 74 / D4 8. `intrinsic-platform` and `missing-tool-with-floor` start at
+cap 0.
 
-**Interaction with #21092.** That PR deletes `is_ge225_lowering_gap` and its
-call sites. The seven `PR #21092` entries then become stale, so whichever of the
-two lands second must delete them from the allowlist (the stale check enforces
-this).
+**Interaction with #21092.** That PR deleted `is_ge225_lowering_gap` and its
+call sites, and it merged first. The seven GE-225 entries it made stale were
+dropped before this gate landed, which took the seed from 112 to 105.
 
 ## Phases
 

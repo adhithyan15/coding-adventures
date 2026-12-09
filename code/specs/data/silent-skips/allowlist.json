@@ -3,7 +3,7 @@
   "category_caps": {
     "intrinsic-platform": 0,
     "missing-tool-with-floor": 0,
-    "tracked-follow-up": 112
+    "tracked-follow-up": 105
   },
   "entries": [
     {
@@ -121,34 +121,10 @@
       "reference": "unfiled"
     },
     {
-      "key": "code/packages/rust/lang-aot/tests/end_to_end_smoke.rs::end_to_end_basic_let_a_1_plus_2_exercises_add_via_lang_aot::D1::828f4373fcf3",
-      "category": "tracked-follow-up",
-      "reason": "The GE-225 'expected lowering gap' excuse (#4915): a real BASIC->GE-225 regression (const_f64) was classed as a gap and the test returned green for months. Replaced by an EXPECTED_GE225_UNSUPPORTED table that asserts the exact error.",
-      "reference": "PR #21092"
-    },
-    {
-      "key": "code/packages/rust/lang-aot/tests/end_to_end_smoke.rs::end_to_end_basic_let_a_5_emits_ge225_bin_via_lang_aot::D1::75390eb92ad9",
-      "category": "tracked-follow-up",
-      "reason": "The GE-225 'expected lowering gap' excuse (#4915): a real BASIC->GE-225 regression (const_f64) was classed as a gap and the test returned green for months. Replaced by an EXPECTED_GE225_UNSUPPORTED table that asserts the exact error.",
-      "reference": "PR #21092"
-    },
-    {
       "key": "code/packages/rust/lang-aot/tests/end_to_end_smoke.rs::end_to_end_basic_print_emits_llvm_ir_with_print_extern::D1::d21cda4e7f99",
       "category": "tracked-follow-up",
       "reason": "Same early-return shape for LLVM / Intel 8008 / ARMv7 / Intel 4004 lowering errors (UnsupportedOp/UnsupportedType). Not touched by #21092. Convert to an expected-failure table asserting the exact error so closing the gap fails the test.",
       "reference": "unfiled"
-    },
-    {
-      "key": "code/packages/rust/lang-aot/tests/end_to_end_smoke.rs::end_to_end_brainfuck_emits_ge225_bin_via_lang_aot::D1::f9352613023c",
-      "category": "tracked-follow-up",
-      "reason": "The GE-225 'expected lowering gap' excuse (#4915): a real BASIC->GE-225 regression (const_f64) was classed as a gap and the test returned green for months. Replaced by an EXPECTED_GE225_UNSUPPORTED table that asserts the exact error.",
-      "reference": "PR #21092"
-    },
-    {
-      "key": "code/packages/rust/lang-aot/tests/end_to_end_smoke.rs::end_to_end_twig_3_plus_4_emits_ge225_arithmetic_bin_via_lang_aot::D1::6054fde7f541",
-      "category": "tracked-follow-up",
-      "reason": "The GE-225 'expected lowering gap' excuse (#4915): a real BASIC->GE-225 regression (const_f64) was classed as a gap and the test returned green for months. Replaced by an EXPECTED_GE225_UNSUPPORTED table that asserts the exact error.",
-      "reference": "PR #21092"
     },
     {
       "key": "code/packages/rust/lang-aot/tests/end_to_end_smoke.rs::end_to_end_twig_42_emits_armv7_bin_via_lang_aot::D1::70c9db680ee6",
@@ -163,12 +139,6 @@
       "reference": "unfiled"
     },
     {
-      "key": "code/packages/rust/lang-aot/tests/end_to_end_smoke.rs::end_to_end_twig_5_emits_ge225_bin_via_lang_aot::D1::3a3319f73dc6",
-      "category": "tracked-follow-up",
-      "reason": "The GE-225 'expected lowering gap' excuse (#4915): a real BASIC->GE-225 regression (const_f64) was classed as a gap and the test returned green for months. Replaced by an EXPECTED_GE225_UNSUPPORTED table that asserts the exact error.",
-      "reference": "PR #21092"
-    },
-    {
       "key": "code/packages/rust/lang-aot/tests/end_to_end_smoke.rs::end_to_end_twig_5_emits_intel4004_bin_via_lang_aot::D1::f115d6af3ece",
       "category": "tracked-follow-up",
       "reason": "Same early-return shape for LLVM / Intel 8008 / ARMv7 / Intel 4004 lowering errors (UnsupportedOp/UnsupportedType). Not touched by #21092. Convert to an expected-failure table asserting the exact error so closing the gap fails the test.",
@@ -179,18 +149,6 @@
       "category": "tracked-follow-up",
       "reason": "Same early-return shape for LLVM / Intel 8008 / ARMv7 / Intel 4004 lowering errors (UnsupportedOp/UnsupportedType). Not touched by #21092. Convert to an expected-failure table asserting the exact error so closing the gap fails the test.",
       "reference": "unfiled"
-    },
-    {
-      "key": "code/packages/rust/lang-aot/tests/end_to_end_smoke.rs::ge225_emit_writes_to_disk_with_expected_byte_count::D1::3a3319f73dc6",
-      "category": "tracked-follow-up",
-      "reason": "The GE-225 'expected lowering gap' excuse (#4915): a real BASIC->GE-225 regression (const_f64) was classed as a gap and the test returned green for months. Replaced by an EXPECTED_GE225_UNSUPPORTED table that asserts the exact error.",
-      "reference": "PR #21092"
-    },
-    {
-      "key": "code/packages/rust/lang-aot/tests/end_to_end_smoke.rs::is_ge225_lowering_gap::D1::cfa627fd21f4",
-      "category": "tracked-follow-up",
-      "reason": "The GE-225 'expected lowering gap' excuse (#4915): a real BASIC->GE-225 regression (const_f64) was classed as a gap and the test returned green for months. Replaced by an EXPECTED_GE225_UNSUPPORTED table that asserts the exact error.",
-      "reference": "PR #21092"
     },
     {
       "key": "code/packages/rust/lang-aot/tests/historical_round_trip.rs::mccarthy_byte_identical_to_twig_on_every_historical_arch::D1::b45941c1a3ba",

@@ -595,14 +595,16 @@ class RepositoryTests(unittest.TestCase):
         verdict = policy.evaluate(policy.scan_tree(REPO_ROOT), allow, None)
         self.assertTrue(verdict.ok, policy.render_failure(verdict))
 
-    def test_ge225_sites_are_recorded_against_21092(self) -> None:
+    def test_ge225_lowering_gap_excuse_stays_gone(self) -> None:
+        # #21092 deleted ``is_ge225_lowering_gap`` (the excuse that hid a real
+        # BASIC->GE-225 regression for months).  No GE-225 smoke-test skip may
+        # come back into the allowlist.
         allow = policy.load_allowlist(REPO_ROOT / policy.DEFAULT_ALLOWLIST)
         smoke = [
-            e for k, e in allow.entries.items()
+            k for k in allow.entries
             if "ge225" in k.lower() and k.startswith("code/packages/rust/lang-aot/tests/end_to_end_smoke.rs")
         ]
-        self.assertTrue(smoke)
-        self.assertTrue(all(e["reference"] == "PR #21092" for e in smoke))
+        self.assertEqual(smoke, [])
 
 
 if __name__ == "__main__":
