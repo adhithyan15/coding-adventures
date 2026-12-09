@@ -183,3 +183,84 @@ describe("build-tool source-input registry", () => {
     expect([...listed].sort()).toEqual([...expected].sort());
   });
 });
+
+describe("screenshots (PF01 section 7)", () => {
+  const venture = models.find(model => model.slug === "venture")!;
+  const good = () => structuredClone(raw("venture"));
+  const withShot = (changes: Record<string, unknown>) => {
+    const bad = good();
+    bad.screenshots[0] = { ...bad.screenshots[0], ...changes };
+    return bad;
+  };
+  const dir = "code/sites/products/data/screenshots/venture/";
+
+  it("parses Venture's reproducible screenshots, each with a recipe and a synthetic-font caveat", () => {
+    expect(venture.screenshots.length).toBeGreaterThanOrEqual(2);
+    for (const shot of venture.screenshots) {
+      expect(shot.src.startsWith(dir)).toBe(true);
+      expect(shot.commit).toMatch(/^[0-9a-f]{7,40}$/);
+      expect(shot.command).toContain("--example capture");
+      expect(shot.caption).toMatch(/synthetic font/);
+    }
+    expect(models.find(model => model.slug === "kiln")!.screenshots).toEqual([]);
+  });
+
+  it("matches each file on disk: tracked, a real PNG, and the declared size", async () => {
+    expect(lintProduct(venture, { repoRoot })).toEqual([]);
+    for (const shot of venture.screenshots) {
+      const bytes = await readFile(resolve(repoRoot, shot.src));
+      expect([...bytes.subarray(0, 8)]).toEqual([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+      expect(bytes.readUInt32BE(16)).toBe(shot.width);
+      expect(bytes.readUInt32BE(20)).toBe(shot.height);
+      expect(bytes.length).toBeLessThan(150_000);
+    }
+  });
+
+  it("rejects unsafe or malformed entries", () => {
+    for (const src of ["/etc/passwd", `${dir}../x.png`, "..\\x.png", "code/sites/products/data/screenshots/lattice/x.png", `${dir}sub/x.png`, dir]) {
+      expect(() => parseProductModel(withShot({ src }))).toThrow(/src/);
+    }
+    for (const name of ["x.gif", "x.webp", "x.html", "x"]) {
+      expect(() => parseProductModel(withShot({ src: `${dir}${name}` }))).toThrow(/must end in/);
+    }
+    for (const ok of ["x.png", "x.svg", "x.jpg", "x.jpeg", "X.PNG"]) {
+      expect(() => parseProductModel(withShot({ src: `${dir}${ok}` }))).not.toThrow();
+    }
+    expect(() => parseProductModel(withShot({ alt: "" }))).toThrow(/alt must be a non-empty string/);
+    const noAlt = good(); delete noAlt.screenshots[0].alt;
+    expect(() => parseProductModel(noAlt)).toThrow(/missing required field "alt"/);
+    expect(() => parseProductModel(withShot({ commit: "main" }))).toThrow(/commit must be 7 to 40 lowercase hex/);
+    expect(() => parseProductModel(withShot({ command: " " }))).toThrow(/command must be a non-empty string/);
+    expect(() => parseProductModel(withShot({ width: 0 }))).toThrow(/width must be a positive integer/);
+    expect(() => parseProductModel(withShot({ extra: 1 }))).toThrow(/unknown field/);
+    expect(() => parseProductModel({ ...good(), screenshots: [] })).toThrow(/must not be empty/);
+    const twice = good(); twice.screenshots.push(twice.screenshots[0]);
+    expect(() => parseProductModel(twice)).toThrow(/listed twice/);
+  });
+
+  it("flags a screenshot that is not tracked", () => {
+    expect(lintProduct(venture, { repoRoot, exists: () => false }).join()).toMatch(/screenshots\/venture\/grid-areas\.png/);
+  });
+
+  it("renders a figure per screenshot with size, lazy loading, caption and recipe", () => {
+    const placeholders = new Map(venture.screenshots.map((shot, i) => [shot.src, `forme-asset:id-${i}`]));
+    const html = renderProductPage(venture, models, "", undefined, null, placeholders);
+    const first = venture.screenshots[0]!;
+    expect(html).toContain(`<img src="forme-asset:id-0" alt="${first.alt}" width="240" height="120" loading="lazy"`);
+    expect(html.match(/<figure class="screenshot">/g)!.length).toBe(venture.screenshots.length);
+    expect(html).toContain("synthetic font");
+    expect(html).toContain(first.commit);
+    expect(html).not.toMatch(/<img[^>]*style=/);
+    const without = renderProductPage(kiln, models, "");
+    expect(without).not.toContain("screenshot");
+  });
+
+  it("refuses to render a screenshot the asset stages did not resolve", () => {
+    expect(() => renderProductPage(venture, models, "")).toThrow(/was not resolved by the asset stages/);
+  });
+
+  it("styles screenshots without inline styles", async () => {
+    const css = await readFile(new URL("./products.css", import.meta.url), "utf8");
+    expect(css).toMatch(/\.screenshot img \{[^}]*max-width: 100%;[^}]*height: auto/);
+  });
+});

@@ -56,6 +56,11 @@ code { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-si
 pre code { overflow-wrap: normal; }
 .command { margin: 1rem 0; }
 figcaption { margin-top: 0.5rem; }
+/* Screenshots (PF01 section 7): never wider than the column, aspect ratio kept
+   by the width and height attributes; no inline style, so a strict CSP holds. */
+.screenshot { margin: 1rem 0; }
+.screenshot img { display: block; max-width: 100%; height: auto; border: 1px solid var(--line); border-radius: 4px; }
+.screenshot code { overflow-wrap: anywhere; word-break: break-all; }
 .evidence, .paths { padding-left: 1.25rem; }
 .evidence li, .timeline li { margin-bottom: 0.5rem; }
 .evidence .badge { display: inline-block; }
