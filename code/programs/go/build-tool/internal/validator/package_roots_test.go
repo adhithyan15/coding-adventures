@@ -79,7 +79,7 @@ func TestOrphanPackageRootSnapshotPinsGeneratedRegistry(t *testing.T) {
 	if _, err := ValidateOrphanPackageRootSnapshot(snapshot); err == nil || !strings.Contains(err.Error(), "does not pin") {
 		t.Fatalf("expected digest mismatch, got %v", err)
 	}
-	if hasher.SourceInputRegistryDigest() != "bcbcc28cc50d63ae5793ae5d959ccdc4ddf7d63577c90dc38ae47b42147c8354" {
+	if hasher.SourceInputRegistryDigest() != "44ab659088bba5123fe5af33b7091f77c4abf3bb0b25c31fbb61aeda59236d9b" {
 		t.Fatalf("unexpected generated registry digest %s", hasher.SourceInputRegistryDigest())
 	}
 }
