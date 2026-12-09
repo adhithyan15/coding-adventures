@@ -1,0 +1,682 @@
+{
+  "schema": 1,
+  "category_caps": {
+    "intrinsic-platform": 0,
+    "missing-tool-with-floor": 0,
+    "tracked-follow-up": 112
+  },
+  "entries": [
+    {
+      "key": "code/packages/rust/axiom-to-semantic-ir/tests/oracle.rs::list_literal_evaluates_elementwise::D3::4e1cc0fc1fd4",
+      "category": "tracked-follow-up",
+      "reason": "Data-driven known bug: the compiled-side assertion is not run for this case; the reason is recorded in the source and in the module doc's findings. Should become an expected-failure row asserting the actual wrong output, failing when the shared-crate gap is fixed.",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/rust/axiom-to-semantic-ir/tests/oracle.rs::oracle_corpus_matches_native_axiom_runtime::D1::792a41aa5828",
+      "category": "tracked-follow-up",
+      "reason": "The print-and-continue site that disables the compiled-side assertion for every known_bug case in this oracle corpus (pairs with this file's D3 entries). Replace with an expected-failure assertion on the compiled output so a fix fails the case until the row is removed.",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/rust/derive-to-semantic-ir/tests/oracle.rs::oracle_corpus_matches_native_derive_runtime::D1::792a41aa5828",
+      "category": "tracked-follow-up",
+      "reason": "The print-and-continue site that disables the compiled-side assertion for every known_bug case in this oracle corpus (pairs with this file's D3 entries). Replace with an expected-failure assertion on the compiled output so a fix fails the case until the row is removed.",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/rust/embeddable-http-server/src/lib.rs::native_http_server_handles_pipelined_requests_under_concurrent_load::D4::5503f93fb352",
+      "category": "tracked-follow-up",
+      "reason": "Bare #[ignore] with no reason string (R4): an opt-in stress/perf/regeneration test. Cheap fix: `#[ignore = \"why\"]` and document how to run it.",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/rust/embeddable-tcp-server/src/lib.rs::inprocess_mailbox_server_sustains_configured_concurrent_clients::D4::21ec5a024620",
+      "category": "tracked-follow-up",
+      "reason": "Bare #[ignore] with no reason string (R4): an opt-in stress/perf/regeneration test. Cheap fix: `#[ignore = \"why\"]` and document how to run it.",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/rust/engram-anki-package/src/lib.rs::regenerate_checked_in_golden_v11_apkg_fixture::D4::e6e9badd35a6",
+      "category": "tracked-follow-up",
+      "reason": "Bare #[ignore] with no reason string (R4): an opt-in stress/perf/regeneration test. Cheap fix: `#[ignore = \"why\"]` and document how to run it.",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/rust/idl-to-semantic-ir/tests/oracle.rs::oracle_corpus_matches_native_idl_runtime::D1::792a41aa5828",
+      "category": "tracked-follow-up",
+      "reason": "The print-and-continue site that disables the compiled-side assertion for every known_bug case in this oracle corpus (pairs with this file's D3 entries). Replace with an expected-failure assertion on the compiled output so a fix fails the case until the row is removed.",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/rust/j-to-semantic-ir/tests/oracle.rs::dyadic_replicate::D3::4179393629ef",
+      "category": "tracked-follow-up",
+      "reason": "Data-driven known bug: the compiled-side assertion is not run for this case; the reason is recorded in the source and in the module doc's findings. Should become an expected-failure row asserting the actual wrong output, failing when the shared-crate gap is fixed.",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/rust/j-to-semantic-ir/tests/oracle.rs::fork_dyadic_verb_left::D3::7bb300defd1f",
+      "category": "tracked-follow-up",
+      "reason": "Data-driven known bug: the compiled-side assertion is not run for this case; the reason is recorded in the source and in the module doc's findings. Should become an expected-failure row asserting the actual wrong output, failing when the shared-crate gap is fixed.",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/rust/j-to-semantic-ir/tests/oracle.rs::fork_monadic_verb_left::D3::6efdefdb0612",
+      "category": "tracked-follow-up",
+      "reason": "Data-driven known bug: the compiled-side assertion is not run for this case; the reason is recorded in the source and in the module doc's findings. Should become an expected-failure row asserting the actual wrong output, failing when the shared-crate gap is fixed.",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/rust/j-to-semantic-ir/tests/oracle.rs::monadic_exp::D3::5e5c7af88aa0",
+      "category": "tracked-follow-up",
+      "reason": "Data-driven known bug: the compiled-side assertion is not run for this case; the reason is recorded in the source and in the module doc's findings. Should become an expected-failure row asserting the actual wrong output, failing when the shared-crate gap is fixed.",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/rust/j-to-semantic-ir/tests/oracle.rs::monadic_negate_array::D3::aa101ec82ea6",
+      "category": "tracked-follow-up",
+      "reason": "Data-driven known bug: the compiled-side assertion is not run for this case; the reason is recorded in the source and in the module doc's findings. Should become an expected-failure row asserting the actual wrong output, failing when the shared-crate gap is fixed.",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/rust/j-to-semantic-ir/tests/oracle.rs::monadic_negate_scalar::D3::dbb3b7f214a5",
+      "category": "tracked-follow-up",
+      "reason": "Data-driven known bug: the compiled-side assertion is not run for this case; the reason is recorded in the source and in the module doc's findings. Should become an expected-failure row asserting the actual wrong output, failing when the shared-crate gap is fixed.",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/rust/j-to-semantic-ir/tests/oracle.rs::monadic_reciprocal_zero::D3::aeb16484d648",
+      "category": "tracked-follow-up",
+      "reason": "Data-driven known bug: the compiled-side assertion is not run for this case; the reason is recorded in the source and in the module doc's findings. Should become an expected-failure row asserting the actual wrong output, failing when the shared-crate gap is fixed.",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/rust/j-to-semantic-ir/tests/oracle.rs::monadic_sign_negative::D3::b6f4fc925478",
+      "category": "tracked-follow-up",
+      "reason": "Data-driven known bug: the compiled-side assertion is not run for this case; the reason is recorded in the source and in the module doc's findings. Should become an expected-failure row asserting the actual wrong output, failing when the shared-crate gap is fixed.",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/rust/j-to-semantic-ir/tests/oracle.rs::monadic_tally::D3::f6454e7a3e1f",
+      "category": "tracked-follow-up",
+      "reason": "Data-driven known bug: the compiled-side assertion is not run for this case; the reason is recorded in the source and in the module doc's findings. Should become an expected-failure row asserting the actual wrong output, failing when the shared-crate gap is fixed.",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/rust/j-to-semantic-ir/tests/oracle.rs::negative_literal_spelling::D3::a6696abf7698",
+      "category": "tracked-follow-up",
+      "reason": "Data-driven known bug: the compiled-side assertion is not run for this case; the reason is recorded in the source and in the module doc's findings. Should become an expected-failure row asserting the actual wrong output, failing when the shared-crate gap is fixed.",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/rust/j-to-semantic-ir/tests/oracle.rs::oracle_corpus_matches_native_j_runtime::D1::792a41aa5828",
+      "category": "tracked-follow-up",
+      "reason": "The print-and-continue site that disables the compiled-side assertion for every known_bug case in this oracle corpus (pairs with this file's D3 entries). Replace with an expected-failure assertion on the compiled output so a fix fails the case until the row is removed.",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/rust/j-to-semantic-ir/tests/oracle.rs::scan_then_reduce::D3::e0c74018d86e",
+      "category": "tracked-follow-up",
+      "reason": "Data-driven known bug: the compiled-side assertion is not run for this case; the reason is recorded in the source and in the module doc's findings. Should become an expected-failure row asserting the actual wrong output, failing when the shared-crate gap is fixed.",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/rust/lang-aot/tests/end_to_end_smoke.rs::end_to_end_basic_let_a_1_plus_2_exercises_add_via_lang_aot::D1::828f4373fcf3",
+      "category": "tracked-follow-up",
+      "reason": "The GE-225 'expected lowering gap' excuse (#4915): a real BASIC->GE-225 regression (const_f64) was classed as a gap and the test returned green for months. Replaced by an EXPECTED_GE225_UNSUPPORTED table that asserts the exact error.",
+      "reference": "PR #21092"
+    },
+    {
+      "key": "code/packages/rust/lang-aot/tests/end_to_end_smoke.rs::end_to_end_basic_let_a_5_emits_ge225_bin_via_lang_aot::D1::75390eb92ad9",
+      "category": "tracked-follow-up",
+      "reason": "The GE-225 'expected lowering gap' excuse (#4915): a real BASIC->GE-225 regression (const_f64) was classed as a gap and the test returned green for months. Replaced by an EXPECTED_GE225_UNSUPPORTED table that asserts the exact error.",
+      "reference": "PR #21092"
+    },
+    {
+      "key": "code/packages/rust/lang-aot/tests/end_to_end_smoke.rs::end_to_end_basic_print_emits_llvm_ir_with_print_extern::D1::d21cda4e7f99",
+      "category": "tracked-follow-up",
+      "reason": "Same early-return shape for LLVM / Intel 8008 / ARMv7 / Intel 4004 lowering errors (UnsupportedOp/UnsupportedType). Not touched by #21092. Convert to an expected-failure table asserting the exact error so closing the gap fails the test.",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/rust/lang-aot/tests/end_to_end_smoke.rs::end_to_end_brainfuck_emits_ge225_bin_via_lang_aot::D1::f9352613023c",
+      "category": "tracked-follow-up",
+      "reason": "The GE-225 'expected lowering gap' excuse (#4915): a real BASIC->GE-225 regression (const_f64) was classed as a gap and the test returned green for months. Replaced by an EXPECTED_GE225_UNSUPPORTED table that asserts the exact error.",
+      "reference": "PR #21092"
+    },
+    {
+      "key": "code/packages/rust/lang-aot/tests/end_to_end_smoke.rs::end_to_end_twig_3_plus_4_emits_ge225_arithmetic_bin_via_lang_aot::D1::6054fde7f541",
+      "category": "tracked-follow-up",
+      "reason": "The GE-225 'expected lowering gap' excuse (#4915): a real BASIC->GE-225 regression (const_f64) was classed as a gap and the test returned green for months. Replaced by an EXPECTED_GE225_UNSUPPORTED table that asserts the exact error.",
+      "reference": "PR #21092"
+    },
+    {
+      "key": "code/packages/rust/lang-aot/tests/end_to_end_smoke.rs::end_to_end_twig_42_emits_armv7_bin_via_lang_aot::D1::70c9db680ee6",
+      "category": "tracked-follow-up",
+      "reason": "Same early-return shape for LLVM / Intel 8008 / ARMv7 / Intel 4004 lowering errors (UnsupportedOp/UnsupportedType). Not touched by #21092. Convert to an expected-failure table asserting the exact error so closing the gap fails the test.",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/rust/lang-aot/tests/end_to_end_smoke.rs::end_to_end_twig_42_emits_intel8008_bin_via_lang_aot::D1::e7af4f389712",
+      "category": "tracked-follow-up",
+      "reason": "Same early-return shape for LLVM / Intel 8008 / ARMv7 / Intel 4004 lowering errors (UnsupportedOp/UnsupportedType). Not touched by #21092. Convert to an expected-failure table asserting the exact error so closing the gap fails the test.",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/rust/lang-aot/tests/end_to_end_smoke.rs::end_to_end_twig_5_emits_ge225_bin_via_lang_aot::D1::3a3319f73dc6",
+      "category": "tracked-follow-up",
+      "reason": "The GE-225 'expected lowering gap' excuse (#4915): a real BASIC->GE-225 regression (const_f64) was classed as a gap and the test returned green for months. Replaced by an EXPECTED_GE225_UNSUPPORTED table that asserts the exact error.",
+      "reference": "PR #21092"
+    },
+    {
+      "key": "code/packages/rust/lang-aot/tests/end_to_end_smoke.rs::end_to_end_twig_5_emits_intel4004_bin_via_lang_aot::D1::f115d6af3ece",
+      "category": "tracked-follow-up",
+      "reason": "Same early-return shape for LLVM / Intel 8008 / ARMv7 / Intel 4004 lowering errors (UnsupportedOp/UnsupportedType). Not touched by #21092. Convert to an expected-failure table asserting the exact error so closing the gap fails the test.",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/rust/lang-aot/tests/end_to_end_smoke.rs::end_to_end_twig_emits_llvm_ir_via_lang_aot::D1::3faa029054dc",
+      "category": "tracked-follow-up",
+      "reason": "Same early-return shape for LLVM / Intel 8008 / ARMv7 / Intel 4004 lowering errors (UnsupportedOp/UnsupportedType). Not touched by #21092. Convert to an expected-failure table asserting the exact error so closing the gap fails the test.",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/rust/lang-aot/tests/end_to_end_smoke.rs::ge225_emit_writes_to_disk_with_expected_byte_count::D1::3a3319f73dc6",
+      "category": "tracked-follow-up",
+      "reason": "The GE-225 'expected lowering gap' excuse (#4915): a real BASIC->GE-225 regression (const_f64) was classed as a gap and the test returned green for months. Replaced by an EXPECTED_GE225_UNSUPPORTED table that asserts the exact error.",
+      "reference": "PR #21092"
+    },
+    {
+      "key": "code/packages/rust/lang-aot/tests/end_to_end_smoke.rs::is_ge225_lowering_gap::D1::cfa627fd21f4",
+      "category": "tracked-follow-up",
+      "reason": "The GE-225 'expected lowering gap' excuse (#4915): a real BASIC->GE-225 regression (const_f64) was classed as a gap and the test returned green for months. Replaced by an EXPECTED_GE225_UNSUPPORTED table that asserts the exact error.",
+      "reference": "PR #21092"
+    },
+    {
+      "key": "code/packages/rust/lang-aot/tests/historical_round_trip.rs::mccarthy_byte_identical_to_twig_on_every_historical_arch::D1::b45941c1a3ba",
+      "category": "tracked-follow-up",
+      "reason": "Both backends refusing a program is logged and skipped with no floor on how many architectures were actually exercised; a regression that makes both refuse looks identical to the documented v0.1.0 gap. Assert the exact refusal or a minimum exercised count.",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/rust/macsyma-to-semantic-ir/tests/oracle.rs::list_literal_evaluates_elementwise::D3::5ecc1b16f0f6",
+      "category": "tracked-follow-up",
+      "reason": "Data-driven known bug: the compiled-side assertion is not run for this case; the reason is recorded in the source and in the module doc's findings. Should become an expected-failure row asserting the actual wrong output, failing when the shared-crate gap is fixed.",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/rust/macsyma-to-semantic-ir/tests/oracle.rs::negation_of_a_free_symbol::D3::737d5748a111",
+      "category": "tracked-follow-up",
+      "reason": "Data-driven known bug: the compiled-side assertion is not run for this case; the reason is recorded in the source and in the module doc's findings. Should become an expected-failure row asserting the actual wrong output, failing when the shared-crate gap is fixed.",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/rust/macsyma-to-semantic-ir/tests/oracle.rs::oracle_corpus_matches_native_macsyma_runtime::D1::792a41aa5828",
+      "category": "tracked-follow-up",
+      "reason": "The print-and-continue site that disables the compiled-side assertion for every known_bug case in this oracle corpus (pairs with this file's D3 entries). Replace with an expected-failure assertion on the compiled output so a fix fails the case until the row is removed.",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/rust/macsyma-to-semantic-ir/tests/oracle.rs::sin_of_a_free_symbol_stays_symbolic::D3::1002b7135dc1",
+      "category": "tracked-follow-up",
+      "reason": "Data-driven known bug: the compiled-side assertion is not run for this case; the reason is recorded in the source and in the module doc's findings. Should become an expected-failure row asserting the actual wrong output, failing when the shared-crate gap is fixed.",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/rust/maple-to-semantic-ir/tests/oracle.rs::and_short_circuits_to_true::D3::7ecbbd5abd6e",
+      "category": "tracked-follow-up",
+      "reason": "Data-driven known bug: the compiled-side assertion is not run for this case; the reason is recorded in the source and in the module doc's findings. Should become an expected-failure row asserting the actual wrong output, failing when the shared-crate gap is fixed.",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/rust/maple-to-semantic-ir/tests/oracle.rs::bare_boolean_false_literal::D3::712e3c973051",
+      "category": "tracked-follow-up",
+      "reason": "Data-driven known bug: the compiled-side assertion is not run for this case; the reason is recorded in the source and in the module doc's findings. Should become an expected-failure row asserting the actual wrong output, failing when the shared-crate gap is fixed.",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/rust/maple-to-semantic-ir/tests/oracle.rs::bare_boolean_true_literal::D3::8ee4d039c8ba",
+      "category": "tracked-follow-up",
+      "reason": "Data-driven known bug: the compiled-side assertion is not run for this case; the reason is recorded in the source and in the module doc's findings. Should become an expected-failure row asserting the actual wrong output, failing when the shared-crate gap is fixed.",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/rust/maple-to-semantic-ir/tests/oracle.rs::comparison_false::D3::1f6d78df6e57",
+      "category": "tracked-follow-up",
+      "reason": "Data-driven known bug: the compiled-side assertion is not run for this case; the reason is recorded in the source and in the module doc's findings. Should become an expected-failure row asserting the actual wrong output, failing when the shared-crate gap is fixed.",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/rust/maple-to-semantic-ir/tests/oracle.rs::comparison_true::D3::17083feb1dc4",
+      "category": "tracked-follow-up",
+      "reason": "Data-driven known bug: the compiled-side assertion is not run for this case; the reason is recorded in the source and in the module doc's findings. Should become an expected-failure row asserting the actual wrong output, failing when the shared-crate gap is fixed.",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/rust/maple-to-semantic-ir/tests/oracle.rs::diff_evaluates_via_the_shared_derivative_handler::D3::f903cb87ce9e",
+      "category": "tracked-follow-up",
+      "reason": "Data-driven known bug: the compiled-side assertion is not run for this case; the reason is recorded in the source and in the module doc's findings. Should become an expected-failure row asserting the actual wrong output, failing when the shared-crate gap is fixed.",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/rust/maple-to-semantic-ir/tests/oracle.rs::elif_chain_evaluates_the_first_true_branch::D3::256c6bf8073e",
+      "category": "tracked-follow-up",
+      "reason": "Data-driven known bug: the compiled-side assertion is not run for this case; the reason is recorded in the source and in the module doc's findings. Should become an expected-failure row asserting the actual wrong output, failing when the shared-crate gap is fixed.",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/rust/maple-to-semantic-ir/tests/oracle.rs::empty_list_literal::D3::d269cfb7e5b1",
+      "category": "tracked-follow-up",
+      "reason": "Data-driven known bug: the compiled-side assertion is not run for this case; the reason is recorded in the source and in the module doc's findings. Should become an expected-failure row asserting the actual wrong output, failing when the shared-crate gap is fixed.",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/rust/maple-to-semantic-ir/tests/oracle.rs::empty_set_literal::D3::da51f9bca61d",
+      "category": "tracked-follow-up",
+      "reason": "Data-driven known bug: the compiled-side assertion is not run for this case; the reason is recorded in the source and in the module doc's findings. Should become an expected-failure row asserting the actual wrong output, failing when the shared-crate gap is fixed.",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/rust/maple-to-semantic-ir/tests/oracle.rs::equation_with_a_free_variable_stays_symbolic::D3::a4d9f4622996",
+      "category": "tracked-follow-up",
+      "reason": "Data-driven known bug: the compiled-side assertion is not run for this case; the reason is recorded in the source and in the module doc's findings. Should become an expected-failure row asserting the actual wrong output, failing when the shared-crate gap is fixed.",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/rust/maple-to-semantic-ir/tests/oracle.rs::flat_list_literal::D3::92e9661b5c1f",
+      "category": "tracked-follow-up",
+      "reason": "Data-driven known bug: the compiled-side assertion is not run for this case; the reason is recorded in the source and in the module doc's findings. Should become an expected-failure row asserting the actual wrong output, failing when the shared-crate gap is fixed.",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/rust/maple-to-semantic-ir/tests/oracle.rs::flat_set_literal_keeps_duplicates::D3::1a33ce1c2a4b",
+      "category": "tracked-follow-up",
+      "reason": "Data-driven known bug: the compiled-side assertion is not run for this case; the reason is recorded in the source and in the module doc's findings. Should become an expected-failure row asserting the actual wrong output, failing when the shared-crate gap is fixed.",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/rust/maple-to-semantic-ir/tests/oracle.rs::if_false_branch_no_else_yields_lowercase_false::D3::9ca13044d414",
+      "category": "tracked-follow-up",
+      "reason": "Data-driven known bug: the compiled-side assertion is not run for this case; the reason is recorded in the source and in the module doc's findings. Should become an expected-failure row asserting the actual wrong output, failing when the shared-crate gap is fixed.",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/rust/maple-to-semantic-ir/tests/oracle.rs::if_false_branch_with_else::D3::6e2e89b8964b",
+      "category": "tracked-follow-up",
+      "reason": "Data-driven known bug: the compiled-side assertion is not run for this case; the reason is recorded in the source and in the module doc's findings. Should become an expected-failure row asserting the actual wrong output, failing when the shared-crate gap is fixed.",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/rust/maple-to-semantic-ir/tests/oracle.rs::if_true_branch_with_else::D3::7b9e8d9cb3ac",
+      "category": "tracked-follow-up",
+      "reason": "Data-driven known bug: the compiled-side assertion is not run for this case; the reason is recorded in the source and in the module doc's findings. Should become an expected-failure row asserting the actual wrong output, failing when the shared-crate gap is fixed.",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/rust/maple-to-semantic-ir/tests/oracle.rs::if_with_unresolved_condition_reconstructs_maple_surface::D3::5bbcc58d1a5d",
+      "category": "tracked-follow-up",
+      "reason": "Data-driven known bug: the compiled-side assertion is not run for this case; the reason is recorded in the source and in the module doc's findings. Should become an expected-failure row asserting the actual wrong output, failing when the shared-crate gap is fixed.",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/rust/maple-to-semantic-ir/tests/oracle.rs::int_evaluates_via_the_shared_integrate_handler::D3::9951fb571f2f",
+      "category": "tracked-follow-up",
+      "reason": "Data-driven known bug: the compiled-side assertion is not run for this case; the reason is recorded in the source and in the module doc's findings. Should become an expected-failure row asserting the actual wrong output, failing when the shared-crate gap is fixed.",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/rust/maple-to-semantic-ir/tests/oracle.rs::less_equal_boundary_is_true::D3::c5337ca4a85d",
+      "category": "tracked-follow-up",
+      "reason": "Data-driven known bug: the compiled-side assertion is not run for this case; the reason is recorded in the source and in the module doc's findings. Should become an expected-failure row asserting the actual wrong output, failing when the shared-crate gap is fixed.",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/rust/maple-to-semantic-ir/tests/oracle.rs::list_and_set_of_the_same_elements_print_differently::D3::a9bfe6362b1d",
+      "category": "tracked-follow-up",
+      "reason": "Data-driven known bug: the compiled-side assertion is not run for this case; the reason is recorded in the source and in the module doc's findings. Should become an expected-failure row asserting the actual wrong output, failing when the shared-crate gap is fixed.",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/rust/maple-to-semantic-ir/tests/oracle.rs::list_assignment_persists_across_statements::D3::81c7ce88a9ad",
+      "category": "tracked-follow-up",
+      "reason": "Data-driven known bug: the compiled-side assertion is not run for this case; the reason is recorded in the source and in the module doc's findings. Should become an expected-failure row asserting the actual wrong output, failing when the shared-crate gap is fixed.",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/rust/maple-to-semantic-ir/tests/oracle.rs::list_of_expressions_evaluates_elementwise::D3::91be5c15ec90",
+      "category": "tracked-follow-up",
+      "reason": "Data-driven known bug: the compiled-side assertion is not run for this case; the reason is recorded in the source and in the module doc's findings. Should become an expected-failure row asserting the actual wrong output, failing when the shared-crate gap is fixed.",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/rust/maple-to-semantic-ir/tests/oracle.rs::multi_param_arrow_function_definition_and_call::D3::bfa52a296f54",
+      "category": "tracked-follow-up",
+      "reason": "Data-driven known bug: the compiled-side assertion is not run for this case; the reason is recorded in the source and in the module doc's findings. Should become an expected-failure row asserting the actual wrong output, failing when the shared-crate gap is fixed.",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/rust/maple-to-semantic-ir/tests/oracle.rs::negation_of_a_free_symbol::D3::4b43d0ba5faa",
+      "category": "tracked-follow-up",
+      "reason": "Data-driven known bug: the compiled-side assertion is not run for this case; the reason is recorded in the source and in the module doc's findings. Should become an expected-failure row asserting the actual wrong output, failing when the shared-crate gap is fixed.",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/rust/maple-to-semantic-ir/tests/oracle.rs::not_equal_operator_is_false::D3::7cacbf71481b",
+      "category": "tracked-follow-up",
+      "reason": "Data-driven known bug: the compiled-side assertion is not run for this case; the reason is recorded in the source and in the module doc's findings. Should become an expected-failure row asserting the actual wrong output, failing when the shared-crate gap is fixed.",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/rust/maple-to-semantic-ir/tests/oracle.rs::not_equal_operator_is_true::D3::c5337ca4a85d",
+      "category": "tracked-follow-up",
+      "reason": "Data-driven known bug: the compiled-side assertion is not run for this case; the reason is recorded in the source and in the module doc's findings. Should become an expected-failure row asserting the actual wrong output, failing when the shared-crate gap is fixed.",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/rust/maple-to-semantic-ir/tests/oracle.rs::not_negates_a_true_comparison::D3::ad429cc10b7b",
+      "category": "tracked-follow-up",
+      "reason": "Data-driven known bug: the compiled-side assertion is not run for this case; the reason is recorded in the source and in the module doc's findings. Should become an expected-failure row asserting the actual wrong output, failing when the shared-crate gap is fixed.",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/rust/maple-to-semantic-ir/tests/oracle.rs::oracle_corpus_matches_native_maple_runtime::D1::792a41aa5828",
+      "category": "tracked-follow-up",
+      "reason": "The print-and-continue site that disables the compiled-side assertion for every known_bug case in this oracle corpus (pairs with this file's D3 entries). Replace with an expected-failure assertion on the compiled output so a fix fails the case until the row is removed.",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/rust/maple-to-semantic-ir/tests/oracle.rs::set_of_expressions_evaluates_elementwise::D3::04faaad697c9",
+      "category": "tracked-follow-up",
+      "reason": "Data-driven known bug: the compiled-side assertion is not run for this case; the reason is recorded in the source and in the module doc's findings. Should become an expected-failure row asserting the actual wrong output, failing when the shared-crate gap is fixed.",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/rust/maple-to-semantic-ir/tests/oracle.rs::single_param_arrow_function_definition_and_call::D3::4a951793a9b9",
+      "category": "tracked-follow-up",
+      "reason": "Data-driven known bug: the compiled-side assertion is not run for this case; the reason is recorded in the source and in the module doc's findings. Should become an expected-failure row asserting the actual wrong output, failing when the shared-crate gap is fixed.",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/rust/maple-to-semantic-ir/tests/oracle.rs::singleton_list_literal::D3::ee6046f56a68",
+      "category": "tracked-follow-up",
+      "reason": "Data-driven known bug: the compiled-side assertion is not run for this case; the reason is recorded in the source and in the module doc's findings. Should become an expected-failure row asserting the actual wrong output, failing when the shared-crate gap is fixed.",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/rust/maple-to-semantic-ir/tests/oracle.rs::three_term_and_chain_folds_n_ary::D3::b0bb409efa5d",
+      "category": "tracked-follow-up",
+      "reason": "Data-driven known bug: the compiled-side assertion is not run for this case; the reason is recorded in the source and in the module doc's findings. Should become an expected-failure row asserting the actual wrong output, failing when the shared-crate gap is fixed.",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/rust/maple-to-semantic-ir/tests/oracle.rs::variable_assignment_and_later_reference::D3::32b20411e180",
+      "category": "tracked-follow-up",
+      "reason": "Data-driven known bug: the compiled-side assertion is not run for this case; the reason is recorded in the source and in the module doc's findings. Should become an expected-failure row asserting the actual wrong output, failing when the shared-crate gap is fixed.",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/rust/q-to-semantic-ir/tests/oracle.rs::oracle_corpus_matches_native_q_runtime::D1::4410ccf11496",
+      "category": "tracked-follow-up",
+      "reason": "The print-and-continue site that disables the compiled-side assertion for every known_bug case in this oracle corpus (pairs with this file's D3 entries). Replace with an expected-failure assertion on the compiled output so a fix fails the case until the row is removed.",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/rust/reduce-to-semantic-ir/tests/oracle.rs::CORPUS::D3::70a44627f394",
+      "category": "tracked-follow-up",
+      "reason": "Data-driven known bug: the compiled-side assertion is not run for this case; the reason is recorded in the source and in the module doc's findings. Should become an expected-failure row asserting the actual wrong output, failing when the shared-crate gap is fixed.",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/rust/reduce-to-semantic-ir/tests/oracle.rs::append_of_two_lists_has_no_shared_vm_handler::D3::3e6734ad5f00",
+      "category": "tracked-follow-up",
+      "reason": "Data-driven known bug: the compiled-side assertion is not run for this case; the reason is recorded in the source and in the module doc's findings. Should become an expected-failure row asserting the actual wrong output, failing when the shared-crate gap is fixed.",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/rust/reduce-to-semantic-ir/tests/oracle.rs::cons_of_two_free_symbols_has_no_shared_vm_handler::D3::b520491de98a",
+      "category": "tracked-follow-up",
+      "reason": "Data-driven known bug: the compiled-side assertion is not run for this case; the reason is recorded in the source and in the module doc's findings. Should become an expected-failure row asserting the actual wrong output, failing when the shared-crate gap is fixed.",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/rust/reduce-to-semantic-ir/tests/oracle.rs::cons_onto_a_literal_list_folds_at_lowering_time::D3::353eae3b74d7",
+      "category": "tracked-follow-up",
+      "reason": "Data-driven known bug: the compiled-side assertion is not run for this case; the reason is recorded in the source and in the module doc's findings. Should become an expected-failure row asserting the actual wrong output, failing when the shared-crate gap is fixed.",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/rust/reduce-to-semantic-ir/tests/oracle.rs::empty_list_literal::D3::03cdad19c65a",
+      "category": "tracked-follow-up",
+      "reason": "Data-driven known bug: the compiled-side assertion is not run for this case; the reason is recorded in the source and in the module doc's findings. Should become an expected-failure row asserting the actual wrong output, failing when the shared-crate gap is fixed.",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/rust/reduce-to-semantic-ir/tests/oracle.rs::equation_with_a_free_variable_stays_symbolic::D3::f19e7668e607",
+      "category": "tracked-follow-up",
+      "reason": "Data-driven known bug: the compiled-side assertion is not run for this case; the reason is recorded in the source and in the module doc's findings. Should become an expected-failure row asserting the actual wrong output, failing when the shared-crate gap is fixed.",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/rust/reduce-to-semantic-ir/tests/oracle.rs::first_of_a_list_has_no_shared_vm_handler::D3::3072c6e09362",
+      "category": "tracked-follow-up",
+      "reason": "Data-driven known bug: the compiled-side assertion is not run for this case; the reason is recorded in the source and in the module doc's findings. Should become an expected-failure row asserting the actual wrong output, failing when the shared-crate gap is fixed.",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/rust/reduce-to-semantic-ir/tests/oracle.rs::flat_list_literal::D3::59d790cb7bee",
+      "category": "tracked-follow-up",
+      "reason": "Data-driven known bug: the compiled-side assertion is not run for this case; the reason is recorded in the source and in the module doc's findings. Should become an expected-failure row asserting the actual wrong output, failing when the shared-crate gap is fixed.",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/rust/reduce-to-semantic-ir/tests/oracle.rs::group_statement_evaluates_side_effects_in_order::D3::cb340ca60f94",
+      "category": "tracked-follow-up",
+      "reason": "Data-driven known bug: the compiled-side assertion is not run for this case; the reason is recorded in the source and in the module doc's findings. Should become an expected-failure row asserting the actual wrong output, failing when the shared-crate gap is fixed.",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/rust/reduce-to-semantic-ir/tests/oracle.rs::if_false_branch_no_else_yields_false::D3::cd66abd43ed7",
+      "category": "tracked-follow-up",
+      "reason": "Data-driven known bug: the compiled-side assertion is not run for this case; the reason is recorded in the source and in the module doc's findings. Should become an expected-failure row asserting the actual wrong output, failing when the shared-crate gap is fixed.",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/rust/reduce-to-semantic-ir/tests/oracle.rs::if_false_branch_with_else::D3::f72376401f19",
+      "category": "tracked-follow-up",
+      "reason": "Data-driven known bug: the compiled-side assertion is not run for this case; the reason is recorded in the source and in the module doc's findings. Should become an expected-failure row asserting the actual wrong output, failing when the shared-crate gap is fixed.",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/rust/reduce-to-semantic-ir/tests/oracle.rs::if_true_branch_no_else::D3::18963ea1da8d",
+      "category": "tracked-follow-up",
+      "reason": "Data-driven known bug: the compiled-side assertion is not run for this case; the reason is recorded in the source and in the module doc's findings. Should become an expected-failure row asserting the actual wrong output, failing when the shared-crate gap is fixed.",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/rust/reduce-to-semantic-ir/tests/oracle.rs::if_true_branch_with_else::D3::675071ae8184",
+      "category": "tracked-follow-up",
+      "reason": "Data-driven known bug: the compiled-side assertion is not run for this case; the reason is recorded in the source and in the module doc's findings. Should become an expected-failure row asserting the actual wrong output, failing when the shared-crate gap is fixed.",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/rust/reduce-to-semantic-ir/tests/oracle.rs::list_assignment_persists_across_statements::D3::896e40402860",
+      "category": "tracked-follow-up",
+      "reason": "Data-driven known bug: the compiled-side assertion is not run for this case; the reason is recorded in the source and in the module doc's findings. Should become an expected-failure row asserting the actual wrong output, failing when the shared-crate gap is fixed.",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/rust/reduce-to-semantic-ir/tests/oracle.rs::multi_param_procedure_definition_and_call::D3::490023782d4f",
+      "category": "tracked-follow-up",
+      "reason": "Data-driven known bug: the compiled-side assertion is not run for this case; the reason is recorded in the source and in the module doc's findings. Should become an expected-failure row asserting the actual wrong output, failing when the shared-crate gap is fixed.",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/rust/reduce-to-semantic-ir/tests/oracle.rs::negation_of_a_free_symbol::D3::b4c91bd1929f",
+      "category": "tracked-follow-up",
+      "reason": "Data-driven known bug: the compiled-side assertion is not run for this case; the reason is recorded in the source and in the module doc's findings. Should become an expected-failure row asserting the actual wrong output, failing when the shared-crate gap is fixed.",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/rust/reduce-to-semantic-ir/tests/oracle.rs::oracle_corpus_matches_native_reduce_runtime::D1::792a41aa5828",
+      "category": "tracked-follow-up",
+      "reason": "The print-and-continue site that disables the compiled-side assertion for every known_bug case in this oracle corpus (pairs with this file's D3 entries). Replace with an expected-failure assertion on the compiled output so a fix fails the case until the row is removed.",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/rust/reduce-to-semantic-ir/tests/oracle.rs::single_param_procedure_definition_and_call::D3::23c82f28d715",
+      "category": "tracked-follow-up",
+      "reason": "Data-driven known bug: the compiled-side assertion is not run for this case; the reason is recorded in the source and in the module doc's findings. Should become an expected-failure row asserting the actual wrong output, failing when the shared-crate gap is fixed.",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/rust/reduce-to-semantic-ir/tests/oracle.rs::singleton_list_literal::D3::0a6f026d2693",
+      "category": "tracked-follow-up",
+      "reason": "Data-driven known bug: the compiled-side assertion is not run for this case; the reason is recorded in the source and in the module doc's findings. Should become an expected-failure row asserting the actual wrong output, failing when the shared-crate gap is fixed.",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/rust/reduce-to-semantic-ir/tests/oracle.rs::variable_assignment_and_later_reference::D3::1ace80279b3e",
+      "category": "tracked-follow-up",
+      "reason": "Data-driven known bug: the compiled-side assertion is not run for this case; the reason is recorded in the source and in the module doc's findings. Should become an expected-failure row asserting the actual wrong output, failing when the shared-crate gap is fixed.",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/rust/scilab-to-semantic-ir/tests/oracle.rs::bare_whole_valued_float_literal_prints_a_spurious_trailing_dot_zero::D3::42da567da540",
+      "category": "tracked-follow-up",
+      "reason": "Data-driven known bug: the compiled-side assertion is not run for this case; the reason is recorded in the source and in the module doc's findings. Should become an expected-failure row asserting the actual wrong output, failing when the shared-crate gap is fixed.",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/rust/scilab-to-semantic-ir/tests/oracle.rs::exact_integer_division_folds_cleanly::D3::4b1bb5b2b46d",
+      "category": "tracked-follow-up",
+      "reason": "Data-driven known bug: the compiled-side assertion is not run for this case; the reason is recorded in the source and in the module doc's findings. Should become an expected-failure row asserting the actual wrong output, failing when the shared-crate gap is fixed.",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/rust/scilab-to-semantic-ir/tests/oracle.rs::oracle_corpus_matches_native_scilab_runtime::D1::792a41aa5828",
+      "category": "tracked-follow-up",
+      "reason": "The print-and-continue site that disables the compiled-side assertion for every known_bug case in this oracle corpus (pairs with this file's D3 entries). Replace with an expected-failure assertion on the compiled output so a fix fails the case until the row is removed.",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/rust/scilab-to-semantic-ir/tests/oracle.rs::percent_eps_display_format_diverges::D3::2b84f7f48924",
+      "category": "tracked-follow-up",
+      "reason": "Data-driven known bug: the compiled-side assertion is not run for this case; the reason is recorded in the source and in the module doc's findings. Should become an expected-failure row asserting the actual wrong output, failing when the shared-crate gap is fixed.",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/rust/scilab-to-semantic-ir/tests/oracle.rs::percent_inf_display_format_diverges::D3::2d7c10bcbbbf",
+      "category": "tracked-follow-up",
+      "reason": "Data-driven known bug: the compiled-side assertion is not run for this case; the reason is recorded in the source and in the module doc's findings. Should become an expected-failure row asserting the actual wrong output, failing when the shared-crate gap is fixed.",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/rust/scrypt/tests/integration_test.rs::rfc7914_vector2_password_nacl::D4::1c3f3abc4744",
+      "category": "tracked-follow-up",
+      "reason": "Bare #[ignore] with no reason string (R4): an opt-in stress/perf/regeneration test. Cheap fix: `#[ignore = \"why\"]` and document how to run it.",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/rust/scrypt/tests/integration_test.rs::rfc7914_vector3_pleaseletmein::D4::ca5320b6c14a",
+      "category": "tracked-follow-up",
+      "reason": "Bare #[ignore] with no reason string (R4): an opt-in stress/perf/regeneration test. Cheap fix: `#[ignore = \"why\"]` and document how to run it.",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/rust/semantic-ir-to-javascript/src/emit.rs::every_global_the_runtime_names_is_reserved::D1::187c9aa4b6cb",
+      "category": "tracked-follow-up",
+      "reason": "`node` is present but exits non-zero: the test prints a note and returns, so a broken probe script or a node regression passes. Distinct from node being absent (a missing-tool skip, phase 2). Should panic with node's stderr.",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/rust/sir-bench/src/lib.rs::emit::D2::7b2db6b2cfa9",
+      "category": "tracked-follow-up",
+      "reason": "A backend's Unsupported* emit error is mapped to Sample::Skipped instead of a recorded expected gap, so a regression in a backend's support silently drops its benchmark cell.",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/rust/sir-conformance/src/lib.rs::run_c::D2::82efeca9baa8",
+      "category": "tracked-follow-up",
+      "reason": "Backend UnsupportedFeature/UnsupportedIntrinsic compile error mapped to RunOutcome::Skipped, which consumers count as pass (13 silent `Skipped(_) => {}` arms). The package has no BUILD (PENDING in code/BUILD-EXEMPTIONS) so it never runs in CI at all. Needs a Failed-with-expected-table outcome and a BUILD.",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/rust/sir-conformance/src/lib.rs::run_ruby::D2::faf8f86f0780",
+      "category": "tracked-follow-up",
+      "reason": "Backend UnsupportedFeature/UnsupportedIntrinsic compile error mapped to RunOutcome::Skipped, which consumers count as pass (13 silent `Skipped(_) => {}` arms). The package has no BUILD (PENDING in code/BUILD-EXEMPTIONS) so it never runs in CI at all. Needs a Failed-with-expected-table outcome and a BUILD.",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/rust/sir-conformance/tests/local_shadows_function.rs::constants_named_like_methods_print_rubys_output::D1::a26e4c6b72e1",
+      "category": "tracked-follow-up",
+      "reason": "Consumer prints 'skip' for backend-refused cells (and for every Skipped outcome, tool-missing or gap alike) and moves on; no floor on cells exercised. Package has no BUILD (PENDING), so this never runs in CI.",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/rust/sir-conformance/tests/local_shadows_function.rs::constants_named_like_methods_print_rubys_output::D1::b4f84261e3aa",
+      "category": "tracked-follow-up",
+      "reason": "Consumer prints 'skip' for backend-refused cells (and for every Skipped outcome, tool-missing or gap alike) and moves on; no floor on cells exercised. Package has no BUILD (PENDING), so this never runs in CI.",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/rust/tcp-runtime/src/lib.rs::bind_iocp_sustains_ten_thousand_concurrent_connections::D4::826df7d4032e",
+      "category": "tracked-follow-up",
+      "reason": "Bare #[ignore] with no reason string (R4): an opt-in stress/perf/regeneration test. Cheap fix: `#[ignore = \"why\"]` and document how to run it.",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/rust/twig-dap/tests/end_to_end.rs::end_to_end_variable_introspection::D1::1a6f70f24ce6",
+      "category": "tracked-follow-up",
+      "reason": "When the breakpoint is not hit within 2s the test prints and returns, so a DAP/VM regression is indistinguishable from the optimised-away case. The twig-vm binary is also never built by this crate's BUILD, so the whole end-to-end file skips (missing-tool, phase 2).",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/rust/web-core/tests/web_core_test.rs::sharded_web_server_cpu_bound_throughput_scales::D4::3dbffb286f53",
+      "category": "tracked-follow-up",
+      "reason": "Bare #[ignore] with no reason string (R4): an opt-in stress/perf/regeneration test. Cheap fix: `#[ignore = \"why\"]` and document how to run it.",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/rust/web-core/tests/web_core_test.rs::web_serving_modes_cpu_bound_comparison::D4::31736d116683",
+      "category": "tracked-follow-up",
+      "reason": "Bare #[ignore] with no reason string (R4): an opt-in stress/perf/regeneration test. Cheap fix: `#[ignore = \"why\"]` and document how to run it.",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/rust/wolfram-to-semantic-ir/tests/oracle.rs::function_definition_and_call::D3::0d8df924a515",
+      "category": "tracked-follow-up",
+      "reason": "Data-driven known bug: the compiled-side assertion is not run for this case; the reason is recorded in the source and in the module doc's findings. Should become an expected-failure row asserting the actual wrong output, failing when the shared-crate gap is fixed.",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/rust/wolfram-to-semantic-ir/tests/oracle.rs::list_literal_evaluates_elementwise::D3::91a7dcbfa4f9",
+      "category": "tracked-follow-up",
+      "reason": "Data-driven known bug: the compiled-side assertion is not run for this case; the reason is recorded in the source and in the module doc's findings. Should become an expected-failure row asserting the actual wrong output, failing when the shared-crate gap is fixed.",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/rust/wolfram-to-semantic-ir/tests/oracle.rs::negation_of_a_free_symbol::D3::737d5748a111",
+      "category": "tracked-follow-up",
+      "reason": "Data-driven known bug: the compiled-side assertion is not run for this case; the reason is recorded in the source and in the module doc's findings. Should become an expected-failure row asserting the actual wrong output, failing when the shared-crate gap is fixed.",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/rust/wolfram-to-semantic-ir/tests/oracle.rs::oracle_corpus_matches_native_wolfram_runtime::D1::792a41aa5828",
+      "category": "tracked-follow-up",
+      "reason": "The print-and-continue site that disables the compiled-side assertion for every known_bug case in this oracle corpus (pairs with this file's D3 entries). Replace with an expected-failure assertion on the compiled output so a fix fails the case until the row is removed.",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/rust/wolfram-to-semantic-ir/tests/oracle.rs::rule_delayed_rhs_needs_arithmetic_refold::D3::4827cadec467",
+      "category": "tracked-follow-up",
+      "reason": "Data-driven known bug: the compiled-side assertion is not run for this case; the reason is recorded in the source and in the module doc's findings. Should become an expected-failure row asserting the actual wrong output, failing when the shared-crate gap is fixed.",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/rust/wolfram-to-semantic-ir/tests/oracle.rs::sin_of_a_free_symbol_stays_symbolic::D3::96436b9676ae",
+      "category": "tracked-follow-up",
+      "reason": "Data-driven known bug: the compiled-side assertion is not run for this case; the reason is recorded in the source and in the module doc's findings. Should become an expected-failure row asserting the actual wrong output, failing when the shared-crate gap is fixed.",
+      "reference": "unfiled"
+    }
+  ]
+}
