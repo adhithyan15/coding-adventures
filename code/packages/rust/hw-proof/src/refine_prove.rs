@@ -1912,7 +1912,6 @@ fn run_obligation(ctx: &Ctx<'_, '_>, row_id: &str) -> Result<ObOut, Failure> {
     // flop edits and the whole reset network (rule 2), like `reset` and `base`. The list is
     // made before the first solve, so the total work can be refused before any of it is done.
     let candidates: Vec<Mutation> = if ctx.refine {
-        let all = vec![true; ctx.net.flops.len()];
         let seen: Vec<u32> = ctx
             .net
             .outputs
@@ -1920,7 +1919,22 @@ fn run_obligation(ctx: &Ctx<'_, '_>, row_id: &str) -> Result<ObOut, Failure> {
             .filter(|p| ctx.plan.obs.iter().any(|o| o.name == p.name))
             .flat_map(|p| p.bits.iter().copied())
             .collect();
-        let (cells, flops) = cone_of_flops_and(ctx.net, &all, &seen);
+        // The flops whose next state `Bad` reads: every flop but the don't-care ones (`abs`,
+        // Boundary and Inv read none of those, VER18 5.3; the output ports read them through
+        // `Q`, which the cone picks up). With K > 1 the state of clock 1 is the next state of
+        // clock 0, so a flop the cone reaches through `Q` has its next-state logic in `Bad`
+        // too: the choice grows until it is closed. A superset is harmless (a wasted solve); a
+        // subset would only make the control harder to find, never the proof weaker.
+        let mut chosen: Vec<bool> = ctx.plan.dont_care.iter().map(|d| !d).collect();
+        let (mut cells, mut flops) = cone_of_flops_and(ctx.net, &chosen, &seen);
+        while ctx.plan.k > 1 {
+            let grown: Vec<bool> = chosen.iter().zip(&flops).map(|(c, f)| *c | *f).collect();
+            if grown == chosen {
+                break;
+            }
+            chosen = grown;
+            (cells, flops) = cone_of_flops_and(ctx.net, &chosen, &seen);
+        }
         catalogue_in(ctx.net, &cells, &flops, ctx.limits.max_candidates)
     } else {
         let all = vec![true; ctx.net.flops.len()];

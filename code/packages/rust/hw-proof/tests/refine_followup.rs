@@ -201,3 +201,77 @@ fn a_second_form_whose_first_kill_is_the_reset_network_says_so() {
     assert_eq!(rep.rows[0].control, ControlKind::SatResetNetwork);
     assert!(rep.uncommitted.control.contains("ResetNetwork"));
 }
+
+// ------------------------------------------------------- the cone of Bad (S7, 3) --
+
+/// `x <- x & in` with `o = x`, built so that cells that are NOT in the cone of `Bad` come
+/// first in catalogue order (cells are ordered by the name of their output wire, so among cells of one kind by creation): `dbg` (an ignored output) and the next-state logic of a
+/// don't-care flop `a_dq` (bit 0; `q` is bit 1).
+fn cone_design(dbg: bool, dq: bool) -> hnl_flat::FlatNetlist {
+    let mut b = NetlistBuilder::new("cone");
+    let clk = b.input_bit("clk");
+    let rst = b.input_bit("rst");
+    let inp = b.input_bit("in");
+    let q = b.wire("q");
+    if dq {
+        let dqq = b.wire("a_dq");
+        let nd = b.and(dqq, inp);
+        b.dff_into(nd, clk, dqq);
+    }
+    if dbg {
+        let noise = b.and(inp, rst);
+        b.output_sig("dbg", noise);
+    }
+    let nx = b.and(q, inp);
+    b.dff_into(nx, clk, q);
+    b.output_sig("o", q);
+    flat(b.finish().unwrap())
+}
+
+fn cone_run(dbg: bool, dq: bool) -> hw_proof::Report {
+    let net = cone_design(dbg, dq);
+    let (t, rstp, m) = (True, RstInput, Same);
+    let (bit, abs) = if dq {
+        (1, AbsMap::new().field("x", &[1]).dont_care(&[0]))
+    } else {
+        (0, AbsMap::new().field("x", &[0]))
+    };
+    let _ = bit;
+    let mut r = Refinement::new(&m, "same", 1)
+        .abs(abs)
+        .boundary("t", &t)
+        .inv(&t)
+        .rst(&rstp)
+        .observe_memory("o")
+        .data_input("in");
+    if dbg {
+        r = r.ignore_output("dbg");
+    }
+    let claim = Claim::refine("gate/t/refine", &r, "gate/t/inv", "gate/t/reset2");
+    prove(&claim, &net, &Limits::default()).expect("the claim holds")
+}
+
+/// A cell that only drives an ignored output sorts first in the catalogue; the first kill
+/// must still be the first cell of the cone of `Bad`, with no survivor before it.
+#[test]
+fn a_cell_that_only_drives_an_ignored_output_is_not_a_candidate() {
+    let rep = cone_run(true, false);
+    assert!(
+        rep.uncommitted.survivors.is_empty(),
+        "{:?}",
+        rep.uncommitted
+    );
+    assert_eq!(rep.rows[0].control_index, Some(0));
+}
+
+/// The next-state logic of a don't-care flop is not in the cone of `Bad` either.
+#[test]
+fn the_next_state_logic_of_a_dont_care_flop_is_not_a_candidate() {
+    let rep = cone_run(false, true);
+    assert!(
+        rep.uncommitted.survivors.is_empty(),
+        "{:?}",
+        rep.uncommitted
+    );
+    assert_eq!(rep.rows[0].control_index, Some(0));
+}
