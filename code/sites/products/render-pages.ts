@@ -19,7 +19,7 @@
  * list *is* the text equivalent of the picture.
  */
 
-import { BASE, REPO_URL, SITE_ORIGIN, attr, document, html } from "./site-shell.ts";
+import { BASE, REPO_URL, SITE_ORIGIN, attr, document, html, preOpen } from "./site-shell.ts";
 import { INLINE, type Block, type ChartId, type PageModel, type Section } from "./page-model.ts";
 import { categoryCounts, type Lesson } from "./lessons.ts";
 import type { PortfolioStats, CiSeries } from "./stats.ts";
@@ -76,7 +76,7 @@ function renderBlock(block: Block, ctx: PageContext, sectionId: string): string 
     case "ol":
       return `<${block.t}>${block.items.map(item => `<li>${text(item)}</li>`).join("")}</${block.t}>`;
     case "code":
-      return `<pre tabindex="0"><code>${html(block.text)}</code></pre>`;
+      return `${preOpen("Code sample")}<code>${html(block.text)}</code></pre>`;
     case "table":
       return `<div class="table-wrap" role="region" aria-label="${attr(plain(block.caption))}" tabindex="0"><table><caption>${text(block.caption)}</caption>
       <thead><tr>${block.head.map(h => `<th scope="col">${text(h)}</th>`).join("")}</tr></thead>

@@ -1,6 +1,6 @@
 ---
 title: The LLM decomposes, the engine decides, and the honest nulls
-date: 2026-12-15
+date: 2026-12-03
 excerpt: Adjudication is our research line on letting a language model turn text into a typed structure while a deterministic engine makes the decision. Here is the design, the measured gap on a small local model, and the results that went against us.
 ---
 

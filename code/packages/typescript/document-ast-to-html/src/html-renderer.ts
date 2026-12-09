@@ -105,6 +105,23 @@ export interface RenderOptions {
    * ```
    */
   readonly sanitize?: boolean;
+
+  /**
+   * When `true`, every code block is emitted as a keyboard-reachable,
+   * named scroll region:
+   *
+   * ```html
+   * <pre tabindex="0" role="region" aria-label="Code sample, scrolls horizontally">
+   * ```
+   *
+   * Why: themes let `<pre>` scroll horizontally (`overflow-x: auto`) so a
+   * long line never widens the page on a phone.  A scrollable region that
+   * cannot take focus is unusable from the keyboard (WCAG 2.1.1 /
+   * axe `scrollable-region-focusable`), and a focusable region needs an
+   * accessible name.  Default `false` keeps the CommonMark-conformant
+   * `<pre><code>` output.
+   */
+  readonly focusableCodeBlocks?: boolean;
 }
 
 /**
@@ -162,7 +179,7 @@ function renderBlock(block: BlockNode, tight: boolean, options: RenderOptions): 
 
     case "fenced_block":
     case "code_block":
-      return renderCodeBlock(block);
+      return renderCodeBlock(block, options);
 
     case "blockquote":
       return renderBlockquote(block, options);
@@ -241,14 +258,17 @@ function renderParagraph(node: ParagraphNode, tight: boolean, options: RenderOpt
  * → <pre><code class="language-ts">const x = 1;\n</code></pre>\n
  * ```
  */
-function renderCodeBlock(node: CodeBlockNode | FencedBlockNode): string {
+function renderCodeBlock(node: CodeBlockNode | FencedBlockNode, options: RenderOptions): string {
   // Full info is never HTML: only the escaped language hint enters an attribute.
   const language = node.type === "fenced_block" ? node.name : node.language;
   const escaped = escapeHtml(node.value);
+  const preAttrs = options.focusableCodeBlocks === true
+    ? ` tabindex="0" role="region" aria-label="Code sample, scrolls horizontally"`
+    : "";
   if (language) {
-    return `<pre><code class="language-${escapeHtml(language)}">${escaped}</code></pre>\n`;
+    return `<pre${preAttrs}><code class="language-${escapeHtml(language)}">${escaped}</code></pre>\n`;
   }
-  return `<pre><code>${escaped}</code></pre>\n`;
+  return `<pre${preAttrs}><code>${escaped}</code></pre>\n`;
 }
 
 /**

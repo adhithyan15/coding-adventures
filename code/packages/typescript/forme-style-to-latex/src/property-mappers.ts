@@ -204,6 +204,10 @@ export function propertyToLatex(
       // CSS display values don't map onto LaTeX's "every paragraph
       // is its own box" model.  Warn.
       return warn(`display: no LaTeX equivalent (LaTeX has no inline/block dichotomy at the preamble level)`);
+    case "overflow-x":
+    case "overflow-wrap":
+    case "margin-inline":
+      return warn(`${prop.kind}: no LaTeX equivalent (CSS box-model containment)`);
     case "visible":
       return prop.value
         ? ok(`\\let\\formeVisible=\\relax`)

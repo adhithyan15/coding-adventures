@@ -9,7 +9,7 @@ These tests verify:
 6. Zero-initialized data
 """
 
-import pytest
+from _harness import raises
 
 from ipc import SharedMemoryRegion
 
@@ -133,22 +133,22 @@ class TestSharedMemoryBounds:
 
     def test_read_beyond_size(self) -> None:
         shm = SharedMemoryRegion("test", size=16, owner_pid=1)
-        with pytest.raises(ValueError, match="beyond region bounds"):
+        with raises(ValueError, match="beyond region bounds"):
             shm.read(10, 10)  # offset=10 + count=10 = 20 > 16
 
     def test_write_beyond_size(self) -> None:
         shm = SharedMemoryRegion("test", size=16, owner_pid=1)
-        with pytest.raises(ValueError, match="beyond region bounds"):
+        with raises(ValueError, match="beyond region bounds"):
             shm.write(10, b"0123456789")  # 10 bytes at offset 10 = 20 > 16
 
     def test_negative_read_offset(self) -> None:
         shm = SharedMemoryRegion("test", size=16, owner_pid=1)
-        with pytest.raises(ValueError, match="negative offset"):
+        with raises(ValueError, match="negative offset"):
             shm.read(-1, 4)
 
     def test_negative_write_offset(self) -> None:
         shm = SharedMemoryRegion("test", size=16, owner_pid=1)
-        with pytest.raises(ValueError, match="negative offset"):
+        with raises(ValueError, match="negative offset"):
             shm.write(-1, b"data")
 
     def test_read_exactly_at_boundary(self) -> None:

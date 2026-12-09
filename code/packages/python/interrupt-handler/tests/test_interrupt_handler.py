@@ -6,15 +6,20 @@ priority dispatch, masking, and the full interrupt lifecycle.
 
 from __future__ import annotations
 
-import pytest
+import re
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from typing import Any
+
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
 
 from interrupt_handler import (
+    IDT_ENTRY_SIZE,
+    IDT_SIZE,
     INT_INVALID_OPCODE,
     INT_KEYBOARD,
     INT_SYSCALL,
     INT_TIMER,
-    IDT_ENTRY_SIZE,
-    IDT_SIZE,
     IDTEntry,
     InterruptController,
     InterruptDescriptorTable,
@@ -23,7 +28,6 @@ from interrupt_handler import (
     restore_context,
     save_context,
 )
-
 
 # =========================================================================
 # IDT Tests
@@ -72,9 +76,9 @@ class TestIDTSetGetEntry:
 
     def test_out_of_range(self) -> None:
         idt = InterruptDescriptorTable()
-        with pytest.raises(ValueError):
+        with _raises(ValueError):
             idt.set_entry(256, IDTEntry())
-        with pytest.raises(ValueError):
+        with _raises(ValueError):
             idt.get_entry(-1)
 
 
@@ -225,7 +229,7 @@ class TestISRRegistry:
 
     def test_dispatch_missing_raises(self) -> None:
         registry = ISRRegistry()
-        with pytest.raises(KeyError):
+        with _raises(KeyError):
             registry.dispatch(INT_TIMER, InterruptFrame(), None)
 
 
@@ -470,3 +474,56 @@ class TestFullLifecycle:
         assert restored_regs[1] == 0x10000
         assert restored_regs[2] == 0x7FFF0
         assert restored_regs[10] == 42
+
+
+@contextmanager
+def _raises(
+    exc_type: type[BaseException] | tuple[type[BaseException], ...],
+    match: str | None = None,
+) -> Iterator[None]:
+    """Assert that the block raises ``exc_type`` (optionally matching regex)."""
+    try:
+        yield
+    except exc_type as exc:
+        if match is not None and not re.search(match, str(exc)):
+            raise AssertionError(
+                f"Pattern {match!r} did not match {str(exc)!r}"
+            ) from exc
+        return
+    raise AssertionError(f"Expected {exc_type} to be raised")
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    """Adapt a plain assertion test function to a ``Suite`` callback."""
+
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def build_suite() -> Suite:
+    """Collect all interrupt-handler tests into one deterministic Suite."""
+    suite = Suite()
+    for attr_name, obj in list(globals().items()):
+        if attr_name.startswith("Test") and isinstance(obj, type):
+            for name, member in obj.__dict__.items():
+                if name.startswith("test_") and callable(member):
+
+                    def _call(cls: type[Any] = obj, method_name: str = name) -> None:
+                        getattr(cls(), method_name)()
+
+                    suite.add(
+                        f"test_interrupt_handler/{obj.__name__}.{name}", _wrap(_call)
+                    )
+        elif attr_name.startswith("test_") and callable(obj):
+            suite.add(f"test_interrupt_handler/{attr_name}", _wrap(obj))
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))

@@ -16,6 +16,7 @@ module BuildTool
     , TrackedArtifactDiagnosticDetails(..)
     , TrackedArtifactEntry(..)
     , defaultConfig
+    , detectAffectedPackages
     , discoverPackages
     , findRepoRoot
     , hashPackage
@@ -48,11 +49,14 @@ import qualified Data.Set as Set
 import Data.Set (Set)
 import qualified Data.Text as Text
 import qualified Data.Text.Encoding as TextEncoding
+import Data.Text.Encoding.Error (lenientDecode)
 import Data.Time.Clock (UTCTime, diffUTCTime, getCurrentTime)
 import Data.Time.Format (defaultTimeLocale, formatTime)
 import Data.Word (Word64)
 import qualified DirectedGraph as DG
 import GHC.Conc (getNumCapabilities)
+import qualified GHC.Foreign
+import GHC.IO.Encoding (getFileSystemEncoding)
 import Numeric (showHex)
 import System.Directory
     ( canonicalizePath
@@ -83,9 +87,12 @@ import System.FilePath
 import System.IO (Handle, IOMode(ReadMode), hFileSize, hPutStrLn, stderr, withBinaryFile)
 import qualified System.Info as SystemInfo
 import System.Process
-    ( CreateProcess(cwd)
+    ( CreateProcess(cwd, std_out)
+    , StdStream(CreatePipe)
+    , createProcess
     , proc
     , readCreateProcessWithExitCode
+    , waitForProcess
     )
 import Text.Read (readMaybe)
 import LanguageSourceInputRegistry
@@ -3111,9 +3118,10 @@ needsBuild cache pkgName pkgHash depHash =
 
 detectAffectedPackages :: FilePath -> String -> [Package] -> DG.DirectedGraph -> IO (Maybe (Set String))
 detectAffectedPackages repoRoot diffBase packages graph = do
-    diffBaseFiles <- gitLines repoRoot ["diff", "--name-only", diffBase ++ "...HEAD"]
-    worktreeFiles <- gitLines repoRoot ["diff", "--name-only"]
-    untrackedFiles <- gitLines repoRoot ["ls-files", "--others", "--exclude-standard"]
+    let diffPaths = ["diff", "--no-renames", "--name-only", "-z"]
+    diffBaseFiles <- gitPaths repoRoot (diffPaths ++ [diffBase ++ "...HEAD", "--"])
+    worktreeFiles <- gitPaths repoRoot diffPaths
+    untrackedFiles <- gitPaths repoRoot ["ls-files", "-z", "--others", "--exclude-standard"]
     case diffBaseFiles of
         Nothing -> pure Nothing
         Just committed -> do
@@ -3135,13 +3143,44 @@ detectAffectedPackages repoRoot diffBase packages graph = do
                     )
                 )
 
-gitLines :: FilePath -> [String] -> IO (Maybe [String])
-gitLines cwdRoot arguments = do
-    (exitCode, stdoutText, _) <- readCreateProcessWithExitCode ((proc "git" arguments){cwd = Just cwdRoot}) ""
-    pure $
-        case exitCode of
-            ExitSuccess -> Just (filter (not . null) (map trim (lines stdoutText)))
-            ExitFailure _ -> Nothing
+-- | Run a git command that lists NUL-terminated paths (@-z@).
+--
+-- Without @-z@ git wraps any path holding non-ASCII bytes, a double quote, a
+-- backslash or a control character in quotes and C-escapes it. Such a string
+-- starts with a quote, falls inside no package directory, and the package is
+-- silently skipped. The diff commands also pass @--no-renames@, which lists a
+-- rename as its old path and its new path, so both owners are rebuilt. A
+-- command naming a revision ends with @--@: without it, a committed file named
+-- like that revision makes git refuse to answer.
+--
+-- The output is read as bytes: spaces and newlines are legal parts of a name,
+-- and a text-mode read could fail outright on a non-ASCII name in the C locale.
+gitPaths :: FilePath -> [String] -> IO (Maybe [FilePath])
+gitPaths cwdRoot arguments = do
+    (_, stdoutPipe, _, processHandle) <-
+        createProcess (proc "git" arguments){cwd = Just cwdRoot, std_out = CreatePipe}
+    output <- maybe (pure BS.empty) BS.hGetContents stdoutPipe
+    exitCode <- waitForProcess processHandle
+    case exitCode of
+        ExitFailure _ -> pure Nothing
+        ExitSuccess
+            | BS.null output -> pure (Just [])
+            -- Output not ending in NUL was cut short. A partial list would
+            -- silently skip packages, so it counts as a failed command.
+            | BS.last output /= 0 -> pure Nothing
+            | otherwise ->
+                Just <$> mapM decodeGitPath (filter (not . BS.null) (BS.split 0 output))
+
+-- | Turn git's path bytes into the same 'FilePath' the directory listing that
+-- discovered the packages would produce. Windows names are Unicode, which git
+-- prints as UTF-8; elsewhere GHC's file system encoding round-trips any byte.
+decodeGitPath :: BS.ByteString -> IO FilePath
+decodeGitPath bytes
+    | SystemInfo.os == "mingw32" =
+        pure (Text.unpack (TextEncoding.decodeUtf8With lenientDecode bytes))
+    | otherwise = do
+        encoding <- getFileSystemEncoding
+        BS.useAsCStringLen bytes (GHC.Foreign.peekCStringLen encoding)
 
 canonicalizeIfExists :: FilePath -> IO FilePath
 canonicalizeIfExists path = do
