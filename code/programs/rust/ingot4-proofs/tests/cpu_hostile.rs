@@ -317,3 +317,28 @@ fn the_committed_cpu_receipt_is_the_one_check_cpu_reads() {
         .expect("the committed receipt exists");
     assert_eq!(committed, text());
 }
+
+/// A receipt path is attacker-controlled text (`--receipt`): a newline or an escape sequence in
+/// it must not reach the report raw, where it could forge a report line or drive the terminal.
+/// The success lines (`wrote ...`, `... is current`) escape it the way the error lines do.
+#[test]
+fn a_receipt_path_with_control_characters_is_escaped_in_the_report() {
+    let d = scratch("ctl");
+    let path = d.join("r\nconflicts 0 OK\x1b[2J.txt");
+    let (c, s) = cpus();
+    let raw = |out: &[String]| out.iter().any(|l| l.chars().any(char::is_control));
+    let (code, out, err) = run_cpu_with(&Cmd::GenCpu(path.clone()), c, s);
+    assert_eq!((code, err.is_empty()), (0, true), "{err:?}");
+    assert!(
+        !raw(&out),
+        "a control character reached the gen report: {out:?}"
+    );
+    assert!(out.last().unwrap().contains("\\n"), "{out:?}");
+    let (code, out, _) = run_cpu_with(&Cmd::CheckCpu(path.clone()), c, s);
+    assert_eq!(code, 0);
+    assert!(
+        !raw(&out),
+        "a control character reached the check report: {out:?}"
+    );
+    let _ = fs::remove_dir_all(&d);
+}

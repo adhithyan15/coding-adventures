@@ -18,6 +18,9 @@ Slice 3 client (#20806, VER18 5.6, 12.4): the whole-CPU step refinement.
 - `src/cli.rs`: `gen-cpu` and `check-cpu` (default `receipts/cpu.txt`); `gen` and `check` are unchanged and
   `receipts/blocks.txt` is byte for byte the same. The printed rung of a row that cites others is now the one of
   `rungs` over the whole receipt (it printed `tested` for the refine rows, from `rung_of`).
+- Security: the success lines of `gen`, `check`, `gen-cpu` and `check-cpu` (`wrote ...`, `... is current`) now escape
+  the receipt path with `show`, as the error lines already did, so a newline or an escape sequence in `--receipt`
+  cannot forge a report line or drive the terminal (test `a_receipt_path_with_control_characters_is_escaped_in_the_report`).
 - `receipts/cpu.txt`: 12 rows, all `checked`. Refine: 5,173 AND nodes (W = 8) and 5,837 (W = 12), UNSAT with
   DRAT accepted, 4,198 and 4,218 conflicts, about 1 s each, 13 MB. No case split. `gen-cpu` takes about 3.4 s on
   this machine (2.3 s was measured before `reset-all` and `dbg`, on a machine of unknown relative speed; `reset-all` is

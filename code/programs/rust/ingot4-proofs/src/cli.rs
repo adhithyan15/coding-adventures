@@ -251,7 +251,7 @@ pub fn run_with(cmd: &Cmd, blocks: &Blocks, specs: &Specs) -> (u8, Vec<String>, 
                 return (2, vec![], vec![e]);
             }
             let mut out = report(&g);
-            out.push(format!("wrote {}", path.display()));
+            out.push(format!("wrote {}", show(path)));
             (0, out, vec![])
         }
         Cmd::Check(path) => {
@@ -262,7 +262,7 @@ pub fn run_with(cmd: &Cmd, blocks: &Blocks, specs: &Specs) -> (u8, Vec<String>, 
             match check_bytes(blocks, specs, &committed) {
                 Ok(g) => {
                     let mut out = report(&g);
-                    out.push(format!("{} is current", path.display()));
+                    out.push(format!("{} is current", show(path)));
                     (0, out, vec![])
                 }
                 Err(f) => finding(f),
@@ -303,7 +303,7 @@ pub fn run_cpu_with(cmd: &Cmd, cpus: &Cpus, specs: &CpuSpecs) -> (u8, Vec<String
                 return (2, vec![], vec![e]);
             }
             let mut out = report(&g);
-            out.push(format!("wrote {}", path.display()));
+            out.push(format!("wrote {}", show(path)));
             (0, out, vec![])
         }
         Cmd::CheckCpu(path) => {
@@ -314,7 +314,7 @@ pub fn run_cpu_with(cmd: &Cmd, cpus: &Cpus, specs: &CpuSpecs) -> (u8, Vec<String
             match cpu::check_bytes(cpus, specs, &committed) {
                 Ok(g) => {
                     let mut out = report(&g);
-                    out.push(format!("{} is current", path.display()));
+                    out.push(format!("{} is current", show(path)));
                     (0, out, vec![])
                 }
                 Err(f) => finding(f),
