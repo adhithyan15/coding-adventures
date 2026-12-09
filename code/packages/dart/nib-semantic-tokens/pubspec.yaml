@@ -1,0 +1,22 @@
+name: coding_adventures_nib_semantic_tokens
+version: 0.1.0
+description: 'NIB-ST01 semantic-token extraction for Nib editors and LSP servers.'
+repository: https://github.com/adhithyan15/coding-adventures/tree/main/code/packages/dart/nib-semantic-tokens
+publish_to: none
+
+environment:
+  sdk: ^3.0.0
+
+dependencies:
+  coding_adventures_nib_lexer:
+    path: ../nib-lexer
+  coding_adventures_lexer:
+    path: ../lexer
+
+dev_dependencies:
+  test: ^1.24.0
+  coverage: ^1.6.0
+  coding_adventures_pbt:
+    path: ../pbt
+  coding_adventures_fuzz:
+    path: ../fuzz
