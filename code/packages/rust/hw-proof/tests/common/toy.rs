@@ -63,6 +63,20 @@ pub enum ToyNet {
     /// against a specification whose `done_1` is always 1 ([`ToyBug::DoneAlways`]), where no
     /// instruction is ever mid-way, so the (b') obligation can never be exercised.
     OneByte,
+    /// The optional pin `acc` is wrong at clock 1 of a 2-byte instruction only (`acc[0]` is
+    /// flipped when `phase = 0` and `rom[3] = 1`): (d) must be checked at every clock `1..=c`,
+    /// not only at clock `c`.
+    AccOutGlitch,
+    /// The payload `lat` is dropped from the sum when the second byte is 15 (`rom = 1111` at
+    /// phase 1): wrong only where `Env` (`rom /= 15`) does not reach, so `Env` must be asserted
+    /// at clock 2 as well as at clock 1.
+    RomFifteenBug,
+    /// `z` has no reset: one reset clock leaves `Inv` (`!z`) false while `Boundary`, `Init_A`
+    /// and the other `Inv` conjunct hold (the second form must check `Inv(d)`).
+    ZNoReset,
+    /// An extra output `dbg` whose logic (cells built first) feeds nothing else: a mutation of
+    /// those cells cannot change what any obligation compares.
+    DbgOutput,
 }
 
 fn half_inc(b: &mut NetlistBuilder, x: &[Sig], by: Sig) -> Vec<Sig> {
@@ -104,6 +118,12 @@ pub fn toy_cpu_hnl(v: ToyNet) -> Netlist {
     let zero = b.konst(false);
     let one = b.konst(true);
 
+    if v == ToyNet::DbgOutput {
+        let d1 = b.xor(rom[0], rom[1]);
+        let d2 = b.and(d1, rom[2]);
+        let d3 = b.or(d2, rom[3]);
+        b.output_sig("dbg", d3);
+    }
     let b3 = if v == ToyNet::OneByte { zero } else { rom[3] };
     let nb3 = b.not(b3);
     let nphase = b.not(phase);
@@ -133,7 +153,17 @@ pub fn toy_cpu_hnl(v: ToyNet) -> Netlist {
     let sum2 = if v == ToyNet::AccIgnoresLat {
         sum1.clone()
     } else {
-        adder3(&mut b, &sum1, &lat, zero)
+        let lat_used: Vec<Sig> = if v == ToyNet::RomFifteenBug {
+            let lo = b.and(rom[0], rom[1]);
+            let hi = b.and(rom[2], rom[3]);
+            let all = b.and(lo, hi);
+            let kill = b.and(phase, all);
+            let keep = b.not(kill);
+            (0..3).map(|k| b.and(lat[k], keep)).collect()
+        } else {
+            lat.clone()
+        };
+        adder3(&mut b, &sum1, &lat_used, zero)
     };
     let acc_next: Vec<Sig> = (0..3).map(|k| b.mux(acc[k], sum2[k], fire)).collect();
 
@@ -152,7 +182,11 @@ pub fn toy_cpu_hnl(v: ToyNet) -> Netlist {
         b.dff_r_into(lat_next[k], clk, rst, lat[k]);
     }
     let z_next = b.buf(z);
-    b.dff_r_into(z_next, clk, rst, z);
+    if v == ToyNet::ZNoReset {
+        b.dff_into(z_next, clk, z);
+    } else {
+        b.dff_r_into(z_next, clk, rst, z);
+    }
 
     // addr = pc + phase.
     let addr_good = half_inc(&mut b, &pc, phase);
@@ -163,7 +197,14 @@ pub fn toy_cpu_hnl(v: ToyNet) -> Netlist {
         _ => addr_good,
     };
     b.output_bus("addr", &addr);
-    b.output_bus("acc", &acc);
+    let acc_out: Vec<Sig> = if v == ToyNet::AccOutGlitch {
+        let glitch = b.and(nphase, rom[3]);
+        let flipped = b.xor(acc[0], glitch);
+        vec![flipped, acc[1], acc[2]]
+    } else {
+        acc.clone()
+    };
+    b.output_bus("acc", &acc_out);
     b.output_sig("ph", phase);
     b.finish().expect("the toy cpu builds")
 }
@@ -540,5 +581,16 @@ impl Pred for RstAndRom0 {
     fn eval<D: BvDomain>(&self, d: &mut D, io: &SpecIo<D::V>) -> D::V {
         let b = d.bit(&io.inputs[PORT_ROM], 0);
         d.and(&io.inputs[PORT_RST], &b)
+    }
+}
+
+/// `Env`: `rom /= 15` (the ROM byte of this clock is not 1111).
+pub struct RomNot15;
+
+impl Pred for RomNot15 {
+    fn eval<D: BvDomain>(&self, d: &mut D, io: &SpecIo<D::V>) -> D::V {
+        let fifteen = d.constant(4, 15);
+        let is = d.eq(&io.inputs[PORT_ROM], &fifteen);
+        d.not(&is)
     }
 }

@@ -532,3 +532,611 @@ fn a_dont_care_bit_read_by_inv_or_boundary_is_refused() {
         "{e}"
     );
 }
+
+// ------------------------------------------------------------------------ S5 --
+
+fn cex_of(r: Result<hw_proof::Report, hw_proof::Failure>) -> hw_proof::Counterexample {
+    match r {
+        Err(hw_proof::Failure::Counterexample(c)) => *c,
+        other => panic!("expected a counterexample, got {other:?}"),
+    }
+}
+
+/// (M2) Obligation (d) is guarded by `c >= k` (the instruction has not ended before clock
+/// `k`), not by `c = k`: an optional pin wrong at clock 1 of a 2-byte instruction is a
+/// violation although the instruction ends at clock 2.
+#[test]
+fn an_observed_pin_wrong_only_at_clock_one_of_a_two_byte_instruction_is_found() {
+    let net = toy_cpu(ToyNet::AccOutGlitch);
+    let p = ToyParts::good();
+    let r = p.refinement();
+    let c = cex_of(prove(
+        &Claim::refine(REFINE, &r, INV, RESET2),
+        &net,
+        &Limits::default(),
+    ));
+    assert_eq!(c.groups, ["(d) observed port acc"], "{:?}", c.groups);
+    // The point is a two-byte instruction (b3 of the first byte), and the cycle model, which
+    // shares no code with the engine, sees the wrong pin.
+    assert!(c.i[4], "rom[3] of clock 1: a two-byte instruction");
+    let viol = toy_oracle(&net, &c.s, &c.i).expect("inside the premise");
+    assert_eq!(viol, ["(d)"]);
+    // The same claim on the correct netlist is UNSAT: the glitch is the whole difference.
+    let good = toy_cpu(ToyNet::Good);
+    assert!(prove(
+        &Claim::refine(REFINE, &r, INV, RESET2),
+        &good,
+        &Limits::default()
+    )
+    .is_ok());
+}
+
+/// (M5) `Env` is asserted at **every** clock. The netlist is wrong only when the second byte
+/// is 1111, which `Env` (`rom /= 15`) rules out at clock 2.
+#[test]
+fn env_is_asserted_at_the_second_clock_too() {
+    let net = toy_cpu(ToyNet::RomFifteenBug);
+    let p = ToyParts::good();
+    let env = RomNot15;
+    let with_env = Refinement::new(&p.isa, TOY_SRC, 2)
+        .abs(toy_abs())
+        .boundary("phase0", &p.phase0)
+        .inv(&p.zlow)
+        .inv(&p.lat_clear)
+        .rst(&p.rst)
+        .env("rom-not-15", &env)
+        .observe_memory("addr")
+        .observe("acc")
+        .ignore_output("ph")
+        .data_input("rom");
+    let rep = prove(
+        &Claim::refine(REFINE, &with_env, INV, RESET2),
+        &net,
+        &Limits::default(),
+    )
+    .expect("under Env at both clocks the netlist is right");
+    assert_eq!(rep.rows[0].env.as_deref(), Some("rom-not-15"));
+    // Without the environment the bug is there, at the second byte.
+    let without = p.refinement();
+    let c = cex_of(prove(
+        &Claim::refine(REFINE, &without, INV, RESET2),
+        &net,
+        &Limits::default(),
+    ));
+    assert!(
+        c.groups.iter().any(|g| g.starts_with("(c)")),
+        "{:?}",
+        c.groups
+    );
+    // rom of clock 2 is 1111 (inputs: rst, rom[0..4] per clock).
+    assert!(c.i[6..10].iter().all(|&b| b), "{:?}", c.i);
+}
+
+/// (M8) The second form checks `Inv(d)`: a netlist whose reset breaks only an `Inv` conjunct
+/// (`z` has no reset) is found, and the conjunct is named.
+#[test]
+fn a_reset_that_breaks_only_an_inv_conjunct_is_found_by_the_second_form() {
+    let net = toy_cpu(ToyNet::ZNoReset);
+    let p = ToyParts::good();
+    let r = p.refinement();
+    let c = cex_of(prove(
+        &Claim::reset_second_form_of(RESET2, &r),
+        &net,
+        &Limits::default(),
+    ));
+    assert_eq!(
+        c.groups,
+        ["(b) Inv conjunct 0 holds where the instruction ends"],
+        "{:?}",
+        c.groups
+    );
+    // The correct netlist passes the same claim.
+    let good = toy_cpu(ToyNet::Good);
+    assert!(prove(
+        &Claim::reset_second_form_of(RESET2, &r),
+        &good,
+        &Limits::default()
+    )
+    .is_ok());
+}
+
+// ------------------------------------------------------------------------ S6 --
+
+/// Correct in the symbolic domain, wrong in the concrete one: the answer is a list of the
+/// wrong length. `which` says which function.
+struct ShortConcrete(ToyIsa, u8);
+
+fn concrete<D>() -> bool {
+    std::any::type_name::<D>().contains("Concrete")
+}
+
+impl Machine for ShortConcrete {
+    fn fields(&self) -> Vec<FieldDef> {
+        self.0.fields()
+    }
+    fn step<D: BvDomain>(&self, d: &mut D, a: &[D::V], e: &[D::V]) -> Vec<D::V> {
+        let mut v = self.0.step(d, a, e);
+        if self.1 == 2 && concrete::<D>() {
+            v.pop();
+        }
+        v
+    }
+    fn init<D: BvDomain>(&self, d: &mut D, a: &[D::V]) -> D::V {
+        self.0.init(d, a)
+    }
+    fn ext<D: BvDomain>(&self, d: &mut D, k: usize, ins: &[SpecIo<D::V>]) -> Vec<D::V> {
+        let mut v = self.0.ext(d, k, ins);
+        if self.1 == 1 && k == 1 && concrete::<D>() {
+            v.pop();
+        }
+        v
+    }
+    fn done<D: BvDomain>(&self, d: &mut D, k: usize, a: &[D::V], ins: &[SpecIo<D::V>]) -> D::V {
+        let v = self.0.done(d, k, a, ins);
+        if self.1 == 3 && concrete::<D>() {
+            // Two bits wide in the concrete domain only.
+            return d.concat(&v, &v);
+        }
+        v
+    }
+    fn obs<D: BvDomain>(&self, d: &mut D, k: usize, a: &[D::V], ins: &[SpecIo<D::V>]) -> Vec<D::V> {
+        let mut v = self.0.obs(d, k, a, ins);
+        if self.1 == 0 && concrete::<D>() {
+            v.pop();
+        }
+        v
+    }
+}
+
+/// A specification machine whose concrete answers are the wrong shape is an internal error
+/// (the two domains disagree about the same function), never an index panic.
+#[test]
+fn a_machine_short_in_the_concrete_domain_is_an_internal_error_not_a_panic() {
+    let net = toy_cpu(ToyNet::Good);
+    let p = ToyParts::good();
+    for which in 0..4u8 {
+        let m = ShortConcrete(ToyIsa::good(), which);
+        let r = refinement_of(&m, &p, TOY_SRC);
+        let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            hw_proof::prove(
+                &Claim::refine(REFINE, &r, INV, RESET2),
+                &net,
+                &Limits::default(),
+            )
+            .map(|_| ())
+        }));
+        match res {
+            Ok(Err(hw_proof::Failure::Internal(m))) => {
+                assert!(m.contains("shape"), "which={which}: {m}");
+            }
+            Ok(other) => panic!("which={which}: expected an internal error, got {other:?}"),
+            Err(_) => panic!("which={which}: the engine panicked"),
+        }
+    }
+}
+
+// ------------------------------------------------------------------------ S7 --
+
+/// The cells of `Mutation` text such as `Sibling { cell: 12, to: .. }`.
+fn cells_named(texts: &[String]) -> Vec<usize> {
+    texts
+        .iter()
+        .filter_map(|t| {
+            let at = t.find("cell: ")? + "cell: ".len();
+            let digits: String = t[at..].chars().take_while(char::is_ascii_digit).collect();
+            digits.parse().ok()
+        })
+        .collect()
+}
+
+/// The first-kill candidates of a `refine` claim are restricted to the cone of `Bad`: the
+/// flops' next-state logic and the observed ports. The logic that feeds only an ignored
+/// output is out of it.
+#[test]
+fn the_first_kill_candidates_are_in_the_cone_of_bad() {
+    let net = toy_cpu(ToyNet::DbgOutput);
+    let p = ToyParts::good();
+    let r = Refinement::new(&p.isa, TOY_SRC, 2)
+        .abs(toy_abs())
+        .boundary("phase0", &p.phase0)
+        .inv(&p.zlow)
+        .inv(&p.lat_clear)
+        .rst(&p.rst)
+        .observe_memory("addr")
+        .observe("acc")
+        .ignore_output("ph")
+        .ignore_output("dbg")
+        .data_input("rom");
+    let rep = prove(
+        &Claim::refine(REFINE, &r, INV, RESET2),
+        &net,
+        &Limits::default(),
+    )
+    .expect("the correct design with an extra debug output");
+    // The cells that only the ignored output reads.
+    let observed: Vec<u32> = net
+        .outputs
+        .iter()
+        .filter(|o| o.name == "addr" || o.name == "acc")
+        .flat_map(|o| o.bits.iter().copied())
+        .collect();
+    let all_flops = vec![true; net.flops.len()];
+    let (cone, _) = hw_proof::mutate::cone_of_flops_and(&net, &all_flops, &observed);
+    let everything = hw_proof::mutate::cone_cells(&net);
+    let dbg_only: Vec<usize> = (0..net.cells.len())
+        .filter(|&j| everything[j] && !cone[j])
+        .collect();
+    assert!(!dbg_only.is_empty(), "the toy has cells only `dbg` reads");
+    let mut named = cells_named(&rep.uncommitted.survivors);
+    named.extend(cells_named(std::slice::from_ref(&rep.uncommitted.control)));
+    assert!(!named.is_empty());
+    assert!(
+        named.iter().all(|c| !dbg_only.contains(c)),
+        "a candidate edits a cell only an ignored output reads: {named:?} vs {dbg_only:?}"
+    );
+}
+
+// ---------------------------------------------------------------- security --
+
+/// Every message a hostile name could reach is one line of printable text, short, and free of
+/// the words a receipt never contains.
+fn assert_tame(m: &str) {
+    assert!(
+        m.chars().all(|c| c.is_ascii_graphic() || c == ' '),
+        "a message carries a control or non-ASCII character: {m:?}"
+    );
+    assert!(m.len() < 700, "a message is {} bytes long", m.len());
+    assert_eq!(hw_proof::labels::forbidden_word_in(m), None, "{m}");
+}
+
+const EVIL: &str = "x\n\x1b[31msilicon proved\u{202e}fabricated";
+
+/// A netlist port with a hostile name: a newline, escape codes, forbidden words, ten thousand
+/// characters. The names are classified, listed and compared; none may reach a message raw.
+#[test]
+fn a_hostile_port_name_never_reaches_a_message_raw() {
+    let long = format!("{}{}", EVIL, "a".repeat(10_000));
+    for name in [EVIL.to_string(), long] {
+        let mut net = toy_cpu(ToyNet::Good);
+        let at = net.outputs.iter().position(|o| o.name == "ph").unwrap();
+        net.outputs[at].name = name.clone();
+        let p = ToyParts::good();
+        // Declared under its hostile name (an observed port: it reaches the conjunct names).
+        let r = Refinement::new(&p.isa, TOY_SRC, 2)
+            .abs(toy_abs())
+            .boundary("phase0", &p.phase0)
+            .inv(&p.zlow)
+            .inv(&p.lat_clear)
+            .rst(&p.rst)
+            .observe_memory("addr")
+            .observe("acc")
+            .observe(&name)
+            .data_input("rom");
+        // Not declared at all: the netlist's name is in the "not classified" message.
+        let undeclared = Refinement::new(&p.isa, TOY_SRC, 2)
+            .abs(toy_abs())
+            .boundary("phase0", &p.phase0)
+            .inv(&p.zlow)
+            .inv(&p.lat_clear)
+            .rst(&p.rst)
+            .observe_memory("addr")
+            .observe("acc")
+            .data_input("rom");
+        for r in [&r, &undeclared] {
+            for (second, claim) in [
+                (false, Claim::refine(REFINE, r, INV, RESET2)),
+                (true, Claim::reset_second_form_of(RESET2, r)),
+            ] {
+                match hw_proof::prove(&claim, &net, &Limits::default()) {
+                    Err(e) => assert_tame(&e.to_string()),
+                    // (The second form has no ports: it may well pass.)
+                    Ok(_) => assert!(second),
+                }
+            }
+        }
+    }
+}
+
+/// Names that are valid identifiers but carry a forbidden word are refused when classified:
+/// they would be printed in the row's `iface`.
+#[test]
+fn a_port_named_with_a_forbidden_word_is_refused_before_it_is_listed() {
+    let mut b = hnl_builder::NetlistBuilder::new("t");
+    let clk = b.input_bit("clk");
+    let rom = b.input("rom", 4);
+    let q = b.wire("q");
+    b.dff_into(rom[0], clk, q);
+    b.output_sig("silicon", q);
+    let net = flat(b.finish().unwrap());
+    let p = ToyParts::good();
+    let abs = AbsMap::new().field_range("pc", 0, 1);
+    struct One;
+    impl Machine for One {
+        fn fields(&self) -> Vec<FieldDef> {
+            vec![FieldDef::new("pc", 1)]
+        }
+        fn step<D: BvDomain>(&self, _d: &mut D, a: &[D::V], _e: &[D::V]) -> Vec<D::V> {
+            a.to_vec()
+        }
+        fn init<D: BvDomain>(&self, d: &mut D, _a: &[D::V]) -> D::V {
+            d.constant(1, 1)
+        }
+        fn ext<D: BvDomain>(&self, d: &mut D, _k: usize, _i: &[SpecIo<D::V>]) -> Vec<D::V> {
+            vec![d.constant(1, 0)]
+        }
+        fn done<D: BvDomain>(
+            &self,
+            d: &mut D,
+            _k: usize,
+            _a: &[D::V],
+            _i: &[SpecIo<D::V>],
+        ) -> D::V {
+            d.constant(1, 1)
+        }
+        fn obs<D: BvDomain>(
+            &self,
+            _d: &mut D,
+            _k: usize,
+            _a: &[D::V],
+            _i: &[SpecIo<D::V>],
+        ) -> Vec<D::V> {
+            Vec::new()
+        }
+    }
+    let m = One;
+    let r = Refinement::new(&m, TOY_SRC, 1)
+        .abs(abs)
+        .boundary("b", &StateLow(0))
+        .inv(&StateLow(0))
+        .rst(&p.rst)
+        .ignore_output("silicon");
+    let e = prove(
+        &Claim::refine(REFINE, &r, INV, RESET2),
+        &net,
+        &Limits::default(),
+    )
+    .unwrap_err();
+    assert_eq!(e.code(), Some(Code::Hw10), "{e}");
+    assert!(
+        e.to_string().contains("words a receipt never contains"),
+        "{e}"
+    );
+    assert_tame(&e.to_string());
+}
+
+/// `AbsMap::field_range` takes the claimant's count: a range of `usize::MAX` bits must cost
+/// a comparison, not an allocation, and be refused.
+#[test]
+fn a_huge_field_range_is_refused_without_being_collected() {
+    let net = toy_cpu(ToyNet::Good);
+    let p = ToyParts::good();
+    for n in [usize::MAX, usize::MAX / 2, 1 << 40, 12] {
+        let abs = AbsMap::new()
+            .field_range("pc", 6, 3)
+            .field_range("acc", 0, n)
+            .control(&[3, 4, 5, 9, 10]);
+        let r = with_abs(&p, abs);
+        let e = prove(
+            &Claim::refine(REFINE, &r, INV, RESET2),
+            &net,
+            &Limits::default(),
+        )
+        .unwrap_err();
+        assert_eq!(e.code(), Some(Code::Hw10), "{n}: {e}");
+        assert_tame(&e.to_string());
+    }
+    // A range that starts near the top of the index space saturates and is out of range.
+    let abs = AbsMap::new()
+        .field_range("pc", 6, 3)
+        .field_range("acc", usize::MAX - 1, 3)
+        .control(&[3, 4, 5, 9, 10]);
+    let r = with_abs(&p, abs);
+    let e = prove(
+        &Claim::refine(REFINE, &r, INV, RESET2),
+        &net,
+        &Limits::default(),
+    )
+    .unwrap_err();
+    assert_eq!(e.code(), Some(Code::Hw10), "{e}");
+}
+
+fn with_abs<'a>(p: &'a ToyParts, abs: AbsMap) -> Refinement<'a> {
+    Refinement::new(&p.isa, TOY_SRC, 2)
+        .abs(abs)
+        .boundary("phase0", &p.phase0)
+        .inv(&p.zlow)
+        .inv(&p.lat_clear)
+        .rst(&p.rst)
+        .observe_memory("addr")
+        .observe("acc")
+        .ignore_output("ph")
+        .data_input("rom")
+}
+
+/// A map with more entries than the netlist has state bits is refused before any scan.
+#[test]
+fn a_map_longer_than_the_state_is_refused_before_it_is_scanned() {
+    let net = toy_cpu(ToyNet::Good);
+    let p = ToyParts::good();
+    let mut abs = AbsMap::new();
+    for _ in 0..5000 {
+        abs = abs.field("pc", &[6]);
+    }
+    let r = with_abs(&p, abs);
+    let e = prove(
+        &Claim::refine(REFINE, &r, INV, RESET2),
+        &net,
+        &Limits::default(),
+    )
+    .unwrap_err();
+    assert_eq!(e.code(), Some(Code::Hw10), "{e}");
+    assert!(e.to_string().contains("only 11 state bits"), "{e}");
+    // A repeat inside the bound is the first duplicate, named.
+    let abs = AbsMap::new()
+        .field("pc", &[6, 7, 8])
+        .field("pc", &[6, 7, 8])
+        .control(&[3, 4, 5, 9, 10]);
+    let r = with_abs(&p, abs);
+    let e = prove(
+        &Claim::refine(REFINE, &r, INV, RESET2),
+        &net,
+        &Limits::default(),
+    )
+    .unwrap_err();
+    assert!(e.to_string().contains("mapped twice"), "{e}");
+}
+
+#[test]
+fn the_port_budget_the_solve_budget_and_the_netlist_budget_are_hw01() {
+    let net = toy_cpu(ToyNet::Good);
+    let p = ToyParts::good();
+    let r = p.refinement();
+    let claim = Claim::refine(REFINE, &r, INV, RESET2);
+    // Output ports (the toy has three).
+    let e = prove(
+        &claim,
+        &net,
+        &Limits {
+            max_refine_ports: 2,
+            ..Limits::default()
+        },
+    )
+    .unwrap_err();
+    assert_eq!(e.code(), Some(Code::Hw01), "{e}");
+    assert!(e.to_string().contains("output ports"), "{e}");
+    // The aggregate number of solves, refused before the first one.
+    let e = prove(
+        &claim,
+        &net,
+        &Limits {
+            max_refine_solves: 10,
+            ..Limits::default()
+        },
+    )
+    .unwrap_err();
+    assert_eq!(e.code(), Some(Code::Hw01), "{e}");
+    assert!(e.to_string().contains("solves"), "{e}");
+    let second = Claim::reset_second_form_of(RESET2, &r);
+    let e = prove(
+        &second,
+        &net,
+        &Limits {
+            max_refine_solves: 3,
+            ..Limits::default()
+        },
+    )
+    .unwrap_err();
+    assert_eq!(e.code(), Some(Code::Hw01), "{e}");
+    // The message says how many it needs: exactly that many passes, one fewer does not.
+    let msg = e.to_string();
+    let needs: usize = msg
+        .split("needs ")
+        .nth(1)
+        .and_then(|t| t.split(' ').next())
+        .and_then(|n| n.parse().ok())
+        .unwrap_or_else(|| panic!("{msg}"));
+    let at = |n: usize| {
+        prove(
+            &second,
+            &net,
+            &Limits {
+                max_refine_solves: n,
+                ..Limits::default()
+            },
+        )
+    };
+    assert!(at(needs).is_ok());
+    assert_eq!(at(needs - 1).unwrap_err().code(), Some(Code::Hw01));
+    // The netlist's own graph, before anything clones it.
+    let e = prove(
+        &claim,
+        &net,
+        &Limits {
+            max_refine_ands: 10,
+            ..Limits::default()
+        },
+    )
+    .unwrap_err();
+    assert_eq!(e.code(), Some(Code::Hw01), "{e}");
+    assert!(e.to_string().contains("AND nodes"), "{e}");
+    // A limit above its ceiling.
+    for limits in [
+        Limits {
+            max_refine_ports: hw_proof::limits::MAX_REFINE_PORTS + 1,
+            ..Limits::default()
+        },
+        Limits {
+            max_refine_solves: hw_proof::limits::MAX_REFINE_SOLVES + 1,
+            ..Limits::default()
+        },
+    ] {
+        assert_eq!(
+            prove(&claim, &net, &limits).unwrap_err().code(),
+            Some(Code::Hw01)
+        );
+    }
+}
+
+#[test]
+fn the_env_id_is_checked_in_the_plan_and_the_spec_digest_covers_every_name() {
+    let net = toy_cpu(ToyNet::Good);
+    let p = ToyParts::good();
+    let env = RomNot15;
+    for id in ["bad id", "has,comma", "x=y", ""] {
+        let r = Refinement::new(&p.isa, TOY_SRC, 2)
+            .abs(toy_abs())
+            .boundary("phase0", &p.phase0)
+            .inv(&p.zlow)
+            .inv(&p.lat_clear)
+            .rst(&p.rst)
+            .env(id, &env)
+            .observe_memory("addr")
+            .observe("acc")
+            .ignore_output("ph")
+            .data_input("rom");
+        let e = prove(
+            &Claim::refine(REFINE, &r, INV, RESET2),
+            &net,
+            &Limits::default(),
+        )
+        .unwrap_err();
+        assert_eq!(e.code(), Some(Code::Hw10), "{id:?}: {e}");
+    }
+    // The `spec` column moves with each thing it is the digest of.
+    let spec_of = |r: &Refinement<'_>| {
+        prove(
+            &Claim::refine(REFINE, r, INV, RESET2),
+            &net,
+            &Limits::default(),
+        )
+        .unwrap()
+        .rows[0]
+            .spec
+            .clone()
+    };
+    let base = spec_of(&p.refinement());
+    let other_src = Refinement::new(&p.isa, "toy isa 2", 2)
+        .abs(toy_abs())
+        .boundary("phase0", &p.phase0)
+        .inv(&p.zlow)
+        .inv(&p.lat_clear)
+        .rst(&p.rst)
+        .observe_memory("addr")
+        .observe("acc")
+        .ignore_output("ph")
+        .data_input("rom");
+    assert_ne!(base, spec_of(&other_src));
+    let other_class = Refinement::new(&p.isa, TOY_SRC, 2)
+        .abs(toy_abs())
+        .boundary("phase0", &p.phase0)
+        .inv(&p.zlow)
+        .inv(&p.lat_clear)
+        .rst(&p.rst)
+        .observe("addr")
+        .observe("acc")
+        .ignore_output("ph")
+        .data_input("rom");
+    assert_ne!(base, spec_of(&other_class));
+    let again = spec_of(&p.refinement());
+    assert_eq!(base, again, "deterministic");
+}

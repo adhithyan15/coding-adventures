@@ -1913,7 +1913,11 @@ fn pick_control(
         let mutant = import(&mutant_net).map_err(|e| {
             hw(
                 Code::Hw06,
-                format!("candidate {index} ({}) is not a valid netlist: {e}", m.id()),
+                format!(
+                    "candidate {index} ({}) is not a valid netlist: {}",
+                    m.id(),
+                    echo(&e.to_string())
+                ),
             )
         })?;
         if mutant.i.len() != ctx.cut.i.len() || mutant.s.len() != ctx.cut.s.len() {
@@ -2189,12 +2193,19 @@ pub(crate) fn prove_refine(
     let hnlf = hnl_flat::write(net).map_err(|e| {
         hw(
             Code::Hw01,
-            format!("the netlist is not a valid HNLF value: {e}"),
+            format!(
+                "the netlist is not a valid HNLF value: {}",
+                echo(&e.to_string())
+            ),
         )
     })?;
     let netlist_id = hnl_flat::identity(&hnlf);
-    let cut =
-        import(net).map_err(|e| hw(Code::Hw01, format!("the netlist cannot be imported: {e}")))?;
+    let cut = import(net).map_err(|e| {
+        hw(
+            Code::Hw01,
+            format!("the netlist cannot be imported: {}", echo(&e.to_string())),
+        )
+    })?;
     let plan = plan(rf, &cut, limits, refine)?;
     let conjs = conj_list(refine, &plan, rf.boundary.len(), rf.invs.len());
     let reference = Rb::build(rf, &plan, refine, &cut, RMode::Real, limits)?.digests;
