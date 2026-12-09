@@ -1,0 +1,18 @@
+name: coding_adventures_http1_chunked_wire_budget
+version: 0.1.0
+description: 'Cumulative encoded-input policy for HTTP/1 chunked transfer-coding.'
+repository: https://github.com/adhithyan15/coding-adventures/tree/main/code/packages/dart/http1-chunked-wire-budget
+publish_to: none
+
+environment:
+  sdk: ^3.0.0
+
+dependencies:
+
+dev_dependencies:
+  test: ^1.24.0
+  coverage: ^1.6.0
+  coding_adventures_pbt:
+    path: ../pbt
+  coding_adventures_fuzz:
+    path: ../fuzz
