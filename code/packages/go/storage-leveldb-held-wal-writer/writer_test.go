@@ -273,6 +273,119 @@ func TestOpenValidatesManifestBeforeEffectsAndSequenceExhaustionIsHealthy(t *tes
 	}
 }
 
+func TestOpenWithBudgetRefusalReturnsNoWriterAndMutatesNothing(t *testing.T) {
+	image := batchFrame(t, 3, storageleveldbwritebatch.Operation{Kind: storageleveldbwritebatch.Put, Key: []byte("k"), Value: []byte("v")})
+	for name, test := range map[string]struct {
+		budget storageleveldbwaltailrestore.Budget
+		want   error
+	}{
+		"operation cap": {
+			budget: storageleveldbwaltailrestore.Budget{MaxOperationsPerFile: 0, MaxRetainedEntries: 1},
+			want:   storageleveldbwalfilerecovery.ErrEntryLimit,
+		},
+		"remaining retained cap": {
+			budget: storageleveldbwaltailrestore.Budget{MaxOperationsPerFile: 1, MaxRetainedEntries: 0},
+			want:   storageleveldbwaltailrestore.ErrRetainedEntryLimit,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			device := newMemoryDevice(image)
+			writer, receipt, err := OpenWithBudget(device, int64(len(image)), 0, testLimits(), test.budget)
+			if writer != nil || err != test.want || receipt != (storageleveldbwaltailrestore.Receipt{Stage: storageleveldbwaltailrestore.StageNoEffects}) {
+				t.Fatalf("OpenWithBudget refusal=(%v,%+v,%v), want %v", writer, receipt, err, test.want)
+			}
+			working, durable := device.snapshot()
+			if !bytes.Equal(working, image) || !bytes.Equal(durable, image) {
+				t.Fatal("budget refusal changed the WAL bytes")
+			}
+			if reads, writes, truncates, syncs := device.counts(); reads == 0 || writes != 0 || truncates != 0 || syncs != 0 {
+				t.Fatalf("budget refusal effects reads/writes/truncate/sync=%d/%d/%d/%d", reads, writes, truncates, syncs)
+			}
+		})
+	}
+}
+
+func TestOpenWithBudgetZeroAdmitsEmptyAndPreservesManifestPreflight(t *testing.T) {
+	for name, image := range map[string][]byte{
+		"empty file":  nil,
+		"empty batch": batchFrame(t, 0),
+	} {
+		t.Run(name, func(t *testing.T) {
+			device := newMemoryDevice(image)
+			writer, receipt, err := OpenWithBudget(device, int64(len(image)), 0, testLimits(), storageleveldbwaltailrestore.Budget{})
+			if err != nil || writer == nil || receipt != (storageleveldbwaltailrestore.Receipt{Stage: storageleveldbwaltailrestore.StageReady, AppendOffset: int64(len(image))}) {
+				t.Fatalf("zero-budget OpenWithBudget=(%v,%+v,%v)", writer, receipt, err)
+			}
+			if reads, writes, truncates, syncs := device.counts(); writes != 0 || truncates != 0 || syncs != 1 {
+				t.Fatalf("empty admitted effects=%d/%d/%d/%d", reads, writes, truncates, syncs)
+			}
+		})
+	}
+
+	device := newMemoryDevice(nil)
+	writer, receipt, err := OpenWithBudget(device, 0, maxSequence+1, testLimits(), storageleveldbwaltailrestore.Budget{})
+	if writer != nil || receipt.Stage != storageleveldbwaltailrestore.StageNoEffects || err != storageleveldbsequencespan.ErrFirstSequence {
+		t.Fatalf("manifest admission order=(%v,%+v,%v)", writer, receipt, err)
+	}
+	if reads, writes, truncates, syncs := device.counts(); reads != 0 || writes != 0 || truncates != 0 || syncs != 0 {
+		t.Fatalf("invalid manifest caused effects=%d/%d/%d/%d", reads, writes, truncates, syncs)
+	}
+}
+
+func TestOpenWithBudgetAdmittedStateMatchesLegacyOpen(t *testing.T) {
+	image := batchFrame(t, 4, storageleveldbwritebatch.Operation{Kind: storageleveldbwritebatch.Put, Key: []byte("same"), Value: []byte("value")})
+	legacy, legacyReceipt, err := Open(newMemoryDevice(image), int64(len(image)), 4, testLimits())
+	if err != nil {
+		t.Fatal(err)
+	}
+	bounded, boundedReceipt, err := OpenWithBudget(newMemoryDevice(image), int64(len(image)), 4, testLimits(), storageleveldbwaltailrestore.Budget{MaxOperationsPerFile: 1, MaxRetainedEntries: 1})
+	if err != nil || boundedReceipt != legacyReceipt || boundedReceipt.Stage != storageleveldbwaltailrestore.StageReady {
+		t.Fatalf("bounded-open receipt=(%+v,%v), legacy=%+v", boundedReceipt, err, legacyReceipt)
+	}
+	left, err := legacy.Get([]byte("same"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	right, err := bounded.Get([]byte("same"))
+	if err != nil || !reflect.DeepEqual(left, right) {
+		t.Fatalf("open states differ: legacy=%+v bounded=%+v err=%v", left, right, err)
+	}
+}
+
+func FuzzOpenWithBudget(f *testing.F) {
+	f.Add(uint8(0), uint8(0))
+	f.Add(uint8(1), uint8(1))
+	f.Add(uint8(5), uint8(4))
+	f.Fuzz(func(t *testing.T, rawOperations, rawBudget uint8) {
+		operationsCount := int(rawOperations % 6)
+		budgetCount := uint64(rawBudget % 7)
+		operations := make([]storageleveldbwritebatch.Operation, operationsCount)
+		for index := range operations {
+			operations[index] = storageleveldbwritebatch.Operation{
+				Kind: storageleveldbwritebatch.Put, Key: []byte{byte('a' + index)}, Value: []byte{byte(index)},
+			}
+		}
+		image := batchFrame(t, 7, operations...)
+		device := newMemoryDevice(image)
+		writer, receipt, err := OpenWithBudget(device, int64(len(image)), 0, testLimits(), storageleveldbwaltailrestore.Budget{
+			MaxOperationsPerFile: budgetCount,
+			MaxRetainedEntries:   uint64(operationsCount),
+		})
+		if uint64(operationsCount) > budgetCount {
+			if writer != nil || err != storageleveldbwalfilerecovery.ErrEntryLimit || receipt != (storageleveldbwaltailrestore.Receipt{Stage: storageleveldbwaltailrestore.StageNoEffects}) {
+				t.Fatalf("over operation budget=(%v,%+v,%v)", writer, receipt, err)
+			}
+			if reads, writes, truncates, syncs := device.counts(); writes != 0 || truncates != 0 || syncs != 0 {
+				t.Fatalf("over-budget effects=%d/%d/%d/%d", reads, writes, truncates, syncs)
+			}
+			return
+		}
+		if err != nil || writer == nil || receipt.Stage != storageleveldbwaltailrestore.StageReady {
+			t.Fatalf("within operation budget=(%v,%+v,%v)", writer, receipt, err)
+		}
+	})
+}
+
 func TestUncertainSyncKeepsOldViewPoisonsWriterAndColdReopensDurableBatch(t *testing.T) {
 	baseline := batchFrame(t, 9, storageleveldbwritebatch.Operation{Kind: storageleveldbwritebatch.Put, Key: []byte("k"), Value: []byte("old")})
 	device := newMemoryDevice(baseline)

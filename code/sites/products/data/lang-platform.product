@@ -102,5 +102,13 @@
   "usedBy": [
     "twig"
   ],
-  "posts": []
+  "posts": [],
+  "docs": [
+    {
+      "slug": "compiler-paths",
+      "title": "How the compiler paths fit together",
+      "description": "Twig, Dartmouth BASIC and Brainfuck through IIR, alongside the separate Semantic IR translation path and their checking boundaries.",
+      "source": "code/sites/products/docs/compiler-paths.md"
+    }
+  ]
 }
