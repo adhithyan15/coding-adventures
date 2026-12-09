@@ -22,7 +22,7 @@ import {
   type JsonValue,
 } from "@coding-adventures/forme-types";
 import { defineStage } from "@coding-adventures/forme-stage";
-import { parseProductModel, type ProductModel } from "./model.ts";
+import { DATA_ROOT, parseProductModel, type ProductModel } from "./model.ts";
 
 const decoder = new TextDecoder("utf-8", { fatal: true });
 
@@ -70,6 +70,16 @@ const parseProduct = defineStage({
   },
 });
 
+/**
+ * The Forme storage-root-relative URL of a screenshot, e.g.
+ * `/screenshots/venture/grid.png`.  The leading slash makes Forme's resolver
+ * treat it as relative to the storage root (`data`), not to the `.product`
+ * file, so the result cannot depend on where the record sits.
+ */
+export function screenshotDestination(src: string): string {
+  return `/${src.slice(DATA_ROOT.length + 1)}`;
+}
+
 function modelToDocument(model: ProductModel): DocumentNode {
   const heading = (level: 1 | 2, value: string): BlockNode => ({
     type: "heading", level, children: [{ type: "text", value }],
@@ -81,6 +91,17 @@ function modelToDocument(model: ProductModel): DocumentNode {
     heading(2, "How it works"),
     heading(2, "Evidence"),
   ];
+  // Screenshots are real Image nodes so that Forme's resolve-assets stage
+  // finds them, gives each a logical id and records an AssetRef.
+  if (model.screenshots.length > 0) {
+    children.push(heading(2, "Screenshots"));
+    for (const shot of model.screenshots) {
+      children.push({
+        type: "paragraph",
+        children: [{ type: "image", destination: screenshotDestination(shot.src), title: null, alt: shot.alt }],
+      });
+    }
+  }
   return { type: "document", children };
 }
 
