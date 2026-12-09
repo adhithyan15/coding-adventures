@@ -85,7 +85,7 @@ export function lintProduct(model: ProductModel, options: ClaimsOptions): string
   const problems: string[] = [];
   const at = `${model.slug}`;
 
-  for (const path of new Set([...model.paths, ...model.evidence.map(e => e.path)])) {
+  for (const path of new Set([...model.paths, ...model.evidence.map(e => e.path), ...model.screenshots.map(s => s.src)])) {
     if (!exists(resolve(options.repoRoot, path))) {
       problems.push(`${at}: path does not exist at HEAD: ${path}`);
     }
