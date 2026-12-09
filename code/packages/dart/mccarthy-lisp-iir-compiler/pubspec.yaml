@@ -1,0 +1,32 @@
+name: coding_adventures_mccarthy_lisp_iir_compiler
+version: 0.1.0
+description: 'McCarthy Lisp CST to IIRModule lowering: compiles Lisp 1.0 programs to IIR for mccarthy-lisp-vm.'
+repository: https://github.com/adhithyan15/coding-adventures/tree/main/code/packages/dart/mccarthy-lisp-iir-compiler
+publish_to: none
+
+environment:
+  sdk: ^3.0.0
+
+dependencies:
+  # Mirrors the reference's dependencies. Promote these lanes first:
+  # interpreter-ir.
+  coding_adventures_mccarthy_lisp_parser:
+    path: ../mccarthy-lisp-parser
+  coding_adventures_interpreter_ir:
+    path: ../interpreter-ir
+  coding_adventures_lexer:
+    path: ../lexer
+  coding_adventures_parser:
+    path: ../parser
+
+dev_dependencies:
+  test: ^1.24.0
+  coverage: ^1.6.0
+  coding_adventures_pbt:
+    path: ../pbt
+  coding_adventures_fuzz:
+    path: ../fuzz
+  coding_adventures_mccarthy_lisp_vm:
+    path: ../mccarthy-lisp-vm
+  coding_adventures_dynval_runtime:
+    path: ../dynval-runtime
