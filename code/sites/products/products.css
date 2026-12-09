@@ -18,7 +18,7 @@
 .showcase-grid { display: grid; gap: 2.5rem; align-items: center; padding: 1.5rem 0 2rem; }
 .showcase-wordmark { font: 800 2rem/1.1 ui-sans-serif, system-ui, sans-serif; letter-spacing: -0.08em; margin: 0 0 2.5rem; }
 .showcase-dot { color: var(--accent); }
-.showcase-eyebrow { font: 700 0.7rem/1.5 ui-sans-serif, system-ui, sans-serif; letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); margin: 0 0 0.8rem; }
+.showcase-eyebrow { font: 700 0.75rem/1.5 ui-sans-serif, system-ui, sans-serif; letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); margin: 0 0 0.8rem; }
 .showcase h1 { font-size: clamp(2.75rem, 6vw, 4.75rem); line-height: 1.02; letter-spacing: -0.045em; max-width: none; margin: 0 0 1.2rem; }
 .showcase-summary { max-width: 40ch; font-size: 1.05rem; line-height: 1.75; color: var(--muted); }
 .showcase-actions { display: flex; flex-wrap: wrap; gap: 1rem 1.4rem; align-items: center; margin: 1.8rem 0 0; }
