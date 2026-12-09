@@ -515,6 +515,27 @@ class EndToEndTests(unittest.TestCase):
     def current_keys(self) -> list[str]:
         return [f.key for f in policy.scan_tree(self.root)]
 
+    def test_tracked_symlink_is_an_error_not_a_skip(self) -> None:
+        # A PR could commit `x_test.py -> /dev/zero` (hang) or point at a host
+        # file (leak lines into the log).  The gate refuses instead of reading.
+        link = self.root / "pkg" / "tests" / "link_test.py"
+        link.symlink_to("/etc/hostname")
+        git(self.root, "add", "-A")
+        with self.assertRaisesRegex(policy.PolicyError, "not a regular file"):
+            policy.scan_tree(self.root)
+
+    def test_oversized_source_is_an_error_not_a_skip(self) -> None:
+        git(self.root, "add", "-A")
+        original = policy.MAX_SCANNED_BYTES
+        policy.MAX_SCANNED_BYTES = 16
+        self.addCleanup(setattr, policy, "MAX_SCANNED_BYTES", original)
+        with self.assertRaisesRegex(policy.PolicyError, "scan limit"):
+            policy.scan_tree(self.root)
+
+    def test_base_ref_that_looks_like_an_option_is_refused(self) -> None:
+        with self.assertRaisesRegex(policy.PolicyError, "invalid silent-skip base ref"):
+            policy.load_base_allowlist(self.root, "--output=/tmp/x", policy.DEFAULT_ALLOWLIST)
+
     def test_check_passes_fails_and_detects_staleness(self) -> None:
         git(self.root, "add", "-A")
         keys = self.current_keys()

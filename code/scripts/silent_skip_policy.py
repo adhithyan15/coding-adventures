@@ -89,6 +89,7 @@ import hashlib
 import json
 import os
 import re
+import stat
 import subprocess
 import sys
 from collections import Counter
@@ -872,8 +873,24 @@ def tracked_files(root: Path) -> list[str]:
     return sorted(names)
 
 
+# The largest scanned source on main is under 5 MiB (generated Rust tables).
+# Anything far beyond that is refused rather than read: the scan runs on
+# pull-request content, and an unbounded read is a denial-of-service lever.
+MAX_SCANNED_BYTES = 16 * 1024 * 1024
+
+
 def scan_tree(root: Path) -> list[Finding]:
-    """Scan every tracked source file under ``root``."""
+    """Scan every tracked source file under ``root``.
+
+    A file this policy cannot read safely is an error, never a skip -- a
+    silent-skip gate that silently skipped files would be its own bug:
+
+        tracked entry is ...           result
+        a regular file <= 16 MiB       scanned
+        a regular file  > 16 MiB       PolicyError (refuse, do not read)
+        a symlink, FIFO, device ...    PolicyError (could point anywhere)
+        missing from the work tree     ignored (deleted but still indexed)
+    """
 
     findings: list[Finding] = []
     for name in tracked_files(root):
@@ -881,10 +898,18 @@ def scan_tree(root: Path) -> list[Finding]:
             continue
         path = root / name
         try:
-            text = path.read_text(encoding="utf-8", errors="replace")
+            info = path.lstat()
         except OSError:
             continue  # deleted in the working tree but still indexed
-        findings.extend(scan_text(name, text))
+        if not stat.S_ISREG(info.st_mode):
+            raise PolicyError(f"{name}: scanned source is not a regular file (symlink or special file)")
+        if info.st_size > MAX_SCANNED_BYTES:
+            raise PolicyError(f"{name}: {info.st_size} bytes exceeds the {MAX_SCANNED_BYTES}-byte scan limit")
+        with path.open("rb") as handle:
+            data = handle.read(MAX_SCANNED_BYTES + 1)
+        if len(data) > MAX_SCANNED_BYTES:
+            raise PolicyError(f"{name}: grew past the scan limit while being read")
+        findings.extend(scan_text(name, data.decode("utf-8", errors="replace")))
     return findings
 
 
@@ -963,6 +988,9 @@ def load_allowlist(path: Path) -> Allowlist:
 def load_base_allowlist(root: Path, ref: str, path: Path) -> Allowlist | None:
     """The allowlist at a trusted ref, or None if that ref predates the gate."""
 
+    # A ref that starts with "-" would be parsed by git as an option.
+    if not ref or ref.startswith("-"):
+        raise PolicyError(f"invalid silent-skip base ref {ref!r}")
     revision = subprocess.run(
         ["git", "rev-parse", "--verify", f"{ref}^{{commit}}"],
         cwd=root, check=False, capture_output=True, text=True,
@@ -1111,7 +1139,7 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     by_detector = Counter(f.detector for f in findings)
     summary = ", ".join(f"{d}={by_detector[d]}" for d in DETECTORS)
-    unfiled = sum(1 for e in allow.entries.values() if e["reference"] == "unfiled")
+    unfiled = sum(1 for e in allow.entries.values() if e.get("reference") == "unfiled")
     print(
         f"silent-skip policy ok: {len(allow.entries)} allowlisted findings "
         f"({summary}); {unfiled} have no tracking issue yet."
