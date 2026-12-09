@@ -1855,27 +1855,44 @@ fn describe(m: &Mutation) -> String {
     format!("{} {:?}", m.id(), m)
 }
 
+/// The netlist and cut of candidate `index`: a valid netlist with the interface of the claim's
+/// own (`expect`). The catalogue is made from this very netlist, so a candidate that is not
+/// such an edit is a fault of the engine, not of the claim: it is refused (`Internal`), never
+/// skipped (a skipped candidate would shorten the list the control is looked for in).
+fn candidate(
+    index: usize,
+    m: &Mutation,
+    net: &FlatNetlist,
+    expect: &CutAig,
+) -> Result<(FlatNetlist, CutAig), Failure> {
+    let edited = apply(net, m).and_then(|n| import(&n).ok().map(|c| (n, c)));
+    let Some((mutant_net, mutant)) = edited else {
+        return Err(Failure::Internal(format!(
+            "candidate {index} ({}) is not a valid edit of the netlist",
+            m.id()
+        )));
+    };
+    if (mutant.i.len() != expect.i.len()) | (mutant.s.len() != expect.s.len()) {
+        return Err(Failure::Internal(format!(
+            "candidate {index} ({}) changed the interface",
+            m.id()
+        )));
+    }
+    Ok((mutant_net, mutant))
+}
+
 /// The first candidate that makes the obligation SAT (and replay), with the survivors before it.
 fn pick_control(
     ctx: &Ctx<'_, '_>,
     candidates: &[Mutation],
 ) -> Result<(usize, Mutation, Vec<String>), Failure> {
     let mut survivors = Vec::new();
-    // A candidate is a netlist edit of the claim's own netlist with the interface it had. The
-    // catalogue makes only such edits; one that did not apply, or did not import, or changed
-    // the interface, is not a candidate (it is left out, never counted as a survivor), and a
-    // list with no usable candidate ends in "no control" below.
-    let usable = candidates
+    for (index, m) in candidates
         .iter()
         .enumerate()
         .take(ctx.limits.max_candidates)
-        .filter_map(|(index, m)| {
-            let net = apply(ctx.net, m)?;
-            let cut = import(&net).ok()?;
-            ((cut.i.len() == ctx.cut.i.len()) & (cut.s.len() == ctx.cut.s.len()))
-                .then_some((index, m, net, cut))
-        });
-    for (index, m, mutant_net, mutant) in usable {
+    {
+        let (mutant_net, mutant) = candidate(index, m, ctx.net, ctx.cut)?;
         if attempt(ctx, (&mutant_net, &mutant), RMode::Real)?.is_some() {
             return Ok((index, m.clone(), survivors));
         }
@@ -2265,3 +2282,52 @@ pub(crate) fn prove_refine(
 // Silence an unused import on the `Constraint` alias used only by the doc.
 #[allow(dead_code)]
 type _Unused<'a> = Constraint<'a>;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use hnl_builder::NetlistBuilder;
+
+    fn design(extra_input: bool) -> FlatNetlist {
+        let mut b = NetlistBuilder::new("d");
+        let clk = b.input_bit("clk");
+        let a = b.input_bit("a");
+        if extra_input {
+            let _ = b.input_bit("extra");
+        }
+        let q = b.wire("q");
+        let n = b.and(q, a);
+        b.dff_into(n, clk, q);
+        b.output_sig("o", q);
+        hnl_flat::from_netlist(&b.finish().unwrap()).unwrap()
+    }
+
+    /// A first-kill candidate that is not an edit of the netlist, or that changes its
+    /// interface, is an internal error, not a candidate that is left out.
+    #[test]
+    fn a_candidate_that_is_no_valid_edit_is_refused_as_internal() {
+        let net = design(false);
+        let cut = import(&net).unwrap();
+        let good = Mutation::Sibling {
+            cell: 0,
+            to: hnl_flat::CellKind::Or2,
+        };
+        assert!(candidate(0, &good, &net, &cut).is_ok());
+        let nowhere = Mutation::Sibling {
+            cell: 9999,
+            to: hnl_flat::CellKind::Or2,
+        };
+        let e = candidate(3, &nowhere, &net, &cut).unwrap_err();
+        assert!(
+            matches!(&e, Failure::Internal(m) if m.contains("candidate 3")),
+            "{e}"
+        );
+        // The expected interface is another design's.
+        let other = import(&design(true)).unwrap();
+        let e = candidate(0, &good, &net, &other).unwrap_err();
+        assert!(
+            matches!(&e, Failure::Internal(m) if m.contains("changed the interface")),
+            "{e}"
+        );
+    }
+}
