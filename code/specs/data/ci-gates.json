@@ -579,8 +579,9 @@
     },
     "build-windows-os-suites": {
       "scope": "step",
-      "description": "Native Windows suites: Closure compiler publication/ACL regressions, native Perl XS consumers, the D18S AppContainer applier and the Windows broker (key files, key adoption, launch, supervised end to end), independent of any toolchain flag.",
+      "description": "Native Windows suites: Closure compiler publication/ACL regressions, native Perl XS consumers, D18S AppContainer and broker suites, and Go capability-analyzer path-ordering tests, independent of toolchain flags.",
       "packages": [
+        "go/ca-capability-analyzer",
         "perl/conduit",
         "perl/irc-server-native",
         "perl/programs/conduit-hello",

@@ -1,6 +1,12 @@
 """Tests for bezier2d."""
-import pytest
-from bezier2d import QuadraticBezier, CubicBezier
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from typing import Any
+
+from bezier2d import CubicBezier, QuadraticBezier
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
 from point2d import Point
 
 EPS = 1e-9
@@ -83,3 +89,32 @@ class TestCubicBezier:
             p = self.c.evaluate(i / 20)
             assert p.x >= bb.x - 1e-6 and p.x <= bb.x + bb.width + 1e-6
             assert p.y >= bb.y - 1e-6 and p.y <= bb.y + bb.height + 1e-6
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    def _body(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _body
+
+
+def register(suite: Suite) -> None:
+    """Register all quadratic and cubic Bezier tests on ``suite``."""
+    for test_cls in (TestQuadraticBezier, TestCubicBezier):
+        for name, member in test_cls.__dict__.items():
+            if name.startswith("test_") and callable(member):
+
+                def _call(cls: type[Any] = test_cls, method_name: str = name) -> None:
+                    getattr(cls(), method_name)()
+
+                suite.add(f"bezier2d/{test_cls.__name__}.{name}", _wrap(_call))
+
+
+if __name__ == "__main__":
+    s = Suite()
+    register(s)
+    raise SystemExit(run_main(s))

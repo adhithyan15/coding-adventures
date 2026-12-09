@@ -552,6 +552,48 @@ specified native synthetic public-waiter sequence and exact mutant
 discrimination; it does not establish behavior on physical BLE hardware or
 unbounded callback ordering.
 
+### CI artifact retention and qualification
+
+The macOS workflow must retain the receipts produced by the existing
+`board_vm_bluetooth_write_controls.py` invocation in `BUILD`. It must not add
+a second controller invocation or a separate native verifier. Before the
+existing build-tool invocation, record the set of existing controller attempt
+IDs under the checkout's `.tools/receipts/board-vm-bluetooth-write-controls/`
+root in a job-owned temporary location. After the build, only newly created
+attempts are eligible for this workflow run. This boundary prevents a stale
+same-commit `run-*` directory from being mistaken for current evidence.
+
+For an eligible attempt, stage only the direct JSON receipts needed to review
+the invocation: `latest.json`, `run-state.json`, `control-baseline.json`,
+`control-mutant.json`, and the existing `commands/*.json`, source manifest,
+and candidate checkout status/hash records. Preserve the stdout, stderr, exit
+status, command and source identity already recorded by those receipts. Do not
+upload temporary source copies, Cargo targets, executables, or whole checkout
+trees. Upload staged receipts with the workflow's existing pinned artifact
+action, including hidden files only for this explicit staged receipt set.
+
+Qualification uses the actual checked-out build-job `HEAD` as the candidate
+identity; a pull request's synthetic merge commit may differ from its PR head.
+The fresh attempt directory basename must equal `run-` followed by the
+`attempt` value in `run-state.json`. The current attempt's `latest.json` must name that checkout.
+Correlate its run entry to the direct baseline and mutant receipts using the
+controller's existing control labels, command arguments, statuses, and binary
+hashes; do not require an attempt ID field in control receipts that do not
+contain one. A selected successful macOS BLE build qualifies only when one
+fresh attempt contains both the passing baseline and the exact semantic-mutant
+failure required above. Missing, stale, partial, or mismatched receipts fail
+qualification. The workflow still uploads available partial JSON receipts
+when the build or qualification fails, but partial evidence never qualifies
+the controls.
+
+Selection comes from a valid downloaded build plan's affected-package list.
+A valid plan with no BLE package leaves unrelated macOS jobs unchanged. A
+missing or malformed plan is an indeterminate selection and must be reported as
+such rather than treated as a valid no-match. A non-macOS job does not qualify
+the native gate. Artifact retention establishes reviewer access to this
+invocation's records; it does not replace the native baseline and mutant result
+or extend the source-level claims above.
+
 ## Compatibility and non-goals
 
 - A write that returns its existing timeout/error while CoreBluetooth still has

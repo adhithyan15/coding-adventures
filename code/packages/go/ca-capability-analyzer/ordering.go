@@ -135,6 +135,13 @@ func normalizedSourceIdentities(files map[string]*ast.File) map[string]sourceIde
 	return identities
 }
 
+func applySourceIdentity(position sourcePosition, identity sourceIdentity) sourcePosition {
+	position.path = identity.path
+	position.namespace = identity.namespace
+	position.aliasRank = identity.aliasRank
+	return position
+}
+
 func sourcePositionLess(left, right sourcePosition) bool {
 	if left.path != right.path {
 		return left.path < right.path
@@ -157,7 +164,16 @@ func sortDetectedCapabilities(items []DetectedCapability) {
 		if left.Capability != right.Capability {
 			return left.Capability < right.Capability
 		}
-		return left.Evidence < right.Evidence
+		if left.Evidence != right.Evidence {
+			return left.Evidence < right.Evidence
+		}
+		if comparison := compareOriginKeys(left.orderToken, right.orderToken); comparison != 0 {
+			return comparison < 0
+		}
+		if left.orderOrdinal != right.orderOrdinal {
+			return left.orderOrdinal < right.orderOrdinal
+		}
+		return false
 	})
 }
 
@@ -170,7 +186,10 @@ func sortBannedConstructs(items []BannedConstruct) {
 		if left.Construct != right.Construct {
 			return left.Construct < right.Construct
 		}
-		return left.Kind < right.Kind
+		if left.Kind != right.Kind {
+			return left.Kind < right.Kind
+		}
+		return false
 	})
 }
 
@@ -188,6 +207,15 @@ func sortAnalysisFindings(result *AnalysisResult) {
 		if left.sortPrimary != right.sortPrimary {
 			return left.sortPrimary < right.sortPrimary
 		}
-		return left.sortSecondary < right.sortSecondary
+		if left.sortSecondary != right.sortSecondary {
+			return left.sortSecondary < right.sortSecondary
+		}
+		if comparison := compareOriginKeys(left.tokenOrder, right.tokenOrder); comparison != 0 {
+			return comparison < 0
+		}
+		if left.ordinalOrder != right.ordinalOrder {
+			return left.ordinalOrder < right.ordinalOrder
+		}
+		return false
 	})
 }
