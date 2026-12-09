@@ -33,6 +33,10 @@ All notable changes to the products site are recorded here.
 
 ### Added
 
+- Pages for the shared virtual machines and IRs, each with a limitations list from checking the repository: `lang-vm` (the interpreter IR, register VM, JIT and AOT core), `semantic-ir`, `paint-vm`, `neural` (the neural graph VM) and `wasm-runtime` (Languages & Compilers, Interfaces & Apps, Machines). Every command was run on the branch. The pages are registered as build-tool source inputs, and the spec files they cite were added to the products repository-input list in the Go build tool.
+
+- Pages for the first four languages of the language track: `brainfuck`, `dartmouth-basic`, `mccarthy-lisp` and `algol-60` (Languages & Compilers). Every command on them was run on the branch; their limitations record the gaps found while checking, including that the shared-IIR BASIC frontend cannot reach the GE-225 backend, that the IBM 704 backend handles constants only, that the Brainfuck "JIT" is a register-bytecode tier, and that the coverage spec's ALGOL row count (292) is stale against the matrix source (557). The four pages and their identity sidecars are registered as build-tool source inputs.
+
 - Initial Forme site (PF00 PF-010): `.product` model and strict validator, claims
   lint, catalog grouped by the seven product lines, one page per product, and
   seed pages for `build-tool`, `kiln` and `lattice`.

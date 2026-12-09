@@ -1,3 +1,7 @@
+---
+category: Testing & coverage
+---
+
 # Go multiset oracles must support noncomparable records
 
 A Go struct is usable as a map key only when every field is comparable. Adding a slice for provenance or ordering metadata can make an analyzer result type non-comparable, even if a test only intends to compare the records as a multiset.

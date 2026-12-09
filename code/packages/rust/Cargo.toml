@@ -194,6 +194,7 @@ members = [
     "dot-parser",
     "mermaid-lexer",
     "mermaid-parser",
+    "mermaid-diagram-ir-json",
     "display",
     "excel-lexer",
     "excel-parser",
