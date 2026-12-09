@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add containment property kinds `overflow-x`, `overflow-wrap` and `margin-inline` (PF02 responsive acceptance) so themes can scroll wide blocks inside themselves, wrap long tokens and centre a block-level column without shrink-to-fit sizing. Kernel kind count is now 32.
+
 - Migrate test suite from `vitest` / `@vitest/coverage-v8` to `@coding-adventures/test-bootstrap` and native `node --test --experimental-transform-types --experimental-test-coverage` with `tests/resolve-ts.mjs`, and add `BUILD_windows` / `# build-tool: deps=typescript/test-bootstrap`.
 
 ## 1.0.0 — 2026-10-05

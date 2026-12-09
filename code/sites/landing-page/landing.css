@@ -103,13 +103,16 @@
       margin: 0 auto;
     }
 
+    /* PF02 text floor: every mono label/caption is at least 0.75rem (12px at the
+       16px root). Smaller labels were legible on a desktop but fell below the
+       12px acceptance minimum on phones, where they are read at arm's length. */
     .eyebrow {
       display: inline-flex;
       align-items: center;
       gap: 9px;
       margin: 0 0 14px;
       font-family: var(--mono);
-      font-size: 0.74rem;
+      font-size: 0.75rem;
       font-weight: 700;
       letter-spacing: 0.12em;
       line-height: 1.3;
@@ -167,7 +170,7 @@
       margin-top: 5px;
       color: var(--ink-soft);
       font-family: var(--mono);
-      font-size: 0.67rem;
+      font-size: 0.75rem;
       letter-spacing: 0.08em;
       text-transform: uppercase;
     }
@@ -305,7 +308,7 @@
       padding: 4px 0 16px;
       border-bottom: 1px solid var(--line);
       font-family: var(--mono);
-      font-size: 0.74rem;
+      font-size: 0.75rem;
       font-weight: 700;
       text-transform: uppercase;
     }
@@ -335,14 +338,14 @@
     .stack-list li::before {
       color: var(--ink-soft);
       font-family: var(--mono);
-      font-size: 0.72rem;
+      font-size: 0.75rem;
       content: "0" counter(layer);
     }
 
     .stack-list small {
       color: var(--ink-soft);
       font-family: var(--mono);
-      font-size: 0.65rem;
+      font-size: 0.75rem;
       font-weight: 600;
       text-transform: uppercase;
     }
@@ -382,7 +385,7 @@
       margin-top: 10px;
       color: var(--ink-soft);
       font-family: var(--mono);
-      font-size: 0.69rem;
+      font-size: 0.75rem;
       line-height: 1.4;
       text-transform: uppercase;
     }
@@ -394,7 +397,7 @@
       margin: 14px 2px 0;
       color: var(--ink-soft);
       font-family: var(--mono);
-      font-size: 0.68rem;
+      font-size: 0.75rem;
       text-transform: uppercase;
     }
 
@@ -424,7 +427,7 @@
     .door-number {
       color: var(--ink-soft);
       font-family: var(--mono);
-      font-size: 0.7rem;
+      font-size: 0.75rem;
       font-weight: 700;
       letter-spacing: 0.1em;
     }
@@ -445,7 +448,7 @@
       padding: 0;
       list-style: none;
       font-family: var(--mono);
-      font-size: 0.7rem;
+      font-size: 0.75rem;
       text-transform: uppercase;
     }
 
@@ -531,7 +534,7 @@
       border-radius: 999px;
       background: var(--paper-deep);
       font-family: var(--mono);
-      font-size: 0.64rem;
+      font-size: 0.75rem;
       font-weight: 700;
     }
 
@@ -651,7 +654,7 @@
       border-radius: 999px;
       color: var(--night-text);
       font-family: var(--mono);
-      font-size: 0.68rem;
+      font-size: 0.75rem;
       text-decoration: none;
       text-transform: uppercase;
     }
@@ -693,7 +696,7 @@
       gap: 18px;
       color: var(--ink-soft);
       font-family: var(--mono);
-      font-size: 0.66rem;
+      font-size: 0.75rem;
       font-weight: 700;
       letter-spacing: 0.08em;
       text-transform: uppercase;
@@ -735,7 +738,7 @@
       border-radius: 999px;
       background: var(--paper-deep);
       font-family: var(--mono);
-      font-size: 0.62rem;
+      font-size: 0.75rem;
       font-weight: 700;
       text-transform: uppercase;
     }
@@ -786,13 +789,13 @@
 
     .pipeline li::before {
       font-family: var(--mono);
-      font-size: 0.72rem;
+      font-size: 0.75rem;
       font-weight: 800;
       content: "0" counter(stage);
     }
 
     .pipeline strong { font-size: 1.08rem; }
-    .pipeline span { font-family: var(--mono); font-size: 0.66rem; text-transform: uppercase; }
+    .pipeline span { font-family: var(--mono); font-size: 0.75rem; text-transform: uppercase; }
 
     .forme-status {
       display: grid;
@@ -805,7 +808,7 @@
 
     .status-cell { min-height: 104px; padding: 17px; background: var(--signal); }
     .status-cell strong { display: block; font-family: var(--serif); font-size: 1.7rem; line-height: 1; }
-    .status-cell span { display: block; margin-top: 9px; font-family: var(--mono); font-size: 0.62rem; text-transform: uppercase; }
+    .status-cell span { display: block; margin-top: 9px; font-family: var(--mono); font-size: 0.75rem; text-transform: uppercase; }
 
     .workshop { background: var(--paper-light); }
 
@@ -818,7 +821,7 @@
     }
 
     .workshop-item { min-height: 178px; padding: 22px; background: var(--paper-light); }
-    .workshop-item span { font-family: var(--mono); font-size: 0.65rem; font-weight: 700; text-transform: uppercase; }
+    .workshop-item span { font-family: var(--mono); font-size: 0.75rem; font-weight: 700; text-transform: uppercase; }
     .workshop-item h3 { margin: 34px 0 8px; font-family: var(--serif); font-size: 1.65rem; font-weight: 500; letter-spacing: -0.04em; }
     .workshop-item p { margin: 0; color: var(--ink-soft); font-size: 0.86rem; }
     .workshop-item a { text-decoration-thickness: 1px; text-underline-offset: 3px; }
@@ -841,7 +844,7 @@
       line-height: 1;
     }
 
-    .footer-meta { color: #a9bbb3; font-family: var(--mono); font-size: 0.66rem; text-align: right; text-transform: uppercase; }
+    .footer-meta { color: #a9bbb3; font-family: var(--mono); font-size: 0.75rem; text-align: right; text-transform: uppercase; }
 
     @media (max-width: 980px) {
       .hero-grid, .forme-layout { grid-template-columns: 1fr; }

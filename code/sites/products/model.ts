@@ -93,6 +93,22 @@ export interface TimelineEntry {
   readonly note: string;
 }
 
+/**
+ * One reproducible screenshot (PF01 §7).  `src` is a repository path under
+ * {@link SCREENSHOT_ROOT}; `commit` and `command` are the recipe that
+ * regenerates the picture, so a screenshot is evidence, not decoration.
+ */
+export interface Screenshot {
+  readonly src: string;
+  readonly alt: string;
+  readonly caption: string;
+  /** Intrinsic pixel size, so the page reserves space before the image loads. */
+  readonly width: number;
+  readonly height: number;
+  readonly commit: string;
+  readonly command: string;
+}
+
 export interface ProductModel {
   readonly slug: string;
   readonly name: string;
@@ -113,7 +129,16 @@ export interface ProductModel {
   readonly posts: readonly string[];
   /** Optional documentation pages (PF-021); rendered at /products/<slug>/docs/. */
   readonly docs: readonly DocEntry[];
+  /** Optional reproducible screenshots (PF01 §7); copied with content hashes by Forme's asset stages. */
+  readonly screenshots: readonly Screenshot[];
 }
+
+/** Where screenshots live: the Forme storage root (`data`) plus `screenshots/<slug>/`. */
+export const DATA_ROOT = "code/sites/products/data";
+export const SCREENSHOT_ROOT = `${DATA_ROOT}/screenshots`;
+/** Raster and vector formats a page may embed; nothing that can carry script is allowed through `<img>`-less paths. */
+export const SCREENSHOT_EXTENSIONS = [".png", ".svg", ".jpg", ".jpeg"] as const;
+const COMMIT = /^[0-9a-f]{7,40}$/;
 
 const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const POST_ID = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
@@ -127,7 +152,7 @@ export function parseProductModel(raw: unknown, where = "product"): ProductModel
   exactKeys(o, [
     "slug", "name", "line", "status", "evidence", "pitch", "why", "how", "demo",
     "commands", "limitations", "timeline", "paths", "builtFrom", "usedBy", "posts",
-  ], where, ["docs"]);
+  ], where, ["docs", "screenshots"]);
   const slug = slugField(o.slug, `${where}.slug`);
   const line = oneOf(o.line, LINES.map(item => item.name), `${where}.line`);
   const status = oneOf(o.status, STATUSES, `${where}.status`);
@@ -208,7 +233,54 @@ export function parseProductModel(raw: unknown, where = "product"): ProductModel
     usedBy: arr(o.usedBy, `${where}.usedBy`).map((p, i) => slugField(p, `${where}.usedBy[${i}]`)),
     posts,
     docs: o.docs === undefined ? [] : parseDocs(o.docs, `${where}.docs`),
+    screenshots: o.screenshots === undefined ? [] : parseScreenshots(o.screenshots, slug, `${where}.screenshots`),
   };
+}
+
+/**
+ * Validate the optional `screenshots` list (PF01 §7).  Every failure names the
+ * entry and the rule, because a bad path here would otherwise reach Forme's
+ * asset stages (or worse, the page) before anyone noticed.
+ */
+function parseScreenshots(value: unknown, slug: string, at: string): readonly Screenshot[] {
+  const items = arr(value, at);
+  if (items.length === 0) throw new Error(`${at} must not be empty; omit the field instead`);
+  const seen = new Set<string>();
+  return items.map((item, i) => {
+    const here = `${at}[${i}]`;
+    const s = obj(item, here);
+    exactKeys(s, ["src", "alt", "caption", "width", "height", "commit", "command"], here);
+    // repoPath already refuses absolute roots, backslashes and `..` segments.
+    const src = repoPath(s.src, `${here}.src`);
+    const directory = `${SCREENSHOT_ROOT}/${slug}/`;
+    if (!src.startsWith(directory) || src.length === directory.length || src.slice(directory.length).includes("/")) {
+      throw new Error(`${here}.src must be a file directly inside ${directory}`);
+    }
+    const lower = src.toLowerCase();
+    if (!SCREENSHOT_EXTENSIONS.some(ext => lower.endsWith(ext))) {
+      throw new Error(`${here}.src must end in ${SCREENSHOT_EXTENSIONS.join(", ")}`);
+    }
+    if (seen.has(src)) throw new Error(`${here}.src ${JSON.stringify(src)} is listed twice`);
+    seen.add(src);
+    const commit = str(s.commit, `${here}.commit`);
+    if (!COMMIT.test(commit)) throw new Error(`${here}.commit must be 7 to 40 lowercase hex digits`);
+    return {
+      src,
+      alt: str(s.alt, `${here}.alt`),
+      caption: noStatToken(str(s.caption, `${here}.caption`), `${here}.caption`),
+      width: pixels(s.width, `${here}.width`),
+      height: pixels(s.height, `${here}.height`),
+      commit,
+      command: str(s.command, `${here}.command`),
+    };
+  });
+}
+
+function pixels(value: unknown, at: string): number {
+  if (typeof value !== "number" || !Number.isInteger(value) || value <= 0 || value > 20000) {
+    throw new Error(`${at} must be a positive integer pixel count`);
+  }
+  return value;
 }
 
 /** A lowercase dashed slug (PF01 §2). */

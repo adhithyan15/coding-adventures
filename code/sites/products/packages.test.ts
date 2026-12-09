@@ -239,7 +239,7 @@ describe("package pages", () => {
   it("shows the registry command, link and provenance only for a recorded publication", () => {
     const out = page(BETA);
     expect(out).not.toContain("Not published yet");
-    expect(out).toContain("<pre tabindex=\"0\"><code>cargo add beta@0.2.0</code></pre>");
+    expect(out).toContain("<pre tabindex=\"0\" role=\"region\" aria-label=\"rust install command, scrolls horizontally\"><code>cargo add beta@0.2.0</code></pre>");
     expect(out).toContain('href="https://crates.io/crates/beta"');
     expect(out).toContain('href="https://example.com/attest">provenance</a>');
   });

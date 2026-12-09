@@ -393,7 +393,7 @@
         "effect-certificate::proved"
       ],
       "name": "Use After Free",
-      "reason": "safe Rust: static analyzer proved no unsafe blocks and no FFI reachability; ownership and bounds checks prevent memory corruption",
+      "reason": "safe Rust: static analyzer proved no unsafe blocks and no FFI in the package's own sources (the analysis closure is the package; dependencies are not analysed); ownership and bounds checks prevent memory corruption",
       "status": "excluded"
     },
     {
@@ -403,7 +403,7 @@
         "effect-certificate::proved"
       ],
       "name": "Out-of-bounds Write",
-      "reason": "safe Rust: static analyzer proved no unsafe blocks and no FFI reachability; ownership and bounds checks prevent memory corruption",
+      "reason": "safe Rust: static analyzer proved no unsafe blocks and no FFI in the package's own sources (the analysis closure is the package; dependencies are not analysed); ownership and bounds checks prevent memory corruption",
       "status": "excluded"
     },
     {
@@ -413,7 +413,7 @@
         "effect-certificate::proved"
       ],
       "name": "Out-of-bounds Read",
-      "reason": "safe Rust: static analyzer proved no unsafe blocks and no FFI reachability; ownership and bounds checks prevent memory corruption",
+      "reason": "safe Rust: static analyzer proved no unsafe blocks and no FFI in the package's own sources (the analysis closure is the package; dependencies are not analysed); ownership and bounds checks prevent memory corruption",
       "status": "excluded"
     },
     {
@@ -423,7 +423,7 @@
         "effect-certificate::proved"
       ],
       "name": "Double Free",
-      "reason": "safe Rust: static analyzer proved no unsafe blocks and no FFI reachability; ownership and bounds checks prevent memory corruption",
+      "reason": "safe Rust: static analyzer proved no unsafe blocks and no FFI in the package's own sources (the analysis closure is the package; dependencies are not analysed); ownership and bounds checks prevent memory corruption",
       "status": "excluded"
     },
     {
@@ -433,7 +433,7 @@
         "effect-certificate::proved"
       ],
       "name": "NULL Pointer Dereference",
-      "reason": "safe Rust: static analyzer proved no unsafe blocks and no FFI reachability; ownership and bounds checks prevent memory corruption",
+      "reason": "safe Rust: static analyzer proved no unsafe blocks and no FFI in the package's own sources (the analysis closure is the package; dependencies are not analysed); ownership and bounds checks prevent memory corruption",
       "status": "excluded"
     },
     {
@@ -443,7 +443,7 @@
         "effect-certificate::proved"
       ],
       "name": "Integer Overflow to Buffer Boundary",
-      "reason": "safe Rust: static analyzer proved no unsafe blocks and no FFI reachability; ownership and bounds checks prevent memory corruption",
+      "reason": "safe Rust: static analyzer proved no unsafe blocks and no FFI in the package's own sources (the analysis closure is the package; dependencies are not analysed); ownership and bounds checks prevent memory corruption",
       "status": "excluded"
     },
     {
