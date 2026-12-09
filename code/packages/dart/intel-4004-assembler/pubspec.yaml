@@ -1,0 +1,16 @@
+name: coding_adventures_intel_4004_assembler
+version: 0.1.0
+description: 'Intel 4004 two-pass assembler: mnemonics, labels, ORG, page-checked JCN.'
+repository: https://github.com/adhithyan15/coding-adventures/tree/main/code/packages/dart/intel-4004-assembler
+publish_to: none
+
+environment:
+  sdk: ^3.0.0
+
+dev_dependencies:
+  test: ^1.24.0
+  coverage: ^1.6.0
+  coding_adventures_pbt:
+    path: ../pbt
+  coding_adventures_fuzz:
+    path: ../fuzz
