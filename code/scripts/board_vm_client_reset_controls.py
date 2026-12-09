@@ -112,8 +112,20 @@ WINDOWS_MSVC_DISCOVERY_DEFAULTS = {
 WINDOWS_MSVC_DISCOVERY_KEYS = (*WINDOWS_MSVC_DISCOVERY_DEFAULTS, "SystemDrive")
 
 
+def is_unredirected_directory(value: str) -> bool:
+    """True when ``value`` is a directory reached without a junction or symlink.
+
+    ``isdir`` alone follows reparse points, and ``C:\\ProgramData`` is
+    world-creatable by default, so we also require the fully resolved path to
+    be the same path (ignoring case, as Windows does).
+    """
+    return os.path.isdir(value) and os.path.realpath(value).casefold() == value.casefold()
+
+
 def windows_msvc_discovery_settings(
-    environ: Mapping[str, str], is_directory: Callable[[str], bool] = os.path.isdir
+    environ: Mapping[str, str],
+    system_root: str,
+    is_directory: Callable[[str], bool] = is_unredirected_directory,
 ) -> dict[str, str]:
     """Return the minimal Windows variables rustc needs to locate the MSVC SDK.
 
@@ -131,11 +143,19 @@ def windows_msvc_discovery_settings(
     are stored upper-cased and only its own lookups are case-insensitive, so a
     plain dict copy would miss "ProgramFiles" and forward nothing.
 
-    SystemDrive must be a bare drive such as ``C:``; without it nothing can be
-    pinned, so nothing is forwarded. Every location variable that is present
-    must equal its stock path on that drive and be a directory, otherwise the
-    run is refused rather than the value silently dropped. Only names, never
-    values, reach the receipts.
+    SystemDrive must be a bare drive such as ``C:`` and must be the drive of
+    the already-validated SystemRoot: SystemDrive comes from the same
+    environment as the variables it pins, so trusting it alone would let
+    ``SystemDrive=D:`` plus ``ProgramFiles(x86)=D:\\Program Files (x86)`` move
+    discovery to another drive. Without it nothing can be pinned, so nothing
+    is forwarded. Every location variable that is present
+    must equal its stock path on that drive and be a directory reached without
+    a junction or symlink, otherwise the run is refused rather than the value
+    silently dropped. Only names, never values, reach the receipts.
+
+    Residual risk, accepted: subdirectories of ProgramData (the Visual Studio
+    setup configuration under Microsoft\\VisualStudio) can be written by
+    ordinary users on a shared machine. CI runners are single-tenant.
     """
     if environ.get("LIB"):
         return {}
@@ -144,6 +164,8 @@ def windows_msvc_discovery_settings(
         return {}
     if not re.fullmatch(r"[A-Za-z]:", drive):
         raise RuntimeError("Windows SystemDrive is not a drive specifier")
+    if system_root[:2].casefold() != drive.casefold() or system_root[2:3] not in ("\\", "/"):
+        raise RuntimeError("Windows SystemDrive is not the drive of SystemRoot")
     settings = {"SystemDrive": drive}
     for key, leaf in WINDOWS_MSVC_DISCOVERY_DEFAULTS.items():
         value = environ.get(key)
@@ -436,7 +458,7 @@ def tool_paths_metadata() -> dict[str, dict[str, str]]:
                 if not all(part and Path(part).is_absolute() and Path(part).is_dir() for part in parts):
                     raise RuntimeError(f"Windows {key} contains a non-directory path")
                 platform_settings[key] = value
-        platform_settings.update(windows_msvc_discovery_settings(os.environ))
+        platform_settings.update(windows_msvc_discovery_settings(os.environ, str(Path(system_root).resolve())))
         platform_settings["SystemRoot"] = str(Path(system_root).resolve())
     else:
         components.extend(path for path in ("/usr/bin", "/bin", "/usr/sbin", "/sbin") if Path(path).is_dir())
