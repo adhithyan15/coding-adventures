@@ -66,28 +66,45 @@ impl Machine for Swapped {
     fn fields(&self) -> Vec<FieldDef> {
         self.0.fields()
     }
-    fn step<D: BvDomain>(&self, d: &mut D, a: &[D::V], e: &[D::V]) -> Vec<D::V> {
+    fn step<D: BvDomain>(&self, d: &mut D, a: &[D::V], e: &[D::V]) -> Result<Vec<D::V>, String> {
         if self.1 == Swap::StepIsGarbage {
             let _ = (d, e);
-            a.to_vec()
+            Ok(a.to_vec())
         } else {
             self.0.step(d, a, e)
         }
     }
-    fn init<D: BvDomain>(&self, d: &mut D, a: &[D::V]) -> D::V {
+    fn init<D: BvDomain>(&self, d: &mut D, a: &[D::V]) -> Result<D::V, String> {
         if self.1 == Swap::InitIsTrue {
-            d.constant(1, 1)
+            Ok(d.constant(1, 1))
         } else {
             self.0.init(d, a)
         }
     }
-    fn ext<D: BvDomain>(&self, d: &mut D, k: usize, ins: &[SpecIo<D::V>]) -> Vec<D::V> {
+    fn ext<D: BvDomain>(
+        &self,
+        d: &mut D,
+        k: usize,
+        ins: &[SpecIo<D::V>],
+    ) -> Result<Vec<D::V>, String> {
         self.0.ext(d, k, ins)
     }
-    fn done<D: BvDomain>(&self, d: &mut D, k: usize, a: &[D::V], ins: &[SpecIo<D::V>]) -> D::V {
+    fn done<D: BvDomain>(
+        &self,
+        d: &mut D,
+        k: usize,
+        a: &[D::V],
+        ins: &[SpecIo<D::V>],
+    ) -> Result<D::V, String> {
         self.0.done(d, k, a, ins)
     }
-    fn obs<D: BvDomain>(&self, d: &mut D, k: usize, a: &[D::V], ins: &[SpecIo<D::V>]) -> Vec<D::V> {
+    fn obs<D: BvDomain>(
+        &self,
+        d: &mut D,
+        k: usize,
+        a: &[D::V],
+        ins: &[SpecIo<D::V>],
+    ) -> Result<Vec<D::V>, String> {
         self.0.obs(d, k, a, ins)
     }
 }
@@ -231,16 +248,27 @@ impl Machine for AccOnly {
     fn fields(&self) -> Vec<FieldDef> {
         self.0.fields()
     }
-    fn step<D: BvDomain>(&self, d: &mut D, a: &[D::V], e: &[D::V]) -> Vec<D::V> {
+    fn step<D: BvDomain>(&self, d: &mut D, a: &[D::V], e: &[D::V]) -> Result<Vec<D::V>, String> {
         self.0.step(d, a, e)
     }
-    fn init<D: BvDomain>(&self, d: &mut D, a: &[D::V]) -> D::V {
+    fn init<D: BvDomain>(&self, d: &mut D, a: &[D::V]) -> Result<D::V, String> {
         self.0.init(d, a)
     }
-    fn ext<D: BvDomain>(&self, d: &mut D, k: usize, ins: &[SpecIo<D::V>]) -> Vec<D::V> {
+    fn ext<D: BvDomain>(
+        &self,
+        d: &mut D,
+        k: usize,
+        ins: &[SpecIo<D::V>],
+    ) -> Result<Vec<D::V>, String> {
         self.0.ext(d, k, ins)
     }
-    fn done<D: BvDomain>(&self, d: &mut D, k: usize, a: &[D::V], ins: &[SpecIo<D::V>]) -> D::V {
+    fn done<D: BvDomain>(
+        &self,
+        d: &mut D,
+        k: usize,
+        a: &[D::V],
+        ins: &[SpecIo<D::V>],
+    ) -> Result<D::V, String> {
         self.0.done(d, k, a, ins)
     }
     fn obs<D: BvDomain>(
@@ -249,8 +277,8 @@ impl Machine for AccOnly {
         _k: usize,
         a: &[D::V],
         _ins: &[SpecIo<D::V>],
-    ) -> Vec<D::V> {
-        vec![a[1].clone()]
+    ) -> Result<Vec<D::V>, String> {
+        Ok(vec![a[1].clone()])
     }
 }
 
@@ -654,37 +682,54 @@ impl Machine for ShortConcrete {
     fn fields(&self) -> Vec<FieldDef> {
         self.0.fields()
     }
-    fn step<D: BvDomain>(&self, d: &mut D, a: &[D::V], e: &[D::V]) -> Vec<D::V> {
-        let mut v = self.0.step(d, a, e);
+    fn step<D: BvDomain>(&self, d: &mut D, a: &[D::V], e: &[D::V]) -> Result<Vec<D::V>, String> {
+        let mut v = self.0.step(d, a, e)?;
         if self.1 == 2 && concrete::<D>() {
             v.pop();
         }
-        v
+        Ok(v)
     }
-    fn init<D: BvDomain>(&self, d: &mut D, a: &[D::V]) -> D::V {
+    fn init<D: BvDomain>(&self, d: &mut D, a: &[D::V]) -> Result<D::V, String> {
         self.0.init(d, a)
     }
-    fn ext<D: BvDomain>(&self, d: &mut D, k: usize, ins: &[SpecIo<D::V>]) -> Vec<D::V> {
-        let mut v = self.0.ext(d, k, ins);
+    fn ext<D: BvDomain>(
+        &self,
+        d: &mut D,
+        k: usize,
+        ins: &[SpecIo<D::V>],
+    ) -> Result<Vec<D::V>, String> {
+        let mut v = self.0.ext(d, k, ins)?;
         if self.1 == 1 && k == 1 && concrete::<D>() {
             v.pop();
         }
-        v
+        Ok(v)
     }
-    fn done<D: BvDomain>(&self, d: &mut D, k: usize, a: &[D::V], ins: &[SpecIo<D::V>]) -> D::V {
-        let v = self.0.done(d, k, a, ins);
+    fn done<D: BvDomain>(
+        &self,
+        d: &mut D,
+        k: usize,
+        a: &[D::V],
+        ins: &[SpecIo<D::V>],
+    ) -> Result<D::V, String> {
+        let v = self.0.done(d, k, a, ins)?;
         if self.1 == 3 && concrete::<D>() {
             // Two bits wide in the concrete domain only.
-            return d.concat(&v, &v);
+            return Ok(d.concat(&v, &v));
         }
-        v
+        Ok(v)
     }
-    fn obs<D: BvDomain>(&self, d: &mut D, k: usize, a: &[D::V], ins: &[SpecIo<D::V>]) -> Vec<D::V> {
-        let mut v = self.0.obs(d, k, a, ins);
+    fn obs<D: BvDomain>(
+        &self,
+        d: &mut D,
+        k: usize,
+        a: &[D::V],
+        ins: &[SpecIo<D::V>],
+    ) -> Result<Vec<D::V>, String> {
+        let mut v = self.0.obs(d, k, a, ins)?;
         if self.1 == 0 && concrete::<D>() {
             v.pop();
         }
-        v
+        Ok(v)
     }
 }
 
@@ -770,6 +815,23 @@ fn the_first_kill_candidates_are_in_the_cone_of_bad() {
     let mut named = cells_named(&rep.uncommitted.survivors);
     named.extend(cells_named(std::slice::from_ref(&rep.uncommitted.control)));
     assert!(!named.is_empty());
+    // The engine's list is the catalogue of that cone, in its order: the survivors and the
+    // control are its first entries, whatever the cells they edit.
+    let (cells, flops) = hw_proof::mutate::cone_of_flops_and(&net, &all_flops, &observed);
+    let want = hw_proof::mutate::catalogue_in(&net, &cells, &flops, 256);
+    let tried: Vec<String> = rep
+        .uncommitted
+        .survivors
+        .iter()
+        .map(|s| s.split_once(": ").unwrap().1.to_string())
+        .chain([rep.uncommitted.control.clone()])
+        .collect();
+    let first: Vec<String> = want
+        .iter()
+        .take(tried.len())
+        .map(|m| format!("{} {:?}", m.id(), m))
+        .collect();
+    assert_eq!(tried, first);
     assert!(
         named.iter().all(|c| !dbg_only.contains(c)),
         "a candidate edits a cell only an ignored output reads: {named:?} vs {dbg_only:?}"
@@ -855,14 +917,24 @@ fn a_port_named_with_a_forbidden_word_is_refused_before_it_is_listed() {
         fn fields(&self) -> Vec<FieldDef> {
             vec![FieldDef::new("pc", 1)]
         }
-        fn step<D: BvDomain>(&self, _d: &mut D, a: &[D::V], _e: &[D::V]) -> Vec<D::V> {
-            a.to_vec()
+        fn step<D: BvDomain>(
+            &self,
+            _d: &mut D,
+            a: &[D::V],
+            _e: &[D::V],
+        ) -> Result<Vec<D::V>, String> {
+            Ok(a.to_vec())
         }
-        fn init<D: BvDomain>(&self, d: &mut D, _a: &[D::V]) -> D::V {
-            d.constant(1, 1)
+        fn init<D: BvDomain>(&self, d: &mut D, _a: &[D::V]) -> Result<D::V, String> {
+            Ok(d.constant(1, 1))
         }
-        fn ext<D: BvDomain>(&self, d: &mut D, _k: usize, _i: &[SpecIo<D::V>]) -> Vec<D::V> {
-            vec![d.constant(1, 0)]
+        fn ext<D: BvDomain>(
+            &self,
+            d: &mut D,
+            _k: usize,
+            _i: &[SpecIo<D::V>],
+        ) -> Result<Vec<D::V>, String> {
+            Ok(vec![d.constant(1, 0)])
         }
         fn done<D: BvDomain>(
             &self,
@@ -870,8 +942,8 @@ fn a_port_named_with_a_forbidden_word_is_refused_before_it_is_listed() {
             _k: usize,
             _a: &[D::V],
             _i: &[SpecIo<D::V>],
-        ) -> D::V {
-            d.constant(1, 1)
+        ) -> Result<D::V, String> {
+            Ok(d.constant(1, 1))
         }
         fn obs<D: BvDomain>(
             &self,
@@ -879,8 +951,8 @@ fn a_port_named_with_a_forbidden_word_is_refused_before_it_is_listed() {
             _k: usize,
             _a: &[D::V],
             _i: &[SpecIo<D::V>],
-        ) -> Vec<D::V> {
-            Vec::new()
+        ) -> Result<Vec<D::V>, String> {
+            Ok(Vec::new())
         }
     }
     let m = One;
@@ -1139,4 +1211,93 @@ fn the_env_id_is_checked_in_the_plan_and_the_spec_digest_covers_every_name() {
     assert_ne!(base, spec_of(&other_class));
     let again = spec_of(&p.refinement());
     assert_eq!(base, again, "deterministic");
+}
+
+// ------------------------------------------------------------------- nit: Result --
+
+/// A machine whose function fails (an ISA model that returns `Result`): `which` says which,
+/// and whether only in the concrete domain.
+struct Failing(ToyIsa, u8);
+
+impl Machine for Failing {
+    fn fields(&self) -> Vec<FieldDef> {
+        self.0.fields()
+    }
+    fn step<D: BvDomain>(&self, d: &mut D, a: &[D::V], e: &[D::V]) -> Result<Vec<D::V>, String> {
+        if self.1 == 0 {
+            return Err(EVIL.to_string());
+        }
+        self.0.step(d, a, e)
+    }
+    fn init<D: BvDomain>(&self, d: &mut D, a: &[D::V]) -> Result<D::V, String> {
+        if self.1 == 1 {
+            return Err("init failed".to_string());
+        }
+        self.0.init(d, a)
+    }
+    fn ext<D: BvDomain>(
+        &self,
+        d: &mut D,
+        k: usize,
+        ins: &[SpecIo<D::V>],
+    ) -> Result<Vec<D::V>, String> {
+        if self.1 == 2 && concrete::<D>() {
+            return Err("ext failed in the concrete domain".to_string());
+        }
+        self.0.ext(d, k, ins)
+    }
+    fn done<D: BvDomain>(
+        &self,
+        d: &mut D,
+        k: usize,
+        a: &[D::V],
+        ins: &[SpecIo<D::V>],
+    ) -> Result<D::V, String> {
+        if self.1 == 3 && k == 2 {
+            return Err("done failed".to_string());
+        }
+        self.0.done(d, k, a, ins)
+    }
+    fn obs<D: BvDomain>(
+        &self,
+        d: &mut D,
+        k: usize,
+        a: &[D::V],
+        ins: &[SpecIo<D::V>],
+    ) -> Result<Vec<D::V>, String> {
+        if self.1 == 4 && concrete::<D>() {
+            return Err("obs failed in the concrete domain".to_string());
+        }
+        self.0.obs(d, k, a, ins)
+    }
+}
+
+#[test]
+fn a_machine_function_that_fails_is_an_internal_error_with_a_tame_message() {
+    let net = toy_cpu(ToyNet::Good);
+    let p = ToyParts::good();
+    for which in 0..5u8 {
+        let m = Failing(ToyIsa::good(), which);
+        let r = refinement_of(&m, &p, TOY_SRC);
+        for claim in [
+            Claim::refine(REFINE, &r, INV, RESET2),
+            Claim::reset_second_form_of(RESET2, &r),
+        ] {
+            match hw_proof::prove(&claim, &net, &Limits::default()) {
+                Err(hw_proof::Failure::Internal(m)) => {
+                    assert!(
+                        m.contains("the specification machine failed"),
+                        "{which}: {m}"
+                    );
+                    assert_tame(&m);
+                }
+                // `ext` at clock 2 or `done_2` or `obs` are not in the second form's way.
+                Ok(_) => assert!(
+                    matches!(which, 3 | 4) || (which == 2),
+                    "which={which}: the second form needs no such function"
+                ),
+                other => panic!("which={which}: {other:?}"),
+            }
+        }
+    }
 }

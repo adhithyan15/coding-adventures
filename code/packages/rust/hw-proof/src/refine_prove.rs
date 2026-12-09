@@ -102,6 +102,12 @@ fn hw(code: Code, m: impl Into<String>) -> Failure {
     Failure::finding(code, m)
 }
 
+/// A machine function that answered `Err`: an internal error, never a finding about the
+/// netlist (the machine is the claimant's code; its own failure says nothing about the design).
+fn machine_failed(why: String) -> Failure {
+    Failure::Internal(format!("the specification machine failed: {}", echo(&why)))
+}
+
 // ------------------------------------------------------------------- the plan --
 
 /// One observed output port of the netlist.
@@ -1012,17 +1018,23 @@ impl Rb {
         let step_probe: Vec<BitVec>;
         if refine {
             for k in 1..=clocks {
-                ext_k.push(machine.ext_s(&mut sym, k, &ins_io));
+                ext_k.push(
+                    machine
+                        .ext_s(&mut sym, k, &ins_io)
+                        .map_err(machine_failed)?,
+                );
             }
             // The machine's functions run first and the domain is asked afterwards: a fault
             // (the size budget, a misused operation) leaves values of no particular shape, and
             // the fault, not the shape, is what the finding must say.
             let done_raw: Vec<BitVec> = (1..=clocks)
                 .map(|k| machine.done_s(&mut sym, k, &abs0, &ins_io))
-                .collect();
+                .collect::<Result<_, _>>()
+                .map_err(machine_failed)?;
             let obs_raw: Vec<Vec<BitVec>> = (1..=clocks)
                 .map(|k| machine.obs_s(&mut sym, k, &abs0, &ins_io))
-                .collect();
+                .collect::<Result<_, _>>()
+                .map_err(machine_failed)?;
             domain_ok(&sym, sym_id)?;
             for v in &done_raw {
                 done_e.push(one(v, "done_k")?);
@@ -1045,28 +1057,38 @@ impl Rb {
                     *slot = sym.mux(&c, &ext_k[k][j], slot);
                 }
             }
-            step_v = machine.step_s(&mut sym, &abs0, &e_sel);
+            step_v = machine
+                .step_s(&mut sym, &abs0, &e_sel)
+                .map_err(machine_failed)?;
             domain_ok(&sym, sym_id)?;
             shape(&step_v, &field_widths, "step_A")?;
             // With K = 1 the selected `e` is `ext_1` itself and the probe is the step.
             step_probe = if clocks == 1 {
                 step_v.clone()
             } else {
-                let v = machine.step_s(&mut sym, &abs0, &ext_k[0]);
+                let v = machine
+                    .step_s(&mut sym, &abs0, &ext_k[0])
+                    .map_err(machine_failed)?;
                 domain_ok(&sym, sym_id)?;
                 shape(&v, &field_widths, "step_A at clock 1")?;
                 v
             };
             for j in 0..plan.cases.len() {
-                let v = machine.case_s(&mut sym, j, &abs0, &ins_io);
+                let v = machine
+                    .case_s(&mut sym, j, &abs0, &ins_io)
+                    .map_err(machine_failed)?;
                 case_e.push(one(&v, "a class predicate")?);
             }
         } else {
             // The second form calls `ext` and `step_A` at clock 1 only, to digest the machine
             // the same way the refine claim does.
-            let e1 = machine.ext_s(&mut sym, 1, &ins_io);
+            let e1 = machine
+                .ext_s(&mut sym, 1, &ins_io)
+                .map_err(machine_failed)?;
             ext_k.push(e1);
-            let v = machine.step_s(&mut sym, &abs0, &ext_k[0]);
+            let v = machine
+                .step_s(&mut sym, &abs0, &ext_k[0])
+                .map_err(machine_failed)?;
             domain_ok(&sym, sym_id)?;
             shape(&v, &field_widths, "step_A at clock 1")?;
             step_probe = v;
@@ -1075,7 +1097,7 @@ impl Rb {
         // (the refine row's `iface` carries its digest so that the second form that cites it
         // is about the same initial states). The instance at the reset clock's next state is
         // derived below by substitution, never a second call.
-        let init_v = machine.init_s(&mut sym, &abs0);
+        let init_v = machine.init_s(&mut sym, &abs0).map_err(machine_failed)?;
         let init_e: Option<Edge> = Some(one(&init_v, "Init_A")?);
         domain_ok(&sym, sym_id)?;
 
@@ -1587,11 +1609,23 @@ pub(crate) fn conc_eval(
         let mut done = Vec::new();
         let mut obs = Vec::new();
         for k in 1..=clocks {
-            ext_k.push(machine.ext_c(&mut dom, k, &ins_io));
+            ext_k.push(
+                machine
+                    .ext_c(&mut dom, k, &ins_io)
+                    .map_err(machine_failed)?,
+            );
         }
         for k in 1..=clocks {
-            done.push(machine.done_c(&mut dom, k, &abs0, &ins_io));
-            obs.push(machine.obs_c(&mut dom, k, &abs0, &ins_io));
+            done.push(
+                machine
+                    .done_c(&mut dom, k, &abs0, &ins_io)
+                    .map_err(machine_failed)?,
+            );
+            obs.push(
+                machine
+                    .obs_c(&mut dom, k, &abs0, &ins_io)
+                    .map_err(machine_failed)?,
+            );
         }
         // The machine answered in the concrete domain with the shape it answered with in the
         // symbolic one (the build checked that): `ext` the same at every clock, `done` one
@@ -1617,7 +1651,9 @@ pub(crate) fn conc_eval(
                 *slot = dom.mux(&done[k], &ext_k[k][j], slot);
             }
         }
-        let step = machine.step_c(&mut dom, &abs0, &e_sel);
+        let step = machine
+            .step_c(&mut dom, &abs0, &e_sel)
+            .map_err(machine_failed)?;
         if !shaped(&step, &field_widths) {
             return Err(Failure::Internal(
                 "the specification machine answered with another shape in the concrete domain (step_A)".to_string(),
@@ -1634,7 +1670,9 @@ pub(crate) fn conc_eval(
             .collect();
         let mut case_v = Vec::new();
         for j in 0..plan.cases.len() {
-            let v = machine.case_c(&mut dom, j, &abs0, &ins_io);
+            let v = machine
+                .case_c(&mut dom, j, &abs0, &ins_io)
+                .map_err(machine_failed)?;
             case_v.push(lane0(&dom, v, "a class predicate")?);
         }
         let frame = Frame {
@@ -1666,7 +1704,7 @@ pub(crate) fn conc_eval(
     } else {
         let d_state = &states[0];
         let abs_d = fields(d_state);
-        let init = machine.init_c(&mut dom, &abs_d);
+        let init = machine.init_c(&mut dom, &abs_d).map_err(machine_failed)?;
         let frame = Frame {
             k: 1,
             bnd: vec![

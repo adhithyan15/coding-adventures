@@ -139,26 +139,43 @@ pub trait Machine {
 
     /// `step_A(a, e)`: the next abstract state, one value per field, same order and widths.
     /// `e` is whatever [`Machine::ext`] returned (the same shape for every `k`).
-    fn step<D: BvDomain>(&self, d: &mut D, a: &[D::V], e: &[D::V]) -> Vec<D::V>;
+    fn step<D: BvDomain>(&self, d: &mut D, a: &[D::V], e: &[D::V]) -> Result<Vec<D::V>, String>;
 
     /// `Init_A(a)`: a 1-bit value, 1 where `a` is an initial state of the specification
     /// (VER18 5.3). Used by the second form of the reset claim.
-    fn init<D: BvDomain>(&self, d: &mut D, a: &[D::V]) -> D::V;
+    fn init<D: BvDomain>(&self, d: &mut D, a: &[D::V]) -> Result<D::V, String>;
 
     /// `ext(i_1..i_k)`: how the external input `e` of the specification is read when the
     /// instruction executes at clock `k`. It may read `ins[..k]` only (checked, `HW10`). The
     /// shape (count and widths) must be the same for every `k`.
-    fn ext<D: BvDomain>(&self, d: &mut D, k: usize, ins: &[SpecIo<D::V>]) -> Vec<D::V>;
+    fn ext<D: BvDomain>(
+        &self,
+        d: &mut D,
+        k: usize,
+        ins: &[SpecIo<D::V>],
+    ) -> Result<Vec<D::V>, String>;
 
     /// `done_k(a, i_1..i_k)`: a 1-bit value, 1 where the specification says the instruction
     /// is complete after `k` clocks. May read `ins[..k]` only (checked, `HW10`).
-    fn done<D: BvDomain>(&self, d: &mut D, k: usize, a: &[D::V], ins: &[SpecIo<D::V>]) -> D::V;
+    fn done<D: BvDomain>(
+        &self,
+        d: &mut D,
+        k: usize,
+        a: &[D::V],
+        ins: &[SpecIo<D::V>],
+    ) -> Result<D::V, String>;
 
     /// `obs_k(a, i_1..i_{k-1})`: the values the declared observed output ports must carry at
     /// clock `k`, one per observed port in declaration order (memory and optional ports,
     /// [`Refinement::observe_memory`] and [`Refinement::observe`]), each as wide as its port.
     /// May read `ins[..k-1]` only (checked, `HW10`).
-    fn obs<D: BvDomain>(&self, d: &mut D, k: usize, a: &[D::V], ins: &[SpecIo<D::V>]) -> Vec<D::V>;
+    fn obs<D: BvDomain>(
+        &self,
+        d: &mut D,
+        k: usize,
+        a: &[D::V],
+        ins: &[SpecIo<D::V>],
+    ) -> Result<Vec<D::V>, String>;
 
     /// The names of the specification's instruction classes (VER18 6.4 (ii), 11.2). Each
     /// class is witnessed non-vacuous even though the claim is not split. May be empty.
@@ -168,9 +185,15 @@ pub trait Machine {
 
     /// `case_j(a, i_1..)`: a 1-bit value, 1 where class `j` applies. Never called when
     /// [`Machine::cases`] is empty. May read the inputs of clock 1 only.
-    fn case<D: BvDomain>(&self, d: &mut D, j: usize, a: &[D::V], ins: &[SpecIo<D::V>]) -> D::V {
+    fn case<D: BvDomain>(
+        &self,
+        d: &mut D,
+        j: usize,
+        a: &[D::V],
+        ins: &[SpecIo<D::V>],
+    ) -> Result<D::V, String> {
         let _ = (j, a, ins);
-        d.constant(1, 1)
+        Ok(d.constant(1, 1))
     }
 }
 
@@ -180,25 +203,36 @@ pub trait Machine {
 pub(crate) trait MachineObj {
     fn fields(&self) -> Vec<FieldDef>;
     fn cases(&self) -> Vec<String>;
-    fn step_s(&self, d: &mut Symbolic, a: &[BitVec], e: &[BitVec]) -> Vec<BitVec>;
-    fn step_c(&self, d: &mut Concrete, a: &[Lanes], e: &[Lanes]) -> Vec<Lanes>;
-    fn init_s(&self, d: &mut Symbolic, a: &[BitVec]) -> BitVec;
-    fn init_c(&self, d: &mut Concrete, a: &[Lanes]) -> Lanes;
-    fn ext_s(&self, d: &mut Symbolic, k: usize, ins: &[SpecIo<BitVec>]) -> Vec<BitVec>;
-    fn ext_c(&self, d: &mut Concrete, k: usize, ins: &[SpecIo<Lanes>]) -> Vec<Lanes>;
-    fn done_s(&self, d: &mut Symbolic, k: usize, a: &[BitVec], ins: &[SpecIo<BitVec>]) -> BitVec;
-    fn done_c(&self, d: &mut Concrete, k: usize, a: &[Lanes], ins: &[SpecIo<Lanes>]) -> Lanes;
+    fn step_s(&self, d: &mut Symbolic, a: &[BitVec], e: &[BitVec]) -> R<Vec<BitVec>>;
+    fn step_c(&self, d: &mut Concrete, a: &[Lanes], e: &[Lanes]) -> R<Vec<Lanes>>;
+    fn init_s(&self, d: &mut Symbolic, a: &[BitVec]) -> R<BitVec>;
+    fn init_c(&self, d: &mut Concrete, a: &[Lanes]) -> R<Lanes>;
+    fn ext_s(&self, d: &mut Symbolic, k: usize, ins: &[SpecIo<BitVec>]) -> R<Vec<BitVec>>;
+    fn ext_c(&self, d: &mut Concrete, k: usize, ins: &[SpecIo<Lanes>]) -> R<Vec<Lanes>>;
+    fn done_s(&self, d: &mut Symbolic, k: usize, a: &[BitVec], ins: &[SpecIo<BitVec>])
+        -> R<BitVec>;
+    fn done_c(&self, d: &mut Concrete, k: usize, a: &[Lanes], ins: &[SpecIo<Lanes>]) -> R<Lanes>;
     fn obs_s(
         &self,
         d: &mut Symbolic,
         k: usize,
         a: &[BitVec],
         ins: &[SpecIo<BitVec>],
-    ) -> Vec<BitVec>;
-    fn obs_c(&self, d: &mut Concrete, k: usize, a: &[Lanes], ins: &[SpecIo<Lanes>]) -> Vec<Lanes>;
-    fn case_s(&self, d: &mut Symbolic, j: usize, a: &[BitVec], ins: &[SpecIo<BitVec>]) -> BitVec;
-    fn case_c(&self, d: &mut Concrete, j: usize, a: &[Lanes], ins: &[SpecIo<Lanes>]) -> Lanes;
+    ) -> R<Vec<BitVec>>;
+    fn obs_c(
+        &self,
+        d: &mut Concrete,
+        k: usize,
+        a: &[Lanes],
+        ins: &[SpecIo<Lanes>],
+    ) -> R<Vec<Lanes>>;
+    fn case_s(&self, d: &mut Symbolic, j: usize, a: &[BitVec], ins: &[SpecIo<BitVec>])
+        -> R<BitVec>;
+    fn case_c(&self, d: &mut Concrete, j: usize, a: &[Lanes], ins: &[SpecIo<Lanes>]) -> R<Lanes>;
 }
+
+/// What a machine function answers: a value, or the text of why it could not.
+pub(crate) type R<T> = Result<T, String>;
 
 impl<M: Machine> MachineObj for M {
     fn fields(&self) -> Vec<FieldDef> {
@@ -207,28 +241,34 @@ impl<M: Machine> MachineObj for M {
     fn cases(&self) -> Vec<String> {
         Machine::cases(self)
     }
-    fn step_s(&self, d: &mut Symbolic, a: &[BitVec], e: &[BitVec]) -> Vec<BitVec> {
+    fn step_s(&self, d: &mut Symbolic, a: &[BitVec], e: &[BitVec]) -> R<Vec<BitVec>> {
         Machine::step(self, d, a, e)
     }
-    fn step_c(&self, d: &mut Concrete, a: &[Lanes], e: &[Lanes]) -> Vec<Lanes> {
+    fn step_c(&self, d: &mut Concrete, a: &[Lanes], e: &[Lanes]) -> R<Vec<Lanes>> {
         Machine::step(self, d, a, e)
     }
-    fn init_s(&self, d: &mut Symbolic, a: &[BitVec]) -> BitVec {
+    fn init_s(&self, d: &mut Symbolic, a: &[BitVec]) -> R<BitVec> {
         Machine::init(self, d, a)
     }
-    fn init_c(&self, d: &mut Concrete, a: &[Lanes]) -> Lanes {
+    fn init_c(&self, d: &mut Concrete, a: &[Lanes]) -> R<Lanes> {
         Machine::init(self, d, a)
     }
-    fn ext_s(&self, d: &mut Symbolic, k: usize, ins: &[SpecIo<BitVec>]) -> Vec<BitVec> {
+    fn ext_s(&self, d: &mut Symbolic, k: usize, ins: &[SpecIo<BitVec>]) -> R<Vec<BitVec>> {
         Machine::ext(self, d, k, ins)
     }
-    fn ext_c(&self, d: &mut Concrete, k: usize, ins: &[SpecIo<Lanes>]) -> Vec<Lanes> {
+    fn ext_c(&self, d: &mut Concrete, k: usize, ins: &[SpecIo<Lanes>]) -> R<Vec<Lanes>> {
         Machine::ext(self, d, k, ins)
     }
-    fn done_s(&self, d: &mut Symbolic, k: usize, a: &[BitVec], ins: &[SpecIo<BitVec>]) -> BitVec {
+    fn done_s(
+        &self,
+        d: &mut Symbolic,
+        k: usize,
+        a: &[BitVec],
+        ins: &[SpecIo<BitVec>],
+    ) -> R<BitVec> {
         Machine::done(self, d, k, a, ins)
     }
-    fn done_c(&self, d: &mut Concrete, k: usize, a: &[Lanes], ins: &[SpecIo<Lanes>]) -> Lanes {
+    fn done_c(&self, d: &mut Concrete, k: usize, a: &[Lanes], ins: &[SpecIo<Lanes>]) -> R<Lanes> {
         Machine::done(self, d, k, a, ins)
     }
     fn obs_s(
@@ -237,16 +277,28 @@ impl<M: Machine> MachineObj for M {
         k: usize,
         a: &[BitVec],
         ins: &[SpecIo<BitVec>],
-    ) -> Vec<BitVec> {
+    ) -> R<Vec<BitVec>> {
         Machine::obs(self, d, k, a, ins)
     }
-    fn obs_c(&self, d: &mut Concrete, k: usize, a: &[Lanes], ins: &[SpecIo<Lanes>]) -> Vec<Lanes> {
+    fn obs_c(
+        &self,
+        d: &mut Concrete,
+        k: usize,
+        a: &[Lanes],
+        ins: &[SpecIo<Lanes>],
+    ) -> R<Vec<Lanes>> {
         Machine::obs(self, d, k, a, ins)
     }
-    fn case_s(&self, d: &mut Symbolic, j: usize, a: &[BitVec], ins: &[SpecIo<BitVec>]) -> BitVec {
+    fn case_s(
+        &self,
+        d: &mut Symbolic,
+        j: usize,
+        a: &[BitVec],
+        ins: &[SpecIo<BitVec>],
+    ) -> R<BitVec> {
         Machine::case(self, d, j, a, ins)
     }
-    fn case_c(&self, d: &mut Concrete, j: usize, a: &[Lanes], ins: &[SpecIo<Lanes>]) -> Lanes {
+    fn case_c(&self, d: &mut Concrete, j: usize, a: &[Lanes], ins: &[SpecIo<Lanes>]) -> R<Lanes> {
         Machine::case(self, d, j, a, ins)
     }
 }

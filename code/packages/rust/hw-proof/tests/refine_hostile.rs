@@ -85,8 +85,8 @@ impl Machine for Hostile {
         }
     }
 
-    fn step<D: BvDomain>(&self, d: &mut D, a: &[D::V], e: &[D::V]) -> Vec<D::V> {
-        let mut v = self.inner.step(d, a, e);
+    fn step<D: BvDomain>(&self, d: &mut D, a: &[D::V], e: &[D::V]) -> Result<Vec<D::V>, String> {
+        let mut v = self.inner.step(d, a, e)?;
         match self.shape {
             Shape::StepCount => {
                 v.pop();
@@ -101,33 +101,50 @@ impl Machine for Hostile {
             }
             _ => {}
         }
-        v
+        Ok(v)
     }
 
-    fn init<D: BvDomain>(&self, d: &mut D, a: &[D::V]) -> D::V {
+    fn init<D: BvDomain>(&self, d: &mut D, a: &[D::V]) -> Result<D::V, String> {
         if self.shape == Shape::InitWide {
-            return d.constant(2, 3);
+            return Ok(d.constant(2, 3));
         }
         self.inner.init(d, a)
     }
 
-    fn ext<D: BvDomain>(&self, d: &mut D, k: usize, ins: &[SpecIo<D::V>]) -> Vec<D::V> {
-        let mut v = self.inner.ext(d, k, ins);
+    fn ext<D: BvDomain>(
+        &self,
+        d: &mut D,
+        k: usize,
+        ins: &[SpecIo<D::V>],
+    ) -> Result<Vec<D::V>, String> {
+        let mut v = self.inner.ext(d, k, ins)?;
         if self.shape == Shape::ExtShape && k == 2 {
             v.pop();
         }
-        v
+        Ok(v)
     }
 
-    fn done<D: BvDomain>(&self, d: &mut D, k: usize, a: &[D::V], ins: &[SpecIo<D::V>]) -> D::V {
+    fn done<D: BvDomain>(
+        &self,
+        d: &mut D,
+        k: usize,
+        a: &[D::V],
+        ins: &[SpecIo<D::V>],
+    ) -> Result<D::V, String> {
         if self.shape == Shape::DoneWide && k == 1 {
-            return d.constant(2, 1);
+            return Ok(d.constant(2, 1));
         }
         self.inner.done(d, k, a, ins)
     }
 
-    fn obs<D: BvDomain>(&self, d: &mut D, k: usize, a: &[D::V], ins: &[SpecIo<D::V>]) -> Vec<D::V> {
-        let mut v = self.inner.obs(d, k, a, ins);
+    fn obs<D: BvDomain>(
+        &self,
+        d: &mut D,
+        k: usize,
+        a: &[D::V],
+        ins: &[SpecIo<D::V>],
+    ) -> Result<Vec<D::V>, String> {
+        let mut v = self.inner.obs(d, k, a, ins)?;
         match self.shape {
             Shape::ObsCount => {
                 v.pop();
@@ -152,7 +169,7 @@ impl Machine for Hostile {
             }
             _ => {}
         }
-        v
+        Ok(v)
     }
 
     // `cases` and `case` are the trait defaults unless `CaseWide` asks for a class.
@@ -164,8 +181,14 @@ impl Machine for Hostile {
         }
     }
 
-    fn case<D: BvDomain>(&self, d: &mut D, _j: usize, _a: &[D::V], _ins: &[SpecIo<D::V>]) -> D::V {
-        d.constant(2, 3)
+    fn case<D: BvDomain>(
+        &self,
+        d: &mut D,
+        _j: usize,
+        _a: &[D::V],
+        _ins: &[SpecIo<D::V>],
+    ) -> Result<D::V, String> {
+        Ok(d.constant(2, 3))
     }
 }
 
@@ -176,19 +199,36 @@ impl Machine for Plain {
     fn fields(&self) -> Vec<FieldDef> {
         Machine::fields(&self.0)
     }
-    fn step<D: BvDomain>(&self, d: &mut D, a: &[D::V], e: &[D::V]) -> Vec<D::V> {
+    fn step<D: BvDomain>(&self, d: &mut D, a: &[D::V], e: &[D::V]) -> Result<Vec<D::V>, String> {
         self.0.step(d, a, e)
     }
-    fn init<D: BvDomain>(&self, d: &mut D, a: &[D::V]) -> D::V {
+    fn init<D: BvDomain>(&self, d: &mut D, a: &[D::V]) -> Result<D::V, String> {
         self.0.init(d, a)
     }
-    fn ext<D: BvDomain>(&self, d: &mut D, k: usize, ins: &[SpecIo<D::V>]) -> Vec<D::V> {
+    fn ext<D: BvDomain>(
+        &self,
+        d: &mut D,
+        k: usize,
+        ins: &[SpecIo<D::V>],
+    ) -> Result<Vec<D::V>, String> {
         self.0.ext(d, k, ins)
     }
-    fn done<D: BvDomain>(&self, d: &mut D, k: usize, a: &[D::V], ins: &[SpecIo<D::V>]) -> D::V {
+    fn done<D: BvDomain>(
+        &self,
+        d: &mut D,
+        k: usize,
+        a: &[D::V],
+        ins: &[SpecIo<D::V>],
+    ) -> Result<D::V, String> {
         self.0.done(d, k, a, ins)
     }
-    fn obs<D: BvDomain>(&self, d: &mut D, k: usize, a: &[D::V], ins: &[SpecIo<D::V>]) -> Vec<D::V> {
+    fn obs<D: BvDomain>(
+        &self,
+        d: &mut D,
+        k: usize,
+        a: &[D::V],
+        ins: &[SpecIo<D::V>],
+    ) -> Result<Vec<D::V>, String> {
         self.0.obs(d, k, a, ins)
     }
 }
@@ -442,38 +482,55 @@ impl Machine for FlakyMachine {
     fn fields(&self) -> Vec<FieldDef> {
         Machine::fields(&self.inner)
     }
-    fn step<D: BvDomain>(&self, d: &mut D, a: &[D::V], e: &[D::V]) -> Vec<D::V> {
+    fn step<D: BvDomain>(&self, d: &mut D, a: &[D::V], e: &[D::V]) -> Result<Vec<D::V>, String> {
         self.tick();
         self.inner.step(d, a, e)
     }
-    fn init<D: BvDomain>(&self, d: &mut D, a: &[D::V]) -> D::V {
-        let v = self.inner.init(d, a);
-        if self.tick() {
+    fn init<D: BvDomain>(&self, d: &mut D, a: &[D::V]) -> Result<D::V, String> {
+        let v = self.inner.init(d, a)?;
+        Ok(if self.tick() {
             flake(d, v, self.mode)
         } else {
             v
-        }
+        })
     }
-    fn ext<D: BvDomain>(&self, d: &mut D, k: usize, ins: &[SpecIo<D::V>]) -> Vec<D::V> {
+    fn ext<D: BvDomain>(
+        &self,
+        d: &mut D,
+        k: usize,
+        ins: &[SpecIo<D::V>],
+    ) -> Result<Vec<D::V>, String> {
         self.tick();
         self.inner.ext(d, k, ins)
     }
-    fn done<D: BvDomain>(&self, d: &mut D, k: usize, a: &[D::V], ins: &[SpecIo<D::V>]) -> D::V {
-        let v = self.inner.done(d, k, a, ins);
-        if self.tick() {
+    fn done<D: BvDomain>(
+        &self,
+        d: &mut D,
+        k: usize,
+        a: &[D::V],
+        ins: &[SpecIo<D::V>],
+    ) -> Result<D::V, String> {
+        let v = self.inner.done(d, k, a, ins)?;
+        Ok(if self.tick() {
             flake(d, v, self.mode)
         } else {
             v
-        }
+        })
     }
-    fn obs<D: BvDomain>(&self, d: &mut D, k: usize, a: &[D::V], ins: &[SpecIo<D::V>]) -> Vec<D::V> {
-        let mut v = self.inner.obs(d, k, a, ins);
+    fn obs<D: BvDomain>(
+        &self,
+        d: &mut D,
+        k: usize,
+        a: &[D::V],
+        ins: &[SpecIo<D::V>],
+    ) -> Result<Vec<D::V>, String> {
+        let mut v = self.inner.obs(d, k, a, ins)?;
         if self.tick() && self.mode == Flake::Negate {
             // Another address from the nth call on.
             let one = d.constant(3, 1);
             v[0] = d.add(&v[0], &one);
         }
-        v
+        Ok(v)
     }
 }
 

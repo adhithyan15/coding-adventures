@@ -299,7 +299,7 @@ impl Machine for ToyIsa {
         vec![FieldDef::new("pc", 3), FieldDef::new("acc", 3)]
     }
 
-    fn step<D: BvDomain>(&self, d: &mut D, a: &[D::V], e: &[D::V]) -> Vec<D::V> {
+    fn step<D: BvDomain>(&self, d: &mut D, a: &[D::V], e: &[D::V]) -> Result<Vec<D::V>, String> {
         // e = [imm (3), two (1)]
         let one = d.constant(3, 1);
         let two = d.constant(2, 0);
@@ -312,18 +312,23 @@ impl Machine for ToyIsa {
         } else {
             acc
         };
-        vec![pc, acc]
+        Ok(vec![pc, acc])
     }
 
-    fn init<D: BvDomain>(&self, d: &mut D, a: &[D::V]) -> D::V {
+    fn init<D: BvDomain>(&self, d: &mut D, a: &[D::V]) -> Result<D::V, String> {
         let z3 = d.constant(3, 0);
         let want = d.constant(3, u128::from(self.bug == ToyBug::InitWrong));
         let p = d.eq(&a[0], &z3);
         let c = d.eq(&a[1], &want);
-        d.and(&p, &c)
+        Ok(d.and(&p, &c))
     }
 
-    fn ext<D: BvDomain>(&self, d: &mut D, k: usize, ins: &[SpecIo<D::V>]) -> Vec<D::V> {
+    fn ext<D: BvDomain>(
+        &self,
+        d: &mut D,
+        k: usize,
+        ins: &[SpecIo<D::V>],
+    ) -> Result<Vec<D::V>, String> {
         let first = if self.bug == ToyBug::ExtReadsFuture && k == 1 {
             rom_of::<D>(ins, 1)
         } else {
@@ -332,19 +337,25 @@ impl Machine for ToyIsa {
         let p1 = d.slice(&first, 2, 0);
         if k == 1 {
             let no = d.constant(1, 0);
-            vec![p1, no]
+            Ok(vec![p1, no])
         } else {
             let second = rom_of::<D>(ins, 1);
             let p2 = d.slice(&second, 2, 0);
             let sum = d.add(&p1, &p2);
             let yes = d.constant(1, 1);
-            vec![sum, yes]
+            Ok(vec![sum, yes])
         }
     }
 
-    fn done<D: BvDomain>(&self, d: &mut D, k: usize, _a: &[D::V], ins: &[SpecIo<D::V>]) -> D::V {
+    fn done<D: BvDomain>(
+        &self,
+        d: &mut D,
+        k: usize,
+        _a: &[D::V],
+        ins: &[SpecIo<D::V>],
+    ) -> Result<D::V, String> {
         if k >= 2 || self.bug == ToyBug::DoneAlways {
-            return d.constant(1, 1);
+            return Ok(d.constant(1, 1));
         }
         let src = if self.bug == ToyBug::DoneReadsFuture {
             rom_of::<D>(ins, 1)
@@ -352,10 +363,16 @@ impl Machine for ToyIsa {
             rom_of::<D>(ins, 0)
         };
         let b3 = d.bit(&src, 3);
-        d.not(&b3)
+        Ok(d.not(&b3))
     }
 
-    fn obs<D: BvDomain>(&self, d: &mut D, k: usize, a: &[D::V], ins: &[SpecIo<D::V>]) -> Vec<D::V> {
+    fn obs<D: BvDomain>(
+        &self,
+        d: &mut D,
+        k: usize,
+        a: &[D::V],
+        ins: &[SpecIo<D::V>],
+    ) -> Result<Vec<D::V>, String> {
         // [addr (memory port), acc (optional port)]
         let addr = if k == 1 {
             if self.bug == ToyBug::ObsReadsNow {
@@ -371,7 +388,7 @@ impl Machine for ToyIsa {
             let one = d.constant(3, 1);
             d.add(&a[0], &one)
         };
-        vec![addr, a[1].clone()]
+        Ok(vec![addr, a[1].clone()])
     }
 
     fn cases(&self) -> Vec<String> {
@@ -382,16 +399,22 @@ impl Machine for ToyIsa {
         }
     }
 
-    fn case<D: BvDomain>(&self, d: &mut D, j: usize, _a: &[D::V], ins: &[SpecIo<D::V>]) -> D::V {
+    fn case<D: BvDomain>(
+        &self,
+        d: &mut D,
+        j: usize,
+        _a: &[D::V],
+        ins: &[SpecIo<D::V>],
+    ) -> Result<D::V, String> {
         let b3 = d.bit(&ins[0].inputs[PORT_ROM], 3);
-        match (j, self.bug) {
+        Ok(match (j, self.bug) {
             (0, _) => d.not(&b3),
             (_, ToyBug::EmptyClass) => {
                 let nb = d.not(&b3);
                 d.and(&b3, &nb)
             }
             _ => b3,
-        }
+        })
     }
 }
 
