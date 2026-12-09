@@ -1,5 +1,15 @@
 # Changelog — ge225-backend
 
+## Unreleased — integral float constants
+
+- `const_*` now accepts `CIROperand::Float` when the value is finite and exactly
+  integral (the unified BASIC frontend emits `const_f64 5.0` for `LET A = 5`);
+  it lowers to the same `LDA n` as the integer. Fractional/non-finite literals
+  fail with `InvalidOperand("... not integral ...")`; they are never truncated,
+  since the GE-225 lane is integer-only. Out-of-range values keep
+  `ImmediateOutOfRange`. Tests added.
+
+
 ## v0.1.0 — 2026-06-03 — Phase 2 of historical-arch backend migration
 
 Initial release.  Implements `jit_core::backend::Backend` for the

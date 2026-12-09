@@ -1561,21 +1561,8 @@ fn end_to_end_twig_5_emits_ge225_bin_via_lang_aot() {
     let bin = dir.path().join("smoke.bin");
     std::fs::write(&src, b"5\n").unwrap();
 
-    if let Err(e) = lang_aot::compile_file_to_ge225_bin(&src, &bin, lang_aot::Language::Twig) {
-        // Tolerate not-yet-covered op gaps — same convention as the
-        // LLVM + RISC-V + Intel 8008 + ARMv7 + Intel 4004 paths.
-        // After A5+, Twig `5` should always succeed here.
-        let msg = format!("{e}");
-        if msg.contains("UnsupportedOp")
-            || msg.contains("UnsupportedType")
-            || msg.contains("InvalidOperand")
-            || msg.contains("OutOfRegisters")
-        {
-            eprintln!("skipping: Twig GE-225 lowering gap (expected): {msg}");
-            return;
-        }
-        panic!("unexpected Twig -> GE-225 error: {e}");
-    }
+    lang_aot::compile_file_to_ge225_bin(&src, &bin, lang_aot::Language::Twig)
+        .expect("Twig -> GE-225 must compile");
 
     let bytes = std::fs::read(&bin).expect("read .bin");
     assert!(!bytes.is_empty(), "Twig `5` should produce a non-empty .bin");
@@ -1606,18 +1593,8 @@ fn end_to_end_twig_3_plus_4_emits_ge225_arithmetic_bin_via_lang_aot() {
     let bin = dir.path().join("smoke.bin");
     std::fs::write(&src, b"(+ 3 4)\n").unwrap();
 
-    if let Err(e) = lang_aot::compile_file_to_ge225_bin(&src, &bin, lang_aot::Language::Twig) {
-        let msg = format!("{e}");
-        if msg.contains("UnsupportedOp")
-            || msg.contains("UnsupportedType")
-            || msg.contains("InvalidOperand")
-            || msg.contains("OutOfRegisters")
-        {
-            eprintln!("skipping: Twig (+ 3 4) GE-225 lowering gap (expected): {msg}");
-            return;
-        }
-        panic!("unexpected Twig -> GE-225 error: {e}");
-    }
+    lang_aot::compile_file_to_ge225_bin(&src, &bin, lang_aot::Language::Twig)
+        .expect("Twig -> GE-225 must compile");
 
     let bytes = std::fs::read(&bin).expect("read .bin");
     assert!(
@@ -1639,54 +1616,21 @@ fn end_to_end_twig_3_plus_4_emits_ge225_arithmetic_bin_via_lang_aot() {
     );
 }
 
+/// Brainfuck is a documented GE-225 gap: even the empty program lowers
+/// through `alloc_bytes` (the tape), which ge225-backend does not support.
+/// This used to be hidden by an early-return "skip"; it is now an explicit
+/// expectation, so closing the gap makes this test fail until updated.
 #[test]
-fn end_to_end_brainfuck_emits_ge225_bin_via_lang_aot() {
-    // Brainfuck IR shapes might not all fit a 20-bit accumulator
-    // model, but a degenerate empty program (`""`) should still
-    // round-trip via the empty-module HALT contract from v0.1.0.
+fn end_to_end_brainfuck_ge225_is_an_expected_unsupported_alloc_bytes_gap() {
     let dir = tempfile::tempdir().expect("tempdir");
     let src = dir.path().join("smoke.bf");
     let bin = dir.path().join("smoke.bin");
     std::fs::write(&src, b"").unwrap();
 
-    if let Err(e) =
-        lang_aot::compile_file_to_ge225_bin(&src, &bin, lang_aot::Language::Brainfuck)
-    {
-        // Tolerate gaps — the Brainfuck pipeline produces ops the
-        // skeleton backend may not yet handle (load_mem, store_mem,
-        // etc.).  As long as the failure is a recognised lowering
-        // gap, the wiring is correct.
-        let msg = format!("{e}");
-        // Match both CamelCase variant names and the lowercase
-        // Display strings (`unsupported op`, etc.) — iir-to-ge225's
-        // Display emits the lowercase form.
-        if msg.contains("UnsupportedOp")
-            || msg.contains("unsupported op")
-            || msg.contains("UnsupportedType")
-            || msg.contains("unsupported type")
-            || msg.contains("InvalidOperand")
-            || msg.contains("invalid operand")
-            || msg.contains("OutOfRegisters")
-            || msg.contains("out of GE-225 registers")
-        {
-            eprintln!("skipping: Brainfuck GE-225 lowering gap (expected): {msg}");
-            return;
-        }
-        panic!("unexpected Brainfuck -> GE-225 error: {e}");
-    }
-
-    let bytes = std::fs::read(&bin).expect("read .bin");
-    assert!(
-        !bytes.is_empty(),
-        "Brainfuck empty program should still emit at least the HALT_WORD"
-    );
-    // Empty Brainfuck program → empty IIR module → HALT_WORD
-    // (the v0.1.0 empty-module contract preserved through v0.4.0).
-    assert_eq!(
-        &bytes[..3.min(bytes.len())],
-        &[0x00, 0x00, 0x00],
-        "Empty Brainfuck program should produce HALT_WORD; got: {bytes:02x?}"
-    );
+    let err = lang_aot::compile_file_to_ge225_bin(&src, &bin, lang_aot::Language::Brainfuck)
+        .expect_err("Brainfuck -> GE-225 is an expected gap (alloc_bytes); gap closed? update this test");
+    let msg = format!("{err}");
+    assert!(msg.contains("alloc_bytes"), "unexpected error: {msg}");
 }
 
 #[test]
@@ -1700,18 +1644,8 @@ fn ge225_emit_writes_to_disk_with_expected_byte_count() {
     let bin = dir.path().join("smoke.bin");
     std::fs::write(&src, b"42\n").unwrap();
 
-    if let Err(e) = lang_aot::compile_file_to_ge225_bin(&src, &bin, lang_aot::Language::Twig) {
-        let msg = format!("{e}");
-        if msg.contains("UnsupportedOp")
-            || msg.contains("UnsupportedType")
-            || msg.contains("InvalidOperand")
-            || msg.contains("OutOfRegisters")
-        {
-            eprintln!("skipping: Twig GE-225 lowering gap (expected): {msg}");
-            return;
-        }
-        panic!("unexpected Twig -> GE-225 error: {e}");
-    }
+    lang_aot::compile_file_to_ge225_bin(&src, &bin, lang_aot::Language::Twig)
+        .expect("Twig -> GE-225 must compile");
 
     let bytes = std::fs::read(&bin).expect("read .bin");
     // Trivial Twig `42` should be exactly LDA 42 + HLT = 6 bytes.
@@ -1742,170 +1676,88 @@ fn ge225_emit_writes_to_disk_with_expected_byte_count() {
 // by Kemeny and Kurtz — round-trips through the full lang-aot
 // pipeline back to GE-225 byte code 62 years later.
 //
-// BASIC's IIR-op surface as of v0.7.0 of iir-to-ge225:
-//   * Supported by iir-to-ge225: const, mov, add, cmp_le, jmp,
-//     jmp_if_true, jmp_if_false, label, ret.
-//   * NOT yet supported: call_builtin (PRINT et al.), neg.
+// The unified BASIC frontend emits `f64` constants (BASIC numbers are
+// reals).  The GE-225 lane is integer-only (20-bit words), so ge225-backend
+// accepts *integral* float literals and rejects fractional ones with an
+// explicit error (it never truncates).  PRINT lowers to a cross-function
+// `call` that ge225-backend cannot resolve yet (listed below).
 //
-// Smoke tests below tolerate "lowering gap" errors so the cascade
-// keeps progressing as BASIC frontend and GE-225 backend both add
-// ops over time.
+// These tests assert exact outcomes.  A genuine gap is listed in
+// `EXPECTED_GE225_UNSUPPORTED` and asserted to fail with the named error;
+// there is deliberately no "skip on error" path, so a regression turns
+// the test red instead of reporting a pass.
 
-/// Helper: detect whether a GE-225 error is a known lowering gap
-/// (so the test can skip cleanly rather than fail).  Mirrors the
-/// pattern used by the Twig + Brainfuck GE-225 smoke tests.
-fn is_ge225_lowering_gap(msg: &str) -> bool {
-    msg.contains("UnsupportedOp")
-        || msg.contains("unsupported op")
-        || msg.contains("UnsupportedType")
-        || msg.contains("unsupported type")
-        || msg.contains("InvalidOperand")
-        || msg.contains("invalid operand")
-        || msg.contains("OutOfRegisters")
-        || msg.contains("out of GE-225 registers")
-        || msg.contains("UndefinedFunction")
-        || msg.contains("undefined function")
+/// Compile `source` (BASIC) to a GE-225 .bin and return the bytes.
+fn basic_to_ge225(source: &str) -> Result<Vec<u8>, String> {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let src = dir.path().join("smoke.bas");
+    let bin = dir.path().join("smoke.bin");
+    std::fs::write(&src, source).unwrap();
+    lang_aot::compile_file_to_ge225_bin(&src, &bin, lang_aot::Language::DartmouthBasic)
+        .map_err(|e| format!("{e}"))?;
+    Ok(std::fs::read(&bin).expect("read .bin"))
 }
 
-/// The simplest BASIC program: `10 LET A = 5\n20 END`.
-///
-/// Every IIR op this emits (const, mov, ret) is supported by
-/// iir-to-ge225 v0.7.0, so this end-to-end test should **always
-/// succeed** with no skip.
-///
-/// Expected output: a non-empty .bin file containing at least
-/// `LDA 5` somewhere (the literal 5 makes it into bytes
-/// `[0x01, 0x00, 0x05]`) followed eventually by `HLT`
-/// `[0x00, 0x00, 0x00]`.
+/// Programs that are *known* not to lower to the GE-225, with the exact
+/// error fragment each must produce.  Adding a row here is a deliberate,
+/// reviewed statement that the gap exists; removing the gap means the
+/// test below fails until the row is deleted.
+const EXPECTED_GE225_UNSUPPORTED: &[(&str, &str, &str)] = &[
+    // (name, BASIC source, required error fragment)
+    (
+        "fractional literal (integer-only lane must not truncate)",
+        "10 LET A = 2.5\n20 END\n",
+        "not integral",
+    ),
+    (
+        "PRINT (lowers to a cross-function `call`; needs module-level relocations)",
+        "10 LET A = 5\n20 PRINT A\n30 END\n",
+        "cross-function",
+    ),
+];
+
+/// `10 LET A = 5\n20 END`: const_f64 5.0 -> LDA 5, END -> HLT.
 #[test]
 fn end_to_end_basic_let_a_5_emits_ge225_bin_via_lang_aot() {
-    let dir = tempfile::tempdir().expect("tempdir");
-    let src = dir.path().join("smoke.bas");
-    let bin = dir.path().join("smoke.bin");
-    std::fs::write(&src, b"10 LET A = 5\n20 END\n").unwrap();
-
-    match lang_aot::compile_file_to_ge225_bin(&src, &bin, lang_aot::Language::DartmouthBasic) {
-        Ok(()) => {}
-        Err(e) => {
-            let msg = format!("{e}");
-            if is_ge225_lowering_gap(&msg) {
-                eprintln!("skipping: BASIC GE-225 lowering gap (expected): {msg}");
-                return;
-            }
-            panic!("unexpected BASIC -> GE-225 error: {e}");
-        }
-    }
-
-    let bytes = std::fs::read(&bin).expect("read .bin");
+    let bytes = basic_to_ge225("10 LET A = 5\n20 END\n")
+        .unwrap_or_else(|e| panic!("BASIC LET A = 5 must compile to GE-225: {e}"));
+    assert_eq!(bytes.len() % 3, 0, "word-aligned; got {bytes:02x?}");
     assert!(
-        !bytes.is_empty(),
-        "BASIC `10 LET A = 5; END` should produce a non-empty .bin"
+        bytes.chunks(3).any(|w| w == [0x01, 0x00, 0x05]),
+        "must contain LDA 5; got {bytes:02x?}"
     );
-    // Word-aligned (each 20-bit word packs as 3 bytes).
-    assert_eq!(
-        bytes.len() % 3,
-        0,
-        "GE-225 .bin must be a multiple of 3 bytes; got {bytes:02x?}"
-    );
-    // Must contain a HLT word somewhere (the END statement lowers
-    // through `ret` in the entry function, which emits HLT).
     assert!(
-        bytes.windows(3).any(|w| w == [0x00, 0x00, 0x00]),
-        ".bin must contain at least one HLT word; got {bytes:02x?}"
-    );
-    // Must contain at least one LDA word (LET A = 5 lowers to a
-    // const → LDA somewhere in the program).
-    assert!(
-        bytes.windows(3).any(|w| w[0] == 0x01),
-        ".bin must contain at least one LDA word (0x01..); got {bytes:02x?}"
+        bytes.chunks(3).any(|w| w == [0x00, 0x00, 0x00]),
+        "must contain HLT; got {bytes:02x?}"
     );
 }
 
-/// A slightly larger BASIC program exercising the GE-225 ADD
-/// opcode: `10 LET A = 1 + 2\n20 END`.
-///
-/// BASIC lowers `1 + 2` through a `const`, `const`, `add` chain.
-/// iir-to-ge225 v0.7.0 supports all three, so this should succeed.
-///
-/// Expected: at least 21 bytes (the canonical add ROM size) plus
-/// any prep / store-to-A overhead, with at least one ADD word
-/// (`0x04, 0x00, r`) present.
+/// `10 LET A = 1 + 2\n20 END` exercises the ADD opcode.
 #[test]
 fn end_to_end_basic_let_a_1_plus_2_exercises_add_via_lang_aot() {
-    let dir = tempfile::tempdir().expect("tempdir");
-    let src = dir.path().join("smoke.bas");
-    let bin = dir.path().join("smoke.bin");
-    std::fs::write(&src, b"10 LET A = 1 + 2\n20 END\n").unwrap();
-
-    match lang_aot::compile_file_to_ge225_bin(&src, &bin, lang_aot::Language::DartmouthBasic) {
-        Ok(()) => {}
-        Err(e) => {
-            let msg = format!("{e}");
-            if is_ge225_lowering_gap(&msg) {
-                eprintln!("skipping: BASIC arithmetic GE-225 lowering gap (expected): {msg}");
-                return;
-            }
-            panic!("unexpected BASIC -> GE-225 error: {e}");
-        }
-    }
-
-    let bytes = std::fs::read(&bin).expect("read .bin");
+    let bytes = basic_to_ge225("10 LET A = 1 + 2\n20 END\n")
+        .unwrap_or_else(|e| panic!("BASIC 1 + 2 must compile to GE-225: {e}"));
     assert_eq!(bytes.len() % 3, 0);
-    // Must contain an ADD instruction word (0x04 in byte 0 of
-    // some 3-byte chunk).
     assert!(
-        bytes.as_chunks::<3>().0.iter().any(|w| w[0] == 0x04),
-        ".bin must contain at least one ADD word for `1 + 2`; got {bytes:02x?}"
+        bytes.chunks(3).any(|w| w[0] == 0x04),
+        "must contain an ADD word; got {bytes:02x?}"
     );
-    // And an HLT for END.
     assert!(
-        bytes.windows(3).any(|w| w == [0x00, 0x00, 0x00]),
-        ".bin must contain HLT for END statement; got {bytes:02x?}"
+        bytes.chunks(3).any(|w| w == [0x00, 0x00, 0x00]),
+        "must contain HLT; got {bytes:02x?}"
     );
 }
 
-/// BASIC with PRINT — exercises the `call_builtin` IIR op, which
-/// **is NOT yet supported** by iir-to-ge225 v0.7.0.  This test is
-/// here to (a) document the gap, and (b) confirm the gap is
-/// reported via the standard `UnsupportedOp` error so it'll be
-/// caught by the skip clause and a future implementation will
-/// automatically activate the test.
+/// Every named expected-unsupported program fails with its named error.
 #[test]
-fn end_to_end_basic_print_documents_call_builtin_gap() {
-    let dir = tempfile::tempdir().expect("tempdir");
-    let src = dir.path().join("smoke.bas");
-    let bin = dir.path().join("smoke.bin");
-    std::fs::write(&src, b"10 LET A = 5\n20 PRINT A\n30 END\n").unwrap();
-
-    let result = lang_aot::compile_file_to_ge225_bin(
-        &src,
-        &bin,
-        lang_aot::Language::DartmouthBasic,
-    );
-
-    match result {
-        Ok(()) => {
-            // If a future iir-to-ge225 implements call_builtin,
-            // the test still passes — just verify the .bin is
-            // non-empty and word-aligned.
-            let bytes = std::fs::read(&bin).expect("read .bin");
-            assert!(!bytes.is_empty());
-            assert_eq!(bytes.len() % 3, 0);
-            eprintln!(
-                "BASIC PRINT now compiles to GE-225 — call_builtin gap closed; \
-                 {} bytes emitted",
-                bytes.len()
-            );
-        }
-        Err(e) => {
-            let msg = format!("{e}");
-            // The gap MUST be reported via one of the canonical
-            // lowering-gap errors so the cascade can detect it.
-            assert!(
-                is_ge225_lowering_gap(&msg),
-                "BASIC PRINT failed with non-gap error (broken cascade): {msg}"
-            );
-            eprintln!("documented: BASIC PRINT GE-225 lowering gap: {msg}");
+fn end_to_end_basic_expected_ge225_unsupported_cases_fail_with_named_error() {
+    for (name, source, fragment) in EXPECTED_GE225_UNSUPPORTED {
+        match basic_to_ge225(source) {
+            Ok(b) => panic!("{name}: expected GE-225 failure containing {fragment:?}, compiled {} bytes (gap closed: remove the row)", b.len()),
+            Err(msg) => assert!(
+                msg.contains(fragment),
+                "{name}: expected error containing {fragment:?}, got {msg}"
+            ),
         }
     }
 }

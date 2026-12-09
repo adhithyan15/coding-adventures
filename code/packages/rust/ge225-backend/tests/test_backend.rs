@@ -119,6 +119,41 @@ fn const_bool_true_lowers_to_lda_1() {
     assert_eq!(bytes, vec![0x01, 0x00, 0x01, 0x00, 0x00, 0x00]);
 }
 
+/// An exactly integral `f64` literal (BASIC's `LET A = 5` emits
+/// `const_f64 5.0`) lowers identically to the integer `5`.
+#[test]
+fn integral_float_const_lowers_like_int() {
+    let cir = vec![
+        ci("const_f64", Some("v"), vec![CIROperand::Float(5.0)], "f64"),
+        ci("ret_f64", None, vec![CIROperand::Var("v".into())], "f64"),
+    ];
+    let bytes = compile(&ctx("five", &[], "f64"), &cir).expect("lowering");
+    assert_eq!(bytes, vec![0x01, 0x00, 0x05, 0x00, 0x00, 0x00]);
+    // Negative integral floats use the same two's-complement 16-bit path.
+    let neg = vec![ci("const_f64", Some("v"), vec![CIROperand::Float(-1.0)], "f64")];
+    assert_eq!(&compile(&ctx("m", &[], "f64"), &neg).unwrap()[..3], &[0x01, 0xff, 0xff]);
+}
+
+/// The GE-225 lane is integer-only: fractional / non-finite / huge
+/// float literals must be rejected explicitly, never truncated.
+#[test]
+fn non_integral_float_const_is_rejected_not_truncated() {
+    for v in [2.5, f64::NAN, f64::INFINITY, -0.25] {
+        let cir = vec![ci("const_f64", Some("v"), vec![CIROperand::Float(v)], "f64")];
+        match compile(&ctx("f", &[], "f64"), &cir) {
+            Err(BackendError::InvalidOperand(m)) => {
+                assert!(m.contains("not integral"), "{m}");
+            }
+            other => panic!("{v}: expected InvalidOperand, got {other:?}"),
+        }
+    }
+    let big = vec![ci("const_f64", Some("v"), vec![CIROperand::Float(1.0e9)], "f64")];
+    assert!(matches!(
+        compile(&ctx("f", &[], "f64"), &big),
+        Err(BackendError::ImmediateOutOfRange(_))
+    ));
+}
+
 /// `const a=3; const b=4; add c, a, b; ret c` → 21 bytes.
 #[test]
 fn trivial_add_is_twentyone_bytes() {
