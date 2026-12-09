@@ -459,14 +459,13 @@ describe("CSSEmitter — complex selectors", () => {
 
   it("emits descendant combinator (space)", () => {
     const css = transpile(".parent .child { color: green; }");
-    expect(css).toContain(".parent");
-    expect(css).toContain(".child");
+    expect(css).toContain(".parent .child {");
+    expect(css).not.toContain(".parent.child");
   });
 
   it("emits multiple classes on same element", () => {
     const css = transpile(".btn.active { display: block; }");
-    expect(css).toContain(".btn");
-    expect(css).toContain(".active");
+    expect(css).toContain(".btn.active {");
   });
 
   it("emits STAR universal selector", () => {

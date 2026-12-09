@@ -33,12 +33,9 @@ class TestEndToEndClassification:
     """Test: train a simple classifier with softmax output."""
 
     def test_binary_classification(self):
-        model = Sequential(
-            [
-                Dense(4, activation="relu"),
-                Dense(2, activation="softmax"),
-            ]
-        )
+        hidden = Dense(4, activation="relu")
+        output = Dense(2, activation="softmax")
+        model = Sequential([hidden, output])
         model.compile(
             optimizer="adam",
             loss="categorical_crossentropy",
@@ -54,6 +51,15 @@ class TestEndToEndClassification:
             [[1.0, 0.0], [0.0, 1.0], [1.0, 0.0], [0.0, 1.0]],
             shape=(4, 2),
         )
+
+        # Build the layers lazily, then pin their starting weights. Each class
+        # activates different ReLU units, and zero logits begin at chance.
+        # Random Glorot weights can silence every unit for both classes.
+        model(x)
+        assert hidden.kernel is not None
+        assert output.kernel is not None
+        hidden.kernel.data[:] = [0.5, -0.25, 0.25, -0.5, -0.25, 0.5, -0.5, 0.25]
+        output.kernel.data[:] = [0.0] * output.kernel.numel
 
         history = model.fit(x, y, epochs=30, batch_size=4, verbose=0)
         assert history.history["loss"][-1] < history.history["loss"][0]

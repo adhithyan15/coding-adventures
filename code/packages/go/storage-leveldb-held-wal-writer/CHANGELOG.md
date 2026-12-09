@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Add `OpenWithBudget` to refuse WAL recovery before mutation when bounded admission fails.
 - Add a single-WAL writer that recovers its append point, serializes durable batches, and publishes acknowledged values to readers.
 - Add `LastSequence` for the acknowledged publication high-water.
 
