@@ -3,10 +3,13 @@
 //! ```text
 //! ingot4-proofs gen   [--receipt <path>]     run every claim, write the receipt
 //! ingot4-proofs check [--receipt <path>]     run every claim again, compare byte for byte
+//! ingot4-proofs gen-cpu   [--receipt <path>] the same for the whole-CPU claims (`cpu.rs`)
+//! ingot4-proofs check-cpu [--receipt <path>]
 //! ```
 //!
-//! The default receipt is `receipts/blocks.txt` (relative to the working directory, which is
-//! the program directory in the BUILD). Exit 0: every gate passed (and, for `check`, the
+//! The default receipt is `receipts/blocks.txt` for the block claims and `receipts/cpu.txt`
+//! for the whole-CPU refinement (relative to the working directory, which is the program
+//! directory in the BUILD). Exit 0: every gate passed (and, for `check`, the
 //! committed receipt is current). Exit 1: a finding (`HW01` to `HW10`, or an internal error of
 //! the engine). Exit 2: bad arguments or an unreadable, unwritable or oversized file.
 //!
@@ -19,6 +22,7 @@
 //! process is followed (without `libc`, and no `unsafe`, there is no `O_NOFOLLOW`); the handle
 //! check and the size cap bound what such a swap can do, they do not prevent it.
 
+use crate::cpu::{self, CpuSpecs, Cpus};
 use crate::{check_bytes, generate, Blocks, Specs};
 use hw_proof::{Failure, Generated};
 use std::fs;
@@ -37,20 +41,30 @@ pub enum Cmd {
     Gen(PathBuf),
     /// Run the claims and compare with the committed receipt.
     Check(PathBuf),
+    /// Run the whole-CPU claims and write their receipt.
+    GenCpu(PathBuf),
+    /// Run the whole-CPU claims and compare with the committed receipt.
+    CheckCpu(PathBuf),
 }
 
 /// Parse the arguments after the program name; `None` is a usage error.
 pub fn parse(args: &[String]) -> Option<Cmd> {
     let (verb, rest) = args.split_first()?;
+    let default = match verb.as_str() {
+        "gen" | "check" => DEFAULT_RECEIPT,
+        "gen-cpu" | "check-cpu" => cpu::DEFAULT_RECEIPT,
+        _ => return None,
+    };
     let path = match rest {
-        [] => PathBuf::from(DEFAULT_RECEIPT),
+        [] => PathBuf::from(default),
         [flag, p] if flag == "--receipt" => PathBuf::from(p),
         _ => return None,
     };
     match verb.as_str() {
         "gen" => Some(Cmd::Gen(path)),
         "check" => Some(Cmd::Check(path)),
-        _ => None,
+        "gen-cpu" => Some(Cmd::GenCpu(path)),
+        _ => Some(Cmd::CheckCpu(path)),
     }
 }
 
@@ -197,6 +211,16 @@ pub fn report(g: &Generated) -> Vec<String> {
 
 /// Run a command on the real blocks. Returns `(exit code, stdout lines, stderr lines)`.
 pub fn run(cmd: &Cmd) -> (u8, Vec<String>, Vec<String>) {
+    if let Cmd::GenCpu(_) | Cmd::CheckCpu(_) = cmd {
+        return match Cpus::build().and_then(|c| CpuSpecs::new(&c).map(|s| (c, s))) {
+            Ok((cpus, specs)) => run_cpu_with(cmd, &cpus, &specs),
+            Err(e) => (
+                2,
+                vec![],
+                vec![format!("cannot build the CPU netlists: {e}")],
+            ),
+        };
+    }
     let blocks = match Blocks::build() {
         Ok(b) => b,
         Err(e) => return (2, vec![], vec![format!("cannot build the netlists: {e}")]),
@@ -208,6 +232,12 @@ pub fn run(cmd: &Cmd) -> (u8, Vec<String>, Vec<String>) {
 pub fn run_with(cmd: &Cmd, blocks: &Blocks, specs: &Specs) -> (u8, Vec<String>, Vec<String>) {
     let finding = |f: Failure| (1u8, vec![], vec![f.to_string()]);
     match cmd {
+        // The whole-CPU commands have their own runner; handing one to this one is a usage error.
+        Cmd::GenCpu(_) | Cmd::CheckCpu(_) => (
+            2,
+            vec![],
+            vec!["a whole-CPU command needs run_cpu_with".to_string()],
+        ),
         Cmd::Gen(path) => {
             if let Err(e) = validate_path(path) {
                 return (2, vec![], vec![e]);
@@ -240,13 +270,73 @@ pub fn run_with(cmd: &Cmd, blocks: &Blocks, specs: &Specs) -> (u8, Vec<String>, 
     }
 }
 
+/// [`run_cpu_with`] on netlists that may have failed to build (exit 2, with the reason).
+pub fn run_cpu_built(
+    cmd: &Cmd,
+    built: Result<(Cpus, CpuSpecs), String>,
+) -> (u8, Vec<String>, Vec<String>) {
+    match built {
+        Ok((cpus, specs)) => run_cpu_with(cmd, &cpus, &specs),
+        Err(e) => (
+            2,
+            vec![],
+            vec![format!("cannot build the CPU netlists: {e}")],
+        ),
+    }
+}
+
+/// Run a whole-CPU command on given netlists and specifications (`gen-cpu`, `check-cpu`).
+/// Same exit codes as [`run_with`]; a block command is a usage error here.
+pub fn run_cpu_with(cmd: &Cmd, cpus: &Cpus, specs: &CpuSpecs) -> (u8, Vec<String>, Vec<String>) {
+    let finding = |f: Failure| (1u8, vec![], vec![f.to_string()]);
+    match cmd {
+        Cmd::GenCpu(path) => {
+            if let Err(e) = validate_path(path) {
+                return (2, vec![], vec![e]);
+            }
+            let g = match cpu::generate(cpus, specs) {
+                Ok(g) => g,
+                Err(f) => return finding(f),
+            };
+            if let Err(e) = write_receipt(path, &g.text) {
+                return (2, vec![], vec![e]);
+            }
+            let mut out = report(&g);
+            out.push(format!("wrote {}", path.display()));
+            (0, out, vec![])
+        }
+        Cmd::CheckCpu(path) => {
+            let committed = match read_receipt(path) {
+                Ok(b) => b,
+                Err(e) => return (2, vec![], vec![e]),
+            };
+            match cpu::check_bytes(cpus, specs, &committed) {
+                Ok(g) => {
+                    let mut out = report(&g);
+                    out.push(format!("{} is current", path.display()));
+                    (0, out, vec![])
+                }
+                Err(f) => finding(f),
+            }
+        }
+        _ => (
+            2,
+            vec![],
+            vec!["a block command needs run_with".to_string()],
+        ),
+    }
+}
+
 /// The whole program: arguments in, two writers out, exit code back. `main` only calls this,
 /// so every path is testable. An argument that is not UTF-8 arrives as `None` and is a usage
 /// error (exit 2), and a failed write to standard output is exit 2, never a panic.
 pub fn main_with(args: &[Option<String>], out: &mut dyn Write, err: &mut dyn Write) -> u8 {
     let text: Option<Vec<String>> = args.iter().cloned().collect();
     let Some(cmd) = text.as_deref().and_then(parse) else {
-        let _ = writeln!(err, "usage: ingot4-proofs <gen|check> [--receipt <path>]");
+        let _ = writeln!(
+            err,
+            "usage: ingot4-proofs <gen|check|gen-cpu|check-cpu> [--receipt <path>]"
+        );
         return 2;
     };
     let (code, lines, errors) = run(&cmd);
