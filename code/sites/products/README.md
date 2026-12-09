@@ -12,6 +12,13 @@ but is multi-route.
 | `/coding-adventures/products/<slug>/docs/` | Docs index for a product with a `docs` list (PF-021) |
 | `/coding-adventures/products/<slug>/docs/<page>/` | One docs page per `docs` entry |
 
+Language Platform's `compiler-paths` docs page maps the implemented Twig,
+Dartmouth BASIC and Brainfuck IIR routes alongside Semantic IR translation.
+Its source is `docs/compiler-paths.md`; the documentation contract is
+[`LANG105`](../../specs/LANG105-language-pipeline-documentation.md). The page
+labels its source snapshot and distinguishes source inspection from runtime
+evidence. Detailed executable walkthroughs are separate incremental deliveries.
+
 Seed pages: `build-tool`, `kiln`, `lattice`.
 
 ## Pipeline
