@@ -7,7 +7,7 @@
 //! `hnlf-sha256:<hex>`.
 //!
 //! The normative description is `code/specs/hnl-flat-format.md`. This crate
-//! is slice 1 of it: the value model, [`read`], [`write`], [`identity`] and a
+//! is slice 1 of it: the value model, [`read`], [`write()`], [`identity`] and a
 //! reference model of the cycle semantics ([`Machine`]). The conversions
 //! to and from HNL JSON (spec section 5) are a later slice.
 //!
