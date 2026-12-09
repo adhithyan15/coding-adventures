@@ -275,3 +275,98 @@ fn the_next_state_logic_of_a_dont_care_flop_is_not_a_candidate() {
     );
     assert_eq!(rep.rows[0].control_index, Some(0));
 }
+
+// --------------------------------------------- the control builds are the same (N2) --
+
+/// The toy machine whose `step_A` is the identity from the `after`th symbolic call on: the
+/// first builds (the reference and the obligation) are right, a later one (a control's) is not.
+struct LateStep {
+    inner: ToyIsa,
+    calls: std::cell::Cell<usize>,
+    after: usize,
+}
+
+impl Machine for LateStep {
+    fn fields(&self) -> Vec<FieldDef> {
+        Machine::fields(&self.inner)
+    }
+    fn step<D: BvDomain>(&self, d: &mut D, a: &[D::V], e: &[D::V]) -> Result<Vec<D::V>, String> {
+        if std::any::type_name::<D>().contains("Symbolic") {
+            let n = self.calls.get();
+            self.calls.set(n + 1);
+            if n >= self.after {
+                return Ok(a.to_vec());
+            }
+        }
+        self.inner.step(d, a, e)
+    }
+    fn init<D: BvDomain>(&self, d: &mut D, a: &[D::V]) -> Result<D::V, String> {
+        self.inner.init(d, a)
+    }
+    fn ext<D: BvDomain>(
+        &self,
+        d: &mut D,
+        k: usize,
+        ins: &[SpecIo<D::V>],
+    ) -> Result<Vec<D::V>, String> {
+        self.inner.ext(d, k, ins)
+    }
+    fn done<D: BvDomain>(
+        &self,
+        d: &mut D,
+        k: usize,
+        a: &[D::V],
+        ins: &[SpecIo<D::V>],
+    ) -> Result<D::V, String> {
+        self.inner.done(d, k, a, ins)
+    }
+    fn obs<D: BvDomain>(
+        &self,
+        d: &mut D,
+        k: usize,
+        a: &[D::V],
+        ins: &[SpecIo<D::V>],
+    ) -> Result<Vec<D::V>, String> {
+        self.inner.obs(d, k, a, ins)
+    }
+}
+
+/// A machine that answers differently when a control's obligation is built is refused: the
+/// control must be the obligation that was solved, with one thing sabotaged.
+#[test]
+fn a_machine_that_changes_after_the_obligation_is_built_is_refused_in_the_controls() {
+    let net = toy_cpu(ToyNet::Good);
+    let p = ToyParts::good();
+    let mut seen = Vec::new();
+    for after in 0..40 {
+        let m = LateStep {
+            inner: ToyIsa::good(),
+            calls: std::cell::Cell::new(0),
+            after,
+        };
+        let r = Refinement::new(&m, TOY_SRC, 2)
+            .abs(toy_abs())
+            .boundary("phase0", &p.phase0)
+            .inv(&p.zlow)
+            .inv(&p.lat_clear)
+            .rst(&p.rst)
+            .observe_memory("addr")
+            .observe("acc")
+            .ignore_output("ph")
+            .data_input("rom");
+        let res = prove(
+            &Claim::refine("gate/toy/refine", &r, "gate/toy/inv", "gate/toy/reset2"),
+            &net,
+            &Limits::default(),
+        );
+        seen.push(match res {
+            Ok(_) => "ok".to_string(),
+            Err(f) => f.to_string(),
+        });
+    }
+    assert!(
+        seen.iter()
+            .any(|m| m.contains("does not reproduce the obligation")),
+        "{seen:#?}"
+    );
+}
