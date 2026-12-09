@@ -5,7 +5,7 @@
  * in `responsive-probe.ts` (in-page).  This file wires them to the host:
  *
  *   - reads the named dist directories and manifests          (AuditHost)
- *   - drives Chrome through puppeteer-core at `CHROME_PATH`   (BrowserDriver)
+ *   - drives Chrome through Playwright (`chromium`) at `CHROME_PATH`   (BrowserDriver)
  *   - writes one JSON report                                   (AuditHost)
  *
  * Capabilities are explicit (CLAUDE.md rules 16-19):
@@ -23,14 +23,14 @@
  *
  * `runAudit` takes the host and the driver as arguments, so the whole run loop
  * (bounds, concurrency, reconciliation, report) is unit-tested with fakes and
- * only `createPuppeteerDriver` needs a real browser.
+ * only `createPlaywrightDriver` needs a real browser.
  *
  * Exit codes: 0 PASS, 1 FAIL, 2 INCOMPLETE, 3 usage or environment error.
  */
 import { lstat, mkdir, readdir, readFile, realpath, writeFile } from "node:fs/promises";
 import { dirname, extname, isAbsolute, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
-import puppeteer, { type Browser, type Page } from "puppeteer-core";
+import { chromium, type Browser, type BrowserContext, type Page, type Route } from "@playwright/test";
 import {
   AUDIT_WIDTHS,
   DEFAULT_BOUNDS,
@@ -372,7 +372,7 @@ export function createNodeHost(): AuditHost {
 }
 
 // ---------------------------------------------------------------------------
-// puppeteer-core driver
+// Playwright driver (`chromium` from the approved @playwright/test package)
 // ---------------------------------------------------------------------------
 
 const CHROME_ARGS = [
@@ -385,55 +385,65 @@ const CHROME_ARGS = [
   "--no-default-browser-check",
 ];
 
-export async function createPuppeteerDriver(chromePath: string): Promise<BrowserDriver> {
-  const args = [...CHROME_ARGS];
-  // Chrome refuses to run its sandbox as root (typical in containers); CI runs unprivileged.
-  if (typeof process.getuid === "function" && process.getuid() === 0) args.push("--no-sandbox");
-  const browser: Browser = await puppeteer.launch({ executablePath: chromePath, headless: true, args, handleSIGINT: true });
+export async function createPlaywrightDriver(chromePath: string): Promise<BrowserDriver> {
+  // Playwright adds `--no-sandbox` unless `chromiumSandbox: true`.  Keep Chrome's
+  // sandbox on everywhere except as root (typical in containers), where Chrome
+  // refuses to start with it; CI runs unprivileged with CHROME_DEVEL_SANDBOX.
+  const isRoot = typeof process.getuid === "function" && process.getuid() === 0;
+  const browser: Browser = await chromium.launch({
+    executablePath: chromePath,
+    headless: true,
+    args: CHROME_ARGS,
+    chromiumSandbox: !isRoot,
+    handleSIGINT: true,
+  });
   return {
     async version() {
-      const raw = await browser.version(); // e.g. "HeadlessChrome/158.0.8127.88"
-      const [product, version] = raw.split("/");
-      return { product: product ?? raw, version: version ?? "" };
+      // Playwright reports the bare version, e.g. "158.0.8127.88".
+      return { product: "HeadlessChrome", version: browser.version() };
     },
     async openWorker() {
-      const page: Page = await browser.newPage();
-      await page.setJavaScriptEnabled(false);
-      await page.emulateMediaFeatures([{ name: "prefers-color-scheme", value: "light" }]);
+      const context: BrowserContext = await browser.newContext({
+        javaScriptEnabled: false,
+        colorScheme: "light",
+        deviceScaleFactor: 1,
+        serviceWorkers: "block",
+        viewport: { width: 320, height: 800 },
+      });
+      const page: Page = await context.newPage();
       let active: RouteProbeRequest | undefined;
       let rejected = new Set<string>();
       let requests = 0;
-      await page.setRequestInterception(true);
-      page.on("request", (request) => {
-        if (request.isInterceptResolutionHandled()) return;
+      await context.route("**/*", (route: Route) => {
+        const request = route.request();
         const url = request.url();
         if (url.startsWith("data:")) {
-          void request.continue();
+          void route.continue();
           return;
         }
         // Chrome itself asks for /favicon.ico when a page names no icon.  That is
         // browser chrome, not page content: answer 404 without recording it.
         // (An explicit <link rel=icon> to another URL is still audited.)
         if (url === `${AUDIT_ORIGIN}/favicon.ico`) {
-          void request.respond({ status: 404, body: "" });
+          void route.fulfill({ status: 404, body: "" });
           return;
         }
         const current = active;
         requests += 1;
         if (current === undefined || requests > current.maxRequests) {
           rejected.add(url.slice(0, 240));
-          void request.abort("blockedbyclient");
+          void route.abort("blockedbyclient");
           return;
         }
         void current.resolve(url).then(
           (resolution) => {
             if (resolution.kind === "serve") {
-              return request.respond({ status: resolution.status, contentType: resolution.contentType, body: Buffer.from(resolution.body) });
+              return route.fulfill({ status: resolution.status, contentType: resolution.contentType, body: Buffer.from(resolution.body) });
             }
             rejected.add(url.slice(0, 240));
-            return request.abort("blockedbyclient");
+            return route.abort("blockedbyclient");
           },
-          () => request.abort("failed"),
+          () => route.abort("failed"),
         );
       });
       return {
@@ -445,11 +455,11 @@ export async function createPuppeteerDriver(chromePath: string): Promise<Browser
           let error: string | undefined;
           try {
             const first = request.widths[0] ?? 320;
-            await page.setViewport({ width: first, height: 800, deviceScaleFactor: 1 });
+            await page.setViewportSize({ width: first, height: 800 });
             const response = await page.goto(request.url, { waitUntil: "load", timeout: request.navigationTimeoutMs });
             if (response === null || !response.ok()) throw new Error(`navigation status ${response?.status() ?? "none"}`);
             for (const [i, width] of request.widths.entries()) {
-              await page.setViewport({ width, height: 800, deviceScaleFactor: 1 });
+              await page.setViewportSize({ width, height: 800 });
               const result = (await withTimeout(page.evaluate(buildProbeExpression(request.probeOptionsFor(width, i === 0))), request.navigationTimeoutMs, "probe timed out")) as ProbeResult;
               perWidth.push({ width, result });
             }
@@ -460,7 +470,7 @@ export async function createPuppeteerDriver(chromePath: string): Promise<Browser
           return { perWidth, rejectedRequests: [...rejected], ...(error === undefined ? {} : { error }) };
         },
         async close() {
-          await page.close();
+          await context.close();
         },
       };
     },
@@ -571,7 +581,7 @@ async function main(): Promise<number> {
     return 3;
   }
   const host = createNodeHost();
-  const driver = await createPuppeteerDriver(chromePath);
+  const driver = await createPlaywrightDriver(chromePath);
   try {
     // The application boundary is the one place native paths are interpreted:
     // turn every operator-supplied directory and manifest into an absolute path

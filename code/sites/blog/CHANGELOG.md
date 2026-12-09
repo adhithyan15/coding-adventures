@@ -22,7 +22,7 @@ are recorded here.
   size-bounded report), `responsive-probe.ts` (in-page measurement, including
   attribution of overflow to elements and text runs, clipped content, scroll
   regions, rendered text size, viewport meta, missing stylesheets, image
-  distortion) and `responsive-audit.ts` (puppeteer-core boundary that serves only
+  distortion) and `responsive-audit.ts` (Playwright boundary that serves only
   audited files, aborts and records every other request, runs JavaScript-disabled
   at 320/360/390/768/1280 px, writes a JSON report). Run with
   `npm run quality:responsive`.
@@ -34,8 +34,11 @@ are recorded here.
   `responsive-audit.fixtures.test.ts`, which runs the real audit over them (needs
   `CHROME_PATH`; otherwise reported as skipped, not passed).
 - Unit tests for the pure core and for the run loop with a fake host and browser.
-- `puppeteer-core` 25.12.0 as an exact-pinned direct devDependency (already
-  present in the lockfile via Lighthouse); added to the npm allowlist.
+- `@playwright/test` 1.64.0 (exact-pinned, already on the npm allowlist and used
+  by visicalc release tests) as the browser driver: `chromium.launch` with
+  `executablePath: CHROME_PATH` and Chrome's sandbox kept on (`chromiumSandbox`
+  true unless running as root). No new npm dependency name, so the allowlist is
+  unchanged (an earlier revision used `puppeteer-core`, which the policy rejects).
 - Not yet run, and reported as `NOT_RUN` in every report: dark theme, landscape,
   200% text zoom, 400% reflow, keyboard/touch interaction, print, forced colors.
   No CI step is wired yet; the spec says where it belongs.

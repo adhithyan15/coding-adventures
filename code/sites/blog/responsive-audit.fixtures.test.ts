@@ -11,7 +11,7 @@
  */
 import { fileURLToPath } from "node:url";
 import { describe, expect, it, beforeAll, afterAll } from "vitest";
-import { createNodeHost, createPuppeteerDriver, runAudit, type BrowserDriver } from "./responsive-audit.js";
+import { createNodeHost, createPlaywrightDriver, runAudit, type BrowserDriver } from "./responsive-audit.js";
 import type { FindingKind, Report, RouteResult } from "./responsive-audit-core.js";
 
 const chromePath = process.env.CHROME_PATH;
@@ -36,7 +36,7 @@ describe.skipIf(!haveChrome)("responsive audit negative controls (real Chrome)",
   const kinds = (name: string): FindingKind[] => Object.keys(route(name).counts) as FindingKind[];
 
   beforeAll(async () => {
-    driver = await createPuppeteerDriver(chromePath!);
+    driver = await createPlaywrightDriver(chromePath!);
     report = await runAudit({ mounts: PAGES.map((name) => ({ dir: fixtureDir(name), dest: name })), allowMissingManifest: true, bounds: { concurrency: 2 } }, createNodeHost(), driver);
   }, 120_000);
   afterAll(async () => {
@@ -115,7 +115,7 @@ describe.skipIf(!haveChrome)("responsive audit negative controls (real Chrome)",
 describe.skipIf(!haveChrome)("deploy-manifest negative controls (real Chrome)", () => {
   let driver: BrowserDriver;
   beforeAll(async () => {
-    driver = await createPuppeteerDriver(chromePath!);
+    driver = await createPlaywrightDriver(chromePath!);
   }, 60_000);
   afterAll(async () => {
     await driver?.close();

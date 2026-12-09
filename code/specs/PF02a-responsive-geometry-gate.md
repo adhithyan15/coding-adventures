@@ -22,7 +22,7 @@ harness (`release-web-quality.ts`, `web-quality.ts`).
 | --- | --- | --- |
 | `responsive-audit-core.ts` | Pure: route inventory, sha256 binding, URL/mount mapping, manifest reconciliation, finding classification, policy table, verdict, bounds, report shape. | None. No I/O, no clock, no environment. |
 | `responsive-probe.ts` | One self-contained, serialisable function evaluated inside the page. Returns raw findings and per-kind counts for the current viewport. | Reads the page's DOM/layout only. |
-| `responsive-audit.ts` | Effectful boundary: reads dist directories, launches Chrome through `puppeteer-core`, serves only the audited bytes, records every other request, writes the JSON report. | Read the named dist directories and manifests; write one report file; spawn the browser at `CHROME_PATH`. |
+| `responsive-audit.ts` | Effectful boundary: reads dist directories, launches Chrome through `chromium` from the already-approved `@playwright/test`, serves only the audited bytes, records every other request, writes the JSON report. | Read the named dist directories and manifests; write one report file; spawn the browser at `CHROME_PATH`. |
 
 The core receives file listings, bytes and clocks as arguments (CLAUDE.md rules
 16-19). The boundary is the only module that touches the host, and it injects

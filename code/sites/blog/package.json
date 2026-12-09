@@ -47,12 +47,12 @@
   },
   "devDependencies": {
     "@coding-adventures/forme-cli": "file:../../packages/typescript/forme-cli",
+    "@playwright/test": "1.64.0",
     "@types/node": "^22.0.0",
     "@vitest/coverage-v8": "^4.1.11",
     "chrome-launcher": "1.2.2",
     "happy-dom": "^21.0.4",
     "lighthouse": "13.5.0",
-    "puppeteer-core": "25.12.0",
     "typescript": "^5.0.0",
     "tsx": "^4.0.0",
     "vitest": "^4.1.11"
