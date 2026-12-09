@@ -416,6 +416,44 @@ test-suite spec
         self.assertLess(time.monotonic() - started, 5.0)
         self.assertEqual(freeze.parse_ruby("\n\n  gem 'compiler-ir'\n", "l"), ["compiler-ir"])
 
+    def test_go_tabs_and_quoted_versions(self) -> None:
+        text = (
+            "require\texample.com/x/compiler-ir v1.0.0\n"
+            "replace\tx/y => ../ir-optimizer\n"
+            'require example.com/x/ir-to-wasm-compiler "v1.0.0"\n'
+            "require (\n\t\"example.com/x/cir-to-compiler-ir\" `v1.0.0`\n)\n"
+        )
+        names = {freeze.canonical(raw) for raw in freeze.parse_go_mod(text, "l")}
+        for name in ("compiler-ir", "ir-optimizer", "ir-to-wasm-compiler", "cir-to-compiler-ir"):
+            self.assertIn(name, names)
+
+    def test_npm_bare_relative_path_values_are_read(self) -> None:
+        self.pkg(
+            "typescript",
+            "a",
+            "package.json",
+            json.dumps({"dependencies": {"alias": "../compiler-ir", "other": "./x/../ir-optimizer"}}),
+        )
+        deps = self.deps_of("code/packages/typescript/a")
+        self.assertIn("compiler-ir", deps)
+        self.assertIn("ir-optimizer", deps)
+
+    def test_pep503_separator_runs_collapse(self) -> None:
+        for raw in ("coding-adventures-compiler_-ir", "compiler.-ir", "compiler__ir", "ir--optimizer"):
+            with self.subTest(raw=raw):
+                self.assertIn(freeze.canonical(raw), ("compiler-ir", "ir-optimizer"))
+
+    def test_gemspec_regex_is_linear_and_gem_paren_form_is_read(self) -> None:
+        import time
+
+        started = time.monotonic()
+        freeze.parse_ruby("add_dependency" + " " * 200_000 + "x", "l")
+        self.assertLess(time.monotonic() - started, 5.0)
+        self.assertEqual(
+            freeze.parse_ruby('gem("coding_adventures_compiler_ir")\n', "l"),
+            ["coding_adventures_compiler_ir"],
+        )
+
     def test_tracked_symlink_under_a_package_root_is_an_error(self) -> None:
         self.tree.write("code/packages/typescript/compiler-ir/package.json", "{}")
         (self.tree.root / "code/packages/typescript/alias").symlink_to("compiler-ir")

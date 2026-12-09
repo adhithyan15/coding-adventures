@@ -146,7 +146,9 @@ working.
    Fail-closed choices from the security review:
    - Path-like names are resolved with `normpath` before the last segment is taken, so `file:../compiler-ir/.` still names `compiler-ir`.
    - A Go major-version suffix (`/v2`) is dropped, and backticks are stripped.
-   - npm `file:`, `link:`, `workspace:`, `portal:` and `npm:` alias values are read, because an alias key is arbitrary.
+   - Every npm dependency value is read, not just the key, because an alias key is arbitrary. That covers `file:`, `link:` and bare `../x` paths and `npm:` aliases.
+   - `[-_.]+` collapses to one separator, as in PEP 503.
+   - Go directives accept tabs and quoted paths or versions.
    - Comments are not stripped from `mix.exs`, rockspecs or Perl manifests, so a commented-out dependency counts.
    - `go.mod` comments are stripped only outside quotes, and Cabal comments only as whole lines.
    - A tracked symlink or submodule under a package root is an error.

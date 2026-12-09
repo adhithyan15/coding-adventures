@@ -238,7 +238,9 @@ def canonical(raw: str) -> str:
     if re.search(r"[A-Z]", text):
         text = _CAMEL_PREFIX_RE.sub("", text)
         text = _CAMEL_SPLIT_RE.sub("-", text)
-    text = re.sub(r"[_.:\s]+", "-", text.lower()).strip("-")
+    # ``[-_.]+`` is one separator (PEP 503), so ``compiler_-ir`` and
+    # ``compiler.-ir`` are ``compiler-ir`` too (security review, round 2).
+    text = re.sub(r"[-_.:\s]+", "-", text.lower()).strip("-")
     text = text.removeprefix("coding-adventures-")
     return text
 
@@ -327,7 +329,6 @@ def parse_pyproject(text: str, label: str) -> list[str]:
 
 
 NPM_TABLES = ("dependencies", "devDependencies", "peerDependencies", "optionalDependencies")
-NPM_VALUE_PROTOCOLS = ("file:", "link:", "workspace:", "portal:", "npm:")
 
 
 def parse_package_json(text: str, label: str) -> list[str]:
@@ -343,11 +344,12 @@ def parse_package_json(text: str, label: str) -> list[str]:
         if isinstance(table, dict):
             for key, value in table.items():
                 out.append(str(key))
-                # The key of an npm alias is arbitrary, so the value is
-                # what names the real package: ``file:``/``link:`` paths,
-                # ``workspace:`` and ``npm:`` aliases.  Plain version
-                # ranges canonicalise to nothing that names a package.
-                if isinstance(value, str) and value.startswith(NPM_VALUE_PROTOCOLS):
+                # The key of an npm alias is arbitrary, so every value is
+                # read too: ``file:``/``link:`` paths, bare ``../x`` paths,
+                # ``workspace:`` and ``npm:`` aliases.  Version ranges
+                # canonicalise to junk that names no package, so reading
+                # them only risks a false positive, which fails closed.
+                if isinstance(value, str):
                     out.append(value)
     return out
 
@@ -379,8 +381,13 @@ def strip_line_comment(line: str, marker: str, quotes: str) -> str:
     return line
 
 
-_GO_REQUIRE_RE = re.compile(r"^\s*(?:require\s+)?(\S+)\s+v\S+")
-_GO_REPLACE_RE = re.compile(r"^\s*(?:replace\s+)?(\S+)(?:\s+v\S+)?\s*=>\s*(\S+)")
+# Go accepts tabs as separators and quoted module paths and versions
+# (``require x "v1.0.0"``), so neither the keyword nor the version is
+# matched literally (security review, round 2).
+_GO_TOKEN = r"""(?:"[^"]*"|`[^`]*`|[^\s"`]+)"""
+_GO_KEYWORD_RE = re.compile(r"^(require|replace)\s+\S")
+_GO_REQUIRE_RE = re.compile(rf"^\s*(?:require\s+)?({_GO_TOKEN})\s+\S")
+_GO_REPLACE_RE = re.compile(rf"^\s*(?:replace\s+)?({_GO_TOKEN})(?:\s+{_GO_TOKEN})?\s*=>\s*({_GO_TOKEN})")
 
 
 def parse_go_mod(text: str, label: str) -> list[str]:
@@ -398,7 +405,7 @@ def parse_go_mod(text: str, label: str) -> list[str]:
         elif re.match(r"^(require|replace|exclude|retract)\s*\($", line):
             block = line.split("(")[0].strip()
             continue
-        elif line.startswith(("require ", "replace ")):
+        elif _GO_KEYWORD_RE.match(line):
             block = ""
             body = line
         else:
@@ -415,13 +422,15 @@ def parse_go_mod(text: str, label: str) -> list[str]:
     return out
 
 
+# ``\s*(?:\(\s*)?`` rather than ``\s*\(?\s*``: two adjacent ``\s*`` made a
+# long run of spaces quadratic (security review, round 2).
 _GEMSPEC_RE = re.compile(
-    r"""add(?:_runtime|_development)?_dependency\s*\(?\s*["']([^"']+)["']"""
+    r"""add(?:_runtime|_development)?_dependency\s*(?:\(\s*)?["']([^"']+)["']"""
 )
 # ``[ \t]`` rather than ``\s``: with MULTILINE, ``^\s*`` can run across
 # newlines, which made a run of blank lines quadratic (security review).
 _GEM_RE = re.compile(
-    r"""^[ \t]*gem[ \t]+["']([^"'\n]+)["'](?:[^#\n]*?path:[ \t]*["']([^"'\n]+)["'])?""",
+    r"""^[ \t]*gem(?:[ \t]+|[ \t]*\([ \t]*)["']([^"'\n]+)["'](?:[^#\n]*?path:[ \t]*["']([^"'\n]+)["'])?""",
     re.MULTILINE,
 )
 
