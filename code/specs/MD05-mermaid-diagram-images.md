@@ -113,7 +113,7 @@ a Linux text path exists; it is not the primary format.
 ### 3.1 Flow
 
 ```text
-```mermaid fence | .mmd file                       (source text, UTF-8)
+mermaid fence | .mmd file                         (source text, UTF-8)
   -> MermaidIrSource (injected)                    returns the MD04 envelope JSON
        app boundary: spawn `mermaid-to-diagram-ir` OR read committed envelope cache
   -> validate envelope (schema_version, status, bounds)           [pure]
@@ -166,10 +166,11 @@ files itself.
 
 ### 3.4 Determinism, identity, caching
 
-* The identity of one image is
-  `sha256("md05/1\n" + source.sha256 + "\n" + bridge.version + "\n" + parser.version + "\n" + renderer.version + "\n" + canonical-options)`.
-  It is recorded in an `<!-- -->`-free way: as the asset's content, not in
-  markup. (SVG output carries no timestamps, paths or random ids.)
+* The *build identity* of one image is the tuple
+  `(source sha256, bridge version, parser version, renderer version, options)`;
+  the envelope records the first three (MD04), `RENDERER_VERSION` is the fourth.
+  Forme's stage cache keys on that tuple. The SVG itself carries no timestamps,
+  paths or random ids, so equal identity gives equal bytes.
 * **File name = first 16 hex chars of `sha256(svg bytes)`**, so the URL changes
   iff the bytes change: `/…/diagrams/<hash16>.svg`. Equal input on any machine
   yields the same name; identical diagrams on one page or across pages share one
@@ -180,8 +181,8 @@ files itself.
   An envelope whose `parser.version`/`bridge.version` differ from the pinned ones
   is reported as stale by the refresh program, not silently used (release builds
   fail; preview builds warn).
-* Forme's stage cache keys on source + envelope + renderer version, so unchanged
-  diagrams are not re-rendered.
+* Unchanged diagrams are therefore not re-rendered when the identity is
+  unchanged.
 
 ### 3.5 Bounds
 
@@ -309,8 +310,8 @@ engine remains the reference until the TS stack passes the corpus for a family.
 
 | Slice | Content | Status |
 |-------|---------|--------|
-| 1 | This spec; `mermaid-diagram-image` TS package (envelope → artifact); products docs renderer integration; ONE pilot page; committed envelope; responsive evidence | this change |
-| 2 | Refresh program spawning `mermaid-to-diagram-ir` behind `MermaidIrSource`; `.mmd` support; `requireDiagrams` release switch in the other sites; freshness check in CI | blocked on MD04 merge |
+| 1 | This spec; `mermaid-diagram-image` TS package (envelope → artifact, provider, SVG dialect validator); products docs integration (`diagrams.ts`, `diagramFigure`); `refresh-diagrams.ts`; ONE pilot (`cli-builder-spec.md` §1.1 on `/products/cli-builder/docs/why-a-json-shaped-cli/`); committed envelope; responsive evidence | this change |
+| 2 | MD04 merged; CI runs `refresh-diagrams.ts --check`; a process-adapter `MermaidIrSource` so cache misses build on demand; `.mmd` file support; the blog and landing-page sites | blocked on MD04 merge |
 | 3 | Measured text: `TextMeasure` injection into layout; outlined glyph paths in `diagram-to-paint`; remove the system-font dependency; layout fixes for back edges and label collisions (DG02) | |
 | 4 | TS lexer/parser/IR for flowchart + state with Rust-vs-TS golden conformance | |
 | 5 | More families (sequence, ER, gantt, pie) in both IR and layout; groups in TS IR | |
@@ -323,10 +324,30 @@ engine remains the reference until the TS stack passes the corpus for a family.
 * TS graph layout draws a back edge over the forward edge and can stack labels of
   parallel edges (observed on the CLI Builder state machine); acyclic graphs are
   clean. The pilot therefore uses an acyclic diagram.
-* The refresh program and process adapter are not built (MD04 not merged), so the
-  committed envelope is produced by running the MD04 CLI by hand; the command is
-  documented next to the file.
+* `refresh-diagrams.ts` exists and spawns the MD04 CLI, but MD04 is not merged, so
+  nothing in CI can run it yet; the pilot envelope was produced by running it
+  locally, and `--check` (no spawn) verifies the committed envelope matches the
+  fence text. The site build itself never spawns a process.
 * No dark-theme variant of the artwork; the opaque light panel is deliberate.
 * Static analysis / sandbox gates for the new package follow the generic
   capability gates already in CI; no diagram-specific negative controls beyond
   the SVG dialect validator are claimed.
+
+## 8. Evidence recorded for slice 1
+
+* `mermaid-diagram-image`: 58 tests, 100% lines / 97% branches, including real Rust
+  envelopes, bound tests at limit and limit+1, hostile labels, and one negative
+  control per forbidden SVG construct.
+* Products site: `npm test` (169 tests, including the two-clean-builds
+  byte-identity test and the internal link check) and `npm run build` with the
+  verifier's route inventory including the diagram asset.
+* Pilot `/coding-adventures/products/cli-builder/docs/why-a-json-shaped-cli/`: Chrome
+  at 320/360/390/768/1280 CSS px, light and dark, no page-level horizontal overflow;
+  at 320-390 the drawing sits in the labelled, focusable scroll region (labels about
+  13 px), at 768 and above it fits. PF02a (`quality:responsive`, from
+  `claude/pf02-work`) still reports FAIL for the site overall because of findings
+  that predate this change (`figure.code > pre` unnamed scroll regions and
+  page-overflow on other routes); the three findings this change introduced (the
+  unnamed source `<pre>`) were fixed, and the pilot route's only remaining finding is
+  the pre-existing ASCII code figure further down the same page. Dark theme is not
+  an audited state of that gate yet.

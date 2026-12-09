@@ -8,7 +8,8 @@ import { promisify } from "node:util";
 import { describe, expect, it } from "vitest";
 import { checkLinks, productsLinkOptions } from "./link-check.ts";
 import { parseProductModel } from "./model.ts";
-import { docsRoutes } from "./render-docs.ts";
+import { diagramRoutes, docsRoutes } from "./render-docs.ts";
+import { gitRepoIo } from "./docs-generators.ts";
 import { indexPackages, loadPackages, parsePackages, slugsOfLine } from "./packages-model.ts";
 import { PACKAGES_LINE } from "./packages-scope.ts";
 import { packageRoutes } from "./render-packages.ts";
@@ -37,6 +38,7 @@ describe("reproducible build", () => {
         ...pageRoutes.map(route => `${route}/index.html`),
         "factory/now-building/index.html", // a constant page (now-building-page.ts), not a data file
         ...docsRoutes(models).map(route => route.slice(1)),
+        ...diagramRoutes(models, gitRepoIo(resolve(here, "../../.."))).map(route => route.slice(1)),
         ...packageRoutes(packages).map(route => route.slice(1)),
       ].sort(),
     );

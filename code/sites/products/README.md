@@ -47,6 +47,22 @@ example.
 Facts must come from the PF00 specification or the repository. Leave out
 anything you cannot verify.
 
+## Diagrams (MD05)
+
+A ```` ```mermaid ```` fence in a Markdown file that a docs page renders is drawn
+at build time into an SVG route (`/products/diagrams/<hash16>.svg`) and shown
+with `<img>`, a caption, the relationships as ordinary text and the source in a
+`<details>` ([MD05](../../specs/MD05-mermaid-diagram-images.md)). The envelope
+the Rust bridge produced for each fence is committed in `data/diagrams/<sha256
+of the fence text>.envelope.json`, so the site build needs no Rust toolchain.
+The build **fails** if a fence has no usable envelope (this site requires
+diagrams); a fence in the docs source that the bridge cannot draw is caught by
+
+```bash
+npx tsx refresh-diagrams.ts --check   # no process spawned
+MERMAID_TO_DIAGRAM_IR=/path/to/mermaid-to-diagram-ir npx tsx refresh-diagrams.ts   # (re)build missing envelopes
+```
+
 ## Commands
 
 ```bash
