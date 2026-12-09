@@ -378,6 +378,27 @@ Handler methods:
 - `_emit_priority` — `!important`
 - `_emit_default` — recurse children, emit tokens as-is
 
+### Selector whitespace is significant (amendment, issue #21009)
+
+The lexer skips whitespace and comments, so the grammar cannot distinguish
+`.a .b` (descendant combinator) from `.a.b` (one element with both classes):
+both parse to a single `compound_selector` of two `class_selector` children.
+Emitters MUST NOT paper over this by always joining or always spacing
+subclass selectors. Required behaviour:
+
+- Two adjacent selector components (`simple_selector`, `subclass_selector`,
+  pseudo-class arguments) written with no skipped text between them are
+  concatenated (`.a.b`, `div.a`, `.a:hover`, `.a[x]`, `:nth-child(2n+1)`).
+- Components separated in the source by any whitespace or comment (including
+  newlines) are separated by exactly one space (`.a .b`, `.a :hover`,
+  `.a [x]`, `:not(.b .c)`), in both pretty and minified output.
+- Explicit combinators (`>`, `+`, `~`) are emitted as written, surrounded by
+  single spaces; selector lists are joined by `, ` (pretty) or `,` (minified).
+- Whitespace-free adjacency is determined from token source offsets
+  (`startOffset`/`endOffset`), which the lexer MUST record for selector
+  tokens; substituted (`$var`) selector tokens inherit the span of the token
+  they replace.
+
 Supports two modes:
 - **Pretty-print** (default): 2-space indentation, newlines after declarations,
   blank lines between rules
