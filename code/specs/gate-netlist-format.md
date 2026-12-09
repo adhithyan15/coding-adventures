@@ -152,7 +152,7 @@ so every executor (and every future Verilog writer) agrees.
   register `a -> b` therefore moves one stage per edge, never two.
 - **Reset / set are asynchronous and level-sensitive.** While `R=1`, `Q=0` and
   `D` is ignored, edge or no edge. `DFF_RS` gives `R` priority over `S`.
-  (The Nibble-4 spec, PF46 sec. 11, chose `DFF_R` async active-high.)
+  (The Ingot-4 spec, PF46 sec. 11, chose `DFF_R` async active-high.)
 - **No combinational path through a flip-flop.** `Q` changes only at an edge
   (or by reset/set), so `Q -> logic -> D` is legal feedback (rule R10 cuts the
   edge); a loop made only of combinational cells is a real loop and an
@@ -164,6 +164,8 @@ Executable model: `hardware_vm.HnlSimulator` (see `hardware-vm.md`).
 ### Hierarchy
 
 A module can instantiate other modules. There is no requirement that a netlist be flat. Tools that need a flat view (typically place & route) call a `flatten()` pass that walks the hierarchy and inlines.
+
+**Flatten naming (normative, Rust implementation):** a cell or net named `n` inside instance `i` becomes `i_n`; nested levels concatenate (`u_h1_u_fa0_axb`). A child port left unconnected becomes a fresh net `i_<port>`. On a name clash (`a_b`+`c` vs `a`+`b_c`) a suffix `_1`, `_2`, ... is appended in visit order, so output is deterministic. Top-level names are never changed (flattening a flat netlist is the identity). Child port bit `k` binds to the parent slice's `bits[k]` (little-endian). Errors: unknown top/module, recursion, width mismatch, undeclared net/pin/bit. INOUT ports flatten like any other port (pure aliasing). R8/R9/R10/R13 apply per module and hold on the flattened result.
 
 ```
 top
@@ -328,7 +330,7 @@ class Instance:
     name: str
     cell_type: str  # either a built-in primitive or another module name
     connections: dict[str, NetSlice]  # pin name → net slice
-    parameters: dict[str, int | str] = field(default_factory=dict)
+    parameters: dict[str, int | str] = field(default_factory=dict)  # int (i64) or string of at most 256 bytes; at most 64 per instance
 
 
 @dataclass
@@ -448,13 +450,17 @@ The validator runs after every transformation. A netlist is valid iff:
 | **R6** Net referenced exists | Error | Every `NetSlice.net` names a real net in the module (or a port). |
 | **R7** Bit indices in range | Error | Every `bits[i]` is `0 <= i < net.width`. |
 | **R8** Single driver per net bit | Error | For each (net, bit), at most one output pin or one `input` port drives it (unless all drivers are `TBUF` — wired-OR exception). |
-| **R9** Every used input has a driver | Error | For each (net, bit) referenced by an input pin, exactly one driver exists somewhere. |
-| **R10** No combinational cycles | Error | Cycles in the cell graph are only allowed if at least one edge crosses a sequential cell (DFF/DLATCH). Detected by a graph walk that "cuts" sequential cells. |
+| **R9** Every used input has a driver | Error | For each (net, bit) referenced by a cell input pin, at least one driver exists (R8 enforces "at most one"). `CONST_*` cells and module `INPUT` ports are drivers; `INOUT` is externally driven. |
+| **R10** No combinational cycles | Error | Cycles in the cell graph are only allowed if at least one edge crosses a sequential cell (DFF/DLATCH). Detected by a graph walk that "cuts" sequential cells. Implemented at net-bit level; instances of user modules use a per-module summary of which input bits combinationally reach which output bits. |
 | **R11** Module not self-instantiating | Error | A module cannot directly or transitively instantiate itself (no recursion in hardware). |
 | **R12** Naming convention | Warning | Names match `[A-Za-z_][A-Za-z0-9_$]*`. |
-| **R13** Output port driven | Warning | Every output port has at least one driver inside the module. |
+| **R13** Output port driven | Warning | Every output port bit has at least one driver inside the module (bit level; `INOUT` ports count as externally driven). |
 
 The cycle check (R10) is the most expensive — it requires building the cell graph (V = cells + ports, E = pin connections via nets) and running cycle detection while marking edges from a sequential cell's input as "broken." The existing `directed-graph` package's cycle detection is the right tool.
+
+### Resource limits
+
+Because netlists are untrusted input, implementations bound their work. The Rust implementation uses: port/net width `1..=4096` (`MAX_WIDTH`); at most 1,000,000 declared bits per module and 1,000,000 net bits in a flattened netlist (`MAX_FLAT_BITS`); at most 100,000 instances expanded by `flatten` (`MAX_FLAT_CELLS`); hierarchy depth at most 64 (`MAX_HIER_DEPTH`); at most 4,096 modules per netlist (`MAX_MODULES`, refused while the `modules` map is read). Violations are errors (`LimitExceeded` / `LIMIT:` validation errors), never panics. Also: `MAX_FLAT_WORK` 5,000,000 elementary flatten steps, `MAX_FLAT_BYTES` 128 MiB of charged memory (names, 128 B per net, 24 B per bound bit, 64 B per scope entry, and per cloned record a bucket-plus-allocator cost: 192 B per parameter, 176 B per connection, 192 B per instance, payloads rounded up to 16), `MAX_NAME_LEN` 256 bytes, `MAX_TOTAL_BITS` 4,000,000 declared bits, `MAX_JSON_BYTES` 4 MiB (the defaults are about 10x any planned chip; worst case of every operation at the limits is under 2 s and 256 MB). Diagnostics are escaped (control and bidi characters shown as `\u{..}`) and truncated to `MAX_MESSAGE_CHARS` (1024). R11 is detected with a single linear SCC pass; an instance of a module whose output bit is undriven inside the module does not drive the parent's net (R9 then fires in the parent), so a netlist that validates also validates after flatten. The R10 check additionally bounds per-module edges and summary size; if exceeded it is skipped with a warning. Instance `parameters` are `dict[str, int | str]` and nothing else: each value is a JSON integer in the i64 range or a string of at most 256 bytes, keys are at most 256 bytes, at most 64 per instance and 100,000 per document (`MAX_PARAMS_PER_INSTANCE`, `MAX_PARAMS_TOTAL`); objects, arrays, floats, booleans and null are rejected, and `flatten` charges each cloned parameter 192 bytes plus its 16-rounded key and value. `MAX_JSON_DEPTH` (12) bounds array/object nesting of the document, so the recursive parts of JSON handling fit a small thread stack; `flatten` descends with an explicit work stack and no native recursion. The *output* of `validate()` is bounded: each rule reports at most `MAX_DIAGNOSTICS_PER_RULE` (100) messages per module and then stops checking, followed by one "further violations suppressed" note; a report holds at most `MAX_DIAGNOSTICS` (1,000) errors and as many warnings, then one "report truncated" line (errors and warnings are budgeted separately so warnings cannot hide errors); names inside messages are clipped to 64 characters. R3 walks only a cell's input pins. Per module: 1,000,000 edges, 200,000 summary pairs, 10,000,000 search steps (5M/400k/20M in total). Summary pairs of a child module are visited per instance only for ports that instance connects, and charged to the same step budget as the summary search. Diagnostics order is deterministic: R1-R7 by module name, R8-R13 children-first.
 
 ## Worked Example 1 — 4-bit Adder (the smoke test)
 
@@ -680,7 +686,7 @@ These are deferred to a future spec (`hnl-streaming.md`); v1 is in-memory only a
 3. **Versioning** — when HNL evolves (it will), how do we handle older files?
    - Header has `version: "0.1.0"`. Add a migration table in a future revision; for v1, refuse to load mismatched majors.
 
-4. **Hierarchical net naming for cross-module debugging** — when a flatten happens, internal nets get prefixed (e.g., `u_fa0.axb` becomes `u_fa0_axb`). This is unambiguous but ugly for debug. Consider a "preserve_hierarchical_names" flag.
+4. **Hierarchical net naming for cross-module debugging** — (naming scheme now fixed, see Hierarchy section) when a flatten happens, internal nets get prefixed (e.g., `u_fa0.axb` becomes `u_fa0_axb`). This is unambiguous but ugly for debug. Consider a "preserve_hierarchical_names" flag.
 
 5. **Should we have an "AIG" (And-Inverter Graph) level alongside generic and stdcell?**
    - AIG is what ABC operates on internally and enables huge optimization wins.

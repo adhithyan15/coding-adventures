@@ -26,3 +26,5 @@
 - Add explicit locked-owner cold WAL cleanup using fresh CURRENT, manifest,
   and directory discovery, with bounded same-owner retries after uncertain
   removal or directory-sync acknowledgements.
+
+- Add opt-in ordinary, root-bound, and locked entry points for bounded selected-WAL recovery, preserving the existing SST-before-WAL admission order and one discovery snapshot.
