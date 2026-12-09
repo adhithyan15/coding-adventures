@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "pipeline": "coding-adventures-products",
   "reproducible": true,
-  "contentId": "sha256:3fe56a81994caacb13e644de70ef4f393e017989a4d7d8b44675e52e5dfb83c1",
+  "contentId": "sha256:6af790fcacf960bf6f91d817c165eb6ead8ed63a2e1837e6b6a82a230fb2f7ba",
   "stages": [
     {
       "id": "source",
@@ -41,8 +41,8 @@
     },
     {
       "path": "factory/index.html",
-      "bytes": 60433,
-      "sha256": "e3b4b8486210f75c966ae60108e544b63364bda2982c54f1db0725cc4c4cc293"
+      "bytes": 60915,
+      "sha256": "a29da701ce562edd6f46cbafa0292205b360c31d950145f48999e518927d39b3"
     },
     {
       "path": "factory/lessons/index.html",
@@ -51,8 +51,8 @@
     },
     {
       "path": "factory/now-building/index.html",
-      "bytes": 46834,
-      "sha256": "9301d95958cf3c937262ef7ecf59d3ef80b9bbb8bb442e99245fe545b2ea2c78"
+      "bytes": 47447,
+      "sha256": "5d41f6ec268ad40d01280adf67c19610ab073d3b6b6ccdd4ce251dd3ffd6f292"
     },
     {
       "path": "factory/playbook/index.html",
@@ -201,8 +201,8 @@
     },
     {
       "path": "products/grammar-engine/index.html",
-      "bytes": 21152,
-      "sha256": "18349746ef7b758d23ae2cb2c9d54913fe573abffaa772fb5876d6cccff3386f"
+      "bytes": 21285,
+      "sha256": "780980ad800769da0eca2b1b6525c1b7981508cde996f298f404136db4f651db"
     },
     {
       "path": "products/index.html",
@@ -226,13 +226,13 @@
     },
     {
       "path": "products/lang-platform/index.html",
-      "bytes": 22478,
-      "sha256": "dddcc1cbb78a4bd060a0c49f5a83b23d68658abe543e871a6db2226ed132185d"
+      "bytes": 22544,
+      "sha256": "cbf177db7d03e75cafdba47d6aafde5cd7fed36ecbe780e189b0112b7a4c032d"
     },
     {
       "path": "products/lang-vm/index.html",
-      "bytes": 27977,
-      "sha256": "ba00d77384ea6f0237de736b10402ecf3f35f9f725895e000f51057942def461"
+      "bytes": 28069,
+      "sha256": "67e0fb5933dfa1cf55e87ec9b52f6a17e56351b449653a4fde281a6f6e12f30d"
     },
     {
       "path": "products/lattice/index.html",
@@ -10781,8 +10781,8 @@
     },
     {
       "path": "products/twig/index.html",
-      "bytes": 23784,
-      "sha256": "32661236064945a54a48989356cb5d9125a160b407793afc4908393be529e41b"
+      "bytes": 24250,
+      "sha256": "10427ad056311fea048633679d60a60bcea1aef01a8bf90afde1901b0f53808a"
     },
     {
       "path": "products/venture/index.html",
