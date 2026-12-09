@@ -178,7 +178,12 @@ come from any page producer. Each fixture is `<name>/dist/index.html` (plus a `m
 | `clean/` | verdict `PASS` |
 
 Without `CHROME_PATH` the test reports itself **skipped, NOT_RUN** with an
-explicit message; it never passes silently.
+explicit message; it never passes silently. The fixture pages live in
+`dist/` directories, which the blog's `.gitignore` excludes; it carries the
+negation `!fixtures/responsive/*/dist/` so they are tracked. In CI the
+controls run in the `deploy-blog.yml`, `deploy-products.yml` and
+`deploy-root.yml` workflows (step "Prove the responsive gate fails on bad pages"),
+with the pinned Chrome, immediately before the gate step.
 
 ## CI wiring
 

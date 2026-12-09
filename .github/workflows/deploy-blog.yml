@@ -178,6 +178,16 @@ jobs:
         working-directory: code/sites/blog
         run: npm run bootstrap
 
+      # PF02a negative controls: the real audit must FAIL each hand-written bad
+      # fixture and PASS the clean one.  Without CHROME_PATH they skip (NOT_RUN),
+      # so they run here, where the pinned Chrome exists, before the gate itself.
+      - name: Prove the responsive gate fails on bad pages (PF02a negative controls)
+        working-directory: code/sites/blog
+        env:
+          CHROME_PATH: ${{ steps.chrome.outputs.chrome-path }}
+          CHROME_DEVEL_SANDBOX: /usr/local/sbin/forme-chrome-sandbox
+        run: npx vitest run responsive-audit.fixtures.test.ts
+
       # PF02a: every built HTML route at 320/360/390/768/1280 CSS px, blocking.
       # Exit 0 PASS; 1 FAIL; 2 INCOMPLETE; 3 usage/environment error.
       - name: Enforce every-page responsive geometry (PF02a)
