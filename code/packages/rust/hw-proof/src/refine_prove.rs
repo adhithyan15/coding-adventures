@@ -1956,10 +1956,16 @@ fn run_obligation(ctx: &Ctx<'_, '_>, row_id: &str) -> Result<ObOut, Failure> {
         Judged::Model(model) => return Err(counterexample(ctx, &rb, &enc, &model, row_id)),
     };
     let dimacs = write_dimacs(&enc.cnf);
-    // (A `Bad` that folded to the constant false has no control: no netlist edit can make it
-    // SAT, so `pick_control` below refuses it. The only collapse a passing claim reports is the
-    // one the propagation check finds.)
-    let collapse = propagation_refutes(&enc.cnf).then_some(CollapseReason::PropagationOnly);
+    // A `Bad` that folded to the constant false is reported as such (VER18 6.6), as `prove`
+    // and `invariant` do. It can still have a control: the first-kill candidates come from the
+    // netlist's cone, not from `Bad`, so a mutant can un-fold it.
+    let collapse = if rb.bad == Edge::FALSE {
+        Some(CollapseReason::ConstantFold)
+    } else if propagation_refutes(&enc.cnf) {
+        Some(CollapseReason::PropagationOnly)
+    } else {
+        None
+    };
 
     let (control_index, mutation, survivors) = pick_control(ctx, &candidates)?;
 
