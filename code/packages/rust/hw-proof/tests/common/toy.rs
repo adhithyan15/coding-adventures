@@ -59,6 +59,10 @@ pub enum ToyNet {
     /// `phase` has no reset: the refinement still holds (it starts from a boundary state),
     /// but one reset clock does not reach a boundary state (the second form of `reset`).
     PhaseNoReset,
+    /// The bit that says "two bytes" is ignored: every instruction takes one clock. Correct
+    /// against a specification whose `done_1` is always 1 ([`ToyBug::DoneAlways`]), where no
+    /// instruction is ever mid-way, so the (b') obligation can never be exercised.
+    OneByte,
 }
 
 fn half_inc(b: &mut NetlistBuilder, x: &[Sig], by: Sig) -> Vec<Sig> {
@@ -100,7 +104,7 @@ pub fn toy_cpu_hnl(v: ToyNet) -> Netlist {
     let zero = b.konst(false);
     let one = b.konst(true);
 
-    let b3 = rom[3];
+    let b3 = if v == ToyNet::OneByte { zero } else { rom[3] };
     let nb3 = b.not(b3);
     let nphase = b.not(phase);
     let fire = b.or(phase, nb3);
@@ -477,4 +481,15 @@ pub fn toy_oracle_exhaustive(net: &FlatNetlist) -> Vec<&'static str> {
         }
     }
     all
+}
+
+/// `Rst = rst & rom[0]`: a narrower reset predicate than `RstInput`, still honest (reset
+/// clears every flop whatever the ROM byte is).
+pub struct RstAndRom0;
+
+impl Pred for RstAndRom0 {
+    fn eval<D: BvDomain>(&self, d: &mut D, io: &SpecIo<D::V>) -> D::V {
+        let b = d.bit(&io.inputs[PORT_ROM], 0);
+        d.and(&io.inputs[PORT_RST], &b)
+    }
 }
