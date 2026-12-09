@@ -1148,6 +1148,8 @@ else.
 
 ### 8.8 How rows flow into `ca-assurance-report`
 
+*As built: section 14.6 (#20808). Where it differs, 14.6 wins: the label is `checked`, the certificate is the CNF digest, and the row states a rung the reader recomputes.*
+
 An emitter in `ingot4-proofs` (#20808, after the receipts exist) converts rows into the evidence
 manifest that `ca-assurance-report` reads, one **claim row** per evidence id. The VER01 claim row has
 the shape
@@ -1239,7 +1241,7 @@ enumeration. The emitter writes only the manifest fields of VER01; it MUST NOT w
 
 ### 9.2 Proposed new ids (proposals only)
 
-Regeneration of the catalogue and signing happen later (#20808; signing is an owner action). Each is
+Regeneration of the catalogue and signing happen later (signing is an owner action). #20808 wrote these nine ids as an unsigned proposal, `code/assumptions/ingot4-ids.proposed.json` (section 14.6). Each is
 proposed in VER13's entry schema form; the text below is the content, not an edit.
 
 | Proposed id | Meaning | Used by | Discharge |
@@ -1943,6 +1945,58 @@ sections 8.4 and 12 in these ways:
 * **Rungs.** A `full` enumeration with a native form ranks `exhaustive`; an enumeration restricted by an `Env` or `Inv` ranks `tested` (the engine's `rung_of`); this client has no restricted row.
 * **Controls.** The first-kill control of every row was the first catalogue candidate; a sweep of the whole catalogue (514 ALU, 372 decoder, 24 JCN, 99 PC W = 8, 151 PC W = 12, 20 accumulator, 246 stack W = 8, 318 stack W = 12, 1052 register file, 156 `model/stack-d3-w3` and 109 `model/regfile-4x1` single-edit mutants) is part of the tests; every mutant is caught except one equivalent mutant per stack (the stuck-at-1 of `NOT sp0` in `at_last`, which only matters at the unreachable pointer value 3, where the increment is 0 anyway).
 * **Specification provenance.** The decoder's control-line names and `alu_op` assignments are defined by PF46d section 4 and the header of `ingot4-netlist/src/decoder.rs`; PF46 section 4 has no control-line table. The test `tests/pf46_semantics.rs` re-derives the lines from instruction semantics.
+
+### 14.6 Implementation notes for the evidence emitter (`ingot4-proofs` 0.6.0, #20808)
+
+Section 8.8 sketched the emitter; this is what was built, and where it differs.
+
+* **Where.** `src/evidence.rs` in `ingot4-proofs` translates the committed receipts into
+  `evidence/hw-claims.json` (`gen-evidence`, and `check-evidence` which regenerates it from the
+  receipts in memory and compares byte for byte). The reading side is
+  `ca-assurance-report --check-hw-claims <file>` (`src/hardware.rs`): it checks every row and prints
+  the table. Both run in the program's `BUILD`, after `check` and `check-cpu`. The manifest records the
+  SHA-256 of each receipt it was made from, so a receipt that changes without `gen-evidence` is red.
+  It re-proves nothing: the receipts are what `check` and `check-cpu` establish.
+* **One claim row per receipt row**, not per claim: 48 rows for the two Ingot-4 receipts (36 + 12). Each
+  carries `method` (`enumerated`, `sat-drat`, `induction(k)`), `domain`, `rung`, `cites`, `assumptions`
+  and the `exhaustive` or `proof` block of 8.8. The row's `evidence` is its own id.
+* **The generator label is `checked`, never `proved` (resolves HQ2 at the manifest level).** 8.8 and 2.4
+  had the emitter write `proof.label = "proved"` for the report grammar. The manifest does not: its label
+  is `checked` (or `bounded(N)`), and the reader refuses the word `proved` in a rung, label, method or
+  kind. The Python release gate (`release_gate.py`) still accepts only `proved`, `proved-to-isa`,
+  `proved-to-gate-level` and `bounded(N)` as generator labels, so a gate that reads these rows needs the
+  VER31 amendment HQ2 recommended (a `checked` label); nothing here edits the gate.
+* **The row carries its rung, and two implementations must agree.** 8.8 said the emitter MUST NOT write
+  the computed rung. The manifest does write one (the emitter computes it from the receipt, `evidence::rungs`,
+  the same rule as `hw_proof::rungs`), and `hardware::check_hw_claims` recomputes it from the row's own
+  method, domain, proof block and cited rows with separate code and refuses a manifest where the two
+  differ, so an edited rung or method is detected. The gate's computed rung stays the authority for a
+  release; this check is the hardware side's own.
+* **The certificate is the CNF digest (HQ3, as chosen).** `proof.certificate` is `cnf:sha256:<hex>`, the
+  digest of the obligation's CNF, which the receipt already commits. The DRAT-file digest of 8.8
+  (`drat:sha256:`) depends on `cdcl-sat`; a committed file holding it would go red on every solver edit and
+  could not be regenerated from receipts alone. That a DRAT proof of that CNF was accepted by `drat-check`
+  is what `check` establishes on every build.
+* **Assumptions are computed from the kind, not typed per row** (`evidence::assumptions`, section 9.3):
+  every row `gate.model.is-netlist`, `gate.primitives.correct`; a SAT or induction row also the four
+  `tcb.*` ids (`tcb.drat.checker-correct`, `tcb.bitblast.encoding-correct`, `tcb.hnl.from-netlist-correct`,
+  `tcb.hw-proof.control-faithful`); a row of a module with state also `gate.sequential.ideal-dff`,
+  `gate.single-clock-domain`, `gate.reset.async-controls-state-independent`; a `reset` or `refine` row also
+  `gate.reset.single-clock`; a `refine` row also `gate.clocking.bounded-cycles-per-instruction`,
+  `gate.isa-equivalence`, `gate.isa-model.matches-oracles`, `gate.isa-model.rust-not-warrant`,
+  `gate.memory.abstraction`, `gate.rom.latency-zero`. A module is treated as combinational only if it is one
+  of the three known ones; anything else is sequential (more assumptions, the safe direction).
+  `gate.isa-equivalence` is listed on a `refine` row because 9.3 lists it; the `refine` row is also the
+  evidence that would discharge it, so only the catalogue may say it is discharged.
+* **Ids not in the catalogue are an unsigned proposal.** The nine ids of 9.2 are written to
+  `code/assumptions/ingot4-ids.proposed.json` (see `PROPOSED-ingot4-hardware-ids.md` there): status
+  `assumed` or `floor`, a proposed bucket each, never `discharged`. `--check-hw-claims` accepts an id that is
+  in `catalogue-v1.json` or in that file, reports the latter as **open and unsigned** on every row that uses
+  them, and refuses any other id. The signed files are unchanged. The per-id buckets are a proposal for the
+  owner's signature.
+* **Ceiling.** No row is above `checked`, and a SAT or induction row must list the two open `tcb.*` ids of
+  the encoder and the checker or it is refused. Of the 48 rows, 8 are enumerations (seven `exhaustive`, one restricted and `tested`) and 40 are
+  `checked` (30 `sat-drat`, 10 `induction(1)`).
 
 ## 15. Amendments to other specifications
 
