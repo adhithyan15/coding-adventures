@@ -195,7 +195,14 @@ fallback. MD04's own (stricter-source) bounds apply upstream.
 ### 3.6 SVG dialect
 
 The artifact must contain only: `svg`, `rect`, `path`, `ellipse`, `circle`, `line`,
-`text`, `g`, `defs`, `clipPath`. No `script`, `foreignObject`, `style`, `image`,
+`text`, `tspan`, `g`, `defs`, `clipPath`. Attributes are an explicit
+**per-element allow-list** derived from what `paint-vm-svg` emits for diagram
+scenes (geometry, fill/stroke, `font-*`, `text-anchor`, `transform`, `id`,
+`role`, `aria-*`; the root also `xmlns`, `viewBox`, `width`, `height`,
+`preserveAspectRatio`); any other attribute, a repeated attribute, or an allowed
+attribute on the wrong element is rejected. The root `xmlns` must equal
+`http://www.w3.org/2000/svg` exactly, and closing tags must be exactly `</name>`.
+No `script`, `foreignObject`, `style`, `image`,
 `use`, event attributes (`on*`), `href`/`xlink:href`, `url(` other than local
 `#fragment`, or `<!ENTITY`. The validator is a negative-controlled check
 (each forbidden construct has a test that must be rejected). Text content and
@@ -242,8 +249,13 @@ the threshold and otherwise scales.
 |-----------|-----------|-------------|
 | `mermaid-diagram-image` (TS lib) | none (pure) | `required_capabilities.json`: no capabilities |
 | `MermaidIrSource` cache adapter | read one file under `data/diagrams/` | site/program boundary; reads through the existing `RepoIo`-style injected reader |
-| `MermaidIrSource` process adapter (refresh program only) | spawn exactly `mermaid-to-diagram-ir`; stdin write | the refresh program's `required_capabilities.json`; never in the library |
+| `MermaidIrSource` process adapter (refresh program only) | spawn exactly the absolute-path file in `$MERMAID_TO_DIAGRAM_IR` (no PATH lookup; 30 s timeout; 64 KiB source cap; 16 MiB output cap); stdin write | the refresh program's `required_capabilities.json`; never in the library |
 | Asset emission | none in the renderer; routes are yielded and emitted by `forme-emit-site-fs` as pages are | existing emit stage grant |
+
+The refresh program validates both cached and freshly produced envelopes with the
+renderer's own `readEnvelope` (schema, bounds, hash binding), reports a corrupt
+cache file as `STALE`, and never writes an envelope the renderer would refuse. The
+renderer refuses a fence source over 64 KiB (`bound_exceeded`) before hashing it.
 
 Forme stages stay capability-typed: the renderer is a pure transform, and the
 spawn is one explicit grant on one program, per rule 18.

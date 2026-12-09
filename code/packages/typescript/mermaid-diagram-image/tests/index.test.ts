@@ -274,8 +274,8 @@ describe("validateSvgDialect (negative controls)", () => {
     ["xlink:href", ok.replace("<rect", '<rect xlink:href="#a"'), /xlink:href/],
     ["style attribute", ok.replace("<rect", '<rect style="fill:red"'), /style/],
     ["external url()", ok.replace("url(#g)", "url(https://evil.example/x)"), /url/],
-    ["javascript url", ok.replace('width="1" height', 'data-x="javascript:1" height'), /script|data/],
-    ["data url", ok.replace('width="1" height', 'data-x="data:text/html,x" height'), /script|data/],
+    ["javascript url", ok.replace('fill="url(#g)"', 'fill="javascript:1"'), /script|data/],
+    ["data url", ok.replace('fill="url(#g)"', 'fill="data:text/html,x"'), /script|data/],
     ["comment", ok.replace("<rect", "<!-- x --><rect"), /comments/],
     ["doctype", `<!DOCTYPE svg [<!ENTITY a "b">]>${ok}`, /comments/],
     ["processing instruction", `<?xml version="1.0"?>${ok}`, /comments/],
@@ -288,6 +288,16 @@ describe("validateSvgDialect (negative controls)", () => {
     ["empty attribute name", '<svg ="b">', /malformed/],
     ["wrong root", '<g viewBox="0 0 1 1"/>', /root element/],
     ["no root", "just text", /no <svg>/],
+    ["unknown attribute", ok.replace("<rect", '<rect data-a="1"'), /data-a is not allowed/],
+    ["unknown attribute on the root", ok.replace("<svg ", '<svg version="1.1" '), /version/],
+    ["wrong xmlns", ok.replace("2000/svg", "1999/xhtml"), /xmlns/],
+    ["missing xmlns", '<svg viewBox="0 0 1 1"></svg>', /xmlns/],
+    ["closing tag with attribute", ok.replace("</svg>", "</svg foo>"), /malformed closing/],
+    ["closing tag with junk", ok.replace("</svg>", "</svg/x></svg>"), /malformed closing/],
+    ["empty closing tag", ok.replace("</svg>", "</>"), /malformed closing/],
+    ["allowed attribute on the wrong element", ok.replace("<rect", '<rect d="M0 0"'), /d is not allowed on <rect>/],
+    ["root-only attribute on a child", ok.replace("<rect", '<rect viewBox="0 0 1 1"'), /viewBox is not allowed on <rect>/],
+    ["repeated attribute", ok.replace("<rect", '<rect x="1" x="2"'), /repeated/],
     ["missing viewBox", '<svg xmlns="http://www.w3.org/2000/svg"></svg>', /viewBox/],
   ];
   for (const [name, svg, pattern] of cases) {
@@ -299,17 +309,40 @@ describe("validateSvgDialect (negative controls)", () => {
   }
 
   it("treats > inside a quoted value as part of the value", () => {
-    assert.equal(validateSvgDialect('<svg viewBox="0 0 1 1" data-a=">"><text x="1">a &gt; b</text></svg>'), null);
+    assert.equal(validateSvgDialect('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1" aria-label=">"><text x="1">a &gt; b</text></svg>'), null);
   });
 
   it("allows self-closing tags and single quotes", () => {
-    assert.equal(validateSvgDialect("<svg viewBox='0 0 1 1'><circle r='1' /></svg>"), null);
+    assert.equal(validateSvgDialect("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1 1'><circle r='1' /></svg>"), null);
+  });
+
+  it("accepts a trailing space in a closing tag and accessibility attributes", () => {
+    assert.equal(validateSvgDialect('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1" role="img" aria-label="x"><g><text x="1" y="2" font-size="3" text-anchor="middle">a</text></g></svg >'), null);
+  });
+
+  it("accepts every fixture the renderer can draw", () => {
+    for (const name of ["flowchart", "state", "composite"]) {
+      const result = renderEnvelope(envelope(name));
+      if (result.kind === "image") assert.equal(validateSvgDialect(result.svg), null, name);
+    }
   });
 
   it("is linear on pathological input", () => {
     const start = Date.now();
     validateSvgDialect(`<svg viewBox="0 0 1 1">${"<".repeat(20000)}`);
     assert.ok(Date.now() - start < 1000);
+  });
+});
+
+describe("createDiagramProvider source bound", () => {
+  it("refuses an oversized fence before hashing or consulting the source", () => {
+    let consulted = false;
+    const provider = createDiagramProvider({ irSource: { envelopeFor: () => { consulted = true; return null; } }, assetBase: "/d" });
+    const figure = provider.figure("a".repeat(64 * 1024 + 1));
+    assert.equal(figure.kind, "fallback");
+    assert.equal(consulted, false);
+    const strict = createDiagramProvider({ irSource: { envelopeFor: () => null }, assetBase: "/d", requireDiagrams: true });
+    assert.throws(() => strict.figure("a".repeat(64 * 1024 + 1)), /bound_exceeded/);
   });
 });
 

@@ -12,16 +12,19 @@
  * here, not from a failed release build.
  *
  * This is the only code in the site that spawns a process, and it spawns exactly
- * one executable: `$MERMAID_TO_DIAGRAM_IR`, or `mermaid-to-diagram-ir` on PATH.
+ * one executable: the file `$MERMAID_TO_DIAGRAM_IR` names, which must be an
+ * absolute path to an existing file (there is deliberately no PATH lookup: a
+ * writable directory earlier on PATH must not be able to substitute the binary).
+ * The child gets a 30 s timeout and a source of at most 64 KiB.
  * Build it with `cargo build -p mermaid-to-diagram-ir` in
  * `code/programs/rust/mermaid-to-diagram-ir` (MD04).
  */
 
 import type { BlockNode } from "@coding-adventures/document-ast";
-import { sourceSha256 } from "@coding-adventures/mermaid-diagram-image";
+import { MAX_SOURCE_BYTES, readEnvelope, sourceSha256 } from "@coding-adventures/mermaid-diagram-image";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
-import { dirname, resolve } from "node:path";
+import { existsSync, mkdirSync, statSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { dirname, isAbsolute, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { DIAGRAM_CACHE_DIR, envelopePath } from "./diagrams.ts";
 import { parseSource } from "./docs-markdown.ts";
@@ -55,32 +58,71 @@ function docSources(): string[] {
   return [...paths].sort();
 }
 
+/** How long the converter may run for one fence before it is killed. */
+export const SPAWN_TIMEOUT_MS = 30_000;
+
+/**
+ * The converter binary, from `$MERMAID_TO_DIAGRAM_IR`.  Fails loudly unless the
+ * value is an absolute path to an existing regular file; never searches PATH.
+ */
+export function resolveExecutable(value: string | undefined): string {
+  const hint = "set MERMAID_TO_DIAGRAM_IR to the absolute path of the built mermaid-to-diagram-ir binary";
+  if (value === undefined || value === "") throw new Error(`MERMAID_TO_DIAGRAM_IR is not set: ${hint}`);
+  if (!isAbsolute(value)) throw new Error(`MERMAID_TO_DIAGRAM_IR must be an absolute path (got "${value}"): ${hint}`);
+  let isFile = false;
+  try { isFile = statSync(value).isFile(); } catch { isFile = false; }
+  if (!isFile) throw new Error(`MERMAID_TO_DIAGRAM_IR "${value}" is not an existing file: ${hint}`);
+  return value;
+}
+
+/**
+ * Judge a cached or freshly produced envelope with the *same* validator the
+ * page renderer uses (`readEnvelope`), plus the hash binding.  Returns `null`
+ * when usable, else why not.  Total: corrupt JSON is a reason, not a throw.
+ */
+export function envelopeProblem(text: string, hash: string): string | null {
+  const accepted = readEnvelope(text);
+  if (!accepted.ok) return `${accepted.reason}: ${accepted.message}`;
+  if (accepted.sourceSha256 !== hash) return "built from different source text";
+  return null;
+}
+
 function run(check: boolean): number {
-  const executable = process.env.MERMAID_TO_DIAGRAM_IR ?? "mermaid-to-diagram-ir";
+  // Resolved lazily: `--check` spawns nothing, so it must not need the binary.
+  let executable: string | null = null;
   let problems = 0;
   for (const path of docSources()) {
     for (const source of mermaidFences(parseSource(path, readFileSync(resolve(repoRoot, path), "utf8")).children)) {
       const hash = sourceSha256(source);
       const file = resolve(repoRoot, envelopePath(hash));
       if (existsSync(file)) {
-        const cached = JSON.parse(readFileSync(file, "utf8")) as { status?: string; source?: { sha256?: string } };
-        if (cached.status === "ok" && cached.source?.sha256 === hash) { console.log(`ok       ${path} ${hash.slice(0, 12)}`); continue; }
-        console.log(`STALE    ${path} ${hash.slice(0, 12)}: cached envelope is not an ok envelope for this text`);
+        let problem: string | null;
+        try { problem = envelopeProblem(readFileSync(file, "utf8"), hash); } catch (error) { problem = `unreadable: ${(error as Error).message}`; }
+        if (problem === null) { console.log(`ok       ${path} ${hash.slice(0, 12)}`); continue; }
+        console.log(`STALE    ${path} ${hash.slice(0, 12)}: cached envelope is not a usable envelope for this text (${problem})`);
         problems += 1;
         continue;
       }
       if (check) { console.log(`MISSING  ${path} ${hash.slice(0, 12)}`); problems += 1; continue; }
+      if (new TextEncoder().encode(source).length > MAX_SOURCE_BYTES) {
+        console.log(`REFUSED  ${path} ${hash.slice(0, 12)}: diagram source is larger than ${MAX_SOURCE_BYTES} bytes`);
+        problems += 1;
+        continue;
+      }
+      executable ??= resolveExecutable(process.env.MERMAID_TO_DIAGRAM_IR);
       let stdout: string;
       try {
-        stdout = execFileSync(executable, [], { input: source, encoding: "utf8", maxBuffer: 1 << 24 });
+        stdout = execFileSync(executable, [], { input: source, encoding: "utf8", maxBuffer: 1 << 24, timeout: SPAWN_TIMEOUT_MS });
       } catch (error) {
         // Exit 1 (error) and 2 (unsupported) still print an envelope on stdout; show it.
         stdout = String((error as { stdout?: unknown }).stdout ?? "");
         if (stdout === "") throw new Error(`could not run ${executable}: ${(error as Error).message}`);
       }
-      const envelope = JSON.parse(stdout) as { status?: string; error?: { message?: string }; family?: string };
-      if (envelope.status !== "ok") {
-        console.log(`REFUSED  ${path} ${hash.slice(0, 12)}: ${envelope.status} ${envelope.error?.message ?? envelope.family ?? ""}`);
+      // Never write what the page renderer would refuse: run the renderer's own
+      // validator (schema, bounds, ids, hash binding), not just a status check.
+      const refusal = envelopeProblem(stdout, hash);
+      if (refusal !== null) {
+        console.log(`REFUSED  ${path} ${hash.slice(0, 12)}: ${refusal}`);
         problems += 1;
         continue;
       }

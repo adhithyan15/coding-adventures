@@ -4,6 +4,11 @@ All notable changes to the products site are recorded here.
 
 ## [Unreleased]
 
+- Harden `refresh-diagrams.ts`: 30 s spawn timeout, `$MERMAID_TO_DIAGRAM_IR` must
+  be an absolute path to an existing file (no PATH lookup), 64 KiB fence cap, corrupt
+  cached envelopes reported as STALE instead of thrown, and cached and written
+  envelopes validated with the renderer's `readEnvelope`.
+
 - Draw Mermaid fences in docs pages as build-time SVG images (MD05): `diagrams.ts`
   (committed envelope cache behind the injected `RepoIo`), `diagramFigure` in
   `docs-markdown.ts` (img, caption, relationship text, source, scroll region for

@@ -24,11 +24,47 @@ export const ALLOWED_ELEMENTS: ReadonlySet<string> = new Set([
 /** Result of validation: `null` when the document is inside the dialect. */
 export type DialectError = string | null;
 
-/** Is `name` an attribute that could carry script or an external reference? */
-function forbiddenAttribute(name: string): boolean {
-  const lower = name.toLowerCase();
-  return lower.startsWith("on") || lower === "href" || lower === "xlink:href" || lower === "src" || lower === "style";
-}
+/** The one namespace an MD05 image may declare on its root. */
+export const SVG_NAMESPACE = "http://www.w3.org/2000/svg";
+
+/**
+ * Attributes every drawable element may carry: identity, paint, and the
+ * accessibility attributes (`role`, `aria-*`).  `paint-vm-svg` emits `id`,
+ * `fill`, `stroke`, `stroke-width`, `opacity` and `transform` on the shapes
+ * and groups it draws; `role`/`aria-*` are the standard way to label an SVG and
+ * carry no behaviour.
+ */
+const COMMON_ATTRIBUTES: readonly string[] = [
+  "id", "role", "aria-label", "aria-labelledby", "aria-describedby", "aria-hidden",
+  "fill", "stroke", "stroke-width", "opacity", "transform",
+];
+
+/** Presentation attributes for path-like outlines (`paint-vm-svg` `strokeFillAttrs`, caps and joins). */
+const OUTLINE_ATTRIBUTES: readonly string[] = ["fill-rule", "stroke-linecap", "stroke-linejoin"];
+
+/**
+ * Which attributes each allowed element may carry.  This is derived from
+ * exactly what `paint-vm-svg` emits for the diagram scenes `diagram-to-paint`
+ * produces (rect, ellipse, path, text, line, plus the group/clip machinery the
+ * Paint VM can add), not from "everything SVG has".  An attribute that is
+ * allowed on one element but not another (say `d` on a `rect`) is refused: the
+ * producer never writes it, so seeing it means the bytes did not come from us.
+ * `style`, `href`, `xlink:href`, `src` and every `on*` handler are absent
+ * because no element lists them.
+ */
+export const ALLOWED_ATTRIBUTES: Readonly<Record<string, ReadonlySet<string>>> = {
+  svg: new Set([...COMMON_ATTRIBUTES, "xmlns", "viewBox", "width", "height", "preserveAspectRatio"]),
+  g: new Set([...COMMON_ATTRIBUTES, "clip-path"]),
+  defs: new Set(["id"]),
+  clipPath: new Set(["id"]),
+  rect: new Set([...COMMON_ATTRIBUTES, ...OUTLINE_ATTRIBUTES, "x", "y", "width", "height", "rx", "ry"]),
+  ellipse: new Set([...COMMON_ATTRIBUTES, ...OUTLINE_ATTRIBUTES, "cx", "cy", "rx", "ry"]),
+  circle: new Set([...COMMON_ATTRIBUTES, ...OUTLINE_ATTRIBUTES, "cx", "cy", "r"]),
+  path: new Set([...COMMON_ATTRIBUTES, ...OUTLINE_ATTRIBUTES, "d"]),
+  line: new Set([...COMMON_ATTRIBUTES, "stroke-linecap", "x1", "y1", "x2", "y2"]),
+  text: new Set([...COMMON_ATTRIBUTES, "x", "y", "font-family", "font-size", "font-weight", "font-style", "text-anchor"]),
+  tspan: new Set([...COMMON_ATTRIBUTES, "x", "y", "dx", "dy"]),
+};
 
 /**
  * Validate `svg` against the dialect.  Returns a human-readable reason for the
@@ -37,14 +73,20 @@ function forbiddenAttribute(name: string): boolean {
  * Rules:
  *  - only {@link ALLOWED_ELEMENTS};
  *  - no comments, processing instructions, DOCTYPE or CDATA (entity tricks live there);
- *  - no `on*`, `href`, `xlink:href`, `src` or `style` attributes;
+ *  - only the attributes {@link ALLOWED_ATTRIBUTES} lists for that element
+ *    (so no `on*`, `href`, `xlink:href`, `src`, `style` or unknown attributes),
+ *    each at most once;
+ *  - closing tags are exactly `</name>` (optional trailing whitespace only);
+ *  - the root `xmlns` is exactly {@link SVG_NAMESPACE};
  *  - any `url(` must be a local fragment reference `url(#id)`;
  *  - the root is `<svg>` with a `viewBox`.
  */
 export function validateSvgDialect(svg: string): DialectError {
   let i = 0;
   let sawRoot = false;
+  let sawRootAttrs = false;
   let rootHasViewBox = false;
+  let rootHasNamespace = false;
   const n = svg.length;
   while (i < n) {
     const lt = svg.indexOf("<", i);
@@ -57,8 +99,10 @@ export function validateSvgDialect(svg: string): DialectError {
     const body = svg.slice(lt + 1, gt);
     i = gt + 1;
     if (body.startsWith("/")) {
-      const closing = body.slice(1).trim();
-      if (!ALLOWED_ELEMENTS.has(closing)) return `element <${closing}> is not allowed`;
+      // A closing tag is `</name>` and nothing else: no attributes, no junk.
+      const closing = /^\/([A-Za-z][A-Za-z0-9]*)\s*$/.exec(body);
+      if (closing === null) return "malformed closing tag";
+      if (!ALLOWED_ELEMENTS.has(closing[1]!)) return `element <${closing[1]}> is not allowed`;
       continue;
     }
     const parsed = parseTag(body);
@@ -68,14 +112,25 @@ export function validateSvgDialect(svg: string): DialectError {
       if (parsed.name !== "svg") return "root element must be <svg>";
       sawRoot = true;
     }
+    const isRoot = parsed.name === "svg" && !sawRootAttrs;
+    if (isRoot) sawRootAttrs = true;
+    const allowed = ALLOWED_ATTRIBUTES[parsed.name]!;
+    const seen = new Set<string>();
     for (const [attr, value] of parsed.attrs) {
-      if (forbiddenAttribute(attr)) return `attribute ${attr} is not allowed`;
-      if (parsed.name === "svg" && attr === "viewBox") rootHasViewBox = true;
+      if (!allowed.has(attr)) return `attribute ${attr} is not allowed on <${parsed.name}>`;
+      if (seen.has(attr)) return `attribute ${attr} is repeated`;
+      seen.add(attr);
+      if (isRoot && attr === "xmlns") {
+        if (value !== SVG_NAMESPACE) return `root xmlns must be ${SVG_NAMESPACE}`;
+        rootHasNamespace = true;
+      }
+      if (isRoot && attr === "viewBox") rootHasViewBox = true;
       const bad = badUrlReference(value);
       if (bad !== null) return bad;
     }
   }
   if (!sawRoot) return "no <svg> root element";
+  if (!rootHasNamespace) return "root <svg> has no xmlns";
   if (!rootHasViewBox) return "root <svg> has no viewBox";
   return null;
 }

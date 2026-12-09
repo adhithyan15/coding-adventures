@@ -60,6 +60,9 @@ export interface DiagramFallback {
 /** Natural widths above this need the local scroll region at 320 CSS px (labels would be < 7 px). */
 export const DENSE_WIDTH = 640;
 
+/** Longest Mermaid fence source accepted (64 KiB), matching the MD04 CLI's input bound. */
+export const MAX_SOURCE_BYTES = 64 * 1024;
+
 /** Font stack used for labels.  An `<img>` SVG cannot load web fonts, so only generic families are safe. */
 const FONT_FAMILY = "sans-serif";
 
@@ -195,6 +198,14 @@ export function createDiagramProvider(options: ProviderOptions): DiagramProvider
 
   return {
     figure(source: string): DiagramFigure {
+      // Refuse oversized source *before hashing* or consulting the cache: the
+      // same 64 KiB bound the MD04 CLI applies, so no later stage sees unbounded
+      // text.  Not memoised (that would need the hash we are avoiding).
+      if (new TextEncoder().encode(source).length > MAX_SOURCE_BYTES) {
+        const refused: DiagramFallback = { kind: "fallback", reason: "bound_exceeded", message: `the diagram source is larger than ${MAX_SOURCE_BYTES} bytes` };
+        if (options.requireDiagrams === true) throw new DiagramBuildError(refused.reason, refused.message);
+        return refused;
+      }
       const key = sourceSha256(source);
       let figure = figures.get(key);
       if (figure === undefined) {

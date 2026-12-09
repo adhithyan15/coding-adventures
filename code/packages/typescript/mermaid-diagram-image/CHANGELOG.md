@@ -1,5 +1,16 @@
 # Changelog
 
+## [Unreleased]
+
+### Security
+
+- SVG dialect validator: replace the attribute denylist with a per-element
+  allowlist derived from `paint-vm-svg` output; require root `xmlns` to equal the
+  SVG namespace; reject repeated attributes and malformed closing tags such as
+  `</svg foo>`.
+- `createDiagramProvider().figure()` refuses a fence source over `MAX_SOURCE_BYTES`
+  (64 KiB) with `bound_exceeded` before hashing it.
+
 ## [0.1.0] - 2026-12-09
 
 ### Added

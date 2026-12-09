@@ -60,7 +60,7 @@ diagrams); a fence in the docs source that the bridge cannot draw is caught by
 
 ```bash
 npx tsx refresh-diagrams.ts --check   # no process spawned
-MERMAID_TO_DIAGRAM_IR=/path/to/mermaid-to-diagram-ir npx tsx refresh-diagrams.ts   # (re)build missing envelopes
+MERMAID_TO_DIAGRAM_IR=/abs/path/to/mermaid-to-diagram-ir npx tsx refresh-diagrams.ts   # (re)build missing envelopes
 ```
 
 ## Commands
