@@ -1,6 +1,6 @@
 -- Generated from the reviewed language source-input registry.
 -- Reviewed package-data projection; tests check the full registry and digest.
-return { digest = "69f3898136e3a4020418d19cce548b7b744c9eb67369b6d322b04204221d13f9", data = {
+return { digest = "d7f3c713afe08a6fa2cc89f1482461890a4117ea10099e1a20baf0f67eecff92", data = {
   ["languages"] = {
     {
       ["case_alias_groups"] = {
@@ -1649,6 +1649,7 @@ return { digest = "69f3898136e3a4020418d19cce548b7b744c9eb67369b6d322b04204221d1
             "data/.2026-12-07-nesting-dolls-supply-chain-defence.md.id.json",
             "data/.2026-12-08-rce-in-our-own-books-workflow.md.id.json",
             "data/.2026-12-09-dijkstra-exhausted.md.id.json",
+            "data/.2026-12-09-hamurabi-on-a-pdp-8.md.id.json",
             "data/.2026-12-09-we-broke-our-own-md5-in-nine-languages.md.id.json",
             "data/.2026-12-09-why-a-joke-language-gets-a-jit.md.id.json",
             "data/.2026-12-09-why-were-replacing-electron.md.id.json",
@@ -1673,6 +1674,7 @@ return { digest = "69f3898136e3a4020418d19cce548b7b744c9eb67369b6d322b04204221d1
             "data/2026-12-07-nesting-dolls-supply-chain-defence.md",
             "data/2026-12-08-rce-in-our-own-books-workflow.md",
             "data/2026-12-09-dijkstra-exhausted.md",
+            "data/2026-12-09-hamurabi-on-a-pdp-8.md",
             "data/2026-12-09-we-broke-our-own-md5-in-nine-languages.md",
             "data/2026-12-09-why-a-joke-language-gets-a-jit.md",
             "data/2026-12-09-why-were-replacing-electron.md",
