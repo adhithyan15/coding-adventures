@@ -8,14 +8,22 @@
 //! it was generated under, and the block receipt's header must not change.
 //!
 //! For each PC width (8, the Tiny Tapeout profile, and 12, the architectural one) there are
-//! three claims, emitted together or not at all (VER18 8.8, the citation closure):
+//! five claims, six rows, emitted together or not at all (VER18 8.8, the citation closure):
 //!
 //! ```text
 //!   gate/ingot4/cpu-w8/inv/stack-ptr    invariant   pointer != 3, 1-induction: rows /base and /step
 //!   gate/ingot4/cpu-w8/reset            reset, 2nd  one reset clock reaches Boundary, Inv and Init_A
 //!                                       form        (cites nothing; cited by the refinement)
 //!   gate/ingot4/cpu-w8/refine           refine      K = 2, cites the three rows above
+//!   gate/ingot4/cpu-w8/reset-all        reset, 1st  one reset clock clears EVERY flop (IR included)
+//!                                       form        (PF46d section 7; cited by nobody)
+//!   gate/ingot4/cpu-w8/dbg              comb-equiv  the debug pin, on the netlist with its flops
+//!                                                   cut to inputs (`cpu_dbg.rs`)
 //! ```
+//!
+//! The last two exist because the refinement is silent about two things: it does not see the
+//! reset value of the instruction register (a don't-care in substance, justified by the refine
+//! row), and it does not compare `dbg` (a pin that reads the same clock's ROM byte).
 //!
 //! The refinement is **monolithic** (one miter over all 512 `(halted, first byte)` patterns and
 //! every state): VER18 11.2's opcode-class split is the fallback when the miter does not fit
@@ -26,7 +34,9 @@
 //! requires a cited invariant to be a claim about the same netlist, with the same predicate
 //! edges.
 
+use crate::cpu_dbg::{dbg_claim, dbg_cut, DbgSpec};
 use crate::cpu_spec::{CpuParts, CPU_RST, MACHINE_SRC};
+use crate::reset_spec::zero_init;
 use hnl_flat::{from_netlist, FlatNetlist};
 use hw_proof::{Claim, Failure, Generated, Job, Limits, Refinement};
 use ingot4_netlist::build_top;
@@ -75,20 +85,24 @@ pub fn limits() -> Limits {
         max_bmc_depth: 1,
         max_state_bits: 160,
         max_refine_k: 2,
-        max_obs_ports: 3,
+        max_obs_ports: 4,
         max_cases: 1,
         max_refine_ports: 5,
         max_refine_solves: 200,
     }
 }
 
-/// The two flat CPU netlists.
+/// The flat CPU netlists, and the same two with their state cut for the `dbg` claim.
 #[derive(Clone, Debug)]
 pub struct Cpus {
     /// `ingot4_top_w8`.
     pub w8: FlatNetlist,
     /// `ingot4_top_w12`.
     pub w12: FlatNetlist,
+    /// [`dbg_cut`] of `w8`.
+    pub dbg8: FlatNetlist,
+    /// [`dbg_cut`] of `w12`.
+    pub dbg12: FlatNetlist,
 }
 
 fn flat_top(w: usize) -> Result<FlatNetlist, String> {
@@ -99,19 +113,13 @@ fn flat_top(w: usize) -> Result<FlatNetlist, String> {
 impl Cpus {
     /// Build both netlists (hierarchical, then flattened).
     pub fn build() -> Result<Cpus, String> {
+        let (w8, w12) = (flat_top(8)?, flat_top(12)?);
         Ok(Cpus {
-            w8: flat_top(8)?,
-            w12: flat_top(12)?,
+            dbg8: dbg_cut(&w8)?,
+            dbg12: dbg_cut(&w12)?,
+            w8,
+            w12,
         })
-    }
-
-    /// The netlist of width `w`.
-    pub fn at(&self, w: usize) -> Option<&FlatNetlist> {
-        match w {
-            8 => Some(&self.w8),
-            12 => Some(&self.w12),
-            _ => None,
-        }
     }
 }
 
@@ -121,14 +129,21 @@ pub struct CpuSpecs {
     pub w8: CpuParts,
     /// The parts at `W = 12`.
     pub w12: CpuParts,
+    /// The `dbg` specification at `W = 8`.
+    pub dbg8: DbgSpec,
+    /// The `dbg` specification at `W = 12`.
+    pub dbg12: DbgSpec,
 }
 
 impl CpuSpecs {
     /// Resolve the layout of each netlist and build the machines.
     pub fn new(cpus: &Cpus) -> Result<CpuSpecs, String> {
+        let (w8, w12) = (CpuParts::new(&cpus.w8)?, CpuParts::new(&cpus.w12)?);
         Ok(CpuSpecs {
-            w8: CpuParts::new(&cpus.w8)?,
-            w12: CpuParts::new(&cpus.w12)?,
+            dbg8: DbgSpec::of(&w8.layout),
+            dbg12: DbgSpec::of(&w12.layout),
+            w8,
+            w12,
         })
     }
 }
@@ -141,11 +156,29 @@ impl CpuSpecs {
     }
 }
 
-/// The three claims of one width, in receipt order: the invariant (base and step rows), the
-/// second-form reset, the refinement.
+/// The id of the first-form reset claim (every flop cleared) of the CPU at width `w`.
+pub fn reset_all_id(w: usize) -> String {
+    format!("{}/reset-all", cpu_id(w))
+}
+
+/// The first-form reset claim of one width: from **any** state, one clock with `rst` high
+/// leaves every one of the netlist's flops at 0, `IR` included (PF46d section 7).
+pub fn reset_all_claim(w: usize, flops: usize) -> Claim<'static> {
+    Claim::reset(
+        &reset_all_id(w),
+        include_str!("reset_spec.rs"),
+        &CPU_RST,
+        &zero_init(flops),
+    )
+}
+
+/// The claims of one width, in receipt order: the invariant (base and step rows), the
+/// second-form reset, the refinement, the first-form reset of every flop, and the `dbg`
+/// claim (on `cut`, the netlist with its state cut).
 pub fn jobs_at<'a>(
     w: usize,
     net: &'a FlatNetlist,
+    cut: (&'a FlatNetlist, &'a DbgSpec),
     parts: &'a CpuParts,
     r: &'a Refinement<'a>,
 ) -> Vec<Job<'a>> {
@@ -162,6 +195,14 @@ pub fn jobs_at<'a>(
             claim: Claim::refine(&refine_id(w), r, &inv_id(w), &reset_id(w)),
             net,
         },
+        Job {
+            claim: reset_all_claim(w, net.flops.len()),
+            net,
+        },
+        Job {
+            claim: dbg_claim(w, cut.1),
+            net: cut.0,
+        },
     ]
 }
 
@@ -171,8 +212,14 @@ pub fn jobs<'a>(
     specs: &'a CpuSpecs,
     refs: &'a [Refinement<'a>; 2],
 ) -> Vec<Job<'a>> {
-    let mut out = jobs_at(8, &cpus.w8, &specs.w8, &refs[0]);
-    out.extend(jobs_at(12, &cpus.w12, &specs.w12, &refs[1]));
+    let mut out = jobs_at(8, &cpus.w8, (&cpus.dbg8, &specs.dbg8), &specs.w8, &refs[0]);
+    out.extend(jobs_at(
+        12,
+        &cpus.w12,
+        (&cpus.dbg12, &specs.dbg12),
+        &specs.w12,
+        &refs[1],
+    ));
     out
 }
 

@@ -195,10 +195,15 @@ pub fn write_receipt(p: &Path, text: &str) -> Result<(), String> {
 /// printed but never committed (VER18 8.1).
 pub fn report(g: &Generated) -> Vec<String> {
     let mut out = Vec::new();
+    // The rung of a row that cites an invariant or a reset depends on the cited rows, which
+    // may be in another report: resolve the citations over the whole receipt (VER18 8.8).
+    let rungs = hw_proof::rungs(&g.rows);
+    let mut next = 0;
     for r in &g.reports {
         let ev = &r.uncommitted.evidence;
         for row in &r.rows {
-            let rung = format!("{:?}", hw_proof::rung_of(row)).to_lowercase();
+            let rung = format!("{:?}", rungs[next]).to_lowercase();
+            next += 1;
             out.push(format!("{} rung {rung} domain {}", row.id, row.domain));
         }
         out.push(format!(
@@ -212,14 +217,10 @@ pub fn report(g: &Generated) -> Vec<String> {
 /// Run a command on the real blocks. Returns `(exit code, stdout lines, stderr lines)`.
 pub fn run(cmd: &Cmd) -> (u8, Vec<String>, Vec<String>) {
     if let Cmd::GenCpu(_) | Cmd::CheckCpu(_) = cmd {
-        return match Cpus::build().and_then(|c| CpuSpecs::new(&c).map(|s| (c, s))) {
-            Ok((cpus, specs)) => run_cpu_with(cmd, &cpus, &specs),
-            Err(e) => (
-                2,
-                vec![],
-                vec![format!("cannot build the CPU netlists: {e}")],
-            ),
-        };
+        return run_cpu_built(
+            cmd,
+            Cpus::build().and_then(|c| CpuSpecs::new(&c).map(|s| (c, s))),
+        );
     }
     let blocks = match Blocks::build() {
         Ok(b) => b,
