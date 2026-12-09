@@ -6,6 +6,11 @@ All notable changes to the products site are recorded here.
 
 - Declare the Forme delivery article as a cross-site products build input,
   preserving source-backed evidence links under incremental build selection.
+- Add the Language Platform `compiler-paths` documentation page (LANG105):
+  source-linked Twig, Dartmouth BASIC and Brainfuck IIR routes; separate Rust
+  Semantic IR translation and older Python SIR00; explicit checker, annotation,
+  backend and execution-evidence boundaries. The page is a source audit, not a
+  new matrix run. Existing Products Markdown navigation publishes the page.
 
 - Supply a deterministic activity fixture to package build tests. The Blog
   build waits for the Products output it checks.
