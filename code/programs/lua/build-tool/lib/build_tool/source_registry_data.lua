@@ -1,6 +1,6 @@
 -- Generated from the reviewed language source-input registry.
 -- Reviewed package-data projection; tests check the full registry and digest.
-return { digest = "31fc2cfec6179a091f5dbcf85e15e0744ffeb2ace4641ea20d358d5705af4c28", data = {
+return { digest = "f55656b8e0f5e29690bda8b1a31885e695e724ff09c8ace81fdaab967c33a73c", data = {
   ["languages"] = {
     {
       ["case_alias_groups"] = {
@@ -1649,6 +1649,9 @@ return { digest = "31fc2cfec6179a091f5dbcf85e15e0744ffeb2ace4641ea20d358d5705af4
             "data/.2026-12-07-nesting-dolls-supply-chain-defence.md.id.json",
             "data/.2026-12-07-zero-javascript-delivery.md.id.json",
             "data/.2026-12-08-rce-in-our-own-books-workflow.md.id.json",
+            "data/.2026-12-09-dijkstra-exhausted.md.id.json",
+            "data/.2026-12-09-we-broke-our-own-md5-in-nine-languages.md.id.json",
+            "data/.2026-12-09-why-a-joke-language-gets-a-jit.md.id.json",
             "data/.2026-12-09-why-were-replacing-electron.md.id.json",
             "data/.2026-12-10-evidence-that-computes-itself.md.id.json",
             "data/.2026-12-11-a-proof-checker-small-enough-to-trust.md.id.json",
@@ -1671,6 +1674,9 @@ return { digest = "31fc2cfec6179a091f5dbcf85e15e0744ffeb2ace4641ea20d358d5705af4
             "data/2026-12-07-nesting-dolls-supply-chain-defence.md",
             "data/2026-12-07-zero-javascript-delivery.md",
             "data/2026-12-08-rce-in-our-own-books-workflow.md",
+            "data/2026-12-09-dijkstra-exhausted.md",
+            "data/2026-12-09-we-broke-our-own-md5-in-nine-languages.md",
+            "data/2026-12-09-why-a-joke-language-gets-a-jit.md",
             "data/2026-12-09-why-were-replacing-electron.md",
             "data/2026-12-10-evidence-that-computes-itself.md",
             "data/2026-12-11-a-proof-checker-small-enough-to-trust.md",
