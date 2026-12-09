@@ -1,6 +1,6 @@
 -- Generated from the reviewed language source-input registry.
 -- Reviewed package-data projection; tests check the full registry and digest.
-return { digest = "812b64a02199082e549b368d4e0ec8a30319d8dd56e16e83fa689f9c5f5c294d", data = {
+return { digest = "bcbcc28cc50d63ae5793ae5d959ccdc4ddf7d63577c90dc38ae47b42147c8354", data = {
   ["languages"] = {
     {
       ["case_alias_groups"] = {
@@ -1703,11 +1703,14 @@ return { digest = "812b64a02199082e549b368d4e0ec8a30319d8dd56e16e83fa689f9c5f5c2
           ["package_root"] = "code/sites/products",
           ["paths"] = {
             "data/.adjudication.product.id.json",
+            "data/.algol-60.product.id.json",
             "data/.board-vm.product.id.json",
+            "data/.brainfuck.product.id.json",
             "data/.build-tool.product.id.json",
             "data/.capability-security.product.id.json",
             "data/.chief-of-staff.product.id.json",
             "data/.cli-builder.product.id.json",
+            "data/.dartmouth-basic.product.id.json",
             "data/.database.product.id.json",
             "data/.engram.product.id.json",
             "data/.forme.product.id.json",
@@ -1715,6 +1718,7 @@ return { digest = "812b64a02199082e549b368d4e0ec8a30319d8dd56e16e83fa689f9c5f5c2
             "data/.kiln.product.id.json",
             "data/.lang-platform.product.id.json",
             "data/.lattice.product.id.json",
+            "data/.mccarthy-lisp.product.id.json",
             "data/.mosaic.product.id.json",
             "data/.nib.product.id.json",
             "data/.nibble-4.product.id.json",
@@ -1724,11 +1728,14 @@ return { digest = "812b64a02199082e549b368d4e0ec8a30319d8dd56e16e83fa689f9c5f5c2
             "data/.venture.product.id.json",
             "data/.warrant.product.id.json",
             "data/adjudication.product",
+            "data/algol-60.product",
             "data/board-vm.product",
+            "data/brainfuck.product",
             "data/build-tool.product",
             "data/capability-security.product",
             "data/chief-of-staff.product",
             "data/cli-builder.product",
+            "data/dartmouth-basic.product",
             "data/database.product",
             "data/engram.product",
             "data/forme.product",
@@ -1736,6 +1743,7 @@ return { digest = "812b64a02199082e549b368d4e0ec8a30319d8dd56e16e83fa689f9c5f5c2
             "data/kiln.product",
             "data/lang-platform.product",
             "data/lattice.product",
+            "data/mccarthy-lisp.product",
             "data/mosaic.product",
             "data/nib.product",
             "data/nibble-4.product",
