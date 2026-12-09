@@ -1,6 +1,6 @@
 -- Generated from the reviewed language source-input registry.
 -- Reviewed package-data projection; tests check the full registry and digest.
-return { digest = "812b64a02199082e549b368d4e0ec8a30319d8dd56e16e83fa689f9c5f5c294d", data = {
+return { digest = "e21b1eae7b8ebcf168fbd9da485d7ded0a60e2c2d6a1763bc0d7e1893cd94e40", data = {
   ["languages"] = {
     {
       ["case_alias_groups"] = {
@@ -1648,6 +1648,9 @@ return { digest = "812b64a02199082e549b368d4e0ec8a30319d8dd56e16e83fa689f9c5f5c2
             "data/.2026-12-06-green-is-not-mergeable.md.id.json",
             "data/.2026-12-07-nesting-dolls-supply-chain-defence.md.id.json",
             "data/.2026-12-08-rce-in-our-own-books-workflow.md.id.json",
+            "data/.2026-12-09-dijkstra-exhausted.md.id.json",
+            "data/.2026-12-09-we-broke-our-own-md5-in-nine-languages.md.id.json",
+            "data/.2026-12-09-why-a-joke-language-gets-a-jit.md.id.json",
             "data/.2026-12-09-why-were-replacing-electron.md.id.json",
             "data/.2026-12-10-evidence-that-computes-itself.md.id.json",
             "data/.2026-12-11-a-proof-checker-small-enough-to-trust.md.id.json",
@@ -1669,6 +1672,9 @@ return { digest = "812b64a02199082e549b368d4e0ec8a30319d8dd56e16e83fa689f9c5f5c2
             "data/2026-12-06-green-is-not-mergeable.md",
             "data/2026-12-07-nesting-dolls-supply-chain-defence.md",
             "data/2026-12-08-rce-in-our-own-books-workflow.md",
+            "data/2026-12-09-dijkstra-exhausted.md",
+            "data/2026-12-09-we-broke-our-own-md5-in-nine-languages.md",
+            "data/2026-12-09-why-a-joke-language-gets-a-jit.md",
             "data/2026-12-09-why-were-replacing-electron.md",
             "data/2026-12-10-evidence-that-computes-itself.md",
             "data/2026-12-11-a-proof-checker-small-enough-to-trust.md",
