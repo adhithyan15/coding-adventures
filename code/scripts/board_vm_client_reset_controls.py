@@ -11,6 +11,7 @@ import subprocess
 import sys
 import tomllib
 import types
+from collections.abc import Callable, Mapping
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -89,44 +90,70 @@ SUPERVISOR_SHA256 = ""
 SOURCE_COMMIT = ""
 
 
-WINDOWS_MSVC_DISCOVERY_DIRECTORIES = ("ProgramFiles", "ProgramFiles(x86)", "ProgramW6432", "ProgramData")
-WINDOWS_MSVC_DISCOVERY_KEYS = (*WINDOWS_MSVC_DISCOVERY_DIRECTORIES, "SystemDrive")
+# Where rustc's MSVC discovery looks, pinned to the stock Windows layout.
+#
+#   variable            required value (case-insensitive)
+#   ------------------  ---------------------------------
+#   ProgramFiles        <SystemDrive>\Program Files
+#   ProgramFiles(x86)   <SystemDrive>\Program Files (x86)
+#   ProgramW6432        <SystemDrive>\Program Files
+#   ProgramData         <SystemDrive>\ProgramData
+#
+# Pinning (rather than "any existing directory") matters because discovery
+# *executes* %ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe
+# and derives LIB from the trees these name. An exact drive-rooted path also
+# rules out UNC shares (\\host\share), traversal and relative values.
+WINDOWS_MSVC_DISCOVERY_DEFAULTS = {
+    "ProgramFiles": "Program Files",
+    "ProgramFiles(x86)": "Program Files (x86)",
+    "ProgramW6432": "Program Files",
+    "ProgramData": "ProgramData",
+}
+WINDOWS_MSVC_DISCOVERY_KEYS = (*WINDOWS_MSVC_DISCOVERY_DEFAULTS, "SystemDrive")
 
 
-def windows_msvc_discovery_settings(environ: dict[str, str]) -> dict[str, str]:
+def windows_msvc_discovery_settings(
+    environ: Mapping[str, str], is_directory: Callable[[str], bool] = os.path.isdir
+) -> dict[str, str]:
     """Return the minimal Windows variables rustc needs to locate the MSVC SDK.
 
     rustc links with rust-lld, but lld-link still needs LIB to name the MSVC and
     Windows SDK import-library directories (kernel32.lib, ws2_32.lib, ...). On a
-    machine whose shell ran vcvars, LIB is already set and is forwarded as-is.
-    On a plain GitHub Windows runner LIB is unset and rustc derives it itself
-    through the cc/find-msvc-tools search: the Visual Studio setup COM
-    configuration (which reads ProgramData), vswhere.exe under
-    %ProgramFiles(x86)%\\Microsoft Visual Studio\\Installer, and the SDK
-    registry keys. That search silently fails when the child environment lacks
-    those location variables, which surfaced as "could not open 'kernel32.lib'".
+    machine whose shell ran vcvars, LIB is already set and is forwarded as-is,
+    so this returns nothing. On a plain GitHub Windows runner LIB is unset and
+    rustc derives it itself through the cc/find-msvc-tools search: the Visual
+    Studio setup COM configuration (under ProgramData), vswhere.exe under
+    ProgramFiles(x86), and the SDK registry keys. That search silently fails
+    when the child environment lacks those location variables, which surfaced
+    as "could not open 'kernel32.lib'".
 
-    So, only when LIB is absent, we forward exactly these location variables
-    and nothing else (no PATH, VCINSTALLDIR, flags or wrappers). Each must be an
-    absolute existing directory (SystemDrive must be a bare drive such as C:);
-    anything else is refused rather than silently dropped, because a
-    malformed value could redirect toolchain discovery. Absent variables are
-    simply skipped. The values are never serialized into receipts, only names.
+    Pass ``os.environ`` itself, not ``dict(os.environ)``: on Windows its keys
+    are stored upper-cased and only its own lookups are case-insensitive, so a
+    plain dict copy would miss "ProgramFiles" and forward nothing.
+
+    SystemDrive must be a bare drive such as ``C:``; without it nothing can be
+    pinned, so nothing is forwarded. Every location variable that is present
+    must equal its stock path on that drive and be a directory, otherwise the
+    run is refused rather than the value silently dropped. Only names, never
+    values, reach the receipts.
     """
     if environ.get("LIB"):
         return {}
-    settings: dict[str, str] = {}
-    for key in WINDOWS_MSVC_DISCOVERY_DIRECTORIES:
-        value = environ.get(key)
-        if value:
-            if not Path(value).is_absolute() or not Path(value).is_dir():
-                raise RuntimeError(f"Windows {key} is not an absolute directory")
-            settings[key] = value
     drive = environ.get("SystemDrive")
-    if drive:
-        if not re.fullmatch(r"[A-Za-z]:", drive):
-            raise RuntimeError("Windows SystemDrive is not a drive specifier")
-        settings["SystemDrive"] = drive
+    if not drive:
+        return {}
+    if not re.fullmatch(r"[A-Za-z]:", drive):
+        raise RuntimeError("Windows SystemDrive is not a drive specifier")
+    settings = {"SystemDrive": drive}
+    for key, leaf in WINDOWS_MSVC_DISCOVERY_DEFAULTS.items():
+        value = environ.get(key)
+        if not value:
+            continue
+        if value.casefold() != f"{drive}\\{leaf}".casefold():
+            raise RuntimeError(f"Windows {key} is not the stock {leaf} location on the system drive")
+        if not is_directory(value):
+            raise RuntimeError(f"Windows {key} is not a directory")
+        settings[key] = value
     return settings
 
 
@@ -409,7 +436,7 @@ def tool_paths_metadata() -> dict[str, dict[str, str]]:
                 if not all(part and Path(part).is_absolute() and Path(part).is_dir() for part in parts):
                     raise RuntimeError(f"Windows {key} contains a non-directory path")
                 platform_settings[key] = value
-        platform_settings.update(windows_msvc_discovery_settings(dict(os.environ)))
+        platform_settings.update(windows_msvc_discovery_settings(os.environ))
         platform_settings["SystemRoot"] = str(Path(system_root).resolve())
     else:
         components.extend(path for path in ("/usr/bin", "/bin", "/usr/sbin", "/sbin") if Path(path).is_dir())

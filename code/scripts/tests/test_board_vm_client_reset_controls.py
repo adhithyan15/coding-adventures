@@ -361,23 +361,58 @@ class ResetControlSourceTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "differs from its committed Git blob"):
             MODULE.verified_module_from_source(committed, committed + b"# changed\n", Path("supervisor.py"))
 
-    def test_windows_msvc_discovery_settings_are_minimal_and_validated(self):
-        with tempfile.TemporaryDirectory(prefix="reset-msvc-") as temporary:
-            root = Path(temporary).resolve(strict=True)
-            good = {
-                "ProgramFiles": str(root), "ProgramFiles(x86)": str(root), "ProgramW6432": str(root),
-                "ProgramData": str(root), "SystemDrive": "C:", "PATH": "x", "VCINSTALLDIR": str(root),
-            }
-            settings = MODULE.windows_msvc_discovery_settings(good)
-            self.assertEqual(set(settings), set(MODULE.WINDOWS_MSVC_DISCOVERY_KEYS))
-            self.assertEqual(MODULE.windows_msvc_discovery_settings({}), {})
-            self.assertEqual(MODULE.windows_msvc_discovery_settings({**good, "LIB": str(root)}), {})
-            for key, bad in (("ProgramFiles(x86)", str(root / "missing")), ("ProgramData", "relative"), ("SystemDrive", "C:\\evil")):
-                with self.assertRaises(RuntimeError, msg=key):
-                    MODULE.windows_msvc_discovery_settings({**good, key: bad})
-            (root / "f.txt").write_text("x")
-            with self.assertRaises(RuntimeError):
-                MODULE.windows_msvc_discovery_settings({**good, "ProgramFiles": str(root / "f.txt")})
+    def test_windows_msvc_discovery_settings_are_pinned_and_minimal(self):
+        stock = {
+            "ProgramFiles": "C:\\Program Files", "ProgramFiles(x86)": "C:\\Program Files (x86)",
+            "ProgramW6432": "C:\\Program Files", "ProgramData": "C:\\ProgramData",
+        }
+        good = {**stock, "SystemDrive": "C:", "PATH": "x", "VCINSTALLDIR": "C:\\VC"}
+        exists = set(stock.values()).__contains__
+        settings = MODULE.windows_msvc_discovery_settings(good, exists)
+        # Only the pinned keys travel; PATH and VCINSTALLDIR never do.
+        self.assertEqual(settings, {**stock, "SystemDrive": "C:"})
+        # Case differences are accepted (Windows paths are case-insensitive).
+        lowered = {**good, "ProgramData": "c:\\programdata"}
+        self.assertEqual(MODULE.windows_msvc_discovery_settings(lowered, lambda _: True)["ProgramData"], "c:\\programdata")
+        # vcvars already ran, or nothing to pin against: forward nothing.
+        self.assertEqual(MODULE.windows_msvc_discovery_settings({**good, "LIB": "C:\\lib"}, exists), {})
+        self.assertEqual(MODULE.windows_msvc_discovery_settings({}, exists), {})
+        no_drive = dict(good)
+        del no_drive["SystemDrive"]
+        self.assertEqual(MODULE.windows_msvc_discovery_settings(no_drive, exists), {})
+        # Absent location variables are skipped, not invented.
+        self.assertEqual(MODULE.windows_msvc_discovery_settings({"SystemDrive": "D:"}, exists), {"SystemDrive": "D:"})
+        # Redirection is refused: UNC, other trees, traversal, relative, other drive, bad drive.
+        for key, bad in (
+            ("ProgramFiles(x86)", "\\\\evil\\share\\Program Files (x86)"),
+            ("ProgramFiles(x86)", "C:\\Users\\runner\\Program Files (x86)"),
+            ("ProgramData", "C:\\ProgramData\\..\\Temp"),
+            ("ProgramData", "ProgramData"),
+            ("ProgramFiles", "D:\\Program Files"),
+            ("SystemDrive", "C:\\evil"),
+            ("SystemDrive", "\\\\evil"),
+        ):
+            with self.assertRaises(RuntimeError, msg=f"{key}={bad}"):
+                MODULE.windows_msvc_discovery_settings({**good, key: bad}, lambda _: True)
+        # The stock path must also really be a directory.
+        with self.assertRaisesRegex(RuntimeError, "not a directory"):
+            MODULE.windows_msvc_discovery_settings(good, lambda _: False)
+
+    def test_windows_msvc_discovery_reads_a_case_insensitive_environment(self):
+        class UpperCasedEnviron(dict):
+            """Mimic os.environ on Windows: keys stored upper-cased, lookups case-insensitive."""
+
+            def get(self, key, default=None):
+                return super().get(key.upper(), default)
+
+        environ = UpperCasedEnviron({"SYSTEMDRIVE": "C:", "PROGRAMFILES(X86)": "C:\\Program Files (x86)"})
+        settings = MODULE.windows_msvc_discovery_settings(environ, lambda _: True)
+        self.assertEqual(settings, {"SystemDrive": "C:", "ProgramFiles(x86)": "C:\\Program Files (x86)"})
+        # A plain dict copy loses the case-insensitive lookup, so the call site must not copy.
+        self.assertEqual(MODULE.windows_msvc_discovery_settings(dict(environ), lambda _: True), {})
+        source = Path(MODULE.__file__).read_text(encoding="utf-8")
+        self.assertIn("windows_msvc_discovery_settings(os.environ)", source)
+        self.assertNotIn("windows_msvc_discovery_settings(dict(os.environ))", source)
 
     def test_windows_discovery_settings_pass_the_exact_allowlist(self):
         with tempfile.TemporaryDirectory(prefix="reset-msvc-env-") as temporary:
