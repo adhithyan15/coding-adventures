@@ -22,6 +22,14 @@
     <content type="text">We wrote MD5 from scratch, then pointed three classic attacks at it: a published collision pair, a length-extension forgery and a birthday attack. The same demo exists in nine languages, and you can run it in seconds.</content>
   </entry>
   <entry>
+    <id>https://adhithyan15.github.io/coding-adventures/blog/2026-12-09-why-a-joke-language-gets-a-jit.html</id>
+    <title>Why a joke language gets a JIT compiler</title>
+    <link href="https://adhithyan15.github.io/coding-adventures/blog/2026-12-09-why-a-joke-language-gets-a-jit.html"/>
+    <updated>2026-12-09T00:00:00Z</updated>
+    <summary>Brainfuck has eight instructions and no reputation to protect, which makes it the cheapest place to learn why register VMs and JIT compilers are hard. Here is what the repository actually runs, what it does not, and why we build the platform one small language at a time.</summary>
+    <content type="text">Brainfuck has eight instructions and no reputation to protect, which makes it the cheapest place to learn why register VMs and JIT compilers are hard. Here is what the repository actually runs, what it does not, and why we build the platform one small language at a time.</content>
+  </entry>
+  <entry>
     <id>https://adhithyan15.github.io/coding-adventures/blog/2026-12-09-why-were-replacing-electron.html</id>
     <title>92% of our dependency alerts came from the JavaScript toolchain</title>
     <link href="https://adhithyan15.github.io/coding-adventures/blog/2026-12-09-why-were-replacing-electron.html"/>

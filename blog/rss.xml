@@ -21,6 +21,13 @@
       <pubDate>Wed, 09 Dec 2026 00:00:00 +0000</pubDate>
     </item>
     <item>
+      <title>Why a joke language gets a JIT compiler</title>
+      <link>https://adhithyan15.github.io/coding-adventures/blog/2026-12-09-why-a-joke-language-gets-a-jit.html</link>
+      <guid isPermaLink="true">https://adhithyan15.github.io/coding-adventures/blog/2026-12-09-why-a-joke-language-gets-a-jit.html</guid>
+      <description>Brainfuck has eight instructions and no reputation to protect, which makes it the cheapest place to learn why register VMs and JIT compilers are hard. Here is what the repository actually runs, what it does not, and why we build the platform one small language at a time.</description>
+      <pubDate>Wed, 09 Dec 2026 00:00:00 +0000</pubDate>
+    </item>
+    <item>
       <title>92% of our dependency alerts came from the JavaScript toolchain</title>
       <link>https://adhithyan15.github.io/coding-adventures/blog/2026-12-09-why-were-replacing-electron.html</link>
       <guid isPermaLink="true">https://adhithyan15.github.io/coding-adventures/blog/2026-12-09-why-were-replacing-electron.html</guid>
