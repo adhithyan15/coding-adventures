@@ -853,14 +853,6 @@
         "compiler-ir"
       ]
     },
-    "code/packages/rust/codegen-core": {
-      "language": "rust",
-      "route_a": false,
-      "depends_on": [
-        "compiler-ir",
-        "ir-optimizer"
-      ]
-    },
     "code/packages/rust/compiler-ir": {
       "language": "rust",
       "route_a": true,

@@ -650,9 +650,11 @@ class RealTreeTests(unittest.TestCase):
         found = freeze.load_allowlist(REPO_ROOT / ALLOWLIST)
         # LANG106: these Route-B crates still reach Route A directly.
         for name in (
-            "codegen-core", "iir-to-beam", "iir-to-cil-bytecode", "twig-to-cil", "twig-to-beam", "twig-demo",
+            "iir-to-beam", "iir-to-cil-bytecode", "twig-to-cil", "twig-to-beam", "twig-demo",
         ):
             self.assertIn(f"code/packages/rust/{name}", found)
+        # Phase 1 decoupled codegen-core (#21103); the ratchet keeps it out.
+        self.assertNotIn("code/packages/rust/codegen-core", found)
         # Naming traps: Route B despite the name.
         self.assertNotIn("code/packages/rust/twig-ir-compiler", found)
         self.assertNotIn("code/packages/rust/iir-to-wasm", found)

@@ -157,9 +157,11 @@ working.
    - The gate runs from the PR's own checkout, so a PR can weaken the script or its CI step. That is the same trust model as every other repo gate, and review of `code/scripts/` changes is the backstop.
    - A base ref with no allowlist is treated as the bootstrap. That is safe only while `origin/main` carries the allowlist.
 
-   The seeded allowlist holds 145 packages
+   The seeded allowlist held 145 packages
    (Python 41, Rust 31, Go 19, TypeScript 15, Elixir 9, Haskell 8, Perl 8,
-   Lua 7, Ruby 7).
+   Lua 7, Ruby 7). Phase 1's first step (#21103) removed
+   `rust/codegen-core`'s dependency on `compiler-ir` and `ir-optimizer`, so
+   it holds 144 (Rust 30) as the gate lands.
 
 ### Phase 1: decouple Rust Route B from Route A
 
