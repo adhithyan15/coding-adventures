@@ -1,0 +1,22 @@
+<!doctype html>
+<!-- PF02a negative-control fixture "clean".
+Designed to trigger NOTHING. It includes the things a naive checker flags
+wrongly: an off-screen skip link, a focusable named scroll region, and a long
+URL that wraps instead of overflowing.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>body{margin:0;font:16px/1.5 sans-serif}.skip{position:absolute;left:-9999px}main{padding:8px}p{overflow-wrap:anywhere}pre{overflow-x:auto;margin:0}</style>
+<title>fixture: clean</title>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<main id="main">
+<h1>Clean page</h1>
+<p>A long link that must wrap: https://example.invalid/a/very/long/path/that/keeps/going/and/going/and/going/until/it/wraps</p>
+<pre tabindex="0" aria-label="Example code">const aVeryLongLineOfCode = "this line is far wider than a phone screen but scrolls inside its own box";</pre>
+</main>
+</body>
+</html>

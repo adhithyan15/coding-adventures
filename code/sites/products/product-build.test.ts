@@ -35,6 +35,13 @@ describe("reproducible build", () => {
         "products/index.html", "products/build-report.json", "products/build-report/index.html", "products/wayback/index.html", "products/wayback/gate-level/index.html",
         ...slugs.map(slug => `products/${slug}/index.html`),
         ...pageRoutes.map(route => `${route}/index.html`),
+        // Forme copies each declared screenshot under a content hash (PF01 section 7).
+        ...models.flatMap(model => model.screenshots).map(shot => {
+          const name = shot.src.slice(shot.src.lastIndexOf("/") + 1);
+          const dot = name.lastIndexOf(".");
+          const sha = createHash("sha256").update(readFileSync(resolve(here, "../../..", shot.src))).digest("hex");
+          return `products/assets/${name.slice(0, dot)}.${sha}${name.slice(dot)}`;
+        }),
         "factory/now-building/index.html", // a constant page (now-building-page.ts), not a data file
         ...docsRoutes(models).map(route => route.slice(1)),
         ...packageRoutes(packages).map(route => route.slice(1)),
