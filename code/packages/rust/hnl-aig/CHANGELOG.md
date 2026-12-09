@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.1.0] - issue #20799 (review fixes included)
 
+### Toolchain
+
+- The symbol fingerprint reads its 8-byte words with `as_chunks::<8>` instead
+  of `chunks_exact(8)`: Rust 1.100's clippy (CI's toolchain) rejects
+  `chunks_exact` with a constant size under `-D warnings`. Same bytes, same
+  fingerprints; `as_chunks` is stable since 1.88, so older toolchains build it too.
+
 ### Review notes, round 4
 - README: the fingerprint is unkeyed, so collisions can be crafted. Lookups and duplicate detection stay exact under them (verified by review), but a table on one fingerprint costs a full-byte sort: about 0.27 s at the default limits and about 20 s at the opt-in ceiling. The README no longer claims 2 s for every ceiling case. The view's entry is described correctly (one pair per symbol, cells included).
 
