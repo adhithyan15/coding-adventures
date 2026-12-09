@@ -356,7 +356,15 @@ fn hostile_the_largest_mutant_count_at_the_largest_step_bound_is_refused() {
 
 /// A mutable oracle whose name and labels are hostile text, and whose
 /// `set_mutation` can be told to fail.
-struct Hostile(MiniCpu, Option<usize>, bool);
+/// The third field picks where `set_mutation` fails: `Fail::Never`, when a
+/// mutant is applied, or when the healthy design is restored after one ran.
+struct Hostile(MiniCpu, Option<usize>, Fail);
+#[derive(Clone, Copy, PartialEq)]
+enum Fail {
+    Never,
+    Apply,
+    Restore,
+}
 const HOSTILE_NAME: &str = "evil\u{202E}\n\u{1b}[2Jname";
 impl Oracle for Hostile {
     fn name(&self) -> &str {
@@ -386,7 +394,8 @@ impl GateMutable for Hostile {
         ))
     }
     fn set_mutation(&mut self, i: Option<usize>) -> Result<(), OracleError> {
-        if self.2 && i.is_some() {
+        let restoring = i.is_none() && self.1.is_some();
+        if (self.2 == Fail::Apply && i.is_some()) || (self.2 == Fail::Restore && restoring) {
             return Err(OracleError("no".into()));
         }
         self.1 = i;
@@ -404,7 +413,7 @@ fn printable(text: &str) -> bool {
 #[test]
 fn hostile_mutation_labels_are_sanitised_and_capped() {
     let mut reference = MiniCpu::new("reference");
-    let mut m = Hostile(MiniCpu::new("inner"), None, false);
+    let mut m = Hostile(MiniCpu::new("inner"), None, Fail::Never);
     let out = mutation_sweep(&mut reference, &mut m, &[0x01], 10).unwrap();
     assert_eq!(out.len(), 1);
     assert!(printable(&out[0].label), "{:?}", out[0].label);
@@ -419,7 +428,7 @@ fn hostile_mutation_labels_are_sanitised_and_capped() {
 #[test]
 fn hostile_mutant_names_in_errors_are_sanitised() {
     let mut reference = MiniCpu::new("reference");
-    let mut m = Hostile(MiniCpu::new("inner"), None, true);
+    let mut m = Hostile(MiniCpu::new("inner"), None, Fail::Apply);
     let e = mutation_sweep(&mut reference, &mut m, &[0x01], 10).unwrap_err();
     let LockstepError::State { oracle, .. } = &e else {
         panic!("{e:?}")
@@ -428,4 +437,19 @@ fn hostile_mutant_names_in_errors_are_sanitised() {
     assert!(oracle.starts_with("evil"), "{oracle:?}");
     assert!(printable(&e.to_string()), "{e}");
     assert_eq!(m.1, None, "design left healthy");
+}
+
+#[test]
+fn hostile_mutant_name_in_a_failed_restore_is_sanitised() {
+    // Every mutant ran; putting the healthy design back fails.  That error
+    // comes from a different line than the apply path and carries the name too.
+    let mut reference = MiniCpu::new("reference");
+    let mut m = Hostile(MiniCpu::new("inner"), None, Fail::Restore);
+    let e = mutation_sweep(&mut reference, &mut m, &[0x01], 10).unwrap_err();
+    let LockstepError::State { oracle, .. } = &e else {
+        panic!("{e:?}")
+    };
+    assert!(printable(oracle), "{oracle:?}");
+    assert!(oracle.starts_with("evil"), "{oracle:?}");
+    assert!(printable(&e.to_string()), "{e}");
 }

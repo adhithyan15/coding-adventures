@@ -21,7 +21,8 @@
   entry (`run_lockstep`'s name list, the sweep's `State` errors, `MutationOutcome.label`).
   This replaces the OBSERVED test that recorded names being carried verbatim.
   Tests: `hostile_oracle_names_are_sanitised_and_the_diff_is_still_produced`,
-  `hostile_mutation_labels_are_sanitised_and_capped`, `hostile_mutant_names_in_errors_are_sanitised`.
+  `hostile_mutation_labels_are_sanitised_and_capped`, `hostile_mutant_names_in_errors_are_sanitised`,
+  `hostile_mutant_name_in_a_failed_restore_is_sanitised` (the restore-after-sweep error path).
 - Every new test was checked by reverting its fix: each test fails without it.
 
 ### Fixed (security review of the first slice)
