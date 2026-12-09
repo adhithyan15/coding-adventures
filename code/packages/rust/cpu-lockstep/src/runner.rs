@@ -327,7 +327,9 @@ pub fn run_lockstep(
     }
 
     // --- 2. power on --------------------------------------------------------
-    let names: Vec<String> = oracles.iter().map(|o| o.name().to_string()).collect();
+    // Names come from the adapters, so they are cleaned like everything else an
+    // oracle supplies: every report and error carries these copies only.
+    let names: Vec<String> = oracles.iter().map(|o| sanitise(o.name())).collect();
     for (o, name) in oracles.iter_mut().zip(&names) {
         o.reset();
         o.load(program).map_err(|e| LockstepError::Load {
@@ -426,7 +428,8 @@ fn read_states(
         .collect()
 }
 
-/// Keep error text printable and short before it goes in a report (CWE-117).
+/// Keep oracle-supplied text (error messages, oracle names, mutation labels)
+/// printable and short before it goes in a report (CWE-117).
 ///
 /// A whitelist, not a blacklist: only printable ASCII (`' '..='~'`) passes,
 /// and every other character becomes a space.  Stripping only control

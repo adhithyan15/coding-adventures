@@ -110,7 +110,6 @@ The Rust test names start `observed_`; they stand for the `OBSERVED:` tests of I
 | `adapters.rs::observed_oracles_reject_tier_d_bytes_that_the_netlist_treats_as_nop` | Both oracles refuse bytes `0x02..=0x0F`, `0xFE`, `0xFF`; PF46 section 4.3 says Ingot-4 decodes them as `NOP`. Reported as a clean harness error. |
 | `hostile_input.rs::observed_4_kib_of_nops_diverges_at_the_pc_wrap` | **The two oracles disagree** when the PC runs off a full 4 KiB ROM: the simulator refuses the fetch, the gate-level model wraps to 0 (12-bit PC). Reported as a divergence at step 4097. |
 | `hostile_oracles.rs::observed_a_panicking_oracle_panics_the_run` | The runner does not catch a panic raised inside an oracle; oracles are trusted code. |
-| `hostile_oracles.rs::hostile_oracle_names_are_carried_verbatim_but_the_diff_is_still_produced` | Oracle names are caller-chosen and not sanitised (only what an oracle *emits* is). |
 
 ## Quality gates
 
@@ -153,7 +152,7 @@ Test paths are relative to `tests/` unless they start with `src/`.  An empty att
 | CWE-22 Path Traversal | not-applicable |  | The library opens no path (no `fs` capability); path attacks live in the `ingot4-golden` matrix. |
 | CWE-79 Cross-Site Scripting (XSS) | not-applicable |  | No web or UI output. |
 | CWE-94 Code Injection / Eval | not-applicable |  | No eval, plugin or dynamic code path exists; oracles are trait objects supplied by the caller. |
-| CWE-116 Improper Output Encoding | discharged | `hostile_oracles.rs::hostile_mnemonic_with_control_characters_cannot_forge_report_lines` | Mnemonics reduced to <= 8 ASCII alphanumerics; oracle error text sanitised and capped. `tested`. Caveat OBSERVED: oracle names are not sanitised. |
+| CWE-116 Improper Output Encoding | discharged | `hostile_oracles.rs::hostile_mnemonic_with_control_characters_cannot_forge_report_lines` | Mnemonics reduced to <= 8 ASCII alphanumerics; oracle error text, oracle names and mutation labels pass a printable-ASCII whitelist and a 120-character cap (`hostile_oracle_names_are_sanitised_and_the_diff_is_still_produced`, `mutation_control.rs::hostile_mutation_labels_are_sanitised_and_capped`, `hostile_mutant_names_in_errors_are_sanitised`). `tested`. |
 | CWE-117 Log Injection | discharged | `hostile_oracles.rs::hostile_mnemonic_with_control_characters_cannot_forge_report_lines`, `hostile_one_megabyte_error_text_is_truncated_in_the_report`, `hostile_one_megabyte_error_text_in_a_total_failure_is_truncated`, `hostile_unicode_format_characters_never_reach_a_report` | As 116: only printable ASCII reaches a report line (a whitelist, so Unicode format and separator characters such as U+202E and U+2028 are removed too). `tested`. |
 | CWE-400 Uncontrolled Resource Consumption | discharged | `hostile_input.rs::hostile_maximum_step_bound_on_a_never_halting_machine_stops_at_the_bound`, `hostile_step_bound_u64_max_is_refused`, `hostile_program_over_4_kib_is_refused_before_any_oracle_runs`, `hostile_oracle_count_limits`, `mutation_control.rs::the_mutant_count_bound_is_exact` | Hard limits (4 KiB, 1,000,000 steps, 8 oracles, 100,000 mutants, 5-row ring buffer). Rung `bounded`; a `steps` bound proof (W1/W2) would raise it. |
 | CWE-409 Decompression Bomb | not-applicable |  | No decompressor or archive reader. |

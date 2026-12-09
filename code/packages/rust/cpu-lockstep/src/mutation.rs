@@ -137,7 +137,7 @@ fn sweep(
     let restored = mutant.set_mutation(None);
     let outcomes = result?;
     restored.map_err(|e| LockstepError::State {
-        oracle: mutant.name().to_string(),
+        oracle: crate::runner::sanitise(mutant.name()),
         message: crate::runner::sanitise(&e.0),
     })?;
     Ok(outcomes)
@@ -180,9 +180,12 @@ fn sweep_inner(
     }
     let mut outcomes = Vec::new();
     for index in 0..count {
-        let label = mutant
-            .mutation_label(index)
-            .unwrap_or_else(|| format!("mutant {index}"));
+        // The label is the adapter's text and lands in reports: clean it.
+        let label = crate::runner::sanitise(
+            &mutant
+                .mutation_label(index)
+                .unwrap_or_else(|| format!("mutant {index}")),
+        );
         set(mutant, Some(index))?;
         // The runner will reset() before running: the mutation must survive it.
         mutant.reset();
@@ -208,7 +211,7 @@ fn set(mutant: &mut dyn GateMutable, index: Option<usize>) -> Result<(), Lockste
     mutant
         .set_mutation(index)
         .map_err(|e| LockstepError::State {
-            oracle: mutant.name().to_string(),
+            oracle: crate::runner::sanitise(mutant.name()),
             message: crate::runner::sanitise(&e.0),
         })
 }

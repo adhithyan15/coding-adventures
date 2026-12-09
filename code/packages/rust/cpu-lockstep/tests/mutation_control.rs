@@ -353,3 +353,79 @@ fn hostile_the_largest_mutant_count_at_the_largest_step_bound_is_refused() {
     .unwrap_err();
     assert!(matches!(e, LockstepError::SweepTooLarge { .. }), "{e:?}");
 }
+
+/// A mutable oracle whose name and labels are hostile text, and whose
+/// `set_mutation` can be told to fail.
+struct Hostile(MiniCpu, Option<usize>, bool);
+const HOSTILE_NAME: &str = "evil\u{202E}\n\u{1b}[2Jname";
+impl Oracle for Hostile {
+    fn name(&self) -> &str {
+        HOSTILE_NAME
+    }
+    fn reset(&mut self) {
+        self.0.reset()
+    }
+    fn load(&mut self, p: &[u8]) -> Result<(), OracleError> {
+        self.0.load(p)
+    }
+    fn step(&mut self) -> Result<Retired, OracleError> {
+        self.0.step()
+    }
+    fn state(&self) -> Result<ArchState, OracleError> {
+        self.0.state()
+    }
+}
+impl GateMutable for Hostile {
+    fn mutation_count(&self) -> usize {
+        1
+    }
+    fn mutation_label(&self, _: usize) -> Option<String> {
+        Some(format!(
+            "stuck\u{2028}FORGED\u{1b}[31m{}",
+            "x".repeat(10_000)
+        ))
+    }
+    fn set_mutation(&mut self, i: Option<usize>) -> Result<(), OracleError> {
+        if self.2 && i.is_some() {
+            return Err(OracleError("no".into()));
+        }
+        self.1 = i;
+        Ok(())
+    }
+    fn active_mutation(&self) -> Option<usize> {
+        self.1
+    }
+}
+
+fn printable(text: &str) -> bool {
+    text.chars().all(|c| c == ' ' || c.is_ascii_graphic())
+}
+
+#[test]
+fn hostile_mutation_labels_are_sanitised_and_capped() {
+    let mut reference = MiniCpu::new("reference");
+    let mut m = Hostile(MiniCpu::new("inner"), None, false);
+    let out = mutation_sweep(&mut reference, &mut m, &[0x01], 10).unwrap();
+    assert_eq!(out.len(), 1);
+    assert!(printable(&out[0].label), "{:?}", out[0].label);
+    assert!(
+        out[0].label.starts_with("stuck FORGED"),
+        "{:?}",
+        out[0].label
+    );
+    assert!(out[0].label.len() <= 120);
+}
+
+#[test]
+fn hostile_mutant_names_in_errors_are_sanitised() {
+    let mut reference = MiniCpu::new("reference");
+    let mut m = Hostile(MiniCpu::new("inner"), None, true);
+    let e = mutation_sweep(&mut reference, &mut m, &[0x01], 10).unwrap_err();
+    let LockstepError::State { oracle, .. } = &e else {
+        panic!("{e:?}")
+    };
+    assert!(printable(oracle), "{oracle:?}");
+    assert!(oracle.starts_with("evil"), "{oracle:?}");
+    assert!(printable(&e.to_string()), "{e}");
+    assert_eq!(m.1, None, "design left healthy");
+}
