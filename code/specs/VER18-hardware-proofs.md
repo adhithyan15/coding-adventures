@@ -1852,6 +1852,12 @@ divergence is also in the commit message of the change that made it.
      form of a machine whose `ext_2` or `done_2` differs but whose source text is the same is not told apart by a
      digest; the source hash in `mach` is what separates them. Is a digest of every function at every clock worth
      the extra calls?
+     Related: when `K > 1`, `mach` digests a second call of `step_A` (on `ext_1` alone), not the `step_A` call the
+     obligation proves (on the selected `e`; the digest `RDigests.step`, which is not in the `iface`). A machine
+     that answers the two calls differently, a lying one, could publish a `mach` that is not the proved step. The
+     digests of the obligation's own build are compared between every build of the claim, so a machine that
+     differs *between builds* is refused (`HW10`); one that is consistent but treats the two calls differently is
+     not told apart. Binding `RDigests.step` as well would change the `iface` of every refine row.
   6. A constant-folded refine row (`collapsed constant-fold`) is not a basis for `gate.isa-equivalence`; a
      propagation-only collapse is. Should the label say so (it keeps the refine label here)?
   7. `bonly` lists Boundary conjuncts by the name the chip gave them; the names are not part of any digest but the
