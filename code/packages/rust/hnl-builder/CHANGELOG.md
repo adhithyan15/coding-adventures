@@ -4,6 +4,14 @@
 
 Initial release (issues #21018, #20798; epic #20816).
 
+### Pre-push security review: one HIGH fixed
+
+- `regfile_inst` looped `0..cfg.read_ports` over the caller's count even after `regfile_check` refused the
+  shape: `read_ports = usize::MAX` panicked (capacity overflow) and `1 << 40` aborted on allocation. A refused
+  shape, or an already failed builder, now returns no outputs before any loop (as `out_bus` does).
+  `mux_tree_inst` gets the same early return (LOW: per-input names were built on a refused shape).
+  Test: `a_refused_regfile_instance_does_no_work_for_its_read_port_count`.
+
 ### Fourth security review: passed, two LOWs fixed (before first push)
 
 The fourth review found nothing at MEDIUM or above.  Of its findings:
