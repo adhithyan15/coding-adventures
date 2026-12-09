@@ -7,7 +7,7 @@
       "category": "fs",
       "action": "read",
       "target": "*",
-      "justification": "check reads the one receipt file the caller names (default receipts/blocks.txt, or receipts/cpu.txt for check-cpu): a regular file, never a symlink, at most 1 MiB, a path containing .. is refused."
+      "justification": "check reads the one receipt file the caller names (default receipts/blocks.txt, or receipts/cpu.txt for check-cpu); gen-evidence and check-evidence read both committed receipts and (check-evidence) the claim manifest evidence/hw-claims.json. Each is a regular file, never a symlink, at most 1 MiB, and a path containing .. is refused."
     },
     {
       "category": "fs",
@@ -19,25 +19,25 @@
       "category": "fs",
       "action": "create",
       "target": "*",
-      "justification": "gen creates the directory that holds the receipt (create_dir_all) when it does not exist yet."
+      "justification": "gen and gen-evidence create the directory that holds the receipt or the manifest (create_dir_all) when it does not exist yet."
     },
     {
       "category": "fs",
       "action": "write",
       "target": "*",
-      "justification": "gen writes the receipt into a create_new temporary beside the target and renames it over the target, so a link planted at the target is replaced and never written through; check never writes."
+      "justification": "gen writes the receipt, and gen-evidence the claim manifest, into a create_new temporary beside the target and renames it over the target, so a link planted at the target is replaced and never written through; check never writes."
     },
     {
       "category": "fs",
       "action": "delete",
       "target": "*",
-      "justification": "gen removes only its own temporary file (created with create_new in the same call) when a write or the rename fails; it deletes no other file."
+      "justification": "gen and gen-evidence remove only their own temporary file (created with create_new in the same call) when a write or the rename fails; it deletes no other file."
     },
     {
       "category": "env",
       "action": "read",
       "target": "*",
-      "justification": "Reads the command-line arguments (gen, check, gen-cpu or check-cpu, and --receipt); no environment variable is read."
+      "justification": "Reads the command-line arguments (gen, check, gen-cpu, check-cpu, gen-evidence or check-evidence, and --receipt or --manifest); no environment variable is read."
     },
     {
       "category": "stdout",
@@ -52,5 +52,5 @@
       "justification": "Reported by the analyzer for std::process::ExitCode (sets the exit status) and std::process::id (the number in the temporary file name); the program spawns no process."
     }
   ],
-  "justification": "A host gen/check program: runs the hardware-proof engine in process on in-memory netlists and reads or writes one receipt file the caller names. No network, no subprocess."
+  "justification": "A host gen/check program: runs the hardware-proof engine in process on in-memory netlists and reads or writes one receipt or manifest file the caller names, and translates the committed receipts into assurance claim rows. No network, no subprocess."
 }

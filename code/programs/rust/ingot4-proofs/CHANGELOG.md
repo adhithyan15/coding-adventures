@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.6.0
+
+Release-gate evidence (#20808, VER18 8.8 and 14.6): the receipts as assurance claim rows.
+
+- `src/evidence.rs`: reads both committed receipts (`parse_receipt`, a strict reader of the row grammar of
+  VER18 8.2), computes each row's method (`enumerated`, `sat-drat`, `induction(k)`), rung (`exhaustive` for a
+  full enumeration, `tested` for a restricted one, `checked` for a SAT or induction row, citations resolved to
+  the weakest cited row, never above `checked`) and assumptions (VER18 9.3, from the row's kind), and renders
+  `evidence/hw-claims.json` deterministically. The label of a SAT row is `checked`; the certificate is the
+  digest of the obligation's CNF (solver-independent).
+- `src/cli.rs`: `gen-evidence` and `check-evidence` (`--manifest <path>`, default `evidence/hw-claims.json`);
+  `check-evidence` regenerates from the committed receipts and compares byte for byte, exit 0 current, 1 stale
+  or untranslatable, 2 file trouble. `run_evidence` is the testable entry. No proof is re-run.
+- `evidence/hw-claims.json`: 48 rows (8 enumerations: 7 `exhaustive`, 1 `tested`; 40 `checked`: 30 `sat-drat`,
+  10 `induction(1)`), recording the SHA-256 of each receipt.
+- `BUILD` and `BUILD_windows`: `check-evidence`, then `ca-assurance-report --check-hw-claims`.
+- `tests/evidence.rs` (17 tests): byte-for-byte staleness, tamper and hostile-input refusals, rung and method
+  mapping, citations, assumption groups, the command line.
+- New dependency: `coding_adventures_sha256` (in-repository path crate) for the receipt digests.
+- `receipts/blocks.txt` and `receipts/cpu.txt` are byte for byte unchanged.
+
 ## 0.5.0
 
 Slice 3 client (#20806, VER18 5.6, 12.4): the whole-CPU step refinement.

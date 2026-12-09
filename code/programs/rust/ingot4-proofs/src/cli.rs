@@ -5,7 +5,14 @@
 //! ingot4-proofs check [--receipt <path>]     run every claim again, compare byte for byte
 //! ingot4-proofs gen-cpu   [--receipt <path>] the same for the whole-CPU claims (`cpu.rs`)
 //! ingot4-proofs check-cpu [--receipt <path>]
+//! ingot4-proofs gen-evidence   [--manifest <path>]  receipts -> evidence/hw-claims.json (evidence.rs)
+//! ingot4-proofs check-evidence [--manifest <path>]  regenerate from the receipts, compare byte for byte
 //! ```
+//!
+//! The two evidence verbs read `receipts/blocks.txt` and `receipts/cpu.txt` and prove nothing
+//! themselves: they translate what `check` and `check-cpu` establish into the claim rows the
+//! release gate reads, and `check-evidence` fails when the committed manifest is not exactly
+//! that translation of the committed receipts.
 //!
 //! The default receipt is `receipts/blocks.txt` for the block claims and `receipts/cpu.txt`
 //! for the whole-CPU refinement (relative to the working directory, which is the program
@@ -23,7 +30,7 @@
 //! check and the size cap bound what such a swap can do, they do not prevent it.
 
 use crate::cpu::{self, CpuSpecs, Cpus};
-use crate::{check_bytes, generate, Blocks, Specs};
+use crate::{check_bytes, evidence, generate, Blocks, Specs};
 use hw_proof::{Failure, Generated};
 use std::fs;
 use std::io::{Read, Write};
@@ -45,26 +52,33 @@ pub enum Cmd {
     GenCpu(PathBuf),
     /// Run the whole-CPU claims and compare with the committed receipt.
     CheckCpu(PathBuf),
+    /// Translate the committed receipts into the claim manifest and write it.
+    GenEvidence(PathBuf),
+    /// Translate the committed receipts and compare with the committed manifest.
+    CheckEvidence(PathBuf),
 }
 
 /// Parse the arguments after the program name; `None` is a usage error.
 pub fn parse(args: &[String]) -> Option<Cmd> {
     let (verb, rest) = args.split_first()?;
-    let default = match verb.as_str() {
-        "gen" | "check" => DEFAULT_RECEIPT,
-        "gen-cpu" | "check-cpu" => cpu::DEFAULT_RECEIPT,
+    let (default, flag) = match verb.as_str() {
+        "gen" | "check" => (DEFAULT_RECEIPT, "--receipt"),
+        "gen-cpu" | "check-cpu" => (cpu::DEFAULT_RECEIPT, "--receipt"),
+        "gen-evidence" | "check-evidence" => (evidence::DEFAULT_MANIFEST, "--manifest"),
         _ => return None,
     };
     let path = match rest {
         [] => PathBuf::from(default),
-        [flag, p] if flag == "--receipt" => PathBuf::from(p),
+        [f, p] if f == flag => PathBuf::from(p),
         _ => return None,
     };
     match verb.as_str() {
         "gen" => Some(Cmd::Gen(path)),
         "check" => Some(Cmd::Check(path)),
         "gen-cpu" => Some(Cmd::GenCpu(path)),
-        _ => Some(Cmd::CheckCpu(path)),
+        "check-cpu" => Some(Cmd::CheckCpu(path)),
+        "gen-evidence" => Some(Cmd::GenEvidence(path)),
+        _ => Some(Cmd::CheckEvidence(path)),
     }
 }
 
@@ -216,6 +230,10 @@ pub fn report(g: &Generated) -> Vec<String> {
 
 /// Run a command on the real blocks. Returns `(exit code, stdout lines, stderr lines)`.
 pub fn run(cmd: &Cmd) -> (u8, Vec<String>, Vec<String>) {
+    if let Cmd::GenEvidence(_) | Cmd::CheckEvidence(_) = cmd {
+        let receipts: Vec<PathBuf> = evidence::RECEIPTS.iter().map(PathBuf::from).collect();
+        return run_evidence(cmd, &receipts);
+    }
     if let Cmd::GenCpu(_) | Cmd::CheckCpu(_) = cmd {
         return run_cpu_built(
             cmd,
@@ -238,6 +256,11 @@ pub fn run_with(cmd: &Cmd, blocks: &Blocks, specs: &Specs) -> (u8, Vec<String>, 
             2,
             vec![],
             vec!["a whole-CPU command needs run_cpu_with".to_string()],
+        ),
+        Cmd::GenEvidence(_) | Cmd::CheckEvidence(_) => (
+            2,
+            vec![],
+            vec!["an evidence command needs run_evidence".to_string()],
         ),
         Cmd::Gen(path) => {
             if let Err(e) = validate_path(path) {
@@ -328,6 +351,89 @@ pub fn run_cpu_with(cmd: &Cmd, cpus: &Cpus, specs: &CpuSpecs) -> (u8, Vec<String
     }
 }
 
+/// Run an evidence command (`gen-evidence`, `check-evidence`) on the receipts at `receipts`
+/// (the committed ones in [`evidence::RECEIPTS`] order). Same exit codes as [`run_with`]: 0 the
+/// manifest was written or is current, 1 a finding (the receipts do not translate, or the
+/// committed manifest is stale), 2 a bad path or an unreadable or unwritable file. It runs no
+/// proof: a stale or tampered *receipt* is `check`'s finding, a stale *manifest* is this one's.
+pub fn run_evidence(cmd: &Cmd, receipts: &[PathBuf]) -> (u8, Vec<String>, Vec<String>) {
+    let (Cmd::GenEvidence(path) | Cmd::CheckEvidence(path)) = cmd else {
+        return (
+            2,
+            vec![],
+            vec!["a proof command needs run_with or run_cpu_with".to_string()],
+        );
+    };
+    if let Err(e) = validate_path(path) {
+        return (2, vec![], vec![e]);
+    }
+    let mut texts = Vec::new();
+    for p in receipts {
+        let bytes = match read_receipt(p) {
+            Ok(b) => b,
+            Err(e) => return (2, vec![], vec![e]),
+        };
+        match String::from_utf8(bytes) {
+            Ok(t) => texts.push(t),
+            Err(_) => {
+                return (
+                    2,
+                    vec![],
+                    vec![format!("the receipt {} is not UTF-8", show(p))],
+                )
+            }
+        }
+    }
+    let names: Vec<String> = receipts
+        .iter()
+        .map(|p| p.to_string_lossy().into_owned())
+        .collect();
+    let inputs: Vec<(&str, &str)> = names
+        .iter()
+        .map(String::as_str)
+        .zip(texts.iter().map(String::as_str))
+        .collect();
+    let manifest = match evidence::manifest_text(&inputs) {
+        Ok(m) => m,
+        Err(e) => {
+            return (
+                1,
+                vec![],
+                vec![format!("cannot translate the receipts: {e}")],
+            )
+        }
+    };
+    let rows = manifest.matches("\"evidence\"").count();
+    match cmd {
+        Cmd::GenEvidence(_) => {
+            if let Err(e) = write_receipt(path, &manifest) {
+                return (2, vec![], vec![e]);
+            }
+            (
+                0,
+                vec![format!("wrote {} ({rows} claim rows)", show(path))],
+                vec![],
+            )
+        }
+        _ => {
+            let committed = match read_receipt(path).and_then(|b| {
+                String::from_utf8(b).map_err(|_| "the manifest is not UTF-8".to_string())
+            }) {
+                Ok(t) => t,
+                Err(e) => return (2, vec![], vec![e]),
+            };
+            match evidence::compare(&committed, &manifest) {
+                Ok(()) => (
+                    0,
+                    vec![format!("{} is current ({rows} claim rows)", show(path))],
+                    vec![],
+                ),
+                Err(e) => (1, vec![], vec![e]),
+            }
+        }
+    }
+}
+
 /// The whole program: arguments in, two writers out, exit code back. `main` only calls this,
 /// so every path is testable. An argument that is not UTF-8 arrives as `None` and is a usage
 /// error (exit 2), and a failed write to standard output is exit 2, never a panic.
@@ -336,7 +442,7 @@ pub fn main_with(args: &[Option<String>], out: &mut dyn Write, err: &mut dyn Wri
     let Some(cmd) = text.as_deref().and_then(parse) else {
         let _ = writeln!(
             err,
-            "usage: ingot4-proofs <gen|check|gen-cpu|check-cpu> [--receipt <path>]"
+            "usage: ingot4-proofs <gen|check|gen-cpu|check-cpu> [--receipt <path>] | <gen-evidence|check-evidence> [--manifest <path>]"
         );
         return 2;
     };
