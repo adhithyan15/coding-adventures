@@ -89,6 +89,15 @@ tokens with the original rules (`test-fixtures/tokens.original.css`), selectors
 and declaration order included. A change to `tokens.lattice` rebuilds the site
 (it is inside this package, and the render stage's repo-state digest covers it).
 
+## Screenshots: `screenshots` in a product record (PF01 section 7)
+
+An optional list of `{src, alt, caption, width, height, commit, command}`. `src` is
+a PNG, SVG or JPEG directly under `data/screenshots/<slug>/`; `commit` and
+`command` regenerate it (see `data/screenshots/venture/README.md`). `parse-product.ts`
+turns each into an Image node so Forme's asset stages copy it under a content hash
+to `products/assets/`, and the page renders a lazy `<figure>`. `verify.ts` fails the
+build if a shipped asset is undeclared or unhashed.
+
 ## Documentation sites: `docs` in a product record (PF-021)
 
 A product may carry an optional `docs` list. The PF01 data-format document is not
