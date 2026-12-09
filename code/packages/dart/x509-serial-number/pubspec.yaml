@@ -1,0 +1,22 @@
+name: coding_adventures_x509_serial_number
+version: 0.1.0
+description: 'RFC 5280 certificate serial-number decoding over DER ASN.1 integers.'
+repository: https://github.com/adhithyan15/coding-adventures/tree/main/code/packages/dart/x509-serial-number
+publish_to: none
+
+environment:
+  sdk: ^3.0.0
+
+dependencies:
+  coding_adventures_der_asn1:
+    path: ../der-asn1
+
+dev_dependencies:
+  test: ^1.24.0
+  coverage: ^1.6.0
+  coding_adventures_der_tlv:
+    path: ../der-tlv
+  coding_adventures_pbt:
+    path: ../pbt
+  coding_adventures_fuzz:
+    path: ../fuzz
