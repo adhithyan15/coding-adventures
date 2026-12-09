@@ -695,5 +695,6 @@ mod tests {
         assert!(plain(&"a".repeat(256)));
         assert!(!plain(&"a".repeat(257)));
         assert!(!token_ok("a\"b") && !token_ok("a\\b") && !token_ok("a b"));
+        assert!(!token_ok("") && token_ok(&"a".repeat(4096)) && !token_ok(&"a".repeat(4097)));
     }
 }

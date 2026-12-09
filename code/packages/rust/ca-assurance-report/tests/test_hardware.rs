@@ -1060,3 +1060,41 @@ fn bounded_n_is_spelled_plainly_and_is_at_least_one() {
         );
     }
 }
+
+// ---------------------------------------------------------------------------
+// Corners of the manifest checks
+// ---------------------------------------------------------------------------
+
+#[test]
+fn a_restricted_domain_must_be_a_plain_token_and_a_receipt_entry_too() {
+    let m = real();
+    let m1 = set_field(&m, ENUM_RESTRICTED, "domain", "\"restricted:x y\"");
+    let e = check(&m1).expect_err("a domain with a space");
+    assert!(e.0.contains("disagree") || e.0.contains("domain"), "{}", e.0);
+    let m2 = m.replacen(
+        "\"file\": \"receipts/cpu.txt\"",
+        "\"file\": \"receipts/cp u.txt\"",
+        1,
+    );
+    let e = check(&m2).expect_err("a receipt entry that is not a token");
+    assert!(e.0.contains("plain file token"), "{}", e.0);
+}
+
+#[test]
+fn a_cited_row_of_another_chip_is_refused() {
+    // Rename the cited base and step of one row (and nothing else): same module, other chip.
+    let m = real();
+    let from = "gate/ingot4/model/inv/stack-ptr-w3/";
+    assert!(m.contains(from));
+    let renamed = m.replace(from, "gate/ingot3/model/inv/stack-ptr-w3/");
+    let e = check(&renamed).expect_err("another chip");
+    assert!(e.0.contains("another module or chip"), "{}", e.0);
+}
+
+#[test]
+fn errors_print_and_a_missing_manifest_file_is_refused() {
+    assert_eq!(HwError("boom".to_string()).to_string(), "boom");
+    let e = check_hw_claims_file(Path::new("/nonexistent-dir/evidence/hw-claims.json"))
+        .expect_err("no such file");
+    assert!(!e.0.is_empty());
+}

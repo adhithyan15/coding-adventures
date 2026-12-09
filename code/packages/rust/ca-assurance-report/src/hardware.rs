@@ -810,9 +810,8 @@ pub fn check_hw_claims(
     for r in &raws {
         let mut rung = r.claim.rung;
         for c in &r.claim.cites {
-            let Some(&j) = index.get(c.as_str()) else {
-                return bad(format!("{} cites {c}, which is not a row", r.claim.id));
-            };
+            // The loop above resolved every citation, so the lookup cannot miss.
+            let j = index[c.as_str()];
             if !raws[j].claim.cites.is_empty() {
                 return bad(format!(
                     "{} cites {c}, which itself cites; a citation chain is not allowed",

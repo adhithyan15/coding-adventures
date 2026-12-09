@@ -41,7 +41,12 @@ fn real_text(rel: &str) -> String {
 struct Scratch(PathBuf);
 impl Scratch {
     fn new(name: &str) -> Scratch {
-        let dir = std::env::temp_dir().join(format!("hw-files-{}-{name}", std::process::id()));
+        // A counter as well as the pid: tests run on parallel threads of one process, and two of
+        // them used to share a scratch name (`link-manifest`, `link-proposal`), which made the
+        // suite fail now and then.
+        static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!("hw-files-{}-{n}-{name}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         Scratch(dir)
@@ -678,4 +683,107 @@ fn an_oversized_receipt_and_a_non_utf8_receipt_are_refused() {
     let s = build("noprop", &inputs());
     fs::remove_file(s.root().join(PROPOSAL_PATH)).unwrap();
     assert!(s.check().is_err());
+}
+
+// ---------------------------------------------------------------------------
+// The row-by-row re-derivation, one disagreement at a time (cross_check)
+// ---------------------------------------------------------------------------
+
+fn both(i: &Inputs) -> Vec<(String, String)> {
+    vec![
+        ("receipts/blocks.txt".to_string(), i.blocks.clone()),
+        ("receipts/cpu.txt".to_string(), i.cpu.clone()),
+    ]
+}
+
+#[track_caller]
+fn cross_refused(manifest: &str, receipts: &[(String, String)], needle: &str) {
+    let e = cross_check(manifest, receipts).expect_err(needle);
+    assert!(e.0.contains(needle), "refused for {:?}, wanted {needle:?}", e.0);
+}
+
+#[test]
+fn each_kind_of_row_disagreement_has_its_own_refusal() {
+    let i = inputs();
+    let r = both(&i);
+    cross_check(&i.manifest, &r).expect("the real pair agrees");
+    let cert = |label: &str| {
+        format!(
+            "{{\"label\": \"{label}\", \"certificate\": \"cnf:sha256:6e8cd751592e25ef1e70e783b7d63ec3b6fab763aac74ff9c910e3a870c0fa30\", \"certificate_kind\": \"miter\"}}"
+        )
+    };
+    // The citation list is the receipt's.
+    cross_refused(
+        &set_field(&i.manifest, RESTRICTED, "cites", "[]"),
+        &r,
+        "cites is",
+    );
+    // An enumeration carries no proof block; a SAT row carries no enumeration.
+    cross_refused(
+        &set_field(&i.manifest, FULL, "proof", &cert("checked")),
+        &r,
+        "an enumeration has no proof block",
+    );
+    cross_refused(
+        &set_field(
+            &i.manifest,
+            SAT,
+            "exhaustive",
+            "{\"cases\": 1, \"status\": \"pass\", \"domain\": \"full\"}",
+        ),
+        &r,
+        "a SAT row has no enumeration",
+    );
+    // A restricted enumeration states no `domain` in its exhaustive block.
+    cross_refused(
+        &set_field(
+            &i.manifest,
+            RESTRICTED,
+            "exhaustive",
+            "{\"cases\": 98304, \"status\": \"pass\", \"domain\": \"full\"}",
+        ),
+        &r,
+        "exhaustive.domain",
+    );
+    // The proof label is the receipt's bound.
+    cross_refused(
+        &set_field(&i.manifest, SAT, "proof", &cert("bounded(3)")),
+        &r,
+        "proof.label",
+    );
+    // An induction row whose receipt line has no depth is refused, not guessed.
+    let inv = "gate/ingot4/inv/stack-ptr-w8/base";
+    let line = i
+        .blocks
+        .lines()
+        .find(|l| l.starts_with(&format!("claim {inv} ")))
+        .unwrap()
+        .to_string();
+    assert!(line.contains(" k 1 "), "{line}");
+    let edited = i.blocks.replace(&line, &line.replacen(" k 1 ", " k - ", 1));
+    let manifest = rebind(&i.manifest, "receipts/blocks.txt", &i.blocks, &edited);
+    let mut r2 = both(&i);
+    r2[0].1 = edited;
+    cross_refused(&manifest, &r2, "an induction row needs k >= 1");
+    // A receipt listed twice.
+    let twice = i.manifest.replacen(
+        "{\"file\": \"receipts/cpu.txt\"",
+        "{\"file\": \"receipts/blocks.txt\"",
+        1,
+    );
+    cross_refused(&twice, &r, "not a plain, unique relative name");
+}
+
+#[test]
+fn a_receipt_needs_its_header_and_its_budget_lines() {
+    for (what, text) in [
+        ("no newline", "hw-proof 1\nchip c\nbudget b\nenum-bits 1\nend"),
+        ("too few lines", "hw-proof 1\nchip c\nbudget b\nend\n"),
+        ("no enum-bits", "hw-proof 1\nchip c\nbudget b\nnotbits 1\nend\n"),
+        ("no budget", "hw-proof 1\nchip c\nbudgets b\nenum-bits 1\nend\n"),
+        ("bad chip token", "hw-proof 1\nchip a\"b\nbudget b\nenum-bits 1\nend\n"),
+    ] {
+        assert!(parse_receipt(text).is_err(), "{what} was accepted");
+    }
+    assert!(parse_receipt("hw-proof 1\nchip c\nbudget b\nenum-bits 1\nend\n").is_ok());
 }
