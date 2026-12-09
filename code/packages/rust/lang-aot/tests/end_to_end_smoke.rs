@@ -1714,6 +1714,16 @@ const EXPECTED_GE225_UNSUPPORTED: &[(&str, &str, &str)] = &[
         "10 LET A = 5\n20 PRINT A\n30 END\n",
         "cross-function",
     ),
+    (
+        "division (f64 div is not exact under integer semantics)",
+        "10 LET A = 7 / 2\n20 END\n",
+        "f64 div is not supported on the integer-only GE-225 lane",
+    ),
+    (
+        "multiplication (no GE-225 mul lowering yet)",
+        "10 LET A = 2 * 3\n20 END\n",
+        "f64 mul is not supported on the integer-only GE-225 lane",
+    ),
 ];
 
 /// `10 LET A = 5\n20 END`: const_f64 5.0 -> LDA 5, END -> HLT.

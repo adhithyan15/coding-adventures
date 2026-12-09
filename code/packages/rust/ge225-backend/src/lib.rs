@@ -204,6 +204,30 @@ fn compile_single_function(cir: &[CIRInstr]) -> Result<Vec<u8>, BackendError> {
     for instr in cir {
         let op = instr.op.as_str();
 
+        // ── f64 guard: the GE-225 lane is integer-only ─────────────
+        //
+        // Only f64 ops that are *exact* on integral values may reuse the
+        // integer lowering: const (integral literals only, enforced in
+        // `encode_immediate_16`), mov, ret, add, sub, neg and cmp_*.
+        // Everything else (div, mul, mod, pow, sqrt, conversions, ...)
+        // would silently compute an integer answer, so it is refused.
+        // Known limit: add/sub/neg results are not checked against the
+        // 20-bit word range at run time (no wrap/overflow detection).
+        if let Some(base) = op.strip_suffix("_f64") {
+            let exact = matches!(base, "const" | "mov" | "ret" | "add" | "sub" | "neg")
+                || base.starts_with("cmp_");
+            if !exact {
+                return Err(BackendError::InvalidOperand(format!(
+                    "f64 {base} is not supported on the integer-only GE-225 lane"
+                )));
+            }
+        }
+        if op == "call_builtin" && instr.dest.is_some() && instr.ty == "f64" {
+            return Err(BackendError::InvalidOperand(
+                "f64 call_builtin result is not supported on the integer-only GE-225 lane".into(),
+            ));
+        }
+
         // ── label "<name>": record current byte offset ─────────────
         if op == "label" {
             let name = parse_var_src(instr, 0, "label")?;
