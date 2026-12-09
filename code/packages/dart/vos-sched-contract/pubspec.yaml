@@ -1,0 +1,16 @@
+name: coding_adventures_vos_sched_contract
+version: 0.1.0
+description: 'Scheduler interface contract (VOS-010, spec VOS10).'
+repository: https://github.com/adhithyan15/coding-adventures/tree/main/code/packages/dart/vos-sched-contract
+publish_to: none
+
+environment:
+  sdk: ^3.0.0
+
+dev_dependencies:
+  test: ^1.24.0
+  coverage: ^1.6.0
+  coding_adventures_pbt:
+    path: ../pbt
+  coding_adventures_fuzz:
+    path: ../fuzz
