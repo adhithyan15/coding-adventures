@@ -1,0 +1,74 @@
+name: coding_adventures_tls13_certificate_verify_transcript_binding
+version: 0.1.0
+description: 'Transcript-bound TLS 1.3 CertificateVerify input.'
+repository: https://github.com/adhithyan15/coding-adventures/tree/main/code/packages/dart/tls13-certificate-verify-transcript-binding
+publish_to: none
+
+environment:
+  sdk: ^3.0.0
+
+dependencies:
+  coding_adventures_rsa_pss_encoded_message_layout:
+    path: ../rsa-pss-encoded-message-layout
+  coding_adventures_rsa_pss_mgf1_sha256:
+    path: ../rsa-pss-mgf1-sha256
+  coding_adventures_rsa_pss_mgf1_sha384:
+    path: ../rsa-pss-mgf1-sha384
+  coding_adventures_rsa_pss_mgf1_sha512:
+    path: ../rsa-pss-mgf1-sha512
+  coding_adventures_rsa_pss_sha256:
+    path: ../rsa-pss-sha256
+  coding_adventures_rsa_pss_sha256_signature:
+    path: ../rsa-pss-sha256-signature
+  coding_adventures_rsa_pss_sha384:
+    path: ../rsa-pss-sha384
+  coding_adventures_rsa_pss_sha384_signature:
+    path: ../rsa-pss-sha384-signature
+  coding_adventures_rsa_pss_sha512:
+    path: ../rsa-pss-sha512
+  coding_adventures_rsa_pss_sha512_signature:
+    path: ../rsa-pss-sha512-signature
+  coding_adventures_rsa_public_operation:
+    path: ../rsa-public-operation
+  coding_adventures_tls13_certificate_verify_input:
+    path: ../tls13-certificate-verify-input
+  coding_adventures_tls13_certificate_verify_message:
+    path: ../tls13-certificate-verify-message
+  coding_adventures_tls13_cipher_suite_policy:
+    path: ../tls13-cipher-suite-policy
+  coding_adventures_tls13_finished:
+    path: ../tls13-finished
+  coding_adventures_tls13_finished_transcript_binding:
+    path: ../tls13-finished-transcript-binding
+  coding_adventures_tls13_handshake:
+    path: ../tls13-handshake
+  coding_adventures_tls13_rsa_pss_certificate_verify:
+    path: ../tls13-rsa-pss-certificate-verify
+  coding_adventures_tls13_rsa_pss_signature_routing:
+    path: ../tls13-rsa-pss-signature-routing
+  coding_adventures_tls13_signature_scheme_policy:
+    path: ../tls13-signature-scheme-policy
+  coding_adventures_tls13_transcript:
+    path: ../tls13-transcript
+  coding_adventures_x509_rsa_public_key:
+    path: ../x509-rsa-public-key
+
+dev_dependencies:
+  test: ^1.24.0
+  coverage: ^1.6.0
+  coding_adventures_der_asn1:
+    path: ../der-asn1
+  coding_adventures_hkdf:
+    path: ../hkdf
+  coding_adventures_sha256:
+    path: ../sha256
+  coding_adventures_sha384:
+    path: ../sha384
+  coding_adventures_sha512:
+    path: ../sha512
+  coding_adventures_x509_subject_public_key_info:
+    path: ../x509-subject-public-key-info
+  coding_adventures_pbt:
+    path: ../pbt
+  coding_adventures_fuzz:
+    path: ../fuzz
