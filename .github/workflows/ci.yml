@@ -182,6 +182,7 @@ jobs:
       run_unicode17_dart_conformance: ${{ steps.detect.outputs.run_unicode17_dart_conformance }}
       run_contracts_adj_stdlib: ${{ steps.detect.outputs.run_contracts_adj_stdlib }}
       run_contracts_build_tool_conformance: ${{ steps.detect.outputs.run_contracts_build_tool_conformance }}
+      run_contracts_build_tool_source_registry: ${{ steps.detect.outputs.run_contracts_build_tool_source_registry }}
       run_contracts_capability_cage: ${{ steps.detect.outputs.run_contracts_capability_cage }}
       run_ocaml_capability_gate: ${{ steps.detect.outputs.run_ocaml_capability_gate }}
       run_build_linux_os_suites: ${{ steps.detect.outputs.run_build_linux_os_suites }}
@@ -865,7 +866,7 @@ jobs:
   consumer-validation:
     name: ADJ and build-tool consumers
     needs: detect
-    if: needs.detect.outputs.run_contracts_adj_stdlib == 'true' || needs.detect.outputs.run_contracts_build_tool_conformance == 'true'
+    if: needs.detect.outputs.run_contracts_adj_stdlib == 'true' || needs.detect.outputs.run_contracts_build_tool_conformance == 'true' || needs.detect.outputs.run_contracts_build_tool_source_registry == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -997,6 +998,21 @@ jobs:
           gradle --no-daemon --no-build-cache --max-workers=1 -Dkotlin.compiler.execution.strategy=in-process -Dkotlin.incremental=false -p code/programs/kotlin/build-tool clean check
           (cd code/programs/dart/build-tool && dart pub get && dart analyze --fatal-infos && dart test)
 
+      # Content-only PRs (a blog post, a product page) never select the full
+      # conformance step above, yet the registry enumerates those files one by
+      # one. Run just the coverage test so an unregistered file cannot merge
+      # green and then break every later PR that does select the full step.
+      # The full step already runs this test, so skip it there.
+      - name: Verify language source-input registry coverage
+        id: build-tool-source-registry
+        if: needs.detect.outputs.run_contracts_build_tool_source_registry == 'true' && needs.detect.outputs.run_contracts_build_tool_conformance != 'true'
+        run: |
+          # `-k` that matches nothing exits 0, which would fail open if the
+          # test were renamed, so require that exactly one test ran.
+          python3 -m unittest discover -s code/scripts/tests -p 'test_build_tool_conformance_runner.py' -k test_language_source_input_registry_covers_reviewed_repository_inputs -v 2>&1 | tee /tmp/source-registry.log
+          test "${PIPESTATUS[0]}" -eq 0
+          grep -qx 'Ran 1 test in .*' /tmp/source-registry.log
+
       - name: Verify selected consumer steps ran
         if: always()
         shell: bash
@@ -1005,6 +1021,8 @@ jobs:
           ADJ_RESULT: ${{ steps.adj-stdlib.outcome }}
           CONFORMANCE_REQUIRED: ${{ needs.detect.outputs.run_contracts_build_tool_conformance }}
           CONFORMANCE_RESULT: ${{ steps.build-tool-conformance.outcome }}
+          SOURCE_REGISTRY_REQUIRED: ${{ needs.detect.outputs.run_contracts_build_tool_source_registry }}
+          SOURCE_REGISTRY_RESULT: ${{ steps.build-tool-source-registry.outcome }}
         run: |
           set -euo pipefail
           case "$ADJ_REQUIRED:$ADJ_RESULT" in
@@ -1014,6 +1032,12 @@ jobs:
           case "$CONFORMANCE_REQUIRED:$CONFORMANCE_RESULT" in
             true:success|false:skipped) ;;
             *) echo "::error::build-tool conformance outcome does not match its selector (required: $CONFORMANCE_REQUIRED, result: $CONFORMANCE_RESULT)"; exit 1 ;;
+          esac
+          # The registry-only step is skipped when the full conformance step
+          # already covers it, so success is required only when it alone ran.
+          case "$SOURCE_REGISTRY_REQUIRED:$CONFORMANCE_REQUIRED:$SOURCE_REGISTRY_RESULT" in
+            true:false:success|true:true:skipped|false:*:skipped) ;;
+            *) echo "::error::source-input registry outcome does not match its selector (required: $SOURCE_REGISTRY_REQUIRED, conformance: $CONFORMANCE_REQUIRED, result: $SOURCE_REGISTRY_RESULT)"; exit 1 ;;
           esac
 
   # ── Job 2: Repo-wide metadata contracts ────────────────────────
@@ -7108,6 +7132,7 @@ jobs:
           CONTRACTS_RESULT: ${{ needs.contracts.result }}
           ADJ_CONSUMER_REQUIRED: ${{ needs.detect.outputs.run_contracts_adj_stdlib }}
           BUILD_TOOL_CONFORMANCE_REQUIRED: ${{ needs.detect.outputs.run_contracts_build_tool_conformance }}
+          BUILD_TOOL_SOURCE_REGISTRY_REQUIRED: ${{ needs.detect.outputs.run_contracts_build_tool_source_registry }}
           CONSUMER_VALIDATION_RESULT: ${{ needs['consumer-validation'].result }}
           NEURAL_FRAMEWORK_REQUIRED: ${{ needs.detect.outputs.run_neural_framework_conformance }}
           NEURAL_FRAMEWORK_RESULT: ${{ needs['neural-framework-conformance'].result }}
@@ -7210,9 +7235,13 @@ jobs:
               fail=1
             fi
           fi
-          case "$ADJ_CONSUMER_REQUIRED:$BUILD_TOOL_CONFORMANCE_REQUIRED:$CONSUMER_VALIDATION_RESULT" in
-            true:true:success|true:false:success|false:true:success|false:false:skipped) ;;
-            *) echo "::error::metadata consumer validation did not match its selectors (ADJ: $ADJ_CONSUMER_REQUIRED, build-tool conformance: $BUILD_TOOL_CONFORMANCE_REQUIRED, result: $CONSUMER_VALIDATION_RESULT)"; fail=1 ;;
+          case "$BUILD_TOOL_SOURCE_REGISTRY_REQUIRED" in
+            true|false) ;;
+            *) echo "::error::source-input registry selector is missing or malformed ($BUILD_TOOL_SOURCE_REGISTRY_REQUIRED)"; fail=1 ;;
+          esac
+          case "$ADJ_CONSUMER_REQUIRED:$BUILD_TOOL_CONFORMANCE_REQUIRED:$BUILD_TOOL_SOURCE_REGISTRY_REQUIRED:$CONSUMER_VALIDATION_RESULT" in
+            true:true:*:success|true:false:*:success|false:true:*:success|false:false:true:success|false:false:false:skipped) ;;
+            *) echo "::error::metadata consumer validation did not match its selectors (ADJ: $ADJ_CONSUMER_REQUIRED, build-tool conformance: $BUILD_TOOL_CONFORMANCE_REQUIRED, source registry: $BUILD_TOOL_SOURCE_REGISTRY_REQUIRED, result: $CONSUMER_VALIDATION_RESULT)"; fail=1 ;;
           esac
           case "$GO_BUILD_TOOL_NATIVE_RESOLVER_REQUIRED:$GO_BUILD_TOOL_NATIVE_RESOLVER_RESULT" in
             true:success|false:skipped) ;;
