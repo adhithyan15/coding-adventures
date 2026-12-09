@@ -1,0 +1,7 @@
+{
+  "$schema": "https://raw.githubusercontent.com/adhithyan15/coding-adventures/main/code/specs/schemas/required_capabilities.schema.json",
+  "version": 1,
+  "package": "dart/x509-basic-constraints",
+  "capabilities": [],
+  "justification": "Pure computation: Allocation-free RFC 5280 basic constraints decoding. No filesystem, network, process, or environment access."
+}
