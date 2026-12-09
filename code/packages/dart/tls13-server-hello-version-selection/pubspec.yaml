@@ -1,0 +1,34 @@
+name: coding_adventures_tls13_server_hello_version_selection
+version: 0.1.0
+description: 'Exact TLS 1.3 ServerHello supported-version binding.'
+repository: https://github.com/adhithyan15/coding-adventures/tree/main/code/packages/dart/tls13-server-hello-version-selection
+publish_to: none
+
+environment:
+  sdk: ^3.0.0
+
+dependencies:
+  coding_adventures_tls13_cipher_suite_offer:
+    path: ../tls13-cipher-suite-offer
+  coding_adventures_tls13_cipher_suite_policy:
+    path: ../tls13-cipher-suite-policy
+  coding_adventures_tls13_client_hello_message:
+    path: ../tls13-client-hello-message
+  coding_adventures_tls13_extension_block:
+    path: ../tls13-extension-block
+  coding_adventures_tls13_extension_context_policy:
+    path: ../tls13-extension-context-policy
+  coding_adventures_tls13_server_hello_message:
+    path: ../tls13-server-hello-message
+  coding_adventures_tls13_server_hello_selection:
+    path: ../tls13-server-hello-selection
+  coding_adventures_tls13_supported_versions:
+    path: ../tls13-supported-versions
+
+dev_dependencies:
+  test: ^1.24.0
+  coverage: ^1.6.0
+  coding_adventures_pbt:
+    path: ../pbt
+  coding_adventures_fuzz:
+    path: ../fuzz
