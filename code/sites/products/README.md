@@ -93,6 +93,15 @@ route check (PF-011). Lighthouse gating is done: `npm run quality:products` in
 `code/sites/blog` audits the catalog, a product page, the wayback pages, the
 prose pages and two docs pages (`products-quality-targets.ts`).
 
+## Screenshots: `screenshots` in a product record (PF01 section 7)
+
+An optional list of `{src, alt, caption, width, height, commit, command}`. `src` is
+a PNG, SVG or JPEG directly under `data/screenshots/<slug>/`; `commit` and
+`command` regenerate it (see `data/screenshots/venture/README.md`). `parse-product.ts`
+turns each into an Image node so Forme's asset stages copy it under a content hash
+to `products/assets/`, and the page renders a lazy `<figure>`. `verify.ts` fails the
+build if a shipped asset is undeclared or unhashed.
+
 ## Documentation sites: `docs` in a product record (PF-021)
 
 A product may carry an optional `docs` list. The PF01 data-format document is not

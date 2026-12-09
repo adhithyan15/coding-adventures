@@ -72,7 +72,12 @@ STAT_RE = re.compile(r"\{\{\s*stat:([^}\s]*)\s*\}\}")
 REQUIRED = ("slug", "name", "line", "status", "evidence", "pitch", "why", "how", "demo",
             "commands", "limitations", "timeline", "paths", "builtFrom", "usedBy", "posts")
 # Optional fields (PF-021): a product with a documentation site lists its pages.
-OPTIONAL = ("docs",)
+OPTIONAL = ("docs", "screenshots")
+# Optional ``screenshots`` (PF01 section 7): reproducible images for the page.
+SCREENSHOT_KEYS = {"src", "alt", "caption", "width", "height", "commit", "command"}
+SCREENSHOT_ROOT = "code/sites/products/data/screenshots"
+SCREENSHOT_EXTENSIONS = (".png", ".svg", ".jpg", ".jpeg")
+COMMIT_RE = re.compile(r"^[0-9a-f]{7,40}$")
 DOC_KEYS = {"slug", "title", "source", "description", "sections"}
 DOC_PART_KEYS = {"path", "heading", "sections"}
 
@@ -197,6 +202,49 @@ def _check_docs(docs: object, files: set[str], dirs: set[str], bad: Callable[[st
             bad("PC-02", f"{where}.source must be a .md path, a non-empty list of parts, or {{\"generated\": id}}")
 
 
+def _check_screenshots(
+    shots: object, slug: object, files: set[str], dirs: set[str], bad: Callable[[str, str], None]
+) -> None:
+    """The optional ``screenshots`` list: reproducible, tracked, in the allowed directory."""
+    if not isinstance(shots, list) or not shots:
+        bad("PC-02", "screenshots must be a non-empty list")
+        return
+    seen: set[str] = set()
+    for i, entry in enumerate(shots):
+        where = f"screenshots[{i}]"
+        if not isinstance(entry, dict) or set(entry) != SCREENSHOT_KEYS:
+            bad("PC-02", f"{where} must be an object with exactly {', '.join(sorted(SCREENSHOT_KEYS))}")
+            continue
+        for key in ("alt", "caption", "command"):
+            if not _is_str(entry[key]):
+                bad("PC-02", f"{where}.{key} must be a non-empty string")
+        for key in ("width", "height"):
+            value = entry[key]
+            if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+                bad("PC-02", f"{where}.{key} must be a positive integer")
+        commit = entry["commit"]
+        if not (isinstance(commit, str) and COMMIT_RE.match(commit)):
+            bad("PC-02", f"{where}.commit must be 7 to 40 lowercase hex digits")
+        src = entry["src"]
+        if not isinstance(src, str):
+            bad("PC-02", f"{where}.src must be a string")
+            continue
+        reason = safe_repo_path(src)
+        if reason:
+            bad("PC-09", f"{where}.src {src!r} {reason}")
+            continue
+        directory = f"{SCREENSHOT_ROOT}/{slug}/"
+        if not src.startswith(directory) or "/" in src[len(directory):] or src == directory:
+            bad("PC-02", f"{where}.src {src!r} must be a file directly inside {directory}")
+        if not src.lower().endswith(SCREENSHOT_EXTENSIONS):
+            bad("PC-02", f"{where}.src {src!r} must end in {', '.join(SCREENSHOT_EXTENSIONS)}")
+        if src in seen:
+            bad("PC-02", f"{where}.src {src!r} is listed twice")
+        seen.add(src)
+        if not path_exists(src, files, dirs):
+            bad("PC-10", f"{where}.src {src!r} does not exist in the repository at HEAD")
+
+
 def _check_doc_path(where: str, path: str, files: set[str], dirs: set[str], bad: Callable[[str, str], None]) -> None:
     """A docs source must be a safe, tracked Markdown file."""
     if not path.endswith(".md"):
@@ -300,6 +348,10 @@ def lint_product(
     # --- docs (optional, PF-021) -------------------------------------------
     if "docs" in product:
         _check_docs(product["docs"], files, dirs, bad)
+
+    # --- screenshots (optional, PF01 section 7) -----------------------------
+    if "screenshots" in product:
+        _check_screenshots(product["screenshots"], product.get("slug"), files, dirs, bad)
 
     # --- demo, commands, timeline -----------------------------------------
     demo = product.get("demo")

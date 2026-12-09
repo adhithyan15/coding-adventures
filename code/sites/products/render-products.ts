@@ -51,7 +51,7 @@ import { renderRecentActivity } from "./render-activity.ts";
 import { gitRepoIo } from "./docs-generators.ts";
 import { docsHref, docsInventory, docsRoutes, renderDocs } from "./render-docs.ts";
 import { createSiteDiagrams, diagramRoute } from "./diagrams.ts";
-import { LINES, MEASURED_AT, lineId, parseProductModel, type ProductModel } from "./model.ts";
+import { DATA_ROOT, LINES, MEASURED_AT, lineId, parseProductModel, type ProductModel } from "./model.ts";
 import { indexPackages, loadPackages, parsePackages, slugsOfLine, type PackagesIndex } from "./packages-model.ts";
 import { PACKAGES_ROUTE, packageRoutes, productPackageLinks, renderPackages } from "./render-packages.ts";
 
@@ -176,14 +176,15 @@ const renderProducts = defineStage({
 
     for (const [index, node] of nodes.entries()) {
       const model = models[index]!;
-      const pageHtml = renderProductPage(model, models, css, activity, packages);
+      const placeholders = screenshotPlaceholders(node);
+      const pageHtml = renderProductPage(model, models, css, activity, packages, placeholders);
       published.push(describeOutput(node.route!, pageHtml));
       yield {
         route: node.route!,
         html: pageHtml,
         usedStyle: [],
         usedIslands: [],
-        usedAssets: [],
+        usedAssets: node.assetRefs.filter(ref => ref.role === "image").map(ref => ref.id),
         meta: meta(model.name, model.pitch, `${SITE_ORIGIN}${BASE}/products/${model.slug}/`),
         provenance: createOutputProvenance([node]),
       } satisfies RenderedPage as never;
@@ -394,7 +395,24 @@ function card(model: ProductModel): string {
     <ul class="badges" aria-label="Status and evidence">${badges(model)}</ul></li>`;
 }
 
-export function renderProductPage(model: ProductModel, all: readonly ProductModel[], css: string, activity: ActivityContext = NO_ACTIVITY, packages: PackagesIndex | null = null): string {
+/**
+ * Map each screenshot's repository path to the `forme-asset:<id>` placeholder
+ * Forme's emitter rewrites to the content-hashed public URL.  The ids come from
+ * the AssetRefs that the resolve-assets stage attached to the page's node, so
+ * a screenshot the pipeline did not resolve is a build error, never a broken
+ * image on the live site.
+ */
+export function screenshotPlaceholders(node: ContentNode): ReadonlyMap<string, string> {
+  const placeholders = new Map<string, string>();
+  for (const ref of node.assetRefs) {
+    if (ref.role === "image" && ref.sourcePath !== undefined) {
+      placeholders.set(`${DATA_ROOT}/${ref.sourcePath}`, `forme-asset:${encodeURIComponent(ref.id)}`);
+    }
+  }
+  return placeholders;
+}
+
+export function renderProductPage(model: ProductModel, all: readonly ProductModel[], css: string, activity: ActivityContext = NO_ACTIVITY, packages: PackagesIndex | null = null, assets: ReadonlyMap<string, string> = new Map()): string {
   const known = new Set(all.map(item => item.slug));
   const line = LINES.find(item => item.name === model.line)!;
   const sections: string[] = [];
@@ -402,6 +420,9 @@ export function renderProductPage(model: ProductModel, all: readonly ProductMode
   sections.push(section("why", "Why we built it", paragraphs([model.why])));
   sections.push(section("how", "How it works", paragraphs(model.how)));
   sections.push(section("try-it", "Try it", tryIt(model)));
+  if (model.screenshots.length > 0) {
+    sections.push(section("screenshots", "What it renders today", screenshotFigures(model, assets)));
+  }
   sections.push(section("evidence", "Evidence", `<p class="asof">As of <code>${html(MEASURED_AT.sha)}</code>, ${html(MEASURED_AT.date)}.</p>
     <ul class="evidence">${model.evidence.map(e => `<li>${evidenceBadge(e.badge, "span")} <span>${html(e.note)}</span> ${sourceLink(e.path)}</li>`).join("")}</ul>`));
   if (model.limitations.length > 0) {
@@ -438,6 +459,24 @@ export function renderProductPage(model: ProductModel, all: readonly ProductMode
     css,
     body: main,
   });
+}
+
+/**
+ * One `<figure>` per screenshot.  `width` and `height` are the intrinsic pixel
+ * size (they reserve space and prevent layout shift); the stylesheet scales the
+ * image with `max-width: 100%; height: auto`, so no inline style is needed and a
+ * strict Content-Security-Policy still holds.  The commit and command are shown
+ * so a reader can regenerate the picture themselves.
+ */
+function screenshotFigures(model: ProductModel, assets: ReadonlyMap<string, string>): string {
+  return model.screenshots.map(shot => {
+    const placeholder = assets.get(shot.src);
+    if (placeholder === undefined) {
+      throw new Error(`site-products-render: ${model.slug} screenshot ${shot.src} was not resolved by the asset stages`);
+    }
+    return `<figure class="screenshot"><img src="${attr(placeholder)}" alt="${attr(shot.alt)}" width="${shot.width}" height="${shot.height}" loading="lazy" decoding="async">
+      <figcaption>${html(shot.caption)} <span class="recorded">Captured at <code>${html(shot.commit)}</code> with <code>${html(shot.command)}</code></span></figcaption></figure>`;
+  }).join("");
 }
 
 function tryIt(model: ProductModel): string {

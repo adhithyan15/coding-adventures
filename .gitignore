@@ -40,6 +40,10 @@ Gemfile.lock
 
 # TypeScript / Node
 node_modules/
+# Test builds (`tsconfig.test.json` with "outDir": "dist-test"). Many packages
+# have no .gitignore of their own, and an untracked dist-test/ makes a later
+# clean-checkout guard (board-vm-bluetooth BVMS58) refuse to run.
+dist-test/
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*

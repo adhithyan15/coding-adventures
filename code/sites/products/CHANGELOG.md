@@ -15,6 +15,25 @@ All notable changes to the products site are recorded here.
   wide drawings, visible-note fallback), `refresh-diagrams.ts`, diagram routes in
   the route inventory and verifier, `.diagram*` CSS. Pilot: the command-tree diagram
   in `cli-builder-spec.md` section 1.1.
+
+- Optional `screenshots` on a `.product` record (PF01 section 7): reproducible
+  images with required `alt` and `caption`, intrinsic `width` and `height`, and
+  the `commit` and `command` that regenerate them. `src` must be a PNG, SVG or
+  JPEG directly under `data/screenshots/<slug>/`; absolute and `..` paths are
+  refused. Each screenshot becomes an Image node, so Forme's resolve-assets and
+  load-assets stages copy it under a content hash into `products/assets`, and the
+  page renders a `<figure>` with a lazy `<img>` and a caption (styled in
+  `products.css`, no inline style). The claims lint, `portfolio_claims_lint.py`
+  and `verify.ts` (declared assets only, hashes match, report hashes compared
+  with placeholders restored) know the field.
+- `figcaption` wraps long unbroken words, fixing page-level horizontal overflow
+  at 320 px on the Venture page (a 56-character test name in a command's expected
+  output).
+- Committed identity sidecars for each screenshot keep two clean builds byte-identical;
+  the reproducible-build test now expects the content-hashed assets.
+- Venture's page now shows four real captures of its layout engine (imported CSS
+  and inline text, inline images, grid areas, positioned content), each captioned
+  as a synthetic-font layout check.
 - Add the Language Platform `compiler-paths` documentation page (LANG105):
   source-linked Twig, Dartmouth BASIC and Brainfuck IIR routes; separate Rust
   Semantic IR translation and older Python SIR00; explicit checker, annotation,

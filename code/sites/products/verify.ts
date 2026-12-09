@@ -87,9 +87,23 @@ const actualRoutes = site.manifest.routes.map(route => route.pattern).sort();
 if (JSON.stringify(actualRoutes) !== JSON.stringify(expectedRoutes)) {
   throw new Error(`Products routes differ.\n expected ${JSON.stringify(expectedRoutes)}\n actual   ${JSON.stringify(actualRoutes)}`);
 }
-if (site.manifest.assets.length !== 0) throw new Error("Products site must not ship assets");
-if (site.files.length !== expectedRoutes.length) {
-  throw new Error(`Products report lists ${site.files.length} files, expected ${expectedRoutes.length}`);
+// The only assets a Products page may ship are the screenshots its `.product`
+// records declare (PF01 section 7).  Forme copies each under a content hash
+// (`<stem>.<sha256>.<ext>`); every one must be declared, hashed correctly and
+// on disk, and nothing undeclared may ride along.
+const screenshotSrcs = [...new Set(productModels.flatMap(model => model.screenshots.map(shot => shot.src)))].sort();
+const expectedAssetNames = screenshotSrcs.map(src => src.slice(src.lastIndexOf("/") + 1)).sort();
+const actualAssets = site.manifest.assets;
+const actualAssetNames = actualAssets.map(asset => {
+  const match = /^products\/assets\/(.+)\.([0-9a-f]{64})(\.[a-z]+)$/.exec(asset.path);
+  if (match === null || match[2] !== asset.sha256) throw new Error(`Products asset is not content-hashed: ${asset.path}`);
+  return `${match[1]}${match[3]}`;
+}).sort();
+if (JSON.stringify(actualAssetNames) !== JSON.stringify(expectedAssetNames)) {
+  throw new Error(`Products assets differ from the declared screenshots.\n expected ${JSON.stringify(expectedAssetNames)}\n actual   ${JSON.stringify(actualAssetNames)}`);
+}
+if (site.files.length !== expectedRoutes.length + actualAssets.length) {
+  throw new Error(`Products report lists ${site.files.length} files, expected ${expectedRoutes.length + actualAssets.length}`);
 }
 
 for (const file of site.files) {
@@ -113,8 +127,16 @@ if (JSON.stringify(realStages) !== JSON.stringify(PIPELINE_STAGES)) {
 }
 const reportText = await readFile(resolve(dist, REPORT_JSON_ROUTE.slice(1)), "utf8");
 const published = JSON.parse(reportText) as PublishedBuildReport;
+// The report hashes each page as the renderer produced it, with `forme-asset:<id>`
+// placeholders; the emitter then rewrites those to hashed public URLs.  Undo that
+// rewrite (the manifest records every id and path) so the hash is comparable.
 const pageFiles = site.files.filter(file => pageRoutes.includes(`/${file.path}`));
-const want = pageFiles.map(file => `${file.path}:${file.sha256}`).sort();
+const placeholderHash = async (path: string): Promise<string> => {
+  let text = await readFile(resolve(dist, path), "utf8");
+  for (const asset of actualAssets) text = text.replaceAll(`/coding-adventures/${asset.path}`, `forme-asset:${asset.id}`);
+  return createHash("sha256").update(text).digest("hex");
+};
+const want = (await Promise.all(pageFiles.map(async file => `${file.path}:${await placeholderHash(file.path)}`))).sort();
 const have = published.outputs.map(output => `${output.path}:${output.sha256}`).sort();
 if (JSON.stringify(want) !== JSON.stringify(have)) {
   throw new Error("Published build report hashes differ from the pages on disk");
@@ -157,7 +179,7 @@ interface BuildReport {
       readonly kind: string;
       readonly manifest: {
         readonly routes: readonly { readonly pattern: string }[];
-        readonly assets: readonly unknown[];
+        readonly assets: readonly { readonly id: string; readonly path: string; readonly sha256: string }[];
       };
       readonly files: readonly { readonly path: string; readonly sha256: string | null }[];
     };
