@@ -1,0 +1,22 @@
+name: coding_adventures_vis_geometric_estimation
+version: 0.1.0
+description: 'VIS03 affine/homography estimation from point correspondences.'
+repository: https://github.com/adhithyan15/coding-adventures/tree/main/code/packages/dart/vis-geometric-estimation
+publish_to: none
+
+environment:
+  sdk: ^3.0.0
+
+dependencies:
+  # Mirrors the reference's dependencies. Promote these lanes first:
+  # matrix (with the warehoused solve extension).
+  coding_adventures_matrix:
+    path: ../matrix
+
+dev_dependencies:
+  test: ^1.24.0
+  coverage: ^1.6.0
+  coding_adventures_pbt:
+    path: ../pbt
+  coding_adventures_fuzz:
+    path: ../fuzz
