@@ -501,8 +501,8 @@ console.log(prose, nested);
         self.assertEqual(client_manifest["name"], "@coding-adventures/board-vm-client")
         self.assertIn("build", client_manifest["scripts"])
         self.assertTrue((client_manifest_path.parent / "tsconfig.json").is_file())
-        self.assertEqual(summary.total_projects, 543)
-        self.assertEqual(summary.shared_projects, 309)
+        self.assertEqual(summary.total_projects, 544)
+        self.assertEqual(summary.shared_projects, 310)
         self.assertEqual(summary.inherited_root_dir, 139)
         self.assertEqual(summary.inherited_out_dir, 142)
         adapter_config_path = (
@@ -744,7 +744,8 @@ console.log(prose, nested);
         # +1: document-ast-sanitizer locks its shared compiler and test-bootstrap graph.
         # +1: scrypt locks its standalone compiler and test-bootstrap graph.
         # +1: board-vm-client locks its shared TypeScript compiler.
-        self.assertEqual(summary.locked_compilers, 555)
+        # +1: forme-style-lattice (FM04 9.7) locks its compiler and test graph.
+        self.assertEqual(summary.locked_compilers, 556)
 
 
 if __name__ == "__main__":
