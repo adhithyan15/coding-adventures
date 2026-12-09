@@ -1,0 +1,26 @@
+{
+  "$schema": "https://raw.githubusercontent.com/adhithyan15/coding-adventures/main/code/specs/schemas/required_capabilities.schema.json",
+  "version": 1,
+  "package": "dart/write-ahead-log",
+  "capabilities": [
+    {
+      "category": "fs",
+      "action": "read",
+      "target": "*",
+      "justification": "Recovery replays record bodies from the caller-supplied log path.",
+    },
+    {
+      "category": "fs",
+      "action": "write",
+      "target": "*",
+      "justification": "Appends length-prefixed records to the caller-supplied log path.",
+    },
+    {
+      "category": "fs",
+      "action": "create",
+      "target": "*",
+      "justification": "Opening the log in append mode creates the caller-supplied log file when absent.",
+    },
+  ],
+  "justification": "Length-prefixed write-ahead log over files: reads, appends, and creates the single caller-supplied log path. No network, process, or environment access."
+}
