@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.6.0 (review fixes, round 3)
+
+Second security review of the evidence path (#20808). No verb and no byte of `receipts/` or `evidence/` changes.
+
+- `BUILD` and `BUILD_windows`: `--check-hw-claims` gets `--receipts receipts/blocks.txt,receipts/cpu.txt`. The
+  reader no longer lets the manifest choose its receipt files: it opens the pinned files only, and they are the
+  two files `check` and `check-cpu` regenerate on the lines above. `--repo-root`, `--package-dir` and
+  `--receipts` are all required by the reader now; the comment says why the four lines (`check`, `check-cpu`,
+  `check-evidence`, `--check-hw-claims`) belong together and in that order.
+- `README.md`: a new subsection, "What the reader's answer rests on, and what a release gate must run": the
+  reader re-runs no proof, its result holds only for receipts that `check` and `check-cpu` regenerated in the same
+  run, the attacks the pinned list refuses, and the four commands a gate must run (with no `--receipt` override).
+  The example command has the new flag.
+- `src/evidence.rs`: module documentation only (the three links of the chain and their order). The emitter
+  already had the one-spelling rule for numbers that the reader now shares.
+- Measured again (`-C instrument-coverage -Z coverage-options=branch`, `tests/evidence.rs`): `src/evidence.rs`
+  98.4% lines, 96.6% branches.
+
 ## 0.6.0 (review fixes, round 2)
 
 - `tests/evidence.rs` and a unit test in `src/evidence.rs` close the mutants the first round left alive: `bounded 0` on a

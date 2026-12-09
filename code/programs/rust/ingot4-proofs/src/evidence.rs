@@ -10,7 +10,9 @@
 //!                          +--> parse --> rung + method + assumptions --> evidence/hw-claims.json
 //!   receipts/cpu.txt    ---+
 //!
-//!   ca-assurance-report --check-hw-claims evidence/hw-claims.json    (the reading side)
+//!   ca-assurance-report --check-hw-claims evidence/hw-claims.json \
+//!       --repo-root <root> --package-dir . --receipts receipts/blocks.txt,receipts/cpu.txt
+//!                                                                    (the reading side)
 //! ```
 //!
 //! ## Why generated, and why from the receipts
@@ -21,6 +23,22 @@
 //! memory, compare byte for byte, the same rule as `check`) fails the moment the two disagree.
 //! It does not re-solve anything: the receipts are themselves checked by `check` and
 //! `check-cpu` in the same BUILD.
+//!
+//! ## What the manifest is worth, and the order that makes it worth that
+//!
+//! Neither this module nor the reader proves anything. The chain has three links, and each one
+//! only holds for the two files named in [`RECEIPTS`]:
+//!
+//! ```text
+//!   check, check-cpu     the two receipts are what a fresh proof run writes, byte for byte
+//!   check-evidence       the manifest is the translation of those two receipts
+//!   --check-hw-claims    the manifest equals those two receipts row for row (the reader is given
+//!                        the same two names with --receipts; the manifest cannot name others)
+//! ```
+//!
+//! Run out of order, or on other files, the last link says nothing about the hardware: a receipt
+//! that `check` did not regenerate in the same run is only text. A release gate must therefore
+//! run all four, in this order, on one checkout (the `BUILD` file does; the README has the lines).
 //!
 //! ## What a row says
 //!

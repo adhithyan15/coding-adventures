@@ -463,7 +463,9 @@ translates the one into the other, deterministically, and the translation is com
 ```bash
 cargo run --release -- gen-evidence     # write evidence/hw-claims.json from the committed receipts
 cargo run --release -- check-evidence   # regenerate in memory, compare byte for byte (HW09-style: first differing line)
-cargo run -p coding_adventures_ca_assurance_report -- --check-hw-claims evidence/hw-claims.json --repo-root ../../../.. --package-dir .
+cargo run --manifest-path ../../../packages/rust/Cargo.toml -p coding_adventures_ca_assurance_report -- \
+  --check-hw-claims evidence/hw-claims.json --repo-root ../../../.. --package-dir . \
+  --receipts receipts/blocks.txt,receipts/cpu.txt
 ```
 
 **One claim row per receipt row** (48 for the two receipts), each with:
@@ -493,6 +495,44 @@ edited consistently, domain and method and rung together, is refused). It also r
 (`bmc` only with `bounded(N)`), at least the minimum assumptions of the row's kind and module, a closed citation
 set, and reads the signed catalogue and the unsigned proposal only from the explicit `--repo-root`. The emitter
 refuses the same rows itself.
+
+### What the reader's answer rests on, and what a release gate must run
+
+The reader re-runs no proof. A receipt file is text; what makes it true is `check` (for
+`receipts/blocks.txt`) and `check-cpu` (for `receipts/cpu.txt`) regenerating it byte for byte, which
+re-solves every SAT instance and re-checks every DRAT proof. So the reader's result means something
+**only for receipt files that those two verbs regenerated in the same run, on the same checkout**.
+
+That is why the reader does not let the manifest choose its receipts. The caller pins them with
+`--receipts`, and the manifest's own list must equal the pinned list exactly:
+
+```text
+  attack                                                   why it fails
+  ------------------------------------------------------   ---------------------------------------------
+  add receipts/blocks-v2.txt with a row edited to          the manifest lists a file that is not pinned;
+  `domain full`, point the manifest and its rows at it     `check` never regenerates blocks-v2.txt
+  list only receipts/blocks.txt and drop the cpu rows      the manifest lists fewer files than are pinned
+  keep the list, drop some rows                            every row of every pinned receipt must appear
+  edit receipts/blocks.txt itself, consistently            the reader agrees with it; `check` is red
+```
+
+The last line is the point: an edit of a pinned receipt is caught by `check` or `check-cpu`, never by
+the reader. The four steps are one unit. A release gate that relies on `evidence/hw-claims.json` must
+run, in this order and from this directory, exactly what `BUILD` runs:
+
+```bash
+cargo run --locked --release -q -- check            # re-proves; receipts/blocks.txt byte for byte
+cargo run --locked --release -q -- check-cpu        # re-proves; receipts/cpu.txt byte for byte
+cargo run --locked --release -q -- check-evidence   # the manifest is the translation of those two files
+cargo run --locked -q --manifest-path ../../../packages/rust/Cargo.toml -p coding_adventures_ca_assurance_report -- \
+  --check-hw-claims evidence/hw-claims.json --repo-root ../../../.. --package-dir . \
+  --receipts receipts/blocks.txt,receipts/cpu.txt
+```
+
+with no `--receipt` override on `check` or `check-cpu` (they must verify the files that `--receipts`
+names), and with all three reader flags present: none has a default. `--repo-root` is the one trust
+root. It must be strictly above `--package-dir`, and a `code/assumptions` directory in this package or
+between it and the root is refused, so the package cannot supply the catalogue it is judged by.
 
 The certificate is the digest of the obligation's CNF, not of the DRAT file: the DRAT digest depends on
 `cdcl-sat`'s source (VER18 8.1), so a committed file holding it would go red on every solver edit. That a DRAT
