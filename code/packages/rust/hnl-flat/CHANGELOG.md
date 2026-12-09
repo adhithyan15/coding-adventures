@@ -34,6 +34,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Docs
+
+- The crate docs link `write` as `` [`write()`] ``: rustdoc reported the bare
+  link as ambiguous (a function and the `write!` macro) under `-D warnings`.
+
 ### Added
 - `read_with_identity(bytes, &Limits)`: validates `bytes` and returns the netlist together with the `identity` of exactly those bytes, so a consumer cannot hash a different buffer than it parsed. Test: `observed_read_with_identity_hashes_exactly_the_validated_bytes`.
 - `examples/worst_case.rs`: scenarios `ceiling_cells_names` (valid 67 MB file, 478 MB peak RSS) and `ceiling_flops_cells` (44 MB, 340 MB peak RSS).
