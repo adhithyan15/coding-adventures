@@ -1,0 +1,7 @@
+{
+  "$schema": "https://raw.githubusercontent.com/adhithyan15/coding-adventures/main/code/specs/schemas/required_capabilities.schema.json",
+  "version": 1,
+  "package": "dart/vos-thread-contract",
+  "capabilities": [],
+  "justification": "Pure computation: Reduced thread-table interface contract (VOS-C02c, VOS12). No filesystem, network, process, or environment access."
+}
