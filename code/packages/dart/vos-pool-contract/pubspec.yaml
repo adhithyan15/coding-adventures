@@ -1,0 +1,16 @@
+name: coding_adventures_vos_pool_contract
+version: 0.1.0
+description: 'Fixed-id pool interface contract (VOS-C01c, VOS11).'
+repository: https://github.com/adhithyan15/coding-adventures/tree/main/code/packages/dart/vos-pool-contract
+publish_to: none
+
+environment:
+  sdk: ^3.0.0
+
+dev_dependencies:
+  test: ^1.24.0
+  coverage: ^1.6.0
+  coding_adventures_pbt:
+    path: ../pbt
+  coding_adventures_fuzz:
+    path: ../fuzz
