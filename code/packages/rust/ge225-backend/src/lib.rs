@@ -204,6 +204,30 @@ fn compile_single_function(cir: &[CIRInstr]) -> Result<Vec<u8>, BackendError> {
     for instr in cir {
         let op = instr.op.as_str();
 
+        // ── f64 guard: the GE-225 lane is integer-only ─────────────
+        //
+        // Only f64 ops that are *exact* on integral values may reuse the
+        // integer lowering: const (integral literals only, enforced in
+        // `encode_immediate_16`), mov, ret, add, sub, neg and cmp_*.
+        // Everything else (div, mul, mod, pow, sqrt, conversions, ...)
+        // would silently compute an integer answer, so it is refused.
+        // Known limit: add/sub/neg results are not checked against the
+        // 20-bit word range at run time (no wrap/overflow detection).
+        if let Some(base) = op.strip_suffix("_f64") {
+            let exact = matches!(base, "const" | "mov" | "ret" | "add" | "sub" | "neg")
+                || base.starts_with("cmp_");
+            if !exact {
+                return Err(BackendError::InvalidOperand(format!(
+                    "f64 {base} is not supported on the integer-only GE-225 lane"
+                )));
+            }
+        }
+        if op == "call_builtin" && instr.dest.is_some() && instr.ty == "f64" {
+            return Err(BackendError::InvalidOperand(
+                "f64 call_builtin result is not supported on the integer-only GE-225 lane".into(),
+            ));
+        }
+
         // ── label "<name>": record current byte offset ─────────────
         if op == "label" {
             let name = parse_var_src(instr, 0, "label")?;
@@ -565,6 +589,12 @@ fn stage_var_into_acc(
 /// 16-bit value.  CIR's `CIROperand::Int(i64)` covers all integer
 /// widths via cast; we just check the value fits the GE-225's
 /// 16-bit immediate field.
+///
+/// `CIROperand::Float` is accepted **only** when it is an exactly
+/// integral, finite value (e.g. BASIC's `LET A = 5` lowers to a
+/// `const_f64 5.0`).  The GE-225 lane is integer-only, so a
+/// fractional literal such as `2.5` cannot be represented and is
+/// rejected with an explicit error rather than being truncated.
 fn encode_immediate_16(op: Option<&CIROperand>) -> Result<u16, BackendError> {
     let n: i64 = match op {
         Some(CIROperand::Int(n)) => *n,
@@ -575,9 +605,21 @@ fn encode_immediate_16(op: Option<&CIROperand>) -> Result<u16, BackendError> {
                 0
             }
         }
+        Some(CIROperand::Float(f)) => {
+            if !f.is_finite() || f.fract() != 0.0 {
+                return Err(BackendError::InvalidOperand(format!(
+                    "const_* float literal {f} is not integral; the GE-225 lane is \
+                     integer-only and will not truncate"
+                )));
+            }
+            if !(-32_768.0..=65_535.0).contains(f) {
+                return Err(BackendError::ImmediateOutOfRange(*f as i64));
+            }
+            *f as i64
+        }
         _ => {
             return Err(BackendError::InvalidOperand(
-                "const_* srcs[0] must be Int or Bool".into(),
+                "const_* srcs[0] must be Int, Bool or an integral Float".into(),
             ));
         }
     };
