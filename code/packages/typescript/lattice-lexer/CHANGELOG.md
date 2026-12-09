@@ -4,6 +4,12 @@ All notable changes to this package will be documented in this file.
 
 ## Unreleased
 
+### Fixed
+
+- Tokens now carry `startOffset`/`endOffset` (the lexer is created with
+  `preserveSourceInfo: true`) so consumers can tell adjacent tokens from tokens
+  separated by skipped whitespace/comments (#21009).
+
 ### Changed
 
 - Migrated test runner from Vitest (`vitest`, `@vitest/coverage-v8`) to

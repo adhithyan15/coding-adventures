@@ -2819,10 +2819,8 @@ dependencies = [
 
 [[package]]
 name = "codegen-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
- "compiler-ir",
- "ir-optimizer",
  "jit-core",
 ]
 
@@ -7276,7 +7274,7 @@ version = "0.1.0"
 
 [[package]]
 name = "gate-netlist-format"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -7617,8 +7615,9 @@ dependencies = [
 
 [[package]]
 name = "hardware-vm"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
+ "gate-netlist-format",
  "hdl-ir",
 ]
 
@@ -7735,6 +7734,15 @@ version = "0.1.0"
 dependencies = [
  "serde_json",
  "twig-vm",
+]
+
+[[package]]
+name = "hnl-builder"
+version = "0.1.0"
+dependencies = [
+ "gate-netlist-format",
+ "hardware-vm",
+ "serde_json",
 ]
 
 [[package]]
@@ -10084,6 +10092,16 @@ dependencies = [
  "coding-adventures-json-serializer",
  "coding-adventures-json-value",
  "storage-core",
+]
+
+[[package]]
+name = "mermaid-diagram-ir-json"
+version = "0.1.0"
+dependencies = [
+ "coding_adventures_sha256",
+ "diagram-ir",
+ "mermaid-parser",
+ "serde_json",
 ]
 
 [[package]]

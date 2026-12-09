@@ -215,6 +215,71 @@ therefore executes a flat HNL `Netlist` directly, with the same
 - `tick(clk)` drives a full low-high-low clock cycle.
 - HIR `Process`/`posedge` support is **not** part of this addition.
 
+### Rust HNL simulator (`hardware_vm::hnl`)
+
+The Rust crate implements the same HNL front end as `HnlSimulator` above, with
+these differences from the Python reference (deliberate, to keep it sound):
+
+- **Kernel:** levelized, not event-driven. The input is flattened
+  (`Netlist::flatten()`) and must pass `validate()` with **no errors and no
+  warnings** (R8/R9/R10, and R13 undriven outputs: a simulator must not
+  silently read 0); combinational cells are topologically sorted once and
+  re-evaluated in that order after every input change.
+- **State-independent asynchronous controls (HNLF s1.4, VER18 s3.5):** every
+  `R` and `S` pin must be a function of constants and non-clock primary inputs
+  only (its combinational fan-in cone reaches no flop `Q` and no clock);
+  `new` computes this per signal in levelized order and rejects any other
+  design with `HnlError::Unsupported`. Consequence: the effective state
+  `q_eff = R ? 0 : S ? 1 : Q` is a pure function of the inputs and the stored
+  state, so `settle` is one pass (evaluate, mask every async flop, evaluate
+  again) with no iteration, no oscillation and no order dependence. The same
+  masking applies when a clock edge writes `Q` (`nq = R ? 0 : S ? 1 :
+  sampled D`) and in `load_state`, so a flop held in reset never exposes `D`
+  or a loaded value, even transiently.
+  *Deviation from the Python reference:* Python accepts R/S that depend on
+  flop state and iterates up to 1000 deltas (`RuntimeError`); that is exactly
+  the order-dependent, glitch-latching behaviour this rule removes.
+  (The first Rust draft iterated too, with a work budget `MAX_SETTLE_WORK` and
+  `HnlError::Unstable`; both are gone, and `HnlError::LimitExceeded` is kept
+  only as a reserved variant.)
+- **Edge timing within one write (HNLF s1.5):** a write to an input port first
+  applies its non-clock bits and settles, then takes the clock edge, so the
+  edge samples `R`, `S` and `D` under the *new* data inputs, exactly as the
+  HNLF reference model's cycle does (apply `u`, then the edge).  This only
+  shows when one port carries both clock and data bits and a single write
+  changes both; a port with clock bits only skips the extra settle.  (The
+  first round-2 draft sampled the old `R`/`S`/`D` there, which disagreed with
+  the reference.)  When one write changes several clock bits, every flop's
+  sample reads the *old* value of every clock bit (a cell or `D` that reads
+  a clock sees it before the edge).
+- **Names:** duplicate flip-flop instance names and a net named like a port are
+  rejected (`HnlError::Unsupported`), so `load_state_named` and `set_input` are
+  unambiguous.
+- **Fail closed:** if a panic unwinds out of an update (possible only with a
+  custom `Lane`), the simulator is poisoned (`HnlError::Poisoned`) until
+  `reset()` or a successful `load_state()`.
+- **Error text:** every character outside printable ASCII is escaped as
+  `\u{..}`, and the *escaped* message is capped at `MAX_ERROR_CHARS`
+  characters.
+- **Hierarchy:** supported via flatten (Python accepts only flat netlists).
+- **Clocking:** every flop's `CLK` must be wired directly to a top-level input
+  port; derived or gated clocks are rejected (`HnlError::DerivedClock`).
+  Python allows arbitrary `CLK` nets. Edges originate only from `set_input` /
+  `tick`; a rising edge samples all `D` of that clock's flops, then updates all
+  `Q` together. Several clock inputs are allowed.
+- **Cells:** builtin combinational cells, `CONST_0/1`, `DFF`, `DFF_R`, `DFF_S`,
+  `DFF_RS` (R > S > D; async, level-sensitive, active-high). `DLATCH`, `TBUF`
+  and `INOUT` ports are rejected (`HnlError::Unsupported`).
+- **State:** power-up 0 for every net and flop, then one settle (so `NOT(0)`,
+  `CONST_1` and async `S` are visible immediately). No X/Z.
+- **Values:** `set_input`/`read` use `u64` (LSB = bit 0), ports wider than 64
+  bits are an error; `set_input` rejects values that do not fit.
+- **64-lane mode:** `HnlSimulator64` holds a `u64` per net bit (lane `k` = bit
+  `k`) with identical per-lane semantics; all lanes share the clock edge, while
+  `set_input_lanes` drives per-lane data, resets and sets.
+- **State access:** `flop_names()` (flattened instance names, instance order), `state()` and `load_state()` use that order (lane words in 64-way mode). `load_state` writes every `Q` then settles, so an asserted async `R` (or `S`) forces the effective value (R beats S).
+- Only `bits[0]` of a builtin-cell pin connection is used (all pins are 1 bit).
+
 ## VCD Event Emission
 
 The simulator emits events for waveform writers (see `vcd-writer.md`):

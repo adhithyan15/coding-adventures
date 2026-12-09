@@ -1058,7 +1058,7 @@ in `code/assumptions/PROPOSED-gm1-registration.md`. The human table is
 | Id | Opened by | Source | Proposed bucket |
 |---|---|---|---|
 | `kernel.checker.correct` | any kernel-checked claim | VER11a 11.2; VER32 9.2 | (c) |
-| `kernel.logic.consistent` | any kernel-checked claim | VER11a 11.2, Q5; VER32 9.2 | (c), open |
+| `kernel.logic.consistent` | any kernel-checked claim | VER11a 11.2, Q5; VER32 9.2 | (a), floor |
 | `spec.goal.faithful` | every signed goal | VER11a 11.2; VER32 9.2 | (b) |
 | `pif.reader.correct` | G-M1 | VER32 9.2 (PIF-016a) | (c) |
 | `pif.prelude.faithful` | G-M1 | VER32 9.2, Q6 | (b) |
@@ -1073,9 +1073,12 @@ in `code/assumptions/PROPOSED-gm1-registration.md`. The human table is
 
 **Rules the registration follows.** (1) An id is never renamed, so the spellings VER32,
 VER33 and VER11a fixed are kept, including the family prefixes `kernel`, `pif`, `gates`,
-`warrant` and `adl`. (2) No existing id changes bucket; `kernel.logic.consistent` is
-registered as (c) and open, the standing position of VER31 follow-up item V3, and VER11a Q5
-(proposed (a)) is left for the owner to decide separately. (3) The scheme
+`warrant` and `adl`. (2) The bucket file carries the owner's VER11a decisions of 2026-11-23, confirmed on
+2026-12-07: `kernel.logic.consistent` is registered as an (a) floor (Q5), and the existing ids
+`wir.cost.step-model` and `wir.memory.provenance-model` move from (c) to (b) (Q7). No catalogue
+entry of section 3 changes; a bucket is VER31's, not this catalogue's. (The first draft
+registered `kernel.logic.consistent` as (c), open, the standing position of VER31 follow-up
+item V3, and moved no bucket.) (3) The scheme
 `<pkg>.model.faithful` of VER33 9.1 is instantiated as `gates.model.faithful`, the spelling
 VER32 9.2 pins; `logic_gates.model.faithful` is not registered. (4) No evidence kind is
 added; the entries reuse kinds already in `evidence-kinds.json`, so neither it nor any

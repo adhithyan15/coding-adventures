@@ -1,159 +1,66 @@
-"""Shared test fixtures and reference data for BLAS library tests.
-
-=== What Lives Here ===
-
-This module provides pytest fixtures that are shared across all test files:
-
-1. Backend fixtures — instantiate each of the 7 backends
-2. Reference matrices — known inputs with pre-computed expected results
-3. Helper functions — approximate comparison for floating-point results
-"""
+"""Shared test helpers and bootstrap registration for BLAS library tests."""
 
 from __future__ import annotations
 
-import pytest
+import re
+from contextlib import contextmanager
+from typing import TYPE_CHECKING, Any
 
-from blas_library import (
-    CpuBlas,
-    CudaBlas,
-    Matrix,
-    MetalBlas,
-    OpenClBlas,
-    OpenGlBlas,
-    Vector,
-    VulkanBlas,
-    WebGpuBlas,
-)
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite
 
-# =========================================================================
-# Backend fixtures
-# =========================================================================
+if TYPE_CHECKING:
+    from collections.abc import Callable, Iterator
 
 
-@pytest.fixture
-def cpu_blas() -> CpuBlas:
-    """Create a CPU BLAS backend."""
-    return CpuBlas()
+@contextmanager
+def raises(
+    exc_type: type[BaseException], *, match: str | None = None
+) -> Iterator[None]:
+    """Assert that the block raises ``exc_type`` (optionally matching ``match``)."""
+    try:
+        yield
+    except exc_type as exc:
+        if match is not None and re.search(match, str(exc)) is None:
+            raise AssertionError(
+                f"exception {str(exc)!r} did not match {match!r}"
+            ) from exc
+        return
+    raise AssertionError(f"expected {exc_type.__name__} to be raised")
 
 
-@pytest.fixture
-def cuda_blas() -> CudaBlas:
-    """Create a CUDA BLAS backend."""
-    return CudaBlas()
+def wrap_test(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    """Adapt a zero-argument assertion test callable to a ``Suite`` callback."""
+
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
 
 
-@pytest.fixture
-def opencl_blas() -> OpenClBlas:
-    """Create an OpenCL BLAS backend."""
-    return OpenClBlas()
+def register_classes(
+    suite: Suite,
+    prefix: str,
+    *classes: type[Any],
+    make_args: Callable[[], tuple[Any, ...]] | None = None,
+) -> None:
+    """Register every ``test_*`` method on ``classes`` into ``suite``."""
+    for test_cls in classes:
+        for name, member in test_cls.__dict__.items():
+            if name.startswith("test_") and callable(member):
 
+                def _call(
+                    cls: type[Any] = test_cls,
+                    method_name: str = name,
+                    args_factory: Callable[[], tuple[Any, ...]] | None = make_args,
+                ) -> None:
+                    args = args_factory() if args_factory is not None else ()
+                    getattr(cls(), method_name)(*args)
 
-@pytest.fixture
-def metal_blas() -> MetalBlas:
-    """Create a Metal BLAS backend."""
-    return MetalBlas()
-
-
-@pytest.fixture
-def vulkan_blas() -> VulkanBlas:
-    """Create a Vulkan BLAS backend."""
-    return VulkanBlas()
-
-
-@pytest.fixture
-def webgpu_blas() -> WebGpuBlas:
-    """Create a WebGPU BLAS backend."""
-    return WebGpuBlas()
-
-
-@pytest.fixture
-def opengl_blas() -> OpenGlBlas:
-    """Create an OpenGL BLAS backend."""
-    return OpenGlBlas()
-
-
-@pytest.fixture
-def all_backends(
-    cpu_blas: CpuBlas,
-    cuda_blas: CudaBlas,
-    opencl_blas: OpenClBlas,
-    metal_blas: MetalBlas,
-    vulkan_blas: VulkanBlas,
-    webgpu_blas: WebGpuBlas,
-    opengl_blas: OpenGlBlas,
-) -> list[object]:
-    """All 7 backends for cross-backend tests."""
-    return [
-        cpu_blas,
-        cuda_blas,
-        opencl_blas,
-        metal_blas,
-        vulkan_blas,
-        webgpu_blas,
-        opengl_blas,
-    ]
-
-
-# =========================================================================
-# Reference data fixtures
-# =========================================================================
-
-
-@pytest.fixture
-def vec_x() -> Vector:
-    """Reference vector x = [1, 2, 3, 4]."""
-    return Vector(data=[1.0, 2.0, 3.0, 4.0], size=4)
-
-
-@pytest.fixture
-def vec_y() -> Vector:
-    """Reference vector y = [5, 6, 7, 8]."""
-    return Vector(data=[5.0, 6.0, 7.0, 8.0], size=4)
-
-
-@pytest.fixture
-def mat_a() -> Matrix:
-    """Reference matrix A (2x3):
-    [ 1  2  3 ]
-    [ 4  5  6 ]
-    """
-    return Matrix(data=[1.0, 2.0, 3.0, 4.0, 5.0, 6.0], rows=2, cols=3)
-
-
-@pytest.fixture
-def mat_b() -> Matrix:
-    """Reference matrix B (3x2):
-    [ 7   8  ]
-    [ 9  10  ]
-    [ 11  12 ]
-    """
-    return Matrix(data=[7.0, 8.0, 9.0, 10.0, 11.0, 12.0], rows=3, cols=2)
-
-
-@pytest.fixture
-def mat_c_2x2() -> Matrix:
-    """Zero matrix C (2x2) for GEMM results."""
-    return Matrix(data=[0.0, 0.0, 0.0, 0.0], rows=2, cols=2)
-
-
-@pytest.fixture
-def mat_square() -> Matrix:
-    """A 2x2 symmetric matrix:
-    [ 1  2 ]
-    [ 2  1 ]
-    """
-    return Matrix(data=[1.0, 2.0, 2.0, 1.0], rows=2, cols=2)
-
-
-@pytest.fixture
-def identity_2x2() -> Matrix:
-    """2x2 identity matrix."""
-    return Matrix(data=[1.0, 0.0, 0.0, 1.0], rows=2, cols=2)
-
-
-# =========================================================================
-# Helper functions
-# =========================================================================
+                suite.add(f"{prefix}/{test_cls.__name__}.{name}", wrap_test(_call))
 
 
 def approx_equal(a: float, b: float, tol: float = 1e-5) -> bool:

@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-import pytest
+from _harness import assert_raises, register_module_tests
+from coding_adventures_test_bootstrap import Suite, run_main
 
 from code_packager import CodeArtifact, RawPackager, Target, UnsupportedTargetError
 
@@ -33,10 +34,20 @@ class TestRawPackager:
             entry_point=0,
             target=Target.linux_x64(),  # elf64, not raw
         )
-        with pytest.raises(UnsupportedTargetError):
-            self.p.pack(a)
+        assert_raises(UnsupportedTargetError, lambda: self.p.pack(a))
 
     def test_all_raw_arch_variants(self):
         for arch in ["unknown", "i4004", "i8008", "x86_64", "arm64", "wasm32"]:
             a = CodeArtifact(native_bytes=b"\xaa", entry_point=0, target=Target.raw(arch=arch))
             assert self.p.pack(a) == b"\xaa"
+
+
+def register_tests(suite: Suite) -> None:
+    """Register all raw tests into ``suite``."""
+    register_module_tests(suite, "raw", globals())
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))
