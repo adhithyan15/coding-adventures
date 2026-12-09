@@ -1944,7 +1944,13 @@ fn run_obligation(ctx: &Ctx<'_, '_>, row_id: &str) -> Result<ObOut, Failure> {
         // subset would only make the control harder to find, never the proof weaker.
         let mut chosen: Vec<bool> = ctx.plan.dont_care.iter().map(|d| !d).collect();
         let (mut cells, mut flops) = cone_of_flops_and(ctx.net, &chosen, &seen);
-        while ctx.plan.k > 1 {
+        // (Each round adds at least one flop, so the rounds are bounded by their number.)
+        let rounds = if ctx.plan.k > 1 {
+            ctx.net.flops.len()
+        } else {
+            0
+        };
+        for _ in 0..rounds {
             let grown: Vec<bool> = chosen.iter().zip(&flops).map(|(c, f)| *c | *f).collect();
             if grown == chosen {
                 break;
