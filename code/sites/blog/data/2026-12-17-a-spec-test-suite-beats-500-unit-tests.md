@@ -1,6 +1,6 @@
 ---
 title: When a spec test suite beats nearly 500 unit tests
-date: 2026-12-17
+date: 2026-12-03
 excerpt: Our WebAssembly crates had 498 unit tests. The official spec testsuite then led us to three interpreter bugs that none of them had caught. Here is what the numbers were and what we changed.
 ---
 
