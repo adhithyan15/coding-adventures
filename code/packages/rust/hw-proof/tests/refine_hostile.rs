@@ -627,11 +627,17 @@ fn a_predicate_or_machine_that_changes_between_builds_is_never_a_wrong_pass() {
     seen.extend(sweep(&toy_cpu(ToyNet::AddrZero), &p, false));
     let any = |needle: &str| seen.iter().any(|m| m.contains(needle));
     assert!(any("changed between two builds"), "{seen:#?}");
-    assert!(any("violates the claim's own constraints"), "{seen:#?}");
+    assert!(
+        any("the solver's counterexample does not replay"),
+        "{seen:#?}"
+    );
     assert!(
         any("does not satisfy the constraints when replayed"),
         "{seen:#?}"
     );
-    assert!(any("control's model violates the constraints"), "{seen:#?}");
+    assert!(
+        any("the control is SAT but its model does not replay"),
+        "{seen:#?}"
+    );
     assert!(seen.iter().any(|m| m == "ok"), "the unflaked runs pass");
 }
