@@ -43,6 +43,24 @@ use crate::runner::{run_lockstep, LockstepError, Verdict};
 /// than whatever a caller-supplied `mutation_count()` claims.
 pub const MAX_MUTANTS: usize = 100_000;
 
+/// The most lock-step steps one sweep may ask for, counting the healthy
+/// baseline run: `(mutants + 1) * max_steps` must not exceed this.
+///
+/// [`MAX_MUTANTS`] and [`MAX_STEP_BOUND`](crate::MAX_STEP_BOUND) each bound
+/// one factor, but their product (10^11 steps) is hours of CPU.  The need is
+/// far smaller: Ingot-4's single-fault list is about 3,000 mutants and its
+/// golden programs halt within about 10,000 steps, so a full sweep is about
+/// 3 * 10^7 steps.  10^8 leaves a margin of three and refuses the rest
+/// before any oracle runs.
+///
+/// ```text
+///   mutants   max_steps   (mutants + 1) * max_steps   verdict
+///   3,000     10,000      30,010,000                  runs
+///   100,000   10          1,000,010                   runs (the MAX_MUTANTS edge)
+///   100,000   1,000,000   100,001,000,000             refused: SweepTooLarge
+/// ```
+pub const MAX_SWEEP_STEPS: u64 = 100_000_000;
+
 /// An oracle that can have exactly one injected fault at a time.
 ///
 /// ## Contract: `reset()` must keep the active mutation
@@ -96,7 +114,8 @@ impl MutationOutcome {
 /// mutant runs, the healthy design is run against `reference`; if it does not
 /// agree the sweep returns [`LockstepError::BaselineDiverged`].  The number of
 /// mutants is the oracle's own but capped at [`MAX_MUTANTS`], and each run is
-/// bounded by `max_steps`, so total work is at most `MAX_MUTANTS * max_steps`.
+/// bounded by `max_steps`; the whole sweep, baseline included, is refused
+/// up front unless `(mutants + 1) * max_steps` is at most [`MAX_SWEEP_STEPS`].
 pub fn mutation_sweep<M: GateMutable>(
     reference: &mut dyn Oracle,
     mutant: &mut M,
@@ -136,6 +155,20 @@ fn sweep_inner(
             given: count,
             max: MAX_MUTANTS,
         });
+    }
+    // Total work: every mutant plus the baseline, each up to `max_steps`.
+    // `count <= MAX_MUTANTS`, so `count + 1` cannot overflow; the product is
+    // checked anyway so the bound holds whatever the constants become.
+    let runs = count as u64 + 1;
+    match runs.checked_mul(max_steps) {
+        Some(total) if total <= MAX_SWEEP_STEPS => {}
+        _ => {
+            return Err(LockstepError::SweepTooLarge {
+                mutants: count,
+                max_steps,
+                max: MAX_SWEEP_STEPS,
+            })
+        }
     }
     // Baseline: the healthy design must agree with the reference, or "killed"
     // would mean nothing.

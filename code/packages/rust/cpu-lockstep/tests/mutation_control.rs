@@ -6,7 +6,7 @@ mod common;
 use common::{MiniCpu, ADD_PROGRAM, MUTANTS};
 use cpu_lockstep::{
     mutation_sweep, run_lockstep, ArchState, GateMutable, LockstepError, Oracle, OracleError,
-    Retired, Verdict, MAX_MUTANTS,
+    Retired, Verdict, MAX_MUTANTS, MAX_SWEEP_STEPS,
 };
 
 #[test]
@@ -312,4 +312,44 @@ fn the_mutant_count_bound_is_exact() {
     let out = mutation_sweep(&mut reference, &mut m, &[0x01], 10).unwrap();
     assert_eq!(out.len(), MAX_MUTANTS);
     assert!(out.iter().all(|o| !o.killed()));
+}
+
+#[test]
+fn the_total_work_bound_is_exact() {
+    // (mutants + 1) * max_steps may be at most MAX_SWEEP_STEPS.  With 999
+    // mutants the sweep runs 1,000 times, so the largest accepted step bound is
+    // MAX_SWEEP_STEPS / 1,000.  One step more is refused before any run.
+    let mut reference = MiniCpu::new("reference");
+    let per_run = MAX_SWEEP_STEPS / 1_000;
+    let mut m = Counted(MiniCpu::new("inner"), 999, None);
+    let e = mutation_sweep(&mut reference, &mut m, &[0x01], per_run + 1).unwrap_err();
+    assert_eq!(
+        e,
+        LockstepError::SweepTooLarge {
+            mutants: 999,
+            max_steps: per_run + 1,
+            max: MAX_SWEEP_STEPS
+        }
+    );
+    assert!(e.to_string().contains("total steps"), "{e}");
+    assert_eq!(m.2, None, "a refused sweep leaves the design healthy");
+    // Exactly at the bound: accepted (the one-byte program halts at once).
+    let mut m = Counted(MiniCpu::new("inner"), 999, None);
+    let out = mutation_sweep(&mut reference, &mut m, &[0x01], per_run).unwrap();
+    assert_eq!(out.len(), 999);
+}
+
+#[test]
+fn hostile_the_largest_mutant_count_at_the_largest_step_bound_is_refused() {
+    // The two per-factor caps alone would allow 10^11 steps.
+    let mut reference = MiniCpu::new("reference");
+    let mut m = Counted(MiniCpu::new("inner"), MAX_MUTANTS, None);
+    let e = mutation_sweep(
+        &mut reference,
+        &mut m,
+        &[0x01],
+        cpu_lockstep::MAX_STEP_BOUND,
+    )
+    .unwrap_err();
+    assert!(matches!(e, LockstepError::SweepTooLarge { .. }), "{e:?}");
 }

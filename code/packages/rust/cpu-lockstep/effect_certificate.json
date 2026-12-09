@@ -1,7 +1,7 @@
 {
   "schema_version": "ver24-effect-cert-v1",
   "package": "rust/cpu-lockstep",
-  "source_digest": "14eda95b8f10e7da9594d2f0ef045a64394f8a2ae53344f986ef0ee254cc7e9f",
+  "source_digest": "20ace452cbed5ab28c7d609d70aa7cae742e3a857bce0c8c4732f7c5f4b9de7b",
   "manifest_digest": "4f1671b7897ebc2a256d4e30b6cbcc6a2dbac73c90b3cbf9a242ca6a04837342",
   "declared_effects": [],
   "entry_points": [],
