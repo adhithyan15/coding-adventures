@@ -1,6 +1,6 @@
 """Tests for the InodeTable module."""
 
-import pytest
+from _harness import raises
 
 from file_system.inode import FileType
 from file_system.inode_table import InodeTable
@@ -77,17 +77,17 @@ class TestInodeTable:
     def test_free_out_of_range_raises(self) -> None:
         """Freeing an out-of-range inode number raises ValueError."""
         table = InodeTable(4)
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             table.free(4)
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             table.free(-1)
 
     def test_get_out_of_range_raises(self) -> None:
         """Getting an out-of-range inode number raises ValueError."""
         table = InodeTable(4)
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             table.get(4)
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             table.get(-1)
 
     def test_max_inodes_property(self) -> None:
