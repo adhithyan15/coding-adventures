@@ -1,0 +1,32 @@
+name: coding_adventures_rsa_pss_sha512_signature
+version: 0.1.0
+description: 'Bounded SHA-512 RSASSA-PSS signatures.'
+repository: https://github.com/adhithyan15/coding-adventures/tree/main/code/packages/dart/rsa-pss-sha512-signature
+publish_to: none
+
+environment:
+  sdk: ^3.0.0
+
+dependencies:
+  coding_adventures_rsa_pss_encoded_message_layout:
+    path: ../rsa-pss-encoded-message-layout
+  coding_adventures_rsa_pss_mgf1_sha512:
+    path: ../rsa-pss-mgf1-sha512
+  coding_adventures_rsa_pss_sha512:
+    path: ../rsa-pss-sha512
+  coding_adventures_rsa_public_operation:
+    path: ../rsa-public-operation
+  coding_adventures_x509_rsa_public_key:
+    path: ../x509-rsa-public-key
+
+dev_dependencies:
+  test: ^1.24.0
+  coverage: ^1.6.0
+  coding_adventures_der_asn1:
+    path: ../der-asn1
+  coding_adventures_x509_subject_public_key_info:
+    path: ../x509-subject-public-key-info
+  coding_adventures_pbt:
+    path: ../pbt
+  coding_adventures_fuzz:
+    path: ../fuzz
