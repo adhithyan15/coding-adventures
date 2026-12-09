@@ -295,7 +295,7 @@ Markdown rendering, no entity decoding and no escaping beyond JSON.
   and `'` (max 128, no `url(`/`;`/`:`/`(`); numbers must be finite and within
   `0..=10000`. A failure is `invalid_value` for the whole document, not a
   dropped member (never partial output).
-* Node/group ids must be unique across `nodes` and `groups`; every edge endpoint,
+* Node ids must be unique among nodes and group ids among groups; every edge endpoint,
   group `nodeIds` entry and `parentId` must resolve; group parent chains must be
   acyclic. Otherwise `invalid_reference`.
 
@@ -308,7 +308,10 @@ The flowchart parser (`parse_to_diagram`) understands header, four shapes
 them: it reads `subgraph` and `end` as ordinary node ids. The bridge therefore
 rejects a flowchart whose node ids are one of those reserved words with
 `unsupported_syntax`. Other unsupported constructs panic the lexer and surface
-as `parser_rejected`. The state parser is richer (composite states, notes,
+as `parser_rejected`. Some are still misread without any signal and the bridge
+cannot detect them from the IR alone: for example stadium `A([text])` becomes a
+rounded node labelled `[text]`, and quoted labels keep their quotes. These are
+parser fixes (DG04), listed here so the evidence is not mistaken for coverage. The state parser is richer (composite states, notes,
 choice/fork, `classDef`). Widening flowchart coverage is parser work tracked
 under DG04/#21036 step 4, not bridge work, and requires no schema change.
 
@@ -337,7 +340,9 @@ stdout: one JSON envelope.   stderr: usage/I/O diagnostics only.
 exit 0 ok | 1 error | 2 unsupported | 64 usage | 74 I/O (stdin/file unreadable or not UTF-8)
 ```
 
-The envelope is written for exit codes 0, 1 and 2; for 64/74 stdout is empty. The
+The CLI reads at most `max_input_bytes + 1` bytes; for an oversized input
+`source.bytes` is therefore a lower bound (`max_input_bytes + 1` or a few more
+after lossy decoding), not the true size. The envelope is written for exit codes 0, 1 and 2; for 64/74 stdout is empty. The
 consumer validates `schema_version`, then validates the document again against
 the TS types and bounds before layout; it treats a non-zero exit with an
 unparsable stdout as `error`.

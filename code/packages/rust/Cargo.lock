@@ -10078,6 +10078,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "mermaid-diagram-ir-json"
+version = "0.1.0"
+dependencies = [
+ "coding_adventures_sha256",
+ "diagram-ir",
+ "mermaid-parser",
+ "serde_json",
+]
+
+[[package]]
 name = "mermaid-lexer"
 version = "0.176.0"
 dependencies = [
