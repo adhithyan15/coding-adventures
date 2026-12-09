@@ -1,0 +1,16 @@
+name: coding_adventures_ge225_encoder
+version: 0.1.0
+description: 'Pure GE-225 instruction encoder: 12 opcodes to 20-bit words.'
+repository: https://github.com/adhithyan15/coding-adventures/tree/main/code/packages/dart/ge225-encoder
+publish_to: none
+
+environment:
+  sdk: ^3.0.0
+
+dev_dependencies:
+  test: ^1.24.0
+  coverage: ^1.6.0
+  coding_adventures_pbt:
+    path: ../pbt
+  coding_adventures_fuzz:
+    path: ../fuzz
