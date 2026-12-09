@@ -361,6 +361,49 @@ class ResetControlSourceTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "differs from its committed Git blob"):
             MODULE.verified_module_from_source(committed, committed + b"# changed\n", Path("supervisor.py"))
 
+    def test_windows_msvc_discovery_settings_are_minimal_and_validated(self):
+        with tempfile.TemporaryDirectory(prefix="reset-msvc-") as temporary:
+            root = Path(temporary).resolve(strict=True)
+            good = {
+                "ProgramFiles": str(root), "ProgramFiles(x86)": str(root), "ProgramW6432": str(root),
+                "ProgramData": str(root), "SystemDrive": "C:", "PATH": "x", "VCINSTALLDIR": str(root),
+            }
+            settings = MODULE.windows_msvc_discovery_settings(good)
+            self.assertEqual(set(settings), set(MODULE.WINDOWS_MSVC_DISCOVERY_KEYS))
+            self.assertEqual(MODULE.windows_msvc_discovery_settings({}), {})
+            self.assertEqual(MODULE.windows_msvc_discovery_settings({**good, "LIB": str(root)}), {})
+            for key, bad in (("ProgramFiles(x86)", str(root / "missing")), ("ProgramData", "relative"), ("SystemDrive", "C:\\evil")):
+                with self.assertRaises(RuntimeError, msg=key):
+                    MODULE.windows_msvc_discovery_settings({**good, key: bad})
+            (root / "f.txt").write_text("x")
+            with self.assertRaises(RuntimeError):
+                MODULE.windows_msvc_discovery_settings({**good, "ProgramFiles": str(root / "f.txt")})
+
+    def test_windows_discovery_settings_pass_the_exact_allowlist(self):
+        with tempfile.TemporaryDirectory(prefix="reset-msvc-env-") as temporary:
+            root = Path(temporary).resolve(strict=True)
+            receipt = root / "receipt"
+            receipt.mkdir()
+            saved = (MODULE.TOOL_PATHS, MODULE.CONTROLLED_PATH_COMPONENTS, MODULE.PLATFORM_SETTINGS)
+            try:
+                MODULE.TOOL_PATHS = {"rustc": {"path": "rustc"}}
+                MODULE.CONTROLLED_PATH_COMPONENTS = ["bin"]
+                MODULE.PLATFORM_SETTINGS = {"SystemRoot": str(root), "ProgramData": str(root), "SystemDrive": "C:"}
+                env = {
+                    "PATH": "bin", "RUSTC": "rustc", "CARGO_NET_OFFLINE": "true", "CARGO_HOME": str(receipt / "c"),
+                    "HOME": str(receipt / "h"), "TMPDIR": str(receipt / "t"), "SystemRoot": str(root),
+                    "ProgramData": str(root), "SystemDrive": "C:",
+                }
+                if os.name == "nt":
+                    env.update(TEMP=str(receipt / "t"), TMP=str(receipt / "t"), USERPROFILE=str(receipt / "h"), WINDIR=str(root))
+                recorded = MODULE.effective_environment(receipt, env)
+                self.assertEqual(recorded["platform_settings"], ["ProgramData", "SystemDrive", "SystemRoot"])
+                self.assertNotIn(str(root), json.dumps(recorded["platform_settings"]))
+                with self.assertRaises(RuntimeError):
+                    MODULE.effective_environment(receipt, {**env, "ProgramFiles": str(root)})
+            finally:
+                MODULE.TOOL_PATHS, MODULE.CONTROLLED_PATH_COMPONENTS, MODULE.PLATFORM_SETTINGS = saved
+
     def test_tool_metadata_resolves_actual_installed_sysroot_executables(self):
         with tempfile.TemporaryDirectory(prefix="reset-tool-shims-") as temporary:
             root = Path(temporary).resolve(strict=True)

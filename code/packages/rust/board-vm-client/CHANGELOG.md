@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Fix the Windows RESET controls compile ("could not open 'kernel32.lib'"):
+  when `LIB` is unset, forward only the validated MSVC discovery location
+  variables (`ProgramFiles`, `ProgramFiles(x86)`, `ProgramW6432`,
+  `ProgramData`, `SystemDrive`) into the isolated child environment so rustc
+  can find the Visual Studio/Windows SDK library directories. Each must be an
+  absolute existing directory (`SystemDrive` a bare drive); names only are
+  recorded in receipts. Linux/macOS environments are unchanged.
 - Normalize the `board-vm-browser` entry in the tracked Rust workspace lockfile
   to Cargo 1.100's dependency ordering. This preserves the dependency graph
   while keeping the RESET source-bound check stable during unlocked workspace
