@@ -52,12 +52,16 @@ import { gitRepoIo } from "./docs-generators.ts";
 import { docsHref, docsInventory, docsRoutes, renderDocs } from "./render-docs.ts";
 import { LINES, MEASURED_AT, lineId, parseProductModel, type ProductModel } from "./model.ts";
 import { indexPackages, loadPackages, parsePackages, slugsOfLine, type PackagesIndex } from "./packages-model.ts";
+import { createTranspilerLatticeCompiler } from "@coding-adventures/forme-style-lattice/src/transpiler.ts";
+import { loadSiteCss } from "./site-styles.ts";
 import { PACKAGES_ROUTE, packageRoutes, productPackageLinks, renderPackages } from "./render-packages.ts";
 
 export { BASE, FORME_LINK, REPO_URL, SITE_ORIGIN };
 
 interface RenderProductsConfig {
   readonly cssPath: string;
+  /** Lattice sources compiled in front of `cssPath` (tokens.lattice); see site-styles.ts. */
+  readonly latticePaths?: readonly string[];
   /** Directory of `*.page` prose pages. */
   readonly pagesDir: string;
   /** The wayback collection (`data/wayback.collection`), rendered at /products/wayback/. */
@@ -93,6 +97,7 @@ const renderProducts = defineStage({
     required: ["cssPath", "pagesDir", "waybackPath", "statsDir", "repoRoot"],
     properties: {
       cssPath: { type: "string" },
+      latticePaths: { type: "array", items: { type: "string" } },
       pagesDir: { type: "string" },
       waybackPath: { type: "string" },
       statsDir: { type: "string" },
@@ -107,7 +112,12 @@ const renderProducts = defineStage({
     if (typeof config?.cssPath !== "string" || config.cssPath.length === 0) {
       throw new Error("site-products-render: config.cssPath must be a non-empty string");
     }
-    const css = await readFile(resolve(config.cssPath), "utf8");
+    const css = await loadSiteCss({
+      cssPath: config.cssPath,
+      latticePaths: config.latticePaths ?? [],
+      readText: path => readFile(resolve(path), "utf8"),
+      compiler: createTranspilerLatticeCompiler(),
+    });
     if (css.includes("</style")) throw new Error("site-products-render: CSS must not contain a closing style tag");
 
     // The catalog needs every product, so drain the stream first, then sort
