@@ -88,8 +88,8 @@ Any string in a product file may contain `{{stat:counts.packages}}`. The key is 
 
 ## 6. Optional `docs` (PF-021)
 
-A product that has a documentation site lists its pages in `docs`. This is the
-only optional field.
+A product that has a documentation site lists its pages in `docs`. This is an
+optional field (the other is `screenshots`, section 7).
 
 Each entry has:
 
@@ -112,3 +112,34 @@ The lint refuses all of the following:
 The page text always comes from repository files, so agents keep it current by
 editing those files.
 
+## 7. Optional `screenshots`
+
+A product whose behaviour can be shown as a picture lists real captures in
+`screenshots`. This is an optional field; omitting it renders nothing. Each
+entry is an object with exactly:
+
+| Field | Type | Rule |
+|---|---|---|
+| `src` | string | Repository-relative path to a tracked `.png`, `.svg`, `.jpg` or `.jpeg` file under `code/sites/products/data/screenshots/<slug>/` (the products site's asset root plus `screenshots/<slug>/`, where `<slug>` is the product's own slug). No leading `/`, no backslash, no `..`. |
+| `alt` | string | Required, non-empty. What the picture shows, for readers who cannot see it. |
+| `caption` | string | Required, non-empty. Says what is shown and any caveat (for example a synthetic font). |
+| `width`, `height` | integer | The image's intrinsic size in pixels, so the page reserves space before it loads. |
+| `commit` | string | Git commit (7 to 40 lowercase hex digits) the capture was made from. |
+| `command` | string | Non-empty. The exact command that regenerates the picture at that commit. |
+
+A screenshot must be reproducible: `commit` plus `command` is the recipe, and a
+caption never claims more than the capture shows. The site build hands each
+`src` to Forme's asset stages, which copy the file under a content hash, so
+the page never links to an unhashed or external image. The page renders each
+entry as a `<figure>` with `<img src alt width height loading="lazy">` and a
+`<figcaption>`, scaled with `max-width: 100%; height: auto` from the site
+stylesheet (no inline style, so a strict Content-Security-Policy holds).
+
+The lint refuses all of the following:
+
+- a malformed entry, or a missing `alt`, `caption`, `commit` or `command`;
+- an absolute, backslash or `..` `src`, or one outside the allowed directory;
+- an extension other than `.png`, `.svg`, `.jpg` or `.jpeg`;
+- a `src` that is not tracked;
+- a `commit` that is not 7 to 40 lowercase hex digits;
+- a duplicate `src` within one product.
