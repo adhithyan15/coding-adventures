@@ -2,57 +2,9 @@
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
 <url>
   <loc>https://adhithyan15.github.io/coding-adventures/blog/index.html</loc>
-  <lastmod>2026-12-17</lastmod>
+  <lastmod>2026-12-09</lastmod>
   <changefreq>weekly</changefreq>
   <priority>1.0</priority>
-</url>
-<url>
-  <loc>https://adhithyan15.github.io/coding-adventures/blog/2026-12-17-a-spec-test-suite-beats-500-unit-tests.html</loc>
-  <lastmod>2026-12-17</lastmod>
-  <changefreq>monthly</changefreq>
-  <priority>0.8</priority>
-</url>
-<url>
-  <loc>https://adhithyan15.github.io/coding-adventures/blog/2026-12-16-post-mortem-the-loop-that-stalled.html</loc>
-  <lastmod>2026-12-16</lastmod>
-  <changefreq>monthly</changefreq>
-  <priority>0.8</priority>
-</url>
-<url>
-  <loc>https://adhithyan15.github.io/coding-adventures/blog/2026-12-15-the-llm-decomposes-the-engine-decides.html</loc>
-  <lastmod>2026-12-15</lastmod>
-  <changefreq>monthly</changefreq>
-  <priority>0.8</priority>
-</url>
-<url>
-  <loc>https://adhithyan15.github.io/coding-adventures/blog/2026-12-14-one-ui-language-nine-hosts.html</loc>
-  <lastmod>2026-12-14</lastmod>
-  <changefreq>monthly</changefreq>
-  <priority>0.8</priority>
-</url>
-<url>
-  <loc>https://adhithyan15.github.io/coding-adventures/blog/2026-12-13-grammar-files-as-lego-bricks.html</loc>
-  <lastmod>2026-12-13</lastmod>
-  <changefreq>monthly</changefreq>
-  <priority>0.8</priority>
-</url>
-<url>
-  <loc>https://adhithyan15.github.io/coding-adventures/blog/2026-12-12-eight-backends-one-answer.html</loc>
-  <lastmod>2026-12-12</lastmod>
-  <changefreq>monthly</changefreq>
-  <priority>0.8</priority>
-</url>
-<url>
-  <loc>https://adhithyan15.github.io/coding-adventures/blog/2026-12-11-a-proof-checker-small-enough-to-trust.html</loc>
-  <lastmod>2026-12-11</lastmod>
-  <changefreq>monthly</changefreq>
-  <priority>0.8</priority>
-</url>
-<url>
-  <loc>https://adhithyan15.github.io/coding-adventures/blog/2026-12-10-evidence-that-computes-itself.html</loc>
-  <lastmod>2026-12-10</lastmod>
-  <changefreq>monthly</changefreq>
-  <priority>0.8</priority>
 </url>
 <url>
   <loc>https://adhithyan15.github.io/coding-adventures/blog/2026-12-09-why-were-replacing-electron.html</loc>
@@ -92,6 +44,54 @@
 </url>
 <url>
   <loc>https://adhithyan15.github.io/coding-adventures/blog/2026-12-03-swapping-the-engine-kiln.html</loc>
+  <lastmod>2026-12-03</lastmod>
+  <changefreq>monthly</changefreq>
+  <priority>0.8</priority>
+</url>
+<url>
+  <loc>https://adhithyan15.github.io/coding-adventures/blog/2026-12-10-evidence-that-computes-itself.html</loc>
+  <lastmod>2026-12-03</lastmod>
+  <changefreq>monthly</changefreq>
+  <priority>0.8</priority>
+</url>
+<url>
+  <loc>https://adhithyan15.github.io/coding-adventures/blog/2026-12-11-a-proof-checker-small-enough-to-trust.html</loc>
+  <lastmod>2026-12-03</lastmod>
+  <changefreq>monthly</changefreq>
+  <priority>0.8</priority>
+</url>
+<url>
+  <loc>https://adhithyan15.github.io/coding-adventures/blog/2026-12-12-eight-backends-one-answer.html</loc>
+  <lastmod>2026-12-03</lastmod>
+  <changefreq>monthly</changefreq>
+  <priority>0.8</priority>
+</url>
+<url>
+  <loc>https://adhithyan15.github.io/coding-adventures/blog/2026-12-13-grammar-files-as-lego-bricks.html</loc>
+  <lastmod>2026-12-03</lastmod>
+  <changefreq>monthly</changefreq>
+  <priority>0.8</priority>
+</url>
+<url>
+  <loc>https://adhithyan15.github.io/coding-adventures/blog/2026-12-14-one-ui-language-nine-hosts.html</loc>
+  <lastmod>2026-12-03</lastmod>
+  <changefreq>monthly</changefreq>
+  <priority>0.8</priority>
+</url>
+<url>
+  <loc>https://adhithyan15.github.io/coding-adventures/blog/2026-12-15-the-llm-decomposes-the-engine-decides.html</loc>
+  <lastmod>2026-12-03</lastmod>
+  <changefreq>monthly</changefreq>
+  <priority>0.8</priority>
+</url>
+<url>
+  <loc>https://adhithyan15.github.io/coding-adventures/blog/2026-12-16-post-mortem-the-loop-that-stalled.html</loc>
+  <lastmod>2026-12-03</lastmod>
+  <changefreq>monthly</changefreq>
+  <priority>0.8</priority>
+</url>
+<url>
+  <loc>https://adhithyan15.github.io/coding-adventures/blog/2026-12-17-a-spec-test-suite-beats-500-unit-tests.html</loc>
   <lastmod>2026-12-03</lastmod>
   <changefreq>monthly</changefreq>
   <priority>0.8</priority>
