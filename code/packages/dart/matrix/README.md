@@ -7,8 +7,9 @@ An immutable Dart implementation of the matrix contracts in
 `Matrix` accepts a scalar, numeric row vector, or rectangular numeric grid and
 deep-copies it into immutable `double` data. The public API includes factories,
 matrix and scalar arithmetic, dot products, reductions, element-wise math,
-reshape and slice operations, and exact or tolerance-based comparison. Invalid
-shapes, dimensions, and indices throw `ArgumentError` or `RangeError`.
+reshape and slice operations, linear-system solving (`solve`), and exact or
+tolerance-based comparison. Invalid shapes, dimensions, and indices throw
+`ArgumentError` or `RangeError`; singular systems throw `StateError`.
 
 ```dart
 import 'package:coding_adventures_matrix/matrix.dart';
@@ -25,4 +26,5 @@ Run the package checks with:
 dart pub get --offline
 dart analyze --fatal-infos
 dart run test/matrix_test.dart
+dart run test/solve_test.dart
 ```

@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Added
+
+- `Matrix.solve`: Gaussian elimination with partial pivoting, mirroring
+  `matrix::solve` (same error texts, same singularity epsilon).
+
 ### Changed
 
 - Migrated `test/matrix_test.dart` off external `package:test` onto `coding_adventures_test_bootstrap` (`Suite`, `runMain`, `expect`).
