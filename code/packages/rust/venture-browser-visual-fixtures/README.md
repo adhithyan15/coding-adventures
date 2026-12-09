@@ -38,6 +38,8 @@ Generate inspectable PNG artifacts with:
 
 ```sh
 cargo run -p venture-browser-visual-fixtures --example capture -- target/venture-visuals
+# or one named fixture: default, subresource-lifecycle, grid, flex, table, float, positioned
+cargo run -p venture-browser-visual-fixtures --example capture -- target/venture-visuals grid
 ```
 
 Host launch tests should serve `fixture_response` from their existing local

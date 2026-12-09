@@ -1,0 +1,138 @@
+{
+  "slug": "lang-vm",
+  "name": "Lang VM",
+  "line": "Languages & Compilers",
+  "status": "Ready",
+  "evidence": [
+    {
+      "badge": "Tested",
+      "path": "code/packages/rust/vm-core",
+      "note": "with interpreter-ir, jit-core and aot-core, 718 tests pass across 23 test binaries (2 ignored, 0 failed); vm-core is the register interpreter that every frontend shares"
+    },
+    {
+      "badge": "Cross-backend",
+      "path": "code/packages/rust/brainfuck-iir-compiler",
+      "note": "one Brainfuck-to-IIR compiler has end-to-end tests that run the same IIR on the VM, the generic JIT, WASM, the JVM and the CLR (jit_smoke, wasm_e2e, jvm_e2e and clr_e2e)"
+    },
+    {
+      "badge": "Cross-backend",
+      "path": "code/packages/rust/lang-aot/tests/lang_matrix.rs",
+      "note": "the execution matrix has a Vm column and a Jit column next to the native, LLVM, WASM, JVM, CLR and BEAM columns; every cell that a program declares must produce the same known output"
+    },
+    {
+      "badge": "Cross-language",
+      "path": "code/packages/python/vm-core",
+      "note": "interpreter-ir, vm-core and jit-core also exist in Python, Ruby, TypeScript and Perl; aot-core exists in Rust and Python only"
+    },
+    {
+      "badge": "Planned",
+      "path": "code/specs/LANG-PLATFORM-VISION.md",
+      "note": "the vision's performance goals (a BASIC program at V8-class speed, a self-contained native executable for dynamic languages) are goals; the document itself says only executable acceptance evidence establishes a capability"
+    }
+  ],
+  "pitch": "A register virtual machine for one shared bytecode, with the profiling hooks a JIT needs and the ahead-of-time compiler that shares its type rules.",
+  "why": "Every language in this repository once grew its own bytecode and its own interpreter. LANG01 and LANG02 replaced that with a single instruction format, InterpreterIR (IIR), and a single interpreter, vm-core, so that a language author writes one thing, a frontend that lowers an AST to IIR, and gets the rest from the platform. The interesting decision is who owns the lowering. A frontend does not decide how a floor division or an overflow-checked add becomes WASM, JVM or LLVM code: LANG83 makes each operation a first-class IIR instruction or a standard builtin name, and every backend lowers it for itself. The same module that the VM interprets is what the JIT specialises, what the AOT compiler snapshots and what the WASM, JVM, CLR, BEAM and LLVM lowerers read. Because the VM consumes the same IIR as the code generators, it counts as one more backend in the test matrix, and a program has to give the same answer there as on all the others. Feedback is part of the instruction: each dynamically typed instruction carries a slot that records the runtime types it has seen, so the decision to specialise is made from observation and not guessed by the frontend.",
+  "how": [
+    "Frontends emit IIR. About twenty crates named *-iir-compiler exist, among them Brainfuck, Nib, Oct, Dartmouth BASIC, ALGOL 60, COBOL-60, FLOW-MATIC, McCarthy Lisp, Macsyma and its relatives, and frontends for Python, Ruby, JavaScript and Perl. Twig has its own IR compiler. An IIR instruction is an op, an optional destination, operands and a string type hint such as u8, i64, bool or any; types are strings so a frontend can add its own without changing the IR crate.",
+    "vm-core is a register interpreter. It runs an IIR module function by function over a value type of integers, floats, booleans, byte strings, heap references, symbols and null, dispatches builtins by name, and records the type it saw at every dynamically typed instruction. That record is a feedback slot, a small state machine that goes from uninitialised to monomorphic, then polymorphic, and past four distinct types to megamorphic; the cap of four is taken from V8's inline caches and keeps a hot, varied site from growing memory.",
+    "jit-core watches the VM. It sorts each function by how well typed it is and compiles it after a call-count threshold: 0 calls for a fully typed function, 10 for a partly typed one, 100 for an untyped one. It specialises the IIR into typed CIR instructions guarded on the observed types, folds constants and removes dead code, and hands the result to a pluggable Backend. If guards fail on more than a tenth of executions the function is invalidated and stays interpreted. The backend bundled for the matrix, GenericCirJit, encodes CIR to an in-process bytecode; a native backend would implement the same Backend trait.",
+    "aot-core is the compile-time sibling. It infers types for each function, specialises and optimises it the way jit-core does, compiles what it can through a backend, links the pieces into a snapshot, and keeps functions it could not type in a serialised IIR table so a small VM runtime can interpret them at run time.",
+    "The same module reaches the other targets through separate lowerers: iir-to-wasm, iir-to-jvm-class-file, iir-to-cil-bytecode, iir-to-beam and iir-to-llvm, and there are x86-64 and AArch64 backend crates. LANG83 names nine backend columns: x86-64, AArch64, LLVM, WASM, JVM, CLR, BEAM, the VM and the JIT. Each declares which operations it supports, and lang-aot refuses a module at compile time if it uses one the chosen backend does not lower. The matrix test itself runs eight of them."
+  ],
+  "demo": {
+    "kind": "none",
+    "href": "",
+    "label": ""
+  },
+  "commands": [
+    {
+      "cmd": "cd code/packages/rust && cargo test --offline -p interpreter-ir -p vm-core -p jit-core -p aot-core",
+      "expected": "Every test binary reports ok; 718 tests passed in total across 23 binaries (unit, integration and doc tests), 0 failed, 2 ignored. Per crate on this run: interpreter-ir 206, vm-core 216, jit-core 170 (the 2 ignored), aot-core 126."
+    },
+    {
+      "cmd": "cd code/packages/rust && cargo test --offline -p brainfuck-iir-compiler",
+      "expected": "ok in every binary: 64 unit tests, clr_e2e 4, jit_smoke 9, jvm_e2e 4, wasm_e2e 4 and 9 doc tests, 94 in all, 0 failed. These run one Brainfuck compiler's IIR on the generic JIT, WASM, the JVM and the CLR."
+    },
+    {
+      "cmd": "cd code/packages/rust && cargo test --offline -p lang-aot --test lang_matrix -- --list | tail -2",
+      "expected": "Ends with 590 tests, 0 benchmarks on this branch (the Lang Platform page recorded 589 at its measurement date). This lists the matrix without running it; the full run needs clang, java, dotnet, ilasm and erl on the host."
+    }
+  ],
+  "limitations": [
+    "The LANG01 to LANG05 specs were written against the Python packages (dataclasses, an abstract base class). The Rust crates are the living implementation, and the specs have not been rewritten to match them.",
+    "LANG05 describes a backend-protocol package with a BackendCapabilities type and a BackendRegistry. No package of that name exists in any language directory. In Rust the equivalent contract is the Backend trait in jit-core.",
+    "The only JIT backend that ships with jit-core is the generic one used by the matrix, and it encodes typed CIR to an in-process bytecode that a dispatch loop runs. It exercises the tiering, specialisation and deoptimisation logic; it is not machine code, and there are no performance benchmarks for the VM or the JIT.",
+    "aot-core exists only in Rust and Python. The TypeScript, Ruby and Perl ports stop at the JIT.",
+    "The vision document's performance targets (V8-class speed for BASIC, native-image-class executables) are goals, and nothing on this page measures them.",
+    "Some matrix cells skip on a host without the external toolchains (clang, java, dotnet and ilasm, erl). The command above lists the matrix and does not run it, so the cross-backend agreement is shown by the narrower Brainfuck end-to-end tests, not by a full matrix run.",
+    "Not every language runs on vm-core: the matrix source notes that McCarthy Lisp keeps its own Lisp-value VM, so its cells do not exercise vm-core."
+  ],
+  "timeline": [
+    {
+      "pr": 1028,
+      "date": "2026-04-21",
+      "note": "LANG00 to LANG05: the generic language pipeline specification series."
+    },
+    {
+      "pr": 1041,
+      "date": "2026-04-22",
+      "note": "interpreter-ir, the shared bytecode format (Python)."
+    },
+    {
+      "pr": 1046,
+      "date": "2026-04-22",
+      "note": "vm-core, the generic register VM (Python)."
+    },
+    {
+      "pr": 1671,
+      "date": "2026-04-28",
+      "note": "interpreter-ir and vm-core ported to Rust."
+    },
+    {
+      "pr": 1682,
+      "date": "2026-04-28",
+      "note": "jit-core ported to Rust."
+    },
+    {
+      "pr": 1702,
+      "date": "2026-04-28",
+      "note": "aot-core in Rust: ahead-of-time compilation of an IIR module."
+    },
+    {
+      "pr": 8083,
+      "date": "2026-07-11",
+      "note": "The platform vision and roadmap, the north-star spec."
+    },
+    {
+      "pr": 17818,
+      "date": "2026-10-20",
+      "note": "LANG83 PR1b: the first standard operation family lowered by every backend itself."
+    }
+  ],
+  "paths": [
+    "code/packages/rust/interpreter-ir",
+    "code/packages/rust/vm-core",
+    "code/packages/rust/jit-core",
+    "code/packages/rust/aot-core",
+    "code/packages/rust/brainfuck-iir-compiler",
+    "code/packages/rust/lang-aot",
+    "code/packages/rust/iir-to-wasm",
+    "code/packages/python/vm-core",
+    "code/specs/LANG01-interpreter-ir.md",
+    "code/specs/LANG02-vm-core.md",
+    "code/specs/LANG03-jit-core.md",
+    "code/specs/LANG04-aot-core.md",
+    "code/specs/LANG05-backend-protocol.md",
+    "code/specs/LANG83-iir-standard-operation-registry.md",
+    "code/specs/LANG-PLATFORM-VISION.md"
+  ],
+  "builtFrom": [],
+  "usedBy": [
+    "lang-platform",
+    "nib",
+    "twig"
+  ],
+  "posts": [
+    "2026-12-12-eight-backends-one-answer"
+  ]
+}

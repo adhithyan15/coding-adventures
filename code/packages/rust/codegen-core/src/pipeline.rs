@@ -14,9 +14,9 @@
 //!   Optimizer: CIROptimizer (constant folding + DCE)
 //!   Compile:   any CIR backend (Intel 4004, interp, …)
 //!
-//! CodegenPipeline<IrProgram>
-//!   Optimizer: IrProgramOptimizer (NOP stripping)
-//!   Compile:   any IrProgram backend (WASM, JVM, …)
+//! CodegenPipeline<IR>   (any caller-defined IR type)
+//!   Optimizer: any Optimizer<IR>
+//!   Compile:   any Compile<IR> backend
 //! ```
 //!
 //! ## Optimizer protocol
