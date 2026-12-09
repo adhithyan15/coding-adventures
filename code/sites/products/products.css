@@ -13,7 +13,15 @@
 html { scroll-behavior: smooth; -webkit-text-size-adjust: 100%; }
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
 body { margin: 0; background: var(--bg); color: var(--fg);
-  font: 1rem/1.6 ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+  font: 1rem/1.6 ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  /* PF02: long unbreakable tokens (test names, crate paths, URLs) in captions,
+   * evidence lists and card text otherwise set the min-content width of their
+   * block/grid parents and push the page past a 320px viewport. `anywhere`
+   * (unlike `break-word`) also lowers min-content, so grid/flex items shrink.
+   * Code and tables opt back out below: they scroll inside their own boxes
+   * instead of being re-flowed. */
+  overflow-wrap: anywhere; }
+pre, table, .table-wrap { overflow-wrap: normal; }
 .shell { max-width: 62rem; margin: 0 auto; padding: 0 1rem; }
 a { color: var(--link); text-underline-offset: 0.15em; }
 a:focus-visible, pre:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; border-radius: 2px; }
