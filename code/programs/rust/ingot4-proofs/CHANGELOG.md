@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.5.0
+
+Slice 3 client (#20806, VER18 5.6, 12.4): the whole-CPU step refinement.
+
+- `src/cpu_spec.rs`: the layout of the flat top netlist found **by symbol name** (`TopLayout`), the
+  `abs` wiring table with the kit-to-oracle stack rotation, the `Boundary` (`phase = 0`) and
+  `Inv` (stack pointer not 3) predicates, `Ingot4Machine` (the `ingot4-isa` step as an `hw_proof::Machine`:
+  `ext = [b1, b2, test]`, `done_1 = halted OR one-byte`, observation `rom_addr` PC then PC + 1, `cy`, `halted`),
+  and test-only variants (`LengthRule`, `InitRule`, `with_defect`).
+- `src/cpu.rs`: per width 8 and 12, `gate/ingot4/cpu-w{w}/inv/stack-ptr/{base,step}`, `/reset` (second form) and
+  `/refine` (K = 2), emitted together, under `cpu::limits()`.
+- `src/cli.rs`: `gen-cpu` and `check-cpu` (default `receipts/cpu.txt`); `gen` and `check` are unchanged and
+  `receipts/blocks.txt` is byte for byte the same.
+- `receipts/cpu.txt`: 8 rows, all `checked`. Refine: 5,170 AND nodes (W = 8) and 5,834 (W = 12), UNSAT with
+  DRAT accepted, 4,398 and 3,992 conflicts, 0.72 s and 0.87 s, 13 MB. No case split.
+- Tests: `tests/cpu_layout.rs` (layout, lock-step against `TopCpu` and `step_scalar`, length rule),
+  `tests/cpu.rs` (rows, closure, wrong rotations, wrong length rules, all 29 ISA defects, gate-edit sample),
+  `tests/cpu_hostile.rs` (tampered refine rows, wrong `mach=`/`init=`/`abs=`, missing invariant, CLI),
+  `tests/cpu_sweep.rs` (every gate edit of the cone of `Bad` at W = 8: 2,594 edits, 2,536 caught, 58 equivalent
+  and shown identical on random boundary states; W = 12 every sixth edit).
+- BUILD and BUILD_windows run `check-cpu` and `cpu_layout` in debug; `required_capabilities.json` text names `receipts/cpu.txt`.
+- Dependencies: `ingot4-isa`; dev: `cpu-lockstep`.
+- No `effect_certificate.json` is committed: this crate has none today, and `--verify-cert` wants a generated
+  `src/capabilities.rs` whose header carries a status word the words test forbids in sources.
+
 ## 0.4.0
 
 Review fixes (slice 2):

@@ -7,7 +7,7 @@
       "category": "fs",
       "action": "read",
       "target": "*",
-      "justification": "check reads the one receipt file the caller names (default receipts/blocks.txt): a regular file, never a symlink, at most 1 MiB, a path containing .. is refused."
+      "justification": "check reads the one receipt file the caller names (default receipts/blocks.txt, or receipts/cpu.txt for check-cpu): a regular file, never a symlink, at most 1 MiB, a path containing .. is refused."
     },
     {
       "category": "fs",
@@ -37,7 +37,7 @@
       "category": "env",
       "action": "read",
       "target": "*",
-      "justification": "Reads the command-line arguments (gen or check, and --receipt); no environment variable is read."
+      "justification": "Reads the command-line arguments (gen, check, gen-cpu or check-cpu, and --receipt); no environment variable is read."
     },
     {
       "category": "stdout",
@@ -52,5 +52,5 @@
       "justification": "Reported by the analyzer for std::process::ExitCode (sets the exit status) and std::process::id (the number in the temporary file name); the program spawns no process."
     }
   ],
-  "justification": "A host gen/check program: runs the hardware-proof engine in process on three in-memory netlists and reads or writes one receipt file the caller names. No network, no subprocess."
+  "justification": "A host gen/check program: runs the hardware-proof engine in process on in-memory netlists and reads or writes one receipt file the caller names. No network, no subprocess."
 }

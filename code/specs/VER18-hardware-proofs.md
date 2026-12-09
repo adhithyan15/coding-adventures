@@ -1507,6 +1507,34 @@ In the two-byte case the intermediate state `s_1` has `phase = 1` and `IR = b1`.
 say what it equals beyond "the second clock leaves it". If a later chip adds an observable mid-state
 (a wait state, a debug probe), the claim kind gains an `obs` entry for it; nothing here changes.
 
+### 12.4.2 As built (`ingot4-proofs` 0.5.0, #20806)
+
+The row `gate/ingot4/step-refinement` is, per width W = 8 and W = 12, four rows emitted together
+(section 8.8): `gate/ingot4/cpu-w{8,12}/inv/stack-ptr/base`, `.../inv/stack-ptr/step`, `.../reset`
+(the second form) and `.../refine` (`K = 2`, citing the other three). Receipt `receipts/cpu.txt`,
+commands `gen-cpu` and `check-cpu`. The settled design above was built as written; what differs:
+
+* **Separate receipt and budget.** The receipt header prints the budget, so the CPU rows are generated under
+  their own `Limits` (10,000 conflicts, 2^27 checker work, 8,192 refine ANDs, 80 candidates,
+  200 solves, `max_refine_k` 2, 3 observed ports), a little above the measured need, and
+  `receipts/blocks.txt` stays byte for byte unchanged.
+* **Monolithic.** No case split (11.2) was needed. Measured, release, one core: W = 8 5,170 AND nodes, 4,398
+  conflicts, 0.72 s, 13 MB; W = 12 5,834 AND nodes, 3,992 conflicts, 0.87 s, 13 MB; the whole `gen-cpu` 2.3 s.
+* **The invariant is re-established on the CPU netlist.** The citation rule needs the cited claim and the
+  citing claim to be about one netlist, so `inv/stack-ptr` is a new 1-induction pair on the top, not the
+  block-level claim of 12.3. It is also, with this ISA model (which gives the as-built pointer-3 behaviour), not
+  needed: the refinement is UNSAT with a trivial `Inv` too. It is stated as 12.4 asks.
+* **`Rst`** is the `rst` pin high (this kit's reset is active high, not `rst_n` low). **`dont-care`** is empty: `IR`
+  is a control flop and the second-form reset already zeroes it. `obs` also compares `cy` and `halted`.
+* **Stack rotation.** Oracle slot `k` is netlist slot `(k + 1) mod 3`; a wrong rotation is SAT at `(c) abs`.
+* **Layout by name.** Each abstract field is found in the flat netlist's symbol table; a renamed flop is a refusal.
+* **Controls and mutation.** Every single-gate edit of the cone of `Bad` at W = 8 (2,594 edits) is caught
+  (2,536) or shown equivalent by the same engine (58, UNSAT with a certificate, none differing on random
+  boundary states); W = 12 is swept at every sixth edit in the tests (2,750 edits total, 2,692 caught and 58 equivalent in a
+  one-off full run). All 29 `ingot4_isa::Defect` rules are SAT at W = 12; at W = 8 two change only bits
+  above bit 7 and are shown harmless. Reset-value flop edits are the second-form reset claim's controls,
+  not the refinement's (`rst` is low there).
+
 ### 12.5 Dependencies of the items
 
 ```text
