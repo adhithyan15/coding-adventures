@@ -1,6 +1,6 @@
 ---
 title: Eight backends, one answer
-date: 2026-12-12
+date: 2026-12-03
 excerpt: One shared IR, fifteen language frontends and eight ways to execute it. The execution matrix asserts that every declared cell gives the known answer, and the bugs it caught are more instructive than its size.
 ---
 

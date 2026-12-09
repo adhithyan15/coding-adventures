@@ -53,6 +53,26 @@ function isASTNode(child: ASTNode | Token): child is ASTNode {
 }
 
 /** Get the token type as a string. */
+/** First token (in source order) under a node, or the token itself. */
+function firstToken(node: ASTNode | Token): Token | undefined {
+  if (!isASTNode(node)) return node as Token;
+  for (const child of node.children) {
+    const found = firstToken(child);
+    if (found !== undefined) return found;
+  }
+  return undefined;
+}
+
+/** Last token (in source order) under a node, or the token itself. */
+function lastToken(node: ASTNode | Token): Token | undefined {
+  if (!isASTNode(node)) return node as Token;
+  for (let i = node.children.length - 1; i >= 0; i--) {
+    const found = lastToken(node.children[i]);
+    if (found !== undefined) return found;
+  }
+  return undefined;
+}
+
 function tokenType(token: Token): string {
   return token.type as string;
 }
@@ -420,11 +440,45 @@ export class CSSEmitter {
    * Concatenate without spaces: h1.classname#id
    */
   private _emitCompoundSelector(node: ASTNode, depth: number): string {
-    const parts: string[] = [];
-    for (const child of node.children) {
-      parts.push(this._emitNode(child, depth));
+    return this._joinPreservingSourceGaps(node.children, depth);
+  }
+
+  /**
+   * Emit `children` and concatenate them, inserting ONE space wherever the
+   * source had whitespace or a comment between two neighbours.
+   *
+   * The grammar cannot see whitespace (it is a skip token), so
+   * `.a .b` and `.a.b` parse to the same compound_selector.  CSS gives the
+   * two different meanings (descendant vs. same element), so the lexer
+   * records token offsets and we recover the distinction here: if the next
+   * child's first token starts after the previous child's last token ended,
+   * something was skipped between them and a descendant combinator was
+   * written.  Tokens without offsets (synthetic tokens) count as adjacent.
+   */
+  private _joinPreservingSourceGaps(
+    children: ReadonlyArray<ASTNode | Token>,
+    depth: number,
+  ): string {
+    let out = "";
+    let prevLast: Token | undefined;
+    for (const child of children) {
+      const text = this._emitNode(child, depth);
+      if (text === "") continue;
+      const first = firstToken(child);
+      if (
+        out !== "" &&
+        prevLast !== undefined &&
+        first !== undefined &&
+        prevLast.endOffset !== undefined &&
+        first.startOffset !== undefined &&
+        first.startOffset > prevLast.endOffset
+      ) {
+        out += " ";
+      }
+      out += text;
+      prevLast = lastToken(child) ?? prevLast;
     }
-    return parts.join("");
+    return out;
   }
 
   /** simple_selector = IDENT | STAR | AMPERSAND ; */
@@ -529,11 +583,8 @@ export class CSSEmitter {
   }
 
   private _emitPseudoClassArgs(node: ASTNode, depth: number): string {
-    const parts: string[] = [];
-    for (const child of node.children) {
-      parts.push(this._emitNode(child, depth));
-    }
-    return parts.join("");
+    // `:not(.a .b)` must keep its descendant space; `:nth-child(2n+1)` stays tight.
+    return this._joinPreservingSourceGaps(node.children, depth);
   }
 
   /** pseudo_element = COLON_COLON IDENT ; */

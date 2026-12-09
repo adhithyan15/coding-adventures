@@ -7,7 +7,8 @@ from __future__ import annotations
 
 import struct
 
-import pytest
+from _harness import assert_raises, register_module_tests
+from coding_adventures_test_bootstrap import Suite, run_main
 
 from code_packager import CodeArtifact, Elf64Packager, Target, UnsupportedTargetError
 
@@ -118,8 +119,7 @@ class TestElf64Packager:
         assert self.p.file_extension(Target.linux_x64()) == ".elf"
 
     def test_wrong_target_raises(self, windows_artifact):
-        with pytest.raises(UnsupportedTargetError):
-            self.p.pack(windows_artifact)
+        assert_raises(UnsupportedTargetError, lambda: self.p.pack(windows_artifact))
 
     def test_total_size(self, linux_artifact):
         result = self.p.pack(linux_artifact)
@@ -136,3 +136,14 @@ class TestElf64Packager:
         result = self.p.pack(linux_artifact)
         _, ph = _parse_elf(result)
         assert ph[7] == 0x200000  # p_align
+
+
+def register_tests(suite: Suite) -> None:
+    """Register all elf64 tests into ``suite``."""
+    register_module_tests(suite, "elf64", globals())
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))

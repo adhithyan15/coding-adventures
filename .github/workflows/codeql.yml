@@ -8,7 +8,8 @@
 # command) and failed because the repo has both an Xcode project
 # and multiple SPM packages.
 #
-# Key decision: use build-mode: none for interpreted languages,
+# Key decision: use build-mode: none for interpreted languages and Rust
+# (CodeQL extracts Rust from source, so no cargo build is needed),
 # a build-plan-driven manual build for Go, and autobuild for Swift. Swift
 # previously supported source-only extraction, but recent CodeQL
 # releases require a real build again, so we keep Swift on macOS
@@ -21,8 +22,7 @@
 #   ruby                  — Ruby packages and the Ruby build tool
 #   go                    — Go build tool and programs
 #   swift                 — Swift packages and the Hello-World app
-#
-# Rust is NOT listed because CodeQL does not support it yet.
+#   rust                  — Rust packages and programs (build-mode: none)
 #
 # CodeQL does NOT run on pull requests or on pushes to main. It used to run
 # on every push to every PR (~300 runs a week) and spent most of its time on
@@ -75,6 +75,7 @@ jobs:
       needs_ruby: ${{ steps.toolchains.outputs.needs_ruby }}
       needs_go: ${{ steps.toolchains.outputs.needs_go }}
       needs_swift: ${{ steps.toolchains.outputs.needs_swift }}
+      needs_rust: ${{ steps.toolchains.outputs.needs_rust }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -167,14 +168,16 @@ jobs:
               'needs_python=true' \
               'needs_ruby=true' \
               'needs_go=true' \
-              'needs_swift=true' >> "$GITHUB_OUTPUT"
+              'needs_swift=true' \
+              'needs_rust=true' >> "$GITHUB_OUTPUT"
           else
             printf '%s\n' \
               'needs_typescript=${{ steps.detect.outputs.needs_typescript }}' \
               'needs_python=${{ steps.detect.outputs.needs_python }}' \
               'needs_ruby=${{ steps.detect.outputs.needs_ruby }}' \
               'needs_go=${{ steps.detect.outputs.needs_go }}' \
-              'needs_swift=${{ steps.detect.outputs.needs_swift }}' >> "$GITHUB_OUTPUT"
+              'needs_swift=${{ steps.detect.outputs.needs_swift }}' \
+              'needs_rust=${{ steps.detect.outputs.needs_rust }}' >> "$GITHUB_OUTPUT"
           fi
 
   analyze-javascript-typescript:
@@ -299,3 +302,23 @@ jobs:
         uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           category: /language:swift
+
+  analyze-rust:
+    name: Analyze (rust)
+    needs: detect
+    if: needs.detect.outputs.needs_rust == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          languages: rust
+          build-mode: none
+
+      - name: Perform CodeQL Analysis
+        uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          category: /language:rust
