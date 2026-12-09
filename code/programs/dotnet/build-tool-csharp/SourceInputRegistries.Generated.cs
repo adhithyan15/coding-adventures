@@ -1118,7 +1118,6 @@ internal static class SourceInputRegistryProjection
           "code/packages/python/ca-capability-analyzer",
           "code/packages/python/clock",
           "code/packages/python/device-simulator",
-          "code/packages/python/dsp-wavelets",
           "code/packages/python/gpu-core",
           "code/packages/python/grammar-tools",
           "code/packages/python/indian-music-theory",

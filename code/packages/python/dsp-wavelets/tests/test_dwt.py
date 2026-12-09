@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 
-import pytest
+from _harness import raises
 
 from dsp_wavelets.boundary import Periodic, Reflect, Zero
 from dsp_wavelets.dwt import (
@@ -93,7 +93,7 @@ def test_dwt_1d_sym4() -> None:
 def test_dwt_biorthogonal() -> None:
     w = Wavelet.bior(2, 2)
     sig = [1.0, 4.0, 2.0, 8.0, 5.0, 7.0, 3.0, 6.0]
-    with pytest.raises(InvalidParamError, match="orthogonal"):
+    with raises(InvalidParamError, match="orthogonal"):
         dwt(sig, wavelet=w, boundary=Zero)
-    with pytest.raises(InvalidParamError, match="orthogonal"):
+    with raises(InvalidParamError, match="orthogonal"):
         idwt([1.0, 2.0], [3.0, 4.0], wavelet=w, boundary=Zero)
