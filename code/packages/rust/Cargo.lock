@@ -2819,10 +2819,8 @@ dependencies = [
 
 [[package]]
 name = "codegen-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
- "compiler-ir",
- "ir-optimizer",
  "jit-core",
 ]
 
@@ -10076,6 +10074,16 @@ dependencies = [
  "coding-adventures-json-serializer",
  "coding-adventures-json-value",
  "storage-core",
+]
+
+[[package]]
+name = "mermaid-diagram-ir-json"
+version = "0.1.0"
+dependencies = [
+ "coding_adventures_sha256",
+ "diagram-ir",
+ "mermaid-parser",
+ "serde_json",
 ]
 
 [[package]]

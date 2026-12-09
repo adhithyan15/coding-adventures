@@ -31,7 +31,7 @@ import parseMarkdown from "@coding-adventures/forme-parse-markdown";
 import type { ContentNode, ContentSource } from "@coding-adventures/forme-types";
 import type { DiagramFigure, DiagramProvider } from "@coding-adventures/mermaid-diagram-image";
 import { posix } from "node:path";
-import { REPO_URL, attr, html } from "./site-shell.ts";
+import { REPO_URL, attr, html, preOpen } from "./site-shell.ts";
 import { SECTION_SELECTOR, type DocPart } from "./docs-model.ts";
 
 // ─── parsing through the Forme stage ────────────────────────────────────
@@ -319,7 +319,7 @@ function codeFigure(language: string | null, value: string): string {
   const lang = language !== null && /^[A-Za-z0-9_+#.-]+$/.test(language) ? language : null;
   const label = lang ?? "text";
   const cls = lang === null ? "" : ` class="language-${attr(lang)}"`;
-  return `<figure class="code"><figcaption>${html(label)}</figcaption><pre tabindex="0"><code${cls}>${html(value)}</code></pre></figure>\n`;
+  return `<figure class="code"><figcaption>${html(label)}</figcaption>${preOpen(`${label} code sample`)}<code${cls}>${html(value)}</code></pre></figure>\n`;
 }
 
 // ─── Mermaid figures (MD05) ─────────────────────────────────────────────

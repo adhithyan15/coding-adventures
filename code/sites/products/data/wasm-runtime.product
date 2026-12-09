@@ -1,0 +1,129 @@
+{
+  "slug": "wasm-runtime",
+  "name": "WebAssembly Runtime",
+  "line": "Languages & Compilers",
+  "status": "Prototype",
+  "evidence": [
+    {
+      "badge": "Conformance",
+      "path": "code/packages/rust/wasm-conformance/tests/fixtures/testsuite-status.json",
+      "note": "the committed baseline over 257 vendored files of the official WebAssembly spec testsuite: 52,600 of 52,600 graded assert_return directives pass, with 164 marked not yet supported, and 0 files fail to parse; a drift test fails on any change in either direction"
+    },
+    {
+      "badge": "Tested",
+      "path": "code/packages/rust/wasm-execution",
+      "note": "684 tests pass (1 ignored) in the interpreter, 120 (3 ignored) in wasm-runtime, 513 in wasm-validator and 4 in the minimal wasm-simulator"
+    },
+    {
+      "badge": "Cross-language",
+      "path": "code/packages/python/wasm-runtime",
+      "note": "wasm-execution and wasm-runtime exist in 12 languages (C#, Dart, F#, Go, Haskell, Java, Kotlin, Perl, Python, Rust, Swift, TypeScript); only the Rust one has the spec-testsuite harness"
+    },
+    {
+      "badge": "Cross-backend",
+      "path": "code/packages/rust/lang-aot/tests/lang_matrix.rs",
+      "note": "the Wasm column of the execution matrix runs WASM emitted by the compilers inside the in-process wasm-runtime and compares it with the other backends"
+    }
+  ],
+  "pitch": "A WebAssembly engine written from the byte format up: parse, validate, instantiate, execute, with a WASI layer and a check against the official spec tests.",
+  "why": "The repository compiles several languages to WebAssembly, and it needs somewhere to run the result that is not a browser or a downloaded engine. So it wrote one, in the order the standard is written: LEB128 and the binary format, a module parser, a validator, an execution engine over a stack machine, and a runtime that wires imports, memory, tables and WASI around it. The honest question for any engine written from a specification is how anyone knows it is right. For a long time the answer was the crate's own doc comments. The WASM conformance harness replaced that with an outside measurement, and the first results were instructive: 498 unit tests across the wasm crates had never caught three real bugs in the interpreter, and the spec testsuite found them. The runtime is also the place where the platform's decision about lowering becomes visible from the other side. The compiler-side WASM lowerer decides how each shared IR operation becomes WASM instructions; this engine then runs that output, so a lowering mistake is caught as a wrong answer in the cross-backend matrix instead of being hidden by a browser.",
+  "how": [
+    "The stack is layered: wasm-leb128 and wasm-types, then wasm-module-parser (and wasm-module-encoder to write modules back out), wasm-validator for type checking, wasm-execution for the interpreter, and wasm-runtime for instantiate and call, with WASI preview 1 imports. wasm-wast-parser reads the text format that the spec tests use.",
+    "wasm-simulator is the small, teaching-sized ancestor from spec 07c: a stack machine with six opcodes (end, local.get, local.set, i32.const, i32.add, i32.sub), included to contrast a stack ISA with the register machines elsewhere in the repository. It is not the engine.",
+    "wasm-conformance runs the vendored official .wast scripts through the parser, runtime and interpreter and grades each directive as pass, fail, trap or not yet supported. A directive that needs a capability the stack lacks is marked not yet supported, never failed, so the report neither overclaims nor blames the wrong layer.",
+    "The first run in PR #11146 measured 94.1 percent on the files that parsed. PR #11366 then fixed three interpreter bugs the corpus exposed: a function body is an implicit outer block, call_indirect compared against the wrong index space, and a trap erased the instance. The suite has since grown from 48 files to 257, with proposals such as GC (ref.test, ref.cast, br_on_cast) added in slices.",
+    "The execution matrix uses the engine in-process to run WASM from the IIR-to-WASM and other compilers, which is why the interpreter had to be correct before the compilers could be trusted."
+  ],
+  "demo": {
+    "kind": "none",
+    "href": "",
+    "label": ""
+  },
+  "commands": [
+    {
+      "cmd": "cd code/packages/rust && cargo test --offline -p wasm-conformance",
+      "expected": "ok: 2 tests passed in about 85 s, 0 failed. corpus_matches_the_committed_baseline reruns the whole vendored corpus and fails on any drift from the committed baseline."
+    },
+    {
+      "cmd": "cd code/packages/rust && cargo run -q --offline --bin wasm_conformance_report -p wasm-conformance | tail -12",
+      "expected": "Ends with an aggregate for 257 files parsed, 0 failed to parse: assert_return 52600/52600 (100.0%), 164 not yet supported; assert_trap 4930/4930, 38 not yet supported; assert_exhaustion 5/5, 10 not yet supported; assert_invalid 2642/2642, 120 not yet supported; assert_malformed 1828/1828, 112 not yet supported; assert_unlinkable 254/254; assert_exception 18/18."
+    },
+    {
+      "cmd": "cd code/packages/rust && cargo test --offline -p wasm-runtime -p wasm-execution -p wasm-validator -p wasm-simulator",
+      "expected": "Every test binary reports ok: wasm-runtime 120 passed (3 ignored), wasm-execution 684 passed (1 ignored), wasm-validator 513 passed, wasm-simulator 4 passed; 0 failed."
+    }
+  ],
+  "limitations": [
+    "The pass rate is graded passes, not full coverage. Each directive kind still has not-yet-supported buckets (164 assert_return, 120 assert_invalid and 112 assert_malformed among them), so zero graded failures does not mean the whole specification is implemented. The corpus is the official testsuite at a pinned commit, not the latest proposals.",
+    "It is a spec-conformant interpreter, not a fast engine: no JIT, and no wasmtime comparison or benchmark beyond a guest microbenchmark library that was not run here. The harness README calls this Phase A of a wasmtime-parity arc.",
+    "The wasm-conformance README is stale. It still says 48 vendored files, says wasm-validator is only structural (the validator README says it has done instruction-level type checks since 0.2.0), and describes files that fail to parse (the report shows none).",
+    "Spec 07c carries the heading '04c WASM Simulator' inside a file numbered 07c, and describes only the six-opcode simulator, so no spec numbered 07c covers the real engine; that is W01 and the later W-series.",
+    "Most languages' ports of wasm-execution and wasm-runtime have not been checked against the spec testsuite; this page measured the Rust one.",
+    "Some tests in wasm-runtime and wasm-execution are ignored (3 and 1); their reasons were not investigated for this page.",
+    "WASI support follows W02 (preview 1); later WASI versions are not covered, and this page did not exercise the WASI imports directly."
+  ],
+  "timeline": [
+    {
+      "pr": 75,
+      "date": "2026-03-21",
+      "note": "W01: the comprehensive WASM runtime specification."
+    },
+    {
+      "pr": 540,
+      "date": "2026-04-05",
+      "note": "The WASM execution engine and runtime for all eight languages then in the repository."
+    },
+    {
+      "pr": 11132,
+      "date": "2026-08-12",
+      "note": "Vendor the WASM 1.0 MVP-core testsuite slice (48 files)."
+    },
+    {
+      "pr": 11146,
+      "date": "2026-08-13",
+      "note": "wasm-conformance: a real baseline, 94.1 percent of assert_return on the files that parsed."
+    },
+    {
+      "pr": 11346,
+      "date": "2026-08-13",
+      "note": "A call-depth guard against host-stack overflow."
+    },
+    {
+      "pr": 11366,
+      "date": "2026-08-13",
+      "note": "Three assert_return correctness bugs found through the spec testsuite."
+    },
+    {
+      "pr": 14159,
+      "date": "2026-09-02",
+      "note": "W39 slice 1: ref.eq, the first of the GC proposal slices."
+    },
+    {
+      "pr": 14648,
+      "date": "2026-09-08",
+      "note": "W39 slice 4: br_on_cast and br_on_cast_fail."
+    }
+  ],
+  "paths": [
+    "code/packages/rust/wasm-runtime",
+    "code/packages/rust/wasm-execution",
+    "code/packages/rust/wasm-validator",
+    "code/packages/rust/wasm-module-parser",
+    "code/packages/rust/wasm-wast-parser",
+    "code/packages/rust/wasm-conformance",
+    "code/packages/rust/wasm-simulator",
+    "code/packages/rust/iir-to-wasm",
+    "code/packages/rust/lang-aot",
+    "code/specs/07c-wasm-simulator.md",
+    "code/specs/W01-wasm-runtime.md",
+    "code/specs/W05-wasm-conformance-harness.md",
+    "code/sites/blog/data/2026-12-17-a-spec-test-suite-beats-500-unit-tests.md"
+  ],
+  "builtFrom": [],
+  "usedBy": [
+    "lang-vm"
+  ],
+  "posts": [
+    "2026-12-17-a-spec-test-suite-beats-500-unit-tests"
+  ]
+}

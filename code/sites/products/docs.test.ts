@@ -160,7 +160,7 @@ describe("markdown pipeline", () => {
     const out = renderBlocks(prepared.blocks, context);
     expect(out).toContain('<h2 id="1-overview">1. Overview <a class="anchor" href="#1-overview"');
     expect(out).toContain('<h3 id="11-sub">');
-    expect(out).toContain('<figcaption>go</figcaption><pre tabindex="0"><code class="language-go">fmt.Println("&lt;hi&gt;")');
+    expect(out).toContain('<figcaption>go</figcaption><pre tabindex="0" role="region" aria-label="go code sample, scrolls horizontally"><code class="language-go">fmt.Println("&lt;hi&gt;")');
     expect(out).toContain("<figcaption>text</figcaption>");
     expect(out).toContain('<div class="table-scroll" role="region" aria-label="Table 1" tabindex="0"><table>');
     expect(out).not.toMatch(/<script|<img|javascript:/);
