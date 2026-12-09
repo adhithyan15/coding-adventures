@@ -42,13 +42,35 @@
 //! A row that cites other rows (a step claim under an invariant, a refinement) is ranked no
 //! higher than its weakest cited row, as VER18 section 8.8 requires.
 //!
-//! What this module does **not** do: it does not re-run any proof. That is `ingot4-proofs
-//! check`, which regenerates the receipts byte for byte. This module reads what the emitter
-//! wrote and holds it to the ladder.
+//! ## What this module does not do, and what its answer therefore depends on
+//!
+//! It does not re-run any proof. It reads what the emitter wrote, holds it to the ladder, and
+//! holds it to the receipt files ([`crate::hardware_receipts`]). A receipt file is only text:
+//! what makes it true is the chip client regenerating it byte for byte, re-solving every SAT
+//! instance and re-checking every DRAT proof (`ingot4-proofs check` for `receipts/blocks.txt`,
+//! `check-cpu` for `receipts/cpu.txt`).
+//!
+//! ```text
+//!   check, check-cpu          re-prove; receipts/{blocks,cpu}.txt equal byte for byte
+//!        |
+//!        v   the same two files, named by the caller, never by the manifest
+//!   --check-hw-claims ... --receipts receipts/blocks.txt,receipts/cpu.txt
+//!                             manifest == those receipts, row for row; ladder; assumptions
+//! ```
+//!
+//! So the guarantee of [`check_hw_claims_at`] is conditional: **the receipt files it is given
+//! are exactly the files `check` and `check-cpu` regenerated, in the same run, on the same
+//! checkout.** That is why the receipt set is *pinned by the caller*. A manifest that could name
+//! its own receipt files could point at a sibling file no proof run ever regenerates, or list
+//! fewer files and drop rows; both are refused, because the manifest's list must equal the
+//! pinned one and every row of every pinned receipt must appear. A release gate must run, in
+//! order: `check`, `check-cpu`, `check-evidence`, then this reader with `--repo-root`,
+//! `--package-dir` and `--receipts` set to the two files above (the chip client's `BUILD` does).
+//! Running this reader alone proves nothing about the hardware.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use crate::catalogue::{is_hex64, is_id, Catalogue, CatalogueSet, STACK_LAYERS};
 use crate::json::JsonValue;
@@ -843,28 +865,15 @@ pub fn check_hw_claims(
 // Files
 // ---------------------------------------------------------------------------
 
-/// The repository root above `start`: the nearest ancestor holding the signed catalogue.
-pub fn find_root(start: &Path) -> Result<PathBuf, HwError> {
-    let start = start
-        .canonicalize()
-        .map_err(|e| HwError(format!("{}: {e}", start.display())))?;
-    for dir in start.ancestors() {
-        if dir.join(crate::catalogue::CATALOGUE_PATH).is_file() {
-            return Ok(dir.to_path_buf());
-        }
-    }
-    bad(format!(
-        "{} not found above {}",
-        crate::catalogue::CATALOGUE_PATH,
-        start.display()
-    ))
-}
-
 /// `O_NONBLOCK` where the platform's value is known. Opening a FIFO for reading without it blocks
 /// until a writer appears, so the path check above must not be the only defence against a
 /// swapped-in FIFO: with the flag, `open` returns at once and the handle's own metadata refuses it.
+///
+/// The constant exists exactly where [`open_nonblocking`] uses it: Linux and Android on the
+/// architectures that share the generic value, and the BSD family (macOS included) on every
+/// architecture. The two `cfg` predicates below are the two halves of the one in
+/// `open_nonblocking`, so no target defines a constant it does not use.
 #[cfg(all(
-    unix,
     any(target_os = "linux", target_os = "android"),
     not(any(
         target_arch = "mips",
@@ -876,16 +885,13 @@ pub fn find_root(start: &Path) -> Result<PathBuf, HwError> {
     ))
 ))]
 const O_NONBLOCK: i32 = 0o4000;
-#[cfg(all(
-    unix,
-    any(
-        target_os = "macos",
-        target_os = "ios",
-        target_os = "freebsd",
-        target_os = "netbsd",
-        target_os = "openbsd",
-        target_os = "dragonfly"
-    )
+#[cfg(any(
+    target_os = "macos",
+    target_os = "ios",
+    target_os = "freebsd",
+    target_os = "netbsd",
+    target_os = "openbsd",
+    target_os = "dragonfly"
 ))]
 const O_NONBLOCK: i32 = 0x4;
 
@@ -893,26 +899,24 @@ const O_NONBLOCK: i32 = 0x4;
 fn open_nonblocking(path: &Path) -> std::io::Result<std::fs::File> {
     let mut options = std::fs::OpenOptions::new();
     options.read(true);
-    #[cfg(all(
-        unix,
-        any(
-            target_os = "linux",
-            target_os = "android",
-            target_os = "macos",
-            target_os = "ios",
-            target_os = "freebsd",
-            target_os = "netbsd",
-            target_os = "openbsd",
-            target_os = "dragonfly"
+    #[cfg(any(
+        all(
+            any(target_os = "linux", target_os = "android"),
+            not(any(
+                target_arch = "mips",
+                target_arch = "mips64",
+                target_arch = "sparc",
+                target_arch = "sparc64",
+                target_arch = "powerpc",
+                target_arch = "powerpc64"
+            ))
         ),
-        not(any(
-            target_arch = "mips",
-            target_arch = "mips64",
-            target_arch = "sparc",
-            target_arch = "sparc64",
-            target_arch = "powerpc",
-            target_arch = "powerpc64"
-        ))
+        target_os = "macos",
+        target_os = "ios",
+        target_os = "freebsd",
+        target_os = "netbsd",
+        target_os = "openbsd",
+        target_os = "dragonfly"
     ))]
     {
         use std::os::unix::fs::OpenOptionsExt as _;
@@ -956,29 +960,35 @@ fn read_text(path: &Path) -> Result<String, HwError> {
     String::from_utf8(bytes).map_err(|_| HwError(format!("{} is not UTF-8", path.display())))
 }
 
-/// Check the manifest file `manifest` from the current directory: the trust root is the
-/// nearest ancestor of the working directory holding the signed catalogue, and the package
-/// directory (where the manifest's receipt names resolve) is the manifest's grandparent
-/// (`<package>/evidence/hw-claims.json`).
-pub fn check_hw_claims_file(manifest: &Path) -> Result<HwReport, HwError> {
-    let cwd = std::env::current_dir().map_err(|e| HwError(format!("working directory: {e}")))?;
-    let root = find_root(&cwd)?;
-    let package = manifest
-        .canonicalize()
-        .ok()
-        .and_then(|m| m.parent().and_then(Path::parent).map(Path::to_path_buf))
-        .ok_or_else(|| {
-            HwError(format!(
-                "{}: no package directory above it",
-                manifest.display()
-            ))
-        })?;
-    check_hw_claims_at(&root, &package, manifest)
+/// Read the trust files of the repository at `root`: the signed catalogue with its evidence-kinds
+/// and non-claims files, and the unsigned proposal.
+///
+/// Each file is read **once**, through [`read_regular`] (path checked with `symlink_metadata`,
+/// opened without blocking, the handle checked again, the read capped), and parsed from those
+/// bytes. Nothing is opened before it is checked: a symlink is refused unfollowed and a FIFO is
+/// refused without waiting for a writer. (The package-mode loader `CatalogueSet::load_from_root`
+/// follows links; it serves other callers and is not used here.)
+fn load_trust_files(root: &Path) -> Result<(CatalogueSet, Proposal), HwError> {
+    use crate::catalogue as c;
+    let read = |rel: &str, cap: u64| read_regular(&root.join(rel), cap);
+    let set = CatalogueSet::from_bytes(
+        &read(c::CATALOGUE_PATH, c::MAX_CATALOGUE_BYTES)?,
+        &read(c::EVIDENCE_KINDS_PATH, c::MAX_EVIDENCE_KINDS_BYTES)?,
+        &read(c::NON_CLAIMS_PATH, c::MAX_NON_CLAIMS_BYTES)?,
+    )
+    .map_err(|e| HwError(e.0))?;
+    let proposal = parse_proposal(&read_text(&root.join(PROPOSAL_PATH))?, &set.catalogue)?;
+    Ok((set, proposal))
 }
 
 /// Refuse a trust file shadowed below the root: the signed catalogue, the unsigned proposal and
-/// the assumptions directory must be the repository's own (at `root`), never one found between
-/// the manifest and the root, where a package could plant a copy it controls.
+/// the assumptions directory must be the repository's own (at `root`), never one found in the
+/// package or between the manifest and the root, where a package could plant a copy it controls.
+///
+/// The walk starts at the manifest's directory and takes every ancestor up to, and not
+/// including, `root`. The caller has already established that the package is a **strict**
+/// descendant of the root and that the manifest lies inside the package, so the package directory
+/// itself is always one of the directories looked at.
 fn refuse_shadow(root: &Path, manifest: &Path) -> Result<(), HwError> {
     let Some(dir) = manifest.parent() else {
         return Ok(());
@@ -1000,66 +1010,75 @@ fn refuse_shadow(root: &Path, manifest: &Path) -> Result<(), HwError> {
     Ok(())
 }
 
-/// Check the manifest file `manifest` against the repository at `root`.
+/// Check the manifest file `manifest` against the repository at `root` and the pinned receipts.
 ///
-/// * `root` is the trust root, given by the caller (`--repo-root`), never discovered from the
-///   manifest. The manifest and the package must lie inside it, and no catalogue, proposal or
-///   assumptions directory may sit between them and the root ([`refuse_shadow`]).
-/// * The signed catalogue and the unsigned proposal are read from `root` only.
-/// * `package` is the directory the manifest's receipt names are relative to. The receipts are
-///   read from there (plain files, size-capped, no symlink), their SHA-256 is checked, and every
-///   manifest row is re-derived from its receipt line ([`crate::hardware_receipts`]).
+/// Nothing here is discovered, and nothing is chosen by the manifest:
+///
+/// * `root` is the trust root, given by the caller (`--repo-root`). The package must be a
+///   **strict** descendant of it (a root equal to the package would let the package supply its
+///   own catalogue), the manifest must lie inside the package, and no catalogue, proposal or
+///   assumptions directory may sit in the package or between it and the root
+///   ([`refuse_shadow`]).
+/// * The signed catalogue and the unsigned proposal are read from `root` only
+///   ([`load_trust_files`]).
+/// * `package` is the directory the receipt names are relative to.
+/// * `receipts` is the **pinned receipt set** (`--receipts`), in manifest order: the files the
+///   caller has itself re-verified. Only these files are read (plain files, size-capped, no
+///   symlink). The manifest's own `receipts` list must name exactly these, in this order; their
+///   SHA-256 is checked; and the manifest's rows must be every row of every pinned receipt,
+///   re-derived from the receipt line ([`crate::hardware_receipts`]).
+///
+/// ## What the result rests on
+///
+/// This function re-runs no proof. It shows that the manifest says exactly what the pinned
+/// receipt files say. That those files are **true** is established only by the chip client
+/// regenerating them byte for byte (`ingot4-proofs check` for `receipts/blocks.txt`, `check-cpu`
+/// for `receipts/cpu.txt`), which re-solves every SAT instance and re-checks every DRAT proof.
+/// So a caller (the BUILD file, the release gate) MUST, in the same run and on the same checkout,
+/// run those two verbs first and pass exactly the files they verify as `receipts`. A receipt
+/// file that no proof run regenerates is only text; that is why the set is pinned by the caller
+/// and a manifest that points anywhere else, or at fewer files, is refused.
 pub fn check_hw_claims_at(
     root: &Path,
     package: &Path,
     manifest: &Path,
+    receipts: &[&str],
 ) -> Result<HwReport, HwError> {
+    if receipts.is_empty() {
+        return bad("no receipt files are pinned; the caller must name the receipts it verified");
+    }
+    for (k, name) in receipts.iter().enumerate() {
+        if !crate::hardware_receipts::receipt_name_ok(name) || receipts[..k].contains(name) {
+            return bad(format!(
+                "pinned receipt file {name:?} is not a plain, unique relative name"
+            ));
+        }
+    }
     let canon = |p: &Path| {
         p.canonicalize()
             .map_err(|e| HwError(format!("{}: {e}", p.display())))
     };
     let (root, package, manifest_path) = (canon(root)?, canon(package)?, canon(manifest)?);
+    if root == package {
+        return bad(
+            "the repository root and the package directory are the same directory; the trust files must come from above the package",
+        );
+    }
     if !package.starts_with(&root) || !manifest_path.starts_with(&package) {
         return bad(
             "the manifest must lie inside its package, and the package inside the repository root",
         );
     }
     refuse_shadow(&root, &manifest_path)?;
-    refuse_shadow(&root, &package.join("x"))?;
-    let set = CatalogueSet::load_from_root(&root).map_err(|e| HwError(e.0))?;
-    for rel in [
-        crate::catalogue::CATALOGUE_PATH,
-        crate::catalogue::EVIDENCE_KINDS_PATH,
-        crate::catalogue::NON_CLAIMS_PATH,
-        PROPOSAL_PATH,
-    ] {
-        let meta = std::fs::symlink_metadata(root.join(rel))
-            .map_err(|e| HwError(format!("{rel}: {e}")))?;
-        if !meta.file_type().is_file() {
-            return bad(format!(
-                "{rel} is not a regular file (a symlink is refused)"
-            ));
-        }
-    }
-    let proposal = parse_proposal(&read_text(&root.join(PROPOSAL_PATH))?, &set.catalogue)?;
+    let (set, proposal) = load_trust_files(&root)?;
     // Read the path as given, not its canonical form: a symlinked manifest must be refused,
     // not followed.
     let text = read_text(manifest)?;
     let report = check_hw_claims(&text, &set.catalogue, &proposal)?;
-    // The receipts the manifest lists: read here, parsed by an independent reader.
-    let doc = JsonValue::parse(&text).map_err(|e| HwError(format!("manifest: {e}")))?;
-    let mut receipts = Vec::new();
-    for entry in doc
-        .get("receipts")
-        .and_then(JsonValue::as_array)
-        .unwrap_or(&[])
-    {
-        let file = entry.get("file").and_then(JsonValue::as_str).unwrap_or("");
-        if !crate::hardware_receipts::receipt_name_ok(file) {
-            return bad(format!(
-                "receipt file {file:?} is not a plain relative name"
-            ));
-        }
+    // The pinned receipts, and only those: read here, parsed by an independent reader. The
+    // manifest's own list is compared with this one in `cross_check`; it never chooses a file.
+    let mut pinned = Vec::with_capacity(receipts.len());
+    for file in receipts {
         let path = package.join(file);
         // A receipt reached through a symlinked directory could live outside the package.
         let inside = path.canonicalize().is_ok_and(|c| c.starts_with(&package));
@@ -1070,8 +1089,8 @@ pub fn check_hw_claims_at(
         }
         let bytes = read_regular(&path, MAX_RECEIPT_BYTES)?;
         let body = String::from_utf8(bytes).map_err(|_| HwError(format!("{file} is not UTF-8")))?;
-        receipts.push((file.to_string(), body));
+        pinned.push((file.to_string(), body));
     }
-    crate::hardware_receipts::cross_check(&text, &receipts)?;
+    crate::hardware_receipts::cross_check(&text, &pinned)?;
     Ok(report)
 }

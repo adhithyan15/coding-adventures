@@ -3,12 +3,15 @@
 //! A claim manifest is only a *translation* of the receipts a chip client wrote, and a
 //! translation can be edited consistently: change a row's domain, its method, its case count
 //! and its rung together and every per-row check passes. This module is what closes that gap.
-//! It reads the receipt files the manifest names, checks their SHA-256, parses every receipt
-//! line, and requires each manifest row to be **exactly** what its own receipt line says.
+//! It takes the receipt files the **caller pinned** (the ones `check` and `check-cpu` just
+//! regenerated; the manifest never chooses a file), requires the manifest to list exactly those,
+//! checks their SHA-256, parses every receipt line, and requires the manifest's rows to be every
+//! row of those receipts, each **exactly** what its own receipt line says.
 //!
 //! The parser here is written independently of the chip client's (`ingot4-proofs/src/evidence.rs`)
 //! on purpose: two readers of the same text that must agree catch a bug in either. It is strict
-//! (every field, in order, a restricted token charset) and bounded (line length, row count).
+//! (every field, in order, a restricted token charset, one spelling of a number) and bounded
+//! (line length, row count).
 //!
 //! ```text
 //!   manifest row                receipt line it must equal
@@ -107,6 +110,22 @@ fn opt(s: &str) -> Option<&str> {
     (s != "-").then_some(s)
 }
 
+/// A number as a receipt writes it: ASCII digits only, no sign, no leading zero except the
+/// number `0` itself. This is the emitter's rule (`num` in `ingot4-proofs/src/evidence.rs`),
+/// written again here. `str::parse::<u64>` alone is looser: it takes `+5`, `007` and `01`, so
+/// the two readers would disagree about which lines are receipts.
+///
+/// ```text
+///   0, 5, 4096      a number          +5, 007, 01, 5_, "", 1e3     not a number
+/// ```
+pub fn plain_number(t: &str) -> Option<u64> {
+    let digits = !t.is_empty() && t.bytes().all(|b| b.is_ascii_digit());
+    if !digits || (t.len() > 1 && t.starts_with('0')) {
+        return None;
+    }
+    t.parse().ok()
+}
+
 /// Read one `claim` line, refusing anything but the exact row grammar.
 pub fn parse_row(line: &str) -> Result<ReceiptRow, HwError> {
     let bad = |m: String| Err(HwError(m));
@@ -155,20 +174,28 @@ pub fn parse_row(line: &str) -> Result<ReceiptRow, HwError> {
     let num = |what: &str, s: &str| -> Result<Option<u64>, HwError> {
         match opt(s) {
             None => Ok(None),
-            Some(t) => t
-                .parse::<u64>()
+            Some(t) => plain_number(t)
                 .map(Some)
-                .map_err(|_| HwError(format!("{id}: {what} must be a number or -"))),
+                .ok_or_else(|| HwError(format!("{id}: {what} must be a plain number or -"))),
         }
     };
-    let k = num("k", f("k"))?.and_then(|n| u32::try_from(n).ok());
+    // `k` and `bounded` are small; a value past `u32` is refused, never read as absent.
+    let num32 = |what: &str, s: &str| -> Result<Option<u32>, HwError> {
+        match num(what, s)? {
+            None => Ok(None),
+            Some(n) => u32::try_from(n)
+                .map(Some)
+                .map_err(|_| HwError(format!("{id}: {what} is too large"))),
+        }
+    };
+    let k = num32("k", f("k"))?;
     let cases = num("cases", f("cases"))?;
     if method == "enumerated" && cases.is_none_or(|n| n == 0) {
         return bad(format!("{id}: an enumeration needs a positive case count"));
     }
     let trailer = rest.len() > head;
     let bounded = if trailer {
-        num("bounded", f("bounded"))?.and_then(|n| u32::try_from(n).ok())
+        num32("bounded", f("bounded"))?
     } else {
         None
     };
@@ -240,17 +267,21 @@ fn differs(id: &str, field: &str, manifest: &str, receipt: &str) -> HwError {
     ))
 }
 
-/// Hold the manifest to the receipts it names.
+/// Hold the manifest to the pinned receipts.
 ///
-/// `receipts` are the `(file name, text)` pairs read by the caller, in any order; the manifest's
-/// own `receipts` list says which are used and in what order. Checks:
+/// `pinned` are the `(file name, text)` pairs of the receipt set the **caller** fixed, in
+/// manifest order: the files it has itself re-verified (`check`, `check-cpu`). The manifest does
+/// not get a say in which files those are. Checks:
 ///
-/// * every listed file was supplied, once, and its SHA-256 equals the listed one;
+/// * the pinned set is not empty and its names are plain, relative and unique;
+/// * the manifest's `receipts` list names exactly the pinned files, in the same order (so it can
+///   neither point at a sibling file nor leave a receipt, and its rows, out);
+/// * each file's SHA-256 equals the one the manifest lists;
 /// * the manifest's `chip` is the receipts' chip;
-/// * the manifest's rows are the receipt rows, in order, each exactly once, each naming its
-///   own receipt file in `receipt`;
+/// * the manifest's rows are **all** the rows of **all** the pinned receipts, in order, each
+///   exactly once, each naming its own receipt file in `receipt`;
 /// * every field of every row equals what its receipt line says (table in the module docs).
-pub fn cross_check(manifest: &str, receipts: &[(String, String)]) -> Result<(), HwError> {
+pub fn cross_check(manifest: &str, pinned: &[(String, String)]) -> Result<(), HwError> {
     let bad = |m: String| Err(HwError(m));
     let doc = JsonValue::parse(manifest).map_err(|e| HwError(format!("manifest: {e}")))?;
     let listed = doc
@@ -260,23 +291,31 @@ pub fn cross_check(manifest: &str, receipts: &[(String, String)]) -> Result<(), 
     if listed.is_empty() {
         return bad("the manifest lists no receipt files, so nothing binds it to a receipt".into());
     }
+    let mut seen = BTreeSet::new();
+    if pinned.is_empty()
+        || pinned
+            .iter()
+            .any(|(n, _)| !receipt_name_ok(n) || !seen.insert(n.as_str()))
+    {
+        return bad("the pinned receipt set must hold plain, unique relative names".into());
+    }
+    let listed_names: Vec<&str> = listed
+        .iter()
+        .map(|e| e.get("file").and_then(JsonValue::as_str).unwrap_or(""))
+        .collect();
+    let pinned_names: Vec<&str> = pinned.iter().map(|(n, _)| n.as_str()).collect();
+    if listed_names != pinned_names {
+        return bad(format!(
+            "the manifest lists the receipt files {listed_names:?} but the pinned receipt set is {pinned_names:?}; the manifest does not choose its receipts"
+        ));
+    }
     let chip = doc.get("chip").and_then(JsonValue::as_str).unwrap_or("");
     let mut expected: Vec<(String, ReceiptRow)> = Vec::new();
-    let mut seen = BTreeSet::new();
-    for entry in listed {
-        let file = entry.get("file").and_then(JsonValue::as_str).unwrap_or("");
+    for (entry, (file, text)) in listed.iter().zip(pinned) {
         let sha = entry
             .get("sha256")
             .and_then(JsonValue::as_str)
             .unwrap_or("");
-        if !receipt_name_ok(file) || !seen.insert(file) {
-            return bad(format!(
-                "receipt file {file:?} is not a plain, unique relative name"
-            ));
-        }
-        let Some((_, text)) = receipts.iter().find(|(n, _)| n == file) else {
-            return bad(format!("the receipt file {file} was not supplied"));
-        };
         if sha256_hex(text.as_bytes()) != sha {
             return bad(format!(
                 "{file}: its SHA-256 is not the one the manifest lists; the receipt changed"
@@ -289,7 +328,7 @@ pub fn cross_check(manifest: &str, receipts: &[(String, String)]) -> Result<(), 
                 "{file}: the receipt is for chip {receipt_chip:?}, the manifest for {chip:?}"
             ));
         }
-        expected.extend(rows.into_iter().map(|r| (file.to_string(), r)));
+        expected.extend(rows.into_iter().map(|r| (file.clone(), r)));
     }
     let claims = doc
         .get("claims")

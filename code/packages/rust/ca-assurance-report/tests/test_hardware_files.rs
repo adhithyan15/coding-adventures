@@ -1,5 +1,6 @@
-//! VER18 section 8.8 (#20808), the file layer: the manifest is held to the **receipt files it
-//! names**, the trust files come from one explicit root, and nothing is read through a link.
+//! VER18 section 8.8 (#20808), the file layer: the manifest is held to the **receipt files the
+//! caller pinned** (never to files it names itself), the trust files come from one explicit root
+//! that is strictly above the package, and nothing is read through a link or before it is checked.
 //!
 //! Every test builds a scratch repository
 //!
@@ -15,11 +16,10 @@
 //! exists to refuse.
 
 use coding_adventures_ca_assurance_report::hardware::{
-    check_hw_claims_at, check_hw_claims_file, find_root, read_regular, HwError, HwReport,
-    PROPOSAL_PATH,
+    check_hw_claims_at, read_regular, HwError, HwReport, PROPOSAL_PATH,
 };
 use coding_adventures_ca_assurance_report::hardware_receipts::{
-    cross_check, parse_receipt, parse_row, receipt_name_ok,
+    cross_check, parse_receipt, parse_row, plain_number, receipt_name_ok,
 };
 use coding_adventures_sha256::sha256_hex;
 use std::fs;
@@ -29,9 +29,15 @@ const PKG: &str = "code/programs/rust/ingot4-proofs";
 const RESTRICTED: &str = "gate/ingot4/model/stack-d3-w3-under-inv/exhaustive";
 const FULL: &str = "gate/ingot4/alu/exhaustive";
 const SAT: &str = "gate/ingot4/alu/miter";
+/// The receipt set the chip client's BUILD pins: the files `check` and `check-cpu` regenerate.
+const PINNED: [&str; 2] = ["receipts/blocks.txt", "receipts/cpu.txt"];
 
 fn real_root() -> PathBuf {
-    find_root(Path::new(env!("CARGO_MANIFEST_DIR"))).expect("the repository root")
+    // code/packages/rust/ca-assurance-report is four levels below the repository root.
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../..")
+        .canonicalize()
+        .expect("the repository root")
 }
 fn real_text(rel: &str) -> String {
     fs::read_to_string(real_root().join(PKG).join(rel)).expect("a committed file")
@@ -61,7 +67,7 @@ impl Scratch {
         self.pkg().join("evidence/hw-claims.json")
     }
     fn check(&self) -> Result<HwReport, HwError> {
-        check_hw_claims_at(self.root(), &self.pkg(), &self.manifest())
+        check_hw_claims_at(self.root(), &self.pkg(), &self.manifest(), &PINNED)
     }
 }
 impl Drop for Scratch {
@@ -462,7 +468,23 @@ fn receipt_names_are_plain_relative_and_unique() {
         "\"file\": \"../outside.txt\"",
         1,
     );
-    refused(&build("climb", &i), "not a plain relative name");
+    // The manifest's list is only compared with the pinned one; the name is never opened.
+    refused(
+        &build("climb", &i),
+        "the manifest does not choose its receipts",
+    );
+    // A *pinned* name that climbs out is refused before anything is read.
+    let s = build("climb-pinned", &inputs());
+    for pinned in [
+        &["../outside.txt"][..],
+        &["/etc/passwd"],
+        &["receipts/blocks.txt", "receipts/blocks.txt"],
+        &[""],
+        &[],
+    ] {
+        let e = check_hw_claims_at(s.root(), &s.pkg(), &s.manifest(), pinned).unwrap_err();
+        assert!(e.0.contains("pinned"), "{pinned:?}: {e}");
+    }
     // The same file listed twice.
     let i = inputs();
     let m = i.manifest.replacen(
@@ -489,7 +511,10 @@ fn the_cross_check_needs_every_listed_file_and_the_right_chip() {
     ];
     cross_check(&i.manifest, &both).expect("the real pair agrees");
     let e = cross_check(&i.manifest, &both[..1]).unwrap_err();
-    assert!(e.0.contains("was not supplied"), "{e}");
+    assert!(
+        e.0.contains("the manifest does not choose its receipts"),
+        "{e}"
+    );
     let other = i
         .manifest
         .replacen("\"chip\": \"ingot4\"", "\"chip\": \"other\"", 1);
@@ -544,36 +569,20 @@ fn a_manifest_outside_its_package_or_a_package_outside_the_root_is_refused() {
     let other = Scratch::new("outside-other");
     fs::create_dir_all(other.root().join("evidence")).unwrap();
     // Package outside the root.
-    let e = check_hw_claims_at(s.root(), other.root(), &s.manifest()).unwrap_err();
+    let e = check_hw_claims_at(s.root(), other.root(), &s.manifest(), &PINNED).unwrap_err();
     assert!(e.0.contains("must lie inside"), "{e}");
     // Manifest outside the package.
     fs::write(other.root().join("evidence/m.json"), inputs().manifest).unwrap();
-    let e =
-        check_hw_claims_at(s.root(), &s.pkg(), &other.root().join("evidence/m.json")).unwrap_err();
+    let e = check_hw_claims_at(
+        s.root(),
+        &s.pkg(),
+        &other.root().join("evidence/m.json"),
+        &PINNED,
+    )
+    .unwrap_err();
     assert!(e.0.contains("must lie inside"), "{e}");
     // A root that does not exist.
-    assert!(check_hw_claims_at(&s.root().join("nope"), &s.pkg(), &s.manifest()).is_err());
-}
-
-#[test]
-fn the_working_directory_is_the_root_when_none_is_given() {
-    let s = build("cwd", &inputs());
-    let cwd = std::env::current_dir().unwrap();
-    std::env::set_current_dir(s.root()).unwrap();
-    let ok = check_hw_claims_file(&s.manifest());
-    // A shadow below the package is refused here as well.
-    fs::create_dir_all(s.pkg().join("code/assumptions")).unwrap();
-    let shadowed = check_hw_claims_file(&s.manifest());
-    // And with no repository above the working directory there is no root at all.
-    let bare = Scratch::new("cwd-bare");
-    std::env::set_current_dir(bare.root()).unwrap();
-    let none = check_hw_claims_file(&s.manifest());
-    let missing = check_hw_claims_file(&bare.root().join("absent.json"));
-    std::env::set_current_dir(cwd).unwrap();
-    assert_eq!(ok.expect("accepted").claims.len(), 48);
-    assert!(shadowed.unwrap_err().0.contains("sits below"));
-    assert!(none.unwrap_err().0.contains("not found above"));
-    assert!(missing.is_err());
+    assert!(check_hw_claims_at(&s.root().join("nope"), &s.pkg(), &s.manifest(), &PINNED).is_err());
 }
 
 // ---------------------------------------------------------------------------
@@ -775,7 +784,12 @@ fn each_kind_of_row_disagreement_has_its_own_refusal() {
         "{\"file\": \"receipts/blocks.txt\"",
         1,
     );
-    cross_refused(&twice, &r, "not a plain, unique relative name");
+    cross_refused(&twice, &r, "the manifest does not choose its receipts");
+    // A pinned set that names a file twice, or nothing, is refused as well.
+    let mut r3 = both(&i);
+    r3[1].0 = "receipts/blocks.txt".to_string();
+    cross_refused(&i.manifest, &r3, "plain, unique relative names");
+    cross_refused(&i.manifest, &[], "plain, unique relative names");
 }
 
 #[test]
@@ -802,4 +816,518 @@ fn a_receipt_needs_its_header_and_its_budget_lines() {
         assert!(parse_receipt(text).is_err(), "{what} was accepted");
     }
     assert!(parse_receipt("hw-proof 1\nchip c\nbudget b\nenum-bits 1\nend\n").is_ok());
+}
+
+// ---------------------------------------------------------------------------
+// Second review round: the receipt set is pinned by the caller (H-1), the trust root is explicit
+// and strictly above the package (M-1), a trust file is checked before it is opened (L-1), and a
+// number has one spelling (L-2). Each probe of that round is a test here, through the library
+// entry point and through the command line (the BUILD line's flags).
+// ---------------------------------------------------------------------------
+
+/// Run the built reader in `cwd`. Returns its exit code, standard output and standard error;
+/// the exit code is `None` if it had to be killed after 30 s (a hang is a failure, not a wait).
+fn cli(cwd: &Path, args: &[&str]) -> (Option<i32>, String, String) {
+    use std::io::Read as _;
+    use std::process::{Command, Stdio};
+    let mut child = Command::new(env!("CARGO_BIN_EXE_ca-assurance-report-rs"))
+        .current_dir(cwd)
+        .args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("the reader binary starts");
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    let code = loop {
+        match child.try_wait().expect("wait") {
+            Some(status) => break status.code(),
+            None if std::time::Instant::now() > deadline => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return (None, String::new(), "killed: the reader hung".to_string());
+            }
+            None => std::thread::sleep(std::time::Duration::from_millis(20)),
+        }
+    };
+    // The output is a few kilobytes at most (48 rows), well inside a pipe buffer.
+    let (mut out, mut err) = (String::new(), String::new());
+    child
+        .stdout
+        .take()
+        .unwrap()
+        .read_to_string(&mut out)
+        .unwrap();
+    child
+        .stderr
+        .take()
+        .unwrap()
+        .read_to_string(&mut err)
+        .unwrap();
+    (code, out, err)
+}
+
+/// The reader as the chip client's BUILD runs it: from the package directory, with the trust
+/// root, the package and the pinned receipts all explicit.
+fn cli_build_line(s: &Scratch, manifest: &str) -> (Option<i32>, String, String) {
+    cli(
+        &s.pkg(),
+        &[
+            "--check-hw-claims",
+            manifest,
+            "--repo-root",
+            "..",
+            "--package-dir",
+            ".",
+            "--receipts",
+            "receipts/blocks.txt,receipts/cpu.txt",
+        ],
+    )
+}
+
+/// Probe n02's files: a sibling receipt `receipts/blocks-v2.txt` in which the restricted row
+/// says `domain full`, and a manifest that lists it (with its digest) in place of
+/// `receipts/blocks.txt`, points every blocks row at it and raises that row to `exhaustive`.
+/// The two real receipts are untouched, so `check` and `check-cpu` stay green.
+fn sibling_receipt_attack(name: &str) -> Scratch {
+    let i = inputs();
+    let line = i
+        .blocks
+        .lines()
+        .find(|l| l.starts_with(&format!("claim {RESTRICTED} ")))
+        .unwrap();
+    let a = line.find(" domain restricted:").unwrap();
+    let b = a + line[a..].find(" cases ").unwrap();
+    let raised = format!("{} domain full{}", &line[..a], &line[b..]);
+    let v2 = i.blocks.replace(line, &raised);
+    let m = rebind(&i.manifest, "receipts/blocks.txt", &i.blocks, &v2)
+        .replace("\"receipts/blocks.txt\"", "\"receipts/blocks-v2.txt\"");
+    let m = set_field(&m, RESTRICTED, "domain", "\"full\"");
+    let m = set_field(
+        &m,
+        RESTRICTED,
+        "exhaustive",
+        "{\"cases\": 98304, \"status\": \"pass\", \"domain\": \"full\"}",
+    );
+    let m = set_field(&m, RESTRICTED, "rung", "\"exhaustive\"");
+    let s = build(
+        name,
+        &Inputs {
+            manifest: m,
+            ..inputs()
+        },
+    );
+    fs::write(s.pkg().join("receipts/blocks-v2.txt"), v2).unwrap();
+    s
+}
+
+#[test]
+fn probe_n02_a_manifest_that_points_at_a_sibling_receipt_is_refused() {
+    let s = sibling_receipt_attack("n02");
+    // The attack is internally consistent: were the manifest allowed to choose its receipts (here:
+    // were the sibling file the pinned one) the row would be accepted as `exhaustive`. So the
+    // refusal below is the pin and nothing else.
+    let chosen = check_hw_claims_at(
+        s.root(),
+        &s.pkg(),
+        &s.manifest(),
+        &["receipts/blocks-v2.txt", "receipts/cpu.txt"],
+    )
+    .expect("consistent with the sibling file");
+    let row = chosen.claims.iter().find(|c| c.id == RESTRICTED).unwrap();
+    assert_eq!(row.rung.to_string(), "exhaustive");
+    // With the receipts the BUILD pins, the manifest is refused: it does not choose.
+    refused(&s, "the manifest does not choose its receipts");
+    let (code, out, err) = cli_build_line(&s, "evidence/hw-claims.json");
+    assert_eq!(code, Some(1), "{err}");
+    assert!(out.is_empty(), "no row is printed for a refused manifest");
+    assert!(err.contains("HARDWARE CLAIMS CHECK FAILED"), "{err}");
+    assert!(err.contains("receipts/blocks-v2.txt"), "{err}");
+}
+
+#[test]
+fn probe_n05_a_manifest_that_drops_a_receipt_and_its_rows_is_refused() {
+    // The cpu receipt leaves the list and its 12 rows leave the claims; nothing left is wrong.
+    let i = inputs();
+    let entry = i
+        .manifest
+        .find(",\n    {\"file\": \"receipts/cpu.txt\"")
+        .unwrap();
+    let entry_end = entry + 2 + i.manifest[entry + 2..].find('\n').unwrap();
+    let first = i
+        .manifest
+        .find("\"receipt\": \"receipts/cpu.txt\"")
+        .unwrap();
+    let row = i.manifest[..first].rfind(",\n    {\n").unwrap();
+    let tail = i.manifest.rfind("\n  ]\n}").unwrap();
+    let m = format!(
+        "{}{}{}",
+        &i.manifest[..entry],
+        &i.manifest[entry_end..row],
+        &i.manifest[tail..]
+    );
+    assert!(!m.contains("receipts/cpu.txt"));
+    let s = build(
+        "n05",
+        &Inputs {
+            manifest: m,
+            ..inputs()
+        },
+    );
+    // Consistent on its own: with only that one file pinned it reads as 36 good rows.
+    let alone = check_hw_claims_at(s.root(), &s.pkg(), &s.manifest(), &["receipts/blocks.txt"])
+        .expect("consistent with one receipt");
+    assert_eq!(alone.claims.len(), 36);
+    // Against the pinned pair it is refused: every pinned receipt must be listed.
+    refused(&s, "the manifest does not choose its receipts");
+    let (code, _, err) = cli_build_line(&s, "evidence/hw-claims.json");
+    assert_eq!(code, Some(1), "{err}");
+    assert!(err.contains("the pinned receipt set is"), "{err}");
+}
+
+#[test]
+fn every_row_of_every_pinned_receipt_must_appear() {
+    // The list is kept whole and only the rows of the second receipt are dropped.
+    let i = inputs();
+    let first = i
+        .manifest
+        .find("\"receipt\": \"receipts/cpu.txt\"")
+        .unwrap();
+    let row = i.manifest[..first].rfind(",\n    {\n").unwrap();
+    let tail = i.manifest.rfind("\n  ]\n}").unwrap();
+    let m = format!("{}{}", &i.manifest[..row], &i.manifest[tail..]);
+    let s = build(
+        "rows-dropped",
+        &Inputs {
+            manifest: m,
+            ..inputs()
+        },
+    );
+    refused(&s, "36 rows but the receipts have 48");
+}
+
+#[test]
+fn the_build_line_accepts_the_committed_manifest() {
+    let s = build("cli-ok", &inputs());
+    let (code, out, err) = cli_build_line(&s, "evidence/hw-claims.json");
+    assert_eq!(code, Some(0), "{err}");
+    assert!(
+        out.starts_with("hardware claims of chip ingot4: 48 rows\n"),
+        "{out}"
+    );
+    assert!(
+        out.contains("\nrungs: tested 1, exhaustive 7, checked 40\n"),
+        "{out}"
+    );
+}
+
+#[test]
+fn the_command_line_takes_no_default_for_the_root_the_package_or_the_receipts() {
+    let s = build("cli-flags", &inputs());
+    let all = [
+        "--check-hw-claims",
+        "evidence/hw-claims.json",
+        "--repo-root",
+        "..",
+        "--package-dir",
+        ".",
+        "--receipts",
+        "receipts/blocks.txt,receipts/cpu.txt",
+    ];
+    assert_eq!(cli(&s.pkg(), &all).0, Some(0));
+    // Leave out one flag (with its value) at a time: a usage error, exit 2, nothing printed.
+    for skip in [2, 4, 6] {
+        let args: Vec<&str> = all
+            .iter()
+            .enumerate()
+            .filter(|(k, _)| *k != skip && *k != skip + 1)
+            .map(|(_, a)| *a)
+            .collect();
+        let (code, out, err) = cli(&s.pkg(), &args);
+        assert_eq!(code, Some(2), "without {}: {err}", all[skip]);
+        assert!(out.is_empty(), "{out}");
+        assert!(err.contains("requires --repo-root"), "{err}");
+    }
+    // An empty or malformed pinned list is a refusal (exit 1), not a silent "no receipts".
+    for receipts in [
+        "",
+        ",",
+        "receipts/blocks.txt,",
+        "../x",
+        "receipts/blocks.txt",
+    ] {
+        let mut args = all.to_vec();
+        args[7] = receipts;
+        let (code, out, err) = cli(&s.pkg(), &args);
+        assert_eq!(code, Some(1), "--receipts {receipts:?}: {err}");
+        assert!(out.is_empty(), "{out}");
+    }
+    // --receipts belongs to this mode only.
+    let (code, _, err) = cli(&s.pkg(), &["--receipts", "receipts/blocks.txt"]);
+    assert_eq!(code, Some(2), "{err}");
+    assert!(
+        err.contains("only meaningful with --check-hw-claims"),
+        "{err}"
+    );
+}
+
+/// Probe pkg-n06's files: a package that ships its own `code/assumptions` (catalogue, kinds,
+/// non-claims and a proposal), next to a good manifest and good receipts. `planted` is the
+/// package; the real trust files are in the scratch root above it.
+fn package_with_its_own_catalogue(name: &str) -> Scratch {
+    let s = build(name, &inputs());
+    let dir = s.pkg().join("code/assumptions");
+    fs::create_dir_all(&dir).unwrap();
+    for f in [
+        "catalogue-v1.json",
+        "evidence-kinds.json",
+        "non-claims.json",
+        "ingot4-ids.proposed.json",
+    ] {
+        fs::copy(s.root().join("code/assumptions").join(f), dir.join(f)).unwrap();
+    }
+    s
+}
+
+#[test]
+fn probe_n06_a_package_cannot_be_its_own_trust_root() {
+    let s = package_with_its_own_catalogue("n06");
+    let receipts = "receipts/blocks.txt,receipts/cpu.txt";
+    let manifest = "evidence/hw-claims.json";
+    // As the reviewer ran it, from inside the package: no flags, then --package-dir alone. The
+    // reader used to find the planted catalogue above its working directory (the package itself)
+    // and print the rows. Now there is no default root: a usage error.
+    for args in [
+        &["--check-hw-claims", manifest][..],
+        &["--check-hw-claims", manifest, "--package-dir", "."],
+        &[
+            "--check-hw-claims",
+            manifest,
+            "--package-dir",
+            ".",
+            "--receipts",
+            receipts,
+        ],
+    ] {
+        let (code, out, err) = cli(&s.pkg(), args);
+        assert_eq!(code, Some(2), "{args:?}: {err}");
+        assert!(out.is_empty(), "{args:?} printed rows: {out}");
+    }
+    // Naming the package as the root is refused outright.
+    let (code, out, err) = cli(
+        &s.pkg(),
+        &[
+            "--check-hw-claims",
+            manifest,
+            "--repo-root",
+            ".",
+            "--package-dir",
+            ".",
+            "--receipts",
+            receipts,
+        ],
+    );
+    assert_eq!(code, Some(1), "{err}");
+    assert!(out.is_empty(), "{out}");
+    assert!(err.contains("are the same directory"), "{err}");
+    let e = check_hw_claims_at(&s.pkg(), &s.pkg(), &s.manifest(), &PINNED).unwrap_err();
+    assert!(e.0.contains("are the same directory"), "{e}");
+    // With the real root, the planted copy in the package itself is a shadow: refused.
+    refused(&s, "sits below the manifest's package");
+    let (code, _, err) = cli_build_line(&s, manifest);
+    assert_eq!(code, Some(1), "{err}");
+    assert!(err.contains("sits below the manifest's package"), "{err}");
+    // A root *inside* the package (the manifest's own directory given a catalogue) is no better:
+    // the package must lie inside the root, not the other way round.
+    let inner = s.pkg().join("evidence");
+    let e = check_hw_claims_at(&inner, &s.pkg(), &s.manifest(), &PINNED).unwrap_err();
+    assert!(e.0.contains("must lie inside"), "{e}");
+}
+
+#[cfg(unix)]
+mod trust_files_are_checked_before_they_are_opened {
+    use super::*;
+    use std::os::unix::fs::symlink;
+
+    fn mkfifo(path: &Path) -> bool {
+        std::process::Command::new("mkfifo")
+            .arg(path)
+            .status()
+            .map(|c| c.success())
+            .unwrap_or(false)
+    }
+
+    /// The reviewer's `ev3` probe, for each of the four trust files and in both shapes: the file
+    /// is a FIFO, or a symlink to a FIFO. Opening either for reading blocks until a writer
+    /// appears, so a reader that opens before it checks hangs (the old code read the three
+    /// catalogue files first and looked at them afterwards). It runs as a child process with a
+    /// deadline, so a regression is a failed assertion and not a stuck test run.
+    #[test]
+    fn a_fifo_or_a_link_to_a_fifo_in_place_of_a_trust_file_is_refused_without_blocking() {
+        for (k, rel) in [
+            "code/assumptions/catalogue-v1.json",
+            "code/assumptions/evidence-kinds.json",
+            "code/assumptions/non-claims.json",
+            PROPOSAL_PATH,
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            for linked in [false, true] {
+                let s = build(&format!("trust-fifo-{k}-{linked}"), &inputs());
+                let path = s.root().join(rel);
+                fs::remove_file(&path).unwrap();
+                let fifo = if linked {
+                    s.root().join("the-fifo")
+                } else {
+                    path.clone()
+                };
+                if !mkfifo(&fifo) {
+                    return; // no mkfifo on this host: nothing to test
+                }
+                if linked {
+                    symlink(&fifo, &path).unwrap();
+                }
+                let started = std::time::Instant::now();
+                let (code, out, err) = cli_build_line(&s, "evidence/hw-claims.json");
+                assert_eq!(code, Some(1), "{rel} (linked: {linked}): {err}");
+                assert!(out.is_empty(), "{out}");
+                assert!(err.contains("is not a regular file"), "{rel}: {err}");
+                assert!(
+                    started.elapsed() < std::time::Duration::from_secs(20),
+                    "{rel} was waited on"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_trust_file_that_is_a_directory_or_too_large_is_refused() {
+        let s = build("trust-dir", &inputs());
+        let path = s.root().join("code/assumptions/non-claims.json");
+        fs::remove_file(&path).unwrap();
+        fs::create_dir(&path).unwrap();
+        refused(&s, "is not a regular file");
+        let s = build("trust-big", &inputs());
+        fs::write(
+            s.root().join("code/assumptions/evidence-kinds.json"),
+            vec![b' '; 256 * 1024 + 1],
+        )
+        .unwrap();
+        refused(&s, "larger than");
+        // A catalogue that reads but does not parse is still a refusal with a reason.
+        let s = build("trust-bad", &inputs());
+        fs::write(s.root().join("code/assumptions/catalogue-v1.json"), "{").unwrap();
+        assert!(s.check().is_err());
+    }
+}
+
+// --- L-2: one spelling of a number -------------------------------------------------------------
+
+#[test]
+fn a_number_has_one_spelling() {
+    for (text, value) in [("0", 0), ("5", 5), ("10", 10), ("4096", 4096)] {
+        assert_eq!(plain_number(text), Some(value), "{text}");
+    }
+    assert_eq!(plain_number("18446744073709551615"), Some(u64::MAX));
+    for text in [
+        "",
+        "+5",
+        "-5",
+        "007",
+        "01",
+        "00",
+        "5_",
+        "1e3",
+        "0x10",
+        " 5",
+        "5 ",
+        "٥",
+        "18446744073709551616",
+    ] {
+        assert_eq!(plain_number(text), None, "{text:?} was read as a number");
+    }
+}
+
+#[test]
+fn a_receipt_line_with_a_signed_or_zero_padded_number_is_refused() {
+    let i = inputs();
+    let find = |text: &str, id: &str| -> String {
+        text.lines()
+            .find(|l| l.starts_with(&format!("claim {id} ")))
+            .unwrap()
+            .to_string()
+    };
+    // cases, on an enumeration row.
+    let enumerated = find(&i.blocks, FULL);
+    assert!(enumerated.contains(" cases 8192 "));
+    assert!(parse_row(&enumerated).is_ok());
+    for bad in ["+8192", "08192", "008192", "8192.0", "-8192"] {
+        let line = enumerated.replacen(" cases 8192 ", &format!(" cases {bad} "), 1);
+        let e = parse_row(&line).expect_err(bad);
+        assert!(e.0.contains("cases must be a plain number"), "{bad}: {e}");
+    }
+    // k, on an induction row.
+    let induction = find(&i.blocks, "gate/ingot4/inv/stack-ptr-w8/base");
+    assert!(induction.contains(" k 1 "));
+    assert_eq!(parse_row(&induction).unwrap().k, Some(1));
+    for bad in ["+1", "01", "001"] {
+        let line = induction.replacen(" k 1 ", &format!(" k {bad} "), 1);
+        let e = parse_row(&line).expect_err(bad);
+        assert!(e.0.contains("k must be a plain number"), "{bad}: {e}");
+    }
+    // bounded, in the trailer.
+    assert!(induction.contains(" bounded - "));
+    let with = |n: &str| induction.replacen(" bounded - ", &format!(" bounded {n} "), 1);
+    assert_eq!(parse_row(&with("3")).unwrap().bounded, Some(3));
+    for bad in ["+3", "03", "3 "] {
+        assert!(
+            parse_row(&with(bad)).is_err(),
+            "bounded {bad:?} was accepted"
+        );
+    }
+    // A value past u32 is refused; it used to be read as "absent", which turned an out-of-range
+    // bound into no bound at all.
+    assert_eq!(
+        parse_row(&with("4294967295")).unwrap().bounded,
+        Some(u32::MAX)
+    );
+    let e = parse_row(&with("4294967296")).unwrap_err();
+    assert!(e.0.contains("bounded is too large"), "{e}");
+    let e = parse_row(&induction.replacen(" k 1 ", " k 4294967296 ", 1)).unwrap_err();
+    assert!(e.0.contains("k is too large"), "{e}");
+}
+
+#[test]
+fn a_receipt_with_a_zero_padded_count_is_refused_even_when_the_value_and_digest_agree() {
+    // The differential the review found: `cases 08192` and `cases 8192` are the same value to
+    // `u64::parse`, so a receipt the emitter refuses was accepted here once its digest was
+    // re-pointed. Both readers must refuse the same text.
+    for (name, bad) in [("pad", "08192"), ("plus", "+8192")] {
+        let i = inputs();
+        let line = i
+            .blocks
+            .lines()
+            .find(|l| l.starts_with(&format!("claim {FULL} ")))
+            .unwrap()
+            .to_string();
+        let edited = i.blocks.replace(
+            &line,
+            &line.replacen(" cases 8192 ", &format!(" cases {bad} "), 1),
+        );
+        assert_ne!(edited, i.blocks);
+        let manifest = rebind(&i.manifest, "receipts/blocks.txt", &i.blocks, &edited);
+        let s = build(
+            &format!("num-{name}"),
+            &Inputs {
+                manifest,
+                blocks: edited,
+                cpu: i.cpu,
+            },
+        );
+        refused(&s, "cases must be a plain number");
+        let (code, _, err) = cli_build_line(&s, "evidence/hw-claims.json");
+        assert_eq!(code, Some(1), "{err}");
+        assert!(err.contains("cases must be a plain number"), "{err}");
+    }
 }

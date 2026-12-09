@@ -8,13 +8,16 @@
 
 use coding_adventures_ca_assurance_report::catalogue::CatalogueSet;
 use coding_adventures_ca_assurance_report::hardware::{
-    check_hw_claims, check_hw_claims_file, find_root, parse_proposal, HwError, Method, Proposal,
-    Rung, OPEN_TCB, PROPOSAL_PATH,
+    check_hw_claims, check_hw_claims_at, parse_proposal, HwError, Method, Proposal, Rung, OPEN_TCB,
+    PROPOSAL_PATH,
 };
 use std::fs;
 use std::path::{Path, PathBuf};
 
+const PKG: &str = "code/programs/rust/ingot4-proofs";
 const MANIFEST: &str = "code/programs/rust/ingot4-proofs/evidence/hw-claims.json";
+/// The receipt set the chip client's BUILD pins: the files `check` and `check-cpu` regenerate.
+const PINNED: [&str; 2] = ["receipts/blocks.txt", "receipts/cpu.txt"];
 
 const ENUM_FULL: &str = "gate/ingot4/alu/exhaustive";
 const ENUM_RESTRICTED: &str = "gate/ingot4/model/stack-d3-w3-under-inv/exhaustive";
@@ -24,7 +27,11 @@ const CITING: &str = "gate/ingot4/stack-w8-under-inv/miter";
 const REFINE: &str = "gate/ingot4/cpu-w8/refine";
 
 fn root() -> PathBuf {
-    find_root(Path::new(env!("CARGO_MANIFEST_DIR"))).expect("the repository root")
+    // code/packages/rust/ca-assurance-report is four levels below the repository root.
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../..")
+        .canonicalize()
+        .expect("the repository root")
 }
 
 fn real() -> String {
@@ -92,12 +99,10 @@ fn the_committed_manifest_passes_and_is_read_from_its_own_path() {
     let report = check(&real()).expect("the committed manifest is accepted");
     assert_eq!(report.chip, "ingot4");
     assert_eq!(report.claims.len(), 48);
-    // The same answer through the file entry point (what the BUILD runs), which also reads the
-    // two receipt files and re-derives every row from them.
-    let cwd = std::env::current_dir().unwrap();
-    std::env::set_current_dir(root()).unwrap();
-    let via_file = check_hw_claims_file(&root().join(MANIFEST));
-    std::env::set_current_dir(cwd).unwrap();
+    // The same answer through the file entry point (what the BUILD runs: an explicit root, an
+    // explicit package, the pinned receipts), which also reads the two receipt files and
+    // re-derives every row from them.
+    let via_file = check_hw_claims_at(&root(), &root().join(PKG), &root().join(MANIFEST), &PINNED);
     assert_eq!(via_file.expect("via file"), report);
 }
 
@@ -1098,7 +1103,12 @@ fn a_cited_row_of_another_chip_is_refused() {
 #[test]
 fn errors_print_and_a_missing_manifest_file_is_refused() {
     assert_eq!(HwError("boom".to_string()).to_string(), "boom");
-    let e = check_hw_claims_file(Path::new("/nonexistent-dir/evidence/hw-claims.json"))
-        .expect_err("no such file");
+    let e = check_hw_claims_at(
+        &root(),
+        &root().join(PKG),
+        Path::new("/nonexistent-dir/evidence/hw-claims.json"),
+        &PINNED,
+    )
+    .expect_err("no such file");
     assert!(!e.0.is_empty());
 }
