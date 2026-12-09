@@ -6,6 +6,9 @@ default field values.
 
 from __future__ import annotations
 
+from _harness import register_module_tests
+from coding_adventures_test_bootstrap import Suite, run_main
+
 from codegen_core.cir import CIRInstr
 
 
@@ -90,3 +93,14 @@ class TestCIRInstrPredicates:
     def test_non_call_runtime_is_not_generic(self) -> None:
         instr = CIRInstr(op="add_u8", dest="v", srcs=["a", "b"], type="u8")
         assert not instr.is_generic()
+
+
+def register_tests(suite: Suite) -> None:
+    """Register all cir tests into ``suite``."""
+    register_module_tests(suite, "cir", globals())
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))

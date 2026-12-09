@@ -1388,6 +1388,7 @@ jobs:
           python3 -m unittest discover -s code/scripts/tests -p 'test_d18t_durable_epoch_activation_conformance.py'
           python3 -m unittest discover -s code/scripts/tests -p 'test_onvif_origin_fixtures.py'
           python3 -m unittest discover -s code/scripts/tests -p 'test_ci_gate_registry.py'
+          python3 -m unittest discover -s code/scripts/tests -p 'test_ci_ble_receipt_retention.py'
           python3 -m unittest discover -s code/scripts/tests -p 'test_ci_metadata_consumer_split.py'
           python3 -m unittest discover -s code/scripts/tests -p 'test_neural_framework_ci_gate.py'
           python3 -m unittest discover -s code/scripts/tests -p 'test_lang_windows_ci_acceptance.py'
@@ -6985,7 +6986,27 @@ jobs:
       # default is still the hard ceiling, so the step has about 338 minutes
       # available in that run. Linux and macOS completed the same plan in
       # ~255-261 minutes. Other runners retain the 300-minute step cap.
+      - name: Capture BLE waiter receipt boundary
+        if: runner.os == 'macOS'
+        id: ble_receipt_boundary
+        shell: bash
+        env:
+          FULL_BUILD: ${{ needs.detect.outputs.full_build }}
+          BOUNDARY_PATH: ${{ runner.temp }}/ble-write-receipt-boundary.json
+          MATRIX_SHARD_INDEX: ${{ matrix.shard_index }}
+        run: |
+          set -euo pipefail
+          python3 code/scripts/ci_ble_receipt_retention.py inventory \
+            --repo . \
+            --plan build-plan.json \
+            --checkout-head "$(git rev-parse HEAD)" \
+            --full-build "$FULL_BUILD" \
+            --shard-index "$MATRIX_SHARD_INDEX" \
+            --boundary "$BOUNDARY_PATH" \
+            --github-output "$GITHUB_OUTPUT"
+
       - name: Build and test affected packages
+        id: pr_build
         if: needs.detect.outputs.full_build != 'true' && (runner.os != 'Windows' || needs.detect.outputs.needs_swift == 'true' || needs.detect.outputs.needs_elixir == 'true' || needs.detect.outputs.needs_dotnet == 'true' || needs.detect.outputs.needs_ocaml == 'true' || needs.detect.outputs.run_build_windows_os_suites == 'true' || needs.detect.outputs.run_build_windows_recipes == 'true')
         timeout-minutes: ${{ matrix.os == 'windows-2025' && 360 || 300 }}
         shell: bash
@@ -7059,6 +7080,7 @@ jobs:
       # on it. The build now also runs on schedule/dispatch/label, but renaming
       # the step would silently disable those checks.
       - name: Full build on main merge
+        id: full_build
         if: needs.detect.outputs.full_build == 'true'
         # Linux shards keep the 150-minute ceiling. The daily macOS/Windows
         # shards run the same work on slower runners, so they get the same
@@ -7085,6 +7107,37 @@ jobs:
             eval "$(python code/scripts/setup_msvc_dev_cmd.py --arch x64 --print-posix-path)"
           fi
           $BT -root . -plan-file build-plan.json -shard-index "${{ matrix.shard_index }}" -force -validate-build-files -clippy -prune-leaf-targets -language all
+
+      - name: Stage and validate BLE waiter receipts
+        if: always() && runner.os == 'macOS'
+        shell: bash
+        env:
+          FULL_BUILD: ${{ needs.detect.outputs.full_build }}
+          PR_BUILD_OUTCOME: ${{ steps.pr_build.outcome }}
+          FULL_BUILD_OUTCOME: ${{ steps.full_build.outcome }}
+          BOUNDARY_PATH: ${{ runner.temp }}/ble-write-receipt-boundary.json
+          STAGE_PATH: ${{ runner.temp }}/ble-write-receipts
+        run: |
+          set -euo pipefail
+          build_outcome="$PR_BUILD_OUTCOME"
+          if [ "$FULL_BUILD" = "true" ]; then
+            build_outcome="$FULL_BUILD_OUTCOME"
+          fi
+          python3 code/scripts/ci_ble_receipt_retention.py stage \
+            --repo . \
+            --boundary "$BOUNDARY_PATH" \
+            --checkout-head "$(git rev-parse HEAD)" \
+            --build-outcome "$build_outcome" \
+            --output-dir "$STAGE_PATH"
+
+      - name: Upload BLE waiter receipts
+        if: always() && runner.os == 'macOS' && steps.ble_receipt_boundary.outputs.selection != 'none'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: ble-native-waiter-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.label }}
+          path: ${{ runner.temp }}/ble-write-receipts
+          if-no-files-found: ignore
+          retention-days: 7
 
   # D199 narrows native coverage to the resolver whose path/manifest behavior
   # differs across operating systems. The Linux BUILD still runs the complete

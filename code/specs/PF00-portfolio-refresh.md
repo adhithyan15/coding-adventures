@@ -82,7 +82,7 @@ The **Factory** is not a product line. It is the "how it's built" story (§3, S1
 | **3. Languages & Compilers** | `grammar-engine` (.tokens/.grammar → generated lexers and parsers in every lane) → Live (it powers everything). `lattice` → Live → Tested and Mirror. `twig` (refinement types and a constraint VM, on every backend) → Ready (about 1,400 tests; VS Code extension). `nib` → Live (nib-web). `lang-platform` (IIR, AOT, JIT, GC) → Ready → Cross-backend (589 tests). `semantic-ir` (translators) → Prototype → Conformance harness. `closurec` → Prototype → Conformance (upstream JUnit as a byte-identical contract). `wasm-runtime` → Prototype → Conformance (spec testsuite). `historical-languages` (ALGOL 60, COBOL-60, BASIC, McCarthy Lisp, Prolog, Perl) → Prototype. `cas` (Macsyma, R/S) → Ready, with an undeployed REPL. `js-engine` → Spec plus a test262 parse gate. |
 | **4. Interfaces & Apps** | `mosaic` (one UI language → 9 native hosts) → Ready. `trestle` → Live (v0.5.x releases; web host). `engram` → Live. `journal` → Live. `visicalc` → Ready (the HTML build is undeployed). `venture` (browser engine) → Prototype (1 release). `mermaid` → Prototype → Conformance (C4 complete against the upstream corpus). `documents` (CommonMark, GFM, AsciiDoc, LaTeX, PDF) → Live → Conformance (CommonMark 652/652). `paint-text-fonts` → Prototype. `barcodes` → Live (Code39). |
 | **5. Systems & Data** | `database` (from NAND physics up to WAL and B+tree; Go) → Prototype. `sql` (mini-sqlite) → Ready, with a conformance number pending. `mini-redis` → Prototype (C10K exploratory benchmark). `compression` → Ready → Mirror (17 langs). `conduit` (one web framework API over a shared core, 16 langs) → Ready. `unix-tools-irc` → Ready. `chief-of-staff` (secure agent daemon) → Prototype. `board-vm` → Prototype. `smart-home` → Prototype. |
-| **6. Machines** | `build-a-computer` (transistor → gates → ALU → ARM1/4004/ENIAC visualizers) → Live. `vintage-cpus` (gate-level 6502, 8086, IBM 704, CDC 6600, …) → Ready. `nibble-cpu` (our own 4-bit CPU; name TBD) → Spec, a proposed flagship (S9). `spice` → Ready (in electronics-visualizers). `silicon` (HDL → netlist → FPGA/ASIC) → Prototype. `gpu-matrix` → Prototype (macOS Metal). `neural` (+ ML lab) → Live lab, with the framework at Prototype. |
+| **6. Machines** | `build-a-computer` (transistor → gates → ALU → ARM1/4004/ENIAC visualizers) → Live. `vintage-cpus` (gate-level 6502, 8086, IBM 704, CDC 6600, …) → Ready. `ingot-cpu` (Ingot-4, our own 4-bit CPU and the first of the Ingot family, ING00) → Spec, a proposed flagship (S9). `spice` → Ready (in electronics-visualizers). `silicon` (HDL → netlist → FPGA/ASIC) → Prototype. `gpu-matrix` → Prototype (macOS Metal). `neural` (+ ML lab) → Live lab, with the framework at Prototype. |
 | **7. Learn** (unchanged, featured as such) | Human-language curriculum (23 tracks; 186 book releases), Language Ladder, Books, visualizers, `code/learning`. |
 
 **Status caveat.** The statuses above are a first pass from the inventory audit. Each product-page PR must re-verify its status against the acceptance criteria in §7, W2, and may lower it.
@@ -632,6 +632,15 @@ Adapted from the Lattice page's sections:
 
 The page uses no JavaScript by default. Interactive demos are separate apps that the page links to, which keeps the strict CSP intact.
 
+The first incremental CLI Builder docs improvement is a source-backed Unix-tools
+walkthrough: show the actual `head` contract, generated help, a successful
+invocation, an invalid flag with its exit status, and `wc` as a second consumer.
+Include source-checkout prerequisites without implying an npm release exists.
+Render the walkthrough from the TypeScript package README, link it from the
+product page, and verify the documented commands against the real programs.
+The broader sandbox, hostile-input, property, recorded-fuzz and quality gates
+remain separate delivery slices; they do not block this documentation change.
+
 ### 5.4 Gates, all fail-closed in CI
 1. **Accessibility and performance.** Extend `code/sites/blog/web-quality.ts` to cover `/`, `/products/`, one product page and `/factory/`. Accessibility must be 1.0 and performance at least 0.95 (median of 5), with per-resource byte ceilings, a no-JS fallback and the strict CSP.
 2. **Reproducibility.** `reproducibleBuild: true` for the products site. A two-build byte-identical check runs in CI, and a sha256 manifest is verified as in `verify.ts`.
@@ -1114,7 +1123,7 @@ PF-001 → PF-002/003/008 → PF-010 → PF-012/013 → PF-015, with W2 and W3 s
 2. **OK** to run `gh repo edit`, to create the public `adhithyan15/adhithyan15` profile repo, and to pin repos.
 3. **Front-door strategy.** Recommended: redesign `/` with Learn kept as the third door. Alternative: a new `/portfolio/` route, leaving `/` learning-first.
 4. **Where external profiles should point:** the front door or `/factory/`.
-5. **Name for the 4-bit CPU.** Avoid "Intel 4004" as a product name; describing ISA compatibility is fine.
+5. ~~**Name for the 4-bit CPU.**~~ Decided 2026-12-07: **Ingot-4**, Apache-2.0 (a trademark check on "Ingot" remains an owner action). Avoid "Intel 4004" as a product name; describing ISA compatibility is fine.
 6. **Tiny Tapeout or another fabrication submission** later. This involves payment and submission, which only you can do.
 7. **CI budget:** whether site PRs may push while CI is loaded. They are small, and the flagship slices are held in the queue.
 
@@ -1167,7 +1176,7 @@ See §5.1. The list is the gate input for PF-011.
 | `asic-floorplan/placement/routing`, `lef-def`, `gdsii-writer` | Educational | No DRC/LVS; real tape-out goes through Tiny Tapeout and OpenLane |
 | Nib toolchain (`nib-*`, `ir-to-intel-4004-compiler`, assembler, packager) | Works | None, for a 4004-compatible ISA |
 
-**PF-046 slices, in order.** The CPU is provisionally called "Nibble-4"; the name is the owner's decision.
+**PF-046 slices, in order.** The CPU is called "Ingot-4" (renamed from the working name "Nibble-4" on 2026-12-07; family spec ING00). Implementation is in Rust; the Python slices PF-046b/c are a frozen earlier lane (see PF46 section 15).
 
 **PF-046a: CPU spec.**
 - What: the name, the ISA subset (exactly the opcodes Nib emits, taken from the compiler output), a block diagram, and the memory/IO architecture sized for Tiny Tapeout pins. This architecture is a real decision, because ROM/RAM may have to live off-chip.
