@@ -1,0 +1,24 @@
+name: coding_adventures_x509_rsa_public_key
+version: 0.1.0
+description: 'Bounded X.509 RSA public keys.'
+repository: https://github.com/adhithyan15/coding-adventures/tree/main/code/packages/dart/x509-rsa-public-key
+publish_to: none
+
+environment:
+  sdk: ^3.0.0
+
+dependencies:
+  coding_adventures_der_asn1:
+    path: ../der-asn1
+  coding_adventures_der_tlv:
+    path: ../der-tlv
+  coding_adventures_x509_subject_public_key_info:
+    path: ../x509-subject-public-key-info
+
+dev_dependencies:
+  test: ^1.24.0
+  coverage: ^1.6.0
+  coding_adventures_pbt:
+    path: ../pbt
+  coding_adventures_fuzz:
+    path: ../fuzz
