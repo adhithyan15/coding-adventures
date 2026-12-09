@@ -8,7 +8,7 @@
 
 use coding_adventures_ca_assurance_report::catalogue::CatalogueSet;
 use coding_adventures_ca_assurance_report::hardware::{
-    check_hw_claims, check_hw_claims_at, check_hw_claims_file, find_root, parse_proposal, HwError,
+    check_hw_claims, check_hw_claims_file, find_root, parse_proposal, HwError,
     Method, Proposal, Rung, OPEN_TCB, PROPOSAL_PATH,
 };
 use std::fs;
@@ -92,9 +92,13 @@ fn the_committed_manifest_passes_and_is_read_from_its_own_path() {
     let report = check(&real()).expect("the committed manifest is accepted");
     assert_eq!(report.chip, "ingot4");
     assert_eq!(report.claims.len(), 48);
-    // The same answer through the file entry point (what the BUILD runs).
-    let via_file = check_hw_claims_file(&root().join(MANIFEST)).expect("via file");
-    assert_eq!(via_file, report);
+    // The same answer through the file entry point (what the BUILD runs), which also reads the
+    // two receipt files and re-derives every row from them.
+    let cwd = std::env::current_dir().unwrap();
+    std::env::set_current_dir(root()).unwrap();
+    let via_file = check_hw_claims_file(&root().join(MANIFEST));
+    std::env::set_current_dir(cwd).unwrap();
+    assert_eq!(via_file.expect("via file"), report);
 }
 
 #[test]
@@ -278,7 +282,7 @@ fn a_tampered_method_is_refused() {
             "\"method\": \"enumerated\"",
             "\"method\": \"induction(1)\"",
         ),
-        "no exhaustive block",
+        "cannot use the method",
     );
     refuses(
         &tamper(
@@ -287,7 +291,7 @@ fn a_tampered_method_is_refused() {
             "\"method\": \"induction(1)\"",
             "\"method\": \"enumerated\"",
         ),
-        "no proof block",
+        "cannot use the method",
     );
     for bad in [
         "kernel",
@@ -318,61 +322,43 @@ fn a_tampered_method_is_refused() {
 }
 
 #[test]
-fn a_bounded_row_is_bounded_and_ranks_below_exhaustive() {
-    let text = tamper(
-        &real(),
-        SAT,
-        "\"label\": \"checked\"",
-        "\"label\": \"bounded(7)\"",
-    );
-    refuses(&text, "reaches bounded(7)");
-    let text = tamper(
-        &text,
-        SAT,
-        "\"rung\": \"checked\"",
-        "\"rung\": \"bounded(7)\"",
-    );
+fn a_bounded_row_is_a_bmc_row_and_only_a_bmc_row_is_bounded() {
+    // alu/miter as a bounded-model-checking row: kind bmc, label bounded(7).
+    let bmc = tamper(&real(), SAT, "\"kind\": \"block\"", "\"kind\": \"bmc\"");
+    // Kind bmc with the label still `checked` is refused (reviewer probe p09): bmc means bounded.
+    refuses(&bmc, "a bmc row must carry a bounded(N) label");
+    let labelled = tamper(&bmc, SAT, "\"label\": \"checked\"", "\"label\": \"bounded(7)\"");
+    refuses(&labelled, "reaches bounded(7)");
+    let text = tamper(&labelled, SAT, "\"rung\": \"checked\"", "\"rung\": \"bounded(7)\"");
     let report = check(&text).unwrap();
     let row = report.claims.iter().find(|c| c.id == SAT).unwrap();
     assert_eq!(row.rung, Rung::Bounded(7));
     assert!(row.rung < Rung::Exhaustive);
+    // A bounded label on any other kind is refused: it would hide a lower rung behind a name.
+    let plain = tamper(&real(), SAT, "\"label\": \"checked\"", "\"label\": \"bounded(7)\"");
+    refuses(&plain, "a bmc row must carry a bounded(N) label and no other row may");
+    // The reset row of probe p09 (kind switched to bmc, label left checked).
+    let p09 = tamper(&real(), "gate/ingot4/pc-w8/reset", "\"kind\": \"reset\"", "\"kind\": \"bmc\"");
+    refuses(&p09, "a bmc row must carry a bounded(N) label");
 }
 
 #[test]
-fn a_citing_row_is_ranked_no_higher_than_its_weakest_cited_row() {
+fn a_cited_row_cannot_be_bounded_so_a_citing_row_is_ranked_by_its_own_method() {
     let text = real();
-    // Weaken one cited row (the invariant base) to bounded(2): the step claim that rests on it
-    // can no longer be `checked`, and the manifest that still says so is refused.
+    // The invariant base labelled bounded(2): a base is an induction row, never a bmc row.
     let weak = tamper(
         &text,
         "gate/ingot4/inv/stack-ptr-w8/base",
         "\"label\": \"checked\"",
         "\"label\": \"bounded(2)\"",
     );
-    let weak = tamper(
-        &weak,
-        "gate/ingot4/inv/stack-ptr-w8/base",
-        "\"rung\": \"checked\"",
-        "\"rung\": \"bounded(2)\"",
-    );
-    refuses(&weak, "reaches bounded(2)");
-    // Stating the lower rung on the citing row makes the manifest consistent again.
-    let fixed = tamper(
-        &weak,
-        CITING,
-        "\"rung\": \"checked\"",
-        "\"rung\": \"bounded(2)\"",
-    );
-    let report = check(&fixed).unwrap();
-    assert_eq!(
-        report.claims.iter().find(|c| c.id == CITING).unwrap().rung,
-        Rung::Bounded(2)
-    );
+    refuses(&weak, "a bmc row must carry a bounded(N) label and no other row may");
+    // A restricted-domain enumeration that cites checked rows stays at the rung of its method.
+    let report = check(&text).unwrap();
+    let row = report.claims.iter().find(|c| c.id == ENUM_RESTRICTED).unwrap();
+    assert_eq!(row.rung, Rung::Tested);
+    assert_eq!(report.claims.iter().find(|c| c.id == CITING).unwrap().rung, Rung::Checked);
 }
-
-// ---------------------------------------------------------------------------
-// Assumptions
-// ---------------------------------------------------------------------------
 
 #[test]
 fn an_assumption_that_is_in_no_catalogue_is_refused() {
@@ -460,8 +446,8 @@ fn citations_must_resolve_and_must_not_chain() {
     refuses(
         &tamper(
             &text,
-            "gate/ingot4/inv/stack-ptr-w8/base",
-            "\"kind\": \"invariant-base\"",
+            SAT,
+            "\"kind\": \"block\"",
             "\"kind\": \"step-equiv\"",
         ),
         "a step-equiv row must cite",
@@ -473,7 +459,7 @@ fn citations_must_resolve_and_must_not_chain() {
             "\"gate/ingot4/stack-w8/reset\"]",
             "\"gate/ingot4/model/stack-d3-w3-under-inv/exhaustive\", \"gate/ingot4/stack-w8/reset\"]",
         ),
-        "which itself cites",
+        "which is about another module or chip",
     );
     // The kinds that cite must cite, and the others must not.
     refuses(
@@ -861,84 +847,123 @@ fn a_proposal_that_is_not_what_it_says_is_refused() {
 }
 
 // ---------------------------------------------------------------------------
-// Files
+// Review fixes (#20808): kind and method, minimum assumptions, closure, bounded(N)
 // ---------------------------------------------------------------------------
 
-/// A scratch directory under the system temp dir, removed on drop.
-struct Scratch(PathBuf);
+const TCB_ONLY: &str = "[\"tcb.bitblast.encoding-correct\", \"tcb.drat.checker-correct\"]";
 
-impl Scratch {
-    fn new(name: &str) -> Scratch {
-        let dir = std::env::temp_dir().join(format!("hw-claims-{}-{name}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).unwrap();
-        Scratch(dir)
+#[test]
+fn a_row_must_list_at_least_the_assumptions_its_kind_and_module_rest_on() {
+    // Probe p07: a refine row that keeps only the two tool-trust ids.
+    refuses(
+        &set_field(&real(), REFINE, "assumptions", TCB_ONLY),
+        "must list the assumption",
+    );
+    // Probe p08: an enumeration with no assumptions at all.
+    refuses(
+        &set_field(&real(), ENUM_FULL, "assumptions", "[]"),
+        "must list the assumption gate.model.is-netlist",
+    );
+    // Each group is enforced on its own: take one id out of an otherwise complete list.
+    let report = check(&real()).unwrap();
+    for id in [REFINE, CITING, "gate/ingot4/cpu-w8/reset", "gate/ingot4/pc-w8/reset", INDUCTION] {
+        let row = report.claims.iter().find(|c| c.id == id).unwrap();
+        for dropped in &row.assumptions {
+            // tcb.hw-proof / tcb.hnl ids are only a floor through the SAT group.
+            let kept: Vec<String> = row
+                .assumptions
+                .iter()
+                .filter(|a| *a != dropped)
+                .map(|a| format!("\"{a}\""))
+                .collect();
+            let text = set_field(&real(), id, "assumptions", &format!("[{}]", kept.join(", ")));
+            assert!(
+                check(&text).is_err(),
+                "{id} was accepted without {dropped}: every id of the real row is in its floor"
+            );
+        }
     }
-}
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
-    }
-}
-
-/// A root with the three signed files copied (and the proposal, if asked).
-fn scratch_root(name: &str, with_proposal: bool) -> Scratch {
-    let s = Scratch::new(name);
-    let dst = s.0.join("code/assumptions");
-    fs::create_dir_all(&dst).unwrap();
-    for f in [
-        "catalogue-v1.json",
-        "evidence-kinds.json",
-        "non-claims.json",
-    ] {
-        fs::copy(root().join("code/assumptions").join(f), dst.join(f)).unwrap();
-    }
-    if with_proposal {
-        fs::copy(root().join(PROPOSAL_PATH), s.0.join(PROPOSAL_PATH)).unwrap();
-    }
-    s
 }
 
 #[test]
-fn the_file_entry_points_refuse_what_they_cannot_read() {
-    // No repository above a bare temp directory.
-    let bare = Scratch::new("bare");
-    let manifest = bare.0.join("m.json");
-    fs::write(&manifest, real()).unwrap();
-    let e = check_hw_claims_file(&manifest).unwrap_err();
-    assert!(e.0.contains("not found above"), "{e}");
-    assert!(find_root(&bare.0.join("missing")).is_err());
+fn a_kind_fixes_the_method_that_may_carry_it() {
+    let text = real();
+    // Probe p12: an invariant base claimed as a full enumeration with one case.
+    let p12 = set_field(&text, INDUCTION, "method", "\"enumerated\"");
+    let p12 = set_field(&p12, INDUCTION, "domain", "\"full\"");
+    let p12 = set_field(&p12, INDUCTION, "proof", "null");
+    let p12 = set_field(&p12, INDUCTION, "exhaustive", "{\"cases\": 1, \"status\": \"pass\", \"domain\": \"full\"}");
+    let p12 = set_field(&p12, INDUCTION, "rung", "\"exhaustive\"");
+    refuses(&p12, "a invariant-base row cannot use the method enumerated");
+    // The other direction: a reset row or a refinement row as an enumeration, a block as induction.
+    for (id, m) in [
+        ("gate/ingot4/pc-w8/reset", "\"enumerated\""),
+        ("gate/ingot4/pc-w8/reset", "\"induction(1)\""),
+        (REFINE, "\"enumerated\""),
+        (REFINE, "\"induction(2)\""),
+        (SAT, "\"induction(1)\""),
+        (INDUCTION, "\"sat-drat\""),
+    ] {
+        refuses(&set_field(&text, id, "method", m), "cannot use the method");
+    }
+}
 
-    // A root without the proposal, then with it.
-    let no_proposal = scratch_root("noprop", false);
-    let e = check_hw_claims_at(&no_proposal.0, &manifest).unwrap_err();
-    assert!(e.0.contains("cannot read"), "{}", e.0);
-
-    let with = scratch_root("prop", true);
-    assert_eq!(
-        check_hw_claims_at(&with.0, &manifest).unwrap().claims.len(),
-        48
+#[test]
+fn a_refinement_or_step_row_cites_a_matching_closure() {
+    let text = real();
+    // Probe p10: a step-equiv row citing an unrelated checked block row.
+    refuses(
+        &set_field(&text, ENUM_RESTRICTED, "cites", "[\"gate/ingot4/alu/miter\"]"),
+        "about another module or chip",
     );
-    // The manifest next to such a root is found through find_root as well.
-    let inside = with.0.join("evidence");
-    fs::create_dir_all(&inside).unwrap();
-    fs::write(inside.join("m.json"), real()).unwrap();
-    assert_eq!(
-        check_hw_claims_file(&inside.join("m.json"))
-            .unwrap()
-            .claims
-            .len(),
-        48
+    // Probe p11: a refine row without its reset-second-form cite.
+    refuses(
+        &set_field(
+            &text,
+            REFINE,
+            "cites",
+            "[\"gate/ingot4/cpu-w8/inv/stack-ptr/base\", \"gate/ingot4/cpu-w8/inv/stack-ptr/step\"]",
+        ),
+        "exactly one reset-second-form",
     );
-    // A bare file name has no parent directory component: it is read from the current directory.
-    assert!(check_hw_claims_file(Path::new("no-such-manifest.json")).is_err());
+    // Without the base, without the step, and with a plain reset where the second form is due.
+    refuses(
+        &set_field(&text, REFINE, "cites", "[\"gate/ingot4/cpu-w8/inv/stack-ptr/step\", \"gate/ingot4/cpu-w8/reset\"]"),
+        "must cite each invariant base with its step",
+    );
+    refuses(
+        &set_field(&text, REFINE, "cites", "[\"gate/ingot4/cpu-w8/inv/stack-ptr/base\", \"gate/ingot4/cpu-w8/reset\"]"),
+        "must cite each invariant base with its step",
+    );
+    refuses(
+        &set_field(&text, CITING, "cites", "[\"gate/ingot4/inv/stack-ptr-w8/base\", \"gate/ingot4/inv/stack-ptr-w8/step\", \"gate/ingot4/pc-w8/reset\"]"),
+        "about another module or chip",
+    );
+    // A citing row cannot cite a row of another kind (an enumeration, a plain block).
+    refuses(
+        &set_field(&text, CITING, "cites", "[\"gate/ingot4/inv/stack-ptr-w8/base\", \"gate/ingot4/inv/stack-ptr-w8/step\", \"gate/ingot4/stack-w8/miter\", \"gate/ingot4/stack-w8/reset\"]"),
+        "which a step-equiv row does not rest on",
+    );
+}
 
-    // Not UTF-8, missing, and over the size cap.
-    fs::write(with.0.join("bad.json"), [0xff, 0xfe, 0x00]).unwrap();
-    let e = check_hw_claims_at(&with.0, &with.0.join("bad.json")).unwrap_err();
-    assert!(e.0.contains("not UTF-8"), "{}", e.0);
-    assert!(check_hw_claims_at(&with.0, &with.0.join("absent.json")).is_err());
-    fs::write(with.0.join("big.json"), vec![b' '; (1 << 20) + 1]).unwrap();
-    assert!(check_hw_claims_at(&with.0, &with.0.join("big.json")).is_err());
+#[test]
+fn bounded_n_is_spelled_plainly_and_is_at_least_one() {
+    // Probe p13: bounded(007) and bounded(0) on bmc rows.
+    let bmc = |label: &str| {
+        let t = tamper(&real(), SAT, "\"kind\": \"block\"", "\"kind\": \"bmc\"");
+        tamper(&t, SAT, "\"label\": \"checked\"", &format!("\"label\": \"{label}\""))
+    };
+    for label in ["bounded(007)", "bounded(0)", "bounded(+3)", "bounded(-1)", "bounded()", "bounded( 3)", "bounded(3"] {
+        let text = tamper(&bmc(label), SAT, "\"rung\": \"checked\"", "\"rung\": \"bounded(3)\"");
+        refuses(&text, "is not checked or bounded(N)");
+    }
+    // The rung spelling follows the same rule.
+    for rung in ["bounded(0)", "bounded(03)"] {
+        let text = tamper(&bmc("bounded(3)"), SAT, "\"rung\": \"checked\"", &format!("\"rung\": \"{rung}\""));
+        assert!(check(&text).is_err(), "{rung} was accepted");
+    }
+    // Induction depths too: induction(0) and induction(01).
+    for m in ["induction(0)", "induction(01)"] {
+        refuses(&set_field(&real(), INDUCTION, "method", &format!("\"{m}\"")), "unknown method");
+    }
 }

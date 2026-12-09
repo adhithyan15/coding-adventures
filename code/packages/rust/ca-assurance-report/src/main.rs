@@ -63,10 +63,11 @@ fn print_usage() {
     eprintln!("                         exits 1. A lane the registry lacks (ABSENT) or only plans (PLANNED) is reported and");
     eprintln!("                         exits 0, unless --require-active is given");
     eprintln!("  --require-active       With --check-lane: exit 1 unless the lane is active and every readiness check passed");
-    eprintln!("  --repo-root <DIR>      With --check-lane: the repository root (default: .)");
+    eprintln!("  --repo-root <DIR>      With --check-lane or --check-hw-claims: the repository root, the one trust root (default: .)");
     eprintln!("  --check-hw-claims <FILE>  Check a hardware claim manifest (VER18 section 8.8, e.g. an ingot4-proofs");
     eprintln!("                         evidence/hw-claims.json) against the signed catalogue and the unsigned id proposal,");
-    eprintln!("                         recompute every rung, and print the rows; exit 1 on any refusal");
+    eprintln!("                         recompute every rung, re-derive every row from the receipt files it names (read from");
+    eprintln!("                         --package-dir), and print the rows; exit 1 on any refusal");
     eprintln!("  --registry <FILE>      Path to weakness-registry-v1.json");
     eprintln!("  --commit <SHA>         Commit SHA to record in generated report");
     eprintln!("  --help                 Display this help message");
@@ -232,7 +233,29 @@ fn main() {
             eprintln!("Error: --check-hw-claims cannot be combined with --check, --generate or --check-lane");
             exit(2);
         }
-        match coding_adventures_ca_assurance_report::hardware::check_hw_claims_file(&manifest) {
+        if require_active {
+            eprintln!("Error: --require-active is only meaningful with --check-lane");
+            exit(2);
+        }
+        // The trust root is the one the caller names (--repo-root), else the working directory
+        // (its nearest ancestor holding the signed catalogue); never anything found below the
+        // manifest. The receipt names resolve against --package-dir, else the manifest's
+        // grandparent (<package>/evidence/hw-claims.json).
+        let result = match (&repo_root, &package_dir) {
+            (None, None) => coding_adventures_ca_assurance_report::hardware::check_hw_claims_file(&manifest),
+            (root, package) => {
+                let root = root.clone().unwrap_or_else(|| PathBuf::from("."));
+                let package = package.clone().unwrap_or_else(|| {
+                    manifest
+                        .canonicalize()
+                        .ok()
+                        .and_then(|m| m.parent().and_then(|p| p.parent()).map(PathBuf::from))
+                        .unwrap_or_else(|| PathBuf::from("."))
+                });
+                coding_adventures_ca_assurance_report::hardware::check_hw_claims_at(&root, &package, &manifest)
+            }
+        };
+        match result {
             Ok(report) => {
                 print!("{}", report.render());
                 exit(0);

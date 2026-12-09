@@ -51,7 +51,6 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 
 use crate::catalogue::{is_hex64, is_id, Catalogue, CatalogueSet, STACK_LAYERS};
-use crate::evidence::read_capped;
 use crate::json::JsonValue;
 
 /// The schema name a hardware claim manifest declares.
@@ -62,6 +61,8 @@ pub const PROPOSAL_SCHEMA: &str = "ver13-proposed-ids-v1";
 pub const PROPOSAL_PATH: &str = "code/assumptions/ingot4-ids.proposed.json";
 /// The largest manifest or proposal file read (the real manifest is under 100 KiB).
 pub const MAX_HW_BYTES: u64 = 1 << 20;
+/// The largest receipt file read (the real ones are under 200 KiB).
+pub const MAX_RECEIPT_BYTES: u64 = 4 << 20;
 /// The tool-trust ids every certificate-backed row rests on. The release gate adds the same ids
 /// itself (`ALWAYS_ASSUMED` in `release_gate.py`); a row that omits them is refused so the
 /// manifest is honest on its own.
@@ -130,9 +131,7 @@ impl Method {
                 let k = s
                     .strip_prefix("induction(")
                     .and_then(|t| t.strip_suffix(')'))
-                    .filter(|t| !t.is_empty() && t.bytes().all(|b| b.is_ascii_digit()))
-                    .and_then(|t| t.parse::<u32>().ok())
-                    .filter(|k| *k >= 1);
+                    .and_then(pos_int);
                 match k {
                     Some(k) => Ok(Method::Induction(k)),
                     None => bad(format!("unknown method {s:?}")),
@@ -149,6 +148,15 @@ impl Method {
             Method::Induction(k) => format!("induction({k})"),
         }
     }
+}
+
+/// A positive integer written the one way: ASCII digits, no sign, no leading zero, fits `u32`.
+/// So `bounded(0)`, `bounded(007)` and `induction(01)` are not spellings of anything.
+pub(crate) fn pos_int(t: &str) -> Option<u32> {
+    if t.is_empty() || t.starts_with('0') || !t.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    t.parse().ok()
 }
 
 /// One row, read and held to the ladder.
@@ -405,6 +413,7 @@ fn token_list(v: &JsonValue, what: &str) -> Result<Vec<String>, HwError> {
 /// The parts of a row read before the cross-row checks.
 struct Raw {
     claim: HwClaim,
+    kind: String,
     stated: String,
 }
 
@@ -445,7 +454,7 @@ fn read_row(row: &JsonValue, catalogue: &Catalogue, proposal: &Proposal) -> Resu
     let stated = str_of(row, "rung", id)?;
     // The word the whole design exists not to print. Refused first, wherever a status word lives.
     for (field, value) in [("rung", stated), ("method", method_text), ("kind", kind)] {
-        if value.contains("proved") {
+        if value.to_ascii_lowercase().contains("proved") {
             return bad(format!(
                 "{id}: {field} says {value:?}; nothing here can be proved, the ceiling is checked"
             ));
@@ -455,6 +464,11 @@ fn read_row(row: &JsonValue, catalogue: &Catalogue, proposal: &Proposal) -> Resu
         return bad(format!("{id}: unknown kind {kind:?}"));
     }
     let method = Method::parse(method_text).map_err(|e| HwError(format!("{id}: {}", e.0)))?;
+    if !kind_allows(kind, method) {
+        return bad(format!(
+            "{id}: a {kind} row cannot use the method {method_text}"
+        ));
+    }
     let domain = str_of(row, "domain", id)?;
 
     let evidence = token_list(row.get("evidence").unwrap_or(&JsonValue::Null), "evidence")?;
@@ -488,12 +502,22 @@ fn read_row(row: &JsonValue, catalogue: &Catalogue, proposal: &Proposal) -> Resu
         }
     }
 
-    let own = own_rung(row, id, method, domain, &assumptions)?;
+    let own = own_rung(row, id, kind, method, domain, &assumptions)?;
     let citing = CITING_KINDS.contains(&kind);
     if citing == cites.is_empty() {
         return bad(format!(
             "{id}: a {kind} row {} cite the rows it rests on",
             if citing { "must" } else { "must not" }
+        ));
+    }
+    // The least a row of this kind, method and module rests on (VER18 section 9.3). A row may
+    // list more, never fewer: dropping an id would make the row look less conditional.
+    if let Some(missing) = minimum_assumptions(kind, method, symbol)
+        .into_iter()
+        .find(|m| !assumptions.iter().any(|a| a == m))
+    {
+        return bad(format!(
+            "{id}: a {kind} row of {symbol} must list the assumption {missing}"
         ));
     }
     Ok(Raw {
@@ -506,6 +530,7 @@ fn read_row(row: &JsonValue, catalogue: &Catalogue, proposal: &Proposal) -> Resu
             assumptions,
             unsigned,
         },
+        kind: kind.to_string(),
         stated: stated.to_string(),
     })
 }
@@ -514,6 +539,7 @@ fn read_row(row: &JsonValue, catalogue: &Catalogue, proposal: &Proposal) -> Resu
 fn own_rung(
     row: &JsonValue,
     id: &str,
+    kind: &str,
     method: Method,
     domain: &str,
     assumptions: &[String],
@@ -580,22 +606,118 @@ fn own_rung(
                 ));
             }
             let label = str_of(proof, "label", id)?;
-            match label {
-                "checked" => Ok(Rung::Checked),
-                _ => match label
-                    .strip_prefix("bounded(")
-                    .and_then(|t| t.strip_suffix(')'))
-                    .filter(|t| !t.is_empty() && t.bytes().all(|b| b.is_ascii_digit()))
-                    .and_then(|t| t.parse::<u32>().ok())
-                {
-                    Some(n) => Ok(Rung::Bounded(n)),
-                    None => bad(format!(
-                        "{id}: proof label {label:?} is not checked or bounded(N)"
-                    )),
+            // `bounded(N)` is what a `bmc(N)` claim reaches and nothing else may carry it; a
+            // `bmc` row may not be called `checked`, which would claim the unbounded result.
+            let rung = match label.strip_prefix("bounded(").and_then(|t| t.strip_suffix(')')) {
+                _ if label == "checked" => Rung::Checked,
+                Some(t) => match pos_int(t) {
+                    Some(n) => Rung::Bounded(n),
+                    None => return bad(format!("{id}: proof label {label:?} is not checked or bounded(N)")),
                 },
+                None => return bad(format!("{id}: proof label {label:?} is not checked or bounded(N)")),
+            };
+            if (kind == "bmc") != matches!(rung, Rung::Bounded(_)) {
+                return bad(format!(
+                    "{id}: a bmc row must carry a bounded(N) label and no other row may"
+                ));
             }
+            Ok(rung)
         }
     }
+}
+
+/// Which methods a kind of row may use (VER18 sections 2.3 and 8.2): a `block` or a
+/// `step-equiv` row is an enumeration or a miter, an invariant row is an induction, every other
+/// kind (reset, refine, bmc) is a miter.
+fn kind_allows(kind: &str, method: Method) -> bool {
+    match kind {
+        "block" | "step-equiv" => matches!(method, Method::Enumerated | Method::SatDrat),
+        "invariant-base" | "invariant-step" => matches!(method, Method::Induction(_)),
+        _ => matches!(method, Method::SatDrat),
+    }
+}
+
+// The VER18 section 9.3 groups. They are written out here and, separately, in the chip client's
+// emitter (`ingot4-proofs/src/evidence.rs`): the reader must not trust the code it checks.
+const BASE_IDS: [&str; 2] = ["gate.model.is-netlist", "gate.primitives.correct"];
+const SAT_IDS: [&str; 4] = [
+    "tcb.bitblast.encoding-correct",
+    "tcb.drat.checker-correct",
+    "tcb.hnl.from-netlist-correct",
+    "tcb.hw-proof.control-faithful",
+];
+const SEQUENTIAL_IDS: [&str; 3] = [
+    "gate.reset.async-controls-state-independent",
+    "gate.sequential.ideal-dff",
+    "gate.single-clock-domain",
+];
+const RESET_IDS: [&str; 1] = ["gate.reset.single-clock"];
+const REFINE_IDS: [&str; 6] = [
+    "gate.clocking.bounded-cycles-per-instruction",
+    "gate.isa-equivalence",
+    "gate.isa-model.matches-oracles",
+    "gate.isa-model.rust-not-warrant",
+    "gate.memory.abstraction",
+    "gate.rom.latency-zero",
+];
+/// The modules with no state. Every other module is treated as sequential, which can only add
+/// assumptions. Kept here, once, for this crate; the emitter keeps its own copy.
+const COMBINATIONAL_SYMBOLS: [&str; 3] = ["ingot4_alu", "ingot4_decoder", "ingot4_jcn_taken"];
+
+/// The assumption ids a row must list at least (VER18 section 9.3).
+pub(crate) fn minimum_assumptions(kind: &str, method: Method, symbol: &str) -> Vec<&'static str> {
+    let mut v: Vec<&'static str> = BASE_IDS.to_vec();
+    if method != Method::Enumerated {
+        v.extend(SAT_IDS);
+    }
+    if !COMBINATIONAL_SYMBOLS.contains(&symbol) {
+        v.extend(SEQUENTIAL_IDS);
+    }
+    match kind {
+        "reset" | "reset-second-form" => v.extend(RESET_IDS),
+        "refine" => {
+            v.extend(RESET_IDS);
+            v.extend(REFINE_IDS);
+        }
+        _ => {}
+    }
+    v
+}
+
+/// The citation closure of one citing row (VER18 section 8.8): it must cite exactly the rows it
+/// rests on, all of one claim: every cited invariant base with its matching step (same id up to
+/// `/base` or `/step`), and one reset row (`reset` for a `step-equiv`, `reset-second-form` for a
+/// `refine`); all of the citing row's module and chip. Anything else cited is refused.
+fn check_closure(row: &Raw, raws: &[Raw], index: &BTreeMap<&str, usize>) -> Result<(), HwError> {
+    let id = row.claim.id.as_str();
+    let want_reset = if row.kind == "refine" { "reset-second-form" } else { "reset" };
+    let chip = |s: &str| s.splitn(3, '/').take(2).collect::<Vec<_>>().join("/");
+    let (mut bases, mut steps, mut resets) = (BTreeSet::new(), BTreeSet::new(), 0);
+    for c in &row.claim.cites {
+        // `index` resolved every citation before this runs.
+        let cited = &raws[index[c.as_str()]];
+        if cited.claim.symbol != row.claim.symbol || chip(c) != chip(id) {
+            return bad(format!("{id} cites {c}, which is about another module or chip"));
+        }
+        let stem = c.rsplit_once('/').map_or("", |(a, _)| a).to_string();
+        match cited.kind.as_str() {
+            "invariant-base" => {
+                bases.insert(stem);
+            }
+            "invariant-step" => {
+                steps.insert(stem);
+            }
+            k if k == want_reset => resets += 1,
+            k => return bad(format!("{id} cites {c}, a {k} row, which a {} row does not rest on", row.kind)),
+        }
+    }
+    if bases.is_empty() || bases != steps || resets != 1 {
+        return bad(format!(
+            "{id}: a {} row must cite each invariant base with its step and exactly one {want_reset} row",
+            row.kind
+        ));
+    }
+    Ok(())
 }
 
 /// Check a hardware claim manifest against the catalogue and the unsigned proposal.
@@ -651,6 +773,16 @@ pub fn check_hw_claims(
     }
     // Citations: each resolves, and a cited row cites nothing, so one level of `min` is the
     // whole fixed point (the same shape as `hw_proof::rungs`).
+    for r in &raws {
+        for c in &r.claim.cites {
+            if !index.contains_key(c.as_str()) {
+                return bad(format!("{} cites {c}, which is not a row", r.claim.id));
+            }
+        }
+    }
+    for r in raws.iter().filter(|r| !r.claim.cites.is_empty()) {
+        check_closure(r, &raws, &index)?;
+    }
     let alone: Vec<Rung> = raws.iter().map(|r| r.claim.rung).collect();
     let mut ranked = Vec::with_capacity(raws.len());
     for r in &raws {
@@ -707,24 +839,137 @@ pub fn find_root(start: &Path) -> Result<PathBuf, HwError> {
     ))
 }
 
-/// Read a UTF-8 file of at most [`MAX_HW_BYTES`].
+/// Read a regular file of at most `cap` bytes, refusing a symlink or a special file (a FIFO,
+/// a device, a directory). The path is checked with `symlink_metadata` (it does not follow a
+/// link), and the opened handle is checked again, so a swap between the two is also caught.
+pub fn read_regular(path: &Path, cap: u64) -> Result<Vec<u8>, HwError> {
+    use std::io::Read as _;
+    let shown = path.display();
+    let meta = std::fs::symlink_metadata(path).map_err(|e| HwError(format!("{shown}: {e}")))?;
+    if !meta.file_type().is_file() {
+        return bad(format!("{shown} is not a regular file (a symlink or special file is refused)"));
+    }
+    let file = std::fs::File::open(path).map_err(|e| HwError(format!("{shown}: {e}")))?;
+    let opened = file.metadata().map_err(|e| HwError(format!("{shown}: {e}")))?;
+    if !opened.is_file() {
+        return bad(format!("{shown} is not a regular file"));
+    }
+    let mut bytes = Vec::new();
+    file.take(cap + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|e| HwError(format!("{shown}: {e}")))?;
+    if bytes.len() as u64 > cap {
+        return bad(format!("{shown} is larger than the {cap}-byte limit"));
+    }
+    Ok(bytes)
+}
+
+/// Read a UTF-8 file of at most [`MAX_HW_BYTES`], through [`read_regular`].
 fn read_text(path: &Path) -> Result<String, HwError> {
-    let bytes = read_capped(path, MAX_HW_BYTES).map_err(|e| HwError(e.0))?;
+    let bytes = read_regular(path, MAX_HW_BYTES)?;
     String::from_utf8(bytes).map_err(|_| HwError(format!("{} is not UTF-8", path.display())))
 }
 
-/// Check the manifest file `manifest`: find the repository above it ([`find_root`]) and run
-/// [`check_hw_claims_at`] there.
+/// Check the manifest file `manifest` from the current directory: the trust root is the
+/// nearest ancestor of the working directory holding the signed catalogue, and the package
+/// directory (where the manifest's receipt names resolve) is the manifest's grandparent
+/// (`<package>/evidence/hw-claims.json`).
 pub fn check_hw_claims_file(manifest: &Path) -> Result<HwReport, HwError> {
-    let dir = manifest.parent().filter(|p| !p.as_os_str().is_empty());
-    let root = find_root(dir.unwrap_or(Path::new(".")))?;
-    check_hw_claims_at(&root, manifest)
+    let cwd = std::env::current_dir().map_err(|e| HwError(format!("working directory: {e}")))?;
+    let root = find_root(&cwd)?;
+    let package = manifest
+        .canonicalize()
+        .ok()
+        .and_then(|m| m.parent().and_then(Path::parent).map(Path::to_path_buf))
+        .ok_or_else(|| HwError(format!("{}: no package directory above it", manifest.display())))?;
+    check_hw_claims_at(&root, &package, manifest)
 }
 
-/// Check the manifest file `manifest` against the repository at `root`: load the signed
-/// catalogue and the unsigned proposal from that one checkout, then run [`check_hw_claims`].
-pub fn check_hw_claims_at(root: &Path, manifest: &Path) -> Result<HwReport, HwError> {
-    let set = CatalogueSet::load_from_root(root).map_err(|e| HwError(e.0))?;
+/// Refuse a trust file shadowed below the root: the signed catalogue, the unsigned proposal and
+/// the assumptions directory must be the repository's own (at `root`), never one found between
+/// the manifest and the root, where a package could plant a copy it controls.
+fn refuse_shadow(root: &Path, manifest: &Path) -> Result<(), HwError> {
+    let Some(dir) = manifest.parent() else {
+        return Ok(());
+    };
+    for d in dir.ancestors().take_while(|d| *d != root) {
+        for rel in [
+            "code/assumptions",
+            crate::catalogue::CATALOGUE_PATH,
+            PROPOSAL_PATH,
+        ] {
+            if std::fs::symlink_metadata(d.join(rel)).is_ok() {
+                return bad(format!(
+                    "{} sits below the manifest's package; the trust files come from the repository root only",
+                    d.join(rel).display()
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Check the manifest file `manifest` against the repository at `root`.
+///
+/// * `root` is the trust root, given by the caller (`--repo-root`), never discovered from the
+///   manifest. The manifest and the package must lie inside it, and no catalogue, proposal or
+///   assumptions directory may sit between them and the root ([`refuse_shadow`]).
+/// * The signed catalogue and the unsigned proposal are read from `root` only.
+/// * `package` is the directory the manifest's receipt names are relative to. The receipts are
+///   read from there (plain files, size-capped, no symlink), their SHA-256 is checked, and every
+///   manifest row is re-derived from its receipt line ([`crate::hardware_receipts`]).
+pub fn check_hw_claims_at(
+    root: &Path,
+    package: &Path,
+    manifest: &Path,
+) -> Result<HwReport, HwError> {
+    let canon = |p: &Path| {
+        p.canonicalize()
+            .map_err(|e| HwError(format!("{}: {e}", p.display())))
+    };
+    let (root, package, manifest_path) = (canon(root)?, canon(package)?, canon(manifest)?);
+    if !package.starts_with(&root) || !manifest_path.starts_with(&package) {
+        return bad("the manifest must lie inside its package, and the package inside the repository root");
+    }
+    refuse_shadow(&root, &manifest_path)?;
+    refuse_shadow(&root, &package.join("x"))?;
+    let set = CatalogueSet::load_from_root(&root).map_err(|e| HwError(e.0))?;
+    for rel in [
+        crate::catalogue::CATALOGUE_PATH,
+        crate::catalogue::EVIDENCE_KINDS_PATH,
+        crate::catalogue::NON_CLAIMS_PATH,
+        PROPOSAL_PATH,
+    ] {
+        let meta = std::fs::symlink_metadata(root.join(rel))
+            .map_err(|e| HwError(format!("{rel}: {e}")))?;
+        if !meta.file_type().is_file() {
+            return bad(format!("{rel} is not a regular file (a symlink is refused)"));
+        }
+    }
     let proposal = parse_proposal(&read_text(&root.join(PROPOSAL_PATH))?, &set.catalogue)?;
-    check_hw_claims(&read_text(manifest)?, &set.catalogue, &proposal)
+    // Read the path as given, not its canonical form: a symlinked manifest must be refused,
+    // not followed.
+    let text = read_text(manifest)?;
+    let report = check_hw_claims(&text, &set.catalogue, &proposal)?;
+    // The receipts the manifest lists: read here, parsed by an independent reader.
+    let doc = JsonValue::parse(&text).map_err(|e| HwError(format!("manifest: {e}")))?;
+    let mut receipts = Vec::new();
+    for entry in doc.get("receipts").and_then(JsonValue::as_array).unwrap_or(&[]) {
+        let file = entry.get("file").and_then(JsonValue::as_str).unwrap_or("");
+        if !crate::hardware_receipts::receipt_name_ok(file) {
+            return bad(format!("receipt file {file:?} is not a plain relative name"));
+        }
+        let path = package.join(file);
+        // A receipt reached through a symlinked directory could live outside the package.
+        let inside = path.canonicalize().is_ok_and(|c| c.starts_with(&package));
+        if !inside {
+            return bad(format!("receipt file {file} does not resolve inside the package"));
+        }
+        let bytes = read_regular(&path, MAX_RECEIPT_BYTES)?;
+        let body = String::from_utf8(bytes)
+            .map_err(|_| HwError(format!("{file} is not UTF-8")))?;
+        receipts.push((file.to_string(), body));
+    }
+    crate::hardware_receipts::cross_check(&text, &receipts)?;
+    Ok(report)
 }

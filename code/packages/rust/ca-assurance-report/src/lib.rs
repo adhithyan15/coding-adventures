@@ -14,6 +14,7 @@ pub mod catalogue;
 pub mod checker;
 pub mod evidence;
 pub mod hardware;
+pub mod hardware_receipts;
 pub mod json;
 pub mod lane_evidence;
 pub mod lane_loader;
