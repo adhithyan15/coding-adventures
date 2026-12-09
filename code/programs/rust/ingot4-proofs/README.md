@@ -463,7 +463,7 @@ translates the one into the other, deterministically, and the translation is com
 ```bash
 cargo run --release -- gen-evidence     # write evidence/hw-claims.json from the committed receipts
 cargo run --release -- check-evidence   # regenerate in memory, compare byte for byte (HW09-style: first differing line)
-cargo run -p coding_adventures_ca_assurance_report -- --check-hw-claims evidence/hw-claims.json
+cargo run -p coding_adventures_ca_assurance_report -- --check-hw-claims evidence/hw-claims.json --repo-root ../../../.. --package-dir .
 ```
 
 **One claim row per receipt row** (48 for the two receipts), each with:
@@ -486,6 +486,13 @@ proof block and citations, refuses an assumption id that is in neither the signe
 proposal `code/assumptions/ingot4-ids.proposed.json`, and refuses a certificate-backed row that omits the two
 open tool-trust ids. The nine ids of the proposal are reported on every row that uses them as **open and
 unsigned**; signing them is the owner's step (`code/assumptions/PROPOSED-ingot4-hardware-ids.md`).
+
+The reader does not trust the manifest alone: it reads `receipts/blocks.txt` and `receipts/cpu.txt` with its own,
+separately written parser, checks their SHA-256 and requires every row to equal its receipt line (so a manifest
+edited consistently, domain and method and rung together, is refused). It also requires a kind to use its method
+(`bmc` only with `bounded(N)`), at least the minimum assumptions of the row's kind and module, a closed citation
+set, and reads the signed catalogue and the unsigned proposal only from the explicit `--repo-root`. The emitter
+refuses the same rows itself.
 
 The certificate is the digest of the obligation's CNF, not of the DRAT file: the DRAT digest depends on
 `cdcl-sat`'s source (VER18 8.1), so a committed file holding it would go red on every solver edit. That a DRAT

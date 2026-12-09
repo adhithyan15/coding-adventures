@@ -1994,6 +1994,37 @@ Section 8.8 sketched the emitter; this is what was built, and where it differs.
   in `catalogue-v1.json` or in that file, reports the latter as **open and unsigned** on every row that uses
   them, and refuses any other id. The signed files are unchanged. The per-id buckets are a proposal for the
   owner's signature.
+* **Review amendments: the reader verifies the receipts, not only the manifest (#20808 review).** A
+  manifest can be edited consistently (domain, method, case count and rung together), so
+  `--check-hw-claims` now reads the receipt files too. `src/hardware_receipts.rs` is a second,
+  independently written, strict and bounded receipt parser (it shares no code with the emitter). The
+  reader reads each file the manifest lists (a plain file, size-capped, no symlink), checks its SHA-256,
+  requires the manifest's rows to be the receipt rows in order, each exactly once and each naming its own
+  file in `receipt`, and re-derives symbol, method, domain, kind, case count, CNF certificate,
+  certificate kind, label and cites from the receipt line; any difference is a refusal. A manifest that
+  lists no receipt is refused.
+* **Kind fixes method; bmc is bounded.** `invariant-base` and `invariant-step` rows are `induction(k)`;
+  `reset`, `reset-second-form`, `refine` and `bmc` rows are `sat-drat`; `block` and `step-equiv` rows are
+  `enumerated` or `sat-drat`. `kind == bmc` if and only if the label is `bounded(N)`, so a bmc row cannot
+  be labelled `checked` and no other row can hide a lower rung behind a bound. `N` and `k` are at least 1
+  with no sign and no leading zero. The emitter refuses the same rows (and a kind outside the list).
+* **Minimum assumptions.** A row must list a superset of the 9.3 groups for its kind, method and module
+  (BASE; SAT for a non-enumeration; SEQUENTIAL unless the module is `ingot4_alu`, `ingot4_decoder` or
+  `ingot4_jcn_taken`; RESET for a reset row; RESET and REFINE for a refine row). It may list more, never
+  fewer.
+* **Citation closure.** A `step-equiv` row cites each invariant base with its step (same id up to `/base`
+  and `/step`) and exactly one `reset` row; a `refine` row the same with one `reset-second-form` row. Every
+  cited row has the citing row's module and chip, and no other kind may be cited. The emitter's `rungs`
+  enforces the same rule.
+* **One trust root.** `--repo-root <dir>` (else the working directory's nearest ancestor holding the signed
+  catalogue) is the only place the catalogue, the evidence-kinds and non-claims files and the unsigned
+  proposal are read from; `--package-dir <dir>` is where the receipt names resolve (default: the
+  manifest's grandparent). A `code/assumptions` directory (or a catalogue or proposal) found between the
+  manifest and the root is refused, as is a manifest outside its package or a package outside the root.
+  The manifest, receipts, catalogue, evidence-kinds, non-claims and proposal must be regular files: a
+  symlink or special file is refused (checked on the path and again on the open handle). The catalogue
+  is not pinned by digest here (a pin would go red on every signed edit; the signed file is the owner's).
+  `BUILD` and `BUILD_windows` pass both flags.
 * **Ceiling.** No row is above `checked`, and a SAT or induction row must list the two open `tcb.*` ids of
   the encoder and the checker or it is refused. Of the 48 rows, 8 are enumerations (seven `exhaustive`, one restricted and `tested`) and 40 are
   `checked` (30 `sat-drat`, 10 `induction(1)`).

@@ -48,7 +48,7 @@
 //! establishes on every build; the manifest only says which obligation it was about.
 
 use coding_adventures_sha256::sha256_hex;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 
 /// The manifest schema name (read by `ca-assurance-report`).
@@ -189,6 +189,40 @@ fn token_ok(s: &str) -> bool {
             .all(|b| b.is_ascii_graphic() && b != b'"' && b != b'\\')
 }
 
+/// A value that is copied into the manifest: `[A-Za-z0-9_./:+-]`, 1 to 256 bytes. This is
+/// the reader's rule (`ca-assurance-report`), so a row the emitter writes is one the reader can
+/// accept, and a stray byte is refused here instead of reaching the JSON.
+fn plain(s: &str) -> bool {
+    !s.is_empty()
+        && s.len() <= 256
+        && s.bytes().all(|b| {
+            b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b'/' | b':' | b'+' | b'-')
+        })
+}
+
+/// The kinds of row the trailer may name (VER18 section 8.2); a row without a trailer is a
+/// `block`.
+const KINDS: [&str; 8] = [
+    "block",
+    "reset",
+    "reset-second-form",
+    "invariant-base",
+    "invariant-step",
+    "bmc",
+    "step-equiv",
+    "refine",
+];
+
+/// Whether `method` may carry a row of `kind`: a block or step-equiv row is an enumeration or a
+/// miter, an invariant row is an induction, every other kind is a miter.
+fn kind_allows(kind: &str, method: &str) -> bool {
+    match kind {
+        "block" | "step-equiv" => matches!(method, "enumerated" | "sat-drat"),
+        "invariant-base" | "invariant-step" => method == "induction",
+        _ => method == "sat-drat",
+    }
+}
+
 /// 64 lowercase hex digits.
 fn is_hex64(s: &str) -> bool {
     s.len() == 64 && s.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
@@ -199,10 +233,15 @@ fn opt(s: &str) -> Option<String> {
     (s != "-").then(|| s.to_string())
 }
 
-/// A number field, or `-`.
+/// A number field, or `-`: ASCII digits only, no sign and no leading zero (`007` and `+3` are
+/// refused, so one number has one spelling).
 fn num<T: std::str::FromStr>(what: &str, s: &str) -> Result<Option<T>, String> {
     if s == "-" {
         return Ok(None);
+    }
+    if !s.bytes().all(|b| b.is_ascii_digit()) || s.is_empty() || (s.len() > 1 && s.starts_with('0'))
+    {
+        return Err(format!("{what} must be a plain number or -, not {s:?}"));
     }
     s.parse::<T>()
         .map(Some)
@@ -250,6 +289,12 @@ pub fn parse_row(line: &str) -> Result<ReceiptRow, String> {
     if !matches!(method.as_str(), "enumerated" | "sat-drat" | "induction") {
         return Err(format!("{id}: unknown method {method:?}"));
     }
+    let kind_name = if trailer { f("kind") } else { "block" };
+    if !kind_allows(kind_name, &method) {
+        return Err(format!(
+            "{id}: a {kind_name} row cannot use the method {method}"
+        ));
+    }
     let verdict = f("verdict");
     let verdict_ok = match method.as_str() {
         "enumerated" => verdict == "enumerated-equal",
@@ -282,16 +327,42 @@ pub fn parse_row(line: &str) -> Result<ReceiptRow, String> {
     if method == "enumerated" && cases.is_none_or(|n| n == 0) {
         return Err(format!("{id}: an enumeration needs a positive case count"));
     }
+    let id_ok = plain(&id);
+    if !id_ok || !plain(f("module")) || (domain != "-" && !plain(&domain)) {
+        return Err(format!(
+            "{id}: the id, module or domain is not a plain token ([A-Za-z0-9_./:+-], at most 256 bytes)"
+        ));
+    }
+    if f("collapsed") != "-" && !plain(f("collapsed")) {
+        return Err(format!("{id}: collapsed is not a plain token"));
+    }
+    for name in ["inv", "reset"] {
+        if f(name) != "-" && !plain(f(name)) {
+            return Err(format!("{id}: {name} is not a plain token"));
+        }
+    }
     let (kind, bounded, cites) = if trailer {
         let cites = match f("cites") {
             "-" => Vec::new(),
             list => list.split(',').map(str::to_string).collect(),
         };
-        (
-            Some(f("kind").to_string()),
-            num::<u32>("bounded", f("bounded")).map_err(|e| format!("{id}: {e}"))?,
-            cites,
-        )
+        let kind = f("kind");
+        if !KINDS.contains(&kind) {
+            return Err(format!("{id}: unknown kind {kind:?}"));
+        }
+        if let Some(c) = cites.iter().find(|c: &&String| !plain(c)) {
+            return Err(format!("{id}: cite {c:?} is not a plain token"));
+        }
+        let bounded = num::<u32>("bounded", f("bounded")).map_err(|e| format!("{id}: {e}"))?;
+        // `bounded` is the bmc row's N, at least 1, and only a bmc row has one.
+        if (kind == "bmc") != bounded.is_some_and(|n| n >= 1)
+            || (kind != "bmc" && bounded.is_some())
+        {
+            return Err(format!(
+                "{id}: kind bmc needs bounded N >= 1, and no other kind may carry bounded"
+            ));
+        }
+        (Some(kind.to_string()), bounded, cites)
     } else {
         (None, None, Vec::new())
     };
@@ -345,6 +416,77 @@ fn own_rung(r: &ReceiptRow) -> Rung {
     }
 }
 
+/// The kind a row has: the trailer's, or `block` for a row without one.
+fn kind_of(r: &ReceiptRow) -> &str {
+    r.kind.as_deref().unwrap_or("block")
+}
+
+/// The citation closure of one row. Only a `step-equiv` and a `refine` row cite; they cite
+/// exactly the rows they rest on, all about the citing row's own module and chip: each
+/// invariant base together with its step (the same id up to `/base` and `/step`), and one reset
+/// row (`reset` for a step-equiv, `reset-second-form` for a refine). A row of any other kind
+/// cites nothing. This is the same rule the reader holds a manifest to, written again here.
+fn closure(
+    r: &ReceiptRow,
+    rows: &[ReceiptRow],
+    index: &BTreeMap<&str, usize>,
+) -> Result<(), String> {
+    let kind = kind_of(r);
+    let citing = matches!(kind, "step-equiv" | "refine");
+    if citing == r.cites.is_empty() {
+        return Err(format!(
+            "{}: a {kind} row {} cite the rows it rests on",
+            r.id,
+            if citing { "must" } else { "must not" }
+        ));
+    }
+    if !citing {
+        return Ok(());
+    }
+    let want_reset = if kind == "refine" {
+        "reset-second-form"
+    } else {
+        "reset"
+    };
+    let chip = |s: &str| s.splitn(3, '/').take(2).collect::<Vec<_>>().join("/");
+    let (mut bases, mut steps, mut resets) = (BTreeSet::new(), BTreeSet::new(), 0);
+    for c in &r.cites {
+        let &j = index
+            .get(c.as_str())
+            .ok_or_else(|| format!("{} cites {c}, which is not a row", r.id))?;
+        let cited = &rows[j];
+        if cited.module != r.module || chip(c) != chip(&r.id) {
+            return Err(format!(
+                "{} cites {c}, which is about another module or chip",
+                r.id
+            ));
+        }
+        let stem = c.rsplit_once('/').map_or("", |(a, _)| a).to_string();
+        match kind_of(cited) {
+            "invariant-base" => {
+                bases.insert(stem);
+            }
+            "invariant-step" => {
+                steps.insert(stem);
+            }
+            k if k == want_reset => resets += 1,
+            k => {
+                return Err(format!(
+                    "{} cites {c}, a {k} row, which a {kind} row does not rest on",
+                    r.id
+                ))
+            }
+        }
+    }
+    if bases.is_empty() || bases != steps || resets != 1 {
+        return Err(format!(
+            "{}: a {kind} row must cite each invariant base with its step and exactly one {want_reset} row",
+            r.id
+        ));
+    }
+    Ok(())
+}
+
 /// The rung of every row, citations resolved: a row that cites ranks no higher than its weakest
 /// cited row, a cited row must exist and must cite nothing itself, a row that names an `inv`
 /// or a `reset` but cites nothing is `tested` (it rests on rows it cannot see), and ids are
@@ -359,6 +501,7 @@ pub fn rungs(rows: &[ReceiptRow]) -> Result<Vec<Rung>, String> {
     }
     let mut out = Vec::with_capacity(rows.len());
     for r in rows {
+        closure(r, rows, &index)?;
         let mut rung = own_rung(r);
         if (r.inv.is_some() || r.reset.is_some()) && r.cites.is_empty() {
             return Err(format!(

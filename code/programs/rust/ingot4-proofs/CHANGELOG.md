@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.6.0 (review fixes)
+
+Review fixes for the evidence emitter (#20808).
+
+- `src/evidence.rs`: a value copied into the manifest (id, module, domain, kind, inv, reset, collapsed, each
+  cite) is a plain token (`[A-Za-z0-9_./:+-]`, at most 256 bytes), the reader's rule; the kind must be a known
+  kind and must fit the method; `kind bmc` needs `bounded N >= 1` and no other kind may carry `bounded`; numbers
+  have one spelling (no sign, no leading zero); `rungs` enforces the citation closure (a step-equiv row cites
+  each invariant base with its step and one reset row, a refine row the same with the second-form reset, all of
+  its own module and chip).
+- `BUILD` and `BUILD_windows`: `--check-hw-claims` gets `--repo-root ../../../.. --package-dir .`, so the reader
+  has one explicit trust root and finds the receipts.
+- `tests/evidence.rs`: tests for each of the above.
+
 ## 0.6.0
 
 Release-gate evidence (#20808, VER18 8.8 and 14.6): the receipts as assurance claim rows.

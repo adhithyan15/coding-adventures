@@ -608,13 +608,24 @@ fn own_rung(
             let label = str_of(proof, "label", id)?;
             // `bounded(N)` is what a `bmc(N)` claim reaches and nothing else may carry it; a
             // `bmc` row may not be called `checked`, which would claim the unbounded result.
-            let rung = match label.strip_prefix("bounded(").and_then(|t| t.strip_suffix(')')) {
+            let rung = match label
+                .strip_prefix("bounded(")
+                .and_then(|t| t.strip_suffix(')'))
+            {
                 _ if label == "checked" => Rung::Checked,
                 Some(t) => match pos_int(t) {
                     Some(n) => Rung::Bounded(n),
-                    None => return bad(format!("{id}: proof label {label:?} is not checked or bounded(N)")),
+                    None => {
+                        return bad(format!(
+                            "{id}: proof label {label:?} is not checked or bounded(N)"
+                        ))
+                    }
                 },
-                None => return bad(format!("{id}: proof label {label:?} is not checked or bounded(N)")),
+                None => {
+                    return bad(format!(
+                        "{id}: proof label {label:?} is not checked or bounded(N)"
+                    ))
+                }
             };
             if (kind == "bmc") != matches!(rung, Rung::Bounded(_)) {
                 return bad(format!(
@@ -690,14 +701,20 @@ pub(crate) fn minimum_assumptions(kind: &str, method: Method, symbol: &str) -> V
 /// `refine`); all of the citing row's module and chip. Anything else cited is refused.
 fn check_closure(row: &Raw, raws: &[Raw], index: &BTreeMap<&str, usize>) -> Result<(), HwError> {
     let id = row.claim.id.as_str();
-    let want_reset = if row.kind == "refine" { "reset-second-form" } else { "reset" };
+    let want_reset = if row.kind == "refine" {
+        "reset-second-form"
+    } else {
+        "reset"
+    };
     let chip = |s: &str| s.splitn(3, '/').take(2).collect::<Vec<_>>().join("/");
     let (mut bases, mut steps, mut resets) = (BTreeSet::new(), BTreeSet::new(), 0);
     for c in &row.claim.cites {
         // `index` resolved every citation before this runs.
         let cited = &raws[index[c.as_str()]];
         if cited.claim.symbol != row.claim.symbol || chip(c) != chip(id) {
-            return bad(format!("{id} cites {c}, which is about another module or chip"));
+            return bad(format!(
+                "{id} cites {c}, which is about another module or chip"
+            ));
         }
         let stem = c.rsplit_once('/').map_or("", |(a, _)| a).to_string();
         match cited.kind.as_str() {
@@ -708,7 +725,12 @@ fn check_closure(row: &Raw, raws: &[Raw], index: &BTreeMap<&str, usize>) -> Resu
                 steps.insert(stem);
             }
             k if k == want_reset => resets += 1,
-            k => return bad(format!("{id} cites {c}, a {k} row, which a {} row does not rest on", row.kind)),
+            k => {
+                return bad(format!(
+                    "{id} cites {c}, a {k} row, which a {} row does not rest on",
+                    row.kind
+                ))
+            }
         }
     }
     if bases.is_empty() || bases != steps || resets != 1 {
@@ -847,10 +869,14 @@ pub fn read_regular(path: &Path, cap: u64) -> Result<Vec<u8>, HwError> {
     let shown = path.display();
     let meta = std::fs::symlink_metadata(path).map_err(|e| HwError(format!("{shown}: {e}")))?;
     if !meta.file_type().is_file() {
-        return bad(format!("{shown} is not a regular file (a symlink or special file is refused)"));
+        return bad(format!(
+            "{shown} is not a regular file (a symlink or special file is refused)"
+        ));
     }
     let file = std::fs::File::open(path).map_err(|e| HwError(format!("{shown}: {e}")))?;
-    let opened = file.metadata().map_err(|e| HwError(format!("{shown}: {e}")))?;
+    let opened = file
+        .metadata()
+        .map_err(|e| HwError(format!("{shown}: {e}")))?;
     if !opened.is_file() {
         return bad(format!("{shown} is not a regular file"));
     }
@@ -881,7 +907,12 @@ pub fn check_hw_claims_file(manifest: &Path) -> Result<HwReport, HwError> {
         .canonicalize()
         .ok()
         .and_then(|m| m.parent().and_then(Path::parent).map(Path::to_path_buf))
-        .ok_or_else(|| HwError(format!("{}: no package directory above it", manifest.display())))?;
+        .ok_or_else(|| {
+            HwError(format!(
+                "{}: no package directory above it",
+                manifest.display()
+            ))
+        })?;
     check_hw_claims_at(&root, &package, manifest)
 }
 
@@ -929,7 +960,9 @@ pub fn check_hw_claims_at(
     };
     let (root, package, manifest_path) = (canon(root)?, canon(package)?, canon(manifest)?);
     if !package.starts_with(&root) || !manifest_path.starts_with(&package) {
-        return bad("the manifest must lie inside its package, and the package inside the repository root");
+        return bad(
+            "the manifest must lie inside its package, and the package inside the repository root",
+        );
     }
     refuse_shadow(&root, &manifest_path)?;
     refuse_shadow(&root, &package.join("x"))?;
@@ -943,7 +976,9 @@ pub fn check_hw_claims_at(
         let meta = std::fs::symlink_metadata(root.join(rel))
             .map_err(|e| HwError(format!("{rel}: {e}")))?;
         if !meta.file_type().is_file() {
-            return bad(format!("{rel} is not a regular file (a symlink is refused)"));
+            return bad(format!(
+                "{rel} is not a regular file (a symlink is refused)"
+            ));
         }
     }
     let proposal = parse_proposal(&read_text(&root.join(PROPOSAL_PATH))?, &set.catalogue)?;
@@ -954,20 +989,27 @@ pub fn check_hw_claims_at(
     // The receipts the manifest lists: read here, parsed by an independent reader.
     let doc = JsonValue::parse(&text).map_err(|e| HwError(format!("manifest: {e}")))?;
     let mut receipts = Vec::new();
-    for entry in doc.get("receipts").and_then(JsonValue::as_array).unwrap_or(&[]) {
+    for entry in doc
+        .get("receipts")
+        .and_then(JsonValue::as_array)
+        .unwrap_or(&[])
+    {
         let file = entry.get("file").and_then(JsonValue::as_str).unwrap_or("");
         if !crate::hardware_receipts::receipt_name_ok(file) {
-            return bad(format!("receipt file {file:?} is not a plain relative name"));
+            return bad(format!(
+                "receipt file {file:?} is not a plain relative name"
+            ));
         }
         let path = package.join(file);
         // A receipt reached through a symlinked directory could live outside the package.
         let inside = path.canonicalize().is_ok_and(|c| c.starts_with(&package));
         if !inside {
-            return bad(format!("receipt file {file} does not resolve inside the package"));
+            return bad(format!(
+                "receipt file {file} does not resolve inside the package"
+            ));
         }
         let bytes = read_regular(&path, MAX_RECEIPT_BYTES)?;
-        let body = String::from_utf8(bytes)
-            .map_err(|_| HwError(format!("{file} is not UTF-8")))?;
+        let body = String::from_utf8(bytes).map_err(|_| HwError(format!("{file} is not UTF-8")))?;
         receipts.push((file.to_string(), body));
     }
     crate::hardware_receipts::cross_check(&text, &receipts)?;

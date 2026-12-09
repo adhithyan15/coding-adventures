@@ -252,7 +252,9 @@ fn main() {
                         .and_then(|m| m.parent().and_then(|p| p.parent()).map(PathBuf::from))
                         .unwrap_or_else(|| PathBuf::from("."))
                 });
-                coding_adventures_ca_assurance_report::hardware::check_hw_claims_at(&root, &package, &manifest)
+                coding_adventures_ca_assurance_report::hardware::check_hw_claims_at(
+                    &root, &package, &manifest,
+                )
             }
         };
         match result {

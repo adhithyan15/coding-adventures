@@ -362,10 +362,13 @@ fn a_receipt_row_must_be_exactly_the_row_gen_writes() {
         &sat.replacen("domain -", "domain everything", 1),
         "not -, full or restricted",
     );
-    refuses_row(&sat.replacen(" k - ", " k x ", 1), "k must be a number");
+    refuses_row(
+        &sat.replacen(" k - ", " k x ", 1),
+        "k must be a plain number",
+    );
     refuses_row(
         &en.replacen("cases 8192", "cases many", 1),
-        "cases must be a number",
+        "cases must be a plain number",
     );
     refuses_row(
         &en.replacen("cases 8192", "cases -", 1),
@@ -379,7 +382,7 @@ fn a_receipt_row_must_be_exactly_the_row_gen_writes() {
     assert_eq!(parse_row(&cites).unwrap().cites.len(), 3);
     refuses_row(
         &cites.replacen("bounded -", "bounded x", 1),
-        "bounded must be a number",
+        "bounded must be a plain number",
     );
     refuses_row(
         &cites.replacen(" kind ", " kinx ", 1),
@@ -462,15 +465,15 @@ fn the_receipts_must_be_consistent_before_they_are_translated() {
     let mut chain = rows.clone();
     let target = at("gate/ingot4/inv/stack-ptr-w8/base");
     chain[target].cites = vec![SAT.to_string()];
-    err(&chain, "which itself cites");
+    err(&chain, "must not cite");
     let mut bare = rows.clone();
     bare[at(CITING)].cites.clear();
-    err(&bare, "cites nothing");
+    err(&bare, "must cite the rows");
     let mut bare = rows.clone();
     bare[at(CITING)].cites.clear();
     bare[at(CITING)].inv = None;
     bare[at(CITING)].reset = Some("gate/ingot4/stack-w8/reset".to_string());
-    err(&bare, "cites nothing");
+    err(&bare, "must cite the rows");
 }
 
 #[test]
@@ -640,4 +643,184 @@ fn main_with_runs_the_evidence_verbs() {
         &ingot4_proofs::Specs::default(),
     );
     assert_eq!((code, e[0].contains("run_evidence")), (2, true));
+}
+
+// ---------------------------------------------------------------------------
+// Review fixes (#20808): the emitter holds the rules the reader holds
+// ---------------------------------------------------------------------------
+
+#[test]
+fn a_value_copied_into_the_manifest_is_a_plain_token() {
+    let sat = line(SAT);
+    // The charset is the reader's: letters, digits and `_ . / : + -`, at most 256 bytes.
+    for (what, bad) in [
+        (
+            "an id with a tilde",
+            sat.replacen(SAT, "gate/ingot4/a~b", 1),
+        ),
+        (
+            "an id with a comma",
+            sat.replacen(SAT, "gate/ingot4/a,b", 1),
+        ),
+        (
+            "an id over 256 bytes",
+            sat.replacen(SAT, &format!("gate/ingot4/{}", "a".repeat(250)), 1),
+        ),
+        (
+            "a module with an at sign",
+            sat.replacen("module ingot4_alu ", "module ingot4@alu ", 1),
+        ),
+        (
+            "a domain with a hash",
+            line(RESTRICTED).replacen("domain restricted:", "domain restricted:#", 1),
+        ),
+        (
+            "a collapsed reason with a star",
+            line(SAT).replacen("collapsed no", "collapsed n*", 1),
+        ),
+        (
+            "an inv with a semicolon",
+            line(CITING).replacen(" inv ", " inv ;", 1),
+        ),
+        (
+            "a reset with a bracket",
+            line(CITING).replacen(" reset ", " reset [", 1),
+        ),
+    ] {
+        match parse_row(&bad) {
+            Ok(_) => panic!("{what} was accepted"),
+            Err(e) => assert!(!e.is_empty(), "{what}"),
+        }
+    }
+    // A cite is held to the same rule.
+    let cite = line(CITING).replacen("cites ", "cites gate/ingot4/a~b,", 1);
+    assert!(parse_row(&cite).is_err());
+    // The real rows are all plain.
+    for l in BLOCKS
+        .lines()
+        .chain(CPU.lines())
+        .filter(|l| l.starts_with("claim "))
+    {
+        parse_row(l).expect("a real row");
+    }
+}
+
+#[test]
+fn the_kind_is_one_of_the_known_kinds() {
+    let bad = line(SAT) + " kind proof-of-work bounded - cites -";
+    refuses_row(&bad, "unknown kind");
+    let ok = line(SAT) + " kind bmc bounded 6 cites -";
+    assert!(parse_row(&ok).is_ok());
+    for k in ["block", "reset", "reset-second-form", "bmc"] {
+        let b = if k == "bmc" { "6" } else { "-" };
+        assert!(
+            parse_row(&format!("{} kind {k} bounded {b} cites -", line(SAT))).is_ok(),
+            "{k}"
+        );
+    }
+}
+
+#[test]
+fn bmc_is_bounded_and_only_bmc_is_bounded() {
+    let sat = line(SAT);
+    // Reviewer probe p09 on the emitter side: a bmc row with no bound would be labelled checked.
+    refuses_row(
+        &format!("{sat} kind bmc bounded - cites -"),
+        "kind bmc needs bounded",
+    );
+    // A bound on a row that is not a bmc row would hide a lower rung behind a name.
+    refuses_row(
+        &format!("{sat} kind reset bounded 6 cites -"),
+        "no other kind may carry bounded",
+    );
+    // The bound is at least one and has one spelling (probe p13).
+    for b in ["0", "007", "+6", "6x", "-6", ""] {
+        let t = format!("{sat} kind bmc bounded {b} cites -");
+        assert!(parse_row(&t).is_err(), "bounded {b:?} was accepted");
+    }
+    // Numbers elsewhere have one spelling too.
+    refuses_row(
+        &line(INDUCTION).replacen(" k 1 ", " k 01 ", 1),
+        "plain number",
+    );
+    refuses_row(
+        &line(ENUM_FULL).replacen("cases 8192", "cases +8192", 1),
+        "plain number",
+    );
+}
+
+#[test]
+fn a_kind_fixes_the_method_that_may_carry_it() {
+    // Probe p12: an invariant base as an enumeration, a reset as an induction, and so on.
+    let swap = |id: &str, from: &str, to: &str| line(id).replacen(from, to, 1);
+    refuses_row(
+        &swap(INDUCTION, "method induction", "method enumerated"),
+        "cannot use the method enumerated",
+    );
+    refuses_row(
+        &swap(RESET, "method sat-drat", "method enumerated"),
+        "cannot use the method enumerated",
+    );
+    refuses_row(
+        &swap(REFINE, "method sat-drat", "method induction"),
+        "cannot use the method induction",
+    );
+    refuses_row(
+        &swap(SAT, "method sat-drat", "method induction"),
+        "cannot use the method induction",
+    );
+    refuses_row(
+        &swap(CITING, "method sat-drat", "method induction"),
+        "cannot use the method induction",
+    );
+}
+
+#[test]
+fn a_citing_row_cites_a_closure_of_its_own_module() {
+    let (_, rows) = parse_receipt(BLOCKS).unwrap();
+    let at = |id: &str| rows.iter().position(|r| r.id == id).unwrap();
+    let err = |rows: &[ingot4_proofs::evidence::ReceiptRow], needle: &str| {
+        let e = rungs(rows).expect_err("refused");
+        assert!(e.contains(needle), "{e}");
+    };
+    rungs(&rows).expect("the real receipt is closed");
+    // Probe p10: a step row citing an unrelated checked block row.
+    let mut unrelated = rows.clone();
+    unrelated[at(CITING)].cites = vec![SAT.to_string()];
+    err(&unrelated, "another module or chip");
+    // Probe p11: the reset cite dropped, and the base or the step dropped.
+    let reset = "gate/ingot4/stack-w8/reset".to_string();
+    let mut no_reset = rows.clone();
+    no_reset[at(CITING)].cites.retain(|c| *c != reset);
+    err(&no_reset, "exactly one reset row");
+    let mut no_step = rows.clone();
+    no_step[at(CITING)].cites.retain(|c| !c.ends_with("/step"));
+    err(&no_step, "each invariant base with its step");
+    let mut no_base = rows.clone();
+    no_base[at(CITING)].cites.retain(|c| !c.ends_with("/base"));
+    err(&no_base, "each invariant base with its step");
+    // A cited row of a kind a step row does not rest on.
+    let mut wrong_kind = rows.clone();
+    wrong_kind[at(CITING)]
+        .cites
+        .push("gate/ingot4/stack-w8/miter".to_string());
+    err(&wrong_kind, "does not rest on");
+    // A non-citing row that cites, and a step row that cites a row that does not exist.
+    let mut extra = rows.clone();
+    extra[at(SAT)].cites = vec![ENUM_FULL.to_string()];
+    err(&extra, "must not cite");
+    let mut missing = rows.clone();
+    missing[at(CITING)]
+        .cites
+        .push("gate/ingot4/zzz".to_string());
+    err(&missing, "which is not a row");
+    // The cpu receipt's refine row needs its reset-second-form row.
+    let (_, cpu) = parse_receipt(CPU).unwrap();
+    let refine = cpu.iter().position(|r| r.id == REFINE).unwrap();
+    rungs(&cpu).expect("the real cpu receipt is closed");
+    let mut no_second = cpu.clone();
+    no_second[refine].cites.retain(|c| !c.ends_with("/reset"));
+    assert!(rungs(&no_second)
+        .unwrap_err()
+        .contains("exactly one reset-second-form"));
 }

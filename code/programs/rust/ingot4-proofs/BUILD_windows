@@ -19,10 +19,14 @@ cargo run --locked --release -q -- check-cpu
 # Release-gate evidence (VER18 8.8, #20808): every receipt row becomes one assurance claim row in
 # evidence/hw-claims.json (method, rung, cites, assumptions).  check-evidence regenerates the manifest from the
 # committed receipts and fails on any byte of difference, so a receipt change without
-# `cargo run --release -- gen-evidence` is red.  Then ca-assurance-report reads the manifest back, refuses an
-# unknown assumption id, a stated rung or method it does not recompute, and any row above `checked`, and prints the
-# rows.  The receipts themselves are re-run by `check` and `check-cpu` above.
+# `cargo run --release -- gen-evidence` is red.  Then ca-assurance-report reads the manifest back with its own,
+# independent receipt reader: it reads the two receipt files (SHA-256 checked), requires every row to equal its
+# receipt line, refuses an unknown assumption id, a missing minimum assumption, a kind/method/closure mismatch, a
+# rung it does not recompute and any row above `checked`, and prints the rows.  The trust root is the explicit
+# --repo-root (the signed catalogue and the unsigned proposal are read only from there; a copy below this package is
+# refused), the receipts resolve against --package-dir.  The receipts themselves are re-run by `check` and
+# `check-cpu` above.
 cargo run --locked --release -q -- check-evidence
-cargo run --locked -q --manifest-path ../../../packages/rust/Cargo.toml -p coding_adventures_ca_assurance_report -- --check-hw-claims evidence/hw-claims.json
+cargo run --locked -q --manifest-path ../../../packages/rust/Cargo.toml -p coding_adventures_ca_assurance_report -- --check-hw-claims evidence/hw-claims.json --repo-root ../../../.. --package-dir .
 # Narrow capability declaration (one receipt file), re-checked every build.
 cargo run --locked -q --manifest-path ../../../packages/rust/Cargo.toml -p coding_adventures_ca_capability_analyzer -- --dir .

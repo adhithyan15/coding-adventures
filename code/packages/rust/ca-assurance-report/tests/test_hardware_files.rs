@@ -18,7 +18,9 @@ use coding_adventures_ca_assurance_report::hardware::{
     check_hw_claims_at, check_hw_claims_file, find_root, read_regular, HwError, HwReport,
     PROPOSAL_PATH,
 };
-use coding_adventures_ca_assurance_report::hardware_receipts::{cross_check, parse_receipt, parse_row, receipt_name_ok};
+use coding_adventures_ca_assurance_report::hardware_receipts::{
+    cross_check, parse_receipt, parse_row, receipt_name_ok,
+};
 use coding_adventures_sha256::sha256_hex;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -81,10 +83,18 @@ fn build(name: &str, i: &Inputs) -> Scratch {
     let s = Scratch::new(name);
     let dst = s.root().join("code/assumptions");
     fs::create_dir_all(&dst).unwrap();
-    for f in ["catalogue-v1.json", "evidence-kinds.json", "non-claims.json"] {
+    for f in [
+        "catalogue-v1.json",
+        "evidence-kinds.json",
+        "non-claims.json",
+    ] {
         fs::copy(real_root().join("code/assumptions").join(f), dst.join(f)).unwrap();
     }
-    fs::copy(real_root().join(PROPOSAL_PATH), s.root().join(PROPOSAL_PATH)).unwrap();
+    fs::copy(
+        real_root().join(PROPOSAL_PATH),
+        s.root().join(PROPOSAL_PATH),
+    )
+    .unwrap();
     fs::create_dir_all(s.pkg().join("evidence")).unwrap();
     fs::create_dir_all(s.pkg().join("receipts")).unwrap();
     fs::write(s.manifest(), &i.manifest).unwrap();
@@ -103,7 +113,11 @@ fn set_field(text: &str, id: &str, key: &str, value: &str) -> String {
     let k = at + text[at..].find(&format!("\"{key}\": ")).expect("field");
     let start = k + key.len() + 4;
     let end = start + text[start..].find('\n').unwrap();
-    let end = if text[..end].ends_with(',') { end - 1 } else { end };
+    let end = if text[..end].ends_with(',') {
+        end - 1
+    } else {
+        end
+    };
     format!("{}{value}{}", &text[..start], &text[end..])
 }
 
@@ -111,7 +125,11 @@ fn set_field(text: &str, id: &str, key: &str, value: &str) -> String {
 fn refused(s: &Scratch, needle: &str) {
     match s.check() {
         Ok(_) => panic!("accepted; wanted a refusal mentioning {needle:?}"),
-        Err(e) => assert!(e.0.contains(needle), "refused for {:?}, wanted {needle:?}", e.0),
+        Err(e) => assert!(
+            e.0.contains(needle),
+            "refused for {:?}, wanted {needle:?}",
+            e.0
+        ),
     }
 }
 
@@ -138,9 +156,17 @@ fn the_committed_manifest_and_receipts_pass_in_a_scratch_repository() {
 fn probe_p01_a_restricted_enumeration_claimed_as_full_is_refused() {
     let mut i = inputs();
     let m = set_field(&i.manifest, RESTRICTED, "domain", "\"full\"");
-    let m = set_field(&m, RESTRICTED, "exhaustive", "{\"cases\": 98304, \"status\": \"pass\", \"domain\": \"full\"}");
+    let m = set_field(
+        &m,
+        RESTRICTED,
+        "exhaustive",
+        "{\"cases\": 98304, \"status\": \"pass\", \"domain\": \"full\"}",
+    );
     i.manifest = set_field(&m, RESTRICTED, "rung", "\"exhaustive\"");
-    refused(&build("p01", &i), "domain is \"full\" in the manifest but \"restricted:");
+    refused(
+        &build("p01", &i),
+        "domain is \"full\" in the manifest but \"restricted:",
+    );
 }
 
 #[test]
@@ -152,7 +178,10 @@ fn probe_p02_an_enumeration_claimed_as_a_sat_row_with_an_invented_digest_is_refu
     let m = set_field(&m, RESTRICTED, "proof", &format!("{{\"label\": \"checked\", \"certificate\": \"cnf:sha256:{}\", \"certificate_kind\": \"miter\"}}", "ab".repeat(32)));
     let m = set_field(&m, RESTRICTED, "assumptions", "[\"gate.model.is-netlist\", \"gate.primitives.correct\", \"gate.reset.async-controls-state-independent\", \"gate.sequential.ideal-dff\", \"gate.single-clock-domain\", \"tcb.bitblast.encoding-correct\", \"tcb.drat.checker-correct\", \"tcb.hnl.from-netlist-correct\", \"tcb.hw-proof.control-faithful\"]");
     i.manifest = set_field(&m, RESTRICTED, "rung", "\"checked\"");
-    refused(&build("p02", &i), "method is \"sat-drat\" in the manifest but \"enumerated\" in the receipt");
+    refused(
+        &build("p02", &i),
+        "method is \"sat-drat\" in the manifest but \"enumerated\" in the receipt",
+    );
 }
 
 #[test]
@@ -160,14 +189,23 @@ fn probe_p16_a_manifest_that_lists_no_receipts_is_refused() {
     let mut i = inputs();
     let a = i.manifest.find("\"receipts\": [").unwrap();
     let b = i.manifest.find("\"claims\"").unwrap();
-    i.manifest = format!("{}\"receipts\": [],\n  {}", &i.manifest[..a], &i.manifest[b..]);
+    i.manifest = format!(
+        "{}\"receipts\": [],\n  {}",
+        &i.manifest[..a],
+        &i.manifest[b..]
+    );
     refused(&build("p16", &i), "lists no receipt files");
 }
 
 #[test]
 fn probe_p17_a_full_enumeration_with_a_wrong_case_count_is_refused() {
     let mut i = inputs();
-    i.manifest = set_field(&i.manifest, FULL, "exhaustive", "{\"cases\": 1, \"status\": \"pass\", \"domain\": \"full\"}");
+    i.manifest = set_field(
+        &i.manifest,
+        FULL,
+        "exhaustive",
+        "{\"cases\": 1, \"status\": \"pass\", \"domain\": \"full\"}",
+    );
     refused(&build("p17", &i), "exhaustive.cases");
 }
 
@@ -185,12 +223,22 @@ fn a_receipt_edited_with_its_digest_updated_still_disagrees_with_the_manifest_ro
     let i = inputs();
     let mut edited = i.blocks.clone();
     let old = edited.clone();
-    edited = edited.replacen(&format!("claim {RESTRICTED} "), &format!("claim {RESTRICTED} "), 1);
-    let line = edited.lines().find(|l| l.starts_with(&format!("claim {RESTRICTED} "))).unwrap().to_string();
+    let line = edited
+        .lines()
+        .find(|l| l.starts_with(&format!("claim {RESTRICTED} ")))
+        .unwrap()
+        .to_string();
     let changed = line.replace("domain restricted:", "domain restricted:x");
     edited = edited.replace(&line, &changed);
     let manifest = rebind(&i.manifest, "receipts/blocks.txt", &old, &edited);
-    let s = build("rebind", &Inputs { manifest, blocks: edited, cpu: i.cpu });
+    let s = build(
+        "rebind",
+        &Inputs {
+            manifest,
+            blocks: edited,
+            cpu: i.cpu,
+        },
+    );
     refused(&s, "domain is \"restricted:");
 }
 
@@ -198,26 +246,77 @@ fn a_receipt_edited_with_its_digest_updated_still_disagrees_with_the_manifest_ro
 fn every_receipt_row_appears_exactly_once_in_order_and_names_its_own_file() {
     let i = inputs();
     // A row dropped from the manifest.
-    let at = i.manifest.find("    {\n      \"id\": \"gate/ingot4/alu/exhaustive\"").unwrap();
+    let at = i
+        .manifest
+        .find("    {\n      \"id\": \"gate/ingot4/alu/exhaustive\"")
+        .unwrap();
     let end = at + i.manifest[at..].find("    },\n").unwrap() + "    },\n".len();
     let dropped = format!("{}{}", &i.manifest[..at], &i.manifest[end..]);
-    refused(&build("dropped", &Inputs { manifest: dropped, ..inputs() }), "47 rows but the receipts have 48");
+    refused(
+        &build(
+            "dropped",
+            &Inputs {
+                manifest: dropped,
+                ..inputs()
+            },
+        ),
+        "47 rows but the receipts have 48",
+    );
     // A row listed twice in place of another.
-    let dup = i.manifest.replace("\"id\": \"gate/ingot4/alu/exhaustive\"", "\"id\": \"gate/ingot4/alu/miter\"");
-    assert!(build("dup", &Inputs { manifest: dup, ..inputs() }).check().is_err());
+    let dup = i.manifest.replace(
+        "\"id\": \"gate/ingot4/alu/exhaustive\"",
+        "\"id\": \"gate/ingot4/alu/miter\"",
+    );
+    assert!(build(
+        "dup",
+        &Inputs {
+            manifest: dup,
+            ..inputs()
+        }
+    )
+    .check()
+    .is_err());
     // A row that names the wrong receipt file.
     let m = set_field(&i.manifest, SAT, "receipt", "\"receipts/cpu.txt\"");
-    refused(&build("wrongfile", &Inputs { manifest: m, ..inputs() }), "receipt is \"receipts/cpu.txt\" in the manifest but \"receipts/blocks.txt\"");
+    refused(
+        &build(
+            "wrongfile",
+            &Inputs {
+                manifest: m,
+                ..inputs()
+            },
+        ),
+        "receipt is \"receipts/cpu.txt\" in the manifest but \"receipts/blocks.txt\"",
+    );
     // Receipts listed in the other order than their rows.
     let swapped = {
-        let a = i.manifest.find("    {\"file\": \"receipts/blocks.txt\"").unwrap();
-        let b = i.manifest.find("    {\"file\": \"receipts/cpu.txt\"").unwrap();
+        let a = i
+            .manifest
+            .find("    {\"file\": \"receipts/blocks.txt\"")
+            .unwrap();
+        let b = i
+            .manifest
+            .find("    {\"file\": \"receipts/cpu.txt\"")
+            .unwrap();
         let c = i.manifest.find("  ],\n  \"claims\"").unwrap();
         let (l1, l2) = (&i.manifest[a..b], &i.manifest[b..c]);
         let (l1, l2) = (l1.trim_end().trim_end_matches(','), l2.trim_end());
-        format!("{}    {l2},\n    {l1}\n{}", &i.manifest[..a], &i.manifest[c..]).replace("    {    {", "    {")
+        format!(
+            "{}    {l2},\n    {l1}\n{}",
+            &i.manifest[..a],
+            &i.manifest[c..]
+        )
+        .replace("    {    {", "    {")
     };
-    assert!(build("order", &Inputs { manifest: swapped, ..inputs() }).check().is_err());
+    assert!(build(
+        "order",
+        &Inputs {
+            manifest: swapped,
+            ..inputs()
+        }
+    )
+    .check()
+    .is_err());
 }
 
 #[test]
@@ -232,13 +331,28 @@ fn each_field_of_a_row_must_equal_the_receipt_line() {
         (RESTRICTED, "cites", "[\"gate/ingot4/model/inv/stack-ptr-w3/base\", \"gate/ingot4/model/inv/stack-ptr-w3/step\"]", "cites"),
     ];
     for (id, key, value, needle) in edits {
-        let s = build("field", &Inputs { manifest: set_field(&i.manifest, id, key, value), ..inputs() });
+        let s = build(
+            "field",
+            &Inputs {
+                manifest: set_field(&i.manifest, id, key, value),
+                ..inputs()
+            },
+        );
         let e = s.check().expect_err(needle);
         assert!(!e.0.is_empty(), "{needle}");
     }
     // The certificate digest edit is refused specifically by the receipt cross-check.
     let m = set_field(&i.manifest, SAT, "proof", "{\"label\": \"checked\", \"certificate\": \"cnf:sha256:0000000000000000000000000000000000000000000000000000000000000000\", \"certificate_kind\": \"miter\"}");
-    refused(&build("cert", &Inputs { manifest: m, ..inputs() }), "proof.certificate is");
+    refused(
+        &build(
+            "cert",
+            &Inputs {
+                manifest: m,
+                ..inputs()
+            },
+        ),
+        "proof.certificate is",
+    );
 }
 
 #[test]
@@ -246,23 +360,40 @@ fn the_receipt_reader_is_strict_and_bounded() {
     let i = inputs();
     let ok = |t: &str| parse_receipt(t).is_ok();
     assert!(ok(&i.blocks));
-    assert!(!ok(&i.blocks.trim_end().to_string()), "no final newline");
+    assert!(!ok(i.blocks.trim_end()), "no final newline");
     assert!(!ok(&format!("{}extra\n", i.blocks)), "text after end");
     assert!(!ok(&i.blocks.replacen("hw-proof 1", "hw-proof 2", 1)));
     assert!(!ok(&i.blocks.replacen("chip ingot4", "chip", 1)));
     assert!(!ok(&i.blocks.replacen("budget ", "bud ", 1)));
-    assert!(!ok("hw-proof 1\nchip x\nbudget\nenum-bits 1\nend\n"), "no rows is fine only with 5 lines");
-    let line = i.blocks.lines().find(|l| l.starts_with("claim ")).unwrap().to_string();
+    assert!(
+        !ok("hw-proof 1\nchip x\nbudget\nenum-bits 1\nend\n"),
+        "no rows is fine only with 5 lines"
+    );
+    let line = i
+        .blocks
+        .lines()
+        .find(|l| l.starts_with("claim "))
+        .unwrap()
+        .to_string();
     assert!(parse_row(&line).is_ok());
     for (what, bad) in [
         ("an extra word", format!("{line} extra")),
-        ("a double space", line.replacen(" netlist ", "  netlist ", 1)),
+        (
+            "a double space",
+            line.replacen(" netlist ", "  netlist ", 1),
+        ),
         ("a quote", line.replacen("module ", "module \"", 1)),
         ("a backslash", line.replacen("module ", "module \\", 1)),
         ("a tab", line.replacen("method ", "method\t", 1)),
         ("a renamed field", line.replacen(" vars ", " vras ", 1)),
-        ("an unknown method", line.replacen("method sat-drat", "method magic", 1)),
-        ("a verdict that does not fit", line.replacen("verdict unsat", "verdict enumerated-equal", 1)),
+        (
+            "an unknown method",
+            line.replacen("method sat-drat", "method magic", 1),
+        ),
+        (
+            "a verdict that does not fit",
+            line.replacen("verdict unsat", "verdict enumerated-equal", 1),
+        ),
         ("a short digest", line.replacen("cnf 6e8c", "cnf 6e", 1)),
         ("a long line", format!("{line} {}", "x".repeat(9000))),
         ("not a claim", line.replacen("claim ", "claims ", 1)),
@@ -270,17 +401,33 @@ fn the_receipt_reader_is_strict_and_bounded() {
     ] {
         assert!(parse_row(&bad).is_err(), "{what} was accepted");
     }
-    let enum_line = i.blocks.lines().find(|l| l.starts_with(&format!("claim {FULL} "))).unwrap();
+    let enum_line = i
+        .blocks
+        .lines()
+        .find(|l| l.starts_with(&format!("claim {FULL} ")))
+        .unwrap();
     for (what, bad) in [
         ("zero cases", enum_line.replacen("cases 8192", "cases 0", 1)),
-        ("a non-number", enum_line.replacen("cases 8192", "cases many", 1)),
-        ("a bad domain", enum_line.replacen("domain full", "domain total", 1)),
-        ("an enumeration with a digest", enum_line.replacen(" cnf - ", &format!(" cnf {} ", "ab".repeat(32)), 1)),
+        (
+            "a non-number",
+            enum_line.replacen("cases 8192", "cases many", 1),
+        ),
+        (
+            "a bad domain",
+            enum_line.replacen("domain full", "domain total", 1),
+        ),
+        (
+            "an enumeration with a digest",
+            enum_line.replacen(" cnf - ", &format!(" cnf {} ", "ab".repeat(32)), 1),
+        ),
     ] {
         assert!(parse_row(&bad).is_err(), "{what} was accepted");
     }
     // Too many rows.
-    let many = format!("hw-proof 1\nchip c\nbudget b\nenum-bits 1\n{}end\n", format!("{line}\n").repeat(4097));
+    let many = format!(
+        "hw-proof 1\nchip c\nbudget b\nenum-bits 1\n{}end\n",
+        format!("{line}\n").repeat(4097)
+    );
     assert!(parse_receipt(&many).is_err());
 }
 
@@ -289,28 +436,58 @@ fn receipt_names_are_plain_relative_and_unique() {
     for ok in ["receipts/blocks.txt", "a.txt", "a/b/c_d-e.f"] {
         assert!(receipt_name_ok(ok), "{ok}");
     }
-    for bad in ["", "/etc/passwd", "../x", "a/../b", "a//b", "./a", "a/.", "a b", "a\\b", &"x".repeat(257)] {
+    for bad in [
+        "",
+        "/etc/passwd",
+        "../x",
+        "a/../b",
+        "a//b",
+        "./a",
+        "a/.",
+        "a b",
+        "a\\b",
+        &"x".repeat(257),
+    ] {
         assert!(!receipt_name_ok(bad), "{bad:?}");
     }
     // Through the whole check: a listed name that climbs out of the package.
     let mut i = inputs();
-    i.manifest = i.manifest.replacen("\"file\": \"receipts/blocks.txt\"", "\"file\": \"../outside.txt\"", 1);
+    i.manifest = i.manifest.replacen(
+        "\"file\": \"receipts/blocks.txt\"",
+        "\"file\": \"../outside.txt\"",
+        1,
+    );
     refused(&build("climb", &i), "not a plain relative name");
     // The same file listed twice.
     let i = inputs();
-    let m = i.manifest.replacen("\"file\": \"receipts/cpu.txt\"", "\"file\": \"receipts/blocks.txt\"", 1);
-    let s = build("twice", &Inputs { manifest: m, ..inputs() });
+    let m = i.manifest.replacen(
+        "\"file\": \"receipts/cpu.txt\"",
+        "\"file\": \"receipts/blocks.txt\"",
+        1,
+    );
+    let s = build(
+        "twice",
+        &Inputs {
+            manifest: m,
+            ..inputs()
+        },
+    );
     assert!(s.check().is_err());
 }
 
 #[test]
 fn the_cross_check_needs_every_listed_file_and_the_right_chip() {
     let i = inputs();
-    let both = vec![("receipts/blocks.txt".to_string(), i.blocks.clone()), ("receipts/cpu.txt".to_string(), i.cpu.clone())];
+    let both = vec![
+        ("receipts/blocks.txt".to_string(), i.blocks.clone()),
+        ("receipts/cpu.txt".to_string(), i.cpu.clone()),
+    ];
     cross_check(&i.manifest, &both).expect("the real pair agrees");
     let e = cross_check(&i.manifest, &both[..1]).unwrap_err();
     assert!(e.0.contains("was not supplied"), "{e}");
-    let other = i.manifest.replacen("\"chip\": \"ingot4\"", "\"chip\": \"other\"", 1);
+    let other = i
+        .manifest
+        .replacen("\"chip\": \"ingot4\"", "\"chip\": \"other\"", 1);
     let e = cross_check(&other, &both).unwrap_err();
     assert!(e.0.contains("for chip"), "{e}");
     assert!(cross_check("{", &both).is_err());
@@ -326,8 +503,17 @@ fn nested_and_nested2_a_catalogue_or_proposal_below_the_package_is_refused() {
     let s = build("nested", &inputs());
     let dir = s.pkg().join("code/assumptions");
     fs::create_dir_all(&dir).unwrap();
-    for f in ["catalogue-v1.json", "evidence-kinds.json", "non-claims.json", "ingot4-ids.proposed.json"] {
-        let src = if f.starts_with("ingot4") { real_root().join(PROPOSAL_PATH) } else { real_root().join("code/assumptions").join(f) };
+    for f in [
+        "catalogue-v1.json",
+        "evidence-kinds.json",
+        "non-claims.json",
+        "ingot4-ids.proposed.json",
+    ] {
+        let src = if f.starts_with("ingot4") {
+            real_root().join(PROPOSAL_PATH)
+        } else {
+            real_root().join("code/assumptions").join(f)
+        };
         fs::copy(src, dir.join(f)).unwrap();
     }
     refused(&s, "sits below the manifest's package");
@@ -335,7 +521,11 @@ fn nested_and_nested2_a_catalogue_or_proposal_below_the_package_is_refused() {
     let s2 = build("nested2", &inputs());
     let dir = s2.pkg().join("evidence/code/assumptions");
     fs::create_dir_all(&dir).unwrap();
-    fs::copy(real_root().join("code/assumptions/catalogue-v1.json"), dir.join("catalogue-v1.json")).unwrap();
+    fs::copy(
+        real_root().join("code/assumptions/catalogue-v1.json"),
+        dir.join("catalogue-v1.json"),
+    )
+    .unwrap();
     refused(&s2, "sits below the manifest's package");
     // Even an empty assumptions directory is a shadow.
     let s3 = build("nested3", &inputs());
@@ -353,7 +543,8 @@ fn a_manifest_outside_its_package_or_a_package_outside_the_root_is_refused() {
     assert!(e.0.contains("must lie inside"), "{e}");
     // Manifest outside the package.
     fs::write(other.root().join("evidence/m.json"), inputs().manifest).unwrap();
-    let e = check_hw_claims_at(s.root(), &s.pkg(), &other.root().join("evidence/m.json")).unwrap_err();
+    let e =
+        check_hw_claims_at(s.root(), &s.pkg(), &other.root().join("evidence/m.json")).unwrap_err();
     assert!(e.0.contains("must lie inside"), "{e}");
     // A root that does not exist.
     assert!(check_hw_claims_at(&s.root().join("nope"), &s.pkg(), &s.manifest()).is_err());
@@ -442,7 +633,11 @@ mod links {
         let s = build("fifo", &inputs());
         let path = s.pkg().join("receipts/blocks.txt");
         fs::remove_file(&path).unwrap();
-        let made = std::process::Command::new("mkfifo").arg(&path).status().map(|c| c.success()).unwrap_or(false);
+        let made = std::process::Command::new("mkfifo")
+            .arg(&path)
+            .status()
+            .map(|c| c.success())
+            .unwrap_or(false);
         if made {
             refused(&s, "not a regular file");
         }
@@ -459,7 +654,11 @@ mod links {
 #[test]
 fn an_oversized_receipt_and_a_non_utf8_receipt_are_refused() {
     let s = build("big", &inputs());
-    fs::write(s.pkg().join("receipts/blocks.txt"), vec![b' '; (4 << 20) + 1]).unwrap();
+    fs::write(
+        s.pkg().join("receipts/blocks.txt"),
+        vec![b' '; (4 << 20) + 1],
+    )
+    .unwrap();
     refused(&s, "larger than");
     let s = build("utf8", &inputs());
     fs::write(s.pkg().join("receipts/blocks.txt"), [0xff, 0xfe]).unwrap();

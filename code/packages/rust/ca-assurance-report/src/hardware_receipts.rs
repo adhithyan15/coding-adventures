@@ -97,7 +97,9 @@ pub struct ReceiptRow {
 
 /// A token of a receipt line: printable ASCII, no space, no `"` and no `\`.
 fn token_ok(s: &str) -> bool {
-    !s.is_empty() && s.bytes().all(|b| b.is_ascii_graphic() && b != b'"' && b != b'\\')
+    !s.is_empty()
+        && s.bytes()
+            .all(|b| b.is_ascii_graphic() && b != b'"' && b != b'\\')
 }
 
 /// `-` is absent; anything else is the value.
@@ -211,7 +213,10 @@ pub fn parse_receipt(text: &str) -> Result<(String, Vec<ReceiptRow>), HwError> {
     if rows.len() > MAX_ROWS {
         return bad("a receipt holds too many rows");
     }
-    let rows = rows.iter().map(|l| parse_row(l)).collect::<Result<Vec<_>, _>>()?;
+    let rows = rows
+        .iter()
+        .map(|l| parse_row(l))
+        .collect::<Result<Vec<_>, _>>()?;
     Ok((chip.to_string(), rows))
 }
 
@@ -220,7 +225,9 @@ pub fn parse_receipt(text: &str) -> Result<(String, Vec<ReceiptRow>), HwError> {
 pub fn receipt_name_ok(name: &str) -> bool {
     !name.is_empty()
         && name.len() <= 256
-        && name.split('/').all(|c| !c.is_empty() && c != "." && c != "..")
+        && name
+            .split('/')
+            .all(|c| !c.is_empty() && c != "." && c != "..")
         && name
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b'/' | b'-'))
@@ -246,7 +253,10 @@ fn differs(id: &str, field: &str, manifest: &str, receipt: &str) -> HwError {
 pub fn cross_check(manifest: &str, receipts: &[(String, String)]) -> Result<(), HwError> {
     let bad = |m: String| Err(HwError(m));
     let doc = JsonValue::parse(manifest).map_err(|e| HwError(format!("manifest: {e}")))?;
-    let listed = doc.get("receipts").and_then(JsonValue::as_array).unwrap_or(&[]);
+    let listed = doc
+        .get("receipts")
+        .and_then(JsonValue::as_array)
+        .unwrap_or(&[]);
     if listed.is_empty() {
         return bad("the manifest lists no receipt files, so nothing binds it to a receipt".into());
     }
@@ -255,23 +265,36 @@ pub fn cross_check(manifest: &str, receipts: &[(String, String)]) -> Result<(), 
     let mut seen = BTreeSet::new();
     for entry in listed {
         let file = entry.get("file").and_then(JsonValue::as_str).unwrap_or("");
-        let sha = entry.get("sha256").and_then(JsonValue::as_str).unwrap_or("");
+        let sha = entry
+            .get("sha256")
+            .and_then(JsonValue::as_str)
+            .unwrap_or("");
         if !receipt_name_ok(file) || !seen.insert(file) {
-            return bad(format!("receipt file {file:?} is not a plain, unique relative name"));
+            return bad(format!(
+                "receipt file {file:?} is not a plain, unique relative name"
+            ));
         }
         let Some((_, text)) = receipts.iter().find(|(n, _)| n == file) else {
             return bad(format!("the receipt file {file} was not supplied"));
         };
         if sha256_hex(text.as_bytes()) != sha {
-            return bad(format!("{file}: its SHA-256 is not the one the manifest lists; the receipt changed"));
+            return bad(format!(
+                "{file}: its SHA-256 is not the one the manifest lists; the receipt changed"
+            ));
         }
-        let (receipt_chip, rows) = parse_receipt(text).map_err(|e| HwError(format!("{file}: {}", e.0)))?;
+        let (receipt_chip, rows) =
+            parse_receipt(text).map_err(|e| HwError(format!("{file}: {}", e.0)))?;
         if receipt_chip != chip {
-            return bad(format!("{file}: the receipt is for chip {receipt_chip:?}, the manifest for {chip:?}"));
+            return bad(format!(
+                "{file}: the receipt is for chip {receipt_chip:?}, the manifest for {chip:?}"
+            ));
         }
         expected.extend(rows.into_iter().map(|r| (file.to_string(), r)));
     }
-    let claims = doc.get("claims").and_then(JsonValue::as_array).unwrap_or(&[]);
+    let claims = doc
+        .get("claims")
+        .and_then(JsonValue::as_array)
+        .unwrap_or(&[]);
     if claims.len() != expected.len() {
         return bad(format!(
             "the manifest has {} rows but the receipts have {}",
@@ -320,11 +343,16 @@ fn row_equals(claim: &JsonValue, file: &str, r: &ReceiptRow) -> Result<(), HwErr
         return Err(differs(id, "cites", &stated.join(","), &cites.join(",")));
     }
     let null = JsonValue::Null;
-    let (exhaustive, proof) = (claim.get("exhaustive").unwrap_or(&null), claim.get("proof").unwrap_or(&null));
+    let (exhaustive, proof) = (
+        claim.get("exhaustive").unwrap_or(&null),
+        claim.get("proof").unwrap_or(&null),
+    );
     match &r.cnf {
         None => {
             if *proof != JsonValue::Null {
-                return Err(HwError(format!("{id}: an enumeration has no proof block in the receipt")));
+                return Err(HwError(format!(
+                    "{id}: an enumeration has no proof block in the receipt"
+                )));
             }
             let cases = exhaustive.get("cases").and_then(JsonValue::as_i64);
             if cases != r.cases.and_then(|c| i64::try_from(c).ok()) {
@@ -337,23 +365,46 @@ fn row_equals(claim: &JsonValue, file: &str, r: &ReceiptRow) -> Result<(), HwErr
             }
             let domain = exhaustive.get("domain").and_then(JsonValue::as_str);
             if domain != (r.domain == "full").then_some("full") {
-                return Err(differs(id, "exhaustive.domain", &format!("{domain:?}"), &r.domain));
+                return Err(differs(
+                    id,
+                    "exhaustive.domain",
+                    &format!("{domain:?}"),
+                    &r.domain,
+                ));
             }
         }
         Some(cnf) => {
             if *exhaustive != JsonValue::Null {
-                return Err(HwError(format!("{id}: a SAT row has no enumeration in the receipt")));
+                return Err(HwError(format!(
+                    "{id}: a SAT row has no enumeration in the receipt"
+                )));
             }
             let want = |k: &str| proof.get(k).and_then(JsonValue::as_str).unwrap_or("");
             let certificate = format!("cnf:sha256:{cnf}");
             if want("certificate") != certificate {
-                return Err(differs(id, "proof.certificate", want("certificate"), &certificate));
+                return Err(differs(
+                    id,
+                    "proof.certificate",
+                    want("certificate"),
+                    &certificate,
+                ));
             }
-            let kind = if r.collapsed == "no" { "miter" } else { "trivial-miter" };
+            let kind = if r.collapsed == "no" {
+                "miter"
+            } else {
+                "trivial-miter"
+            };
             if want("certificate_kind") != kind {
-                return Err(differs(id, "proof.certificate_kind", want("certificate_kind"), kind));
+                return Err(differs(
+                    id,
+                    "proof.certificate_kind",
+                    want("certificate_kind"),
+                    kind,
+                ));
             }
-            let label = r.bounded.map_or_else(|| "checked".to_string(), |n| format!("bounded({n})"));
+            let label = r
+                .bounded
+                .map_or_else(|| "checked".to_string(), |n| format!("bounded({n})"));
             if want("label") != label {
                 return Err(differs(id, "proof.label", want("label"), &label));
             }

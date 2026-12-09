@@ -8,8 +8,8 @@
 
 use coding_adventures_ca_assurance_report::catalogue::CatalogueSet;
 use coding_adventures_ca_assurance_report::hardware::{
-    check_hw_claims, check_hw_claims_file, find_root, parse_proposal, HwError,
-    Method, Proposal, Rung, OPEN_TCB, PROPOSAL_PATH,
+    check_hw_claims, check_hw_claims_file, find_root, parse_proposal, HwError, Method, Proposal,
+    Rung, OPEN_TCB, PROPOSAL_PATH,
 };
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -327,18 +327,41 @@ fn a_bounded_row_is_a_bmc_row_and_only_a_bmc_row_is_bounded() {
     let bmc = tamper(&real(), SAT, "\"kind\": \"block\"", "\"kind\": \"bmc\"");
     // Kind bmc with the label still `checked` is refused (reviewer probe p09): bmc means bounded.
     refuses(&bmc, "a bmc row must carry a bounded(N) label");
-    let labelled = tamper(&bmc, SAT, "\"label\": \"checked\"", "\"label\": \"bounded(7)\"");
+    let labelled = tamper(
+        &bmc,
+        SAT,
+        "\"label\": \"checked\"",
+        "\"label\": \"bounded(7)\"",
+    );
     refuses(&labelled, "reaches bounded(7)");
-    let text = tamper(&labelled, SAT, "\"rung\": \"checked\"", "\"rung\": \"bounded(7)\"");
+    let text = tamper(
+        &labelled,
+        SAT,
+        "\"rung\": \"checked\"",
+        "\"rung\": \"bounded(7)\"",
+    );
     let report = check(&text).unwrap();
     let row = report.claims.iter().find(|c| c.id == SAT).unwrap();
     assert_eq!(row.rung, Rung::Bounded(7));
     assert!(row.rung < Rung::Exhaustive);
     // A bounded label on any other kind is refused: it would hide a lower rung behind a name.
-    let plain = tamper(&real(), SAT, "\"label\": \"checked\"", "\"label\": \"bounded(7)\"");
-    refuses(&plain, "a bmc row must carry a bounded(N) label and no other row may");
+    let plain = tamper(
+        &real(),
+        SAT,
+        "\"label\": \"checked\"",
+        "\"label\": \"bounded(7)\"",
+    );
+    refuses(
+        &plain,
+        "a bmc row must carry a bounded(N) label and no other row may",
+    );
     // The reset row of probe p09 (kind switched to bmc, label left checked).
-    let p09 = tamper(&real(), "gate/ingot4/pc-w8/reset", "\"kind\": \"reset\"", "\"kind\": \"bmc\"");
+    let p09 = tamper(
+        &real(),
+        "gate/ingot4/pc-w8/reset",
+        "\"kind\": \"reset\"",
+        "\"kind\": \"bmc\"",
+    );
     refuses(&p09, "a bmc row must carry a bounded(N) label");
 }
 
@@ -352,12 +375,22 @@ fn a_cited_row_cannot_be_bounded_so_a_citing_row_is_ranked_by_its_own_method() {
         "\"label\": \"checked\"",
         "\"label\": \"bounded(2)\"",
     );
-    refuses(&weak, "a bmc row must carry a bounded(N) label and no other row may");
+    refuses(
+        &weak,
+        "a bmc row must carry a bounded(N) label and no other row may",
+    );
     // A restricted-domain enumeration that cites checked rows stays at the rung of its method.
     let report = check(&text).unwrap();
-    let row = report.claims.iter().find(|c| c.id == ENUM_RESTRICTED).unwrap();
+    let row = report
+        .claims
+        .iter()
+        .find(|c| c.id == ENUM_RESTRICTED)
+        .unwrap();
     assert_eq!(row.rung, Rung::Tested);
-    assert_eq!(report.claims.iter().find(|c| c.id == CITING).unwrap().rung, Rung::Checked);
+    assert_eq!(
+        report.claims.iter().find(|c| c.id == CITING).unwrap().rung,
+        Rung::Checked
+    );
 }
 
 #[test]
@@ -866,7 +899,13 @@ fn a_row_must_list_at_least_the_assumptions_its_kind_and_module_rest_on() {
     );
     // Each group is enforced on its own: take one id out of an otherwise complete list.
     let report = check(&real()).unwrap();
-    for id in [REFINE, CITING, "gate/ingot4/cpu-w8/reset", "gate/ingot4/pc-w8/reset", INDUCTION] {
+    for id in [
+        REFINE,
+        CITING,
+        "gate/ingot4/cpu-w8/reset",
+        "gate/ingot4/pc-w8/reset",
+        INDUCTION,
+    ] {
         let row = report.claims.iter().find(|c| c.id == id).unwrap();
         for dropped in &row.assumptions {
             // tcb.hw-proof / tcb.hnl ids are only a floor through the SAT group.
@@ -876,7 +915,12 @@ fn a_row_must_list_at_least_the_assumptions_its_kind_and_module_rest_on() {
                 .filter(|a| *a != dropped)
                 .map(|a| format!("\"{a}\""))
                 .collect();
-            let text = set_field(&real(), id, "assumptions", &format!("[{}]", kept.join(", ")));
+            let text = set_field(
+                &real(),
+                id,
+                "assumptions",
+                &format!("[{}]", kept.join(", ")),
+            );
             assert!(
                 check(&text).is_err(),
                 "{id} was accepted without {dropped}: every id of the real row is in its floor"
@@ -892,9 +936,17 @@ fn a_kind_fixes_the_method_that_may_carry_it() {
     let p12 = set_field(&text, INDUCTION, "method", "\"enumerated\"");
     let p12 = set_field(&p12, INDUCTION, "domain", "\"full\"");
     let p12 = set_field(&p12, INDUCTION, "proof", "null");
-    let p12 = set_field(&p12, INDUCTION, "exhaustive", "{\"cases\": 1, \"status\": \"pass\", \"domain\": \"full\"}");
+    let p12 = set_field(
+        &p12,
+        INDUCTION,
+        "exhaustive",
+        "{\"cases\": 1, \"status\": \"pass\", \"domain\": \"full\"}",
+    );
     let p12 = set_field(&p12, INDUCTION, "rung", "\"exhaustive\"");
-    refuses(&p12, "a invariant-base row cannot use the method enumerated");
+    refuses(
+        &p12,
+        "a invariant-base row cannot use the method enumerated",
+    );
     // The other direction: a reset row or a refinement row as an enumeration, a block as induction.
     for (id, m) in [
         ("gate/ingot4/pc-w8/reset", "\"enumerated\""),
@@ -913,7 +965,12 @@ fn a_refinement_or_step_row_cites_a_matching_closure() {
     let text = real();
     // Probe p10: a step-equiv row citing an unrelated checked block row.
     refuses(
-        &set_field(&text, ENUM_RESTRICTED, "cites", "[\"gate/ingot4/alu/miter\"]"),
+        &set_field(
+            &text,
+            ENUM_RESTRICTED,
+            "cites",
+            "[\"gate/ingot4/alu/miter\"]",
+        ),
         "about another module or chip",
     );
     // Probe p11: a refine row without its reset-second-form cite.
@@ -928,11 +985,21 @@ fn a_refinement_or_step_row_cites_a_matching_closure() {
     );
     // Without the base, without the step, and with a plain reset where the second form is due.
     refuses(
-        &set_field(&text, REFINE, "cites", "[\"gate/ingot4/cpu-w8/inv/stack-ptr/step\", \"gate/ingot4/cpu-w8/reset\"]"),
+        &set_field(
+            &text,
+            REFINE,
+            "cites",
+            "[\"gate/ingot4/cpu-w8/inv/stack-ptr/step\", \"gate/ingot4/cpu-w8/reset\"]",
+        ),
         "must cite each invariant base with its step",
     );
     refuses(
-        &set_field(&text, REFINE, "cites", "[\"gate/ingot4/cpu-w8/inv/stack-ptr/base\", \"gate/ingot4/cpu-w8/reset\"]"),
+        &set_field(
+            &text,
+            REFINE,
+            "cites",
+            "[\"gate/ingot4/cpu-w8/inv/stack-ptr/base\", \"gate/ingot4/cpu-w8/reset\"]",
+        ),
         "must cite each invariant base with its step",
     );
     refuses(
@@ -951,19 +1018,45 @@ fn bounded_n_is_spelled_plainly_and_is_at_least_one() {
     // Probe p13: bounded(007) and bounded(0) on bmc rows.
     let bmc = |label: &str| {
         let t = tamper(&real(), SAT, "\"kind\": \"block\"", "\"kind\": \"bmc\"");
-        tamper(&t, SAT, "\"label\": \"checked\"", &format!("\"label\": \"{label}\""))
+        tamper(
+            &t,
+            SAT,
+            "\"label\": \"checked\"",
+            &format!("\"label\": \"{label}\""),
+        )
     };
-    for label in ["bounded(007)", "bounded(0)", "bounded(+3)", "bounded(-1)", "bounded()", "bounded( 3)", "bounded(3"] {
-        let text = tamper(&bmc(label), SAT, "\"rung\": \"checked\"", "\"rung\": \"bounded(3)\"");
+    for label in [
+        "bounded(007)",
+        "bounded(0)",
+        "bounded(+3)",
+        "bounded(-1)",
+        "bounded()",
+        "bounded( 3)",
+        "bounded(3",
+    ] {
+        let text = tamper(
+            &bmc(label),
+            SAT,
+            "\"rung\": \"checked\"",
+            "\"rung\": \"bounded(3)\"",
+        );
         refuses(&text, "is not checked or bounded(N)");
     }
     // The rung spelling follows the same rule.
     for rung in ["bounded(0)", "bounded(03)"] {
-        let text = tamper(&bmc("bounded(3)"), SAT, "\"rung\": \"checked\"", &format!("\"rung\": \"{rung}\""));
+        let text = tamper(
+            &bmc("bounded(3)"),
+            SAT,
+            "\"rung\": \"checked\"",
+            &format!("\"rung\": \"{rung}\""),
+        );
         assert!(check(&text).is_err(), "{rung} was accepted");
     }
     // Induction depths too: induction(0) and induction(01).
     for m in ["induction(0)", "induction(01)"] {
-        refuses(&set_field(&real(), INDUCTION, "method", &format!("\"{m}\"")), "unknown method");
+        refuses(
+            &set_field(&real(), INDUCTION, "method", &format!("\"{m}\"")),
+            "unknown method",
+        );
     }
 }
