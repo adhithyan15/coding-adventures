@@ -403,6 +403,14 @@ class NetlistStats:
     max_hierarchy_depth: int
 ```
 
+## Rust builder
+
+Netlists for our own CPUs are written in Rust with
+[`hnl-builder`](../packages/rust/hnl-builder) (a `NetlistBuilder` with
+sub-modules plus a width-parametric datapath library).  It emits explicit
+LSB-first `NetSlice::bits` lists and never uses `NetSlice::range(msb, lsb)`,
+whose MSB-first order contradicts "`bits[i]` is pin bit `i`".
+
 ## Built-in Cell Type Registry
 
 Built-in cell types have a fixed pin signature stored in a registry that the validator consults.
