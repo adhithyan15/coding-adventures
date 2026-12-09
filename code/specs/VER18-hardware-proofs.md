@@ -1953,7 +1953,8 @@ Section 8.8 sketched the emitter; this is what was built, and where it differs.
 * **Where.** `src/evidence.rs` in `ingot4-proofs` translates the committed receipts into
   `evidence/hw-claims.json` (`gen-evidence`, and `check-evidence` which regenerates it from the
   receipts in memory and compares byte for byte). The reading side is
-  `ca-assurance-report --check-hw-claims <file>` (`src/hardware.rs`): it checks every row and prints
+  `ca-assurance-report --check-hw-claims <file> --repo-root <root> --package-dir <pkg> --receipts <files>`
+  (`src/hardware.rs`): it checks every row and prints
   the table. Both run in the program's `BUILD`, after `check` and `check-cpu`. The manifest records the
   SHA-256 of each receipt it was made from, so a receipt that changes without `gen-evidence` is red.
   It re-proves nothing: the receipts are what `check` and `check-cpu` establish.
@@ -1998,7 +1999,8 @@ Section 8.8 sketched the emitter; this is what was built, and where it differs.
   manifest can be edited consistently (domain, method, case count and rung together), so
   `--check-hw-claims` now reads the receipt files too. `src/hardware_receipts.rs` is a second,
   independently written, strict and bounded receipt parser (it shares no code with the emitter). The
-  reader reads each file the manifest lists (a plain file, size-capped, no symlink), checks its SHA-256,
+  reader reads each pinned receipt file (see "The receipt set is pinned" below; a plain file, size-capped,
+  no symlink), checks its SHA-256,
   requires the manifest's rows to be the receipt rows in order, each exactly once and each naming its own
   file in `receipt`, and re-derives symbol, method, domain, kind, case count, CNF certificate,
   certificate kind, label and cites from the receipt line; any difference is a refusal. A manifest that
@@ -2016,15 +2018,51 @@ Section 8.8 sketched the emitter; this is what was built, and where it differs.
   and `/step`) and exactly one `reset` row; a `refine` row the same with one `reset-second-form` row. Every
   cited row has the citing row's module and chip, and no other kind may be cited. The emitter's `rungs`
   enforces the same rule.
-* **One trust root.** `--repo-root <dir>` (else the working directory's nearest ancestor holding the signed
-  catalogue) is the only place the catalogue, the evidence-kinds and non-claims files and the unsigned
-  proposal are read from; `--package-dir <dir>` is where the receipt names resolve (default: the
-  manifest's grandparent). A `code/assumptions` directory (or a catalogue or proposal) found between the
-  manifest and the root is refused, as is a manifest outside its package or a package outside the root.
+* **The receipt set is pinned by the caller, and the reader's result depends on `check` (second review
+  round).** The reader re-runs no proof. What it establishes is: *the manifest says exactly what these
+  receipt files say*. What makes a receipt file true is `check` (for `receipts/blocks.txt`) and `check-cpu`
+  (for `receipts/cpu.txt`) regenerating it byte for byte, re-solving every SAT instance and re-checking
+  every DRAT proof. The reader's guarantee therefore holds **only for receipt files that `check` and
+  `check-cpu` regenerated in the same run, on the same checkout**, and for no other file.
+  A reader that took the list of receipt files from the manifest did not have that property: a manifest
+  could list `receipts/blocks-v2.txt`, a sibling file with one row edited to `domain full`, point its rows
+  at it and state `exhaustive` where the real receipt says `tested`; or list only one receipt and drop the
+  other's rows. Both passed, and `check` never looked at the sibling file. So:
+  * `--receipts <file,file,...>` is **required** and names the receipt set, relative to `--package-dir`, in
+    manifest order. The names are plain relative names (no `.`, `..` or empty component), each once. The
+    reader opens these files and no others.
+  * The manifest's `receipts` list MUST equal the pinned list exactly: same names, same order, same count.
+  * The manifest's rows MUST be every row of every pinned receipt, in order, each once.
+  * **What a release gate MUST run**, in this order, in the chip client's directory, in one run on one
+    checkout (the client's `BUILD` is exactly this):
+    1. `ingot4-proofs check` (no `--receipt` override): `receipts/blocks.txt` is what a proof run writes.
+    2. `ingot4-proofs check-cpu` (no override): `receipts/cpu.txt` likewise.
+    3. `ingot4-proofs check-evidence`: `evidence/hw-claims.json` is the translation of those two files.
+    4. `ca-assurance-report --check-hw-claims evidence/hw-claims.json --repo-root <repository root>
+       --package-dir . --receipts receipts/blocks.txt,receipts/cpu.txt`.
+
+    A gate that runs step 4 alone, or with a `--receipts` list other than the files steps 1 and 2
+    verified, has shown nothing about the hardware. An edit made consistently to a pinned receipt and to
+    the manifest passes steps 3 and 4 by design and is red at step 1 or 2.
+* **One trust root, explicit and strictly above the package.** `--repo-root <dir>` is **required** and is
+  the only place the catalogue, the evidence-kinds and non-claims files and the unsigned proposal are read
+  from; `--package-dir <dir>` is **required** and is where the receipt names resolve. Nothing is
+  discovered: an earlier draft fell back to the working directory (its nearest ancestor holding a
+  catalogue, or `.`), so a package that shipped its own `code/assumptions` was its own trust root when the
+  reader ran from inside it, and its proposed ids could be presented as signed. The root MUST be a strict
+  ancestor of the package (root equal to package is refused), the manifest MUST lie inside the package,
+  and a `code/assumptions` directory (or a catalogue or proposal) in the package itself, or anywhere
+  between the manifest and the root, is refused.
   The manifest, receipts, catalogue, evidence-kinds, non-claims and proposal must be regular files: a
-  symlink or special file is refused (checked on the path and again on the open handle). The catalogue
+  symlink or special file is refused. Every one of them is checked **before** it is opened
+  (`symlink_metadata`, then a non-blocking open, then the handle's own type, then a capped read) and
+  parsed from the bytes read, so a link is never followed and a FIFO cannot stall the reader. The catalogue
   is not pinned by digest here (a pin would go red on every signed edit; the signed file is the owner's).
-  `BUILD` and `BUILD_windows` pass both flags.
+  `BUILD` and `BUILD_windows` pass all three flags.
+* **One spelling of a number, in both readers.** A number in a receipt (`cases`, `k`, `bounded`) is ASCII
+  digits with no sign and no leading zero (`0` itself excepted) in the emitter's parser and in the
+  reader's; `+5`, `007` and `01` are refused by both, and a `k` or `bounded` past 32 bits is refused rather
+  than read as absent. Two parsers that must agree must first agree on which texts are receipts.
 * **Ceiling.** No row is above `checked`, and a SAT or induction row must list the two open `tcb.*` ids of
   the encoder and the checker or it is refused. Of the 48 rows, 8 are enumerations (seven `exhaustive`, one restricted and `tested`) and 40 are
   `checked` (30 `sat-drat`, 10 `induction(1)`).
