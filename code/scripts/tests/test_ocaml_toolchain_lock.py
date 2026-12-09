@@ -499,6 +499,7 @@ class OcamlGenericCiWorkflowTests(unittest.TestCase):
     def test_rejects_platform_or_serialization_regressions(self) -> None:
         build_guard = (
             "      - name: Build and test affected packages\n"
+            "        id: pr_build\n"
             "        if: needs.detect.outputs.full_build != 'true' && "
             "(runner.os != 'Windows' || needs.detect.outputs.needs_swift == 'true' || "
             "needs.detect.outputs.needs_elixir == 'true' || needs.detect.outputs.needs_dotnet == 'true' || "
