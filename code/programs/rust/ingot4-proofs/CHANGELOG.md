@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.6.0 (review fixes, round 2)
+
+- `tests/evidence.rs` and a unit test in `src/evidence.rs` close the mutants the first round left alive: `bounded 0` on a
+  non-bmc row, a row that names an `inv` or a `reset` and cites nothing, a cited row that itself cites (reached with
+  the citing row first), and the plain-token charset taken on its own (`"` and `\`, which `token_ok` already
+  keeps out of every receipt word, and the 256-byte cap). Every rule of the emitter (kind list, kind and method,
+  bmc if and only if bounded, bounded N >= 1, the minimum assumptions, the `rungs` closure, the token charset,
+  one spelling of a number) was reverted one at a time and the evidence tests fail each time. Measured coverage of
+  `src/evidence.rs`: 98.4% lines, 95.5% branches.
+
 ## 0.6.0 (review fixes)
 
 Review fixes for the evidence emitter (#20808).

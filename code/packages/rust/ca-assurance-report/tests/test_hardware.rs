@@ -1070,7 +1070,11 @@ fn a_restricted_domain_must_be_a_plain_token_and_a_receipt_entry_too() {
     let m = real();
     let m1 = set_field(&m, ENUM_RESTRICTED, "domain", "\"restricted:x y\"");
     let e = check(&m1).expect_err("a domain with a space");
-    assert!(e.0.contains("disagree") || e.0.contains("domain"), "{}", e.0);
+    assert!(
+        e.0.contains("disagree") || e.0.contains("domain"),
+        "{}",
+        e.0
+    );
     let m2 = m.replacen(
         "\"file\": \"receipts/cpu.txt\"",
         "\"file\": \"receipts/cp u.txt\"",

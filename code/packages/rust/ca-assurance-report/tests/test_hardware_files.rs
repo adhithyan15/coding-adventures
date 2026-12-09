@@ -699,7 +699,11 @@ fn both(i: &Inputs) -> Vec<(String, String)> {
 #[track_caller]
 fn cross_refused(manifest: &str, receipts: &[(String, String)], needle: &str) {
     let e = cross_check(manifest, receipts).expect_err(needle);
-    assert!(e.0.contains(needle), "refused for {:?}, wanted {needle:?}", e.0);
+    assert!(
+        e.0.contains(needle),
+        "refused for {:?}, wanted {needle:?}",
+        e.0
+    );
 }
 
 #[test]
@@ -777,11 +781,23 @@ fn each_kind_of_row_disagreement_has_its_own_refusal() {
 #[test]
 fn a_receipt_needs_its_header_and_its_budget_lines() {
     for (what, text) in [
-        ("no newline", "hw-proof 1\nchip c\nbudget b\nenum-bits 1\nend"),
+        (
+            "no newline",
+            "hw-proof 1\nchip c\nbudget b\nenum-bits 1\nend",
+        ),
         ("too few lines", "hw-proof 1\nchip c\nbudget b\nend\n"),
-        ("no enum-bits", "hw-proof 1\nchip c\nbudget b\nnotbits 1\nend\n"),
-        ("no budget", "hw-proof 1\nchip c\nbudgets b\nenum-bits 1\nend\n"),
-        ("bad chip token", "hw-proof 1\nchip a\"b\nbudget b\nenum-bits 1\nend\n"),
+        (
+            "no enum-bits",
+            "hw-proof 1\nchip c\nbudget b\nnotbits 1\nend\n",
+        ),
+        (
+            "no budget",
+            "hw-proof 1\nchip c\nbudgets b\nenum-bits 1\nend\n",
+        ),
+        (
+            "bad chip token",
+            "hw-proof 1\nchip a\"b\nbudget b\nenum-bits 1\nend\n",
+        ),
     ] {
         assert!(parse_receipt(text).is_err(), "{what} was accepted");
     }
