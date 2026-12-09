@@ -5,6 +5,28 @@ All notable changes to the `hw-proof` package will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.0] - engine slice 3: `refine` and the second form of `reset`
+
+### Added
+- `refine` claims (VER18 5.6): `Claim::refine(id, &r, inv_id, reset_id)`, one row of kind `refine` with `k <K>`. K copies of the cut transition with fresh inputs per clock, the instruction length computed on the specification side, and one CNF with the obligations (a) completes within K, (b) every Boundary and Inv conjunct at the end, (b') no mid state is a boundary (K > 1), (c) every abs field commutes with `step_A`, (d) every observed output port at every clock `1..c`.
+- The vocabulary (`refine` module): `Machine` (a new trait, not `Spec`: `step`, `init`, `ext`, `done`, `obs` and optional class predicates, each generic over `BvDomain` and each handed all K clocks so that the engine checks its cone for causality), `AbsMap` (a declarative wiring table: fields, control bits, don't-care bits), `FieldDef`, and `Refinement` (Boundary conjuncts by name, Inv conjuncts, Env, Rst, port classes, data inputs, K), shared by the `refine` claim and its second-form reset so that both are built from the same edges.
+- The second form of `reset` (5.3): `Claim::reset_second_form_of(id, &r)`: from any state with `Rst`, one clock reaches `Boundary and Inv and Init_A(abs)`. It was `HW10` before.
+- Structural checks, each `HW10`: completeness and coverage of abs, a D bit in the cone of abs, causality of `done_k`, `ext` and `obs_k` (`obs_k` may read clocks before k only), `Init_A` reads no input, the netlist-side rule that the cone of a memory port holds no data input of its own clock, Env and Rst read only inputs, Boundary and Inv read only state, every output port classified exactly once (`observe_memory`, `observe`, `ignore_output`).
+- Controls (7.2): the first-kill netlist mutation (plain catalogue order for `refine`; reserving order plus the reset-network edit for the second form) and one per-conjunct control for (a), each Boundary conjunct, each Inv conjunct, (b'), each abs field, each observed port, and `Init_A`. `conj-controls k/n` is recorded. Boundary-only conjuncts are listed individually in the receipt (`bonly=`).
+- Receipts: kinds `refine` and `reset-second-form`; an `iface` grammar for them (`K`, `boundary`, `bonly`, `inv`, `abs`, `rst`, `env`, `ext`, `done`, `obs`, `mem`); labels `LABEL_REFINE_OBS` and `LABEL_REFINE_NO_OBS` (a claim that observes no memory port); `Row::supports_isa_equivalence`.
+- Citation closure: a `refine` row cites the rows of its `invariant` claim and its second-form `reset` claim, which must be in the same job list and pass in the same run with equal `inv`, `rst`, `env` parts (and, for the second form, equal `boundary`, `bonly` and `abs`). `closure`, `gen`, `check` and `rungs` resolve it the way they resolve slice 2.
+- `Limits::{max_refine_k, max_refine_ands, max_obs_ports, max_cases}` with ceilings validated as `HW01`.
+- Tests: `refine` (the correct toy machine, every 5.6 bad example, every structural check, vacuity, limits), `refine_citation` (closure, `iface` mismatch, M-relax of each `Inv` conjunct, hand-built hostile rows, conjunct controls), `refine_fuzz` (random cell edits and random claim shapes against an explicit-state oracle on `hnl_flat::Machine`), `slice12_golden` (slice 1 and 2 receipts byte-identical to the text printed before this slice). The toy designs are in `tests/common/toy.rs`.
+
+### Changed
+- `induct::run_clocks` now wraps `run_clocks_out`, which also compares the netlist's outputs on the two engines (needed for (d)). The slice 2 callers see the same results.
+- `induct::instantiate` is `instantiate_both` plus a slice; `Template`, `io_over`, `cone_nodes`, `cone_inputs_within` and `eval_pred` are `pub(crate)`.
+
+### Not done
+- The case split by instruction class (11.2): classes are witnessed non-vacuous (`HW07` for an empty one) but the miter is not split.
+- The `M-relax` and `M-spec` controls as engine-run controls, and the cycle-simulator replay.
+- A first-form `reset` with a non-empty don't-care set stays `HW10`.
+
 ## [0.2.0] - issues #20803 and #20804
 
 ### Added

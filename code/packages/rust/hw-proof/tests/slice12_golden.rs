@@ -59,8 +59,11 @@ fn text() -> String {
 fn the_receipts_of_slices_1_and_2_are_byte_identical_to_the_ones_before_slice_3() {
     let now = text();
     if std::env::var("HW_GOLDEN_WRITE").is_ok() {
-        std::fs::write(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/golden/slice12.txt"), &now)
-            .unwrap();
+        std::fs::write(
+            concat!(env!("CARGO_MANIFEST_DIR"), "/tests/golden/slice12.txt"),
+            &now,
+        )
+        .unwrap();
         return;
     }
     let golden = include_str!("golden/slice12.txt");

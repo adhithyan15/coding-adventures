@@ -73,7 +73,10 @@ fn compare(
             t.ok += 1;
         }
         Err(Failure::Counterexample(c)) => {
-            assert!(!truth.is_empty(), "{what}: the engine refutes what the oracle accepts");
+            assert!(
+                !truth.is_empty(),
+                "{what}: the engine refutes what the oracle accepts"
+            );
             let mut m = hnl_flat::Machine::new(net).unwrap();
             // A K = 1 counterexample has one clock of inputs; the oracle reads two.
             let mut i = c.i.clone();
@@ -137,7 +140,9 @@ fn random_edits_of_the_toy_cpu_agree_with_the_explicit_state_oracle() {
     let mut t = Tally::default();
     for round in 0..48 {
         let m1 = &cat[rng.below(cat.len())];
-        let Some(first) = apply(&good, m1) else { continue };
+        let Some(first) = apply(&good, m1) else {
+            continue;
+        };
         // One round in three stacks a second edit, on the same catalogue.
         let (net, label) = if round % 3 == 2 {
             let m2 = &cat[rng.below(cat.len())];
@@ -152,7 +157,10 @@ fn random_edits_of_the_toy_cpu_agree_with_the_explicit_state_oracle() {
     }
     println!("family A: {t:?}");
     assert!(t.sat >= 10, "the fuzz must refute many mutants: {t:?}");
-    assert!(t.ok + t.no_control >= 1, "and keep some equivalent ones: {t:?}");
+    assert!(
+        t.ok + t.no_control >= 1,
+        "and keep some equivalent ones: {t:?}"
+    );
     assert_eq!(t.other, 0, "{t:?}");
 }
 
@@ -191,7 +199,13 @@ fn random_claim_shapes_agree_with_the_explicit_state_oracle() {
                     inv_z,
                     inv_lat,
                 };
-                compare(&net, &r, cfg, &mut t, &format!("{v:?} K={k} z={inv_z} lat={inv_lat}"));
+                compare(
+                    &net,
+                    &r,
+                    cfg,
+                    &mut t,
+                    &format!("{v:?} K={k} z={inv_z} lat={inv_lat}"),
+                );
                 seen_k[k as usize] += 1;
             }
         }

@@ -746,6 +746,9 @@ fn run_clocks(
     run_clocks_out(net, cut, s, is).map(|(states, _)| states)
 }
 
+/// The states after each clock and the outputs of each clock (see [`run_clocks_out`]).
+pub(crate) type ClockRun = (Vec<Vec<bool>>, Vec<Vec<bool>>);
+
 /// [`run_clocks`], also returning the output bits of every clock (all ports, file order, LSB
 /// first, as the netlist drives them **during** that clock, before the edge). The two
 /// engines must agree on the outputs as well as on the next states.
@@ -754,7 +757,7 @@ pub(crate) fn run_clocks_out(
     cut: &CutAig,
     s: &[bool],
     is: &[Vec<bool>],
-) -> Result<(Vec<Vec<bool>>, Vec<Vec<bool>>), Failure> {
+) -> Result<ClockRun, Failure> {
     let internal = |m: String| Failure::Internal(format!("two-engine replay: {m}"));
     let map = port_map(cut)?;
     let mut machine = Machine::new(net).map_err(|e| internal(format!("netlist refused: {e}")))?;

@@ -17,11 +17,19 @@ pub const REFINE: &str = "gate/toy/refine";
 
 /// Prove the refine claim of `r` alone (a claim's own gates; the citations are `gen`'s).
 fn run(net: &hnl_flat::FlatNetlist, r: &Refinement<'_>) -> Result<Report, Failure> {
-    prove(&Claim::refine(REFINE, r, INV, RESET2), net, &Limits::default())
+    prove(
+        &Claim::refine(REFINE, r, INV, RESET2),
+        net,
+        &Limits::default(),
+    )
 }
 
 fn run2(net: &hnl_flat::FlatNetlist, r: &Refinement<'_>) -> Result<Report, Failure> {
-    prove(&Claim::reset_second_form_of(RESET2, r), net, &Limits::default())
+    prove(
+        &Claim::reset_second_form_of(RESET2, r),
+        net,
+        &Limits::default(),
+    )
 }
 
 fn cex(r: Result<Report, Failure>) -> hw_proof::Counterexample {
@@ -125,19 +133,30 @@ fn the_correct_toy_machine_is_unsat_on_every_row_and_ranks_checked() {
             RESET2
         ]
     );
-    assert_eq!(rung_of(refine), Rung::Tested, "read alone, a citing row is tested");
+    assert_eq!(
+        rung_of(refine),
+        Rung::Tested,
+        "read alone, a citing row is tested"
+    );
     let rr = hw_proof::rungs(&g.rows);
     assert_eq!(*rr.last().unwrap(), Rung::Checked);
     let second: &Row = &g.rows[g.rows.len() - 2];
     assert_eq!(second.kind, Some(RowKind::ResetSecondForm));
     assert_eq!(second.k, None);
-    assert_eq!(second.conj_controls, Some((4, 4)), "Boundary, 2 Inv, Init_A");
+    assert_eq!(
+        second.conj_controls,
+        Some((4, 4)),
+        "Boundary, 2 Inv, Init_A"
+    );
     assert!(!second.supports_isa_equivalence());
     // The line carries the refine fields and no forbidden word; check regenerates it.
     let line = refine.render().unwrap();
     assert!(line.contains(" iface K=2,boundary="), "{line}");
     assert!(line.contains(",bonly=phase0:"), "{line}");
-    assert!(line.contains(",mem=1 inv gate/toy/inv reset gate/toy/reset2 "), "{line}");
+    assert!(
+        line.contains(",mem=1 inv gate/toy/inv reset gate/toy/reset2 "),
+        "{line}"
+    );
     assert!(line.contains(" kind refine bounded - cites "), "{line}");
     check("toy", &Limits::default(), &jobs, &g.text).unwrap();
     // Deterministic: a second run prints the same bytes.
@@ -269,7 +288,11 @@ fn address_equal_to_pc_xor_rom_is_refused_structurally_and_the_latched_variant_i
     // `lat` holds the first byte's payload.
     let net = toy_cpu(ToyNet::AddrXorLat);
     let c = cex(run(&net, &r));
-    assert!(c.groups.iter().any(|g| g.starts_with("(d)")), "{:?}", c.groups);
+    assert!(
+        c.groups.iter().any(|g| g.starts_with("(d)")),
+        "{:?}",
+        c.groups
+    );
     assert!(c.i[4], "a two-byte instruction: lat is non-zero at clock 2");
 }
 
@@ -306,7 +329,10 @@ fn a_boundary_on_a_stuck_flop_is_caught_by_the_mid_state_obligation() {
     ins.extend_from_slice(&c.i[..5]);
     m.step(&ins).unwrap();
     assert!(m.state()[9], "the machine is mid-instruction (phase 1)");
-    assert!(!m.state()[10], "yet the claimed Boundary (z = 0) holds there");
+    assert!(
+        !m.state()[10],
+        "yet the claimed Boundary (z = 0) holds there"
+    );
 }
 
 #[test]
@@ -355,7 +381,9 @@ fn the_second_form_of_reset_finds_a_flop_that_reset_does_not_clear() {
     let r = p.refinement();
     let c = cex(run2(&net, &r));
     assert!(
-        c.groups.iter().any(|g| g.starts_with("(b) Boundary conjunct phase0")),
+        c.groups
+            .iter()
+            .any(|g| g.starts_with("(b) Boundary conjunct phase0")),
         "{:?}",
         c.groups
     );
@@ -387,7 +415,10 @@ fn a_wrong_init_is_a_counterexample_of_the_second_form_only() {
     let r = p.refinement();
     let c = cex(run2(&net, &r));
     assert_eq!(c.groups, ["Init_A holds after the reset clock"]);
-    assert!(run(&net, &r).is_ok(), "the refine claim does not read Init_A");
+    assert!(
+        run(&net, &r).is_ok(),
+        "the refine claim does not read Init_A"
+    );
 }
 
 // ----------------------------------------------------------------- structural HW10 --
@@ -518,7 +549,11 @@ fn env_and_rst_that_read_state_and_boundary_or_inv_that_read_inputs_are_hw10() {
     let p = ToyParts::good();
     let st = ReadsState;
     let r = p.refinement().env("gate/toy/env", &st);
-    finding(run(&net, &r), Code::Hw10, "Env and Rst are predicates over the input bits");
+    finding(
+        run(&net, &r),
+        Code::Hw10,
+        "Env and Rst are predicates over the input bits",
+    );
     let r = Refinement::new(&p.isa, TOY_SRC, 2)
         .abs(toy_abs())
         .boundary("phase0", &p.phase0)
@@ -528,7 +563,11 @@ fn env_and_rst_that_read_state_and_boundary_or_inv_that_read_inputs_are_hw10() {
         .observe("acc")
         .ignore_output("ph")
         .data_input("rom");
-    finding(run(&net, &r), Code::Hw10, "Env and Rst are predicates over the input bits");
+    finding(
+        run(&net, &r),
+        Code::Hw10,
+        "Env and Rst are predicates over the input bits",
+    );
     // Boundary reading an input port (port 1 = rst).
     let inp = InputLow(1);
     let r = Refinement::new(&p.isa, TOY_SRC, 2)
@@ -540,7 +579,11 @@ fn env_and_rst_that_read_state_and_boundary_or_inv_that_read_inputs_are_hw10() {
         .observe("acc")
         .ignore_output("ph")
         .data_input("rom");
-    finding(run(&net, &r), Code::Hw10, "Boundary and Inv are predicates over state bits only");
+    finding(
+        run(&net, &r),
+        Code::Hw10,
+        "Boundary and Inv are predicates over state bits only",
+    );
     let r = Refinement::new(&p.isa, TOY_SRC, 2)
         .abs(toy_abs())
         .boundary("phase0", &p.phase0)
@@ -550,7 +593,11 @@ fn env_and_rst_that_read_state_and_boundary_or_inv_that_read_inputs_are_hw10() {
         .observe("acc")
         .ignore_output("ph")
         .data_input("rom");
-    finding(run(&net, &r), Code::Hw10, "Boundary and Inv are predicates over state bits only");
+    finding(
+        run(&net, &r),
+        Code::Hw10,
+        "Boundary and Inv are predicates over state bits only",
+    );
 }
 
 #[test]
@@ -559,13 +606,25 @@ fn a_claim_missing_an_ingredient_is_hw10() {
     let p = ToyParts::good();
     // No abs.
     finding(
-        run(&net, &bare(&p).boundary("phase0", &p.phase0).inv(&p.zlow).rst(&p.rst)),
+        run(
+            &net,
+            &bare(&p)
+                .boundary("phase0", &p.phase0)
+                .inv(&p.zlow)
+                .rst(&p.rst),
+        ),
         Code::Hw10,
         "no abstraction map",
     );
     // No Rst.
     finding(
-        run(&net, &bare(&p).abs(toy_abs()).boundary("phase0", &p.phase0).inv(&p.zlow)),
+        run(
+            &net,
+            &bare(&p)
+                .abs(toy_abs())
+                .boundary("phase0", &p.phase0)
+                .inv(&p.zlow),
+        ),
         Code::Hw10,
         "no reset predicate",
     );
@@ -576,7 +635,13 @@ fn a_claim_missing_an_ingredient_is_hw10() {
         "no Boundary conjunct",
     );
     finding(
-        run(&net, &bare(&p).abs(toy_abs()).boundary("phase0", &p.phase0).rst(&p.rst)),
+        run(
+            &net,
+            &bare(&p)
+                .abs(toy_abs())
+                .boundary("phase0", &p.phase0)
+                .rst(&p.rst),
+        ),
         Code::Hw10,
         "no Inv conjunct",
     );
@@ -598,7 +663,11 @@ fn a_claim_missing_an_ingredient_is_hw10() {
             .observe("acc")
             .ignore_output("ph")
             .data_input("rom");
-        assert_eq!(run(&net, &r).unwrap_err().code(), Some(Code::Hw10), "{name:?}");
+        assert_eq!(
+            run(&net, &r).unwrap_err().code(),
+            Some(Code::Hw10),
+            "{name:?}"
+        );
     }
     let r = Refinement::new(&p.isa, TOY_SRC, 2)
         .abs(toy_abs())
@@ -632,22 +701,48 @@ fn every_output_port_must_be_classified_and_every_declaration_must_name_a_port()
         "output port ph is not classified",
     );
     finding(
-        run(&net, &mk().observe_memory("addr").observe("acc").ignore_output("ph").ignore_output("ph")),
+        run(
+            &net,
+            &mk()
+                .observe_memory("addr")
+                .observe("acc")
+                .ignore_output("ph")
+                .ignore_output("ph"),
+        ),
         Code::Hw10,
         "more output port declarations",
     );
     finding(
-        run(&net, &mk().observe_memory("addr").observe("acc").observe("ph").observe("ph")),
+        run(
+            &net,
+            &mk()
+                .observe_memory("addr")
+                .observe("acc")
+                .observe("ph")
+                .observe("ph"),
+        ),
         Code::Hw10,
         "more output port declarations",
     );
     finding(
-        run(&net, &mk().observe_memory("nope").observe("acc").ignore_output("ph")),
+        run(
+            &net,
+            &mk()
+                .observe_memory("nope")
+                .observe("acc")
+                .ignore_output("ph"),
+        ),
         Code::Hw10,
         "no such output",
     );
     finding(
-        run(&net, &mk().observe_memory("addr").observe("addr").ignore_output("ph")),
+        run(
+            &net,
+            &mk()
+                .observe_memory("addr")
+                .observe("addr")
+                .ignore_output("ph"),
+        ),
         Code::Hw10,
         "classified twice",
     );
@@ -732,7 +827,11 @@ fn a_no_observation_row_carries_the_label_that_says_so() {
 fn an_empty_class_is_a_vacuity_finding_and_a_present_class_is_witnessed() {
     let net = toy_cpu(ToyNet::Good);
     let p = ToyParts::new(ToyIsa::with_bug(ToyBug::EmptyClass));
-    finding(run(&net, &p.refinement()), Code::Hw07, "the specification class long is empty");
+    finding(
+        run(&net, &p.refinement()),
+        Code::Hw07,
+        "the specification class long is empty",
+    );
     // Two honest classes are witnessed and change the receipt (the spec digest names them).
     let honest = ToyParts::new(ToyIsa {
         bug: ToyBug::None,
@@ -829,7 +928,10 @@ fn the_new_limits_are_validated_as_hw01_and_bound_the_work() {
             ..Limits::default()
         },
     ] {
-        assert_eq!(prove(&claim, &net, &l).unwrap_err().code(), Some(Code::Hw01));
+        assert_eq!(
+            prove(&claim, &net, &l).unwrap_err().code(),
+            Some(Code::Hw01)
+        );
         assert_eq!(l.validate().unwrap_err().code(), Some(Code::Hw01));
     }
     // K over the (valid) limit.
@@ -838,14 +940,21 @@ fn the_new_limits_are_validated_as_hw01_and_bound_the_work() {
         ..Limits::default()
     };
     low.validate().unwrap();
-    finding(prove(&claim, &net, &low), Code::Hw01, "K = 2 is over the limit 1");
+    finding(
+        prove(&claim, &net, &low),
+        Code::Hw01,
+        "K = 2 is over the limit 1",
+    );
     // A graph over the AND limit is refused before it is solved.
     let tiny = Limits {
         max_refine_ands: 50,
         ..Limits::default()
     };
     tiny.validate().unwrap();
-    assert_eq!(prove(&claim, &net, &tiny).unwrap_err().code(), Some(Code::Hw01));
+    assert_eq!(
+        prove(&claim, &net, &tiny).unwrap_err().code(),
+        Some(Code::Hw01)
+    );
     // Too many observed ports, too many classes.
     let few = Limits {
         max_obs_ports: 1,
@@ -870,9 +979,13 @@ fn the_new_limits_are_validated_as_hw01_and_bound_the_work() {
         .inv(&p.zlow)
         .rst(&p.rst);
     assert_eq!(
-        prove(&Claim::refine(REFINE, &r9, INV, RESET2), &net, &Limits::default())
-            .unwrap_err()
-            .code(),
+        prove(
+            &Claim::refine(REFINE, &r9, INV, RESET2),
+            &net,
+            &Limits::default()
+        )
+        .unwrap_err()
+        .code(),
         Some(Code::Hw01)
     );
 }
@@ -911,6 +1024,11 @@ fn a_comb_netlist_has_no_refinement() {
     let net = adder(4);
     let p = ToyParts::good();
     let r = p.refinement();
-    let e = prove(&Claim::refine(REFINE, &r, INV, RESET2), &net, &Limits::default()).unwrap_err();
+    let e = prove(
+        &Claim::refine(REFINE, &r, INV, RESET2),
+        &net,
+        &Limits::default(),
+    )
+    .unwrap_err();
     assert_eq!(e.code(), Some(Code::Hw10));
 }

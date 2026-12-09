@@ -692,9 +692,8 @@ fn refine_conj_bad<D: BvDomain>(
             } else {
                 &f.inv
             };
-            for k in 1..=f.k {
-                let holds = &table[k][j];
-                let v = viol(d, holds, flipped);
+            for (k, row) in table.iter().enumerate().take(f.k + 1).skip(1) {
+                let v = viol(d, &row[j], flipped);
                 terms.push(d.and(&g.ceq[k - 1], &v));
             }
         }
@@ -768,6 +767,7 @@ pub(crate) struct RDigests {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[allow(clippy::enum_variant_names)] // every role is a satisfiability witness: the suffix is the point
 enum Role {
     RstSat,
     NotRstSat,
@@ -1434,13 +1434,13 @@ pub(crate) fn conc_eval(
     // The constraints.
     let mut env = Vec::new();
     let mut rst = Vec::new();
-    for t in 0..clocks {
+    for (is_t, state_t) in pt.is.iter().zip(&before).take(clocks) {
         env.push(match &rf.env {
-            Some(c) => eval_pred(c, cut, &pt.is[t], before[t], "environment")?,
+            Some(c) => eval_pred(c, cut, is_t, state_t, "environment")?,
             None => true,
         });
         rst.push(match &rf.rst {
-            Some(c) => eval_pred(c, cut, &pt.is[t], before[t], "reset")?,
+            Some(c) => eval_pred(c, cut, is_t, state_t, "reset")?,
             None => false,
         });
     }

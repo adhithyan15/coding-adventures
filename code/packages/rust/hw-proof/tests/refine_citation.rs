@@ -4,9 +4,7 @@
 mod common;
 use common::toy::*;
 use common::*;
-use hw_proof::{
-    closure, rungs, Claim, Code, Failure, Job, Limits, Refinement, Row, RowKind, Rung,
-};
+use hw_proof::{closure, rungs, Claim, Code, Failure, Job, Limits, Refinement, Row, RowKind, Rung};
 
 const INV: &str = "gate/toy/inv";
 const RESET2: &str = "gate/toy/reset2";
@@ -40,7 +38,12 @@ fn refused(c: &hw_proof::receipt::Closure, id: &str) -> String {
     c.refused
         .iter()
         .find(|r| r.claim == id)
-        .unwrap_or_else(|| panic!("{id} was not refused: {:?}", c.refused.iter().map(|r| &r.claim).collect::<Vec<_>>()))
+        .unwrap_or_else(|| {
+            panic!(
+                "{id} was not refused: {:?}",
+                c.refused.iter().map(|r| &r.claim).collect::<Vec<_>>()
+            )
+        })
         .failure
         .to_string()
 }
@@ -101,8 +104,12 @@ fn a_failing_cited_claim_leaves_the_refine_claim_absent() {
         refine_job(&bad_net, &r),
     ];
     let c = closure("toy", &Limits::default(), &jobs).unwrap();
-    assert!(refused(&c, RESET2).contains("Boundary conjunct phase0") || !refused(&c, RESET2).is_empty());
-    assert!(refused(&c, REFINE).contains("did not pass"), "{}", refused(&c, REFINE));
+    assert!(refused(&c, RESET2).contains("(b) Boundary conjunct phase0"));
+    assert!(
+        refused(&c, REFINE).contains("did not pass"),
+        "{}",
+        refused(&c, REFINE)
+    );
     assert!(c.emitted.iter().all(|r| r.id != REFINE && r.id != RESET2));
     let _ = net;
     // And a strict run stops with the failure of the reset claim itself.
@@ -120,7 +127,7 @@ fn a_failing_cited_claim_leaves_the_refine_claim_absent() {
     };
     let jobs = vec![weak, reset_job(&net, &r), refine_job(&net, &r)];
     let c = closure("toy", &Limits::default(), &jobs).unwrap();
-    assert!(refused(&c, INV).len() > 0);
+    assert!(refused(&c, INV).contains("invariant conjunct never_mid after reset"));
     assert!(refused(&c, REFINE).contains("did not pass"));
     assert!(c.emitted.iter().all(|r| r.id != REFINE));
     // The reset claim does not rest on the invariant: it is still emitted.
@@ -135,9 +142,17 @@ fn a_second_form_reset_about_another_module_is_refused() {
     let r = p.refinement();
     // Both proofs hold on `other` (the second form and the invariant do not look at pc), but
     // the refine claim is about a different module than the claim it cites.
-    let jobs = vec![inv_job(&net, &p), reset_job(&other, &r), refine_job(&net, &r)];
+    let jobs = vec![
+        inv_job(&net, &p),
+        reset_job(&other, &r),
+        refine_job(&net, &r),
+    ];
     let c = closure("toy", &Limits::default(), &jobs).unwrap();
-    assert!(refused(&c, REFINE).contains("different module"), "{}", refused(&c, REFINE));
+    assert!(
+        refused(&c, REFINE).contains("different module"),
+        "{}",
+        refused(&c, REFINE)
+    );
 }
 
 #[test]
@@ -158,7 +173,11 @@ fn a_mismatched_iface_between_the_refine_row_and_what_it_cites_is_refused() {
         .observe("acc")
         .ignore_output("ph")
         .data_input("rom");
-    let jobs = vec![inv_job(&net, &p), reset_job(&net, &r_other), refine_job(&net, &r)];
+    let jobs = vec![
+        inv_job(&net, &p),
+        reset_job(&net, &r_other),
+        refine_job(&net, &r),
+    ];
     let c = closure("toy", &Limits::default(), &jobs).unwrap();
     let why = refused(&c, REFINE);
     assert!(why.contains("boundary digest"), "{why}");
@@ -180,7 +199,11 @@ fn a_mismatched_iface_between_the_refine_row_and_what_it_cites_is_refused() {
         .observe("acc")
         .ignore_output("ph")
         .data_input("rom");
-    let jobs = vec![inv_job(&net, &p), reset_job(&net, &r_abs), refine_job(&net, &r)];
+    let jobs = vec![
+        inv_job(&net, &p),
+        reset_job(&net, &r_abs),
+        refine_job(&net, &r),
+    ];
     let c = closure("toy", &Limits::default(), &jobs).unwrap();
     // The cited rows' abs digest is a structural one over the wired edges (the same here),
     // but the `abs` column of the row is not: the refinement is stated by its map, so the
@@ -196,7 +219,11 @@ fn a_mismatched_iface_between_the_refine_row_and_what_it_cites_is_refused() {
     };
     let jobs = vec![weaker, reset_job(&net, &r), refine_job(&net, &r)];
     let c = closure("toy", &Limits::default(), &jobs).unwrap();
-    assert!(refused(&c, REFINE).contains("inv digest"), "{}", refused(&c, REFINE));
+    assert!(
+        refused(&c, REFINE).contains("inv digest"),
+        "{}",
+        refused(&c, REFINE)
+    );
     // (4) An Env on one side only.
     let env = Const(true);
     let r_env = Refinement::new(&p.isa, TOY_SRC, 2)
@@ -210,9 +237,17 @@ fn a_mismatched_iface_between_the_refine_row_and_what_it_cites_is_refused() {
         .observe("acc")
         .ignore_output("ph")
         .data_input("rom");
-    let jobs = vec![inv_job(&net, &p), reset_job(&net, &r_env), refine_job(&net, &r)];
+    let jobs = vec![
+        inv_job(&net, &p),
+        reset_job(&net, &r_env),
+        refine_job(&net, &r),
+    ];
     let c = closure("toy", &Limits::default(), &jobs).unwrap();
-    assert!(refused(&c, REFINE).contains("env digest"), "{}", refused(&c, REFINE));
+    assert!(
+        refused(&c, REFINE).contains("env digest"),
+        "{}",
+        refused(&c, REFINE)
+    );
     // (5) A different reset predicate.
     let other_rst = RstAndRom0;
     let r_rst = Refinement::new(&p.isa, TOY_SRC, 2)
@@ -225,9 +260,17 @@ fn a_mismatched_iface_between_the_refine_row_and_what_it_cites_is_refused() {
         .observe("acc")
         .ignore_output("ph")
         .data_input("rom");
-    let jobs = vec![inv_job(&net, &p), reset_job(&net, &r_rst), refine_job(&net, &r)];
+    let jobs = vec![
+        inv_job(&net, &p),
+        reset_job(&net, &r_rst),
+        refine_job(&net, &r),
+    ];
     let c = closure("toy", &Limits::default(), &jobs).unwrap();
-    assert!(refused(&c, REFINE).contains("rst digest"), "{}", refused(&c, REFINE));
+    assert!(
+        refused(&c, REFINE).contains("rst digest"),
+        "{}",
+        refused(&c, REFINE)
+    );
 }
 
 #[test]
@@ -308,7 +351,11 @@ fn a_no_observation_claim_closes_but_is_not_an_isa_basis() {
     let row = g.rows.iter().find(|r| r.id == REFINE).unwrap();
     assert_eq!(row.label, hw_proof::labels::LABEL_REFINE_NO_OBS);
     assert!(!row.supports_isa_equivalence());
-    assert!(g.text.contains("not_a_basis_for_gate.isa-equivalence"), "{}", g.text);
+    assert!(
+        g.text.contains("not_a_basis_for_gate.isa-equivalence"),
+        "{}",
+        g.text
+    );
 }
 
 // -------------------------------------------------------- hand-built hostile rows --
@@ -386,17 +433,16 @@ fn rows_edited_by_hand_rank_tested_and_do_not_render() {
     for bad in [
         "K=2".to_string(),
         h[k].iface.clone().unwrap().replace(",mem=1", ",mem=x"),
-        h[k].iface.clone().unwrap().replace("bonly=phase0:", "bonly=:"),
+        h[k].iface
+            .clone()
+            .unwrap()
+            .replace("bonly=phase0:", "bonly=:"),
         h[k].iface.clone().unwrap().replace(",abs=", ",abz="),
         format!("{},extra=1", h[k].iface.clone().unwrap()),
         h[k].iface.clone().unwrap().replacen("K=2", "K=0", 1),
     ] {
         h[k].iface = Some(bad.clone());
-        assert_eq!(
-            h[k].render().unwrap_err().code(),
-            Some(Code::Hw10),
-            "{bad}"
-        );
+        assert_eq!(h[k].render().unwrap_err().code(), Some(Code::Hw10), "{bad}");
     }
     // The refine kind with the induction method.
     let mut i = rows.clone();
@@ -439,19 +485,35 @@ fn every_inv_conjunct_is_necessary() {
     .is_ok());
     // Without `lat = 0`: a stale latch is added to a one-byte instruction. (c) acc.
     let r = mk(true, false);
-    let c = match prove(&Claim::refine(REFINE, &r, INV, RESET2), &net, &Limits::default()) {
+    let c = match prove(
+        &Claim::refine(REFINE, &r, INV, RESET2),
+        &net,
+        &Limits::default(),
+    ) {
         Err(Failure::Counterexample(c)) => c,
         other => panic!("{other:?}"),
     };
-    assert!(c.groups.iter().any(|g| g.starts_with("(c) abs field acc")), "{:?}", c.groups);
+    assert!(
+        c.groups.iter().any(|g| g.starts_with("(c) abs field acc")),
+        "{:?}",
+        c.groups
+    );
     assert!(c.s[3..6].iter().any(|&b| b), "the model uses lat != 0");
     // Without `z = 0`: the carry-in is 1. (c) acc.
     let r = mk(false, true);
-    let c = match prove(&Claim::refine(REFINE, &r, INV, RESET2), &net, &Limits::default()) {
+    let c = match prove(
+        &Claim::refine(REFINE, &r, INV, RESET2),
+        &net,
+        &Limits::default(),
+    ) {
         Err(Failure::Counterexample(c)) => c,
         other => panic!("{other:?}"),
     };
-    assert!(c.groups.iter().any(|g| g.starts_with("(c) abs field acc")), "{:?}", c.groups);
+    assert!(
+        c.groups.iter().any(|g| g.starts_with("(c) abs field acc")),
+        "{:?}",
+        c.groups
+    );
     assert!(c.s[10], "the model uses z = 1");
     // The counterexamples are real: the cycle model, started from the same state, differs
     // from the specification (replayed on the one-byte path).
@@ -480,7 +542,11 @@ fn a_boundary_that_does_not_separate_mid_states_from_boundaries_is_sat() {
         .observe("acc")
         .ignore_output("ph")
         .data_input("rom");
-    let e = prove(&Claim::refine(REFINE, &r, INV, RESET2), &net, &Limits::default());
+    let e = prove(
+        &Claim::refine(REFINE, &r, INV, RESET2),
+        &net,
+        &Limits::default(),
+    );
     assert!(matches!(e, Err(Failure::Counterexample(_))), "{e:?}");
 }
 
@@ -502,14 +568,22 @@ fn boundary_only_conjuncts_are_listed_individually_and_each_has_a_control() {
         .observe("acc")
         .ignore_output("ph")
         .data_input("rom");
-    let rep = prove(&Claim::refine(REFINE, &r, INV, RESET2), &net, &Limits::default()).unwrap();
+    let rep = prove(
+        &Claim::refine(REFINE, &r, INV, RESET2),
+        &net,
+        &Limits::default(),
+    )
+    .unwrap();
     let row = &rep.rows[0];
     let iface = row.iface.as_deref().unwrap();
     let bonly = iface
         .split(',')
         .find_map(|p| p.strip_prefix("bonly="))
         .unwrap();
-    let names: Vec<&str> = bonly.split('+').map(|x| x.split(':').next().unwrap()).collect();
+    let names: Vec<&str> = bonly
+        .split('+')
+        .map(|x| x.split(':').next().unwrap())
+        .collect();
     assert_eq!(names, ["phase0", "z_low"], "sorted by name: {bonly}");
     // (a) + 2 Boundary + 2 Inv + (b') + 2 fields + 2 ports.
     assert_eq!(row.conj_controls, Some((10, 10)));
@@ -533,7 +607,11 @@ fn a_conjunct_control_whose_guard_is_unreachable_is_hw06_and_k_1_has_no_mid_obli
     let net = toy_cpu(ToyNet::OneByte);
     let p = ToyParts::new(ToyIsa::with_bug(ToyBug::DoneAlways));
     let r = p.refinement();
-    let e = prove(&Claim::refine(REFINE, &r, INV, RESET2), &net, &Limits::default());
+    let e = prove(
+        &Claim::refine(REFINE, &r, INV, RESET2),
+        &net,
+        &Limits::default(),
+    );
     match e {
         Err(f) => {
             assert_eq!(f.code(), Some(Code::Hw06), "{f:?}");
@@ -553,10 +631,19 @@ fn a_conjunct_control_whose_guard_is_unreachable_is_hw06_and_k_1_has_no_mid_obli
         .observe("acc")
         .ignore_output("ph")
         .data_input("rom");
-    let rep = prove(&Claim::refine(REFINE, &r1, INV, RESET2), &net, &Limits::default()).unwrap();
+    let rep = prove(
+        &Claim::refine(REFINE, &r1, INV, RESET2),
+        &net,
+        &Limits::default(),
+    )
+    .unwrap();
     assert_eq!(rep.rows[0].conj_controls, Some((8, 8)));
     assert_eq!(rep.rows[0].k, Some(1));
-    assert!(rep.rows[0].iface.as_deref().unwrap().starts_with("K=1,boundary="));
+    assert!(rep.rows[0]
+        .iface
+        .as_deref()
+        .unwrap()
+        .starts_with("K=1,boundary="));
 }
 
 #[test]
@@ -564,11 +651,21 @@ fn the_first_kill_control_is_a_real_netlist_edit_that_replays() {
     let net = toy_cpu(ToyNet::Good);
     let p = ToyParts::good();
     let r = p.refinement();
-    let rep = prove(&Claim::refine(REFINE, &r, INV, RESET2), &net, &Limits::default()).unwrap();
+    let rep = prove(
+        &Claim::refine(REFINE, &r, INV, RESET2),
+        &net,
+        &Limits::default(),
+    )
+    .unwrap();
     let ev = &rep.uncommitted.rows[0];
     assert!(!ev.control.is_empty(), "the control is recorded");
     assert_eq!(ev.id, REFINE);
     // The second form's control: the reserving order and the reset network.
-    let rep2 = prove(&Claim::reset_second_form_of(RESET2, &r), &net, &Limits::default()).unwrap();
+    let rep2 = prove(
+        &Claim::reset_second_form_of(RESET2, &r),
+        &net,
+        &Limits::default(),
+    )
+    .unwrap();
     assert!(!rep2.uncommitted.rows[0].control.is_empty());
 }

@@ -114,7 +114,9 @@ pub fn toy_cpu_hnl(v: ToyNet) -> Netlist {
     let inc2 = vec![pc[0], b.not(pc[1]), b.xor(pc[2], pc[1])];
     let skip = if v == ToyNet::PcNoSkip { &inc1 } else { &inc2 };
     let hold_or_inc: Vec<Sig> = (0..3).map(|k| b.mux(inc1[k], pc[k], b3)).collect();
-    let pc_next: Vec<Sig> = (0..3).map(|k| b.mux(hold_or_inc[k], skip[k], phase)).collect();
+    let pc_next: Vec<Sig> = (0..3)
+        .map(|k| b.mux(hold_or_inc[k], skip[k], phase))
+        .collect();
 
     // phase' and lat'.
     let go = b.and(nphase, b3);

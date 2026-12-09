@@ -544,8 +544,10 @@ and `Rst(i)` (unit clauses), `s` is free, and `Bad = OR_k (d_k XOR init_k)`; the
 mutation, plus the whole-reset-network mutation of section 7.1 (`M-sibling` applied to every reset
 pin at once) is appended to the candidates of the reset, base and bmc obligations: an invariant's base row
 can be robust to any single wrong reset value (for `P = !(q1 & q0)` on the mod-3 counter, one flop reset
-wrongly gives `(1,0)` or `(0,1)`, and both satisfy `P`; only the whole network sabotaged is detected). The second form and a non-empty D are
-**refused with `HW10`** until `refine` exists, with the message saying so.
+wrongly gives `(1,0)` or `(0,1)`, and both satisfy `P`; only the whole network sabotaged is detected). A non-empty D is
+**refused with `HW10`** on the first form (its justification is the `refine` claim: see 14.5). The second
+form is implemented by `Claim::reset_second_form_of` (slice 3, 14.5); the shell without a refinement is
+`HW10`.
 
 **Each member of D is justified, not asserted.** A bit may be a don't-care only if no claim that
 reads it can observe it: concretely, the abstraction `abs` (section 5.6) MUST NOT read D bits on
@@ -1744,6 +1746,84 @@ Where the implementation made a call the text left open:
   set (they belong to `refine`), and the cycle-simulator replay.
 * **Counterexample shape for `bmc`.** `Counterexample.i` is the concatenation, clock-major, of the per-clock
   input vectors; no field was added.
+
+### 14.5 Slice 3 implementation notes (`hw-proof` 0.3.0): `refine` and the second form of `reset`
+
+What was built, where it settles an open point, and where it diverges from the text above. Every
+divergence is also in the commit message of the change that made it.
+
+* **New vocabulary, a new trait.** `Machine` (not `Spec`): `step`, `init`, `ext`, `done`, `obs` and the optional
+  class predicates are six separately causal functions of the specification, each handed **all K clocks** of
+  inputs so that the engine checks the cone of what it returned (a function that was only ever given the clocks
+  it may read could not be wrong, and so could not be found wrong). `AbsMap` is a declarative wiring table
+  (field to state bits, control, don't-care) so that completeness and coverage are statements about a table.
+  `Refinement` holds everything a `refine` claim and its second-form `reset` share, so that "built from the same
+  edges" (5.3) is true by construction: both claims are built from one value, and a different value gives
+  different `iface` digests that the closure refuses.
+* **Claims.** `Claim::refine(id, &r, inv_id, reset_id)`, one row; `Claim::reset_second_form_of(id, &r)`, one row,
+  K = 1. The shell `Claim::reset_second_form(id, src)` (no refinement) stays `HW10`.
+* **Ports are classified, not guessed.** Every output port of the netlist must be `observe_memory`, `observe` or
+  `ignore_output` (`HW10` otherwise): the engine cannot know which pins are memory ports, and a port nobody
+  mentioned would be silently unobserved. A claim that observes a memory port must declare at least one
+  `data_input`, because the netlist-side rule of 5.6 (the cone of a memory port holds no data input of its
+  own clock) cannot be checked without it. The spec's "address = PC xor rom" bad example therefore **splits in
+  two**: the same-clock data input in the address cone is refused structurally (`HW10`, no solver), and a
+  latched variant (`address = pc xor <state bit>`) is SAT at (d).
+* **Obligations (5.6), one CNF.** K copies of the cut with fresh inputs per clock; the instruction length `c` is
+  computed on the specification side from `done_1..done_K`; `Bad` is the OR of one term per compared conjunct:
+  (a) completes within K; (b) every Boundary conjunct and every Inv conjunct at the end state; (b') for every
+  `k < c`, not all Boundary conjuncts at `s_k` (absent for K = 1); (c) per abs field; (d) per observed port at
+  every clock `1..c`. `step_A` is built once on the `done`-selected `ext` value, which is logically the per-k
+  form of 6.1. `NOT Rst` and `Env` hold at every clock (HQ7).
+* **Structural checks, all `HW10`.** K at least 1 (and `HW01` over `Limits::max_refine_k`); completeness (every
+  state bit mapped, control or don't-care); coverage of A (every field mapped exactly once, widths equal, no
+  unknown field); no D bit in the cone of abs (a bit that is both mapped and don't-care); causality of `done_k`
+  and `ext` (clocks up to k) and of `obs_k` (clocks before k); `Init_A` reads no input; every cone of the claim
+  reads only mapped state bits; Env and Rst read only inputs, Boundary and Inv read only state; the netlist-side
+  memory-port rule; a Boundary conjunct name that could forge the `iface` field.
+* **Boundary-only conjuncts** are listed one by one in the receipt (`bonly=name:digest+...`, sorted by name) and
+  each has its own conjunct control. Boundary is a named list; Inv is a list (its names are the cited
+  invariant's conjunct names, not part of the digest).
+* **Controls (7.2).** The first-kill netlist mutation uses the plain catalogue order for `refine` and the
+  reserving order plus the reset-network edit for the second form. Per-conjunct controls: (a), (b) per Boundary
+  and Inv conjunct, (b'), (c) per abs field, (d) per observed port; the second form has one per Boundary conjunct,
+  per Inv conjunct and `Init_A`. `conj-controls k/n` is, as for slice 2, a self-check of the builder and the
+  replay, not independent evidence. A guard that no run reaches (the (b') control on a design in which every
+  instruction takes one clock) is `HW06`: it is refused, never skipped.
+* **Replay.** A SAT model is replayed on `CutAig::step64` and on `hnl_flat::Machine` for next states **and
+  outputs** (outputs are needed for (d)), and the formulas are evaluated by the `Concrete` domain (the
+  specification side shares no code with the AIG builder). A disagreement is an internal error, never a verdict.
+* **Receipts.** New kinds `refine` and `reset-second-form` with the slice 2 trailer. `iface` for both is
+  `K=<n>,boundary=<h>,bonly=<n>:<h>[+..],inv=<h>,abs=<h>,rst=<h>[,env=<h>]` and, for `refine`, `[,ext=<h>,done=<h>,
+  [obs=<h>,]mem=<m>]`. A refine row has `k <K>` and its label is `LABEL_REFINE_OBS` when a memory port is observed
+  and `LABEL_REFINE_NO_OBS` otherwise; `Row::supports_isa_equivalence()` is true only for the first. Slice 1 and 2
+  rows are byte-identical (`tests/slice12_golden.rs` compares the text with the text printed by the commit that
+  precedes slice 3).
+* **Citation closure.** A `refine` row cites the rows of the `invariant` claim and the row of the second-form
+  `reset` claim; both must be in the job list and emitted in the same run, with equal `inv`, `rst`, `env` parts,
+  and the second-form row additionally equal `boundary`, `bonly`, `abs`. A refine row cannot cite a first-form
+  `reset`, and a `step-equiv` row cannot cite a second-form one. `rungs` audits the new kinds like the old.
+* **Limits.** `max_refine_k` (8), `max_refine_ands` (2^21, ceiling 2^22), `max_obs_ports` (64), `max_cases` (256),
+  each with a ceiling validated as `HW01`; the unrolled graph is refused before it is solved.
+* **Settled open points.** The second form of `reset` is no longer refused. The first form with a non-empty `D`
+  stays refused with `HW10`: its justification is the `refine` claim, and a `refine` claim does not cite the first
+  form here, so no citation cycle exists and no SCC rule is needed (14.1 left the rule open; it is still open for a
+  design where the justification cycle is real). Inv must have at least one conjunct and so must Boundary.
+* **Not done (pending).** The case split of 11.2: the classes of `Machine::cases` are witnessed non-vacuous
+  (6.4 (ii), `HW07` for an empty class) but the miter is not split; the toy and the Ingot-4 designs fit the
+  default budget. The `M-relax` and `M-spec` necessity controls as engine-run controls (the tests show the
+  necessity of each toy `Inv` conjunct by dropping it from the claim). The cycle-simulator replay of 7.
+* **Open questions.**
+  1. Is an `Inv` with a single always-true conjunct a smell worth a finding? It is accepted (its `inv` digest says
+     what it is).
+  2. A collapsed refine row keeps the refine label and records the collapse only in `collapsed`; should the label
+     carry it as the SAT label does?
+  3. The Env citation is exact digest equality (as in slice 2); the case split will need "the cited Env is a
+     conjunct of the citing Env" (14.4).
+  4. Every output port must be classified; should an unclassified port be a finding or default to `ignore`? It is a
+     finding (the conservative option).
+  5. `bonly` lists Boundary conjuncts by the name the chip gave them; the names are not part of any digest but the
+     list, so renaming a conjunct changes the row without changing the claim. Acceptable?
 
 ### 14.3 Implementation notes for the first chip client (`ingot4-proofs` 0.3.0)
 
