@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Dijkstra, exhausted</title>
+<meta name="description" content="We checked our shortest-path function against every graph with up to four vertices and edge weights of 1 or 2, using a brute-force oracle and a SAT solver as two independent judges, plus a deliberately wrong claim that must be caught. Here is what that buys you, and what it very much does not.">
+<link rel="canonical" href="https://adhithyan15.github.io/coding-adventures/blog/2026-12-09-dijkstra-exhausted.html">
+<link rel="alternate" type="application/rss+xml" title="Coding Adventures RSS" href="https://adhithyan15.github.io/coding-adventures/blog/rss.xml">
+<link rel="alternate" type="application/atom+xml" title="Coding Adventures Atom" href="https://adhithyan15.github.io/coding-adventures/blog/atom.xml">
+<meta name="color-scheme" content="light dark">
+<style>
+html {
+  text-align: center;
+}
+
+body {
+  display: inline-block;
+  max-width: 72ch;
+  text-align: start;
+  font-family: ui-sans-serif, system-ui, "-apple-system", BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-size: 1rem;
+  line-height: 1.65;
+  color: #1f2937;
+  background-color: #ffffff;
+  padding: 2rem 1.25rem 4rem 1.25rem;
+}
+
+main {
+  max-width: 72ch;
+}
+
+header {
+  max-width: 72ch;
+  margin-bottom: 2rem;
+  color: #64748b;
+  font-size: 0.9rem;
+}
+
+h1, h2, h3, h4, h5, h6 {
+  line-height: 1.2;
+  font-weight: 650;
+  margin-top: 2rem;
+  margin-bottom: 1rem;
+}
+
+h1 {
+  font-size: 2.25rem;
+  margin-top: 0px;
+}
+
+h2 {
+  font-size: 1.55rem;
+  border-bottom: 1px solid #cbd5e1;
+  padding: 0px 0px 0.35rem 0px;
+}
+
+p {
+  margin-bottom: 1rem;
+}
+
+a {
+  color: #2563eb;
+  text-decoration: underline 1px;
+}
+
+strong {
+  font-weight: 650;
+}
+
+em {
+  font-style: italic;
+}
+
+code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.9em;
+  padding: 0.15em 0.35em 0.15em 0.35em;
+  background-color: #f1f5f9;
+  border-radius: 5px;
+}
+
+pre {
+  font-size: 0.9rem;
+  line-height: 1.5;
+  padding: 1rem 1rem 1rem 1rem;
+  background-color: #f1f5f9;
+  border-radius: 9px;
+}
+
+pre code {
+  padding: 0px 0px 0px 0px;
+  background-color: transparent;
+  border-radius: 0px;
+}
+
+blockquote {
+  color: #64748b;
+  padding: 0.25rem 1rem 0.25rem 1rem;
+  border-left: 4px solid #cbd5e1;
+}
+
+ul, ol {
+  padding: 0px 0px 0px 1.5rem;
+  margin-bottom: 1rem;
+}
+
+li {
+  margin-bottom: 0.25rem;
+}
+
+th, td {
+  border: 1px solid #cbd5e1;
+  padding: 0.45rem 0.7rem 0.45rem 0.7rem;
+  text-align: start;
+}
+
+th {
+  background-color: #f1f5f9;
+  font-weight: 650;
+}
+
+@media (prefers-color-scheme: dark) {
+  body, main {
+    color: #e5e7eb;
+    background-color: #111827;
+  }
+  header, blockquote, #post-index time, #post-index p {
+    color: #a8b3c5;
+  }
+  a {
+    color: #7dd3fc;
+  }
+  code, pre, th {
+    background-color: #1f2937;
+  }
+  h2, blockquote, hr, th, td, #post-index li {
+    border-color: #475569;
+  }
+}
+
+@media (max-width: 40rem) {
+  body {
+    padding: 1.25rem 0.85rem 3rem 0.85rem;
+  }
+}
+
+@media (prefers-contrast: more) {
+  a {
+    text-decoration: underline 2px;
+  }
+}
+</style>
+</head>
+<body>
+<header><a href="https://adhithyan15.github.io/coding-adventures/blog/index.html">Coding Adventures</a></header>
+<main>
+<h1>Dijkstra, exhausted</h1>
+<blockquote>
+<p><strong>How this post was written.</strong> AI coding agents drafted this post from the repository's own history: its commits, pull requests, specs and lessons. Its figures cite pull requests or reproducible commands. Adhithya Rajasekaran reviewed and approved it for publication.</p>
+</blockquote>
+<p>Dijkstra's algorithm finds the cheapest route between two points in a weighted graph. It is one of the most-taught algorithms there is, and it is also easy to get subtly wrong. Most tests for it check a few hand-picked graphs. We wanted to try something different for our Go implementation, <code>graph.ShortestPath</code> in <code>code/packages/go/graph</code>: instead of picking examples, check <em>every</em> graph in a small universe, and use two different kinds of judge so that one judge's blind spot is not the whole story.</p>
+<p>This post is about that check, what &quot;exhaustive&quot; means when the universe is deliberately tiny, and why we are careful never to say the word &quot;proved&quot;. Numbers below are as of <code>a96be59c993</code> on main (2026-12-08) and come from commands we ran.</p>
+<h2>The universe: small on purpose</h2>
+<p>The check lives in its own test-only program, <code>code/programs/go/graph-shortest-path-sat</code>. Its README and the specification DT01 (<code>code/specs/DT01-go-shortest-path-sat-evidence.md</code>) define the domain exactly:</p>
+<ul>
+<li>2, 3 or 4 vertices, with labels that matter (vertex 0 and vertex 1 are different, so swapping them counts as another graph).</li>
+<li>Between each pair of vertices, the edge is either absent, or present with weight 1, or present with weight 2. Three choices per pair.</li>
+<li>No self-loops, no parallel edges, no zero, negative or infinite weights.</li>
+<li>Every graph is built twice, once as an adjacency list and once as an adjacency matrix, since the library supports both representations.</li>
+<li>Every ordered pair of distinct start and end vertices is queried.</li>
+</ul>
+<p>How many cases is that? With <code>n</code> vertices there are <code>n(n-1)/2</code> possible edges, each with three states. Two vertices have one possible edge: 3 graphs. Three vertices have three: 27. Four vertices have six: 729. Multiply by the ordered endpoint pairs (2, 6, and 12) and by the two layouts, and DT01's table gives:</p>
+<table>
+<thead>
+<tr>
+<th>Vertices</th>
+<th align="right">Graphs</th>
+<th align="right">Ordered pairs</th>
+<th align="right">Layouts</th>
+<th align="right">Cases</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>2</td>
+<td align="right">3</td>
+<td align="right">2</td>
+<td align="right">2</td>
+<td align="right">12</td>
+</tr>
+<tr>
+<td>3</td>
+<td align="right">27</td>
+<td align="right">6</td>
+<td align="right">2</td>
+<td align="right">324</td>
+</tr>
+<tr>
+<td>4</td>
+<td align="right">729</td>
+<td align="right">12</td>
+<td align="right">2</td>
+<td align="right">17,496</td>
+</tr>
+<tr>
+<td><strong>Total</strong></td>
+<td align="right"></td>
+<td align="right"></td>
+<td align="right"></td>
+<td align="right"><strong>17,832</strong></td>
+</tr>
+</tbody>
+</table>
+<p>We re-derived that by hand (3×2×2 + 27×6×2 + 729×12×2 = 12 + 324 + 17,496), and the test asserts it at the end: <code>if checked != 17832 { t.Fatalf(...) }</code>. If someone shrinks the enumeration, the test fails instead of quietly checking less.</p>
+<p>Why such a small universe? Because it is the biggest one we can check <em>completely</em> with a solver in about twenty seconds. The bet, sometimes called the small-scope hypothesis, is that most bugs in an algorithm like this show up on tiny inputs: a heavy edge that loses to two light ones, two equally cheap routes, a disconnected vertex. Weights of 1 and 2 are the smallest values where &quot;one weight-2 edge&quot; and &quot;two weight-1 edges&quot; tie. That is a heuristic about where bugs live, not a theorem, and the rest of this post is careful to keep it that way.</p>
+<h2>Two judges who do not share a brain</h2>
+<p>A test that compares a function to a copy of itself proves nothing. So the harness uses two references that work in completely different ways, and neither one is Dijkstra.</p>
+<p><strong>Judge 1: a brute-force oracle.</strong> <code>enumerateSimplePaths</code> in <code>graph_sat_test.go</code> is a small depth-first search that lists every simple path (no repeated vertex) from start to end and adds up each one's cost. The cheapest is the answer. It is short enough to read in one sitting, and it is slow and obviously correct, which is what you want from an oracle. The test calls <code>graph.ShortestPath</code>, then replays the path it returned (is it a real path? does every hop use a real edge? what does it cost?) and requires its cost to equal the oracle's minimum. It compares cost and not the exact path, since tied routes are both fine.</p>
+<p><strong>Judge 2: a SAT solver.</strong> SAT is the question &quot;is there a way to set these true/false variables so that all these rules hold?&quot; The harness (<code>positional.go</code>) turns &quot;is there a path from A to B with fewer than C total cost?&quot; into such a question. For a path of exactly <code>k</code> edges, it creates variables saying &quot;at step <code>i</code>, we are standing on vertex <code>v</code>&quot; and &quot;after step <code>i</code>, the total cost so far is exactly <code>c</code>&quot;, and adds rules: exactly one vertex per step, start and end are fixed, no vertex twice, each step must follow a real edge, and the cost goes up by that edge's weight. Ask the solver for a path cheaper than the one <code>ShortestPath</code> returned. If the answer is UNSAT (no such assignment exists), nothing cheaper exists. The repository's own <code>sat-solver</code> package does the solving.</p>
+<p>The README is explicit that these are independent: the DFS lists paths, the SAT side never lists them, and neither shares code with Dijkstra. If the solver says SAT, the harness reads the assignment back as a path and replays it against the original edge list, so a bug in the encoder cannot hide behind a made-up path.</p>
+<p>For pairs with no route at all, <code>ShortestPath</code> must return nothing, and the solver must say UNSAT for every possible path length.</p>
+<h2>The negative control: a claim that must fail</h2>
+<p>An UNSAT answer is the <em>absence</em> of something, and absence is cheap: a broken encoder that always says UNSAT would pass every &quot;no cheaper path exists&quot; check. So for each reachable case, the harness also makes a false claim on purpose: &quot;there is a path cheaper than (best cost + 1)&quot;. That is plainly true, because the real best path qualifies. The solver must answer SAT, and its witness must replay as a valid path with cost below the bound. If the encoder were secretly always-UNSAT, this check would catch it on the first case.</p>
+<p>I wanted to see the whole apparatus notice a real bug too. So in a scratch edit (reverted immediately; <code>git status</code> was clean afterwards) I changed line 222 of <code>algorithms.go</code>, the line that adds an edge's weight to the running distance, so that every edge cost 1. The test failed on its first bad graph:</p>
+<pre><code>--- FAIL: TestShortestPathAgainstPositionalSAT (0.36s)
+    graph_sat_test.go:164: representation=adjacency_list vertices=4 topology=123
+    edges=[{0 2 2} {0 3 1} {1 2 1} {1 3 1}] endpoints=0-&gt;1:
+    ShortestPath path=[v0 v2 v1] cost=3 replay_error=&lt;nil&gt; oracle_min=2
+    oracle_paths=[{[0 2 1] 3} {[0 3 1] 2}]
+</code></pre>
+<p>Vertex 0 reaches vertex 1 either through vertex 2 (cost 2 + 1 = 3, two hops) or through vertex 3 (cost 1 + 1 = 2, also two hops). A function that counts hops instead of weights cannot tell them apart and picks the wrong one. The failure message prints the graph, the layout and the endpoints, so the failing case is reproducible without any random seed. That mutation is our own demonstration, not a test in the repository, but it shows the harness has teeth.</p>
+<h2>Running it</h2>
+<pre><code class="language-sh">cd code/programs/go/graph-shortest-path-sat
+go test -race -count=1 -v -cover ./...
+</code></pre>
+<p>At the commit above this printed, among the usual lines:</p>
+<pre><code>graph_sat_test.go:197: positional SAT checks: 17832 ordered graph/layout/endpoint cases
+--- PASS: TestShortestPathAgainstPositionalSAT (19.67s)
+--- PASS: FuzzPositionalSATAgainstOracle (0.00s)
+coverage: 90.7% of statements
+ok   .../graph-shortest-path-sat   20.687s
+</code></pre>
+<p>The <code>FuzzPositionalSATAgainstOracle</code> line is the four fixed seed inputs of a Go native fuzz target, which maps random bytes into the same small universe. The README describes it as complementary: the exhaustive test is the finite claim, and fuzzing stays inside the same bounds.</p>
+<h2>What this does and does not tell you</h2>
+<p>Here is the claim we are willing to make: <strong>for every graph in the universe above, in both layouts, for every ordered pair of endpoints, <code>graph.ShortestPath</code> returned a legal path whose cost equals the minimum found by an independent brute-force search, and an independent SAT encoding agreed that nothing cheaper exists.</strong> That is a lot more than a handful of unit tests, and it is the sort of claim that is very hard to give for a hand-written algorithm any other way.</p>
+<p>Here is what we are not claiming, and the README and DT01 say the same:</p>
+<ul>
+<li><strong>It is not a proof of correctness.</strong> It covers at most four vertices and weights 1 and 2. A bug that needs five vertices, or a weight of 3, or a path of four hops, is outside it.</li>
+<li><strong>The solver's UNSAT is not independently checked.</strong> The README states plainly that the solver returns UNSAT without a DRAT certificate (a machine-checkable record of why there is no solution), so this is &quot;bounded solver-backed evidence, not an independently checked proof&quot;. If the solver itself were wrong in the same way as the encoder, we would not know. That is why the DFS oracle exists as a second opinion, and why the negative control exists.</li>
+<li><strong>Floats are out of scope.</strong> Weights are small integers that convert exactly to <code>float64</code>. Rounding, huge weights and cumulative overflow, zero or negative weights, loops and parallel edges are all explicitly excluded.</li>
+<li><strong>It checks the Go implementation only.</strong> Other languages in the repository have their own graph packages and are not covered by this harness.</li>
+</ul>
+<p>What exhaustive bounded checking buys you is the elimination of an entire class of embarrassment: the one-vertex-too-many graph you did not think to test, the tie you did not imagine, the matrix layout that disagrees with the list layout. It cannot rule out bugs that need more room than the box allows. We have found it a useful way to think about testing: pick the largest box you can afford, check all of it, then write down where the box ends.</p>
+</main>
+</body>
+</html>

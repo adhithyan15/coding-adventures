@@ -7,6 +7,20 @@
     <language>en-US</language>
     <lastBuildDate>Wed, 09 Dec 2026 00:00:00 +0000</lastBuildDate>
     <item>
+      <title>Dijkstra, exhausted</title>
+      <link>https://adhithyan15.github.io/coding-adventures/blog/2026-12-09-dijkstra-exhausted.html</link>
+      <guid isPermaLink="true">https://adhithyan15.github.io/coding-adventures/blog/2026-12-09-dijkstra-exhausted.html</guid>
+      <description>We checked our shortest-path function against every graph with up to four vertices and edge weights of 1 or 2, using a brute-force oracle and a SAT solver as two independent judges, plus a deliberately wrong claim that must be caught. Here is what that buys you, and what it very much does not.</description>
+      <pubDate>Wed, 09 Dec 2026 00:00:00 +0000</pubDate>
+    </item>
+    <item>
+      <title>We broke our own MD5 in nine languages</title>
+      <link>https://adhithyan15.github.io/coding-adventures/blog/2026-12-09-we-broke-our-own-md5-in-nine-languages.html</link>
+      <guid isPermaLink="true">https://adhithyan15.github.io/coding-adventures/blog/2026-12-09-we-broke-our-own-md5-in-nine-languages.html</guid>
+      <description>We wrote MD5 from scratch, then pointed three classic attacks at it: a published collision pair, a length-extension forgery and a birthday attack. The same demo exists in nine languages, and you can run it in seconds.</description>
+      <pubDate>Wed, 09 Dec 2026 00:00:00 +0000</pubDate>
+    </item>
+    <item>
       <title>92% of our dependency alerts came from the JavaScript toolchain</title>
       <link>https://adhithyan15.github.io/coding-adventures/blog/2026-12-09-why-were-replacing-electron.html</link>
       <guid isPermaLink="true">https://adhithyan15.github.io/coding-adventures/blog/2026-12-09-why-were-replacing-electron.html</guid>

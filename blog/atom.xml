@@ -6,6 +6,22 @@
   <link rel="self" href="https://adhithyan15.github.io/coding-adventures/blog/atom.xml"/>
   <subtitle>Small systems, built from first principles.</subtitle>
   <entry>
+    <id>https://adhithyan15.github.io/coding-adventures/blog/2026-12-09-dijkstra-exhausted.html</id>
+    <title>Dijkstra, exhausted</title>
+    <link href="https://adhithyan15.github.io/coding-adventures/blog/2026-12-09-dijkstra-exhausted.html"/>
+    <updated>2026-12-09T00:00:00Z</updated>
+    <summary>We checked our shortest-path function against every graph with up to four vertices and edge weights of 1 or 2, using a brute-force oracle and a SAT solver as two independent judges, plus a deliberately wrong claim that must be caught. Here is what that buys you, and what it very much does not.</summary>
+    <content type="text">We checked our shortest-path function against every graph with up to four vertices and edge weights of 1 or 2, using a brute-force oracle and a SAT solver as two independent judges, plus a deliberately wrong claim that must be caught. Here is what that buys you, and what it very much does not.</content>
+  </entry>
+  <entry>
+    <id>https://adhithyan15.github.io/coding-adventures/blog/2026-12-09-we-broke-our-own-md5-in-nine-languages.html</id>
+    <title>We broke our own MD5 in nine languages</title>
+    <link href="https://adhithyan15.github.io/coding-adventures/blog/2026-12-09-we-broke-our-own-md5-in-nine-languages.html"/>
+    <updated>2026-12-09T00:00:00Z</updated>
+    <summary>We wrote MD5 from scratch, then pointed three classic attacks at it: a published collision pair, a length-extension forgery and a birthday attack. The same demo exists in nine languages, and you can run it in seconds.</summary>
+    <content type="text">We wrote MD5 from scratch, then pointed three classic attacks at it: a published collision pair, a length-extension forgery and a birthday attack. The same demo exists in nine languages, and you can run it in seconds.</content>
+  </entry>
+  <entry>
     <id>https://adhithyan15.github.io/coding-adventures/blog/2026-12-09-why-were-replacing-electron.html</id>
     <title>92% of our dependency alerts came from the JavaScript toolchain</title>
     <link href="https://adhithyan15.github.io/coding-adventures/blog/2026-12-09-why-were-replacing-electron.html"/>
