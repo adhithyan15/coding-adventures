@@ -97,6 +97,15 @@ export interface WidowOrphanProperty     { readonly kind: "widow-orphan"; readon
 export interface DisplayProperty         { readonly kind: "display"; readonly value: "block" | "inline" | "inline-block" | "none"; readonly important?: boolean }
 export interface VisibleProperty         { readonly kind: "visible"; readonly value: boolean; readonly important?: boolean }
 
+// Containment (PF02 responsive acceptance).  Without these a theme cannot
+// say "this wide block scrolls inside itself", "this long word may break"
+// or "centre this block without shrink-to-fit sizing", which forced the
+// classless theme onto `display: inline-block` bodies that grow to the
+// widest unbreakable line and overflow phone viewports.
+export interface OverflowXProperty       { readonly kind: "overflow-x"; readonly value: "visible" | "auto"; readonly important?: boolean }
+export interface OverflowWrapProperty    { readonly kind: "overflow-wrap"; readonly value: "normal" | "anywhere"; readonly important?: boolean }
+export interface MarginInlineProperty    { readonly kind: "margin-inline"; readonly value: "auto" | "zero"; readonly important?: boolean }
+
 // Extension namespace
 //
 // Plugin-contributed property kinds.  The kind discriminant is a
@@ -140,6 +149,9 @@ export type StyleProperty =
   | WidowOrphanProperty
   | DisplayProperty
   | VisibleProperty
+  | OverflowXProperty
+  | OverflowWrapProperty
+  | MarginInlineProperty
   | ExtensionProperty;
 
 /**
@@ -178,6 +190,9 @@ export const PROPERTY_KINDS = Object.freeze([
   "widow-orphan",
   "display",
   "visible",
+  "overflow-x",
+  "overflow-wrap",
+  "margin-inline",
 ] as const);
 
 export type PropertyKind = (typeof PROPERTY_KINDS)[number];

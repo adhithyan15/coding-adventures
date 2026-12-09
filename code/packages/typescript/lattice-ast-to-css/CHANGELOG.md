@@ -4,6 +4,14 @@ All notable changes to this package will be documented in this file.
 
 ## Unreleased
 
+### Fixed
+
+- Descendant combinators between selector components are preserved:
+  `.a .b`, `div .a`, `.a :hover`, `.a [x]`, `& .b` and `:not(.b .c)` no longer
+  collapse to `.a.b`, `div.a`, ... Whitespace/comments in the source become one
+  space; truly adjacent components (`.a.b`, `.a:hover`) stay compound. Variable
+  substitution in selectors keeps the replaced token's source span (#21009).
+
 ### Changed
 
 - Migrated test runner from Vitest (`vitest`, `@vitest/coverage-v8`) to

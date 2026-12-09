@@ -109,7 +109,7 @@ enum RepositorySourceInputBoundaryProjection {
     private static let embeddedJSON = #"""
         {
           "schema_version": 1,
-          "language_source_input_registry_sha256": "812b64a02199082e549b368d4e0ec8a30319d8dd56e16e83fa689f9c5f5c294d",
+          "language_source_input_registry_sha256": "69f3898136e3a4020418d19cce548b7b744c9eb67369b6d322b04204221d13f9",
           "boundaries": [
             {
               "id": "dart-hash-map-v1-corpus-input",
@@ -195,7 +195,6 @@ enum RepositorySourceInputBoundaryProjection {
                   "code/packages/python/assembler",
                   "code/packages/python/ca-capability-analyzer",
                   "code/packages/python/clock",
-                  "code/packages/python/clr-simulator",
                   "code/packages/python/device-simulator",
                   "code/packages/python/dsp-wavelets",
                   "code/packages/python/gpu-core",
