@@ -258,6 +258,17 @@ pub fn regfile_inst(
     writes: &[WritePort],
     reads: &[Bus],
 ) -> Vec<Bus> {
+    // The port counts are bounded here, whatever `regfile_module` does:
+    // `regfile_check` is skipped when a module of the derived name already
+    // exists (a caller may define one first), so `is_ok()` below alone does
+    // not prove the counts were checked.  The loops below run up to
+    // `cfg.read_ports`, so it must be at most `MAX_PORTS` before them.
+    if cfg.read_ports > MAX_PORTS || cfg.write_ports > MAX_PORTS {
+        b.fail(BuildError::BadParameter(format!(
+            "regfile needs 1..={MAX_PORTS} ports each way"
+        )));
+        return Vec::new();
+    }
     let m = regfile_module(b, cfg);
     // A shape `regfile_check` refused, or a builder that had already failed,
     // gives no outputs (as `out_bus` does) *before* any loop: the loops below

@@ -417,3 +417,34 @@ fn a_refused_regfile_instance_does_no_work_for_its_read_port_count() {
         }
     }
 }
+
+/// `regfile_check` runs only when the derived module name is new, so a caller
+/// that defines `regfile_4x4_r<huge>w1` first used to skip it and reach the
+/// read-port loop with a healthy builder.  `regfile_inst` bounds the port
+/// counts itself, before anything else.
+#[test]
+fn a_decoy_module_with_the_regfile_name_does_not_skip_the_port_bound() {
+    for read_ports in [usize::MAX, 1usize << 40, MAX_PORTS + 1] {
+        let mut b = NetlistBuilder::new("t");
+        let clk = b.input_bit("clk");
+        let rst = b.input_bit("rst");
+        b.define_module(&format!("regfile_4x4_r{read_ports}w1"), |m| {
+            let _ = m.input_bit("clk");
+            let _ = m.input_bit("rst");
+        });
+        assert!(b.is_ok(), "the decoy itself is a valid module");
+        let cfg = RegFileCfg {
+            regs: 4,
+            width: 4,
+            read_ports,
+            write_ports: 1,
+        };
+        let outs = regfile_inst(&mut b, "rf", cfg, clk, rst, &[], &[]);
+        assert!(outs.is_empty(), "read_ports {read_ports}: {outs:?}");
+        assert!(
+            matches!(b.error(), Some(BuildError::BadParameter(_))),
+            "read_ports {read_ports}: {:?}",
+            b.error()
+        );
+    }
+}
