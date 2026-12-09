@@ -222,6 +222,12 @@ describe("propertyToTerminal — exhaustiveness over PROPERTY_KINDS", () => {
           p = { kind: k, value: "block" } as StyleProperty; break;
         case "visible":
           p = { kind: k, value: true } as StyleProperty; break;
+        case "overflow-x":
+          p = { kind: k, value: "auto" } as StyleProperty; break;
+        case "overflow-wrap":
+          p = { kind: k, value: "anywhere" } as StyleProperty; break;
+        case "margin-inline":
+          p = { kind: k, value: "auto" } as StyleProperty; break;
       }
       expect(() => propertyToTerminal(p, tokens)).not.toThrow();
     }

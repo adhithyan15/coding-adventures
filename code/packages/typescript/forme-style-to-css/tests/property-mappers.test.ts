@@ -232,6 +232,12 @@ describe("visibility", () => {
   it("visible: false → visibility: hidden", () => {
     expect(emit({ kind: "visible", value: false }).decl).toBe("visibility: hidden");
   });
+  it("containment kinds map to overflow-x / overflow-wrap / margins", () => {
+    expect(emit({ kind: "overflow-x", value: "auto" }).decl).toBe("overflow-x: auto");
+    expect(emit({ kind: "overflow-wrap", value: "anywhere" }).decl).toBe("overflow-wrap: anywhere");
+    expect(emit({ kind: "margin-inline", value: "auto" }).decl).toBe("margin-left: auto; margin-right: auto");
+    expect(emit({ kind: "margin-inline", value: "zero" }).decl).toBe("margin-left: 0; margin-right: 0");
+  });
   it("visible: true → visibility: visible", () => {
     expect(emit({ kind: "visible", value: true }).decl).toBe("visibility: visible");
   });
@@ -289,6 +295,9 @@ describe("exhaustive coverage check", () => {
       "widow-orphan":    { kind: "widow-orphan", value: 3 },
       "display":         { kind: "display", value: "block" },
       "visible":         { kind: "visible", value: true },
+      "overflow-x":      { kind: "overflow-x", value: "auto" },
+      "overflow-wrap":   { kind: "overflow-wrap", value: "anywhere" },
+      "margin-inline":   { kind: "margin-inline", value: "auto" },
     };
     for (const k of PROPERTY_KINDS) {
       const prop = dummyByKind[k];
