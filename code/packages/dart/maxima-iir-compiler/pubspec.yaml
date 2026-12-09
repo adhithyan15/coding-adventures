@@ -1,0 +1,30 @@
+name: coding_adventures_maxima_iir_compiler
+version: 0.1.0
+description: 'Maxima source to IIRModule lowering, a direct re-export of macsyma-iir-compiler (same algebraic surface, zero shim).'
+repository: https://github.com/adhithyan15/coding-adventures/tree/main/code/packages/dart/maxima-iir-compiler
+publish_to: none
+
+environment:
+  sdk: ^3.0.0
+
+dependencies:
+  # Mirrors the reference's dependencies. Promote these lanes first:
+  # macsyma-iir-compiler, interpreter-ir.
+  coding_adventures_macsyma_iir_compiler:
+    path: ../macsyma-iir-compiler
+  coding_adventures_interpreter_ir:
+    path: ../interpreter-ir
+
+dev_dependencies:
+  test: ^1.24.0
+  coverage: ^1.6.0
+  coding_adventures_pbt:
+    path: ../pbt
+  coding_adventures_fuzz:
+    path: ../fuzz
+  coding_adventures_macsyma_vm:
+    path: ../macsyma-vm
+  coding_adventures_macsyma_parser:
+    path: ../macsyma-parser
+  coding_adventures_dynval_runtime:
+    path: ../dynval-runtime
