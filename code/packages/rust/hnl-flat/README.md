@@ -6,20 +6,22 @@ valid byte spelling per netlist. The SHA-256 of the file therefore names the
 design, and proofs, simulation and fabrication cite it as
 `hnlf-sha256:<hex>`.
 
-This crate is **slice 1** of issue #21039: the value model, the strict reader,
-the canonical writer, the identity function and a small reference model of
-the cycle semantics. The normative description is
+This crate is **slices 1 and 2** of issue #21039: the value model, the strict
+reader, the canonical writer, the identity function, a small reference model
+of the cycle semantics, and (cargo feature `hnl`) the conversions to and from
+HNL. The normative description is
 [`code/specs/hnl-flat-format.md`](../../../specs/hnl-flat-format.md); this
-README is about the code. It has no third-party dependencies (the only
-dependency is the in-repo `coding_adventures_sha256`), no `unsafe`, and no
-recursion.
+README is about the code. The default build has no third-party dependencies
+(the only dependency is the in-repo `coding_adventures_sha256`); the `hnl`
+feature adds the in-repo `gate-netlist-format` (and through it serde). No
+`unsafe`, no recursion.
 
 ## Where it fits
 
 ```
 hnl-builder (Rust, trusted) --finish()--+
                                         +--> Netlist --from_netlist()--> FlatNetlist --write()--> HNLF bytes
-HNL JSON (untrusted) --strict reader----+    (slice 2)                                                |
+HNL JSON (untrusted) --strict reader----+    (feature `hnl`)                                          |
                                                                                                        |
      HNLF bytes --read()--> FlatNetlist --+--> hardware-vm::hnl simulator                              |
                                           +--> hnl-aig --> hw-proof (VER18)                            |
@@ -27,8 +29,9 @@ HNL JSON (untrusted) --strict reader----+    (slice 2)                          
      identity(bytes) = hnlf-sha256:<hex>  <--------------------------------------------------------------+
 ```
 
-Slice 1 is the box in the middle: `read`, `write`, `identity`, `Machine`.
-Everything to its left (HNL JSON) and right (consumers) is a later slice.
+The box in the middle is `read`, `write`, `identity`, `Machine`; `from_netlist`
+and `to_netlist` (feature `hnl`) are the arrows from and back to HNL.
+Everything to the right (consumers) is a later slice.
 
 ## The format in one screen
 
@@ -94,21 +97,77 @@ Consumer guidance: a consumer that allocates per input id (an AIG importer, a
 simulator) must size its budget from `max_bits`, not from the file length. A
 file of 16 short `i` lines can declare 65,536 input ids at the default limits.
 
-## Pending: from_netlist (slice 2)
+## Conversions (feature `hnl`)
 
-Not in this slice, and deliberately absent from the API:
+```toml
+hnl-flat = { path = "../hnl-flat", features = ["hnl"] }
+```
 
-- the `hnl` cargo feature, `from_netlist(&Netlist)` and `to_netlist(&FlatNetlist)`
-  (spec section 5), including the spec 5.3 properties (lock-step behaviour
-  preservation, determinism under different `HashMap` insertion orders);
-- the `hnl` round-trip integration test and the simulator-on-HNLF test of
-  spec section 7.
+Only with the feature does the crate depend on `gate-netlist-format`; the
+default build is unchanged (the feature only adds items).
 
-They depend on an unmerged branch of `gate-netlist-format`. The core crate has
-no dependency on it, so slice 2 adds a feature and nothing else.
-Also pending from spec section 7: the `q_eff` table "in the simulator and the
-AIG importer" (the AIG importer does not exist yet; this crate's `Machine` is
-tested row by row in `tests/semantics.rs`).
+```rust
+# #[cfg(feature = "hnl")] {
+use gate_netlist_format::{Direction, Instance, Module, NetSlice, Netlist, Port};
+use hnl_flat::{from_netlist, to_netlist, write, identity};
+
+let mut m = Module::new("inv");
+m.ports = vec![
+    Port { name: "a".into(), direction: Direction::Input, width: 1 },
+    Port { name: "y".into(), direction: Direction::Output, width: 1 },
+];
+m.instances = vec![Instance::new("g", "NOT")
+    .connect("A", NetSlice::single("a", 0))
+    .connect("Y", NetSlice::single("y", 0))];
+let mut nl = Netlist::new("inv");
+nl.modules.insert("inv".into(), m);
+
+let flat = from_netlist(&nl)?;            // spec 5.1, steps 1-9
+let bytes = write(&flat)?;                // canonical HNLF
+println!("{}", identity(&bytes));         // the design's name
+let back: Netlist = to_netlist(&flat)?;   // spec 5.2: one module, nets `hnlf_<id>`
+# }
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+- `from_netlist(&Netlist)` uses `Limits::CEILING`; `from_netlist_with(&Netlist,
+  &Limits)` refuses any result above a caller's limits.
+- The hierarchy is checked before it is flattened: the hierarchical
+  `validate()` first (so a duplicate port name in a child, an input left
+  unconnected by its parent, or a child driving its own input is refused, not
+  resolved by `flatten()`), then `check_declarations`: a port or net name
+  declared twice in a module reachable from the top (`DuplicateDeclaration`,
+  e.g. a net that shadows a port) and an `inout` port at any depth
+  (`InoutPort`). Unknown cell types, missing tops, dangling connections
+  and recursion now surface as `Invalid` (rules R1, R2, R3, R6, R7, R11)
+  rather than `Flatten`.
+- Every step-8 refusal is its own `ConvertError` variant (`Latch`,
+  `TriStateBuffer`, `ClockNotTopInput`, `MultipleClocks`, `ClockUsedAsData`,
+  `ResetNotIndependent`, ...); R8, R9 and R10 from `validate` are
+  `MultipleDrivers`, `UndrivenRead` and `CombinationalLoop`. Names are echoed
+  escaped and capped at 32 bytes.
+- Ordering is deterministic: flops sorted bytewise by flattened name, cells by
+  Kahn with the smallest name first (a min-heap of name ranks). Caveat: if two
+  hierarchy paths flatten to the same string, `flatten()` itself picks the
+  survivor by declaration order (pinned by
+  `convert_determinism::flatten_name_clashes_make_the_result_depend_on_declaration_order`).
+- Two cases the spec did not spell out and the code decides: a flop whose `Q`
+  pin is unconnected is refused (`FlopWithoutQNet`: no net, no symbol name),
+  and `to_netlist` returns a `Result` (it validates, refuses ports whose name
+  starts with `hnlf_`, and bounds its output by the HNL flatten limits).
+- Tests (`--features hnl`): `convert_golden` (the spec example is byte-exact),
+  `convert_lockstep` (spec 5.3 against `hardware-vm`'s `HnlSimulator`, seven
+  designs), `convert_determinism` (30 shuffled rebuilds per design),
+  `convert_hostile` (one test per refusal, hierarchy defects, the ceilings, a 64 KiB stack),
+  `convert_fuzz` (a seeded structured generator with 25 defect kinds, no
+  `rand`; `HNLF_FUZZ_ITERS`, default 120).
+- Lock-step note: `HnlSimulator` settles under all-zero inputs at power-up,
+  while `Machine` starts from the caller's state, so the harness starts
+  `Machine` from the simulator's state.
+
+Still pending from spec section 7: the `q_eff` table "in the AIG importer"
+(it does not exist yet; this crate's `Machine` is tested row by row in
+`tests/semantics.rs`).
 
 ## Quality gates (ING00 section 9)
 
@@ -127,11 +186,12 @@ llvm-cov report --show-branch-summary --instr-profile=cov/all.profdata <test bin
 | Line coverage (`src/`) | 99.83% (1,158 lines, 2 missed: the `InputTooLarge` output-size path of `write`, which only the ignored release test reaches, and the `?` on a `fmt` write in `Display`) |
 | Branch coverage (`src/`) | 99.55% (224 branches, 1 missed: the same output-size branch of `write`) |
 | Function coverage | 100% |
-| `cargo clippy -p hnl-flat --all-targets -- -D warnings` | clean |
+| `cargo clippy -p hnl-flat --all-targets [--features hnl] -- -D warnings` | clean (both) |
 | `cargo fmt -p hnl-flat --check` | clean |
 | `#![forbid(unsafe_code)]` | yes (lib.rs); analyzer `unsafe_code=absent` |
-| Capability analyzer, `--check-module`, `--verify-cert effect_certificate.json` | pass (no capabilities; label `proved`) |
-| Tests | 148: 144 integration tests in 10 files (2 of them `#[ignore]`, release-only) and 4 doctests; all pass in debug and release |
+| Capability analyzer, `--check-module`, `--verify-cert effect_certificate.json` | pass (no capabilities; label `proved`; certificate re-emitted for 0.2.0) |
+| Coverage of the conversions (`--features hnl`: `src/convert/*.rs`, `src/sort.rs`) | lines 98.61% (862 lines, 12 missed), branches 95.76% (118, 5 missed); `error.rs`, `mod.rs`, `to_netlist.rs` and `sort.rs` are 100%; the misses are in `from_netlist.rs`'s defensive refusals that `validate` makes unreachable (a second driver, an undriven read) |
+| Tests | without the feature: 152 pass (2 `#[ignore]`, release-only); with `--features hnl`: 239 pass (2 ignored); all pass in debug and release |
 
 The two ignored tests (`a_file_near_every_ceiling_round_trips`,
 `the_writer_refuses_counts_and_sizes_above_the_ceilings`) run in `BUILD` with
@@ -180,7 +240,7 @@ Test names are `file::function` under `tests/`.
 | rust.cwe-843 Type Confusion | excluded (analyzer) | same as 416 | no `unsafe`/transmute; kinds are closed enums |
 | rust.cwe-704 Incorrect Type Conversion or Cast | attacked: tested | `hostile_structure::a_cell_before_its_inputs_exist_is_rejected_not_wrapped`, `hostile_header_lies::ten_digit_counts_never_overflow` | every `as u32` follows a comparison with a value below 2^23; see the cast audit in the loop and allocation table |
 | rust.unsafe-not-forbidden | excluded (analyzer) | analyzer line in BUILD | `#![forbid(unsafe_code)]` in `src/lib.rs` |
-| rust.unsafe-in-dependency-closure | pending: dependency-closure analyzer scan (LGE-RUST-HARDEN) | the analyzer prints `unanalyzed_dependencies=1` | the closure is `coding_adventures_sha256` and its dependency `coding_adventures_zeroize`; `zeroize` contains `unsafe` (volatile writes) and is checked by its own package CI, not by this crate's analyzer run |
+| rust.unsafe-in-dependency-closure | pending: dependency-closure analyzer scan (LGE-RUST-HARDEN) | the analyzer prints `unanalyzed_dependencies=1` (2 with the `hnl` feature: `gate-netlist-format` is also unanalyzed) | the closure is `coding_adventures_sha256` and its dependency `coding_adventures_zeroize`; `zeroize` contains `unsafe` (volatile writes) and is checked by its own package CI, not by this crate's analyzer run |
 | rust.panic-as-error-model | attacked: tested | `roundtrip_fuzz::byte_mutation_fuzz_never_panics_and_accepted_inputs_round_trip`, `random_garbage_never_panics` | rejection is always `Err(HnlfError)`; the fuzzers run `read` under `catch_unwind` and fail on any panic |
 | rust.panic-reason-conflation | attacked: tested | every `expect(..., Kind, line)` in `hostile_*` | a closed `ErrorKind` enum; no path uses a panic to mean "invalid input" |
 | rust.arithmetic-overflow-profile | attacked: tested | `hostile_header_lies::ten_digit_counts_never_overflow` (runs in debug and release: BUILD runs both) | all header arithmetic is `u64` on values below 2^34; no shifts on input-derived amounts |
@@ -190,12 +250,12 @@ Test names are `file::function` under `tests/`.
 | rust.counter-reset-not-validated | not applicable | none | the crate has no counter; R/S pins are validated as state-independent ids (`hostile_structure::reset_reading_a_flop_or_a_cell_that_reads_a_flop`) |
 | rust.public-state-fields | attacked: tested | `writer_limits::refuses_*`, `roundtrip_fuzz::writer_and_reader_agree_on_validity` | `FlatNetlist` fields are public by spec (1.8), so `write`, `validate` and `Machine::new` re-check every invariant and refuse an invalid value |
 | rust.build-script-and-proc-macro-supply-chain | not applicable | none | no `build.rs`, no proc macros, no third-party crates |
-| rust.dependency-lock-and-advisories | not applicable | none | zero third-party dependencies; BUILD uses `--locked`; `Cargo.lock` is committed |
-| rust.feature-flag-behaviour-change | not applicable | none | no features in slice 1; the slice-2 `hnl` feature must only add items |
+| rust.dependency-lock-and-advisories | not applicable | none | BUILD uses `--locked`; `Cargo.lock` is committed and was updated by cargo only | the default build has zero third-party dependencies; with `hnl`, serde arrives through `gate-netlist-format` (dev-dependencies `hnl-builder` and `hardware-vm` are tests only) |
+| rust.feature-flag-behaviour-change | attacked: tested | BUILD runs the whole suite without and with `--features hnl`; the slice-1 tests run unchanged under the feature | the `hnl` feature only adds items (`mod convert` and its re-exports); no existing signature or behaviour depends on it |
 | rust.toolchain-and-msrv-pin | pending: declare `rust-version` (repo-wide LGE-RUST-HARDEN) | none | CI pins the toolchain (`mise.toml`); this crate does not declare an MSRV |
 | rust.profile-dependent-behaviour | attacked: tested | BUILD runs debug and `--release`; fuzzers run unchanged in both | no `debug_assert!` guards a safety property; no `overflow-checks`-dependent arithmetic |
 
-Summary: 6 `excluded (analyzer)`, 20 `attacked: tested`, 16 `not applicable`,
+Summary: 6 `excluded (analyzer)`, 21 `attacked: tested`, 15 `not applicable`,
 2 `pending`.
 
 ## Loop and allocation audit
@@ -259,6 +319,34 @@ are lossless; `x as char` in `escape_token` applies to a byte in `0x20..=0x7E`.
 | `values` | `val` of `T` bools; two passes over the cells; `q_eff` of `F` | `O(T + C*4 + F)` per call, no iteration to a fixed point |
 | `outputs` / `step` | a `Vec<bool>` of `OB` and of `F` | `O(OB + F)` |
 
+### Conversions (`src/convert/`, feature `hnl`)
+
+`L` is the `Limits` passed to `from_netlist_with` (at most `Limits::CEILING`);
+`FC` and `FB` are the HNL flatten limits (`MAX_FLAT_CELLS` 100,000,
+`MAX_FLAT_BITS` 1,000,000). `flatten` and `validate` run first and bound the
+rest.
+
+| Site | Loop / allocation | Bound |
+|---|---|---|
+| hierarchical `validate` (before `flatten`) | in `gate-netlist-format`, once over the unflattened netlist | `MAX_MODULES`, its size checks (run before the bit-level rules), `MAX_DIAGNOSTICS_PER_RULE`; no flattening, so no amplification |
+| `check_declarations` | explicit stack from the top, each module visited once (a `HashSet` of names); per module one pass over ports, nets and instances, plus a name set of `ports + nets` entries | `O(declarations + instances)` over the modules `validate` has just bounded; no recursion |
+| `flatten`, flat `validate` | in `gate-netlist-format` | `FC`, `FB`, `MAX_HIER_DEPTH` 64, names 256 bytes |
+| name checks (top, ports, symbols) | grammar scan | length first, then at most 256 bytes per name |
+| `collect_ports` | one pass over the top module's ports | `L.max_ports`, widths `<= MAX_WIDTH` 4096; refused above `L.max_bits` |
+| `Space::new` | one entry per port and net, base offsets | declared bits `<= FB`, checked before allocating |
+| `drive` / `Pins::rd` | one slot per bit | `FB` |
+| `classify` | one pass over instances | `FC` |
+| flop and cell name sorts | `sorted_indices` (non-recursive merge sort), index array of 4 bytes each | `n <= FC`; each comparison at most 256 bytes |
+| duplicate-name scan | one `windows(2)` pass over the sorted order | `n <= FC` |
+| `kahn` | in-degree array, readers lists, min-heap of `u32` ranks; each cell pushed and popped once | `O(C log C)`, `C <= FC`; edges at most 4 per cell |
+| clock and reset checks | one pass over flops and cell inputs; reset independence is a single bit per cell | `O(F + 4C)` |
+| output `FlatNetlist` | `Vec`s sized from the counts above | within `L` (checked before allocating) |
+| `to_netlist` | validates first, then bounds the instance, net-bit and width counts against the flatten limits **before allocating**; `net_of` is a binary search over input port starts | `O(T log PI)`, output at most `FC` instances |
+| error values | `echo` | at most 32 input bytes, escaped |
+
+Nothing recurses (`tests/convert_hostile.rs` converts a 100,000-cell chain on
+a 64 KiB stack).
+
 ## Worst case at the limits
 
 `cargo run --release -p hnl-flat --example worst_case` runs each scenario in
@@ -299,6 +387,15 @@ rows, the value and the output). The bar is about 2 s and 256 MB.
 | ceiling_flops_cells | read | 44.0 MB | 337 ms | 184.5 MB | 340 MB |
 | ceiling_flops_cells | write | 44.0 MB | 117 ms | 67.1 MB | 383 MB |
 | ceiling_flops_cells | identity | 44.0 MB | 293 ms | 0.0 MB | 383 MB |
+| convert_max (50,000 flops + 49,990 chained BUFs, `hnl`) | from_netlist | n/a | 998 ms | 91.8 MB | 207 MB |
+| convert_max | write | n/a | 8 ms | 4.2 MB | 207 MB |
+| convert_max | to_netlist | 2.1 MB | 57 ms | 62.1 MB | 207 MB |
+| convert_long_names (12,000 + 12,000, 200-byte names, `hnl`) | from_netlist | n/a | 281 ms | 60.5 MB | 124 MB |
+| convert_long_names | write | n/a | 4 ms | 4.2 MB | 111 MB |
+| convert_long_names | to_netlist | 2.9 MB | 15 ms | 15.1 MB | 111 MB |
+| convert_wide (999,924 input bits, `hnl`) | from_netlist | n/a | 33 ms | 24.1 MB | 27 MB |
+| convert_wide | write | n/a | 0 ms | 0.0 MB | 27 MB |
+| convert_wide | to_netlist | n/a | 0 ms | 0.0 MB | 27 MB |
 | header lie: huge counts, tiny file (ceiling) | read (rejects) | 0.0 MB | 0 ms | 0.0 MB | 2 MB |
 | header lie: 4M cells, tiny file (ceiling) | read (rejects) | 0.0 MB | 0 ms | 0.0 MB | 2 MB |
 | header lie: 10-digit counts | read (rejects) | 0.0 MB | 0 ms | 0.0 MB | 2 MB |
@@ -307,6 +404,14 @@ rows, the value and the output). The bar is about 2 s and 256 MB.
 | header lie: 64 MiB + 1 (over max_bytes) | read (rejects) | 67.1 MB | 0 ms | 0.0 MB | 68 MB |
 
 How to read it:
+
+- **Conversions** (`--features hnl`; `cargo run --release -p hnl-flat
+  --features hnl --example worst_case`): the HNL value is built before the
+  measurement, so "input" is n/a (the `to_netlist` row shows the bytes it
+  converts back). The HNL flatten limits (100,000 cells, 1,000,000 bits)
+  already cap the input, so the conversions stay inside the bar everywhere:
+  at most 1.0 s and 207 MB process RSS (which includes the generated HNL
+  value). Unlike the reader, the conversions do not need the 0.5 GB budget.
 
 - **Default limits** (the reader policy): the largest realistic file (4 MB:
   100,000 flops, 100,000 cells, 40,000 symbols) reads in about 20 ms using

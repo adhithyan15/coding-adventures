@@ -15,6 +15,10 @@
 //! includes the generated input, so it is an upper bound on the reader.
 //!
 //! The bar (ING00 section 9 / spec 3): at most about 2 s and 256 MB.
+//!
+//! With `--features hnl` the conversions of spec section 5 are measured too
+//! (`convert_*` scenarios): the HNL value is built before the measurement, so
+//! "input" is 0 and the heap column is what the conversion itself requests.
 
 use hnl_flat::{identity, read, write, Limits};
 use std::alloc::{GlobalAlloc, Layout, System};
@@ -203,6 +207,107 @@ fn run_error(name: &str, bytes: &[u8], limits: &Limits) {
     assert!(r.is_err(), "{name} should be rejected");
 }
 
+/// The HNL side of the table: a netlist at the flatten limits, converted to
+/// HNLF, written, and converted back. Built outside the measurement.
+#[cfg(feature = "hnl")]
+mod convert {
+    use super::{measure, write};
+    use gate_netlist_format::{Direction, Instance, Module, Net, NetSlice, Netlist, Port};
+    use hnl_flat::{from_netlist, to_netlist};
+
+    fn port(name: &str, dir: Direction, width: u32) -> Port {
+        Port {
+            name: name.to_string(),
+            direction: dir,
+            width,
+        }
+    }
+
+    fn top(m: Module) -> Netlist {
+        let mut nl = Netlist::new(&m.name);
+        nl.modules.insert(m.name.clone(), m);
+        nl
+    }
+
+    /// `flops` DFFs (D from the chain, clocked by `clk`) and `bufs` chained
+    /// BUFs, every net and instance named with `name_len` bytes of padding.
+    pub fn chain(flops: usize, bufs: usize, name_len: usize) -> Netlist {
+        let pad = "x".repeat(name_len);
+        let mut m = Module::new("top");
+        m.ports = vec![
+            port("clk", Direction::Input, 1),
+            port("a", Direction::Input, 1),
+            port("y", Direction::Output, 1),
+        ];
+        for i in 0..bufs {
+            m.nets.push(Net {
+                name: format!("{pad}n{i}"),
+                width: 1,
+            });
+        }
+        for i in 0..bufs {
+            let src = if i == 0 {
+                NetSlice::single("a", 0)
+            } else {
+                NetSlice::single(format!("{pad}n{}", i - 1), 0)
+            };
+            let mut g = Instance::new(format!("{pad}b{i}"), "BUF");
+            g = g
+                .connect("A", src)
+                .connect("Y", NetSlice::single(format!("{pad}n{i}"), 0));
+            m.instances.push(g);
+        }
+        for k in 0..flops {
+            m.nets.push(Net {
+                name: format!("{pad}q{k}"),
+                width: 1,
+            });
+            let d = NetSlice::single(format!("{pad}n{}", k % bufs.max(1)), 0);
+            let mut f = Instance::new(format!("{pad}f{k}"), "DFF");
+            f = f
+                .connect("D", d)
+                .connect("CLK", NetSlice::single("clk", 0))
+                .connect("Q", NetSlice::single(format!("{pad}q{k}"), 0));
+            m.instances.push(f);
+        }
+        let last = NetSlice::single(format!("{pad}n{}", bufs - 1), 0);
+        let mut o = Instance::new("out", "BUF");
+        o = o.connect("A", last).connect("Y", NetSlice::single("y", 0));
+        m.instances.push(o);
+        top(m)
+    }
+
+    /// 244 input ports of 4096 bits plus one of 500 (999,924 input bits, just
+    /// under the 1,000,000 flat-bit limit) and one buffer: the widest legal
+    /// netlist.
+    pub fn wide() -> Netlist {
+        let mut m = Module::new("top");
+        for p in 0..244 {
+            m.ports
+                .push(port(&format!("in{p}"), Direction::Input, 4096));
+        }
+        m.ports.push(port("a", Direction::Input, 500));
+        m.ports.push(port("y", Direction::Output, 1));
+        let mut g = Instance::new("g", "BUF");
+        g = g
+            .connect("A", NetSlice::single("a", 0))
+            .connect("Y", NetSlice::single("y", 0));
+        m.instances.push(g);
+        top(m)
+    }
+
+    pub fn run(name: &str, nl: Netlist) {
+        let flat = measure(name, "from_netlist", 0, || {
+            from_netlist(&nl).expect("valid")
+        });
+        let bytes = measure(name, "write", 0, || write(&flat).expect("valid"));
+        let back = measure(name, "to_netlist", bytes.len(), || {
+            to_netlist(&flat).expect("valid")
+        });
+        drop(back);
+    }
+}
+
 fn scenario(name: &str) {
     let d = Limits::default();
     let c = Limits::CEILING;
@@ -252,12 +357,23 @@ fn scenario(name: &str) {
             let big = vec![b'a'; (64 << 20) + 1];
             run_error("header lie: 64 MiB + 1 (over max_bytes)", &big, &c);
         }
+        #[cfg(feature = "hnl")]
+        "convert_max" => convert::run(name, convert::chain(50_000, 49_990, 0)),
+        #[cfg(feature = "hnl")]
+        "convert_long_names" => convert::run(name, convert::chain(12_000, 12_000, 200)),
+        #[cfg(feature = "hnl")]
+        "convert_wide" => convert::run(name, convert::wide()),
         other => {
             eprintln!("unknown scenario {other}");
             std::process::exit(2);
         }
     }
 }
+
+#[cfg(feature = "hnl")]
+const CONVERT: [&str; 3] = ["convert_max", "convert_long_names", "convert_wide"];
+#[cfg(not(feature = "hnl"))]
+const CONVERT: [&str; 0] = [];
 
 const ALL: [&str; 12] = [
     "default_max",
@@ -283,7 +399,7 @@ fn main() {
     println!("| scenario | op | input | time | heap (peak, above input) | RSS (process peak) |");
     println!("|---|---|---|---|---|---|");
     let exe = std::env::current_exe().expect("current_exe");
-    for name in ALL {
+    for name in ALL.iter().chain(CONVERT.iter()) {
         let out = std::process::Command::new(&exe)
             .arg(name)
             .output()
