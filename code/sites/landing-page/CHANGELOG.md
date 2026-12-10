@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Fixed
+
+- The "Ship a product" door and workshop cards link the live Trestle
+  (`/coding-adventures/task-app/`) and Mosaic (`/coding-adventures/mosaic/`)
+  pages instead of GitHub source and the UI00 spec.
+
 ### Fixed (PF02 mobile text floor)
 
 - All 18 `font-size` declarations below 0.75rem (eyebrows, map header, stack

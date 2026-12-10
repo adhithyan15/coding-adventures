@@ -4,6 +4,22 @@ All notable changes to the products site are recorded here.
 
 ## [Unreleased]
 
+### Fixed (stale facts, checked against merged PRs)
+
+- Nib: codegen fixes #20601/#20602/#20604/#20605 and fail-closed follow-ups
+  #20608/#20612/#20614/#20616 are merged; removed the "not on main"
+  limitations and corrected the timeline.
+- Wayback: VisiCalc, Macsyma and Unix First Edition are Live (their deploy
+  workflows ran green); their routes are now preserved routes.
+- Capability security: PF-041 install sandbox (#20610) is on main; capability
+  manifest and Rust crate counts now match `portfolio-stats.json`.
+- Board VM (#20589), Mosaic gallery (#20592), Nibble-4 (#21025): no longer
+  described as open. Lang platform: dropped the stale-header limitation.
+- Related posts filled in for Forme, Build tool, Kiln, Capability security and
+  Mosaic (only posts dated on or before 2026-12-09).
+
+### Added and changed
+
 - Harden `refresh-diagrams.ts`: 30 s spawn timeout, `$MERMAID_TO_DIAGRAM_IR` must
   be an absolute path to an existing file (no PATH lookup), 64 KiB fence cap, corrupt
   cached envelopes reported as STALE instead of thrown, and cached and written

@@ -59,6 +59,11 @@ export const DEPLOYED_ROUTES: readonly string[] = [
   "/language-ladder/",
   "/human-languages/books/",
   "/mosaic-docs/",
+  // Deployed by their own workflows (deploy-visicalc.yml, deploy-macsyma.yml,
+  // deploy-unix-history.yml, each publishing to gh-pages under this directory).
+  "/visicalc/",
+  "/macsyma/",
+  "/unix-history/",
   "/blog/index.html",
   "/blog/rss.xml",
 ];
