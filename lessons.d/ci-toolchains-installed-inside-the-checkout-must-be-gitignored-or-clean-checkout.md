@@ -24,3 +24,13 @@ workspace (`--prefix .<tool>`, `path: .<tool>`) must add that directory to the
 root `.gitignore` in the same change. Before you blame a flaky runner, look at
 `Git status preview` in guard failures: untracked toolchain paths mean a missing
 ignore rule, not a runner problem.
+
+**It recurred one prefix later.** With `.lua/` ignored, the next macOS run of
+the same PR failed on `?? .luarocks/bin/busted`: `leafo/gh-actions-luarocks`
+installs into `.luarocks` in the workspace by default. Fixing only the path in
+the first error cost a full CI cycle (hours, with macOS runner backlog). When
+you add an ignore rule for one in-checkout toolchain, grep the workflow for
+every action or script that writes under `$GITHUB_WORKSPACE` (`--prefix`,
+`path:`, actions with an install-path input and its default) and ignore them
+all in one change. The guard's preview is cut at 1024 characters, so the first
+error may not name every directory.
