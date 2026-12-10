@@ -140,18 +140,9 @@ fn the_top_level_json_round_trips_and_is_deterministic() {
 
 // ------------------------------------------------------------ golden corpus
 
-#[test]
-fn the_nib_sources_compile_to_the_committed_images() {
-    for name in GOLDEN.iter().filter(|n| **n != "U1") {
-        let src = std::fs::read_to_string(golden_dir().join(format!("{name}.nib"))).unwrap();
-        let art = nib_compiler::compile_source(&src).unwrap_or_else(|e| panic!("{name}: {e}"));
-        assert_eq!(
-            art.binary,
-            golden(name).image,
-            "{name}: compile != committed image"
-        );
-    }
-}
+// "The Nib sources compile to the committed images" is checked in
+// `nib-compiler/tests/ingot4_golden_images.rs`: this crate loads the committed
+// images and does not depend on the frozen compiler-IR route (LANG106).
 
 #[test]
 fn g1_matches_the_oracle_at_every_instruction_boundary() {
