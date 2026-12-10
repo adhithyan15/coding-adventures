@@ -97,7 +97,10 @@ fn image(expect_json: &str) -> Vec<u8> {
     const KEY: &str = "\"image\": \"";
     let start = expect_json.find(KEY).expect("an image field") + KEY.len();
     let hex = &expect_json[start..start + expect_json[start..].find('"').expect("closing quote")];
-    assert!(hex.len().is_multiple_of(2) && !hex.is_empty(), "image hex: {hex:?}");
+    assert!(
+        hex.len().is_multiple_of(2) && !hex.is_empty(),
+        "image hex: {hex:?}"
+    );
     (0..hex.len() / 2)
         .map(|i| u8::from_str_radix(&hex[2 * i..2 * i + 2], 16).expect("hex digit"))
         .collect()
