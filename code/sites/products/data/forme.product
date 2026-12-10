@@ -111,7 +111,7 @@
     "cli-builder"
   ],
   "usedBy": [],
-  "posts": [],
+  "posts": ["2026-05-08-capability-typed-stages", "2026-05-12-why-forme", "2026-05-15-hello-forme"],
   "docs": [
     {
       "slug": "what-forme-is",

@@ -1,6 +1,6 @@
 """Tests for ULEB128 and SLEB128 encoding/decoding."""
 
-import pytest
+from _harness import raises
 
 from native_debug_info.leb128 import (
     decode_sleb128,
@@ -32,7 +32,7 @@ class TestUleb128Encode:
         assert encode_uleb128(624485) == b"\xe5\x8e\x26"
 
     def test_negative_raises(self):
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             encode_uleb128(-1)
 
     def test_large_value(self):

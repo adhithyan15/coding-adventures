@@ -1,0 +1,14 @@
+stateDiagram-v2
+  direction LR
+  [*] --> Idle
+  Idle --> Busy : start
+  state Busy {
+    [*] --> Work
+    Work --> [*]
+  }
+  state Pick <<choice>>
+  Busy --> Pick
+  note right of Idle : waiting
+  classDef hot fill:#f00
+  class Idle hot
+  Pick --> [*]

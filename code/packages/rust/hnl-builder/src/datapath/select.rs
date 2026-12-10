@@ -89,6 +89,11 @@ pub fn mux_tree_module(b: &mut NetlistBuilder, n: usize, w: usize) -> String {
 /// Instance form of [`mux_tree`].
 pub fn mux_tree_inst(b: &mut NetlistBuilder, inst: &str, inputs: &[Bus], sel: &Bus) -> Bus {
     let m = mux_tree_module(b, inputs.len(), inputs.first().map_or(0, |i| i.len()));
+    // A refused shape (or an already failed builder) allocates nothing for
+    // the per-input names: every limit is checked before the work it bounds.
+    if !b.is_ok() {
+        return Vec::new();
+    }
     let names: Vec<String> = (0..inputs.len()).map(|i| format!("d{i}")).collect();
     let mut conns: Vec<(&str, &Bus)> = names.iter().map(String::as_str).zip(inputs).collect();
     if !sel.is_empty() {

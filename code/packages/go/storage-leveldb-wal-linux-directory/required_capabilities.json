@@ -1,0 +1,38 @@
+{
+  "$schema": "https://raw.githubusercontent.com/adhithyan15/coding-adventures/main/code/specs/schemas/required_capabilities.schema.json",
+  "version": 1,
+  "package": "go/storage-leveldb-wal-linux-directory",
+  "capabilities": [
+    {
+      "category": "fs",
+      "action": "read",
+      "target": "the caller-provided existing database directory identity",
+      "justification": "Open clones the caller's root and retains a handle to the same directory for later namespace sync."
+    },
+    {
+      "category": "fs",
+      "action": "read",
+      "target": "one exact observed parsed WAL basename under the caller-held database directory",
+      "justification": "RemoveWAL or RemoveObservedWAL checks the existing final entry through the retained directory before removal."
+    },
+    {
+      "category": "fs",
+      "action": "delete",
+      "target": "one exact observed parsed WAL basename, including zero-number cold-cleanup names, under the caller-held database directory",
+      "justification": "RemoveWAL delegates positive names and RemoveObservedWAL delegates parsed observed WAL names to the generic regular-file unlink operation."
+    },
+    {
+      "category": "fs",
+      "action": "create",
+      "target": "one canonical numbered WAL basename in the caller-provided database directory",
+      "justification": "CreateExclusive atomically creates only canonical positive-numbered .log names supplied by the pure preparation plan."
+    },
+    {
+      "category": "fs",
+      "action": "write",
+      "target": "the created WAL file and its containing directory metadata",
+      "justification": "The returned file can be synced by the preparation callback and the adapter syncs the held directory after creation."
+    }
+  ],
+  "justification": "The Linux adapter scopes creation to canonical positive WAL names, removal to exact observed parsed WAL names through distinct positive-only and cold-cleanup methods, and directory sync to the same held database directory identity."
+}
