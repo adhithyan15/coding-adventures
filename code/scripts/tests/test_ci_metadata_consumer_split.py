@@ -14,6 +14,7 @@ ROOT = Path(__file__).resolve().parents[3]
 CI = ROOT / ".github/workflows/ci.yml"
 ADJ_FLAG = "run_contracts_adj_stdlib"
 CONFORMANCE_FLAG = "run_contracts_build_tool_conformance"
+REGISTRY_FLAG = "run_contracts_build_tool_source_registry"
 
 
 def job(source: str, name: str) -> str:
@@ -48,7 +49,7 @@ class MetadataConsumerSplitTests(unittest.TestCase):
     def test_consumer_job_is_selected_with_a_read_only_sparse_checkout(self) -> None:
         self.assertIn("needs: detect", self.consumer)
         self.assertIn(
-            f"if: needs.detect.outputs.{ADJ_FLAG} == 'true' || needs.detect.outputs.{CONFORMANCE_FLAG} == 'true'",
+            f"if: needs.detect.outputs.{ADJ_FLAG} == 'true' || needs.detect.outputs.{CONFORMANCE_FLAG} == 'true' || needs.detect.outputs.{REGISTRY_FLAG} == 'true'",
             self.consumer,
         )
         self.assertIn("runs-on: ubuntu-latest", self.consumer)
@@ -196,6 +197,8 @@ class MetadataConsumerSplitTests(unittest.TestCase):
                     ADJ_RESULT=adj_result,
                     CONFORMANCE_REQUIRED=conformance_required,
                     CONFORMANCE_RESULT=conformance_result,
+                    SOURCE_REGISTRY_REQUIRED="false",
+                    SOURCE_REGISTRY_RESULT="skipped",
                 )
                 completed = subprocess.run(
                     [shutil.which("bash"), "--noprofile", "--norc", "-c", script],
@@ -211,7 +214,72 @@ class MetadataConsumerSplitTests(unittest.TestCase):
                     completed.stdout + completed.stderr,
                 )
 
-    def test_required_rollup_depends_on_consumer_and_checks_both_selectors(self) -> None:
+    @unittest.skipUnless(shutil.which("bash"), "consumer outcome check uses Bash")
+    def test_source_registry_outcome_check_fails_closed(self) -> None:
+        script = shell_block(step(self.consumer, "Verify selected consumer steps ran"))
+        # (registry required, conformance required, registry result, accepted)
+        cases = (
+            ("false", "false", "skipped", True),
+            ("true", "false", "success", True),
+            # The full conformance step already runs the test, so the
+            # registry-only step is deliberately skipped there.
+            ("true", "true", "skipped", True),
+            ("false", "true", "skipped", True),
+            # Selected but skipped, failed, or cancelled must never pass.
+            ("true", "false", "skipped", False),
+            ("true", "false", "failure", False),
+            ("true", "false", "cancelled", False),
+            # Unselected but it ran, or the selector output is missing.
+            ("false", "false", "success", False),
+            ("", "false", "skipped", False),
+            ("malformed", "false", "skipped", False),
+            ("true", "false", "", False),
+        )
+        for registry_required, conformance_required, registry_result, accepted in cases:
+            with self.subTest(
+                registry=(registry_required, registry_result),
+                conformance=conformance_required,
+            ):
+                env = os.environ.copy()
+                env.update(
+                    ADJ_REQUIRED="false",
+                    ADJ_RESULT="skipped",
+                    CONFORMANCE_REQUIRED=conformance_required,
+                    CONFORMANCE_RESULT="success" if conformance_required == "true" else "skipped",
+                    SOURCE_REGISTRY_REQUIRED=registry_required,
+                    SOURCE_REGISTRY_RESULT=registry_result,
+                )
+                completed = subprocess.run(
+                    [shutil.which("bash"), "--noprofile", "--norc", "-c", script],
+                    env=env,
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                    timeout=10,
+                )
+                self.assertEqual(
+                    completed.returncode == 0, accepted, completed.stdout + completed.stderr
+                )
+
+    def test_source_registry_step_runs_exactly_one_test_and_never_fails_open(self) -> None:
+        registry = step(self.consumer, "Verify language source-input registry coverage")
+        self.assertIn("id: build-tool-source-registry", registry)
+        self.assertIn(f"needs.detect.outputs.{REGISTRY_FLAG} == 'true'", registry)
+        self.assertIn(f"needs.detect.outputs.{CONFORMANCE_FLAG} != 'true'", registry)
+        self.assertIn(
+            "-k test_language_source_input_registry_covers_reviewed_repository_inputs",
+            registry,
+        )
+        # `-k` that matches nothing exits 0; the step must reject that.
+        self.assertIn("grep -qx 'Ran 1 test in .*'", registry)
+        self.assertIn("grep -qx 'OK'", registry)
+        self.assertIn('$RUNNER_TEMP', registry)
+        self.assertIn('test "${PIPESTATUS[0]}" -eq 0', registry)
+        self.assertIn(
+            f"{REGISTRY_FLAG}: ${{{{ steps.detect.outputs.{REGISTRY_FLAG} }}}}", self.ci
+        )
+
+    def test_required_rollup_depends_on_consumer_and_checks_all_selectors(self) -> None:
         needs = self.rollup.split("if: always()", 1)[0]
         self.assertIn("consumer-validation", needs)
         for exact in (
@@ -221,8 +289,17 @@ class MetadataConsumerSplitTests(unittest.TestCase):
         ):
             with self.subTest(binding=exact):
                 self.assertIn(exact, self.rollup)
-        self.assertIn("false:false:skipped", self.rollup)
-        self.assertIn("true:true:success", self.rollup)
+        self.assertIn(
+            "BUILD_TOOL_SOURCE_REGISTRY_REQUIRED: ${{ needs.detect.outputs."
+            + REGISTRY_FLAG
+            + " }}",
+            self.rollup,
+        )
+        self.assertIn("false:false:false:skipped", self.rollup)
+        self.assertIn("false:false:true:success", self.rollup)
+        self.assertIn("true:true:*:success", self.rollup)
+        # A missing selector output must fail the rollup, not read as false.
+        self.assertIn("source-input registry selector is missing or malformed", self.rollup)
 
 
 if __name__ == "__main__":
