@@ -320,12 +320,12 @@
           "href": "/coding-adventures/engram/"
         },
         {
-          "label": "Trestle source",
-          "href": "https://github.com/adhithyan15/coding-adventures/tree/main/code/programs/mosaic/task-app"
+          "label": "Trestle",
+          "href": "/coding-adventures/task-app/"
         },
         {
           "label": "Mosaic",
-          "href": "https://github.com/adhithyan15/coding-adventures/blob/main/code/specs/UI00-mosaic.md"
+          "href": "/coding-adventures/mosaic/"
         },
         {
           "label": "Forme",
@@ -586,15 +586,15 @@
   },
   "workshop": [
     {
-      "kicker": "UI compilation / Source",
+      "kicker": "UI compilation / Live",
       "title": "Mosaic",
-      "href": "https://github.com/adhithyan15/coding-adventures/blob/main/code/specs/UI00-mosaic.md",
+      "href": "/coding-adventures/mosaic/",
       "description": "One typed UI model across nine backends, with native fidelity and product-level acceptance tracked explicitly."
     },
     {
-      "kicker": "Task engine / Source",
+      "kicker": "Task engine / Live",
       "title": "Trestle / task-app",
-      "href": "https://github.com/adhithyan15/coding-adventures/tree/main/code/programs/mosaic/task-app",
+      "href": "/coding-adventures/task-app/",
       "description": "Automatic scheduling, persistent tasks, and shared web/native behavior powered by one Rust engine."
     },
     {
