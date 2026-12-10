@@ -1,0 +1,17 @@
+[package]
+name = "ingot4-netlist"
+version = "0.1.0"
+edition = "2021"
+description = "The six Ingot-4 CPU blocks (ALU, accumulator+carry, register file, program counter, return stack, decoder) as gate-netlist generators on the hnl-builder kit."
+license = "MIT"
+readme = "README.md"
+
+[dependencies]
+hnl-builder = { path = "../hnl-builder" }
+
+[dev-dependencies]
+gate-netlist-format = { path = "../gate-netlist-format" }
+hardware-vm = { path = "../hardware-vm" }
+intel4004-gatelevel = { path = "../intel4004-gatelevel" }
+intel4004-simulator = { path = "../intel4004-simulator" }
+serde_json = "1"

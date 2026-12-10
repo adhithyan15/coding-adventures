@@ -1348,6 +1348,7 @@ members = [
     "hdl-ir",
     "gate-netlist-format",
     "hnl-builder",
+    "ingot4-netlist",
     "hnl-flat",
     "synthesis",
     "tech-mapping",
