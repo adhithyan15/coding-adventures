@@ -6004,7 +6004,6 @@ version = "0.1.0"
 dependencies = [
  "intel4004-gatelevel",
  "intel4004-simulator",
- "nib-compiler",
 ]
 
 [[package]]

@@ -1,5 +1,9 @@
 //! `ingot4-golden gen|check [--dir DIR]`.  A thin shell over the library: parse
 //! arguments, open the [`DirStore`], print the report, set the exit status.
+//!
+//! * `gen`   writes `<name>.expect.json` for every program and `U1.hex`; the committed Nib
+//!   `<name>.hex` images are inputs (produced by `nib-compiler`) and are never rewritten.
+//! * `check` fails on any drift in the generated files and on a non-canonical Nib `.hex`.
 
 #![forbid(unsafe_code)]
 
@@ -45,10 +49,10 @@ fn run(args: &[String]) -> Result<(), GoldenError> {
     }
 }
 
-/// Replace the default panic hook.  The compilers' panics are caught and
+/// Replace the default panic hook.  The decoder's and assembler's panics are caught and
 /// turned into errors, but the default hook prints each panic to stderr
 /// *first*, with the payload text as std or the dependency wrote it.  That
-/// text can quote hostile source, so it goes through [`printable`] too, rather
+/// text can quote hostile input, so it goes through [`printable`] too, rather
 /// than relying on how a given std version formats its slice panics.
 fn quiet_panics() {
     std::panic::set_hook(Box::new(|info| {

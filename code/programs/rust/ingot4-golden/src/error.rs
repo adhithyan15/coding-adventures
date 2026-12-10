@@ -16,11 +16,13 @@ pub enum GoldenError {
     TooLarge { file: String, len: usize },
     /// A file that must exist does not.
     Missing(String),
-    /// A source file is not valid UTF-8.
+    /// An input file (`.asm`, or a Nib `.hex`) is not valid UTF-8.
     NotUtf8(String),
-    /// The compiler or assembler rejected a source.
+    /// The assembler rejected `U1.asm`.
     Compile { name: String, message: String },
-    /// The compiled image is empty or longer than 4 KiB.
+    /// A committed Nib `.hex` input cannot be decoded (bad checksum, not hex, wrong origin).
+    BadHex { file: String, message: String },
+    /// The image is empty or longer than 4 KiB.
     BadImage { name: String, len: usize },
     /// The lock-step harness refused or failed the run.
     Lockstep { name: String, error: LockstepError },
@@ -28,7 +30,7 @@ pub enum GoldenError {
     NotHalted { name: String, steps: u64 },
     /// The final state, byte count or step count differs from the recorded PF46 section 10.3 expectation.
     StateMismatch { name: String, detail: String },
-    /// A committed generated file differs from what the compiler produces now.
+    /// A committed generated file differs from what is derived now, or a Nib `.hex` input is not canonical.
     Drift { file: String, detail: String },
     /// Bad command line.
     Usage(String),
@@ -44,6 +46,7 @@ impl std::fmt::Display for GoldenError {
             Self::Missing(file) => write!(f, "{file}: missing"),
             Self::NotUtf8(file) => write!(f, "{file}: not valid UTF-8"),
             Self::Compile { name, message } => write!(f, "{name}: compile failed: {message}"),
+            Self::BadHex { file, message } => write!(f, "{file}: unusable Intel HEX: {message}"),
             Self::BadImage { name, len } => write!(f, "{name}: unusable image of {len} bytes"),
             Self::Lockstep { name, error } => write!(f, "{name}: lock-step: {error}"),
             Self::NotHalted { name, steps } => {

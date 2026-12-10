@@ -4,21 +4,66 @@
 mod common;
 use common::{committed, data_dir, sources_only};
 use ingot4_golden::pipeline::{compile, run_both, verify_final};
-use ingot4_golden::{check, expect_json, find, generate, DirStore, Store, CORPUS};
+use ingot4_golden::{check, expect_json, find, generate, DirStore, Kind, Store, CORPUS};
 use std::process::Command;
 
 #[test]
 fn gen_is_idempotent_against_the_committed_files() {
-    // Regenerating from the sources alone reproduces every committed generated file
-    // byte for byte.
+    // Regenerating from the inputs alone reproduces every committed generated file
+    // byte for byte (the Nib `.hex` inputs are untouched, U1.hex and the 9 expect.json files
+    // are produced).
     let mut m = sources_only();
     let written = generate(&mut m).unwrap();
-    assert_eq!(written.len(), 18);
+    assert_eq!(written.len(), 10);
     let reference = committed();
     for (name, bytes) in &m.files {
         assert_eq!(bytes, &reference.files[name], "{name}");
     }
     assert_eq!(check(&m).unwrap().len(), 9);
+}
+
+/// The Nib `.hex` files are inputs: `gen` must neither list nor write any of them.
+#[test]
+fn gen_writes_no_nib_hex_file() {
+    let mut m = sources_only();
+    let before: Vec<(String, Vec<u8>)> = m
+        .files
+        .iter()
+        .filter(|(k, _)| k.ends_with(".hex"))
+        .map(|(k, v)| (k.clone(), v.clone()))
+        .collect();
+    let written = generate(&mut m).unwrap();
+    for g in CORPUS.iter().filter(|g| g.kind == Kind::Nib) {
+        let hex = format!("{}.hex", g.name);
+        assert!(!written.contains(&hex), "{hex} listed as written");
+        assert_eq!(m.files[&hex], committed().files[&hex], "{hex} changed");
+    }
+    assert!(
+        written.contains(&"U1.hex".to_string()),
+        "U1.hex is generated"
+    );
+    for (k, v) in before {
+        assert_eq!(m.files[&k], v, "{k}");
+    }
+}
+
+/// `check` still catches a tampered Nib `.hex`: here the image is changed to a canonical but
+/// different program, so only the expect.json comparison / table can notice.
+#[test]
+fn check_fails_when_a_committed_nib_hex_is_tampered() {
+    let mut m = committed();
+    let hex = String::from_utf8(m.files["G1.hex"].clone()).unwrap();
+    let mut image = intel_4004_packager::decode_hex(&hex).unwrap().binary;
+    image[3] ^= 1; // LDM 5 -> LDM 4 (valid, canonical, wrong program)
+    let tampered = intel_4004_packager::encode_hex(&image, 0).unwrap();
+    m.write("G1.hex", tampered.as_bytes()).unwrap();
+    assert!(check(&m).is_err());
+    // and a damaged (non-canonical) one fails too
+    m.write("G1.hex", hex.to_lowercase().as_bytes()).unwrap();
+    assert!(matches!(
+        check(&m),
+        Err(ingot4_golden::GoldenError::Drift { .. })
+    ));
 }
 
 #[test]
@@ -115,7 +160,7 @@ fn compiled_hex(name: &str) -> String {
 }
 
 /// PF46 section 10.3 prints each image as a flat hex string.  Read those strings from
-/// the spec itself (not a copy in this file) and require that the compiler's bytes, and
+/// the spec itself (not a copy in this file) and require that the committed image's bytes, and
 /// the committed `.expect.json`, equal them.  A parse failure fails the test with a
 /// message saying what could not be found.
 #[test]
@@ -127,7 +172,7 @@ fn the_pf46_10_3_hex_images_match_the_generated_corpus() {
         let image = image_after(para, name)
             .unwrap_or_else(|e| panic!("PF46 section 10.3: {e}"))
             .to_ascii_lowercase();
-        assert_eq!(compiled_hex(name), image, "{name}: compiler vs PF46");
+        assert_eq!(compiled_hex(name), image, "{name}: committed hex vs PF46");
         let json = String::from_utf8(m.files[&format!("{name}.expect.json")].clone()).unwrap();
         assert!(
             json.contains(&format!("\"image\": \"{image}\"")),
@@ -177,7 +222,7 @@ fn the_spec_parser_reports_reshaped_paragraphs_as_errors() {
 #[test]
 fn expect_json_is_deterministic_and_well_formed() {
     let g = find("G3").unwrap();
-    let src = String::from_utf8(committed().files["G3.nib"].clone()).unwrap();
+    let src = String::from_utf8(committed().files["G3.hex"].clone()).unwrap();
     let c = compile(g, &src).unwrap();
     let run = run_both("G3", &c.bytes).unwrap();
     let a = expect_json(g, &c.bytes, &run);
@@ -189,7 +234,7 @@ fn expect_json_is_deterministic_and_well_formed() {
 #[test]
 fn verify_final_rejects_each_kind_of_mismatch() {
     let g = find("G1").unwrap();
-    let src = String::from_utf8(committed().files["G1.nib"].clone()).unwrap();
+    let src = String::from_utf8(committed().files["G1.hex"].clone()).unwrap();
     let c = compile(g, &src).unwrap();
     let run = run_both("G1", &c.bytes).unwrap();
     assert!(verify_final(g, c.bytes.len() + 1, &run).is_err());
@@ -258,14 +303,27 @@ fn binary_gen_then_check_in_a_scratch_directory() {
     );
     assert!(String::from_utf8(gen.stdout)
         .unwrap()
-        .contains("wrote G1.hex"));
+        .contains("wrote G1.expect.json"));
     let chk = bin().args(["check", "--dir", d]).output().unwrap();
     assert!(chk.status.success());
-    // Tamper, and check fails with a non-zero status and a message.
-    std::fs::write(dir.join("G2.hex"), b":00000001FF\n").unwrap();
+    // `gen` wrote the generated files and left the Nib inputs alone.
+    assert!(dir.join("G1.expect.json").is_file());
+    // Tamper with a generated file, and check fails with a non-zero status and a message.
+    std::fs::write(dir.join("U1.hex"), b":00000001FF\n").unwrap();
     let chk = bin().args(["check", "--dir", d]).output().unwrap();
     assert!(!chk.status.success());
-    assert!(String::from_utf8_lossy(&chk.stderr).contains("G2.hex"));
+    assert!(String::from_utf8_lossy(&chk.stderr).contains("U1.hex"));
+    // Tamper with a Nib input (a different canonical image), and check fails too.
+    let g1 = std::fs::read(dir.join("G1.hex")).unwrap();
+    std::fs::write(
+        dir.join("U1.hex"),
+        std::fs::read(data_dir().join("U1.hex")).unwrap(),
+    )
+    .unwrap();
+    std::fs::write(dir.join("G2.hex"), g1).unwrap();
+    let chk = bin().args(["check", "--dir", d]).output().unwrap();
+    assert!(!chk.status.success());
+    assert!(String::from_utf8_lossy(&chk.stderr).contains("G2"));
     let _ = std::fs::remove_dir_all(&dir);
 }
 

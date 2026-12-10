@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Changed (LANG106 compiler-IR freeze)
+
+- `nib-compiler` is no longer a dev-dependency.  The LANG106 gate (#21104)
+  forbids new dependents of the frozen compiler-IR route, which `nib-compiler`
+  reaches.  `tests/integration_golden.rs` now runs the committed golden images
+  (the `"image"` field of each `expect.json`, which `ingot4-golden check` keeps
+  equal to the `.hex` file) instead of compiling the `.nib` sources; every test
+  keeps its assertion.  That the committed images are what the compiler emits
+  is checked in `nib-compiler/tests/ingot4_golden_images.rs`.
+
 ### Fixed (pre-push security review)
 
 - `mutation_sweep` bounds its total work. `MAX_MUTANTS` and `MAX_STEP_BOUND` each

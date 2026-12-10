@@ -1,5 +1,5 @@
-//! Hostile inputs to `check` and `gen`: malformed hex, malformed JSON, hostile
-//! sources.  Every case must be a clean `Err`, never a panic.
+//! Hostile inputs to `check` and `gen`: malformed hex (the Nib inputs), malformed JSON,
+//! hostile assembler sources.  Every case must be a clean `Err`, never a panic.
 
 mod common;
 use common::{committed, sources_only};
@@ -22,10 +22,12 @@ fn the_committed_corpus_passes_check() {
     assert_eq!(lines[0].name, "G1");
 }
 
-// ---- malformed hex --------------------------------------------------------------
+// ---- malformed hex (a Nib `.hex` is an INPUT: decode + canonical-form errors) -----------
 
+/// Every way a committed Nib `.hex` can be damaged ends in a clean `Err` from both `check`
+/// and `gen`, and `gen` writes nothing.
 #[test]
-fn hostile_malformed_hex_files_are_drift_not_panics() {
+fn hostile_malformed_hex_files_are_errors_not_panics() {
     let good = String::from_utf8(committed().files["G1.hex"].clone()).unwrap();
     let cases: Vec<Vec<u8>> = vec![
         b"".to_vec(),
@@ -37,13 +39,142 @@ fn hostile_malformed_hex_files_are_drift_not_panics() {
         good.replacen('5', "6", 1).into_bytes(), // bad checksum
         good.as_bytes()[..good.len() / 2].to_vec(), // truncated mid-record
         good.replace('\n', "\r\n").into_bytes(), // different line endings
-        vec![0xFF, 0xFE, 0x00, 0x80],            // binary garbage
-        good.to_lowercase().into_bytes(),
-        format!("{good}{good}").into_bytes(), // duplicated
+        good.to_lowercase().into_bytes(),        // decodable, non-canonical
+        format!("{good}{good}").into_bytes(),    // duplicated
+        format!("\n{good}").into_bytes(),        // stray leading blank line
+        format!("{good}\n").into_bytes(),        // stray trailing blank line
+        format!("  {good}").into_bytes(),        // leading blanks
+        b":00000005FB\n".to_vec(),               // unsupported record type
     ];
     for (i, bytes) in cases.iter().enumerate() {
         let m = corrupt("G1.hex", bytes);
-        assert!(drifted(&m), "hex case {i}: {bytes:?}");
+        let e = check(&m).unwrap_err();
+        assert!(
+            matches!(
+                e,
+                GoldenError::BadHex { .. }
+                    | GoldenError::Drift { .. }
+                    | GoldenError::BadImage { .. }
+            ),
+            "hex case {i}: {e:?}"
+        );
+        let mut g = sources_only();
+        g.write("G1.hex", bytes).unwrap();
+        assert!(generate(&mut g).is_err(), "gen hex case {i}");
+        assert!(!g.files.contains_key("G1.expect.json"), "nothing written");
+    }
+}
+
+/// A decodable but non-canonical file is `Drift`, never accepted and never rewritten.
+#[test]
+fn hostile_a_non_canonical_but_decodable_hex_is_drift_and_gen_keeps_it() {
+    let good = String::from_utf8(committed().files["G1.hex"].clone()).unwrap();
+    let lower = good.to_lowercase();
+    assert_ne!(lower, good);
+    let m = corrupt("G1.hex", lower.as_bytes());
+    let e = check(&m).unwrap_err();
+    assert!(
+        matches!(&e, GoldenError::Drift { file, detail }
+            if file == "G1.hex" && detail.contains("not canonical")),
+        "{e:?}"
+    );
+    let mut g = sources_only();
+    g.write("G1.hex", lower.as_bytes()).unwrap();
+    assert!(matches!(generate(&mut g), Err(GoldenError::Drift { .. })));
+    assert_eq!(
+        g.files["G1.hex"],
+        lower.as_bytes(),
+        "never silently rewritten"
+    );
+}
+
+/// A bad checksum and a non-hex line are `BadHex`, with the file named.
+#[test]
+fn hostile_undecodable_hex_is_bad_hex_naming_the_file() {
+    let good = String::from_utf8(committed().files["G1.hex"].clone()).unwrap();
+    for bytes in [
+        good.replacen('5', "6", 1).into_bytes(),
+        b"not hex at all".to_vec(),
+        b":ZZ00000001FF\n".to_vec(),
+    ] {
+        let e = check(&corrupt("G1.hex", &bytes)).unwrap_err();
+        assert!(
+            matches!(&e, GoldenError::BadHex { file, .. } if file == "G1.hex"),
+            "{e:?}"
+        );
+        assert!(e.to_string().starts_with("G1.hex: unusable Intel HEX: "));
+    }
+}
+
+/// Origin must be 0 and the image contiguous: a program placed at 0x10, or with a hole, is
+/// rejected even though the record checksums are fine.
+#[test]
+fn hostile_wrong_origin_and_gapped_images_are_rejected() {
+    let image = intel_4004_packager::decode_hex(
+        &String::from_utf8(committed().files["G1.hex"].clone()).unwrap(),
+    )
+    .unwrap()
+    .binary;
+    let shifted = intel_4004_packager::encode_hex(&image, 0x10).unwrap();
+    let e = check(&corrupt("G1.hex", shifted.as_bytes())).unwrap_err();
+    assert!(
+        matches!(&e, GoldenError::BadHex { message, .. } if message.contains("origin is 16")),
+        "{e:?}"
+    );
+    // A hole: 16 bytes at 0 and 16 bytes at 0x20 (the decoder would zero-fill 0x10..0x20).
+    let a = intel_4004_packager::encode_hex(&[0x50; 16], 0).unwrap();
+    let b = intel_4004_packager::encode_hex(&[0x50; 16], 0x20).unwrap();
+    let gapped = format!("{}{}", a.replace(":00000001FF\n", ""), b);
+    let e = check(&corrupt("G1.hex", gapped.as_bytes())).unwrap_err();
+    assert!(
+        matches!(&e, GoldenError::Drift { detail, .. } if detail.contains("not canonical")),
+        "{e:?}"
+    );
+}
+
+/// An empty file, an EOF-only file and a too-large image are `BadImage`.
+#[test]
+fn hostile_empty_and_oversized_images_are_bad_images() {
+    for bytes in [b"".to_vec(), b":00000001FF\n".to_vec(), b"\n\n".to_vec()] {
+        let e = check(&corrupt("G1.hex", &bytes)).unwrap_err();
+        assert!(matches!(e, GoldenError::BadImage { len: 0, .. }), "{e:?}");
+    }
+    // 4097 bytes, perfectly canonical: one over the 4 KiB ROM.
+    let big = intel_4004_packager::encode_hex(&vec![0u8; 4097], 0).unwrap();
+    assert!(big.len() < MAX_FILE_BYTES);
+    let e = check(&corrupt("G1.hex", big.as_bytes())).unwrap_err();
+    assert!(
+        matches!(e, GoldenError::BadImage { len: 4097, .. }),
+        "{e:?}"
+    );
+}
+
+/// Non-UTF-8 bytes in a `.hex` are refused before decoding.
+#[test]
+fn hostile_non_utf8_hex_is_refused() {
+    let e = check(&corrupt("G1.hex", &[0xFF, 0xFE, 0x00, 0x80])).unwrap_err();
+    assert_eq!(e, GoldenError::NotUtf8("G1.hex".into()));
+}
+
+/// Hostile text in a `.hex` (control characters, bidi overrides, a long line) is escaped and
+/// capped when it is echoed in an error: the message is safe to print.
+#[test]
+fn hostile_hex_text_is_escaped_in_error_messages() {
+    for hostile in [
+        "\u{1b}[2J\u{202e}x".to_string(),
+        format!(":{}", "\u{1b}".repeat(60_000)),
+        "$(rm -rf /)".to_string(),
+        "\0\0\0".to_string(),
+        "(".repeat(60_000),
+    ] {
+        let e = check(&corrupt("G1.hex", hostile.as_bytes())).unwrap_err();
+        let shown = e.to_string();
+        assert!(matches!(e, GoldenError::BadHex { .. }), "{shown}");
+        assert!(
+            shown.chars().all(|c| c == ' ' || c.is_ascii_graphic()),
+            "raw control or non-ASCII character in {shown:?}"
+        );
+        assert!(shown.len() < 400, "{} bytes", shown.len());
     }
 }
 
@@ -99,7 +230,7 @@ fn drift_reports_the_first_differing_byte() {
 
 #[test]
 fn hostile_missing_files_are_reported() {
-    for file in ["G1.nib", "G1.hex", "G1.expect.json", "U1.asm"] {
+    for file in ["G1.hex", "G1.expect.json", "U1.asm", "U1.hex"] {
         let mut m = committed();
         m.files.remove(file);
         assert_eq!(check(&m).unwrap_err(), GoldenError::Missing(file.into()));
@@ -110,65 +241,94 @@ fn hostile_missing_files_are_reported() {
     ));
 }
 
+/// The `.nib` sources are no longer read: with none present, `check` and `gen` still pass.
 #[test]
-fn hostile_sources_are_clean_compile_errors() {
+fn the_nib_sources_are_not_read() {
+    let mut m = committed();
+    assert!(m.files.keys().all(|k| !k.ends_with(".nib")));
+    assert_eq!(check(&m).unwrap().len(), 9);
+    generate(&mut m).unwrap();
+}
+
+/// Hostile *content* in a Nib input slot never reaches an executor and never panics:
+/// whatever text is committed as `G1.hex`, `gen` ends in a typed error and writes nothing.
+#[test]
+fn hostile_hex_inputs_are_clean_errors() {
     let hostile: Vec<Vec<u8>> = vec![
         b"fn main() { $(rm -rf /) }".to_vec(),
-        b"fn main() { let a: u4 = ; }".to_vec(),
+        b":".to_vec(),
         b"\0\0\0".to_vec(),
-        b"fn main() { eval(\"1+1\"); import os; }".to_vec(),
         "fn main() { let \u{202e}a: u4 = 5; }".as_bytes().to_vec(),
-        // 60 KB of unbalanced parentheses: a recursion / stack-depth probe for the parser.
         "(".repeat(60_000).into_bytes(),
-        // a very long identifier
-        format!("fn main() {{ let {}: u4 = 1; }}", "a".repeat(60_000)).into_bytes(),
+        format!(":{}", "a".repeat(60_000)).into_bytes(),
     ];
     for (i, src) in hostile.iter().enumerate() {
         let mut m = sources_only();
-        m.write("G1.nib", src).unwrap();
+        m.write("G1.hex", src).unwrap();
         let r = generate(&mut m);
-        // Compile errors, plus (OBSERVED) a 60 KB identifier that compiles to a
-        // 6-byte image and is then rejected by the PF46 table: all clean `Err`s.
         assert!(
             matches!(
                 r,
-                Err(GoldenError::Compile { .. } | GoldenError::StateMismatch { .. })
+                Err(GoldenError::BadHex { .. } | GoldenError::Drift { .. })
             ),
-            "source case {i}: {r:?}"
+            "input case {i}: {r:?}"
         );
-        // and nothing was written
-        assert!(!m.files.contains_key("G1.hex"));
+        assert!(!m.files.contains_key("G1.expect.json"));
     }
 }
 
-/// OBSERVED: an empty Nib source is not a compile error; `nib-compiler` emits a
-/// 1-byte image for it.  The corpus table then rejects it as a state mismatch, so the
-/// outcome is still a clean `Err`, but through `StateMismatch`, not `Compile`.
+/// The hex decoder is third-party-ish (not ours to edit); if it ever panics on hostile text
+/// the panic must come back as a typed error.  Feed it a battery of odd bytes and require
+/// only that every outcome is an `Err` and none unwinds out of `check`.
 #[test]
-fn observed_an_empty_nib_source_compiles_to_a_one_byte_image() {
+fn hostile_decoder_battery_never_unwinds() {
+    let mut cases: Vec<String> = vec![
+        ":FFFFFFFF".into(),
+        ":00FFFF00FF\n".into(),
+        ":02FFFF00AABB99\n".into(),
+        ":\u{149}".into(),
+        ":\u{390}00".into(),
+        ":ÿÿÿÿÿ".into(),
+    ];
+    cases.push(format!(":10FFF000{}00\n", "AA".repeat(16)));
+    for (i, c) in cases.iter().enumerate() {
+        assert!(
+            check(&corrupt("G1.hex", c.as_bytes())).is_err(),
+            "case {i}: {c:?}"
+        );
+    }
+}
+
+/// OBSERVED: an EOF-only `.hex` decodes to an empty image, so the failure is `BadImage`
+/// (length 0), not a decode error.
+#[test]
+fn observed_an_empty_hex_image_is_a_bad_image() {
     let mut m = sources_only();
-    m.write("G1.nib", b"").unwrap();
+    m.write("G1.hex", b":00000001FF\n").unwrap();
     let e = generate(&mut m).unwrap_err();
-    assert!(
-        matches!(&e, GoldenError::StateMismatch { detail, .. } if detail.contains("1 bytes")),
-        "{e:?}"
-    );
+    assert!(matches!(e, GoldenError::BadImage { len: 0, .. }), "{e:?}");
 }
 
 #[test]
-fn hostile_non_utf8_and_oversized_sources_are_refused() {
+fn hostile_non_utf8_and_oversized_inputs_are_refused() {
     let mut m = sources_only();
-    m.write("G1.nib", &[0xFF, 0xFE, 0xFD]).unwrap();
+    m.write("G1.hex", &[0xFF, 0xFE, 0xFD]).unwrap();
     assert_eq!(
         generate(&mut m).unwrap_err(),
-        GoldenError::NotUtf8("G1.nib".into())
+        GoldenError::NotUtf8("G1.hex".into())
     );
     let mut m = sources_only();
-    m.write("G1.nib", &vec![b' '; MAX_FILE_BYTES + 1]).unwrap();
+    m.write("G1.hex", &vec![b' '; MAX_FILE_BYTES + 1]).unwrap();
     assert!(matches!(
         generate(&mut m),
         Err(GoldenError::TooLarge { .. })
     ));
+    let mut m = sources_only();
+    m.write("U1.asm", &[0xFF, 0xFE]).unwrap();
+    assert_eq!(
+        generate(&mut m).unwrap_err(),
+        GoldenError::NotUtf8("U1.asm".into())
+    );
 }
 
 #[test]
@@ -220,14 +380,16 @@ fn hostile_assembler_input_for_u1_is_a_clean_error() {
 
 #[test]
 fn sabotage_a_source_that_compiles_but_computes_something_else_is_rejected() {
-    // G1 with 6 instead of 5: compiles, both oracles agree, but the final state is
-    // not the recorded PF46 section 10.3 one, so gen refuses and check fails.
+    // G1 with LDM 6 instead of LDM 5, re-encoded canonically: decodes cleanly, both oracles
+    // agree, but the final state is not the recorded PF46 section 10.3 one, so gen refuses
+    // and check fails.
+    let good = String::from_utf8(committed().files["G1.hex"].clone()).unwrap();
+    let mut image = intel_4004_packager::decode_hex(&good).unwrap().binary;
+    assert_eq!(image[3], 0xD5);
+    image[3] = 0xD6;
+    let sabotaged = intel_4004_packager::encode_hex(&image, 0).unwrap();
     let mut m = committed();
-    m.write(
-        "G1.nib",
-        b"fn main() { let a: u4 = 6; let b: u4 = 7; let c: u4 = a +% b; }\n",
-    )
-    .unwrap();
+    m.write("G1.hex", sabotaged.as_bytes()).unwrap();
     assert!(matches!(check(&m), Err(GoldenError::StateMismatch { .. })));
     assert!(matches!(
         generate(&mut m),
