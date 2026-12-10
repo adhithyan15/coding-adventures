@@ -31,7 +31,8 @@ import { pageStrings, parsePageModel } from "./page-model.ts";
 import { NOW_BUILDING_PAGE } from "./now-building-page.ts";
 import { activityStrings, loadActivity } from "./activity.ts";
 import { parseProductModel } from "./model.ts";
-import { docsRoutes } from "./render-docs.ts";
+import { diagramRoutes, docsRoutes } from "./render-docs.ts";
+import { gitRepoIo } from "./docs-generators.ts";
 import { indexPackages, loadPackages, parsePackages, slugsOfLine } from "./packages-model.ts";
 import { PACKAGES_LINE } from "./packages-scope.ts";
 import { packageRoutes, packageStrings } from "./render-packages.ts";
@@ -78,6 +79,7 @@ const pageRoutes = [
   ...slugs.map(slug => `/products/${slug}/index.html`),
   ...pages.map(page => `/${page.route}/index.html`),
   ...docsRoutes(productModels),
+  ...diagramRoutes(productModels, gitRepoIo(resolve(here, "../../.."))),
   ...packageRoutes(packages),
 ].sort();
 const expectedRoutes = [...pageRoutes, REPORT_JSON_ROUTE, REPORT_PAGE_ROUTE].sort();
