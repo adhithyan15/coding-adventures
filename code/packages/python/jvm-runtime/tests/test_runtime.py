@@ -20,10 +20,13 @@ Coverage targets
 
 from __future__ import annotations
 
+import re
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from typing import Any
 from unittest.mock import MagicMock
 
-import pytest
-
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
 from jvm_class_file import JVMFieldReference, JVMMethodReference
 from jvm_runtime import JVMRuntime
 from jvm_runtime.runtime import JVMInputStream, JVMPrintStream, JVMStdlibHost
@@ -140,7 +143,7 @@ class TestGetStatic:
             name="INSTANCE",
             descriptor="Lcom/example/Unknown;",
         )
-        with pytest.raises(RuntimeError, match="Unsupported static field reference"):
+        with _raises(RuntimeError, match="Unsupported static field reference"):
             host.get_static(ref)
 
     def test_get_static_system_err_raises(self) -> None:
@@ -151,7 +154,7 @@ class TestGetStatic:
             name="err",
             descriptor="Ljava/io/PrintStream;",
         )
-        with pytest.raises(RuntimeError):
+        with _raises(RuntimeError):
             host.get_static(ref)
 
 
@@ -244,13 +247,13 @@ class TestInvokeVirtual:
             name="nonExistentMethod",
             descriptor="()V",
         )
-        with pytest.raises(RuntimeError, match="Unsupported virtual method reference"):
+        with _raises(RuntimeError, match="Unsupported virtual method reference"):
             host.invoke_virtual(ref, JVMPrintStream(), [])
 
     def test_non_reference_type_raises(self) -> None:
         """Anything that isn't a JVMMethodReference should also raise."""
         host = JVMStdlibHost()
-        with pytest.raises(RuntimeError):
+        with _raises(RuntimeError):
             host.invoke_virtual("not-a-ref", JVMPrintStream(), [])
 
 
@@ -320,12 +323,12 @@ class TestInvokeStatic:
             name="method",
             descriptor="()V",
         )
-        with pytest.raises(RuntimeError, match="Unsupported static method reference"):
+        with _raises(RuntimeError, match="Unsupported static method reference"):
             host.invoke_static(ref, {}, [])
 
     def test_non_reference_type_raises(self) -> None:
         host = JVMStdlibHost()
-        with pytest.raises(RuntimeError):
+        with _raises(RuntimeError):
             host.invoke_static("not-a-ref", {}, [])
 
 
@@ -340,7 +343,7 @@ class TestDisassembleMethod:
     def test_raises_when_method_not_found(self) -> None:
         runtime = JVMRuntime()
         cf = runtime.load_class(HELLO_WORLD_CLASS_BYTES)
-        with pytest.raises(RuntimeError, match="was not found"):
+        with _raises(RuntimeError, match="was not found"):
             runtime.disassemble_method(cf, method_name="noSuchMethod", descriptor="()V")
 
     def test_returns_body_for_existing_method(self) -> None:
@@ -478,10 +481,60 @@ class TestRunMethodWithSharedState:
         """_run_method_with_shared_state asserts that _class_file is loaded."""
         runtime = JVMRuntime()
         # _class_file is None by default
-        with pytest.raises(AssertionError):
+        with _raises(AssertionError):
             runtime._run_method_with_shared_state(
                 name="main",
                 descriptor="()V",
                 static_fields={},
                 args=[],
             )
+
+
+@contextmanager
+def _raises(
+    exc_type: type[BaseException] | tuple[type[BaseException], ...],
+    match: str | None = None,
+) -> Iterator[None]:
+    try:
+        yield
+    except exc_type as exc:
+        if match is not None and not re.search(match, str(exc)):
+            raise AssertionError(
+                f"Pattern {match!r} did not match {str(exc)!r}"
+            ) from exc
+        return
+    raise AssertionError(f"Expected {exc_type} to be raised")
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    """Adapt a plain assertion test function to a ``Suite`` callback."""
+
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def build_suite() -> Suite:
+    """Collect all JVM runtime tests into a deterministic Suite."""
+    suite = Suite()
+    for name, obj in list(globals().items()):
+        if name.startswith("Test") and isinstance(obj, type):
+            for mname, member in obj.__dict__.items():
+                if mname.startswith("test_") and callable(member):
+
+                    def _call(cls: type[Any] = obj, method_name: str = mname) -> None:
+                        getattr(cls(), method_name)()
+
+                    suite.add(f"{name}.{mname}", _wrap(_call))
+        elif name.startswith("test_") and callable(obj):
+            suite.add(name, _wrap(obj))
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))

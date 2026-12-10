@@ -20,8 +20,8 @@ error conditions and edge cases).
 from __future__ import annotations
 
 import copy
-import pytest
 
+from _harness import raises
 from lattice_ast_to_css.errors import (
     ExtendTargetNotFoundError,
     MaxIterationError,
@@ -101,7 +101,7 @@ class TestWhileLoop:
             block,
         ])
 
-        with pytest.raises(MaxIterationError) as exc_info:
+        with raises(MaxIterationError) as exc_info:
             transformer._expand_while(while_node, scope)
         assert "5" in str(exc_info.value)
 
@@ -244,7 +244,7 @@ class TestVarInSelectors:
             FakeToken("VARIABLE", "$undefined"),
         ])
 
-        with pytest.raises(UndefinedVariableError):
+        with raises(UndefinedVariableError):
             transformer._expand_selector_with_vars(node, scope)
 
     def test_class_selector_with_variable(self) -> None:
