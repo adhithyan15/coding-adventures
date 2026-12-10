@@ -12,7 +12,7 @@
       "mode": "repository_boundary",
       "language": "go",
       "package_root": "code/packages/go/arithmetic",
-      "boundary_sha256": "9f7463ed14768bc26577598c91c5836047871335aa4845d793a2cf2cfc2d85e6",
+      "boundary_sha256": "e00feba0d92f04595665579792f4afcab82d2cef711648e77e273825953171f2",
       "candidates": [
         {"path": "code/packages/starlark/library-rules/go_library.star", "kind": "file", "tracked": true, "content_hex": "736f757263650a"},
         {"path": "code/packages/starlark/library-rules/rust_library.star", "kind": "file", "tracked": true, "content_hex": "6f746865720a"}

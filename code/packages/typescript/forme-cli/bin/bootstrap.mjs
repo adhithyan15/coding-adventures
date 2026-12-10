@@ -49,6 +49,35 @@ export async function localInstallOrder(projectDirectory) {
   return ordered;
 }
 
+/**
+ * Does this package only work once it has been built?
+ *
+ * Most local packages export their TypeScript sources directly (`main:
+ * src/index.ts`), so a plain `npm install` is enough. Some export compiled
+ * output for plain `import`, for example
+ *
+ *     "exports": { ".": { "development": "./src/index.ts", "import": "./dist/index.js" } }
+ *
+ * Node resolves the `import` condition, so the `dist/` file has to exist
+ * before anything imports the package. The answer is yes when any export
+ * target points into `./dist/` and the package has a build script to make it.
+ *
+ *     exports target         build script   built here?
+ *     ./src/index.ts         any            no
+ *     ./dist/index.js        yes            yes
+ *     ./dist/index.js        no             no (nothing to run)
+ */
+export function exportsBuiltOutput(manifest) {
+  if (typeof manifest?.scripts?.build !== "string") return false;
+  const targets = [];
+  const collect = (value) => {
+    if (typeof value === "string") targets.push(value);
+    else if (value !== null && typeof value === "object") for (const inner of Object.values(value)) collect(inner);
+  };
+  collect(manifest.exports);
+  return targets.some((target) => target.startsWith("./dist/"));
+}
+
 export function runCommand(command, args, cwd) {
   return new Promise((resolve, reject) => {
     const child = spawn(command, args, { cwd, stdio: "inherit" });
@@ -103,7 +132,10 @@ export async function bootstrap(projectDirectory, options = {}) {
         : ["install", "--silent", "--package-lock=false", "--legacy-peer-deps"])],
       directory,
     );
-    if (frozen) {
+    // Frozen (lock-enforced) installs build every package. A development
+    // install builds only the packages that cannot be imported without
+    // their compiled output: see exportsBuiltOutput.
+    if (frozen || exportsBuiltOutput(manifest)) {
       await install(
         npm.command,
         [...npm.argsPrefix, "run", "build", "--if-present"],

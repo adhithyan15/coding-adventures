@@ -23,6 +23,18 @@ All notable changes to the products site are recorded here.
 - Declare the Forme delivery article as a cross-site products build input,
   preserving source-backed evidence links under incremental build selection.
 
+- Harden `refresh-diagrams.ts`: 30 s spawn timeout, `$MERMAID_TO_DIAGRAM_IR` must
+  be an absolute path to an existing file (no PATH lookup), 64 KiB fence cap, corrupt
+  cached envelopes reported as STALE instead of thrown, and cached and written
+  envelopes validated with the renderer's `readEnvelope`.
+
+- Draw Mermaid fences in docs pages as build-time SVG images (MD05): `diagrams.ts`
+  (committed envelope cache behind the injected `RepoIo`), `diagramFigure` in
+  `docs-markdown.ts` (img, caption, relationship text, source, scroll region for
+  wide drawings, visible-note fallback), `refresh-diagrams.ts`, diagram routes in
+  the route inventory and verifier, `.diagram*` CSS. Pilot: the command-tree diagram
+  in `cli-builder-spec.md` section 1.1.
+
 - Optional `screenshots` on a `.product` record (PF01 section 7): reproducible
   images with required `alt` and `caption`, intrinsic `width` and `height`, and
   the `commit` and `command` that regenerate them. `src` must be a PNG, SVG or
