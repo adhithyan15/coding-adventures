@@ -5,6 +5,15 @@ are recorded here.
 
 ## [Unreleased]
 
+### Changed
+
+- `products-quality-targets.ts`: the `factory-now-building` byte ceiling is 64 KiB
+  instead of 48 KiB. The page is generated from the last 14 days of main and
+  the live open-PR list, and its lists are capped by item count, not by bytes.
+  Ordinary activity took it from about 47 KB to 51 KB in one day, which failed
+  every products PR (#21106, #21088, #21014). The text and selector checks are
+  unchanged.
+
 ### Added
 
 - PF02a negative-control fixtures recreated and committed
