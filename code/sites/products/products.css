@@ -199,3 +199,28 @@ td.ok { color: var(--live); font-weight: 700; } td.no { color: var(--accent); fo
 .readme p, .readme li { overflow-wrap: anywhere; }
 section h4 { margin: 1rem 0 0.35rem; }
 abbr[title] { text-decoration: underline dotted; text-underline-offset: 0.2em; }
+
+/* MD05: Mermaid diagrams drawn at build time and shown with <img>.
+   The picture is opaque light artwork on a light panel in both colour schemes,
+   because an SVG loaded through <img> cannot see the page theme: connectors,
+   arrowheads and labels keep their contrast.  The intrinsic width/height
+   attributes reserve the aspect ratio (no layout shift); max-width scales the
+   image down; min-width: 0 stops a flex/grid parent being forced wider. */
+figure.diagram { margin: 1.25rem 0; min-width: 0; max-width: 100%; }
+.diagram-frame { background: #ffffff; border: 1px solid var(--line); border-radius: 6px; padding: 0.5rem; max-width: 100%; box-sizing: border-box; }
+.diagram-frame img { display: block; max-width: 100%; height: auto; margin: 0 auto; }
+/* Dense drawings (natural width > 640): shrink to fit the column but never below 640px,
+   so labels stay about 13px; a narrower frame scrolls sideways.  Very wide drawings
+   (> 960) are shown at natural size and scroll. */
+.diagram-scroll { overflow-x: auto; }
+.diagram-scroll img { width: auto; max-width: 100%; min-width: 640px; margin: 0; }
+.diagram-natural img { max-width: none; min-width: 0; }
+.diagram-scroll:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+.diagram-hint, figure.diagram figcaption { color: var(--muted); margin: 0.4rem 0; }
+.diagram-relations { margin: 0.5rem 0; }
+.diagram-relations li { overflow-wrap: anywhere; }
+.diagram-source { margin: 0.5rem 0; }
+.diagram-source summary, details.diagram-relations summary { cursor: pointer; }
+.diagram-source summary:focus-visible, details.diagram-relations summary:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+.diagram-note { border-left: 4px solid var(--accent); background: var(--card); padding: 0.6rem 1rem; border-radius: 0 6px 6px 0; margin: 0.5rem 0 1rem; }
+@media print { .diagram-scroll { overflow: visible; } .diagram-scroll img { max-width: 100%; } }
