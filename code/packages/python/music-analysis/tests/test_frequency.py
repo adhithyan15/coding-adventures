@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 
-import pytest
+from _harness import raises
 from note_frequency import note_to_frequency
 
 from music_analysis import frequency_to_note
@@ -79,15 +79,15 @@ def test_frequency_to_note_round_trip_with_note_frequency() -> None:
 
 
 def test_frequency_to_note_invalid_inputs() -> None:
-    with pytest.raises(InvalidInputError):
+    with raises(InvalidInputError):
         frequency_to_note(0.0)
-    with pytest.raises(InvalidInputError):
+    with raises(InvalidInputError):
         frequency_to_note(-440.0)
-    with pytest.raises(InvalidInputError):
+    with raises(InvalidInputError):
         frequency_to_note(float("nan"))
-    with pytest.raises(InvalidInputError):
+    with raises(InvalidInputError):
         frequency_to_note(float("inf"))
-    with pytest.raises(InvalidInputError):
+    with raises(InvalidInputError):
         frequency_to_note(440.0, a4_hz=0.0)
-    with pytest.raises(InvalidInputError):
+    with raises(InvalidInputError):
         frequency_to_note(440.0, a4_hz=-440.0)

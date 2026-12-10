@@ -15,12 +15,5 @@ dependencies = [
     "coding-adventures-neural-network",
 ]
 
-[project.optional-dependencies]
-dev = ["pytest>=8.0"]
-
 [tool.hatch.build.targets.wheel]
 packages = ["src/neural_graph_vm"]
-
-[tool.pytest.ini_options]
-testpaths = ["tests"]
-pythonpath = ["src", "../neural-network/src", "../multi-directed-graph/src"]
