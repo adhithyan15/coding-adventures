@@ -7746,6 +7746,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "hnl-flat"
+version = "0.2.0"
+dependencies = [
+ "coding_adventures_sha256",
+ "gate-netlist-format",
+ "hardware-vm",
+ "hnl-builder",
+]
+
+[[package]]
 name = "host-vm-lowering"
 version = "0.1.0"
 
