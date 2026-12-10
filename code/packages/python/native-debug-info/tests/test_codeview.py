@@ -2,7 +2,7 @@
 
 import struct
 
-import pytest
+from _harness import raises
 
 from debug_sidecar.reader import DebugSidecarReader
 from debug_sidecar.writer import DebugSidecarWriter
@@ -140,7 +140,7 @@ class TestBuild:
 class TestEmbedInPe:
     def test_invalid_magic_raises(self, fibonacci_reader):
         emitter = _make_emitter(fibonacci_reader)
-        with pytest.raises(ValueError, match="PE"):
+        with raises(ValueError, match="PE"):
             emitter.embed_in_pe(b"\x00" * 512)
 
     def test_pe32_raises(self, fibonacci_reader, minimal_pe32plus):
@@ -149,7 +149,7 @@ class TestEmbedInPe:
         bad = bytearray(minimal_pe32plus)
         opt_off = 64 + 4 + 20  # dos(64) + pe_sig(4) + coff(20)
         struct.pack_into("<H", bad, opt_off, 0x010B)
-        with pytest.raises(ValueError, match="PE32\\+"):
+        with raises(ValueError, match="PE32\\+"):
             emitter.embed_in_pe(bytes(bad))
 
     def test_result_is_bytes(self, fibonacci_reader, minimal_pe32plus):
@@ -191,7 +191,7 @@ class TestEmbedInPe:
         emitter = _make_emitter(fibonacci_reader)
         # Build a PE where SizeOfHeaders leaves no room for new section headers
         pe = bytearray(minimal_pe_no_space())
-        with pytest.raises(ValueError, match="insufficient"):
+        with raises(ValueError, match="insufficient"):
             emitter.embed_in_pe(bytes(pe))
 
 
