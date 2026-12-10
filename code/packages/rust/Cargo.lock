@@ -8598,6 +8598,18 @@ name = "indian-wind-bowed-reed"
 version = "0.1.0"
 
 [[package]]
+name = "ingot4-netlist"
+version = "0.1.0"
+dependencies = [
+ "gate-netlist-format",
+ "hardware-vm",
+ "hnl-builder",
+ "intel4004-gatelevel",
+ "intel4004-simulator",
+ "serde_json",
+]
+
+[[package]]
 name = "inout"
 version = "0.2.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
