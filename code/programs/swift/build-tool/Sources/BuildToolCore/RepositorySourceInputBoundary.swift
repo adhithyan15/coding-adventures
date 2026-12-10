@@ -866,6 +866,7 @@ enum RepositorySourceInputBoundaryProjection {
                   "code/packages/typescript/matrix-rust-napi",
                   "code/programs/java/conduit-hello",
                   "code/programs/mosaic/task-app/host/web",
+                  "code/programs/rust/ingot4-golden",
                   "code/programs/rust/ircd",
                   "code/programs/rust/vos-capacity-probe",
                   "code/programs/rust/vos-link",
