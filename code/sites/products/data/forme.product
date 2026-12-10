@@ -113,10 +113,7 @@
     "cli-builder"
   ],
   "usedBy": [],
-  "posts": [
-    "2026-12-07-zero-javascript-delivery",
-    "2026-05-15-hello-forme"
-  ],
+  "posts": ["2026-05-08-capability-typed-stages", "2026-05-12-why-forme", "2026-05-15-hello-forme", "2026-12-07-zero-javascript-delivery"],
   "docs": [
     {
       "slug": "what-forme-is",
