@@ -1348,6 +1348,7 @@ members = [
     "hdl-ir",
     "gate-netlist-format",
     "hnl-builder",
+    "hnl-flat",
     "synthesis",
     "tech-mapping",
     "sky130-pdk",
