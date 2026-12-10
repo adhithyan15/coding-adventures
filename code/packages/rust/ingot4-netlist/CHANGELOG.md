@@ -1,5 +1,73 @@
 # Changelog: `ingot4-netlist`
 
+## 0.2.0 (2026-12-08)
+
+The top level (issue #20797, PF-046d; spec PF46d).
+
+### Security review (before first push)
+
+- **MEDIUM fixed: `top()` panicked on a builder that failed part-way.**  It
+  checked the builder once, then sliced `cur` and `rom_data` by nibble
+  offsets; a failed builder hands back empty buses, so calling `top` twice,
+  declaring `clk`/`rst`/`rom_data`/`test` first, or a tight resource limit
+  panicked (`range end index 4 out of range`).  It now stops as soon as the
+  builder has failed, and `finish()` reports the sticky error.  New test
+  `hostile_top::a_builder_that_fails_part_way_through_top_reports_an_error_not_a_panic`
+  (failed on the old code) also sweeps 64 storage budgets below the need.
+- **LOW fixed: `TopCpu::new` trusted the `rom_addr` width.**  A crafted
+  70-bit port overflowed a shift in `state()`; a 20-bit one was silently
+  truncated into the `u16` PC.  New `TopError::BadWidth` for anything outside
+  `1..=MAX_PC_WIDTH`.
+- **LOW fixed: the HALTED freeze test drove only NOPs.**  It clocked a
+  one-byte ROM at PC 4, so the pins always read 0x00.  The byte is now
+  placed at the frozen PC (while halted the phase stays 0, so the
+  phase-1-only enables are covered by the gated `next_phase`).
+- `Cargo.toml` version raised to 0.2.0 to match this entry; one test renamed
+  to say what it checks (termination and invariants).
+- Not changed: a two-byte instruction at 0xFF at W=8 shows as a false
+  divergence in the test lock-step helper (it fails closed).
+
+### Added
+
+- `build_top(width)` (`src/top.rs`): the whole Ingot-4 CPU as an HNL netlist
+  `ingot4_top_w{W}` for `W = 1..=16` (8 = Tiny Tapeout, 12 = architectural).
+  The six blocks and `jcn_taken` are module instances; the top adds the fetch
+  phase flop, an 8-bit instruction register, HALTED, the operand / jump-target
+  / peek multiplexers and the `run = !HALTED` gating.  Ports: `clk`, `rst`,
+  `rom_data[8]`, `test` in; `rom_addr[W]`, `dbg[4]`, `cy`, `halted`, `phase`
+  out.  113 flops at W = 8 and 129 at W = 12 (PF46 section 5).
+- `top(&mut NetlistBuilder, W)` (the inline form), `block_counts(W)` (per block,
+  glue and total, flattened), `inst::*` instance names, `PROFILE_WIDTHS`.
+- `TopCpu` (`src/topsim.rs`): a ROM-fed harness on `hardware-vm::hnl`.
+  `clock`, `retire`, bounded `run`, `peek`, `reset`, `set_test`, and
+  `state() -> CpuState` (PC, ACC, carry, R0..R15, stack slots and pointer,
+  HALTED, phase, IR, read from the flops by name; a missing name is
+  `TopError::MissingState`).  Never panics; every loop is bounded.
+- `examples/top_counts.rs`: the README's count table.
+- Tests: `tests/test_top.rs` (G1-G7, G5e, U1 against `intel4004-simulator` at
+  every instruction boundary at both widths, 4-deep call wrap, hierarchical vs
+  flat, HALTED freeze, reset, peek, JCN page, TEST pin, counts, error paths),
+  `tests/hostile_top.rs` (hostile and seeded random ROMs), the lock-step
+  harness `tests/common/lockstep.rs`.
+- `code/specs/PF46d-ingot-4-top-level.md`: the top-level design (a new file;
+  PF46 is untouched) with nine recorded decisions (D1-D9).
+- `code/specs/data/ingot4/golden/`: byte-identical copy of the golden corpus
+  from `claude/ingot-cpu-lockstep` (same paths, so the branches merge cleanly).
+
+### Changed
+
+- `hardware-vm` and `gate-netlist-format` are now normal dependencies (the
+  harness is library code); `nib-compiler` is a dev-dependency (the test that
+  the committed images equal what the compiler emits).
+- `effect_certificate.json` re-emitted for the new sources.
+
+### Results
+
+- G1-G7, G5e, U1: no divergence from `intel4004-simulator` at any instruction
+  boundary, W = 8 and W = 12.
+- Cells / flops (flattened): W = 8: 803 / 113; W = 12: 867 / 129 (of which 58 /
+  66 `BUF` glue cells).
+
 ## 0.1.0 (2026-12-07)
 
 Initial release (issue #21019; epic #20816, PF46 section 10.2).
