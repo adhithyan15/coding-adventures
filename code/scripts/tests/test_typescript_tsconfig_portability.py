@@ -501,8 +501,11 @@ console.log(prose, nested);
         self.assertEqual(client_manifest["name"], "@coding-adventures/board-vm-client")
         self.assertIn("build", client_manifest["scripts"])
         self.assertTrue((client_manifest_path.parent / "tsconfig.json").is_file())
-        self.assertEqual(summary.total_projects, 544)
-        self.assertEqual(summary.shared_projects, 310)
+        # +1: mermaid-diagram-image is a compiled package extending the shared
+        # config (it sets its own rootDir/outDir, so the inherited counts hold).
+        # +1: forme-style-lattice (FM04 9.7) is another such package.
+        self.assertEqual(summary.total_projects, 545)
+        self.assertEqual(summary.shared_projects, 311)
         self.assertEqual(summary.inherited_root_dir, 139)
         self.assertEqual(summary.inherited_out_dir, 142)
         adapter_config_path = (
@@ -744,8 +747,9 @@ console.log(prose, nested);
         # +1: document-ast-sanitizer locks its shared compiler and test-bootstrap graph.
         # +1: scrypt locks its standalone compiler and test-bootstrap graph.
         # +1: board-vm-client locks its shared TypeScript compiler.
+        # +1: mermaid-diagram-image locks its own TypeScript compiler.
         # +1: forme-style-lattice (FM04 9.7) locks its compiler and test graph.
-        self.assertEqual(summary.locked_compilers, 556)
+        self.assertEqual(summary.locked_compilers, 557)
 
 
 if __name__ == "__main__":

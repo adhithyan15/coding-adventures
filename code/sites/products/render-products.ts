@@ -50,6 +50,7 @@ import { loadWordlist } from "./claims.ts";
 import { renderRecentActivity } from "./render-activity.ts";
 import { gitRepoIo } from "./docs-generators.ts";
 import { docsHref, docsInventory, docsRoutes, renderDocs } from "./render-docs.ts";
+import { createSiteDiagrams, diagramRoute } from "./diagrams.ts";
 import { DATA_ROOT, LINES, MEASURED_AT, lineId, parseProductModel, type ProductModel } from "./model.ts";
 import { indexPackages, loadPackages, parsePackages, slugsOfLine, type PackagesIndex } from "./packages-model.ts";
 import { createTranspilerLatticeCompiler } from "@coding-adventures/forme-style-lattice/src/transpiler.ts";
@@ -238,8 +239,10 @@ const renderProducts = defineStage({
     }
 
     // The documentation sites.
+    const repoIo = gitRepoIo(resolve(config.repoRoot));
+    const diagrams = createSiteDiagrams(repoIo);
     const docsPages = models.some(model => model.docs.length > 0)
-      ? renderDocs(models, gitRepoIo(resolve(config.repoRoot)), inventory, css)
+      ? renderDocs(models, repoIo, inventory, css, diagrams)
       : [];
     for (const docs of docsPages) {
       published.push(describeOutput(docs.route, docs.html));
@@ -250,6 +253,21 @@ const renderProducts = defineStage({
         usedIslands: [],
         usedAssets: [],
         meta: meta(docs.title, docs.description, docs.canonicalUrl),
+        provenance: createOutputProvenance(nodes),
+      } satisfies RenderedPage as never;
+    }
+
+    // The diagram images the docs pages reference (MD05): content-hash named SVG routes.
+    for (const asset of diagrams.assets()) {
+      const route = diagramRoute(asset.fileName);
+      published.push(describeOutput(route, asset.svg));
+      yield {
+        route,
+        html: asset.svg,
+        usedStyle: [],
+        usedIslands: [],
+        usedAssets: [],
+        meta: meta("Diagram", "A diagram drawn at build time from Mermaid source.", `${SITE_ORIGIN}${BASE}${route}`),
         provenance: createOutputProvenance(nodes),
       } satisfies RenderedPage as never;
     }

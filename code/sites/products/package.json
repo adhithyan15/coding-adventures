@@ -14,7 +14,7 @@
     "clean": "forme clean",
     "dev": "forme watch",
     "test:build": "node test-build-activity.mjs",
-    "test": "vitest run products.test.ts pages.test.ts wayback.test.ts activity.test.ts docs.test.ts docs-entries.test.ts link-check.test.ts packages.test.ts product-build.test.ts route-preservation.test.ts styles.test.ts",
+    "test": "vitest run diagrams.test.ts refresh-diagrams.test.ts products.test.ts pages.test.ts wayback.test.ts activity.test.ts docs.test.ts docs-entries.test.ts link-check.test.ts packages.test.ts product-build.test.ts route-preservation.test.ts styles.test.ts",
     "deploy:check-plan": "tsx route-preservation.ts dry-run"
   },
   "author": "Adhithya Rajasekaran",
@@ -35,7 +35,8 @@
     "@coding-adventures/forme-stage": "file:../../packages/typescript/forme-stage",
     "@coding-adventures/forme-style-lattice": "file:../../packages/typescript/forme-style-lattice",
     "@coding-adventures/forme-types": "file:../../packages/typescript/forme-types",
-    "@coding-adventures/gfm-parser": "file:../../packages/typescript/gfm-parser"
+    "@coding-adventures/gfm-parser": "file:../../packages/typescript/gfm-parser",
+    "@coding-adventures/mermaid-diagram-image": "file:../../packages/typescript/mermaid-diagram-image"
   },
   "devDependencies": {
     "@coding-adventures/forme-cli": "file:../../packages/typescript/forme-cli",

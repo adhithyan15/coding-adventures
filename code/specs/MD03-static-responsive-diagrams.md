@@ -129,6 +129,8 @@ accessibility, capability and mobile interaction gates above.
 
 ## Relationship to existing specifications
 
+- [MD05](MD05-mermaid-diagram-images.md) is the first implementation path (build-time
+  SVG images from our Mermaid engine) and the plan for a pure-TypeScript stack.
 - [MD01](MD01-gfm-mermaid-paint-pipeline.md) is an architecture audit at its stated
   historical commit. TE04 now supplies `FencedBlockNode`; current HTML rendering
   still needs the build-time provider rather than a new fence AST primitive.

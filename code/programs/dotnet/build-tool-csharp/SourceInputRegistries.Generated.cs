@@ -2295,6 +2295,7 @@ internal static class SourceInputRegistryProjection
           "code/packages/typescript/logic-gates",
           "code/packages/typescript/macsyma-runtime",
           "code/packages/typescript/markov-chain",
+          "code/packages/typescript/mermaid-diagram-image",
           "code/packages/typescript/mini-sqlite",
           "code/packages/typescript/mosaic-ir-to-layout",
           "code/packages/typescript/multi-directed-graph",
