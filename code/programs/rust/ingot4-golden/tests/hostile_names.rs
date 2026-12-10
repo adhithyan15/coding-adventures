@@ -448,6 +448,21 @@ fn a_read_under_a_directory_that_became_a_file_is_an_io_error() {
     std::fs::create_dir(&d.0).unwrap(); // let Scratch clean up
 }
 
+/// A data directory that vanished is an `Io` error, not "every fixture is
+/// absent".  This is the path Windows takes for the test above as well, because
+/// it reports a name under a regular file as "not found", not ENOTDIR.
+#[test]
+fn a_read_after_the_data_directory_vanished_is_an_io_error() {
+    let d = Scratch::new("vanished");
+    let s = DirStore::new(d.0.clone()).unwrap();
+    std::fs::remove_dir(&d.0).unwrap();
+    let r = s.read("G1.hex");
+    std::fs::create_dir(&d.0).unwrap(); // let Scratch clean up
+    assert!(matches!(r, Err(GoldenError::Io { .. })), "{r:?}");
+    // With the directory back, a missing fixture is plain absence again.
+    assert!(matches!(s.read("G1.hex"), Ok(None)));
+}
+
 /// Where the open flags are known (`O_NOFOLLOW`), the `open` itself refuses a
 /// symlink, with no help from the `symlink_metadata` pre-check: this is what closes
 /// the window between that check and the open.

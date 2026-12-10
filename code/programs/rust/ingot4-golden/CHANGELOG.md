@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Fixed (Windows CI, #21111)
+
+- `DirStore::read` returned `Ok(None)` ("fixture absent") on Windows when the data directory
+  had been replaced by a regular file. Windows reports a name under a file as
+  ERROR_PATH_NOT_FOUND, which Rust maps to `NotFound`; POSIX gives ENOTDIR. A `NotFound` now
+  means "absent" only while the store root is still a directory; otherwise it is an `Io`
+  error. A lost data directory can no longer read as "no fixtures" on any platform. New test
+  `a_read_after_the_data_directory_vanished_is_an_io_error` covers that path on every OS. It
+  fails without the fix.
+
 ### Fixed (round-2 security review, LOW only)
 
 - Compile and assembler messages echo hostile source; they now go through `printable`, a
