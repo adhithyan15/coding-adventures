@@ -10,7 +10,7 @@
   (the `"image"` field of each `expect.json`, which `ingot4-golden check` keeps
   equal to the `.hex` file) instead of compiling the `.nib` sources; every test
   keeps its assertion.  That the committed images are what the compiler emits
-  is checked in `nib-compiler/tests/ingot4_golden_images.rs`.
+  is checked in `nib-compiler/tests/ingot4_golden.rs`.
 
 ### Fixed (pre-push security review)
 

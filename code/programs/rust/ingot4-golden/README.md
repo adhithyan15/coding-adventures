@@ -14,8 +14,9 @@ code/specs/data/ingot4/golden/
 
 Since LANG106 this program does not depend on `nib-compiler` (a frozen Route-A package; the
 compiler-IR freeze gate forbids new dependents).  The fact "`nib-compiler` compiles each
-committed `G*.nib` to exactly the committed `G*.hex`" is verified by `nib-compiler`'s own test
-suite (`tests/ingot4_golden_images.rs`).  Here each Nib `<name>.hex` is a committed *input*:
+committed `G*.nib` to exactly the image recorded in `G*.expect.json`" is verified by
+`nib-compiler`'s own test suite (`tests/ingot4_golden.rs`); `check` keeps that image equal to
+`G*.hex`, and the PF46 section 10.3 test pins both.  Here each Nib `<name>.hex` is a committed *input*:
 it is decoded with `intel-4004-packager`, must start at origin 0, be non-empty, at most 4 KiB
 and in canonical form (re-encoding reproduces the file byte for byte, so gaps, lower case,
 CRLF and trailing junk are errors, never silently rewritten).

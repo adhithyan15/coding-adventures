@@ -16,8 +16,9 @@
   `printable`.
 - `gen` writes only `<name>.expect.json` for Nib entries (plus `U1.hex`, unchanged for the
   assembled entry): 10 files instead of 18.  `check` still fails on any drift in generated files.
-- `<name>.nib` is no longer read.  The equivalence "nib-compiler(`G*.nib`) == committed `G*.hex`"
-  now lives in `nib-compiler`'s own tests (`tests/ingot4_golden_images.rs`).
+- `<name>.nib` is no longer read.  The equivalence "nib-compiler(`G*.nib`) == the image in `G*.expect.json`"
+  now lives in `nib-compiler`'s own tests (`tests/ingot4_golden.rs`, #21116); `check`
+  keeps that image equal to `G*.hex`.
 - New error variant `GoldenError::BadHex`.  `Kind::extension` returns `hex` for `Kind::Nib`.
 - Tests: hostile-compile tests for Nib sources became hostile-`.hex` tests (bad checksum, non-hex,
   wrong origin, gap, empty, oversize, non-canonical, non-UTF-8, escaped echo); added tests that

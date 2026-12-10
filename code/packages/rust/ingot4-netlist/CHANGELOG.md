@@ -1,17 +1,18 @@
 # Changelog: `ingot4-netlist`
 
-## 0.2.1 (2026-12-10)
+## Unreleased
 
 ### Changed
 
-- **Off the frozen compiler-IR route (LANG106).**  `nib-compiler` is no longer
-  a dev-dependency.  The LANG106 freeze gate (#21104) forbids new dependents of
-  Route-A packages, and `nib-compiler` reaches `compiler-ir`; this crate landed
-  (#21113) one commit before the gate, so `main` failed "Repo-wide metadata
-  contracts".  The tests already run the committed `.hex` images (and check
-  each against its `expect.json`).  The one test that needed the compiler,
-  "the Nib sources compile to the committed images", moved to
-  `nib-compiler/tests/ingot4_golden_images.rs`; it was not dropped.
+- **Dropped the `nib-compiler` dev-dependency.**  `nib-compiler` lowers through
+  the Route-A `compiler-ir` pipeline that LANG106 freezes, and the freeze gate
+  (`code/scripts/compiler_ir_freeze.py`, landed in #21104 just after 0.2.0)
+  counts dev-dependencies, so this crate was a new Route-A dependent and failed
+  the gate on main.  The one test that needed it,
+  `the_nib_sources_compile_to_the_committed_images`, moved to
+  `nib-compiler/tests/ingot4_golden.rs` unchanged in substance: every golden
+  `Gn.nib` still compiles to the image in its `Gn.expect.json`.  This crate now
+  only reads the committed bytes; every other test is untouched.
 
 ## 0.2.0 (2026-12-08)
 

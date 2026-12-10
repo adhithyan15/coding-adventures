@@ -8598,7 +8598,7 @@ version = "0.1.0"
 
 [[package]]
 name = "ingot4-netlist"
-version = "0.2.1"
+version = "0.2.0"
 dependencies = [
  "gate-netlist-format",
  "hardware-vm",

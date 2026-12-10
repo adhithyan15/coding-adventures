@@ -140,9 +140,10 @@ fn the_top_level_json_round_trips_and_is_deterministic() {
 
 // ------------------------------------------------------------ golden corpus
 
-// "The Nib sources compile to the committed images" is checked in
-// `nib-compiler/tests/ingot4_golden_images.rs`: this crate loads the committed
-// images and does not depend on the frozen compiler-IR route (LANG106).
+// The check that each `Gn.nib` compiles to the committed image lives in
+// `nib-compiler/tests/ingot4_golden.rs`: `nib-compiler` is on the LANG106
+// frozen Route A, so this crate reads the committed bytes and leaves vouching
+// for them to the compiler (no Route-A dev-dependency here).
 
 #[test]
 fn g1_matches_the_oracle_at_every_instruction_boundary() {

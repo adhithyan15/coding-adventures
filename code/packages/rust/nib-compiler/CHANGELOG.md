@@ -2,7 +2,12 @@
 
 ## Unreleased
 
-- Added `tests/ingot4_golden_images.rs`: the Ingot-4 golden Nib programs (G1 to G7, G5e) compile to exactly the committed `code/specs/data/ingot4/golden/*.hex` images, read by a checksum-validating Intel HEX reader (with damaged-file tests).  Moved from `ingot4-netlist`, which no longer depends on this crate (LANG106 compiler-IR freeze).
+- Added `tests/ingot4_golden.rs`: each Ingot-4 golden program
+  (`code/specs/data/ingot4/golden/G1`-`G7`, `G5e`) compiles to the ROM image
+  committed in its `expect.json`.  Moved here from `ingot4-netlist`, which
+  dropped its dev-dependency on this crate so it is not a new dependent of the
+  LANG106-frozen Route A.  The `"image"` field is read with a small scan (no
+  new dependency on this frozen crate), with negative controls for the scan.
 
 - Added `tests/control_flow.rs` (`&` and `if`/else over all 256 u4 pairs per operator, `for` including empty/reversed ranges, nested loops, early return, JCN page-range error) and AND_IMM mask tests; `tests/failclosed.rs` now covers the still-unimplemented constructs.
 

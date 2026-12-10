@@ -2,9 +2,9 @@
 //! step through this harness -> the final state PF46 section 10.3 predicts.
 //!
 //! ```text
-//!   G1.nib --nib-compiler--> G1.hex / G1.expect.json "image" --> this test
-//!          (checked in nib-compiler's own                (both oracles,
-//!           tests/ingot4_golden_images.rs)                lock step)
+//!   G1.nib --nib-compiler--> G1.expect.json "image" == G1.hex --> this test
+//!          (checked in nib-compiler's own                    (both oracles,
+//!           tests/ingot4_golden.rs)                           lock step)
 //! ```
 //!
 //! The images are read from each program's committed `<name>.expect.json`
@@ -137,7 +137,7 @@ fn every_golden_image_runs_on_both_oracles_and_lands_on_the_predicted_state() {
 
 /// PF46 section 10.3 prints G1's image as a flat hex string; the committed corpus
 /// must still carry exactly that (the compiler emitting it is checked in
-/// `nib-compiler/tests/ingot4_golden_images.rs`).
+/// `nib-compiler/tests/ingot4_golden.rs`).
 #[test]
 fn g1_image_matches_the_hex_printed_in_pf46() {
     let flat: String = image(CASES[0].1)

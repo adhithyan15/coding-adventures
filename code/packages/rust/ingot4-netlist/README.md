@@ -173,9 +173,9 @@ after renumbering the kit's top-pointer to the oracle's next-write pointer
 | U1 | 15 | 15 | 0 | identical; CLC / TCC / CMC |
 
 **No program diverged.**  Final states also equal each program's committed
-`expect.json`, the Nib sources compile (with `nib-compiler`, checked in that
-crate's `tests/ingot4_golden_images.rs`) to the committed images, and the
-hierarchical and flattened netlists produce the same state
+`expect.json`, the Nib sources compile to the committed images (checked in
+`nib-compiler`'s own `tests/ingot4_golden.rs`; this crate does not depend on
+the LANG106-frozen compiler), and the hierarchical and flattened netlists produce the same state
 clock by clock on all nine programs.
 
 * **Call depth.**  A 3-deep chain returns cleanly and halts.  A 4-deep chain
