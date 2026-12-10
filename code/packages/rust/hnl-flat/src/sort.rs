@@ -87,6 +87,26 @@ where
     }
 }
 
+/// The permutation that sorts `n` items by `cmp`: `result[r]` is the index of
+/// the item with rank `r`. Stable (equal items keep index order), no
+/// recursion, `O(n log n)` comparisons, `O(n)` space. `n` must fit `u32`;
+/// callers bound it by a limit (see [`first_duplicate`]).
+///
+/// The `hnl` conversions use it to rank flops and cells by flattened
+/// instance name (spec 5.1 steps 4 and 5), so that those orders cost one
+/// `O(n log n)` sort and no recursion either.
+pub(crate) fn sorted_indices<F>(n: usize, mut cmp: F) -> Vec<u32>
+where
+    F: FnMut(u32, u32) -> Ordering,
+{
+    // Callers bound `n` by the limits (at most 5,242,880 symbols), far
+    // below `u32::MAX`; the saturating cast documents that it never wraps.
+    let n32 = u32::try_from(n).unwrap_or(u32::MAX);
+    let mut idx: Vec<u32> = (0..n32).collect();
+    merge_sort_indices(&mut idx, &mut cmp);
+    idx
+}
+
 /// Among `n` items whose order is given by `cmp`, find the "later
 /// occurrence with the smallest index" of any duplicated key: the smallest
 /// `b` such that some `a < b` has `cmp(a, b) == Equal`.
@@ -96,11 +116,7 @@ pub(crate) fn first_duplicate<F>(n: usize, mut cmp: F) -> Option<usize>
 where
     F: FnMut(u32, u32) -> Ordering,
 {
-    // Callers bound `n` by the limits (at most 5,242,880 symbols), far
-    // below `u32::MAX`; the saturating cast documents that it never wraps.
-    let n32 = u32::try_from(n).unwrap_or(u32::MAX);
-    let mut idx: Vec<u32> = (0..n32).collect();
-    merge_sort_indices(&mut idx, &mut cmp);
+    let idx = sorted_indices(n, &mut cmp);
     let mut best: Option<u32> = None;
     for w in idx.windows(2) {
         if cmp(w[0], w[1]) == Ordering::Equal {

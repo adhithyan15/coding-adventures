@@ -21,8 +21,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-import pytest
-
+from _harness import raises
 from lattice_ast_to_css.errors import TypeErrorInExpression
 from lattice_ast_to_css.evaluator import (
     ExpressionEvaluator,
@@ -335,14 +334,14 @@ class TestAddition:
         scope = ScopeChain()
         ev = ExpressionEvaluator(scope)
         node = _additive_node(_dimension_node("10px"), "+", _dimension_node("2em"))
-        with pytest.raises(TypeErrorInExpression):
+        with raises(TypeErrorInExpression):
             ev.evaluate(node)
 
     def test_incompatible_types_raises(self) -> None:
         scope = ScopeChain()
         ev = ExpressionEvaluator(scope)
         node = _additive_node(_number_node("10"), "+", _ident_node("red"))
-        with pytest.raises(TypeErrorInExpression):
+        with raises(TypeErrorInExpression):
             ev.evaluate(node)
 
 
@@ -371,7 +370,7 @@ class TestSubtraction:
         scope = ScopeChain()
         ev = ExpressionEvaluator(scope)
         node = _additive_node(_dimension_node("10px"), "-", _dimension_node("2em"))
-        with pytest.raises(TypeErrorInExpression):
+        with raises(TypeErrorInExpression):
             ev.evaluate(node)
 
 
@@ -406,7 +405,7 @@ class TestMultiplication:
         scope = ScopeChain()
         ev = ExpressionEvaluator(scope)
         node = _multiplicative_node(_dimension_node("10px"), _dimension_node("5px"))
-        with pytest.raises(TypeErrorInExpression):
+        with raises(TypeErrorInExpression):
             ev.evaluate(node)
 
 
@@ -435,7 +434,7 @@ class TestUnaryMinus:
         scope = ScopeChain()
         ev = ExpressionEvaluator(scope)
         node = _unary_minus_node(_ident_node("red"))
-        with pytest.raises(TypeErrorInExpression):
+        with raises(TypeErrorInExpression):
             ev.evaluate(node)
 
 
