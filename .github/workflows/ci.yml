@@ -1319,6 +1319,12 @@ jobs:
           # findings fail, stale entries fail, growth against the base ref fails.
           python3 code/scripts/silent_skip_policy.py check --base-ref origin/main
           python3 -m unittest discover -s code/scripts/tests -p 'test_silent_skip_policy.py'
+          # LANG106 phase 0: Route A (compiler-IR) is frozen. No package may
+          # gain a dependency on compiler-ir, ir-optimizer, ir-to-* or a
+          # Route-A *-ir-compiler; stale allowlist entries fail; and the
+          # allowlist may not grow relative to origin/main (fetch-depth 0 above).
+          python3 code/scripts/compiler_ir_freeze.py check --base-ref origin/main
+          python3 -m unittest discover -s code/scripts/tests -p 'test_compiler_ir_freeze.py'
           python3 -m unittest discover -s code/scripts/tests -p 'test_c_bounded_json_windows_ci.py'
           python3 -m unittest discover -s code/scripts/tests -p 'test_c_neural_framework_windows_ci.py'
             python3 -m unittest discover -s code/scripts/tests -p 'test_cpp_bounded_json_windows_ci.py'

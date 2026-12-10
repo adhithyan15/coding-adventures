@@ -1,0 +1,1176 @@
+{
+  "schema": 1,
+  "spec": "code/specs/LANG106-retire-compiler-ir-route.md",
+  "about": "Every package that depends on, or is itself, a Route-A (compiler-IR) package. A ratchet: it may only shrink. See the spec and code/scripts/compiler_ir_freeze.py.",
+  "packages": {
+    "code/packages/elixir/brainfuck_ir_compiler": {
+      "language": "elixir",
+      "route_a": true,
+      "depends_on": [
+        "compiler-ir"
+      ]
+    },
+    "code/packages/elixir/brainfuck_wasm_compiler": {
+      "language": "elixir",
+      "route_a": true,
+      "depends_on": [
+        "brainfuck-ir-compiler",
+        "ir-to-wasm-compiler",
+        "ir-to-wasm-validator"
+      ]
+    },
+    "code/packages/elixir/compiler_ir": {
+      "language": "elixir",
+      "route_a": true,
+      "depends_on": []
+    },
+    "code/packages/elixir/intel_4004_ir_validator": {
+      "language": "elixir",
+      "route_a": true,
+      "depends_on": [
+        "compiler-ir"
+      ]
+    },
+    "code/packages/elixir/ir_optimizer": {
+      "language": "elixir",
+      "route_a": true,
+      "depends_on": [
+        "compiler-ir"
+      ]
+    },
+    "code/packages/elixir/ir_to_wasm_compiler": {
+      "language": "elixir",
+      "route_a": true,
+      "depends_on": [
+        "brainfuck-ir-compiler",
+        "compiler-ir"
+      ]
+    },
+    "code/packages/elixir/ir_to_wasm_validator": {
+      "language": "elixir",
+      "route_a": true,
+      "depends_on": [
+        "brainfuck-ir-compiler",
+        "compiler-ir",
+        "ir-to-wasm-compiler"
+      ]
+    },
+    "code/packages/elixir/nib_ir_compiler": {
+      "language": "elixir",
+      "route_a": true,
+      "depends_on": [
+        "compiler-ir"
+      ]
+    },
+    "code/packages/elixir/nib_wasm_compiler": {
+      "language": "elixir",
+      "route_a": true,
+      "depends_on": [
+        "ir-to-wasm-compiler",
+        "ir-to-wasm-validator",
+        "nib-ir-compiler"
+      ]
+    },
+    "code/packages/go/brainfuck-ir-compiler": {
+      "language": "go",
+      "route_a": true,
+      "depends_on": [
+        "compiler-ir"
+      ]
+    },
+    "code/packages/go/brainfuck-jvm-compiler": {
+      "language": "go",
+      "route_a": true,
+      "depends_on": [
+        "brainfuck-ir-compiler",
+        "compiler-ir",
+        "ir-optimizer",
+        "ir-to-jvm-class-file"
+      ]
+    },
+    "code/packages/go/brainfuck-riscv-compiler": {
+      "language": "go",
+      "route_a": false,
+      "depends_on": [
+        "brainfuck-ir-compiler",
+        "compiler-ir",
+        "ir-optimizer",
+        "ir-to-riscv-compiler"
+      ]
+    },
+    "code/packages/go/brainfuck-wasm-compiler": {
+      "language": "go",
+      "route_a": true,
+      "depends_on": [
+        "brainfuck-ir-compiler",
+        "compiler-ir",
+        "ir-optimizer",
+        "ir-to-wasm-compiler",
+        "ir-to-wasm-validator"
+      ]
+    },
+    "code/packages/go/compiler-ir": {
+      "language": "go",
+      "route_a": true,
+      "depends_on": []
+    },
+    "code/packages/go/dartmouth-basic-ir-compiler": {
+      "language": "go",
+      "route_a": true,
+      "depends_on": [
+        "compiler-ir"
+      ]
+    },
+    "code/packages/go/dartmouth-basic-riscv-compiler": {
+      "language": "go",
+      "route_a": false,
+      "depends_on": [
+        "compiler-ir",
+        "dartmouth-basic-ir-compiler",
+        "ir-optimizer",
+        "ir-to-riscv-compiler"
+      ]
+    },
+    "code/packages/go/intel-4004-ir-validator": {
+      "language": "go",
+      "route_a": true,
+      "depends_on": [
+        "compiler-ir"
+      ]
+    },
+    "code/packages/go/ir-optimizer": {
+      "language": "go",
+      "route_a": true,
+      "depends_on": [
+        "compiler-ir"
+      ]
+    },
+    "code/packages/go/ir-to-intel-4004-compiler": {
+      "language": "go",
+      "route_a": true,
+      "depends_on": [
+        "compiler-ir",
+        "intel-4004-ir-validator"
+      ]
+    },
+    "code/packages/go/ir-to-jvm-class-file": {
+      "language": "go",
+      "route_a": true,
+      "depends_on": [
+        "compiler-ir"
+      ]
+    },
+    "code/packages/go/ir-to-riscv-compiler": {
+      "language": "go",
+      "route_a": true,
+      "depends_on": [
+        "compiler-ir"
+      ]
+    },
+    "code/packages/go/ir-to-wasm-compiler": {
+      "language": "go",
+      "route_a": true,
+      "depends_on": [
+        "brainfuck-ir-compiler",
+        "compiler-ir"
+      ]
+    },
+    "code/packages/go/ir-to-wasm-validator": {
+      "language": "go",
+      "route_a": true,
+      "depends_on": [
+        "brainfuck-ir-compiler",
+        "compiler-ir",
+        "ir-to-wasm-compiler"
+      ]
+    },
+    "code/packages/go/nib-compiler": {
+      "language": "go",
+      "route_a": true,
+      "depends_on": [
+        "compiler-ir",
+        "intel-4004-ir-validator",
+        "ir-optimizer",
+        "ir-to-intel-4004-compiler",
+        "nib-ir-compiler"
+      ]
+    },
+    "code/packages/go/nib-ir-compiler": {
+      "language": "go",
+      "route_a": true,
+      "depends_on": [
+        "compiler-ir"
+      ]
+    },
+    "code/packages/go/nib-jvm-compiler": {
+      "language": "go",
+      "route_a": true,
+      "depends_on": [
+        "compiler-ir",
+        "ir-optimizer",
+        "ir-to-jvm-class-file",
+        "nib-ir-compiler"
+      ]
+    },
+    "code/packages/go/nib-riscv-compiler": {
+      "language": "go",
+      "route_a": false,
+      "depends_on": [
+        "compiler-ir",
+        "ir-optimizer",
+        "ir-to-riscv-compiler",
+        "nib-ir-compiler"
+      ]
+    },
+    "code/packages/go/nib-wasm-compiler": {
+      "language": "go",
+      "route_a": true,
+      "depends_on": [
+        "brainfuck-ir-compiler",
+        "compiler-ir",
+        "ir-optimizer",
+        "ir-to-wasm-compiler",
+        "ir-to-wasm-validator",
+        "nib-ir-compiler"
+      ]
+    },
+    "code/packages/haskell/brainfuck-ir-compiler": {
+      "language": "haskell",
+      "route_a": true,
+      "depends_on": [
+        "compiler-ir"
+      ]
+    },
+    "code/packages/haskell/brainfuck-wasm-compiler": {
+      "language": "haskell",
+      "route_a": true,
+      "depends_on": [
+        "brainfuck-ir-compiler",
+        "compiler-ir",
+        "ir-optimizer",
+        "ir-to-wasm-compiler",
+        "ir-to-wasm-validator"
+      ]
+    },
+    "code/packages/haskell/compiler-ir": {
+      "language": "haskell",
+      "route_a": true,
+      "depends_on": []
+    },
+    "code/packages/haskell/ir-optimizer": {
+      "language": "haskell",
+      "route_a": true,
+      "depends_on": [
+        "compiler-ir"
+      ]
+    },
+    "code/packages/haskell/ir-to-wasm-compiler": {
+      "language": "haskell",
+      "route_a": true,
+      "depends_on": [
+        "compiler-ir"
+      ]
+    },
+    "code/packages/haskell/ir-to-wasm-validator": {
+      "language": "haskell",
+      "route_a": true,
+      "depends_on": [
+        "compiler-ir"
+      ]
+    },
+    "code/packages/haskell/nib-ir-compiler": {
+      "language": "haskell",
+      "route_a": true,
+      "depends_on": [
+        "compiler-ir"
+      ]
+    },
+    "code/packages/haskell/nib-wasm-compiler": {
+      "language": "haskell",
+      "route_a": true,
+      "depends_on": [
+        "compiler-ir",
+        "ir-optimizer",
+        "ir-to-wasm-compiler",
+        "ir-to-wasm-validator",
+        "nib-ir-compiler"
+      ]
+    },
+    "code/packages/lua/brainfuck_ir_compiler": {
+      "language": "lua",
+      "route_a": true,
+      "depends_on": [
+        "compiler-ir"
+      ]
+    },
+    "code/packages/lua/brainfuck_wasm_compiler": {
+      "language": "lua",
+      "route_a": true,
+      "depends_on": [
+        "brainfuck-ir-compiler",
+        "ir-to-wasm-compiler",
+        "ir-to-wasm-validator"
+      ]
+    },
+    "code/packages/lua/compiler_ir": {
+      "language": "lua",
+      "route_a": true,
+      "depends_on": []
+    },
+    "code/packages/lua/ir_to_wasm_compiler": {
+      "language": "lua",
+      "route_a": true,
+      "depends_on": [
+        "compiler-ir"
+      ]
+    },
+    "code/packages/lua/ir_to_wasm_validator": {
+      "language": "lua",
+      "route_a": true,
+      "depends_on": [
+        "ir-to-wasm-compiler"
+      ]
+    },
+    "code/packages/lua/nib_ir_compiler": {
+      "language": "lua",
+      "route_a": true,
+      "depends_on": [
+        "compiler-ir"
+      ]
+    },
+    "code/packages/lua/nib_wasm_compiler": {
+      "language": "lua",
+      "route_a": true,
+      "depends_on": [
+        "ir-to-wasm-compiler",
+        "ir-to-wasm-validator",
+        "nib-ir-compiler"
+      ]
+    },
+    "code/packages/perl/brainfuck-ir-compiler": {
+      "language": "perl",
+      "route_a": true,
+      "depends_on": [
+        "compiler-ir"
+      ]
+    },
+    "code/packages/perl/brainfuck-wasm-compiler": {
+      "language": "perl",
+      "route_a": true,
+      "depends_on": [
+        "brainfuck-ir-compiler",
+        "ir-to-wasm-compiler",
+        "ir-to-wasm-validator"
+      ]
+    },
+    "code/packages/perl/compiler-ir": {
+      "language": "perl",
+      "route_a": true,
+      "depends_on": []
+    },
+    "code/packages/perl/compiler-source-map": {
+      "language": "perl",
+      "route_a": false,
+      "depends_on": [
+        "compiler-ir"
+      ]
+    },
+    "code/packages/perl/ir-to-wasm-compiler": {
+      "language": "perl",
+      "route_a": true,
+      "depends_on": [
+        "brainfuck-ir-compiler",
+        "compiler-ir"
+      ]
+    },
+    "code/packages/perl/ir-to-wasm-validator": {
+      "language": "perl",
+      "route_a": true,
+      "depends_on": [
+        "compiler-ir",
+        "ir-to-wasm-compiler"
+      ]
+    },
+    "code/packages/perl/nib-ir-compiler": {
+      "language": "perl",
+      "route_a": true,
+      "depends_on": [
+        "compiler-ir"
+      ]
+    },
+    "code/packages/perl/nib-wasm-compiler": {
+      "language": "perl",
+      "route_a": true,
+      "depends_on": [
+        "ir-to-wasm-compiler",
+        "ir-to-wasm-validator",
+        "nib-ir-compiler"
+      ]
+    },
+    "code/packages/python/algol-ir-compiler": {
+      "language": "python",
+      "route_a": true,
+      "depends_on": [
+        "compiler-ir"
+      ]
+    },
+    "code/packages/python/algol-wasm-compiler": {
+      "language": "python",
+      "route_a": false,
+      "depends_on": [
+        "algol-ir-compiler",
+        "compiler-ir",
+        "ir-to-wasm-compiler",
+        "ir-to-wasm-validator"
+      ]
+    },
+    "code/packages/python/brainfuck-clr-compiler": {
+      "language": "python",
+      "route_a": true,
+      "depends_on": [
+        "brainfuck-ir-compiler",
+        "compiler-ir",
+        "ir-optimizer",
+        "ir-to-cil-bytecode"
+      ]
+    },
+    "code/packages/python/brainfuck-ir-compiler": {
+      "language": "python",
+      "route_a": true,
+      "depends_on": [
+        "compiler-ir"
+      ]
+    },
+    "code/packages/python/brainfuck-jvm-compiler": {
+      "language": "python",
+      "route_a": true,
+      "depends_on": [
+        "brainfuck-ir-compiler",
+        "compiler-ir",
+        "ir-optimizer",
+        "ir-to-jvm-class-file"
+      ]
+    },
+    "code/packages/python/brainfuck-wasm-compiler": {
+      "language": "python",
+      "route_a": true,
+      "depends_on": [
+        "brainfuck-ir-compiler",
+        "ir-optimizer",
+        "ir-to-wasm-assembly",
+        "ir-to-wasm-validator"
+      ]
+    },
+    "code/packages/python/cir-to-compiler-ir": {
+      "language": "python",
+      "route_a": true,
+      "depends_on": [
+        "compiler-ir",
+        "ir-optimizer",
+        "ir-to-jvm-class-file",
+        "ir-to-wasm-compiler"
+      ]
+    },
+    "code/packages/python/cli-assembly-writer": {
+      "language": "python",
+      "route_a": false,
+      "depends_on": [
+        "compiler-ir",
+        "ir-to-cil-bytecode"
+      ]
+    },
+    "code/packages/python/clr-vm-simulator": {
+      "language": "python",
+      "route_a": false,
+      "depends_on": [
+        "compiler-ir",
+        "dartmouth-basic-ir-compiler",
+        "ir-to-cil-bytecode"
+      ]
+    },
+    "code/packages/python/codegen-core": {
+      "language": "python",
+      "route_a": false,
+      "depends_on": [
+        "compiler-ir",
+        "ir-optimizer"
+      ]
+    },
+    "code/packages/python/compiler-ir": {
+      "language": "python",
+      "route_a": true,
+      "depends_on": []
+    },
+    "code/packages/python/compiler-source-map": {
+      "language": "python",
+      "route_a": false,
+      "depends_on": [
+        "compiler-ir"
+      ]
+    },
+    "code/packages/python/dartmouth-basic-ge225-compiler": {
+      "language": "python",
+      "route_a": true,
+      "depends_on": [
+        "dartmouth-basic-ir-compiler",
+        "ir-to-ge225-compiler"
+      ]
+    },
+    "code/packages/python/dartmouth-basic-ir-compiler": {
+      "language": "python",
+      "route_a": true,
+      "depends_on": [
+        "compiler-ir"
+      ]
+    },
+    "code/packages/python/dartmouth-basic-jvm-compiler": {
+      "language": "python",
+      "route_a": false,
+      "depends_on": [
+        "dartmouth-basic-ir-compiler",
+        "ir-to-jvm-class-file"
+      ]
+    },
+    "code/packages/python/dartmouth-basic-wasm-compiler": {
+      "language": "python",
+      "route_a": false,
+      "depends_on": [
+        "dartmouth-basic-ir-compiler",
+        "ir-to-wasm-compiler"
+      ]
+    },
+    "code/packages/python/intel-4004-ir-validator": {
+      "language": "python",
+      "route_a": true,
+      "depends_on": [
+        "compiler-ir"
+      ]
+    },
+    "code/packages/python/intel-8008-ir-validator": {
+      "language": "python",
+      "route_a": true,
+      "depends_on": [
+        "compiler-ir"
+      ]
+    },
+    "code/packages/python/ir-optimizer": {
+      "language": "python",
+      "route_a": true,
+      "depends_on": [
+        "compiler-ir"
+      ]
+    },
+    "code/packages/python/ir-to-beam": {
+      "language": "python",
+      "route_a": true,
+      "depends_on": [
+        "compiler-ir"
+      ]
+    },
+    "code/packages/python/ir-to-cil-bytecode": {
+      "language": "python",
+      "route_a": true,
+      "depends_on": [
+        "compiler-ir",
+        "ir-optimizer"
+      ]
+    },
+    "code/packages/python/ir-to-ge225-compiler": {
+      "language": "python",
+      "route_a": true,
+      "depends_on": [
+        "compiler-ir",
+        "ir-optimizer"
+      ]
+    },
+    "code/packages/python/ir-to-intel-4004-compiler": {
+      "language": "python",
+      "route_a": true,
+      "depends_on": [
+        "compiler-ir",
+        "intel-4004-ir-validator",
+        "ir-optimizer"
+      ]
+    },
+    "code/packages/python/ir-to-intel-8008-compiler": {
+      "language": "python",
+      "route_a": true,
+      "depends_on": [
+        "compiler-ir",
+        "intel-8008-ir-validator",
+        "ir-optimizer"
+      ]
+    },
+    "code/packages/python/ir-to-jvm-class-file": {
+      "language": "python",
+      "route_a": true,
+      "depends_on": [
+        "brainfuck-ir-compiler",
+        "compiler-ir",
+        "ir-optimizer",
+        "nib-ir-compiler"
+      ]
+    },
+    "code/packages/python/ir-to-wasm-assembly": {
+      "language": "python",
+      "route_a": true,
+      "depends_on": [
+        "ir-to-wasm-compiler",
+        "ir-to-wasm-validator"
+      ]
+    },
+    "code/packages/python/ir-to-wasm-compiler": {
+      "language": "python",
+      "route_a": true,
+      "depends_on": [
+        "compiler-ir",
+        "ir-optimizer"
+      ]
+    },
+    "code/packages/python/ir-to-wasm-validator": {
+      "language": "python",
+      "route_a": true,
+      "depends_on": [
+        "compiler-ir",
+        "ir-to-wasm-compiler"
+      ]
+    },
+    "code/packages/python/nib-clr-compiler": {
+      "language": "python",
+      "route_a": true,
+      "depends_on": [
+        "compiler-ir",
+        "ir-optimizer",
+        "ir-to-cil-bytecode",
+        "nib-ir-compiler"
+      ]
+    },
+    "code/packages/python/nib-compiler": {
+      "language": "python",
+      "route_a": true,
+      "depends_on": [
+        "compiler-ir",
+        "ir-optimizer",
+        "ir-to-intel-4004-compiler",
+        "nib-ir-compiler"
+      ]
+    },
+    "code/packages/python/nib-ir-compiler": {
+      "language": "python",
+      "route_a": true,
+      "depends_on": [
+        "compiler-ir"
+      ]
+    },
+    "code/packages/python/nib-jvm-compiler": {
+      "language": "python",
+      "route_a": true,
+      "depends_on": [
+        "compiler-ir",
+        "ir-optimizer",
+        "ir-to-jvm-class-file",
+        "nib-ir-compiler"
+      ]
+    },
+    "code/packages/python/nib-wasm-compiler": {
+      "language": "python",
+      "route_a": true,
+      "depends_on": [
+        "ir-optimizer",
+        "ir-to-wasm-assembly",
+        "ir-to-wasm-validator",
+        "nib-ir-compiler"
+      ]
+    },
+    "code/packages/python/oct-clr-compiler": {
+      "language": "python",
+      "route_a": false,
+      "depends_on": [
+        "compiler-ir",
+        "ir-to-cil-bytecode",
+        "oct-ir-compiler"
+      ]
+    },
+    "code/packages/python/oct-ir-compiler": {
+      "language": "python",
+      "route_a": true,
+      "depends_on": [
+        "compiler-ir"
+      ]
+    },
+    "code/packages/python/oct-jvm-compiler": {
+      "language": "python",
+      "route_a": false,
+      "depends_on": [
+        "compiler-ir",
+        "ir-to-jvm-class-file",
+        "oct-ir-compiler"
+      ]
+    },
+    "code/packages/python/oct-wasm-compiler": {
+      "language": "python",
+      "route_a": false,
+      "depends_on": [
+        "compiler-ir",
+        "ir-to-wasm-assembly",
+        "ir-to-wasm-compiler",
+        "ir-to-wasm-validator",
+        "oct-ir-compiler"
+      ]
+    },
+    "code/packages/python/twig-beam-compiler": {
+      "language": "python",
+      "route_a": false,
+      "depends_on": [
+        "compiler-ir",
+        "ir-optimizer",
+        "ir-to-beam"
+      ]
+    },
+    "code/packages/python/twig-clr-compiler": {
+      "language": "python",
+      "route_a": false,
+      "depends_on": [
+        "compiler-ir",
+        "ir-optimizer",
+        "ir-to-cil-bytecode"
+      ]
+    },
+    "code/packages/python/twig-jvm-compiler": {
+      "language": "python",
+      "route_a": false,
+      "depends_on": [
+        "compiler-ir",
+        "ir-optimizer",
+        "ir-to-jvm-class-file"
+      ]
+    },
+    "code/packages/python/wasm-backend": {
+      "language": "python",
+      "route_a": false,
+      "depends_on": [
+        "cir-to-compiler-ir",
+        "compiler-ir",
+        "ir-to-wasm-compiler"
+      ]
+    },
+    "code/packages/ruby/brainfuck-ir-compiler": {
+      "language": "ruby",
+      "route_a": true,
+      "depends_on": [
+        "compiler-ir"
+      ]
+    },
+    "code/packages/ruby/brainfuck_wasm_compiler": {
+      "language": "ruby",
+      "route_a": true,
+      "depends_on": [
+        "brainfuck-ir-compiler",
+        "compiler-ir",
+        "ir-to-wasm-compiler",
+        "ir-to-wasm-validator"
+      ]
+    },
+    "code/packages/ruby/compiler-ir": {
+      "language": "ruby",
+      "route_a": true,
+      "depends_on": []
+    },
+    "code/packages/ruby/ir_to_wasm_compiler": {
+      "language": "ruby",
+      "route_a": true,
+      "depends_on": [
+        "compiler-ir"
+      ]
+    },
+    "code/packages/ruby/ir_to_wasm_validator": {
+      "language": "ruby",
+      "route_a": true,
+      "depends_on": [
+        "compiler-ir",
+        "ir-to-wasm-compiler"
+      ]
+    },
+    "code/packages/ruby/nib_ir_compiler": {
+      "language": "ruby",
+      "route_a": true,
+      "depends_on": [
+        "compiler-ir"
+      ]
+    },
+    "code/packages/ruby/nib_wasm_compiler": {
+      "language": "ruby",
+      "route_a": true,
+      "depends_on": [
+        "compiler-ir",
+        "ir-to-wasm-compiler",
+        "ir-to-wasm-validator",
+        "nib-ir-compiler"
+      ]
+    },
+    "code/packages/rust/brainfuck-clr-compiler": {
+      "language": "rust",
+      "route_a": true,
+      "depends_on": [
+        "brainfuck-ir-compiler",
+        "compiler-ir",
+        "ir-optimizer",
+        "ir-to-cil-bytecode"
+      ]
+    },
+    "code/packages/rust/brainfuck-ir-compiler": {
+      "language": "rust",
+      "route_a": true,
+      "depends_on": [
+        "compiler-ir"
+      ]
+    },
+    "code/packages/rust/brainfuck-jvm-compiler": {
+      "language": "rust",
+      "route_a": true,
+      "depends_on": [
+        "brainfuck-ir-compiler",
+        "compiler-ir",
+        "ir-optimizer",
+        "ir-to-jvm-class-file"
+      ]
+    },
+    "code/packages/rust/brainfuck-wasm-compiler": {
+      "language": "rust",
+      "route_a": true,
+      "depends_on": [
+        "brainfuck-ir-compiler",
+        "compiler-ir",
+        "ir-optimizer",
+        "ir-to-wasm-compiler",
+        "ir-to-wasm-validator"
+      ]
+    },
+    "code/packages/rust/cir-to-compiler-ir": {
+      "language": "rust",
+      "route_a": true,
+      "depends_on": [
+        "compiler-ir"
+      ]
+    },
+    "code/packages/rust/compiler-ir": {
+      "language": "rust",
+      "route_a": true,
+      "depends_on": []
+    },
+    "code/packages/rust/dartmouth-basic-ge225-compiler": {
+      "language": "rust",
+      "route_a": true,
+      "depends_on": [
+        "dartmouth-basic-ir-compiler",
+        "ir-to-ge225-compiler"
+      ]
+    },
+    "code/packages/rust/dartmouth-basic-ir-compiler": {
+      "language": "rust",
+      "route_a": true,
+      "depends_on": [
+        "compiler-ir"
+      ]
+    },
+    "code/packages/rust/iir-to-beam": {
+      "language": "rust",
+      "route_a": false,
+      "depends_on": [
+        "ir-to-beam"
+      ]
+    },
+    "code/packages/rust/iir-to-cil-bytecode": {
+      "language": "rust",
+      "route_a": false,
+      "depends_on": [
+        "ir-to-cil-bytecode"
+      ]
+    },
+    "code/packages/rust/intel-4004-ir-validator": {
+      "language": "rust",
+      "route_a": true,
+      "depends_on": [
+        "compiler-ir"
+      ]
+    },
+    "code/packages/rust/intel-8008-ir-validator": {
+      "language": "rust",
+      "route_a": true,
+      "depends_on": [
+        "compiler-ir"
+      ]
+    },
+    "code/packages/rust/ir-optimizer": {
+      "language": "rust",
+      "route_a": true,
+      "depends_on": [
+        "compiler-ir"
+      ]
+    },
+    "code/packages/rust/ir-to-beam": {
+      "language": "rust",
+      "route_a": true,
+      "depends_on": [
+        "compiler-ir"
+      ]
+    },
+    "code/packages/rust/ir-to-cil-bytecode": {
+      "language": "rust",
+      "route_a": true,
+      "depends_on": [
+        "compiler-ir"
+      ]
+    },
+    "code/packages/rust/ir-to-ge225-compiler": {
+      "language": "rust",
+      "route_a": true,
+      "depends_on": [
+        "compiler-ir"
+      ]
+    },
+    "code/packages/rust/ir-to-intel-4004-compiler": {
+      "language": "rust",
+      "route_a": true,
+      "depends_on": [
+        "compiler-ir",
+        "intel-4004-ir-validator"
+      ]
+    },
+    "code/packages/rust/ir-to-intel-8008-compiler": {
+      "language": "rust",
+      "route_a": true,
+      "depends_on": [
+        "compiler-ir"
+      ]
+    },
+    "code/packages/rust/ir-to-jvm-class-file": {
+      "language": "rust",
+      "route_a": true,
+      "depends_on": [
+        "brainfuck-ir-compiler",
+        "compiler-ir",
+        "nib-ir-compiler"
+      ]
+    },
+    "code/packages/rust/ir-to-wasm-compiler": {
+      "language": "rust",
+      "route_a": true,
+      "depends_on": [
+        "brainfuck-ir-compiler",
+        "compiler-ir"
+      ]
+    },
+    "code/packages/rust/ir-to-wasm-validator": {
+      "language": "rust",
+      "route_a": true,
+      "depends_on": [
+        "compiler-ir",
+        "ir-to-wasm-compiler"
+      ]
+    },
+    "code/packages/rust/lang-aot": {
+      "language": "rust",
+      "route_a": false,
+      "depends_on": [
+        "ir-to-cil-bytecode"
+      ]
+    },
+    "code/packages/rust/nib-clr-compiler": {
+      "language": "rust",
+      "route_a": true,
+      "depends_on": [
+        "compiler-ir",
+        "ir-optimizer",
+        "ir-to-cil-bytecode",
+        "nib-ir-compiler"
+      ]
+    },
+    "code/packages/rust/nib-compiler": {
+      "language": "rust",
+      "route_a": true,
+      "depends_on": [
+        "compiler-ir",
+        "ir-optimizer",
+        "ir-to-intel-4004-compiler",
+        "nib-ir-compiler"
+      ]
+    },
+    "code/packages/rust/nib-ir-compiler": {
+      "language": "rust",
+      "route_a": true,
+      "depends_on": [
+        "compiler-ir"
+      ]
+    },
+    "code/packages/rust/nib-jvm-compiler": {
+      "language": "rust",
+      "route_a": true,
+      "depends_on": [
+        "compiler-ir",
+        "ir-optimizer",
+        "ir-to-jvm-class-file",
+        "nib-ir-compiler"
+      ]
+    },
+    "code/packages/rust/nib-wasm-compiler": {
+      "language": "rust",
+      "route_a": true,
+      "depends_on": [
+        "compiler-ir",
+        "ir-optimizer",
+        "ir-to-wasm-compiler",
+        "ir-to-wasm-validator",
+        "nib-ir-compiler"
+      ]
+    },
+    "code/packages/rust/twig-demo": {
+      "language": "rust",
+      "route_a": false,
+      "depends_on": [
+        "ir-to-cil-bytecode"
+      ]
+    },
+    "code/packages/rust/twig-to-beam": {
+      "language": "rust",
+      "route_a": false,
+      "depends_on": [
+        "ir-to-beam"
+      ]
+    },
+    "code/packages/rust/twig-to-cil": {
+      "language": "rust",
+      "route_a": false,
+      "depends_on": [
+        "ir-to-cil-bytecode"
+      ]
+    },
+    "code/packages/typescript/brainfuck-ir-compiler": {
+      "language": "typescript",
+      "route_a": true,
+      "depends_on": [
+        "compiler-ir"
+      ]
+    },
+    "code/packages/typescript/brainfuck-jvm-compiler": {
+      "language": "typescript",
+      "route_a": true,
+      "depends_on": [
+        "brainfuck-ir-compiler",
+        "compiler-ir",
+        "ir-optimizer",
+        "ir-to-jvm-class-file"
+      ]
+    },
+    "code/packages/typescript/brainfuck-wasm-compiler": {
+      "language": "typescript",
+      "route_a": true,
+      "depends_on": [
+        "brainfuck-ir-compiler",
+        "compiler-ir",
+        "ir-optimizer",
+        "ir-to-wasm-compiler",
+        "ir-to-wasm-validator"
+      ]
+    },
+    "code/packages/typescript/compiler-ir": {
+      "language": "typescript",
+      "route_a": true,
+      "depends_on": []
+    },
+    "code/packages/typescript/intel-4004-ir-validator": {
+      "language": "typescript",
+      "route_a": true,
+      "depends_on": [
+        "compiler-ir"
+      ]
+    },
+    "code/packages/typescript/ir-optimizer": {
+      "language": "typescript",
+      "route_a": true,
+      "depends_on": [
+        "compiler-ir"
+      ]
+    },
+    "code/packages/typescript/ir-to-intel-4004-compiler": {
+      "language": "typescript",
+      "route_a": true,
+      "depends_on": [
+        "compiler-ir",
+        "intel-4004-ir-validator"
+      ]
+    },
+    "code/packages/typescript/ir-to-jvm-class-file": {
+      "language": "typescript",
+      "route_a": true,
+      "depends_on": [
+        "compiler-ir"
+      ]
+    },
+    "code/packages/typescript/ir-to-wasm-compiler": {
+      "language": "typescript",
+      "route_a": true,
+      "depends_on": [
+        "brainfuck-ir-compiler",
+        "compiler-ir"
+      ]
+    },
+    "code/packages/typescript/ir-to-wasm-validator": {
+      "language": "typescript",
+      "route_a": true,
+      "depends_on": [
+        "compiler-ir",
+        "ir-to-wasm-compiler"
+      ]
+    },
+    "code/packages/typescript/nib-compiler": {
+      "language": "typescript",
+      "route_a": true,
+      "depends_on": [
+        "compiler-ir",
+        "ir-optimizer",
+        "ir-to-intel-4004-compiler",
+        "nib-ir-compiler"
+      ]
+    },
+    "code/packages/typescript/nib-ir-compiler": {
+      "language": "typescript",
+      "route_a": true,
+      "depends_on": [
+        "compiler-ir"
+      ]
+    },
+    "code/packages/typescript/nib-jvm-compiler": {
+      "language": "typescript",
+      "route_a": true,
+      "depends_on": [
+        "compiler-ir",
+        "ir-optimizer",
+        "ir-to-jvm-class-file",
+        "nib-ir-compiler"
+      ]
+    },
+    "code/packages/typescript/nib-wasm-compiler": {
+      "language": "typescript",
+      "route_a": true,
+      "depends_on": [
+        "brainfuck-ir-compiler",
+        "compiler-ir",
+        "ir-optimizer",
+        "ir-to-wasm-compiler",
+        "ir-to-wasm-validator",
+        "nib-ir-compiler"
+      ]
+    },
+    "code/programs/typescript/nib-web": {
+      "language": "typescript",
+      "route_a": false,
+      "depends_on": [
+        "compiler-ir",
+        "ir-optimizer",
+        "ir-to-intel-4004-compiler",
+        "nib-ir-compiler"
+      ]
+    }
+  }
+}
