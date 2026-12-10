@@ -82,8 +82,8 @@
     },
     {
       "pr": 21025,
-      "date": "2026-12-07",
-      "note": "Open: ING00 Ingot family spec, rename to Ingot-4, 21-opcode version 1 and quality gates."
+      "date": "2026-12-08",
+      "note": "Merged: ING00 Ingot family spec, rename to Ingot-4, 21-opcode version 1 and quality gates."
     }
   ],
   "paths": [

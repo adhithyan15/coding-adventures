@@ -16,7 +16,7 @@
     "A component is three small files: an interface (.mil), a layout (.mll) and a style (.msl). mosaic-compile runs lexer, parser, analyzer and a VM, then one emitter per backend.",
     "Backends do not pretend to be equal. Each one reports what it cannot express in mosaic-degradations.json, so a gap is visible rather than silently lossy, and the UI33-S2 review (#4666) chose native UI per platform over pixel-identical output.",
     "Apps pair a pure Rust core with a thin adapter, exposed through a C ABI for native hosts and WASM for the web. The shipped apps Trestle and Engram, and the Venture browser's chrome, are all written this way.",
-    "A component catalog with a live HTML preview and a coverage page per backend is deployed. After #20592 deploys, the catalog also gains a nine-host gallery (gallery.html) showing one component's source in every backend."
+    "A component catalog with a live HTML preview and a coverage page per backend is deployed. The catalog also has a nine-host gallery (gallery.html, from #20592) showing one component's source in every backend."
   ],
   "demo": {
     "kind": "app",
@@ -37,7 +37,7 @@
     "Pre-1.0. The compiler is Ready; only the HTML-family backends render in a hosted preview, so SwiftUI, Qt, Compose, XAML and Flutter output is checked by CI builds and goldens, not shown live.",
     "Degradations are documented, not zero: some backends cannot lower every construct, and the per-backend list says which.",
     "Startup-failure recovery is still in progress on Compose, Qt, WinUI and Flutter.",
-    "The nine-host source gallery in PR #20592 is not deployed yet. Windows has no Win32 emitter: XAML is the Windows backend."
+    "Windows has no Win32 emitter: XAML is the Windows backend."
   ],
   "timeline": [
     {
@@ -98,5 +98,5 @@
     "engram",
     "venture"
   ],
-  "posts": []
+  "posts": ["2026-12-09-why-were-replacing-electron"]
 }
