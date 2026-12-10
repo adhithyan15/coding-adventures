@@ -2,11 +2,12 @@
 //!
 //! Ingot-4 is our own 4-bit CPU (spec PF46): the 21-opcode subset of the
 //! Intel 4004 that the Nib compiler emits, executed one byte per clock.  This
-//! crate is the first half of "the CPU as a netlist": **six block generators**
-//! written on the chip-generic [`hnl_builder`] kit.  Wiring them into the whole
-//! CPU (fetch phase, instruction register, `HALTED`, pins) is a separate work
-//! item; here every block is built and verified *on its own* against the
-//! `intel4004-gatelevel` oracle, and one test wires all six into a mini-core.
+//! crate holds **six block generators** written on the chip-generic
+//! [`hnl_builder`] kit, each verified *on its own* against the
+//! `intel4004-gatelevel` oracle, and the **top level** ([`build_top`], spec
+//! PF46d) that wires them into the whole CPU (fetch phase, instruction register,
+//! `HALTED`, pins).  [`TopCpu`] runs that CPU on the HNL simulator, feeding it
+//! bytes from a ROM slice.
 //!
 //! ```text
 //!                 phase, opcode byte
@@ -69,6 +70,8 @@ mod decoder;
 mod pc;
 mod regs;
 mod stack;
+mod top;
+mod topsim;
 
 pub use acc::{acc_cy, acc_cy_inst, acc_cy_module};
 pub use alu::{alu, alu_inst, alu_module, alu_op, AluOut};
@@ -79,6 +82,9 @@ pub use stack::{
     return_stack, return_stack_inst, return_stack_module, return_stack_n, MAX_STACK_DEPTH,
     STACK_DEPTH,
 };
+
+pub use top::{block_counts, build_top, inst, top, Count, TopCounts, PROFILE_WIDTHS};
+pub use topsim::{CpuState, Retired, RunEnd, RunSummary, TopCpu, TopError};
 
 use hnl_builder::{Bus, Sig};
 

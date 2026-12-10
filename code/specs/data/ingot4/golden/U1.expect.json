@@ -1,0 +1,11 @@
+{
+  "name": "U1",
+  "bytes": 15,
+  "steps": 15,
+  "halted": true,
+  "acc": 0,
+  "carry": 0,
+  "pc": 15,
+  "registers": [0, 0, 9, 2, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+  "image": "f1d9b2d982b3f7b4f3f7b5f1f3f101"
+}
