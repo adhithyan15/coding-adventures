@@ -300,7 +300,20 @@ impl Store for DirStore {
         // Pre-check: the only guard where `OPEN_FLAGS` is `None`, and it gives
         // clearer errors everywhere.
         match std::fs::symlink_metadata(&path) {
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            // "Not found" means "this fixture is absent" only while the store's
+            // root is still a directory.  If the root vanished, or was replaced
+            // by a regular file, the read is an I/O error: otherwise a lost data
+            // directory would read as "no fixtures".  This also evens out the
+            // platforms: POSIX reports a name under a regular file as ENOTDIR (the
+            // arm below), but Windows reports it as ERROR_PATH_NOT_FOUND, which
+            // Rust maps to `NotFound`.
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                return if self.root.is_dir() {
+                    Ok(None)
+                } else {
+                    Err(io_error(name, e))
+                };
+            }
             Err(e) => return Err(io_error(name, e)),
             Ok(m) => require_regular(name, &m)?,
         }

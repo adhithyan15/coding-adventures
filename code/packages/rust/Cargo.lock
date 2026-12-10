@@ -2819,10 +2819,8 @@ dependencies = [
 
 [[package]]
 name = "codegen-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
- "compiler-ir",
- "ir-optimizer",
  "jit-core",
 ]
 
@@ -7748,6 +7746,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "hnl-flat"
+version = "0.2.0"
+dependencies = [
+ "coding_adventures_sha256",
+ "gate-netlist-format",
+ "hardware-vm",
+ "hnl-builder",
+]
+
+[[package]]
 name = "host-vm-lowering"
 version = "0.1.0"
 
@@ -10119,6 +10127,16 @@ dependencies = [
  "coding-adventures-json-serializer",
  "coding-adventures-json-value",
  "storage-core",
+]
+
+[[package]]
+name = "mermaid-diagram-ir-json"
+version = "0.1.0"
+dependencies = [
+ "coding_adventures_sha256",
+ "diagram-ir",
+ "mermaid-parser",
+ "serde_json",
 ]
 
 [[package]]

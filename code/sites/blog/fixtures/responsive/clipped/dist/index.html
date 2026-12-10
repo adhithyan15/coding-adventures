@@ -1,0 +1,18 @@
+<!doctype html>
+<!-- PF02a negative-control fixture "clipped".
+Text that sticks out of a div.frame with overflow:hidden. The frame is 200px
+wide (inside every viewport) and its child 400px wide, so the excess is
+unreachable: triggers clipped at 320 and 1280, and no page overflow.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>body{margin:0;font:16px/1.5 sans-serif}.frame{width:200px;overflow:hidden}.frame p{width:400px;margin:0}</style>
+<title>fixture: clipped</title>
+</head>
+<body>
+<h1>Clipped</h1>
+<div class="frame"><p>This text lives in a paragraph twice as wide as its clipping frame.</p></div>
+</body>
+</html>

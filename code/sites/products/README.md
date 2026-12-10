@@ -12,6 +12,13 @@ but is multi-route.
 | `/coding-adventures/products/<slug>/docs/` | Docs index for a product with a `docs` list (PF-021) |
 | `/coding-adventures/products/<slug>/docs/<page>/` | One docs page per `docs` entry |
 
+Language Platform's `compiler-paths` docs page maps the implemented Twig,
+Dartmouth BASIC and Brainfuck IIR routes alongside Semantic IR translation.
+Its source is `docs/compiler-paths.md`; the documentation contract is
+[`LANG105`](../../specs/LANG105-language-pipeline-documentation.md). The page
+labels its source snapshot and distinguishes source inspection from runtime
+evidence. Detailed executable walkthroughs are separate incremental deliveries.
+
 Seed pages: `build-tool`, `kiln`, `lattice`.
 
 ## Pipeline
@@ -47,6 +54,22 @@ example.
 Facts must come from the PF00 specification or the repository. Leave out
 anything you cannot verify.
 
+## Diagrams (MD05)
+
+A ```` ```mermaid ```` fence in a Markdown file that a docs page renders is drawn
+at build time into an SVG route (`/products/diagrams/<hash16>.svg`) and shown
+with `<img>`, a caption, the relationships as ordinary text and the source in a
+`<details>` ([MD05](../../specs/MD05-mermaid-diagram-images.md)). The envelope
+the Rust bridge produced for each fence is committed in `data/diagrams/<sha256
+of the fence text>.envelope.json`, so the site build needs no Rust toolchain.
+The build **fails** if a fence has no usable envelope (this site requires
+diagrams); a fence in the docs source that the bridge cannot draw is caught by
+
+```bash
+npx tsx refresh-diagrams.ts --check   # no process spawned
+MERMAID_TO_DIAGRAM_IR=/abs/path/to/mermaid-to-diagram-ir npx tsx refresh-diagrams.ts   # (re)build missing envelopes
+```
+
 ## Commands
 
 ```bash
@@ -69,6 +92,15 @@ Catalog status/evidence filters, the generated stats strip and the post-deploy
 route check (PF-011). Lighthouse gating is done: `npm run quality:products` in
 `code/sites/blog` audits the catalog, a product page, the wayback pages, the
 prose pages and two docs pages (`products-quality-targets.ts`).
+
+## Screenshots: `screenshots` in a product record (PF01 section 7)
+
+An optional list of `{src, alt, caption, width, height, commit, command}`. `src` is
+a PNG, SVG or JPEG directly under `data/screenshots/<slug>/`; `commit` and
+`command` regenerate it (see `data/screenshots/venture/README.md`). `parse-product.ts`
+turns each into an Image node so Forme's asset stages copy it under a content hash
+to `products/assets/`, and the page renders a lazy `<figure>`. `verify.ts` fails the
+build if a shipped asset is undeclared or unhashed.
 
 ## Documentation sites: `docs` in a product record (PF-021)
 

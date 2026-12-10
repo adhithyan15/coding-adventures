@@ -2,6 +2,29 @@
 
 ## Unreleased
 
+### Fixed (pre-push security review)
+
+- `mutation_sweep` bounds its total work. `MAX_MUTANTS` and `MAX_STEP_BOUND` each
+  limited one factor, but their product allowed 10^11 steps. The new `MAX_SWEEP_STEPS`
+  (10^8, about three times a full Ingot-4 sweep) caps `(mutants + 1) * max_steps`,
+  baseline included, checked with `checked_mul`. Anything larger is refused before any
+  oracle runs, with `LockstepError::SweepTooLarge`.
+  Tests: `the_total_work_bound_is_exact` and
+  `hostile_the_largest_mutant_count_at_the_largest_step_bound_is_refused`.
+- Oracle error text in reports is now cleaned with a printable-ASCII whitelist
+  (`' '..='~'`). Before, only control characters were removed, so U+202E (right-to-left
+  override), U+2028/U+2029 (line and paragraph separators), U+200B, U+2060 and U+FEFF
+  passed through.
+  Test: `hostile_unicode_format_characters_never_reach_a_report`.
+- The second review found two more paths: oracle names and mutation labels also come from
+  the adapter and went into reports unchanged. Every name and label is now cleaned once on
+  entry (`run_lockstep`'s name list, the sweep's `State` errors, `MutationOutcome.label`).
+  This replaces the OBSERVED test that recorded names being carried verbatim.
+  Tests: `hostile_oracle_names_are_sanitised_and_the_diff_is_still_produced`,
+  `hostile_mutation_labels_are_sanitised_and_capped`, `hostile_mutant_names_in_errors_are_sanitised`,
+  `hostile_mutant_name_in_a_failed_restore_is_sanitised` (the restore-after-sweep error path).
+- Every new test was checked by reverting its fix: each test fails without it.
+
 ### Fixed (security review of the first slice)
 
 - `mutation_sweep` now runs the healthy design against the reference first and returns

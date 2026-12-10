@@ -1,3 +1,7 @@
+---
+category: Rust
+---
+
 # stream-reactor `defer_read` REPLAYS the chunk — it is not "pause output" (WEB01b-1a, PR #6047)
 
 `MailboxHttpServer` (the new mailbox/deferred-response HTTP server) framed a
