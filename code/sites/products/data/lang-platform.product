@@ -52,7 +52,6 @@
     "The full unfiltered matrix is not in normal CI. The ALGOL 60 rows are excluded because of a recorded native-array failure (VM-025), while the non-ALGOL subset runs in normal builds (#14317).",
     "The cited full run, recorded in LANG-FULL-IMPLEMENTATION.md and #14317, is 163 non-ALGOL programs and 1,161 backend cells with 0 skips, on Windows. It was not reproduced for this page; only the Twig subset and the list count were run.",
     "A wired frontend or a green baseline program is not a full language proof, as the matrix document itself warns.",
-    "The header of LANG-PLATFORM-MATRIX.md is stale: it says ten languages as of 2026-09-05, while 15 frontends now appear in the table.",
     "Backends that need an external tool (clang, java, dotnet and ilasm, erl, a macOS linker) skip when it is absent, so a CI host without them reports skips, not failures.",
     "There are no compiler performance benchmarks."
   ],
