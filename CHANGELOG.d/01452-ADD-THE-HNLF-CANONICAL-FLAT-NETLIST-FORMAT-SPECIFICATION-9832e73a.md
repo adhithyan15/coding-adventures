@@ -1,0 +1,23 @@
+### Add the HNLF canonical flat netlist format specification
+
+- Added `code/specs/hnl-flat-format.md`, a spec only. HNLF is a flat, integer-indexed, line-based netlist format with exactly one byte spelling per netlist. It is the file that simulation, the VER18 hardware proofs and Tiny Tapeout fabrication bind to, and its identity is `hnlf-sha256:<hex>`.
+- How the design works:
+  - A counts header is checked against limits and against the file size before anything is allocated.
+  - Ids are numbered implicitly, so every id has exactly one driver and the HNL rules R8, R9 and R13 hold by construction.
+  - Combinational cells may only read smaller ids, so a combinational loop cannot be expressed.
+  - One clock: every flop's CLK pin carries the same primary-input id, and that id may appear on no other pin and in no output.
+  - Reset and set may be any state-independent id: a constant, a non-clock input, or a cell whose inputs are all state-independent. This allows `NOT rst_n` for Tiny Tapeout while keeping asynchronous settling to one pass.
+  - The cycle semantics, including the reset/set `q_eff` table, are normative. The format defines no power-up value.
+  - Symbols are `(id, name, bit)`, in a namespace separate from port names. Consumers resolving architectural state must check that the id is a flop.
+- Hostile-input contract:
+  - one forward pass with no recursion;
+  - stops at the first error, with a closed error enum and escaped token echo;
+  - name uniqueness by sorting, not hashing;
+  - O(bytes log bytes) time, heap bounded by the file size and `max_bits`, and O(1) stack;
+  - hard ceilings that are part of the format and are enforced by the writer;
+  - default limits sized at about 10× the largest planned chip.
+- HNL JSON stays as the authoring and interchange format. It reaches HNLF through a normative converter, `from_netlist`. Port order, flop order (by flattened instance name), Kahn tie-breaking (smallest name first) and flop symbols are all fixed, so the same HNL design always yields the same identity.
+- The spec lists the VER18 amendments needed to match. The receipt binding becomes `hnlf-sha256`, AIG input and state order follow ids, R10 becomes an id comparison, and the hierarchy separator becomes `_`.
+- The spec was amended after a design review, before v1 was frozen. The review's findings concerned the clock and reset rules, an unachievable round-trip property, converter determinism, size-check arithmetic, width checks, and the symbol model.
+- `code/specs/gate-netlist-format.md`: a "Canonical flat form (HNLF)" note points to the new spec.
+- Added the `hnl-flat` Rust crate (slice 1 of #21039): the HNLF value model, a strict single-pass reader that checks sizes before allocating, a canonical writer that re-validates at the hard ceilings, `hnlf-sha256` identity, a reference model of the cycle semantics, hostile-input, fuzz and differential tests, and `examples/worst_case.rs`. It has no third-party dependencies, no `unsafe` and no recursion (the uniqueness sort is a hand-written bottom-up merge sort). The conversions to and from HNL JSON are slice 2.

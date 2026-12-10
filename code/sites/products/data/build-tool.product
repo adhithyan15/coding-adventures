@@ -78,5 +78,5 @@
   "usedBy": [
     "kiln"
   ],
-  "posts": []
+  "posts": ["2026-12-01-why-we-wrote-our-own-build-tool", "2026-12-02-ways-our-build-tool-failed-us"]
 }
