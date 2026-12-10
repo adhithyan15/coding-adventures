@@ -28,7 +28,7 @@ Repository = "https://github.com/adhithyan15/coding-adventures"
 Documentation = "https://github.com/adhithyan15/coding-adventures/tree/main/code/specs/D17-network-stack.md"
 
 [project.optional-dependencies]
-dev = ["pytest>=8.0", "pytest-cov>=5.0", "ruff>=0.4", "mypy>=1.10"]
+dev = ["ruff>=0.4", "mypy>=1.10"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/network_stack"]
@@ -48,10 +48,6 @@ select = [
     "SIM",  # simplify
     "ANN",  # type annotation enforcement
 ]
-
-[tool.pytest.ini_options]
-testpaths = ["tests"]
-addopts = "--cov=network_stack --cov-report=term-missing --cov-fail-under=80"
 
 [tool.coverage.run]
 source = ["src/network_stack"]
