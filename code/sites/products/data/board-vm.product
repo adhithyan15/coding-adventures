@@ -42,22 +42,21 @@
   "commands": [
     {
       "cmd": "cd code/packages/rust && printf 'caps\\nblink\\nstop\\nquit\\n' | cargo run -q -p board-vm-cli --bin board-vm -- sim",
-      "expected": "Needs open PR #20589, which adds sim and is not on main yet. Recorded on that branch with no hardware: it connects to sim://loopback, caps lists 6 capabilities (gpio.open, gpio.write, gpio.read, gpio.close, time.sleep_ms, program.ram_exec), and blink uploads program_id=1 (bytes=36, crc32=0xBAD6949E), then prints [sim] D13 open Output, D13 HIGH, sleep 250 ms, D13 LOW and a run line with instructions=12 elapsed_ms=250. stop reports Stopped."
+      "expected": "Needs no hardware (sim arrived in #20589). Recorded before that PR merged: it connects to sim://loopback, caps lists 6 capabilities (gpio.open, gpio.write, gpio.read, gpio.close, time.sleep_ms, program.ram_exec), and blink uploads program_id=1 (bytes=36, crc32=0xBAD6949E), then prints [sim] D13 open Output, D13 HIGH, sleep 250 ms, D13 LOW and a run line with instructions=12 elapsed_ms=250. stop reports Stopped."
     },
     {
       "cmd": "cd code/packages/rust && cargo run -q -p board-vm-cli --bin board-vm -- eject blink --out /tmp/blink.rs --boot-policy run-if-no-host",
-      "expected": "Writes a Rust constants file for embedding in firmware and prints one line: program_id=1, bytes=36, crc32=0xBAD6949E, required_capabilities=[0x0001,0x0002,0x0010], boot_policy=2. Needs no board. Recorded on the #20589 branch; the same code is on main."
+      "expected": "Writes a Rust constants file for embedding in firmware and prints one line: program_id=1, bytes=36, crc32=0xBAD6949E, required_capabilities=[0x0001,0x0002,0x0010], boot_policy=2. Needs no board. Recorded on the #20589 branch; that code is now on main."
     },
     {
       "cmd": "cd code/packages/rust && cargo test --offline -p board-vm-cli -p board-vm-loopback -p board-vm-eject",
-      "expected": "Every test binary reports ok. On the #20589 branch: 50 CLI unit tests plus 5 simulated-session tests, 3 loopback and 7 eject tests, 0 failures. The audit that preceded this page measured ir 89, protocol 14, runtime 54 and CLI 48 on main."
+      "expected": "Every test binary reports ok. Recorded on the #20589 branch: 50 CLI unit tests plus 5 simulated-session tests, 3 loopback and 7 eject tests, 0 failures. The audit that preceded this page measured ir 89, protocol 14, runtime 54 and CLI 48 on main."
     }
   ],
   "limitations": [
     "No committed receipt from a real board. Firmware scaffolds exist for Uno R4, ESP32 and Pico, but there is no commit-bound log of a physical board blinking an LED; that needs the owner's hardware. Everything on this page was exercised against the simulator or the in-memory fake board.",
     "Eject is bytecode today. The 36-byte blink program is wrapped for embedding, but lowering to native code that removes the interpreter (true AOT) is specified and not built.",
     "Eject only knows the blink program; it cannot yet capture a REPL session as a program.",
-    "board-vm sim is in open PR #20589. Until it merges there is no hardware-free entry point on main: the fake board was test-only.",
     "There is no browser demo and no WASM build yet.",
     "Firmware cross-builds, the Ruby and Python bridge tests and Miri were not run for this page."
   ],
@@ -90,7 +89,7 @@
     {
       "pr": 20589,
       "date": "2026-12-01",
-      "note": "Open: sim:// simulated board and board-vm sim, the hardware-free demo."
+      "note": "Merged: sim:// simulated board and board-vm sim, the hardware-free demo."
     }
   ],
   "paths": [

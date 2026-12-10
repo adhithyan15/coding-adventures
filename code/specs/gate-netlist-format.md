@@ -180,6 +180,15 @@ top
 └── u_fa3 : full_adder
 ```
 
+### Canonical flat form (HNLF)
+
+HNL JSON is the authoring and interchange format. The file that simulation,
+hardware proofs (VER18) and fabrication bind to is the **canonical flat form**,
+HNLF: flat, integer-indexed, with exactly one valid byte spelling per netlist.
+Its identity is `hnlf-sha256:<hex>`. See [hnl-flat-format.md](hnl-flat-format.md).
+A hierarchical HNL netlist reaches HNLF through `flatten()` and the
+deterministic converter that spec defines.
+
 ### Width-typed nets
 
 Every net has a width N ≥ 1. Connections check that:
@@ -402,6 +411,14 @@ class NetlistStats:
     total_nets: int
     max_hierarchy_depth: int
 ```
+
+## Rust builder
+
+Netlists for our own CPUs are written in Rust with
+[`hnl-builder`](../packages/rust/hnl-builder) (a `NetlistBuilder` with
+sub-modules plus a width-parametric datapath library).  It emits explicit
+LSB-first `NetSlice::bits` lists and never uses `NetSlice::range(msb, lsb)`,
+whose MSB-first order contradicts "`bits[i]` is pin bit `i`".
 
 ## Built-in Cell Type Registry
 

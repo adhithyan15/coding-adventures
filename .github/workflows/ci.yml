@@ -1285,6 +1285,13 @@ jobs:
           python3 code/scripts/third_party_dependency_policy.py check --ecosystem elixir --base-ref origin/main
           python3 code/scripts/third_party_dependency_policy.py check --ecosystem elixir-tools --base-ref origin/main
           python3 -m unittest discover -s code/scripts/tests -p 'test_third_party_dependency_policy.py'
+          # CI-S15 phase 1: no test may turn an error from the code under test
+          # into a pass or skip (print-"skip"-and-return on an error path,
+          # error -> Skipped mappings, `known_bug: Some(..)` switch-offs, and
+          # reasonless ignore/skip markers). Exact monotone allowlist: new
+          # findings fail, stale entries fail, growth against the base ref fails.
+          python3 code/scripts/silent_skip_policy.py check --base-ref origin/main
+          python3 -m unittest discover -s code/scripts/tests -p 'test_silent_skip_policy.py'
           # LANG106 phase 0: Route A (compiler-IR) is frozen. No package may
           # gain a dependency on compiler-ir, ir-optimizer, ir-to-* or a
           # Route-A *-ir-compiler; stale allowlist entries fail; and the
