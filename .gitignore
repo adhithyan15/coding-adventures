@@ -19,6 +19,11 @@ venv/
 *.dylib
 *.dll
 
+# CI toolchain prefixes installed inside the checkout (setup_lua.py --prefix .lua
+# in .github/workflows/ci.yml). Ignored so clean-checkout guards such as
+# board_vm_bluetooth_write_controls.py do not see them as untracked inputs.
+/.lua/
+
 # uv
 uv.lock
 
