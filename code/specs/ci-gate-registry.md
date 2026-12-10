@@ -260,6 +260,18 @@ readers, not a claim that every front replays every fixture in its subfamily.
 The shared `contracts-build-tool-conformance` gate remains responsible for
 all cases, including cases with no native reader.
 
+### Content-only PRs and the source-input registry
+
+The language source-input registry enumerates blog, products and landing-page
+data files one by one, and the conformance runner test
+`test_language_source_input_registry_covers_reviewed_repository_inputs` fails
+when one is missing. A post maps to no build-tool package and running the full
+`contracts-build-tool-conformance` job per post is too heavy, so the step gate
+`contracts-build-tool-source-registry` selects those directories and runs only
+that single test in `consumer-validation`. The step is skipped when the full
+conformance step already runs, requires exactly one test to run, and the
+`ci-gate` roll-up rejects a missing or malformed selector output.
+
 Only a flat filename with a nonempty stem after its most specific prefix and
 a final `.json` extension belongs to one of these subfamilies. Classify
 `repository-` and `shared-input-` before the package-local fallback; empty
