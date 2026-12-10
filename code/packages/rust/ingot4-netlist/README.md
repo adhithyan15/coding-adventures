@@ -6,10 +6,15 @@ against the `intel4004-gatelevel` oracle by simulating the generated netlists on
 [`hardware-vm::hnl`](../hardware-vm).
 
 Ingot-4 is the 21-opcode subset of the Intel 4004 that the Nib compiler emits,
-executed one byte per clock.  This crate is the first half of "the CPU as a
-netlist": the **blocks**.  Wiring them into the whole CPU (pins, Tiny Tapeout
-wrapper, lock-step harness) is work item #20797; here one integration test wires
-all six into a *mini-core* and runs real programs against `intel4004-simulator`.
+executed one byte per clock.  This crate has two halves: the **blocks** (ALU,
+accumulator + carry, register file, program counter, return stack, decoder; each
+verified alone against the oracle) and, new in 0.2.0, the **top level**
+(`build_top`, spec [PF46d](../../../specs/PF46d-ingot-4-top-level.md)) that wires
+the six blocks into a CPU, plus `TopCpu`, a ROM-fed harness that runs it on the
+HNL simulator.  The golden programs G1-G7, G5e and U1 match
+`intel4004-simulator` after every instruction (see "The top level" below).
+
+Block interconnect (the top level adds the fetch phase, IR and HALTED around it):
 
 ```text
                     byte ─► cur = phase ? IR : byte
@@ -60,6 +65,130 @@ bad width, a wrong-width bus, an out-of-range parameter or an exhausted budget
 becomes the builder's *sticky error* (the first one wins, every later call is
 inert) and is returned by `finish()`.  Blocks return an empty bus and a
 placeholder signal after a failure.  Bit order is **LSB first** everywhere.
+
+## The top level (`build_top`, `TopCpu`)
+
+```rust
+use ingot4_netlist::{build_top, TopCpu};
+
+let nl = build_top(8).expect("W = 8 (Tiny Tapeout) or 12 (architectural)");
+assert!(nl.validate().ok() && nl.flatten().unwrap().validate().ok());
+
+let mut cpu = TopCpu::build(12).unwrap();      // the CPU on hardware-vm::hnl
+let rom = [0xD5, 0xB2, 0xD7, 0x82, 0x01];      // LDM 5; XCH R2; LDM 7; ADD R2; HLT
+let run = cpu.run(&rom, 1_000).unwrap();       // bounded: always returns
+assert_eq!(run.retired, 5);
+assert_eq!((cpu.state().acc, cpu.state().regs[2]), (12, 5));
+assert_eq!(cpu.peek(2).unwrap(), 5);           // the debug peek (needs HALTED)
+```
+
+```text
+                    rom_data[8]                          test
+                        |                                  |
+        phase ---> cur = phase ? IR : rom_data             |
+                        |                                  |
+                  +-----v------+   alu_op b_imm acc_we cy_we xch fim
+                  |   u_dec    +-- push ret jump jcn halt next_phase  (state-changing
+                  +-----+------+                           lines are AND run = !HALTED)
+       +----------------+--------------------------------+
+       v                v                                v
+  +---------+  Rn  +---------+ result,cy_out  +----------------+   +--------+
+  | u_regs  +----->|  u_alu  +--------------->| u_acc  ACC+CY  +-->| u_jcn  |-- taken
+  | 16 x 4  |<-----+ a = ACC |<---------------+ (5 flops)      |   +--------+
+  +---------+ XCH  +---------+     ACC, CY    +----------------+
+   rom_addr[W] <-- u_pc (W flops) --next--> u_stack (3 x W) --top--+
+                      ^   load_val = ret ? top                     |
+                      |              : jump ? {IR[3:0], rom_data} |
+                      +--------------: {page(next), rom_data} <----+
+        extra state owned by the top: phase (1 flop), IR (8), HALTED (1)
+```
+
+**Clocks per instruction:** one clock per byte fetched (PF46 section 6.1): a
+one-byte instruction takes 1 clock, a two-byte one (`JCN FIM JUN JMS`) takes 2
+(phase 0 latches the first byte into `IR`, phase 1 executes with the second byte
+on `rom_data`).  `HLT` sets `HALTED`; every write enable and the PC enable are
+ANDed with `run = NOT HALTED`, so a halted machine is frozen whatever the ROM
+pins do, and only `rst` releases it.  After `HLT` at `a` the PC is `a + 1`.
+
+**Ports** of `ingot4_top_w{W}` (the Tiny Tapeout pin map of PF46 section 7.3 is a
+renaming of these):
+
+| port | dir | width | meaning |
+|---|---|---:|---|
+| `clk` | in | 1 | rising-edge clock |
+| `rst` | in | 1 | asynchronous, active high; clears **every** flop (all 64 register bits too) |
+| `rom_data` | in | 8 | byte for `rom_addr`; while HALTED bits `[3:0]` are the peek select |
+| `test` | in | 1 | JCN `TEST` pin |
+| `rom_addr` | out | W | `PC` (8 = Tiny Tapeout profile, 12 = FPGA / architectural) |
+| `dbg` | out | 4 | `ACC`; while HALTED `R[rom_data[3:0]]` |
+| `cy`, `halted`, `phase` | out | 1 | carry, HALTED, fetch phase (1 = second byte on `rom_data`) |
+
+**Hierarchy and glue.**  The blocks are module instances (`u_dec`, `u_alu`,
+`u_acc`, `u_regs`, `u_pc`, `u_stack`, `u_jcn`).  The kit cannot drive a
+pre-allocated wire from an instance output, and gathers a multi-net bus fed into
+an instance with one `BUF` per bit, so the top carries 58 (W = 8) or 66 (W = 12)
+`BUF` cells of glue; they are counted separately below and a synthesis tool
+removes them.
+
+### Cell and flip-flop counts (flattened)
+
+Regenerate with `cargo run --release -p ingot4-netlist --example top_counts`;
+`tests/test_top.rs::counts_are_consistent_and_match_the_documented_blocks`
+recomputes them and asserts the identities below.
+
+| part | W = 8 cells / flops | W = 12 cells / flops |
+|---|---:|---:|
+| decoder (`u_dec`) | 78 / 0 | 78 / 0 |
+| ALU (`u_alu`) | 109 / 0 | 109 / 0 |
+| accumulator + carry (`u_acc`) | 10 / 5 | 10 / 5 |
+| register file 16 x 4 (`u_regs`) | 340 / 64 | 340 / 64 |
+| program counter (`u_pc`) | 31 / 8 | 47 / 12 |
+| return stack, depth 3 (`u_stack`) | 97 / 26 | 129 / 38 |
+| `jcn_taken` (`u_jcn`) | 5 / 0 | 5 / 0 |
+| top glue: phase, IR, HALTED, gating, muxes, `BUF`s | 133 / 10 | 149 / 10 |
+| &nbsp;&nbsp;of which `BUF` | 58 | 66 |
+| &nbsp;&nbsp;of which control logic and flops | 75 | 83 |
+| **total** | **803 / 113** | **867 / 129** |
+
+The flop totals are PF46 section 5's budget (`81 + 4W`): 113 and 129.
+
+### Verification results
+
+Every instruction boundary of every run compares `(pc mod 2^W, acc, carry,
+R0..R15, stack pointer, stack slots, halted)` against `intel4004-simulator`
+(`tests/test_top.rs`, `tests/common/lockstep.rs`).  The stack slots are compared
+after renumbering the kit's top-pointer to the oracle's next-write pointer
+(PF46d section 10.1).
+
+| program | instructions | clocks | max call depth | result at W = 8 and W = 12 |
+|---|---:|---:|---:|---|
+| G1 | 11 | 12 | 1 | identical at every boundary; R1..R4 = 0 5 7 12 |
+| G2 | 31 | 32 | 1 | identical; Fibonacci in R3..R9 |
+| G3 | 15 | 17 | 2 | identical; nested call and return |
+| G4 | 5 | 8 | 1 | identical; FIM |
+| G5 | 21 | 24 | 1 | identical (the "wrong arm", PF46 3.3-3, is reproduced) |
+| G5e | 20 | 22 | 1 | identical |
+| G6 | 101 | 112 | 2 | identical; the `for` loop |
+| G7 | 180 | 196 | 1 | identical; the Fibonacci loop |
+| U1 | 15 | 15 | 0 | identical; CLC / TCC / CMC |
+
+**No program diverged.**  Final states also equal each program's committed
+`expect.json`, the Nib sources compile (with `nib-compiler`) to the committed
+images, and the hierarchical and flattened netlists produce the same state
+clock by clock on all nine programs.
+
+* **Call depth.**  A 3-deep chain returns cleanly and halts.  A 4-deep chain
+  overwrites the oldest return address (the one `HLT` needs): the machine never
+  halts and stays in lock-step with the oracle for 60 instructions.
+* **Hostile ROMs** (`tests/hostile_top.rs`): all 256 one-byte ROMs, every
+  two-byte-opcode ROM with all 256 operands, empty / self-loop / 1 MiB ROMs, and
+  seeded random ROMs run bounded (`TopCpu::run(rom, max_clocks)` can never run
+  longer than `max_clocks`) without a panic.  Wherever the oracle defines the
+  behaviour (an in-subset instruction at an in-range address) the netlist
+  agrees at every boundary: about 25 000 instructions of fully random bytes and
+  56 000 of random in-subset programs, both widths.  Where the two are *defined*
+  to differ (PF46d section 10.2: out-of-subset opcodes, the oracle's missing
+  PC wrap) the comparison stops and the netlist keeps running.
 
 ## The blocks
 
@@ -314,16 +443,18 @@ Asserted, surprising-but-intended (`tests/observed.rs`, `tests/test_decoder.rs`,
 
 | gate | result |
 |---|---|
-| `cargo test --release -p ingot4-netlist` | 68 tests (67 integration/unit + 1 doctest), all pass (about 1 minute) |
-| hostile tests in **debug** (overflow checks on) | 19 tests, all pass |
+| `cargo test --release -p ingot4-netlist` | 96 tests (94 integration + 2 doctests), all pass (about 1 minute) |
+| hostile tests in **debug** (overflow checks on) | 26 tests, all pass (`hostile_top` takes about a minute in debug) |
 | `cargo clippy --all-targets -- -D warnings` | clean |
 | `cargo fmt --check` | clean |
 | `RUSTDOCFLAGS="-D warnings" cargo doc --no-deps` | clean |
 | analyzer `--dir .`, `--check-module`, `--verify-cert` | PASS (see above) |
-| line coverage (`src/*`, llvm-cov) | 99.32 % (582 / 586 lines) |
-| branch coverage (`src/*`, llvm-cov branch method) | 98.75 % (79 / 80 branches) |
+| line coverage, six blocks (`src/*`, llvm-cov) | 99.32 % (582 / 586 lines) |
+| branch coverage, six blocks (llvm-cov branch method) | 98.75 % (79 / 80 branches) |
+| line coverage, top level (`src/top.rs`, `src/topsim.rs`) | 100 % (346 / 346 lines) |
+| branch coverage, top level | 87.5 % (21 / 24 branches): the three not reached are defensive arms added by the security review: the two bus-length checks in `top()`, which cannot fire while the builder is ok, and one uncovered arm of `TopCpu::new`'s width check.  Crate-wide, with the six blocks: 96.2 % (100 / 104) |
 
-Both coverage figures exceed the 95 % floor.  The oracle checks are heavy, so
+All coverage figures exceed the 95 % floor.  The oracle checks are heavy, so
 BUILD runs them in release.
 
 ### Measuring branch coverage
@@ -355,7 +486,11 @@ TOTAL           586       4  99.32%          80       1   98.75%
 ```
 
 (`lib.rs` is re-exports only.  The few missed lines are the defensive
-error-return arms of the builder wrappers.)  Note that `llvm-profdata` must come
+error-return arms of the builder wrappers.)  The top-level files are measured the same way with
+`--test test_top --test hostile_top` and `--sources src/top.rs src/topsim.rs`
+(their region coverage is 94.8 %: the uncovered regions are the `?` error arms
+of simulator calls that cannot fail on a netlist that constructed).  Note that
+`llvm-profdata` must come
 from the same LLVM as `rustc` (`rustup component add llvm-tools`), otherwise the
 profile format versions disagree.
 
@@ -373,7 +508,9 @@ cargo run -p ingot4-netlist --example cell_counts   # the table above
 | `tests/test_decoder.rs` | decoder, all 256 bytes x 2 phases; 21 opcodes; oracle disagreements; `jcn_taken` |
 | `tests/test_seq.rs` | acc+cy, regfile, PC (W = 8, 12), stack (W = 8, 12): 10 000 cycles x 64 lanes each vs the oracle; wrap and nested-call directed tests |
 | `tests/test_sabotage.rs` | one-cell mutations (every cell of ALU, decoder, PC, stack) must be caught |
-| `tests/test_integration.rs` | mini-core of all six blocks vs `intel4004-simulator` on hand-assembled and random programs |
+| `tests/test_integration.rs` | the original mini-core of all six blocks vs `intel4004-simulator` on hand-assembled and random programs |
+| `tests/test_top.rs` | `build_top` / `TopCpu`: G1-G7, G5e, U1 lock-step at W = 8 and 12, call-depth wrap, hierarchy == flat, HALTED, reset, peek, counts |
+| `tests/hostile_top.rs` | hostile ROMs: bounded termination, no panic, lock-step where the oracle defines the behaviour |
 | `tests/observed.rs` | the `OBSERVED:` behaviours |
 | `tests/hostile_*.rs` | attack tests (input, resource, fuzz) |
 
