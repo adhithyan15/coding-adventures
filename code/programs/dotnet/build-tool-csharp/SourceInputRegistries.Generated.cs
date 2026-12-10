@@ -1127,7 +1127,6 @@ internal static class SourceInputRegistryProjection
           "code/packages/python/intel4004-simulator",
           "code/packages/python/intel8008-gatelevel",
           "code/packages/python/jit-compiler",
-          "code/packages/python/music-analysis",
           "code/packages/python/synth-fm-wavetable",
           "code/packages/python/synth-physical-granular",
           "code/packages/python/synth-subtractive",
