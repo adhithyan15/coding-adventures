@@ -112,12 +112,20 @@ describe("explicit script instruction pace through the canonical ramp", () => {
     const gap = buildCurriculumGapReport({ registry, lessons: [witness], books: { books: [] }, chapterPolicy: policy });
     expect(gap.ramp!.scriptPace).toEqual(report);
     expect(renderCurriculumGapReport(gap)).toContain("script instruction pace: 1 unit-budget violations");
+  });
+
+  // The same witness, seen through the WHOLE corpus: this loads and ramps every
+  // lesson in every track, so like the package's other corpus-wide cases it
+  // states its own budget instead of borrowing the 30s default (see
+  // vitest.config.ts).  It used to share one test with the single-lesson checks
+  // above, and on a loaded macOS runner the pair ran past 30s.
+  it("finds that witness as the corpus's only measured segment and only unit violation", () => {
     const all = measureRamp(loadEverything().lessons, loadChapterPolicy()).scriptPace;
     expect(all.summary.measuredSegments).toBe(1);
     expect(all.summary.unitViolations).toBe(1);
     expect(all.summary.unmeasuredSegments).toBeGreaterThan(0);
     expect(all.tracks.every((track) => track.status === "unmeasured")).toBe(true);
-  });
+  }, 120_000);
 });
 
 describe("actual policy-loader instruction budgets", () => {
