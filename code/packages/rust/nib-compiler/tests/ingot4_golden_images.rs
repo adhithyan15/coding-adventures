@@ -65,7 +65,9 @@ fn parse_intel_hex(text: &str) -> Result<Vec<u8>, String> {
         let body = line
             .strip_prefix(':')
             .ok_or_else(|| format!("line {}: missing ':'", n + 1))?;
-        if body.len() % 2 != 0 || body.len() < 10 {
+        // ASCII first: the pairs below are sliced by byte offset, and a
+        // multi-byte character would otherwise panic on a char boundary.
+        if !body.is_ascii() || body.len() % 2 != 0 || body.len() < 10 {
             return Err(format!("line {}: malformed record", n + 1));
         }
         let bytes = (0..body.len() / 2)
@@ -149,6 +151,7 @@ fn the_hex_reader_rejects_damaged_files() {
         ),
         (":00000002FE\n:00000001FF\n", "record type"),
         (":0001\n", "malformed"),
+        (":0C0000é0500301D5B2D7B3F1A283B4C005\n", "malformed"),
         (":0Z000001FF\n", "invalid digit"),
     ] {
         let err = parse_intel_hex(bad).expect_err(why);
