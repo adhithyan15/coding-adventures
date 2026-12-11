@@ -20,6 +20,9 @@ All notable changes to the products site are recorded here.
 
 ### Added and changed
 
+- Declare the Forme delivery article as a cross-site products build input,
+  preserving source-backed evidence links under incremental build selection.
+
 - Harden `refresh-diagrams.ts`: 30 s spawn timeout, `$MERMAID_TO_DIAGRAM_IR` must
   be an absolute path to an existing file (no PATH lookup), 64 KiB fence cap, corrupt
   cached envelopes reported as STALE instead of thrown, and cached and written
@@ -60,6 +63,12 @@ All notable changes to the products site are recorded here.
   build waits for the Products output it checks.
 
 ### Added
+
+- Optional, validated benefits-first product introductions with responsive
+  hero/workflow layouts and plain-text benefit cards. Forme explains static
+  delivery, route-specific interactivity, caching boundaries and build evidence.
+- A source-backed Forme article about zero-JavaScript delivery, linked from its
+  product page. Broader component validation remains explicitly unqualified.
 
 - Pages for the shared virtual machines and IRs, each with a limitations list from checking the repository: `lang-vm` (the interpreter IR, register VM, JIT and AOT core), `semantic-ir`, `paint-vm`, `neural` (the neural graph VM) and `wasm-runtime` (Languages & Compilers, Interfaces & Apps, Machines). Every command was run on the branch. The pages are registered as build-tool source inputs, and the spec files they cite were added to the products repository-input list in the Go build tool.
 
