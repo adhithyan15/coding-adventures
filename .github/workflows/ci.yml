@@ -4982,7 +4982,14 @@ jobs:
               --connect-timeout 20 --max-time 180 \
               --output "$qpdf_archive" "$qpdf_url"
             printf '%s  %s\n' "$qpdf_sha256" "$qpdf_archive" | sha256sum --check --strict
-            unzip -q -o "$qpdf_archive" -d "$qpdf_root"
+            # Extract with PowerShell's Expand-Archive, not unzip: the
+            # windows-2025-vs2026 runner image (20261207.335.1) no longer puts
+            # unzip on the Git Bash PATH ("unzip: command not found", exit 127).
+            # Expand-Archive ships with Windows PowerShell on every image. It
+            # wants native Windows paths, hence cygpath -w. Both paths come
+            # from RUNNER_TEMP and a pinned version, never from the archive.
+            powershell -NoProfile -NonInteractive -Command \
+              "\$ErrorActionPreference = 'Stop'; Expand-Archive -LiteralPath '$(cygpath -w "$qpdf_archive")' -DestinationPath '$(cygpath -w "$qpdf_root")' -Force"
             qpdf_bin="$qpdf_root/qpdf-${qpdf_version}-msvc64/bin"
             test -x "$qpdf_bin/qpdf.exe"
             export PATH="$qpdf_bin:$PATH"
