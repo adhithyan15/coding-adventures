@@ -1293,6 +1293,7 @@ enum RepositorySourceInputBoundaryProjection {
                   "code/packages/typescript/forme-stage",
                   "code/packages/typescript/forme-style-cli",
                   "code/packages/typescript/forme-style-ir",
+                  "code/packages/typescript/forme-style-lattice",
                   "code/packages/typescript/forme-style-orchestrator",
                   "code/packages/typescript/forme-style-theme",
                   "code/packages/typescript/forme-style-to-css",
