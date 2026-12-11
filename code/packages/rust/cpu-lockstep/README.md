@@ -25,7 +25,7 @@ environment access.  Program bytes and the step bound are injected by the caller
 
 ## Where it fits
 
-`nib-compiler` makes bytes; `ingot4-golden` (a program, `code/programs/rust/ingot4-golden`)
+`nib-compiler` makes the golden bytes (committed under `code/specs/data/ingot4/golden/`; this crate does not depend on the compiler, see LANG106); `ingot4-golden` (a program, `code/programs/rust/ingot4-golden`)
 feeds the golden programs to this harness; the two 4004 oracles and, later, the
 Ingot-4 netlist are the oracles.  The harness never edits an oracle: a mismatch is
 a bug in the thing that disagrees, and the fix lands there.
@@ -122,7 +122,7 @@ reach the rung `tested`, or `bounded` where a stated limit is hit.
 | G1 unit tests, line and branch >= 95% | met: line 99.22% (513 lines, 4 missed), branch 100% (60 branches, 0 missed), regions 98.32%; 61 tests including doc tests. Measured with the llvm-cov method of `gate-netlist-format/README.md` (`RUSTC_BOOTSTRAP=1 RUSTFLAGS="-C instrument-coverage -Z coverage-options=branch"`, `llvm-profdata merge`, `llvm-cov report --show-branch-summary --sources src` over the test binaries). The missed lines are `Display` arms and the `Default` impls (re-measured after the security-review fixes). |
 | G2 hostile and fuzz tests | met: `tests/hostile_input.rs`, `hostile_oracles.rs`, `hostile_fuzz.rs` (seeded xorshift, 100 ISA programs + 120 arbitrary-byte programs through both real oracles). No VER05/VER06 engine is wired for Rust yet; property tests of algebraic laws: pending. |
 | G-sec weakness matrix | pending: every row below names an attack test and none is "proved"; the assurance report needs a Warrant document (W-track) |
-| G3 integration | met: `tests/integration_golden.rs` (Nib source -> `nib-compiler` -> bytes -> both oracles through this harness -> PF46 final state, G1-G7 and G5e) |
+| G3 integration | met: `tests/integration_golden.rs` (committed golden images -> both oracles through this harness -> PF46 final state, G1-G7 and G5e; that the images are what `nib-compiler` emits is checked in `nib-compiler/tests/ingot4_golden.rs`) |
 | G4 differential / lock-step | met for the two oracles (simulator vs gate-level: every golden program agrees, see `ingot4-golden`); the Ingot-4 netlist as third oracle: pending #20797; Verilator/Yosys: pending |
 | G5 exhaustive | pending (not applicable to the harness itself; the exhaustive checks live in the chip crates) |
 | G6 SAT/DRAT with sabotage controls | not applicable to this crate; the *mutation control* is `tests/mutation_control.rs` (a faulty mock oracle, divergence reported at the first affected instruction) |
@@ -131,7 +131,7 @@ reach the rung `tested`, or `bounded` where a stated limit is hit.
 | `required_capabilities.json` empty | met |
 | Capability analyzer `--dir .`, `--check-module`, `--verify-cert effect_certificate.json` (BUILD and BUILD_windows) | met: `PASS ... capability check succeeded`, `unsafe_code=absent inline_assembly=absent foreign_linkage=absent ffi=absent`; 2 unanalyzed dependencies (the two oracle crates, optional) |
 | clippy `--all-targets -D warnings`, rustfmt, `cargo doc -D warnings` | met |
-| Zero third-party runtime dependencies (VER31 F8) | met for this crate (in-repo path dependencies only; dev-dependency `nib-compiler` pulls third-party crates transitively) |
+| Zero third-party runtime dependencies (VER31 F8) | met for this crate (in-repo path dependencies only, and no dev-dependencies) |
 | Miri | not applicable: no `unsafe` |
 | Benchmarks, assurance report, security review record (VER31 F4/F6/F10) | pending |
 

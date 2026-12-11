@@ -93,6 +93,15 @@ export interface TimelineEntry {
   readonly note: string;
 }
 
+/** Plain authored copy; presentation cannot smuggle HTML or bypass claims lint. */
+export interface ProductShowcase {
+  readonly eyebrow: string;
+  readonly headline: string;
+  readonly summary: string;
+  readonly benefits: readonly { readonly title: string; readonly body: string }[];
+  readonly workflow: readonly { readonly title: string; readonly body: string }[];
+}
+
 /**
  * One reproducible screenshot (PF01 §7).  `src` is a repository path under
  * {@link SCREENSHOT_ROOT}; `commit` and `command` are the recipe that
@@ -129,6 +138,7 @@ export interface ProductModel {
   readonly posts: readonly string[];
   /** Optional documentation pages (PF-021); rendered at /products/<slug>/docs/. */
   readonly docs: readonly DocEntry[];
+  readonly showcase?: ProductShowcase;
   /** Optional reproducible screenshots (PF01 §7); copied with content hashes by Forme's asset stages. */
   readonly screenshots: readonly Screenshot[];
 }
@@ -152,7 +162,7 @@ export function parseProductModel(raw: unknown, where = "product"): ProductModel
   exactKeys(o, [
     "slug", "name", "line", "status", "evidence", "pitch", "why", "how", "demo",
     "commands", "limitations", "timeline", "paths", "builtFrom", "usedBy", "posts",
-  ], where, ["docs", "screenshots"]);
+  ], where, ["docs", "showcase", "screenshots"]);
   const slug = slugField(o.slug, `${where}.slug`);
   const line = oneOf(o.line, LINES.map(item => item.name), `${where}.line`);
   const status = oneOf(o.status, STATUSES, `${where}.status`);
@@ -233,6 +243,7 @@ export function parseProductModel(raw: unknown, where = "product"): ProductModel
     usedBy: arr(o.usedBy, `${where}.usedBy`).map((p, i) => slugField(p, `${where}.usedBy[${i}]`)),
     posts,
     docs: o.docs === undefined ? [] : parseDocs(o.docs, `${where}.docs`),
+    ...(o.showcase === undefined ? {} : { showcase: parseShowcase(o.showcase, `${where}.showcase`) }),
     screenshots: o.screenshots === undefined ? [] : parseScreenshots(o.screenshots, slug, `${where}.screenshots`),
   };
 }
@@ -328,6 +339,29 @@ function str(value: unknown, at: string): string {
 function arr(value: unknown, at: string): readonly unknown[] {
   if (!Array.isArray(value)) throw new Error(`${at} must be an array`);
   return value;
+}
+
+function parseShowcase(value: unknown, at: string): ProductShowcase {
+  const o = obj(value, at);
+  exactKeys(o, ["eyebrow", "headline", "summary", "benefits", "workflow"], at);
+  const text = (value: unknown, name: string) => noStatToken(str(value, name), name);
+  const cards = (value: unknown, name: string) => {
+    const items = arr(value, name);
+    if (items.length < 2 || items.length > 6) throw new Error(`${name} must have two to six entries`);
+    return items.map((item, i) => {
+      const where = `${name}[${i}]`;
+      const card = obj(item, where);
+      exactKeys(card, ["title", "body"], where);
+      return { title: text(card.title, `${where}.title`), body: text(card.body, `${where}.body`) };
+    });
+  };
+  return {
+    eyebrow: text(o.eyebrow, `${at}.eyebrow`),
+    headline: text(o.headline, `${at}.headline`),
+    summary: text(o.summary, `${at}.summary`),
+    benefits: cards(o.benefits, `${at}.benefits`),
+    workflow: cards(o.workflow, `${at}.workflow`),
+  };
 }
 
 function strings(value: unknown, at: string, min = 0): readonly string[] {

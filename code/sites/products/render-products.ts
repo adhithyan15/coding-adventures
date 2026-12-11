@@ -53,12 +53,16 @@ import { docsHref, docsInventory, docsRoutes, renderDocs } from "./render-docs.t
 import { createSiteDiagrams, diagramRoute } from "./diagrams.ts";
 import { DATA_ROOT, LINES, MEASURED_AT, lineId, parseProductModel, type ProductModel } from "./model.ts";
 import { indexPackages, loadPackages, parsePackages, slugsOfLine, type PackagesIndex } from "./packages-model.ts";
+import { createTranspilerLatticeCompiler } from "@coding-adventures/forme-style-lattice/src/transpiler.ts";
+import { loadSiteCss } from "./site-styles.ts";
 import { PACKAGES_ROUTE, packageRoutes, productPackageLinks, renderPackages } from "./render-packages.ts";
 
 export { BASE, FORME_LINK, REPO_URL, SITE_ORIGIN };
 
 interface RenderProductsConfig {
   readonly cssPath: string;
+  /** Lattice sources compiled in front of `cssPath` (tokens.lattice); see site-styles.ts. */
+  readonly latticePaths?: readonly string[];
   /** Directory of `*.page` prose pages. */
   readonly pagesDir: string;
   /** The wayback collection (`data/wayback.collection`), rendered at /products/wayback/. */
@@ -94,6 +98,7 @@ const renderProducts = defineStage({
     required: ["cssPath", "pagesDir", "waybackPath", "statsDir", "repoRoot"],
     properties: {
       cssPath: { type: "string" },
+      latticePaths: { type: "array", items: { type: "string" } },
       pagesDir: { type: "string" },
       waybackPath: { type: "string" },
       statsDir: { type: "string" },
@@ -108,8 +113,22 @@ const renderProducts = defineStage({
     if (typeof config?.cssPath !== "string" || config.cssPath.length === 0) {
       throw new Error("site-products-render: config.cssPath must be a non-empty string");
     }
-    const css = await readFile(resolve(config.cssPath), "utf8");
-    if (css.includes("</style")) throw new Error("site-products-render: CSS must not contain a closing style tag");
+    // The reader is scoped to exactly the files the config names: the CSS
+    // fallback and the Lattice sources. Anything else is refused, so the
+    // style loader cannot be talked into reading another file.
+    const latticePaths = config.latticePaths ?? [];
+    const readable = new Set([config.cssPath, ...latticePaths].map(path => resolve(path)));
+    const css = await loadSiteCss({
+      cssPath: config.cssPath,
+      latticePaths,
+      readText: path => {
+        const full = resolve(path);
+        if (!readable.has(full)) return Promise.reject(new Error(`site-products-render: ${path} is not a configured style source`));
+        return readFile(full, "utf8");
+      },
+      compiler: createTranspilerLatticeCompiler(),
+    });
+    if (/<\/style/i.test(css)) throw new Error("site-products-render: CSS must not contain a closing style tag");
 
     // The catalog needs every product, so drain the stream first, then sort
     // by slug: output order never depends on file-system or stage timing.
@@ -417,6 +436,10 @@ export function renderProductPage(model: ProductModel, all: readonly ProductMode
   const line = LINES.find(item => item.name === model.line)!;
   const sections: string[] = [];
 
+  if (model.showcase !== undefined) {
+    sections.push(section("benefits", "Why it matters", `<div class="benefit-grid">${model.showcase.benefits.map((card, i) =>
+      `<div class="benefit-card"><p class="benefit-number" aria-hidden="true">0${i + 1}</p><h3>${html(card.title)}</h3><p>${html(card.body)}</p></div>`).join("")}</div>`));
+  }
   sections.push(section("why", "Why we built it", paragraphs([model.why])));
   sections.push(section("how", "How it works", paragraphs(model.how)));
   sections.push(section("try-it", "Try it", tryIt(model)));
@@ -444,11 +467,11 @@ export function renderProductPage(model: ProductModel, all: readonly ProductMode
 
   const main = `<main id="main">
     <article>
-    <header class="hero"><p class="crumb"><a href="${BASE}/products/">Products</a> / ${html(line.name)}</p>
+    ${model.showcase === undefined ? `<header class="hero"><p class="crumb"><a href="${BASE}/products/">Products</a> / ${html(line.name)}</p>
     <h1>${html(model.name)}</h1>
     <p class="lede">${html(model.pitch)}</p>
     <ul class="badges" aria-label="Status and evidence">${badges(model)}</ul>${model.docs.length === 0 ? "" : `
-    <p><a class="button" href="${docsHref(model.slug, null)}">Read the ${html(model.name)} docs</a></p>`}</header>
+    <p><a class="button" href="${docsHref(model.slug, null)}">Read the ${html(model.name)} docs</a></p>`}</header>` : showcaseHero(model, line.name)}
     ${sections.join("\n    ")}
     </article>
   </main>`;
@@ -459,6 +482,24 @@ export function renderProductPage(model: ProductModel, all: readonly ProductMode
     css,
     body: main,
   });
+}
+
+/** A data-driven introduction: no product-specific claims or I/O in the renderer. */
+function showcaseHero(model: ProductModel, line: string): string {
+  const copy = model.showcase!;
+  return `<header class="hero showcase">
+    <p class="crumb"><a href="${BASE}/products/">Products</a> / ${html(line)}</p>
+    <div class="showcase-grid"><div class="showcase-copy">
+      <p class="showcase-wordmark">${html(model.name)}<span class="showcase-dot" aria-hidden="true">.</span></p>
+      <p class="showcase-eyebrow">${html(copy.eyebrow)}</p>
+      <h1>${html(copy.headline)}</h1><p class="showcase-summary">${html(copy.summary)}</p>
+      <div class="showcase-actions">${model.docs.length === 0 ? "" : `<a class="button" href="${docsHref(model.slug, null)}">Explore the docs</a>`}
+      ${model.demo.kind === "none" ? "" : `<a class="showcase-secondary" href="${attr(model.demo.href)}">${html(model.demo.label)}</a>`}</div>
+    </div><aside class="showcase-flow" aria-labelledby="delivery-title">
+      <p class="showcase-eyebrow">From source to delivery</p><h2 id="delivery-title">A page takes shape.</h2>
+      <ol>${copy.workflow.map((step, i) => `<li><span class="flow-index" aria-hidden="true">0${i + 1}</span><div><h3>${html(step.title)}</h3><p>${html(step.body)}</p></div></li>`).join("")}</ol>
+    </aside></div><ul class="badges" aria-label="Status and evidence">${badges(model)}</ul>
+  </header>`;
 }
 
 /**

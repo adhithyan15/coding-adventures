@@ -6004,7 +6004,6 @@ version = "0.1.0"
 dependencies = [
  "intel4004-gatelevel",
  "intel4004-simulator",
- "nib-compiler",
 ]
 
 [[package]]
@@ -8606,7 +8605,6 @@ dependencies = [
  "hnl-builder",
  "intel4004-gatelevel",
  "intel4004-simulator",
- "nib-compiler",
  "serde_json",
 ]
 
@@ -8619,7 +8617,6 @@ dependencies = [
  "hnl-builder",
  "ingot4-netlist",
  "intel4004-simulator",
- "nib-compiler",
 ]
 
 [[package]]

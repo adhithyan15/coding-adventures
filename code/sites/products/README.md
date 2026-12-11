@@ -93,6 +93,18 @@ route check (PF-011). Lighthouse gating is done: `npm run quality:products` in
 `code/sites/blog` audits the catalog, a product page, the wayback pages, the
 prose pages and two docs pages (`products-quality-targets.ts`).
 
+## Stylesheet: Lattice tokens plus `products.css`
+
+The site stylesheet is the concatenation of `tokens.lattice` (compiled) and
+`products.css`. The colour tokens (`:root` and the dark scheme) are written in
+Lattice with variables and one mixin; the rest is plain CSS and moves over in
+later slices (issue #21011, FM04 9.7). `site-styles.ts` does the assembly; the
+render stage injects the real `lattice-transpiler` binding. A Lattice error fails
+the build with file, line and column. `styles.test.ts` compares the compiled
+tokens with the original rules (`test-fixtures/tokens.original.css`), selectors
+and declaration order included. A change to `tokens.lattice` rebuilds the site
+(it is inside this package, and the render stage's repo-state digest covers it).
+
 ## Screenshots: `screenshots` in a product record (PF01 section 7)
 
 An optional list of `{src, alt, caption, width, height, commit, command}`. `src` is

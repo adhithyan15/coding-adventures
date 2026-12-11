@@ -1063,7 +1063,10 @@ jobs:
     name: Repo-wide metadata contracts
     needs: detect
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # 40, not 30: a full run takes 21-26 minutes, so a slow runner cancelled
+    # it at 30 (#21088, 2026-12-10, mid "Verify capability cage contracts")
+    # and failed the CI gate with no test having failed.
+    timeout-minutes: 40
     permissions:
       contents: read
     steps:
@@ -1319,6 +1322,12 @@ jobs:
           # findings fail, stale entries fail, growth against the base ref fails.
           python3 code/scripts/silent_skip_policy.py check --base-ref origin/main
           python3 -m unittest discover -s code/scripts/tests -p 'test_silent_skip_policy.py'
+          # LANG106 phase 0: Route A (compiler-IR) is frozen. No package may
+          # gain a dependency on compiler-ir, ir-optimizer, ir-to-* or a
+          # Route-A *-ir-compiler; stale allowlist entries fail; and the
+          # allowlist may not grow relative to origin/main (fetch-depth 0 above).
+          python3 code/scripts/compiler_ir_freeze.py check --base-ref origin/main
+          python3 -m unittest discover -s code/scripts/tests -p 'test_compiler_ir_freeze.py'
           python3 -m unittest discover -s code/scripts/tests -p 'test_c_bounded_json_windows_ci.py'
           python3 -m unittest discover -s code/scripts/tests -p 'test_c_neural_framework_windows_ci.py'
             python3 -m unittest discover -s code/scripts/tests -p 'test_cpp_bounded_json_windows_ci.py'
@@ -4973,7 +4982,14 @@ jobs:
               --connect-timeout 20 --max-time 180 \
               --output "$qpdf_archive" "$qpdf_url"
             printf '%s  %s\n' "$qpdf_sha256" "$qpdf_archive" | sha256sum --check --strict
-            unzip -q -o "$qpdf_archive" -d "$qpdf_root"
+            # Extract with PowerShell's Expand-Archive, not unzip: the
+            # windows-2025-vs2026 runner image (20261207.335.1) no longer puts
+            # unzip on the Git Bash PATH ("unzip: command not found", exit 127).
+            # Expand-Archive ships with Windows PowerShell on every image. It
+            # wants native Windows paths, hence cygpath -w. Both paths come
+            # from RUNNER_TEMP and a pinned version, never from the archive.
+            powershell -NoProfile -NonInteractive -Command \
+              "\$ErrorActionPreference = 'Stop'; Expand-Archive -LiteralPath '$(cygpath -w "$qpdf_archive")' -DestinationPath '$(cygpath -w "$qpdf_root")' -Force"
             qpdf_bin="$qpdf_root/qpdf-${qpdf_version}-msvc64/bin"
             test -x "$qpdf_bin/qpdf.exe"
             export PATH="$qpdf_bin:$PATH"

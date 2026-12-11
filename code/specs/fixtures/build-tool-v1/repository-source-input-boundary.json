@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "language_source_input_registry_sha256": "69f3898136e3a4020418d19cce548b7b744c9eb67369b6d322b04204221d13f9",
+  "language_source_input_registry_sha256": "9132b8f1cdb788c45068f67b3657ba3bcc375e2db209534d1fa4bbbfd1ae7cfa",
   "boundaries": [
     {
       "id": "dart-hash-map-v1-corpus-input",
@@ -1186,6 +1186,7 @@
           "code/packages/typescript/forme-stage",
           "code/packages/typescript/forme-style-cli",
           "code/packages/typescript/forme-style-ir",
+          "code/packages/typescript/forme-style-lattice",
           "code/packages/typescript/forme-style-orchestrator",
           "code/packages/typescript/forme-style-theme",
           "code/packages/typescript/forme-style-to-css",

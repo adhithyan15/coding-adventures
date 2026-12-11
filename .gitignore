@@ -19,6 +19,25 @@ venv/
 *.dylib
 *.dll
 
+# CI toolchain prefixes installed inside the checkout by .github/workflows/ci.yml:
+# setup_lua.py --prefix .lua, and leafo/gh-actions-luarocks (default install
+# path .luarocks). Ignored so clean-checkout guards such as
+# board_vm_bluetooth_write_controls.py do not see them as untracked inputs.
+/.lua/
+/.luarocks/
+
+# Build output of tools built inside the checkout during CI (for example the
+# Haskell build tool under code/programs/, which has no per-language ignore
+# like code/packages/haskell/.gitignore). Never tracked; generated only.
+dist-newstyle/
+.stack-work/
+.zig-cache/
+zig-cache/
+zig-out/
+# Perl Devel::Cover output (a coverage run from the repository root leaves
+# cover_db/ there).
+cover_db/
+
 # uv
 uv.lock
 
@@ -165,6 +184,9 @@ build_output.txt
 /code/packages/rust/html-parser/CHANGELOG.md
 /code/programs/mosaic/engram-app/CHANGELOG.md
 /code/programs/mosaic/journal-app/CHANGELOG.md
+/code/sites/products/CHANGELOG.md
+/code/sites/landing-page/CHANGELOG.md
+/code/sites/blog/CHANGELOG.md
 # The monorepo changelog. `CHANGELOG.d/_meta.md` at the repository root is now
 # its entry point, the same rule the repo standard already applies to packages.
 /CHANGELOG.md
