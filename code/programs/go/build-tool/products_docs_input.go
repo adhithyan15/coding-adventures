@@ -43,6 +43,8 @@ var productsDocsPaths = []string{
 	"code/specs/FM08-forme-deploy-runner.md",
 	"code/specs/FM09-forme-authoring-shell.md",
 	"code/sites/blog/README.md",
+	// Forme's product page links this article as source-backed evidence.
+	"code/sites/blog/data/2026-12-07-zero-javascript-delivery.md",
 	"code/sites/landing-page/README.md",
 	"code/sites/data/portfolio-stats.json",
 	"code/sites/data/ci-time-series.json",

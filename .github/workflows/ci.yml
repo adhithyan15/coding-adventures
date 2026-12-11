@@ -1063,7 +1063,10 @@ jobs:
     name: Repo-wide metadata contracts
     needs: detect
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # 40, not 30: a full run takes 21-26 minutes, so a slow runner cancelled
+    # it at 30 (#21088, 2026-12-10, mid "Verify capability cage contracts")
+    # and failed the CI gate with no test having failed.
+    timeout-minutes: 40
     permissions:
       contents: read
     steps:
