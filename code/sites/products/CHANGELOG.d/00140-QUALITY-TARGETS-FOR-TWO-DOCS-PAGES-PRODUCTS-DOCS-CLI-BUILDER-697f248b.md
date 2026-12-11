@@ -1,0 +1,2 @@
+- Quality targets for two docs pages (`products-docs-cli-builder-spec-format`, `products-docs-forme-stages`); BUILD and BUILD_windows install the new transitive dependencies and check the docs routes; `package-lock.json` gains the four new local packages; the canonical `portfolio_claims_lint.py` accepts and checks `docs` (landed in #20596, not duplicated here); `deploy-products.yml` triggers on the docs sources; the build tool selects the site when a docs source changes (`unknown/products` repository-input consumer, `products_docs_input.go`).
+
