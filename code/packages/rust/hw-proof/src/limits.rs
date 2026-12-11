@@ -26,7 +26,8 @@
 //!
 //! One more bound is a constant, not a field, because nothing should ever want it larger:
 //! [`MAX_ENUM_WORK`] caps the work of one enumeration, measured as 64-lane words times
-//! (AND nodes + port bits + 1). `enum_bits` alone does not bound time: 30 input bits are 2^24
+//! (AND nodes + port bits + 1), plus 64 lanes of (port bits + input bits + 8) per word when a
+//! native form is cross-checked. `enum_bits` alone does not bound time: 30 input bits are 2^24
 //! words, and at `max_ands` = 2^19 that is about 10^13 node evaluations. A block within
 //! `enum_bits` but over the work budget is simply not enumerated (the SAT path still runs, and
 //! a claim that needs enumeration is refused with `HW10`); `enumerate` itself refuses it

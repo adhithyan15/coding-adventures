@@ -298,7 +298,7 @@ pub fn prove(claim: &Claim<'_>, net: &FlatNetlist, limits: &Limits) -> Result<Re
     // A block within `enum_bits` but over the enumeration work budget is treated exactly like
     // one above `enum_bits`: SAT only, and a claim that needs enumeration is refused.
     let n_bits = cut.i.len() + cut.s.len();
-    let work = enum_work(&cut);
+    let work = enum_work(&cut, claim.native.is_some());
     let enumerable = n_bits <= limits.enum_bits as usize && work <= MAX_ENUM_WORK;
     if !enumerable && claim.needs_enumeration() {
         return Err(hw(

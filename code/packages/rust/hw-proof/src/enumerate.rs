@@ -89,9 +89,18 @@ fn lane_value(v: &Lanes, l: u32) -> u64 {
         .fold(0u64, |acc, (j, &w)| acc | (((w >> l) & 1) << j))
 }
 
-/// The work one enumeration of `cut` would do: 64-lane words times (AND nodes + port bits + 1),
-/// saturating. Compared with [`crate::limits::MAX_ENUM_WORK`] before any enumeration starts.
-pub fn enum_work(cut: &CutAig) -> u64 {
+/// The work one enumeration of `cut` would do, saturating; compared with
+/// [`crate::limits::MAX_ENUM_WORK`] before any enumeration starts.
+///
+/// ```text
+///   per word   = AND nodes + port bits + 1                    (lanes_eval: one AIG pass)
+///              + 64 * (port bits + input bits + 8)  if native (native_cross_check: every
+///                                                              live lane, one call each)
+///   work       = words * per word,   words = ceil(2^n / 64)
+/// ```
+///
+/// `native` is whether the claim has a native form that this enumeration cross-checks.
+pub fn enum_work(cut: &CutAig, native: bool) -> u64 {
     let n = cut.i.len() + cut.s.len();
     let words = if n >= 64 {
         u64::MAX
@@ -104,9 +113,15 @@ pub fn enum_work(cut: &CutAig) -> u64 {
         .chain(&cut.output_ports)
         .map(|p| p.bits.width())
         .sum();
-    let per_word = (cut.aig.num_ands() as u64)
+    let mut per_word = (cut.aig.num_ands() as u64)
         .saturating_add(port_bits as u64)
         .saturating_add(1);
+    if native {
+        let per_lane = (port_bits as u64)
+            .saturating_add(n as u64)
+            .saturating_add(8);
+        per_word = per_word.saturating_add(per_lane.saturating_mul(64));
+    }
     words.saturating_mul(per_word)
 }
 
@@ -131,7 +146,7 @@ pub fn enumerate(
             format!("{n} AIG input bits are more than the enumeration limit {enum_bits}"),
         ));
     }
-    let work = enum_work(cut);
+    let work = enum_work(cut, flip.is_none() && claim.native.is_some());
     if work > MAX_ENUM_WORK {
         return Err(Failure::finding(
             Code::Hw01,

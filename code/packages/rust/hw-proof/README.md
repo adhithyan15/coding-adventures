@@ -53,7 +53,8 @@ It depends on `hnl-flat`, `hnl-aig`, `bit-blaster`, `cdcl-sat`, `drat-check` and
 
    **Enumeration has a work budget.** `enum_bits` (at most 30) bounds the patterns, not the
    time, so one enumeration is also capped at `limits::MAX_ENUM_WORK` = 2^30 units: 64-lane
-   words times (AND nodes + port bits + 1), about a second in release. A block within
+   words times (AND nodes + port bits + 1), plus 64 lanes of (port bits + input bits + 8) per word
+   when a native form is cross-checked, about a second in release. A block within
    `enum_bits` but over the budget is treated as above `enum_bits` (SAT path only; a two-form or
    native claim is `HW10`), and `enumerate` called directly refuses it (`HW01`). A 12-bit ripple
    adder (25 bits, about 10^8 units) is enumerated, a 14-bit one (29 bits, about 1.7 * 10^9)
@@ -147,7 +148,7 @@ ordinary name. The price: a word glued to other letters with no separator is a d
 | `cone_digest` | iterative; one hash per cone node, memoised in a table of the cone's size | `max_ands` |
 | `solve_cnf` | `max_conflicts` conflicts | `Limits` (50,000 at most) |
 | `drat-check` | `Limits::default()`: 2^20 variables, 2^32 work | not raisable |
-| `enumerate` | 2^enum_bits patterns, 64 per word; words * (ANDs + port bits + 1) at most 2^30 | `enum_bits` at most 30, `MAX_ENUM_WORK` |
+| `enumerate` | 2^enum_bits patterns, 64 per word; words * (ANDs + port bits + 1, + 64 * (port bits + input bits + 8) with a native form) at most 2^30 | `enum_bits` at most 30, `MAX_ENUM_WORK` |
 | `mutate::catalogue` | at most `max_candidates` candidates | `Limits` (256 at most) |
 | `control` | one solve per candidate, then one per compared group | `max_candidates`, group count |
 | `receipt::gen`/`check` | rows times a constant; ids and tokens validated | job list |

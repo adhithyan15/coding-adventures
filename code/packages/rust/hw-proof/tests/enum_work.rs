@@ -2,7 +2,8 @@
 //!
 //! `enum_bits` bounds the number of AIG input bits, not the time: 30 bits are 2^24 64-lane
 //! words, and each word evaluates the whole AIG. So a block can be within `enum_bits` and
-//! still cost hours to enumerate. The budget is words * (AND nodes + port bits + 1):
+//! still cost hours to enumerate. The budget is words * (AND nodes + port bits + 1), plus
+//! 64 * (port bits + input bits + 8) per word when a native form is cross-checked lane by lane:
 //!
 //! ```text
 //!   ripple adder   AIG input bits   words     work          enumerated?
@@ -37,7 +38,10 @@ fn the_work_formula_counts_words_ands_and_port_bits() {
         .map(|p| p.bits.width())
         .sum();
     let want = (1u64 << 9).div_ceil(64) * (cut.aig.num_ands() as u64 + port_bits as u64 + 1);
-    assert_eq!(enum_work(&cut), want);
+    assert_eq!(enum_work(&cut, false), want);
+    // A native form adds, per word, 64 lanes of (port bits + input bits + 8).
+    let native = want + (1u64 << 9).div_ceil(64) * 64 * (port_bits as u64 + 9 + 8);
+    assert_eq!(enum_work(&cut, true), native);
 }
 
 #[test]
@@ -50,8 +54,16 @@ fn a_12_bit_adder_fits_the_budget_and_a_14_bit_one_does_not() {
         29 <= MAX_ENUM_BITS as usize,
         "within enum_bits: only the work budget refuses it"
     );
-    assert!(enum_work(&small) <= MAX_ENUM_WORK, "{}", enum_work(&small));
-    assert!(enum_work(&big) > MAX_ENUM_WORK, "{}", enum_work(&big));
+    assert!(
+        enum_work(&small, false) <= MAX_ENUM_WORK,
+        "{}",
+        enum_work(&small, false)
+    );
+    assert!(
+        enum_work(&big, false) > MAX_ENUM_WORK,
+        "{}",
+        enum_work(&big, false)
+    );
 }
 
 #[test]
@@ -85,4 +97,32 @@ fn enumerate_itself_refuses_over_the_budget() {
     let err = enumerate(&adder_claim(&spec), &cut, MAX_ENUM_BITS, None, None).unwrap_err();
     assert_eq!(err.code(), Some(Code::Hw01));
     assert!(err.to_string().contains("work limit"), "{err}");
+}
+
+#[test]
+fn a_native_form_costs_more_so_its_limit_is_lower() {
+    // The native form is called once per live lane, so it is priced per lane: a 12-bit adder is
+    // within the budget for a plain claim but not with a native form, which is then refused.
+    let cut = import(&adder(12)).expect("imports");
+    assert!(enum_work(&cut, false) <= MAX_ENUM_WORK);
+    assert!(
+        enum_work(&cut, true) > MAX_ENUM_WORK,
+        "{}",
+        enum_work(&cut, true)
+    );
+    let spec = AdderSpec { w: 12, bug: false };
+    let claim = adder_claim(&spec).with_native(adder_native(12));
+    assert_eq!(
+        prove(&claim, &adder(12), &Limits::default())
+            .unwrap_err()
+            .code(),
+        Some(Code::Hw10)
+    );
+    // A 4-bit adder with its native form is still enumerated and cross-checked.
+    let spec4 = AdderSpec { w: 4, bug: false };
+    let claim4 = adder_claim(&spec4).with_native(adder_native(4));
+    assert!(prove(&claim4, &adder(4), &Limits::default())
+        .expect("proves")
+        .calibration
+        .is_some());
 }
