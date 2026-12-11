@@ -4,6 +4,11 @@ All notable changes to the products site are recorded here.
 
 ## [Unreleased]
 
+### Removed
+
+- `/language-ladder/` is no longer a preserved route or claimed live route:
+  Language Ladder is deprecated and was deleted from `gh-pages`.
+
 ### Fixed (stale facts, checked against merged PRs)
 
 - Nib: codegen fixes #20601/#20602/#20604/#20605 and fail-closed follow-ups

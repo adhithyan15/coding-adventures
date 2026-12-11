@@ -56,7 +56,6 @@ export const DEPLOYED_ROUTES: readonly string[] = [
   "/mosaic/",
   "/journal/",
   "/ml-learning/",
-  "/language-ladder/",
   "/human-languages/books/",
   "/mosaic-docs/",
   // Deployed by their own workflows (deploy-visicalc.yml, deploy-macsyma.yml,
