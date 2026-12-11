@@ -412,6 +412,7 @@ members = [
     "axiom-iir-compiler",
     "axiom-vm",
     "logic-gates",
+    "cpu-lockstep",
     "logic-core",
     "lookup-core",
     "logic-engine",
