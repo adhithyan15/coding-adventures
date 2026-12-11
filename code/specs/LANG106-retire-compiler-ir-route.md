@@ -102,12 +102,66 @@ working.
    - with `--base-ref`, the allowlist grows compared with the base branch.
 
    Dependencies are read from each ecosystem's manifest (`Cargo.toml`,
-   `pyproject.toml`, `package.json`, `go.mod`, `*.gemspec`/`Gemfile`,
-   `Makefile.PL`/`cpanfile`, rockspecs, `mix.exs`, `*.cabal`). The gate
-   has negative-control tests: a planted new dependent fails it, and a
-   planted stale entry fails it. Its coverage gaps (for example a
-   dependency added only through a BUILD-file install line) are listed in
-   its README rather than reported as a pass.
+   `pyproject.toml` including `tool.uv.sources`, `package.json` including
+   `file:` deps, `go.mod` including `// indirect` and `replace`,
+   `*.gemspec`/`Gemfile`, `Makefile.PL`/`cpanfile`, `*.rockspec`, `mix.exs`,
+   `*.cabal`; `pom.xml`, Gradle, `Package.swift`, `*.csproj`/`*.fsproj`,
+   `pubspec.yaml` and dune files get a coarse token scan). The gate has
+   negative-control tests: a planted new dependent fails it, a planted stale
+   entry fails it, allowlist growth against the base ref fails it, and the
+   IIR naming traps below are not flagged.
+
+   What the gate decides, as built:
+   - **Allowlist shape.** Keyed by package path, each entry records the
+     Route-A names the package declares (`depends_on`) and whether the
+     package is itself Route A by name (`route_a`). A listed package that
+     gains another Route-A dependency fails like a new dependent; a listed
+     dependency that disappears is stale. A freshly added `ir-to-foo` with no
+     dependencies yet is a new `route_a` entry, so it fails too.
+   - **Route-A names.** `compiler-ir`, `ir-optimizer`, `cir-to-compiler-ir`,
+     anything starting `ir-to-` (anchored, so `iir-to-*` and
+     `semantic-ir-to-*` are Route B), the frontends `brainfuck-`, `nib-`,
+     `oct-` and `algol-ir-compiler`, and `dartmouth-basic-ir-compiler` in
+     Rust, Python and Go only. Wrapper packages (`nib-compiler`,
+     `brainfuck-{clr,jvm,wasm}-compiler`, `intel-{4004,8008}-ir-validator`
+     and the like) become Route A in a language only when they themselves
+     depend on Route A there, so depending on one is caught too.
+   - **`compiler-source-map` is not Route A.** It is a neutral position table;
+     it is listed only where its own manifest depends on `compiler-ir`
+     (today Python and Perl).
+   - **Unclassified frontends fail.** A package named `*-ir-compiler` that is
+     neither a Route-A frontend nor a known IIR frontend (`twig-ir-compiler`,
+     `dartmouth-basic-ir-compiler`) fails the gate until it is classified.
+
+   Coverage gaps, listed rather than reported as a pass: only **direct**
+   dependencies are seen (depending on `codegen-core`, which depends on
+   `compiler-ir`, is not flagged); a dependency that exists only as a `BUILD`
+   install line or a source `import`, with no manifest entry, is invisible;
+   `requirements*.txt`, lockfiles and `go.work` are not read; only packages
+   under `code/packages/<lang>/<name>` and `code/programs/<lang>/<name>` are
+   scanned, with manifests at most two directories below the package root;
+   the generic token scan for other ecosystems is coarse and has never run
+   against a real Route-A dependent.
+
+   Fail-closed choices from the security review:
+   - Path-like names are resolved with `normpath` before the last segment is taken, so `file:../compiler-ir/.` still names `compiler-ir`.
+   - A Go major-version suffix (`/v2`) is dropped, and backticks are stripped.
+   - Every npm dependency value is read, not just the key, because an alias key is arbitrary. That covers `file:`, `link:` and bare `../x` paths and `npm:` aliases.
+   - `[-_.]+` collapses to one separator, as in PEP 503.
+   - Go directives accept tabs and quoted paths or versions.
+   - Comments are not stripped from `mix.exs`, rockspecs or Perl manifests, so a commented-out dependency counts.
+   - `go.mod` comments are stripped only outside quotes, and Cabal comments only as whole lines.
+   - A tracked symlink or submodule under a package root is an error.
+
+   Two limits are accepted, not solved:
+   - The gate runs from the PR's own checkout, so a PR can weaken the script or its CI step. That is the same trust model as every other repo gate, and review of `code/scripts/` changes is the backstop.
+   - A base ref with no allowlist is treated as the bootstrap. That is safe only while `origin/main` carries the allowlist.
+
+   The seeded allowlist held 145 packages
+   (Python 41, Rust 31, Go 19, TypeScript 15, Elixir 9, Haskell 8, Perl 8,
+   Lua 7, Ruby 7). Phase 1's first step (#21103) removed
+   `rust/codegen-core`'s dependency on `compiler-ir` and `ir-optimizer`, so
+   it holds 144 (Rust 30) as the gate lands.
 
 ### Phase 1: decouple Rust Route B from Route A
 

@@ -1,0 +1,11 @@
+{
+  "name": "G7",
+  "bytes": 37,
+  "steps": 180,
+  "halted": true,
+  "acc": 0,
+  "carry": 0,
+  "pc": 3,
+  "registers": [0, 1, 13, 5, 7, 7, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+  "image": "500301d0b2d1b3d0b4d7b5f1a495f3f7b6a61424f1a283b6a3b2a6b3d1b1f1a481b4400bc0"
+}
