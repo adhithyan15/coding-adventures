@@ -661,7 +661,7 @@ class CorpusTests(unittest.TestCase):
         )
         self.assertEqual(
             runner.repository_source_input_boundary_digest(boundary),
-            "7a16d709e662178a81ca3543576b212877ab0ac1f55188a71eb78adae328e67d",
+            "1116b6aa5bc2844059e066bba442db424f7fa30d42d943d1c8d6ec14f978877e",
         )
         by_id = {entry["id"]: entry for entry in boundary["boundaries"]}
         dart_hash_map = by_id["dart-hash-map-v1-corpus-input"]
