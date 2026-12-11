@@ -605,7 +605,7 @@ New routes:
 | `/factory/timeline/` | Generated from git history, by month and thread |
 | `/blog/<slug>.html` | Existing pattern |
 
-**Preserved routes (gated by PF-011):** `/`, `transistors/`, `logic-gates/`, `arithmetic/`, `arm1-web/`, `busicom/`, `eniac/`, `electronics-visualizers/`, `nib-web/`, `lattice/`, `commonmark/`, `code39/`, `engram/`, `engram-docs/`, `journal/`, `ml-learning/`, `language-ladder/`, `human-languages/books/`, `mosaic-docs/`, the task-app path, `blog/index.html`, `blog/rss.xml`, and the three existing posts. Root anchors `#paths`, `#labs` and `#forme` are kept.
+**Preserved routes (gated by PF-011):** `/`, `transistors/`, `logic-gates/`, `arithmetic/`, `arm1-web/`, `busicom/`, `eniac/`, `electronics-visualizers/`, `nib-web/`, `lattice/`, `commonmark/`, `code39/`, `engram/`, `engram-docs/`, `journal/`, `ml-learning/`, `human-languages/books/`, `mosaic-docs/`, the task-app path, `blog/index.html`, `blog/rss.xml`, and the three existing posts. Root anchors `#paths`, `#labs` and `#forme` are kept. (`language-ladder/` was dropped from this list when the app was retired.)
 
 ### 5.2 Build architecture
 - **New site** `code/sites/products`, a sibling of `landing-page` and `blog`. It reuses their stage DAG: source → parse → resolve-assets → route → render → load-assets → emit. It is multi-route, so `landing-page/verify.ts`'s single-route rule stays untouched.
