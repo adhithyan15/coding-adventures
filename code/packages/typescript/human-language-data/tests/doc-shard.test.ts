@@ -114,6 +114,17 @@ const SPANISH_CHANGE_NOTES_BASELINE = {
  * healthy changelog.
  */
 const MIN_SHARDABLE_ENTRIES = 10;
+
+/**
+ * Documents deliberately sharded below `MIN_SHARDABLE_ENTRIES`, each with the
+ * lower floor it must still clear. An explicit per-path entry, not a lowered
+ * global floor, so a document that is simply too small still fails by default.
+ * Spec: code/specs/site-changelog-sharding.md ("Below the usual floor").
+ */
+const SMALL_DOCUMENT_FLOORS: Readonly<Record<string, number>> = {
+  "code/sites/landing-page/CHANGELOG.md": 5,
+  "code/sites/blog/CHANGELOG.md": 5,
+};
 const DUCTUS_PLAN: DocShardPlan = {
   path: DUCTUS_CHANGELOG,
   headingLevel: 3,
@@ -1364,7 +1375,9 @@ describe("the real documents", () => {
         // bottleneck and the document should not have a plan at all. So this
         // now fails for documents that should not be here, rather than for
         // documents that are merely smaller than the first four migrated.
-        expect(fromShards.length).toBeGreaterThan(MIN_SHARDABLE_ENTRIES);
+        expect(fromShards.length).toBeGreaterThan(
+          SMALL_DOCUMENT_FLOORS[plan.path] ?? MIN_SHARDABLE_ENTRIES,
+        );
       }
     });
 
