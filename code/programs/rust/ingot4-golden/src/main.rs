@@ -39,7 +39,7 @@ fn run(args: &[String]) -> Result<(), GoldenError> {
         "check" => {
             for l in check(&store)? {
                 println!(
-                    "ok {:<4} {:>3} bytes {:>4} steps, both oracles agree",
+                    "ok {:<4} {:>3} bytes {:>4} steps, simulator + gate-level + netlist (W=8, W=12) agree",
                     l.name, l.bytes, l.steps
                 );
             }
