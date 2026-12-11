@@ -53,12 +53,16 @@ import { docsHref, docsInventory, docsRoutes, renderDocs } from "./render-docs.t
 import { createSiteDiagrams, diagramRoute } from "./diagrams.ts";
 import { DATA_ROOT, LINES, MEASURED_AT, lineId, parseProductModel, type ProductModel } from "./model.ts";
 import { indexPackages, loadPackages, parsePackages, slugsOfLine, type PackagesIndex } from "./packages-model.ts";
+import { createTranspilerLatticeCompiler } from "@coding-adventures/forme-style-lattice/src/transpiler.ts";
+import { loadSiteCss } from "./site-styles.ts";
 import { PACKAGES_ROUTE, packageRoutes, productPackageLinks, renderPackages } from "./render-packages.ts";
 
 export { BASE, FORME_LINK, REPO_URL, SITE_ORIGIN };
 
 interface RenderProductsConfig {
   readonly cssPath: string;
+  /** Lattice sources compiled in front of `cssPath` (tokens.lattice); see site-styles.ts. */
+  readonly latticePaths?: readonly string[];
   /** Directory of `*.page` prose pages. */
   readonly pagesDir: string;
   /** The wayback collection (`data/wayback.collection`), rendered at /products/wayback/. */
@@ -94,6 +98,7 @@ const renderProducts = defineStage({
     required: ["cssPath", "pagesDir", "waybackPath", "statsDir", "repoRoot"],
     properties: {
       cssPath: { type: "string" },
+      latticePaths: { type: "array", items: { type: "string" } },
       pagesDir: { type: "string" },
       waybackPath: { type: "string" },
       statsDir: { type: "string" },
@@ -108,8 +113,22 @@ const renderProducts = defineStage({
     if (typeof config?.cssPath !== "string" || config.cssPath.length === 0) {
       throw new Error("site-products-render: config.cssPath must be a non-empty string");
     }
-    const css = await readFile(resolve(config.cssPath), "utf8");
-    if (css.includes("</style")) throw new Error("site-products-render: CSS must not contain a closing style tag");
+    // The reader is scoped to exactly the files the config names: the CSS
+    // fallback and the Lattice sources. Anything else is refused, so the
+    // style loader cannot be talked into reading another file.
+    const latticePaths = config.latticePaths ?? [];
+    const readable = new Set([config.cssPath, ...latticePaths].map(path => resolve(path)));
+    const css = await loadSiteCss({
+      cssPath: config.cssPath,
+      latticePaths,
+      readText: path => {
+        const full = resolve(path);
+        if (!readable.has(full)) return Promise.reject(new Error(`site-products-render: ${path} is not a configured style source`));
+        return readFile(full, "utf8");
+      },
+      compiler: createTranspilerLatticeCompiler(),
+    });
+    if (/<\/style/i.test(css)) throw new Error("site-products-render: CSS must not contain a closing style tag");
 
     // The catalog needs every product, so drain the stream first, then sort
     // by slug: output order never depends on file-system or stage timing.
