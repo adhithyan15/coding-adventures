@@ -50,7 +50,7 @@
 //! *something* is compared, not that *each* thing is.
 
 use crate::claim::Claim;
-use crate::error::{Code, Failure};
+use crate::error::{echo, Code, Failure};
 use crate::eval::{groups, machine_confirms, point_eval};
 use crate::limits::Limits;
 use crate::miter::Miter;
@@ -251,7 +251,8 @@ pub fn conj_controls(
             Some(_) => killed += 1,
             None => {
                 return Err(hw06(format!(
-                    "the control for compared group {name} is UNSAT: that group is not really compared (vacuous miter)"
+                    "the control for compared group {} is UNSAT: that group is not really compared (vacuous miter)",
+                    echo(name)
                 )))
             }
         }
