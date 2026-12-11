@@ -1,6 +1,6 @@
 -- Generated from the reviewed language source-input registry.
 -- Reviewed package-data projection; tests check the full registry and digest.
-return { digest = "d7f3c713afe08a6fa2cc89f1482461890a4117ea10099e1a20baf0f67eecff92", data = {
+return { digest = "9132b8f1cdb788c45068f67b3657ba3bcc375e2db209534d1fa4bbbfd1ae7cfa", data = {
   ["languages"] = {
     {
       ["case_alias_groups"] = {
@@ -1647,6 +1647,7 @@ return { digest = "d7f3c713afe08a6fa2cc89f1482461890a4117ea10099e1a20baf0f67eecf
             "data/.2026-12-05-gates-that-fail-closed.md.id.json",
             "data/.2026-12-06-green-is-not-mergeable.md.id.json",
             "data/.2026-12-07-nesting-dolls-supply-chain-defence.md.id.json",
+            "data/.2026-12-07-zero-javascript-delivery.md.id.json",
             "data/.2026-12-08-rce-in-our-own-books-workflow.md.id.json",
             "data/.2026-12-09-dijkstra-exhausted.md.id.json",
             "data/.2026-12-09-hamurabi-on-a-pdp-8.md.id.json",
@@ -1672,6 +1673,7 @@ return { digest = "d7f3c713afe08a6fa2cc89f1482461890a4117ea10099e1a20baf0f67eecf
             "data/2026-12-05-gates-that-fail-closed.md",
             "data/2026-12-06-green-is-not-mergeable.md",
             "data/2026-12-07-nesting-dolls-supply-chain-defence.md",
+            "data/2026-12-07-zero-javascript-delivery.md",
             "data/2026-12-08-rce-in-our-own-books-workflow.md",
             "data/2026-12-09-dijkstra-exhausted.md",
             "data/2026-12-09-hamurabi-on-a-pdp-8.md",

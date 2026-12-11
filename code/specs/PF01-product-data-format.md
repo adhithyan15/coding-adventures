@@ -89,7 +89,8 @@ Any string in a product file may contain `{{stat:counts.packages}}`. The key is 
 ## 6. Optional `docs` (PF-021)
 
 A product that has a documentation site lists its pages in `docs`. This is an
-optional field (the other is `screenshots`, section 7).
+optional field (the others are `screenshots`, section 7, and `showcase`,
+section 8).
 
 Each entry has:
 
@@ -145,3 +146,33 @@ The lint refuses all of the following:
 - a `src` that is not tracked;
 - a `commit` that is not 7 to 40 lowercase hex digits;
 - a duplicate `src` within one product.
+
+## 8. Optional `showcase`: a benefits-first landing page
+
+A product may opt into a designed introduction without replacing its evidence,
+limitations, documentation, commands or source sections. `showcase` is a closed
+object with non-empty plain-text `eyebrow`, `headline` and `summary` fields,
+plus `benefits` and `workflow` arrays. Each array has two to six entries; every
+entry is exactly `{title, body}` with non-empty plain-text strings. Unknown
+fields, wrong types and unbounded arrays fail both product validators. All
+showcase strings participate in privacy/claims checks and forbid stat tokens,
+as other authored product copy does. The renderer escapes all text.
+
+The introduction keeps one page h1, adds accessible benefit cards and an
+ordered build-to-delivery diagram, and uses the existing product demo/docs
+links as calls to action. It adds no JavaScript, remote fonts or external
+assets. CSS must remain scoped and responsive, retain visible keyboard focus,
+and support the existing light/dark and reduced-motion behavior.
+
+Forme is the first consumer. Explain static HTML, zero JavaScript by default,
+route-specific interactivity, delivery from static hosts/CDNs, typed stages,
+incremental work and inspectable artifacts. Scope zero-JS claims to static
+output; optional islands can add scripts. Cache behavior depends on the host's
+HTTP policy. Publish no speedup, cache-hit ratio or fresh Lighthouse score
+without a measurement. Preserve the distinction between shipped output,
+existing test infrastructure and future exhaustive release validation.
+
+The first accompanying article explains this delivery contract with a
+reproducible source-checkout build/check. Further articles and validation work
+are separate, tracked increments and do not block this landing-page change.
+
