@@ -1,0 +1,2 @@
+- Pages for the shared virtual machines and IRs, each with a limitations list from checking the repository: `lang-vm` (the interpreter IR, register VM, JIT and AOT core), `semantic-ir`, `paint-vm`, `neural` (the neural graph VM) and `wasm-runtime` (Languages & Compilers, Interfaces & Apps, Machines). Every command was run on the branch. The pages are registered as build-tool source inputs, and the spec files they cite were added to the products repository-input list in the Go build tool.
+

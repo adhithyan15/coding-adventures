@@ -1,0 +1,1 @@
+- Deploy ownership: the products deploy now owns `products/`, `factory/` and `about/`; `route-preservation.ts` allows exactly those prefixes (the dry-run assertion is `assertPlanTouchesOnlyOwnedRoutes`) and refuses them as "preserved" routes. `deploy-products.yml` checks and curls the new pages and triggers on `code/sites/data/**`.
