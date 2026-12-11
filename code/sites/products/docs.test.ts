@@ -276,6 +276,8 @@ describe("Built with Forme generator", () => {
 describe("generators against the real repository", () => {
   const io = gitRepoIo(repoRoot);
   it("counts the CLI spec files exactly as git does", () => {
+    // The oracle greps the WHOLE repository, not findSpecs' SPEC_PATHSPECS: if a
+    // spec ever lands outside those trees, the counts differ and this fails.
     const grepped = execFileSync(gitExecutable(), ["grep", "-l", "-F", '"cli_builder_spec_version"', "--", ":(glob)**/*.json"], { cwd: repoRoot, encoding: "utf8", maxBuffer: 1 << 28 }).split("\n").filter(Boolean);
     const scan = findSpecs(io);
     expect(scan.specs.length + scan.rejected.length).toBe(grepped.length);
