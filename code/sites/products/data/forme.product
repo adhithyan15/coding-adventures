@@ -25,8 +25,8 @@
       "note": "the terminal renderer stage has its own unit tests; the same pipeline also renders HTML, and a LaTeX style mapper exists (forme-style-to-latex). These are output formats, not the language execution matrix that the Cross-backend badge means"
     }
   ],
-  "pitch": "Author content once and publish it to the web, a terminal or LaTeX through one typed, capability-aware pipeline. It builds the page you are reading.",
-  "why": "Blogs, docs sites, books and landing pages are usually separate tools, yet each does the same six things: read a source, parse it, collect, transform, render, emit. FM00 (#1153, 2026-04-23) argues they are configurations of one typed DAG of stages. The forcing function was the repository's own blog and landing page. This products site is the latest tenant: its 7-stage config, byte-reproducible output and claims lint are all code in code/sites/products.",
+  "pitch": "Publish complete HTML with zero JavaScript by default. Compose typed stages, add interactivity where it is needed, and serve the resulting files from your static host.",
+  "why": "Blogs, documentation and print tools often repeat the same source, parse, collect, transform, render and delivery work. When that work is tied to one output, a parser improvement or a new format becomes a change in several places. Forme makes the stages and their shared models explicit so content can move through different renderers and delivery adapters. Building the smallest artifact each page needs follows from that separation: a static document needs complete HTML, not a client runtime.",
   "how": [
     "A site is a configuration of typed stages (source, parse, route, render, load assets, emit, deploy). The router is the sole owner of URL policy, and exact affected-stage scheduling (#13827) re-runs only the stages a change touches.",
     "Pages are no-JS by default: an interactivity IR adds a script only to the route that declares one. This products site ships zero script tags, and verify.ts fails the build if any appear.",
@@ -36,8 +36,8 @@
   ],
   "demo": {
     "kind": "page",
-    "href": "/coding-adventures/blog/",
-    "label": "Read the blog, built with Forme"
+    "href": "/coding-adventures/blog/2026-12-07-zero-javascript-delivery.html",
+    "label": "Why zero JavaScript matters"
   },
   "commands": [
     {
@@ -57,7 +57,8 @@
     "There is no npm release and no npx install story yet: Forme is used from this repository through file: dependencies and the bootstrap script.",
     "The shipped blog and landing-page configs still set reproducibleBuild: false; only this products site pins its build time.",
     "The 1,000-page benchmark runs on the blog and landing page, not on this site. The Lighthouse budget does run on this site's catalog and a product page (npm run quality:products in code/sites/blog, in the products deploy workflow); verify.ts adds structure, hashes and claims checks.",
-    "The published build report carries a content id (sha256 of every page's hash) rather than Forme's internal build id, and no timings: Forme's report has none, and timings would break byte-reproducible builds."
+    "The published build report carries a content id (sha256 of every page's hash) rather than Forme's internal build id, and no timings: Forme's report has none, and timings would break byte-reproducible builds.",
+    "The existing site, performance and conformance checks are not exhaustive release validation of every Forme or Markdown dependency. Capability sandboxes, hostile-input, property and recorded-fuzz coverage need qualification per component."
   ],
   "timeline": [
     {
@@ -105,13 +106,14 @@
     "code/specs/FM00-forme-vision.md",
     "code/specs/FM00-forme-completion-roadmap.md",
     "code/specs/FM01-forme-kernel.md",
-    "code/specs/FM03-forme-orchestrator.md"
+    "code/specs/FM03-forme-orchestrator.md",
+    "code/sites/blog/data/2026-12-07-zero-javascript-delivery.md"
   ],
   "builtFrom": [
     "cli-builder"
   ],
   "usedBy": [],
-  "posts": ["2026-05-08-capability-typed-stages", "2026-05-12-why-forme", "2026-05-15-hello-forme"],
+  "posts": ["2026-05-08-capability-typed-stages", "2026-05-12-why-forme", "2026-05-15-hello-forme", "2026-12-07-zero-javascript-delivery"],
   "docs": [
     {
       "slug": "what-forme-is",
@@ -297,5 +299,42 @@
         "generated": "forme-built-with"
       }
     }
-  ]
+  ],
+  "showcase": {
+    "eyebrow": "Zero JavaScript by default",
+    "headline": "Complete pages. Ready to serve.",
+    "summary": "Build complete HTML without a client runtime. Compose publishing stages and add JavaScript only to the routes that declare interactivity.",
+    "benefits": [
+      {
+        "title": "Zero JavaScript by default",
+        "body": "Static pages have no client runtime to download, parse or hydrate before the content is readable. This products site enforces zero script tags in its build verification."
+      },
+      {
+        "title": "A natural fit for edge delivery",
+        "body": "The output is a set of files you can serve from static hosting or a CDN. Cache headers, revalidation and freshness remain explicit choices for your host."
+      },
+      {
+        "title": "One source, more ways to read",
+        "body": "The blog pipeline renders HTML and terminal output from the same content. A shared Style IR also has a LaTeX translator, with support boundaries recorded explicitly."
+      },
+      {
+        "title": "Inspect the work and the result",
+        "body": "Typed stages make the build visible. Incremental scheduling reuses unaffected work, while this site publishes per-file hashes and checks that clean builds agree."
+      }
+    ],
+    "workflow": [
+      {
+        "title": "Write the content",
+        "body": "Markdown and structured data become a shared document model."
+      },
+      {
+        "title": "Compose the build",
+        "body": "Typed stages parse, transform, route and render the content."
+      },
+      {
+        "title": "Serve complete pages",
+        "body": "HTML, CSS and declared assets go to your hosting provider. Interactivity is a per-route choice."
+      }
+    ]
+  }
 }
