@@ -40,8 +40,12 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          git clone --quiet --depth 1 --branch gh-pages --single-branch \
-            "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" site
+          # Pass the token as a per-command header so it is never written to
+          # .git/config (a token in the clone URL would be).
+          AUTH="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          echo "::add-mask::${AUTH}"
+          git -c http.extraheader="$AUTH" clone --quiet --depth 1 --branch gh-pages --single-branch \
+            "https://github.com/${GITHUB_REPOSITORY}.git" site
           cd site
           if [ ! -d language-ladder ]; then
             echo "language-ladder/ is already gone; nothing to do."
@@ -52,4 +56,4 @@ jobs:
           git -c user.name="github-actions[bot]" \
               -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
               commit --quiet -m "chore: retire Language Ladder (deprecated; books are published separately)"
-          git push --quiet origin HEAD:gh-pages
+          git -c http.extraheader="$AUTH" push --quiet origin HEAD:gh-pages
