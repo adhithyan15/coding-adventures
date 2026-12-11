@@ -26,6 +26,15 @@ venv/
 /.lua/
 /.luarocks/
 
+# Build output of tools built inside the checkout during CI (for example the
+# Haskell build tool under code/programs/, which has no per-language ignore
+# like code/packages/haskell/.gitignore). Never tracked; generated only.
+dist-newstyle/
+.stack-work/
+.zig-cache/
+zig-cache/
+zig-out/
+
 # uv
 uv.lock
 

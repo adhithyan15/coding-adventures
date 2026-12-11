@@ -34,3 +34,13 @@ every action or script that writes under `$GITHUB_WORKSPACE` (`--prefix`,
 `path:`, actions with an install-path input and its default) and ignore them
 all in one change. The guard's preview is cut at 1024 characters, so the first
 error may not name every directory.
+
+**And once more, for build output.** The next run failed on
+`code/programs/haskell/build-tool/dist-newstyle/`: CI builds the language build
+tools inside the checkout, and only `code/packages/haskell/.gitignore` ignored
+`dist-newstyle/`; `code/programs/` had no such rule. The end-of-job disk-usage
+listing (`code/scripts/ci/disk-watch.sh`, "largest directories under code/")
+names every big in-tree directory, so check each against
+`git check-ignore --no-index <dir>/x` in one pass instead of reading only the
+guard's 1024-character preview. Root-level generic rules (`dist-newstyle/`,
+`.stack-work/`, `zig-out/`, ...) now cover programs as well as packages.
