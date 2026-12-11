@@ -149,6 +149,32 @@ preview server serves both deploy outputs as one in-memory site at
 prefix locally, reloads browsers after successful rebuilds, and preserves the
 last good blog when an edit produces a build error.
 
+## Every-page responsive audit (PF02a)
+
+`npm run quality:responsive` is the route-complete mobile geometry gate: every
+`*.html` in the built artifact is loaded in Chrome (JavaScript disabled, light
+theme) at 320, 360, 390, 768 and 1280 CSS px, narrowest first, and measured for
+page overflow, uncontained or clipped content, inaccessible scroll regions,
+text rendered under 12 px, disabled zoom, missing stylesheets and distorted
+images. The verdict is `PASS`, `FAIL` or `INCOMPLETE`; a page, manifest entry or
+state that was not checked can never produce `PASS`.
+
+```
+export CHROME_PATH=/abs/path/to/chrome
+npm run quality:responsive -- --out /tmp/report.json =../products/dist
+# <dest>=<dir> publishes <dir> at /coding-adventures/<dest>/; "=<dir>" is the site root.
+# The Forme deploy manifest next to the dist directory (../.forme/deploy-input/) is
+# reconciled automatically; --manifest <dest>=<path> names another,
+# --allow-missing-manifest accepts its absence.
+```
+
+The browser is given no network: only files from the named directories are
+served, every other request is aborted and reported. `responsive-audit-core.ts`
+is pure and unit-tested; `fixtures/responsive/` holds the negative controls that
+`responsive-audit.fixtures.test.ts` runs through the real audit (set `CHROME_PATH`
+or they are reported as skipped). Design and CI wiring:
+[PF02a](../../specs/PF02a-responsive-geometry-gate.md).
+
 ## Layout
 
 - `data/` — Markdown posts. Frontmatter is `key: value` only (the v0

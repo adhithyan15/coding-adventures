@@ -490,6 +490,7 @@ Today a Nib program already produces identical results on the behavioural and ga
 
 **Slices.**
 - **PF-047a: Simulated-board endpoint.**
+  - Status: done (#20589).
   - What: `board-vm sim` or a `loopback://` endpoint, about 200 lines.
   - Done when: `repl`, `caps`, `blink` and `eject` run in a terminal with no hardware, and a scripted session is checked in CI.
 - **PF-047b: In-browser demo.**
@@ -632,6 +633,15 @@ Adapted from the Lattice page's sections:
 
 The page uses no JavaScript by default. Interactive demos are separate apps that the page links to, which keeps the strict CSP intact.
 
+The first incremental CLI Builder docs improvement is a source-backed Unix-tools
+walkthrough: show the actual `head` contract, generated help, a successful
+invocation, an invalid flag with its exit status, and `wc` as a second consumer.
+Include source-checkout prerequisites without implying an npm release exists.
+Render the walkthrough from the TypeScript package README, link it from the
+product page, and verify the documented commands against the real programs.
+The broader sandbox, hostile-input, property, recorded-fuzz and quality gates
+remain separate delivery slices; they do not block this documentation change.
+
 ### 5.4 Gates, all fail-closed in CI
 1. **Accessibility and performance.** Extend `code/sites/blog/web-quality.ts` to cover `/`, `/products/`, one product page and `/factory/`. Accessibility must be 1.0 and performance at least 0.95 (median of 5), with per-resource byte ceilings, a no-JS fallback and the strict CSP.
 2. **Reproducibility.** `reproducibleBuild: true` for the products site. A two-build byte-identical check runs in CI, and a sha256 manifest is verified as in `verify.ts`.
@@ -693,6 +703,9 @@ The page uses no JavaScript by default. Interactive demos are separate apps that
   - no other spec is changed.
 
 **PF-002: Status/evidence vocabulary and claims lint.**
+
+Status: done (#20596).
+
 - Depends on: PF-001.
 - What: a PF01 spec with the §2.1 vocabulary, plus `portfolio_claims_lint.py` with tests.
 - Done when:
@@ -703,6 +716,9 @@ The page uses no JavaScript by default. Interactive demos are separate apps that
   - test coverage is at least 95%.
 
 **PF-003: Generated statistics.**
+
+Status: done (#20591).
+
 - Depends on: PF-001.
 - What: `portfolio_stats.py` and `portfolio-stats.json`, with tests.
 - Done when:
@@ -711,26 +727,41 @@ The page uses no JavaScript by default. Interactive demos are separate apps that
   - the CI-series snapshot is committed with the commands that produced it.
 
 **PF-004: Overclaim fixes (docs only).**
+
+Status: done (#20593).
+
 - Depends on: PF-002.
 - What: the ten §4.6 fixes.
 - Done when: all ten are fixed and the claims lint passes on the touched documents.
 
 **PF-005: `.gitattributes`.**
+
+Status: done (#20595).
+
 - Depends on: nothing.
 - What: mark loop state, generated corpora and compiled grammars `linguist-generated`.
 - Done when: the GitHub language bar is checked after merge and loop-state files collapse in diffs.
 
 **PF-006: Repository metadata.**
+
+Status: done (owner, verified 2026-12-09): description, homepage, topics and MIT licence are set on the repository.
+
 - Depends on: owner OK.
 - What: one `gh repo edit` (§4.2).
 - Done when: the description, homepage and topics are set.
 
 **PF-007: LICENSE.**
+
+Status: done (#20662).
+
 - Depends on: an owner decision. Decided 2026-12-01: all code is MIT; books and other released content keep CC BY-SA 4.0 or the licence they already carry.
 - What: add the file and fix the README. The root `LICENSE` (MIT) and `LICENSING.md` (which content is under which licence) record the decision.
 - Done when: GitHub detects the license, and the package metadata is consistent or its exceptions are documented.
 
 **PF-008: Privacy lint.**
+
+Status: done (#20598).
+
 - Depends on: PF-001.
 - What: the lint script, wired into the site build.
 - Done when: it refuses seeded fixtures for each pattern and the private wordlist is never committed.
@@ -738,6 +769,9 @@ The page uses no JavaScript by default. Interactive demos are separate apps that
 ### W1. Front door
 
 **PF-010: `code/sites/products` scaffolding.**
+
+Status: done (#20600).
+
 - Depends on: PF-002, PF-003, PF-008.
 - What: the `.product` parser and renderer, the catalog, three seed pages (build-tool, kiln, lattice), and `deploy-products.yml`.
 - Done when:
@@ -747,6 +781,9 @@ The page uses no JavaScript by default. Interactive demos are separate apps that
   - sibling gh-pages directories are preserved (verified by a dry-run listing).
 
 **PF-011: Route-preservation gate.**
+
+Status: done (#20600), preserved-route deploy check.
+
 - Depends on: PF-010.
 - What: the build-time and post-deploy check.
 - Done when:
@@ -754,6 +791,9 @@ The page uses no JavaScript by default. Interactive demos are separate apps that
   - removing any one of them fails CI in a test fixture.
 
 **PF-012: Landing redesign.**
+
+Status: done (#20709).
+
 - Depends on: PF-003 and PF-010.
 - What: the front door.
 - Done when:
@@ -764,6 +804,9 @@ The page uses no JavaScript by default. Interactive demos are separate apps that
   - there is one-click navigation to the three doors.
 
 **PF-013: `/factory/`.**
+
+Status: done (#20893).
+
 - Depends on: PF-003 and PF-010.
 - What: the "How it's built" page.
 - Done when:
@@ -772,6 +815,9 @@ The page uses no JavaScript by default. Interactive demos are separate apps that
   - it passes the gates.
 
 **PF-014: `/factory/lessons/`.**
+
+Status: done (#20893); categorisation done (#20781). The last 14 uncategorised lessons were filed in the commit that records this status.
+
 - Depends on: PF-010.
 - What: the curated Top 25, generated counts, and the categorisation of the 328 uncategorised lessons. The categorisation is a separate Haiku-batched PR that touches only frontmatter.
 - Done when:
@@ -780,6 +826,9 @@ The page uses no JavaScript by default. Interactive demos are separate apps that
   - each Top-25 entry links lesson → PR → fix.
 
 **PF-015: README rewrite.**
+
+Status: done (#20635).
+
 - Depends on: PF-003 and PF-012.
 - What: the §4.1 rewrite.
 - Done when:
@@ -794,6 +843,8 @@ The page uses no JavaScript by default. Interactive demos are separate apps that
 - Done when: the profile renders, the repo is pinned, and the privacy lint is clean.
 
 **PF-019: "Now building", an auto-updating activity feed on `/factory/`** (owner request, 2026-12-01).
+
+Status: done (#20893).
 
 **What.** A section on `/factory/`, plus a per-product "Recent activity" block on each product page. It shows what the factory is working on right now and which product, spec and backlog item each change belongs to. Generated, never hand-written.
 
@@ -830,6 +881,9 @@ The page uses no JavaScript by default. Interactive demos are separate apps that
 **Framing.** The repository is "a bit of a wayback machine": it brings old technology back to life, to understand and appreciate the ingenuity of the people who built it and the constraints they worked within.
 
 **PF-020a: Collection page** at `/products/wayback/`. It lists every historical reconstruction from a declarative data file, grouped as follows:
+
+Status: done (#20893).
+
 - early computers;
 - the gate-level CPU zoo (every `*-gatelevel` package);
 - historical languages;
@@ -839,6 +893,8 @@ The page uses no JavaScript by default. Interactive demos are separate apps that
 Each entry has: era, what was rebuilt, the constraint or ingenuity it shows, status (§2.1), source paths, live demo and spec. The README, landing page and `/about/` link to it.
 
 **PF-020b: A landing page for every package, with honest completeness against the VER ladder** (owner clarification, 2026-12-01: all packages, not only simulators).
+
+Status: done (#20893).
 
 **Scale and shape.** One page per package name at `/products/packages/<name>/`: 2,320 distinct names across 6,063 `code/packages/<lane>/<name>` directories (2026-12-01). Each page has a per-lane table for its mirrors. There is also an index at `/products/packages/`, searchable without JavaScript: grouped by product line and first letter, and linked from each product page's "built from" list. Everything is generated from the repository at build time, and nothing is hand-written per package.
 
@@ -886,6 +942,8 @@ Each entry has: era, what was rebuilt, the constraint or ingenuity it shows, sta
 
 **PF-020c: Package pages are the published documentation, kept current by agents** (owner direction, 2026-12-01).
 
+Status: done (#20893).
+
 **Goal.** Every package can eventually be published to its own registry on its own (crates.io, npm, PyPI, RubyGems, Hex, pub.dev, NuGet, Maven Central, Go modules, …). It must have no third-party dependencies (VER31 F8). Any in-repository dependencies are either published first, leaf to root, or packaged into the artifact as source. Its landing page then tells a user exactly how to use it.
 
 **Content comes from text in the package.** The page is generated from plain-text files inside the package directory, never from text in the site:
@@ -908,6 +966,8 @@ So the agent that changes or fixes a package updates its README or docs in the s
 - the first published package shows a working install command with a provenance link.
 
 **PF-021: Full documentation sites for flagship products, built with Forme** (owner request, 2026-12-01). This is also a deliberate Forme stress test.
+
+Status: done (#20893).
 
 **What.** A flagship product gets a multi-page docs section under its product page, rendered by Forme from markdown that already lives in the repository. The section has a landing page, a persistent sidebar, previous/next links, per-page tables of contents, and code samples in each lane's language. It is no-JS by default; search is a later island.
 
@@ -945,6 +1005,9 @@ So the agent that changes or fixes a package updates its README or docs in the s
 - any Forme bugs or gaps the stress test finds are filed as lessons and backlog rows, and fixed when they are small.
 
 **PF-017: `/about/`, the maintainer's page.**
+
+Status: done (#20893).
+
 - Depends on: PF-010.
 - What: a short personal landing page inside the site, owner-approved (2026-11-30). It tells how the project grew:
   - **Origin:** wanting to teach computer science and computer architecture from first principles (transistors → gates → CPUs → languages). This grew out of years of volunteer CS teaching.
@@ -956,6 +1019,9 @@ So the agent that changes or fixes a package updates its README or docs in the s
   - the §5.4 gates pass.
 
 **PF-018: The agentic engineering playbook (`/factory/playbook/`).** This is the "how" behind S1, written so another team can adopt it. Its sections:
+
+Status: page done (#20893). Open: the agent-platform independence section is not on the playbook page (it links to /factory/#platforms), and PF-018b and PF-018c are not done.
+
 - specs first;
 - one-file-per-entry sharding;
 - worktree isolation and its costs (full checkouts of this repo take minutes, hence sparse worktrees);
@@ -992,6 +1058,8 @@ So the agent that changes or fixes a package updates its README or docs in the s
 - Done when: results are published honestly on the playbook page, including failures.
 
 **PF-059: Remove unpublishable benchmark content from the tree** (owner-directed, 2026-11-30).
+
+Status: done (#20603); follow-up PF-059b done (#20823).
 
 Scope:
 - Humanity's Last Exam (HLE) item text and answers under `code/specs/data/{adj99-hle100-run,adj72/hle-*,adj88-hle-run10,adj100-defensible-hle-reruns,adj57}` and any HLE text in `e2-correctability`. HLE asks that its items not appear in training corpora, and a public repository is exactly that.
@@ -1037,15 +1105,15 @@ These run in parallel, one PR per 2–3 products. Haiku drafts each page from th
 
 | ID | Item | Depends on | Done when |
 |---|---|---|---|
-| PF-030 | Deploy `macsyma-browser-repl` | — | `deploy-*.yml` cloned from Lattice; page 200; landing card; tests pass in CI |
-| PF-031 | Deploy `visicalc-html` | — | same |
-| PF-032 | Deploy `unix-history-simulator` | — | same |
+| PF-030 | Deploy `macsyma-browser-repl` Status: done (#20590). | — | `deploy-*.yml` cloned from Lattice; page 200; landing card; tests pass in CI |
+| PF-031 | Deploy `visicalc-html` Status: done (#20599). | — | same |
+| PF-032 | Deploy `unix-history-simulator` Status: done (#20594). | — | same |
 | PF-033 | Link `mosaic-docs` and the Trestle web host from the landing page and product pages | PF-012 | links live; route gate updated |
 | PF-034 | Warrant playground: `typescript/warrant-compiler` in the browser, with examples, claim results and counterexamples | PF-010 | zero network calls; strict CSP satisfied (script-src 'self'); tests cover 3 examples including a failing claim |
 | PF-035 | CLI Builder playground: JSON spec → parse argv live, with help output | PF-010 | uses the real TypeScript cli-builder; 3 example specs |
 | PF-036 | Grammar playground: pick a grammar → tokens and tree | PF-010 | uses the real grammar-tools; JSON, CSS, Lattice, ALGOL and Kiln grammars |
 | PF-037 | Build-graph explorer: static SVG and HTML from a real `-emit-plan` JSON at a SHA, showing changed → affected → shards | PF-010 | reproducible from a committed plan and command; no JS required for the static view |
-| PF-038 | Mosaic gallery: one component → generated React, SwiftUI, Compose, Qt and XAML source panes | PF-010 | generated by the real emitters in CI; snapshot-tested |
+| PF-038 | Mosaic gallery: one component → generated React, SwiftUI, Compose, Qt and XAML source panes Status: done (#20592). | PF-010 | generated by the real emitters in CI; snapshot-tested |
 | PF-039 | Twig playground spike: can twig-vm, or the TypeScript Twig interpreter, run in WASM cheaply? | — | a one-page go/no-go note; build only on "go" |
 
 ### W4. Flagship vertical slices
@@ -1059,6 +1127,9 @@ These run in parallel, one PR per 2–3 products. Haiku drafts each page from th
   - the result is shown on the Kiln page.
 
 **PF-041: Sandboxed install-script runner.**
+
+Status: partly done (#20610), slice 1 of 2: the macOS Seatbelt profile and allowlist policy only.
+
 - Built on `capability-os-sandbox` plus the VER08b observer. Linux first, then macOS Seatbelt.
 - Done when:
   - a benign package exits 0;
@@ -1112,9 +1183,10 @@ PF-001 → PF-002/003/008 → PF-010 → PF-012/013 → PF-015, with W2 and W3 s
 
 1. ~~**License** for the repo.~~ Decided 2026-12-01: MIT for all code; CC BY-SA 4.0 (or the existing licence) for books and other content. See `LICENSING.md`.
 2. **OK** to run `gh repo edit`, to create the public `adhithyan15/adhithyan15` profile repo, and to pin repos.
+   Status: metadata part done (PF-006, verified 2026-12-09). The profile repo and the pins are not done.
 3. **Front-door strategy.** Recommended: redesign `/` with Learn kept as the third door. Alternative: a new `/portfolio/` route, leaving `/` learning-first.
 4. **Where external profiles should point:** the front door or `/factory/`.
-5. ~~**Name for the 4-bit CPU.**~~ Decided 2026-12-07: **Ingot-4**, Apache-2.0 (a trademark check on "Ingot" remains an owner action). Avoid "Intel 4004" as a product name; describing ISA compatibility is fine.
+5. ~~**Name for the 4-bit CPU.**~~ Decided 2026-12-07: **Ingot-4**, licence **MIT** for all crates, chips and the Tiny Tapeout package (PF46 §16 Q1; ING00 §1 item 5), which replaces the earlier Apache-2.0 default. A trademark check on "Ingot" remains an owner action. Avoid "Intel 4004" as a product name; describing ISA compatibility is fine.
 6. **Tiny Tapeout or another fabrication submission** later. This involves payment and submission, which only you can do.
 7. **CI budget:** whether site PRs may push while CI is loaded. They are small, and the flagship slices are held in the queue.
 
@@ -1170,14 +1242,23 @@ See §5.1. The list is the gate input for PF-011.
 **PF-046 slices, in order.** The CPU is called "Ingot-4" (renamed from the working name "Nibble-4" on 2026-12-07; family spec ING00). Implementation is in Rust; the Python slices PF-046b/c are a frozen earlier lane (see PF46 section 15).
 
 **PF-046a: CPU spec.**
+
+Status: done (#20597).
+
 - What: the name, the ISA subset (exactly the opcodes Nib emits, taken from the compiler output), a block diagram, and the memory/IO architecture sized for Tiny Tapeout pins. This architecture is a real decision, because ROM/RAM may have to live off-chip.
 - Done when: the spec is reviewed and lists the opcodes used together with the golden programs.
 
 **PF-046b: Flip-flop primitive.** This is on the critical path.
+
+Status: done (#20606).
+
 - What: a DFF (clk, d, reset) primitive in HIR/HNL, with a `hardware-vm` model.
 - Done when: a 4-bit counter netlist simulates correctly and the JSON round-trips.
 
 **PF-046c: Structural netlist builders.**
+
+Status: done (#20607, #20609, #20613), slices 1 to 3 of 3.
+
 - What: generate the ALU, registers, PC, stack and decoder from the existing gate recipes. One PR per one or two blocks.
 - Done when: each block is exhaustively or randomly equivalent to its `intel4004-gatelevel` counterpart.
 
@@ -1197,7 +1278,7 @@ See §5.1. The list is the gate input for PF-011.
 
 **PF-046h: Real hardware (optional).**
 - FPGA: yosys + nextpnr-ice40 with a `.pcf` file and a board.
-- Silicon: a Tiny Tapeout submission (sky130 via OpenLane), with a license such as Apache-2.0 or CERN-OHL and the shuttle's `info.yaml`.
+- Silicon: a Tiny Tapeout submission (sky130 via OpenLane), with an open-source licence (MIT, per PF46 §16 Q1 and ING00 §1 item 5) and the shuttle's `info.yaml`.
 - The owner creates the account, pays, accepts the terms and submits.
 - A 4004-class design is plausibly 1–3k cells. Re-check the current tile limits before committing.
 

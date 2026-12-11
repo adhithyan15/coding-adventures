@@ -71,3 +71,17 @@ mutation(
     "TestReadersFinishOnOldViewWhileSyncBlocksAndWritersGetDisjointSequences",
     "reader blocked behind a pending Sync",
 )
+mutation(
+    "open-threads-operation-and-retained-budgets",
+    "recovered, receipt, err = storageleveldbwaltailrestore.RestoreWithBudget(device, fileSize, limits, *budget)",
+    "recovered, receipt, err = storageleveldbwaltailrestore.Restore(device, fileSize, limits)",
+    "TestOpenWithBudgetRefusalReturnsNoWriterAndMutatesNothing",
+    "operation_cap",
+)
+mutation(
+    "budget-refusal-never-publishes-a-writer",
+    "if err != nil {\n\t\treturn nil, receipt, err\n\t}",
+    "if err != nil {\n\t\treturn &Writer{}, receipt, err\n\t}",
+    "TestOpenWithBudgetRefusalReturnsNoWriterAndMutatesNothing",
+    "OpenWithBudget refusal=",
+)

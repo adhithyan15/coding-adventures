@@ -1043,7 +1043,7 @@
               "year": null,
               "yearSource": null,
               "what": "A VisiCalc-style spreadsheet that runs in the browser; its spec makes it the capstone proving the Mosaic component system can generate an application's whole view layer.",
-              "status": "Ready",
+              "status": "Live",
               "sources": [
                 "code/programs/typescript/visicalc-html",
                 "code/packages/rust/spreadsheet-core",
@@ -1055,7 +1055,7 @@
                 "label": "Open VisiCalc"
               },
               "product": null,
-              "note": "The live page deploys with a pull request that is still open; the link works once that merges."
+              "note": null
             },
             {
               "id": "macsyma",
@@ -1063,7 +1063,7 @@
               "year": "1968–82",
               "yearSource": "code/specs/HML00-historical-math-languages-roadmap.md",
               "what": "The first great computer algebra system; the browser REPL bundles a pure TypeScript symbolic runtime with no server, Python or WASM behind it.",
-              "status": "Ready",
+              "status": "Live",
               "sources": [
                 "code/programs/typescript/macsyma-browser-repl",
                 "code/packages/typescript/macsyma-runtime",
@@ -1075,7 +1075,7 @@
                 "label": "Open the Macsyma REPL"
               },
               "product": null,
-              "note": "The live page deploys with a pull request that is still open; the link works once that merges."
+              "note": null
             },
             {
               "id": "unix-history",
@@ -1083,7 +1083,7 @@
               "year": "1971",
               "yearSource": "code/specs/HOS00-historical-os-simulator.md",
               "what": "A file read through directory entry, inode, descriptor, offset and end-of-file, plus a bounded RV32I machine; an original teaching model, not a PDP-11 emulation.",
-              "status": "Ready",
+              "status": "Live",
               "sources": [
                 "code/programs/typescript/unix-history-simulator",
                 "code/packages/typescript/unix-history-simulator",
@@ -1095,7 +1095,7 @@
                 "label": "Open the Unix history simulator"
               },
               "product": null,
-              "note": "The live page deploys with a pull request that is still open; the link works once that merges."
+              "note": null
             },
             {
               "id": "hos00",

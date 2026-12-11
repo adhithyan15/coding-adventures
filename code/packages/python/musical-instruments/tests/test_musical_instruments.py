@@ -18,7 +18,7 @@ import math
 from math import inf, nan
 from pathlib import Path
 
-import pytest
+from _harness import approx, parametrize, raises
 from note_frequency import parse_note
 from pcm_audio import PCMBuffer
 
@@ -87,9 +87,9 @@ def test_splitmix64_float_generation() -> None:
 
 
 def test_splitmix64_validation_rejects_non_integers() -> None:
-    with pytest.raises(ValueError, match="seed"):
+    with raises(ValueError, match="seed"):
         SplitMix64("bad")  # type: ignore[arg-type]
-    with pytest.raises(ValueError, match="seed"):
+    with raises(ValueError, match="seed"):
         SplitMix64(True)  # type: ignore[arg-type]
 
 
@@ -172,8 +172,8 @@ def test_render_returns_inspectable_samples_and_pcm() -> None:
     )
 
     assert isinstance(rendered, InstrumentNoteRender)
-    assert rendered.note.frequency() == pytest.approx(440.0)
-    assert rendered.fundamental_hz == pytest.approx(440.0)
+    assert rendered.note.frequency() == approx(440.0)
+    assert rendered.fundamental_hz == approx(440.0)
     assert rendered.instrument.id == "flute_naive"
     assert rendered.floating_samples.sample_count() > 80
     assert isinstance(rendered.pcm_buffer, PCMBuffer)
@@ -191,7 +191,7 @@ def test_render_accepts_parsed_note_instance() -> None:
         instrument="sine",
         sample_rate_hz=8_000,
     )
-    assert rendered.fundamental_hz == pytest.approx(note_obj.frequency())
+    assert rendered.fundamental_hz == approx(note_obj.frequency())
 
 
 def test_instruments_change_the_sample_sequence_for_same_note() -> None:
@@ -210,7 +210,7 @@ def test_instruments_change_the_sample_sequence_for_same_note() -> None:
         amplitude=0.5,
     )
 
-    assert flute.fundamental_hz == pytest.approx(violin.fundamental_hz)
+    assert flute.fundamental_hz == approx(violin.fundamental_hz)
     assert flute.floating_samples.samples != violin.floating_samples.samples
 
 
@@ -237,8 +237,8 @@ def test_pitched_percussion_profiles_share_pitch_but_change_timbre() -> None:
         amplitude=0.4,
     )
 
-    assert glockenspiel.fundamental_hz == pytest.approx(marimba.fundamental_hz)
-    assert marimba.fundamental_hz == pytest.approx(vibraphone.fundamental_hz)
+    assert glockenspiel.fundamental_hz == approx(marimba.fundamental_hz)
+    assert marimba.fundamental_hz == approx(vibraphone.fundamental_hz)
     assert glockenspiel.floating_samples.samples != marimba.floating_samples.samples
     assert marimba.floating_samples.samples != vibraphone.floating_samples.samples
 
@@ -273,7 +273,7 @@ def test_high_partials_are_skipped_above_nyquist() -> None:
         sample_rate_hz=1_000,
     )
 
-    assert signal.value_at(0.0025) == pytest.approx(1.0 / 1001.0)
+    assert signal.value_at(0.0025) == approx(1.0 / 1001.0)
 
 
 def test_amplitude_normalizer_on_instruments() -> None:
@@ -297,13 +297,13 @@ def test_adsr_envelope_values_cover_main_stages() -> None:
         release_seconds=0.2,
     )
 
-    assert envelope.value_at(0.0, 1.0) == pytest.approx(0.0)
-    assert envelope.value_at(0.05, 1.0) == pytest.approx(0.5)
-    assert envelope.value_at(0.1, 1.0) == pytest.approx(1.0)
-    assert envelope.value_at(0.2, 1.0) == pytest.approx(0.4)
-    assert envelope.value_at(0.8, 1.0) == pytest.approx(0.4)
-    assert envelope.value_at(1.1, 1.0) == pytest.approx(0.2)
-    assert envelope.value_at(1.2, 1.0) == pytest.approx(0.0)
+    assert envelope.value_at(0.0, 1.0) == approx(0.0)
+    assert envelope.value_at(0.05, 1.0) == approx(0.5)
+    assert envelope.value_at(0.1, 1.0) == approx(1.0)
+    assert envelope.value_at(0.2, 1.0) == approx(0.4)
+    assert envelope.value_at(0.8, 1.0) == approx(0.4)
+    assert envelope.value_at(1.1, 1.0) == approx(0.2)
+    assert envelope.value_at(1.2, 1.0) == approx(0.0)
 
 
 def test_zero_length_adsr_stages_are_supported() -> None:
@@ -314,23 +314,23 @@ def test_zero_length_adsr_stages_are_supported() -> None:
         release_seconds=0.0,
     )
 
-    assert envelope.value_at(0.0, 1.0) == pytest.approx(0.25)
-    assert envelope.value_at(1.1, 1.0) == pytest.approx(0.0)
+    assert envelope.value_at(0.0, 1.0) == approx(0.25)
+    assert envelope.value_at(1.1, 1.0) == approx(0.0)
 
 
 def test_adsr_envelope_bounds_enforced() -> None:
     """Enforce MAX_NOTE_DURATION_SECONDS bounds on ADSR stages."""
-    with pytest.raises(ValueError, match="MAX_NOTE_DURATION_SECONDS"):
+    with raises(ValueError, match="MAX_NOTE_DURATION_SECONDS"):
         ADSREnvelope(60.1, 0.1, 0.5, 0.1)
-    with pytest.raises(ValueError, match="MAX_NOTE_DURATION_SECONDS"):
+    with raises(ValueError, match="MAX_NOTE_DURATION_SECONDS"):
         ADSREnvelope(0.1, 60.1, 0.5, 0.1)
-    with pytest.raises(ValueError, match="MAX_NOTE_DURATION_SECONDS"):
+    with raises(ValueError, match="MAX_NOTE_DURATION_SECONDS"):
         ADSREnvelope(0.1, 0.1, 0.5, 60.1)
 
     env = ADSREnvelope(0.1, 0.1, 0.5, 0.1)
-    with pytest.raises(ValueError, match="MAX_NOTE_DURATION_SECONDS"):
+    with raises(ValueError, match="MAX_NOTE_DURATION_SECONDS"):
         env.rendered_duration_seconds(60.1)
-    with pytest.raises(ValueError, match="MAX_NOTE_DURATION_SECONDS"):
+    with raises(ValueError, match="MAX_NOTE_DURATION_SECONDS"):
         env.value_at(0.05, 60.1)
 
 
@@ -362,7 +362,7 @@ def test_variation_profile_defaults_and_normalization() -> None:
     assert var_seeded.seed == 12345
     assert var_seeded.harmonic_jitter == 0.05
     assert var_seeded.pitch_jitter_cents == 5.0
-    assert var_seeded.timing_jitter_seconds == pytest.approx(0.0025)
+    assert var_seeded.timing_jitter_seconds == approx(0.0025)
 
 
 def test_variation_profile_alias_constructors() -> None:
@@ -374,7 +374,7 @@ def test_variation_profile_alias_constructors() -> None:
         seed=999,
     )
     assert var.pitch_cents_jitter == 10.0
-    assert var.attack_jitter_ms == pytest.approx(5.0)
+    assert var.attack_jitter_ms == approx(5.0)
     assert var.seed == 999
 
 
@@ -488,14 +488,14 @@ def test_cwe400_max_partials_bound() -> None:
     too_many = tuple(HarmonicPartial(i + 1, 1.0) for i in range(MAX_PARTIALS + 1))
     env = ADSREnvelope(0.01, 0.01, 0.5, 0.01)
 
-    with pytest.raises(ValueError, match="MAX_PARTIALS"):
+    with raises(ValueError, match="MAX_PARTIALS"):
         InstrumentProfile("overloaded", "Overloaded", "additive", 0.5, too_many, env)
 
-    with pytest.raises(ValueError, match="MAX_PARTIALS"):
+    with raises(ValueError, match="MAX_PARTIALS"):
         render_instrument_note("A4", 0.01, max_partial_count=MAX_PARTIALS + 1)
 
     # Render rejects when instrument profile has more partials than max_partial_count
-    with pytest.raises(ValueError, match="above max_partial_count"):
+    with raises(ValueError, match="above max_partial_count"):
         render_instrument_note(
             "A4", 0.01, instrument="flute_naive", max_partial_count=1
         )
@@ -503,10 +503,10 @@ def test_cwe400_max_partials_bound() -> None:
 
 def test_cwe400_max_note_duration_bound() -> None:
     """MAX_NOTE_DURATION_SECONDS = 60.0 enforced everywhere."""
-    with pytest.raises(ValueError, match="MAX_NOTE_DURATION_SECONDS"):
+    with raises(ValueError, match="MAX_NOTE_DURATION_SECONDS"):
         render_instrument_note("A4", 60.1)
 
-    with pytest.raises(ValueError, match="MAX_NOTE_DURATION_SECONDS"):
+    with raises(ValueError, match="MAX_NOTE_DURATION_SECONDS"):
         InstrumentSignal(
             fundamental_hz=440.0,
             instrument=get_instrument("sine"),
@@ -516,13 +516,13 @@ def test_cwe400_max_note_duration_bound() -> None:
 
 def test_cwe400_max_sample_rate_hz_bound() -> None:
     """MAX_SAMPLE_RATE_HZ = 192_000.0 enforced across entry points."""
-    with pytest.raises(ValueError, match="MAX_SAMPLE_RATE_HZ"):
+    with raises(ValueError, match="MAX_SAMPLE_RATE_HZ"):
         render_instrument_note("A4", 0.01, sample_rate_hz=192_001.0)
 
-    with pytest.raises(ValueError, match="MAX_SAMPLE_RATE_HZ"):
+    with raises(ValueError, match="MAX_SAMPLE_RATE_HZ"):
         render_instrument_note("A4", 0.01, sample_rate_hz=1e12)
 
-    with pytest.raises(ValueError, match="MAX_SAMPLE_RATE_HZ"):
+    with raises(ValueError, match="MAX_SAMPLE_RATE_HZ"):
         InstrumentSignal(
             fundamental_hz=440.0,
             instrument=get_instrument("sine"),
@@ -530,25 +530,25 @@ def test_cwe400_max_sample_rate_hz_bound() -> None:
             sample_rate_hz=192_001.0,
         )
 
-    with pytest.raises(ValueError, match="MAX_SAMPLE_RATE_HZ"):
+    with raises(ValueError, match="MAX_SAMPLE_RATE_HZ"):
         _sample_rate("rate", 192_001.0)
 
 
 def test_cwe400_max_sample_count_bound() -> None:
     """MAX_SAMPLE_COUNT = 16_777_216 enforced."""
-    with pytest.raises(ValueError, match="MAX_SAMPLE_COUNT"):
+    with raises(ValueError, match="MAX_SAMPLE_COUNT"):
         render_instrument_note("A4", 0.01, max_sample_count=MAX_SAMPLE_COUNT + 1)
 
 
 def test_cwe190_float_to_int_overflow_protection() -> None:
     """Guards float-to-int rounding against OverflowError (CWE-190)."""
-    with pytest.raises(ValueError, match="finite"):
+    with raises(ValueError, match="finite"):
         _safe_round_sample(nan, 44100.0)
-    with pytest.raises(ValueError, match="finite"):
+    with raises(ValueError, match="finite"):
         _safe_round_sample(1.0, nan)
-    with pytest.raises(ValueError, match="finite"):
+    with raises(ValueError, match="finite"):
         _safe_round_sample(inf, 44100.0)
-    with pytest.raises(ValueError, match="finite"):
+    with raises(ValueError, match="finite"):
         _safe_round_sample(1e308, 1e308)
 
     assert _safe_round_sample(0.5, 44100.0) == 22050
@@ -559,36 +559,36 @@ def test_cwe190_float_to_int_overflow_protection() -> None:
 # =============================================================================
 
 
-@pytest.mark.parametrize("bad_val", [nan, inf, -1.0, "text", True])
+@parametrize("bad_val", [nan, inf, -1.0, "text", True])
 def test_hostile_numeric_inputs_fail_closed(bad_val: object) -> None:
-    with pytest.raises(ValueError):
+    with raises(ValueError):
         render_instrument_note("A4", bad_val)  # type: ignore[arg-type]
-    with pytest.raises(ValueError):
+    with raises(ValueError):
         render_instrument_note("A4", 0.01, amplitude=bad_val)  # type: ignore[arg-type]
-    with pytest.raises(ValueError):
+    with raises(ValueError):
         render_instrument_note("A4", 0.01, sample_rate_hz=bad_val)  # type: ignore[arg-type]
 
 
 def test_numeric_validation_rejects_bad_values() -> None:
-    with pytest.raises(ValueError, match="finite real"):
+    with raises(ValueError, match="finite real"):
         HarmonicPartial(True, 1.0)
-    with pytest.raises(ValueError, match="finite"):
+    with raises(ValueError, match="finite"):
         HarmonicPartial(1.0, nan)
-    with pytest.raises(ValueError, match="> 0.0"):
+    with raises(ValueError, match="> 0.0"):
         HarmonicPartial(0.0, 1.0)
-    with pytest.raises(ValueError, match=">= 0.0"):
+    with raises(ValueError, match=">= 0.0"):
         HarmonicPartial(1.0, -1.0)
-    with pytest.raises(ValueError, match=r"\[0.0, 1.0\]"):
+    with raises(ValueError, match=r"\[0.0, 1.0\]"):
         ADSREnvelope(0.0, 0.0, 1.5, 0.0)
-    with pytest.raises(ValueError, match="seed"):
+    with raises(ValueError, match="seed"):
         VariationProfile(seed=True)
-    with pytest.raises(ValueError, match=">= 0.0"):
+    with raises(ValueError, match=">= 0.0"):
         VariationProfile(pitch_cents_jitter=-1.0)
-    with pytest.raises(ValueError, match=">= 0.0"):
+    with raises(ValueError, match=">= 0.0"):
         VariationProfile(amplitude_jitter=-0.1)
-    with pytest.raises(ValueError, match=">= 0.0"):
+    with raises(ValueError, match=">= 0.0"):
         VariationProfile(attack_jitter_ms=-1.0)
-    with pytest.raises(ValueError, match=">= 0.0"):
+    with raises(ValueError, match=">= 0.0"):
         VariationProfile(harmonic_jitter=-0.05)
 
 
@@ -596,19 +596,19 @@ def test_profile_validation_rejects_invalid_shapes() -> None:
     envelope = ADSREnvelope(0.0, 0.0, 1.0, 0.0)
     partial = HarmonicPartial(1.0, 1.0)
 
-    with pytest.raises(ValueError, match="id"):
+    with raises(ValueError, match="id"):
         InstrumentProfile("", "No Id", "additive", 1.0, (partial,), envelope)
-    with pytest.raises(ValueError, match="display_name"):
+    with raises(ValueError, match="display_name"):
         InstrumentProfile("no_name", "", "additive", 1.0, (partial,), envelope)
-    with pytest.raises(ValueError, match="synthesis_kind"):
+    with raises(ValueError, match="synthesis_kind"):
         InstrumentProfile("bad_kind", "Bad", "sample", 1.0, (partial,), envelope)
-    with pytest.raises(ValueError, match="HarmonicPartial"):
+    with raises(ValueError, match="HarmonicPartial"):
         InstrumentProfile("bad_partial", "Bad", "additive", 1.0, (object(),), envelope)
-    with pytest.raises(ValueError, match="at least one partial"):
+    with raises(ValueError, match="at least one partial"):
         InstrumentProfile("empty", "Empty", "additive", 1.0, (), envelope)
-    with pytest.raises(ValueError, match="ADSREnvelope"):
+    with raises(ValueError, match="ADSREnvelope"):
         InstrumentProfile("bad_env", "Bad", "additive", 1.0, (partial,), object())
-    with pytest.raises(ValueError, match="VariationProfile"):
+    with raises(ValueError, match="VariationProfile"):
         InstrumentProfile(
             "bad_var",
             "Bad",
@@ -618,7 +618,7 @@ def test_profile_validation_rejects_invalid_shapes() -> None:
             envelope,
             variation_profile=object(),
         )
-    with pytest.raises(ValueError, match="gm_program"):
+    with raises(ValueError, match="gm_program"):
         InstrumentProfile(
             "bad_gm",
             "Bad",
@@ -630,31 +630,31 @@ def test_profile_validation_rejects_invalid_shapes() -> None:
         )
 
 
-@pytest.mark.parametrize("program", [0, 129, True])
+@parametrize("program", [0, 129, True])
 def test_invalid_gm_programs_fail(program: object) -> None:
-    with pytest.raises(ValueError):
+    with raises(ValueError):
         get_gm_program(program)  # type: ignore[arg-type]
 
 
 def test_direct_gm_program_validation() -> None:
-    with pytest.raises(ValueError, match=r"\[1, 128\]"):
+    with raises(ValueError, match=r"\[1, 128\]"):
         GMProgram(129, "Too Far", "bad", "sine")
 
 
 def test_unknown_instrument_fails() -> None:
-    with pytest.raises(ValueError, match="unknown instrument"):
+    with raises(ValueError, match="unknown instrument"):
         get_instrument("laser_harpsichord")
 
 
 def test_existing_profile_and_bad_profile_lookup_paths() -> None:
     profile = get_instrument("sine")
     assert get_instrument(profile) is profile
-    with pytest.raises(ValueError, match="instrument"):
+    with raises(ValueError, match="instrument"):
         get_instrument(123)  # type: ignore[arg-type]
 
 
 def test_instrument_signal_requires_profile() -> None:
-    with pytest.raises(ValueError, match="InstrumentProfile"):
+    with raises(ValueError, match="InstrumentProfile"):
         InstrumentSignal(
             fundamental_hz=440.0,
             instrument=object(),  # type: ignore[arg-type]
@@ -663,7 +663,7 @@ def test_instrument_signal_requires_profile() -> None:
 
 
 def test_instrument_signal_variation_profile_type_guard() -> None:
-    with pytest.raises(ValueError, match="VariationProfile"):
+    with raises(ValueError, match="VariationProfile"):
         InstrumentSignal(
             fundamental_hz=440.0,
             instrument=get_instrument("sine"),
@@ -673,13 +673,13 @@ def test_instrument_signal_variation_profile_type_guard() -> None:
 
 
 def test_render_rejects_unrepresentable_and_unbounded_work() -> None:
-    with pytest.raises(ValueError, match="note string"):
+    with raises(ValueError, match="note string"):
         render_instrument_note(object(), 0.1)  # type: ignore[arg-type]
-    with pytest.raises(ValueError, match="Nyquist"):
+    with raises(ValueError, match="Nyquist"):
         render_instrument_note("A4", 0.1, sample_rate_hz=800)
-    with pytest.raises(ValueError, match="max_sample_count"):
+    with raises(ValueError, match="max_sample_count"):
         render_instrument_note("A4", 10.0, max_sample_count=10)
-    with pytest.raises(ValueError, match="VariationProfile"):
+    with raises(ValueError, match="VariationProfile"):
         render_instrument_note("A4", 0.01, variation_profile=object())  # type: ignore[arg-type]
 
 

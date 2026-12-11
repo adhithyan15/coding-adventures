@@ -12,8 +12,7 @@ new LatticeMap value type directly.
 
 from __future__ import annotations
 
-import pytest
-
+from _harness import raises
 from lattice_ast_to_css.errors import (
     RangeError,
     TypeErrorInExpression,
@@ -94,7 +93,7 @@ class TestLatticeMap:
     def test_map_frozen(self) -> None:
         """LatticeMap should be immutable (frozen dataclass)."""
         m = LatticeMap((("a", LatticeNumber(1.0)),))
-        with pytest.raises(AttributeError):
+        with raises(AttributeError):
             m.items = ()  # type: ignore[misc]
 
     def test_map_equality(self) -> None:
@@ -137,7 +136,7 @@ class TestMapFunctions:
 
     def test_map_get_wrong_type(self) -> None:
         """map-get on non-map should raise TypeError."""
-        with pytest.raises(TypeErrorInExpression):
+        with raises(TypeErrorInExpression):
             _call("map-get", LatticeNumber(42.0), LatticeIdent("key"))
 
     def test_map_keys(self) -> None:
@@ -350,12 +349,12 @@ class TestColorFunctions:
 
     def test_lighten_invalid_type(self) -> None:
         """lighten on non-color should raise TypeError."""
-        with pytest.raises(TypeErrorInExpression):
+        with raises(TypeErrorInExpression):
             _call("lighten", LatticeNumber(42.0), LatticePercentage(10.0))
 
     def test_lighten_out_of_range(self) -> None:
         """lighten with amount > 100% should raise RangeError."""
-        with pytest.raises(RangeError):
+        with raises(RangeError):
             _call("lighten", LatticeColor("#000"), LatticePercentage(150.0))
 
     def test_saturate_fn(self) -> None:
@@ -421,19 +420,19 @@ class TestListFunctions:
     def test_nth_out_of_bounds(self) -> None:
         """nth with index > length should raise RangeError."""
         lst = LatticeList((LatticeNumber(1.0),))
-        with pytest.raises(RangeError):
+        with raises(RangeError):
             _call("nth", lst, LatticeNumber(5.0))
 
     def test_nth_zero_index(self) -> None:
         """nth with index 0 should raise RangeError."""
         lst = LatticeList((LatticeNumber(1.0),))
-        with pytest.raises(RangeError):
+        with raises(RangeError):
             _call("nth", lst, LatticeNumber(0.0))
 
     def test_nth_negative_index(self) -> None:
         """nth with negative index should raise RangeError."""
         lst = LatticeList((LatticeNumber(1.0),))
-        with pytest.raises(RangeError):
+        with raises(RangeError):
             _call("nth", lst, LatticeNumber(-1.0))
 
     def test_length_list(self) -> None:
@@ -530,7 +529,7 @@ class TestTypeFunctions:
         assert result == LatticeString("")
 
     def test_unit_non_number(self) -> None:
-        with pytest.raises(TypeErrorInExpression):
+        with raises(TypeErrorInExpression):
             _call("unit", LatticeString("hello"))
 
     def test_unitless_true(self) -> None:
@@ -578,7 +577,7 @@ class TestMathFunctions:
 
     def test_div_by_zero(self) -> None:
         """math.div by zero should raise ZeroDivisionError."""
-        with pytest.raises(ZeroDivisionInExpressionError):
+        with raises(ZeroDivisionInExpressionError):
             _call("math.div", LatticeNumber(100.0), LatticeNumber(0.0))
 
     def test_div_percentage(self) -> None:
