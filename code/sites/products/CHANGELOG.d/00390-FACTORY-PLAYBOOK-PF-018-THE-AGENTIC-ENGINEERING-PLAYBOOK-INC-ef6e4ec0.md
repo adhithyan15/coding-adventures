@@ -1,0 +1,1 @@
+- `/factory/playbook/` (PF-018): the agentic engineering playbook, including the stalled closurec loop (#17288 to #19029), the green-but-unmergeable PR (#13815) and the open-model trial as Planned (PF-018c).
