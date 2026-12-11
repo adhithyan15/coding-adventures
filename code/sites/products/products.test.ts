@@ -19,6 +19,21 @@ const fakeAssets = (model: ProductModel) => new Map(model.screenshots.map((shot,
 const raw = (slug: string) => structuredClone(raws[files.indexOf(`${slug}.product`)]);
 
 describe("product model", () => {
+  it("bounds showcase content and rejects unknown fields, empty copy and stat tokens", () => {
+    const good = raw("forme");
+    expect(parseProductModel(good).showcase?.benefits.length).toBe(4);
+    for (const mutate of [
+      (x: typeof good) => { x.showcase.extra = "typo"; },
+      (x: typeof good) => { x.showcase.headline = " "; },
+      (x: typeof good) => { x.showcase.summary = "{{stat:counts.packages}}"; },
+      (x: typeof good) => { x.showcase.benefits = []; },
+      (x: typeof good) => { x.showcase.workflow = Array(7).fill({ title: "x", body: "y" }); },
+      (x: typeof good) => { x.showcase.benefits[0].html = "<b>unsafe</b>"; },
+    ]) {
+      const bad = structuredClone(good); mutate(bad);
+      expect(() => parseProductModel(bad)).toThrow();
+    }
+  });
   it("accepts every product file, seeds included, with the slug equal to the file stem", () => {
     expect(models.map(model => model.slug)).toEqual(files.map(name => name.replace(/\.product$/, "")));
     expect(models.map(model => model.slug)).toEqual(expect.arrayContaining(["build-tool", "kiln", "lattice"]));
@@ -51,6 +66,12 @@ describe("product model", () => {
 });
 
 describe("claims lint", () => {
+  it("includes showcase copy in the privacy checks", () => {
+    const value = raw("forme");
+    // Construct the synthetic path at runtime so source lint can scan this file normally.
+    value.showcase.benefits[0].body = ["", "home", "private", "path"].join("/");
+    expect(lintProduct(parseProductModel(value), { repoRoot })).toEqual(expect.arrayContaining([expect.stringContaining("absolute home path")]));
+  });
   it("passes every seed product against the repository", () => {
     for (const model of models) expect(lintProduct(model, { repoRoot })).toEqual([]);
   });
@@ -80,6 +101,19 @@ describe("claims lint", () => {
 
 describe("renderer", () => {
   const css = "body{color:#000}";
+  it("renders the benefits-first introduction as escaped, accessible static content", () => {
+    const value = raw("forme"); value.showcase.headline = '<img src=x onerror="alert(1)">';
+    const page = renderProductPage(parseProductModel(value), models, "");
+    expect(page).toContain("&lt;img src=x onerror=");
+    expect(page).not.toContain("<img");
+    expect(page).not.toMatch(/<script\b/i);
+    expect(page.match(/<h1>/g)).toHaveLength(1);
+    expect(page).toContain('aria-labelledby="delivery-title"');
+    expect(page).toContain('id="benefits"');
+    expect(page).toContain('id="not-done"');
+    expect(page).toContain('id="evidence"');
+  });
+
   it("renders every section of the product template without JavaScript", () => {
     const page = renderProductPage(kiln, models, css);
     for (const id of ["why", "how", "try-it", "evidence", "not-done", "lego", "timeline", "source", "posts"]) {
