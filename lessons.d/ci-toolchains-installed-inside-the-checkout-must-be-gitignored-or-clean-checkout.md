@@ -44,3 +44,8 @@ names every big in-tree directory, so check each against
 `git check-ignore --no-index <dir>/x` in one pass instead of reading only the
 guard's 1024-character preview. Root-level generic rules (`dist-newstyle/`,
 `.stack-work/`, `zig-out/`, ...) now cover programs as well as packages.
+
+**Fourth round: `cover_db/`.** When the guard's status preview says
+"up to 1024 of N characters" with N under 1024, the list is complete; the
+last round was a Perl Devel::Cover `cover_db/` at the repository root, now
+ignored everywhere.
