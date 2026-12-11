@@ -14,6 +14,13 @@
       <pubDate>Wed, 09 Dec 2026 00:00:00 +0000</pubDate>
     </item>
     <item>
+      <title>Hamurabi on a PDP-8</title>
+      <link>https://adhithyan15.github.io/coding-adventures/blog/2026-12-09-hamurabi-on-a-pdp-8.html</link>
+      <guid isPermaLink="true">https://adhithyan15.github.io/coding-adventures/blog/2026-12-09-hamurabi-on-a-pdp-8.html</guid>
+      <description>A resource-management game from the late 1960s hands a line of text to a simulated PDP-8, which types it on a simulated Teletype. We built that machine twice, once as plain code and once from logic gates, and the two must agree. Here is how a teleprinter talks to a computer, and what the test does and does not prove.</description>
+      <pubDate>Wed, 09 Dec 2026 00:00:00 +0000</pubDate>
+    </item>
+    <item>
       <title>We broke our own MD5 in nine languages</title>
       <link>https://adhithyan15.github.io/coding-adventures/blog/2026-12-09-we-broke-our-own-md5-in-nine-languages.html</link>
       <guid isPermaLink="true">https://adhithyan15.github.io/coding-adventures/blog/2026-12-09-we-broke-our-own-md5-in-nine-languages.html</guid>

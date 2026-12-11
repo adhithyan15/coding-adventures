@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Hamurabi on a PDP-8</title>
+<meta name="description" content="A resource-management game from the late 1960s hands a line of text to a simulated PDP-8, which types it on a simulated Teletype. We built that machine twice, once as plain code and once from logic gates, and the two must agree. Here is how a teleprinter talks to a computer, and what the test does and does not prove.">
+<link rel="canonical" href="https://adhithyan15.github.io/coding-adventures/blog/2026-12-09-hamurabi-on-a-pdp-8.html">
+<link rel="alternate" type="application/rss+xml" title="Coding Adventures RSS" href="https://adhithyan15.github.io/coding-adventures/blog/rss.xml">
+<link rel="alternate" type="application/atom+xml" title="Coding Adventures Atom" href="https://adhithyan15.github.io/coding-adventures/blog/atom.xml">
+<meta name="color-scheme" content="light dark">
+<style>
+html {
+  text-align: center;
+}
+
+body {
+  display: block;
+  max-width: 72ch;
+  margin-left: auto; margin-right: auto;
+  text-align: start;
+  overflow-wrap: anywhere;
+  font-family: ui-sans-serif, system-ui, "-apple-system", BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-size: 1rem;
+  line-height: 1.65;
+  color: #1f2937;
+  background-color: #ffffff;
+  padding: 2rem 1.25rem 4rem 1.25rem;
+}
+
+main {
+  max-width: 72ch;
+}
+
+header {
+  max-width: 72ch;
+  margin-bottom: 2rem;
+  color: #64748b;
+  font-size: 0.9rem;
+}
+
+h1, h2, h3, h4, h5, h6 {
+  line-height: 1.2;
+  font-weight: 650;
+  margin-top: 2rem;
+  margin-bottom: 1rem;
+}
+
+h1 {
+  font-size: 2.25rem;
+  margin-top: 0px;
+}
+
+h2 {
+  font-size: 1.55rem;
+  border-bottom: 1px solid #cbd5e1;
+  padding: 0px 0px 0.35rem 0px;
+}
+
+p {
+  margin-bottom: 1rem;
+}
+
+a {
+  color: #2563eb;
+  text-decoration: underline 1px;
+}
+
+strong {
+  font-weight: 650;
+}
+
+code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.9em;
+  padding: 0.15em 0.35em 0.15em 0.35em;
+  background-color: #f1f5f9;
+  border-radius: 5px;
+}
+
+pre {
+  font-size: 0.9rem;
+  line-height: 1.5;
+  padding: 1rem 1rem 1rem 1rem;
+  background-color: #f1f5f9;
+  border-radius: 9px;
+  overflow-x: auto;
+  overflow-wrap: normal;
+}
+
+pre code {
+  padding: 0px 0px 0px 0px;
+  background-color: transparent;
+  border-radius: 0px;
+}
+
+blockquote {
+  color: #64748b;
+  padding: 0.25rem 1rem 0.25rem 1rem;
+  border-left: 4px solid #cbd5e1;
+}
+
+ul, ol {
+  padding: 0px 0px 0px 1.5rem;
+  margin-bottom: 1rem;
+}
+
+li {
+  margin-bottom: 0.25rem;
+}
+
+th, td {
+  border: 1px solid #cbd5e1;
+  padding: 0.45rem 0.7rem 0.45rem 0.7rem;
+  text-align: start;
+}
+
+th {
+  background-color: #f1f5f9;
+  font-weight: 650;
+}
+
+@media (prefers-color-scheme: dark) {
+  body, main {
+    color: #e5e7eb;
+    background-color: #111827;
+  }
+  header, blockquote, #post-index time, #post-index p {
+    color: #a8b3c5;
+  }
+  a {
+    color: #7dd3fc;
+  }
+  code, pre, th {
+    background-color: #1f2937;
+  }
+  h2, blockquote, hr, th, td, #post-index li {
+    border-color: #475569;
+  }
+}
+
+@media (max-width: 40rem) {
+  body {
+    padding: 1.25rem 0.85rem 3rem 0.85rem;
+  }
+}
+
+@media (prefers-contrast: more) {
+  a {
+    text-decoration: underline 2px;
+  }
+}
+</style>
+</head>
+<body>
+<header><a href="https://adhithyan15.github.io/coding-adventures/blog/index.html">Coding Adventures</a></header>
+<main>
+<h1>Hamurabi on a PDP-8</h1>
+<blockquote>
+<p><strong>How this post was written.</strong> AI coding agents drafted this post from the repository's own history: its commits, pull requests, specs and lessons. Its figures cite pull requests or reproducible commands. Adhithya Rajasekaran reviewed and approved it for publication.</p>
+</blockquote>
+<p>Before screens, computers talked to people through a typewriter that was also a modem. You pressed a key and a motor-driven mechanism sent a pulse train down a wire; the computer answered with pulses that made hammers strike a paper roll. One of the most famous games of that era is Hamurabi, in which you rule ancient Sumer for ten years, deciding how much grain to feed your people and how much land to buy and plant. This post is about a small corner of our repository where that game's text is pushed through simulated PDP-8 machine code onto a simulated Teletype, and where two completely different implementations of the computer are required to behave identically. Everything is as of <code>a96be59c993</code> on main (2026-12-08).</p>
+<p>We start with the honest scope, because the title promises more than the code delivers. <strong>The PDP-8 does not play Hamurabi.</strong> The game logic is a pure Rust package (<code>code/packages/rust/hamurabi</code>). What runs on the simulated PDP-8 is a 13-word program that types one line of status text taken from that game. It is a test of the hardware path, not a port of the game.</p>
+<h2>How a teleprinter talks to a PDP-8</h2>
+<p>The PDP-8 was a 12-bit minicomputer. It had no operating-system calls for printing. Instead it had a family of instructions called IOT (input/output transfer), where the instruction itself names a device and up to three tiny pulses to send it. The repository's <code>sim-pdp8-ge225-io-bridge</code> README lists the ones that matter for a Teletype:</p>
+<table>
+<thead>
+<tr>
+<th>Octal</th>
+<th>Name</th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>6031</code></td>
+<td>KSF</td>
+<td>skip the next instruction if a key has been pressed</td>
+</tr>
+<tr>
+<td><code>6036</code></td>
+<td>KRB</td>
+<td>read the key into the accumulator and clear the flag</td>
+</tr>
+<tr>
+<td><code>6046</code></td>
+<td>TLS</td>
+<td>send the accumulator to the printer and clear its flag</td>
+</tr>
+<tr>
+<td><code>6041</code></td>
+<td>TSF</td>
+<td>skip the next instruction if the printer is ready</td>
+</tr>
+</tbody>
+</table>
+<p>The printer is slow. A Teletype Model 33 sends 110 baud, ten characters a second, as an 11-unit frame: one start bit, seven data bits, one parity bit and two stop bits (<code>code/packages/rust/sim-teletype-asr33/README.md</code>). The computer can issue an instruction in microseconds, so it must wait. The waiting pattern is a tiny loop: ask &quot;are you ready?&quot; (<code>TSF</code>), and if not, jump back and ask again.</p>
+<h2>The whole program</h2>
+<p>The program that does this in the repository is <code>assemble_pdp8_teletype_printer_program</code> in <code>code/packages/rust/sim-pdp8-ge225-io-bridge/src/lib.rs</code>. I assembled it and printed the 13 words:</p>
+<pre tabindex="0" role="region" aria-label="Code sample, scrolls horizontally"><code>6031 5200 6036 3020 7200 1410 7450 7402 6046 6041 5211 7200 5205
+</code></pre>
+<p>Read as a person would:</p>
+<pre tabindex="0" role="region" aria-label="Code sample, scrolls horizontally"><code>0200  KSF          wait for a key press...
+0201  JMP 0200     ...by looping until one arrives
+0202  KRB          read the key
+0203  DCA 0020     file it away at address 0020
+0204  CLA          clear the accumulator
+0205  TAD I 0010   fetch the next character of the message (auto-index register)
+0206  SNA          skip if the accumulator is non-zero
+0207  HLT          a zero word ends the message: halt
+0210  TLS          send the character to the printer
+0211  TSF          is the printer ready again?
+0212  JMP 0211     no: ask again
+0213  CLA
+0214  JMP 0205     next character
+</code></pre>
+<p>Address <code>0010</code> is special on a PDP-8: reading through it with the indirect bit set fetches the word it points to and then increments it, so one instruction walks along a string. The string is a list of 12-bit words, one ASCII code per word, ending with zero (<code>encode_ascii_for_pdp8</code>). It is old-school machine code: no library, no <code>printf</code>, just a polling loop and a counter hiding in page zero.</p>
+<h2>Where Hamurabi comes in</h2>
+<p>The test is <code>test_end_to_end_pdp8_hamurabi_telemetry_differential_equivalence</code> in <code>code/packages/rust/sim-pdp8-ge225-io-bridge/tests/conformance.rs</code>. It creates a game with seed 42, formats a one-line summary, and has the PDP-8 type it:</p>
+<pre tabindex="0" role="region" aria-label="Code sample, scrolls horizontally"><code class="language-rust">let h_state = hamurabi::new_game(42);
+let summary = format!(&quot;YR {} POP {}&quot;, h_state.year, h_state.population);
+</code></pre>
+<p>It also presses the <code>3</code> key beforehand, which the program reads and stores at <code>0020</code>. I ran the same steps in a scratch program outside the repository and printed what happened:</p>
+<pre tabindex="0" role="region" aria-label="Code sample, scrolls horizontally"><code>summary: &quot;YR 1 POP 100&quot;
+steps functional=199 gate=199
+states equal: true
+functional paper: &quot;YR 1 POP 100&quot;
+stored key at 0o20: 0o63
+</code></pre>
+<p><code>0o63</code> is octal for 51, the ASCII code of the character <code>3</code>. So the key got in, and the status line got out, in 199 CPU steps.</p>
+<p>If you want to see the real game, that is a separate program, <code>code/programs/rust/play-hamurabi</code>. <code>cargo run -- --demo</code> plays ten years on autopilot with seed 1968. The first report looks like this:</p>
+<pre tabindex="0" role="region" aria-label="Code sample, scrolls horizontally"><code>HAMURABI: I BEG TO REPORT TO YOU,
+IN YEAR 1, 0 PEOPLE STARVED, 5 CAME TO THE CITY.
+POPULATION IS NOW 100.
+THE CITY NOW OWNS 1000 ACRES.
+YOU HARVESTED 3 BUSHELS PER ACRE.
+RATS ATE 200 BUSHELS.
+YOU NOW HAVE 2800 BUSHELS IN STORE.
+LAND IS TRADING AT 26 BUSHELS PER ACRE.
+</code></pre>
+<p>The autopilot is not a brilliant ruler: in year 2 the report says <code>RATS ATE 4300 BUSHELS</code> and <code>YOU NOW HAVE 0 BUSHELS IN STORE</code>. That is the game doing what it has always done, which is punish you.</p>
+<h2>Two computers, one answer</h2>
+<p>Here is the interesting part. The repository has two PDP-8s, and two Teletypes.</p>
+<ul>
+<li>The <strong>functional</strong> versions (<code>Pdp8Simulator</code>, <code>Asr33Functional</code>) are ordinary code: a match on the opcode, a register update.</li>
+<li>The <strong>gate-level</strong> versions (<code>Pdp8GateLevel</code>, <code>Asr33GateLevel</code>) are built from AND, OR, NOT and flip-flop primitives in the <code>logic-gates</code> package. The README for the bridge says its IOT decoder is made of gates, multiplexers, equality comparators and pulse gating.</li>
+</ul>
+<p>The test loads the same 13 words and the same message into both machines, runs both to the halt instruction, and asserts three things: the step counts match (199 and 199), the entire final PDP-8 state matches (<code>sim.state() == cpu.state()</code>, which includes all of memory, the accumulator, link, program counter and flags), and the functional Teletype's paper roll reads <code>YR 1 POP 100</code>. It then renders the paper roll as ASCII art:</p>
+<pre tabindex="0" role="region" aria-label="Code sample, scrolls horizontally"><code>YR 1 POP 100█
+</code></pre>
+<p>The <code>█</code> is the print head's cursor sitting after the last character. This is differential testing: when you have a simple model and a faithful-but-complicated model, run both and demand identical behaviour. If the gate-level decoder had one wrong wire, a skip would go the wrong way or a character would be stored incorrectly, and the two machines would diverge.</p>
+<p>I ran the whole conformance file for the bridge crate:</p>
+<pre tabindex="0" role="region" aria-label="Code sample, scrolls horizontally"><code>cargo test -p sim-pdp8-ge225-io-bridge --test conformance
+running 11 tests
+...
+test test_end_to_end_pdp8_hamurabi_telemetry_differential_equivalence ... ok
+test test_end_to_end_pdp8_lunar_lander_telemetry_differential_equivalence ... ok
+test test_exhaustive_gate_level_iot_decoder_equivalence ... ok
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 30.82s
+</code></pre>
+<p>A twin test does the same for a lunar-lander status line.</p>
+<h2>What &quot;exhaustive&quot; covers here, and what it does not</h2>
+<p>The bridge README says the decoder is &quot;proved across all 64 device addresses, all 8 pulse combinations, and exhaustive data words&quot;. Read the test and the claim shrinks. <code>test_exhaustive_gate_level_iot_decoder_equivalence</code> loops over device codes 0 through <code>0o77</code> plus one extra out-of-range code (<code>0o103</code>), all 8 pulse combinations, and then a handful of sample values: 7 accumulator values, 2 keyboard-flag values, 2 printer-flag values and 7 buffer values. That is 65 × 8 × 7 × 2 × 2 × 7 = 101,920 combinations by my count. The device and pulse dimensions are fully covered. The data words are sampled, not exhaustive, since a 12-bit accumulator alone has 4,096 values and the test uses seven of them. For a decoder that mostly branches on device and pulse bits that is strong evidence, but it is not a proof, and the README overstates it.</p>
+<p>Two more limits worth knowing.</p>
+<p>First, the Hamurabi test asserts the <strong>functional</strong> Teletype's paper roll against the expected text. It does not assert the gate-level Teletype's text. The gate-level printer's equivalence comes from a separate test in <code>sim-teletype-asr33/tests/conformance.rs</code>, <code>test_exhaustive_256_byte_differential_equivalence</code>: for every one of the 256 byte values it compares both models bit by bit on all 11 bit clocks of the serial frame, along with the ready flags. So the chain is: same CPU state at halt, plus same wire bits for every byte. It is a good chain, but the README's phrase &quot;identical ASCII rendering&quot; is not literally what the Hamurabi test checks.</p>
+<p>Second, &quot;authentic machine code&quot; here means this repository's own polling loop, which follows the PDP-8 Teletype convention. It is not a recovered historical binary.</p>
+<h2>What we are not claiming about the history</h2>
+<p>The <code>hamurabi</code> package README tells a tidy story: that the game's name was shortened to fit an eight-character limit on a PDP-8 system. We went looking for a primary source and did not find one that settles it. A web search turned up secondary accounts that repeat a similar story, other accounts that call the spelling a deliberate misspelling, and even disagreement about who wrote the first version. None of that is a primary document, so this post does not repeat the claim. If you know of the original source (the original FOCAL listing, or David Ahl's book text), we would like to cite it.</p>
+<h2>Try it yourself</h2>
+<pre tabindex="0" role="region" aria-label="Code sample, scrolls horizontally"><code class="language-sh">cd code/packages/rust
+cargo test -p sim-pdp8-ge225-io-bridge --test conformance
+cd ../../programs/rust/play-hamurabi
+cargo run -- --demo
+</code></pre>
+<p>If you have a favourite instruction on the PDP-8, find it in the IOT table above and ask: could I put this loop in 13 words? That is the delight of the machine. The whole conversation between a computer and a typewriter fits on a postcard.</p>
+</main>
+</body>
+</html>
