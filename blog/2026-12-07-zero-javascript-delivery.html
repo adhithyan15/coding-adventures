@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Zero JavaScript is a delivery contract</title>
+<meta name="description" content="Why Forme builds complete HTML first, where edge caching helps, and what zero JavaScript does not prove.">
+<link rel="canonical" href="https://adhithyan15.github.io/coding-adventures/blog/2026-12-07-zero-javascript-delivery.html">
+<link rel="alternate" type="application/rss+xml" title="Coding Adventures RSS" href="https://adhithyan15.github.io/coding-adventures/blog/rss.xml">
+<link rel="alternate" type="application/atom+xml" title="Coding Adventures Atom" href="https://adhithyan15.github.io/coding-adventures/blog/atom.xml">
+<meta name="color-scheme" content="light dark">
+<style>
+html {
+  text-align: center;
+}
+
+body {
+  display: block;
+  max-width: 72ch;
+  margin-left: auto; margin-right: auto;
+  text-align: start;
+  overflow-wrap: anywhere;
+  font-family: ui-sans-serif, system-ui, "-apple-system", BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-size: 1rem;
+  line-height: 1.65;
+  color: #1f2937;
+  background-color: #ffffff;
+  padding: 2rem 1.25rem 4rem 1.25rem;
+}
+
+main {
+  max-width: 72ch;
+}
+
+header {
+  max-width: 72ch;
+  margin-bottom: 2rem;
+  color: #64748b;
+  font-size: 0.9rem;
+}
+
+h1, h2, h3, h4, h5, h6 {
+  line-height: 1.2;
+  font-weight: 650;
+  margin-top: 2rem;
+  margin-bottom: 1rem;
+}
+
+h1 {
+  font-size: 2.25rem;
+  margin-top: 0px;
+}
+
+h2 {
+  font-size: 1.55rem;
+  border-bottom: 1px solid #cbd5e1;
+  padding: 0px 0px 0.35rem 0px;
+}
+
+p {
+  margin-bottom: 1rem;
+}
+
+a {
+  color: #2563eb;
+  text-decoration: underline 1px;
+}
+
+strong {
+  font-weight: 650;
+}
+
+code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.9em;
+  padding: 0.15em 0.35em 0.15em 0.35em;
+  background-color: #f1f5f9;
+  border-radius: 5px;
+}
+
+pre {
+  font-size: 0.9rem;
+  line-height: 1.5;
+  padding: 1rem 1rem 1rem 1rem;
+  background-color: #f1f5f9;
+  border-radius: 9px;
+  overflow-x: auto;
+  overflow-wrap: normal;
+}
+
+pre code {
+  padding: 0px 0px 0px 0px;
+  background-color: transparent;
+  border-radius: 0px;
+}
+
+ul, ol {
+  padding: 0px 0px 0px 1.5rem;
+  margin-bottom: 1rem;
+}
+
+li {
+  margin-bottom: 0.25rem;
+}
+
+@media (prefers-color-scheme: dark) {
+  body, main {
+    color: #e5e7eb;
+    background-color: #111827;
+  }
+  header, blockquote, #post-index time, #post-index p {
+    color: #a8b3c5;
+  }
+  a {
+    color: #7dd3fc;
+  }
+  code, pre, th {
+    background-color: #1f2937;
+  }
+  h2, blockquote, hr, th, td, #post-index li {
+    border-color: #475569;
+  }
+}
+
+@media (max-width: 40rem) {
+  body {
+    padding: 1.25rem 0.85rem 3rem 0.85rem;
+  }
+}
+
+@media (prefers-contrast: more) {
+  a {
+    text-decoration: underline 2px;
+  }
+}
+</style>
+</head>
+<body>
+<header><a href="https://adhithyan15.github.io/coding-adventures/blog/index.html">Coding Adventures</a></header>
+<main>
+<h1>Zero JavaScript is a delivery contract</h1>
+<p>A reader follows a link to documentation. The useful result is the document:
+its headings, examples, links and navigation. Forme builds that result ahead
+of time. A static page arrives as complete HTML with its CSS and declared
+assets, ready for the browser to render.</p>
+<p>That is the starting point behind <strong>zero JavaScript by default</strong>. The page
+does not need a client framework to reconstruct its content after loading.
+There is no baseline JavaScript bundle to fetch, parse and execute, and no
+hydration step before the document can be used.</p>
+<h2>Why build a publishing pipeline?</h2>
+<p>Blogs, documentation and print tools often repeat the same work: gather the
+source, parse it, organize it, enrich it, render it and deliver the result.
+When those stages are tied to one output, adding another format or fixing
+a shared parser becomes work in several places.</p>
+<p>Forme makes the stages and the content, style and interactivity models
+explicit. A renderer can consume the parsed document without owning the
+Markdown parser, and a delivery adapter can change without rewriting the
+content pipeline. Static HTML is one useful result of that separation:
+when a document needs no interactive behavior, its delivery artifact needs
+no JavaScript runtime.</p>
+<h2>What this changes for a reader</h2>
+<p>Removing that work can help on a slow network or a device with a busy CPU.
+Links remain ordinary links, and static content stays available with
+JavaScript disabled. The browser still has real work to do: download HTML,
+CSS and images, calculate layout and paint the result. An oversized image or
+stylesheet can make a zero-JavaScript page slow too.</p>
+<p>We therefore treat zero JavaScript as a delivery contract we can inspect,
+alongside performance and accessibility measurements. It is not a speedup
+percentage or a substitute for testing the actual page.</p>
+<h2>What this changes at the edge</h2>
+<p>Forme's static output is a set of files. A static host, object store or CDN
+can deliver those files without executing Forme for each request. Requests
+do not need a rendering server to turn the source Markdown into HTML.</p>
+<p>Caching still needs a policy. Your host decides cache lifetimes, validators,
+revalidation and invalidation. A CDN can serve a cached response near a
+reader when its configuration and request allow it; zero JavaScript alone
+does not guarantee a cache hit or configure HTTP headers.</p>
+<p>Content-addressed assets help distinguish changed bytes. HTML freshness
+still matters: a fast cache serving an outdated document is not a successful
+publish. Measure origin work and cache behavior in the deployment where the
+site actually runs.</p>
+<h2>Interactivity belongs to the route that needs it</h2>
+<p>Some pages need search, an editor or another interactive component. Forme's
+interactivity declarations let the build associate scripts with the routes
+that request them. A neighboring static article should not inherit that
+JavaScript merely because another page uses a widget.</p>
+<p>The existing Hello, Forme article demonstrates an optional interactive
+pipeline explorer. Its content also has a static fallback. The product site
+uses a stricter profile: its verifier rejects script tags entirely.</p>
+<h2>Inspect the output yourself</h2>
+<p>From a source checkout, build the product site and inspect the Forme page:</p>
+<pre tabindex="0" role="region" aria-label="Code sample, scrolls horizontally"><code class="language-sh">cd code/sites/products
+npm run build:clean
+node --input-type=module &lt;&lt;'JS'
+import { readFileSync } from 'node:fs';
+const html = readFileSync('dist/products/forme/index.html', 'utf8');
+const scripts = [...html.matchAll(/&lt;script\b/gi)].length;
+if (scripts !== 0) throw new Error('Expected a static Forme page');
+console.log(`${scripts} script tags`);
+JS
+</code></pre>
+<p>The inspection prints <code>0 script tags</code>. The build's own verifier also checks
+the emitted files against their recorded hashes. The
+<a href="/coding-adventures/products/build-report/">published build report</a> makes
+those hashes inspectable, while the reproducibility test compares two clean
+builds. These checks answer different questions from a browser performance
+measurement.</p>
+<h2>The rest of the contract still needs validation</h2>
+<p>Static output does not remove HTML injection, unsafe URLs, parser resource
+exhaustion, build-time filesystem access or compromised publishing tools.
+The Markdown parser, HTML renderer, asset resolver, stage runner and deploy
+adapters each need their own validation evidence.</p>
+<p>Our next increments qualify normal behavior, hostile inputs, properties,
+recorded fuzz cases, capability-scoped sandbox runs and code quality for
+each component. Existing feature tests and site-quality gates are useful
+evidence; they are not an exhaustive bill of health for the whole stack.</p>
+<p>Read the <a href="/coding-adventures/products/forme/">Forme overview</a> and its
+<a href="/coding-adventures/products/forme/docs/">documentation</a> for the shipped
+pipeline, examples and current limitations.</p>
+<h2>Sources and further reading</h2>
+<ul>
+<li><a href="https://github.com/adhithyan15/coding-adventures/blob/95101a31a67f99b9742bc7d1dbe9c64953894d1d/code/specs/FM00-forme-vision.md">The original Forme design</a>: the shared publishing stages and minimum-artifact goal.</li>
+<li><a href="https://github.com/adhithyan15/coding-adventures/pull/3285">The stage contract</a> and <a href="https://github.com/adhithyan15/coding-adventures/pull/3298">pipeline runtime</a>: the first concrete kernel and runtime implementations.</li>
+</ul>
+</main>
+</body>
+</html>

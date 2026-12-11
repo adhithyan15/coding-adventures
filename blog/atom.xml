@@ -54,6 +54,14 @@
     <content type="text">We wrote the threat model before we had a CPU. Seven layers later, here is what each one stops, what it does not, and which parts are still only a plan.</content>
   </entry>
   <entry>
+    <id>https://adhithyan15.github.io/coding-adventures/blog/2026-12-07-zero-javascript-delivery.html</id>
+    <title>Zero JavaScript is a delivery contract</title>
+    <link href="https://adhithyan15.github.io/coding-adventures/blog/2026-12-07-zero-javascript-delivery.html"/>
+    <updated>2026-12-07T00:00:00Z</updated>
+    <summary>Why Forme builds complete HTML first, where edge caching helps, and what zero JavaScript does not prove.</summary>
+    <content type="text">Why Forme builds complete HTML first, where edge caching helps, and what zero JavaScript does not prove.</content>
+  </entry>
+  <entry>
     <id>https://adhithyan15.github.io/coding-adventures/blog/2026-12-06-green-is-not-mergeable.html</id>
     <title>A green PR is not a mergeable PR</title>
     <link href="https://adhithyan15.github.io/coding-adventures/blog/2026-12-06-green-is-not-mergeable.html"/>
