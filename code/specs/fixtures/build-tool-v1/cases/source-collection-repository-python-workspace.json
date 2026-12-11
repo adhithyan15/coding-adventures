@@ -12,7 +12,7 @@
       "mode": "repository_boundary",
       "language": "python",
       "package_root": "code/packages/python/ca-capability-analyzer",
-      "boundary_sha256": "e00feba0d92f04595665579792f4afcab82d2cef711648e77e273825953171f2",
+      "boundary_sha256": "26cdfb3f97f987f614034822acd286860a37f44961e10db80b4a2eb1644df6e4",
       "candidates": [
         {"path": "code/packages/python/pyproject.toml", "kind": "file", "tracked": true, "content_hex": "736f757263650a"},
         {"path": "code/packages/python/uv.lock", "kind": "file", "tracked": false, "content_hex": "6c6f63616c0a"},
