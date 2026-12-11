@@ -6,8 +6,10 @@ import (
 	"errors"
 	"io"
 	"io/fs"
+	"math"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"sync"
 	"testing"
@@ -17,11 +19,17 @@ import (
 	storageleveldbbootstrappublish "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-bootstrap-publish"
 	storageleveldbdirectorylock "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-directory-lock"
 	storageleveldbdirectoryrecovery "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-directory-recovery"
+	storageleveldbfilename "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-file-name"
+	storageleveldbfilenumberreservation "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-file-number-reservation"
 	storageleveldbheldversionrecovery "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-held-version-recovery"
+	storageleveldbheldwalwriter "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-held-wal-writer"
 	storageleveldblogfragment "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-log-fragment"
 	storageleveldbtablepoint "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-table-point"
 	storageleveldbversionedit "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-version-edit"
+	storageleveldbwalcatalogrecovery "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-wal-catalog-recovery"
 	storageleveldbwalfilerecovery "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-wal-file-recovery"
+	storageleveldbwalprepare "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-wal-prepare"
+	storageleveldbwalrotationplan "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-wal-rotation-plan"
 	storageleveldbwaltailrestore "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-wal-tail-restore"
 	storageleveldbwritebatch "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-write-batch"
 	storagesstblockhandle "github.com/adhithyan15/coding-adventures/code/packages/go/storage-sst-block-handle"
@@ -35,14 +43,24 @@ type memoryFile struct {
 	mu          sync.Mutex
 	data        []byte
 	closed      int
+	stats       int
+	reads       int
+	truncates   int
+	syncs       int
 	closeErr    error
 	syncGate    chan struct{}
 	syncEntered chan struct{}
 	syncErr     error
 }
 
-func (f *memoryFile) Read([]byte) (int, error)   { return 0, io.EOF }
-func (f *memoryFile) Stat() (fs.FileInfo, error) { return memInfo{size: int64(len(f.data))}, nil }
+func (f *memoryFile) Read([]byte) (int, error) { return 0, io.EOF }
+func (f *memoryFile) Stat() (fs.FileInfo, error) {
+	f.mu.Lock()
+	f.stats++
+	size := int64(len(f.data))
+	f.mu.Unlock()
+	return memInfo{size: size}, nil
+}
 func (f *memoryFile) Close() error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -52,6 +70,7 @@ func (f *memoryFile) Close() error {
 func (f *memoryFile) ReadAt(p []byte, off int64) (int, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.reads++
 	if off >= int64(len(f.data)) {
 		return 0, io.EOF
 	}
@@ -74,11 +93,13 @@ func (f *memoryFile) WriteAt(p []byte, off int64) (int, error) {
 func (f *memoryFile) Truncate(n int64) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.truncates++
 	f.data = f.data[:n]
 	return nil
 }
 func (f *memoryFile) Sync() error {
 	f.mu.Lock()
+	f.syncs++
 	gate, entered, syncErr := f.syncGate, f.syncEntered, f.syncErr
 	f.mu.Unlock()
 	if gate != nil {
@@ -113,6 +134,7 @@ type trackedDirectory struct {
 	fstest.MapFS
 	table      fs.File
 	tableOpens int
+	fileOpens  []string
 	tableErr   error
 }
 
@@ -124,6 +146,7 @@ func (d *trackedDirectory) Open(name string) (fs.File, error) {
 		}
 		return d.table, nil
 	}
+	d.fileOpens = append(d.fileOpens, name)
 	return d.MapFS.Open(name)
 }
 
@@ -165,6 +188,364 @@ func (f *syncAfterDurableFile) Sync() error {
 		return nil
 	}
 	return f.err
+}
+
+func TestOpenWithWALBudgetSelectedCountAndTableOrdering(t *testing.T) {
+	prefix := encodePutFrame(t, 1, "prefix", []byte("value"))
+	active := encodePutFrame(t, 2, "active", []byte("value"))
+	directory := budgetWALDirectory(t, prefix, active)
+	activeOpens := 0
+	got, receipt, err := OpenWithWALBudget(directory, func(string) (fs.File, error) {
+		activeOpens++
+		return &memoryFile{}, nil
+	}, testLimits(), storageleveldbwalcatalogrecovery.Budget{MaxSelectedFiles: 1})
+	if err != storageleveldbwalcatalogrecovery.ErrSelectedFileLimit || got.state != nil || receipt.Stage != storageleveldbwaltailrestore.StageNoEffects || activeOpens != 0 {
+		t.Fatalf("selected count refusal=(state=%v, receipt=%+v, err=%v, active=%d)", got.state, receipt, err, activeOpens)
+	}
+	for _, name := range directory.fileOpens {
+		if name == "000001.log" || name == "000003.log" {
+			t.Fatalf("selected count refusal opened WAL %q", name)
+		}
+	}
+
+	tableFailure := errors.New("referenced table refused")
+	tableDirectory := &trackedDirectory{MapFS: fixtureWithTable(t, true), tableErr: tableFailure}
+	activeOpens = 0
+	got, receipt, err = OpenWithWALBudget(tableDirectory, func(string) (fs.File, error) {
+		activeOpens++
+		return &memoryFile{}, nil
+	}, testLimits(), storageleveldbwalcatalogrecovery.Budget{MaxSelectedFiles: 0})
+	if err != tableFailure || got.state != nil || receipt != (storageleveldbwaltailrestore.Receipt{}) || activeOpens != 0 || tableDirectory.tableOpens != 1 {
+		t.Fatalf("table-before-WAL precedence=(state=%v, receipt=%+v, err=%v, table=%d, active=%d)", got.state, receipt, err, tableDirectory.tableOpens, activeOpens)
+	}
+}
+
+func TestOpenWithWALBudgetClosesHeldTablesOnRefusal(t *testing.T) {
+	mapfs := fixtureWithTable(t, true)
+	table := &trackedTableFile{memoryFile: memoryFile{data: mapfs["000004.ldb"].Data}}
+	directory := &trackedDirectory{MapFS: mapfs, table: table}
+	activeOpens := 0
+	db, receipt, err := OpenWithWALBudget(directory, func(string) (fs.File, error) {
+		activeOpens++
+		return &memoryFile{}, nil
+	}, testLimits(), storageleveldbwalcatalogrecovery.Budget{MaxSelectedFiles: 0})
+	if err != storageleveldbwalcatalogrecovery.ErrSelectedFileLimit || db.state != nil || receipt.Stage != storageleveldbwaltailrestore.StageNoEffects {
+		t.Fatalf("budget refusal=(%v,%+v,%v)", db.state, receipt, err)
+	}
+	if directory.tableOpens != 1 || table.closed != 1 || activeOpens != 0 {
+		t.Fatalf("refusal cleanup table-open=%d table-close=%d active-open=%d", directory.tableOpens, table.closed, activeOpens)
+	}
+}
+
+func TestOpenWithWALBudgetPrefixRefusalPreventsActiveOpen(t *testing.T) {
+	prefix := encodePutFrame(t, 1, "prefix", []byte("value"))
+	activeBytes := encodePutFrame(t, 2, "active", []byte("value"))
+	directory := budgetWALDirectory(t, prefix, activeBytes)
+	activeOpens := 0
+	got, receipt, err := OpenWithWALBudget(directory, func(string) (fs.File, error) {
+		activeOpens++
+		return &memoryFile{data: bytes.Clone(activeBytes)}, nil
+	}, testLimits(), storageleveldbwalcatalogrecovery.Budget{
+		MaxSelectedFiles: 2, MaxFileBytes: uint64(max(len(prefix), len(activeBytes))), MaxTotalBytes: uint64(len(prefix) + len(activeBytes)), MaxOperationsPerFile: 0, MaxRetainedEntries: 2,
+	})
+	if !errors.Is(err, storageleveldbwalfilerecovery.ErrEntryLimit) || got.state != nil || receipt.Stage != storageleveldbwaltailrestore.StageNoEffects || activeOpens != 0 {
+		t.Fatalf("prefix operation refusal=(state=%v, receipt=%+v, err=%v, active=%d)", got.state, receipt, err, activeOpens)
+	}
+}
+
+func TestOpenWithWALBudgetSingleActiveExactCapsWriteAndReopen(t *testing.T) {
+	directory := &trackedDirectory{MapFS: fixture(t)}
+	active := &memoryFile{}
+	budget := storageleveldbwalcatalogrecovery.Budget{MaxSelectedFiles: 1}
+	db, receipt, err := OpenWithWALBudget(directory, func(name string) (fs.File, error) {
+		if name != "000003.log" {
+			t.Fatalf("opened active name %q", name)
+		}
+		return active, nil
+	}, testLimits(), budget)
+	if err != nil || receipt.Stage != storageleveldbwaltailrestore.StageReady {
+		t.Fatalf("exact empty admission=(%+v,%v)", receipt, err)
+	}
+	if _, err := db.Write([]storageleveldbwritebatch.Operation{{Kind: storageleveldbwritebatch.Put, Key: []byte("bounded"), Value: []byte("write")}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	budget.MaxFileBytes = uint64(len(active.data))
+	budget.MaxTotalBytes = uint64(len(active.data))
+	budget.MaxOperationsPerFile = 1
+	budget.MaxRetainedEntries = 1
+	reopened, reopenReceipt, err := OpenWithWALBudget(&trackedDirectory{MapFS: fixture(t)}, func(string) (fs.File, error) { return active, nil }, testLimits(), budget)
+	if err != nil || reopenReceipt.Stage != storageleveldbwaltailrestore.StageReady {
+		t.Fatalf("exact cold replay=(%+v,%v)", reopenReceipt, err)
+	}
+	got, err := reopened.Get([]byte("bounded"))
+	if err != nil || got.Point.Sequence != 1 || string(got.Point.Value) != "write" {
+		t.Fatalf("bounded cold value=(%+v,%v)", got, err)
+	}
+	if err := reopened.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestOpenWithWALBudgetPrefixAndActiveExactCaps(t *testing.T) {
+	prefix := encodePutFrame(t, 1, "prefix", []byte("old"))
+	activeBytes := encodePutFrame(t, 2, "active", []byte("new"))
+	directory := budgetWALDirectory(t, prefix, activeBytes)
+	active := &memoryFile{data: bytes.Clone(activeBytes)}
+	budget := storageleveldbwalcatalogrecovery.Budget{
+		MaxSelectedFiles: 2, MaxFileBytes: uint64(max(len(prefix), len(activeBytes))), MaxTotalBytes: uint64(len(prefix) + len(activeBytes)), MaxOperationsPerFile: 1, MaxRetainedEntries: 2,
+	}
+	db, receipt, err := OpenWithWALBudget(directory, func(name string) (fs.File, error) {
+		if name != "000003.log" {
+			t.Fatalf("active open name %q", name)
+		}
+		return active, nil
+	}, testLimits(), budget)
+	if err != nil || receipt.Stage != storageleveldbwaltailrestore.StageReady || len(db.state.older.WAL.Runs) != 1 {
+		t.Fatalf("prefix+active exact admission=(%+v,%+v,%v)", db.state, receipt, err)
+	}
+	for key, want := range map[string]string{"prefix": "old", "active": "new"} {
+		got, getErr := db.Get([]byte(key))
+		if getErr != nil || string(got.Point.Value) != want {
+			t.Fatalf("Get(%q)=(%+v,%v)", key, got, getErr)
+		}
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestOpenWithWALBudgetActiveByteRefusalPrecedesRead(t *testing.T) {
+	data := encodePutFrame(t, 1, "active", []byte("value"))
+	directory := &trackedDirectory{MapFS: fixture(t)}
+	active := &memoryFile{data: bytes.Clone(data)}
+	activeOpens := 0
+	db, receipt, err := OpenWithWALBudget(directory, func(string) (fs.File, error) {
+		activeOpens++
+		return active, nil
+	}, testLimits(), storageleveldbwalcatalogrecovery.Budget{
+		MaxSelectedFiles: 1, MaxFileBytes: uint64(len(data) - 1), MaxTotalBytes: uint64(len(data)), MaxOperationsPerFile: 1, MaxRetainedEntries: 1,
+	})
+	var fileError *storageleveldbwalcatalogrecovery.FileError
+	if !errors.As(err, &fileError) || fileError.Err != storageleveldbwalcatalogrecovery.ErrFileByteLimit || db.state != nil || receipt.Stage != storageleveldbwaltailrestore.StageNoEffects {
+		t.Fatalf("active byte refusal=(%v,%+v,%v)", db.state, receipt, err)
+	}
+	if activeOpens != 1 || active.stats != 1 || active.closed != 1 || active.reads != 0 || active.truncates != 0 || active.syncs != 0 {
+		t.Fatalf("active callbacks=%d stat=%d close=%d read=%d truncate=%d sync=%d", activeOpens, active.stats, active.closed, active.reads, active.truncates, active.syncs)
+	}
+}
+
+func TestOpenWithWALBudgetPreservesRawSyncErrorAndClosesActive(t *testing.T) {
+	data := encodePutFrame(t, 1, "active", []byte("value"))
+	syncFailure := errors.New("budgeted active sync failed")
+	closeFailure := errors.New("active close failed after sync refusal")
+	active := &memoryFile{data: bytes.Clone(data), syncErr: syncFailure, closeErr: closeFailure}
+	db, receipt, err := OpenWithWALBudget(&trackedDirectory{MapFS: fixture(t)}, func(string) (fs.File, error) { return active, nil }, testLimits(), storageleveldbwalcatalogrecovery.Budget{
+		MaxSelectedFiles: 1, MaxFileBytes: uint64(len(data)), MaxTotalBytes: uint64(len(data)), MaxOperationsPerFile: 1, MaxRetainedEntries: 1,
+	})
+	if err != syncFailure || db.state != nil || receipt.Stage != storageleveldbwaltailrestore.StageSyncUncertain {
+		t.Fatalf("budgeted raw sync refusal=(%v,%+v,%v)", db.state, receipt, err)
+	}
+	if active.stats != 1 || active.closed != 1 || active.syncs != 1 || active.truncates != 0 || active.reads == 0 {
+		t.Fatalf("active callbacks stat/close/read/truncate/sync=%d/%d/%d/%d/%d", active.stats, active.closed, active.reads, active.truncates, active.syncs)
+	}
+}
+
+func TestOpenWithWALBudgetActiveOperationAndEntryRefusalsDoNotMutate(t *testing.T) {
+	data := encodePutFrame(t, 1, "active", []byte("value"))
+	for _, tc := range []struct {
+		name   string
+		budget storageleveldbwalcatalogrecovery.Budget
+		want   error
+	}{
+		{name: "operation", budget: storageleveldbwalcatalogrecovery.Budget{MaxSelectedFiles: 1, MaxFileBytes: uint64(len(data)), MaxTotalBytes: uint64(len(data)), MaxOperationsPerFile: 0, MaxRetainedEntries: 1}, want: storageleveldbwalfilerecovery.ErrEntryLimit},
+		{name: "retained-entry", budget: storageleveldbwalcatalogrecovery.Budget{MaxSelectedFiles: 1, MaxFileBytes: uint64(len(data)), MaxTotalBytes: uint64(len(data)), MaxOperationsPerFile: 1, MaxRetainedEntries: 0}, want: storageleveldbwaltailrestore.ErrRetainedEntryLimit},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			active := &memoryFile{data: bytes.Clone(data)}
+			db, receipt, err := OpenWithWALBudget(&trackedDirectory{MapFS: fixture(t)}, func(string) (fs.File, error) { return active, nil }, testLimits(), tc.budget)
+			if !errors.Is(err, tc.want) || db.state != nil || receipt.Stage != storageleveldbwaltailrestore.StageNoEffects {
+				t.Fatalf("%s refusal=(%v,%+v,%v)", tc.name, db.state, receipt, err)
+			}
+			if active.stats != 1 || active.closed != 1 || active.reads == 0 || active.truncates != 0 || active.syncs != 0 {
+				t.Fatalf("%s active stat/close/read/truncate/sync=%d/%d/%d/%d/%d", tc.name, active.stats, active.closed, active.reads, active.truncates, active.syncs)
+			}
+		})
+	}
+}
+
+func TestOpenRootWithWALBudgetUsesSameRootAndExactActiveName(t *testing.T) {
+	path := writeRootFixture(t)
+	root, err := os.OpenRoot(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	budget := exactEmptyWALBudget(1)
+	db, receipt, err := OpenRootWithWALBudget(root, testLimits(), budget)
+	if err != nil || receipt.Stage != storageleveldbwaltailrestore.StageReady {
+		_ = root.Close()
+		t.Fatalf("OpenRootWithWALBudget=(%+v,%v)", receipt, err)
+	}
+	if err := root.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Write([]storageleveldbwritebatch.Operation{{Kind: storageleveldbwritebatch.Put, Key: []byte("root"), Value: []byte("bound")}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestOpenLockedRootWithWALBudgetReleasesOnRefusalAndRetainsOnSuccess(t *testing.T) {
+	requireLinuxLockProfile(t)
+	path := writeRootFixture(t)
+	root, err := os.OpenRoot(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, receipt, err := OpenLockedRootWithWALBudget(root, testLimits(), storageleveldbwalcatalogrecovery.Budget{MaxSelectedFiles: 0})
+	if err != storageleveldbwalcatalogrecovery.ErrSelectedFileLimit || receipt.Stage != storageleveldbwaltailrestore.StageNoEffects {
+		_ = root.Close()
+		t.Fatalf("locked refusal=(%+v,%v)", receipt, err)
+	}
+	if lock, lockErr := storageleveldbdirectorylock.Acquire(root); lockErr != nil {
+		_ = root.Close()
+		t.Fatalf("bounded refusal leaked lease: %v", lockErr)
+	} else {
+		_ = lock.Close()
+	}
+
+	db, receipt, err := OpenLockedRootWithWALBudget(root, testLimits(), exactEmptyWALBudget(1))
+	if err != nil || receipt.Stage != storageleveldbwaltailrestore.StageReady {
+		_ = root.Close()
+		t.Fatalf("locked exact open=(%+v,%v)", receipt, err)
+	}
+	if err := root.Close(); err != nil {
+		t.Fatal(err)
+	}
+	contender, err := os.OpenRoot(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := OpenLockedRootWithWALBudget(contender, testLimits(), exactEmptyWALBudget(1)); !errors.Is(err, storageleveldbdirectorylock.ErrBusy) {
+		_ = contender.Close()
+		t.Fatalf("bounded DB did not retain lease: %v", err)
+	}
+	if err := contender.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	after, err := os.OpenRoot(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lock, err := storageleveldbdirectorylock.Acquire(after)
+	if err != nil {
+		_ = after.Close()
+		t.Fatalf("bounded DB close did not release lease: %v", err)
+	}
+	_ = lock.Close()
+	_ = after.Close()
+}
+
+func FuzzOpenWithWALBudgetBoundedPrefixActive(f *testing.F) {
+	f.Add(uint8(0), []byte("value"))
+	f.Add(uint8(1), []byte{})
+	f.Add(uint8(2), []byte("file"))
+	f.Add(uint8(3), []byte("total"))
+	f.Add(uint8(4), []byte("operations"))
+	f.Add(uint8(5), []byte("retained"))
+	f.Fuzz(func(t *testing.T, mode uint8, value []byte) {
+		if len(value) > 48 {
+			value = value[:48]
+		}
+		prefix := encodePutFrame(t, 1, "prefix", value)
+		activeData := encodePutFrame(t, 2, "active", value)
+		budget := storageleveldbwalcatalogrecovery.Budget{
+			MaxSelectedFiles:     2,
+			MaxFileBytes:         uint64(max(len(prefix), len(activeData))),
+			MaxTotalBytes:        uint64(len(prefix) + len(activeData)),
+			MaxOperationsPerFile: 1,
+			MaxRetainedEntries:   2,
+		}
+		switch mode % 6 {
+		case 1:
+			budget.MaxSelectedFiles = 1
+		case 2:
+			budget.MaxFileBytes--
+		case 3:
+			budget.MaxTotalBytes--
+		case 4:
+			budget.MaxOperationsPerFile = 0
+		case 5:
+			budget.MaxRetainedEntries = 1
+		}
+		directory := budgetWALDirectory(t, prefix, activeData)
+		active := &memoryFile{data: bytes.Clone(activeData)}
+		activeOpens := 0
+		db, receipt, err := OpenWithWALBudget(directory, func(name string) (fs.File, error) {
+			activeOpens++
+			if name != "000003.log" {
+				t.Fatalf("active name=%q", name)
+			}
+			return active, nil
+		}, testLimits(), budget)
+		if err != nil {
+			if db.state != nil || receipt.Stage != storageleveldbwaltailrestore.StageNoEffects {
+				t.Fatalf("refusal exposed state/effect receipt: state=%v receipt=%+v err=%v", db.state, receipt, err)
+			}
+			var fileError *storageleveldbwalcatalogrecovery.FileError
+			switch mode % 6 {
+			case 1:
+				if err != storageleveldbwalcatalogrecovery.ErrSelectedFileLimit || activeOpens != 0 {
+					t.Fatalf("selected-file model: opens=%d err=%v", activeOpens, err)
+				}
+			case 2:
+				if !errors.As(err, &fileError) || fileError.Err != storageleveldbwalcatalogrecovery.ErrFileByteLimit || activeOpens != 0 || active.reads != 0 {
+					t.Fatalf("per-file byte model: opens=%d err=%v", activeOpens, err)
+				}
+			case 3:
+				if !errors.As(err, &fileError) || fileError.Err != storageleveldbwalcatalogrecovery.ErrTotalByteLimit || activeOpens != 1 || active.stats != 1 || active.reads != 0 {
+					t.Fatalf("aggregate byte model: opens=%d err=%v", activeOpens, err)
+				}
+			case 4:
+				if !errors.As(err, &fileError) || fileError.Log.Name != "000001.log" || fileError.Stage != storageleveldbwalcatalogrecovery.StageReplay || fileError.Err != storageleveldbwalfilerecovery.ErrEntryLimit || activeOpens != 0 {
+					t.Fatalf("operation model: opens=%d err=%v", activeOpens, err)
+				}
+			case 5:
+				if err != storageleveldbwaltailrestore.ErrRetainedEntryLimit || activeOpens != 1 || active.stats != 1 || active.reads == 0 || active.truncates != 0 || active.syncs != 0 {
+					t.Fatalf("retained-entry model: opens=%d err=%v", activeOpens, err)
+				}
+			default:
+				t.Fatalf("exact-budget fuzz case refused: opens=%d err=%v", activeOpens, err)
+			}
+			return
+		}
+		if mode%6 != 0 || activeOpens != 1 {
+			t.Fatalf("unexpected fuzz admission: mode=%d active opens=%d", mode, activeOpens)
+		}
+		if receipt.Stage != storageleveldbwaltailrestore.StageReady || db.state == nil {
+			t.Fatalf("admission=(state=%v receipt=%+v)", db.state, receipt)
+		}
+		for _, want := range []struct {
+			key      string
+			sequence uint64
+		}{{key: "prefix", sequence: 1}, {key: "active", sequence: 2}} {
+			got, getErr := db.Get([]byte(want.key))
+			if getErr != nil || got.Point.Kind != storageleveldbtablepoint.Value || got.Point.Sequence != want.sequence || !bytes.Equal(got.Point.Value, value) {
+				t.Fatalf("Get(%q)=(%+v,%v), want Value at sequence %d", want.key, got, getErr, want.sequence)
+			}
+		}
+		if err := db.Close(); err != nil {
+			t.Fatal(err)
+		}
+	})
 }
 
 func fixture(t *testing.T) fstest.MapFS {
@@ -225,6 +606,50 @@ func requireLinuxLockProfile(t *testing.T) {
 }
 func testLimits() storageleveldbdirectoryrecovery.Limits {
 	return storageleveldbdirectoryrecovery.Limits{Manifest: storageleveldbheldversionrecovery.Limits{MaxRecordBytes: 4096, MaxEntries: 64, MaxFieldBytes: 1024}, WAL: storageleveldbwalfilerecovery.Limits{MaxRecordBytes: 4096, MaxOperations: 64, MaxFieldBytes: 1024}}
+}
+
+func encodePutFrame(t *testing.T, sequence uint64, key string, value []byte) []byte {
+	t.Helper()
+	batch, err := storageleveldbwritebatch.Encode(storageleveldbwritebatch.Batch{
+		Sequence:   sequence,
+		Operations: []storageleveldbwritebatch.Operation{{Kind: storageleveldbwritebatch.Put, Key: []byte(key), Value: bytes.Clone(value)}},
+	}, 64, 1024)
+	if err != nil {
+		t.Fatal(err)
+	}
+	frame, err := storageleveldblogfragment.Encode(0, storageleveldblogfragment.Full, batch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return frame
+}
+
+func budgetWALDirectory(t *testing.T, prefix, active []byte) *trackedDirectory {
+	t.Helper()
+	editValue := storageleveldbversionedit.Edit{
+		Comparator:     storageleveldbversionedit.OptionalBytes{Present: true, Value: []byte("leveldb.BytewiseComparator")},
+		LogNumber:      storageleveldbversionedit.OptionalNumber{Present: true, Value: 1},
+		NextFileNumber: storageleveldbversionedit.OptionalNumber{Present: true, Value: 9},
+		LastSequence:   storageleveldbversionedit.OptionalNumber{Present: true, Value: 0},
+	}
+	edit, err := storageleveldbversionedit.Encode(editValue, 4096, 1024)
+	if err != nil {
+		t.Fatal(err)
+	}
+	frame, err := storageleveldblogfragment.Encode(0, storageleveldblogfragment.Full, edit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &trackedDirectory{MapFS: fstest.MapFS{
+		"CURRENT":    &fstest.MapFile{Data: []byte("MANIFEST-7\n")},
+		"MANIFEST-7": &fstest.MapFile{Data: frame},
+		"000001.log": &fstest.MapFile{Data: bytes.Clone(prefix)},
+		"000003.log": &fstest.MapFile{Data: bytes.Clone(active)},
+	}}
+}
+
+func exactEmptyWALBudget(files uint64) storageleveldbwalcatalogrecovery.Budget {
+	return storageleveldbwalcatalogrecovery.Budget{MaxSelectedFiles: files}
 }
 
 func TestZeroAndNilDBLifecycle(t *testing.T) {
@@ -777,6 +1202,133 @@ func TestCreateLockedRootPublishesThenReopensWritableDatabase(t *testing.T) {
 	}
 }
 
+func TestRetryLockedRootOwnsSessionAfterBorrowedRootClose(t *testing.T) {
+	requireLinuxLockProfile(t)
+	path := t.TempDir()
+	root, err := os.OpenRoot(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	db, receipt, err := RetryLockedRoot(root, testLimits())
+	if err != nil || db.state == nil {
+		t.Fatalf("RetryLockedRoot=(%v,%+v,%v)", db.state, receipt, err)
+	}
+	if !receipt.Bootstrap.ReadyForOpen || !receipt.Bootstrap.CurrentPublished {
+		t.Fatalf("bootstrap receipt=%+v", receipt.Bootstrap)
+	}
+	if err := root.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Write([]storageleveldbwritebatch.Operation{{Kind: storageleveldbwritebatch.Put, Key: []byte("retained-key"), Value: []byte("retained-value")}}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := db.Get([]byte("retained-key"))
+	if err != nil || string(got.Point.Value) != "retained-value" || got.Point.Sequence != 1 {
+		t.Fatalf("Get=%+v err=%v", got, err)
+	}
+	contender, err := os.OpenRoot(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lease, err := storageleveldbdirectorylock.Acquire(contender)
+	if err == nil {
+		_ = lease.Close()
+		t.Fatal("RetryLockedRoot DB did not adopt returned assessment session")
+	}
+	if !errors.Is(err, storageleveldbdirectorylock.ErrBusy) {
+		t.Fatalf("contender error=%v, want ErrBusy", err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	lease, err = storageleveldbdirectorylock.Acquire(contender)
+	if err != nil {
+		t.Fatalf("DB.Close did not release retained session: %v", err)
+	}
+	if err := lease.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := contender.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestRetryLockedRootContentionPrecedesBootstrapEffects(t *testing.T) {
+	requireLinuxLockProfile(t)
+	path := t.TempDir()
+	ownerRoot, err := os.OpenRoot(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	owner, err := storageleveldbdirectorylock.Acquire(ownerRoot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	contenderRoot, err := os.OpenRoot(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	db, receipt, err := RetryLockedRoot(contenderRoot, testLimits())
+	if db.state != nil || receipt.Bootstrap.Projection != 0 || receipt.Bootstrap.CompletedActions != 0 || !errors.Is(err, storageleveldbdirectorylock.ErrBusy) {
+		t.Fatalf("contended retry=(%v,%+v,%v)", db.state, receipt, err)
+	}
+	for _, name := range []string{"CURRENT", "MANIFEST-000001", "000002.log", "000001.dbtmp"} {
+		if _, err := os.Lstat(filepath.Join(path, name)); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("contention created %s: %v", name, err)
+		}
+	}
+	if err := contenderRoot.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := owner.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := ownerRoot.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestRetryLockedRootWALRefusalKeepsBootstrapReceiptAndReleasesSession(t *testing.T) {
+	requireLinuxLockProfile(t)
+	path := t.TempDir()
+	root, err := os.OpenRoot(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	limits := testLimits()
+	limits.WAL.MaxOperations = -1
+	db, receipt, err := RetryLockedRoot(root, limits)
+	if db.state != nil || err != storageleveldbwritebatch.ErrInvalidOperationLimit {
+		t.Fatalf("invalid WAL retry=(%v,%+v,%v)", db.state, receipt, err)
+	}
+	if !receipt.Bootstrap.ReadyForOpen || !receipt.Bootstrap.CurrentPublished {
+		t.Fatalf("completed bootstrap receipt was lost: %+v", receipt)
+	}
+	lease, err := storageleveldbdirectorylock.Acquire(root)
+	if err != nil {
+		t.Fatalf("post-recovery refusal leaked retained session: %v", err)
+	}
+	if err := lease.Close(); err != nil {
+		t.Fatal(err)
+	}
+	recovered, _, err := OpenLockedRoot(root, testLimits())
+	if err != nil {
+		t.Fatalf("normal open after scoped refusal: %v", err)
+	}
+	if err := recovered.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := root.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestRetryLockedRootNilRootUsesDirectoryLockSentinel(t *testing.T) {
+	if _, _, err := RetryLockedRoot(nil, testLimits()); err != storageleveldbdirectorylock.ErrNilRoot {
+		t.Fatalf("nil root error=%v", err)
+	}
+}
+
 func TestCreateLockedRootRefusesExistingNameAndReleasesLease(t *testing.T) {
 	requireLinuxLockProfile(t)
 	path := t.TempDir()
@@ -945,4 +1497,374 @@ func TestCreateLockedRootRefusesValidOrphanWALWithoutEffects(t *testing.T) {
 	if err := root.Close(); err != nil {
 		t.Fatal(err)
 	}
+}
+
+type noEffectRotationDirectory struct{ creates int }
+
+func (directory *noEffectRotationDirectory) CreateExclusive(string) (storageleveldbwalprepare.File, error) {
+	directory.creates++
+	return nil, errors.New("unexpected create")
+}
+func (*noEffectRotationDirectory) Sync() error            { return nil }
+func (*noEffectRotationDirectory) RemoveWAL(string) error { return fs.ErrNotExist }
+func (*noEffectRotationDirectory) Close() error           { return nil }
+
+func TestOpenSeedsRotationCursorFromSingleFullDirectoryListing(t *testing.T) {
+	directory := fixture(t)
+	directory["000011.dbtmp"] = &fstest.MapFile{Data: []byte("unbound")}
+	observed := &observedDirectory{MapFS: directory}
+	active := &memoryFile{}
+	db, _, err := Open(observed, func(string) (fs.File, error) { return active, nil }, testLimits())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if observed.listingCalls != 1 {
+		t.Fatalf("directory listings=%d, want one", observed.listingCalls)
+	}
+	if got := db.state.fileCursor.Next(); got != 12 {
+		t.Fatalf("next file number=%d, want 12 after unbound numeric temp", got)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+type observedDirectory struct {
+	fstest.MapFS
+	listingCalls int
+}
+
+func (directory *observedDirectory) ReadDir(name string) ([]fs.DirEntry, error) {
+	directory.listingCalls++
+	return directory.MapFS.ReadDir(name)
+}
+
+func TestRotationUnavailableLeavesOrdinaryOpenWriterUsable(t *testing.T) {
+	active := &memoryFile{}
+	db, _, err := Open(fixture(t), func(string) (fs.File, error) { return active, nil }, testLimits())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if receipt, err := db.RotateWAL(); err != ErrRotationUnavailable || receipt.Installed || receipt.Preparation.CreateAttempted {
+		t.Fatalf("unlocked RotateWAL=(%+v,%v), want no-effect unavailable", receipt, err)
+	}
+	if _, err := db.Write([]storageleveldbwritebatch.Operation{{Kind: storageleveldbwritebatch.Put, Key: []byte("still-writable"), Value: []byte("yes")}}); err != nil {
+		t.Fatalf("write after unavailable rotation: %v", err)
+	}
+	if got, err := db.Get([]byte("still-writable")); err != nil || string(got.Point.Value) != "yes" {
+		t.Fatalf("Get after unavailable rotation=%+v err=%v", got, err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestRotateWALKeepsOldAndNewDataVisibleAndColdRecoverable(t *testing.T) {
+	requireLinuxLockProfile(t)
+	path := writeRootFixture(t)
+	root, err := os.OpenRoot(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	db, _, err := OpenLockedRoot(root, testLimits())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Write([]storageleveldbwritebatch.Operation{
+		{Kind: storageleveldbwritebatch.Put, Key: []byte("old"), Value: []byte("kept")},
+		{Kind: storageleveldbwritebatch.Put, Key: []byte("removed"), Value: []byte("present")},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	rotation, err := db.RotateWAL()
+	if err != nil || !rotation.Installed || !rotation.Preparation.Ready || rotation.Preparation.WALName != "000010.log" {
+		t.Fatalf("RotateWAL=(%+v,%v), want installed 000010.log", rotation, err)
+	}
+	if _, err := db.Write([]storageleveldbwritebatch.Operation{
+		{Kind: storageleveldbwritebatch.Delete, Key: []byte("removed")},
+		{Kind: storageleveldbwritebatch.Put, Key: []byte("new"), Value: []byte("after")},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := db.Get([]byte("old")); err != nil || got.Point.Kind != storageleveldbtablepoint.Value || string(got.Point.Value) != "kept" {
+		t.Fatalf("old WAL read=%+v err=%v", got, err)
+	}
+	if got, err := db.Get([]byte("removed")); err != nil || got.Point.Kind != storageleveldbtablepoint.Deleted {
+		t.Fatalf("old/new tombstone read=%+v err=%v", got, err)
+	}
+	if got, err := db.Get([]byte("new")); err != nil || got.Point.Kind != storageleveldbtablepoint.Value || string(got.Point.Value) != "after" {
+		t.Fatalf("new WAL read=%+v err=%v", got, err)
+	}
+	if _, err := db.RotateWAL(); err != storageleveldbwalrotationplan.ErrImmutablePending {
+		t.Fatalf("second rotation error=%v, want pending immutable refusal", err)
+	}
+	if _, err := os.Stat(filepath.Join(path, "000011.log")); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("pending refusal created another WAL: %v", err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := root.Close(); err != nil {
+		t.Fatal(err)
+	}
+	root, err = os.OpenRoot(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reopened, _, err := OpenLockedRoot(root, testLimits())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for key, want := range map[string]string{"old": "kept", "new": "after"} {
+		got, err := reopened.Get([]byte(key))
+		if err != nil || got.Point.Kind != storageleveldbtablepoint.Value || string(got.Point.Value) != want {
+			t.Fatalf("cold Get(%q)=%+v err=%v", key, got, err)
+		}
+	}
+	if got, err := reopened.Get([]byte("removed")); err != nil || got.Point.Kind != storageleveldbtablepoint.Deleted {
+		t.Fatalf("cold tombstone=%+v err=%v", got, err)
+	}
+	if sequence, err := reopened.LastSequence(); err != nil || sequence != 4 {
+		t.Fatalf("cold sequence=%d err=%v, want 4", sequence, err)
+	}
+	if err := reopened.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := root.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestRotateWALRejectsPoisonedWriterBeforeCreate(t *testing.T) {
+	failure := errors.New("physical sync failed")
+	active := &memoryFile{}
+	db, _, err := Open(fixture(t), func(string) (fs.File, error) { return active, nil }, testLimits())
+	if err != nil {
+		t.Fatal(err)
+	}
+	active.armSync(failure)
+	if _, err := db.Write([]storageleveldbwritebatch.Operation{{Kind: storageleveldbwritebatch.Put, Key: []byte("poison"), Value: []byte("x")}}); err != failure {
+		t.Fatalf("initial failed write=%v, want raw error", err)
+	}
+	device := &noEffectRotationDirectory{}
+	db.state.rotationDir = device
+	_, err = db.RotateWAL()
+	if !errors.Is(err, storageleveldbheldwalwriter.ErrWriterPoisoned) {
+		t.Fatalf("RotateWAL error=%v, want poisoned refusal", err)
+	}
+	if device.creates != 0 {
+		t.Fatalf("poisoned rotation created %d files", device.creates)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestOpenPreservesWriterWhenFileNumberSpaceIsExhausted(t *testing.T) {
+	requireLinuxLockProfile(t)
+	path := writeRootFixture(t)
+	maxName := "MANIFEST-18446744073709551615"
+	if err := os.WriteFile(filepath.Join(path, maxName), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	root, err := os.OpenRoot(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	db, _, err := OpenLockedRoot(root, testLimits())
+	if err != nil {
+		t.Fatalf("OpenLockedRoot refused exhausted allocator: %v", err)
+	}
+	if _, err := db.Write([]storageleveldbwritebatch.Operation{{Kind: storageleveldbwritebatch.Put, Key: []byte("still-works"), Value: []byte("yes")}}); err != nil {
+		t.Fatalf("Write with exhausted allocator: %v", err)
+	}
+	before, err := os.ReadDir(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, rotateErr := db.RotateWAL()
+	if !errors.Is(rotateErr, storageleveldbfilenumberreservation.ErrExhausted) {
+		t.Fatalf("RotateWAL error=%v, want allocator exhaustion", rotateErr)
+	}
+	after, err := os.ReadDir(path)
+	if err != nil || !reflect.DeepEqual(entryNames(after), entryNames(before)) {
+		t.Fatalf("exhausted rotation changed names: before=%q after=%q err=%v", entryNames(before), entryNames(after), err)
+	}
+	if got, err := db.Get([]byte("still-works")); err != nil || string(got.Point.Value) != "yes" {
+		t.Fatalf("Get with exhausted allocator=%+v err=%v", got, err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := root.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func entryNames(entries []os.DirEntry) []string {
+	names := make([]string, len(entries))
+	for index, entry := range entries {
+		names[index] = entry.Name()
+	}
+	return names
+}
+
+type fakePreparedFile struct {
+	closeErr   error
+	closes     int
+	syncErr    error
+	failSyncAt int
+	syncs      int
+	size       int64
+}
+
+func (file *fakePreparedFile) Sync() error {
+	file.syncs++
+	if file.failSyncAt != 0 && file.syncs == file.failSyncAt {
+		return file.syncErr
+	}
+	return nil
+}
+func (file *fakePreparedFile) Close() error {
+	file.closes++
+	return file.closeErr
+}
+func (file *fakePreparedFile) ReadAt([]byte, int64) (int, error)           { return 0, io.EOF }
+func (file *fakePreparedFile) WriteAt(source []byte, _ int64) (int, error) { return len(source), nil }
+func (file *fakePreparedFile) Truncate(size int64) error                   { file.size = size; return nil }
+func (file *fakePreparedFile) Stat() (fs.FileInfo, error)                  { return memInfo{size: file.size}, nil }
+
+type incompatiblePreparedFile struct {
+	closeErr error
+	closes   int
+}
+
+func (*incompatiblePreparedFile) Sync() error       { return nil }
+func (file *incompatiblePreparedFile) Close() error { file.closes++; return file.closeErr }
+
+type fakeRotationDirectory struct {
+	file      storageleveldbwalprepare.File
+	createErr error
+	name      string
+	syncs     int
+}
+
+func (directory *fakeRotationDirectory) CreateExclusive(name string) (storageleveldbwalprepare.File, error) {
+	directory.name = name
+	return directory.file, directory.createErr
+}
+func (directory *fakeRotationDirectory) Sync() error {
+	directory.syncs++
+	return nil
+}
+func (*fakeRotationDirectory) RemoveWAL(string) error { return nil }
+func (*fakeRotationDirectory) Close() error           { return nil }
+
+func TestRotateWALKeepsOldWriterOnActivationRefusalAndReportsCleanup(t *testing.T) {
+	active := &memoryFile{}
+	db, _, err := Open(fixture(t), func(string) (fs.File, error) { return active, nil }, testLimits())
+	if err != nil {
+		t.Fatal(err)
+	}
+	closeFailure := errors.New("prepared file cleanup refused")
+	incompatible := &incompatiblePreparedFile{closeErr: closeFailure}
+	device := &fakeRotationDirectory{file: incompatible}
+	db.state.rotationDir = device
+	receipt, rotateErr := db.RotateWAL()
+	if rotateErr != ErrPreparedWALType || receipt.Installed || !receipt.Preparation.Ready || receipt.CleanupCloseError != closeFailure {
+		t.Fatalf("RotateWAL=(%+v,%v), want ready preparation, no installation, typed file refusal and close error", receipt, rotateErr)
+	}
+	if device.name != "000010.log" || device.syncs != 1 || incompatible.closes != 1 {
+		t.Fatalf("preparation effects name=%q directory syncs=%d closes=%d", device.name, device.syncs, incompatible.closes)
+	}
+	if db.state.wal.ActiveLog.Number != 3 || db.state.pending != nil || db.state.fileCursor.Next() != 11 {
+		t.Fatalf("failed activation changed live WAL state: active=%+v pending=%v cursor=%d", db.state.wal.ActiveLog, db.state.pending, db.state.fileCursor.Next())
+	}
+	if _, err := db.Write([]storageleveldbwritebatch.Operation{{Kind: storageleveldbwritebatch.Put, Key: []byte("old-still-active"), Value: []byte("yes")}}); err != nil {
+		t.Fatalf("old writer unusable after activation refusal: %v", err)
+	}
+	if got, err := db.Get([]byte("old-still-active")); err != nil || string(got.Point.Value) != "yes" {
+		t.Fatalf("old writer read after activation refusal=%+v err=%v", got, err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestRotateWALWriterAttachmentSyncFailureKeepsOldAndReportsCleanup(t *testing.T) {
+	active := &memoryFile{}
+	db, _, err := Open(fixture(t), func(string) (fs.File, error) { return active, nil }, testLimits())
+	if err != nil {
+		t.Fatal(err)
+	}
+	syncFailure := errors.New("successor writer sync failed")
+	closeFailure := errors.New("successor writer close failed")
+	file := &fakePreparedFile{syncErr: syncFailure, failSyncAt: 2, closeErr: closeFailure}
+	device := &fakeRotationDirectory{file: file}
+	db.state.rotationDir = device
+	receipt, rotateErr := db.RotateWAL()
+	if rotateErr != syncFailure || !receipt.Preparation.Ready || receipt.Installed || receipt.CleanupCloseError != closeFailure {
+		t.Fatalf("RotateWAL=(%+v,%v), want raw writer-sync error and separate close refusal", receipt, rotateErr)
+	}
+	if file.syncs != 2 || file.closes != 1 || db.state.wal.ActiveLog.Number != 3 || db.state.pending != nil {
+		t.Fatalf("attachment failure syncs=%d closes=%d active=%d pending=%v", file.syncs, file.closes, db.state.wal.ActiveLog.Number, db.state.pending)
+	}
+	if _, err := db.Write([]storageleveldbwritebatch.Operation{{Kind: storageleveldbwritebatch.Put, Key: []byte("old-active"), Value: []byte("yes")}}); err != nil {
+		t.Fatalf("old writer failed after successor refusal: %v", err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestRotateWALPreservesCreateErrorAndCleanupCloseError(t *testing.T) {
+	active := &memoryFile{}
+	db, _, err := Open(fixture(t), func(string) (fs.File, error) { return active, nil }, testLimits())
+	if err != nil {
+		t.Fatal(err)
+	}
+	createFailure := errors.New("create reported failure after effect")
+	closeFailure := errors.New("returned handle close failure")
+	file := &fakePreparedFile{closeErr: closeFailure}
+	device := &fakeRotationDirectory{file: file, createErr: createFailure}
+	db.state.rotationDir = device
+	receipt, rotateErr := db.RotateWAL()
+	if rotateErr != createFailure || receipt.Preparation.CleanupCloseError != closeFailure || !receipt.Preparation.CreateAttempted || !receipt.Preparation.EntryMayExist || receipt.Preparation.LastAcknowledged != storageleveldbwalprepare.StageReserved {
+		t.Fatalf("RotateWAL=(%+v,%v), want exact create first error and separate preparation cleanup failure", receipt, rotateErr)
+	}
+	if file.closes != 1 || device.syncs != 0 || db.state.fileCursor.Next() != 11 || db.state.wal.ActiveLog.Number != 3 {
+		t.Fatalf("create error ownership/effects closes=%d syncs=%d cursor=%d active=%d", file.closes, device.syncs, db.state.fileCursor.Next(), db.state.wal.ActiveLog.Number)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func FuzzRecoveredFileCursor(f *testing.F) {
+	f.Add(uint64(9), uint64(11))
+	f.Add(uint64(0), uint64(0))
+	f.Add(uint64(math.MaxUint64), uint64(1))
+	f.Add(uint64(1), uint64(math.MaxUint64))
+	f.Fuzz(func(t *testing.T, manifestNext, named uint64) {
+		name, err := storageleveldbfilename.Format(storageleveldbfilename.File{Kind: storageleveldbfilename.Temp, Number: named})
+		if named == 0 {
+			name = "000000.dbtmp"
+		} else if err != nil {
+			t.Fatal(err)
+		}
+		cursor, gotErr := recoveredFileCursor(manifestNext, []string{"unknown-name", name})
+		if manifestNext == math.MaxUint64 || named == math.MaxUint64 {
+			if !errors.Is(gotErr, storageleveldbfilenumberreservation.ErrExhausted) {
+				t.Fatalf("cursor=%d err=%v, want exhaustion", cursor.Next(), gotErr)
+			}
+			return
+		}
+		want := manifestNext + 1
+		if named < math.MaxUint64 && named+1 > want {
+			want = named + 1
+		}
+		if gotErr != nil || cursor.Next() != want {
+			t.Fatalf("cursor=%d err=%v, want floor %d (manifest=%d named=%d)", cursor.Next(), gotErr, want, manifestNext, named)
+		}
+	})
 }

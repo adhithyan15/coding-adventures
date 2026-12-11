@@ -2,7 +2,7 @@
 
 import struct
 
-import pytest
+from _harness import raises
 
 from debug_sidecar.reader import DebugSidecarReader
 from debug_sidecar.writer import DebugSidecarWriter
@@ -264,19 +264,19 @@ class TestBuild:
 class TestEmbedInElf:
     def test_invalid_magic_raises(self, fibonacci_reader):
         emitter = _make_emitter(fibonacci_reader)
-        with pytest.raises(ValueError, match="ELF"):
+        with raises(ValueError, match="ELF"):
             emitter.embed_in_elf(b"\x00" * 256)
 
     def test_32bit_elf_raises(self, fibonacci_reader):
         emitter = _make_emitter(fibonacci_reader)
         bad = bytearray(b"\x7fELF" + b"\x01" + b"\x00" * 251)
-        with pytest.raises(ValueError, match="ELF64"):
+        with raises(ValueError, match="ELF64"):
             emitter.embed_in_elf(bytes(bad))
 
     def test_big_endian_elf_raises(self, fibonacci_reader):
         emitter = _make_emitter(fibonacci_reader)
         bad = bytearray(b"\x7fELF\x02\x02" + b"\x00" * 250)
-        with pytest.raises(ValueError, match="little-endian"):
+        with raises(ValueError, match="little-endian"):
             emitter.embed_in_elf(bytes(bad))
 
     def test_result_is_bytes(self, fibonacci_reader, minimal_elf64):
@@ -322,7 +322,7 @@ class TestEmbedInElf:
 class TestEmbedInMacho:
     def test_invalid_magic_raises(self, fibonacci_reader):
         emitter = _make_emitter(fibonacci_reader)
-        with pytest.raises(ValueError, match="Mach-O"):
+        with raises(ValueError, match="Mach-O"):
             emitter.embed_in_macho(b"\x00" * 64)
 
     def test_result_is_bytes(self, fibonacci_reader, minimal_macho64):

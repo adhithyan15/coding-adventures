@@ -1,0 +1,26 @@
+{
+  "$schema": "https://raw.githubusercontent.com/adhithyan15/coding-adventures/main/code/specs/schemas/required_capabilities.schema.json",
+  "version": 1,
+  "package": "rust/mermaid-to-diagram-ir",
+  "capabilities": [
+    {
+      "category": "stdin",
+      "action": "read",
+      "target": "*",
+      "justification": "Reads at most max_input_bytes + 1 bytes of Mermaid source when no file is named."
+    },
+    {
+      "category": "fs",
+      "action": "read",
+      "target": "the single file path named as the only positional argument",
+      "justification": "Reads at most max_input_bytes + 1 bytes of Mermaid source from exactly one caller-named file; never lists, writes or follows other paths."
+    },
+    {
+      "category": "stdout",
+      "action": "write",
+      "target": "*",
+      "justification": "Writes the one JSON envelope (stdout) and fixed usage or I/O diagnostics (stderr)."
+    }
+  ],
+  "justification": "Thin application boundary for the MD04 bridge: all host I/O lives here so the bridge library stays pure. Non-empty capabilities need the repository's signed approval before release."
+}

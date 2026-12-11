@@ -7,13 +7,13 @@
       "category": "fs",
       "action": "read",
       "target": "code/specs/data/ingot4/golden/*",
-      "justification": "gen and check read the committed golden sources, and check reads the committed hex and expected-state files, only from the golden data directory (file names are a fixed alphanumeric grammar; a name or directory containing .. is refused; each read is size-capped)."
+      "justification": "gen and check read the committed inputs (the Nib <name>.hex images and U1.asm) and the committed generated files (U1.hex and the <name>.expect.json files), only from the golden data directory (file names are a fixed alphanumeric grammar; a name or directory containing .. is refused; each read is size-capped)."
     },
     {
       "category": "fs",
       "action": "write",
       "target": "code/specs/data/ingot4/golden/*",
-      "justification": "gen writes <name>.hex and <name>.expect.json next to the sources and nowhere else.  Each output is staged in a create_new temporary (dot-prefixed name, never a corpus name) and renamed over its target, so a symlink, hard link or FIFO planted at a target is replaced and never written through.  The set of renames is not atomic.  check never writes."
+      "justification": "gen writes <name>.expect.json and U1.hex next to the inputs and nowhere else (it never writes a Nib <name>.hex, which is an input).  Each output is staged in a create_new temporary (dot-prefixed name, never a corpus name) and renamed over its target, so a symlink, hard link or FIFO planted at a target is replaced and never written through.  The set of renames is not atomic.  check never writes."
     },
     {
       "category": "fs",

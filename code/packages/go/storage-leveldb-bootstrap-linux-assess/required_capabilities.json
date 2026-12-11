@@ -1,0 +1,26 @@
+{
+  "$schema": "https://raw.githubusercontent.com/adhithyan15/coding-adventures/main/code/specs/schemas/required_capabilities.schema.json",
+  "version": 1,
+  "package": "go/storage-leveldb-bootstrap-linux-assess",
+  "capabilities": [
+    {
+      "category": "fs",
+      "action": "create",
+      "target": "conventional LOCK entry under the caller-provided directory",
+      "justification": "AssessRoot acquires the shared directory lease before it reads namespace entries."
+    },
+    {
+      "category": "fs",
+      "action": "list",
+      "target": "caller-provided directory, at most six entries",
+      "justification": "AssessRoot detects foreign names and refuses namespaces larger than the five recognized entries."
+    },
+    {
+      "category": "fs",
+      "action": "read",
+      "target": "CURRENT, MANIFEST-000001, 000002.log, and 000001.dbtmp under the caller-provided directory",
+      "justification": "AssessRoot reads only no-follow-qualified regular bootstrap files and caps each read at the canonical plan length plus one byte."
+    }
+  ],
+  "justification": "The Linux adapter may create only the conventional LOCK entry, lists at most six names, and reads at most four bounded bootstrap files without changing them."
+}

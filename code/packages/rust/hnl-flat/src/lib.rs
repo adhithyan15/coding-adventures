@@ -7,7 +7,7 @@
 //! `hnlf-sha256:<hex>`.
 //!
 //! The normative description is `code/specs/hnl-flat-format.md`. This crate
-//! covers the value model, [`read`], [`write`], [`identity`] and a reference
+//! covers the value model, [`read`], [`write()`], [`identity`] and a reference
 //! model of the cycle semantics ([`Machine`]) (slice 1), and, behind the
 //! cargo feature `hnl`, the conversions to and from HNL (spec section 5):
 //! `from_netlist`, `from_netlist_with`, `to_netlist` and `ConvertError`

@@ -1,6 +1,6 @@
 ---
 title: Grammar files as Lego bricks
-date: 2026-12-13
+date: 2026-12-03
 excerpt: A lexer and a parser are data in this repository, not code. What that bought us across languages, what it cost, and which of the "languages built from bricks" really are.
 ---
 

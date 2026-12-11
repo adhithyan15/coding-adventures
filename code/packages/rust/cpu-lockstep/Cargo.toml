@@ -19,5 +19,3 @@ gatelevel = ["simulator", "dep:intel4004-gatelevel"]
 intel4004-simulator = { path = "../intel4004-simulator", optional = true }
 intel4004-gatelevel = { path = "../intel4004-gatelevel", optional = true }
 
-[dev-dependencies]
-nib-compiler = { path = "../nib-compiler" }

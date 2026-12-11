@@ -100,11 +100,8 @@ This is a pure character-by-character substitution with no state or context depe
 ## Testing
 
 ```bash
-# Run the test suite
-python -m pytest tests/ -v
-
-# Run with coverage
-python -m pytest tests/ -v --cov=atbash_cipher --cov-report=term-missing
+# Run the test suite (TAP v14)
+PYTHONPATH="src:../test-bootstrap/src" python3 tests/run_tests.py
 ```
 
 The test suite covers:
@@ -122,7 +119,7 @@ The test suite covers:
 This package uses modern Python tooling:
 
 - **uv** for virtual environment and dependency management
-- **pytest** for testing with coverage via pytest-cov
+- **coding-adventures-test-bootstrap** for deterministic TAP v14 testing
 - **ruff** for linting and formatting
 - **mypy** for static type checking
 - **PEP 561** compliant (includes py.typed marker)

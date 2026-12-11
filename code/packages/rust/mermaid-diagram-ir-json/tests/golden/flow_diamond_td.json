@@ -1,0 +1,91 @@
+{
+  "schema_version": 1,
+  "bridge": {
+    "name": "mermaid-diagram-ir-json",
+    "version": "0.1.0"
+  },
+  "parser": {
+    "name": "mermaid-parser",
+    "version": "0.172.0",
+    "mermaid_compat": "11.16.1"
+  },
+  "source": {
+    "bytes": 49,
+    "sha256": "214f299e5f412dcb72a33a95308ee9bbe4254479a2d320a2b13dd65bdbe1af27"
+  },
+  "status": "ok",
+  "family": "flowchart",
+  "diagram": {
+    "kind": "graph",
+    "direction": "tb",
+    "nodes": [
+      {
+        "id": "A",
+        "label": {
+          "text": "A"
+        }
+      },
+      {
+        "id": "B",
+        "label": {
+          "text": "B"
+        }
+      },
+      {
+        "id": "C",
+        "label": {
+          "text": "C"
+        }
+      },
+      {
+        "id": "D",
+        "label": {
+          "text": "D"
+        }
+      }
+    ],
+    "edges": [
+      {
+        "from": {
+          "node": "A"
+        },
+        "to": {
+          "node": "B"
+        },
+        "kind": "directed",
+        "sourceKind": "directed"
+      },
+      {
+        "from": {
+          "node": "A"
+        },
+        "to": {
+          "node": "C"
+        },
+        "kind": "directed",
+        "sourceKind": "directed"
+      },
+      {
+        "from": {
+          "node": "B"
+        },
+        "to": {
+          "node": "D"
+        },
+        "kind": "directed",
+        "sourceKind": "directed"
+      },
+      {
+        "from": {
+          "node": "C"
+        },
+        "to": {
+          "node": "D"
+        },
+        "kind": "directed",
+        "sourceKind": "directed"
+      }
+    ],
+    "hideEmptyDescriptions": false
+  }
+}
