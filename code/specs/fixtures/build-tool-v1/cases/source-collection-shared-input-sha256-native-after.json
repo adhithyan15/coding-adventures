@@ -12,7 +12,7 @@
       "mode": "repository_boundary",
       "language": "swift",
       "package_root": "code/packages/swift/sha256-native",
-      "boundary_sha256": "a73a59f373ce726a54e7228197edfb1e6e51b036daa9b4752185443ade28528c",
+      "boundary_sha256": "5be246e31fa77ed1be8328c640f39d20bf9176aae7aa6dbb9c05e8d50969d729",
       "candidates": [
         {"path": "code/packages/rust/Cargo.toml", "kind": "file", "tracked": true, "content_hex": "776f726b7370616365203d202275706461746564220a"},
         {"path": "code/packages/rust/Cargo.toml.backup", "kind": "file", "tracked": true, "content_hex": "6465636f790a"}

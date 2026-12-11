@@ -1,0 +1,1 @@
+- `link-check.ts`: a link checker over the whole built site (every internal `href` resolves to an emitted file and an `id`; links to other deploys must be preserved or deployed routes; external links are counted, not fetched). It runs inside `verify.ts` after every build and in `product-build.test.ts`.

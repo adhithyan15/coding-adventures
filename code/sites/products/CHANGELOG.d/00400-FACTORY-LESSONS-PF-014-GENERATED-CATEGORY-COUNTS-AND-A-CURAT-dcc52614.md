@@ -1,0 +1,1 @@
+- `/factory/lessons/` (PF-014): generated category counts and a curated Top 25 (title and category read from the lesson files, each linked to the file on GitHub and, where known, to its PR).
