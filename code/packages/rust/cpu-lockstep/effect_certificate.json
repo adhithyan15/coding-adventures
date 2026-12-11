@@ -1,0 +1,11 @@
+{
+  "schema_version": "ver24-effect-cert-v1",
+  "package": "rust/cpu-lockstep",
+  "source_digest": "cff6d842f2669ff10f75688c4dcfff2be3648925f0d1ad71371b6e74226f5f90",
+  "manifest_digest": "4f1671b7897ebc2a256d4e30b6cbcc6a2dbac73c90b3cbf9a242ca6a04837342",
+  "declared_effects": [],
+  "entry_points": [],
+  "unconditional_roots": [],
+  "banned_construct_exceptions": [],
+  "label": "proved"
+}

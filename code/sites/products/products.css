@@ -5,13 +5,10 @@
  * always visible. Nothing animates, so prefers-reduced-motion only has to
  * keep smooth scrolling off. The layout is one column up to 40rem, so it
  * holds at a 360px viewport with no horizontal page scroll.
+ *
+ * The colour tokens (:root and the dark scheme) are written in Lattice in
+ * tokens.lattice and compiled in front of this file (site-styles.ts).
  */
-:root {
-  --bg: #fbfaf6; --fg: #15231f; --muted: #3f4f49; --card: #ffffff; --line: #c9d1cc;
-  --accent: #a82c10; --link: #0b5a8f; --focus: #0b5a8f;
-  --live: #0b5a2b; --ready: #0b5a8f; --proto: #7a4a00; --research: #5a2a8a; --spec: #4a4a4a;
-}
-
 /* Benefits-first product introductions. Every selector is scoped so the
  * per-page CSS slicer leaves this design out of ordinary product pages. */
 .showcase { padding: 2rem 0 2.5rem; }
@@ -39,13 +36,6 @@
 @media (min-width: 48rem) {
   .showcase-grid { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 3rem; }
   .benefit-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-}
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #101816; --fg: #eef3f0; --muted: #b8c6bf; --card: #18221f; --line: #34443e;
-    --accent: #ff9b80; --link: #8cc8f5; --focus: #8cc8f5;
-    --live: #7fdc9f; --ready: #8cc8f5; --proto: #f0c070; --research: #d2aef5; --spec: #c8c8c8;
-  }
 }
 * { box-sizing: border-box; }
 html { scroll-behavior: smooth; -webkit-text-size-adjust: 100%; }

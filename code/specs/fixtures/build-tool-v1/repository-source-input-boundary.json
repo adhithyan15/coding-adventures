@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "language_source_input_registry_sha256": "56b0038f6f73ac0779511ad53928da26ff15dfc9d3c84e0484ec0e59bccf38d8",
+  "language_source_input_registry_sha256": "9132b8f1cdb788c45068f67b3657ba3bcc375e2db209534d1fa4bbbfd1ae7cfa",
   "boundaries": [
     {
       "id": "dart-hash-map-v1-corpus-input",
@@ -754,6 +754,7 @@
           "code/packages/typescript/matrix-rust-napi",
           "code/programs/java/conduit-hello",
           "code/programs/mosaic/task-app/host/web",
+          "code/programs/rust/ingot4-golden",
           "code/programs/rust/ircd",
           "code/programs/rust/vos-capacity-probe",
           "code/programs/rust/vos-link",
@@ -1185,6 +1186,7 @@
           "code/packages/typescript/forme-stage",
           "code/packages/typescript/forme-style-cli",
           "code/packages/typescript/forme-style-ir",
+          "code/packages/typescript/forme-style-lattice",
           "code/packages/typescript/forme-style-orchestrator",
           "code/packages/typescript/forme-style-theme",
           "code/packages/typescript/forme-style-to-css",
