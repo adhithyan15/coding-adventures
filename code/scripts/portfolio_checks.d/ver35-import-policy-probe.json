@@ -1,0 +1,6 @@
+{
+  "description": "VER35bb closed installed-context compiler alias controls: source admission, intended resolved binding, expected known-std refusal, permitted core/self aliases, source/native/tool/stream/frame/cleanup faults; no source execution or qualification.",
+  "commands": [
+    ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_ver35_import_policy_probe.py"]
+  ]
+}

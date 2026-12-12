@@ -43,6 +43,21 @@ def _identity(payload):
     return {"sha256": hashlib.sha256(payload).hexdigest(), "length": len(payload)}
 
 
+def _native_context(fixed):
+    # Reusable private composition over owned premise output, not an input
+    # receipt interface. Re-admit bytes before assigning another native role.
+    source = fixed["source_fixtures"]
+    inventory = source["mir_fixtures"]["inventory_fixtures"]
+    built = inventory["build"]
+    native = built["cases"][BUILD_CASE]
+    driver = _stream(native["streams"]["artifact"], compiler._frame_limits(BUILD_CASE)[1])
+    identity = _identity(driver)
+    if (any(identity != expected for expected in (fixed["driver"], source["driver"], source["mir_fixtures"]["driver"], inventory["driver"]))
+            or asdict(project_elf64(driver, architecture="x86_64")) != native["native_projection"]):
+        raise ExternCaptureError("installed extern native identity or projection differs")
+    return driver, built
+
+
 def capture_installed_extern_views(*, package, version, source_revision, artifact, git_dir, toolchain,
                                   metadata_pins, support_pins, source_sha256, docker=None):
     try:
@@ -50,18 +65,18 @@ def capture_installed_extern_views(*, package, version, source_revision, artifac
                                                    artifact=artifact, git_dir=git_dir, core_alloc=True)
     except installed.InstalledCompileError:
         raise ExternCaptureError("installed extern source/export admission refused") from None
+    return _capture_admitted_views(inspected, members, version=version, source_revision=source_revision, toolchain=toolchain,
+                                   metadata_pins=metadata_pins, support_pins=support_pins, source_sha256=source_sha256, docker=docker)
+
+
+def _capture_admitted_views(inspected, members, *, version, source_revision, toolchain,
+                            metadata_pins, support_pins, source_sha256, docker=None):
+    # Both closed public assemblers admit source/export before arriving here.
+    # Retained immutable bytes prevent a second read from selecting new input.
     try:
         fixed = probe.probe_extern_driver(toolchain=toolchain, metadata_pins=metadata_pins, support_pins=support_pins,
                                          source_sha256=source_sha256, docker=docker)
-        source = fixed["source_fixtures"]
-        inventory = source["mir_fixtures"]["inventory_fixtures"]
-        built = inventory["build"]
-        native = built["cases"][BUILD_CASE]
-        driver = _stream(native["streams"]["artifact"], compiler._frame_limits(BUILD_CASE)[1])
-        identity = _identity(driver)
-        if (any(identity != expected for expected in (fixed["driver"], source["driver"], source["mir_fixtures"]["driver"], inventory["driver"]))
-                or asdict(project_elf64(driver, architecture="x86_64")) != native["native_projection"]):
-            raise ExternCaptureError("installed extern native identity or projection differs")
+        driver, built = _native_context(fixed)
         result = compiler._compiler_session(
             toolchain, lambda root, run: staging._stage(root, run, members, driver, built["tools"]), CASES, docker=docker
         )
