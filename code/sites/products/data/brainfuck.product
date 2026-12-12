@@ -1,0 +1,155 @@
+{
+  "slug": "brainfuck",
+  "name": "Brainfuck",
+  "line": "Languages & Compilers",
+  "status": "Ready",
+  "evidence": [
+    {
+      "badge": "Tested",
+      "path": "code/packages/rust/brainfuck-iir-compiler",
+      "note": "94 tests pass on this branch: 64 unit, 4 each for the WASM, JVM and CLR end-to-end files, 9 JIT smoke tests and 9 doc-tests"
+    },
+    {
+      "badge": "Cross-backend",
+      "path": "code/packages/rust/lang-aot/tests/lang_matrix.rs",
+      "note": "6 Brainfuck rows, each declared on all 8 backends (native AOT, LLVM, WASM, JVM, CLR, VM, JIT, BEAM), 48 declared cells; the JIT cells are weaker than they look, see the limitations"
+    },
+    {
+      "badge": "Cross-backend",
+      "path": "code/specs/BEAM09-brainfuck-byte-input.md",
+      "note": "the BEAM column covers byte input: all 256 byte values and repeated end-of-input, run on real Erlang"
+    },
+    {
+      "badge": "Tested",
+      "path": "code/packages/rust/lang-aot/tests/historical_round_trip.rs",
+      "note": "Brainfuck compiled to RV32I and run in the RISC-V simulator: tape mutation, output, and the tape-underflow bounds guard (3 of the file's 4 tests)"
+    },
+    {
+      "badge": "Mirror",
+      "path": "code/packages/go/brainfuck",
+      "note": "the interpreter and compiler pipeline also exist in other languages; rigour varies by lane"
+    }
+  ],
+  "pitch": "A joke language with eight commands, used as the first tenant of the shared register VM, JIT and eight-backend pipeline.",
+  "why": "Brainfuck was designed to be as small as a compiler could be: a tape of bytes, a pointer, and eight characters. That is exactly why it is useful here. A new execution engine has nowhere to hide behind a rich language. If the register VM, the JIT or a code generator mishandles a loop, a pointer move or a byte wrapping at 255, a ten-character program shows it. So Brainfuck was the first non-Lisp language pushed through the shared intermediate representation (IIR), and it has since been run on a bytecode JIT and on all eight backends of the execution matrix. The joke language became a serious test fixture. It also found real gaps: the first 'end of input' convention differed between backends, and the BEAM backend could not read input at all until BEAM09.",
+  "how": [
+    "The lexer and parser are generated from code/grammars/brainfuck/brainfuck.tokens and brainfuck.grammar, the same grammar engine used by the other languages.",
+    "brainfuck-iir-compiler turns a program into one IIR function. '>' and '<' add or subtract from a pointer register; '+' and '-' are a load_mem, an add and a store_mem on the byte tape; '.' calls the putchar builtin; ',' calls getchar and stores 0 at end of input; '[' and ']' become a label, a guard and a back-edge.",
+    "The generic register VM (vm-core) interprets that IIR. With the JIT switched on, a Brainfuck-specific backend (jit_backend.rs) translates the IIR into a packed register bytecode and runs it in a tight loop. The source comments say plainly that this is a bytecode tier of the kind the JVM and Lua use, not native machine code.",
+    "For ahead-of-time output, lang-aot lowers the tape to byte-memory IIR operations and hands the module to the native, LLVM, WASM, JVM, CLR and BEAM code generators. The same IIR also reaches historical and small targets such as RISC-V RV32I."
+  ],
+  "demo": {
+    "kind": "none",
+    "href": "",
+    "label": ""
+  },
+  "commands": [
+    {
+      "cmd": "cd code/packages/rust && printf '++++++++[>++++[>++>+++>+++>+<<<<-]>+>+>->>+[<]<-]>>.>---.+++++++..+++.>>.<-.<.+++.------.--------.>>+.>++.' > /tmp/hello.bf && cargo run -q --offline -p lang-aot --bin lang-aot -- /tmp/hello.bf -o /tmp/hello && /tmp/hello",
+      "expected": "Prints Hello World! followed by a newline, exit 0. This compiles the classic program to a native executable for the build host (needs a C linker) and runs it."
+    },
+    {
+      "cmd": "cd code/packages/rust && cargo test --offline -p brainfuck-iir-compiler",
+      "expected": "Every test binary reports ok: 64 unit tests, 4 each for clr_e2e, jvm_e2e and wasm_e2e, 9 for jit_smoke, and 9 doc-tests; 0 failed."
+    },
+    {
+      "cmd": "cd code/packages/rust && cargo test --offline -p lang-aot --test historical_round_trip",
+      "expected": "4 passed: the three Brainfuck-on-RV32I tests (mutation, output, tape underflow) and the McCarthy-versus-Twig byte-identity test."
+    },
+    {
+      "cmd": "cd code/packages/rust && cargo test --offline -p lang-aot --test lang_matrix -- feature_coverage_doc_counts portable_text_stdout_brainfuck_beam",
+      "expected": "4 passed, 586 filtered out: the test that pins the documented row and cell counts to the matrix source, and three Brainfuck BEAM tests (corpus, input, raw bytes). BEAM tests need erl; they ran here because erl was installed."
+    }
+  ],
+  "limitations": [
+    "The JIT is not native code. BrainfuckCirJit translates IIR into a register bytecode and interprets it; jit_backend.rs says it is not a native-code JIT. There are no Brainfuck benchmarks, so no speed claim is made.",
+    "In the execution matrix, the JIT column often tests the interpreter. execute_with_jit compiles only fully typed functions, and a function that prints counts as partially typed, so printing programs fall back to the VM (backlog item VM-078d). Brainfuck's own jit_smoke tests do exercise the bytecode backend; the matrix cells for Brainfuck do not necessarily.",
+    "Only 6 Brainfuck programs are in the matrix. A green cell means that program matched its expected output, not that the language is exhaustively covered.",
+    "The tape is a fixed size (30,000 cells by default in BrainfuckVM). The JIT backend's comments say out-of-range reads give 0 and out-of-range writes are an error, and a unit test checks that a write past a small tape fails; the tape does not wrap or grow.",
+    "Reading with ',' at end of input stores 0 on every backend, a convention chosen so the canonical cat program halts. Programs that expect -1 or an unchanged cell will behave differently.",
+    "The matrix's CLR column needs the ilasm tool. It was not installed where these commands were run, so CLR cells were not exercised for this page.",
+    "lang-aot's --help still describes some languages as TODO; this page does not rely on that text.",
+    "There is no browser playground."
+  ],
+  "timeline": [
+    {
+      "pr": 48,
+      "date": "2026-03-20",
+      "note": "Pluggable VM ports and the first Brainfuck interpreters across languages."
+    },
+    {
+      "pr": 626,
+      "date": "2026-04-10",
+      "note": "Brainfuck lexer, parser and JSON-RPC spec."
+    },
+    {
+      "pr": 685,
+      "date": "2026-04-12",
+      "note": "BF03: compiler IR, source map and the Brainfuck AOT frontend in several languages."
+    },
+    {
+      "pr": 1632,
+      "date": "2026-04-28",
+      "note": "BF04: Brainfuck through the LANG pipeline (the IIR compiler spec)."
+    },
+    {
+      "pr": 1637,
+      "date": "2026-04-28",
+      "note": "BF05: Brainfuck JIT to WebAssembly."
+    },
+    {
+      "pr": 3712,
+      "date": "2026-05-20",
+      "note": "BF07: Brainfuck end to end through the LANG VM and lang-aot."
+    },
+    {
+      "pr": 3913,
+      "date": "2026-05-22",
+      "note": "A real register-bytecode JIT backend for Brainfuck (BF05 follow-up)."
+    },
+    {
+      "pr": 5474,
+      "date": "2026-06-12",
+      "note": "Matrix: Brainfuck on the LLVM backend; the WASM (#5483), JVM (#5493) and CLR (#5497) cells follow the same day."
+    },
+    {
+      "pr": 5650,
+      "date": "2026-06-13",
+      "note": "Matrix: Brainfuck on the generic VM; the generic JIT column completes in #5658."
+    },
+    {
+      "pr": 14770,
+      "date": "2026-09-10",
+      "note": "VM-042: the BEAM column is corrected after a real Erlang probe shows three rows already pass."
+    },
+    {
+      "pr": 15523,
+      "date": "2026-09-19",
+      "note": "BEAM09: Brainfuck byte input on BEAM, closing the last Brainfuck matrix gap."
+    }
+  ],
+  "paths": [
+    "code/packages/rust/brainfuck",
+    "code/packages/rust/brainfuck-iir-compiler",
+    "code/packages/rust/brainfuck-ir-compiler",
+    "code/packages/rust/brainfuck-wasm-compiler",
+    "code/packages/rust/brainfuck-jvm-compiler",
+    "code/packages/rust/brainfuck-clr-compiler",
+    "code/packages/rust/lang-aot",
+    "code/grammars/brainfuck/brainfuck.tokens",
+    "code/grammars/brainfuck/brainfuck.grammar",
+    "code/specs/BF04-brainfuck-iir-compiler.md",
+    "code/specs/BF05-brainfuck-jit-wasm.md",
+    "code/specs/BF07-brainfuck-aot-via-lang-vm.md",
+    "code/specs/BEAM09-brainfuck-byte-input.md",
+    "code/specs/LANG-PLATFORM-MATRIX.md"
+  ],
+  "builtFrom": [
+    "grammar-engine",
+    "lang-platform"
+  ],
+  "usedBy": [],
+  "posts": [
+    "2026-12-12-eight-backends-one-answer"
+  ]
+}
