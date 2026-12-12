@@ -4,6 +4,11 @@ All notable changes to this package are documented here.
 
 ## [Unreleased]
 
+### Added (VOS-D171b)
+
+- TOML parsing can return source-order table-header kinds alongside the existing flattened entries. Cargo identity admission uses these headers to distinguish `[package]`/direct dependency tables from array-of-tables lookalikes while preserving the existing flattened parser API.
+- An additive origin-aware projection groups nested inline-table members with their defining assignment and records exact member intervals for each inline table. Bound identity readers can reject later dotted-key extension without changing the legacy flattened APIs.
+
 ### Fixed (VOS-D156)
 
 - **SH17 configuration getters** now accept only nullary, nongeneric associated-constant projections with an explicit unsigned scalar return type or a same-crate one-field ghost record containing `v`. Every `vos_ghost_cfg_` name is reserved, its suffix determines the required uppercase constant spelling, and crate-root re-exports may not rename a reserved getter. The rule intentionally checks spellings without resolving the trait or implementation identity. Positive, negative and linear-work tests cover the grammar and its indexing path.
