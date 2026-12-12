@@ -261,14 +261,65 @@ function renderParagraph(node: ParagraphNode, tight: boolean, options: RenderOpt
 function renderCodeBlock(node: CodeBlockNode | FencedBlockNode, options: RenderOptions): string {
   // Full info is never HTML: only the escaped language hint enters an attribute.
   const language = node.type === "fenced_block" ? node.name : node.language;
-  const escaped = escapeHtml(node.value);
+  const content = renderHighlightedCode(node.value, node.highlighted);
   const preAttrs = options.focusableCodeBlocks === true
     ? ` tabindex="0" role="region" aria-label="Code sample, scrolls horizontally"`
     : "";
   if (language) {
-    return `<pre${preAttrs}><code class="language-${escapeHtml(language)}">${escaped}</code></pre>\n`;
+    return `<pre${preAttrs}><code class="language-${escapeHtml(language)}">${content}</code></pre>\n`;
   }
-  return `<pre${preAttrs}><code>${escaped}</code></pre>\n`;
+  return `<pre${preAttrs}><code>${content}</code></pre>\n`;
+}
+
+const CODE_TOKEN_TYPES = new Set(["plain", "keyword", "string", "number", "comment", "operator", "punctuation", "identifier", "function", "type", "constant", "tag", "attribute", "regex"]);
+const MAX_HIGHLIGHT_SPANS = 32_768;
+
+/**
+ * Serialize optional AST token metadata only when it is a valid, bounded,
+ * exact tiling of the source. Invalid annotations are rendered as plain text.
+ * The class is derived solely from the closed Document AST token vocabulary.
+ */
+export function renderHighlightedCode(source: string, spans: unknown): string {
+  try {
+    if (!Array.isArray(spans)) return escapeCodeHtml(source);
+    const spanCount = spans.length;
+    if (spanCount === 0 || spanCount > MAX_HIGHLIGHT_SPANS) return escapeCodeHtml(source);
+    const output: string[] = [];
+    let offset = 0;
+    for (let index = 0; index < spanCount; index += 1) {
+      const candidate: unknown = spans[index];
+      if (candidate === null || typeof candidate !== "object") return escapeCodeHtml(source);
+      // Snapshot annotation properties once so a getter or Proxy cannot return
+      // a safe value during checks and an unsafe class/text during emission.
+      const type: unknown = Reflect.get(candidate, "type");
+      const value: unknown = Reflect.get(candidate, "value");
+      if (typeof type !== "string" || !CODE_TOKEN_TYPES.has(type)
+        || typeof value !== "string" || value.length === 0
+        || value.length > source.length - offset
+        || source.slice(offset, offset + value.length) !== value) return escapeCodeHtml(source);
+      const end = offset + value.length;
+      if (splitsSurrogatePair(source, offset) || splitsSurrogatePair(source, end)) return escapeCodeHtml(source);
+      output.push(`<span class="syntax-${type}">${escapeCodeHtml(value)}</span>`);
+      offset = end;
+    }
+    return offset === source.length ? output.join("") : escapeCodeHtml(source);
+  } catch {
+    // Hostile or exotic annotations must never prevent escaped source output.
+    return escapeCodeHtml(source);
+  }
+}
+
+function escapeCodeHtml(source: string): string {
+  // HTML input preprocessing normalizes literal CRLF to LF. A character
+  // reference is resolved after that pass, so textContent retains the CR.
+  return escapeHtml(source).replaceAll("\r", "&#13;");
+}
+
+function splitsSurrogatePair(source: string, offset: number): boolean {
+  if (offset <= 0 || offset >= source.length) return false;
+  const before = source.charCodeAt(offset - 1);
+  const after = source.charCodeAt(offset);
+  return before >= 0xD800 && before <= 0xDBFF && after >= 0xDC00 && after <= 0xDFFF;
 }
 
 /**

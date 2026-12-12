@@ -24,7 +24,9 @@
  */
 
 import type { BlockNode, DocumentNode, HeadingNode, InlineNode, ListChildNode } from "@coding-adventures/document-ast";
-import { toHtml } from "@coding-adventures/document-ast-to-html";
+import { renderHighlightedCode, toHtml } from "@coding-adventures/document-ast-to-html";
+import { highlightDetailed } from "@coding-adventures/forme-doc-syntax-highlighter";
+import { createRepositoryTokenizer } from "@coding-adventures/forme-doc-syntax-highlighter/src/grammars.js";
 import { slugify } from "@coding-adventures/forme-doc-heading-anchors";
 import { buildLogicalIdFrom, computeBinaryRevisionId } from "@coding-adventures/forme-identity";
 import parseMarkdown from "@coding-adventures/forme-parse-markdown";
@@ -315,11 +317,15 @@ function mapInlines(nodes: readonly InlineNode[], context: LinkContext): InlineN
  * assistive technology knows what they are looking at.  `tabindex="0"` makes
  * the scrollable block reachable by keyboard.
  */
+const syntaxTokenizer = createRepositoryTokenizer();
+
 function codeFigure(language: string | null, value: string): string {
   const lang = language !== null && /^[A-Za-z0-9_+#.-]+$/.test(language) ? language : null;
   const label = lang ?? "text";
   const cls = lang === null ? "" : ` class="language-${attr(lang)}"`;
-  return `<figure class="code"><figcaption>${html(label)}</figcaption>${preOpen(`${label} code sample`)}<code${cls}>${html(value)}</code></pre></figure>\n`;
+  const result = language === "mermaid" ? null : highlightDetailed(value, language, { tokenizer: syntaxTokenizer });
+  const rendered = result?.reason === "highlighted" ? renderHighlightedCode(value, result.spans) : html(value);
+  return `<figure class="code"><figcaption>${html(label)}</figcaption>${preOpen(`${label} code sample`)}<code${cls}>${rendered}</code></pre></figure>\n`;
 }
 
 // ─── Mermaid figures (MD05) ─────────────────────────────────────────────
