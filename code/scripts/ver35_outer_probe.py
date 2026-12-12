@@ -42,7 +42,7 @@ PROXIES = ("HTTP_PROXY", "HTTPS_PROXY", "FTP_PROXY", "ALL_PROXY", "NO_PROXY",
            "http_proxy", "https_proxy", "ftp_proxy", "all_proxy", "no_proxy")
 SUPERVISOR = r'''
 status=0
-/usr/bin/env -i /usr/bin/strace -f --kill-on-exit -s 256 -o /trace/attempts -u 65534:65534 -- "$@" > /trace/stdout 2> /trace/stderr || status=$?
+/usr/bin/env -i /usr/bin/strace -f -v --kill-on-exit -s 4096 -o /trace/attempts -u 65534:65534 -- "$@" > /trace/stdout 2> /trace/stderr || status=$?
 printf 'ver35-observer-fixture-v1\n%s\n' "$status" || exit 125
 for file in stdout stderr attempts; do
   /usr/bin/base64 -w 0 "/trace/$file" || exit 125

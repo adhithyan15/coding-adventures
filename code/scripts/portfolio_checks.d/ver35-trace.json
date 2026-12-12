@@ -1,0 +1,6 @@
+{
+  "description": "VER35m bounded single-subject outer trace framing and complete lifecycle refusal controls; no syscall-policy verdict.",
+  "commands": [
+    ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_ver35_trace.py"]
+  ]
+}
