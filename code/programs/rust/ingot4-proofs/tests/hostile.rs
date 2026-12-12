@@ -271,22 +271,36 @@ fn the_command_line_parses() {
     }
 }
 
-/// The success lines escape the receipt path as the error lines do: a name
-/// with a newline, an ESC and a bidi override reaches stdout as escapes.
+/// The success lines escape the receipt path as the error lines do. On Unix the
+/// name carries a newline, an ESC sequence and a bidi override; Windows forbids
+/// control characters in file names, so there it carries a bidi override and a
+/// zero-width space (both invisible, both escaped by `escape_debug`).
 #[test]
 fn the_success_lines_escape_the_receipt_path() {
     let d = scratch("cli-odd");
-    let path = d.join("odd\nname\u{1b}[31m\u{202e}.txt");
-    let (code, out, err) = run(&Cmd::Gen(path.clone()));
-    assert_eq!((code, err.len()), (0, 0), "{err:?}");
-    let (code2, out2, _) = run(&Cmd::Check(path.clone()));
-    assert_eq!(code2, 0);
-    for line in [out.last().unwrap(), out2.last().unwrap()] {
-        assert!(line.contains("odd\\nname\\u{1b}[31m\\u{202e}"), "{line:?}");
-        assert!(
-            !line.contains('\n') && !line.contains('\u{1b}') && !line.contains('\u{202e}'),
-            "{line:?}"
-        );
+    // (file name, characters that must not reach stdout raw, the escaped form).
+    let mut cases: Vec<(&str, &[char], &str)> = vec![(
+        "odd\u{202e}name\u{200b}.txt",
+        &['\u{202e}', '\u{200b}'],
+        "odd\\u{202e}name\\u{200b}",
+    )];
+    if !cfg!(windows) {
+        cases.push((
+            "odd\nname\u{1b}[31m\u{202e}.txt",
+            &['\n', '\u{1b}', '\u{202e}'],
+            "odd\\nname\\u{1b}[31m\\u{202e}",
+        ));
+    }
+    for (name, raw, escaped) in cases {
+        let path = d.join(name);
+        let (code, out, err) = run(&Cmd::Gen(path.clone()));
+        assert_eq!((code, err.len()), (0, 0), "{err:?}");
+        let (code2, out2, _) = run(&Cmd::Check(path.clone()));
+        assert_eq!(code2, 0);
+        for line in [out.last().unwrap(), out2.last().unwrap()] {
+            assert!(line.contains(escaped), "{line:?}");
+            assert!(!line.contains(raw), "{line:?}");
+        }
     }
 }
 
