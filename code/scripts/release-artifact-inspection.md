@@ -13,6 +13,14 @@ it does not reopen the path to hash potentially different bytes.
 `artifact_members` remains a convenience wrapper, using the crate filename stem
 or npm's `package` root. The gate uses the complete inspection result.
 
+VER35w adds an explicit boolean capture_compressed option, default false.
+When enabled, the same bounded compressed hashing reader retains immutable
+original bytes in the result's compressed field after successful parsing and
+stability checks. Defaults retain no compressed copy. Invalid selectors refuse
+before open; all limits and admission rules stay required. This allows a future
+exact-byte request preparer to retain the inspected archive without reopening
+a possibly replaced path. Byte retention grants no publication authority.
+
 Compressed, expanded, payload, header, extension, path-index and read-operation
 budgets are independent. The reader checks both tar zero-block termination and
 the gzip checksum, including buffered/trailing input. Standard bounded PAX and

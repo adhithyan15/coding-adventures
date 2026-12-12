@@ -1,0 +1,6 @@
+{
+  "description": "VER35w credential-free closed-pilot registry frame from exact admitted compressed bytes; independent wire decoding, metadata/context/budget refusal, no sender or qualification.",
+  "commands": [
+    ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_ver35_crate_upload.py"]
+  ]
+}

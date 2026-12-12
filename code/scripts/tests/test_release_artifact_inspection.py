@@ -77,6 +77,25 @@ class InspectionTests(unittest.TestCase):
         self.assertEqual(result.length, len(data))
         self.assertEqual(gate.artifact_members(self.path), result.members)
 
+    def test_opt_in_compressed_bytes_are_from_the_same_open_snapshot(self):
+        data=archive([regular("demo-0.1.0/LICENSE",b"license")])
+        self.path.write_bytes(data)
+        with patch.object(Path,"read_bytes",side_effect=AssertionError("no reopen")):
+            result=gate.inspect_artifact(self.path,capture_compressed=True)
+        self.assertEqual(result.compressed,data)
+        self.assertEqual(result.sha256,hashlib.sha256(result.compressed).hexdigest())
+        self.assertIsNone(gate.inspect_artifact(self.path).compressed)
+        self.path.write_bytes(b"later path drift")
+        self.assertEqual(result.compressed,data)
+        with self.assertRaises(AttributeError): result.compressed=b"mutable"
+        with patch.object(gate,"MAX_ARTIFACT_BYTES",len(data)-1):
+            self.refuse(data,capture_compressed=True)
+
+    def test_unknown_capture_selector_refuses_before_open(self):
+        for selector in (None,1,"true",[],{}):
+            with self.subTest(selector=selector),patch.object(gate,"_artifact_file",side_effect=AssertionError("no open")),self.assertRaises(gate.GateError):
+                gate.inspect_artifact(self.path,capture_compressed=selector)
+
     def test_npm_directories_utf8_and_standard_metadata(self):
         self.path = self.root / "demo-0.1.0.tgz"
         data = archive(

@@ -919,6 +919,7 @@ class InspectedArtifact:
     members: dict[str, bytes]
     sha256: str
     length: int
+    compressed: bytes | None = None
 
 
 @contextmanager
@@ -963,12 +964,13 @@ class _ArtifactBudget:
     counts headers, extension bodies and padding, not just returned payloads.
     """
 
-    def __init__(self, reader: Any, limit: int, *, hashing: bool = False):
+    def __init__(self, reader: Any, limit: int, *, hashing: bool = False, capture: bool = False):
         self.reader = reader
         self.limit = limit
         self.length = 0
         self.reads = 0
         self.digest = hashlib.sha256() if hashing else None
+        self.captured: list[bytes] | None = [] if capture else None
 
     def read(self, size: int = -1) -> bytes:
         self.reads += 1
@@ -982,6 +984,8 @@ class _ArtifactBudget:
             raise GateError("ARTIFACT", "archive byte budget exceeded")
         if self.digest is not None:
             self.digest.update(data)
+        if self.captured is not None and data:
+            self.captured.append(data)
         return data
 
 
@@ -1074,13 +1078,16 @@ def _artifact_stamp(info: os.stat_result) -> tuple[int, ...]:
             info.st_gid, info.st_nlink, info.st_mtime_ns, info.st_ctime_ns)
 
 
-def inspect_artifact(artifact: Path, *, expected_root: str | None = None) -> InspectedArtifact:
+def inspect_artifact(artifact: Path, *, expected_root: str | None = None,
+                     capture_compressed: bool = False) -> InspectedArtifact:
     """VER35c: bounded gzip plus fixed-block standard-library tar headers.
 
     Explicit framing avoids a general tar iterator accepting a malformed header
     or EOF after its first valid file. No private tar normalization hooks, member
     extraction, path reopen or candidate code execution is used.
     """
+    if type(capture_compressed) is not bool:
+        raise GateError("ARTIFACT", "unsupported compressed capture selector")
     root = _artifact_root(artifact, expected_root)
     out: dict[str, bytes] = {}
     # None denotes an inferred directory, True an explicit directory, False a
@@ -1100,7 +1107,7 @@ def inspect_artifact(artifact: Path, *, expected_root: str | None = None) -> Ins
                 raise GateError("ARTIFACT", "artifact input must be a regular single-link file")
             if before.st_size > MAX_ARTIFACT_BYTES:
                 raise GateError("ARTIFACT", "compressed artifact exceeds its byte limit")
-            raw = _ArtifactBudget(handle, MAX_ARTIFACT_BYTES, hashing=True)
+            raw = _ArtifactBudget(handle, MAX_ARTIFACT_BYTES, hashing=True, capture=capture_compressed)
             with gzip.GzipFile(fileobj=raw, mode="rb") as gzip_stream:
                 expanded = _ArtifactBudget(gzip_stream, MAX_ARTIFACT_EXPANDED_BYTES)
                 while True:
@@ -1194,7 +1201,8 @@ def inspect_artifact(artifact: Path, *, expected_root: str | None = None) -> Ins
             if not out:
                 raise GateError("ARTIFACT", "empty artifact")
             assert raw.digest is not None
-            return InspectedArtifact(out, raw.digest.hexdigest(), raw.length)
+            compressed = b"".join(raw.captured) if raw.captured is not None else None
+            return InspectedArtifact(out, raw.digest.hexdigest(), raw.length, compressed)
     except GateError:
         raise
     except (OSError, EOFError, ValueError, UnicodeError, tarfile.TarError, zlib.error):

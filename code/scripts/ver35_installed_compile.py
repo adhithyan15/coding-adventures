@@ -40,12 +40,13 @@ def _stage(toolchain, run, members):
     return payloads, identities
 
 
-def _admit_codec(*, package, version, source_revision, artifact, git_dir):
+def _admit_codec(*, package, version, source_revision, artifact, git_dir, capture_compressed=False):
     if package != "code/packages/rust/wasm-leb128":
         raise InstalledCompileError("unsupported installed compilation profile")
     try:
         _validate_metadata("rust/wasm-leb128", version, "https://crates.io", source_revision)
-        inspected = inspect_artifact(Path(artifact), expected_root=f"wasm-leb128-{version}")
+        inspected = inspect_artifact(Path(artifact), expected_root=f"wasm-leb128-{version}",
+                                     capture_compressed=capture_compressed)
         with GitObjects(git_dir) as reader:
             source = admit_codec_source(source_revision, reader)
         check_codec_export(inspected.members, source, revision=source_revision, version=version)
