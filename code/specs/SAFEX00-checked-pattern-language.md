@@ -8,10 +8,11 @@ regular-language matcher implemented with a Thompson NFA / Pike VM. A checked
 pattern must not be sent to an unrestricted backtracking engine when parsing,
 compilation, or matching reaches a limit.
 
-The guarantee is deliberately bounded: for a compiled program of `P`
-instructions and input of `N` Unicode scalar values, one boolean search performs
-at most `O(P × (N + 1))` VM work, with the constant made explicit by the
-instruction-metering rule below. The implementation must also enforce finite
+The guarantee is deliberately bounded: for a compiled program with weighted
+size `P` and input of `N` Unicode scalar values, one boolean search performs
+at most `O(P × (N + 1))` metered VM work. `P` includes instructions and the
+class-range/predicate work each instruction may perform, as defined below.
+The implementation must also enforce finite
 caps on source, compilation work, program memory, active match state, captures,
 iteration, and output. A Pike VM avoids exponential backtracking; it does not
 by itself bound unbounded input, output, compilation, or caller callbacks.
@@ -115,9 +116,12 @@ marker immediately after `[`, and literal `]`, `\\`, `-`, or initial `^` must
 be escaped. A class must have at least one item; ranges are inclusive, require
 scalar endpoints in ascending order, and use the Unicode scalar universe.
 Negation is the complement within that universe. A repetition bound is parsed
-as checked decimal; it must satisfy `0 <= min <= max <= configured max_repeat`
-when a maximum exists. For `{m,}`, max is unbounded in the regular-language
-sense and remains bounded at runtime by the operation budget.
+as checked decimal. Every repetition form must satisfy `min <= max_repeat`; a
+finite upper bound must also satisfy `max <= max_repeat`, and finite bounds
+must satisfy `min <= max`. For `{m,}`, the upper bound is unbounded in the
+regular-language sense, but its mandatory minimum `m` is still capped by
+`max_repeat`; runtime work is separately limited by the operation budget.
+These checks happen before compiler expansion.
 
 The first profile is case-sensitive and has no flags, Unicode properties,
 shorthand classes, or word-boundary assertions. Dot always excludes LF.
@@ -163,10 +167,10 @@ and evidence manifests refer to the same language boundary:
 | `SFX-REJ-005` | Malformed/descending class range, malformed brace form, invalid bound | reject `InvalidSyntax` |
 | `SFX-LIM-001` | Source-size limit | reject `PatternTooLarge` |
 | `SFX-LIM-002` | Parser steps, AST nodes, nesting depth | reject `ParseStepLimit`, `AstNodeLimit`, or `NestingLimit` |
-| `SFX-LIM-003` | Repetition width | reject `RepetitionLimit` |
+| `SFX-LIM-003` | Mandatory repetition minimum and finite maximum | reject `RepetitionLimit` |
 | `SFX-LIM-004` | Compiler steps and instruction/program bytes | reject matching compile/program limit |
 | `SFX-LIM-005` | Input bytes, decode steps, decoded storage | reject `InputLimit` or `DecodeLimit` |
-| `SFX-LIM-006` | Match steps and live threads | reject `MatchLimit` or `MatchStateLimit` |
+| `SFX-LIM-006` | Match steps, live threads, and VM workspace bytes | reject `MatchLimit`, `MatchStateLimit`, or `WorkspaceLimit` |
 
 Every rejecting diagnostic contains a stable ID, source byte span, error kind,
 and one-sentence explanation. It contains no input contents by default. This
@@ -192,10 +196,11 @@ remain future qualifications with no current conformance claim.
 - The default input model is UTF-8 text decoded as Unicode scalar values.
   Character classes consume exactly one scalar. Byte-oriented entry points
   check `max_input_bytes` before decoding or allocating decoded storage, then
-  charge decode work and storage. A borrowed Rust `&str` path checks its byte
-  length before matching and does not allocate a second copy. Input already
-  allocated by the caller is outside the engine's memory bound; this profile
-  makes no claim about the caller's upstream allocation.
+  charge decode work. The first Rust boolean profile consumes a borrowed `&str`
+  as a stream: it keeps no `Vec<char>` or byte-offset array, only the current
+  scalar/byte position and fixed decoder state. Input already allocated by the
+  caller is outside the engine's memory bound; this profile makes no claim
+  about the caller's upstream allocation.
 - Returned match and capture offsets are half-open UTF-8 byte ranges. Every
   boundary is therefore a valid scalar boundary.
 - Matching is leftmost-first: choose the smallest start offset. For patterns
@@ -262,8 +267,8 @@ The complete API's budget object must expose separate fields equivalent to
 `max_source_bytes`, `max_parse_steps`, `max_ast_nodes`, `max_nesting_depth`,
 `max_compile_steps`, `max_repeat`, `max_program_bytes`, `max_input_bytes`,
 `max_decode_steps`, `max_decoded_bytes`, `max_match_steps`,
-`max_live_threads`, `max_capture_slots`, `max_iteration_steps`, `max_matches`,
-and `max_output_bytes`. An operation that does not use a category may ignore
+`max_live_threads`, `max_vm_workspace_bytes`, `max_capture_slots`,
+`max_iteration_steps`, `max_matches`, and `max_output_bytes`. An operation that does not use a category may ignore
 that field; it may not borrow or silently reset another operation's budget.
 SafeX sets no universal numeric defaults in this language proposal: an
 implementation must publish finite defaults with its supported profile,
@@ -276,21 +281,26 @@ claim.
 | Source size | UTF-8 pattern-source bytes, checked before parsing | `PatternTooLarge` |
 | Parse work | Parser transitions, AST nodes, and nesting depth; each is independently counted before visiting or allocation | `ParseStepLimit`, `AstNodeLimit`, or `NestingLimit` |
 | Compiler work | AST visits and emitted instructions; charged before each operation/allocation | `CompileLimit` |
-| Repetition width | Numeric repetition bound, checked before expansion | `RepetitionLimit` |
-| Compiled program memory | Actual or conservative bytes for instructions, predicates, capture metadata, and owned tables; checked before growth | `ProgramMemoryLimit` |
-| Input admission/decoding | Input bytes checked before decoding/materializing; decode steps and decoded owned bytes charged before allocation. A borrowed validated `&str` path must account for any intermediate owned storage | `InputLimit` or `DecodeLimit` |
-| Per-operation match work | VM transitions/closure visits across the entire boolean or extent operation; no fresh budget per candidate start | `MatchLimit` |
-| Match state | Maximum live threads and any capture slots/storage; charged before adding a thread or capture state | `MatchStateLimit` |
+| Repetition width | Mandatory minimum and finite maximum numeric bounds, checked before expansion | `RepetitionLimit` |
+| Compiled program memory | Actual or conservative bytes for instructions, class ranges/predicates, capture metadata, and owned tables; checked before growth | `ProgramMemoryLimit` |
+| Input admission/decoding | Input bytes checked before decoding/materializing; decode steps charged before reading scalars. The borrowed `&str` boolean profile owns zero decoded bytes; any future materializing profile charges decoded bytes before allocation | `InputLimit` or `DecodeLimit` |
+| Per-operation match work | VM instruction/closure visits, every class-range comparison and predicate evaluation across the entire boolean or extent operation; no fresh budget per candidate start | `MatchLimit` |
+| Match state/workspace | Maximum live threads plus all VM list/decoder workspace bytes, charged before growth | `MatchStateLimit` or `WorkspaceLimit` |
 | Aggregate iteration | Shared cumulative VM-work and match-count budgets across the whole iterator operation, not reset for each yielded match | `IterationLimit` |
 | Replacement output | Maximum output bytes, checked before appending literals or expanded captures; replacement also consumes aggregate iteration and match-work budgets | `OutputLimit` |
 
 An implementation may combine counters internally only if it preserves these
 independently configurable and independently observable limits. The first Rust
 boolean profile must enforce source size, parse steps, AST size, nesting depth,
-compiler steps, program memory, input admission/decoding, per-operation match
-work, and peak live-thread state. Pattern/input byte caps are checked before
-decoding or parsing. It must account for all work in the operation, including
-epsilon closure and failed candidate starts.
+compiler steps, repetition width, weighted program size/memory, input-byte
+admission, decode steps, per-operation match work, live threads, and VM
+workspace bytes. Pattern/input byte caps are checked before parsing or reading
+input. The profile borrows `&str`, so decoded heap storage is zero and
+`max_decoded_bytes` is unused (equivalent to zero); fixed decoder state is
+included in `max_vm_workspace_bytes`. Any future operation that materializes
+decoded input must enforce `max_decoded_bytes` before allocation. Match work
+includes epsilon closure, failed candidate starts, range comparisons, and
+predicate evaluations.
 Capture-slot, aggregate-iteration, match-count, and output budgets become
 mandatory before captures, iterators, or replacement are admitted to the
 bounded profile. The memory account includes peak live match state, not only
@@ -305,14 +315,14 @@ The API distinguishes at least:
 - `InvalidPattern` (syntax or unsupported construct, with source span);
 - `PatternTooLarge`, `ParseStepLimit`, `AstNodeLimit`, `NestingLimit`,
   `RepetitionLimit`, `CompileLimit`, `ProgramMemoryLimit`;
-- `InputLimit`, `DecodeLimit`;
+- `InputLimit`, `DecodeLimit`, `WorkspaceLimit`;
 - `MatchLimit` / `MatchStateLimit` / `IterationLimit` / `OutputLimit`;
 - invalid input encoding or invalid replacement reference, where applicable.
 
 The first boolean profile exposes `ParseStepLimit`, `AstNodeLimit`,
-`NestingLimit`, `InputLimit`, and `DecodeLimit`; these remain distinguishable
-from `InvalidPattern`, `CompileLimit`, and `NoMatch` at the Rust consumer
-boundary.
+`NestingLimit`, `InputLimit`, `DecodeLimit`, and `WorkspaceLimit`; these remain
+distinguishable from `InvalidPattern`, `CompileLimit`, and `NoMatch` at the Rust
+consumer boundary.
 
 Exhaustion is never converted to `NoMatch`, an empty result, a truncated
 replacement, or a retry in an unsafe or unmetered engine. Callers must handle a
@@ -322,16 +332,30 @@ available.
 
 ## Complexity and memory argument
 
-For a regular expression compiled to `P` instructions, Pike VM simulation
-deduplicates threads by program counter at each input position. Each position
-visits each instruction at most once for a boolean operation, so anchored
-matching and unanchored search are each `O(P × (N + 1))`, including the empty
-input case. This is not
-`O(N)` independent of pattern size. Compilation cost is separately bounded by
-the parser/compile-work budget and program-memory cap; repetition must not
-expand without a checked bound. The thread/capture representation has its own
-peak-state cap. Captures can cost more than boolean matching, so the boolean
-bound must not be reused as a complete memory claim for capture APIs.
+For a compiled program, let `I` be its instruction count, `R` the total number
+of stored class-range entries, and `Q` the sum of the documented worst-case
+scalar-predicate evaluation costs. Define weighted program size
+`P = I + R + Q` (with `I >= 1`). The Pike VM deduplicates threads by program
+counter at each input position. Each position visits each instruction at most
+once; matching a class also compares against at most its stored range entries
+and evaluates its scalar predicates. Therefore a boolean operation performs at
+most `P × (N + 1)` metered VM units when each instruction visit, range
+comparison, and predicate unit costs one step, plus at most `N` scalar decode
+steps. If an implementation uses a different unit scale, its published
+weighted `P` and matching-step meter must state that scale. Unanchored search injects a
+start thread at each position in the same VM pass; it does not rerun an
+anchored matcher at every start. The bound is not `O(N)` independent of pattern
+size. `max_match_steps` increments for each instruction/closure visit, each
+class-range comparison, and each predicate evaluation according to its
+documented weight. The VM workspace cap separately accounts for live thread
+lists, seen-state arrays, and decoder state.
+
+Compilation cost is separately bounded by parser/compiler work, repetition
+width, and the program-memory cap, including class-range entries and predicate
+metadata. Repetition must not expand before its minimum and finite maximum
+pass `max_repeat`. The thread/capture representation has its own peak-state
+cap. Captures can cost more than boolean matching, so the boolean bound must
+not be reused as a complete memory claim for capture APIs.
 
 Iteration and replacement repeat matching work and can produce output larger
 than the input. Therefore they use cumulative operation budgets and an output
@@ -481,10 +505,14 @@ depends on them.
   unsupported construct with stable, actionable diagnostics.
 - For the first Rust profile, bound tests exercise the exact boundary and
   one-over-boundary case for source bytes, parse steps, AST nodes, nesting
-  depth, repetition width, compiler steps, program bytes, input bytes, decode
-  steps/storage, match steps, and live threads, plus counter overflow. The
-  tests use deterministic work counters and do not infer a resource bound from
-  elapsed time.
+  depth, compiler steps, program bytes, input bytes, decode steps, match steps,
+  live threads, and VM workspace bytes, plus counter overflow. Repetition tests
+  check both the mandatory minimum and finite maximum at `max_repeat` and one
+  above it, including `{m,}`. Class-bearing match tests assert that each range
+  comparison is charged. The tests use deterministic work counters and do not
+  infer a resource bound from elapsed time. Decoded heap bytes are zero for the
+  borrowed `&str` profile; a later materializing profile must add exact and
+  one-over tests before it claims that budget.
 - Deterministic adversarial tests cover nested repetition, overlapping
   alternatives, long failing inputs, and large finite repetitions for the
   first Rust boolean profile. Once later operations are admitted, add empty
@@ -493,7 +521,8 @@ depends on them.
   replace accounting.
 - Rust proof exit requires: published finite profile defaults; exact and
   one-over-limit tests for every enabled budget; semantic tests for full-match
-  and search including anchors, alternation priority, and Unicode/byte offsets;
+  and search including anchors, alternation, LF dot behavior, Unicode scalar
+  inputs, and byte-input admission;
   a real Rust consumer showing typed limit errors and no fallback; and an
   independent review of the checked parser, accounting paths, and consumer
   wiring. Passing these gates is evidence for this bounded profile, not a
