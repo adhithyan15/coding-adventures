@@ -20,4 +20,3 @@ race prevents coverage; never present a partial scan as the whole repository.
 Add harmless tests for oversized regular files, leaf and parent symlinks,
 non-regular files, growth during a read, budget exhaustion and deterministic
 regeneration. Do not test by reading special device files.
-
