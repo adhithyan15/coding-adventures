@@ -3,6 +3,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"flag"
@@ -10,6 +11,7 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"sync"
@@ -178,6 +180,14 @@ func runNativeBuild(args []string, stdout, stderr io.Writer) int {
 	check := flags.Bool("check", false, "run a disposable build and test check")
 	root := flags.String("root", "", "source root directory")
 	pkg := flags.String("package", "", "package path relative to root")
+	var exportDir string
+	flags.Func("export-dir", "caller-created empty absolute output transport directory", func(value string) error {
+		if value == "" {
+			return errors.New("export directory is empty")
+		}
+		exportDir = value
+		return nil
+	})
 	var pins []string
 	flags.Func("tool", "NAME=SHA256@ABSFILE caller tool pin (repeatable)", func(value string) error {
 		pins = append(pins, value)
@@ -189,7 +199,7 @@ func runNativeBuild(args []string, stdout, stderr io.Writer) int {
 	}
 	control := newNativeBuildControl()
 	defer control.stopControl()
-	if err := executeNativeBuild(control, *root, *pkg, pins, stdout); err != nil {
+	if err := executeNativeBuildWithExport(control, *root, *pkg, pins, stdout, exportDir); err != nil {
 		var failure *nativeBuildFailure
 		if !errors.As(err, &failure) {
 			failure = &nativeBuildFailure{Code: "INTERNAL", Cause: err}
@@ -202,6 +212,13 @@ func runNativeBuild(args []string, stdout, stderr io.Writer) int {
 }
 
 func executeNativeBuild(control *nativeBuildControl, root, pkg string, pins []string, stdout io.Writer) error {
+	return executeNativeBuildWithExport(control, root, pkg, pins, stdout, "")
+}
+
+// The command boundary explicitly selects the native directory provider. The
+// coordinator below receives only its data-only sink interface; no path or
+// native descriptor enters that interface and no default provider is selected.
+func executeNativeBuildWithExport(control *nativeBuildControl, root, pkg string, pins []string, stdout io.Writer, exportDir string) error {
 	prepared, err := prepareNativeRun(root, pkg, "", pins)
 	if err != nil {
 		var f *nativeBuildFailure
@@ -210,10 +227,34 @@ func executeNativeBuild(control *nativeBuildControl, root, pkg string, pins []st
 		}
 		return nativeBuildFail("ADMISSION", "", 0, "", err)
 	}
+	var sink nativeOutputSink
+	if exportDir != "" {
+		checkout, pathErr := filepath.Abs(root)
+		var directory *nativeExportDirectory
+		if pathErr == nil {
+			// All action-visible, runner, tool and control roots are beneath
+			// RunsPath. Refuse overlap in either direction before tool entry.
+			directory, pathErr = openNativeExportDirectory(exportDir, []string{checkout, prepared.Layout.RunsPath})
+		}
+		if pathErr != nil {
+			runID := prepared.LayoutRunID()
+			if cleanupErr := cleanupPreparedNativeRun(prepared); cleanupErr != nil {
+				return nativeBuildFail("CLEANUP", "", 0, runID, cleanupErr)
+			}
+			return nativeBuildFail("ADMISSION", "", 0, "", pathErr)
+		}
+		defer directory.Close()
+		sink = directory
+	}
+	return executePreparedNativeBuild(control, prepared, stdout, sink)
+}
+
+func executePreparedNativeBuild(control *nativeBuildControl, prepared *nativePreparedRun, stdout io.Writer, sink nativeOutputSink) error {
 	cleanupAllowed := true // no child has been attempted yet
 	keepResidue := false
 	var failure error
-	var outputRows []nativeReceiptOutput
+	var collected []nativeCollectedOutput
+	var err error
 	toolRows := make([]nativeReceiptTool, 0, len(prepared.Executables.Tools))
 	for _, tool := range prepared.Executables.Tools {
 		toolRows = append(toolRows, nativeReceiptTool{Name: tool.Name, SHA256: tool.SHA256})
@@ -273,7 +314,7 @@ func executeNativeBuild(control *nativeBuildControl, root, pkg string, pins []st
 				failure = nativeBuildCancellation(control, "build", 0, prepared.Layout.RunID)
 				break
 			}
-			outputRows, err = transferNativeOutputs(prepared.Build, prepared.Test, prepared.Plan.Outputs)
+			collected, err = transferNativeOutputs(prepared.Build, prepared.Test, prepared.Plan.Outputs)
 			if err != nil {
 				failure = nativeBuildFail("OUTPUT", "build", 0, prepared.Layout.RunID, err)
 				break
@@ -305,7 +346,7 @@ func executeNativeBuild(control *nativeBuildControl, root, pkg string, pins []st
 	if err := cleanupPreparedNativeRun(prepared); err != nil {
 		return nativeBuildFail("CLEANUP", "", 0, runID, err)
 	}
-	receipt, err := encodeNativeReceipt(nativeReceiptFromPlan(prepared.Plan, toolRows, outputRows))
+	receipt, err := encodeNativeReceipt(nativeReceiptFromPlan(prepared.Plan, toolRows, nativeOutputReceiptRows(collected)))
 	if err != nil || len(receipt) > maxNativeReceiptBytes {
 		if err == nil {
 			err = errors.New("receipt exceeded its admitted size")
@@ -314,6 +355,18 @@ func executeNativeBuild(control *nativeBuildControl, root, pkg string, pins []st
 	}
 	if !control.commitPublication() {
 		return nativeBuildCancellation(control, "", 0, "")
+	}
+	if sink != nil {
+		// The collection is sorted exactly like the receipt. Borrow bounded
+		// readers over original build bytes after cleanup; never reopen the
+		// writable test copies or expose a workspace handle to the sink.
+		products := make([]nativeOutputProduct, 0, len(collected))
+		for _, item := range collected {
+			products = append(products, nativeOutputProduct{Name: item.Path, Size: item.Size, SHA256: item.SHA256, Reader: bytes.NewReader(item.Bytes)})
+		}
+		if err := sink.Deliver(products); err != nil {
+			return nativeBuildFail("OUTPUT", "", 0, "", err)
+		}
 	}
 	if err := publishNativeReceipt(stdout, receipt); err != nil {
 		return nativeBuildFail("INTERNAL", "", 0, "", err)

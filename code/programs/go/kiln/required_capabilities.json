@@ -11,6 +11,12 @@
     },
     {
       "category": "fs",
+      "action": "create",
+      "target": "the explicit --export-dir directory's fixed 000000.blob through 000255.blob leaves",
+      "justification": "Only nativeExportDirectory can create the requested bounded transport leaves, using descriptor-relative exclusive no-replace creation after successful native execution and cleanup. It creates no directory, ancestor or output-name-derived path."
+    },
+    {
+      "category": "fs",
       "action": "write",
       "target": "the --out path",
       "justification": "`kiln legacy-plan` writes its plan file through a temporary file in the same directory (fsync, rename); an existing symlink target is refused."
@@ -38,6 +44,24 @@
       "action": "write",
       "target": "OS temp directory",
       "justification": "The Local Host creates a private work directory under the OS temp dir."
+    },
+    {
+      "category": "fs",
+      "action": "read",
+      "target": "the explicit --export-dir directory and its no-follow ancestors",
+      "justification": "The selected nativeExportDirectory command-line adapter admits a caller-created absolute directory through no-follow handles, holds and rechecks its identity, and performs a bounded emptiness check. The portable nativeOutputSink bridge receives only logical metadata and bounded readers; no native path or descriptor is delegated. This is a manual injected bridge; manifest-to-interface generation is not yet implemented."
+    },
+    {
+      "category": "fs",
+      "action": "list",
+      "target": "the explicit --export-dir directory",
+      "justification": "Only the nativeExportDirectory adapter enumerates the held caller-selected root, reading at most one name to refuse a nonempty transport destination before tool entry and again before delivery."
+    },
+    {
+      "category": "fs",
+      "action": "write",
+      "target": "the explicit --export-dir directory's fixed 000000.blob through 000255.blob leaves",
+      "justification": "After successful native tests, quiescence, cleanup and the serialized cancellation publication decision, nativeExportDirectory creates only fixed ordinal transport files exclusively with no replacement or symlink following, owner-only permissions and close-on-exec descriptors. Payload is bounded to 16 MiB per file and 64 MiB total; output logical names are never opened as paths. No arbitrary caller file is removed, no action can access this binding, and no CAS backend is selected by the Go sink."
     }
   ],
   "justification": "Kiln's key encoder is pure computation; the CLI reads a vector file and prints results; the Source and Host adapters run git, read the CI environment and walk the source tree."
