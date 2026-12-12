@@ -109,7 +109,7 @@ enum RepositorySourceInputBoundaryProjection {
     private static let embeddedJSON = #"""
         {
           "schema_version": 1,
-          "language_source_input_registry_sha256": "812b64a02199082e549b368d4e0ec8a30319d8dd56e16e83fa689f9c5f5c294d",
+          "language_source_input_registry_sha256": "9132b8f1cdb788c45068f67b3657ba3bcc375e2db209534d1fa4bbbfd1ae7cfa",
           "boundaries": [
             {
               "id": "dart-hash-map-v1-corpus-input",
@@ -193,12 +193,9 @@ enum RepositorySourceInputBoundaryProjection {
               "applies_to": {
                 "exact_roots": [
                   "code/packages/python/assembler",
-                  "code/packages/python/blas-library",
                   "code/packages/python/ca-capability-analyzer",
                   "code/packages/python/clock",
-                  "code/packages/python/clr-simulator",
                   "code/packages/python/device-simulator",
-                  "code/packages/python/dsp-wavelets",
                   "code/packages/python/gpu-core",
                   "code/packages/python/grammar-tools",
                   "code/packages/python/indian-music-theory",
@@ -208,9 +205,6 @@ enum RepositorySourceInputBoundaryProjection {
                   "code/packages/python/intel4004-simulator",
                   "code/packages/python/intel8008-gatelevel",
                   "code/packages/python/jit-compiler",
-                  "code/packages/python/jvm-simulator",
-                  "code/packages/python/lexer",
-                  "code/packages/python/music-analysis",
                   "code/packages/python/state-machine",
                   "code/packages/python/synth-fm-wavetable",
                   "code/packages/python/synth-physical-granular",
@@ -888,6 +882,7 @@ enum RepositorySourceInputBoundaryProjection {
                   "code/packages/typescript/matrix-rust-napi",
                   "code/programs/java/conduit-hello",
                   "code/programs/mosaic/task-app/host/web",
+                  "code/programs/rust/ingot4-golden",
                   "code/programs/rust/ircd",
                   "code/programs/rust/vos-capacity-probe",
                   "code/programs/rust/vos-link",
@@ -1319,6 +1314,7 @@ enum RepositorySourceInputBoundaryProjection {
                   "code/packages/typescript/forme-stage",
                   "code/packages/typescript/forme-style-cli",
                   "code/packages/typescript/forme-style-ir",
+                  "code/packages/typescript/forme-style-lattice",
                   "code/packages/typescript/forme-style-orchestrator",
                   "code/packages/typescript/forme-style-theme",
                   "code/packages/typescript/forme-style-to-css",
@@ -1397,6 +1393,7 @@ enum RepositorySourceInputBoundaryProjection {
                   "code/packages/typescript/logic-gates",
                   "code/packages/typescript/macsyma-runtime",
                   "code/packages/typescript/markov-chain",
+                  "code/packages/typescript/mermaid-diagram-image",
                   "code/packages/typescript/mini-sqlite",
                   "code/packages/typescript/mosaic-ir-to-layout",
                   "code/packages/typescript/multi-directed-graph",

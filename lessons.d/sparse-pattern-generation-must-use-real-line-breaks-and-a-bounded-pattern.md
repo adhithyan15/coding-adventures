@@ -1,3 +1,7 @@
+---
+category: Repo policy / workflow reminders
+---
+
 # Sparse pattern generation must use real line breaks and a bounded pattern set
 
 - category: Repo policy / workflow reminders

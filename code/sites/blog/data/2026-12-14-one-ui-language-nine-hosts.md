@@ -1,6 +1,6 @@
 ---
 title: One UI language, nine hosts
-date: 2026-12-14
+date: 2026-12-03
 excerpt: Mosaic compiles one component description to nine host targets. Here is which nine, what "native" was decided to mean, the three apps built on it, and the places where hosts disagreed with each other.
 ---
 

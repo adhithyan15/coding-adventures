@@ -20,5 +20,13 @@ its append is durably acknowledged. After an append attempt with uncertain
 outcome, the writer is poisoned and requires checked reopen before another
 write. A healthy empty batch is a no-op and does not consume a sequence.
 
+`OpenWithBudget` is an opt-in bounded recovery form. It threads the lower
+tail-repair operation and exact retained-entry caps through replay. Budget
+refusals return no writer and preserve the lower `StageNoEffects` receipt; the
+caller keeps ownership of the device. The legacy `Open` path remains
+unbounded by these catalog budgets.
+
 Run `sh BUILD` for native coverage, race, and vet checks. `sh BUILD_windows`
 contains the Windows cross-build plan.
+
+The bounded open fuzz target is `FuzzOpenWithBudget`.

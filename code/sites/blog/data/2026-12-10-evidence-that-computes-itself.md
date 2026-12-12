@@ -1,6 +1,6 @@
 ---
 title: Evidence that computes itself
-date: 2026-12-10
+date: 2026-12-03
 excerpt: A claim about code is worth what the build can recompute. How a Warrant document, a manifest-derived assurance report and an independent oracle replaced a hand-written report, and how much of that is still unfinished.
 ---
 

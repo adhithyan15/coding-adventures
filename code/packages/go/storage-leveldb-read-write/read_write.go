@@ -25,6 +25,7 @@ import (
 	storageleveldblogdurableappend "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-log-durable-append"
 	storageleveldbrecoveredpoint "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-recovered-point"
 	storageleveldbretaineddirectory "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-retained-directory"
+	storageleveldbwalcatalogrecovery "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-wal-catalog-recovery"
 	storageleveldbwalfilerecovery "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-wal-file-recovery"
 	storageleveldbwallinuxdirectory "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-wal-linux-directory"
 	storageleveldbwalpoint "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-wal-point"
@@ -95,6 +96,18 @@ type DB struct{ state *state }
 // provide exclusive ownership of the directory and selected files for the
 // lifetime of the returned DB.
 func Open(directory storageleveldbdirectoryrecovery.Directory, open storageleveldbwritablewalopen.OpenFileFunc, limits storageleveldbdirectoryrecovery.Limits) (DB, storageleveldbwaltailrestore.Receipt, error) {
+	return openDirectory(directory, open, limits, nil)
+}
+
+// OpenWithWALBudget opens a DB with explicit bounds on the selected WALs and
+// active writable WAL. The budget does not bound directory listing or SSTable
+// admission. It preserves table-before-WAL admission and the single discovery
+// snapshot used for both file-number allocation and WAL selection.
+func OpenWithWALBudget(directory storageleveldbdirectoryrecovery.Directory, open storageleveldbwritablewalopen.OpenFileFunc, limits storageleveldbdirectoryrecovery.Limits, budget storageleveldbwalcatalogrecovery.Budget) (DB, storageleveldbwaltailrestore.Receipt, error) {
+	return openDirectory(directory, open, limits, &budget)
+}
+
+func openDirectory(directory storageleveldbdirectoryrecovery.Directory, open storageleveldbwritablewalopen.OpenFileFunc, limits storageleveldbdirectoryrecovery.Limits, budget *storageleveldbwalcatalogrecovery.Budget) (DB, storageleveldbwaltailrestore.Receipt, error) {
 	if directory == nil {
 		return DB{}, storageleveldbwaltailrestore.Receipt{}, ErrNilDirectory
 	}
@@ -107,7 +120,13 @@ func Open(directory storageleveldbdirectoryrecovery.Directory, open storagelevel
 	if err != nil {
 		return DB{}, storageleveldbwaltailrestore.Receipt{}, err
 	}
-	wal, receipt, err := storageleveldbwritablewalrecovery.Recover(directory, discovery.Logs, discovery.Manifest.Snapshot.Counters.LastSequence, limits.WAL, open)
+	var wal storageleveldbwritablewalrecovery.Recovered
+	var receipt storageleveldbwaltailrestore.Receipt
+	if budget == nil {
+		wal, receipt, err = storageleveldbwritablewalrecovery.Recover(directory, discovery.Logs, discovery.Manifest.Snapshot.Counters.LastSequence, limits.WAL, open)
+	} else {
+		wal, receipt, err = storageleveldbwritablewalrecovery.RecoverWithBudget(directory, discovery.Logs, discovery.Manifest.Snapshot.Counters.LastSequence, limits.WAL, open, *budget)
+	}
 	if err != nil {
 		_ = tables.Close()
 		return DB{}, receipt, err
@@ -140,11 +159,23 @@ func Open(directory storageleveldbdirectoryrecovery.Directory, open storagelevel
 // The caller must provide exclusive ownership of the directory and selected
 // files for the lifetime of the returned DB.
 func OpenRoot(root *os.Root, limits storageleveldbdirectoryrecovery.Limits) (DB, storageleveldbwaltailrestore.Receipt, error) {
+	return openRoot(root, limits, nil)
+}
+
+func openRoot(root *os.Root, limits storageleveldbdirectoryrecovery.Limits, budget *storageleveldbwalcatalogrecovery.Budget) (DB, storageleveldbwaltailrestore.Receipt, error) {
 	if root == nil {
 		return DB{}, storageleveldbwaltailrestore.Receipt{}, ErrNilDirectory
 	}
 	directory := rootDirectory{root: root}
-	return Open(directory, func(name string) (fs.File, error) { return root.OpenFile(name, os.O_RDWR, 0) }, limits)
+	open := func(name string) (fs.File, error) { return root.OpenFile(name, os.O_RDWR, 0) }
+	return openDirectory(directory, open, limits, budget)
+}
+
+// OpenRootWithWALBudget binds bounded discovery and writable WAL recovery to
+// one caller-owned root. The budget is applied only after referenced SSTables
+// have been admitted, and the active WAL is opened through this same root.
+func OpenRootWithWALBudget(root *os.Root, limits storageleveldbdirectoryrecovery.Limits, budget storageleveldbwalcatalogrecovery.Budget) (DB, storageleveldbwaltailrestore.Receipt, error) {
+	return openRoot(root, limits, &budget)
 }
 
 // OpenLockedRoot opts into a kernel-backed directory LOCK lease before
@@ -152,12 +183,16 @@ func OpenRoot(root *os.Root, limits storageleveldbdirectoryrecovery.Limits) (DB,
 // lease is retained by DB until Close. Linux is supported; other platforms
 // return the lock package's ErrUnsupported.
 func OpenLockedRoot(root *os.Root, limits storageleveldbdirectoryrecovery.Limits) (DB, storageleveldbwaltailrestore.Receipt, error) {
+	return openLockedRoot(root, limits, nil)
+}
+
+func openLockedRoot(root *os.Root, limits storageleveldbdirectoryrecovery.Limits, budget *storageleveldbwalcatalogrecovery.Budget) (DB, storageleveldbwaltailrestore.Receipt, error) {
 	lease, err := storageleveldbdirectorylock.Acquire(root)
 	if err != nil {
 		return DB{}, storageleveldbwaltailrestore.Receipt{}, err
 	}
 	rotationDir, rotationErr := storageleveldbwallinuxdirectory.Open(root)
-	db, receipt, err := OpenRoot(root, limits)
+	db, receipt, err := openRoot(root, limits, budget)
 	if err != nil {
 		if rotationDir != nil {
 			_ = rotationDir.Close()
@@ -174,6 +209,15 @@ func OpenLockedRoot(root *os.Root, limits storageleveldbdirectoryrecovery.Limits
 		db.state.flushRoot = ownedRoot
 	}
 	return db, receipt, nil
+}
+
+// OpenLockedRootWithWALBudget acquires the existing kernel LOCK before
+// discovery, applies an explicit selected-WAL budget, and transfers that same
+// lease to a successful DB. A refusal releases temporary resources and the
+// lease while preserving the original open error. Unsupported platforms fail
+// through directorylock.Acquire before inspecting root.
+func OpenLockedRootWithWALBudget(root *os.Root, limits storageleveldbdirectoryrecovery.Limits, budget storageleveldbwalcatalogrecovery.Budget) (DB, storageleveldbwaltailrestore.Receipt, error) {
+	return openLockedRoot(root, limits, &budget)
 }
 
 // CreateReceipt reports bootstrap publication and subsequent WAL recovery.
