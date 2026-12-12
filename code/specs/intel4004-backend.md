@@ -1,6 +1,6 @@
 # `intel4004-backend` — Intel 4004 backend for jit-core / aot-core
 
-**Status:** v0.1.0 — Phase 4 of the historical-arch backend migration.
+**Status:** Proposed v0.3.0 — Phase 4 of the historical-arch backend migration; the first Route-B Nib arithmetic slice adds `add_u4`.
 **Migration plan:** [`HISTORICAL-ARCH-BACKEND-MIGRATION.md`](HISTORICAL-ARCH-BACKEND-MIGRATION.md).
 **Predecessor (deprecated):** `iir-to-intel4004` v0.4.0.
 
@@ -31,8 +31,9 @@ pub enum BackendError { /* 5 variants */ }
 |--------|---------------|--------|
 | Constants | `const_*` (every int type + bool) | ✓ |
 | Move | `mov_*` | ✓ |
+| Unsigned nibble addition | `add_u4` | ✓ — accumulator addition, modulo 16 |
 | Returns | `ret_*`, `ret_void` | ✓ |
-| Anything else | — | returns `None` |
+| Anything else, including other arithmetic, comparisons, and labels | — | returns `None` |
 
 Same op set as `iir-to-intel4004` v0.3.0.  All trivial-ROM byte
 sequences from the lang-aot intel4004 e2e smoke test
@@ -63,7 +64,31 @@ round-trip disassembly, or an EPROM burner for a 4004 dev board.
 
 All pass on first try.
 
-## Non-goals (v0.1.0)
+## `add_u4` semantics and boundary
+
+`add_u4 dest, lhs, rhs` accepts two virtual-register operands whose values
+are nibbles. The 4004 `ADD Rn` instruction computes the accumulator sum modulo
+16; its hardware carry flag may reflect overflow, but Nib's `u4` result is
+only the low four bits. The backend keeps that result in its accumulator-owned
+virtual register until a later instruction needs to evict it, using the same
+register/accumulator ownership rules as constants and moves.
+
+This operation does not authorize wider values to use nibble arithmetic:
+`add_u8` and other typed additions remain unsupported. Constants outside the
+4004 immediate range remain typed `ImmediateOutOfRange` failures. This slice
+does not add comparisons, branches/labels, saturating addition, or general
+function-call support. Oct's `u8` modulo-256 and saturating semantics are
+unaffected.
+
+The Route-B regression compiles a Nib source program through Nib IIR and AOT
+specialization, emits 4004 bytes, and runs those bytes on the in-tree 4004
+simulator. For `15 +% 1`, the independent language oracle is `(15 + 1) mod
+16 = 0`; the observed accumulator at the generated `JUN 0x000` return loop
+must equal that value. A constant-return control checks the same path. An
+out-of-range literal remains a refusal. Existing Route-A golden images are
+not evidence for this Route-B behavior.
+
+## Non-goals (v0.3.0)
 
 - No `run` execution (the panic is the contract).
 - No cross-function `call` support.
