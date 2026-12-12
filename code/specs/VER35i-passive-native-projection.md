@@ -36,7 +36,12 @@ Use 4 KiB mapping granules for x86_64 and conservatively 64 KiB for aarch64;
 require matching file/virtual granule offsets. The ELF header and complete
 program table must be in one readable offset-zero LOAD. If present, PT_PHDR
 must describe that same table and mapping, so the loader cannot see a different
-program table from the one inspected. Unknown granule/layouts are unsupported.
+program table from the one inspected. Require exactly one LOAD whose file range
+contains the program-table start, and require that it contains the complete
+table and is the admitted first offset-zero header LOAD. A second file alias
+must be refused even when its virtual pages do not overlap: Linux selects
+AT_PHDR from the last LOAD containing that offset. Require strictly ascending
+LOAD virtual addresses. Unknown granule/layouts are unsupported.
 
 Require exactly one interpreter and dynamic segment. Interpreter bytes must
 have one terminal NUL, no embedded/trailing string and match the architecture's
