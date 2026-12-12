@@ -19,6 +19,7 @@ import test_ver35_installed_validator as validator_fixtures
 import ver35_installed_capture as capture
 from test_ver35_elf import fixture
 from test_ver35_native_probe import runtime_bundle
+from test_ver35_seccomp import INSTALL, NNP
 
 native = capture.native
 ELF = validator_fixtures.ELF
@@ -39,7 +40,7 @@ class CaptureTests(unittest.TestCase):
         machine.start()
         self.addCleanup(machine.stop)
 
-    def run_capture(self, *, linked=None, bad_trace=False, trace_status=0):
+    def run_capture(self, *, linked=None, bad_trace=False, trace_status=0, startup_calls=()):
         seen = {}
 
         def outer(bundle, fixtures, *, docker=None):
@@ -49,11 +50,13 @@ class CaptureTests(unittest.TestCase):
             argv = fixtures["pilot"]
             seen["argv"] = argv
             launch = 'execve('+json.dumps(argv[0])+', '+json.dumps(list(argv))+', []) = 0'
-            trace = ('17 '+launch+f'\n17 write(1, "candidate marker", 16) = 16\n17 exit_group({trace_status}) = ?\n17 +++ exited with {trace_status} +++\n').encode()
+            lines = (launch,*startup_calls,NNP,INSTALL,'write(1, "candidate marker", 16) = 16',
+                     f'exit_group({trace_status}) = ?',f'+++ exited with {trace_status} +++')
+            trace = ''.join('17 '+line+'\n' for line in lines).encode()
             if bad_trace:
                 trace += b"unframed input\n"
             seen["trace"] = trace
-            return {"image":"fixture","tools":{},"frames":{"pilot":(0,b"untrusted TAP",b"untrusted stderr",trace)}}
+            return {"image":"fixture","tools":runtime_bundle()[1],"frames":{"pilot":(0,b"untrusted TAP",b"untrusted stderr",trace)}}
 
         with patch.object(capture.validator,"link_installed_validator",return_value=self.linked if linked is None else linked), patch.object(
             native.outer,"_capture_outer",side_effect=outer
@@ -67,12 +70,14 @@ class CaptureTests(unittest.TestCase):
         self.assertEqual(result["build"],self.linked)
         self.assertEqual(result["capture"]["subject"]["sha256"],self.subject["sha256"])
         self.assertEqual(result["framing"]["sha256"],hashlib.sha256(seen["trace"]).hexdigest())
-        self.assertEqual(result["framing"]["call_count"],3)
+        self.assertEqual(result["framing"]["call_count"],5)
         self.assertEqual(result["framing"]["exit_status"],0)
         self.assertEqual(result["capability_verdict"],"not-evaluated")
         self.assertEqual(result["eligibility"],"not-evaluated")
         self.assertEqual(base64.b64decode(result["capture"]["streams"]["stdout"]["base64"]),b"untrusted TAP")
         self.assertNotIn("armed",result["framing"])
+        self.assertEqual(result["runtime_policy"]["trace"]["sha256"],result["framing"]["sha256"])
+        self.assertEqual(result["runtime_policy"]["observed_filter"]["trace"],result["runtime_policy"]["trace"])
 
     def test_native_bytes_need_no_subject_path_and_later_path_changes_do_not_matter(self):
         subject = bytes(ELF)
@@ -113,6 +118,8 @@ class CaptureTests(unittest.TestCase):
             self.run_capture(bad_trace=True)
         with self.assertRaises(capture.CaptureError):
             self.run_capture(trace_status=1)
+        with self.assertRaises(capture.CaptureError):
+            self.run_capture(startup_calls=('openat(AT_FDCWD, "/not-granted", O_RDONLY) = -1 ENOENT (No such file or directory)',))
         with patch.object(capture.validator,"link_installed_validator",side_effect=capture.validator.ValidatorError("fixed")),self.assertRaises(capture.CaptureError):
             capture.capture_installed_validator(**self.validator.arguments)
         with patch.object(capture.validator,"link_installed_validator",return_value=self.linked),patch.object(

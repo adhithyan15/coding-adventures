@@ -2,7 +2,8 @@
 
 ver35_installed_capture.py composes exact installed archive/source admission,
 caller-pinned validator support, two offline guest build phases, byte-preserving
-native capture and strict single-subject trace framing.
+native capture, strict single-subject trace framing and independent fixed
+startup-resource/pure-filter accounting (schema version2, VER35u).
 
     python3 -I /trusted/main/code/scripts/ver35_installed_capture.py \
       --package code/packages/rust/wasm-leb128 --version VERSION \
@@ -19,14 +20,17 @@ tracer lifecycle stage and execute the same subject only inside the offline
 outer root. The original native path entry remains a hardened snapshot adapter.
 
 The trace's exact identity is rechecked before every record is structurally
-accounted for from the expected exec through normal exit. Output keeps the
-build/capture records and a distinct framing summary. A candidate TAP line or
-arming marker does not supply independent authority.
+accounted for from the expected exec through normal exit. Output keeps distinct
+build/capture, framing and runtime_policy reports. The latter binds fixed
+startup resources and independently observed filter/post-install agreement to
+the same trace and staged runtime identities. A candidate TAP line or arming
+marker does not supply independent authority.
 
 A real diagnostic compiled/linked the admitted installed package, captured its
 5.6 MiB validator from exec, and framed 123 syscall records through exit0. The
 trace includes runtime/bootstrap filesystem, randomness and policy setup calls;
-framing does not approve their semantics or prove library purity. Both
+the version2 fixed startup resource envelope accounts for those calls without
+claiming startup library-entry attribution or full purity. Both
 eligibility and capability_verdict remain not-evaluated. Raw outputs remain
 diagnostic data and build receipts remain not-authenticated. Tool/support
 provenance, complete static/generated-interface analysis, startup semantics,

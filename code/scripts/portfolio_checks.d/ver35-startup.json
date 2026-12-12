@@ -1,0 +1,6 @@
+{
+  "description": "VER35u fixed validator startup resources, fd provenance, exact paths and memory/entropy bounds over the same independently observed pure-filter trace; no eligibility claim.",
+  "commands": [
+    ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_ver35_startup.py"]
+  ]
+}

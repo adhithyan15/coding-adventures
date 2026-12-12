@@ -18,9 +18,10 @@ from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parent))
 import ver35_installed_validator as validator
 import ver35_native_probe as native
+from ver35_startup import StartupError, inspect_startup_envelope
 from ver35_trace import MAX_TRACE, TraceError, frame_native_trace
 
-SCHEMA = "ver35-installed-outer-diagnostic-v1"
+SCHEMA = "ver35-installed-outer-diagnostic-v2"
 
 
 class CaptureError(Exception):
@@ -58,11 +59,12 @@ def capture_installed_validator(*, package, version, source_revision, artifact, 
         framed = frame_native_trace(raw_trace,argv=captured["argv"])
         if framed.exit_status != captured["subject_returncode"]:
             raise CaptureError("trace terminal status differs from captured subject")
-    except (validator.ValidatorError,native.NativeProbeError,TraceError):
+        startup = inspect_startup_envelope(raw_trace,argv=captured["argv"],runtime=captured["runtime"])
+    except (validator.ValidatorError,native.NativeProbeError,TraceError,StartupError):
         raise CaptureError("installed outer diagnostic refused") from None
     return {"schema":SCHEMA,"diagnostic_only":True,"eligibility":"not-evaluated",
             "capability_verdict":"not-evaluated","build_receipt":"not-authenticated",
-            "build":built,"capture":captured,
+            "build":built,"capture":captured,"runtime_policy":startup,
             "framing":{"profile":framed.profile,"sha256":framed.sha256,"length":framed.length,"pid":framed.pid,
                        "call_count":len(framed.calls),"counts":dict(framed.counts),"exit_status":framed.exit_status}}
 
