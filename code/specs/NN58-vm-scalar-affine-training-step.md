@@ -31,12 +31,17 @@ instructions and state needed for this exact model.
 
 ## Graph admission and parameter binding
 
-The compiler admits one input node named `x`, one constant node whose exact
-numeric value is `1.0`, one `weighted_sum` node, and one output node. There
-must be exactly two incoming edges to the weighted sum: one from `x`, and one
-from the constant. No other nodes or edges are allowed. The weighted sum
-therefore represents the affine expression, with the constant edge serving
-as the bias contribution.
+The compiler admits exactly four nodes: input `x` with `nn.op: "input"` and
+`nn.input: "x"`; constant `one` with `nn.op: "constant"` and `nn.value: 1.0`;
+weighted sum `affine` with `nn.op: "weighted_sum"`; and output `y` with
+`nn.op: "output"` and `nn.output: "y"`. It admits exactly three edges: two
+incoming edges to `affine`, one from `x` and one from `one`, and one edge from
+`affine` to `y`. The `affine`-to-`y` edge has weight exactly `1.0` and no
+trainability, parameter, gradient, port, or other interpretation-changing
+annotations. No other nodes or edges are allowed. The weighted sum therefore
+represents the affine expression, with the constant edge serving as the bias
+contribution. Node annotations are restricted to the listed operation and
+value/name properties; unknown `nn.*` properties are rejected.
 
 Both edges must declare `nn.trainable: true`, a distinct non-empty ASCII
 `nn.param` ID of at most 64 bytes, and a finite binary64 initial edge weight.
@@ -45,13 +50,21 @@ as opaque strings and sorted only for canonical serialization; their semantic
 roles come from graph topology. Missing, duplicate, empty, non-ASCII, or
 overlong IDs, false or wrongly typed trainability metadata, extra metadata
 that changes interpretation, non-finite weights, duplicate edges, and any
-unsupported or extraneous graph structure are errors.
+unsupported or extraneous graph structure are errors. For these two edges,
+the only permitted annotations are `nn.trainable` and `nn.param`; the standard
+edge weight is the initial value. Unknown `nn.*` and other edge annotations
+are rejected by this narrow compiler.
 
 Compilation copies the two initial edge weights into an immutable module
 parameter-binding table containing each stable ID and scalar shape/dtype.
-The module also carries a deterministic model identity derived from the
-canonical role-to-ID bindings and copied initial binary64 values; restore
-requires an exact identity match.
+The module also carries a deterministic model identity. To compute it, form
+the byte string `NN58-model-v1\0`, then append records in role order `w`, `b`.
+Each record is the one-byte ASCII role, one NUL byte, the ASCII parameter ID
+bytes, one NUL byte, and the initial value encoded as IEEE-754 binary64
+big-endian bytes. The model ID is lowercase hexadecimal SHA-256 of that byte
+string. IDs cannot contain NUL and are ASCII, so the encoding is unambiguous.
+Restore requires an exact identity match. This identity algorithm does not
+depend on host JSON or float formatting.
 The executable parameter values come from runtime parameter state, never from
 graph metadata after compilation. Mutating the source graph after compile
 cannot change the module, its parameter IDs, or its initial values. A module
@@ -118,7 +131,10 @@ and the sample cursor advances exactly once.
 
 The runner processes one sample per call in caller-declared fixed sequence
 order. State includes a bounded sequence ID and next sample index. A call must
-match both; it cannot skip, repeat, or reorder samples. This is the complete
+match both; these checks detect cursor skips, repeats, and reorderings in the
+caller-supplied metadata only. The VM cannot verify that `(x, target)` belongs
+to that sequence position or that the caller supplied dataset samples in the
+declared order; the caller owns that responsibility. This is the complete
 continuation contract for NN58: fixed finite learning rate, plain SGD, no
 shuffle, no randomness, and no minibatch/reduction scheduling state.
 
@@ -127,14 +143,22 @@ shuffle, no randomness, and no minibatch/reduction scheduling state.
 The state owns parameter values and gradient buffers keyed by the exact two
 compiled parameter IDs, plus the fixed learning rate, sequence ID, and next
 sample index. Sequence IDs are non-empty ASCII strings of at most 64 bytes;
-sample indices are integers (not booleans) in `[0, 2^31-1]`. State creation
+sample indices are integers (not booleans) in `[0, 2^31-1]`. The value
+`2^31-1` is a terminal sentinel: restore may accept it, but a train-step call
+at that position is rejected before VM execution or state mutation, because
+incrementing would exceed the supported range. State creation
 copies values; it does not retain references to
 the graph, module's source objects, or caller-owned dictionaries. Returned
 snapshots are detached copies.
 
 Serialization is canonical, versioned, strict data-only JSON. It has no
 pickle, executable hooks, filesystem access, or custom object decoding. The
-encoded artifact is at most 4096 UTF-8 bytes. The schema has exactly the
+encoded artifact is at most 4096 UTF-8 bytes. In this Python reference,
+serialization emits finite float values using Python's round-trip `repr`
+decimal spelling, and parsing accepts numeric state fields only from JSON
+decimal/exponent tokens (the `parse_float` path); integer-form tokens are
+rejected rather than silently converted. This is a local JSON representation
+rule, not a cross-language canonical snapshot encoding. The schema has exactly the
 documented top-level and nested keys; duplicate or unknown keys, wrong
 version, wrong model identity, missing/extra/duplicate parameter IDs,
 wrong scalar shape/type, booleans, integers, NaN, infinity, invalid sequence
@@ -181,6 +205,15 @@ buffers and compare accumulated gradients and updates against the hand
 formula. Tests also verify both bindings are live, graph mutation after
 compile is irrelevant, snapshots are detached, malformed restores are
 atomic, and resumed execution matches uninterrupted fixed-order execution.
+
+The scoped security obligation is CWE-20 (improper input validation) at the
+graph admission, bytecode/module validation, numeric scalar, and snapshot
+parser boundaries. Negative controls exercise malformed graph topology and
+annotations, invalid parameter bindings, wrong scalar types/non-finite
+values, malformed JSON/schema/IDs, and out-of-range cursor positions. This
+scope makes no CWE-400 resource-exhaustion or class-wide absence claim; the
+4096-byte snapshot bound is one explicit parser resource limit, not a general
+resource-safety proof.
 
 Property/fuzz tests use bounded finite scalar inputs, targets, weights,
 learning rates, and sequence positions with reproducible seeds and explicit
