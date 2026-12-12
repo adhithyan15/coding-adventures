@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Code span serialization snapshots annotation fields before validation and
+  encoding, ignores custom array iterators, and emits carriage returns as
+  character references so browser `textContent` preserves CRLF and lone CR.
 - Add opt-in `focusableCodeBlocks` render option: code blocks gain `tabindex="0" role="region" aria-label="Code sample, scrolls horizontally"` so horizontally scrollable code is keyboard-reachable and named (PF02). Default output is unchanged.
 
 - Renders `fenced_block` through the existing escaped pre/code fallback. Only escaped `name` is a language class hint; full `info` is never interpolated into HTML and named fences execute no plugins.

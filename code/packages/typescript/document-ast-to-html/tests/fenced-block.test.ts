@@ -30,7 +30,7 @@ it("serializes only exact closed-token annotations and preserves source text", (
   expect(html).toContain('<span class="syntax-keyword">const</span>');
   expect(html).toContain('<span class="syntax-string">&quot;🚀&lt;&amp;&quot;</span>');
   const codeText = html.match(/<code[^>]*>([\s\S]*?)<\/code>/)?.[1] ?? "";
-  expect(codeText.replace(/<span class="syntax-[a-z]+">|<\/span>/g, "").replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&amp;", "&").replaceAll("&quot;", '"')).toBe(source);
+  expect(codeText.replace(/<span class="syntax-[a-z]+">|<\/span>/g, "").replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&amp;", "&").replaceAll("&quot;", '"').replaceAll("&#13;", "\r")).toBe(source);
   expect(new TextDecoder().decode(new TextEncoder().encode("🚀"))).toBe("🚀");
 });
 it("fails closed for mismatched, split-surrogate, hostile-class, and over-count annotations", () => {
@@ -65,8 +65,42 @@ it("reconstructs seeded HTML text content for valid span boundaries", () => {
     ];
     const rendered = renderHighlightedCode(source, spans);
     const text = rendered.replace(/<span class="syntax-[a-z]+">|<\/span>/g, "")
-      .replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&amp;", "&").replaceAll("&quot;", '"');
+      .replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&amp;", "&").replaceAll("&quot;", '"').replaceAll("&#13;", "\r");
     expect(text).toBe(source);
     expect(new TextDecoder().decode(new TextEncoder().encode(text))).toBe(source);
   }
+});
+it("snapshots stateful span properties before class checks and HTML emission", () => {
+  const source = "🚀<script>x</script>";
+  let typeReads = 0;
+  let valueReads = 0;
+  const stateful = new Proxy({ type: "keyword", value: source }, {
+    get(target, property) {
+      if (property === "type") return ++typeReads === 1 ? target.type : 'script" onclick="alert(1)';
+      if (property === "value") return ++valueReads === 1 ? target.value : '<img src=x onerror=alert(1)>';
+      return Reflect.get(target, property);
+    },
+  });
+  expect(renderHighlightedCode(source, [stateful])).toBe('<span class="syntax-keyword">🚀&lt;script&gt;x&lt;/script&gt;</span>');
+  expect(typeReads).toBe(1);
+  expect(valueReads).toBe(1);
+});
+it("does not invoke a custom annotation array iterator", () => {
+  const source = "<script>x</script>";
+  const spans = Object.assign([{ type: "keyword", value: source }], {
+    [Symbol.iterator]: function* () { yield { type: 'x" onclick="alert(1)', value: source }; },
+  });
+  expect(renderHighlightedCode(source, spans)).toBe('<span class="syntax-keyword">&lt;script&gt;x&lt;/script&gt;</span>');
+});
+it("snapshots the annotation array length before bounded indexed traversal", () => {
+  const source = "x";
+  let lengthReads = 0;
+  const spans = new Proxy([{ type: "keyword", value: source }], {
+    get(target, property, receiver) {
+      if (property === "length") return ++lengthReads === 1 ? target.length : 32_769;
+      return Reflect.get(target, property, receiver);
+    },
+  });
+  expect(renderHighlightedCode(source, spans)).toBe('<span class="syntax-keyword">x</span>');
+  expect(lengthReads).toBe(1);
 });

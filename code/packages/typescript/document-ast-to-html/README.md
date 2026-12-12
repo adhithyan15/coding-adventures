@@ -83,6 +83,12 @@ toHtml(doc);
 ## Security
 
 - All text content and attribute values are HTML-escaped (`& < > " '`).
+- Optional code-token annotations are accepted only after exact source tiling,
+  closed token classes, bounded span count, and surrogate-safe boundaries pass.
+  Annotation values are snapshotted once and encoded; carriage returns become
+  character references so browser code `textContent` retains CRLF and lone CR.
+  HTML parsing still replaces NUL and does not preserve lone surrogate code
+  units.
 - `RawBlockNode` and `RawInlineNode` with `format: "html"` pass through verbatim
   (this is intentional and spec-required).
 - Link and image URLs are sanitized: `javascript:`, `vbscript:`, and `data:`

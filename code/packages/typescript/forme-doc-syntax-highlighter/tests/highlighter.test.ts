@@ -128,6 +128,45 @@ describe("DOC01 grammar adapter and bounded ranges", () => {
     expect(highlightDetailed("x", "ts", { tokenizer: { tokenize: () => { throw new Error("secret source"); } } })).toEqual({ spans: [{ type: "plain", value: "x" }], reason: "lexer-rejected" });
   });
 
+  it("snapshots injected range fields exactly once before validating and emitting", () => {
+    const source = "x";
+    let typeReads = 0;
+    let startReads = 0;
+    const range = {
+      get start() { startReads += 1; return startReads === 1 ? 0 : 999; },
+      get end() { return 1; },
+      get type() { typeReads += 1; return typeReads === 1 ? "keyword" : "script\" onclick=\"x"; },
+    };
+    const result = highlightDetailed(source, "ts", { tokenizer: { tokenize: () => [range] } });
+    expect(result.reason).toBe("highlighted");
+    expect(result.spans).toEqual([{ type: "keyword", value: "x" }]);
+    expect(startReads).toBe(1);
+    expect(typeReads).toBe(1);
+  });
+
+  it("does not invoke a tokenizer's custom array iterator", () => {
+    const ranges = Object.assign([{ start: 0, end: 1, type: "keyword" as const }], {
+      [Symbol.iterator]: function* () { yield { start: 0, end: 1, type: "script\" onclick=\"x" }; },
+    });
+    expect(highlightDetailed("x", "ts", { tokenizer: { tokenize: () => ranges } })).toEqual({
+      spans: [{ type: "keyword", value: "x" }], reason: "highlighted",
+    });
+  });
+
+  it("snapshots the tokenizer range-array length before bounded indexed traversal", () => {
+    let lengthReads = 0;
+    const ranges = new Proxy([{ start: 0, end: 1, type: "keyword" as const }], {
+      get(target, property, receiver) {
+        if (property === "length") return ++lengthReads === 1 ? target.length : 32_769;
+        return Reflect.get(target, property, receiver);
+      },
+    });
+    expect(highlightDetailed("x", "ts", { tokenizer: { tokenize: () => ranges } })).toEqual({
+      spans: [{ type: "keyword", value: "x" }], reason: "highlighted",
+    });
+    expect(lengthReads).toBe(1);
+  });
+
   it("accepts exact range ceilings and rejects range, token, and emitted-span overflow", () => {
     const source = "x".repeat(32_768);
     const exactRanges = Array.from({ length: 32_768 }, (_, start) => ({ start, end: start + 1, type: "identifier" as const }));

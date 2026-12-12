@@ -46,8 +46,12 @@ The highlighter preserves existing block metadata and recognises both legacy
 code blocks and TE04 fenced blocks, including nested lists and blockquotes.
 HTML rendering accepts only the closed type set, nonempty string spans, a bounded
 span count and exact source tiling without splitting surrogate pairs. Invalid or
-throwing annotations fall back to escaped source. Every value is HTML escaped;
-class names come only from the closed set.
+throwing annotations fall back to escaped source. Annotation fields and array
+lengths are snapshotted once before validation and serialization. Carriage returns
+are emitted as character references so browser `code.textContent` retains CRLF and
+lone CR. HTML parsing replaces NUL and does not preserve lone surrogate code
+units; DOM text fidelity is claimed only for Unicode scalar source. Every value is
+HTML escaped; class names come only from the closed set.
 Neither language hints nor token types may inject HTML or CSS.
 
 ## Products consumer and Lattice styling

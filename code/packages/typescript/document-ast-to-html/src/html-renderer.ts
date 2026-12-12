@@ -58,7 +58,6 @@ import type {
   TextNode,
   LinkNode, ImageNode, AutolinkNode, RawInlineNode,
 } from "@coding-adventures/document-ast";
-import type { CodeHighlightSpan } from "@coding-adventures/document-ast";
 import { escapeHtml } from "./entities.js";
 import { normalizeUrl } from "./scanner.js";
 
@@ -282,26 +281,38 @@ const MAX_HIGHLIGHT_SPANS = 32_768;
  */
 export function renderHighlightedCode(source: string, spans: unknown): string {
   try {
-    if (!Array.isArray(spans) || spans.length === 0 || spans.length > MAX_HIGHLIGHT_SPANS) return escapeHtml(source);
+    if (!Array.isArray(spans)) return escapeCodeHtml(source);
+    const spanCount = spans.length;
+    if (spanCount === 0 || spanCount > MAX_HIGHLIGHT_SPANS) return escapeCodeHtml(source);
     const output: string[] = [];
     let offset = 0;
-    for (const candidate of spans) {
-      if (candidate === null || typeof candidate !== "object") return escapeHtml(source);
-      const span = candidate as Partial<CodeHighlightSpan>;
-      if (typeof span.type !== "string" || !CODE_TOKEN_TYPES.has(span.type)
-        || typeof span.value !== "string" || span.value.length === 0
-        || span.value.length > source.length - offset
-        || source.slice(offset, offset + span.value.length) !== span.value) return escapeHtml(source);
-      const end = offset + span.value.length;
-      if (splitsSurrogatePair(source, offset) || splitsSurrogatePair(source, end)) return escapeHtml(source);
-      output.push(`<span class="syntax-${span.type}">${escapeHtml(span.value)}</span>`);
+    for (let index = 0; index < spanCount; index += 1) {
+      const candidate: unknown = spans[index];
+      if (candidate === null || typeof candidate !== "object") return escapeCodeHtml(source);
+      // Snapshot annotation properties once so a getter or Proxy cannot return
+      // a safe value during checks and an unsafe class/text during emission.
+      const type: unknown = Reflect.get(candidate, "type");
+      const value: unknown = Reflect.get(candidate, "value");
+      if (typeof type !== "string" || !CODE_TOKEN_TYPES.has(type)
+        || typeof value !== "string" || value.length === 0
+        || value.length > source.length - offset
+        || source.slice(offset, offset + value.length) !== value) return escapeCodeHtml(source);
+      const end = offset + value.length;
+      if (splitsSurrogatePair(source, offset) || splitsSurrogatePair(source, end)) return escapeCodeHtml(source);
+      output.push(`<span class="syntax-${type}">${escapeCodeHtml(value)}</span>`);
       offset = end;
     }
-    return offset === source.length ? output.join("") : escapeHtml(source);
+    return offset === source.length ? output.join("") : escapeCodeHtml(source);
   } catch {
     // Hostile or exotic annotations must never prevent escaped source output.
-    return escapeHtml(source);
+    return escapeCodeHtml(source);
   }
+}
+
+function escapeCodeHtml(source: string): string {
+  // HTML input preprocessing normalizes literal CRLF to LF. A character
+  // reference is resolved after that pass, so textContent retains the CR.
+  return escapeHtml(source).replaceAll("\r", "&#13;");
 }
 
 function splitsSurrogatePair(source: string, offset: number): boolean {

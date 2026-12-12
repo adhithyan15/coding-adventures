@@ -17,6 +17,7 @@ import type {
   HighlightSpan,
   HighlightOptions,
   HighlightResult,
+  TokenType,
 } from "./types.js";
 
 // ─────────────────────────────────────────────────────────────────────
@@ -69,22 +70,32 @@ export function highlightDetailed(value: string, language: string | null = null,
   try {
     const ranges = options.tokenizer.tokenize(value, language.trim().toLowerCase(), MAX_TOKENS);
     if (ranges === null) return plain("unsupported");
-    if (!Array.isArray(ranges) || ranges.length > MAX_RANGES) return plain("invalid-ranges");
+    if (!Array.isArray(ranges)) return plain("invalid-ranges");
+    const rangeCount = ranges.length;
+    if (rangeCount > MAX_RANGES) return plain("invalid-ranges");
     const spans: HighlightSpan[] = [];
     let offset = 0;
-    for (const range of ranges) {
-      if (range === null || typeof range !== "object"
-        || !Number.isSafeInteger(range.start) || !Number.isSafeInteger(range.end)
-        || range.start < offset || range.end <= range.start || range.end > value.length
-        || splitsSurrogatePair(value, range.start) || splitsSurrogatePair(value, range.end)
-        || !TOKEN_TYPES.has(range.type)) return plain("invalid-ranges");
-      if (range.start > offset) {
+    for (let index = 0; index < rangeCount; index += 1) {
+      const candidate: unknown = ranges[index];
+      if (candidate === null || typeof candidate !== "object") return plain("invalid-ranges");
+      // Read user supplied range properties exactly once. Getters/proxies must
+      // not change a value between validation and source slicing.
+      const start: unknown = Reflect.get(candidate, "start");
+      const end: unknown = Reflect.get(candidate, "end");
+      const type: unknown = Reflect.get(candidate, "type");
+      if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end)
+        || (start as number) < offset || (end as number) <= (start as number) || (end as number) > value.length
+        || splitsSurrogatePair(value, start as number) || splitsSurrogatePair(value, end as number)
+        || !isTokenType(type)) return plain("invalid-ranges");
+      const rangeStart = start as number;
+      const rangeEnd = end as number;
+      if (rangeStart > offset) {
         if (spans.length >= MAX_RANGES) return plain("invalid-ranges");
-        spans.push({ type: "plain", value: value.slice(offset, range.start) });
+        spans.push({ type: "plain", value: value.slice(offset, rangeStart) });
       }
       if (spans.length >= MAX_RANGES) return plain("invalid-ranges");
-      spans.push({ type: range.type, value: value.slice(range.start, range.end) });
-      offset = range.end;
+      spans.push({ type, value: value.slice(rangeStart, rangeEnd) });
+      offset = rangeEnd;
     }
     if (offset < value.length) {
       if (spans.length >= MAX_RANGES) return plain("invalid-ranges");
@@ -98,6 +109,10 @@ export function highlightDetailed(value: string, language: string | null = null,
 }
 
 const TOKEN_TYPES = new Set(["plain", "keyword", "string", "number", "comment", "operator", "punctuation", "identifier", "function", "type", "constant", "tag", "attribute", "regex"]);
+
+function isTokenType(value: unknown): value is TokenType {
+  return typeof value === "string" && TOKEN_TYPES.has(value);
+}
 
 function splitsSurrogatePair(source: string, offset: number): boolean {
   if (offset <= 0 || offset >= source.length) return false;

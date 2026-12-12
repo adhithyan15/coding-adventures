@@ -40,3 +40,9 @@ The core and adapter have no host capabilities. Adapters are injected explicitly
 `createRepositoryTokenizer()` is an application-boundary convenience for the
 three first-party grammars. This is lexical presentation, not semantic parsing
 or a claim of full language conformance.
+
+The HTML serializer encodes carriage returns as character references so a
+browser's `code.textContent` retains CRLF and lone CR line endings. This
+textContent fidelity applies to valid Unicode scalar text; HTML parsing replaces
+NUL and does not preserve lone surrogate code units. Clipboard behavior is not
+part of this serializer contract.
