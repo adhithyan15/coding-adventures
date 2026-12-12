@@ -42,5 +42,5 @@
  * @module index
  */
 
-export { toHtml } from "./html-renderer.js";
+export { toHtml, renderHighlightedCode } from "./html-renderer.js";
 export type { RenderOptions } from "./html-renderer.js";

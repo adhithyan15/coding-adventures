@@ -7,6 +7,11 @@ All notable changes to the TypeScript Lexer (TypeScript) package will be documen
 
 ### Changed
 
+- Exported the compiled TypeScript 5.8 projection as `TOKEN_GRAMMAR_TS5_8`
+  for explicitly selected downstream adapters.
+
+### Changed
+
 - Migrated test runner from Vitest (`vitest`, `@vitest/coverage-v8`) to
   `@coding-adventures/test-bootstrap` and Node's native test runner
   (`node --test --experimental-transform-types` with
