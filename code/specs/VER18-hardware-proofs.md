@@ -1554,17 +1554,18 @@ Where the first implementation made a call the text left open, or tightened it:
 * **The `spec` digest** binds the caller-supplied specification **text**, not the specification code. It is the caller's job to keep them in step.
 * **Pending in slice 1:** `reset`, `invariant`/`bmc`, `refine`, the case split, the `M-relax` and `M-spec` necessity controls, the cycle-simulator replay, a partial `check`, and the `abs`/`k`/`diff-start` receipt fields.
 
-### 14.3 Implementation notes for the first chip client (`ingot4-proofs` 0.1.0)
+### 14.3 Implementation notes for the first chip client (`ingot4-proofs` 0.2.0)
 
 The chip client (`code/programs/rust/ingot4-proofs`, #20800, #20801) differs from the sketch of
 sections 8.4 and 12 in these ways:
 
 * **Receipt path.** `code/programs/rust/ingot4-proofs/receipts/blocks.txt`, not `receipts/ingot4.hwproof`.
 * **Command line.** `ingot4-proofs gen [--receipt <path>]` and `ingot4-proofs check [--receipt <path>]`. There is no `--chip`, no `--emit-drat` and no `cross-check` command yet; the differential tests live in the program's tests (`tests/differential.rs`). Exit 0 all gates passed, 1 a finding, 2 bad arguments or file trouble.
-* **Claims and input bits.** Three combinational claims, each with a `/miter` row (rung `checked`) and an `/exhaustive` row (`domain: full`): `gate/ingot4/alu` (13 input bits: op 4, a 4, b 4, cy 1; 8192 cases), `gate/ingot4/decoder` (9 input bits: opcode byte 8, phase 1; 512 cases), and `gate/ingot4/jcn-condition` (7 input bits; 128 cases; not in the section 12 list). The sequential blocks and the top level are later slices.
-* **The netlist under check** is each block's own module (`ingot4_alu`, `ingot4_decoder`, `ingot4_jcn_taken`) made the top, so the receipt's `module` field names it.
+* **Claims and input bits.** Three combinational claims, each with a `/miter` row (rung `checked`) and an `/exhaustive` row (`domain: full`): `gate/ingot4/alu` (13 input bits: op 4, a 4, b 4, cy 1; 8192 cases), `gate/ingot4/decoder` (9 input bits: opcode byte 8, phase 1; 512 cases), and `gate/ingot4/jcn-condition` (7 input bits; 128 cases; not in the section 12 list). The sequential blocks are the next bullet; the top level is a later slice.
+* **Sequential blocks (#20802).** `step-equiv` claims `gate/ingot4/pc-w8`, `gate/ingot4/pc-w12` and `gate/ingot4/acc-cy`; the clock is not a variable, `rst` is an ordinary input, and no `inv` or `reset` claim is cited (a step claim here holds for every state, reachable or not). The receipt sets `enum-bits 24`: the W = 8 counter (19 bits) and the accumulator (13 bits) are enumerated against a native form (`domain: full`, rung `exhaustive`); the W = 12 counter has 27 bits, so its claim has a single form and only the `/miter` row (a two-form claim above `enum_bits` is `HW10`, 14.2). The spec text is shaped differently from the netlist so the miter does not fold (`collapsed no`). Flops are in the order of their names as bytes (HNLF 8), so a counter's state is `0 1 10 11 2 ...` from W = 11; the specification applies this and a test checks it against the netlist's symbols.
+* **The netlist under check** is each block's own module (`ingot4_alu`, `ingot4_decoder`, `ingot4_jcn_taken`, `ingot4_pc_w8`, `ingot4_pc_w12`, `ingot4_acc_cy`) made the top, so the receipt's `module` field names it.
 * **Rungs.** A `full` enumeration with a native form ranks `exhaustive`; an enumeration restricted by an `Env` or `Inv` ranks `tested` (the engine's `rung_of`); this client has no restricted row.
-* **Controls.** The first-kill control of every row was the first catalogue candidate; a sweep of the whole catalogue (514 ALU, 372 decoder, 24 JCN single-edit mutants) is part of the tests and every mutant is caught.
+* **Controls.** The first-kill control of every row was the first catalogue candidate; a sweep of the whole catalogue (514 ALU, 372 decoder, 24 JCN, 99 PC W = 8, 151 PC W = 12, 20 accumulator single-edit mutants) is part of the tests and every mutant is caught.
 * **Specification provenance.** The decoder's control-line names and `alu_op` assignments are defined by PF46d section 4 and the header of `ingot4-netlist/src/decoder.rs`; PF46 section 4 has no control-line table. The test `tests/pf46_semantics.rs` re-derives the lines from instruction semantics.
 
 ## 15. Amendments to other specifications
