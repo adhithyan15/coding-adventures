@@ -13,6 +13,28 @@ It deliberately does **not** claim PF02 is satisfied. Every PF02 state that this
 slice does not execute is written into each report as `NOT_RUN` (see
 [States](#states)).
 
+## Next slice: dark theme and landscape
+
+The next slice extends PF02a with independently recorded dark-theme and
+landscape evidence for **every inventoried route**. Each route is loaded under
+four contexts: light portrait (the existing baseline), dark portrait, light
+landscape and dark landscape. Each context measures the route at five viewport
+pairs. Portrait pairs are `320x800`, `360x800`, `390x844`, `768x1024` and
+`1280x800`; landscape pairs are `568x320`, `640x360`, `844x390`, `1024x768` and
+`1280x800`. Widths are recorded with their corresponding heights, so landscape
+evidence cannot be inferred from a width-only resize of a tall portrait page.
+JavaScript stays disabled in this slice.
+
+The report schema advances to `pf02a-responsive-report/2`. Every probe result
+and finding is keyed by context id and viewport dimensions. Every route records
+the exact context/viewport pairs completed; missing, duplicate or failed pairs
+make the report `INCOMPLETE` (a blocking finding still makes it `FAIL`). The
+route HTML sha256 continues to identify the exact bytes served. Report-level
+`statesRun` lists only the four contexts actually attempted, and each remaining
+PF02 state remains `NOT_RUN` with a reason. A `PASS` requires complete evidence
+for all four contexts and every viewport pair, reconciliation of each manifest,
+and no blocking findings. This slice still does not claim full PF02 acceptance.
+
 ## Components
 
 All files live in `code/sites/blog/` next to the existing browser-quality
