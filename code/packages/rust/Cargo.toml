@@ -1352,6 +1352,7 @@ members = [
     "ingot4-netlist",
     "ingot4-oracles",
     "hnl-flat",
+    "hnl-aig",
     "synthesis",
     "tech-mapping",
     "sky130-pdk",
