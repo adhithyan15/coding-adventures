@@ -44,6 +44,12 @@ path/size/time/owner metadata, subject to the same resulting path/size rules;
 reject sparse, xattr and other unqualified extension attributes. GNU long-name
 headers may produce a bounded canonical name but cannot bypass entry checks.
 Header decoding must be strict UTF-8. Archive identity includes metadata too.
+Require explicit directory types rather than V7 regular-file directory aliases.
+Parse PAX records completely with unique keys: allowed keys are `path`, `size`,
+`mtime`, `atime`, `ctime`, `uid`, `gid`, `uname`, `gname`. Global PAX may set
+time/owner fields only. Permit at most one local PAX or GNU long-name header
+before an entry; reject conflicting/orphaned directives. GNU long names have
+one final NUL and no embedded NUL. All payload-block padding is zero.
 
 Require well-formed headers and the two zero-block tar end marker. After that,
 only zero tar padding is allowed; reject hidden additional archives or trailing
@@ -60,15 +66,20 @@ Apply bounds before unbounded enumeration, allocation or decompression:
 |---|---|
 | Compressed artifact bytes | 64 MiB |
 | Total expanded tar bytes, including headers/PAX/padding | 128 MiB |
-| Logical entries, including directories | 20,000 |
+| Headers, including directories and metadata extensions | 20,000 |
 | One regular payload | 8 MiB |
 | Total regular payload bytes retained | 64 MiB |
+| One PAX header payload | 64 KiB |
+| One GNU long-name payload | 1,025 bytes (path plus final NUL) |
 
 Stream compressed hashing and gzip/tar reads within those budgets. A bounded
 read wrapper must cap a requested allocation before delegating to gzip, since
 an untrusted extension header may request a large read before normal member
 iteration exposes it. Do not collect all `TarInfo` entries with `getmembers`
-before checking their count. Empty archives are not release artifacts.
+before checking their count. Use bounded gzip reads and fixed-block
+`TarInfo.frombuf` header parsing, rather than depending on the streaming tar
+parser's permissive EOF or private extension-normalization behavior. Empty
+archives are not release artifacts.
 
 The inspection result contains exact member bytes, compressed `sha256` and
 `length`. `gate.json`'s existing artifact object keeps `file` and `sha256` and
