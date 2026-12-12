@@ -1,6 +1,7 @@
 # VER35e — Data-only codec export correspondence
 
-**Parent:** [VER35b](VER35b-wasm-leb128-export.md).
+**Parent policy:** [VER35b](VER35b-wasm-leb128-export.md), introduced in
+[metadata PR #21246](https://github.com/adhithyan15/coding-adventures/pull/21246).
 **Work items:** [#21183](https://github.com/adhithyan15/coding-adventures/issues/21183),
 [#21172](https://github.com/adhithyan15/coding-adventures/issues/21172).
 
