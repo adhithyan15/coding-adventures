@@ -116,20 +116,29 @@ pub(crate) fn compile_checked(
     flags: Flags,
     max_compile_steps: usize,
     max_insts: usize,
-) -> Result<Program, ParseError> {
-    let instructions = checked_instruction_count(ast)?
+) -> Result<Program, CheckedCompileError> {
+    let instructions = checked_instruction_count(ast)
+        .map_err(|_| CheckedCompileError::Instructions)?
         .checked_add(3)
-        .ok_or_else(|| ParseError("resource limit: instructions".into()))?;
+        .ok_or(CheckedCompileError::Instructions)?;
     if instructions > max_insts {
-        return Err(ParseError("resource limit: instruction limit".into()));
+        return Err(CheckedCompileError::Instructions);
     }
-    let work = checked_compile_work(ast)?
+    let work = checked_compile_work(ast)
+        .map_err(|_| CheckedCompileError::CompileSteps)?
         .checked_add(3)
-        .ok_or_else(|| ParseError("resource limit: compile steps".into()))?;
+        .ok_or(CheckedCompileError::CompileSteps)?;
     if work > max_compile_steps {
-        return Err(ParseError("resource limit: compile steps".into()));
+        return Err(CheckedCompileError::CompileSteps);
     }
-    compile(ast, group_count, flags, max_insts)
+    compile(ast, group_count, flags, max_insts).map_err(CheckedCompileError::Invalid)
+}
+
+#[derive(Debug)]
+pub(crate) enum CheckedCompileError {
+    Instructions,
+    CompileSteps,
+    Invalid(ParseError),
 }
 
 /// Exact emitted-instruction count for the regular checked AST. This is computed

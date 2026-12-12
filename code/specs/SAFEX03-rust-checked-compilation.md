@@ -29,11 +29,14 @@ compile is never represented by a successful pattern or by `NoMatch`.
 Limits are separately configurable and finite. Defaults are published with the
 implementation. The initial compile limits include:
 
-The current AST/parser supports repetition bounds through 100,000 and the VM
-representation supports at most 1,000 capture groups. Checked callers may set
-lower ceilings; a `CompileLimits` configuration above either implementation
-maximum is rejected up front as `ResourceLimitExceeded(UnsupportedConfiguration)`.
-This is a configuration error, not a source syntax error.
+The current AST/parser supports repetition bounds through 100,000, group
+nesting through 250, and the VM representation supports at most 1,000 capture
+groups. Checked callers may set lower ceilings; a `CompileLimits` configuration
+above any implementation maximum is rejected up front as
+`ResourceLimitExceeded(UnsupportedConfiguration)`. This is a configuration
+error, not a source syntax error. The checked parser independently enforces the
+250 nesting stop even if a future caller bypasses checked configuration
+validation.
 
 - maximum UTF-8 source bytes, checked before Unicode decoding or source-sized
   temporary allocation;

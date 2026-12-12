@@ -125,6 +125,7 @@ impl CheckedPattern {
         // letting those implementation caps surface as syntax failures.
         if limits.max_repeat > ast::REPEAT_LIMIT
             || limits.max_capture_groups > crate::program::MAX_GROUPS
+            || limits.max_nesting > ast::NEST_LIMIT as usize
         {
             return Err(limit(CompileResource::UnsupportedConfiguration));
         }
@@ -200,29 +201,23 @@ impl CheckedPattern {
             limits.max_ast_nodes,
             limits.max_nesting,
         )
-        .map_err(|e| {
-            let message = e.to_string();
-            if message.contains("resource limit: parse steps") {
-                limit(CompileResource::ParseSteps)
-            } else if message.contains("resource limit: AST nodes") {
-                limit(CompileResource::AstNodes)
-            } else if message.contains("resource limit: nesting depth") {
-                limit(CompileResource::NestingDepth)
-            } else if message.contains("resource limit: parser storage") {
-                limit(CompileResource::ProgramBytes)
-            } else if message.contains("unsupported") {
-                CompileError::Unsupported {
-                    feature: message,
-                    start: 0,
-                    end: source.len(),
-                }
-            } else {
-                CompileError::InvalidPattern {
-                    message,
-                    start: 0,
-                    end: source.len(),
-                }
-            }
+        .map_err(|e| match e {
+            ast::CheckedParseError::Resource(resource) => limit(match resource {
+                ast::CheckedParseResource::ParseSteps => CompileResource::ParseSteps,
+                ast::CheckedParseResource::AstNodes => CompileResource::AstNodes,
+                ast::CheckedParseResource::NestingDepth => CompileResource::NestingDepth,
+                ast::CheckedParseResource::ParserStorage => CompileResource::ProgramBytes,
+            }),
+            ast::CheckedParseError::Invalid(error) => CompileError::InvalidPattern {
+                message: error.to_string(),
+                start: 0,
+                end: source.len(),
+            },
+            ast::CheckedParseError::Unsupported(error) => CompileError::Unsupported {
+                feature: error.to_string(),
+                start: 0,
+                end: source.len(),
+            },
         })?;
         if tree_depth(&tree) > limits.max_nesting {
             return Err(limit(CompileResource::NestingDepth));
@@ -248,18 +243,18 @@ impl CheckedPattern {
             limits.max_compile_steps,
             limits.max_instructions,
         )
-        .map_err(|e| {
-            if e.0.contains("too large") || e.0.contains("instruction limit") {
+        .map_err(|error| match error {
+            crate::program::CheckedCompileError::Instructions => {
                 limit(CompileResource::Instructions)
-            } else if e.0.contains("compile steps") {
-                limit(CompileResource::CompileSteps)
-            } else {
-                CompileError::InvalidPattern {
-                    message: e.to_string(),
-                    start: 0,
-                    end: source.len(),
-                }
             }
+            crate::program::CheckedCompileError::CompileSteps => {
+                limit(CompileResource::CompileSteps)
+            }
+            crate::program::CheckedCompileError::Invalid(error) => CompileError::InvalidPattern {
+                message: error.to_string(),
+                start: 0,
+                end: source.len(),
+            },
         })?;
         Ok(Self { program })
     }
@@ -956,6 +951,77 @@ mod tests {
             CheckedPattern::compile("(a)", groups),
             Err(CompileError::ResourceLimitExceeded {
                 resource: CompileResource::UnsupportedConfiguration
+            })
+        ));
+        let nesting = CompileLimits {
+            max_nesting: ast::NEST_LIMIT as usize + 1,
+            ..CompileLimits::default()
+        };
+        assert!(matches!(
+            CheckedPattern::compile("a", nesting),
+            Err(CompileError::ResourceLimitExceeded {
+                resource: CompileResource::UnsupportedConfiguration
+            })
+        ));
+    }
+
+    #[test]
+    fn checked_parser_rejects_all_lazy_and_possessive_suffix_forms() {
+        for source in [
+            "a??", "a*?", "a+?", "a{1}?", "a{1,2}?", "a{1,}?", "a*+", "a{1,2}+", "a{1,}+",
+        ] {
+            assert!(
+                matches!(
+                    CheckedPattern::compile(source, CompileLimits::default()),
+                    Err(CompileError::Unsupported { .. })
+                ),
+                "{source:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn checked_parser_accepts_escaped_literals_and_exact_class_contexts() {
+        for source in [
+            r"\+?", r"\**", r"\??", r"\{{0}", r"\}{1}", r"[\-]", "[[a]", "[a^]",
+        ] {
+            assert!(
+                CheckedPattern::compile(source, CompileLimits::default()).is_ok(),
+                "{source:?}"
+            );
+        }
+        for source in [r"[\--a]", "[]a]", "[-a]", "[a-]"] {
+            assert!(
+                matches!(
+                    CheckedPattern::compile(source, CompileLimits::default()),
+                    Err(CompileError::InvalidPattern { .. })
+                ),
+                "{source:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn checked_parser_keeps_an_unconditional_nesting_ceiling() {
+        let limits = CompileLimits {
+            max_nesting: ast::NEST_LIMIT as usize,
+            ..CompileLimits::default()
+        };
+        let accepted = format!(
+            "{}a{}",
+            "(".repeat(ast::NEST_LIMIT as usize),
+            ")".repeat(ast::NEST_LIMIT as usize)
+        );
+        assert!(CheckedPattern::compile(&accepted, limits).is_ok());
+        let rejected = format!(
+            "{}a{}",
+            "(".repeat(ast::NEST_LIMIT as usize + 1),
+            ")".repeat(ast::NEST_LIMIT as usize + 1)
+        );
+        assert!(matches!(
+            CheckedPattern::compile(&rejected, limits),
+            Err(CompileError::ResourceLimitExceeded {
+                resource: CompileResource::NestingDepth
             })
         ));
     }
