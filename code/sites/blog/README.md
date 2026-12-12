@@ -152,12 +152,19 @@ last good blog when an edit produces a build error.
 ## Every-page responsive audit (PF02a)
 
 `npm run quality:responsive` is the route-complete mobile geometry gate: every
-`*.html` in the built artifact is loaded in Chrome (JavaScript disabled, light
-theme) at 320, 360, 390, 768 and 1280 CSS px, narrowest first, and measured for
+`*.html` in the built artifact is loaded in Chrome (JavaScript disabled) in
+light/dark portrait and landscape contexts. Portrait viewports are 320x800,
+360x800, 390x844, 768x1024 and 1280x1600; landscape viewports are 568x320,
+640x360, 844x390, 1024x768 and 1280x800. The browser's actual theme and
+orientation media queries are checked for each evidence cell. Pages are measured for
 page overflow, uncontained or clipped content, inaccessible scroll regions,
 text rendered under 12 px, disabled zoom, missing stylesheets and distorted
 images. The verdict is `PASS`, `FAIL` or `INCOMPLETE`; a page, manifest entry or
-state that was not checked can never produce `PASS`.
+state that was not checked can never produce `PASS`. The JSON report is schema
+`pf02a-responsive-report/2`; findings and route coverage retain their context
+and full viewport dimensions. Text zoom, reflow, keyboard/touch operation,
+print, forced colors and script-enabled interactions remain `NOT_RUN`, so this
+is not a full PF02 claim.
 
 ```
 export CHROME_PATH=/abs/path/to/chrome
