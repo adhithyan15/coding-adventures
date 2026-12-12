@@ -47,3 +47,7 @@ runtime or release. Installed-source validation and constrained compilation,
 authenticated tool/runtime closure, produced-byte binding and independent
 static/runtime/evidence/policy/owner checks remain required. F13 stays
 unavailable. See VER35n and #21211. No registry operation or key/account change.
+
+The private fixed-profile lifecycle is shared by separately specified
+installed-source and native-linker entries. This public selftest retains only
+its three candidate-free rlib cases; it does not expose those other inputs.

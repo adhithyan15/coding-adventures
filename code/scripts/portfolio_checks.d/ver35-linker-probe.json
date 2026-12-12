@@ -1,0 +1,6 @@
+{
+  "description": "VER35p closed trusted native linker selection, passive output admission, specific refusal and scoped teardown; no candidate objects or execution.",
+  "commands": [
+    ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_ver35_linker_probe.py"]
+  ]
+}

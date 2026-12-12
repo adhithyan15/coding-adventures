@@ -21,11 +21,13 @@ import tarfile
 import tempfile
 import time
 import uuid
+from dataclasses import asdict
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import ver35_outer_probe as outer
 from ver35_candidate import CandidateError, _read_identity
+from ver35_elf import NativeError, project_elf64
 from ver35_process import ToolError, run_trusted_tool
 
 SCHEMA = "ver35-rust-compiler-selftest-v1"
@@ -45,7 +47,9 @@ CASES = {
     "type-error": ("/input/type-error.rs", "/out/fixture.rlib"),
     "read-only": ("/input/valid.rs", "/sealed-output/fixture.rlib"),
 }
-PROFILES = CASES | {"installed-codec": ("/input/codec/src/lib.rs", "/out/codec.rlib")}
+PROFILES = CASES | {"installed-codec": ("/input/codec/src/lib.rs", "/out/codec.rlib"),
+                    "native-positive": ("/input/native.rs", "/out/native-fixture"),
+                    "native-missing": ("/input/native.rs", "/out/native-fixture")}
 UNUSED_SANITIZERS = {f"librustc-stable_rt.{name}.a" for name in
                      ("tsan", "dfsan", "ubsan", "msan", "safestack", "lsan", "rtsan", "asan")}
 
@@ -149,10 +153,15 @@ def decode_compiler_frame(payload):
 
 def _rustc_argv(case):
     source, output = PROFILES[case]
-    crate = "wasm_leb128" if case == "installed-codec" else "ver35_fixed_fixture"
-    return ("/opt/rust/bin/rustc", "--edition=2021", "--crate-name", crate, "--crate-type=rlib",
+    native = case in ("native-positive", "native-missing")
+    crate = "ver35_native_fixture" if native else "wasm_leb128" if case == "installed-codec" else "ver35_fixed_fixture"
+    extra = ("-C", "linker=/usr/bin/cc", "-C", "linker-features=-lld",
+             "-C", "link-arg=-fuse-ld=bfd", "-C", "strip=symbols") if native else ()
+    if case == "native-missing":
+        extra += ("-C", "link-arg=/input/missing.o")
+    return ("/opt/rust/bin/rustc", "--edition=2021", "--crate-name", crate, "--crate-type=bin" if native else "--crate-type=rlib",
             "--emit=link", "--sysroot", "/opt/rust", "-C", "opt-level=0", "-C", "debuginfo=0",
-            "-C", "panic=abort", "-C", "metadata=ver35_fixture", source, "-o", output)
+            "-C", "panic=abort", "-C", "metadata=ver35_fixture", *extra, source, "-o", output)
 
 
 def _script(case):
@@ -184,21 +193,35 @@ def _arguments(name, image, case):
 
 def _case(case, frame):
     status, stdout, stderr, artifact = frame
+    projection = None
     valid = status == 0 and not stdout and not stderr and len(artifact) >= 256 and artifact.startswith(b"!<arch>\n")
     if case == "type-error":
         valid = status == 1 and not stdout and not artifact and b"error[E0308]" in stderr
     elif case == "read-only":
         valid = status == 1 and not stdout and not artifact and b"Read-only file system" in stderr
+    elif case == "native-positive":
+        valid = status == 0 and not stdout and not stderr
+        if valid:
+            try:
+                projection = project_elf64(artifact, architecture="x86_64")
+            except NativeError:
+                raise CompilerError("native linker fixture output projection refused") from None
+    elif case == "native-missing":
+        valid = (status == 1 and not stdout and not artifact and b"linking with" in stderr
+                 and b"/input/missing.o" in stderr and (b"No such file" in stderr or b"cannot find" in stderr))
     if not valid:
         raise CompilerError("fixed compiler premise or refusal control did not match")
-    return {"returncode": status,
+    result = {"returncode": status,
             "streams": {name: {"length": len(value), "sha256": hashlib.sha256(value).hexdigest(),
                                 "base64": base64.b64encode(value).decode("ascii")}
                         for name, value in (("stdout", stdout), ("stderr", stderr), ("artifact", artifact))}}
+    if projection is not None:
+        result["native_projection"] = asdict(projection)
+    return result
 
 
 def _cleanup(name, cli):
-    if not re.fullmatch(r"ver35-compiler-[0-9a-f]{32}-(?:valid|type-error|read-only|installed-codec)", name):
+    if not re.fullmatch(r"ver35-compiler-[0-9a-f]{32}-(?:valid|type-error|read-only|installed-codec|native-positive|native-missing)", name):
         raise CompilerError("compiler cleanup scope is unsupported")
     cli(["rm", "-f", name], 64 * 1024, cleanup=True)
     absent = cli(["ps", "-a", "--filter", f"name=^/{name}$", "--format", "{{.ID}}"], 4096, cleanup=True)
