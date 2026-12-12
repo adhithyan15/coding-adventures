@@ -2,7 +2,8 @@
 
 ## Status and scope
 
-Specification only; implementation and hosted qualification are not complete.
+Implemented locally with extracted-shell and workflow-contract checks; native
+GitHub scheduling, required-context and rollout qualification remain pending.
 Baseline: `270a073790b73404b7c93518df48e0ad2c4e1d80`, file
 `.github/workflows/human-languages-books.yml`. This contract changes only the
 detector's output validation and the final `books-gate` admission/verdict. It

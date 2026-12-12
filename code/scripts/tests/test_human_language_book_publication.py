@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import importlib
+import itertools
 import os
 import re
 import subprocess
@@ -26,23 +27,34 @@ def book_job(source: str, name: str) -> str:
     matches = list(re.finditer(rf"^  {re.escape(name)}:\n", source, re.MULTILINE))
     if len(matches) != 1:
         raise ValueError(f"expected one Books job {name}")
-    tail = source[matches[0].end():]
+    tail = source[matches[0].end() :]
     next_job = re.search(r"^  [\w-]+:\n", tail, re.MULTILINE)
-    return tail[:next_job.start()] if next_job else tail
+    return tail[: next_job.start()] if next_job else tail
 
 
 def book_steps(job: str) -> list[tuple[str, str]]:
     """Take named step blocks at the actual job-step indentation."""
     starts = list(re.finditer(r"^      - name: (.+)\n", job, re.MULTILINE))
+    if len(starts) != len(re.findall(r"^      - ", job, re.MULTILINE)):
+        raise ValueError("Books contract requires explicitly named steps")
+    if len({match[1] for match in starts}) != len(starts):
+        raise ValueError("duplicate Books step name")
     return [
-        (match[1], job[match.end():starts[i + 1].start() if i + 1 < len(starts) else len(job)])
+        (
+            match[1],
+            job[
+                match.end() : starts[i + 1].start() if i + 1 < len(starts) else len(job)
+            ],
+        )
         for i, match in enumerate(starts)
     ]
 
 
 def book_field(block: str, key: str, indent: int) -> str | None:
     """Read a scalar or a literal/folded body, rejecting duplicate fields."""
-    matches = list(re.finditer(rf"^{' ' * indent}{re.escape(key)}: (.*)$", block, re.MULTILINE))
+    matches = list(
+        re.finditer(rf"^{' ' * indent}{re.escape(key)}: (.*)$", block, re.MULTILINE)
+    )
     if not matches:
         return None
     if len(matches) != 1:
@@ -51,20 +63,31 @@ def book_field(block: str, key: str, indent: int) -> str | None:
     if match[1] not in ("|", ">-"):
         return match[1]
     lines = []
-    for line in block[match.end() + 1:].splitlines():
+    for line in block[match.end() + 1 :].splitlines():
         if line.strip() and not line.startswith(" " * (indent + 2)):
             break
-        lines.append(line[indent + 2:])
+        lines.append(line[indent + 2 :])
     return ("\n".join(lines) + "\n") if match[1] == "|" else " ".join(lines).strip()
 
 
-def book_shell(step: str, values: dict[str, str]) -> subprocess.CompletedProcess[str]:
+def book_shell(
+    step: str, values: dict[str, str | None]
+) -> subprocess.CompletedProcess[str]:
     script = book_field(step, "run", 8)
     if script is None:
         raise ValueError("Books step lost its executable shell")
+    environment = dict(os.environ)
+    for key, value in values.items():
+        if value is None:
+            environment.pop(key, None)
+        else:
+            environment[key] = value
     return subprocess.run(
         ["bash", "--noprofile", "--norc", "-c", script],
-        env={**os.environ, **values}, capture_output=True, text=True, check=False,
+        env=environment,
+        capture_output=True,
+        text=True,
+        check=False,
     )
 
 
@@ -220,47 +243,267 @@ class BooksNoopGateTests(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls) -> None:
-        cls.source = (SCRIPTS_DIR.parents[1] / ".github/workflows/human-languages-books.yml").read_text(encoding="utf-8")
+        cls.source = (
+            SCRIPTS_DIR.parents[1] / ".github/workflows/human-languages-books.yml"
+        ).read_text(encoding="utf-8")
         cls.detect = book_job(cls.source, "detect")
         cls.gate = book_job(cls.source, "books-gate")
         cls.detect_steps = book_steps(cls.detect)
         cls.gate_steps = book_steps(cls.gate)
         cls.validator = dict(cls.detect_steps)["Validate canonical book change output"]
         cls.verifier = dict(cls.gate_steps)["Verify the required book work succeeded"]
-        cls.guard = dict(cls.gate_steps)["Reject cancellation or missing book verification"]
+        cls.guard = dict(cls.gate_steps)[
+            "Reject cancellation or missing book verification"
+        ]
 
     def test_producer_binding_and_mandatory_validator(self) -> None:
-        self.assertEqual(book_field(self.detect, "books", 6), "${{ steps.changes.outputs.books }}")
-        self.assertEqual(book_field(self.validator, "BOOKS_RELEVANT", 10), "${{ steps.changes.outputs.books }}")
-        self.assertEqual(self.detect_steps[-1][0], "Validate canonical book change output")
+        self.assertEqual(
+            book_field(self.detect, "books", 6), "${{ steps.changes.outputs.books }}"
+        )
+        self.assertEqual(
+            book_field(self.validator, "BOOKS_RELEVANT", 10),
+            "${{ steps.changes.outputs.books }}",
+        )
+        self.assertEqual(
+            self.detect_steps[-1][0], "Validate canonical book change output"
+        )
         self.assertEqual(book_field(self.validator, "shell", 8), "bash")
         self.assertIsNone(book_field(self.validator, "if", 8))
         self.assertNotIn("continue-on-error:", self.detect)
         self.assertNotIn("${{", book_field(self.validator, "run", 8))
 
     def test_exact_job_and_final_guard_contract(self) -> None:
-        self.assertEqual(book_field(self.gate, "name", 4), "${{ github.event_name == 'pull_request' && 'Human Languages Books gate' || 'Human Languages Books push gate' }}")
-        self.assertEqual(book_field(self.gate, "needs", 4), "[detect, build, bash_compat, windows_shard_boundary]")
+        self.assertEqual(
+            book_field(self.gate, "name", 4),
+            "${{ github.event_name == 'pull_request' && 'Human Languages Books gate' || 'Human Languages Books push gate' }}",
+        )
+        self.assertEqual(
+            book_field(self.gate, "needs", 4),
+            "[detect, build, bash_compat, windows_shard_boundary]",
+        )
         self.assertEqual(book_field(self.gate, "runs-on", 4), "ubuntu-latest")
-        self.assertEqual(" ".join(book_field(self.gate, "if", 4).split()), "always() && !( !cancelled() && needs.detect.result == 'success' && needs.detect.outputs.books == 'false' && needs.build.result == 'skipped' && needs.bash_compat.result == 'skipped' && needs.windows_shard_boundary.result == 'skipped' )")
-        self.assertEqual([name for name, _ in self.gate_steps], ["Verify the required book work succeeded", "Reject cancellation or missing book verification"])
+        self.assertEqual(
+            " ".join(book_field(self.gate, "if", 4).split()),
+            "always() && !( !cancelled() && needs.detect.result == 'success' && needs.detect.outputs.books == 'false' && needs.build.result == 'skipped' && needs.bash_compat.result == 'skipped' && needs.windows_shard_boundary.result == 'skipped' )",
+        )
+        self.assertEqual(
+            [name for name, _ in self.gate_steps],
+            [
+                "Verify the required book work succeeded",
+                "Reject cancellation or missing book verification",
+            ],
+        )
         self.assertEqual(book_field(self.verifier, "id", 8), "verify")
         self.assertEqual(book_field(self.verifier, "if", 8), "always()")
-        self.assertEqual(book_field(self.guard, "if", 8), "${{ always() && (cancelled() || steps.verify.outcome != 'success') }}")
+        self.assertEqual(
+            book_field(self.guard, "if", 8),
+            "${{ always() && (cancelled() || steps.verify.outcome != 'success') }}",
+        )
         self.assertEqual(book_field(self.guard, "run", 8), "exit 1")
         self.assertNotIn("continue-on-error:", self.gate)
         for key, reference in {
-            "DETECT_RESULT": "needs.detect.result", "BOOKS_RELEVANT": "needs.detect.outputs.books",
-            "BUILD_RESULT": "needs.build.result", "BASH_COMPAT_RESULT": "needs.bash_compat.result",
+            "DETECT_RESULT": "needs.detect.result",
+            "BOOKS_RELEVANT": "needs.detect.outputs.books",
+            "BUILD_RESULT": "needs.build.result",
+            "BASH_COMPAT_RESULT": "needs.bash_compat.result",
             "WINDOWS_SHARD_RESULT": "needs.windows_shard_boundary.result",
         }.items():
-            self.assertEqual(book_field(self.verifier, key, 10), "${{ " + reference + " }}")
+            self.assertEqual(
+                book_field(self.verifier, key, 10), "${{ " + reference + " }}"
+            )
 
     def test_extracted_validator_rejects_noncanonical_producer(self) -> None:
-        for value in ("true", "false", "", "TRUE", "FALSE", "False", " true", "false ", "false\n", "0", "1", "${{ false }}", "$(exit 0)"):
+        for value in (
+            "true",
+            "false",
+            None,
+            "",
+            "TRUE",
+            "FALSE",
+            "False",
+            " true",
+            "false ",
+            "false\n",
+            "0",
+            "1",
+            "${{ false }}",
+            "$(exit 0)",
+        ):
             with self.subTest(value=value):
                 result = book_shell(self.validator, {"BOOKS_RELEVANT": value})
-                self.assertEqual(result.returncode == 0, value in ("true", "false"), result.stdout + result.stderr)
+                self.assertEqual(
+                    result.returncode == 0,
+                    value in ("true", "false"),
+                    result.stdout + result.stderr,
+                )
+
+    def test_field_reader_refuses_hidden_or_duplicate_verdicts(self) -> None:
+        for source in (
+            self.gate + "      - run: exit 0\n",
+            self.gate
+            + "      - name: Reject cancellation or missing book verification\n        run: exit 0\n",
+        ):
+            with self.assertRaises(ValueError):
+                book_steps(source)
+        with self.assertRaises(ValueError):
+            book_field(self.verifier + "        id: other\n", "id", 8)
+        with self.assertRaises(ValueError):
+            book_job(self.source, "absent")
+        with self.assertRaises(ValueError):
+            book_job(self.source + "\n  books-gate:\n", "books-gate")
+
+    def test_real_verifier_accepts_only_complete_tuples(self) -> None:
+        # Mutate each field of both accepted tuples. This executes the actual
+        # workflow Bash, including missing/unknown/cancelled worker results.
+        keys = (
+            "DETECT_RESULT",
+            "BOOKS_RELEVANT",
+            "BUILD_RESULT",
+            "BASH_COMPAT_RESULT",
+            "WINDOWS_SHARD_RESULT",
+        )
+        cases = set()
+        for base in (
+            ("success", "true", "success", "success", "success"),
+            ("success", "false", "skipped", "skipped", "skipped"),
+        ):
+            for index in range(len(keys)):
+                values = (
+                    ("true", "false", "", "FALSE", "false ")
+                    if index == 1
+                    else ("success", "failure", "cancelled", "skipped", "", "unknown")
+                )
+                for value in values:
+                    changed = list(base)
+                    changed[index] = value
+                    cases.add(tuple(changed))
+        for values in sorted(cases):
+            with self.subTest(values=values):
+                accepted = values in (
+                    ("success", "true", "success", "success", "success"),
+                    ("success", "false", "skipped", "skipped", "skipped"),
+                )
+                result = book_shell(self.verifier, dict(zip(keys, values)))
+                self.assertEqual(
+                    result.returncode == 0, accepted, result.stdout + result.stderr
+                )
+
+    def test_complete_finite_condition_partition(self) -> None:
+        # The exact source expression is pinned above. This small finite model
+        # states its case-insensitive equality behavior, not a GitHub executor.
+        # P is canonical when detection succeeds; transport may still omit B.
+        states = ("success", "failure", "cancelled", "skipped", "", "unknown")
+        count = 0
+        for cancelled, detect, books, workers in itertools.product(
+            (False, True),
+            states,
+            ("true", "false", ""),
+            itertools.product(states, repeat=3),
+        ):
+            runs = not (
+                not cancelled
+                and detect.casefold() == "success"
+                and books.casefold() == "false"
+                and all(value.casefold() == "skipped" for value in workers)
+            )
+            legitimate_noop = (
+                not cancelled
+                and detect == "success"
+                and books == "false"
+                and workers == ("skipped",) * 3
+            )
+            self.assertEqual(
+                not runs, legitimate_noop, (cancelled, detect, books, workers)
+            )
+            if not books:
+                self.assertTrue(
+                    runs, "successful P with omitted B must reach verification"
+                )
+            count += 1
+        self.assertEqual(count, 7776)
+        # Without producer validation, GitHub's equality would admit this
+        # forbidden uppercase false as a no-op. Real Bash must reject P first.
+        self.assertEqual("FALSE".casefold(), "false")
+        self.assertNotEqual(
+            book_shell(self.validator, {"BOOKS_RELEVANT": "FALSE"}).returncode, 0
+        )
+
+    def test_omitted_transport_fails_despite_successful_producer(self) -> None:
+        for producer in ("true", "false"):
+            self.assertEqual(
+                book_shell(self.validator, {"BOOKS_RELEVANT": producer}).returncode, 0
+            )
+            for workers in (("success",) * 3, ("skipped",) * 3):
+                values = dict(
+                    zip(
+                        (
+                            "DETECT_RESULT",
+                            "BOOKS_RELEVANT",
+                            "BUILD_RESULT",
+                            "BASH_COMPAT_RESULT",
+                            "WINDOWS_SHARD_RESULT",
+                        ),
+                        ("success", "", *workers),
+                    )
+                )
+                self.assertNotEqual(book_shell(self.verifier, values).returncode, 0)
+
+    def test_final_guard_rejects_cancellation_and_every_incomplete_verifier(
+        self,
+    ) -> None:
+        for cancelled, outcome in itertools.product(
+            (False, True), ("success", "failure", "cancelled", "skipped", "", "unknown")
+        ):
+            # Pinned supported step-if expression is evaluated only here as a
+            # local model. No env status-function witness is added to YAML.
+            must_refuse = cancelled or outcome.casefold() != "success"
+            if must_refuse:
+                self.assertNotEqual(book_shell(self.guard, {}).returncode, 0)
+            else:
+                self.assertEqual((cancelled, outcome), (False, "success"))
+        self.assertNotIn(
+            "cancelled()",
+            "\n".join(
+                line for line in self.gate.splitlines() if line.startswith("          ")
+            ),
+        )
+
+    def test_worker_selection_and_test_module_stay_selected(self) -> None:
+        for name in ("build", "bash_compat", "windows_shard_boundary"):
+            worker = book_job(self.source, name)
+            self.assertEqual(book_field(worker, "needs", 4), "detect")
+            condition = book_field(worker, "if", 4)
+            self.assertIn(
+                condition,
+                (
+                    "needs.detect.outputs.books == 'true'",
+                    "${{ needs.detect.outputs.books == 'true' }}",
+                ),
+            )
+        self.assertEqual(
+            book_field(book_job(self.source, "build"), "runs-on", 4), "ubuntu-latest"
+        )
+        self.assertEqual(
+            book_field(book_job(self.source, "windows_shard_boundary"), "runs-on", 4),
+            "windows-latest",
+        )
+        bash = book_job(self.source, "bash_compat")
+        self.assertIn("        os: [ubuntu-latest, macos-latest]", bash)
+        self.assertIn("      fail-fast: false", bash)
+        # Keep the already-selected file in both detector path lists and its
+        # actual build unittest invocation, without another discovery registry.
+        self.assertIn(
+            '- "code/scripts/tests/test_human_language_book_publication.py"',
+            self.source,
+        )
+        self.assertIn(
+            "            code/scripts/tests/test_human_language_book_publication.py \\",
+            self.detect,
+        )
+        self.assertIn(
+            "-p 'test_human_language_book_publication.py' -v",
+            book_job(self.source, "build"),
+        )
 
 
 if __name__ == "__main__":
