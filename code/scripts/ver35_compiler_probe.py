@@ -55,6 +55,8 @@ PROFILES = CASES | {"installed-codec": ("/input/codec/src/lib.rs", "/out/codec.r
                     "definition-driver-valid": ("/input/definition-fixture.rs", "/out/definitions.json"),
                     "definition-driver-unsupported": ("/input/definition-fixture.rs", "/out/definitions.json"),
                     "definition-driver-type-error": ("/input/definition-fixture.rs", "/out/definitions.json"),
+                    "definition-driver-argument-error": ("/input/definition-fixture.rs", "/out/definitions.json"),
+                    "definition-driver-installed": ("/input/codec/src/lib.rs", "/out/definitions.json"),
                     "fixed-driver-valid": ("/input/fixed-driver-fixture.rs", "/out/fixed-driver-observation.txt"),
                     "fixed-driver-type-error": ("/input/fixed-driver-fixture.rs", "/out/fixed-driver-observation.txt"),
                     "native-positive": ("/input/native.rs", "/out/native-fixture"),
@@ -65,7 +67,8 @@ UNUSED_SANITIZERS = {f"librustc-stable_rt.{name}.a" for name in
 MIR_PREFIX = (b"// WARNING: This output format is intended for human consumers only\n"
               b"// and is subject to change without notice.")
 DRIVER_BUILDS = frozenset(("trusted-driver-build", "trusted-definition-driver-build"))
-DEFINITION_RUNS = frozenset(("definition-driver-valid", "definition-driver-unsupported", "definition-driver-type-error"))
+DEFINITION_RUNS = frozenset(("definition-driver-valid", "definition-driver-unsupported", "definition-driver-type-error",
+                            "definition-driver-argument-error", "definition-driver-installed"))
 DRIVER_RUNS = DEFINITION_RUNS | {"fixed-driver-valid", "fixed-driver-type-error"}
 
 
@@ -252,6 +255,10 @@ def _arguments(name, image, case):
 
 
 def _profile_argv(case):
+    if case == "definition-driver-installed":
+        return ("/opt/rust/bin/ver35-definition-driver", "installed-codec")
+    if case == "definition-driver-argument-error":
+        return ("/opt/rust/bin/ver35-definition-driver", "unsupported-context")
     if case in DEFINITION_RUNS:
         return ("/opt/rust/bin/ver35-definition-driver",)
     if case in ("fixed-driver-valid", "fixed-driver-type-error"):
@@ -264,16 +271,18 @@ def _case(case, frame):
     projection = None
     definition_count = None
     valid = status == 0 and not stdout and not stderr and len(artifact) >= 256 and artifact.startswith(b"!<arch>\n")
-    if case == "definition-driver-valid":
+    if case in ("definition-driver-valid", "definition-driver-installed"):
         # Independent pure receiver; raw producer strings cannot grant authority.
         from ver35_definitions import InventoryError, decode_inventory
         try:
-            decode_inventory(artifact, profile="fixed-fixture")
+            decode_inventory(artifact, profile="installed-codec" if case == "definition-driver-installed" else "fixed-fixture")
         except InventoryError:
             raise CompilerError("typed definition inventory refused") from None
         valid = status == 0 and not stdout and not stderr
     elif case == "definition-driver-unsupported":
         valid = status == 3 and not stdout and not artifact and stderr == b"ver35 definition kind unsupported\n"
+    elif case == "definition-driver-argument-error":
+        valid = status == 4 and not stdout and not artifact and stderr == b"ver35 definition producer refused\n"
     elif case == "definition-driver-type-error":
         valid = status == 1 and not stdout and not artifact and b"error[E0308]" in stderr
     elif case == "fixed-driver-valid":

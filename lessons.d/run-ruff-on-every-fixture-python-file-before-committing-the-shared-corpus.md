@@ -18,3 +18,6 @@ assembled import matches the repository's formatter settings.
 VER35ah: adding a test-fixture module import after the initial lint pass
 invalidated import ordering. Rerun lint after final test refactors, including
 fixture-only imports.
+
+VER35ai: remove design-stage imports that are unused in the final fixture;
+the initial lint pass caught a stale json import before running tests.

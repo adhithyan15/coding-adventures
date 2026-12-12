@@ -1,0 +1,6 @@
+{
+  "description": "VER35ai exact source/export admission before typed extractor fixtures and installed analysis, immutable bytes, context/framing/lifecycle refusals; no qualification.",
+  "commands": [
+    ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_ver35_installed_definitions.py"]
+  ]
+}

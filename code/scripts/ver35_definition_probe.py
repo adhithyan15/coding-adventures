@@ -29,6 +29,7 @@ FIXTURES = {
               b"pub const SEED: u32 = 7;\npub fn add(a: u32, b: u32) -> u32 { a.wrapping_add(b) }\n"),
     "unsupported": b"pub static VALUE: u32 = 7;\n",
     "type-error": compiler.FIXTURES["type-error"],
+    "argument-error": compiler.FIXTURES["valid"],
 }
 
 

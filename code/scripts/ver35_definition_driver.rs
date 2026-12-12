@@ -78,14 +78,16 @@ fn classify(kind: DefKind) -> Result<(&'static str, String), Refusal> {
     Ok((tag, payload))
 }
 
-fn inventory(tcx: TyCtxt<'_>) -> Result<String, Refusal> {
+fn inventory(tcx: TyCtxt<'_>, crate_name: &'static str) -> Result<String, Refusal> {
     // All strings are closed ASCII constants; dynamic fields are bounded
     // integers/booleans only. No escaping, pretty names or debug output occurs.
     let mut output = String::from(concat!(
         "{\"capability_verdict\":\"not-evaluated\",",
         "\"compiler_commit\":\"0ef1bc386059596dada8fb65b50425aab2ea637a\",",
-        "\"crate_name\":\"ver35_definition_fixture\",\"definitions\":["
+        "\"crate_name\":\""
     ));
+    output.push_str(crate_name);
+    output.push_str("\",\"definitions\":[");
     let mut count = 0_u32;
     for local in tcx.iter_local_def_id() {
         let index = local.local_def_index.as_u32();
@@ -137,11 +139,12 @@ fn inventory(tcx: TyCtxt<'_>) -> Result<String, Refusal> {
 
 struct Extractor {
     result: Option<Result<(), Refusal>>,
+    crate_name: &'static str,
 }
 
 impl Callbacks for Extractor {
     fn after_analysis<'tcx>(&mut self, _compiler: &Compiler, tcx: TyCtxt<'tcx>) -> Compilation {
-        self.result = Some(inventory(tcx).and_then(|record| {
+        self.result = Some(inventory(tcx, self.crate_name).and_then(|record| {
             std::fs::write("/out/definitions.json", record).map_err(|_| Refusal::Premise)
         }));
         Compilation::Stop
@@ -149,11 +152,25 @@ impl Callbacks for Extractor {
 }
 
 fn main() -> std::process::ExitCode {
-    // No process arguments or ambient configuration select compiler inputs.
+    // Inspect at most two mode arguments. Neither a path nor compiler flags
+    // come from arguments: only these two closed contexts exist (VER35ai).
+    let mut modes = std::env::args_os().skip(1);
+    let context = match (modes.next(), modes.next()) {
+        (None, None) => Some(("ver35_definition_fixture", "/input/definition-fixture.rs")),
+        (Some(mode), None) if mode == "installed-codec" => {
+            Some(("wasm_leb128", "/input/codec/src/lib.rs"))
+        }
+        _ => None,
+    };
+    let Some((crate_name, source)) = context else {
+        eprintln!("ver35 definition producer refused");
+        return std::process::ExitCode::from(4);
+    };
+    let crate_flag = format!("--crate-name={crate_name}");
     let arguments: Vec<String> = [
         "ver35-definition-driver",
         "--edition=2021",
-        "--crate-name=ver35_definition_fixture",
+        &crate_flag,
         "--crate-type=rlib",
         "--emit=metadata",
         "--sysroot=/opt/rust",
@@ -161,14 +178,17 @@ fn main() -> std::process::ExitCode {
         "-Cdebuginfo=0",
         "-Cpanic=abort",
         "-Cmetadata=ver35_fixture",
-        "/input/definition-fixture.rs",
+        source,
         "-o",
         "/out/fixture.rmeta",
     ]
     .iter()
     .map(|argument| (*argument).to_owned())
     .collect();
-    let mut extractor = Extractor { result: None };
+    let mut extractor = Extractor {
+        result: None,
+        crate_name,
+    };
     let status = rustc_driver::catch_with_exit_code(|| {
         rustc_driver::run_compiler(&arguments, &mut extractor)
     });

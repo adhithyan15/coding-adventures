@@ -49,6 +49,8 @@ class DefinitionDocker(FakeDocker):
                 output = frame(artifact=artifact)
             elif name.endswith("definition-driver-unsupported"):
                 output = frame(3, stderr=b"wrong refusal\n" if self.failure == "control" else probe.UNSUPPORTED, artifact=b"")
+            elif name.endswith("definition-driver-argument-error"):
+                output = frame(4, stderr=b"ver35 definition producer refused\n", artifact=b"")
             else:
                 output = frame(1, stderr=b"error[E0308]: deliberate mismatch", artifact=b"")
             return ToolResult(0, output, b"")
@@ -77,7 +79,7 @@ class DefinitionProbeTests(unittest.TestCase):
         result, fake, bundle = self.capture()
         self.assertEqual(result["capability_verdict"], "not-evaluated")
         self.assertEqual(result["inventory"]["scope"], "structural-data-only")
-        self.assertEqual(len(fake.snapshots), 3)
+        self.assertEqual(len(fake.snapshots), 4)
         for snapshot, (name, fixture), call in zip(fake.snapshots, probe.FIXTURES.items(), bundle.call_args_list):
             self.assertEqual(snapshot["opt/rust/bin/ver35-definition-driver"], ELF)
             self.assertEqual(snapshot["input/definition-fixture.rs"], fixture)
@@ -87,7 +89,8 @@ class DefinitionProbeTests(unittest.TestCase):
     def test_profile_commands_are_closed_and_runtime_has_no_bootstrap(self):
         for name in probe.FIXTURES:
             case = "definition-driver-" + name
-            self.assertEqual(compiler._profile_argv(case), ("/opt/rust/bin/ver35-definition-driver",))
+            arguments = (("unsupported-context",) if name == "argument-error" else ())
+            self.assertEqual(compiler._profile_argv(case), ("/opt/rust/bin/ver35-definition-driver", *arguments))
             self.assertNotIn("RUSTC_BOOTSTRAP", compiler._script(case))
             self.assertIn("LD_LIBRARY_PATH=", compiler._script(case))
             with self.assertRaises(compiler.CompilerError):
@@ -113,6 +116,10 @@ class DefinitionProbeTests(unittest.TestCase):
         for record in ((139, b"", b"error[E0308]", b""), (1, b"", b"wrong", b""), (1, b"", b"error[E0308]", inventory())):
             with self.assertRaises(compiler.CompilerError):
                 compiler._case("definition-driver-type-error", record)
+        for record in ((139, b"", b"ver35 definition producer refused\n", b""),
+                       (4, b"", b"wrong\n", b""), (4, b"", b"ver35 definition producer refused\n", inventory())):
+            with self.assertRaises(compiler.CompilerError):
+                compiler._case("definition-driver-argument-error", record)
 
     def test_finite_fixture_obligations_are_separate_from_structure(self):
         value = json.loads(inventory())
@@ -133,7 +140,7 @@ class DefinitionProbeTests(unittest.TestCase):
             probe.probe_definition_driver(**self.arguments)
         valid = compiler._case("definition-driver-valid", (0, b"", b"", inventory()))
         results = [{"tools": TOOLS, "cases": {"definition-driver-valid": valid}},
-                   {"tools": {}, "cases": {}}, {"tools": TOOLS, "cases": {}}]
+                   {"tools": {}, "cases": {}}, {"tools": TOOLS, "cases": {}}, {"tools": TOOLS, "cases": {}}]
         with patch.object(probe.builder, "build_definition_driver", return_value=self.built), patch.object(
             compiler, "_compiler_session", side_effect=results
         ), self.assertRaises(probe.DefinitionProbeError):

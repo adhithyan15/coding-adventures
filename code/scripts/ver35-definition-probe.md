@@ -2,7 +2,8 @@
 
 ver35_definition_probe.py builds one fixed trusted Rust1.100 private-API tool,
 then executes those exact native bytes only inside three separate offline
-runtime roots. The fixture is analyzed, never executed. This application has
+runtime roots, plus a separate invalid-mode refusal root added by VER35ai.
+The fixture is analyzed, never executed. This application has
 no installed-source entry, arbitrary source path, flags or process arguments.
 
     python3 -I /trusted/main/code/scripts/ver35_definition_probe.py \
@@ -36,6 +37,10 @@ and4 impls, in1698 bytes. These counts do not establish arbitrary source or
 effect coverage. A static fixture must exit3 with the exact fixed unsupported
 message and no inventory. A type-error fixture must exit1/E0308 with no
 inventory. Neither arbitrary failures nor crashes can satisfy the controls.
+The invalid-mode control must exit4 with the exact producer-refused message
+and no artifact. The public fixture entry still supplies no candidate context;
+the same binary's one closed installed-codec argument is composed separately
+by ver35_installed_definitions.py after source/export admission.
 
 The producer exhaustively maps the compiler's DefKind enum without a fallback,
 and refuses Static/Macro/TestBinderConstraints rather than omitting rows. It
