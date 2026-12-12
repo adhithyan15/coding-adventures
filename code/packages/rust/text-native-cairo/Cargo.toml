@@ -1,0 +1,9 @@
+[package]
+name = "text-native-cairo"
+version = "0.1.0"
+edition = "2021"
+description = "TXT03e Cairo toy-font resolver, metrics, and ASCII glyph shaper for Linux."
+
+[dependencies]
+text-interfaces = { path = "../text-interfaces" }
+cairo-rs = { version = "0.20.12", default-features = false }

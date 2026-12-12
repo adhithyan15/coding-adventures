@@ -11423,6 +11423,8 @@ dependencies = [
  "cairo-rs",
  "paint-instructions",
  "paint-vm-runtime",
+ "text-interfaces",
+ "text-native-cairo",
 ]
 
 [[package]]
@@ -15029,8 +15031,17 @@ name = "text-native"
 version = "0.2.0"
 dependencies = [
  "text-interfaces",
+ "text-native-cairo",
  "text-native-coretext",
  "windows 0.58.0",
+]
+
+[[package]]
+name = "text-native-cairo"
+version = "0.1.0"
+dependencies = [
+ "cairo-rs",
+ "text-interfaces",
 ]
 
 [[package]]
@@ -16418,7 +16429,9 @@ dependencies = [
  "html-to-layout",
  "html-to-paint",
  "layout-text-measure-native",
+ "paint-instructions",
  "paint-vm-cairo",
+ "png",
  "text-native",
  "venture-browser-core",
  "venture-browser-visual-fixtures",

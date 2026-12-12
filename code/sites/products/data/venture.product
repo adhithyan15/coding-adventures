@@ -121,6 +121,15 @@
   "posts": [],
   "screenshots": [
     {
+      "src": "code/sites/products/data/screenshots/venture/historical-cern-project.png",
+      "alt": "A readable serif page headed World Wide Web with black paragraphs and blue underlined links in a gray viewport.",
+      "caption": "Venture renders the pinned early Web page at http://info.cern.ch/hypertext/WWW/TheProject.html with its World Wide Web heading, system serif text, and all 25 linked targets. Linux/Cairo page viewport, 800 by 600; this host requested Times New Roman and Fontconfig reports Liberation Serif. The source is the 2013 archive response. This page-only frame omits Mosaic chrome and live fetching; it demonstrates a printable ASCII, left-to-right baseline rather than modern-browser parity.",
+      "width": 800,
+      "height": 600,
+      "commit": "b80d3f5239b9574dcc29ce844b0324a23ee1ecf1",
+      "command": "code/packages/rust/venture-browser-cairo/scripts/capture_historical_cern.sh target/venture-cern-capture"
+    },
+    {
       "src": "code/sites/products/data/screenshots/venture/imported-css-and-inline.png",
       "alt": "A 240 by 120 pixel capture: a maroon heading made of placeholder glyphs above a wrapped paragraph whose last words are a blue underlined link.",
       "caption": "Block and inline layout with an imported stylesheet: the heading colour comes from a CSS file pulled in by @import, the paragraph wraps across lines, and the link is blue and underlined. The text is drawn with the fixtures' synthetic font, so the letter shapes are placeholders: this is a layout check, not a legible page.",

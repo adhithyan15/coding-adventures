@@ -745,6 +745,31 @@ mod native_cairo {
         opacity: f64,
     ) -> Result<(), PaintRenderError> {
         cr.save().map_err(cairo_error)?;
+        #[cfg(target_os = "linux")]
+        {
+            let Some((family, weight, style)) = text_native_cairo::parse_font_ref(&run.font_ref)
+            else {
+                cr.restore().map_err(cairo_error)?;
+                return Err(PaintRenderError::RenderFailed {
+                    backend: BACKEND_ID,
+                    message: format!("unsupported glyph font binding {:?}", run.font_ref),
+                });
+            };
+            cr.select_font_face(
+                &family,
+                match style {
+                    text_native_cairo::FontStyle::Normal => FontSlant::Normal,
+                    text_native_cairo::FontStyle::Italic => FontSlant::Italic,
+                    text_native_cairo::FontStyle::Oblique => FontSlant::Oblique,
+                },
+                if weight.0 >= 600 {
+                    FontWeight::Bold
+                } else {
+                    FontWeight::Normal
+                },
+            );
+        }
+        #[cfg(not(target_os = "linux"))]
         cr.select_font_face(
             font_family(Some(&run.font_ref)).as_str(),
             FontSlant::Normal,
@@ -2005,6 +2030,69 @@ mod tests {
             .0
             .iter()
             .any(|pixel| pixel[2] > pixel[0] && pixel[2] > pixel[1] && pixel[3] > 0));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn linux_painter_keeps_cairo_glyph_binding_and_rejects_foreign_glyph_domain() {
+        use paint_instructions::{GlyphPosition, PaintGlyphRun};
+        use text_interfaces::{FontQuery, FontResolver, ShapeOptions, TextShaper};
+        use text_native_cairo::{CairoFontResolver, CairoTextShaper};
+
+        let font = CairoFontResolver::new()
+            .resolve(&FontQuery::named("serif"))
+            .expect("resolve a host Cairo face recipe");
+        let shaped = CairoTextShaper::new()
+            .shape("World Wide Web", &font, 24.0, &ShapeOptions::default())
+            .expect("shape genuine Cairo glyph IDs");
+        let mut x = 4.0;
+        let glyphs = shaped.runs[0]
+            .glyphs
+            .iter()
+            .map(|glyph| {
+                let position = GlyphPosition {
+                    glyph_id: glyph.glyph_id,
+                    x: x + f64::from(glyph.x_offset),
+                    y: 30.0 + f64::from(glyph.y_offset),
+                };
+                x += f64::from(glyph.x_advance);
+                position
+            })
+            .collect();
+        let mut scene = transparent_scene(240.0, 40.0);
+        scene
+            .instructions
+            .push(PaintInstruction::GlyphRun(PaintGlyphRun {
+                base: PaintBase::default(),
+                glyphs,
+                font_ref: shaped.runs[0].font_ref.clone(),
+                font_size: 24.0,
+                fill: Some("#000000".into()),
+            }));
+        let pixels = render(&scene).expect("painter accepts Cairo's own glyph domain");
+        assert!(pixels
+            .data
+            .chunks_exact(4)
+            .any(|px| px[0] < 80 && px[1] < 80 && px[2] < 80));
+
+        let mut foreign_scene = transparent_scene(80.0, 40.0);
+        foreign_scene
+            .instructions
+            .push(PaintInstruction::GlyphRun(PaintGlyphRun {
+                base: PaintBase::default(),
+                glyphs: vec![GlyphPosition {
+                    glyph_id: 87,
+                    x: 4.0,
+                    y: 30.0,
+                }],
+                font_ref: "directwrite:Segoe UI@16".into(),
+                font_size: 24.0,
+                fill: Some("#000000".into()),
+            }));
+        assert!(matches!(
+            render(&foreign_scene),
+            Err(PaintRenderError::RenderFailed { .. })
+        ));
     }
 
     #[test]

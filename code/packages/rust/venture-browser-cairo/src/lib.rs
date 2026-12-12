@@ -1545,6 +1545,10 @@ fn finite_positive_or(value: f64, fallback: f64) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use text_native::text_interfaces::{FontQuery, FontResolver, ShapeOptions, TextShaper};
+    const HISTORICAL_CERN_URL: &str = "http://info.cern.ch/hypertext/WWW/TheProject.html";
+    const HISTORICAL_CERN_SOURCE: &[u8] =
+        include_bytes!("../tests/fixtures/cern-theproject-2013.txt");
     use std::cell::RefCell;
     use std::fs;
     use std::time::{SystemTime, UNIX_EPOCH};
@@ -1558,6 +1562,249 @@ mod tests {
             format!("<html><head><title>{title}</title></head><body>{body}</body></html>")
                 .into_bytes(),
         )
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn pinned_cern_page_runs_through_venture_cairo_with_readable_links_and_scroll() {
+        let fetcher = |requested_url: &str| {
+            if requested_url != HISTORICAL_CERN_URL {
+                return Err(format!("unexpected URL {requested_url}"));
+            }
+            Ok(BrowserFetchResponse::new(
+                HISTORICAL_CERN_URL,
+                200,
+                Some("text/html; charset=us-ascii".to_string()),
+                HISTORICAL_CERN_SOURCE.to_vec(),
+            ))
+        };
+        let mut host = CairoBrowserHost::new_with_fetcher(
+            HISTORICAL_CERN_URL,
+            800.0,
+            600.0,
+            Box::new(fetcher),
+        )
+        .expect("pinned historical page loads");
+
+        assert_eq!(HISTORICAL_CERN_SOURCE.len(), 2_217);
+        assert!(HISTORICAL_CERN_SOURCE.is_ascii());
+        assert_eq!(host.props().address, HISTORICAL_CERN_URL);
+        assert_eq!(host.props().page_title, "The World Wide Web project");
+        let page = host
+            .controller
+            .session()
+            .viewport()
+            .expect("Venture retains the page")
+            .page();
+        assert_eq!(page.status, 200);
+        assert_eq!(
+            page.document.title.as_deref(),
+            Some("The World Wide Web project")
+        );
+        let normalized_body_text = page
+            .document
+            .body_text
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
+        assert!(normalized_body_text.contains("wide-area hypermedia"));
+        assert!(page
+            .document
+            .headings
+            .iter()
+            .any(|heading| heading.text == "World Wide Web"));
+        const EXPECTED_HREFS: [&str; 25] = [
+            "WhatIs.html",
+            "Summary.html",
+            "Administration/Mailing/Overview.html",
+            "Policy.html",
+            "News/9211.html",
+            "FAQ/List.html",
+            "../DataSources/Top.html",
+            "../DataSources/bySubject/Overview.html",
+            "../DataSources/WWW/Servers.html",
+            "Help.html",
+            "Status.html",
+            "LineMode/Browser.html",
+            "Status.html#35",
+            "NeXT/WorldWideWeb.html",
+            "Daemon/Overview.html",
+            "Tools/Overview.html",
+            "MailRobot/Overview.html",
+            "Status.html#57",
+            "Technical.html",
+            "Bibliography.html",
+            "People.html",
+            "History.html",
+            "Helping.html",
+            "../README.html",
+            "LineMode/Defaults/Distribution.html",
+        ];
+        const EXPECTED_TARGETS: [&str; 25] = [
+            "http://info.cern.ch/hypertext/WWW/WhatIs.html",
+            "http://info.cern.ch/hypertext/WWW/Summary.html",
+            "http://info.cern.ch/hypertext/WWW/Administration/Mailing/Overview.html",
+            "http://info.cern.ch/hypertext/WWW/Policy.html",
+            "http://info.cern.ch/hypertext/WWW/News/9211.html",
+            "http://info.cern.ch/hypertext/WWW/FAQ/List.html",
+            "http://info.cern.ch/hypertext/DataSources/Top.html",
+            "http://info.cern.ch/hypertext/DataSources/bySubject/Overview.html",
+            "http://info.cern.ch/hypertext/DataSources/WWW/Servers.html",
+            "http://info.cern.ch/hypertext/WWW/Help.html",
+            "http://info.cern.ch/hypertext/WWW/Status.html",
+            "http://info.cern.ch/hypertext/WWW/LineMode/Browser.html",
+            "http://info.cern.ch/hypertext/WWW/Status.html#35",
+            "http://info.cern.ch/hypertext/WWW/NeXT/WorldWideWeb.html",
+            "http://info.cern.ch/hypertext/WWW/Daemon/Overview.html",
+            "http://info.cern.ch/hypertext/WWW/Tools/Overview.html",
+            "http://info.cern.ch/hypertext/WWW/MailRobot/Overview.html",
+            "http://info.cern.ch/hypertext/WWW/Status.html#57",
+            "http://info.cern.ch/hypertext/WWW/Technical.html",
+            "http://info.cern.ch/hypertext/WWW/Bibliography.html",
+            "http://info.cern.ch/hypertext/WWW/People.html",
+            "http://info.cern.ch/hypertext/WWW/History.html",
+            "http://info.cern.ch/hypertext/WWW/Helping.html",
+            "http://info.cern.ch/hypertext/README.html",
+            "http://info.cern.ch/hypertext/WWW/LineMode/Defaults/Distribution.html",
+        ];
+        assert_eq!(page.document.links.len(), EXPECTED_HREFS.len());
+        assert_eq!(
+            page.document
+                .links
+                .iter()
+                .map(|link| link.href.as_deref().unwrap_or(""))
+                .collect::<Vec<_>>(),
+            EXPECTED_HREFS
+        );
+        assert!(page.paint.links.iter().all(|link| {
+            link.width > 0.0 && link.height > 0.0 && link.accessible_name.is_some()
+        }));
+        for (href, target) in EXPECTED_HREFS.iter().zip(EXPECTED_TARGETS) {
+            let expected_occurrences = EXPECTED_HREFS.iter().filter(|item| *item == href).count();
+            let hit_regions = page
+                .paint
+                .links
+                .iter()
+                .filter(|region| region.url == target)
+                .count();
+            assert!(
+                hit_regions >= expected_occurrences,
+                "expected at least {expected_occurrences} positive hit region(s) for {target}, got {hit_regions}"
+            );
+        }
+        let first_link = page
+            .paint
+            .links
+            .iter()
+            .find(|link| link.url.ends_with("/WhatIs.html"))
+            .expect("the first hypermedia anchor should have a target");
+        let theme = mosaic_html_theme();
+        let font = NativeResolver::new()
+            .resolve(&FontQuery::named("Times New Roman"))
+            .expect("resolve the page's requested serif face");
+        let shaper = NativeShaper::new();
+        let prefix = "The WorldWideWeb (W3) is a wide-area";
+        let prefix_width = shaper
+            .shape(
+                prefix,
+                &font,
+                theme.body_font.size as f32,
+                &ShapeOptions::default(),
+            )
+            .expect("measure preceding inline text")
+            .total_advance();
+        let space = shaper
+            .shape(
+                " ",
+                &font,
+                theme.body_font.size as f32,
+                &ShapeOptions::default(),
+            )
+            .expect("map ASCII space to a Cairo glyph")
+            .runs[0]
+            .glyphs[0]
+            .clone();
+        let expected_anchor_x = theme.page_padding + f64::from(prefix_width);
+        assert!(
+            (first_link.x - expected_anchor_x).abs() < 1.5,
+            "anchor hit region begins at {} but its leading space starts at {expected_anchor_x}",
+            first_link.x
+        );
+        fn collect_glyph_runs<'a>(
+            instructions: &'a [paint_instructions::PaintInstruction],
+            output: &mut Vec<&'a paint_instructions::PaintGlyphRun>,
+        ) {
+            for instruction in instructions {
+                match instruction {
+                    paint_instructions::PaintInstruction::GlyphRun(run) => output.push(run),
+                    paint_instructions::PaintInstruction::Group(group) => {
+                        collect_glyph_runs(&group.children, output)
+                    }
+                    paint_instructions::PaintInstruction::Layer(layer) => {
+                        collect_glyph_runs(&layer.children, output)
+                    }
+                    paint_instructions::PaintInstruction::Clip(clip) => {
+                        collect_glyph_runs(&clip.children, output)
+                    }
+                    _ => {}
+                }
+            }
+        }
+        let mut glyph_runs = Vec::new();
+        collect_glyph_runs(&page.paint.scene.instructions, &mut glyph_runs);
+        let first_anchor_run = glyph_runs
+            .into_iter()
+            .find(|run| {
+                run.glyphs.first().is_some_and(|glyph| {
+                    glyph.glyph_id == space.glyph_id && (glyph.x - expected_anchor_x).abs() < 1.5
+                })
+            })
+            .expect("the hyperlink paint run retains its leading collapsed space glyph");
+        assert_eq!(first_anchor_run.glyphs[0].glyph_id, space.glyph_id);
+        assert_eq!(first_anchor_run.glyphs[0].x, expected_anchor_x);
+        assert!(
+            (first_anchor_run.glyphs[1].x
+                - first_anchor_run.glyphs[0].x
+                - f64::from(space.x_advance))
+            .abs()
+                < 1.5,
+            "hypermedia starts after the shaped space advance"
+        );
+
+        let (width, height, top) = host.render_rgba().expect("paint initial page viewport");
+        assert_eq!((width, height), (800, 600));
+        assert_eq!(
+            top,
+            host.render_rgba().expect("repeat deterministic capture").2,
+            "same host, page, viewport, and font recipe produce the same pixels"
+        );
+        let blue_text_pixels = top
+            .chunks_exact(4)
+            .filter(|pixel| pixel[2] > pixel[0] + 40 && pixel[2] > pixel[1] + 20)
+            .count();
+        let dark_text_pixels = top
+            .chunks_exact(4)
+            .filter(|pixel| pixel[0] < 80 && pixel[1] < 80 && pixel[2] < 80)
+            .count();
+        assert!(blue_text_pixels > 500, "real link glyphs must paint blue");
+        assert!(
+            dark_text_pixels > 500,
+            "real page text must paint dark glyphs"
+        );
+
+        assert!(host.resize(800.0, 360.0), "resize reflows retained page");
+        let before_scroll = host.render_rgba().expect("paint scrolled page top").2;
+        let metrics = host.scroll_metrics().expect("page has scroll metrics");
+        assert!(
+            metrics.max_offset_y > 0.0,
+            "short viewport exposes page scroll"
+        );
+        assert!(host.scroll_to(metrics.max_offset_y));
+        let after_scroll = host.render_rgba().expect("paint scrolled page bottom").2;
+        assert_ne!(
+            before_scroll, after_scroll,
+            "scroll changes visible page content"
+        );
     }
 
     #[test]

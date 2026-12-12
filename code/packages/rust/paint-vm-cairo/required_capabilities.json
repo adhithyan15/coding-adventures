@@ -1,0 +1,20 @@
+{
+  "$schema": "https://raw.githubusercontent.com/adhithyan15/coding-adventures/main/code/specs/schemas/required_capabilities.schema.json",
+  "version": 1,
+  "package": "rust/paint-vm-cairo",
+  "capabilities": [
+    {
+      "category": "ffi",
+      "action": "call",
+      "target": "libcairo",
+      "justification": "The native backend uses Cairo to rasterize paths, surfaces, and backend-bound glyph runs."
+    },
+    {
+      "category": "ffi",
+      "action": "load",
+      "target": "libcairo",
+      "justification": "The cairo-rs binding links the system Cairo implementation used by this renderer."
+    }
+  ],
+  "justification": "The native Cairo renderer delegates rasterization and glyph drawing to the system Cairo library."
+}
