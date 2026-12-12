@@ -120,8 +120,14 @@ func toolPlan(steps int, args []string) Plan {
 func TestExactCountBudgetsAndOneOver(t *testing.T) {
 	// 256 * (255 operands + the executable name) is exactly 65536 strings.
 	p := toolPlan(maxSteps, make([]string, 255))
+	if err := PreflightPlan(p); err != nil {
+		t.Fatal(err)
+	}
 	mustPrepare(t, p, factsFor(p))
 	p.Phases[1].Steps[0].Argv = append(p.Phases[1].Steps[0].Argv, "")
+	if err := PreflightPlan(p); err == nil {
+		t.Fatal("preflight effective argv count +1 accepted")
+	}
 	if _, err := Prepare(p, factsFor(p)); err == nil {
 		t.Fatal("effective argv count +1 accepted")
 	}
@@ -328,14 +334,59 @@ func TestPreimageBudgetExactAndOneOverAndEscapingGrowth(t *testing.T) {
 	if got := count(p); got != MaxPreimageBytes {
 		t.Fatalf("boundary setup %d", got)
 	}
+	if err := PreflightPlan(p); err != nil {
+		t.Fatal(err)
+	}
 	mustPrepare(t, p, factsFor(p))
 	p.Package += "p"
+	if err := PreflightPlan(p); err == nil {
+		t.Fatal("preflight preimage byte +1 accepted")
+	}
 	if _, err := Prepare(p, factsFor(p)); err == nil {
 		t.Fatal("aggregate preimage byte +1 accepted")
 	}
 	p = toolPlan(1, []string{strings.Repeat("\x01", maxArgBytes), strings.Repeat("\x01", maxArgBytes), strings.Repeat("\x01", maxArgBytes)})
+	if err := PreflightPlan(p); err == nil {
+		t.Fatal("preflight escaping-expanded plan accepted")
+	}
 	if _, err := Prepare(p, factsFor(p)); err == nil {
 		t.Fatal("escaping-expanded plan accepted")
+	}
+}
+
+func TestPlanPreflightUsesBorrowedOperandsAndRejectsCountBeforeTextWork(t *testing.T) {
+	p := toolPlan(1, make([]string, maxArgStrings))
+	// This operand would fail UTF8 admission if inspected. The complete count
+	// must refuse first, without capturing a 65537-entry effective argv slice.
+	p.Phases[1].Steps[0].Argv[0] = "\xff"
+	err := PreflightPlan(p)
+	if detail, ok := err.(*Error); !ok || detail.Field != "plan" || detail.Kind != "argv_count" {
+		t.Fatalf("count admission did not precede text traversal: %v", err)
+	}
+	p, f, _ := fixture()
+	if err := PreflightPlan(p); err != nil {
+		t.Fatal(err)
+	}
+	step := p.Phases[0].Steps[0]
+	n, err := measure(MaxPreimageBytes, func(w *jsonBytes) { writeEffectiveArgv(w, step) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := emit(n, func(w *jsonBytes) { writeEffectiveArgv(w, step) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := measure(MaxPreimageBytes, func(w *jsonBytes) { w.strings(f.Phases[0].Steps[0].Argv); w.raw("\n") })
+	if err != nil || n != want {
+		t.Fatalf("effective argv size drift: %d != %d: %v", n, want, err)
+	}
+	prepared := mustPrepare(t, p, f)
+	if prepared.snapshot.Phases[0].Steps[0].Argv != IdentityOf(data) {
+		t.Fatal("borrowed-plan count differs from captured effective argv")
+	}
+	p.Schema = 2
+	if err := PreflightPlan(p); err == nil {
+		t.Fatal("preflight bypassed plan validation")
 	}
 }
 

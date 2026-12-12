@@ -105,6 +105,18 @@ func emit(size int, write func(*jsonBytes)) ([]byte, error) {
 	return w.data, nil
 }
 
+// The native adapter has not copied effective argv yet. Count the name and
+// borrowed operands directly, without constructing an appended argument slice.
+func writeEffectiveArgv(w *jsonBytes, step PlanStep) {
+	w.raw("[")
+	w.text(step.Name)
+	for _, arg := range step.Argv {
+		w.raw(",")
+		w.text(arg)
+	}
+	w.raw("]\n")
+}
+
 func writePlan(w *jsonBytes, p Plan) {
 	w.raw(`{"schema":`)
 	w.number(int64(p.Schema))

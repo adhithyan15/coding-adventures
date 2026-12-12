@@ -244,20 +244,49 @@ func validateFacts(p Plan, facts PreparedFacts) error {
 	return nil
 }
 
+// PreflightPlan admits a borrowed closed projection before a native caller
+// copies operand slices or captures effective argv. It checks the same plan
+// invariants as Prepare, then counts the exact plan and every effective argv
+// document against their shared budget. It retains no values and allocates no
+// complete representation. The plan must remain stable during this call;
+// passing this gate does not replace Prepare's fixed-fact/final-size checks.
+func PreflightPlan(plan Plan) error {
+	_, err := planPreimageSize(plan)
+	return err
+}
+
+func planPreimageSize(plan Plan) (int, error) {
+	if err := validatePlan(plan); err != nil {
+		return 0, err
+	}
+	planSize, err := measure(MaxPreimageBytes, func(w *jsonBytes) { writePlan(w, plan) })
+	if err != nil {
+		return 0, err
+	}
+	total := planSize
+	for _, phase := range plan.Phases {
+		for _, step := range phase.Steps {
+			size, err := measure(MaxPreimageBytes-total, func(w *jsonBytes) { writeEffectiveArgv(w, step) })
+			if err != nil {
+				return 0, err
+			}
+			total += size
+		}
+	}
+	return planSize, nil
+}
+
 // Prepare performs every fixed-fact and worst-case final-size check before
 // allocating any complete JSON document. Product placeholders charge the full
 // admitted decimal/mode widths but are not treated as real 64-MiB-total facts.
 // The caller must keep inputs stable during this synchronous call. Afterward
 // it may mutate/release them: only owned small metadata and identities remain.
 func Prepare(plan Plan, facts PreparedFacts) (*Prepared, error) {
-	if err := validatePlan(plan); err != nil {
+	planSize, err := planPreimageSize(plan)
+	if err != nil {
 		return nil, err
 	}
 	if err := validateFacts(plan, facts); err != nil {
-		return nil, err
-	}
-	planSize, err := measure(MaxPreimageBytes, func(w *jsonBytes) { writePlan(w, plan) })
-	if err != nil {
 		return nil, err
 	}
 	s := Snapshot{Schema: SnapshotSchema, Profile: Profile, Platform: Platform{"linux", "amd64"}, Package: plan.Package, Target: plan.Target,
