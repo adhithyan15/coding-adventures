@@ -1581,6 +1581,7 @@ func createNativeChild(parent *os.File, parentPath, name string) (string, error)
 // held descriptors; it does not erase staging residue or represent execution.
 type nativePreparedRun struct {
 	ReceiptVersion int
+	Capture        *nativePreparedCapture
 	Frozen         *frozenNativePlan
 	Plan           NativePlan
 	Executables    nativeStagedExecutables
@@ -1728,6 +1729,12 @@ func prepareNativeRunVersion(root, pkg, home string, rawPins []string, receiptVe
 				return nil, nativeBuildFail("SANDBOX", phase.Name, index+1, "", fmt.Errorf("prepare step configuration: %w", err))
 			}
 			prepared.Configs[fmt.Sprintf("%s:%d", phase.Name, index)] = nativeSealedConfig{Config: cfg, Bytes: data, SHA256: digest, Path: configPath}
+		}
+	}
+	if receiptVersion == 2 {
+		prepared.Capture, err = prepareNativeCapture(prepared)
+		if err != nil {
+			return nil, nativeBuildFail("ADMISSION", "", 0, "", err)
 		}
 	}
 	failed = false
