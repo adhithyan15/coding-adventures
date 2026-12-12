@@ -2,8 +2,11 @@
 
 ## Status and exact scope
 
-Specification only. No projection experiment, workflow change, build, SDK
-execution or native retry is qualified by this document. It governs only the
+Implemented locally as checkout inputs only. Independent review accepted a
+same-commit local comparison at 889 and its separately completed negative
+controls, as detailed below. Pinned hosted checkout and preserved native
+workflow qualification remain pending; this evidence does not qualify a new
+SDK execution or native retry. The contract governs only the
 commands selected by `.github/workflows/kiln-declared-package.yml`; it does not
 qualify the whole repository or a whole-Kiln `go test ./...` run. In particular,
 broader `internal/policyfix` tests read excluded `code/kiln/legacy` policy data.
@@ -14,6 +17,14 @@ Read-only baselines inspected on 2026-12-12:
 - Compiler candidate: `8893c38d07b86eb5a41e63aedff3b0101a3b996a`.
 - Main/spec parent: `270a073790b73404b7c93518df48e0ad2c4e1d80`.
 
+Implementation normally merged fresh main
+`c83b124814f1cd474570becfd6f946cc5504f623` at
+`2289b307ab18b95fe44652c43b6601584f581773`, preserving the approved specification
+and main's current output-CAS workflow. Its tree
+`844b3099c71bd7b6b03869fda8ce9b21fcab6b69` matched the canonical merge tree.
+The compiler candidate was not imported to replace main's workflow. Local
+evidence remains bound to exact 889, not this integration or future heads.
+
 These are different source revisions, not comparison arms. The prior 45-second
 checkout within one 131-second job motivates investigation only; it does not
 establish savings, explain hours of runner queueing or discharge the broad
@@ -21,7 +32,7 @@ required-PR processing target.
 
 ## Checkout-only change and preserved authority
 
-The future implementation may add only this cone source view to the existing
+The implementation adds only this cone source view to the existing
 checkout step, with `sparse-checkout-cone-mode: true` explicit:
 
 ```text
@@ -196,6 +207,52 @@ lazy-object/network behavior, Git authority confinement or checkout speed.
 
 ## Measurements, hosted acceptance and limitations
 
+The independently assessed local evidence combines two separately retained
+runs, rather than rewriting the original handler failure as a successful run:
+
+- Attempt 04 used immutable 889 with reviewed V4 harness SHA-256
+  `c669eea094ab01fb6fcb332ecdc89a4fbe2252e0b612ff4b43ef5067ecc06ca8`.
+  Both observed file/directory sets and every expected byte/mode matched:
+  full 411,961 files/28,709 directories/1,540,605,703 logical bytes; cone
+  15,559 files/1,859 directories/164,578,492 bytes. Each view ran all 113 selected
+  tests with identical IDs/outcomes and no skips, using the ordinary commands;
+  fixed-adapter test/vet and static CLI builds passed. CLI bytes were exactly
+  equal, SHA-256 `282fcfdc99783d237974afa9bdfc0d4704e4617b059059d49a6cc34062a639d6`.
+- Actual seven-module closure, ten CI Python sources, six CAS/capability facts,
+  five bitset inputs/one history, replay/compact, plan/controlled prepared BUILD
+  and graph identities matched. Graph tool/SDK facts were explicitly controlled
+  equal arguments, not evidence of SDK extraction or execution. The extra-path
+  control was rejected. Attempt 04 then stopped when its missing-test probe
+  returned exit 5 with `Ran 0 tests`/`NO TESTS RAN`, contrary to that harness's
+  zero-exit assumption. Its failure record remains intact; remaining controls
+  were not silently continued in that run.
+- A separately approved negative-only continuation, SHA-256
+  `e99e6c007e94fff9a27bfccf1c71af92ea3be669bcf6cc2aebf1a0208927d84b`,
+  bound 22 exact retained positive artifact hashes with manifest SHA-256
+  `f6e8042460076824909fbd865bb272a3c70fe7dbb35a60d5aed7aa86d932e9d2`.
+  All seven omissions produced their exact `FILE_MISSING` path diagnostics;
+  same-size byte and mode changes produced `SHA256_MISMATCH`/`MODE_MISMATCH`.
+  The ordinary zero-test probe's exit 5 was observational negative data, not
+  positive success; the independent inventory guard rejected the absent file.
+  Every mutation was restored. Both retained views were verified at clean 889,
+  with 36 baseline file/mode/hash facts and complete owned CI/CAS membership
+  before/after; all 22 original artifact hashes remained unchanged.
+
+The continuation report SHA-256 is
+`48ba25c3c739dfbe684876646723f57abee045811237ec5743cd4c15481a685a`.
+Local raw evidence is retained under `native-source-projection-889-04` and
+`native-source-projection-889-controls-01` in the delivery artifacts. No clones,
+positive test suites/builds, SDK/compiler experiment or native sandbox were
+rerun by the continuation. These results establish only the observed local
+same-commit materialization/selected-command/source parity and controls;
+current implementation heads and pinned hosted partial-fetch behavior still
+require qualification. They establish no processing/transfer speedup, complete
+reads, Git authority attenuation or cache eligibility.
+The disposable source copies were subsequently reclaimed after clean 889 and
+published-source retention checks; all 22 bound artifacts remain. Their cleanup
+receipt is `native-source-projection-889-controls-01/disposable-cleanup.json`;
+cleanup did not rerun or extend the proof.
+
 Read-only Git blob accounting, including the 13 cone ancestor files:
 
 | Revision | Full blobs / logical bytes | Cone blobs / logical bytes |
@@ -210,7 +267,7 @@ filesystem overhead, toolchains and generated outputs. They are not transfer,
 disk-allocation or latency savings. The large specs root remains deliberately
 conservative; shrinking it is a separate future contract.
 
-The single authorized 889 comparison attempt failed during full-copy setup:
+The initial authorized 889 comparison attempt failed during full-copy setup:
 the shared filesystem reached zero free inodes despite available byte space.
 No cone materialization, selected tests, builds, source/graph comparisons or
 omission controls ran. Available admission/inventory/clone logs and recovery
@@ -238,7 +295,7 @@ Observe checkout processing and runner queue separately if measuring latency;
 one pair cannot establish broad causal speedup or the under-600-second goal.
 Unavailable or failed hosted evidence remains pending/failed, never a passed
 step inferred from local parity. No hosted run, push or CI mutation is
-authorized by this specification-only checkpoint.
+authorized by this local evidence checkpoint.
 
 Ownership remains with the Kiln delivery loop [#20784](https://github.com/adhithyan15/coding-adventures/issues/20784).
 Protected plan/cache boundary [#20851](https://github.com/adhithyan15/coding-adventures/issues/20851)
