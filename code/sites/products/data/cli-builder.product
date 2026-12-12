@@ -23,9 +23,9 @@
     "It dogfoods the repository's own directed-graph and state-machine packages, and 353 spec JSON files in the tree use it, from code/specs/cowsay.json to the Mosaic compiler's."
   ],
   "demo": {
-    "kind": "none",
-    "href": "",
-    "label": ""
+    "kind": "page",
+    "href": "/coding-adventures/products/cli-builder/docs/unix-tools/",
+    "label": "Try the head and wc walkthrough"
   },
   "commands": [
     {
@@ -99,6 +99,15 @@
   ],
   "posts": [],
   "docs": [
+    {
+      "slug": "unix-tools",
+      "title": "CLI Builder in action: head and wc",
+      "description": "Run two real Unix tools from the TypeScript source checkout. See the JSON contract, generated help, successful output and an argument error.",
+      "source": "code/packages/typescript/cli-builder/README.md",
+      "sections": [
+        "## CLI Builder in action: head and wc"
+      ]
+    },
     {
       "slug": "why-a-json-shaped-cli",
       "title": "Why a JSON-shaped CLI",

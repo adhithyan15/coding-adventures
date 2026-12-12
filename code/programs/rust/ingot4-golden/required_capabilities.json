@@ -1,0 +1,50 @@
+{
+  "$schema": "https://raw.githubusercontent.com/adhithyan15/coding-adventures/main/code/specs/schemas/required_capabilities.schema.json",
+  "version": 1,
+  "package": "rust/ingot4-golden",
+  "capabilities": [
+    {
+      "category": "fs",
+      "action": "read",
+      "target": "code/specs/data/ingot4/golden/*",
+      "justification": "gen and check read the committed inputs (the Nib <name>.hex images and U1.asm) and the committed generated files (U1.hex and the <name>.expect.json files), only from the golden data directory (file names are a fixed alphanumeric grammar; a name or directory containing .. is refused; each read is size-capped)."
+    },
+    {
+      "category": "fs",
+      "action": "write",
+      "target": "code/specs/data/ingot4/golden/*",
+      "justification": "gen writes <name>.expect.json and U1.hex next to the inputs and nowhere else (it never writes a Nib <name>.hex, which is an input).  Each output is staged in a create_new temporary (dot-prefixed name, never a corpus name) and renamed over its target, so a symlink, hard link or FIFO planted at a target is replaced and never written through.  The set of renames is not atomic.  check never writes."
+    },
+    {
+      "category": "fs",
+      "action": "list",
+      "target": "code/specs/data/ingot4/golden/*",
+      "justification": "The analyzer reports metadata and symlink probes (is_dir, metadata, symlink_metadata) as list: the store checks that the data directory is a directory and that a file is a regular file (not a symlink or FIFO) before and after the single open; it enumerates nothing."
+    },
+    {
+      "category": "fs",
+      "action": "delete",
+      "target": "code/specs/data/ingot4/golden/*",
+      "justification": "gen removes only its own temporary files (names starting .ingot4-gen-) after the renames, or after a failure; remove_file unlinks the name and never follows a symlink.  It deletes no corpus file."
+    },
+    {
+      "category": "env",
+      "action": "read",
+      "target": "*",
+      "justification": "Reads the subcommand and the optional --dir argument; no environment variables are read."
+    },
+    {
+      "category": "stdout",
+      "action": "write",
+      "target": "*",
+      "justification": "Prints the per-program report and any error."
+    },
+    {
+      "category": "proc",
+      "action": "exec",
+      "target": "*",
+      "justification": "Reported by the analyzer for std::process::ExitCode, which only sets the exit status; the program spawns no process."
+    }
+  ],
+  "justification": "A host gen/check program: reads and writes only the golden-corpus data directory, runs two in-process CPU models, prints a report. No network, no subprocess."
+}

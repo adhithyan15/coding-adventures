@@ -243,6 +243,20 @@ function committedInventorySummary(root = defaultCurriculumRoot()): {
   };
 }
 
+// What one full plan run over the whole corpus costs, per platform.
+//
+// The three cases below each run the complete plan (every lesson in every
+// track) at least once. On Linux and Windows that fits 120 s with room, and
+// it stays 120 s there so a real slowdown in the plan still fails fast.
+//
+// macOS gets 300 s. Its CI runner has 7 GB of RAM, so vitest.config.ts runs
+// this package one file at a time there, and the whole package took 5,034 s
+// against 929 s on Ubuntu (#21106, 2026-12-10). This file alone took 319 s,
+// and "does not let an unreadable inventory look like an absent one" passed
+// 120 s while every assertion held. The budget is for the same work on a
+// slower machine; it does not hide a slower plan, which Linux still catches.
+const FULL_PLAN_BUDGET = process.platform === "darwin" ? 300_000 : 120_000;
+
 describe("the plan CLI", () => {
   it("leads French and German with their exam gap on a clean corpus", async () => {
     // HL16 adds one assessment-contract item per track ahead of content proxy
@@ -346,7 +360,7 @@ describe("the plan CLI", () => {
     expect(out).toMatch(
       new RegExp(`${written.complete} complete and ${written.partial} partial of 138`),
     );
-  }, 120_000);
+  }, FULL_PLAN_BUDGET);
 
   // Split out of the case above, which used to plan the WHOLE corpus twice in
   // one 120 s budget: once over the pruned shared copy (outside the real root,
@@ -364,7 +378,7 @@ describe("the plan CLI", () => {
     vi.restoreAllMocks();
     const real = run(defaultCurriculumRoot(), 200);
     expect(pruned).toEqual(real);
-  }, 120_000);
+  }, FULL_PLAN_BUDGET);
 
   it("does not let an unreadable inventory look like an absent one", () => {
     // The HIGH finding. `listExamInventories` lists any file that parses;
@@ -406,7 +420,7 @@ describe("the plan CLI", () => {
       new RegExp(`${written.complete} complete and ${readablePartial} partial of 138`),
     );
     expect(out).toMatch(/1 exist but could not be READ/);
-  }, 120_000);
+  }, FULL_PLAN_BUDGET);
 
   it("refuses an inventory whose points lost their probe key", () => {
     // `covered` is `probe !== null && …`, and a missing key is `undefined`, which

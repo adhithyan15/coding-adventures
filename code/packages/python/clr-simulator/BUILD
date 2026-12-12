@@ -1,3 +1,2 @@
-uv venv --quiet --clear
-uv pip install -e ../simulator-protocol -e ../clr-pe-file -e ../clr-bytecode-disassembler -e ".[dev]" --quiet
-.venv/bin/python -m pytest tests/ -v
+# build-tool: deps=python/test-bootstrap,python/simulator-protocol,python/clr-pe-file,python/clr-bytecode-disassembler
+PYTHONPATH="src:../test-bootstrap/src:../simulator-protocol/src:../clr-pe-file/src:../clr-bytecode-disassembler/src" python3 tests/test_clr.py

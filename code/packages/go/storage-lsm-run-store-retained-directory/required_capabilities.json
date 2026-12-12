@@ -1,0 +1,32 @@
+{
+  "$schema": "https://raw.githubusercontent.com/adhithyan15/coding-adventures/main/code/specs/schemas/required_capabilities.schema.json",
+  "version": 1,
+  "package": "go/storage-lsm-run-store-retained-directory",
+  "capabilities": [
+    {
+      "category": "fs",
+      "action": "create",
+      "target": "one generated .lsmrun-<namespace>-<id>.tmp basename under the borrowed retained directory",
+      "justification": "The backend creates only the exact name derived from its caller-issued namespace token and Store ID, without replacement."
+    },
+    {
+      "category": "fs",
+      "action": "write",
+      "target": "the exclusively created generated ordered-run file",
+      "justification": "The returned file descriptor is transferred to the ordered-run Store for synchronous codec writes and close."
+    },
+    {
+      "category": "fs",
+      "action": "read",
+      "target": "one generated existing regular .lsmrun file under the borrowed retained directory",
+      "justification": "OpenRegular obtains a no-follow read-only descriptor and Stat supplies the observed stable extent."
+    },
+    {
+      "category": "fs",
+      "action": "delete",
+      "target": "one exact generated .lsmrun basename under the borrowed retained directory",
+      "justification": "Remove delegates only the namespace-token and Store-ID derived name to UnlinkRegular."
+    }
+  ],
+  "justification": "This adapter maps opaque ordered-run IDs to generated names under an already retained caller directory and delegates exclusive create, regular read, and exact unlink; it does not sync or close the directory."
+}

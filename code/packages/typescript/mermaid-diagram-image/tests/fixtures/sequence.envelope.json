@@ -1,0 +1,1 @@
+{"schema_version":1,"bridge":{"name":"mermaid-diagram-ir-json","version":"0.1.0"},"parser":{"name":"mermaid-parser","version":"0.172.0","mermaid_compat":"11.16.1"},"source":{"bytes":39,"sha256":"ce9a395f6b513c435f9e12fe41aa00cd826f92fad3b87d8ee6a593cfbb72705b"},"status":"unsupported","family":"sequence","reason":"family_not_supported","supported_families":["flowchart","state"]}

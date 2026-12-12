@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-import pytest
+from _harness import assert_raises, register_module_tests
+from coding_adventures_test_bootstrap import Suite, run_main
 
 from code_packager import (
     CodeArtifact,
@@ -41,9 +42,11 @@ class TestPackagerRegistry:
 
     def test_get_missing_raises(self):
         reg = PackagerRegistry()
-        with pytest.raises(UnsupportedTargetError) as exc_info:
-            reg.get(Target.linux_x64())
-        assert exc_info.value.target == Target.linux_x64()
+        exc = assert_raises(
+            UnsupportedTargetError, lambda: reg.get(Target.linux_x64())
+        )
+        assert isinstance(exc, UnsupportedTargetError)
+        assert exc.target == Target.linux_x64()
 
     def test_pack_routes_correctly(self):
         reg = PackagerRegistry.default()
@@ -63,8 +66,7 @@ class TestPackagerRegistry:
             entry_point=0,
             target=Target.linux_x64(),
         )
-        with pytest.raises(UnsupportedTargetError):
-            reg.pack(artifact)
+        assert_raises(UnsupportedTargetError, lambda: reg.pack(artifact))
 
     def test_default_has_all_packagers(self):
         reg = PackagerRegistry.default()
@@ -89,3 +91,14 @@ class TestPackagerRegistry:
         reg.register(p1)
         reg.register(p2)
         assert reg.get(Target.linux_x64()) is p2
+
+
+def register_tests(suite: Suite) -> None:
+    """Register all protocol tests into ``suite``."""
+    register_module_tests(suite, "protocol", globals())
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))

@@ -1,5 +1,2 @@
-uv venv --quiet --clear
-uv pip install -e ../paint-instructions --quiet
-uv pip install -e ../barcode-layout-1d --quiet
-uv pip install -e ".[dev]" --quiet
-.venv/bin/python -m pytest tests/ -v
+# build-tool: deps=python/test-bootstrap,python/paint-instructions,python/barcode-layout-1d
+PYTHONPATH="src:../test-bootstrap/src:../paint-instructions/src:../barcode-layout-1d/src" python3 tests/test_code128.py
