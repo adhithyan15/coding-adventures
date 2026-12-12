@@ -10,8 +10,10 @@ compatibility behavior until migrated explicitly.
 
 ## Public contract
 
-The `regex_engine::checked` module exposes `CompileLimits`, `CompileError`,
-`CompileResource`, and `CheckedPattern::compile(source, limits)`. A successful
+The `regex_engine::checked` module exposes `CompileLimits`, `CompileOptions`,
+`CompileError`, `CompileResource`, and `CheckedPattern::compile(source, limits)`.
+`compile_with_options(source, limits, options)` supplies explicit case folding.
+A successful
 `CheckedPattern` owns a compiled program behind private fields. Callers cannot
 construct it from an AST, a legacy `Regex`, serialized program data, or raw
 instructions. This first commit exposes no matching, iteration, capture,
@@ -33,6 +35,7 @@ implementation. The initial compile limits include:
 - parser steps and AST nodes, charged before parsing work and before adding
   nodes/edges to owned collections;
 - maximum nesting depth;
+- maximum capture groups retained in the current VM representation;
 - maximum emitted instructions and compiler steps, charged before emission or
   traversal work;
 - maximum conservative compiled-program bytes, including instructions,
@@ -57,7 +60,7 @@ behavior is not inherited by the checked profile. Legacy `Regex::new` and
 
 ## Evidence and limits
 
-Tests must cover exact and one-over source, parser-step, node, instruction,
+Tests must cover exact and one-over source, parser-step, node, group, instruction,
 compiler-step, and program-byte limits; numeric overflow; unsupported escapes
 and backreferences; and invalid syntax. Boundary tests are deterministic and
 assert the typed resource or syntax category. The compile-only API makes no
