@@ -43,7 +43,8 @@ implementation. The initial compile limits include:
 - maximum emitted instructions and compiler steps, charged before emission or
   traversal work. One compiler step unit is an AST visit, an expanded repeat
   copy, or an emitted instruction; the checked compiler calculates and admits
-  a conservative expansion-aware ceiling before invoking the emitter;
+  a conservative expansion-aware ceiling before invoking the emitter. It also
+  computes the exact instruction count before the emitter grows its vector;
 - maximum conservative compiled-program bytes, including instructions,
   class ranges duplicated by repetition expansion, and capture metadata. The
   compiler checks this weighted bound before cloning class ranges into bytecode.
