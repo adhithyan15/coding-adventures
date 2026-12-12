@@ -63,3 +63,35 @@ source/artifact/tool/policy/evidence binding in bounded reviewed increments.
 Do not wire a passing F13 until every required boundary is independently live
 and resolved. Neither this specification nor a successful probe authorizes
 registry publication or hardware enrollment.
+
+## Fixed-tool selftest (#21195)
+
+The first reproducible selftest has no candidate program argument. It stages
+only fixed trusted `strace`, `env`, `dash`, `cat`, `id`, `kill` tools and their
+trusted runtime closure. Host tool/configuration provenance and immutability
+remain explicit application preconditions. Calling ldd on these trusted tools
+does not permit calling it on candidate binaries. Bound tool capture and tar
+construction, strip write/privilege bits in the imported rootfs, and use the
+exact image id returned by import rather than resolving a mutable run tag.
+
+The trusted root supervisor redirects subject stdout/stderr into separate
+private spool files before tracing. Its only exported stdout is a fixed five
+line frame: protocol id, subject status, base64 stdout, base64 stderr and base64
+trace, each terminated by a newline. Require canonical bounded base64, exact
+field count/status, complete export and nonempty trace. Subject bytes cannot
+write the supervisor's export channel or root trace file. Tracer diagnostics
+may share the subject stderr spool and are never authoritative trace data.
+
+Use the bounded host-tool runner for all host commands, with an aggregate
+selftest deadline and separate bounded cleanup allowance. Confirm exact named
+container absence after forced removal; remove only the selftest's imported
+tag, checking its image identity before cleanup. Unknown cleanup fails. Do not
+force-remove an arbitrary image id or affect another tag/container.
+
+Test five fixed fixtures: numeric uid, own process status/capabilities, empty
+environment, denied root trace-file read, and harmless signal0 to the root
+supervisor. Require observation from successful exec through normal terminal
+exit, including the expected denied operation. This narrow fixture recognition
+is not a general trace parser or capability verifier. Retain raw trace byte
+identities; future candidate validation still needs the reviewed strict reader,
+admitted ELF staging, source/evidence/policy binding and all required controls.
