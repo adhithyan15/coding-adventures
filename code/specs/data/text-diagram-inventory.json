@@ -16,11 +16,11 @@
     "Symlinks, non-regular files, over-limit files, binary files, unsupported-safe-open platforms and read races are skipped and counted."
   ],
   "scanner": "code/scripts/text_diagram_inventory.py",
-  "filesScanned": 132065,
-  "trackedPathsEnumerated": 411941,
-  "scannablePathsEnumerated": 132089,
-  "outOfScopePaths": 279852,
-  "bytesRead": 711501527,
+  "filesScanned": 132075,
+  "trackedPathsEnumerated": 411956,
+  "scannablePathsEnumerated": 132099,
+  "outOfScopePaths": 279857,
+  "bytesRead": 711587899,
   "scanBudgets": {
     "maxTrackedPaths": 500000,
     "maxTrackedPathBytes": 67108864,
@@ -45,10 +45,10 @@
     "upgraded_existing_renderer": 1
   },
   "excludedBlocks": {
-    "code_or_transcript_fence": 28191,
+    "code_or_transcript_fence": 28196,
     "comment_markdown_or_ascii_table": 802,
     "comment_terminal_transcript": 703,
-    "markdown_table": 12549,
+    "markdown_table": 12555,
     "terminal_transcript": 31
   },
   "reviewManifest": "code/specs/data/text-diagram-inventory-review.json",

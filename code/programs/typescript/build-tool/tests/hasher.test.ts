@@ -268,7 +268,7 @@ describe("collectSourceFiles", () => {
     expect(Object.isFrozen(sourceInputRegistry())).toBe(true);
     expect(Object.isFrozen(sourceInputRegistry().languages[0].scoped_inputs)).toBe(true);
     expect(sourceInputRegistryDigest()).toBe(
-      "0071378775f3e774820d25bf1629f4fb47a402ed6f1892049966fb02d6716bc4",
+      "be69b6032e7219f30fd56d9e11bef847b226f1b964d1d5166d5beb0c9eea1e60",
     );
   });
 
