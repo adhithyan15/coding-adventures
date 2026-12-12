@@ -63,3 +63,29 @@ impl From<TwigParseError> for TwigTypeCheckError {
         TwigTypeCheckError::Parse(e)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::error::Error;
+
+    use crate::TwigTypeCheckError;
+
+    #[test]
+    fn parse_failures_remain_errors_with_the_parse_source_attached() {
+        let error = crate::type_check_source("(").unwrap_err();
+        assert!(matches!(&error, TwigTypeCheckError::Parse(_)));
+        assert!(error
+            .to_string()
+            .starts_with("parse error: TwigParseError at "));
+        let source = Error::source(&error).expect("parse error is retained as the source");
+        assert!(source.to_string().starts_with("TwigParseError at "));
+    }
+
+    #[test]
+    fn type_diagnostics_stay_in_successful_check_results() {
+        let result = crate::type_check_source("(module m (typed strict)) unresolved").unwrap();
+        assert!(!result.ok);
+        assert_eq!(result.errors.len(), 1);
+        assert!(result.errors[0].message.contains("unresolved"));
+    }
+}
