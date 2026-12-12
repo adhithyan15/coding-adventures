@@ -1,8 +1,8 @@
 [package]
 name = "hw-proof"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
-description = "Chip-generic hardware-proof engine (VER18): miter builders over cut AIGs, a budgeted SAT solve with a DRAT check, enumeration, sabotage controls and a deterministic receipt format. Slice 1: comb-equiv and step-equiv."
+description = "Chip-generic hardware-proof engine (VER18): miter builders over cut AIGs, a budgeted SAT solve with a DRAT check, enumeration, sabotage controls and a deterministic receipt format. Slice 1: comb-equiv and step-equiv. Slice 2: reset, invariant (1-induction with conjunct sets), bmc(N) and citation closure."
 license = "MIT"
 readme = "README.md"
 

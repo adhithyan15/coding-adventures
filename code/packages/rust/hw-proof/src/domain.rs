@@ -185,9 +185,7 @@ impl Concrete {
     }
 
     fn set(&mut self, f: DomainFault) {
-        if self.fault.is_none() {
-            self.fault = Some(f);
-        }
+        self.fault.get_or_insert(f);
     }
 
     /// Both operands usable: no earlier fault, and equal widths.
@@ -412,9 +410,7 @@ impl Symbolic {
     }
 
     fn set(&mut self, f: DomainFault) {
-        if self.fault.is_none() {
-            self.fault = Some(f);
-        }
+        self.fault.get_or_insert(f);
     }
 
     /// Record `TooLarge` if the graph passed its budget.
