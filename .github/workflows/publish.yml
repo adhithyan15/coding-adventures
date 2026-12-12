@@ -433,7 +433,9 @@ jobs:
   # rewritten gate.json, the gate script or git itself. The judge starts from a
   # fresh runner: it checks out the tagged tree, builds main's
   # ca-assurance-report OUTSIDE that tree and runs it against the report,
-  # re-packages the crate itself (Rust), and runs main's release_gate.py. Its
+  # inspects the pilot crate and expected Git objects as data (Rust), and runs
+  # main's release_gate.py. Unsupported Rust export profiles refuse; no
+  # candidate package manager/configuration is executed in this job. Its
   # gate.json is the only one attest and the publish jobs trust.
   judge:
     needs: [parse-tag, gate]
@@ -490,23 +492,18 @@ jobs:
           echo "artifact_file=$FILES" >> "$GITHUB_OUTPUT"
           echo "ARTIFACT=$RUNNER_TEMP/raw/$FILES" >> "$GITHUB_ENV"
 
-      - name: Re-package the crate here and require the same bytes (Rust)
+      - name: Check pilot source and crate correspondence without Cargo (Rust)
         if: needs.parse-tag.outputs.language == 'rust'
         env:
           PKG_DIR: ${{ needs.parse-tag.outputs.pkg_dir }}
           VERSION: ${{ needs.parse-tag.outputs.version }}
-          # A rust-toolchain file in the tree cannot pick another cargo.
-          RUSTUP_TOOLCHAIN: "1.100.0"
+          SOURCE_REVISION: ${{ github.sha }}
         run: |
           set -euo pipefail
-          CRATE=$(python3 -I -c 'import sys,tomllib; print(tomllib.load(open(sys.argv[1],"rb"))["package"]["name"])' "$PKG_DIR/Cargo.toml")
-          (cd "$PKG_DIR" && cargo package -p "$CRATE" --no-verify)
-          GOT=$(sha256sum "code/packages/rust/target/package/${CRATE}-${VERSION}.crate" | cut -d' ' -f1)
-          WANT=$(sha256sum "$ARTIFACT" | cut -d' ' -f1)
-          if [ "$GOT" != "$WANT" ]; then
-            echo "::error::the gate's .crate ($WANT) is not what this tree packages ($GOT)"
-            exit 1
-          fi
+          python3 -I "$RUNNER_TEMP/main/code/scripts/ver35_export_judge.py" \
+            --package "$PKG_DIR" --version "$VERSION" \
+            --source-revision "$SOURCE_REVISION" --git-dir "$GITHUB_WORKSPACE/.git" \
+            --artifact "$ARTIFACT"
 
       - name: Check the report with main's ca-assurance-report (F10a)
         env:
