@@ -5,11 +5,13 @@ from coding_adventures_test_bootstrap import (
     PbtOptions,
     check_property,
     fuzz_function,
+    gen_constant,
     gen_int,
     gen_list,
 )
 from ml_framework_core import Tensor, no_grad
 
+import ml_framework_keras.layers as layers_module
 from _harness import raises
 from ml_framework_keras.layers import (
     BatchNormalization,
@@ -518,6 +520,58 @@ class TestEmbedding:
         assert report.total_edges > 0
         assert not report.crashes
         assert report.timeouts == 0 and report.ooms == 0
+
+    def test_gradient_property_rejects_last_write_duplicate_mutant(self):
+        lookup_type = layers_module._EmbeddingLookupFunction
+        original_backward = lookup_type.backward
+
+        def last_write_mutant(function, grad_output):
+            embeddings = function.saved_tensors[0]
+            rows = function.saved_metadata["rows"]
+            output_dim = function.saved_metadata["output_dim"]
+            values = [0.0] * len(embeddings.data)
+            for batch_index, row in enumerate(rows):
+                source = batch_index * output_dim
+                destination = row * output_dim
+                for column in range(output_dim):
+                    values[destination + column] = grad_output.data[
+                        source + column
+                    ]
+            gradient = Tensor(values, function.saved_metadata["weight_shape"])
+            return gradient, None, None, None
+
+        try:
+            lookup_type.backward = last_write_mutant
+            verdict = check_property(
+                31,
+                gen_constant([2, 0, 2]),
+                self._gradient_oracle_holds,
+                PbtOptions(num_tests=1, ci=False),
+            )
+        finally:
+            lookup_type.backward = original_backward
+        assert verdict.passed is False
+
+    def test_gradient_property_rejects_wrong_row_mutant(self):
+        original_validate = layers_module._validate_embedding_indices
+
+        def wrong_row_mutant(indices, input_dim):
+            return [
+                (row + 1) % input_dim
+                for row in original_validate(indices, input_dim)
+            ]
+
+        try:
+            layers_module._validate_embedding_indices = wrong_row_mutant
+            verdict = check_property(
+                32,
+                gen_constant([2, 0, 2]),
+                self._gradient_oracle_holds,
+                PbtOptions(num_tests=1, ci=False),
+            )
+        finally:
+            layers_module._validate_embedding_indices = original_validate
+        assert verdict.passed is False
 
     @staticmethod
     def _gradient_oracle_holds(rows: list[int]) -> bool:

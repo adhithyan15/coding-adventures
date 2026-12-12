@@ -41,7 +41,7 @@ import math
 import random
 from typing import Any
 
-from ml_framework_core import Parameter, Tensor
+from ml_framework_core import Function, Parameter, Tensor
 
 from .activations import get_activation
 
@@ -646,6 +646,88 @@ class Flatten(Layer):
 # =========================================================================
 
 
+def _validate_embedding_indices(indices: Tensor, input_dim: int) -> list[int]:
+    """Validate flattened row IDs without narrowing exact Python integers.
+
+    Core tensors store Python values in a list. Accept exact ints and finite
+    integral floats, but do not silently turn a fractional token into another
+    vocabulary row with ``int(value)``.
+    """
+    rows: list[int] = []
+    for value in indices.data:
+        if type(value) is int:
+            row = value
+        elif type(value) is float:
+            if not math.isfinite(value) or not value.is_integer():
+                raise ValueError(
+                    f"Embedding indices must be finite integers, got {value!r}"
+                )
+            row = int(value)
+        else:
+            raise TypeError(
+                f"Embedding indices must be Python ints or floats, got "
+                f"{type(value).__name__}"
+            )
+
+        if row < 0 or row >= input_dim:
+            raise IndexError(f"Embedding index {row} out of range [0, {input_dim})")
+        rows.append(row)
+    return rows
+
+
+class _EmbeddingLookupFunction(Function):
+    """Lookup flattened IDs and scatter-add their gradients into the table."""
+
+    def forward(
+        self,
+        embeddings: Tensor,
+        indices: Tensor,
+        input_dim: int,
+        output_dim: int,
+    ) -> Tensor:
+        # Keep the input rank and every prefix dimension. Flatten only for the
+        # row loop; the output reshapes those row blocks back under the same
+        # prefix with an embedding width appended.
+        rows = _validate_embedding_indices(indices, input_dim)
+        output_data: list[float] = []
+        for row in rows:
+            start = row * output_dim
+            output_data.extend(embeddings.data[start : start + output_dim])
+
+        # Save the validated row sequence, not the mutable input Tensor. A
+        # caller may edit its ID buffer after the forward pass.
+        self.save_for_backward(embeddings)
+        self.saved_metadata["rows"] = tuple(rows)
+        self.saved_metadata["weight_shape"] = embeddings.shape
+        self.saved_metadata["output_dim"] = output_dim
+        self.saved_metadata["weight_device"] = embeddings.device
+        return Tensor(output_data, indices.shape + (output_dim,))
+
+    def backward(self, grad_output: Tensor) -> tuple[Tensor | None, ...]:
+        rows = self.saved_metadata["rows"]
+        weight_shape = self.saved_metadata["weight_shape"]
+        output_dim = self.saved_metadata["output_dim"]
+        gradient_data = [0.0] * (weight_shape[0] * weight_shape[1])
+
+        # Every occurrence contributes. Repeated IDs therefore accumulate,
+        # while rows absent from this call keep their zero contribution.
+        for index_position, row in enumerate(rows):
+            source = index_position * output_dim
+            destination = row * output_dim
+            for column in range(output_dim):
+                gradient_data[destination + column] += grad_output.data[
+                    source + column
+                ]
+
+        weight_gradient = Tensor(
+            gradient_data,
+            weight_shape,
+            device=self.saved_metadata["weight_device"],
+        )
+        # Index values are discrete categories, not differentiable inputs.
+        return weight_gradient, None, None, None
+
+
 class Embedding(Layer):
     """Map integer indices to dense vector representations.
 
@@ -680,6 +762,10 @@ class Embedding(Layer):
 
     def __init__(self, input_dim: int, output_dim: int, **kwargs: Any) -> None:
         super().__init__(**kwargs)
+        if type(input_dim) is not int or type(output_dim) is not int:
+            raise TypeError("input_dim and output_dim must be exact integers")
+        if input_dim <= 0 or output_dim <= 0:
+            raise ValueError("input_dim and output_dim must be positive")
         self.input_dim = input_dim
         self.output_dim = output_dim
         self.embeddings: Parameter | None = None
@@ -699,22 +785,12 @@ class Embedding(Layer):
         from the embedding matrix.
         """
         assert self.embeddings is not None
-        result_data: list[float] = []
-
-        for idx_float in inputs.data:
-            idx = int(idx_float)
-            if idx < 0 or idx >= self.input_dim:
-                raise IndexError(
-                    f"Embedding index {idx} out of range [0, {self.input_dim})"
-                )
-            # Fetch row `idx` from the embedding matrix
-            start = idx * self.output_dim
-            end = start + self.output_dim
-            result_data.extend(self.embeddings.data[start:end])
-
-        # Output shape: input_shape + (output_dim,)
-        output_shape = inputs.shape + (self.output_dim,)
-        return Tensor(result_data, output_shape)
+        return _EmbeddingLookupFunction.apply(
+            self.embeddings,
+            inputs,
+            self.input_dim,
+            self.output_dim,
+        )
 
     def get_config(self) -> dict[str, Any]:
         config = super().get_config()
