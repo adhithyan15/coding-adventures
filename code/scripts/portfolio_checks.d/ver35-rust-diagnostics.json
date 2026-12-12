@@ -1,0 +1,6 @@
+{
+  "description": "VER35aw bounded pinned Rust JSON refusal codes and direct primary injected-region correspondence; inert prose/child/span/UTF8/schema/budget controls, no authenticated receipt or publication verdict.",
+  "commands": [
+    ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_ver35_rust_diagnostics.py"]
+  ]
+}
