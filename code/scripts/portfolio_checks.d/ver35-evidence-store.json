@@ -1,0 +1,6 @@
+{
+  "description": "VER35v actual diagnostic bytes through shared CAS02, canonical unqualified root, verified cold restore and corruption/context/role/budget refusal; no approval or complete-closure claim.",
+  "commands": [
+    ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_ver35_evidence_store.py"]
+  ]
+}
