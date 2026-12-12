@@ -1,0 +1,6 @@
+{
+  "description": "VER35ab closed caller-pinned compiler metadata, safe snapshots, strict budgets and unqualified catalogs; no metadata execution.",
+  "commands": [
+    ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_ver35_compiler_metadata.py"]
+  ]
+}
