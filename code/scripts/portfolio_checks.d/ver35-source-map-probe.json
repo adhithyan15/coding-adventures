@@ -1,0 +1,6 @@
+{
+  "description": "VER35ar same inventory/MIR-tested native identity, independent source-byte receiver, specific source/hash/byte-budget/type refusals and isolated lifecycle; partial unauthenticated diagnostics only.",
+  "commands": [
+    ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_ver35_source_map_probe.py"]
+  ]
+}

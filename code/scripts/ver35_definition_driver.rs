@@ -16,6 +16,10 @@ use rustc_hir::def::{CtorKind, CtorOf, DefKind};
 use rustc_interface::interface::Compiler;
 use rustc_middle::mir::{Body, Operand, TerminatorKind};
 use rustc_middle::ty::{self, TyCtxt};
+use rustc_span::def_id::LOCAL_CRATE;
+use rustc_span::{
+    FileName, Pos, RemapPathScopeComponents, SourceFileHash, SourceFileHashAlgorithm,
+};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
 
@@ -26,7 +30,16 @@ enum Refusal {
     Unsupported,
     MirUnsupported,
     DefinitionBudget,
+    SourceUnsupported,
+    SourceBudget,
     Premise,
+}
+
+#[derive(Clone, Copy)]
+enum Output {
+    Definitions,
+    Mir,
+    Sources { wrong_hash: bool },
 }
 
 // An exhaustive compiler enum match is deliberate. A future compiler variant
@@ -339,21 +352,150 @@ fn mir_projection(tcx: TyCtxt<'_>, crate_name: &'static str) -> Result<String, R
     Ok(output)
 }
 
+struct LocalSourceRow {
+    index: u32,
+    raw_length: u32,
+    raw_hash: String,
+    normalized_length: u32,
+    normalized_hash: String,
+}
+
+fn sha256_text(hash: SourceFileHash) -> Result<String, Refusal> {
+    if hash.kind != SourceFileHashAlgorithm::Sha256 {
+        return Err(Refusal::SourceUnsupported);
+    }
+    let encoded = hash.to_string();
+    let hex = encoded.strip_prefix("sha256=").ok_or(Refusal::Premise)?;
+    if hex.len() != 64
+        || !hex
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+    {
+        return Err(Refusal::Premise);
+    }
+    Ok(hex.to_owned())
+}
+
+fn source_snapshot(tcx: TyCtxt<'_>) -> Result<String, Refusal> {
+    // This is one SourceMap snapshot, not an audit of every loader/binary read.
+    // Imported/virtual slots retain their identities as explicitly unprojected.
+    const MAX_SOURCE: u32 = 8 * 1024 * 1024;
+    let sources = tcx.sess.source_map().files();
+    if sources.len() > MAX_ROWS as usize {
+        return Err(Refusal::SourceBudget);
+    }
+    let mut local = BTreeMap::new();
+    let mut imported = Vec::new();
+    let mut virtuals = Vec::new();
+    for (index, source) in sources.iter().enumerate() {
+        let index = u32::try_from(index).map_err(|_| Refusal::SourceBudget)?;
+        if source.cnum != LOCAL_CRATE {
+            imported.push(index);
+            continue;
+        }
+        let path = match &source.name {
+            FileName::Real(name) => match name.path(RemapPathScopeComponents::DIAGNOSTICS).to_str()
+            {
+                Some("/input/source-fixture.rs") => "/input/source-fixture.rs",
+                Some("/input/source_module.rs") => "/input/source_module.rs",
+                _ => return Err(Refusal::SourceUnsupported),
+            },
+            FileName::CfgSpec(_)
+            | FileName::Anon(_)
+            | FileName::MacroExpansion(_)
+            | FileName::ProcMacroSourceCode(_)
+            | FileName::CliCrateAttr(_)
+            | FileName::Custom(_)
+            | FileName::DocTest(..)
+            | FileName::InlineAsm(_) => {
+                virtuals.push(index);
+                continue;
+            }
+        };
+        if source.unnormalized_source_len > MAX_SOURCE {
+            return Err(Refusal::SourceBudget);
+        }
+        let text = source.src.as_ref().ok_or(Refusal::SourceUnsupported)?;
+        let normalized_length = source.normalized_source_len.to_u32();
+        if text.len() != normalized_length as usize
+            || normalized_length > source.unnormalized_source_len
+        {
+            return Err(Refusal::Premise);
+        }
+        let row = LocalSourceRow {
+            index,
+            raw_length: source.unnormalized_source_len,
+            raw_hash: sha256_text(source.src_hash)?,
+            normalized_length,
+            normalized_hash: sha256_text(SourceFileHash::new_in_memory(
+                SourceFileHashAlgorithm::Sha256,
+                text.as_bytes(),
+            ))?,
+        };
+        if local.insert(path, row).is_some() {
+            return Err(Refusal::SourceUnsupported);
+        }
+    }
+    if local.len() != 2 {
+        return Err(Refusal::SourceUnsupported);
+    }
+    let mut rows = String::from("[");
+    for (position, (path, row)) in local.iter().enumerate() {
+        if position > 0 {
+            rows.push(',');
+        }
+        // Paths are closed constants and hashes checked lowercase hex, so no
+        // arbitrary string escaping or source text enters the wire record.
+        write!(rows, concat!(
+            "{{\"index\":{index},\"kind\":\"local-text\",\"normalized_length\":{normalized_length},",
+            "\"normalized_sha256\":\"{normalized_hash}\",\"path\":\"{path}\",",
+            "\"raw_length\":{raw_length},\"raw_sha256\":\"{raw_hash}\"}}"
+        ), index=row.index, normalized_length=row.normalized_length, normalized_hash=row.normalized_hash,
+           path=path, raw_length=row.raw_length, raw_hash=row.raw_hash).map_err(|_| Refusal::Premise)?;
+    }
+    rows.push(']');
+    let output = format!(concat!(
+        "{{\"capability_verdict\":\"not-evaluated\",",
+        "\"compiler_commit\":\"0ef1bc386059596dada8fb65b50425aab2ea637a\",",
+        "\"crate_name\":\"ver35_source_fixture\",\"edition\":\"2021\",\"eligibility\":\"not-evaluated\",",
+        "\"files\":{rows},\"hash_algorithm\":\"sha256\",\"normalization\":\"utf8-bom-crlf-v1\",",
+        "\"optimization\":\"opt-level-0\",\"panic\":\"abort\",\"profile\":\"fixed-fixture\",",
+        "\"schema\":\"ver35-local-source-map-v1\",\"scope\":\"local-text-source-map-snapshot\",",
+        "\"semantic_completeness\":\"not-established\",\"snapshot\":\"after-analysis\",",
+        "\"target\":\"x86_64-unknown-linux-gnu\",\"unprojected_imported_indices\":{imported},",
+        "\"unprojected_virtual_indices\":{virtuals}}}\n"
+    ), rows=rows, imported=numbers(&imported), virtuals=numbers(&virtuals));
+    if output.len() > 64 * 1024 {
+        return Err(Refusal::Premise);
+    }
+    Ok(output)
+}
+
 struct Extractor {
     result: Option<Result<(), Refusal>>,
     crate_name: &'static str,
-    project_mir: bool,
+    output: Output,
 }
 
 impl Callbacks for Extractor {
+    fn config(&mut self, config: &mut rustc_interface::interface::Config) {
+        if let Output::Sources { wrong_hash } = self.output {
+            config.opts.unstable_opts.src_hash_algorithm = Some(if wrong_hash {
+                SourceFileHashAlgorithm::Md5
+            } else {
+                SourceFileHashAlgorithm::Sha256
+            });
+        }
+    }
+
     fn after_analysis<'tcx>(&mut self, _compiler: &Compiler, tcx: TyCtxt<'tcx>) -> Compilation {
-        let (result, output) = if self.project_mir {
-            (
+        let (result, output) = match self.output {
+            Output::Mir => (
                 mir_projection(tcx, self.crate_name),
                 "/out/mir-projection.json",
-            )
-        } else {
-            (inventory(tcx, self.crate_name), "/out/definitions.json")
+            ),
+            Output::Definitions => (inventory(tcx, self.crate_name), "/out/definitions.json"),
+            Output::Sources { .. } => (source_snapshot(tcx), "/out/source-map.json"),
         };
         self.result = Some(
             result.and_then(|record| std::fs::write(output, record).map_err(|_| Refusal::Premise)),
@@ -370,20 +512,31 @@ fn main() -> std::process::ExitCode {
         (None, None) => Some((
             "ver35_definition_fixture",
             "/input/definition-fixture.rs",
-            false,
+            Output::Definitions,
         )),
-        (Some(mode), None) if mode == "installed-codec" => {
-            Some(("wasm_leb128", "/input/codec/src/lib.rs", false))
-        }
-        (Some(mode), None) if mode == "mir-fixture" => {
-            Some(("ver35_definition_fixture", "/input/mir-fixture.rs", true))
-        }
+        (Some(mode), None) if mode == "installed-codec" => Some((
+            "wasm_leb128",
+            "/input/codec/src/lib.rs",
+            Output::Definitions,
+        )),
+        (Some(mode), None) if mode == "mir-fixture" => Some((
+            "ver35_definition_fixture",
+            "/input/mir-fixture.rs",
+            Output::Mir,
+        )),
         (Some(mode), None) if mode == "mir-installed" => {
-            Some(("wasm_leb128", "/input/codec/src/lib.rs", true))
+            Some(("wasm_leb128", "/input/codec/src/lib.rs", Output::Mir))
         }
+        (Some(mode), None) if mode == "source-fixture" || mode == "source-hash-control" => Some((
+            "ver35_source_fixture",
+            "/input/source-fixture.rs",
+            Output::Sources {
+                wrong_hash: mode == "source-hash-control",
+            },
+        )),
         _ => None,
     };
-    let Some((crate_name, source, project_mir)) = context else {
+    let Some((crate_name, source, output)) = context else {
         eprintln!("ver35 definition producer refused");
         return std::process::ExitCode::from(4);
     };
@@ -409,7 +562,7 @@ fn main() -> std::process::ExitCode {
     let mut extractor = Extractor {
         result: None,
         crate_name,
-        project_mir,
+        output,
     };
     let status = rustc_driver::catch_with_exit_code(|| {
         rustc_driver::run_compiler(&arguments, &mut extractor)
@@ -430,6 +583,14 @@ fn main() -> std::process::ExitCode {
         Some(Err(Refusal::DefinitionBudget)) => {
             eprintln!("ver35 definition budget exceeded");
             std::process::ExitCode::from(6)
+        }
+        Some(Err(Refusal::SourceUnsupported)) => {
+            eprintln!("ver35 local source map unsupported");
+            std::process::ExitCode::from(7)
+        }
+        Some(Err(Refusal::SourceBudget)) => {
+            eprintln!("ver35 local source map budget exceeded");
+            std::process::ExitCode::from(8)
         }
         Some(Err(Refusal::Premise)) | None => {
             eprintln!("ver35 definition producer refused");

@@ -69,6 +69,8 @@ PROFILES = CASES | {"installed-codec": ("/input/codec/src/lib.rs", "/out/codec.r
                     "native-positive": ("/input/native.rs", "/out/native-fixture"),
                     "native-missing": ("/input/native.rs", "/out/native-fixture"),
                     "installed-validator": ("/input/validator/tests/runtime_capability.rs", "/out/codec-validator")} | {
+                        "source-map-" + name: ("/input/source-fixture.rs", "/out/source-map.json")
+                        for name in ("valid", "unsupported", "hash-control", "byte-budget", "type-error")} | {
                         case: ("/input/codec/src/lib.rs", "/out/codec.rlib") for case in NOSTD_CASES}
 UNUSED_SANITIZERS = {f"librustc-stable_rt.{name}.a" for name in
                      ("tsan", "dfsan", "ubsan", "msan", "safestack", "lsan", "rtsan", "asan")}
@@ -78,7 +80,8 @@ DRIVER_BUILDS = frozenset(("trusted-driver-build", "trusted-definition-driver-bu
 DEFINITION_RUNS = frozenset(("definition-driver-valid", "definition-driver-unsupported", "definition-driver-type-error",
                             "definition-driver-argument-error", "definition-driver-installed"))
 TYPED_MIR_RUNS = frozenset(("typed-mir-valid", "typed-mir-unsupported", "typed-mir-type-error", "typed-mir-definition-budget", "typed-mir-installed"))
-DRIVER_RUNS = DEFINITION_RUNS | TYPED_MIR_RUNS | {"fixed-driver-valid", "fixed-driver-type-error"}
+SOURCE_MAP_RUNS = frozenset("source-map-" + name for name in ("valid", "unsupported", "hash-control", "byte-budget", "type-error"))
+DRIVER_RUNS = DEFINITION_RUNS | TYPED_MIR_RUNS | SOURCE_MAP_RUNS | {"fixed-driver-valid", "fixed-driver-type-error"}
 
 
 class CompilerError(Exception):
@@ -264,6 +267,8 @@ def _arguments(name, image, case):
 
 
 def _profile_argv(case):
+    if case in SOURCE_MAP_RUNS:
+        return ("/opt/rust/bin/ver35-definition-driver", "source-hash-control" if case == "source-map-hash-control" else "source-fixture")
     if case == "typed-mir-installed":
         return ("/opt/rust/bin/ver35-definition-driver", "mir-installed")
     if case in TYPED_MIR_RUNS:
@@ -284,7 +289,17 @@ def _case(case, frame):
     projection = None
     definition_count = None
     valid = status == 0 and not stdout and not stderr and len(artifact) >= 256 and artifact.startswith(b"!<arch>\n")
-    if case in ("typed-mir-valid", "typed-mir-installed"):
+    if case == "source-map-valid":
+        # Transport only. The fixed application must independently compare the
+        # packet with exact original fixture bytes using the pure receiver.
+        valid = status == 0 and not stdout and not stderr and 0 < len(artifact) <= 64 * 1024
+    elif case in ("source-map-unsupported", "source-map-hash-control"):
+        valid = status == 7 and not stdout and not artifact and stderr == b"ver35 local source map unsupported\n"
+    elif case == "source-map-byte-budget":
+        valid = status == 8 and not stdout and not artifact and stderr == b"ver35 local source map budget exceeded\n"
+    elif case == "source-map-type-error":
+        valid = status == 1 and not stdout and not artifact and b"error[E0308]" in stderr
+    elif case in ("typed-mir-valid", "typed-mir-installed"):
         from ver35_mir_projection import ProjectionError, decode_projection
         try:
             decode_projection(artifact, profile="installed-codec" if case == "typed-mir-installed" else "fixed-fixture")
