@@ -17,3 +17,8 @@ header LOAD. Require canonical LOAD order too. A passive metadata-only refusal
 control covers the alias; no fixture is executed. Before trusting native
 metadata, model the loader's selection rules rather than a convenient unique
 mapping chosen only by the checker.
+
+All original statement/branch controls passed before this review finding;
+coverage did not model the alternate loader selection. Keep semantic passive
+controls alongside coverage. Likewise, require explicit non-executable stack
+metadata rather than assuming a missing header has a safe host default.

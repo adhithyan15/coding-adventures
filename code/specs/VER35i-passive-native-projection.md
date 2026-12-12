@@ -27,8 +27,9 @@ Require exact header/program entry sizes, one to 128 program headers and a
 64 MiB file limit. Check every segment's file bounds, address arithmetic,
 file/memory sizes and alignment. Bound mapped sizes to 512 MiB, alignment to
 2 MiB; reject overlapping LOAD virtual ranges or rounded mapping pages,
-writable-executable LOADs and
-executable stack. The entry point must be in executable file-backed LOAD data.
+writable-executable LOADs, and require exactly one explicit non-executable
+GNU_STACK header rather than assuming a missing header's host default.
+The entry point must be in executable file-backed LOAD data.
 Admit only standard LOAD/DYNAMIC/INTERP/NOTE/PHDR/TLS, NULL and reviewed GNU
 EH_FRAME/STACK/RELRO/PROPERTY headers.
 
