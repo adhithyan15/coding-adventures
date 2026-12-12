@@ -2,12 +2,12 @@
  * refresh-diagrams.test.ts — the spawn guard rails and envelope validation of
  * the refresh program (MD05 §3.4, §3.9).  Nothing here spawns a process.
  */
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, readSync, readdirSync, rmSync, symlinkSync, truncateSync, writeFileSync, writeSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
-import { sourceSha256 } from "@coding-adventures/mermaid-diagram-image";
-import { envelopeProblem, readEnvelopeCache, resolveExecutable, writeEnvelopeCache } from "./refresh-diagrams.ts";
+import { DEFAULT_BOUNDS, sourceSha256 } from "@coding-adventures/mermaid-diagram-image";
+import { envelopeProblem, readEnvelopeCache, resolveExecutable, writeEnvelopeCache, type ReadChunk } from "./refresh-diagrams.ts";
 
 function unsupportedSymlinkHost(error: unknown): boolean {
   const code = typeof error === "object" && error !== null && "code" in error ? (error as NodeJS.ErrnoException).code : undefined;
@@ -16,6 +16,56 @@ function unsupportedSymlinkHost(error: unknown): boolean {
 
 describe("envelope cache filesystem boundary", () => {
   const fileName = `${"a".repeat(64)}.envelope.json`;
+
+  it("refuses an oversized regular cache file before calling the reader", () => {
+    const root = mkdtempSync(join(tmpdir(), "refresh-cache-large-"));
+    try {
+      const file = join(root, "code", "sites", "products", "data", "diagrams", fileName);
+      mkdirSync(join(root, "code", "sites", "products", "data", "diagrams"), { recursive: true });
+      writeFileSync(file, "");
+      truncateSync(file, DEFAULT_BOUNDS.maxEnvelopeBytes + 1);
+      let readCalls = 0;
+      const observeReads: ReadChunk = (fd, buffer, offset, length, position) => {
+        readCalls += 1;
+        return readSync(fd, buffer, offset, length, position);
+      };
+      expect(() => readEnvelopeCache(root, file, observeReads)).toThrow(/larger than/);
+      expect(readCalls).toBe(0);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("caps reads at one byte over the envelope limit if a regular file grows after fstat", () => {
+    const root = mkdtempSync(join(tmpdir(), "refresh-cache-growth-"));
+    try {
+      const cache = join(root, "code", "sites", "products", "data", "diagrams");
+      const file = join(cache, fileName);
+      mkdirSync(cache, { recursive: true });
+      writeFileSync(file, "small before open");
+      let grew = false;
+      let observedBytes = 0;
+      const growDuringRead: ReadChunk = (fd, buffer, offset, length, position) => {
+        if (!grew) {
+          grew = true;
+          const writer = openSync(file, "r+");
+          try {
+            const growth = Buffer.alloc(DEFAULT_BOUNDS.maxEnvelopeBytes + 1, 0x61);
+            writeSync(writer, growth, 0, growth.length, 0);
+          } finally {
+            closeSync(writer);
+          }
+        }
+        const bytesRead = readSync(fd, buffer, offset, length, position);
+        observedBytes += bytesRead;
+        return bytesRead;
+      };
+      expect(() => readEnvelopeCache(root, file, growDuringRead)).toThrow(/grew beyond/);
+      expect(observedBytes).toBe(DEFAULT_BOUNDS.maxEnvelopeBytes + 1);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
 
   it("creates missing cache directories and refuses to replace an existing file", () => {
     const root = mkdtempSync(join(tmpdir(), "refresh-cache-"));

@@ -21,9 +21,9 @@
  */
 
 import type { BlockNode } from "@coding-adventures/document-ast";
-import { MAX_SOURCE_BYTES, readEnvelope, sourceSha256 } from "@coding-adventures/mermaid-diagram-image";
+import { DEFAULT_BOUNDS, MAX_SOURCE_BYTES, readEnvelope, sourceSha256 } from "@coding-adventures/mermaid-diagram-image";
 import { execFileSync } from "node:child_process";
-import { closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import { closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { DIAGRAM_CACHE_DIR, envelopePath } from "./diagrams.ts";
@@ -32,6 +32,7 @@ import { parseProductModel } from "./model.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(here, "../../..");
+export type ReadChunk = (descriptor: number, buffer: Buffer, offset: number, length: number, position: number | null) => number;
 
 /** Every Mermaid fence under these blocks, in document order, found with an explicit stack. */
 export function mermaidFences(blocks: readonly BlockNode[]): string[] {
@@ -142,14 +143,47 @@ function cacheTargetExistsAsRegularFile(file: string): boolean {
   }
 }
 
-/** Read one cache entry without following a symlinked target or parent. */
-export function readEnvelopeCache(repoRoot: string, file: string): string | null {
+/**
+ * Read one already-open cache descriptor, rejecting oversized files before
+ * reading and bounding growth to one overflow byte beyond the canonical limit.
+ */
+export function readBoundedEnvelopeDescriptor(
+  descriptor: number,
+  file: string,
+  readChunk: ReadChunk = (fd, buffer, offset, length, position) => readSync(fd, buffer, offset, length, position),
+): string {
+  const limit = DEFAULT_BOUNDS.maxEnvelopeBytes;
+  const initialSize = fstatSync(descriptor).size;
+  if (initialSize > limit) throw new Error(`Mermaid cache file is larger than ${limit} bytes: ${file}`);
+
+  const chunks: Buffer[] = [];
+  let totalBytes = 0;
+  while (totalBytes <= limit) {
+    const buffer = Buffer.alloc(Math.min(64 * 1024, limit + 1 - totalBytes));
+    const bytesRead = readChunk(descriptor, buffer, 0, buffer.length, null);
+    if (bytesRead === 0) break;
+    totalBytes += bytesRead;
+    if (totalBytes > limit) throw new Error(`Mermaid cache file grew beyond ${limit} bytes while reading: ${file}`);
+    chunks.push(buffer.subarray(0, bytesRead));
+  }
+
+  const finalSize = fstatSync(descriptor).size;
+  if (finalSize !== totalBytes) throw new Error(`Mermaid cache file changed while reading: ${file}`);
+  return Buffer.concat(chunks, totalBytes).toString("utf8");
+}
+
+/** Read one bounded cache entry without following a symlinked target or parent. */
+export function readEnvelopeCache(
+  repoRoot: string,
+  file: string,
+  readChunk: ReadChunk = (fd, buffer, offset, length, position) => readSync(fd, buffer, offset, length, position),
+): string | null {
   if (!ensureCacheParents(repoRoot, file, false) || !cacheTargetExistsAsRegularFile(file)) return null;
   const noFollow = constants.O_NOFOLLOW ?? 0;
   const descriptor = openSync(file, constants.O_RDONLY | noFollow);
   try {
     if (!fstatSync(descriptor).isFile()) throw new Error(`refusing non-regular Mermaid cache file: ${file}`);
-    return readFileSync(descriptor, "utf8");
+    return readBoundedEnvelopeDescriptor(descriptor, file, readChunk);
   } finally {
     closeSync(descriptor);
   }
