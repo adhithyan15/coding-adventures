@@ -64,7 +64,7 @@ pub struct Program {
 /// make the `captures` run's per-thread state (and its copy-on-write clones)
 /// enormous — a denial-of-service. A cap far above any real pattern (Engram's
 /// media-tag regex has 3) bounds it; over-limit patterns are rejected at compile.
-const MAX_GROUPS: usize = 1000;
+pub(crate) const MAX_GROUPS: usize = 1_000;
 
 /// Compile an AST into a [`Program`]. `group_count` is the number of capturing
 /// groups; `flags` carries case-insensitivity and dot-all. `max_insts` caps the

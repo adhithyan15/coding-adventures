@@ -117,7 +117,7 @@ const NEST_LIMIT: u32 = 250;
 /// Maximum repetition bound accepted in `{m}`/`{m,n}`. A pattern requesting more
 /// (e.g. `a{4000000000}`) is rejected at parse time, so the compiler never tries
 /// to expand billions of copies (a memory / CPU DoS).
-const REPEAT_LIMIT: u32 = 100_000;
+pub(crate) const REPEAT_LIMIT: u32 = 100_000;
 
 /// Parse `pattern` into an [`Ast`], returning the tree, the number of capturing
 /// groups, and any leading inline flags.
