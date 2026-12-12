@@ -964,6 +964,38 @@ mod tests {
         assert!(r.errors.is_empty());
     }
 
+    #[test]
+    fn check_program_with_globals_off_override_skips_strict_module() {
+        let program = parse("(module m (typed strict)) undefined-var")
+            .expect("strict module source should parse");
+        let result = check_program_with_globals(
+            &program,
+            Some(TypedMode::Off),
+            &std::collections::HashMap::new(),
+        );
+
+        assert_eq!(result.typed_ast.program, program);
+        assert!(result.typed_ast.env.globals.is_empty());
+        assert!(result.errors.is_empty());
+        assert!(result.ok);
+    }
+
+    #[test]
+    fn check_program_with_globals_lenient_override_keeps_diagnostics_but_is_ok() {
+        let program = parse("(module m (typed strict)) (define x 1) undefined-var")
+            .expect("strict module source should parse");
+        let result = check_program_with_globals(
+            &program,
+            Some(TypedMode::Lenient),
+            &std::collections::HashMap::new(),
+        );
+
+        assert!(result.typed_ast.env.globals.contains_key("x"));
+        assert_eq!(result.errors.len(), 1);
+        assert!(result.errors[0].message.contains("undefined-var"));
+        assert!(result.ok);
+    }
+
     // ── Direct check_program path ─────────────────────────────────────────
 
     #[test]
