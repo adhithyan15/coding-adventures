@@ -4,7 +4,7 @@
 //! [`intel4004_encoder`].  Mirror of `ge225-backend` /
 //! `aarch64-backend` in shape and intent.
 //!
-//! ## Scope (v0.2.0)
+//! ## Scope (v0.3.0)
 //!
 //! Same op set the deprecated `iir-to-intel4004` v0.3.0 covered,
 //! but consuming **monomorphised CIR** (`const_i64`, `ret_i64`,
@@ -14,9 +14,10 @@
 //! |--------|---------------|----------|
 //! | Constants | `const_i8` … `const_i64`, `const_u8` … `const_u64`, `const_bool` | `(XCH r_evict)?` + `LDM n` |
 //! | Move | `mov_*` | `(XCH r_evict_src)?` + `LD r_src` + `XCH r_dest` |
+//! | Nib `u4` addition | `add_u4` | `LD r_lhs; CLC; ADD r_rhs` |
 //! | Globals | `global_store`, `global_load` | module slot → DCL/FIM/SRC + WRM/RDM or WR0..3/RD0..3 |
 //! | Returns | `ret_*`, `ret_void` | `(LD r_var)?` + `JUN 0x000` (halt loop) |
-//! | Anything else | — | returns `None` (graceful AOT/JIT fallback) |
+//! | Anything else, including other arithmetic | — | returns `None` (graceful AOT/JIT fallback) |
 //!
 //! ## Why is `Backend::run` not implemented?
 //!
@@ -27,8 +28,8 @@
 //! `Backend::run` panics with a clear message.
 
 use intel4004_encoder::{
-    encode_dcl, encode_fim, encode_ld, encode_ldm, encode_rd_status, encode_rdm, encode_src,
-    encode_wr_status, encode_wrm, encode_xch, HALT_LOOP,
+    encode_add, encode_clc, encode_dcl, encode_fim, encode_ld, encode_ldm, encode_rd_status,
+    encode_rdm, encode_src, encode_wr_status, encode_wrm, encode_xch, HALT_LOOP,
 };
 use jit_core::backend::{Backend, FunctionContext};
 use jit_core::cir::{CIRInstr, CIROperand};
@@ -187,6 +188,41 @@ fn compile_single_function(
             bytes.push(encode_xch(r_dest));
             env.insert(dest.to_string(), r_dest);
             acc_owner = None;
+            continue;
+        }
+
+        // ── add_u4: clear carry, then add one nibble register ────────
+        //
+        // The 4004 ADD instruction includes the carry flag as an input. Nib's
+        // `u4` addition is ordinary modulo-16 addition, so clear carry for
+        // every operation; otherwise an earlier overflowing add would leak
+        // into the next sum. The result remains in ACC, just like a const or
+        // global load, and is spilled only when a later instruction needs it.
+        if op == "add_u4" {
+            let dest = require_dest(instr, op)?;
+            let lhs = parse_var_src(instr, 0, op)?;
+            let rhs = parse_var_src(instr, 1, op)?;
+
+            if !env.contains_key(&lhs) {
+                return Err(BackendError::UndefinedVariable(lhs));
+            }
+            if !env.contains_key(&rhs) {
+                return Err(BackendError::UndefinedVariable(rhs));
+            }
+
+            evict_acc(&mut bytes, &mut env, &mut acc_owner, &mut next_reg)?;
+            let lhs_reg = env[&lhs];
+            let rhs_reg = env[&rhs];
+            if lhs_reg == ACC_MARKER || rhs_reg == ACC_MARKER {
+                return Err(BackendError::InvalidOperand(
+                    "add_u4 operand remained in the accumulator after eviction".into(),
+                ));
+            }
+            bytes.push(encode_ld(lhs_reg));
+            bytes.push(encode_clc());
+            bytes.push(encode_add(rhs_reg));
+            env.insert(dest.to_string(), ACC_MARKER);
+            acc_owner = Some(dest.to_string());
             continue;
         }
 

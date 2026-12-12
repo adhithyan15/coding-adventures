@@ -8701,8 +8701,11 @@ version = "0.1.0"
 name = "intel4004-backend"
 version = "0.2.0"
 dependencies = [
+ "aot-core",
  "intel4004-encoder",
+ "intel4004-simulator",
  "jit-core",
+ "nib-iir-compiler",
  "vm-core",
 ]
 
