@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add source-to-compiled-runtime canaries for all 256 `u4` input pairs for
+  wrapping and saturating addition, with independent interpreter/oracle checks.
 - Lower Nib `<<` and `>>` expressions to typed IIR `shl` and `shr` operations,
   including constant folding for shift expressions.
 

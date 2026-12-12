@@ -31,7 +31,7 @@ test("v2 tempDir cleanup belongs to its test, including failure and concurrent c
     const bootstrapPackage = join(cwd, "node_modules", "@coding-adventures", "test-bootstrap", "package.json");
     const bootstrap = JSON.parse(readFileSync(bootstrapPackage, "utf8")) as { main: string };
     const bootstrapEntry = join(join(cwd, "node_modules", "@coding-adventures", "test-bootstrap"), bootstrap.main);
-    const childArgs = ["--experimental-transform-types", "--import", RESOLVER, "--test", child];
+    const childArgs = ["--experimental-transform-types", "--import", pathToFileURL(RESOLVER).href, "--test", child];
     const fixtureRoot = realpathSync(fixtures);
     const source = `
       import assert from "node:assert/strict";

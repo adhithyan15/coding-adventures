@@ -390,7 +390,7 @@ func TestBoundaryDigestAndCallerInputsAreStable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if digest != "9aea14c15c0aa2370fec89cbbbc2ac6f5e44fcf0d31541911d9591e6888276ce" {
+	if digest != "97b130eb66775e29dbfce5b466e7974d35884602f1084b368c8d4a1dfb788d30" {
 		t.Fatalf("boundary digest = %s", digest)
 	}
 

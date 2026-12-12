@@ -3,7 +3,7 @@
  * mux/dmux arity, n-ary caps, checked dependency results.
  * Spies assert that NO caller coercion hook ever runs for rejected values.
  */
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import {
   NOT, AND, OR, XOR, NAND, NOR, XNOR, nandNot, nandAnd, nandOr, nandXor,
   nandNor, nandXnor, andN, orN, xorN, mux, dmux, validateBit,

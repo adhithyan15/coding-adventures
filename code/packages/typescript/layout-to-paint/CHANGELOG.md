@@ -8,6 +8,10 @@
 
 ### Changed
 
+- Migrated test runner from Vitest (`vitest`, `@vitest/coverage-v8`) to
+  `@coding-adventures/test-bootstrap` and Node's native test runner
+  (`node --test --experimental-transform-types` with
+  `--experimental-test-coverage --test-coverage-lines=80`).
 - Baseline offset in the `PaintText` emit path is now `font.size * 0.93` (was `0.8`). This matches `fontBoundingBoxAscent` for typical Latin fonts, which the canvas measurer now reports as the box height — the two numbers need to agree or tokens on the same line render at different baselines.
 
 ## [0.1.0] — 2026-04-04

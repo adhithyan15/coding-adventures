@@ -10,7 +10,7 @@
  *   - Clean source produces no diagnostics
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { ParseCache } from "../src/parse-cache.js";
 import type { LanguageBridge } from "../src/language-bridge.js";
 import type { Token, Diagnostic, DiagnosticSeverity } from "../src/types.js";
