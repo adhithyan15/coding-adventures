@@ -1,0 +1,6 @@
+{
+  "description": "VER35q immutable caller-pinned validator support bytes, closed roles, identity drift and strict admission; no source-authentication or eligibility claim.",
+  "commands": [
+    ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_ver35_validator_support.py"]
+  ]
+}
