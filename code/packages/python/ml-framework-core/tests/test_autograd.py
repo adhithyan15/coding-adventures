@@ -2,8 +2,41 @@
 
 from _harness import raises
 
+from coding_adventures_test_bootstrap import (
+    FuzzOptions,
+    PbtOptions,
+    check_property,
+    fuzz_function,
+    gen_bool,
+    gen_tuple,
+)
+from ml_framework_core.parameter import Parameter
 from ml_framework_core.autograd import Function, is_grad_enabled, no_grad
 from ml_framework_core.tensor import Tensor
+
+
+class _AliasFunction(Function):
+    """Test Function whose forward returns its input object directly."""
+
+    def forward(self, value):
+        return value
+
+    def backward(self, gradient):
+        return (gradient,)
+
+
+class _ExplicitGradFunction(Function):
+    """Test Function that returns a newly-created, explicitly tracked tensor."""
+
+    returned: Tensor | None = None
+
+    def forward(self, value):
+        output = Tensor(list(value.data), value.shape, requires_grad=True)
+        type(self).returned = output
+        return output
+
+    def backward(self, gradient):
+        return (gradient,)
 
 # =========================================================================
 # Simple gradients
@@ -219,8 +252,37 @@ class TestNoGrad:
         x = Tensor.from_list([1.0, 2.0], requires_grad=True)
         with no_grad():
             y = x + 1.0
-        # Operations still compute, but no_grad state is tracked
+        # Forward arithmetic still runs while Function.apply suppresses its graph.
         assert y.data == [2.0, 3.0]
+        assert y.requires_grad is False
+        assert y.grad_fn is None
+
+    def test_no_grad_suppresses_composed_operations(self):
+        x = Tensor.from_list([2.0], requires_grad=True)
+        with no_grad():
+            scaled = x * 3.0
+            total = scaled.sum()
+        assert scaled.data == [6.0]
+        assert total.data == [6.0]
+        assert not scaled.requires_grad and scaled.grad_fn is None
+        assert not total.requires_grad and total.grad_fn is None
+        assert x.requires_grad and x.grad_fn is None
+
+    def test_tracking_enabled_still_builds_computation_graphs(self):
+        x = Tensor.from_list([2.0], requires_grad=True)
+        result = (x * 3.0).sum()
+        assert result.requires_grad is True
+        assert result.grad_fn is not None
+        result.backward()
+        assert x.grad is not None and x.grad.data == [3.0]
+
+    def test_nested_no_grad_restores_outer_state(self):
+        with no_grad():
+            assert is_grad_enabled() is False
+            with no_grad():
+                assert is_grad_enabled() is False
+            assert is_grad_enabled() is False
+        assert is_grad_enabled() is True
 
     def test_is_grad_enabled_default(self):
         assert is_grad_enabled() is True
@@ -232,6 +294,126 @@ class TestNoGrad:
         except ValueError:
             pass
         assert is_grad_enabled() is True
+
+    def test_nested_exception_restores_outer_state(self):
+        with no_grad():
+            try:
+                with no_grad():
+                    raise ValueError("nested failure")
+            except ValueError:
+                pass
+            assert is_grad_enabled() is False
+        assert is_grad_enabled() is True
+
+    def test_explicit_tensor_and_parameter_tracking_is_unchanged(self):
+        with no_grad():
+            explicit_tensor = Tensor.from_list([1.0], requires_grad=True)
+            explicit_factory = Tensor.ones(1, requires_grad=True)
+            ordinary_tensor = Tensor.zeros(1)
+            parameter = Parameter(Tensor.ones(1))
+            frozen_parameter = Parameter(Tensor.ones(1), requires_grad=False)
+
+        assert explicit_tensor.requires_grad is True
+        assert explicit_factory.requires_grad is True
+        assert ordinary_tensor.requires_grad is False
+        assert parameter.requires_grad is True
+        assert frozen_parameter.requires_grad is False
+
+    def test_alias_forward_is_detached_without_mutating_input(self):
+        leaf = Tensor.from_list([2.0], requires_grad=True)
+        upstream = leaf * 3.0
+        original_grad_fn = upstream.grad_fn
+
+        with no_grad():
+            result = _AliasFunction.apply(upstream)
+
+        assert result is not upstream
+        assert result.data == upstream.data == [6.0]
+        assert result.requires_grad is False and result.grad_fn is None
+        assert upstream.requires_grad is True and upstream.grad_fn is original_grad_fn
+        assert leaf.requires_grad is True and leaf.grad_fn is None
+
+    def test_explicit_forward_output_is_detached_without_mutating_it(self):
+        _ExplicitGradFunction.returned = None
+        source = Tensor.from_list([4.0], requires_grad=False)
+
+        with no_grad():
+            result = _ExplicitGradFunction.apply(source)
+
+        original = _ExplicitGradFunction.returned
+        assert original is not None
+        assert result is not original
+        assert not result.requires_grad and result.grad_fn is None
+        assert original.requires_grad is True and original.grad_fn is None
+
+    def test_tracking_policy_property_covers_input_flag_combinations(self):
+        def property_holds(
+            tracking_enabled: bool,
+            input_a_requires_grad: bool,
+            input_b_requires_grad: bool,
+        ) -> bool:
+            input_a = Tensor.from_list([1.0], requires_grad=input_a_requires_grad)
+            input_b = Tensor.from_list([2.0], requires_grad=input_b_requires_grad)
+            if tracking_enabled:
+                output = input_a + input_b
+            else:
+                with no_grad():
+                    output = input_a + input_b
+            expected = tracking_enabled and (
+                input_a_requires_grad or input_b_requires_grad
+            )
+            return (
+                output.requires_grad is expected
+                and (output.grad_fn is not None) is expected
+            )
+
+        verdict = check_property(
+            20261212,
+            gen_tuple(gen_bool(), gen_bool(), gen_bool()),
+            lambda flags: property_holds(*flags),
+            PbtOptions(num_tests=64, ci=False),
+        )
+        assert verdict.passed, verdict.message
+
+    def test_tracking_policy_fuzzes_hostile_flag_bytes(self):
+        def target(data: bytes) -> None:
+            flags = [bool(byte & 1) for byte in data[:3]]
+            flags.extend([False] * (3 - len(flags)))
+            tracking_enabled, input_a_requires_grad, input_b_requires_grad = flags
+            input_a = Tensor.from_list([1.0], requires_grad=input_a_requires_grad)
+            input_b = Tensor.from_list([2.0], requires_grad=input_b_requires_grad)
+            if tracking_enabled:
+                output = input_a + input_b
+            else:
+                with no_grad():
+                    output = input_a + input_b
+            expected = tracking_enabled and (
+                input_a_requires_grad or input_b_requires_grad
+            )
+            assert output.requires_grad is expected
+            assert (output.grad_fn is not None) is expected
+
+        report = fuzz_function(
+            target,
+            [
+                b"",
+                b"\x00\x00\x00",
+                b"\x01\x00\x00",
+                b"\x00\x01\x00",
+                b"\x00\x00\x01",
+            ],
+            FuzzOptions(
+                max_iterations=64,
+                seed=731,
+                max_input_len=8,
+                base_energy=1,
+                minimize_budget=0,
+            ),
+            coverage="auto",
+        )
+        assert report.iterations == 64
+        assert not report.crashes
+        assert report.timeouts == 0 and report.ooms == 0
 
 
 # =========================================================================
