@@ -9,3 +9,8 @@ tool's design sketch even though the final signatures used only `Sequence`.
 The unit tests could not expose a dead import, but the repository requires all
 Python to pass ruff. Run focused ruff alongside the first focused test run, and
 remove imports as soon as the corresponding design path is dropped.
+
+The extern-projection controls repeated this with an unused json import copied
+from a neighboring fixture. Focused Ruff stopped before the broader suite;
+remove the leftover import and rerun focused lint/tests before measuring
+coverage or requesting review.
