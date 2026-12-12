@@ -290,7 +290,6 @@
     "code/packages/python/clr-pe-file/required_capabilities.json": "37fb4f233dcd8ea450c2347e004f781f0ac6abd8194e9c028b8f0239389bc299",
     "code/packages/python/clr-runtime/required_capabilities.json": "37fb4f233dcd8ea450c2347e004f781f0ac6abd8194e9c028b8f0239389bc299",
     "code/packages/python/clr-vm-simulator/required_capabilities.json": "98e13ac8f16b483e09db20e7951054e30f7fc0056a1f25f06f6c57201abf4235",
-    "code/packages/python/content_addressable_storage/required_capabilities.json": "8189ec2a12ca1726fe925bc496702ed7f93d29d2cdb1754266d404d641e55458",
     "code/packages/python/correlation-vector/required_capabilities.json": "82589a72a6f7a42ceb3623eae23b5f933309673ff73a05bab857fefc8a7b98c2",
     "code/packages/python/ge225-simulator/required_capabilities.json": "9606e26564d1933379664b00384c13a1017f887870267c625e9fd2e62aa71eff",
     "code/packages/python/gf256-native/required_capabilities.json": "9606e26564d1933379664b00384c13a1017f887870267c625e9fd2e62aa71eff",
