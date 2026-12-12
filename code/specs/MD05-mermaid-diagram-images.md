@@ -178,7 +178,8 @@ files itself.
   allow-lists these two text-only elements; there are no generated ID references
   inside the SVG, so repeated inline assets cannot collide.
 * A `<figcaption>` presents the authored title and concise caption at a minimum
-  of 16 CSS pixels at default zoom; do not inherit smaller user-agent caption text.
+  of 16 CSS pixels at default zoom. Test the computed size of both the title
+  and full-size link in a built page so surrounding styles cannot shrink them.
   The escaped Mermaid source is offered in a second `<details>`.
 * All text is HTML-escaped by the renderer; labels are data (MD04 "Strings").
 

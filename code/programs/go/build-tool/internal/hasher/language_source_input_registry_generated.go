@@ -935,6 +935,17 @@ const languageSourceInputRegistryJSON = `
           "owner": "build-tool-language-source-input-registry-corpus-and-engine-audit"
         },
         {
+          "id": "typescript-responsive-blog-fixture-inputs",
+          "role": "resource",
+          "decision": "include",
+          "scope": "subtree",
+          "path_prefix": "fixtures/responsive",
+          "suffixes": [".css", ".html", ".json"],
+          "exact_basenames": [],
+          "reason": "The Blog's Chromium responsive-audit tests read static HTML controls and their route manifests; changing those fixture bytes must invalidate the Blog package hash and test selection.",
+          "owner": "build-tool-site-responsive-fixture-source-input-extension"
+        },
+        {
           "id": "typescript-rust-native-root-inputs",
           "role": "native_companion",
           "decision": "include",
@@ -1027,4 +1038,4 @@ const languageSourceInputRegistryJSON = `
 }
 `
 
-const languageSourceInputRegistryDigest = "9132b8f1cdb788c45068f67b3657ba3bcc375e2db209534d1fa4bbbfd1ae7cfa"
+const languageSourceInputRegistryDigest = "5bf18dbca3ee10a1c655027fd8cc695222fff5f289aadd54809045fc306bcb91"

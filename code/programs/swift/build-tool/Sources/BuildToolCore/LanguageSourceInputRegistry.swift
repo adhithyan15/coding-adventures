@@ -1051,6 +1051,17 @@ enum LanguageSourceInputRegistryProjection {
                   "owner": "build-tool-language-source-input-registry-corpus-and-engine-audit"
                 },
                 {
+                  "id": "typescript-responsive-blog-fixture-inputs",
+                  "role": "resource",
+                  "decision": "include",
+                  "scope": "subtree",
+                  "path_prefix": "fixtures/responsive",
+                  "suffixes": [".css", ".html", ".json"],
+                  "exact_basenames": [],
+                  "reason": "The Blog's Chromium responsive-audit tests read static HTML controls and their route manifests; changing those fixture bytes must invalidate the Blog package hash and test selection.",
+                  "owner": "build-tool-site-responsive-fixture-source-input-extension"
+                },
+                {
                   "id": "typescript-rust-native-root-inputs",
                   "role": "native_companion",
                   "decision": "include",

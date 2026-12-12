@@ -1,6 +1,6 @@
 -- Generated from the reviewed language source-input registry.
 -- Reviewed package-data projection; tests check the full registry and digest.
-return { digest = "9132b8f1cdb788c45068f67b3657ba3bcc375e2db209534d1fa4bbbfd1ae7cfa", data = {
+return { digest = "5bf18dbca3ee10a1c655027fd8cc695222fff5f289aadd54809045fc306bcb91", data = {
   ["languages"] = {
     {
       ["case_alias_groups"] = {
@@ -1897,6 +1897,21 @@ return { digest = "9132b8f1cdb788c45068f67b3657ba3bcc375e2db209534d1fa4bbbfd1ae7
           ["role"] = "resource",
           ["scope"] = "subtree",
           ["suffixes"] = {},
+        },
+        {
+          ["decision"] = "include",
+          ["exact_basenames"] = {},
+          ["id"] = "typescript-responsive-blog-fixture-inputs",
+          ["owner"] = "build-tool-site-responsive-fixture-source-input-extension",
+          ["path_prefix"] = "fixtures/responsive",
+          ["reason"] = "The Blog's Chromium responsive-audit tests read static HTML controls and their route manifests; changing those fixture bytes must invalidate the Blog package hash and test selection.",
+          ["role"] = "resource",
+          ["scope"] = "subtree",
+          ["suffixes"] = {
+            ".css",
+            ".html",
+            ".json",
+          },
         },
         {
           ["decision"] = "include",
