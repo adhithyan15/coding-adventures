@@ -14,7 +14,7 @@ change. Nobody checks in the generated BUILD, graph, CAS store or snapshot.
 | Decode/replay (`change_shards.py`) | Versioned immutable JSON shards | Current per-key facts; ambiguous history is an error |
 | Source capture | Glob selectors and actual package files | Verified path/mode/content manifest |
 | Go adapter (`declared_package.py`) | Facts and a digest-pinned Go archive | Explicit SDK closure, tools and action graph |
-| CAS | Exact bytes or canonical graph objects | Stable SHA-256 addresses; existing objects are verified |
+| Reusable CAS brick (`python/content_addressable_storage`) | Exact bytes or canonical graph objects | Stable SHA-256 addresses; existing objects are verified |
 | Native executor | Generated BUILD and pinned static tools | Isolated build → mandatory test → output-digest receipt |
 
 Replay and action identity are pure, language-neutral operations. A renderer,
@@ -22,6 +22,17 @@ document compiler or other language adapter can supply the same explicit
 input/tool/action contracts; the core need not know its source extensions.
 The Go adapter is selected directly for this pilot. Dynamic plugin loading,
 graph scheduling and remote cache services are not implemented.
+
+The content store is the existing standalone Python package's CAS02 API, not
+storage code owned by Kiln. The application binds a SHA-256 provider and an
+explicit, context-managed `FileBackend`; the reusable core accepts a narrow
+backend interface and has no build, change-shard, language or Git policy.
+Other consumers can use its public `MemoryBackend` or bind their own backend
+without importing Kiln. The component's recursive Python-source glob and
+capability manifest are stored as objects. Their canonical relative-path to
+digest index is one action-stage identity, so adding or changing a helper
+invalidates actions without editing a central file roster. The legacy source
+is conservatively keyed even though the selected CAS02 API does not import it.
 
 ## Record and inspect
 
@@ -57,6 +68,13 @@ checks archive SHA-256
 It does not download dependencies. The archive's compiler, assembler, linker,
 coverage, vet and Go binaries become caller-pinned tools; only the required
 SDK source files and includes become action inputs.
+
+The application selects `code/packages/python/content_addressable_storage/src`
+explicitly from its own repository location and verifies imported API-module paths.
+The new CAS profile has no SHA-1 dependency at import time, so this command
+needs no package installation or ambient `PYTHONPATH`. Legacy CAS tests retain
+their separate leaf-to-root dependency setup. The store's root is created by
+the application; the library never invents a filesystem root or default backend.
 
 ```sh
 (cd code/programs/go/kiln && CGO_ENABLED=0 GOTOOLCHAIN=local \

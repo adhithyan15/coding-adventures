@@ -393,6 +393,14 @@ class CommandAdapterTests(unittest.TestCase):
         for address in cas.iterdir():
             self.assertEqual(address.name, m.digest(address.read_bytes()))
         self.assertEqual(m.digest((cas / manifest["graph_sha256"]).read_bytes()), manifest["graph_sha256"])
+        graph = json.loads((cas / manifest["graph_sha256"]).read_bytes())
+        component = json.loads((cas / graph["build"]["stages"]["cas"]).read_bytes())
+        self.assertEqual(graph["build"]["stages"]["cas"], manifest["cas_component_sha256"])
+        self.assertEqual(set(component["objects"]), set(m.cas_source_paths()))
+        for name, path in m.cas_source_paths().items():
+            address = component["objects"][name]
+            self.assertEqual(address, m.digest(path.read_bytes()))
+            self.assertEqual((cas / address).read_bytes(), path.read_bytes())
 
     def test_dependency_discovery_refuses_foreign_modules(self):
         sdk = self.root / "sdk"
@@ -540,6 +548,114 @@ class ContentGraphTests(unittest.TestCase):
             obj.write_bytes(b"corrupt")
             with self.assertRaisesRegex(ValueError, "corrupt"):
                 m.store_object(root, b"an object")
+
+    def test_pilot_binds_the_public_cas_brick_and_closes_its_backend(self):
+        backend = mock.MagicMock()
+        scope = mock.MagicMock()
+        scope.__enter__.return_value = backend
+        algorithm = object()
+        cas = mock.Mock()
+        cas.put.return_value = types.SimpleNamespace(hex="a" * 64)
+        library = types.SimpleNamespace(
+            HashAlgorithm=mock.Mock(return_value=algorithm),
+            FileBackend=mock.Mock(return_value=scope),
+            VerifiedCAS=mock.Mock(return_value=cas),
+            CorruptObject=ValueError, InvalidDigest=TypeError, MissingObject=KeyError,
+            BackendError=OSError, ObjectTooLarge=OverflowError,
+        )
+        with tempfile.TemporaryDirectory() as temporary:
+            root = pathlib.Path(temporary) / "cas"
+            with mock.patch.object(m, "cas_implementation", return_value=(library, {})):
+                self.assertEqual(m.store_object(root, b"payload"), "a" * 64)
+            self.assertTrue(root.is_dir())
+            library.FileBackend.assert_called_once_with(root, max_object_bytes=128 << 20)
+        library.VerifiedCAS.assert_called_once_with(backend, algorithm)
+        cas.put.assert_called_once_with(b"payload")
+        args = library.HashAlgorithm.call_args.args
+        self.assertEqual(args[:2], ("sha256", 32))
+        self.assertEqual(args[2](b"payload"), hashlib.sha256(b"payload").digest())
+        scope.__exit__.assert_called_once()
+        cas.put.side_effect = OSError("unit backend failure")
+        with tempfile.TemporaryDirectory() as temporary:
+            with mock.patch.object(m, "cas_implementation", return_value=(library, {})):
+                with self.assertRaisesRegex(ValueError, "CAS object operation failed") as error:
+                    m.store_object(pathlib.Path(temporary), b"payload")
+        self.assertIsInstance(error.exception.__cause__, OSError)
+
+    def test_cas_dependency_cannot_silently_resolve_to_an_ambient_installation(self):
+        foreign = types.SimpleNamespace(__file__="/somewhere/else/__init__.py")
+        with mock.patch.object(m.importlib, "import_module", return_value=foreign):
+            with self.assertRaisesRegex(ValueError, "selected CAS source"):
+                m.cas_implementation()
+
+    @unittest.skipUnless(sys.platform == "linux", "pilot CAS host binding is Linux-only")
+    def test_new_component_helper_is_addressed_and_invalidates_actions_without_a_registry_edit(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = pathlib.Path(temporary)
+            package, cas_root = root / "component", root / "cas"
+            package.mkdir()
+            (package / "core.py").write_bytes(b"# existing component source\n")
+            (package / "_legacy.py").write_bytes(b"# conservatively keyed legacy source\n")
+            capabilities = root / "required_capabilities.json"
+            capabilities.write_bytes(b'{"capabilities": []}\n')
+
+            def snapshot():
+                paths = m.component_source_paths(package, capabilities)
+                sources = {name: path.read_bytes() for name, path in paths.items()}
+                address = m.store_component_sources(cas_root, sources)
+                return address, json.loads((cas_root / "sha256" / address).read_bytes())
+
+            first, before = snapshot()
+            helper = package / "nested/helper.py"
+            helper.parent.mkdir()
+            helper.write_bytes(b"# a newly imported helper\n")
+            second, after = snapshot()
+            self.assertNotEqual(first, second)
+            key = f"src/{m.CAS_PACKAGE_NAME}/nested/helper.py"
+            self.assertNotIn(key, before["objects"])
+            self.assertEqual((cas_root / "sha256" / after["objects"][key]).read_bytes(), helper.read_bytes())
+            self.assertIn(f"src/{m.CAS_PACKAGE_NAME}/_legacy.py", after["objects"])
+            self.assertIn("required_capabilities.json", after["objects"])
+            node = self.graph()["build"]
+            recipe = {"inputs": ["*.svg"], "outputs": ["diagram.png"], "tools": ["renderer"],
+                      "build": [["renderer", "render"]], "test": [["renderer", "check"]]}
+            one = m.core.action_graph(recipe, node["inputs"], node["tools"], "linux/amd64", {"cas": first})
+            two = m.core.action_graph(recipe, node["inputs"], node["tools"], "linux/amd64", {"cas": second})
+            self.assertNotEqual(m.identity(one["build"]), m.identity(two["build"]))
+            self.assertNotEqual(m.identity(one["test"]), m.identity(two["test"]))
+
+    @unittest.skipUnless(sys.platform == "linux", "pilot CAS host binding is Linux-only")
+    def test_component_glob_refuses_linked_subtrees_and_ignores_non_source_cache(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = pathlib.Path(temporary)
+            package = root / "component"
+            package.mkdir()
+            (package / "core.py").write_bytes(b"# source\n")
+            (package / "README.md").write_text("not a Python source input")
+            cache = package / "__pycache__"
+            cache.mkdir()
+            (cache / "core.cpython-312.pyc").write_bytes(b"not source")
+            capabilities = root / "required_capabilities.json"
+            capabilities.write_bytes(b"{}")
+            paths = m.component_source_paths(package, capabilities)
+            self.assertEqual(set(paths), {f"src/{m.CAS_PACKAGE_NAME}/core.py", "required_capabilities.json"})
+            (package / "linked").symlink_to(root, target_is_directory=True)
+            with self.assertRaisesRegex(ValueError, "subtree"):
+                m.component_source_paths(package, capabilities)
+            alias = root / "alias"
+            alias.symlink_to(package, target_is_directory=True)
+            with self.assertRaisesRegex(ValueError, "real directory"):
+                m.component_source_paths(alias, capabilities)
+
+    def test_component_inventory_does_not_turn_a_walk_error_into_an_incomplete_pass(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = pathlib.Path(temporary)
+            def failed_walk(package, *, followlinks, onerror):
+                onerror(OSError("unit directory read failure"))
+                return iter(())
+            with mock.patch.object(m.os, "walk", side_effect=failed_walk):
+                with self.assertRaisesRegex(OSError, "directory read failure"):
+                    m.component_source_paths(root, root / "required_capabilities.json")
 
 
 if __name__ == "__main__":

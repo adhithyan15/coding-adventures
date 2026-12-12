@@ -14,8 +14,10 @@ on:
       - 'code/packages/go/strace-parser/**'
       - 'code/packages/go/directed-graph/**'
       - 'code/packages/go/state-machine/**'
+      - 'code/packages/python/content_addressable_storage/**'
       - 'code/scripts/tests/test_kiln_declared_package.py'
       - 'code/specs/KILN07-changelog-package-pilot.md'
+      - 'code/specs/CAS02-reusable-verified-object-store.md'
 
 permissions:
   contents: read

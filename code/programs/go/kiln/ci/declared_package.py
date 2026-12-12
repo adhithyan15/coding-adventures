@@ -8,6 +8,8 @@ to a trusted developer checkout. Native action isolation remains Kiln's job.
 
 import argparse
 import fnmatch
+import hashlib
+import importlib
 import json
 import os
 from pathlib import Path
@@ -30,6 +32,11 @@ RECIPE = {
     "test": [["pilot-go", "test"]],
 }
 MAX_FILE = 16 << 20
+CAS_PACKAGE_NAME = "coding_adventures_content_addressable_storage"
+CAS_SOURCE_ROOT = (Path(__file__).resolve().parents[5]
+                   / "code/packages/python/content_addressable_storage/src")
+CAS_API_MODULES = {"cas_init": "__init__.py", "cas_core": "core.py",
+                   "cas_memory": "memory.py", "cas_filesystem": "filesystem.py"}
 
 
 # The selected domain adapter binds the generic reducer to this pilot only.
@@ -189,31 +196,90 @@ def safe_sdk(archive, destination):
     return destination / "go"
 
 
-def store_object(root, data):
-    """Publish immutable bytes once; a repeated insertion verifies the object.
+def cas_implementation():
+    """Bind the reusable brick's source explicitly at the application boundary.
 
-    A temporary file plus a no-replace hard link prevents a partial object from
-    appearing at its content address. Durable crash recovery is not claimed.
+    This monorepo entry point uses its selected sibling package, not whichever
+    same-named distribution happens to be installed on the developer machine.
+    The package itself imports no Kiln code and receives its backend explicitly.
+    Importing this adapter for record/plan does not open a filesystem backend.
     """
-    address = digest(data)
-    directory = root / "sha256"
-    directory.mkdir(parents=True, exist_ok=True)
-    destination = directory / address
-    with tempfile.NamedTemporaryFile(dir=directory, delete=False) as stream:
-        temporary = Path(stream.name)
-        try:
-            stream.write(data)
-            stream.flush()
-            os.fsync(stream.fileno())
-            os.fchmod(stream.fileno(), 0o400)
-            try:
-                os.link(temporary, destination)
-            except FileExistsError:
-                if regular_bytes(destination, 128 << 20) != data:
-                    raise ValueError("corrupt existing content-addressed object")
-        finally:
-            temporary.unlink(missing_ok=True)
-    return address
+    source = str(CAS_SOURCE_ROOT)
+    if source not in sys.path:
+        sys.path.insert(0, source)
+    package = importlib.import_module(CAS_PACKAGE_NAME)
+    paths = {}
+    for stage, filename in CAS_API_MODULES.items():
+        name = CAS_PACKAGE_NAME if filename == "__init__.py" else f"{CAS_PACKAGE_NAME}.{filename[:-3]}"
+        module = package if name == CAS_PACKAGE_NAME else importlib.import_module(name)
+        origin = getattr(module, "__file__", None)
+        expected = CAS_SOURCE_ROOT / CAS_PACKAGE_NAME / filename
+        if not isinstance(origin, str) or Path(origin).resolve() != expected.resolve():
+            raise ValueError("selected CAS source does not match the explicit application binding")
+        paths[stage] = expected
+    return package, paths
+
+
+def component_source_paths(package, capabilities):
+    """Expand the component-owned source boundary, not a central file roster.
+
+    All Python source is conservative input, including the unselected legacy
+    facade. New helpers are discovered automatically. Symbolic source roots or
+    subtrees are refused rather than silently omitted from the snapshot.
+    """
+    if package.is_symlink() or not package.is_dir():
+        raise ValueError("CAS component source root must be a real directory")
+    paths = {"required_capabilities.json": capabilities}
+
+    def failed_walk(error):
+        raise error
+
+    for directory, children, filenames in os.walk(package, followlinks=False, onerror=failed_walk):
+        current = Path(directory)
+        for child in children:
+            if (current / child).is_symlink():
+                raise ValueError("CAS component source subtree must not be a symlink")
+        for filename in filenames:
+            if filename.endswith(".py"):
+                path = current / filename
+                relative = path.relative_to(package).as_posix()
+                paths[f"src/{CAS_PACKAGE_NAME}/{relative}"] = path
+                if len(paths) > 4096:
+                    raise ValueError("CAS component source inventory limit exceeded")
+    return dict(sorted(paths.items()))
+
+
+def cas_source_paths():
+    cas_implementation()  # Refuse ambient API-module collisions separately.
+    return component_source_paths(CAS_SOURCE_ROOT / CAS_PACKAGE_NAME,
+                                  CAS_SOURCE_ROOT.parent / "required_capabilities.json")
+
+
+def store_component_sources(root, sources):
+    """Address source bytes and one portable path-to-digest component index."""
+    objects = {name: store_object(root, data) for name, data in sorted(sources.items())}
+    return store_object(root, canonical({
+        "schema": "kiln-component-source/1", "component": "python/content_addressable_storage",
+        "source_patterns": [f"src/{CAS_PACKAGE_NAME}/**/*.py", "required_capabilities.json"],
+        "objects": objects,
+    }))
+
+
+def store_object(root, data):
+    """Select SHA-256 and the reusable CAS backend; own no storage mechanics."""
+    library, _ = cas_implementation()
+    root.mkdir(mode=0o700, parents=True, exist_ok=True)
+    algorithm = library.HashAlgorithm("sha256", 32, lambda payload: hashlib.sha256(payload).digest())
+    try:
+        # A scope per one-shot insert closes the root FD on every return. The
+        # generic brick owns verification and no-replace publication.
+        with library.FileBackend(root, max_object_bytes=128 << 20) as backend:
+            return library.VerifiedCAS(backend, algorithm).put(data).hex
+    except library.CorruptObject as error:
+        raise ValueError(f"corrupt content-addressed object: {error}") from error
+    except (library.InvalidDigest, library.MissingObject, library.BackendError,
+            library.ObjectTooLarge) as error:
+        raise ValueError(f"CAS object operation failed: {error}") from error
 
 
 def prepare(repo, destination, archive, state, files, kiln):
@@ -227,6 +293,8 @@ def prepare(repo, destination, archive, state, files, kiln):
     stage_paths = {"adapter": Path(__file__), "reducer": Path(core.__file__),
                    "driver": driver_source, "executor": kiln}
     stage_bytes = {name: regular_bytes(path, 64 << 20) for name, path in stage_paths.items()}
+    component_paths = cas_source_paths()
+    component_bytes = {name: regular_bytes(path) for name, path in component_paths.items()}
     # mkdir without exist_ok avoids overwriting a prior run or unrelated work.
     destination.mkdir(mode=0o700)
     source_root = destination / "source"
@@ -286,7 +354,14 @@ def prepare(repo, destination, archive, state, files, kiln):
     for name, path in stage_paths.items():
         if regular_bytes(path, 64 << 20) != stage_bytes[name]:
             raise ValueError("stage implementation changed during preparation")
+    if cas_source_paths() != component_paths:
+        raise ValueError("CAS component source inventory changed during preparation")
+    for name, path in component_paths.items():
+        if regular_bytes(path) != component_bytes[name]:
+            raise ValueError("CAS component source changed during preparation")
     stages = {name: store_object(cas, data) for name, data in stage_bytes.items()}
+    stages["cas"] = store_component_sources(cas, component_bytes)
+    manifest["cas_component_sha256"] = stages["cas"]
     manifest["executor_sha256"] = stages["executor"]
     graph = core.action_graph(recipe, inputs, {name: pin["sha256"] for name, pin in pins.items()},
                               "linux/amd64", stages)
