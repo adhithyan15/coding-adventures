@@ -7736,6 +7736,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "hnl-aig"
+version = "0.1.0"
+dependencies = [
+ "bit-blaster",
+ "gate-netlist-format",
+ "hardware-vm",
+ "hnl-builder",
+ "hnl-flat",
+ "ingot4-netlist",
+]
+
+[[package]]
 name = "hnl-builder"
 version = "0.1.0"
 dependencies = [
