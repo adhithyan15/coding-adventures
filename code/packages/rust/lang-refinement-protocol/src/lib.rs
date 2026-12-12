@@ -4,7 +4,8 @@
 //! type checker.  Before LANG54, the 150-line glue between a type checker and
 //! `lang-refinement-checker` had to be copy-pasted and adapted for every new
 //! language.  LANG54 extracts that glue into two generic free functions backed
-//! by a three-method trait.
+//! by a trait with three required methods and an optional, defaulted method
+//! for independently justified false-branch facts.
 //!
 //! ## What Language X gets by implementing `RefinementBridge`
 //!
@@ -25,6 +26,7 @@
 //!  │      type Kind = LangXKind;                               │
 //!  │      fn evidence_for(…)  → Evidence   // 5–10 lines       │
 //!  │      fn narrowing_facts(…) → Vec<…>  // 10–30 lines       │
+//!  │      fn false_branch_facts(…) → Vec<…> // optional        │
 //!  │      fn narrow_kind(…)   → LangXKind // 5–10 lines        │
 //!  │  }                                                         │
 //!  │                                                            │
@@ -234,7 +236,7 @@ pub struct NarrowedBindings<K> {
 }
 
 // ---------------------------------------------------------------------------
-// RefinementBridge — the three-method trait Language X implements
+// RefinementBridge — three required methods plus an optional default
 // ---------------------------------------------------------------------------
 
 /// The bridge between a language's type checker and the generic refinement logic.
@@ -249,7 +251,7 @@ pub struct NarrowedBindings<K> {
 /// - `Kind` — the language's kind/type representation returned by the type
 ///   checker.  Must implement `Clone` so narrowed bindings can be stored.
 ///
-/// ## Implementing the three methods
+/// ## Implementing the three required methods
 ///
 /// ### `evidence_for`
 ///

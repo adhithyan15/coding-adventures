@@ -7,7 +7,8 @@
 - `compute_if_narrowing` no longer negates necessary true-branch facts for the
   false branch. `RefinementBridge::false_branch_facts` has an empty default;
   existing bridges remain source-compatible and may opt in to separately
-  justified false-branch facts.
+  justified false-branch facts. The trait has three required methods and this
+  optional defaulted method.
 - Compound guards can report fewer false-branch facts, trading some narrowing
   precision for soundness.
 
