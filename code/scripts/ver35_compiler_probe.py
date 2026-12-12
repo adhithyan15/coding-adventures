@@ -1,0 +1,293 @@
+"""Offline fixed Rust compiler fixture, never candidate admission or qualification.
+
+Caller-trusted toolchain/runtime provenance and immutable host configuration
+are preconditions. Snapshot hashes/version strings do not establish that trust.
+No candidate source/configuration or produced executable runs here. VER35n.
+"""
+
+from __future__ import annotations
+
+import argparse
+import base64
+import binascii
+import hashlib
+import json
+import os
+import re
+import sys
+import tarfile
+import tempfile
+import time
+import uuid
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import ver35_outer_probe as outer
+from ver35_candidate import CandidateError, _read_identity
+from ver35_process import ToolError, run_trusted_tool
+
+SCHEMA = "ver35-rust-compiler-selftest-v1"
+LABEL = "org.coding-adventures.ver35-compiler-probe"
+TARGET = "x86_64-unknown-linux-gnu"
+MAX_FILES = 256
+MAX_FILE = 256 * 1024 * 1024
+MAX_BUNDLE = 768 * 1024 * 1024
+MAX_FRAME = 1024 * 1024
+MAX_CAPTURE = 512 * 1024
+FIXTURES = {
+    "valid": b"pub fn add(a: u32, b: u32) -> u32 { a.wrapping_add(b) }\n",
+    "type-error": b'pub fn mismatch() -> u32 { "deliberate type mismatch" }\n',
+}
+CASES = {
+    "valid": ("/input/valid.rs", "/out/fixture.rlib"),
+    "type-error": ("/input/type-error.rs", "/out/fixture.rlib"),
+    "read-only": ("/input/valid.rs", "/sealed-output/fixture.rlib"),
+}
+UNUSED_SANITIZERS = {f"librustc-stable_rt.{name}.a" for name in
+                     ("tsan", "dfsan", "ubsan", "msan", "safestack", "lsan", "rtsan", "asan")}
+
+
+class CompilerError(Exception):
+    """Fixed refusal without source paths, payloads or underlying tool errors."""
+
+
+def _compiler_bundle(toolchain, run):
+    root = Path(toolchain).resolve(strict=True)
+    compiler = root / "bin/rustc"
+    resolved = compiler.resolve(strict=True)
+    resolved.relative_to(root)
+    directory = (root / "lib/rustlib" / TARGET / "lib").resolve(strict=True)
+    directory.relative_to(root)
+    version = run([str(resolved), "--version", "--verbose"], 16 * 1024)
+    if (version.returncode or not version.stdout.startswith(b"rustc 1.100.0 ")
+            or b"\nhost: " + TARGET.encode() + b"\n" not in version.stdout
+            or b"\nrelease: 1.100.0\n" not in version.stdout):
+        raise CompilerError("trusted compiler profile is unsupported")
+    payloads, identities = outer._bundle(run)
+    total = sum(len(payload) for payload in payloads.values())
+    fixture_bytes = sum(len(payload) for payload in FIXTURES.values())
+
+    def add(source, destination):
+        nonlocal total
+        name = outer._image_path(destination)
+        if len(payloads) >= MAX_FILES:
+            raise CompilerError("compiler file count exceeds limit")
+        remaining = min(MAX_FILE, MAX_BUNDLE - total - fixture_bytes)
+        if remaining <= 0:
+            raise CompilerError("compiler payload exceeds aggregate limit")
+        identity, payload = _read_identity(source, remaining, collect=True)
+        if name in payloads:
+            if payloads[name] != payload:
+                raise CompilerError("compiler staging identity collides")
+            return
+        total += identity["length"]
+        payloads[name], identities[destination] = payload, identity
+
+    add(resolved, "/opt/rust/bin/rustc")
+    libraries = run(["/usr/bin/ldd", str(resolved)], 128 * 1024)
+    if libraries.returncode or not libraries.stdout.strip():
+        raise CompilerError("trusted compiler runtime is unavailable")
+    for line in libraries.stdout.decode("ascii").splitlines():
+        if re.fullmatch(r"\s*linux-vdso\.so\.1 \(0x[0-9a-f]+\)\s*", line):
+            continue
+        match = re.fullmatch(r"\s*(?:[A-Za-z0-9_+.-]+ => )?(/[^\s]+) \(0x[0-9a-f]+\)\s*", line)
+        if match is None:
+            raise CompilerError("trusted compiler runtime metadata is unsupported")
+        source = Path(match[1]).resolve(strict=True)
+        destination = "/opt/rust/" + source.relative_to(root).as_posix() if source.is_relative_to(root) else match[1]
+        add(source, destination)
+    selected = []
+    for entry in directory.iterdir():
+        if entry.name in UNUSED_SANITIZERS:
+            continue
+        if entry.name == "self-contained" and entry.is_dir():
+            continue  # no native linker is used for this fixed rlib fixture
+        if len(selected) >= MAX_FILES or not re.fullmatch(r"lib[A-Za-z0-9_+.-]+\.(?:rlib|rmeta|so)", entry.name):
+            raise CompilerError("trusted compiler sysroot layout is unsupported")
+        selected.append(entry)
+    if not selected:
+        raise CompilerError("trusted compiler sysroot is empty")
+    for entry in sorted(selected):
+        source = entry.resolve(strict=True)
+        source.relative_to(root)
+        add(source, "/opt/rust/" + entry.relative_to(root).as_posix())
+    for name, source in FIXTURES.items():
+        payloads["input/" + name + ".rs"] = source
+    return payloads, identities
+
+
+def decode_compiler_frame(payload):
+    if type(payload) is not bytes or len(payload) > MAX_FRAME:
+        raise CompilerError("compiler frame exceeds transport limit")
+    fields = payload.split(b"\n")
+    if (len(fields) != 6 or fields[0] != b"ver35-compiler-fixture-v1" or fields[-1]
+            or not re.fullmatch(rb"0|[1-9][0-9]{0,2}", fields[1]) or int(fields[1]) > 255):
+        raise CompilerError("compiler frame is incomplete or unsupported")
+    decoded, total = [], 0
+    for field in fields[2:5]:
+        try:
+            value = base64.b64decode(field, validate=True)
+        except (ValueError, binascii.Error):
+            raise CompilerError("compiler frame encoding is invalid") from None
+        total += len(value)
+        if base64.b64encode(value) != field or total > MAX_CAPTURE:
+            raise CompilerError("compiler frame is noncanonical or oversized")
+        decoded.append(value)
+    return int(fields[1]), *decoded
+
+
+def _script(case):
+    source, output = CASES[case]
+    # Closed constants only. Compiler/exporter share the unprivileged identity:
+    # this output is data, never an independent build receipt.
+    return f'''status=0
+/opt/rust/bin/rustc --edition=2021 --crate-name ver35_fixed_fixture --crate-type=rlib --emit=link --sysroot /opt/rust -C opt-level=0 -C debuginfo=0 -C panic=abort -C metadata=ver35_fixture {source} -o {output} > /out/stdout 2> /out/stderr || status=$?
+printf 'ver35-compiler-fixture-v1\\n%s\\n' "$status" || exit 125
+for file in /out/stdout /out/stderr; do
+  /usr/bin/base64 -w 0 "$file" || exit 125
+  printf '\\n' || exit 125
+done
+if [ -f {output} ]; then /usr/bin/base64 -w 0 {output} || exit 125; fi
+printf '\\n' || exit 125
+'''
+
+
+def _arguments(name, image, case):
+    arguments = ["run", "--rm", "--pull", "never", "--name", name, "--user", "65534:65534",
+                 "--network", "none", "--ipc", "private", "--read-only", "--cap-drop", "ALL",
+                 "--security-opt", "no-new-privileges", "--pids-limit", "64", "--memory", "1g", "--cpus", "1",
+                 "--tmpfs", "/out:rw,nosuid,nodev,noexec,mode=0700,uid=65534,gid=65534,size=16777216"]
+    for proxy in outer.PROXIES:
+        arguments.extend(["--env", proxy])
+    return arguments + [image, "/usr/bin/env", "-i", "PATH=/opt/rust/bin:/usr/bin:/bin", "TMPDIR=/out",
+                        "/usr/bin/dash", "-c", _script(case)]
+
+
+def _case(case, frame):
+    status, stdout, stderr, artifact = frame
+    valid = status == 0 and not stdout and not stderr and len(artifact) >= 256 and artifact.startswith(b"!<arch>\n")
+    if case == "type-error":
+        valid = status == 1 and not stdout and not artifact and b"error[E0308]" in stderr
+    elif case == "read-only":
+        valid = status == 1 and not stdout and not artifact and b"Read-only file system" in stderr
+    if not valid:
+        raise CompilerError("fixed compiler premise or refusal control did not match")
+    return {"returncode": status,
+            "streams": {name: {"length": len(value), "sha256": hashlib.sha256(value).hexdigest(),
+                                "base64": base64.b64encode(value).decode("ascii")}
+                        for name, value in (("stdout", stdout), ("stderr", stderr), ("artifact", artifact))}}
+
+
+def _cleanup(name, cli):
+    if not re.fullmatch(r"ver35-compiler-[0-9a-f]{32}-(?:valid|type-error|read-only)", name):
+        raise CompilerError("compiler cleanup scope is unsupported")
+    cli(["rm", "-f", name], 64 * 1024, cleanup=True)
+    absent = cli(["ps", "-a", "--filter", f"name=^/{name}$", "--format", "{{.ID}}"], 4096, cleanup=True)
+    if absent.returncode or absent.stdout.strip():
+        raise CompilerError("compiler container teardown is unconfirmed")
+
+
+def probe_rust_compiler(toolchain, *, docker=None):
+    if os.name != "posix" or not Path("/proc/self/status").is_file():
+        raise CompilerError("compiler selftest requires Linux")
+    if docker is None:
+        docker = next((path for path in ("/usr/local/bin/docker", "/usr/bin/docker") if Path(path).is_file()), None)
+    if docker is None:
+        raise CompilerError("trusted compiler Docker client is unavailable")
+    nonce, deadline = "ver35-compiler-" + uuid.uuid4().hex, time.monotonic() + 180
+    base = [docker, "--host=unix:///var/run/docker.sock"]
+    image, active, imported = None, None, False
+
+    def run(argv, cap=MAX_FRAME, *, cleanup=False):
+        remaining = 5 if cleanup else min(60, deadline - time.monotonic())
+        if remaining <= 0:
+            raise CompilerError("compiler selftest deadline exceeded")
+        return run_trusted_tool(argv, environment={"PATH": "/usr/bin:/bin", "LC_ALL": "C"},
+                                cwd="/", seconds=remaining, max_output=cap)
+
+    def cli(args, cap=MAX_FRAME, *, cleanup=False):
+        return run(base + args, cap, cleanup=cleanup)
+
+    def inspect(*, cleanup=False):
+        result = cli(["image", "inspect", nonce, "--format", "{{json .}}"], 64 * 1024, cleanup=cleanup)
+        if result.returncode:
+            raise CompilerError("compiler image identity is unavailable")
+        try:
+            metadata = json.loads(result.stdout)
+            actual = metadata["Id"]
+            if (not re.fullmatch(r"sha256:[0-9a-f]{64}", actual) or metadata["Config"]["Labels"].get(LABEL) != nonce
+                    or image is not None and actual != image):
+                raise CompilerError("compiler image identity differs from import")
+            return actual
+        except (ValueError, TypeError, KeyError, AttributeError):
+            raise CompilerError("compiler image metadata is invalid") from None
+
+    try:
+        if cli(["version", "--format", "{{.Server.Version}}"], 4096).returncode:
+            raise CompilerError("compiler Docker daemon is unavailable")
+        payloads, identities = _compiler_bundle(toolchain, run)
+        cases = {}
+        with tempfile.TemporaryDirectory(prefix="ver35-compiler-") as work:
+            archive = Path(work) / "root.tar"
+            outer._write_tar(archive, payloads)
+            with tarfile.open(archive, "a", format=tarfile.USTAR_FORMAT) as output:
+                directory = tarfile.TarInfo("sealed-output")
+                directory.type, directory.mode, directory.uid, directory.gid = tarfile.DIRTYPE, 0o700, 65534, 65534
+                output.addfile(directory)
+            imported = True  # daemon may complete a request after client failure
+            result = cli(["import", "--change", f"LABEL {LABEL}={nonce}", str(archive), nonce], 4096)
+            if result.returncode:
+                raise CompilerError("compiler image import failed")
+            claimed = result.stdout.decode("ascii").strip()
+            if not re.fullmatch(r"sha256:[0-9a-f]{64}", claimed):
+                raise CompilerError("compiler import identity is invalid")
+            image = claimed
+            inspect()
+            for case in CASES:
+                active = nonce + "-" + case
+                result = cli(_arguments(active, image, case))
+                if result.returncode:
+                    raise CompilerError("compiler diagnostic export failed")
+                cases[case] = _case(case, decode_compiler_frame(result.stdout))
+                _cleanup(active, cli)
+                active = None
+        return {"schema": SCHEMA, "diagnostic_only": True, "eligibility": "not-evaluated", "image": image,
+                "toolchain_profile": "rust-1.100.0-" + TARGET, "tools": identities,
+                "fixtures": {name: {"sha256": hashlib.sha256(value).hexdigest(), "length": len(value)}
+                             for name, value in FIXTURES.items()}, "cases": cases}
+    except (ToolError, CandidateError, outer.ProbeError, UnicodeError, OSError, RuntimeError, ValueError, TypeError, tarfile.TarError):
+        raise CompilerError("compiler selftest execution failed") from None
+    finally:
+        problems = []
+        if active is not None:
+            try:
+                _cleanup(active, cli)
+            except (ToolError, CompilerError):
+                problems.append(True)
+        if imported:
+            try:
+                inspect(cleanup=True)
+                if cli(["image", "rm", nonce], 64 * 1024, cleanup=True).returncode:
+                    problems.append(True)
+            except (ToolError, CompilerError):
+                problems.append(True)
+        if problems:
+            raise CompilerError("compiler resource teardown is unconfirmed")
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--toolchain", required=True, help="caller-trusted pinned toolchain root")
+    args = parser.parse_args(argv)
+    try:
+        result = probe_rust_compiler(args.toolchain)
+    except CompilerError as error:
+        print(json.dumps({"schema": SCHEMA, "diagnostic_only": True, "eligibility": "not-evaluated",
+                          "status": "unavailable-or-failed", "reason": str(error)}, sort_keys=True))
+        return 1
+    print(json.dumps(result, sort_keys=True))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -1,0 +1,6 @@
+{
+  "description": "VER35n offline fixed compiler selection, framing, specific refusal and scoped teardown controls; no candidate source or qualification.",
+  "commands": [
+    ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_ver35_compiler_probe.py"]
+  ]
+}
