@@ -77,7 +77,7 @@ fn independent_grammar_agrees_on_every_token_sequence() {
                             }
                         }
                     }
-                    Err(CompileError::ResourceLimitExceeded { resource }) => {
+                    Err(CompileError::ResourceLimitExceeded { resource, .. }) => {
                         valid_but_resource_limited += 1;
                         record_mismatch(
                         &mut mismatch_count,
@@ -109,7 +109,7 @@ fn independent_grammar_agrees_on_every_token_sequence() {
                     if expected_reject == Reject::InvalidSyntax =>
                 {
                 }
-                Err(CompileError::ResourceLimitExceeded { resource }) => {
+                Err(CompileError::ResourceLimitExceeded { resource, .. }) => {
                     record_mismatch(
                         &mut mismatch_count,
                         &mut mismatches,

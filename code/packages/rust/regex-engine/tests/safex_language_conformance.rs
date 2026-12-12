@@ -219,7 +219,8 @@ fn checked_compile_limits_remain_typed_rejections() {
     assert!(matches!(
         CheckedPattern::compile("a", limits),
         Err(CompileError::ResourceLimitExceeded {
-            resource: CompileResource::SourceBytes
+            resource: CompileResource::SourceBytes,
+            ..
         })
     ));
 
@@ -230,7 +231,8 @@ fn checked_compile_limits_remain_typed_rejections() {
     assert!(matches!(
         CheckedPattern::compile("a{4,}", limits),
         Err(CompileError::ResourceLimitExceeded {
-            resource: CompileResource::RepeatBound
+            resource: CompileResource::RepeatBound,
+            ..
         })
     ));
 }
