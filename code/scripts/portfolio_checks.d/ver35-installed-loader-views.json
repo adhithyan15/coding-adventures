@@ -1,0 +1,6 @@
+{
+  "description": "VER35be original installed source/import/confined-parser-loader views over one admitted immutable image: exact source/native/tool/stream/policy/journal/frame/cleanup controls, no joined compiler IDs or release verdict.",
+  "commands": [
+    ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_ver35_installed_loader_views.py"]
+  ]
+}

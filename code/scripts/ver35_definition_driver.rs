@@ -707,12 +707,13 @@ struct LoaderState {
 
 #[derive(Clone)]
 struct PreloadedLoader {
+    context: SourceContext,
     sources: [PreloadedText; 2],
     state: Arc<Mutex<LoaderState>>,
 }
 
 impl PreloadedLoader {
-    fn fixture() -> Result<Self, ()> {
+    fn for_context(context: SourceContext) -> Result<Self, ()> {
         let read = |path: &'static str| -> Result<PreloadedText, ()> {
             // Only these two owner-staged paths are opened, before parsing.
             // The metadata bound precedes allocation; take also bounds a
@@ -740,11 +741,10 @@ impl PreloadedLoader {
                 sha256,
             })
         };
+        let (_, _, paths) = context.settings();
         Ok(Self {
-            sources: [
-                read("/input/source-fixture.rs")?,
-                read("/input/source_module.rs")?,
-            ],
+            context,
+            sources: [read(paths[0])?, read(paths[1])?],
             state: Arc::new(Mutex::new(LoaderState::default())),
         })
     }
@@ -814,9 +814,12 @@ impl PreloadedLoader {
             }
         }
         requests.push(']');
-        let sources = self
-            .sources
-            .iter()
+        // Row order is independent of root/module request roles. The core
+        // profile requires capabilities.rs before lib.rs in canonical data.
+        let mut ordered = self.sources.iter().collect::<Vec<_>>();
+        ordered.sort_by_key(|source| source.path);
+        let sources = ordered
+            .into_iter()
             .map(|source| {
                 format!(
                     "{{\"length\":{length},\"path\":\"{path}\",\"sha256\":\"{hash}\"}}",
@@ -829,15 +832,16 @@ impl PreloadedLoader {
             .join(",");
         // All tags/paths are closed ASCII and hashes are checked lowercase
         // hex. No requested filename, source or compiler prose is serialized.
+        let (crate_name, profile, _) = self.context.settings();
         let output = format!(concat!(
             "{{\"binary_policy\":\"deny-all\",\"budget_exceeded\":{budget},",
             "\"capability_verdict\":\"not-evaluated\",\"compiler_commit\":\"0ef1bc386059596dada8fb65b50425aab2ea637a\",",
-            "\"crate_name\":\"ver35_source_fixture\",\"eligibility\":\"not-evaluated\",",
+            "\"crate_name\":\"{crate_name}\",\"eligibility\":\"not-evaluated\",",
             "\"metadata_loader\":\"not-covered\",\"path_policy\":\"exact-preloaded-map-v1\",",
-            "\"profile\":\"fixed-fixture\",\"requests\":{requests},\"schema\":\"ver35-preloaded-source-loader-v1\",",
+            "\"profile\":\"{profile}\",\"requests\":{requests},\"schema\":\"ver35-preloaded-source-loader-v1\",",
             "\"scope\":\"parser-file-loader-only\",\"semantic_completeness\":\"not-established\",",
             "\"snapshot\":\"after-run\",\"sources\":[{sources}],\"working_directory\":\"/\"}}\n"
-        ), budget=state.budget_exceeded, requests=requests, sources=sources);
+        ), budget=state.budget_exceeded, requests=requests, sources=sources, crate_name=crate_name, profile=profile);
         if output.len() > MAX_LOADER_JOURNAL {
             return Err(());
         }
@@ -909,15 +913,16 @@ fn loader_refusal() -> std::process::ExitCode {
     std::process::ExitCode::from(11)
 }
 
-fn run_loader_fixture() -> std::process::ExitCode {
-    let Ok(loader) = PreloadedLoader::fixture() else {
+fn run_loader(context: SourceContext) -> std::process::ExitCode {
+    let Ok(loader) = PreloadedLoader::for_context(context) else {
         return loader_refusal();
     };
     let mut callbacks = LoaderCallbacks {
         loader: loader.clone(),
         analyzed: false,
     };
-    let arguments = compiler_arguments("ver35_source_fixture", "/input/source-fixture.rs");
+    let (crate_name, _, paths) = context.settings();
+    let arguments = compiler_arguments(crate_name, paths[0]);
     let status = rustc_driver::catch_with_exit_code(|| {
         rustc_driver::run_compiler(&arguments, &mut callbacks)
     });
@@ -965,7 +970,12 @@ fn main() -> std::process::ExitCode {
     // come from arguments: only the reviewed closed contexts exist (VER35ai/ak).
     let mut modes = std::env::args_os().skip(1);
     let context = match (modes.next(), modes.next()) {
-        (Some(mode), None) if mode == "loader-fixture" => return run_loader_fixture(),
+        (Some(mode), None) if mode == "loader-fixture" => {
+            return run_loader(SourceContext::Fixture)
+        }
+        (Some(mode), None) if mode == "loader-installed" => {
+            return run_loader(SourceContext::CoreAlloc)
+        }
         (None, None) => Some((
             "ver35_definition_fixture",
             "/input/definition-fixture.rs",

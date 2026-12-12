@@ -51,7 +51,7 @@ CASES = {
 NOSTD_CASES = frozenset(("nostd-positive", "nostd-generated-type", "nostd-missing-module",
                          "nostd-ambient-std", "nostd-unsafe", "nostd-allow-override"))
 LOADER_RUNS = frozenset("loader-" + name for name in ("valid", "text-denied", "binary-denied", "string-denied",
-                                                    "budget", "type-error", "source-budget"))
+                                                    "budget", "type-error", "source-budget", "installed"))
 PROFILES = CASES | {"installed-codec": ("/input/codec/src/lib.rs", "/out/codec.rlib"),
                     "mir-valid": ("/input/valid.rs", "/out/fixture.mir"),
                     "installed-codec-mir": ("/input/codec/src/lib.rs", "/out/codec.mir"),
@@ -80,7 +80,8 @@ PROFILES = CASES | {"installed-codec": ("/input/codec/src/lib.rs", "/out/codec.r
                         "source-map-" + name: ("/input/source-fixture.rs", "/out/source-map.json")
                         for name in ("valid", "unsupported", "hash-control", "byte-budget", "type-error")} | {
                         case: ("/input/codec/src/lib.rs", "/out/codec.rlib") for case in NOSTD_CASES} | {
-                        case: ("/input/source-fixture.rs", "/out/source-loader.json") for case in LOADER_RUNS}
+                        case: ("/input/codec/src/lib.rs" if case == "loader-installed" else "/input/source-fixture.rs",
+                               "/out/source-loader.json") for case in LOADER_RUNS}
 UNUSED_SANITIZERS = {f"librustc-stable_rt.{name}.a" for name in
                      ("tsan", "dfsan", "ubsan", "msan", "safestack", "lsan", "rtsan", "asan")}
 MIR_PREFIX = (b"// WARNING: This output format is intended for human consumers only\n"
@@ -279,6 +280,8 @@ def _arguments(name, image, case):
 
 
 def _profile_argv(case):
+    if case == "loader-installed":
+        return ("/opt/rust/bin/ver35-definition-driver", "loader-installed")
     if case in LOADER_RUNS:
         return ("/opt/rust/bin/ver35-definition-driver", "loader-fixture")
     if case == "extern-installed":
@@ -314,8 +317,9 @@ def _case(case, frame):
     elif case in LOADER_RUNS:
         # Only transport. The application independently binds exact fixture
         # source identities and intended request/budget observations.
-        valid = (status == (0 if case == "loader-valid" else 1) and not stdout
-                 and (not stderr if case == "loader-valid" else bool(stderr)) and 0 < len(artifact) <= 256 * 1024)
+        positive = case in ("loader-valid", "loader-installed")
+        valid = (status == (0 if positive else 1) and not stdout
+                 and (not stderr if positive else bool(stderr)) and 0 < len(artifact) <= 256 * 1024)
     elif case in ("extern-valid", "extern-installed"):
         # Only transport; the application must validate complete declaration
         # coverage/identities and its finite alias obligations independently.
