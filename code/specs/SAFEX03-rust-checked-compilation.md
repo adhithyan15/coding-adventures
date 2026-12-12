@@ -10,10 +10,9 @@ compatibility behavior until migrated explicitly.
 
 ## Public contract
 
-The `regex_engine::checked` module exposes `CompileLimits`, `CompileOptions`,
-`CompileError`, `CompileResource`, and `CheckedPattern::compile(source, limits)`.
-`compile_with_options(source, limits, options)` supplies explicit case folding.
-A successful
+The `regex_engine::checked` module exposes `CompileLimits`, `CompileError`,
+`CompileResource`, and `CheckedPattern::compile(source, limits)`. Checked v0 is
+case-sensitive and has no inline flags or Unicode shorthand options. A successful
 `CheckedPattern` owns a compiled program behind private fields. Callers cannot
 construct it from an AST, a legacy `Regex`, serialized program data, or raw
 instructions. This first commit exposes no matching, iteration, capture,
@@ -36,11 +35,13 @@ implementation. The initial compile limits include:
   nodes/edges to owned collections;
 - maximum nesting depth;
 - maximum capture groups retained in the current VM representation;
+- maximum quantifier bound, including the minimum in `{m,}`;
 - maximum emitted instructions and compiler steps, charged before emission or
   traversal work;
 - maximum conservative compiled-program bytes, including instructions,
-  class predicates/ranges, and capture metadata. Any uncertainty in accounting
-  uses a conservative estimate; the implementation must state that allocator
+  class ranges duplicated by repetition expansion, and capture metadata. The
+  compiler checks this weighted bound before cloning class ranges into bytecode.
+  Any uncertainty in accounting uses a conservative estimate; allocator
   bookkeeping is outside the logical byte count.
 
 All counter arithmetic is checked. A counter overflow returns
@@ -60,7 +61,8 @@ behavior is not inherited by the checked profile. Legacy `Regex::new` and
 
 ## Evidence and limits
 
-Tests must cover exact and one-over source, parser-step, node, group, instruction,
+Tests must cover exact and one-over source, parser-step, node, group, repetition,
+instruction,
 compiler-step, and program-byte limits; numeric overflow; unsupported escapes
 and backreferences; and invalid syntax. Boundary tests are deterministic and
 assert the typed resource or syntax category. The compile-only API makes no
