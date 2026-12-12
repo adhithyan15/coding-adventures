@@ -1853,6 +1853,12 @@ fn is_detected(v: &Verdict) -> bool {
     }
 }
 
+/// A fuzz negative-control member with no admitted inputs did not evaluate
+/// its claim and cannot attribute a caught fault (VER04h 6.1, D202a).
+fn is_detected_fuzz(result: &(Verdict, Stats)) -> bool {
+    result.1.admitted > 0 && is_detected(&result.0)
+}
+
 fn seed_of(tag: &str) -> u64 {
     SplitMix64::new(EVIDENCE_SEED ^ fnv1a64(tag.as_bytes())).next_u64()
 }
@@ -2242,8 +2248,8 @@ fn neg_prop_preserve_choice(fault: Fault) -> Verdict {
     prop_preserve_choice(fault).0
 }
 
-fn neg_fuz_preserve_choice(fault: Fault) -> Verdict {
-    fuz_preserve_choice(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_preserve_choice(fault: Fault) -> (Verdict, Stats) {
+    fuz_preserve_choice(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_preserve_record_choice(fault: Fault) -> Verdict {
@@ -2254,8 +2260,8 @@ fn neg_prop_preserve_record_choice(fault: Fault) -> Verdict {
     prop_preserve_record_choice(fault).0
 }
 
-fn neg_fuz_preserve_record_choice(fault: Fault) -> Verdict {
-    fuz_preserve_record_choice(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_preserve_record_choice(fault: Fault) -> (Verdict, Stats) {
+    fuz_preserve_record_choice(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 pub fn build_suite(fault: Fault) -> Suite {
@@ -2295,8 +2301,8 @@ pub fn build_suite(fault: Fault) -> Suite {
         negctl_result(caught, "tuple1-field-flip-last")
     });
     reg(&mut suite, Meta { fault: "tuple1-field-flip-last".into(), target: "fuzz".into(), ..Meta::new("warrant/d189/negctl/fuzz/advance/tuple1-field-flip-last", "negctl", "advance", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("preserve_choice", neg_fuz_preserve_choice)];
-        let caught: Vec<&str> = attacking("advance", || runs.iter().find(|(_, f)| is_detected(&f(Fault::Tuple1FieldFlipLast))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 1] = [("preserve_choice", neg_fuz_preserve_choice)];
+        let caught: Vec<&str> = attacking("advance", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::Tuple1FieldFlipLast))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "tuple1-field-flip-last")
     });
     reg(&mut suite, Meta { fault: "field-flip-last".into(), target: "exhaustive".into(), ..Meta::new("warrant/d189/negctl/exhaustive/preserve_record/field-flip-last", "negctl", "preserve_record", "") }, || {
@@ -2310,8 +2316,8 @@ pub fn build_suite(fault: Fault) -> Suite {
         negctl_result(caught, "field-flip-last")
     });
     reg(&mut suite, Meta { fault: "field-flip-last".into(), target: "fuzz".into(), ..Meta::new("warrant/d189/negctl/fuzz/preserve_record/field-flip-last", "negctl", "preserve_record", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("preserve_record_choice", neg_fuz_preserve_record_choice)];
-        let caught: Vec<&str> = attacking("preserve_record", || runs.iter().find(|(_, f)| is_detected(&f(Fault::FieldFlipLast))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 1] = [("preserve_record_choice", neg_fuz_preserve_record_choice)];
+        let caught: Vec<&str> = attacking("preserve_record", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::FieldFlipLast))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "field-flip-last")
     });
     suite
