@@ -17,4 +17,3 @@ input selector. Prove the fixture-only mutation changes the owning package
 hash and that restoring the exact bytes restores the hash; separately prove
 the changed path selects the intended package. Then regenerate all projections
 from the canonical registry rather than editing digest pins by hand.
-
