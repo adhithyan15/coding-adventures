@@ -12,6 +12,8 @@ use safex_model::{
     INPUT_COUNT,
 };
 
+type RejectedCase = (&'static str, &'static str, fn(&CompileError) -> bool);
+
 #[test]
 fn checked_api_matches_the_pinned_bounded_domain() {
     let asts = ast_domain();
@@ -139,7 +141,7 @@ fn checked_parser_corpus_pins_supported_and_rejected_constructs() {
         );
     }
 
-    let rejected: &[(&str, &str, fn(&CompileError) -> bool)] = &[
+    let rejected: &[RejectedCase] = &[
         ("SFX-REJ-001", r"(a)\1", is_unsupported),
         ("SFX-REJ-002", "(?=a)a", is_unsupported),
         ("SFX-REJ-003", "(?R)", is_unsupported),

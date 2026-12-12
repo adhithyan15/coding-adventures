@@ -522,12 +522,20 @@ impl Ast {
                 .filter(|ch| **ch != '\n')
                 .map(|_| [start + 1].into_iter().collect())
                 .unwrap_or_default(),
-            Ast::Start => (start == 0)
-                .then_some([start].into_iter().collect())
-                .unwrap_or_default(),
-            Ast::End => (start == input.len())
-                .then_some([start].into_iter().collect())
-                .unwrap_or_default(),
+            Ast::Start => {
+                if start == 0 {
+                    [start].into_iter().collect()
+                } else {
+                    BTreeSet::new()
+                }
+            }
+            Ast::End => {
+                if start == input.len() {
+                    [start].into_iter().collect()
+                } else {
+                    BTreeSet::new()
+                }
+            }
             Ast::Class { negated, items } => input
                 .get(start)
                 .filter(|ch| {
