@@ -12,8 +12,14 @@ authenticity and dependency completeness are not established by this capture.
 The bounded strict JSON pin record has exactly schema
 ver35-validator-support-pins-v1, target x86_64-unknown-linux-gnu, rust_version
 1.100.0, artifact_root, harness_sha256 and libraries. Artifact root is a trusted
-absolute directory. Libraries is an exact role map: capability_runtime_conformance,
-capability_os_sandbox, capability_cage, coding_adventures_sha256 and libc.
+absolute directory. Libraries is an exact 28-role map observed in the trusted
+support build, including transitive inputs: memchr, aho_corasick, regex_syntax,
+serde_core, regex_automata, zmij, graph, itoa, directed_graph, regex,
+coding_adventures_bounded_json, serde_json, state_machine, read_write_separation,
+url_parser, grammar_tools, coding_adventures_zeroize, lexer,
+coding_adventures_sha256, parser, coding_adventures_json_lexer, libc,
+coding_adventures_json_parser, coding_adventures_json_value, capability_cage,
+operation_primitives, capability_os_sandbox and capability_runtime_conformance.
 Each value has only path (canonical root-relative Cargo artifact path) and
 sha256 (lowercase 64 hex). Reject duplicate/unknown fields, nonfinite values,
 wrong types/profiles/roles and malformed or traversal paths.
@@ -22,10 +28,15 @@ Require each library basename to match its role and a 16-hex Cargo artifact
 suffix as libROLE-HASH.rlib. Read without following symlinks or accepting
 hardlinks/special/unstable files. Verify expected SHA-256 and only a minimal
 nonempty ar-format premise; do not load or decode Rust/native metadata on the
-host. Bound pin bytes64KiB, library bytes64MiB each/128MiB combined, relative
+host. Bound pin bytes64KiB, library bytes64MiB each/256MiB combined, relative
 paths1024 bytes/16 components, and harness source256KiB. Capture the fixed
 trusted tool checkout's wasm-leb128 runtime_capability.rs, not an override
 source path, and verify its caller-pinned hash.
+The observed prebuilt set is about132MiB; the bound is a ceiling, not a claim
+of minimality. Shared-cache hardlinks are not admitted: the trusted application
+may prepare private exclusive copies and pin those actual bytes. Do not relax
+the untrusted-file reader's alias policy or claim this preparation proves source
+origins. A changed dependency set requires a new reviewed profile.
 
 Return frozen byte-bearing assets and a canonical path-free catalog of profile,
 role, staging basename, digest and length, including harness identity. The
