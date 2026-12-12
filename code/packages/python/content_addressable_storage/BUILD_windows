@@ -1,2 +1,3 @@
 REM # build-tool: deps=python/test-bootstrap,python/sha1
 set PYTHONPATH=src;..\test-bootstrap\src;..\sha1\src&& python tests\test_content_addressable_storage.py
+set PYTHONPATH=src;..\sha1\src&& python -m unittest discover -s tests -p test_verified_cas.py
