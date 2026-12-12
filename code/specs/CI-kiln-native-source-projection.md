@@ -121,6 +121,27 @@ identical VCS identity and matched toolchain, platform, flags and controlled
 environment. Keep generated outputs outside checkout. Existing warehouses
 are references and must not become the experimental copies.
 
+Before materializing either copy, admit BOTH byte space and filesystem inode/
+object-count capacity. Derive tracked file and distinct parent-directory
+counts from the immutable tree for each arm; also budget Git clone metadata,
+index/lock rewrites, evidence files/directories, Python temporary/cache files,
+Go outputs and temporary files. Retain the estimates, safety reserves, sampled
+available bytes/inodes, and overall/per-command deadlines. Reject insufficient
+capacity before checkout. A capacity sample is not a global reservation:
+parallel activity can consume resources afterward, so later setup can still
+fail and must remain an honest failed/unqualified attempt.
+
+Create evidence directories and reserve bounded stdout/stderr and failure/
+result sinks BEFORE setup begins; do not depend on allocating their directory
+entries only after a resource-intensive command returns. Keep enough byte and
+inode reserve for bounded result retention. If a sink still fails, disclose
+which command status or raw stream was not retained; never reconstruct a
+precise exit code/stderr from another observation. Preserve available logs,
+source/harness identities and failure/recovery facts. Recovery may remove only
+known regenerable disposable materialization, preserving immutable source
+objects, evidence and every existing warehouse. Do not retry or silently
+rehydrate after a capacity failure without a new explicit decision.
+
 The comparison must establish all of the following:
 
 1. Compute expected path/blob/mode inventories from that commit's Git tree,
@@ -140,6 +161,10 @@ The comparison must establish all of the following:
    tests, 801=60 declared+19 outputs, 889=those79+16 context+18 probe tests.
    These figures describe those exact source revisions; derive and bind the
    final revision's selected inventory rather than silently freezing a roster.
+   Use fresh Python processes per view and prefer each unchanged workflow
+   command. Instrumented inventory/identity sidecars are separate evidence;
+   `-I`, `-B`, replacement test runners or environment changes must not silently
+   count as exact parity with the workflow's ordinary discover commands.
 4. Compare actual bitset selected files/history, replayed state, compact bytes
    and generated BUILD bytes. Compare complete owned CI/CAS helper maps,
    capabilities and existing canonical source-component identities where
@@ -184,6 +209,18 @@ tracked-byte figures exclude Git objects/metadata, transfer compression,
 filesystem overhead, toolchains and generated outputs. They are not transfer,
 disk-allocation or latency savings. The large specs root remains deliberately
 conservative; shrinking it is a separate future contract.
+
+The single authorized 889 comparison attempt failed during full-copy setup:
+the shared filesystem reached zero free inodes despite available byte space.
+No cone materialization, selected tests, builds, source/graph comparisons or
+omission controls ran. Available admission/inventory/clone logs and recovery
+facts are retained under the local `native-source-projection-889-01` evidence
+directory. Its precise Git checkout exit/stderr were not retained because
+creating their sinks also failed; they remain unknown. The executed private
+harness additionally contains an unexecuted `_core.py` omission-target typo;
+889 actually has `core.py`. Preserve that original harness and failure record;
+correct and statically review a separate revision before any separately
+authorized retry. Neither correction nor resource recovery qualifies parity.
 
 The current exact-source local static-tool test remains failed qualification:
 both the new fixture and unchanged published 801 tool case failed setup. A
