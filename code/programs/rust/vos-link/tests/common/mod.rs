@@ -13,6 +13,50 @@ use vos_link::Outcome;
 
 static COUNTER: AtomicUsize = AtomicUsize::new(0);
 
+pub const MKLINK_JUNCTION_COMMAND: &str = concat!(
+    "\"mklink /J \"%VOS_JUNCTION_LINK%\" \"%VOS_JUNCTION_TARGET%\"",
+    "\""
+);
+
+/// Normalize only recognized Windows verbatim drive/UNC paths for the `cmd`
+/// test command, rejecting unsupported namespaces and shell metacharacters.
+#[cfg(windows)]
+pub fn cmd_junction_path(path: &Path) -> Result<PathBuf, &'static str> {
+    let text = path.to_str().ok_or("cmd path is not valid UTF-8")?;
+    let normalized = if let Some(rest) = text.strip_prefix(r"\\?\UNC\") {
+        format!(r"\\{rest}")
+    } else if let Some(rest) = text.strip_prefix(r"\\?\") {
+        let bytes = rest.as_bytes();
+        if bytes.len() >= 3
+            && bytes[0].is_ascii_alphabetic()
+            && bytes[1] == b':'
+            && bytes[2] == b'\\'
+        {
+            rest.to_string()
+        } else {
+            return Err("unexpected Windows namespace for cmd");
+        }
+    } else {
+        if text.starts_with(r"\\.\") || text.starts_with(r"\??\") {
+            return Err("unexpected Windows namespace for cmd");
+        }
+        text.to_string()
+    };
+    if normalized.contains('"') || normalized.chars().any(char::is_control) {
+        return Err("cmd path contains a quote or control character");
+    }
+    let bytes = normalized.as_bytes();
+    let drive_rooted =
+        bytes.len() >= 3 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' && bytes[2] == b'\\';
+    let unc_rooted = normalized.starts_with(r"\\")
+        && !normalized.starts_with(r"\\?\")
+        && !normalized.starts_with(r"\\.\");
+    if !drive_rooted && !unc_rooted {
+        return Err("cmd path is not a drive-rooted or UNC path");
+    }
+    Ok(PathBuf::from(normalized))
+}
+
 pub struct Repo {
     pub root: PathBuf,
 }
