@@ -218,9 +218,6 @@ impl CheckedPattern {
                 end: source.len(),
             },
         })?;
-        if tree_depth(&tree) > limits.max_nesting {
-            return Err(limit(CompileResource::NestingDepth));
-        }
         if repeat_limit_exceeded(&tree, limits.max_repeat) {
             return Err(limit(CompileResource::RepeatBound));
         }
@@ -261,16 +258,6 @@ impl CheckedPattern {
 
 fn limit(resource: CompileResource) -> CompileError {
     CompileError::ResourceLimitExceeded { resource }
-}
-
-fn tree_depth(ast: &ast::Ast) -> usize {
-    match ast {
-        ast::Ast::Concat(nodes) | ast::Ast::Alternate(nodes) => {
-            nodes.iter().map(tree_depth).max().unwrap_or(0)
-        }
-        ast::Ast::Repeat { inner, .. } | ast::Ast::Group { inner, .. } => 1 + tree_depth(inner),
-        _ => 0,
-    }
 }
 
 fn check_source_nesting(source: &str, max_depth: usize) -> Result<(), CompileError> {
@@ -717,6 +704,12 @@ mod tests {
 
     #[test]
     fn checked_parser_keeps_an_unconditional_nesting_ceiling() {
+        let shallow_group = CompileLimits {
+            max_nesting: 1,
+            ..CompileLimits::default()
+        };
+        assert!(CheckedPattern::compile("(a*)", shallow_group).is_ok());
+
         let limits = CompileLimits {
             max_nesting: ast::NEST_LIMIT as usize,
             ..CompileLimits::default()
@@ -727,6 +720,12 @@ mod tests {
             ")".repeat(ast::NEST_LIMIT as usize)
         );
         assert!(CheckedPattern::compile(&accepted, limits).is_ok());
+        let deepest_wrapped_ast = format!(
+            "{}a{}",
+            "(".repeat(ast::NEST_LIMIT as usize),
+            ")*".repeat(ast::NEST_LIMIT as usize)
+        );
+        assert!(CheckedPattern::compile(&deepest_wrapped_ast, limits).is_ok());
         let rejected = format!(
             "{}a{}",
             "(".repeat(ast::NEST_LIMIT as usize + 1),

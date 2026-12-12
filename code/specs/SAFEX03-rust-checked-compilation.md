@@ -36,7 +36,13 @@ above any implementation maximum is rejected up front as
 `ResourceLimitExceeded(UnsupportedConfiguration)`. This is a configuration
 error, not a source syntax error. The checked parser independently enforces the
 250 nesting stop even if a future caller bypasses checked configuration
-validation.
+validation. This is group nesting, as named by `CompileLimits`; a repetition
+wrapper does not consume another group-depth unit. The parser is the only
+checked AST constructor. With at most 250 groups and at most one repeat,
+alternation, and concatenation node on a path per group (plus the root wrappers
+and leaf), any checked AST path is bounded by `4 * 250 + 3` nodes. Recursive
+compiler walks therefore have a finite structural ceiling independent of the
+caller-selected lower group limit.
 
 - maximum UTF-8 source bytes, checked before Unicode decoding or source-sized
   temporary allocation;
