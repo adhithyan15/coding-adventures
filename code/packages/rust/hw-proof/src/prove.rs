@@ -299,8 +299,23 @@ pub(crate) fn check_assumptions(claim: &Claim<'_>) -> Result<(), Failure> {
 
 /// The shape rule of VER18 5.1 and 5.2: a combinational claim has no flip-flops, a step claim
 /// has some. And no assumption without a citation ([`check_assumptions`]).
-fn check_shape(claim: &Claim<'_>, cut: &CutAig) -> Result<(), Failure> {
+///
+/// The number of invariant conjuncts a claim is stated under is bounded here too, by
+/// `limits.max_conjuncts`: every conjunct costs a cone digest per predicate build (the proof,
+/// each candidate control, each group control) and a concrete call per enumerated word, so
+/// [`prove`] bounds it itself instead of relying on `gen`'s job-list check.
+fn check_shape(claim: &Claim<'_>, cut: &CutAig, limits: &Limits) -> Result<(), Failure> {
     check_assumptions(claim)?;
+    if claim.invs.len() > limits.max_conjuncts {
+        return Err(hw(
+            Code::Hw01,
+            format!(
+                "the claim is stated under {} invariant conjuncts, over the limit {}",
+                claim.invs.len(),
+                limits.max_conjuncts
+            ),
+        ));
+    }
     match (claim.kind, cut.s.is_empty()) {
         (Kind::Comb, false) => Err(hw(
             Code::Hw10,
@@ -325,7 +340,7 @@ pub fn obligation_cnf(
     limits.validate()?;
     let cut =
         import(net).map_err(|e| hw(Code::Hw01, format!("the netlist cannot be imported: {e}")))?;
-    check_shape(claim, &cut)?;
+    check_shape(claim, &cut, limits)?;
     let miter = Miter::build(claim, &cut, None, limits)?;
     Ok(miter.encode(true).cnf)
 }
@@ -349,7 +364,7 @@ pub fn prove(claim: &Claim<'_>, net: &FlatNetlist, limits: &Limits) -> Result<Re
     let cut =
         import(net).map_err(|e| hw(Code::Hw01, format!("the netlist cannot be imported: {e}")))?;
 
-    check_shape(claim, &cut)?;
+    check_shape(claim, &cut, limits)?;
 
     // A claim whose forms are only compared by enumeration cannot be accepted where it cannot
     // be enumerated (VER18 7.5): above `enum_bits` nothing would ever compare them.

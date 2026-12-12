@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.2.0] - issues #20803 and #20804
 
+### Security (review at push, after merging main's enumeration work budget)
+- `prove`, `calibrate` and `obligation_cnf` refuse a block claim stated under more than `Limits::max_conjuncts` invariant conjuncts (`HW01`) before any miter is built. Before, only `gen`'s job-list check and the transition path bounded them, while every conjunct costs a cone digest per predicate build and a concrete call per enumerated word. Pinned by `prove_refuses_a_block_claim_over_the_conjunct_limit`, which fails without the check.
+- `rungs` documents that it is advisory for hand-built rows: a row does not record its invariant's conjunct count, so the audit checks only the conjuncts a citing row names. Rows from `gen` cite every row of the target job.
+- Merged with main's `MAX_ENUM_WORK`/`enum_work`: every enumeration in the crate (two call sites, both in `prove`) is behind that budget, and the transition path never enumerates.
+
 ### Added
 - `reset` claims, first form (VER18 5.3): `Claim::reset(id, src, &rst, &init)`. The second form and a non-empty don't-care set are refused (`HW10`).
 - `invariant` claims, 1-induction over a conjunct set (5.5): `Claim::invariant`, `with_conjunct(name, &p)` or one `with_predicate(&p)`. A `base_j` and a `step_j` row per conjunct; every step row uses the whole conjunction as its premise and no row assumes another conjunct on `d(s,i)`; `iface` carries the digest of the conjunct set.
