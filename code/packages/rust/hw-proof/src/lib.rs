@@ -105,5 +105,6 @@ pub use limits::Limits;
 pub use mutate::Mutation;
 pub use prove::{calibrate, obligation_cnf, prove, Calibration, Report, RowEvidence, Uncommitted};
 pub use receipt::{
-    check, closure, gen, rung_of, rungs, Closure, Generated, Job, Refusal, Row, RowKind, Rung,
+    check, closure, compare, gen, rung_of, rungs, Closure, Generated, Job, Refusal, Row, RowKind,
+    Rung,
 };
