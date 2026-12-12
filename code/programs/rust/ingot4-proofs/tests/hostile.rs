@@ -271,6 +271,25 @@ fn the_command_line_parses() {
     }
 }
 
+/// The success lines escape the receipt path as the error lines do: a name
+/// with a newline, an ESC and a bidi override reaches stdout as escapes.
+#[test]
+fn the_success_lines_escape_the_receipt_path() {
+    let d = scratch("cli-odd");
+    let path = d.join("odd\nname\u{1b}[31m\u{202e}.txt");
+    let (code, out, err) = run(&Cmd::Gen(path.clone()));
+    assert_eq!((code, err.len()), (0, 0), "{err:?}");
+    let (code2, out2, _) = run(&Cmd::Check(path.clone()));
+    assert_eq!(code2, 0);
+    for line in [out.last().unwrap(), out2.last().unwrap()] {
+        assert!(line.contains("odd\\nname\\u{1b}[31m\\u{202e}"), "{line:?}");
+        assert!(
+            !line.contains('\n') && !line.contains('\u{1b}') && !line.contains('\u{202e}'),
+            "{line:?}"
+        );
+    }
+}
+
 #[test]
 fn gen_then_check_through_the_command_line_layer() {
     let d = scratch("cli");
