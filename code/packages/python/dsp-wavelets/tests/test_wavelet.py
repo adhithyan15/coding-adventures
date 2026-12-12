@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 
-import pytest
+from _harness import raises
 
 from dsp_wavelets.boundary import (
     Periodic,
@@ -46,7 +46,7 @@ def test_wavelet_daubechies() -> None:
         dot = sum(h * g for h, g in zip(w.dec_lo, w.dec_hi, strict=True))
         assert abs(dot) < 1e-6
 
-    with pytest.raises(InvalidParamError):
+    with raises(InvalidParamError):
         Wavelet.db(3)
 
 
@@ -58,7 +58,7 @@ def test_wavelet_symlet() -> None:
     assert w4.family == WaveletFamily.SYMLETS
     assert w4.filter_length == 8
 
-    with pytest.raises(InvalidParamError):
+    with raises(InvalidParamError):
         Wavelet.sym(5)
 
 
@@ -68,7 +68,7 @@ def test_wavelet_coiflet() -> None:
     assert w.family == WaveletFamily.COIFLETS
     assert w.filter_length == 6
 
-    with pytest.raises(InvalidParamError):
+    with raises(InvalidParamError):
         Wavelet.coif(2)
 
 
@@ -82,7 +82,7 @@ def test_wavelet_biorthogonal() -> None:
     w_alias = Wavelet.bior(5, 3)
     assert w_alias.name == "bior2.2"
 
-    with pytest.raises(InvalidParamError):
+    with raises(InvalidParamError):
         Wavelet.bior(9, 7)
 
 
@@ -111,7 +111,7 @@ def test_parse_wavelet() -> None:
     w = Wavelet.haar()
     assert parse_wavelet(w) is w
 
-    with pytest.raises(InvalidParamError):
+    with raises(InvalidParamError):
         parse_wavelet("unknown_wavelet")
 
 
@@ -154,5 +154,5 @@ def test_boundary_sampling() -> None:
     # String boundary
     assert parse_wavelet_boundary("periodic") == WaveletBoundary.PERIODIC
     assert parse_wavelet_boundary(WaveletBoundary.ZERO) == WaveletBoundary.ZERO
-    with pytest.raises(InvalidParamError):
+    with raises(InvalidParamError):
         parse_wavelet_boundary("invalid_mode")

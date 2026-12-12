@@ -144,6 +144,20 @@ export class RpcPeer {
 
   constructor(private readonly options: RpcPeerOptions) {
     this.decoder = new FrameDecoder(options);
+    // A Writable reports a broken pipe twice: through the callback of the
+    // write that hit it (which `write()` turns into a rejection) and as an
+    // 'error' event on the stream itself. When the plugin process exits while
+    // a frame is in flight (a crash, or the host's own TERM/KILL escalation)
+    // the event is EPIPE, and an 'error' event with no listener is an uncaught
+    // exception that can take down the whole host. So we always listen, and
+    // treat a broken input as a failed transport: `fail()` is idempotent and
+    // rejects every pending request, which is how the read loop already
+    // handles a broken output stream.
+    //
+    //     host --frame--> plugin stdin (plugin gone)
+    //          <-- write callback(EPIPE)  -> that request rejects
+    //          <-- 'error' event(EPIPE)   -> fail(): all pending reject
+    options.input.on("error", (error: Error) => this.fail(error));
   }
 
   start(): void {

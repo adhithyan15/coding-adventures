@@ -24,6 +24,15 @@
 //! | `max_ands` | AND nodes of the miter AIG (impl + spec + miter) | 2^22, about 12.6M clauses |
 //! | `max_candidates` | control candidates tried | 256 (VER18 section 7.2) |
 //!
+//! One more bound is a constant, not a field, because nothing should ever want it larger:
+//! [`MAX_ENUM_WORK`] caps the work of one enumeration, measured as 64-lane words times
+//! (AND nodes + port bits + 1), plus 64 lanes of (port bits + input bits + 8) per word when a
+//! native form is cross-checked. `enum_bits` alone does not bound time: 30 input bits are 2^24
+//! words, and at `max_ands` = 2^19 that is about 10^13 node evaluations. A block within
+//! `enum_bits` but over the work budget is simply not enumerated (the SAT path still runs, and
+//! a claim that needs enumeration is refused with `HW10`); `enumerate` itself refuses it
+//! (`HW01`) as a second line of defence.
+//!
 //! The miter is additionally refused before solving when its CNF has more variables than the
 //! checker's default `max_vars` (2^20): the checker would reject the proof, so the obligation
 //! is "too big" and the remedy is a better encoding (section 11.1), reported as `HW04` (a checker limit, VER18 6.5).
@@ -36,6 +45,12 @@ pub const ROUTE_MAX_CONFLICTS: u64 = 50_000;
 pub const ROUTE_MAX_CHECK_WORK: u64 = 1 << 31;
 /// The largest enumeration: 30 AIG input bits (VER18 5.1, `MAX_ENUM_BITS`).
 pub const MAX_ENUM_BITS: u32 = 30;
+/// The most work one enumeration may do: 2^30 node evaluations of a 64-lane word (about a
+/// second in a release build). Measured need: the largest enumeration in this crate's tests is a
+/// 9-bit adder (2^3 words); the Ingot-4 block proofs enumerate at most 13 bits. A 12-bit
+/// ripple adder (25 bits, about 10^8 work) fits; a 14-bit one (29 bits, about 1.7 * 10^9) does
+/// not.
+pub const MAX_ENUM_WORK: u64 = 1 << 30;
 /// The most control candidates tried (VER18 7.2).
 pub const MAX_CANDIDATES: usize = 256;
 /// The hard ceiling of `max_ands`.

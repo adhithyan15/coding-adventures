@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 
-import pytest
+from _harness import raises
 
 from dsp_wavelets.boundary import Periodic
 from dsp_wavelets.errors import InvalidCoefficientsError
@@ -48,5 +48,5 @@ def test_waverec_sym4() -> None:
 
 
 def test_waverec_invalid_coeffs() -> None:
-    with pytest.raises(InvalidCoefficientsError):
+    with raises(InvalidCoefficientsError):
         waverec([[1.0, 2.0]])  # Only 1 band, needs at least 2

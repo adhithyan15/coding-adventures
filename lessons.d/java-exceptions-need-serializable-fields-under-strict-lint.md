@@ -1,3 +1,7 @@
+---
+category: Compiler / VM / language pipeline
+---
+
 # Java exceptions need serializable fields under strict lint
 
 ### The warnings

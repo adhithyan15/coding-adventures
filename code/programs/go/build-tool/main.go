@@ -35,6 +35,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -1200,6 +1201,34 @@ func affectedListFromSet(affectedSet map[string]bool) []string {
 
 // run contains the actual logic, separated from main() so we can
 // return an exit code cleanly.
+// reportGitDiffFailure explains, loudly, that change detection has failed and
+// what the fallback costs. The fallback is the hash-based cache, and on a
+// fresh CI runner that cache is empty, so the run selects EVERY package: a
+// pull request that should take minutes takes hours. That is the safe answer
+// when we genuinely cannot see the diff, but it must never be quiet, or a
+// broken checkout (missing base ref, shallow history) looks exactly like a
+// very large change.
+//
+// With annotate set (GitHub Actions) it also writes a ::warning:: workflow
+// command to annotations (standard output, where the runner reads them), so the failure shows on the run summary rather than only deep in
+// a job log. The annotation text is flattened to one line, and '%', '\r' and
+// '\n' are escaped as the workflow-command syntax requires, so git's stderr
+// cannot end the annotation early or inject a second command.
+func reportGitDiffFailure(w, annotations io.Writer, annotate bool, diffBase string, err error) {
+	fmt.Fprintf(w, "ERROR: Git diff against %s failed: %v\n", diffBase, err)
+	fmt.Fprintln(w, "Git diff unavailable — falling back to hash-based cache. On a runner without a warm cache this rebuilds and re-tests EVERY package.")
+	if annotate {
+		message := fmt.Sprintf("git diff against %s failed (%v); falling back to the hash-based cache, which selects every package on a fresh runner", diffBase, err)
+		fmt.Fprintf(annotations, "::warning title=build-tool change detection failed::%s\n", escapeWorkflowCommandData(message))
+	}
+}
+
+// escapeWorkflowCommandData escapes a GitHub Actions workflow-command message
+// ('%' first, so the escapes it introduces are not escaped again).
+func escapeWorkflowCommandData(message string) string {
+	return strings.NewReplacer("%", "%25", "\r", "%0D", "\n", "%0A").Replace(message)
+}
+
 func run() int {
 	return runWithPackageHasher(hasher.HashPackage)
 }
@@ -1293,6 +1322,9 @@ func hashPackageWithRepositoryInputs(
 	repoRoot string,
 	fallback func(discovery.Package) (string, error),
 ) (string, error) {
+	if pkg.Name == "rust/board-vm-bluetooth" {
+		return hashBoardVMBluetoothWithOptionalRefusals(pkg, repoRoot, hasher.HashPackageWithRepositoryInputsBoundedAndMemoryFiles)
+	}
 	switch pkg.Name {
 	case "rust/board-vm-ir":
 		return hasher.HashPackageWithRepositoryInputsAndTrees(pkg, repoRoot,
@@ -1842,10 +1874,17 @@ func runWithPackageHasher(hashPackage func(discovery.Package) (string, error)) i
 		// Step 5: Git-diff change detection (default mode).
 		// Git is the source of truth — no cache file needed for primary workflow.
 		if !*force {
-			changedFiles, statuses := gitdiff.GetChangedFilesWithStatus(repoRoot, *diffBase)
+			// An empty diff and a failed diff are different answers (see
+			// GetChangedFilesWithStatus): an empty diff falls through the
+			// selection below to "nothing to build"; only a real failure
+			// (diffErr != nil, changedFiles == nil) takes the hash fallback.
+			changedFiles, statuses, diffErr := gitdiff.GetChangedFilesWithStatus(repoRoot, *diffBase)
 			changeStatusesForPlan = statuses
 			changedFilesForPlan = changedFiles
-			if len(changedFiles) > 0 {
+			if diffErr == nil {
+				if len(changedFiles) == 0 {
+					fmt.Printf("Git diff: no files differ from %s\n", *diffBase)
+				}
 				if containsPath(changedFiles, gitdiff.CIWorkflowPath) {
 					ciChange := gitdiff.AnalyzeCIWorkflowChanges(repoRoot, *diffBase)
 					if ciChange.RequiresFullRebuild {
@@ -1928,7 +1967,7 @@ func runWithPackageHasher(hashPackage func(discovery.Package) (string, error)) i
 					}
 				}
 			} else {
-				fmt.Println("Git diff unavailable — falling back to hash-based cache")
+				reportGitDiffFailure(os.Stderr, os.Stdout, os.Getenv("GITHUB_ACTIONS") == "true", *diffBase, diffErr)
 			}
 		}
 	}

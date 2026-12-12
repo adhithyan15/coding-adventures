@@ -14,15 +14,14 @@ Organization:
 
 from __future__ import annotations
 
-import pytest
-from conftest import approx_equal, approx_list
+from typing import TYPE_CHECKING
+
+from conftest import approx_equal, approx_list, raises, register_classes
 
 from blas_library import CpuBlas, Matrix, Side, Transpose, Vector
 
-
-@pytest.fixture
-def blas() -> CpuBlas:
-    return CpuBlas()
+if TYPE_CHECKING:
+    from coding_adventures_test_bootstrap import Suite
 
 
 # =========================================================================
@@ -81,7 +80,7 @@ class TestLevel1Saxpy:
     def test_dimension_mismatch(self, blas: CpuBlas) -> None:
         x = Vector(data=[1.0, 2.0], size=2)
         y = Vector(data=[1.0, 2.0, 3.0], size=3)
-        with pytest.raises(ValueError, match="dimension mismatch"):
+        with raises(ValueError, match="dimension mismatch"):
             blas.saxpy(1.0, x, y)
 
 
@@ -112,7 +111,7 @@ class TestLevel1Dot:
     def test_dimension_mismatch(self, blas: CpuBlas) -> None:
         x = Vector(data=[1.0], size=1)
         y = Vector(data=[1.0, 2.0], size=2)
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             blas.sdot(x, y)
 
 
@@ -225,7 +224,7 @@ class TestLevel1Swap:
     def test_dimension_mismatch(self, blas: CpuBlas) -> None:
         x = Vector(data=[1.0], size=1)
         y = Vector(data=[1.0, 2.0], size=2)
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             blas.sswap(x, y)
 
 
@@ -266,14 +265,14 @@ class TestLevel2Gemv:
         a = Matrix(data=[1.0, 2.0, 3.0, 4.0], rows=2, cols=2)
         x = Vector(data=[1.0, 2.0, 3.0], size=3)
         y = Vector(data=[0.0, 0.0], size=2)
-        with pytest.raises(ValueError, match="dimension mismatch"):
+        with raises(ValueError, match="dimension mismatch"):
             blas.sgemv(Transpose.NO_TRANS, 1.0, a, x, 0.0, y)
 
     def test_dimension_mismatch_y(self, blas: CpuBlas) -> None:
         a = Matrix(data=[1.0, 2.0, 3.0, 4.0], rows=2, cols=2)
         x = Vector(data=[1.0, 2.0], size=2)
         y = Vector(data=[0.0, 0.0, 0.0], size=3)
-        with pytest.raises(ValueError, match="dimension mismatch"):
+        with raises(ValueError, match="dimension mismatch"):
             blas.sgemv(Transpose.NO_TRANS, 1.0, a, x, 0.0, y)
 
 
@@ -306,7 +305,7 @@ class TestLevel2Ger:
         x = Vector(data=[1.0, 2.0], size=2)
         y = Vector(data=[3.0], size=1)
         a = Matrix(data=[0.0] * 4, rows=2, cols=2)
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             blas.sger(1.0, x, y, a)
 
 
@@ -402,7 +401,7 @@ class TestLevel3Gemm:
         a = Matrix(data=[1.0, 2.0, 3.0, 4.0], rows=2, cols=2)
         b = Matrix(data=[1.0, 2.0, 3.0, 4.0, 5.0, 6.0], rows=3, cols=2)
         c = Matrix(data=[0.0] * 4, rows=2, cols=2)
-        with pytest.raises(ValueError, match="dimension mismatch"):
+        with raises(ValueError, match="dimension mismatch"):
             blas.sgemm(Transpose.NO_TRANS, Transpose.NO_TRANS, 1.0, a, b, 0.0, c)
 
     def test_dimension_mismatch_c(self, blas: CpuBlas) -> None:
@@ -410,7 +409,7 @@ class TestLevel3Gemm:
         a = Matrix(data=[1.0, 2.0, 3.0, 4.0], rows=2, cols=2)
         b = Matrix(data=[1.0, 2.0, 3.0, 4.0], rows=2, cols=2)
         c = Matrix(data=[0.0] * 6, rows=2, cols=3)
-        with pytest.raises(ValueError, match="dimension mismatch"):
+        with raises(ValueError, match="dimension mismatch"):
             blas.sgemm(Transpose.NO_TRANS, Transpose.NO_TRANS, 1.0, a, b, 0.0, c)
 
 
@@ -438,7 +437,7 @@ class TestLevel3Symm:
         a = Matrix(data=[1.0, 2.0, 3.0, 4.0, 5.0, 6.0], rows=2, cols=3)
         b = Matrix(data=[1.0, 2.0, 3.0, 4.0, 5.0, 6.0], rows=2, cols=3)
         c = Matrix(data=[0.0] * 6, rows=2, cols=3)
-        with pytest.raises(ValueError, match="square"):
+        with raises(ValueError, match="square"):
             blas.ssymm(Side.LEFT, 1.0, a, b, 0.0, c)
 
     def test_with_beta(self, blas: CpuBlas) -> None:
@@ -478,7 +477,7 @@ class TestLevel3BatchedGemm:
         a = [Matrix(data=[1.0], rows=1, cols=1)]
         b = [Matrix(data=[1.0], rows=1, cols=1), Matrix(data=[1.0], rows=1, cols=1)]
         c = [Matrix(data=[0.0], rows=1, cols=1)]
-        with pytest.raises(ValueError, match="batch sizes"):
+        with raises(ValueError, match="batch sizes"):
             blas.sgemm_batched(
                 Transpose.NO_TRANS, Transpose.NO_TRANS, 1.0, a, b, 0.0, c
             )
@@ -488,3 +487,26 @@ class TestLevel3BatchedGemm:
             Transpose.NO_TRANS, Transpose.NO_TRANS, 1.0, [], [], 0.0, []
         )
         assert results == []
+
+
+def register(suite: Suite) -> None:
+    """Register all CPU BLAS tests on ``suite``."""
+    register_classes(
+        suite,
+        "cpu",
+        TestCpuProperties,
+        TestLevel1Saxpy,
+        TestLevel1Dot,
+        TestLevel1Nrm2,
+        TestLevel1Scal,
+        TestLevel1Asum,
+        TestLevel1Isamax,
+        TestLevel1Copy,
+        TestLevel1Swap,
+        TestLevel2Gemv,
+        TestLevel2Ger,
+        TestLevel3Gemm,
+        TestLevel3Symm,
+        TestLevel3BatchedGemm,
+        make_args=lambda: (CpuBlas(),),
+    )

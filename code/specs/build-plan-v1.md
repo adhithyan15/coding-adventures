@@ -282,6 +282,21 @@ the checked-in schema.
 The distinction between `null` and `[]` is critical. JSON serialization
 preserves this: `null` serializes as `null`, `[]` serializes as `[]`.
 
+The same distinction must hold one step earlier, in change detection. "Git
+diff is unavailable" means Git **failed** (unknown base ref, missing merge
+base and tips, not a repository, undecodable output). A diff that **succeeds
+with no paths** (the branch's tree equals its base, for example after the same
+change landed on main through another pull request) is not unavailable: it is
+an empty change and yields `[]`, on the top level and in every
+`platform_overrides` entry. A change source must therefore report failure
+separately from its list of paths (the Go tool's
+`gitdiff.GetChangedFilesWithStatus` returns an `error`); a source that returns
+an empty list for both cannot tell `[]` from `null`, and turns every empty
+pull request into a full rebuild. A real failure keeps the `null` fallback and
+must be reported loudly (the Go tool prints an `ERROR:` line to stderr and,
+under GitHub Actions, a `::warning::` annotation), because a full rebuild on a
+fresh runner can take hours.
+
 ## Platform-specific graph state
 
 The detect job resolves Linux, Darwin, and Windows BUILD metadata

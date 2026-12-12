@@ -55,6 +55,11 @@ Slice #20802: `step-equiv` claims for the sequential blocks.
 
 ## 0.1.0
 
+Security review at push: the `wrote <path>` and `<path> is current` success lines escape the
+receipt path through the same `show()` as every error line (a newline, ESC or bidi override in
+`--receipt` reached stdout raw); a test pins it and fails without the fix. The capability file now
+says that only `..` is refused and absolute paths are the caller's choice.
+
 Review round 1: the sabotage sweep is the whole catalogue (514/372/24, all caught, asserted
 equal to the total); each block's module is the netlist top (`module ingot4_alu`, no wrapper);
 `tests/pf46_semantics.rs` re-derives every decoder line from instruction semantics; the

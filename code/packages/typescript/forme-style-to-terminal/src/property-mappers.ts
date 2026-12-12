@@ -141,6 +141,12 @@ export function propertyToTerminal(
       // doesn't suppress bytes), but it's rendered as invisible.
       return prop.value ? ok([]) : ok(["8"]);
 
+    // ─── Containment (CSS box model only) ────────────────────────────────
+    case "overflow-x":
+    case "overflow-wrap":
+    case "margin-inline":
+      return warn(`${prop.kind}: no terminal equivalent (terminals don't have a layout box model)`);
+
     // ─── Extension namespace ─────────────────────────────────────────────
     default: {
       const k = (prop as { kind: string }).kind;
