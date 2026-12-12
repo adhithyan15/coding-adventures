@@ -17,3 +17,7 @@ arguments even when the current call is immediate; later deferred use must not
 silently pick up the next mutation. Its first lint run also caught nested
 context managers: combine independent contexts while preserving their entry
 and exit order, especially when an assertion must surround transport cleanup.
+
+VER35ax stream-metadata mutation controls encountered the same B023 rule.
+Bind the loop-local `change` value on the test callback before patching the
+compiler session, even though the current assertion invokes it immediately.

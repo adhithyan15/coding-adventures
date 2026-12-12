@@ -18,17 +18,16 @@ import test_ver35_export_judge as fixtures
 import ver35_nostd_probe as probe
 from test_ver35_compiler_probe import ARTIFACT, FakeDocker, frame
 from test_ver35_export import core_alloc_fixture
+from test_ver35_rust_diagnostics import encode, record, span
 from ver35_process import ToolResult
 
 compiler = probe.compiler
 SOURCE = (b"#![no_std]\n#![forbid(unsafe_code)]\nmod capabilities;\n"
           b"const _: capabilities::PureCapabilities = capabilities::PureCapabilities;\n")
-DIAGNOSTICS = {
-    "missing-module": b"error[E0433]: could not find capabilities in the crate root\n",
-    "ambient-std": b"error[E0433]: use of unresolved module or unlinked crate `std`\n",
-    "unsafe": b"error: usage of an `unsafe` block\nnote: unsafe_code lint\n",
-    "allow-override": b"error[E0453]: allow(unsafe_code) incompatible with previous forbid\n",
-}
+CODES = {"missing-module": "E0433", "ambient-std": "E0433", "unsafe": "unsafe_code", "allow-override": "E0453"}
+SOURCES = probe._sources(SOURCE)
+DIAGNOSTICS = {name: encode(record(code, primary=span(len(SOURCES[name]) - len(probe.TRANSFORMS[name][1]) + 1,
+                                                    len(SOURCES[name]) - 1))) for name, code in CODES.items()}
 
 
 class ProbeDocker(FakeDocker):
@@ -77,6 +76,8 @@ class ConstructionTests(unittest.TestCase):
         self.assertEqual(result["capability_verdict"], "not-evaluated")
         self.assertEqual(result["semantic_completeness"], "not-established")
         self.assertEqual(result["build_receipt"], "not-authenticated")
+        self.assertEqual(result["schema"], "ver35-no-std-construction-diagnostic-v2")
+        self.assertEqual(result["diagnostic_policy"], "root-code-direct-primary-injected-utf8-bytes-v1")
         self.assertEqual(list(result["probes"]), list(probe.TRANSFORMS))
         self.assertEqual(len(fake.snapshots), 6)
         for name, snapshot in zip(probe.TRANSFORMS, fake.snapshots, strict=True):
@@ -89,7 +90,16 @@ class ConstructionTests(unittest.TestCase):
             self.assertEqual(argv[argv.index("--crate-name") + 1], "wasm_leb128")
             self.assertEqual(argv[-3:], ["/input/codec/src/lib.rs", "-o", "/out/codec.rlib"])
             self.assertNotIn("RUSTC_BOOTSTRAP", result["probes"][name]["script"])
+            self.assertEqual(argv.count("--error-format=json"), 1)
             self.assertFalse(any("cap-lints" in arg or arg.startswith("-A") for arg in argv))
+            if name in DIAGNOSTICS:
+                matched = result["probes"][name]["structured_refusal"]
+                self.assertEqual(matched["code"], CODES[name])
+                self.assertEqual(matched["source"], result["probes"][name]["source"])
+                self.assertEqual(matched["stderr"]["sha256"], hashlib.sha256(DIAGNOSTICS[name]).hexdigest())
+                self.assertGreaterEqual(matched["byte_start"], len(value) - len(probe.TRANSFORMS[name][1]))
+            else:
+                self.assertNotIn("structured_refusal", result["probes"][name])
         self.assertEqual(fake.snapshots[0]["input/codec/src/lib.rs"], SOURCE)
         self.assertNotIn(b"\nmod capabilities;\n", fake.snapshots[2]["input/codec/src/lib.rs"])
         self.assertIn(b"crate::capabilities::PureCapabilities", fake.snapshots[1]["input/codec/src/lib.rs"])
@@ -118,13 +128,10 @@ class ConstructionTests(unittest.TestCase):
                           (1, b"", b"unrelated error", b""), (1, b"", b"warning: unsafe_code", b"")):
                 with self.subTest(name=name, wrong=wrong), self.assertRaises(compiler.CompilerError):
                     compiler._case(case, wrong)
-        for name, fragments in {
-            "missing-module": (b"error[E0433]", b"capabilities"),
-            "ambient-std": (b"error[E0433]", b"`std`"),
-            "unsafe": (b"usage of an `unsafe` block", b"unsafe_code"),
-            "allow-override": (b"error[E0453]", b"unsafe_code"),
-        }.items():
-            for fragment in fragments:
+        for name in DIAGNOSTICS:
+            for fragment in (b"error[E0433]: capabilities `std` unsafe_code usage of an `unsafe` block error[E0453]",
+                             encode(record("E0080", message="E0433 E0453 unsafe_code")),
+                             encode(record(CODES[name], "warning"))):
                 with self.subTest(name=name, fragment=fragment), self.assertRaises(compiler.CompilerError):
                     compiler._case("nostd-" + name, (1, b"", fragment, b""))
         for name in ("positive", "generated-type"):
@@ -148,6 +155,37 @@ class ConstructionTests(unittest.TestCase):
                 probe.probe_nostd_codec(**self.arguments)
             self.assertEqual(session.call_count, 1)
             self.assertEqual(session.call_args.args[2], ("nostd-positive",))
+
+    def test_correct_error_code_outside_the_injected_region_cannot_satisfy_control(self):
+        for name in DIAGNOSTICS:
+            wrong = encode(record(CODES[name], primary=span(0, 1)))
+            compiler._case("nostd-" + name, (1, b"", wrong, b""))
+            with patch.dict(DIAGNOSTICS, {name: wrong}), self.assertRaises(probe.ConstructionError):
+                self.capture()
+        for primary in (span() | {"is_primary": False}, span() | {"file_name": "/other"},
+                        span() | {"expansion": {"span": span(), "macro_decl_name": "m!", "def_site_span": span()}}):
+            with patch.dict(DIAGNOSTICS, {"unsafe": encode(record(primary=primary))}), self.assertRaises(probe.ConstructionError):
+                self.capture()
+
+    def test_retained_stream_metadata_is_readmitted_before_source_binding(self):
+        session = compiler._compiler_session
+        for change in ({"length": 0}, {"sha256": "0" * 64}, {"base64": "!"}, {"extra": True}, None):
+            def changed(*args, change=change, **kwargs):
+                result = session(*args, **kwargs)
+                case = args[2][0]
+                if case == "nostd-missing-module":
+                    streams = result["cases"][case]["streams"]
+                    if change is None:
+                        del streams["stderr"]
+                    else:
+                        streams["stderr"].update(change)
+                return result
+            with patch.object(compiler, "_compiler_session", side_effect=changed), self.assertRaises(probe.ConstructionError):
+                self.capture()
+
+    def test_json_diagnostic_flags_are_closed_to_the_six_construction_cases(self):
+        for case in compiler.PROFILES.keys() - compiler.DRIVER_RUNS:
+            self.assertEqual(compiler._rustc_argv(case).count("--error-format=json"), int(case in compiler.NOSTD_CASES))
 
     def test_later_path_changes_cannot_replace_the_admitted_snapshot(self):
         digest = hashlib.sha256(self.fixture.artifact.read_bytes()).hexdigest()

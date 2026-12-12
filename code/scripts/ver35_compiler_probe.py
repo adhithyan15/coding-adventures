@@ -29,6 +29,7 @@ import ver35_outer_probe as outer
 from ver35_candidate import CandidateError, _read_identity
 from ver35_elf import NativeError, project_elf64
 from ver35_process import ToolError, run_trusted_tool
+from ver35_rust_diagnostics import DiagnosticError, check_refusal_codes
 
 SCHEMA = "ver35-rust-compiler-selftest-v1"
 LABEL = "org.coding-adventures.ver35-compiler-probe"
@@ -219,6 +220,8 @@ def _rustc_argv(case):
              "-C", "link-arg=-fuse-ld=bfd", "-C", "strip=symbols") if native else ()
     if case == "native-missing":
         extra += ("-C", "link-arg=/input/missing.o")
+    elif case in NOSTD_CASES:
+        extra += ("--error-format=json",)
     elif case == "installed-validator":
         extra += ("--extern", "wasm_leb128=/input/installed/libwasm_leb128.rlib",
                   "--extern", "capability_runtime_conformance=/input/validator/libcapability_runtime_conformance.rlib",
@@ -366,15 +369,15 @@ def _case(case, frame):
                  and artifact.startswith(MIR_PREFIX) and artifact.endswith(b"\n")
                  and not any(value < 32 and value not in (9, 10) or value == 127 for value in artifact))
     elif case in NOSTD_CASES - {"nostd-positive", "nostd-generated-type"}:
-        # These fixed sources must fail for the intended reason. A compiler
-        # crash, disabled compilation, warning or stray artifact proves nothing.
-        diagnostics = {
-            "nostd-missing-module": (b"error[E0433]", b"capabilities"),
-            "nostd-ambient-std": (b"error[E0433]", b"`std`"),
-            "nostd-unsafe": (b"usage of an `unsafe` block", b"unsafe_code"),
-            "nostd-allow-override": (b"error[E0453]", b"unsafe_code"),
-        }
-        valid = status == 1 and not stdout and not artifact and all(marker in stderr for marker in diagnostics[case])
+        # Only structured root error identities classify the transport frame.
+        # The construction application must additionally bind a direct primary
+        # span to the retained fixed injected suffix; code-only is insufficient.
+        valid = status == 1 and not stdout and not artifact
+        if valid:
+            try:
+                check_refusal_codes(stderr, case=case.removeprefix("nostd-"))
+            except DiagnosticError:
+                raise CompilerError("structured construction refusal did not match") from None
     elif case == "type-error":
         valid = status == 1 and not stdout and not artifact and b"error[E0308]" in stderr
     elif case == "read-only":

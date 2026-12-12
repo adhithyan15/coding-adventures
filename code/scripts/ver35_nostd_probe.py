@@ -15,8 +15,10 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import ver35_compiler_probe as compiler
 import ver35_installed_compile as installed
+from ver35_installed_capture import CaptureError, _stream
+from ver35_rust_diagnostics import DiagnosticError, require_probe_refusal
 
-SCHEMA = "ver35-no-std-construction-diagnostic-v1"
+SCHEMA = "ver35-no-std-construction-diagnostic-v2"
 BINDING = b"\nmod capabilities;\n"
 GENERATED_TYPE = b"\nconst _: crate::capabilities::PureCapabilities = crate::capabilities::PureCapabilities;\n"
 # Fixed trusted transformations, never a caller-supplied patch or command.
@@ -37,6 +39,7 @@ class ConstructionError(Exception):
 
 def _states():
     return {"schema": SCHEMA, "diagnostic_only": True, "eligibility": "not-evaluated",
+            "diagnostic_policy": "root-code-direct-primary-injected-utf8-bytes-v1",
             "capability_verdict": "not-evaluated", "semantic_completeness": "not-established",
             "build_receipt": "not-authenticated"}
 
@@ -77,7 +80,17 @@ def probe_nostd_codec(*, package, version, source_revision, artifact, git_dir, t
                 raise ConstructionError("construction compiler tool context differs")
             probes[name] = {"transformation": TRANSFORMS[name][0], "source": _identity(source),
                             "runtime": result, "script": compiler._script(profile)}
-    except compiler.CompilerError:
+            if name not in ("positive", "generated-type"):
+                # Compute offsets from our actual source assembly, never from
+                # diagnostic prose/coordinates. Missing-module's original
+                # unresolved references cannot stand in for the appended probe.
+                suffix = TRANSFORMS[name][1]
+                regions = ((len(source) - len(suffix), len(source)),)
+                stderr = _stream(result["cases"][profile]["streams"]["stderr"], compiler.MAX_CAPTURE)
+                probes[name]["structured_refusal"] = require_probe_refusal(
+                    stderr, case=name, source=source, regions=regions
+                ).describe()
+    except (compiler.CompilerError, CaptureError, DiagnosticError, KeyError, ValueError, TypeError):
         raise ConstructionError("isolated construction premise or control refused") from None
     return _states() | {"package": "rust/wasm-leb128", "version": version, "source_revision": source_revision,
                        "source_profile": "core-alloc-v1", "source_export_correspondence": "matched",

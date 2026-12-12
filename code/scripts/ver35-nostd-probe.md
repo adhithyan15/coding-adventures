@@ -17,12 +17,27 @@ does not authenticate the evidence files or establish canonical generation.
 Six independent ordinary compiler roots use the existing fixed invocation,
 input reservations and verified cleanup. The original source compiles first;
 a fixed private generated-type reference must also compile. Removing the one
-fixed module binding must fail with E0433 mentioning capabilities. Separate
+fixed module binding must fail with an actual top-level E0433. Separate
 appended std::fs, empty unsafe and allow(unsafe_code) probes must fail with
-their specific compiler diagnostics. No probe code executes or accesses the
+their specific structured compiler error codes. No probe code executes or accesses the
 named synthetic path. Every non-library member retains its original bytes.
 The exact source transformations and scripts are recorded with their own
 source identities, separate from the original archive/member identities.
+
+All six fixed invocations request pinned JSON diagnostics. For each negative
+root, a bounded independent receiver requires its actual error identity and a
+direct, primary, unexpanded span in the exact library file, wholly inside that
+root's trusted injected suffix. Offsets refer to original UTF-8 bytes, including
+BOM/CRLF when present. Original errors outside the appended missing-module
+probe cannot supply its match. Diagnostic prose, snippets, notes, warnings and
+child codes cannot supply refusal identities; no text-marker fallback exists.
+The coordinator rechecks retained stderr encoding/length/hash before binding
+the match to the exact transformed source. Unexpected primary errors refuse.
+
+The output schema is `ver35-no-std-construction-diagnostic-v2`; each negative
+root includes a `structured_refusal` metadata description with its source and
+stderr identities and matched byte range. Positive roots have no refusal
+description. Historical v1 text-marker records cannot be upgraded by relabeling.
 
 All roots are offline, nonroot and read-only with no host mounts, a256-file/
 768MiB immutable tool/input budget, bounded noexec output and ordinary bounded
@@ -42,3 +57,5 @@ keeps capability/eligibility not-evaluated, semantic completeness
 not-established and build receipt not-authenticated. F13 stays unavailable.
 See [VER35ao](../specs/VER35ao-no-std-construction-probe.md) and
 [VER35ap](../specs/VER35ap-core-alloc-source-profile.md).
+Structured hardening: [VER35aw](../specs/VER35aw-structured-probe-diagnostics.md),
+[VER35ax](../specs/VER35ax-structured-construction-controls.md) and #21267.
