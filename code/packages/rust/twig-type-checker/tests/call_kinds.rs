@@ -85,6 +85,49 @@ fn explicit_any_and_unannotated_formals_are_opt_outs() {
 }
 
 #[test]
+fn function_formal_accepts_known_function_without_promising_higher_order_checks() {
+    let found = strict(
+        "(module m (typed strict))\n\
+         (define (takes-function (callback : fn)) callback)\n\
+         (define (two-args (left : int) (right : int)) left)\n\
+         (takes-function two-args)\n",
+    );
+    assert!(found.is_empty(), "{found:?}");
+}
+
+#[test]
+fn non_lambda_redefinition_clears_old_function_parameter_contract() {
+    let found = strict(
+        "(module m (typed strict))\n\
+         (define (f (x : int)) x)\n\
+         (define f 1)\n\
+         (f #f)\n",
+    );
+    assert!(
+        found
+            .iter()
+            .all(|diagnostic| !diagnostic.message.contains("expects Int")),
+        "a non-lambda replacement must not retain the old function contract: {found:?}"
+    );
+}
+
+#[test]
+fn typed_off_skips_direct_call_base_kind_checks() {
+    let program = parse(
+        "(module m (typed off))\n\
+         (define (needs-int (x : int)) x)\n\
+         (needs-int #f)\n",
+    )
+    .expect("the Twig source should parse");
+    let result = check_program(&program, None);
+    assert!(
+        result.ok,
+        "typed off should preserve the existing unchecked mode"
+    );
+    assert!(result.errors.is_empty(), "{:?}", result.errors);
+}
+
+#[test]
 fn unknown_actual_to_plain_typed_formal_obeys_strict_boundary_policy() {
     let source = "(module m (typed strict))\n\
                   (define (takes-int (x : int)) x)\n\
@@ -207,7 +250,6 @@ fn arity_and_builtin_or_special_form_dispatch_are_unchanged() {
     assert!(builtin_and_special.is_empty(), "{builtin_and_special:?}");
 }
 
-
 #[test]
 fn union_type_name_replacement_clears_refinement_metadata_without_constructor_rebind() {
     // This deliberately does not assert that calling a union type is valid.
@@ -220,7 +262,9 @@ fn union_type_name_replacement_clears_refinement_metadata_without_constructor_re
          (U #f)\n",
     );
     assert!(
-        found.iter().all(|d| !d.message.contains("refinement error")),
+        found
+            .iter()
+            .all(|d| !d.message.contains("refinement error")),
         "a union type-name binding must not reuse the old function contract: {found:?}"
     );
 }
