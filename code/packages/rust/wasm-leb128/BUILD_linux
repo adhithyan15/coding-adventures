@@ -1,6 +1,6 @@
 # needs-toolchain: python
 # BUILD_linux is BUILD plus ONE change: the VER08b runtime-capability line runs with
-# RCG_STRICT=1.  The build tool picks BUILD_linux first on Linux, BUILD on macOS
+# RCG_STRICT=1 RCG_REQUIRE_DOCKER=1. The build tool picks BUILD_linux first on Linux, BUILD on macOS
 # (BUILD_mac / BUILD_mac_and_linux do not exist here) and BUILD_windows on Windows.
 # KEEP THE REST OF THIS FILE IN SYNC WITH BUILD.
 cargo test -q -p wasm-leb128 --lib -- --nocapture
@@ -10,8 +10,8 @@ cargo run -q -p coding_adventures_ca_capability_analyzer -- --dir .
 # VER08b: the whole public API (including the max_bits > 64 rejection) runs inside a
 # seccomp/Landlock jail derived from required_capabilities.json (no capabilities),
 # watched by an independent strace; RCG_STRICT=1 makes a NOT-LIVE gate a failure.
-# The container ring is skipped, not failed, where no Docker daemon is reachable.
-RCG_STRICT=1 cargo test -q -p wasm-leb128 --test runtime_capability
+# VER35 requires the container ring too: an unavailable daemon fails this lane.
+RCG_STRICT=1 RCG_REQUIRE_DOCKER=1 cargo test -q -p wasm-leb128 --test runtime_capability
 # VER04h: the evidence harness is generated from code/specs/wasm-leb128.warrant and
 # evidence.bindings.  Fail if the checked-in file drifted, rewrite the evidence
 # manifest from a real run, and prove each sabotage mode makes a model-pinned

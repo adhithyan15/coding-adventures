@@ -2,6 +2,15 @@
 
 All notable changes to this package will be documented in this file.
 
+## Unreleased — required runtime rings (VER35)
+
+- `BUILD_linux` now sets `RCG_REQUIRE_DOCKER=1` alongside `RCG_STRICT=1`.
+  Missing Docker or an unreachable daemon fails the pilot's required Linux
+  runtime lane. Preserve `Rings::ALL`, independent observation and all controls.
+  Other platform smoke tests retain their existing selection. Document the
+  exercised-path boundary, baseline and known gaps without claiming release
+  eligibility from a runtime pass alone. No codec source or public API change.
+
 ## Unreleased — regenerated evidence harness (VOS-038c)
 - Regenerate the source-bound Warrant evidence harness for the shared manifest writer contract: requested manifest write failures now produce exit status 1 after complete TAP output.
 
