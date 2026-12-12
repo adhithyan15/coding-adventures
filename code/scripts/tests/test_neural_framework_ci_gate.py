@@ -107,7 +107,7 @@ class NeuralFrameworkCIGateTests(unittest.TestCase):
         self.assertNotIn("  pull_request:", triggers)
         self.assertNotIn("  push:", triggers)
         for command in (
-            "python -m pytest",
+            "python tests/run_tests.py",
             "npm run build",
             "npm run test:coverage",
             "python code/scripts/validate_neural_framework_interchange.py",
@@ -171,6 +171,7 @@ class NeuralFrameworkCIGateTests(unittest.TestCase):
             PR_SHARDED="false",
             ADJ_CONSUMER_REQUIRED="false",
             BUILD_TOOL_CONFORMANCE_REQUIRED="false",
+            BUILD_TOOL_SOURCE_REGISTRY_REQUIRED="false",
             CONSUMER_VALIDATION_RESULT="skipped",
             GO_BUILD_TOOL_NATIVE_RESOLVER_REQUIRED="false",
             GO_BUILD_TOOL_NATIVE_RESOLVER_RESULT="skipped",
@@ -262,28 +263,37 @@ class NeuralFrameworkCIGateTests(unittest.TestCase):
             GO_BUILD_TOOL_NATIVE_RESOLVER_RESULT="skipped",
             PR_SHARDED="false",
         )
+        # (adj, conformance, source registry, consumer result, accepted)
         cases = (
-            ("false", "false", "skipped", True),
-            ("true", "false", "success", True),
-            ("false", "true", "success", True),
-            ("true", "true", "success", True),
-            ("true", "false", "skipped", False),
-            ("false", "true", "failure", False),
-            ("false", "false", "success", False),
-            ("true", "true", "cancelled", False),
-            ("true", "false", "", False),
-            ("", "false", "skipped", False),
-            ("false", "malformed", "skipped", False),
+            ("false", "false", "false", "skipped", True),
+            ("true", "false", "false", "success", True),
+            ("false", "true", "false", "success", True),
+            ("true", "true", "false", "success", True),
+            ("true", "false", "false", "skipped", False),
+            ("false", "true", "false", "failure", False),
+            ("false", "false", "false", "success", False),
+            ("true", "true", "false", "cancelled", False),
+            ("true", "false", "false", "", False),
+            ("", "false", "false", "skipped", False),
+            ("false", "malformed", "false", "skipped", False),
+            # A content-only PR selects just the source-registry step.
+            ("false", "false", "true", "success", True),
+            ("false", "false", "true", "skipped", False),
+            ("false", "false", "true", "failure", False),
+            ("false", "false", "", "skipped", False),
+            ("false", "false", "malformed", "skipped", False),
         )
-        for adj_required, conformance_required, consumer_result, accepted in cases:
+        for adj_required, conformance_required, registry_required, consumer_result, accepted in cases:
             with self.subTest(
                 adj=adj_required,
                 conformance=conformance_required,
+                registry=registry_required,
                 result=consumer_result,
             ):
                 env.update(
                     ADJ_CONSUMER_REQUIRED=adj_required,
                     BUILD_TOOL_CONFORMANCE_REQUIRED=conformance_required,
+                    BUILD_TOOL_SOURCE_REGISTRY_REQUIRED=registry_required,
                     CONSUMER_VALIDATION_RESULT=consumer_result,
                 )
                 completed = subprocess.run(

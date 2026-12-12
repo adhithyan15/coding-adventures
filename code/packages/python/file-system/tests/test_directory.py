@@ -1,6 +1,6 @@
 """Tests for the DirectoryEntry module."""
 
-import pytest
+from _harness import raises
 
 from file_system.directory import DirectoryEntry
 
@@ -57,22 +57,22 @@ class TestDirectoryEntry:
 
     def test_empty_name_rejected(self) -> None:
         """Empty names are not allowed."""
-        with pytest.raises(ValueError, match="cannot be empty"):
+        with raises(ValueError, match="cannot be empty"):
             DirectoryEntry(name="", inode_number=0)
 
     def test_name_with_slash_rejected(self) -> None:
         """Names containing '/' are not allowed."""
-        with pytest.raises(ValueError, match="cannot contain '/'"):
+        with raises(ValueError, match="cannot contain '/'"):
             DirectoryEntry(name="a/b", inode_number=0)
 
     def test_name_with_null_rejected(self) -> None:
         """Names containing null bytes are not allowed."""
-        with pytest.raises(ValueError, match="cannot contain null"):
+        with raises(ValueError, match="cannot contain null"):
             DirectoryEntry(name="a\0b", inode_number=0)
 
     def test_name_too_long_rejected(self) -> None:
         """Names longer than MAX_NAME_LENGTH are not allowed."""
-        with pytest.raises(ValueError, match="exceeds"):
+        with raises(ValueError, match="exceeds"):
             DirectoryEntry(name="x" * 256, inode_number=0)
 
     def test_max_length_name_accepted(self) -> None:

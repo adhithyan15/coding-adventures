@@ -56,9 +56,13 @@ export const DEPLOYED_ROUTES: readonly string[] = [
   "/mosaic/",
   "/journal/",
   "/ml-learning/",
-  "/language-ladder/",
   "/human-languages/books/",
   "/mosaic-docs/",
+  // Deployed by their own workflows (deploy-visicalc.yml, deploy-macsyma.yml,
+  // deploy-unix-history.yml, each publishing to gh-pages under this directory).
+  "/visicalc/",
+  "/macsyma/",
+  "/unix-history/",
   "/blog/index.html",
   "/blog/rss.xml",
 ];
@@ -85,7 +89,7 @@ export function lintProduct(model: ProductModel, options: ClaimsOptions): string
   const problems: string[] = [];
   const at = `${model.slug}`;
 
-  for (const path of new Set([...model.paths, ...model.evidence.map(e => e.path)])) {
+  for (const path of new Set([...model.paths, ...model.evidence.map(e => e.path), ...model.screenshots.map(s => s.src)])) {
     if (!exists(resolve(options.repoRoot, path))) {
       problems.push(`${at}: path does not exist at HEAD: ${path}`);
     }

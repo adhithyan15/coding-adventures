@@ -29,6 +29,26 @@
   broken-first paths from the native long spelling of one owned temp directory.
   This preserves exact path comparisons when `t.TempDir()` returned an 8.3
   alias and the Windows PATH resolver reports the long spelling.
+- A1 adds bounded provenance summaries for eligible, private, same-scope,
+  direct, acyclic helper calls. It inventories exact typed helper uses and
+  carries full acquisition tokens through supported parameter and result
+  positions. Unsupported owners, adapters, callbacks, captures, mutable or
+  unknown origins, cross-scope uses, recursion, and exhausted budgets stay
+  coarse. The five additive limits aggregate across checker contexts owned by
+  one source scope; production and test owners remain separate. Tracked slots
+  stay per body and forwarding hops per token path.
+- A1 extends the established canonical finding order with helper-origin and
+  token tie keys. Distinct same-line source uses remain separate events, and
+  CAP001 and CAP002 entries stay ordered together by source position.
+- This analyzer increment is the #20942 successor based on #20918, which is
+  merged to `main`. No terminal current-head CI qualification has been observed
+  for #20942; required checks remain pending. Parent Windows analyzer job
+  146029892308 reported the analyzer built; that result applies to the parent
+  source, not this refreshed #20942 candidate. An earlier four-package run on
+  source/tests `132bb67e` measured 84.9% statement coverage overall (83.0% for
+  the analyzer), below the 95% library target; that measurement does not qualify
+  this candidate. No Board VM
+  SDK adoption or scanner PASS is claimed; A2/B scope remains outstanding.
 
 - D21's nondeterminism categories (VER00 §6.3). Manifests accept the
   25-pair taxonomy (`rand:read`, `thread:spawn`, `thread:message`,

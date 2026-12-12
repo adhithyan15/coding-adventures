@@ -2819,10 +2819,8 @@ dependencies = [
 
 [[package]]
 name = "codegen-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
- "compiler-ir",
- "ir-optimizer",
  "jit-core",
 ]
 
@@ -6001,6 +5999,14 @@ name = "cpu-cache"
 version = "0.1.0"
 
 [[package]]
+name = "cpu-lockstep"
+version = "0.1.0"
+dependencies = [
+ "intel4004-gatelevel",
+ "intel4004-simulator",
+]
+
+[[package]]
 name = "cpu-pipeline"
 version = "0.1.0"
 
@@ -7267,7 +7273,7 @@ version = "0.1.0"
 
 [[package]]
 name = "gate-netlist-format"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -7608,8 +7614,9 @@ dependencies = [
 
 [[package]]
 name = "hardware-vm"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
+ "gate-netlist-format",
  "hdl-ir",
 ]
 
@@ -7726,6 +7733,37 @@ version = "0.1.0"
 dependencies = [
  "serde_json",
  "twig-vm",
+]
+
+[[package]]
+name = "hnl-aig"
+version = "0.1.0"
+dependencies = [
+ "bit-blaster",
+ "gate-netlist-format",
+ "hardware-vm",
+ "hnl-builder",
+ "hnl-flat",
+ "ingot4-netlist",
+]
+
+[[package]]
+name = "hnl-builder"
+version = "0.1.0"
+dependencies = [
+ "gate-netlist-format",
+ "hardware-vm",
+ "serde_json",
+]
+
+[[package]]
+name = "hnl-flat"
+version = "0.2.0"
+dependencies = [
+ "coding_adventures_sha256",
+ "gate-netlist-format",
+ "hardware-vm",
+ "hnl-builder",
 ]
 
 [[package]]
@@ -7976,6 +8014,20 @@ name = "huffman-tree"
 version = "0.1.0"
 dependencies = [
  "coding-adventures-heap",
+]
+
+[[package]]
+name = "hw-proof"
+version = "0.1.0"
+dependencies = [
+ "bit-blaster",
+ "cdcl-sat",
+ "coding_adventures_sha256",
+ "drat-check",
+ "gate-netlist-format",
+ "hnl-aig",
+ "hnl-builder",
+ "hnl-flat",
 ]
 
 [[package]]
@@ -8569,6 +8621,29 @@ version = "0.1.0"
 [[package]]
 name = "indian-wind-bowed-reed"
 version = "0.1.0"
+
+[[package]]
+name = "ingot4-netlist"
+version = "0.2.0"
+dependencies = [
+ "gate-netlist-format",
+ "hardware-vm",
+ "hnl-builder",
+ "intel4004-gatelevel",
+ "intel4004-simulator",
+ "serde_json",
+]
+
+[[package]]
+name = "ingot4-oracles"
+version = "0.1.0"
+dependencies = [
+ "cpu-lockstep",
+ "gate-netlist-format",
+ "hnl-builder",
+ "ingot4-netlist",
+ "intel4004-simulator",
+]
 
 [[package]]
 name = "inout"
@@ -10075,6 +10150,16 @@ dependencies = [
  "coding-adventures-json-serializer",
  "coding-adventures-json-value",
  "storage-core",
+]
+
+[[package]]
+name = "mermaid-diagram-ir-json"
+version = "0.1.0"
+dependencies = [
+ "coding_adventures_sha256",
+ "diagram-ir",
+ "mermaid-parser",
+ "serde_json",
 ]
 
 [[package]]

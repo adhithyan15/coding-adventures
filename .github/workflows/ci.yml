@@ -182,6 +182,7 @@ jobs:
       run_unicode17_dart_conformance: ${{ steps.detect.outputs.run_unicode17_dart_conformance }}
       run_contracts_adj_stdlib: ${{ steps.detect.outputs.run_contracts_adj_stdlib }}
       run_contracts_build_tool_conformance: ${{ steps.detect.outputs.run_contracts_build_tool_conformance }}
+      run_contracts_build_tool_source_registry: ${{ steps.detect.outputs.run_contracts_build_tool_source_registry }}
       run_contracts_capability_cage: ${{ steps.detect.outputs.run_contracts_capability_cage }}
       run_ocaml_capability_gate: ${{ steps.detect.outputs.run_ocaml_capability_gate }}
       run_build_linux_os_suites: ${{ steps.detect.outputs.run_build_linux_os_suites }}
@@ -865,7 +866,7 @@ jobs:
   consumer-validation:
     name: ADJ and build-tool consumers
     needs: detect
-    if: needs.detect.outputs.run_contracts_adj_stdlib == 'true' || needs.detect.outputs.run_contracts_build_tool_conformance == 'true'
+    if: needs.detect.outputs.run_contracts_adj_stdlib == 'true' || needs.detect.outputs.run_contracts_build_tool_conformance == 'true' || needs.detect.outputs.run_contracts_build_tool_source_registry == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -997,6 +998,24 @@ jobs:
           gradle --no-daemon --no-build-cache --max-workers=1 -Dkotlin.compiler.execution.strategy=in-process -Dkotlin.incremental=false -p code/programs/kotlin/build-tool clean check
           (cd code/programs/dart/build-tool && dart pub get && dart analyze --fatal-infos && dart test)
 
+      # Content-only PRs (a blog post, a product page) never select the full
+      # conformance step above, yet the registry enumerates those files one by
+      # one. Run just the coverage test so an unregistered file cannot merge
+      # green and then break every later PR that does select the full step.
+      # The full step already runs this test, so skip it there.
+      - name: Verify language source-input registry coverage
+        id: build-tool-source-registry
+        if: needs.detect.outputs.run_contracts_build_tool_source_registry == 'true' && needs.detect.outputs.run_contracts_build_tool_conformance != 'true'
+        run: |
+          # `-k` that matches nothing exits 0, which would fail open if the
+          # test were renamed, so require that exactly one test ran.
+          # A skipped test still prints "Ran 1 test", so also require a plain OK.
+          log="$RUNNER_TEMP/source-registry.log"
+          python3 -m unittest discover -s code/scripts/tests -p 'test_build_tool_conformance_runner.py' -k test_language_source_input_registry_covers_reviewed_repository_inputs -v 2>&1 | tee "$log"
+          test "${PIPESTATUS[0]}" -eq 0
+          grep -qx 'Ran 1 test in .*' "$log"
+          grep -qx 'OK' "$log"
+
       - name: Verify selected consumer steps ran
         if: always()
         shell: bash
@@ -1005,6 +1024,8 @@ jobs:
           ADJ_RESULT: ${{ steps.adj-stdlib.outcome }}
           CONFORMANCE_REQUIRED: ${{ needs.detect.outputs.run_contracts_build_tool_conformance }}
           CONFORMANCE_RESULT: ${{ steps.build-tool-conformance.outcome }}
+          SOURCE_REGISTRY_REQUIRED: ${{ needs.detect.outputs.run_contracts_build_tool_source_registry }}
+          SOURCE_REGISTRY_RESULT: ${{ steps.build-tool-source-registry.outcome }}
         run: |
           set -euo pipefail
           case "$ADJ_REQUIRED:$ADJ_RESULT" in
@@ -1014,6 +1035,12 @@ jobs:
           case "$CONFORMANCE_REQUIRED:$CONFORMANCE_RESULT" in
             true:success|false:skipped) ;;
             *) echo "::error::build-tool conformance outcome does not match its selector (required: $CONFORMANCE_REQUIRED, result: $CONFORMANCE_RESULT)"; exit 1 ;;
+          esac
+          # The registry-only step is skipped when the full conformance step
+          # already covers it, so success is required only when it alone ran.
+          case "$SOURCE_REGISTRY_REQUIRED:$CONFORMANCE_REQUIRED:$SOURCE_REGISTRY_RESULT" in
+            true:false:success|true:true:skipped|false:*:skipped) ;;
+            *) echo "::error::source-input registry outcome does not match its selector (required: $SOURCE_REGISTRY_REQUIRED, conformance: $CONFORMANCE_REQUIRED, result: $SOURCE_REGISTRY_RESULT)"; exit 1 ;;
           esac
 
   # ── Job 2: Repo-wide metadata contracts ────────────────────────
@@ -1036,7 +1063,10 @@ jobs:
     name: Repo-wide metadata contracts
     needs: detect
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # 40, not 30: a full run takes 21-26 minutes, so a slow runner cancelled
+    # it at 30 (#21088, 2026-12-10, mid "Verify capability cage contracts")
+    # and failed the CI gate with no test having failed.
+    timeout-minutes: 40
     permissions:
       contents: read
     steps:
@@ -1285,6 +1315,19 @@ jobs:
           python3 code/scripts/third_party_dependency_policy.py check --ecosystem elixir --base-ref origin/main
           python3 code/scripts/third_party_dependency_policy.py check --ecosystem elixir-tools --base-ref origin/main
           python3 -m unittest discover -s code/scripts/tests -p 'test_third_party_dependency_policy.py'
+          # CI-S15 phase 1: no test may turn an error from the code under test
+          # into a pass or skip (print-"skip"-and-return on an error path,
+          # error -> Skipped mappings, `known_bug: Some(..)` switch-offs, and
+          # reasonless ignore/skip markers). Exact monotone allowlist: new
+          # findings fail, stale entries fail, growth against the base ref fails.
+          python3 code/scripts/silent_skip_policy.py check --base-ref origin/main
+          python3 -m unittest discover -s code/scripts/tests -p 'test_silent_skip_policy.py'
+          # LANG106 phase 0: Route A (compiler-IR) is frozen. No package may
+          # gain a dependency on compiler-ir, ir-optimizer, ir-to-* or a
+          # Route-A *-ir-compiler; stale allowlist entries fail; and the
+          # allowlist may not grow relative to origin/main (fetch-depth 0 above).
+          python3 code/scripts/compiler_ir_freeze.py check --base-ref origin/main
+          python3 -m unittest discover -s code/scripts/tests -p 'test_compiler_ir_freeze.py'
           python3 -m unittest discover -s code/scripts/tests -p 'test_c_bounded_json_windows_ci.py'
           python3 -m unittest discover -s code/scripts/tests -p 'test_c_neural_framework_windows_ci.py'
             python3 -m unittest discover -s code/scripts/tests -p 'test_cpp_bounded_json_windows_ci.py'
@@ -1388,6 +1431,7 @@ jobs:
           python3 -m unittest discover -s code/scripts/tests -p 'test_d18t_durable_epoch_activation_conformance.py'
           python3 -m unittest discover -s code/scripts/tests -p 'test_onvif_origin_fixtures.py'
           python3 -m unittest discover -s code/scripts/tests -p 'test_ci_gate_registry.py'
+          python3 -m unittest discover -s code/scripts/tests -p 'test_ci_ble_receipt_retention.py'
           python3 -m unittest discover -s code/scripts/tests -p 'test_ci_metadata_consumer_split.py'
           python3 -m unittest discover -s code/scripts/tests -p 'test_neural_framework_ci_gate.py'
           python3 -m unittest discover -s code/scripts/tests -p 'test_lang_windows_ci_acceptance.py'
@@ -4938,7 +4982,14 @@ jobs:
               --connect-timeout 20 --max-time 180 \
               --output "$qpdf_archive" "$qpdf_url"
             printf '%s  %s\n' "$qpdf_sha256" "$qpdf_archive" | sha256sum --check --strict
-            unzip -q -o "$qpdf_archive" -d "$qpdf_root"
+            # Extract with PowerShell's Expand-Archive, not unzip: the
+            # windows-2025-vs2026 runner image (20261207.335.1) no longer puts
+            # unzip on the Git Bash PATH ("unzip: command not found", exit 127).
+            # Expand-Archive ships with Windows PowerShell on every image. It
+            # wants native Windows paths, hence cygpath -w. Both paths come
+            # from RUNNER_TEMP and a pinned version, never from the archive.
+            powershell -NoProfile -NonInteractive -Command \
+              "\$ErrorActionPreference = 'Stop'; Expand-Archive -LiteralPath '$(cygpath -w "$qpdf_archive")' -DestinationPath '$(cygpath -w "$qpdf_root")' -Force"
             qpdf_bin="$qpdf_root/qpdf-${qpdf_version}-msvc64/bin"
             test -x "$qpdf_bin/qpdf.exe"
             export PATH="$qpdf_bin:$PATH"
@@ -6923,7 +6974,27 @@ jobs:
       # default is still the hard ceiling, so the step has about 338 minutes
       # available in that run. Linux and macOS completed the same plan in
       # ~255-261 minutes. Other runners retain the 300-minute step cap.
+      - name: Capture BLE waiter receipt boundary
+        if: runner.os == 'macOS'
+        id: ble_receipt_boundary
+        shell: bash
+        env:
+          FULL_BUILD: ${{ needs.detect.outputs.full_build }}
+          BOUNDARY_PATH: ${{ runner.temp }}/ble-write-receipt-boundary.json
+          MATRIX_SHARD_INDEX: ${{ matrix.shard_index }}
+        run: |
+          set -euo pipefail
+          python3 code/scripts/ci_ble_receipt_retention.py inventory \
+            --repo . \
+            --plan build-plan.json \
+            --checkout-head "$(git rev-parse HEAD)" \
+            --full-build "$FULL_BUILD" \
+            --shard-index "$MATRIX_SHARD_INDEX" \
+            --boundary "$BOUNDARY_PATH" \
+            --github-output "$GITHUB_OUTPUT"
+
       - name: Build and test affected packages
+        id: pr_build
         if: needs.detect.outputs.full_build != 'true' && (runner.os != 'Windows' || needs.detect.outputs.needs_swift == 'true' || needs.detect.outputs.needs_elixir == 'true' || needs.detect.outputs.needs_dotnet == 'true' || needs.detect.outputs.needs_ocaml == 'true' || needs.detect.outputs.run_build_windows_os_suites == 'true' || needs.detect.outputs.run_build_windows_recipes == 'true')
         timeout-minutes: ${{ matrix.os == 'windows-2025' && 360 || 300 }}
         shell: bash
@@ -6997,6 +7068,7 @@ jobs:
       # on it. The build now also runs on schedule/dispatch/label, but renaming
       # the step would silently disable those checks.
       - name: Full build on main merge
+        id: full_build
         if: needs.detect.outputs.full_build == 'true'
         # Linux shards keep the 150-minute ceiling. The daily macOS/Windows
         # shards run the same work on slower runners, so they get the same
@@ -7023,6 +7095,37 @@ jobs:
             eval "$(python code/scripts/setup_msvc_dev_cmd.py --arch x64 --print-posix-path)"
           fi
           $BT -root . -plan-file build-plan.json -shard-index "${{ matrix.shard_index }}" -force -validate-build-files -clippy -prune-leaf-targets -language all
+
+      - name: Stage and validate BLE waiter receipts
+        if: always() && runner.os == 'macOS'
+        shell: bash
+        env:
+          FULL_BUILD: ${{ needs.detect.outputs.full_build }}
+          PR_BUILD_OUTCOME: ${{ steps.pr_build.outcome }}
+          FULL_BUILD_OUTCOME: ${{ steps.full_build.outcome }}
+          BOUNDARY_PATH: ${{ runner.temp }}/ble-write-receipt-boundary.json
+          STAGE_PATH: ${{ runner.temp }}/ble-write-receipts
+        run: |
+          set -euo pipefail
+          build_outcome="$PR_BUILD_OUTCOME"
+          if [ "$FULL_BUILD" = "true" ]; then
+            build_outcome="$FULL_BUILD_OUTCOME"
+          fi
+          python3 code/scripts/ci_ble_receipt_retention.py stage \
+            --repo . \
+            --boundary "$BOUNDARY_PATH" \
+            --checkout-head "$(git rev-parse HEAD)" \
+            --build-outcome "$build_outcome" \
+            --output-dir "$STAGE_PATH"
+
+      - name: Upload BLE waiter receipts
+        if: always() && runner.os == 'macOS' && steps.ble_receipt_boundary.outputs.selection != 'none'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: ble-native-waiter-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.label }}
+          path: ${{ runner.temp }}/ble-write-receipts
+          if-no-files-found: ignore
+          retention-days: 7
 
   # D199 narrows native coverage to the resolver whose path/manifest behavior
   # differs across operating systems. The Linux BUILD still runs the complete
@@ -7107,6 +7210,7 @@ jobs:
           CONTRACTS_RESULT: ${{ needs.contracts.result }}
           ADJ_CONSUMER_REQUIRED: ${{ needs.detect.outputs.run_contracts_adj_stdlib }}
           BUILD_TOOL_CONFORMANCE_REQUIRED: ${{ needs.detect.outputs.run_contracts_build_tool_conformance }}
+          BUILD_TOOL_SOURCE_REGISTRY_REQUIRED: ${{ needs.detect.outputs.run_contracts_build_tool_source_registry }}
           CONSUMER_VALIDATION_RESULT: ${{ needs['consumer-validation'].result }}
           NEURAL_FRAMEWORK_REQUIRED: ${{ needs.detect.outputs.run_neural_framework_conformance }}
           NEURAL_FRAMEWORK_RESULT: ${{ needs['neural-framework-conformance'].result }}
@@ -7209,9 +7313,13 @@ jobs:
               fail=1
             fi
           fi
-          case "$ADJ_CONSUMER_REQUIRED:$BUILD_TOOL_CONFORMANCE_REQUIRED:$CONSUMER_VALIDATION_RESULT" in
-            true:true:success|true:false:success|false:true:success|false:false:skipped) ;;
-            *) echo "::error::metadata consumer validation did not match its selectors (ADJ: $ADJ_CONSUMER_REQUIRED, build-tool conformance: $BUILD_TOOL_CONFORMANCE_REQUIRED, result: $CONSUMER_VALIDATION_RESULT)"; fail=1 ;;
+          case "$BUILD_TOOL_SOURCE_REGISTRY_REQUIRED" in
+            true|false) ;;
+            *) echo "::error::source-input registry selector is missing or malformed ($BUILD_TOOL_SOURCE_REGISTRY_REQUIRED)"; fail=1 ;;
+          esac
+          case "$ADJ_CONSUMER_REQUIRED:$BUILD_TOOL_CONFORMANCE_REQUIRED:$BUILD_TOOL_SOURCE_REGISTRY_REQUIRED:$CONSUMER_VALIDATION_RESULT" in
+            true:true:*:success|true:false:*:success|false:true:*:success|false:false:true:success|false:false:false:skipped) ;;
+            *) echo "::error::metadata consumer validation did not match its selectors (ADJ: $ADJ_CONSUMER_REQUIRED, build-tool conformance: $BUILD_TOOL_CONFORMANCE_REQUIRED, source registry: $BUILD_TOOL_SOURCE_REGISTRY_REQUIRED, result: $CONSUMER_VALIDATION_RESULT)"; fail=1 ;;
           esac
           case "$GO_BUILD_TOOL_NATIVE_RESOLVER_REQUIRED:$GO_BUILD_TOOL_NATIVE_RESOLVER_RESULT" in
             true:success|false:skipped) ;;

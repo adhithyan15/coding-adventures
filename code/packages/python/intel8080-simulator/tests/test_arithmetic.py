@@ -5,7 +5,10 @@ Covers: ADD, ADC, SUB, SBB, INR, DCR, INX, DCX, DAD, DAA
 
 from __future__ import annotations
 
-import pytest
+from functools import partial
+
+from _harness import wrap_test
+from coding_adventures_test_bootstrap import Suite
 
 from intel8080_simulator import Intel8080Simulator
 
@@ -101,17 +104,19 @@ class TestSBB:
         assert sim._a == 10  # 16 - 5 - 1  # noqa: SLF001
 
 
+_INR_CASES = [
+    (0x06, "_b", 0x04),
+    (0x0E, "_c", 0x0C),
+    (0x16, "_d", 0x14),
+    (0x1E, "_e", 0x1C),
+    (0x26, "_h", 0x24),
+    (0x2E, "_l", 0x2C),
+    (0x3E, "_a", 0x3C),
+]
+
+
 class TestINR:
-    @pytest.mark.parametrize("mvi_op,reg_attr,inr_op", [
-        (0x06, "_b", 0x04),
-        (0x0E, "_c", 0x0C),
-        (0x16, "_d", 0x14),
-        (0x1E, "_e", 0x1C),
-        (0x26, "_h", 0x24),
-        (0x2E, "_l", 0x2C),
-        (0x3E, "_a", 0x3C),
-    ])
-    def test_inr_register(self, mvi_op: int, reg_attr: str, inr_op: int) -> None:
+    def _check_inr_register(self, mvi_op: int, reg_attr: str, inr_op: int) -> None:
         sim = run([mvi_op, 0x05, inr_op])
         assert getattr(sim, reg_attr) == 6  # noqa: SLF001
 
@@ -218,3 +223,13 @@ class TestDAA:
         # 0x25 + 0x38 = 0x5D; after DAA → 0x63
         sim = run([0x3E, 0x25, 0x06, 0x38, 0x80, 0x27])  # MVI A,0x25; MVI B,0x38; ADD B; DAA  # noqa: E501
         assert sim._a == 0x63  # noqa: SLF001
+
+
+def register_parametrized(suite: Suite) -> None:
+    """Register parametrized INR register cases."""
+    inst = TestINR()
+    for mvi_op, reg_attr, inr_op in _INR_CASES:
+        suite.add(
+            f"test_arithmetic/TestINR.test_inr_register/{mvi_op:#x}_{reg_attr}_{inr_op:#x}",
+            wrap_test(partial(inst._check_inr_register, mvi_op, reg_attr, inr_op)),  # noqa: SLF001
+        )
