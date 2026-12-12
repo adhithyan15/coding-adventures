@@ -146,7 +146,10 @@ def test_nn58_public_vm_step_matches_independent_gradient_oracles():
     expected_loss = residual * residual
     expected_dw, expected_db = 2.0 * residual * x, 2.0 * residual
     epsilon = 1e-5
-    loss = lambda candidate_w, candidate_b: (candidate_w * x + candidate_b - target) ** 2
+
+    def loss(candidate_w: float, candidate_b: float) -> float:
+        return (candidate_w * x + candidate_b - target) ** 2
+
     finite_dw = (loss(w + epsilon, b) - loss(w - epsilon, b)) / (2.0 * epsilon)
     finite_db = (loss(w, b + epsilon) - loss(w, b - epsilon)) / (2.0 * epsilon)
     assert expected_dw != 0.0 and expected_db != 0.0

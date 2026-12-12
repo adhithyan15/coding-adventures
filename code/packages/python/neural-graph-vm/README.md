@@ -16,6 +16,43 @@ Training state snapshots use strict, bounded JSON and restore into a fresh
 owned state. The cursor checks caller-supplied sequence metadata; callers are
 responsible for supplying the matching sample at each position.
 
+```python
+from neural_graph_vm import (
+    compile_neural_graph_to_training_bytecode,
+    create_neural_training_state,
+    restore_neural_training_state,
+    run_neural_bytecode_training_step,
+    serialize_neural_training_state,
+)
+from neural_network import (
+    WeightedInput,
+    add_constant,
+    add_input,
+    add_output,
+    add_weighted_sum,
+    create_neural_graph,
+)
+
+graph = create_neural_graph("affine")
+add_input(graph, "x", "x")
+add_constant(graph, "one", 1.0)
+add_weighted_sum(graph, "affine", [
+    WeightedInput("x", 0.7, "edge_w", {"nn.trainable": True, "nn.param": "weight"}),
+    WeightedInput("one", -0.2, "edge_b", {"nn.trainable": True, "nn.param": "bias"}),
+])
+add_output(graph, "y", "affine", "y", edge_id="edge_y")
+
+module = compile_neural_graph_to_training_bytecode(graph)
+state = create_neural_training_state(module, learning_rate=0.05, sequence_id="batch-0")
+result, state = run_neural_bytecode_training_step(
+    module, state, x=1.5, target=0.8, sequence_id="batch-0", sample_index=0
+)
+snapshot = serialize_neural_training_state(module, state)
+resumed = restore_neural_training_state(module, snapshot)
+assert abs(result["prediction"] - 0.85) < 1e-15
+assert resumed.next_sample_index == 1
+```
+
 `neural-graph-vm.warrant` is a bounded integer model of gradient contribution,
 accumulation, and SGD projection. It does not execute or bind to the Python
 VM, prove binary64 behavior, validate instruction dispatch, or establish
