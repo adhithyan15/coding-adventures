@@ -456,9 +456,12 @@ The decoder never emits 13-15. They are defined as `HOLD` so that every
 input has a deterministic result, which the decoder and ALU proofs rely on.
 
 **Other block contracts:**
-- **Decoder.** It is a pure function of `(phase, IR, byte)`. Every control
-  output is gated by phase 1, so a phase-0 fetch clock asserts no write
-  enable.
+- **Decoder.** It is a pure function of `(phase, IR, byte)`. One-byte
+  instructions assert their lines in phase 0 (the clock that reads them,
+  section 6.1) and nothing in phase 1; a two-byte instruction asserts only
+  `next_phase` in phase 0 and its completion lines (`jcn`, `fim_we`, `jump`,
+  `push`) in phase 1. So the phase-0 clock of a *two-byte* opcode asserts no
+  write enable, and a phase-1 clock of a one-byte opcode asserts nothing.
 - **Unimplemented opcodes are one byte.** A Tier C/D opcode that is two bytes
   on the 4004 (`ISZ`, and `SRC`, which shares `FIM`'s `0x2_` row with an odd
   low nibble) decodes as a one-byte `NOP`. Its second byte is fetched as a new
@@ -466,13 +469,17 @@ input has a deterministic result, which the decoder and ALU proofs rely on.
   instructions take a second byte.
 - **PC.** `pc.next = pc + en` (W bits, wrapping). `JMS` pushes `pc.next`, so
   the return address is the byte after the `JMS` operand.
-- **Register file.** It has two write ports for `XCH`. If both ports write the
-  same register in one clock, port 1 wins. The decoder never does this, and
+- **Register file.** It has two write ports: `XCH` writes `ACC` through port 0
+  and `FIM` writes `R(2p)` and `R(2p+1)` through ports 0 and 1 in one clock. If
+  both ports write the same register in one clock, port 1 wins. The decoder never does this, and
   the rule is pinned so the behaviour is still defined.
 - **Return stack** (3 deep). If push and pop are both asserted, push wins.
   Underflow wraps silently, like the 4004. Internal slot numbering is an
   implementation detail. Lock-step compares the stack as the oracles expose
-  it (section 10.1), and the observable behaviour is identical.
+  it (section 10.1), and the observable behaviour is identical. The pointer is
+  two bits, so the value 3 exists but is unreachable from reset; as built it
+  indexes like 2, a push writes slot 2 (section 5 numbering) and wraps to 0,
+  and a pop goes to 2.
 - **Reset** dominates the clock for every flop (asynchronous, section 5).
 - **TEST pin.** It is a live input of the `JCN` condition (section 7.3). The
   oracles hard-wire it to 0, so every lock-step run ties `TEST` low (section
