@@ -1,0 +1,6 @@
+{
+  "description": "VER35i passive ELF loader-requirement projection with bounded metadata and refusal controls.",
+  "commands": [
+    ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_ver35_elf.py"]
+  ]
+}
