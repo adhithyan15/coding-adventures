@@ -1,5 +1,21 @@
 # regex-engine — zero-dependency, linear-time regex (`is_match` core)
 
+## Checked SafeX compilation (initial Rust slice)
+
+The additive `regex_engine::checked` module provides a separate checked compile
+boundary. Use `CheckedPattern::compile(source, CompileLimits::default())`. It enforces independent
+source, parser-work, AST-size, nesting, capture-group, compiler-work, instruction,
+and conservative program-storage ceilings before compilation proceeds. Its v0
+grammar is case-sensitive and excludes shorthands, Unicode properties, word
+boundaries, inline flags, and lazy quantifiers. It rejects unknown escapes and unsupported constructs with typed errors instead of turning
+them into literal matches. Invalid syntax, unsupported syntax, and exhausted
+budgets are distinct `CompileError` variants.
+
+This initial slice only creates a private compiled value. It does not yet expose
+SafeX matching, captures, iteration, or replacement; those operations require
+separate runtime accounting. The pre-existing `Regex` and `RegexBuilder` APIs
+remain the compatibility profile and are not covered by this checked boundary.
+
 A from-scratch regular-expression engine covering the subset the Engram
 flashcard search needs, built so the Engram stack needs no third-party regex
 crate (zero-dependency policy). This first release ships the **`is_match`**
