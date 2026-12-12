@@ -1,13 +1,13 @@
 {
   "name": "@coding-adventures/layout-grid",
   "version": "0.1.0",
-  "description": "CSS Grid layout algorithm for the layout pipeline — two-dimensional grid layout for tables, card grids, and magazine layouts",
+  "description": "CSS Grid layout algorithm for the layout pipeline \u2014 two-dimensional grid layout for tables, card grids, and magazine layouts",
   "type": "module",
   "main": "src/index.ts",
   "scripts": {
-    "build": "tsc",
-    "test": "vitest run",
-    "test:coverage": "vitest run --coverage"
+    "build": "node node_modules/typescript/bin/tsc",
+    "test": "node --test --experimental-transform-types --import ./tests/resolve-ts.mjs --experimental-test-coverage --test-coverage-exclude=../** --test-coverage-exclude=tests/** --test-coverage-lines=80 tests/*.test.ts",
+    "test:coverage": "node --test --experimental-transform-types --import ./tests/resolve-ts.mjs --experimental-test-coverage --test-coverage-exclude=../** --test-coverage-exclude=tests/** --test-coverage-lines=80 tests/*.test.ts"
   },
   "keywords": [
     "layout",
@@ -22,9 +22,8 @@
     "@coding-adventures/layout-ir": "file:../layout-ir"
   },
   "devDependencies": {
-    "typescript": "^5.0.0",
-    "vitest": "^4.1.11",
-    "@vitest/coverage-v8": "^4.1.11",
-    "@coding-adventures/layout-text-measure-estimated": "file:../layout-text-measure-estimated"
+    "@coding-adventures/layout-text-measure-estimated": "file:../layout-text-measure-estimated",
+    "@coding-adventures/test-bootstrap": "file:../test-bootstrap",
+    "typescript": "^5.0.0"
   }
 }
