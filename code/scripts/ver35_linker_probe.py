@@ -44,7 +44,8 @@ def _path_query(run, option, expected):
         raise compiler.CompilerError("trusted native linker layout is unsupported")
 
 
-def _linker_tools_bundle(toolchain, run, *, input_bytes, input_files):
+def _linker_tools_bundle(toolchain, run, *, input_bytes, input_files, profile="standard"):
+    max_files, max_bundle = compiler._bundle_limits(profile)
     if _query(run, "-dumpfullversion") != "14.2.0" or _query(run, "-print-file-name=specs") != "specs":
         raise compiler.CompilerError("trusted native linker profile is unsupported")
     _path_query(run, "-print-prog-name=collect2", LIBEXEC + "/collect2")
@@ -53,14 +54,15 @@ def _linker_tools_bundle(toolchain, run, *, input_bytes, input_files):
         raise compiler.CompilerError("trusted linker driver selection is unsupported")
     for name, expected in RESOURCES.items():
         _path_query(run, "-print-file-name=" + name, expected)
-    payloads, identities = compiler._toolchain_bundle(toolchain, run, input_bytes=input_bytes, input_files=input_files)
+    payloads, identities = compiler._toolchain_bundle(toolchain, run, input_bytes=input_bytes, input_files=input_files,
+                                                     profile=profile)
     total = sum(map(len, payloads.values()))
 
     def add(logical):
         nonlocal total
         name = compiler.outer._image_path(logical)
-        remaining = min(compiler.MAX_FILE, compiler.MAX_BUNDLE - total - input_bytes)
-        if remaining <= 0 or len(payloads) >= compiler.MAX_FILES - input_files:
+        remaining = min(compiler.MAX_FILE, max_bundle - total - input_bytes)
+        if remaining <= 0 or len(payloads) >= max_files - input_files:
             raise compiler.CompilerError("native linker bundle exceeds limits")
         identity, payload = _read_identity(Path(logical).resolve(strict=True), remaining, collect=True)
         if name in payloads:

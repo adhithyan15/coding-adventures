@@ -50,6 +50,7 @@ CASES = {
 PROFILES = CASES | {"installed-codec": ("/input/codec/src/lib.rs", "/out/codec.rlib"),
                     "mir-valid": ("/input/valid.rs", "/out/fixture.mir"),
                     "installed-codec-mir": ("/input/codec/src/lib.rs", "/out/codec.mir"),
+                    "trusted-driver-build": ("/input/fixed-driver.rs", "/out/fixed-driver"),
                     "native-positive": ("/input/native.rs", "/out/native-fixture"),
                     "native-missing": ("/input/native.rs", "/out/native-fixture"),
                     "installed-validator": ("/input/validator/tests/runtime_capability.rs", "/out/codec-validator")}
@@ -63,9 +64,16 @@ class CompilerError(Exception):
     """Fixed refusal without source paths, payloads or underlying tool errors."""
 
 
-def _toolchain_bundle(toolchain, run, *, input_bytes=0, input_files=0):
-    if (type(input_bytes) is not int or not 0 <= input_bytes < MAX_BUNDLE
-            or type(input_files) is not int or not 0 <= input_files < MAX_FILES):
+def _bundle_limits(profile):
+    if type(profile) is not str or profile not in {"standard", "trusted-driver-build"}:
+        raise CompilerError("compiler resource profile is unsupported")
+    return (384, 1024 * 1024 * 1024) if profile == "trusted-driver-build" else (MAX_FILES, MAX_BUNDLE)
+
+
+def _toolchain_bundle(toolchain, run, *, input_bytes=0, input_files=0, profile="standard"):
+    max_files, max_bundle = _bundle_limits(profile)
+    if (type(input_bytes) is not int or not 0 <= input_bytes < max_bundle
+            or type(input_files) is not int or not 0 <= input_files < max_files):
         raise CompilerError("compiler input reservation exceeds limits")
     root = Path(toolchain).resolve(strict=True)
     compiler = root / "bin/rustc"
@@ -78,15 +86,18 @@ def _toolchain_bundle(toolchain, run, *, input_bytes=0, input_files=0):
             or b"\nhost: " + TARGET.encode() + b"\n" not in version.stdout
             or b"\nrelease: 1.100.0\n" not in version.stdout):
         raise CompilerError("trusted compiler profile is unsupported")
+    if (profile == "trusted-driver-build"
+            and b"\ncommit-hash: 0ef1bc386059596dada8fb65b50425aab2ea637a\n" not in version.stdout):
+        raise CompilerError("trusted driver compiler commit is unsupported")
     payloads, identities = outer._bundle(run)
     total = sum(len(payload) for payload in payloads.values())
 
     def add(source, destination):
         nonlocal total
         name = outer._image_path(destination)
-        if len(payloads) >= MAX_FILES - input_files:
+        if len(payloads) >= max_files - input_files:
             raise CompilerError("compiler file count exceeds limit")
-        remaining = min(MAX_FILE, MAX_BUNDLE - total - input_bytes)
+        remaining = min(MAX_FILE, max_bundle - total - input_bytes)
         if remaining <= 0:
             raise CompilerError("compiler payload exceeds aggregate limit")
         identity, payload = _read_identity(source, remaining, collect=True)
@@ -116,7 +127,7 @@ def _toolchain_bundle(toolchain, run, *, input_bytes=0, input_files=0):
             continue
         if entry.name == "self-contained" and entry.is_dir():
             continue  # no native linker is used for this fixed rlib fixture
-        if len(selected) >= MAX_FILES or not re.fullmatch(r"lib[A-Za-z0-9_+.-]+\.(?:rlib|rmeta|so)", entry.name):
+        if len(selected) >= max_files or not re.fullmatch(r"lib[A-Za-z0-9_+.-]+\.(?:rlib|rmeta|so)", entry.name):
             raise CompilerError("trusted compiler sysroot layout is unsupported")
         selected.append(entry)
     if not selected:
@@ -139,7 +150,8 @@ def _compiler_bundle(toolchain, run):
 def _frame_limits(profile):
     if type(profile) is not str or profile not in PROFILES:
         raise CompilerError("compiler frame profile is unsupported")
-    return (12 * 1024 * 1024, 8 * 1024 * 1024) if profile == "installed-validator" else (MAX_FRAME, MAX_CAPTURE)
+    return ((12 * 1024 * 1024, 8 * 1024 * 1024) if profile in ("installed-validator", "trusted-driver-build")
+            else (MAX_FRAME, MAX_CAPTURE))
 
 
 def decode_compiler_frame(payload, *, profile="valid"):
@@ -165,10 +177,11 @@ def decode_compiler_frame(payload, *, profile="valid"):
 
 def _rustc_argv(case):
     source, output = PROFILES[case]
-    native = case in ("native-positive", "native-missing", "installed-validator")
-    crate = ("ver35_native_fixture" if native else "wasm_leb128"
+    native = case in ("native-positive", "native-missing", "installed-validator", "trusted-driver-build")
+    crate = ("ver35_fixed_driver" if case == "trusted-driver-build" else "ver35_native_fixture" if native else "wasm_leb128"
              if case in ("installed-codec", "installed-codec-mir") else "ver35_fixed_fixture")
     emit = "--emit=mir" if case in ("mir-valid", "installed-codec-mir") else "--emit=link"
+    panic = "panic=unwind" if case == "trusted-driver-build" else "panic=abort"
     extra = ("-C", "linker=/usr/bin/cc", "-C", "linker-features=-lld",
              "-C", "link-arg=-fuse-ld=bfd", "-C", "strip=symbols") if native else ()
     if case == "native-missing":
@@ -177,17 +190,30 @@ def _rustc_argv(case):
         extra += ("--extern", "wasm_leb128=/input/installed/libwasm_leb128.rlib",
                   "--extern", "capability_runtime_conformance=/input/validator/libcapability_runtime_conformance.rlib",
                   "-L", "dependency=/input/validator-libs")
+    elif case == "trusted-driver-build":
+        extra += ("-C", "prefer-dynamic", "-L", "dependency=/input/compiler-metadata", "-L", "dependency=/opt/rust/lib",
+                  "-L", "native=/opt/rust/lib",
+                  "--extern", "rustc_driver=/opt/rust/lib/librustc_driver-62d0ff9ea62999cc.rmeta",
+                  "--extern", "rustc_driver=/opt/rust/lib/librustc_driver-62d0ff9ea62999cc.so",
+                  "--extern", "rustc_interface=/input/compiler-metadata/librustc_interface-2ff20d798a9abd6d.rmeta",
+                  "--extern", "rustc_middle=/input/compiler-metadata/librustc_middle-5f5f01726ed1ac24.rmeta",
+                  "--extern", "rustc_span=/input/compiler-metadata/librustc_span-7b86c51b47708074.rmeta")
     return ("/opt/rust/bin/rustc", "--edition=2021", "--crate-name", crate, "--crate-type=bin" if native else "--crate-type=rlib",
             emit, "--sysroot", "/opt/rust", "-C", "opt-level=0", "-C", "debuginfo=0",
-            "-C", "panic=abort", "-C", "metadata=ver35_fixture", *extra, source, "-o", output)
+            "-C", panic, "-C", "metadata=ver35_fixture", *extra, source, "-o", output)
 
 
 def _script(case):
     _, output = PROFILES[case]
     # Closed constants only. Compiler/exporter share the unprivileged identity:
     # this output is data, never an independent build receipt.
+    command = " ".join(_rustc_argv(case))
+    if case == "trusted-driver-build":
+        # Scope unstable private-API access to compilation of this one trusted
+        # fixed source. Neither the shell nor another invocation inherits it.
+        command = "/usr/bin/env RUSTC_BOOTSTRAP=1 " + command
     return f'''status=0
-{" ".join(_rustc_argv(case))} > /out/stdout 2> /out/stderr || status=$?
+{command} > /out/stdout 2> /out/stderr || status=$?
 printf 'ver35-compiler-fixture-v1\\n%s\\n' "$status" || exit 125
 for file in /out/stdout /out/stderr; do
   /usr/bin/base64 -w 0 "$file" || exit 125
@@ -228,7 +254,7 @@ def _case(case, frame):
         valid = status == 1 and not stdout and not artifact and b"error[E0308]" in stderr
     elif case == "read-only":
         valid = status == 1 and not stdout and not artifact and b"Read-only file system" in stderr
-    elif case in ("native-positive", "installed-validator"):
+    elif case in ("native-positive", "installed-validator", "trusted-driver-build"):
         valid = status == 0 and not stdout and not stderr
         if valid:
             try:
@@ -250,7 +276,7 @@ def _case(case, frame):
 
 
 def _cleanup(name, cli):
-    if not re.fullmatch(r"ver35-compiler-[0-9a-f]{32}-(?:valid|type-error|read-only|installed-codec|native-positive|native-missing|installed-validator|mir-valid|installed-codec-mir)", name):
+    if not re.fullmatch(r"ver35-compiler-[0-9a-f]{32}-(?:valid|type-error|read-only|installed-codec|native-positive|native-missing|installed-validator|mir-valid|installed-codec-mir|trusted-driver-build)", name):
         raise CompilerError("compiler cleanup scope is unsupported")
     cli(["rm", "-f", name], 64 * 1024, cleanup=True)
     absent = cli(["ps", "-a", "--filter", f"name=^/{name}$", "--format", "{{.ID}}"], 4096, cleanup=True)

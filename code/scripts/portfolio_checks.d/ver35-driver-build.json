@@ -1,0 +1,6 @@
+{
+  "description": "VER35ac fixed trusted driver build admission, profile-specific limits, bootstrap isolation, passive output and cleanup; no driver execution.",
+  "commands": [
+    ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_ver35_driver_build.py"]
+  ]
+}
