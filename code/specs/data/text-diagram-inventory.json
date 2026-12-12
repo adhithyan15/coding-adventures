@@ -16,11 +16,11 @@
     "Symlinks, non-regular files, over-limit files, binary files, unsupported-safe-open platforms and read races are skipped and counted."
   ],
   "scanner": "code/scripts/text_diagram_inventory.py",
-  "filesScanned": 131910,
-  "trackedPathsEnumerated": 411752,
-  "scannablePathsEnumerated": 131934,
-  "outOfScopePaths": 279818,
-  "bytesRead": 709921937,
+  "filesScanned": 131976,
+  "trackedPathsEnumerated": 411837,
+  "scannablePathsEnumerated": 132000,
+  "outOfScopePaths": 279837,
+  "bytesRead": 710482148,
   "scanBudgets": {
     "maxTrackedPaths": 500000,
     "maxTrackedPathBytes": 67108864,
@@ -34,21 +34,21 @@
     "non_utf8": 2,
     "over_limit": 18
   },
-  "candidateCount": 4718,
+  "candidateCount": 4720,
   "candidateKinds": {
-    "ascii": 371,
+    "ascii": 373,
     "mermaid": 4,
     "unicode": 4343
   },
   "reviewCounts": {
-    "needs_review": 4717,
+    "needs_review": 4719,
     "upgraded_existing_renderer": 1
   },
   "excludedBlocks": {
-    "code_or_transcript_fence": 28169,
+    "code_or_transcript_fence": 28176,
     "comment_markdown_or_ascii_table": 802,
-    "comment_terminal_transcript": 699,
-    "markdown_table": 12526,
+    "comment_terminal_transcript": 701,
+    "markdown_table": 12527,
     "terminal_transcript": 31
   },
   "reviewManifest": "code/specs/data/text-diagram-inventory-review.json",
@@ -14176,8 +14176,8 @@
     },
     {
       "path": "code/packages/rust/jit-core/CHANGELOG.md",
-      "lineStart": 398,
-      "lineEnd": 408,
+      "lineStart": 406,
+      "lineEnd": 416,
       "context": "markdown_text",
       "kind": "unicode",
       "sourceSha256": "61eac98669f0c512fe57168e1ddda8c6a10b5c4c933c41806c76e671ddbdd2d5",
@@ -16012,8 +16012,8 @@
     },
     {
       "path": "code/packages/rust/nib-iir-compiler/CHANGELOG.md",
-      "lineStart": 99,
-      "lineEnd": 103,
+      "lineStart": 101,
+      "lineEnd": 105,
       "context": "markdown_text",
       "kind": "unicode",
       "sourceSha256": "874320b66f80bf2951106b1502b3d025a24c8faa7af9fb209f01895803e7e28b",
@@ -16075,8 +16075,8 @@
     },
     {
       "path": "code/packages/rust/oct-iir-compiler/README.md",
-      "lineStart": 19,
-      "lineEnd": 32,
+      "lineStart": 24,
+      "lineEnd": 37,
       "context": "fenced_text_drawing",
       "kind": "unicode",
       "sourceSha256": "6b0c0a13baca18bf89fe51e9a59a8f15cdc9ef3aa6d5f165a1625e788c7e1146",
@@ -25677,6 +25677,24 @@
       "review": "needs_review"
     },
     {
+      "path": "code/programs/rust/ingot4-proofs/README.md",
+      "lineStart": 25,
+      "lineEnd": 31,
+      "context": "fenced_text_drawing",
+      "kind": "ascii",
+      "sourceSha256": "469851efb0a1ae97b144d9982089a6ca35e619a526f7eb5b14ef52600389ac4c",
+      "review": "needs_review"
+    },
+    {
+      "path": "code/programs/rust/ingot4-proofs/README.md",
+      "lineStart": 40,
+      "lineEnd": 54,
+      "context": "fenced_text_drawing",
+      "kind": "ascii",
+      "sourceSha256": "bf43f0f4f94d3f1f3bc2e853e4cf2ed49ecfaec9d54c639c637a97960cc45597",
+      "review": "needs_review"
+    },
+    {
       "path": "code/programs/rust/mosaic-dev/README.md",
       "lineStart": 128,
       "lineEnd": 141,
@@ -34498,8 +34516,8 @@
     },
     {
       "path": "code/specs/PF46-ingot-4-cpu.md",
-      "lineStart": 591,
-      "lineEnd": 621,
+      "lineStart": 594,
+      "lineEnd": 624,
       "context": "fenced_text_drawing",
       "kind": "ascii",
       "sourceSha256": "0a03930ac1647aca922f79e2ccf52a14c2c26d13bf14287bb5767b8dfb22b858",
@@ -36361,8 +36379,8 @@
     },
     {
       "path": "code/specs/VER04m-warrant-stateful-objects.md",
-      "lineStart": 944,
-      "lineEnd": 1021,
+      "lineStart": 959,
+      "lineEnd": 1036,
       "context": "fenced_text_drawing",
       "kind": "ascii",
       "sourceSha256": "d0daa817376e6e49af7ac8556dcde45d14a31cf80da015f7755bb00b9858db95",
@@ -36370,8 +36388,8 @@
     },
     {
       "path": "code/specs/VER04m-warrant-stateful-objects.md",
-      "lineStart": 1129,
-      "lineEnd": 1172,
+      "lineStart": 1144,
+      "lineEnd": 1187,
       "context": "fenced_text_drawing",
       "kind": "ascii",
       "sourceSha256": "2fddace90ab584438bf901dcc0fd3bbe3e45260e7ce4ed39077b7e35dd8a80cd",
@@ -36379,8 +36397,8 @@
     },
     {
       "path": "code/specs/VER04m-warrant-stateful-objects.md",
-      "lineStart": 1408,
-      "lineEnd": 1442,
+      "lineStart": 1423,
+      "lineEnd": 1457,
       "context": "fenced_text_drawing",
       "kind": "ascii",
       "sourceSha256": "af36a2d1fff3555f4dc5df7b56412cc2f138ede3c129faf9e4c5e8278dfba5c6",
