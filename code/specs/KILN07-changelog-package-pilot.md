@@ -123,6 +123,14 @@ Existing addresses are verified and never overwritten. Repeating an insert
 of the same bytes has the same result. Paths and modes remain in action input
 manifests: equal bytes at different paths are not equal action inputs.
 
+Use the existing reusable content-addressable-storage package's additive
+[CAS02](CAS02-reusable-verified-object-store.md) profile. Kiln chooses its
+SHA-256 provider and explicitly binds the filesystem backend; the CAS brick
+contains no Kiln, workflow, change-shard or Go policy. The selected brick's
+implementation identities are explicit graph inputs and its source bytes are
+CAS objects. The pilot adapter must not retain a duplicate object-store
+implementation. Existing SHA-1 clients of the shared package remain compatible.
+
 The adapter emits two versioned action nodes, compile and test, plus their
 dependency edge. Action identity covers canonical argv, inputs, tool digests,
 platform, recipe and selected stage/executor implementation identities. The
