@@ -7046,6 +7046,7 @@ jobs:
 
       - name: Stage and validate BLE waiter receipts
         if: always() && runner.os == 'macOS'
+        id: ble_receipt_stage
         shell: bash
         env:
           FULL_BUILD: ${{ needs.detect.outputs.full_build }}
@@ -7064,10 +7065,11 @@ jobs:
             --boundary "$BOUNDARY_PATH" \
             --checkout-head "$(git rev-parse HEAD)" \
             --build-outcome "$build_outcome" \
-            --output-dir "$STAGE_PATH"
+            --output-dir "$STAGE_PATH" \
+            --github-output "$GITHUB_OUTPUT"
 
       - name: Upload BLE waiter receipts
-        if: always() && runner.os == 'macOS' && steps.ble_receipt_boundary.outputs.selection != 'none'
+        if: always() && runner.os == 'macOS' && steps.ble_receipt_boundary.outputs.selection != 'none' && steps.ble_receipt_stage.outputs.upload_ready == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: ble-native-waiter-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.label }}

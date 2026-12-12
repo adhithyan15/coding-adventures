@@ -8,7 +8,9 @@
 //!   enumerated, restricted   block, exhaustive over a restricted domain; ...
 //!   sat-drat                 SAT-miter, DRAT certificate checked by drat-check; ...
 //!   sat-drat, collapsed      the row above plus  collapsed (<reason>)
-//!   (later slices)           induction, bmc(N), refine
+//!   induction (base, step)   inductive invariant, DRAT certificates checked by drat-check; ...
+//!   bmc(N)                   bounded model check to N clocks after reset, DRAT certificate ...
+//!   (a later slice)          refine
 //! ```
 //!
 //! The honest ceiling: a SAT-miter UNSAT whose DRAT our own `drat-check` accepts is
@@ -67,9 +69,21 @@ impl CollapseReason {
     }
 }
 
-/// `bmc(N)` label (a later slice).
+/// `bmc(N)` label (VER18 8.6). `bounded model check to N clocks after reset`: `N` counts the
+/// states `s_0 .. s_{N-1}` the property was checked on, `s_0` being the state after the
+/// reset clock (VER18 14.4).
 pub fn label_bmc(n: u32) -> String {
     format!("bounded model check to {n} clocks after reset, DRAT certificate checked by drat-check")
+}
+
+/// The `N` of a `bmc(N)` label, if `label` is exactly `label_bmc(N)` for some `N >= 1`.
+pub fn bmc_label_bound(label: &str) -> Option<u32> {
+    let n: u32 = label
+        .strip_prefix("bounded model check to ")?
+        .strip_suffix(" clocks after reset, DRAT certificate checked by drat-check")?
+        .parse()
+        .ok()?;
+    (n >= 1 && label_bmc(n) == label).then_some(n)
 }
 
 /// The `sat-drat` label with `collapsed (<reason>)` appended.

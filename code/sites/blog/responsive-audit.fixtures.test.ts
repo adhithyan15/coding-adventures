@@ -12,7 +12,7 @@
 import { fileURLToPath } from "node:url";
 import { describe, expect, it, beforeAll, afterAll } from "vitest";
 import { createNodeHost, createPlaywrightDriver, runAudit, type BrowserDriver } from "./responsive-audit.js";
-import type { FindingKind, Report, RouteResult } from "./responsive-audit-core.js";
+import { AUDIT_CONTEXTS, type FindingKind, type Report, type RouteResult } from "./responsive-audit-core.js";
 
 const chromePath = process.env.CHROME_PATH;
 const haveChrome = chromePath !== undefined && chromePath !== "";
@@ -23,7 +23,7 @@ if (!haveChrome) {
 const fixtureDir = (name: string): string => fileURLToPath(new URL(`./fixtures/responsive/${name}/dist`, import.meta.url));
 const manifestPath = (name: string): string => fileURLToPath(new URL(`./fixtures/responsive/${name}/manifest.json`, import.meta.url));
 
-const PAGES = ["clean", "wide-child", "clipped", "missing-css", "narrow-nav", "small-text", "zoom-disabled", "scroll-region"] as const;
+const PAGES = ["clean", "wide-child", "clipped", "missing-css", "narrow-nav", "small-text", "zoom-disabled", "scroll-region", "dark-only-overflow"] as const;
 
 describe.skipIf(!haveChrome)("responsive audit negative controls (real Chrome)", () => {
   let driver: BrowserDriver;
@@ -45,7 +45,12 @@ describe.skipIf(!haveChrome)("responsive audit negative controls (real Chrome)",
 
   it("audits every fixture at every width with the browser identified", () => {
     expect(report.routes).toHaveLength(PAGES.length);
-    for (const result of report.routes) expect(result.widthsAudited).toEqual([320, 360, 390, 768, 1280]);
+    for (const result of report.routes) {
+      expect(result.widthsAudited).toEqual([320, 360, 390, 768, 1280]);
+      const expectedCoverage = Object.fromEntries(AUDIT_CONTEXTS.map((context) => [context.id, context.viewports.map(({ width, height }) => `${width}x${height}`)]));
+      expect(result.coverage).toEqual(expectedCoverage);
+      expect(result.coverageIssues).toEqual([]);
+    }
     expect(report.browser?.version).toMatch(/^\d+\./);
     expect(report.verdict).toBe("FAIL");
   });
@@ -58,17 +63,17 @@ describe.skipIf(!haveChrome)("responsive audit negative controls (real Chrome)",
   it("detects a wide uncontained child, and attributes the page overflow", () => {
     const wide = route("wide-child");
     expect(kinds("wide-child")).toEqual(expect.arrayContaining(["uncontained", "page-overflow"]));
-    expect(wide.counts.uncontained?.["320"]).toBe(1);
-    expect(wide.counts["page-overflow"]?.["320"]).toBe(1);
-    expect(wide.counts["page-overflow"]?.["1280"]).toBeUndefined(); // 900px fits a desktop
+    expect(wide.evidenceCounts.uncontained?.["light-portrait@320x800"]).toBe(1);
+    expect(wide.evidenceCounts["page-overflow"]?.["light-portrait@320x800"]).toBe(1);
+    expect(wide.evidenceCounts["page-overflow"]?.["light-portrait@1280x1600"]).toBeUndefined(); // 900px fits a desktop
     expect(wide.findings.find((f) => f.kind === "uncontained")!.detail.selector).toMatch(/div\.wide/);
     expect(wide.findings.find((f) => f.kind === "page-overflow")!.detail.attributed).toBe(true);
   });
 
   it("detects content clipped by an overflow:hidden ancestor, even inside the viewport", () => {
     const clipped = route("clipped");
-    expect(clipped.counts.clipped?.["1280"]).toBe(1);
-    expect(clipped.counts.clipped?.["320"]).toBe(1);
+    expect(clipped.evidenceCounts.clipped?.["light-portrait@1280x1600"]).toBe(1);
+    expect(clipped.evidenceCounts.clipped?.["light-portrait@320x800"]).toBe(1);
     expect(clipped.findings[0]!.detail.by).toMatch(/div\.frame/);
     expect(clipped.counts["page-overflow"]).toBeUndefined();
   });
@@ -82,16 +87,16 @@ describe.skipIf(!haveChrome)("responsive audit negative controls (real Chrome)",
 
   it("detects an unusable narrow navigation (wider than the phone viewport)", () => {
     const nav = route("narrow-nav");
-    expect(nav.counts.uncontained?.["320"]).toBeGreaterThan(0);
-    expect(nav.counts["page-overflow"]?.["320"]).toBe(1);
+    expect(nav.evidenceCounts.uncontained?.["light-portrait@320x800"]).toBeGreaterThan(0);
+    expect(nav.evidenceCounts["page-overflow"]?.["light-portrait@320x800"]).toBe(1);
     expect(nav.findings.find((f) => f.kind === "uncontained")!.detail.selector).toMatch(/nav/);
     expect(nav.counts["page-overflow"]?.["1280"]).toBeUndefined();
   });
 
   it("detects unreadable text: tiny font and text shrunk by a transform", () => {
     const small = route("small-text");
-    expect(small.counts["small-text"]?.["320"]).toBe(2);
-    const rendered = small.findings.filter((f) => f.kind === "small-text").map((f) => f.detail.rendered);
+    expect(small.evidenceCounts["small-text"]?.["light-portrait@320x800"]).toBe(2);
+    const rendered = small.findings.filter((f) => f.kind === "small-text" && f.context === "light-portrait").map((f) => f.detail.rendered);
     expect(rendered).toEqual(expect.arrayContaining([9, 6.4]));
   });
 
@@ -99,10 +104,18 @@ describe.skipIf(!haveChrome)("responsive audit negative controls (real Chrome)",
     expect(route("zoom-disabled").counts["zoom-disabled"]).toEqual({ "320": 2 });
   });
 
+  it("detects a dark-theme-only narrow overflow the light baseline cannot see", () => {
+    const dark = route("dark-only-overflow");
+    expect(dark.counts["page-overflow"]?.["320"]).toBe(1);
+    expect(dark.evidenceCounts["page-overflow"]?.["dark-portrait@320x800"]).toBe(1);
+    expect(dark.evidenceCounts["page-overflow"]?.["light-portrait@320x800"]).toBeUndefined();
+    expect(dark.findings.some((finding) => finding.kind === "page-overflow" && finding.context === "dark-portrait")).toBe(true);
+  });
+
   it("detects a scroll region without keyboard access or a name, and spares the accessible one", () => {
     const region = route("scroll-region");
-    expect(region.counts["scroll-region-inaccessible"]?.["320"]).toBe(1);
-    const details = region.findings.filter((f) => f.kind === "scroll-region-inaccessible");
+    expect(region.evidenceCounts["scroll-region-inaccessible"]?.["light-portrait@320x800"]).toBe(1);
+    const details = region.findings.filter((f) => f.kind === "scroll-region-inaccessible" && f.context === "light-portrait");
     expect(details[0]!.detail).toMatchObject({ selector: expect.stringMatching(/pre#bad/), focusable: false, named: false });
     expect(details.some((f) => String(f.detail.selector).includes("#good"))).toBe(false);
   });

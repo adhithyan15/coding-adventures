@@ -82,7 +82,7 @@ function fakeDriver(behaviour: Behaviour, version = "158.0.0.0"): BrowserDriver 
 }
 
 const clean = (request: RouteProbeRequest): RouteProbeOutcome => ({
-  perWidth: request.widths.map((width) => ({ width, result: { findings: [], counts: {} } })),
+  perViewport: request.contexts.flatMap((context) => context.viewports.map(({ width, height }) => ({ context: context.id, width, height, result: { findings: [], counts: {} } }))),
   rejectedRequests: [],
 });
 
@@ -96,6 +96,8 @@ describe("runAudit", () => {
     expect(report.summary.routes).toBe(2);
     expect(driver.requests.sort()).toEqual([`${AUDIT_ORIGIN}/coding-adventures/`, `${AUDIT_ORIGIN}/coding-adventures/a/`]);
     expect(report.routes.every((r) => r.widthsAudited.join() === "320,360,390,768,1280")).toBe(true);
+    expect(report.routes.every((r) => Object.keys(r.coverage).length === 4)).toBe(true);
+    expect(report.routes.every((r) => r.coverage["dark-landscape"]?.length === 5)).toBe(true);
     expect(report.reconciliation[0]!.manifest).toBe("absent-allowed");
     expect(report.browser).toEqual({ product: "FakeChrome", version: "158.0.0.0" });
   });
@@ -195,22 +197,37 @@ describe("runAudit", () => {
   });
 
   it("turns a navigation failure into a blocking load-error and replaces the worker", async () => {
-    const driver = fakeDriver((request) => ({ perWidth: [], rejectedRequests: [], error: `navigation timeout for ${request.url}` }));
+    const driver = fakeDriver((request) => ({ perViewport: [], rejectedRequests: [], error: `navigation timeout for ${request.url}` }));
     const report = await runAudit({ mounts: [{ dir: "/d", dest: "" }], allowMissingManifest: true, bounds: { concurrency: 1 } }, fakeHost(files), driver);
     expect(report.verdict).toBe("FAIL");
     expect(report.summary.routesByStatus["load-error"]).toBe(2);
+    expect(report.statesRun).toEqual([]);
+    expect(report.statesNotRun.map((state) => state.state)).toEqual(expect.arrayContaining(["context:light-portrait", "context:dark-portrait", "context:light-landscape", "context:dark-landscape"]));
     expect(driver.workers).toBe(3); // one initial + one replacement per failed route
     expect(driver.closed).toBe(3);
   });
 
   it("records the width at which a mid-run failure happened", async () => {
     const report = await runAudit({ mounts: [{ dir: "/d", dest: "" }], allowMissingManifest: true }, fakeHost({ "/d/index.html": "x" }), fakeDriver((request) => ({
-      perWidth: request.widths.slice(0, 2).map((width) => ({ width, result: { findings: [], counts: {} } })),
+      perViewport: request.contexts[0]!.viewports.slice(0, 2).map(({ width, height }) => ({ context: request.contexts[0]!.id, width, height, result: { findings: [], counts: {} } })),
       rejectedRequests: [],
       error: "probe timed out",
     })));
-    expect(report.routes[0]!.findings[0]).toMatchObject({ kind: "load-error", width: 390 });
+    expect(report.routes[0]!.findings[0]).toMatchObject({ kind: "load-error", context: "unknown" });
     expect(report.routes[0]!.widthsAudited).toEqual([320, 360]);
+    expect(report.statesRun).toEqual(["javascript-disabled", "context:light-portrait"]);
+    expect(report.statesNotRun.map((state) => state.state)).toEqual(expect.arrayContaining(["context:dark-portrait", "context:light-landscape", "context:dark-landscape"]));
+  });
+
+  it("refuses omitted, duplicate, and mismatched context evidence", async () => {
+    const report = await runAudit({ mounts: [{ dir: "/d", dest: "" }], allowMissingManifest: true }, fakeHost({ "/d/index.html": "x" }), fakeDriver((request) => {
+      const expected = clean(request).perViewport;
+      return { perViewport: [...expected.slice(1), expected[1]!, { ...expected[0]!, context: "mystery-state" }], rejectedRequests: [] };
+    }));
+    expect(report.verdict).toBe("INCOMPLETE");
+    expect(report.routes[0]!.status).toBe("not-audited");
+    expect(report.routes[0]!.coverageIssues).toEqual(expect.arrayContaining([expect.stringMatching(/duplicate evidence/)]));
+    expect(report.routes[0]!.coverageIssues).toEqual(expect.arrayContaining([expect.stringMatching(/unexpected evidence/)]));
   });
 
   it("does not audit beyond the route cap, and says so (INCOMPLETE)", async () => {
@@ -294,7 +311,7 @@ describe("command line", () => {
     const text = formatSummary(report);
     expect(text).toMatch(/^PF02a responsive audit: FAIL/);
     expect(text).toMatch(/blocking unexpected-request: 1 on 1 route/);
-    expect(text).toMatch(/states not run: theme:dark/);
+    expect(text).toMatch(/states not run: zoom:200%-text/);
   });
 });
 

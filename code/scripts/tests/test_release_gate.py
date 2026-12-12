@@ -33,7 +33,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(REPO / "code" / "scripts"))
 
-import release_gate as rg  # noqa: E402 — the script directory is added above
+import release_gate as rg
 
 CT = REPO / "code" / "packages" / "rust" / "ct-compare"
 REPORT = json.loads((CT / "assurance_report.json").read_text("utf-8"))
@@ -403,7 +403,8 @@ class SignatureFormatTests(unittest.TestCase):
                             signature += signature_eol
                         captured: dict[str, object] = {}
 
-                        def fake_run(argv: list[str], cwd: Path, stdin: bytes | None = None, **_kwargs: object):
+                        def fake_run(argv: list[str], cwd: Path, stdin: bytes | None = None,
+                                     *, captured=captured, **_kwargs: object):
                             captured["argv"] = argv
                             captured["stdin"] = stdin
                             captured["allowed"] = Path(argv[argv.index("-f") + 1]).read_bytes()
@@ -562,7 +563,7 @@ def _tgz(members: dict[str, bytes], link: str | None = None) -> bytes:
 class ArtifactTests(unittest.TestCase):
     def test_members_and_byte_identity(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            art = Path(tmp) / "a.crate"
+            art = Path(tmp) / "x-0.1.0.crate"
             art.write_bytes(_tgz({"x-0.1.0/assurance_report.json": b"R", "x-0.1.0/ASSURANCE.md": b"A",
                                   "x-0.1.0/LICENSE": b"MIT License", "x-0.1.0/src/lib.rs": b""}))
             members = rg.artifact_members(art)
@@ -689,17 +690,22 @@ def _mini_repo(tmp: Path) -> tuple[Path, str]:
 
 
 class PipelineTests(unittest.TestCase):
-    def test_full_dry_run_passes_only_with_every_floor_check(self) -> None:
+    # Isolate the original F1-F12 and authorization regression with a trusted
+    # verifier stub. The real unavailable F13 and every public CLI mode are
+    # tested without this stub in test_ver35_release_floor.py.
+    @unittest.mock.patch.object(rg, "required_capability_floor", return_value=rg._check(
+        "F13", "independent capability qualification", "pass", "test-only trusted verifier"))
+    def test_full_dry_run_passes_only_with_every_floor_check(self, _qualification) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             repo, pkg = _mini_repo(Path(tmp))
             self.assertEqual(rg.main(["--repo-root", str(repo), "assurance", "--package", pkg, "--check"]), 1)
             self.assertEqual(rg.main(["--repo-root", str(repo), "assurance", "--package", pkg]), 0)
             self.assertEqual(rg.main(["--repo-root", str(repo), "assurance", "--package", pkg, "--check"]), 0)
             _commit(repo, {f"{pkg}/ASSURANCE.md": (repo / pkg / "ASSURANCE.md").read_text("utf-8")})
-            members = {f"x-0.1.0/{name}": (repo / pkg / name).read_bytes()
+            members = {f"coding_adventures_ct_compare-0.1.0/{name}": (repo / pkg / name).read_bytes()
                        for name in ("assurance_report.json", "ASSURANCE.md", "LICENSE", "src/lib.rs",
                                     "README.md", "CHANGELOG.md", "Cargo.toml")}
-            art = Path(tmp) / "x.crate"
+            art = Path(tmp) / "coding_adventures_ct_compare-0.1.0.crate"
             art.write_bytes(_tgz(members))
             required = rg.required_review_scope(repo, pkg, "rust", sorted(rg.artifact_members(art)))
             review = {"schema": rg.REVIEW_SCHEMA, "outcome": "pass", "reviewer": "t", "date": "2026-11-23",
