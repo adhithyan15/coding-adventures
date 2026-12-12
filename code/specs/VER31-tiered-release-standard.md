@@ -389,8 +389,12 @@ cover that set (git-tracked files only; build outputs such as `dist/` are covere
 | F10 | The generated report ships verbatim and is about this code | `ca-assurance-report --check` passes at the tagged commit (and `--check-lane` for a lane package). The report is fresh: the gate re-runs the package BUILD, which re-derives every evidence manifest from real runs (and checks the generated harness against the `.warrant`), and then requires `git diff --exit-code` on the package directory, so the committed evidence must reproduce byte for byte. (LV-007a replaced "the report's `commit` is an ancestor of the tag": the `commit` field is a generator argument, and squash merges keep feature-branch commits off `main`.) The committed `ASSURANCE.md` must equal a fresh rendering. The built artifact contains `assurance_report.json` byte-identical to the checked file, and a generated `ASSURANCE.md` (section 8), even when the verdict is `report-only`. |
 | F11 | Version | The tag version equals the manifest version; the major version is `0` unless the release tier is `proved` or higher; the version is not already on the registry. |
 | F12 | Supply chain | Published by OIDC trusted publishing with no long-lived registry token in the workflow, with a build-provenance attestation for the exact artifact. The one exception is a package's first version (section 9.3). |
+| F13 | Independent capability qualification (VER35d) | Required for every supported publication lane independently of behavior tier. No independently qualified VER35 candidate/checker handoff is wired yet, so the trusted gate reports `not-run` and blocks eligibility. Declaration/certificate labels, builder `jail-live` facts, diagnostic modes and owner signatures cannot discharge it. [VER35d](VER35d-required-capability-floor.md) defines adoption and #21161's required independent source/export/interface/static/runtime/evidence/artifact/policy binding. |
 
-A package that fails any floor check is not published at any tier.
+A package with any failing or unrun required floor check is not published at
+any tier. F13 currently blocks every supported publication lane until the
+independent qualifier is implemented; claim tiers and diagnostic ASSURANCE
+generation remain available and do not confer release approval.
 
 ---
 
