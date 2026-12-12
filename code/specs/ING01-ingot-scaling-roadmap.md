@@ -28,23 +28,26 @@ superscalar, out-of-order), but each problem is solved **once**, as a
 and a sabotage control, released and gated on its own. A chip is then a short
 list of bricks, a decode table and a golden corpus. The same bricks build a
 **microcontroller branch** (core plus on-chip memory, GPIO, timers, UART,
-interrupts) and the **GPU branch**. Alongside the hardware, the toolchain
-grows one rung at a time: Nib on Ingot-4, Oct on Ingot-8, a **C subset ("C0")
-on Ingot-8**, real C on the 8080-class chip, and freestanding C on a 32-bit
-chip, all through the repository's single IIR compiler route, so that "C runs
-on our own CPU" is checked by lock-step against independent simulators.
+interrupts) and the **GPU branch**. Alongside the hardware, every chip gets an
+**IIR backend**, so any language that compiles to IIR (Nib, Oct, Twig, BASIC,
+ALGOL, Lisp, Python and the rest, plus C and Rust once their IIR frontends
+exist) can run on any chip big enough to host it, and is refused with a
+precise reason otherwise. C is spelled out as the guiding case: a static
+subset ("C0") on Ingot-8, real C on the 8080-class chip, freestanding C on the
+32-bit chips. Every compiled program is checked three ways: the host IIR VM,
+the ISA simulator and the chip's netlist in lock-step.
 
 ```
-                 hardware ladder (section 2)            toolchain ladder (section 6)
-  1971  Ingot-4   4-bit, ROM only            <-------   Nib
-  1972  Ingot-8   8-bit, RAM, I/O ports      <-------   Oct, C0 (static C subset)
-        Ingot-8M  microcontroller branch     <-------   C0 + HAL headers
-  1974  Ingot-80  16-bit address, SP, IRQs   <-------   C1 (stack C, recursion)
-  1980  Ingot-51M Harvard MCU, peripherals   <-------   C1 + HAL
-  1978  Ingot-86  16-bit, microcode, queue   <-------   C1 (near pointers)
-  1985+ Ingot-A32 ARM1-class, first pipeline <------   freestanding C
-  1986  Ingot-R32 MIPS-class, 5 stages       <-------   freestanding C
-  2011+ Ingot-V32 RV32: caches, MMU,         <-------   freestanding C, then an OS
+                 hardware ladder (section 2)            IIR languages it can host (section 6.4)
+  1971  Ingot-4   4-bit, ROM only            <-------   tier S that fits: Nib
+  1972  Ingot-8   8-bit, RAM, I/O ports      <-------   tier S: Oct, Brainfuck, C0
+        Ingot-8M  microcontroller branch     <-------   tier S + HAL headers
+  1974  Ingot-80  16-bit address, SP, IRQs   <-------   tier R: C1, ALGOL, BASIC, Rust subset
+  1980  Ingot-51M Harvard MCU, peripherals   <-------   tier R + HAL
+  1978  Ingot-86  16-bit, microcode, queue   <-------   tier R; tier D (Twig, Lisp, Python...) becomes practical
+  1985  Ingot-A32 ARM1-class, first pipeline <-------   tiers S, R, D; freestanding C
+  1986  Ingot-R32 MIPS-class, 5 stages       <-------   tiers S, R, D
+  2011+ Ingot-V32 RV32: caches, MMU,         <-------   everything, then an OS
                   superscalar, OoO, RV64
         Ingot-G   GPU branch (ING00 2.1)     <-------   shader DSL
 ```
@@ -455,7 +458,7 @@ validator; each chip supplies its table as data):
  operand fields, length,       --->    sequencer state table      (hardware, multi-cycle rungs)
  cycle class, flags affected,  --->    assembler profile check    (the chip subset of an existing assembler)
  implemented? yes/nop/halt     --->    isa-stream-gen stimulus    (verification)
-                               --->    backend subset profile     (compiler, section 6.2)
+                               --->    backend subset profile     (compiler, section 6.5)
                                --->    opcode coverage report     (which table rows the corpus exercised)
 ```
 
@@ -543,30 +546,105 @@ reusable.
 
 ---
 
-## 6. The toolchain ladder
+## 6. The toolchain ladder: any IIR language on any Ingot chip
 
-### 6.1 One compiler route
+### 6.1 The goal
 
-Every Ingot target goes through **Route B** (LANG106): frontend to IIR, then
-`aot-core` with an architecture backend. There is no Ingot-specific compiler.
-A chip is reached through the existing backend for its ISA family plus an
-**Ingot profile**: the subset of instructions the chip implements, generated
-from `isa-table` (section 4.4).
+Every Ingot chip gets an **IIR backend**, so that a program in *any* language
+that compiles to IIR (Route B, LANG106) can be compiled for *any* Ingot chip
+that can host it, and is refused with a precise diagnostic when it cannot. No
+language is special: Nib and Oct are simply the first frontends that fit the
+smallest chips.
+
+Frontends that emit IIR in Rust today include Nib, Oct, Twig, Dartmouth BASIC,
+ALGOL, Brainfuck, McCarthy Lisp, Python, Ruby, JavaScript, Perl, COBOL,
+FLOW-MATIC and the computer-algebra languages (`*-iir-compiler` crates). Two
+more are planned rather than present: **C** through `c-to-semantic-ir` and the
+planned `semantic-ir-to-iir` bridge (LANG-PLATFORM-VISION), and **Rust**,
+which today has a confined-subset frontend to WIR for verification (VER25a,
+VER25b) but no IIR frontend yet; a Rust-subset-to-IIR frontend is a candidate
+work item.
 
 ```
- Nib  --nib-iir-compiler--+
- Oct  --oct-iir-compiler--+--> IIR --> aot-core --> intel4004-backend   (Ingot-4 profile)
- C    --c-to-semantic-ir--+          ^          --> intel8008-backend   (Ingot-8 profile)
-        --semantic-ir-to-iir (planned, LANG-PLATFORM-VISION)            --> intel8080-backend   (Ingot-80 profile)
-                                                --> intel8051-backend   (Ingot-51M profile)
-                                                --> intel8086-backend   (Ingot-86 profile)
-                                                --> arm1-backend        (Ingot-A32 profile)
-                                                --> mips-r2000-backend  (Ingot-R32 profile)
-                                                --> riscv-backend       (Ingot-V32 profiles)
-                    then: assembler / encoder --> image --> lock-step (netlist sim, ISA sims)
+ Nib, Oct, Twig, BASIC, ALGOL, Lisp, Brainfuck,        LANG83 op check         Ingot backends
+ Python, Ruby, JS, Perl, COBOL, ...  --*-iir-compiler--+                      +--> ingot4-backend
+ C     --c-to-semantic-ir --semantic-ir-to-iir (planned)+--> IIR --> lang-aot -+--> ingot8-backend
+ Rust  --rust-subset frontend (candidate)--------------+   (+ ingot-legalize)  +--> ingot80-backend ...
+                                                                               +--> ingotV32-backend
+     each Ingot backend = ISA family backend (instruction selection, encoding)
+                        + Ingot profile (isa-table) + chip ABI and memory map + chip runtime
+     then: image --> profile check --> lock-step (IIR VM, ISA simulator, netlist simulator)
 ```
 
-### 6.2 The Ingot profile check
+### 6.2 What an Ingot backend is
+
+An Ingot backend is a thin crate per chip (`ingot4-backend`, `ingot8-backend`,
+...) that implements the `jit-core` / `aot-core` `Backend` trait and the LANG83
+`op_support` declaration, and is registered in `lang-aot` as a target named
+after the chip. It does **not** re-implement instruction selection: it wraps
+the existing backend for its ISA family (`intel4004-backend`,
+`intel8008-backend`, `intel8080-backend`, `intel8051-backend`,
+`intel8086-backend`, `arm1-backend`, `mips-r2000-backend`, `riscv-backend`)
+and adds what is specific to the chip:
+
+| Part | What it is |
+|---|---|
+| **Profile** | The implemented instruction subset, generated from the chip's `isa-table` (4.4); enforced by the image check in 6.5 |
+| **ABI and memory map** | Where code, data, stack and ports live on *this* chip (Ingot-4: ROM only, 16 nibble registers; Ingot-8: 16 KiB unified RAM, port map of Ingot-8M; and so on) |
+| **Resource limits** | Call depth (Ingot-4: 3, Ingot-8: 7), register and RAM budget; a program that exceeds them is refused at compile time, never truncated (OCT00 principle 2) |
+| **`op_support`** | Which LANG83 registry operations the chip can lower, honestly: an operation that needs a heap on a chip without one is refused with a reason |
+| **Runtime** | Helper routines the chip needs (multiply, divide, wide arithmetic, later an allocator), shipped as part of the backend and covered by its tests |
+
+Where the ISA family backend is incomplete (the 8008 one covers only `const_*`
+and `ret_*` today), the work goes **into the family backend**, so the
+historical-simulator targets gain from it too; the Ingot backend stays thin.
+
+### 6.3 Shared lowering for small machines: `ingot-legalize`
+
+Most IIR programs assume more than a 4- or 8-bit machine has. One shared set
+of IIR-to-IIR passes, written once and used by every narrow backend (Ingot and
+historical alike), closes the gap:
+
+- **Width legalisation:** `u16`, `u32` and `i64` operations become chains of
+  native-width operations with carry and borrow (the `adc`/`sbb` lesson of
+  OCT00, done by the compiler).
+- **Helper calls:** multiply, divide, modulo and variable shifts become calls
+  into the chip runtime when the ISA lacks them.
+- **Static frames:** on a chip with no addressable stack (Ingot-4, Ingot-8)
+  every local gets a fixed RAM slot, after a check that the call graph is
+  acyclic; recursion is refused with the cycle named.
+- **Constant pools and strings** placed in ROM or RAM per the chip's memory
+  map.
+
+Each pass is a brick in the software sense: its own crate, tests, a
+refinement claim where possible (the legalised program computes the same
+values as the original on the IIR VM), and fuzzing with random IIR programs.
+
+### 6.4 Which languages each chip can host
+
+Not every language fits every chip, and pretending otherwise would break the
+"no silently-ignored constraints" rule. Languages fall into three hosting
+tiers by what their IIR needs from the machine:
+
+| Tier | Needs | Languages (examples) | First chips that can host it |
+|---|---|---|---|
+| **S: static** | Fixed-width integers, no recursion, no heap | Nib, Oct, Brainfuck (needs tape RAM), C0 | Ingot-4 (Nib only: no RAM), Ingot-8, Ingot-8M |
+| **R: stack** | Recursion, a stack in memory, pointers, small fixed-size data | C1, ALGOL, BASIC (with a small string heap), a Rust subset | Ingot-80, Ingot-51M and up |
+| **D: dynamic** | Tagged values, a heap and a garbage collector (the `lang-runtime-core` model) | Twig, Lisp, Python, Ruby, JavaScript, Perl | Possible on Ingot-80 with 64 KiB for tiny programs; practical from Ingot-86, comfortable on the 32-bit chips |
+
+Tier D needs a **target runtime**: the value representation, allocator and
+collector running *on the chip*. The proposal is to write it once in a Tier R
+language that already compiles through the same backends (C1 or the Rust
+subset), so the platform hosts its own runtime instead of each backend
+hand-writing one. This is the largest single piece of toolchain work in this
+document and should get its own spec when Ingot-80 is reached.
+
+The LANG83 `op_support` check plus the resource limits decide acceptance per
+program, so a small Python program that uses only integers may well run on a
+chip that cannot host Python in general; the diagnostic always names the
+operation or limit that failed.
+
+### 6.5 The Ingot profile check
 
 A backend profile is a **hard gate**, not advice: if a backend emits an
 instruction the target chip does not implement, compilation fails with a
@@ -575,39 +653,64 @@ check runs on the encoded image, by decoding it against `isa-table`, so it
 cannot be bypassed by a code path in the backend that forgets the profile.
 This turns ING00's "measured subset" into a permanent contract between
 compiler and chip: the chip implements everything the compiler emits, and the
-compiler emits nothing else.
+compiler emits nothing else. With many languages feeding one chip, the
+measured subset is the union over *all* accepted corpora, and a new language
+that needs a new instruction is a recorded chip change, not a silent one.
 
-### 6.3 C, one rung at a time
+### 6.6 C, one rung at a time
+
+C is the language the owner named, so its stages are spelled out. It is one
+instance of the tiers above.
 
 | Stage | Target | What C it accepts | Why this is the limit |
 |---|---|---|---|
 | **C0** | Ingot-8, Ingot-8M | The SIR27 integer core: `uint8_t`, `uint16_t` (as pairs), globals and static arrays in RAM, functions with **static frames** (no recursion; the compiler rejects call cycles), `if`/`while`/`for`/`switch`, port intrinsics through a header (`__in(p)`, `__out(p, v)`). Freestanding: no libc, no heap | The 8008 has no addressable stack, so automatic storage must be static; this is how early 8-bit C subsets worked |
 | **C1** | Ingot-80, Ingot-51M | A real stack in memory: recursion, pointers (16-bit), `int` is 16 bits, structs, a small runtime (multiply, divide, shifts as helpers), `crt0`, a linker map, interrupt handlers through an attribute, HAL headers | The 8080's SP makes C calling conventions ordinary (as Small-C did historically) |
 | **C2** | Ingot-86 | Near pointers in one segment, 16-bit `int`, hardware multiply and divide | Segmentation beyond one segment is out of scope |
-| **C3** | Ingot-A32, Ingot-R32, Ingot-V32 and later | Freestanding C through `arm1-backend`, `mips-r2000-backend` and `riscv-backend`; a libc subset in the repository; then the HOS work (historical OS simulator) as the first operating system on Ingot-V32S | Standard 32-bit targets; the same C corpus runs on all three ISAs, which is itself a differential check of the three backends |
+| **C3** | Ingot-A32, Ingot-R32, Ingot-V32 and later | Freestanding C; a libc subset in the repository; then the HOS work (historical OS simulator) as the first operating system on Ingot-V32S | Standard 32-bit targets; the same C corpus runs on all three ISAs, which is itself a differential check of the three backends |
 
 Each stage needs, in order: the SIR-to-IIR bridge for the constructs it
-accepts (planned in LANG-PLATFORM-VISION); backend coverage of the IIR
-operations those constructs lower to; the profile check; a corpus.
+accepts; family-backend coverage of the IIR operations those constructs lower
+to; `ingot-legalize` where the chip is narrow; the profile check; a corpus.
 
-### 6.4 How the toolchain is validated
+### 6.7 How the toolchain is validated
 
-- **Three-way differential per C program:** run the program (a) through SIR on
-  the host (an existing SIR interpreter or `semantic-ir-to-c` compiled
-  natively), (b) on the ISA simulator from the backend's image, (c) on the
-  Ingot netlist simulator from the same image. (b) and (c) must agree
+- **Three-way differential per program, any language:** run the IIR module
+  (a) on the host IIR VM (`vm-core`, the reference for every Route B
+  language), (b) on the ISA simulator from the Ingot backend's image, (c) on
+  the Ingot netlist simulator from the same image. (b) and (c) must agree
   instruction by instruction (lock-step); (a) and (b) must agree on outputs.
   A disagreement between (a) and (b) is a compiler bug; between (b) and (c) a
   chip bug.
-- **Random C programs:** a generator of well-defined C0/C1 programs (no
-  undefined behaviour by construction, in the spirit of Csmith, written in
-  Rust as a repository crate) feeds the differential. This is the toolchain's
-  G2.
+- **Cross-chip differential:** the same IIR module, accepted by several Ingot
+  backends, must produce the same output on every one of them. This catches
+  legalisation and ABI bugs that a single target hides.
+- **Random programs:** a generator of well-defined IIR modules driven by the
+  LANG83 operation registry (every op, every width, edge values), plus a
+  generator of well-defined C0/C1 programs (in the spirit of Csmith, written
+  in Rust as a repository crate), feed both differentials. This is the
+  toolchain's G2.
+- **Per-language corpora:** each language's existing conformance corpus is
+  run against every chip that accepts it; refusals are recorded and must name
+  a reason, so the hosting table in 6.4 is generated from evidence, not
+  written by hand.
 - **Hostile input:** the frontends and the image decoder already have fuzz
   obligations; the profile check adds one more surface (a hostile image).
 - **Per-run proofs:** ING00's M3 software consumer (a golden program proved
-  per run against the published chip contract) extends to C0 programs once the
-  contract exists.
+  per run against the published chip contract) extends to every language once
+  the chip's contract exists, because the proof is about the image, not the
+  source language.
+
+### 6.8 Backend milestones
+
+| Milestone | Meaning |
+|---|---|
+| **B-M1** | `ingot4-backend`: wraps `intel4004-backend` with the Ingot-4 profile and limits; Nib through Route B runs on the Ingot-4 netlist in three-way differential; other Tier S programs that fit are accepted, the rest refused with reasons |
+| **B-M2** | `ingot-legalize` passes (width, helpers, static frames) with IIR-VM refinement tests and random-IIR fuzzing |
+| **B-M3** | `ingot8-backend` (needs I8-M0's family-backend work); Oct, Brainfuck and C0 run on Ingot-8 |
+| **B-M4** | `ingot80-backend`; C1, ALGOL, BASIC, the Rust subset (if its frontend exists) |
+| **B-M5** | Tier D target runtime spec and first dynamic language (Twig or Lisp) on a chip |
+| **B-M6** | Backends for every later rung as each chip lands; the hosting table regenerated each time |
 
 ---
 
@@ -640,8 +743,9 @@ The order below keeps every step small, gated and useful on its own.
 3. **I8-M0** (Oct through Route B, measured subset) in parallel with step 2;
    this is compiler work and needs no hardware.
 4. **I8-M1 to I8-M5** (section 3.9).
-5. **Ingot-8M** and **C0**, in parallel: they share the corpus and the port
-   intrinsics.
+5. **Backends in parallel with chips:** B-M1 (`ingot4-backend`) can start
+   now; B-M2 (`ingot-legalize`) next; then **Ingot-8M**, B-M3 and **C0** in
+   parallel (they share the corpus and the port intrinsics).
 6. **Ingot-80**, **C1**, then **Ingot-51M** with the HAL.
 7. **Ingot-86**, then the 32-bit rungs in order: Ingot-A32, Ingot-R32,
    Ingot-V32 and up.
@@ -660,7 +764,8 @@ The order below keeps every step small, gated and useful on its own.
    the GPU branch.
 3. `k-induction` may be needed at Ingot-8 rather than rung 3.
 4. New kit concepts: the brick contract and brick claims (4.1), `isa-table`
-   (4.4), the backend profile check (6.2).
+   (4.4), one IIR backend per chip with shared `ingot-legalize` passes and
+   language hosting tiers (6.2-6.4), the backend profile check (6.5).
 5. New proposed assumption id `gate.memory.external-ram-contract` and evidence
    kind `gate/*/protocol/*`.
 
@@ -679,8 +784,8 @@ The order below keeps every step small, gated and useful on its own.
 
 ## 11. Non-goals
 
-- No new compiler route, and no Ingot-specific compiler: Ingot targets are
-  profiles of existing Route B backends.
+- No new compiler route: Ingot backends are thin Route B backends that wrap
+  the existing ISA family backends; no frontend is written for Ingot alone.
 - No vendor clones: compatibility is at the ISA level only (ING00 section 8).
 - No claim above `checked` for hardware; no claim above `bounded(N)` for wide
   multipliers until a scalable method exists.
