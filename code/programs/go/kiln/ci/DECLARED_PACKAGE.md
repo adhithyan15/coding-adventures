@@ -70,7 +70,11 @@ coverage, vet and Go binaries become caller-pinned tools; only the required
 SDK source files and includes become action inputs.
 
 The application selects `code/packages/python/content_addressable_storage/src`
-explicitly from its own repository location and verifies imported API-module paths.
+explicitly from its own repository location. Before import, it refuses static
+source aliases and foreign cached namespace entries, puts the selected source
+first, and checks the top-level package spec without importing a foreign parent.
+It then validates the public classes' defining modules and loaded namespace
+against the owned source package. Private module filenames are not a Kiln API.
 The new CAS profile has no SHA-1 dependency at import time, so this command
 needs no package installation or ambient `PYTHONPATH`. Legacy CAS tests retain
 their separate leaf-to-root dependency setup. The store's root is created by
@@ -100,6 +104,16 @@ Host-side preparation assumes a trusted developer checkout. It does not
 replace native admission checks or claim protection against a hostile host
 mutating directories concurrently. No consumer cutoff, Warrant evidence,
 cross-platform migration or CI speedup is claimed.
+
+Host translation assumes stable trusted source and an ordinary cooperative
+Python import runtime. The host-stage source IDs declare which source bytes
+were captured; they are not certificates of exact executed Python bytecode.
+Same-origin preloaded modules or `.pyc` caches may exist. The origin checks do
+not sandbox malicious import hooks or provide a hot-reload mechanism. No host
+translator cache hit, dependency cutoff or reuse decision may be justified by
+these source IDs alone. Caching translator outputs will require a separately
+specified frozen-source, pinned-runtime execution profile. Native actions still
+receive the actual generated literal recipe and verified source/tool bytes.
 
 ## Check the pilot
 

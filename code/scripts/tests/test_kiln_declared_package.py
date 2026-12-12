@@ -4,6 +4,7 @@ import hashlib
 import importlib.util
 import json
 import pathlib
+import subprocess
 import tempfile
 import sys
 import io
@@ -281,6 +282,17 @@ class CommandAdapterTests(unittest.TestCase):
         wrong_recipe = self.root / "recipe.json"
         wrong_recipe.write_text('{"unknown":true}')
         self.assertEqual(self.command("record", "--note", "Bad", "--recipe", str(wrong_recipe))[0], 1)
+
+    def test_empty_package_still_requires_a_recorded_recipe_for_every_nonrecord_command(self):
+        for path in self.package.iterdir():
+            path.unlink()
+        for command in ["plan", "compact", "build"]:
+            with self.subTest(command=command):
+                rc, out, err = self.command(command)
+                self.assertEqual((rc, out), (1, ""))
+                self.assertIn("recipe", err)
+        self.assertEqual(self.command("record", "--note", "Explicit empty-package declaration")[0], 0)
+        self.assertEqual(self.command("plan")[0], 0)
 
     def test_record_does_not_publish_history_past_the_readers_limit(self):
         self.record()
@@ -583,10 +595,97 @@ class ContentGraphTests(unittest.TestCase):
         self.assertIsInstance(error.exception.__cause__, OSError)
 
     def test_cas_dependency_cannot_silently_resolve_to_an_ambient_installation(self):
-        foreign = types.SimpleNamespace(__file__="/somewhere/else/__init__.py")
-        with mock.patch.object(m.importlib, "import_module", return_value=foreign):
+        foreign = types.SimpleNamespace(name=m.CAS_PACKAGE_NAME, loader=types.SimpleNamespace(exec_module=lambda _: None),
+                                        origin="/somewhere/else/__init__.py", submodule_search_locations=["/somewhere/else"])
+        with mock.patch.object(m.importlib.machinery.PathFinder, "find_spec", return_value=foreign):
             with self.assertRaisesRegex(ValueError, "selected CAS source"):
                 m.cas_implementation()
+
+    def binding_process(self, body):
+        prefix = (
+            "import importlib.util, importlib.machinery, sys, tempfile, types\n"
+            "from pathlib import Path\n"
+            f"adapter = Path({str(SCRIPT)!r})\n"
+            "sys.path.insert(0, str(adapter.parent))\n"
+            "spec = importlib.util.spec_from_file_location('binding_adapter', adapter)\n"
+            "m = importlib.util.module_from_spec(spec)\n"
+            "spec.loader.exec_module(m)\n"
+        )
+        result = subprocess.run([sys.executable, "-c", prefix + body], capture_output=True, text=True, check=False)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_fresh_import_prefers_selected_source_before_any_foreign_package_code_runs(self):
+        self.binding_process("""
+with tempfile.TemporaryDirectory() as temporary:
+    root = Path(temporary)
+    marker = root / 'ambient-ran'
+    foreign = root / m.CAS_PACKAGE_NAME
+    foreign.mkdir()
+    (foreign / '__init__.py').write_text(f'from pathlib import Path; Path({str(marker)!r}).write_text("foreign ran")')
+    selected = str(m.CAS_SOURCE_ROOT)
+    sys.path[:] = [str(root)] + [entry for entry in sys.path if entry != selected] + [selected]
+    package, _ = m.cas_implementation()
+    assert not marker.exists(), 'unselected package code executed'
+    assert Path(package.__file__) == m.CAS_SOURCE_ROOT / m.CAS_PACKAGE_NAME / '__init__.py'
+    assert sys.path[0] == selected
+""")
+
+    def test_cached_foreign_namespace_refuses_before_loading_any_component_code(self):
+        self.binding_process("""
+with tempfile.TemporaryDirectory() as temporary:
+    root = Path(temporary)
+    marker = root / 'cached-ran'
+    source = root / 'foreign.py'
+    source.write_text(f'from pathlib import Path; Path({str(marker)!r}).write_text("foreign ran")')
+    name = m.CAS_PACKAGE_NAME + '.cached_foreign'
+    spec = importlib.util.spec_from_file_location(name, source)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[name] = module
+    try:
+        m.cas_implementation()
+    except ValueError:
+        pass
+    else:
+        raise AssertionError('cached foreign namespace accepted')
+    assert m.CAS_PACKAGE_NAME not in sys.modules, 'component code loaded before cached-origin refusal'
+    assert not marker.exists()
+    del sys.modules[name]
+    lazy = importlib.util.LazyLoader(spec.loader)
+    spec.loader = lazy
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[name] = module
+    lazy.exec_module(module)
+    try:
+        m.cas_implementation()
+    except ValueError:
+        pass
+    else:
+        raise AssertionError('cached lazy foreign namespace accepted')
+    assert not marker.exists(), 'introspecting cached lazy module executed foreign code'
+    assert m.CAS_PACKAGE_NAME not in sys.modules
+""")
+
+    @unittest.skipUnless(sys.platform == "linux", "source-alias fixture uses a POSIX symlink")
+    def test_selected_source_alias_refuses_before_package_code_executes(self):
+        self.binding_process("""
+with tempfile.TemporaryDirectory() as temporary:
+    root = Path(temporary)
+    marker = root / 'aliased-source-ran'
+    source = root / 'source'
+    package = source / m.CAS_PACKAGE_NAME
+    package.mkdir(parents=True)
+    (package / '__init__.py').write_text(f'from pathlib import Path; Path({str(marker)!r}).write_text("alias ran")')
+    alias = root / 'alias'
+    alias.symlink_to(source, target_is_directory=True)
+    m.CAS_SOURCE_ROOT = alias
+    try:
+        m.cas_implementation()
+    except ValueError:
+        pass
+    else:
+        raise AssertionError('selected source alias accepted')
+    assert not marker.exists(), 'aliased source package executed before refusal'
+""")
 
     @unittest.skipUnless(sys.platform == "linux", "pilot CAS host binding is Linux-only")
     def test_new_component_helper_is_addressed_and_invalidates_actions_without_a_registry_edit(self):

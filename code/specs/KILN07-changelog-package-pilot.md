@@ -114,6 +114,16 @@ products remain disposable under KILN05; persistent artifact publication is not
 introduced. Host-side preparation is a trusted development adapter, not a
 new security boundary for hostile concurrent checkout mutation.
 
+Host-stage implementation digests are declared source provenance, not
+certificates of exact executed Python bytecode. This profile assumes stable
+trusted host source and a cooperative Python import runtime; same-origin
+preloads or `.pyc` caches can exist. Pre-import source binding prevents ordinary
+ambient-package collisions, not malicious runtime hooks, and provides no
+hot-reload guarantee. No host translator caching, reuse or cutoff is authorized
+by those source digests. Before caching translator outputs, specify and qualify
+frozen-source execution with a pinned runtime. Native actions consume the
+actual generated literal recipe and verified staged source/tool bytes.
+
 ## Content-addressed graph
 
 The generated directory contains an append-only local `cas/sha256/` store.

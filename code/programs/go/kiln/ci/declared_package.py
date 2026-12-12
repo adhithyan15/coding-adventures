@@ -10,6 +10,7 @@ import argparse
 import fnmatch
 import hashlib
 import importlib
+import importlib.machinery
 import json
 import os
 from pathlib import Path
@@ -19,6 +20,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import types
 
 PACKAGE = "go/bitset"
 PACKAGE_PATH = "code/packages/go/bitset"
@@ -35,8 +37,6 @@ MAX_FILE = 16 << 20
 CAS_PACKAGE_NAME = "coding_adventures_content_addressable_storage"
 CAS_SOURCE_ROOT = (Path(__file__).resolve().parents[5]
                    / "code/packages/python/content_addressable_storage/src")
-CAS_API_MODULES = {"cas_init": "__init__.py", "cas_core": "core.py",
-                   "cas_memory": "memory.py", "cas_filesystem": "filesystem.py"}
 
 
 # The selected domain adapter binds the generic reducer to this pilot only.
@@ -196,28 +196,95 @@ def safe_sdk(archive, destination):
     return destination / "go"
 
 
-def cas_implementation():
-    """Bind the reusable brick's source explicitly at the application boundary.
+def _cas_directory(path):
+    """Refuse static source aliases before the import machinery can run code."""
+    try:
+        if path.absolute() != path.resolve(strict=True) or not stat.S_ISDIR(path.lstat().st_mode):
+            raise ValueError("selected CAS source directory is not a real unaliased directory")
+    except OSError as error:
+        raise ValueError("selected CAS source directory is unavailable") from error
+    return path.absolute()
 
-    This monorepo entry point uses its selected sibling package, not whichever
-    same-named distribution happens to be installed on the developer machine.
-    The package itself imports no Kiln code and receives its backend explicitly.
-    Importing this adapter for record/plan does not open a filesystem backend.
-    """
-    source = str(CAS_SOURCE_ROOT)
-    if source not in sys.path:
-        sys.path.insert(0, source)
-    package = importlib.import_module(CAS_PACKAGE_NAME)
+
+def _cas_source_file(origin, package_root):
+    if not isinstance(origin, str):
+        raise ValueError("selected CAS source has no ordinary source-file origin")
+    path = Path(origin)
+    try:
+        path.relative_to(package_root)
+        if (path.absolute() != path.resolve(strict=True) or path.suffix != ".py"
+                or not stat.S_ISREG(path.lstat().st_mode)):
+            raise ValueError("selected CAS source is not an owned regular Python file")
+    except (OSError, ValueError) as error:
+        raise ValueError("selected CAS source is outside the owned regular source package") from error
+    return path
+
+
+def _cas_spec(spec, name, package_root):
+    if (spec is None or spec.name != name or spec.loader is None
+            or not callable(getattr(spec.loader, "exec_module", None))):
+        raise ValueError("selected CAS source has no supported source-module spec")
+    origin = _cas_source_file(spec.origin, package_root)
+    locations = spec.submodule_search_locations
+    if locations is not None:
+        if (origin.name != "__init__.py" or not isinstance(locations, (list, tuple))
+                or list(locations) != [str(origin.parent)]):
+            raise ValueError("selected CAS source has unexpected package search paths")
+    return origin
+
+
+def _cached_cas_sources(package_root):
+    """Inspect cached metadata without invoking module-level __getattr__."""
     paths = {}
-    for stage, filename in CAS_API_MODULES.items():
-        name = CAS_PACKAGE_NAME if filename == "__init__.py" else f"{CAS_PACKAGE_NAME}.{filename[:-3]}"
-        module = package if name == CAS_PACKAGE_NAME else importlib.import_module(name)
-        origin = getattr(module, "__file__", None)
-        expected = CAS_SOURCE_ROOT / CAS_PACKAGE_NAME / filename
-        if not isinstance(origin, str) or Path(origin).resolve() != expected.resolve():
-            raise ValueError("selected CAS source does not match the explicit application binding")
-        paths[stage] = expected
-    return package, paths
+    for name, module in list(sys.modules.items()):
+        if not isinstance(name, str) or not (name == CAS_PACKAGE_NAME or name.startswith(CAS_PACKAGE_NAME + ".")):
+            continue
+        # Cached lazy/proxy modules can execute deferred code merely when their
+        # metadata is inspected. Refuse those objects without touching them.
+        if type(module) is not types.ModuleType:
+            raise ValueError("selected CAS source namespace has an unexpected cached entry")
+        fields = vars(module)
+        origin = _cas_spec(fields.get("__spec__"), name, package_root)
+        if fields.get("__file__") != str(origin):
+            raise ValueError("selected CAS source cache has inconsistent origins")
+        locations = fields["__spec__"].submodule_search_locations
+        if locations is not None and fields.get("__path__") != list(locations):
+            raise ValueError("selected CAS source cache has unexpected package search paths")
+        paths[name] = origin
+    return paths
+
+
+def cas_implementation():
+    """Bind the PUBLIC brick before importing any package code.
+
+    The component may reorganize its private modules without changing Kiln.
+    A cooperative ordinary Python import runtime is assumed; this is not a
+    sandbox for malicious meta_path hooks or concurrent runtime mutation.
+    """
+    source_root = _cas_directory(CAS_SOURCE_ROOT)
+    package_root = _cas_directory(source_root / CAS_PACKAGE_NAME)
+    entry = _cas_source_file(str(package_root / "__init__.py"), package_root)
+    _cached_cas_sources(package_root)
+    source = str(source_root)
+    sys.path[:] = [source] + [value for value in sys.path if value != source]
+    # PathFinder with an explicit top-level search path does not import a
+    # foreign parent merely to discover its spec, unlike a dotted find_spec.
+    spec = importlib.machinery.PathFinder.find_spec(CAS_PACKAGE_NAME, [source])
+    if _cas_spec(spec, CAS_PACKAGE_NAME, package_root) != entry or spec.submodule_search_locations is None:
+        raise ValueError("selected CAS source package entry point does not match its binding")
+    try:
+        from coding_adventures_content_addressable_storage import (
+            BackendError, CorruptObject, FileBackend, HashAlgorithm, InvalidDigest,
+            MissingObject, ObjectTooLarge, VerifiedCAS,
+        )
+    except ImportError as error:
+        raise ValueError("selected CAS source does not provide the required public API") from error
+    paths = _cached_cas_sources(package_root)
+    for public in (HashAlgorithm, VerifiedCAS, FileBackend, InvalidDigest, MissingObject,
+                   CorruptObject, BackendError, ObjectTooLarge):
+        if getattr(public, "__module__", None) not in paths:
+            raise ValueError("selected CAS source public API is defined outside the owned component")
+    return sys.modules[CAS_PACKAGE_NAME], paths
 
 
 def component_source_paths(package, capabilities):
@@ -450,8 +517,10 @@ def main(argv=None):
         state = replay(history, allow_forks=args.command == "record" and args.resolve)
         recipe = decode(regular_bytes(args.recipe)) if args.recipe else state["values"].get("@recipe")
         if recipe is None:
+            if args.command != "record":
+                raise ValueError("no recorded @recipe; record a change shard before generation")
             if state["heads"]:
-                raise ValueError("resolve the recipe explicitly using --recipe")
+                raise ValueError("resolve the recipe explicitly using record --recipe")
             recipe = RECIPE
         validate_recipe(recipe)
         files = capture(package, recipe["inputs"])
