@@ -78,12 +78,17 @@ readers, not a second maintained file registry:
   Bitset is a separate selected package. The broad Go root contains all local
   package modules, including the reviewed action-key module/eighth replacement
   when that candidate integrates. This historical list is not a fixed limit.
-- Preserve whole owned roots, including future tracked files. Discover the
-  complete CI `**/*.py` map with `declared_package.py:ci_source_paths`, and the
-  selected CAS package's recursive Python map plus required-capabilities input
-  with `cas_source_paths`/`component_source_paths`. Preserve exact relative
-  names, membership, bytes and applicable modes; do not keep only imported
-  helpers or bypass selected-source origin validation.
+- Preserve whole owned roots, including future tracked files. Use the exact
+  revision's existing readers where present: `declared_package.py:ci_source_paths`
+  discovers the complete CI `**/*.py` map at 801/889, while
+  `cas_source_paths`/`component_source_paths` discover the selected CAS package's
+  recursive Python map and required-capabilities input. Main270a has no
+  `ci_source_paths`; there compare the entire owned CI physical Python map
+  against that same commit's Git inventory. Apply this where-present rule to
+  all version-specific helper references. Do not add a production reader or
+  stage identity just for parity. Preserve exact relative names, membership,
+  bytes and applicable modes; do not keep only imported helpers or bypass
+  selected-source origin validation.
 - Preserve bitset's captured recipe inputs and its complete `CHANGELOG.d`
   history. Reuse actual `capture`, `load_history`, replay, compact and BUILD
   rendering contracts. The generated native package remains outside checkout;
@@ -137,7 +142,9 @@ The comparison must establish all of the following:
    final revision's selected inventory rather than silently freezing a roster.
 4. Compare actual bitset selected files/history, replayed state, compact bytes
    and generated BUILD bytes. Compare complete owned CI/CAS helper maps,
-   capabilities and existing canonical source-component identities. Compare
+   capabilities and existing canonical source-component identities where
+   that revision provides them; otherwise compare the owned physical maps
+   against that commit's Git inventory without inventing component identities. Compare
    graph stage/action bytes with explicitly identical tool, executor and SDK
    facts. Controlled existing facts/fixtures suffice for this comparison;
    do not rerun SDK extraction/compilation or native workloads just to obtain
