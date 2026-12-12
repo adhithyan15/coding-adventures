@@ -238,7 +238,12 @@ fn native_cross_check(
             .enumerate()
             .fold(0u64, |acc, (b, &w)| acc | (((w >> l) & 1) << b));
         let out = native(&NativeIo { inputs, state });
-        let mask = |w: usize| if w >= 64 { !0u64 } else { (1u64 << w) - 1 };
+        let mask = |w: usize| {
+            u32::try_from(w)
+                .ok()
+                .and_then(|w| 1u64.checked_shl(w))
+                .map_or(!0u64, |v| v - 1)
+        };
         let mismatch = |what: &str, got: u64, want: u64| {
             Failure::finding(
                 Code::Hw08,

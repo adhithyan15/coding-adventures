@@ -8,9 +8,11 @@
 //! crate is that engine. It has **no chip names in it**: a chip is a sibling program that
 //! supplies netlists, specifications and ids.
 //!
-//! **Slice 1** (this version) covers `comb-equiv` (VER18 5.1) and `step-equiv` (5.2) with the
-//! enumeration, controls, non-vacuity and receipts around them. The README lists what is
-//! pending.
+//! **Slice 1** covers `comb-equiv` (VER18 5.1) and `step-equiv` (5.2) with the enumeration,
+//! controls, non-vacuity and receipts around them. **Slice 2** (this version) adds `reset`
+//! (5.3, first form), `invariant` (5.5, 1-induction over a conjunct set), `bmc(N)` and the
+//! citation closure of 8.8: see `induct` for how a transition obligation is built and `receipt`
+//! for how a citing row is admitted. The README lists what is pending.
 //!
 //! ```text
 //!   hnl-flat FlatNetlist --hnl-aig--> CutAig              spec written once: BvDomain
@@ -21,6 +23,7 @@
 //!    claim   (Spec, Pred, Claim)                 enumerate (every pattern, 64 at a time)
 //!    miter   (Bad from the transition, Env/Inv cones checked)
 //!    solve   (cdcl-sat under a conflict budget, drat-check under Limits::default())
+//!    induct  (reset / invariant / bmc obligations: one CNF each, replayed on two engines)
 //!    mutate + control  (sabotage: must be SAT, must replay)
 //!    prove   (all of it, fail closed)            receipt (rows, labels, gen, check)
 //! ```
@@ -85,6 +88,7 @@ pub mod domain;
 pub mod enumerate;
 pub mod error;
 pub(crate) mod eval;
+pub(crate) mod induct;
 pub mod labels;
 pub mod limits;
 pub(crate) mod miter;
@@ -94,10 +98,12 @@ pub mod receipt;
 pub mod solve;
 
 pub use capabilities::PureCapabilities;
-pub use claim::{Claim, Kind, NativeIo, NativeOut, Pred, Spec, SpecIo, SpecOut};
+pub use claim::{Claim, Kind, NativeIo, NativeOut, Pred, PredicateClaim, Spec, SpecIo, SpecOut};
 pub use domain::{BvDomain, Concrete, DomainFault, Lanes, Symbolic, MAX_WIDTH};
 pub use error::{Code, Counterexample, Failure};
 pub use limits::Limits;
 pub use mutate::Mutation;
-pub use prove::{calibrate, obligation_cnf, prove, Calibration, Report, Uncommitted};
-pub use receipt::{check, gen, rung_of, Generated, Job, Row, Rung};
+pub use prove::{calibrate, obligation_cnf, prove, Calibration, Report, RowEvidence, Uncommitted};
+pub use receipt::{
+    check, closure, gen, rung_of, rungs, Closure, Generated, Job, Refusal, Row, RowKind, Rung,
+};
