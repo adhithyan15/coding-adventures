@@ -10,8 +10,10 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import re
 import shutil
+import stat
 import sys
 from pathlib import Path
 from typing import Any
@@ -429,6 +431,7 @@ def stage(
     checkout_head: str,
     build_outcome: str,
     output_dir: Path,
+    github_output: Path | None = None,
 ) -> int:
     if not HEAD_RE.fullmatch(checkout_head):
         raise ReceiptError("actual checkout HEAD is not a full 40-character object ID")
@@ -441,14 +444,24 @@ def stage(
     if selection == "none":
         print("BLE waiter controller was not selected; no native receipt is required.")
         return 0
-    if output_dir.exists():
-        if output_dir.is_symlink() or not output_dir.is_dir() or any(output_dir.iterdir()):
-            raise ReceiptError("staging directory already exists or is not an empty directory")
-    else:
-        output_dir.mkdir(parents=True)
-    _copy_regular(boundary_path, output_dir / "workflow-boundary.json")
     if selection not in {"selected", "indeterminate"}:
         raise ReceiptError("workflow selection is missing or malformed")
+    parent = output_dir.parent
+    if parent.is_symlink() or not parent.is_dir():
+        raise ReceiptError("staging directory parent must be an existing real directory")
+    try:
+        output_dir.mkdir(mode=0o700)
+    except FileExistsError as error:
+        raise ReceiptError("staging directory must be newly created for this job") from error
+    info = output_dir.lstat()
+    if (
+        not stat.S_ISDIR(info.st_mode)
+        or info.st_uid != os.geteuid()
+        or stat.S_IMODE(info.st_mode) != 0o700
+    ):
+        raise ReceiptError("staging directory is not private to the current runner user")
+    if not _copy_regular(boundary_path, output_dir / "workflow-boundary.json"):
+        raise ReceiptError("cannot stage workflow boundary as a regular file")
     preexisting = boundary.get("preexisting_attempts")
     if not isinstance(preexisting, list) or any(not isinstance(item, str) for item in preexisting):
         raise ReceiptError("workflow boundary attempt inventory is malformed")
@@ -459,6 +472,7 @@ def stage(
         staged = output_dir / "attempts" / attempt.name
         _stage_attempt(attempt, staged)
         staged_attempts.append(staged)
+    _set_upload_ready(github_output)
     if selection == "indeterminate":
         raise ReceiptError("build-plan selection is indeterminate; cannot treat it as a no-match")
     if build_outcome != "success":
@@ -469,6 +483,17 @@ def stage(
     _qualify_attempt(staged_attempts[0], checkout_head)
     print("Selected successful macOS BLE build has matching baseline and mutant receipts.")
     return 0
+
+
+def _set_upload_ready(github_output: Path | None) -> None:
+    """Expose only a fully written, private stage to the workflow uploader."""
+    if github_output is None:
+        return
+    try:
+        with github_output.open("a", encoding="utf-8") as handle:
+            handle.write("upload_ready=true\n")
+    except OSError as error:
+        raise ReceiptError(f"cannot record upload readiness: {error}") from error
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -488,6 +513,7 @@ def _parser() -> argparse.ArgumentParser:
     after.add_argument("--checkout-head", required=True)
     after.add_argument("--build-outcome", required=True)
     after.add_argument("--output-dir", type=Path, required=True)
+    after.add_argument("--github-output", type=Path)
     return parser
 
 
@@ -510,6 +536,7 @@ def main(argv: list[str] | None = None) -> int:
             args.checkout_head,
             args.build_outcome,
             args.output_dir,
+            args.github_output,
         )
     except ReceiptError as error:
         print(f"::error::{error}", file=sys.stderr)
