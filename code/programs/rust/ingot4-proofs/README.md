@@ -1,0 +1,273 @@
+# ingot4-proofs
+
+The first chip client of the hardware-proof engine (`code/packages/rust/hw-proof`, spec
+`code/specs/VER18-hardware-proofs.md`). It asks one question of six Ingot-4 claims: three combinational blocks, the 4-bit
+**ALU**, the **instruction decoder** and the **JCN condition**, and three sequential ones, the
+**program counter** (at the profile widths W = 8 and W = 12) and the **accumulator + carry**:
+
+> Does this netlist compute exactly what PF46 says, for every possible input?
+
+and writes the answer down as a committed, regenerable **receipt**
+(`receipts/blocks.txt`). Issues #20802 (step-equivalence of the sequential blocks), #20800 (exhaustive ALU and decoder) and #20801 (ALU SAT miter with
+a DRAT certificate and a sabotage control), part of epic #20816.
+
+The engine contains no chip names. This program supplies what is chip-specific: the netlists
+(from `ingot4-netlist`), the specifications (from PF46), and the claim ids.
+
+## The idea in one picture: a miter
+
+Two circuits that should behave the same can be wired side by side, fed the *same* inputs, and
+their outputs compared with XOR gates; an OR over all those XORs is the **miter**. The miter's
+output is 1 exactly when the circuits disagree on some output bit. So "the circuits are
+equivalent" becomes "the miter can never be 1", and that is a SAT question: is there an input that
+makes it 1?
+
+```text
+              +-----------------+
+   inputs --->|  netlist (ALU)  |--- result, cy_out ---+
+      |       +-----------------+                      XOR --+
+      |       +-----------------+                      XOR --+--- OR ---> "disagree?"
+      +------>|  specification  |--- result, cy_out ---+      
+              +-----------------+
+```
+
+Here the second circuit is not a second netlist but the **specification**, written as a
+function (`src/alu_spec.rs`) and turned into AIG edges by the engine, so the two sides share one
+set of input variables.
+
+## The chain the question travels
+
+```text
+  ingot4-netlist (builder)                                   PF46 text
+        |  hnl_flat::from_netlist (flatten the hierarchy)       |
+        v                                                       v
+  FlatNetlist --hnl-aig--> AIG (and-inverter graph)     spec written once (BvDomain)
+        |                         |                              |
+        +-------------------------+------------ miter ----------+
+                                  |
+                  Tseitin encoding -> CNF (clauses over variables)
+                                  |
+                  cdcl-sat  -> "UNSAT" + a DRAT proof log
+                                  |
+                  drat-check (a second, independent program) re-reads the log
+                                  |
+                          accepted?  ->  row `gate/ingot4/alu/miter`, rung checked
+```
+
+`UNSAT` means no input makes the miter 1. The DRAT log is a step-by-step certificate that the
+clause set has no solution, and `drat-check` re-checks it without trusting the solver. A SAT
+answer would be an **input where the netlist and the specification disagree**; the engine decodes
+it, replays it on two evaluators, and reports it as a counterexample (`HW03`).
+
+## What the specification says
+
+`src/alu_spec.rs` is the ALU table of PF46 section 6.4, as arithmetic and a chain of
+`op == k` choices (the netlist, by contrast, routes one shared ripple adder through operand
+conditioning):
+
+| op | name | result | cy_out |
+|---:|---|---|---|
+| 0 | HOLD | a | cy |
+| 1 | PASS_B | b | cy |
+| 2 | ADD | a + b + cy | carry out |
+| 3 | SUB | a + ~b + ~cy | 1 = no borrow |
+| 4 | IAC | a + 1 | 1 when a = 15 |
+| 5 | CMA | ~a | cy |
+| 6 | CLC | a | 0 |
+| 7 | CMC | a | ~cy |
+| 8 | TCC | cy | 0 |
+| 9 | CLB | 0 | 0 |
+| 10 | RAL | {a2,a1,a0,cy} | a3 |
+| 11 | RAR | {cy,a3,a2,a1} | a0 |
+| 12 | TCS | 9 + cy | 0 |
+| 13 to 15 | reserved | a (as HOLD) | cy |
+
+`src/decoder_spec.rs` is a 24-row table (byte mask, value, phase, control lines). Its sources:
+which bytes are which instruction and what each does come from PF46 section 4.2 and 4.3, the
+phase model from PF46 section 6.1 and PF46d section 4.1, and the **names and meanings of the
+control lines and each opcode's `alu_op`** from PF46d section 4 and the header comment of
+`ingot4-netlist/src/decoder.rs` (PF46 section 4 has no control-line table). So the table is
+independent of the builder's gate network, not of the builder's documentation for the line
+names. `tests/pf46_semantics.rs` closes part of that gap: it re-derives every line from the
+instruction semantics (which opcodes write ACC or CY, push, pop, jump, halt, take a second byte)
+without the table and checks the native form, the specification and the netlist on all 512
+inputs. And `src/jcn_spec.rs` is the JCN rule `taken = (C2 & ACC==0 | C1 & CY | C0 &
+TEST) XOR C3`. Each specification is also written a second time as plain integer code (the `*_native`
+functions), with no shared helper.
+
+## `domain: full`, and why it is the `exhaustive` rung
+
+These blocks are small enough to try **every input**: 2^13 = 8192 patterns for the ALU (op, a, b,
+cy), 2^9 = 512 for the decoder (byte, phase), 2^7 = 128 for the JCN condition. The engine does
+that, 64 patterns per machine word, and compares the netlist with the specification **and** the
+specification with its native-integer form. When nothing was left out (no input constraint, no
+state), the receipt row says `domain full`, and `full` is what earns the rung `exhaustive`:
+"every point of the whole input space was checked". A restricted enumeration would say
+`restricted:<id>` and sit one rung lower (`tested`).
+
+The two methods back each other up (VER18 calibration): the SAT result and the enumeration must
+agree, on the real netlist and on the sabotaged one.
+
+## What the sabotage control shows
+
+A check that cannot say "no" is not evidence. For each block the engine edits **one gate** of the
+netlist (the first edit in its catalogue that changes behaviour) and runs the very same pipeline
+on it. That run must come back SAT, and the model must **replay**: the edited netlist and the
+specification really do disagree on that input. The receipt records `control sat` and the
+candidate's index, and `conj-controls n/n`: for each output port, flipping that port in the
+specification is also caught. If any control came back UNSAT, the run fails (`HW06`) and no row
+is written, because an UNSAT that survives sabotage proves nothing.
+
+## The module is the top
+
+Each netlist handed to the engine is the block's own module (`alu_module`, `decode_module`,
+`jcn_taken_module`) made the top of the netlist, so the ports are the module's and the receipt's
+`module` field is `ingot4_alu`, `ingot4_decoder`, `ingot4_jcn_taken`. There is no wrapper that
+lists ports again; `tests/engine.rs` pins each block's port names and widths, which are the
+contract with the specifications' input and output order.
+
+## The receipt
+
+```text
+gate/ingot4/alu/miter              sat-drat    rung checked     control sat   2/2 ports
+gate/ingot4/alu/exhaustive         enumerated  domain full      8192 cases    rung exhaustive
+gate/ingot4/decoder/miter          sat-drat    rung checked     control sat   12/12 ports
+gate/ingot4/decoder/exhaustive     enumerated  domain full      512 cases     rung exhaustive
+gate/ingot4/jcn-condition/miter    sat-drat    rung checked     control sat   1/1 ports
+gate/ingot4/jcn-condition/exhaustive  enumerated domain full    128 cases     rung exhaustive
+gate/ingot4/pc-w8/miter            sat-drat    rung checked     control sat   3/3 groups   (step-equiv)
+gate/ingot4/pc-w8/exhaustive       enumerated  domain full      524288 cases  rung exhaustive
+gate/ingot4/pc-w12/miter           sat-drat    rung checked     control sat   3/3 groups   (no exhaustive row)
+gate/ingot4/acc-cy/miter           sat-drat    rung checked     control sat   3/3 groups   (step-equiv)
+gate/ingot4/acc-cy/exhaustive      enumerated  domain full      8192 cases    rung exhaustive
+```
+
+## The sequential blocks (`step-equiv`, VER18 5.2)
+
+A flip-flop block is checked **one clock at a time**: the engine cuts every flop, so the logic is
+a function of the inputs *and the present state*, and the claim is that for **all** states and
+inputs, the outputs and the next state equal the specification's (`src/pc_spec.rs`,
+`src/acc_spec.rs`). The flops' asynchronous reset is part of that cut semantics: a flop's
+effective output is `q_eff = rst ? 0 : q`, the logic and the outputs read `q_eff`, and the next
+state is 0 under reset. `rst` is simply one more input of each claim, so what is covered is one
+clock: **a clock with `rst = 1` yields next state 0 from any state** (and the outputs read 0,
+except the counter's `next` output, which is `0 + en`), and a held reset beats a load or a write
+in that clock. That is a statement about one cycle from every state; it is not a reset proof and
+not an invariant over runs (see "What is not covered").
+
+* **Program counter:** `next = q + en`, loads beat counting, reset clears. Two claims share one
+  specification (`PcSpec { w }`).
+* **Accumulator + carry:** each of ACC and CY is replaced when its write enable is 1 and kept
+  otherwise; reset clears both.
+
+**Which rung each row gets, and why.** The `/miter` row of every sequential claim is `checked`:
+UNSAT with an accepted DRAT, and a sabotage control that was SAT and replayed (the three
+compared groups each have a control: for the counter `q`, `next` and the next state). A
+`domain: full` row needs enumeration of *inputs and state together*: the accumulator has 8 + 5 =
+13 bits and the W = 8 counter 8 + 3 + 8 = 19, so both are enumerated (8192 and 524288 cases) against
+a native-integer form of the specification and are `exhaustive`. The W = 12 counter has 12 + 3 +
+12 = 27 bits, which is above `enum_bits`, which this receipt sets to **24**. Enumeration has no
+wall-clock budget in VER18 14.2 (it bounds patterns); measured in release, 2^27 patterns take about
+49 s against about 0.15 s for the whole `check` (W = 11, 2^25, about 12 s; W = 13, 2^29, about
+224 s), so this receipt does not enumerate it. So the W = 12 claim is the specification
+written once, with no native form (the engine refuses a claim with two forms above `enum_bits`),
+and it gets the `/miter` row only: `checked`, no `exhaustive`. The *same generic* specification
+text runs at W = 8 under enumeration against its native form, which is what cross-checks the
+code that the W = 12 miter relies on.
+
+**The miters do not fold.** Written the obvious way, the counter and accumulator specifications
+are structurally the same circuit as the netlist and the miter collapses to a constant before
+any SAT call (the receipt would say `collapsed constant-fold`, and the DRAT would be trivial).
+The specifications therefore state the rules in a different shape (count by adding the constant 1
+and choosing with `en`; replace by an XOR delta), so each receipt row says `collapsed no`.
+
+**Flop order.** The state is the flops in flop order, and HNLF sorts flops by instance name as
+bytes. The counter's bits are named by decimal index, so from W = 11 the order is
+`0 1 10 11 2 ... 9`. The W = 8 counter cannot show this (the two orders agree below 11), the
+W = 12 one does; `flop_order` in `pc_spec.rs` encodes it and a test checks it against the
+netlist's symbol table.
+
+**The permuted native form against the symbolic form (W = 11, opt-in).** At W = 8 the flop
+permutation is the identity, so the enumeration there does not compare `pc_native`'s *non-identity*
+permutation with the symbolic one. W = 11 is the smallest width where it is not (`0 1 10 2 ... 9`)
+and has 2^25 patterns, which the default `enum_bits` 30 allows but this receipt's 24 does not. The
+test `the_two_form_pc_claim_at_w11_compares_the_permuted_native_form_with_the_symbolic_form` does
+that (about 12 s in release) and is `#[ignore]`d; run it with
+
+```text
+cargo test --release --test seq -- --ignored
+```
+
+**What is not covered.** No `reset` claim and no `invariant` claim: the claims cite none (the
+engine refuses them in this slice), so nothing here shows that the machine *starts* in the
+reset state, or that any state is reachable; each step claim holds for every state, reachable
+or not, which is stronger than needed and needs no invariant. Not here either: the register
+file and the return stack (#20804, same machinery, not added), the fetch/top level, and
+multi-clock behaviour.
+
+Only solver-independent facts are committed (digests of the netlist, the specification text and
+the CNF, counts, verdict, control kind). Conflicts, checker work and the certificate id are
+checked and printed at every run but not committed, so editing the solver does not turn the
+receipt red.
+
+## Honest status words
+
+The strongest words a row can carry are `checked` (a SAT miter whose DRAT certificate our own
+`drat-check` accepted) and `exhaustive` (every input of the full domain). The labels say what
+they assume: the Tseitin encoder, the checker, and that the specification is a faithful reading
+of PF46. Nothing here claims more, and a test scans the labels, messages, sources and this
+README for the words the engine forbids (VER18 8.6).
+
+What is **not** covered: the register file, the return stack and the fetch/top level (later
+slices), and any reset or invariant claim (see above); the specifications are this program's
+reading of PF46, written independently of the netlist but by the same author as the claims;
+the oracle disagreements (PF46 makes the opcodes `0x02..0x0F`, `0xFE`, `0xFF`, `SRC` and `ISZ`
+one-byte no-ops, unlike `intel4004-gatelevel`) are decided by PF46.
+
+## Usage
+
+```bash
+cargo run --release -- gen                       # run every claim, write receipts/blocks.txt
+cargo run --release -- check                     # run every claim again, compare byte for byte
+cargo run --release -- check --receipt <path>    # another receipt file
+```
+
+Exit 0: every gate passed (and the receipt is current). Exit 1: a finding (`HW03` counterexample,
+`HW09` stale receipt, ...). Exit 2: bad arguments or file trouble. `check` never trusts the file:
+it regenerates the receipt (rebuild the AIG, re-solve, re-check the DRAT, re-run the controls)
+and compares text; a tampered, truncated, padded, non-UTF-8 or oversized receipt is refused, not
+parsed.
+
+Measured on the committed receipt, release build, one core: `check` takes about 0.15 s and
+13 MB of resident memory (the largest miter is the ALU's, 386 AND nodes, 397 variables and 1153
+clauses; the W = 8 counter's enumeration of 2^19 patterns dominates the time).
+
+## Tests
+
+* `tests/engine.rs`: the committed receipt is current and has the rows above; **every** single-gate
+  edit of each block (the whole catalogue: 514 ALU, 372 decoder, 24 JCN candidates, no cap) must be caught, none equivalent, judged against an exhaustive evaluation and each counterexample is
+  replayed independently; a specification with one op's carry inverted (every op, 1 to 12) is
+  caught by SAT and by enumeration, which agree on the failing pattern and on exactly 512 failing
+  patterns; the same for a decoder with `halt` inverted; a wrong native form is `HW08`.
+* `tests/differential.rs`: the ALU native form against `intel4004-gatelevel` (the whole CPU as the
+  oracle, one instruction per ALU op) on all 8192 inputs; the decoder's `next_phase` against the
+  oracle's instruction length. The oracle exposes no ALU function and its decoder flags are not
+  the Ingot-4 control lines (PF46 wins by design), so the decoder is not compared line by line.
+* `tests/hostile.rs`: tampered bytes, edited verdicts, truncated, extended, CRLF, non-UTF-8,
+  huge-line and control-character receipts (all `HW09`, one short printable line); the file layer
+  (`..`, symlink, directory, oversize, missing, unwritable); the command line.
+* `tests/seq.rs`: the sequential rows and the rung each gets; port names, widths and flop counts of
+  the new netlists; the flop order against the netlist's symbols; every single-gate edit of the
+  W = 8 counter (99), the W = 12 counter (151) and the accumulator (20) caught, none equivalent;
+  wrong specifications (load/count priority reversed at both widths, carry written every clock)
+  caught by SAT and, where enumerable, by enumeration with the same failing patterns; a wrong
+  native form is `HW08` and a two-form claim at W = 12 is refused.
+* `tests/pf46_semantics.rs`: the decoder lines re-derived from instruction semantics (see above).
+* `tests/specs.rs`: hand-written rows of PF46 against the models. `tests/words.rs`: forbidden
+  words.
+
+```bash
+cargo test --locked --release     # about 3 s of tests, plus the 4004 oracle sweep
+cargo clippy --locked --all-targets -- -D warnings
+cargo run --locked --release -- check
+```
