@@ -168,8 +168,11 @@ types are the stable downstream contract. An informational
 hint set names TypeScript, JavaScript, Python, Ruby, Go, Rust,
 Bash, JSON, HTML, CSS, and Markdown; v0 does not branch on it.
 
-Grammar-backed colouring and themes are v1 work. They can replace
-the plain-span implementation without changing the v0 signatures.
+Grammar-backed colouring is specified incrementally in
+[DOC01](DOC01-grammar-backed-highlighting.md), using the repository's own token
+grammars and injected first-party lexer adapters rather than TextMate bundles.
+The no-registry path retains plain spans; the initial qualified adapter targets
+JSON, TypeScript 5.8 and Lattice. Lattice supplies build-time token styling.
 
 ### Site structure
 
