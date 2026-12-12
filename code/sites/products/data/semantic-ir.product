@@ -1,0 +1,126 @@
+{
+  "slug": "semantic-ir",
+  "name": "Semantic IR",
+  "line": "Languages & Compilers",
+  "status": "Prototype",
+  "evidence": [
+    {
+      "badge": "Tested",
+      "path": "code/packages/rust/semantic-ir",
+      "note": "402 unit tests, 6 integration tests and 4 doc tests pass; they cover the node types, the validator, the walker, the text format and the backend interface"
+    },
+    {
+      "badge": "Conformance",
+      "path": "code/packages/rust/sir-conformance",
+      "note": "lowers real source through a Ruby, Python or JavaScript frontend, emits it through each backend, runs the result with the real toolchain and compares stdout byte for byte with a reference answer; four of its test binaries (13 tests) passed on this branch, and one hand-built-module test failed, see the limitations"
+    },
+    {
+      "badge": "Cross-language",
+      "path": "code/packages/rust/twig-to-semantic-ir",
+      "note": "20 frontend crates named *-to-semantic-ir (Twig, Ruby, Python, JavaScript, C, Java and a family of symbolic-math and array languages) feed 7 emitter crates named semantic-ir-to-* (TypeScript, JavaScript, Python, Ruby, Go, Rust, C)"
+    },
+    {
+      "badge": "Planned",
+      "path": "code/specs/LANG-PLATFORM-VISION.md",
+      "note": "the vision describes two-way bridges between the execution IR and the Semantic IR; no bridge crate exists in the repository"
+    }
+  ],
+  "pitch": "A language-neutral intermediate representation that keeps source-level meaning, so one program can be emitted as idiomatic source in several other languages.",
+  "why": "Translating source to source normally needs one translator per pair of languages: N sources and M targets make N times M programs. The Semantic IR (SIR) is the narrow middle of an hourglass. Each frontend lowers into it once, each backend reads it once, and the cost is N plus M. SIR10 states the one rule that makes the middle stay small: disambiguation is the frontend's job. A frontend that sees let y = x in Rust, Python or Lua decides whether that is a move, a shared reference or a copy and writes that decision down as a distinct node, so a backend never has to ask what the programmer meant. The other half of the bargain is that the backend decides how to lower, and it is allowed to refuse. Each backend publishes the features and intrinsic names it accepts, and a module declares the features it uses, so a backend rejects a program it cannot translate with a source-positioned error and does not emit code that is silently wrong. The direction is strict to loose only: SIR carries information from a language that has more of it to one that has less, and inventing types or ownership going the other way is out of scope.",
+  "how": [
+    "A frontend lowers one source language into a semantic_ir Module: functions, globals, imports and exports, typed nodes, an optional type carrier, a source span on every node, and a feature manifest listing which SIR features the body uses. Metadata such as the source language is advisory; strip it and the program must mean the same thing.",
+    "The crate semantic-ir also provides the validator, a walker, a deterministic human-readable text format and the Backend interface that emitters implement. Effects and integer rules (SIR21, SIR26) and an object model that is SIR's own rather than a copy of Ruby's (SIR25) are specified alongside.",
+    "An emitter turns a validated module into target source. semantic-ir-to-typescript was first and inlines its runtime so the output is self-contained; the C, Go, Rust, Python, JavaScript and Ruby emitters followed. Each documents a capability declaration and says which constructs it rejects cleanly.",
+    "sir-conformance is the check that the waist keeps its promise. For each program in its corpus it lowers the source through the program's own frontend, emits through every backend whose toolchain is present, runs it, and compares with a reference output, never with another backend, so two backends agreeing on a wrong answer cannot pass. A backend whose toolchain is missing is skipped, and the harness asserts that at least one backend ran.",
+    "sir-bench lowers one Ruby program once and times the emit, compile and run phases of each backend, which separates the cost of our emitter from the cost of the target toolchain."
+  ],
+  "demo": {
+    "kind": "none",
+    "href": "",
+    "label": ""
+  },
+  "commands": [
+    {
+      "cmd": "cd code/packages/rust && cargo test --offline -p semantic-ir",
+      "expected": "Every test binary reports ok: 402 unit tests, 6 in tests/convert_node.rs and 4 doc tests, 412 in all, 0 failed."
+    },
+    {
+      "cmd": "cd code/packages/rust && cargo test --offline -p sir-conformance --test conformance --test python_statement_forms --test reflection --test ruby_sir_gaps",
+      "expected": "Every binary reports ok: conformance 2 passed (104 s), python_statement_forms 2 (137 s), reflection 6 (61 s), ruby_sir_gaps 3 (178 s). It compiles and runs generated programs with python3, node, go, rustc, cc and ruby, so it needs all of them on the host and takes several minutes."
+    },
+    {
+      "cmd": "cd code/packages/rust && cargo test --offline -p sir-conformance --test local_shadows_function",
+      "expected": "Fails on this branch: 4 passed, 1 failed. hand_built_modules_print_the_same_on_every_backend reports one wrong cell, sir_closure_default_param_omitted_call on the Python backend: the generated program exits 1 with a traceback at _sir_user_main(). Python 3.13.18 here; the test output truncates the exception message, so the root cause was not established."
+    }
+  ],
+  "limitations": [
+    "The conformance corpus is small and behavioural, strings and integers only, because booleans render differently across backends. It exercises three frontends (Ruby, Python, JavaScript) and six emitters; semantic-ir-to-typescript is not in the sir-conformance target list, and the other frontends are not run through it.",
+    "One test in sir-conformance fails on this branch (see the third command): the hand-built closure module with an omitted default parameter fails on the Python backend. It was not diagnosed, and it may depend on the Python version.",
+    "Two SIR designs coexist. SIR00 is the older per-language-node-taxonomy design, still implemented by the Python semantic-ir package; SIR10 replaces it for Rust and the two are deliberately incompatible. SIR10 says the Python package stays pending a decision to deprecate it.",
+    "The Rust semantic-ir README diagram shows Lisp and Rust frontends and a Java target; no crate with those names exists. Java is a frontend only (java-to-semantic-ir), and there is no semantic-ir-to-java.",
+    "There is no bridge between the Semantic IR and the interpreter IR of the Lang VM, though the platform vision describes one in both directions. A program enters one hub or the other.",
+    "SIR10, SIR11 and SIR12 describe v0 with Twig as the only frontend and TypeScript as the only backend. Later specs (SIR16 to SIR30) extend it, so SIR10 alone does not describe the current IR.",
+    "Each emitter rejects some constructs by design, so a successful lowering is not a guarantee that every backend accepts every program; the rejection is the intended behaviour.",
+    "sir-bench exists, but this page records no benchmark results."
+  ],
+  "timeline": [
+    {
+      "pr": 604,
+      "date": "2026-04-07",
+      "note": "The first Python semantic-ir package, the SIR00 node taxonomy."
+    },
+    {
+      "pr": 3364,
+      "date": "2026-05-16",
+      "note": "SIR10 to SIR12: the narrow-waist redesign in Rust, with the Twig frontend and the TypeScript backend."
+    },
+    {
+      "pr": 6998,
+      "date": "2026-06-30",
+      "note": "python-to-semantic-ir crate skeleton: the first dynamic-language frontend."
+    },
+    {
+      "pr": 7477,
+      "date": "2026-07-02",
+      "note": "sir-conformance, the cross-backend golden harness."
+    },
+    {
+      "pr": 7861,
+      "date": "2026-07-10",
+      "note": "semantic-ir-to-c, a Ruby to C backend (SIR24)."
+    },
+    {
+      "pr": 10026,
+      "date": "2026-08-07",
+      "note": "SIR25: the object model is SIR's own, not 'matches Ruby'."
+    },
+    {
+      "pr": 19012,
+      "date": "2026-11-07",
+      "note": "Pad omitted closure arguments with a missing sentinel."
+    }
+  ],
+  "paths": [
+    "code/packages/rust/semantic-ir",
+    "code/packages/rust/twig-to-semantic-ir",
+    "code/packages/rust/ruby-to-semantic-ir",
+    "code/packages/rust/python-to-semantic-ir",
+    "code/packages/rust/javascript-to-semantic-ir",
+    "code/packages/rust/semantic-ir-to-typescript",
+    "code/packages/rust/semantic-ir-to-c",
+    "code/packages/rust/semantic-ir-to-go",
+    "code/packages/rust/semantic-ir-to-rust",
+    "code/packages/rust/sir-conformance",
+    "code/packages/rust/sir-bench",
+    "code/packages/python/semantic-ir",
+    "code/specs/SIR10-narrow-waist-semantic-ir.md",
+    "code/specs/SIR25-language-agnostic-object-model.md",
+    "code/specs/LANG-PLATFORM-VISION.md"
+  ],
+  "builtFrom": [],
+  "usedBy": [
+    "lang-vm",
+    "twig"
+  ],
+  "posts": []
+}

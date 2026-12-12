@@ -219,7 +219,8 @@ fn gen_does_not_write_through_a_hard_link_to_an_outside_file() {
     plant_sources(&inside.0);
     let victim = outside.0.join("precious.txt");
     std::fs::write(&victim, b"do not touch").unwrap();
-    std::fs::hard_link(&victim, inside.0.join("G1.hex")).unwrap();
+    // G1.expect.json is a generated file (a Nib `.hex` is an input and is never written).
+    std::fs::hard_link(&victim, inside.0.join("G1.expect.json")).unwrap();
     assert_eq!(std::fs::metadata(&victim).unwrap().nlink(), 2);
 
     let mut s = DirStore::new(inside.0.clone()).unwrap();
@@ -231,8 +232,11 @@ fn gen_does_not_write_through_a_hard_link_to_an_outside_file() {
         1,
         "link replaced"
     );
-    let fresh = std::fs::read_to_string(inside.0.join("G1.hex")).unwrap();
-    assert!(fresh.starts_with(':'), "G1.hex now holds the generated hex");
+    let fresh = std::fs::read_to_string(inside.0.join("G1.expect.json")).unwrap();
+    assert!(
+        fresh.starts_with('{'),
+        "G1.expect.json now holds the generated JSON"
+    );
     assert!(leftovers(&inside.0).is_empty());
 }
 
@@ -260,12 +264,12 @@ fn gen_replaces_a_planted_symlink_without_following_it() {
 fn gen_replaces_a_planted_fifo() {
     let inside = Scratch::new("fifo-gen");
     plant_sources(&inside.0);
-    if make_fifo(&inside.0.join("G3.hex")).is_none() {
+    if make_fifo(&inside.0.join("G3.expect.json")).is_none() {
         return;
     }
     let mut s = DirStore::new(inside.0.clone()).unwrap();
     generate(&mut s).unwrap();
-    assert!(std::fs::symlink_metadata(inside.0.join("G3.hex"))
+    assert!(std::fs::symlink_metadata(inside.0.join("G3.expect.json"))
         .unwrap()
         .is_file());
 }
@@ -278,21 +282,26 @@ fn gen_replaces_a_planted_fifo() {
 fn observed_a_failed_rename_leaves_earlier_targets_new_and_removes_all_temporaries() {
     let d = Scratch::new("partial");
     plant_sources(&d.0);
-    std::fs::write(d.0.join("G1.hex"), b"old1").unwrap();
     std::fs::write(d.0.join("G1.expect.json"), b"old2").unwrap();
-    // G2.hex is a non-empty directory: rename(file, dir) fails.
-    std::fs::create_dir(d.0.join("G2.hex")).unwrap();
-    std::fs::write(d.0.join("G2.hex").join("x"), b"x").unwrap();
-    std::fs::write(d.0.join("G2.expect.json"), b"old4").unwrap();
+    // U1.hex (the one generated .hex, written after every G*.expect.json) is a non-empty
+    // directory: rename(file, dir) fails.
+    std::fs::create_dir(d.0.join("U1.hex")).unwrap();
+    std::fs::write(d.0.join("U1.hex").join("x"), b"x").unwrap();
+    std::fs::write(d.0.join("U1.expect.json"), b"old4").unwrap();
+    let input = std::fs::read(d.0.join("G1.hex")).unwrap();
     let mut s = DirStore::new(d.0.clone()).unwrap();
     let e = generate(&mut s).unwrap_err();
     assert!(
-        matches!(&e, GoldenError::Io { file, .. } if file == "G2.hex"),
+        matches!(&e, GoldenError::Io { file, .. } if file == "U1.hex"),
         "{e:?}"
     );
-    assert_ne!(std::fs::read(d.0.join("G1.hex")).unwrap(), b"old1");
     assert_ne!(std::fs::read(d.0.join("G1.expect.json")).unwrap(), b"old2");
-    assert_eq!(std::fs::read(d.0.join("G2.expect.json")).unwrap(), b"old4");
+    assert_eq!(std::fs::read(d.0.join("U1.expect.json")).unwrap(), b"old4");
+    assert_eq!(
+        std::fs::read(d.0.join("G1.hex")).unwrap(),
+        input,
+        "inputs untouched"
+    );
     assert!(leftovers(&d.0).is_empty(), "{:?}", leftovers(&d.0));
 }
 
@@ -362,7 +371,7 @@ fn a_successful_gen_leaves_no_temporaries() {
     let d = Scratch::new("clean");
     plant_sources(&d.0);
     let mut s = DirStore::new(d.0.clone()).unwrap();
-    assert_eq!(generate(&mut s).unwrap().len(), 18);
+    assert_eq!(generate(&mut s).unwrap().len(), 10);
     assert!(leftovers(&d.0).is_empty());
 }
 
@@ -402,6 +411,10 @@ fn error_messages_are_printable_for_every_variant() {
         GoldenError::NotUtf8("f".into()),
         GoldenError::Compile {
             name: "n".into(),
+            message: "m".into(),
+        },
+        GoldenError::BadHex {
+            file: "f".into(),
             message: "m".into(),
         },
         GoldenError::BadImage {
@@ -446,6 +459,21 @@ fn a_read_under_a_directory_that_became_a_file_is_an_io_error() {
     std::fs::remove_file(&d.0).unwrap();
     assert!(matches!(r, Err(GoldenError::Io { .. })), "{r:?}");
     std::fs::create_dir(&d.0).unwrap(); // let Scratch clean up
+}
+
+/// A data directory that vanished is an `Io` error, not "every fixture is
+/// absent".  This is the path Windows takes for the test above as well, because
+/// it reports a name under a regular file as "not found", not ENOTDIR.
+#[test]
+fn a_read_after_the_data_directory_vanished_is_an_io_error() {
+    let d = Scratch::new("vanished");
+    let s = DirStore::new(d.0.clone()).unwrap();
+    std::fs::remove_dir(&d.0).unwrap();
+    let r = s.read("G1.hex");
+    std::fs::create_dir(&d.0).unwrap(); // let Scratch clean up
+    assert!(matches!(r, Err(GoldenError::Io { .. })), "{r:?}");
+    // With the directory back, a missing fixture is plain absence again.
+    assert!(matches!(s.read("G1.hex"), Ok(None)));
 }
 
 /// Where the open flags are known (`O_NOFOLLOW`), the `open` itself refuses a

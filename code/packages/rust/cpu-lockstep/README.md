@@ -25,7 +25,7 @@ environment access.  Program bytes and the step bound are injected by the caller
 
 ## Where it fits
 
-`nib-compiler` makes bytes; `ingot4-golden` (a program, `code/programs/rust/ingot4-golden`)
+`nib-compiler` makes the golden bytes (committed under `code/specs/data/ingot4/golden/`; this crate does not depend on the compiler, see LANG106); `ingot4-golden` (a program, `code/programs/rust/ingot4-golden`)
 feeds the golden programs to this harness; the two 4004 oracles and, later, the
 Ingot-4 netlist are the oracles.  The harness never edits an oracle: a mismatch is
 a bug in the thing that disagrees, and the fix lands there.
@@ -95,8 +95,9 @@ netlist adapter lives in the chip crate and never pays for oracles it does not u
 
 `MAX_PROGRAM_BYTES = 4096`, `MAX_STEP_BOUND = 1_000_000`, `MAX_ORACLES = 8`,
 `HISTORY_DEPTH = 5`, `MAX_MUTANTS = 100_000` (a 1,500-cell netlist with stuck-at-0/1 per cell is about
-3,000 mutants).  Past a bound the run is refused with a typed `LockstepError`
-before any oracle executes.
+3,000 mutants), and `MAX_SWEEP_STEPS = 100_000_000` for a whole mutation sweep:
+`(mutants + 1) * max_steps`, baseline included (a full Ingot-4 sweep is about 3 * 10^7).
+Past a bound the run is refused with a typed `LockstepError` before any oracle executes.
 
 ## OBSERVED behaviours (pinned by tests, so a change is a visible decision)
 
@@ -109,7 +110,6 @@ The Rust test names start `observed_`; they stand for the `OBSERVED:` tests of I
 | `adapters.rs::observed_oracles_reject_tier_d_bytes_that_the_netlist_treats_as_nop` | Both oracles refuse bytes `0x02..=0x0F`, `0xFE`, `0xFF`; PF46 section 4.3 says Ingot-4 decodes them as `NOP`. Reported as a clean harness error. |
 | `hostile_input.rs::observed_4_kib_of_nops_diverges_at_the_pc_wrap` | **The two oracles disagree** when the PC runs off a full 4 KiB ROM: the simulator refuses the fetch, the gate-level model wraps to 0 (12-bit PC). Reported as a divergence at step 4097. |
 | `hostile_oracles.rs::observed_a_panicking_oracle_panics_the_run` | The runner does not catch a panic raised inside an oracle; oracles are trusted code. |
-| `hostile_oracles.rs::hostile_oracle_names_are_carried_verbatim_but_the_diff_is_still_produced` | Oracle names are caller-chosen and not sanitised (only what an oracle *emits* is). |
 
 ## Quality gates
 
@@ -122,7 +122,7 @@ reach the rung `tested`, or `bounded` where a stated limit is hit.
 | G1 unit tests, line and branch >= 95% | met: line 99.22% (513 lines, 4 missed), branch 100% (60 branches, 0 missed), regions 98.32%; 61 tests including doc tests. Measured with the llvm-cov method of `gate-netlist-format/README.md` (`RUSTC_BOOTSTRAP=1 RUSTFLAGS="-C instrument-coverage -Z coverage-options=branch"`, `llvm-profdata merge`, `llvm-cov report --show-branch-summary --sources src` over the test binaries). The missed lines are `Display` arms and the `Default` impls (re-measured after the security-review fixes). |
 | G2 hostile and fuzz tests | met: `tests/hostile_input.rs`, `hostile_oracles.rs`, `hostile_fuzz.rs` (seeded xorshift, 100 ISA programs + 120 arbitrary-byte programs through both real oracles). No VER05/VER06 engine is wired for Rust yet; property tests of algebraic laws: pending. |
 | G-sec weakness matrix | pending: every row below names an attack test and none is "proved"; the assurance report needs a Warrant document (W-track) |
-| G3 integration | met: `tests/integration_golden.rs` (Nib source -> `nib-compiler` -> bytes -> both oracles through this harness -> PF46 final state, G1-G7 and G5e) |
+| G3 integration | met: `tests/integration_golden.rs` (committed golden images -> both oracles through this harness -> PF46 final state, G1-G7 and G5e; that the images are what `nib-compiler` emits is checked in `nib-compiler/tests/ingot4_golden.rs`) |
 | G4 differential / lock-step | met for the two oracles (simulator vs gate-level: every golden program agrees, see `ingot4-golden`); the Ingot-4 netlist as third oracle: pending #20797; Verilator/Yosys: pending |
 | G5 exhaustive | pending (not applicable to the harness itself; the exhaustive checks live in the chip crates) |
 | G6 SAT/DRAT with sabotage controls | not applicable to this crate; the *mutation control* is `tests/mutation_control.rs` (a faulty mock oracle, divergence reported at the first affected instruction) |
@@ -131,7 +131,7 @@ reach the rung `tested`, or `bounded` where a stated limit is hit.
 | `required_capabilities.json` empty | met |
 | Capability analyzer `--dir .`, `--check-module`, `--verify-cert effect_certificate.json` (BUILD and BUILD_windows) | met: `PASS ... capability check succeeded`, `unsafe_code=absent inline_assembly=absent foreign_linkage=absent ffi=absent`; 2 unanalyzed dependencies (the two oracle crates, optional) |
 | clippy `--all-targets -D warnings`, rustfmt, `cargo doc -D warnings` | met |
-| Zero third-party runtime dependencies (VER31 F8) | met for this crate (in-repo path dependencies only; dev-dependency `nib-compiler` pulls third-party crates transitively) |
+| Zero third-party runtime dependencies (VER31 F8) | met for this crate (in-repo path dependencies only, and no dev-dependencies) |
 | Miri | not applicable: no `unsafe` |
 | Benchmarks, assurance report, security review record (VER31 F4/F6/F10) | pending |
 
@@ -152,8 +152,8 @@ Test paths are relative to `tests/` unless they start with `src/`.  An empty att
 | CWE-22 Path Traversal | not-applicable |  | The library opens no path (no `fs` capability); path attacks live in the `ingot4-golden` matrix. |
 | CWE-79 Cross-Site Scripting (XSS) | not-applicable |  | No web or UI output. |
 | CWE-94 Code Injection / Eval | not-applicable |  | No eval, plugin or dynamic code path exists; oracles are trait objects supplied by the caller. |
-| CWE-116 Improper Output Encoding | discharged | `hostile_oracles.rs::hostile_mnemonic_with_control_characters_cannot_forge_report_lines` | Mnemonics reduced to <= 8 ASCII alphanumerics; oracle error text sanitised and capped. `tested`. Caveat OBSERVED: oracle names are not sanitised. |
-| CWE-117 Log Injection | discharged | `hostile_oracles.rs::hostile_mnemonic_with_control_characters_cannot_forge_report_lines`, `hostile_one_megabyte_error_text_is_truncated_in_the_report`, `hostile_one_megabyte_error_text_in_a_total_failure_is_truncated` | As 116: control characters never reach a report line. `tested`. |
+| CWE-116 Improper Output Encoding | discharged | `hostile_oracles.rs::hostile_mnemonic_with_control_characters_cannot_forge_report_lines` | Mnemonics reduced to <= 8 ASCII alphanumerics; oracle error text, oracle names and mutation labels pass a printable-ASCII whitelist and a 120-character cap (`hostile_oracle_names_are_sanitised_and_the_diff_is_still_produced`, `mutation_control.rs::hostile_mutation_labels_are_sanitised_and_capped`, `hostile_mutant_names_in_errors_are_sanitised`). `tested`. |
+| CWE-117 Log Injection | discharged | `hostile_oracles.rs::hostile_mnemonic_with_control_characters_cannot_forge_report_lines`, `hostile_one_megabyte_error_text_is_truncated_in_the_report`, `hostile_one_megabyte_error_text_in_a_total_failure_is_truncated`, `hostile_unicode_format_characters_never_reach_a_report` | As 116: only printable ASCII reaches a report line (a whitelist, so Unicode format and separator characters such as U+202E and U+2028 are removed too). `tested`. |
 | CWE-400 Uncontrolled Resource Consumption | discharged | `hostile_input.rs::hostile_maximum_step_bound_on_a_never_halting_machine_stops_at_the_bound`, `hostile_step_bound_u64_max_is_refused`, `hostile_program_over_4_kib_is_refused_before_any_oracle_runs`, `hostile_oracle_count_limits`, `mutation_control.rs::the_mutant_count_bound_is_exact` | Hard limits (4 KiB, 1,000,000 steps, 8 oracles, 100,000 mutants, 5-row ring buffer). Rung `bounded`; a `steps` bound proof (W1/W2) would raise it. |
 | CWE-409 Decompression Bomb | not-applicable |  | No decompressor or archive reader. |
 | CWE-674 Uncontrolled Recursion | discharged | `hostile_input.rs::hostile_unbounded_recursion_in_the_guest_wraps_the_stack_and_is_still_bounded`, `adapters.rs::observed_four_deep_call_overwrites_the_oldest_return_address` | The crate is iterative (one bounded loop); guest recursion is bounded by `max_steps`. `bounded`. |
@@ -178,3 +178,4 @@ Test paths are relative to `tests/` unless they start with `src/`.  An empty att
 | Vacuous evidence: a sweep that reports 100% kills for a wrong design | discharged | `mutation_control.rs::a_healthy_but_wrong_mutable_oracle_is_refused_with_baseline_diverged` | Baseline run before any mutant. `tested`. |
 | Mutation silently lost by `reset()` (every mutant runs healthy) | discharged for honest `active_mutation()` | `mutation_control.rs::a_mutable_oracle_whose_reset_clears_the_mutation_is_detected` | Post-reset `active_mutation()` check; a lying adapter is not detectable and is trusted code. `tested`. |
 | CWE-400 unbounded mutant count | discharged | `mutation_control.rs::the_mutant_count_bound_is_exact` | `MAX_MUTANTS`, checked before any run (both sides of the boundary tested). `bounded`. |
+| CWE-400 unbounded sweep work | discharged | `mutation_control.rs::the_total_work_bound_is_exact`, `hostile_the_largest_mutant_count_at_the_largest_step_bound_is_refused` | `MAX_SWEEP_STEPS` caps `(mutants + 1) * max_steps` with `checked_mul`, checked before any run (both sides of the boundary tested). `bounded`. |

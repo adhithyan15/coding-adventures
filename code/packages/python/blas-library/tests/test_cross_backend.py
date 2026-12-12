@@ -12,8 +12,9 @@ The CPU backend is the reference — all GPU backends must match it.
 
 from __future__ import annotations
 
-import pytest
-from conftest import approx_equal, approx_list
+from typing import TYPE_CHECKING
+
+from conftest import approx_equal, approx_list, register_classes
 
 from blas_library import (
     Matrix,
@@ -23,20 +24,11 @@ from blas_library import (
     create_blas,
 )
 
+if TYPE_CHECKING:
+    from coding_adventures_test_bootstrap import Suite
+
 # All 7 backend names
 ALL_BACKENDS = ["cpu", "cuda", "opencl", "metal", "vulkan", "webgpu", "opengl"]
-
-
-@pytest.fixture(params=ALL_BACKENDS)
-def backend_name(request: pytest.FixtureRequest) -> str:
-    """Parametrize over all 7 backend names."""
-    return request.param
-
-
-@pytest.fixture
-def blas(backend_name: str) -> object:
-    """Create a BLAS instance for the given backend."""
-    return create_blas(backend_name)
 
 
 # =========================================================================
@@ -178,4 +170,17 @@ class TestCrossBackendLevel3:
         )
         assert approx_list(results[0].data, [2.0, 4.0, 6.0, 8.0]), (
             f"{backend_name} batched GEMM failed"
+        )
+
+
+def register(suite: Suite) -> None:
+    """Register all cross-backend equivalence tests across all 7 backends."""
+    for backend in ALL_BACKENDS:
+        register_classes(
+            suite,
+            f"cross/{backend}",
+            TestCrossBackendLevel1,
+            TestCrossBackendLevel2,
+            TestCrossBackendLevel3,
+            make_args=lambda name=backend: (create_blas(name), name),
         )
