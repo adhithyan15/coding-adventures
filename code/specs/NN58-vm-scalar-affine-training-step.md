@@ -155,10 +155,16 @@ Serialization is canonical, versioned, strict data-only JSON. It has no
 pickle, executable hooks, filesystem access, or custom object decoding. The
 encoded artifact is at most 4096 UTF-8 bytes. In this Python reference,
 serialization emits finite float values using Python's round-trip `repr`
-decimal spelling, and parsing accepts numeric state fields only from JSON
-decimal/exponent tokens (the `parse_float` path); integer-form tokens are
-rejected rather than silently converted. This is a local JSON representation
-rule, not a cross-language canonical snapshot encoding. The schema has exactly the
+decimal spelling. It emits top-level keys in the order shown below, nested
+parameter/gradient keys in ASCII byte-sorted ID order, no insignificant
+whitespace (comma and colon separators only), and Python `json.dumps`
+string escaping with `ensure_ascii=True` and `allow_nan=False`. Parsing uses
+the JSON `parse_float` path for binary64 values and
+`parse_int` only for `next_sample_index`; integer-form tokens in float fields
+and decimal/exponent-form tokens for the cursor are rejected. The cursor must
+be an integer token in range, with booleans rejected by the schema. This is a
+local Python JSON representation rule, not a cross-language canonical
+snapshot encoding. The schema has exactly the
 documented top-level and nested keys; duplicate or unknown keys, wrong
 version, wrong model identity, missing/extra/duplicate parameter IDs,
 wrong scalar shape/type, booleans, integers, NaN, infinity, invalid sequence
