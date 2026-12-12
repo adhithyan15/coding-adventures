@@ -19,6 +19,21 @@ use std::fmt;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ParseError(pub String);
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum CheckedParseResource {
+    ParseSteps,
+    AstNodes,
+    NestingDepth,
+    ParserStorage,
+}
+
+#[derive(Debug)]
+pub(crate) enum CheckedParseError {
+    Invalid(ParseError),
+    Unsupported { feature: &'static str },
+    Resource(CheckedParseResource),
+}
+
 impl fmt::Display for ParseError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "regex parse error: {}", self.0)
@@ -112,12 +127,12 @@ impl Default for Flags {
 /// Maximum group/alternation nesting depth. Past this the parser errors instead
 /// of recursing, so a pathological pattern like `(((…(a)…)))` cannot overflow the
 /// call stack. Matches the spirit of the `regex` crate's default `nest_limit`.
-const NEST_LIMIT: u32 = 250;
+pub(crate) const NEST_LIMIT: u32 = 250;
 
 /// Maximum repetition bound accepted in `{m}`/`{m,n}`. A pattern requesting more
 /// (e.g. `a{4000000000}`) is rejected at parse time, so the compiler never tries
 /// to expand billions of copies (a memory / CPU DoS).
-const REPEAT_LIMIT: u32 = 100_000;
+pub(crate) const REPEAT_LIMIT: u32 = 100_000;
 
 /// Parse `pattern` into an [`Ast`], returning the tree, the number of capturing
 /// groups, and any leading inline flags.
@@ -127,16 +142,60 @@ pub fn parse(pattern: &str) -> Result<(Ast, usize, Flags), ParseError> {
         pos: 0,
         group_count: 0,
         flags: Flags::default(),
+        max_steps: None,
+        max_nodes: None,
+        max_nesting: NEST_LIMIT as usize,
+        steps: 0,
+        nodes: 0,
+        budget_failure: None,
+        checked_profile: false,
+        checked_failure: None,
     };
-    p.parse_leading_flags();
-    let ast = p.parse_alternation(0)?;
-    if p.pos != p.chars.len() {
-        return Err(ParseError(format!(
-            "unexpected `{}` at position {}",
-            p.chars[p.pos], p.pos
-        )));
+    p.parse_all()
+}
+
+/// Checked-profile parser with source-inspection, AST-node and nesting budgets.
+pub(crate) fn parse_checked(
+    pattern: &str,
+    max_steps: usize,
+    max_nodes: usize,
+    max_nesting: usize,
+) -> Result<(Ast, usize, Flags), CheckedParseError> {
+    let mut chars = Vec::new();
+    chars
+        .try_reserve_exact(pattern.chars().count())
+        .map_err(|_| CheckedParseError::Resource(CheckedParseResource::ParserStorage))?;
+    chars.extend(pattern.chars());
+    let mut p = Parser {
+        chars,
+        pos: 0,
+        group_count: 0,
+        flags: Flags::default(),
+        max_steps: Some(max_steps),
+        max_nodes: Some(max_nodes),
+        max_nesting,
+        steps: 0,
+        nodes: 0,
+        budget_failure: None,
+        checked_profile: true,
+        checked_failure: None,
+    };
+    let parsed = p.parse_all();
+    if let Some(resource) = p.budget_failure {
+        return Err(CheckedParseError::Resource(resource));
     }
-    Ok((ast, p.group_count, p.flags))
+    match parsed {
+        Ok(tree) => Ok(tree),
+        Err(error) => match p.checked_failure {
+            Some(CheckedFailureKind::Unsupported(feature)) => {
+                Err(CheckedParseError::Unsupported { feature })
+            }
+            Some(CheckedFailureKind::Resource(resource)) => {
+                Err(CheckedParseError::Resource(resource))
+            }
+            Some(CheckedFailureKind::Invalid) | None => Err(CheckedParseError::Invalid(error)),
+        },
+    }
 }
 
 struct Parser {
@@ -144,11 +203,140 @@ struct Parser {
     pos: usize,
     group_count: usize,
     flags: Flags,
+    max_steps: Option<usize>,
+    max_nodes: Option<usize>,
+    max_nesting: usize,
+    steps: usize,
+    nodes: usize,
+    budget_failure: Option<CheckedParseResource>,
+    checked_profile: bool,
+    checked_failure: Option<CheckedFailureKind>,
+}
+
+#[derive(Clone, Copy, Debug)]
+enum CheckedFailureKind {
+    Invalid,
+    Unsupported(&'static str),
+    Resource(CheckedParseResource),
 }
 
 impl Parser {
-    fn peek(&self) -> Option<char> {
-        self.chars.get(self.pos).copied()
+    fn parse_all(&mut self) -> Result<(Ast, usize, Flags), ParseError> {
+        self.parse_leading_flags();
+        let parsed = self.parse_alternation(0);
+        if let Some(reason) = self.budget_failure {
+            return Err(ParseError(format!("resource limit: {reason:?}")));
+        }
+        let ast = parsed?;
+        if self.peek().is_some() {
+            let c = self.peek().unwrap_or_default();
+            return Err(ParseError(format!(
+                "unexpected `{c}` at position {}",
+                self.pos
+            )));
+        }
+        if let Some(reason) = self.budget_failure {
+            return Err(ParseError(format!("resource limit: {reason:?}")));
+        }
+        Ok((ast, self.group_count, self.flags))
+    }
+
+    fn charge_step(&mut self) -> bool {
+        let Some(limit) = self.max_steps else {
+            return true;
+        };
+        match self.steps.checked_add(1) {
+            Some(next) if next <= limit => {
+                self.steps = next;
+                true
+            }
+            _ => {
+                self.budget_failure = Some(CheckedParseResource::ParseSteps);
+                false
+            }
+        }
+    }
+
+    fn charge_node(&mut self) -> Result<(), ParseError> {
+        if let Some(limit) = self.max_nodes {
+            match self.nodes.checked_add(1) {
+                Some(next) if next <= limit => self.nodes = next,
+                _ => {
+                    self.budget_failure = Some(CheckedParseResource::AstNodes);
+                    return Err(ParseError("resource limit: AST nodes".into()));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Normalize explicit checked classes with a deliberately simple algorithm.
+    /// Every comparison and move is charged before it happens; unlike a library
+    /// sort, the work limit can stop this loop at an exact counted operation.
+    fn make_class_checked(
+        &mut self,
+        negated: bool,
+        mut ranges: Vec<ClassRange>,
+    ) -> Result<Class, ParseError> {
+        for index in 1..ranges.len() {
+            let value = ranges[index];
+            let mut destination = index;
+            while destination > 0 {
+                if !self.charge_step() {
+                    return Err(ParseError("resource limit: parse steps".into()));
+                }
+                if ranges[destination - 1].start <= value.start {
+                    break;
+                }
+                if !self.charge_step() {
+                    return Err(ParseError("resource limit: parse steps".into()));
+                }
+                ranges[destination] = ranges[destination - 1];
+                destination -= 1;
+            }
+            if !self.charge_step() {
+                return Err(ParseError("resource limit: parse steps".into()));
+            }
+            ranges[destination] = value;
+        }
+
+        let mut merged: Vec<ClassRange> = Vec::new();
+        if merged.try_reserve_exact(ranges.len()).is_err() {
+            self.budget_failure = Some(CheckedParseResource::ParserStorage);
+            return Err(ParseError("resource limit: parser storage".into()));
+        }
+        for range in ranges {
+            if let Some(last) = merged.last_mut() {
+                if !self.charge_step() {
+                    return Err(ParseError("resource limit: parse steps".into()));
+                }
+                if range.start as u32 <= last.end as u32 + 1 {
+                    if (range.end as u32) > (last.end as u32) {
+                        if !self.charge_step() {
+                            return Err(ParseError("resource limit: parse steps".into()));
+                        }
+                        last.end = range.end;
+                    }
+                    continue;
+                }
+            }
+            merged.push(range);
+        }
+        Ok(Class {
+            negated,
+            ranges: merged,
+        })
+    }
+
+    fn peek_at(&mut self, index: usize) -> Option<char> {
+        if !self.charge_step() {
+            return None;
+        }
+        self.chars.get(index).copied()
+    }
+
+    fn peek(&mut self) -> Option<char> {
+        self.peek_at(self.pos)
     }
     fn bump(&mut self) -> Option<char> {
         let c = self.peek();
@@ -168,8 +356,17 @@ impl Parser {
 
     /// Consume a leading `(?flags)` group, e.g. `(?is)`, setting [`Flags`].
     fn parse_leading_flags(&mut self) {
+        if self.checked_profile {
+            if self.peek_at(0) == Some('(')
+                && self.peek_at(1) == Some('?')
+                && self.peek_at(2) != Some(':')
+            {
+                self.checked_failure = Some(CheckedFailureKind::Unsupported("inline flags"));
+            }
+            return;
+        }
         // Only a `(?<letters>)` at position 0 is treated as a global flag set.
-        if self.chars.get(self.pos) != Some(&'(') || self.chars.get(self.pos + 1) != Some(&'?') {
+        if self.peek_at(self.pos) != Some('(') || self.peek_at(self.pos + 1) != Some('?') {
             return;
         }
         // Scan the flag letters up to the closing `)`; bail if it looks like a
@@ -178,7 +375,7 @@ impl Parser {
         let mut j = self.pos + 2;
         let mut f = Flags::default();
         let mut on = true;
-        while let Some(&c) = self.chars.get(j) {
+        while let Some(c) = self.peek_at(j) {
             match c {
                 '-' => on = false,
                 'i' => f.case_insensitive = on,
@@ -205,6 +402,7 @@ impl Parser {
         if branches.len() == 1 {
             Ok(branches.pop().unwrap())
         } else {
+            self.charge_node()?;
             Ok(Ast::Alternate(branches))
         }
     }
@@ -219,14 +417,21 @@ impl Parser {
             items.push(self.parse_repeat(depth)?);
         }
         Ok(match items.len() {
-            0 => Ast::Empty,
+            0 => {
+                self.charge_node()?;
+                Ast::Empty
+            }
             1 => items.pop().unwrap(),
-            _ => Ast::Concat(items),
+            _ => {
+                self.charge_node()?;
+                Ast::Concat(items)
+            }
         })
     }
 
     /// `repeat := atom quantifier?`
     fn parse_repeat(&mut self, depth: u32) -> Result<Ast, ParseError> {
+        self.charge_node()?;
         let atom = self.parse_atom(depth)?;
         let (min, max) = match self.peek() {
             Some('*') => {
@@ -243,12 +448,34 @@ impl Parser {
             }
             Some('{') => match self.try_parse_bound()? {
                 Some(bound) => bound,
-                None => return Ok(atom), // a literal `{`
+                None if self.checked_profile => {
+                    self.checked_failure = Some(CheckedFailureKind::Invalid);
+                    return Err(ParseError("malformed repetition bound".into()));
+                }
+                None => return Ok(atom), // legacy profile treats malformed `{` literally
             },
             _ => return Ok(atom),
         };
-        // A trailing `?` after a quantifier makes it lazy.
+        // Lazy and possessive suffixes remain legacy-only. Checked profile
+        // rejects them at the parser site that recognizes the suffix.
+        let suffix = self.peek();
+        if self.checked_profile && matches!(suffix, Some('?' | '+')) {
+            self.checked_failure = Some(CheckedFailureKind::Unsupported(if suffix == Some('?') {
+                "lazy quantifier"
+            } else {
+                "possessive quantifier"
+            }));
+            return Err(ParseError(format!(
+                "unsupported {} quantifier suffix",
+                if suffix == Some('?') {
+                    "lazy"
+                } else {
+                    "possessive"
+                }
+            )));
+        }
         let greedy = !self.eat('?');
+        self.charge_node()?;
         Ok(Ast::Repeat {
             inner: Box::new(atom),
             min,
@@ -287,11 +514,11 @@ impl Parser {
                 if lo > hi {
                     return Err(ParseError(format!("invalid bound {{{lo},{hi}}}")));
                 }
-                if hi > REPEAT_LIMIT {
+                if !self.checked_profile && hi > REPEAT_LIMIT {
                     return Err(ParseError(format!("repetition bound {hi} too large")));
                 }
             }
-            if lo > REPEAT_LIMIT {
+            if !self.checked_profile && lo > REPEAT_LIMIT {
                 return Err(ParseError(format!("repetition bound {lo} too large")));
             }
         }
@@ -300,17 +527,25 @@ impl Parser {
 
     fn parse_number(&mut self) -> Option<u32> {
         let start = self.pos;
-        while matches!(self.peek(), Some(c) if c.is_ascii_digit()) {
-            self.pos += 1;
+        let mut value = 0u32;
+        let mut overflow = false;
+        while let Some(c) = self.peek() {
+            if !c.is_ascii_digit() {
+                break;
+            }
+            self.bump();
+            match value
+                .checked_mul(10)
+                .and_then(|n| n.checked_add(c as u32 - '0' as u32))
+            {
+                Some(next) if !overflow => value = next,
+                _ => overflow = true,
+            }
         }
-        if self.pos == start {
+        if self.pos == start || overflow {
             return None;
         }
-        self.chars[start..self.pos]
-            .iter()
-            .collect::<String>()
-            .parse()
-            .ok()
+        Some(value)
     }
 
     /// `atom := group | class | '.' | '^' | '$' | escape | literal`
@@ -331,6 +566,10 @@ impl Parser {
                 Ok(Ast::Assert(Assertion::EndText))
             }
             Some('\\') => self.parse_escape(),
+            Some(']' | '}' | '{') if self.checked_profile => {
+                self.checked_failure = Some(CheckedFailureKind::Invalid);
+                Err(ParseError("reserved metacharacter must be escaped".into()))
+            }
             Some('*' | '+' | '?') => {
                 Err(ParseError("quantifier with nothing to repeat".to_string()))
             }
@@ -343,10 +582,13 @@ impl Parser {
     }
 
     fn parse_group(&mut self, depth: u32) -> Result<Ast, ParseError> {
-        if depth + 1 > NEST_LIMIT {
-            return Err(ParseError(format!(
-                "pattern nested too deeply (> {NEST_LIMIT})"
-            )));
+        if depth as usize + 1 > self.max_nesting || depth >= NEST_LIMIT {
+            if self.checked_profile {
+                self.checked_failure = Some(CheckedFailureKind::Resource(
+                    CheckedParseResource::NestingDepth,
+                ));
+            }
+            return Err(ParseError("resource limit: nesting depth".into()));
         }
         self.bump(); // '('
         let capture = if self.peek() == Some('?') {
@@ -354,10 +596,14 @@ impl Parser {
             match self.bump() {
                 Some(':') => None,
                 other => {
+                    if self.checked_profile {
+                        self.checked_failure =
+                            Some(CheckedFailureKind::Unsupported("group construct"));
+                    }
                     return Err(ParseError(format!(
                         "unsupported group flag `(?{}`",
                         other.map(String::from).unwrap_or_default()
-                    )))
+                    )));
                 }
             }
         } else {
@@ -379,6 +625,33 @@ impl Parser {
         let c = self
             .bump()
             .ok_or_else(|| ParseError("trailing backslash".to_string()))?;
+        if self.checked_profile
+            && !matches!(
+                c,
+                '.' | '*'
+                    | '+'
+                    | '?'
+                    | '('
+                    | ')'
+                    | '['
+                    | ']'
+                    | '{'
+                    | '}'
+                    | '|'
+                    | '^'
+                    | '$'
+                    | '\\'
+                    | '-'
+            )
+        {
+            let feature = if c.is_ascii_digit() {
+                "backreference"
+            } else {
+                "escape"
+            };
+            self.checked_failure = Some(CheckedFailureKind::Unsupported(feature));
+            return Err(ParseError(format!("unsupported {feature} `\\{c}`")));
+        }
         let u = self.flags.unicode;
         Ok(match c {
             'd' => Ast::Class(digit_class(u, false)),
@@ -443,6 +716,10 @@ impl Parser {
         loop {
             match self.peek() {
                 None => return Err(ParseError("unclosed character class `[`".to_string())),
+                Some(']') if first && self.checked_profile => {
+                    self.checked_failure = Some(CheckedFailureKind::Invalid);
+                    return Err(ParseError("empty or leading-`]` class".into()));
+                }
                 Some(']') if !first => {
                     self.bump();
                     break;
@@ -450,15 +727,41 @@ impl Parser {
                 _ => {}
             }
             first = false;
+            if self.checked_profile && self.peek() == Some('-') {
+                self.checked_failure = Some(CheckedFailureKind::Invalid);
+                return Err(ParseError("unescaped leading class hyphen".into()));
+            }
+            let lo_start = self.pos;
             let lo = self.class_char()?;
+            let lo_escaped = self.chars.get(lo_start) == Some(&'\\');
             match lo {
                 ClassItem::Range(r) => ranges.extend(r), // `\d` etc. inside a class
                 ClassItem::Char(c) => {
-                    // Possible `c-d` range (but `-` right before `]` is literal).
-                    if self.peek() == Some('-') && self.chars.get(self.pos + 1) != Some(&']') {
+                    if self.checked_profile
+                        && self.peek() == Some('-')
+                        && self.peek_at(self.pos + 1) == Some(']')
+                    {
+                        self.checked_failure = Some(CheckedFailureKind::Invalid);
+                        return Err(ParseError("unescaped trailing class hyphen".into()));
+                    }
+                    // A checked range requires two unescaped scalar endpoints.
+                    if self.peek() == Some('-') && self.peek_at(self.pos + 1) != Some(']') {
+                        if self.checked_profile && lo_escaped {
+                            self.checked_failure = Some(CheckedFailureKind::Invalid);
+                            return Err(ParseError(
+                                "escaped class item cannot be a range endpoint".into(),
+                            ));
+                        }
                         self.bump(); // '-'
+                        let hi_start = self.pos;
                         match self.class_char()? {
                             ClassItem::Char(hi) => {
+                                if self.checked_profile && self.chars.get(hi_start) == Some(&'\\') {
+                                    self.checked_failure = Some(CheckedFailureKind::Invalid);
+                                    return Err(ParseError(
+                                        "escaped class item cannot be a range endpoint".into(),
+                                    ));
+                                }
                                 if (c as u32) > (hi as u32) {
                                     return Err(ParseError(format!(
                                         "invalid class range {c}-{hi}"
@@ -478,17 +781,32 @@ impl Parser {
                 }
             }
         }
-        Ok(Ast::Class(make_class(negated, ranges)))
+        let class = if self.max_steps.is_some() {
+            self.make_class_checked(negated, ranges)?
+        } else {
+            make_class(negated, ranges)
+        };
+        Ok(Ast::Class(class))
     }
 
     /// One element inside `[...]`: a literal char or an embedded class escape.
     fn class_char(&mut self) -> Result<ClassItem, ParseError> {
         let u = self.flags.unicode;
         match self.bump() {
+            Some('-') if self.checked_profile => {
+                self.checked_failure = Some(CheckedFailureKind::Invalid);
+                Err(ParseError(
+                    "unescaped class hyphen must be escaped or used as a range".into(),
+                ))
+            }
             Some('\\') => {
                 let c = self
                     .bump()
                     .ok_or_else(|| ParseError("trailing backslash in class".to_string()))?;
+                if self.checked_profile && !matches!(c, ']' | '\\' | '-' | '^') {
+                    self.checked_failure = Some(CheckedFailureKind::Unsupported("class escape"));
+                    return Err(ParseError(format!("unsupported class escape `\\{c}`")));
+                }
                 Ok(match c {
                     'd' => ClassItem::from(digit_class(u, false)),
                     'w' => ClassItem::from(word_class(u, false)),
