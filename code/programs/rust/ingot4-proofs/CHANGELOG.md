@@ -1,5 +1,54 @@
 # Changelog
 
+## 0.4.0
+
+Security review at push (INFO items taken): `stack_mod_native` no longer indexes past the three
+slots on a push at `ptr = 3` (outside the invariant, never compared; it now writes no slot, as the
+bit-vector form does), and `tests/words.rs` accepts a row with `inv` only at rung `tested` (read
+alone). Receipt: only the `spec` source digests of the ten rows citing `stack_inv.rs` changed.
+
+Review fixes (slice 2):
+
+- `tests/reset_inv.rs`: the "reset removed" test was mislabelled (`FlopSibling` makes a DFF_S, which
+  sets the flop). It is renamed `a_flop_that_is_set_instead_of_reset...`; a new test really removes
+  the reset (hand-built `FlopKind::Dff`, `r = None`) at the first, a middle and the last flop of all
+  eight blocks and asserts the counterexample is on that bit.
+- `stack_inv::stack_mod_native` and `stack3_under_inv_claim`: an independently written native-integer
+  form for the enumerated W = 3 under-Inv claim (VER18 7.5). Receipt: only the `spec` source-digest
+  field changed, on every row citing `stack_spec.rs` or `stack_inv.rs` (their source text changed);
+  no verdict, count or control changed.
+- `check_bytes` calls `hw_proof::check` again; a non-UTF-8 receipt is refused (`HW09`) directly.
+- The teeth test names `rst` as the receipt's claim does and asserts `rst = 0` in the counterexample.
+- `stack_inv.rs` and the README state that under the invariant `StackModSpec` equals `StackSpec`, so
+  the under-Inv rows are entailed by the all-states rows; the duplicate `gather` is shared.
+- VER18 12.2: the slice-2 paragraph moved below the claim table, which is whole again.
+
+Slice 2 claims (VER18 5.3, 5.5, 8.8, 12.2, 12.3): reset, the stack-pointer invariant, and the
+stack stated under it.
+
+- `src/reset_spec.rs`: `RstAt` (the `rst` predicate, by port index; a test checks the port is
+  named `rst`) and `reset` claims, `<block>/reset` for `pc-w8`, `pc-w12`, `acc-cy`,
+  `stack-w8`, `stack-w12`, `model/stack-d3-w3`, `regfile-16x4` and `model/regfile-4x1`: from any state, with
+  `rst = 1`, one clock gives all-zero (PF46 section 5, PF46d section 7), no don't-care flop.
+- `src/stack_inv.rs`: `PtrNotThree` (`NOT(ptr[1] AND ptr[0])`, VER18 12.3), the three invariant
+  claims `inv/stack-ptr-w8`, `inv/stack-ptr-w12`, `model/inv/stack-ptr-w3` (1-induction, base and
+  step rows), and `StackModSpec`, the pure mod-3 stack with nothing about `ptr = 3`, in three
+  step claims `stack-w8-under-inv`, `stack-w12-under-inv`, `model/stack-d3-w3-under-inv` that cite
+  the invariant and the reset claim. The all-states stack claims are kept. The netlist satisfies
+  the invariant at every width.
+- The necessity control (VER18 7.2) is a test, because the engine has no `M-relax`: the same pure
+  specification without `with_inv` is SAT with `ptr = 3`.
+- `regfile-16x4/reset` (64 flops, all zero) is the eighth reset claim, added once the engine's control
+  search reserved slots for flop and reset-network edits (it had refused the claim with `HW06`).
+- Receipt: 25 claims, 36 rows; `gen` and `check` about 0.8 s and 12 MB in release.
+- `compare_receipt` (new) is the comparison half of `check_bytes`; `tests/hostile.rs` generates the
+  receipt once (`OnceLock`) and compares every tampered copy against it, with full sampling in both
+  profiles (a flipped byte at every 100th position, a forged digest in every row), instead of
+  regenerating per case. `check_bytes` stays covered end to end.
+- Tests: `tests/reset_inv.rs` (12). Existing count assertions updated (`engine.rs`, `hostile.rs`);
+  `words.rs` accepts a row stated under an invariant as `tested` when read alone.
+- VER18 12.2/12.3 updated: per-width ids for the invariant and the under-invariant stack claim.
+
 ## 0.3.0
 
 Slice #20804 (step-equivalence part): the return stack and the register file.
