@@ -150,18 +150,30 @@ Assets are collected by the provider (`assets(): {route, bytes}[]`, sorted by
 route) and emitted by the site's render stage as ordinary routes; no stage writes
 files itself.
 
-### 3.3 Alt text and the relationship summary (MD03 §6)
+### 3.3 Accessible name, description and relationship summary (MD03 §6)
 
-* `alt` is short and deterministic: `"<Family> diagram: <N> nodes, <M> connections."`
-  plus the title when the IR has one. It never repeats every label.
-* `relations` is the complete textual explanation, one string per edge, in IR
-  order: `"ROUTING to SCANNING (subcommand consumed)"`, plus a first entry per
-  isolated node (`"EXTRA (no connections)"`). Direction words follow edge `kind`.
+* Every publishable diagram has a meaningful authored title, taken from the
+  Mermaid diagram title or accessibility title. Empty titles and generic labels
+  such as `Flowchart` or `6 nodes, 5 connections` do not qualify. A release
+  configured to require diagrams fails closed when this title is missing.
+* `alt` is a short useful alternative derived from the authored title. Counts
+  may follow it, but counts alone are not acceptable. The release gate rejects
+  empty, generic or title-less alternatives.
+* The figure has a linked description and the complete `relations` list remains
+  available as ordinary document text. The description may be authored or
+  generated from the graph. `relations` contains one string per edge, in IR
+  order, plus one line for every isolated node. The release gate checks that
+  each node and edge is represented, including duplicate relationships.
+* Use native `<figure>` / `<figcaption>` semantics. The figure's accessible
+  name points to its authored title; its description points to the description
+  and complete relationship list. IDs are unique per occurrence and every
+  `aria-labelledby` / `aria-describedby` reference resolves exactly once. Do
+  not add redundant roles to native elements.
 * The page renders the list as ordinary text inside the same `<figure>`:
   visible `<ul>` up to 12 relations, otherwise a native `<details>` whose
   `<summary>` states the count (the text stays in the DOM and is not source-only).
-* A `<figcaption>` names the family and counts. The escaped Mermaid source is
-  offered in a second `<details>`.
+* A `<figcaption>` presents the authored title and concise caption. The escaped
+  Mermaid source is offered in a second `<details>`.
 * All text is HTML-escaped by the renderer; labels are data (MD04 "Strings").
 
 ### 3.4 Determinism, identity, caching
@@ -231,7 +243,8 @@ error instead.
 ### 3.8 Page and responsive contract
 
 `<figure class="diagram">` containing `<img src alt width height loading="lazy"
-decoding="async">`, caption, relation list and source `<details>`. CSS:
+decoding="async">`, a title-linked `<figcaption>`, linked description,
+relation list and source `<details>`. CSS:
 `img{max-width:100%;height:auto}` with the intrinsic `width`/`height` attributes
 reserving aspect-ratio space (no layout shift, no JS). The figure is a block with
 `min-width:0` so flex/grid parents cannot be forced wider. Diagrams are rendered
@@ -241,7 +254,10 @@ wider than the readable-size threshold at 320 px, i.e. natural width > 640 CSS p
 at 14 px labels, so effective label size < 7 px) use the MD03 local scroll region:
 a `role="region"` `tabindex="0"` labelled wrapper with visible instructions and a
 link to the full-size asset. Slice 1 emits the region when natural width exceeds
-the threshold and otherwise scales.
+the threshold and otherwise scales. Release qualification checks emitted HTML
+for missing/generic alternatives, absent titles/descriptions, incomplete
+relationships, duplicate or unresolved IDs, and unlabelled or unfocusable local
+scrolling; failures identify the route and diagram occurrence.
 
 ### 3.9 Capabilities and Forme fit
 
