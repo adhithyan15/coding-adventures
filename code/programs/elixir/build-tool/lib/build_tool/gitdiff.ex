@@ -13,7 +13,8 @@ defmodule BuildTool.GitDiff do
 
   The detection pipeline has two stages:
 
-    1. **Get changed files** — run `git diff --name-only <base>...HEAD` to get
+    1. **Get changed files** — run
+       `git diff --no-renames --name-only -z <base>...HEAD` to get
        a list of file paths that changed since the branch diverged from the base.
        Uses three-dot diff (merge base) which shows changes specific to the
        current branch. Falls back to two-dot diff if three-dot fails.
@@ -45,28 +46,39 @@ defmodule BuildTool.GitDiff do
   # ---------------------------------------------------------------------------
 
   @doc """
-  Runs `git diff --name-only <base>...HEAD` and returns the list of changed
-  file paths relative to the repo root.
+  Runs `git diff --no-renames --name-only -z <base>...HEAD` and returns the
+  list of changed file paths relative to the repo root.
 
   Uses three-dot diff first (merge base). Falls back to two-dot diff if
   three-dot fails. Returns an empty list if both fail.
+
+  Three arguments matter:
+
+    * `-z` ends each path with a NUL byte and prints its bytes untouched.
+      Without it git wraps any path holding non-ASCII bytes, `"`, a backslash
+      or a control character in quotes and C-escapes it. Such a string starts
+      with a quote, matches no package prefix, and the package is silently
+      skipped.
+    * `--no-renames` lists a rename as its old path and its new path, so the
+      package a file left is rebuilt as well as the one it joined.
+    * The closing `--` ends the revisions. Without it, a committed file named
+      like a revision makes git refuse to answer.
+
+  Git's warnings stay on stderr. Merging them into the output would splice
+  warning text into the first path.
   """
   def get_changed_files(repo_root, diff_base) do
+    command = ["diff", "--no-renames", "--name-only", "-z"]
+
     # Try three-dot diff first (merge base).
-    case System.cmd("git", ["diff", "--name-only", diff_base <> "...HEAD"],
-           cd: repo_root,
-           stderr_to_stdout: true
-         ) do
+    case System.cmd("git", command ++ [diff_base <> "...HEAD", "--"], cd: repo_root) do
       {output, 0} ->
-        parse_diff_output(output)
+        parse_nul_paths(output)
 
       _ ->
         # Fallback: two-dot diff.
-        case System.cmd("git", ["diff", "--name-only", diff_base, "HEAD"],
-               cd: repo_root,
-               stderr_to_stdout: true
-             ) do
-          {output, 0} -> parse_diff_output(output)
+        case System.cmd("git", command ++ [diff_base, "HEAD", "--"], cd: repo_root) do
+          {output, 0} -> parse_nul_paths(output)
           _ -> []
         end
     end
@@ -207,11 +219,35 @@ defmodule BuildTool.GitDiff do
   # Helpers
   # ---------------------------------------------------------------------------
 
-  defp parse_diff_output(output) do
-    output
-    |> String.trim()
-    |> String.split("\n")
-    |> Enum.map(&String.trim/1)
-    |> Enum.filter(&(&1 != ""))
+  # Split NUL-terminated git output into paths:
+  #
+  #     "a/x.ex\0b/y.ex\0"  ->  ["a/x.ex", "b/y.ex"]
+  #
+  # Nothing is trimmed: spaces and newlines are legal parts of a file name.
+  # Output that does not end in NUL was cut short. A partial list would
+  # silently skip packages, so it is treated like a failed diff.
+  @doc false
+  def parse_nul_paths(output) do
+    if String.ends_with?(output, <<0>>) do
+      output
+      |> :binary.split(<<0>>, [:global])
+      |> Enum.reject(&(&1 == ""))
+      |> Enum.map(&replace_invalid_utf8/1)
+    else
+      []
+    end
+  end
+
+  # File names are bytes, but the glob matcher works on Unicode text. A byte
+  # that is not UTF-8 becomes U+FFFD, which leaves the leading package
+  # directory intact for prefix matching.
+  defp replace_invalid_utf8(path) do
+    case :unicode.characters_to_binary(path) do
+      valid when is_binary(valid) ->
+        valid
+
+      {_error, valid, <<_bad, rest::binary>>} ->
+        valid <> "\uFFFD" <> replace_invalid_utf8(rest)
+    end
   end
 end

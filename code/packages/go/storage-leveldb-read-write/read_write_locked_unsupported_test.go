@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	storageleveldbdirectorylock "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-directory-lock"
+	storageleveldbwalcatalogrecovery "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-wal-catalog-recovery"
 	storageleveldbwaltailrestore "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-wal-tail-restore"
 )
 
@@ -32,6 +33,31 @@ func TestOpenLockedRootUnsupportedHasNoDatabaseEffects(t *testing.T) {
 	}
 	if _, err := root.Stat("LOCK"); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("unsupported OpenLockedRoot created LOCK: %v", err)
+	}
+	boundedDB, boundedReceipt, boundedErr := OpenLockedRootWithWALBudget(root, testLimits(), storageleveldbwalcatalogrecovery.Budget{MaxSelectedFiles: 1})
+	if boundedDB.state != nil || boundedReceipt != (storageleveldbwaltailrestore.Receipt{}) || !errors.Is(boundedErr, storageleveldbdirectorylock.ErrUnsupported) {
+		t.Fatalf("unsupported bounded open returned state/receipt/error: %v %+v %v", boundedDB.state, boundedReceipt, boundedErr)
+	}
+	if _, err := root.Open("LOCK"); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("unsupported OpenLockedRootWithWALBudget created LOCK: %v", err)
+	}
+	closedRoot, err := os.OpenRoot(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := closedRoot.Close(); err != nil {
+		t.Fatal(err)
+	}
+	closedBounded, closedBudgetReceipt, closedBudgetErr := OpenLockedRootWithWALBudget(closedRoot, testLimits(), storageleveldbwalcatalogrecovery.Budget{})
+	if closedBounded.state != nil || closedBudgetReceipt != (storageleveldbwaltailrestore.Receipt{}) || closedBudgetErr != storageleveldbdirectorylock.ErrUnsupported {
+		t.Fatalf("unsupported bounded open inspected closed root: db=%v receipt=%+v err=%v", closedBounded.state, closedBudgetReceipt, closedBudgetErr)
+	}
+	retainedDB, retryReceipt, retryErr := RetryLockedRoot(closedRoot, testLimits())
+	if retainedDB.state != nil || retryReceipt.Bootstrap.Projection != 0 || retryErr != storageleveldbdirectorylock.ErrUnsupported {
+		t.Fatalf("unsupported retry touched closed root: db=%v receipt=%+v err=%v", retainedDB.state, retryReceipt, retryErr)
+	}
+	if _, _, err := RetryLockedRoot(nil, testLimits()); err != storageleveldbdirectorylock.ErrNilRoot {
+		t.Fatalf("unsupported nil retry=%v, want ErrNilRoot", err)
 	}
 	db, createReceipt, err := CreateLockedRoot(root, testLimits())
 	if db.state != nil || createReceipt != (CreateReceipt{}) {

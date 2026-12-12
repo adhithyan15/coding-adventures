@@ -46,6 +46,44 @@
 13. **Package READMEs** — Every package must have its own README.md describing what it does, how it fits in the stack, and usage examples.
 14. **Literate programming** — All code must use Knuth-style literate programming. Explanations, truth tables, diagrams, analogies, and examples belong inline with the code. Someone new to programming should be able to learn from reading the source.
 15. **Linting required** — All Python code must pass ruff. All Ruby code must pass standardrb. All Go code must pass go vet.
+16. **Dependency injection and narrow interfaces are the default** — Inject
+    services and replaceable collaborators through explicit constructor or
+    function parameters. Define small contracts around the consumer's actual
+    needs; do not pass a whole service container or create concrete backends
+    inside reusable code. Assemble concrete implementations at the application
+    boundary, without global service locators or implicit singleton backends.
+17. **Host services behind interfaces** — Reusable core code must never depend
+    directly on host filesystem/File APIs or other ambient services (network,
+    clocks, randomness, environment, standard streams, processes, or platform
+    FFI). Declare requirements in `required_capabilities.json` and generate the
+    narrow, language-appropriate interfaces from those declarations. Libraries
+    accept capabilities; the consumer explicitly links or injects scoped
+    implementations at the application boundary. Generated library interfaces
+    must not acquire host authority or default to a native backend. Contracts
+    must support alternate OSes and file-like backends without requiring native
+    paths or descriptors. Follow [VER00 §8.6.4](code/specs/VER00-verified-shipping-program.md#864-libraries-take-capabilities-as-arguments),
+    including handle attenuation and sealing; interfaces alone are not a
+    sandbox. Record generation gaps explicitly and use narrow injected bridges
+    while migrating incrementally. See the [host-service interface lesson](lessons.d/reusable-code-must-receive-host-services-through-narrow-interfaces.md).
+18. **Grant the smallest authority** — Capability grants belong to explicit
+    bindings, not a process-global permission switch. Scope each grant to the
+    needed operations and resources: reading one file grants read access to
+    that exact file, not its directory, siblings, or write access. Broader
+    targets or wildcards for scopeable resources require a demonstrated need
+    and explicit review. A consumer's wider authority must be attenuated before
+    delegation; neither an injected provider nor a dependency may widen it.
+19. **Capability checks are defense in depth** — `required_capabilities.json`
+    drives generated interfaces, independent static analysis and scoped runtime
+    validation. Analyze code and adapter/dependency boundaries for undeclared
+    operations, out-of-scope targets and direct host-API escapes; an unresolved
+    analysis is not a clean pass. Add increasingly stringent tests, observed
+    sandbox checks and artifact/release verification. Assume each layer can be
+    defeated individually: combine independent checks, test the checks with
+    negative controls, and document assumptions, coverage gaps and bypasses.
+    The goal is cumulative friction and reviewable evidence, not an absolute
+    safety claim. Roll out gates incrementally without calling missing checks
+    passed. See [Spec 13](code/specs/13-capability-security.md) and
+    [VER00 §8](code/specs/VER00-verified-shipping-program.md).
 
 ## Workflow
 
@@ -66,6 +104,23 @@
   4. Never remove a worktree whose PR is still open, that is `locked`, or that another session is using.
   5. Keep worktrees under `.claude/worktrees/` or `.codex/worktrees/`; do not scatter them elsewhere on disk.
   6. If you must leave a worktree behind with unmerged work, say why in the PR or hand-off.
+
+## Web consumers
+
+- **Mobile is a first-class consumer.** Responsive design is a release acceptance
+  requirement for **every page**, including landing/product/package pages,
+  documentation, blog pages, demos and generated reports, whether or not they
+  contain diagrams. Cover navigation, tables, code blocks, forms and media as
+  well as prose. Derive coverage from every built HTML route, not sampled pages;
+  follow [PF02](code/specs/PF02-every-page-responsive-acceptance.md). Design for
+  320 CSS pixels first, then verify wider viewports, zoom,
+  keyboard/touch use and light/dark themes. Require readable content, complete
+  geometry and no page-level horizontal overflow. Hiding overflow or shrinking
+  text until it fits is not a fix. Dense diagrams may use an explicitly labelled,
+  keyboard-focusable local scroll region with visible instructions, a full-size
+  link and an accessible relationship summary. Follow
+  [MD03](code/specs/MD03-static-responsive-diagrams.md) for static diagram output;
+  missing mobile evidence must not be reported as a pass.
 
 ## Build System
 

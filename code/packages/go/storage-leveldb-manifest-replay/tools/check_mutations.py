@@ -57,3 +57,10 @@ mutation(
     "TestSourceAndEditErrorsAreExactAndSticky",
     "sticky edit failure",
 )
+mutation(
+    "validate-version-edit-before-advancing-safe-end",
+    "edit, err := storageleveldbversionedit.Decode(lowerRecord.Bytes, state.maxEntries, state.maxField)",
+    "state.lastRecordEnd, state.hasLastRecordEnd = state.lower.LastRecordEnd()\n\tedit, err := storageleveldbversionedit.Decode(lowerRecord.Bytes, state.maxEntries, state.maxField)",
+    "TestLastRecordEndDoesNotCrossCompleteInvalidVersionEdit",
+    "invalid edit advanced safe end",
+)

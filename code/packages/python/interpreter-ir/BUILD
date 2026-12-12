@@ -1,3 +1,1 @@
-uv venv --quiet --clear
-uv pip install -e ".[dev]" --quiet
-.venv/bin/python -m pytest tests/ -v --cov=interpreter_ir --cov-report=term-missing
+PYTHONPATH="src:../test-bootstrap/src" python3 tests/run_tests.py

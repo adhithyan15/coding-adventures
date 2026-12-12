@@ -7,7 +7,7 @@
  *   wrong argument count             -> TypeError
  * JS has no int type: 1.0 === 1, so 1.0 is accepted (it is the same value).
  */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import {
   AND, NAND, NOR, NOT, OR, XNOR, XOR,
   nandAnd, nandNot, nandOr, nandXor, xorN, andN, orN,

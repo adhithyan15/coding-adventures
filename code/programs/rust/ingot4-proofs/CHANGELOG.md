@@ -2,6 +2,11 @@
 
 ## 0.4.0
 
+Security review at push (INFO items taken): `stack_mod_native` no longer indexes past the three
+slots on a push at `ptr = 3` (outside the invariant, never compared; it now writes no slot, as the
+bit-vector form does), and `tests/words.rs` accepts a row with `inv` only at rung `tested` (read
+alone). Receipt: only the `spec` source digests of the ten rows citing `stack_inv.rs` changed.
+
 Review fixes (slice 2):
 
 - `tests/reset_inv.rs`: the "reset removed" test was mislabelled (`FlopSibling` makes a DFF_S, which
@@ -98,6 +103,11 @@ Slice #20802: `step-equiv` claims for the sequential blocks.
   text (crate description, headers, BUILD comment, VER18 14.3) brought up to date.
 
 ## 0.1.0
+
+Security review at push: the `wrote <path>` and `<path> is current` success lines escape the
+receipt path through the same `show()` as every error line (a newline, ESC or bidi override in
+`--receipt` reached stdout raw); a test pins it and fails without the fix. The capability file now
+says that only `..` is refused and absolute paths are the caller's choice.
 
 Review round 1: the sabotage sweep is the whole catalogue (514/372/24, all caught, asserted
 equal to the total); each block's module is the netlist top (`module ingot4_alu`, no wrapper);

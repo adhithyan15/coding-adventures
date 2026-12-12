@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import pytest
+from _harness import raises
 
 from intel8080_gatelevel.alu import ALU8080
 
@@ -221,5 +221,5 @@ class TestALUSpecial:
         assert r.result == 0x63
 
     def test_unknown_op(self) -> None:
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             self.alu.execute(16, 0, 0, False, False)

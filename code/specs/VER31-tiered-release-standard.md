@@ -389,8 +389,12 @@ cover that set (git-tracked files only; build outputs such as `dist/` are covere
 | F10 | The generated report ships verbatim and is about this code | `ca-assurance-report --check` passes at the tagged commit (and `--check-lane` for a lane package). The report is fresh: the gate re-runs the package BUILD, which re-derives every evidence manifest from real runs (and checks the generated harness against the `.warrant`), and then requires `git diff --exit-code` on the package directory, so the committed evidence must reproduce byte for byte. (LV-007a replaced "the report's `commit` is an ancestor of the tag": the `commit` field is a generator argument, and squash merges keep feature-branch commits off `main`.) The committed `ASSURANCE.md` must equal a fresh rendering. The built artifact contains `assurance_report.json` byte-identical to the checked file, and a generated `ASSURANCE.md` (section 8), even when the verdict is `report-only`. |
 | F11 | Version | The tag version equals the manifest version; the major version is `0` unless the release tier is `proved` or higher; the version is not already on the registry. |
 | F12 | Supply chain | Published by OIDC trusted publishing with no long-lived registry token in the workflow, with a build-provenance attestation for the exact artifact. The one exception is a package's first version (section 9.3). |
+| F13 | Independent capability qualification (VER35d) | Required for every supported publication lane independently of behavior tier. No independently qualified VER35 candidate/checker handoff is wired yet, so the trusted gate reports `not-run` and blocks eligibility. Declaration/certificate labels, builder `jail-live` facts, diagnostic modes and owner signatures cannot discharge it. [VER35d](VER35d-required-capability-floor.md) defines adoption and #21161's required independent source/export/interface/static/runtime/evidence/artifact/policy binding. |
 
-A package that fails any floor check is not published at any tier.
+A package with any failing or unrun required floor check is not published at
+any tier. F13 currently blocks every supported publication lane until the
+independent qualifier is implemented; claim tiers and diagnostic ASSURANCE
+generation remain available and do not confer release approval.
 
 ---
 
@@ -1012,10 +1016,13 @@ of our own verification tools, whatever the report lists, applies to a claim wit
 (`tcb.drat.checker-correct`, `tcb.bitblast.encoding-correct`, `tcb.symexec.engine-correct`)
 for a `pif:` claim whose proof uses no solver (VER34 6.5: "none from the solver"); a claim
 whose claim file is a reconstructed solver proof lists the ids VER34 6.7 names. The bucket
-file cannot move any of these out of (c), and a `proof.discharged` id closes nothing unless
-the catalogue marks it `discharged` too, both as section 4 already says. Bucket of
-`kernel.logic.consistent`: (c) and open, as follow-up item V3 records; classical claims
-reach `checked` at best until the owner decides VER11a Q5.
+file cannot move any of these out of (c), except `kernel.logic.consistent`, and a
+`proof.discharged` id closes nothing unless the catalogue marks it `discharged` too, both as
+section 4 already says. Bucket of `kernel.logic.consistent`: (a), a floor, by the owner's
+decision on VER11a Q5 (2026-11-23, confirmed 2026-12-07; section 13.7). It is the one id
+here that is not a tool of ours: it is the consistency of Lean's logic, which nothing can
+discharge. Until the owner signs bucket-file revision 2 it has no bucket, and a claim that
+names it fails the gate.
 
 What a `pif:` certificate is worth on the ladder is VER34 6.5 and 6.7's table: a bounded
 statement is `bounded(k)` with no solver id; a statement for every input is `checked`, or
@@ -1140,7 +1147,7 @@ compares the two. It moves into 3.5 when the owner signs revision 2.
 | Id | Proposed bucket | Closed by |
 |---|---|---|
 | `kernel.checker.correct` | (c) | independent agreement, per claim (VER11a Q6; KRN-019, PIF-010) |
-| `kernel.logic.consistent` | (c), open | owner decision on VER11a Q5 (proposed (a)); cannot be discharged by evidence |
+| `kernel.logic.consistent` | (a), floor | owner decision on VER11a Q5 (2026-11-23, confirmed 2026-12-07); cannot be discharged by evidence |
 | `spec.goal.faithful` | (b) | signature on `goals-sha256` (13.1) |
 | `pif.reader.correct` | (c) | independent agreement of a second reader (VER32 9.2) |
 | `pif.prelude.faithful` | (b) | signature on the PIF prelude digest (13.1) |
@@ -1153,8 +1160,23 @@ compares the two. It moves into 3.5 when the owner signs revision 2.
 | `adl.wir-abi.faithful` | (b) | signature on the encoding file digest; opened at A3, registered now (PIF-016a) |
 | `tcb.vcgen.claim-faithful` | (c) | retiring the DRAT route or a kernel-reconstructed proof; opened at A1, registered now (ADL-006a) |
 
-With these, the bucket file has 97 ids: (a) 35 (unchanged), (b) 10 (five new), (c) 52
-(eight new). `logic_gates.model.faithful`, which VER33's scheme `<pkg>.model.faithful` could
+Revision 2 also carries the owner's VER11a Q7 decision (2026-11-23, confirmed 2026-12-07),
+which moves two existing ids. Under section 3.4 a bucket move amends that section and the
+bucket file together, so this is proposed text for section 3.4, effective when the owner
+signs revision 2:
+
+| Id | From | To | Why |
+|---|---|---|---|
+| `wir.cost.step-model` | (c) | (b) | what a "step" costs is a definition a person accepts; closed by the signed statement sign-off |
+| `wir.memory.provenance-model` | (c) | (b) | what an "address" means is a definition a person accepts; closed by the signed statement sign-off |
+
+VER11a Q3's `src.rust.lean-semantics.faithful` is not registered yet; it enters as (b) at
+K-M2. Follow-up item V3's "(c), open" for `kernel.logic.consistent` was the standing
+position until the owner's confirmation and is kept above as history.
+
+With these, the bucket file has 97 ids: (a) 36 (one new floor), (b) 12 (five new, two
+moved), (c) 49 (seven new, two moved out). `logic_gates.model.faithful`, which VER33's
+scheme `<pkg>.model.faithful` could
 instantiate, is **not** registered: VER32 9.2 pins the spelling `gates.model.faithful`.
 The ids VER32 and VER33 list for later milestones (`gates.nand.primitive-contract`, the
 `wir.*` ids G-M2 relies on, `gates.compose.*`, `wir.semantics.lean-faithful`,
@@ -1212,5 +1234,6 @@ only if later provisions or registrations are separately considered.
 (1) Approve 13.1 to 13.6. (2) Approve reusing the namespace
 `coding-adventures-statement` for `pif-signoff 1` (the alternative is a new namespace and a
 signers-chain revision). (3) Confirm `kernel.logic.consistent` is registered as (c), open, with
-VER11a Q5 left for a separate decision. (4) Confirm `gates.model.faithful`, not
+VER11a Q5 left for a separate decision. *(Superseded 2026-12-07: the owner confirmed Q5,
+and the proposal registers it as an (a) floor; see 13.7.)* (4) Confirm `gates.model.faithful`, not
 `logic_gates.model.faithful`. (5) Approve extending the catalogue's family list.

@@ -1,0 +1,1 @@
+- Claims lint path check now asks git (`git ls-tree` at HEAD) instead of the filesystem, so sparse and full checkouts agree; a TODO points at the canonical `code/scripts/portfolio_claims_lint.py` (PR #20596) that should replace `claims.ts` once on main.

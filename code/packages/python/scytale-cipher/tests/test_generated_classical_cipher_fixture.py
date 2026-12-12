@@ -6,8 +6,25 @@
 # fmt: off
 """Generated native consumer for the normative Scytale fixture cases."""
 
-import pytest
+from contextlib import contextmanager
+import re
+from collections.abc import Iterator
 from scytale_cipher import brute_force, decrypt, encrypt
+
+class _ExcInfo:
+    value: BaseException
+
+@contextmanager
+def _raises(exc_type: type[BaseException], match: str | None = None) -> Iterator[_ExcInfo]:
+    info = _ExcInfo()
+    try:
+        yield info
+    except exc_type as exc:
+        if match is not None and not re.search(match, str(exc)):
+            raise AssertionError(f"Pattern {match!r} did not match {str(exc)!r}") from exc
+        info.value = exc
+        return
+    raise AssertionError(f"Expected {exc_type} to be raised")
 
 def test_generated_classical_cipher_scytale_cases() -> None:
     # classical-ciphers-v1-scytale-worked-encrypt
@@ -37,11 +54,11 @@ def test_generated_classical_cipher_scytale_cases() -> None:
     # classical-ciphers-v1-scytale-empty-before-high-key
     assert decrypt("".join(map(chr, ())), 8194) == "".join(map(chr, ()))
     # classical-ciphers-v1-scytale-invalid-low-key
-    with pytest.raises(ValueError) as invalid_error0:
+    with _raises(ValueError) as invalid_error0:
         encrypt("".join(map(chr, (65,))), 1)
     assert ("".join(map(chr, (115, 99, 121, 116, 97, 108, 101, 45, 105, 110, 118, 97, 108, 105, 100, 45, 107, 101, 121))) if str(invalid_error0.value).startswith("".join(map(chr, (75, 101, 121, 32, 109, 117, 115, 116)))) else "".join(map(chr, (117, 110, 101, 120, 112, 101, 99, 116, 101, 100, 45, 101, 114, 114, 111, 114)))) == "".join(map(chr, (115, 99, 121, 116, 97, 108, 101, 45, 105, 110, 118, 97, 108, 105, 100, 45, 107, 101, 121)))
     # classical-ciphers-v1-scytale-invalid-high-key
-    with pytest.raises(ValueError) as invalid_error1:
+    with _raises(ValueError) as invalid_error1:
         decrypt("".join(map(chr, (65, 66, 67))), 4)
     assert ("".join(map(chr, (115, 99, 121, 116, 97, 108, 101, 45, 105, 110, 118, 97, 108, 105, 100, 45, 107, 101, 121))) if str(invalid_error1.value).startswith("".join(map(chr, (75, 101, 121, 32, 109, 117, 115, 116)))) else "".join(map(chr, (117, 110, 101, 120, 112, 101, 99, 116, 101, 100, 45, 101, 114, 114, 111, 114)))) == "".join(map(chr, (115, 99, 121, 116, 97, 108, 101, 45, 105, 110, 118, 97, 108, 105, 100, 45, 107, 101, 121)))
     # classical-ciphers-v1-scytale-brute-force-ascending
@@ -49,6 +66,6 @@ def test_generated_classical_cipher_scytale_cases() -> None:
     # classical-ciphers-v1-scytale-brute-force-short
     assert brute_force("".join(map(chr, (65, 66, 67)))) == []
     # classical-ciphers-v1-scytale-brute-force-preflight-limit
-    with pytest.raises(ValueError, match="".join(map(chr, (115, 99, 121, 116, 97, 108, 101, 45, 98, 114, 117, 116, 101, 45, 102, 111, 114, 99, 101, 45, 108, 105, 109, 105, 116)))):
+    with _raises(ValueError, match="".join(map(chr, (115, 99, 121, 116, 97, 108, 101, 45, 98, 114, 117, 116, 101, 45, 102, 111, 114, 99, 101, 45, 108, 105, 109, 105, 116)))):
         brute_force("".join(map(chr, (65,))) * 4097)
 # fmt: on

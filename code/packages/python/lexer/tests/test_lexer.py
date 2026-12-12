@@ -13,8 +13,7 @@ string, it produces the correct sequence of tokens.
 
 from __future__ import annotations
 
-import pytest
-
+from _harness import raises
 from lexer.tokenizer import Lexer, LexerConfig, LexerError, Token, TokenType
 
 
@@ -408,15 +407,15 @@ class TestErrors:
     """Test that the lexer raises appropriate errors for invalid input."""
 
     def test_unterminated_string(self) -> None:
-        with pytest.raises(LexerError, match="Unterminated string literal"):
+        with raises(LexerError, match="Unterminated string literal"):
             tokenize('"hello')
 
     def test_unterminated_string_with_escape_at_end(self) -> None:
-        with pytest.raises(LexerError, match="Unterminated string literal"):
+        with raises(LexerError, match="Unterminated string literal"):
             tokenize('"hello\\')
 
     def test_unexpected_character(self) -> None:
-        with pytest.raises(LexerError, match="Unexpected character"):
+        with raises(LexerError, match="Unexpected character"):
             tokenize("@")
 
     def test_unexpected_character_position(self) -> None:
@@ -428,7 +427,7 @@ class TestErrors:
             assert e.column == 5
 
     def test_unexpected_character_hash(self) -> None:
-        with pytest.raises(LexerError, match="Unexpected character"):
+        with raises(LexerError, match="Unexpected character"):
             tokenize("#")
 
     def test_unexpected_character_on_second_line(self) -> None:

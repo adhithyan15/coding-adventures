@@ -18,5 +18,4 @@ gate-netlist-format = { path = "../gate-netlist-format" }
 # The two 4004 oracles come from cpu-lockstep's feature-gated adapters.
 cpu-lockstep = { path = "../cpu-lockstep", features = ["gatelevel"] }
 intel4004-simulator = { path = "../intel4004-simulator" }
-nib-compiler = { path = "../nib-compiler" }
 hnl-builder = { path = "../hnl-builder" }

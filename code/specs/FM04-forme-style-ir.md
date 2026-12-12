@@ -940,6 +940,76 @@ Every translator MUST:
    compiler's "ship the minimum artifact" guarantee — a future
    property kind shouldn't fail today's builds.
 
+### 9.7 The Lattice web-theme path (`forme-style-lattice`)
+
+Lattice ([spec 17](17-lattice-transpiler.md)) is a CSS superset with
+variables, mixins and control flow. Forme sites that hand-author their
+stylesheet may write it as Lattice source and compile it at build time. This
+is a **web-theme path only**. It sits beside the Style IR, not inside it.
+
+**Coexistence.** The Style IR stays the format-neutral contract for HTML,
+terminal and LaTeX output. The CSS, LaTeX and terminal translators (§9.2-9.4)
+do not change, the kernel does not depend on Lattice, and no `StyleDocument`
+is derived from Lattice source. A site that wants Lattice opts in by adding
+`@coding-adventures/forme-style-lattice` to its own dependencies. A
+Lattice-authored fragment reaches a page as plain CSS text, the same shape a
+hand-written `.css` asset already has, so per-page slicing (FM06) sees ordinary
+rules and need not know the source language.
+
+**The transform.** `forme-style-lattice` exports one pure function:
+
+```ts
+compileLatticeStyle(
+  compiler: LatticeCompiler,
+  source: { name: string; text: string },
+  options?: { minified?: boolean },
+): { css: string; name: string }
+
+interface LatticeCompiler {            // the narrow, consumer-shaped contract
+  compile(text: string, options: { minified: boolean }): string;
+}
+```
+
+`LatticeCompiler` is satisfied by wrapping `transpileLattice` from
+`lattice-transpiler`, whose first-party lexer, parser, emitter and precompiled
+grammar modules are reused unchanged. The package never imports the compiler
+itself, so the compiler is injected at the application boundary
+(`createTranspilerLatticeCompiler()` is the one place that binds them, in a
+separate entry point). Tests inject a fake.
+
+**Boundary and capabilities.** The function takes text and returns text. It
+declares no capabilities (`required_capabilities.json` is empty). Reading the
+`.lattice` file and storing or inlining the emitted CSS are the site's
+scoped adapters: the site stage reads exactly its declared source files and
+writes nothing but its own emitted assets. The library has no filesystem,
+clock, environment or network access.
+
+**Errors.** Any compiler failure (lexer, parser or transformer) is rethrown as
+`LatticeStyleError`, whose message begins `<name>:<line>:<column>:` followed by
+the compiler's message, and which carries `file`, `line` and `column`
+(0 when the compiler cannot say). The transform never returns partial CSS: it
+either returns the complete result or throws, so a failing stylesheet fails the
+site build. Output that would close an HTML style element (`</style`) is also
+rejected, because the CSS is inlined into pages.
+
+**Determinism.** The result depends only on the source text, the file name and
+the options. It carries no timestamps, absolute paths or map iteration order,
+so two builds of the same source are byte-identical. Source changes, the
+compiler, and its grammar are all build inputs: the site lists the `.lattice`
+file and the Lattice packages among its source inputs and deploy path filters
+so any of them invalidates the Forme cache and rebuilds affected consumers.
+
+**Equivalence discipline.** Migration is incremental, one self-contained slice
+at a time. Each slice must ship a test that parses the original rules and the
+compiled rules and compares their normalised form, selectors included. A
+compiling stylesheet is not evidence of a preserved one (the compiler once
+rewrote the descendant combinator `.a .b` into `.a.b`; issue #21009).
+
+**Pilot.** The products site compiles its design tokens (colour variables and
+the dark-scheme overrides) from `tokens.lattice`, using Lattice variables and
+one mixin, and prepends the result to the remaining hand-written
+`products.css`. Further slices are tracked in issue #21011.
+
 ---
 
 ## 10. Per-Page Collection (`usedStyle`)
@@ -1087,6 +1157,9 @@ Theme management: registry, composition, resolution.
 `@coding-adventures/forme-style-to-terminal` consume the same validated IR as
 the CSS translator. The terminal path is exercised by the live cross-backend
 product proof in FM-B017.
+
+`@coding-adventures/forme-style-lattice` (§9.7) is an opt-in web-theme package
+outside this graph: it depends on neither the IR nor the kernel.
 
 ### 13.5 Dependency graph
 

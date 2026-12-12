@@ -1,0 +1,1 @@
+- Web-quality targets for the four prose pages (`quality:products`), with a mount per owned directory.

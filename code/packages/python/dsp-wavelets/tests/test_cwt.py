@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 
-import pytest
+from _harness import raises
 
 from dsp_wavelets.cwt import cwt
 from dsp_wavelets.errors import EmptySignalError, InvalidParamError
@@ -54,20 +54,20 @@ def test_cwt_morlet_sine_response() -> None:
 
 
 def test_cwt_invalid_inputs() -> None:
-    with pytest.raises(EmptySignalError):
+    with raises(EmptySignalError):
         cwt([], [1.0])
 
-    with pytest.raises(InvalidParamError):
+    with raises(InvalidParamError):
         cwt([1.0, 2.0], [])
 
-    with pytest.raises(InvalidParamError):
+    with raises(InvalidParamError):
         cwt([1.0, 2.0], [0.0])  # Non-positive scale
 
-    with pytest.raises(InvalidParamError):
+    with raises(InvalidParamError):
         cwt([1.0, 2.0], [-1.0])  # Negative scale
 
-    with pytest.raises(InvalidParamError):
+    with raises(InvalidParamError):
         cwt([1.0, 2.0], [float("inf")])
 
-    with pytest.raises(InvalidParamError):
+    with raises(InvalidParamError):
         cwt([1.0, 2.0], [1.0], wavelet="haar")  # Haar not supported in CWT

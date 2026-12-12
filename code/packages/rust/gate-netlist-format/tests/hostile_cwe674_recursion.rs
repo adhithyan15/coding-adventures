@@ -2,7 +2,7 @@
 //! JSON nesting depth. No code path may recurse in proportion to input size.
 //!
 //! * `flatten` descends with an explicit work stack (heap frames), so its
-//!   native stack use is constant; `MAX_HIER_DEPTH` (256) bounds the heap.
+//!   native stack use is constant; `MAX_HIER_DEPTH` (64) bounds the heap.
 //!   A depth cap alone is not a stack bound - the *caller* chooses the thread
 //!   stack size - so the tests below run on a 64 KiB stack.
 //! * `validate` has no recursion over the hierarchy: modules are analysed in
@@ -44,7 +44,8 @@ fn cwe674_hierarchy_depth_over_the_limit_is_an_error() {
 
 #[test]
 fn cwe674_validate_does_not_recurse_on_deep_hierarchies() {
-    // Far deeper than any thread stack could handle recursively.
+    // A 4,000-module chain (just under `MAX_MODULES`). The 64 KiB-stack test
+    // below is the stronger non-recursion check.
     let r = chain(4_000).validate();
     assert!(r.ok(), "{:?}", r.errors.iter().take(3).collect::<Vec<_>>());
 }

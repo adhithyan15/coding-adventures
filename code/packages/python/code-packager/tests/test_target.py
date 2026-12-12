@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-import pytest
+from _harness import assert_raises, register_module_tests
+from coding_adventures_test_bootstrap import Suite, run_main
 
 from code_packager import Target
 
@@ -92,8 +93,11 @@ class TestTargetEquality:
 
     def test_frozen(self):
         t = Target.linux_x64()
-        with pytest.raises((AttributeError, TypeError)):
+
+        def _mutate() -> None:
             t.arch = "arm64"  # type: ignore[misc]
+
+        assert_raises((AttributeError, TypeError), _mutate)
 
 
 class TestTargetStr:
@@ -105,3 +109,14 @@ class TestTargetStr:
 
     def test_str_wasm(self):
         assert str(Target.wasm()) == "wasm32-none-wasm"
+
+
+def register_tests(suite: Suite) -> None:
+    """Register all target tests into ``suite``."""
+    register_module_tests(suite, "target", globals())
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))

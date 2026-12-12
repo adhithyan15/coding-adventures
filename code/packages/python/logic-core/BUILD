@@ -1,4 +1,2 @@
-uv venv --quiet --clear
-uv pip install -e ../symbol-core --quiet
-uv pip install -e .[dev] --quiet
-.venv/bin/python -m pytest tests/ -v
+# build-tool: deps=python/symbol-core
+PYTHONPATH="src:../test-bootstrap/src:../symbol-core/src" python3 tests/test_logic_core.py

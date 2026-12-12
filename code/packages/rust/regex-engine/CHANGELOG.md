@@ -2,6 +2,16 @@
 
 ## 0.6.0 — Unreleased
 
+### Checked SafeX compilation boundary
+
+- Added an additive `checked` API with private `CheckedPattern` construction,
+  an explicit case-sensitive grammar, independent compile limits, and typed invalid,
+  unsupported, and resource-limit errors. The checked profile rejects unknown
+  escapes rather than silently treating them as literals.
+- The checked value does not expose matching or other runtime operations yet;
+  those remain outside this compile-only slice until their independent budgets
+  are implemented.
+
 Adds **`replace_all`** and the match **iterators** — the last engine capability
 before engram-core can point its media-tag `replace_all` at this engine and drop
 the third-party `regex` crate entirely (Phase D4).

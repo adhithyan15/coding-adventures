@@ -72,3 +72,17 @@ mutation(
     "TestSyncFailurePreservesTruncateReceiptAndRetrySyncs",
     "first receipt=",
 )
+mutation(
+    "per-file-operation-budget-refuses-before-truncate",
+    "storageleveldbwalfilerecovery.RecoverForAppendWithEntryLimit(\n\t\tdevice, fileSize, limits, budget.MaxOperationsPerFile,\n\t)",
+    "storageleveldbwalfilerecovery.RecoverForAppend(device, fileSize, limits)",
+    "TestRestoreWithBudgetRefusalsHaveNoMutationEffects",
+    "operation_count",
+)
+mutation(
+    "remaining-retained-entry-budget-refuses-before-truncate",
+    "if uint64(recovered.Run.Len()) > budget.MaxRetainedEntries {",
+    "if false {",
+    "TestRestoreWithBudgetRefusalsHaveNoMutationEffects",
+    "retained_entries",
+)

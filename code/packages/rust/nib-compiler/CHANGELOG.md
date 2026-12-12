@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Added `tests/ingot4_golden.rs`: each Ingot-4 golden program
+  (`code/specs/data/ingot4/golden/G1`-`G7`, `G5e`) compiles to the ROM image
+  committed in its `expect.json`.  Moved here from `ingot4-netlist`, which
+  dropped its dev-dependency on this crate so it is not a new dependent of the
+  LANG106-frozen Route A.  The `"image"` field is read with a small scan (no
+  new dependency on this frozen crate), with negative controls for the scan.
+
 - Added `tests/control_flow.rs` (`&` and `if`/else over all 256 u4 pairs per operator, `for` including empty/reversed ranges, nested loops, early return, JCN page-range error) and AND_IMM mask tests; `tests/failclosed.rs` now covers the still-unimplemented constructs.
 
 - Added `tests/expressions.rs`: comparisons over all 256 u4 pairs, `-`, chained `+`, nested parentheses and `2 +% 3 == 5`, compiled from Nib and run on the 4004 simulator.

@@ -1,7 +1,3 @@
-uv venv .venv --quiet --no-project --clear
-uv pip install --python .venv --no-deps -e ../matrix --quiet
-uv pip install --python .venv --no-deps -e . --quiet
-uv pip install --python .venv pytest pytest-cov ruff --quiet
-.venv\Scripts\python.exe -m ruff check src tests examples
-.venv\Scripts\python.exe -m pytest
-.venv\Scripts\python.exe examples\xor.py
+REM # build-tool: deps=python/test-bootstrap,python/matrix
+set PYTHONPATH=src;..\test-bootstrap\src;..\matrix\src&& python tests\run_tests.py
+set PYTHONPATH=src;..\matrix\src&& python examples\xor.py

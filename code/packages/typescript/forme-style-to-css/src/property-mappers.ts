@@ -132,6 +132,16 @@ export function propertyToCss(
     case "visible":
       return ok(`visibility: ${prop.value ? "visible" : "hidden"}${imp}`);
 
+    // ─── Containment ─────────────────────────────────────────────────────
+    case "overflow-x":
+      return ok(`overflow-x: ${prop.value}${imp}`);
+    case "overflow-wrap":
+      return ok(`overflow-wrap: ${prop.value}${imp}`);
+    case "margin-inline":
+      return ok(prop.value === "auto"
+        ? `margin-left: auto${imp}; margin-right: auto${imp}`
+        : `margin-left: 0${imp}; margin-right: 0${imp}`);
+
     // ─── Extension namespace (handled at translator level) ───────────────
     default: {
       // The discriminated-union narrowing rules out every kernel kind

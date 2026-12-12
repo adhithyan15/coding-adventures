@@ -4,15 +4,26 @@ The Ingot-4 golden-program corpus (PF46 section 10.3, ING00 section 4.4; issue #
 
 ```text
 code/specs/data/ingot4/golden/
-    G1.nib .. G7.nib, G5e.nib   inputs: Nib sources copied from PF46 section 10.3
+    G1.nib .. G7.nib, G5e.nib   human-readable Nib sources (copied from PF46 section 10.3);
+                                NOT read by this program
+    G1.hex .. G7.hex, G5e.hex   inputs: images produced by nib-compiler from the .nib files
     U1.asm                      input: hand-assembled carry cases (PF46 gives no Nib for U1)
-    <name>.hex                  generated: Intel HEX from the compiler
+    U1.hex                      generated: Intel HEX from the assembler
     <name>.expect.json          generated: final state, steps and flat hex image
 ```
 
+Since LANG106 this program does not depend on `nib-compiler` (a frozen Route-A package; the
+compiler-IR freeze gate forbids new dependents).  The fact "`nib-compiler` compiles each
+committed `G*.nib` to exactly the image recorded in `G*.expect.json`" is verified by
+`nib-compiler`'s own test suite (`tests/ingot4_golden.rs`); `check` keeps that image equal to
+`G*.hex`, and the PF46 section 10.3 test pins both.  Here each Nib `<name>.hex` is a committed *input*:
+it is decoded with `intel-4004-packager`, must start at origin 0, be non-empty, at most 4 KiB
+and in canonical form (re-encoding reproduces the file byte for byte, so gaps, lower case,
+CRLF and trailing junk are errors, never silently rewritten).
+
 ```sh
-cargo run -- gen     # compile, run the three models in lock step, write .hex and .expect.json
-cargo run -- check   # recompile; fail on any byte of drift; lock-step the three models; compare with the PF46 table
+cargo run -- gen     # load the inputs, run the three models in lock step, write .expect.json (and U1.hex); never a Nib .hex
+cargo run -- check   # vet the Nib .hex inputs; fail on any byte of drift in generated files; lock-step the three models; compare with the PF46 table
 # both accept  --dir DIR  (trusted operator input: a path containing `..` is refused as a typo guard,
 # but that does not confine writes; an absolute path or a symlinked directory is accepted as given)
 ```
@@ -41,7 +52,7 @@ measured here on the same oracles.
 
 All three models agree on all nine, at both widths; the test `the_pf46_10_3_hex_images_match_the_generated_corpus`
 reads the flat hex images of G1-G7 straight out of `code/specs/PF46-ingot-4-cpu.md` section 10.3
-and requires the compiler's bytes to equal them.
+and requires the committed images' bytes to equal them.
 
 ## Wiring
 
@@ -53,8 +64,8 @@ programs-wide workspace); `cpu-lockstep` is a member of the packages workspace.
 | Test | Pinned behaviour |
 |---|---|
 | `hostile_names.rs::observed_a_failed_rename_leaves_earlier_targets_new_and_removes_all_temporaries` | `gen` is atomic per file, not across files: if a rename fails part-way, earlier targets keep their new content, later ones their old content, and no temporary remains. |
-| `hostile_check.rs::observed_an_empty_nib_source_compiles_to_a_one_byte_image` | `nib-compiler` accepts an empty source (1-byte image); the table rejects it. |
-| `hostile_check.rs::hostile_sources_are_clean_compile_errors`, `hostile_assembler_input_for_u1_is_a_clean_error` | `nib-compiler` *panics* on a lexically invalid source (`$`, NUL, quotes); `compile` catches it and returns `Compile`; so does the assembler for `SRC P200`, `FIN P130`, U+0149, U+0390. A 60 KB identifier compiles; 60,000 `(` is a clean error. |
+| `hostile_check.rs::observed_an_empty_hex_image_is_a_bad_image` | An EOF-only `.hex` decodes to an empty image; it is `BadImage` (length 0), not a decode error. |
+| `hostile_check.rs::hostile_hex_inputs_are_clean_errors`, `hostile_malformed_hex_files_are_errors_not_panics`, `hostile_assembler_input_for_u1_is_a_clean_error` | Damaged or hostile `.hex` text is a typed `BadHex`/`Drift`/`BadImage` error; the assembler *panics* for `SRC P200`, `FIN P130`, U+0149, U+0390 and `compile` catches it and returns `Compile`. |
 
 ## Known findings in other crates (follow-ups, not edited here)
 
@@ -62,7 +73,6 @@ programs-wide workspace); `cpu-lockstep` is a member of the packages workspace.
   overflows `u8` for `SRC P200`, `FIN P130`) and about line 61 (slicing a line by its
   *upper-cased* length, which differs for U+0149 and U+0390).  `compile` catches both
   (`hostile_assembler_input_for_u1_is_a_clean_error`); the assembler should return an error.
-* `nib-compiler` panics on a lexically invalid source (`$`).  Also caught.
 * A caught panic still prints its message to stderr through the default panic hook.  That is
   harmless noise: nothing is leaked beyond the hostile input's own text, no state survives the
   unwind, and the exit status and the printed `error:` line are what callers should read.
@@ -82,7 +92,7 @@ programs-wide workspace); `cpu-lockstep` is a member of the packages workspace.
 | G5-G7 | pending / not applicable |
 | `forbid(unsafe_code)`, narrow `required_capabilities.json` (fs read/list/write under the golden directory, env args, stdout), analyzer `--dir .` | met |
 | clippy `--all-targets -D warnings`, rustfmt | met |
-| Third-party dependencies | pending: `nib-compiler` transitively uses `regex`, `hex` (not introduced here) |
+| Third-party dependencies | pending: `intel-4004-packager` transitively uses `hex` (not introduced here) |
 
 ### Weakness matrix
 
@@ -98,14 +108,14 @@ programs-wide workspace); `cpu-lockstep` is a member of the packages workspace.
 | CWE-89 SQL Injection | not-applicable |  | No database. |
 | CWE-22 Path Traversal | discharged for file names; `--dir` is trusted | `hostile_names.rs::hostile_file_names_are_refused_everywhere`, `hostile_directory_arguments_with_dotdot_are_refused`, `hostile_symlinks_are_refused_for_read_and_write_and_the_target_is_untouched`, `binary_refuses_bad_usage_and_hostile_directories` | Name grammar has no separator and no `..`, so a *file name* cannot leave the directory.  `--dir` is **trusted operator input**: the `..` refusal is a typo guard and does **not** confine writes (an absolute path or a symlinked directory is accepted). Symlinks at a file are refused on read, replaced (not followed) on `gen`. `tested`. |
 | CWE-79 Cross-Site Scripting (XSS) | not-applicable |  | No web output. |
-| CWE-94 Code Injection / Eval | discharged | `hostile_check.rs::hostile_sources_are_clean_compile_errors` (`$(rm -rf /)`, `eval`), `hostile_assembler_input_for_u1_is_a_clean_error` | Sources are only compiled, never executed on the host. `tested`. OBSERVED: `nib-compiler` and `intel-4004-assembler` panic on some hostile text; both caught and returned as `Compile` errors. |
+| CWE-94 Code Injection / Eval | discharged | `hostile_check.rs::hostile_hex_inputs_are_clean_errors` (`$(rm -rf /)`), `hostile_assembler_input_for_u1_is_a_clean_error` | Inputs are only decoded or assembled, never executed on the host. `tested`. OBSERVED: `intel-4004-assembler` panics on some hostile text; caught and returned as `Compile` errors. The hex decoder is also wrapped in `catch_unwind`. |
 | CWE-116 Improper Output Encoding | discharged | `hostile_check.rs::hostile_malformed_json_files_are_drift_not_panics` | `expect.json` is generated from numbers and a fixed name set. `tested`. |
 | CWE-117 Log Injection | discharged | `hostile_names.rs::hostile_file_names_are_refused_everywhere` (NUL, spaces) | Error text carries only grammar-checked names (truncated to 64). `tested`. |
 | CWE-400 Uncontrolled Resource Consumption | discharged | `hostile_check.rs::hostile_oversized_hex_is_refused_by_the_size_cap`, `hostile_non_utf8_and_oversized_sources_are_refused`, `hostile_names.rs::a_file_larger_than_the_cap_is_refused_after_at_most_cap_plus_one_bytes`, `a_fifo_named_like_a_corpus_file_is_refused_not_hung`, `store.rs::tests::a_reader_that_never_ends_is_refused_after_at_most_cap_plus_one_bytes` | 64 KiB read cap enforced by `take(cap + 1)` on the opened handle (not by trusting `metadata().len()`); FIFOs refused without blocking; step bound 10,000. `bounded`. |
 | CWE-409 Decompression Bomb | discharged | `hostile_names.rs::hostile_oversized_file_on_disk_is_refused` | No decompressor; the cap bounds any "bomb" file. `bounded`. |
-| CWE-674 Uncontrolled Recursion | discharged | `hostile_check.rs::hostile_sources_are_clean_compile_errors` (60,000 nested `(`) | The program is iterative; the parser it calls survives the 64 KiB-capped probe. `tested`; recursion depth inside `nib-compiler` is not proved. |
-| CWE-1333 Inefficient Regular Expression (ReDoS) | not-applicable |  | The program uses no regex (`nib-compiler` depends on `regex`, which is linear-time). |
-| CWE-407 Inefficient Algorithmic Complexity | discharged | `hostile_check.rs::hostile_sources_are_clean_compile_errors` (60 KB identifier) | Inputs capped at 64 KiB, runs at 10,000 steps. `bounded`. |
+| CWE-674 Uncontrolled Recursion | discharged | `hostile_check.rs::hostile_sources_are_clean_compile_errors` (60,000 `(` in a `.hex`) | The program is iterative and the hex decoder is line-based. `tested`. |
+| CWE-1333 Inefficient Regular Expression (ReDoS) | not-applicable |  | The program uses no regex. |
+| CWE-407 Inefficient Algorithmic Complexity | discharged | `hostile_check.rs::hostile_hex_inputs_are_clean_errors` (60 KB line) | Inputs capped at 64 KiB, runs at 10,000 steps. `bounded`. |
 | CWE-208 Observable Timing Discrepancy | not-applicable |  | No secrets. |
 | CWE-330 Use of Insufficiently Random Values | not-applicable |  | No randomness. |
 | CWE-327 Use of Broken or Risky Cryptographic Algorithm | not-applicable |  | No cryptography. |

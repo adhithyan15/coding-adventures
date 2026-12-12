@@ -1,0 +1,1 @@
+- `deploy-products.yml`: a daily `schedule` trigger, a feed-generation step and an optional open-PR snapshot step before the build (full history, blobless), `pull-requests: read` on the build job, and deploys on schedule as well as push.

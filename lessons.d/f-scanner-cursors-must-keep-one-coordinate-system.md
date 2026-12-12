@@ -1,3 +1,7 @@
+---
+category: Compiler / VM / language pipeline
+---
+
 # F# scanner cursors must keep one coordinate system
 
 ### The failure

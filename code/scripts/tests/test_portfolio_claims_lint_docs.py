@@ -53,3 +53,31 @@ class DocsFieldTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ShowcaseFieldTests(unittest.TestCase):
+    def test_closed_bounded_plain_text_contract(self):
+        import copy
+
+        valid = {
+            "eyebrow": "Publisher", "headline": "Complete pages", "summary": "Static content",
+            "benefits": [{"title": "One", "body": "A benefit"}] * 2,
+            "workflow": [{"title": "Build", "body": "A step"}] * 2,
+        }
+
+        def errors(value):
+            product = dict(BASE, showcase=value)
+            return [str(f) for f in lint.lint_product(
+                BASE["slug"] + ".product", product, FILES, lambda: set()
+            ) if "showcase" in str(f)]
+
+        self.assertEqual(errors(valid), [])
+        invalid = [None, {}, dict(valid, extra="typo"), dict(valid, headline=" "),
+                   dict(valid, summary="{{stat:counts.packages}}"),
+                   dict(valid, benefits=[]), dict(valid, workflow=valid["workflow"] * 4)]
+        bad_card = copy.deepcopy(valid)
+        bad_card["benefits"][0]["html"] = "<b>not a field</b>"
+        invalid.append(bad_card)
+        for value in invalid:
+            with self.subTest(value=value):
+                self.assertTrue(errors(value))

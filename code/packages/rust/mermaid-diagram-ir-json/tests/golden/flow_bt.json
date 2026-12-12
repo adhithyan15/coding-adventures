@@ -1,0 +1,53 @@
+{
+  "schema_version": 1,
+  "bridge": {
+    "name": "mermaid-diagram-ir-json",
+    "version": "0.1.0"
+  },
+  "parser": {
+    "name": "mermaid-parser",
+    "version": "0.172.0",
+    "mermaid_compat": "11.16.1"
+  },
+  "source": {
+    "bytes": 36,
+    "sha256": "d6d94e92da5212f064aa420783e04591401168aa8311bc66408ed9a85eb91fb0"
+  },
+  "status": "ok",
+  "family": "flowchart",
+  "diagram": {
+    "kind": "graph",
+    "direction": "bt",
+    "nodes": [
+      {
+        "id": "X",
+        "label": {
+          "text": "Bottom"
+        },
+        "shape": "rect",
+        "sourceShape": "rect"
+      },
+      {
+        "id": "Y",
+        "label": {
+          "text": "Top"
+        },
+        "shape": "rect",
+        "sourceShape": "rect"
+      }
+    ],
+    "edges": [
+      {
+        "from": {
+          "node": "X"
+        },
+        "to": {
+          "node": "Y"
+        },
+        "kind": "directed",
+        "sourceKind": "directed"
+      }
+    ],
+    "hideEmptyDescriptions": false
+  }
+}

@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from typing import Any
 
-import pytest
+from _harness import assert_raises, register_module_tests
+from coding_adventures_test_bootstrap import Suite, run_main
 
 from codegen_core import BackendRegistry
 
@@ -52,14 +53,12 @@ class TestBackendRegistry:
 
     def test_get_or_raise_raises_on_missing(self) -> None:
         reg = BackendRegistry()
-        with pytest.raises(KeyError, match="nonexistent"):
-            reg.get_or_raise("nonexistent")
+        assert_raises(KeyError, lambda: reg.get_or_raise("nonexistent"), "nonexistent")
 
     def test_get_or_raise_lists_available(self) -> None:
         reg = BackendRegistry()
         reg.register(_BackendA())
-        with pytest.raises(KeyError, match="alpha"):
-            reg.get_or_raise("nonexistent")
+        assert_raises(KeyError, lambda: reg.get_or_raise("nonexistent"), "alpha")
 
     def test_register_two_backends(self) -> None:
         reg = BackendRegistry()
@@ -102,3 +101,14 @@ class TestBackendRegistry:
     def test_repr_empty(self) -> None:
         reg = BackendRegistry()
         assert "<empty>" in repr(reg)
+
+
+def register_tests(suite: Suite) -> None:
+    """Register all registry tests into ``suite``."""
+    register_module_tests(suite, "registry", globals())
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))

@@ -1211,6 +1211,41 @@ func TestCryptoSourceChangeFiresWithoutAnyGraphEdge(t *testing.T) {
 	}
 }
 
+// A blog or products post maps to no build-tool package, and the full
+// build-tool conformance job is far too heavy to run per post. The registry
+// coverage gate must still fire for content-only diffs (add, remove, rename),
+// otherwise an unregistered file merges green and breaks every later PR that
+// does select the conformance job.
+func TestContentOnlyDiffFiresSourceRegistryGateButNotFullConformance(t *testing.T) {
+	reg := loadRealRegistry(t)
+	for _, changed := range [][]string{
+		{
+			"code/sites/blog/data/2026-12-09-hamurabi-on-a-pdp-8.md",
+			"code/sites/blog/data/.2026-12-09-hamurabi-on-a-pdp-8.md.id.json",
+		},
+		{"code/sites/blog/data/2026-12-09-renamed.md"},
+		{"code/sites/products/data/example.product", "code/sites/products/data/.example.product.id.json"},
+		{"code/sites/products/data/pages/example.page"},
+		{"code/sites/landing-page/data/index.landing"},
+	} {
+		got := mustEvaluate(t, reg, map[string]bool{}, changed, false)
+		if !got["contracts-build-tool-source-registry"] {
+			t.Errorf("%v must select the source-input registry gate", changed)
+		}
+		if got["contracts-build-tool-conformance"] {
+			t.Errorf("%v must not select the full build-tool conformance job", changed)
+		}
+	}
+}
+
+func TestSourceRegistryGateFailsOpenWhenDiffUnavailable(t *testing.T) {
+	reg := loadRealRegistry(t)
+	got := mustEvaluate(t, reg, nil, nil, true)
+	if !got["contracts-build-tool-source-registry"] {
+		t.Fatal("force/unknown-diff mode must select the source-input registry gate")
+	}
+}
+
 func TestADJStdlibDirectInputsFireWithoutAnyAffectedPackage(t *testing.T) {
 	reg := loadRealRegistry(t)
 	// These files are read directly by the ADJ report/manifest/provenance

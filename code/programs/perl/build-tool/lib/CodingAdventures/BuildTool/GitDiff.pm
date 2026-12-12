@@ -9,7 +9,8 @@ package CodingAdventures::BuildTool::GitDiff;
 #
 # How it works:
 #
-#   1. Run `git diff --name-only <base>...HEAD` to get changed files.
+#   1. Run `git diff --no-renames --name-only -z <base>...HEAD` to get changed
+#      files.
 #   2. Map each changed file to a package by finding its longest prefix
 #      match among known package paths.
 #   3. Use graph->affected_nodes() to find packages that depend on the
@@ -24,7 +25,7 @@ package CodingAdventures::BuildTool::GitDiff;
 # to the two-dot diff (`base..HEAD`).
 #
 # Perl advantages demonstrated here:
-#   - Backtick operator (`) for shell commands — simpler than subprocess.
+#   - List-form pipe open: runs git directly, with no shell to quote for.
 #   - qw() for flags list.
 #   - Regex for path matching: `$path =~ /^\Q$pkg_path\E/`.
 #   - \Q...\E escapes metacharacters in the path for safe regex use.
@@ -54,27 +55,73 @@ sub new {
 # Tries the three-dot diff first. If it fails (no common ancestor), falls
 # back to the two-dot diff.
 #
+# Three arguments matter:
+#
+#   -z            Ends each path with a NUL byte and prints its bytes
+#                 untouched. Without it git wraps any path holding non-ASCII
+#                 bytes, `"`, `\` or a control character in quotes and
+#                 C-escapes it. Such a string starts with a quote, matches no
+#                 package prefix, and the package is silently skipped.
+#   --no-renames  Lists a rename as its old path and its new path, so the
+#                 package a file left is rebuilt as well as the one it joined.
+#   --            Ends the revisions. Without it, a committed file named like
+#                 a revision makes git refuse to answer, which this tool
+#                 would read as nothing changed.
+#
+# Paths stay as bytes, the same form the filesystem walk that discovered the
+# packages returns them in.
+#
 # @return list of file paths relative to the repository root.
 sub changed_files {
     my ($self) = @_;
     my $base = $self->{diff_base};
-    my $root = $self->{root};
 
     # Three-dot diff: changes since the merge base (correct for PRs).
-    my $cmd3   = "git -C \Q$root\E diff --name-only $base...HEAD 2>/dev/null";
-    my $output = `$cmd3`;
+    my $output = $self->_diff_output("$base...HEAD");
 
-    if ($? != 0 || !defined $output) {
-        # Fall back to two-dot diff.
-        my $cmd2 = "git -C \Q$root\E diff --name-only $base..HEAD 2>/dev/null";
-        $output  = `$cmd2`;
-    }
+    # Fall back to two-dot diff.
+    $output = $self->_diff_output("$base..HEAD") unless defined $output;
 
-    return () unless defined $output && $output ne '';
+    return () unless defined $output;
+    return parse_nul_paths($output);
+}
 
-    # Split on newlines, strip whitespace, filter empties.
-    my @files = grep { $_ ne '' } map { s/^\s+|\s+$//gr } split(/\n/, $output);
-    return @files;
+# parse_nul_paths -- Split NUL-terminated git output into paths.
+#
+#   "a/x.pm\0b/y.pm\0"  ->  ('a/x.pm', 'b/y.pm')
+#
+# Nothing is trimmed: spaces and newlines are legal parts of a file name.
+# Output that does not end in NUL was cut short. A partial list would silently
+# skip packages, so it is treated like a failed diff.
+sub parse_nul_paths {
+    my ($output) = @_;
+    return () unless $output =~ /\0\z/;
+    return grep { $_ ne '' } split(/\0/, $output);
+}
+
+# _diff_output -- Run one `git diff` and return its raw output, or undef if
+# git failed. The list form of open starts git without a shell, so neither the
+# repository path nor the ref is ever interpreted.
+sub _diff_output {
+    my ($self, $revisions) = @_;
+    my @command = (
+        'git', '-C', $self->{root},
+        qw(diff --no-renames --name-only -z), $revisions, '--',
+    );
+
+    # Git's complaint about a missing ref is expected on the first attempt.
+    open(my $saved_stderr, '>&', \*STDERR) or return undef;
+    open(STDERR, '>', File::Spec->devnull())   or return undef;
+    my $started = open(my $git, '-|', @command);
+    open(STDERR, '>&', $saved_stderr) or return undef;
+    return undef unless $started;
+
+    binmode($git);
+    my $output = do { local $/; <$git> };
+
+    # close() on a pipe is false when the command exited unsuccessfully.
+    close($git) or return undef;
+    return $output // '';
 }
 
 # affected_packages -- Return packages affected by the given changed files.

@@ -256,7 +256,18 @@ function makeSyntheticToken(value: string, template: ASTNode | Token): Synthetic
     }
   }
 
-  return { type, value, line, column };
+  // Inherit the template's source span so a substituted token keeps the
+  // adjacency of the token it replaced (`.list .$n` stays a descendant,
+  // `.pre-$n` stays one class) when the emitter checks for skipped text.
+  const span = isASTNode(template) ? {} : spanOf(template as Token);
+  return { type, value, line, column, ...span };
+}
+
+/** The offset fields of a token, if the lexer recorded them. */
+function spanOf(token: Token): { startOffset?: number; endOffset?: number } {
+  return token.startOffset !== undefined && token.endOffset !== undefined
+    ? { startOffset: token.startOffset, endOffset: token.endOffset }
+    : {};
 }
 
 /** Create a value node (ASTNode) wrapping a synthetic token. */

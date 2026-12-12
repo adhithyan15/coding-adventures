@@ -3,10 +3,14 @@
 from __future__ import annotations
 
 import json
+import re
+from collections.abc import Callable, Iterable, Iterator
+from contextlib import contextmanager
 from itertools import product
 from pathlib import Path
+from typing import TypeVar
 
-import pytest
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
 
 from nand_flash import (
     AddressError,
@@ -17,6 +21,26 @@ from nand_flash import (
     PayloadError,
     ProgramError,
 )
+
+_FnT = TypeVar("_FnT", bound=Callable[..., object])
+
+
+def _parametrize(
+    argnames: str | tuple[str, ...] | list[str],
+    argvalues: Iterable[object],
+) -> Callable[[_FnT], _FnT]:
+    multi = not isinstance(argnames, str) or "," in argnames
+    cases = [
+        tuple(v) if (multi and isinstance(v, (tuple, list))) else (v,)
+        for v in argvalues
+    ]
+
+    def _decorator(fn: _FnT) -> _FnT:
+        fn._param_cases = cases  # type: ignore[attr-defined]
+        return fn
+
+    return _decorator
+
 
 FIXTURE = (
     Path(__file__).parents[4]
@@ -47,7 +71,7 @@ def test_shared_vectors_include_result_error_and_state_after_every_step() -> Non
         command = getattr(device, operation["op"])
         error = operation.get("error")
         if error:
-            with pytest.raises(NANDFlashError) as caught:
+            with _raises(NANDFlashError) as caught:
                 command(**arguments)
             assert type(caught.value).__name__ == error["type"]
             assert str(caught.value) == error["message"]
@@ -77,7 +101,7 @@ def test_read_program_erase_boundaries_and_detached_snapshot() -> None:
     assert device.snapshot()["erase_counts"] == [1]
 
 
-@pytest.mark.parametrize(
+@_parametrize(
     "dimensions",
     [
         (0, 1, 1, None),
@@ -96,48 +120,48 @@ def test_read_program_erase_boundaries_and_detached_snapshot() -> None:
     ],
 )
 def test_invalid_geometry_is_rejected(dimensions: tuple[object, ...]) -> None:
-    with pytest.raises(
+    with _raises(
         GeometryError, match="^geometry values are outside supported bounds$"
     ):
         NANDFlash(*dimensions)
 
 
-@pytest.mark.parametrize("block", [-1, 1, True, "0", None])
+@_parametrize("block", [-1, 1, True, "0", None])
 def test_invalid_blocks_do_not_mutate(block: object) -> None:
     device = NANDFlash(1, 1, 1)
     before = device.snapshot()
-    with pytest.raises(AddressError, match="^block index out of range$"):
+    with _raises(AddressError, match="^block index out of range$"):
         device.erase_block(block)
     assert device.snapshot() == before
 
 
-@pytest.mark.parametrize("page", [-1, 1, True, "0", None])
+@_parametrize("page", [-1, 1, True, "0", None])
 def test_invalid_pages_do_not_mutate(page: object) -> None:
     device = NANDFlash(1, 1, 1)
     before = device.snapshot()
-    with pytest.raises(AddressError, match="^page index out of range$"):
+    with _raises(AddressError, match="^page index out of range$"):
         device.read(0, page)
     assert device.snapshot() == before
 
 
 def test_validation_order_checks_block_then_page_then_payload_then_marker() -> None:
     device = NANDFlash(1, 1, 1)
-    with pytest.raises(AddressError, match="^block index out of range$"):
+    with _raises(AddressError, match="^block index out of range$"):
         device.program(2, 3, "not bytes")  # type: ignore[arg-type]
-    with pytest.raises(AddressError, match="^page index out of range$"):
+    with _raises(AddressError, match="^page index out of range$"):
         device.program(0, 3, "not bytes")  # type: ignore[arg-type]
 
     class BytesSubclass(bytes):
         pass
 
-    with pytest.raises(PayloadError, match="^page data must be bytes$"):
+    with _raises(PayloadError, match="^page data must be bytes$"):
         device.program(0, 0, BytesSubclass(b"x"))
-    with pytest.raises(PayloadError, match="^page data must be bytes$"):
+    with _raises(PayloadError, match="^page data must be bytes$"):
         device.program(0, 0, bytearray(b"x"))  # type: ignore[arg-type]
-    with pytest.raises(PayloadError, match="^page data must match page_size_bytes$"):
+    with _raises(PayloadError, match="^page data must match page_size_bytes$"):
         device.program(0, 0, b"")
     device.program(0, 0, b"x")
-    with pytest.raises(PayloadError, match="^page data must match page_size_bytes$"):
+    with _raises(PayloadError, match="^page data must match page_size_bytes$"):
         device.program(0, 0, b"")
 
 
@@ -145,7 +169,7 @@ def test_all_ff_program_consumes_marker_and_failed_program_is_atomic() -> None:
     device = NANDFlash(1, 1, 2)
     device.program(0, 0, b"\xff\xff")
     before = device.snapshot()
-    with pytest.raises(
+    with _raises(
         ProgramError, match="^page has already been programmed since erase$"
     ):
         device.program(0, 0, b"\x00\x00")
@@ -157,11 +181,11 @@ def test_erase_budget_is_per_block_and_zero_budget_rejects_without_change() -> N
     device.erase_block(0)
     device.erase_block(1)
     before = device.snapshot()
-    with pytest.raises(EraseLimitError, match="^block erase limit reached$"):
+    with _raises(EraseLimitError, match="^block erase limit reached$"):
         device.erase_block(0)
     assert device.snapshot() == before
     zero = NANDFlash(1, 1, 1, max_erase_cycles=0)
-    with pytest.raises(EraseLimitError, match="^block erase limit reached$"):
+    with _raises(EraseLimitError, match="^block erase limit reached$"):
         zero.erase_block(0)
     assert zero.snapshot()["erase_counts"] == [0]
 
@@ -169,7 +193,7 @@ def test_erase_budget_is_per_block_and_zero_budget_rejects_without_change() -> N
     unbounded = NANDFlash(1, 1, 1)
     unbounded._erase_counts[0] = 2**53 - 1
     before = unbounded.snapshot()
-    with pytest.raises(EraseLimitError, match="^block erase limit reached$"):
+    with _raises(EraseLimitError, match="^block erase limit reached$"):
         unbounded.erase_block(0)
     assert unbounded.snapshot() == before
 
@@ -190,7 +214,7 @@ def test_small_device_traces_match_an_independent_transition_model() -> None:
             elif action.startswith("write"):
                 value = 0xFF if action == "write_ff" else 0
                 if oracle_written:
-                    with pytest.raises(ProgramError):
+                    with _raises(ProgramError):
                         device.program(0, 0, bytes([value]))
                     assert device.snapshot() == before
                 else:
@@ -198,7 +222,7 @@ def test_small_device_traces_match_an_independent_transition_model() -> None:
                     oracle_data &= value
                     oracle_written = True
             elif oracle_erases == 1:
-                with pytest.raises(EraseLimitError):
+                with _raises(EraseLimitError):
                     device.erase_block(0)
                 assert device.snapshot() == before
             else:
@@ -246,7 +270,7 @@ def test_seeded_generated_traces_replay_against_independent_state_oracle() -> No
         elif action == "program":
             if programmed[block][page]:
                 before = media.snapshot()
-                with pytest.raises(ProgramError):
+                with _raises(ProgramError):
                     media.program(block, page, payload or b"")
                 assert media.snapshot() == before, (seed, trace)
             else:
@@ -258,7 +282,7 @@ def test_seeded_generated_traces_replay_against_independent_state_oracle() -> No
                 programmed[block][page] = True
         elif erases[block] == 3:
             before = media.snapshot()
-            with pytest.raises(EraseLimitError):
+            with _raises(EraseLimitError):
                 media.erase_block(block)
             assert media.snapshot() == before, (seed, trace)
         else:
@@ -296,17 +320,17 @@ def test_seeded_malformed_commands_fail_with_typed_errors_and_no_mutation() -> N
         before = device.snapshot()
         if rng.randrange(2):
             block = rng.choice(bad_addresses)
-            with pytest.raises(AddressError):
+            with _raises(AddressError):
                 device.read(block, 0)
         else:
             page = rng.choice(bad_addresses)
-            with pytest.raises(AddressError):
+            with _raises(AddressError):
                 device.read(0, page)
         assert device.snapshot() == before
 
         block, page = rng.randrange(2), rng.randrange(2)
         data = rng.choice(bad_payloads)
-        with pytest.raises(PayloadError):
+        with _raises(PayloadError):
             device.program(block, page, data)
         assert device.snapshot() == before
 
@@ -322,3 +346,62 @@ def test_snapshot_mutations_are_detached_for_every_nested_collection() -> None:
         "erase_counts": [0],
         "programmed": [[False]],
     }
+
+
+class _ExceptionInfo:
+    def __init__(self) -> None:
+        self.value: BaseException | None = None
+
+
+@contextmanager
+def _raises(
+    exc_type: type[BaseException] | tuple[type[BaseException], ...],
+    match: str | None = None,
+) -> Iterator[_ExceptionInfo]:
+    info = _ExceptionInfo()
+    try:
+        yield info
+    except exc_type as exc:
+        if match is not None and not re.search(match, str(exc)):
+            raise AssertionError(
+                f"Pattern {match!r} did not match {str(exc)!r}"
+            ) from exc
+        info.value = exc
+        return
+    raise AssertionError(f"Expected {exc_type} to be raised")
+
+
+def _wrap(fn: Callable[[], object]) -> Callable[[Ctx], HarnessVerdict]:
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def build_suite() -> Suite:
+    """Collect all nand-flash tests into one deterministic Suite."""
+    suite = Suite()
+    for name, obj in list(globals().items()):
+        if name.startswith("test_") and callable(obj):
+            cases = getattr(obj, "_param_cases", None)
+            if cases is None:
+                suite.add(name, _wrap(obj))
+            else:
+                for idx, args in enumerate(cases):
+
+                    def _call(
+                        fn: Callable[..., object] = obj,
+                        pargs: tuple[object, ...] = args,
+                    ) -> None:
+                        fn(*pargs)
+
+                    suite.add(f"{name}-{idx}", _wrap(_call))
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))

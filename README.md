@@ -77,7 +77,7 @@ rigor varies by lane.
 | **Interfaces and apps** | Mosaic, Trestle, Engram, Journal, Venture browser |
 | **Systems and data** | database from NAND cells up, mini-sqlite, conduit, compression, board VM |
 | **Machines** | build-a-computer, gate-level vintage CPUs, silicon stack, SPICE, neural lab |
-| [**Learn**](https://adhithyan15.github.io/coding-adventures/#paths) | human-language curriculum, Language Ladder, books, visualizers |
+| [**Learn**](https://adhithyan15.github.io/coding-adventures/#paths) | human-language curriculum, books, visualizers |
 
 Thirty-four Rust packages model processors at gate level, from the Manchester
 Baby and the PDP-8 through the Z80, 6502 and IBM System/360 to ARMv7, AArch64
@@ -191,7 +191,6 @@ Deployed at [adhithyan15.github.io/coding-adventures](https://adhithyan15.github
 [Engram Docs](https://adhithyan15.github.io/coding-adventures/engram-docs/),
 [Journal](https://adhithyan15.github.io/coding-adventures/journal/),
 [ML Learning Lab](https://adhithyan15.github.io/coding-adventures/ml-learning/),
-[Language Ladder](https://adhithyan15.github.io/coding-adventures/language-ladder/),
 the [human-language book catalog](https://adhithyan15.github.io/coding-adventures/human-languages/books/)
 and [Forme notes](https://adhithyan15.github.io/coding-adventures/blog/2026-05-15-hello-forme.html).
 The root page is generated from [the Forme landing-page source](./code/sites/landing-page/);

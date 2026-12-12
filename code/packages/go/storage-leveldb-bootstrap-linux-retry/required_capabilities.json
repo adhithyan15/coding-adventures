@@ -1,0 +1,32 @@
+{
+  "$schema": "https://raw.githubusercontent.com/adhithyan15/coding-adventures/main/code/specs/schemas/required_capabilities.schema.json",
+  "version": 1,
+  "package": "go/storage-leveldb-bootstrap-linux-retry",
+  "capabilities": [
+    {
+      "category": "fs",
+      "action": "list",
+      "target": "caller-provided existing LevelDB directory",
+      "justification": "The held assessment session lists the namespace before any bootstrap retry effects."
+    },
+    {
+      "category": "fs",
+      "action": "read",
+      "target": "canonical LevelDB LOCK and bootstrap names in the caller-provided directory",
+      "justification": "The lock package qualifies LOCK and the held assessor reads only bounded canonical bootstrap entries."
+    },
+    {
+      "category": "fs",
+      "action": "create",
+      "target": "conventional LOCK, MANIFEST-000001, 000002.log, 000001.dbtmp, and CURRENT entries in the caller-provided directory",
+      "justification": "The lock acquisition may create LOCK; the retry executor creates only names admitted by the canonical plan and publishes CURRENT without replacement."
+    },
+    {
+      "category": "fs",
+      "action": "write",
+      "target": "canonical bootstrap files and directory metadata in the caller-provided directory",
+      "justification": "The retry executor writes exact canonical suffixes, syncs files and directory metadata, and requests atomic no-replace publication."
+    }
+  ],
+  "justification": "The package holds one LevelDB directory lease while assessing and applying a recognized bootstrap projection through scoped canonical-name operations."
+}

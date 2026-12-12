@@ -1,6 +1,6 @@
 ---
 title: "Post-mortem: the loop that stalled for twelve days"
-date: 2026-12-16
+date: 2026-12-03
 excerpt: An autonomous agent loop working on our Closure Compiler port kept producing commits for days and merged nothing. A blameless timeline, the measured length of the stall (not the eight days we had been calling it), and the rules that changed.
 ---
 

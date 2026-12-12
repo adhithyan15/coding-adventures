@@ -1,0 +1,1 @@
+- CLI Builder docs (six pages) and Forme docs (seven pages) from `code/specs`, the lane READMEs and the site READMEs; `cli-builder.product` and `forme.product` gain their `docs` lists, and each product page links its docs.

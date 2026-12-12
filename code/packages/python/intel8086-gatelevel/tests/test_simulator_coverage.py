@@ -2,8 +2,6 @@
 addressing modes, shifts/rotates, BCD operations, LEA, LDS, LES, XLAT,
 IN/OUT, and other instruction forms."""
 
-import pytest
-
 from intel8086_gatelevel.simulator import Intel8086GateLevelSimulator
 
 

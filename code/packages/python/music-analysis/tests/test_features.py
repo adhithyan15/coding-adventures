@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 
-import pytest
+from _harness import raises
 
 from music_analysis import (
     rms_energy,
@@ -117,7 +117,7 @@ def test_rms_energy() -> None:
     assert math.isclose(rms_energy([2.0, 2.0, 2.0]), 2.0, abs_tol=1e-5)
 
     # Empty raises InvalidInputError
-    with pytest.raises(InvalidInputError):
+    with raises(InvalidInputError):
         rms_energy([])
 
     # Zero signal
@@ -144,15 +144,15 @@ def test_rms_energy() -> None:
 
 
 def test_features_invalid_inputs() -> None:
-    with pytest.raises(InvalidInputError):
+    with raises(InvalidInputError):
         spectral_centroid([], 44100.0)
-    with pytest.raises(InvalidInputError):
+    with raises(InvalidInputError):
         spectral_centroid([1.0, 2.0], -100.0)
-    with pytest.raises(BudgetExceededError):
+    with raises(BudgetExceededError):
         spectral_rolloff([1.0, 2.0], 44100.0, rolloff_percent=1.5)
-    with pytest.raises(InvalidInputError):
+    with raises(InvalidInputError):
         spectral_rolloff([1.0, 2.0], 44100.0, rolloff_percent=0.0)
-    with pytest.raises(InvalidInputError):
+    with raises(InvalidInputError):
         zero_crossing_rate([1.0], frame_length=0)
-    with pytest.raises(InvalidInputError):
+    with raises(InvalidInputError):
         rms_energy([1.0], frame_length=-1)
