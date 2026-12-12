@@ -3,6 +3,11 @@
 Oct frontend for the LANG VM AOT chain (OCT02 phase 3).  Lowers parsed
 + type-checked Oct programs to `interpreter_ir::IIRModule`.
 
+`tests/compiled_u8.rs` checks addition for all 65,536 byte input pairs against
+modulo 256 on both interpreted and explicitly compiled cache paths. This is a
+different-width control for Nib's four-bit canary, not whole-backend coverage.
+See the [canary contract](../../../specs/nib-u4-compiled-conformance.md).
+
 ## Usage
 
 ```rust

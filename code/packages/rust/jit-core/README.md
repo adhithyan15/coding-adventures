@@ -28,6 +28,13 @@ Backend::run()       Vec<u8> + args → Value
 
 ## Tiered compilation
 
+Nib `u4` arithmetic carries a four-bit result width through specialization;
+the generic compiled tier masks it modulo sixteen while retaining the integer
+carrier ABI. The [finite canary contract](../../../specs/nib-u4-compiled-conformance.md)
+describes the source-based Nib and Oct domains and the required compiled-path
+checks. Interpreter fallback remains a valid runtime behavior for unsupported
+operations, but it cannot satisfy those compiled-backend canaries.
+
 | Tier | Default threshold | Trigger |
 |---|---|---|
 | `FullyTyped` | 0 | Before the very first interpreted call |
