@@ -206,7 +206,9 @@ files itself.
   time, and creates a new envelope exclusively with `O_NOFOLLOW` where the
   platform exposes it. Existing symbolic-link targets are rejected on every
   platform. These path-based checks reject links already present when checked;
-  they do not promise confinement against a concurrent ancestor replacement.
+  they do not confine concurrent replacement of cache ancestors or the final
+  target. In particular, reads on platforms without `O_NOFOLLOW` can follow a
+  final-target symlink raced between `lstat` and `open`.
   Before reading a cache file, it checks the opened regular descriptor's size
   against `DEFAULT_BOUNDS.maxEnvelopeBytes`; it reads in bounded chunks with a
   one-byte overflow sentinel and refuses if the file grows beyond that bound.
