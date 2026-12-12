@@ -79,17 +79,22 @@ those metrics are actually collected.
 
 ## Local validation receipt
 
-The spec and public regression tests were committed before the implementation.
-The baseline test-only commit ran the 248-test TF suite with five new
-`Embedding` regressions failing. After the leaf repair, the TF suite passed
-255/255, and the core dependency suite passed 456/456. The TF suite includes a
-64-case generated-index property check, an independent eight-coordinate
-central-finite-difference check at epsilon `1e-5`, and a separate
-coverage-guided 64-iteration fuzz campaign (283 observed edges, no crashes,
-timeouts, or OOMs). The fuzz/property checks test mathematical list oracles;
-they do not claim exhaustive input-space coverage. Negative controls replace
-duplicate accumulation with last-write and shift selected rows; each must
-cause the property check to fail.
+The specification and public regression tests precede the implementation in
+branch history. The original pre-rebase snapshot is preserved at
+`f84baa3d0366e7a525f6013ec7bcfd6de9533a76`; its historical baseline results
+are not used as validation evidence for the rebased candidate.
+
+After replaying only the TF commits onto core head
+`ab45f7d373e7e177f9765f64a6b8417534753fab`, the current package BUILD runners
+passed: core 456/456, Torch 202/202, TF 255/255, and Keras 240/240. The TF suite
+includes a 64-case generated-index property check, an independent
+eight-coordinate central-finite-difference check at epsilon `1e-5`, and a
+coverage-guided 64-iteration fuzz campaign. Replaying that fuzz seed on the
+rebased candidate observed 283 edges with no crashes, timeouts, or OOMs. The
+fuzz/property checks test mathematical list oracles; they do not claim
+exhaustive input-space coverage. Negative controls replace duplicate
+accumulation with last-write and shift selected rows; both controls were
+rejected by the property check.
 
 The exact package test commands used from the repository root were:
 
@@ -107,12 +112,10 @@ uvx --from ruff ruff check \
   code/packages/python/ml-framework-tf/tests/test_keras_layers.py
 ```
 
-The touched source and test file passed Ruff. A broader lint invocation across
-all TF source and tests found 37 existing findings in untouched files (11
-import-order findings plus other rules); those files were left unchanged.
-`python3 code/scripts/lessons.py
-validate` passed with 2716 lesson shards and no problems. The README's public
-GradientTape plus SGD example was run and passed.
+Focused Ruff passed on the changed source and test files.
+`python3 code/scripts/lessons.py validate` passed with 2751 lesson shards and
+12 quirks, with no problems. The README's public GradientTape plus SGD example
+was run on the rebased candidate and passed.
 
 Standard-library `trace` measured executable-line coverage for the
 `ml_framework_tf.keras.layers` source file at 282/290 lines (97.2%) and its
@@ -147,14 +150,13 @@ PY
 The package-local `ml_framework_tf.warrant` contains only a bounded two-row
 scalar lookup model and a two-contribution per-row scatter-add model. It does
 not model tensor shapes, index validation, ownership, mutation snapshots,
-GradientTape, or Python source. On the checked-in TypeScript compiler, these
-exact commands built and tested the compiler, parsed the package file, ran six
-examples and two 128-sample claims successfully, and showed the duplicate
-last-write host mutant failing the duplicate example and claim:
+GradientTape, or Python source. On the rebased candidate, the checked-in
+TypeScript compiler build and tests passed (18/18); the model ran six examples
+and two 128-sample claims successfully, and the duplicate last-write host
+mutant failed the duplicate example and claim:
 
 ```bash
 cd code/packages/typescript/warrant-compiler
-npm ci --ignore-scripts
 npm run build
 npm test
 node --input-type=module <<'JS'
