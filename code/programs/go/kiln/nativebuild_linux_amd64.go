@@ -1580,13 +1580,14 @@ func createNativeChild(parent *os.File, parentPath, name string) (string, error)
 // nativePreparedRun owns only private preparation state. Close releases its
 // held descriptors; it does not erase staging residue or represent execution.
 type nativePreparedRun struct {
-	Frozen      *frozenNativePlan
-	Plan        NativePlan
-	Executables nativeStagedExecutables
-	Layout      *nativeLayout
-	Build       *nativeWorkspace
-	Test        *nativeWorkspace
-	Configs     map[string]nativeSealedConfig
+	ReceiptVersion int
+	Frozen         *frozenNativePlan
+	Plan           NativePlan
+	Executables    nativeStagedExecutables
+	Layout         *nativeLayout
+	Build          *nativeWorkspace
+	Test           *nativeWorkspace
+	Configs        map[string]nativeSealedConfig
 }
 
 type nativeSealedConfig struct {
@@ -1634,11 +1635,18 @@ func (p *nativePreparedRun) Close() error {
 // prepareNativeRun completes admission, freezing, private staging, and phase
 // workspace construction. It never launches Kiln or a caller tool.
 func prepareNativeRun(root, pkg, home string, rawPins []string) (result *nativePreparedRun, retErr error) {
+	return prepareNativeRunVersion(root, pkg, home, rawPins, 1)
+}
+
+func prepareNativeRunVersion(root, pkg, home string, rawPins []string, receiptVersion int) (result *nativePreparedRun, retErr error) {
+	if receiptVersion != 1 && receiptVersion != 2 {
+		return nil, nativeBuildFail("ADMISSION", "", 0, "", errors.New("unsupported native receipt version"))
+	}
 	frozen, err := prepareFrozenNativePlan(root, pkg)
 	if err != nil {
 		return nil, nativeBuildFail("INPUT", "", 0, "", err)
 	}
-	prepared := &nativePreparedRun{Frozen: frozen, Plan: frozen.Plan, Configs: map[string]nativeSealedConfig{}}
+	prepared := &nativePreparedRun{ReceiptVersion: receiptVersion, Frozen: frozen, Plan: frozen.Plan, Configs: map[string]nativeSealedConfig{}}
 	failed := true
 	defer func() {
 		if failed {
@@ -1702,7 +1710,7 @@ func prepareNativeRun(root, pkg, home string, rawPins []string) (result *nativeP
 	if err := prepared.Executables.Verify(prepared.Layout); err != nil {
 		return nil, nativeBuildFail("TOOL_PIN", "", 0, "", fmt.Errorf("verify staged executable paths: %w", err))
 	}
-	prepared.Build, prepared.Test, err = createNativePhaseWorkspaces(prepared.Layout, frozen)
+	prepared.Build, prepared.Test, err = createNativePhaseWorkspacesWithCapture(prepared.Layout, frozen, receiptVersion == 2)
 	if err != nil {
 		return nil, nativeBuildFail("INPUT", "", 0, "", err)
 	}
