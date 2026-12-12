@@ -25,8 +25,9 @@ The pure traversal accepts a narrow `read_object(oid, limit)` collaborator.
 It independently validates type, size and identity, including objects returned
 by a buggy collaborator. Bound commits to 64 KiB, trees to 1 MiB, blobs to
 8 MiB, all distinct objects to 64 MiB, distinct objects to 64, and entries in
-one tree to 20,000. Parse complete trees once, reject malformed/duplicate names
-and unknown modes, and require selected ancestors to be trees and selected
+one tree to 20,000. Parse complete trees once, require canonical Git ordering
+(directory names compare with a trailing slash), reject malformed/duplicate
+names and unknown modes, and require selected ancestors to be trees and selected
 leaves to be regular non-executable blobs. Symlink/submodule selected paths
 and missing files, including ASSURANCE.md, fail. Do not follow unrelated
 entries or parents outside the selected closure.
@@ -42,8 +43,9 @@ versions lacking the explicit no-lazy-fetch option fail rather than fall back.
 
 Bound response headers before interpreting lengths, validate response oid/type
 and declared byte size before payload allocation, require exact framing, and
-limit the whole adapter session to 30 seconds with deadline-aware pipe reads
-and writes. Close pipes and reap the child on every exit. Do not expose stderr
+limit data operations in the adapter session to 30 seconds with deadline-aware
+pipe reads and writes. Close pipes and reap the child on every exit, allowing
+up to two seconds for EOF shutdown and two seconds after a forced kill. Do not expose stderr
 or candidate paths/bytes in refusal messages. Unsupported POSIX process/pipe
 controls fail. Candidate execution and network access are never fallback paths.
 
