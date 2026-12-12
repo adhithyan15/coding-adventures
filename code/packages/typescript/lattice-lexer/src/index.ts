@@ -40,6 +40,8 @@
  */
 
 import { GrammarLexer, grammarTokenize } from "@coding-adventures/lexer";
+/** Compiled grammar projection for explicit downstream lexer adapters. */
+export { TOKEN_GRAMMAR } from "./_grammar.js";
 import type { Token } from "@coding-adventures/lexer";
 import { TOKEN_GRAMMAR } from "./_grammar.js";
 
