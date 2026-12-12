@@ -64,6 +64,11 @@ fn execute_to_return(bytes: &[u8]) -> (u8, Vec<Intel4004Trace>) {
     panic!("simulator did not reach the generated return loop");
 }
 
+/// Independent host-side oracle for the value semantics of one Nib `u4` add.
+fn nib_u4_add_oracle(lhs: u8, rhs: u8) -> u8 {
+    ((u16::from(lhs) + u16::from(rhs)) & 0x0f) as u8
+}
+
 #[test]
 fn nib_u4_wrap_add_survives_prior_hardware_carry_on_real_route_b_bytes() {
     // The first sum overflows and sets the 4004 carry flag. Nib's next `+%`
@@ -78,8 +83,27 @@ fn nib_u4_wrap_add_survives_prior_hardware_carry_on_real_route_b_bytes() {
     );
 
     // Independent language oracle: ((15 + 1) mod 16 + 0) mod 16 = 0.
-    let expected = ((15u8 + 1) % 16 + 0) % 16;
+    let expected = nib_u4_add_oracle(nib_u4_add_oracle(15, 1), 0);
     let (observed, traces) = execute_to_return(&bytes);
+    // Assert the returned architectural result first. A no-CLC mutant must
+    // fail here with observed 1 versus expected 0, before trace diagnostics
+    // can mask the semantic wrong result.
+    assert_eq!(
+        observed, expected,
+        "simulator result must match Nib's mod-16 oracle; emitted bytes={bytes:?}"
+    );
+    // Pin the compact Route-B binary for this straight-line program. This is
+    // supplementary evidence: the assertion above already executed these
+    // bytes on the simulator and compared the observed result to the oracle.
+    assert_eq!(
+        bytes.as_slice(),
+        &[
+            0xdf, 0xb0, 0xd1, 0xb1, 0xa0, 0xf1, 0x81, 0xb2, 0xd0, 0xb3, 0xa2, 0xf1, 0x83, 0x40,
+            0x00,
+        ],
+        "Route-B bytes for (15 +% 1) +% 0"
+    );
+
     let additions: Vec<_> = traces
         .iter()
         .filter(|trace| trace.mnemonic.starts_with("ADD R"))
@@ -96,10 +120,6 @@ fn nib_u4_wrap_add_survives_prior_hardware_carry_on_real_route_b_bytes() {
     assert!(
         additions.iter().all(|trace| !trace.carry_before),
         "each Nib addition begins with carry cleared"
-    );
-    assert_eq!(
-        observed, expected,
-        "simulator result must match Nib's mod-16 oracle"
     );
 }
 
