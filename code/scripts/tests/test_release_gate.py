@@ -404,11 +404,11 @@ class SignatureFormatTests(unittest.TestCase):
                         captured: dict[str, object] = {}
 
                         def fake_run(argv: list[str], cwd: Path, stdin: bytes | None = None,
-                                     *, _captured=captured, **_kwargs: object):
-                            _captured["argv"] = argv
-                            _captured["stdin"] = stdin
-                            _captured["allowed"] = Path(argv[argv.index("-f") + 1]).read_bytes()
-                            _captured["signature"] = Path(argv[argv.index("-s") + 1]).read_bytes()
+                                     *, captured=captured, **_kwargs: object):
+                            captured["argv"] = argv
+                            captured["stdin"] = stdin
+                            captured["allowed"] = Path(argv[argv.index("-f") + 1]).read_bytes()
+                            captured["signature"] = Path(argv[argv.index("-s") + 1]).read_bytes()
                             return subprocess.CompletedProcess(argv, 0, b"", b"")
 
                         with self.subTest(signer_eol=repr(signer_eol),
