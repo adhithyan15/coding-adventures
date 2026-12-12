@@ -42,7 +42,7 @@ Every external byte input is size-checked before UTF-8 decoding, JSON/JSONL
 parsing, or VM execution. UTF-8 decoding is strict. JSON objects reject
 duplicate and unknown keys; JSON constants `NaN`, `Infinity`, and
 `-Infinity` are rejected. JSON nesting is at most 6, each object has at most
-24 fields, and each array is limited by its schema. Strings are at most 128
+32 fields, and each array is limited by its schema. Strings are at most 128
 UTF-8 bytes, except the checkpoint's explicitly bounded embedded state bytes;
 fields with a smaller or ASCII-only bound enforce that bound as well. Numeric
 tokens are at most 24 ASCII bytes. Numeric fields reject
@@ -62,20 +62,25 @@ rule for this Python application, not a cross-language canonical JSON claim.
 | --- | ---: | --- |
 | Dataset JSONL | 4,096 | Exactly 8 non-empty LF-terminated rows; each line at most 128 bytes |
 | Run configuration JSON | 4,096 | Exact schema below; no unbounded arrays |
-| Run context JSON | 4,096 | Exact schema below; at most 16 source files and 8 tool records |
+| Run context JSON | 4,096 | Exact schema below; at most 16 source files and 8 package records |
 | NN58 graph JSON | 4,096 | Exactly 4 nodes and 3 edges |
+| NN58 instruction trace JSON | 4,096 | Exactly 18 ordered instructions |
 | NN58 state snapshot | 4,096 | Inherited NN58-v1 strict schema and bound |
 | NN59 checkpoint envelope | 16,384 | Exact schema below; inner NN58 snapshot at most 4,096 bytes |
 | Bundle inventory JSON | 4,096 | Exactly 2 payload records |
 | Complete inference bundle | 16,384 | Exactly 3 files: graph, state, inventory |
 | Inference input JSON | 4,096 | At most 8 rows |
 | Inference output JSON | 4,096 | At most 8 results |
-| Successful run receipt JSON | 32,768 | Exactly 100 training-curve records |
-| Complete run output payloads | 77,824 | Exactly 9 named files, including the receipt |
+| Complete run receipt JSON | 32,768 | Exactly 100 training-curve records |
+| Complete run output payloads | 81,920 | Exactly 10 named files, including the receipt |
 
 These are local format bounds. They do not establish CWE-400 resource
 exhaustion safety or a general safe-parser result. Validation tests cover
-values exactly at each byte/count boundary and one byte/item beyond it, plus
+each reachable valid byte/count boundary and one byte/item beyond it. Where a
+fixed canonical schema cannot produce a valid value at the maximum byte size,
+an exact-limit payload must pass the size preflight and then fail for its
+schema reason; a one-over-limit payload must fail at size preflight before
+decoding. Tests must not invent schema-valid maximum-size states. Also cover
 duplicate/unknown keys, wrong token kinds, booleans in numeric positions,
 non-standard non-finite tokens, and malformed UTF-8/JSON.
 
@@ -111,6 +116,18 @@ their corresponding fields; float fields parse through the binary64 path and
 integer fields through the integer path. The configuration digest covers the
 exact compact bytes and is not embedded in the configuration itself.
 
+The configuration intentionally omits redundant row arrays, generator source
+hashes, initial parameter values, parameter IDs, model IDs, and metric
+results. `dataset_id` plus the matching SHA-256 and canonical dataset bytes
+derive generator version, all eight IDs, partition membership, and target
+values. `graph_sha256` plus the exact admitted graph and NN58 compilation
+derive the model ID, parameter IDs, and initial values. NN58-v1 fixes the
+loss/gradient convention. `schedule_version`, the dataset identity, and the
+fixed order below derive the sequence ID and every scheduled sample. Metrics
+are run results and appear in the receipt, not the configuration. A mismatch
+between any derived value and its source bytes rejects the configuration
+before a VM step.
+
 The run-context JSON is an explicit CLI input, never ambient process state.
 It has exactly `format`, `run_id`, `source_revision`, `source_files`,
 `runtime`, `packages`, and `platform`. `format` is `NN59-context-v1`;
@@ -128,6 +145,21 @@ is no timestamp field. Object keys are in the order listed above,
 source-file records are sorted by `path`, and package records are sorted by
 `name`. The context digest covers its exact compact input bytes; it is an
 integrity label, not source binding or attestation.
+
+The source list must include
+`code/datasets/scalar-threshold-v1/generate.py` and
+`code/packages/python/neural-graph-vm/src/neural_graph_vm/__init__.py`, plus
+every application Python source file used by the run. The generator identity
+is the fixed string `scalar-threshold-generator-v1`; its source digest is the
+digest entry for the generator path. The executor identity is
+`neural-graph-vm/python-cpu-reference/NN58-v1`; its source digest is the entry
+for the VM path. These source paths are identity records only and do not grant
+filesystem reads. The total source-file count remains at most 16; if the
+required executable source set exceeds that bound, the contract must be
+revised before implementation. The recorded set also includes every Python
+source file loaded from the program and its local runtime dependency closure
+for that run; this is a supplied identity list, not a claim that the runner
+independently observed or cryptographically bound those imports.
 
 The graph JSON is the exact NN58 admitted graph, with top-level keys
 `format`, `nodes`, and `edges`, and format `NN58-graph-v1`. `nodes` has exactly
@@ -147,6 +179,25 @@ compiler still performs the authoritative admission and model-ID derivation.
 Every graph object uses the field order shown above; node/edge IDs and
 annotations appear in the listed order. The only numeric tokens in this graph
 are exactly `0.0` and `1.0`.
+
+The training instruction trace is stored as `instruction-trace.json`, a
+closed JSON object with exact keys `format`, `executor_id`, `model_id`,
+`parameter_ids`, `instruction_count`, and `instructions`. Its format is
+`NN59-trace-v1`, executor ID is the fixed NN58 CPU reference name above,
+parameter IDs are exactly `weight`, `bias` in that order, and instruction
+count is integer token 18. `instructions` is the exact compiled NN58
+`train_step` sequence, with opcodes in this order:
+`LOAD_INPUT`, `LOAD_PARAM`, `MUL`, `LOAD_PARAM`, `ADD`, `STORE_OUTPUT`,
+`LOAD_TARGET`, `SUB`, `MSE`, `SAVE_TAPE`, `GRAD_SEED`, `GRAD_OP`, `GRAD_OP`,
+`ACCUM_GRAD`, `ACCUM_GRAD`, `PREPARE_SGD`, `PREPARE_SGD`, `APPLY_SGD`.
+Each instruction object has exactly these fields, in order: `op`, `dst`,
+`input_name`, `output_name`, `edge_id`, `value`, `left`, `right`, `inputs`,
+`input`, `activation`, `source_node`, `source_edge`, `parameter_id`. Every
+field absent from the compiled instruction is serialized as null. String
+values are ASCII at most 64 bytes; `inputs` is null or an array of at most 4
+such strings; `value` is null or a finite binary64 decimal/exponent token.
+The trace must equal the NN58 module's inspectable instruction sequence, not a
+host-authored substitute. Its digest is SHA-256 of these exact compact bytes.
 
 ## Exact checkpoint, receipt, and inference schemas
 
@@ -168,28 +219,60 @@ NN58 snapshot. It then checks the snapshot digest and verifies every outer
 identity/cursor field against the strict NN58 state and this configuration.
 No extra field or alternate version is accepted.
 
-The run receipt is a closed JSON object with exactly `format`, `status`,
-`run_id`, `context`, `context_sha256`, `dataset_sha256`, `config_sha256`,
-`graph_sha256`, `model_id`, `sequence_id`, `epochs`, `training_steps`,
-`next_step`, `training_curve`, `baseline`, `train_metrics`,
-`validation_metrics`, `test_metrics`, `acceptance`, and `failure`. `format` is
-`NN59-receipt-v1`; `status` is `complete` only after all 400 updates and
-required evaluations finish; `epochs` and `training_steps` are integer tokens
-exactly 100 and 400; `next_step` is integer token 400;
-`training_curve` has exactly 100 ordered records `{epoch, mean_loss,
-accuracy}`, with integer epoch tokens 1 through 100 and finite binary64
-metric tokens. Each metric record is exactly `{mean_squared_error, accuracy,
-true_negative, false_positive, false_negative, true_positive}`; count fields
-are non-negative integer tokens and metrics are finite binary64 values.
-`acceptance` is exactly `{test_accuracy, minimum_accuracy_delta, passed}`;
-`passed` is a boolean and the other fields match configuration. Completion
-status means the fixed procedure ran to its end; a completed receipt may have
-`passed: false` when the synthetic task's acceptance target was missed.
-`failure` is null for a complete run. An execution failure before completion
-returns a nonzero CLI result and cannot emit a complete receipt. The embedded
-`context` uses the exact run-context schema above, and its digest must match.
-No unknown/duplicate keys or extra records are accepted. The serializer
-checks the 32,768-byte output limit before publishing the receipt.
+The checkpoint directly carries the dataset, configuration, graph and
+compiler-derived model identities, sequence identity, cursor, and exact VM
+state bytes. It does not repeat generator version, row IDs, split membership,
+parameter IDs, initial parameter values, learning rate, or schedule version:
+restore reads the bounded dataset/config/graph inputs and derives those values
+using the rules above, then compares model ID, sequence ID, cursor, parameter
+IDs, values, and learning rate with the inner NN58 snapshot. The config's
+dataset and schedule identities determine the train row order. Restore fails
+before constructing state if any direct or derived identity disagrees.
+
+The run receipt is a closed JSON object with exactly these fields in order:
+`format`, `status`, `run_id`, `context`, `context_sha256`, `dataset_id`,
+`dataset_sha256`, `generator_id`, `generator_source_sha256`, `partition_ids`,
+`config_sha256`, `graph_sha256`, `model_id`, `parameter_ids`, `sequence_id`,
+`schedule_version`, `epochs`, `training_steps`, `next_step`,
+`instruction_trace_sha256`, `instruction_count`, `vm_executor_id`,
+`vm_executor_source_sha256`, `training_curve`, `baseline`, `train_metrics`,
+`validation_metrics`, `test_metrics`, `checkpoint_sha256`,
+`inference_bundle_inventory_sha256`, `acceptance`, and `failure`.
+`format` is `NN59-receipt-v1`; `status` is `complete` only after all 400
+updates and required evaluations finish; `run_id` and `context` match the
+explicit run context; `context_sha256` hashes its canonical bytes. Dataset
+and generator IDs are the fixed strings above; generator source digest equals
+the context entry for `code/datasets/scalar-threshold-v1/generate.py`.
+`partition_ids` is exactly `{train, validation, test}` with the eight row IDs
+in the table and each partition's declared order. `dataset_sha256` is the
+canonical rows digest. `config_sha256` and `graph_sha256` hash the exact input
+bytes; `model_id` is the compiler-derived graph identity; `parameter_ids` is
+exactly `weight`, `bias` in that order. `sequence_id` and
+`schedule_version` match the fixed scheduler. Epochs, steps and cursor are
+integer tokens exactly 100, 400, and 400. `instruction_trace_sha256` hashes
+`instruction-trace.json`; `instruction_count` is integer token 18.
+`vm_executor_id` is the exact executor identity above and
+`vm_executor_source_sha256` equals the matching context source-file digest for
+`code/packages/python/neural-graph-vm/src/neural_graph_vm/__init__.py`.
+`training_curve` has exactly 100 ordered records `{epoch, pre_update_metrics}`;
+epoch tokens are 1 through 100 and each nested metric uses the closed metric
+schema in the Baseline and evaluation section with four pre-update samples.
+`baseline` uses the closed schema defined in that section; train, validation,
+and test model fields are frozen-state metric records. `checkpoint_sha256`
+hashes `resume-checkpoint.json` and
+`inference_bundle_inventory_sha256` hashes `inventory.json`. `acceptance` is
+exactly `{test_accuracy, minimum_accuracy_delta, passed}`; its numeric fields
+match configuration and `passed` is a boolean. Completion status means the
+fixed procedure ran to its end; a completed receipt may have
+`passed: false` when the task target was missed. `failure` is null exactly
+when `passed` is true; otherwise it is exactly `{stage, code}`, with `stage`
+equal to `acceptance` and `code` exactly `both_acceptance_targets_missed`.
+With two balanced test rows and the fixed majority baseline, a missed target
+fails both acceptance comparisons. An
+execution failure before completion returns a nonzero CLI result and cannot
+emit a complete receipt. No unknown/duplicate keys or extra records are
+accepted. The serializer checks the 32,768-byte output limit before
+publishing the receipt.
 
 The inference bundle is three files with exact logical names `graph.json`,
 `vm-state.json`, and `inventory.json`. Graph and VM-state limits and schemas
@@ -203,6 +286,17 @@ The inventory does not hash itself. The total three-file input is at most
 16,384 bytes; aggregate size is checked before any file is decoded. Extra or
 missing files, names, fields, or entries are errors.
 
+Offline inference also requires an explicit `--expected-inventory-sha256`
+argument containing 64 lowercase hexadecimal characters. The loader reads
+all three bundle files, checks their aggregate byte limit, hashes the exact
+`inventory.json` bytes, and compares that digest to this expected value before
+parsing any of the three files. It then validates the inventory schema and
+both listed payload digests. Thus graph and state bytes are verified against
+the inventory, and the inventory bytes against the caller-supplied receipt or
+release digest. Without that independently supplied expected digest, the
+loader rejects the request. The digest is integrity evidence only; it does
+not authenticate who supplied the expected value.
+
 Inference input JSON has exactly `format` and `rows`, format
 `NN59-inference-input-v1`. `rows` contains 1 to 8 records in request order,
 each exactly `{id, x}`. IDs are unique ASCII strings at most 32 bytes; `x` is
@@ -214,11 +308,12 @@ prediction}`; `score` is a finite binary64 decimal/exponent token and
 implementation checks per-file byte limits and row count before decoding,
 then checks model identity and every row before invoking the VM.
 
-The run output directory has exactly these nine permitted logical files:
+The run output directory has exactly these ten permitted logical files:
 `dataset.jsonl`, `run-config.json`, `graph.json`, `resume-checkpoint.json`,
-`vm-state.json`, `inventory.json`, `inference-input.json`,
-`inference-output.json`, and `run_receipt.json`. Their individual bounds are
-the corresponding limits in the table above and sum to exactly 77,824 bytes.
+`instruction-trace.json`, `vm-state.json`, `inventory.json`,
+`inference-input.json`, `inference-output.json`, and `run_receipt.json`. Their
+individual bounds are the corresponding limits in the table above and sum to
+exactly 81,920 bytes.
 Any extra, missing, or oversized file makes the run incomplete. The receipt
 is the only completion record and is the final atomic publication; its
 acceptance boolean separately says whether the task target was met.
@@ -288,6 +383,38 @@ training scheduler and cannot change parameters, schedule, or configuration.
 The fixed acceptance target is 100% test accuracy and a test accuracy at least
 0.25 greater than the train-only majority baseline. This is a finite check of
 this synthetic task and is not a generalization guarantee.
+`acceptance.passed` is computed as both exact rational comparisons:
+`model_test_correct / 2 >= test_accuracy` and
+`model_test_correct / 2 - baseline_test_correct / 2 >= minimum_accuracy_delta`.
+The reported decimal accuracies are derived from the same integer counts and
+do not decide the threshold through a rounded display value.
+
+Every metric record is a closed object with exactly these fields in this
+order: `row_count`, `mean_squared_error`, `accuracy`, `true_negative`,
+`false_positive`, `false_negative`, `true_positive`. `row_count` and the four
+confusion counts are integer tokens; for an epoch-online or train metric,
+`row_count` is exactly 4, and for validation/test it is exactly 2. Each count
+is in `[0, row_count]`, and the four counts sum to `row_count`.
+`mean_squared_error` and `accuracy` are finite binary64 decimal/exponent
+tokens. For rows with targets `t_i` and scores `s_i`,
+`mean_squared_error = sum((s_i - t_i)^2) / row_count`; prediction is `+1` for
+`s_i >= 0` and `-1` otherwise; `accuracy = (true_positive + true_negative) /
+row_count`. MSE terms are accumulated left-to-right in the declared row order
+using binary64 arithmetic; accuracy comes from exact integer counts and is
+then serialized as binary64. Confusion counts compare that prediction with the target using
+these exact meanings: true negative is target `-1`/prediction `-1`; false
+positive is target `-1`/prediction `+1`; false negative is target `+1`/
+prediction `-1`; true positive is target `+1`/prediction `+1`. Baseline scores
+equal its single fitted class, so the same formulas apply.
+
+The closed baseline object has exactly `fit_partition`, `fitted_class`,
+`train`, `validation`, and `test`. `fit_partition` is exactly `train`;
+`fitted_class` is the train-only majority target in `{-1, +1}`, with ties
+selecting `-1`; the three remaining fields are metric records with the row
+counts above. This records the fitted class and all baseline partition
+metrics without exposing held-out targets to fitting. This dataset has a
+train tie, so the fitted class is `-1`; because test has one row per class,
+the baseline test accuracy is exactly `1/2`.
 
 ## Fixed training program
 
@@ -310,44 +437,61 @@ using integer division and remainder by four. For `s < 400`, the scheduler
 itself selects the row ID, `x`, and target from the train partition and passes
 the corresponding finite floats to NN58 with sequence ID and position
 consistent with `s`. At `s = 400`, the run is complete and no sample is
-selected. The application derives a bounded NN58 sequence ID from the dataset
-digest, configuration digest, and scheduler version; it verifies the cursor
-and the application schedule agree before every step. It must never accept a
-caller-supplied row ID or sample payload as a substitute for scheduler
-selection.
+selected. The application derives the sequence ID exactly as
+`"nn59-" + hex(SHA-256(b"NN59-sequence-v1\0" || raw_dataset_sha256 ||
+raw_config_sha256 || b"train-order-v1"))[:24]`, where both `raw_*_sha256`
+values are the 32 digest bytes, not their hexadecimal text. This identifier
+fits NN58's sequence bound and unambiguously binds the dataset, config and
+schedule version. The runner verifies the cursor and application schedule
+agree before every step. It must never accept a caller-supplied row ID or
+sample payload as a substitute for scheduler selection.
 
-At each completed epoch, the runner records training-only loss and accuracy
-from the observed per-step results. It performs no validation or test
-evaluation while training. The fixed schedule and decision rule are not
-modified in response to any result. If the target acceptance is not met, the
-receipt records failure; the runner does not silently retry with another
+At each completed epoch, the runner records a `pre_update_metrics` record from
+the four observed NN58 step results. Each returned prediction and loss is the
+VM's forward value before that sample's parameter update. The online epoch
+curve is therefore distinct from frozen-state evaluation after an epoch or
+after the full schedule. In epoch 1, the first pre-update score is zero and
+classifies as `+1` for target `-1`; the four pre-update samples have accuracy
+`3/4`. The frozen state after epoch 1 has train accuracy `4/4`. The full
+schedule's `train_metrics` is measured only after step 400 using the final
+frozen state.
+
+Training performs no validation or test evaluation and uses no held-out
+feedback. The fixed schedule and decision rule are not modified in response
+to any result. If the acceptance target is not met, a complete receipt records
+`acceptance.passed: false`; the runner does not silently retry with another
 learning rate, data split, initialization, or row order.
 
 ## Reproducibility identities and run receipt
 
-The configuration file uses a versioned, strict schema and fixed canonical
-UTF-8 JSON bytes. It names the task/dataset version and SHA-256, exact row IDs
-and partition membership, generator version, model graph identity, initial
-parameter IDs and values, loss, learning rate, epoch count, order, scheduler
-version, and metrics. Unknown or duplicate fields, non-finite values, booleans
-in numeric fields, extra IDs, wrong partitions, and unsupported versions are
-errors before the first VM step.
+The configuration file carries only the exact fields in its schema. Row IDs,
+partition membership, and generator version derive from the verified
+`dataset_id` and byte-identical dataset. Initial parameter IDs/values and
+model ID derive from the verified graph bytes and NN58 compilation. Loss
+semantics derive from NN58-v1. Sample order derives from the configuration's
+`schedule_version`, exact dataset rows, epoch count, and steps per epoch.
+Metrics are outputs, not configuration values. Unknown or duplicate fields,
+non-finite values, booleans in numeric fields, extra IDs, wrong partitions,
+and unsupported versions are errors before the first VM step.
 
 Each run receipt records:
 
 - receipt and configuration schema versions;
 - source revision plus SHA-256 values for the application source inputs;
 - Python and relevant package/tool versions and the named execution platform;
-- dataset byte digest, generator identity, exact row IDs, and the three split
-  identities;
-- configuration digest, NN58 model ID, parameter IDs, sequence ID, fixed
-  schedule, and actual next-sample cursor;
-- the inspected NN58 instruction trace or its exact digest and the identity
-  of the existing CPU VM executor used;
+- dataset/generator identity and source digest, dataset byte digest, exact row
+  IDs, and the three ordered split identities;
+- configuration digest, graph digest, NN58 model ID, ordered parameter IDs,
+  sequence ID, schedule version, and actual next-sample cursor;
+- the retained inspected NN58 instruction trace digest and instruction count,
+  executor identity and executor source digest. The trace is the compiled
+  program sequence, not a dynamic event trace; VM call instrumentation and the
+  400 observed step outcomes are test evidence, not source attestation;
 - per-epoch training metrics, frozen-state train/validation/test metrics,
   train-only baseline metrics, confusion counts, and whether the fixed
   acceptance target passed;
-- checkpoint and offline-inference bundle identities, and any failure.
+- checkpoint digest, inference-bundle inventory digest, acceptance result,
+  and any completed-run failure field.
 
 The runner receives source/tool identity values as explicit run context; it
 does not obtain them through ambient Git, environment, or process inspection.
@@ -361,24 +505,29 @@ definitions.
 ## Checkpoint, resume, and inference bundle
 
 The checkpoint is a bounded, versioned, data-only envelope around the NN58
-snapshot. It contains the exact dataset, configuration, graph/model, and
-scheduler identities; the fixed learning rate; the declared train sequence;
-the global next-step cursor; and the NN58 state snapshot. A checkpoint is
-written only after a completed step, when NN58's gradient buffers are zero.
-The outer cursor, sequence ID, learning rate, model ID, and parameter IDs must
-match the inner NN58 snapshot and the verified schedule. The envelope is
-limited to 16 KiB. Restore rejects malformed or oversized bytes, duplicate
-or extra keys, unsupported versions, altered dataset/config/model/order
-identity, invalid IDs or types, non-finite values, an out-of-range cursor,
-and cursor/order disagreement before constructing a runnable state. It uses
-no pickle, executable deserialization, or custom object hooks. Failed restore
-does not mutate another state.
+snapshot. Its closed outer schema directly carries dataset, configuration,
+graph, model, sequence, cursor, and snapshot-byte identities as listed above.
+Learning rate, ordered train rows, parameter IDs, and parameter values are
+derived from the validated config, dataset, admitted graph, and inner NN58
+snapshot; they are deliberately not duplicate envelope fields. A checkpoint
+is written only after a completed step, when NN58's gradient buffers are
+zero. Restore compares every directly carried identity and cursor with those
+independently derived values and the inner snapshot before constructing a
+runnable state. The envelope is limited to 16 KiB. Restore rejects malformed
+or oversized bytes, duplicate or extra keys, unsupported versions, altered
+dataset/config/model/order identity, invalid IDs or types, non-finite values,
+an out-of-range cursor, and cursor/order disagreement. It uses no pickle,
+executable deserialization, or custom object hooks. Failed restore does not
+mutate another state.
 
-The resume demonstration checkpoints at global step 137. An uninterrupted
-run and a fresh Python process restoring that checkpoint must select the same
-next row and produce identical NN58 serialized state and step outputs after
-one next step, then reach the same final state after the remaining fixed
-schedule. This exact comparison is within the same pinned Python/runtime
+The resume demonstration checkpoints with `next_step = 137`, meaning 137
+calls are complete and zero-based sample index 137 is next. That row is
+`train-neg-1` with `x = -1`. An uninterrupted run and a fresh Python process
+restoring that checkpoint must select the same next row and produce identical
+NN58 serialized state and step outputs after one next step; the next cursor is
+138 and its upcoming row is `train-pos-1` with `x = 1`. Both runs then reach
+the same final state after the remaining fixed schedule. This exact comparison
+is within the same pinned Python/runtime
 configuration; it makes no cross-version or cross-platform floating-point
 reproducibility claim. The application, not NN58's caller-supplied cursor,
 checks that each actual row is selected from the declared dataset order.
@@ -399,8 +548,8 @@ fails before writing and never overwrites or merges into it. The adapter
 writes only the exact logical filenames listed in the run-output allowlist
 below. It first writes the bounded non-receipt payload files into that new
 directory, then reads the payload files back through the same scoped
-capability and checks their bytes, limits, digests, and schemas. The success
-receipt is serialized and size-checked in memory, then published last using
+capability and checks their bytes, limits, digests, and schemas. The complete
+run receipt is serialized and size-checked in memory, then published last using
 one atomic create-only operation at `run_receipt.json`. A receipt is accepted
 only when this complete file exists and all referenced payloads validate. The
 adapter performs no writes after publishing it.
@@ -440,14 +589,41 @@ access, or acquire random values. The CLI is the only host adapter. Its
 `required_capabilities.json` declares only the bounded dataset/config reads
 and selected run-artifact operations needed by this experiment, using the
 generated narrow interfaces and explicit consumer bindings required by VER00.
-The read grant is limited to the dataset, configuration, graph, optional
-checkpoint and inference input; the write grant is limited to one
-caller-selected run root and its exact logical filenames. It additionally
-requires exclusive creation and atomic create-only receipt publication, with
-readback of that run's payloads. The CLI must not pass a general filesystem/service
-container into the pure runner. Missing, unsupported, or overbroad capability
-bindings fail before training. Capability declarations and tests do not
-establish OS sandbox confinement.
+The run-context JSON is supplied only as the literal bytes of one
+`--context-json` CLI argument in train/resume modes. The adapter converts that
+single argument to UTF-8 bytes, enforces its 4,096-byte bound, and passes those
+bytes to the pure parser. There is no context file, environment fallback, or
+ambient metadata lookup; paths listed inside context are identities only.
+
+Read authority is mode-specific:
+
+| Mode | Exact reads | Other explicit inputs |
+| --- | --- | --- |
+| `train` | `code/datasets/scalar-threshold-v1/rows.jsonl`; `code/programs/python/scalar-affine-vm-experiment/run-config.json`; `code/programs/python/scalar-affine-vm-experiment/graph.json` | Literal `--context-json` bytes; its `run_id` names the new output |
+| `resume` | Same three inputs as `train`; exactly `runs/<source-run-id>/resume-checkpoint.json` under the caller-selected run root | Literal `--context-json` bytes with a new output `run_id`; explicit source-run ID |
+| `infer` | Exactly `graph.json`, `vm-state.json`, and `inventory.json` under one selected bundle root; exactly one selected `inference-input.json` file | Literal `--expected-inventory-sha256`; no run context, dataset, config, or checkpoint |
+
+Each mode checks byte limits before parsing. The train scheduler receives only
+train rows even though the application validator has checked all 8 dataset
+rows; evaluation receives held-out rows only after the fixed training state
+is frozen. Resume opens only the exact checkpoint path derived from the
+selected source run ID, with no directory listing or sibling read. Inference
+reads and verifies all three bundle files, including the inventory and its
+graph/state payloads; it does not claim to verify unread bytes. A downloaded
+bundle is supplied through these same three exact logical file reads and the
+expected digest from its receipt/release record; the inference process uses
+no network.
+
+Readback of newly created output payloads is separate from input authority
+and is restricted to files created inside the new run root. Train/resume may
+create only the ten run-output files listed above, under an exclusive new
+run ID. Inference may create only one new `inference-output.json` in its
+selected output root, using bounded atomic create-only publication; an existing
+result path is an error. No mode has a general directory reader or unrestricted
+filesystem object. Missing or overbroad bindings fail before VM execution;
+the CLI must not pass a general filesystem/service container into the pure
+runner. Capability declarations and tests do not establish OS sandbox
+confinement.
 
 All artifact paths are relative logical names inside one caller-selected run
 directory; the adapter resolves them with the repository's scoped filesystem
@@ -464,6 +640,10 @@ The application package must provide:
   optimizer update is substituted by host arithmetic;
 - independent exact/rational vectors for the affine score, squared loss,
   majority baseline, threshold decision, and confusion counts;
+- independent checks that epoch 1's four online pre-update samples have
+  accuracy `3/4`, while the separate frozen state after epoch 1 has train
+  accuracy `4/4`; the score-zero prediction rule is `+1`, distinct from the
+  majority-baseline tie rule of `-1`;
 - tests for the specified outcome, training-only baseline, fit/evaluation
   separation, exact row identity and order, zero input rejection, and
   train/validation/test disjointness;
@@ -476,11 +656,17 @@ The application package must provide:
 - output-backend tests for disk-full/write/close/readback/atomic-receipt
   failures, proving no successful receipt appears on failure and no existing
   run is overwritten;
+- recording/denying capability tests for the three mode-specific read
+  allowlists, literal context ingestion with no file read, exact bundle and
+  inference-input reads, and rejection of sibling/extra files; readback of
+  newly created output files is tested as a separate grant;
 - bounded reproducible property/fuzz cases for partition, cursor-to-row
   selection, receipt/checkpoint schemas, and inference inputs, with explicit
   seeds/case budgets;
 - an executable negative control that replaces the VM update with a wrong
-  derivative/update and is rejected by an independent numerical oracle;
+  derivative/update and is rejected by an independent numerical oracle. This
+  is test instrumentation against executable behavior, not a forged-trace
+  attestation or source-binding claim;
 - scoped package tests, Ruff on every changed Python file after the final
   test edit, and line/branch coverage reports with source scope and uncovered
   cases stated separately;
@@ -502,17 +688,20 @@ framework, cross-language, or platform-wide result is implied.
 ## Public artifact and Forme delivery stage
 
 After the NN58 dependency is merged and the exact current code and artifact
-bytes pass review, the release stage must select and document one durable
-public location, version, digest, retention/replacement policy, and license
-for the synthetic data and learned parameter bundle. It must publish the
-accepted receipt, data/config/model bundle, verify the actual re-downloaded
-bytes, and run offline inference from those bytes. Add a static Forme blog
-post using the exact authored-input registration, identity sidecar, required
+bytes pass review, publish versioned bundle/receipt assets as a GitHub Release
+with a unique source-commit-tied tag. An accepted version is never reused,
+repointed, or replaced; corrections use a new version. Release assets are the
+durable download surface, not Actions artifacts. Code and learned-parameter
+bundle retain the repository MIT license with an explicit notice; the
+synthetic dataset is CC0-1.0; Forme blog prose is CC BY-SA 4.0. Verify the
+actual re-downloaded release bytes against the published receipt and inventory,
+then run offline inference from those bytes. Add a static Forme blog post
+using the exact authored-input registration, identity sidecar, required
 deterministic assets, accessibility/mobile checks, and existing Pages
-pipeline. Link the public receipt and hashes, state the exact CPU environment,
-and describe unsupported claims. The post remains static; no browser runtime
-is promised. No public artifact, post, or publication is part of the
-specification-only stage.
+pipeline. The page links to the immutable release assets and receipt, states
+the exact CPU environment, and describes unsupported claims. The post remains
+static; no browser runtime is promised. No public artifact, post, or
+publication is part of this specification-only stage.
 
 ## Non-goals and limits
 
