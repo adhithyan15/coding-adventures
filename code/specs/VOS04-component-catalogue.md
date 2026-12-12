@@ -1210,8 +1210,16 @@ inventory at most 4,096 files/128 MiB, TAP lines at most 1 MiB and 65,536
 lines per stream, and each captured stream at most 64 MiB. Exceeding any cap
 fails before controls run.
 
-On Windows, the supervisor retains the private Job object and observes its
-accounting; a signalled harness root is not itself proof that its Job is empty.
+On Windows, request a detached launch (`DETACHED_PROCESS`) for each
+supervised process so it starts without an inherited console. The
+`CREATE_NO_WINDOW` flag alone can still leave a console host in the Job, as
+observed with the existing launcher. Keep the explicit stdio handles, atomic
+Job assignment, and process-group flag. A process can allocate a console
+later. Console hosts receive the same membership and lifetime checks as other
+processes.
+
+The supervisor retains the private Job object and observes its accounting; a
+signalled harness root is not itself proof that its Job is empty.
 Immediately after observing the owned root handle signalled, take the first
 Job accounting snapshot before waiting for either pipe to reach EOF. If
 `TotalProcesses >= 1` and `ActiveProcesses=0`, use the normal no-active-process
