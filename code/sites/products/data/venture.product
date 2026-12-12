@@ -126,7 +126,7 @@
       "caption": "Venture renders the pinned early Web page at http://info.cern.ch/hypertext/WWW/TheProject.html with its World Wide Web heading, system serif text, and all 25 linked targets. Linux/Cairo page viewport, 800 by 600; this host requested Times New Roman and Fontconfig reports Liberation Serif. The source is the 2013 archive response. This page-only frame omits Mosaic chrome and live fetching; it demonstrates a printable ASCII, left-to-right baseline rather than modern-browser parity.",
       "width": 800,
       "height": 600,
-      "commit": "b80d3f5239b9574dcc29ce844b0324a23ee1ecf1",
+      "commit": "8262f1c2314e19cc33e8b8ebbc07e561f9d14397",
       "command": "code/packages/rust/venture-browser-cairo/scripts/capture_historical_cern.sh target/venture-cern-capture"
     },
     {

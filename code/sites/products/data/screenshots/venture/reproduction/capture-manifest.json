@@ -1,0 +1,83 @@
+{
+  "format": "venture-historical-capture-v1",
+  "source": {
+    "url": "http://info.cern.ch/hypertext/WWW/TheProject.html",
+    "archive_url": "https://web.archive.org/web/20130427093205id_/http://info.cern.ch/hypertext/WWW/TheProject.html",
+    "provenance": "pinned archived response body served locally by the capture's BrowserResourceFetcher",
+    "bytes": 2217,
+    "sha256": "d78ac003f36a0ed898bcda19b10daaf5a928a250014fbb4a1daa823ef4e6b71b",
+    "encoding": "ASCII-compatible HTML; source contains only 7-bit bytes"
+  },
+  "response": {
+    "status": 200,
+    "transport": "pinned local fixture; no live request"
+  },
+  "document_title": "The World Wide Web project",
+  "capture": {
+    "host": "venture-browser-cairo::CairoBrowserHost",
+    "pipeline": "Venture navigation, HTML parse, layout, native Cairo shaping and Cairo paint",
+    "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+    "os": "Linux",
+    "architecture": "x86_64",
+    "cairo_build_version": "1.18.4",
+    "viewport": {
+      "width": 800,
+      "height": 600
+    },
+    "frame": "page viewport only; Venture's Mosaic/native chrome is outside this render surface",
+    "requested_font_recipe": [
+      {
+        "family": "Times New Roman",
+        "weight": 400,
+        "style": "normal",
+        "fontconfig_match": {
+          "family": "Liberation Serif",
+          "style": "Regular",
+          "file": "/usr/share/fonts/truetype/liberation/LiberationSerif-Regular.ttf",
+          "file_sha256": "9caef765d2e891c10dd73658894f01e660fe0c1c83e0bda7d6edf561d8f623d4",
+          "scope": "Fontconfig diagnostic only; Cairo toy-font API does not attest this physical file"
+        }
+      },
+      {
+        "family": "Times New Roman",
+        "weight": 700,
+        "style": "normal",
+        "fontconfig_match": {
+          "family": "Liberation Serif",
+          "style": "Bold",
+          "file": "/usr/share/fonts/truetype/liberation/LiberationSerif-Bold.ttf",
+          "file_sha256": "443a4dbd694b6e4689925947b456e0532e10b19c90fa32eb39ea6c2cd9db9ebd",
+          "scope": "Fontconfig diagnostic only; Cairo toy-font API does not attest this physical file"
+        }
+      }
+    ],
+    "png": {
+      "file": "historical-cern-project.png",
+      "bytes": 1920813,
+      "sha256": "d436506124f9f42c1c6f1a3636d6d240bf6e3ac80ada1917b02b297943d8c0c3",
+      "encoding": "raw RGBA PNG from workspace png encoder"
+    },
+    "product_image": {
+      "file": "code/sites/products/data/screenshots/venture/historical-cern-project.png",
+      "sha256": "88a2e44066d38623fd1693995fa8e95ab6e6fd0bfc21604974fb63124fa8c624",
+      "encoding": "same pixels, recompressed losslessly with Pillow optimize=True",
+      "alt": "A readable serif page headed World Wide Web with black paragraphs and blue underlined links in a gray viewport.",
+      "caption": "Venture renders the pinned early Web page at http://info.cern.ch/hypertext/WWW/TheProject.html with its World Wide Web heading, system serif text, and all 25 linked targets. Linux/Cairo page viewport, 800 by 600; this host requested Times New Roman and Fontconfig reports Liberation Serif. The source is the 2013 archive response. This page-only frame omits Mosaic chrome and live fetching; it demonstrates a printable ASCII, left-to-right baseline rather than modern-browser parity."
+    },
+    "source_revision": "8262f1c2314e19cc33e8b8ebbc07e561f9d14397",
+    "command": "code/packages/rust/venture-browser-cairo/scripts/capture_historical_cern.sh"
+  },
+  "tested_scope": [
+    "static page title and heading",
+    "printable 7-bit ASCII left-to-right text with Cairo-generated glyph IDs",
+    "blue underlined link text and positive link hit regions",
+    "page reflow and scrolling after viewport resize"
+  ],
+  "limitations": [
+    "Cairo supports only printable ASCII LTR in this baseline; no kerning, ligatures, bidi, complex scripts, or font fallback segmentation",
+    "physical font identity is host-resolved; the Fontconfig match is diagnostic and is not renderer-attested",
+    "this image is only the page viewport; it does not show Mosaic chrome",
+    "the document body is pinned from an Internet Archive replay; the capture did not fetch live CERN",
+    "this fixture does not demonstrate modern-web or whole-browser parity"
+  ]
+}
