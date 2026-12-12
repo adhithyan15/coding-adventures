@@ -36,10 +36,39 @@ enum Refusal {
 }
 
 #[derive(Clone, Copy)]
+enum SourceContext {
+    Fixture,
+    CoreAlloc,
+}
+
+impl SourceContext {
+    fn settings(self) -> (&'static str, &'static str, [&'static str; 2]) {
+        match self {
+            Self::Fixture => (
+                "ver35_source_fixture",
+                "fixed-fixture",
+                ["/input/source-fixture.rs", "/input/source_module.rs"],
+            ),
+            Self::CoreAlloc => (
+                "wasm_leb128",
+                "core-alloc-v1",
+                [
+                    "/input/codec/src/lib.rs",
+                    "/input/codec/src/capabilities.rs",
+                ],
+            ),
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
 enum Output {
     Definitions,
     Mir,
-    Sources { wrong_hash: bool },
+    Sources {
+        context: SourceContext,
+        wrong_hash: bool,
+    },
 }
 
 // An exhaustive compiler enum match is deliberate. A future compiler variant
@@ -376,10 +405,11 @@ fn sha256_text(hash: SourceFileHash) -> Result<String, Refusal> {
     Ok(hex.to_owned())
 }
 
-fn source_snapshot(tcx: TyCtxt<'_>) -> Result<String, Refusal> {
+fn source_snapshot(tcx: TyCtxt<'_>, context: SourceContext) -> Result<String, Refusal> {
     // This is one SourceMap snapshot, not an audit of every loader/binary read.
     // Imported/virtual slots retain their identities as explicitly unprojected.
     const MAX_SOURCE: u32 = 8 * 1024 * 1024;
+    let (crate_name, profile, paths) = context.settings();
     let sources = tcx.sess.source_map().files();
     if sources.len() > MAX_ROWS as usize {
         return Err(Refusal::SourceBudget);
@@ -396,8 +426,8 @@ fn source_snapshot(tcx: TyCtxt<'_>) -> Result<String, Refusal> {
         let path = match &source.name {
             FileName::Real(name) => match name.path(RemapPathScopeComponents::DIAGNOSTICS).to_str()
             {
-                Some("/input/source-fixture.rs") => "/input/source-fixture.rs",
-                Some("/input/source_module.rs") => "/input/source_module.rs",
+                Some(path) if path == paths[0] => paths[0],
+                Some(path) if path == paths[1] => paths[1],
                 _ => return Err(Refusal::SourceUnsupported),
             },
             FileName::CfgSpec(_)
@@ -454,17 +484,24 @@ fn source_snapshot(tcx: TyCtxt<'_>) -> Result<String, Refusal> {
            path=path, raw_length=row.raw_length, raw_hash=row.raw_hash).map_err(|_| Refusal::Premise)?;
     }
     rows.push(']');
-    let output = format!(concat!(
+    let output = format!(
+        concat!(
         "{{\"capability_verdict\":\"not-evaluated\",",
         "\"compiler_commit\":\"0ef1bc386059596dada8fb65b50425aab2ea637a\",",
-        "\"crate_name\":\"ver35_source_fixture\",\"edition\":\"2021\",\"eligibility\":\"not-evaluated\",",
+        "\"crate_name\":\"{crate_name}\",\"edition\":\"2021\",\"eligibility\":\"not-evaluated\",",
         "\"files\":{rows},\"hash_algorithm\":\"sha256\",\"normalization\":\"utf8-bom-crlf-v1\",",
-        "\"optimization\":\"opt-level-0\",\"panic\":\"abort\",\"profile\":\"fixed-fixture\",",
+        "\"optimization\":\"opt-level-0\",\"panic\":\"abort\",\"profile\":\"{profile}\",",
         "\"schema\":\"ver35-local-source-map-v1\",\"scope\":\"local-text-source-map-snapshot\",",
         "\"semantic_completeness\":\"not-established\",\"snapshot\":\"after-analysis\",",
         "\"target\":\"x86_64-unknown-linux-gnu\",\"unprojected_imported_indices\":{imported},",
         "\"unprojected_virtual_indices\":{virtuals}}}\n"
-    ), rows=rows, imported=numbers(&imported), virtuals=numbers(&virtuals));
+    ),
+        rows = rows,
+        crate_name = crate_name,
+        profile = profile,
+        imported = numbers(&imported),
+        virtuals = numbers(&virtuals)
+    );
     if output.len() > 64 * 1024 {
         return Err(Refusal::Premise);
     }
@@ -479,7 +516,7 @@ struct Extractor {
 
 impl Callbacks for Extractor {
     fn config(&mut self, config: &mut rustc_interface::interface::Config) {
-        if let Output::Sources { wrong_hash } = self.output {
+        if let Output::Sources { wrong_hash, .. } = self.output {
             config.opts.unstable_opts.src_hash_algorithm = Some(if wrong_hash {
                 SourceFileHashAlgorithm::Md5
             } else {
@@ -495,7 +532,9 @@ impl Callbacks for Extractor {
                 "/out/mir-projection.json",
             ),
             Output::Definitions => (inventory(tcx, self.crate_name), "/out/definitions.json"),
-            Output::Sources { .. } => (source_snapshot(tcx), "/out/source-map.json"),
+            Output::Sources { context, .. } => {
+                (source_snapshot(tcx, context), "/out/source-map.json")
+            }
         };
         self.result = Some(
             result.and_then(|record| std::fs::write(output, record).map_err(|_| Refusal::Premise)),
@@ -531,7 +570,16 @@ fn main() -> std::process::ExitCode {
             "ver35_source_fixture",
             "/input/source-fixture.rs",
             Output::Sources {
+                context: SourceContext::Fixture,
                 wrong_hash: mode == "source-hash-control",
+            },
+        )),
+        (Some(mode), None) if mode == "source-installed" => Some((
+            "wasm_leb128",
+            "/input/codec/src/lib.rs",
+            Output::Sources {
+                context: SourceContext::CoreAlloc,
+                wrong_hash: false,
             },
         )),
         _ => None,

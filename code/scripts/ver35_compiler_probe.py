@@ -64,6 +64,7 @@ PROFILES = CASES | {"installed-codec": ("/input/codec/src/lib.rs", "/out/codec.r
                     "typed-mir-type-error": ("/input/mir-fixture.rs", "/out/mir-projection.json"),
                     "typed-mir-definition-budget": ("/input/mir-fixture.rs", "/out/mir-projection.json"),
                     "typed-mir-installed": ("/input/codec/src/lib.rs", "/out/mir-projection.json"),
+                    "source-map-installed": ("/input/codec/src/lib.rs", "/out/source-map.json"),
                     "fixed-driver-valid": ("/input/fixed-driver-fixture.rs", "/out/fixed-driver-observation.txt"),
                     "fixed-driver-type-error": ("/input/fixed-driver-fixture.rs", "/out/fixed-driver-observation.txt"),
                     "native-positive": ("/input/native.rs", "/out/native-fixture"),
@@ -80,7 +81,7 @@ DRIVER_BUILDS = frozenset(("trusted-driver-build", "trusted-definition-driver-bu
 DEFINITION_RUNS = frozenset(("definition-driver-valid", "definition-driver-unsupported", "definition-driver-type-error",
                             "definition-driver-argument-error", "definition-driver-installed"))
 TYPED_MIR_RUNS = frozenset(("typed-mir-valid", "typed-mir-unsupported", "typed-mir-type-error", "typed-mir-definition-budget", "typed-mir-installed"))
-SOURCE_MAP_RUNS = frozenset("source-map-" + name for name in ("valid", "unsupported", "hash-control", "byte-budget", "type-error"))
+SOURCE_MAP_RUNS = frozenset("source-map-" + name for name in ("valid", "unsupported", "hash-control", "byte-budget", "type-error", "installed"))
 DRIVER_RUNS = DEFINITION_RUNS | TYPED_MIR_RUNS | SOURCE_MAP_RUNS | {"fixed-driver-valid", "fixed-driver-type-error"}
 
 
@@ -267,6 +268,8 @@ def _arguments(name, image, case):
 
 
 def _profile_argv(case):
+    if case == "source-map-installed":
+        return ("/opt/rust/bin/ver35-definition-driver", "source-installed")
     if case in SOURCE_MAP_RUNS:
         return ("/opt/rust/bin/ver35-definition-driver", "source-hash-control" if case == "source-map-hash-control" else "source-fixture")
     if case == "typed-mir-installed":
@@ -289,7 +292,7 @@ def _case(case, frame):
     projection = None
     definition_count = None
     valid = status == 0 and not stdout and not stderr and len(artifact) >= 256 and artifact.startswith(b"!<arch>\n")
-    if case == "source-map-valid":
+    if case in ("source-map-valid", "source-map-installed"):
         # Transport only. The fixed application must independently compare the
         # packet with exact original fixture bytes using the pure receiver.
         valid = status == 0 and not stdout and not stderr and 0 < len(artifact) <= 64 * 1024

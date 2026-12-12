@@ -1,0 +1,6 @@
+{
+  "description": "VER35as exact core/alloc source admission before passed native premises, immutable installed source-map byte correspondence and native/tool/context/cleanup refusal; no capability or release authority.",
+  "commands": [
+    ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_ver35_installed_source_map.py"]
+  ]
+}
