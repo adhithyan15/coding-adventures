@@ -101,7 +101,8 @@ scope.pop_frame();
 | Method | Description |
 |---|---|
 | `evidence_for(expr, kind)` | Classify a call-site arg as `Evidence` |
-| `narrowing_facts(guard)` | Extract `(var, predicate)` pairs from a guard expression |
+| `narrowing_facts(guard)` | Extract `(var, predicate)` pairs justified when a guard is true |
+| `false_branch_facts(guard)` | Extract independently justified pairs for a false guard; defaults to empty |
 | `narrow_kind(base, pred)` | Merge a base kind with a narrowing predicate |
 
 ### `check_call_site_refinements`
@@ -113,6 +114,11 @@ Returns `Vec<RefinementDiagnostic>`.
 
 Generic free function.  Computes `NarrowedBindings<K>` for the true and
 false branches of an `if`-expression.
+
+The protocol never negates true-branch facts to manufacture false-branch
+facts. A bridge's facts may be necessary consequences rather than exact
+characterizations, so its default false-branch result is empty. Bridges can
+opt in to false-branch precision when they derive it from the guard semantics.
 
 ### `RefinementMode`
 

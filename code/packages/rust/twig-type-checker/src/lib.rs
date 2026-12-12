@@ -1251,6 +1251,50 @@ mod tests {
     }
 
     #[test]
+    fn compound_false_branch_does_not_promote_necessary_facts_to_proofs() {
+        let src = "\
+            (module branch-facts (typed strict))
+            (define (upper (x : (Int 128 256))) x)
+            (define (f (x : (Int 0 256)) (y : (Int 0 256)))
+              (if (and (< x 128) (< y 128)) 0 (upper x)))
+            (f 5 200)";
+        let r = tc_strict(src);
+        assert!(
+            !r.ok && has_refinement_error(&r),
+            "x=5,y=200 falsifies only the second conjunct, so the false branch\
+             cannot prove x>=128; errors: {:?}",
+            r.errors
+        );
+    }
+
+    #[test]
+    fn exact_atomic_and_nested_not_controls_still_narrow() {
+        let atomic_false = "\
+            (module atomic-false (typed strict))
+            (define (upper (x : (Int 128 256))) x)
+            (define (f (x : (Int 0 256)))
+              (if (< x 128) 0 (upper x)))";
+        let r = tc_strict(atomic_false);
+        assert!(r.ok, "an exact atomic false fact should prove the call: {:?}", r.errors);
+
+        let negated_true = "\
+            (module negated-true (typed strict))
+            (define (upper (x : (Int 128 256))) x)
+            (define (f (x : (Int 0 256)))
+              (if (not (< x 128)) (upper x) 0))";
+        let r = tc_strict(negated_true);
+        assert!(r.ok, "not must swap exact branch facts: {:?}", r.errors);
+
+        let negated_and_false = "\
+            (module negated-and (typed strict))
+            (define (lower (x : (Int 0 128))) x)
+            (define (f (x : (Int 0 256)) (y : (Int 0 256)))
+              (if (not (and (< x 128) (< y 128))) 0 (lower x)))";
+        let r = tc_strict(negated_and_false);
+        assert!(r.ok, "false of not(and ...) means and is true: {:?}", r.errors);
+    }
+
+    #[test]
     fn narrowing_not_in_else() {
         // In the else branch of `(if (< x 128) ... ...)`, x is narrowed to
         // RefinedInt(NOT(x < 128)) = RefinedInt(x >= 128).

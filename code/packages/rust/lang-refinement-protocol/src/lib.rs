@@ -226,9 +226,10 @@ pub struct NarrowedBindings<K> {
 
     /// `(variable_name, narrowed_kind)` bindings for the false (else) branch.
     ///
-    /// Each variable's kind is narrowed by the **negation** of the guard
-    /// predicate — e.g., `x` narrows to `RefinedInt(NOT(x < 128))` inside
-    /// the false branch of `(if (< x 128) …)`.
+    /// Each variable's kind is narrowed only by facts the bridge independently
+    /// justifies for the false branch. The generic protocol never negates
+    /// true-branch facts: they may be necessary but not sufficient
+    /// consequences of a compound guard.
     pub false_branch: Vec<(String, K)>,
 }
 
@@ -273,7 +274,10 @@ pub struct NarrowedBindings<K> {
 /// - `(>= x k)` → `[("x", Range { lo: Some(k) })]`
 /// - `(= x k)` → `[("x", Range { lo: k, hi: k, inclusive_hi: true })]`
 /// - `(and c1 c2)` → merge facts from `c1` and `c2`
-/// - `(not c)` → negate facts from `c`
+///
+/// These facts mean "the predicate holds whenever the guard is true"; they
+/// need not characterize every value for which the guard is true. In
+/// particular, the protocol must not negate them to obtain false-branch facts.
 ///
 /// ### `narrow_kind`
 ///
@@ -313,13 +317,23 @@ pub trait RefinementBridge {
     /// behaviour (no narrowing applied) is always safe.
     fn narrowing_facts(&self, guard: &Self::Expr) -> Vec<(String, Predicate)>;
 
+    /// Return facts that hold whenever `guard` evaluates to false.
+    ///
+    /// This conservative default preserves source compatibility for existing
+    /// bridge implementations. A bridge may opt in to false-branch precision
+    /// only when it derives it independently from the guard semantics. A
+    /// true-branch fact is not necessarily equivalent to the guard and must
+    /// not be negated here.
+    fn false_branch_facts(&self, _guard: &Self::Expr) -> Vec<(String, Predicate)> {
+        Vec::new()
+    }
+
     /// Narrow a variable's kind by adding a guard predicate.
     ///
-    /// Called once for each `(variable, predicate)` pair returned by
-    /// [`narrowing_facts`]:
-    ///
-    /// - For the **true branch**: called with the predicate as-is.
-    /// - For the **false branch**: called with `Predicate::not(predicate)`.
+    /// Called for each `(variable, predicate)` pair returned by
+    /// [`narrowing_facts`] or [`false_branch_facts`]. Each predicate is used
+    /// only for the branch it was derived to describe; the protocol never
+    /// negates it.
     ///
     /// A typical implementation for a kind system with `Int` and
     /// `RefinedInt(Predicate)`:
@@ -489,14 +503,14 @@ where
 ///
 /// ## Algorithm
 ///
-/// 1. Call `bridge.narrowing_facts(guard)` to extract `(variable, predicate)`
-///    pairs implied by the guard being true.
-/// 2. For each pair, call `scope_lookup(variable)` to find the variable's
-///    current kind.  Variables not in scope are skipped.
-/// 3. For the **true branch**: narrow each variable's kind via
-///    `bridge.narrow_kind(current_kind, predicate)`.
-/// 4. For the **false branch**: narrow via
-///    `bridge.narrow_kind(current_kind, Predicate::not(predicate))`.
+/// 1. Call `bridge.narrowing_facts(guard)` for facts implied by the guard being
+///    true and `bridge.false_branch_facts(guard)` for facts independently
+///    implied when it is false.
+/// 2. For each branch fact, call `scope_lookup(variable)` to find the
+///    variable's current kind. Variables not in scope are skipped.
+/// 3. Narrow each found kind via `bridge.narrow_kind(current_kind, predicate)`.
+///    The protocol does not negate predicates; bridge facts may be necessary
+///    consequences rather than exact characterizations.
 ///
 /// ## Parameters
 ///
@@ -553,12 +567,13 @@ where
     B: RefinementBridge,
     F: Fn(&str) -> Option<B::Kind>,
 {
-    let facts = bridge.narrowing_facts(guard);
+    let true_facts = bridge.narrowing_facts(guard);
+    let false_facts = bridge.false_branch_facts(guard);
 
     let mut true_branch = Vec::new();
     let mut false_branch = Vec::new();
 
-    for (var, pred) in facts {
+    for (var, pred) in true_facts {
         // Only narrow variables that are currently in scope.
         // Variables not found are silently skipped — conservative is safe.
         let Some(base_kind) = scope_lookup(&var) else {
@@ -569,11 +584,13 @@ where
         let narrowed_true = bridge.narrow_kind(&base_kind, pred.clone());
         true_branch.push((var.clone(), narrowed_true));
 
-        // False branch: narrow by the logical negation of the guard predicate.
-        // For example, a guard `(< x 128)` means `x < 128` is false in the
-        // else branch, so we add `NOT(x < 128)` ≡ `x ≥ 128`.
-        let negated_pred = Predicate::not(pred);
-        let narrowed_false = bridge.narrow_kind(&base_kind, negated_pred);
+    }
+
+    for (var, pred) in false_facts {
+        let Some(base_kind) = scope_lookup(&var) else {
+            continue;
+        };
+        let narrowed_false = bridge.narrow_kind(&base_kind, pred);
         false_branch.push((var, narrowed_false));
     }
 
@@ -627,6 +644,11 @@ mod tests {
     /// - `AndGuard(l, r)` → merged facts from both children
     struct MockBridge;
 
+    /// Models a legacy bridge whose true-branch facts are only necessary
+    /// consequences. It intentionally relies on the protocol's empty default
+    /// for false-branch facts.
+    struct NecessaryOnlyBridge;
+
     impl RefinementBridge for MockBridge {
         type Expr = MockExpr;
         type Kind = MockKind;
@@ -665,6 +687,25 @@ mod tests {
             }
         }
 
+        fn false_branch_facts(&self, guard: &MockExpr) -> Vec<(String, Predicate)> {
+            match guard {
+                // This mock's direct comparison fact exactly describes its
+                // guard, so its complement is justified for this atom.
+                MockExpr::LtGuard { var, bound } => vec![(
+                    var.clone(),
+                    Predicate::not(Predicate::Range {
+                        lo: None,
+                        hi: Some(*bound as i128),
+                        inclusive_hi: false,
+                    }),
+                )],
+                // A false conjunction has alternative causes; neither child
+                // predicate is guaranteed by itself.
+                MockExpr::AndGuard(_, _) | MockExpr::Other
+                | MockExpr::IntLit(_) | MockExpr::Var(_) => vec![],
+            }
+        }
+
         fn narrow_kind(&self, base: &MockKind, pred: Predicate) -> MockKind {
             match base {
                 MockKind::Int => MockKind::RefinedInt(pred),
@@ -674,6 +715,23 @@ mod tests {
                 // Bool cannot be narrowed by integer predicates.
                 other => other.clone(),
             }
+        }
+    }
+
+    impl RefinementBridge for NecessaryOnlyBridge {
+        type Expr = MockExpr;
+        type Kind = MockKind;
+
+        fn evidence_for(&self, expr: &MockExpr, inferred_kind: Option<&MockKind>) -> Evidence {
+            MockBridge.evidence_for(expr, inferred_kind)
+        }
+
+        fn narrowing_facts(&self, guard: &MockExpr) -> Vec<(String, Predicate)> {
+            MockBridge.narrowing_facts(guard).into_iter().take(1).collect()
+        }
+
+        fn narrow_kind(&self, base: &MockKind, pred: Predicate) -> MockKind {
+            MockBridge.narrow_kind(base, pred)
         }
     }
 
@@ -842,7 +900,7 @@ mod tests {
 
         assert_eq!(nb.false_branch.len(), 1);
         assert_eq!(nb.false_branch[0].0, "x");
-        // False branch: x narrowed to RefinedInt(NOT(x < 128)).
+        // This mock explicitly supplies the exact atomic false fact.
         assert!(matches!(nb.false_branch[0].1, MockKind::RefinedInt(_)));
     }
 
@@ -865,10 +923,11 @@ mod tests {
     }
 
     #[test]
-    fn narrowed_bindings_false_branch_is_negated_predicate() {
+    fn narrowed_bindings_uses_explicit_atomic_false_fact() {
         // Narrow `x : Int` with guard `x < 10`.
         // True branch: x ∈ (-∞, 10) [exclusive].
-        // False branch: x ∈ NOT(-∞, 10) — some negated predicate.
+        // False branch receives the mock bridge's separately justified
+        // complement for this exact atomic comparison.
         let guard = MockExpr::LtGuard { var: "x".into(), bound: 10 };
         let nb = compute_if_narrowing(&MockBridge, &guard, |var| {
             if var == "x" { Some(MockKind::Int) } else { None }
@@ -889,7 +948,7 @@ mod tests {
     }
 
     #[test]
-    fn compute_if_narrowing_and_guard_produces_two_facts() {
+    fn compute_if_narrowing_compound_false_branch_is_conservative() {
         // Guard: (and (x < 128) (x < 64)) → two overlapping facts for x.
         // Both have the same variable, so two entries in true_branch.
         let guard = MockExpr::AndGuard(
@@ -899,9 +958,24 @@ mod tests {
         let nb = compute_if_narrowing(&MockBridge, &guard, |var| {
             if var == "x" { Some(MockKind::Int) } else { None }
         });
-        // Two facts → two entries (we don't merge same-variable facts in the protocol).
+        // True facts are independently valid together; the false branch has
+        // multiple possible causes, so neither negated child is guaranteed.
         assert_eq!(nb.true_branch.len(), 2);
-        assert_eq!(nb.false_branch.len(), 2);
+        assert!(nb.false_branch.is_empty());
+    }
+
+    #[test]
+    fn necessary_only_legacy_bridge_does_not_gain_false_facts() {
+        let guard = MockExpr::AndGuard(
+            Box::new(MockExpr::LtGuard { var: "x".into(), bound: 1 }),
+            Box::new(MockExpr::LtGuard { var: "y".into(), bound: 1 }),
+        );
+        let nb = compute_if_narrowing(&NecessaryOnlyBridge, &guard, |var| {
+            matches!(var, "x" | "y").then_some(MockKind::Int)
+        });
+
+        assert_eq!(nb.true_branch.len(), 1);
+        assert!(nb.false_branch.is_empty());
     }
 
     #[test]
