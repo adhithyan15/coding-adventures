@@ -88,9 +88,12 @@ The reusable receiver accepts bytes plus the trusted profile and returns
 frozen definitions/payload data and the exact canonical inventory bytes.
 It performs no filesystem/process/network/environment/backend acquisition.
 Core import likewise must not resolve host paths or assemble a backend. A
-separate explicit CLI boundary may read one bounded path through the existing
+separate ver35_definitions_cli.py application module may read one bounded path through the existing
 safe descriptor reader, then print only unqualified identity/count/kind-count
 metadata. Descriptions are not a restorable digest-only store or authorization.
+Keep even isolated-CLI path bootstrap and host-reader imports out of the
+reusable ver35_definitions.py core module, rather than relying on conditional
+execution to distinguish that authority.
 
 Acceptance: complete closed-kind/payload fixtures; root/index/parent/context/
 unknown/qualification/type/canonical/JSON/resource refusals; immutable retained
