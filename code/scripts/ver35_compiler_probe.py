@@ -57,6 +57,9 @@ PROFILES = CASES | {"installed-codec": ("/input/codec/src/lib.rs", "/out/codec.r
                     "definition-driver-type-error": ("/input/definition-fixture.rs", "/out/definitions.json"),
                     "definition-driver-argument-error": ("/input/definition-fixture.rs", "/out/definitions.json"),
                     "definition-driver-installed": ("/input/codec/src/lib.rs", "/out/definitions.json"),
+                    "typed-mir-valid": ("/input/mir-fixture.rs", "/out/mir-projection.json"),
+                    "typed-mir-unsupported": ("/input/mir-fixture.rs", "/out/mir-projection.json"),
+                    "typed-mir-type-error": ("/input/mir-fixture.rs", "/out/mir-projection.json"),
                     "fixed-driver-valid": ("/input/fixed-driver-fixture.rs", "/out/fixed-driver-observation.txt"),
                     "fixed-driver-type-error": ("/input/fixed-driver-fixture.rs", "/out/fixed-driver-observation.txt"),
                     "native-positive": ("/input/native.rs", "/out/native-fixture"),
@@ -69,7 +72,8 @@ MIR_PREFIX = (b"// WARNING: This output format is intended for human consumers o
 DRIVER_BUILDS = frozenset(("trusted-driver-build", "trusted-definition-driver-build"))
 DEFINITION_RUNS = frozenset(("definition-driver-valid", "definition-driver-unsupported", "definition-driver-type-error",
                             "definition-driver-argument-error", "definition-driver-installed"))
-DRIVER_RUNS = DEFINITION_RUNS | {"fixed-driver-valid", "fixed-driver-type-error"}
+TYPED_MIR_RUNS = frozenset(("typed-mir-valid", "typed-mir-unsupported", "typed-mir-type-error"))
+DRIVER_RUNS = DEFINITION_RUNS | TYPED_MIR_RUNS | {"fixed-driver-valid", "fixed-driver-type-error"}
 
 
 class CompilerError(Exception):
@@ -255,6 +259,8 @@ def _arguments(name, image, case):
 
 
 def _profile_argv(case):
+    if case in TYPED_MIR_RUNS:
+        return ("/opt/rust/bin/ver35-definition-driver", "mir-fixture")
     if case == "definition-driver-installed":
         return ("/opt/rust/bin/ver35-definition-driver", "installed-codec")
     if case == "definition-driver-argument-error":
@@ -271,7 +277,18 @@ def _case(case, frame):
     projection = None
     definition_count = None
     valid = status == 0 and not stdout and not stderr and len(artifact) >= 256 and artifact.startswith(b"!<arch>\n")
-    if case in ("definition-driver-valid", "definition-driver-installed"):
+    if case == "typed-mir-valid":
+        from ver35_mir_projection import ProjectionError, decode_projection
+        try:
+            decode_projection(artifact, profile="fixed-fixture")
+        except ProjectionError:
+            raise CompilerError("typed MIR projection refused") from None
+        valid = status == 0 and not stdout and not stderr
+    elif case == "typed-mir-unsupported":
+        valid = status == 5 and not stdout and not artifact and stderr == b"ver35 MIR projection unsupported\n"
+    elif case == "typed-mir-type-error":
+        valid = status == 1 and not stdout and not artifact and b"error[E0308]" in stderr
+    elif case in ("definition-driver-valid", "definition-driver-installed"):
         # Independent pure receiver; raw producer strings cannot grant authority.
         from ver35_definitions import InventoryError, decode_inventory
         try:

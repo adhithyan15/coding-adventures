@@ -9,11 +9,14 @@ extern crate rustc_driver;
 extern crate rustc_hir;
 extern crate rustc_interface;
 extern crate rustc_middle;
+extern crate rustc_span;
 
 use rustc_driver::{Callbacks, Compilation};
 use rustc_hir::def::{CtorKind, CtorOf, DefKind};
 use rustc_interface::interface::Compiler;
-use rustc_middle::ty::TyCtxt;
+use rustc_middle::mir::{Body, Operand, TerminatorKind};
+use rustc_middle::ty::{self, TyCtxt};
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
 
 const MAX_ROWS: u32 = 4096;
@@ -21,6 +24,7 @@ const MAX_BYTES: usize = 512 * 1024;
 
 enum Refusal {
     Unsupported,
+    MirUnsupported,
     Premise,
 }
 
@@ -137,32 +141,242 @@ fn inventory(tcx: TyCtxt<'_>, crate_name: &'static str) -> Result<String, Refusa
     Ok(output)
 }
 
+// VER35ak: this is a deliberately partial typed projection. Counting statements
+// is not analyzing them, and a FnDef operand does not resolve an executable
+// instance, generic substitutions or dynamic trait dispatch.
+fn callee<'tcx>(
+    tcx: TyCtxt<'tcx>,
+    body: &Body<'tcx>,
+    operand: &Operand<'tcx>,
+    crates: &mut BTreeMap<u32, u64>,
+) -> Result<String, Refusal> {
+    match *operand.ty(&body.local_decls, tcx).kind() {
+        ty::FnDef(definition, _) => {
+            let crate_index = definition.krate.as_u32();
+            let index = definition.index.as_u32();
+            if definition.is_local() {
+                if !matches!(
+                    tcx.def_kind(definition),
+                    DefKind::Fn | DefKind::AssocFn | DefKind::Ctor(_, CtorKind::Fn)
+                ) {
+                    return Err(Refusal::MirUnsupported);
+                }
+            } else {
+                crates.insert(crate_index, tcx.stable_crate_id(definition.krate).as_u64());
+                if crates.len() > 1024 {
+                    return Err(Refusal::Premise);
+                }
+            }
+            Ok(format!("{{\"crate\":{crate_index},\"generic_arguments\":\"not-projected\",\"index\":{index},\"instance\":\"not-resolved\",\"kind\":\"definition\"}}"))
+        }
+        ty::FnPtr(..) => {
+            Ok("{\"instance\":\"not-resolved\",\"kind\":\"function-pointer\"}".to_owned())
+        }
+        _ => Err(Refusal::MirUnsupported),
+    }
+}
+
+fn numbers(values: &[u32]) -> String {
+    let mut output = String::from("[");
+    for (index, value) in values.iter().enumerate() {
+        if index > 0 {
+            output.push(',');
+        }
+        // Integer formatting into String is infallible; no arbitrary formatter
+        // or source-supplied display implementation is invoked.
+        write!(output, "{value}").expect("fixed integer format failed");
+    }
+    output.push(']');
+    output
+}
+
+fn project_body<'tcx>(
+    tcx: TyCtxt<'tcx>,
+    body: &Body<'tcx>,
+    owner: u32,
+    crates: &mut BTreeMap<u32, u64>,
+    statements: &mut usize,
+) -> Result<String, Refusal> {
+    if body.tainted_by_errors.is_some()
+        || body.basic_blocks.is_empty()
+        || body.basic_blocks.len() > 2048
+    {
+        return Err(Refusal::Premise);
+    }
+    let mut output = String::from("{\"blocks\":[");
+    for (index, block) in body.basic_blocks.iter_enumerated() {
+        *statements += block.statements.len();
+        if *statements > 65536 {
+            return Err(Refusal::Premise);
+        }
+        let terminator = block.terminator();
+        let mut operand = "null".to_owned();
+        let tag = match &terminator.kind {
+            TerminatorKind::Goto { .. } => "goto",
+            TerminatorKind::SwitchInt { .. } => "switch-int",
+            TerminatorKind::UnwindResume => "unwind-resume",
+            TerminatorKind::UnwindTerminate(_) => "unwind-terminate",
+            TerminatorKind::Return => "return",
+            TerminatorKind::Unreachable => "unreachable",
+            TerminatorKind::Drop { .. } => "drop",
+            TerminatorKind::Call { func, .. } => {
+                operand = callee(tcx, body, func, crates)?;
+                "call"
+            }
+            TerminatorKind::TailCall { func, .. } => {
+                operand = callee(tcx, body, func, crates)?;
+                "tail-call"
+            }
+            TerminatorKind::Assert { .. } => "assert",
+            TerminatorKind::Yield { .. }
+            | TerminatorKind::CoroutineDrop
+            | TerminatorKind::FalseEdge { .. }
+            | TerminatorKind::FalseUnwind { .. }
+            | TerminatorKind::InlineAsm { .. } => return Err(Refusal::MirUnsupported),
+        };
+        let mut successors = Vec::new();
+        for target in terminator.successors() {
+            if successors.len() >= 256 || target.as_usize() >= body.basic_blocks.len() {
+                return Err(Refusal::Premise);
+            }
+            successors.push(target.as_u32());
+        }
+        let number = index.as_u32();
+        let count = block.statements.len();
+        if number > 0 {
+            output.push(',');
+        }
+        write!(output, "{{\"callee\":{operand},\"index\":{number},\"statement_count\":{count},\"successors\":{},\"terminator\":\"{tag}\"}}", numbers(&successors))
+            .map_err(|_| Refusal::Premise)?;
+        if output.len() > MAX_BYTES {
+            return Err(Refusal::Premise);
+        }
+    }
+    write!(output, "],\"owner\":{owner}}}").map_err(|_| Refusal::Premise)?;
+    Ok(output)
+}
+
+fn mir_projection(tcx: TyCtxt<'_>, crate_name: &'static str) -> Result<String, Refusal> {
+    let keys = tcx.mir_keys(());
+    if keys.len() > MAX_ROWS as usize {
+        return Err(Refusal::Premise);
+    }
+    let mut keys: Vec<_> = keys.iter().copied().collect();
+    keys.sort_by_key(|key| key.local_def_index.as_u32());
+    let mut bodies = String::from("[");
+    let (mut owners, mut crates) = (BTreeSet::new(), BTreeMap::new());
+    let (mut unprojected, mut unavailable) = (Vec::new(), Vec::new());
+    let (mut block_count, mut statements) = (0_usize, 0_usize);
+    for key in keys {
+        let index = key.local_def_index.as_u32();
+        if !matches!(tcx.def_kind(key), DefKind::Fn | DefKind::AssocFn) {
+            unprojected.push(index);
+            continue;
+        }
+        // Ordinary constants/constructors/closures never reach this query.
+        // Earlier stealable MIR is deliberately not borrowed after analysis.
+        let body = tcx.optimized_mir(key.to_def_id());
+        block_count += body.basic_blocks.len();
+        if block_count > 2048 {
+            return Err(Refusal::Premise);
+        }
+        let record = project_body(tcx, body, index, &mut crates, &mut statements)?;
+        if !owners.is_empty() {
+            bodies.push(',');
+        }
+        bodies.push_str(&record);
+        if bodies.len() > MAX_BYTES {
+            return Err(Refusal::Premise);
+        }
+        owners.insert(index);
+    }
+    bodies.push(']');
+    // All selected MIR queries precede the final definition snapshot. New
+    // synthetic definitions cannot disappear behind a smaller earlier count.
+    let mut functions = BTreeSet::new();
+    for local in tcx.iter_local_def_id() {
+        if matches!(tcx.def_kind(local), DefKind::Fn | DefKind::AssocFn) {
+            let index = local.local_def_index.as_u32();
+            functions.insert(index);
+            if !owners.contains(&index) {
+                unavailable.push(index);
+            }
+        }
+    }
+    if !owners.is_subset(&functions) {
+        return Err(Refusal::Premise);
+    }
+    let nested = inventory(tcx, crate_name)?;
+    let nested = nested.strip_suffix('\n').ok_or(Refusal::Premise)?;
+    let mut external = String::from("[");
+    for (position, (index, stable)) in crates.iter().enumerate() {
+        if position > 0 {
+            external.push(',');
+        }
+        write!(
+            external,
+            "{{\"index\":{index},\"stable_crate_id\":\"{stable:016x}\"}}"
+        )
+        .map_err(|_| Refusal::Premise)?;
+    }
+    external.push(']');
+    let output = format!(concat!(
+        "{{\"bodies\":{bodies},\"capability_verdict\":\"not-evaluated\",",
+        "\"compiler_commit\":\"0ef1bc386059596dada8fb65b50425aab2ea637a\",",
+        "\"crate_name\":\"{crate_name}\",\"edition\":\"2021\",\"eligibility\":\"not-evaluated\",",
+        "\"external_crates\":{external},\"inventory\":{nested},\"mir_phase\":\"optimized-mir\",",
+        "\"optimization\":\"opt-level-0\",\"panic\":\"abort\",\"schema\":\"ver35-function-mir-projection-v1\",",
+        "\"scope\":\"local-function-and-associated-function-terminators\",\"semantic_completeness\":\"not-established\",",
+        "\"target\":\"x86_64-unknown-linux-gnu\",\"unavailable_functions\":{},\"unprojected_mir_keys\":{}}}\n"
+    ), numbers(&unavailable), numbers(&unprojected), bodies=bodies, crate_name=crate_name, external=external, nested=nested);
+    if output.len() > MAX_BYTES {
+        return Err(Refusal::Premise);
+    }
+    Ok(output)
+}
+
 struct Extractor {
     result: Option<Result<(), Refusal>>,
     crate_name: &'static str,
+    project_mir: bool,
 }
 
 impl Callbacks for Extractor {
     fn after_analysis<'tcx>(&mut self, _compiler: &Compiler, tcx: TyCtxt<'tcx>) -> Compilation {
-        self.result = Some(inventory(tcx, self.crate_name).and_then(|record| {
-            std::fs::write("/out/definitions.json", record).map_err(|_| Refusal::Premise)
-        }));
+        let (result, output) = if self.project_mir {
+            (
+                mir_projection(tcx, self.crate_name),
+                "/out/mir-projection.json",
+            )
+        } else {
+            (inventory(tcx, self.crate_name), "/out/definitions.json")
+        };
+        self.result = Some(
+            result.and_then(|record| std::fs::write(output, record).map_err(|_| Refusal::Premise)),
+        );
         Compilation::Stop
     }
 }
 
 fn main() -> std::process::ExitCode {
     // Inspect at most two mode arguments. Neither a path nor compiler flags
-    // come from arguments: only these two closed contexts exist (VER35ai).
+    // come from arguments: only the reviewed closed contexts exist (VER35ai/ak).
     let mut modes = std::env::args_os().skip(1);
     let context = match (modes.next(), modes.next()) {
-        (None, None) => Some(("ver35_definition_fixture", "/input/definition-fixture.rs")),
+        (None, None) => Some((
+            "ver35_definition_fixture",
+            "/input/definition-fixture.rs",
+            false,
+        )),
         (Some(mode), None) if mode == "installed-codec" => {
-            Some(("wasm_leb128", "/input/codec/src/lib.rs"))
+            Some(("wasm_leb128", "/input/codec/src/lib.rs", false))
+        }
+        (Some(mode), None) if mode == "mir-fixture" => {
+            Some(("ver35_definition_fixture", "/input/mir-fixture.rs", true))
         }
         _ => None,
     };
-    let Some((crate_name, source)) = context else {
+    let Some((crate_name, source, project_mir)) = context else {
         eprintln!("ver35 definition producer refused");
         return std::process::ExitCode::from(4);
     };
@@ -188,6 +402,7 @@ fn main() -> std::process::ExitCode {
     let mut extractor = Extractor {
         result: None,
         crate_name,
+        project_mir,
     };
     let status = rustc_driver::catch_with_exit_code(|| {
         rustc_driver::run_compiler(&arguments, &mut extractor)
@@ -200,6 +415,10 @@ fn main() -> std::process::ExitCode {
         Some(Err(Refusal::Unsupported)) => {
             eprintln!("ver35 definition kind unsupported");
             std::process::ExitCode::from(3)
+        }
+        Some(Err(Refusal::MirUnsupported)) => {
+            eprintln!("ver35 MIR projection unsupported");
+            std::process::ExitCode::from(5)
         }
         Some(Err(Refusal::Premise)) | None => {
             eprintln!("ver35 definition producer refused");

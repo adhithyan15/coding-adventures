@@ -41,6 +41,9 @@ The invalid-mode control must exit4 with the exact producer-refused message
 and no artifact. The public fixture entry still supplies no candidate context;
 the same binary's one closed installed-codec argument is composed separately
 by ver35_installed_definitions.py after source/export admission.
+VER35ak also adds the closed mir-fixture native mode, composed only by the
+separate ver35_mir_driver_probe.py application. Original inventory modes,
+source pins and fixed fixture controls remain unchanged.
 
 The producer exhaustively maps the compiler's DefKind enum without a fallback,
 and refuses Static/Macro/TestBinderConstraints rather than omitting rows. It

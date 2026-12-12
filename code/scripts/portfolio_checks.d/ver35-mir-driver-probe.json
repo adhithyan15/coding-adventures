@@ -1,0 +1,6 @@
+{
+  "description": "VER35ak exact inventory-tested native MIR fixture producer, partial typed projection obligations, specific assembly/type refusals, tool identity and isolated lifecycle; no effects certificate.",
+  "commands": [
+    ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_ver35_mir_driver_probe.py"]
+  ]
+}

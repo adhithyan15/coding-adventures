@@ -25,3 +25,6 @@ the initial lint pass caught a stale json import before running tests.
 VER35aj: the repository enables RUF007. Use itertools.pairwise for adjacent
 ordering checks instead of slicing/zip; the first targeted lint pass caught
 the older idiom before tests or review.
+
+VER35ak: adding CLI privacy controls changed the import block again;
+contextlib sorts before copy. Recheck lint after late fixture additions.
