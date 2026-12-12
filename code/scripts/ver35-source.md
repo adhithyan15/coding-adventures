@@ -21,7 +21,8 @@ assumption and does not replace artifact SHA-256 or hardware signing. Keep the
 returned mapping immutable and pass it to the separate VER35e export checker
 with the archive reader's independently retained compressed identity. Neither
 helper authenticates report claims, proves capability honesty or grants F13.
-The current pilot lacks ASSURANCE.md, so complete source admission refuses it.
+Complete source admission refuses a missing ASSURANCE.md; a rendered file's
+presence does not authenticate its claims.
 
 See [VER35f](../specs/VER35f-source-object-admission.md) for budgets and remaining
 workflow boundaries. Trusted-main workflow integration must load this helper

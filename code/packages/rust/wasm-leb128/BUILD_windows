@@ -34,3 +34,4 @@ set WARRANT_EVIDENCE_FAULT=ok-as-err&& set WARRANT_EVIDENCE_FILTER=/exhaustive/d
 set WARRANT_EVIDENCE_FAULT=missing-error&& set WARRANT_EVIDENCE_FILTER=/exhaustive/decode_signed_bounded_one_byte_every_width&& python ../../../scripts/warrant_negctl.py -- cargo test --locked -q -p wasm-leb128 --test warrant_evidence
 set WARRANT_PROOF_OUT=%CD%\evidence&& cargo test --locked -q -p coding_adventures_warrant_ir --test wasm_leb128_proofs
 cargo run --locked -p coding_adventures_ca_assurance_report -- --check assurance_report.json --allow-unverified
+python ../../../scripts/release_gate.py --repo-root ../../../.. assurance --package code/packages/rust/wasm-leb128 --check

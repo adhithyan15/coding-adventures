@@ -2,15 +2,24 @@
 
 All notable changes to this package will be documented in this file.
 
+## Unreleased — generated diagnostic assurance export (VER35b)
+
+- Generate ASSURANCE.md through the existing VER31 renderer from the reproduced
+  report and bucket policy. Preserve report-only, six tested behavior claims,
+  twelve report-level assumptions and the unapproved step-proof exemption.
+- Every BUILD profile now checks the committed rendering. Artifact/source
+  correspondence, capability qualification, full trait/callback coverage and
+  owner authorization remain required; this file grants no release eligibility.
+
 ## Unreleased — pure crate export boundary (VER35b)
 
 - Select an explicit Cargo include list for the codec and assurance data.
   Keep host runtime/Warrant validation targets and BUILD files in the monorepo;
   their sources are excluded from the crate, so Cargo removes their installed
   target declarations. Preserve monorepo tests and dev dependencies.
-- Add MIT/repository metadata and a copy of the repository LICENSE. The absent
-  generated `ASSURANCE.md` and independent installed-artifact qualification
-  remain release blockers; this packaging correction grants no eligibility.
+- Add MIT/repository metadata and a copy of the repository LICENSE. Independent
+  installed-artifact qualification remains required; this packaging correction
+  grants no eligibility. The generated assurance export is recorded above.
 
 ## Unreleased — required runtime rings (VER35)
 

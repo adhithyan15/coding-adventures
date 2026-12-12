@@ -57,7 +57,7 @@ object-count and cumulative budgets. Use a real local Git fixture to show
 checkout drift/configuration files do not replace selected object bytes and
 missing ASSURANCE blocks admission. Test adapter framing, deadlines, child
 cleanup and its restricted command/environment without external services.
-Run real pilot admission diagnostically; its missing ASSURANCE must fail.
+Run real pilot admission diagnostically; a missing ASSURANCE must fail.
 
 This increment supplies source bytes and correspondence foundations, not the
 workflow's independent authority isolation, capability/static/runtime/evidence

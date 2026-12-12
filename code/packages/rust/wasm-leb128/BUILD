@@ -52,3 +52,5 @@ WARRANT_PROOF_OUT=$PWD/evidence cargo test --locked -q -p coding_adventures_warr
 # --allow-unverified: the report still cites nine `unverified::` static attestations
 # (AST audits no tool re-runs, same rows as gf256 and ct-compare).
 cargo run --locked -p coding_adventures_ca_assurance_report -- --check assurance_report.json --allow-unverified
+# VER35b: the exported assurance stays a deterministic, report-only rendering.
+python3 ../../../scripts/release_gate.py --repo-root ../../../.. assurance --package code/packages/rust/wasm-leb128 --check

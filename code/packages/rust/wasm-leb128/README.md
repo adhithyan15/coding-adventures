@@ -174,8 +174,18 @@ selected assurance data. Runtime/Warrant host validation applications and
 BUILD files stay in this monorepo. Cargo's normalized installed manifest must
 have one library target and no external validation targets or dependencies;
 see [VER35b](../../../specs/VER35b-wasm-leb128-export.md). Local archive creation
-alone does not qualify a release. The generated `ASSURANCE.md`, independent
-artifact/source checks and stronger capability evidence are still required.
+alone does not qualify a release. The exported `ASSURANCE.md` records the
+report-only verdict, six tested behavior claims, twelve report-level assumptions
+and an unapproved step-proof exemption. Every BUILD profile checks deterministic
+regeneration. Independent artifact/source checks, complete public trait/callback
+coverage, capability qualification and owner authorization are still required;
+the trusted release gate's F13 remains unavailable.
+
+Regenerate only through the renderer after reproducing the evidence/report:
+
+```bash
+python3 ../../../scripts/release_gate.py --repo-root ../../../.. assurance --package code/packages/rust/wasm-leb128
+```
 
 ```bash
 # Run tests (unit and doc tests; the generated evidence target is separate)

@@ -50,8 +50,8 @@ their fixed member counts and the reader's existing per-file/total limits.
 Use harmless fixtures to mutate selected source bytes, omitted/extra files,
 original and normalized manifests, hooks, dependencies, targets, lock and VCS
 identity. Verify no subprocess or host operation is needed for correspondence.
-Exercise real Cargo diagnostic data: the current export lacks ASSURANCE.md
-and must be refused. Synthetic complete data may exercise success without
+Exercise real Cargo diagnostic data: an export lacking ASSURANCE.md
+must be refused. Synthetic complete data may exercise success without
 asserting truthful assurance or publication eligibility.
 
 This is the first bounded building block for #21183. The workflow still needs
