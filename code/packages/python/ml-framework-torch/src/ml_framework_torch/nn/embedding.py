@@ -38,9 +38,84 @@ together in the embedding space:
 
 from __future__ import annotations
 
-from ml_framework_core import Parameter, Tensor
+import math
+
+from ml_framework_core import Function, Parameter, Tensor
 
 from .module import Module
+
+
+class _EmbeddingLookup(Function):
+    """A differentiable lookup whose reverse pass scatter-adds row gradients.
+
+    The indices are discrete values, so only the table is differentiable.
+    Saving a tuple of validated indices makes backward independent of later
+    edits to the caller's mutable ``indices.data`` list.
+    """
+
+    def forward(
+        self,
+        weight: Tensor,
+        indices: Tensor,
+        num_embeddings: int,
+        embedding_dim: int,
+    ) -> Tensor:
+        selected: list[int] = []
+        for value in indices.data:
+            if isinstance(value, bool):
+                raise ValueError(  # noqa: TRY004 - NN52 requires ValueError for invalid indices
+                    f"Token index {value!r} is not a finite integer"
+                )
+            if isinstance(value, int):
+                # Python integers are exact and finite, even when they are too
+                # large to convert to a machine float; range-check them below.
+                index = value
+            elif isinstance(value, float):
+                if not math.isfinite(value) or not value.is_integer():
+                    raise ValueError(
+                        f"Token index {value!r} is not a finite integer"
+                    )
+                index = int(value)
+            else:
+                raise ValueError(  # noqa: TRY004 - NN52 requires ValueError for invalid indices
+                    f"Token index {value!r} is not a finite integer"
+                )
+            if index < 0 or index >= num_embeddings:
+                raise IndexError(
+                    f"Token index {index} out of range [0, {num_embeddings})"
+                )
+            selected.append(index)
+
+        self.save_for_backward(weight)
+        self.saved_metadata["indices"] = tuple(selected)
+        result: list[float] = []
+        for index in selected:
+            row_start = index * embedding_dim
+            result.extend(weight.data[row_start : row_start + embedding_dim])
+        return Tensor(result, (len(selected), embedding_dim), device=indices.device)
+
+    def backward(self, grad_output: Tensor) -> tuple[Tensor | None, ...]:
+        (weight,) = self.saved_tensors
+        indices: tuple[int, ...] = self.saved_metadata["indices"]
+        weight_grad = Tensor(
+            [0.0] * weight.numel,
+            weight.shape,
+            device=weight.device,
+        )
+        embedding_dim = weight.shape[1]
+        for row, index in enumerate(indices):
+            weight_start = index * embedding_dim
+            output_start = row * embedding_dim
+            for column in range(embedding_dim):
+                weight_grad.data[weight_start + column] += grad_output.data[
+                    output_start + column
+                ]
+        return (
+            weight_grad if weight.requires_grad else None,
+            None,
+            None,
+            None,
+        )
 
 
 class Embedding(Module):
@@ -62,6 +137,13 @@ class Embedding(Module):
 
     def __init__(self, num_embeddings: int, embedding_dim: int) -> None:
         super().__init__()
+        if (
+            type(num_embeddings) is not int
+            or type(embedding_dim) is not int
+            or num_embeddings <= 0
+            or embedding_dim <= 0
+        ):
+            raise ValueError("num_embeddings and embedding_dim must be positive integers")
         object.__setattr__(self, "num_embeddings", num_embeddings)
         object.__setattr__(self, "embedding_dim", embedding_dim)
 
@@ -84,23 +166,12 @@ class Embedding(Module):
         if indices.ndim != 1:
             raise ValueError(f"Embedding expects 1-D indices, got {indices.ndim}-D")
 
-        num_indices = indices.shape[0]
-        embed_dim = self.embedding_dim
-        result = [0.0] * (num_indices * embed_dim)
-
-        for k in range(num_indices):
-            # Get the token index (convert float to int)
-            idx = int(indices.data[k])
-            if idx < 0 or idx >= self.num_embeddings:
-                raise IndexError(
-                    f"Token index {idx} out of range [0, {self.num_embeddings})"
-                )
-            # Copy the embedding vector for this token
-            row_start = idx * embed_dim
-            for j in range(embed_dim):
-                result[k * embed_dim + j] = self.weight.data[row_start + j]
-
-        return Tensor(result, (num_indices, embed_dim), device=indices.device)
+        return _EmbeddingLookup.apply(
+            self.weight,
+            indices,
+            self.num_embeddings,
+            self.embedding_dim,
+        )
 
     def __repr__(self) -> str:
         return f"Embedding({self.num_embeddings}, {self.embedding_dim})"

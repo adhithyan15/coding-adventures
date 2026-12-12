@@ -1,0 +1,48 @@
+// tokens.lattice — the products site's design tokens, written in Lattice.
+//
+// This is the first Forme stylesheet slice compiled from Lattice (FM04 9.7,
+// issue #21011).  It replaces the `:root` token block and the dark-scheme
+// override that used to open products.css, and compiles to the same rules:
+// tokens.test.ts compares the compiled CSS to the original rules, selectors
+// and declaration order included.  The rest of the stylesheet stays plain CSS.
+//
+// Colours are tokens on :root.  Light text/background pairs are at least 7:1;
+// the dark scheme is selected with prefers-color-scheme.
+
+// Light palette.
+$light-bg: #fbfaf6;      $light-fg: #15231f;       $light-muted: #3f4f49;
+$light-card: #ffffff;    $light-line: #c9d1cc;
+$light-accent: #a82c10;  $light-link: #0b5a8f;     $light-focus: #0b5a8f;
+$light-live: #0b5a2b;    $light-ready: #0b5a8f;    $light-proto: #7a4a00;
+$light-research: #5a2a8a; $light-spec: #4a4a4a;
+
+// Dark palette.
+$dark-bg: #101816;       $dark-fg: #eef3f0;        $dark-muted: #b8c6bf;
+$dark-card: #18221f;     $dark-line: #34443e;
+$dark-accent: #ff9b80;   $dark-link: #8cc8f5;      $dark-focus: #8cc8f5;
+$dark-live: #7fdc9f;     $dark-ready: #8cc8f5;     $dark-proto: #f0c070;
+$dark-research: #d2aef5; $dark-spec: #c8c8c8;
+
+// One scheme = the twelve colour tokens.  Light and dark differ only in the
+// values handed to this mixin, so a token can never be added to one scheme
+// and forgotten in the other.
+@mixin scheme($bg, $fg, $muted, $card, $line, $accent, $link, $focus,
+              $live, $ready, $proto, $research, $spec) {
+  --bg: $bg; --fg: $fg; --muted: $muted; --card: $card; --line: $line;
+  --accent: $accent; --link: $link; --focus: $focus;
+  --live: $live; --ready: $ready; --proto: $proto; --research: $research; --spec: $spec;
+}
+
+:root {
+  @include scheme($light-bg, $light-fg, $light-muted, $light-card, $light-line,
+    $light-accent, $light-link, $light-focus,
+    $light-live, $light-ready, $light-proto, $light-research, $light-spec);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    @include scheme($dark-bg, $dark-fg, $dark-muted, $dark-card, $dark-line,
+      $dark-accent, $dark-link, $dark-focus,
+      $dark-live, $dark-ready, $dark-proto, $dark-research, $dark-spec);
+  }
+}

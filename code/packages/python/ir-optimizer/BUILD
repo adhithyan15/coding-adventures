@@ -1,3 +1,2 @@
-uv venv --quiet --clear
-uv pip install -e ../compiler-ir -e ".[dev]" --quiet
-.venv/bin/python -m pytest tests/ -v
+# build-tool: deps=python/compiler-ir
+PYTHONPATH="src:../test-bootstrap/src:../compiler-ir/src" python3 tests/run_tests.py

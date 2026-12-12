@@ -240,6 +240,118 @@ func TestSourceAndEditErrorsAreExactAndSticky(t *testing.T) {
 	}
 }
 
+func TestLastRecordEndAdvancesOnlyAfterDecodedEditsAndSharesCopies(t *testing.T) {
+	first := wireFull(t, 0, wireEdit(t, storageleveldbversionedit.Edit{LastSequence: storageleveldbversionedit.OptionalNumber{Present: true, Value: 3}}))
+	second := wireFull(t, len(first), wireEdit(t, storageleveldbversionedit.Edit{}))
+	image := append(append([]byte(nil), first...), second...)
+	source := &countedReader{data: image}
+	reader, err := New(source, int64(len(image)), 1024, 8, 1024)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if end, ok := reader.LastRecordEnd(); end != 0 || ok || source.calls != 0 {
+		t.Fatalf("initial safe end=(%d,%t), reads=%d", end, ok, source.calls)
+	}
+	copyOfReader := reader
+	for index, want := range []int64{int64(len(first)), int64(len(image))} {
+		record, ok, err := reader.Next()
+		if err != nil || !ok {
+			t.Fatalf("record %d=(%#v,%t,%v)", index, record, ok, err)
+		}
+		reads := source.calls
+		end, present := copyOfReader.LastRecordEnd()
+		if end != want || !present || source.calls != reads {
+			t.Fatalf("record %d safe end=(%d,%t), reads=%d want=%d", index, end, present, source.calls, want)
+		}
+	}
+	if _, ok, err := reader.Next(); err != nil || ok {
+		t.Fatalf("EOF=(%t,%v)", ok, err)
+	}
+	if end, ok := reader.LastRecordEnd(); end != int64(len(image)) || !ok {
+		t.Fatalf("EOF changed safe end=(%d,%t)", end, ok)
+	}
+}
+
+func TestLastRecordEndRetainsValidPrefixAcrossTornFragmentedTail(t *testing.T) {
+	valid := wireFull(t, 0, wireEdit(t, storageleveldbversionedit.Edit{LogNumber: storageleveldbversionedit.OptionalNumber{Present: true, Value: 2}}))
+	partial, err := storageleveldblogfragment.Encode(int64(len(valid)), storageleveldblogfragment.First, []byte("incomplete"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	image := append(append([]byte(nil), valid...), partial...)
+	reader, err := New(bytes.NewReader(image), int64(len(image)), 1024, 8, 1024)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, err := reader.Next(); err != nil || !ok {
+		t.Fatalf("valid record=(%t,%v)", ok, err)
+	}
+	if end, ok := reader.LastRecordEnd(); end != int64(len(valid)) || !ok {
+		t.Fatalf("valid prefix end=(%d,%t), want %d", end, ok, len(valid))
+	}
+	if _, ok, err := reader.Next(); err != nil || ok {
+		t.Fatalf("torn tail=(%t,%v)", ok, err)
+	}
+	if end, ok := reader.LastRecordEnd(); end != int64(len(valid)) || !ok {
+		t.Fatalf("torn tail changed safe end=(%d,%t)", end, ok)
+	}
+	var zero *Reader
+	if end, ok := zero.LastRecordEnd(); end != 0 || ok {
+		t.Fatalf("nil Reader safe end=(%d,%t)", end, ok)
+	}
+	zeroValue := Reader{}
+	if end, ok := zeroValue.LastRecordEnd(); end != 0 || ok {
+		t.Fatalf("zero Reader safe end=(%d,%t)", end, ok)
+	}
+}
+
+func TestLastRecordEndRemainsAbsentForTornFragmentedOnly(t *testing.T) {
+	partial, err := storageleveldblogfragment.Encode(0, storageleveldblogfragment.First, []byte("incomplete"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	reader, err := New(bytes.NewReader(partial), int64(len(partial)), 1024, 8, 1024)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, err := reader.Next(); err != nil || ok {
+		t.Fatalf("torn-only tail=(%t,%v)", ok, err)
+	}
+	if end, ok := reader.LastRecordEnd(); end != 0 || ok {
+		t.Fatalf("torn-only tail created safe end=(%d,%t)", end, ok)
+	}
+}
+
+func TestLastRecordEndDoesNotCrossCompleteInvalidVersionEdit(t *testing.T) {
+	valid := wireFull(t, 0, wireEdit(t, storageleveldbversionedit.Edit{NextFileNumber: storageleveldbversionedit.OptionalNumber{Present: true, Value: 5}}))
+	invalid := wireFull(t, len(valid), []byte{0x7f})
+	trailing := wireFull(t, len(valid)+len(invalid), wireEdit(t, storageleveldbversionedit.Edit{LastSequence: storageleveldbversionedit.OptionalNumber{Present: true, Value: 7}}))
+	image := append(append(append([]byte(nil), valid...), invalid...), trailing...)
+	reader, err := New(bytes.NewReader(image), int64(len(image)), 1024, 8, 1024)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, err := reader.Next(); err != nil || !ok {
+		t.Fatalf("first valid edit=(%t,%v)", ok, err)
+	}
+	firstEnd := int64(len(valid))
+	if end, ok := reader.LastRecordEnd(); end != firstEnd || !ok {
+		t.Fatalf("first safe end=(%d,%t), want %d", end, ok, firstEnd)
+	}
+	if record, ok, err := reader.Next(); err != storageleveldbversioneditentry.ErrUnknownTag || ok || !reflect.DeepEqual(record, Record{}) {
+		t.Fatalf("invalid complete edit=(%#v,%t,%v)", record, ok, err)
+	}
+	if end, ok := reader.LastRecordEnd(); end != firstEnd || !ok {
+		t.Fatalf("invalid edit advanced safe end=(%d,%t), want %d", end, ok, firstEnd)
+	}
+	if record, ok, err := reader.Next(); err != storageleveldbversioneditentry.ErrUnknownTag || ok || !reflect.DeepEqual(record, Record{}) {
+		t.Fatalf("sticky invalid edit=(%#v,%t,%v)", record, ok, err)
+	}
+	if end, ok := reader.LastRecordEnd(); end != firstEnd || !ok {
+		t.Fatalf("sticky error changed safe end=(%d,%t)", end, ok)
+	}
+}
+
 func FuzzNewAndNext(f *testing.F) {
 	f.Add([]byte("\x01\x01\x01"), int32(64), int32(8), uint32(64))
 	f.Add([]byte{}, int32(64), int32(0), uint32(0))

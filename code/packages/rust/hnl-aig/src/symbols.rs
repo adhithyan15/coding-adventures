@@ -87,15 +87,16 @@ pub(crate) fn legal_name(name: &[u8]) -> bool {
 fn fingerprint(name: &[u8], bit: u32) -> u64 {
     const K: u64 = 0x9E37_79B9_7F4A_7C15;
     let mut h = 0xCBF2_9CE4_8422_2325u64 ^ u64::from(bit).wrapping_mul(K);
-    let mut chunks = name.chunks_exact(8);
-    for c in &mut chunks {
-        let w = u64::from_le_bytes([c[0], c[1], c[2], c[3], c[4], c[5], c[6], c[7]]);
+    // `as_chunks::<8>` splits `name` into whole 8-byte words and a tail of
+    // fewer than eight bytes, with the word size checked by the compiler.
+    let (words, rest) = name.as_chunks::<8>();
+    for word in words {
+        let w = u64::from_le_bytes(*word);
         h = (h ^ w).wrapping_mul(K);
         h ^= h >> 29;
     }
     // The tail (under eight bytes) and the length, so "a" and "a\0..." differ.
-    let tail = chunks
-        .remainder()
+    let tail = rest
         .iter()
         .fold(name.len() as u64, |w, &b| (w << 8) | u64::from(b));
     h = (h ^ tail).wrapping_mul(K);

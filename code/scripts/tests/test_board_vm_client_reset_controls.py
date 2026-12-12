@@ -361,6 +361,108 @@ class ResetControlSourceTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "differs from its committed Git blob"):
             MODULE.verified_module_from_source(committed, committed + b"# changed\n", Path("supervisor.py"))
 
+    def test_windows_msvc_discovery_settings_are_pinned_and_minimal(self):
+        system_root = "C:\\Windows"
+        stock = {
+            "ProgramFiles": "C:\\Program Files", "ProgramFiles(x86)": "C:\\Program Files (x86)",
+            "ProgramW6432": "C:\\Program Files", "ProgramData": "C:\\ProgramData",
+        }
+        good = {**stock, "SystemDrive": "C:", "PATH": "x", "VCINSTALLDIR": "C:\\VC"}
+        exists = set(stock.values()).__contains__
+        settings = MODULE.windows_msvc_discovery_settings(good, system_root, exists)
+        # Only the pinned keys travel; PATH and VCINSTALLDIR never do.
+        self.assertEqual(settings, {**stock, "SystemDrive": "C:"})
+        # Case differences are accepted (Windows paths are case-insensitive).
+        lowered = {**good, "ProgramData": "c:\\programdata"}
+        self.assertEqual(MODULE.windows_msvc_discovery_settings(lowered, system_root, lambda _: True)["ProgramData"], "c:\\programdata")
+        # vcvars already ran, or nothing to pin against: forward nothing.
+        self.assertEqual(MODULE.windows_msvc_discovery_settings({**good, "LIB": "C:\\lib"}, system_root, exists), {})
+        self.assertEqual(MODULE.windows_msvc_discovery_settings({}, system_root, exists), {})
+        no_drive = dict(good)
+        del no_drive["SystemDrive"]
+        self.assertEqual(MODULE.windows_msvc_discovery_settings(no_drive, system_root, exists), {})
+        # Absent location variables are skipped, not invented.
+        self.assertEqual(MODULE.windows_msvc_discovery_settings({"SystemDrive": "c:"}, system_root, exists), {"SystemDrive": "c:"})
+        # SystemDrive comes from the same environment it pins, so it must match SystemRoot's drive.
+        moved = {"SystemDrive": "D:", "ProgramFiles(x86)": "D:\\Program Files (x86)"}
+        with self.assertRaisesRegex(RuntimeError, "drive of SystemRoot"):
+            MODULE.windows_msvc_discovery_settings(moved, system_root, lambda _: True)
+        self.assertEqual(MODULE.windows_msvc_discovery_settings(moved, "D:\\Windows", lambda _: True), moved)
+        with self.assertRaisesRegex(RuntimeError, "drive of SystemRoot"):
+            MODULE.windows_msvc_discovery_settings(good, "C:Windows", lambda _: True)
+        # Redirection is refused: UNC, other trees, traversal, relative, other drive, bad drive.
+        for key, bad in (
+            ("ProgramFiles(x86)", "\\\\evil\\share\\Program Files (x86)"),
+            ("ProgramFiles(x86)", "C:\\Users\\runner\\Program Files (x86)"),
+            ("ProgramData", "C:\\ProgramData\\..\\Temp"),
+            ("ProgramData", "ProgramData"),
+            ("ProgramFiles", "D:\\Program Files"),
+            ("SystemDrive", "C:\\evil"),
+            ("SystemDrive", "\\\\evil"),
+        ):
+            with self.assertRaises(RuntimeError, msg=f"{key}={bad}"):
+                MODULE.windows_msvc_discovery_settings({**good, key: bad}, system_root, lambda _: True)
+        # The stock path must also really be a directory.
+        with self.assertRaisesRegex(RuntimeError, "not a directory"):
+            MODULE.windows_msvc_discovery_settings(good, system_root, lambda _: False)
+
+    def test_unredirected_directory_refuses_links_and_files(self):
+        with tempfile.TemporaryDirectory(prefix="reset-msvc-link-") as temporary:
+            root = Path(temporary).resolve(strict=True)
+            real = root / "real"
+            real.mkdir()
+            (root / "file").write_text("x")
+            self.assertTrue(MODULE.is_unredirected_directory(str(real)))
+            self.assertFalse(MODULE.is_unredirected_directory(str(root / "file")))
+            self.assertFalse(MODULE.is_unredirected_directory(str(root / "missing")))
+            try:
+                (root / "link").symlink_to(real, target_is_directory=True)
+            except OSError:
+                self.skipTest("this platform cannot create directory symlinks here")
+            self.assertFalse(MODULE.is_unredirected_directory(str(root / "link")))
+
+    def test_windows_msvc_discovery_reads_a_case_insensitive_environment(self):
+        system_root = "C:\\Windows"
+        class UpperCasedEnviron(dict):
+            """Mimic os.environ on Windows: keys stored upper-cased, lookups case-insensitive."""
+
+            def get(self, key, default=None):
+                return super().get(key.upper(), default)
+
+        environ = UpperCasedEnviron({"SYSTEMDRIVE": "C:", "PROGRAMFILES(X86)": "C:\\Program Files (x86)"})
+        settings = MODULE.windows_msvc_discovery_settings(environ, system_root, lambda _: True)
+        self.assertEqual(settings, {"SystemDrive": "C:", "ProgramFiles(x86)": "C:\\Program Files (x86)"})
+        # A plain dict copy loses the case-insensitive lookup, so the call site must not copy.
+        self.assertEqual(MODULE.windows_msvc_discovery_settings(dict(environ), system_root, lambda _: True), {})
+        source = Path(MODULE.__file__).read_text(encoding="utf-8")
+        self.assertIn("windows_msvc_discovery_settings(os.environ, ", source)
+        self.assertNotIn("windows_msvc_discovery_settings(dict(os.environ))", source)
+
+    def test_windows_discovery_settings_pass_the_exact_allowlist(self):
+        with tempfile.TemporaryDirectory(prefix="reset-msvc-env-") as temporary:
+            root = Path(temporary).resolve(strict=True)
+            receipt = root / "receipt"
+            receipt.mkdir()
+            saved = (MODULE.TOOL_PATHS, MODULE.CONTROLLED_PATH_COMPONENTS, MODULE.PLATFORM_SETTINGS)
+            try:
+                MODULE.TOOL_PATHS = {"rustc": {"path": "rustc"}}
+                MODULE.CONTROLLED_PATH_COMPONENTS = ["bin"]
+                MODULE.PLATFORM_SETTINGS = {"SystemRoot": str(root), "ProgramData": str(root), "SystemDrive": "C:"}
+                env = {
+                    "PATH": "bin", "RUSTC": "rustc", "CARGO_NET_OFFLINE": "true", "CARGO_HOME": str(receipt / "c"),
+                    "HOME": str(receipt / "h"), "TMPDIR": str(receipt / "t"), "SystemRoot": str(root),
+                    "ProgramData": str(root), "SystemDrive": "C:",
+                }
+                if os.name == "nt":
+                    env.update(TEMP=str(receipt / "t"), TMP=str(receipt / "t"), USERPROFILE=str(receipt / "h"), WINDIR=str(root))
+                recorded = MODULE.effective_environment(receipt, env)
+                self.assertEqual(recorded["platform_settings"], ["ProgramData", "SystemDrive", "SystemRoot"])
+                self.assertNotIn(str(root), json.dumps(recorded["platform_settings"]))
+                with self.assertRaises(RuntimeError):
+                    MODULE.effective_environment(receipt, {**env, "ProgramFiles": str(root)})
+            finally:
+                MODULE.TOOL_PATHS, MODULE.CONTROLLED_PATH_COMPONENTS, MODULE.PLATFORM_SETTINGS = saved
+
     def test_tool_metadata_resolves_actual_installed_sysroot_executables(self):
         with tempfile.TemporaryDirectory(prefix="reset-tool-shims-") as temporary:
             root = Path(temporary).resolve(strict=True)

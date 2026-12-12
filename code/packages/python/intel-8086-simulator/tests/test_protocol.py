@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import dataclasses
 
-import pytest
+from _harness import raises
 from simulator_protocol import ExecutionResult, Simulator, StepTrace
 
 from intel_8086_simulator import X86Simulator, X86State
@@ -295,7 +295,7 @@ class TestStep:
         sim.reset()
         sim.load(hlt())
         sim.step()  # halts
-        with pytest.raises(RuntimeError):
+        with raises(RuntimeError):
             sim.step()
 
     def test_step_advances_ip_past_multibyte_instruction(self):
@@ -368,7 +368,7 @@ class TestGetState:
         sim = X86Simulator()
         state = sim.get_state()
         assert dataclasses.is_dataclass(state)
-        with pytest.raises(Exception):
+        with raises(Exception):
             state.ax = 99  # type: ignore[misc]
 
     def test_snapshot_memory_is_tuple(self):

@@ -1,3 +1,7 @@
+---
+category: Compiler / VM / language pipeline
+---
+
 # F# unit branches must discard StringBuilder results
 
 ### The compiler failure

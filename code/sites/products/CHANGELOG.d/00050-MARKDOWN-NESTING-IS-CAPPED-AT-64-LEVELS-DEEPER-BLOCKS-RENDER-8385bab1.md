@@ -1,0 +1,1 @@
+- Markdown nesting is capped at 64 levels (deeper blocks render as escaped text) and a README section that fails to render falls back to escaped text instead of failing the build.

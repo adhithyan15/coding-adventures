@@ -147,12 +147,29 @@ use gate_netlist_format::{
 static NEXT_ID: AtomicU64 = AtomicU64::new(1);
 
 /// Take the next identity from `counter`, or `None` when it is exhausted.
-/// `checked_add` inside `fetch_update` means the counter stops at
+/// The counter only moves when `checked_add` succeeds, so it stops at
 /// `u64::MAX` for good: no later call can ever succeed again.
+///
+/// This is the classic compare-and-swap loop, written out by hand.  (The
+/// standard library's one-call form of it, `fetch_update`, is deprecated
+/// in newer toolchains and its replacement, `try_update`, does not exist
+/// in older ones; the hand-written loop compiles warning-free on both.)
+///
+/// ```text
+///   read n ── n == MAX? ──yes──▶ None (exhausted, counter untouched)
+///      ▲          │no
+///      │          ▼
+///      └─lost─ CAS(n → n+1) ──won──▶ Some(n)
+/// ```
 fn issue_id(counter: &AtomicU64) -> Option<u64> {
-    counter
-        .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_add(1))
-        .ok()
+    let mut current = counter.load(Ordering::Relaxed);
+    loop {
+        let next = current.checked_add(1)?;
+        match counter.compare_exchange_weak(current, next, Ordering::Relaxed, Ordering::Relaxed) {
+            Ok(previous) => return Some(previous),
+            Err(seen) => current = seen,
+        }
+    }
 }
 
 /// One wire bit: bit `bit` of the net numbered `net` inside one builder.

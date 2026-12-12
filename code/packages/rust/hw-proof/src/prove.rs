@@ -40,13 +40,13 @@
 //! patterns enumeration found). [`calibrate`] is this check on its own.
 
 use crate::claim::{Claim, Kind};
-use crate::enumerate::{enumerate, EnumResult};
+use crate::enumerate::{enum_work, enumerate, EnumResult};
 use crate::error::{Code, Counterexample, Failure};
 use crate::eval::{machine_confirms, point_eval};
 use crate::labels::{
     label_sat_collapsed, CollapseReason, LABEL_ENUM_FULL, LABEL_ENUM_RESTRICTED, LABEL_SAT_DRAT,
 };
-use crate::limits::Limits;
+use crate::limits::{Limits, MAX_ENUM_WORK};
 use crate::miter::{group_names, Encoded, Miter};
 use crate::mutate::{catalogue, Mutation};
 use crate::receipt::{Collapsed, ControlKind, Method, Row, RowKind, RowVerdict};
@@ -299,8 +299,23 @@ pub(crate) fn check_assumptions(claim: &Claim<'_>) -> Result<(), Failure> {
 
 /// The shape rule of VER18 5.1 and 5.2: a combinational claim has no flip-flops, a step claim
 /// has some. And no assumption without a citation ([`check_assumptions`]).
-fn check_shape(claim: &Claim<'_>, cut: &CutAig) -> Result<(), Failure> {
+///
+/// The number of invariant conjuncts a claim is stated under is bounded here too, by
+/// `limits.max_conjuncts`: every conjunct costs a cone digest per predicate build (the proof,
+/// each candidate control, each group control) and a concrete call per enumerated word, so
+/// [`prove`] bounds it itself instead of relying on `gen`'s job-list check.
+fn check_shape(claim: &Claim<'_>, cut: &CutAig, limits: &Limits) -> Result<(), Failure> {
     check_assumptions(claim)?;
+    if claim.invs.len() > limits.max_conjuncts {
+        return Err(hw(
+            Code::Hw01,
+            format!(
+                "the claim is stated under {} invariant conjuncts, over the limit {}",
+                claim.invs.len(),
+                limits.max_conjuncts
+            ),
+        ));
+    }
     match (claim.kind, cut.s.is_empty()) {
         (Kind::Comb, false) => Err(hw(
             Code::Hw10,
@@ -325,7 +340,7 @@ pub fn obligation_cnf(
     limits.validate()?;
     let cut =
         import(net).map_err(|e| hw(Code::Hw01, format!("the netlist cannot be imported: {e}")))?;
-    check_shape(claim, &cut)?;
+    check_shape(claim, &cut, limits)?;
     let miter = Miter::build(claim, &cut, None, limits)?;
     Ok(miter.encode(true).cnf)
 }
@@ -349,17 +364,20 @@ pub fn prove(claim: &Claim<'_>, net: &FlatNetlist, limits: &Limits) -> Result<Re
     let cut =
         import(net).map_err(|e| hw(Code::Hw01, format!("the netlist cannot be imported: {e}")))?;
 
-    check_shape(claim, &cut)?;
+    check_shape(claim, &cut, limits)?;
 
     // A claim whose forms are only compared by enumeration cannot be accepted where it cannot
     // be enumerated (VER18 7.5): above `enum_bits` nothing would ever compare them.
+    // A block within `enum_bits` but over the enumeration work budget is treated exactly like
+    // one above `enum_bits`: SAT only, and a claim that needs enumeration is refused.
     let n_bits = cut.i.len() + cut.s.len();
-    let enumerable = n_bits <= limits.enum_bits as usize;
+    let work = enum_work(&cut, claim.native.is_some());
+    let enumerable = n_bits <= limits.enum_bits as usize && work <= MAX_ENUM_WORK;
     if !enumerable && claim.needs_enumeration() {
         return Err(hw(
             Code::Hw10,
             format!(
-                "the claim has separately written or native forms, which only enumeration compares, and the block has {n_bits} AIG input bits, above the enumeration limit {}",
+                "the claim has separately written or native forms, which only enumeration compares, and the block has {n_bits} AIG input bits (enumeration limit {}) and {work} units of enumeration work (limit {MAX_ENUM_WORK})",
                 limits.enum_bits
             ),
         ));

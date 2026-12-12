@@ -166,7 +166,6 @@
         "name": "Learn",
         "description": "The curriculum and labs the project started with: tracks, ladders, books and visualizers.",
         "flagships": [
-          "Language Ladder",
           "Books",
           "Visualizers",
           "Curriculum"
@@ -176,7 +175,7 @@
   },
   "demos": {
     "title": "Try something.",
-    "lede": "Six demos that run in the browser, each built from the same shared bricks.",
+    "lede": "Five demos that run in the browser, each built from the same shared bricks.",
     "items": [
       {
         "kicker": "Language tool",
@@ -195,12 +194,6 @@
         "title": "Mosaic gallery",
         "href": "/coding-adventures/mosaic/gallery.html",
         "description": "One UI description rendered by nine native hosts, side by side."
-      },
-      {
-        "kicker": "Language learning",
-        "title": "Language Ladder",
-        "href": "/coding-adventures/language-ladder/",
-        "description": "Scripts, lessons and review across a 23-track human-language curriculum, built on the same shared bricks."
       },
       {
         "kicker": "Learning lab",
@@ -320,12 +313,12 @@
           "href": "/coding-adventures/engram/"
         },
         {
-          "label": "Trestle source",
-          "href": "https://github.com/adhithyan15/coding-adventures/tree/main/code/programs/mosaic/task-app"
+          "label": "Trestle",
+          "href": "/coding-adventures/task-app/"
         },
         {
           "label": "Mosaic",
-          "href": "https://github.com/adhithyan15/coding-adventures/blob/main/code/specs/UI00-mosaic.md"
+          "href": "/coding-adventures/mosaic/"
         },
         {
           "label": "Forme",
@@ -339,10 +332,6 @@
       "description": "Build vocabulary and grammar through etymology, cumulative chapters, gentle script practice, and short lessons across 23 active tracks.",
       "links": [
         {
-          "label": "Language Ladder",
-          "href": "/coding-adventures/language-ladder/"
-        },
-        {
           "label": "Books",
           "href": "/coding-adventures/human-languages/books/"
         },
@@ -354,18 +343,6 @@
     }
   ],
   "labs": [
-    {
-      "kicker": "Learning system / Practice",
-      "title": "Language Ladder",
-      "href": "/coding-adventures/language-ladder/",
-      "description": "Explore concepts, scripts, lessons, and review progress alongside a 23-track curriculum with cumulative books and etymology-led practice.",
-      "tags": [
-        "Languages",
-        "Curriculum",
-        "Interactive"
-      ],
-      "featured": true
-    },
     {
       "kicker": "Product system / App",
       "title": "Engram",
@@ -586,15 +563,15 @@
   },
   "workshop": [
     {
-      "kicker": "UI compilation / Source",
+      "kicker": "UI compilation / Live",
       "title": "Mosaic",
-      "href": "https://github.com/adhithyan15/coding-adventures/blob/main/code/specs/UI00-mosaic.md",
+      "href": "/coding-adventures/mosaic/",
       "description": "One typed UI model across nine backends, with native fidelity and product-level acceptance tracked explicitly."
     },
     {
-      "kicker": "Task engine / Source",
+      "kicker": "Task engine / Live",
       "title": "Trestle / task-app",
-      "href": "https://github.com/adhithyan15/coding-adventures/tree/main/code/programs/mosaic/task-app",
+      "href": "/coding-adventures/task-app/",
       "description": "Automatic scheduling, persistent tasks, and shared web/native behavior powered by one Rust engine."
     },
     {

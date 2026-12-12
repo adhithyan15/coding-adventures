@@ -4,7 +4,8 @@ SVG string backend for PaintVM (P2D02).
 
 Renders a `PaintScene` to a complete `<svg>` string without touching the DOM.
 Works in any JavaScript environment: browser, Node.js, Deno, Bun, Cloudflare
-Workers. Output can be sent as `image/svg+xml`, embedded in HTML via
+Workers. Output includes intrinsic dimensions, a matching `viewBox`, and
+`preserveAspectRatio="xMidYMid meet"`. Output can be sent as `image/svg+xml`, embedded in HTML via
 `innerHTML`, saved as a `.svg` file, or piped into a headless renderer.
 
 ## Where it fits
@@ -63,6 +64,35 @@ document.getElementById("chart")!.innerHTML = svg;
 res.setHeader("Content-Type", "image/svg+xml");
 res.send(svg);
 ```
+
+### Static pages and narrow screens
+
+Run `renderToSvgString` at build time and insert its trusted output in the
+generated HTML or save it as an SVG asset. Readers do not need JavaScript.
+The root viewport describes the full scene, so consumer CSS can resize it:
+
+```css
+.diagram { min-inline-size: 0; margin-inline: 0; }
+.diagram > svg { display: block; max-inline-size: 100%; block-size: auto; }
+```
+
+This preserves scene geometry, but **scaling is not a readable mobile layout**.
+Lay out diagrams for narrow widths and measure labels at the final rendered
+size. For an irreducibly dense diagram, keep readable text in a labelled,
+keyboard-focusable local scroll region, with visible instructions, a full-size
+asset link and a textual relationship summary. Never hide page overflow to make
+a diagram appear to fit. See [MD03](../../../specs/MD03-static-responsive-diagrams.md)
+for the mobile and static-diagram acceptance contract.
+
+`width` and `height` must be finite, non-negative numbers; invalid values throw
+`RangeError`. A zero dimension creates an empty viewport, not a visible diagram.
+The backend does not inject page CSS, provide accessible document descriptions,
+or validate the restricted SVG dialect required by the future Forme provider.
+
+The current `glyph_run` handler approximates glyph IDs as Unicode codepoints.
+It must not receive native font glyph IDs from Rust's shaped text pipeline;
+those need a qualified outline/font bridge or a measured semantic `text` path.
+Viewport support does not fix that interoperability gap or integrate Mermaid.
 
 ### Gradients
 

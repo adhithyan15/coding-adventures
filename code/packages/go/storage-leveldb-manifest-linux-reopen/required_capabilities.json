@@ -1,0 +1,20 @@
+{
+  "$schema": "https://raw.githubusercontent.com/adhithyan15/coding-adventures/main/code/specs/schemas/required_capabilities.schema.json",
+  "version": 1,
+  "package": "go/storage-leveldb-manifest-linux-reopen",
+  "capabilities": [
+    {
+      "category": "fs",
+      "action": "read",
+      "target": "CURRENT and its exact selected descriptor basename under a caller-held retained directory",
+      "justification": "OpenRegular reads CURRENT and replays only the regular MANIFEST selected by its validated pointer."
+    },
+    {
+      "category": "fs",
+      "action": "write",
+      "target": "the exact selected MANIFEST regular file under the caller-held retained directory",
+      "justification": "After checked semantic recovery, the composed tail-repair step may truncate the selected file and always syncs it."
+    }
+  ],
+  "justification": "The package operates beneath an already-held retained directory and caller-held database lease; it neither creates nor changes CURRENT or acquires ownership."
+}

@@ -6,6 +6,142 @@ Write a JSON spec file describing your CLI's structure. CLI Builder handles all
 parsing, validation, help generation, and error messaging at runtime. You focus
 entirely on what your tool does.
 
+## CLI Builder in action: head and wc
+
+The repository's [Unix tools](../../../programs/typescript/unix-tools/) include
+56 command specifications and their TypeScript implementations. Start with
+`head`: its JSON contract defines the interface, CLI Builder parses and
+validates the arguments, and the command's own code selects the output lines.
+
+### Set up the source checkout
+
+These examples run from this repository. Package publication is being prepared.
+The commands and output below were checked with Node 22.23.5 on Linux.
+
+From the repository root, install the locked dependencies in dependency order:
+
+```bash
+npm ci --ignore-scripts --prefix code/packages/typescript/test-bootstrap
+npm run build --prefix code/packages/typescript/test-bootstrap
+npm ci --ignore-scripts --prefix code/packages/typescript/directed-graph
+npm ci --ignore-scripts --prefix code/packages/typescript/state-machine
+npm ci --ignore-scripts --prefix code/packages/typescript/cli-builder
+npm ci --ignore-scripts --prefix code/programs/typescript/unix-tools
+cd code/programs/typescript/unix-tools
+```
+
+`tsx` is installed by that last package. `--no-install` in the commands below
+uses the installed tool instead of downloading a new one.
+
+### The contract and the implementation
+
+The `--lines` option in
+[`head.json`](../../../programs/typescript/unix-tools/head.json) is declared as:
+
+```json
+{
+  "id": "lines",
+  "short": "n",
+  "long": "lines",
+  "description": "Print the first NUM lines instead of the first 10",
+  "type": "integer",
+  "default": 10,
+  "value_name": "NUM"
+}
+```
+
+That is one flag definition from the complete spec. In
+[`src/head.ts`](../../../programs/typescript/unix-tools/src/head.ts), the parser
+is called with the spec path and the actual command-line arguments:
+
+```typescript
+const parser = new Parser(SPEC_FILE, process.argv);
+result = parser.parse();
+```
+
+For `-n 2`, the result contains `flags["lines"] === 2`. CLI Builder handles the
+integer conversion and the default. The `head` implementation handles reading
+input and selecting lines:
+
+```text
+head.json + argv → CLI Builder → parsed flags → head's line-selection code
+```
+
+### Run a successful command
+
+```bash
+printf 'alpha\nbeta\ngamma\n' | npx --no-install tsx src/head.ts -n 2
+```
+
+Standard output:
+
+```text
+alpha
+beta
+```
+
+The command exits with status `0`. Change `2` to `1` to print only `alpha`.
+
+### Generate help from the same contract
+
+```bash
+npx --no-install tsx src/head.ts --help
+```
+
+The command exits with status `0`. Its generated help includes:
+
+```text
+USAGE
+  head [OPTIONS] [FILE...]
+
+DESCRIPTION
+  Output the first part of files. Print the first 10 lines of each FILE to standard output. With more than one FILE, precede each with a header giving the file name.
+
+OPTIONS
+  -n, --lines <NUM>        Print the first NUM lines instead of the first 10 [default: 10]
+  -c, --bytes <NUM>        Print the first NUM bytes of each file
+```
+
+The remaining help lists the other options, positional files and built-in
+help/version flags. Editing a flag description in the JSON changes the help
+without editing the command's line-selection code.
+
+### See an argument error
+
+```bash
+npx --no-install tsx src/head.ts --bogus
+```
+
+Standard error:
+
+```text
+head: Unknown flag '--bogus'
+```
+
+The command exits with status `1`. CLI Builder reports the unknown flag; the
+`head` wrapper formats that error and selects the process exit status.
+
+### Use another consumer: wc
+
+[`wc.json`](../../../programs/typescript/unix-tools/wc.json) and
+[`src/wc.ts`](../../../programs/typescript/unix-tools/src/wc.ts) use the same
+parser to count lines instead of selecting them:
+
+```bash
+printf 'alpha\nbeta\ngamma\n' | npx --no-install tsx src/wc.ts -l
+```
+
+Standard output (the count has a leading space):
+
+```text
+ 3
+```
+
+The command exits with status `0`. The JSON contracts, generated help and
+validation are reusable; each tool supplies its own behavior. These examples
+exercise the TypeScript `head` and `wc` paths. For the rest of the parser API,
+continue with the quick start below and the linked specification.
+
 ---
 
 ## Where This Fits in the Stack

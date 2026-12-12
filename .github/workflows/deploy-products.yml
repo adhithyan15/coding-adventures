@@ -50,6 +50,14 @@ on:
       - "code/packages/typescript/document-ast-to-html/**"
       - "code/packages/typescript/gfm-parser/**"
       - "code/packages/typescript/forme-doc-heading-anchors/**"
+      - "code/packages/typescript/forme-style-lattice/**"
+      - "code/packages/typescript/lattice-transpiler/**"
+      - "code/packages/typescript/lattice-ast-to-css/**"
+      - "code/packages/typescript/lattice-parser/**"
+      - "code/packages/typescript/lattice-lexer/**"
+      - "code/packages/typescript/grammar-tools/**"
+      - "code/packages/typescript/lexer/**"
+      - "code/packages/typescript/parser/**"
       - "code/specs/cli-builder-spec.md"
       - "code/specs/cli-builder-v1.1-spec.md"
       - "code/specs/FM0*-*.md"
@@ -63,6 +71,8 @@ on:
       - "code/packages/typescript/blake2b/**"
       - "code/sites/data/**"
       - "code/sites/blog/*quality*.ts"
+      - "code/sites/blog/responsive-*.ts"
+      - "code/sites/blog/fixtures/responsive/**"
       - "code/sites/blog/package.json"
       - "code/sites/*/package.json"
       - "code/sites/*/deploy.github-pages.json"
@@ -103,6 +113,14 @@ on:
       - "code/packages/typescript/document-ast-to-html/**"
       - "code/packages/typescript/gfm-parser/**"
       - "code/packages/typescript/forme-doc-heading-anchors/**"
+      - "code/packages/typescript/forme-style-lattice/**"
+      - "code/packages/typescript/lattice-transpiler/**"
+      - "code/packages/typescript/lattice-ast-to-css/**"
+      - "code/packages/typescript/lattice-parser/**"
+      - "code/packages/typescript/lattice-lexer/**"
+      - "code/packages/typescript/grammar-tools/**"
+      - "code/packages/typescript/lexer/**"
+      - "code/packages/typescript/parser/**"
       - "code/specs/cli-builder-spec.md"
       - "code/specs/cli-builder-v1.1-spec.md"
       - "code/specs/FM0*-*.md"
@@ -116,6 +134,8 @@ on:
       - "code/packages/typescript/blake2b/**"
       - "code/sites/data/**"
       - "code/sites/blog/*quality*.ts"
+      - "code/sites/blog/responsive-*.ts"
+      - "code/sites/blog/fixtures/responsive/**"
       - "code/sites/blog/package.json"
       - "code/sites/*/package.json"
       - "code/sites/*/deploy.github-pages.json"
@@ -254,6 +274,37 @@ jobs:
           CHROME_DEVEL_SANDBOX: /usr/local/sbin/forme-chrome-sandbox
           FORME_EXPECTED_CHROME_VERSION: 154.0.8037.92
         run: npm run quality:products
+
+      # PF02a negative controls: the real audit must FAIL each hand-written bad
+      # fixture and PASS the clean one.  Without CHROME_PATH they skip (NOT_RUN),
+      # so they run here, where the pinned Chrome exists, before the gate itself.
+      - name: Prove the responsive gate fails on bad pages (PF02a negative controls)
+        working-directory: code/sites/blog
+        env:
+          CHROME_PATH: ${{ steps.chrome.outputs.chrome-path }}
+          CHROME_DEVEL_SANDBOX: /usr/local/sbin/forme-chrome-sandbox
+        run: npx vitest run responsive-audit.fixtures.test.ts
+
+      # PF02a: every built HTML route at 320/360/390/768/1280 CSS px, blocking.
+      # Exit 0 PASS; 1 FAIL; 2 INCOMPLETE; 3 usage/environment error.
+      - name: Enforce every-page responsive geometry (PF02a)
+        working-directory: code/sites/blog
+        env:
+          CHROME_PATH: ${{ steps.chrome.outputs.chrome-path }}
+          CHROME_DEVEL_SANDBOX: /usr/local/sbin/forme-chrome-sandbox
+        run: >
+          npm run quality:responsive --
+          --out "$RUNNER_TEMP/responsive-report-products.json"
+          =../products/dist
+
+      - name: Upload responsive geometry report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: pf02a-responsive-report-products
+          path: ${{ runner.temp }}/responsive-report-products.json
+          if-no-files-found: warn
+          retention-days: 14
 
       - name: Prove write-free target plan
         working-directory: code/sites/products

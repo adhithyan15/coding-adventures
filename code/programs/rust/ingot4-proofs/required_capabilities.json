@@ -7,7 +7,7 @@
       "category": "fs",
       "action": "read",
       "target": "*",
-      "justification": "check reads the one receipt file the caller names (default receipts/blocks.txt): a regular file, never a symlink, at most 1 MiB, a path containing .. is refused."
+      "justification": "check reads the one receipt file the caller names (default receipts/blocks.txt): a regular file, never a symlink, at most 1 MiB. A path containing .. is refused; any other path, absolute ones included, is the caller's choice (no directory confinement)."
     },
     {
       "category": "fs",

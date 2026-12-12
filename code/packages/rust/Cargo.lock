@@ -2819,10 +2819,8 @@ dependencies = [
 
 [[package]]
 name = "codegen-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
- "compiler-ir",
- "ir-optimizer",
  "jit-core",
 ]
 
@@ -6006,7 +6004,6 @@ version = "0.1.0"
 dependencies = [
  "intel4004-gatelevel",
  "intel4004-simulator",
- "nib-compiler",
 ]
 
 [[package]]
@@ -8634,7 +8631,6 @@ dependencies = [
  "hnl-builder",
  "intel4004-gatelevel",
  "intel4004-simulator",
- "nib-compiler",
  "serde_json",
 ]
 
@@ -8647,7 +8643,6 @@ dependencies = [
  "hnl-builder",
  "ingot4-netlist",
  "intel4004-simulator",
- "nib-compiler",
 ]
 
 [[package]]
@@ -10155,6 +10150,16 @@ dependencies = [
  "coding-adventures-json-serializer",
  "coding-adventures-json-value",
  "storage-core",
+]
+
+[[package]]
+name = "mermaid-diagram-ir-json"
+version = "0.1.0"
+dependencies = [
+ "coding_adventures_sha256",
+ "diagram-ir",
+ "mermaid-parser",
+ "serde_json",
 ]
 
 [[package]]

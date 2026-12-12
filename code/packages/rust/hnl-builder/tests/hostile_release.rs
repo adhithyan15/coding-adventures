@@ -29,14 +29,37 @@ const RAISED_KB: u64 = 256 * 1024;
 /// ... and their time ceiling.
 const RAISED_SECS: f64 = 2.0;
 
+/// Where `cargo build --release --example worst_case` put the example.
+///
+/// Examples always land in `<profile>/examples/`, but where this TEST binary
+/// lives depends on the Cargo version:
+///
+/// ```text
+///   old layout:  <target>/release/deps/hostile_release-<hash>
+///   new layout:  <target>/release/build/hnl-builder/<hash>/out/hostile_release-<hash>
+///                (Cargo 1.100 build-dir layout, used on CI)
+/// ```
+///
+/// So instead of climbing a fixed number of directories we walk up from the
+/// test binary to the nearest `release` directory (the profile directory,
+/// which both layouts pass through) and use its `examples/worst_case`.  The
+/// walk stops there: a stray `examples/worst_case` higher up the disk is
+/// never picked.  (Lesson:
+/// tests-that-locate-cargo-emit-output-must-not-hard-code-target-release.)
 fn example() -> PathBuf {
     let exe = std::env::current_exe().expect("current_exe");
-    let target = exe
-        .parent()
-        .and_then(|p| p.parent())
-        .expect("target dir")
-        .to_path_buf();
-    target.join("examples").join("worst_case")
+    let profile = exe
+        .ancestors()
+        .skip(1)
+        .find(|dir| dir.file_name().is_some_and(|name| name == "release"))
+        .unwrap_or_else(|| panic!("no `release` directory above {}", exe.display()));
+    let path = profile.join("examples").join("worst_case");
+    assert!(
+        path.is_file(),
+        "{} is missing; run `cargo build --release --example worst_case` first",
+        path.display()
+    );
+    path
 }
 
 fn field<'a>(line: &'a str, key: &str) -> &'a str {

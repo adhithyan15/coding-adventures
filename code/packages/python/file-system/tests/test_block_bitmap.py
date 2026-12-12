@@ -1,6 +1,6 @@
 """Tests for the BlockBitmap module."""
 
-import pytest
+from _harness import raises
 
 from file_system.block_bitmap import BlockBitmap
 
@@ -75,17 +75,17 @@ class TestBlockBitmap:
     def test_free_out_of_range_raises(self) -> None:
         """Freeing a block number beyond the range raises ValueError."""
         bm = BlockBitmap(5)
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             bm.free(5)
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             bm.free(-1)
 
     def test_is_free_out_of_range_raises(self) -> None:
         """Checking a block number beyond the range raises ValueError."""
         bm = BlockBitmap(5)
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             bm.is_free(5)
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             bm.is_free(-1)
 
     def test_total_blocks_property(self) -> None:

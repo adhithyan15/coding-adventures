@@ -1,3 +1,2 @@
-uv venv --quiet --clear
-uv pip install -e ../symbol-core -e ../logic-core -e ../logic-engine -e ../logic-instructions -e ../logic-bytecode -e .\[dev\] --quiet
-.venv/bin/python -m pytest tests/ -v
+# build-tool: deps=python/symbol-core,python/logic-core,python/logic-engine,python/logic-instructions,python/logic-bytecode
+PYTHONPATH="src:../test-bootstrap/src:../symbol-core/src:../logic-core/src:../logic-engine/src:../logic-instructions/src:../logic-bytecode/src" python3 tests/test_logic_bytecode_vm.py

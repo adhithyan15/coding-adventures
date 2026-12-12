@@ -25,7 +25,7 @@
  * GitHub and refuses unsafe schemes.  Rendering is a pure function of the data.
  */
 
-import { BASE, REPO_URL, SITE_ORIGIN, attr, document, html } from "./site-shell.ts";
+import { BASE, REPO_URL, SITE_ORIGIN, attr, document, html, preOpen } from "./site-shell.ts";
 import { parseSource, renderBlocks } from "./docs-markdown.ts";
 import { LINES, lineId, type ProductModel } from "./model.ts";
 import {
@@ -152,7 +152,7 @@ function installSection(pkg: PackageEntry, index: PackagesIndex): string {
       const command = registryCommand(lane);
       const link = `<a href="${attr(lane.registry!.url)}">${html(lane.lane)} registry page</a>`;
       const provenance = lane.registry!.provenance === undefined ? "" : ` <a href="${attr(lane.registry!.provenance)}">provenance</a>`;
-      return `<li>${link}${provenance}${command === null ? "" : `<pre tabindex="0"><code>${html(command)}</code></pre>`}</li>`;
+      return `<li>${link}${provenance}${command === null ? "" : `${preOpen(`${lane.lane} install command`)}<code>${html(command)}</code></pre>`}</li>`;
     }).join("")}</ul>`;
   const blockers = published.length === 0 ? `<p class="muted">Publishing waits on the floor checks below.</p>` : "";
   // Lanes with the same dependency order and shape share one row, so a package with fifteen

@@ -301,6 +301,12 @@ pub fn rung_of(row: &Row) -> Rung {
 /// A cited row cites nothing itself (the audit requires it), so one level of `min` is the
 /// whole fixed point, and the work is linear in the size of the rows: every `cites` list is
 /// at most [`MAX_CITES`] long or the row fails the audit before the list is walked.
+///
+/// **Advisory for hand-built rows.** A row does not record how many conjuncts its invariant
+/// has, so the audit can check only the conjuncts a citing row names. A row set from which
+/// one conjunct's `base` and `step` rows *and* their `cites` entries were removed still ranks
+/// the citing row by the rows that remain. Rows that `gen` produced cite every row of the
+/// target job, so for them the rung is exact; trust it for anything else only after `check`.
 pub fn rungs(rows: &[Row]) -> Vec<Rung> {
     let refs: Vec<&Row> = rows.iter().collect();
     let index = Index::of(&refs);

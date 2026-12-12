@@ -31,13 +31,13 @@ node, to the `add` subcommand node, then provides two positional arguments. The
 valid invocations of a CLI tool are exactly the valid paths through this graph from
 the root node to an accepting state.
 
-```
-program_root
-  └── remote
-        ├── add      <name> <url>
-        ├── remove   <name>
-        ├── rename   <old> <new>
-        └── set-url  <name> <url>
+```mermaid
+flowchart LR
+    root[program_root] --> remote
+    remote --> add[add <name> <url>]
+    remote --> remove[remove <name>]
+    remote --> rename[rename <old> <new>]
+    remote --> seturl[set-url <name> <url>]
 ```
 
 Every node in this graph is a valid stopping point (if no required arguments remain).

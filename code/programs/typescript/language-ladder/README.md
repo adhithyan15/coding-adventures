@@ -1,6 +1,9 @@
 # Language Ladder
 
-Live app: <https://adhithyan15.github.io/coding-adventures/language-ladder/>
+> **Deprecated.** The web app is no longer deployed: it was removed from
+> GitHub Pages. The curriculum is published as books at
+> <https://adhithyan15.github.io/coding-adventures/human-languages/books/>.
+> The source stays in the repository.
 
 **The HL03 unified curriculum learning app** (it began life as the HL02
 `script-writing-visualizer` and has subsumed that app's modes). Five modes.

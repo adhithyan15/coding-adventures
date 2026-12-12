@@ -2,7 +2,7 @@
 name = "ingot4-golden"
 version = "0.1.0"
 edition = "2021"
-description = "Ingot-4 golden-program corpus (PF46 section 10.3): gen compiles the committed Nib sources to hex and expected-state files, check recompiles, fails on any drift and runs the simulator, the gate-level model and the Ingot-4 netlist (W=8 and W=12) in lock step on every program"
+description = "Ingot-4 golden-program corpus (PF46 section 10.3): gen derives the expected-state files from the committed hex images (and assembles U1), check fails on any drift and runs the simulator, the gate-level model and the Ingot-4 netlist (W=8 and W=12) in lock step on every program"
 license = "MIT"
 # An evidence-only host program, not a published package.
 publish = false
@@ -21,6 +21,5 @@ path = "src/main.rs"
 [dependencies]
 cpu-lockstep = { path = "../../../packages/rust/cpu-lockstep" }
 ingot4-oracles = { path = "../../../packages/rust/ingot4-oracles" }
-nib-compiler = { path = "../../../packages/rust/nib-compiler" }
 intel-4004-assembler = { path = "../../../packages/rust/intel-4004-assembler" }
 intel-4004-packager = { path = "../../../packages/rust/intel-4004-packager" }

@@ -1716,7 +1716,7 @@ the owner's sign-off, as VER11a §11.2 prescribes):
 | Id | Bucket | At G-M1 |
 |---|---|---|
 | `kernel.checker.correct` | (c) | Relied on; closed per claim by the independent-agreement route (VER11a Q6) |
-| `kernel.logic.consistent` | **(c), open** until the owner decides (proposed (a), VER11a Q5) | Relied on; shown **open** in 9.5 |
+| `kernel.logic.consistent` | **(a), floor**: the owner decided VER11a Q5 (2026-11-23, confirmed 2026-12-07); in force once the owner signs bucket-file revision 2 | Relied on; shown **open** in 9.5 until the owner signs bucket-file revision 2 |
 | `pif.reader.correct` *(new, includes SHA-256 and the import resolver)* | (c) | Opens. **Not closed by a test campaign.** It folds into the independent-agreement route: the second checker (KRN-019) and the Lean replay harness (PIF-010) each **read the same PIF bytes with their own reader**; the comparison covers accepted declarations, theorem types and footprints |
 | `tcb.pif.gate-binding` *(new)* | (c) | Opens: the gate-side theorem-kind check, footprint classification, allow-list and goal-term comparison; together with the always-present `tcb.report.checker-correct` |
 | `tcb.pif.printer` *(new)* | (c) unless the gate checks **both** `parse(print(G)) = G` for each goal **and** the file round trip `parse(print(F)) = F` over the model and prelude files | Opens |
@@ -1820,7 +1820,7 @@ and memory) is covered. New ids are registered with the milestone that opens the
 | After | Gates claims | Open (c) | Open (b) |
 |---|---|---|---|
 | Today (Rust lane) | `tested` / `exhaustive` (domain not emitted yet, VER31 §4) | the lane's `wir.*`/`tcb.*` ids | the corpus statement |
-| G-M1 | **model-checked** theorems (VER31 amendment, Q8); package claims unchanged | `kernel.checker.correct`, **`kernel.logic.consistent` (until the owner decides)**, `pif.reader.correct`, `tcb.pif.gate-binding`, `tcb.pif.printer`, `tcb.report.checker-correct`, `gates.model.code-link` | `spec.goal.faithful`, `gates.model.faithful`, `pif.prelude.faithful` |
+| G-M1 | **model-checked** theorems (VER31 amendment, Q8); package claims unchanged | `kernel.checker.correct`, **`kernel.logic.consistent` (until the owner signs bucket-file revision 2, which makes it an (a) floor)**, `pif.reader.correct`, `tcb.pif.gate-binding`, `tcb.pif.printer`, `tcb.report.checker-correct`, `gates.model.code-link` | `spec.goal.faithful`, `gates.model.faithful`, `pif.prelude.faithful` |
 | G-M2 (option A) | **4 of 11 gates over WIR, conditional on `gates.nand.primitive-contract`; 7 primitives not covered** | as above, with `gates.model.code-link` replaced by the `wir.*` ids and `gates.nand.primitive-contract` | same |
 | G-M2 (option D) | all 11 gates over WIR | as above without the contract once discharged | same |
 | K-M2 (ct-compare, shared) | `proved` possible | `kernel.checker.correct` per claim (independent agreement) | signed |
@@ -2103,7 +2103,7 @@ row.
 | Y2 | **PIF-016a drafted** as data: `code/assumptions/catalogue-v2.proposed.json` and `buckets-v2.proposed.json`, 13 ids, no bucket moved, owner signature required (see VER13 section 10). From this spec's 9.2 table: `pif.reader.correct`, `tcb.pif.gate-binding`, `tcb.pif.printer`, `pif.prelude.faithful`, `gates.model.faithful`, `gates.model.code-link`, and `spec.goal.faithful`, `kernel.checker.correct`, `kernel.logic.consistent` (relied on, not yet in the catalogue); from VER33 9.1: `warrant.model.elaboration-faithful`, `adl.prelude.faithful`, `adl.wir-abi.faithful`; and `tcb.vcgen.claim-faithful` (VER33 ADL-006a, PIF-016d) | 9.2, 11; VER33 9.1 | VER13 section 10 |
 | Y3 | **Finding about 3.9's format, not changed here**: `pif-signoff 1` has no signer and no date field (it is "complete" by 3.9). VER31 13.1 therefore has the gate find the verifying principal with `ssh-keygen -Y find-principals` and print it in the release notes, and reuses the signature namespace `coding-adventures-statement` so that no signers-chain revision is needed. If the owner prefers a signer line, that is a `pif-signoff 2`, not an edit of version 1 | VER31 13.1 | open question |
 | Y4 | **G-M1 status (implemented, PRs pending).** The gate model file, the 89-line goals list and the claim file are produced. All 89 goals are kernel-checked with empty footprints, end to end through `pif-check`, **with a test-fixture sign-off (not a real signature)**. The vectors are 1021/1021. The implementation branches are not on `main` yet. Remaining: the owner's signatures (VER31 13.8: the sign-off, and the bucket file revision 2), ADL-005b/c, the ADL-008a/b gate conditions, and the push queue | backlog G-M1 | VER-BACKLOG |
-| Y5 | **9.2's "Assumption ids" table unchanged.** One reading recorded: `kernel.logic.consistent` is registered as (c) open, the table's own bucket, so the proposal decides no part of VER11a Q5 | 9.2 | none |
+| Y5 | **9.2's "Assumption ids" table unchanged.** One reading recorded: `kernel.logic.consistent` is registered as (c) open, the table's own bucket, so the proposal decides no part of VER11a Q5. *Superseded 2026-12-07: the owner confirmed Q5; the proposal registers it as an (a) floor and 9.2's row says so* | 9.2 | 9.2 |
 
 **Not applied, and why.** The rung table, section 3.5 and the bucket file of VER31 and the
 catalogue are the owner's to sign; the gate code for the amendments (PIF-020's gate half,

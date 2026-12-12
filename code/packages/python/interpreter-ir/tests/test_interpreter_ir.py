@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import struct
 
-import pytest
+from _harness import raises
 
 from interpreter_ir import (
     ALL_OPS,
@@ -242,7 +242,7 @@ class TestIIRFunction:
 
     def test_label_index_not_found(self):
         fn = make_add_fn()
-        with pytest.raises(KeyError, match="missing"):
+        with raises(KeyError, match="missing"):
             fn.label_index("missing")
 
     def test_call_count_default(self):
@@ -688,7 +688,7 @@ class TestExceptionTableEntry:
         e = ExceptionTableEntry(
             from_ip=0, to_ip=5, handler_ip=5, type_id=CATCH_ALL, val_reg="ex",
         )
-        with pytest.raises(Exception):
+        with raises(Exception):
             e.from_ip = 99  # type: ignore[misc]
 
     def test_exception_table_serialise_not_included(self):
@@ -895,19 +895,19 @@ class TestSerialise:
 
     def test_invalid_magic(self):
         raw = b"BAD\x00" + b"\x00" * 100
-        with pytest.raises(ValueError, match="magic"):
+        with raises(ValueError, match="magic"):
             deserialise(raw)
 
     def test_invalid_version(self):
         raw = serialise(IIRModule(name="x"))
         # Overwrite version bytes (offset 4,5) with 99.0
         raw2 = raw[:4] + struct.pack("<BB", 99, 0) + raw[6:]
-        with pytest.raises(ValueError, match="version"):
+        with raises(ValueError, match="version"):
             deserialise(raw2)
 
     def test_truncated_data(self):
         raw = serialise(IIRModule(name="x", functions=[make_add_fn()]))
-        with pytest.raises(ValueError, match="end of data"):
+        with raises(ValueError, match="end of data"):
             deserialise(raw[:20])
 
     def test_observation_fields_not_serialised(self):
@@ -959,7 +959,7 @@ class TestSerialise:
         raw2 = bytearray(raw)
         # Locate and corrupt the first src kind byte — fragile but effective.
         # The serialise format is deterministic; we just test the error path.
-        with pytest.raises((ValueError, struct.error)):
+        with raises((ValueError, struct.error)):
             # Corrupt last few bytes to force a bad kind
             bad = bytes(raw2[:-5]) + b"\x09\x00\x00\x00\x00"
             deserialise(bad)

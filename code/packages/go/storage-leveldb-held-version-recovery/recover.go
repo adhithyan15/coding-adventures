@@ -4,6 +4,7 @@ package storageleveldbheldversionrecovery
 
 import (
 	"errors"
+	"io"
 
 	storageleveldbcurrentpointer "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-current-pointer"
 	storageleveldbmanifestopen "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-manifest-open"
@@ -38,27 +39,42 @@ func Recover(manifest *storageleveldbmanifestopen.Manifest, comparatorName strin
 		return Recovered{}, ErrNoManifest
 	}
 
-	replay, err := storageleveldbmanifestreplay.New(manifest, manifest.Size(), limits.MaxRecordBytes, limits.MaxEntries, limits.MaxFieldBytes)
+	snapshot, _, err := RecoverView(manifest, manifest.Size(), comparatorName, limits)
 	if err != nil {
 		return Recovered{}, err
+	}
+	return Recovered{Pointer: pointer, Snapshot: snapshot}, nil
+}
+
+// RecoverView replays a stable caller-held manifest extent without consulting
+// CURRENT or closing the source. It returns a snapshot and the exclusive
+// physical byte end of the last successfully decoded and applied edit only
+// after replay reaches clean EOF and Finish succeeds. A torn final fragment is
+// treated as EOF by the lower replay layer, so the returned end excludes that
+// fragment. Any refusal returns a zero snapshot and zero end.
+func RecoverView(source io.ReaderAt, fileSize int64, comparatorName string, limits Limits) (storageleveldbversionrecovery.Snapshot, int64, error) {
+	replay, err := storageleveldbmanifestreplay.New(source, fileSize, limits.MaxRecordBytes, limits.MaxEntries, limits.MaxFieldBytes)
+	if err != nil {
+		return storageleveldbversionrecovery.Snapshot{}, 0, err
 	}
 	state := storageleveldbversionrecovery.New(comparatorName)
 	for {
 		record, ok, err := replay.Next()
 		if err != nil {
-			return Recovered{}, err
+			return storageleveldbversionrecovery.Snapshot{}, 0, err
 		}
 		if !ok {
 			break
 		}
 		state, err = state.Apply(record.Edit)
 		if err != nil {
-			return Recovered{}, err
+			return storageleveldbversionrecovery.Snapshot{}, 0, err
 		}
 	}
 	snapshot, err := state.Finish()
 	if err != nil {
-		return Recovered{}, err
+		return storageleveldbversionrecovery.Snapshot{}, 0, err
 	}
-	return Recovered{Pointer: pointer, Snapshot: snapshot}, nil
+	end, _ := replay.LastRecordEnd()
+	return snapshot, end, nil
 }

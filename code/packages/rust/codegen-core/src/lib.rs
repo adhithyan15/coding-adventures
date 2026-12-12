@@ -18,10 +18,9 @@
 //!     → CIROptimizer::run()         → Vec<CIRInstr>
 //!     → Backend::compile()          → bytes
 //!
-//! Compiled-language path (Nib, BF, Algol-60 → codegen-core)
-//!   IrProgram
-//!     → IrProgramOptimizer::optimize() → IrProgram
-//!     → CodeGenerator::generate()      → Assembly  (LANG20)
+//! Compiled-language path (LANG20)
+//!   <typed IR>
+//!     → CodeGenerator::generate()      → Assembly
 //!     → Backend::compile()             → bytes
 //! ```
 //!
@@ -29,7 +28,7 @@
 //!
 //! | Module | Contents |
 //! |--------|----------|
-//! | [`optimizer`] | `Optimizer<IR>` trait, `CIROptimizer`, `IrProgramOptimizer` |
+//! | [`optimizer`] | `Optimizer<IR>` trait, `CIROptimizer` |
 //! | [`codegen`]   | `CodeGenerator<IR, Assembly>` trait, `CodeGeneratorRegistry` |
 //! | [`pipeline`]  | `CodegenPipeline<IR>`, `CodegenResult<IR>` |
 //! | [`registry`]  | `BackendRegistry` |
@@ -51,6 +50,5 @@ pub use jit_core::optimizer::CIROptimizer;
 
 // Re-export the new types.
 pub use codegen::{CodeGenerator, CodeGeneratorRegistry};
-pub use optimizer::IrProgramOptimizer;
 pub use pipeline::{Compile, CodegenPipeline, CodegenResult, Optimizer};
 pub use registry::BackendRegistry;

@@ -17,6 +17,7 @@ func TestWarrantGrammarInputsSelectTheirConsumers(t *testing.T) {
 	packages := []discovery.Package{
 		{Name: "rust/board-vm-client", Language: "rust"},
 		{Name: "rust/warrant-grammar", Language: "rust"},
+		{Name: "rust/board-vm-bluetooth", Language: "rust"},
 		{Name: "rust/vos-pool-any", Language: "rust"},
 		{Name: "rust/vos-pool-bitmap", Language: "rust"},
 		{Name: "rust/vos-sched-any", Language: "rust"},
@@ -84,6 +85,7 @@ func TestWarrantGrammarInputsSelectTheirConsumers(t *testing.T) {
 			// BUILD sabotage suites share this process supervisor.
 			// The CRC Warrant oracle also imports the shared process supervisor.
 			want["rust/board-vm-client"] = true
+			want["rust/board-vm-bluetooth"] = true
 			want["python/warrant-oracle"] = true
 			want["typescript/board-vm-client"] = true
 			want["rust/vos-pool-any"] = true
@@ -95,14 +97,17 @@ func TestWarrantGrammarInputsSelectTheirConsumers(t *testing.T) {
 		if err != nil || !reflect.DeepEqual(got, want) {
 			t.Fatalf("%s: got %v, err %v; want %v", input, got, err, want)
 		}
-		withoutGrammar := make([]discovery.Package, 0, len(packages)-1)
-		for _, pkg := range packages {
-			if pkg.Name != "rust/warrant-grammar" {
-				withoutGrammar = append(withoutGrammar, pkg)
+		for missing := range want {
+			withoutConsumer := make([]discovery.Package, 0, len(packages)-1)
+			for _, pkg := range packages {
+				if pkg.Name != missing {
+					withoutConsumer = append(withoutConsumer, pkg)
+				}
 			}
-		}
-		if _, err := repositoryInputConsumersForChange([]string{input}, withoutGrammar, "all"); err == nil || !strings.Contains(err.Error(), `repository input consumer "rust/warrant-grammar"`) {
-			t.Fatalf("missing Warrant consumer must fail closed with its own diagnostic, got %v", err)
+			_, err := repositoryInputConsumersForChange([]string{input}, withoutConsumer, "all")
+			if err == nil || !strings.Contains(err.Error(), `repository input consumer "`+missing+`"`) {
+				t.Fatalf("%s: missing %s diagnostic = %v", input, missing, err)
+			}
 		}
 		if got, err := repositoryInputConsumersForChange([]string{input}, packages, "go"); err != nil || len(got) != 0 {
 			t.Fatalf("language filtering: %v, %v", got, err)
@@ -775,6 +780,7 @@ func TestNegativeControlCheckerSelectsDeclaredConsumers(t *testing.T) {
 	packages := []discovery.Package{
 		{Name: "rust/board-vm-client", Language: "rust"},
 		{Name: "rust/warrant-grammar", Language: "rust"},
+		{Name: "rust/board-vm-bluetooth", Language: "rust"},
 		{Name: "rust/vos-pool-any", Language: "rust"},
 		{Name: "rust/vos-pool-bitmap", Language: "rust"},
 		{Name: "rust/vos-sched-any", Language: "rust"},
@@ -799,6 +805,9 @@ func TestNegativeControlCheckerSelectsDeclaredConsumers(t *testing.T) {
 			want = map[string]bool{
 				"rust/warrant-grammar":       true,
 				"rust/board-vm-client":       true,
+				"rust/board-vm-bluetooth":    true,
+				"python/warrant-oracle":      true,
+				"typescript/board-vm-client": true,
 				"rust/board-vm-protocol":     true,
 				"rust/board-vm-ir":           true,
 				"rust/vos-pool-any":          true,
@@ -806,8 +815,6 @@ func TestNegativeControlCheckerSelectsDeclaredConsumers(t *testing.T) {
 				"rust/vos-sched-any":         true,
 				"rust/vos-sched-fp-bitmap":   true,
 				"rust/vos-sched-rr":          true,
-				"python/warrant-oracle":      true,
-				"typescript/board-vm-client": true,
 			}
 		}
 		if err != nil || !reflect.DeepEqual(got, want) {

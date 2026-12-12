@@ -3,6 +3,11 @@
 Tests basic parsing functionality beyond the spec test suite.
 """
 
+from __future__ import annotations
+
+from _harness import register_module_tests
+from coding_adventures_test_bootstrap import Suite, run_main
+
 from coding_adventures_commonmark_parser import parse
 
 
@@ -212,3 +217,14 @@ class TestEntityDecoding:
         para = doc["children"][0]
         text = para["children"][0]
         assert "A" in text["value"]
+
+
+def register_tests(suite: Suite) -> None:
+    """Register all parse tests into ``suite``."""
+    register_module_tests(suite, "parse", globals())
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))

@@ -158,6 +158,7 @@ class NativeGoResolverCIGateTests(unittest.TestCase):
             NEURAL_FRAMEWORK_RESULT="skipped",
             ADJ_CONSUMER_REQUIRED="false",
             BUILD_TOOL_CONFORMANCE_REQUIRED="false",
+            BUILD_TOOL_SOURCE_REGISTRY_REQUIRED="false",
             CONSUMER_VALIDATION_RESULT="skipped",
         )
         cases = (
@@ -226,6 +227,7 @@ class NativeGoResolverCIGateTests(unittest.TestCase):
                 NEURAL_FRAMEWORK_RESULT="skipped",
                 ADJ_CONSUMER_REQUIRED="false",
                 BUILD_TOOL_CONFORMANCE_REQUIRED="false",
+                BUILD_TOOL_SOURCE_REGISTRY_REQUIRED="false",
                 CONSUMER_VALIDATION_RESULT="skipped",
                 GO_BUILD_TOOL_NATIVE_RESOLVER_REQUIRED="true",
             )

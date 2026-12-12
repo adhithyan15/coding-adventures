@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-import pytest
+from _harness import assert_raises, register_module_tests
+from coding_adventures_test_bootstrap import Suite, run_main
 
 from code_packager import (
     ArtifactTooLargeError,
@@ -41,8 +42,10 @@ class TestUnsupportedTargetError:
         assert err.target is t
 
     def test_raiseable(self):
-        with pytest.raises(UnsupportedTargetError):
+        def _raise() -> None:
             raise UnsupportedTargetError(Target.wasm())
+
+        assert_raises(UnsupportedTargetError, _raise)
 
 
 class TestArtifactTooLargeError:
@@ -65,3 +68,14 @@ class TestMissingMetadataError:
     def test_key_attribute(self):
         err = MissingMetadataError("load_address")
         assert err.key == "load_address"
+
+
+def register_tests(suite: Suite) -> None:
+    """Register all error tests into ``suite``."""
+    register_module_tests(suite, "errors", globals())
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))

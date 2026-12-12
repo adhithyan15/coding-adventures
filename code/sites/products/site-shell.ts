@@ -152,3 +152,20 @@ export function attr(value: string): string {
   return html(value).replaceAll('"', "&quot;").replaceAll("'", "&#39;");
 }
 
+/**
+ * The opening `<pre>` tag for every code block on the site.
+ *
+ * `products.css` lets `pre` scroll sideways (`overflow-x: auto`) so a long
+ * command never widens the page on a phone.  A scrollable region that cannot
+ * be focused is unusable from the keyboard, and a focusable region with no
+ * name is announced as nothing at all (WCAG 2.1.1, 4.1.2; PF02).  So every
+ * emitted `<pre>` is `tabindex="0"`, `role="region"` and labelled.  Routing
+ * all call sites through this one function keeps that from drifting.
+ *
+ * @param label  The block's accessible name, e.g. "rust code sample"; it is
+ *               escaped here and gets ", scrolls horizontally" appended.
+ */
+export function preOpen(label: string): string {
+  return `<pre tabindex="0" role="region" aria-label="${attr(label)}, scrolls horizontally">`;
+}
+

@@ -236,6 +236,27 @@ describe("bidirectional JSON-RPC peer", () => {
     output.end();
   });
 
+  it("treats an input stream 'error' event as a failed transport, not an uncaught exception", async () => {
+    // No error listener is attached here on purpose: before the peer listened
+    // itself, an EPIPE from a plugin that had already exited surfaced as an
+    // unhandled 'error' event (seen as a flaky host test on macOS CI).
+    const input = new PassThrough();
+    const output = new PassThrough();
+    const peer = new RpcPeer({
+      input, output,
+      maxFrameBytes: 1024, maxHeaderBytes: 128, requestTimeoutMs: 1_000,
+      onRequest: async () => null, onNotification: () => {}, onFatal: () => {},
+    });
+    peer.start();
+    const pending = peer.beginRequest("slow", {});
+    const epipe = Object.assign(new Error("write EPIPE"), { code: "EPIPE" });
+    expect(input.listenerCount("error")).toBeGreaterThan(0);
+    input.emit("error", epipe);
+    await expect(pending.response).rejects.toBe(epipe);
+    await expect(peer.notify("after", {})).rejects.toBe(epipe);
+    output.end();
+  });
+
   it("rejects outbound frames above the negotiated bound", async () => {
     const output = new PassThrough();
     const peer = new RpcPeer({

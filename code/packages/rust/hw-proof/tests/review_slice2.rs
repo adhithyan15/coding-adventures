@@ -616,3 +616,37 @@ fn a_conjunct_added_to_a_claim_that_states_no_invariant_is_ignored() {
         .iter()
         .all(|r| r.inv.is_none() && r.cites.is_empty()));
 }
+
+/// `prove` and `obligation_cnf` bound the invariant conjuncts of a block claim themselves
+/// (`max_conjuncts`), not only `gen`'s job-list check: one conjunct over the limit is `HW01`
+/// before any miter is built, and the claim at the limit is proved.
+#[test]
+fn prove_refuses_a_block_claim_over_the_conjunct_limit() {
+    let net = counter();
+    let (rst, a, b, spec) = (RstInput, NotThree, NotThreeMux, CounterSpec);
+    let two = || {
+        Claim::step("gate/c/counter", "step", &spec)
+            .with_rst(&rst)
+            .with_inv("gate/c/inv", "gate/c/reset", &a)
+            .with_inv_conjunct(&b)
+    };
+    let one = Limits {
+        max_conjuncts: 1,
+        ..Limits::default()
+    };
+    let e = hw_proof::prove(&two(), &net, &one).unwrap_err();
+    assert_eq!(e.code(), Some(Code::Hw01), "{e}");
+    assert!(
+        e.to_string()
+            .contains("2 invariant conjuncts, over the limit 1"),
+        "{e}"
+    );
+    let e = hw_proof::obligation_cnf(&two(), &net, &one).unwrap_err();
+    assert_eq!(e.code(), Some(Code::Hw01), "{e}");
+    // At the limit: proved.
+    let two_ok = Limits {
+        max_conjuncts: 2,
+        ..Limits::default()
+    };
+    assert!(hw_proof::prove(&two(), &net, &two_ok).is_ok());
+}

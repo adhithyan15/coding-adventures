@@ -1,0 +1,1 @@
+- `/about/` (PF-017): the maintainer page, text approved by the owner (2026-12-01).

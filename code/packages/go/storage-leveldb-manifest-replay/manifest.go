@@ -40,11 +40,13 @@ type Reader struct {
 }
 
 type readerState struct {
-	lower      storageleveldblogreplaystream.Reader
-	maxEntries int
-	maxField   uint32
-	sticky     error
-	exhausted  bool
+	lower            storageleveldblogreplaystream.Reader
+	maxEntries       int
+	maxField         uint32
+	sticky           error
+	exhausted        bool
+	lastRecordEnd    int64
+	hasLastRecordEnd bool
 }
 
 // New creates a no-read manifest replay view with bounded record and field
@@ -87,7 +89,22 @@ func (reader *Reader) Next() (Record, bool, error) {
 	if err != nil {
 		return Record{}, false, state.fail(err)
 	}
+	state.lastRecordEnd, state.hasLastRecordEnd = state.lower.LastRecordEnd()
 	return Record{Offset: lowerRecord.Offset, Edit: edit}, true, nil
+}
+
+// LastRecordEnd returns the exclusive physical file offset after the most
+// recent VersionEdit that Next decoded successfully. It does not read from the
+// source. The value is shared by Reader copies and remains unchanged after EOF
+// or any replay failure. A complete log record with an invalid VersionEdit
+// does not advance the safe end. A repair caller must still require clean
+// replay through EOF: this value remains useful progress after a fatal error,
+// but by itself does not prove that truncating the remaining file is safe.
+func (reader *Reader) LastRecordEnd() (int64, bool) {
+	if reader == nil || reader.state == nil || !reader.state.hasLastRecordEnd {
+		return 0, false
+	}
+	return reader.state.lastRecordEnd, true
 }
 
 func (state *readerState) fail(err error) error {

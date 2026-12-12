@@ -201,8 +201,9 @@ pub const MAX_WIDTH: u32 = 4_096;
 /// largest number of net bits a flattened netlist may contain.
 pub const MAX_FLAT_BITS: u64 = 1_000_000;
 /// Most modules a netlist may define. About 10x the largest planned
-/// hierarchy (a few hundred module definitions), and equal to hnl-builder's
-/// `max_modules` default. It bounds the per-module bookkeeping (parsed
+/// hierarchy (a few hundred module definitions). The Rust `hnl-builder`
+/// crate (#21018, landing after this one) uses the same value as its default
+/// `Limits::max_modules`. It bounds the per-module bookkeeping (parsed
 /// `Module` records, one `PinTable` each) that no bit or byte budget sees: an
 /// empty module costs about 300 bytes resident for 9 bytes of JSON.
 pub const MAX_MODULES: usize = 4_096;
