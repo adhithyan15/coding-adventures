@@ -356,20 +356,37 @@ def _private_policy(security, user, *, inherit_to_children=False):
         raise OSError("Windows lease requires a protected current-user-only DACL")
 
 
-def _common_policy(security, user):
+def _common_policy(security, user, *, private_parent_recheck=False):
     # The trusted common directory may grant ordinary read access. Do not let
     # another principal replace the lease directory between two invocations.
     owner, _, aces = security
     trusted = {user, "S-1-5-18", "S-1-5-32-544"}  # User, LocalSystem, Administrators.
     if owner not in trusted:
         raise OSError("untrusted Windows Git metadata owner")
-    # Includes DELETE_CHILD, change ACL/owner, delete, generic write/all and
-    # attribute/EA writes (which could alter the directory itself).
-    unsafe = 0x40 | 0x40000 | 0x80000 | 0x10000 | 0x40000000 | 0x10000000 | 0x110
+    namespace = 0x40 | 0x10000  # DELETE_CHILD | DELETE
+    security_rights = 0x40000 | 0x80000  # WRITE_DAC | WRITE_OWNER
+    generic = 0x40000000 | 0x10000000  # GENERIC_WRITE | GENERIC_ALL
+    metadata = 0x110  # Write attributes or extended attributes.
+    unsafe = namespace | security_rights | generic | metadata
     for kind, flags, mask, sid in aces:
         if kind == 0 and not flags & 0x08 and sid not in trusted and mask & unsafe:
+            stage = (
+                "private-parent-recheck" if private_parent_recheck else "lease-admission"
+            )
+            rights = ",".join(
+                name
+                for name, bits in (
+                    ("namespace", namespace),
+                    ("security", security_rights),
+                    ("generic", generic),
+                    ("metadata", metadata),
+                )
+                if mask & bits
+            )
+            grant = "inherited" if flags & 0x10 else "explicit"
             raise OSError(
-                "Windows Git parent permits untrusted lease namespace modification"
+                "Windows Git parent permits untrusted lease namespace modification "
+                f"(stage={stage} rights={rights} grant={grant})"
             )
 
 
@@ -474,7 +491,9 @@ class WindowsPackageLease:
     def _verify_private_parent(self):
         self._check_binding()
         api = self._api
-        _common_policy(api.security(self._common), self._sid)
+        _common_policy(
+            api.security(self._common), self._sid, private_parent_recheck=True
+        )
         _private_policy(api.security(self._parent), self._sid)
         named = api.open(self.path.parent, directory=True)
         try:

@@ -250,6 +250,47 @@ class PortableLeaseTests(unittest.TestCase):
             with self.subTest(policy=policy), self.assertRaises(OSError):
                 lease._private_policy(policy, USER)
 
+    def test_common_acl_refusal_reports_stage_without_disclosing_acl_data(self):
+        native_security = self.kernel.security
+        other = "S-1-5-21-8-9-10-1234"
+        mask = 0x00040140
+        refusing = True
+        common_handles = []
+
+        def security(handle):
+            if self.kernel.handles[handle] != self.common:
+                return native_security(handle)
+            common_handles.append(handle)
+            if refusing:
+                return (USER, False, [(0, 0x10, mask, other)])
+            return native_security(handle)
+
+        with mock.patch.object(self.kernel, "security", side_effect=security):
+            with self.assertRaisesRegex(OSError, "stage=lease-admission") as admission:
+                self.acquire()
+            self.assertEqual(self.kernel.handles, {})
+            self.assertEqual(self.kernel.fences, {})
+
+            refusing = False
+            owner = self.acquire()
+            self.addCleanup(owner.close)
+            refusing = True
+            with self.assertRaisesRegex(
+                OSError, "stage=private-parent-recheck"
+            ) as recheck:
+                owner.create_private_run_directory()
+
+        self.assertEqual(common_handles[-2:], [owner._common, owner._common])
+        self.assertFalse(any(p.name.startswith("run-") for p in self.kernel.objects))
+        for error in (admission.exception, recheck.exception):
+            message = str(error)
+            self.assertIn("rights=namespace,security,metadata", message)
+            self.assertIn("grant=inherited", message)
+            self.assertNotIn(other, message)
+            self.assertNotIn(hex(mask), message)
+            self.assertNotIn(str(mask), message)
+            self.assertNotIn(str(self.common), message)
+
     def test_state_write_checks_exact_byte_count_before_flush(self):
         api = object.__new__(NATIVE)
         api.SetFilePointerEx = mock.Mock(return_value=1)
