@@ -311,3 +311,27 @@ fn lenient_mode_reports_mismatch_without_changing_its_ok_contract() {
     assert!(result.ok, "lenient mode keeps its existing ok contract");
     assert_eq!(result.errors.len(), 1, "{:?}", result.errors);
 }
+
+#[test]
+fn forward_self_and_mutual_calls_use_precollected_contracts() {
+    let found = strict(
+        "(module m (typed strict))\n\
+         (define (calls-forward (x : int)) (future-bool 7))\n\
+         (define (future-bool (x : bool)) x)\n\
+         (define (calls-self (x : int)) (calls-self #f))\n\
+         (define (calls-left (x : int)) (calls-right #f))\n\
+         (define (calls-right (x : bool)) (calls-left #t))\n\
+         (define (valid-forward (x : int)) (future-int 7))\n\
+         (define (future-int (x : int)) x)\n",
+    );
+
+    assert_eq!(found.len(), 3, "{found:?}");
+    for callee in ["future-bool", "calls-self", "calls-left"] {
+        assert!(
+            found
+                .iter()
+                .any(|diagnostic| diagnostic.message.contains(callee)),
+            "expected a diagnostic for `{callee}`: {found:?}"
+        );
+    }
+}
