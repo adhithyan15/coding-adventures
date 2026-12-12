@@ -1,6 +1,6 @@
 {
-  "inventoryVersion": 1,
-  "scope": "all tracked UTF-8 text files up to 1MB; Markdown blocks and source-language comments",
+  "inventoryVersion": 2,
+  "scope": "eligible tracked regular, non-symlink UTF-8 files up to 1MB; Markdown blocks and source-language comments",
   "interpretation": "Candidates are scanner hits for human triage, not a verified diagram count or a completion metric. Each identity is the exact (path, sourceSha256, line range) occurrence.",
   "reviewStatus": {
     "needs_review": "candidate not yet classified or converted",
@@ -11,14 +11,28 @@
   "knownLimits": [
     "Only Markdown blocks and comments in the listed source extensions are scanned; inline prose drawings and other languages may be missed.",
     "High-signal box-and-arrow heuristics can still include false positives; candidate rows must be reviewed before conversion.",
-    "Code and fenced text examples, terminal transcripts, and tables are exclusion counts, not diagram classification decisions."
+    "Code and fenced text examples, terminal transcripts, and tables are exclusion counts, not diagram classification decisions.",
+    "Tracked paths that are not valid UTF-8 are skipped before file access because the JSON artifact uses UTF-8 paths.",
+    "Symlinks, non-regular files, over-limit files, binary files, unsupported-safe-open platforms and read races are skipped and counted."
   ],
   "scanner": "code/scripts/text_diagram_inventory.py",
-  "filesScanned": 411570,
+  "filesScanned": 131910,
+  "trackedPathsEnumerated": 411752,
+  "scannablePathsEnumerated": 131934,
+  "outOfScopePaths": 279818,
+  "bytesRead": 709921937,
+  "scanBudgets": {
+    "maxTrackedPaths": 500000,
+    "maxTrackedPathBytes": 67108864,
+    "maxBytesRead": 1000000000,
+    "maxFileBytes": 1000000,
+    "maxCandidates": 100000
+  },
+  "coverageComplete": false,
   "skippedFiles": {
-    "binary_or_over_limit": 170,
-    "non_utf8": 5,
-    "unreadable": 1
+    "binary": 4,
+    "non_utf8": 2,
+    "over_limit": 18
   },
   "candidateCount": 4718,
   "candidateKinds": {
