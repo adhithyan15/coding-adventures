@@ -1,0 +1,82 @@
+{
+  "schema": "kiln-change/1",
+  "package": "go/bitset",
+  "note": "Declare bitset source and metadata inputs, build an instrumented test executable, and run all tests through native Kiln. This JSON change shard is authoritative; BUILD and CAS graph files are generated outside the checkout.",
+  "changes": [
+    {
+      "key": "@recipe",
+      "previous": [],
+      "value": {
+        "inputs": [
+          "*.go",
+          "go.mod",
+          "required_capabilities.json"
+        ],
+        "outputs": [
+          "bitset.test"
+        ],
+        "tools": [
+          "pilot-go",
+          "go",
+          "asm",
+          "compile",
+          "cover",
+          "link",
+          "vet"
+        ],
+        "build": [
+          [
+            "pilot-go",
+            "build"
+          ]
+        ],
+        "test": [
+          [
+            "pilot-go",
+            "test"
+          ]
+        ]
+      }
+    },
+    {
+      "key": "bitset.go",
+      "previous": [],
+      "value": {
+        "sha256": "b90062652197d1ae140e5a5bfef12d3cde7fe05ed83fd7c59d75d81034b0918c",
+        "mode": 420
+      }
+    },
+    {
+      "key": "bitset_test.go",
+      "previous": [],
+      "value": {
+        "sha256": "f234c715cf357d49be5c94f4a8ef3a61be4f45bb3c3cc62c00c777c2c5ff634f",
+        "mode": 420
+      }
+    },
+    {
+      "key": "gen_capabilities.go",
+      "previous": [],
+      "value": {
+        "sha256": "9976e9686f8b1e8e54799468d2693888a7e6785d0b5c54a1cb63e0e68bdf2b3e",
+        "mode": 420
+      }
+    },
+    {
+      "key": "go.mod",
+      "previous": [],
+      "value": {
+        "sha256": "19bce50cc0a58087d5f181f9c6a60e4254a15c39fa07d5e747e448f2cf87f0a3",
+        "mode": 420
+      }
+    },
+    {
+      "key": "required_capabilities.json",
+      "previous": [],
+      "value": {
+        "sha256": "e804b830ff3fdd459c3fe31543379b9c93271b730c258722a1c5aae2db4aa205",
+        "mode": 420
+      }
+    }
+  ]
+}
