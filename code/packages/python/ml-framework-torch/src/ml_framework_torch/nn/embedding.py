@@ -62,15 +62,24 @@ class _EmbeddingLookup(Function):
     ) -> Tensor:
         selected: list[int] = []
         for value in indices.data:
-            if isinstance(value, bool) or not isinstance(value, (int, float)):
-                raise ValueError(f"Token index {value!r} is not a finite integer")
-            try:
-                finite = math.isfinite(value)
-            except OverflowError:
-                finite = False
-            if not finite or value != int(value):
-                raise ValueError(f"Token index {value!r} is not a finite integer")
-            index = int(value)
+            if isinstance(value, bool):
+                raise ValueError(  # noqa: TRY004 - NN52 requires ValueError for invalid indices
+                    f"Token index {value!r} is not a finite integer"
+                )
+            if isinstance(value, int):
+                # Python integers are exact and finite, even when they are too
+                # large to convert to a machine float; range-check them below.
+                index = value
+            elif isinstance(value, float):
+                if not math.isfinite(value) or not value.is_integer():
+                    raise ValueError(
+                        f"Token index {value!r} is not a finite integer"
+                    )
+                index = int(value)
+            else:
+                raise ValueError(  # noqa: TRY004 - NN52 requires ValueError for invalid indices
+                    f"Token index {value!r} is not a finite integer"
+                )
             if index < 0 or index >= num_embeddings:
                 raise IndexError(
                     f"Token index {index} out of range [0, {num_embeddings})"
