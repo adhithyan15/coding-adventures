@@ -1,0 +1,6 @@
+{
+  "description": "VER35o exact installed source/export admission, immutable staging and isolated fixed compiler profile; unqualified output only.",
+  "commands": [
+    ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_ver35_installed_compile.py"]
+  ]
+}

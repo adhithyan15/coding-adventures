@@ -48,6 +48,11 @@ class FakeDocker:
                 sealed = archive.getmember("sealed-output")
                 if (sealed.uid, sealed.gid, sealed.mode) != (65534, 65534, 0o700):
                     raise AssertionError("control's DAC premise is missing")
+                self.staged = {}
+                for member in archive:
+                    if member.isfile():
+                        with archive.extractfile(member) as payload:
+                            self.staged[member.name] = payload.read()
             if self.failure == "import-status":
                 return ToolResult(1, b"", b"")
             return ToolResult(0, b"invalid" if self.failure == "import-identity" else (IMAGE + "\n").encode(), b"")
@@ -66,7 +71,7 @@ class FakeDocker:
                 return ToolResult(0, b"broken frame", b"")
             case = args[args.index("--name") + 1].removeprefix(self.name + "-")
             stderr = b"error[E0308]: harmless type mismatch" if case == "type-error" else b"Read-only file system"
-            output = frame() if case == "valid" else frame(1, stderr=stderr, artifact=b"")
+            output = frame() if case in ("valid", "installed-codec") else frame(1, stderr=stderr, artifact=b"")
             if self.failure == "wrong-control" and case != "valid":
                 output = frame(1, stderr=b"unrelated failure", artifact=b"")
             return ToolResult(0, output, b"")

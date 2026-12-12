@@ -1,8 +1,10 @@
-"""Offline fixed Rust compiler fixture, never candidate admission or qualification.
+"""Offline compiler lifecycle and a candidate-free fixed Rust selftest.
 
 Caller-trusted toolchain/runtime provenance and immutable host configuration
 are preconditions. Snapshot hashes/version strings do not establish that trust.
-No candidate source/configuration or produced executable runs here. VER35n.
+The public selftest accepts no candidate source/command. A separate installed
+entry owns source admission and reuses the private fixed session; produced code
+is never executed here. Neither path grants qualification. VER35n/VER35o.
 """
 
 from __future__ import annotations
@@ -43,6 +45,7 @@ CASES = {
     "type-error": ("/input/type-error.rs", "/out/fixture.rlib"),
     "read-only": ("/input/valid.rs", "/sealed-output/fixture.rlib"),
 }
+PROFILES = CASES | {"installed-codec": ("/input/codec/src/lib.rs", "/out/codec.rlib")}
 UNUSED_SANITIZERS = {f"librustc-stable_rt.{name}.a" for name in
                      ("tsan", "dfsan", "ubsan", "msan", "safestack", "lsan", "rtsan", "asan")}
 
@@ -51,7 +54,10 @@ class CompilerError(Exception):
     """Fixed refusal without source paths, payloads or underlying tool errors."""
 
 
-def _compiler_bundle(toolchain, run):
+def _toolchain_bundle(toolchain, run, *, input_bytes=0, input_files=0):
+    if (type(input_bytes) is not int or not 0 <= input_bytes < MAX_BUNDLE
+            or type(input_files) is not int or not 0 <= input_files < MAX_FILES):
+        raise CompilerError("compiler input reservation exceeds limits")
     root = Path(toolchain).resolve(strict=True)
     compiler = root / "bin/rustc"
     resolved = compiler.resolve(strict=True)
@@ -65,14 +71,13 @@ def _compiler_bundle(toolchain, run):
         raise CompilerError("trusted compiler profile is unsupported")
     payloads, identities = outer._bundle(run)
     total = sum(len(payload) for payload in payloads.values())
-    fixture_bytes = sum(len(payload) for payload in FIXTURES.values())
 
     def add(source, destination):
         nonlocal total
         name = outer._image_path(destination)
-        if len(payloads) >= MAX_FILES:
+        if len(payloads) >= MAX_FILES - input_files:
             raise CompilerError("compiler file count exceeds limit")
-        remaining = min(MAX_FILE, MAX_BUNDLE - total - fixture_bytes)
+        remaining = min(MAX_FILE, MAX_BUNDLE - total - input_bytes)
         if remaining <= 0:
             raise CompilerError("compiler payload exceeds aggregate limit")
         identity, payload = _read_identity(source, remaining, collect=True)
@@ -111,6 +116,12 @@ def _compiler_bundle(toolchain, run):
         source = entry.resolve(strict=True)
         source.relative_to(root)
         add(source, "/opt/rust/" + entry.relative_to(root).as_posix())
+    return payloads, identities
+
+
+def _compiler_bundle(toolchain, run):
+    payloads, identities = _toolchain_bundle(toolchain, run, input_bytes=sum(map(len, FIXTURES.values())),
+                                           input_files=len(FIXTURES))
     for name, source in FIXTURES.items():
         payloads["input/" + name + ".rs"] = source
     return payloads, identities
@@ -136,12 +147,20 @@ def decode_compiler_frame(payload):
     return int(fields[1]), *decoded
 
 
+def _rustc_argv(case):
+    source, output = PROFILES[case]
+    crate = "wasm_leb128" if case == "installed-codec" else "ver35_fixed_fixture"
+    return ("/opt/rust/bin/rustc", "--edition=2021", "--crate-name", crate, "--crate-type=rlib",
+            "--emit=link", "--sysroot", "/opt/rust", "-C", "opt-level=0", "-C", "debuginfo=0",
+            "-C", "panic=abort", "-C", "metadata=ver35_fixture", source, "-o", output)
+
+
 def _script(case):
-    source, output = CASES[case]
+    _, output = PROFILES[case]
     # Closed constants only. Compiler/exporter share the unprivileged identity:
     # this output is data, never an independent build receipt.
     return f'''status=0
-/opt/rust/bin/rustc --edition=2021 --crate-name ver35_fixed_fixture --crate-type=rlib --emit=link --sysroot /opt/rust -C opt-level=0 -C debuginfo=0 -C panic=abort -C metadata=ver35_fixture {source} -o {output} > /out/stdout 2> /out/stderr || status=$?
+{" ".join(_rustc_argv(case))} > /out/stdout 2> /out/stderr || status=$?
 printf 'ver35-compiler-fixture-v1\\n%s\\n' "$status" || exit 125
 for file in /out/stdout /out/stderr; do
   /usr/bin/base64 -w 0 "$file" || exit 125
@@ -179,7 +198,7 @@ def _case(case, frame):
 
 
 def _cleanup(name, cli):
-    if not re.fullmatch(r"ver35-compiler-[0-9a-f]{32}-(?:valid|type-error|read-only)", name):
+    if not re.fullmatch(r"ver35-compiler-[0-9a-f]{32}-(?:valid|type-error|read-only|installed-codec)", name):
         raise CompilerError("compiler cleanup scope is unsupported")
     cli(["rm", "-f", name], 64 * 1024, cleanup=True)
     absent = cli(["ps", "-a", "--filter", f"name=^/{name}$", "--format", "{{.ID}}"], 4096, cleanup=True)
@@ -187,7 +206,11 @@ def _cleanup(name, cli):
         raise CompilerError("compiler container teardown is unconfirmed")
 
 
-def probe_rust_compiler(toolchain, *, docker=None):
+def _compiler_session(toolchain, bundle, profiles, *, docker=None):
+    """Trusted assembler/fixed profiles only; frame output never gains authority."""
+    if (type(profiles) is not tuple or not profiles or any(type(name) is not str for name in profiles)
+            or len(set(profiles)) != len(profiles) or not set(profiles) <= set(PROFILES)):
+        raise CompilerError("compiler session profile is unsupported")
     if os.name != "posix" or not Path("/proc/self/status").is_file():
         raise CompilerError("compiler selftest requires Linux")
     if docker is None:
@@ -225,7 +248,7 @@ def probe_rust_compiler(toolchain, *, docker=None):
     try:
         if cli(["version", "--format", "{{.Server.Version}}"], 4096).returncode:
             raise CompilerError("compiler Docker daemon is unavailable")
-        payloads, identities = _compiler_bundle(toolchain, run)
+        payloads, identities = bundle(toolchain, run)
         cases = {}
         with tempfile.TemporaryDirectory(prefix="ver35-compiler-") as work:
             archive = Path(work) / "root.tar"
@@ -243,7 +266,7 @@ def probe_rust_compiler(toolchain, *, docker=None):
                 raise CompilerError("compiler import identity is invalid")
             image = claimed
             inspect()
-            for case in CASES:
+            for case in profiles:
                 active = nonce + "-" + case
                 result = cli(_arguments(active, image, case))
                 if result.returncode:
@@ -251,10 +274,8 @@ def probe_rust_compiler(toolchain, *, docker=None):
                 cases[case] = _case(case, decode_compiler_frame(result.stdout))
                 _cleanup(active, cli)
                 active = None
-        return {"schema": SCHEMA, "diagnostic_only": True, "eligibility": "not-evaluated", "image": image,
-                "toolchain_profile": "rust-1.100.0-" + TARGET, "tools": identities,
-                "fixtures": {name: {"sha256": hashlib.sha256(value).hexdigest(), "length": len(value)}
-                             for name, value in FIXTURES.items()}, "cases": cases}
+        return {"image": image, "tools": identities, "cases": cases,
+                "invocations": {case: list(_rustc_argv(case)) for case in profiles}}
     except (ToolError, CandidateError, outer.ProbeError, UnicodeError, OSError, RuntimeError, ValueError, TypeError, tarfile.TarError):
         raise CompilerError("compiler selftest execution failed") from None
     finally:
@@ -273,6 +294,15 @@ def probe_rust_compiler(toolchain, *, docker=None):
                 problems.append(True)
         if problems:
             raise CompilerError("compiler resource teardown is unconfirmed")
+
+
+def probe_rust_compiler(toolchain, *, docker=None):
+    """Candidate-free public selftest; profiles and inputs remain closed constants."""
+    result = _compiler_session(toolchain, _compiler_bundle, tuple(CASES), docker=docker)
+    return {"schema": SCHEMA, "diagnostic_only": True, "eligibility": "not-evaluated",
+            "toolchain_profile": "rust-1.100.0-" + TARGET,
+            "fixtures": {name: {"sha256": hashlib.sha256(value).hexdigest(), "length": len(value)}
+                         for name, value in FIXTURES.items()}, **result}
 
 
 def main(argv=None):
