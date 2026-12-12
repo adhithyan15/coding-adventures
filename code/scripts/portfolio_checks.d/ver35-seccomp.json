@@ -1,0 +1,6 @@
+{
+  "description": "VER35t independently authored observed pure BPF program and post-install argument agreement; startup, input provenance and eligibility remain unevaluated.",
+  "commands": [
+    ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_ver35_seccomp.py"]
+  ]
+}
