@@ -11,6 +11,102 @@ mod harness {
         include!("support/d202a_fuzz_subject.rs");
     }
     include!("generated/d202a_fuzz_evidence.rs");
+
+    #[cfg(test)]
+    mod d202b_origin_tests {
+        use super::*;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        static MODE: AtomicUsize = AtomicUsize::new(0);
+        static CALLS: AtomicUsize = AtomicUsize::new(0);
+
+        fn admit_all(_: &[V]) -> bool {
+            true
+        }
+
+        fn sequenced_evaluation(_: &[V], _: Fault) -> CaseEvaluation {
+            let call = CALLS.fetch_add(1, Ordering::Relaxed);
+            match (MODE.load(Ordering::Relaxed), call) {
+                (0, 0) => CaseEvaluation::Refuted,
+                (0, _) => CaseEvaluation::Satisfied,
+                (1, 0) => CaseEvaluation::Unavailable,
+                (1, _) => CaseEvaluation::Refuted,
+                (2, 0) => CaseEvaluation::Refuted,
+                (2, _) => CaseEvaluation::Unavailable,
+                (3, 0) => CaseEvaluation::Unavailable,
+                (3, _) => CaseEvaluation::Refuted,
+                (4, 0) => panic!("original property evaluation panic"),
+                (4, _) => CaseEvaluation::Refuted,
+                _ => CaseEvaluation::Satisfied,
+            }
+        }
+
+        fn reset(mode: usize) {
+            CALLS.store(0, Ordering::Relaxed);
+            MODE.store(mode, Ordering::Relaxed);
+        }
+
+        #[test]
+        fn property_and_fuzz_keep_the_first_original_failure_origin() {
+            reset(0);
+            let (verdict, _, origin) = property_core(
+                "d202b/property/refuted-before-satisfied-shrink",
+                &[Ty::Bool],
+                admit_all,
+                sequenced_evaluation,
+                Fault::None,
+            );
+            assert!(matches!(verdict, Verdict::Fail { .. }));
+            assert_eq!(origin, MemberDetection::Detected);
+            assert!(CALLS.load(Ordering::Relaxed) >= 2, "PBT shrink/final probes ran");
+
+            reset(1);
+            let (verdict, _, origin) = property_core(
+                "d202b/property/unavailable-before-refuting-shrink",
+                &[Ty::Bool],
+                admit_all,
+                sequenced_evaluation,
+                Fault::None,
+            );
+            assert!(matches!(verdict, Verdict::Fail { .. }));
+            assert_eq!(origin, MemberDetection::Inconclusive);
+            assert!(CALLS.load(Ordering::Relaxed) >= 2, "PBT refuting probes ran");
+
+            reset(4);
+            let (verdict, _, origin) = property_core(
+                "d202b/property/panic-before-refuting-shrink",
+                &[Ty::Bool],
+                admit_all,
+                sequenced_evaluation,
+                Fault::None,
+            );
+            assert!(matches!(verdict, Verdict::Fail { .. }));
+            assert_eq!(origin, MemberDetection::Inconclusive);
+            assert_eq!(CALLS.load(Ordering::Relaxed), 1, "property panic stops this member");
+
+            for (mode, expected, label) in [
+                (2, MemberDetection::Detected, "refuted-before-unavailable-probes"),
+                (3, MemberDetection::Inconclusive, "unavailable-before-refuting-probes"),
+                (4, MemberDetection::Inconclusive, "panic-before-refuting-probes"),
+            ] {
+                reset(mode);
+                let (verdict, stats, origin) = fuzz_claim_core(
+                    &format!("d202b/fuzz/{label}"),
+                    &[Ty::Bool],
+                    admit_all,
+                    sequenced_evaluation,
+                    Fault::None,
+                    0,
+                );
+                assert!(matches!(verdict, Verdict::Fail { failure_id, .. } if failure_id == FID_FUZZ_CRASH));
+                assert_eq!(origin, expected, "{label}");
+                let calls = CALLS.load(Ordering::Relaxed) as u64;
+                assert_eq!(calls, stats.admitted, "all evaluator calls were admitted");
+                assert!(calls > 8, "initial seed triage plus minimizer probes ran");
+                assert_eq!(stats.iterations, 0, "no mutation iterations requested");
+            }
+        }
+    }
 }
 
 #[path = "support/d202a_child.rs"]
@@ -25,6 +121,7 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use child::Scratch;
+use coding_adventures_test_bootstrap::Verdict;
 use runner::{number, object_with_string, objects_in_array};
 
 const SUBJECT: &[u8] = include_bytes!("support/d202a_fuzz_subject.rs");
@@ -43,6 +140,17 @@ fn fuzz_negctl_requires_admitted_claim_execution() {
         );
         std::process::exit(exit);
     }
+
+    // The healthy writer run below uses no fault and therefore produces a
+    // passing exhaustive row. Exercise the actual faulted member separately;
+    // its public result remains the existing property-counterexample verdict.
+    let (faulted_echo, faulted_stats) =
+        harness::exh_echo_is_identity(harness::Fault::BoolFieldFlip);
+    assert!(matches!(
+        &faulted_echo,
+        Verdict::Fail { failure_id, .. } if *failure_id == "property-counterexample"
+    ));
+    assert_eq!(faulted_stats.cases, 1);
 
     let scratch = Scratch::new(SUBJECT);
     let executable = std::env::current_exe().expect("integration-test executable");
@@ -171,6 +279,99 @@ fn fuzz_negctl_requires_admitted_claim_execution() {
     assert!(
         no_admission.contains("\"caught_by\": \"\""),
         "{no_admission}"
+    );
+
+    // Ordinary property now uses the same per-evaluation typed origin. Its
+    // zero-admission member cannot claim a caught fault, while the later
+    // admitted member can. Keep the unfiltered property rows above distinct
+    // from this faulted negctl observation.
+    let property_scoped = object_with_string(
+        &tests,
+        "id",
+        "warrant/d202a_fuzz/negctl/property/echo/bool-field-flip",
+    );
+    assert!(property_scoped.contains("\"verdict\": \"pass\""), "{property_scoped}");
+    assert!(
+        property_scoped.contains("\"caught_by\": \"echo_is_identity\""),
+        "{property_scoped}"
+    );
+
+    let property_no_witness = object_with_string(
+        &tests,
+        "id",
+        "warrant/d202a_fuzz/negctl/property/never/bool-field-flip",
+    );
+    assert!(
+        property_no_witness.contains("\"verdict\": \"fail\""),
+        "{property_no_witness}"
+    );
+    assert!(
+        property_no_witness.contains("\"caught_by\": \"\""),
+        "{property_no_witness}"
+    );
+
+    let property_zero = object_with_string(
+        &tests,
+        "id",
+        "warrant/d202a_fuzz/property/zero_echo",
+    );
+    assert!(
+        property_zero.contains("\"verdict\": \"fail\""),
+        "{property_zero}"
+    );
+    assert_eq!(number(property_zero, "cases"), 0, "{property_zero}");
+    assert_eq!(number(property_zero, "discarded"), 100, "{property_zero}");
+
+    // D202b's first typed-origin slice applies to the ordinary exhaustive
+    // subject profile. The earlier zero-case member is inconclusive, so the
+    // same operation/fault continues to the later member that actually sees
+    // a Bool(false). The no-witness control has no later detector to borrow.
+    let zero_exhaustive =
+        object_with_string(&tests, "id", "warrant/d202a_fuzz/exhaustive/zero_echo");
+    assert!(
+        zero_exhaustive.contains("\"verdict\": \"fail\""),
+        "{zero_exhaustive}"
+    );
+    assert_eq!(number(zero_exhaustive, "cases"), 0, "{zero_exhaustive}");
+    assert_eq!(number(zero_exhaustive, "discarded"), 2, "{zero_exhaustive}");
+
+    let later_exhaustive = object_with_string(
+        &tests,
+        "id",
+        "warrant/d202a_fuzz/exhaustive/echo_is_identity",
+    );
+    assert!(
+        later_exhaustive.contains("\"verdict\": \"pass\""),
+        "{later_exhaustive}"
+    );
+    assert_eq!(number(later_exhaustive, "cases"), 2, "{later_exhaustive}");
+
+    let exhaustive_scoped = object_with_string(
+        &tests,
+        "id",
+        "warrant/d202a_fuzz/negctl/exhaustive/echo/bool-field-flip",
+    );
+    assert!(
+        exhaustive_scoped.contains("\"verdict\": \"pass\""),
+        "{exhaustive_scoped}"
+    );
+    assert!(
+        exhaustive_scoped.contains("\"caught_by\": \"echo_is_identity\""),
+        "zero_echo has no admitted witness; later echo_is_identity owns the detection: {exhaustive_scoped}"
+    );
+
+    let exhaustive_no_witness = object_with_string(
+        &tests,
+        "id",
+        "warrant/d202a_fuzz/negctl/exhaustive/never/bool-field-flip",
+    );
+    assert!(
+        exhaustive_no_witness.contains("\"verdict\": \"fail\""),
+        "{exhaustive_no_witness}"
+    );
+    assert!(
+        exhaustive_no_witness.contains("\"caught_by\": \"\""),
+        "the empty-admission member must not claim detection: {exhaustive_no_witness}"
     );
 
     for claim in ["zero_bytes", "zero_only"] {
