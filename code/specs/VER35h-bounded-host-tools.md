@@ -36,6 +36,11 @@ not escape their process session. Daemon-owned resources such as a Docker
 container require their own exact scoped cleanup in the orchestrator; killing
 the CLI is insufficient. This utility does not claim cgroup containment.
 
+Require exclusive child ownership and default SIGCHLD handling. Observe terminal
+state with waitid/WNOWAIT so the leader's identity remains reserved until group
+cleanup; do not signal a numeric process group after reaping its leader. If
+another child reaper takes ownership, refuse without signaling a reused id.
+
 No candidate-controlled executable, descendant or environment is acceptable at
 this host boundary. A future container/profile runner must independently
 enforce that separation. Unsupported POSIX controls fail rather than downgrade.
