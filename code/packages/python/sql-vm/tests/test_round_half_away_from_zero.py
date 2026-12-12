@@ -24,7 +24,7 @@ circuits on NULL digits) instead of treating NULL as the default 0.
 
 from __future__ import annotations
 
-import pytest
+from _harness import parametrize
 
 from sql_vm.scalar_functions import call
 
@@ -39,7 +39,7 @@ def _r(*args: object) -> object:
 
 
 class TestRoundOneArgHalfAwayFromZero:
-    @pytest.mark.parametrize(
+    @parametrize(
         ("x", "expected"),
         [
             (0.5, 1.0),
@@ -67,7 +67,7 @@ class TestRoundOneArgHalfAwayFromZero:
 
 
 class TestRoundTwoArg:
-    @pytest.mark.parametrize(
+    @parametrize(
         ("x", "n", "expected"),
         [
             # Tie cases where the stored double exactly equals the displayed

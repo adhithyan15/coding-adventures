@@ -1,5 +1,9 @@
 # Changelog
 
+## [Unreleased]
+
+- Port test suite from `pytest` / `pytest-cov` to zero-dependency `coding_adventures_test_bootstrap` TAP v14 runner (`tests/test_swi_prolog_lexer.py`).
+
 ## [0.1.1] - 2026-08-17
 
 ### Fixed

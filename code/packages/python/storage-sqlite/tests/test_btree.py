@@ -7,8 +7,7 @@ import contextlib
 import struct
 from pathlib import Path
 
-import pytest
-
+from _harness import raises
 from storage_sqlite.btree import (
     _CELL_PTR,
     _INTERIOR_HDR,
@@ -176,7 +175,7 @@ def test_duplicate_rowid_raises(tmp_path: Path) -> None:
     with make_pager(tmp_path) as p:
         b = BTree.create(p)
         b.insert(1, record_encode([1]))
-        with pytest.raises(DuplicateRowidError):
+        with raises(DuplicateRowidError):
             b.insert(1, record_encode([2]))
 
 
@@ -423,7 +422,7 @@ def test_read_interior_ptrs_rejects_oversized_ncells() -> None:
     buf = bytearray(PAGE_SIZE)
     _write_interior_hdr(buf, 0, ncells=0, content_start=PAGE_SIZE, rightmost_child=1)
     max_possible = (PAGE_SIZE - _INTERIOR_HDR) // _CELL_PTR
-    with pytest.raises(CorruptDatabaseError, match="ncells"):
+    with raises(CorruptDatabaseError, match="ncells"):
         _read_interior_ptrs(bytes(buf), 0, max_possible + 1)
 
 
@@ -440,7 +439,7 @@ def test_find_corrupt_zero_child_raises(tmp_path: Path) -> None:
         _write_interior_hdr(buf, 0, ncells=0, content_start=PAGE_SIZE, rightmost_child=0)
         p.write(pgno, bytes(buf))
         b = BTree.open(p, pgno)
-        with pytest.raises(CorruptDatabaseError, match="invalid child pointer"):
+        with raises(CorruptDatabaseError, match="invalid child pointer"):
             b.find(1)
 
 
@@ -452,7 +451,7 @@ def test_scan_corrupt_zero_child_raises(tmp_path: Path) -> None:
         _write_interior_hdr(buf, 0, ncells=0, content_start=PAGE_SIZE, rightmost_child=0)
         p.write(pgno, bytes(buf))
         b = BTree.open(p, pgno)
-        with pytest.raises(CorruptDatabaseError):
+        with raises(CorruptDatabaseError):
             list(b.scan())
 
 
@@ -654,7 +653,7 @@ def test_root_split_duplicate_rowid_raises(tmp_path: Path) -> None:
     with make_pager(tmp_path) as p:
         b = BTree.create(p)
         last = _fill_until_split(b)
-        with pytest.raises(DuplicateRowidError):
+        with raises(DuplicateRowidError):
             b.insert(last, record_encode(["dup"]))
 
 
@@ -757,7 +756,7 @@ def test_read_ptrs_rejects_oversized_ncells() -> None:
     buf = bytearray(PAGE_SIZE)
     _init_leaf_page(buf, 0)
     max_possible = (PAGE_SIZE - _LEAF_HDR) // _CELL_PTR
-    with pytest.raises(CorruptDatabaseError, match="ncells"):
+    with raises(CorruptDatabaseError, match="ncells"):
         _read_ptrs(bytes(buf), 0, max_possible + 1)
 
 
@@ -767,7 +766,7 @@ def test_read_ptrs_rejects_pointer_into_header_area() -> None:
     _init_leaf_page(fake, 0)
     struct.pack_into(">H", fake, 3, 1)   # ncells = 1
     struct.pack_into(">H", fake, _LEAF_HDR, 4)  # pointer[0] = 4 (inside the 8-byte header)
-    with pytest.raises(CorruptDatabaseError, match="cell pointer"):
+    with raises(CorruptDatabaseError, match="cell pointer"):
         _read_ptrs(bytes(fake), 0, 1)
 
 
@@ -777,7 +776,7 @@ def test_read_ptrs_rejects_pointer_beyond_page() -> None:
     _init_leaf_page(fake, 0)
     struct.pack_into(">H", fake, 3, 1)          # ncells = 1
     struct.pack_into(">H", fake, _LEAF_HDR, PAGE_SIZE)  # pointer = PAGE_SIZE (invalid)
-    with pytest.raises(CorruptDatabaseError, match="cell pointer"):
+    with raises(CorruptDatabaseError, match="cell pointer"):
         _read_ptrs(bytes(fake), 0, 1)
 
 
@@ -790,7 +789,7 @@ def test_insert_rejects_corrupt_content_start(tmp_path: Path) -> None:
         # pointer array end of 8 bytes, so the validation must fire.
         struct.pack_into(">H", page_data, 5, 1)
         p.write(b.root_page, bytes(page_data))
-        with pytest.raises(CorruptDatabaseError, match="content_start"):
+        with raises(CorruptDatabaseError, match="content_start"):
             b.insert(1, record_encode([42]))
 
 
@@ -808,7 +807,7 @@ def test_read_cell_rejects_out_of_range_overflow_pgno(tmp_path: Path) -> None:
         ov_off = _find_overflow_ptr_offset(page_data, ptrs[0])
         struct.pack_into(">I", page_data, ov_off, 9999)
         p.write(b.root_page, bytes(page_data))
-        with pytest.raises(CorruptDatabaseError, match="overflow page pointer"):
+        with raises(CorruptDatabaseError, match="overflow page pointer"):
             b.find(1)
 
 
@@ -836,7 +835,7 @@ def test_read_cell_rejects_circular_overflow_chain(tmp_path: Path) -> None:
         ov_buf = bytearray(p.read(first_ov_pgno))
         struct.pack_into(">I", ov_buf, 0, first_ov_pgno)
         p.write(first_ov_pgno, bytes(ov_buf))
-        with pytest.raises(CorruptDatabaseError, match="circular"):
+        with raises(CorruptDatabaseError, match="circular"):
             b.find(1)
 
 
@@ -857,7 +856,7 @@ def test_free_overflow_rejects_out_of_range_pgno(tmp_path: Path) -> None:
         ov_off = _find_overflow_ptr_offset(page_data, ptrs[0])
         struct.pack_into(">I", page_data, ov_off, 9999)
         p.write(b.root_page, bytes(page_data))
-        with pytest.raises(CorruptDatabaseError, match="overflow page pointer"):
+        with raises(CorruptDatabaseError, match="overflow page pointer"):
             b.delete(1)
 
 
@@ -881,7 +880,7 @@ def test_free_overflow_rejects_circular_chain(tmp_path: Path) -> None:
         ov_buf = bytearray(p.read(ov_pgno))
         struct.pack_into(">I", ov_buf, 0, ov_pgno)
         p.write(ov_pgno, bytes(ov_buf))
-        with pytest.raises(CorruptDatabaseError, match="circular"):
+        with raises(CorruptDatabaseError, match="circular"):
             b.delete(1)
 
 
@@ -898,7 +897,7 @@ def test_interior_cell_ptr_range_error() -> None:
     # The pointer array base for an interior page is offset 12.
     # Write a pointer value of 5, which is inside the 12-byte header.
     struct.pack_into(">H", buf, _INTERIOR_HDR, 5)
-    with pytest.raises(CorruptDatabaseError, match="interior cell pointer"):
+    with raises(CorruptDatabaseError, match="interior cell pointer"):
         _read_interior_ptrs(bytes(buf), 0, 1)
 
 
@@ -910,7 +909,7 @@ def test_find_unexpected_page_type_raises(tmp_path: Path) -> None:
         buf[0] = 0xFF  # unknown type
         p.write(pgno, bytes(buf))
         b = BTree.open(p, pgno)
-        with pytest.raises(CorruptDatabaseError, match="unexpected type"):
+        with raises(CorruptDatabaseError, match="unexpected type"):
             b.find(1)
 
 
@@ -922,7 +921,7 @@ def test_scan_unexpected_page_type_raises(tmp_path: Path) -> None:
         buf[0] = 0xFF  # unknown type
         p.write(pgno, bytes(buf))
         b = BTree.open(p, pgno)
-        with pytest.raises(CorruptDatabaseError, match="unexpected type"):
+        with raises(CorruptDatabaseError, match="unexpected type"):
             list(b.scan())
 
 
@@ -947,7 +946,7 @@ def test_scan_cycle_in_tree_structure_raises(tmp_path: Path) -> None:
             rightmost_child=b.root_page
         )
         p.write(left_child, bytes(child_buf))
-        with pytest.raises(CorruptDatabaseError, match="cycle"):
+        with raises(CorruptDatabaseError, match="cycle"):
             list(b.scan())
         _ = last  # used to determine tree shape
 
@@ -960,7 +959,7 @@ def test_cell_count_unexpected_page_type_raises(tmp_path: Path) -> None:
         buf[0] = 0xFF  # unknown type
         p.write(pgno, bytes(buf))
         b = BTree.open(p, pgno)
-        with pytest.raises(CorruptDatabaseError, match="unexpected type"):
+        with raises(CorruptDatabaseError, match="unexpected type"):
             b.cell_count()
 
 
@@ -1136,7 +1135,7 @@ def test_non_root_leaf_split_duplicate_rowid(tmp_path: Path) -> None:
         b = BTree.create(p)
         for rowid in range(1, 601):
             b.insert(rowid, record_encode([rowid]))
-        with pytest.raises(DuplicateRowidError):
+        with raises(DuplicateRowidError):
             b.insert(300, record_encode(["dup"]))
 
 

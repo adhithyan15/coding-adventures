@@ -45,8 +45,7 @@ in a higher tier doesn't force the reader to context-switch to a new schema.
 from __future__ import annotations
 
 from collections.abc import Callable
-
-import pytest
+from unittest import TestCase
 
 from .backend import Backend
 from .errors import (
@@ -60,6 +59,11 @@ from .row import Row
 from .schema import ColumnDef
 
 BackendFactory = Callable[[], Backend]
+
+# Conformance helpers are imported by package consumers at runtime. Keep their
+# expected-exception assertions in the standard library so production packages
+# do not acquire a test-runner dependency just to reuse the shared contract.
+_assert_raises = TestCase().assertRaises
 
 
 # --- The golden-state fixture ---------------------------------------------
@@ -113,7 +117,7 @@ def run_required(factory: BackendFactory) -> None:
 
     # 3. columns(unknown) raises TableNotFound
     b = factory()
-    with pytest.raises(TableNotFound):
+    with _assert_raises(TableNotFound):
         b.columns("missing")
 
     # 4. scan(t) returns all rows in insertion order
@@ -130,7 +134,7 @@ def run_required(factory: BackendFactory) -> None:
 
     # 5. scan(unknown) raises TableNotFound
     b = factory()
-    with pytest.raises(TableNotFound):
+    with _assert_raises(TableNotFound):
         b.scan("missing")
 
     # 6. scan() on empty table returns zero rows
@@ -153,12 +157,12 @@ def run_read_write(factory: BackendFactory) -> None:
 
     # 8. NOT NULL violation
     b = factory()
-    with pytest.raises(ConstraintViolation):
+    with _assert_raises(ConstraintViolation):
         b.insert("users", {"id": 99, "name": None, "age": 1, "email": None})
 
     # 9. Duplicate primary key
     b = factory()
-    with pytest.raises(ConstraintViolation):
+    with _assert_raises(ConstraintViolation):
         b.insert("users", {"id": 1, "name": "dup", "age": 0, "email": None})
 
     # 10. Defaults applied for omitted columns
@@ -200,7 +204,7 @@ def run_read_write(factory: BackendFactory) -> None:
     b = factory()
     cursor = b._open_cursor("users")  # type: ignore[attr-defined]
     cursor.next()
-    with pytest.raises(ConstraintViolation):
+    with _assert_raises(ConstraintViolation):
         b.update("users", cursor, {"name": None})
 
     # 13. delete() removes the row
@@ -227,7 +231,7 @@ def run_ddl(factory: BackendFactory) -> None:
 
     # 15. create_table with if_not_exists=False on existing → raise
     b = factory()
-    with pytest.raises(TableAlreadyExists):
+    with _assert_raises(TableAlreadyExists):
         b.create_table("users", [], if_not_exists=False)
 
     # 16. create_table with if_not_exists=True on existing → no-op
@@ -242,7 +246,7 @@ def run_ddl(factory: BackendFactory) -> None:
 
     # 18. drop_table if_exists=False on missing → raise
     b = factory()
-    with pytest.raises(TableNotFound):
+    with _assert_raises(TableNotFound):
         b.drop_table("ghost", if_exists=False)
 
     # 19. drop_table if_exists=True on missing → no-op
