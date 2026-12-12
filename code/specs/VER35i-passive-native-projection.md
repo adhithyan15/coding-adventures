@@ -26,10 +26,17 @@ remains unavailable.
 Require exact header/program entry sizes, one to 128 program headers and a
 64 MiB file limit. Check every segment's file bounds, address arithmetic,
 file/memory sizes and alignment. Bound mapped sizes to 512 MiB, alignment to
-2 MiB; reject overlapping LOAD virtual ranges, writable-executable LOADs and
+2 MiB; reject overlapping LOAD virtual ranges or rounded mapping pages,
+writable-executable LOADs and
 executable stack. The entry point must be in executable file-backed LOAD data.
 Admit only standard LOAD/DYNAMIC/INTERP/NOTE/PHDR/TLS, NULL and reviewed GNU
 EH_FRAME/STACK/RELRO/PROPERTY headers.
+
+Use 4 KiB mapping granules for x86_64 and conservatively 64 KiB for aarch64;
+require matching file/virtual granule offsets. The ELF header and complete
+program table must be in one readable offset-zero LOAD. If present, PT_PHDR
+must describe that same table and mapping, so the loader cannot see a different
+program table from the one inspected. Unknown granule/layouts are unsupported.
 
 Require exactly one interpreter and dynamic segment. Interpreter bytes must
 have one terminal NUL, no embedded/trailing string and match the architecture's
