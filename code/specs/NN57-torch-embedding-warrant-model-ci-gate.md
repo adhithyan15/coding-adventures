@@ -14,6 +14,8 @@ The required job gate is named `torch-embedding-warrant-model`. Its selector
 includes the `typescript/warrant-compiler` package and these explicit inputs:
 `code/specs/NN54-torch-embedding-bounded-warrant.md`,
 `code/specs/NN57-torch-embedding-warrant-model-ci-gate.md`,
+`code/specs/ct-compare.warrant`,
+`code/specs/fixtures/warrant-syntax-v1/cases.json`,
 `code/scripts/validate_torch_embedding_warrant.mjs`,
 `code/scripts/tests/test_torch_embedding_warrant_ci_gate.py`,
 `code/programs/go/build-tool/internal/cigates/torch_embedding_warrant_test.go`,
