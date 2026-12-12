@@ -44,6 +44,9 @@ path/size/time/owner metadata, subject to the same resulting path/size rules;
 reject sparse, xattr and other unqualified extension attributes. GNU long-name
 headers may produce a bounded canonical name but cannot bypass entry checks.
 Header decoding must be strict UTF-8. Archive identity includes metadata too.
+Recognize POSIX ustar and GNU ustar magic explicitly. Decode text fields as
+UTF-8, but do not interpret GNU's numeric extra-time area as a POSIX path
+prefix. Unknown header layouts require separate qualification.
 Require explicit directory types rather than V7 regular-file directory aliases.
 Parse PAX records completely with unique keys: allowed keys are `path`, `size`,
 `mtime`, `atime`, `ctime`, `uid`, `gid`, `uname`, `gname`. Global PAX may set
