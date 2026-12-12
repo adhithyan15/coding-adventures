@@ -32,7 +32,9 @@ implementation. The initial compile limits include:
 - maximum UTF-8 source bytes, checked before Unicode decoding or source-sized
   temporary allocation;
 - parser steps and AST nodes, charged before parsing work and before adding
-  nodes/edges to owned collections;
+  nodes to owned collections. Preflight charges a conservative 16 scalar
+  inspections per source scalar; explicit class normalization uses insertion
+  sort and merge, charging every comparison and move before it occurs;
 - maximum nesting depth;
 - maximum capture groups retained in the current VM representation;
 - maximum quantifier bound, including the minimum in `{m,}`;
