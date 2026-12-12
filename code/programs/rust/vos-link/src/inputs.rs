@@ -48,6 +48,87 @@ pub enum ImplKind {
     Any,
 }
 
+/// Validate the implementation identity fields shared by normal loading and
+/// the bounded D171b dependency snapshot. This deliberately excludes
+/// contract-specific obligation membership, which is checked once the
+/// captured contract is available.
+pub fn validate_impl_identity(vt: &VosToml) -> Result<(ImplKind, String), Vec<String>> {
+    let mut errors = Vec::new();
+    let kind = match vt.kind {
+        Some(Kind::Production) => Some(ImplKind::Production),
+        Some(Kind::Reference) => Some(ImplKind::Reference),
+        Some(Kind::Any) => Some(ImplKind::Any),
+        Some(other) => {
+            errors.push(format!(
+                "vos.toml: kind `{}` is not an implementation kind (production, reference or any)",
+                other.name()
+            ));
+            None
+        }
+        None => {
+            errors.push("vos.toml: no `kind`".to_string());
+            None
+        }
+    };
+    let contract = match &vt.contract {
+        Some(name) if is_ident(name) => Some(name.clone()),
+        Some(name) => {
+            errors.push(format!(
+                "vos.toml: contract {} is not a package name ([a-z][a-z0-9-]{{0,31}})",
+                esc(name)
+            ));
+            None
+        }
+        None => {
+            errors.push("vos.toml: no `contract`".to_string());
+            None
+        }
+    };
+    match (kind, contract, errors.is_empty()) {
+        (Some(kind), Some(contract), true) => Ok((kind, contract)),
+        _ => Err(errors),
+    }
+}
+
+/// Validate the declared tiers against their contract using the same rules
+/// for ordinary `gen-doc` and the D171b captured component metadata.
+pub fn validate_impl_obligations(
+    vt: &VosToml,
+    contract_pkg: &str,
+    contract: &Contract,
+) -> Result<Vec<Tier>, Vec<String>> {
+    let mut errors = Vec::new();
+    let mut obligations = Vec::new();
+    if vt.obligations.is_empty() {
+        errors.push("vos.toml: no `obligations`".to_string());
+    }
+    for name in &vt.obligations {
+        match Tier::parse(name) {
+            None => errors.push(format!(
+                "vos.toml: obligations {} is not a tier (any, canonical, policy, safety)",
+                esc(name)
+            )),
+            Some(tier) if !contract.has_tier(tier) => errors.push(format!(
+                "vos.toml: obligations {} is not a tier of `{contract_pkg}`",
+                esc(name)
+            )),
+            Some(tier) => {
+                if obligations.last().is_some_and(|last| tier <= *last) {
+                    errors.push(
+                        "vos.toml: obligations must be sorted and unique (any, canonical, policy, safety)".to_string(),
+                    );
+                }
+                obligations.push(tier);
+            }
+        }
+    }
+    if errors.is_empty() {
+        Ok(obligations)
+    } else {
+        Err(errors)
+    }
+}
+
 impl ImplKind {
     /// The `vos.toml` spelling.
     pub fn name(self) -> &'static str {
@@ -408,47 +489,12 @@ pub fn load(crate_arg: &Path, root_arg: Option<&Path>) -> Result<Load, NoVerdict
     let Some(vt) = read_vos_toml(&layout.impl_dir, "", &mut f)? else {
         return Ok(Load::Findings(f));
     };
-    let kind = match vt.kind {
-        Some(Kind::Production) => Some(ImplKind::Production),
-        Some(Kind::Reference) => Some(ImplKind::Reference),
-        Some(Kind::Any) => Some(ImplKind::Any),
-        Some(other) => {
-            f.push(Finding::new(
-                "GD05",
-                format!(
-                    "vos.toml: kind `{}` is not an implementation kind (production, reference or any)",
-                    other.name()
-                ),
-            ));
-            None
+    let (kind, contract_pkg) = match validate_impl_identity(&vt) {
+        Ok(identity) => identity,
+        Err(errors) => {
+            f.extend(errors.into_iter().map(|error| Finding::new("GD05", error)));
+            return Ok(Load::Findings(f));
         }
-        None => {
-            f.push(Finding::new("GD05", "vos.toml: no `kind`"));
-            None
-        }
-    };
-    let contract_pkg = match &vt.contract {
-        Some(c) if is_ident(c) => Some(c.clone()),
-        Some(c) => {
-            f.push(Finding::new(
-                "GD05",
-                format!(
-                    "vos.toml: contract {} is not a package name ([a-z][a-z0-9-]{{0,31}})",
-                    esc(c)
-                ),
-            ));
-            None
-        }
-        None => {
-            f.push(Finding::new("GD05", "vos.toml: no `contract`"));
-            None
-        }
-    };
-    if vt.obligations.is_empty() {
-        f.push(Finding::new("GD05", "vos.toml: no `obligations`"));
-    }
-    let (Some(kind), Some(contract_pkg)) = (kind, contract_pkg) else {
-        return Ok(Load::Findings(f));
     };
 
     // --- the contract package (shared with `check-contract`, VOS-039b-1) ---------------
@@ -464,36 +510,13 @@ pub fn load(crate_arg: &Path, root_arg: Option<&Path>) -> Result<Load, NoVerdict
     } = pkg;
 
     // --- obligations: sorted, unique, defined (D-GD2) -----------------------------------
-    let mut obligations: Vec<Tier> = Vec::new();
-    for name in &vt.obligations {
-        match Tier::parse(name) {
-            None => f.push(Finding::new(
-                "GD05",
-                format!(
-                    "vos.toml: obligations {} is not a tier (any, canonical, policy, safety)",
-                    esc(name)
-                ),
-            )),
-            Some(t) if !contract.has_tier(t) => f.push(Finding::new(
-                "GD05",
-                format!(
-                    "vos.toml: obligations {} is not a tier of `{contract_pkg}`",
-                    esc(name)
-                ),
-            )),
-            Some(t) => {
-                if let Some(&last) = obligations.last() {
-                    if t <= last {
-                        f.push(Finding::new(
-                            "GD05",
-                            "vos.toml: obligations must be sorted and unique (any, canonical, policy, safety)",
-                        ));
-                    }
-                }
-                obligations.push(t);
-            }
+    let obligations = match validate_impl_obligations(&vt, &contract_pkg, &contract) {
+        Ok(obligations) => obligations,
+        Err(errors) => {
+            f.extend(errors.into_iter().map(|error| Finding::new("GD05", error)));
+            Vec::new()
         }
-    }
+    };
 
     // --- the implementation block ----------------------------------------------------
     let impl_listing = list_names(&layout.impl_dir.join("warrant"))?;

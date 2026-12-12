@@ -1311,31 +1311,128 @@ only: it does not consume proof/profile/effect sidecars, produce a full report,
 establish a VER29 strength or complete X1, or attest compiled behavior. It does
 not change the Warrant syntax, binding format, or producer manifest schema.
 
-**VOS-D171b: VOS role and configuration join.** The adopter adapter is a
-separate gate. Its implementation invariant `inv_impl(Impl)` is concrete and
-must remain distinct from the abstract contract invariant `inv(M)`; for
-example, the scheduler's `inv_impl` constrains `ptr < 8`, while the abstract
-scheduler invariant is `true`. The adapter requires the expected concrete
-implementation type, canonical initializer role and paired step roles, and
-source-pinned model body/implementation fragment identities. It MUST NOT
-promote an arbitrary unary model, a name-only hash, or a `role_inv` by itself
-to an abstract contract invariant. Abstract correspondence requires the
-separately audited alpha/contract obligations; a pure model cannot call the
-operational alpha function to create that correspondence.
+**VOS-D171b: concrete adopter and configuration join.** D171b is a VOS-specific
+adapter over D171a's opaque `ValidatedHostRun`; it MUST NOT make the generic
+report API VOS-aware or add fields to the test-manifest wire format. Its
+capture API MUST pass one set of exact Warrant, raw binding, native source-frame
+and test-manifest bytes to D171a and D171b, or verify those exact digests
+against D171a's read-only identities before using any additional source data.
+Point IDs, parent verdicts, and state-role observations MUST come only from
+that validated object. A second manifest parser, caller-supplied point list,
+or manifest-selected path is not an acceptable source of role evidence.
 
-A **configuration-labelled** observation additionally requires the exact
-canonical raw contract configuration value to join to the direct getter bound
-by the expected trait/implementation identity and its typed literal example,
-with an actual passing observation in the same artifact, source, spec,
-bindings and publication context. The current scheduler and pool examples are
-`N = 8`/`n_is_eight` and `B = 8`/`b_is_eight` respectively; they do not imply a
-generic build-configuration attestation. The getter identity must be checked
-beyond SH17's current projection-syntax rule, which does not by itself identify
-the expected trait receiver. If an existing monitored point records `A`/`C`,
-the adapter uses those actual counts; it MUST NOT invent call counts for an
-unmonitored example. Any new getter-call observation must be a real checked
-registration and land before D021b's final adopter regeneration. This join
-does not claim a compiled Cargo setting or operational alpha execution.
+The adapter MUST resolve a reviewed, closed, versioned descriptor for a known
+adopter. The descriptor is trusted policy, never data loaded from the
+manifest. It fixes the expected implementation package/module, Rust marker,
+trait, associated state and ghost image types; Warrant package and logical
+spec path; concrete `Impl` record and ordered fields; `inv_impl(Impl)` model
+and exact raw body span; canonical initializer; ordered paired step roles;
+and operation-to-export bindings. The optional configuration descriptor also
+fixes the contract package/path and identity, expected raw `contract.vos`
+digest, key/value, direct getter operation/export, trait receiver/associated
+constant, and typed literal example identity. Unknown, duplicate,
+missing-required, or contradictory descriptor fields MUST refuse. Input
+manifest data MUST NOT select or redefine the expected descriptor.
+
+`inv_impl(Impl)` is a concrete implementation predicate and MUST remain
+distinct from the abstract contract invariant `inv(M)`. For example, a
+scheduler's `inv_impl` can constrain `ptr < 8` while its abstract invariant is
+`true`. D171b MUST NOT promote an arbitrary unary model, a name/signature, or a
+`role_inv` binding by itself to an abstract contract invariant. Abstract
+correspondence requires the separately audited alpha and contract
+obligations; a pure model cannot call operational alpha to create that
+correspondence. A concrete host observation is not a proof that every
+reachable implementation state satisfies `inv_impl`.
+
+For each paired step, checked Warrant source and the descriptor MUST agree on
+the nominal `Impl` state: argument zero is `Impl` and the direct result is
+`(Out, Impl)`. The accepted ghost export MUST make one direct call to the
+expected trait method and return both the unchanged answer and the complete
+image of that call's successor. A closed source grammar tied to the descriptor
+requires the unique expected scope/import/trait implementation/export, exact
+receiver and argument forwarding, one invocation, one tuple destructure, and
+a complete field-for-field projection from the returned successor. It MUST
+reject a second call, an old-state image, reconstructed or partial successor,
+changed/reordered/duplicated fields, shadowing, extra operation, or split
+answer/image exports. This is a bounded lexical identity check, not Rust name
+resolution, type checking, macro expansion, Cargo resolution, or compiled
+code validation. Existing split `*_out` and `*_img` wrappers cannot earn
+paired-role credit. The initializer check similarly requires the descriptor's
+canonical initializer flow to produce the complete returned image, using only
+the D005b2/D167 initializer forms admitted by the checked Warrant role plan.
+
+The adapter MUST join the descriptor to the exact Warrant AST and raw source
+spans in the D171a snapshot: concrete model body, `Impl` field order/types,
+role roster, operation signatures, and binding export for each required role.
+It MUST derive closure/init status from the complete validated registration
+set and actual parent verdicts. A passing sibling cannot donate a witness; an
+omitted, failing, or unevaluable contrary point cannot be erased. Missing
+optional role/example data is `NotStated` only where the checked D005b2/D167
+schema permits absence. Missing required identity, malformed source shape,
+wrong model, duplicate role, unknown operation, or mismatch to an independently
+trusted expected run fingerprint MUST refuse. Coherent unsigned input changes
+may yield a new internally consistent fingerprint; neither D171a nor D171b
+authenticates which run occurred.
+
+A configuration-labelled result is conditional and requires an additional
+single-capture dependency snapshot. Under the approved package root and
+bounded no-symlink/reparse readers, capture the exact component `vos.toml` and
+`Cargo.toml`, contract `vos.toml` and `contract.vos`, and contract
+`Cargo.toml` only when the descriptor asserts its package identity. Reuse
+GD02/GD05 admission and the checked `contract.vos` parser on those same
+captured bytes, retaining their raw digests. The descriptor fixes each trusted
+relative path, package name, kind, interface, expected config value and raw
+`contract.vos` digest. Require component metadata to name the expected
+contract, contract metadata to declare the expected contract kind/name/
+interface, and the exact direct Cargo path dependency to identify the expected
+relative contract path. Other legitimate contract configuration keys may
+remain. A Warrant `contract` marker hashes `contract.part`, not `contract.vos`,
+and cannot replace the raw configuration pin.
+
+For that label, the getter operation MUST bind to the exact expected ghost
+export. The source checker MUST require the unique expected trait implementation
+and exact receiver/associated-constant projection (for example,
+`<RoundRobin as Sched>::N`), with the getter result type matching the checked
+Warrant operation. The selected Warrant example MUST be the exact typed
+equality between this getter and the canonical literal, identified by its raw
+source span and registered test ID, and its parent verdict MUST be `Pass` in
+the same validated run/source/spec/bindings context. Current scheduler/pool
+examples use `N = 8`/`n_is_eight` or `B = 8`/`b_is_eight`; these do not
+establish a generic build-configuration attestation. If this example has no
+B1/B2 call counters, the adapter MUST report no `A`/`C` values. It MUST NOT
+invent counts or add a synthetic monitor solely to create them. Bind the
+dependency snapshot and descriptor/version to the D171a fingerprint with a
+domain-labelled, length-prefixed digest record. A path dependency or manifest
+metadata does not establish resolved or compiled dependency identity; no
+lockfile or compiled-setting claim is implied.
+
+D171b does not add a `vos-link check-evidence` command, mutate manifests,
+replace sidecars, or confer VER strength. `ca-assurance-report --check` over
+truthful proof/profile/effect artifacts, anchors and ordinary cross-manifest
+requirements remains necessary for a full VOS02 section 8 result; other X1
+evidence remains necessary for complete X1. No current adopter receives
+paired-role credit from its existing split wrappers. First validate the
+one-call source grammar on an isolated, clearly fixture-only paired tuple
+adopter. Do not retrofit or claim current schedulers/pools as paired until
+D021b's obligation and binding migration is ready. Preserve existing CC11,
+`-any` oracle, tier/plan and BUILD obligations. Freeze the five adopter
+descriptors, role/getter identities and registrations before D021b's single
+final Any regeneration; D171b MUST NOT change accepted Any/bitmap source,
+spec, binding, harness, manifest, or BUILD artifacts.
+
+D171b conformance tests MUST start with a real D171a writer-produced snapshot
+for a clearly labelled isolated paired-tuple fixture; they MUST NOT hand-author
+the manifest or claim that a current split adopter is paired. Retain a positive
+same-call answer/successor case and a separate passing selected initializer.
+Controls MUST refuse a swapped/renamed/body-mutated `inv_impl`, changed `Impl`
+field order/type, wrong role or export binding, split answer/image exports,
+second trait call, old-state or reconstructed successor, incomplete or
+reordered image fields, wrong getter receiver/binding, contract/config digest
+mismatch, altered typed literal/example identity, missing registered example,
+or nonpassing selected parent. A sibling observation MUST NOT donate a role or
+configuration witness. Include a getter example without B1/B2 counters and
+assert that the result carries no invented `A`/`C`; retain full
+`ca-assurance-report --check` sidecar refusals independently of D171b status.
 
 Before that one D021b regeneration, settle the shared role signatures, closure
 rows, initializer examples, alpha/config getter identities, CC11/tier/plan/BUILD
@@ -1347,7 +1444,8 @@ X1 evidence. A Warrant test manifest—even with valid D005b2/D167 records and a
 validated host snapshot—does not replace the full report, establish complete
 X1, or prove compiled behavior. `vos-link check-evidence` does not currently
 exist; D171a does not add that VOS command, and five kit validators have no
-generated report command. D171b must specify any VOS-facing adapter separately.
+generated report command. Section 8 defines D171b's separate VOS-facing adapter
+boundary; it does not make that adapter a replacement report command.
 
 ### 8.1 A new finding: contract-less dependencies withhold three kinds
 
