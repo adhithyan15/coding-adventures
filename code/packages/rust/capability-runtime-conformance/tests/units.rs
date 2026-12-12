@@ -958,7 +958,6 @@ fn docker_invocation_has_exactly_the_documented_flags_and_no_ambient_authority()
         "--volume",
         "--mount",
         "-e",
-        "--env",
         "--env-file",
         "--privileged",
         "--cap-add",
@@ -970,6 +969,28 @@ fn docker_invocation_has_exactly_the_documented_flags_and_no_ambient_authority()
             "{forbidden} must not appear"
         );
     }
+    // These are unset directives, never assignments. With the client env
+    // cleared, Docker cannot copy a host value or inject a configured proxy.
+    let unset_names: Vec<_> = args
+        .windows(2)
+        .filter(|pair| pair[0] == "--env")
+        .map(|pair| pair[1].as_str())
+        .collect();
+    assert_eq!(
+        unset_names,
+        [
+            "HTTP_PROXY",
+            "http_proxy",
+            "HTTPS_PROXY",
+            "https_proxy",
+            "FTP_PROXY",
+            "ftp_proxy",
+            "ALL_PROXY",
+            "all_proxy",
+            "NO_PROXY",
+            "no_proxy"
+        ]
+    );
     assert_eq!(args[args.len() - 2], "/rcg/test");
     assert!(args.iter().any(|a| a == "img:1"));
 }

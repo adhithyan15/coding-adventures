@@ -191,8 +191,10 @@ pub fn seccomp_profile_json(policy: &RuntimePolicy) -> String {
 /// `docker`). `profile_path` is the generated profile, `image` the imported
 /// image, `command` the program and its arguments inside the container.
 ///
-/// Notably absent: `-v`, `--mount`, `-e`, `--env-file`, `--privileged`,
-/// `--cap-add`, `--device`, `--pid host`, `--network host`.
+/// Notably absent: `-v`, `--mount`, `--env-file`, `--privileged`, `--cap-add`,
+/// `--device`, `--pid host`, `--network host`. The only `--env` arguments are
+/// unset directives for Docker's configured proxy defaults; the launcher must
+/// clear the client environment so these names cannot copy host values.
 pub fn docker_args(
     policy: &RuntimePolicy,
     profile_path: &str,
@@ -228,6 +230,24 @@ pub fn docker_args(
         "65534:65534",
     ] {
         args.push(flag.to_string());
+    }
+    // Docker injects proxy defaults from config.json even after env_clear().
+    // A bare NAME overrides that default by unsetting it at container startup.
+    // NAME= would instead leave an empty variable and fail the strict audit.
+    for name in [
+        "HTTP_PROXY",
+        "http_proxy",
+        "HTTPS_PROXY",
+        "https_proxy",
+        "FTP_PROXY",
+        "ftp_proxy",
+        "ALL_PROXY",
+        "all_proxy",
+        "NO_PROXY",
+        "no_proxy",
+    ] {
+        args.push("--env".into());
+        args.push(name.into());
     }
     args.push(image.to_string());
     args.extend(command.iter().cloned());
