@@ -527,10 +527,10 @@ where
 ///
 /// ## Conservative behaviour
 ///
-/// If `bridge.narrowing_facts(guard)` returns `[]` (the guard implies nothing
-/// useful), both branches in the returned `NarrowedBindings` will be empty
-/// and no narrowing is applied.  This is always safe: the branches are
-/// checked with unnarrowed kinds.
+/// If both `bridge.narrowing_facts(guard)` and
+/// `bridge.false_branch_facts(guard)` return `[]`, both branches in the
+/// returned `NarrowedBindings` will be empty and no narrowing is applied.
+/// This is always safe: the branches are checked with unnarrowed kinds.
 ///
 /// # Example
 ///
