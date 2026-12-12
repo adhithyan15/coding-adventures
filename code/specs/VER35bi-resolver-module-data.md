@@ -68,6 +68,8 @@ Return frozen nested projections/module/binding/visibility/reexport/ambiguity
 records and original canonical bytes. describe emits only profile, identity,
 module/binding/ambiguity/unknown-resolution/unknown-namespace/reexport/missing-
 table counts and fixed limitations; never names or compiler source strings.
+Retain the nested use snapshot's unknown count separately so this view cannot
+silently clear an inherited unknown prefix.
 Producer origin unauthenticated; source/dependency/semantic completeness not
 established; table coverage data-only; identity hygiene, glob members, stripped
 cfg and effects not projected; capability/eligibility not evaluated. Empty or
