@@ -1,5 +1,34 @@
 # Changelog
 
+## 0.3.0
+
+Slice #20804 (step-equivalence part): the return stack and the register file.
+
+- `gate/ingot4/stack-w8`, `gate/ingot4/stack-w12` (`return_stack_module`, 3 deep) and
+  `gate/ingot4/regfile-16x4` (`regfile_module`, `REGFILE_CFG`), specifications in
+  `src/stack_spec.rs` and `src/regs_spec.rs` written from PF46 sections 5 and 6 and PF46d section 4,
+  with the async reset as an ordinary input. No `inv` or `reset` claim is cited. PF46 section 6.4 and PF46d
+  section 7 give push-beats-pop, port-1-wins and reset clearing the stack entries, but section 6.4
+  is "as built" (written from the crate), so those are not an independent source; the spec headers
+  say so. Only the pointer value 3 is in no PF46 text: its as-built behaviour is now recorded in
+  PF46 section 6.4 (which also had an erratum fixed: the two register-file write ports are for
+  `FIM`, `XCH` uses port 0).
+- All three are above `enum_bits` 24 (37, 47 and 87 input bits), so each is a single-form claim with
+  a `/miter` row (`checked`, `collapsed no`) and no `/exhaustive` row. Scaled siblings of the same
+  generators, `gate/ingot4/model/stack-d3-w3` (17 bits) and `gate/ingot4/model/regfile-4x1` (15 bits),
+  have a separately written native form and an `/exhaustive` row (`domain: full`, 131072 and
+  32768 cases) that cross-checks the generic specification code.
+- Flop order is by name bytes: stack `e0_q_* e1_q_* e2_q_* sp_*`, register file `R0 R10 .. R15 R1 ..
+  R9`; `StackLayout` and `RegsLayout` encode it and `tests/mem.rs` checks it against the netlist
+  symbols and with a two-flops-swapped netlist.
+- Tests: `tests/mem.rs` (22): full sabotage sweeps (stack 246 / 318 / 156, register file 1052 / 109;
+  one equivalent mutant per stack, listed and explained: stuck-at-1 of `NOT sp0` in `at_last`),
+  wrong specifications, port completeness, literal PF46 vectors. `StackSpec::new` and `RegsSpec::new`
+  refuse out-of-range shapes.
+- Receipt: 11 claims, 18 rows; `check` takes about 0.3 s and 13 MB in release (3.4 s in debug).
+- `tests/hostile.rs`: the report-length assertion is 29 lines; in debug builds the tamper loops
+  sample half as densely (every regeneration costs 3.4 s there); `BUILD` runs it in debug again.
+
 ## 0.2.0
 
 Slice #20802: `step-equiv` claims for the sequential blocks.
