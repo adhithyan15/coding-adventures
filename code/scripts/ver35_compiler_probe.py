@@ -51,6 +51,8 @@ PROFILES = CASES | {"installed-codec": ("/input/codec/src/lib.rs", "/out/codec.r
                     "mir-valid": ("/input/valid.rs", "/out/fixture.mir"),
                     "installed-codec-mir": ("/input/codec/src/lib.rs", "/out/codec.mir"),
                     "trusted-driver-build": ("/input/fixed-driver.rs", "/out/fixed-driver"),
+                    "fixed-driver-valid": ("/input/fixed-driver-fixture.rs", "/out/fixed-driver-observation.txt"),
+                    "fixed-driver-type-error": ("/input/fixed-driver-fixture.rs", "/out/fixed-driver-observation.txt"),
                     "native-positive": ("/input/native.rs", "/out/native-fixture"),
                     "native-missing": ("/input/native.rs", "/out/native-fixture"),
                     "installed-validator": ("/input/validator/tests/runtime_capability.rs", "/out/codec-validator")}
@@ -176,6 +178,8 @@ def decode_compiler_frame(payload, *, profile="valid"):
 
 
 def _rustc_argv(case):
+    if case in ("fixed-driver-valid", "fixed-driver-type-error"):
+        raise CompilerError("runtime driver profile is not a compiler invocation")
     source, output = PROFILES[case]
     native = case in ("native-positive", "native-missing", "installed-validator", "trusted-driver-build")
     crate = ("ver35_fixed_driver" if case == "trusted-driver-build" else "ver35_native_fixture" if native else "wasm_leb128"
@@ -207,11 +211,13 @@ def _script(case):
     _, output = PROFILES[case]
     # Closed constants only. Compiler/exporter share the unprivileged identity:
     # this output is data, never an independent build receipt.
-    command = " ".join(_rustc_argv(case))
+    command = " ".join(_profile_argv(case))
     if case == "trusted-driver-build":
         # Scope unstable private-API access to compilation of this one trusted
         # fixed source. Neither the shell nor another invocation inherits it.
         command = "/usr/bin/env RUSTC_BOOTSTRAP=1 " + command
+    elif case in ("fixed-driver-valid", "fixed-driver-type-error"):
+        command = ("/usr/bin/env LD_LIBRARY_PATH=/opt/rust/lib:/opt/rust/lib/rustlib/" + TARGET + "/lib " + command)
     return f'''status=0
 {command} > /out/stdout 2> /out/stderr || status=$?
 printf 'ver35-compiler-fixture-v1\\n%s\\n' "$status" || exit 125
@@ -235,11 +241,26 @@ def _arguments(name, image, case):
                         "/usr/bin/dash", "-c", _script(case)]
 
 
+def _profile_argv(case):
+    if case in ("fixed-driver-valid", "fixed-driver-type-error"):
+        return ("/opt/rust/bin/ver35-fixed-driver",)
+    return _rustc_argv(case)
+
+
 def _case(case, frame):
     status, stdout, stderr, artifact = frame
     projection = None
+    definition_count = None
     valid = status == 0 and not stdout and not stderr and len(artifact) >= 256 and artifact.startswith(b"!<arch>\n")
-    if case in ("mir-valid", "installed-codec-mir"):
+    if case == "fixed-driver-valid":
+        marker = re.fullmatch(rb"ver35-fixed-driver-observation-v1\n([1-9][0-9]{0,3})\n", artifact)
+        valid = status == 0 and not stdout and not stderr and marker is not None
+        if valid:
+            definition_count = int(marker[1])
+            valid = definition_count <= 4096
+    elif case == "fixed-driver-type-error":
+        valid = status == 1 and not stdout and not artifact and b"error[E0308]" in stderr
+    elif case in ("mir-valid", "installed-codec-mir"):
         # The compiler itself warns that this format is for humans. Check only
         # its transport envelope. Even syntactically plausible text establishes
         # no item inventory, unique definition identity, call graph or effects.
@@ -272,11 +293,13 @@ def _case(case, frame):
                         for name, value in (("stdout", stdout), ("stderr", stderr), ("artifact", artifact))}}
     if projection is not None:
         result["native_projection"] = asdict(projection)
+    if definition_count is not None:
+        result["local_definition_count"] = definition_count
     return result
 
 
 def _cleanup(name, cli):
-    if not re.fullmatch(r"ver35-compiler-[0-9a-f]{32}-(?:valid|type-error|read-only|installed-codec|native-positive|native-missing|installed-validator|mir-valid|installed-codec-mir|trusted-driver-build)", name):
+    if not re.fullmatch(r"ver35-compiler-[0-9a-f]{32}-(?:valid|type-error|read-only|installed-codec|native-positive|native-missing|installed-validator|mir-valid|installed-codec-mir|trusted-driver-build|fixed-driver-valid|fixed-driver-type-error)", name):
         raise CompilerError("compiler cleanup scope is unsupported")
     cli(["rm", "-f", name], 64 * 1024, cleanup=True)
     absent = cli(["ps", "-a", "--filter", f"name=^/{name}$", "--format", "{{.ID}}"], 4096, cleanup=True)
@@ -353,7 +376,7 @@ def _compiler_session(toolchain, bundle, profiles, *, docker=None):
                 _cleanup(active, cli)
                 active = None
         return {"image": image, "tools": identities, "cases": cases,
-                "invocations": {case: list(_rustc_argv(case)) for case in profiles}}
+                "invocations": {case: list(_profile_argv(case)) for case in profiles}}
     except (ToolError, CandidateError, outer.ProbeError, UnicodeError, OSError, RuntimeError, ValueError, TypeError, tarfile.TarError):
         raise CompilerError("compiler selftest execution failed") from None
     finally:

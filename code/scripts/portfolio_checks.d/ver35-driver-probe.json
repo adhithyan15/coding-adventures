@@ -1,0 +1,6 @@
+{
+  "description": "VER35af fixed isolated callback premise/refusal, byte/tool context admission, ordinary staging limits and unqualified output.",
+  "commands": [
+    ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_ver35_driver_probe.py"]
+  ]
+}
