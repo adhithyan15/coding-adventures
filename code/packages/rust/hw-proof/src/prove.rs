@@ -19,6 +19,10 @@
 //!   Report { rows (one per obligation), uncommitted evidence }
 //! ```
 //!
+//! A `reset`, `invariant` or `bmc` claim takes the same road through `induct::prove_transition`
+//! (one obligation per row, each with its own CNF, controls and replays) and returns several
+//! rows in `Report::rows`.
+//!
 //! **The only `Ok` is "every gate above passed".** There is no path that returns rows after a
 //! SAT, an `Unknown`, a rejected proof, an unsatisfiable constraint set or a failed control.
 //!
@@ -43,9 +47,9 @@ use crate::labels::{
     label_sat_collapsed, CollapseReason, LABEL_ENUM_FULL, LABEL_ENUM_RESTRICTED, LABEL_SAT_DRAT,
 };
 use crate::limits::{Limits, MAX_ENUM_WORK};
-use crate::miter::{cone_digest, group_names, Encoded, Miter};
+use crate::miter::{group_names, Encoded, Miter};
 use crate::mutate::{catalogue, Mutation};
-use crate::receipt::{Collapsed, ControlKind, Method, Row, RowVerdict};
+use crate::receipt::{Collapsed, ControlKind, Method, Row, RowKind, RowVerdict};
 use crate::solve::{
     judge, model_satisfies, propagation_refutes, solve_cnf, Evidence, Judged, Verdict,
 };
@@ -57,7 +61,8 @@ use hnl_flat::FlatNetlist;
 /// What a run learned that is **not committed** (VER18 8.1): printed, gated, never compared.
 #[derive(Clone, Debug)]
 pub struct Uncommitted {
-    /// The solve's evidence: conflicts, `check_work`, certificate id.
+    /// The solve's evidence: conflicts, `check_work`, certificate id. For a claim with
+    /// several rows (an invariant), the first row's; see `rows`.
     pub evidence: Evidence,
     /// The first-kill control: its catalogue id and a description.
     pub control: String,
@@ -65,6 +70,22 @@ pub struct Uncommitted {
     pub survivors: Vec<String>,
     /// Replay notes (which engines confirmed what).
     pub notes: Vec<String>,
+    /// The same three things for **every** obligation of a transition claim (`reset`,
+    /// `invariant`, `bmc`), in row order. Empty for `comb-equiv` and `step-equiv`.
+    pub rows: Vec<RowEvidence>,
+}
+
+/// What one obligation of a transition claim learned that is not committed.
+#[derive(Clone, Debug)]
+pub struct RowEvidence {
+    /// The row id.
+    pub id: String,
+    /// The solve's evidence.
+    pub evidence: Evidence,
+    /// The first-kill control.
+    pub control: String,
+    /// Candidates before the control that stayed UNSAT.
+    pub survivors: Vec<String>,
 }
 
 /// Enumeration and SAT agreed (VER18 7.4).
@@ -220,6 +241,11 @@ fn check_control_calibration(em: &EnumResult) -> Result<(), Failure> {
     Ok(())
 }
 
+/// The slice 2 `kind` of a block row: only a claim stated under an invariant has one.
+fn citing_kind(claim: &Claim<'_>) -> Option<RowKind> {
+    (claim.inv_id.is_some() || claim.reset.is_some()).then_some(RowKind::StepEquiv)
+}
+
 fn pattern_of(i: &[bool], s: &[bool]) -> u64 {
     i.iter()
         .chain(s)
@@ -231,21 +257,65 @@ fn describe(m: &Mutation) -> String {
     format!("{} {:?}", m.id(), m)
 }
 
-/// The `iface` field: structural digests of the constraint cones (VER18 8.2), or `None`.
+/// The `iface` field: structural digests of the constraint cones (VER18 8.2), or `None`:
+/// `K=1`, then `env`, `inv` (the digest of the conjunct **set**) and `rst`, each if present.
 fn iface(miter: &Miter) -> Option<String> {
+    let d = miter.predicates();
     let mut parts = vec!["K=1".to_string()];
-    if let Some(e) = miter.env {
-        parts.push(format!("env={}", cone_digest(&miter.aig, e)));
+    if let Some(e) = d.env {
+        parts.push(format!("env={e}"));
     }
-    if let Some(e) = miter.inv {
-        parts.push(format!("inv={}", cone_digest(&miter.aig, e)));
+    if let Some(e) = d.inv {
+        parts.push(format!("inv={e}"));
+    }
+    if let Some(e) = d.rst {
+        parts.push(format!("rst={e}"));
     }
     (parts.len() > 1).then(|| parts.join(","))
 }
 
+/// An assumption needs a citation (VER18 8.8): a block claim (comb or step) whose miter would
+/// assume a state predicate must name the `invariant` claim that proves it.
+///
+/// ```text
+///   invs      inv_id     the miter assumes     the row says            verdict
+///   empty     none       nothing               nothing                 fine
+///   P         some(id)   P                     inv=<digest>, cites     fine (gen checks the citation)
+///   P         none       P                     NOTHING                 refused here
+/// ```
+///
+/// The third shape is a claim about fewer states than its row admits to. The public builders
+/// cannot produce it ([`crate::PredicateClaim`] is the only type with a conjunct builder, and
+/// [`Claim::with_inv`] always records the citation); this check does not rely on that.
+pub(crate) fn check_assumptions(claim: &Claim<'_>) -> Result<(), Failure> {
+    if !claim.kind.is_transition() && !claim.invs.is_empty() && claim.inv_id.is_none() {
+        return Err(hw(
+            Code::Hw10,
+            "the claim assumes a state predicate without citing the invariant claim that establishes it: a block claim is stated under an invariant only through with_inv",
+        ));
+    }
+    Ok(())
+}
+
 /// The shape rule of VER18 5.1 and 5.2: a combinational claim has no flip-flops, a step claim
-/// has some.
-fn check_shape(claim: &Claim<'_>, cut: &CutAig) -> Result<(), Failure> {
+/// has some. And no assumption without a citation ([`check_assumptions`]).
+///
+/// The number of invariant conjuncts a claim is stated under is bounded here too, by
+/// `limits.max_conjuncts`: every conjunct costs a cone digest per predicate build (the proof,
+/// each candidate control, each group control) and a concrete call per enumerated word, so
+/// [`prove`] bounds it itself instead of relying on `gen`'s job-list check.
+fn check_shape(claim: &Claim<'_>, cut: &CutAig, limits: &Limits) -> Result<(), Failure> {
+    check_assumptions(claim)?;
+    if claim.invs.len() > limits.max_conjuncts {
+        return Err(hw(
+            Code::Hw01,
+            format!(
+                "the claim is stated under {} invariant conjuncts, over the limit {}",
+                claim.invs.len(),
+                limits.max_conjuncts
+            ),
+        ));
+    }
     match (claim.kind, cut.s.is_empty()) {
         (Kind::Comb, false) => Err(hw(
             Code::Hw10,
@@ -270,7 +340,7 @@ pub fn obligation_cnf(
     limits.validate()?;
     let cut =
         import(net).map_err(|e| hw(Code::Hw01, format!("the netlist cannot be imported: {e}")))?;
-    check_shape(claim, &cut)?;
+    check_shape(claim, &cut, limits)?;
     let miter = Miter::build(claim, &cut, None, limits)?;
     Ok(miter.encode(true).cnf)
 }
@@ -280,6 +350,9 @@ pub fn prove(claim: &Claim<'_>, net: &FlatNetlist, limits: &Limits) -> Result<Re
     // The claim id is caller text that every message and row will carry: validate it first.
     crate::receipt::id_token("a claim id", &claim.id)?;
     limits.validate()?;
+    if claim.kind.is_transition() {
+        return crate::induct::prove_transition(claim, net, limits);
+    }
     // `write` validates the value and gives the bytes the identity is the hash of.
     let hnlf = hnl_flat::write(net).map_err(|e| {
         hw(
@@ -291,7 +364,7 @@ pub fn prove(claim: &Claim<'_>, net: &FlatNetlist, limits: &Limits) -> Result<Re
     let cut =
         import(net).map_err(|e| hw(Code::Hw01, format!("the netlist cannot be imported: {e}")))?;
 
-    check_shape(claim, &cut)?;
+    check_shape(claim, &cut, limits)?;
 
     // A claim whose forms are only compared by enumeration cannot be accepted where it cannot
     // be enumerated (VER18 7.5): above `enum_bits` nothing would ever compare them.
@@ -385,7 +458,7 @@ pub fn prove(claim: &Claim<'_>, net: &FlatNetlist, limits: &Limits) -> Result<Re
     let spec_sha = sha256_hex(&claim.spec_source);
     let iface = iface(&miter);
     let env_id = claim.env.as_ref().map(|c| c.id.clone());
-    let inv_id = claim.inv.as_ref().map(|c| c.id.clone());
+    let inv_id = claim.inv_id.clone();
     let label = collapse.map_or_else(|| LABEL_SAT_DRAT.to_string(), label_sat_collapsed);
     let collapsed = collapse.map_or(Collapsed::No, Collapsed::Reason);
     let module = net.top.clone();
@@ -417,6 +490,9 @@ pub fn prove(claim: &Claim<'_>, net: &FlatNetlist, limits: &Limits) -> Result<Re
         witness: witnessed,
         diff_start: None,
         label,
+        kind: citing_kind(claim),
+        bounded: None,
+        cites: Vec::new(),
     }];
 
     // A row is emitted for an enumeration only when it supports its own label. The `full`
@@ -467,6 +543,9 @@ pub fn prove(claim: &Claim<'_>, net: &FlatNetlist, limits: &Limits) -> Result<Re
             witness: witnessed,
             diff_start: None,
             label: label.to_string(),
+            kind: citing_kind(claim),
+            bounded: None,
+            cites: Vec::new(),
         });
     }
 
@@ -480,6 +559,7 @@ pub fn prove(claim: &Claim<'_>, net: &FlatNetlist, limits: &Limits) -> Result<Re
                 "control and counterexample models replayed on the AIG evaluator, the concrete specification and hnl_flat::Machine (the hardware-vm simulator is a later slice)"
                     .to_string(),
             ],
+            rows: Vec::new(),
         },
         calibration,
     })
