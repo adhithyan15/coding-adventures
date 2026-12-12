@@ -228,12 +228,23 @@ The parser checks the 32,768-byte outer limit, exact keys/types, prefix-array
 count, and the 4,096-byte UTF-8 length of `state_snapshot_utf8` before parsing
 the nested NN58 snapshot. Prefix and partial numeric values obey the common
 24-byte numeric-token and strict binary64/integer token rules. A conservative
-static size calculation using 24-byte tokens even for bounded integer fields
-and threefold expansion for the 4,096-byte embedded snapshot is 31,408 bytes,
-within the 32,768-byte envelope. The implementation enforces this outer cap
-before parsing. It then checks the snapshot digest and verifies every
-outer identity/cursor field against the strict NN58 state and this
-configuration. No extra field or alternate version is accepted.
+compact-JSON size calculation uses the maximum 24-byte squared-error sum, the
+actual 1-to-3 digit epoch values, one-digit bounded confusion counts, and a
+threefold allowance for escaping the 4,096-byte embedded snapshot. The 100
+completed-record case is only possible at step 400 and has no partial record:
+its record bodies total 13,092 bytes, plus 99 array commas (13,191 bytes). If a
+partial record exists, there are at most 99 completed records; the largest
+case is step 399, with a 13,058-byte completed array and a 149-byte partial
+record. The fixed envelope header, including 64-character hashes and the
+64-byte sequence-ID maximum, contributes 623 bytes with empty array, null
+partial, and empty snapshot placeholders. Replacing those placeholders and
+allowing 3 x 4,096 bytes for embedded-snapshot escaping gives maximum envelope
+sizes of 26,096 bytes at step 400 and 26,112 bytes at step 399. Both fit the
+32,768-byte cap. This is a format-size bound, not a claim about runtime
+behavior. The implementation enforces the outer cap before parsing. It then
+checks the snapshot digest and verifies every outer identity/cursor field
+against the strict NN58 state and this configuration. No extra field or
+alternate version is accepted.
 
 The checkpoint directly carries the dataset, configuration, graph and
 compiler-derived model identities, sequence identity, cursor, exact VM state
@@ -566,7 +577,7 @@ snapshot; they are deliberately not duplicate envelope fields. A checkpoint
 is written only after a completed step, when NN58's gradient buffers are
 zero. Restore compares every directly carried identity and cursor with those
 independently derived values and the inner snapshot before constructing a
-runnable state. The envelope is limited to 16 KiB. Restore rejects malformed
+runnable state. The envelope is limited to 32 KiB. Restore rejects malformed
 or oversized bytes, duplicate or extra keys, unsupported versions, altered
 dataset/config/model/order identity, invalid IDs or types, non-finite values,
 an out-of-range cursor, and cursor/order disagreement. It uses no pickle,
@@ -737,9 +748,9 @@ The application package must provide:
 The bounded CWE-20 obligation applies to input validation at row/config
 parsing, partition membership and row identity, scheduler/cursor mapping,
 checkpoint/inference envelope restore, and logical artifact-name validation.
-Negative controls exercise these boundaries. The explicit 16 KiB envelope
-limit is a local parser resource bound; it does not establish CWE-400
-resource-exhaustion safety or class-wide absence. Hash checks establish only
+Negative controls exercise these boundaries. The explicit 32 KiB checkpoint
+and 16 KiB inference-bundle limits are local parser resource bounds; they do
+not establish CWE-400 resource-exhaustion safety or class-wide absence. Hash checks establish only
 the checked bytes' digest consistency. Warrant validates only its bounded
 integer model, not Python behavior, VM source binding, binary64 arithmetic,
 security classes, or the actual training run. Property/fuzz budgets do not
