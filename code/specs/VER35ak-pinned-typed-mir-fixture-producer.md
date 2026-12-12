@@ -8,6 +8,8 @@ exercises fixed fixtures only; installed MIR composition follows separately.
 VER35al later adds the specific native definition-budget exit6/control. It
 keeps all limits and modes, while distinguishing node overflow from generic
 premise exit4; the original ak slice below exercised three MIR roots.
+VER35am later adds the separately reviewed closed mir-installed context and
+exact admitted installed composition; the original ak fixture slice did not.
 
 ## Closed native mode and compiler phase
 

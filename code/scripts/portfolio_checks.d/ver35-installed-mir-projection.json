@@ -1,0 +1,6 @@
+{
+  "description": "VER35am exact source admission before fixture-tested native installed typed MIR, immutable bytes, expected context/tool/framing/cleanup refusals; no effects or authority verdict.",
+  "commands": [
+    ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_ver35_installed_mir_projection.py"]
+  ]
+}

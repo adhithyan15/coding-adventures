@@ -5,6 +5,9 @@ closed mir-fixture mode, then exercises only fixed source fixtures. No installed
 MIR entry or caller-selected source/path/flags/command is accepted. Source is
 analyzed, never executed. The native program runs only in isolated offline
 roots; no native extractor executes on the host. VER35ak, #21247/#21244.
+VER35am composes the same binary's additional closed mir-installed context in
+ver35_installed_mir_projection.py; this fixture entry still accepts no installed
+or caller-selected source context.
 
     python3 -I /trusted/main/code/scripts/ver35_mir_driver_probe.py \
       --toolchain /trusted/rust-1.100.0-x86_64-unknown-linux-gnu \

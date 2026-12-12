@@ -61,6 +61,7 @@ PROFILES = CASES | {"installed-codec": ("/input/codec/src/lib.rs", "/out/codec.r
                     "typed-mir-unsupported": ("/input/mir-fixture.rs", "/out/mir-projection.json"),
                     "typed-mir-type-error": ("/input/mir-fixture.rs", "/out/mir-projection.json"),
                     "typed-mir-definition-budget": ("/input/mir-fixture.rs", "/out/mir-projection.json"),
+                    "typed-mir-installed": ("/input/codec/src/lib.rs", "/out/mir-projection.json"),
                     "fixed-driver-valid": ("/input/fixed-driver-fixture.rs", "/out/fixed-driver-observation.txt"),
                     "fixed-driver-type-error": ("/input/fixed-driver-fixture.rs", "/out/fixed-driver-observation.txt"),
                     "native-positive": ("/input/native.rs", "/out/native-fixture"),
@@ -73,7 +74,7 @@ MIR_PREFIX = (b"// WARNING: This output format is intended for human consumers o
 DRIVER_BUILDS = frozenset(("trusted-driver-build", "trusted-definition-driver-build"))
 DEFINITION_RUNS = frozenset(("definition-driver-valid", "definition-driver-unsupported", "definition-driver-type-error",
                             "definition-driver-argument-error", "definition-driver-installed"))
-TYPED_MIR_RUNS = frozenset(("typed-mir-valid", "typed-mir-unsupported", "typed-mir-type-error", "typed-mir-definition-budget"))
+TYPED_MIR_RUNS = frozenset(("typed-mir-valid", "typed-mir-unsupported", "typed-mir-type-error", "typed-mir-definition-budget", "typed-mir-installed"))
 DRIVER_RUNS = DEFINITION_RUNS | TYPED_MIR_RUNS | {"fixed-driver-valid", "fixed-driver-type-error"}
 
 
@@ -260,6 +261,8 @@ def _arguments(name, image, case):
 
 
 def _profile_argv(case):
+    if case == "typed-mir-installed":
+        return ("/opt/rust/bin/ver35-definition-driver", "mir-installed")
     if case in TYPED_MIR_RUNS:
         return ("/opt/rust/bin/ver35-definition-driver", "mir-fixture")
     if case == "definition-driver-installed":
@@ -278,10 +281,10 @@ def _case(case, frame):
     projection = None
     definition_count = None
     valid = status == 0 and not stdout and not stderr and len(artifact) >= 256 and artifact.startswith(b"!<arch>\n")
-    if case == "typed-mir-valid":
+    if case in ("typed-mir-valid", "typed-mir-installed"):
         from ver35_mir_projection import ProjectionError, decode_projection
         try:
-            decode_projection(artifact, profile="fixed-fixture")
+            decode_projection(artifact, profile="installed-codec" if case == "typed-mir-installed" else "fixed-fixture")
         except ProjectionError:
             raise CompilerError("typed MIR projection refused") from None
         valid = status == 0 and not stdout and not stderr

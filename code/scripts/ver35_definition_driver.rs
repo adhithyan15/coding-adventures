@@ -378,6 +378,9 @@ fn main() -> std::process::ExitCode {
         (Some(mode), None) if mode == "mir-fixture" => {
             Some(("ver35_definition_fixture", "/input/mir-fixture.rs", true))
         }
+        (Some(mode), None) if mode == "mir-installed" => {
+            Some(("wasm_leb128", "/input/codec/src/lib.rs", true))
+        }
         _ => None,
     };
     let Some((crate_name, source, project_mir)) = context else {
