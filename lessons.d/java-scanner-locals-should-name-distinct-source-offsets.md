@@ -1,3 +1,7 @@
+---
+category: Compiler / VM / language pipeline
+---
+
 # Java scanner locals should name distinct source offsets
 
 ### The compile failure

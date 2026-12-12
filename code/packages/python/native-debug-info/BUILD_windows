@@ -1,3 +1,2 @@
-uv venv --quiet --clear
-uv pip install -e ../debug-sidecar -e .[dev] --quiet
-.venv\Scripts\python -m pytest tests/ -v --cov=native_debug_info --cov-report=term-missing
+REM # build-tool: deps=python/test-bootstrap,python/debug-sidecar
+set PYTHONPATH=src;..\test-bootstrap\src;..\debug-sidecar\src&& python tests\run_tests.py

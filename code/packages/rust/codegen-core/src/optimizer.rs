@@ -4,19 +4,17 @@
 //! faster) equivalent IR value without changing the program's observable
 //! semantics.
 //!
-//! ## Two concrete optimizers
+//! ## Concrete optimizer
 //!
 //! ```text
 //! CIROptimizer        — re-exported from jit-core
 //!   Input:  Vec<CIRInstr>
 //!   Output: Vec<CIRInstr>
 //!   Passes: constant folding + dead-code elimination
-//!
-//! IrProgramOptimizer  — defined here, wraps ir-optimizer::IrOptimizer
-//!   Input:  IrProgram
-//!   Output: IrProgram
-//!   Passes: NOP stripping (IrOp::Nop removal)
 //! ```
+//!
+//! (The former `IrProgramOptimizer` wrapper over compiler-ir was removed
+//! in LANG106 phase 1; the trait stays generic over any IR.)
 //!
 //! ## The `Optimizer<IR>` trait
 //!
@@ -24,22 +22,12 @@
 //! an `Option<Box<dyn Optimizer<IR>>>` without knowing the concrete type.
 //!
 //! ```rust
-//! use codegen_core::optimizer::{Optimizer, IrProgramOptimizer};
-//! use compiler_ir::{IrProgram, IrInstruction};
-//! use compiler_ir::opcodes::IrOp;
+//! use codegen_core::optimizer::Optimizer;
+//! use codegen_core::{CIRInstr, CIROptimizer};
 //!
-//! let mut prog = IrProgram::new("_start");
-//! prog.add_instruction(IrInstruction::new(IrOp::Nop, vec![], 0));
-//! prog.add_instruction(IrInstruction::new(IrOp::Halt, vec![], 1));
-//!
-//! let opt = IrProgramOptimizer;
-//! let result = opt.optimize(prog);
-//! // Nop was removed; only Halt remains.
-//! assert_eq!(result.instructions.len(), 1);
+//! let instrs = vec![CIRInstr::new("ret_void", None::<&str>, vec![], "void")];
+//! assert_eq!(CIROptimizer.optimize(instrs).len(), 1);
 //! ```
-
-use compiler_ir::IrProgram;
-use ir_optimizer::IrOptimizer;
 
 // ── Optimizer trait ───────────────────────────────────────────────────────────
 
@@ -88,50 +76,11 @@ impl Optimizer<Vec<CIRInstr>> for CIROptimizer {
     }
 }
 
-// ── IrProgramOptimizer ────────────────────────────────────────────────────────
-
-/// A thin wrapper around `ir_optimizer::IrOptimizer` that implements
-/// `Optimizer<IrProgram>`.
-///
-/// This is the compiled-language path optimizer (Nib, Brainfuck, Algol-60).
-/// It currently strips `IrOp::Nop` instructions; future passes will add
-/// constant folding and peephole optimizations.
-///
-/// ## Why wrap instead of using `IrOptimizer` directly?
-///
-/// `IrOptimizer` does not implement the `Optimizer<IrProgram>` trait from
-/// this crate.  The wrapper provides the glue without modifying the
-/// `ir-optimizer` crate.
-pub struct IrProgramOptimizer;
-
-impl Optimizer<IrProgram> for IrProgramOptimizer {
-    /// Optimize `ir` by removing `Nop` instructions.
-    ///
-    /// ```rust
-    /// use codegen_core::optimizer::{Optimizer, IrProgramOptimizer};
-    /// use compiler_ir::{IrProgram, IrInstruction};
-    /// use compiler_ir::opcodes::IrOp;
-    ///
-    /// let mut prog = IrProgram::new("_start");
-    /// prog.add_instruction(IrInstruction::new(IrOp::Nop, vec![], 0));
-    /// prog.add_instruction(IrInstruction::new(IrOp::Halt, vec![], 1));
-    ///
-    /// let result = IrProgramOptimizer.optimize(prog);
-    /// assert_eq!(result.instructions.len(), 1);
-    /// assert_eq!(result.instructions[0].opcode, IrOp::Halt);
-    /// ```
-    fn optimize(&self, ir: IrProgram) -> IrProgram {
-        IrOptimizer.optimize(&ir)
-    }
-}
-
 // ── Tests ─────────────────────────────────────────────────────────────────────
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use compiler_ir::{IrInstruction, IrProgram};
-    use compiler_ir::opcodes::IrOp;
     use jit_core::cir::CIROperand;
 
     // Test 1: CIROptimizer implements Optimizer<Vec<CIRInstr>>
@@ -154,33 +103,5 @@ mod tests {
         ];
         let out = opt.optimize(instrs);
         assert_eq!(out.len(), 2);
-    }
-
-    // Test 3: IrProgramOptimizer strips NOPs
-    #[test]
-    fn ir_optimizer_strips_nops() {
-        let mut prog = IrProgram::new("_start");
-        prog.add_instruction(IrInstruction::new(IrOp::Nop, vec![], 0));
-        prog.add_instruction(IrInstruction::new(IrOp::Halt, vec![], 1));
-        let result = IrProgramOptimizer.optimize(prog);
-        assert_eq!(result.instructions.len(), 1);
-        assert_eq!(result.instructions[0].opcode, IrOp::Halt);
-    }
-
-    // Test 4: IrProgramOptimizer is identity on programs with no NOPs
-    #[test]
-    fn ir_optimizer_passthrough_no_nops() {
-        let mut prog = IrProgram::new("main");
-        prog.add_instruction(IrInstruction::new(IrOp::Halt, vec![], 0));
-        let result = IrProgramOptimizer.optimize(prog);
-        assert_eq!(result.instructions.len(), 1);
-    }
-
-    // Test 5: IrProgramOptimizer preserves entry_label
-    #[test]
-    fn ir_optimizer_preserves_entry() {
-        let prog = IrProgram::new("my_entry");
-        let result = IrProgramOptimizer.optimize(prog);
-        assert_eq!(result.entry_label, "my_entry");
     }
 }

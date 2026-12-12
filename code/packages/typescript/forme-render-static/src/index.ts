@@ -172,7 +172,9 @@ const renderStatic = defineStage({
       // multi-tenant systems should wire the sanitizer in between
       // parser and renderer; documented in README.
       const renderDocument = rewriteAssetReferences(node.document, node.assetRefs);
-      const bodyHtml = toHtml(renderDocument);
+      // Code blocks scroll horizontally inside the page (theme `overflow-x:
+      // auto`), so they must also be focusable and named (PF02 / WCAG 2.1.1).
+      const bodyHtml = toHtml(renderDocument, { focusableCodeBlocks: true });
       const interactivity = selectPageInteractivity(route, bodyHtml, preparedInteractivity);
       if (preparedInteractivity.byRoute.has(route)) renderedInteractivityRoutes.add(route);
 

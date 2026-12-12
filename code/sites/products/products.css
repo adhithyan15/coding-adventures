@@ -5,24 +5,51 @@
  * always visible. Nothing animates, so prefers-reduced-motion only has to
  * keep smooth scrolling off. The layout is one column up to 40rem, so it
  * holds at a 360px viewport with no horizontal page scroll.
+ *
+ * The colour tokens (:root and the dark scheme) are written in Lattice in
+ * tokens.lattice and compiled in front of this file (site-styles.ts).
  */
-:root {
-  --bg: #fbfaf6; --fg: #15231f; --muted: #3f4f49; --card: #ffffff; --line: #c9d1cc;
-  --accent: #a82c10; --link: #0b5a8f; --focus: #0b5a8f;
-  --live: #0b5a2b; --ready: #0b5a8f; --proto: #7a4a00; --research: #5a2a8a; --spec: #4a4a4a;
-}
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #101816; --fg: #eef3f0; --muted: #b8c6bf; --card: #18221f; --line: #34443e;
-    --accent: #ff9b80; --link: #8cc8f5; --focus: #8cc8f5;
-    --live: #7fdc9f; --ready: #8cc8f5; --proto: #f0c070; --research: #d2aef5; --spec: #c8c8c8;
-  }
+/* Benefits-first product introductions. Every selector is scoped so the
+ * per-page CSS slicer leaves this design out of ordinary product pages. */
+.showcase { padding: 2rem 0 2.5rem; }
+.showcase-grid { display: grid; gap: 2.5rem; align-items: center; padding: 1.5rem 0 2rem; }
+.showcase-wordmark { font: 800 2rem/1.1 ui-sans-serif, system-ui, sans-serif; letter-spacing: -0.08em; margin: 0 0 2.5rem; }
+.showcase-dot { color: var(--accent); }
+.showcase-eyebrow { font: 700 0.75rem/1.5 ui-sans-serif, system-ui, sans-serif; letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); margin: 0 0 0.8rem; }
+.showcase h1 { font-size: clamp(2.75rem, 6vw, 4.75rem); line-height: 1.02; letter-spacing: -0.045em; max-width: none; margin: 0 0 1.2rem; }
+.showcase-summary { max-width: 40ch; font-size: 1.05rem; line-height: 1.75; color: var(--muted); }
+.showcase-actions { display: flex; flex-wrap: wrap; gap: 1rem 1.4rem; align-items: center; margin: 1.8rem 0 0; }
+.showcase-secondary { font-weight: 650; text-underline-offset: 0.25em; }
+.showcase-flow { background: var(--fg); color: var(--bg); border-radius: 1.25rem; padding: clamp(1.3rem, 4vw, 2.2rem); }
+.showcase-flow .showcase-eyebrow { color: inherit; opacity: 0.8; }
+.showcase-flow h2 { font: 500 1.75rem/1.2 Georgia, serif; margin-bottom: 1.8rem; }
+.showcase-flow ol { padding: 0; margin: 0; list-style: none; }
+.showcase-flow li { display: grid; grid-template-columns: 2rem minmax(0, 1fr); gap: 0.8rem; padding: 1.3rem 0; border-top: 1px solid currentColor; }
+.showcase-flow h3 { font-size: 0.95rem; margin: 0 0 0.4rem; }
+.showcase-flow p { margin: 0; font-size: 0.85rem; line-height: 1.7; }
+.flow-index { font: 500 0.75rem/1.8 ui-monospace, monospace; }
+.benefit-grid { display: grid; gap: 1rem; }
+.benefit-card { border: 1px solid var(--line); border-radius: 0.8rem; padding: 1.5rem; background: var(--card); }
+.benefit-card h3 { font: 650 1.05rem/1.3 ui-sans-serif, system-ui, sans-serif; margin-bottom: 0.75rem; }
+.benefit-card p { font-size: 0.95rem; color: var(--muted); margin-bottom: 0; }
+.benefit-card .benefit-number { color: var(--accent); font: 700 0.75rem/1.4 ui-monospace, monospace; margin: 0 0 1.6rem; }
+@media (min-width: 48rem) {
+  .showcase-grid { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 3rem; }
+  .benefit-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 * { box-sizing: border-box; }
 html { scroll-behavior: smooth; -webkit-text-size-adjust: 100%; }
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
 body { margin: 0; background: var(--bg); color: var(--fg);
-  font: 1rem/1.6 ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+  font: 1rem/1.6 ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  /* PF02: long unbreakable tokens (test names, crate paths, URLs) in captions,
+   * evidence lists and card text otherwise set the min-content width of their
+   * block/grid parents and push the page past a 320px viewport. `anywhere`
+   * (unlike `break-word`) also lowers min-content, so grid/flex items shrink.
+   * Code and tables opt back out below: they scroll inside their own boxes
+   * instead of being re-flowed. */
+  overflow-wrap: anywhere; }
+pre, table, .table-wrap { overflow-wrap: normal; }
 .shell { max-width: 62rem; margin: 0 auto; padding: 0 1rem; }
 a { color: var(--link); text-underline-offset: 0.15em; }
 a:focus-visible, pre:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; border-radius: 2px; }
@@ -55,7 +82,13 @@ pre { background: var(--card); border: 1px solid var(--line); border-radius: 6px
 code { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 0.9em; overflow-wrap: anywhere; }
 pre code { overflow-wrap: normal; }
 .command { margin: 1rem 0; }
-figcaption { margin-top: 0.5rem; }
+/* Captions may hold long unbroken identifiers (test names, commands): wrap them. */
+figcaption { margin-top: 0.5rem; overflow-wrap: anywhere; }
+/* Screenshots (PF01 section 7): never wider than the column, aspect ratio kept
+   by the width and height attributes; no inline style, so a strict CSP holds. */
+.screenshot { margin: 1rem 0; }
+.screenshot img { display: block; max-width: 100%; height: auto; border: 1px solid var(--line); border-radius: 4px; }
+.screenshot code { overflow-wrap: anywhere; word-break: break-all; }
 .evidence, .paths { padding-left: 1.25rem; }
 .evidence li, .timeline li { margin-bottom: 0.5rem; }
 .evidence .badge { display: inline-block; }
@@ -185,3 +218,28 @@ td.ok { color: var(--live); font-weight: 700; } td.no { color: var(--accent); fo
 .readme p, .readme li { overflow-wrap: anywhere; }
 section h4 { margin: 1rem 0 0.35rem; }
 abbr[title] { text-decoration: underline dotted; text-underline-offset: 0.2em; }
+
+/* MD05: Mermaid diagrams drawn at build time and shown with <img>.
+   The picture is opaque light artwork on a light panel in both colour schemes,
+   because an SVG loaded through <img> cannot see the page theme: connectors,
+   arrowheads and labels keep their contrast.  The intrinsic width/height
+   attributes reserve the aspect ratio (no layout shift); max-width scales the
+   image down; min-width: 0 stops a flex/grid parent being forced wider. */
+figure.diagram { margin: 1.25rem 0; min-width: 0; max-width: 100%; }
+.diagram-frame { background: #ffffff; border: 1px solid var(--line); border-radius: 6px; padding: 0.5rem; max-width: 100%; box-sizing: border-box; }
+.diagram-frame img { display: block; max-width: 100%; height: auto; margin: 0 auto; }
+/* Dense drawings (natural width > 640): shrink to fit the column but never below 640px,
+   so labels stay about 13px; a narrower frame scrolls sideways.  Very wide drawings
+   (> 960) are shown at natural size and scroll. */
+.diagram-scroll { overflow-x: auto; }
+.diagram-scroll img { width: auto; max-width: 100%; min-width: 640px; margin: 0; }
+.diagram-natural img { max-width: none; min-width: 0; }
+.diagram-scroll:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+.diagram-hint, figure.diagram figcaption { color: var(--muted); margin: 0.4rem 0; }
+.diagram-relations { margin: 0.5rem 0; }
+.diagram-relations li { overflow-wrap: anywhere; }
+.diagram-source { margin: 0.5rem 0; }
+.diagram-source summary, details.diagram-relations summary { cursor: pointer; }
+.diagram-source summary:focus-visible, details.diagram-relations summary:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+.diagram-note { border-left: 4px solid var(--accent); background: var(--card); padding: 0.6rem 1rem; border-radius: 0 6px 6px 0; margin: 0.5rem 0 1rem; }
+@media print { .diagram-scroll { overflow: visible; } .diagram-scroll img { max-width: 100%; } }
