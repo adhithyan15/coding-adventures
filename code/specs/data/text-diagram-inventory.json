@@ -16,11 +16,11 @@
     "Symlinks, non-regular files, over-limit files, binary files, unsupported-safe-open platforms and read races are skipped and counted."
   ],
   "scanner": "code/scripts/text_diagram_inventory.py",
-  "filesScanned": 132027,
-  "trackedPathsEnumerated": 411902,
-  "scannablePathsEnumerated": 132051,
-  "outOfScopePaths": 279851,
-  "bytesRead": 710934527,
+  "filesScanned": 132047,
+  "trackedPathsEnumerated": 411923,
+  "scannablePathsEnumerated": 132071,
+  "outOfScopePaths": 279852,
+  "bytesRead": 711052474,
   "scanBudgets": {
     "maxTrackedPaths": 500000,
     "maxTrackedPathBytes": 67108864,
@@ -45,10 +45,10 @@
     "upgraded_existing_renderer": 1
   },
   "excludedBlocks": {
-    "code_or_transcript_fence": 28189,
+    "code_or_transcript_fence": 28188,
     "comment_markdown_or_ascii_table": 802,
     "comment_terminal_transcript": 703,
-    "markdown_table": 12549,
+    "markdown_table": 12548,
     "terminal_transcript": 31
   },
   "reviewManifest": "code/specs/data/text-diagram-inventory-review.json",
@@ -22555,8 +22555,8 @@
     },
     {
       "path": "code/packages/typescript/forme-doc-syntax-highlighter/tests/highlighter.test.ts",
-      "lineStart": 247,
-      "lineEnd": 249,
+      "lineStart": 376,
+      "lineEnd": 378,
       "context": "source_comment",
       "kind": "unicode",
       "sourceSha256": "892fee8b18b62341c233a1a1ea94741d219f063b4716bf147a8626389af72238",
