@@ -1,0 +1,125 @@
+{
+  "slug": "spice",
+  "name": "SPICE circuit simulation",
+  "line": "Machines",
+  "status": "Ready",
+  "evidence": [
+    {
+      "badge": "Tested",
+      "path": "code/packages/python/spice-netlist-parser",
+      "note": "Python netlist parser: 687 tests, all ok, run from this checkout with python3 tests/run_tests.py (the command below)"
+    },
+    {
+      "badge": "Tested",
+      "path": "code/packages/python/spice-engine",
+      "note": "Python MNA engine: 707 tests, all ok, run from this checkout with the lane's BUILD command (PYTHONPATH=src:../test-bootstrap/src:../device-physics/src:../mosfet-models/src python3 tests/run_tests.py)"
+    },
+    {
+      "badge": "Tested",
+      "path": "code/packages/rust/spice-netlist-parser",
+      "note": "Rust parser and CLI: cargo test --offline reported 285 passed in its largest test binary and no failures (other binaries: 8, 3 and 0 tests)"
+    },
+    {
+      "badge": "Conformance",
+      "path": "code/grammars/spice/berkeley-v1-cli-corpus.json",
+      "note": "A repository-written corpus of Berkeley-style decks and expected JSON, read by the Rust, Python and TypeScript CLI contract tests. It is our own corpus of the supported subset, not the upstream ngspice or Berkeley test suite"
+    },
+    {
+      "badge": "Mirror",
+      "path": "code/packages/typescript/spice-engine",
+      "note": "The engine and parser exist in Python, Rust and TypeScript lanes with the same analyses; the TypeScript lane was not run for this page"
+    }
+  ],
+  "pitch": "A SPICE netlist parser and an analog circuit simulator written from scratch, which solve DC, AC, transient, noise and other analyses of resistor, capacitor, inductor, diode, BJT and MOSFET circuits.",
+  "why": "SPICE is how circuits were checked before they were built, and its algorithm, modified nodal analysis, is small enough to read in one sitting. Writing it here connects the transistor models in the Machines line to the logic gates built on top of them: a gate's behaviour can be simulated as voltages and currents, not just as ones and zeros. The Berkeley-compatible deck format also means a reader can write a circuit in the notation textbooks use and run it here.",
+  "how": [
+    "The engine builds one equation per circuit node (modified nodal analysis), linearises non-linear devices and iterates until the answer settles. The Python lane's history shows the steps in order: DC and transient first (#1353), then trapezoidal integration, BJTs, AC sweeps, .TF, .DC, .SENS, Monte Carlo, noise, controlled sources, waveform sources and convergence aids (#2339 to #3137).",
+    "A netlist parser turns SPICE text into the engine's circuit objects. It handles engineering suffixes (1k, 1u), + continuation lines, comments, .subckt expansion, .model cards for diodes, BJTs and Level-1 MOSFETs, and analysis cards such as .op, .dc, .ac, .tran, .tf, .noise.",
+    "Rust and TypeScript lanes were added in May 2026 (#3153, #3154) and later gained a command-line contract: spice-netlist-parser inspect --json lists the analyses a deck asks for and run --json executes them and prints the results as JSON. Shared decks and expected output live in code/grammars/spice/.",
+    "A later wave added tool-compatibility profiles for LTspice parameter sweeps and ngspice control loops (#18552, #18565, #18569, #18588), and a Mosaic workbench (spice-mosaic-app, mosaic-pkg-spice-workbench) that edits a deck, captures a small schematic and shows a table and waveform. The workbench is a native Mosaic app, not a web page."
+  ],
+  "demo": {
+    "kind": "none",
+    "href": "",
+    "label": ""
+  },
+  "commands": [
+    {
+      "cmd": "cd code/packages/python/spice-netlist-parser && PYTHONPATH=src:../test-bootstrap/src:../device-physics/src:../mosfet-models/src:../spice-engine/src python3 tests/run_tests.py | tail -2",
+      "expected": "Exit code 0. The last two lines read 'ok 686 - ...' and 'ok 687 - ...'; all 687 tests are ok and none is 'not ok'. Observed with Python 3.13."
+    },
+    {
+      "cmd": "printf '* Divider\\nV1 in 0 DC 5\\nR1 in out 1k\\nR2 out 0 1k\\n.op\\n.end\\n' | cargo run --offline -q --manifest-path code/packages/rust/spice-netlist-parser/Cargo.toml -- run --json -",
+      "expected": "Exit code 0. Prints one line of JSON containing an op analysis with V(in) 5.000000e+00, V(out) 2.500000e+00, I(V1) -2.500000e-03 and \"title\":\"Divider\". The first build compiles the crate, so it takes longer."
+    },
+    {
+      "cmd": "printf 'Divider\\nV1 in 0 DC 5\\nR1 in out 1k\\nR2 out 0 1k\\n.op\\n.end\\n' | cargo run --offline -q --manifest-path code/packages/rust/spice-netlist-parser/Cargo.toml -- run --json -",
+      "expected": "Exit code 1, with 'SPICE_CLI_ERROR: line 1: diode expects 4 fields, got 1' on stderr. This is the known title bug: the same deck as above, but with the title line missing its leading '*', has its first line read as a card (here a diode, because the word starts with D) instead of as the title."
+    }
+  ],
+  "limitations": [
+    "There is no deployed SPICE demo. The electronics-visualizers app does not import any SPICE package: its src/App.tsx uses only the electronics, power-supply and ui-components packages, its deploy workflow does not build the SPICE packages, and its README only says the work leads toward SPICE-like analysis. The one SPICE user interface, the Mosaic workbench, has no web deploy workflow. So this product is Ready, not Live.",
+    "Known Berkeley-compatibility bug, still present at HEAD (2026-12-12): a first line that is not a comment is parsed as a card, not as the title, so a deck that begins with a plain title line such as 'Voltage divider' fails to parse or is misread, as the third command above shows. Real Berkeley SPICE always treats line 1 as the title. The title is only taken from a leading '*' comment. The logic is in berkeley_logical_cards in the Python parser (code/packages/python/spice-netlist-parser/src/spice_netlist_parser/parser.py), has been there since the first parser (#3193, 2026-05-14), and the TypeScript parser has the same logic. A fix with a regression test is still open.",
+    "Supported device and card coverage is a subset: R, C, L, V, I, D, Q, M (Level 1), and the controlled sources. The compatibility profiles for LTspice and ngspice cover the specific sweep and control forms in the corpora, not those tools in general.",
+    "Test counts come from the Python and Rust lanes only. The TypeScript lane was not run here because its dependencies are not installed in this checkout.",
+    "The Conformance corpus is written in this repository, so it checks consistency with our own reading of the Berkeley format, not with the upstream ngspice test suite."
+  ],
+  "timeline": [
+    {
+      "pr": 1353,
+      "date": "2026-04-25",
+      "note": "First spice-engine: modified nodal analysis with DC and transient analysis."
+    },
+    {
+      "pr": 2339,
+      "date": "2026-05-08",
+      "note": "Trapezoidal integration, adaptive timestep and correct initial conditions for capacitors and inductors; BJTs, AC, .TF, .DC, .SENS, Monte Carlo and noise follow the same day (#2342 to #2370)."
+    },
+    {
+      "pr": 3153,
+      "date": "2026-05-13",
+      "note": "Rust DC engine core; the TypeScript lane follows the same day (#3154)."
+    },
+    {
+      "pr": 3193,
+      "date": "2026-05-14",
+      "note": "Python netlist parser, including the title-handling logic discussed under limitations."
+    },
+    {
+      "pr": 14513,
+      "date": "2026-09-07",
+      "note": "Berkeley SPICE syntax corpus gate; the CLI contract (#14539) and runnable analysis inspection API (#14575) follow on 2026-09-08."
+    },
+    {
+      "pr": 18552,
+      "date": "2026-10-29",
+      "note": "Tool compatibility profiles; LTspice parameter sweeps (#18565, #18569) and ngspice control loops (#18588) land the same day."
+    },
+    {
+      "pr": 20768,
+      "date": "2026-12-03",
+      "note": "Python SPICE packages moved onto the shared test-bootstrap runner (the lane used for the test counts above)."
+    }
+  ],
+  "paths": [
+    "code/packages/python/spice-engine",
+    "code/packages/python/spice-netlist-parser",
+    "code/packages/rust/spice-engine",
+    "code/packages/rust/spice-netlist-parser",
+    "code/packages/rust/spice-mosaic-app",
+    "code/packages/typescript/spice-engine",
+    "code/packages/typescript/spice-netlist-parser",
+    "code/packages/mosaic/mosaic-pkg-spice-workbench",
+    "code/grammars/spice",
+    "code/specs/spice-engine.md",
+    "code/specs/spice-tool-compatibility.md",
+    "code/specs/berkeley-spice-v1-release-readiness.md",
+    "code/programs/typescript/electronics-visualizers",
+    ".github/workflows/deploy-electronics-visualizers.yml"
+  ],
+  "builtFrom": [
+    "mosaic"
+  ],
+  "usedBy": [],
+  "posts": []
+}

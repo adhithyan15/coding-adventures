@@ -1,0 +1,138 @@
+{
+  "slug": "documents",
+  "name": "Documents",
+  "line": "Interfaces & Apps",
+  "status": "Live",
+  "evidence": [
+    {
+      "badge": "Conformance",
+      "path": "code/packages/typescript/commonmark-parser",
+      "note": "Ran the TypeScript lane that the deployed playground imports, with its BUILD file: 652 'ok - example N' lines and no failures (714 tests in all, the rest being the package's own tests), against the CommonMark 0.31.2 corpus"
+    },
+    {
+      "badge": "Conformance",
+      "path": "code/packages/python/commonmark-parser/tests/test_commonmark_spec.py",
+      "note": "Ran the Python lane here: its test runner reported 652 spec/example cases ok and no 'not ok' lines (684 ok in total, the rest being the package's own parse tests), against the CommonMark 0.31.2 corpus"
+    },
+    {
+      "badge": "Conformance",
+      "path": "code/packages/go/commonmark/commonmark_test.go",
+      "note": "Ran the Go lane here: go test -v -run TestCommonMarkSpec reported 652 passing subtests and no failures"
+    },
+    {
+      "badge": "Conformance",
+      "path": "code/specs/fixtures/commonmark-0.31.2/spec.json",
+      "note": "The pinned official corpus; code/scripts/commonmark_conformance.py validated it here as 652 examples plus 16 renderer cases. This checks the corpus file, not any parser"
+    },
+    {
+      "badge": "Cross-language",
+      "path": "code/packages/typescript/document-ast",
+      "note": "Document AST packages exist in 12 language directories under code/packages (counted with ls); CommonMark parser packages exist in 9 (csharp, fsharp, go, haskell, perl, python, rust, swift, typescript). Only the TypeScript, Python and Go lanes were run for this page"
+    }
+  ],
+  "pitch": "A Markdown editor that runs entirely in your browser, built on a CommonMark parser written in this repository and checked against all 652 examples of the CommonMark 0.31.2 spec.",
+  "why": "Document formats are a good test of a parser: Markdown looks simple, but the CommonMark spec has 652 worked examples for edge cases such as nested lists, lazy continuation lines and emphasis delimiters, and a parser either reproduces the expected HTML for each one or it does not. The Documents line also asks a design question: if you want to read Markdown, AsciiDoc or LaTeX and write HTML, DOCX or a layout, do you need a converter for every pair? A shared document tree (the Document AST) reduces that to one parser per input format and one renderer per output format.",
+  "how": [
+    "The Document AST (spec TE00) is a set of format-agnostic types: blocks such as headings, lists and code blocks, and inlines such as emphasis and links. In TypeScript it is a types-only package with no runtime code.",
+    "A parser turns source text into that tree. commonmark-parser implements CommonMark 0.31.2; asciidoc-parser does the same for AsciiDoc; a separate gfm-parser adds the GitHub Flavored Markdown extensions (spec TE04).",
+    "Renderers read the tree. document-ast-to-html produces HTML, and the repository also has document-ast-to-docx and document-ast-to-layout packages. A sanitizer package (spec TE02) cleans untrusted trees and HTML.",
+    "The playground (code/programs/typescript/commonmark-demo) is a Vite app that imports the TypeScript parser and HTML renderer and runs them in the page; no server is involved. Its deploy workflow copies the build to the commonmark/ directory on GitHub Pages.",
+    "One copy of the official corpus now lives in code/specs/fixtures/commonmark-0.31.2/spec.json, with provenance and a stdlib-only Python validator (spec TE01-commonmark-portable-conformance). Individual language lanes still carry their own spec.json copies, so the lanes read local files rather than that central one."
+  ],
+  "demo": {
+    "kind": "app",
+    "href": "/coding-adventures/commonmark/",
+    "label": "Open the CommonMark playground"
+  },
+  "commands": [
+    {
+      "cmd": "python3 code/scripts/commonmark_conformance.py",
+      "expected": "Exit 0. Prints: validated 652 CommonMark 0.31.2 examples and 16 renderer cases. This validates the corpus and renderer vectors only, not a parser."
+    },
+    {
+      "cmd": "cd code/packages/python/commonmark-parser && PYTHONPATH=\"src:../test-bootstrap/src:../document-ast/src:../document-ast-to-html/src\" python3 tests/run_tests.py | grep -c '^ok .*spec/example'",
+      "expected": "Exit 0 (of python3). Prints 652: every CommonMark 0.31.2 example passed in the Python lane, with no 'not ok' lines. Observed with Python 3.13 and Python 3.12 available; needs no installed packages."
+    },
+    {
+      "cmd": "cd code/packages/go/commonmark && go test -v -run TestCommonMarkSpec . | grep -c -- '--- PASS: TestCommonMarkSpec/'",
+      "expected": "Exit 0 (of go test). Prints 652 passing subtests, no failures."
+    },
+    {
+      "cmd": "cd code/packages/typescript/commonmark-parser && bash BUILD",
+      "expected": "Exit 0. Installs the lane's local dependencies with npm ci, builds, and runs the tests; the TAP summary reports 714 pass and 0 fail, including 652 'ok - example N' lines for the CommonMark corpus. Needs Node.js and npm."
+    }
+  ],
+  "limitations": [
+    "The 652/652 figure was verified by running three lanes: TypeScript (the one the deployed playground uses), Python and Go. The other six CommonMark lanes were not run for this page, so the figure is not claimed for them.",
+    "AsciiDoc and GFM have parsers in several languages, but there is no deployed AsciiDoc or GFM demo: the asciidoc-demo and markdown-canvas-demo programs exist in the repository without a deploy workflow. This page does not report an AsciiDoc or GFM conformance count.",
+    "The LaTeX crate (rust/latex) is a LaTeX tokenizer and parser aimed at math and document structure, and the PDF crate (rust/pdf) is a PDF writer; this page did not verify that either one is wired into the Document AST pipeline. The LaTeX document-AST spec (LTXDOC01) describes itself as a spec shipped before implementation. They are not part of the 652/652 claim.",
+    "The corpus is duplicated: the central fixture exists, but the lanes have not all migrated to it, so a lane can drift from the central file unless a check compares them.",
+    "The products site's own Markdown docs pages parse Markdown with forme-parse-markdown, which uses the gfm-parser package, not commonmark-parser; the demo and the site share the Document AST types, not the parser."
+  ],
+  "timeline": [
+    {
+      "pr": 266,
+      "date": "2026-03-24",
+      "note": "Document AST split into four packages: the shared tree, a CommonMark parser, an HTML renderer and a combined package."
+    },
+    {
+      "pr": 269,
+      "date": "2026-03-24",
+      "note": "Document AST packages ported to Python."
+    },
+    {
+      "pr": 299,
+      "date": "2026-03-25",
+      "note": "The live Markdown preview app, built with this repository's own parser and renderer."
+    },
+    {
+      "pr": 331,
+      "date": "2026-03-25",
+      "note": "A dedicated GFM parser, and the Document AST extended for the GFM extensions."
+    },
+    {
+      "pr": 494,
+      "date": "2026-04-04",
+      "note": "AsciiDoc parser across the supported languages, plus a TypeScript web demo."
+    },
+    {
+      "pr": 6714,
+      "date": "2026-06-26",
+      "note": "New Rust crate for a catcode tokenizer for full LaTeX, the first step of the LaTeX parser ladder (spec LTX01)."
+    },
+    {
+      "pr": 13964,
+      "date": "2026-09-02",
+      "note": "The PDF crate's object model and file-structure writer, written from scratch."
+    },
+    {
+      "pr": 18174,
+      "date": "2026-10-25",
+      "note": "Central conformance fixture for CommonMark 0.31.2: the official 652-example corpus with provenance, schemas and a validator."
+    }
+  ],
+  "paths": [
+    "code/programs/typescript/commonmark-demo",
+    ".github/workflows/deploy-commonmark.yml",
+    "code/specs/TE00-document-ast.md",
+    "code/specs/TE01-commonmark-parser.md",
+    "code/specs/TE01-commonmark-portable-conformance.md",
+    "code/specs/TE03-asciidoc-parser.md",
+    "code/specs/TE04-gfm-extensions.md",
+    "code/specs/LTXDOC01-latex-document-ast.md",
+    "code/specs/fixtures/commonmark-0.31.2/spec.json",
+    "code/scripts/commonmark_conformance.py",
+    "code/packages/typescript/document-ast",
+    "code/packages/typescript/commonmark-parser",
+    "code/packages/typescript/commonmark",
+    "code/packages/typescript/document-ast-to-html",
+    "code/packages/python/commonmark-parser",
+    "code/packages/go/commonmark",
+    "code/packages/typescript/asciidoc-parser",
+    "code/packages/rust/latex",
+    "code/packages/rust/pdf"
+  ],
+  "builtFrom": [],
+  "usedBy": [],
+  "posts": []
+}

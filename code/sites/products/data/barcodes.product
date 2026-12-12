@@ -1,0 +1,137 @@
+{
+  "slug": "barcodes",
+  "name": "Barcodes",
+  "line": "Interfaces & Apps",
+  "status": "Live",
+  "evidence": [
+    {
+      "badge": "Tested",
+      "path": "code/packages/python/code39",
+      "note": "8 Python tests pass (run with the first command below); the deployed app also has its own test file at code/programs/typescript/code39-visualizer/tests/App.test.tsx, which was not run for this page because the TypeScript dependencies are not installed here"
+    },
+    {
+      "badge": "Tested",
+      "path": "code/packages/python/qr-code",
+      "note": "91 Python tests pass (run with the second command below); this is a library only, with no deployed demo"
+    },
+    {
+      "badge": "Conformance",
+      "path": "code/specs/fixtures/barcode-symbologies-v1/cases.json",
+      "note": "a generated corpus of 91 cases for six 1D symbologies; the generator's --check mode passes. consumers.json registers 20 consumers, but only one Dart consumer per symbology exists for Code 39, Codabar, Code 128-B, UPC-A and EAN-13, so Code 39 is checked against the corpus in one language, not all twelve"
+    },
+    {
+      "badge": "Mirror",
+      "path": "code/packages/go/code39",
+      "note": "Code 39 exists in 12 languages (C#, Dart, Elixir, F#, Go, Haskell, Lua, Perl, Python, Ruby, Rust, TypeScript); counted by listing code/packages/*/code39. Rigour varies by lane"
+    }
+  ],
+  "pitch": "A Code 39 barcode generator in the browser that shows each step from text to bars, backed by encoders for many other 1D and 2D symbologies that exist only as libraries.",
+  "why": "A barcode looks like noise until you know the rules. Code 39 is the simplest useful case: each character is nine elements (five bars, four spaces), three of them wide, and the symbol is wrapped in start and stop markers. The app lets a reader type a value and see the normalised text, the encoded character stream with its markers, the run-length list of narrow and wide bars, and the final SVG, so the barcode stays explainable. Behind it, the repository builds each symbology from first principles, without a barcode library, and keeps the encoding step separate from layout and drawing so one encoder can feed any renderer.",
+  "how": [
+    "Each symbology is encoded to a backend-neutral description: for the 1D formats a sequence of bar and space runs, for the 2D formats a grid of dark and light modules (the barcode-1d and barcode-2d packages define those shared shapes).",
+    "barcode-layout-1d turns runs into positioned rectangles with quiet zones and a height, and emits paint instructions. Paint VM backends then draw them; the Code 39 app uses the SVG and canvas backends.",
+    "The deployed app (code39-visualizer) is a Vite and React page. It calls the TypeScript code39 package, draws the scene through paint-vm-svg and paint-vm-canvas, and compiles its own Lattice stylesheet in the browser at startup. It runs entirely in the page.",
+    "The 2D encoders (QR Code, Micro QR, Data Matrix, Aztec Code, PDF417) use Reed-Solomon error correction over GF(256) or, for PDF417, GF(929), supplied by separate reed-solomon, gf256 and gf929 packages.",
+    "A language-neutral conformance corpus (barcode-symbologies-v1) pins the exact modules and run lengths for six 1D symbologies, with a generator that can check the committed file for drift."
+  ],
+  "demo": {
+    "kind": "app",
+    "href": "/coding-adventures/code39/",
+    "label": "Open the Code 39 visualizer"
+  },
+  "commands": [
+    {
+      "cmd": "(cd code/packages/python/code39 && PYTHONPATH=\"src:../test-bootstrap/src:../paint-instructions/src:../barcode-layout-1d/src\" python3 tests/test_code39.py)",
+      "expected": "Exit 0. Prints eight lines in the form 'ok N - code39/test_...', from 'ok 1 - code39/test_error_types' to 'ok 8 - code39/test_version_exists'."
+    },
+    {
+      "cmd": "(cd code/packages/python/qr-code && PYTHONPATH=\"src:../test-bootstrap/src:../paint-instructions/src:../barcode-2d/src:../gf256/src\" python3 tests/test_qr_code.py)",
+      "expected": "Exit 0. Prints 91 'ok' lines; the last is 'ok 91 - test_bit_writer_accumulates_bits'."
+    },
+    {
+      "cmd": "python3 code/specs/fixtures/barcode-symbologies-v1/generate_cases.py --check",
+      "expected": "Exit 0 and no output: the committed cases.json matches what the generator produces."
+    }
+  ],
+  "limitations": [
+    "The deployed app does one thing: it encodes Code 39. Its source imports only the code39 package. There is no way in the page to produce QR Code, EAN-13, UPC-A, Code 128, Codabar, ITF, Data Matrix, Aztec or PDF417; those exist only as libraries and have no demo.",
+    "The app offers no scanner, no decoder and no download button that was found in its source. Whether the rendered SVG scans with a real reader was not tested for this page.",
+    "The 2D symbols have no deployed demo and no verification against an external decoder was run for this page. The repository's own lesson on QR format information says to check a QR implementation with zbarimg or another standard decoder, because the BCH check is the ground truth for bit ordering; that check was not repeated here.",
+    "Symbology coverage differs a lot by language. Counted from code/packages: Code 39, Codabar and Code 128 exist in 12 languages each, ITF in 14, EAN-13 and UPC-A in 9, QR Code and Micro QR in 13, Data Matrix and Aztec Code in 13, PDF417 in 15. A symbology listed here may be missing from the language you want.",
+    "The language-neutral conformance corpus covers only the six 1D symbologies and has no 2D counterpart. For Code 39, Codabar, Code 128-B, UPC-A and EAN-13 only the Dart lane is registered as a consumer; the other lanes rely on their own unit tests. Code 128 is covered in the corpus only for subset B.",
+    "Only the Python lane of Code 39 and QR Code was run for this page. The TypeScript lane that backs the deployed app, and the app's own tests, were not run here.",
+    "Reading a QR code is a separate, partial matter: qr-locate and a Rust qr-decoder package exist, but the decoder has one lane, and no page shows it."
+  ],
+  "timeline": [
+    {
+      "pr": 314,
+      "date": "2026-03-25",
+      "note": "Draw-instruction pipeline for barcode rendering: the first step from an encoded barcode to a drawable scene."
+    },
+    {
+      "pr": 343,
+      "date": "2026-03-27",
+      "note": "The Code 39 visualizer app, rebased onto main after being rescued from #332."
+    },
+    {
+      "pr": 517,
+      "date": "2026-04-05",
+      "note": "Specs for the shared 2D barcode abstraction and the QR Code encoder."
+    },
+    {
+      "pr": 681,
+      "date": "2026-04-12",
+      "note": "1D barcodes moved to barcode-layout-1d and Paint VM."
+    },
+    {
+      "pr": 692,
+      "date": "2026-04-13",
+      "note": "The 1D paint pipeline rolled out across languages."
+    },
+    {
+      "pr": 1220,
+      "date": "2026-04-24",
+      "note": "ISO-faithful specs for Micro QR, Data Matrix, Aztec Code and PDF417."
+    },
+    {
+      "pr": 1473,
+      "date": "2026-04-27",
+      "note": "17 more barcode encoder packages added across 11 languages."
+    },
+    {
+      "pr": 14695,
+      "date": "2026-09-09",
+      "note": "QR Code decoder (spec MA04), closing the decode half of the module-grid pipeline."
+    },
+    {
+      "pr": 16145,
+      "date": "2026-09-27",
+      "note": "Portable barcode symbology contract and fixtures for six 1D formats."
+    }
+  ],
+  "paths": [
+    "code/programs/typescript/code39-visualizer",
+    ".github/workflows/deploy-code39.yml",
+    "code/specs/barcodes.md",
+    "code/specs/code39.md",
+    "code/specs/barcode-symbologies-v1.md",
+    "code/specs/barcode-layout-1d-v1.md",
+    "code/specs/barcode-2d.md",
+    "code/specs/qr-code.md",
+    "code/specs/fixtures/barcode-symbologies-v1/cases.json",
+    "code/packages/typescript/code39",
+    "code/packages/python/code39",
+    "code/packages/python/qr-code",
+    "code/packages/typescript/barcode-layout-1d",
+    "code/packages/typescript/qr-code",
+    "code/packages/go/code39",
+    "code/packages/go/pdf417",
+    "code/packages/rust/qr-decoder"
+  ],
+  "builtFrom": [
+    "lattice",
+    "paint-vm"
+  ],
+  "usedBy": [],
+  "posts": []
+}

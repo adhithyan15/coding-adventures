@@ -20,7 +20,7 @@
       "language": "ocaml",
       "package_root": "code/packages/ocaml/source-collection-fixture",
       "mode": "declared_sources",
-      "registry_sha256": "9132b8f1cdb788c45068f67b3657ba3bcc375e2db209534d1fa4bbbfd1ae7cfa",
+      "registry_sha256": "b39fede853c512f7476ca68b99c71f1cd3eb797fe46c1e7e17932461f24f60e1",
       "declared_srcs": [
         "*.opam",
         "**/*.ml",
