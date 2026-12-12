@@ -13,7 +13,6 @@ import (
 	"testing"
 
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/discovery"
-	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/gitdiff"
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/plan"
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/resolver"
 )
@@ -164,7 +163,7 @@ func TestToolchainFixtureRenameKeepsDeletedSource(t *testing.T) {
 	}
 	git("add", "-A")
 	git("-c", "user.name=Fixture Test", "-c", "user.email=fixture@example.invalid", "commit", "-qm", "rename")
-	changed := gitdiff.GetChangedFiles(root, "base")
+	changed := mustChangedFiles(t, root, "base")
 	if !containsPath(changed, toolchainDetectionFixturePath) {
 		t.Fatalf("rename omitted deleted source: %v", changed)
 	}
