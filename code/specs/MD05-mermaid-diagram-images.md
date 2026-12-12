@@ -165,8 +165,9 @@ files itself.
   order, plus one line for every isolated node. The release gate checks that
   each node and edge is represented, including duplicate relationships.
 * Use native `<figure>` / `<figcaption>` semantics. The figure's accessible
-  name points to its authored title; its description points to the description
-  and complete relationship list. IDs are unique per occurrence and every
+  name points to its authored title; its description points to the separate
+  description paragraph. The complete relationship list is adjacent ordinary
+  figure content, including inside a native disclosure when long. IDs are unique per occurrence and every
   `aria-labelledby` / `aria-describedby` reference resolves exactly once. Do
   not add redundant roles to native elements.
 * The page renders the list as ordinary text inside the same `<figure>`:
@@ -249,12 +250,12 @@ relation list and source `<details>`. CSS:
 reserving aspect-ratio space (no layout shift, no JS). The figure is a block with
 `min-width:0` so flex/grid parents cannot be forced wider. Diagrams are rendered
 on an opaque light panel so connectors, arrowheads and labels keep contrast under
-both colour schemes (the SVG cannot see the page theme). Dense diagrams (scene
-wider than the readable-size threshold at 320 px, i.e. natural width > 640 CSS px
-at 14 px labels, so effective label size < 7 px) use the MD03 local scroll region:
+both colour schemes (the SVG cannot see the page theme). Diagrams wider than the
+320px viewport's 288px article column remain at natural size in the MD03 local
+scroll region; no shrink-to-fit density threshold is used:
 a `role="region"` `tabindex="0"` labelled wrapper with visible instructions and a
 link to the full-size asset. Slice 1 emits the region when natural width exceeds
-the threshold and otherwise scales. Release qualification checks emitted HTML
+288 CSS pixels and otherwise scales. Release qualification checks emitted HTML
 for missing/generic alternatives, absent titles/descriptions, incomplete
 relationships, duplicate or unresolved IDs, and unlabelled or unfocusable local
 scrolling; failures identify the route and diagram occurrence.
