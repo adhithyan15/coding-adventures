@@ -21,7 +21,7 @@
       "kind": "steps-bound",
       "label": "not-live",
       "max_len": 0,
-      "note": "parse refused at src/lib.rs:85:42: Unexpected byte: ''' (line: `fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {`); per export, decode_signed: alone: parse refused (Expected LBrace, found Lt); decode_signed_bounded: alone: parse refused (Unexpected byte: '?'); decode_unsigned: alone: parse refused (Expected LBrace, found Lt); decode_unsigned_bounded: alone: parse refused (Unexpected byte: '?'); encode_signed: alone: parse refused (Expected ';' after expression, found LBrace); encode_unsigned: alone: parse refused (Expected ';' after expression, found LBrace)",
+      "note": "parse refused at src/lib.rs:106:42: Unexpected byte: ''' (line: `fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {`); per export, decode_signed: alone: parse refused (Expected LBrace, found Lt); decode_signed_bounded: alone: parse refused (Unexpected byte: '?'); decode_unsigned: alone: parse refused (Expected LBrace, found Lt); decode_unsigned_bounded: alone: parse refused (Unexpected byte: '?'); encode_signed: alone: parse refused (Expected ';' after expression, found LBrace); encode_unsigned: alone: parse refused (Expected ';' after expression, found LBrace)",
       "op": "decode_signed",
       "runs": 0,
       "verdict": "not-live"
@@ -45,7 +45,7 @@
       "kind": "steps-bound",
       "label": "not-live",
       "max_len": 0,
-      "note": "parse refused at src/lib.rs:85:42: Unexpected byte: ''' (line: `fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {`); per export, decode_signed: alone: parse refused (Expected LBrace, found Lt); decode_signed_bounded: alone: parse refused (Unexpected byte: '?'); decode_unsigned: alone: parse refused (Expected LBrace, found Lt); decode_unsigned_bounded: alone: parse refused (Unexpected byte: '?'); encode_signed: alone: parse refused (Expected ';' after expression, found LBrace); encode_unsigned: alone: parse refused (Expected ';' after expression, found LBrace)",
+      "note": "parse refused at src/lib.rs:106:42: Unexpected byte: ''' (line: `fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {`); per export, decode_signed: alone: parse refused (Expected LBrace, found Lt); decode_signed_bounded: alone: parse refused (Unexpected byte: '?'); decode_unsigned: alone: parse refused (Expected LBrace, found Lt); decode_unsigned_bounded: alone: parse refused (Unexpected byte: '?'); encode_signed: alone: parse refused (Expected ';' after expression, found LBrace); encode_unsigned: alone: parse refused (Expected ';' after expression, found LBrace)",
       "op": "decode_signed_bounded",
       "runs": 0,
       "verdict": "not-live"
@@ -69,7 +69,7 @@
       "kind": "steps-bound",
       "label": "not-live",
       "max_len": 0,
-      "note": "parse refused at src/lib.rs:85:42: Unexpected byte: ''' (line: `fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {`); per export, decode_signed: alone: parse refused (Expected LBrace, found Lt); decode_signed_bounded: alone: parse refused (Unexpected byte: '?'); decode_unsigned: alone: parse refused (Expected LBrace, found Lt); decode_unsigned_bounded: alone: parse refused (Unexpected byte: '?'); encode_signed: alone: parse refused (Expected ';' after expression, found LBrace); encode_unsigned: alone: parse refused (Expected ';' after expression, found LBrace)",
+      "note": "parse refused at src/lib.rs:106:42: Unexpected byte: ''' (line: `fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {`); per export, decode_signed: alone: parse refused (Expected LBrace, found Lt); decode_signed_bounded: alone: parse refused (Unexpected byte: '?'); decode_unsigned: alone: parse refused (Expected LBrace, found Lt); decode_unsigned_bounded: alone: parse refused (Unexpected byte: '?'); encode_signed: alone: parse refused (Expected ';' after expression, found LBrace); encode_unsigned: alone: parse refused (Expected ';' after expression, found LBrace)",
       "op": "decode_unsigned",
       "runs": 0,
       "verdict": "not-live"
@@ -93,7 +93,7 @@
       "kind": "steps-bound",
       "label": "not-live",
       "max_len": 0,
-      "note": "parse refused at src/lib.rs:85:42: Unexpected byte: ''' (line: `fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {`); per export, decode_signed: alone: parse refused (Expected LBrace, found Lt); decode_signed_bounded: alone: parse refused (Unexpected byte: '?'); decode_unsigned: alone: parse refused (Expected LBrace, found Lt); decode_unsigned_bounded: alone: parse refused (Unexpected byte: '?'); encode_signed: alone: parse refused (Expected ';' after expression, found LBrace); encode_unsigned: alone: parse refused (Expected ';' after expression, found LBrace)",
+      "note": "parse refused at src/lib.rs:106:42: Unexpected byte: ''' (line: `fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {`); per export, decode_signed: alone: parse refused (Expected LBrace, found Lt); decode_signed_bounded: alone: parse refused (Unexpected byte: '?'); decode_unsigned: alone: parse refused (Expected LBrace, found Lt); decode_unsigned_bounded: alone: parse refused (Unexpected byte: '?'); encode_signed: alone: parse refused (Expected ';' after expression, found LBrace); encode_unsigned: alone: parse refused (Expected ';' after expression, found LBrace)",
       "op": "decode_unsigned_bounded",
       "runs": 0,
       "verdict": "not-live"
@@ -129,7 +129,7 @@
       "kind": "steps-bound",
       "label": "not-live",
       "max_len": 0,
-      "note": "parse refused at src/lib.rs:85:42: Unexpected byte: ''' (line: `fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {`); per export, decode_signed: alone: parse refused (Expected LBrace, found Lt); decode_signed_bounded: alone: parse refused (Unexpected byte: '?'); decode_unsigned: alone: parse refused (Expected LBrace, found Lt); decode_unsigned_bounded: alone: parse refused (Unexpected byte: '?'); encode_signed: alone: parse refused (Expected ';' after expression, found LBrace); encode_unsigned: alone: parse refused (Expected ';' after expression, found LBrace)",
+      "note": "parse refused at src/lib.rs:106:42: Unexpected byte: ''' (line: `fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {`); per export, decode_signed: alone: parse refused (Expected LBrace, found Lt); decode_signed_bounded: alone: parse refused (Unexpected byte: '?'); decode_unsigned: alone: parse refused (Expected LBrace, found Lt); decode_unsigned_bounded: alone: parse refused (Unexpected byte: '?'); encode_signed: alone: parse refused (Expected ';' after expression, found LBrace); encode_unsigned: alone: parse refused (Expected ';' after expression, found LBrace)",
       "op": "encode_signed",
       "runs": 0,
       "verdict": "not-live"
@@ -165,7 +165,7 @@
       "kind": "steps-bound",
       "label": "not-live",
       "max_len": 0,
-      "note": "parse refused at src/lib.rs:85:42: Unexpected byte: ''' (line: `fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {`); per export, decode_signed: alone: parse refused (Expected LBrace, found Lt); decode_signed_bounded: alone: parse refused (Unexpected byte: '?'); decode_unsigned: alone: parse refused (Expected LBrace, found Lt); decode_unsigned_bounded: alone: parse refused (Unexpected byte: '?'); encode_signed: alone: parse refused (Expected ';' after expression, found LBrace); encode_unsigned: alone: parse refused (Expected ';' after expression, found LBrace)",
+      "note": "parse refused at src/lib.rs:106:42: Unexpected byte: ''' (line: `fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {`); per export, decode_signed: alone: parse refused (Expected LBrace, found Lt); decode_signed_bounded: alone: parse refused (Unexpected byte: '?'); decode_unsigned: alone: parse refused (Expected LBrace, found Lt); decode_unsigned_bounded: alone: parse refused (Unexpected byte: '?'); encode_signed: alone: parse refused (Expected ';' after expression, found LBrace); encode_unsigned: alone: parse refused (Expected ';' after expression, found LBrace)",
       "op": "encode_unsigned",
       "runs": 0,
       "verdict": "not-live"
@@ -173,7 +173,7 @@
   ],
   "schema": "warrant-proof-evidence-v1",
   "source": "code/packages/rust/wasm-leb128/src/lib.rs",
-  "source_sha256": "638248669c21a2e0898b411b06c8610e9554127adce2c25ebb4d1dc1934d381c",
+  "source_sha256": "dc0b32f13a627b28e8a3458c079627c3bb8c24bf21db769722bd9daee3184949",
   "spec": "code/specs/wasm-leb128.warrant",
   "spec_sha256": "8cd7b64e104420d2aa7f66cca1b1cb638cf3c63d3112ec318f62c342beacc4e5"
 }

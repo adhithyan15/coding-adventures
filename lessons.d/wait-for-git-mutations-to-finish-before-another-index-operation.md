@@ -15,3 +15,8 @@ left MERGE_HEAD and staged main changes, while the spec commit had moved HEAD.
 After the process exits, inspect MERGE_HEAD and the staged/worktree spec, stage
 the preserved spec, and finish the pending merge. Check session_id immediately
 before allowing any dependent mutation, even inside one orchestration script.
+
+Worktree removal/pruning and worktree creation also share repository admin
+state across otherwise separate checkouts. Await each yielded operation before
+starting the next one; independent worktrees do not make these mutations safe
+to overlap.

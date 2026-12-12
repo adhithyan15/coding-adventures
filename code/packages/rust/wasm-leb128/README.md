@@ -201,6 +201,17 @@ They add no Warrant proof, tier promotion or F13 pass.
 
 ## Development
 
+The production library uses `no_std` with `alloc` and forbids unsafe code.
+It retains the same Vec/String and Error/fmt types reexported by std; callers
+still provide allocation and formatting sinks. Rust/Cargo 1.85 is the minimum
+tested version; the qualification compiler remains pinned to 1.100.0. The
+canonical empty-manifest capabilities module is compiled privately and is
+included in the export. Its witness creates no host backend or authority.
+These construction constraints and the existing lexical certificate do not
+establish complete import, dependency, callback or effect analysis. See
+[VER35an](../../../specs/VER35an-no-std-codec-boundary.md) and
+[VER35ap](../../../specs/VER35ap-core-alloc-source-profile.md).
+
 The crate export contains the pure library, its inline unit/doc tests and
 selected assurance data. Runtime/Warrant host validation applications and
 BUILD files stay in this monorepo. Cargo's normalized installed manifest must

@@ -2,6 +2,18 @@
 
 All notable changes to this package will be documented in this file.
 
+## Unreleased — core/alloc construction and generated module (VER35an/VER35ap)
+
+- Use unconditional no_std, explicit alloc and forbid(unsafe_code); keep the
+  same public codec/error types and behavior, with validation-only std in unit
+  tests. Declare Rust/Cargo 1.85 as the tested minimum; retain the pinned
+  1.100 qualification compiler and no runtime dependencies.
+- Generate and privately compile the canonical empty-capability witness and
+  include it in the export. Refresh lexical certificate, Warrant evidence,
+  report and report-only ASSURANCE through their actual producers. Witness
+  generation and construction attributes do not certify full effects or
+  import/dependency closure; F13 remains unavailable.
+
 ## Unreleased — error trait and supplied-sink runtime paths (VER35k)
 
 - Extend the armed runtime exercise to caller/decode-produced errors, derived

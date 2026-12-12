@@ -50,7 +50,28 @@
 //! This crate is part of the coding-adventures monorepo — a ground-up
 //! implementation of the computing stack from transistors to operating systems.
 
-use std::fmt;
+// The library receives bytes/values and a consumer-owned formatting sink. It
+// has no ambient std namespace or unsafe implementation escape. Allocation is
+// still supplied by the consumer/runtime; these attributes are construction
+// constraints, not a complete capability or dependency-effect certificate.
+#![no_std]
+#![forbid(unsafe_code)]
+
+extern crate alloc;
+#[cfg(test)]
+extern crate std;
+
+use alloc::{
+    format,
+    string::{String, ToString},
+    vec::Vec,
+};
+use core::fmt;
+
+// The empty manifest generates a witness, never a host backend. Keep its
+// canonical module compiled privately without adding a public codec API.
+mod capabilities;
+const _: capabilities::PureCapabilities = capabilities::PureCapabilities;
 
 // ─── Error Type ──────────────────────────────────────────────────────────────
 
@@ -87,7 +108,9 @@ impl fmt::Display for Leb128Error {
     }
 }
 
-impl std::error::Error for Leb128Error {}
+// std reexports this exact core trait: ordinary std consumers keep the same
+// Error behavior/downcasts without granting a filesystem/process interface.
+impl core::error::Error for Leb128Error {}
 
 // ─── Decoding ────────────────────────────────────────────────────────────────
 
@@ -607,6 +630,7 @@ pub fn encode_signed(mut value: i64) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::{boxed::Box, vec};
 
     // ── Unsigned Decoding ───────────────────────────────────────────────────
 

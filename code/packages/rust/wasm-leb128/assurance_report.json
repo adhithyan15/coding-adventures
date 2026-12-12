@@ -402,7 +402,7 @@
   "closure": [
     "rust/wasm-leb128"
   ],
-  "commit": "df621fd51d3",
+  "commit": "HEAD",
   "exemptions": [
     {
       "approved": false,
@@ -411,7 +411,7 @@
       "evidence": [],
       "id": "EXEMPT-CWE-400-NO-STEP-PROOF",
       "kind": "no-live-proof",
-      "rationale": "computed exemption (unapproved): no step-bound proof is live, so the Warrant steps bounds are declarations that no tool checks (parse refused at src/lib.rs:85:42: Unexpected byte: ''' (line: `fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {`); per export, decode_signed: alone: parse refused (Expected LBrace, found Lt); decode_signed_bounded: alone: parse refused (Unexpected byte: '?'); decode_unsigned: alone: parse refused (Expected LBrace, found Lt); decode_unsigned_bounded: alone: parse refused (Unexpected byte: '?'); encode_signed: alone: parse refused (Expected ';' after expression, found LBrace); encode_unsigned: alone: parse refused (Expected ';' after expression, found LBrace))"
+      "rationale": "computed exemption (unapproved): no step-bound proof is live, so the Warrant steps bounds are declarations that no tool checks (parse refused at src/lib.rs:106:42: Unexpected byte: ''' (line: `fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {`); per export, decode_signed: alone: parse refused (Expected LBrace, found Lt); decode_signed_bounded: alone: parse refused (Unexpected byte: '?'); decode_unsigned: alone: parse refused (Expected LBrace, found Lt); decode_unsigned_bounded: alone: parse refused (Unexpected byte: '?'); encode_signed: alone: parse refused (Expected ';' after expression, found LBrace); encode_unsigned: alone: parse refused (Expected ';' after expression, found LBrace))"
     }
   ],
   "lanes": [
@@ -468,7 +468,7 @@
         "effect-certificate::proved"
       ],
       "name": "Use After Free",
-      "reason": "safe Rust: static analyzer proved no unsafe blocks and no FFI reachability; ownership and bounds checks prevent memory corruption",
+      "reason": "safe Rust: static analyzer proved no unsafe blocks and no FFI in the package's own sources (the analysis closure is the package; dependencies are not analysed); ownership and bounds checks prevent memory corruption",
       "status": "excluded"
     },
     {
@@ -478,7 +478,7 @@
         "effect-certificate::proved"
       ],
       "name": "Out-of-bounds Write",
-      "reason": "safe Rust: static analyzer proved no unsafe blocks and no FFI reachability; ownership and bounds checks prevent memory corruption",
+      "reason": "safe Rust: static analyzer proved no unsafe blocks and no FFI in the package's own sources (the analysis closure is the package; dependencies are not analysed); ownership and bounds checks prevent memory corruption",
       "status": "excluded"
     },
     {
@@ -488,7 +488,7 @@
         "effect-certificate::proved"
       ],
       "name": "Out-of-bounds Read",
-      "reason": "safe Rust: static analyzer proved no unsafe blocks and no FFI reachability; ownership and bounds checks prevent memory corruption",
+      "reason": "safe Rust: static analyzer proved no unsafe blocks and no FFI in the package's own sources (the analysis closure is the package; dependencies are not analysed); ownership and bounds checks prevent memory corruption",
       "status": "excluded"
     },
     {
@@ -498,7 +498,7 @@
         "effect-certificate::proved"
       ],
       "name": "Double Free",
-      "reason": "safe Rust: static analyzer proved no unsafe blocks and no FFI reachability; ownership and bounds checks prevent memory corruption",
+      "reason": "safe Rust: static analyzer proved no unsafe blocks and no FFI in the package's own sources (the analysis closure is the package; dependencies are not analysed); ownership and bounds checks prevent memory corruption",
       "status": "excluded"
     },
     {
@@ -508,7 +508,7 @@
         "effect-certificate::proved"
       ],
       "name": "NULL Pointer Dereference",
-      "reason": "safe Rust: static analyzer proved no unsafe blocks and no FFI reachability; ownership and bounds checks prevent memory corruption",
+      "reason": "safe Rust: static analyzer proved no unsafe blocks and no FFI in the package's own sources (the analysis closure is the package; dependencies are not analysed); ownership and bounds checks prevent memory corruption",
       "status": "excluded"
     },
     {
@@ -518,7 +518,7 @@
         "effect-certificate::proved"
       ],
       "name": "Integer Overflow to Buffer Boundary",
-      "reason": "safe Rust: static analyzer proved no unsafe blocks and no FFI reachability; ownership and bounds checks prevent memory corruption",
+      "reason": "safe Rust: static analyzer proved no unsafe blocks and no FFI in the package's own sources (the analysis closure is the package; dependencies are not analysed); ownership and bounds checks prevent memory corruption",
       "status": "excluded"
     },
     {
@@ -588,7 +588,7 @@
       "approved": false,
       "cwe": 400,
       "name": "Uncontrolled Resource Consumption",
-      "reason": "computed exemption (unapproved): no step-bound proof is live, so the Warrant steps bounds are declarations that no tool checks (parse refused at src/lib.rs:85:42: Unexpected byte: ''' (line: `fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {`); per export, decode_signed: alone: parse refused (Expected LBrace, found Lt); decode_signed_bounded: alone: parse refused (Unexpected byte: '?'); decode_unsigned: alone: parse refused (Expected LBrace, found Lt); decode_unsigned_bounded: alone: parse refused (Unexpected byte: '?'); encode_signed: alone: parse refused (Expected ';' after expression, found LBrace); encode_unsigned: alone: parse refused (Expected ';' after expression, found LBrace))",
+      "reason": "computed exemption (unapproved): no step-bound proof is live, so the Warrant steps bounds are declarations that no tool checks (parse refused at src/lib.rs:106:42: Unexpected byte: ''' (line: `fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {`); per export, decode_signed: alone: parse refused (Expected LBrace, found Lt); decode_signed_bounded: alone: parse refused (Unexpected byte: '?'); decode_unsigned: alone: parse refused (Expected LBrace, found Lt); decode_unsigned_bounded: alone: parse refused (Unexpected byte: '?'); encode_signed: alone: parse refused (Expected ';' after expression, found LBrace); encode_unsigned: alone: parse refused (Expected ';' after expression, found LBrace))",
       "status": "exemption"
     },
     {
