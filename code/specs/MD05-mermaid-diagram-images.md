@@ -207,6 +207,10 @@ files itself.
   platform exposes it. Existing symbolic-link targets are rejected on every
   platform. These path-based checks reject links already present when checked;
   they do not promise confinement against a concurrent ancestor replacement.
+  Before reading a cache file, it checks the opened regular descriptor's size
+  against `DEFAULT_BOUNDS.maxEnvelopeBytes`; it reads in bounded chunks with a
+  one-byte overflow sentinel and refuses if the file grows beyond that bound.
+  A large cache file is never allocated in full before the envelope validator.
 * Unchanged diagrams are therefore not re-rendered when the identity is
   unchanged.
 
