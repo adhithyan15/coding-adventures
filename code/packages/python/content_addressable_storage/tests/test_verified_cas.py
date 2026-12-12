@@ -14,6 +14,7 @@ import pickle
 import subprocess
 import sys
 import tempfile
+import textwrap
 import unittest
 from unittest import mock
 
@@ -184,6 +185,114 @@ class PureStoreTests(unittest.TestCase):
         )
         result = subprocess.run(
             [sys.executable, "-I", "-S", "-c", script], capture_output=True, check=False
+        )
+        self.assertEqual(result.returncode, 0, result.stderr.decode())
+
+    def test_consumer_filelike_backend_needs_no_native_resource_provider(self) -> None:
+        source = pathlib.Path(__file__).resolve().parents[1] / "src"
+        # Preload Python's pure data/type infrastructure before guarding the
+        # CAS import. Module loading itself uses the interpreter's loader;
+        # CAS operations below cannot select an OS/native backend or handles.
+        script = textwrap.dedent("""
+            import builtins
+            import dataclasses
+            import hashlib
+            import io
+            import os
+            import re
+            import sys
+            from typing import Protocol
+
+            sys.path.insert(0, __CAS_SOURCE__)
+            original_import = builtins.__import__
+            denied = {'os', 'pathlib', 'tempfile', 'socket', 'subprocess'}
+
+            def guarded_import(name, globals=None, locals=None, fromlist=(), level=0):
+                requested = fromlist or ()
+                if (name in denied or name.endswith('.filesystem')
+                        or name.endswith('._legacy')
+                        or name in {'filesystem', '_legacy'}
+                        or any(item in {'filesystem', '_legacy', 'FileBackend',
+                                        'LocalDiskStore'} for item in requested)):
+                    raise AssertionError('native resource provider selected')
+                return original_import(name, globals, locals, fromlist, level)
+
+            builtins.__import__ = guarded_import
+            from coding_adventures_content_addressable_storage import (
+                CorruptObject, Digest, HashAlgorithm, MissingObject,
+                ObjectBackend, VerifiedCAS,
+            )
+
+            class ByteFile(Protocol):
+                def getvalue(self) -> bytes: ...
+
+            class FileContainer(Protocol):
+                def lookup(self, address: Digest) -> ByteFile: ...
+                def insert_once(self, address: Digest, data: bytes) -> ByteFile: ...
+
+            class StreamFiles:
+                def __init__(self):
+                    self.files = dict()
+                def lookup(self, address):
+                    return self.files[address]
+                def insert_once(self, address, data):
+                    # The supplied synchronous container owns the atomic
+                    # insert-if-absent primitive. This in-process test does
+                    # not qualify browser/OPFS transaction semantics.
+                    return self.files.setdefault(address, io.BytesIO(data))
+
+            class FileLikeBackend(ObjectBackend):
+                def __init__(self, files: FileContainer):
+                    self.files = files
+                def read(self, address: Digest) -> bytes:
+                    return self.files.lookup(address).getvalue()
+                def put_if_absent(self, address: Digest, data: bytes) -> bytes:
+                    return self.files.insert_once(address, data).getvalue()
+
+            def forbidden_io(*args, **kwargs):
+                raise AssertionError('native resource operation attempted')
+
+            builtins.open = forbidden_io
+            builtins.input = forbidden_io
+            for operation in ('open', 'read', 'write', 'stat', 'lstat', 'fstat',
+                              'mkdir', 'link', 'unlink', 'listdir', 'scandir',
+                              'rename', 'replace', 'remove', 'rmdir', 'chdir'):
+                setattr(os, operation, forbidden_io)
+
+            files = StreamFiles()
+            algorithm = HashAlgorithm('sha256', 32,
+                                      lambda data: hashlib.sha256(data).digest())
+            cas = VerifiedCAS(FileLikeBackend(files), algorithm)
+            data = b'filelike opaque bytes'
+            address = cas.put(data)
+            assert cas.get(address) == data
+            assert cas.put(data) == address and len(files.files) == 1
+            assert isinstance(files.files[address], io.BytesIO)
+            try:
+                cas.get(algorithm.digest(b'absent'))
+            except MissingObject:
+                pass
+            else:
+                raise AssertionError('missing virtual file accepted')
+            stream = files.files[address]
+            stream.seek(0)
+            stream.write(b'corrupt')
+            stream.truncate()
+            for operation in (lambda: cas.get(address), lambda: cas.put(data)):
+                try:
+                    operation()
+                except CorruptObject:
+                    pass
+                else:
+                    raise AssertionError('corrupt virtual file accepted')
+            prefix = 'coding_adventures_content_addressable_storage.'
+            assert prefix + 'filesystem' not in sys.modules
+            assert prefix + '_legacy' not in sys.modules
+        """).replace("__CAS_SOURCE__", repr(str(source)))
+        result = subprocess.run(
+            [sys.executable, "-I", "-S", "-c", script],
+            capture_output=True,
+            check=False,
         )
         self.assertEqual(result.returncode, 0, result.stderr.decode())
 

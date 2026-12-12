@@ -36,6 +36,38 @@ A Git-like consumer can supply SHA-1 or SHA-256 and serialize its own
 `b"blob 5\0hello"`; the CAS stores those opaque bytes unchanged. Compression,
 refs, commits, packs and consumer-specific object types belong elsewhere.
 
+## File-like and browser-style providers
+
+The same unchanged facade accepts a consumer-defined file container. For
+example, a virtual container may hold `io.BytesIO` streams and implement
+`lookup(address)` plus an atomic `insert_once(address, data)` operation:
+
+```python
+class FileLikeBackend:
+    def __init__(self, files):
+        self.files = files  # explicitly supplied virtual-file capability
+
+    def read(self, address):
+        return self.files.lookup(address).getvalue()
+
+    def put_if_absent(self, address, data):
+        return self.files.insert_once(address, data).getvalue()
+
+cas = VerifiedCAS(FileLikeBackend(my_virtual_files), sha256)
+```
+
+This provider needs no native paths, OS file descriptors or implicit filesystem
+selection. The container must supply atomic insert-if-absent and return the
+actual stored bytes; `VerifiedCAS` still checks round trips and corruption.
+The CAS02 API is synchronous. A browser binding must satisfy that contract;
+asynchronous storage/OPFS adapters and real browser runtime qualification need
+their own profile. A guarded isolated-interpreter test exercises this virtual
+file provider with known native-resource operations and adapter imports denied,
+including direct built-in/OS I/O during put/get. This is a regression guard,
+not exhaustive independent effect analysis or a proof against every possible
+bypass. It establishes host-free provider substitution, not production browser
+support; generated capability enforcement and independent analysis remain gaps.
+
 ## Explicit filesystem binding
 
 ```python
