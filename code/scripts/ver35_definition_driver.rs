@@ -18,11 +18,15 @@ use rustc_interface::interface::Compiler;
 use rustc_middle::mir::{Body, Operand, TerminatorKind};
 use rustc_middle::ty::{self, TyCtxt};
 use rustc_span::def_id::LOCAL_CRATE;
+use rustc_span::source_map::FileLoader;
 use rustc_span::{
     FileName, Pos, RemapPathScopeComponents, SourceFileHash, SourceFileHashAlgorithm,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
+use std::io::{self, Read};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 
 const MAX_ROWS: u32 = 4096;
 const MAX_BYTES: usize = 512 * 1024;
@@ -675,11 +679,293 @@ impl Callbacks for Extractor {
     }
 }
 
+// The parser receives a finite map of already retained original strings.
+// This boundary covers FileLoader only; sysroot/metadata/native-library I/O
+// remains under the distinct trusted tool/support and runtime assumptions.
+const MAX_LOADER_SOURCE: usize = 8 * 1024 * 1024;
+const MAX_LOADER_REQUESTS: usize = 1024;
+const MAX_LOADER_JOURNAL: usize = 256 * 1024;
+
+#[derive(Clone)]
+struct PreloadedText {
+    path: &'static str,
+    text: Arc<str>,
+    sha256: String,
+}
+
+struct LoaderEvent {
+    operation: &'static str,
+    target: &'static str,
+    result: &'static str,
+}
+
+#[derive(Default)]
+struct LoaderState {
+    events: Vec<LoaderEvent>,
+    budget_exceeded: bool,
+}
+
+#[derive(Clone)]
+struct PreloadedLoader {
+    sources: [PreloadedText; 2],
+    state: Arc<Mutex<LoaderState>>,
+}
+
+impl PreloadedLoader {
+    fn fixture() -> Result<Self, ()> {
+        let read = |path: &'static str| -> Result<PreloadedText, ()> {
+            // Only these two owner-staged paths are opened, before parsing.
+            // The metadata bound precedes allocation; take also bounds a
+            // changing input even though the staged root is immutable.
+            let file = std::fs::File::open(path).map_err(|_| ())?;
+            let metadata = file.metadata().map_err(|_| ())?;
+            if !metadata.is_file() || metadata.len() > MAX_LOADER_SOURCE as u64 {
+                return Err(());
+            }
+            let mut text = String::new();
+            file.take((MAX_LOADER_SOURCE + 1) as u64)
+                .read_to_string(&mut text)
+                .map_err(|_| ())?;
+            if text.len() > MAX_LOADER_SOURCE {
+                return Err(());
+            }
+            let sha256 = sha256_text(SourceFileHash::new_in_memory(
+                SourceFileHashAlgorithm::Sha256,
+                text.as_bytes(),
+            ))
+            .map_err(|_| ())?;
+            Ok(PreloadedText {
+                path,
+                text: Arc::from(text),
+                sha256,
+            })
+        };
+        Ok(Self {
+            sources: [
+                read("/input/source-fixture.rs")?,
+                read("/input/source_module.rs")?,
+            ],
+            state: Arc::new(Mutex::new(LoaderState::default())),
+        })
+    }
+
+    fn index(&self, path: &Path) -> Option<usize> {
+        // Compare exact OS-string bytes: no path normalization, existence
+        // query, canonicalization, filesystem lookup or real-loader fallback.
+        self.sources
+            .iter()
+            .position(|source| path.as_os_str() == std::ffi::OsStr::new(source.path))
+    }
+
+    fn target(index: Option<usize>) -> &'static str {
+        match index {
+            Some(0) => "root",
+            Some(1) => "module",
+            _ => "other",
+        }
+    }
+
+    fn record(
+        &self,
+        operation: &'static str,
+        target: &'static str,
+        result: &'static str,
+    ) -> io::Result<()> {
+        let mut state = self
+            .state
+            .lock()
+            .map_err(|_| io::Error::other("ver35 loader state refused"))?;
+        if state.events.len() >= MAX_LOADER_REQUESTS {
+            state.budget_exceeded = true;
+            return Err(io::Error::other("ver35 loader request budget exceeded"));
+        }
+        state.events.push(LoaderEvent {
+            operation,
+            target,
+            result,
+        });
+        Ok(())
+    }
+
+    fn journal(&self) -> Result<String, ()> {
+        let state = self.state.lock().map_err(|_| ())?;
+        let mut requests = String::from("[");
+        for (index, event) in state.events.iter().enumerate() {
+            if index > 0 {
+                requests.push(',');
+            }
+            let (length, hash) = if event.operation == "text" && event.result == "served" {
+                let source = match event.target {
+                    "root" => &self.sources[0],
+                    "module" => &self.sources[1],
+                    _ => return Err(()),
+                };
+                (
+                    source.text.len().to_string(),
+                    format!("\"{}\"", source.sha256),
+                )
+            } else {
+                ("null".to_owned(), "null".to_owned())
+            };
+            write!(requests, "{{\"index\":{index},\"length\":{length},\"operation\":\"{operation}\",\"result\":\"{result}\",\"sha256\":{hash},\"target\":\"{target}\"}}",
+                   operation=event.operation, result=event.result, target=event.target).map_err(|_| ())?;
+            if requests.len() > MAX_LOADER_JOURNAL {
+                return Err(());
+            }
+        }
+        requests.push(']');
+        let sources = self
+            .sources
+            .iter()
+            .map(|source| {
+                format!(
+                    "{{\"length\":{length},\"path\":\"{path}\",\"sha256\":\"{hash}\"}}",
+                    length = source.text.len(),
+                    path = source.path,
+                    hash = source.sha256,
+                )
+            })
+            .collect::<Vec<_>>()
+            .join(",");
+        // All tags/paths are closed ASCII and hashes are checked lowercase
+        // hex. No requested filename, source or compiler prose is serialized.
+        let output = format!(concat!(
+            "{{\"binary_policy\":\"deny-all\",\"budget_exceeded\":{budget},",
+            "\"capability_verdict\":\"not-evaluated\",\"compiler_commit\":\"0ef1bc386059596dada8fb65b50425aab2ea637a\",",
+            "\"crate_name\":\"ver35_source_fixture\",\"eligibility\":\"not-evaluated\",",
+            "\"metadata_loader\":\"not-covered\",\"path_policy\":\"exact-preloaded-map-v1\",",
+            "\"profile\":\"fixed-fixture\",\"requests\":{requests},\"schema\":\"ver35-preloaded-source-loader-v1\",",
+            "\"scope\":\"parser-file-loader-only\",\"semantic_completeness\":\"not-established\",",
+            "\"snapshot\":\"after-run\",\"sources\":[{sources}],\"working_directory\":\"/\"}}\n"
+        ), budget=state.budget_exceeded, requests=requests, sources=sources);
+        if output.len() > MAX_LOADER_JOURNAL {
+            return Err(());
+        }
+        Ok(output)
+    }
+}
+
+impl FileLoader for PreloadedLoader {
+    fn file_exists(&self, path: &Path) -> bool {
+        let index = self.index(path);
+        self.record(
+            "exists",
+            Self::target(index),
+            if index.is_some() { "present" } else { "absent" },
+        )
+        .is_ok()
+            && index.is_some()
+    }
+
+    fn read_file(&self, path: &Path) -> io::Result<String> {
+        let index = self.index(path);
+        self.record(
+            "text",
+            Self::target(index),
+            if index.is_some() { "served" } else { "denied" },
+        )?;
+        match index {
+            Some(index) => Ok(self.sources[index].text.to_string()),
+            None => Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "ver35 parser text read denied",
+            )),
+        }
+    }
+
+    fn read_binary_file(&self, path: &Path) -> io::Result<Arc<[u8]>> {
+        self.record("binary", Self::target(self.index(path)), "denied")?;
+        Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "ver35 parser binary read denied",
+        ))
+    }
+
+    fn current_directory(&self) -> io::Result<PathBuf> {
+        self.record("cwd", "none", "fixed")?;
+        Ok(PathBuf::from("/"))
+    }
+}
+
+struct LoaderCallbacks {
+    loader: PreloadedLoader,
+    analyzed: bool,
+}
+
+impl Callbacks for LoaderCallbacks {
+    fn config(&mut self, config: &mut rustc_interface::interface::Config) {
+        config.file_loader = Some(Box::new(self.loader.clone()));
+        config.opts.unstable_opts.src_hash_algorithm = Some(SourceFileHashAlgorithm::Sha256);
+    }
+
+    fn after_analysis<'tcx>(&mut self, _compiler: &Compiler, _tcx: TyCtxt<'tcx>) -> Compilation {
+        self.analyzed = true;
+        Compilation::Stop
+    }
+}
+
+fn loader_refusal() -> std::process::ExitCode {
+    eprintln!("ver35 source loader refused");
+    std::process::ExitCode::from(11)
+}
+
+fn run_loader_fixture() -> std::process::ExitCode {
+    let Ok(loader) = PreloadedLoader::fixture() else {
+        return loader_refusal();
+    };
+    let mut callbacks = LoaderCallbacks {
+        loader: loader.clone(),
+        analyzed: false,
+    };
+    let arguments = compiler_arguments("ver35_source_fixture", "/input/source-fixture.rs");
+    let status = rustc_driver::catch_with_exit_code(|| {
+        rustc_driver::run_compiler(&arguments, &mut callbacks)
+    });
+    if status != std::process::ExitCode::SUCCESS && status != std::process::ExitCode::from(1) {
+        return status;
+    }
+    if status == std::process::ExitCode::SUCCESS && !callbacks.analyzed {
+        return loader_refusal();
+    }
+    let Ok(journal) = loader.journal() else {
+        return loader_refusal();
+    };
+    if std::fs::write("/out/source-loader.json", journal).is_err() {
+        return loader_refusal();
+    }
+    // Retain a journal after ordinary compiler refusal too. A crash or an
+    // unrelated error cannot become an intended loader-denial observation.
+    status
+}
+
+fn compiler_arguments(crate_name: &str, source: &str) -> Vec<String> {
+    let crate_flag = format!("--crate-name={crate_name}");
+    [
+        "ver35-definition-driver",
+        "--edition=2021",
+        &crate_flag,
+        "--crate-type=rlib",
+        "--emit=metadata",
+        "--sysroot=/opt/rust",
+        "-Copt-level=0",
+        "-Cdebuginfo=0",
+        "-Cpanic=abort",
+        "-Cmetadata=ver35_fixture",
+        source,
+        "-o",
+        "/out/fixture.rmeta",
+    ]
+    .iter()
+    .map(|argument| (*argument).to_owned())
+    .collect()
+}
+
 fn main() -> std::process::ExitCode {
     // Inspect at most two mode arguments. Neither a path nor compiler flags
     // come from arguments: only the reviewed closed contexts exist (VER35ai/ak).
     let mut modes = std::env::args_os().skip(1);
     let context = match (modes.next(), modes.next()) {
+        (Some(mode), None) if mode == "loader-fixture" => return run_loader_fixture(),
         (None, None) => Some((
             "ver35_definition_fixture",
             "/input/definition-fixture.rs",
@@ -730,25 +1016,7 @@ fn main() -> std::process::ExitCode {
         eprintln!("ver35 definition producer refused");
         return std::process::ExitCode::from(4);
     };
-    let crate_flag = format!("--crate-name={crate_name}");
-    let arguments: Vec<String> = [
-        "ver35-definition-driver",
-        "--edition=2021",
-        &crate_flag,
-        "--crate-type=rlib",
-        "--emit=metadata",
-        "--sysroot=/opt/rust",
-        "-Copt-level=0",
-        "-Cdebuginfo=0",
-        "-Cpanic=abort",
-        "-Cmetadata=ver35_fixture",
-        source,
-        "-o",
-        "/out/fixture.rmeta",
-    ]
-    .iter()
-    .map(|argument| (*argument).to_owned())
-    .collect();
+    let arguments = compiler_arguments(crate_name, source);
     let mut extractor = Extractor {
         result: None,
         crate_name,

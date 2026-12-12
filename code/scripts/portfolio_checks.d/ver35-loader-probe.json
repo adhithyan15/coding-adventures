@@ -1,0 +1,6 @@
+{
+  "description": "VER35bd fixed confined parser-loader native fixture coordinator: bounded source journals, intended text/binary/budget observations, unrelated failures, exact native/tool/source/stream/frame/cleanup controls; no source execution or qualification.",
+  "commands": [
+    ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_ver35_loader_probe.py"]
+  ]
+}

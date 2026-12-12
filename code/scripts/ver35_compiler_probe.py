@@ -50,6 +50,8 @@ CASES = {
 }
 NOSTD_CASES = frozenset(("nostd-positive", "nostd-generated-type", "nostd-missing-module",
                          "nostd-ambient-std", "nostd-unsafe", "nostd-allow-override"))
+LOADER_RUNS = frozenset("loader-" + name for name in ("valid", "text-denied", "binary-denied", "string-denied",
+                                                    "budget", "type-error", "source-budget"))
 PROFILES = CASES | {"installed-codec": ("/input/codec/src/lib.rs", "/out/codec.rlib"),
                     "mir-valid": ("/input/valid.rs", "/out/fixture.mir"),
                     "installed-codec-mir": ("/input/codec/src/lib.rs", "/out/codec.mir"),
@@ -77,7 +79,8 @@ PROFILES = CASES | {"installed-codec": ("/input/codec/src/lib.rs", "/out/codec.r
                     "installed-validator": ("/input/validator/tests/runtime_capability.rs", "/out/codec-validator")} | {
                         "source-map-" + name: ("/input/source-fixture.rs", "/out/source-map.json")
                         for name in ("valid", "unsupported", "hash-control", "byte-budget", "type-error")} | {
-                        case: ("/input/codec/src/lib.rs", "/out/codec.rlib") for case in NOSTD_CASES}
+                        case: ("/input/codec/src/lib.rs", "/out/codec.rlib") for case in NOSTD_CASES} | {
+                        case: ("/input/source-fixture.rs", "/out/source-loader.json") for case in LOADER_RUNS}
 UNUSED_SANITIZERS = {f"librustc-stable_rt.{name}.a" for name in
                      ("tsan", "dfsan", "ubsan", "msan", "safestack", "lsan", "rtsan", "asan")}
 MIR_PREFIX = (b"// WARNING: This output format is intended for human consumers only\n"
@@ -88,7 +91,7 @@ DEFINITION_RUNS = frozenset(("definition-driver-valid", "definition-driver-unsup
 TYPED_MIR_RUNS = frozenset(("typed-mir-valid", "typed-mir-unsupported", "typed-mir-type-error", "typed-mir-definition-budget", "typed-mir-installed"))
 SOURCE_MAP_RUNS = frozenset("source-map-" + name for name in ("valid", "unsupported", "hash-control", "byte-budget", "type-error", "installed"))
 EXTERN_RUNS = frozenset(("extern-valid", "extern-unsupported", "extern-type-error", "extern-installed"))
-DRIVER_RUNS = DEFINITION_RUNS | TYPED_MIR_RUNS | SOURCE_MAP_RUNS | EXTERN_RUNS | {"fixed-driver-valid", "fixed-driver-type-error"}
+DRIVER_RUNS = DEFINITION_RUNS | TYPED_MIR_RUNS | SOURCE_MAP_RUNS | EXTERN_RUNS | LOADER_RUNS | {"fixed-driver-valid", "fixed-driver-type-error"}
 
 
 class CompilerError(Exception):
@@ -276,6 +279,8 @@ def _arguments(name, image, case):
 
 
 def _profile_argv(case):
+    if case in LOADER_RUNS:
+        return ("/opt/rust/bin/ver35-definition-driver", "loader-fixture")
     if case == "extern-installed":
         return ("/opt/rust/bin/ver35-definition-driver", "extern-installed")
     if case in EXTERN_RUNS:
@@ -304,7 +309,14 @@ def _case(case, frame):
     projection = None
     definition_count = None
     valid = status == 0 and not stdout and not stderr and len(artifact) >= 256 and artifact.startswith(b"!<arch>\n")
-    if case in ("extern-valid", "extern-installed"):
+    if case == "loader-source-budget":
+        valid = status == 11 and not stdout and not artifact and stderr == b"ver35 source loader refused\n"
+    elif case in LOADER_RUNS:
+        # Only transport. The application independently binds exact fixture
+        # source identities and intended request/budget observations.
+        valid = (status == (0 if case == "loader-valid" else 1) and not stdout
+                 and (not stderr if case == "loader-valid" else bool(stderr)) and 0 < len(artifact) <= 256 * 1024)
+    elif case in ("extern-valid", "extern-installed"):
         # Only transport; the application must validate complete declaration
         # coverage/identities and its finite alias obligations independently.
         valid = status == 0 and not stdout and not stderr and bool(artifact)
