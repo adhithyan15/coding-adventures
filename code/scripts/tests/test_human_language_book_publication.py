@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import hashlib
 import importlib
+import os
+import re
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -16,6 +19,53 @@ publication = importlib.import_module("check_human_language_book_publication")
 
 OLDER = "1" * 40
 NEWER = "2" * 40
+
+
+def book_job(source: str, name: str) -> str:
+    """Read one literal Books job; this is not a general YAML interpreter."""
+    matches = list(re.finditer(rf"^  {re.escape(name)}:\n", source, re.MULTILINE))
+    if len(matches) != 1:
+        raise ValueError(f"expected one Books job {name}")
+    tail = source[matches[0].end():]
+    next_job = re.search(r"^  [\w-]+:\n", tail, re.MULTILINE)
+    return tail[:next_job.start()] if next_job else tail
+
+
+def book_steps(job: str) -> list[tuple[str, str]]:
+    """Take named step blocks at the actual job-step indentation."""
+    starts = list(re.finditer(r"^      - name: (.+)\n", job, re.MULTILINE))
+    return [
+        (match[1], job[match.end():starts[i + 1].start() if i + 1 < len(starts) else len(job)])
+        for i, match in enumerate(starts)
+    ]
+
+
+def book_field(block: str, key: str, indent: int) -> str | None:
+    """Read a scalar or a literal/folded body, rejecting duplicate fields."""
+    matches = list(re.finditer(rf"^{' ' * indent}{re.escape(key)}: (.*)$", block, re.MULTILINE))
+    if not matches:
+        return None
+    if len(matches) != 1:
+        raise ValueError(f"duplicate Books field {key}")
+    match = matches[0]
+    if match[1] not in ("|", ">-"):
+        return match[1]
+    lines = []
+    for line in block[match.end() + 1:].splitlines():
+        if line.strip() and not line.startswith(" " * (indent + 2)):
+            break
+        lines.append(line[indent + 2:])
+    return ("\n".join(lines) + "\n") if match[1] == "|" else " ".join(lines).strip()
+
+
+def book_shell(step: str, values: dict[str, str]) -> subprocess.CompletedProcess[str]:
+    script = book_field(step, "run", 8)
+    if script is None:
+        raise ValueError("Books step lost its executable shell")
+    return subprocess.run(
+        ["bash", "--noprofile", "--norc", "-c", script],
+        env={**os.environ, **values}, capture_output=True, text=True, check=False,
+    )
 
 
 class PublicationDecisionTests(unittest.TestCase):
@@ -163,6 +213,54 @@ class PublicationDecisionTests(unittest.TestCase):
             publish.index("- name: Publish books to GitHub Pages"),
         )
         self.assertIn("test_human_language_book_publication.py' -v", workflow)
+
+
+class BooksNoopGateTests(unittest.TestCase):
+    """Execute owned shell; local condition models are not hosted evidence."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.source = (SCRIPTS_DIR.parents[1] / ".github/workflows/human-languages-books.yml").read_text(encoding="utf-8")
+        cls.detect = book_job(cls.source, "detect")
+        cls.gate = book_job(cls.source, "books-gate")
+        cls.detect_steps = book_steps(cls.detect)
+        cls.gate_steps = book_steps(cls.gate)
+        cls.validator = dict(cls.detect_steps)["Validate canonical book change output"]
+        cls.verifier = dict(cls.gate_steps)["Verify the required book work succeeded"]
+        cls.guard = dict(cls.gate_steps)["Reject cancellation or missing book verification"]
+
+    def test_producer_binding_and_mandatory_validator(self) -> None:
+        self.assertEqual(book_field(self.detect, "books", 6), "${{ steps.changes.outputs.books }}")
+        self.assertEqual(book_field(self.validator, "BOOKS_RELEVANT", 10), "${{ steps.changes.outputs.books }}")
+        self.assertEqual(self.detect_steps[-1][0], "Validate canonical book change output")
+        self.assertEqual(book_field(self.validator, "shell", 8), "bash")
+        self.assertIsNone(book_field(self.validator, "if", 8))
+        self.assertNotIn("continue-on-error:", self.detect)
+        self.assertNotIn("${{", book_field(self.validator, "run", 8))
+
+    def test_exact_job_and_final_guard_contract(self) -> None:
+        self.assertEqual(book_field(self.gate, "name", 4), "${{ github.event_name == 'pull_request' && 'Human Languages Books gate' || 'Human Languages Books push gate' }}")
+        self.assertEqual(book_field(self.gate, "needs", 4), "[detect, build, bash_compat, windows_shard_boundary]")
+        self.assertEqual(book_field(self.gate, "runs-on", 4), "ubuntu-latest")
+        self.assertEqual(" ".join(book_field(self.gate, "if", 4).split()), "always() && !( !cancelled() && needs.detect.result == 'success' && needs.detect.outputs.books == 'false' && needs.build.result == 'skipped' && needs.bash_compat.result == 'skipped' && needs.windows_shard_boundary.result == 'skipped' )")
+        self.assertEqual([name for name, _ in self.gate_steps], ["Verify the required book work succeeded", "Reject cancellation or missing book verification"])
+        self.assertEqual(book_field(self.verifier, "id", 8), "verify")
+        self.assertEqual(book_field(self.verifier, "if", 8), "always()")
+        self.assertEqual(book_field(self.guard, "if", 8), "${{ always() && (cancelled() || steps.verify.outcome != 'success') }}")
+        self.assertEqual(book_field(self.guard, "run", 8), "exit 1")
+        self.assertNotIn("continue-on-error:", self.gate)
+        for key, reference in {
+            "DETECT_RESULT": "needs.detect.result", "BOOKS_RELEVANT": "needs.detect.outputs.books",
+            "BUILD_RESULT": "needs.build.result", "BASH_COMPAT_RESULT": "needs.bash_compat.result",
+            "WINDOWS_SHARD_RESULT": "needs.windows_shard_boundary.result",
+        }.items():
+            self.assertEqual(book_field(self.verifier, key, 10), "${{ " + reference + " }}")
+
+    def test_extracted_validator_rejects_noncanonical_producer(self) -> None:
+        for value in ("true", "false", "", "TRUE", "FALSE", "False", " true", "false ", "false\n", "0", "1", "${{ false }}", "$(exit 0)"):
+            with self.subTest(value=value):
+                result = book_shell(self.validator, {"BOOKS_RELEVANT": value})
+                self.assertEqual(result.returncode == 0, value in ("true", "false"), result.stdout + result.stderr)
 
 
 if __name__ == "__main__":
