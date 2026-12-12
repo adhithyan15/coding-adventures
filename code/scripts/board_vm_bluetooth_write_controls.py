@@ -21,6 +21,7 @@ import subprocess
 import sys
 import tempfile
 import tomllib
+import types
 import uuid
 from pathlib import Path
 from typing import Any
@@ -203,10 +204,21 @@ def _admit_supervisor(repo: Path, commit: str) -> dict[str, str]:
     )
     if expected_object.returncode != 0 or expected_object.stdout.decode().strip() != blob:
         raise RuntimeError("supervisor bytes do not match the pinned Git object ID")
-    namespace: dict[str, Any] = {"__name__": "warrant_negctl_admitted", "__file__": relative}
-    # The source bytes are verified against the pinned Git blob before execution.
-    exec(compile(source, relative, "exec"), namespace)  # noqa: S102
-    run_command = namespace.get("run_command")
+    name = "warrant_negctl_admitted"
+    module = types.ModuleType(name)
+    module.__file__ = relative
+    registered = name in sys.modules
+    previous = sys.modules.get(name)
+    sys.modules[name] = module
+    try:
+        # Dataclass annotations need this module while the admitted bytes execute.
+        exec(compile(source, relative, "exec"), module.__dict__)  # noqa: S102
+    finally:
+        if registered:
+            sys.modules[name] = previous
+        else:
+            sys.modules.pop(name, None)
+    run_command = getattr(module, "run_command", None)
     if not callable(run_command):
         raise RuntimeError("admitted supervisor does not export run_command")  # noqa: TRY004
     _SUPERVISOR_RUN_COMMAND = run_command

@@ -210,7 +210,12 @@ class SelectedOfflineMetadataTests(unittest.TestCase):
             source_path = repo / "code/scripts/warrant_negctl.py"
             source_path.parent.mkdir(parents=True)
             admitted_source = (
-                b'SENTINEL = "admitted bytes"\n'
+                b"from __future__ import annotations\n"
+                b"from dataclasses import dataclass\n"
+                b"@dataclass\n"
+                b"class Label:\n"
+                b"    value: str\n"
+                b'SENTINEL = Label("admitted bytes").value\n'
                 b'def run_command(argv, timeout=None): return 0, "", "", None, False\n'
             )
             source_path.write_bytes(admitted_source)
@@ -232,8 +237,11 @@ class SelectedOfflineMetadataTests(unittest.TestCase):
                 mock.patch.object(gate, "_GIT_PATH", Path(git)),
                 mock.patch.object(gate, "_GIT_SHA256", gate._hash_file(Path(git).resolve())),
                 mock.patch.object(gate, "_CARGO_HOME", home),
+                mock.patch.dict(sys.modules, {"warrant_negctl_admitted": None}),
             ):
                 receipt = gate._admit_supervisor(repo, commit)
+                self.assertIn("warrant_negctl_admitted", sys.modules)
+                self.assertIsNone(sys.modules["warrant_negctl_admitted"])
                 source_path.write_bytes(b'SENTINEL = "changed path"\n')
                 self.assertEqual(gate._SUPERVISOR_RUN_COMMAND.__globals__["SENTINEL"], "admitted bytes")
             self.assertEqual(receipt["mode"], "100755")
