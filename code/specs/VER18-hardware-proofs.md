@@ -907,7 +907,14 @@ imported by `hnl-aig` like any other). `M-spec` edits the spec circuit. `M-relax
    logic (listed in the uncommitted report). **A candidate that returns `Unknown` is `HW05`** (no
    verdict), never skipped: skipping on a budget would make the recorded index depend on the solver.
    UNSAT and SAT are definitive, so the index is solver-independent. If none of the first 256
-   candidates in the cone yields SAT, the row is `HW06`.
+   candidates in the cone yields SAT, the row is `HW06`. **For the reset, base and bmc obligations, up to half of the
+   256 slots are reserved for flop edits, plus one for the whole-reset-network edit.** The cell
+   edits keep the rest, at least half. A reset on `DFF_R` flops cannot be broken by a cell edit in
+   the `D` logic, because the reset pin overrides `D`; only a flop edit, a reset-network edit or a
+   cell in the reset path (an `rst_n` inverter, for instance) can. Without the reservation, the
+   Ingot-4 16 x 4 register file (64 flops) was `HW06` with a correct netlist. Comb, step and
+   invariant-step obligations keep the plain order. A list strictly under the cap is the same
+   either way.
    **Per-conjunct controls (MUST).** Beyond the first-kill control, **for each compared conjunct**
    there MUST be a control whose counterexample differs in *that* conjunct: each `abs` field (and each
    bit group of it), `Boundary`, `Inv`, the clause (b'), each `obs` port, and `done` (clause (a)). A
@@ -1409,6 +1416,14 @@ come from PF46 sections 4 to 7; the netlist does not exist yet (#20797), so ever
 | `gate/ingot4/step-refinement` | `refine`, `K = 2`, **including the address-bus observation at each clock** (section 5.6; there is no separate observation-free row to cite) | sat-drat (case-split on failure to fit the budget) | state, two ROM bytes, `TEST`, reset input | `checked`; supports `gate.isa-equivalence` and `uarch.fetch.pc-trace` |
 | `gate/ingot4/bmc/...` | `bmc(N)` for any invariant that is not inductive | sat-drat | | `bounded(N)` only |
 
+As built in `ingot4-proofs` (slice 2), the three stack rows above are one per stack width, because an
+`invariant` claim and the reset claim it cites are about one netlist: the reset claim is
+`gate/ingot4/stack-w8/reset` (and `-w12`, `model/stack-d3-w3`), the invariant
+`gate/ingot4/inv/stack-ptr-w8/{base,step}` (and `-w12`, `model/inv/stack-ptr-w3`), and the step claim
+under it `gate/ingot4/stack-w8-under-inv/miter` (and `-w12`, `model/stack-d3-w3-under-inv`), which cites
+both. The all-states stack claims (`stack-w8` and the others) remain. The program counter,
+accumulator and register-file reset claims are `<block>/reset` (`regfile-16x4/reset` and `model/regfile-4x1/reset`).
+
 The first block rows are the **calibration** rows of section 7.4: ALU and decoder are enumerable, so the
 `enumerated` and `sat-drat` verdicts must agree, including on their controls. The register file, the
 stack and the whole CPU cannot be enumerated (2^64 and beyond), which is why the SAT path must first be
@@ -1436,6 +1451,13 @@ state that does it, and the finding is a real bug in the netlist. The `stack/ste
 claims are stated under this invariant. The necessity control (section 7.2): drop `Inv_stack`; the
 claims become SAT with a pointer-3 state, because the specification's `(3 + 1) mod 3` differs from the
 netlist's own value at 3. (Expected, not asserted: it depends on the netlist.)
+
+*Result (`ingot4-proofs` slice 2).* The invariant holds: `base` and `step` are UNSAT with accepted
+certificates at W = 3, 8 and 12, the netlist's `at_last` correction wraps 2 to 0. The necessity
+control was run as a test, because the engine has no `M-relax` control yet: the pure mod-3 stack
+specification (nothing defined at `ptr = 3`) against the same netlist with no `Inv` is SAT, and the
+counterexample's state has `ptr = 3`. A stack generator with the wrap removed (`+1` with no `at_last`)
+makes `Bad_step` SAT with `ptr = 2`, `push = 1`.
 
 ### 12.4 The refinement, for Ingot-4
 
@@ -1731,7 +1753,7 @@ sections 8.4 and 12 in these ways:
 * **Claims and input bits.** Three combinational claims, each with a `/miter` row (rung `checked`) and an `/exhaustive` row (`domain: full`): `gate/ingot4/alu` (13 input bits: op 4, a 4, b 4, cy 1; 8192 cases), `gate/ingot4/decoder` (9 input bits: opcode byte 8, phase 1; 512 cases), and `gate/ingot4/jcn-condition` (7 input bits; 128 cases; not in the section 12 list). The sequential blocks are the next bullet; the top level is a later slice.
 * **Sequential blocks (#20802).** `step-equiv` claims `gate/ingot4/pc-w8`, `gate/ingot4/pc-w12` and `gate/ingot4/acc-cy`; the clock is not a variable, `rst` is an ordinary input, and no `inv` or `reset` claim is cited (a step claim here holds for every state, reachable or not). The receipt sets `enum-bits 24`: the W = 8 counter (19 bits) and the accumulator (13 bits) are enumerated against a native form (`domain: full`, rung `exhaustive`); the W = 12 counter has 27 bits, so its claim has a single form and only the `/miter` row (a two-form claim above `enum_bits` is `HW10`, 14.2). The spec text is shaped differently from the netlist so the miter does not fold (`collapsed no`). Flops are in the order of their names as bytes (HNLF 8), so a counter's state is `0 1 10 11 2 ...` from W = 11; the specification applies this and a test checks it against the netlist's symbols.
 * **Memory blocks (#20804).** `step-equiv` claims `gate/ingot4/stack-w8`, `gate/ingot4/stack-w12` (`return_stack_module`, 3 deep) and `gate/ingot4/regfile-16x4` (`regfile_module`, `REGFILE_CFG`): 37, 47 and 87 AIG input bits, all above `enum_bits`, so each is a single-form claim with a `/miter` row only (`checked`, `collapsed no`). The engine cannot enumerate part of a netlist, so an exhaustive row comes only from **model siblings** of the same generators, `gate/ingot4/model/stack-d3-w3` (17 bits) and `gate/ingot4/model/regfile-4x1` (15 bits), each with a separately written native form (`domain: full`, rung `exhaustive`); the specifications are generic in the width, so a sibling cross-checks the code the real-width miter relies on. **No composition may cite a model row as evidence for the W = 8/12 stack or the 16 x 4 file**: the siblings are other netlists, and they do not exercise the `0 1 10 11 2 ...` entry-bit order or the `R0 R10 .. R15 R1 ..` register order (those rest on the miter and the symbol-table test). Sources: PF46 6.4 ("push wins", "port 1 wins") and PF46d 7 (reset clears the stack entries and pointer, all 64 register bits) state these; but 6.4 is "as built", written from the crate, so for those facts the specifications are not an independent source. Only the pointer value 3 was in no PF46 text; its as-built behaviour (indexes like 2, a push writes slot 2 and wraps to 0, a pop goes to 2) is now recorded in PF46 6.4. Flops are `e{i}_q_{b}` then `sp_{b}` (stack) and `r{r}_q_{b}` (register file) in name-byte order, so the registers come `R0 R10 .. R15 R1 .. R9`. No `inv` or `reset` claim.
-* **Deviation from the section 12 plan for the stack.** Section 12.2 plans `gate/ingot4/stack/step` under `Inv` (`ptr != 3`) with `gate/ingot4/inv/stack-ptr/{base,step}`. This slice instead proves the **all-states** step claim, with the netlist's pointer-3 convention pinned in the specification (at `p = 3` it follows the as-built behaviour now recorded in PF46 6.4), because the invariant engine slice is not here yet. The `Inv` form, and with it a weaker specification at `p = 3`, comes with that slice.
+* **Deviation from the section 12 plan for the stack.** Section 12.2 plans `gate/ingot4/stack/step` under `Inv` (`ptr != 3`) with `gate/ingot4/inv/stack-ptr/{base,step}`. This slice instead proves the **all-states** step claim, with the netlist's pointer-3 convention pinned in the specification (at `p = 3` it follows the as-built behaviour now recorded in PF46 6.4), because the invariant engine slice is not here yet. The `Inv` form, and with it a weaker specification at `p = 3`, comes with that slice. **Update (slice 2, `ingot4-proofs`):** the `Inv` form is now there (`stack-w8-under-inv` and the other widths, citing `inv/stack-ptr-w8` and `stack-w8/reset`, section 12.3), as an addition; the all-states claim is kept.
 * **The netlist under check** is each block's own module (`ingot4_alu`, `ingot4_decoder`, `ingot4_jcn_taken`, `ingot4_pc_w8`, `ingot4_pc_w12`, `ingot4_acc_cy`, `stack_d3_w8`, `stack_d3_w12`, `regfile_16x4_r1w2`, and, as model siblings only, `stack_d3_w3` and `regfile_4x1_r1w2`) made the top, so the receipt's `module` field names it.
 * **Rungs.** A `full` enumeration with a native form ranks `exhaustive`; an enumeration restricted by an `Env` or `Inv` ranks `tested` (the engine's `rung_of`); this client has no restricted row.
 * **Controls.** The first-kill control of every row was the first catalogue candidate; a sweep of the whole catalogue (514 ALU, 372 decoder, 24 JCN, 99 PC W = 8, 151 PC W = 12, 20 accumulator, 246 stack W = 8, 318 stack W = 12, 1052 register file, 156 `model/stack-d3-w3` and 109 `model/regfile-4x1` single-edit mutants) is part of the tests; every mutant is caught except one equivalent mutant per stack (the stuck-at-1 of `NOT sp0` in `at_last`, which only matters at the unreachable pointer value 3, where the increment is 0 anyway).
