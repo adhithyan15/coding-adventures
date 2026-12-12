@@ -1,6 +1,6 @@
 # `intel4004-backend` — Intel 4004 backend for jit-core / aot-core
 
-**Status:** v0.3.0 — Phase 4 of the historical-arch backend migration; the first Route-B Nib arithmetic slice adds `add_u4`.
+**Status:** Proposed v0.3.0 — Phase 4 of the historical-arch backend migration; the first Route-B Nib arithmetic slice adds `add_u4`.
 **Migration plan:** [`HISTORICAL-ARCH-BACKEND-MIGRATION.md`](HISTORICAL-ARCH-BACKEND-MIGRATION.md).
 **Predecessor (deprecated):** `iir-to-intel4004` v0.4.0.
 
