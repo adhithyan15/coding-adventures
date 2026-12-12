@@ -37,6 +37,7 @@
 
 mod ast;
 mod casefold;
+pub mod checked;
 mod program;
 mod unicode_tables;
 
