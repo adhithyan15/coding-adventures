@@ -116,6 +116,16 @@ a compact receipt only after successful testing and cleanup. It is uncached
 and does not copy outputs into the checkout. The accepted execution and
 receipt contract is in [`KILN05`](../../../specs/KILN05-native-bootstrap.md).
 
+Opt into verified byte delivery with `--export-dir /absolute/path/to/empty-dir`.
+Create that real empty directory first, outside source and execution roots.
+After testing and cleanup, the selected native adapter writes fixed ordinal
+files such as `000000.blob`, indexed by the unchanged receipt's sorted outputs.
+Logical output names never become host paths. This is transport, not a cache;
+partial files without exit zero and a complete valid receipt are not results.
+The [declared-package adapter](ci/DECLARED_PACKAGE.md) reads those bytes into
+the standalone CAS through portable injected interfaces and finalizes a
+verified product record. See [`KILN08`](../../../specs/KILN08-verified-output-cas.md).
+
 Native checkout/control and caller-tool reads first pin each leaf without
 opening its device driver, require a regular inode and expected snapshot, then
 read only that exact held inode. Parent admission requires trusted kernel
