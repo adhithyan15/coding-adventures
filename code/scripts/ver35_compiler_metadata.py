@@ -25,6 +25,23 @@ TARGET = "x86_64-unknown-linux-gnu"
 MAX_PINS = 128 * 1024
 MAX_FILE = 64 * 1024 * 1024
 MAX_TOTAL = 320 * 1024 * 1024
+SUPPORT_PIN_SCHEMA = "ver35-compiler-support-pins-v1"
+SUPPORT_SCHEMA = "ver35-compiler-support-v1"
+MAX_SUPPORT_PINS = 32 * 1024
+MAX_SUPPORT_FILE = 32 * 1024 * 1024
+MAX_SUPPORT_TOTAL = 192 * 1024 * 1024
+SUPPORT_FILENAMES = frozenset((
+    "libdarling_macro-4d00e1c6d8e6ea5c.so", "libderive_setters-fde64f3a833b358b.so",
+    "libderive_where-858f5ce2cabce2d8.so", "libdisplaydoc-12ca402e1273ef13.so",
+    "libproc_macro_hack-ee2b1e1b62f19971.so", "libref_cast_impl-a2b6ff7f0f8c0130.so",
+    "librustc_index_macros-552eec374422d500.so", "librustc_macros-0ee615a19ab6af5e.so",
+    "librustc_public-514c78562f08b531.rlib", "librustc_public_bridge-29e588f992323394.rlib",
+    "librustc_type_ir_macros-6bd2103ef185e01d.so", "libschemars_derive-1b1530b8b0ec6a2c.so",
+    "libserde_derive-e37d98552e838128.so", "libthiserror_impl-2f0fcd9d0263754f.so",
+    "libtikv_jemalloc_sys-cfdac7d9b1b2f567.rlib", "libtracing_attributes-e228b4a2dd10389d.so",
+    "libunic_langid_macros_impl-7bd119a5086f41c0.so", "libyoke_derive-f58bf83760511dc7.so",
+    "libzerofrom_derive-9095969815645d7d.so", "libzerovec_derive-bead2699cc690dcb.so",
+))
 
 # Conservative metadata-only distribution set, not a minimal semantic closure.
 # Copied from the official matching Rust1.100 component (2026-11-12); same-crate
@@ -273,13 +290,36 @@ class MetadataError(Exception):
     """Fixed refusal without input payloads or host paths."""
 
 
-def _catalog(payload):
+@dataclass(frozen=True)
+class _Profile:
+    pin_schema: str
+    schema: str
+    filenames: frozenset[str]
+    max_pins: int
+    max_file: int
+    max_total: int
+    trust: str
+
+
+def _profile(support_profile):
+    if type(support_profile) is not bool:
+        raise MetadataError("compiler input snapshot profile is unsupported")
+    if support_profile:
+        return _Profile(SUPPORT_PIN_SCHEMA, SUPPORT_SCHEMA, SUPPORT_FILENAMES,
+                        MAX_SUPPORT_PINS, MAX_SUPPORT_FILE, MAX_SUPPORT_TOTAL,
+                        "caller-pinned-prebuilt-compiler-support")
+    return _Profile(PIN_SCHEMA, SCHEMA, FILENAMES, MAX_PINS, MAX_FILE, MAX_TOTAL,
+                    "caller-pinned-prebuilt-metadata")
+
+
+def _catalog(payload, *, support_profile=False):
+    profile = _profile(support_profile)
     try:
         value = json.loads(payload.decode("utf-8"), object_pairs_hook=support._pairs,
                            parse_constant=support._constant, parse_float=support._constant)
         if (type(value) is not dict or set(value) != {
                 "schema", "rust_version", "compiler_commit", "target", "artifact_root", "metadata"
-            } or value["schema"] != PIN_SCHEMA or value["rust_version"] != "1.100.0"
+            } or value["schema"] != profile.pin_schema or value["rust_version"] != "1.100.0"
                 or value["compiler_commit"] != COMPILER_COMMIT or value["target"] != TARGET):
             raise MetadataError("compiler metadata pin profile is unsupported")
         root = value["artifact_root"]
@@ -288,7 +328,7 @@ def _catalog(payload):
                 or ".." in Path(root).parts or not Path(root).is_dir()):
             raise MetadataError("trusted compiler metadata root is unavailable")
         pins = value["metadata"]
-        if type(pins) is not dict or set(pins) != FILENAMES:
+        if type(pins) is not dict or set(pins) != profile.filenames:
             raise MetadataError("compiler metadata filename set is incomplete or unsupported")
         total = 0
         for pin in pins.values():
@@ -296,10 +336,10 @@ def _catalog(payload):
                 raise MetadataError("compiler metadata pin fields are unsupported")
             support._sha(pin["sha256"])
             length = pin["length"]
-            if type(length) is not int or not 0 < length <= MAX_FILE:
+            if type(length) is not int or not 0 < length <= profile.max_file:
                 raise MetadataError("compiler metadata pin length is invalid")
             total += length
-            if total > MAX_TOTAL:
+            if total > profile.max_total:
                 raise MetadataError("compiler metadata declared total exceeds limit")
         return value
     except (UnicodeError, ValueError, RecursionError, support.SupportError):
@@ -316,19 +356,22 @@ class MetadataAsset:
 class MetadataSnapshot:
     assets: tuple[MetadataAsset, ...]
     catalog: bytes
+    schema: str = SCHEMA
+    trust: str = "caller-pinned-prebuilt-metadata"
 
     def describe(self):
-        return {"schema": SCHEMA, "eligibility": "not-evaluated", "capability_verdict": "not-evaluated",
+        return {"schema": self.schema, "eligibility": "not-evaluated", "capability_verdict": "not-evaluated",
                 "source_binding": "not-established", "compiler_binding": "not-established",
-                "trust": "caller-pinned-prebuilt-metadata",
+                "trust": self.trust,
                 "identity": {"sha256": hashlib.sha256(self.catalog).hexdigest(), "length": len(self.catalog)},
                 "catalog": json.loads(self.catalog)}
 
 
-def snapshot_compiler_metadata(pins):
+def _snapshot(pins, *, support_profile):
+    profile = _profile(support_profile)
     try:
-        _, payload = _read_identity(Path(pins), MAX_PINS, collect=True)
-        value = _catalog(payload)
+        _, payload = _read_identity(Path(pins), profile.max_pins, collect=True)
+        value = _catalog(payload, support_profile=support_profile)
         assets, records, total = [], [], 0
         for filename, pin in sorted(value["metadata"].items()):
             # Only reviewed fixed leaf names are joined to the trusted root.
@@ -336,7 +379,7 @@ def snapshot_compiler_metadata(pins):
             # aliases/changes. Immutable multi-file staging is still a premise.
             identity, source = _read_identity(
                 Path(value["artifact_root"]) / filename,
-                min(MAX_FILE, pin["length"], MAX_TOTAL - total), collect=True
+                min(profile.max_file, pin["length"], profile.max_total - total), collect=True
             )
             if identity != pin or not source:
                 raise MetadataError("compiler metadata byte identity differs")
@@ -345,19 +388,30 @@ def snapshot_compiler_metadata(pins):
             records.append({"file": filename, **identity})
     except (CandidateError, OSError, ValueError, TypeError):
         raise MetadataError("trusted compiler metadata snapshot refused") from None
-    catalog = support._canonical({"schema": SCHEMA, "rust_version": "1.100.0",
+    catalog = support._canonical({"schema": profile.schema, "rust_version": "1.100.0",
                                   "compiler_commit": COMPILER_COMMIT, "target": TARGET, "metadata": records})
-    return MetadataSnapshot(tuple(assets), catalog)
+    return MetadataSnapshot(tuple(assets), catalog, profile.schema, profile.trust)
+
+
+def snapshot_compiler_metadata(pins):
+    return _snapshot(pins, support_profile=False)
+
+
+def snapshot_compiler_support(pins):
+    return _snapshot(pins, support_profile=True)
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--pins", required=True, help="caller-trusted expected metadata pin record")
+    parser.add_argument("--support", action="store_true", help="select the separate trusted build-support profile")
     args = parser.parse_args(argv)
     try:
-        result = snapshot_compiler_metadata(args.pins).describe()
+        reader = snapshot_compiler_support if args.support else snapshot_compiler_metadata
+        result = reader(args.pins).describe()
     except MetadataError as error:
-        print(json.dumps({"schema": SCHEMA, "eligibility": "not-evaluated", "capability_verdict": "not-evaluated",
+        print(json.dumps({"schema": SUPPORT_SCHEMA if args.support else SCHEMA,
+                          "eligibility": "not-evaluated", "capability_verdict": "not-evaluated",
                           "compiler_binding": "not-established", "source_binding": "not-established",
                           "status": "unavailable-or-failed", "reason": str(error)}, sort_keys=True))
         return 1

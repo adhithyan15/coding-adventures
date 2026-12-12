@@ -31,7 +31,8 @@ minimal/complete compiler semantics. Existing build profiles and budgets remain
 unchanged. A future trusted compiler-driver build must explicitly pair these
 bytes with compiler/native runtime snapshots and its own reviewed limits. No
 shared proc-macro/static library, source tree or component script is copied by
-this adapter. Official distribution preparation occurs separately and does not
+this metadata entry. VER35ad adds a separate explicit support entry; see
+ver35-compiler-support.md. Official distribution preparation occurs separately and does not
 authenticate source-to-binary correspondence merely by generating pins.
 
 Both source and compiler binding remain not-established; capability verdict and

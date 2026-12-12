@@ -1,0 +1,6 @@
+{
+  "description": "VER35ad explicit trusted driver-support pins, distinct profile/sets, bounded opaque bytes and unqualified catalogs.",
+  "commands": [
+    ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_ver35_compiler_support.py"]
+  ]
+}
