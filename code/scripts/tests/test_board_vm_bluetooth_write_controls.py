@@ -39,6 +39,33 @@ from board_vm_bluetooth_write_controls import (
 )
 
 
+def init_disposable_git_repository(git, root):
+    subprocess.run([git, "init", "--quiet"], cwd=root, check=True)
+    for key, value in (("maintenance.auto", "false"), ("gc.auto", "0")):
+        subprocess.run([git, "config", "--local", key, value], cwd=root, check=True)
+        record = subprocess.check_output(
+            [git, "config", "--show-origin", "--local", "--get", key],
+            cwd=root,
+            text=True,
+        ).rstrip("\r\n")
+        origin, separator, actual_value = record.partition("\t")
+        if not separator or not origin.startswith("file:"):
+            raise RuntimeError(f"Git did not report a file origin for local {key}")
+        origin_path_text = origin.removeprefix("file:")
+        if origin_path_text.startswith('"') and origin_path_text.endswith('"'):
+            origin_path_text = json.loads(origin_path_text)
+        origin_path = Path(origin_path_text)
+        if not origin_path.is_absolute():
+            origin_path = root / origin_path
+        config_path = Path(subprocess.check_output(
+            [git, "rev-parse", "--git-path", "config"], cwd=root, text=True
+        ).strip())
+        if not config_path.is_absolute():
+            config_path = root / config_path
+        if origin_path.resolve() != config_path.resolve() or actual_value != value:
+            raise RuntimeError(f"Git fixture {key} is not set to its expected repository-local value")
+
+
 class ScriptEntryRootTests(unittest.TestCase):
     def test_nested_build_spelling_finds_pinned_supervisor_blob(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
@@ -52,7 +79,7 @@ class ScriptEntryRootTests(unittest.TestCase):
             supervisor.write_text("# pinned supervisor\n", encoding="utf-8")
             git = shutil.which("git")
             self.assertIsNotNone(git, "Git is required for the nested BUILD-spelling fixture")
-            subprocess.run([git, "init", "-q"], cwd=repo, check=True)
+            init_disposable_git_repository(git, repo)
             subprocess.run([git, "config", "user.email", "test@example.invalid"], cwd=repo, check=True)
             subprocess.run([git, "config", "user.name", "Test"], cwd=repo, check=True)
             subprocess.run([git, "add", "code/scripts"], cwd=repo, check=True)
@@ -220,7 +247,7 @@ class SelectedOfflineMetadataTests(unittest.TestCase):
             )
             source_path.write_bytes(admitted_source)
             source_path.chmod(0o755)
-            subprocess.run([git, "init", "-q"], cwd=repo, check=True)
+            init_disposable_git_repository(git, repo)
             subprocess.run([git, "config", "core.autocrlf", "false"], cwd=repo, check=True)
             subprocess.run([git, "config", "user.email", "test@example.invalid"], cwd=repo, check=True)
             subprocess.run([git, "config", "user.name", "Test"], cwd=repo, check=True)
@@ -352,7 +379,7 @@ class SelectedOfflineMetadataTests(unittest.TestCase):
                 file = root / relative
                 file.parent.mkdir(parents=True, exist_ok=True)
                 file.write_text("tracked gate input\n", encoding="utf-8")
-            subprocess.run([git, "init", "-q"], cwd=root, check=True)
+            init_disposable_git_repository(git, root)
             subprocess.run([git, "config", "user.email", "test@example.invalid"], cwd=root, check=True)
             subprocess.run([git, "config", "user.name", "Test"], cwd=root, check=True)
             subprocess.run([git, "add", "."], cwd=root, check=True)

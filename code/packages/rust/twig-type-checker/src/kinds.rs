@@ -392,3 +392,215 @@ fn resolve_name_kind(s: &str, env: &TypeEnv, depth: usize) -> TwigKind {
         }
     }
 }
+
+#[cfg(test)]
+mod kind_contract_tests {
+    use super::{annotation_to_refined_type, type_annotation_to_kind, type_expr_to_kind, TwigKind};
+    use crate::env::TypeEnv;
+    use lang_refined_types::{Kind, Predicate, RefinedType};
+    use twig_parser::{TypeAnnotation, TypeExpr};
+
+    fn range(lo: i128, hi: i128) -> Predicate {
+        Predicate::Range {
+            lo: Some(lo),
+            hi: Some(hi),
+            inclusive_hi: false,
+        }
+    }
+
+    #[test]
+    fn mnemonics_are_stable_for_every_public_kind_shape() {
+        let cases = [
+            (TwigKind::Int, "int"),
+            (TwigKind::RefinedInt(range(0, 8)), "int"),
+            (TwigKind::Bool, "bool"),
+            (TwigKind::Nil, "nil"),
+            (TwigKind::Symbol, "symbol"),
+            (TwigKind::Str, "string"),
+            (TwigKind::List, "list"),
+            (TwigKind::Record("Point".into()), "record"),
+            (TwigKind::Union("Maybe".into()), "union"),
+            (TwigKind::Function { arity: 2 }, "function"),
+            (TwigKind::Any, "any"),
+        ];
+        for (kind, expected) in cases {
+            assert_eq!(kind.mnemonic(), expected);
+        }
+    }
+
+    #[test]
+    fn display_keeps_names_arity_and_refinement_visible() {
+        assert_eq!(TwigKind::Record("Point".into()).to_string(), "record:Point");
+        assert_eq!(TwigKind::Union("Maybe".into()).to_string(), "union:Maybe");
+        assert_eq!(TwigKind::Function { arity: 2 }.to_string(), "function/2");
+        assert_eq!(TwigKind::Bool.to_string(), "bool");
+        let refined = TwigKind::RefinedInt(range(0, 8)).to_string();
+        assert!(refined.starts_with("int["));
+        assert!(refined.ends_with(']'));
+    }
+
+    #[test]
+    fn unification_preserves_equal_kinds_and_widens_soundly() {
+        let p = range(0, 8);
+        let q = range(1, 8);
+        assert_eq!(
+            TwigKind::unify(TwigKind::Bool, TwigKind::Bool),
+            TwigKind::Bool
+        );
+        assert_eq!(
+            TwigKind::unify(
+                TwigKind::RefinedInt(p.clone()),
+                TwigKind::RefinedInt(p.clone())
+            ),
+            TwigKind::RefinedInt(p),
+        );
+        assert_eq!(
+            TwigKind::unify(TwigKind::RefinedInt(q), TwigKind::RefinedInt(range(0, 8))),
+            TwigKind::Int,
+        );
+        assert_eq!(
+            TwigKind::unify(TwigKind::Int, TwigKind::RefinedInt(range(0, 8))),
+            TwigKind::Int
+        );
+        assert_eq!(
+            TwigKind::unify(TwigKind::RefinedInt(range(0, 8)), TwigKind::Int),
+            TwigKind::Int
+        );
+        assert_eq!(
+            TwigKind::unify(TwigKind::Bool, TwigKind::Nil),
+            TwigKind::Any
+        );
+        assert_eq!(TwigKind::unify(TwigKind::Any, TwigKind::Int), TwigKind::Any);
+    }
+
+    #[test]
+    fn annotations_preserve_predicates_and_only_refinement_forms_create_obligations() {
+        let env = TypeEnv::default();
+        assert_eq!(
+            type_annotation_to_kind(&TypeAnnotation::UnrefinedBool, &env),
+            TwigKind::Bool
+        );
+        assert_eq!(
+            type_annotation_to_kind(&TypeAnnotation::Any, &env),
+            TwigKind::Any
+        );
+        assert_eq!(
+            type_annotation_to_kind(
+                &TypeAnnotation::Opaque(TypeExpr::Name("Symbol".into())),
+                &env,
+            ),
+            TwigKind::Symbol,
+        );
+        assert_eq!(
+            type_annotation_to_kind(&TypeAnnotation::RangeInt { lo: 0, hi: 8 }, &env),
+            TwigKind::RefinedInt(range(0, 8)),
+        );
+        let members = vec![1, 3, 5];
+        assert_eq!(
+            type_annotation_to_kind(
+                &TypeAnnotation::MembershipInt {
+                    values: members.clone()
+                },
+                &env,
+            ),
+            TwigKind::RefinedInt(Predicate::Membership {
+                values: members.clone()
+            }),
+        );
+        assert_eq!(
+            annotation_to_refined_type(&TypeAnnotation::RangeInt { lo: 0, hi: 8 }),
+            Some(RefinedType::refined(Kind::Int, range(0, 8))),
+        );
+        assert_eq!(
+            annotation_to_refined_type(&TypeAnnotation::MembershipInt {
+                values: members.clone()
+            }),
+            Some(RefinedType::refined(
+                Kind::Int,
+                Predicate::Membership { values: members }
+            )),
+        );
+        for plain in [
+            TypeAnnotation::UnrefinedInt,
+            TypeAnnotation::UnrefinedBool,
+            TypeAnnotation::Any,
+            TypeAnnotation::Opaque(TypeExpr::Name("Int".into())),
+        ] {
+            assert_eq!(annotation_to_refined_type(&plain), None);
+        }
+    }
+
+    #[test]
+    fn type_expression_names_resolve_primitives_declarations_aliases_and_unknowns() {
+        let mut env = TypeEnv::default();
+        env.records.insert("Point".into(), vec!["x".into()]);
+        env.unions
+            .insert("Maybe".into(), vec!["Some".into(), "None".into()]);
+        env.aliases
+            .insert("Count".into(), TypeExpr::Name("Int".into()));
+        for (name, expected) in [
+            ("Int", TwigKind::Int),
+            ("int", TwigKind::Int),
+            ("Bool", TwigKind::Bool),
+            ("bool", TwigKind::Bool),
+            ("Nil", TwigKind::Nil),
+            ("nil", TwigKind::Nil),
+            ("Symbol", TwigKind::Symbol),
+            ("symbol", TwigKind::Symbol),
+            ("String", TwigKind::Str),
+            ("string", TwigKind::Str),
+            ("List", TwigKind::List),
+            ("list", TwigKind::List),
+            ("Any", TwigKind::Any),
+            ("any", TwigKind::Any),
+            ("Point", TwigKind::Record("Point".into())),
+            ("Maybe", TwigKind::Union("Maybe".into())),
+            ("Count", TwigKind::Int),
+            ("Mystery", TwigKind::Any),
+        ] {
+            assert_eq!(
+                type_expr_to_kind(&TypeExpr::Name(name.into()), &env),
+                expected,
+                "{name}"
+            );
+        }
+        assert_eq!(type_expr_to_kind(&TypeExpr::Int(42), &env), TwigKind::Int);
+        env.aliases
+            .insert("Loop".into(), TypeExpr::Name("Loop".into()));
+        assert_eq!(
+            type_expr_to_kind(&TypeExpr::Name("Loop".into()), &env),
+            TwigKind::Any
+        );
+    }
+
+    #[test]
+    fn type_expression_list_heads_follow_the_documented_constructor_table() {
+        let env = TypeEnv::default();
+        for (head, expected) in [
+            ("Int", TwigKind::Int),
+            ("int", TwigKind::Int),
+            ("Bool", TwigKind::Bool),
+            ("bool", TwigKind::Bool),
+            ("List", TwigKind::List),
+            ("list", TwigKind::List),
+            ("fn", TwigKind::Function { arity: 0 }),
+            ("Member", TwigKind::Int),
+            ("member", TwigKind::Int),
+            ("Record", TwigKind::Any),
+        ] {
+            let expr = TypeExpr::List(vec![
+                TypeExpr::Name(head.into()),
+                TypeExpr::Name("T".into()),
+            ]);
+            assert_eq!(type_expr_to_kind(&expr, &env), expected, "{head}");
+        }
+        assert_eq!(
+            type_expr_to_kind(&TypeExpr::List(vec![]), &env),
+            TwigKind::Any
+        );
+        assert_eq!(
+            type_expr_to_kind(&TypeExpr::List(vec![TypeExpr::Int(1)]), &env),
+            TwigKind::Any,
+        );
+    }
+}

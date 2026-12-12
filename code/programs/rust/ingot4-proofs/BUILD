@@ -10,7 +10,7 @@ cargo test --locked --release -q
 # The sabotage and specification tests also run in DEBUG, where arithmetic overflow panics.
 # tests/hostile.rs is included: hostile input must run with overflow checks (measured: hostile about 70 s,
 # mem about 40 s, the whole debug line about 2 minutes).
-cargo test --locked -q --test engine --test words --test specs --test pf46_semantics --test seq --test mem --test hostile
+cargo test --locked -q --test engine --test words --test specs --test pf46_semantics --test seq --test mem --test reset_inv --test hostile
 cargo run --locked --release -q -- check
 # Narrow capability declaration (one receipt file), re-checked every build.
 cargo run --locked -q --manifest-path ../../../packages/rust/Cargo.toml -p coding_adventures_ca_capability_analyzer -- --dir .

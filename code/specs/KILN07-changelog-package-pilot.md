@@ -109,10 +109,12 @@ published. KILN05's admission limits and required sandbox behavior are retained.
 Every execution invokes the actual Kiln CLI and retains its raw stdout/stderr
 and exit status. Sandbox unavailability, incomplete toolchain closure or a
 nonzero child is a failure, never a successful fallback to an ambient host
-build. The receipt's declared product digest must be present on success. Native
-products remain disposable under KILN05; persistent artifact publication is not
-introduced. Host-side preparation is a trusted development adapter, not a
-new security boundary for hostile concurrent checkout mutation.
+build. The receipt's declared product digest must be present on success. The
+original KILN07 profile keeps products disposable under KILN05. The separate
+[KILN08](KILN08-verified-output-cas.md) amendment adds explicit native byte
+delivery and verified CAS availability without authorizing cache reuse.
+Host-side preparation remains a trusted development adapter, not a new
+security boundary for hostile concurrent checkout mutation.
 
 Host-stage implementation digests are declared source provenance, not
 certificates of exact executed Python bytecode. This profile assumes stable
@@ -154,8 +156,9 @@ dependency edge. Action identity covers canonical argv, inputs, tool digests,
 platform, recipe and selected stage/executor implementation identities. The
 test node names the compile action's declared product. Execution adds the
 actual output digest from the native receipt as a CAS record; KILN05 does not
-export the product bytes, so the pilot must report that output-blob storage is
-still missing. The store does not pretend a digest-only receipt is a reusable
+export product bytes in its original profile, so KILN07 alone reports missing
+output-blob storage. KILN08 separately defines byte delivery, ingestion and
+read-verified product records; a digest-only receipt is never a reusable
 artifact. No cache hit or cross-run product reuse is implemented. Incremental
 hashing, durable CAS publication, graph mutation services, remote transport,
 plugin loading and scheduling are subsequent work, not prerequisites for this
