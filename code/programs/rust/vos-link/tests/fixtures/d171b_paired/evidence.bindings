@@ -1,0 +1,14 @@
+package d171b_paired_fixture
+revision 0.0.0
+spec code/specs/d171b-paired-fixture.warrant
+output code/packages/rust/d171b-paired-fixture/tests/generated/warrant_evidence.rs
+seed 0xD171_B000
+property_cases 8
+fuzz_iterations 8
+negctl_fuzz_iterations 4
+exhaustive_budget 400000
+struct Image path=d171b_paired_fixture::Image fields=live:bool,code:u8
+struct CfgB path=d171b_paired_fixture::CfgB fields=value:u8
+op init export=vos_ghost_init args=u8 ret=Image faults=record-change state_role=init role_inv=inv_impl init_example=init_honest
+op advance export=vos_ghost_advance args=Image,u8 ret=(u8,Image) faults=tuple1-field-flip,drop-state-update state_role=step role_inv=inv_impl
+op cfg_b export=vos_ghost_cfg_b ret=CfgB faults=field-flip

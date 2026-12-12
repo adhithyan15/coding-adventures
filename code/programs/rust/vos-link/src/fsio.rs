@@ -8,10 +8,12 @@
 //!   component, and refused unless canonicalising it gives it back unchanged (so no
 //!   component is a symlink).  *A symlinked crate or `code/specs` directory could make
 //!   the tool read or write somewhere the repository's review never looked.*
-//! * **A file is lstat'ed, never followed, then opened with `O_NOFOLLOW | O_NONBLOCK`,
-//!   and the OPEN handle is checked**: it must be a regular file and, on Unix, the very
-//!   `dev`/`ino` the lstat saw.  *A swap between the check and the open is caught, and a
-//!   FIFO swapped in cannot hang the open.*
+//! * **A file is lstat'ed, then opened without following its final link**: Unix uses
+//!   `O_NOFOLLOW | O_NONBLOCK`; Windows uses `FILE_FLAG_OPEN_REPARSE_POINT` and checks
+//!   `FILE_ATTRIBUTE_REPARSE_POINT` on both path and opened handle. The handle must be a
+//!   regular file; Unix compares `dev`/`ino`, and Windows compares stable metadata exposed
+//!   by the supported Rust toolchain. The Windows comparison is not a race-free identity
+//!   guarantee.  *A FIFO swapped in cannot hang the open.*
 //! * **A file over its cap is refused before it is read**, and the read itself is
 //!   bounded with `take`.  *A growing file cannot exhaust memory.*
 //! * **The one write goes through a fresh file** (`create_new`, so an existing symlink or
@@ -81,6 +83,22 @@ const OPEN_FLAGS: Option<i32> = Some(0o100000 | 0o4000);
 ))]
 const OPEN_FLAGS: Option<i32> = None;
 
+#[cfg(windows)]
+const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
+
+#[cfg(windows)]
+fn is_link_or_reparse(metadata: &fs::Metadata) -> bool {
+    use std::os::windows::fs::MetadataExt as _;
+    const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x0400;
+    metadata.file_type().is_symlink()
+        || metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0
+}
+
+#[cfg(not(windows))]
+fn is_link_or_reparse(metadata: &fs::Metadata) -> bool {
+    metadata.file_type().is_symlink()
+}
+
 /// Most entries read from one directory listing.
 pub const MAX_DIR_ENTRIES: usize = 64;
 
@@ -137,8 +155,20 @@ fn open_no_follow(path: &Path) -> std::io::Result<File> {
 
 #[cfg(not(unix))]
 fn open_no_follow(path: &Path) -> std::io::Result<File> {
-    // No O_NOFOLLOW here: the lstat check and the open-handle `is_file` check carry it.
-    OpenOptions::new().read(true).open(path)
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt as _;
+        OpenOptions::new()
+            .read(true)
+            .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
+            .open(path)
+    }
+    #[cfg(not(windows))]
+    {
+        // This target has no verified no-follow open flag; retain the lstat and
+        // opened-handle checks rather than guessing a platform constant.
+        OpenOptions::new().read(true).open(path)
+    }
 }
 
 #[cfg(unix)]
@@ -147,7 +177,19 @@ fn same_file(a: &fs::Metadata, b: &fs::Metadata) -> bool {
     a.dev() == b.dev() && a.ino() == b.ino()
 }
 
-#[cfg(not(unix))]
+#[cfg(windows)]
+fn same_file(a: &fs::Metadata, b: &fs::Metadata) -> bool {
+    use std::os::windows::fs::MetadataExt as _;
+    // Stable Rust does not expose Windows file IDs. Compare the stable handle
+    // metadata available on the supported toolchain; this detects ordinary
+    // replacement but is not a claim of race-free identity.
+    a.file_attributes() == b.file_attributes()
+        && a.file_size() == b.file_size()
+        && a.creation_time() == b.creation_time()
+        && a.last_write_time() == b.last_write_time()
+}
+
+#[cfg(not(any(unix, windows)))]
 fn same_file(_a: &fs::Metadata, _b: &fs::Metadata) -> bool {
     true
 }
@@ -213,14 +255,17 @@ pub fn absolute_plain(arg: &Path) -> Result<PathBuf, NoVerdict> {
 }
 
 /// Require that `root/rel[0]/rel[1]/..` exists, one directory at a time, and that no
-/// component is a symlink.
+/// component is a symlink or Windows reparse point.
 pub fn ensure_plain_dirs(root: &Path, rel: &[&str]) -> Result<PathBuf, NoVerdict> {
     let mut p = root.to_path_buf();
     for part in rel {
         p.push(part);
         let md = fs::symlink_metadata(&p).map_err(|e| io_err("cannot stat", &p, &e))?;
-        if md.file_type().is_symlink() {
-            return Err(NoVerdict::new(format!("{}: is a symlink", q(p))));
+        if is_link_or_reparse(&md) {
+            return Err(NoVerdict::new(format!(
+                "{}: is a symlink or reparse point",
+                q(p)
+            )));
         }
         if !md.is_dir() {
             return Err(NoVerdict::new(format!("{}: is not a directory", q(p))));
@@ -236,8 +281,11 @@ pub fn read_regular_opt(path: &Path, cap: usize) -> Result<Option<Vec<u8>>, NoVe
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(e) => return Err(io_err("cannot stat", path, &e)),
     };
-    if before.file_type().is_symlink() {
-        return Err(NoVerdict::new(format!("{}: is a symlink", q(path))));
+    if is_link_or_reparse(&before) {
+        return Err(NoVerdict::new(format!(
+            "{}: is a symlink or reparse point",
+            q(path)
+        )));
     }
     if !before.is_file() {
         return Err(NoVerdict::new(format!(
@@ -256,7 +304,7 @@ pub fn read_regular_opt(path: &Path, cap: usize) -> Result<Option<Vec<u8>>, NoVe
     let after = file
         .metadata()
         .map_err(|e| io_err("cannot stat", path, &e))?;
-    if !after.is_file() || !same_file(&before, &after) {
+    if is_link_or_reparse(&after) || !after.is_file() || !same_file(&before, &after) {
         return Err(NoVerdict::new(format!(
             "{}: changed while it was being opened",
             q(path)
@@ -286,7 +334,7 @@ pub fn read_regular(path: &Path, cap: usize) -> Result<Vec<u8>, NoVerdict> {
 pub fn list_names(dir: &Path) -> Result<Vec<String>, NoVerdict> {
     match fs::symlink_metadata(dir) {
         Ok(m) => {
-            if m.file_type().is_symlink() {
+            if is_link_or_reparse(&m) {
                 return Err(NoVerdict::new(format!("{}: is a symlink", q(dir))));
             }
             if !m.is_dir() {
@@ -318,12 +366,12 @@ pub fn list_names(dir: &Path) -> Result<Vec<String>, NoVerdict> {
 }
 
 /// Write `bytes` to `dir/name` through a fresh temporary file and a rename.  Refuses a
-/// symlink or a non-regular file already at the target, and a stale temporary.
+/// symlink/reparse point or a non-regular file already at the target, and a stale temporary.
 pub fn write_replacing(dir: &Path, name: &str, bytes: &[u8]) -> Result<(), NoVerdict> {
     let target = dir.join(name);
     match fs::symlink_metadata(&target) {
         Ok(m) => {
-            if m.file_type().is_symlink() {
+            if is_link_or_reparse(&m) {
                 return Err(NoVerdict::new(format!(
                     "{}: the output path is a symlink",
                     q(target)
