@@ -1,0 +1,28 @@
+[package]
+name = "ingot4-proofs"
+version = "0.1.0"
+edition = "2021"
+description = "First chip client of the hardware-proof engine (VER18): checks the Ingot-4 ALU, instruction decoder and JCN condition netlists against PF46 with a SAT miter (DRAT certificate), a full enumeration and sabotage controls; gen writes the committed receipt, check regenerates it byte for byte"
+license = "MIT"
+# An evidence-only host program, not a published package.
+publish = false
+
+[lib]
+name = "ingot4_proofs"
+path = "src/lib.rs"
+
+[[bin]]
+name = "ingot4-proofs"
+path = "src/main.rs"
+
+# A standalone cargo root, like the other programs under code/programs/rust (see
+# ingot4-golden and vos-model-sat): every dependency is an in-repository path crate.
+[dependencies]
+hw-proof = { path = "../../../packages/rust/hw-proof" }
+hnl-flat = { path = "../../../packages/rust/hnl-flat", features = ["hnl"] }
+hnl-builder = { path = "../../../packages/rust/hnl-builder" }
+ingot4-netlist = { path = "../../../packages/rust/ingot4-netlist" }
+
+[dev-dependencies]
+hnl-aig = { path = "../../../packages/rust/hnl-aig" }
+intel4004-gatelevel = { path = "../../../packages/rust/intel4004-gatelevel" }

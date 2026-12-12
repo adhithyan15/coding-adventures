@@ -456,9 +456,12 @@ The decoder never emits 13-15. They are defined as `HOLD` so that every
 input has a deterministic result, which the decoder and ALU proofs rely on.
 
 **Other block contracts:**
-- **Decoder.** It is a pure function of `(phase, IR, byte)`. Every control
-  output is gated by phase 1, so a phase-0 fetch clock asserts no write
-  enable.
+- **Decoder.** It is a pure function of `(phase, IR, byte)`. One-byte
+  instructions assert their lines in phase 0 (the clock that reads them,
+  section 6.1) and nothing in phase 1; a two-byte instruction asserts only
+  `next_phase` in phase 0 and its completion lines (`jcn`, `fim_we`, `jump`,
+  `push`) in phase 1. So the phase-0 clock of a *two-byte* opcode asserts no
+  write enable, and a phase-1 clock of a one-byte opcode asserts nothing.
 - **Unimplemented opcodes are one byte.** A Tier C/D opcode that is two bytes
   on the 4004 (`ISZ`, and `SRC`, which shares `FIM`'s `0x2_` row with an odd
   low nibble) decodes as a one-byte `NOP`. Its second byte is fetched as a new
