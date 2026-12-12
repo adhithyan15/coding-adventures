@@ -1,0 +1,17 @@
+<!doctype html>
+<!-- PF02a negative-control fixture "missing-css".
+Links a stylesheet that does not exist. Triggers stylesheet-missing (320px,
+document-level) and records an unexpected request for absent-styles.css.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="absent-styles.css">
+<title>fixture: missing-css</title>
+</head>
+<body>
+<h1>Missing CSS</h1>
+<p>Content without its stylesheet.</p>
+</body>
+</html>

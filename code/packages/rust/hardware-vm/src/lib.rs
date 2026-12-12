@@ -51,7 +51,13 @@
 //! assert_eq!(vm.read("sum"), 8);
 //! ```
 
+#![forbid(unsafe_code)]
+
+/// The sealed capability witness generated from `required_capabilities.json`
+/// (no capabilities: the library is pure). Needed by the effect certificate.
+pub mod capabilities;
 pub mod eval;
+pub mod hnl;
 
 use std::collections::HashMap;
 
@@ -92,8 +98,8 @@ impl std::fmt::Display for VmError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             VmError::TopModuleNotFound(n) => write!(f, "top module {n:?} not found in HIR"),
-            VmError::SignalNotFound(n)    => write!(f, "signal {n:?} not found"),
-            VmError::NotAnInput(n)        => write!(f, "signal {n:?} is not an input port"),
+            VmError::SignalNotFound(n) => write!(f, "signal {n:?} not found"),
+            VmError::NotAnInput(n) => write!(f, "signal {n:?} is not an input port"),
         }
     }
 }
@@ -144,9 +150,15 @@ impl HardwareVm {
     /// Drive a top-level input (or inout) port.
     pub fn set_input(&mut self, signal: &str, value: i64) -> Result<(), VmError> {
         let top_name = self.hir.top.clone();
-        let module = self.hir.modules.get(&top_name)
+        let module = self
+            .hir
+            .modules
+            .get(&top_name)
             .ok_or_else(|| VmError::TopModuleNotFound(top_name.clone()))?;
-        let port = module.ports.iter().find(|p| p.name == signal)
+        let port = module
+            .ports
+            .iter()
+            .find(|p| p.name == signal)
             .ok_or_else(|| VmError::SignalNotFound(signal.to_string()))?;
         if port.direction != Direction::In && port.direction != Direction::Inout {
             return Err(VmError::NotAnInput(signal.to_string()));
@@ -167,8 +179,15 @@ impl HardwareVm {
         if old != value {
             self.values.insert(signal.to_string(), value);
             self.event_count += 1;
-            let ev = Event { time: self.time, signal: signal.to_string(), new_value: value, old_value: old };
-            for sub in &self.subscribers { sub(&ev); }
+            let ev = Event {
+                time: self.time,
+                signal: signal.to_string(),
+                new_value: value,
+                old_value: old,
+            };
+            for sub in &self.subscribers {
+                sub(&ev);
+            }
         }
     }
 
@@ -178,7 +197,9 @@ impl HardwareVm {
         let cas: Vec<usize> = (0..self.cont_assigns.len())
             .filter(|&i| Self::ca_drives(&self.cont_assigns[i].0.target, signal))
             .collect();
-        for idx in cas { self.run_cont_assign(idx); }
+        for idx in cas {
+            self.run_cont_assign(idx);
+        }
     }
 
     /// Register a callback called on every value-change event.
@@ -201,7 +222,10 @@ impl HardwareVm {
 
     fn initialize(&mut self) -> Result<(), VmError> {
         let top_name = self.hir.top.clone();
-        let module = self.hir.modules.get(&top_name)
+        let module = self
+            .hir
+            .modules
+            .get(&top_name)
             .ok_or_else(|| VmError::TopModuleNotFound(top_name.clone()))?
             .clone();
 
@@ -233,20 +257,35 @@ impl HardwareVm {
     // -----------------------------------------------------------------------
 
     fn lookup(&self, name: &str) -> i64 {
-        if let Some(&v) = self.forced.get(name) { return v; }
+        if let Some(&v) = self.forced.get(name) {
+            return v;
+        }
         self.values.get(name).copied().unwrap_or(0)
     }
 
     fn update_signal(&mut self, name: &str, new_value: i64) {
-        if self.forced.contains_key(name) { return; }
+        if self.forced.contains_key(name) {
+            return;
+        }
         let old = self.values.get(name).copied().unwrap_or(0);
-        if old == new_value { return; }
+        if old == new_value {
+            return;
+        }
         self.values.insert(name.to_string(), new_value);
         self.event_count += 1;
-        let ev = Event { time: self.time, signal: name.to_string(), new_value, old_value: old };
-        for sub in &self.subscribers { sub(&ev); }
+        let ev = Event {
+            time: self.time,
+            signal: name.to_string(),
+            new_value,
+            old_value: old,
+        };
+        for sub in &self.subscribers {
+            sub(&ev);
+        }
         let dep_indices: Vec<usize> = self.signal_to_cas.get(name).cloned().unwrap_or_default();
-        for idx in dep_indices { self.run_cont_assign(idx); }
+        for idx in dep_indices {
+            self.run_cont_assign(idx);
+        }
     }
 
     fn run_cont_assign(&mut self, idx: usize) {
@@ -256,7 +295,9 @@ impl HardwareVm {
             let values = &self.values;
             let forced = &self.forced;
             evaluate(&ca.rhs, &|n: &str| {
-                if let Some(&v) = forced.get(n) { return v; }
+                if let Some(&v) = forced.get(n) {
+                    return v;
+                }
                 values.get(n).copied().unwrap_or(0)
             })
         };
@@ -270,7 +311,11 @@ impl HardwareVm {
             }
             Expr::Slice { base, msb, lsb, .. } => {
                 if let Some(base_name) = extract_base_name(base) {
-                    let (msb, lsb) = if msb >= lsb { (*msb, *lsb) } else { (*lsb, *msb) };
+                    let (msb, lsb) = if msb >= lsb {
+                        (*msb, *lsb)
+                    } else {
+                        (*lsb, *msb)
+                    };
                     let width = msb - lsb + 1;
                     let mask = (1i64 << width) - 1;
                     let old = self.values.get(&base_name).copied().unwrap_or(0);
@@ -280,9 +325,7 @@ impl HardwareVm {
                 }
             }
             Expr::Concat { parts, .. } => {
-                let widths: Vec<u32> = parts.iter()
-                    .map(|p| self.widths_of(p))
-                    .collect();
+                let widths: Vec<u32> = parts.iter().map(|p| self.widths_of(p)).collect();
                 let total: u32 = widths.iter().sum();
                 let mut offset = total;
                 for (part, w) in parts.iter().zip(widths.iter()) {

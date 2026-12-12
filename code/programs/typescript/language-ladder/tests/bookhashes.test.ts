@@ -7,19 +7,44 @@ import {
   whenBookHashesReady,
 } from "../src/bookhashes.ts";
 import { REAL_LESSONS } from "./real-lessons.ts";
-import { languagesOf, type Lesson } from "../src/lessons.ts";
+import { languagesOf } from "../src/lessons.ts";
 import { HANDWRITTEN_CHAPTERS } from "./handwritten-chapters.ts";
 
 const loadLessons = () => REAL_LESSONS;
 
-// Index the browser-loaded lessons once so each witness only scans its chapter.
-// Appending in loader order gives the hash API the same input as its full-array filter.
-const lessonsByChapter = new Map<string, Lesson[]>();
-for (const lesson of loadLessons()) {
-  const key = `${lesson.language}/${lesson.chapter}`;
-  const chapterLessons = lessonsByChapter.get(key) ?? [];
-  chapterLessons.push(lesson);
-  lessonsByChapter.set(key, chapterLessons);
+// ---------------------------------------------------------------------------
+// One pass over the corpus, not one pass per chapter
+// ---------------------------------------------------------------------------
+//
+// The two whole-manifest tests below visit all ~1,088 generated chapters. They
+// used to hand the FULL lesson list to `actualChapterHash`/`bookHashStatus`
+// for every chapter, and each of those filters the full list again -- three
+// scans of tens of thousands of lessons per chapter. Measured locally, the
+// scans, not the hashing, were the cost: the lesson-count test does no hashing
+// at all and still took 9.3 s. On the 7 GB macOS runner the hash test passed
+// its 60 s budget.
+//
+// Grouping once is safe because both functions filter by (language, chapter)
+// themselves: handing them only that chapter's lessons, in corpus order, gives
+// them exactly the subset they would have filtered out. The functions under
+// test are unchanged; only the haystack shrinks.
+//
+//     before: chapters x lessons x 3 comparisons   (~1,088 x N x 3)
+//     after:  lessons + chapters x |chapter|        (one grouping pass)
+const chapterKey = (language: string, chapter: number) =>
+  `${language}\u0000${chapter}`;
+
+function lessonsByChapter(lessons: ReturnType<typeof loadLessons>) {
+  const groups = new Map<string, typeof lessons>();
+  for (const lesson of lessons) {
+    if (lesson.chapter === undefined) continue;
+    const key = chapterKey(lesson.language, lesson.chapter);
+    const group = groups.get(key);
+    if (group) group.push(lesson);
+    else groups.set(key, [lesson]);
+  }
+  return (language: string, chapter: number) =>
+    groups.get(chapterKey(language, chapter)) ?? [];
 }
 
 // The manifest is loaded lazily so it stays out of the app's eager chunk.
@@ -96,10 +121,11 @@ describe("generated book source hashes", () => {
   });
 
   it("matches the browser-loaded AST for every generated chapter", () => {
+    const chapterLessons = lessonsByChapter(loadLessons());
     const drifted: string[] = [];
     for (const { language, chapter } of bookHashEntries()) {
       const expected = expectedBookHash(language, chapter);
-      const lessons = lessonsByChapter.get(`${language}/${chapter}`) ?? [];
+      const lessons = chapterLessons(language, chapter);
       const actual = actualChapterHash(lessons, language, chapter);
       const status = bookHashStatus(lessons, language, chapter);
       if (actual !== expected?.sourceHash || status !== "synced") {
@@ -111,10 +137,11 @@ describe("generated book source hashes", () => {
   });
 
   it("agrees with the manifest on how many lessons each chapter holds", () => {
+    const chapterLessons = lessonsByChapter(loadLessons());
     const mismatched: string[] = [];
     for (const { language, chapter } of bookHashEntries()) {
       const expected = expectedBookHash(language, chapter);
-      const actual = lessonsByChapter.get(`${language}/${chapter}`)?.length ?? 0;
+      const actual = chapterLessons(language, chapter).length;
       if (actual !== expected?.lessonIds?.length) {
         mismatched.push(
           `${language} ch${chapter}: app ${actual} vs manifest ${expected?.lessonIds?.length}`,

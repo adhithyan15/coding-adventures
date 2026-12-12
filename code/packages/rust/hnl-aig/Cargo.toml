@@ -1,0 +1,25 @@
+[package]
+name = "hnl-aig"
+version = "0.1.0"
+edition = "2021"
+description = "Imports one HNLF flat netlist as a bit_blaster And-Inverter Graph, cutting every flip-flop into a state input and a next-state output (VER18 section 3). The witness the Ingot-4 SAT proofs run on."
+license = "MIT"
+readme = "README.md"
+
+# Runtime dependencies: exactly two, both in-repo. `hnl-flat` is the input type
+# (default features only: no serde, no `gate-netlist-format`); `bit-blaster`
+# is the AIG. No third-party crate, no `rand`, no `serde`.
+[dependencies]
+hnl-flat = { path = "../hnl-flat" }
+bit-blaster = { path = "../bit-blaster" }
+
+# Test-only: the HNL side of the differential test (VER18 section 4.1). The
+# second implementation of the cycle semantics (`hardware-vm`'s HNL
+# simulator) and the real designs (`ingot4-netlist`, `hnl-builder`) come from
+# here; none of it is linked into the library.
+[dev-dependencies]
+hnl-flat = { path = "../hnl-flat", features = ["hnl"] }
+hnl-builder = { path = "../hnl-builder" }
+hardware-vm = { path = "../hardware-vm" }
+gate-netlist-format = { path = "../gate-netlist-format" }
+ingot4-netlist = { path = "../ingot4-netlist" }

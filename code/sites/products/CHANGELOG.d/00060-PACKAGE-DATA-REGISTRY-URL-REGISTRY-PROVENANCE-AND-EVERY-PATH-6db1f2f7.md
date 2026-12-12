@@ -1,0 +1,1 @@
+- Package data: `registry.url`, `registry.provenance` and every path the pages link (`whatFrom`, `docs[].path`, `specs[]`, `backlog[].file`, `rung.report`) are validated; `backlog[].line` must be a positive integer.

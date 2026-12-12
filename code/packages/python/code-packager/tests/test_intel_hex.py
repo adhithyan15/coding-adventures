@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-import pytest
+from _harness import assert_raises, register_module_tests
+from coding_adventures_test_bootstrap import Suite, run_main
 
 from code_packager import CodeArtifact, IntelHexPackager, Target, UnsupportedTargetError
 
@@ -76,8 +77,7 @@ class TestIntelHexPackager:
             entry_point=0,
             target=Target.raw(),
         )
-        with pytest.raises(UnsupportedTargetError):
-            self.p.pack(a)
+        assert_raises(UnsupportedTargetError, lambda: self.p.pack(a))
 
     def test_single_byte(self):
         a = CodeArtifact(native_bytes=b"\xFF", entry_point=0, target=Target.intel_4004())
@@ -85,3 +85,14 @@ class TestIntelHexPackager:
         assert b":00000001FF" in result
         decoded = _decode_hex(result)
         assert decoded == b"\xFF"
+
+
+def register_tests(suite: Suite) -> None:
+    """Register all intel_hex tests into ``suite``."""
+    register_module_tests(suite, "intel_hex", globals())
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))

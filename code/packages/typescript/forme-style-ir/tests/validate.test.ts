@@ -311,6 +311,15 @@ describe("property errors", () => {
       .toContain("INVALID_PROPERTY_VALUE");
   });
 
+  it("containment enum violations throw INVALID_PROPERTY_VALUE", () => {
+    for (const kind of ["overflow-x", "overflow-wrap", "margin-inline"]) {
+      expect(codesOf(withProperty({ kind, value: "bogus" })), kind)
+        .toContain("INVALID_PROPERTY_VALUE");
+    }
+    expect(codesOf(withProperty({ kind: "overflow-x", value: "auto" })))
+      .not.toContain("INVALID_PROPERTY_VALUE");
+  });
+
   it("font-style enum violation throws INVALID_PROPERTY_VALUE", () => {
     expect(codesOf(withProperty({ kind: "font-style", value: "slanted" })))
       .toContain("INVALID_PROPERTY_VALUE");

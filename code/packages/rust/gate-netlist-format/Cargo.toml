@@ -1,6 +1,6 @@
 [package]
 name = "gate-netlist-format"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 description = "HNL (Hardware NetList) data model — generic and stdcell netlists with JSON serde and structural validation"
 
