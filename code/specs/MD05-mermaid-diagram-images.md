@@ -177,8 +177,9 @@ files itself.
   elements derived from the same typed metadata. The restricted SVG dialect
   allow-lists these two text-only elements; there are no generated ID references
   inside the SVG, so repeated inline assets cannot collide.
-* A `<figcaption>` presents the authored title and concise caption. The escaped
-  Mermaid source is offered in a second `<details>`.
+* A `<figcaption>` presents the authored title and concise caption at a minimum
+  of 16 CSS pixels at default zoom; do not inherit smaller user-agent caption text.
+  The escaped Mermaid source is offered in a second `<details>`.
 * All text is HTML-escaped by the renderer; labels are data (MD04 "Strings").
 
 ### 3.4 Determinism, identity, caching

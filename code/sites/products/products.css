@@ -234,6 +234,7 @@ figure.diagram { margin: 1.25rem 0; min-width: 0; max-width: 100%; }
 .diagram-scroll img { width: auto; max-width: none; min-width: 0; margin: 0; }
 .diagram-scroll:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
 .diagram-hint, figure.diagram figcaption { color: var(--muted); margin: 0.4rem 0; }
+figure.diagram figcaption { font-size: 1rem; line-height: 1.5; }
 .diagram-relations { margin: 0.5rem 0; }
 .diagram-relations li { overflow-wrap: anywhere; }
 .diagram-source { margin: 0.5rem 0; }

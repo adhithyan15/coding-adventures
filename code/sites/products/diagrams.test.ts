@@ -28,6 +28,12 @@ const image = (over: Partial<Extract<DiagramFigure, { kind: "image" }>> = {}): E
 });
 
 describe("diagramFigure", () => {
+  it("keeps figure titles and full-size links at readable caption size", () => {
+    const css = readFileSync(new URL("./products.css", import.meta.url), "utf8");
+    const captionRule = css.match(/^figure\.diagram figcaption\s*\{([^}]*)\}/m);
+    expect(captionRule?.[1]).toMatch(/font-size:\s*1rem/);
+  });
+
   it("renders an accessible figure: img with alt and intrinsic size, caption, relations as text, source in details", () => {
     const out = diagramFigure(image(), SOURCE, "p0-diagram-1");
     expect(out).toContain('<figure class="diagram" aria-labelledby="p0-diagram-1-title" aria-describedby="p0-diagram-1-description">');

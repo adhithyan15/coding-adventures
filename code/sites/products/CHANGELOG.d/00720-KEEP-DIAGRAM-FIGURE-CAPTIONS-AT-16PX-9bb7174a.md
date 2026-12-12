@@ -1,0 +1,1 @@
+- Set the native diagram figure caption to 16 CSS pixels so the authored title and full-size link remain readable rather than inheriting the browser’s smaller `figcaption` default. MD05 records the same default-zoom requirement.
