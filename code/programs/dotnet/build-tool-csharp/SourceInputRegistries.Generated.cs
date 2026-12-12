@@ -881,7 +881,7 @@ internal static class SourceInputRegistryProjection
         {
           "id": "typescript-blog-authored-inputs",
           "package_root": "code/sites/blog",
-          "paths": ["data/.2026-05-08-capability-typed-stages.md.id.json", "data/.2026-05-12-why-forme.md.id.json", "data/.2026-05-15-hello-forme.md.id.json", "data/.2026-11-30-agent-engineering-from-first-principles.md.id.json", "data/.2026-12-01-why-we-wrote-our-own-build-tool.md.id.json", "data/.2026-12-02-ways-our-build-tool-failed-us.md.id.json", "data/.2026-12-03-swapping-the-engine-kiln.md.id.json", "data/.2026-12-04-one-lesson-per-file.md.id.json", "data/.2026-12-05-gates-that-fail-closed.md.id.json", "data/.2026-12-06-green-is-not-mergeable.md.id.json", "data/.2026-12-07-nesting-dolls-supply-chain-defence.md.id.json", "data/.2026-12-08-rce-in-our-own-books-workflow.md.id.json", "data/.2026-12-09-why-were-replacing-electron.md.id.json", "data/.2026-12-10-evidence-that-computes-itself.md.id.json", "data/.2026-12-11-a-proof-checker-small-enough-to-trust.md.id.json", "data/.2026-12-12-eight-backends-one-answer.md.id.json", "data/.2026-12-13-grammar-files-as-lego-bricks.md.id.json", "data/.2026-12-14-one-ui-language-nine-hosts.md.id.json", "data/.2026-12-15-the-llm-decomposes-the-engine-decides.md.id.json", "data/.2026-12-16-post-mortem-the-loop-that-stalled.md.id.json", "data/.2026-12-17-a-spec-test-suite-beats-500-unit-tests.md.id.json", "data/2026-05-08-capability-typed-stages.md", "data/2026-05-12-why-forme.md", "data/2026-05-15-hello-forme.md", "data/2026-11-30-agent-engineering-from-first-principles.md", "data/2026-12-01-why-we-wrote-our-own-build-tool.md", "data/2026-12-02-ways-our-build-tool-failed-us.md", "data/2026-12-03-swapping-the-engine-kiln.md", "data/2026-12-04-one-lesson-per-file.md", "data/2026-12-05-gates-that-fail-closed.md", "data/2026-12-06-green-is-not-mergeable.md", "data/2026-12-07-nesting-dolls-supply-chain-defence.md", "data/2026-12-08-rce-in-our-own-books-workflow.md", "data/2026-12-09-why-were-replacing-electron.md", "data/2026-12-10-evidence-that-computes-itself.md", "data/2026-12-11-a-proof-checker-small-enough-to-trust.md", "data/2026-12-12-eight-backends-one-answer.md", "data/2026-12-13-grammar-files-as-lego-bricks.md", "data/2026-12-14-one-ui-language-nine-hosts.md", "data/2026-12-15-the-llm-decomposes-the-engine-decides.md", "data/2026-12-16-post-mortem-the-loop-that-stalled.md", "data/2026-12-17-a-spec-test-suite-beats-500-unit-tests.md", "data/assets/.forme-pipeline.svg.id.json", "data/assets/.pipeline-steps.js.id.json", "data/assets/forme-pipeline.svg"],
+          "paths": ["data/.2026-05-08-capability-typed-stages.md.id.json", "data/.2026-05-12-why-forme.md.id.json", "data/.2026-05-15-hello-forme.md.id.json", "data/.2026-11-30-agent-engineering-from-first-principles.md.id.json", "data/.2026-12-01-why-we-wrote-our-own-build-tool.md.id.json", "data/.2026-12-02-ways-our-build-tool-failed-us.md.id.json", "data/.2026-12-03-swapping-the-engine-kiln.md.id.json", "data/.2026-12-04-one-lesson-per-file.md.id.json", "data/.2026-12-05-gates-that-fail-closed.md.id.json", "data/.2026-12-06-green-is-not-mergeable.md.id.json", "data/.2026-12-07-nesting-dolls-supply-chain-defence.md.id.json", "data/.2026-12-07-zero-javascript-delivery.md.id.json", "data/.2026-12-08-rce-in-our-own-books-workflow.md.id.json", "data/.2026-12-09-dijkstra-exhausted.md.id.json", "data/.2026-12-09-hamurabi-on-a-pdp-8.md.id.json", "data/.2026-12-09-we-broke-our-own-md5-in-nine-languages.md.id.json", "data/.2026-12-09-why-a-joke-language-gets-a-jit.md.id.json", "data/.2026-12-09-why-were-replacing-electron.md.id.json", "data/.2026-12-10-evidence-that-computes-itself.md.id.json", "data/.2026-12-11-a-proof-checker-small-enough-to-trust.md.id.json", "data/.2026-12-12-eight-backends-one-answer.md.id.json", "data/.2026-12-13-grammar-files-as-lego-bricks.md.id.json", "data/.2026-12-14-one-ui-language-nine-hosts.md.id.json", "data/.2026-12-15-the-llm-decomposes-the-engine-decides.md.id.json", "data/.2026-12-16-post-mortem-the-loop-that-stalled.md.id.json", "data/.2026-12-17-a-spec-test-suite-beats-500-unit-tests.md.id.json", "data/2026-05-08-capability-typed-stages.md", "data/2026-05-12-why-forme.md", "data/2026-05-15-hello-forme.md", "data/2026-11-30-agent-engineering-from-first-principles.md", "data/2026-12-01-why-we-wrote-our-own-build-tool.md", "data/2026-12-02-ways-our-build-tool-failed-us.md", "data/2026-12-03-swapping-the-engine-kiln.md", "data/2026-12-04-one-lesson-per-file.md", "data/2026-12-05-gates-that-fail-closed.md", "data/2026-12-06-green-is-not-mergeable.md", "data/2026-12-07-nesting-dolls-supply-chain-defence.md", "data/2026-12-07-zero-javascript-delivery.md", "data/2026-12-08-rce-in-our-own-books-workflow.md", "data/2026-12-09-dijkstra-exhausted.md", "data/2026-12-09-hamurabi-on-a-pdp-8.md", "data/2026-12-09-we-broke-our-own-md5-in-nine-languages.md", "data/2026-12-09-why-a-joke-language-gets-a-jit.md", "data/2026-12-09-why-were-replacing-electron.md", "data/2026-12-10-evidence-that-computes-itself.md", "data/2026-12-11-a-proof-checker-small-enough-to-trust.md", "data/2026-12-12-eight-backends-one-answer.md", "data/2026-12-13-grammar-files-as-lego-bricks.md", "data/2026-12-14-one-ui-language-nine-hosts.md", "data/2026-12-15-the-llm-decomposes-the-engine-decides.md", "data/2026-12-16-post-mortem-the-loop-that-stalled.md", "data/2026-12-17-a-spec-test-suite-beats-500-unit-tests.md", "data/assets/.forme-pipeline.svg.id.json", "data/assets/.pipeline-steps.js.id.json", "data/assets/forme-pipeline.svg"],
           "reason": "The blog Forme pipeline consumes exactly the reviewed Markdown posts under data/, their persisted identities, the checked SVG asset, and the progressive module identity sidecar; the registered post set is mirrored by the blog verifier, which derives its expected routes from data/*.md; TypeScript code remains suffix-selected.",
           "owner": "build-tool-site-authored-resource-source-input-extension"
         },
@@ -895,7 +895,7 @@ internal static class SourceInputRegistryProjection
         {
           "id": "typescript-products-site-authored-inputs",
           "package_root": "code/sites/products",
-          "paths": ["data/.adjudication.product.id.json", "data/.board-vm.product.id.json", "data/.build-tool.product.id.json", "data/.capability-security.product.id.json", "data/.chief-of-staff.product.id.json", "data/.cli-builder.product.id.json", "data/.database.product.id.json", "data/.engram.product.id.json", "data/.forme.product.id.json", "data/.grammar-engine.product.id.json", "data/.kiln.product.id.json", "data/.lang-platform.product.id.json", "data/.lattice.product.id.json", "data/.mosaic.product.id.json", "data/.nib.product.id.json", "data/.nibble-4.product.id.json", "data/.proof-kernel.product.id.json", "data/.trestle.product.id.json", "data/.twig.product.id.json", "data/.venture.product.id.json", "data/.warrant.product.id.json", "data/adjudication.product", "data/board-vm.product", "data/build-tool.product", "data/capability-security.product", "data/chief-of-staff.product", "data/cli-builder.product", "data/database.product", "data/engram.product", "data/forme.product", "data/grammar-engine.product", "data/kiln.product", "data/lang-platform.product", "data/lattice.product", "data/mosaic.product", "data/nib.product", "data/nibble-4.product", "data/pages/about.page", "data/pages/factory-lessons.page", "data/pages/factory-playbook.page", "data/pages/factory.page", "data/proof-kernel.product", "data/trestle.product", "data/twig.product", "data/venture.product", "data/warrant.product", "data/wayback.collection", "products.css"],
+          "paths": ["data/.adjudication.product.id.json", "data/.algol-60.product.id.json", "data/.board-vm.product.id.json", "data/.brainfuck.product.id.json", "data/.build-tool.product.id.json", "data/.capability-security.product.id.json", "data/.chief-of-staff.product.id.json", "data/.cli-builder.product.id.json", "data/.dartmouth-basic.product.id.json", "data/.database.product.id.json", "data/.engram.product.id.json", "data/.forme.product.id.json", "data/.grammar-engine.product.id.json", "data/.kiln.product.id.json", "data/.lang-platform.product.id.json", "data/.lang-vm.product.id.json", "data/.lattice.product.id.json", "data/.mccarthy-lisp.product.id.json", "data/.mosaic.product.id.json", "data/.neural.product.id.json", "data/.nib.product.id.json", "data/.nibble-4.product.id.json", "data/.paint-vm.product.id.json", "data/.proof-kernel.product.id.json", "data/.semantic-ir.product.id.json", "data/.trestle.product.id.json", "data/.twig.product.id.json", "data/.venture.product.id.json", "data/.warrant.product.id.json", "data/.wasm-runtime.product.id.json", "data/adjudication.product", "data/algol-60.product", "data/board-vm.product", "data/brainfuck.product", "data/build-tool.product", "data/capability-security.product", "data/chief-of-staff.product", "data/cli-builder.product", "data/dartmouth-basic.product", "data/database.product", "data/engram.product", "data/forme.product", "data/grammar-engine.product", "data/kiln.product", "data/lang-platform.product", "data/lang-vm.product", "data/lattice.product", "data/mccarthy-lisp.product", "data/mosaic.product", "data/neural.product", "data/nib.product", "data/nibble-4.product", "data/pages/about.page", "data/pages/factory-lessons.page", "data/pages/factory-playbook.page", "data/pages/factory.page", "data/paint-vm.product", "data/proof-kernel.product", "data/semantic-ir.product", "data/trestle.product", "data/twig.product", "data/venture.product", "data/warrant.product", "data/wasm-runtime.product", "data/wayback.collection", "products.css"],
           "reason": "The products Forme pipeline consumes exactly the reviewed product data files, their persisted identities, the prose pages under data/pages and the wayback collection data/wayback.collection (both read by the render stage, so with no identity files), and the root stylesheet; TypeScript code remains suffix-selected. Adding a product page means adding its two data files (a prose page or the wayback collection, its one file) here and re-running sync-boundary.",
           "owner": "build-tool-site-authored-resource-source-input-extension"
         }
@@ -1031,7 +1031,7 @@ internal static class SourceInputRegistryProjection
     internal const string RepositoryBoundaryJson = """
 {
   "schema_version": 1,
-  "language_source_input_registry_sha256": "812b64a02199082e549b368d4e0ec8a30319d8dd56e16e83fa689f9c5f5c294d",
+  "language_source_input_registry_sha256": "9132b8f1cdb788c45068f67b3657ba3bcc375e2db209534d1fa4bbbfd1ae7cfa",
   "boundaries": [
     {
       "id": "dart-hash-map-v1-corpus-input",
@@ -1115,12 +1115,9 @@ internal static class SourceInputRegistryProjection
       "applies_to": {
         "exact_roots": [
           "code/packages/python/assembler",
-          "code/packages/python/blas-library",
           "code/packages/python/ca-capability-analyzer",
           "code/packages/python/clock",
-          "code/packages/python/clr-simulator",
           "code/packages/python/device-simulator",
-          "code/packages/python/dsp-wavelets",
           "code/packages/python/gpu-core",
           "code/packages/python/grammar-tools",
           "code/packages/python/indian-music-theory",
@@ -1129,13 +1126,7 @@ internal static class SourceInputRegistryProjection
           "code/packages/python/indian-wind-bowed-reed",
           "code/packages/python/intel4004-simulator",
           "code/packages/python/intel8008-gatelevel",
-          "code/packages/python/intel8008-simulator",
           "code/packages/python/jit-compiler",
-          "code/packages/python/jvm-simulator",
-          "code/packages/python/lexer",
-          "code/packages/python/logic-gates",
-          "code/packages/python/music-analysis",
-          "code/packages/python/simulator-protocol",
           "code/packages/python/state-machine",
           "code/packages/python/synth-fm-wavetable",
           "code/packages/python/synth-physical-granular",
@@ -1794,6 +1785,8 @@ internal static class SourceInputRegistryProjection
           "code/packages/typescript/matrix-rust-napi",
           "code/programs/java/conduit-hello",
           "code/programs/mosaic/task-app/host/web",
+          "code/programs/rust/ingot4-golden",
+          "code/programs/rust/ingot4-proofs",
           "code/programs/rust/ircd",
           "code/programs/rust/vos-capacity-probe",
           "code/programs/rust/vos-link",
@@ -2225,6 +2218,7 @@ internal static class SourceInputRegistryProjection
           "code/packages/typescript/forme-stage",
           "code/packages/typescript/forme-style-cli",
           "code/packages/typescript/forme-style-ir",
+          "code/packages/typescript/forme-style-lattice",
           "code/packages/typescript/forme-style-orchestrator",
           "code/packages/typescript/forme-style-theme",
           "code/packages/typescript/forme-style-to-css",
@@ -2303,6 +2297,7 @@ internal static class SourceInputRegistryProjection
           "code/packages/typescript/logic-gates",
           "code/packages/typescript/macsyma-runtime",
           "code/packages/typescript/markov-chain",
+          "code/packages/typescript/mermaid-diagram-image",
           "code/packages/typescript/mini-sqlite",
           "code/packages/typescript/mosaic-ir-to-layout",
           "code/packages/typescript/multi-directed-graph",

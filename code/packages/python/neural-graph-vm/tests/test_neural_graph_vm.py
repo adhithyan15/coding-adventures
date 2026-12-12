@@ -1,3 +1,9 @@
+from __future__ import annotations
+
+from collections.abc import Callable
+
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
+
 from neural_graph_vm import (
     NeuralGraphCompileError,
     compile_neural_graph_to_bytecode,
@@ -95,3 +101,27 @@ def test_rejects_unsupported_ops():
     except NeuralGraphCompileError:
         return
     raise AssertionError("expected unsupported op to fail")
+
+
+def _wrap(fn: Callable[[], object]) -> Callable[[Ctx], HarnessVerdict]:
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def build_suite() -> Suite:
+    """Collect all tests in this module into one deterministic Suite."""
+    suite = Suite()
+    for name, obj in list(globals().items()):
+        if name.startswith("test_") and callable(obj):
+            suite.add(name, _wrap(obj))
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))

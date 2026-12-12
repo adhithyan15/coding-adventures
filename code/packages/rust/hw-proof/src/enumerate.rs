@@ -42,7 +42,7 @@ use crate::claim::{Claim, Kind, NativeIo};
 use crate::domain::Lanes;
 use crate::error::{echo, Code, Failure};
 use crate::eval::{lanes_eval, port_map};
-use crate::limits::MAX_ENUM_BITS;
+use crate::limits::{MAX_ENUM_BITS, MAX_ENUM_WORK};
 use hnl_aig::CutAig;
 
 /// The result of an enumeration.
@@ -89,11 +89,48 @@ fn lane_value(v: &Lanes, l: u32) -> u64 {
         .fold(0u64, |acc, (j, &w)| acc | (((w >> l) & 1) << j))
 }
 
+/// The work one enumeration of `cut` would do, saturating; compared with
+/// [`crate::limits::MAX_ENUM_WORK`] before any enumeration starts.
+///
+/// ```text
+///   per word   = AND nodes + port bits + 1                    (lanes_eval: one AIG pass)
+///              + 64 * (port bits + input bits + 8)  if native (native_cross_check: every
+///                                                              live lane, one call each)
+///   work       = words * per word,   words = ceil(2^n / 64)
+/// ```
+///
+/// `native` is whether the claim has a native form that this enumeration cross-checks.
+pub fn enum_work(cut: &CutAig, native: bool) -> u64 {
+    let n = cut.i.len() + cut.s.len();
+    let words = if n >= 64 {
+        u64::MAX
+    } else {
+        (1u64 << n).div_ceil(64)
+    };
+    let port_bits: usize = cut
+        .input_ports
+        .iter()
+        .chain(&cut.output_ports)
+        .map(|p| p.bits.width())
+        .sum();
+    let mut per_word = (cut.aig.num_ands() as u64)
+        .saturating_add(port_bits as u64)
+        .saturating_add(1);
+    if native {
+        let per_lane = (port_bits as u64)
+            .saturating_add(n as u64)
+            .saturating_add(8);
+        per_word = per_word.saturating_add(per_lane.saturating_mul(64));
+    }
+    words.saturating_mul(per_word)
+}
+
 /// Enumerate every pattern of `claim` against `cut`. `flip` negates one spec group (a
 /// spec-side control); `probe` asks whether that pattern was found failing.
 ///
-/// Refuses (`HW01`) when the AIG input bits exceed `enum_bits`; the caller decides whether to
-/// enumerate at all, this is the second line of defence.
+/// Refuses (`HW01`) when the AIG input bits exceed `enum_bits` or the work exceeds
+/// [`MAX_ENUM_WORK`]; the caller decides whether to enumerate at all, this is the second line of
+/// defence.
 pub fn enumerate(
     claim: &Claim<'_>,
     cut: &CutAig,
@@ -107,6 +144,13 @@ pub fn enumerate(
         return Err(Failure::finding(
             Code::Hw01,
             format!("{n} AIG input bits are more than the enumeration limit {enum_bits}"),
+        ));
+    }
+    let work = enum_work(cut, flip.is_none() && claim.native.is_some());
+    if work > MAX_ENUM_WORK {
+        return Err(Failure::finding(
+            Code::Hw01,
+            format!("enumerating {n} AIG input bits is {work} units of work, more than the enumeration work limit {MAX_ENUM_WORK}"),
         ));
     }
     let total: u64 = 1u64 << n;
@@ -174,7 +218,7 @@ fn native_cross_check(
                 Code::Hw10,
                 format!(
                     "the native form needs output ports of at most 64 bits, {} has {}",
-                    p.name,
+                    echo(&p.name),
                     p.bits.width()
                 ),
             ));

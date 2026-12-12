@@ -1,7 +1,2 @@
-uv venv --quiet --clear
-uv pip install -e ../sir-runtime-pairs --quiet
-uv pip install -e ../sir-runtime-exceptions --quiet
-uv pip install -e .[dev] --quiet
-.venv/bin/python -m ruff check src tests
-.venv/bin/python -m mypy
-.venv/bin/python -m pytest tests/ -v
+# build-tool: deps=python/sir-runtime-pairs,python/sir-runtime-exceptions
+PYTHONPATH="src:../test-bootstrap/src:../sir-runtime-pairs/src:../sir-runtime-exceptions/src" python3 tests/test_core.py

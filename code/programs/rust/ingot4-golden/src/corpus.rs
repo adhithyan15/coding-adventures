@@ -4,7 +4,7 @@
 //! PF46 section 10.3 was measured on 2026-12-07 with the Rust `nib-compiler`
 //! and `intel4004-simulator`, which is oracle 1 of the lock-step run.  So this
 //! table guards against *drift* (`check` fails if either oracle, or the
-//! compiler, stops producing these numbers); it is **not** independent evidence
+//! committed image, stops producing these numbers); it is **not** independent evidence
 //! that the numbers are correct.  The test
 //! `the_pf46_10_3_hex_images_match_the_generated_corpus` reads the hex images
 //! straight from the spec so the spec and the fixtures cannot drift apart.
@@ -15,17 +15,21 @@
 /// How an input is turned into a binary.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
-    /// `<name>.nib`, compiled by `nib-compiler`.
+    /// The committed `<name>.hex` is the *input*: an image `nib-compiler` produced from
+    /// `<name>.nib` (that equality is verified by `nib-compiler`'s own tests, since LANG106
+    /// forbids this program from depending on the Route-A compiler).  `<name>.nib` stays
+    /// committed as the readable source but this program never reads it.
     Nib,
     /// `<name>.asm`, assembled by `intel-4004-assembler` (hand-assembled cases).
     Asm,
 }
 
 impl Kind {
-    /// The input file's extension.
+    /// The extension of the input file this program reads: `hex` for [`Kind::Nib`],
+    /// `asm` for [`Kind::Asm`].
     pub fn extension(self) -> &'static str {
         match self {
-            Kind::Nib => "nib",
+            Kind::Nib => "hex",
             Kind::Asm => "asm",
         }
     }

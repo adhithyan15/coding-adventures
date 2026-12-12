@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import math
 from collections.abc import Sequence
+from unittest.mock import patch
 
-import pytest
+from _harness import raises
 from musical_instruments import get_instrument, render_instrument_note
 
 from music_analysis import (
@@ -44,11 +45,11 @@ def test_coverage_spectral_rolloff_full() -> None:
 
 def test_coverage_frames_budget_exceeded() -> None:
     too_many = _VirtualLargeSequence(MAX_FRAMES + 2)
-    with pytest.raises(BudgetExceededError):
+    with raises(BudgetExceededError):
         zero_crossing_rate(too_many, frame_length=1, hop_length=1)
-    with pytest.raises(BudgetExceededError):
+    with raises(BudgetExceededError):
         rms_energy(too_many, frame_length=1, hop_length=1)
-    with pytest.raises(BudgetExceededError):
+    with raises(BudgetExceededError):
         yin_pitch_track(too_many, 44100.0, frame_length=1, hop_length=1)
 
 
@@ -67,24 +68,26 @@ def test_coverage_harmonic_sample_buffer_and_nyquist_break() -> None:
     assert profile.synthesis_kind == "additive"
 
 
-def test_coverage_harmonic_pitch_fail_noise(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_coverage_harmonic_pitch_fail_noise() -> None:
     sr = 44100.0
     # Silent signal triggers silent error
     silence = [0.0] * 1000
-    with pytest.raises(InvalidInputError, match="signal is silent"):
+    with raises(InvalidInputError, match="signal is silent"):
         extract_harmonic_profile(silence, sr)
 
     # Signal where pitch detection fails triggers fundamental pitch error
-    monkeypatch.setattr("music_analysis.harmonic.yin_pitch", lambda *a, **kw: 0.0)
-    monkeypatch.setattr("music_analysis.harmonic.hps_pitch", lambda *a, **kw: 0.0)
-    with pytest.raises(InvalidInputError, match="failed to detect fundamental pitch"):
+    with (
+        patch("music_analysis.harmonic.yin_pitch", lambda *a, **kw: 0.0),
+        patch("music_analysis.harmonic.hps_pitch", lambda *a, **kw: 0.0),
+        raises(InvalidInputError, match="failed to detect fundamental pitch"),
+    ):
         extract_harmonic_profile([0.5] * 1000, sr)
 
 
-def test_coverage_transcription_branches(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_coverage_transcription_branches() -> None:
     sr = 44100.0
     # Test empty sample list
-    with pytest.raises(InvalidInputError):
+    with raises(InvalidInputError):
         transcribe_pcm_to_portable_score([], sample_rate_hz=sr)
 
     # Test signal with low energy segments
@@ -93,11 +96,13 @@ def test_coverage_transcription_branches(monkeypatch: pytest.MonkeyPatch) -> Non
     assert len(score.events) == 0
 
     # Test signal with unpitched segment where pitch detector returns 0.0
-    monkeypatch.setattr("music_analysis.transcription.yin_pitch", lambda *a, **kw: 0.0)
-    monkeypatch.setattr("music_analysis.transcription.hps_pitch", lambda *a, **kw: 0.0)
-    score_unpitched = transcribe_pcm_to_portable_score(
-        [0.5] * 2000, sample_rate_hz=sr, bpm=120.0
-    )
+    with (
+        patch("music_analysis.transcription.yin_pitch", lambda *a, **kw: 0.0),
+        patch("music_analysis.transcription.hps_pitch", lambda *a, **kw: 0.0),
+    ):
+        score_unpitched = transcribe_pcm_to_portable_score(
+            [0.5] * 2000, sample_rate_hz=sr, bpm=120.0
+        )
     assert len(score_unpitched.events) == 0
 
 

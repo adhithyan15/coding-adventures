@@ -1,12 +1,28 @@
 //! The gen / check pipeline, pure apart from the injected [`Store`].
 //!
 //! ```text
-//!   source file --compile--> image bytes --lock-step (three oracles, W=8 and W=12)--> Run
-//!        |                        |                                      |
-//!        |                  <name>.hex  <------ text from the compiler   |
-//!        |                  <name>.expect.json <------ rendered from Run |
-//!   gen writes them; check re-derives them and compares byte for byte.
+//!   Nib entries (G1..G7, G5e)
+//!     <name>.hex --decode + canonical-form check--> image bytes --lock-step--> Run
+//!        (committed INPUT, produced by nib-compiler;                            |
+//!         its own test suite proves nib-compiler(<name>.nib) == <name>.hex)     |
+//!                                              <name>.expect.json <-- rendered from Run
+//!
+//!   (every "--lock-step-->" is three models: simulator, gate level, netlist at W=8 and W=12)
+//!
+//!   Asm entry (U1)
+//!     U1.asm --assemble--> image bytes --lock-step--> Run
+//!        |                    |                         |
+//!        |                  U1.hex  <--- text from the packager
+//!        |                  U1.expect.json <--- rendered from Run
+//!
+//!   gen writes the generated files; check re-derives them and compares byte for byte.
 //! ```
+//!
+//! Since LANG106 this program no longer compiles Nib: `nib-compiler` is a Route-A package
+//! (it depends on `compiler-ir`) and the freeze gate forbids new dependents.  The fact
+//! "`nib-compiler` turns each committed `G*.nib` into exactly the committed `G*.hex`" is
+//! pinned by `nib-compiler`'s own tests; here the `.hex` is a *committed input*, and the
+//! `.nib` is only the human-readable source it came from (this program never reads it).
 //!
 //! Every program is run through `cpu-lockstep` with *three* oracles (the behavioural
 //! `intel4004-simulator`, the gate-level `intel4004-gatelevel` and the Ingot-4 netlist
@@ -35,11 +51,12 @@ pub const NETLIST_WIDTHS: [usize; 2] = [8, 12];
 pub const STEP_BOUND: u64 = 10_000;
 const _: () = assert!(STEP_BOUND <= MAX_STEP_BOUND);
 
-/// A compiled image and its Intel HEX text.
+/// An image and its Intel HEX text.
 pub struct Compiled {
     /// Raw 4004 binary.
     pub bytes: Vec<u8>,
-    /// Intel HEX text, exactly as the packager emits it.
+    /// Intel HEX text: for an assembled entry, exactly as the packager emits it; for a Nib
+    /// entry, the committed input text (already proved canonical).
     pub hex: String,
 }
 
@@ -109,29 +126,21 @@ pub fn printable(text: &str) -> String {
     out
 }
 
-/// Compile (or assemble) source text.
-pub fn compile(g: &Golden, source: &str) -> Result<Compiled, GoldenError> {
+/// Turn an entry's input text into its image: assemble `U1.asm`, or decode and vet the
+/// committed `<name>.hex` of a Nib entry.
+pub fn compile(g: &Golden, text: &str) -> Result<Compiled, GoldenError> {
     let fail = |message: String| GoldenError::Compile {
         name: g.name.to_string(),
         message: printable(&message),
     };
     let (bytes, hex) = match g.kind {
-        Kind::Nib => {
-            // `nib-compiler` (an oracle-side crate we must not edit) panics, rather than
-            // returning an error, on a lexically invalid source such as `$`.  A hostile
-            // source must still end in a clean `Err`, so the call is caught here.
-            let outcome = std::panic::catch_unwind(|| nib_compiler::compile_source(source));
-            let a = match outcome {
-                Ok(result) => result.map_err(fail)?,
-                Err(payload) => return Err(fail(panic_text("nib-compiler", &*payload))),
-            };
-            (a.binary, a.hex_text)
-        }
+        Kind::Nib => return image_from_hex(g, text),
         Kind::Asm => {
-            // `intel-4004-assembler` (also not ours to edit) can panic on hostile text:
+            // `intel-4004-assembler` (not ours to edit) can panic on hostile text:
             // a `u8` overflow in `2 * parse_pair` (`SRC P200`) and a slice by the
-            // upper-cased length (`ŉ`, `ΐ`).  Same remedy as above: catch it.
-            let outcome = std::panic::catch_unwind(|| intel_4004_assembler::assemble(source));
+            // upper-cased length (`ŉ`, `ΐ`).  A hostile source must still end in a clean
+            // `Err`, so the call is caught here.
+            let outcome = std::panic::catch_unwind(|| intel_4004_assembler::assemble(text));
             let bytes = match outcome {
                 Ok(result) => result.map_err(|e| fail(e.to_string()))?,
                 Err(payload) => return Err(fail(panic_text("intel-4004-assembler", &*payload))),
@@ -140,13 +149,62 @@ pub fn compile(g: &Golden, source: &str) -> Result<Compiled, GoldenError> {
             (bytes, hex)
         }
     };
-    if bytes.is_empty() || bytes.len() > MAX_PROGRAM_BYTES {
+    check_image_len(g, bytes.len())?;
+    Ok(Compiled { bytes, hex })
+}
+
+fn check_image_len(g: &Golden, len: usize) -> Result<(), GoldenError> {
+    if len == 0 || len > MAX_PROGRAM_BYTES {
         return Err(GoldenError::BadImage {
             name: g.name.to_string(),
-            len: bytes.len(),
+            len,
         });
     }
-    Ok(Compiled { bytes, hex })
+    Ok(())
+}
+
+/// Decode a committed Nib image and require it to be in canonical form.
+///
+/// The `.hex` text is hostile input (anyone can commit anything), so:
+///
+/// * a decode error, or a panic inside the decoder, becomes [`GoldenError::BadHex`] with a
+///   [`printable`] message;
+/// * the image must start at origin 0 (the 4004 reset vector);
+/// * the image must be non-empty and at most [`MAX_PROGRAM_BYTES`];
+/// * re-encoding the bytes with the packager must reproduce the text byte for byte.  That
+///   one comparison also rejects gaps (the decoder zero-fills them, so the re-encoding is
+///   longer), duplicated or overlapping records, lower-case digits, CRLF line endings,
+///   trailing junk and stray blank lines.  A non-canonical file is an error here, never
+///   silently rewritten: `gen` must not hide a damaged input.
+fn image_from_hex(g: &Golden, text: &str) -> Result<Compiled, GoldenError> {
+    let file = format!("{}.hex", g.name);
+    let bad = |message: String| GoldenError::BadHex {
+        file: file.clone(),
+        message: printable(&message),
+    };
+    let outcome = std::panic::catch_unwind(|| intel_4004_packager::decode_hex(text));
+    let decoded = match outcome {
+        Ok(result) => result.map_err(&bad)?,
+        Err(payload) => return Err(bad(panic_text("intel-4004-packager", &*payload))),
+    };
+    if decoded.origin != 0 {
+        return Err(bad(format!("origin is {}, expected 0", decoded.origin)));
+    }
+    check_image_len(g, decoded.binary.len())?;
+    let canonical = intel_4004_packager::encode_hex(&decoded.binary, 0).map_err(&bad)?;
+    if canonical != text {
+        return Err(GoldenError::Drift {
+            detail: format!(
+                "not canonical Intel HEX ({})",
+                first_difference(text.as_bytes(), canonical.as_bytes())
+            ),
+            file,
+        });
+    }
+    Ok(Compiled {
+        bytes: decoded.binary,
+        hex: canonical,
+    })
 }
 
 /// Run an image on all three oracles in lock step, at both netlist widths, and
@@ -280,7 +338,8 @@ pub fn expect_json(g: &Golden, image: &[u8], run: &Run) -> String {
     )
 }
 
-fn read_source(store: &dyn Store, g: &Golden) -> Result<String, GoldenError> {
+/// Read the entry's input file: `<name>.asm` for U1, the committed `<name>.hex` for Nib.
+fn read_input(store: &dyn Store, g: &Golden) -> Result<String, GoldenError> {
     let file = format!("{}.{}", g.name, g.kind.extension());
     let raw = store
         .read(&file)?
@@ -288,26 +347,29 @@ fn read_source(store: &dyn Store, g: &Golden) -> Result<String, GoldenError> {
     String::from_utf8(raw).map_err(|_| GoldenError::NotUtf8(file))
 }
 
-/// Everything derived from one source.
+/// Everything derived from one input.
 struct Built {
-    hex: String,
+    /// The `.hex` text `gen` must write and `check` must find: `Some` only for an assembled
+    /// entry.  A Nib entry's `.hex` is an input and is never regenerated.
+    hex: Option<String>,
     json: String,
     steps: u64,
 }
 
 fn build_one(store: &dyn Store, g: &Golden) -> Result<Built, GoldenError> {
-    let source = read_source(store, g)?;
-    let compiled = compile(g, &source)?;
+    let input = read_input(store, g)?;
+    let compiled = compile(g, &input)?;
     let run = run_all(g.name, &compiled.bytes)?;
     verify_final(g, compiled.bytes.len(), &run)?;
     Ok(Built {
         json: expect_json(g, &compiled.bytes, &run),
-        hex: compiled.hex,
+        hex: (g.kind == Kind::Asm).then_some(compiled.hex),
         steps: run.steps,
     })
 }
 
-/// `gen`: build every program and write its `.hex` and `.expect.json`.
+/// `gen`: build every program and write `<name>.expect.json` (and `U1.hex`, the one
+/// generated `.hex`).  Nib `.hex` files are inputs and are never written.
 ///
 /// Two phases.  First every output is built and verified in memory: if any
 /// program fails to build, disagree or match the table, nothing is written.
@@ -321,7 +383,9 @@ pub fn generate(store: &mut dyn Store) -> Result<Vec<String>, GoldenError> {
     }
     let mut files: Vec<(String, Vec<u8>)> = Vec::new();
     for (g, b) in built {
-        files.push((format!("{}.hex", g.name), b.hex.into_bytes()));
+        if let Some(hex) = b.hex {
+            files.push((format!("{}.hex", g.name), hex.into_bytes()));
+        }
         files.push((format!("{}.expect.json", g.name), b.json.into_bytes()));
     }
     store.write_all(&files)?;
@@ -360,12 +424,16 @@ fn compare_file(store: &dyn Store, file: String, expected: &str) -> Result<(), G
     }
 }
 
-/// `check`: rebuild everything and fail on the first drift or disagreement.
+/// `check`: rebuild everything (and vet every Nib `.hex` input) and fail on the first drift or disagreement.
 pub fn check(store: &dyn Store) -> Result<Vec<CheckLine>, GoldenError> {
     let mut lines = Vec::new();
     for g in &CORPUS {
         let b = build_one(store, g)?;
-        compare_file(store, format!("{}.hex", g.name), &b.hex)?;
+        // A Nib `.hex` is an input, vetted for canonical form while it was loaded; only the
+        // assembled U1 has a generated `.hex` to compare.
+        if let Some(hex) = &b.hex {
+            compare_file(store, format!("{}.hex", g.name), hex)?;
+        }
         compare_file(store, format!("{}.expect.json", g.name), &b.json)?;
         lines.push(CheckLine {
             name: g.name.to_string(),

@@ -86,6 +86,14 @@ pub enum LockstepError {
     /// The mutable oracle offers more mutants than
     /// [`MAX_MUTANTS`](crate::mutation::MAX_MUTANTS).
     TooManyMutants { given: usize, max: usize },
+    /// The sweep would run `(mutants + 1) * max_steps` steps, more than
+    /// [`MAX_SWEEP_STEPS`](crate::mutation::MAX_SWEEP_STEPS) (or the product
+    /// overflowed).  Nothing was run.
+    SweepTooLarge {
+        mutants: usize,
+        max_steps: u64,
+        max: u64,
+    },
     /// After `set_mutation(Some(index))` and `reset()` the oracle no longer
     /// reports `index` as active: its `reset()` clears the fault, so the
     /// sweep would silently run healthy designs.
@@ -127,6 +135,14 @@ impl std::fmt::Display for LockstepError {
             Self::TooManyMutants { given, max } => {
                 write!(f, "{given} mutants exceeds the limit of {max}")
             }
+            Self::SweepTooLarge {
+                mutants,
+                max_steps,
+                max,
+            } => write!(
+                f,
+                "a sweep of {mutants} mutants (plus the baseline) at {max_steps} steps each exceeds the limit of {max} total steps"
+            ),
             Self::MutationLostOnReset { index } => write!(
                 f,
                 "mutant {index} was lost by reset(): the oracle's reset must keep the active mutation"
@@ -311,7 +327,9 @@ pub fn run_lockstep(
     }
 
     // --- 2. power on --------------------------------------------------------
-    let names: Vec<String> = oracles.iter().map(|o| o.name().to_string()).collect();
+    // Names come from the adapters, so they are cleaned like everything else an
+    // oracle supplies: every report and error carries these copies only.
+    let names: Vec<String> = oracles.iter().map(|o| sanitise(o.name())).collect();
     for (o, name) in oracles.iter_mut().zip(&names) {
         o.reset();
         o.load(program).map_err(|e| LockstepError::Load {
@@ -410,10 +428,24 @@ fn read_states(
         .collect()
 }
 
-/// Keep error text printable and short before it goes in a report (CWE-117).
+/// Keep oracle-supplied text (error messages, oracle names, mutation labels)
+/// printable and short before it goes in a report (CWE-117).
+///
+/// A whitelist, not a blacklist: only printable ASCII (`' '..='~'`) passes,
+/// and every other character becomes a space.  Stripping only control
+/// characters would let Unicode format and separator characters through
+/// (U+202E RIGHT-TO-LEFT OVERRIDE can make a log line read backwards; U+2028
+/// LINE SEPARATOR starts a new line in some viewers), and an oracle adapter
+/// written later is free to emit any of them.
 pub(crate) fn sanitise(text: &str) -> String {
     text.chars()
-        .map(|c| if c.is_control() { ' ' } else { c })
+        .map(|c| {
+            if c == ' ' || c.is_ascii_graphic() {
+                c
+            } else {
+                ' '
+            }
+        })
         .take(120)
         .collect()
 }

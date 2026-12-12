@@ -94,6 +94,7 @@ export type {
   BorderProperty, BorderRadiusProperty, ShadowProperty, OpacityProperty,
   ColumnBreakProperty, PageBreakProperty, WidowOrphanProperty,
   DisplayProperty, VisibleProperty, ExtensionProperty,
+  OverflowXProperty, OverflowWrapProperty, MarginInlineProperty,
   BoxSides, TextDecoration, BorderSpec,
 } from "./properties.js";
 export { PROPERTY_KINDS, isExtensionKind } from "./properties.js";

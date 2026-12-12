@@ -499,6 +499,34 @@ export const DOC_SHARD_PLANS: readonly DocShardPlan[] = [
     newestFirst: true,
     entryShape: "bullet",
   },
+
+  // The three site changelogs (spec: code/specs/site-changelog-sharding.md).
+  {
+    // 57 top-level bullets under one `## [Unreleased]` and four `###` group
+    // headings, which ride along at the end of the bullet above them. The last
+    // five PRs inserted at lines 7, 7, 7, 36 and 81, so a `###` split would
+    // have left them all editing the same `### Added` shard.
+    path: "code/sites/products/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+    entryShape: "bullet",
+  },
+  {
+    // 7 `###` sections, each a `### <Kind> (<topic>)` heading with its own
+    // bullets; the last two commits insert a whole section at line 5. Below the
+    // usual entry floor, see SMALL_DOCUMENT_FLOORS in the tests.
+    path: "code/sites/landing-page/CHANGELOG.md",
+    headingLevel: 3,
+    newestFirst: true,
+  },
+  {
+    // 7 bullets in one `### Added` group, created whole by a single commit, so
+    // `newestFirst` is the repo convention rather than a measurement.
+    path: "code/sites/blog/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+    entryShape: "bullet",
+  },
 ];
 
 const BACKLOG_PATH = "code/learning/human-languages/BACKLOG.md";

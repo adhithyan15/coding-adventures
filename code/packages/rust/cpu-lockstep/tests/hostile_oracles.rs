@@ -175,15 +175,24 @@ fn hostile_eight_way_disagreement_stays_cheap() {
 }
 
 #[test]
-fn hostile_oracle_names_are_carried_verbatim_but_the_diff_is_still_produced() {
-    // OBSERVED: oracle names are caller-chosen and not sanitised; the harness trusts
-    // the adapter author for the name, and only neutralises what an oracle *emits*.
-    let mut a = Script::halts_at("a\nforged", 2);
+fn hostile_oracle_names_are_sanitised_and_the_diff_is_still_produced() {
+    // Oracle names come from the adapter, like its error text, so they pass the
+    // same printable-ASCII whitelist before reaching any report row.
+    let mut a = Script::halts_at("a\nforged\u{202E}\u{2028}", 2);
     let mut b = Script::idle("b");
     let Verdict::Diverged(d) = run_lockstep(&mut [&mut a, &mut b], &[0], 10).unwrap() else {
         panic!()
     };
-    assert!(d.history[0].oracle.contains('\n'));
+    let name = &d.history[0].oracle;
+    assert!(name.starts_with("a forged"), "{name:?}");
+    assert!(
+        name.chars().all(|c| c == ' ' || c.is_ascii_graphic()),
+        "{name:?}"
+    );
+    assert!(
+        !d.to_string().contains("\nforged"),
+        "the name cannot start a forged line"
+    );
 }
 
 /// OBSERVED: the harness does not catch a panic raised inside an oracle; it
@@ -197,4 +206,25 @@ fn observed_a_panicking_oracle_panics_the_run() {
         run_lockstep(&mut [&mut a as &mut dyn Oracle, &mut b], &[0], 5)
     }));
     assert!(r.is_err());
+}
+
+#[test]
+fn hostile_unicode_format_characters_never_reach_a_report() {
+    // A blacklist of control characters would pass these: right-to-left
+    // override, line and paragraph separators, word joiner, zero-width space,
+    // byte-order mark.  The sanitiser is a printable-ASCII whitelist.
+    let nasty = "ok\u{202E}gnp.exe\u{2028}FORGED\u{2029}\u{2060}\u{200B}\u{FEFF}end";
+    let mk = |n: &str| {
+        let text = nasty.to_string();
+        Script::new(n, Box::new(move |_| Err(text.clone())))
+    };
+    let (mut a, mut b) = (mk("a"), mk("b"));
+    let e = run_lockstep(&mut [&mut a, &mut b], &[0], 10).unwrap_err();
+    let text = e.to_string();
+    assert!(text.contains("ok") && text.contains("end"), "{text}");
+    for c in [
+        '\u{202E}', '\u{2028}', '\u{2029}', '\u{2060}', '\u{200B}', '\u{FEFF}',
+    ] {
+        assert!(!text.contains(c), "{c:?} leaked into {text:?}");
+    }
 }

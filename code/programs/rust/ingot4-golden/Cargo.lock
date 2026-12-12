@@ -3,55 +3,11 @@
 version = 4
 
 [[package]]
-name = "aho-corasick"
-version = "1.1.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c982642fa9e8606056828ee9a8505737230110bb1099153c79efe865c59d12ba"
-dependencies = [
- "memchr",
-]
-
-[[package]]
 name = "arithmetic"
 version = "0.1.0"
 dependencies = [
  "logic-gates",
 ]
-
-[[package]]
-name = "codegen-core"
-version = "0.1.0"
-dependencies = [
- "compiler-ir",
- "ir-optimizer",
- "jit-core",
-]
-
-[[package]]
-name = "coding-adventures-nib-lexer"
-version = "0.2.1"
-dependencies = [
- "grammar-tools",
- "lexer",
-]
-
-[[package]]
-name = "coding-adventures-nib-parser"
-version = "0.4.0"
-dependencies = [
- "coding-adventures-nib-lexer",
- "grammar-tools",
- "lexer",
- "parser",
-]
-
-[[package]]
-name = "compiler-ir"
-version = "0.2.0"
-
-[[package]]
-name = "constraint-core"
-version = "0.1.0"
 
 [[package]]
 name = "cpu-lockstep"
@@ -62,35 +18,12 @@ dependencies = [
 ]
 
 [[package]]
-name = "directed-graph"
-version = "0.1.0"
-dependencies = [
- "graph",
-]
-
-[[package]]
 name = "gate-netlist-format"
 version = "0.2.0"
 dependencies = [
  "serde",
  "serde_json",
 ]
-
-[[package]]
-name = "gc-core"
-version = "0.37.0"
-
-[[package]]
-name = "grammar-tools"
-version = "0.1.0"
-dependencies = [
- "regex",
- "serde_json",
-]
-
-[[package]]
-name = "graph"
-version = "0.1.0"
 
 [[package]]
 name = "hardware-vm"
@@ -129,7 +62,6 @@ dependencies = [
  "ingot4-oracles",
  "intel-4004-assembler",
  "intel-4004-packager",
- "nib-compiler",
 ]
 
 [[package]]
@@ -155,13 +87,6 @@ name = "intel-4004-assembler"
 version = "0.1.0"
 
 [[package]]
-name = "intel-4004-ir-validator"
-version = "0.1.0"
-dependencies = [
- "compiler-ir",
-]
-
-[[package]]
 name = "intel-4004-packager"
 version = "0.1.0"
 dependencies = [
@@ -182,58 +107,10 @@ name = "intel4004-simulator"
 version = "0.2.0"
 
 [[package]]
-name = "interpreter-ir"
-version = "0.15.0"
-dependencies = [
- "lang-refined-types",
-]
-
-[[package]]
-name = "ir-optimizer"
-version = "0.1.0"
-dependencies = [
- "compiler-ir",
-]
-
-[[package]]
-name = "ir-to-intel-4004-compiler"
-version = "0.1.0"
-dependencies = [
- "codegen-core",
- "compiler-ir",
- "intel-4004-ir-validator",
-]
-
-[[package]]
 name = "itoa"
 version = "1.0.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3bd1574e617a9a6c1f8f8181bd7e841e1f20e4277607ef28945765188d6284d4"
-
-[[package]]
-name = "jit-core"
-version = "0.10.1"
-dependencies = [
- "interpreter-ir",
- "vm-core",
-]
-
-[[package]]
-name = "lang-refined-types"
-version = "0.1.0"
-dependencies = [
- "constraint-core",
-]
-
-[[package]]
-name = "lexer"
-version = "0.8.0"
-dependencies = [
- "directed-graph",
- "grammar-tools",
- "regex",
- "state-machine",
-]
 
 [[package]]
 name = "logic-gates"
@@ -244,49 +121,9 @@ dependencies = [
 
 [[package]]
 name = "memchr"
-version = "2.8.4"
+version = "2.8.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4566d79b1fa17cb1520b5ec00f8d8865b2121b8e2e27a6ebbac504f45d86eb36"
-
-[[package]]
-name = "nib-compiler"
-version = "0.1.0"
-dependencies = [
- "compiler-ir",
- "intel-4004-assembler",
- "intel-4004-packager",
- "intel4004-simulator",
- "ir-optimizer",
- "ir-to-intel-4004-compiler",
- "nib-ir-compiler",
- "nib-type-checker",
-]
-
-[[package]]
-name = "nib-ir-compiler"
-version = "0.1.0"
-dependencies = [
- "compiler-ir",
- "nib-type-checker",
- "parser",
-]
-
-[[package]]
-name = "nib-type-checker"
-version = "0.6.0"
-dependencies = [
- "coding-adventures-nib-parser",
- "parser",
- "type-checker-protocol",
-]
-
-[[package]]
-name = "parser"
-version = "0.4.5"
-dependencies = [
- "grammar-tools",
- "lexer",
-]
+checksum = "cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98"
 
 [[package]]
 name = "proc-macro2"
@@ -305,35 +142,6 @@ checksum = "1fbf4db142a473a8d80c26bbf18454ed458bf8d26c8219c331daecfdbd079001"
 dependencies = [
  "proc-macro2",
 ]
-
-[[package]]
-name = "regex"
-version = "1.13.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9807af0e638c12e753aa1b4e601791bf2a8f71274023c8bbeec12fc149950857"
-dependencies = [
- "aho-corasick",
- "memchr",
- "regex-automata",
- "regex-syntax",
-]
-
-[[package]]
-name = "regex-automata"
-version = "0.4.19"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "41d60ef07df457506a0a1a2073112eb4aae5733dbd2813c3da77d1b0fd441158"
-dependencies = [
- "aho-corasick",
- "memchr",
- "regex-syntax",
-]
-
-[[package]]
-name = "regex-syntax"
-version = "0.8.12"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d902046e6a28a1e4c3cab97258a0ce11e994903f01c2d97a9447a0b3df85f4f6"
 
 [[package]]
 name = "serde"
@@ -367,22 +175,15 @@ dependencies = [
 
 [[package]]
 name = "serde_json"
-version = "1.0.157"
+version = "1.0.154"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "debc07d7854b58dfc9e9b75c1ed833dbc8fa7e5a1458fc0c7e33d217567eb9cc"
+checksum = "e7e9cc8b1b85264074fbcc02a88680c4096b1e47df8f739dceb03bf482f04bd6"
 dependencies = [
  "itoa",
  "memchr",
  "serde",
  "serde_core",
  "zmij",
-]
-
-[[package]]
-name = "state-machine"
-version = "0.1.0"
-dependencies = [
- "directed-graph",
 ]
 
 [[package]]
@@ -401,22 +202,10 @@ name = "transistors"
 version = "0.1.0"
 
 [[package]]
-name = "type-checker-protocol"
-version = "0.1.0"
-
-[[package]]
 name = "unicode-ident"
 version = "1.0.27"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a2c754d6c33795a1c324727428e5a7dedb5b06195f9890bdbcba760d3e246563"
-
-[[package]]
-name = "vm-core"
-version = "0.33.0"
-dependencies = [
- "gc-core",
- "interpreter-ir",
-]
 
 [[package]]
 name = "zmij"

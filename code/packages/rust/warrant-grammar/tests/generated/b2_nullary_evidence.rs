@@ -3554,15 +3554,15 @@ fn seed_of(tag: &str) -> u64 {
     SplitMix64::new(EVIDENCE_SEED ^ fnv1a64(tag.as_bytes())).next_u64()
 }
 
-fn write_manifest(outcomes: &[Outcome]) {
+fn write_manifest(outcomes: &[Outcome]) -> std::io::Result<()> {
     let Some(path) = manifest::output_path("WARRANT_EVIDENCE_OUT") else {
-        return;
+        return Ok(());
     };
     if std::env::var("WARRANT_EVIDENCE_FAULT").is_ok()
         || std::env::var("WARRANT_EVIDENCE_FILTER").is_ok()
     {
         eprintln!("refusing to write an evidence manifest from a sabotaged or filtered run");
-        return;
+        return Ok(());
     }
     let mut publication = lock_or_recover(&MIXED_PUBLICATION);
     let outcomes_match = {
@@ -3606,7 +3606,7 @@ fn write_manifest(outcomes: &[Outcome]) {
     if !valid_publication {
         publication.poisoned = true;
         eprintln!("refusing mixed-monitor telemetry without one complete honest suite publication");
-        return;
+        return Ok(());
     }
     publication.publishing = true;
     let mixed_ticket = publication.ticket.unwrap();
@@ -3711,13 +3711,13 @@ fn write_manifest(outcomes: &[Outcome]) {
         eprintln!("refusing an evidence manifest after mixed-monitor diagnostic or counter overflow");
         publication.poisoned = true;
         publication.publishing = false;
-        return;
+        return Ok(());
     }
     match manifest::write(&path, &doc) {
-        Err(e) => {
-            eprintln!("cannot write evidence manifest: {e}");
+        Err(error) => {
             publication.poisoned = true;
             publication.publishing = false;
+            Err(error)
         }
         Ok(()) => {
             if publication.ticket == Some(mixed_ticket) && publication.publishing {
@@ -3727,6 +3727,7 @@ fn write_manifest(outcomes: &[Outcome]) {
                 publication.poisoned = true;
                 publication.publishing = false;
             }
+            Ok(())
         }
     }
 }
@@ -3734,8 +3735,8 @@ fn write_manifest(outcomes: &[Outcome]) {
 /// Write the manifest of an in-process run (`Suite::run_recorded`) to
 /// `WARRANT_EVIDENCE_OUT`; the generated test target does this through
 /// `run_main`, a test of the generator does it through this wrapper.
-pub fn write_manifest_for(outcomes: &[Outcome]) {
-    write_manifest(outcomes);
+pub fn write_manifest_for(outcomes: &[Outcome]) -> std::io::Result<()> {
+    write_manifest(outcomes)
 }
 
 /// Decide the injected fault from the two sabotage variables.
@@ -3849,7 +3850,19 @@ pub fn run_main(src_dir: &std::path::Path) -> i32 {
         eprintln!("{msg}");
         return 2;
     }
-    run::main_recorded_with_preterminal(&suite, write_manifest, obs_retire_healthy_worker)
+    let mut manifest_write_result = None;
+    let finish = |outcomes: &[Outcome]| {
+        manifest_write_result = Some(write_manifest(outcomes));
+    };
+    let status =
+        run::main_recorded_with_preterminal(&suite, finish, obs_retire_healthy_worker)
+    ;
+    if matches!(manifest_write_result, Some(Err(_))) {
+        eprintln!("warrant: cannot write evidence manifest");
+        1
+    } else {
+        status
+    }
 }
 
 impl Meta {

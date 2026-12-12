@@ -29,8 +29,9 @@ import { slugify } from "@coding-adventures/forme-doc-heading-anchors";
 import { buildLogicalIdFrom, computeBinaryRevisionId } from "@coding-adventures/forme-identity";
 import parseMarkdown from "@coding-adventures/forme-parse-markdown";
 import type { ContentNode, ContentSource } from "@coding-adventures/forme-types";
+import type { DiagramFigure, DiagramProvider } from "@coding-adventures/mermaid-diagram-image";
 import { posix } from "node:path";
-import { REPO_URL, attr, html } from "./site-shell.ts";
+import { REPO_URL, attr, html, preOpen } from "./site-shell.ts";
 import { SECTION_SELECTOR, type DocPart } from "./docs-model.ts";
 
 // ─── parsing through the Forme stage ────────────────────────────────────
@@ -170,6 +171,15 @@ export interface LinkContext {
   readonly sourcePath: string;
   /** Docs pages by the repository file they render, so a link to a spec can stay on the site. */
   readonly pages: ReadonlyMap<string, readonly { readonly href: string; readonly ids: ReadonlySet<string> }[]>;
+  /**
+   * MD05: when present, a `mermaid` fence is drawn as an `<img>` figure produced at
+   * build time.  When absent, a `mermaid` fence is an ordinary code figure (the
+   * behaviour before MD05, and what the unit tests that do not care about
+   * diagrams still get).
+   */
+  readonly diagrams?: DiagramProvider;
+  /** Makes figure ids unique across the parts of one page (`p0`, `p1`, ...). */
+  readonly idPrefix?: string;
 }
 
 /** `https://github.com/.../blob|tree/main/<path>`; no extension or a trailing slash means a directory. */
@@ -207,7 +217,7 @@ export function rewriteDestination(destination: string, context: LinkContext): s
 
 /** Render prepared blocks to HTML, applying the link, code, table and raw-HTML rules. */
 export function renderBlocks(blocks: readonly BlockNode[], context: LinkContext): string {
-  const counter = { tables: 0 };
+  const counter = { tables: 0, diagrams: 0 };
   const transformed = blocks.map(block => transformBlock(block, context, counter)).filter((b): b is BlockNode => b !== null);
   return toHtml({ type: "document", children: transformed }, {});
 }
@@ -240,7 +250,7 @@ function flatText(root: unknown): string {
   return parts.join(" ");
 }
 
-function transformBlock(block: BlockNode, context: LinkContext, counter: { tables: number }, depth = 0): BlockNode | null {
+function transformBlock(block: BlockNode, context: LinkContext, counter: { tables: number; diagrams: number }, depth = 0): BlockNode | null {
   if (depth > MAX_BLOCK_DEPTH && (block.type === "blockquote" || block.type === "list")) {
     return raw(`<p>${html(flatText(block))}</p>\n`);
   }
@@ -254,8 +264,8 @@ function transformBlock(block: BlockNode, context: LinkContext, counter: { table
         ? raw(`<h${h}>${inner}</h${h}>\n`)
         : raw(`<h${h} id="${attr(id)}">${inner} <a class="anchor" href="#${attr(id)}" aria-label="Link to this section">#</a></h${h}>\n`);
     }
-    case "code_block": return raw(codeFigure(block.language, block.value));
-    case "fenced_block": return raw(codeFigure(block.name, block.value));
+    case "code_block": return raw(fence(block.language, block.value, context, counter));
+    case "fenced_block": return raw(fence(block.name, block.value, context, counter));
     case "raw_block": return null;
     case "table": {
       const table = toHtml({ type: "document", children: [mapInlinesInTable(block, context)] }, {});
@@ -269,7 +279,7 @@ function transformBlock(block: BlockNode, context: LinkContext, counter: { table
   }
 }
 
-function kids(children: readonly BlockNode[], context: LinkContext, counter: { tables: number }, depth: number): BlockNode[] {
+function kids(children: readonly BlockNode[], context: LinkContext, counter: { tables: number; diagrams: number }, depth: number): BlockNode[] {
   return children.map(child => transformBlock(child, context, counter, depth)).filter((b): b is BlockNode => b !== null);
 }
 
@@ -309,5 +319,50 @@ function codeFigure(language: string | null, value: string): string {
   const lang = language !== null && /^[A-Za-z0-9_+#.-]+$/.test(language) ? language : null;
   const label = lang ?? "text";
   const cls = lang === null ? "" : ` class="language-${attr(lang)}"`;
-  return `<figure class="code"><figcaption>${html(label)}</figcaption><pre tabindex="0"><code${cls}>${html(value)}</code></pre></figure>\n`;
+  return `<figure class="code"><figcaption>${html(label)}</figcaption>${preOpen(`${label} code sample`)}<code${cls}>${html(value)}</code></pre></figure>\n`;
+}
+
+// ─── Mermaid figures (MD05) ─────────────────────────────────────────────
+
+/** A fence: a Mermaid diagram when a provider is wired and the language says so, else code. */
+function fence(language: string | null, value: string, context: LinkContext, counter: { diagrams: number }): string {
+  if (context.diagrams === undefined || language !== "mermaid") return codeFigure(language, value);
+  counter.diagrams += 1;
+  const id = `${context.idPrefix ?? "p"}-diagram-${counter.diagrams}`;
+  return diagramFigure(context.diagrams.figure(value), value, id);
+}
+
+/** Drawings wider than this are shown at natural size in the scroll region instead of shrinking to 640px. */
+export const NATURAL_SIZE_WIDTH = 960;
+
+/** Relationship lists up to this long are shown in full; longer ones sit in a native `<details>`. */
+export const MAX_VISIBLE_RELATIONS = 12;
+
+/**
+ * The page markup for one diagram (MD05 §3.3, §3.7, §3.8).
+ *
+ * - success: `<figure>` with the `<img>` (intrinsic size reserves its space, CSS
+ *   scales it), a caption, the complete relationship list as ordinary text, the
+ *   escaped source in a `<details>`, and, for a drawing too wide to read at 320px,
+ *   a labelled keyboard-focusable scroll region with visible instructions and a
+ *   link to the full-size asset (MD03 §5);
+ * - failure: the source as a normal code figure followed by a visible note.  Never an `<img>`.
+ *
+ * Every string that came from the diagram is escaped here; the figure is data.
+ */
+export function diagramFigure(figure: DiagramFigure, source: string, id: string): string {
+  if (figure.kind === "fallback") {
+    return `${codeFigure("mermaid", source)}<p class="diagram-note" role="note"><strong>Diagram not drawn.</strong> ${html(figure.message)} (${html(figure.reason)}). The Mermaid source is shown above; GitHub draws it from the same text.</p>\n`;
+  }
+  const kind = figure.family === "state" ? "State diagram" : "Flowchart";
+  const capId = `${id}-caption`;
+  const img = `<img src="${attr(figure.src)}" alt="${attr(figure.alt)}" width="${figure.width}" height="${figure.height}" loading="lazy" decoding="async">`;
+  const frame = figure.dense
+    ? `<div class="diagram-frame diagram-scroll${figure.width > NATURAL_SIZE_WIDTH ? " diagram-natural" : ""}" role="region" tabindex="0" aria-label="${attr(`${kind} (wide): scroll sideways`)}">${img}</div>\n<p class="diagram-hint">This diagram is wide. Scroll sideways inside the frame, or <a href="${attr(figure.src)}">open the full-size image</a>.</p>`
+    : `<div class="diagram-frame">${img}</div>`;
+  const items = figure.relations.map(line => `<li>${html(line)}</li>`).join("");
+  const relations = figure.relations.length <= MAX_VISIBLE_RELATIONS
+    ? `<ul class="diagram-relations" aria-label="Relationships in this diagram">${items}</ul>`
+    : `<details class="diagram-relations"><summary>Relationships in this diagram (${figure.relations.length})</summary><ul>${items}</ul></details>`;
+  return `<figure class="diagram" aria-labelledby="${attr(capId)}">\n${frame}\n<figcaption id="${attr(capId)}">${html(figure.alt)} <a href="${attr(figure.src)}">Full-size image</a></figcaption>\n${relations}\n<details class="diagram-source"><summary>Mermaid source</summary><pre tabindex="0" role="region" aria-label="Mermaid source"><code class="language-mermaid">${html(source)}</code></pre></details>\n</figure>\n`;
 }
