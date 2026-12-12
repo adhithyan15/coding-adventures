@@ -127,16 +127,41 @@ pub fn parse(pattern: &str) -> Result<(Ast, usize, Flags), ParseError> {
         pos: 0,
         group_count: 0,
         flags: Flags::default(),
+        max_steps: None,
+        max_nodes: None,
+        max_nesting: NEST_LIMIT as usize,
+        steps: 0,
+        nodes: 0,
+        budget_failure: None,
     };
-    p.parse_leading_flags();
-    let ast = p.parse_alternation(0)?;
-    if p.pos != p.chars.len() {
-        return Err(ParseError(format!(
-            "unexpected `{}` at position {}",
-            p.chars[p.pos], p.pos
-        )));
-    }
-    Ok((ast, p.group_count, p.flags))
+    p.parse_all()
+}
+
+/// Checked-profile parser with source-inspection, AST-node and nesting budgets.
+pub(crate) fn parse_checked(
+    pattern: &str,
+    max_steps: usize,
+    max_nodes: usize,
+    max_nesting: usize,
+) -> Result<(Ast, usize, Flags), ParseError> {
+    let mut chars = Vec::new();
+    chars
+        .try_reserve_exact(pattern.chars().count())
+        .map_err(|_| ParseError("resource limit: parser storage".to_string()))?;
+    chars.extend(pattern.chars());
+    let mut p = Parser {
+        chars,
+        pos: 0,
+        group_count: 0,
+        flags: Flags::default(),
+        max_steps: Some(max_steps),
+        max_nodes: Some(max_nodes),
+        max_nesting,
+        steps: 0,
+        nodes: 0,
+        budget_failure: None,
+    };
+    p.parse_all()
 }
 
 struct Parser {
@@ -144,11 +169,130 @@ struct Parser {
     pos: usize,
     group_count: usize,
     flags: Flags,
+    max_steps: Option<usize>,
+    max_nodes: Option<usize>,
+    max_nesting: usize,
+    steps: usize,
+    nodes: usize,
+    budget_failure: Option<&'static str>,
 }
 
 impl Parser {
-    fn peek(&self) -> Option<char> {
-        self.chars.get(self.pos).copied()
+    fn parse_all(&mut self) -> Result<(Ast, usize, Flags), ParseError> {
+        self.parse_leading_flags();
+        let parsed = self.parse_alternation(0);
+        if let Some(reason) = self.budget_failure {
+            return Err(ParseError(format!("resource limit: {reason}")));
+        }
+        let ast = parsed?;
+        if self.peek().is_some() {
+            let c = self.peek().unwrap_or_default();
+            return Err(ParseError(format!(
+                "unexpected `{c}` at position {}",
+                self.pos
+            )));
+        }
+        if let Some(reason) = self.budget_failure {
+            return Err(ParseError(format!("resource limit: {reason}")));
+        }
+        Ok((ast, self.group_count, self.flags))
+    }
+
+    fn charge_step(&mut self) -> bool {
+        let Some(limit) = self.max_steps else {
+            return true;
+        };
+        match self.steps.checked_add(1) {
+            Some(next) if next <= limit => {
+                self.steps = next;
+                true
+            }
+            _ => {
+                self.budget_failure = Some("parse steps");
+                false
+            }
+        }
+    }
+
+    fn charge_node(&mut self) -> Result<(), ParseError> {
+        if let Some(limit) = self.max_nodes {
+            match self.nodes.checked_add(1) {
+                Some(next) if next <= limit => self.nodes = next,
+                _ => {
+                    self.budget_failure = Some("AST nodes");
+                    return Err(ParseError("resource limit: AST nodes".into()));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Normalize explicit checked classes with a deliberately simple algorithm.
+    /// Every comparison and move is charged before it happens; unlike a library
+    /// sort, the work limit can stop this loop at an exact counted operation.
+    fn make_class_checked(
+        &mut self,
+        negated: bool,
+        mut ranges: Vec<ClassRange>,
+    ) -> Result<Class, ParseError> {
+        for index in 1..ranges.len() {
+            let value = ranges[index];
+            let mut destination = index;
+            while destination > 0 {
+                if !self.charge_step() {
+                    return Err(ParseError("resource limit: parse steps".into()));
+                }
+                if ranges[destination - 1].start <= value.start {
+                    break;
+                }
+                if !self.charge_step() {
+                    return Err(ParseError("resource limit: parse steps".into()));
+                }
+                ranges[destination] = ranges[destination - 1];
+                destination -= 1;
+            }
+            if !self.charge_step() {
+                return Err(ParseError("resource limit: parse steps".into()));
+            }
+            ranges[destination] = value;
+        }
+
+        let mut merged: Vec<ClassRange> = Vec::new();
+        merged
+            .try_reserve_exact(ranges.len())
+            .map_err(|_| ParseError("resource limit: parser storage".into()))?;
+        for range in ranges {
+            if let Some(last) = merged.last_mut() {
+                if !self.charge_step() {
+                    return Err(ParseError("resource limit: parse steps".into()));
+                }
+                if range.start as u32 <= last.end as u32 + 1 {
+                    if (range.end as u32) > (last.end as u32) {
+                        if !self.charge_step() {
+                            return Err(ParseError("resource limit: parse steps".into()));
+                        }
+                        last.end = range.end;
+                    }
+                    continue;
+                }
+            }
+            merged.push(range);
+        }
+        Ok(Class {
+            negated,
+            ranges: merged,
+        })
+    }
+
+    fn peek_at(&mut self, index: usize) -> Option<char> {
+        if !self.charge_step() {
+            return None;
+        }
+        self.chars.get(index).copied()
+    }
+
+    fn peek(&mut self) -> Option<char> {
+        self.peek_at(self.pos)
     }
     fn bump(&mut self) -> Option<char> {
         let c = self.peek();
@@ -169,7 +313,7 @@ impl Parser {
     /// Consume a leading `(?flags)` group, e.g. `(?is)`, setting [`Flags`].
     fn parse_leading_flags(&mut self) {
         // Only a `(?<letters>)` at position 0 is treated as a global flag set.
-        if self.chars.get(self.pos) != Some(&'(') || self.chars.get(self.pos + 1) != Some(&'?') {
+        if self.peek_at(self.pos) != Some('(') || self.peek_at(self.pos + 1) != Some('?') {
             return;
         }
         // Scan the flag letters up to the closing `)`; bail if it looks like a
@@ -178,7 +322,7 @@ impl Parser {
         let mut j = self.pos + 2;
         let mut f = Flags::default();
         let mut on = true;
-        while let Some(&c) = self.chars.get(j) {
+        while let Some(c) = self.peek_at(j) {
             match c {
                 '-' => on = false,
                 'i' => f.case_insensitive = on,
@@ -205,6 +349,7 @@ impl Parser {
         if branches.len() == 1 {
             Ok(branches.pop().unwrap())
         } else {
+            self.charge_node()?;
             Ok(Ast::Alternate(branches))
         }
     }
@@ -219,14 +364,21 @@ impl Parser {
             items.push(self.parse_repeat(depth)?);
         }
         Ok(match items.len() {
-            0 => Ast::Empty,
+            0 => {
+                self.charge_node()?;
+                Ast::Empty
+            }
             1 => items.pop().unwrap(),
-            _ => Ast::Concat(items),
+            _ => {
+                self.charge_node()?;
+                Ast::Concat(items)
+            }
         })
     }
 
     /// `repeat := atom quantifier?`
     fn parse_repeat(&mut self, depth: u32) -> Result<Ast, ParseError> {
+        self.charge_node()?;
         let atom = self.parse_atom(depth)?;
         let (min, max) = match self.peek() {
             Some('*') => {
@@ -249,6 +401,7 @@ impl Parser {
         };
         // A trailing `?` after a quantifier makes it lazy.
         let greedy = !self.eat('?');
+        self.charge_node()?;
         Ok(Ast::Repeat {
             inner: Box::new(atom),
             min,
@@ -300,17 +453,25 @@ impl Parser {
 
     fn parse_number(&mut self) -> Option<u32> {
         let start = self.pos;
-        while matches!(self.peek(), Some(c) if c.is_ascii_digit()) {
-            self.pos += 1;
+        let mut value = 0u32;
+        let mut overflow = false;
+        while let Some(c) = self.peek() {
+            if !c.is_ascii_digit() {
+                break;
+            }
+            self.bump();
+            match value
+                .checked_mul(10)
+                .and_then(|n| n.checked_add(c as u32 - '0' as u32))
+            {
+                Some(next) if !overflow => value = next,
+                _ => overflow = true,
+            }
         }
-        if self.pos == start {
+        if self.pos == start || overflow {
             return None;
         }
-        self.chars[start..self.pos]
-            .iter()
-            .collect::<String>()
-            .parse()
-            .ok()
+        Some(value)
     }
 
     /// `atom := group | class | '.' | '^' | '$' | escape | literal`
@@ -343,10 +504,8 @@ impl Parser {
     }
 
     fn parse_group(&mut self, depth: u32) -> Result<Ast, ParseError> {
-        if depth + 1 > NEST_LIMIT {
-            return Err(ParseError(format!(
-                "pattern nested too deeply (> {NEST_LIMIT})"
-            )));
+        if depth as usize + 1 > self.max_nesting {
+            return Err(ParseError("resource limit: nesting depth".into()));
         }
         self.bump(); // '('
         let capture = if self.peek() == Some('?') {
@@ -455,7 +614,7 @@ impl Parser {
                 ClassItem::Range(r) => ranges.extend(r), // `\d` etc. inside a class
                 ClassItem::Char(c) => {
                     // Possible `c-d` range (but `-` right before `]` is literal).
-                    if self.peek() == Some('-') && self.chars.get(self.pos + 1) != Some(&']') {
+                    if self.peek() == Some('-') && self.peek_at(self.pos + 1) != Some(']') {
                         self.bump(); // '-'
                         match self.class_char()? {
                             ClassItem::Char(hi) => {
@@ -478,7 +637,12 @@ impl Parser {
                 }
             }
         }
-        Ok(Ast::Class(make_class(negated, ranges)))
+        let class = if self.max_steps.is_some() {
+            self.make_class_checked(negated, ranges)?
+        } else {
+            make_class(negated, ranges)
+        };
+        Ok(Ast::Class(class))
     }
 
     /// One element inside `[...]`: a literal char or an embedded class escape.

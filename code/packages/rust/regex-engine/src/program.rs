@@ -106,6 +106,148 @@ pub fn compile(
     })
 }
 
+/// Checked-profile compilation. The caller has already charged source parsing
+/// and program storage; here we charge an expansion-aware upper bound for AST
+/// visits, repetition copies, and emitted instructions before running the legacy
+/// emitter. The bound is finite even for nullable repeats with zero instructions.
+pub(crate) fn compile_checked(
+    ast: &Ast,
+    group_count: usize,
+    flags: Flags,
+    max_compile_steps: usize,
+    max_insts: usize,
+) -> Result<Program, ParseError> {
+    let instructions = checked_instruction_count(ast)?
+        .checked_add(3)
+        .ok_or_else(|| ParseError("resource limit: instructions".into()))?;
+    if instructions > max_insts {
+        return Err(ParseError("resource limit: instruction limit".into()));
+    }
+    let work = checked_compile_work(ast)?
+        .checked_add(3)
+        .ok_or_else(|| ParseError("resource limit: compile steps".into()))?;
+    if work > max_compile_steps {
+        return Err(ParseError("resource limit: compile steps".into()));
+    }
+    compile(ast, group_count, flags, max_insts)
+}
+
+/// Exact emitted-instruction count for the regular checked AST. This is computed
+/// before emission, so the configured instruction limit is never discovered by
+/// growing the instruction vector past its boundary.
+fn checked_instruction_count(ast: &Ast) -> Result<usize, ParseError> {
+    let overflow = || ParseError("resource limit: instructions".into());
+    Ok(match ast {
+        Ast::Empty => 0,
+        Ast::Literal(_) | Ast::AnyChar | Ast::Class(_) | Ast::Assert(_) => 1,
+        Ast::Concat(nodes) | Ast::Alternate(nodes) => {
+            let mut total = if matches!(ast, Ast::Alternate(_)) {
+                nodes
+                    .len()
+                    .saturating_sub(1)
+                    .checked_mul(2)
+                    .ok_or_else(overflow)?
+            } else {
+                0
+            };
+            for node in nodes {
+                total = total
+                    .checked_add(checked_instruction_count(node)?)
+                    .ok_or_else(overflow)?;
+            }
+            total
+        }
+        Ast::Group { inner, capture } => checked_instruction_count(inner)?
+            .checked_add(if capture.is_some() { 2 } else { 0 })
+            .ok_or_else(overflow)?,
+        Ast::Repeat {
+            inner, min, max, ..
+        } => {
+            let body = checked_instruction_count(inner)?;
+            match max {
+                None if *min == 0 => body.checked_add(2).ok_or_else(overflow)?,
+                None => (*min as usize)
+                    .checked_mul(body)
+                    .and_then(|n| n.checked_add(1))
+                    .ok_or_else(overflow)?,
+                Some(maximum) => {
+                    let required = (*min as usize).checked_mul(body).ok_or_else(overflow)?;
+                    let optional = (*maximum - *min) as usize;
+                    required
+                        .checked_add(
+                            optional
+                                .checked_mul(body.checked_add(1).ok_or_else(overflow)?)
+                                .ok_or_else(overflow)?,
+                        )
+                        .ok_or_else(overflow)?
+                }
+            }
+        }
+    })
+}
+
+fn checked_compile_work(ast: &Ast) -> Result<usize, ParseError> {
+    let overflow = || ParseError("resource limit: compile steps".into());
+    Ok(match ast {
+        Ast::Empty => 1,
+        Ast::Literal(_) | Ast::AnyChar | Ast::Class(_) | Ast::Assert(_) => 2,
+        Ast::Concat(nodes) => {
+            let mut total = 1usize;
+            for node in nodes {
+                total = total
+                    .checked_add(checked_compile_work(node)?)
+                    .ok_or_else(overflow)?;
+            }
+            total
+        }
+        Ast::Alternate(nodes) => {
+            let mut total = nodes
+                .len()
+                .checked_mul(2)
+                .and_then(|n| n.checked_add(1))
+                .ok_or_else(overflow)?;
+            for node in nodes {
+                total = total
+                    .checked_add(checked_compile_work(node)?)
+                    .ok_or_else(overflow)?;
+            }
+            total
+        }
+        Ast::Group { inner, capture } => {
+            let saves: usize = if capture.is_some() { 3 } else { 1 };
+            saves
+                .checked_add(checked_compile_work(inner)?)
+                .ok_or_else(overflow)?
+        }
+        Ast::Repeat {
+            inner, min, max, ..
+        } => {
+            let copies = max.unwrap_or(min.saturating_add(1)).max(*min) as usize;
+            let child = checked_compile_work(inner)?;
+            let ast_node = 1usize;
+            match max {
+                None if *min == 0 => copies
+                    .checked_mul(child)
+                    .and_then(|n| n.checked_add(2)) // entry + loop/exit splits
+                    .and_then(|n| n.checked_add(ast_node))
+                    .ok_or_else(overflow)?,
+                None => copies
+                    .checked_mul(child)
+                    .and_then(|n| n.checked_add(1)) // final loop split
+                    .and_then(|n| n.checked_add(ast_node))
+                    .ok_or_else(overflow)?,
+                Some(maximum) => {
+                    let optional = (*maximum - *min) as usize;
+                    (copies.checked_mul(child).ok_or_else(overflow)?)
+                        .checked_add(optional)
+                        .and_then(|n| n.checked_add(ast_node))
+                        .ok_or_else(overflow)?
+                }
+            }
+        }
+    })
+}
+
 /// Whether `ast` can match the empty string. Used to pick the correct star
 /// compilation: a star whose body is nullable needs the "optional-plus" shape so
 /// an empty iteration routes to the exit (matching the `regex` crate's extent),
