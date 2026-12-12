@@ -68,6 +68,7 @@ PROFILES = CASES | {"installed-codec": ("/input/codec/src/lib.rs", "/out/codec.r
                     "extern-valid": ("/input/extern-fixture.rs", "/out/extern-projection.json"),
                     "extern-unsupported": ("/input/extern-fixture.rs", "/out/extern-projection.json"),
                     "extern-type-error": ("/input/extern-fixture.rs", "/out/extern-projection.json"),
+                    "extern-installed": ("/input/codec/src/lib.rs", "/out/extern-projection.json"),
                     "fixed-driver-valid": ("/input/fixed-driver-fixture.rs", "/out/fixed-driver-observation.txt"),
                     "fixed-driver-type-error": ("/input/fixed-driver-fixture.rs", "/out/fixed-driver-observation.txt"),
                     "native-positive": ("/input/native.rs", "/out/native-fixture"),
@@ -85,7 +86,7 @@ DEFINITION_RUNS = frozenset(("definition-driver-valid", "definition-driver-unsup
                             "definition-driver-argument-error", "definition-driver-installed"))
 TYPED_MIR_RUNS = frozenset(("typed-mir-valid", "typed-mir-unsupported", "typed-mir-type-error", "typed-mir-definition-budget", "typed-mir-installed"))
 SOURCE_MAP_RUNS = frozenset("source-map-" + name for name in ("valid", "unsupported", "hash-control", "byte-budget", "type-error", "installed"))
-EXTERN_RUNS = frozenset(("extern-valid", "extern-unsupported", "extern-type-error"))
+EXTERN_RUNS = frozenset(("extern-valid", "extern-unsupported", "extern-type-error", "extern-installed"))
 DRIVER_RUNS = DEFINITION_RUNS | TYPED_MIR_RUNS | SOURCE_MAP_RUNS | EXTERN_RUNS | {"fixed-driver-valid", "fixed-driver-type-error"}
 
 
@@ -272,6 +273,8 @@ def _arguments(name, image, case):
 
 
 def _profile_argv(case):
+    if case == "extern-installed":
+        return ("/opt/rust/bin/ver35-definition-driver", "extern-installed")
     if case in EXTERN_RUNS:
         return ("/opt/rust/bin/ver35-definition-driver", "extern-fixture")
     if case == "source-map-installed":
@@ -298,7 +301,7 @@ def _case(case, frame):
     projection = None
     definition_count = None
     valid = status == 0 and not stdout and not stderr and len(artifact) >= 256 and artifact.startswith(b"!<arch>\n")
-    if case == "extern-valid":
+    if case in ("extern-valid", "extern-installed"):
         # Only transport; the application must validate complete declaration
         # coverage/identities and its finite alias obligations independently.
         valid = status == 0 and not stdout and not stderr and bool(artifact)

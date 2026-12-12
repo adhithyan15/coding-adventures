@@ -1,0 +1,6 @@
+{
+  "description": "VER35av admitted immutable core archive and passed native closure, one image/two source/import views, independent packet checks and native/tool/context/cleanup refusals; no joined IDs or effect/authority verdict.",
+  "commands": [
+    ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_ver35_installed_extern_views.py"]
+  ]
+}

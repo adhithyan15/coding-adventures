@@ -65,10 +65,25 @@ impl SourceContext {
 }
 
 #[derive(Clone, Copy)]
+enum ExternContext {
+    Fixture,
+    CoreAlloc,
+}
+
+impl ExternContext {
+    fn settings(self) -> (&'static str, &'static str) {
+        match self {
+            Self::Fixture => ("ver35_definition_fixture", "fixed-fixture"),
+            Self::CoreAlloc => ("wasm_leb128", "core-alloc-v1"),
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
 enum Output {
     Definitions,
     Mir,
-    Externs,
+    Externs(ExternContext),
     Sources {
         context: SourceContext,
         wrong_hash: bool,
@@ -525,7 +540,8 @@ fn checked_identifier(value: &str) -> Result<String, Refusal> {
     Ok(value.to_owned())
 }
 
-fn extern_projection(tcx: TyCtxt<'_>) -> Result<String, Refusal> {
+fn extern_projection(tcx: TyCtxt<'_>, context: ExternContext) -> Result<String, Refusal> {
+    let (crate_name, profile) = context.settings();
     let mut declarations = Vec::new();
     for (count, local) in tcx.iter_local_def_id().enumerate() {
         if count >= MAX_ROWS as usize {
@@ -601,17 +617,17 @@ fn extern_projection(tcx: TyCtxt<'_>) -> Result<String, Refusal> {
         .map_err(|_| Refusal::Premise)?;
     }
     external.push(']');
-    let nested = inventory(tcx, "ver35_definition_fixture")?;
+    let nested = inventory(tcx, crate_name)?;
     let nested = nested.strip_suffix('\n').ok_or(Refusal::Premise)?;
     let output = format!(concat!(
         "{{\"bindings\":{bindings},\"capability_verdict\":\"not-evaluated\",",
         "\"compiler_commit\":\"0ef1bc386059596dada8fb65b50425aab2ea637a\",",
-        "\"crate_name\":\"ver35_definition_fixture\",\"edition\":\"2021\",\"eligibility\":\"not-evaluated\",",
+        "\"crate_name\":\"{crate_name}\",\"edition\":\"2021\",\"eligibility\":\"not-evaluated\",",
         "\"external_crates\":{external},\"inventory\":{nested},\"optimization\":\"opt-level-0\",",
-        "\"panic\":\"abort\",\"profile\":\"fixed-fixture\",\"schema\":\"ver35-resolved-extern-crates-v1\",",
+        "\"panic\":\"abort\",\"profile\":\"{profile}\",\"schema\":\"ver35-resolved-extern-crates-v1\",",
         "\"scope\":\"resolved-local-extern-crate-declarations\",\"semantic_completeness\":\"not-established\",",
         "\"snapshot\":\"after-analysis\",\"target\":\"x86_64-unknown-linux-gnu\"}}\n"
-    ), bindings=bindings, external=external, nested=nested);
+    ), bindings=bindings, crate_name=crate_name, profile=profile, external=external, nested=nested);
     if output.len() > MAX_BYTES {
         return Err(Refusal::Premise);
     }
@@ -632,7 +648,7 @@ impl Callbacks for Extractor {
             } else {
                 SourceFileHashAlgorithm::Sha256
             });
-        } else if matches!(self.output, Output::Externs) {
+        } else if matches!(self.output, Output::Externs(_)) {
             config.opts.unstable_opts.src_hash_algorithm = Some(SourceFileHashAlgorithm::Sha256);
         }
     }
@@ -644,7 +660,10 @@ impl Callbacks for Extractor {
                 "/out/mir-projection.json",
             ),
             Output::Definitions => (inventory(tcx, self.crate_name), "/out/definitions.json"),
-            Output::Externs => (extern_projection(tcx), "/out/extern-projection.json"),
+            Output::Externs(context) => (
+                extern_projection(tcx, context),
+                "/out/extern-projection.json",
+            ),
             Output::Sources { context, .. } => {
                 (source_snapshot(tcx, context), "/out/source-map.json")
             }
@@ -698,7 +717,12 @@ fn main() -> std::process::ExitCode {
         (Some(mode), None) if mode == "extern-fixture" => Some((
             "ver35_definition_fixture",
             "/input/extern-fixture.rs",
-            Output::Externs,
+            Output::Externs(ExternContext::Fixture),
+        )),
+        (Some(mode), None) if mode == "extern-installed" => Some((
+            "wasm_leb128",
+            "/input/codec/src/lib.rs",
+            Output::Externs(ExternContext::CoreAlloc),
         )),
         _ => None,
     };
