@@ -975,7 +975,7 @@ mod tests {
         );
 
         assert_eq!(result.typed_ast.program, program);
-        assert!(result.typed_ast.env.globals.is_empty());
+        assert_eq!(result.typed_ast.env.globals, TypeEnv::new().globals);
         assert!(result.errors.is_empty());
         assert!(result.ok);
     }
