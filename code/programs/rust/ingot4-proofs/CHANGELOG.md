@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.2.0
+
+Slice #20802: `step-equiv` claims for the sequential blocks.
+
+- `gate/ingot4/pc-w8`, `gate/ingot4/pc-w12` (program counter at both profile widths) and
+  `gate/ingot4/acc-cy` (accumulator + carry), specifications in `src/pc_spec.rs` and
+  `src/acc_spec.rs` written from PF46 sections 4.2, 5, 6.4 and PF46d 4.2, 4.3, 7, with the async
+  reset as an ordinary input. No `inv` or `reset` claim is cited.
+- The receipt's `enum-bits` is 24: the W = 8 counter (19 bits) and the accumulator (13 bits) get
+  `/exhaustive` rows (`domain: full`); the W = 12 counter (27 bits) is a single-form claim with
+  a `/miter` row only.
+- Specifications are shaped differently from the netlists so no miter folds (`collapsed no`).
+- Flop order is by name bytes (`0 1 10 11 2 ...` from W = 11); the counter specification applies
+  it and a test checks it against the netlist symbols.
+- Tests: `tests/seq.rs` (17 and one opt-in), full sabotage sweeps (99, 151 and 20 mutants, all
+  caught), wrong specifications, port completeness.
+- Review fixes: `tests/hostile.rs` runs in the debug (overflow-checked) BUILD line again; literal
+  PF46 vectors for the counter and the accumulator (native form and netlist), and the test
+  models' header no longer reads as independent of the specifications; an `#[ignore]`d two-form
+  W = 11 counter claim compares the permuted native form with the symbolic form (about 12 s,
+  `cargo test --release --test seq -- --ignored`); the unsupported "twenty times the budget" is
+  replaced by the measurements; `PcSpec`/`pc_native` refuse a width outside 1..=16; stale 0.1.0
+  text (crate description, headers, BUILD comment, VER18 14.3) brought up to date.
+
 ## 0.1.0
 
 Security review at push: the `wrote <path>` and `<path> is current` success lines escape the

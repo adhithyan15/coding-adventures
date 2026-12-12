@@ -1,8 +1,8 @@
 [package]
 name = "ingot4-proofs"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
-description = "First chip client of the hardware-proof engine (VER18): checks the Ingot-4 ALU, instruction decoder and JCN condition netlists against PF46 with a SAT miter (DRAT certificate), a full enumeration and sabotage controls; gen writes the committed receipt, check regenerates it byte for byte"
+description = "First chip client of the hardware-proof engine (VER18): checks the Ingot-4 ALU, instruction decoder, JCN condition, program counter and accumulator + carry netlists against PF46 with a SAT miter (DRAT certificate), a full enumeration where the block is small enough, and sabotage controls; gen writes the committed receipt, check regenerates it byte for byte"
 license = "MIT"
 # An evidence-only host program, not a published package.
 publish = false
