@@ -1,6 +1,7 @@
 //! The committed receipt, the sabotage controls and the wrong-specification controls.
 
 mod common;
+use common::wrong::AluFlipsCarry;
 use common::*;
 
 use hnl_aig::import;
@@ -16,9 +17,7 @@ use ingot4_proofs::{
     JCN_ID,
 };
 
-static ALU_SPEC: AluSpec = AluSpec {
-    flip_carry_of: None,
-};
+static ALU_SPEC: AluSpec = AluSpec;
 static DEC_SPEC: DecoderSpec = DecoderSpec;
 static JCN_SPEC: JcnSpec = JcnSpec;
 
@@ -105,9 +104,13 @@ fn the_committed_receipt_is_current() {
 }
 
 #[test]
-fn every_block_has_a_checked_miter_row_and_a_full_exhaustive_row() {
+fn every_combinational_block_has_a_checked_miter_row_and_a_full_exhaustive_row() {
     let g = generate(&blocks(), &Specs::default()).expect("every gate passes");
-    assert_eq!(g.reports.len(), 3);
+    assert_eq!(
+        g.reports.len(),
+        11,
+        "3 combinational, 3 sequential, 2 stacks, the register file and the 2 model siblings"
+    );
     let want = [(ALU_ID, 8192), (DECODER_ID, 512), (JCN_ID, 128)];
     for (report, (id, cases)) in g.reports.iter().zip(want) {
         assert_eq!(report.rows.len(), 2, "{id}");
@@ -210,10 +213,9 @@ fn an_alu_spec_with_one_carry_inverted_is_caught_by_sat_and_by_enumeration_and_t
     let b = blocks();
     let cut = import(&b.alu).expect("imports");
     for op in 1..OPS {
-        let wrong = AluSpec {
-            flip_carry_of: Some(op),
-        };
-        let claim = alu_claim(&wrong);
+        let wrong = AluFlipsCarry { op };
+        let claim = hw_proof::Claim::comb(ALU_ID, "wrong", &wrong)
+            .with_native(ingot4_proofs::alu_spec::alu_native);
         // SAT: a counterexample, which names the carry port and nothing else.
         let Err(Failure::Counterexample(c)) = hw_proof::prove(&claim, &b.alu, &Limits::default())
         else {

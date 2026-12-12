@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { createEstimatedMeasurer } from "../src/index.js";
 import type { FontSpec } from "@coding-adventures/layout-ir";
 

@@ -1,5 +1,10 @@
 # Changelog — `oct-iir-compiler`
 
+## Unreleased
+
+- Require all 65,536 byte input pairs for source-based addition to match a
+  modulo-256 oracle on both interpreter and explicitly compiled cache paths.
+
 ## 0.9.0 — 2026-06-27 — logical `!` lowers to a clean bool (LANG-FULL O-!)
 
 Unary logical NOT no longer reuses the bitwise `not` opcode. Oct booleans are

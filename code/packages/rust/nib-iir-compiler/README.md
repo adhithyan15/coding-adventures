@@ -3,6 +3,11 @@
 Compile Nib source to `interpreter_ir::IIRModule` so it can flow through the
 LANG-runtime AOT and JIT pipelines.
 
+`tests/compiled_u4.rs` enumerates every nibble pair for wrapping and saturating
+addition against an independent arithmetic oracle, separately running IIR and
+requiring the generic JIT's compiled cache path. A passing fallback execution
+does not qualify compiled support. See the [canary contract](../../../specs/nib-u4-compiled-conformance.md).
+
 ## Why
 
 Nib historically went through `compiler-ir::IrProgram`, the older more
