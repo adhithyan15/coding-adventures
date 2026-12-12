@@ -1,0 +1,15 @@
+name: coding_adventures_content_addressable_storage
+version: 0.1.0
+description: >
+  Reusable verified opaque-object CAS (CAS02 profile) in pure Dart: explicit
+  hash injection, content addresses, a narrow backend protocol, and a
+  verification facade. Second CAS02 implementation after Python.
+repository: https://github.com/adhithyan15/coding-adventures
+publish_to: none
+
+environment:
+  sdk: ^3.0.0
+
+dev_dependencies:
+  coverage: ^1.15.0
+  test: ^1.25.0
