@@ -46,12 +46,15 @@ metadata. Ship `LICENSE` byte-identical to the repository license. Preserve
 name, version, edition and public API. Version advancement/publication is a
 separate approval step, not part of this export correction.
 
-An include glob naming a missing file does not make Cargo fail. In particular,
-the presently missing generated `ASSURANCE.md` remains a release blocker under
-VER31 F10b. Do not invent a passing gate record to generate it. An archive
-without it may be inspected diagnostically, but cannot be called qualified.
-The report's not-live proofs and unverified static attestations also remain
-blockers under the stronger owner baseline.
+An include glob naming a missing file does not make Cargo fail. Generate
+`ASSURANCE.md` through the existing VER31 renderer from the reproduced report
+and current bucket policy, without inventing a passing gate record. Preserve
+the report-only verdict, tested behavior rungs and unresolved assumptions.
+Check deterministic regeneration in every package BUILD profile. An archive
+without the file may be inspected diagnostically, but cannot be qualified.
+Its presence does not satisfy independent capability qualification or owner
+authorization. Not-live proofs limit stronger behavior claims; unverified
+static attestations remain explicit rather than becoming capability proof.
 
 ## 3. Qualification boundaries
 
