@@ -12,3 +12,8 @@ path = "src/lib.rs"
 intel4004-encoder = { path = "../intel4004-encoder" }
 jit-core          = { path = "../jit-core" }
 vm-core           = { path = "../vm-core" }
+
+[dev-dependencies]
+aot-core = { path = "../aot-core" }
+intel4004-simulator = { path = "../intel4004-simulator" }
+nib-iir-compiler = { path = "../nib-iir-compiler" }
