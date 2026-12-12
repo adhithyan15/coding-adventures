@@ -65,22 +65,14 @@ composed operations, output alias isolation, and explicit factory semantics.
 
 Package-local Warrant may express the bounded tracking-policy truth table, but
 that model does not cover Python source behavior, arbitrary argument counts,
-alias detachment, factories, or context restoration. The current TypeScript
-Warrant evaluator can execute model claims with a separately supplied host
-operation; this is not a binding to Python `Function.apply`. Python unit,
-property, fuzz and finite-state context tests remain the executable
-implementation evidence. No source-equivalence or universal thread-safety
-claim follows from this specification.
+alias detachment, factories, or context restoration. A Warrant evaluator may
+execute model claims against a separately supplied host operation; that is not
+a binding to Python `Function.apply`. No source-equivalence or universal
+thread-safety claim follows from this specification.
 
-The local validation snapshot covers 456 core, 192 Torch, 241 TensorFlow, and
-240 Keras TAP tests. The core suite also includes a 64-case property check, a
-separate 64-mutation fuzz campaign (65 observed edges under `sys.monitoring`,
-no crash, timeout, or OOM), and a negative control that makes the tracking
-policy ignore the disabled state and must fail. The TypeScript Warrant compiler
-executes all eight truth-table examples and a 128-sample Bool claim; a host
-operation mutant that ignores the disabled state fails three examples and the
-claim. A Python standard-library `trace` run observed 100% executable-line
-coverage for `autograd.py` and `test_autograd.py` (99 and 375 executable lines
-respectively); this is not branch or whole-package coverage. The Warrant host
-operation remains an independent policy oracle, not a Python source binding or
-proof.
+The core regression suite contains a policy-property check, hostile-flag fuzz
+check, a negative control that ignores the disabled state, nested and exception
+restoration checks, output-alias isolation checks, and explicit factory
+semantics checks. These are executable implementation regressions, not a proof
+that Python source matches the Warrant model. Concurrent thread or async-task
+use remains outside the contract.
