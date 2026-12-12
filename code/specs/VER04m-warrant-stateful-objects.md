@@ -1944,3 +1944,16 @@ suspected defects found by reading are logged (SEC-010, SEC-011), each needing a
   without weakening full sidecar gates, changing roleless behavior, authenticating execution,
   or promoting a failed witness. Honest failure diagnostics and unary initializer non-witnesses
   remain representable.
+* VOS-D194 (2026-11-30): VOS02 section 8 requires a selected D171b descriptor to pin the exact
+  validated implementation kind and canonical ordered component-obligation list, independently
+  of the optional configuration label. Descriptor matching requires the same captured dependency
+  snapshot and refuses metadata mismatch before configuration-label evaluation. Only the reviewed-
+  match fingerprint changes to v2; generic E8b validation and fingerprints remain unchanged. This
+  adds no compiled-behavior or assurance-strength claim.
+* VOS-D198 (2026-11-30): VOS02 section 8 makes each reviewed role's exact
+  `operation -> export` binding join explicit. The adapter must compare the
+  parsed same-snapshot binding export with the descriptor-pinned export for
+  every role; an existing sibling wrapper body cannot stand in for that edge.
+  The current fixture binding is already correct; this clarifies a fail-closed
+  descriptor invariant and adds no manifest-schema, execution-authentication,
+  compiled-behavior, or assurance-strength claim.
