@@ -31,6 +31,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - New control kind `sat-reset-network` in the receipt's `control` field when the whole reset network flip was the killing control.
 - Dead guards removed by construction (fail-closed values in place of unreachable errors); a conjunct added to a claim that states no invariant is ignored.
 
+### Fixed (found by the Ingot-4 reset claims)
+- A reset obligation on a design with many cells in its cone failed with `HW06` ("no control") although the design was correct.
+  - The candidate list is capped at `max_candidates` and lists the cell edits first, so the flop edits and the whole-reset-network candidate came last and were cut off.
+  - A reset on `DFF_R` flops cannot be broken by a cell edit in the `D` logic, because the reset pin overrides `D`. Only a flop edit, a reset-network edit, or a cell in the reset path can change it. Ingot-4's 16 x 4 register file (64 flops) hit this.
+  - The reset, base and bmc obligations now use `mutate::catalogue_in_reserving`. It reserves up to half the list for flop edits, and the caller reserves one slot for the reset-network candidate. The cell edits keep at least the other half, so a design with very many flops cannot starve them in turn.
+  - Comb, step and invariant-step obligations keep the plain order, `catalogue_in`.
+  - A list strictly under the cap is unchanged either way.
+- Test `crowded_cone`: a ring of 40 `DFF_R` flops whose cone holds over 256 cell edits. It covers the reservation, its half-cap, the plain order for step obligations, and a reset claim that now finds its control.
+
+### Added (for clients)
+- `compare(committed, regenerated)`: the comparison half of `check`, now public, so a client can test many tampered receipts against **one** generation, with no second copy of the diff or its message hygiene. `check` is unchanged: it is `gen`, then `compare`.
+
 ### Tests (review)
 - `review_slice2` (latch scenario, reordered failure, module check, duplicate ids, wrong-kind citations, exact collapse fields, conjunct sets, 22 forged row shapes, rung scale), wider `fuzz` (240 rounds, 1 to 5 flops, `DFF_R`/`DFF_S`/`DFF_RS`, random `Env` and `Rst`, 1 to 3 conjuncts, random init, a citation scenario, tallies asserted), hostile symbolic predicates (foreign edges, diverging forms, later-clock state reads, predicate drift), more unit tests in `induct`, `receipt`, `labels`.
 - Coverage (llvm-cov, own numbers): lines 97.47 percent, branches 95.15 percent (38 of 784 missed).

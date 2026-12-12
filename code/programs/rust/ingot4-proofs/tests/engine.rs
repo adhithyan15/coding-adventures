@@ -108,8 +108,8 @@ fn every_combinational_block_has_a_checked_miter_row_and_a_full_exhaustive_row()
     let g = generate(&blocks(), &Specs::default()).expect("every gate passes");
     assert_eq!(
         g.reports.len(),
-        11,
-        "3 combinational, 3 sequential, 2 stacks, the register file and the 2 model siblings"
+        25,
+        "3 combinational, 3 sequential, 2 stacks, the register file and the 2 model siblings (11), 8 resets, 3 stack-pointer invariants, 3 stack claims under them"
     );
     let want = [(ALU_ID, 8192), (DECODER_ID, 512), (JCN_ID, 128)];
     for (report, (id, cases)) in g.reports.iter().zip(want) {

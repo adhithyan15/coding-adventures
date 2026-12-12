@@ -1,7 +1,8 @@
 # ingot4-proofs
 
 The first chip client of the hardware-proof engine (`code/packages/rust/hw-proof`, spec
-`code/specs/VER18-hardware-proofs.md`). It asks one question of eleven Ingot-4 claims: three combinational blocks, the 4-bit
+`code/specs/VER18-hardware-proofs.md`). It asks one question of eleven Ingot-4 block claims (plus, since slice 2, eight reset claims, three
+stack-pointer invariants and three stack claims stated under them): three combinational blocks, the 4-bit
 **ALU**, the **instruction decoder** and the **JCN condition**; three sequential ones, the
 **program counter** (at the profile widths W = 8 and W = 12) and the **accumulator + carry**;
 and five memory claims, the **return stack** (at W = 8 and W = 12) and the **16 x 4 register
@@ -149,6 +150,21 @@ gate/ingot4/model/stack-d3-w3/exhaustive  enumerated domain full  131072 cases  
 gate/ingot4/regfile-16x4/miter     sat-drat    rung checked     control sat   2/2 groups   (no exhaustive row)
 gate/ingot4/model/regfile-4x1/miter  sat-drat rung checked     control sat   2/2 groups
 gate/ingot4/model/regfile-4x1/exhaustive  enumerated domain full  32768 cases  rung exhaustive
+gate/ingot4/pc-w8/reset            sat-drat    rung checked     control sat   (reset, from any state)
+gate/ingot4/pc-w12/reset           sat-drat    rung checked     control sat
+gate/ingot4/acc-cy/reset           sat-drat    rung checked     control sat
+gate/ingot4/stack-w8/reset         sat-drat    rung checked     control sat
+gate/ingot4/stack-w12/reset        sat-drat    rung checked     control sat
+gate/ingot4/model/stack-d3-w3/reset  sat-drat  rung checked     control sat
+gate/ingot4/regfile-16x4/reset     sat-drat    rung checked     control sat
+gate/ingot4/model/regfile-4x1/reset  sat-drat  rung checked     control sat
+gate/ingot4/inv/stack-ptr-w8/{base,step}        induction k=1   rung checked   (ptr != 3)
+gate/ingot4/inv/stack-ptr-w12/{base,step}       induction k=1   rung checked
+gate/ingot4/model/inv/stack-ptr-w3/{base,step}  induction k=1   rung checked
+gate/ingot4/stack-w8-under-inv/miter            sat-drat   cites inv + reset   checked via the closure
+gate/ingot4/stack-w12-under-inv/miter           sat-drat   cites inv + reset   checked via the closure
+gate/ingot4/model/stack-d3-w3-under-inv/miter   sat-drat   cites inv + reset   checked via the closure
+gate/ingot4/model/stack-d3-w3-under-inv/exhaustive  enumerated  domain restricted:<inv>  rung tested
 ```
 
 ## The sequential blocks (`step-equiv`, VER18 5.2)
@@ -161,8 +177,8 @@ effective output is `q_eff = rst ? 0 : q`, the logic and the outputs read `q_eff
 state is 0 under reset. `rst` is simply one more input of each claim, so what is covered is one
 clock: **a clock with `rst = 1` yields next state 0 from any state** (and the outputs read 0,
 except the counter's `next` output, which is `0 + en`), and a held reset beats a load or a write
-in that clock. That is a statement about one cycle from every state; it is not a reset proof and
-not an invariant over runs (see "What is not covered").
+in that clock. That is a statement about one cycle from every state; the reset and invariant claims that
+say more about runs are in the slice-2 section below.
 
 * **Program counter:** `next = q + en`, loads beat counting, reset clears. Two claims share one
   specification (`PcSpec { w }`).
@@ -273,16 +289,66 @@ register file's are `r{r}_q_{b}`, so the registers come in the order `R0 R10 R11
 R9`. `StackLayout` and `RegsLayout` sort the names, `tests/mem.rs` checks them against the
 netlists' symbols, and a netlist with two flops swapped fails the claim.
 
-**What is not covered.** Same as above: no reset proof and no invariant (a held reset gives next
-state 0 in one clock from any state; that the machine *starts* reset, or that the pointer is
-never 3, is not claimed). The stack and the register file in the CPU top level (their wiring to
-the decoder, `ACC` and the PC) are not part of these blocks.
+**What is not covered.** The stack and the register file in the CPU top level (their wiring to
+the decoder, `ACC` and the PC) are not part of these blocks, and neither is the fetch/top level or
+multi-clock behaviour beyond the 1-induction below. The claims above hold for every state,
+reachable or not; the slice-2 claims that follow state what is true of the reachable ones.
 
-**What is not covered.** No `reset` claim and no `invariant` claim: the claims cite none (the
-engine refuses them in this slice), so nothing here shows that the machine *starts* in the
-reset state, or that any state is reachable; each step claim holds for every state, reachable
-or not, which is stronger than needed and needs no invariant. Not here either: the fetch/top level
-and multi-clock behaviour.
+## Reset, the stack-pointer invariant, and the stack under it (slice 2; VER18 5.3, 5.5, 8.8, 12.3)
+
+The engine now has `reset`, `invariant` and citation claims, and this program uses them.
+
+**Reset claims** (`src/reset_spec.rs`), `<block>/reset`, one per sequential block: PC at W = 8
+and W = 12, accumulator + carry, the return stack at W = 8, W = 12 and W = 3, the real 16 x 4 register file and the scaled
+4 x 1 one. Each says: for **every** state (reachable or not) and every input with
+`rst = 1`, one clock leaves every flop at its documented initial value. That value is all zero
+for every flop (PF46 section 5 and PF46d section 7; the generators build each storage bit as an
+async-reset flop with reset value 0, and the claim checks that against the netlist, flop by
+flop: `conj-controls n/n`). No flop is a don't-care, so `with_dont_care` is not used (the engine
+would refuse it anyway). A simulator that powers up at 0 cannot see a flop whose reset is missing;
+this claim quantifies over all states and can. `tests/reset_inv.rs` removes the reset of the first,
+a middle and the last flop of each of the eight blocks (a hand-built mutant: `FlopKind::Dff`, no reset
+pin) and gets a counterexample on that bit each time; it gives a wrong initial value and gets one;
+and the engine's `FlopSibling` mutation, which turns a DFF_R into a DFF_S (it **sets** the flop
+instead of clearing it, it does not remove the reset), fails the claim on that bit too.
+
+**The invariant** (`src/stack_inv.rs`), `inv/stack-ptr-w8`, `-w12` and `model/inv/stack-ptr-w3`:
+`NOT(ptr[1] AND ptr[0])`, by 1-induction, a `/base` row (the reset image is inside it) and a
+`/step` row (a clock from inside it stays inside). The netlist **does** satisfy it: the pointer
+logic maps 0, 1, 2 to 0, 1, 2 under push and pop (the `at_last` correction in `stack()` wraps 2 to
+0), and the engine's per-width run found no counterexample to induction. `tests/reset_inv.rs`
+builds a stack with that correction removed (a `+1` with no wrap) and the step row is SAT with
+`ptr = 2`, `push = 1`. The ids carry the width because an invariant claim is about one netlist;
+VER18 12.3's single id `gate/ingot4/inv/stack-ptr` is one per width here.
+
+**The stack under the invariant** (`stack-w8-under-inv`, `stack-w12-under-inv`,
+`model/stack-d3-w3-under-inv`): a *new* step specification, `StackModSpec`, in PF46's own words
+(push writes slot `p` and `p <- (p + 1) mod 3`; pop `p <- (p - 1) mod 3`; push wins; hold
+otherwise) and with nothing about `p = 3`, stated `with_inv` citing the invariant and the reset
+claim of the same block. `gen` emits its rows only together with the cited rows (VER18 8.8) and
+ranks them through the closure: the miter rows are `checked`; the W = 3 enumeration is
+`restricted:<inv>`, hence `tested` (the receipt's `domain` field says which invariant). The
+original all-states claims (`stack-w8`, `stack-w12`, `model/stack-d3-w3`) are kept: they are
+evidence about what the netlist does at pointer 3, which the pure specification does not say.
+On a pointer in {0, 1, 2} `StackModSpec` is *equal* to the all-states `StackSpec`, so the under-Inv
+rows are logically **entailed** by the all-states rows: their value is the cleaner PF46 statement
+(nothing about a pointer value PF46 does not have), not extra proof strength. The W = 3 claim
+also carries an independently written native-integer form (`stack_mod_native`: plain integers,
+`(p + 1) % 3`, an array of slots), which VER18 7.5 asks of an enumerated obligation; W = 8 and 12
+are above the enumeration limit and keep one form.
+
+**The necessity control** (VER18 7.2). The engine has no `M-relax` control yet (it is listed under
+its Pending section), so this program does the control as a test: `tests/reset_inv.rs`
+(`without_the_invariant_the_pure_stack_is_sat_with_a_pointer_of_three`) runs the very same
+`StackModSpec` against the very same netlists **without** `with_inv` and gets a counterexample whose
+state has `ptr = 3` and `rst = 0`, at W = 3, 8 and 12. Dropping the invariant is what breaks the
+claim; the specification's `(3 + 1) mod 3` and its read of slot `(3 - 1) mod 3` differ from what
+the netlist does at 3 (it indexes like 2).
+
+The **16 x 4 register file's reset claim** (`regfile-16x4/reset`, 64 flops, init all zero) was first
+refused by the engine (`HW06`: its control search cut the candidate list at 256 before the
+reset-network candidate, and 256 cell edits in that cone break nothing about reset). The engine now
+reserves slots for flop edits and the reset-network edit, and the claim passes.
 
 Only solver-independent facts are committed (digests of the netlist, the specification text and
 the CNF, counts, verdict, control kind). Conflicts, checker work and the certificate id are
@@ -297,7 +363,7 @@ they assume: the Tseitin encoder, the checker, and that the specification is a f
 of PF46. Nothing here claims more, and a test scans the labels, messages, sources and this
 README for the words the engine forbids (VER18 8.6).
 
-What is **not** covered: the fetch/top level (a later slice), and any reset or invariant claim (see above); the specifications are this program's
+What is **not** covered: the fetch/top level (a later slice); `bmc` claims, and the second form of the reset claim; the specifications are this program's
 reading of PF46, written independently of the netlist but by the same author as the claims;
 the oracle disagreements (PF46 makes the opcodes `0x02..0x0F`, `0xFE`, `0xFF`, `SRC` and `ISZ`
 one-byte no-ops, unlike `intel4004-gatelevel`) are decided by PF46.
@@ -316,8 +382,8 @@ it regenerates the receipt (rebuild the AIG, re-solve, re-check the DRAT, re-run
 and compares text; a tampered, truncated, padded, non-UTF-8 or oversized receipt is refused, not
 parsed.
 
-Measured on the committed receipt, release build, one core: `check` takes about 0.3 s and
-13 MB of resident memory (the largest miter is the 16 x 4 register file's, 1603 AND nodes, 1690
+Measured on the committed receipt, release build, one core: `check` takes about 0.8 s and
+12 MB of resident memory (the largest miter is the 16 x 4 register file's, 1603 AND nodes, 1690
 variables and 4810 clauses, with 875 conflicts and 1.2 million units of checker work; the W = 8
 counter's enumeration of 2^19 patterns is the next cost). The debug build's `check` takes about
 3.4 s. (The 4 x 2 sibling that was tried first cost 0.4 s more in release.)
@@ -354,6 +420,14 @@ counter's enumeration of 2^19 patterns is the next cost). The debug build's `che
   literal PF46 vectors (four pushes wrap and overwrite, the pops come back in order, push beats
   pop, a reset clears everything, `XCH` and `FIM` writes, pair reads, write-enable off keeps the
   registers, reset clears all 64 bits), each run on the netlist and the native form.
+* `tests/reset_inv.rs`: the slice-2 claims. The `rst` pin of each block is the port named `rst`;
+  every reset claim holds and each has an all-zero init; a wrong initial value (first and last
+  flop) fails on that bit; a flop with its reset removed (first, middle, last, every block) fails; a flop set instead of reset fails; the invariant holds at W = 3, 8,
+  12; a stack with no wrap on `+1` makes the invariant step SAT with `ptr = 2, push = 1` (and
+  still resets); the pure stack holds under the invariant, rows cite the invariant and the reset,
+  and rank through the closure; the necessity control above; a pure spec with pop removed is
+  caught under the invariant (the claim has teeth); dropping the invariant or the reset from the job
+  list refuses the citing claim (`HW10`).
 * `tests/pf46_semantics.rs`: the decoder lines re-derived from instruction semantics (see above).
 * `tests/specs.rs`: hand-written rows of PF46 against the models. `tests/words.rs`: forbidden
   words.
