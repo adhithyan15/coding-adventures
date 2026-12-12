@@ -1,0 +1,30 @@
+[package]
+name = "hw-proof"
+version = "0.1.0"
+edition = "2021"
+description = "Chip-generic hardware-proof engine (VER18): miter builders over cut AIGs, a budgeted SAT solve with a DRAT check, enumeration, sabotage controls and a deterministic receipt format. Slice 1: comb-equiv and step-equiv."
+license = "MIT"
+readme = "README.md"
+
+# Runtime dependencies, all in this repository, no third-party crate:
+#   hnl-aig      the cut AIG that is the circuit under proof
+#   hnl-flat     the HNLF value the controls mutate and the receipts hash
+#   bit-blaster  Aig, BitVec, Tseitin (the encoder)
+#   cdcl-sat     the solver and its DRAT proof
+#   drat-check   the independent proof checker (always `Limits::default()`)
+#   sha256       the in-repo digest (CNF digest, receipt fields)
+# VER18 section 8.4: the small solve loop is written again here, as
+# `vos-model-sat` does; this crate does not depend on that program.
+[dependencies]
+hnl-aig = { path = "../hnl-aig" }
+hnl-flat = { path = "../hnl-flat" }
+bit-blaster = { path = "../bit-blaster" }
+cdcl-sat = { path = "../cdcl-sat" }
+drat-check = { path = "../drat-check" }
+coding_adventures_sha256 = { path = "../sha256" }
+
+# Test-only: hand-built designs (builder -> HNL -> HNLF) and the VER18 text.
+[dev-dependencies]
+hnl-flat = { path = "../hnl-flat", features = ["hnl"] }
+hnl-builder = { path = "../hnl-builder" }
+gate-netlist-format = { path = "../gate-netlist-format" }
