@@ -25,6 +25,8 @@ strings/comments, unknown suffixes and ellipsis outside quoted strings/comments.
 Admit complete bounded numeric/hex returns, errno returns with a closed message
 and the exit_group unknown return `?` only where defined. Preserve raw argument
 and return text as data; this is not semantic decoding of every syscall value.
+Admit only the observed closed `0 (Timeout)` annotation for poll/ppoll; other
+return annotations are unsupported until independently specified and tested.
 Unknown syscall names may be structurally recorded, never assumed pure/allowed.
 Candidate ARMED/TAP/string content has no phase/policy meaning to this reader.
 
