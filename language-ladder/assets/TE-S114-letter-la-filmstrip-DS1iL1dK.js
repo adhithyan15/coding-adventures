@@ -1,1 +1,0 @@
-var e=``+new URL(`TE-S114-letter-la-filmstrip-3UtQT7_4.svg`,import.meta.url).href;export{e as default};

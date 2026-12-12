@@ -1,1 +1,0 @@
-var e=``+new URL(`GU-W03-ii-matra-filmstrip-CyNpj9gi.svg`,import.meta.url).href;export{e as default};

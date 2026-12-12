@@ -1,1 +1,0 @@
-var e=``+new URL(`TE-S160-letter-pha-filmstrip-BT_bRCEZ.svg`,import.meta.url).href;export{e as default};

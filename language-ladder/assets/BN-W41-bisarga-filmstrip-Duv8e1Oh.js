@@ -1,1 +1,0 @@
-var e=``+new URL(`BN-W41-bisarga-filmstrip-D9p388GE.svg`,import.meta.url).href;export{e as default};

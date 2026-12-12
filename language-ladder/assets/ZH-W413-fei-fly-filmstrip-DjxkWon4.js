@@ -1,1 +1,0 @@
-var e=new URL(`ZH-W413-fei-fly-filmstrip-DNtCiFew.svg`,import.meta.url).href;export{e as default};

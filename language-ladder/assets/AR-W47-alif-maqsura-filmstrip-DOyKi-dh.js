@@ -1,1 +1,0 @@
-var e=new URL(`AR-W47-alif-maqsura-filmstrip-BkHtzj7T.svg`,import.meta.url).href;export{e as default};

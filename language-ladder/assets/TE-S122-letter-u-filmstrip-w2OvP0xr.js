@@ -1,1 +1,0 @@
-var e=new URL(`TE-S122-letter-u-filmstrip-OEUl-ipy.svg`,import.meta.url).href;export{e as default};

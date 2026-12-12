@@ -1,1 +1,0 @@
-var e=``+new URL(`ZH-W18-shu-observe-filmstrip-Bjj-kwXM.svg`,import.meta.url).href;export{e as default};

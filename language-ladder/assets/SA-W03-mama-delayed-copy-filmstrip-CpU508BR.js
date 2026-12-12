@@ -1,1 +1,0 @@
-var e=``+new URL(`SA-W03-mama-guided-copy-filmstrip-BI42r8Uw.svg`,import.meta.url).href;export{e as default};
