@@ -190,6 +190,86 @@ class TestEmbedding:
         embed = Embedding(10, 4)
         assert len(embed.trainable_weights) == 1
 
+    def test_gradient_tape_training_with_repeated_indices(self):
+        """Embedding lookup participates in the public training path."""
+        embed = Embedding(4, 2)
+        embed.embeddings.data = [
+            1.0,
+            2.0,
+            3.0,
+            4.0,
+            5.0,
+            6.0,
+            7.0,
+            8.0,
+        ]
+        indices = Tensor([2.0, 0.0, 2.0], (3,))
+        upstream = Tensor.from_list([[1.0, 2.0], [3.0, 4.0], [5.0, 6.0]])
+
+        with tf.GradientTape() as tape:
+            output = embed(indices)
+            loss = tf.reduce_sum(output * upstream)
+
+        weight_gradient = tape.gradient(loss, [embed.embeddings])[0]
+        assert output.data == [5.0, 6.0, 1.0, 2.0, 5.0, 6.0]
+        assert output.shape == (3, 2)
+        assert output.requires_grad is True and output.grad_fn is not None
+        assert loss.data == [89.0]
+        assert weight_gradient is not None
+        # Independent scatter-add oracle: selected row contributions sum.
+        assert weight_gradient.shape == (4, 2)
+        assert weight_gradient.data == [3.0, 4.0, 0.0, 0.0, 6.0, 8.0, 0.0, 0.0]
+
+    def test_empty_rank_one_indices_have_empty_output_and_zero_weight_gradient(self):
+        embed = Embedding(3, 2)
+        indices = Tensor([], (0,))
+        with tf.GradientTape() as tape:
+            output = embed(indices)
+            loss = output.sum()
+        gradient = tape.gradient(loss, [embed.embeddings])[0]
+        assert output.shape == (0, 2)
+        assert output.data == []
+        assert gradient is not None
+        assert gradient.shape == (3, 2)
+        assert gradient.data == [0.0] * 6
+
+    def test_output_owns_storage_and_backward_uses_forward_index_snapshot(self):
+        embed = Embedding(3, 2)
+        embed.embeddings.data = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0]
+        indices = Tensor([2.0, 0.0, 2.0], (3,))
+        with tf.GradientTape() as tape:
+            output = embed(indices)
+            loss = output.sum()
+        assert output.data is not embed.embeddings.data
+        output.data[0] = -100.0
+        # A caller mutation after forward must not redirect scatter-add.
+        indices.data[:] = [1.0, 1.0, 1.0]
+        gradient = tape.gradient(loss, [embed.embeddings])[0]
+        assert gradient is not None
+        assert gradient.data == [1.0, 1.0, 0.0, 0.0, 2.0, 2.0]
+
+    def test_rank_two_indices_remain_rejected(self):
+        embed = Embedding(4, 2)
+        with raises(ValueError, match="1-D"):
+            embed(Tensor.from_list([[0.0, 1.0]]))
+
+    def test_fractional_and_non_finite_indices_are_rejected(self):
+        embed = Embedding(4, 2)
+        for value in (1.25, float("nan"), float("inf"), -float("inf")):
+            with raises(ValueError):
+                embed(Tensor([value], (1,)))
+
+    def test_huge_exact_integer_indices_are_range_checked_without_float_conversion(self):
+        embed = Embedding(4, 2)
+        for value in (10**400, -(10**400)):
+            with raises(IndexError):
+                embed(Tensor([value], (1,)))
+
+    def test_constructor_requires_positive_non_boolean_integers(self):
+        for dimensions in ((True, 2), (2, False), (0, 2), (2, 0), (-1, 2), (2, -1)):
+            with raises((TypeError, ValueError)):
+                Embedding(*dimensions)
+
 
 class TestActivationLayers:
     def test_relu_layer(self):
