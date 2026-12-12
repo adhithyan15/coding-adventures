@@ -2,6 +2,24 @@
 
 ## [Unreleased]
 
+### Added
+
+- Carry authored accessibility title, description and alt text from MD04 into
+  the typed graph IR and image artifact. Release callers can enable
+  `requireAccessibleDiagrams` to reject missing/generic alternatives or
+  incomplete relationship explanations.
+- Emit the same semantic title and description as native, XML-escaped SVG
+  `<title>` and `<desc>` content for standalone image use.
+- Link native `<figure>`, title, description, relationship list and dense local
+  scroll instructions with unique IDs in the products Markdown renderer.
+- Keep wide diagrams at natural size in a local scroll region and flag widths
+  above the 288px mobile text column instead of shrinking labels below 16px.
+
+### Fixed
+
+- Use 16px default graph label text with taller nodes and more horizontal
+  padding to prevent the larger labels from running into node borders.
+
 ### Security
 
 - SVG dialect validator: replace the attribute denylist with a per-element

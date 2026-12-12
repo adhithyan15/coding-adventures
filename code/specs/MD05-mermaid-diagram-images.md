@@ -173,6 +173,10 @@ files itself.
 * The page renders the list as ordinary text inside the same `<figure>`:
   visible `<ul>` up to 12 relations, otherwise a native `<details>` whose
   `<summary>` states the count (the text stays in the DOM and is not source-only).
+* The standalone SVG asset also carries XML-escaped native `<title>` and `<desc>`
+  elements derived from the same typed metadata. The restricted SVG dialect
+  allow-lists these two text-only elements; there are no generated ID references
+  inside the SVG, so repeated inline assets cannot collide.
 * A `<figcaption>` presents the authored title and concise caption. The escaped
   Mermaid source is offered in a second `<details>`.
 * All text is HTML-escaped by the renderer; labels are data (MD04 "Strings").
@@ -250,12 +254,16 @@ relation list and source `<details>`. CSS:
 reserving aspect-ratio space (no layout shift, no JS). The figure is a block with
 `min-width:0` so flex/grid parents cannot be forced wider. Diagrams are rendered
 on an opaque light panel so connectors, arrowheads and labels keep contrast under
-both colour schemes (the SVG cannot see the page theme). Diagrams wider than the
-320px viewport's 288px article column remain at natural size in the MD03 local
+both colour schemes (the SVG cannot see the page theme). The qualified flowchart
+subset uses Mermaid classic defaults: lavender `#ECECFF` nodes, `#9370DB` outlines,
+dark `#333333` labels/connectors, 16px labels, 60px node height and 28px horizontal
+padding. Author style values override these defaults. This is one coherent visual
+baseline, not full Mermaid theme, shape or routing parity. Diagrams wider than the
+320px viewport's 270px inner figure width remain at natural size in the MD03 local
 scroll region; no shrink-to-fit density threshold is used:
 a `role="region"` `tabindex="0"` labelled wrapper with visible instructions and a
 link to the full-size asset. Slice 1 emits the region when natural width exceeds
-288 CSS pixels and otherwise scales. Release qualification checks emitted HTML
+270 CSS pixels and otherwise scales. Release qualification checks emitted HTML
 for missing/generic alternatives, absent titles/descriptions, incomplete
 relationships, duplicate or unresolved IDs, and unlabelled or unfocusable local
 scrolling; failures identify the route and diagram occurrence.

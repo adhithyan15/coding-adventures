@@ -271,7 +271,8 @@ These are gaps the *next slice* must handle or extend the TS IR for:
 8. **Links/callbacks**: rejected, not transported.
 9. **Title/accessibility**: state preserves the parser's fields; flowchart now
    accepts single-line `accTitle:` and `accDescr:` statements and transports
-   them through the same typed `accessibility` extension.
+   them through the same typed `accessibility` extension. Values must be
+   non-empty; each declaration may appear at most once.
 
 ## Strings, security, validation
 

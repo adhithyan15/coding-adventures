@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## Unreleased
+
+### Added
+
+- Typed authored title, description and alt metadata on graph diagrams.
+
 ## [0.1.0] - 2026-04-23
 
 ### Added

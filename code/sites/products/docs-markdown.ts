@@ -329,11 +329,13 @@ function fence(language: string | null, value: string, context: LinkContext, cou
   if (context.diagrams === undefined || language !== "mermaid") return codeFigure(language, value);
   counter.diagrams += 1;
   const id = `${context.idPrefix ?? "p"}-diagram-${counter.diagrams}`;
-  return diagramFigure(context.diagrams.figure(value), value, id);
+  try {
+    return diagramFigure(context.diagrams.figure(value), value, id);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    throw new Error(`diagram release check failed for ${context.sourcePath}#${id}: ${message}`);
+  }
 }
-
-/** Drawings wider than this are shown at natural size in the scroll region instead of shrinking to 640px. */
-export const NATURAL_SIZE_WIDTH = 960;
 
 /** Relationship lists up to this long are shown in full; longer ones sit in a native `<details>`. */
 export const MAX_VISIBLE_RELATIONS = 12;
@@ -355,14 +357,54 @@ export function diagramFigure(figure: DiagramFigure, source: string, id: string)
     return `${codeFigure("mermaid", source)}<p class="diagram-note" role="note"><strong>Diagram not drawn.</strong> ${html(figure.message)} (${html(figure.reason)}). The Mermaid source is shown above; GitHub draws it from the same text.</p>\n`;
   }
   const kind = figure.family === "state" ? "State diagram" : "Flowchart";
-  const capId = `${id}-caption`;
+  const titleId = `${id}-title`;
+  const descriptionId = `${id}-description`;
+  const hintId = `${id}-hint`;
+  const relationsId = `${id}-relationships`;
+  const title = figure.title?.trim() || figure.alt;
   const img = `<img src="${attr(figure.src)}" alt="${attr(figure.alt)}" width="${figure.width}" height="${figure.height}" loading="lazy" decoding="async">`;
   const frame = figure.dense
-    ? `<div class="diagram-frame diagram-scroll${figure.width > NATURAL_SIZE_WIDTH ? " diagram-natural" : ""}" role="region" tabindex="0" aria-label="${attr(`${kind} (wide): scroll sideways`)}">${img}</div>\n<p class="diagram-hint">This diagram is wide. Scroll sideways inside the frame, or <a href="${attr(figure.src)}">open the full-size image</a>.</p>`
+    ? `<div class="diagram-frame diagram-scroll" role="region" tabindex="0" aria-labelledby="${attr(titleId)}" aria-describedby="${attr(hintId)}">${img}</div>\n<p class="diagram-hint" id="${attr(hintId)}">This diagram is wider than the text column. Scroll sideways inside the frame, or <a href="${attr(figure.src)}">open the full-size image</a>.</p>`
     : `<div class="diagram-frame">${img}</div>`;
   const items = figure.relations.map(line => `<li>${html(line)}</li>`).join("");
   const relations = figure.relations.length <= MAX_VISIBLE_RELATIONS
-    ? `<ul class="diagram-relations" aria-label="Relationships in this diagram">${items}</ul>`
-    : `<details class="diagram-relations"><summary>Relationships in this diagram (${figure.relations.length})</summary><ul>${items}</ul></details>`;
-  return `<figure class="diagram" aria-labelledby="${attr(capId)}">\n${frame}\n<figcaption id="${attr(capId)}">${html(figure.alt)} <a href="${attr(figure.src)}">Full-size image</a></figcaption>\n${relations}\n<details class="diagram-source"><summary>Mermaid source</summary><pre tabindex="0" role="region" aria-label="Mermaid source"><code class="language-mermaid">${html(source)}</code></pre></details>\n</figure>\n`;
+    ? `<ul id="${attr(relationsId)}" class="diagram-relations">${items}</ul>`
+    : `<details id="${attr(relationsId)}" class="diagram-relations"><summary>Relationships in this diagram (${figure.relations.length})</summary><ul>${items}</ul></details>`;
+  const description = `<p class="diagram-description" id="${attr(descriptionId)}">${html(figure.description)}</p>`;
+  const markup = `<figure class="diagram" aria-labelledby="${attr(titleId)}" aria-describedby="${attr(descriptionId)}">\n${frame}\n<figcaption><span class="diagram-title" id="${attr(titleId)}">${html(title)}</span> <a href="${attr(figure.src)}">Full-size image (${html(kind)})</a></figcaption>\n${description}\n${relations}\n<details class="diagram-source"><summary>Mermaid source</summary><pre tabindex="0" role="region" aria-label="Mermaid source"><code class="language-mermaid">${html(source)}</code></pre></details>\n</figure>\n`;
+  const issues = validateDiagramFigureMarkup(markup, id, figure);
+  if (issues.length > 0) throw new Error(`diagram ${id} failed accessibility release checks: ${issues.join("; ")}`);
+  return markup;
+}
+
+/** Structural release checks over the exact native HTML emitted for one figure. */
+export function validateDiagramFigureMarkup(
+  markup: string,
+  diagramId: string,
+  figure: Extract<DiagramFigure, { kind: "image" }>,
+): string[] {
+  const issues: string[] = [];
+  const ids = [...markup.matchAll(/\bid="([^"]+)"/g)].map(match => match[1]!);
+  const idCounts = new Map<string, number>();
+  for (const value of ids) idCounts.set(value, (idCounts.get(value) ?? 0) + 1);
+  for (const [value, count] of idCounts) if (count !== 1) issues.push(`id ${value} is duplicated`);
+  for (const [, references] of markup.matchAll(/\baria-(?:labelledby|describedby)="([^"]*)"/g)) {
+    for (const target of references!.split(/\s+/).filter(Boolean)) {
+      if (idCounts.get(target) !== 1) issues.push(`ID reference ${target} does not resolve exactly once`);
+    }
+  }
+  if (!markup.includes(`<figure class="diagram"`) || !markup.includes("<figcaption>")) issues.push("native figure or figcaption is missing");
+  const img = markup.match(/<img\b[^>]*\balt="([^"]*)"/);
+  if (img === null || img[1]!.trim() === "") issues.push("image alt text is missing");
+  if (!markup.includes(`<span class="diagram-title" id="${attr(`${diagramId}-title`)}">`)) issues.push("authored title is not linked from the figure");
+  if (!markup.includes(`<p class="diagram-description" id="${attr(`${diagramId}-description`)}">`)) issues.push("description is not linked from the figure");
+  const actualRelations = [...markup.matchAll(/<li>(.*?)<\/li>/g)].map(match => match[1]!);
+  const expectedRelations = figure.relations.map(line => html(line));
+  if (actualRelations.length !== expectedRelations.length || actualRelations.some((line, index) => line !== expectedRelations[index])) {
+    issues.push("complete relationship explanation is missing or out of order");
+  }
+  if (figure.dense && !/class="diagram-frame diagram-scroll"[^>]*role="region"[^>]*tabindex="0"[^>]*aria-labelledby="[^"]+"[^>]*aria-describedby="[^"]+"/.test(markup)) {
+    issues.push("dense diagram scroll region is not labelled and keyboard focusable");
+  }
+  return issues;
 }

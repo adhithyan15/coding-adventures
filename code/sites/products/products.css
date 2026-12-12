@@ -228,12 +228,10 @@ abbr[title] { text-decoration: underline dotted; text-underline-offset: 0.2em; }
 figure.diagram { margin: 1.25rem 0; min-width: 0; max-width: 100%; }
 .diagram-frame { background: #ffffff; border: 1px solid var(--line); border-radius: 6px; padding: 0.5rem; max-width: 100%; box-sizing: border-box; }
 .diagram-frame img { display: block; max-width: 100%; height: auto; margin: 0 auto; }
-/* Dense drawings (natural width > 640): shrink to fit the column but never below 640px,
-   so labels stay about 13px; a narrower frame scrolls sideways.  Very wide drawings
-   (> 960) are shown at natural size and scroll. */
+/* Dense drawings stay at their rendered size so text and relationships remain legible.
+   The scroll container is local, labelled, keyboard-focusable and touch-scrollable. */
 .diagram-scroll { overflow-x: auto; }
-.diagram-scroll img { width: auto; max-width: 100%; min-width: 640px; margin: 0; }
-.diagram-natural img { max-width: none; min-width: 0; }
+.diagram-scroll img { width: auto; max-width: none; min-width: 0; margin: 0; }
 .diagram-scroll:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
 .diagram-hint, figure.diagram figcaption { color: var(--muted); margin: 0.4rem 0; }
 .diagram-relations { margin: 0.5rem 0; }

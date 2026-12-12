@@ -18,6 +18,7 @@ import {
   describeRelations,
   readEnvelope,
   renderEnvelope,
+  validateDiagramAccessibility,
   sourceSha256,
   validateSvgDialect,
   type DiagramArtifact,
@@ -28,13 +29,15 @@ import {
 const fixture = (name: string, ext: string): string => readFileSync(resolve(process.cwd(), "tests", "fixtures", `${name}.${ext}`), "utf8");
 const envelope = (name: string): string => fixture(name, "envelope.json");
 const source = (name: string): string => fixture(name, "mmd");
+type TestNode = { id: string; label: { text: string } };
+type TestEdge = { from: { node: string }; to: { node: string }; kind: string; [key: string]: unknown };
 
 /** Envelope text for a hand-written diagram object, for hostile-input tests. */
 function envelopeWith(diagram: unknown, extra: Record<string, unknown> = {}): string {
   return JSON.stringify({ schema_version: 1, status: "ok", family: "flowchart", source: { sha256: "0".repeat(64) }, diagram, ...extra });
 }
-const node = (id: string, text = id): unknown => ({ id, label: { text } });
-const edge = (from: string, to: string, extra: Record<string, unknown> = {}): unknown => ({ from: { node: from }, to: { node: to }, kind: "directed", ...extra });
+const node = (id: string, text = id): TestNode => ({ id, label: { text } });
+const edge = (from: string, to: string, extra: Record<string, unknown> = {}): TestEdge => ({ from: { node: from }, to: { node: to }, kind: "directed", ...extra });
 const graph = (nodes: unknown[], edges: unknown[], extra: Record<string, unknown> = {}): unknown => ({ kind: "graph", direction: "tb", nodes, edges, ...extra });
 
 function rendered(text: string): DiagramArtifact {
@@ -48,7 +51,11 @@ describe("renderEnvelope on real Rust envelopes", () => {
     const art = rendered(envelope("flowchart"));
     assert.equal(art.family, "flowchart");
     assert.match(art.svg, /^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg" width="\d+" height="\d+" viewBox="0 0 \d+ \d+" preserveAspectRatio="xMidYMid meet">/);
-    assert.equal(art.alt, "Flowchart: 6 nodes, 5 connections.");
+    assert.equal(art.title, "CLI remote command routing");
+    assert.match(art.svg, /<title>CLI remote command routing<\/title>/);
+    assert.match(art.svg, /<desc>The root command enters remote, which selects add, remove, rename, or set-url\.<\/desc>/);
+    assert.equal(art.alt, "CLI remote command routing");
+    assert.equal(art.description, "The root command enters remote, which selects add, remove, rename, or set-url.");
     assert.deepEqual(art.relations, [
       "program_root to remote",
       "remote to add <name> <url>",
@@ -67,8 +74,18 @@ describe("renderEnvelope on real Rust envelopes", () => {
   it("draws a state diagram and names its transitions", () => {
     const art = rendered(envelope("state"));
     assert.equal(art.family, "state");
-    assert.equal(art.alt, "State diagram: 3 states, 2 transitions.");
+    assert.equal(art.title, "State lifecycle");
+    assert.equal(art.alt, "State lifecycle");
+    assert.equal(art.description, "Three states from idle to busy to done");
     assert.deepEqual(art.relations, ["Idle to Busy (start)", "Busy to Done (finish)"]);
+  });
+
+  it("uses Mermaid classic node contrast and readable 16px labels", () => {
+    const art = rendered(envelope("flowchart"));
+    assert.match(art.svg, /fill="#ECECFF"/);
+    assert.match(art.svg, /stroke="#9370DB"/);
+    assert.match(art.svg, /font-size="16"/);
+    assert.equal(art.scene.width, art.width);
   });
 
   it("is deterministic: same envelope, same bytes, same file name", () => {
@@ -158,6 +175,12 @@ describe("readEnvelope validation", () => {
     assert.equal(reason(envelopeWith(graph([node("a")], [], { groups: [] }))), "accepted");
   });
 
+  it("validates accessibility members as bounded text", () => {
+    assert.equal(reason(envelopeWith(graph([node("a")], [], { accessibility: "bad" }))), "invalid_envelope");
+    assert.equal(reason(envelopeWith(graph([node("a")], [], { accessibility: { title: 3 } }))), "invalid_envelope");
+    assert.equal(reason(envelopeWith(graph([node("a")], [], { accessibility: { description: "x".repeat(201) } }))), "bound_exceeded");
+  });
+
   it("refuses labels XML cannot hold but keeps tab, newline and unicode", () => {
     assert.equal(reason(envelopeWith(graph([node("a", "x\u0001y")], []))), "invalid_envelope");
     assert.equal(reason(envelopeWith(graph([node("a", "x\ty\nz ✓ שלום")], []))), "accepted");
@@ -242,7 +265,7 @@ describe("renderEnvelope bounds and drawing", () => {
     const shapes = ["rect", "rounded_rect", "ellipse", "diamond"].map((shape) => ({ id: shape, label: { text: shape }, shape }));
     const art = rendered(envelopeWith(graph(shapes, [edge("rect", "ellipse", { kind: "undirected" }), edge("diamond", "rounded_rect", { label: { text: "x" } })], { title: "Shapes" })));
     assert.equal(art.title, "Shapes");
-    assert.ok(art.alt.includes('"Shapes"'));
+    assert.equal(art.alt, "Shapes");
     assert.ok(art.relations.includes("rect is connected to ellipse"));
     assert.ok(art.relations.includes("diamond to rounded_rect (x)"));
   });
@@ -258,9 +281,99 @@ describe("summary text", () => {
   });
 });
 
+describe("release accessibility gate", () => {
+  const sourceText = "flowchart LR\nA --> B\n";
+  const complete = graph([node("A", "Start"), node("B", "Finish")], [edge("A", "B")], {
+    accessibility: {
+      title: "Request dispatch",
+      description: "A request leaves the start step and reaches finish.",
+      alt: "Request dispatch from start to finish",
+    },
+  });
+  const provider = (diagram: unknown) => createDiagramProvider({
+    irSource: { envelopeFor: () => envelopeWith(diagram, { source: { sha256: sourceSha256(sourceText) } }) },
+    assetBase: "/diagrams",
+    requireAccessibleDiagrams: true,
+  });
+
+  it("accepts typed title, alt, description and the complete relation list", () => {
+    const figure = provider(complete).figure(sourceText);
+    assert.equal(figure.kind, "image");
+    if (figure.kind === "image") {
+      assert.equal(figure.title, "Request dispatch");
+      assert.equal(figure.alt, "Request dispatch from start to finish");
+      assert.deepEqual(figure.relations, ["Start to Finish"]);
+      const accepted = readEnvelope(envelopeWith(complete));
+      assert.equal(accepted.ok, true);
+      if (accepted.ok) assert.deepEqual(validateDiagramAccessibility(figure, accepted.diagram), []);
+    }
+  });
+
+  it("fails closed on missing title and on the generated count-only alternative", () => {
+    assert.throws(() => provider(graph([node("A"), node("B")], [edge("A", "B")])).figure(sourceText), /authored accessible title/);
+    const generic = graph([node("A"), node("B")], [edge("A", "B")], {
+      title: "Request dispatch",
+      accessibility: { title: "Request dispatch", alt: "Flowchart: 2 nodes, 1 connection." },
+    });
+    assert.throws(() => provider(generic).figure(sourceText), /alt text is missing or generic/);
+  });
+
+  it("detects an omitted, reordered or duplicated edge explanation", () => {
+    const parsed = readEnvelope(envelopeWith(complete));
+    assert.equal(parsed.ok, true);
+    if (!parsed.ok) return;
+    const diagram = parsed.diagram;
+    const accepted = renderEnvelope(envelopeWith(complete)) as DiagramArtifact;
+    const missing = { ...accepted, relations: [] };
+    const repeated = { ...accepted, relations: [...accepted.relations, ...accepted.relations] };
+    assert.match(validateDiagramAccessibility(missing, diagram).join(" "), /incomplete/);
+    assert.match(validateDiagramAccessibility(repeated, diagram).join(" "), /incomplete/);
+  });
+});
+
+describe("recorded deterministic graph properties", () => {
+  it("preserves every edge and isolated node across a seeded graph sample", () => {
+    let state = 0x5eedc0de;
+    const next = (limit: number): number => {
+      state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+      return state % limit;
+    };
+    for (let sample = 0; sample < 40; sample += 1) {
+      const count = 1 + next(12);
+      const nodes: TestNode[] = Array.from({ length: count }, (_, index) => node(`n${index}`, index === 0 ? "<script>& hostile" : `Node ${index}`));
+      const edges: TestEdge[] = Array.from({ length: next(24) }, () => edge(`n${next(count)}`, `n${next(count)}`));
+      const diagram = graph(nodes, edges, { accessibility: { title: `Generated workflow ${sample}`, description: `Recorded topology case ${sample}` } });
+      const text = envelopeWith(diagram);
+      const first = renderEnvelope(text);
+      const second = renderEnvelope(text);
+      assert.equal(first.kind, "image", first.kind === "fallback" ? first.message : "");
+      assert.equal(second.kind, "image", second.kind === "fallback" ? second.message : "");
+      if (first.kind !== "image" || second.kind !== "image") continue;
+      assert.equal(first.svg, second.svg, `sample ${sample} must be byte deterministic`);
+      assert.ok(!first.svg.includes("<script>"), `sample ${sample} escapes hostile labels`);
+      const accepted = readEnvelope(text);
+      assert.equal(accepted.ok, true);
+      if (!accepted.ok) continue;
+      const touched = new Set(edges.flatMap(item => [item.from.node, item.to.node]));
+      assert.equal(first.relations.length, edges.length + nodes.filter(item => !touched.has(item.id)).length);
+      assert.deepEqual(validateDiagramAccessibility(first, accepted.diagram), []);
+    }
+  });
+});
+
 describe("validateSvgDialect (negative controls)", () => {
   const ok = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"><rect width="1" height="1" fill="url(#g)"/></svg>';
   it("accepts the dialect", () => assert.equal(validateSvgDialect(ok), null));
+
+  it("accepts escaped native title and description in standalone SVG", () => {
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"><title>A &lt;route&gt;</title><desc>First &amp; second</desc><rect width="1" height="1"/></svg>';
+    assert.equal(validateSvgDialect(svg), null);
+  });
+
+  it("rejects SVG title markup that bypasses text escaping", () => {
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"><title><script>x</script></title></svg>';
+    assert.match(validateSvgDialect(svg) ?? "", /script/);
+  });
 
   const cases: [string, string, RegExp][] = [
     ["script element", ok.replace("<rect", "<script>alert(1)</script><rect"), /script/],

@@ -10,7 +10,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { DIAGRAM_CACHE_DIR, cachedEnvelopes, createSiteDiagrams, diagramAssetRoutes, diagramRoute, envelopePath } from "./diagrams.ts";
-import { diagramFigure, parseSource, prepareBlocks, renderBlocks, MAX_VISIBLE_RELATIONS } from "./docs-markdown.ts";
+import { diagramFigure, parseSource, prepareBlocks, renderBlocks, validateDiagramFigureMarkup, MAX_VISIBLE_RELATIONS } from "./docs-markdown.ts";
 import { gitRepoIo, memoryRepoIo } from "./docs-generators.ts";
 import { parseProductModel } from "./model.ts";
 import { diagramRoutes, renderDocs } from "./render-docs.ts";
@@ -23,16 +23,17 @@ const cliBuilderFixture = (name: string, ext: string) =>
 
 const SOURCE = cliBuilderFixture("state", "mmd");
 const image = (over: Partial<Extract<DiagramFigure, { kind: "image" }>> = {}): DiagramFigure => ({
-  kind: "image", src: "/coding-adventures/products/diagrams/abc.svg", width: 300, height: 200, alt: "State diagram: 3 states, 2 transitions.",
-  relations: ["Idle to Busy (start)", "Busy to Done (finish)"], title: null, dense: false, family: "state", ...over,
+  kind: "image", src: "/coding-adventures/products/diagrams/abc.svg", width: 300, height: 200, alt: "State lifecycle",
+  description: "Idle transitions to Busy, then Busy transitions to Done.", relations: ["Idle to Busy (start)", "Busy to Done (finish)"], title: "State lifecycle", dense: false, family: "state", ...over,
 });
 
 describe("diagramFigure", () => {
   it("renders an accessible figure: img with alt and intrinsic size, caption, relations as text, source in details", () => {
     const out = diagramFigure(image(), SOURCE, "p0-diagram-1");
-    expect(out).toContain('<figure class="diagram" aria-labelledby="p0-diagram-1-caption">');
-    expect(out).toContain('<img src="/coding-adventures/products/diagrams/abc.svg" alt="State diagram: 3 states, 2 transitions." width="300" height="200" loading="lazy" decoding="async">');
-    expect(out).toContain('<figcaption id="p0-diagram-1-caption">State diagram: 3 states, 2 transitions.');
+    expect(out).toContain('<figure class="diagram" aria-labelledby="p0-diagram-1-title" aria-describedby="p0-diagram-1-description">');
+    expect(out).toContain('<img src="/coding-adventures/products/diagrams/abc.svg" alt="State lifecycle" width="300" height="200" loading="lazy" decoding="async">');
+    expect(out).toContain('<span class="diagram-title" id="p0-diagram-1-title">State lifecycle</span>');
+    expect(out).toContain('<p class="diagram-description" id="p0-diagram-1-description">Idle transitions to Busy, then Busy transitions to Done.</p>');
     expect(out).toContain("<li>Idle to Busy (start)</li>");
     expect(out).toContain('<details class="diagram-source"><summary>Mermaid source</summary>');
     expect(out).not.toContain("diagram-scroll");
@@ -47,10 +48,22 @@ describe("diagramFigure", () => {
     expect(out).toContain("a --&gt; b &lt;script&gt;");
   });
 
+  it("keeps hostile authored title and description as escaped text", () => {
+    const out = diagramFigure(image({
+      title: '<img src=x onerror="run()">',
+      alt: '<img src=x onerror="run()">',
+      description: "javascript: & <script>alert(1)</script>",
+    }), SOURCE, "hostile");
+    expect(out).not.toContain('<img src=x');
+    expect(out).not.toContain("<script>");
+    expect(out).toContain("&lt;img src=x onerror=\"run()\"&gt;");
+    expect(out).toContain("javascript: &amp; &lt;script&gt;alert(1)&lt;/script&gt;");
+  });
+
   it("puts a wide drawing in a labelled, focusable scroll region with instructions and a full-size link", () => {
     const out = diagramFigure(image({ dense: true, width: 1200 }), SOURCE, "i");
-    expect(out).toContain('class="diagram-frame diagram-scroll diagram-natural" role="region" tabindex="0" aria-label="State diagram (wide): scroll sideways"');
-    expect(out).toContain("diagram-natural");
+    expect(out).toContain('class="diagram-frame diagram-scroll" role="region" tabindex="0" aria-labelledby="i-title" aria-describedby="i-hint"');
+    expect(out).not.toContain("diagram-natural");
     expect(diagramFigure(image({ dense: true, width: 688 }), SOURCE, "i")).not.toContain("diagram-natural");
     expect(out).toContain("Scroll sideways inside the frame");
     expect(out).toContain('<a href="/coding-adventures/products/diagrams/abc.svg">open the full-size image</a>');
@@ -59,10 +72,29 @@ describe("diagramFigure", () => {
   it("keeps long relationship lists in the DOM, collapsed in a native details", () => {
     const many = Array.from({ length: MAX_VISIBLE_RELATIONS + 1 }, (_, i) => `n${i} to n${i + 1}`);
     const out = diagramFigure(image({ relations: many, family: "flowchart" }), SOURCE, "i");
-    expect(out).toContain(`<details class="diagram-relations"><summary>Relationships in this diagram (${many.length})</summary>`);
+    expect(out).toContain(`<details id="i-relationships" class="diagram-relations"><summary>Relationships in this diagram (${many.length})</summary>`);
     expect(out).toContain("<li>n12 to n13</li>");
     const atLimit = diagramFigure(image({ relations: many.slice(0, MAX_VISIBLE_RELATIONS) }), SOURCE, "i");
-    expect(atLimit).toContain('<ul class="diagram-relations"');
+    expect(atLimit).toContain('class="diagram-relations"');
+  });
+
+  it("fails its release check on broken IDs, missing alt, incomplete relations or inaccessible scrolling", () => {
+    const figure = image({ dense: true });
+    const markup = diagramFigure(figure, SOURCE, "i");
+    expect(validateDiagramFigureMarkup(markup, "i", figure)).toEqual([]);
+    expect(validateDiagramFigureMarkup(markup.replace('aria-labelledby="i-title"', 'aria-labelledby="missing"'), "i", figure).join(" ")).toMatch(/ID reference/);
+    expect(validateDiagramFigureMarkup(markup.replace('alt="State lifecycle"', 'alt=""'), "i", figure).join(" ")).toMatch(/alt text is missing/);
+    expect(validateDiagramFigureMarkup(markup.replace("<li>Idle to Busy (start)</li>", ""), "i", figure).join(" ")).toMatch(/relationship explanation/);
+    expect(validateDiagramFigureMarkup(markup.replace('tabindex="0"', ""), "i", figure).join(" ")).toMatch(/keyboard focusable/);
+    expect(validateDiagramFigureMarkup(markup.replace('id="i-title"', 'id="i-description"'), "i", figure).join(" ")).toMatch(/duplicated/);
+  });
+
+  it("uses unique title and description IDs for repeated figure occurrences", () => {
+    const markup = diagramFigure(image(), SOURCE, "doc-diagram-1") + diagramFigure(image(), SOURCE, "doc-diagram-2");
+    const ids = [...markup.matchAll(/\bid="([^"]+)"/g)].map(match => match[1]);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(markup).toContain('aria-labelledby="doc-diagram-1-title"');
+    expect(markup).toContain('aria-labelledby="doc-diagram-2-title"');
   });
 
   it("shows the source and a visible note for a fallback, and never an <img>", () => {
@@ -91,8 +123,8 @@ describe("fences in rendered docs", () => {
     const diagrams = createSiteDiagrams(io);
     const html = renderBlocks(blocksOf(`${fence}\n${fence}`), { ...context, diagrams, idPrefix: "p3" });
     expect(html.match(/<img /g)?.length).toBe(2);
-    expect(html).toContain('aria-labelledby="p3-diagram-1-caption"');
-    expect(html).toContain('aria-labelledby="p3-diagram-2-caption"');
+    expect(html).toContain('aria-labelledby="p3-diagram-1-title"');
+    expect(html).toContain('aria-labelledby="p3-diagram-2-title"');
     expect(diagramAssetRoutes(diagrams)).toHaveLength(1); // identical diagrams share one asset
     expect(html).toContain(`src="/coding-adventures${diagramRoute(diagrams.assets()[0]!.fileName)}"`);
   });
@@ -100,6 +132,15 @@ describe("fences in rendered docs", () => {
   it("fails the build when a required diagram has no data, instead of publishing code as success", () => {
     const diagrams = createSiteDiagrams(memoryRepoIo({}));
     expect(() => renderBlocks(blocksOf(fence), { ...context, diagrams })).toThrow(/no_ir/);
+  });
+
+  it("fails the release build when the cached graph has no authored accessibility metadata", () => {
+    const source = fenceValue();
+    const hash = sourceSha256(source);
+    const envelope = JSON.parse(cliBuilderFixture("state", "envelope.json")) as { diagram: Record<string, unknown> };
+    delete envelope.diagram.accessibility;
+    const diagrams = createSiteDiagrams(memoryRepoIo({ [envelopePath(hash)]: JSON.stringify(envelope) }));
+    expect(() => renderBlocks(blocksOf(fence), { ...context, diagrams })).toThrow(/authored accessible title/);
   });
 
   it("can fall back visibly when diagrams are not required", () => {
@@ -144,7 +185,8 @@ describe("the pilot page (real repository)", () => {
     const diagrams = createSiteDiagrams(io);
     const pages = renderDocs(models, io, { routes: [], docs: [] }, "", diagrams);
     const page = pages.find(p => p.route === "/products/cli-builder/docs/why-a-json-shaped-cli/index.html")!;
-    expect(page.html).toMatch(/<img src="\/coding-adventures\/products\/diagrams\/[0-9a-f]{16}\.svg" alt="Flowchart: 6 nodes, 5 connections\."/);
+    expect(page.html).toMatch(/<img src="\/coding-adventures\/products\/diagrams\/[0-9a-f]{16}\.svg" alt="CLI remote command routing"/);
+    expect(page.html).toContain("The root command enters remote, which selects add, remove, rename, or set-url.");
     expect(page.html).toContain("<li>remote to add &lt;name&gt; &lt;url&gt;</li>");
     expect(page.html).not.toContain("program_root\n");
     const [asset] = diagrams.assets();
