@@ -171,7 +171,8 @@ impl<'a> Claim<'a> {
     /// The two forms must mean the same thing, and nothing proves that they do except
     /// enumeration, which compares the concrete form with the netlist on every input pattern
     /// (and with `with_native`, the native form too). So `prove` **refuses** such a claim
-    /// (`HW10`) when the block has more AIG input bits than `Limits::enum_bits`: above that,
+    /// (`HW10`) when the block has more AIG input bits than `Limits::enum_bits`, or would cost
+    /// more than `limits::MAX_ENUM_WORK` to enumerate: above that,
     /// the forms would only be touched at replay points, and a symbolic form that differs from
     /// the concrete one could earn a `checked` row.
     pub fn from_parts(

@@ -8,7 +8,20 @@ export default defineConfig({
     // 30-second budgets with two or more workers (#18751). Keep every test,
     // assertion, coverage threshold, and timeout; schedule one file at a time
     // on Windows so the suite measures package work rather than disk thrash.
-    maxWorkers: process.platform === "win32" ? 1 : undefined,
+    //
+    // macOS needs the same schedule for a different scarce resource: memory.
+    // The `macos-latest` runner has 7 GB of RAM. Vitest starts more than one
+    // worker there, and each may grow to the 4 GB ceiling set in `execArgv`
+    // below while the main process still holds the corpus that `globalSetup`
+    // parsed. Two corpus-wide workers plus that parent exceed
+    // the machine, it pages, and everything slows together: on #21106 this
+    // package took 3,042 s on macOS against 929 s on Ubuntu, and corpus
+    // walks that finish in a few seconds alone overran their unchanged 30 s
+    // and 120 s budgets (loader-guards, plan-cli, script-pace, hash).
+    // One worker keeps the
+    // whole suite in RAM. As on Windows, every test, assertion, timeout and
+    // coverage threshold stays exactly as it is; only the schedule changes.
+    maxWorkers: process.platform === "win32" || process.platform === "darwin" ? 1 : undefined,
     // 30s, not vitest's 5s default. This package's tests walk the WHOLE corpus — 1,385
     // lessons across 22 tracks — and several build the entire gap report (modality,
     // levels, verbs, chapters, ramp, continuity, level-gate) to assert one number on it.

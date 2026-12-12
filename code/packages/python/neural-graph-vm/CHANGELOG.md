@@ -2,5 +2,10 @@
 
 ## Unreleased
 
-- Provide the test-bootstrap source path when the neural-graph-vm build reruns
-  the multi-directed-graph test suite, on both Unix and Windows.
+### Changed
+
+- Port the test suite to the zero-dependency `coding_adventures_test_bootstrap` TAP v14 runner.
+
+### Fixed
+
+- Declare test-bootstrap as a direct build dependency and invoke the migrated TAP suites for multi-directed-graph and neural-network with their required source paths.

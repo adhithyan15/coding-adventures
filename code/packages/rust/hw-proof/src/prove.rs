@@ -36,13 +36,13 @@
 //! patterns enumeration found). [`calibrate`] is this check on its own.
 
 use crate::claim::{Claim, Kind};
-use crate::enumerate::{enumerate, EnumResult};
+use crate::enumerate::{enum_work, enumerate, EnumResult};
 use crate::error::{Code, Counterexample, Failure};
 use crate::eval::{machine_confirms, point_eval};
 use crate::labels::{
     label_sat_collapsed, CollapseReason, LABEL_ENUM_FULL, LABEL_ENUM_RESTRICTED, LABEL_SAT_DRAT,
 };
-use crate::limits::Limits;
+use crate::limits::{Limits, MAX_ENUM_WORK};
 use crate::miter::{cone_digest, group_names, Encoded, Miter};
 use crate::mutate::{catalogue, Mutation};
 use crate::receipt::{Collapsed, ControlKind, Method, Row, RowVerdict};
@@ -295,13 +295,16 @@ pub fn prove(claim: &Claim<'_>, net: &FlatNetlist, limits: &Limits) -> Result<Re
 
     // A claim whose forms are only compared by enumeration cannot be accepted where it cannot
     // be enumerated (VER18 7.5): above `enum_bits` nothing would ever compare them.
+    // A block within `enum_bits` but over the enumeration work budget is treated exactly like
+    // one above `enum_bits`: SAT only, and a claim that needs enumeration is refused.
     let n_bits = cut.i.len() + cut.s.len();
-    let enumerable = n_bits <= limits.enum_bits as usize;
+    let work = enum_work(&cut, claim.native.is_some());
+    let enumerable = n_bits <= limits.enum_bits as usize && work <= MAX_ENUM_WORK;
     if !enumerable && claim.needs_enumeration() {
         return Err(hw(
             Code::Hw10,
             format!(
-                "the claim has separately written or native forms, which only enumeration compares, and the block has {n_bits} AIG input bits, above the enumeration limit {}",
+                "the claim has separately written or native forms, which only enumeration compares, and the block has {n_bits} AIG input bits (enumeration limit {}) and {work} units of enumeration work (limit {MAX_ENUM_WORK})",
                 limits.enum_bits
             ),
         ));

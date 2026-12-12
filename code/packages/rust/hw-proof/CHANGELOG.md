@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.1.0] - issues #20800 and #20801
 
+### Security
+- Enumeration work budget: `limits::MAX_ENUM_WORK` = 2^30 units (64-lane words times AND nodes
+  plus port bits plus one, plus 64 lanes of port bits, input bits and 8 when a native form is
+  cross-checked). `enum_bits` bounded patterns but not time; a hostile netlist within 30
+  input bits and with many AND nodes could stall `gen`/`check` for hours. Over the budget `prove`
+  takes the SAT path only (a claim that needs enumeration is `HW10`) and `enumerate` refuses
+  (`HW01`). Tests in `tests/enum_work.rs`.
+- Two diagnostics echoed netlist port names raw (the native-form output-width refusal and the
+  vacuous per-group control); both now go through `echo` like every other caller-controlled text.
+
 ### Added
 - `BvDomain` with a `Concrete` (64 lanes) and a `Symbolic` (bit-blaster AIG) implementation.
 - `comb-equiv` and `step-equiv` claims with optional `Env` (structurally checked: `HW10` if it reads state) and `Inv`.

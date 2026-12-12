@@ -223,7 +223,7 @@ describe("AuthoringEditor", () => {
     fireEvent.click(within(screen.getByRole("group", { name: "Block 1: Paragraph" })).getByRole("button", { name: "Remove block" }));
     await screen.findByText("Block removed.");
     expect(session.project.documents[0]!.body.children).toHaveLength(7);
-    expect(screen.getByRole("heading", { name: "Block 1: Heading" })).toHaveFocus();
+    await waitFor(() => expect(screen.getByRole("heading", { name: "Block 1: Heading" })).toHaveFocus());
   });
 
   it("persists undo and redo and announces a bounded failure without advancing state", async () => {

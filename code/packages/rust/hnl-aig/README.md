@@ -235,7 +235,10 @@ sort key is a fingerprint of the name, so name bytes are scanned once (grammar a
 and compared only inside runs of equal fingerprint (the duplicate check); `get` binary
 searches the fingerprint, then compares bytes. The adversarial ceiling case (5,242,880
 symbols, 256-byte names sharing a 248-byte prefix) takes about 1 s in release (13 s with a
-sort on the names themselves); an ignored test pins it under 2 s and 256 MB.
+sort on the names themselves); an ignored test pins it under 256 MB and under 2 s, or under
+4 times a floor timed on the same machine (one read of every name word and one sort of the
+16-byte keys) when the floor alone passes half a second, as on a shared CI runner under memory
+pressure.
 
 **The fingerprint is unkeyed, so collisions can be crafted** (the 2026-12-08 review built a
 5,242,880-name multicollision in milliseconds). Correctness does not depend on it: a

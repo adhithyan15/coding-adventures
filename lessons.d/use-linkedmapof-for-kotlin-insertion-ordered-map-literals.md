@@ -1,3 +1,7 @@
+---
+category: Compiler / VM / language pipeline
+---
+
 # Use linkedMapOf for Kotlin insertion-ordered map literals
 
 Kotlin's standard insertion-ordered map factory is `linkedMapOf`; `linkedMap`

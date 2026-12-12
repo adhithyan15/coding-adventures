@@ -250,7 +250,7 @@ that is `tested` until the reverse path covers it.
 
 | Component | Trusted? | Where its trust goes |
 |---|---|---|
-| `lean-kernel` (VER11a section 4) | **Yes** | `kernel.checker.correct` (c); `kernel.logic.consistent` (open until decided) |
+| `lean-kernel` (VER11a section 4) | **Yes** | `kernel.checker.correct` (c); `kernel.logic.consistent` ((a) floor once bucket-file revision 2 is signed; VER11a Q5) |
 | PIF reader, SHA-256, import resolver, gate-binding code, **printer** (VER32 1.1) | **Yes** | `pif.reader.correct`, `tcb.pif.gate-binding`, **`tcb.pif.printer`** (all (c)); the printer covers goals **and definitions**, which the model-file signature relies on; the always-present `tcb.report.checker-correct` |
 | **Reviewed semantics files** (layered): PIF prelude, **ADL prelude layers**, WIR semantics, the **ADL-WIR value encoding**, each lane's subset semantics and grammar | **Reviewed text signed by digest**: where *meaning* trust sits | `pif.prelude.faithful`, `adl.prelude.faithful` (b); `wir.semantics.lean-faithful` (c); `adl.wir-abi.faithful` (b); `src.<lane>.lean-semantics.faithful` (c) |
 | **Platform compilers and runtimes** and the layers below | **Trusted, bucket (a)** ("We can definitely trust the compiler. Everything else has to be verified.") | `tcb.<lane>-toolchain.trusted` and the VER31 (a) ids |
@@ -1601,7 +1601,7 @@ ADL-006 rows.
 | Id | Bucket | Opened by | Closes by |
 |---|---|---|---|
 | `kernel.checker.correct` | (c) | any kernel-checked claim | independent agreement (VER11a Q6, KRN-019) |
-| `kernel.logic.consistent` | (c) open until decided (proposed (a)) | any kernel-checked claim | owner decision (VER11a Q5) |
+| `kernel.logic.consistent` | (a), floor (VER11a Q5, decided 2026-11-23, confirmed 2026-12-07); in force once revision 2 is signed | any kernel-checked claim | none: a floor cannot be discharged |
 | `pif.reader.correct`, `tcb.pif.gate-binding`, **`tcb.pif.printer`**, `tcb.report.checker-correct` | (c) | A2 | VER32 routes; the printer id covers goals **and** model files (`parse(print(F)) = F`) |
 | `pif.prelude.faithful` | (b) | A2 | signature on the PIF prelude digest |
 | **`adl.prelude.faithful`** *(new, per layer)* | (b) | A2 | signature on each layer digest; helpers also covered by the specification lemmas (5.10) |
