@@ -6,6 +6,11 @@ only fixed fixtures through VER35af's ordinary runtime staging. Preserve the
 original candidate-free count probe and its public API. This slice does not
 admit installed sources or establish semantic completeness or qualification.
 
+VER35ai extends only context selection and application composition: the same
+native binary may accept the single closed installed-codec literal, while no
+arguments preserve the fixed fixture behavior. The original ah slice did not
+include that installed composition. All bounds and diagnostic limits remain.
+
 ## Fixed native producer
 
 Use Rust1.100.0 compiler commit0ef1bc386059596dada8fb65b50425aab2ea637a,
