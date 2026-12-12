@@ -28,11 +28,11 @@ Require each library basename to match its role and a 16-hex Cargo artifact
 suffix as libROLE-HASH.rlib. Read without following symlinks or accepting
 hardlinks/special/unstable files. Verify expected SHA-256 and only a minimal
 nonempty ar-format premise; do not load or decode Rust/native metadata on the
-host. Bound pin bytes64KiB, library bytes64MiB each/256MiB combined, relative
+host. Bound pin bytes64KiB, library bytes64MiB each/128MiB combined, relative
 paths1024 bytes/16 components, and harness source256KiB. Capture the fixed
 trusted tool checkout's wasm-leb128 runtime_capability.rs, not an override
 source path, and verify its caller-pinned hash.
-The observed prebuilt set is about132MiB; the bound is a ceiling, not a claim
+The observed prebuilt set is about123MiB; the bound is a ceiling, not a claim
 of minimality. Shared-cache hardlinks are not admitted: the trusted application
 may prepare private exclusive copies and pin those actual bytes. Do not relax
 the untrusted-file reader's alias policy or claim this preparation proves source
