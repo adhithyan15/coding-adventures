@@ -163,6 +163,16 @@ The image is built offline (`docker import` of a rootfs tarball containing the t
 * The container-ring negative control runs the sabotage `io-uring` with the in-process filter **off**; the container's profile alone must kill it (exit status 159 = 128 + SIGSYS). `socket` is deliberately not used for this: it is in the start-up set because runc needs it.
 * The profile has no argument predicates (`write` fd, `PROT_EXEC`): those are ring 1's job.
 
+The exported rootfs must be readable/traversable by the container's unprivileged
+UID independently of the host build's umask. Before archiving, normalize only
+this rootfs: directories to `0755`, payload regular files (the executable and
+its loader/library closure) to `0555`. Remove inherited write/set-id bits;
+reject symlinks and special entries rather than following them. Preserve source
+payload bytes and source permissions. The enclosing host scratch directory
+remains private `0700`; normalization must never widen it. Keeping owner write
+on directories preserves host cleanup. The container remains read-only and no
+capability/syscall allowance is added by these archive metadata changes.
+
 If Docker or its daemon is unreachable the layer reports `not-live` with the reason (and fails if `RCG_REQUIRE_DOCKER=1`).
 
 ## 8. Negative controls (mandatory)
