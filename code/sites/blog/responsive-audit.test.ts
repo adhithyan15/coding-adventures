@@ -201,6 +201,8 @@ describe("runAudit", () => {
     const report = await runAudit({ mounts: [{ dir: "/d", dest: "" }], allowMissingManifest: true, bounds: { concurrency: 1 } }, fakeHost(files), driver);
     expect(report.verdict).toBe("FAIL");
     expect(report.summary.routesByStatus["load-error"]).toBe(2);
+    expect(report.statesRun).toEqual([]);
+    expect(report.statesNotRun.map((state) => state.state)).toEqual(expect.arrayContaining(["context:light-portrait", "context:dark-portrait", "context:light-landscape", "context:dark-landscape"]));
     expect(driver.workers).toBe(3); // one initial + one replacement per failed route
     expect(driver.closed).toBe(3);
   });
@@ -213,6 +215,8 @@ describe("runAudit", () => {
     })));
     expect(report.routes[0]!.findings[0]).toMatchObject({ kind: "load-error", context: "unknown" });
     expect(report.routes[0]!.widthsAudited).toEqual([320, 360]);
+    expect(report.statesRun).toEqual(["javascript-disabled", "context:light-portrait"]);
+    expect(report.statesNotRun.map((state) => state.state)).toEqual(expect.arrayContaining(["context:dark-portrait", "context:light-landscape", "context:dark-landscape"]));
   });
 
   it("refuses omitted, duplicate, and mismatched context evidence", async () => {

@@ -20,7 +20,7 @@ landscape evidence for **every inventoried route**. Each route is loaded under
 four contexts: light portrait (the existing baseline), dark portrait, light
 landscape and dark landscape. Each context measures the route at five viewport
 pairs. Portrait pairs are `320x800`, `360x800`, `390x844`, `768x1024` and
-`1280x800`; landscape pairs are `568x320`, `640x360`, `844x390`, `1024x768` and
+`1280x1600`; landscape pairs are `568x320`, `640x360`, `844x390`, `1024x768` and
 `1280x800`. Widths are recorded with their corresponding heights, so landscape
 evidence cannot be inferred from a width-only resize of a tall portrait page.
 JavaScript stays disabled in this slice.
@@ -30,8 +30,11 @@ and finding is keyed by context id and viewport dimensions. Every route records
 the exact context/viewport pairs completed; missing, duplicate or failed pairs
 make the report `INCOMPLETE` (a blocking finding still makes it `FAIL`). The
 route HTML sha256 continues to identify the exact bytes served. Report-level
-`statesRun` lists only the four contexts actually attempted, and each remaining
-PF02 state remains `NOT_RUN` with a reason. A `PASS` requires complete evidence
+`statesRun` lists only states with at least one completed browser probe. A
+context with no completed probe is added to `statesNotRun`; route coverage shows
+partial cells even when that context ran on another route. If the browser is
+unknown, `statesRun` is empty. Every remaining PF02 state stays `NOT_RUN` with a
+reason. A `PASS` requires complete evidence
 for all four contexts and every viewport pair, reconciliation of each manifest,
 and no blocking findings. This slice still does not claim full PF02 acceptance.
 
@@ -186,8 +189,9 @@ Exit status: 0 `PASS`, 1 `FAIL`, 2 `INCOMPLETE`, 3 usage/environment error
 `browser` (product/version), `widths`, `contexts` (id, theme, orientation and
 viewport pairs), `theme: "mixed"`, `statesRun`, `statesNotRun`,
 `policy`, `bounds`, `mounts` (with manifest status), `reconciliation`, `summary`
-(counts by kind and context/viewport, routes by status), `routes[]` (relative
-path, URL, sha256, size, status, per-kind width aggregates, exact
+(counts by kind and context/viewport, routes by status), `coverageProblems`
+(invalid declared context matrix), `routes[]` (relative path, URL, sha256, size,
+status, per-kind width aggregates, exact
 per-context/per-viewport counts, completed coverage cells, coverage errors,
 capped details) and `unexpectedRequests`.
 
