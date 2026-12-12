@@ -70,8 +70,9 @@ describe("document-level checks", () => {
   });
   it("preserves a caller font floor above the diagram minimum", () => {
     const result = run('<!doctype html><html><head><meta name="viewport" content="width=device-width"></head><body><p style="font-size:18px">ordinary text</p><figure class="diagram"><figcaption style="font-size:18px"><span class="diagram-title">title</span> <a href="#">full size</a></figcaption></figure></body></html>', { minFont: 20 });
-    expect(result.counts["small-text"]).toBe(2);
+    expect(result.counts["small-text"]).toBe(3);
     expect(result.findings).toEqual(expect.arrayContaining([
+      expect.objectContaining({ selector: expect.stringContaining("p"), rendered: 18, minimum: 20 }),
       expect.objectContaining({ selector: expect.stringContaining("span.diagram-title"), rendered: 18, minimum: 20 }),
       expect.objectContaining({ selector: expect.stringContaining("a"), rendered: 18, minimum: 20 }),
     ]));
