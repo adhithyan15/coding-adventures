@@ -33,7 +33,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(REPO / "code" / "scripts"))
 
-import release_gate as rg  # noqa: E402 — the script directory is added above
+import release_gate as rg
 
 CT = REPO / "code" / "packages" / "rust" / "ct-compare"
 REPORT = json.loads((CT / "assurance_report.json").read_text("utf-8"))
@@ -403,11 +403,12 @@ class SignatureFormatTests(unittest.TestCase):
                             signature += signature_eol
                         captured: dict[str, object] = {}
 
-                        def fake_run(argv: list[str], cwd: Path, stdin: bytes | None = None, **_kwargs: object):
-                            captured["argv"] = argv
-                            captured["stdin"] = stdin
-                            captured["allowed"] = Path(argv[argv.index("-f") + 1]).read_bytes()
-                            captured["signature"] = Path(argv[argv.index("-s") + 1]).read_bytes()
+                        def fake_run(argv: list[str], cwd: Path, stdin: bytes | None = None,
+                                     *, _captured=captured, **_kwargs: object):
+                            _captured["argv"] = argv
+                            _captured["stdin"] = stdin
+                            _captured["allowed"] = Path(argv[argv.index("-f") + 1]).read_bytes()
+                            _captured["signature"] = Path(argv[argv.index("-s") + 1]).read_bytes()
                             return subprocess.CompletedProcess(argv, 0, b"", b"")
 
                         with self.subTest(signer_eol=repr(signer_eol),
@@ -562,7 +563,7 @@ def _tgz(members: dict[str, bytes], link: str | None = None) -> bytes:
 class ArtifactTests(unittest.TestCase):
     def test_members_and_byte_identity(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            art = Path(tmp) / "a.crate"
+            art = Path(tmp) / "x-0.1.0.crate"
             art.write_bytes(_tgz({"x-0.1.0/assurance_report.json": b"R", "x-0.1.0/ASSURANCE.md": b"A",
                                   "x-0.1.0/LICENSE": b"MIT License", "x-0.1.0/src/lib.rs": b""}))
             members = rg.artifact_members(art)
@@ -696,10 +697,10 @@ class PipelineTests(unittest.TestCase):
             self.assertEqual(rg.main(["--repo-root", str(repo), "assurance", "--package", pkg]), 0)
             self.assertEqual(rg.main(["--repo-root", str(repo), "assurance", "--package", pkg, "--check"]), 0)
             _commit(repo, {f"{pkg}/ASSURANCE.md": (repo / pkg / "ASSURANCE.md").read_text("utf-8")})
-            members = {f"x-0.1.0/{name}": (repo / pkg / name).read_bytes()
+            members = {f"coding_adventures_ct_compare-0.1.0/{name}": (repo / pkg / name).read_bytes()
                        for name in ("assurance_report.json", "ASSURANCE.md", "LICENSE", "src/lib.rs",
                                     "README.md", "CHANGELOG.md", "Cargo.toml")}
-            art = Path(tmp) / "x.crate"
+            art = Path(tmp) / "coding_adventures_ct_compare-0.1.0.crate"
             art.write_bytes(_tgz(members))
             required = rg.required_review_scope(repo, pkg, "rust", sorted(rg.artifact_members(art)))
             review = {"schema": rg.REVIEW_SCHEMA, "outcome": "pass", "reviewer": "t", "date": "2026-11-23",

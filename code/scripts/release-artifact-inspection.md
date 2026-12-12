@@ -1,0 +1,43 @@
+# Release artifact inspection
+
+`release_gate.py` uses the
+[VER35c profile](../specs/VER35c-artifact-inspection.md) to inspect `.crate` and
+`.tgz` inputs without extracting or executing their members. The gate supplies
+the expected archive root from the package metadata it is checking. A different
+root, unsafe/duplicate path, special entry or unsupported extension blocks the
+artifact check.
+
+`inspect_artifact` returns member bytes and the compressed SHA-256/length from
+the same opened file. The gate records those identities in its artifact object;
+it does not reopen the path to hash potentially different bytes.
+`artifact_members` remains a convenience wrapper, using the crate filename stem
+or npm's `package` root. The gate uses the complete inspection result.
+
+Compressed, expanded, payload, header, extension, path-index and read-operation
+budgets are independent. The reader checks both tar zero-block termination and
+the gzip checksum, including buffered/trailing input. Standard bounded PAX and
+GNU long names are supported under the profile; conflicting, duplicate,
+orphaned or unqualified attributes are refused. A lexical POSIX path check is
+not qualification of Windows/macOS filesystem aliases.
+
+The initial host reader requires POSIX descriptor-relative no-follow opens
+through every ancestor, a regular single-link file and stable descriptor
+metadata. Unsupported safe opens fail explicitly. The caller must own/seal its
+staging snapshot; the reader does not create an atomic snapshot or defend
+against a compromised host. Publication must still recheck approved bytes.
+
+These checks do not authenticate reports, establish source/artifact
+correspondence or authorize publication. Existing report/ASSURANCE/license,
+normalized-manifest, review, tier and hardware-signature checks remain in force.
+The stronger VER35 capability baseline still needs independent evidence checks.
+
+Run from the repository root:
+
+```sh
+python3 -m unittest discover -s code/scripts/tests -p test_release_artifact_inspection.py
+python3 -m unittest discover -s code/scripts/tests -p test_release_gate.py
+ruff check code/scripts/release_gate.py code/scripts/tests/test_release_gate.py \
+  code/scripts/tests/test_release_artifact_inspection.py
+```
+
+The archive regression suite is also registered through a portfolio-check shard.

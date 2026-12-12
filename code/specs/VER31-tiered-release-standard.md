@@ -445,6 +445,11 @@ every publish job of every language, and in a dry-run mode on demand.
   `--check` the committed `ASSURANCE.md`), `lane-report` and `verify-tag`. The
   workflow runs the copy of the script **on `main`**, not the tagged copy.
   `gate.json` is uploaded with the artifact.
+  Artifact inspection follows [VER35c](VER35c-artifact-inspection.md): bounded
+  safe one-open input, an explicit archive root, unambiguous paths/types,
+  complete tar/gzip framing and exact compressed byte identity. Its artifact
+  object includes inspected `file`, `sha256` and `length`. Parser consistency
+  does not replace source/evidence validation or authorization.
 - **The tool is in bucket (c).** The gate program is ours and unverified, like
   `ca-assurance-report` (`tcb.report.checker-correct`). Its tests are the
   evidence; the release notes say so.

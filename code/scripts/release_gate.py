@@ -90,19 +90,23 @@ from __future__ import annotations
 
 import argparse
 import base64
+import gzip
 import hashlib
 import json
+import os
 import re
+import stat
 import subprocess
 import sys
 import tarfile
 import tempfile
-from collections.abc import Iterable
+import tomllib
+import zlib
+from collections.abc import Iterable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
-from typing import Any
-
-import tomllib
+from typing import Any, BinaryIO
 
 # ---------------------------------------------------------------------------
 # Constants
@@ -126,6 +130,15 @@ MAX_JSON_BYTES = 8 * 1024 * 1024
 MAX_TEXT_BYTES = 1024 * 1024
 MAX_ARTIFACT_MEMBER_BYTES = 8 * 1024 * 1024
 MAX_ARTIFACT_MEMBERS = 20_000
+MAX_ARTIFACT_BYTES = 64 * 1024 * 1024
+MAX_ARTIFACT_EXPANDED_BYTES = 128 * 1024 * 1024
+MAX_ARTIFACT_PAYLOAD_BYTES = 64 * 1024 * 1024
+MAX_ARTIFACT_PAX_BYTES = 64 * 1024
+MAX_ARTIFACT_PATH_BYTES = 1024
+MAX_ARTIFACT_PATH_DEPTH = 32
+MAX_ARTIFACT_PATH_NODES = 40_000
+MAX_ARTIFACT_PATH_METADATA_BYTES = 16 * 1024 * 1024
+MAX_ARTIFACT_READS = 100_000
 
 # The meaning of each bucket is fixed HERE, in code, not in the data file.  If
 # the data could say `c: blocks_proved: false`, one edit to a JSON file would
@@ -882,32 +895,298 @@ def check_review(repo: Path, pkg_rel: str, required: list[str]) -> dict:
 # ---------------------------------------------------------------------------
 
 
-def artifact_members(artifact: Path) -> dict[str, bytes]:
-    """Read every regular file of a ``.crate`` / ``.tgz`` without extracting.
+@dataclass(frozen=True)
+class InspectedArtifact:
+    """Members and compressed identity from one opened, unchanged input."""
 
-    The leading directory (``<name>-<version>/`` for a crate, ``package/``
-    for npm) is stripped.  Links, absolute names, ``..`` and oversize members
-    are refused: we inspect, we never write to disk.
+    members: dict[str, bytes]
+    sha256: str
+    length: int
+
+
+@contextmanager
+def _artifact_file(path: Path) -> Iterator[BinaryIO]:
+    """No-follow every component; a linked parent is as unsafe as a leaf link.
+
+    This is a qualified POSIX host boundary, not a cross-platform filesystem
+    abstraction. No input is written, and unsupported safe opens fail closed.
     """
+    if (os.name != "posix" or not hasattr(os, "O_NOFOLLOW")
+            or not hasattr(os, "O_DIRECTORY") or os.open not in os.supports_dir_fd):
+        raise GateError("ARTIFACT", "safe no-follow opens are unavailable")
+    if ".." in path.parts:
+        raise GateError("ARTIFACT", "parent traversal in artifact input")
+    parts = Path(os.path.abspath(path)).parts[1:]
+    if not parts:
+        raise GateError("ARTIFACT", "artifact input must be a regular file")
+    directory = leaf = None
+    try:
+        flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+        directory = os.open("/", flags)
+        for part in parts[:-1]:
+            next_directory = os.open(part, flags, dir_fd=directory)
+            os.close(directory)
+            directory = next_directory
+        leaf = os.open(parts[-1], os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW,
+                       dir_fd=directory)
+        with os.fdopen(leaf, "rb", buffering=0) as handle:
+            leaf = None  # fdopen owns it, including on parser failure.
+            yield handle
+    finally:
+        if leaf is not None:
+            os.close(leaf)
+        if directory is not None:
+            os.close(directory)
+
+
+class _ArtifactBudget:
+    """Cap the requested allocation BEFORE a gzip read, not after expansion.
+
+    The compressed layer also hashes everything read. The expanded layer
+    counts headers, extension bodies and padding, not just returned payloads.
+    """
+
+    def __init__(self, reader: Any, limit: int, *, hashing: bool = False):
+        self.reader = reader
+        self.limit = limit
+        self.length = 0
+        self.reads = 0
+        self.digest = hashlib.sha256() if hashing else None
+
+    def read(self, size: int = -1) -> bytes:
+        self.reads += 1
+        if self.reads > MAX_ARTIFACT_READS:
+            raise GateError("ARTIFACT", "archive read-operation budget exceeded")
+        remaining = self.limit - self.length
+        requested = remaining + 1 if size < 0 else min(size, remaining + 1)
+        data = self.reader.read(requested)
+        self.length += len(data)
+        if self.length > self.limit:
+            raise GateError("ARTIFACT", "archive byte budget exceeded")
+        if self.digest is not None:
+            self.digest.update(data)
+        return data
+
+
+def _artifact_exact(reader: _ArtifactBudget, length: int) -> bytes:
+    data = reader.read(length)
+    if len(data) != length:
+        raise GateError("ARTIFACT", "truncated archive framing or payload")
+    return data
+
+
+def _artifact_body(reader: _ArtifactBudget, size: int) -> bytes:
+    body = _artifact_exact(reader, size)
+    padding = _artifact_exact(reader, (-size) % 512)
+    if any(padding):
+        raise GateError("ARTIFACT", "nonzero archive payload padding")
+    return body
+
+
+def _artifact_root(artifact: Path, expected_root: str | None) -> str:
+    if artifact.suffix == ".crate":
+        root = artifact.stem if expected_root is None else expected_root
+    elif artifact.suffix == ".tgz" and expected_root in (None, "package"):
+        root = "package"
+    else:
+        raise GateError("ARTIFACT", "unsupported artifact format or root")
+    if not isinstance(root, str) or not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.+-]{0,254}", root):
+        raise GateError("ARTIFACT", "invalid expected artifact root")
+    return root
+
+
+def _artifact_path(name: str, directory: bool, root: str) -> str:
+    if len(name.encode("utf-8", errors="strict")) > MAX_ARTIFACT_PATH_BYTES:
+        raise GateError("ARTIFACT", "archive path exceeds its byte limit")
+    if any(ord(ch) < 32 or 127 <= ord(ch) < 160 or ch in "\\:" for ch in name):
+        raise GateError("ARTIFACT", "unsafe archive path character")
+    if directory:
+        name = name.removesuffix("/")
+    parts = name.split("/")
+    if (len(parts) > MAX_ARTIFACT_PATH_DEPTH
+            or any(part in ("", ".", "..") or len(part.encode("utf-8")) > 255 for part in parts)
+            or parts[0] != root or (len(parts) == 1 and not directory)):
+        raise GateError("ARTIFACT", "noncanonical archive path or unexpected root")
+    return name
+
+
+def _artifact_pax(body: bytes) -> dict[str, str]:
+    """Parse every bounded POSIX length/key/value record, with no last-wins.
+
+    TarInfo's normal archive parser discards duplicate keys and can ignore an
+    incomplete suffix. Here all bytes must belong to a complete unique record.
+    """
+    allowed = {"path", "size", "mtime", "atime", "ctime", "uid", "gid", "uname", "gname"}
+    result: dict[str, str] = {}
+    position = 0
+    while position < len(body):
+        space = body.find(b" ", position, position + 12)
+        digits = body[position:space] if space >= 0 else b""
+        if not re.fullmatch(rb"[1-9][0-9]{0,9}", digits):
+            raise GateError("ARTIFACT", "malformed PAX record length")
+        end = position + int(digits)
+        if end > len(body) or end <= space + 2 or body[end - 1:end] != b"\n":
+            raise GateError("ARTIFACT", "malformed PAX record framing")
+        key_value = body[space + 1:end - 1].split(b"=", 1)
+        if len(key_value) != 2:
+            raise GateError("ARTIFACT", "malformed PAX attribute")
+        key, value = (part.decode("utf-8", errors="strict") for part in key_value)
+        if key not in allowed or key in result:
+            raise GateError("ARTIFACT", "duplicate or unsupported PAX attribute")
+        if key == "size":
+            if not re.fullmatch(r"0|[1-9][0-9]{0,9}", value) or int(value) > MAX_ARTIFACT_MEMBER_BYTES:
+                raise GateError("ARTIFACT", "invalid PAX size")
+        elif key in {"mtime", "atime", "ctime"}:
+            if len(value) > 64 or not re.fullmatch(r"-?[0-9]+(?:\.[0-9]+)?", value):
+                raise GateError("ARTIFACT", "invalid PAX time")
+        elif key in {"uid", "gid"}:
+            if not re.fullmatch(r"[0-9]{1,10}", value) or int(value) > 0xFFFFFFFF:
+                raise GateError("ARTIFACT", "invalid PAX owner")
+        elif key in {"uname", "gname"} and (
+            len(value.encode("utf-8")) > 255
+            or any(ord(ch) < 32 or 127 <= ord(ch) < 160 for ch in value)
+        ):
+            raise GateError("ARTIFACT", "invalid PAX owner name")
+        result[key] = value
+        position = end
+    return result
+
+
+def _artifact_stamp(info: os.stat_result) -> tuple[int, ...]:
+    return (info.st_dev, info.st_ino, info.st_size, info.st_mode, info.st_uid,
+            info.st_gid, info.st_nlink, info.st_mtime_ns, info.st_ctime_ns)
+
+
+def inspect_artifact(artifact: Path, *, expected_root: str | None = None) -> InspectedArtifact:
+    """VER35c: bounded gzip plus fixed-block standard-library tar headers.
+
+    Explicit framing avoids a general tar iterator accepting a malformed header
+    or EOF after its first valid file. No private tar normalization hooks, member
+    extraction, path reopen or candidate code execution is used.
+    """
+    root = _artifact_root(artifact, expected_root)
     out: dict[str, bytes] = {}
-    with tarfile.open(artifact, "r:gz") as tar:
-        members = tar.getmembers()
-        if len(members) > MAX_ARTIFACT_MEMBERS:
-            raise GateError("ARTIFACT", "too many members")
-        for member in members:
-            if member.isdir():
-                continue
-            if not member.isfile():
-                raise GateError("ARTIFACT", f"non-regular member {member.name}")
-            parts = PurePosixPath(member.name).parts
-            if member.name.startswith("/") or ".." in parts or len(parts) < 2:
-                raise GateError("ARTIFACT", f"unsafe member name {member.name}")
-            if member.size > MAX_ARTIFACT_MEMBER_BYTES:
-                raise GateError("ARTIFACT", f"member {member.name} too large")
-            handle = tar.extractfile(member)
-            assert handle is not None
-            out[str(PurePosixPath(*parts[1:]))] = handle.read()
-    return out
+    # None denotes an inferred directory, True an explicit directory, False a
+    # file. One bounded index avoids storing every ancestor in separate maps.
+    paths: dict[str, bool | None] = {}
+    path_bytes = 0
+    global_pax: dict[str, str] = {}
+    pending_pax: dict[str, str] = {}
+    pending_name = None
+    pending = False
+    global_pending = False
+    count = total = 0
+    try:
+        with _artifact_file(artifact) as handle:
+            before = os.fstat(handle.fileno())
+            if not stat.S_ISREG(before.st_mode) or before.st_nlink != 1:
+                raise GateError("ARTIFACT", "artifact input must be a regular single-link file")
+            if before.st_size > MAX_ARTIFACT_BYTES:
+                raise GateError("ARTIFACT", "compressed artifact exceeds its byte limit")
+            raw = _ArtifactBudget(handle, MAX_ARTIFACT_BYTES, hashing=True)
+            with gzip.GzipFile(fileobj=raw, mode="rb") as gzip_stream:
+                expanded = _ArtifactBudget(gzip_stream, MAX_ARTIFACT_EXPANDED_BYTES)
+                while True:
+                    header = _artifact_exact(expanded, 512)
+                    if header == bytes(512):
+                        if _artifact_exact(expanded, 512) != bytes(512) or pending or global_pending:
+                            raise GateError("ARTIFACT", "invalid tar end marker or orphaned metadata")
+                        # Drain through gzip EOF, validating its checksum and all
+                        # padding. A second hidden archive is nonzero here.
+                        while chunk := expanded.read(64 * 1024):
+                            if any(chunk):
+                                raise GateError("ARTIFACT", "nonzero data after tar end marker")
+                        break
+                    count += 1
+                    if count > MAX_ARTIFACT_MEMBERS:
+                        raise GateError("ARTIFACT", "too many archive headers")
+                    magic = header[257:265]
+                    if magic not in (tarfile.POSIX_MAGIC, tarfile.GNU_MAGIC):
+                        raise GateError("ARTIFACT", "unsupported tar header layout")
+                    # GNU's numeric extra-time area occupies the POSIX prefix
+                    # bytes. Decode only actual text fields strictly below;
+                    # the standard-library parser still checks the checksum
+                    # and numeric fields without treating those bytes as UTF-8.
+                    info = tarfile.TarInfo.frombuf(header, "utf-8", "surrogateescape")
+                    for field in (header[:100], header[157:257], header[265:297], header[297:329]):
+                        field.split(b"\0", 1)[0].decode("utf-8", errors="strict")
+                    kind = header[156:157]
+                    if info.size < 0 or info.mode < 0 or info.mode & ~0o777:
+                        raise GateError("ARTIFACT", "invalid archive size or privilege mode")
+                    if kind in (tarfile.XHDTYPE, tarfile.XGLTYPE):
+                        if pending or info.size > MAX_ARTIFACT_PAX_BYTES:
+                            raise GateError("ARTIFACT", "conflicting or oversized PAX header")
+                        attributes = _artifact_pax(_artifact_body(expanded, info.size))
+                        if kind == tarfile.XGLTYPE:
+                            if "path" in attributes or "size" in attributes:
+                                raise GateError("ARTIFACT", "global PAX path/size is unsupported")
+                            global_pax.update(attributes)
+                            global_pending = True
+                        else:
+                            pending_pax, pending = attributes, True
+                        continue
+                    if kind == tarfile.GNUTYPE_LONGNAME:
+                        if pending or not 1 <= info.size <= MAX_ARTIFACT_PATH_BYTES + 1:
+                            raise GateError("ARTIFACT", "conflicting or oversized GNU long name")
+                        body = _artifact_body(expanded, info.size)
+                        if not body.endswith(b"\0") or b"\0" in body[:-1]:
+                            raise GateError("ARTIFACT", "invalid GNU long-name terminator")
+                        pending_name, pending = body[:-1].decode("utf-8", errors="strict"), True
+                        continue
+                    if kind not in (tarfile.REGTYPE, tarfile.AREGTYPE, tarfile.DIRTYPE) or info.linkname:
+                        raise GateError("ARTIFACT", "non-regular or linked archive member")
+                    directory = kind == tarfile.DIRTYPE
+                    # frombuf strips directory slashes and converts V7 aliases.
+                    # Restore the actual header spelling before validating it.
+                    name = header[:100].split(b"\0", 1)[0].decode("utf-8", errors="strict")
+                    prefix = (header[345:500].split(b"\0", 1)[0].decode("utf-8", errors="strict")
+                              if magic == tarfile.POSIX_MAGIC else "")
+                    if prefix:
+                        name = prefix + "/" + name
+                    attributes = global_pax | pending_pax
+                    name = attributes.get("path", pending_name if pending_name is not None else name)
+                    size = int(attributes["size"]) if "size" in attributes else info.size
+                    path = _artifact_path(name, directory, root)
+                    parts = path.split("/")
+                    ancestors = ["/".join(parts[:i]) for i in range(1, len(parts))]
+                    if ((path in paths and (paths[path] is not None or not directory))
+                            or any(paths.get(parent) is False for parent in ancestors)):
+                        raise GateError("ARTIFACT", "duplicate or conflicting archive path")
+                    fresh = {node for node in [*ancestors, path] if node not in paths}
+                    added_bytes = sum(len(node.encode("utf-8")) for node in fresh)
+                    if (len(paths) + len(fresh) > MAX_ARTIFACT_PATH_NODES
+                            or path_bytes + added_bytes > MAX_ARTIFACT_PATH_METADATA_BYTES):
+                        raise GateError("ARTIFACT", "archive path-index budget exceeded")
+                    path_bytes += added_bytes
+                    for parent in ancestors:
+                        paths.setdefault(parent, None)
+                    paths[path] = directory
+                    if directory:
+                        if size:
+                            raise GateError("ARTIFACT", "directory member contains a payload")
+                    else:
+                        if size > MAX_ARTIFACT_MEMBER_BYTES or total + size > MAX_ARTIFACT_PAYLOAD_BYTES:
+                            raise GateError("ARTIFACT", "archive payload budget exceeded")
+                        out[path[len(root) + 1:]] = _artifact_body(expanded, size)
+                        total += size
+                    pending_pax, pending_name, pending = {}, None, False
+                    global_pending = False
+            if (raw.length != before.st_size
+                    or _artifact_stamp(before) != _artifact_stamp(os.fstat(handle.fileno()))):
+                raise GateError("ARTIFACT", "artifact input changed while being inspected")
+            if not out:
+                raise GateError("ARTIFACT", "empty artifact")
+            assert raw.digest is not None
+            return InspectedArtifact(out, raw.digest.hexdigest(), raw.length)
+    except GateError:
+        raise
+    except (OSError, EOFError, ValueError, UnicodeError, tarfile.TarError, zlib.error):
+        raise GateError("ARTIFACT", "invalid or unreadable artifact archive") from None
+
+
+def artifact_members(artifact: Path) -> dict[str, bytes]:
+    """Convenience inspection; the gate uses the complete one-read identity."""
+    return inspect_artifact(artifact).members
 
 
 def check_artifact(members: dict[str, bytes], report_bytes: bytes, assurance_bytes: bytes) -> dict:
@@ -1479,12 +1758,15 @@ def run_check(ctx: Context) -> dict:
                             "ca-assurance-report --check passed and the package BUILD reproduced its "
                             "evidence byte-for-byte"))
     if ctx.artifact is not None:
-        members = artifact_members(ctx.artifact)
+        root = f"{manifest.registry_name}-{ctx.version}" if ctx.lang == "rust" else "package"
+        inspected = inspect_artifact(ctx.artifact, expected_root=root)
+        members = inspected.members
         floor.append(check_artifact(members, report_bytes, expected_assurance))
         floor.append(check_shipped_manifest(members, ctx.lang, manifest, ctx.version))
         required = required_review_scope(repo, ctx.pkg_rel, ctx.lang, sorted(members))
         floor.append(check_review(repo, ctx.pkg_rel, required))
-        artifact_info = {"file": ctx.artifact.name, "sha256": sha256_hex(ctx.artifact.read_bytes())}
+        artifact_info = {"file": ctx.artifact.name, "sha256": inspected.sha256,
+                         "length": inspected.length}
     else:
         floor.append(_check("F10b", "report ships verbatim", "not-run", "no artifact built"))
         floor.append(_check("F4", "security review", "not-run", "no artifact to scope the review"))
