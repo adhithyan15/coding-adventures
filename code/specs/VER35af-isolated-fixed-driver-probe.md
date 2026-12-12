@@ -43,7 +43,13 @@ budget and bounded cleanup; composition remains finite (three sessions).
 Keep ordinary1MiB transport/512KiB decoded limits. Positive requires exit0,
 empty streams and exactly ver35-fixed-driver-observation-v1 LF followed by a
 canonical decimal local definition count and final LF. Bound count1..4096 and
-require the pinned valid fixture's expected count2. The reviewed probe checks
+require the pinned valid fixture's expected count4: crate root, the explicit
+function and two implicit standard-library imports. The first live run
+correctly refused an initial count2 assumption. The pinned compiler's
+[standard-library injection](https://github.com/rust-lang/rust/blob/0ef1bc386059596dada8fb65b50425aab2ea637a/compiler/rustc_builtin_macros/src/standard_library_imports.rs)
+adds extern crate std and the edition2021 prelude use item before analysis.
+This explains the selected fixture count without mistaking all definitions
+for callable bodies or effects. The reviewed probe checks
 contiguous local indices/root internally; the exported count remains a
 self-reported diagnostic, not an independent compiler receipt. Negative
 requires exit1, empty stdout, specific E0308 diagnostic and no observation.
