@@ -619,6 +619,9 @@ workflow.
 VER35x quarantines the Rust lane: it has contents-read permission only, no
 release environment/OIDC capability, and prepares then refuses. It does not
 ask for environment approval while its qualified exact-byte sender is absent.
+VER35y also quarantines unsupported Python/native-Python and Ruby jobs: they
+have read-only unconditional refusals, no candidate builds/matrices and no
+publishing identity or deployment approval. Job relationships remain explicit.
 
 GitHub runs `publish.yml` as it exists at the tagged commit, so the checks in that
 YAML are only as trustworthy as the commit. A tag on an unmerged commit could carry
@@ -670,8 +673,8 @@ tag carries.
 |---|---|---|
 | crates.io | Unavailable under VER35x: trusted-main preparation followed by unconditional refusal, without publishing identity or environment approval. A qualified exact-byte sender requires separate review. | Unavailable: no manual Cargo bootstrap escape. Registry/account setup is separate owner work after sender/evidence/artifact-bound approval qualification. |
 | npm | OIDC with `npm publish --provenance --access public`, no token | npm has no pending publishers either. The owner verifies the gate's tarball (below) and publishes it once (`npm publish <tarball>`, with security-key 2FA), then registers the trusted publisher (repository, `publish.yml`, environment `release`). The scope `@coding-adventures` requires the owner to create the npm organisation first. |
-| PyPI | OIDC (existing), with PyPI's attestations | Pending publishers make OIDC possible from the first version. Existing registrations that do not pin environment `release` are re-registered before LV-007a ships. |
-| RubyGems | API key (existing) | LV-007c: move to trusted publishing. |
+| PyPI | Unavailable under VER35y: no candidate build, native matrix, upload action, publishing environment or OIDC grant. Each distribution/platform profile needs separate qualification. | Unavailable until exact distribution/evidence/approval and trusted sender qualification. Pending-publisher account setup remains separate owner work. |
+| RubyGems | Unavailable under VER35y: no gemspec/package/push execution or secret binding. | No API-key/manual bootstrap escape. A future qualified transport and account setup require separate review/owner action. |
 
 **Verifying a gated artifact by hand:** `gh attestation verify <artifact> --repo
 <owner>/coding-adventures --signer-workflow

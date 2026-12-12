@@ -21,9 +21,9 @@
 #   attest       installs nothing, checks out nothing: re-hashes the gated
 #                artifact against gate.json and attests its provenance. The
 #                only job with id-token/attestations outside `release`.
-#   publish-*    other configured registry lanes retain environment `release`.
-#                The Rust lane prepares exact bytes and refuses; no identity or
-#                environment approval is granted while its sender is unavailable.
+#   publish-*    npm retains its existing transport, separately unqualified.
+#                Rust prepares then refuses; Python/Ruby refuse without builds.
+#                Quarantined lanes have no publishing identity/environment.
 #
 # Triggers:
 #
@@ -744,159 +744,55 @@ jobs:
           # No NODE_AUTH_TOKEN: npm exchanges the OIDC token itself.
           npm publish "judged/$ARTIFACT_FILE" --provenance --access public --ignore-scripts
 
-  # ── Python: Pure package (sdist + wheel, Linux only) ──────────
-  # Gated (VER31): the gate job refuses Python until LV-007c gives these
-  # packages reports and moves their build into the gate job.
+  # ── Python/Ruby: unsupported profiles refuse without identity or builds ──
   publish-python-pure:
+    name: Python pure publication (unavailable)
     needs: [parse-tag, verify-tag, judge]
     if: needs.parse-tag.outputs.language == 'python' && needs.parse-tag.outputs.has_native == 'false'
     runs-on: ubuntu-latest
-    environment: release
     permissions:
-      id-token: write  # OIDC for Trusted Publishers
+      contents: read
     steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          ref: ${{ github.sha }}
+      - name: Refuse unavailable package profile
+        run: |
+          echo "::error::Python pure publication profile is unavailable; no build or upload is authorized."
+          exit 1
 
-      - name: Set up Python
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
-        with:
-          python-version: '3.13.17'
-
-      - name: Install build tools
-        run: pip install --disable-pip-version-check build==1.6.1
-
-      - name: Build sdist and wheel
-        env:
-          PKG_DIR: ${{ needs.parse-tag.outputs.pkg_dir }}
-        run: python -I -m build "$PKG_DIR"
-
-      - name: Publish to PyPI
-        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
-        with:
-          packages-dir: "${{ needs.parse-tag.outputs.pkg_dir }}/dist/"
-
-  # ── Python: Native extension (maturin, OS x Python matrix) ───
-  #
-  # When a package contains Cargo.toml, it's a Rust/PyO3 native
-  # extension. We build platform-specific wheels on all three
-  # major OSes and for multiple Python versions, then upload
-  # everything to PyPI in one shot. Gated like publish-python-pure.
-  # ────────────────────────────────────────────────────────────────
   publish-python-native-build:
+    name: Python native build (unavailable)
     needs: [parse-tag, verify-tag, judge]
     if: needs.parse-tag.outputs.language == 'python' && needs.parse-tag.outputs.has_native == 'true'
-    strategy:
-      matrix:
-        include:
-          # Linux — builds manylinux wheels (fastest)
-          - os: ubuntu-latest
-            target: x86_64
-          # macOS — Apple Silicon (arm64)
-          - os: macos-latest
-            target: aarch64
-          # macOS — Intel (x86_64)
-          - os: macos-15-intel
-            target: x86_64
-          # Windows — x86_64
-          - os: windows-latest
-            target: x64
-      fail-fast: false
-    runs-on: ${{ matrix.os }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          ref: ${{ github.sha }}
+      - name: Refuse unavailable package profile
+        run: |
+          echo "::error::Python native build profile is unavailable; no build or upload is authorized."
+          exit 1
 
-      - name: Build wheels with maturin
-        uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b # v1.51.0
-        with:
-          args: --release --out dist
-          working-directory: ${{ needs.parse-tag.outputs.pkg_dir }}
-
-      - name: Upload wheel artifacts
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: wheels-${{ matrix.os }}-${{ matrix.target }}
-          path: ${{ needs.parse-tag.outputs.pkg_dir }}/dist/*.whl
-
-  # Collect all platform wheels + build sdist, then publish
   publish-python-native-upload:
+    name: Python native publication (unavailable)
     needs: [parse-tag, verify-tag, judge, publish-python-native-build]
     if: needs.parse-tag.outputs.language == 'python' && needs.parse-tag.outputs.has_native == 'true'
     runs-on: ubuntu-latest
-    environment: release
     permissions:
-      id-token: write  # OIDC for Trusted Publishers
+      contents: read
     steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          ref: ${{ github.sha }}
-
-      - name: Build sdist (source distribution)
-        uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b # v1.51.0
-        with:
-          command: sdist
-          args: --out dist
-          working-directory: ${{ needs.parse-tag.outputs.pkg_dir }}
-
-      - name: Download all wheel artifacts
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
-        with:
-          pattern: wheels-*
-          path: dist/
-          merge-multiple: true
-
-      - name: Copy sdist to dist
-        env:
-          PKG_DIR: ${{ needs.parse-tag.outputs.pkg_dir }}
+      - name: Refuse unavailable package profile
         run: |
-          cp "$PKG_DIR/dist/"*.tar.gz dist/ 2>/dev/null || true
+          echo "::error::Python native publication profile is unavailable; no build or upload is authorized."
+          exit 1
 
-      - name: Publish to PyPI
-        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
-        with:
-          packages-dir: dist/
-
-  # ── Ruby: Build and publish gem ───────────────────────────────
-  # Gated (VER31); LV-007c moves RubyGems to trusted publishing.
   publish-ruby:
+    name: Ruby publication (unavailable)
     needs: [parse-tag, verify-tag, judge]
     if: needs.parse-tag.outputs.language == 'ruby'
     runs-on: ubuntu-latest
-    environment: release
+    permissions:
+      contents: read
     steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          ref: ${{ github.sha }}
-
-      - name: Set up Ruby
-        uses: ruby/setup-ruby@7eaac3fe3108dfb746bef3a3c1a21344d57923c7 # v1.348.0
-        with:
-          ruby-version: '3.4.12'
-
-      - name: Build gem
-        env:
-          PKG_DIR: ${{ needs.parse-tag.outputs.pkg_dir }}
+      - name: Refuse unavailable package profile
         run: |
-          cd "$PKG_DIR"
-          gem build *.gemspec
-
-      - name: Publish to RubyGems
-        env:
-          PKG_DIR: ${{ needs.parse-tag.outputs.pkg_dir }}
-          # gem push reads the key from the environment, so it is never
-          # written to disk or spliced into the script text.
-          GEM_HOST_API_KEY: ${{ secrets.RUBYGEMS_API_KEY }}
-        run: |
-          cd "$PKG_DIR"
-          gem push *.gem
+          echo "::error::Ruby publication profile is unavailable; no build or upload is authorized."
+          exit 1

@@ -31,6 +31,7 @@ Quarantine is not a completed publisher. A separately reviewed sender must bind
 complete source/evidence/policy/artifact-bound hardware approval to exact
 prepared bytes, contain credentials and qualify origin/redirect/response/retry
 semantics. Old tagged workflows and external account/ruleset/publisher settings
-are not retroactively secured. Other registry lanes are unchanged and retain
-their independent qualification requirements. F13 stays unavailable.
+are not retroactively secured. VER35x changes Rust only; VER35y separately
+quarantines unsupported Python/native-Python and Ruby lanes. npm retains its
+independent qualification requirements. F13 stays unavailable.
 See VER35x and #21228/#21183. No registry/account/key operation occurs here.

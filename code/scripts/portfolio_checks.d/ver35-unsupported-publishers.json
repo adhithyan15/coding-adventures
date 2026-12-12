@@ -1,0 +1,6 @@
+{
+  "description": "VER35y unsupported Python/native-Python/Ruby jobs retain relationships but have no candidate build/upload identity, only closed unconditional profile refusal and mutation controls.",
+  "commands": [
+    ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_ver35_unsupported_publishers.py"]
+  ]
+}
