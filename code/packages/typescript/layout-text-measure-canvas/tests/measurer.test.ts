@@ -14,7 +14,7 @@
  * pixel accuracy of the underlying Canvas API, which is a browser concern.
  */
 
-import { describe, it, expect, beforeEach } from "vitest";
+import { describe, it, expect, beforeEach } from "@coding-adventures/test-bootstrap";
 import {
   createCanvasMeasurer,
   fontSpecToCss,

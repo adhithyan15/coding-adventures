@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Changed
+
+- Migrated test runner from Vitest (`vitest`, `@vitest/coverage-v8`) to
+  `@coding-adventures/test-bootstrap` and Node's native test runner
+  (`node --test --experimental-transform-types` with
+  `--experimental-test-coverage --test-coverage-lines=80`).
+
 ### Fixed
 
 - Prefer `fontBoundingBoxAscent + fontBoundingBoxDescent` (constant per font+size) for the reported height instead of `actualBoundingBoxAscent + actualBoundingBoxDescent` (which varies with which glyphs appear in the word). The per-glyph envelope caused words like "Heading" (has an ascender 'd') and "on" (x-height only) to report different heights at the same font size, which the inline formatting context then aligned bottoms of — leaving jittery baselines across a line. Falls back to the actualBoundingBox on older engines that do not populate the fontBoundingBox fields.

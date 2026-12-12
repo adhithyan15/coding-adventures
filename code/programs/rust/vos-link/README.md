@@ -30,6 +30,12 @@ VOS/Cargo/contract syntax and incorporates the raw file digests into the
 snapshot fingerprint. A reviewed descriptor can issue a configuration label
 only after joining the pinned contract value, direct getter, typed example,
 and that example's actual validated parent verdict from the same snapshot.
+Each reviewed descriptor also pins its exact typed implementation kind and
+canonical ordered obligation list. Descriptor matching requires captured
+dependency metadata and compares those pins even when the descriptor has no
+configuration label; generic host-snapshot validation remains dependency-
+optional. The reviewed-match fingerprint v2 includes these descriptor pins,
+while the generic host and dependency fingerprints keep their existing form.
 
 An implementation of a contract package (VOS02 R1-R4) does not write its own
 `.warrant`.  The document is **generated**: the contract package's contract block, the
