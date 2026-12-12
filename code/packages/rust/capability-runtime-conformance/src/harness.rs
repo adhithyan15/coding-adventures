@@ -1629,6 +1629,128 @@ mod linux {
         }
 
         #[test]
+        fn configured_proxy_defaults_are_absent_from_the_real_container_environment() {
+            // Use synthetic configuration, never the owner's proxy values.
+            // /usr/bin/env is only an environment probe; the separate live
+            // package gate verifies arming and the container negative control.
+            let config = pure_config(scratch("proxy-defaults"), "{}");
+            let guard = ScratchDir::new(&config, "proxy-defaults").unwrap();
+            let docker_config = guard.path().join("docker-config");
+            std::fs::create_dir(&docker_config).unwrap();
+            std::fs::write(
+                docker_config.join("config.json"),
+                r#"{"proxies":{"default":{
+                "httpProxy":"http://synthetic.invalid:9",
+                "httpsProxy":"http://synthetic.invalid:9",
+                "ftpProxy":"http://synthetic.invalid:9",
+                "allProxy":"http://synthetic.invalid:9",
+                "noProxy":"synthetic.invalid"}}}"#,
+            )
+            .unwrap();
+            let docker = which("docker");
+            let run = |args: &[String]| {
+                Command::new(docker.as_ref().unwrap())
+                    .arg("--config")
+                    .arg(&docker_config)
+                    .args(args)
+                    .env_clear()
+                    .output()
+                    .unwrap()
+            };
+            if docker.is_none() || !run(&["info".into()]).status.success() {
+                assert!(
+                    std::env::var_os("RCG_REQUIRE_DOCKER").is_none(),
+                    "Docker required for configured-proxy regression"
+                );
+                eprintln!("NOT-LIVE configured-proxy regression: Docker unavailable");
+                return;
+            }
+            let rootfs = guard.path().join("rootfs");
+            std::fs::create_dir_all(rootfs.join("rcg")).unwrap();
+            let env = which("env").expect("environment probe executable");
+            std::fs::copy(&env, rootfs.join("rcg/test")).unwrap();
+            let ldd = Command::new("ldd").arg(env).output().unwrap();
+            assert!(
+                ldd.status.success(),
+                "probe loader closure must be available"
+            );
+            for lib in parse_ldd(&String::from_utf8_lossy(&ldd.stdout)) {
+                let dest = rootfs.join(lib.trim_start_matches('/'));
+                std::fs::create_dir_all(dest.parent().unwrap()).unwrap();
+                std::fs::copy(lib, dest).unwrap();
+            }
+            normalize_container_rootfs(&rootfs).unwrap();
+            let archive = guard.path().join("rootfs.tar");
+            assert!(Command::new("tar")
+                .arg("-C")
+                .arg(rootfs)
+                .arg("-cf")
+                .arg(&archive)
+                .arg(".")
+                .status()
+                .unwrap()
+                .success());
+            let image = format!("rcg-proxy-{}:1", random_nonce("test"));
+            assert!(run(&[
+                "import".into(),
+                archive.to_string_lossy().into(),
+                image.clone()
+            ])
+            .status
+            .success());
+            // Remove only this test's imported image, including after a panic.
+            struct ImageCleanup(PathBuf, PathBuf, String);
+            impl Drop for ImageCleanup {
+                fn drop(&mut self) {
+                    let _ = Command::new(&self.0)
+                        .arg("--config")
+                        .arg(&self.1)
+                        .args(["rmi", &self.2])
+                        .env_clear()
+                        .output();
+                }
+            }
+            let _image = ImageCleanup(
+                docker.clone().unwrap(),
+                docker_config.clone(),
+                image.clone(),
+            );
+            let policy = RuntimePolicy::from_manifest_json(
+                r#"{"version":1,"package":"rust/harness-unit","capabilities":[],"justification":"Synthetic environment probe."}"#,
+                PolicyOptions::default())
+                .unwrap();
+            let profile = guard.path().join("profile.json");
+            std::fs::write(&profile, seccomp_profile_json(&policy)).unwrap();
+            let args = docker_args(
+                &policy,
+                &profile.to_string_lossy(),
+                &image,
+                &format!("rcg-proxy-{}", random_nonce("run")),
+                &["/rcg/test".into()],
+            );
+            let output = run(&args);
+            assert!(
+                output.status.success(),
+                "container environment probe failed"
+            );
+            let names: Vec<_> = String::from_utf8(output.stdout)
+                .unwrap()
+                .lines()
+                .map(|line| line.split('=').next().unwrap().to_owned())
+                .collect();
+            assert!(
+                names
+                    .iter()
+                    .all(|name| ["PATH", "HOME", "HOSTNAME"].contains(&name.as_str())),
+                "configured proxy defaults reached the process"
+            );
+            assert!(
+                !names.is_empty(),
+                "probe must actually report its environment"
+            );
+        }
+
+        #[test]
         fn launcher_closes_leaked_non_cloexec_descriptors_before_exec() {
             // Plain pipe: no O_CLOEXEC, exactly what a CI runner leaks.
             let mut pipe = [0i32; 2];

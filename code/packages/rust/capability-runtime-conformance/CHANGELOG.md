@@ -4,6 +4,11 @@
 
 ### Fixed
 
+- Suppress Docker client configuration's HTTP/HTTPS/FTP/ALL/NO proxy defaults,
+  in both cases, using unset-only `--env NAME` directives with the cleared
+  client environment. Keep the child environment audit strict and preserve
+  owner configuration and daemon selection. A real-container regression uses
+  a private synthetic proxy configuration; no proxy values are logged.
 - Normalize the exported container rootfs to traversable directories (0755)
   and read/execute-only payloads (0555). A restrictive host umask or a 0700
   source executable previously prevented uid 65534 from starting the test.

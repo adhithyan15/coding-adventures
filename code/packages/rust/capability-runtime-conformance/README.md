@@ -74,6 +74,11 @@ and payloads to 0555 even under a restrictive host umask. Links and special
 files in that export are refused. Source permissions are preserved, and the
 enclosing host staging directory remains private (0700).
 
+Docker client configuration may inject proxies even with a cleared client
+environment. The launcher explicitly unsets those proxy defaults before the
+container starts. It preserves your Docker configuration and keeps the child
+environment audit strict; proxy variables are never added to its allowlist.
+
 ## Modules
 
 | Module | Role |
