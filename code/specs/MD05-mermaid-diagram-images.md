@@ -219,7 +219,9 @@ files itself.
 ### 3.5 Bounds
 
 All enforced before the work they protect, none truncating:
-envelope bytes (<= 1 MiB), nodes (<= 200), edges (<= 400), label chars (<= 200),
+source UTF-8 bytes (<= 64 KiB, with an early UTF-16 code-unit rejection before
+encoding oversized strings), envelope bytes (<= 1 MiB), nodes (<= 200), edges
+(<= 400), label chars (<= 200),
 id bytes (<= 128), layout dimensions (each <= 4096 CSS px), SVG bytes (<= 256 KiB),
 instructions in the scene (<= 5000). Exceeding any bound is a `bound_exceeded`
 fallback. MD04's own (stricter-source) bounds apply upstream.
@@ -295,7 +297,13 @@ scrolling; failures identify the route and diagram occurrence.
 The refresh program validates both cached and freshly produced envelopes with the
 renderer's own `readEnvelope` (schema, bounds, hash binding), reports a corrupt
 cache file as `STALE`, and never writes an envelope the renderer would refuse. The
-renderer refuses a fence source over 64 KiB (`bound_exceeded`) before hashing it.
+renderer and refresh program refuse a fence source over 64 KiB of UTF-8 before
+hashing, cache lookup, or converter execution. Because JavaScript string length
+is measured in UTF-16 code units and UTF-8 uses at least one byte per code unit,
+a string longer than the byte limit is rejected before encoding. Only strings
+at or below that length reach UTF-8 byte counting, which is bounded to at most
+three bytes per code unit; the exact UTF-8 byte limit still governs acceptance,
+including multibyte and surrogate-pair input.
 
 Forme stages stay capability-typed: the renderer is a pure transform, and the
 spawn is one explicit grant on one program, per rule 18.
