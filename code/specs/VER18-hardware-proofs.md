@@ -43,10 +43,10 @@ formula, the discipline that keeps the result honest, and the file format of the
 that contract.
 
 ```text
-  HNL JSON (hierarchical, committed)                    spec side: Rust, word-level
-        |  flatten (gate-netlist-format, #21016)         (bit-blaster bv ops, NOT the same recipe)
+  HNL (hierarchical: builder or JSON)                   spec side: Rust, word-level
+        |  from_netlist (hnl-flat, #21039; uses flatten) (bit-blaster bv ops, NOT the same recipe)
         v                                                       |
-  flat HNL ---- hnl-aig (#20799) ----> AIG  (state bits and input bits are AIG inputs)
+  HNLF file --- hnl-aig (#20799) ----> AIG  (state bits and input bits are AIG inputs)
         |                              |   with  d(s,i), o(s,i)  as AIG edges
         |                              |                        |
         |                  +-----------+------------+-----------+
@@ -154,9 +154,14 @@ by construction.
 
 ### 3.1 What `hnl-aig` accepts
 
-`hnl-aig` (new Rust crate, #20799) turns **one flat HNL module** into a `bit_blaster::Aig`. It
-implements the semantics of this section, not the semantics of any simulator, so that it is an
-independent witness (section 4).
+`hnl-aig` (new Rust crate, #20799) turns **one HNLF file** ([hnl-flat-format.md](hnl-flat-format.md),
+read by the `hnl-flat` reader) into a `bit_blaster::Aig`. It implements the semantics of this section,
+which are those of HNLF section 1.5, not the semantics of any simulator, so that it is an independent
+witness (section 4).
+
+HNLF cannot express most of the rejected inputs below (a user-module cell, a second driver, an
+undriven bit), and its reader refuses the rest. The table stays normative: it is what the format
+excludes and why, and `hnl-aig` re-checks the rows marked "itself" without trusting the reader.
 
 **Accepted cell types** (the BUILTIN registry of `gate-netlist-format`, "Built-in primitive cell
 types"): `BUF`, `NOT`, `AND2..4`, `OR2..4`, `NAND2..4`, `NOR2..4`, `XOR2`, `XOR3`, `XNOR2`, `XNOR3`,
@@ -168,28 +173,40 @@ types"): `BUF`, `NOT`, `AND2..4`, `OR2..4`, `NAND2..4`, `NOR2..4`, `XOR2`, `XOR3
 |---|---|
 | `DLATCH` | Level-sensitive state. There is no clock edge to cut at, and "one step" has no meaning. |
 | `TBUF`, and any `INOUT` port | Tri-state needs a value `Z`. The model is two-valued (section 3.6). |
-| a cell whose `cell_type` is a user module | The input is not flat. Run `flatten` first (section 3.2). |
+| a cell whose `cell_type` is a user module | The input is not flat. Convert with `from_netlist` first (section 3.2). |
 | an input pin with no connection, or a net bit with no driver | There is no `X`. An undriven bit is a design error (rule R9), not a free input. |
 | a net bit with two drivers | Rule R8. Wired-OR is not modelled. |
-| a combinational cycle | Rule R10. `hnl-aig` MUST detect this itself (a depth-first walk that treats flip-flop `Q` outputs as roots) and MUST NOT rely on the validator having run. |
-| a clock pin connected to anything but one primary input, or a clock net that also feeds a non-`CLK` pin | One clock, used only as a clock (section 3.5). |
-| a flip-flop reset or set pin whose combinational fan-in cone reaches a flip-flop `Q` | Section 3.5: the asynchronous controls must be functions of primary inputs only. |
+| a combinational cycle | Rule R10. In HNLF this is one comparison per pin: a cell reads only ids smaller than its own (HNLF section 1). `hnl-aig` MUST re-check that comparison itself while building the AIG, and MUST NOT rely on the reader or a validator having run. |
+| a clock pin connected to anything but one primary input, or a clock net that also feeds a non-`CLK` pin or an output | One clock, used only as a clock (section 3.5). `hnl-aig` re-checks this itself. |
+| a flip-flop reset or set pin whose combinational fan-in cone reaches a flip-flop `Q` | Section 3.5: the asynchronous controls must be state-independent (HNLF section 1.4). `hnl-aig` re-checks this itself. |
 
 A cell type that is valid HNL but not listed (a future registry addition) is rejected as unknown. The
 importer fails closed.
+In `hnl-aig` the HNLF cell and flip-flop kinds are closed enums, so an unknown kind cannot be written in
+the input value at all, and the cell table is an exhaustive `match` with no wildcard arm: a kind added
+to `hnl-flat` is a build failure of `hnl-aig`, not a runtime guess. Resource limits (counts and an AND
+budget) are refusals too (`TooLarge`, finding `HW01`).
 
-### 3.2 Hierarchy: flatten first
+### 3.2 Hierarchy: convert to HNLF first
 
-The importer takes a flat module. Hierarchy is removed by `flatten()` of `gate-netlist-format`
-(#21016), which inlines user-module instances with deterministic hierarchical names
-(`parent/instance/cell`). Two consequences are normative:
+The importer reads HNLF only. A hierarchical HNL netlist reaches HNLF through `from_netlist` of the
+`hnl-flat` crate (HNLF section 5.1, #21039). That converter calls `flatten()` of `gate-netlist-format`
+(#21016), which inlines user-module instances and joins hierarchical names with `_`
+(`parent_instance_cell`, with `_1`, `_2` suffixes where a name would repeat). The converter's port,
+flop and cell orders are normative, so the same HNL netlist always gives the same HNLF bytes. Three
+consequences are normative:
 
-1. **The committed artefact is the hierarchical file.** `netlist_sha256` in a receipt (section 8) is
-   the SHA-256 of the committed HNL JSON file's bytes, so a reviewer hashes the file they can see.
-   The flat form is a deterministic function of it and carries no hash of its own.
-2. **`flatten` is in the trusted base.** Its correctness is an open id, `tcb.hnl.flatten-correct`
-   (section 9.2). Until a second, independent flattening path exists to compare
-   against, it is a stated assumption; the flat module MUST at least validate (rules R8, R9, R10, R13).
+1. **The bound artefact is the HNLF file.** The `netlist` field of a receipt (section 8.2) is
+   `hnlf-sha256:<hex>`, the SHA-256 of the HNLF file the claim was run on. That file is committed, so
+   a reviewer hashes the file they can see. The HNL source it came from is committed too, and `check`
+   mode re-runs `from_netlist` and requires byte-identical output.
+2. **Each block has its own HNLF file.** A block claim binds to the HNLF file `from_netlist` produces
+   with that block's module as the top. Its identity is the claim's `module-sha` (section 8.2).
+3. **`from_netlist` is in the trusted base** for any claim that relates an HNLF file to its HNL source.
+   Its correctness is the open id `tcb.hnl.from-netlist-correct` (section 9.2). It is attacked by the
+   HNLF section 5.3 lock-step tests, and the converted design MUST at least read back through the
+   HNLF reader, which enforces rules R8, R9, R10 and R13 by construction. A claim about the HNLF file
+   alone does not depend on it.
 
 Hierarchy preserved as data (#20798) is what makes compositional proofs possible later
 (section 10); it changes nothing in the flat semantics here.
@@ -225,21 +242,25 @@ that the AIG, hence the CNF and its digest, is deterministic (section 3.7).
 
 ### 3.4 Names, widths and order
 
-Nets have widths; the AIG has single bits. A net `n` of width `w` becomes bits `n[0]..n[w-1]`, LSB
-first. Slices follow the HNL `NetSlice` convention (`range(net, msb, lsb)` selects `lsb..=msb`).
+Nets have widths; the AIG has single bits. In the HNL source a net `n` of width `w` has bits
+`n[0]..n[w-1]`, LSB first, and slices follow the HNL `NetSlice` convention (`range(net, msb, lsb)`
+selects `lsb..=msb`). In HNLF every bit is already an integer id (HNLF section 1).
 
 The AIG **input order is canonical**, because it fixes the variable numbering and therefore the CNF
-digest in the receipts:
+digest in the receipts. It is the HNLF id order:
 
 ```text
   AIG inputs, in this order:
-    1. primary input bits, sorted by (port name, bit index)         the vector  i
-       (the clock port is NOT an input; the reset port, if any, IS)
-    2. flip-flop Q bits, sorted by (hierarchical cell name)         the vector  s
+    1. the input ids in ascending order, skipping the clock id       the vector  i
+       (the clock is NOT an input, because one AIG step is one clock edge;
+        a reset input, if any, IS)
+    2. the flop Q ids in ascending order (HNLF flop order)           the vector  s
 ```
 
-Primary outputs are listed in `(port name, bit index)` order and are edges `o(s,i)`. Next-state
-edges are listed in the same order as the state bits and are `d(s,i)`.
+Port order and flop order are fixed by `from_netlist` (HNLF section 5.1): ports in the order of the
+HNL top module's `ports` list, flops sorted by flattened instance name. Primary outputs are the HNLF
+output ids in file order, and are edges `o(s,i)`. Next-state edges are listed in the same order as
+the state bits and are `d(s,i)`.
 
 ### 3.5 The flop cut
 
@@ -338,9 +359,10 @@ a non-goal (section 13).
 
 ### 3.7 Determinism
 
-The same HNL bytes MUST produce the same AIG, the same CNF and the same digest on every machine and
-every run: no hash-map iteration order, no timestamps, no thread-dependent ordering. All sorted orders
-above are by UTF-8 byte order of the name. The AIG builder's structural hashing is deterministic.
+The same HNLF bytes MUST produce the same AIG, the same CNF and the same digest on every machine and
+every run: no hash-map iteration order, no timestamps, no thread-dependent ordering. All orders above
+are HNLF id orders, and every name-based order inside `from_netlist` is by byte order of the name.
+The AIG builder's structural hashing is deterministic.
 
 ### 3.8 Running example: a mod-3 counter
 
@@ -989,7 +1011,7 @@ hw-proof 1
 chip ingot4
 budget route conflicts 50000 check-work 2147483648
 enum-bits 30
-claim <id> netlist <sha256> module <name> module-sha <sha256> method <m> k <n|-> domain <d> cases <n|-> and <a> vars <v> clauses <c> cnf <sha256|-> spec <sha256> abs <sha256|-> iface <parts|-> inv <id|-> reset <id|-> env <id|-> verdict <v> collapsed <no|constant-fold|propagation-only|-> control <sat|killed|-> control-index <n|-> conj-controls <k/n|-> witness <witnessed|none> diff-start <loaded|reachable-only|-> label <label>
+claim <id> netlist <hnlf-sha256> module <name> module-sha <hnlf-sha256> method <m> k <n|-> domain <d> cases <n|-> and <a> vars <v> clauses <c> cnf <sha256|-> spec <sha256> abs <sha256|-> iface <parts|-> inv <id|-> reset <id|-> env <id|-> verdict <v> collapsed <no|constant-fold|propagation-only|-> control <sat|killed|-> control-index <n|-> conj-controls <k/n|-> witness <witnessed|none> diff-start <loaded|reachable-only|-> label <label>
 claim ...
 end
 ```
@@ -997,8 +1019,8 @@ end
 | Field | Meaning |
 |---|---|
 | `id` | the evidence id, `gate/<chip>/...` (section 8.5). Induction: `.../base` and `.../step`; a case split: `.../case/<name>`. |
-| `netlist` | SHA-256 of the committed HNL JSON bytes. |
-| `module`, `module-sha` | the module the claim is about and the hash of its canonical definition including every submodule it instantiates, so a block claim and a composition proof (section 10) can be shown to talk about the same block. |
+| `netlist` | `hnlf-sha256:<hex>`: the SHA-256 of the committed HNLF file the claim was run on (section 3.2). |
+| `module`, `module-sha` | the module the claim is about, and `hnlf-sha256:<hex>` of the HNLF file `from_netlist` produces with that module (and every submodule it instantiates) as the top. A block claim and a composition proof (section 10) can then be shown to talk about the same block. |
 | `method` | `enumerated`, `sat-drat`, `induction`; `k` the induction or BMC depth. |
 | `domain` | `full`, `restricted:<constraint-id>`, or `-` for a SAT row. |
 | `cases` | enumerated pattern count (`2^n` for `full`). |
@@ -1031,8 +1053,9 @@ Exit code: 0 pass, 1 findings, 2 no verdict (bad arguments, an engine that could
 
 ```text
   gate-netlist-format   (exists)  HNL model; flatten() and rules R8/R9/R10/R13 (#21016)
+  hnl-flat              (new)     HNLF reader/writer and from_netlist (#21039): the bound artefact
   hardware-vm           (exists)  cycle simulator E1 (#21017); needs load_state (section 4.1)
-  hnl-aig               (new)     flat HNL -> Aig + state/next-state edges (this document, section 3)
+  hnl-aig               (new)     HNLF -> Aig + state/next-state edges (this document, section 3)
   hw-proof              (new)     the engine: miter builders, solve loop, DRAT check, controls, receipts
                                   format, labels, findings. Chip-generic: no chip names in it.
   ingot4-proofs         (new)     the chip's claims: block specs, Inv, abs, ISA model binding, receipts
@@ -1170,7 +1193,7 @@ proposed in VER13's entry schema form; the text below is the content, not an edi
 | `gate.rom.latency-zero` | Program memory returns its byte in the same clock as the address, and answers every address. (Split out of `gate.memory.abstraction` for the ROM case.) | `refine` | declared model |
 | `gate.reset.async-controls-state-independent` | The asynchronous controls of every flip-flop are functions of primary inputs only (section 3.5) | `reset`, all sequential | structural check in `hnl-aig` (rejection `HW01`); discharged per netlist |
 | `gate.single-clock-domain` | one clock, rising edge only | all sequential | structural check in `hnl-aig`; discharged per netlist |
-| `tcb.hnl.flatten-correct` | `flatten()` preserves behaviour | any claim over a netlist that was flattened | differential test of the flat module against the hierarchy by a path other than `flatten` (when one exists) |
+| `tcb.hnl.from-netlist-correct` | `from_netlist` (including the `flatten()` it calls) preserves behaviour | any claim that relates an HNLF file to its HNL source, including composition condition 10 | lock-step differential of the HNLF file against the hierarchical HNL (HNLF section 5.3); a flattening path independent of `flatten()`, when one exists |
 | `tcb.hw-proof.control-faithful` | the control uses the real pipeline (section 7.2 rule 3) | every row | a test: the control path and the claim path share the builder |
 
 An id that a claim depends on and that is not in the catalogue is a refusal at the gate (VER31
@@ -1182,7 +1205,7 @@ can reach the gate; until then rows carry `unverified::` ids exactly as VER01 al
 | Claim kind | Depends on |
 |---|---|
 | `comb-equiv` (enumerated) | `gate.model.is-netlist`, `gate.primitives.correct` |
-| `comb-equiv` (sat-drat) | the above, `tcb.drat.checker-correct`, `tcb.bitblast.encoding-correct`, `tcb.hnl.flatten-correct` (if flattened), `tcb.hw-proof.control-faithful` |
+| `comb-equiv` (sat-drat) | the above, `tcb.drat.checker-correct`, `tcb.bitblast.encoding-correct`, `tcb.hnl.from-netlist-correct` (if the claim cites the HNL source), `tcb.hw-proof.control-faithful` |
 | `step-equiv`, `reset`, `invariant`, `bmc` | the above, `gate.sequential.ideal-dff`, `gate.single-clock-domain`, `gate.reset.async-controls-state-independent` (+ `gate.reset.single-clock` for `reset`) |
 | `refine` | all the above, `gate.memory.abstraction`, `gate.rom.latency-zero`, `gate.clocking.bounded-cycles-per-instruction`, `gate.isa-equivalence` (its discharge), `gate.isa-model.rust-not-warrant`, `gate.isa-model.matches-oracles` |
 
@@ -1200,7 +1223,7 @@ full-netlist miter. This document does both and compares them.
 
 1. **Block miters** (section 5.1, 5.2) for every block: ALU, decoder, program counter, accumulator and
    carry, register file, stack step.
-2. **Monolithic whole-CPU miter** (`refine`, section 5.6) over the flattened top-level netlist. This
+2. **Monolithic whole-CPU miter** (`refine`, section 5.6) over the top-level netlist's HNLF file. This
    is a proof about one concrete netlist and needs **no composition argument**, so VER29 section 14's
    ten conditions do not gate it. It is the first headline result.
 3. **Compositional proof, later and compared.** Replace each block instance in the top-level netlist
@@ -1226,10 +1249,10 @@ full-netlist miter. This document does both and compares them.
 | 4 | The coverage kinds are all present | functional (block miters) **and** timing: the clock count is the specification's `c` (`refine` (a)); observation (`obs`) where a claim cites the fetch trace |
 | 5 | Stateful layers have trace contracts | the `reset` + `invariant` + `refine` triple is a step claim over explicit state with a closure row (`Inv(s_c)` in (b)), as the amended condition 5 requires |
 | 6 | Every caller satisfies each contract's domain | a block claim under `Inv` or `Env` (section 5.2) has a domain; the top-level proof must show the actual connection satisfies it (the invariant at the instance's inputs). A block proved for all inputs has the whole domain |
-| 7 | Same build configuration and binary | `netlist_sha256` and `module-sha` bind both the block claim and the composition to the same module bytes; a block claim whose `module-sha` differs from the instance's module in the top netlist is invalid |
+| 7 | Same build configuration and binary | `netlist` and `module-sha` (both `hnlf-sha256`) bind the block claim and the composition to the same HNLF bytes; a block claim whose `module-sha` differs from the per-block HNLF identity of the instance's module in the top netlist is invalid |
 | 8 | Pure in its explicit state; deterministic | an AIG is stateless by construction (state is cut); the receipt's `diff-start` and determinism (section 3.7) are the evidence |
 | 9 | Panics and rejections are part of the contract | the netlist has no panics; the importer's *rejections* (section 3.1) are findings, never silent; X is not modelled (section 13) |
-| 10 | The netlist is the composition | hierarchy preserved as data (#20798) gives instance boundaries that are the block boundaries; the composition claim is "this netlist's instance of module `M` has `module-sha` equal to the module the block claim cites", plus `tcb.hnl.flatten-correct` for the flat form. This is the extraction-fidelity claim VER29 says no contract states: here it is a hash comparison |
+| 10 | The netlist is the composition | hierarchy preserved as data (#20798) gives instance boundaries that are the block boundaries; the composition claim is "this netlist's instance of module `M` has `module-sha` equal to the module the block claim cites", plus `tcb.hnl.from-netlist-correct` for the flat form. This is the extraction-fidelity claim VER29 says no contract states: here it is a hash comparison |
 
 Until condition 2 and the composition run exist (a later item), the monolithic miter is the only
 whole-CPU evidence, and the report MUST NOT describe the whole as "composed from proved blocks".
@@ -1518,6 +1541,8 @@ Proposals; made by the PRs that implement the corresponding slices. The review a
 * **`gate-netlist-format`:** `flatten()` and rules R8, R9, R10, R13 are #21016; a note that a flip-flop's
   asynchronous controls MUST be state-independent for the cut model (this document's section 3.5) is an
   addition to its "Sequential cell semantics".
+* **`hnl-flat-format.md` (HNLF, #21039):** the bound artefact. Its section 1.5 semantics are this
+  document's section 3.5, and its section 8 lists the amendments made here to match it.
 * **`hardware-vm`:** the Rust simulator exposes `load_state` (section 4.1).
 * **PF46 sections 10 and 11:** point at this document for the proof plan; the netlist builders may keep
   the Python names.
