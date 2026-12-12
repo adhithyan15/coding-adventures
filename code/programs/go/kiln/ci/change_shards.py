@@ -251,5 +251,3 @@ def action_graph(recipe, inputs, tools, platform, stages):
     test = dict(common, phase="test", steps=recipe["test"], outputs=[],
                 dependencies=[{"action": identity(build), "outputs": recipe["outputs"]}])
     return {"schema": "kiln-pilot-graph/1", "build": build, "test": test}
-
-
