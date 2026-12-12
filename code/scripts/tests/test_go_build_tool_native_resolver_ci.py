@@ -130,6 +130,7 @@ class NativeGoResolverCIGateTests(unittest.TestCase):
                     )
                     env = os.environ.copy()
                     env["GO_BUILD_TOOL_NATIVE_RESOLVER_OUTPUT"] = emitted
+                    env["TORCH_EMBEDDING_WARRANT_MODEL_OUTPUT"] = "false"
                     completed = subprocess.run(
                         [os.sys.executable, "-c", script],
                         cwd=root,
@@ -160,6 +161,8 @@ class NativeGoResolverCIGateTests(unittest.TestCase):
             BUILD_TOOL_CONFORMANCE_REQUIRED="false",
             BUILD_TOOL_SOURCE_REGISTRY_REQUIRED="false",
             CONSUMER_VALIDATION_RESULT="skipped",
+            TORCH_EMBEDDING_WARRANT_MODEL_REQUIRED="false",
+            TORCH_EMBEDDING_WARRANT_MODEL_RESULT="skipped",
         )
         cases = (
             ("true", "success", True),
@@ -217,18 +220,24 @@ class NativeGoResolverCIGateTests(unittest.TestCase):
                 env[name] = "success"
             env.update(
                 EVENT_NAME="pull_request",
+                FULL_BUILD="false",
                 PR_SHARDED="false",
                 REPOSITORY="example/repo",
                 PR_NUMBER="123",
                 EVENT_HEAD_SHA="a" * 40,
                 GH_TOKEN="test-token",
                 PATH=f"{temp}{os.pathsep}{env['PATH']}",
+                VOS_CORE_WINDOWS_REQUIRED="false",
+                VOS_CORE_WINDOWS_PACKAGES="[]",
+                VOS_CORE_WINDOWS_VALID="true",
                 NEURAL_FRAMEWORK_REQUIRED="false",
                 NEURAL_FRAMEWORK_RESULT="skipped",
                 ADJ_CONSUMER_REQUIRED="false",
                 BUILD_TOOL_CONFORMANCE_REQUIRED="false",
                 BUILD_TOOL_SOURCE_REGISTRY_REQUIRED="false",
                 CONSUMER_VALIDATION_RESULT="skipped",
+                TORCH_EMBEDDING_WARRANT_MODEL_REQUIRED="false",
+                TORCH_EMBEDDING_WARRANT_MODEL_RESULT="skipped",
                 GO_BUILD_TOOL_NATIVE_RESOLVER_REQUIRED="true",
             )
             cases = (
