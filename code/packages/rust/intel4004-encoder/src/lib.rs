@@ -26,7 +26,9 @@
 //! |----------|--------|-------|--------|
 //! | `LDM n`  | `1101 nnnn` (`0xD0 \| n`) | 1 | ACC ← 4-bit immediate `n` |
 //! | `LD r`   | `1010 rrrr` (`0xA0 \| r`) | 1 | ACC ← register `r` |
+//! | `ADD r`  | `1000 rrrr` (`0x80 \| r`) | 1 | ACC ← ACC + register `r` + carry-in |
 //! | `XCH r`  | `1011 rrrr` (`0xB0 \| r`) | 1 | ACC ↔ register `r` |
+//! | `CLC`    | `1111 0001` (`0xF1`) | 1 | carry ← 0 |
 //! | `JUN a`  | `0100 aaaa aaaaaaaa` | 2 | unconditional jump to 12-bit ROM addr |
 //!
 //! The 4004 has **no formal HLT** — `JUN 0x000` from ROM address 0
@@ -36,13 +38,17 @@
 //! ## Quick start
 //!
 //! ```
-//! use intel4004_encoder::{encode_ldm, encode_xch, HALT_LOOP};
+//! use intel4004_encoder::{encode_add, encode_clc, encode_ldm, encode_xch, HALT_LOOP};
 //!
 //! // LDM 5 = 0xD5
 //! assert_eq!(encode_ldm(5), 0xD5);
 //!
 //! // XCH r3 = 0xB3
 //! assert_eq!(encode_xch(3), 0xB3);
+//!
+//! // ADD r3 = 0x83; clear carry before an independent nibble addition.
+//! assert_eq!(encode_add(3), 0x83);
+//! assert_eq!(encode_clc(), 0xF1);
 //!
 //! // HALT_LOOP = [0x40, 0x00]  (JUN 0x000)
 //! assert_eq!(HALT_LOOP, [0x40, 0x00]);
@@ -65,6 +71,10 @@ pub const LD_OPCODE: u8 = 0xA0;
 /// it's the only way to put ACC's contents into a GP register.
 pub const XCH_OPCODE: u8 = 0xB0;
 
+/// `ADD r` — add register `r` and carry-in to ACC. High nibble. Form:
+/// `0x80 | (r & 0x0F)`.
+pub const ADD_OPCODE: u8 = 0x80;
+
 /// `JUN` high nibble — unconditional jump to a 12-bit ROM address.
 /// 2-byte instruction: `0100 aaaa aaaaaaaa`.
 pub const JUN_OPCODE: u8 = 0x40;
@@ -86,6 +96,9 @@ pub const RD_STATUS_OPCODE: u8 = 0xEC;
 
 /// `DCL` — select the RAM bank named by ACC.
 pub const DCL_OPCODE: u8 = 0xFD;
+
+/// `CLC` — clear carry. Fixed single-byte encoding.
+pub const CLC_OPCODE: u8 = 0xF1;
 
 // ===========================================================================
 // Canonical word constants
@@ -142,6 +155,18 @@ pub fn encode_ld(r: u8) -> u8 {
 #[inline]
 pub fn encode_xch(r: u8) -> u8 {
     XCH_OPCODE | (r & 0x0F)
+}
+
+/// Encode `ADD r` as a single byte. The register index is masked to four bits.
+#[inline]
+pub fn encode_add(r: u8) -> u8 {
+    ADD_OPCODE | (r & 0x0F)
+}
+
+/// Encode `CLC`, which clears the carry flag without changing ACC.
+#[inline]
+pub fn encode_clc() -> u8 {
+    CLC_OPCODE
 }
 
 /// Encode `JUN addr` as 2 bytes — high nibble + 12-bit address.

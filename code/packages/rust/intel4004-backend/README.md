@@ -11,13 +11,18 @@ commercial microprocessor** (1971).
   module-wide AOT global addressing.
 - `pub enum BackendError` for diagnostic reporting.
 
-## Covered CIR ops (v0.2.0)
+## Covered CIR ops (v0.3.0)
 
 | Family | Status |
 |--------|--------|
 | `const_*`, `ret_*`, `ret_void`, `mov_*` | ✓ |
+| `add_u4` | `LD lhs; CLC; ADD rhs`, modulo 16 |
 | `global_store`, `global_load` | 320-nibble RAM via DCL/FIM/SRC + WRM/RDM/WR0..3/RD0..3 |
-| Anything else | `None` (graceful fallback) |
+| Anything else, including other arithmetic/comparisons/labels | `None` (graceful fallback) |
+
+Each `add_u4` clears the 4004 carry input before `ADD`, so a preceding
+overflow cannot change Nib's modulo-16 semantics. Wider additions remain
+unsupported, and wide constants still fail with `ImmediateOutOfRange`.
 
 ## See also
 
