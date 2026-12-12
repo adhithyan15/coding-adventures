@@ -966,6 +966,531 @@ before the child command starts. A valid but absent or wrong-module target fails
 control after the command runs. The rest of the existing pass rules (exit status,
 single plan, no bailout and complete in-order point sequence) still apply.
 
+**Exact prebuilt supervision (VOS-D174; first slice).** For `vos-sched-fp-bitmap`
+only, Linux `BUILD` and Windows `BUILD_windows` run the existing `ghost` full
+positive invocation once, then its 17 generated controls serially against the
+exact test executable Cargo launched. The native Linux/Windows clear, positive run, controls, Linux coverage where
+applicable, and final `check-component` run inside one D174 owner process and
+the existing single 90-minute BUILD-line timer. Each control retains the
+existing 1200-second timeout; no `--no-run`, second build, extra timer, or
+budget extension is allowed. Darwin keeps its prior separate command sequence,
+including its conditional Linux-only coverage behavior; unsupported hosts refuse.
+On Darwin, the generated Unix BUILD explicitly keeps the previous positive Cargo
+command and its 17 existing D165 Cargo/negctl controls; they keep their existing
+acceptance and deadlines. The exact prebuilt runner is scoped to native Linux
+and Windows. Unsupported hosts fail closed instead of silently skipping it.
+
+On Linux and Windows, the positive Cargo invocation emits machine-readable JSON
+and configures one allowlisted, positive-only Cargo target runner for the active
+`rustc -vV` host triple. It must use Cargo's default host target: no `--target`,
+`CARGO_BUILD_TARGET`, or Cargo `build.target` override is permitted. The exact
+runner config and executable command are part of the invocation receipt. The runner records the
+actual executable path and argv, cwd, and approved child environment; it clears
+inherited child variables except for the fixed allowlist, captures stdout/TAP
+and stderr separately, and forwards the child's exact exit status. It never
+starts Cargo or uses shell interpolation. Cross-target builds, unapproved
+runners/wrappers, and ambiguous executable selection are refused.
+The D174 supervisor and Cargo runner require Python 3.11 or newer for its
+standard-library TOML input parser; they fail before Cargo starts on older
+interpreters. This does not change the existing generic `warrant_negctl.py`
+callers.
+
+The test runner pauses before launching the positive child until the
+orchestrator has parsed and accepted its matching `compiler-artifact` record and
+issued a one-use nonce permit. The artifact event must match package ID and
+manifest, integration-test target `warrant_evidence`, `kind=["test"]`,
+`crate_types=["bin"]`, `test=true`, and `src_path=tests/warrant_evidence.rs`.
+The event must report `opt_level="3"`, `debug_assertions=true`,
+`overflow_checks=true`, `test=true`, and `features=["ghost"]`. Record the
+artifact event’s `debuginfo` and compare it with the effective, approved Cargo
+profile setting for this invocation; do not hard-code a compiler-artifact
+value independent of the active CI configuration. In the Linux CI job,
+`CARGO_PROFILE_DEV_DEBUG=line-tables-only` is inherited by Cargo test, and a
+disposable `harness = false` probe observed `debuginfo="line-tables-only"`
+with the remaining settings above. Record its `fresh` boolean and accept either
+value only from this successful current invocation. The checked source/config inventory must also confirm the
+declared test target has `harness=false`. The Cargo event does not supply the
+native host triple, named profile, file size, or content digest: record the
+first two as invocation facts and measure the latter two locally. Exactly one
+matching artifact event, one successful `build-finished` event, and one runner
+invocation are allowed.
+
+Raw diagnostic files are byte records. On Windows, every OS descriptor used
+with `os.read` or `os.write` for captured or retained bytes must be opened with
+`O_BINARY`; do not route TAP, stderr, manifest, Cargo JSONL, timing, or private
+handoff bytes through text-mode descriptor semantics. Tests compare exact bytes
+including LF, CRLF, NUL, Ctrl-Z, and high-bit values, and enforce caps against
+physical bytes written.
+
+The live owner keeps an in-memory nonce-bound run context containing the exact
+invocation and artifact event, approved environment, source/config inventory
+digest and its file/byte counts, and positive-manifest identity. No reusable
+receipt is written to a package path or consumed by another BUILD line. The
+executable is checked as a regular, non-symlink/non-reparse file beneath the
+resolved target directory; inspect every parent component without following
+links. Verify length and SHA-256 after the artifact event and immediately
+before and after the positive run and each negative dispatch. The source/config inventory covers the Warrant spec, raw
+bindings, generated harness, test shim, Rust source, Cargo manifest/config and
+other pinned component inputs; it excludes the expected output manifest,
+build output, stable external lease metadata, and temporary captures.
+Re-enumerate file membership and contents before/after positive execution and
+each control. Inventory drift refuses subsequent dispatches. These static path and digest
+checks do not claim race-free loader behavior or compiler authenticity.
+
+Target-tree membership for a Cargo-added runner search entry MUST use canonical,
+drive/anchor-aware containment. An entry on another drive or UNC root is simply
+not inside the target tree; this comparison MUST NOT abort before the separate
+exact pinned-runtime and native-Linux sysroot checks are evaluated. A cross-root
+entry is still refused unless it independently matches one of those existing
+exact pins. This clarifies the existing target-tree-or-exact-pin policy and
+adds no new path, variable, or platform allowance.
+
+On native Linux, Cargo 1.100.0's test runner can append the selected Rustup
+sysroot's `lib` directory to `LD_LIBRARY_PATH`, in addition to the target-tree
+and target-libdir entries. Preserve the existing target-tree and exact native
+target-libdir allowances. After those existing allowances and the original
+loader baseline entries are matched, the Linux preflight may admit at most one
+additional unmatched `LD_LIBRARY_PATH` entry under this exception, beyond the
+existing target-tree and exact target-libdir allowances, and only when it is the exact
+absolute lexical path `<observed rustc sysroot>/lib`. Count only this one
+sysroot-lib exception; the existing target-tree and native target-libdir
+allowances remain independent and unchanged. Obtain the sysroot and target-libdir together
+with one guarded `rustc --print sysroot --print target-libdir --target <host>`
+query, replacing the existing target-libdir-only query; retain the same overall
+deadline, per-query 30-second limit, 64 KiB output cap and process-tree
+quiescence requirement. Parse exactly two nonempty absolute UTF-8 output lines
+in the reported order; remove only the line-ending CR in CRLF output, without
+whitespace trimming or canonicalizing a spelling into a match. Refuse query
+path spellings containing dot components, redundant separators, or trailing
+separators whenever path construction would rewrite them. The extra Cargo
+entry must be under the actual `LD_LIBRARY_PATH` key and byte-match the
+recorded derived sysroot-lib spelling before path
+and identity checks. Check every component of the reported sysroot and the
+queried target-libdir for links/reparse points. The target-libdir must remain
+within that sysroot and end in `rustlib/<host>/lib`, but its intermediate
+installation directory is the exact path rustc reported; do not assume it is
+named `lib` rather than `lib64`, `lib32`, or another configured libdir. Derive
+`<sysroot>/lib` separately. Enable the optional exception only when that exact
+derived directory exists as a safe canonical non-link directory; if it is
+absent or unsafe, keep the existing target-libdir allowance and refuse any
+sysroot-lib addition. The absolute root path `/` is a valid sysroot spelling;
+derive its `lib` path with native path-joining semantics. Preserve the approved
+loader-variable baseline spellings and order. The optional sysroot-lib entry
+may be absent. This exception applies only to native Linux `LD_LIBRARY_PATH`;
+it does not allow a prefix/subtree, path alias, `PATH`, `DYLD_*`, Windows, or
+Darwin additions. Other environment equality and loader-path rules are
+unchanged. Record the queried sysroot and the explicitly derived `sysroot/lib`
+pin as compiler facts, not as a Cargo artifact observation. This pins the
+loader directory used by the selected compiler; it does not establish
+compiler authenticity or race-free loader behavior.
+
+**Exact Windows Rustup toolchain PATH entry (VOS-D214).** On native Windows,
+Cargo may add the active Rustup toolchain's `bin` directory to `PATH` for the
+positive runner. Resolve the effective `RUSTC` exactly as the existing D174
+preflight does, and use that same selected executable for one guarded
+`rustc --print sysroot --print target-libdir --target <host>` query, replacing
+the Windows target-libdir-only query. Keep the existing three compiler/Cargo
+probes total, process-tree supervision, 30-second per-query deadline, 64 KiB
+output cap, and overall D174 deadline. Parse exactly two ordered, nonempty
+UTF-8 path lines, allowing only LF or CRLF line endings and an optional final
+newline. Do not trim or rewrite output. Both reported paths must use ordinary
+absolute drive-qualified Windows spelling; refuse UNC/device namespaces,
+drive-relative paths, dot components, repeated separators, redundant trailing
+separators (the canonical `C:\` drive-root spelling remains valid), and
+spellings that are aliases by case or short-name resolution.
+Check every path component for links/reparse points before resolution, then
+require exact case-sensitive string equality with the canonical resolved
+spelling. Revalidate the optional bin pin when Cargo's ready receipt is checked.
+The reported target-libdir must be within the reported
+sysroot and end in `rustlib/<exact host>/lib`; allow the compiler's actual
+intermediate lib directory name rather than assuming `lib`.
+
+Derive only the exact `<sysroot>\bin` path as an optional PATH pin, and enable
+it only when it is an existing canonical directory with no link/reparse
+component. If it is absent or unsafe, the existing target-libdir pin remains
+valid but no toolchain-bin PATH addition is admitted. After the approved PATH
+baseline has matched byte-for-byte and in order, allow at most one unmatched
+entry whose spelling exactly matches the recorded `<sysroot>\bin` pin and
+whose canonical identity is revalidated. Do not allow prefixes, siblings,
+case/short-name aliases, additional toolchain directories, or a generic copy
+of any Cargo-added environment path. This D214 exception applies only to
+`PATH`; it grants no additional `LD_LIBRARY_PATH`, `DYLD_*`, or other
+environment permission. Keep existing target-tree and exact runtime
+target-libdir allowances unchanged. Record the sysroot and optional bin pin
+through the existing approved facts, pins, and summary fields. Do not add a
+query, retry, rights, environment discard, timeout, or acceptance condition.
+This pins the selected compiler's reported directories; it does not establish
+compiler authenticity or loader-race freedom. Cargo-added Windows
+`LD_LIBRARY_PATH` entries outside the exact pins permitted by D214 alone,
+including the temporary external entry in run `47057361610` job `144153794270`,
+remain refused and receive the existing bounded refusal diagnostic. VOS-D216
+below defines one separate exact MSVC sysroot-lib pin; it does not admit that
+external entry or any other loader path.
+
+For an explicitly requested local review, `VOS_D174_KEEP_DIAGNOSTICS=1` retains
+an output-only diagnostic bundle in a second unique private directory under the
+verified Git lease namespace. The unset variable keeps the normal cleanup path;
+any other set value refuses before evidence clearing. The bundle may contain
+bounded projected Cargo JSONL records for admitted artifact and successful
+build-finished events, positive TAP and stderr, the validated new manifest,
+each control's raw TAP/stderr and timing result, plus non-secret approved input
+pins and numeric command outcomes. It must not contain the full environment,
+credentials, or a receipt usable by another run. It is never read for acceptance
+or reused as an input. Keep the first handoff directory separate and ephemeral.
+The diagnostic bundle is capped at 128 MiB and 64 files; capture, copy, and
+verification work stays inside the existing aggregate and per-control
+deadlines. Charge the same cap before staging each optional capture. A cap or
+write error fails the run. Malformed or unknown events, compiler prose, and
+environment-bearing events are not retained. The final `capture_complete`
+marker means only that the selected output bundle was copied and verified; it
+never means the supervisor or BUILD line succeeded and is never evidence. A
+terminal deadline or owner-close refusal may coexist with `capture_complete`.
+Before that marker, failed or interrupted capture stays incomplete. The owner may print the
+retained path for review, but it is not a package receipt or final-check input.
+
+Immediately before the positive run, preserve the existing safe
+`clear-evidence .` command and require `evidence/test-manifest.json` to be
+absent. After full successful Cargo and runner completion, require a newly
+present regular non-link manifest with schema `warrant-test-evidence-v1`, module
+`vos_sched_fp_bitmap`, current Warrant path/version/spec and source hashes,
+expected evidence seed, exactly the current 73 positive-suite rows and IDs, all
+passing and exactly matching the complete positive TAP plan and points. The
+manifest has no completion marker or timestamp; freshness is established by
+absence after safe clear and the newly written, fully validated content. Retain
+its bytes and identity through the final `check-component`, which independently
+checks current pins. If Cargo, runner, TAP or manifest validation fails, no
+negative control is dispatched.
+
+Before any preflight, establish one absolute 90-minute deadline. Before safe
+clear, acquire a nonblocking package lease in a private child directory under
+the trusted repository's common Git metadata, outside the component package.
+Resolve normal and linked worktrees from the trusted root; reject Git directory
+overrides and unsafe/unavailable metadata. Use a canonical alias-invariant
+package key and a stable no-follow, non-hardlinked regular lock file; verify
+directory/file ownership and permissions, never truncate, replace, or unlink it,
+and refuse unknown state. On POSIX, fsync state transitions; on Windows, lock a
+fixed byte and keep state separate. Set durable `DIRTY` before clear or any
+other evidence-mutating child. An orderly success or failure may restore
+`IDLE` only after every launched process tree is confirmed quiescent and no
+dispatch can follow. Success also requires all gates and manifest/source checks,
+including immediately before and after Linux coverage and final CC08.
+Interrupted or inconclusive teardown leaves `DIRTY`; later owners refuse before
+clear and do not use PID/time recovery. The lease remains held through CC08,
+which is last; no package receipt or cross-run receipt cache exists.
+
+Each negative run invokes `warrant_negctl.py --exact-generated` with the
+captured executable directly, package-root cwd, the exact plan fault/filter/
+attack and expected positive registered ID, and `WARRANT_EVIDENCE_OUT` unset.
+No Cargo process runs inside an individual control. A control passes
+only on the exact expected registered failure, a complete valid TAP plan and
+point sequence, no TODO/SKIP/bailout/signal/exception, no child left after
+cleanup, and the normal TF01 exit status 1. `test-bootstrap` uses exit 1 for
+failed outcomes or bailout, exit 2 for invalid arguments or generated-run
+setup, and exit 0 for all-pass; every other status fails. Timeout expiration
+always fails even if the expected TAP point appeared. Process-tree cleanup may
+use a bounded post-deadline grace period but cannot convert an expired run to a
+pass. The unchanged 1200-second deadline includes in-memory context, source and
+executable verification, launch, wait, TAP/exit checks and cleanup. All positive, negative, Linux coverage, and final CC08 work remains inside the
+single existing 90-minute BUILD timer on native Linux/Windows.
+Darwin retains the existing separate command sequence.
+
+`--exact-generated` does not change generic `warrant_negctl.py` callers. Before
+whole-stream/list construction or generic-judge handoff, exact mode checks raw
+TAP line length/count, decimal token length and value, declared plan count and
+the complete in-order sequence. It rejects non-ASCII or signed numeric
+spellings, leading zeros, overlong tokens and oversized counts before integer
+conversion, `range`, or expansion. For this pilot, the positive plan is exactly
+73 points, controls may declare at most 73, and decimal values are canonical
+ASCII digits of at most three bytes. The plan is at most 64 KiB/512 rows, the
+17 control IDs are at most 255 ASCII bytes, each JSON record is at most 1 MiB,
+Cargo JSON is at most 64 MiB/65,536 records/depth 64, paths at most 16 KiB,
+Windows child environment blocks at most 32,767 UTF-16 code units including
+entry terminators and the final NUL, the executable at most 512 MiB, source
+inventory at most 4,096 files/128 MiB, TAP lines at most 1 MiB and 65,536
+lines per stream, and each captured stream at most 64 MiB. Exceeding any cap
+fails before controls run.
+
+On Windows, request a detached launch (`DETACHED_PROCESS`) for each
+supervised process so it starts without an inherited console. The
+`CREATE_NO_WINDOW` flag alone can still leave a console host in the Job, as
+observed with the existing launcher. Keep the explicit stdio handles, atomic
+Job assignment, and process-group flag. A process can allocate a console
+later. Console hosts receive the same membership and lifetime checks as other
+processes.
+
+The supervisor retains the private Job object and observes its accounting; a
+signalled harness root is not itself proof that its Job is empty.
+Immediately after observing the owned root handle signalled, take the first
+Job accounting snapshot before waiting for either pipe to reach EOF. If
+`TotalProcesses >= 1` and `ActiveProcesses=0`, use the normal no-active-process
+path and require both pipe EOFs under the existing deadline; the cumulative
+total may exceed one because Cargo can have created children that already
+exited. If `ActiveProcesses > 0`, only a same-snapshot
+`TotalProcesses=1, ActiveProcesses=1` may enter the narrow accounting-lag path.
+That snapshot proves the atomically assigned harness root was the sole process
+ever associated with the Job. Any other nonzero combination, including
+`TotalProcesses > 1`, refuses immediately and cannot be rescued by a descendant
+exiting while pipes are drained.
+
+In the sole-root lag path, cache the signalled root's actual exit code, drain
+both pipes to EOF under the original deadline, then close only the owned
+signalled root-process handle while retaining the Job and pipe readers. Re-query
+under the same deadline: repeated `TotalProcesses=1, ActiveProcesses=1`
+snapshots may settle only to a fresh `TotalProcesses=1, ActiveProcesses=0`
+snapshot. Accept only after that real zero and both pipe EOFs. Any changed or
+inconsistent count, query/handle/stream error, missing root signal by the
+deadline, or deadline expiration remains a refusal and follows the existing Job
+termination and sticky-uncertainty path; never accept a child merely because it
+eventually exits. Emit observed total/active counts in bounded refusal
+diagnostics. No counts were captured for the earlier Windows refusal, so this
+rule does not attribute that historical event to accounting lag.
+
+**Refusal-only Job diagnostics (VOS-D201).** After the existing Windows Job
+enforcement path has refused a nonzero initial accounting snapshot, it may take
+one best-effort, fixed-capacity `JobObjectBasicProcessIdList` snapshot before
+ordinary bounded cleanup. It must preserve the refusal and original counts; the
+snapshot has no effect on acceptance, retry, cleanup policy, or the five-second
+cleanup bound. Use one pre-sized buffer for at most 16 PIDs. Validate
+`NumberOfAssignedProcesses`, `NumberOfProcessIdsInList`, required size, and
+arithmetic before reading entries. Do not resize or re-query to discover more
+members. Report an explicit truncation indicator and an omitted count only when
+that count is safely known; otherwise report it as unavailable.
+
+Check the existing absolute command deadline before the query, after it, and
+before each member inspection. If it has expired, omit remaining diagnostics;
+do not wait, retry, retain handles, or extend any deadline. For each listed PID,
+make at most one `OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE)`
+attempt. Query `IsProcessInJob` on that handle before querying its image name or
+state. Only if the same handle is confirmed to belong to the owned Job may its
+basename and zero-time signalled/running state be reported as a Job member. If
+membership is false or unavailable, do not associate an image name or state with
+the listed PID; a raced or unrelated process must remain unidentified. Report
+only the PID, confirmed basename/state and Job-membership result; each may be
+`unavailable`. A root label/basename may be reported when available from its
+owned handle. Close every diagnostic process handle before returning, including
+error paths. Never emit full paths, command lines, arguments, environment, user
+identity, or arbitrary exception details. Query failure, inaccessible members,
+truncation, or deadline exhaustion remains a refusal and must not interrupt the
+existing cleanup path. This is a raceable diagnostic snapshot, not a complete
+process-tree proof or an explanation of the historical extra member.
+
+**Test-only Windows interpreter PID discriminator (VOS-D215).** Add a native
+Windows test-only control that invokes `sys.executable` directly through the
+existing `spawn_in_job` API with the same command prelude, working directory,
+and approved child environment as the failing exact-generated tests:
+`[sys.executable, "-c", ...]`, `Path.cwd()`, and
+`warrant_negctl._exact_child_environment(dict(os.environ))`. The probe must not
+add interpreter flags that change startup behavior. The payload writes one canonical decimal
+`os.getpid()` line to stdout, flushes it, and remains alive until the test
+releases a bounded parent-owned handshake using two unique local named events:
+the child signals readiness after writing the PID, and the parent signals
+release after inspection. The test must frame exactly one PID line within its
+original monotonic deadline, validate the PID as a unique live
+member of the owned Job, compare it with the process ID returned by
+`CreateProcessW`, and capture the existing Job total/active counts plus one
+existing bounded refusal-only PID/member snapshot while the payload is live.
+The handshake must not start another process or rely on fixed-duration sleeps;
+the child must close both opened event handles.
+Reserve part of the original deadline for teardown; on every path, release the
+handshake if possible, terminate the owned Job under the remaining original
+deadline, and reap/close process, pipe, and Job handles. The probe fails if PID
+framing, live membership, or cleanup cannot be verified. Report only the
+bounded relation `equal` or `unequal` and necessary bounded PIDs, counts, and
+member statuses, and emit the relation only after verified cleanup; do not
+expose paths, argv, environment, or exception details.
+This result determines only whether this exact direct interpreter invocation
+on this runner used interpreter indirection. It does not identify any historical
+extra Job member, prove production quiescence, or alter D174 production
+classification, cleanup, timeout, fail-closed behavior, or acceptance.
+Non-Windows execution remains an explicit platform skip and is not evidence of
+native Windows behavior.
+
+The exact-generated `warrant_negctl.py` report must print
+`exit status: unavailable` when `launch_error` cannot establish whether the
+child started or whether its exit code is reliable. Do not infer `not started`
+from that shared error field or a sentinel return code, and do not change the
+runner tuple or acceptance decision. Preserve captured child TAP and report a
+reliable child status separately when one is available. The Windows stream
+overflow fixture must keep its child alive after flushing excess output so the
+existing supervisor, rather than fixture self-exit, terminates it within the
+unchanged test and cleanup bounds.
+
+**D174 unit-test host scope (VOS-D205).** Exact-generated tests that launch and
+supervise a child run only on native Linux and Windows, matching the supported
+supervisor platforms. On Darwin, mark only those process-supervision integration
+tests as not applicable; keep parser, configuration, and other platform-independent
+exact-mode tests running. Include an explicit unsupported-host refusal test so a
+host outside the supported set cannot silently pass as a supervised run. The raw
+capture-path integration test must create its scratch tree beneath a canonical
+private directory accepted by the existing no-link/reparse policy; do not relax
+that policy to accept `/var` or another noncanonical temp ancestor. Preserve
+Darwin's existing BUILD command sequence and generic `warrant_negctl.py` tests.
+
+**Immutable reference for manifest unit tests (VOS-D206).** Pure manifest and
+positive-roster tests must read a test-only reference emitted by the real Warrant
+writer from pinned fixture source, spec, and bindings. Record the reference's
+provenance and file digest, and assert its source/spec pins against those fixture
+inputs. The reference is only a parser/roster test input, never accepted package
+evidence. Do not derive or synthesize manifest rows, mutate the shared package
+manifest for these tests, or make their result depend on a preceding BUILD. Tests
+that exercise BUILD acceptance must still require its fresh live manifest and
+reject a missing one; a refusal before harness launch is an error, not a skip.
+
+**Bounded Windows runner search-path refusal diagnostic (VOS-D207).** When the
+existing runner environment validator refuses a Cargo-added Windows `PATH` or
+`LD_LIBRARY_PATH` entry, report only the variable name, the first refused
+entry's ordinal, bounded JSON/ASCII-escaped path text with at most the first and
+last 160 Unicode characters and no more than 4 KiB of rendered text, and the
+existing target-containment, pinned-runtime, and reparse/validity
+classifications. If the path is truncated, include its original UTF-8 byte
+length and SHA-256. Emit this diagnostic only on the existing
+outside-target/exact-runtime refusal path; do not probe additional entries or
+create a new validation stage. Preserve the same environment comparison, path
+predicates, refusal, and no-permit behavior; do not add any allowlist entry or
+print other environment values. PR #20528's Windows job 144047003447 in run
+47044531421 at head `b53fd4e5` reports the generic refusal for `LD_LIBRARY_PATH`,
+but its full job log and sole build-plan artifact do not retain the rejected
+entry. A fresh native Windows run is needed to identify it; this diagnostic by
+itself does not authorize a loader-path exception or establish Windows
+acceptance. Any later policy decision requires separate evidence and review.
+
+The refusal-only follow-up adds `sysroot_lib_candidate=true|false` only for an
+uppercase Windows `LD_LIBRARY_PATH` refusal. `true` means the rejected literal
+entry exactly matches the already-validated canonical `<sysroot>\lib` path
+and its components still pass the no-reparse identity checks; missing or unsafe
+facts report `false`. Under the pre-D216 policy the entry was refused in either
+case; this boolean does not grant a permit by itself. The 1 MiB continued-entry resolver fixture is
+also rooted at its own synthetic Git marker and asserts the exact subject
+manifest and existing line/byte-cap refusal while retaining the same
+five-package full-resolution call and one-second bound.
+
+**Exact Windows Rustup sysroot library environment pin (VOS-D216).** Windows
+run `47256091801`, job `144894542044`, refused an `LD_LIBRARY_PATH` entry with
+`sysroot_lib_candidate=true`. That boolean is refusal-only context; it neither
+proves the active Cargo/Rustc producer nor authorizes admission. For only the
+observed Rustc host `x86_64-pc-windows-msvc`, derive the candidate
+`<sysroot>\lib` from the existing single bounded combined effective-Rustc
+`--print sysroot` and `--print target-libdir --target <host>` query. Do not add
+a probe or derive the path from the environment. Other hosts retain prior
+behavior. Candidate derivation requires the direct-child spelling
+`<reported sysroot>\lib`, an ordinary absolute fixed-drive path within
+`MAX_PATH_BYTES`, an existing directory, valid canonical components (no NUL,
+forward slash, dot or parent component, trailing dot/space, invalid/device/
+wildcard character, UNC, device, or other-volume path), no-reparse checks on
+every component including the drive anchor, and strict resolution equal to the
+exact derived text. An unsafe, missing, or noncanonical candidate grants no
+allowance. Revalidate the current spelling, directory type, and no-reparse
+component chain during ready validation; this does not establish stable
+filesystem-object identity across that interval.
+
+Before casefold-normalizing expected or actual environment maps, reject
+case-insensitive duplicate `LD_LIBRARY_PATH` keys in either map. Preserve
+inherited loader entries byte-for-byte and in their original order. Admit at
+most one additional entry only when the actual variable name is literal
+uppercase `LD_LIBRARY_PATH`, the host is exactly `x86_64-pc-windows-msvc`, and
+the entry matches the validated candidate text byte-for-byte and still passes
+the canonical/no-reparse checks. An exact pin already present in the inherited
+baseline may remain unchanged, but any added copy must be refused. If no exact
+pin is inherited, one exact candidate may be added; duplicates refuse. A wrong
+host or variable, case/key collision, path alias/case/slash/8.3/junction,
+missing or changed-to-reparse/non-directory candidate, parent/sibling/prefix,
+UNC/other-drive path, duplicate, or any other addition outside the existing
+independent allowances remains refused. Existing target-tree, exact-runtime,
+and sysroot-bin `PATH` allowances are independent and unchanged.
+
+Exercise the same positive exact-pin and negative environment controls in
+`_validate_runner_environment` and through `_validate_ready`. Preserve the
+existing exact ready/result environment equality. Keep the probe count and
+query bounds, output cap, retry and rights policy, source/fixture pins, permit
+logic, artifact/evidence rules, deadlines, and cleanup unchanged. Do not admit
+the observed temporary external path or claim Windows acceptance without a
+fresh native Windows run and independent review.
+
+**Refusal-only process-image query status (VOS-D209).** In the existing bounded
+Job-member refusal diagnostic, report a closed `image_status` separately from
+the sanitized basename only for a PID whose opened handle was confirmed in the
+owned Job: `ok`, `query_failed`, `invalid_length`, `empty_basename`,
+`inspection_error`, or `omitted_deadline`. Do not synthesize an image status
+for a PID that could not be opened or whose membership was false, unavailable,
+or raced. For a successful `QueryFullProcessImageNameW`, the reported
+WCHAR-count must be in `1..capacity-1`; zero, full-capacity, or larger values
+are `invalid_length`. Retain the existing PID cap, process rights,
+membership-before-image ordering, fixed image buffer, basename sanitization,
+handle closure, and command/cleanup deadlines. Only when
+`QueryFullProcessImageNameW` returns false, immediately capture that call's
+saved Win32 last-error DWORD before another API call; emit its unsigned decimal
+value, or `unavailable` if it cannot be captured. Never read or report stale
+last-error state on success. Do not emit a full path, command, arguments,
+environment, exception text, or other process details. Do not add rights,
+queries, retries, waits, or a new acceptance condition. Image-query status is
+diagnostic only and cannot alter refusal or cleanup credit.
+
+**First-stage Windows cleanup diagnostics (VOS-D210).** When the existing
+Windows supervisor refuses an overflowed command because cleanup cannot be
+certified, retain the first existing transition to incomplete cleanup using
+this closed stage vocabulary: `root_poll_error`, `stdout_read_error`,
+`stderr_read_error`, `root_handle_release_error`, `completion_refusal`,
+`root_kill_error`, `root_wait_error`, `root_wait_timeout`,
+`job_count_query_error`, `final_job_active`, `process_or_pipe_close_error`,
+`job_handle_close_error`, `supervision_exception`, or
+`other_existing_uncertainty`. Latch the stage at the transition; later
+successful teardown must not replace it. Preserve any existing specific error
+as the primary diagnostic and append only these bounded structured facts; if
+no specific error exists, the bounded diagnostic may populate the existing
+empty error slot. Preserve separately whether the existing Job termination
+call succeeded or required fallback. Report only root-wait and Job
+active-count facts already observed on the existing path; `unknown` must not
+be rendered as observed zero. Include a bounded unsigned DWORD only when an
+already-failed native call supplied a reliable error code. Do not make another
+query, poll, wait, member walk, or cleanup attempt for diagnostics. Do not emit
+commands, paths, or exception text. Preserve the result tuple,
+overflow/deadline flags, cleanup decision, five-second cleanup bound, and
+durable dirty fence. Diagnostic formatting must neither grant nor remove
+cleanup credit. Keep the overflow child alive after its write and flush so the
+existing supervisor exercises the same bounded teardown; do not change the
+child, output cap, timeout, or cleanup policy. These fields are observability
+only, not a causal finding or behavioral fix.
+
+**Release the signalled root before forced-teardown Job accounting (VOS-D211).**
+On an already-refused Windows command that enters the existing bounded forced
+teardown, after the owned root process has signalled and its actual exit status
+has been cached, release only that owned root-process handle before the existing
+Job active-process accounting check. Keep the private Job and pipe readers open,
+retain the existing cleanup deadline and waits, and still require a real observed
+zero active-process count before cleanup can be credited. A successful handle
+release or pipe EOF alone is not proof of quiescence; do not call the normal
+sole-root completion transition or clear an existing refusal on this forced
+path. If handle release fails, preserve the primary error and record the first
+`root_handle_release_error` cleanup stage with only a trusted process-source
+error code when available. Do not add a query, wait, retry, termination call,
+or deadline. This corrects the ownership order of the existing accounting
+check; it does not identify the cause of any historical refused accounting
+observation.
+
+**Do not repeat root termination after Job termination succeeds (VOS-D213).**
+In the existing bounded forced-teardown path, retain the explicit root-process
+poll after the current `TerminateJobObject` attempt. If that Job termination
+succeeds, do not issue the fallback direct-root `TerminateProcess` operation,
+even when the poll still reports the root pending; proceed through the existing
+bounded root wait and require the existing Job accounting checks to establish
+quiescence. If the current Job termination attempt fails, preserve the existing
+fallback behavior and issue direct root termination only when the retained poll
+reports the root pending. Apply the same current-attempt distinction in the
+existing exception teardown. Preserve all deadlines, waits, refusal and sticky
+uncertainty rules, cleanup bounds, and the real-zero requirement; do not add a
+query, poll, retry, wait, or termination operation. A successful Job termination
+does not itself prove the root or Job is quiescent, and a later zero count does
+not clear an earlier uncertainty. This is a bounded lifecycle correction, not
+a finding about the underlying Windows error or the separate Cargo probe
+refusal from run `46558392216`.
+
+A Linux scratch `harness = false` crate demonstrated Cargo's native-host target
+runner and separate Cargo JSON/TAP streams. This is runner-hook feasibility
+only; it is not VOS target evidence or Windows runtime validation. The generic
+legacy TAP numeric-parsing risk is separate VOS-D177; D174 changes no generic
+mode semantics. Bounding bytes read from a child is a separate capture-resource
+boundary and is not solved by the numeric-validation repair.
+
 **The sabotage plan** `warrant/sabotage.plan`: one entry per line,
 `<tier>/<name> <fault> [attack=<op>]`, `#` comments. `<tier>` is `exhaustive` (the
 name must be a claim of the document) or `example` (an example of the document);

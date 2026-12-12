@@ -572,6 +572,19 @@ var (
 		// only this package, not every adopter that calls the script.
 		"code/scripts/warrant_negctl.py",
 		"code/scripts/tests/test_warrant_negctl.py",
+		"code/scripts/tests/test_warrant_negctl_exact.py",
+		"code/scripts/warrant_prebuilt.py",
+		"code/scripts/warrant_prebuilt_runner.py",
+		"code/scripts/tests/test_warrant_prebuilt.py",
+		"code/scripts/tests/fixtures/d174-vos-sched-fp-bitmap/test-manifest.json",
+		"code/scripts/warrant_process_linux.py",
+		"code/scripts/tests/test_warrant_process_linux.py",
+		"code/scripts/warrant_process_windows.py",
+		"code/scripts/tests/test_warrant_process_windows.py",
+		"code/scripts/warrant_lease_windows.py",
+		"code/scripts/tests/test_warrant_lease_windows.py",
+		// The prebuilt supervisor imports the shared kill-on-close Job helper.
+		"code/scripts/adj_stdlib_provenance.py",
 		"code/scripts/tfv.py",
 		"code/specs/VER04-warrant-language.md",
 		"code/specs/VER04a-warrant-source-admission.md",
@@ -846,6 +859,21 @@ var (
 		"code/specs/fixtures/ct-compare-warrant-v1/consumers.json",
 		"code/specs/fixtures/ct-compare-warrant-v1/consumers.schema.json",
 		"code/scripts/tfv.py",
+	}
+	vosD174Paths = []string{
+		"code/scripts/warrant_prebuilt.py",
+		"code/scripts/warrant_prebuilt_runner.py",
+		"code/scripts/warrant_process_linux.py",
+		"code/scripts/warrant_process_windows.py",
+		"code/scripts/warrant_lease_windows.py",
+		"code/scripts/adj_stdlib_provenance.py",
+		"code/scripts/warrant_negctl.py",
+		"code/scripts/tests/test_warrant_prebuilt.py",
+		"code/scripts/tests/test_warrant_negctl_exact.py",
+		"code/scripts/tests/fixtures/d174-vos-sched-fp-bitmap/test-manifest.json",
+		"code/scripts/tests/test_warrant_process_linux.py",
+		"code/scripts/tests/test_warrant_process_windows.py",
+		"code/scripts/tests/test_warrant_lease_windows.py",
 	}
 )
 
@@ -4088,7 +4116,20 @@ func isWarrantGrammarInput(changed string) bool {
 		changed == "code/packages/rust/board-vm-protocol/tests/generated/tables/crc16_singletons.tfv" ||
 		changed == "code/specs/VER04-warrant-language.md" ||
 		changed == "code/specs/VER04a-warrant-source-admission.md" ||
-		changed == "code/specs/VER04p-warrant-floats.md"
+		changed == "code/specs/VER04p-warrant-floats.md" ||
+		isVosD174Input(changed)
+}
+
+// isVosD174Input selects the single D174 bitmap pilot and its executable
+// supervisor/process/lease test suite. It intentionally names only the closed
+// helper list above; no other VOS implementation consumes this pilot.
+func isVosD174Input(changed string) bool {
+	for _, path := range vosD174Paths {
+		if changed == path {
+			return true
+		}
+	}
+	return false
 }
 
 // These Perl packages load Rust cdylibs and share a helper outside their own
@@ -4204,12 +4245,21 @@ func vosImplementationRow(crate string) repositoryInputConsumer {
 		paths = append(paths, vosToolFiles...)
 		inputs += " plus the shared warrant_negctl.py sabotage helper"
 	}
+	if crate == "vos-sched-fp-bitmap" {
+		for _, path := range vosD174Paths {
+			if !slices.Contains(paths, path) {
+				paths = append(paths, path)
+			}
+		}
+		inputs += " and its D174 native harness supervisor/process/lease helpers and tests"
+	}
 	return repositoryInputConsumer{
 		name:     "rust/" + crate,
 		language: "rust",
 		inputs:   inputs,
 		matches: func(changed string) bool {
-			return changed == doc || isVosToolInput(changed) || (vosNegctlImplementationCrates[crate] && isVosToolFileInput(changed))
+			return changed == doc || isVosToolInput(changed) || (vosNegctlImplementationCrates[crate] && isVosToolFileInput(changed)) ||
+				(crate == "vos-sched-fp-bitmap" && isVosD174Input(changed))
 		},
 		paths: paths,
 	}

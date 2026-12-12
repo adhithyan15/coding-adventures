@@ -124,6 +124,7 @@ func TestWarrantCorpusV2FixtureSelectsGeneratorAndOracle(t *testing.T) {
 		{Name: "rust/x25519", Language: "rust"},
 		{Name: "rust/indian-music-theory", Language: "rust"},
 		{Name: "go/programs/build-tool", Language: "go"},
+		{Name: "rust/vos-sched-fp-bitmap", Language: "rust"},
 	}
 	both := map[string]bool{"rust/warrant-corpus-gen": true, "python/warrant-oracle": true}
 	// The bindings also select the build tool, whose coverage test reads them (CV2-F13).
