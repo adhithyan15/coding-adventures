@@ -25,6 +25,13 @@ correspondence helper alone.
 
 Run the harmless mutation controls from the repository root:
 
+VER35ap adds the separate `check_core_alloc_export` entry point. Its fixed
+fourteen-source/seventeen-archive closure includes src/capabilities.rs and
+requires exact rust-version 1.85. The legacy entry point remains thirteen
+sources without that metadata. Trusted application context chooses the entry
+point; no candidate field can select or expand the profile. Correspondence
+does not establish canonical generation, compiler linking or capability truth.
+
 ```sh
 python3 -m unittest discover -s code/scripts/tests -p test_ver35_export.py
 ```

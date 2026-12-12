@@ -68,6 +68,30 @@ class InstalledTests(unittest.TestCase):
             with self.assertRaises(installed.InstalledCompileError):
                 installed.compile_installed_codec(**self.arguments)
 
+    def test_core_alloc_admission_is_explicit_and_has_no_legacy_fallback(self):
+        core = fixtures.JudgeTests("test_real_git_and_archive_correspondence_is_not_eligibility")
+        core.core_alloc = True
+        core.setUp()
+        self.addCleanup(core.doCleanups)
+        inspected, members = installed._admit_codec(**core.arguments, core_alloc=True)
+        self.assertEqual(len(inspected.members), 17)
+        self.assertEqual(members, core.members)
+        with self.assertRaises(installed.InstalledCompileError):
+            installed._admit_codec(**core.arguments)
+        with self.assertRaises(installed.InstalledCompileError):
+            installed._admit_codec(**self.fixture.arguments, core_alloc=True)
+        for selector in [None, 0, 1, "true", [], {}]:
+            with self.subTest(selector=selector), patch.object(
+                installed, "inspect_artifact", side_effect=AssertionError("must not read")
+            ), patch.object(installed, "GitObjects", side_effect=AssertionError("must not launch")), self.assertRaisesRegex(
+                installed.InstalledCompileError, "selector"
+            ):
+                installed._admit_codec(**core.arguments, core_alloc=selector)
+        core.members["src/capabilities.rs"] += b"drift"
+        core.write_artifact()
+        with self.assertRaises(installed.InstalledCompileError):
+            installed._admit_codec(**core.arguments, core_alloc=True)
+
     def test_one_inspected_snapshot_survives_later_path_changes(self):
         original_digest = hashlib.sha256(self.fixture.artifact.read_bytes()).hexdigest()
 

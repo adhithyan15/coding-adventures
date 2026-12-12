@@ -17,7 +17,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import ver35_export_judge as judge
 from test_release_gate import _tgz
-from test_ver35_export import fixture
+from test_ver35_export import core_alloc_fixture, fixture
 
 ROOT = Path(__file__).resolve().parents[3]
 
@@ -29,7 +29,7 @@ class JudgeTests(unittest.TestCase):
         self.work = Path(self.temp.name)
         self.repo = self.work / "repo"
         self.repo.mkdir()
-        self.source, self.members = fixture()
+        self.source, self.members = core_alloc_fixture() if getattr(self, "core_alloc", False) else fixture()
         for name, payload in self.source.items():
             path = self.repo / "code/packages/rust/wasm-leb128" / name
             path.parent.mkdir(parents=True, exist_ok=True)

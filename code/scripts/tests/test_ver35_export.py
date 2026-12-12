@@ -68,6 +68,19 @@ path="src/lib.rs"
     return source, members
 
 
+def core_alloc_fixture():
+    source, members = fixture()
+    old = ('include=' + json.dumps(list(export.SELECTED))).encode()
+    new = ('rust-version="1.85"\ninclude=' + json.dumps(list(export.CORE_ALLOC_SELECTED))).encode()
+    source["Cargo.toml"] = source["Cargo.toml"].replace(old, new)
+    members["Cargo.toml.orig"] = source["Cargo.toml"]
+    members["Cargo.toml"] = members["Cargo.toml"].replace(old, new)
+    # Correspondence fixtures make no claim that this source was generated or
+    # compiled. Canonical generation/linking is checked independently.
+    source["src/capabilities.rs"] = members["src/capabilities.rs"] = b"pub struct PureCapabilities;\n"
+    return source, members
+
+
 class ExportTests(unittest.TestCase):
     def setUp(self):
         self.source, self.members = fixture()
@@ -91,6 +104,33 @@ class ExportTests(unittest.TestCase):
             with self.subTest(version=version):
                 self.source, self.members = fixture(version)
                 self.assertIsNone(self.check(version=version))
+
+    def test_core_alloc_entry_has_a_distinct_exact_source_and_metadata_closure(self):
+        source, members = core_alloc_fixture()
+        self.assertEqual(len(source), 14)
+        self.assertEqual(len(members), 17)
+        self.assertIsNone(export.check_core_alloc_export(members, source, revision=REVISION, version="0.2.0"))
+        with self.assertRaises(export.ExportError):
+            export.check_codec_export(members, source, revision=REVISION, version="0.2.0")
+        legacy_source, legacy_members = fixture()
+        with self.assertRaises(export.ExportError):
+            export.check_core_alloc_export(legacy_members, legacy_source, revision=REVISION, version="0.2.0")
+        for mode in ("missing", "drift", "link", "minimum", "minimum-type", "include"):
+            selected, archive = core_alloc_fixture()
+            if mode == "missing":
+                del archive["src/capabilities.rs"]
+            elif mode == "drift":
+                archive["src/capabilities.rs"] += b"changed"
+            elif mode == "link":
+                archive["src/capabilities.rs"] = {"link": "outside"}
+            else:
+                old = b'rust-version="1.85"' if mode != "include" else b'"src/capabilities.rs", '
+                new = b'rust-version="1.82"' if mode == "minimum" else b'rust-version=true' if mode == "minimum-type" else b''
+                selected["Cargo.toml"] = selected["Cargo.toml"].replace(old, new)
+                archive["Cargo.toml.orig"] = selected["Cargo.toml"]
+                archive["Cargo.toml"] = archive["Cargo.toml"].replace(old, new)
+            with self.subTest(mode=mode), self.assertRaises(export.ExportError):
+                export.check_core_alloc_export(archive, selected, revision=REVISION, version="0.2.0")
 
     def test_invalid_expected_identities(self):
         for version in [None, 1, "01.2.3", "1.2.3-01", "1.2.3\n", "x" * 129]:

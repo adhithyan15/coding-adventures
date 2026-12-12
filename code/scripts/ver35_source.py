@@ -16,7 +16,7 @@ import select
 import subprocess
 import time
 
-from ver35_export import PACKAGE_PATH, SELECTED
+from ver35_export import CORE_ALLOC_SELECTED, PACKAGE_PATH, SELECTED
 
 MAX_COMMIT = 64 * 1024
 MAX_TREE = 1024 * 1024
@@ -79,6 +79,15 @@ def admit_codec_source(revision, read_object):
     must bound transport allocation first; this traversal checks again and
     recomputes identity before trusting any links returned by the collaborator.
     """
+    return _admit_source(revision, read_object, SELECTED)
+
+
+def admit_core_alloc_source(revision, read_object):
+    """VER35ap fixed generated-module closure; no candidate-selected paths."""
+    return _admit_source(revision, read_object, CORE_ALLOC_SELECTED)
+
+
+def _admit_source(revision, read_object, selected):
     _oid(revision)
     objects, trees = {}, {}
     total = 0
@@ -113,7 +122,7 @@ def admit_codec_source(revision, read_object):
         raise SourceError("unsupported Git commit header")
     root = lines[0][5:].decode("ascii")
     result = {}
-    for name in SELECTED:
+    for name in selected:
         components = (PACKAGE_PATH + "/" + name).encode("ascii").split(b"/")
         oid = root
         for index, component in enumerate(components):

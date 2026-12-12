@@ -16,8 +16,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import ver35_compiler_probe as compiler
 from release_gate import GateError, inspect_artifact
 from ver35_candidate import CandidateError, _validate_metadata
-from ver35_export import ExportError, check_codec_export
-from ver35_source import GitObjects, SourceError, admit_codec_source
+from ver35_export import ExportError, check_codec_export, check_core_alloc_export
+from ver35_source import (
+    GitObjects,
+    SourceError,
+    admit_codec_source,
+    admit_core_alloc_source,
+)
 
 SCHEMA = "ver35-installed-codec-compile-v1"
 
@@ -48,7 +53,9 @@ def _stage(toolchain, run, members, *, include_mir_fixture=False):
     return payloads, identities
 
 
-def _admit_codec(*, package, version, source_revision, artifact, git_dir, capture_compressed=False):
+def _admit_codec(*, package, version, source_revision, artifact, git_dir, capture_compressed=False, core_alloc=False):
+    if type(core_alloc) is not bool:
+        raise InstalledCompileError("installed source profile selector is unsupported")
     if package != "code/packages/rust/wasm-leb128":
         raise InstalledCompileError("unsupported installed compilation profile")
     try:
@@ -56,8 +63,8 @@ def _admit_codec(*, package, version, source_revision, artifact, git_dir, captur
         inspected = inspect_artifact(Path(artifact), expected_root=f"wasm-leb128-{version}",
                                      capture_compressed=capture_compressed)
         with GitObjects(git_dir) as reader:
-            source = admit_codec_source(source_revision, reader)
-        check_codec_export(inspected.members, source, revision=source_revision, version=version)
+            source = (admit_core_alloc_source if core_alloc else admit_codec_source)(source_revision, reader)
+        (check_core_alloc_export if core_alloc else check_codec_export)(inspected.members, source, revision=source_revision, version=version)
     except (CandidateError, GateError, SourceError, ExportError, OSError, ValueError, TypeError):
         raise InstalledCompileError("installed source/export admission refused") from None
     # Carry the original immutable inspected payloads, never re-open a checked

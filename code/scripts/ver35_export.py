@@ -21,6 +21,7 @@ SELECTED = (
     "evidence/test-manifest.json", "evidence/proof-manifest.json",
 )
 GENERATED = ("Cargo.toml.orig", "Cargo.lock", ".cargo_vcs_info.json")
+CORE_ALLOC_SELECTED = SELECTED[:2] + ("src/capabilities.rs",) + SELECTED[2:]
 PACKAGE_PATH = "code/packages/rust/wasm-leb128"
 MAX_FILE = 8 * 1024 * 1024
 MAX_TOTAL = 64 * 1024 * 1024
@@ -101,6 +102,16 @@ def check_codec_export(members, source, *, revision, version):
     candidate directory here. The expected version/revision come from trusted
     release context, not the archive's self-description.
     """
+    return _check_export(members, source, revision=revision, version=version, core_alloc=False)
+
+
+def check_core_alloc_export(members, source, *, revision, version):
+    """Closed VER35ap 14-source profile, not an effects or generator verdict."""
+    return _check_export(members, source, revision=revision, version=version, core_alloc=True)
+
+
+def _check_export(members, source, *, revision, version, core_alloc):
+    selected = CORE_ALLOC_SELECTED if core_alloc else SELECTED
     if type(revision) is not str or not re.fullmatch(r"[0-9a-f]{40}", revision):
         raise ExportError("invalid expected source revision")
     match = VERSION.fullmatch(version) if type(version) is str and len(version) <= 128 else None
@@ -109,9 +120,9 @@ def check_codec_export(members, source, *, revision, version):
         for part in match.group(4).split(".")
     )):
         raise ExportError("invalid expected package version")
-    _files(source, SELECTED)
-    _files(members, SELECTED + GENERATED)
-    for name in SELECTED:
+    _files(source, selected)
+    _files(members, selected + GENERATED)
+    for name in selected:
         exported = "Cargo.toml.orig" if name == "Cargo.toml" else name
         if members[exported] != source[name]:
             raise ExportError("selected source bytes differ from export")
@@ -128,8 +139,10 @@ def check_codec_export(members, source, *, revision, version):
     expected_package = {
         "name": "wasm-leb128", "version": version, "edition": "2021",
         "license": "MIT", "repository": "https://github.com/adhithyan15/coding-adventures",
-        "description": description, "include": list(SELECTED),
+        "description": description, "include": list(selected),
     }
+    if core_alloc:
+        expected_package["rust-version"] = "1.85"
     expected_original = {
         "package": expected_package,
         "dependencies": {},

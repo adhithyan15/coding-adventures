@@ -43,6 +43,19 @@ def objects_for(files=None, modes=None):
 
 
 class SourceTests(unittest.TestCase):
+    def test_core_alloc_source_requires_the_exact_generated_module_object(self):
+        files = {name: name.encode() for name in source.CORE_ALLOC_SELECTED}
+        revision, objects = objects_for(files)
+        self.assertEqual(source.admit_core_alloc_source(revision, lambda oid, limit: objects[oid]), files)
+        self.assertEqual(set(source.admit_codec_source(revision, lambda oid, limit: objects[oid])), set(source.SELECTED))
+        for mode in (b"120000", b"160000", b"100755", b"40000"):
+            revision, objects = objects_for(files, {"src/capabilities.rs": mode})
+            with self.subTest(mode=mode), self.assertRaises(source.SourceError):
+                source.admit_core_alloc_source(revision, lambda oid, limit, objects=objects: objects[oid])
+        revision, objects = objects_for()
+        with self.assertRaises(source.SourceError):
+            source.admit_core_alloc_source(revision, lambda oid, limit: objects[oid])
+
     def test_exact_selected_bytes_and_cached_tree_reads(self):
         revision, objects = objects_for()
         seen = []

@@ -39,3 +39,11 @@ policy/owner binding remain required. F13 stays unavailable. The live local
 demonstration uses only the already inspected known archive; detailed evidence
 stays local. No host compilation/packaging bypass, registry upload or key/account
 operation is added. See VER35o and #21213.
+
+VER35ap adds a private, exact-boolean core_alloc selector to the admission
+assembler for future closed construction applications. True fixes both the
+fourteen-source reader and seventeen-member core/alloc export checker. The
+public legacy compiler/capture APIs retain the original profile; there is no
+CLI override or automatic fallback. Invalid selector types refuse before any
+archive or Git operation. This admission step still returns inspected archive
+members, not the separate original-source mapping or a generation verdict.

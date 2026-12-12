@@ -28,6 +28,12 @@ See [VER35f](../specs/VER35f-source-object-admission.md) for budgets and remaini
 workflow boundaries. Trusted-main workflow integration must load this helper
 and all imports from the trusted tool closure, never candidate checkout code.
 
+`admit_core_alloc_source` separately fixes VER35ap's fourteen selected files,
+including src/capabilities.rs, with identical object/type/path/byte limits.
+The legacy reader still selects its original thirteen paths, including when
+other unselected files exist in the same tree. Pair each reader with its
+matching closed export checker; never infer the profile from candidate data.
+
 Run the harmless source/object/protocol controls from the repository root:
 
 ```sh
