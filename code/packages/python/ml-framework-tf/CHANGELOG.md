@@ -4,6 +4,9 @@ All notable changes to `ml-framework-tf` will be documented in this file.
 
 ## [Unreleased]
 
+- Restore gradient flow through `tf.keras.layers.Embedding` with duplicate-safe
+  table-gradient accumulation, strict rank-one index validation, and public
+  `GradientTape` training support.
 - Port test suite from `pytest` / `pytest-cov` to zero-dependency `coding_adventures_test_bootstrap` TAP v14 runner (`tests/run_tests.py`).
 
 ## [0.1.0] - 2026-03-20

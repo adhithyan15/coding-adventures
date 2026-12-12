@@ -16,7 +16,8 @@ with respect to them.
 rejected. The index tensor must have rank one, preserving the current
 `Embedding` API. Its values may be exact Python integers already present in
 `Tensor.data`, or finite floats whose value is integral. Fractional and
-non-finite values raise `ValueError`. Finite integral values outside
+non-finite values raise `ValueError`; values of any other Python type raise
+`TypeError`. Finite integral values outside
 `[0, input_dim)` raise `IndexError`; this includes arbitrarily large Python
 integers without first converting them to float. The shape check occurs before
 lookup. An empty rank-one index tensor is valid and produces shape
@@ -75,3 +76,118 @@ finite-difference, and negative-control results are implementation evidence;
 they are not a source-equivalence proof. Coverage claims must name the measured
 files and metric and must not imply branch or whole-package coverage unless
 those metrics are actually collected.
+
+## Local validation receipt
+
+The spec and public regression tests were committed before the implementation.
+The baseline test-only commit ran the 248-test TF suite with five new
+`Embedding` regressions failing. After the leaf repair, the TF suite passed
+255/255, and the core dependency suite passed 456/456. The TF suite includes a
+64-case generated-index property check, an independent eight-coordinate
+central-finite-difference check at epsilon `1e-5`, and a separate
+coverage-guided 64-iteration fuzz campaign (283 observed edges, no crashes,
+timeouts, or OOMs). The fuzz/property checks test mathematical list oracles;
+they do not claim exhaustive input-space coverage. Negative controls replace
+duplicate accumulation with last-write and shift selected rows; each must
+cause the property check to fail.
+
+The exact package test commands used from the repository root were:
+
+```bash
+(cd code/packages/python/ml-framework-core && \
+  PYTHONPATH="src:../test-bootstrap/src:../logic-gates/src:../arithmetic/src:../clock/src:../fp-arithmetic/src:../gpu-core/src:../parallel-execution-engine/src:../compute-unit/src:../cache/src:../device-simulator/src:../compute-runtime/src:../vendor-api-simulators/src:../blas-library/src" \
+  python3 tests/run_tests.py)
+
+(cd code/packages/python/ml-framework-tf && \
+  PYTHONPATH="src:../test-bootstrap/src:../logic-gates/src:../arithmetic/src:../clock/src:../fp-arithmetic/src:../gpu-core/src:../parallel-execution-engine/src:../compute-unit/src:../cache/src:../device-simulator/src:../compute-runtime/src:../vendor-api-simulators/src:../blas-library/src:../ml-framework-core/src" \
+  python3 tests/run_tests.py)
+
+uvx --from ruff ruff check \
+  code/packages/python/ml-framework-tf/src/ml_framework_tf/keras/layers.py \
+  code/packages/python/ml-framework-tf/tests/test_keras_layers.py
+```
+
+The touched source and test file passed Ruff. A broader lint invocation across
+all TF source and tests found 37 existing findings in untouched files (11
+import-order findings plus other rules); those files were left unchanged.
+`python3 code/scripts/lessons.py
+validate` passed with 2716 lesson shards and no problems. The README's public
+GradientTape plus SGD example was run and passed.
+
+Standard-library `trace` measured executable-line coverage for the
+`ml_framework_tf.keras.layers` source file at 282/290 lines (97.2%) and its
+test module at 364/366 lines (99.5%). These are file-level line metrics only,
+not branch coverage or whole-package coverage.
+
+The coverage receipt was produced with this standard-library tracer command
+from the TF package directory (it suppresses the TAP listing while counting):
+
+```bash
+PYTHONPATH="src:tests:../test-bootstrap/src:../logic-gates/src:../arithmetic/src:../clock/src:../fp-arithmetic/src:../gpu-core/src:../parallel-execution-engine/src:../compute-unit/src:../cache/src:../device-simulator/src:../compute-runtime/src:../vendor-api-simulators/src:../blas-library/src:../ml-framework-core/src" python3 - <<'PY'
+import contextlib, io, os, runpy, trace
+
+package = os.getcwd()
+tracer = trace.Trace(count=1, trace=0)
+with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+    try:
+        tracer.run('runpy.run_path("tests/run_tests.py", run_name="__main__")')
+    except SystemExit as exc:
+        if exc.code not in (None, 0):
+            raise
+counts = tracer.results().counts
+for relative in ('src/ml_framework_tf/keras/layers.py', 'tests/test_keras_layers.py'):
+    path = os.path.join(package, relative)
+    executable = set(trace._find_executable_linenos(path))
+    covered = {line for (filename, line), count in counts.items() if os.path.abspath(filename) == path and count > 0}
+    hit_count = len(executable & covered)
+    print(f'{relative}: {hit_count}/{len(executable)} executable lines ({100 * hit_count / len(executable):.1f}%)')
+PY
+```
+
+The package-local `ml_framework_tf.warrant` contains only a bounded two-row
+scalar lookup model and a two-contribution per-row scatter-add model. It does
+not model tensor shapes, index validation, ownership, mutation snapshots,
+GradientTape, or Python source. On the checked-in TypeScript compiler, these
+exact commands built and tested the compiler, parsed the package file, ran six
+examples and two 128-sample claims successfully, and showed the duplicate
+last-write host mutant failing the duplicate example and claim:
+
+```bash
+cd code/packages/typescript/warrant-compiler
+npm ci --ignore-scripts
+npm run build
+npm test
+node --input-type=module <<'JS'
+import { readFileSync } from 'node:fs';
+import { parseWarrant, executeWarrantModule } from './dist/index.js';
+const source = readFileSync('../../python/ml-framework-tf/ml_framework_tf.warrant', 'utf8');
+const module = parseWarrant(source);
+const host = {
+  lookup_component: (rowZero, rowOne, chooseRowOne) => chooseRowOne ? rowOne : rowZero,
+  scatter_component: (firstRow, secondRow, target, firstGradient, secondGradient) =>
+    (firstRow === target ? firstGradient : 0n) +
+    (secondRow === target ? secondGradient : 0n),
+};
+const results = executeWarrantModule(module, host, { claimSamples: 128, seed: 20261212n });
+if (results.some((result) => !result.passed)) throw new Error('Warrant model check failed');
+const lastWriteMutant = {
+  ...host,
+  scatter_component: (first, second, target, firstGradient, secondGradient) =>
+    second === target ? secondGradient : (first === target ? firstGradient : 0n),
+};
+const mutantResults = executeWarrantModule(module, lastWriteMutant, {
+  claimSamples: 128,
+  seed: 20261212n,
+});
+const mutantFailures = mutantResults.filter((result) => !result.passed).map((result) => result.name);
+if (!mutantFailures.includes('scatter_duplicate_rows_sum') || !mutantFailures.includes('scatter_component_matches_model')) throw new Error('Mutant escaped');
+console.log('examples=6 claims=2 claimSamples=128 all_model_checks_passed mutant_detected=true');
+JS
+```
+
+The TypeScript compiler is not part of the TF package `BUILD`; these Warrant
+checks are manual model evidence and no Python source binding or proof is
+claimed. The implementation adds ordinary Python list operations and no FFI.
+The scoped input-validation behavior is the CWE-20 concern tested here. This
+work claims no CWE-400 resource bound, no concurrency safety (the inherited
+core `no_grad()` state is process-global), and no native-memory safety proof.
