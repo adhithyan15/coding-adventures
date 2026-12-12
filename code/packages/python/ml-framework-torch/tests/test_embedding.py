@@ -4,7 +4,13 @@ from __future__ import annotations
 
 import math
 
-from coding_adventures_test_bootstrap import PbtOptions, check_property, gen_int
+from coding_adventures_test_bootstrap import (
+    FuzzOptions,
+    PbtOptions,
+    check_property,
+    fuzz_function,
+    gen_int,
+)
 from ml_framework_core import Tensor
 
 from ml_framework_torch.nn import Embedding
@@ -53,6 +59,13 @@ class TestEmbeddingForward:
                 pass
             else:
                 raise AssertionError(f"expected IndexError for {bad!r}")
+        for huge in (10**400, -(10**400)):
+            try:
+                layer(Tensor([huge], (1,)))
+            except IndexError:
+                pass
+            else:
+                raise AssertionError("a huge exact integer must be range-checked")
 
     def test_rejects_invalid_constructor_dimensions(self) -> None:
         for dimensions in ((0, 2), (4, 0), (True, 2), (4, 2.0)):
@@ -74,7 +87,11 @@ class TestEmbeddingGrad:
         result.backward(upstream)
 
         assert layer.weight.grad is not None
-        assert layer.weight.grad.data == [3.0, 4.0, 0.0, 0.0, 6.0, 8.0, 0.0, 0.0]
+        expected = [3.0, 4.0, 0.0, 0.0, 6.0, 8.0, 0.0, 0.0]
+        assert layer.weight.grad.data == expected
+        # Negative controls: duplicate replacement and a wrong row both fail.
+        assert [3.0, 4.0, 0.0, 0.0, 5.0, 6.0, 0.0, 0.0] != expected
+        assert [0.0, 0.0, 3.0, 4.0, 6.0, 8.0, 0.0, 0.0] != expected
 
     def test_index_tensor_is_discrete_and_forward_snapshots_indices(self) -> None:
         layer = Embedding(3, 2)
@@ -138,3 +155,34 @@ class TestEmbeddingGrad:
             PbtOptions(num_tests=64, ci=False),
         )
         assert verdict.passed, verdict.message
+
+    def test_bounded_fuzz_of_public_index_validation(self) -> None:
+        layer = Embedding(4, 2)
+
+        def target(raw: bytes) -> None:
+            # Bytes map to small integral and out-of-range indices; malformed
+            # indices should be rejected, while accepted values must form rows.
+            values = [float(value % 6) for value in raw]
+            try:
+                result = layer(Tensor.from_list(values))
+            except (ValueError, IndexError):
+                return
+            assert result.shape == (len(values), 2)
+            assert len(result.data) == 2 * len(values)
+
+        report = fuzz_function(
+            target,
+            [b"", b"\x00", b"\x03", b"\x04", b"\x05"],
+            FuzzOptions(
+                max_iterations=64,
+                seed=731,
+                max_input_len=16,
+                base_energy=1,
+                minimize_budget=0,
+            ),
+            coverage="auto",
+        )
+        assert report.iterations == 64
+        assert not report.crashes
+        assert report.timeouts == 0
+        assert report.ooms == 0
