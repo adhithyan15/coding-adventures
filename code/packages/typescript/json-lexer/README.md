@@ -4,7 +4,7 @@ Tokenizes JSON text (RFC 8259) using the grammar-driven lexer infrastructure.
 
 ## What It Does
 
-This package is a **thin wrapper** around the generic `grammarTokenize` function from `@coding-adventures/lexer`. It loads the `json.tokens` grammar file and delegates all tokenization work to the generic engine.
+This package is a **thin wrapper** around the generic `grammarTokenize` function from `@coding-adventures/lexer`. It imports the committed compiled projection of `json.tokens` and delegates all tokenization work to the generic engine. The `TOKEN_GRAMMAR` export supports explicit downstream lexer adapters; the source `.tokens` file is not read at runtime.
 
 JSON is the simplest practical grammar in this project -- no keywords, no comments, no identifiers, no significant whitespace. This makes it an ideal first test case for the grammar-driven tokenization infrastructure.
 

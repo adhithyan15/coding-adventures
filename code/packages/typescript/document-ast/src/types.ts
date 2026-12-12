@@ -109,12 +109,23 @@ export interface ParagraphNode {
  * → <pre><code class="language-typescript">const x = 1;\n</code></pre>
  * ```
  */
+/** Backend-neutral lexical presentation; values always tile the original source. */
+export type CodeTokenType = "plain" | "keyword" | "string" | "number" | "comment"
+  | "operator" | "punctuation" | "identifier" | "function" | "type"
+  | "constant" | "tag" | "attribute" | "regex";
+export interface CodeHighlightSpan {
+  readonly type: CodeTokenType;
+  readonly value: string;
+}
+
 export interface CodeBlockNode {
   readonly type: "code_block";
   /** Syntax language hint, e.g. `"typescript"`, `"python"`. `null` when unknown. */
   readonly language: string | null;
   /** Raw source code, including the trailing newline. Never HTML-encoded. */
   readonly value: string;
+  /** Optional lexical annotation; renderers must validate tiling and escape values. */
+  readonly highlighted?: readonly CodeHighlightSpan[];
 }
 
 /** TE04 GFM fence: inert full info, first-token name and literal payload.
@@ -125,6 +136,8 @@ export interface FencedBlockNode {
   readonly name: string | null;
   readonly info: string | null;
   readonly value: string;
+  /** Optional lexical annotation; renderers must validate tiling and escape values. */
+  readonly highlighted?: readonly CodeHighlightSpan[];
 }
 
 /**

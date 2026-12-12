@@ -66,9 +66,9 @@ describe("tokens.lattice", () => {
     expect(compiled).toEqual(original);
     // Guard the guard: the comparison really covers both schemes and every token.
     expect(original.map(r => r.prelude)).toEqual([":root", "@media(prefers-color-scheme:dark)"]);
-    expect(original[0]!.declarations).toHaveLength(13);
+    expect(original[0]!.declarations).toHaveLength(20);
     expect(original[1]!.rules[0]!.prelude).toBe(":root");
-    expect(original[1]!.rules[0]!.declarations).toHaveLength(13);
+    expect(original[1]!.rules[0]!.declarations).toHaveLength(20);
   });
 
   it("the parser used for the comparison notices a changed value, selector or order", () => {
@@ -95,6 +95,16 @@ describe("tokens.lattice", () => {
     expect(sliced.startsWith(":root{--bg:#fbfaf6;")).toBe(true);
     expect(sliced).toMatch(/@media ?\(prefers-color-scheme ?: ?dark\)\{:root\{--bg:#101816;/);
     expect(sliced).toContain("--bg:#101816;");
+  });
+
+  it("keeps the syntax palette in both themes and token selectors in sliced CSS", async () => {
+    const compiled = await compileTokens();
+    const source = (await read("products.css")).replace(/\/\*[\s\S]*?\*\//g, "");
+    const selectors = new Set(["syntax-keyword", "syntax-string", "syntax-number", "syntax-comment", "syntax-operator", "syntax-punctuation", "syntax-identifier"]);
+    const sliced = minifyCss(sliceCss(`${compiled}\n${source}`, selectors));
+    for (const selector of selectors) expect(sliced).toContain(`.${selector}{`);
+    expect(sliced).toContain("--syntax-keyword:#7a4a00;");
+    expect(sliced).toContain("--syntax-keyword:#f0c070;");
   });
 });
 

@@ -1,15 +1,13 @@
 /**
- * highlighter.test.ts — stub walker tests.
+ * highlighter.test.ts — source-preserving transform and adapter tests.
  *
- * The tests check the v0 CONTRACT: every code block gets a
- * `highlighted` field whose spans tile the original `value`
- * byte-for-byte.  When v1 swaps in a real engine, these contract
- * tests stay valid; only the more-than-one-span expectations need
- * to be added.
+ * Core callers without an injected tokenizer remain plain text, while
+ * injected adapters preserve the original UTF-16 source exactly.
  */
 
 import { describe, it, expect } from "@coding-adventures/test-bootstrap";
-import { highlightCodeBlocks, highlight } from "../src/index.js";
+import { highlightCodeBlocks, highlight, highlightDetailed } from "../src/index.js";
+import { createRepositoryTokenizer } from "../src/grammars.js";
 import type {
   DocumentNode,
   BlockNode,
@@ -58,7 +56,7 @@ function doc(...children: BlockNode[]): DocumentNode {
   return { type: "document", children };
 }
 
-/** v0 invariant: concatenating span values reconstructs the original. */
+/** Concatenating span values reconstructs the original. */
 function reconstruct(spans: readonly HighlightSpan[]): string {
   return spans.map((s) => s.value).join("");
 }
@@ -67,14 +65,14 @@ function reconstruct(spans: readonly HighlightSpan[]): string {
 // `highlight` stand-alone helper
 // ─────────────────────────────────────────────────────────────────────
 
-describe("highlight — v0 stub", () => {
+describe("highlight — no tokenizer binding", () => {
   it("returns one plain span for non-empty input", () => {
     expect(highlight("const x = 1;\n")).toEqual([{ type: "plain", value: "const x = 1;\n" }]);
   });
   it("returns [] for empty input", () => {
     expect(highlight("")).toEqual([]);
   });
-  it("ignores language parameter (v0 stub)", () => {
+  it("keeps unsupported or unbound source plain", () => {
     expect(highlight("x", "ts")).toEqual([{ type: "plain", value: "x" }]);
     expect(highlight("x", null)).toEqual([{ type: "plain", value: "x" }]);
     expect(highlight("x", "cobol")).toEqual([{ type: "plain", value: "x" }]);
@@ -82,6 +80,119 @@ describe("highlight — v0 stub", () => {
   it("preserves whitespace and newlines exactly", () => {
     const code = "  a\n\nb\t\n";
     expect(reconstruct(highlight(code))).toBe(code);
+  });
+});
+
+describe("DOC01 grammar adapter and bounded ranges", () => {
+  const tokenizer = createRepositoryTokenizer();
+  const reconstructDetailed = (source: string, language: string) => {
+    const result = highlightDetailed(source, language, { tokenizer });
+    expect(result.spans.map(span => span.value).join("")).toBe(source);
+    return result;
+  };
+
+  it("uses repository JSON, TypeScript 5.8, and Lattice token grammars", () => {
+    const json = reconstructDetailed('{"name": "🚀\\u2603"}\r\n', "json");
+    expect(json.reason).toBe("highlighted");
+    expect(json.spans.some(span => span.type === "string" && span.value === '"🚀\\u2603"')).toBe(true);
+    const ts = reconstructDetailed('const cafe = "🚀\\u0061"; // ok\r\n', "typescript5.8");
+    expect(ts.reason).toBe("highlighted");
+    expect(ts.spans.some(span => span.type === "keyword" && span.value === "const")).toBe(true);
+    expect(ts.spans.some(span => span.type === "string" && span.value === '"🚀\\u0061"')).toBe(true);
+    const lattice = reconstructDetailed(".card { color: #abc; }\n", "lattice");
+    expect(lattice.reason).toBe("highlighted");
+    expect(lattice.spans.some(span => span.type === "identifier")).toBe(true);
+  });
+
+  it("leaves unsupported and lexically rejected snippets as plain source", () => {
+    expect(reconstructDetailed("const x = 1", "tsx").reason).toBe("unsupported");
+    const input = "`unfinished";
+    const result = reconstructDetailed(input, "ts");
+    expect(result.reason).toBe("lexer-rejected");
+  });
+
+  it("rejects malformed, hostile, over-budget, and surrogate-splitting injected ranges", () => {
+    const source = "a🚀<b>";
+    const cases = [
+      [{ start: 0, end: 2, type: "keyword" }, { start: 2, end: 6, type: "identifier" }],
+      [{ start: -1, end: 1, type: "keyword" }],
+      [{ start: 0, end: 1, type: "script\" onclick=\"x" }],
+      [{ start: 0.5, end: 1, type: "keyword" }],
+    ];
+    for (const ranges of cases) {
+      const result = highlightDetailed(source, "ts", { tokenizer: { tokenize: () => ranges } });
+      expect(result.reason).toBe("invalid-ranges");
+      expect(result.spans).toEqual([{ type: "plain", value: source }]);
+    }
+    expect(highlightDetailed("x".repeat(65_537), "ts", { tokenizer }).reason).toBe("source-limit");
+    expect(highlightDetailed("x", "ts", { tokenizer: { tokenize: () => { throw new Error("secret source"); } } })).toEqual({ spans: [{ type: "plain", value: "x" }], reason: "lexer-rejected" });
+  });
+
+  it("snapshots injected range fields exactly once before validating and emitting", () => {
+    const source = "x";
+    let typeReads = 0;
+    let startReads = 0;
+    const range = {
+      get start() { startReads += 1; return startReads === 1 ? 0 : 999; },
+      get end() { return 1; },
+      get type() { typeReads += 1; return typeReads === 1 ? "keyword" : "script\" onclick=\"x"; },
+    };
+    const result = highlightDetailed(source, "ts", { tokenizer: { tokenize: () => [range] } });
+    expect(result.reason).toBe("highlighted");
+    expect(result.spans).toEqual([{ type: "keyword", value: "x" }]);
+    expect(startReads).toBe(1);
+    expect(typeReads).toBe(1);
+  });
+
+  it("does not invoke a tokenizer's custom array iterator", () => {
+    const ranges = Object.assign([{ start: 0, end: 1, type: "keyword" as const }], {
+      [Symbol.iterator]: function* () { yield { start: 0, end: 1, type: "script\" onclick=\"x" }; },
+    });
+    expect(highlightDetailed("x", "ts", { tokenizer: { tokenize: () => ranges } })).toEqual({
+      spans: [{ type: "keyword", value: "x" }], reason: "highlighted",
+    });
+  });
+
+  it("snapshots the tokenizer range-array length before bounded indexed traversal", () => {
+    let lengthReads = 0;
+    const ranges = new Proxy([{ start: 0, end: 1, type: "keyword" as const }], {
+      get(target, property, receiver) {
+        if (property === "length") return ++lengthReads === 1 ? target.length : 32_769;
+        return Reflect.get(target, property, receiver);
+      },
+    });
+    expect(highlightDetailed("x", "ts", { tokenizer: { tokenize: () => ranges } })).toEqual({
+      spans: [{ type: "keyword", value: "x" }], reason: "highlighted",
+    });
+    expect(lengthReads).toBe(1);
+  });
+
+  it("accepts exact range ceilings and rejects range, token, and emitted-span overflow", () => {
+    const source = "x".repeat(32_768);
+    const exactRanges = Array.from({ length: 32_768 }, (_, start) => ({ start, end: start + 1, type: "identifier" as const }));
+    expect(highlightDetailed(source, "ts", { tokenizer: { tokenize: () => exactRanges } }).reason).toBe("highlighted");
+    expect(highlightDetailed(source + "x", "ts", { tokenizer: { tokenize: () => [...exactRanges, { start: 32_768, end: 32_769, type: "identifier" }] } }).reason).toBe("invalid-ranges");
+
+    const sparse = Array.from({ length: 16_385 }, (_, index) => ({ start: index * 2, end: index * 2 + 1, type: "identifier" as const }));
+    expect(highlightDetailed("x ".repeat(16_385), "ts", { tokenizer: { tokenize: () => sparse } }).reason).toBe("invalid-ranges");
+    expect(highlightDetailed("x ".repeat(16_383), "ts", { tokenizer }).reason).toBe("highlighted");
+    expect(highlightDetailed("x ".repeat(16_384), "ts", { tokenizer }).reason).toBe("lexer-rejected");
+  });
+
+  it("repeats deterministically across mixed line endings and Unicode", () => {
+    const source = "// 🚀\r\nconst x = \"<tag>&\\u003c\";\n";
+    expect(highlightDetailed(source, "ts", { tokenizer })).toEqual(highlightDetailed(source, "ts", { tokenizer }));
+  });
+
+  it("reconstructs seeded generated TypeScript snippets across comments, escapes, Unicode, and CRLF", () => {
+    let state = 0x21010;
+    for (let index = 0; index < 128; index++) {
+      state ^= state << 13; state ^= state >>> 17; state ^= state << 5;
+      const source = `// case ${index} 🚀\r\nconst value_${index} = "<${state}>&\\u2603" + ${state >>> 0};\n`;
+      const first = reconstructDetailed(source, "ts");
+      expect(first.reason).toBe("highlighted");
+      expect(highlightDetailed(source, "ts", { tokenizer })).toEqual(first);
+    }
   });
 });
 
@@ -131,7 +242,7 @@ describe("highlightCodeBlocks — top-level", () => {
 });
 
 describe("highlightCodeBlocks — tiling invariant", () => {
-  it("v0 invariant: span values concatenate to original value (any input)", () => {
+  it("span values concatenate to original value (any input)", () => {
     const samples = [
       "",
       "x",
@@ -214,6 +325,24 @@ describe("highlightCodeBlocks — container recursion", () => {
     const r = highlightCodeBlocks(doc(blockquote(p, codeBlock("ts", "x"))));
     const bq = r.children[0] as BlockquoteNode;
     expect(bq.children[0]).toBe(p);
+  });
+});
+
+describe("highlightCodeBlocks — injected tokenizer with nested metadata", () => {
+  it("annotates nested fenced blocks and preserves decorator/list/task fields", () => {
+    const source = "🚀\r\n";
+    const tokenizer = { tokenize: (text: string) => [{ start: 0, end: text.length, type: "keyword" as const }] };
+    const result = highlightCodeBlocks(doc(blockquote(list(false, taskItem(true, {
+      type: "fenced_block", name: "ts", info: "ts linenos", value: source,
+      filename: "src/example.ts", copyable: true,
+    } as unknown as BlockNode)))), { tokenizer });
+    const bq = result.children[0] as BlockquoteNode;
+    const lst = bq.children[0] as ListNode;
+    const task = lst.children[0] as TaskItemNode;
+    const block = task.children[0] as BlockNode & { highlighted: HighlightSpan[]; filename: string; copyable: boolean };
+    expect(block.highlighted).toEqual([{ type: "keyword", value: source }]);
+    expect(block.filename).toBe("src/example.ts");
+    expect(block.copyable).toBe(true);
   });
 });
 

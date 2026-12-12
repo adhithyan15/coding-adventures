@@ -6,31 +6,8 @@ import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { SUPPORTED_LANGUAGES, isSupportedLanguage } from "../src/index.js";
 
 describe("SUPPORTED_LANGUAGES — coverage", () => {
-  it("contains the eleven DOC00 v0 spec languages and aliases", () => {
-    const required = [
-      // TypeScript
-      "ts", "tsx", "typescript",
-      // JavaScript
-      "js", "jsx", "javascript", "mjs", "cjs",
-      // Python
-      "py", "python",
-      // Ruby
-      "rb", "ruby",
-      // Go
-      "go", "golang",
-      // Rust
-      "rs", "rust",
-      // Bash
-      "sh", "bash", "shell", "zsh",
-      // JSON
-      "json",
-      // HTML
-      "html", "htm",
-      // CSS
-      "css",
-      // Markdown
-      "md", "markdown",
-    ];
+  it("contains only the lexer-qualified languages and aliases", () => {
+    const required = ["json", "ts", "typescript", "typescript5.8", "lattice"];
     for (const lang of required) {
       expect(SUPPORTED_LANGUAGES.has(lang), `expected '${lang}' in SUPPORTED_LANGUAGES`).toBe(true);
     }
@@ -43,13 +20,11 @@ describe("isSupportedLanguage", () => {
   });
   it("known alias → true", () => {
     expect(isSupportedLanguage("typescript")).toBe(true);
-    expect(isSupportedLanguage("javascript")).toBe(true);
-    expect(isSupportedLanguage("python")).toBe(true);
+    expect(isSupportedLanguage("typescript5.8")).toBe(true);
   });
   it("case-insensitive lookup", () => {
     expect(isSupportedLanguage("TS")).toBe(true);
-    expect(isSupportedLanguage("Python")).toBe(true);
-    expect(isSupportedLanguage("RUST")).toBe(true);
+    expect(isSupportedLanguage("JSON")).toBe(true);
   });
   it("leading/trailing whitespace tolerated", () => {
     expect(isSupportedLanguage("  ts  ")).toBe(true);
@@ -57,6 +32,9 @@ describe("isSupportedLanguage", () => {
   it("unknown language → false", () => {
     expect(isSupportedLanguage("cobol")).toBe(false);
     expect(isSupportedLanguage("fortran")).toBe(false);
+    expect(isSupportedLanguage("tsx")).toBe(false);
+    expect(isSupportedLanguage("go")).toBe(false);
+    expect(isSupportedLanguage("rust")).toBe(false);
   });
   it("empty string → false", () => {
     expect(isSupportedLanguage("")).toBe(false);

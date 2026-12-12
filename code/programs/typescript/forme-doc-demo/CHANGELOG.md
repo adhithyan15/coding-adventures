@@ -4,6 +4,8 @@
 
 ### Fixed
 
+- Install the JSON, TypeScript, and Lattice lexer prerequisites in the
+  standalone `BUILD` target so its syntax-highlighter dependency is available.
 - Give the suite's `beforeAll` hooks a stated 60 s budget
   (`hookTimeout` in `vitest.config.ts`). The `writeBundle` and JSDOM search
   hooks build the whole demo site, and the JSDOM hook also bundles the search

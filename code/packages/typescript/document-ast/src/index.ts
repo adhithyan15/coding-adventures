@@ -53,7 +53,7 @@ export type {
   DocumentNode,
   HeadingNode,
   ParagraphNode,
-  CodeBlockNode, FencedBlockNode,
+  CodeBlockNode, FencedBlockNode, CodeTokenType, CodeHighlightSpan,
   BlockquoteNode,
   ListNode,
   ListItemNode,
