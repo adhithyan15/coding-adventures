@@ -20,8 +20,11 @@ people do not maintain a second manifest or calculate hashes manually.
 The block has the closed fields `schema` (`kiln-change/1`), `package`
 (`go/bitset`) and `changes` (a nonempty array). Each change has exactly `key`,
 `previous` and `value`. `key` is a package-relative file path or `@recipe`.
-`previous` is null for the first change to that key, otherwise the lowercase
-SHA-256 of the canonical preceding change object. File values are null
+`previous` is an empty list for the first change to that key, otherwise a
+sorted unique list of lowercase SHA-256 digests of canonical preceding change
+objects for that same key. Ordinarily it contains one digest. A deliberate
+`record --resolve` joins all conflicting tips, using the developer's current
+file bytes (or explicitly supplied recipe) as the resolution. File values are null
 (deletion) or `{ "sha256": HEX, "mode": 420 }`. The pilot admits only regular
 0644 source files. The recipe value declares `inputs` (flat package-relative
 glob patterns), `outputs` (literal paths), `tools` (logical identifiers),
@@ -32,7 +35,7 @@ exact UTF-8 bytes. Editing an old shard is an error; corrections append a shard.
 Canonical JSON uses sorted keys, compact separators, UTF-8 and no nonfinite
 numbers. Duplicate/unknown fields, malformed paths, unsupported versions,
 duplicate keys inside a shard, missing predecessors, cycles and multiple
-successors for a key are errors. No timestamp, directory enumeration order or
+unresolved tips for a key are errors. No timestamp, directory enumeration order or
 last-writer-wins rule chooses the result. Disjoint keys commute; concurrent
 changes to the same key require an explicit source/history reconciliation.
 The Markdown prose is not executable. Only the closed structured block is read.
