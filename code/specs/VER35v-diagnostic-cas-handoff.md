@@ -26,6 +26,9 @@ before each delegation, and returned bytes/length/hash are checked again.
 Recording snapshots the two explicit input files through existing hardened
 bounded readers at the application boundary; reusable code receives immutable
 bytes. Strict JSON rejects duplicates, nonfinite values, malformed/deep input.
+This initial diagnostic profile uses integer numeric fields only; reject float
+literals, including exponent overflow. Compare recomputed structured reports
+canonically so booleans/floats cannot alias required integer values.
 Require the known schema-v2 installed diagnostic and externally supplied
 expected source revision/version. Validate the fixed package and match expected
 context to the build record, not the report as its own source authority. Actual
