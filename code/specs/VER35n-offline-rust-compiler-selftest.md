@@ -19,6 +19,11 @@ candidate bytes into host ldd/compiler execution. Bound selected tool files to
 names/collisions. Source symlinks may resolve only within the trusted toolchain
 for compiler/stdlib selection; fixed trusted system runtime resolution remains
 explicit. Read snapshots with the existing descriptor-hardened reader.
+Validate compiler/sysroot resolution within the trusted toolchain before host
+execution/enumeration. Select rlib/rmeta/shared stdlib files; explicitly exclude
+the pinned toolchain's eight stable_rt sanitizer archives (sanitizers are not
+enabled). Unknown other entries refuse. Include fixture bytes in the aggregate
+budget, and reject empty native runtime discovery/invalid import identities.
 
 Bake only two harmless fixture files: a valid public wrapping-add function and
 a deliberate type mismatch. Use a fixed direct rustc rlib invocation with
@@ -31,7 +36,7 @@ Bound pids64, memory1GiB, CPU1, each command60s and total selftest180s; reserve 
 separate bounded cleanup allowance. Unavailable prerequisites fail honestly.
 
 Run three fixed cases: valid rlib compilation, type-error rejection and an
-attempt to write valid output under the read-only input root. Require the
+attempt to write valid output under the read-only root. Require the
 positive result before interpreting controls. Valid compilation requires exit0,
 empty diagnostic streams and a nonempty ar-format output. Type refusal requires
 exit1, E0308 and no artifact; read-only refusal requires exit1, the specific
