@@ -1,0 +1,6 @@
+{
+  "description": "VER35s byte-preserving installed validator build, passive admission, independent outer capture and strict trace framing; capability verdict remains unevaluated.",
+  "commands": [
+    ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_ver35_installed_capture.py"]
+  ]
+}
