@@ -1,6 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import { ADD, app, int, sym } from "@coding-adventures/symbolic-ir";
-import { append, applyList, first, flatten, last, list, mapList, part, range, rest, reverse, select, sortList } from "../src/index";
+import { append, applyList, first, flatten, last, list, mapList, part, range, rest, reverse, select, sortList } from "../src/index.js";
 
 describe("cas-list-operations", () => {
   it("handles basic accessors", () => {

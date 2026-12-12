@@ -1,3 +1,7 @@
+---
+category: Rust
+---
+
 # Inserting a function above another orphans its doc comment (clippy `-D warnings` failure)
 
 Bit me twice in one session, in two different crates. When you insert a new

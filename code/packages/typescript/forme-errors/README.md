@@ -76,8 +76,8 @@ Cancellation is an orchestrator-level event, not a stage-level failure. The orch
 ## Coverage
 
 ```bash
-npm install
-npx vitest run --coverage
+npm ci
+npm test
 ```
 
 Targets: 100% line + branch on every executable file.

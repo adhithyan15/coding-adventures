@@ -28,10 +28,14 @@ Key properties we verify:
 
 from __future__ import annotations
 
-import pytest
+import re
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from typing import Any
+
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
 
 from intel_4004_packager.hex_encoder import decode_hex, encode_hex
-
 
 # ---------------------------------------------------------------------------
 # Checksum correctness
@@ -238,30 +242,30 @@ class TestRoundTrip:
 
 class TestEncodeErrors:
     def test_empty_binary_raises(self) -> None:
-        with pytest.raises(ValueError, match="non-empty"):
+        with _raises(ValueError, match="non-empty"):
             encode_hex(b"")
 
     def test_negative_origin_raises(self) -> None:
-        with pytest.raises(ValueError, match="origin"):
+        with _raises(ValueError, match="origin"):
             encode_hex(bytes([0x00]), origin=-1)
 
     def test_origin_too_large_raises(self) -> None:
-        with pytest.raises(ValueError, match="origin"):
+        with _raises(ValueError, match="origin"):
             encode_hex(bytes([0x00]), origin=0x10000)
 
     def test_overflow_raises(self) -> None:
         # 4097 bytes starting at 0xFFFF — overflows 16-bit space
-        with pytest.raises(ValueError, match="overflow"):
+        with _raises(ValueError, match="overflow"):
             encode_hex(bytes(100), origin=0xFFFF)
 
 
 class TestDecodeErrors:
     def test_missing_colon_raises(self) -> None:
-        with pytest.raises(ValueError, match="expected ':'"):
+        with _raises(ValueError, match="expected ':'"):
             decode_hex("020000000000D5012A\n:00000001FF\n")
 
     def test_bad_hex_chars_raises(self) -> None:
-        with pytest.raises(ValueError, match="invalid hex"):
+        with _raises(ValueError, match="invalid hex"):
             decode_hex(":0200000Z0000D5012A\n")
 
     def test_bad_checksum_raises(self) -> None:
@@ -271,10 +275,69 @@ class TestDecodeErrors:
         # Flip the last two hex chars of the first line
         bad_line = lines[0][:-2] + "00"
         bad_hex = bad_line + "\n" + "\n".join(lines[1:]) + "\n"
-        with pytest.raises(ValueError, match="checksum"):
+        with _raises(ValueError, match="checksum"):
             decode_hex(bad_hex)
 
     def test_empty_string_returns_empty(self) -> None:
         origin, data = decode_hex("")
         assert origin == 0
         assert data == b""
+
+
+@contextmanager
+def _raises(
+    exc_type: type[BaseException] | tuple[type[BaseException], ...],
+    match: str | None = None,
+) -> Iterator[None]:
+    """Assert that the block raises ``exc_type`` (optionally matching regex)."""
+    try:
+        yield
+    except exc_type as exc:
+        if match is not None and not re.search(match, str(exc)):
+            raise AssertionError(
+                f"Pattern {match!r} did not match {str(exc)!r}"
+            ) from exc
+        return
+    raise AssertionError(f"Expected {exc_type} to be raised")
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    """Adapt a plain assertion test function to a ``Suite`` callback."""
+
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def build_suite() -> Suite:
+    """Collect all intel-4004-packager tests into a deterministic Suite."""
+    suite = Suite()
+    for attr_name, obj in list(globals().items()):
+        if (
+            attr_name.startswith("Test")
+            and isinstance(obj, type)
+            and obj.__module__ == __name__
+        ):
+            for name, member in obj.__dict__.items():
+                if name.startswith("test_") and callable(member):
+
+                    def _call(cls: type[Any] = obj, method_name: str = name) -> None:
+                        getattr(cls(), method_name)()
+
+                    suite.add(f"{__name__}/{obj.__name__}.{name}", _wrap(_call))
+        elif (
+            attr_name.startswith("test_")
+            and callable(obj)
+            and getattr(obj, "__module__", None) == __name__
+        ):
+            suite.add(f"{__name__}/{attr_name}", _wrap(obj))
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))

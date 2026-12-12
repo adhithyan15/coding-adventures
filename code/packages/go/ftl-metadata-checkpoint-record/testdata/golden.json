@@ -1,0 +1,495 @@
+{
+  "version": 1,
+  "frames": [
+    {
+      "name": "empty",
+      "logical_pages": 1,
+      "physical_pages": 2,
+      "has_last": false,
+      "last": null,
+      "owners": [],
+      "frame_hex": "46544c430100010200000000b2f639d6"
+    },
+    {
+      "name": "one-owner-max-sequence",
+      "logical_pages": 1,
+      "physical_pages": 2,
+      "has_last": true,
+      "last": {
+        "kind": "publish",
+        "sequence_hex": "ffffffffffffffff",
+        "logical": 0,
+        "physical": 1,
+        "block": 0,
+        "completed_erases_hex": "0000000000000007",
+        "prior_publication_hex": "0000000000000000",
+        "stale": null
+      },
+      "owners": [
+        {
+          "logical": 0,
+          "physical": 1,
+          "publication_sequence_hex": "ffffffffffffffff",
+          "completed_erases_hex": "0000000000000007"
+        }
+      ],
+      "frame_hex": "46544c43010101020100000046544c4d01010000ffffffffffffffff000000000000000001000000000000000700000000000000000000000000000058154e250001ffffffffffffffff0700000000000000f4393a1d"
+    },
+    {
+      "name": "last-loss",
+      "logical_pages": 2,
+      "physical_pages": 3,
+      "has_last": true,
+      "last": {
+        "kind": "lose",
+        "sequence_hex": "0000000000000002",
+        "logical": 0,
+        "physical": 0,
+        "block": 0,
+        "completed_erases_hex": "0000000000000004",
+        "prior_publication_hex": "0000000000000001",
+        "stale": null
+      },
+      "owners": [
+        {
+          "logical": 1,
+          "physical": 2,
+          "publication_sequence_hex": "0000000000000001",
+          "completed_erases_hex": "0000000000000009"
+        }
+      ],
+      "frame_hex": "46544c43010102030100000046544c4d0102000002000000000000000000000000000000000000000000000004000000000000000100000000000000e80dd16b010201000000000000000900000000000000ea75db58"
+    },
+    {
+      "name": "obsolete-intent",
+      "logical_pages": 2,
+      "physical_pages": 3,
+      "has_last": true,
+      "last": {
+        "kind": "erase_intent",
+        "sequence_hex": "0000000000000002",
+        "logical": 0,
+        "physical": 0,
+        "block": 0,
+        "completed_erases_hex": "0000000000000004",
+        "prior_publication_hex": "",
+        "stale": [
+          true,
+          false
+        ]
+      },
+      "owners": [
+        {
+          "logical": 1,
+          "physical": 2,
+          "publication_sequence_hex": "0000000000000001",
+          "completed_erases_hex": "0000000000000009"
+        }
+      ],
+      "frame_hex": "46544c43010102030100000046544c45010102000200000000000000000000000000000004000000000000000100000000000000000000000000000008f9f5df010201000000000000000900000000000000ea75db58"
+    },
+    {
+      "name": "full-64-owner-frame",
+      "logical_pages": 64,
+      "physical_pages": 128,
+      "has_last": true,
+      "last": {
+        "kind": "publish",
+        "sequence_hex": "0000000000000041",
+        "logical": 63,
+        "physical": 63,
+        "block": 0,
+        "completed_erases_hex": "000000000000003f",
+        "prior_publication_hex": "0000000000000000",
+        "stale": null
+      },
+      "owners": [
+        {
+          "logical": 0,
+          "physical": 0,
+          "publication_sequence_hex": "0000000000000001",
+          "completed_erases_hex": "0000000000000000"
+        },
+        {
+          "logical": 1,
+          "physical": 1,
+          "publication_sequence_hex": "0000000000000002",
+          "completed_erases_hex": "0000000000000001"
+        },
+        {
+          "logical": 2,
+          "physical": 2,
+          "publication_sequence_hex": "0000000000000003",
+          "completed_erases_hex": "0000000000000002"
+        },
+        {
+          "logical": 3,
+          "physical": 3,
+          "publication_sequence_hex": "0000000000000004",
+          "completed_erases_hex": "0000000000000003"
+        },
+        {
+          "logical": 4,
+          "physical": 4,
+          "publication_sequence_hex": "0000000000000005",
+          "completed_erases_hex": "0000000000000004"
+        },
+        {
+          "logical": 5,
+          "physical": 5,
+          "publication_sequence_hex": "0000000000000006",
+          "completed_erases_hex": "0000000000000005"
+        },
+        {
+          "logical": 6,
+          "physical": 6,
+          "publication_sequence_hex": "0000000000000007",
+          "completed_erases_hex": "0000000000000006"
+        },
+        {
+          "logical": 7,
+          "physical": 7,
+          "publication_sequence_hex": "0000000000000008",
+          "completed_erases_hex": "0000000000000007"
+        },
+        {
+          "logical": 8,
+          "physical": 8,
+          "publication_sequence_hex": "0000000000000009",
+          "completed_erases_hex": "0000000000000008"
+        },
+        {
+          "logical": 9,
+          "physical": 9,
+          "publication_sequence_hex": "000000000000000a",
+          "completed_erases_hex": "0000000000000009"
+        },
+        {
+          "logical": 10,
+          "physical": 10,
+          "publication_sequence_hex": "000000000000000b",
+          "completed_erases_hex": "000000000000000a"
+        },
+        {
+          "logical": 11,
+          "physical": 11,
+          "publication_sequence_hex": "000000000000000c",
+          "completed_erases_hex": "000000000000000b"
+        },
+        {
+          "logical": 12,
+          "physical": 12,
+          "publication_sequence_hex": "000000000000000d",
+          "completed_erases_hex": "000000000000000c"
+        },
+        {
+          "logical": 13,
+          "physical": 13,
+          "publication_sequence_hex": "000000000000000e",
+          "completed_erases_hex": "000000000000000d"
+        },
+        {
+          "logical": 14,
+          "physical": 14,
+          "publication_sequence_hex": "000000000000000f",
+          "completed_erases_hex": "000000000000000e"
+        },
+        {
+          "logical": 15,
+          "physical": 15,
+          "publication_sequence_hex": "0000000000000010",
+          "completed_erases_hex": "000000000000000f"
+        },
+        {
+          "logical": 16,
+          "physical": 16,
+          "publication_sequence_hex": "0000000000000011",
+          "completed_erases_hex": "0000000000000010"
+        },
+        {
+          "logical": 17,
+          "physical": 17,
+          "publication_sequence_hex": "0000000000000012",
+          "completed_erases_hex": "0000000000000011"
+        },
+        {
+          "logical": 18,
+          "physical": 18,
+          "publication_sequence_hex": "0000000000000013",
+          "completed_erases_hex": "0000000000000012"
+        },
+        {
+          "logical": 19,
+          "physical": 19,
+          "publication_sequence_hex": "0000000000000014",
+          "completed_erases_hex": "0000000000000013"
+        },
+        {
+          "logical": 20,
+          "physical": 20,
+          "publication_sequence_hex": "0000000000000015",
+          "completed_erases_hex": "0000000000000014"
+        },
+        {
+          "logical": 21,
+          "physical": 21,
+          "publication_sequence_hex": "0000000000000016",
+          "completed_erases_hex": "0000000000000015"
+        },
+        {
+          "logical": 22,
+          "physical": 22,
+          "publication_sequence_hex": "0000000000000017",
+          "completed_erases_hex": "0000000000000016"
+        },
+        {
+          "logical": 23,
+          "physical": 23,
+          "publication_sequence_hex": "0000000000000018",
+          "completed_erases_hex": "0000000000000017"
+        },
+        {
+          "logical": 24,
+          "physical": 24,
+          "publication_sequence_hex": "0000000000000019",
+          "completed_erases_hex": "0000000000000018"
+        },
+        {
+          "logical": 25,
+          "physical": 25,
+          "publication_sequence_hex": "000000000000001a",
+          "completed_erases_hex": "0000000000000019"
+        },
+        {
+          "logical": 26,
+          "physical": 26,
+          "publication_sequence_hex": "000000000000001b",
+          "completed_erases_hex": "000000000000001a"
+        },
+        {
+          "logical": 27,
+          "physical": 27,
+          "publication_sequence_hex": "000000000000001c",
+          "completed_erases_hex": "000000000000001b"
+        },
+        {
+          "logical": 28,
+          "physical": 28,
+          "publication_sequence_hex": "000000000000001d",
+          "completed_erases_hex": "000000000000001c"
+        },
+        {
+          "logical": 29,
+          "physical": 29,
+          "publication_sequence_hex": "000000000000001e",
+          "completed_erases_hex": "000000000000001d"
+        },
+        {
+          "logical": 30,
+          "physical": 30,
+          "publication_sequence_hex": "000000000000001f",
+          "completed_erases_hex": "000000000000001e"
+        },
+        {
+          "logical": 31,
+          "physical": 31,
+          "publication_sequence_hex": "0000000000000020",
+          "completed_erases_hex": "000000000000001f"
+        },
+        {
+          "logical": 32,
+          "physical": 32,
+          "publication_sequence_hex": "0000000000000021",
+          "completed_erases_hex": "0000000000000020"
+        },
+        {
+          "logical": 33,
+          "physical": 33,
+          "publication_sequence_hex": "0000000000000022",
+          "completed_erases_hex": "0000000000000021"
+        },
+        {
+          "logical": 34,
+          "physical": 34,
+          "publication_sequence_hex": "0000000000000023",
+          "completed_erases_hex": "0000000000000022"
+        },
+        {
+          "logical": 35,
+          "physical": 35,
+          "publication_sequence_hex": "0000000000000024",
+          "completed_erases_hex": "0000000000000023"
+        },
+        {
+          "logical": 36,
+          "physical": 36,
+          "publication_sequence_hex": "0000000000000025",
+          "completed_erases_hex": "0000000000000024"
+        },
+        {
+          "logical": 37,
+          "physical": 37,
+          "publication_sequence_hex": "0000000000000026",
+          "completed_erases_hex": "0000000000000025"
+        },
+        {
+          "logical": 38,
+          "physical": 38,
+          "publication_sequence_hex": "0000000000000027",
+          "completed_erases_hex": "0000000000000026"
+        },
+        {
+          "logical": 39,
+          "physical": 39,
+          "publication_sequence_hex": "0000000000000028",
+          "completed_erases_hex": "0000000000000027"
+        },
+        {
+          "logical": 40,
+          "physical": 40,
+          "publication_sequence_hex": "0000000000000029",
+          "completed_erases_hex": "0000000000000028"
+        },
+        {
+          "logical": 41,
+          "physical": 41,
+          "publication_sequence_hex": "000000000000002a",
+          "completed_erases_hex": "0000000000000029"
+        },
+        {
+          "logical": 42,
+          "physical": 42,
+          "publication_sequence_hex": "000000000000002b",
+          "completed_erases_hex": "000000000000002a"
+        },
+        {
+          "logical": 43,
+          "physical": 43,
+          "publication_sequence_hex": "000000000000002c",
+          "completed_erases_hex": "000000000000002b"
+        },
+        {
+          "logical": 44,
+          "physical": 44,
+          "publication_sequence_hex": "000000000000002d",
+          "completed_erases_hex": "000000000000002c"
+        },
+        {
+          "logical": 45,
+          "physical": 45,
+          "publication_sequence_hex": "000000000000002e",
+          "completed_erases_hex": "000000000000002d"
+        },
+        {
+          "logical": 46,
+          "physical": 46,
+          "publication_sequence_hex": "000000000000002f",
+          "completed_erases_hex": "000000000000002e"
+        },
+        {
+          "logical": 47,
+          "physical": 47,
+          "publication_sequence_hex": "0000000000000030",
+          "completed_erases_hex": "000000000000002f"
+        },
+        {
+          "logical": 48,
+          "physical": 48,
+          "publication_sequence_hex": "0000000000000031",
+          "completed_erases_hex": "0000000000000030"
+        },
+        {
+          "logical": 49,
+          "physical": 49,
+          "publication_sequence_hex": "0000000000000032",
+          "completed_erases_hex": "0000000000000031"
+        },
+        {
+          "logical": 50,
+          "physical": 50,
+          "publication_sequence_hex": "0000000000000033",
+          "completed_erases_hex": "0000000000000032"
+        },
+        {
+          "logical": 51,
+          "physical": 51,
+          "publication_sequence_hex": "0000000000000034",
+          "completed_erases_hex": "0000000000000033"
+        },
+        {
+          "logical": 52,
+          "physical": 52,
+          "publication_sequence_hex": "0000000000000035",
+          "completed_erases_hex": "0000000000000034"
+        },
+        {
+          "logical": 53,
+          "physical": 53,
+          "publication_sequence_hex": "0000000000000036",
+          "completed_erases_hex": "0000000000000035"
+        },
+        {
+          "logical": 54,
+          "physical": 54,
+          "publication_sequence_hex": "0000000000000037",
+          "completed_erases_hex": "0000000000000036"
+        },
+        {
+          "logical": 55,
+          "physical": 55,
+          "publication_sequence_hex": "0000000000000038",
+          "completed_erases_hex": "0000000000000037"
+        },
+        {
+          "logical": 56,
+          "physical": 56,
+          "publication_sequence_hex": "0000000000000039",
+          "completed_erases_hex": "0000000000000038"
+        },
+        {
+          "logical": 57,
+          "physical": 57,
+          "publication_sequence_hex": "000000000000003a",
+          "completed_erases_hex": "0000000000000039"
+        },
+        {
+          "logical": 58,
+          "physical": 58,
+          "publication_sequence_hex": "000000000000003b",
+          "completed_erases_hex": "000000000000003a"
+        },
+        {
+          "logical": 59,
+          "physical": 59,
+          "publication_sequence_hex": "000000000000003c",
+          "completed_erases_hex": "000000000000003b"
+        },
+        {
+          "logical": 60,
+          "physical": 60,
+          "publication_sequence_hex": "000000000000003d",
+          "completed_erases_hex": "000000000000003c"
+        },
+        {
+          "logical": 61,
+          "physical": 61,
+          "publication_sequence_hex": "000000000000003e",
+          "completed_erases_hex": "000000000000003d"
+        },
+        {
+          "logical": 62,
+          "physical": 62,
+          "publication_sequence_hex": "000000000000003f",
+          "completed_erases_hex": "000000000000003e"
+        },
+        {
+          "logical": 63,
+          "physical": 63,
+          "publication_sequence_hex": "0000000000000041",
+          "completed_erases_hex": "000000000000003f"
+        }
+      ],
+      "frame_hex": "46544c43010140804000000046544c4d0101000041000000000000003f000000000000003f000000000000003f0000000000000000000000000000007fa7bb9b00000100000000000000000000000000000001010200000000000000010000000000000002020300000000000000020000000000000003030400000000000000030000000000000004040500000000000000040000000000000005050600000000000000050000000000000006060700000000000000060000000000000007070800000000000000070000000000000008080900000000000000080000000000000009090a0000000000000009000000000000000a0a0b000000000000000a000000000000000b0b0c000000000000000b000000000000000c0c0d000000000000000c000000000000000d0d0e000000000000000d000000000000000e0e0f000000000000000e000000000000000f0f10000000000000000f0000000000000010101100000000000000100000000000000011111200000000000000110000000000000012121300000000000000120000000000000013131400000000000000130000000000000014141500000000000000140000000000000015151600000000000000150000000000000016161700000000000000160000000000000017171800000000000000170000000000000018181900000000000000180000000000000019191a0000000000000019000000000000001a1a1b000000000000001a000000000000001b1b1c000000000000001b000000000000001c1c1d000000000000001c000000000000001d1d1e000000000000001d000000000000001e1e1f000000000000001e000000000000001f1f20000000000000001f0000000000000020202100000000000000200000000000000021212200000000000000210000000000000022222300000000000000220000000000000023232400000000000000230000000000000024242500000000000000240000000000000025252600000000000000250000000000000026262700000000000000260000000000000027272800000000000000270000000000000028282900000000000000280000000000000029292a0000000000000029000000000000002a2a2b000000000000002a000000000000002b2b2c000000000000002b000000000000002c2c2d000000000000002c000000000000002d2d2e000000000000002d000000000000002e2e2f000000000000002e000000000000002f2f30000000000000002f0000000000000030303100000000000000300000000000000031313200000000000000310000000000000032323300000000000000320000000000000033333400000000000000330000000000000034343500000000000000340000000000000035353600000000000000350000000000000036363700000000000000360000000000000037373800000000000000370000000000000038383900000000000000380000000000000039393a0000000000000039000000000000003a3a3b000000000000003a000000000000003b3b3c000000000000003b000000000000003c3c3d000000000000003c000000000000003d3d3e000000000000003d000000000000003e3e3f000000000000003e000000000000003f3f41000000000000003f0000000000000065ebb85b"
+    }
+  ]
+}

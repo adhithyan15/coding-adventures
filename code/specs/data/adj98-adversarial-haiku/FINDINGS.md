@@ -1,5 +1,7 @@
 # ADJ98 — a fresh, context-free, adversarial Haiku catches errors self-audit missed (stance is the lever)
 
+> **Item text removed 2026-12** because the source dataset's terms do not permit redistribution; re-fetch by ID from the official release to reproduce. Removed here: raw per-item run files and item/gold text. Aggregates, analysis code and our own findings are kept. See `code/specs/data/BENCHMARK-CONTENT-POLICY.md`. Scripts that need the removed files read them from the directory named by an environment variable (`ADJ99_EXTERNAL_DIR` / `E2_EXTERNAL_DIR`) and exit with a clear message when it is absent.
+
 ADJ97 showed Haiku self-auditing its own trail ("double-check your work") fails (~0 detection) and
 argued the cause is STANCE (defend your own work) not capability. This isolates it: on ONE shared base
 trail per item, three auditors localize the flaw — same fresh-agent, no-shared-context setup; the only
@@ -9,7 +11,7 @@ knobs are **model × framing**:
 - **self-Haiku** — Haiku told it is its OWN work (defend stance, ADJ97 replication)
 
 An Opus oracle (+gold) sets the true error locus; a scorer grades each hit/partial/miss. A fresh Haiku
-then CORRECTS using the adv-Haiku flag. 6 reasoning-bound items (5 with a real error; 1 — the integral —
+then CORRECTS using the adv-Haiku flag. 6 reasoning-bound items (5 with a real error; 1 — item F —
 is actually correct with a wrong gold). No hints; gold never shown to solver/auditors/corrector.
 
 ## Detection result (5 items with a real error)
@@ -24,24 +26,26 @@ lever — the decisive confirmation of ADJ97: self-audit fails because of the *d
 capability. A separate adversarial auditor is a genuinely better reviewer than self-review.
 
 ## Per-item (advH detection → correction)
-| item | true error | adv-Haiku detect | catch→fix (base → corrected) |
-|---|---|---|---|
-| divisors | coupled-parity f(d) formula | **miss** (subtle number theory) | 720 → 720 ✗ |
-| river | velocity profile past center | **miss** (physics) | wrong → wrong ✗ |
-| LSM | min/max constraint inverted | partial | 968 → muddled ✗ (flagged, fix failed) |
-| LoRaWAN | SF7 infeasible / power | **hit** | SF7 → SF7 ✗ (flagged, **fix re-justified wrong answer**) |
-| Al(OH)₃ | dropped K_f / complex | **hit** | 1.18e-7 → **1.78e-3 ✓** (full loop success) |
-| integral | (none — gold wrong) | n/a, **correctly passed** | 5487 (correct) |
+| item | adv-Haiku detect | catch→fix |
+|---|---|---|
+| A | **miss** | wrong → wrong |
+| B | **miss** | wrong → wrong |
+| C | partial | flagged, fix failed |
+| D | **hit** | flagged, **fix re-justified the wrong answer** |
+| E | **hit** | wrong → **correct** (full loop success) |
+| F | n/a, **correctly passed** | correct (no change) |
+
+(Items lettered as in ADJ96; item text, true-error descriptions and model answers removed 2026-12
+under the benchmark content policy.)
 
 ## Three findings
 1. **Stance is the lever (cheap):** adversarial framing tripled Haiku's detection (1/5 → 3/5) at fixed
    model. Confirms ADJ97 — the failure was the defend stance, not capability alone.
 2. **Capability still matters:** adv-Haiku (3/5) < adv-Opus (5/5). Haiku-as-skeptic catches the
-   obvious-once-attacked errors (dropped K_f, SF7-infeasibility) but misses the subtle ones (coupled-
-   parity number theory, velocity profile) that Opus catches. It is *stance × capability*.
-3. **No false positive + partial fix:** adv-Haiku correctly PASSED the correct integral (self-Haiku
-   false-flagged it). The full cheap loop (catch→fix) lifted accuracy on Al(OH)₃ (1.18e-7 → 1.78e-3),
-   but on LoRaWAN/LSM Haiku flagged the error and still couldn't execute the fix — catching ≠ fixing
+   obvious-once-attacked errors (items D, E) but misses the subtle ones (items A, B) that Opus catches. It is *stance × capability*.
+3. **No false positive + partial fix:** adv-Haiku correctly PASSED the correct item F (self-Haiku
+   false-flagged it). The full cheap loop (catch→fix) lifted accuracy on item E,
+   but on items C and D Haiku flagged the error and still couldn't execute the fix — catching ≠ fixing
    (the ADJ97 execution floor persists).
 
 ## Architecture implication

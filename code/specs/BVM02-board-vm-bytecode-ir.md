@@ -56,6 +56,27 @@ const_len: uleb128
 const_pool: bytes[const_len]
 ```
 
+`code_len` and `const_len` are decoded as unsigned 32-bit ULEB128 values. Before
+using either value as a host index, the parser must convert it to the target's
+`usize` without truncation. If the length cannot be represented, adding it to
+the current offset overflows, or its range extends past the supplied module,
+the parser returns `ModuleError::LengthOutOfBounds`. It must reject the
+unrepresentable value before slicing, allocating, or reading a later field.
+
+A `u32` ULEB128 value occupies at most five bytes. In byte five, only payload
+bits 0 through 3 may be set and the continuation bit must be clear. Any other
+fifth byte is an incomplete or unrepresentable `u32` encoding and returns
+`ModuleError::TruncatedUleb`; the decoder must reject it before shifting or
+folding the byte into a `u32`. Nonminimal encodings that still represent a
+`u32` remain accepted for compatibility.
+
+Length-error precedence follows the serialized order: validate the fixed
+header, decode and convert `code_len`, check the code range, decode and convert
+`const_len`, check the constant-pool range, then reject trailing bytes. A
+truncated or overflowing ULEB retains its ULEB decoding error; it is not
+reclassified as a range error. A failed conversion uses the same
+`LengthOutOfBounds` error as a failed checked-add or out-of-input range.
+
 Flags:
 
 ```
@@ -331,6 +352,28 @@ Before execution, the runtime validates:
 - Static stack analysis proves no unconditional underflow.
 - Capability ids are either advertised by the board or rejected.
 
+### Signed branch target arithmetic
+
+For `JUMP_S8`, `JUMP_IF_FALSE_S8`, and `JUMP_IF_TRUE_S8`, the signed `i8`
+offset is relative to the instruction pointer immediately after the complete
+instruction (`next_ip`). Compute the mathematical target in the unsigned code
+index domain without first narrowing or converting `next_ip` to a signed
+pointer-width integer:
+
+- For a nonnegative offset, use checked unsigned addition of its magnitude to
+  `next_ip`.
+- For a negative offset, use checked unsigned subtraction of its magnitude
+  from `next_ip`.
+- An arithmetic overflow or underflow, or a target greater than `code_len`, is
+  an out-of-bounds target and must be rejected before execution.
+- A target equal to `code_len` remains valid. Any other target must be the
+  first byte of a decoded instruction.
+
+The validator and runtime must use equivalent checked arithmetic and agree on
+the target for every branch instruction. This rule does not impose a new global
+module-size limit; board-specific buffer limits remain defined by their
+profiles.
+
 Static stack analysis may be conservative. If the validator cannot prove a
 program is safe, it may reject the program even if it would happen to run.
 
@@ -408,8 +451,41 @@ pub fn validate(module: &Module, caps: &CapabilitySet) -> Result<(), ValidateErr
 - Decode every opcode and operand width.
 - Reject truncated immediates.
 - Reject jumps into the middle of an instruction.
+- Exercise public validation and execution at wide code indices: a valid
+  backward branch beyond index 32,767 and an out-of-bounds forward branch near
+  index 65,535 must retain the results defined above. Use a 40,000-byte code
+  slice filled with `NOP` except for `[0x30, 0xfe]` at indices 39,998..39,999;
+  public validation accepts its target 39,998. Use a 65,520-byte code slice
+  filled with `NOP` except for `[0x30, 0x7f]` at indices 65,518..65,519;
+  public validation rejects its target 65,647 as out of bounds. These fixtures
+  keep the exact encoded offsets and expected targets literal.
+- Compare checked target arithmetic against an independent finite oracle for
+  every `next_ip` in `0..=65,535` and every `i8` offset. Compute the expected
+  arithmetic result independently as an `i32` mathematical sum, then convert
+  it to `Some(usize)` only when it is nonnegative and representable by the
+  host's `usize`; compare this result to the production helper before applying
+  the separate `target <= code_len` check. Include a test-only model of the old
+  16-bit signed narrowing expression as a negative control. These wide-index
+  fixtures exercise production source on a wide host: safe Rust slices on a
+  16-bit target cannot reach those indices because their length is bounded by
+  `isize::MAX`, and they do not demonstrate an accepted wrong branch on such a
+  target. Also model a legal 32,755-byte code section whose final branch bytes
+  are `[0x30, 0x7f]` at indices 32,753..32,754. Its three-byte ULEB code
+  length, eight-byte fixed header, and one-byte zero constant length make a
+  32,767-byte module. The mathematical target is 32,882, so checked unsigned
+  arithmetic rejects it as out of bounds. On a 16-bit signed intermediate, the
+  old addition overflows with overflow checks enabled; wrapping arithmetic
+  yields a negative target and rejects, but reports the clamped index 0. The
+  arithmetic model is not a proof about all `usize` widths and does not claim
+  execution on native 16-bit hardware.
 - Reject unknown opcodes.
 - Reject out-of-bounds and oversized constant-pool byte slices.
+- Reject module code and constant-pool lengths that cannot be represented by
+  the target index type without truncation, and preserve the length/error
+  precedence above.
+- Reject every fifth-byte ULEB value outside `0x00..=0x0f` as
+  `ModuleError::TruncatedUleb`, without folding overflowing bits into the
+  decoded length.
 - Validate stack effects for straight-line programs.
 - Validate stack effects across conditional branches.
 - Execute blink bytecode on a fake board and assert ordered GPIO operations.

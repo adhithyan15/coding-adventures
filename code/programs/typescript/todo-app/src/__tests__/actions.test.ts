@@ -9,7 +9,7 @@
  * ensure backward compatibility during the transition period.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "./test-utils.js";
 import {
   // New TASK_* constants
   TASK_CREATE,

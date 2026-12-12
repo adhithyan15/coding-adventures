@@ -1,7 +1,11 @@
+using System.Text;
+using CodingAdventures.TestBootstrap.L0;
+using static CodingAdventures.TestBootstrap.L0.Assertions;
+
 namespace CodingAdventures.Rng.Tests;
 
-// RngTests.cs — xUnit tests for Lcg, Xorshift64, and Pcg32
-// =========================================================
+// RngTests.cs — Level 0 tests for Lcg, Xorshift64, and Pcg32
+// ============================================================
 //
 // Three categories of tests for each generator:
 //
@@ -15,7 +19,42 @@ namespace CodingAdventures.Rng.Tests;
 //   3. Behavioural tests — seed=0 fixup for Xorshift64, determinism
 //      (same seed → same sequence), independence (different seeds diverge).
 
-public sealed class LcgTests
+public static class RngTestRunner
+{
+    public static int Main(string[] args)
+    {
+        try
+        {
+            Console.OutputEncoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
+        }
+        catch (IOException)
+        {
+        }
+
+        Suite suite = new();
+        LcgTests.Register(suite);
+        Xorshift64Tests.Register(suite);
+        Pcg32Tests.Register(suite);
+        ConformanceTests.Register(suite);
+        return RunMain.Run(suite, args);
+    }
+
+    internal static void RegisterTest(Suite suite, string id, Action body) =>
+        suite.Add(id, _ =>
+        {
+            try
+            {
+                body();
+                return Verdict.Pass;
+            }
+            catch (AssertionFailedException ex)
+            {
+                return Verdict.Fail(ex.FailureId, ex.Message);
+            }
+        });
+}
+
+public static class LcgTests
 {
     // Reference values computed from the Go implementation with seed=1.
     // LCG: [1817669548, 2187888307, 2784682393]
@@ -23,36 +62,46 @@ public sealed class LcgTests
     private const uint LcgSeed1Out1 = 2187888307;
     private const uint LcgSeed1Out2 = 2784682393;
 
-    [Fact]
-    public void NextU32_MatchesKnownVectors_Seed1()
+    internal static void Register(Suite suite)
     {
-        var g = new Lcg(1);
-        Assert.Equal(LcgSeed1Out0, g.NextU32());
-        Assert.Equal(LcgSeed1Out1, g.NextU32());
-        Assert.Equal(LcgSeed1Out2, g.NextU32());
+        RngTestRunner.RegisterTest(suite, "lcg/next-u32-known-vectors-seed1", NextU32_MatchesKnownVectors_Seed1);
+        RngTestRunner.RegisterTest(suite, "lcg/next-u32-seed0-deterministic", NextU32_Seed0_IsDeterministic);
+        RngTestRunner.RegisterTest(suite, "lcg/next-u32-different-seeds-diverge", NextU32_DifferentSeeds_ProduceDifferentSequences);
+        RngTestRunner.RegisterTest(suite, "lcg/next-u64-hi-lo-combination-seed1", NextU64_EqualsHiLoCombination_Seed1);
+        RngTestRunner.RegisterTest(suite, "lcg/next-float-unit-interval", NextFloat_IsInUnitInterval);
+        RngTestRunner.RegisterTest(suite, "lcg/next-float-spans-both-halves-seed1", NextFloat_SpansBothHalves_Seed1);
+        RngTestRunner.RegisterTest(suite, "lcg/next-int-in-range-within-bounds", NextIntInRange_StaysWithinBounds);
+        RngTestRunner.RegisterTest(suite, "lcg/next-int-in-range-covers-1-to-6", NextIntInRange_CoversAllValues_1to6);
+        RngTestRunner.RegisterTest(suite, "lcg/next-int-in-range-single-value", NextIntInRange_SingleValueRange_AlwaysReturnsThatValue);
+        RngTestRunner.RegisterTest(suite, "lcg/next-int-in-range-negative-range", NextIntInRange_NegativeRange_WorksCorrectly);
     }
 
-    [Fact]
-    public void NextU32_Seed0_IsDeterministic()
+    private static void NextU32_MatchesKnownVectors_Seed1()
+    {
+        var g = new Lcg(1);
+        Expect(g.NextU32()).ToBe(LcgSeed1Out0);
+        Expect(g.NextU32()).ToBe(LcgSeed1Out1);
+        Expect(g.NextU32()).ToBe(LcgSeed1Out2);
+    }
+
+    private static void NextU32_Seed0_IsDeterministic()
     {
         var a = new Lcg(0);
         var b = new Lcg(0);
         for (int i = 0; i < 10; i++)
         {
-            Assert.Equal(a.NextU32(), b.NextU32());
+            Expect(b.NextU32()).ToBe(a.NextU32());
         }
     }
 
-    [Fact]
-    public void NextU32_DifferentSeeds_ProduceDifferentSequences()
+    private static void NextU32_DifferentSeeds_ProduceDifferentSequences()
     {
         var a = new Lcg(1);
         var b = new Lcg(2);
-        Assert.NotEqual(a.NextU32(), b.NextU32());
+        Expect(b.NextU32()).Not.ToBe(a.NextU32());
     }
 
-    [Fact]
-    public void NextU64_EqualsHiLoCombination_Seed1()
+    private static void NextU64_EqualsHiLoCombination_Seed1()
     {
         // NextU64 must compose two NextU32 calls as (hi << 32) | lo.
         var g1 = new Lcg(1);
@@ -61,22 +110,21 @@ public sealed class LcgTests
         var g2 = new Lcg(1);
         ulong hi = (ulong)g2.NextU32();
         ulong lo = (ulong)g2.NextU32();
-        Assert.Equal((hi << 32) | lo, u64);
+        Expect(u64).ToBe((hi << 32) | lo);
     }
 
-    [Fact]
-    public void NextFloat_IsInUnitInterval()
+    private static void NextFloat_IsInUnitInterval()
     {
         var g = new Lcg(42);
         for (int i = 0; i < 1000; i++)
         {
             double f = g.NextFloat();
-            Assert.True(f >= 0.0 && f < 1.0, $"Out of [0,1): {f}");
+            Expect(f).ToBeGreaterThanOrEqual(0.0);
+            Expect(f).ToBeLessThan(1.0);
         }
     }
 
-    [Fact]
-    public void NextFloat_SpansBothHalves_Seed1()
+    private static void NextFloat_SpansBothHalves_Seed1()
     {
         // A healthy sequence should contain values both below and above 0.5.
         var g = new Lcg(1);
@@ -87,58 +135,56 @@ public sealed class LcgTests
             if (f < 0.5) sawLow = true;
             if (f >= 0.5) sawHigh = true;
         }
-        Assert.True(sawLow && sawHigh);
+        Expect(sawLow && sawHigh).ToBeTrue();
     }
 
-    [Fact]
-    public void NextIntInRange_StaysWithinBounds()
+    private static void NextIntInRange_StaysWithinBounds()
     {
         var g = new Lcg(7);
         for (int i = 0; i < 1000; i++)
         {
             long v = g.NextIntInRange(1, 6);
-            Assert.InRange(v, 1L, 6L);
+            Expect(v).ToBeGreaterThanOrEqual(1L);
+            Expect(v).ToBeLessThanOrEqual(6L);
         }
     }
 
-    [Fact]
-    public void NextIntInRange_CoversAllValues_1to6()
+    private static void NextIntInRange_CoversAllValues_1to6()
     {
         var g = new Lcg(0);
-        var seen = new System.Collections.Generic.HashSet<long>();
+        var seen = new HashSet<long>();
         for (int i = 0; i < 10000; i++)
         {
             seen.Add(g.NextIntInRange(1, 6));
         }
         for (long v = 1; v <= 6; v++)
         {
-            Assert.Contains(v, seen);
+            Expect(seen).ToContain(v);
         }
     }
 
-    [Fact]
-    public void NextIntInRange_SingleValueRange_AlwaysReturnsThatValue()
+    private static void NextIntInRange_SingleValueRange_AlwaysReturnsThatValue()
     {
         var g = new Lcg(123);
         for (int i = 0; i < 20; i++)
         {
-            Assert.Equal(42L, g.NextIntInRange(42, 42));
+            Expect(g.NextIntInRange(42, 42)).ToBe(42L);
         }
     }
 
-    [Fact]
-    public void NextIntInRange_NegativeRange_WorksCorrectly()
+    private static void NextIntInRange_NegativeRange_WorksCorrectly()
     {
         var g = new Lcg(5);
         for (int i = 0; i < 500; i++)
         {
             long v = g.NextIntInRange(-10, -1);
-            Assert.InRange(v, -10L, -1L);
+            Expect(v).ToBeGreaterThanOrEqual(-10L);
+            Expect(v).ToBeLessThanOrEqual(-1L);
         }
     }
 }
 
-public sealed class Xorshift64Tests
+public static class Xorshift64Tests
 {
     // Reference values from Go implementation with seed=1.
     // Xorshift64: [1082269761, 201397313, 1854285353]
@@ -146,38 +192,46 @@ public sealed class Xorshift64Tests
     private const uint XorSeed1Out1 = 201397313;
     private const uint XorSeed1Out2 = 1854285353;
 
-    [Fact]
-    public void NextU32_MatchesKnownVectors_Seed1()
+    internal static void Register(Suite suite)
     {
-        var g = new Xorshift64(1);
-        Assert.Equal(XorSeed1Out0, g.NextU32());
-        Assert.Equal(XorSeed1Out1, g.NextU32());
-        Assert.Equal(XorSeed1Out2, g.NextU32());
+        RngTestRunner.RegisterTest(suite, "xorshift64/next-u32-known-vectors-seed1", NextU32_MatchesKnownVectors_Seed1);
+        RngTestRunner.RegisterTest(suite, "xorshift64/seed0-replaced-with-1", Seed0_IsReplacedWith1_ProducingSameSequenceAsSeed1);
+        RngTestRunner.RegisterTest(suite, "xorshift64/next-u32-deterministic-same-seed", NextU32_Deterministic_SameSeed);
+        RngTestRunner.RegisterTest(suite, "xorshift64/next-u64-hi-lo-combination", NextU64_EqualsHiLoCombination);
+        RngTestRunner.RegisterTest(suite, "xorshift64/next-float-unit-interval", NextFloat_IsInUnitInterval);
+        RngTestRunner.RegisterTest(suite, "xorshift64/next-int-in-range-within-bounds", NextIntInRange_StaysWithinBounds_LargeRange);
+        RngTestRunner.RegisterTest(suite, "xorshift64/next-int-in-range-covers-1-to-6", NextIntInRange_CoversAllValues_1to6);
+        RngTestRunner.RegisterTest(suite, "xorshift64/next-int-in-range-single-value", NextIntInRange_SingleValueRange);
     }
 
-    [Fact]
-    public void Seed0_IsReplacedWith1_ProducingSameSequenceAsSeed1()
+    private static void NextU32_MatchesKnownVectors_Seed1()
+    {
+        var g = new Xorshift64(1);
+        Expect(g.NextU32()).ToBe(XorSeed1Out0);
+        Expect(g.NextU32()).ToBe(XorSeed1Out1);
+        Expect(g.NextU32()).ToBe(XorSeed1Out2);
+    }
+
+    private static void Seed0_IsReplacedWith1_ProducingSameSequenceAsSeed1()
     {
         // Seed 0 is a fixed point; we normalise it to 1.
         var g0 = new Xorshift64(0);
         var g1 = new Xorshift64(1);
-        Assert.Equal(g1.NextU32(), g0.NextU32());
-        Assert.Equal(g1.NextU32(), g0.NextU32());
+        Expect(g0.NextU32()).ToBe(g1.NextU32());
+        Expect(g0.NextU32()).ToBe(g1.NextU32());
     }
 
-    [Fact]
-    public void NextU32_Deterministic_SameSeed()
+    private static void NextU32_Deterministic_SameSeed()
     {
         var a = new Xorshift64(99);
         var b = new Xorshift64(99);
         for (int i = 0; i < 20; i++)
         {
-            Assert.Equal(a.NextU32(), b.NextU32());
+            Expect(b.NextU32()).ToBe(a.NextU32());
         }
     }
 
-    [Fact]
-    public void NextU64_EqualsHiLoCombination()
+    private static void NextU64_EqualsHiLoCombination()
     {
         var g1 = new Xorshift64(17);
         ulong u64 = g1.NextU64();
@@ -185,58 +239,56 @@ public sealed class Xorshift64Tests
         var g2 = new Xorshift64(17);
         ulong hi = (ulong)g2.NextU32();
         ulong lo = (ulong)g2.NextU32();
-        Assert.Equal((hi << 32) | lo, u64);
+        Expect(u64).ToBe((hi << 32) | lo);
     }
 
-    [Fact]
-    public void NextFloat_IsInUnitInterval()
+    private static void NextFloat_IsInUnitInterval()
     {
         var g = new Xorshift64(42);
         for (int i = 0; i < 1000; i++)
         {
             double f = g.NextFloat();
-            Assert.True(f >= 0.0 && f < 1.0, $"Out of [0,1): {f}");
+            Expect(f).ToBeGreaterThanOrEqual(0.0);
+            Expect(f).ToBeLessThan(1.0);
         }
     }
 
-    [Fact]
-    public void NextIntInRange_StaysWithinBounds_LargeRange()
+    private static void NextIntInRange_StaysWithinBounds_LargeRange()
     {
         var g = new Xorshift64(3);
         for (int i = 0; i < 1000; i++)
         {
             long v = g.NextIntInRange(0, 99);
-            Assert.InRange(v, 0L, 99L);
+            Expect(v).ToBeGreaterThanOrEqual(0L);
+            Expect(v).ToBeLessThanOrEqual(99L);
         }
     }
 
-    [Fact]
-    public void NextIntInRange_CoversAllValues_1to6()
+    private static void NextIntInRange_CoversAllValues_1to6()
     {
         var g = new Xorshift64(0);
-        var seen = new System.Collections.Generic.HashSet<long>();
+        var seen = new HashSet<long>();
         for (int i = 0; i < 10000; i++)
         {
             seen.Add(g.NextIntInRange(1, 6));
         }
         for (long v = 1; v <= 6; v++)
         {
-            Assert.Contains(v, seen);
+            Expect(seen).ToContain(v);
         }
     }
 
-    [Fact]
-    public void NextIntInRange_SingleValueRange()
+    private static void NextIntInRange_SingleValueRange()
     {
         var g = new Xorshift64(7);
         for (int i = 0; i < 20; i++)
         {
-            Assert.Equal(-5L, g.NextIntInRange(-5, -5));
+            Expect(g.NextIntInRange(-5, -5)).ToBe(-5L);
         }
     }
 }
 
-public sealed class Pcg32Tests
+public static class Pcg32Tests
 {
     // Reference values from Go implementation with seed=1.
     // PCG32: [1412771199, 1791099446, 124312908]
@@ -244,36 +296,47 @@ public sealed class Pcg32Tests
     private const uint PcgSeed1Out1 = 1791099446;
     private const uint PcgSeed1Out2 = 124312908;
 
-    [Fact]
-    public void NextU32_MatchesKnownVectors_Seed1()
+    internal static void Register(Suite suite)
     {
-        var g = new Pcg32(1);
-        Assert.Equal(PcgSeed1Out0, g.NextU32());
-        Assert.Equal(PcgSeed1Out1, g.NextU32());
-        Assert.Equal(PcgSeed1Out2, g.NextU32());
+        RngTestRunner.RegisterTest(suite, "pcg32/next-u32-known-vectors-seed1", NextU32_MatchesKnownVectors_Seed1);
+        RngTestRunner.RegisterTest(suite, "pcg32/next-u32-seed0-deterministic", NextU32_Seed0_IsDeterministic);
+        RngTestRunner.RegisterTest(suite, "pcg32/next-u32-different-seeds-diverge", NextU32_DifferentSeeds_DifferentFirstOutput);
+        RngTestRunner.RegisterTest(suite, "pcg32/next-u64-hi-lo-combination", NextU64_EqualsHiLoCombination);
+        RngTestRunner.RegisterTest(suite, "pcg32/next-float-unit-interval", NextFloat_IsInUnitInterval);
+        RngTestRunner.RegisterTest(suite, "pcg32/next-float-spans-both-halves", NextFloat_SpansBothHalves_LongRun);
+        RngTestRunner.RegisterTest(suite, "pcg32/next-int-in-range-within-bounds", NextIntInRange_StaysWithinBounds);
+        RngTestRunner.RegisterTest(suite, "pcg32/next-int-in-range-covers-1-to-6", NextIntInRange_CoversAllValues_1to6);
+        RngTestRunner.RegisterTest(suite, "pcg32/next-int-in-range-single-value", NextIntInRange_SingleValueRange);
+        RngTestRunner.RegisterTest(suite, "pcg32/next-int-in-range-negative-range", NextIntInRange_NegativeRange);
+        RngTestRunner.RegisterTest(suite, "pcg32/all-three-generators-produce-different-outputs", AllThreeGenerators_ProduceDifferentOutputsForSameSeed);
     }
 
-    [Fact]
-    public void NextU32_Seed0_IsDeterministic()
+    private static void NextU32_MatchesKnownVectors_Seed1()
+    {
+        var g = new Pcg32(1);
+        Expect(g.NextU32()).ToBe(PcgSeed1Out0);
+        Expect(g.NextU32()).ToBe(PcgSeed1Out1);
+        Expect(g.NextU32()).ToBe(PcgSeed1Out2);
+    }
+
+    private static void NextU32_Seed0_IsDeterministic()
     {
         var a = new Pcg32(0);
         var b = new Pcg32(0);
         for (int i = 0; i < 10; i++)
         {
-            Assert.Equal(a.NextU32(), b.NextU32());
+            Expect(b.NextU32()).ToBe(a.NextU32());
         }
     }
 
-    [Fact]
-    public void NextU32_DifferentSeeds_DifferentFirstOutput()
+    private static void NextU32_DifferentSeeds_DifferentFirstOutput()
     {
         var a = new Pcg32(1);
         var b = new Pcg32(2);
-        Assert.NotEqual(a.NextU32(), b.NextU32());
+        Expect(b.NextU32()).Not.ToBe(a.NextU32());
     }
 
-    [Fact]
-    public void NextU64_EqualsHiLoCombination()
+    private static void NextU64_EqualsHiLoCombination()
     {
         var g1 = new Pcg32(55);
         ulong u64 = g1.NextU64();
@@ -281,22 +344,21 @@ public sealed class Pcg32Tests
         var g2 = new Pcg32(55);
         ulong hi = (ulong)g2.NextU32();
         ulong lo = (ulong)g2.NextU32();
-        Assert.Equal((hi << 32) | lo, u64);
+        Expect(u64).ToBe((hi << 32) | lo);
     }
 
-    [Fact]
-    public void NextFloat_IsInUnitInterval()
+    private static void NextFloat_IsInUnitInterval()
     {
         var g = new Pcg32(42);
         for (int i = 0; i < 1000; i++)
         {
             double f = g.NextFloat();
-            Assert.True(f >= 0.0 && f < 1.0, $"Out of [0,1): {f}");
+            Expect(f).ToBeGreaterThanOrEqual(0.0);
+            Expect(f).ToBeLessThan(1.0);
         }
     }
 
-    [Fact]
-    public void NextFloat_SpansBothHalves_LongRun()
+    private static void NextFloat_SpansBothHalves_LongRun()
     {
         var g = new Pcg32(1);
         bool sawLow = false, sawHigh = false;
@@ -306,72 +368,69 @@ public sealed class Pcg32Tests
             if (f < 0.5) sawLow = true;
             if (f >= 0.5) sawHigh = true;
         }
-        Assert.True(sawLow && sawHigh);
+        Expect(sawLow && sawHigh).ToBeTrue();
     }
 
-    [Fact]
-    public void NextIntInRange_StaysWithinBounds()
+    private static void NextIntInRange_StaysWithinBounds()
     {
         var g = new Pcg32(9);
         for (int i = 0; i < 1000; i++)
         {
             long v = g.NextIntInRange(1, 6);
-            Assert.InRange(v, 1L, 6L);
+            Expect(v).ToBeGreaterThanOrEqual(1L);
+            Expect(v).ToBeLessThanOrEqual(6L);
         }
     }
 
-    [Fact]
-    public void NextIntInRange_CoversAllValues_1to6()
+    private static void NextIntInRange_CoversAllValues_1to6()
     {
         var g = new Pcg32(0);
-        var seen = new System.Collections.Generic.HashSet<long>();
+        var seen = new HashSet<long>();
         for (int i = 0; i < 10000; i++)
         {
             seen.Add(g.NextIntInRange(1, 6));
         }
         for (long v = 1; v <= 6; v++)
         {
-            Assert.Contains(v, seen);
+            Expect(seen).ToContain(v);
         }
     }
 
-    [Fact]
-    public void NextIntInRange_SingleValueRange()
+    private static void NextIntInRange_SingleValueRange()
     {
         var g = new Pcg32(111);
         for (int i = 0; i < 20; i++)
         {
-            Assert.Equal(100L, g.NextIntInRange(100, 100));
+            Expect(g.NextIntInRange(100, 100)).ToBe(100L);
         }
     }
 
-    [Fact]
-    public void NextIntInRange_NegativeRange()
+    private static void NextIntInRange_NegativeRange()
     {
         var g = new Pcg32(22);
         for (int i = 0; i < 500; i++)
         {
             long v = g.NextIntInRange(-20, -10);
-            Assert.InRange(v, -20L, -10L);
+            Expect(v).ToBeGreaterThanOrEqual(-20L);
+            Expect(v).ToBeLessThanOrEqual(-10L);
         }
     }
 
     // Cross-generator sanity: all three should produce different sequences
     // from the same seed (they use different algorithms).
-    [Fact]
-    public void AllThreeGenerators_ProduceDifferentOutputsForSameSeed()
+    private static void AllThreeGenerators_ProduceDifferentOutputsForSameSeed()
     {
-        var lcg  = new Lcg(1);
-        var xor  = new Xorshift64(1);
-        var pcg  = new Pcg32(1);
+        var lcg = new Lcg(1);
+        var xor = new Xorshift64(1);
+        var pcg = new Pcg32(1);
 
         uint lcgVal = lcg.NextU32();
         uint xorVal = xor.NextU32();
         uint pcgVal = pcg.NextU32();
 
         // They should all be different (this is essentially guaranteed by design).
-        Assert.NotEqual(lcgVal, xorVal);
-        Assert.NotEqual(xorVal, pcgVal);
-        Assert.NotEqual(lcgVal, pcgVal);
+        Expect(xorVal).Not.ToBe(lcgVal);
+        Expect(pcgVal).Not.ToBe(xorVal);
+        Expect(pcgVal).Not.ToBe(lcgVal);
     }
 }

@@ -17,8 +17,8 @@
  *   - @coding-adventures/document-ast — AST type tests
  */
 
-import { describe, it, expect } from "vitest";
-import { readFileSync } from "node:fs";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
+import { existsSync, readFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse, toHtml, VERSION } from "../src/index.js";
@@ -26,7 +26,10 @@ import { parse, toHtml, VERSION } from "../src/index.js";
 // ─── Spec Fixture ─────────────────────────────────────────────────────────────
 
 const __dir = dirname(fileURLToPath(import.meta.url));
-const specPath = join(__dir, "fixtures", "spec.json");
+const localSpecPath = join(__dir, "fixtures", "spec.json");
+const specPath = existsSync(localSpecPath)
+  ? localSpecPath
+  : join(__dir, "..", "..", "tests", "fixtures", "spec.json");
 
 interface SpecExample {
   markdown: string;

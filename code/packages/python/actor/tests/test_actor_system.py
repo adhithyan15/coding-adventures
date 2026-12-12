@@ -8,10 +8,19 @@ persistence round-trips, and large-scale processing.
 from __future__ import annotations
 
 import random
+import tempfile
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-import pytest
+from coding_adventures_test_bootstrap import (
+    PASS,
+    Ctx,
+    HarnessVerdict,
+    Suite,
+    expect,
+    run_main,
+)
 
 from actor.actor import ActorResult, ActorSpec
 from actor.actor_system import (
@@ -278,31 +287,33 @@ class TestRunUntilIdle:
 class TestPersistenceRoundTrip:
     """Test 56: Create actors, send messages through channels, persist, recover."""
 
-    def test_channel_persistence_with_binary(self, tmp_path: Path) -> None:
+    def test_channel_persistence_with_binary(self) -> None:
         """Channel with binary payloads survives persistence round-trip."""
-        system = ActorSystem()
-        channel = system.create_channel("ch_001", "media")
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            tmp_path = Path(tmp_dir)
+            system = ActorSystem()
+            channel = system.create_channel("ch_001", "media")
 
-        # Add various message types
-        channel.append(Message.text("agent", "hello text"))
-        channel.append(Message.json("agent", {"key": "value", "count": 42}))
-        channel.append(
-            Message.binary(
-                "agent", "image/png", b"\x89PNG\r\n\x1a\n" + b"\x00" * 256
+            # Add various message types
+            channel.append(Message.text("agent", "hello text"))
+            channel.append(Message.json("agent", {"key": "value", "count": 42}))
+            channel.append(
+                Message.binary(
+                    "agent", "image/png", b"\x89PNG\r\n\x1a\n" + b"\x00" * 256
+                )
             )
-        )
 
-        channel.persist(str(tmp_path))
+            channel.persist(str(tmp_path))
 
-        # Recover in a fresh context (simulating new system startup)
-        recovered = Channel.recover(str(tmp_path), "media")
+            # Recover in a fresh context (simulating new system startup)
+            recovered = Channel.recover(str(tmp_path), "media")
 
-        assert recovered.length() == 3
-        msgs = recovered.read(0, 3)
-        assert msgs[0].payload_text == "hello text"
-        assert msgs[1].payload_json == {"key": "value", "count": 42}
-        assert msgs[2].payload[:4] == b"\x89PNG"
-        assert len(msgs[2].payload) == 8 + 256
+            assert recovered.length() == 3
+            msgs = recovered.read(0, 3)
+            assert msgs[0].payload_text == "hello text"
+            assert msgs[1].payload_json == {"key": "value", "count": 42}
+            assert msgs[2].payload[:4] == b"\x89PNG"
+            assert len(msgs[2].payload) == 8 + 256
 
 
 # ═══════════════════════════════════════════════════════════════
@@ -346,27 +357,29 @@ class TestLargeScale:
 class TestBinaryMessagePipeline:
     """Test 58: Actor A sends PNG image to Actor B via channel."""
 
-    def test_binary_through_channel(self, tmp_path: Path) -> None:
+    def test_binary_through_channel(self) -> None:
         """Binary payload is identical after channel round-trip."""
-        system = ActorSystem()
-        channel = system.create_channel("ch_img", "images")
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            tmp_path = Path(tmp_dir)
+            system = ActorSystem()
+            channel = system.create_channel("ch_img", "images")
 
-        # Simulate PNG image data
-        png_data = b"\x89PNG\r\n\x1a\n" + bytes(range(256)) * 10
+            # Simulate PNG image data
+            png_data = b"\x89PNG\r\n\x1a\n" + bytes(range(256)) * 10
 
-        # Actor A writes to channel
-        msg = Message.binary("actor_a", "image/png", png_data)
-        channel.append(msg)
+            # Actor A writes to channel
+            msg = Message.binary("actor_a", "image/png", png_data)
+            channel.append(msg)
 
-        # Persist and recover
-        channel.persist(str(tmp_path))
-        recovered = Channel.recover(str(tmp_path), "images")
+            # Persist and recover
+            channel.persist(str(tmp_path))
+            recovered = Channel.recover(str(tmp_path), "images")
 
-        # Actor B reads from recovered channel
-        messages = recovered.read(0, 1)
-        assert len(messages) == 1
-        assert messages[0].payload == png_data
-        assert messages[0].content_type == "image/png"
+            # Actor B reads from recovered channel
+            messages = recovered.read(0, 1)
+            assert len(messages) == 1
+            assert messages[0].payload == png_data
+            assert messages[0].content_type == "image/png"
 
 
 # ═══════════════════════════════════════════════════════════════
@@ -380,34 +393,39 @@ class TestActorSystemErrors:
     def test_stop_nonexistent_actor(self) -> None:
         """Stopping a non-existent actor raises ActorNotFoundError."""
         system = ActorSystem()
-        with pytest.raises(ActorNotFoundError):
-            system.stop_actor("nonexistent")
+        expect(lambda: system.stop_actor("nonexistent")).to_raise(
+            ActorNotFoundError
+        )
 
     def test_get_status_nonexistent(self) -> None:
         """Getting status of non-existent actor raises ActorNotFoundError."""
         system = ActorSystem()
-        with pytest.raises(ActorNotFoundError):
-            system.get_actor_status("nonexistent")
+        expect(lambda: system.get_actor_status("nonexistent")).to_raise(
+            ActorNotFoundError
+        )
 
     def test_process_nonexistent(self) -> None:
         """Processing non-existent actor raises ActorNotFoundError."""
         system = ActorSystem()
-        with pytest.raises(ActorNotFoundError):
-            system.process_next("nonexistent")
+        expect(lambda: system.process_next("nonexistent")).to_raise(
+            ActorNotFoundError
+        )
 
     def test_process_stopped_actor(self) -> None:
         """Processing a stopped actor raises ActorNotFoundError."""
         system = ActorSystem()
         system.create_actor("actor1", None, noop_behavior)
         system.stop_actor("actor1")
-        with pytest.raises(ActorNotFoundError):
-            system.process_next("actor1")
+        expect(lambda: system.process_next("actor1")).to_raise(
+            ActorNotFoundError
+        )
 
     def test_mailbox_size_nonexistent(self) -> None:
         """Getting mailbox size of non-existent actor raises error."""
         system = ActorSystem()
-        with pytest.raises(ActorNotFoundError):
-            system.mailbox_size("nonexistent")
+        expect(lambda: system.mailbox_size("nonexistent")).to_raise(
+            ActorNotFoundError
+        )
 
 
 class TestActorSystemChannels:
@@ -425,14 +443,16 @@ class TestActorSystemChannels:
         """Creating a channel with duplicate ID raises error."""
         system = ActorSystem()
         system.create_channel("ch_001", "test")
-        with pytest.raises(DuplicateChannelError):
-            system.create_channel("ch_001", "test2")
+        expect(lambda: system.create_channel("ch_001", "test2")).to_raise(
+            DuplicateChannelError
+        )
 
     def test_get_nonexistent_channel(self) -> None:
         """Getting a non-existent channel raises error."""
         system = ActorSystem()
-        with pytest.raises(ChannelNotFoundError):
-            system.get_channel("nonexistent")
+        expect(lambda: system.get_channel("nonexistent")).to_raise(
+            ChannelNotFoundError
+        )
 
 
 class TestActorSystemShutdown:
@@ -508,3 +528,50 @@ class TestStopDrainsMailboxOnBehaviorStop:
         # The second message should be in dead_letters
         assert len(system.dead_letters) == 1
         assert system.dead_letters[0].payload_text == "after_stop"
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    def _body(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _body
+
+
+_TEST_CLASSES = (
+    TestPingPong,
+    TestPipeline,
+    TestChannelPipeline,
+    TestFanOut,
+    TestDynamicTopology,
+    TestRunUntilIdle,
+    TestPersistenceRoundTrip,
+    TestLargeScale,
+    TestBinaryMessagePipeline,
+    TestActorSystemErrors,
+    TestActorSystemChannels,
+    TestActorSystemShutdown,
+    TestActorSystemRepr,
+    TestActorSystemActorIds,
+    TestStopDrainsMailboxOnBehaviorStop,
+)
+
+
+def register_tests(suite: Suite, prefix: str = "actor_system") -> None:
+    """Register all ActorSystem integration tests on ``suite``."""
+    for cls in _TEST_CLASSES:
+        instance = cls()
+        for attr in dir(instance):
+            if attr.startswith("test_"):
+                suite.add(
+                    f"{prefix}/{cls.__name__}/{attr}", _wrap(getattr(instance, attr))
+                )
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))

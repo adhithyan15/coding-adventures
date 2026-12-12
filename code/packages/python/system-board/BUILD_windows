@@ -1,21 +1,2 @@
-uv venv --quiet --clear
-uv pip install --no-deps -e ../directed-graph --quiet
-uv pip install --no-deps -e ../state-machine --quiet
-uv pip install --no-deps -e ../branch-predictor --quiet
-uv pip install --no-deps -e ../hazard-detection --quiet
-uv pip install --no-deps -e ../clock --quiet
-uv pip install --no-deps -e ../cache --quiet
-uv pip install --no-deps -e ../arithmetic --quiet
-uv pip install --no-deps -e ../logic-gates --quiet
-uv pip install --no-deps -e ../cpu-simulator --quiet
-uv pip install --no-deps -e ../cpu-pipeline --quiet
-uv pip install --no-deps -e ../core --quiet
-uv pip install --no-deps -e ../riscv-simulator --quiet
-uv pip install --no-deps -e ../display --quiet
-uv pip install --no-deps -e ../interrupt-handler --quiet
-uv pip install --no-deps -e ../bootloader --quiet
-uv pip install --no-deps -e ../os-kernel --quiet
-uv pip install --no-deps -e ../rom-bios --quiet
-uv pip install --no-deps -e .[dev] --quiet
-uv pip install pytest pytest-cov ruff mypy --quiet
-uv run --no-project python -m pytest tests/ -v
+REM # build-tool: deps=python/test-bootstrap
+set PYTHONPATH=src;..\test-bootstrap\src;..\arithmetic\src;..\bootloader\src;..\branch-predictor\src;..\cache\src;..\clock\src;..\core\src;..\cpu-pipeline\src;..\cpu-simulator\src;..\directed-graph\src;..\display\src;..\graph\src;..\hazard-detection\src;..\interrupt-handler\src;..\logic-gates\src;..\os-kernel\src;..\riscv-simulator\src;..\rom-bios\src;..\simulator-protocol\src;..\state-machine\src&& python tests\test_system_board.py

@@ -1,0 +1,565 @@
+{
+  "assumptions": [
+    "att.analyzer.name-allowlist-regex-free",
+    "att.ast-audit.no-compression-routines",
+    "att.ast-audit.no-deserialization",
+    "att.ast-audit.no-legacy-ciphers",
+    "att.ast-audit.no-protocol-sinks",
+    "att.ast-call-graph.acyclic",
+    "att.language-type-system.no-prototype-pollution",
+    "att.type-signatures.unconstrained-slices",
+    "att.warrant-ir.cost-semantics-linear",
+    "gov.approval.blocked",
+    "gov.catalogue.integrity",
+    "wir.cost.step-model"
+  ],
+  "capabilities": {
+    "analyzer": "pass",
+    "certificate": "proved",
+    "declared": [],
+    "new_since_last_release": []
+  },
+  "catalogue": {
+    "evidence_kinds_sha256": "80ddc39cd9f4f3baaa245cb7fc6bfca998a5e526595eba95dae8930db9f2a391",
+    "non_claims_sha256": "22043eebae7626d36efe42f54e222e9486c61fb79c682b6a74140ad93c166f26",
+    "path": "code/assumptions/catalogue-v1.json",
+    "schema": "ver13-assumption-catalogue-v1",
+    "sha256": "8ad3cf2766136114b6f64a7c3830db6abd6fcdc614c2808a8de19091bde77a7a"
+  },
+  "claims": [
+    {
+      "evidence": [
+        "warrant/daw_timeline/example/ticks_to_samples_high_bpm_rejected",
+        "warrant/daw_timeline/example/ticks_to_samples_low_bpm_rejected",
+        "warrant/daw_timeline/example/ticks_to_samples_low_sr_rejected",
+        "warrant/daw_timeline/example/ticks_to_samples_overflow_rejected",
+        "warrant/daw_timeline/example/ticks_to_samples_quarter_120bpm_48k",
+        "warrant/daw_timeline/example/ticks_to_samples_zero_ppqn_rejected",
+        "warrant/daw_timeline/exhaustive/ticks_to_samples_bpm_sweep_matches_model",
+        "warrant/daw_timeline/exhaustive/ticks_to_samples_matches_model",
+        "warrant/daw_timeline/exhaustive/ticks_to_samples_rejects_bad_ppqn",
+        "warrant/daw_timeline/exhaustive/ticks_to_samples_rejects_bad_sr",
+        "warrant/daw_timeline/fuzz/ticks_to_samples_bpm_sweep_matches_model",
+        "warrant/daw_timeline/fuzz/ticks_to_samples_matches_model",
+        "warrant/daw_timeline/fuzz/ticks_to_samples_rejects_bad_ppqn",
+        "warrant/daw_timeline/fuzz/ticks_to_samples_rejects_bad_sr",
+        "warrant/daw_timeline/negctl/example/ticks_to_sample_count/field-zero",
+        "warrant/daw_timeline/negctl/example/ticks_to_sample_count/missing-error",
+        "warrant/daw_timeline/negctl/exhaustive/ticks_to_sample_count/field-zero",
+        "warrant/daw_timeline/negctl/exhaustive/ticks_to_sample_count/missing-error",
+        "warrant/daw_timeline/negctl/fuzz/ticks_to_sample_count/field-zero",
+        "warrant/daw_timeline/negctl/fuzz/ticks_to_sample_count/missing-error",
+        "warrant/daw_timeline/negctl/property/ticks_to_sample_count/field-zero",
+        "warrant/daw_timeline/negctl/property/ticks_to_sample_count/missing-error",
+        "warrant/daw_timeline/property/ticks_to_samples_bpm_sweep_matches_model",
+        "warrant/daw_timeline/property/ticks_to_samples_matches_model",
+        "warrant/daw_timeline/property/ticks_to_samples_rejects_bad_ppqn",
+        "warrant/daw_timeline/property/ticks_to_samples_rejects_bad_sr"
+      ],
+      "example": "pass",
+      "exhaustive": {
+        "cases": 139326,
+        "status": "pass"
+      },
+      "fuzz": {
+        "iterations": 20000,
+        "status": "pass"
+      },
+      "id": "ticks_to_sample_count_soundness",
+      "proof": null,
+      "property": {
+        "cases": 16384,
+        "status": "pass"
+      },
+      "symbol": "ticks_to_sample_count"
+    },
+    {
+      "evidence": [
+        "warrant/daw_timeline/example/bar_beat_tick_7_8_bar2",
+        "warrant/daw_timeline/example/bar_beat_tick_bad_den_rejected",
+        "warrant/daw_timeline/example/bar_beat_tick_bar2_beat3",
+        "warrant/daw_timeline/example/bar_beat_tick_origin_4_4",
+        "warrant/daw_timeline/example/bar_beat_tick_u64_max_bar_overflow_rejected",
+        "warrant/daw_timeline/example/bar_beat_tick_zero_tpb_rejected",
+        "warrant/daw_timeline/exhaustive/bar_beat_tick_all_sigs_match_model",
+        "warrant/daw_timeline/exhaustive/bar_beat_tick_rejects_bad_ppqn",
+        "warrant/daw_timeline/exhaustive/bar_beat_tick_ticks_match_model",
+        "warrant/daw_timeline/fuzz/bar_beat_tick_all_sigs_match_model",
+        "warrant/daw_timeline/fuzz/bar_beat_tick_rejects_bad_ppqn",
+        "warrant/daw_timeline/fuzz/bar_beat_tick_ticks_match_model",
+        "warrant/daw_timeline/negctl/example/tick_to_bar_beat_tick/field-zero",
+        "warrant/daw_timeline/negctl/example/tick_to_bar_beat_tick/missing-error",
+        "warrant/daw_timeline/negctl/exhaustive/tick_to_bar_beat_tick/field-zero",
+        "warrant/daw_timeline/negctl/exhaustive/tick_to_bar_beat_tick/missing-error",
+        "warrant/daw_timeline/negctl/fuzz/tick_to_bar_beat_tick/field-zero",
+        "warrant/daw_timeline/negctl/fuzz/tick_to_bar_beat_tick/missing-error",
+        "warrant/daw_timeline/negctl/property/tick_to_bar_beat_tick/field-zero",
+        "warrant/daw_timeline/negctl/property/tick_to_bar_beat_tick/missing-error",
+        "warrant/daw_timeline/property/bar_beat_tick_all_sigs_match_model",
+        "warrant/daw_timeline/property/bar_beat_tick_rejects_bad_ppqn",
+        "warrant/daw_timeline/property/bar_beat_tick_ticks_match_model"
+      ],
+      "example": "pass",
+      "exhaustive": {
+        "cases": 194817,
+        "status": "pass"
+      },
+      "fuzz": {
+        "iterations": 15000,
+        "status": "pass"
+      },
+      "id": "tick_to_bar_beat_tick_soundness",
+      "proof": null,
+      "property": {
+        "cases": 12288,
+        "status": "pass"
+      },
+      "symbol": "tick_to_bar_beat_tick"
+    },
+    {
+      "evidence": [
+        "warrant/daw_timeline/example/tala_jhaptaal_avartan2",
+        "warrant/daw_timeline/example/tala_teental_khali_matra9",
+        "warrant/daw_timeline/example/tala_teental_sam",
+        "warrant/daw_timeline/example/tala_u64_max_avartan_overflow_rejected",
+        "warrant/daw_timeline/example/tala_zero_matra_ticks_rejected",
+        "warrant/daw_timeline/exhaustive/tala_step_all_matras_match_model",
+        "warrant/daw_timeline/exhaustive/tala_step_rejects_zero_matra_ticks",
+        "warrant/daw_timeline/fuzz/tala_step_all_matras_match_model",
+        "warrant/daw_timeline/fuzz/tala_step_rejects_zero_matra_ticks",
+        "warrant/daw_timeline/negctl/example/tala_position_at_tick/field-zero",
+        "warrant/daw_timeline/negctl/example/tala_position_at_tick/missing-error",
+        "warrant/daw_timeline/negctl/exhaustive/tala_position_at_tick/field-zero",
+        "warrant/daw_timeline/negctl/exhaustive/tala_position_at_tick/missing-error",
+        "warrant/daw_timeline/negctl/fuzz/tala_position_at_tick/field-zero",
+        "warrant/daw_timeline/negctl/fuzz/tala_position_at_tick/missing-error",
+        "warrant/daw_timeline/negctl/property/tala_position_at_tick/field-zero",
+        "warrant/daw_timeline/negctl/property/tala_position_at_tick/missing-error",
+        "warrant/daw_timeline/property/tala_step_all_matras_match_model",
+        "warrant/daw_timeline/property/tala_step_rejects_zero_matra_ticks"
+      ],
+      "example": "pass",
+      "exhaustive": {
+        "cases": 96768,
+        "status": "pass"
+      },
+      "fuzz": {
+        "iterations": 10000,
+        "status": "pass"
+      },
+      "id": "tala_position_at_tick_soundness",
+      "proof": null,
+      "property": {
+        "cases": 8192,
+        "status": "pass"
+      },
+      "symbol": "tala_position_at_tick"
+    },
+    {
+      "evidence": [
+        "warrant/daw_timeline/example/quantize_bad_swing_rejected",
+        "warrant/daw_timeline/example/quantize_half_strength",
+        "warrant/daw_timeline/example/quantize_straight_full_strength",
+        "warrant/daw_timeline/example/quantize_swing_500_odd_step",
+        "warrant/daw_timeline/example/quantize_u64_max_grid_idx_overflow_rejected",
+        "warrant/daw_timeline/exhaustive/quantize_rejects_zero_grid",
+        "warrant/daw_timeline/exhaustive/quantize_strength_sweep_matches_model",
+        "warrant/daw_timeline/exhaustive/quantize_swung_matches_model",
+        "warrant/daw_timeline/fuzz/quantize_rejects_zero_grid",
+        "warrant/daw_timeline/fuzz/quantize_strength_sweep_matches_model",
+        "warrant/daw_timeline/fuzz/quantize_swung_matches_model",
+        "warrant/daw_timeline/negctl/example/quantize_tick_swung_checked/drop-consumed",
+        "warrant/daw_timeline/negctl/example/quantize_tick_swung_checked/missing-error",
+        "warrant/daw_timeline/negctl/example/quantize_tick_swung_checked/off-by-one-consumed",
+        "warrant/daw_timeline/negctl/example/quantize_tick_swung_checked/ok-as-err",
+        "warrant/daw_timeline/negctl/example/quantize_tick_swung_checked/swap-components",
+        "warrant/daw_timeline/negctl/exhaustive/quantize_tick_swung_checked/drop-consumed",
+        "warrant/daw_timeline/negctl/exhaustive/quantize_tick_swung_checked/missing-error",
+        "warrant/daw_timeline/negctl/exhaustive/quantize_tick_swung_checked/off-by-one-consumed",
+        "warrant/daw_timeline/negctl/exhaustive/quantize_tick_swung_checked/ok-as-err",
+        "warrant/daw_timeline/negctl/exhaustive/quantize_tick_swung_checked/swap-components",
+        "warrant/daw_timeline/negctl/fuzz/quantize_tick_swung_checked/drop-consumed",
+        "warrant/daw_timeline/negctl/fuzz/quantize_tick_swung_checked/missing-error",
+        "warrant/daw_timeline/negctl/fuzz/quantize_tick_swung_checked/off-by-one-consumed",
+        "warrant/daw_timeline/negctl/fuzz/quantize_tick_swung_checked/ok-as-err",
+        "warrant/daw_timeline/negctl/fuzz/quantize_tick_swung_checked/swap-components",
+        "warrant/daw_timeline/negctl/property/quantize_tick_swung_checked/drop-consumed",
+        "warrant/daw_timeline/negctl/property/quantize_tick_swung_checked/missing-error",
+        "warrant/daw_timeline/negctl/property/quantize_tick_swung_checked/off-by-one-consumed",
+        "warrant/daw_timeline/negctl/property/quantize_tick_swung_checked/ok-as-err",
+        "warrant/daw_timeline/negctl/property/quantize_tick_swung_checked/swap-components",
+        "warrant/daw_timeline/property/quantize_rejects_zero_grid",
+        "warrant/daw_timeline/property/quantize_strength_sweep_matches_model",
+        "warrant/daw_timeline/property/quantize_swung_matches_model"
+      ],
+      "example": "pass",
+      "exhaustive": {
+        "cases": 212251,
+        "status": "pass"
+      },
+      "fuzz": {
+        "iterations": 15000,
+        "status": "pass"
+      },
+      "id": "quantize_tick_swung_checked_soundness",
+      "proof": null,
+      "property": {
+        "cases": 12288,
+        "status": "pass"
+      },
+      "symbol": "quantize_tick_swung_checked"
+    },
+    {
+      "evidence": [
+        "warrant/daw_timeline/example/split_clip_at_end_rejected",
+        "warrant/daw_timeline/example/split_clip_at_start_rejected",
+        "warrant/daw_timeline/example/split_clip_valid",
+        "warrant/daw_timeline/example/split_clip_zero_duration_rejected",
+        "warrant/daw_timeline/exhaustive/split_clip_matches_model",
+        "warrant/daw_timeline/exhaustive/split_clip_rejects_zero_duration",
+        "warrant/daw_timeline/fuzz/split_clip_matches_model",
+        "warrant/daw_timeline/fuzz/split_clip_rejects_zero_duration",
+        "warrant/daw_timeline/negctl/example/split_clip_bounds/drop-consumed",
+        "warrant/daw_timeline/negctl/example/split_clip_bounds/missing-error",
+        "warrant/daw_timeline/negctl/example/split_clip_bounds/off-by-one-consumed",
+        "warrant/daw_timeline/negctl/example/split_clip_bounds/ok-as-err",
+        "warrant/daw_timeline/negctl/example/split_clip_bounds/swap-components",
+        "warrant/daw_timeline/negctl/exhaustive/split_clip_bounds/drop-consumed",
+        "warrant/daw_timeline/negctl/exhaustive/split_clip_bounds/missing-error",
+        "warrant/daw_timeline/negctl/exhaustive/split_clip_bounds/off-by-one-consumed",
+        "warrant/daw_timeline/negctl/exhaustive/split_clip_bounds/ok-as-err",
+        "warrant/daw_timeline/negctl/exhaustive/split_clip_bounds/swap-components",
+        "warrant/daw_timeline/negctl/fuzz/split_clip_bounds/drop-consumed",
+        "warrant/daw_timeline/negctl/fuzz/split_clip_bounds/missing-error",
+        "warrant/daw_timeline/negctl/fuzz/split_clip_bounds/off-by-one-consumed",
+        "warrant/daw_timeline/negctl/fuzz/split_clip_bounds/ok-as-err",
+        "warrant/daw_timeline/negctl/fuzz/split_clip_bounds/swap-components",
+        "warrant/daw_timeline/negctl/property/split_clip_bounds/drop-consumed",
+        "warrant/daw_timeline/negctl/property/split_clip_bounds/missing-error",
+        "warrant/daw_timeline/negctl/property/split_clip_bounds/off-by-one-consumed",
+        "warrant/daw_timeline/negctl/property/split_clip_bounds/ok-as-err",
+        "warrant/daw_timeline/negctl/property/split_clip_bounds/swap-components",
+        "warrant/daw_timeline/property/split_clip_matches_model",
+        "warrant/daw_timeline/property/split_clip_rejects_zero_duration"
+      ],
+      "example": "pass",
+      "exhaustive": {
+        "cases": 131072,
+        "status": "pass"
+      },
+      "fuzz": {
+        "iterations": 10000,
+        "status": "pass"
+      },
+      "id": "split_clip_bounds_soundness",
+      "proof": null,
+      "property": {
+        "cases": 8192,
+        "status": "pass"
+      },
+      "symbol": "split_clip_bounds"
+    }
+  ],
+  "closure": [
+    "rust/daw-timeline"
+  ],
+  "commit": "HEAD",
+  "exemptions": [
+    {
+      "approved": false,
+      "assumptions": [],
+      "cwe": 400,
+      "evidence": [],
+      "id": "EXEMPT-CWE-400-NO-STEP-PROOF",
+      "kind": "no-live-proof",
+      "rationale": "computed exemption (unapproved): no step-bound proof is live, so the Warrant steps bounds are declarations that no tool checks (Rust-subset WIR front end refuses src/lib.rs (inner attribute #![forbid(unsafe_code)], pub mod submodules, `f64`/String/Vec/trait types); recorded not-live per evidence.bindings proofs_not_live=frontend-refuses-lib)"
+    }
+  ],
+  "lanes": [
+    {
+      "cases_by_label": {},
+      "checks": [],
+      "lane": "go",
+      "package": "go/daw-timeline",
+      "release_ready": false,
+      "rung": "absent",
+      "sandbox": "absent",
+      "unclaimed": []
+    },
+    {
+      "cases_by_label": {},
+      "checks": [],
+      "lane": "python",
+      "package": "python/daw-timeline",
+      "release_ready": false,
+      "rung": "absent",
+      "sandbox": "absent",
+      "unclaimed": []
+    },
+    {
+      "cases_by_label": {},
+      "checks": [],
+      "lane": "typescript",
+      "package": "typescript/daw-timeline",
+      "release_ready": false,
+      "rung": "absent",
+      "sandbox": "absent",
+      "unclaimed": []
+    }
+  ],
+  "package": "rust/daw-timeline",
+  "profile": "daw-timeline",
+  "profile_sha256": "fe2b5d947bddda726ce71449022e9aab1df0f50f5c098bc7932fa21f1dde4ce1",
+  "public_symbols_without_claims": [],
+  "rungs": {
+    "E0": "pass",
+    "E1": "pass",
+    "E2": "not-live",
+    "E3": "pass",
+    "E4": "pass",
+    "E5": "not-live"
+  },
+  "verdict": "report-only",
+  "version": "0.1.0",
+  "weaknesses": [
+    {
+      "cwe": 416,
+      "evidence": [
+        "analyzer::no-unsafe-or-ffi",
+        "effect-certificate::proved"
+      ],
+      "name": "Use After Free",
+      "reason": "safe Rust: static analyzer proved no unsafe blocks and no FFI in the package's own sources (the analysis closure is the package; dependencies are not analysed); ownership and bounds checks prevent memory corruption",
+      "status": "excluded"
+    },
+    {
+      "cwe": 787,
+      "evidence": [
+        "analyzer::no-unsafe-or-ffi",
+        "effect-certificate::proved"
+      ],
+      "name": "Out-of-bounds Write",
+      "reason": "safe Rust: static analyzer proved no unsafe blocks and no FFI in the package's own sources (the analysis closure is the package; dependencies are not analysed); ownership and bounds checks prevent memory corruption",
+      "status": "excluded"
+    },
+    {
+      "cwe": 125,
+      "evidence": [
+        "analyzer::no-unsafe-or-ffi",
+        "effect-certificate::proved"
+      ],
+      "name": "Out-of-bounds Read",
+      "reason": "safe Rust: static analyzer proved no unsafe blocks and no FFI in the package's own sources (the analysis closure is the package; dependencies are not analysed); ownership and bounds checks prevent memory corruption",
+      "status": "excluded"
+    },
+    {
+      "cwe": 415,
+      "evidence": [
+        "analyzer::no-unsafe-or-ffi",
+        "effect-certificate::proved"
+      ],
+      "name": "Double Free",
+      "reason": "safe Rust: static analyzer proved no unsafe blocks and no FFI in the package's own sources (the analysis closure is the package; dependencies are not analysed); ownership and bounds checks prevent memory corruption",
+      "status": "excluded"
+    },
+    {
+      "cwe": 476,
+      "evidence": [
+        "analyzer::no-unsafe-or-ffi",
+        "effect-certificate::proved"
+      ],
+      "name": "NULL Pointer Dereference",
+      "reason": "safe Rust: static analyzer proved no unsafe blocks and no FFI in the package's own sources (the analysis closure is the package; dependencies are not analysed); ownership and bounds checks prevent memory corruption",
+      "status": "excluded"
+    },
+    {
+      "cwe": 190,
+      "evidence": [
+        "analyzer::no-unsafe-or-ffi",
+        "effect-certificate::proved"
+      ],
+      "name": "Integer Overflow to Buffer Boundary",
+      "reason": "safe Rust: static analyzer proved no unsafe blocks and no FFI in the package's own sources (the analysis closure is the package; dependencies are not analysed); ownership and bounds checks prevent memory corruption",
+      "status": "excluded"
+    },
+    {
+      "cwe": 78,
+      "evidence": [
+        "capability-audit::proc-empty"
+      ],
+      "name": "OS Command Injection",
+      "reason": "pure computation: package declares no proc capability; analyzer verified zero process or shell execution",
+      "status": "excluded"
+    },
+    {
+      "cwe": 89,
+      "evidence": [
+        "capability-audit::no-database-sinks"
+      ],
+      "name": "SQL Injection",
+      "reason": "pure computation: package contains no database interaction or SQL query construction",
+      "status": "excluded"
+    },
+    {
+      "cwe": 22,
+      "evidence": [
+        "capability-audit::fs-empty"
+      ],
+      "name": "Path Traversal",
+      "reason": "pure computation: package declares no fs capability; analyzer verified zero filesystem operations",
+      "status": "excluded"
+    },
+    {
+      "cwe": 79,
+      "evidence": [
+        "capability-audit::ui-empty"
+      ],
+      "name": "Cross-Site Scripting (XSS)",
+      "reason": "pure computation: package declares no ui capability and renders no HTML or DOM structures",
+      "status": "excluded"
+    },
+    {
+      "cwe": 94,
+      "evidence": [
+        "capability-audit::banned-constructs-clean"
+      ],
+      "name": "Code Injection / Eval",
+      "reason": "compiled Rust: language has no dynamic code evaluation or runtime eval primitives; analyzer verified no dynamic loading",
+      "status": "excluded"
+    },
+    {
+      "cwe": 116,
+      "evidence": [
+        "unverified::ast-audit::no-protocol-sinks"
+      ],
+      "name": "Improper Output Encoding",
+      "reason": "pure computation: package performs no serialized protocol formatting with unescaped control delimiters [attestation not machine-checked by any tool]",
+      "status": "excluded"
+    },
+    {
+      "cwe": 117,
+      "evidence": [
+        "capability-audit::stdout-empty"
+      ],
+      "name": "Log Injection",
+      "reason": "pure computation: package declares no stdout or logging capabilities; analyzer verified zero log sinks",
+      "status": "excluded"
+    },
+    {
+      "approved": false,
+      "cwe": 400,
+      "name": "Uncontrolled Resource Consumption",
+      "reason": "computed exemption (unapproved): no step-bound proof is live, so the Warrant steps bounds are declarations that no tool checks (Rust-subset WIR front end refuses src/lib.rs (inner attribute #![forbid(unsafe_code)], pub mod submodules, `f64`/String/Vec/trait types); recorded not-live per evidence.bindings proofs_not_live=frontend-refuses-lib)",
+      "status": "exemption"
+    },
+    {
+      "cwe": 409,
+      "evidence": [
+        "unverified::ast-audit::no-compression-routines"
+      ],
+      "name": "Decompression Bomb",
+      "reason": "pure computation: package implements no decompression or archive decoding routines [attestation not machine-checked by any tool]",
+      "status": "excluded"
+    },
+    {
+      "cwe": 674,
+      "evidence": [
+        "unverified::ast-call-graph::acyclic"
+      ],
+      "name": "Uncontrolled Recursion",
+      "reason": "iterative algorithms: package contains zero recursive function calls; call graph is strictly acyclic [attestation not machine-checked by any tool]",
+      "status": "excluded"
+    },
+    {
+      "cwe": 1333,
+      "evidence": [
+        "unverified::analyzer::name-allowlist-regex-free"
+      ],
+      "name": "Inefficient Regular Expression (ReDoS)",
+      "reason": "zero regular expressions: package contains no regular expression engines or pattern matching dependencies [attestation not machine-checked by any tool]",
+      "status": "excluded"
+    },
+    {
+      "cwe": 407,
+      "evidence": [
+        "unverified::warrant-ir::cost-semantics-linear"
+      ],
+      "name": "Inefficient Algorithmic Complexity",
+      "reason": "bounded work per call: Warrant-bound operations (ticks_to_sample_count, tick_to_bar_beat_tick, tala_position_at_tick, quantize_tick_swung_checked, split_clip_bounds) execute in O(1) constant time, and Timeline enforces MAX_TRACKS = 128, MAX_CLIPS = 8192, MAX_EVENTS_PER_CLIP = 65536, MAX_TEMPO_POINTS = 65536, and MAX_BLOCK_FRAMES = 65536 with zero recursion and zero regexes [attestation not machine-checked by any tool]",
+      "status": "excluded"
+    },
+    {
+      "cwe": 208,
+      "evidence": [
+        "capability-audit::no-secret-inputs",
+        "warrant-spec::all-operands-public"
+      ],
+      "name": "Observable Timing Discrepancy",
+      "reason": "no secret inputs: package contains no secret operands or cryptographic comparison operations; timing variation reveals no sensitive data",
+      "status": "excluded"
+    },
+    {
+      "cwe": 330,
+      "evidence": [
+        "capability-audit::rand-empty"
+      ],
+      "name": "Use of Insufficiently Random Values",
+      "reason": "pure computation: package performs purely deterministic computation and declares no rand capability",
+      "status": "excluded"
+    },
+    {
+      "cwe": 327,
+      "evidence": [
+        "unverified::ast-audit::no-legacy-ciphers"
+      ],
+      "name": "Use of Broken or Risky Cryptographic Algorithm",
+      "reason": "pure DAW timeline, sequencer, quantizer, and timing transform: package implements arrangement clip operations, piano-roll note validation, grid quantize/swing, Bar/Beat/Tala transport, tempo map integration, and block event scheduling only, no cipher, hash or MAC [attestation not machine-checked by any tool]",
+      "status": "excluded"
+    },
+    {
+      "cwe": 326,
+      "evidence": [
+        "unverified::type-signatures::unconstrained-slices"
+      ],
+      "name": "Inadequate Encryption Strength",
+      "reason": "no keys: the package takes and generates no cryptographic key material; operands are timeline ticks, PPQN, tempo BPM, sample rate, bar/beat/Tala coordinates, quantize grid parameters, and clip/note structures only [attestation not machine-checked by any tool]",
+      "status": "excluded"
+    },
+    {
+      "cwe": 362,
+      "evidence": [
+        "capability-audit::thread-empty"
+      ],
+      "name": "Concurrent Execution Race Condition",
+      "reason": "pure computation: package declares no thread capability and uses zero multithreading or shared mutable state",
+      "status": "excluded"
+    },
+    {
+      "cwe": 367,
+      "evidence": [
+        "capability-audit::no-external-resources"
+      ],
+      "name": "Time-of-check Time-of-use (TOCTOU) Race Condition",
+      "reason": "pure computation: package interacts with no external filesystem or process state",
+      "status": "excluded"
+    },
+    {
+      "cwe": 502,
+      "evidence": [
+        "unverified::ast-audit::no-deserialization"
+      ],
+      "name": "Deserialization of Untrusted Data",
+      "reason": "pure computation: package contains no dynamic object deserialization, polymorphic factories, or reflection [attestation not machine-checked by any tool]",
+      "status": "excluded"
+    },
+    {
+      "cwe": 1321,
+      "evidence": [
+        "unverified::language-type-system::no-prototype-pollution"
+      ],
+      "name": "Prototype Pollution",
+      "reason": "strongly typed language: Rust has no object prototypes or dynamic prototype inheritance chains [attestation not machine-checked by any tool]",
+      "status": "excluded"
+    }
+  ]
+}

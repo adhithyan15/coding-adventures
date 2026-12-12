@@ -1,0 +1,7 @@
+{
+  "description": "Third-party benchmark item text (HLE etc.) is never committed; policy in code/specs/data/BENCHMARK-CONTENT-POLICY.md",
+  "commands": [
+    ["code/scripts/benchmark_content_guard.py"],
+    ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_benchmark_content_guard.py"]
+  ]
+}

@@ -280,6 +280,8 @@ class _Compiler:
     _if_count: int = field(default=0)
     _const_values: dict[str, int] = field(default_factory=dict)
     _next_free_reg: int = field(default=_REG_VAR_BASE)
+    # Registers currently holding a spilled left operand (see _protect_left).
+    _live_temps: list[int] = field(default_factory=list)
 
     def __post_init__(self) -> None:
         """Initialize the IR program after field init."""
@@ -614,6 +616,8 @@ class _Compiler:
         var_reg = IrRegister(index=next_reg)
         regs[name_tok.value] = var_reg
         next_reg += 1
+        # Reserve it now: expression temporaries must not land on var_reg.
+        self._next_free_reg = max(self._next_free_reg, next_reg)
 
         # Propagate the declared type down to expression sub-nodes so that
         # _compile_add_expr picks the correct AND_IMM mask (15 for u4, 255 for
@@ -1024,9 +1028,12 @@ class _Compiler:
             # Variable reference: return the variable's dedicated register.
             if val_str in regs:
                 return regs[val_str]
-            # Unknown name (static variable or const) — fall back to scratch.
-            self._emit(IrOp.LOAD_IMM, scratch, IrImmediate(value=0))
-            return scratch
+            # Fail closed: loading 0 for a name we cannot resolve would give
+            # the program a wrong value without any diagnostic.
+            raise ValueError(
+                f"nib-ir-compiler: cannot resolve name {val_str!r} "
+                "(static variable reads are not implemented)"
+            )
 
         return scratch
 
@@ -1048,6 +1055,16 @@ class _Compiler:
             return IrRegister(index=_REG_SCRATCH)
 
         first = node.children[0]
+
+        # Parenthesized: ``(`` expr ``)``.  This must be tested BEFORE the
+        # generic token case: the first child is the LPAREN token, and
+        # treating it as a leaf silently dropped the whole inner expression.
+        if (
+            isinstance(first, Token)
+            and _tok_type(first) == "LPAREN"
+            and len(node.children) >= 2
+        ):
+            return self._compile_expr(node.children[1], regs)
 
         # Token primary: literal or name.
         if isinstance(first, Token):
@@ -1107,8 +1124,10 @@ class _Compiler:
         # Preserve caller locals before repurposing v2, v3, ... for outbound
         # arguments. This keeps calls composable even when the caller has live
         # locals already resident in the argument registers.
-        live_regs = sorted({reg.index for reg in regs.values()})
-        next_temp_reg = self._next_free_reg
+        live_regs = sorted(
+            {reg.index for reg in regs.values()} | set(self._live_temps)
+        )
+        next_temp_reg = self._first_free_temp()
         saved_regs: list[tuple[IrRegister, IrRegister]] = []
         for reg_index in live_regs:
             original = IrRegister(index=reg_index)
@@ -1213,8 +1232,10 @@ class _Compiler:
             elif isinstance(op_child, ASTNode):
                 op_val = _first_token_value(op_child)
 
+            left_reg, spilled = self._protect_left(left_reg, right_node, regs)
             right_reg = self._compile_expr(right_node, regs)
             result_reg = self._emit_binary_op(op_val, left_reg, right_reg, node)
+            self._release_left(spilled)
             left_reg = result_reg
             i += 2
 
@@ -1257,12 +1278,14 @@ class _Compiler:
             elif isinstance(op_child, ASTNode):
                 op_val = _first_token_value(op_child)
 
+            left_reg, spilled = self._protect_left(left_reg, right_node, regs)
             right_reg = self._compile_expr(right_node, regs)
 
             # Determine the expression's NibType from annotation (if available).
             nib_type: NibType | None = getattr(node, "_nib_type", None)
 
             result_reg = self._emit_add_op(op_val, left_reg, right_reg, nib_type)
+            self._release_left(spilled)
             left_reg = result_reg
             i += 2
 
@@ -1272,18 +1295,68 @@ class _Compiler:
     # IR emission helpers for individual operators
     # -----------------------------------------------------------------------
 
-    def _fresh_reg(self, regs: dict[str, IrRegister]) -> IrRegister:
-        """Allocate a fresh scratch register above all known variable regs.
+    # -----------------------------------------------------------------------
+    # Expression temporaries
+    # -----------------------------------------------------------------------
+    #
+    # Every literal, call result and operator result lands in the scratch
+    # register v1.  That is fine for ``a +% b`` (variables live in their own
+    # registers) but wrong the moment BOTH operands are scratch-resident:
+    #
+    #       2 +% 3   ->   LOAD_IMM v1, 2
+    #                     LOAD_IMM v1, 3      <- overwrites the 2!
+    #                     ADD      v1, v1, v1      = 3 + 3 = 6
+    #
+    # The same clobbering hits ``(a +% 1) +% 2``, ``x < 1 && y < 2`` and
+    # ``~(a +% 1)``.  The fix is to give the *left* operand its own register
+    # before the right operand is evaluated: if the left result is sitting in
+    # v1 and the right operand is anything but a plain variable (which
+    # evaluates without touching v1), copy the left value to a temporary and
+    # use that as the operand.  Temporaries live just above the variable
+    # registers and are released as soon as the operator is emitted, so a
+    # right-leaning chain of depth d needs d registers, not one per node.
 
-        This avoids clobbering a named variable's register when computing
-        a temporary sub-expression result. We use v1 as the canonical scratch;
-        for nested temporaries, we use a register above all currently allocated
-        named registers.
+    def _first_free_temp(self) -> int:
+        """Lowest register index not used by a variable or a live temporary."""
+        return max([self._next_free_reg, *(t + 1 for t in self._live_temps)])
 
-        In Nib v1, most expressions are simple enough that v1 suffices. This
-        helper returns v1 as the universal scratch register for simplicity.
+    def _protect_left(
+        self,
+        left_reg: IrRegister,
+        right_node: ASTNode | Token,
+        regs: dict[str, IrRegister],
+    ) -> tuple[IrRegister, bool]:
+        """Move a scratch-resident left operand out of the way of the right one.
+
+        Returns ``(register_to_use_for_left, spilled)``.  ``spilled`` must be
+        passed to :meth:`_release_left` once the operator has been emitted.
         """
-        return IrRegister(index=_REG_SCRATCH)
+        if left_reg.index != _REG_SCRATCH or self._is_plain_variable(right_node, regs):
+            return left_reg, False
+        temp = IrRegister(index=self._first_free_temp())
+        self._emit(IrOp.ADD_IMM, temp, left_reg, IrImmediate(value=0))
+        self._live_temps.append(temp.index)
+        return temp, True
+
+    def _release_left(self, spilled: bool) -> None:
+        """Free the temporary taken by :meth:`_protect_left`."""
+        if spilled:
+            self._live_temps.pop()
+
+    def _is_plain_variable(
+        self, node: ASTNode | Token, regs: dict[str, IrRegister]
+    ) -> bool:
+        """True if ``node`` is just a named variable (evaluates without v1)."""
+        while isinstance(node, ASTNode):
+            if len(node.children) != 1:
+                return False
+            node = node.children[0]
+        return (
+            _tok_type(node) == "NAME"
+            and node.value in regs
+            and node.value not in self._const_values
+            and node.value not in ("true", "false")
+        )
 
     def _emit_unary_op(
         self,
@@ -1333,13 +1406,15 @@ class _Compiler:
             nib_type: NibType | None = getattr(node, "_nib_type", None)
             mask = 0xFF if (nib_type == NibType.U8) else 0xF
 
-            # Load mask into scratch, then subtract operand.
-            self._emit(IrOp.LOAD_IMM, scratch, IrImmediate(value=mask))
-            self._emit(IrOp.SUB, scratch, scratch, operand_reg)
+            # Load the mask into a TEMPORARY (not v1: the operand itself may
+            # be sitting in v1, e.g. ``~(a +% 1)``), then subtract operand.
+            mask_reg = IrRegister(index=self._first_free_temp())
+            self._emit(IrOp.LOAD_IMM, mask_reg, IrImmediate(value=mask))
+            self._emit(IrOp.SUB, scratch, mask_reg, operand_reg)
             return scratch
 
-        # Unknown unary op — return operand unchanged.
-        return operand_reg
+        # Fail closed: never silently return the operand for an unknown operator.
+        raise ValueError(f"nib-ir-compiler: unsupported unary operator {op_val!r}")
 
     def _emit_binary_op(
         self,
@@ -1381,13 +1456,17 @@ class _Compiler:
             return scratch
 
         if op_val == "<=":
-            # LE(a, b) ≡ GT(b, a): swap operands to turn ≤ into >.
-            self._emit(IrOp.CMP_GT, scratch, right_reg, left_reg)
+            # LE(a, b) ≡ NOT GT(a, b).  (An earlier version emitted GT(b, a),
+            # which is a < b: it answered "false" when a == b.)
+            self._emit(IrOp.CMP_GT, scratch, left_reg, right_reg)
+            self._emit(IrOp.CMP_EQ, scratch, scratch, zero)
             return scratch
 
         if op_val == ">=":
-            # GE(a, b) ≡ LT(b, a): swap operands to turn ≥ into <.
-            self._emit(IrOp.CMP_LT, scratch, right_reg, left_reg)
+            # GE(a, b) ≡ NOT LT(a, b).  (Previously LT(b, a) = a > b, which
+            # answered "false" when a == b.)
+            self._emit(IrOp.CMP_LT, scratch, left_reg, right_reg)
+            self._emit(IrOp.CMP_EQ, scratch, scratch, zero)
             return scratch
 
         if op_val == "&&":
@@ -1407,8 +1486,8 @@ class _Compiler:
             self._emit(IrOp.AND, scratch, left_reg, right_reg)
             return scratch
 
-        # Unknown operator: return left unchanged as a safe default.
-        return left_reg
+        # Fail closed: an unknown operator must not silently become "left".
+        raise ValueError(f"nib-ir-compiler: unsupported binary operator {op_val!r}")
 
     def _emit_add_op(
         self,
@@ -1473,13 +1552,15 @@ class _Compiler:
             return scratch
 
         if op_val == "+?":
-            # Saturating addition is a future feature. Emit plain ADD for now.
-            # The backend validator will flag this if saturation is required.
-            self._emit(IrOp.ADD, scratch, left_reg, right_reg)
-            return scratch
+            # Saturating addition is not implemented.  Emitting a plain ADD
+            # would silently WRAP instead of saturating (15 +? 1 = 0, not 15),
+            # so reject it instead.
+            raise ValueError(
+                "nib-ir-compiler: saturating addition '+?' is not implemented"
+            )
 
-        # Unknown operator: return left unchanged.
-        return left_reg
+        # Fail closed: an unknown operator must not silently become "left".
+        raise ValueError(f"nib-ir-compiler: unsupported arithmetic operator {op_val!r}")
 
 
 # ---------------------------------------------------------------------------

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.1
+
+- Deploy to GitHub Pages at `/coding-adventures/macsyma/` via
+  `.github/workflows/deploy-macsyma.yml` (PRs build and test only).
+- Switch Vite `base` from the absolute `/coding-adventures/macsyma/` to `./` so
+  the built artifact is relocatable.
+- CI verifies the built `dist/` with `code/scripts/verify_relocatable_bundle.py`.
+
 ## 0.2.0
 
 - Add browser File API loading for `.mac` source files.

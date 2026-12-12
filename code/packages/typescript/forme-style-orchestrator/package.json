@@ -1,13 +1,13 @@
 {
   "name": "@coding-adventures/forme-style-orchestrator",
   "version": "1.0.0",
-  "description": "Forme Style IR orchestrator: one compile(doc, target, options) entry point that validates, optionally composes a theme, and dispatches to the right backend translator (CSS / LaTeX / terminal). Integration concern per FM03 / FM04 §13.",
+  "description": "Forme Style IR orchestrator: one compile(doc, target, options) entry point that validates, optionally composes a theme, and dispatches to the right backend translator (CSS / LaTeX / terminal). Integration concern per FM03 / FM04 \u00a713.",
   "type": "module",
   "main": "src/index.ts",
   "scripts": {
-    "build": "tsc",
-    "test": "vitest run",
-    "test:coverage": "vitest run --coverage"
+    "build": "node node_modules/typescript/bin/tsc",
+    "test": "node --test --experimental-transform-types --import ./tests/resolve-ts.mjs --experimental-test-coverage --test-coverage-exclude=../** --test-coverage-exclude=tests/** --test-coverage-lines=80 tests/*.test.ts",
+    "test:coverage": "node --test --experimental-transform-types --import ./tests/resolve-ts.mjs --experimental-test-coverage --test-coverage-exclude=../** --test-coverage-exclude=tests/** --test-coverage-lines=80 tests/*.test.ts"
   },
   "author": "Adhithya Rajasekaran",
   "license": "MIT",
@@ -20,8 +20,7 @@
     "@coding-adventures/forme-types": "file:../forme-types"
   },
   "devDependencies": {
-    "typescript": "^5.0.0",
-    "vitest": "^4.1.11",
-    "@vitest/coverage-v8": "^4.1.11"
+    "@coding-adventures/test-bootstrap": "file:../test-bootstrap",
+    "typescript": "^5.0.0"
   }
 }

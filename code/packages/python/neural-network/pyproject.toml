@@ -12,12 +12,5 @@ authors = [{ name = "Adhithya Rajasekaran" }]
 readme = "README.md"
 dependencies = ["coding-adventures-multi-directed-graph"]
 
-[project.optional-dependencies]
-dev = ["pytest>=8.0"]
-
 [tool.hatch.build.targets.wheel]
 packages = ["src/neural_network"]
-
-[tool.pytest.ini_options]
-testpaths = ["tests"]
-pythonpath = ["src", "../multi-directed-graph/src"]

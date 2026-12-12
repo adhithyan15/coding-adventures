@@ -14,7 +14,7 @@ from __future__ import annotations
 import json
 import pathlib
 
-import pytest
+import _harness as pytest
 from conftest import adopter_bytes, write_lf
 
 from coding_adventures_warrant_oracle import ast as A

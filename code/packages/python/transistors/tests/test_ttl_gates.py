@@ -1,7 +1,6 @@
 """Tests for TTL logic gates (historical BJT-based)."""
 
-import pytest
-
+from _harness import raises
 from transistors.ttl_gates import RTLInverter, TTLNand
 
 
@@ -42,7 +41,7 @@ class TestTTLNand:
 
     def test_rejects_invalid_input(self) -> None:
         nand = TTLNand()
-        with pytest.raises((ValueError, TypeError)):
+        with raises((ValueError, TypeError)):
             nand.evaluate_digital(2, 0)
 
     def test_custom_vcc(self) -> None:
@@ -81,7 +80,7 @@ class TestRTLInverter:
 
     def test_rejects_invalid_input(self) -> None:
         inv = RTLInverter()
-        with pytest.raises((ValueError, TypeError)):
+        with raises((ValueError, TypeError)):
             inv.evaluate_digital(True)
 
     def test_custom_resistors(self) -> None:

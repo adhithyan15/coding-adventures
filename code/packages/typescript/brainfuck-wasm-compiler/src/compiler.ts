@@ -1,6 +1,6 @@
 import { writeFileSync } from "node:fs";
 
-import { parseBrainfuck } from "@coding-adventures/brainfuck/src/parser.js";
+import { parseBrainfuck } from "@coding-adventures/brainfuck";
 import { compile, releaseConfig } from "@coding-adventures/brainfuck-ir-compiler";
 import { IrOptimizer, type OptimizationResult } from "@coding-adventures/ir-optimizer";
 import { IrToWasmCompiler } from "@coding-adventures/ir-to-wasm-compiler";

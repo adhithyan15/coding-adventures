@@ -1,3 +1,7 @@
+---
+category: BUILD files & dependency management
+---
+
 # Use Gradle project-dir when validation starts at repository root
 
 A combined repository-root search followed by `gradle test` left Gradle in a

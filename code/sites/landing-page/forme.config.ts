@@ -40,7 +40,7 @@ const config: PipelineConfig = {
     {
       id: "render",
       stage: renderLanding,
-      config: { cssPath: "landing.css" },
+      config: { cssPath: "landing.css", statsPath: "../data/portfolio-stats.json" },
     },
     {
       id: "load-assets",

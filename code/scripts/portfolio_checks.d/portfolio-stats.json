@@ -1,0 +1,7 @@
+{
+  "description": "PF-003: the committed portfolio statistics match what portfolio_stats.py counts from git; a hand edit or a script change that forgets to regenerate fails here",
+  "commands": [
+    ["code/scripts/portfolio_stats.py", "--check"],
+    ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_portfolio_stats.py"]
+  ]
+}

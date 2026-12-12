@@ -1,6 +1,6 @@
 """Tests for DeviceManager: device management and backend creation."""
 
-import pytest
+from _harness import raises
 
 from ml_framework_core.device import DeviceManager
 
@@ -58,5 +58,5 @@ class TestDeviceManagerBackend:
         assert "cuda" in DeviceManager._backends
 
     def test_get_backend_unknown_device(self):
-        with pytest.raises(RuntimeError, match="not registered"):
+        with raises(RuntimeError, match="not registered"):
             DeviceManager.get_backend("nonexistent_device")

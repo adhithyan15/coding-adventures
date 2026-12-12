@@ -60,7 +60,6 @@ defensively copies it, and returns one exact `CborValue`.
 
 ## Development
 
-Run `sh BUILD` on POSIX or `BUILD_windows` on Windows. The front door creates
-an isolated Python 3.13 environment, installs the package, executes all 55
-shared language-neutral cases plus Python-specific adversarial tests, enforces
-95% statement and branch coverage, and runs Ruff and strict mypy checks.
+Run `sh BUILD` on POSIX or `BUILD_windows` on Windows. The front door runs
+Ruff and strict mypy checks, then executes all 55 shared language-neutral
+cases plus Python-specific adversarial tests via `coding-adventures-test-bootstrap`.

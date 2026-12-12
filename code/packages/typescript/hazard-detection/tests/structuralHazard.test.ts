@@ -5,7 +5,7 @@
  * when two instructions compete for the same hardware resource.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { StructuralHazardDetector } from "../src/structuralHazard.js";
 import { HazardAction, PipelineSlot } from "../src/types.js";
 

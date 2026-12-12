@@ -1,3 +1,6 @@
+# build-tool: deps=typescript/test-bootstrap
+npm ci --prefix ../test-bootstrap --silent
+npm run build --prefix ../test-bootstrap
 cd ../pixel-container && npm ci --silent
 cd ../directed-graph && npm ci --quiet
 cd ../cli-builder && npm ci --quiet
@@ -14,4 +17,5 @@ cd ../format-doc && npm ci --quiet
 cd ../format-doc-std && npm ci --quiet
 cd ../format-doc-to-paint && npm ci --quiet
 npm ci --include=dev --silent
-npx vitest run --coverage
+npm run build
+npm test

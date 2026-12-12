@@ -4,6 +4,10 @@ All notable changes to this package will be documented in this file.
 
 ## [Unreleased]
 
+### Changed
+
+- Port `Lz77Tests` and `HostileHeadersTests` from xUnit to zero-dependency `csharp/test-bootstrap` L0 TAP v14 harness and simplify `BUILD` / `BUILD_windows` to `dotnet run`.
+
 ### Security
 
 - Hardening (CWE-789): DeserialiseTokens clamps the untrusted header count to the complete tokens present instead of iterating over the claimed count (the old loop also overflowed (int)i * 4 for counts beyond ~536M). Not run locally.

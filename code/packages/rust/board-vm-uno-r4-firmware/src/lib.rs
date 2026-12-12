@@ -11,6 +11,9 @@ pub mod arduino_usb_link;
 pub mod ejected_blink;
 #[cfg(target_arch = "arm")]
 pub mod scripted_probe_stream;
+#[cfg(all(test, not(target_arch = "arm")))]
+#[path = "scripted_probe_stream.rs"]
+mod scripted_probe_stream;
 #[cfg(not(target_arch = "arm"))]
 pub mod serial_usb_artifact;
 pub mod serial_usb_server;
@@ -467,7 +470,7 @@ where
     let report = match validated.boot_plan.action {
         EjectedBootAction::StoreOnly => None,
         EjectedBootAction::Run => {
-            runtime.reset_vm();
+            runtime.reset_vm()?;
             Some(runtime.run_module(&validated.module, instruction_budget)?)
         }
     };
@@ -521,7 +524,7 @@ where
 {
     let validated =
         validate_ejected_firmware_program(program, runtime.hal().capabilities(), MAX_STACK as u8)?;
-    runtime.reset_vm();
+    runtime.reset_vm()?;
     Ok(runtime.run_module(&validated.module, instruction_budget)?)
 }
 
@@ -533,7 +536,7 @@ where
     H: BoardHal,
 {
     let module = parse_module(&EMBEDDED_BLINK_MODULE)?;
-    runtime.reset_vm();
+    runtime.reset_vm()?;
     Ok(runtime.run_module(&module, instruction_budget)?)
 }
 
@@ -608,6 +611,7 @@ mod tests {
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     enum Event {
         Open { pin: u16, mode: GpioMode },
+        Close(u32),
         Write { token: u32, level: Level },
         Sleep(u16),
     }
@@ -615,6 +619,7 @@ mod tests {
     struct FakeHal {
         capabilities: CapabilitySet,
         fail_gpio_open: bool,
+        close_failures_remaining: usize,
         now_ms: u32,
         next_token: u32,
         events: Vec<Event>,
@@ -629,6 +634,7 @@ mod tests {
             Self {
                 capabilities,
                 fail_gpio_open: false,
+                close_failures_remaining: 0,
                 now_ms: 0,
                 next_token: 1,
                 events: Vec::new(),
@@ -666,8 +672,14 @@ mod tests {
             Ok(Level::Low)
         }
 
-        fn gpio_close(&mut self, _token: u32) -> Result<(), HalError> {
-            Ok(())
+        fn gpio_close(&mut self, token: u32) -> Result<(), HalError> {
+            self.events.push(Event::Close(token));
+            if self.close_failures_remaining > 0 {
+                self.close_failures_remaining -= 1;
+                Err(HalError::BoardFault)
+            } else {
+                Ok(())
+            }
         }
 
         fn sleep_ms(&mut self, duration_ms: u16) -> Result<(), HalError> {
@@ -1016,6 +1028,70 @@ mod tests {
                 Event::Sleep(250),
             ]
         );
+    }
+
+    fn assert_reset_close_failure_is_propagated_and_retryable(
+        mut run_wrapper: impl FnMut(&mut Runtime<FakeHal, 16, 8>) -> Result<(), FirmwareSmokeError>,
+    ) {
+        let mut runtime: Runtime<FakeHal, 16, 8> = Runtime::new(FakeHal::new());
+        let seed = run_blink_smoke_once(&mut runtime, SMOKE_INSTRUCTION_BUDGET).unwrap();
+        assert_eq!(seed.open_handles, 1);
+        runtime.hal_mut().close_failures_remaining = 1;
+        let event_start = runtime.hal().events.len();
+
+        assert_eq!(
+            run_wrapper(&mut runtime),
+            Err(FirmwareSmokeError::Runtime(RuntimeError {
+                ip: 0,
+                kind: RuntimeErrorKind::BoardFault,
+            }))
+        );
+        assert_eq!(
+            &runtime.hal().events[event_start..],
+            &[Event::Close(1)],
+            "a failed reset must retain the HAL owner and stop before running again"
+        );
+
+        run_wrapper(&mut runtime).unwrap();
+        let retry_events = &runtime.hal().events[event_start..];
+        assert_eq!(retry_events[0], Event::Close(1));
+        assert_eq!(retry_events[1], Event::Close(1));
+        assert!(retry_events[2..]
+            .iter()
+            .any(|event| matches!(event, Event::Open { .. })));
+        runtime.reset_vm().unwrap();
+        assert_eq!(runtime.hal().events.last(), Some(&Event::Close(2)));
+    }
+
+    #[test]
+    fn blink_smoke_propagates_reset_close_failure_and_retries_owned_gpio() {
+        assert_reset_close_failure_is_propagated_and_retryable(|runtime| {
+            run_blink_smoke_once(runtime, SMOKE_INSTRUCTION_BUDGET).map(|_| ())
+        });
+    }
+
+    #[test]
+    fn ejected_program_propagates_reset_close_failure_and_retries_owned_gpio() {
+        assert_reset_close_failure_is_propagated_and_retryable(|runtime| {
+            run_ejected_program_once(
+                runtime,
+                EjectedFirmwareProgram::blink(),
+                EJECTED_INSTRUCTION_BUDGET,
+            )
+            .map(|_| ())
+        });
+    }
+
+    #[test]
+    fn ejected_boot_propagates_reset_close_failure_and_retries_owned_gpio() {
+        assert_reset_close_failure_is_propagated_and_retryable(|runtime| {
+            run_ejected_boot_program_once(
+                runtime,
+                EjectedFirmwareProgram::blink(),
+                EJECTED_INSTRUCTION_BUDGET,
+            )
+            .map(|_| ())
+        });
     }
 
     #[test]

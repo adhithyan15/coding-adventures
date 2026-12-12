@@ -1,3 +1,2 @@
-uv venv --quiet --clear
-uv pip install -e ../lef-def -e ../asic-floorplan -e ".[dev]" --quiet
-.venv/bin/python -m pytest tests/ -v
+# build-tool: deps=python/test-bootstrap,python/asic-floorplan,python/lef-def
+PYTHONPATH="src:../test-bootstrap/src:../asic-floorplan/src:../lef-def/src" python3 tests/test_placer.py

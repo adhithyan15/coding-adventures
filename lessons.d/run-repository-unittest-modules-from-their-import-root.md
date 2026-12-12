@@ -1,3 +1,7 @@
+---
+category: Python
+---
+
 # Run repository unittest modules from their import root
 
 Invoking these tests as `code.scripts.tests.*` makes Python resolve the standard

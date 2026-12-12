@@ -1,5 +1,9 @@
 # Changelog
 
+## [Unreleased]
+
+- Port test suite from `pytest` / `pytest-cov` to zero-dependency `coding_adventures_test_bootstrap` TAP v14 runner (`tests/test_disassembler.py`).
+
 ## [0.2.0] — 2026-04-19
 
 Added twenty new opcodes to `JVMOpcode`, `disassemble_method_body`, and

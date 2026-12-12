@@ -1,0 +1,2 @@
+set PYTHONPATH=src;..\test-bootstrap\src&& python tests\test_process_table.py
+set PYTHONPATH=src&& python ..\..\..\specs\fixtures\process-table-v1\test-adapters\python\replay.py

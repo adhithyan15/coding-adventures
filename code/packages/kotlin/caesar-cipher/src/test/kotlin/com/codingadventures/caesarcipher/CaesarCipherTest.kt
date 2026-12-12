@@ -4,9 +4,68 @@
 
 package com.codingadventures.caesarcipher
 
-import org.junit.jupiter.api.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertTrue
+import com.codingadventures.testbootstrapkt.l0.BootstrapAssertionError
+import com.codingadventures.testbootstrapkt.l0.FailureIds
+import com.codingadventures.testbootstrapkt.l0.L0Runner
+import com.codingadventures.testbootstrapkt.l0.Suite
+import com.codingadventures.testbootstrapkt.l0.Verdict
+import com.codingadventures.testbootstrapkt.l0.expect
+import kotlin.math.abs
+import kotlin.system.exitProcess
+
+fun main(args: Array<String>) {
+    val suite = Suite()
+    val t = CaesarCipherTest()
+
+    add(suite, "encryptShift0IsIdentity", t::encryptShift0IsIdentity)
+    add(suite, "encryptShift1Wrap", t::encryptShift1Wrap)
+    add(suite, "encryptShift3Classic", t::encryptShift3Classic)
+    add(suite, "encryptShift13Rot13", t::encryptShift13Rot13)
+    add(suite, "encryptShift25", t::encryptShift25)
+    add(suite, "encryptPreservesCase", t::encryptPreservesCase)
+    add(suite, "encryptNonAlphaPassesThrough", t::encryptNonAlphaPassesThrough)
+    add(suite, "encryptEmptyString", t::encryptEmptyString)
+
+    add(suite, "encryptShift26IsIdentity", t::encryptShift26IsIdentity)
+    add(suite, "encryptNegativeShift", t::encryptNegativeShift)
+    add(suite, "encryptLargePositiveShift", t::encryptLargePositiveShift)
+
+    add(suite, "decryptShift3", t::decryptShift3)
+    add(suite, "decryptRoundtrip", t::decryptRoundtrip)
+
+    add(suite, "rot13Basic", t::rot13Basic)
+    add(suite, "rot13SelfInverse", t::rot13SelfInverse)
+    add(suite, "rot13NonAlphaUnchanged", t::rot13NonAlphaUnchanged)
+
+    add(suite, "bruteForceReturns25Results", t::bruteForceReturns25Results)
+    add(suite, "bruteForceShiftsAre1Through25", t::bruteForceShiftsAre1Through25)
+    add(suite, "bruteForceContainsCorrectDecryption", t::bruteForceContainsCorrectDecryption)
+    add(suite, "bruteForceEmptyString", t::bruteForceEmptyString)
+
+    add(suite, "frequencyAnalysisEmptyString", t::frequencyAnalysisEmptyString)
+    add(suite, "frequencyAnalysisLongEnglishText", t::frequencyAnalysisLongEnglishText)
+    add(suite, "frequencyAnalysisShift3", t::frequencyAnalysisShift3)
+
+    add(suite, "englishFrequenciesLength", t::englishFrequenciesLength)
+    add(suite, "englishFrequenciesSumToOne", t::englishFrequenciesSumToOne)
+    add(suite, "eIsTheMostCommonLetter", t::eIsTheMostCommonLetter)
+
+    add(suite, "decryptIntMinValueIsCorrect", t::decryptIntMinValueIsCorrect)
+    add(suite, "decryptInvertsEncryptAtIntExtremes", t::decryptInvertsEncryptAtIntExtremes)
+
+    exitProcess(L0Runner.runMain(suite, args))
+}
+
+private fun add(suite: Suite, id: String, body: () -> Unit) {
+    suite.add(id) {
+        try {
+            body()
+            Verdict.Pass
+        } catch (e: BootstrapAssertionError) {
+            Verdict.Fail(FailureIds.NOT_DEEP_EQUAL, e.message)
+        }
+    }
+}
 
 class CaesarCipherTest {
 
@@ -14,76 +73,72 @@ class CaesarCipherTest {
     // 1. encrypt — basic correctness
     // =========================================================================
 
-    @Test fun encryptShift0IsIdentity() {
-        assertEquals("Hello", CaesarCipher.encrypt("Hello", 0))
-        assertEquals("ABCXYZ", CaesarCipher.encrypt("ABCXYZ", 0))
+    fun encryptShift0IsIdentity() {
+        expect(CaesarCipher.encrypt("Hello", 0)).toBe("Hello")
+        expect(CaesarCipher.encrypt("ABCXYZ", 0)).toBe("ABCXYZ")
     }
 
-    @Test fun encryptShift1Wrap() {
-        assertEquals("B", CaesarCipher.encrypt("A", 1))
-        assertEquals("A", CaesarCipher.encrypt("Z", 1))  // wraps
+    fun encryptShift1Wrap() {
+        expect(CaesarCipher.encrypt("A", 1)).toBe("B")
+        expect(CaesarCipher.encrypt("Z", 1)).toBe("A") // wraps
     }
 
-    @Test fun encryptShift3Classic() {
-        assertEquals("KHOOR", CaesarCipher.encrypt("HELLO", 3))
-        assertEquals("Khoor, Zruog!", CaesarCipher.encrypt("Hello, World!", 3))
+    fun encryptShift3Classic() {
+        expect(CaesarCipher.encrypt("HELLO", 3)).toBe("KHOOR")
+        expect(CaesarCipher.encrypt("Hello, World!", 3)).toBe("Khoor, Zruog!")
     }
 
-    @Test fun encryptShift13Rot13() =
-        assertEquals("URYYB", CaesarCipher.encrypt("HELLO", 13))
+    fun encryptShift13Rot13() =
+        expect(CaesarCipher.encrypt("HELLO", 13)).toBe("URYYB")
 
-    @Test fun encryptShift25() {
-        assertEquals("Z", CaesarCipher.encrypt("A", 25))
-        assertEquals("ABCDE", CaesarCipher.encrypt("BCDEF", 25))
+    fun encryptShift25() {
+        expect(CaesarCipher.encrypt("A", 25)).toBe("Z")
+        expect(CaesarCipher.encrypt("BCDEF", 25)).toBe("ABCDE")
     }
 
-    @Test fun encryptPreservesCase() {
-        assertEquals("Khoor", CaesarCipher.encrypt("Hello", 3))
-        assertEquals("KHOOR", CaesarCipher.encrypt("HELLO", 3))
-        assertEquals("khoor", CaesarCipher.encrypt("hello", 3))
+    fun encryptPreservesCase() {
+        expect(CaesarCipher.encrypt("Hello", 3)).toBe("Khoor")
+        expect(CaesarCipher.encrypt("HELLO", 3)).toBe("KHOOR")
+        expect(CaesarCipher.encrypt("hello", 3)).toBe("khoor")
     }
 
-    @Test fun encryptNonAlphaPassesThrough() {
-        assertEquals("Khoor, Zruog!", CaesarCipher.encrypt("Hello, World!", 3))
-        assertEquals("123 !@#", CaesarCipher.encrypt("123 !@#", 7))
+    fun encryptNonAlphaPassesThrough() {
+        expect(CaesarCipher.encrypt("Hello, World!", 3)).toBe("Khoor, Zruog!")
+        expect(CaesarCipher.encrypt("123 !@#", 7)).toBe("123 !@#")
     }
 
-    @Test fun encryptEmptyString() = assertEquals("", CaesarCipher.encrypt("", 5))
+    fun encryptEmptyString() = expect(CaesarCipher.encrypt("", 5)).toBe("")
 
     // =========================================================================
     // 2. shift arithmetic — mod 26 and negatives
     // =========================================================================
 
-    @Test fun encryptShift26IsIdentity() {
-        assertEquals("HELLO", CaesarCipher.encrypt("HELLO", 26))
-        assertEquals("HELLO", CaesarCipher.encrypt("HELLO", 52))
+    fun encryptShift26IsIdentity() {
+        expect(CaesarCipher.encrypt("HELLO", 26)).toBe("HELLO")
+        expect(CaesarCipher.encrypt("HELLO", 52)).toBe("HELLO")
     }
 
-    @Test fun encryptNegativeShift() =
-        assertEquals("HELLO", CaesarCipher.encrypt("KHOOR", -3))
+    fun encryptNegativeShift() =
+        expect(CaesarCipher.encrypt("KHOOR", -3)).toBe("HELLO")
 
-    @Test fun encryptLargePositiveShift() =
-        assertEquals(CaesarCipher.encrypt("HELLO", 3), CaesarCipher.encrypt("HELLO", 29))
+    fun encryptLargePositiveShift() =
+        expect(CaesarCipher.encrypt("HELLO", 29)).toBe(CaesarCipher.encrypt("HELLO", 3))
 
     // =========================================================================
     // 3. decrypt
     // =========================================================================
 
-    @Test fun decryptShift3() {
-        assertEquals("HELLO", CaesarCipher.decrypt("KHOOR", 3))
-        assertEquals("Hello, World!", CaesarCipher.decrypt("Khoor, Zruog!", 3))
+    fun decryptShift3() {
+        expect(CaesarCipher.decrypt("KHOOR", 3)).toBe("HELLO")
+        expect(CaesarCipher.decrypt("Khoor, Zruog!", 3)).toBe("Hello, World!")
     }
 
-    @Test fun decryptRoundtrip() {
+    fun decryptRoundtrip() {
         val texts = listOf("Hello, World!", "ATTACK AT DAWN", "The quick brown fox.", "")
         val shifts = listOf(1, 3, 13, 25)
         for (text in texts) {
             for (shift in shifts) {
-                assertEquals(
-                    text,
-                    CaesarCipher.decrypt(CaesarCipher.encrypt(text, shift), shift),
-                    "Roundtrip failed for text='$text', shift=$shift"
-                )
+                expect(CaesarCipher.decrypt(CaesarCipher.encrypt(text, shift), shift)).toBe(text)
             }
         }
     }
@@ -92,95 +147,92 @@ class CaesarCipherTest {
     // 4. ROT13
     // =========================================================================
 
-    @Test fun rot13Basic() {
-        assertEquals("URYYB", CaesarCipher.rot13("HELLO"))
-        assertEquals("HELLO", CaesarCipher.rot13("URYYB"))
+    fun rot13Basic() {
+        expect(CaesarCipher.rot13("HELLO")).toBe("URYYB")
+        expect(CaesarCipher.rot13("URYYB")).toBe("HELLO")
     }
 
-    @Test fun rot13SelfInverse() {
+    fun rot13SelfInverse() {
         listOf("Hello, World!", "Why did the chicken cross the road?", "ABCxyz")
             .forEach { text ->
-                assertEquals(
-                    text,
-                    CaesarCipher.rot13(CaesarCipher.rot13(text)),
-                    "ROT13 self-inverse failed for: $text"
-                )
+                expect(CaesarCipher.rot13(CaesarCipher.rot13(text))).toBe(text)
             }
     }
 
-    @Test fun rot13NonAlphaUnchanged() =
-        assertEquals("Uryyb, Jbeyq!", CaesarCipher.rot13("Hello, World!"))
+    fun rot13NonAlphaUnchanged() =
+        expect(CaesarCipher.rot13("Hello, World!")).toBe("Uryyb, Jbeyq!")
 
     // =========================================================================
     // 5. bruteForce
     // =========================================================================
 
-    @Test fun bruteForceReturns25Results() =
-        assertEquals(25, CaesarCipher.bruteForce("KHOOR").size)
+    fun bruteForceReturns25Results() =
+        expect(CaesarCipher.bruteForce("KHOOR").size).toBe(25)
 
-    @Test fun bruteForceShiftsAre1Through25() {
+    fun bruteForceShiftsAre1Through25() {
         CaesarCipher.bruteForce("KHOOR").forEachIndexed { i, r ->
-            assertEquals(i + 1, r.shift)
+            expect(r.shift).toBe(i + 1)
         }
     }
 
-    @Test fun bruteForceContainsCorrectDecryption() {
+    fun bruteForceContainsCorrectDecryption() {
         val results = CaesarCipher.bruteForce("KHOOR")
-        assertTrue(results.any { it.shift == 3 && it.text == "HELLO" },
-            "brute force should include shift=3, text=HELLO")
+        expect(results.any { it.shift == 3 && it.text == "HELLO" }).toBeTrue()
     }
 
-    @Test fun bruteForceEmptyString() {
+    fun bruteForceEmptyString() {
         val results = CaesarCipher.bruteForce("")
-        assertEquals(25, results.size)
-        assertTrue(results.all { it.text == "" })
+        expect(results.size).toBe(25)
+        expect(results.all { it.text == "" }).toBeTrue()
     }
 
     // =========================================================================
     // 6. frequencyAnalysis
     // =========================================================================
 
-    @Test fun frequencyAnalysisEmptyString() {
+    fun frequencyAnalysisEmptyString() {
         val result = CaesarCipher.frequencyAnalysis("")
-        assertEquals(0, result.shift)
-        assertEquals("", result.text)
+        expect(result.shift).toBe(0)
+        expect(result.text).toBe("")
     }
 
-    @Test fun frequencyAnalysisLongEnglishText() {
+    fun frequencyAnalysisLongEnglishText() {
         val plaintext = "The quick brown fox jumps over the lazy dog. " +
             "Pack my box with five dozen liquor jugs. " +
             "How vexingly quick daft zebras jump."
         val ciphertext = CaesarCipher.encrypt(plaintext, 13)
         val result = CaesarCipher.frequencyAnalysis(ciphertext)
-        assertEquals(13, result.shift, "Frequency analysis should recover shift=13")
-        assertEquals(plaintext, result.text)
+        expect(result.shift).toBe(13)
+        expect(result.text).toBe(plaintext)
     }
 
-    @Test fun frequencyAnalysisShift3() {
+    fun frequencyAnalysisShift3() {
         val plaintext = "In the beginning God created the heavens and the earth. " +
             "The earth was without form and void and darkness was over the face of the deep."
         val ciphertext = CaesarCipher.encrypt(plaintext, 3)
         val result = CaesarCipher.frequencyAnalysis(ciphertext)
-        assertEquals(3, result.shift, "Frequency analysis should recover shift=3")
+        expect(result.shift).toBe(3)
     }
 
     // =========================================================================
     // 7. ENGLISH_FREQUENCIES constant
     // =========================================================================
 
-    @Test fun englishFrequenciesLength() =
-        assertEquals(26, CaesarCipher.ENGLISH_FREQUENCIES.size)
+    fun englishFrequenciesLength() =
+        expect(CaesarCipher.ENGLISH_FREQUENCIES.size).toBe(26)
 
-    @Test fun englishFrequenciesSumToOne() {
+    fun englishFrequenciesSumToOne() {
         val sum = CaesarCipher.ENGLISH_FREQUENCIES.sum()
-        assertEquals(1.0, sum, 0.001, "Frequencies should sum to ~1.0")
+        expect(sum.isFinite()).toBeTrue()
+        expect(abs(sum - 1.0)).toBeLessThanOrEqual(0.001)
     }
 
-    @Test fun eIsTheMostCommonLetter() {
-        val eFreq = CaesarCipher.ENGLISH_FREQUENCIES[4]  // 'E'
+    fun eIsTheMostCommonLetter() {
+        val eFreq = CaesarCipher.ENGLISH_FREQUENCIES[4] // 'E'
         for (i in 0 until 26) {
-            if (i != 4) assertTrue(eFreq >= CaesarCipher.ENGLISH_FREQUENCIES[i],
-                "E should be most frequent; index $i had higher freq")
+            if (i != 4) {
+                expect(eFreq >= CaesarCipher.ENGLISH_FREQUENCIES[i]).toBeTrue()
+            }
         }
     }
 
@@ -191,16 +243,15 @@ class CaesarCipherTest {
     //
     // By hand: 2^31 mod 26 = 24, so MIN_VALUE is congruent to +2; undoing it
     // shifts by -2, and "ABC" becomes "YZA".
-    @Test fun decryptIntMinValueIsCorrect() {
-        assertEquals("YZA", CaesarCipher.decrypt("ABC", Int.MIN_VALUE))
-        assertEquals("yza", CaesarCipher.decrypt("abc", Int.MIN_VALUE))
+    fun decryptIntMinValueIsCorrect() {
+        expect(CaesarCipher.decrypt("ABC", Int.MIN_VALUE)).toBe("YZA")
+        expect(CaesarCipher.decrypt("abc", Int.MIN_VALUE)).toBe("yza")
     }
 
-    @Test fun decryptInvertsEncryptAtIntExtremes() {
+    fun decryptInvertsEncryptAtIntExtremes() {
         val text = "Hello, World! xyz XYZ"
         for (shift in listOf(Int.MIN_VALUE, Int.MIN_VALUE + 1, -1, 0, 25, 26, Int.MAX_VALUE)) {
-            assertEquals(text, CaesarCipher.decrypt(CaesarCipher.encrypt(text, shift), shift),
-                "round trip failed for shift $shift")
+            expect(CaesarCipher.decrypt(CaesarCipher.encrypt(text, shift), shift)).toBe(text)
         }
     }
 }

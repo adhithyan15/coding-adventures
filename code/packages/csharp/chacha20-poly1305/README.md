@@ -36,5 +36,5 @@ production systems should use a carefully audited platform cryptography API.
 ## Testing
 
 ```sh
-dotnet test tests/CodingAdventures.ChaCha20Poly1305.Tests/CodingAdventures.ChaCha20Poly1305.Tests.csproj
+dotnet run --project tests/CodingAdventures.ChaCha20Poly1305.Tests/CodingAdventures.ChaCha20Poly1305.Tests.csproj --disable-build-servers
 ```

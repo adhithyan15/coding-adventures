@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "package": "go/storage-exclusive-device",
+  "capabilities": [],
+  "justification": "The package serializes callbacks with an in-process Go channel and depends only on local block-device and scheduler packages."
+}

@@ -1,12 +1,12 @@
 /** Suites, chunk files and chunk enumeration (VER04r sections 5.2 to 5.6, 14). */
 import { createHash } from "node:crypto";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import {
   checkSlimChunks, enumerateChunk, enumerateChunks, framedDigest, loadSuite, readChunkFile, readCorpusPart, streamContext,
 } from "../../src/v2/chunks.ts";
 import { KitError } from "../../src/v2/errors.ts";
 import { fromHex } from "../../src/v2/values.ts";
-import { kitCase } from "./support.ts";
+import { kitCase, expectMatchObject } from "./support.ts";
 
 type Json = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 const LEVELS = new Set(["ir.core"]);
@@ -41,9 +41,9 @@ describe("the corpus part", () => {
     expect(code(() => readCorpusPart([], LEVELS))).toBe("corpus");
     expect(read((c) => delete c.types)).toBe("corpus");
     expect(read((c) => (c.extra = 1))).toBe("corpus");
-    for (const size of [1000, 2000, 512, 131072, "1024", -1024, 1.5, 0]) expect(read((c) => (c.chunk_size = size)), String(size)).toBe("corpus");
-    for (const cost of [1999, 65537, "2000", 0]) expect(read((c) => (c.max_ir_cost = cost)), String(cost)).toBe("corpus");
-    expect(read((c) => (c.models = [])), "models").toBe("corpus");
+    for (const size of [1000, 2000, 512, 131072, "1024", -1024, 1.5, 0]) expect(read((c) => (c.chunk_size = size))).toBe("corpus");
+    for (const cost of [1999, 65537, "2000", 0]) expect(read((c) => (c.max_ir_cost = cost))).toBe("corpus");
+    expect(read((c) => (c.models = []))).toBe("corpus");
     // a refusal found while building the program is mapped to the `corpus` code
     expect(read((c) => (c.models = { m: { params: [], body: ["frobnicate"] } }))).toBe("corpus");
     expect(read((c) => (c.model_order = ["ghost"]))).toBe("corpus");
@@ -55,7 +55,7 @@ describe("a suite row", () => {
 
   it("loads, with its bounds, from the kit", () => {
     const suite = loadRagged();
-    expect(suite).toMatchObject({ chunks: 17, product: 16640, reference: true, stream: "warrant-stream-v1" });
+    expectMatchObject(suite, { chunks: 17, product: 16640, reference: true, stream: "warrant-stream-v1" });
     expect(suite.binders.length).toBeGreaterThan(0);
     expect(suite.slimChunks.length).toBeGreaterThan(0);
     expect(loadSuite(readCorpusPart(predicate.corpus, LEVELS), predicate.suite).reference).toBe(false);
@@ -144,7 +144,7 @@ describe("slim_chunks", () => {
     expect(code(() => checkSlimChunks([0, 3, 16], 17))).toBe("none");
     expect(code(() => checkSlimChunks([0], 1))).toBe("none");
     for (const bad of [[], "0", null, [3, 16], [0, 3], [0, 3, 3, 16], [0, 5, 3, 16], [0, 17], [0, 1.5, 16], [0, -1, 16], [0, "1", 16], Array.from({ length: 33 }, (_u, i) => i)]) {
-      expect(code(() => checkSlimChunks(bad, 17)), JSON.stringify(bad)).toBe("slim-chunks");
+      expect(code(() => checkSlimChunks(bad, 17))).toBe("slim-chunks");
     }
   });
 });
@@ -209,7 +209,7 @@ describe("enumeration", () => {
       const alone = enumerateChunk(suite, c);
       const walked = enumerateChunks(suite, 0, c).results[c];
       expect(walked).toEqual(alone);
-      expect(alone).toMatchObject({ cases: rows[c]?.cases, calls: rows[c]?.calls, inputs: rows[c]?.inputs, expected: rows[c]?.expected });
+      expectMatchObject(alone, { cases: rows[c]?.cases, calls: rows[c]?.calls, inputs: rows[c]?.inputs, expected: rows[c]?.expected });
     }
   });
 
@@ -224,10 +224,10 @@ describe("enumeration", () => {
     const p = loadSuite(readCorpusPart(predicate.corpus, LEVELS), predicate.suite);
     const result = enumerateChunk(p, 0);
     expect(result.expected).toBeUndefined();
-    expect(result).toMatchObject({ cases: 65280, calls: 64770 });
+    expectMatchObject(result, { cases: 65280, calls: 64770 });
     const ground = kitCase("v2-chunk/ground-suite-no-binder");
     const g = loadSuite(readCorpusPart(ground.corpus, LEVELS), ground.suite);
-    expect(enumerateChunk(g, 0)).toMatchObject({ cases: 1, calls: 1 });
+    expectMatchObject(enumerateChunk(g, 0), { cases: 1, calls: 1 });
     const whole = enumerateChunks(p, 0, 0, { whole: true }).whole;
     expect(whole?.expected).toBeUndefined();
     expect(whole?.inputs).toBe(p.v1InputsSha256);

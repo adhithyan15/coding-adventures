@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased - raw change paths from git
+
+- The revisions are closed with `--`, so files committed under the same names as the revisions can no longer make `git diff` refuse to answer.
+- Change detection now reads `git diff --no-renames --name-only -z`, so paths arrive as raw, NUL-terminated bytes. Before, git C-quoted any path holding non-ASCII bytes, `"`, `\` or a control character; the quoted text matched no package prefix and the owning package was silently not selected (#20999).
+- A rename now lists its old path as well as its new one, so the package a file left is rebuilt too.
+
 ## Unreleased - Dart DT18 hash-map input binding
 
 - Replay the exact Dart hash-map repository-corpus case through the production selector and validate the merged canonical corpus.
@@ -15,6 +21,10 @@ All notable changes to this project will be documented in this file.
 - Source-input registry and repository boundary updated for BUILD-001 (generated wasm artifacts are built, not committed): `code/packages/rust/engram-wasm/pkg/engram_engine.wasm` is no longer an exact package input of `rust-engram-wasm-build-inputs`, and `visicalc-html/vendor/spreadsheet-engine-wasm.js` is no longer a cross-package input of the Deno VisiCalc boundary. Registry digest is now `8f3d9ee3...`, boundary digest `ec516870... (combined with the #19050 TypeScript boundary sync)`.
 
 ## [Unreleased]
+
+### Changed
+
+- Port test suite from `pytest` / `pytest-cov` to zero-dependency `coding_adventures_test_bootstrap` TAP v14 runner (`tests/run_tests.py`).
 
 ### Added
 

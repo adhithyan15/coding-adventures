@@ -1,2 +1,3 @@
-luarocks make --local coding-adventures-gpu-core-0.1.0-1.rockspec
-cd tests && busted . --verbose --pattern=test_
+# build-tool: deps=lua/test_bootstrap
+luarocks make --local --deps-mode=none coding-adventures-gpu-core-0.1.0-1.rockspec
+cd tests && LUA_PATH="../src/?.lua;../src/?/init.lua;../../test_bootstrap/src/?.lua;../../test_bootstrap/src/?/init.lua;;" lua test_gpu_core.lua

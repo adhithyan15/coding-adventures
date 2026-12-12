@@ -7,7 +7,7 @@
  * TypeScript errors when running `tsc` (vitest invokes this).
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { Kinds, streamOf } from "../src/index.js";
 import type {
   Asset, Collection, ContentNode, ContentSource,

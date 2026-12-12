@@ -27,6 +27,14 @@ better, because the file IS named in BUILD. You see `--test lang_matrix` on
 three lines and conclude the suite is covered. Coverage is per-test-name, not
 per-file.
 
+The same failure later recurred in `lang-aot/BUILD`: the exact filter
+`javascript_rows_compile_and_run_on_the_jit_without_its_interpreter_fallback`
+matched zero tests after the test was renamed to
+`javascript_rows_run_with_their_call_free_number_helpers_compiled_by_the_jit`.
+The JIT assertion still compiled, but no longer executed in the filtered CI
+run. This is why an exact name is only safe when the selected test inventory
+is also checked against the compiled test listing.
+
 **It is worse when the unfiltered target is excluded.** Normally a filter that
 matches nothing is harmless, because a broad run covers the test anyway. When
 the broad run is deliberately excluded, the filters are the *only* path, and a

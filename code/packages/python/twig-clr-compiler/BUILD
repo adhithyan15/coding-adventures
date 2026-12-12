@@ -1,3 +1,2 @@
-uv venv --quiet --clear
-uv pip install -e ../graph -e ../directed-graph -e ../state-machine -e ../grammar-tools -e ../lexer -e ../parser -e ../interpreter-ir -e ../vm-core -e ../twig -e ../compiler-ir -e ../ir-optimizer -e ../cil-bytecode-builder -e ../ir-to-cil-bytecode -e ../cli-assembly-writer -e ".[dev]" --quiet
-.venv/bin/python -m pytest tests/ -v
+# build-tool: deps=python/test-bootstrap,python/graph,python/directed-graph,python/grammar-tools,python/state-machine,python/lexer,python/parser,python/interpreter-ir,python/vm-core,python/twig,python/compiler-ir,python/ir-optimizer,python/cil-bytecode-builder,python/ir-to-cil-bytecode,python/cli-assembly-writer
+PYTHONPATH="src:../test-bootstrap/src:../graph/src:../directed-graph/src:../grammar-tools/src:../state-machine/src:../lexer/src:../parser/src:../interpreter-ir/src:../vm-core/src:../twig/src:../compiler-ir/src:../ir-optimizer/src:../cil-bytecode-builder/src:../ir-to-cil-bytecode/src:../cli-assembly-writer/src" python3 tests/run_tests.py

@@ -21,7 +21,7 @@ import os
 from pathlib import Path
 from typing import Any
 
-import pytest
+from _harness import raises
 
 # The spec file lives alongside the main script.
 SPEC_FILE = str(Path(__file__).parent.parent / "pwd.json")
@@ -178,13 +178,13 @@ class TestUnknownFlags:
     def test_unknown_flag_raises(self) -> None:
         from cli_builder import ParseErrors
 
-        with pytest.raises(ParseErrors):
+        with raises(ParseErrors):
             parse_argv(["pwd", "--unknown"])
 
     def test_unknown_short_flag_raises(self) -> None:
         from cli_builder import ParseErrors
 
-        with pytest.raises(ParseErrors):
+        with raises(ParseErrors):
             parse_argv(["pwd", "-x"])
 
 

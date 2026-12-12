@@ -84,7 +84,7 @@ in `BACKLOG.md`.
 | `task-shape` | write one track/level four-skill performance shape | inventories | 1 |
 | `mock-assessment` | complete one track/level's timed four-skill papers, rubrics, keys and structure manifests | mocks | 1 |
 | `writing-stage` | close one track/level/stage evidence deficit | stages | 1 |
-| `human-validation` | check in reviewer or pilot evidence for one track/level's mocks | mocks | 1 |
+| `human-validation` | review the exact eligible forms at one track/level; retain incomplete forms as a separate blocked portion | mocks | 1 |
 | `exam-inventory` | write the external or project-defined point list for one (track, level) | inventories | 1 |
 | `script-closure` | teach the glyphs one track shows but never taught | glyphs | 10 |
 | `vocabulary` | raise one track's headword count at one level | headwords | 35 |
@@ -92,6 +92,12 @@ in `BACKLOG.md`.
 | `reinforcement` | revisit atoms that appear once and never again | atoms | 25 |
 | `atom-budget` | split lessons that introduce more than the budget | lessons | 10 |
 | `spine-nodes` | realize the level's unrealized spine nodes | nodes | 3 |
+
+Human-review eligibility follows
+[the exact-form readiness contract](book-human-validation-readiness.md).
+Rung-level counts alone cannot dispatch a form, and unknown human-status
+coverage cannot establish completion. Earlier eligible forms remain reviewable
+while later forms are blocked; projection retains all missing evidence.
 
 Tranche sizes are **empirical, not aesthetic**. 35 headwords is the size
 HL-C198's six merged tranches actually sustained at one PR each; 10 glyphs is a

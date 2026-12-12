@@ -19,10 +19,22 @@ if (
 ) {
   throw new Error("Blog Forme build report is missing its successful named artifacts");
 }
+// The expected article set is whatever authored posts sit in data/. Adding a
+// post therefore never requires editing this gate.
+const postSlugs = (await readdir(resolve(here, "data")))
+  .filter(name => /^\d{4}-\d{2}-\d{2}-.+\.md$/.test(name))
+  .map(name => name.slice(0, -".md".length))
+  .sort();
+if (postSlugs.length === 0) throw new Error("Blog data/ must contain at least one post");
+const expectedTerminalPaths = postSlugs.flatMap(slug => [
+  `terminal/blog/${slug}.html.ansi`,
+  `terminal/blog/${slug}.html.degradations.json`,
+]);
 const terminalPaths = terminal.files.map(file => file.path);
 if (
-  terminal.manifest.routes.length !== 3 ||
-  terminalPaths.length !== 6 ||
+  terminal.manifest.routes.length !== postSlugs.length ||
+  terminalPaths.length !== postSlugs.length * 2 ||
+  JSON.stringify(terminalPaths) !== JSON.stringify(expectedTerminalPaths) ||
   terminalPaths.some(path => !path.startsWith("terminal/blog/") || (!path.endsWith(".ansi") && !path.endsWith(".degradations.json")))
 ) {
   throw new Error(`Blog terminal artifact differs: ${JSON.stringify(terminalPaths)}`);
@@ -44,7 +56,9 @@ if (surface.files.length !== expectedSurface.length) {
 const articleFiles = (await readdir(blogRoot))
   .filter(path => /^\d{4}-\d{2}-\d{2}-.+\.html$/.test(path))
   .sort();
-if (articleFiles.length === 0) throw new Error("Blog must emit at least one article page");
+if (JSON.stringify(articleFiles) !== JSON.stringify(postSlugs.map(slug => `${slug}.html`))) {
+  throw new Error(`Blog article pages differ from data/*.md: ${JSON.stringify(articleFiles)}`);
+}
 const articleRoutes = articles.manifest.routes.map(route => route.pattern).sort();
 if (
   articleRoutes.length !== articleFiles.length ||

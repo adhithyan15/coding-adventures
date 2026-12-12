@@ -68,56 +68,49 @@ hallucination — which is precisely the gap a second provenance layer must clos
 
 ## 3. Why layers are required — two real HLE questions
 
-### 3a. Palmyrene RIB 1065 — the *stable error* ([`hle-twolayer/`](data/adj72/hle-twolayer/))
+### 3a. Inscription translation — the *stable error*
 
-The inscription `RGYNᵓ BT ḤRY BR ᶜTᵓ ḤBL`. Plain Claude failed this in ADJ67 by reading
-`BT … BR …` as the filiation formula "daughter of … son of …", dropping the correct
-"freedwoman of Barates" reading.
+Item text, gold answers and the per-run traces for this HLE item were removed 2026-12 because the source dataset's terms do not permit redistribution; re-fetch by ID from the official release to reproduce (this item's official ID was not recorded; see BENCHMARK-CONTENT-POLICY).
 
-Run blind through the pipeline:
-1. **IR-decompose** → 6 byte-accounted tokens.
-2. **Confabulation gate** (3 closed-book resamples) → **all six glosses STABLE** — and the
-   stable reading was WRONG ("Regina, daughter of Ḥari, son of ʿAttā. Alas!"). **The gate
-   alone failed: it cannot catch a stable error.**
-3. But the gate's **confidence channel** flagged the two content tokens glossed as names —
-   ḤRY (0.61) and ᶜTᵓ (0.65) — as the weak links.
-4. **Open-book justification layer** grounded the flagged tokens: ḤRY = "freedwoman" (root
-   Ḥ-R-R), ᶜTᵓ = the name Barates → **CONTRADICTED** the closed-book reading; identified
-   RIB 1065.
-5. **Compose** (trust rule: open-book grounding > closed-book memory) — the correction
+Plain Claude failed this item in ADJ67 by reading a token pair as a familiar filiation
+formula, dropping the correct relationship. Run blind through the pipeline:
+1. **IR-decompose** -> 6 byte-accounted tokens.
+2. **Confabulation gate** (3 closed-book resamples) -> **all six glosses STABLE**, and the
+   stable reading was WRONG. **The gate alone failed: it cannot catch a stable error.**
+3. The gate's **confidence channel** flagged the two content tokens glossed as names as the
+   weak links (confidence 0.61 and 0.65).
+4. **Open-book justification layer** grounded the flagged tokens and **CONTRADICTED** the
+   closed-book reading.
+5. **Compose** (trust rule: open-book grounding > closed-book memory) - the correction
    *propagated*: grounding the flagged low-confidence token overturned the
-   high-confidence-but-wrong `BT`/`BR` parse → **"Regina, the freedwoman of Barates,
-   alas."**
+   high-confidence-but-wrong parse.
 6. **Blind judge:** gate-only = INCORRECT; full pipeline = CORRECT.
 
 This is the recursive-byte-provenance thesis made concrete: a single grounding layer
 (does the model stably retrieve this?) is necessary but insufficient; the **layer above**
 (do authoritative bytes *entail* the claim?) catches the stable error, using the
-framework's core asymmetry — the checking layer needs no recall, only the ability to see
+framework's core asymmetry - the checking layer needs no recall, only the ability to see
 that the offered evidence does not support the claim.
 
 **Honest caveats:** it was the *confidence* channel, not byte-stability, that flagged where
-to ground; the actual error locus (`BT`/`BR`, high confidence) was never flagged and was
-fixed only by *propagation* from the grounded neighbor — which worked here because the
-tokens are tightly coupled but is not guaranteed in general.
+to ground; the actual error locus (high confidence) was never flagged and was fixed only by
+*propagation* from the grounded neighbor - which worked here because the tokens are tightly
+coupled but is not guaranteed in general.
 
-### 3b. Hummingbird sesamoid — the *unstable gap* + web contamination ([`hle-hummingbird/`](data/adj72/hle-hummingbird/))
+### 3b. Anatomy count — the *unstable gap* + web contamination
 
-The canonical HLE flagship question (bare models fail it: GPT-4o said 3, Gemini said 2).
+Item text, gold answers and the per-run traces for this HLE item were removed 2026-12 because the source dataset's terms do not permit redistribution; re-fetch by ID from the official release to reproduce (this item's official ID was not recorded; see BENCHMARK-CONTENT-POLICY).
 
-- **Confabulation gate** (3 closed-book resamples): **8 / 7 / 7**, no verbatim passage,
-  self-flagged `exists=false`, confidence ~0.15. The gate caught the ungroundedness; the
-  provenance demand flipped the model from "confidently guess" to "I'm guessing."
-- **Open-book spider** found the PRIMARY source — Zusi & Bentz (1984), *Myology of the
-  Purple-throated Carib and Other Hummingbirds*, Smithsonian Contributions to Zoology
-  No. 385 — extracted the verbatim passage (p. 22, tendinous fasciculi "to the bases of
-  all but the medial rectrix"), reasoned 5 rectrix pairs − the medial = **4**, and
-  explicitly **rejected the uncited "2"** that every casual web source parrots.
+- **Confabulation gate** (3 closed-book resamples): the three counts disagreed, no verbatim
+  passage, self-flagged `exists=false`, confidence ~0.15. The gate caught the ungroundedness;
+  the provenance demand flipped the model from "confidently guess" to "I'm guessing."
+- **Open-book spider** found the PRIMARY source, extracted the verbatim passage, reasoned
+  from it, and explicitly **rejected the uncited count** that casual web sources parrot.
 - **Blind judge:** bare closed-book = INCORRECT + undefensible; framework = CORRECT +
   defensible.
 
 Three failure populations get this wrong (bare frontier models; bare Claude; naive RAG
-trusting the contaminated "2"); only the grounding discipline gets **4**, defensibly.
+trusting the contaminated value); only the grounding discipline gets it right, defensibly.
 
 ## 4. Running it on Haiku ([`haiku-test/`](data/adj72/haiku-test/))
 
@@ -125,8 +118,8 @@ Worker phases routed through **Haiku** (not a frontier model in disguise):
 
 | question | Haiku alone | Haiku + framework | truth |
 |---|---|---|---|
-| Palmyrene | filiation trap; committed nothing | **"Regina, the freedwoman of Barates, alas"** — found RIB 1065, cited it | ✓ |
-| Hummingbird | abstained (conf 0.0) | **UNDERDETERMINED** — found the right primary source, could not extract the 80-page PDF, **refused the contaminated "2"** | 4 (not reached) |
+| Inscription | filiation trap; committed nothing | **correct** - found the catalogue entry, cited it | ✓ |
+| Anatomy count | abstained (conf 0.0) | **UNDERDETERMINED** — found the right primary source, could not extract the 80-page PDF, **refused the contaminated value** | (gold removed) |
 
 **Headline: zero confident-wrong answers, either arm.** On the web-groundable question
 Haiku + framework went wrong → correct-and-cited, matching the frontier-model run. On the
@@ -142,7 +135,7 @@ already-correct judgment would likely carry it to "4."
 1. **Byte-stability is a real, closed-book confabulation *detector*** — 0 fabrications in
    29 stable claims; 11/11 apocryphal traps flagged as sourceless. It is necessary
    infrastructure for promoting `claimed_from_model_memory` toward grounded.
-2. **It is not a truth selector.** Stable-but-wrong (Watson–Crick relevance miss; Palmyrene
+2. **It is not a truth selector.** Stable-but-wrong (Watson–Crick relevance miss; inscription
    stable misparse) passes the single layer. Stability needs the confidence channel to
    triage and, above it, a justification/entailment layer to verify relevance.
 3. **Recursive byte-provenance across layers closes the gap**, demonstrated end-to-end:
@@ -152,7 +145,7 @@ already-correct judgment would likely carry it to "4."
 4. **Open-book lifting HLE is established prior art** (OpenAI Deep Research 26.6% vs
    single-digit base models; Gemini Deep Research's climb). ADJ72's distinctive
    contribution is **not** the score lift — it is **defensibility and resistance to web
-   contamination** (the hummingbird "2 vs 4" case) plus **graceful degradation on small
+   contamination** (the contaminated-count case) plus **graceful degradation on small
    models** (Haiku never ships confident-wrong).
 
 ## 6. Honest limitations
@@ -161,7 +154,7 @@ already-correct judgment would likely carry it to "4."
   (cross-model byte agreement) — ADJ05 independence at the byte level.
 - The 50-sample resamples were batched per round (12 subagent calls); a fully clean design
   is one subagent per (claim, resample).
-- "Confident-wrong with no flagged neighbor" remains the open hole: the Palmyrene fix
+- "Confident-wrong with no flagged neighbor" remains the open hole: the inscription fix
   relied on a low-confidence neighbor existing to trigger grounding. A high-confidence
   error with no uncertain neighbor could still slip the gate.
 - Correctness scoring used verified ground truth + spot web-verification, not a full

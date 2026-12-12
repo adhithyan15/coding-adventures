@@ -4,10 +4,18 @@
   "description": "Encode a WasmModule into raw WebAssembly 1.0 bytes",
   "type": "module",
   "main": "src/index.ts",
+  "exports": {
+    ".": {
+      "development": "./src/index.ts",
+      "module": "./src/index.ts",
+      "types": "./src/index.ts",
+      "import": "./dist/index.js"
+    }
+  },
   "scripts": {
-    "build": "tsc",
-    "test": "vitest run",
-    "test:coverage": "vitest run --coverage"
+    "build": "node node_modules/typescript/bin/tsc",
+    "test": "node node_modules/typescript/bin/tsc -p tsconfig.test.json && node --experimental-test-coverage --test-coverage-exclude=../** --test-coverage-exclude=dist-test/tests/** --test-coverage-lines=80 --test dist-test/tests/*.test.js",
+    "test:coverage": "node node_modules/typescript/bin/tsc -p tsconfig.test.json && node --experimental-test-coverage --test-coverage-exclude=../** --test-coverage-exclude=dist-test/tests/** --test-coverage-lines=80 --test dist-test/tests/*.test.js"
   },
   "author": "Adhithya Rajasekaran",
   "license": "MIT",
@@ -16,11 +24,10 @@
     "@coding-adventures/wasm-types": "file:../wasm-types"
   },
   "devDependencies": {
+    "@coding-adventures/test-bootstrap": "file:../test-bootstrap",
     "@coding-adventures/wasm-module-parser": "file:../wasm-module-parser",
     "@coding-adventures/wasm-opcodes": "file:../wasm-opcodes",
     "@coding-adventures/wasm-validator": "file:../wasm-validator",
-    "@vitest/coverage-v8": "^4.1.11",
-    "typescript": "^5.0.0",
-    "vitest": "^4.1.11"
+    "typescript": "^5.0.0"
   }
 }

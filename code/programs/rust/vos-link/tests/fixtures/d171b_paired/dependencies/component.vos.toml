@@ -1,0 +1,3 @@
+kind = "production"
+contract = "d171b-paired-contract"
+obligations = ["safety"]

@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import {
   encrypt,
   decrypt,
@@ -237,13 +237,22 @@ describe("CR03 conformance", () => {
   });
 
   it("orders scalar and key-length preflights", () => {
+    const expectRangeError = (fn: () => void) => {
+      let caught: unknown;
+      try {
+        fn();
+      } catch (error) {
+        caught = error;
+      }
+      expect(caught instanceof RangeError).toBe(true);
+    };
     const atLimit = "😀".repeat(8192);
     const overLimit = `${atLimit}😀`;
     expect(findKeyLength(atLimit, 40)).toBe(1);
-    expect(() => findKeyLength(overLimit, 20)).toThrow(RangeError);
-    expect(() => findKeyLength(overLimit, 41)).toThrow(RangeError);
+    expectRangeError(() => findKeyLength(overLimit, 20));
+    expectRangeError(() => findKeyLength(overLimit, 41));
     expect(findKey(overLimit, 0)).toBe("");
-    expect(() => findKey(overLimit, 1)).toThrow(RangeError);
-    expect(() => findKey(overLimit, 41)).toThrow(RangeError);
+    expectRangeError(() => findKey(overLimit, 1));
+    expectRangeError(() => findKey(overLimit, 41));
   });
 });

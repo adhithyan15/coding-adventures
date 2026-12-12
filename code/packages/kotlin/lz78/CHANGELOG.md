@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Changed
+
+- Migrated the test suite off JUnit 5 and `kotlin.test` onto `kotlin/test-bootstrap` (TF01g Level 0 runner + TAP v14 output, preserving JaCoCo line-coverage enforcement).
+
 ### Security
 
 - No code change: the stream is strictly validated (token count must match the length exactly, declared length bounded by the max-output limit, dangling indexes rejected).

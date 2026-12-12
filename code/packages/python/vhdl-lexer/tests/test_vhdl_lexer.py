@@ -18,6 +18,9 @@ VHDL's token set differs from Verilog in several important ways:
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
 from lexer import Token, TokenType
 
 from vhdl_lexer import create_vhdl_lexer, tokenize_vhdl
@@ -1088,3 +1091,31 @@ class TestVersions:
             assert "Unknown VHDL version" in str(exc)
         else:
             raise AssertionError("Expected ValueError for unknown VHDL version")
+
+
+def _wrap_method(cls: type[object], method_name: str) -> Callable[[Ctx], HarnessVerdict]:
+    """Adapt a parameterless ``Test*`` method to a ``Suite`` callback."""
+
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            getattr(cls(), method_name)()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def build_suite() -> Suite:
+    """Collect all VHDL lexer tests into a deterministic ``Suite``."""
+    suite = Suite()
+    for cls_name, cls_obj in list(globals().items()):
+        if cls_name.startswith("Test") and isinstance(cls_obj, type):
+            for name, member in cls_obj.__dict__.items():
+                if name.startswith("test_") and callable(member):
+                    suite.add(f"{cls_name}.{name}", _wrap_method(cls_obj, name))
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))

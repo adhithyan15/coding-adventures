@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "package": "go/storage-bplus-leaf-delete",
+  "capabilities": [],
+  "justification": "The package applies a pure in-memory edit to an immutable leaf image."
+}

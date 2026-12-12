@@ -13,22 +13,41 @@ Coverage target: ≥ 90%.
 from __future__ import annotations
 
 import math
+from collections.abc import Callable
 
-import pytest
+from coding_adventures_test_bootstrap import (
+    PASS,
+    Ctx,
+    HarnessVerdict,
+    Suite,
+    expect,
+    run_main,
+)
+from paint_instructions import PaintPathInstruction, PaintRectInstruction
 
 from barcode_2d import (
-    Barcode2DLayoutConfig,
+    DEFAULT_BARCODE_2D_LAYOUT_CONFIG,
     AnnotatedModuleGrid,
+    Barcode2DLayoutConfig,
     InvalidBarcode2DConfigError,
     ModuleAnnotation,
     ModuleGrid,
     PaintScene,
+    layout,
     make_module_grid,
     set_module,
-    layout,
-    DEFAULT_BARCODE_2D_LAYOUT_CONFIG,
 )
-from paint_instructions import PaintRectInstruction, PaintPathInstruction
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    def _body(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _body
 
 
 # ============================================================================
@@ -141,26 +160,22 @@ class TestSetModule:
     def test_raises_index_error_for_negative_row(self) -> None:
         """Negative row index raises IndexError."""
         g = make_module_grid(3, 3)
-        with pytest.raises(IndexError, match="row"):
-            set_module(g, -1, 0, True)
+        expect(lambda: set_module(g, -1, 0, True)).to_raise(IndexError, "row")
 
     def test_raises_index_error_for_row_out_of_bounds(self) -> None:
         """Row index equal to grid.rows raises IndexError."""
         g = make_module_grid(3, 3)
-        with pytest.raises(IndexError, match="row"):
-            set_module(g, 3, 0, True)
+        expect(lambda: set_module(g, 3, 0, True)).to_raise(IndexError, "row")
 
     def test_raises_index_error_for_negative_col(self) -> None:
         """Negative col index raises IndexError."""
         g = make_module_grid(3, 3)
-        with pytest.raises(IndexError, match="col"):
-            set_module(g, 0, -1, True)
+        expect(lambda: set_module(g, 0, -1, True)).to_raise(IndexError, "col")
 
     def test_raises_index_error_for_col_out_of_bounds(self) -> None:
         """Col index equal to grid.cols raises IndexError."""
         g = make_module_grid(3, 3)
-        with pytest.raises(IndexError, match="col"):
-            set_module(g, 0, 3, True)
+        expect(lambda: set_module(g, 0, 3, True)).to_raise(IndexError, "col")
 
     def test_set_module_preserves_module_shape(self) -> None:
         """module_shape is preserved after set_module."""
@@ -304,7 +319,9 @@ class TestLayoutSquare:
         """Dark module rect uses the configured foreground colour."""
         grid = make_module_grid(3, 3)
         grid = set_module(grid, 0, 0, True)
-        cfg = Barcode2DLayoutConfig(foreground="#112233", module_size_px=10, quiet_zone_modules=0)
+        cfg = Barcode2DLayoutConfig(
+            foreground="#112233", module_size_px=10, quiet_zone_modules=0
+        )
         scene = layout(grid, cfg)
         assert scene.instructions[1].fill == "#112233"
 
@@ -318,7 +335,9 @@ class TestLayoutSquare:
     def test_scene_background_colour(self) -> None:
         """PaintScene.background matches the configured background colour."""
         grid = make_module_grid(3, 3)
-        cfg = Barcode2DLayoutConfig(background="#aabbcc", module_size_px=10, quiet_zone_modules=0)
+        cfg = Barcode2DLayoutConfig(
+            background="#aabbcc", module_size_px=10, quiet_zone_modules=0
+        )
         scene = layout(grid, cfg)
         assert scene.background == "#aabbcc"
 
@@ -326,7 +345,9 @@ class TestLayoutSquare:
         """Passing no config (None) uses DEFAULT_BARCODE_2D_LAYOUT_CONFIG."""
         grid = make_module_grid(21, 21)
         scene = layout(grid)
-        expected_width = (21 + 2 * DEFAULT_BARCODE_2D_LAYOUT_CONFIG.quiet_zone_modules) * DEFAULT_BARCODE_2D_LAYOUT_CONFIG.module_size_px
+        expected_width = (
+            21 + 2 * DEFAULT_BARCODE_2D_LAYOUT_CONFIG.quiet_zone_modules
+        ) * DEFAULT_BARCODE_2D_LAYOUT_CONFIG.module_size_px
         assert scene.width == expected_width
 
     def test_zero_quiet_zone(self) -> None:
@@ -490,36 +511,41 @@ class TestLayoutValidation:
         """module_size_px of 0 raises InvalidBarcode2DConfigError."""
         grid = make_module_grid(3, 3)
         cfg = Barcode2DLayoutConfig(module_size_px=0)
-        with pytest.raises(InvalidBarcode2DConfigError, match="module_size_px"):
-            layout(grid, cfg)
+        expect(lambda: layout(grid, cfg)).to_raise(
+            InvalidBarcode2DConfigError, "module_size_px"
+        )
 
     def test_raises_on_negative_module_size_px(self) -> None:
         """Negative module_size_px raises InvalidBarcode2DConfigError."""
         grid = make_module_grid(3, 3)
         cfg = Barcode2DLayoutConfig(module_size_px=-5)
-        with pytest.raises(InvalidBarcode2DConfigError, match="module_size_px"):
-            layout(grid, cfg)
+        expect(lambda: layout(grid, cfg)).to_raise(
+            InvalidBarcode2DConfigError, "module_size_px"
+        )
 
     def test_raises_on_negative_quiet_zone(self) -> None:
         """Negative quiet_zone_modules raises InvalidBarcode2DConfigError."""
         grid = make_module_grid(3, 3)
         cfg = Barcode2DLayoutConfig(quiet_zone_modules=-1)
-        with pytest.raises(InvalidBarcode2DConfigError, match="quiet_zone_modules"):
-            layout(grid, cfg)
+        expect(lambda: layout(grid, cfg)).to_raise(
+            InvalidBarcode2DConfigError, "quiet_zone_modules"
+        )
 
     def test_raises_on_shape_mismatch_square_config_hex_grid(self) -> None:
         """Square config + hex grid raises InvalidBarcode2DConfigError."""
         grid = make_module_grid(3, 3, module_shape="hex")
         cfg = Barcode2DLayoutConfig(module_shape="square")
-        with pytest.raises(InvalidBarcode2DConfigError, match="module_shape"):
-            layout(grid, cfg)
+        expect(lambda: layout(grid, cfg)).to_raise(
+            InvalidBarcode2DConfigError, "module_shape"
+        )
 
     def test_raises_on_shape_mismatch_hex_config_square_grid(self) -> None:
         """Hex config + square grid raises InvalidBarcode2DConfigError."""
         grid = make_module_grid(3, 3, module_shape="square")
         cfg = Barcode2DLayoutConfig(module_shape="hex")
-        with pytest.raises(InvalidBarcode2DConfigError, match="module_shape"):
-            layout(grid, cfg)
+        expect(lambda: layout(grid, cfg)).to_raise(
+            InvalidBarcode2DConfigError, "module_shape"
+        )
 
     def test_zero_quiet_zone_is_valid(self) -> None:
         """quiet_zone_modules of exactly 0 is valid and does not raise."""
@@ -610,3 +636,27 @@ class TestDefaultConfig:
 
     def test_default_show_annotations(self) -> None:
         assert DEFAULT_BARCODE_2D_LAYOUT_CONFIG.show_annotations is False
+
+
+def build_suite() -> Suite:
+    """Register all barcode-2d tests on a deterministic TAP v14 Suite."""
+    suite = Suite()
+    for cls in (
+        TestMakeModuleGrid,
+        TestSetModule,
+        TestLayoutSquare,
+        TestLayoutHex,
+        TestLayoutValidation,
+        TestAnnotatedModuleGrid,
+        TestDefaultConfig,
+    ):
+        instance = cls()
+        prefix = cls.__name__
+        for attr in dir(instance):
+            if attr.startswith("test_"):
+                suite.add(f"{prefix}/{attr}", _wrap(getattr(instance, attr)))
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))

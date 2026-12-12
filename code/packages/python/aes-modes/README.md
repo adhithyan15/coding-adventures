@@ -60,8 +60,7 @@ pip install coding-adventures-aes-modes
 ## Testing
 
 ```bash
-uv pip install -e ".[dev]"
-pytest tests/ -v
+PYTHONPATH="src:../aes/src:../gf256/src:../test-bootstrap/src" python3 tests/test_aes_modes.py
 ```
 
 Tests use NIST SP 800-38A vectors (ECB, CBC, CTR) and NIST GCM specification vectors.

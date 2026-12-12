@@ -2,8 +2,18 @@
  * slice.test.ts — take, drop, slice, chunk.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { take, drop, slice, chunk } from "../src/index.js";
+
+function expectRangeError(fn: () => unknown): void {
+  let caught: unknown;
+  try {
+    fn();
+  } catch (err) {
+    caught = err;
+  }
+  expect(caught instanceof RangeError).toBe(true);
+}
 
 describe("take", () => {
   it("returns the first N items", () => {
@@ -125,23 +135,23 @@ describe("chunk", () => {
   });
 
   it("throws RangeError on size 0", () => {
-    expect(() => chunk([1, 2, 3], 0)).toThrow(RangeError);
+    expectRangeError(() => chunk([1, 2, 3], 0));
   });
 
   it("throws RangeError on negative size", () => {
-    expect(() => chunk([1, 2, 3], -1)).toThrow(RangeError);
+    expectRangeError(() => chunk([1, 2, 3], -1));
   });
 
   it("throws RangeError on fractional size", () => {
-    expect(() => chunk([1, 2, 3], 2.5)).toThrow(RangeError);
+    expectRangeError(() => chunk([1, 2, 3], 2.5));
   });
 
   it("throws RangeError on NaN size", () => {
-    expect(() => chunk([1, 2, 3], NaN)).toThrow(RangeError);
+    expectRangeError(() => chunk([1, 2, 3], NaN));
   });
 
   it("throws RangeError on Infinity size", () => {
-    expect(() => chunk([1, 2, 3], Infinity)).toThrow(RangeError);
+    expectRangeError(() => chunk([1, 2, 3], Infinity));
   });
 
   it("does not mutate input", () => {

@@ -1,10 +1,12 @@
 """Tests for ASIC routing."""
 
-import pytest
+from __future__ import annotations
+
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, expect, run_main
+from lef_def import Component, Def, Rect
 
 from asic_routing import PinAccess, RouteOptions, route, segment_length
 from asic_routing.router import _lee_maze_route
-from lef_def import Component, Def, Rect
 
 
 def make_placed_def(n_cells: int = 4) -> Def:
@@ -136,8 +138,7 @@ def test_route_single_pin_net_no_op():
 
 def test_route_no_die_area_raises():
     placed = Def(design="x", die_area=None)
-    with pytest.raises(ValueError, match="die_area"):
-        route(placed, nets=[])
+    expect(lambda: route(placed, nets=[])).to_raise(ValueError, "die_area")
 
 
 def test_route_failed_net_in_report():
@@ -179,3 +180,37 @@ def test_adder4_routing_smoke():
     routed_def, report = route(placed, nets=nets, options=RouteOptions(pitch=1.0))
     assert report.nets_routed == 3
     assert report.nets_failed == 0
+
+
+_TESTS = (
+    test_lee_maze_short_path,
+    test_lee_maze_finds_around_obstacle,
+    test_lee_maze_no_path,
+    test_lee_maze_source_equals_sink,
+    test_lee_maze_source_out_of_bounds,
+    test_segment_length_zero_path,
+    test_segment_length_manhattan,
+    test_route_simple_two_pin_net,
+    test_route_three_pin_star,
+    test_route_single_pin_net_no_op,
+    test_route_no_die_area_raises,
+    test_route_failed_net_in_report,
+    test_adder4_routing_smoke,
+)
+
+
+def build_suite() -> Suite:
+    """Build the TAP v14 test suite for asic-routing."""
+    suite = Suite()
+    for fn in _TESTS:
+
+        def _run(_ctx: Ctx, _fn=fn) -> HarnessVerdict:
+            _fn()
+            return PASS
+
+        suite.add(fn.__name__, _run)
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))

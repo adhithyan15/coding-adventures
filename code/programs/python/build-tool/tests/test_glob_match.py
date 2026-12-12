@@ -24,7 +24,7 @@ Tests are grouped by the glob feature being tested:
 
 from __future__ import annotations
 
-import pytest
+from _harness import parametrize, raises
 
 from build_tool.glob_match import (
     GlobPatternError,
@@ -167,7 +167,7 @@ class TestCharacterClasses:
         assert match_path("[0-9].txt", "5.txt") is True
         assert match_path("[0-9].txt", "a.txt") is False
 
-    @pytest.mark.parametrize(
+    @parametrize(
         ("pattern", "matching", "nonmatching"),
         [
             ("[^a].txt", "^.txt", "b.txt"),
@@ -222,13 +222,13 @@ class TestCharacterClasses:
         assert match_path("[🐀-🙏].txt", "🐍.txt") is True
         assert match_path("[🐀-🙏].txt", "a.txt") is False
 
-    @pytest.mark.parametrize(
+    @parametrize(
         "pattern",
         ["[z-a].txt", "[a--b].txt", "[a&&b].txt", "[a~~b].txt", "[a||b].txt"],
     )
     def test_ambiguous_or_descending_classes_are_rejected(self, pattern: str):
         """Invalid portable classes fail before matching host-specific syntax."""
-        with pytest.raises(
+        with raises(
             GlobPatternError,
             match="ambiguous or descending character class",
         ):

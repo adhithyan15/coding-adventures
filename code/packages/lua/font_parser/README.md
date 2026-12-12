@@ -88,11 +88,11 @@ Returns the kern value or `0`.
 
 ## Development
 
-```
-cd tests && busted . --verbose --pattern=test_
+```bash
+cd tests && LUA_PATH="../src/?.lua;../src/?/init.lua;../../test_bootstrap/src/?.lua;../../test_bootstrap/src/?/init.lua;;" lua test_font_parser.lua
 ```
 
-Requires [busted](https://lunarmodules.github.io/busted/) (`luarocks install busted`).
+Uses `coding_adventures.test_bootstrap` (`lua/test_bootstrap`) with zero external dependencies.
 
 ## License
 

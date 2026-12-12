@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import pytest
+from _harness import raises
 
 from twig.ast_extract import extract_program
 from twig.ast_nodes import (
@@ -193,12 +193,12 @@ def test_comments_are_dropped() -> None:
 
 
 def test_unmatched_open_paren_raises() -> None:
-    with pytest.raises(Exception):  # noqa: B017 — generic GrammarParseError
+    with raises(Exception):  # noqa: B017 — generic GrammarParseError
         _parse("(+ 1 2")
 
 
 def test_unmatched_close_paren_raises() -> None:
-    with pytest.raises(Exception):  # noqa: B017
+    with raises(Exception):  # noqa: B017
         _parse("1 2)")
 
 
@@ -206,7 +206,7 @@ def test_define_value_with_extra_exprs_raises() -> None:
     """``(define x 1 2)`` is ambiguous — neither value nor function form."""
     from twig.errors import TwigParseError
 
-    with pytest.raises(TwigParseError):
+    with raises(TwigParseError):
         _parse("(define x 1 2)")
 
 
@@ -303,14 +303,14 @@ def test_module_path_with_slashes_lexes_as_single_name() -> None:
 def test_module_duplicate_export_name_rejected() -> None:
     from twig.errors import TwigParseError
 
-    with pytest.raises(TwigParseError, match=r"duplicate export"):
+    with raises(TwigParseError, match=r"duplicate export"):
         _parse("(module x (export foo foo))")
 
 
 def test_module_duplicate_import_rejected() -> None:
     from twig.errors import TwigParseError
 
-    with pytest.raises(TwigParseError, match=r"duplicate import"):
+    with raises(TwigParseError, match=r"duplicate import"):
         _parse("(module x (import a a))")
 
 
@@ -323,7 +323,7 @@ def test_form_before_module_form_rejected() -> None:
     the parser try to match ``module_form`` against the
     expression and fail.
     """
-    with pytest.raises(Exception):  # noqa: B017
+    with raises(Exception):  # noqa: B017
         _parse("(+ 1 2) (module x)")
 
 

@@ -125,6 +125,7 @@ fn wrap(manifest: BindingManifest) -> EvidenceBindingFile {
         proofs_not_live: BTreeMap::new(),
         hosts: Default::default(),
         realizations: BTreeMap::new(),
+        state_roles: BTreeMap::new(),
     }
 }
 

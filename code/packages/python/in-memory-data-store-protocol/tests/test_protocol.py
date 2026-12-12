@@ -1,3 +1,9 @@
+from __future__ import annotations
+
+from collections.abc import Callable
+
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
+
 from in_memory_data_store_protocol import CommandFrame, EngineResponse, ascii_upper
 
 
@@ -47,3 +53,33 @@ def test_engine_response_arrays() -> None:
     assert response.kind == "array"
     assert response.value == (EngineResponse.ok(), EngineResponse.integer(3))
     assert EngineResponse.array(None) == EngineResponse("array", None)
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    """Adapt a plain assertion test function to a ``Suite`` callback."""
+
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def build_suite() -> Suite:
+    """Collect all in-memory-data-store-protocol tests into a deterministic Suite."""
+    suite = Suite()
+    for name, obj in list(globals().items()):
+        if (
+            name.startswith("test_")
+            and callable(obj)
+            and getattr(obj, "__module__", None) == __name__
+        ):
+            suite.add(f"{__name__}/{name}", _wrap(obj))
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))

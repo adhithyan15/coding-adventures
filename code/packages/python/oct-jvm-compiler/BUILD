@@ -1,3 +1,2 @@
-uv venv --quiet --clear
-uv pip install -e ../graph -e ../directed-graph -e ../grammar-tools -e ../lexer -e ../parser -e ../state-machine -e ../type-checker-protocol -e ../oct-lexer -e ../oct-parser -e ../oct-type-checker -e ../compiler-ir -e ../oct-ir-compiler -e ../jvm-class-file -e ../ir-to-jvm-class-file -e ".[dev]" --quiet
-.venv/bin/python -m pytest tests/ -v
+# build-tool: deps=python/test-bootstrap,python/compiler-ir,python/directed-graph,python/grammar-tools,python/graph,python/ir-to-jvm-class-file,python/jvm-class-file,python/lexer,python/oct-ir-compiler,python/oct-lexer,python/oct-parser,python/oct-type-checker,python/parser,python/state-machine,python/type-checker-protocol
+PYTHONPATH="src:../test-bootstrap/src:../graph/src:../directed-graph/src:../grammar-tools/src:../lexer/src:../parser/src:../state-machine/src:../type-checker-protocol/src:../oct-lexer/src:../oct-parser/src:../oct-type-checker/src:../compiler-ir/src:../oct-ir-compiler/src:../jvm-class-file/src:../ir-to-jvm-class-file/src" python3 tests/test_oct_jvm_compiler.py

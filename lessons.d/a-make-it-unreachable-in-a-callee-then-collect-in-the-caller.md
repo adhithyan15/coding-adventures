@@ -1,3 +1,7 @@
+---
+category: Compiler / VM / language pipeline
+---
+
 # A "make it unreachable in a callee, then collect in the caller" GC differential is not reliable on `aarch64-backend` — the callee's vacated frame sits inside the always-conservative `[sp, start_fp)` gap (AOT00-T8, write-barrier follow-up)
 
 Building a real compiled-and-executed proof for `aarch64-backend`'s new `field_store`

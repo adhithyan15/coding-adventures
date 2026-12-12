@@ -1,3 +1,7 @@
+---
+category: Repo policy / workflow reminders
+---
+
 # Concurrent `cargo test`/`cargo build` across worktrees hangs on a shared registry lock, not a compile
 
 Running `cargo test -p lang-aot` (a large downstream consumer of `wasm-execution`)

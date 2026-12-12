@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "package": "go/ftl-metadata-record-slot",
+  "capabilities": [],
+  "justification": "This pure classifier reads caller-provided NAND page bytes and invokes local deterministic record decoders without external I/O."
+}

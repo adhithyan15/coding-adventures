@@ -211,6 +211,16 @@ export class Pipeline {
         }
         if (flushCount > stageCount) flushCount = stageCount;
 
+        // Flushed Decode tokens cannot carry a bypass into a later cycle.
+        for (let i = 0; i < flushCount; i++) {
+          if (this._config.stages[i].category === StageCategory.Decode) {
+            const token = this._stages[i];
+            if (token?.forwardingMode === "operand-indexed-v1") {
+              token.forwardedOperands = [];
+            }
+          }
+        }
+
         // Shift non-flushed stages forward.
         for (let i = stageCount - 1; i >= flushCount; i--) {
           if (i > 0 && i - 1 >= flushCount) {
@@ -244,7 +254,7 @@ export class Pipeline {
         this._stats.stallCycles++;
 
         // Find the stall insertion point.
-        let stallPoint = hazard.stallStages;
+        let stallPoint = hazard.stallInsertionStageIndex ?? hazard.stallStages;
         if (stallPoint <= 0) {
           for (let i = 0; i < this._config.stages.length; i++) {
             if (this._config.stages[i].category === StageCategory.Execute) {
@@ -255,6 +265,15 @@ export class Pipeline {
           if (stallPoint <= 0) stallPoint = 1;
         }
         if (stallPoint >= stageCount) stallPoint = stageCount - 1;
+
+        // Clear only the typed metadata on the held consumer. Legacy scalar
+        // fields retain their historical meaning and are not rewritten.
+        const decodeIndexes = this._config.stages
+          .map((stage, index) => stage.category === StageCategory.Decode ? index : -1)
+          .filter((index) => index >= 0);
+        const heldIndex = hazard.forwardedOperandsStageIndex ?? decodeIndexes[0];
+        const held = heldIndex === undefined ? null : this._stages[heldIndex];
+        if (held?.forwardingMode === "operand-indexed-v1") held.forwardedOperands = [];
 
         // Stages AFTER the stall point advance normally.
         for (let i = stageCount - 1; i > stallPoint; i--) {
@@ -278,15 +297,40 @@ export class Pipeline {
       default: {
         // NONE or FORWARD: Normal advancement.
 
+        const decodeIndexes = this._config.stages
+          .map((stage, index) => stage.category === StageCategory.Decode ? index : -1)
+          .filter((index) => index >= 0);
+        if (hazard.forwardedOperands !== undefined && hazard.forwardedOperandsStageIndex === undefined) {
+          throw new Error("typed forwarding requires a Decode stage index");
+        }
+        const typedTarget = hazard.forwardedOperandsStageIndex ?? decodeIndexes[0];
+        if (hazard.forwardedOperands !== undefined) {
+          if (typedTarget === undefined || !decodeIndexes.includes(typedTarget)) {
+            throw new Error("typed forwarding target must be a Decode stage");
+          }
+          const consumer = this._stages[typedTarget];
+          validateForwardedOperands(hazard.forwardedOperands, consumer);
+        }
+
+        // Replace the typed per-cycle list for every opted-in Decode token.
+        // Only the selected consumer receives the current hazard records;
+        // other advancing Decode tokens cannot retain stale bypasses either.
+        for (const index of decodeIndexes) {
+          const target = this._stages[index];
+          if (target?.forwardingMode !== "operand-indexed-v1") continue;
+          target.forwardedOperands = index === typedTarget
+            ? hazard.forwardedOperands?.map((item) => ({ ...item })) ?? []
+            : [];
+        }
+
         // Handle forwarding if needed.
         if (hazard.action === HazardAction.ForwardFromEX || hazard.action === HazardAction.ForwardFromMEM) {
-          for (let i = 0; i < this._config.stages.length; i++) {
-            const s = this._config.stages[i];
-            const tok = this._stages[i];
-            if (s.category === StageCategory.Decode && tok !== null && !tok.isBubble) {
+          const scalarTarget = hazard.forwardedOperandsStageIndex ?? decodeIndexes[0];
+          if (scalarTarget !== undefined) {
+            const tok = this._stages[scalarTarget];
+            if (tok !== null && !tok.isBubble) {
               tok.aluResult = hazard.forwardValue;
               tok.forwardedFrom = hazard.forwardSource;
-              break;
             }
           }
         }
@@ -485,5 +529,27 @@ export class Pipeline {
       }
     }
     return snap;
+  }
+}
+
+function validateForwardedOperands(
+  operands: NonNullable<HazardResponse["forwardedOperands"]>,
+  consumer: PipelineToken | null,
+): void {
+  if (consumer === null || consumer.isBubble || consumer.forwardingMode !== "operand-indexed-v1") {
+    throw new Error("typed forwarding target must be an opted-in Decode token");
+  }
+  const seen = new Set<string>();
+  for (const item of operands) {
+    if (!Number.isSafeInteger(item.register) || item.register < 0 ||
+        !Number.isFinite(item.value) || !Number.isSafeInteger(item.value) ||
+        (item.operand !== "rs1" && item.operand !== "rs2") ||
+        (item.sourceStage !== "EX" && item.sourceStage !== "MEM")) {
+      throw new Error("invalid typed forwarding record");
+    }
+    if (seen.has(item.operand)) throw new Error("duplicate typed forwarding operand");
+    const expectedRegister = item.operand === "rs1" ? consumer.rs1 : consumer.rs2;
+    if (item.register !== expectedRegister) throw new Error("typed forwarding register does not match Decode operand");
+    seen.add(item.operand);
   }
 }

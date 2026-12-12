@@ -1,0 +1,44 @@
+{
+  "$schema": "https://raw.githubusercontent.com/adhithyan15/coding-adventures/main/code/specs/schemas/required_capabilities.schema.json",
+  "version": 1,
+  "package": "rust/play-arcade",
+  "capabilities": [
+    {
+      "category": "stdin",
+      "action": "read",
+      "target": "bounded scripted or interactive command lines from standard input",
+      "justification": "Reads bounded input command lines in --scripted or interactive modes with hard byte and retry limits."
+    },
+    {
+      "category": "stdout",
+      "action": "write",
+      "target": "process stdout and stderr",
+      "justification": "Writes bounded ASCII viewports, deterministic telemetry summaries, help text, and typed error diagnostics while handling BrokenPipe cleanly."
+    },
+    {
+      "category": "fs",
+      "action": "read",
+      "target": "explicit --replay-stream WCIS v1 input stream path",
+      "justification": "Reads a bounded WCIS v1 binary input stream file when --replay-stream is explicitly requested by the user."
+    },
+    {
+      "category": "fs",
+      "action": "write",
+      "target": "explicit --record-stream WCIS v1 output stream path",
+      "justification": "Writes a bounded WCIS v1 binary input stream file when --record-stream is explicitly requested by the user."
+    },
+    {
+      "category": "ui",
+      "action": "write",
+      "target": "native platform window host via window-core/window-win32/window-appkit",
+      "justification": "Optionally creates a platform presentation host window when --mode window is selected on Windows or macOS."
+    },
+    {
+      "category": "ui",
+      "action": "event",
+      "target": "native platform window host via window-core/window-win32/window-appkit",
+      "justification": "Polls keyboard and pointer events from the platform host window when --mode window is selected on Windows or macOS."
+    }
+  ],
+  "justification": "Playable Shell 2 host executable integrating deterministic Era 1 and Era 2 game cores with bounded CLI, WCIS stream I/O, ASCII rendering, RGBA software framebuffer, and optional native window presentation."
+}

@@ -10,7 +10,7 @@
  * json-parser tests.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { parseLattice, createLatticeParser } from "../src/index.js";
 import type { ASTNode } from "../src/index.js";
 import type { Token } from "@coding-adventures/lexer";

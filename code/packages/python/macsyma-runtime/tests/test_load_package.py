@@ -14,7 +14,7 @@ Each test below maps to one bullet.  The tests use the VM directly
 
 from __future__ import annotations
 
-import pytest
+from _harness import raises
 from symbolic_ir import (
     IRApply,
     IRInteger,
@@ -205,7 +205,7 @@ def test_loaded_legendre_q_returns_unevaluated() -> None:
 
 def test_load_unknown_package_raises_user_error() -> None:
     vm, _ = _fresh_session()
-    with pytest.raises(MacsymaUserError) as excinfo:
+    with raises(MacsymaUserError) as excinfo:
         _load(vm, "nonexistent")
     assert "unknown package" in str(excinfo.value)
     assert "'nonexistent'" in str(excinfo.value)
@@ -217,7 +217,7 @@ def test_load_with_non_string_non_symbol_raises() -> None:
     """An integer arg is not a valid package name."""
     vm, _ = _fresh_session()
     expr = IRApply(IRSymbol("Load"), (IRInteger(42),))
-    with pytest.raises(MacsymaUserError) as excinfo:
+    with raises(MacsymaUserError) as excinfo:
         vm.eval(expr)
     assert "string or symbol" in str(excinfo.value)
 
@@ -225,7 +225,7 @@ def test_load_with_non_string_non_symbol_raises() -> None:
 def test_load_with_wrong_arity_raises() -> None:
     vm, _ = _fresh_session()
     expr = IRApply(IRSymbol("Load"), ())
-    with pytest.raises(MacsymaUserError):
+    with raises(MacsymaUserError):
         vm.eval(expr)
 
 
@@ -236,7 +236,7 @@ def test_load_path_traversal_string_is_rejected() -> None:
     """
     vm, _ = _fresh_session()
     for hostile in ("../etc/passwd", "/tmp/orthopoly", "orthopoly.py", "os"):
-        with pytest.raises(MacsymaUserError):
+        with raises(MacsymaUserError):
             _load(vm, hostile)
 
 

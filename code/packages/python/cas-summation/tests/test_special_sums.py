@@ -6,7 +6,8 @@ try_special_infinite returns for a given (f, k, lo) triple.
 
 import math
 
-import pytest
+from _harness import assert_approx, register_class_tests
+from coding_adventures_test_bootstrap import Suite, run_main
 from symbolic_ir import (
     ADD,
     DIV,
@@ -89,7 +90,7 @@ class TestBasel:
         f = IRApply(DIV, (IRInteger(1), IRApply(POW, (_k, IRInteger(2)))))
         result = try_special_infinite(f, _k, IRInteger(1))
         assert result is not None
-        assert _eval_ir(result) == pytest.approx(math.pi**2 / 6, rel=1e-9)
+        assert_approx(_eval_ir(result), math.pi**2 / 6, rel=1e-9)
 
     def test_wrong_lo_returns_none(self):
         """lo=0 does not match the Basel pattern (sum starts at k=1)."""
@@ -109,7 +110,7 @@ class TestBaselFour:
         f = IRApply(DIV, (IRInteger(1), IRApply(POW, (_k, IRInteger(4)))))
         result = try_special_infinite(f, _k, IRInteger(1))
         assert result is not None
-        assert _eval_ir(result) == pytest.approx(math.pi**4 / 90, rel=1e-9)
+        assert_approx(_eval_ir(result), math.pi**4 / 90, rel=1e-9)
 
 
 # ---------------------------------------------------------------------------
@@ -126,7 +127,7 @@ class TestLeibniz:
         f = IRApply(DIV, (neg_one_pow_k, denom))
         result = try_special_infinite(f, _k, IRInteger(0))
         assert result is not None
-        assert _eval_ir(result) == pytest.approx(math.pi / 4, rel=1e-9)
+        assert_approx(_eval_ir(result), math.pi / 4, rel=1e-9)
 
     def test_wrong_lo_returns_none(self):
         """lo=1 does not match the Leibniz pattern (starts at k=0)."""
@@ -182,3 +183,23 @@ class TestUnrecognised:
         f = IRApply(POW, (_k, IRInteger(2)))
         result = try_special_infinite(f, _k, IRInteger(1))
         assert result is None
+
+
+_TEST_CLASSES: tuple[type[object], ...] = (
+    TestBasel,
+    TestBaselFour,
+    TestLeibniz,
+    TestExpSeries,
+    TestUnrecognised,
+)
+
+
+def register_tests(suite: Suite) -> None:
+    """Register all special_sums tests into ``suite``."""
+    register_class_tests(suite, "special_sums", _TEST_CLASSES)
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))

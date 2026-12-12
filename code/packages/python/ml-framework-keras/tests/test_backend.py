@@ -1,7 +1,6 @@
 """Tests for the backend module."""
 
-import pytest
-
+from _harness import raises
 from ml_framework_keras.backend import get_backend, set_backend
 
 
@@ -19,17 +18,17 @@ class TestSetBackend:
         assert get_backend() == "ml_framework_core"
 
     def test_set_unknown_backend_raises(self):
-        with pytest.raises(ValueError, match="Unknown backend"):
+        with raises(ValueError, match="Unknown backend"):
             set_backend("nonexistent")
 
     def test_set_torch_not_supported(self):
-        with pytest.raises(ValueError, match="not supported"):
+        with raises(ValueError, match="not supported"):
             set_backend("torch")
 
     def test_set_tensorflow_not_supported(self):
-        with pytest.raises(ValueError, match="not supported"):
+        with raises(ValueError, match="not supported"):
             set_backend("tensorflow")
 
     def test_set_jax_not_supported(self):
-        with pytest.raises(ValueError, match="not supported"):
+        with raises(ValueError, match="not supported"):
             set_backend("jax")

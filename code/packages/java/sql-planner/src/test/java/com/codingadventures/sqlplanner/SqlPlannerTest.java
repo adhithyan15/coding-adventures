@@ -8,16 +8,17 @@ package com.codingadventures.sqlplanner;
 //   Error    Error-path tests (unknown table, unknown column, ambiguous column)
 //   Expr     Expression-type tests (IS NULL, BETWEEN, IN, LIKE, …)
 
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.DisplayName;
-
-import java.util.List;
-import java.util.Map;
-import java.util.Optional;
-
-import static org.junit.jupiter.api.Assertions.*;
+import static com.codingadventures.testbootstrap.l0.Expect.expect;
+import static com.codingadventures.testbootstrap.l0.Expect.expectThrown;
 
 import com.codingadventures.sqlplanner.SqlPlanner.*;
+import com.codingadventures.testbootstrap.l0.BootstrapAssertionError;
+import com.codingadventures.testbootstrap.l0.Expect;
+import com.codingadventures.testbootstrap.l0.L0Runner;
+import com.codingadventures.testbootstrap.l0.Suite;
+import com.codingadventures.testbootstrap.l0.Verdict;
+import java.util.List;
+import java.util.Map;
 
 class SqlPlannerTest {
 
@@ -32,6 +33,26 @@ class SqlPlannerTest {
     private static SqlPlanner planner() { return new SqlPlanner(SCHEMA); }
 
     // ── Helpers ───────────────────────────────────────────────────────────────
+
+    private static <T> T assertInstanceOf(Class<T> type, Object value) {
+        expect(value).toBeInstanceOf(type);
+        return type.cast(value);
+    }
+
+    private static <T extends Throwable> T expectThrows(
+            Class<T> type, Expect.ThrowingRunnable action) {
+        try {
+            action.run();
+        } catch (Throwable caught) {
+            if (type.isInstance(caught)) {
+                return type.cast(caught);
+            }
+            throw new BootstrapAssertionError(
+                "expected exception of type " + type.getName()
+                    + ", got " + caught.getClass().getName());
+        }
+        throw new BootstrapAssertionError("expected action to throw, but it returned normally");
+    }
 
     /** Build a bare SELECT * FROM <table>. */
     private static Statement.Select selectStar(String table) {
@@ -58,612 +79,619 @@ class SqlPlannerTest {
         return new OutputColumn.Expr(new SqlExpr.Column(null, column), alias);
     }
 
-    // ═══════════════════════════════════════════════════════════════════════════
-    // C1 — SELECT * FROM users
-    // ═══════════════════════════════════════════════════════════════════════════
-    @Test @DisplayName("C1: SELECT * FROM users")
-    void c1_selectStarFromUsers() {
-        var plan = planner().plan(selectStar("users"));
-        var proj = assertInstanceOf(LogicalPlan.Project.class, plan);
-        assertEquals(1, proj.columns().size());
-        assertInstanceOf(OutputColumn.Star.class, proj.columns().get(0));
-        assertInstanceOf(LogicalPlan.Scan.class, proj.input());
-        assertEquals("users", ((LogicalPlan.Scan) proj.input()).table());
-    }
+    static void register(Suite suite) {
+        // ═════════════════════════════════════════════════════════════════════
+        // C1 — SELECT * FROM users
+        // ═════════════════════════════════════════════════════════════════════
+        suite.add("c1_selectStarFromUsers", ctx -> {
+            var plan = planner().plan(selectStar("users"));
+            var proj = assertInstanceOf(LogicalPlan.Project.class, plan);
+            expect(proj.columns().size()).toBe(1);
+            assertInstanceOf(OutputColumn.Star.class, proj.columns().get(0));
+            assertInstanceOf(LogicalPlan.Scan.class, proj.input());
+            expect(((LogicalPlan.Scan) proj.input()).table()).toBe("users");
+            return Verdict.PASS;
+        });
 
-    // ═══════════════════════════════════════════════════════════════════════════
-    // C2 — SELECT * FROM users WHERE age > 18
-    // ═══════════════════════════════════════════════════════════════════════════
-    @Test @DisplayName("C2: SELECT * FROM users WHERE age > 18")
-    void c2_selectStarWhereAge() {
-        var where = new SqlExpr.BinaryOp(
-            BinaryOperator.GT,
-            new SqlExpr.Column(null, "age"),
-            new SqlExpr.Literal(18L));
-        var plan  = planner().plan(selectStarWhere("users", where));
-        var proj  = assertInstanceOf(LogicalPlan.Project.class, plan);
-        var filt  = assertInstanceOf(LogicalPlan.Filter.class, proj.input());
-        var pred  = assertInstanceOf(SqlExpr.BinaryOp.class, filt.predicate());
-        assertEquals(BinaryOperator.GT, pred.op());
-        var col   = assertInstanceOf(SqlExpr.Column.class, pred.left());
-        assertEquals("age", col.column());
-        assertInstanceOf(LogicalPlan.Scan.class, filt.input());
-    }
-
-    // ═══════════════════════════════════════════════════════════════════════════
-    // C3 — SELECT id, name FROM users
-    // ═══════════════════════════════════════════════════════════════════════════
-    @Test @DisplayName("C3: SELECT id, name FROM users")
-    void c3_selectColumns() {
-        var stmt = new Statement.Select(
-            false,
-            List.of(col("id"), col("name")),
-            List.of(new TableRef("users", null)),
-            List.of(), null, List.of(), null, List.of(), null);
-        var plan = planner().plan(stmt);
-        var proj = assertInstanceOf(LogicalPlan.Project.class, plan);
-        assertEquals(2, proj.columns().size());
-        var c0   = assertInstanceOf(OutputColumn.Expr.class, proj.columns().get(0));
-        var c1   = assertInstanceOf(OutputColumn.Expr.class, proj.columns().get(1));
-        assertEquals("id",   ((SqlExpr.Column) c0.expression()).column());
-        assertEquals("name", ((SqlExpr.Column) c1.expression()).column());
-    }
-
-    // ═══════════════════════════════════════════════════════════════════════════
-    // C4 — SELECT name AS n FROM users
-    // ═══════════════════════════════════════════════════════════════════════════
-    @Test @DisplayName("C4: SELECT name AS n FROM users")
-    void c4_selectAlias() {
-        var stmt = new Statement.Select(
-            false,
-            List.of(colAs("name", "n")),
-            List.of(new TableRef("users", null)),
-            List.of(), null, List.of(), null, List.of(), null);
-        var plan = planner().plan(stmt);
-        var proj = assertInstanceOf(LogicalPlan.Project.class, plan);
-        var c0   = assertInstanceOf(OutputColumn.Expr.class, proj.columns().get(0));
-        assertEquals("n", c0.alias());
-    }
-
-    // ═══════════════════════════════════════════════════════════════════════════
-    // C5 — SELECT * FROM users ORDER BY name ASC
-    // ═══════════════════════════════════════════════════════════════════════════
-    @Test @DisplayName("C5: SELECT * FROM users ORDER BY name ASC")
-    void c5_orderBy() {
-        var stmt = new Statement.Select(
-            false,
-            List.of(new OutputColumn.Star()),
-            List.of(new TableRef("users", null)),
-            List.of(), null, List.of(), null,
-            List.of(new SortKey(new SqlExpr.Column(null, "name"), SortDir.ASC, NullOrder.NULLS_LAST)),
-            null);
-        var plan = planner().plan(stmt);
-        var proj = assertInstanceOf(LogicalPlan.Project.class, plan);
-        var sort = assertInstanceOf(LogicalPlan.Sort.class, proj.input());
-        assertEquals(1, sort.keys().size());
-        assertEquals(SortDir.ASC, sort.keys().get(0).direction());
-    }
-
-    // ═══════════════════════════════════════════════════════════════════════════
-    // C6 — SELECT * FROM users LIMIT 10
-    // ═══════════════════════════════════════════════════════════════════════════
-    @Test @DisplayName("C6: SELECT * FROM users LIMIT 10")
-    void c6_limit() {
-        var stmt = new Statement.Select(
-            false,
-            List.of(new OutputColumn.Star()),
-            List.of(new TableRef("users", null)),
-            List.of(), null, List.of(), null, List.of(),
-            new LimitClause(10L, null));
-        var plan  = planner().plan(stmt);
-        var proj  = assertInstanceOf(LogicalPlan.Project.class, plan);
-        var limit = assertInstanceOf(LogicalPlan.Limit.class, proj.input());
-        assertEquals(10L, limit.count());
-        assertNull(limit.offset());
-    }
-
-    // ═══════════════════════════════════════════════════════════════════════════
-    // C7 — SELECT DISTINCT name FROM users
-    // ═══════════════════════════════════════════════════════════════════════════
-    @Test @DisplayName("C7: SELECT DISTINCT name FROM users")
-    void c7_distinct() {
-        var stmt = new Statement.Select(
-            true,
-            List.of(col("name")),
-            List.of(new TableRef("users", null)),
-            List.of(), null, List.of(), null, List.of(), null);
-        var plan  = planner().plan(stmt);
-        var proj  = assertInstanceOf(LogicalPlan.Project.class, plan);
-        var dist  = assertInstanceOf(LogicalPlan.Distinct.class, proj.input());
-        assertInstanceOf(LogicalPlan.Scan.class, dist.input());
-    }
-
-    // ═══════════════════════════════════════════════════════════════════════════
-    // C8 — SELECT COUNT(*) FROM users GROUP BY age
-    // ═══════════════════════════════════════════════════════════════════════════
-    @Test @DisplayName("C8: SELECT COUNT(*) FROM users GROUP BY age")
-    void c8_aggregate() {
-        var countStar = new SqlExpr.AggExpr(AggFunction.COUNT, new AggArg.Star(), false);
-        var stmt = new Statement.Select(
-            false,
-            List.of(new OutputColumn.Expr(countStar, null)),
-            List.of(new TableRef("users", null)),
-            List.of(), null,
-            List.of(new SqlExpr.Column(null, "age")),
-            null, List.of(), null);
-        var plan = planner().plan(stmt);
-        var proj = assertInstanceOf(LogicalPlan.Project.class, plan);
-        var agg  = assertInstanceOf(LogicalPlan.Aggregate.class, proj.input());
-        assertEquals(1, agg.groupBy().size());
-        assertFalse(agg.aggregates().isEmpty());
-    }
-
-    // ═══════════════════════════════════════════════════════════════════════════
-    // C9 — SELECT … GROUP BY age HAVING COUNT(*) > 5
-    // ═══════════════════════════════════════════════════════════════════════════
-    @Test @DisplayName("C9: HAVING clause generates Having node")
-    void c9_having() {
-        var countStar = new SqlExpr.AggExpr(AggFunction.COUNT, new AggArg.Star(), false);
-        var having    = new SqlExpr.BinaryOp(
-            BinaryOperator.GT, countStar, new SqlExpr.Literal(5L));
-        var stmt = new Statement.Select(
-            false,
-            List.of(col("age")),
-            List.of(new TableRef("users", null)),
-            List.of(), null,
-            List.of(new SqlExpr.Column(null, "age")),
-            having, List.of(), null);
-        var plan = planner().plan(stmt);
-        var proj = assertInstanceOf(LogicalPlan.Project.class, plan);
-        var hav  = assertInstanceOf(LogicalPlan.Having.class, proj.input());
-        assertInstanceOf(LogicalPlan.Aggregate.class, hav.input());
-    }
-
-    // ═══════════════════════════════════════════════════════════════════════════
-    // C10 — INSERT INTO users VALUES (…)
-    // ═══════════════════════════════════════════════════════════════════════════
-    @Test @DisplayName("C10: INSERT into known table produces Insert plan")
-    void c10_insert() {
-        var stmt = new Statement.Insert(
-            "users",
-            List.of("id", "name", "age", "email"),
-            List.of(List.of(
-                new SqlExpr.Literal(1L),
-                new SqlExpr.Literal("Alice"),
-                new SqlExpr.Literal(30L),
-                new SqlExpr.Literal("alice@example.com"))));
-        var plan = planner().plan(stmt);
-        var ins  = assertInstanceOf(LogicalPlan.Insert.class, plan);
-        assertEquals("users", ins.table());
-        assertEquals(4, ins.columns().size());
-    }
-
-    // ═══════════════════════════════════════════════════════════════════════════
-    // C11 — UPDATE users SET age = 31 WHERE id = 1
-    // ═══════════════════════════════════════════════════════════════════════════
-    @Test @DisplayName("C11: UPDATE produces Update plan")
-    void c11_update() {
-        var stmt = new Statement.Update(
-            "users",
-            List.of(new Assignment("age", new SqlExpr.Literal(31L))),
-            new SqlExpr.BinaryOp(BinaryOperator.EQ, new SqlExpr.Column(null, "id"), new SqlExpr.Literal(1L)));
-        var plan = planner().plan(stmt);
-        var upd  = assertInstanceOf(LogicalPlan.Update.class, plan);
-        assertEquals("users", upd.table());
-        assertEquals(1, upd.assignments().size());
-    }
-
-    // ═══════════════════════════════════════════════════════════════════════════
-    // C12 — DELETE FROM users WHERE id = 1
-    // ═══════════════════════════════════════════════════════════════════════════
-    @Test @DisplayName("C12: DELETE produces Delete plan")
-    void c12_delete() {
-        var stmt = new Statement.Delete(
-            "users",
-            new SqlExpr.BinaryOp(BinaryOperator.EQ, new SqlExpr.Column(null, "id"), new SqlExpr.Literal(1L)));
-        var plan = planner().plan(stmt);
-        var del  = assertInstanceOf(LogicalPlan.Delete.class, plan);
-        assertEquals("users", del.table());
-        assertNotNull(del.predicate());
-    }
-
-    // ═══════════════════════════════════════════════════════════════════════════
-    // C13 — CREATE TABLE + DROP TABLE
-    // ═══════════════════════════════════════════════════════════════════════════
-    @Test @DisplayName("C13a: CREATE TABLE produces CreateTable plan")
-    void c13a_createTable() {
-        var stmt = new Statement.CreateTable(
-            "logs", false,
-            List.of(new ColumnDef("id", "INTEGER", true, true, false, null)));
-        var plan = planner().plan(stmt);
-        var ct   = assertInstanceOf(LogicalPlan.CreateTable.class, plan);
-        assertEquals("logs", ct.table());
-        assertFalse(ct.ifNotExists());
-    }
-
-    @Test @DisplayName("C13b: DROP TABLE produces DropTable plan")
-    void c13b_dropTable() {
-        var stmt = new Statement.DropTable("logs", true);
-        var plan = planner().plan(stmt);
-        var dt   = assertInstanceOf(LogicalPlan.DropTable.class, plan);
-        assertEquals("logs", dt.table());
-        assertTrue(dt.ifExists());
-    }
-
-    // ═══════════════════════════════════════════════════════════════════════════
-    // Structural tests
-    // ═══════════════════════════════════════════════════════════════════════════
-
-    @Test @DisplayName("Struct: multi-FROM cross join")
-    void struct_multiFromCrossJoin() {
-        var stmt = new Statement.Select(
-            false,
-            List.of(new OutputColumn.Star()),
-            List.of(new TableRef("users", null), new TableRef("orders", null)),
-            List.of(), null, List.of(), null, List.of(), null);
-        var plan = planner().plan(stmt);
-        var proj = assertInstanceOf(LogicalPlan.Project.class, plan);
-        var join = assertInstanceOf(LogicalPlan.Join.class, proj.input());
-        assertEquals(JoinKind.CROSS, join.kind());
-    }
-
-    @Test @DisplayName("Struct: INNER JOIN on condition")
-    void struct_innerJoin() {
-        var on   = new SqlExpr.BinaryOp(
-            BinaryOperator.EQ,
-            new SqlExpr.Column("users", "id"),
-            new SqlExpr.Column("orders", "user_id"));
-        var jc   = new JoinClause(JoinKind.INNER, "orders", null, on);
-        var stmt = new Statement.Select(
-            false,
-            List.of(new OutputColumn.Star()),
-            List.of(new TableRef("users", null)),
-            List.of(jc), null, List.of(), null, List.of(), null);
-        var plan = planner().plan(stmt);
-        var proj = assertInstanceOf(LogicalPlan.Project.class, plan);
-        var join = assertInstanceOf(LogicalPlan.Join.class, proj.input());
-        assertEquals(JoinKind.INNER, join.kind());
-    }
-
-    @Test @DisplayName("Struct: table alias resolves correctly")
-    void struct_tableAlias() {
-        var stmt = new Statement.Select(
-            false,
-            List.of(new OutputColumn.Expr(new SqlExpr.Column("u", "name"), null)),
-            List.of(new TableRef("users", "u")),
-            List.of(), null, List.of(), null, List.of(), null);
-        var plan = planner().plan(stmt);
-        var proj = assertInstanceOf(LogicalPlan.Project.class, plan);
-        var c0   = assertInstanceOf(OutputColumn.Expr.class, proj.columns().get(0));
-        var col  = assertInstanceOf(SqlExpr.Column.class, c0.expression());
-        assertEquals("u", col.table());
-        assertEquals("name", col.column());
-    }
-
-    @Test @DisplayName("Struct: DISTINCT + ORDER BY + LIMIT stacking")
-    void struct_distinctSortLimit() {
-        var stmt = new Statement.Select(
-            true,
-            List.of(col("name")),
-            List.of(new TableRef("users", null)),
-            List.of(), null, List.of(), null,
-            List.of(new SortKey(new SqlExpr.Column(null, "name"), SortDir.DESC, NullOrder.NULLS_LAST)),
-            new LimitClause(5L, 2L));
-        var plan  = planner().plan(stmt);
-        var proj  = assertInstanceOf(LogicalPlan.Project.class, plan);
-        var limit = assertInstanceOf(LogicalPlan.Limit.class, proj.input());
-        var sort  = assertInstanceOf(LogicalPlan.Sort.class, limit.input());
-        var dist  = assertInstanceOf(LogicalPlan.Distinct.class, sort.input());
-        assertInstanceOf(LogicalPlan.Scan.class, dist.input());
-        assertEquals(5L, limit.count());
-        assertEquals(2L, limit.offset());
-    }
-
-    @Test @DisplayName("Struct: planAll returns one plan per statement")
-    void struct_planAll() {
-        var stmts = List.of(
-            (Statement) selectStar("users"),
-            new Statement.DropTable("nonexistent_but_ifExists", true));
-        var plans = planner().planAll(stmts);
-        assertEquals(2, plans.size());
-        assertInstanceOf(LogicalPlan.Project.class, plans.get(0));
-        assertInstanceOf(LogicalPlan.DropTable.class, plans.get(1));
-    }
-
-    // ═══════════════════════════════════════════════════════════════════════════
-    // Error tests
-    // ═══════════════════════════════════════════════════════════════════════════
-
-    @Test @DisplayName("Error: unknown table in FROM throws UnknownTableException")
-    void error_unknownTable() {
-        var ex = assertThrows(UnknownTableException.class,
-            () -> planner().plan(selectStar("ghost")));
-        assertEquals("ghost", ex.table());
-    }
-
-    @Test @DisplayName("Error: unknown column in WHERE throws UnknownColumnException")
-    void error_unknownColumn() {
-        var where = new SqlExpr.BinaryOp(
-            BinaryOperator.EQ,
-            new SqlExpr.Column(null, "no_such_col"),
-            new SqlExpr.Literal(1L));
-        assertThrows(UnknownColumnException.class,
-            () -> planner().plan(selectStarWhere("users", where)));
-    }
-
-    @Test @DisplayName("Error: ambiguous unqualified column throws AmbiguousColumnException")
-    void error_ambiguousColumn() {
-        // Both users.id and orders.id exist — selecting unqualified "id" is ambiguous.
-        var stmt = new Statement.Select(
-            false,
-            List.of(new OutputColumn.Expr(new SqlExpr.Column(null, "id"), null)),
-            List.of(new TableRef("users", null), new TableRef("orders", null)),
-            List.of(), null, List.of(), null, List.of(), null);
-        var ex = assertThrows(AmbiguousColumnException.class,
-            () -> planner().plan(stmt));
-        assertEquals("id", ex.column());
-        assertTrue(ex.tables().size() >= 2);
-    }
-
-    @Test @DisplayName("Error: qualified column against unknown alias throws UnknownTableException")
-    void error_unknownAlias() {
-        var stmt = new Statement.Select(
-            false,
-            List.of(new OutputColumn.Expr(new SqlExpr.Column("x", "id"), null)),
-            List.of(new TableRef("users", null)),
-            List.of(), null, List.of(), null, List.of(), null);
-        assertThrows(UnknownTableException.class,
-            () -> planner().plan(stmt));
-    }
-
-    @Test @DisplayName("Error: INSERT into unknown table throws UnknownTableException")
-    void error_insertUnknownTable() {
-        var stmt = new Statement.Insert("nope", List.of("id"), List.of(List.of(new SqlExpr.Literal(1L))));
-        assertThrows(UnknownTableException.class, () -> planner().plan(stmt));
-    }
-
-    @Test @DisplayName("Error: UPDATE on unknown table throws UnknownTableException")
-    void error_updateUnknownTable() {
-        var stmt = new Statement.Update(
-            "nope",
-            List.of(new Assignment("id", new SqlExpr.Literal(1L))),
-            null);
-        assertThrows(UnknownTableException.class, () -> planner().plan(stmt));
-    }
-
-    @Test @DisplayName("Error: DELETE from unknown table throws UnknownTableException")
-    void error_deleteUnknownTable() {
-        var stmt = new Statement.Delete("nope", null);
-        assertThrows(UnknownTableException.class, () -> planner().plan(stmt));
-    }
-
-    // ═══════════════════════════════════════════════════════════════════════════
-    // Expression-type tests
-    // ═══════════════════════════════════════════════════════════════════════════
-
-    @Test @DisplayName("Expr: IS NULL predicate resolves inner column")
-    void expr_isNull() {
-        var where = new SqlExpr.IsNull(new SqlExpr.Column(null, "email"));
-        var plan  = planner().plan(selectStarWhere("users", where));
-        var proj  = assertInstanceOf(LogicalPlan.Project.class, plan);
-        var filt  = assertInstanceOf(LogicalPlan.Filter.class, proj.input());
-        var isNull = assertInstanceOf(SqlExpr.IsNull.class, filt.predicate());
-        var col    = assertInstanceOf(SqlExpr.Column.class, isNull.operand());
-        assertEquals("email", col.column());
-    }
-
-    @Test @DisplayName("Expr: IS NOT NULL predicate resolves inner column")
-    void expr_isNotNull() {
-        var where  = new SqlExpr.IsNotNull(new SqlExpr.Column(null, "email"));
-        var plan   = planner().plan(selectStarWhere("users", where));
-        var proj   = assertInstanceOf(LogicalPlan.Project.class, plan);
-        var filt   = assertInstanceOf(LogicalPlan.Filter.class, proj.input());
-        assertInstanceOf(SqlExpr.IsNotNull.class, filt.predicate());
-    }
-
-    @Test @DisplayName("Expr: BETWEEN resolves value, lo, hi columns")
-    void expr_between() {
-        var where = new SqlExpr.Between(
-            new SqlExpr.Column(null, "age"),
-            new SqlExpr.Literal(18L),
-            new SqlExpr.Literal(65L));
-        var plan  = planner().plan(selectStarWhere("users", where));
-        var proj  = assertInstanceOf(LogicalPlan.Project.class, plan);
-        var filt  = assertInstanceOf(LogicalPlan.Filter.class, proj.input());
-        var bet   = assertInstanceOf(SqlExpr.Between.class, filt.predicate());
-        assertEquals("age", ((SqlExpr.Column) bet.value()).column());
-    }
-
-    @Test @DisplayName("Expr: IN resolves value and all items")
-    void expr_in() {
-        var where = new SqlExpr.In(
-            new SqlExpr.Column(null, "age"),
-            List.of(new SqlExpr.Literal(20L), new SqlExpr.Literal(30L)));
-        var plan  = planner().plan(selectStarWhere("users", where));
-        var proj  = assertInstanceOf(LogicalPlan.Project.class, plan);
-        var filt  = assertInstanceOf(LogicalPlan.Filter.class, proj.input());
-        var in    = assertInstanceOf(SqlExpr.In.class, filt.predicate());
-        assertEquals(2, in.items().size());
-    }
-
-    @Test @DisplayName("Expr: NOT IN resolves value and all items")
-    void expr_notIn() {
-        var where = new SqlExpr.NotIn(
-            new SqlExpr.Column(null, "age"),
-            List.of(new SqlExpr.Literal(0L)));
-        var plan  = planner().plan(selectStarWhere("users", where));
-        var proj  = assertInstanceOf(LogicalPlan.Project.class, plan);
-        var filt  = assertInstanceOf(LogicalPlan.Filter.class, proj.input());
-        assertInstanceOf(SqlExpr.NotIn.class, filt.predicate());
-    }
-
-    @Test @DisplayName("Expr: LIKE resolves value column")
-    void expr_like() {
-        var where = new SqlExpr.Like(new SqlExpr.Column(null, "name"), "%Alice%");
-        var plan  = planner().plan(selectStarWhere("users", where));
-        var proj  = assertInstanceOf(LogicalPlan.Project.class, plan);
-        var filt  = assertInstanceOf(LogicalPlan.Filter.class, proj.input());
-        var like  = assertInstanceOf(SqlExpr.Like.class, filt.predicate());
-        assertEquals("%Alice%", like.pattern());
-    }
-
-    @Test @DisplayName("Expr: NOT LIKE resolves value column")
-    void expr_notLike() {
-        var where = new SqlExpr.NotLike(new SqlExpr.Column(null, "name"), "%Bob%");
-        var plan  = planner().plan(selectStarWhere("users", where));
-        var proj  = assertInstanceOf(LogicalPlan.Project.class, plan);
-        var filt  = assertInstanceOf(LogicalPlan.Filter.class, proj.input());
-        assertInstanceOf(SqlExpr.NotLike.class, filt.predicate());
-    }
-
-    @Test @DisplayName("Expr: unary NOT resolves operand column")
-    void expr_unaryNot() {
-        var where = new SqlExpr.UnaryOp(
-            UnaryOperator.NOT,
-            new SqlExpr.BinaryOp(
-                BinaryOperator.EQ,
+        // ═════════════════════════════════════════════════════════════════════
+        // C2 — SELECT * FROM users WHERE age > 18
+        // ═════════════════════════════════════════════════════════════════════
+        suite.add("c2_selectStarWhereAge", ctx -> {
+            var where = new SqlExpr.BinaryOp(
+                BinaryOperator.GT,
                 new SqlExpr.Column(null, "age"),
-                new SqlExpr.Literal(0L)));
-        var plan  = planner().plan(selectStarWhere("users", where));
-        var proj  = assertInstanceOf(LogicalPlan.Project.class, plan);
-        var filt  = assertInstanceOf(LogicalPlan.Filter.class, proj.input());
-        assertInstanceOf(SqlExpr.UnaryOp.class, filt.predicate());
+                new SqlExpr.Literal(18L));
+            var plan  = planner().plan(selectStarWhere("users", where));
+            var proj  = assertInstanceOf(LogicalPlan.Project.class, plan);
+            var filt  = assertInstanceOf(LogicalPlan.Filter.class, proj.input());
+            var pred  = assertInstanceOf(SqlExpr.BinaryOp.class, filt.predicate());
+            expect(pred.op()).toBe(BinaryOperator.GT);
+            var col   = assertInstanceOf(SqlExpr.Column.class, pred.left());
+            expect(col.column()).toBe("age");
+            assertInstanceOf(LogicalPlan.Scan.class, filt.input());
+            return Verdict.PASS;
+        });
+
+        // ═════════════════════════════════════════════════════════════════════
+        // C3 — SELECT id, name FROM users
+        // ═════════════════════════════════════════════════════════════════════
+        suite.add("c3_selectColumns", ctx -> {
+            var stmt = new Statement.Select(
+                false,
+                List.of(col("id"), col("name")),
+                List.of(new TableRef("users", null)),
+                List.of(), null, List.of(), null, List.of(), null);
+            var plan = planner().plan(stmt);
+            var proj = assertInstanceOf(LogicalPlan.Project.class, plan);
+            expect(proj.columns().size()).toBe(2);
+            var c0   = assertInstanceOf(OutputColumn.Expr.class, proj.columns().get(0));
+            var c1   = assertInstanceOf(OutputColumn.Expr.class, proj.columns().get(1));
+            expect(((SqlExpr.Column) c0.expression()).column()).toBe("id");
+            expect(((SqlExpr.Column) c1.expression()).column()).toBe("name");
+            return Verdict.PASS;
+        });
+
+        // ═════════════════════════════════════════════════════════════════════
+        // C4 — SELECT name AS n FROM users
+        // ═════════════════════════════════════════════════════════════════════
+        suite.add("c4_selectAlias", ctx -> {
+            var stmt = new Statement.Select(
+                false,
+                List.of(colAs("name", "n")),
+                List.of(new TableRef("users", null)),
+                List.of(), null, List.of(), null, List.of(), null);
+            var plan = planner().plan(stmt);
+            var proj = assertInstanceOf(LogicalPlan.Project.class, plan);
+            var c0   = assertInstanceOf(OutputColumn.Expr.class, proj.columns().get(0));
+            expect(c0.alias()).toBe("n");
+            return Verdict.PASS;
+        });
+
+        // ═════════════════════════════════════════════════════════════════════
+        // C5 — SELECT * FROM users ORDER BY name ASC
+        // ═════════════════════════════════════════════════════════════════════
+        suite.add("c5_orderBy", ctx -> {
+            var stmt = new Statement.Select(
+                false,
+                List.of(new OutputColumn.Star()),
+                List.of(new TableRef("users", null)),
+                List.of(), null, List.of(), null,
+                List.of(new SortKey(new SqlExpr.Column(null, "name"), SortDir.ASC, NullOrder.NULLS_LAST)),
+                null);
+            var plan = planner().plan(stmt);
+            var proj = assertInstanceOf(LogicalPlan.Project.class, plan);
+            var sort = assertInstanceOf(LogicalPlan.Sort.class, proj.input());
+            expect(sort.keys().size()).toBe(1);
+            expect(sort.keys().get(0).direction()).toBe(SortDir.ASC);
+            return Verdict.PASS;
+        });
+
+        // ═════════════════════════════════════════════════════════════════════
+        // C6 — SELECT * FROM users LIMIT 10
+        // ═════════════════════════════════════════════════════════════════════
+        suite.add("c6_limit", ctx -> {
+            var stmt = new Statement.Select(
+                false,
+                List.of(new OutputColumn.Star()),
+                List.of(new TableRef("users", null)),
+                List.of(), null, List.of(), null, List.of(),
+                new LimitClause(10L, null));
+            var plan  = planner().plan(stmt);
+            var proj  = assertInstanceOf(LogicalPlan.Project.class, plan);
+            var limit = assertInstanceOf(LogicalPlan.Limit.class, proj.input());
+            expect(limit.count()).toBe(10L);
+            expect(limit.offset()).toBeNull();
+            return Verdict.PASS;
+        });
+
+        // ═════════════════════════════════════════════════════════════════════
+        // C7 — SELECT DISTINCT name FROM users
+        // ═════════════════════════════════════════════════════════════════════
+        suite.add("c7_distinct", ctx -> {
+            var stmt = new Statement.Select(
+                true,
+                List.of(col("name")),
+                List.of(new TableRef("users", null)),
+                List.of(), null, List.of(), null, List.of(), null);
+            var plan  = planner().plan(stmt);
+            var proj  = assertInstanceOf(LogicalPlan.Project.class, plan);
+            var dist  = assertInstanceOf(LogicalPlan.Distinct.class, proj.input());
+            assertInstanceOf(LogicalPlan.Scan.class, dist.input());
+            return Verdict.PASS;
+        });
+
+        // ═════════════════════════════════════════════════════════════════════
+        // C8 — SELECT COUNT(*) FROM users GROUP BY age
+        // ═════════════════════════════════════════════════════════════════════
+        suite.add("c8_aggregate", ctx -> {
+            var countStar = new SqlExpr.AggExpr(AggFunction.COUNT, new AggArg.Star(), false);
+            var stmt = new Statement.Select(
+                false,
+                List.of(new OutputColumn.Expr(countStar, null)),
+                List.of(new TableRef("users", null)),
+                List.of(), null,
+                List.of(new SqlExpr.Column(null, "age")),
+                null, List.of(), null);
+            var plan = planner().plan(stmt);
+            var proj = assertInstanceOf(LogicalPlan.Project.class, plan);
+            var agg  = assertInstanceOf(LogicalPlan.Aggregate.class, proj.input());
+            expect(agg.groupBy().size()).toBe(1);
+            expect(agg.aggregates().isEmpty()).toBeFalse();
+            return Verdict.PASS;
+        });
+
+        // ═════════════════════════════════════════════════════════════════════
+        // C9 — SELECT … GROUP BY age HAVING COUNT(*) > 5
+        // ═════════════════════════════════════════════════════════════════════
+        suite.add("c9_having", ctx -> {
+            var countStar = new SqlExpr.AggExpr(AggFunction.COUNT, new AggArg.Star(), false);
+            var having    = new SqlExpr.BinaryOp(
+                BinaryOperator.GT, countStar, new SqlExpr.Literal(5L));
+            var stmt = new Statement.Select(
+                false,
+                List.of(col("age")),
+                List.of(new TableRef("users", null)),
+                List.of(), null,
+                List.of(new SqlExpr.Column(null, "age")),
+                having, List.of(), null);
+            var plan = planner().plan(stmt);
+            var proj = assertInstanceOf(LogicalPlan.Project.class, plan);
+            var hav  = assertInstanceOf(LogicalPlan.Having.class, proj.input());
+            assertInstanceOf(LogicalPlan.Aggregate.class, hav.input());
+            return Verdict.PASS;
+        });
+
+        // ═════════════════════════════════════════════════════════════════════
+        // C10 — INSERT INTO users VALUES (…)
+        // ═════════════════════════════════════════════════════════════════════
+        suite.add("c10_insert", ctx -> {
+            var stmt = new Statement.Insert(
+                "users",
+                List.of("id", "name", "age", "email"),
+                List.of(List.of(
+                    new SqlExpr.Literal(1L),
+                    new SqlExpr.Literal("Alice"),
+                    new SqlExpr.Literal(30L),
+                    new SqlExpr.Literal("alice@example.com"))));
+            var plan = planner().plan(stmt);
+            var ins  = assertInstanceOf(LogicalPlan.Insert.class, plan);
+            expect(ins.table()).toBe("users");
+            expect(ins.columns().size()).toBe(4);
+            return Verdict.PASS;
+        });
+
+        // ═════════════════════════════════════════════════════════════════════
+        // C11 — UPDATE users SET age = 31 WHERE id = 1
+        // ═════════════════════════════════════════════════════════════════════
+        suite.add("c11_update", ctx -> {
+            var stmt = new Statement.Update(
+                "users",
+                List.of(new Assignment("age", new SqlExpr.Literal(31L))),
+                new SqlExpr.BinaryOp(BinaryOperator.EQ, new SqlExpr.Column(null, "id"), new SqlExpr.Literal(1L)));
+            var plan = planner().plan(stmt);
+            var upd  = assertInstanceOf(LogicalPlan.Update.class, plan);
+            expect(upd.table()).toBe("users");
+            expect(upd.assignments().size()).toBe(1);
+            return Verdict.PASS;
+        });
+
+        // ═════════════════════════════════════════════════════════════════════
+        // C12 — DELETE FROM users WHERE id = 1
+        // ═════════════════════════════════════════════════════════════════════
+        suite.add("c12_delete", ctx -> {
+            var stmt = new Statement.Delete(
+                "users",
+                new SqlExpr.BinaryOp(BinaryOperator.EQ, new SqlExpr.Column(null, "id"), new SqlExpr.Literal(1L)));
+            var plan = planner().plan(stmt);
+            var del  = assertInstanceOf(LogicalPlan.Delete.class, plan);
+            expect(del.table()).toBe("users");
+            expect(del.predicate()).toBeNotNull();
+            return Verdict.PASS;
+        });
+
+        // ═════════════════════════════════════════════════════════════════════
+        // C13 — CREATE TABLE + DROP TABLE
+        // ═════════════════════════════════════════════════════════════════════
+        suite.add("c13a_createTable", ctx -> {
+            var stmt = new Statement.CreateTable(
+                "logs", false,
+                List.of(new ColumnDef("id", "INTEGER", true, true, false, null)));
+            var plan = planner().plan(stmt);
+            var ct   = assertInstanceOf(LogicalPlan.CreateTable.class, plan);
+            expect(ct.table()).toBe("logs");
+            expect(ct.ifNotExists()).toBeFalse();
+            return Verdict.PASS;
+        });
+
+        suite.add("c13b_dropTable", ctx -> {
+            var stmt = new Statement.DropTable("logs", true);
+            var plan = planner().plan(stmt);
+            var dt   = assertInstanceOf(LogicalPlan.DropTable.class, plan);
+            expect(dt.table()).toBe("logs");
+            expect(dt.ifExists()).toBeTrue();
+            return Verdict.PASS;
+        });
+
+        // ═════════════════════════════════════════════════════════════════════
+        // Structural tests
+        // ═════════════════════════════════════════════════════════════════════
+
+        suite.add("struct_multiFromCrossJoin", ctx -> {
+            var stmt = new Statement.Select(
+                false,
+                List.of(new OutputColumn.Star()),
+                List.of(new TableRef("users", null), new TableRef("orders", null)),
+                List.of(), null, List.of(), null, List.of(), null);
+            var plan = planner().plan(stmt);
+            var proj = assertInstanceOf(LogicalPlan.Project.class, plan);
+            var join = assertInstanceOf(LogicalPlan.Join.class, proj.input());
+            expect(join.kind()).toBe(JoinKind.CROSS);
+            return Verdict.PASS;
+        });
+
+        suite.add("struct_innerJoin", ctx -> {
+            var on   = new SqlExpr.BinaryOp(
+                BinaryOperator.EQ,
+                new SqlExpr.Column("users", "id"),
+                new SqlExpr.Column("orders", "user_id"));
+            var jc   = new JoinClause(JoinKind.INNER, "orders", null, on);
+            var stmt = new Statement.Select(
+                false,
+                List.of(new OutputColumn.Star()),
+                List.of(new TableRef("users", null)),
+                List.of(jc), null, List.of(), null, List.of(), null);
+            var plan = planner().plan(stmt);
+            var proj = assertInstanceOf(LogicalPlan.Project.class, plan);
+            var join = assertInstanceOf(LogicalPlan.Join.class, proj.input());
+            expect(join.kind()).toBe(JoinKind.INNER);
+            return Verdict.PASS;
+        });
+
+        suite.add("struct_tableAlias", ctx -> {
+            var stmt = new Statement.Select(
+                false,
+                List.of(new OutputColumn.Expr(new SqlExpr.Column("u", "name"), null)),
+                List.of(new TableRef("users", "u")),
+                List.of(), null, List.of(), null, List.of(), null);
+            var plan = planner().plan(stmt);
+            var proj = assertInstanceOf(LogicalPlan.Project.class, plan);
+            var c0   = assertInstanceOf(OutputColumn.Expr.class, proj.columns().get(0));
+            var col  = assertInstanceOf(SqlExpr.Column.class, c0.expression());
+            expect(col.table()).toBe("u");
+            expect(col.column()).toBe("name");
+            return Verdict.PASS;
+        });
+
+        suite.add("struct_distinctSortLimit", ctx -> {
+            var stmt = new Statement.Select(
+                true,
+                List.of(col("name")),
+                List.of(new TableRef("users", null)),
+                List.of(), null, List.of(), null,
+                List.of(new SortKey(new SqlExpr.Column(null, "name"), SortDir.DESC, NullOrder.NULLS_LAST)),
+                new LimitClause(5L, 2L));
+            var plan  = planner().plan(stmt);
+            var proj  = assertInstanceOf(LogicalPlan.Project.class, plan);
+            var limit = assertInstanceOf(LogicalPlan.Limit.class, proj.input());
+            var sort  = assertInstanceOf(LogicalPlan.Sort.class, limit.input());
+            var dist  = assertInstanceOf(LogicalPlan.Distinct.class, sort.input());
+            assertInstanceOf(LogicalPlan.Scan.class, dist.input());
+            expect(limit.count()).toBe(5L);
+            expect(limit.offset()).toBe(2L);
+            return Verdict.PASS;
+        });
+
+        suite.add("struct_planAll", ctx -> {
+            var stmts = List.of(
+                (Statement) selectStar("users"),
+                new Statement.DropTable("nonexistent_but_ifExists", true));
+            var plans = planner().planAll(stmts);
+            expect(plans.size()).toBe(2);
+            assertInstanceOf(LogicalPlan.Project.class, plans.get(0));
+            assertInstanceOf(LogicalPlan.DropTable.class, plans.get(1));
+            return Verdict.PASS;
+        });
+
+        // ═════════════════════════════════════════════════════════════════════
+        // Error tests
+        // ═════════════════════════════════════════════════════════════════════
+
+        suite.add("error_unknownTable", ctx -> {
+            var ex = expectThrows(UnknownTableException.class,
+                () -> planner().plan(selectStar("ghost")));
+            expect(ex.table()).toBe("ghost");
+            return Verdict.PASS;
+        });
+
+        suite.add("error_unknownColumn", ctx -> {
+            var where = new SqlExpr.BinaryOp(
+                BinaryOperator.EQ,
+                new SqlExpr.Column(null, "no_such_col"),
+                new SqlExpr.Literal(1L));
+            expectThrown(() -> planner().plan(selectStarWhere("users", where)))
+                .toThrow(UnknownColumnException.class);
+            return Verdict.PASS;
+        });
+
+        suite.add("error_ambiguousColumn", ctx -> {
+            var stmt = new Statement.Select(
+                false,
+                List.of(new OutputColumn.Expr(new SqlExpr.Column(null, "id"), null)),
+                List.of(new TableRef("users", null), new TableRef("orders", null)),
+                List.of(), null, List.of(), null, List.of(), null);
+            var ex = expectThrows(AmbiguousColumnException.class,
+                () -> planner().plan(stmt));
+            expect(ex.column()).toBe("id");
+            expect(ex.tables().size()).toBeGreaterThanOrEqual(2);
+            return Verdict.PASS;
+        });
+
+        suite.add("error_unknownAlias", ctx -> {
+            var stmt = new Statement.Select(
+                false,
+                List.of(new OutputColumn.Expr(new SqlExpr.Column("x", "id"), null)),
+                List.of(new TableRef("users", null)),
+                List.of(), null, List.of(), null, List.of(), null);
+            expectThrown(() -> planner().plan(stmt)).toThrow(UnknownTableException.class);
+            return Verdict.PASS;
+        });
+
+        suite.add("error_insertUnknownTable", ctx -> {
+            var stmt = new Statement.Insert("nope", List.of("id"), List.of(List.of(new SqlExpr.Literal(1L))));
+            expectThrown(() -> planner().plan(stmt)).toThrow(UnknownTableException.class);
+            return Verdict.PASS;
+        });
+
+        suite.add("error_updateUnknownTable", ctx -> {
+            var stmt = new Statement.Update(
+                "nope",
+                List.of(new Assignment("id", new SqlExpr.Literal(1L))),
+                null);
+            expectThrown(() -> planner().plan(stmt)).toThrow(UnknownTableException.class);
+            return Verdict.PASS;
+        });
+
+        suite.add("error_deleteUnknownTable", ctx -> {
+            var stmt = new Statement.Delete("nope", null);
+            expectThrown(() -> planner().plan(stmt)).toThrow(UnknownTableException.class);
+            return Verdict.PASS;
+        });
+
+        // ═════════════════════════════════════════════════════════════════════
+        // Expression-type tests
+        // ═════════════════════════════════════════════════════════════════════
+
+        suite.add("expr_isNull", ctx -> {
+            var where = new SqlExpr.IsNull(new SqlExpr.Column(null, "email"));
+            var plan  = planner().plan(selectStarWhere("users", where));
+            var proj  = assertInstanceOf(LogicalPlan.Project.class, plan);
+            var filt  = assertInstanceOf(LogicalPlan.Filter.class, proj.input());
+            var isNull = assertInstanceOf(SqlExpr.IsNull.class, filt.predicate());
+            var col    = assertInstanceOf(SqlExpr.Column.class, isNull.operand());
+            expect(col.column()).toBe("email");
+            return Verdict.PASS;
+        });
+
+        suite.add("expr_isNotNull", ctx -> {
+            var where  = new SqlExpr.IsNotNull(new SqlExpr.Column(null, "email"));
+            var plan   = planner().plan(selectStarWhere("users", where));
+            var proj   = assertInstanceOf(LogicalPlan.Project.class, plan);
+            var filt   = assertInstanceOf(LogicalPlan.Filter.class, proj.input());
+            assertInstanceOf(SqlExpr.IsNotNull.class, filt.predicate());
+            return Verdict.PASS;
+        });
+
+        suite.add("expr_between", ctx -> {
+            var where = new SqlExpr.Between(
+                new SqlExpr.Column(null, "age"),
+                new SqlExpr.Literal(18L),
+                new SqlExpr.Literal(65L));
+            var plan  = planner().plan(selectStarWhere("users", where));
+            var proj  = assertInstanceOf(LogicalPlan.Project.class, plan);
+            var filt  = assertInstanceOf(LogicalPlan.Filter.class, proj.input());
+            var bet   = assertInstanceOf(SqlExpr.Between.class, filt.predicate());
+            expect(((SqlExpr.Column) bet.value()).column()).toBe("age");
+            return Verdict.PASS;
+        });
+
+        suite.add("expr_in", ctx -> {
+            var where = new SqlExpr.In(
+                new SqlExpr.Column(null, "age"),
+                List.of(new SqlExpr.Literal(20L), new SqlExpr.Literal(30L)));
+            var plan  = planner().plan(selectStarWhere("users", where));
+            var proj  = assertInstanceOf(LogicalPlan.Project.class, plan);
+            var filt  = assertInstanceOf(LogicalPlan.Filter.class, proj.input());
+            var in    = assertInstanceOf(SqlExpr.In.class, filt.predicate());
+            expect(in.items().size()).toBe(2);
+            return Verdict.PASS;
+        });
+
+        suite.add("expr_notIn", ctx -> {
+            var where = new SqlExpr.NotIn(
+                new SqlExpr.Column(null, "age"),
+                List.of(new SqlExpr.Literal(0L)));
+            var plan  = planner().plan(selectStarWhere("users", where));
+            var proj  = assertInstanceOf(LogicalPlan.Project.class, plan);
+            var filt  = assertInstanceOf(LogicalPlan.Filter.class, proj.input());
+            assertInstanceOf(SqlExpr.NotIn.class, filt.predicate());
+            return Verdict.PASS;
+        });
+
+        suite.add("expr_like", ctx -> {
+            var where = new SqlExpr.Like(new SqlExpr.Column(null, "name"), "%Alice%");
+            var plan  = planner().plan(selectStarWhere("users", where));
+            var proj  = assertInstanceOf(LogicalPlan.Project.class, plan);
+            var filt  = assertInstanceOf(LogicalPlan.Filter.class, proj.input());
+            var like  = assertInstanceOf(SqlExpr.Like.class, filt.predicate());
+            expect(like.pattern()).toBe("%Alice%");
+            return Verdict.PASS;
+        });
+
+        suite.add("expr_notLike", ctx -> {
+            var where = new SqlExpr.NotLike(new SqlExpr.Column(null, "name"), "%Bob%");
+            var plan  = planner().plan(selectStarWhere("users", where));
+            var proj  = assertInstanceOf(LogicalPlan.Project.class, plan);
+            var filt  = assertInstanceOf(LogicalPlan.Filter.class, proj.input());
+            assertInstanceOf(SqlExpr.NotLike.class, filt.predicate());
+            return Verdict.PASS;
+        });
+
+        suite.add("expr_unaryNot", ctx -> {
+            var where = new SqlExpr.UnaryOp(
+                UnaryOperator.NOT,
+                new SqlExpr.BinaryOp(
+                    BinaryOperator.EQ,
+                    new SqlExpr.Column(null, "age"),
+                    new SqlExpr.Literal(0L)));
+            var plan  = planner().plan(selectStarWhere("users", where));
+            var proj  = assertInstanceOf(LogicalPlan.Project.class, plan);
+            var filt  = assertInstanceOf(LogicalPlan.Filter.class, proj.input());
+            assertInstanceOf(SqlExpr.UnaryOp.class, filt.predicate());
+            return Verdict.PASS;
+        });
+
+        suite.add("expr_funcCall", ctx -> {
+            var where = new SqlExpr.BinaryOp(
+                BinaryOperator.GT,
+                new SqlExpr.FuncCall("LENGTH", List.of(new SqlExpr.Column(null, "name"))),
+                new SqlExpr.Literal(3L));
+            var plan  = planner().plan(selectStarWhere("users", where));
+            var proj  = assertInstanceOf(LogicalPlan.Project.class, plan);
+            var filt  = assertInstanceOf(LogicalPlan.Filter.class, proj.input());
+            var bop   = assertInstanceOf(SqlExpr.BinaryOp.class, filt.predicate());
+            var fn    = assertInstanceOf(SqlExpr.FuncCall.class, bop.left());
+            expect(fn.name()).toBe("LENGTH");
+            return Verdict.PASS;
+        });
+
+        // ─── Error propagation inside expressions ─────────────────────────────
+
+        suite.add("exprErr_betweenValue", ctx -> {
+            var where = new SqlExpr.Between(
+                new SqlExpr.Column(null, "ghost_col"),
+                new SqlExpr.Literal(1L),
+                new SqlExpr.Literal(10L));
+            expectThrown(() -> planner().plan(selectStarWhere("users", where)))
+                .toThrow(UnknownColumnException.class);
+            return Verdict.PASS;
+        });
+
+        suite.add("exprErr_betweenLo", ctx -> {
+            var where = new SqlExpr.Between(
+                new SqlExpr.Column(null, "age"),
+                new SqlExpr.Column(null, "ghost_lo"),
+                new SqlExpr.Literal(10L));
+            expectThrown(() -> planner().plan(selectStarWhere("users", where)))
+                .toThrow(UnknownColumnException.class);
+            return Verdict.PASS;
+        });
+
+        suite.add("exprErr_betweenHi", ctx -> {
+            var where = new SqlExpr.Between(
+                new SqlExpr.Column(null, "age"),
+                new SqlExpr.Literal(1L),
+                new SqlExpr.Column(null, "ghost_hi"));
+            expectThrown(() -> planner().plan(selectStarWhere("users", where)))
+                .toThrow(UnknownColumnException.class);
+            return Verdict.PASS;
+        });
+
+        suite.add("exprErr_inItem", ctx -> {
+            var where = new SqlExpr.In(
+                new SqlExpr.Column(null, "age"),
+                List.of(new SqlExpr.Column(null, "ghost_col")));
+            expectThrown(() -> planner().plan(selectStarWhere("users", where)))
+                .toThrow(UnknownColumnException.class);
+            return Verdict.PASS;
+        });
+
+        suite.add("exprErr_notInItem", ctx -> {
+            var where = new SqlExpr.NotIn(
+                new SqlExpr.Column(null, "age"),
+                List.of(new SqlExpr.Column(null, "ghost_col")));
+            expectThrown(() -> planner().plan(selectStarWhere("users", where)))
+                .toThrow(UnknownColumnException.class);
+            return Verdict.PASS;
+        });
+
+        suite.add("exprErr_funcCallArg", ctx -> {
+            var where = new SqlExpr.BinaryOp(
+                BinaryOperator.GT,
+                new SqlExpr.FuncCall("LENGTH", List.of(new SqlExpr.Column(null, "ghost_col"))),
+                new SqlExpr.Literal(3L));
+            expectThrown(() -> planner().plan(selectStarWhere("users", where)))
+                .toThrow(UnknownColumnException.class);
+            return Verdict.PASS;
+        });
+
+        suite.add("exprErr_isNullBadCol", ctx -> {
+            var where = new SqlExpr.IsNull(new SqlExpr.Column(null, "ghost_col"));
+            expectThrown(() -> planner().plan(selectStarWhere("users", where)))
+                .toThrow(UnknownColumnException.class);
+            return Verdict.PASS;
+        });
+
+        suite.add("exprErr_isNotNullBadCol", ctx -> {
+            var where = new SqlExpr.IsNotNull(new SqlExpr.Column(null, "ghost_col"));
+            expectThrown(() -> planner().plan(selectStarWhere("users", where)))
+                .toThrow(UnknownColumnException.class);
+            return Verdict.PASS;
+        });
+
+        suite.add("exprErr_likeBadCol", ctx -> {
+            var where = new SqlExpr.Like(new SqlExpr.Column(null, "ghost_col"), "%x%");
+            expectThrown(() -> planner().plan(selectStarWhere("users", where)))
+                .toThrow(UnknownColumnException.class);
+            return Verdict.PASS;
+        });
+
+        suite.add("exprErr_notLikeBadCol", ctx -> {
+            var where = new SqlExpr.NotLike(new SqlExpr.Column(null, "ghost_col"), "%x%");
+            expectThrown(() -> planner().plan(selectStarWhere("users", where)))
+                .toThrow(UnknownColumnException.class);
+            return Verdict.PASS;
+        });
+
+        // ─── Literal / passthrough ────────────────────────────────────────────
+
+        suite.add("expr_literalNull", ctx -> {
+            var where = new SqlExpr.IsNull(new SqlExpr.Literal(null));
+            expectThrown(() -> planner().plan(selectStarWhere("users", where)))
+                .not().toThrow();
+            return Verdict.PASS;
+        });
+
+        suite.add("agg_sumNoGroupBy", ctx -> {
+            var sum  = new SqlExpr.AggExpr(AggFunction.SUM, new AggArg.Expr(new SqlExpr.Column(null, "amount")), false);
+            var stmt = new Statement.Select(
+                false,
+                List.of(new OutputColumn.Expr(sum, null)),
+                List.of(new TableRef("orders", null)),
+                List.of(), null, List.of(), null, List.of(), null);
+            var plan = planner().plan(stmt);
+            var proj = assertInstanceOf(LogicalPlan.Project.class, plan);
+            assertInstanceOf(LogicalPlan.Aggregate.class, proj.input());
+            return Verdict.PASS;
+        });
+
+        suite.add("agg_countDistinct", ctx -> {
+            var cd   = new SqlExpr.AggExpr(AggFunction.COUNT, new AggArg.Expr(new SqlExpr.Column(null, "name")), true);
+            var stmt = new Statement.Select(
+                false,
+                List.of(new OutputColumn.Expr(cd, null)),
+                List.of(new TableRef("users", null)),
+                List.of(), null, List.of(), null, List.of(), null);
+            var plan = planner().plan(stmt);
+            var proj = assertInstanceOf(LogicalPlan.Project.class, plan);
+            var agg  = assertInstanceOf(LogicalPlan.Aggregate.class, proj.input());
+            expect(agg.aggregates().get(0).distinct()).toBeTrue();
+            return Verdict.PASS;
+        });
     }
 
-    @Test @DisplayName("Expr: FuncCall resolves all argument columns")
-    void expr_funcCall() {
-        var where = new SqlExpr.BinaryOp(
-            BinaryOperator.GT,
-            new SqlExpr.FuncCall("LENGTH", List.of(new SqlExpr.Column(null, "name"))),
-            new SqlExpr.Literal(3L));
-        var plan  = planner().plan(selectStarWhere("users", where));
-        var proj  = assertInstanceOf(LogicalPlan.Project.class, plan);
-        var filt  = assertInstanceOf(LogicalPlan.Filter.class, proj.input());
-        var bop   = assertInstanceOf(SqlExpr.BinaryOp.class, filt.predicate());
-        var fn    = assertInstanceOf(SqlExpr.FuncCall.class, bop.left());
-        assertEquals("LENGTH", fn.name());
-    }
-
-    // ─── Error propagation inside expressions ─────────────────────────────────
-
-    @Test @DisplayName("Expr error: BETWEEN with bad value column throws")
-    void exprErr_betweenValue() {
-        var where = new SqlExpr.Between(
-            new SqlExpr.Column(null, "ghost_col"),
-            new SqlExpr.Literal(1L),
-            new SqlExpr.Literal(10L));
-        assertThrows(UnknownColumnException.class,
-            () -> planner().plan(selectStarWhere("users", where)));
-    }
-
-    @Test @DisplayName("Expr error: BETWEEN with bad lo column throws")
-    void exprErr_betweenLo() {
-        var where = new SqlExpr.Between(
-            new SqlExpr.Column(null, "age"),
-            new SqlExpr.Column(null, "ghost_lo"),
-            new SqlExpr.Literal(10L));
-        assertThrows(UnknownColumnException.class,
-            () -> planner().plan(selectStarWhere("users", where)));
-    }
-
-    @Test @DisplayName("Expr error: BETWEEN with bad hi column throws")
-    void exprErr_betweenHi() {
-        var where = new SqlExpr.Between(
-            new SqlExpr.Column(null, "age"),
-            new SqlExpr.Literal(1L),
-            new SqlExpr.Column(null, "ghost_hi"));
-        assertThrows(UnknownColumnException.class,
-            () -> planner().plan(selectStarWhere("users", where)));
-    }
-
-    @Test @DisplayName("Expr error: IN with bad item column throws")
-    void exprErr_inItem() {
-        var where = new SqlExpr.In(
-            new SqlExpr.Column(null, "age"),
-            List.of(new SqlExpr.Column(null, "ghost_col")));
-        assertThrows(UnknownColumnException.class,
-            () -> planner().plan(selectStarWhere("users", where)));
-    }
-
-    @Test @DisplayName("Expr error: NOT IN with bad item column throws")
-    void exprErr_notInItem() {
-        var where = new SqlExpr.NotIn(
-            new SqlExpr.Column(null, "age"),
-            List.of(new SqlExpr.Column(null, "ghost_col")));
-        assertThrows(UnknownColumnException.class,
-            () -> planner().plan(selectStarWhere("users", where)));
-    }
-
-    @Test @DisplayName("Expr error: FuncCall with bad arg column throws")
-    void exprErr_funcCallArg() {
-        var where = new SqlExpr.BinaryOp(
-            BinaryOperator.GT,
-            new SqlExpr.FuncCall("LENGTH", List.of(new SqlExpr.Column(null, "ghost_col"))),
-            new SqlExpr.Literal(3L));
-        assertThrows(UnknownColumnException.class,
-            () -> planner().plan(selectStarWhere("users", where)));
-    }
-
-    @Test @DisplayName("Expr error: IS NULL with bad inner column throws")
-    void exprErr_isNullBadCol() {
-        var where = new SqlExpr.IsNull(new SqlExpr.Column(null, "ghost_col"));
-        assertThrows(UnknownColumnException.class,
-            () -> planner().plan(selectStarWhere("users", where)));
-    }
-
-    @Test @DisplayName("Expr error: IS NOT NULL with bad inner column throws")
-    void exprErr_isNotNullBadCol() {
-        var where = new SqlExpr.IsNotNull(new SqlExpr.Column(null, "ghost_col"));
-        assertThrows(UnknownColumnException.class,
-            () -> planner().plan(selectStarWhere("users", where)));
-    }
-
-    @Test @DisplayName("Expr error: LIKE with bad value column throws")
-    void exprErr_likeBadCol() {
-        var where = new SqlExpr.Like(new SqlExpr.Column(null, "ghost_col"), "%x%");
-        assertThrows(UnknownColumnException.class,
-            () -> planner().plan(selectStarWhere("users", where)));
-    }
-
-    @Test @DisplayName("Expr error: NOT LIKE with bad value column throws")
-    void exprErr_notLikeBadCol() {
-        var where = new SqlExpr.NotLike(new SqlExpr.Column(null, "ghost_col"), "%x%");
-        assertThrows(UnknownColumnException.class,
-            () -> planner().plan(selectStarWhere("users", where)));
-    }
-
-    // ─── Literal / passthrough ─────────────────────────────────────────────────
-
-    @Test @DisplayName("Expr: Literal null value is preserved")
-    void expr_literalNull() {
-        var where = new SqlExpr.IsNull(new SqlExpr.Literal(null));
-        assertDoesNotThrow(() -> planner().plan(selectStarWhere("users", where)));
-    }
-
-    @Test @DisplayName("Aggregate: SUM(amount) with no GROUP BY still produces Aggregate node")
-    void agg_sumNoGroupBy() {
-        var sum  = new SqlExpr.AggExpr(AggFunction.SUM, new AggArg.Expr(new SqlExpr.Column(null, "amount")), false);
-        var stmt = new Statement.Select(
-            false,
-            List.of(new OutputColumn.Expr(sum, null)),
-            List.of(new TableRef("orders", null)),
-            List.of(), null, List.of(), null, List.of(), null);
-        var plan = planner().plan(stmt);
-        var proj = assertInstanceOf(LogicalPlan.Project.class, plan);
-        assertInstanceOf(LogicalPlan.Aggregate.class, proj.input());
-    }
-
-    @Test @DisplayName("Aggregate: COUNT DISTINCT")
-    void agg_countDistinct() {
-        var cd   = new SqlExpr.AggExpr(AggFunction.COUNT, new AggArg.Expr(new SqlExpr.Column(null, "name")), true);
-        var stmt = new Statement.Select(
-            false,
-            List.of(new OutputColumn.Expr(cd, null)),
-            List.of(new TableRef("users", null)),
-            List.of(), null, List.of(), null, List.of(), null);
-        var plan = planner().plan(stmt);
-        var proj = assertInstanceOf(LogicalPlan.Project.class, plan);
-        var agg  = assertInstanceOf(LogicalPlan.Aggregate.class, proj.input());
-        assertTrue(agg.aggregates().get(0).distinct());
+    public static void main(String[] args) {
+        Suite suite = new Suite();
+        register(suite);
+        System.exit(L0Runner.runMain(suite, args));
     }
 }

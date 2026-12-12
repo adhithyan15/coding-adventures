@@ -1,3 +1,7 @@
+---
+category: CI & GitHub Actions
+---
+
 # Auto-merge raced my follow-up push, and main landed half a change
 
 The export-base64 PR failed CI, I pushed the fix, and the babysit loop reported

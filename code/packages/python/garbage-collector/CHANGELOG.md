@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Port test suite from `pytest` / `pytest-cov` to zero-dependency `coding_adventures_test_bootstrap` TAP v14 runner (`tests/run_tests.py`).
+
 ### Added — LANG16 PR2: dispatch-hook methods on the GarbageCollector ABC
 
 Two new methods, both with conservative no-op defaults so existing

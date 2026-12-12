@@ -8,7 +8,7 @@ from fractions import Fraction
 from pathlib import Path
 from unittest.mock import patch
 
-import pytest
+from _harness import parametrize, raises
 
 from musical_instruments import (
     MAX_NOTE_DURATION_SECONDS,
@@ -31,7 +31,7 @@ from musical_instruments.musical_instruments import _safe_repr
 
 
 class TestCwe20TypeAndNumericValidation:
-    @pytest.mark.parametrize(
+    @parametrize(
         "bad_val",
         [
             True,
@@ -47,42 +47,42 @@ class TestCwe20TypeAndNumericValidation:
     def test_rejects_bool_non_finite_and_non_real_params(
         self, bad_val: object
     ) -> None:
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             HarmonicPartial(bad_val, 1.0)  # type: ignore[arg-type]
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             HarmonicPartial(1.0, bad_val)  # type: ignore[arg-type]
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             HarmonicPartial(1.0, 1.0, bad_val)  # type: ignore[arg-type]
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             ADSREnvelope(bad_val, 0.01, 0.5, 0.01)  # type: ignore[arg-type]
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             ADSREnvelope(0.01, bad_val, 0.5, 0.01)  # type: ignore[arg-type]
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             ADSREnvelope(0.01, 0.01, bad_val, 0.01)  # type: ignore[arg-type]
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             ADSREnvelope(0.01, 0.01, 0.5, bad_val)  # type: ignore[arg-type]
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             VariationProfile(pitch_cents_jitter=bad_val)  # type: ignore[arg-type]
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             VariationProfile(amplitude_jitter=bad_val)  # type: ignore[arg-type]
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             VariationProfile(attack_jitter_ms=bad_val)  # type: ignore[arg-type]
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             VariationProfile(harmonic_jitter=bad_val)  # type: ignore[arg-type]
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             render_instrument_note("A4", bad_val)  # type: ignore[arg-type]
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             render_instrument_note("A4", 0.01, sample_rate_hz=bad_val)  # type: ignore[arg-type]
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             render_instrument_note("A4", 0.01, amplitude=bad_val)  # type: ignore[arg-type]
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             render_instrument_note("A4", 0.01, start_time_seconds=bad_val)  # type: ignore[arg-type]
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             render_instrument_note("A4", 0.01, max_sample_count=bad_val)  # type: ignore[arg-type]
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             render_instrument_note("A4", 0.01, max_partial_count=bad_val)  # type: ignore[arg-type]
 
-    @pytest.mark.parametrize(
+    @parametrize(
         "huge_real",
         [10**400, -(10**400), Fraction(10**400, 3), Fraction(-(10**400), 3)],
         ids=["int-pos", "int-neg", "frac-pos", "frac-neg"],
@@ -90,47 +90,47 @@ class TestCwe20TypeAndNumericValidation:
     def test_huge_real_overflows_raise_value_error_not_overflow_error(
         self, huge_real: object
     ) -> None:
-        with pytest.raises(ValueError, match="overflows float range"):
+        with raises(ValueError, match="overflows float range"):
             HarmonicPartial(huge_real, 1.0)  # type: ignore[arg-type]
-        with pytest.raises(ValueError, match="overflows float range"):
+        with raises(ValueError, match="overflows float range"):
             ADSREnvelope(huge_real, 0.01, 0.5, 0.01)  # type: ignore[arg-type]
-        with pytest.raises(ValueError, match="overflows float range"):
+        with raises(ValueError, match="overflows float range"):
             render_instrument_note("A4", huge_real)  # type: ignore[arg-type]
-        with pytest.raises(ValueError, match="overflows float range"):
+        with raises(ValueError, match="overflows float range"):
             render_instrument_note("A4", 0.01, sample_rate_hz=huge_real)  # type: ignore[arg-type]
 
     def test_subnormal_sample_rate_and_nyquist_rejected(self) -> None:
-        with pytest.raises(ValueError, match="subnormal"):
+        with raises(ValueError, match="subnormal"):
             render_instrument_note("A4", 0.01, sample_rate_hz=5e-324)
-        with pytest.raises(ValueError, match="below Nyquist"):
+        with raises(ValueError, match="below Nyquist"):
             render_instrument_note("B100", 0.01, sample_rate_hz=44_100.0)
 
     def test_invalid_note_names_and_string_fields_rejected(self) -> None:
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             render_instrument_note("H4", 0.01)
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             render_instrument_note("A" + "0" * 10_000 + "4", 0.01)
 
         env = ADSREnvelope(0.0, 0.0, 1.0, 0.0)
         partial = HarmonicPartial(1.0, 1.0)
-        with pytest.raises(ValueError, match="id must be a non-empty string"):
+        with raises(ValueError, match="id must be a non-empty string"):
             InstrumentProfile(123, "Name", "sine", 1.0, (partial,), env)  # type: ignore[arg-type]
-        with pytest.raises(ValueError, match="display_name must be a non-empty string"):
+        with raises(ValueError, match="display_name must be a non-empty string"):
             InstrumentProfile("id", 123, "sine", 1.0, (partial,), env)  # type: ignore[arg-type]
-        with pytest.raises(ValueError, match="family must be a string"):
+        with raises(ValueError, match="family must be a string"):
             InstrumentProfile("id", "Name", "sine", 1.0, (partial,), env, family=123)  # type: ignore[arg-type]
-        with pytest.raises(ValueError, match="name must be a string"):
+        with raises(ValueError, match="name must be a string"):
             GMProgram(1, 123, "piano", "piano_naive")  # type: ignore[arg-type]
-        with pytest.raises(ValueError, match="family must be a string"):
+        with raises(ValueError, match="family must be a string"):
             GMProgram(1, "Piano", 123, "piano_naive")  # type: ignore[arg-type]
-        with pytest.raises(ValueError, match="instrument_id must be a string"):
+        with raises(ValueError, match="instrument_id must be a string"):
             GMProgram(1, "Piano", "piano", 123)  # type: ignore[arg-type]
 
     def test_pitch_jitter_overflow_caught_as_value_error(self) -> None:
         profile = get_instrument("sine")
         var = VariationProfile(pitch_cents_jitter=1e12, seed=42)
         # Seed 42 gives a non-zero pitch_draw so 2^(delta_cents/1200) overflows.
-        with pytest.raises(ValueError, match="pitch_cents_jitter overflows"):
+        with raises(ValueError, match="pitch_cents_jitter overflows"):
             InstrumentSignal(
                 fundamental_hz=440.0,
                 instrument=profile,
@@ -140,7 +140,7 @@ class TestCwe20TypeAndNumericValidation:
 
         # Very large positive jitter without OverflowError that pushes eff_fund to inf
         var2 = VariationProfile(pitch_cents_jitter=1_300_000.0, seed=1)
-        with pytest.raises(ValueError, match="effective fundamental frequency"):
+        with raises(ValueError, match="effective fundamental frequency"):
             InstrumentSignal(
                 fundamental_hz=1e307,
                 instrument=profile,
@@ -150,7 +150,7 @@ class TestCwe20TypeAndNumericValidation:
 
     def test_amplitude_sum_and_jitter_overflow_rejected(self) -> None:
         env = ADSREnvelope(0.0, 0.0, 1.0, 0.0)
-        with pytest.raises(ValueError, match="partial amplitude sum overflows"):
+        with raises(ValueError, match="partial amplitude sum overflows"):
             InstrumentProfile(
                 "ovf",
                 "Ovf",
@@ -165,7 +165,7 @@ class TestCwe20TypeAndNumericValidation:
         )
         with (
             patch.object(SplitMix64, "next_float_signed", return_value=2.0),
-            pytest.raises(ValueError, match="amplitude_jitter overflows"),
+            raises(ValueError, match="amplitude_jitter overflows"),
         ):
             InstrumentSignal(
                 100.0,
@@ -176,7 +176,7 @@ class TestCwe20TypeAndNumericValidation:
             )
         with (
             patch.object(SplitMix64, "next_float_signed", return_value=2.0),
-            pytest.raises(ValueError, match="harmonic_jitter overflows"),
+            raises(ValueError, match="harmonic_jitter overflows"),
         ):
             InstrumentSignal(
                 100.0,
@@ -185,7 +185,7 @@ class TestCwe20TypeAndNumericValidation:
                 variation_profile=VariationProfile(harmonic_jitter=1.5e308, seed=1),
             )
         # Real SplitMix64 harmonic_jitter scaling pushing p_amp -> inf
-        with pytest.raises(ValueError, match="amplitude must be finite"):
+        with raises(ValueError, match="amplitude must be finite"):
             InstrumentSignal(
                 100.0,
                 prof,
@@ -203,7 +203,7 @@ class TestCwe20TypeAndNumericValidation:
         )
         with (
             patch.object(SplitMix64, "next_float_signed", return_value=0.8),
-            pytest.raises(
+            raises(
                 ValueError, match="effective harmonic amplitude sum overflows"
             ),
         ):
@@ -214,7 +214,7 @@ class TestCwe20TypeAndNumericValidation:
                 variation_profile=VariationProfile(harmonic_jitter=0.5, seed=0),
             )
 
-    @pytest.mark.parametrize(
+    @parametrize(
         ("field", "match"),
         [
             ("note", "note must be a Note"),
@@ -238,27 +238,27 @@ class TestCwe20TypeAndNumericValidation:
             "pcm_buffer": valid.pcm_buffer,
         }
         kwargs[field] = "invalid"
-        with pytest.raises(ValueError, match=match):
+        with raises(ValueError, match=match):
             InstrumentNoteRender(**kwargs)  # type: ignore[arg-type]
 
 
 class TestCwe190HugeIntegersAndSafeRepr:
-    @pytest.mark.parametrize(
+    @parametrize(
         "huge_int",
         [10**5000, -(10**5000)],
         ids=["pos-10e5000", "neg-10e5000"],
     )
     def test_huge_int_fails_in_o1_via_safe_repr(self, huge_int: int) -> None:
         assert _safe_repr(huge_int) == "<out-of-range int>"
-        with pytest.raises(ValueError, match="<out-of-range int>") as exc1:
+        with raises(ValueError, match="<out-of-range int>") as exc1:
             render_instrument_note("A4", 0.01, max_sample_count=huge_int)
         assert len(str(exc1.value)) < 160
 
-        with pytest.raises(ValueError) as exc2:
+        with raises(ValueError) as exc2:
             get_gm_program(huge_int)
         assert len(str(exc2.value)) < 160
 
-        with pytest.raises(ValueError, match="<out-of-range int>") as exc3:
+        with raises(ValueError, match="<out-of-range int>") as exc3:
             render_instrument_note(huge_int, 0.01)  # type: ignore[arg-type]
         assert len(str(exc3.value)) < 160
 
@@ -268,15 +268,15 @@ class TestCwe190HugeIntegersAndSafeRepr:
 
     def test_safe_repr_formats_long_strings_and_bad_seed(self) -> None:
         long_str = "x" * 5000
-        with pytest.raises(ValueError, match="<str len=5000>") as exc1:
+        with raises(ValueError, match="<str len=5000>") as exc1:
             get_instrument(long_str)
         assert len(str(exc1.value)) < 160
 
-        with pytest.raises(ValueError, match="<str len=5000>") as exc2:
+        with raises(ValueError, match="<str len=5000>") as exc2:
             SplitMix64(long_str)  # type: ignore[arg-type]
         assert len(str(exc2.value)) < 160
 
-        with pytest.raises(ValueError, match="<str len=5000>") as exc3:
+        with raises(ValueError, match="<str len=5000>") as exc3:
             render_instrument_note("A4", long_str)  # type: ignore[arg-type]
         assert len(str(exc3.value)) < 160
 
@@ -295,14 +295,14 @@ class TestCwe400ResourceExhaustionBounds:
             def __iter__(self) -> Iterator[HarmonicPartial]:
                 yield partial
 
-        with pytest.raises(ValueError, match="MAX_PARTIALS"):
+        with raises(ValueError, match="MAX_PARTIALS"):
             InstrumentProfile("p", "P", "additive", 1.0, LyingSized(), env)  # type: ignore[arg-type]
 
         class HugeLenList(list):
             def __len__(self) -> int:
                 return MAX_PARTIALS + 1
 
-        with pytest.raises(ValueError, match="MAX_PARTIALS"):
+        with raises(ValueError, match="MAX_PARTIALS"):
             InstrumentProfile("p", "P", "additive", 1.0, HugeLenList([partial]), env)
 
         consumed = 0
@@ -313,29 +313,29 @@ class TestCwe400ResourceExhaustionBounds:
                 consumed += 1
                 yield partial
 
-        with pytest.raises(ValueError, match="MAX_PARTIALS"):
+        with raises(ValueError, match="MAX_PARTIALS"):
             InstrumentProfile(
                 "p", "P", "additive", 1.0, infinite_partials(), env  # type: ignore[arg-type]
             )
         assert consumed == MAX_PARTIALS + 1
 
-        with pytest.raises(ValueError, match="iterable"):
+        with raises(ValueError, match="iterable"):
             InstrumentProfile("p", "P", "additive", 1.0, "bad", env)  # type: ignore[arg-type]
 
     def test_pre_flight_duration_rate_and_sample_caps(self) -> None:
-        with pytest.raises(ValueError, match="MAX_NOTE_DURATION_SECONDS"):
+        with raises(ValueError, match="MAX_NOTE_DURATION_SECONDS"):
             render_instrument_note("A4", MAX_NOTE_DURATION_SECONDS + 0.1)
-        with pytest.raises(ValueError, match="MAX_SAMPLE_RATE_HZ"):
+        with raises(ValueError, match="MAX_SAMPLE_RATE_HZ"):
             render_instrument_note("A4", 0.01, sample_rate_hz=MAX_SAMPLE_RATE_HZ + 1.0)
-        with pytest.raises(ValueError, match="MAX_SAMPLE_COUNT"):
+        with raises(ValueError, match="MAX_SAMPLE_COUNT"):
             render_instrument_note("A4", 0.01, max_sample_count=MAX_SAMPLE_COUNT + 1)
-        with pytest.raises(ValueError, match="MAX_PARTIALS"):
+        with raises(ValueError, match="MAX_PARTIALS"):
             render_instrument_note("A4", 0.01, max_partial_count=MAX_PARTIALS + 1)
-        with pytest.raises(ValueError, match="max_partial_count"):
+        with raises(ValueError, match="max_partial_count"):
             render_instrument_note(
                 "A4", 0.01, instrument="piano_naive", max_partial_count=1
             )
-        with pytest.raises(ValueError, match="above max_sample_count"):
+        with raises(ValueError, match="above max_sample_count"):
             render_instrument_note("A4", 1.0, sample_rate_hz=8000, max_sample_count=10)
 
 

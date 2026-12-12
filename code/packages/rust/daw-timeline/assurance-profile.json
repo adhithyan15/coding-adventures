@@ -1,0 +1,19 @@
+{
+  "schema": "warrant-assurance-profile-v1",
+  "name": "daw-timeline",
+  "kind": "transform",
+  "rows": {
+    "326": {
+      "applicability": "excluded",
+      "reason": "no keys: the package takes and generates no cryptographic key material; operands are timeline ticks, PPQN, tempo BPM, sample rate, bar/beat/Tala coordinates, quantize grid parameters, and clip/note structures only"
+    },
+    "327": {
+      "applicability": "excluded",
+      "reason": "pure DAW timeline, sequencer, quantizer, and timing transform: package implements arrangement clip operations, piano-roll note validation, grid quantize/swing, Bar/Beat/Tala transport, tempo map integration, and block event scheduling only, no cipher, hash or MAC"
+    },
+    "407": {
+      "applicability": "excluded",
+      "reason": "bounded work per call: Warrant-bound operations (ticks_to_sample_count, tick_to_bar_beat_tick, tala_position_at_tick, quantize_tick_swung_checked, split_clip_bounds) execute in O(1) constant time, and Timeline enforces MAX_TRACKS = 128, MAX_CLIPS = 8192, MAX_EVENTS_PER_CLIP = 65536, MAX_TEMPO_POINTS = 65536, and MAX_BLOCK_FRAMES = 65536 with zero recursion and zero regexes"
+    }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "package": "go/nand-cell-block-erase",
+  "capabilities": [],
+  "justification": "The block model is a pure immutable value transition. Its tests compare against the in-memory DB01 NAND model."
+}

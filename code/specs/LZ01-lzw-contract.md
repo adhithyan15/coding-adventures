@@ -136,11 +136,23 @@ sum of the prefix lengths: 8 MiB of zeros took about 35 s in a debug build and
 *Fix.* The dictionary is keyed by `(prefix code, byte)`; the header saturates.
 The output is byte for byte what the old algorithm produced.
 
-*Pinned by.* `tests/encoder_cost.rs` (8 MiB of zeros under 10 s; the old encoder is
-kept as a reference and compared byte for byte on structured and random inputs,
-including one that fills the dictionary and resets); `header_length` unit tests (an
-input over 4 GiB cannot be built in a test, so the rule is a function); the Warrant
-claims `compress_one_byte_matches_the_model` and `compress_two_bytes_match_the_model`
+*Pinned by.* `tests/encoder_cost.rs` measures the current encoder on zero-filled
+inputs: five compressions of 256 KiB followed by two compressions of 4 MiB, using
+the minimum duration for each size. The minimum 4 MiB duration divided by the
+greater of the minimum 256 KiB duration and one microsecond must be strictly less
+than 32. The packed output from the final 4 MiB call must be strictly smaller than
+16 KiB. This is an empirical regression guard for this workload, not an absolute
+time guarantee or proof of asymptotic complexity. In this test binary, the timing
+test and the reference-comparison test take the same test-local mutex before
+setup and hold it through completion, so those tests do not overlap each other.
+The mutex wait and setup are outside the timed intervals; each interval measures
+only one `compress` call, with sample recording, output inspection, dropping, and
+diagnostic formatting outside it. The same test target keeps the old encoder as a
+reference and compares bytes on structured and seeded inputs, including one that
+fills the dictionary and resets, then checks round trips.
+`header_length` unit tests cover an input over 4 GiB that cannot be built in a
+test, so the rule is a function. The Warrant claims
+`compress_one_byte_matches_the_model` and `compress_two_bytes_match_the_model`
 and the known-answer examples pin the wire image.
 
 ### Recorded, not fixed: a truncated stream is accepted

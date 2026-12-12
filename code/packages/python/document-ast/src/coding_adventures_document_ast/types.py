@@ -22,9 +22,7 @@ Spec: TE00 — Document AST
 
 from __future__ import annotations
 
-from typing import Literal, Required
-
-from typing_extensions import TypedDict
+from typing import Literal, Required, TypedDict
 
 # ─── Block Nodes ──────────────────────────────────────────────────────────────
 #

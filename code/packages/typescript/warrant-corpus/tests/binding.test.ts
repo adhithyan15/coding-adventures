@@ -1,10 +1,10 @@
 import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import { Subject, SubjectFailure, parseBinding, resolveExports, type Exports } from "../src/binding.ts";
 import { BindingError, CorpusError } from "../src/errors.ts";
 import { FAULTS } from "../src/faults.ts";
-import { BINDING_TEXT, newLibrary, realCorpus, tempDir } from "./helpers.ts";
+import { BINDING_TEXT, expectRejects, expectThrows, newLibrary, realCorpus, tempDir } from "./helpers.ts";
 
 const corpus = realCorpus();
 const GOOD = new TextEncoder().encode(BINDING_TEXT);
@@ -46,7 +46,7 @@ describe("parseBinding", () => {
       replace("lane typescript\n", ""),
       bytes(BINDING_TEXT.split("\n").filter((line) => !line.startsWith("op ")).join("\n")),
     ]) {
-      expect(() => parseBinding(data)).toThrow(BindingError);
+      expectThrows(() => parseBinding(data), BindingError);
     }
   });
 
@@ -85,7 +85,7 @@ describe("parseBinding", () => {
       [select, "errors=CT_SELECT_LENGTH_MISMATCH:NoSuchError"],
       [select, "errors=CT_SELECT_LENGTH_MISMATCH:toString"],
     ] as const) {
-      expect(() => parseBinding(replace(from, to)), `${from} -> ${to}`).toThrow(BindingError);
+      expectThrows(() => parseBinding(replace(from, to)), BindingError);
     }
   });
 
@@ -106,11 +106,11 @@ describe("resolveExports", () => {
 
   it("refuses a missing file, a failing import and a missing export", async () => {
     const lib = newLibrary();
-    await expect(resolveExports(parseBinding(replace("src/index.ts", "src/other.ts")), lib.packageDir)).rejects.toThrow(/cannot resolve/);
+    await expectRejects(resolveExports(parseBinding(replace("src/index.ts", "src/other.ts")), lib.packageDir), /cannot resolve/);
     writeFileSync(join(lib.packageDir, "src", "broken.ts"), "export const x: number = ;\n");
-    await expect(resolveExports(parseBinding(replace("src/index.ts", "src/broken.ts")), lib.packageDir)).rejects.toThrow(/cannot import/);
+    await expectRejects(resolveExports(parseBinding(replace("src/index.ts", "src/broken.ts")), lib.packageDir), /cannot import/);
     writeFileSync(join(lib.packageDir, "src", "partial.ts"), "export const ctEq = 1;\n");
-    await expect(resolveExports(parseBinding(replace("src/index.ts", "src/partial.ts")), lib.packageDir)).rejects.toThrow(/missing or not callable/);
+    await expectRejects(resolveExports(parseBinding(replace("src/index.ts", "src/partial.ts")), lib.packageDir), /missing or not callable/);
   });
 
   it("refuses a module outside the declared source root", async () => {
@@ -119,17 +119,17 @@ describe("resolveExports", () => {
     writeFileSync(join(lib.packageDir, "elsewhere", "index.ts"), Object.values(
       { eq: "export const ctEq = () => true;", f: "export const ctEqFixed = () => true;", s: "export const ctSelectBytes = () => 1;", u: "export const ctEqU64 = () => true;" },
     ).join("\n"));
-    await expect(resolveExports(parseBinding(replace("import src/index.ts", "import elsewhere/index.ts")), lib.packageDir)).rejects.toThrow(/source-mismatch/);
+    await expectRejects(resolveExports(parseBinding(replace("import src/index.ts", "import elsewhere/index.ts")), lib.packageDir), /source-mismatch/);
   });
 
   // A symlink needs a privilege Windows grants only to administrators or to
   // developer mode, so creating one there would fail for the wrong reason.
-  it.skipIf(process.platform === "win32")("resolves a symlink inside src to its real path before judging it", async () => {
+  it("resolves a symlink inside src to its real path before judging it", { skip: process.platform === "win32" }, async () => {
     const lib = newLibrary();
     const outside = join(tempDir(), "real.ts");
     writeFileSync(outside, "export const ctEq = () => true;\n");
     symlinkSync(outside, join(lib.packageDir, "src", "link.ts"));
-    await expect(resolveExports(parseBinding(replace("src/index.ts", "src/link.ts")), lib.packageDir)).rejects.toThrow(/source-mismatch/);
+    await expectRejects(resolveExports(parseBinding(replace("src/index.ts", "src/link.ts")), lib.packageDir), /source-mismatch/);
   });
 });
 
@@ -181,7 +181,7 @@ describe("Subject", () => {
   it("treats a subclass, another class, a non-Error and null as unexpected-error", async () => {
     for (const thrown of ["new (class Mine extends RangeError {})('x')", "new TypeError('x')", "'a string'", "null", "undefined", "{ name: 'RangeError' }"]) {
       const subject = await subjectFor({ ctSelectBytes: `export function ctSelectBytes(): Uint8Array { throw ${thrown}; }` });
-      expect(failure(() => subject.call("select_bytes", [A, B, true], undefined)), thrown).toBe("unexpected-error");
+      expect(failure(() => subject.call("select_bytes", [A, B, true], undefined))).toBe("unexpected-error");
     }
   });
 
@@ -204,7 +204,7 @@ describe("Subject", () => {
     for (const [name, source, args] of cases) {
       const subject = await subjectFor({ [name]: source });
       const op = name === "ctEq" ? "eq" : name === "ctEqU64" ? "eq_u64" : "select_bytes";
-      expect(failure(() => subject.call(op, args, undefined)), source).toBe("type-mismatch");
+      expect(failure(() => subject.call(op, args, undefined))).toBe("type-mismatch");
     }
   });
 
@@ -220,7 +220,7 @@ describe("Subject", () => {
 
   it("asserts widths the corpus states", async () => {
     const subject = await subjectFor({});
-    expect(() => subject.call("eq_fixed", [A, Uint8Array.of(1)], 2)).toThrow(CorpusError);
+    expectThrows(() => subject.call("eq_fixed", [A, Uint8Array.of(1)], 2), CorpusError);
     expect(() => subject.call("eq_fixed", [A, A], 3)).toThrow(/length N/);
   });
 

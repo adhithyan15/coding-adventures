@@ -1,3 +1,7 @@
+---
+category: Native extensions & FFI
+---
+
 # WEB09 Java Conduit / JNI cross-thread callbacks — five gotchas
 
 **Date:** 2026-04-27

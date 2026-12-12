@@ -17,9 +17,8 @@ from __future__ import annotations
 
 import sqlite3
 
-import pytest
-
 import mini_sqlite
+from _harness import raises
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -260,7 +259,7 @@ def test_last_value_named_window():
 
 def test_undefined_window_name_raises():
     """OVER <undefined_name> should raise an error (not crash silently)."""
-    with pytest.raises(mini_sqlite.OperationalError):
+    with raises(mini_sqlite.OperationalError):
         mini_sqlite.connect(":memory:").execute(
             "SELECT ROW_NUMBER() OVER nosuchwindow FROM (SELECT 1 AS x)"
         )

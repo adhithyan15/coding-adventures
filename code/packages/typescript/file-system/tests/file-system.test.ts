@@ -15,7 +15,7 @@
  * 7. Edge cases and stress tests
  */
 
-import { describe, it, expect, beforeEach } from "vitest";
+import { describe, it, expect, beforeEach } from "@coding-adventures/test-bootstrap";
 import {
   VFS,
   BlockBitmap,

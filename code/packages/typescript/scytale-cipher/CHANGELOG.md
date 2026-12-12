@@ -2,6 +2,8 @@
 
 ## Unreleased - 2026-08-26
 
+- Migrated test runner from Vitest (`vitest`, `@vitest/coverage-v8`) to `@coding-adventures/test-bootstrap` + native Node test runner (`node --experimental-test-coverage --test-coverage-lines=80 --test`) via `tsconfig.test.json` (`dist-test/`).
+- Updated `BUILD`, `BUILD_windows`, `package-lock.json`, and generated Scytale fixture tests to build `@coding-adventures/test-bootstrap` first, and added `.gitignore`.
 - Add a generated native consumer for all 18 language-neutral Scytale fixture cases.
 - Align grid cells with CR02 Unicode scalar values rather than UTF-16 code units.
 - Define ragged-ciphertext decryption and remove only trailing U+0020 padding.

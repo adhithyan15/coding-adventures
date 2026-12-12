@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Port test suite from `pytest` / `pytest-cov` to zero-dependency `coding_adventures_test_bootstrap` TAP v14 runner (`tests/run_tests.py`).
 - Lower JFET `B` into the Parker-Skellern doping-tail field instead of treating
   it as a beta alias, while retaining `BETA` and `BET` transconductance inputs.
 - Give canonical MOS Level-1 `CBD` precedence over the `CJD` alias.

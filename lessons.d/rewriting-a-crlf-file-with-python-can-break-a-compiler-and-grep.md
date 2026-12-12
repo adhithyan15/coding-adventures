@@ -1,3 +1,7 @@
+---
+category: Cross-platform & Windows BUILD_windows
+---
+
 # Rewriting a CRLF file with Python can break a compiler — and `grep -c $'\r'` lies about it
 
 Editing `TaskApp.light.msl` (CRLF in the working tree, `eol=lf` in `.gitattributes`)

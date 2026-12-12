@@ -34,7 +34,7 @@ def test_display_with_symbolic_inner() -> None:
 def test_display_arity_validation() -> None:
     backend = MacsymaBackend()
     vm = VM(backend)
-    import pytest
+    from _harness import raises
 
-    with pytest.raises(ValueError):
+    with raises(ValueError):
         vm.eval(IRApply(DISPLAY, (IRInteger(1), IRInteger(2))))

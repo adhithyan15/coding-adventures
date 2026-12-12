@@ -17,9 +17,8 @@ TestAlterTableErrors
 
 from __future__ import annotations
 
-import pytest
-
 import mini_sqlite
+from _harness import raises
 from mini_sqlite.errors import OperationalError
 
 # ---------------------------------------------------------------------------
@@ -214,12 +213,12 @@ class TestAlterTableErrors:
     def test_table_not_found(self) -> None:
         """ALTER TABLE on a nonexistent table raises OperationalError."""
         conn = _conn()
-        with pytest.raises(OperationalError):
+        with raises(OperationalError):
             conn.execute("ALTER TABLE no_such_table ADD COLUMN x INTEGER")
 
     def test_duplicate_column(self) -> None:
         """Adding a column that already exists raises OperationalError."""
         conn = _conn()
         conn.execute("CREATE TABLE t (id INTEGER, name TEXT)")
-        with pytest.raises(OperationalError):
+        with raises(OperationalError):
             conn.execute("ALTER TABLE t ADD COLUMN name TEXT")

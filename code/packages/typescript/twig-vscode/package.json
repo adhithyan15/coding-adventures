@@ -105,17 +105,18 @@
     }
   },
   "scripts": {
-    "build": "tsc -p . && npx esbuild src/extension.ts --bundle --outfile=out/bundle.js --external:vscode --format=cjs --platform=node",
-    "test": "vitest run"
+    "build": "node node_modules/typescript/bin/tsc -p . && npx esbuild src/extension.ts --bundle --outfile=out/bundle.js --external:vscode --format=cjs --platform=node",
+    "test": "node node_modules/typescript/bin/tsc -p tsconfig.test.json && node --experimental-test-coverage --test-coverage-exclude=../** --test-coverage-exclude=dist-test/tests/** --test-coverage-lines=80 --test dist-test/tests/*.test.mjs",
+    "test:coverage": "node node_modules/typescript/bin/tsc -p tsconfig.test.json && node --experimental-test-coverage --test-coverage-exclude=../** --test-coverage-exclude=dist-test/tests/** --test-coverage-lines=80 --test dist-test/tests/*.test.mjs"
   },
   "dependencies": {
     "vscode-languageclient": "^9.0.1"
   },
   "devDependencies": {
+    "@coding-adventures/test-bootstrap": "file:../test-bootstrap",
     "@types/node": "^22.0.0",
     "@types/vscode": "^1.82.0",
     "esbuild": "^0.28.0",
-    "typescript": "^5.0.0",
-    "vitest": "^4.1.11"
+    "typescript": "^5.0.0"
   }
 }

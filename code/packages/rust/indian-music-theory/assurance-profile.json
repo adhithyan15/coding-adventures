@@ -1,0 +1,19 @@
+{
+  "schema": "warrant-assurance-profile-v1",
+  "name": "indian-music-theory",
+  "kind": "transform",
+  "rows": {
+    "326": {
+      "applicability": "excluded",
+      "reason": "no keys: the package takes and generates no key material; operands are Shruti indices, Melakarta numbers, Tihai beat counts, Scala text, ornament curves, and MIDI/MPE numbers"
+    },
+    "327": {
+      "applicability": "excluded",
+      "reason": "music theory and MPE transform: package implements exact rational Shruti tuning, Scala parsing, Raga/Tala math, and MIDI/MPE export only, no cipher, hash, or MAC"
+    },
+    "407": {
+      "applicability": "excluded",
+      "reason": "bounded work per call: shruti_ratio, melakarta_swaras, tihai_solve, and mpe_pitch_bend_14bit execute in O(1) constant time with checked integer math; parse_scl, ornament generators, and MPE export enforce strict pre-flight caps (MAX_SCL_BYTES, MAX_SCL_DEGREES, MAX_CURVE_POINTS, MAX_MPE_EVENTS, MAX_MPE_BYTES, MAX_ERROR_MESSAGE_BYTES) with zero regexes and zero unbounded recursion"
+    }
+  }
+}

@@ -1,0 +1,43 @@
+{
+  "schema": "coding-adventures.database-media.ftl-erase-budget.v1",
+  "cases": [
+    {
+      "name": "ready-resume-and-exhausted",
+      "ceiling": 3,
+      "blocks": [
+        {"completed_erases": 0, "incomplete_erase": false},
+        {"completed_erases": 1, "incomplete_erase": true},
+        {"completed_erases": 3, "incomplete_erase": true}
+      ],
+      "expected": [
+        {"completed_erases": 0, "remaining_erases": 3, "incomplete_erase": false, "eligibility": "ready"},
+        {"completed_erases": 1, "remaining_erases": 2, "incomplete_erase": true, "eligibility": "resume_only"},
+        {"completed_erases": 3, "remaining_erases": 0, "incomplete_erase": true, "eligibility": "exhausted"}
+      ]
+    },
+    {
+      "name": "zero-budget",
+      "ceiling": 0,
+      "blocks": [
+        {"completed_erases": 0, "incomplete_erase": false},
+        {"completed_erases": 0, "incomplete_erase": true}
+      ],
+      "expected": [
+        {"completed_erases": 0, "remaining_erases": 0, "incomplete_erase": false, "eligibility": "exhausted"},
+        {"completed_erases": 0, "remaining_erases": 0, "incomplete_erase": true, "eligibility": "exhausted"}
+      ]
+    },
+    {
+      "name": "last-permitted-erase",
+      "ceiling": 1,
+      "blocks": [
+        {"completed_erases": 0, "incomplete_erase": false},
+        {"completed_erases": 1, "incomplete_erase": false}
+      ],
+      "expected": [
+        {"completed_erases": 0, "remaining_erases": 1, "incomplete_erase": false, "eligibility": "ready"},
+        {"completed_erases": 1, "remaining_erases": 0, "incomplete_erase": false, "eligibility": "exhausted"}
+      ]
+    }
+  ]
+}

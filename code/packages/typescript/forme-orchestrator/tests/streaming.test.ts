@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "./test-helpers.js";
 import { CancellationError } from "@coding-adventures/forme-errors";
 import {
   createCancellationTokenSource,
@@ -190,7 +190,7 @@ describe("bounded stream fan-out", () => {
     await expect(slow.next()).resolves.toEqual({ done: true, value: undefined });
   });
 
-  it.each([
+  for (const [name, result] of ([
     ["null result", () => null],
     ["throwing done getter", () => Object.defineProperty({}, "done", {
       get() { throw new Error("hostile done"); },
@@ -199,23 +199,25 @@ describe("bounded stream fan-out", () => {
       done: { value: false },
       value: { get() { throw new Error("hostile value"); } },
     })],
-  ])("turns a %s into a shared terminal error and closes upstream", async (_name, result) => {
-    const upstreamReturn = vi.fn(async () => ({ done: true, value: undefined }));
-    const source = {
-      [Symbol.asyncIterator]() {
-        return {
-          next: async () => result(),
-          return: upstreamReturn,
-        };
-      },
-    } as unknown as AsyncIterable<number>;
-    const fanOut = createBoundedFanOut(source, 2, neverCancelledToken());
-    const [left, right] = fanOut.branches.map(iterator);
+  ] as const)) {
+    it(`turns a ${name} into a shared terminal error and closes upstream`, async () => {
+      const upstreamReturn = vi.fn(async () => ({ done: true, value: undefined }));
+      const source = {
+        [Symbol.asyncIterator]() {
+          return {
+            next: async () => result(),
+            return: upstreamReturn,
+          };
+        },
+      } as unknown as AsyncIterable<number>;
+      const fanOut = createBoundedFanOut(source, 2, neverCancelledToken());
+      const [left, right] = fanOut.branches.map(iterator);
 
-    await expect(left!.next()).rejects.toThrow();
-    await expect(right!.next()).rejects.toThrow();
-    expect(upstreamReturn).toHaveBeenCalledTimes(1);
-  });
+      await expect(left!.next()).rejects.toThrow();
+      await expect(right!.next()).rejects.toThrow();
+      expect(upstreamReturn).toHaveBeenCalledTimes(1);
+    });
+  }
 
   it("closes a rejecting upstream without replacing its error", async () => {
     const failure = new Error("next rejected");
@@ -267,15 +269,17 @@ describe("bounded stream fan-out", () => {
       .toBeLessThanOrEqual(DEFAULT_STREAM_WINDOW * 2);
   });
 
-  it.each([
+  for (const [branches, window, label] of ([
     [-1, DEFAULT_STREAM_WINDOW, "branch count"],
     [1.5, DEFAULT_STREAM_WINDOW, "branch count"],
     [1, 0, "window size"],
     [1, Number.POSITIVE_INFINITY, "window size"],
-  ])("rejects invalid bounds: branches=%s window=%s", (branches, window, label) => {
-    expect(() => createBoundedFanOut(range(1), branches, neverCancelledToken(), window))
-      .toThrow(label);
-  });
+  ] as const)) {
+    it(`rejects invalid bounds: branches=${String(branches)} window=${String(window)}`, () => {
+      expect(() => createBoundedFanOut(range(1), branches, neverCancelledToken(), window))
+        .toThrow(label);
+    });
+  }
 
   it("does not open an upstream when there are no consumers", () => {
     const open = vi.fn(() => iterator(range(1)));

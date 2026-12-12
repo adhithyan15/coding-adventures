@@ -12,8 +12,7 @@ Coverage targets:
 
 from __future__ import annotations
 
-import pytest
-
+from _harness import raises, register_module_tests
 from coding_adventures.data_matrix import (
     DataMatrixError,
     InputTooLongError,
@@ -26,7 +25,7 @@ from coding_adventures.data_matrix import (
     grid_to_string,
     layout_grid,
 )
-
+from coding_adventures_test_bootstrap import Suite, run_main
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -67,11 +66,11 @@ class TestErrors:
         assert isinstance(e, DataMatrixError)
 
     def test_huge_input_raises_input_too_long(self):
-        with pytest.raises(InputTooLongError):
+        with raises(InputTooLongError):
             encode("X" * 3000)
 
     def test_invalid_explicit_size_raises(self):
-        with pytest.raises(InvalidSymbolError):
+        with raises(InvalidSymbolError):
             encode("A", size=(7, 7))  # 7×7 is not a valid DM size
 
 
@@ -328,3 +327,13 @@ class TestEdgeCases:
     def test_two_digits_paired(self):
         g = encode("99")
         assert g.rows == 10
+
+def register_tests(suite: Suite) -> None:
+    """Register all data_matrix tests into ``suite``."""
+    register_module_tests(suite, "data_matrix", globals())
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))

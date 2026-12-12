@@ -1,116 +1,147 @@
+using System.Text;
 using CodingAdventures.Resistor;
+using CodingAdventures.TestBootstrap.L0;
+using static CodingAdventures.TestBootstrap.L0.Assertions;
 
 namespace CodingAdventures.Resistor.Tests;
 
-public sealed class ResistorTests
+public static class ResistorTests
 {
-    [Fact]
-    public void VersionExists()
+    public static int Main(string[] args)
     {
-        Assert.Equal("0.1.0", ResistorPackage.Version);
+        try
+        {
+            Console.OutputEncoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
+        }
+        catch (IOException)
+        {
+        }
+
+        Suite suite = new();
+        Register(suite, "version-exists", VersionExists);
+        Register(suite, "stores-nominal-properties", StoresNominalProperties);
+        Register(suite, "rejects-invalid-construction", RejectsInvalidConstruction);
+        Register(suite, "ohms-law-helpers-use-resistance", OhmsLawHelpersUseResistance);
+        Register(suite, "power-and-energy-helpers-agree", PowerAndEnergyHelpersAgree);
+        Register(suite, "energy-rejects-negative-durations", EnergyRejectsNegativeDurations);
+        Register(suite, "tolerance-and-temperature-helpers-work", ToleranceAndTemperatureHelpersWork);
+        Register(suite, "power-rating-checks-respect-optional-rating", PowerRatingChecksRespectOptionalRating);
+        Register(suite, "network-helpers-compute-equivalent-resistance", NetworkHelpersComputeEquivalentResistance);
+        Register(suite, "network-helpers-validate-resistor-lists", NetworkHelpersValidateResistorLists);
+        Register(suite, "voltage-divider-uses-bottom-resistance-ratio", VoltageDividerUsesBottomResistanceRatio);
+        return RunMain.Run(suite, args);
     }
 
-    [Fact]
-    public void StoresNominalProperties()
+    private static void Register(Suite suite, string id, Action body) =>
+        suite.Add(id, _ =>
+        {
+            try
+            {
+                body();
+                return Verdict.Pass;
+            }
+            catch (AssertionFailedException ex)
+            {
+                return Verdict.Fail(ex.FailureId, ex.Message);
+            }
+        });
+
+    private static void VersionExists()
+    {
+        Expect(ResistorPackage.Version).ToBe("0.1.0");
+    }
+
+    private static void StoresNominalProperties()
     {
         var resistor = new Resistor(1_000.0, tolerance: 0.01, tempcoPpmPerC: 100.0, powerRatingWatts: 0.25);
 
-        Assert.Equal(1_000.0, resistor.ResistanceOhms);
-        Assert.Equal(0.01, resistor.Tolerance);
-        Assert.Equal(100.0, resistor.TempcoPpmPerC);
-        Assert.Equal(0.25, resistor.PowerRatingWatts);
+        Expect(resistor.ResistanceOhms).ToBe(1_000.0);
+        Expect(resistor.Tolerance).ToBe(0.01);
+        Expect(resistor.TempcoPpmPerC).ToBe(100.0);
+        Expect(resistor.PowerRatingWatts).ToBe(0.25);
     }
 
-    [Fact]
-    public void RejectsInvalidConstruction()
+    private static void RejectsInvalidConstruction()
     {
-        Assert.Throws<ArgumentOutOfRangeException>(() => new Resistor(0.0));
-        Assert.Throws<ArgumentOutOfRangeException>(() => new Resistor(100.0, tolerance: -0.01));
-        Assert.Throws<ArgumentOutOfRangeException>(() => new Resistor(100.0, powerRatingWatts: 0.0));
+        Expect(() => new Resistor(0.0)).ToThrow<ArgumentOutOfRangeException>();
+        Expect(() => new Resistor(100.0, tolerance: -0.01)).ToThrow<ArgumentOutOfRangeException>();
+        Expect(() => new Resistor(100.0, powerRatingWatts: 0.0)).ToThrow<ArgumentOutOfRangeException>();
     }
 
-    [Fact]
-    public void OhmsLawHelpersUseResistance()
+    private static void OhmsLawHelpersUseResistance()
     {
         var resistor = new Resistor(1_000.0);
 
-        Assert.Equal(0.001, resistor.Conductance(), 12);
-        Assert.Equal(0.005, resistor.CurrentForVoltage(5.0), 12);
-        Assert.Equal(5.0, resistor.VoltageForCurrent(0.005), 12);
-        Assert.Equal(-0.002, resistor.CurrentForVoltage(-2.0), 12);
+        Expect(resistor.Conductance()).ToBeCloseTo(0.001, 12);
+        Expect(resistor.CurrentForVoltage(5.0)).ToBeCloseTo(0.005, 12);
+        Expect(resistor.VoltageForCurrent(0.005)).ToBeCloseTo(5.0, 12);
+        Expect(resistor.CurrentForVoltage(-2.0)).ToBeCloseTo(-0.002, 12);
     }
 
-    [Fact]
-    public void PowerAndEnergyHelpersAgree()
+    private static void PowerAndEnergyHelpersAgree()
     {
         var resistor = new Resistor(1_000.0);
 
-        Assert.Equal(0.025, resistor.PowerForVoltage(5.0), 12);
-        Assert.Equal(0.025, resistor.PowerForCurrent(0.005), 12);
-        Assert.Equal(0.05, resistor.EnergyForVoltage(5.0, 2.0), 12);
-        Assert.Equal(0.05, resistor.EnergyForCurrent(0.005, 2.0), 12);
+        Expect(resistor.PowerForVoltage(5.0)).ToBeCloseTo(0.025, 12);
+        Expect(resistor.PowerForCurrent(0.005)).ToBeCloseTo(0.025, 12);
+        Expect(resistor.EnergyForVoltage(5.0, 2.0)).ToBeCloseTo(0.05, 12);
+        Expect(resistor.EnergyForCurrent(0.005, 2.0)).ToBeCloseTo(0.05, 12);
     }
 
-    [Fact]
-    public void EnergyRejectsNegativeDurations()
+    private static void EnergyRejectsNegativeDurations()
     {
         var resistor = new Resistor(100.0);
 
-        Assert.Throws<ArgumentOutOfRangeException>(() => resistor.EnergyForVoltage(10.0, -1.0));
-        Assert.Throws<ArgumentOutOfRangeException>(() => resistor.EnergyForCurrent(0.1, -1.0));
+        Expect(() => resistor.EnergyForVoltage(10.0, -1.0)).ToThrow<ArgumentOutOfRangeException>();
+        Expect(() => resistor.EnergyForCurrent(0.1, -1.0)).ToThrow<ArgumentOutOfRangeException>();
     }
 
-    [Fact]
-    public void ToleranceAndTemperatureHelpersWork()
+    private static void ToleranceAndTemperatureHelpersWork()
     {
         var resistor = new Resistor(1_000.0, tolerance: 0.01, tempcoPpmPerC: 100.0);
 
-        Assert.Equal(990.0, resistor.MinResistance(), 12);
-        Assert.Equal(1_010.0, resistor.MaxResistance(), 12);
-        Assert.Equal(1_005.0, resistor.ResistanceAtTemperature(75.0), 12);
-        Assert.Equal(995.0, resistor.ResistanceAtTemperature(-25.0), 12);
+        Expect(resistor.MinResistance()).ToBeCloseTo(990.0, 12);
+        Expect(resistor.MaxResistance()).ToBeCloseTo(1_010.0, 12);
+        Expect(resistor.ResistanceAtTemperature(75.0)).ToBeCloseTo(1_005.0, 12);
+        Expect(resistor.ResistanceAtTemperature(-25.0)).ToBeCloseTo(995.0, 12);
     }
 
-    [Fact]
-    public void PowerRatingChecksRespectOptionalRating()
+    private static void PowerRatingChecksRespectOptionalRating()
     {
         var unrated = new Resistor(100.0);
         var rated = new Resistor(100.0, powerRatingWatts: 0.25);
 
-        Assert.True(unrated.IsWithinPowerRatingForVoltage(1_000.0));
-        Assert.True(unrated.IsWithinPowerRatingForCurrent(100.0));
-        Assert.True(rated.IsWithinPowerRatingForVoltage(5.0));
-        Assert.False(rated.IsWithinPowerRatingForVoltage(10.0));
-        Assert.True(rated.IsWithinPowerRatingForCurrent(0.04));
-        Assert.False(rated.IsWithinPowerRatingForCurrent(0.1));
+        Expect(unrated.IsWithinPowerRatingForVoltage(1_000.0)).ToBeTrue();
+        Expect(unrated.IsWithinPowerRatingForCurrent(100.0)).ToBeTrue();
+        Expect(rated.IsWithinPowerRatingForVoltage(5.0)).ToBeTrue();
+        Expect(rated.IsWithinPowerRatingForVoltage(10.0)).ToBeFalse();
+        Expect(rated.IsWithinPowerRatingForCurrent(0.04)).ToBeTrue();
+        Expect(rated.IsWithinPowerRatingForCurrent(0.1)).ToBeFalse();
     }
 
-    [Fact]
-    public void NetworkHelpersComputeEquivalentResistance()
+    private static void NetworkHelpersComputeEquivalentResistance()
     {
         var resistors = new[] { new Resistor(100.0), new Resistor(200.0), new Resistor(300.0) };
 
-        Assert.Equal(600.0, ResistorNetwork.SeriesEquivalent(resistors), 12);
-        Assert.Equal(500.0, ResistorNetwork.ParallelEquivalent([new Resistor(1_000.0), new Resistor(1_000.0)]), 12);
+        Expect(ResistorNetwork.SeriesEquivalent(resistors)).ToBeCloseTo(600.0, 12);
+        Expect(ResistorNetwork.ParallelEquivalent([new Resistor(1_000.0), new Resistor(1_000.0)])).ToBeCloseTo(500.0, 12);
     }
 
-    [Fact]
-    public void NetworkHelpersValidateResistorLists()
+    private static void NetworkHelpersValidateResistorLists()
     {
-        Assert.Throws<ArgumentNullException>(() => ResistorNetwork.SeriesEquivalent(null!));
-        Assert.Throws<ArgumentException>(() => ResistorNetwork.SeriesEquivalent([]));
-        Assert.Throws<ArgumentNullException>(() => ResistorNetwork.SeriesEquivalent([null!]));
-        Assert.Throws<ArgumentException>(() => ResistorNetwork.ParallelEquivalent([]));
+        Expect(() => ResistorNetwork.SeriesEquivalent(null!)).ToThrow<ArgumentNullException>();
+        Expect(() => ResistorNetwork.SeriesEquivalent([])).ToThrow<ArgumentException>();
+        Expect(() => ResistorNetwork.SeriesEquivalent([null!])).ToThrow<ArgumentNullException>();
+        Expect(() => ResistorNetwork.ParallelEquivalent([])).ToThrow<ArgumentException>();
     }
 
-    [Fact]
-    public void VoltageDividerUsesBottomResistanceRatio()
+    private static void VoltageDividerUsesBottomResistanceRatio()
     {
         var top = new Resistor(1_000.0);
         var bottom = new Resistor(1_000.0);
 
-        Assert.Equal(2.5, ResistorNetwork.VoltageDivider(5.0, top, bottom), 12);
-        Assert.Throws<ArgumentNullException>(() => ResistorNetwork.VoltageDivider(5.0, null!, bottom));
-        Assert.Throws<ArgumentNullException>(() => ResistorNetwork.VoltageDivider(5.0, top, null!));
+        Expect(ResistorNetwork.VoltageDivider(5.0, top, bottom)).ToBeCloseTo(2.5, 12);
+        Expect(() => ResistorNetwork.VoltageDivider(5.0, null!, bottom)).ToThrow<ArgumentNullException>();
+        Expect(() => ResistorNetwork.VoltageDivider(5.0, top, null!)).ToThrow<ArgumentNullException>();
     }
 }

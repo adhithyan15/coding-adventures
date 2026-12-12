@@ -17,7 +17,7 @@ enumeration and the lowering dump.  The cases mirror the unit tests of the gener
 
 from __future__ import annotations
 
-import pytest
+import _harness as pytest
 from conftest import adopter_bytes
 
 from coding_adventures_warrant_oracle.corpus_v2 import derive

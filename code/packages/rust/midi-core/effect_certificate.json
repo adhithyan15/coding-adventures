@@ -1,0 +1,11 @@
+{
+  "schema_version": "ver24-effect-cert-v1",
+  "package": "rust/midi-core",
+  "source_digest": "853cc47c264f86758248aa70b91e288ce7ca2065632671fd596a46c6a1524202",
+  "manifest_digest": "5d142580e623cb757d7229a8c41e78823efba36e68a2cd2302cf56531fd7f627",
+  "declared_effects": [],
+  "entry_points": [],
+  "unconditional_roots": [],
+  "banned_construct_exceptions": [],
+  "label": "proved"
+}

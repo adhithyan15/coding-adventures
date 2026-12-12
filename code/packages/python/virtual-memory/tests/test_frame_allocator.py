@@ -1,6 +1,6 @@
 """Tests for PhysicalFrameAllocator — bitmap-based frame manager."""
 
-import pytest
+from _harness import raises
 
 from virtual_memory.frame_allocator import PhysicalFrameAllocator
 
@@ -21,9 +21,9 @@ class TestFrameAllocatorInit:
 
     def test_invalid_total_frames(self) -> None:
         """Zero or negative total_frames raises ValueError."""
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             PhysicalFrameAllocator(total_frames=0)
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             PhysicalFrameAllocator(total_frames=-1)
 
 
@@ -91,9 +91,9 @@ class TestFrameAllocatorErrors:
     def test_free_out_of_range(self) -> None:
         """Freeing an out-of-range frame raises ValueError."""
         alloc = PhysicalFrameAllocator(total_frames=4)
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             alloc.free(10)
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             alloc.free(-1)
 
     def test_double_free(self) -> None:
@@ -102,13 +102,13 @@ class TestFrameAllocatorErrors:
         alloc.allocate()  # frame 0
         alloc.free(0)
 
-        with pytest.raises(RuntimeError, match="double-free"):
+        with raises(RuntimeError, match="double-free"):
             alloc.free(0)
 
     def test_is_allocated_out_of_range(self) -> None:
         """Checking an out-of-range frame raises ValueError."""
         alloc = PhysicalFrameAllocator(total_frames=4)
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             alloc.is_allocated(100)
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             alloc.is_allocated(-1)

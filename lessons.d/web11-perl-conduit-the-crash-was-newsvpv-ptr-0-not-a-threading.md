@@ -1,3 +1,7 @@
+---
+category: Perl
+---
+
 # WEB11 Perl Conduit — the crash was `newSVpv(ptr, 0)`, NOT a threading wall
 
 **Date:** 2026-06-14

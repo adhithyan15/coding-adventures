@@ -1,0 +1,129 @@
+{
+  "slug": "neural",
+  "name": "Neural Graph VM",
+  "line": "Machines",
+  "status": "Prototype",
+  "evidence": [
+    {
+      "badge": "Tested",
+      "path": "code/packages/typescript/neural-graph-vm",
+      "note": "the TypeScript reference compiler, scalar bytecode interpreter, matrix-plan lowering and WebGPU backend; its 17 tests pass"
+    },
+    {
+      "badge": "Cross-backend",
+      "path": "code/specs/fixtures/backend-parity-v1/labs/00-dense-batch.json",
+      "note": "one dense layer, y = XW + B, is pinned with its expected buffers for a scalar CPU lane, a TypeScript matrix lane, a Rust matrix lane and an optional WebGPU lane; the schema validator and the Rust core test both pass on the shared fixture"
+    },
+    {
+      "badge": "Cross-language",
+      "path": "code/packages/python/neural-graph-vm",
+      "note": "neural-network and neural-graph-vm neural-graph-vm exists in 13 languages, from C# and Swift to Rust and TypeScript; of the Rust, Python, Go, Ruby and TypeScript packages searched, only the TypeScript one has the matrix lowering"
+    },
+    {
+      "badge": "Conformance",
+      "path": ".github/workflows/neural-framework.yml",
+      "note": "NN49 requires thirty directed checkpoint exchanges among six native dense frameworks (78 child executions) in CI; this was not reproduced for this page"
+    },
+    {
+      "badge": "Tested",
+      "path": "code/packages/rust/neural-framework",
+      "note": "the Rust dense framework passes 11 tests and its xor example trains a 2-4-1 network from loss 0.2518 to 0.000233 in 3000 steps"
+    }
+  ],
+  "pitch": "Author a neural network as a graph, compile it to a small scalar bytecode, and lower that bytecode to matrix operations that any backend can run.",
+  "why": "A neural network is first a drawing: nodes, weighted edges, activations. Teaching it, and running it on a CPU, a GPU or a browser, are different jobs, and a model written for one of them is usually stuck there. NN00 puts a small virtual machine between the drawing and the hardware. The user-facing model is a multi-directed graph with reserved nn.* properties; a compiler validates it and emits Neural Network IR; that IR is serialised as bytecode; and the VM, not the author, decides how to run it. The decision is explicit in NN01. The scalar interpreter is the correctness reference and is deliberately slow and readable. Matrix lowering is an optimisation layered on top: the VM turns scalar weighted sums into one batched matrix plan and hands it to whichever MatrixBackend is available, and a plan that the scalar interpreter would answer differently is a bug in the lowering. The same graph therefore trains and explains on a laptop, while the backend question (pure TypeScript, Rust, WebGPU, later an accelerator simulator) is answered below the graph and never inside it.",
+  "how": [
+    "neural-network is the authoring layer: helpers such as input, constant, weighted sum, activation and output write nn.* metadata onto a generic multi-directed graph with stable node and edge ids. Activations are relu, sigmoid, tanh and none.",
+    "neural-graph-vm compiles that graph into scalar bytecode (constants, weighted sums, activations and named outputs) and runs it. A traced run reports each instruction's reads, write and the source graph node and edge, so a visualiser can show how edges become operations.",
+    "In TypeScript, compileBytecodeToMatrixPlan lowers the scalar bytecode into a backend-neutral matrix plan, and runNeuralMatrixForward runs a batch through a MatrixBackend. The TypeScript matrix package is the reference CPU backend and a WebGPU backend implements the same interface. The ML learning lab has forward-lowering, backward-optimiser-lowering and backend-parity workbenches built on these calls.",
+    "neural-framework is a separate, newer line (NN37): sequential dense networks with seeded weights, gradients, train_step, fit and JSON checkpoints, built on the matrix packages and not on the graph VM. NN46 to NN49 exchange checkpoints between native implementations to show they agree to 1e-9."
+  ],
+  "demo": {
+    "kind": "app",
+    "href": "/coding-adventures/ml-learning/",
+    "label": "Open the ML learning lab"
+  },
+  "commands": [
+    {
+      "cmd": "cd code/packages/typescript/neural-graph-vm && (cd ../matrix && npm ci --silent && npm run build --silent) && (cd ../multi-directed-graph && npm ci --silent) && (cd ../neural-network && npm ci --silent) && npm ci --silent && npx vitest run",
+      "expected": "1 test file, 17 tests passed. These cover bytecode compilation, traced execution and matrix-plan lowering."
+    },
+    {
+      "cmd": "python3 code/scripts/validate_backend_parity_labs.py && cd code/packages/rust && cargo test --offline -p matrix-cpu --test backend_parity_fixture",
+      "expected": "The validator prints validated 1 backend parity lab(s); the Rust test dense_batch_executes_through_the_rust_core passes (1 passed, 0 failed)."
+    },
+    {
+      "cmd": "cd code/packages/rust && cargo run -q --offline -p neural-framework --example xor",
+      "expected": "Prints one JSON line: a checkpoint at step 3000 with a 2-4-1 network (tanh then sigmoid), predictions about 0.006, 0.984, 0.984 and 0.020 for the four XOR inputs, initial_loss 0.2518 and final_loss 0.000233."
+    },
+    {
+      "cmd": "cd code/packages/rust && cargo test --offline -p neural-graph-vm -p neural-network -p neural-framework -p matrix",
+      "expected": "Every test binary reports ok: neural-graph-vm 2, neural-network 3, neural-framework 11, matrix 67; 0 failed."
+    }
+  ],
+  "limitations": [
+    "The matrix-lowering step exists only in TypeScript. The Rust neural-graph-vm (495 lines, 2 tests) is a scalar compiler and runner with no matrix plan, and a search of the Python, Go and Ruby packages found none either.",
+    "neural-framework is not built on the graph VM. It is a dense-only training library over the matrix packages, so the story 'graph to bytecode to matrix' and the story 'train and exchange checkpoints' are two stacks that have not been joined.",
+    "NN00, NN01 and NN02 are marked Status: draft. NN03 onward are mostly lab, port and exchange specs, so the graph VM spec is far less mature than the experiments built around it.",
+    "The VM supports a forward-only v0 op set (input, constant, weighted_sum, activation, output). Backward and optimiser lowering appear as lab workbenches and a fixture (backward-optimizer-lowering-v1); the v0 op table in the README lists forward ops only.",
+    "The WebGPU backend needs a browser or an adapter and was not run. The parity fixture's WebGPU lane is optional and probed at runtime.",
+    "The NN49 thirty-exchange conformance is a CI workflow and was not reproduced here. NN49 itself says that no C code-scanning analyser was configured, so it makes no scanning claim.",
+    "The Rust neural-graph-vm crate has no CHANGELOG.md (the TypeScript one does), and its README is a few lines long.",
+    "No benchmark compares the scalar path with the matrix path, so how much the lowering helps is not measured here."
+  ],
+  "timeline": [
+    {
+      "pr": 1727,
+      "date": "2026-04-29",
+      "note": "The Neural Graph VM reference substrate: NN00, graph compiler and scalar bytecode runner."
+    },
+    {
+      "pr": 1784,
+      "date": "2026-04-29",
+      "note": "The matrix backend plan: NN01 lowering of scalar bytecode to matrix operations."
+    },
+    {
+      "pr": 1802,
+      "date": "2026-04-30",
+      "note": "Neural graph ports across languages."
+    },
+    {
+      "pr": 1901,
+      "date": "2026-05-01",
+      "note": "A WebGPU neural matrix backend."
+    },
+    {
+      "pr": 9532,
+      "date": "2026-08-02",
+      "note": "The backend parity lab and the backend-parity-v1 fixture."
+    },
+    {
+      "pr": 18201,
+      "date": "2026-10-25",
+      "note": "neural-framework: native dense training across Python and TypeScript (NN37)."
+    },
+    {
+      "pr": 18301,
+      "date": "2026-10-26",
+      "note": "CI requires thirty six-native checkpoint exchanges (NN49)."
+    }
+  ],
+  "paths": [
+    "code/packages/typescript/neural-graph-vm",
+    "code/packages/typescript/neural-network",
+    "code/packages/rust/neural-graph-vm",
+    "code/packages/rust/neural-network",
+    "code/packages/rust/neural-framework",
+    "code/packages/rust/matrix",
+    "code/programs/typescript/ml-learning-visualizer",
+    "code/specs/NN00-neural-graph-vm.md",
+    "code/specs/NN01-matrix-backend.md",
+    "code/specs/NN02-neural-track-language-ports.md",
+    "code/specs/NN37-portable-neural-framework.md",
+    "code/specs/NN49-six-native-dense-conformance.md",
+    "code/specs/fixtures/backend-parity-v1"
+  ],
+  "builtFrom": [],
+  "usedBy": [],
+  "posts": []
+}

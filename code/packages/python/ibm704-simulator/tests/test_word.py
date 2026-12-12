@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import math
+from functools import partial
 
-import pytest
-
+from _harness import raises, wrap_test
+from coding_adventures_test_bootstrap import Suite
 from ibm704_simulator.word import (
     MAGNITUDE_MASK,
     SIGN_BIT,
@@ -25,7 +26,6 @@ from ibm704_simulator.word import (
     word_sign,
     word_to_signed_int,
 )
-
 
 # ---------------------------------------------------------------------------
 # make_word / sign / magnitude
@@ -48,13 +48,13 @@ class TestMakeWord:
             assert word_magnitude(w) == mag
 
     def test_invalid_sign_raises(self) -> None:
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             make_word(2, 0)
 
     def test_invalid_magnitude_raises(self) -> None:
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             make_word(0, MAGNITUDE_MASK + 1)
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             make_word(0, -1)
 
 
@@ -77,9 +77,9 @@ class TestSignedIntConversions:
         assert word_to_signed_int(make_word(1, 0)) == 0
 
     def test_overflow_raises(self) -> None:
-        with pytest.raises(OverflowError):
+        with raises(OverflowError):
             signed_int_to_word(MAGNITUDE_MASK + 1)
-        with pytest.raises(OverflowError):
+        with raises(OverflowError):
             signed_int_to_word(-(MAGNITUDE_MASK + 1))
 
 
@@ -151,15 +151,28 @@ class TestNegateWord:
 # ---------------------------------------------------------------------------
 
 
-class TestFloatingPoint:
-    @pytest.mark.parametrize("value", [
-        0.0, 1.0, -1.0, 2.0, -2.0, 0.5, -0.5, 1.5, -3.25, 100.0, -100.0,
-    ])
-    def test_clean_round_trip(self, value: float) -> None:
-        encoded = float_to_fp(value)
-        decoded = fp_to_float(encoded)
-        assert decoded == value, f"round-trip failed for {value}"
+_CLEAN_FP_ROUND_TRIP_VALUES: tuple[float, ...] = (
+    0.0,
+    1.0,
+    -1.0,
+    2.0,
+    -2.0,
+    0.5,
+    -0.5,
+    1.5,
+    -3.25,
+    100.0,
+    -100.0,
+)
 
+
+def _check_clean_round_trip(value: float) -> None:
+    encoded = float_to_fp(value)
+    decoded = fp_to_float(encoded)
+    assert decoded == value, f"round-trip failed for {value}"
+
+
+class TestFloatingPoint:
     def test_zero_encodes_to_zero_word(self) -> None:
         assert float_to_fp(0.0) == 0
         assert fp_to_float(0) == 0.0
@@ -207,18 +220,18 @@ class TestPacking:
             assert unpack_word(pack_word(w)) == w
 
     def test_pack_rejects_oversize(self) -> None:
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             pack_word(WORD_MASK + 1)
 
     def test_unpack_rejects_wrong_length(self) -> None:
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             unpack_word(b"\x00" * 4)
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             unpack_word(b"\x00" * 6)
 
     def test_unpack_rejects_high_bits_set(self) -> None:
         # If any of the top 4 bits are set, the word doesn't fit in 36 bits.
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             unpack_word(bytes.fromhex("F000000000"))
 
     def test_pack_program_round_trip(self) -> None:
@@ -228,5 +241,15 @@ class TestPacking:
         assert unpack_program(packed) == words
 
     def test_unpack_rejects_misaligned_byte_stream(self) -> None:
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             unpack_program(b"\x00" * 7)
+
+
+def register_parametrized(suite: Suite) -> None:
+    """Register parametrized floating-point round-trip tests into ``suite``."""
+    mod = __name__
+    for idx, value in enumerate(_CLEAN_FP_ROUND_TRIP_VALUES):
+        suite.add(
+            f"{mod}/TestFloatingPoint.test_clean_round_trip.{idx}",
+            wrap_test(partial(_check_clean_round_trip, value)),
+        )

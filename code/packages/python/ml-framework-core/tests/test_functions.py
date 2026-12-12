@@ -261,7 +261,7 @@ class TestPowFunction:
 # MatMulFunction
 # =========================================================================
 
-import pytest  # noqa: E402
+from _harness import raises  # noqa: E402
 
 
 class TestMatMulFunction:
@@ -281,13 +281,13 @@ class TestMatMulFunction:
     def test_forward_shape_mismatch_raises(self):
         a = Tensor.from_list([[1, 2]])
         b = Tensor.from_list([[1, 2]])
-        with pytest.raises(ValueError, match="shape mismatch"):
+        with raises(ValueError, match="shape mismatch"):
             a @ b
 
     def test_forward_non_2d_raises(self):
         a = Tensor.from_list([1.0, 2.0])
         b = Tensor.from_list([[1, 2], [3, 4]])
-        with pytest.raises(ValueError, match="2-D"):
+        with raises(ValueError, match="2-D"):
             a @ b
 
     def test_backward_a(self):

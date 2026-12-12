@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import {
   resolveCapabilityTemplate,
   encodeCapabilityPath,
@@ -64,12 +64,12 @@ describe("resolveCapabilityTemplate", () => {
 
   it("rejects unknown $variable", () => {
     expect(() => resolveCapabilityTemplate("$bogus", env))
-      .toThrowError(/unrecognised template variable/);
+      .toThrow(/unrecognised template variable/);
   });
 
   it("rejects bare $ followed by non-identifier", () => {
     expect(() => resolveCapabilityTemplate("path:$ next", env))
-      .toThrowError(/bare/);
+      .toThrow(/bare/);
   });
 
   it("rejects non-string input", () => {
@@ -79,17 +79,17 @@ describe("resolveCapabilityTemplate", () => {
 
   it("throws when $cacheDir referenced but env has cacheDir = null", () => {
     expect(() => resolveCapabilityTemplate("$cacheDir", { ...env, cacheDir: null }))
-      .toThrowError(/cacheDir/);
+      .toThrow(/cacheDir/);
   });
 
   it("throws when $storageRoot referenced but env has empty storageRoot", () => {
     expect(() => resolveCapabilityTemplate("$storageRoot", { ...env, storageRoot: "" }))
-      .toThrowError(/storageRoot/);
+      .toThrow(/storageRoot/);
   });
 
   it("throws when $pluginDir referenced but env has empty pluginDir", () => {
     expect(() => resolveCapabilityTemplate("$pluginDir", { ...env, pluginDir: "" }))
-      .toThrowError(/pluginDir/);
+      .toThrow(/pluginDir/);
   });
 
   it("substitutes multiple variables in one string", () => {

@@ -1,0 +1,7 @@
+{
+  "$schema": "https://raw.githubusercontent.com/adhithyan15/coding-adventures/main/code/specs/schemas/required_capabilities.schema.json",
+  "version": 1,
+  "package": "python/indian-plucked-drone",
+  "capabilities": [],
+  "justification": "Pure computation. The package synthesizes waveguide plucked and drone instruments, passive jawari bridge reflections, sympathetic taraf banks, and coupled-form modal resonators on in-memory values without filesystem, network, process, environment, or unsafe FFI access."
+}

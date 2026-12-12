@@ -1,5 +1,11 @@
 # Changelog — @coding-adventures/forme-style-ir
 
+## Unreleased
+
+- Add containment property kinds `overflow-x`, `overflow-wrap` and `margin-inline` (PF02 responsive acceptance) so themes can scroll wide blocks inside themselves, wrap long tokens and centre a block-level column without shrink-to-fit sizing. Kernel kind count is now 32.
+
+- Migrate test suite from `vitest` / `@vitest/coverage-v8` to `@coding-adventures/test-bootstrap` and native `node --test --experimental-transform-types --experimental-test-coverage` with `tests/resolve-ts.mjs`, and add `BUILD_windows` / `# build-tool: deps=typescript/test-bootstrap`.
+
 ## 1.0.0 — 2026-10-05
 
 - Join the aligned stable Forme `1.0.0` package line targeting kernel API v2; see the [`forme-types` migration guide](../forme-types/MIGRATION-v2.md) for the breaking `RenderedPage` provenance and stage/plugin version changes.

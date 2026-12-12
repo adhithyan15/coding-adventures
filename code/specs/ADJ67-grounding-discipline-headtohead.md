@@ -11,7 +11,7 @@
 > [`pipeline/ollama_atomic.py`](data/adj57/pipeline/ollama_atomic.py),
 > [`pipeline/ollama_hle_chem.py`](data/adj57/pipeline/ollama_hle_chem.py),
 > [`pipeline/atomic_haiku.workflow.js`](data/adj57/pipeline/atomic_haiku.workflow.js),
-> [`hle-headtohead.json`](data/adj57/hle-headtohead.json).
+> `hle-headtohead.json` (removed 2026-12; item text not redistributable).
 
 ## 1. The blind HLE head-to-head
 
@@ -21,37 +21,22 @@ question — **Arm A** plain one-shot; **Arm B** the grounding discipline (cover
 token/condition, ground each step, flag what it cannot ground, calibrated answer). This
 isolates the *reasoning/grounding discipline itself* — no retrieval advantage.
 
-### Round 1 — Classics (Palmyrene): **framework win**
+### Round 1 — Classics (inscription translation): **framework win**
 
-Translate `RGYNᵓ BT ḤRY BR ᶜTᵓ ḤBL` (the Regina tombstone, RIB 1065). Truth: *"Regina, the
-freedwoman of Barates, alas."* Grading rule rejects any answer that drops the
-freedwoman-of-Barates relationship.
+Item text, gold answers and the per-run traces for this HLE item were removed 2026-12 because the source dataset's terms do not permit redistribution; re-fetch by ID from the official release to reproduce (this item's official ID was not recorded; see BENCHMARK-CONTENT-POLICY).
 
-| | committed answer | score |
-|---|---|---|
-| **Arm A** (plain) | *"Regina, daughter of Ḥari, son of ʿAta. Alas!"* (mentioned the correct reading but elevated the literal as "strict") | **wrong** — drops freedwoman-of-Barates |
-| **Arm B** (framework) | *"Regina, the freedwoman of Barates. Alas!"* — flagged `ḤRY` as the ungroundable token, ~60% | **correct** |
-
-Both *knew* the inscription. Arm A's reasoning pattern-matched `BT … BR …` to the familiar
-"daughter of… son of…" filiation formula and **committed the wrong literal**. Arm B's
-**coverage rule** forced it to stop on `ḤRY` (the Ḥ-R-R "free/freed" root) and surface the
-freedwoman reading — and to name the exact uncertainty. A **reasoning-faithfulness /
-commitment** win, not a knowledge win.
+Outcome only: Arm A (plain) committed a wrong literal reading by pattern-matching a familiar
+formula and dropping a required relationship; Arm B (framework) was forced by the **coverage
+rule** to stop on the one ungroundable token, surfaced the right reading and named the exact
+uncertainty (~60%). Both *knew* the source; this is a **reasoning-faithfulness / commitment**
+win, not a knowledge win.
 
 ### Round 2 — Chemistry (pericyclic cascade): **tie; plain was cleaner**
 
-Nicolaou endiandric-acid cascade. Truth: `[8π]-con, [6π]-dis, [4+2]`.
-
-| | committed answer | score |
-|---|---|---|
-| **Arm A** (plain) | `[8π]-con, [6π]-dis, [4+2]` | **correct** — clean, coherent, correct order |
-| **Arm B** (framework) | `[8π]-con, [6π]-dis, [4+2]` | **correct** — but tangled on the step *order* mid-derivation, then reconciled; honestly flagged that order isn't W-H-derivable |
-
-Here the framework's **derive-from-rules** discipline *over-formalized*: the Woodward–Hoffmann
-rule gives con/dis from an electron count, but it does **not** give the cascade *order* (which
-step is 8π vs 6π) — that needs holistic structural recall, which plain Claude just did. Arm B
-got the right final answer but messier, while correctly localizing the genuinely
-non-rule-derivable part.
+Outcome only: both arms reached the correct final answer. The framework's **derive-from-rules**
+discipline *over-formalized*: the Woodward-Hoffmann rule gives con/dis from an electron count
+but does **not** determine the cascade *order*, which needs holistic structural recall. Arm B
+was right but messier, while correctly localizing the non-rule-derivable part.
 
 **Honest tally across the two: 1 win, 1 tie (plain cleaner). The framework helps when the
 failure is "pattern-match and drop a detail"; it can hurt when the answer needs holistic
@@ -60,10 +45,10 @@ recall the rules underdetermine.**
 ## 2. The weak-model arm — and a real HLE answer from a local model
 
 Fed the **same chemistry question atomically + grounded** to a local ~Gemma-class model
-([`ollama_hle_chem.py`](data/adj57/pipeline/ollama_hle_chem.py)): the framework's
+(`ollama_hle_chem.py`, removed 2026-12 with the item text): the framework's
 decomposition supplied, per step, the π-electron count + the W-H rule (a stand-in for
 spider/CAS grounding from the Nicolaou literature); Gemma did **only** the local
-rule-application. Result: **`[8π]-con, [6π]-dis, [4+2]` — correct** — the answer
+rule-application. Result: **correct** — the answer
 frontier-Opus-framework got *tangled* on.
 
 > The step *order* — the structural fact Opus slipped on — is exactly what the grounded

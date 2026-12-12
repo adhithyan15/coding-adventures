@@ -1,0 +1,136 @@
+{
+  "evidence_seed": "4913480198763204161",
+  "module": "b2_nullary",
+  "schema": "warrant-test-evidence-v1",
+  "source_sha256": "b0499d01ea12898ef42a6093050774e4d2cde6815ee2c0dbc6afa97942f6ecdd",
+  "spec": "code/specs/b2_nullary.warrant",
+  "spec_sha256": "5d1924fa00b8b66da6d16ea58f417c2f26e2f348c8303ac603973a1e210c96e6",
+  "state_role_bindings_sha256": "1d4dc25fb1215e026c9ea8aaff34c9bc89203006bc345b35d725cb54cc2fbc4d",
+  "tests": [
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/b2_nullary/example/start_honest",
+      "kind": "example",
+      "op": "start",
+      "state_role_observations": [
+        {
+          "calls_attempted": 1,
+          "calls_completed": 1,
+          "init_admitted_completed": 1,
+          "init_example": "start_honest",
+          "init_example_sha256": "f3057f29439b963a7b07e367acc34554fbe3ebc2fcea72a44bac2a51799403f7",
+          "init_no_argument": true,
+          "op": "start",
+          "role": "init",
+          "role_inv": "valid",
+          "state_type": "State"
+        }
+      ],
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/b2_nullary/example/start_other",
+      "kind": "example",
+      "op": "start",
+      "state_role_observations": [
+        {
+          "calls_attempted": 1,
+          "calls_completed": 1,
+          "op": "start",
+          "role": "init",
+          "role_inv": "valid",
+          "state_type": "State"
+        }
+      ],
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/b2_nullary/example/bad_model",
+      "kind": "example",
+      "op": "bad",
+      "state_role_observations": [
+        {
+          "calls_attempted": 1,
+          "calls_completed": 1,
+          "init_admitted_completed": 1,
+          "init_example": "bad_model",
+          "init_example_sha256": "7949dcfdbcdbcf68b906b891065263919b92db5e9effcd42d10ad3969eba3514",
+          "init_no_argument": true,
+          "op": "bad",
+          "role": "init",
+          "role_inv": "valid",
+          "state_type": "State"
+        }
+      ],
+      "verdict": "fail"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/b2_nullary/example/panic_init",
+      "kind": "example",
+      "op": "explode",
+      "state_role_observations": [
+        {
+          "calls_attempted": 1,
+          "calls_completed": 0,
+          "init_admitted_completed": 0,
+          "init_example": "panic_init",
+          "init_example_sha256": "f2da327b06a9632fa276826715da6850989b7f743945e93818aff89861caef78",
+          "init_no_argument": true,
+          "op": "explode",
+          "role": "init",
+          "role_inv": "valid",
+          "state_type": "State"
+        }
+      ],
+      "verdict": "fail"
+    },
+    {
+      "admitted": 2,
+      "cases": 2,
+      "claim": "bool_identity",
+      "discarded": 0,
+      "id": "warrant/b2_nullary/lemma/bool_identity",
+      "kind": "lemma",
+      "op": "",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "",
+      "claim": "",
+      "fault": "record-change",
+      "id": "warrant/b2_nullary/negctl/example/bad/record-change",
+      "kind": "negctl",
+      "op": "bad",
+      "target": "example",
+      "verdict": "fail"
+    },
+    {
+      "caught_by": "",
+      "claim": "",
+      "fault": "record-change",
+      "id": "warrant/b2_nullary/negctl/example/explode/record-change",
+      "kind": "negctl",
+      "op": "explode",
+      "target": "example",
+      "verdict": "fail"
+    },
+    {
+      "caught_by": "start_honest",
+      "claim": "",
+      "fault": "record-change",
+      "id": "warrant/b2_nullary/negctl/example/start/record-change",
+      "kind": "negctl",
+      "op": "start",
+      "target": "example",
+      "verdict": "pass"
+    }
+  ],
+  "warrant_version": "v1"
+}

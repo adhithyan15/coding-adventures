@@ -74,7 +74,7 @@
 // covering the page.
 //
 // "Not inside a cue" is decided by the narration renderer's own cue splitter,
-// `splitNarrationCues`, not by a second bracket regex. The question being asked
+// the narration cue scanner, not by a second bracket regex. The question being asked
 // is "will the narration hedge this sentence?", and the only honest answer
 // comes from the code that does the hedging. A sentence the splitter hands
 // back as prose is a sentence the renderer will say plainly.
@@ -122,8 +122,7 @@
 // opens its narration with a spoken notice that it needs hands and eyes, so a
 // bare "Write it" inside one has already been hedged at the lesson level.
 
-import { parseDeliveryCue } from "./delivery-cue.js";
-import { isManualCueAction, splitNarrationCues } from "./narration-cues.js";
+import { isManualCueAction, splitRawDeliveryCues } from "./narration-cues.js";
 
 /**
  * The writing verbs, as English imperatives.
@@ -242,10 +241,10 @@ export function narratedProseSpans(markdown: string): string[] {
 /**
  * The same walk as {@link narratedProseSpans}, keeping the cues as well as the
  * prose between them: each paragraph, list item, table row and heading, cut by
- * the narration renderer's own splitter. `narratedProseSpans` keeps the prose;
+ * the narration renderer's bracket walk. `narratedProseSpans` keeps the prose;
  * {@link writingRecallCues} keeps the cues.
  */
-function narratedParts(markdown: string): ReturnType<typeof splitNarrationCues> {
+function narratedParts(markdown: string): ReturnType<typeof splitRawDeliveryCues> {
   const text = withoutHtmlComments(markdown).replace(/^```[\s\S]*?^```/gm, "");
   const units: string[] = [];
   let current: string[] = [];
@@ -263,7 +262,7 @@ function narratedParts(markdown: string): ReturnType<typeof splitNarrationCues> 
     current.push(line.trim());
   }
   flush();
-  return units.flatMap((unit) => splitNarrationCues(unit));
+  return units.flatMap((unit) => splitRawDeliveryCues(unit));
 }
 
 /**
@@ -565,12 +564,7 @@ export function writingRecallCues(markdown: string): string[] {
   for (const part of narratedParts(markdown)) {
     if (!("cue" in part) || part.cue.kind !== "prompt") continue;
     if (!INSTRUCTION_CUE_ACTIONS.has(part.cue.action)) continue;
-    // The narration cue keeps only the Markdown-stripped instruction; the
-    // patterns need the Markdown (`**`, `*`) they were written against, so the
-    // authored cue is parsed again for its raw content.
-    const raw = parseDeliveryCue(part.cue.source.slice(1, -1));
-    if (raw?.kind !== "prompt") continue;
-    if (recallCueAsksForWriting(raw.content)) cues.push(part.cue.source);
+    if (recallCueAsksForWriting(part.cue.content)) cues.push(part.cue.source);
   }
   return cues;
 }
@@ -640,9 +634,7 @@ export function pointingRecallCues(markdown: string): string[] {
   for (const part of narratedParts(markdown)) {
     if (!("cue" in part) || part.cue.kind !== "prompt") continue;
     if (!INSTRUCTION_CUE_ACTIONS.has(part.cue.action)) continue;
-    const raw = parseDeliveryCue(part.cue.source.slice(1, -1));
-    if (raw?.kind !== "prompt") continue;
-    if (recallCueAsksToPoint(raw.content)) cues.push(part.cue.source);
+    if (recallCueAsksToPoint(part.cue.content)) cues.push(part.cue.source);
   }
   return cues;
 }
@@ -877,9 +869,7 @@ export function readingSpokenCues(markdown: string): string[] {
   for (const part of narratedParts(markdown)) {
     if (!("cue" in part) || part.cue.kind !== "prompt") continue;
     if (isManualCueAction(part.cue.action)) continue;
-    const raw = parseDeliveryCue(part.cue.source.slice(1, -1));
-    if (raw?.kind !== "prompt") continue;
-    if (spokenCueAsksToReadScript(raw.content)) cues.push(part.cue.source);
+    if (spokenCueAsksToReadScript(part.cue.content)) cues.push(part.cue.source);
   }
   return cues;
 }
@@ -1042,9 +1032,7 @@ export function gestureSpokenCues(markdown: string): string[] {
   for (const part of narratedParts(markdown)) {
     if (!("cue" in part) || part.cue.kind !== "prompt") continue;
     if (isManualCueAction(part.cue.action)) continue;
-    const raw = parseDeliveryCue(part.cue.source.slice(1, -1));
-    if (raw?.kind !== "prompt") continue;
-    if (spokenCueAsksForGesture(raw.content)) cues.push(part.cue.source);
+    if (spokenCueAsksForGesture(part.cue.content)) cues.push(part.cue.source);
   }
   return cues;
 }
@@ -1600,7 +1588,7 @@ export function pointingOrGestureProse(markdown: string): string[] {
 //     `sight` or `pen` by type or block, before any sentence is read.
 
 /** One narrated part of a section: what {@link eyesOrHandsSteps} judges it by. */
-function partAsksForEyesOrHands(part: ReturnType<typeof splitNarrationCues>[number]): string | null {
+function partAsksForEyesOrHands(part: ReturnType<typeof splitRawDeliveryCues>[number]): string | null {
   if ("text" in part) {
     const span = part.text.trim();
     if (span === "" || !mayAskForEyesOrHands(span)) return null;
@@ -1618,13 +1606,11 @@ function partAsksForEyesOrHands(part: ReturnType<typeof splitNarrationCues>[numb
   // A cue the narration defers is already hedged ("once you have stopped
   // driving — read: …"), whatever its content. Only spoken cues are judged.
   if (isManualCueAction(part.cue.action)) return null;
-  const raw = parseDeliveryCue(part.cue.source.slice(1, -1));
-  if (raw?.kind !== "prompt") return null;
   const recall = INSTRUCTION_CUE_ACTIONS.has(part.cue.action);
   const asks =
-    (recall && (recallCueAsksForWriting(raw.content) || recallCueAsksToPoint(raw.content))) ||
-    spokenCueAsksToReadScript(raw.content) ||
-    spokenCueAsksForGesture(raw.content);
+    (recall && (recallCueAsksForWriting(part.cue.content) || recallCueAsksToPoint(part.cue.content))) ||
+    spokenCueAsksToReadScript(part.cue.content) ||
+    spokenCueAsksForGesture(part.cue.content);
   return asks ? part.cue.source : null;
 }
 

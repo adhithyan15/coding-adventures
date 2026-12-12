@@ -1083,7 +1083,7 @@ mod tests {
     use std::collections::VecDeque;
     use std::net::{TcpListener, UdpSocket};
     use std::sync::atomic::{AtomicUsize, Ordering};
-    use std::sync::{Arc, Mutex};
+    use std::sync::{mpsc, Arc, Mutex};
     use std::thread;
 
     const SETUP: &str = r#"<root xmlns="urn:schemas-upnp-org:device-1-0"><device><deviceType>urn:schemas-upnp-org:device:MediaRenderer:1</deviceType><friendlyName>Living Room Player</friendlyName><manufacturer>Example Audio</manufacturer><modelName>Renderer One</modelName><modelNumber>MR-1</modelNumber><softwareVersion>1.4.2</softwareVersion><UDN>uuid:renderer-347e5caabbcc</UDN><serviceList><service><serviceType>urn:schemas-upnp-org:service:AVTransport:1</serviceType><controlURL>/upnp/control/avtransport</controlURL><eventSubURL>/upnp/event/avtransport</eventSubURL></service><service><serviceType>urn:schemas-upnp-org:service:RenderingControl:1</serviceType><controlURL>/upnp/control/rendering</controlURL><eventSubURL>/upnp/event/rendering</eventSubURL></service></serviceList></device></root>"#;
@@ -1426,23 +1426,31 @@ mod tests {
         });
         let udp = UdpSocket::bind("127.0.0.1:0").unwrap();
         let udp_address = udp.local_addr().unwrap();
+        let (ready_sender, ready_receiver) = mpsc::sync_channel(0);
         let udp_handle = thread::spawn(move || {
             let mut request = [0u8; 2048];
+            ready_sender.send(()).unwrap();
             let (_, source) = udp.recv_from(&mut request).unwrap();
             let response = format!(
                 "HTTP/1.1 200 OK\r\nST: {MEDIA_RENDERER_DEVICE_TYPE}\r\nUSN: uuid:renderer-347e5caabbcc::{MEDIA_RENDERER_DEVICE_TYPE}\r\nLOCATION: http://{http_address}/xml/device_description.xml\r\nSERVER: Linux UPnP/1.0 Example/1.4.2\r\n\r\n"
             );
             udp.send_to(response.as_bytes(), source).unwrap();
         });
+        // Make sure the responder has started before discovery sends its one
+        // request. The longer bounded timeout below gives a loaded CI runner
+        // time to schedule both loopback endpoints without a fixed sleep.
+        ready_receiver
+            .recv_timeout(Duration::from_secs(2))
+            .expect("loopback UDP responder must start");
         let candidates = discover_ssdp(
             udp_address,
             UdpOptions {
                 bind_addr: Some("127.0.0.1:0".parse().unwrap()),
                 max_datagram_size: 4096,
-                read_timeout: Some(Duration::from_millis(100)),
-                write_timeout: Some(Duration::from_millis(100)),
+                read_timeout: Some(Duration::from_secs(2)),
+                write_timeout: Some(Duration::from_secs(2)),
             },
-            4,
+            1,
         )
         .unwrap();
         assert_eq!(candidates.len(), 1);

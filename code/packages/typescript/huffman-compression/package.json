@@ -1,13 +1,13 @@
 {
   "name": "@coding-adventures/huffman-compression",
   "version": "0.1.1",
-  "description": "Huffman (1952) lossless compression and decompression — CMP04",
+  "description": "Huffman (1952) lossless compression and decompression \u2014 CMP04",
   "type": "module",
   "main": "src/index.ts",
   "scripts": {
-    "build": "tsc",
-    "test": "vitest run",
-    "test:coverage": "vitest run --coverage"
+    "build": "node node_modules/typescript/bin/tsc",
+    "test": "node --test --experimental-transform-types --import ./tests/resolve-ts.mjs --experimental-test-coverage --test-coverage-exclude=../** --test-coverage-exclude=tests/** --test-coverage-lines=80 tests/*.test.ts",
+    "test:coverage": "node --test --experimental-transform-types --import ./tests/resolve-ts.mjs --experimental-test-coverage --test-coverage-exclude=../** --test-coverage-exclude=tests/** --test-coverage-lines=80 tests/*.test.ts"
   },
   "keywords": [
     "huffman",
@@ -24,8 +24,7 @@
     "@coding-adventures/huffman-tree": "file:../huffman-tree"
   },
   "devDependencies": {
-    "typescript": "^5.0.0",
-    "vitest": "^4.1.11",
-    "@vitest/coverage-v8": "^4.1.11"
+    "@coding-adventures/test-bootstrap": "file:../test-bootstrap",
+    "typescript": "^5.0.0"
   }
 }

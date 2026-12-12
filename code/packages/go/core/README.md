@@ -19,6 +19,24 @@ Core
 
 The Core itself defines no new micro-architectural behavior. It wires the parts together, like a motherboard connects CPU, RAM, and peripherals. The same Core can run ARM, RISC-V, or any custom ISA by swapping the ISA decoder.
 
+ISA adapters may opt into source-tagged forwarding values carried by pipeline
+tokens. The Core preserves scalar forwarding for existing decoders and maps
+typed values to the decode-stage token selected by the hazard check, including
+the final decode stage in a multi-decode layout. It maps load-use bubbles to
+the configured execute stage so the dependent token stays in decode until its
+operand is ready.
+
+The precise flat-RAM word-memory mode can opt into deterministic D-MEM
+backpressure with `CoreConfig.DataMemoryLatencyCycles` or
+`EnablePreciseWordMemoryWithLatency`. Zero selects one cycle. Latency one
+keeps the existing synchronous MEM-entry behavior; each extra configured cycle
+adds one IF/ID/EX/MEM wait cycle. The first wait clears the already-retired WB
+token without replaying it; later waits keep WB empty. The legacy path ignores
+this setting, and it does not activate cache or `MemoryLatency` timing.
+`PreciseMemoryRequestEvents()` returns copies of per-request issue, held-cycle,
+and ready-cycle observations; it reports timing readiness separately from the
+WB store receipt.
+
 ## How It Fits in the Stack
 
 ```

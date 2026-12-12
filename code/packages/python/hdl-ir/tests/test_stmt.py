@@ -1,6 +1,6 @@
 """Tests for HIR statement nodes."""
 
-import pytest
+from _harness import raises
 
 from hdl_ir.expr import BinaryOp, Lit, NetRef, PortRef
 from hdl_ir.stmt import (
@@ -86,7 +86,7 @@ def test_case_round_trip():
 
 
 def test_case_invalid_kind_rejected():
-    with pytest.raises(ValueError, match="unknown case kind"):
+    with raises(ValueError, match="unknown case kind"):
         CaseStmt(expr=NetRef("x"), items=(), kind_="not_a_kind")
 
 
@@ -143,7 +143,7 @@ def test_event_round_trip():
 
 
 def test_event_unknown_edge_rejected():
-    with pytest.raises(ValueError, match="unknown edge"):
+    with raises(ValueError, match="unknown edge"):
         Event(edge="nope", expr=NetRef("clk"))
 
 
@@ -157,7 +157,7 @@ def test_assert_round_trip():
 
 
 def test_assert_unknown_severity_rejected():
-    with pytest.raises(ValueError, match="severity"):
+    with raises(ValueError, match="severity"):
         AssertStmt(cond=NetRef("x"), severity="catastrophic")
 
 
@@ -192,5 +192,5 @@ def test_expr_stmt_round_trip():
 
 
 def test_unknown_kind_rejected():
-    with pytest.raises(ValueError, match="unknown statement"):
+    with raises(ValueError, match="unknown statement"):
         stmt_from_dict({"kind": "no_such_stmt"})

@@ -1,0 +1,1355 @@
+{
+  "evidence_seed": "4918308132614001740",
+  "module": "daw_timeline",
+  "schema": "warrant-test-evidence-v1",
+  "source_sha256": "a2bb805e0a0bdc225d507331967ad736f5cd3277657d51062ab9bca490d3a94d",
+  "spec": "code/specs/daw-timeline.warrant",
+  "spec_sha256": "67de06d0b660d3b13fd0e049fe9ccec3134e77b3c1a4d15daf5a51eb4089287b",
+  "tests": [
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/daw_timeline/example/ticks_to_samples_quarter_120bpm_48k",
+      "kind": "example",
+      "op": "ticks_to_sample_count",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/daw_timeline/example/ticks_to_samples_zero_ppqn_rejected",
+      "kind": "example",
+      "op": "ticks_to_sample_count",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/daw_timeline/example/ticks_to_samples_low_bpm_rejected",
+      "kind": "example",
+      "op": "ticks_to_sample_count",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/daw_timeline/example/ticks_to_samples_high_bpm_rejected",
+      "kind": "example",
+      "op": "ticks_to_sample_count",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/daw_timeline/example/ticks_to_samples_low_sr_rejected",
+      "kind": "example",
+      "op": "ticks_to_sample_count",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/daw_timeline/example/ticks_to_samples_overflow_rejected",
+      "kind": "example",
+      "op": "ticks_to_sample_count",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/daw_timeline/example/bar_beat_tick_origin_4_4",
+      "kind": "example",
+      "op": "tick_to_bar_beat_tick",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/daw_timeline/example/bar_beat_tick_bar2_beat3",
+      "kind": "example",
+      "op": "tick_to_bar_beat_tick",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/daw_timeline/example/bar_beat_tick_7_8_bar2",
+      "kind": "example",
+      "op": "tick_to_bar_beat_tick",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/daw_timeline/example/bar_beat_tick_bad_den_rejected",
+      "kind": "example",
+      "op": "tick_to_bar_beat_tick",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/daw_timeline/example/bar_beat_tick_zero_tpb_rejected",
+      "kind": "example",
+      "op": "tick_to_bar_beat_tick",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/daw_timeline/example/bar_beat_tick_u64_max_bar_overflow_rejected",
+      "kind": "example",
+      "op": "tick_to_bar_beat_tick",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/daw_timeline/example/tala_teental_sam",
+      "kind": "example",
+      "op": "tala_position_at_tick",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/daw_timeline/example/tala_teental_khali_matra9",
+      "kind": "example",
+      "op": "tala_position_at_tick",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/daw_timeline/example/tala_jhaptaal_avartan2",
+      "kind": "example",
+      "op": "tala_position_at_tick",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/daw_timeline/example/tala_zero_matra_ticks_rejected",
+      "kind": "example",
+      "op": "tala_position_at_tick",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/daw_timeline/example/tala_u64_max_avartan_overflow_rejected",
+      "kind": "example",
+      "op": "tala_position_at_tick",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/daw_timeline/example/quantize_straight_full_strength",
+      "kind": "example",
+      "op": "quantize_tick_swung_checked",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/daw_timeline/example/quantize_swing_500_odd_step",
+      "kind": "example",
+      "op": "quantize_tick_swung_checked",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/daw_timeline/example/quantize_half_strength",
+      "kind": "example",
+      "op": "quantize_tick_swung_checked",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/daw_timeline/example/quantize_bad_swing_rejected",
+      "kind": "example",
+      "op": "quantize_tick_swung_checked",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/daw_timeline/example/quantize_u64_max_grid_idx_overflow_rejected",
+      "kind": "example",
+      "op": "quantize_tick_swung_checked",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/daw_timeline/example/split_clip_valid",
+      "kind": "example",
+      "op": "split_clip_bounds",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/daw_timeline/example/split_clip_at_start_rejected",
+      "kind": "example",
+      "op": "split_clip_bounds",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/daw_timeline/example/split_clip_at_end_rejected",
+      "kind": "example",
+      "op": "split_clip_bounds",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/daw_timeline/example/split_clip_zero_duration_rejected",
+      "kind": "example",
+      "op": "split_clip_bounds",
+      "verdict": "pass"
+    },
+    {
+      "cases": 105937,
+      "claim": "ticks_to_samples_matches_model",
+      "demoted": [
+        "ppqn"
+      ],
+      "discarded": 0,
+      "domain": "ticks: U64 edge(377); ppqn: U16 edge(281)",
+      "id": "warrant/daw_timeline/exhaustive/ticks_to_samples_matches_model",
+      "kind": "exhaustive",
+      "op": "ticks_to_sample_count",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "cases": 4096,
+      "claim": "ticks_to_samples_matches_model",
+      "discarded": 0,
+      "equal_cases": 0,
+      "id": "warrant/daw_timeline/property/ticks_to_samples_matches_model",
+      "kind": "property",
+      "op": "ticks_to_sample_count",
+      "seed": "14362765213150115284",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "admitted": 5008,
+      "claim": "ticks_to_samples_matches_model",
+      "id": "warrant/daw_timeline/fuzz/ticks_to_samples_matches_model",
+      "iterations": 5000,
+      "kind": "fuzz",
+      "op": "ticks_to_sample_count",
+      "seed": "6193579195175617885",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "cases": 313,
+      "claim": "ticks_to_samples_bpm_sweep_matches_model",
+      "demoted": [],
+      "discarded": 0,
+      "domain": "bpm_x100: U32 edge(313)",
+      "id": "warrant/daw_timeline/exhaustive/ticks_to_samples_bpm_sweep_matches_model",
+      "kind": "exhaustive",
+      "op": "ticks_to_sample_count",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "cases": 4096,
+      "claim": "ticks_to_samples_bpm_sweep_matches_model",
+      "discarded": 0,
+      "equal_cases": 0,
+      "id": "warrant/daw_timeline/property/ticks_to_samples_bpm_sweep_matches_model",
+      "kind": "property",
+      "op": "ticks_to_sample_count",
+      "seed": "772951148652917334",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "admitted": 5008,
+      "claim": "ticks_to_samples_bpm_sweep_matches_model",
+      "id": "warrant/daw_timeline/fuzz/ticks_to_samples_bpm_sweep_matches_model",
+      "iterations": 5000,
+      "kind": "fuzz",
+      "op": "ticks_to_sample_count",
+      "seed": "2442646311820702972",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "cases": 32769,
+      "claim": "ticks_to_samples_rejects_bad_ppqn",
+      "demoted": [],
+      "discarded": 32767,
+      "domain": "ppqn: U16 full(65536)",
+      "id": "warrant/daw_timeline/exhaustive/ticks_to_samples_rejects_bad_ppqn",
+      "kind": "exhaustive",
+      "op": "ticks_to_sample_count",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "cases": 4096,
+      "claim": "ticks_to_samples_rejects_bad_ppqn",
+      "discarded": 6303,
+      "equal_cases": 0,
+      "id": "warrant/daw_timeline/property/ticks_to_samples_rejects_bad_ppqn",
+      "kind": "property",
+      "op": "ticks_to_sample_count",
+      "seed": "5532495568272716450",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "admitted": 2035,
+      "claim": "ticks_to_samples_rejects_bad_ppqn",
+      "id": "warrant/daw_timeline/fuzz/ticks_to_samples_rejects_bad_ppqn",
+      "iterations": 5000,
+      "kind": "fuzz",
+      "op": "ticks_to_sample_count",
+      "seed": "600037309239496336",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "cases": 307,
+      "claim": "ticks_to_samples_rejects_bad_sr",
+      "demoted": [],
+      "discarded": 6,
+      "domain": "sr: U32 edge(313)",
+      "id": "warrant/daw_timeline/exhaustive/ticks_to_samples_rejects_bad_sr",
+      "kind": "exhaustive",
+      "op": "ticks_to_sample_count",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "cases": 4096,
+      "claim": "ticks_to_samples_rejects_bad_sr",
+      "discarded": 21,
+      "equal_cases": 0,
+      "id": "warrant/daw_timeline/property/ticks_to_samples_rejects_bad_sr",
+      "kind": "property",
+      "op": "ticks_to_sample_count",
+      "seed": "11900386366284694071",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "admitted": 4891,
+      "claim": "ticks_to_samples_rejects_bad_sr",
+      "id": "warrant/daw_timeline/fuzz/ticks_to_samples_rejects_bad_sr",
+      "iterations": 5000,
+      "kind": "fuzz",
+      "op": "ticks_to_sample_count",
+      "seed": "14140724704517589485",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "cases": 65536,
+      "claim": "bar_beat_tick_all_sigs_match_model",
+      "demoted": [],
+      "discarded": 0,
+      "domain": "num: U8 full(256); den: U8 full(256)",
+      "id": "warrant/daw_timeline/exhaustive/bar_beat_tick_all_sigs_match_model",
+      "kind": "exhaustive",
+      "op": "tick_to_bar_beat_tick",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "cases": 4096,
+      "claim": "bar_beat_tick_all_sigs_match_model",
+      "discarded": 0,
+      "equal_cases": 972,
+      "id": "warrant/daw_timeline/property/bar_beat_tick_all_sigs_match_model",
+      "kind": "property",
+      "op": "tick_to_bar_beat_tick",
+      "seed": "2400891777804801003",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "admitted": 5008,
+      "claim": "bar_beat_tick_all_sigs_match_model",
+      "id": "warrant/daw_timeline/fuzz/bar_beat_tick_all_sigs_match_model",
+      "iterations": 5000,
+      "kind": "fuzz",
+      "op": "tick_to_bar_beat_tick",
+      "seed": "17172990973488046664",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "cases": 96512,
+      "claim": "bar_beat_tick_ticks_match_model",
+      "demoted": [],
+      "discarded": 0,
+      "domain": "t: U64 edge(377); num: U8 full(256)",
+      "id": "warrant/daw_timeline/exhaustive/bar_beat_tick_ticks_match_model",
+      "kind": "exhaustive",
+      "op": "tick_to_bar_beat_tick",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "cases": 4096,
+      "claim": "bar_beat_tick_ticks_match_model",
+      "discarded": 0,
+      "equal_cases": 0,
+      "id": "warrant/daw_timeline/property/bar_beat_tick_ticks_match_model",
+      "kind": "property",
+      "op": "tick_to_bar_beat_tick",
+      "seed": "3253790347782243626",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "admitted": 5008,
+      "claim": "bar_beat_tick_ticks_match_model",
+      "id": "warrant/daw_timeline/fuzz/bar_beat_tick_ticks_match_model",
+      "iterations": 5000,
+      "kind": "fuzz",
+      "op": "tick_to_bar_beat_tick",
+      "seed": "9779828654725002069",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "cases": 32769,
+      "claim": "bar_beat_tick_rejects_bad_ppqn",
+      "demoted": [],
+      "discarded": 32767,
+      "domain": "ppqn: U16 full(65536)",
+      "id": "warrant/daw_timeline/exhaustive/bar_beat_tick_rejects_bad_ppqn",
+      "kind": "exhaustive",
+      "op": "tick_to_bar_beat_tick",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "cases": 4096,
+      "claim": "bar_beat_tick_rejects_bad_ppqn",
+      "discarded": 6481,
+      "equal_cases": 0,
+      "id": "warrant/daw_timeline/property/bar_beat_tick_rejects_bad_ppqn",
+      "kind": "property",
+      "op": "tick_to_bar_beat_tick",
+      "seed": "9340594015795145346",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "admitted": 1789,
+      "claim": "bar_beat_tick_rejects_bad_ppqn",
+      "id": "warrant/daw_timeline/fuzz/bar_beat_tick_rejects_bad_ppqn",
+      "iterations": 5000,
+      "kind": "fuzz",
+      "op": "tick_to_bar_beat_tick",
+      "seed": "8806701011041009693",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "cases": 96512,
+      "claim": "tala_step_all_matras_match_model",
+      "demoted": [],
+      "discarded": 0,
+      "domain": "t: U64 edge(377); matras: U8 full(256)",
+      "id": "warrant/daw_timeline/exhaustive/tala_step_all_matras_match_model",
+      "kind": "exhaustive",
+      "op": "tala_position_at_tick",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "cases": 4096,
+      "claim": "tala_step_all_matras_match_model",
+      "discarded": 0,
+      "equal_cases": 0,
+      "id": "warrant/daw_timeline/property/tala_step_all_matras_match_model",
+      "kind": "property",
+      "op": "tala_position_at_tick",
+      "seed": "2565613396099966811",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "admitted": 5008,
+      "claim": "tala_step_all_matras_match_model",
+      "id": "warrant/daw_timeline/fuzz/tala_step_all_matras_match_model",
+      "iterations": 5000,
+      "kind": "fuzz",
+      "op": "tala_position_at_tick",
+      "seed": "7900383080779921702",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "cases": 256,
+      "claim": "tala_step_rejects_zero_matra_ticks",
+      "demoted": [],
+      "discarded": 0,
+      "domain": "matras: U8 full(256)",
+      "id": "warrant/daw_timeline/exhaustive/tala_step_rejects_zero_matra_ticks",
+      "kind": "exhaustive",
+      "op": "tala_position_at_tick",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "cases": 4096,
+      "claim": "tala_step_rejects_zero_matra_ticks",
+      "discarded": 0,
+      "equal_cases": 0,
+      "id": "warrant/daw_timeline/property/tala_step_rejects_zero_matra_ticks",
+      "kind": "property",
+      "op": "tala_position_at_tick",
+      "seed": "15836100877124292131",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "admitted": 5008,
+      "claim": "tala_step_rejects_zero_matra_ticks",
+      "id": "warrant/daw_timeline/fuzz/tala_step_rejects_zero_matra_ticks",
+      "iterations": 5000,
+      "kind": "fuzz",
+      "op": "tala_position_at_tick",
+      "seed": "13383774001109919919",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "cases": 105937,
+      "claim": "quantize_swung_matches_model",
+      "demoted": [
+        "swing"
+      ],
+      "discarded": 0,
+      "domain": "t: U64 edge(377); swing: U16 edge(281)",
+      "id": "warrant/daw_timeline/exhaustive/quantize_swung_matches_model",
+      "kind": "exhaustive",
+      "op": "quantize_tick_swung_checked",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "cases": 4096,
+      "claim": "quantize_swung_matches_model",
+      "discarded": 0,
+      "equal_cases": 0,
+      "id": "warrant/daw_timeline/property/quantize_swung_matches_model",
+      "kind": "property",
+      "op": "quantize_tick_swung_checked",
+      "seed": "17614493104526394393",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "admitted": 5008,
+      "claim": "quantize_swung_matches_model",
+      "id": "warrant/daw_timeline/fuzz/quantize_swung_matches_model",
+      "iterations": 5000,
+      "kind": "fuzz",
+      "op": "quantize_tick_swung_checked",
+      "seed": "17294177877599158713",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "cases": 105937,
+      "claim": "quantize_strength_sweep_matches_model",
+      "demoted": [
+        "strength"
+      ],
+      "discarded": 0,
+      "domain": "t: U64 edge(377); strength: U16 edge(281)",
+      "id": "warrant/daw_timeline/exhaustive/quantize_strength_sweep_matches_model",
+      "kind": "exhaustive",
+      "op": "quantize_tick_swung_checked",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "cases": 4096,
+      "claim": "quantize_strength_sweep_matches_model",
+      "discarded": 0,
+      "equal_cases": 0,
+      "id": "warrant/daw_timeline/property/quantize_strength_sweep_matches_model",
+      "kind": "property",
+      "op": "quantize_tick_swung_checked",
+      "seed": "15275890825901505184",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "admitted": 5008,
+      "claim": "quantize_strength_sweep_matches_model",
+      "id": "warrant/daw_timeline/fuzz/quantize_strength_sweep_matches_model",
+      "iterations": 5000,
+      "kind": "fuzz",
+      "op": "quantize_tick_swung_checked",
+      "seed": "2571645424394745811",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "cases": 377,
+      "claim": "quantize_rejects_zero_grid",
+      "demoted": [],
+      "discarded": 0,
+      "domain": "t: U64 edge(377)",
+      "id": "warrant/daw_timeline/exhaustive/quantize_rejects_zero_grid",
+      "kind": "exhaustive",
+      "op": "quantize_tick_swung_checked",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "cases": 4096,
+      "claim": "quantize_rejects_zero_grid",
+      "discarded": 0,
+      "equal_cases": 0,
+      "id": "warrant/daw_timeline/property/quantize_rejects_zero_grid",
+      "kind": "property",
+      "op": "quantize_tick_swung_checked",
+      "seed": "14286474381795246043",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "admitted": 5008,
+      "claim": "quantize_rejects_zero_grid",
+      "id": "warrant/daw_timeline/fuzz/quantize_rejects_zero_grid",
+      "iterations": 5000,
+      "kind": "fuzz",
+      "op": "quantize_tick_swung_checked",
+      "seed": "7453759946924090812",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "cases": 65536,
+      "claim": "split_clip_matches_model",
+      "demoted": [],
+      "discarded": 0,
+      "domain": "dur: U8 full(256); split: U8 full(256)",
+      "id": "warrant/daw_timeline/exhaustive/split_clip_matches_model",
+      "kind": "exhaustive",
+      "op": "split_clip_bounds",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "cases": 4096,
+      "claim": "split_clip_matches_model",
+      "discarded": 0,
+      "equal_cases": 1032,
+      "id": "warrant/daw_timeline/property/split_clip_matches_model",
+      "kind": "property",
+      "op": "split_clip_bounds",
+      "seed": "134455718821089441",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "admitted": 5008,
+      "claim": "split_clip_matches_model",
+      "id": "warrant/daw_timeline/fuzz/split_clip_matches_model",
+      "iterations": 5000,
+      "kind": "fuzz",
+      "op": "split_clip_bounds",
+      "seed": "15797267418157002980",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "cases": 65536,
+      "claim": "split_clip_rejects_zero_duration",
+      "demoted": [],
+      "discarded": 0,
+      "domain": "start: U8 full(256); split: U8 full(256)",
+      "id": "warrant/daw_timeline/exhaustive/split_clip_rejects_zero_duration",
+      "kind": "exhaustive",
+      "op": "split_clip_bounds",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "cases": 4096,
+      "claim": "split_clip_rejects_zero_duration",
+      "discarded": 0,
+      "equal_cases": 973,
+      "id": "warrant/daw_timeline/property/split_clip_rejects_zero_duration",
+      "kind": "property",
+      "op": "split_clip_bounds",
+      "seed": "14613702582610999893",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "admitted": 5008,
+      "claim": "split_clip_rejects_zero_duration",
+      "id": "warrant/daw_timeline/fuzz/split_clip_rejects_zero_duration",
+      "iterations": 5000,
+      "kind": "fuzz",
+      "op": "split_clip_bounds",
+      "seed": "4590590671651256333",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "quantize_straight_full_strength",
+      "claim": "",
+      "fault": "drop-consumed",
+      "id": "warrant/daw_timeline/negctl/example/quantize_tick_swung_checked/drop-consumed",
+      "kind": "negctl",
+      "op": "quantize_tick_swung_checked",
+      "target": "example",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "quantize_straight_full_strength",
+      "claim": "",
+      "fault": "off-by-one-consumed",
+      "id": "warrant/daw_timeline/negctl/example/quantize_tick_swung_checked/off-by-one-consumed",
+      "kind": "negctl",
+      "op": "quantize_tick_swung_checked",
+      "target": "example",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "quantize_straight_full_strength",
+      "claim": "",
+      "fault": "swap-components",
+      "id": "warrant/daw_timeline/negctl/example/quantize_tick_swung_checked/swap-components",
+      "kind": "negctl",
+      "op": "quantize_tick_swung_checked",
+      "target": "example",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "quantize_straight_full_strength",
+      "claim": "",
+      "fault": "ok-as-err",
+      "id": "warrant/daw_timeline/negctl/example/quantize_tick_swung_checked/ok-as-err",
+      "kind": "negctl",
+      "op": "quantize_tick_swung_checked",
+      "target": "example",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "quantize_bad_swing_rejected",
+      "claim": "",
+      "fault": "missing-error",
+      "id": "warrant/daw_timeline/negctl/example/quantize_tick_swung_checked/missing-error",
+      "kind": "negctl",
+      "op": "quantize_tick_swung_checked",
+      "target": "example",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "quantize_swung_matches_model",
+      "claim": "",
+      "fault": "drop-consumed",
+      "id": "warrant/daw_timeline/negctl/exhaustive/quantize_tick_swung_checked/drop-consumed",
+      "kind": "negctl",
+      "op": "quantize_tick_swung_checked",
+      "target": "exhaustive",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "quantize_swung_matches_model",
+      "claim": "",
+      "fault": "off-by-one-consumed",
+      "id": "warrant/daw_timeline/negctl/exhaustive/quantize_tick_swung_checked/off-by-one-consumed",
+      "kind": "negctl",
+      "op": "quantize_tick_swung_checked",
+      "target": "exhaustive",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "quantize_swung_matches_model",
+      "claim": "",
+      "fault": "swap-components",
+      "id": "warrant/daw_timeline/negctl/exhaustive/quantize_tick_swung_checked/swap-components",
+      "kind": "negctl",
+      "op": "quantize_tick_swung_checked",
+      "target": "exhaustive",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "quantize_swung_matches_model",
+      "claim": "",
+      "fault": "ok-as-err",
+      "id": "warrant/daw_timeline/negctl/exhaustive/quantize_tick_swung_checked/ok-as-err",
+      "kind": "negctl",
+      "op": "quantize_tick_swung_checked",
+      "target": "exhaustive",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "quantize_swung_matches_model",
+      "claim": "",
+      "fault": "missing-error",
+      "id": "warrant/daw_timeline/negctl/exhaustive/quantize_tick_swung_checked/missing-error",
+      "kind": "negctl",
+      "op": "quantize_tick_swung_checked",
+      "target": "exhaustive",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "quantize_swung_matches_model",
+      "claim": "",
+      "fault": "drop-consumed",
+      "id": "warrant/daw_timeline/negctl/property/quantize_tick_swung_checked/drop-consumed",
+      "kind": "negctl",
+      "op": "quantize_tick_swung_checked",
+      "target": "property",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "quantize_swung_matches_model",
+      "claim": "",
+      "fault": "off-by-one-consumed",
+      "id": "warrant/daw_timeline/negctl/property/quantize_tick_swung_checked/off-by-one-consumed",
+      "kind": "negctl",
+      "op": "quantize_tick_swung_checked",
+      "target": "property",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "quantize_swung_matches_model",
+      "claim": "",
+      "fault": "swap-components",
+      "id": "warrant/daw_timeline/negctl/property/quantize_tick_swung_checked/swap-components",
+      "kind": "negctl",
+      "op": "quantize_tick_swung_checked",
+      "target": "property",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "quantize_swung_matches_model",
+      "claim": "",
+      "fault": "ok-as-err",
+      "id": "warrant/daw_timeline/negctl/property/quantize_tick_swung_checked/ok-as-err",
+      "kind": "negctl",
+      "op": "quantize_tick_swung_checked",
+      "target": "property",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "quantize_swung_matches_model",
+      "claim": "",
+      "fault": "missing-error",
+      "id": "warrant/daw_timeline/negctl/property/quantize_tick_swung_checked/missing-error",
+      "kind": "negctl",
+      "op": "quantize_tick_swung_checked",
+      "target": "property",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "quantize_swung_matches_model",
+      "claim": "",
+      "fault": "drop-consumed",
+      "id": "warrant/daw_timeline/negctl/fuzz/quantize_tick_swung_checked/drop-consumed",
+      "kind": "negctl",
+      "op": "quantize_tick_swung_checked",
+      "target": "fuzz",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "quantize_swung_matches_model",
+      "claim": "",
+      "fault": "off-by-one-consumed",
+      "id": "warrant/daw_timeline/negctl/fuzz/quantize_tick_swung_checked/off-by-one-consumed",
+      "kind": "negctl",
+      "op": "quantize_tick_swung_checked",
+      "target": "fuzz",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "quantize_swung_matches_model",
+      "claim": "",
+      "fault": "swap-components",
+      "id": "warrant/daw_timeline/negctl/fuzz/quantize_tick_swung_checked/swap-components",
+      "kind": "negctl",
+      "op": "quantize_tick_swung_checked",
+      "target": "fuzz",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "quantize_swung_matches_model",
+      "claim": "",
+      "fault": "ok-as-err",
+      "id": "warrant/daw_timeline/negctl/fuzz/quantize_tick_swung_checked/ok-as-err",
+      "kind": "negctl",
+      "op": "quantize_tick_swung_checked",
+      "target": "fuzz",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "quantize_swung_matches_model",
+      "claim": "",
+      "fault": "missing-error",
+      "id": "warrant/daw_timeline/negctl/fuzz/quantize_tick_swung_checked/missing-error",
+      "kind": "negctl",
+      "op": "quantize_tick_swung_checked",
+      "target": "fuzz",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "split_clip_valid",
+      "claim": "",
+      "fault": "drop-consumed",
+      "id": "warrant/daw_timeline/negctl/example/split_clip_bounds/drop-consumed",
+      "kind": "negctl",
+      "op": "split_clip_bounds",
+      "target": "example",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "split_clip_valid",
+      "claim": "",
+      "fault": "off-by-one-consumed",
+      "id": "warrant/daw_timeline/negctl/example/split_clip_bounds/off-by-one-consumed",
+      "kind": "negctl",
+      "op": "split_clip_bounds",
+      "target": "example",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "split_clip_valid",
+      "claim": "",
+      "fault": "swap-components",
+      "id": "warrant/daw_timeline/negctl/example/split_clip_bounds/swap-components",
+      "kind": "negctl",
+      "op": "split_clip_bounds",
+      "target": "example",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "split_clip_valid",
+      "claim": "",
+      "fault": "ok-as-err",
+      "id": "warrant/daw_timeline/negctl/example/split_clip_bounds/ok-as-err",
+      "kind": "negctl",
+      "op": "split_clip_bounds",
+      "target": "example",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "split_clip_at_start_rejected",
+      "claim": "",
+      "fault": "missing-error",
+      "id": "warrant/daw_timeline/negctl/example/split_clip_bounds/missing-error",
+      "kind": "negctl",
+      "op": "split_clip_bounds",
+      "target": "example",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "split_clip_matches_model",
+      "claim": "",
+      "fault": "drop-consumed",
+      "id": "warrant/daw_timeline/negctl/exhaustive/split_clip_bounds/drop-consumed",
+      "kind": "negctl",
+      "op": "split_clip_bounds",
+      "target": "exhaustive",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "split_clip_matches_model",
+      "claim": "",
+      "fault": "off-by-one-consumed",
+      "id": "warrant/daw_timeline/negctl/exhaustive/split_clip_bounds/off-by-one-consumed",
+      "kind": "negctl",
+      "op": "split_clip_bounds",
+      "target": "exhaustive",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "split_clip_matches_model",
+      "claim": "",
+      "fault": "swap-components",
+      "id": "warrant/daw_timeline/negctl/exhaustive/split_clip_bounds/swap-components",
+      "kind": "negctl",
+      "op": "split_clip_bounds",
+      "target": "exhaustive",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "split_clip_matches_model",
+      "claim": "",
+      "fault": "ok-as-err",
+      "id": "warrant/daw_timeline/negctl/exhaustive/split_clip_bounds/ok-as-err",
+      "kind": "negctl",
+      "op": "split_clip_bounds",
+      "target": "exhaustive",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "split_clip_matches_model",
+      "claim": "",
+      "fault": "missing-error",
+      "id": "warrant/daw_timeline/negctl/exhaustive/split_clip_bounds/missing-error",
+      "kind": "negctl",
+      "op": "split_clip_bounds",
+      "target": "exhaustive",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "split_clip_matches_model",
+      "claim": "",
+      "fault": "drop-consumed",
+      "id": "warrant/daw_timeline/negctl/property/split_clip_bounds/drop-consumed",
+      "kind": "negctl",
+      "op": "split_clip_bounds",
+      "target": "property",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "split_clip_matches_model",
+      "claim": "",
+      "fault": "off-by-one-consumed",
+      "id": "warrant/daw_timeline/negctl/property/split_clip_bounds/off-by-one-consumed",
+      "kind": "negctl",
+      "op": "split_clip_bounds",
+      "target": "property",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "split_clip_matches_model",
+      "claim": "",
+      "fault": "swap-components",
+      "id": "warrant/daw_timeline/negctl/property/split_clip_bounds/swap-components",
+      "kind": "negctl",
+      "op": "split_clip_bounds",
+      "target": "property",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "split_clip_matches_model",
+      "claim": "",
+      "fault": "ok-as-err",
+      "id": "warrant/daw_timeline/negctl/property/split_clip_bounds/ok-as-err",
+      "kind": "negctl",
+      "op": "split_clip_bounds",
+      "target": "property",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "split_clip_matches_model",
+      "claim": "",
+      "fault": "missing-error",
+      "id": "warrant/daw_timeline/negctl/property/split_clip_bounds/missing-error",
+      "kind": "negctl",
+      "op": "split_clip_bounds",
+      "target": "property",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "split_clip_matches_model",
+      "claim": "",
+      "fault": "drop-consumed",
+      "id": "warrant/daw_timeline/negctl/fuzz/split_clip_bounds/drop-consumed",
+      "kind": "negctl",
+      "op": "split_clip_bounds",
+      "target": "fuzz",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "split_clip_matches_model",
+      "claim": "",
+      "fault": "off-by-one-consumed",
+      "id": "warrant/daw_timeline/negctl/fuzz/split_clip_bounds/off-by-one-consumed",
+      "kind": "negctl",
+      "op": "split_clip_bounds",
+      "target": "fuzz",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "split_clip_matches_model",
+      "claim": "",
+      "fault": "swap-components",
+      "id": "warrant/daw_timeline/negctl/fuzz/split_clip_bounds/swap-components",
+      "kind": "negctl",
+      "op": "split_clip_bounds",
+      "target": "fuzz",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "split_clip_matches_model",
+      "claim": "",
+      "fault": "ok-as-err",
+      "id": "warrant/daw_timeline/negctl/fuzz/split_clip_bounds/ok-as-err",
+      "kind": "negctl",
+      "op": "split_clip_bounds",
+      "target": "fuzz",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "split_clip_matches_model",
+      "claim": "",
+      "fault": "missing-error",
+      "id": "warrant/daw_timeline/negctl/fuzz/split_clip_bounds/missing-error",
+      "kind": "negctl",
+      "op": "split_clip_bounds",
+      "target": "fuzz",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "tala_teental_sam",
+      "claim": "",
+      "fault": "field-zero",
+      "id": "warrant/daw_timeline/negctl/example/tala_position_at_tick/field-zero",
+      "kind": "negctl",
+      "op": "tala_position_at_tick",
+      "target": "example",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "tala_zero_matra_ticks_rejected",
+      "claim": "",
+      "fault": "missing-error",
+      "id": "warrant/daw_timeline/negctl/example/tala_position_at_tick/missing-error",
+      "kind": "negctl",
+      "op": "tala_position_at_tick",
+      "target": "example",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "tala_step_all_matras_match_model",
+      "claim": "",
+      "fault": "field-zero",
+      "id": "warrant/daw_timeline/negctl/exhaustive/tala_position_at_tick/field-zero",
+      "kind": "negctl",
+      "op": "tala_position_at_tick",
+      "target": "exhaustive",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "tala_step_all_matras_match_model",
+      "claim": "",
+      "fault": "missing-error",
+      "id": "warrant/daw_timeline/negctl/exhaustive/tala_position_at_tick/missing-error",
+      "kind": "negctl",
+      "op": "tala_position_at_tick",
+      "target": "exhaustive",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "tala_step_all_matras_match_model",
+      "claim": "",
+      "fault": "field-zero",
+      "id": "warrant/daw_timeline/negctl/property/tala_position_at_tick/field-zero",
+      "kind": "negctl",
+      "op": "tala_position_at_tick",
+      "target": "property",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "tala_step_all_matras_match_model",
+      "claim": "",
+      "fault": "missing-error",
+      "id": "warrant/daw_timeline/negctl/property/tala_position_at_tick/missing-error",
+      "kind": "negctl",
+      "op": "tala_position_at_tick",
+      "target": "property",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "tala_step_all_matras_match_model",
+      "claim": "",
+      "fault": "field-zero",
+      "id": "warrant/daw_timeline/negctl/fuzz/tala_position_at_tick/field-zero",
+      "kind": "negctl",
+      "op": "tala_position_at_tick",
+      "target": "fuzz",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "tala_step_all_matras_match_model",
+      "claim": "",
+      "fault": "missing-error",
+      "id": "warrant/daw_timeline/negctl/fuzz/tala_position_at_tick/missing-error",
+      "kind": "negctl",
+      "op": "tala_position_at_tick",
+      "target": "fuzz",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "bar_beat_tick_origin_4_4",
+      "claim": "",
+      "fault": "field-zero",
+      "id": "warrant/daw_timeline/negctl/example/tick_to_bar_beat_tick/field-zero",
+      "kind": "negctl",
+      "op": "tick_to_bar_beat_tick",
+      "target": "example",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "bar_beat_tick_bad_den_rejected",
+      "claim": "",
+      "fault": "missing-error",
+      "id": "warrant/daw_timeline/negctl/example/tick_to_bar_beat_tick/missing-error",
+      "kind": "negctl",
+      "op": "tick_to_bar_beat_tick",
+      "target": "example",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "bar_beat_tick_all_sigs_match_model",
+      "claim": "",
+      "fault": "field-zero",
+      "id": "warrant/daw_timeline/negctl/exhaustive/tick_to_bar_beat_tick/field-zero",
+      "kind": "negctl",
+      "op": "tick_to_bar_beat_tick",
+      "target": "exhaustive",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "bar_beat_tick_all_sigs_match_model",
+      "claim": "",
+      "fault": "missing-error",
+      "id": "warrant/daw_timeline/negctl/exhaustive/tick_to_bar_beat_tick/missing-error",
+      "kind": "negctl",
+      "op": "tick_to_bar_beat_tick",
+      "target": "exhaustive",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "bar_beat_tick_all_sigs_match_model",
+      "claim": "",
+      "fault": "field-zero",
+      "id": "warrant/daw_timeline/negctl/property/tick_to_bar_beat_tick/field-zero",
+      "kind": "negctl",
+      "op": "tick_to_bar_beat_tick",
+      "target": "property",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "bar_beat_tick_all_sigs_match_model",
+      "claim": "",
+      "fault": "missing-error",
+      "id": "warrant/daw_timeline/negctl/property/tick_to_bar_beat_tick/missing-error",
+      "kind": "negctl",
+      "op": "tick_to_bar_beat_tick",
+      "target": "property",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "bar_beat_tick_all_sigs_match_model",
+      "claim": "",
+      "fault": "field-zero",
+      "id": "warrant/daw_timeline/negctl/fuzz/tick_to_bar_beat_tick/field-zero",
+      "kind": "negctl",
+      "op": "tick_to_bar_beat_tick",
+      "target": "fuzz",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "bar_beat_tick_all_sigs_match_model",
+      "claim": "",
+      "fault": "missing-error",
+      "id": "warrant/daw_timeline/negctl/fuzz/tick_to_bar_beat_tick/missing-error",
+      "kind": "negctl",
+      "op": "tick_to_bar_beat_tick",
+      "target": "fuzz",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "ticks_to_samples_quarter_120bpm_48k",
+      "claim": "",
+      "fault": "field-zero",
+      "id": "warrant/daw_timeline/negctl/example/ticks_to_sample_count/field-zero",
+      "kind": "negctl",
+      "op": "ticks_to_sample_count",
+      "target": "example",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "ticks_to_samples_zero_ppqn_rejected",
+      "claim": "",
+      "fault": "missing-error",
+      "id": "warrant/daw_timeline/negctl/example/ticks_to_sample_count/missing-error",
+      "kind": "negctl",
+      "op": "ticks_to_sample_count",
+      "target": "example",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "ticks_to_samples_matches_model",
+      "claim": "",
+      "fault": "field-zero",
+      "id": "warrant/daw_timeline/negctl/exhaustive/ticks_to_sample_count/field-zero",
+      "kind": "negctl",
+      "op": "ticks_to_sample_count",
+      "target": "exhaustive",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "ticks_to_samples_matches_model",
+      "claim": "",
+      "fault": "missing-error",
+      "id": "warrant/daw_timeline/negctl/exhaustive/ticks_to_sample_count/missing-error",
+      "kind": "negctl",
+      "op": "ticks_to_sample_count",
+      "target": "exhaustive",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "ticks_to_samples_matches_model",
+      "claim": "",
+      "fault": "field-zero",
+      "id": "warrant/daw_timeline/negctl/property/ticks_to_sample_count/field-zero",
+      "kind": "negctl",
+      "op": "ticks_to_sample_count",
+      "target": "property",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "ticks_to_samples_matches_model",
+      "claim": "",
+      "fault": "missing-error",
+      "id": "warrant/daw_timeline/negctl/property/ticks_to_sample_count/missing-error",
+      "kind": "negctl",
+      "op": "ticks_to_sample_count",
+      "target": "property",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "ticks_to_samples_matches_model",
+      "claim": "",
+      "fault": "field-zero",
+      "id": "warrant/daw_timeline/negctl/fuzz/ticks_to_sample_count/field-zero",
+      "kind": "negctl",
+      "op": "ticks_to_sample_count",
+      "target": "fuzz",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "ticks_to_samples_matches_model",
+      "claim": "",
+      "fault": "missing-error",
+      "id": "warrant/daw_timeline/negctl/fuzz/ticks_to_sample_count/missing-error",
+      "kind": "negctl",
+      "op": "ticks_to_sample_count",
+      "target": "fuzz",
+      "verdict": "pass"
+    }
+  ],
+  "warrant_version": "v1"
+}

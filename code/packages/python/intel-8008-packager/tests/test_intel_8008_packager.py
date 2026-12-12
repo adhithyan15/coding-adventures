@@ -10,7 +10,12 @@ Tests cover:
 
 from __future__ import annotations
 
-import pytest
+import re
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from typing import Any
+
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
 
 from intel_8008_packager import decode_hex, encode_hex
 
@@ -156,24 +161,24 @@ class TestEncodeHexErrors:
 
     def test_empty_binary_raises(self) -> None:
         """Empty binary raises ValueError."""
-        with pytest.raises(ValueError, match="must be non-empty"):
+        with _raises(ValueError, match="must be non-empty"):
             encode_hex(b"")
 
     def test_origin_negative_raises(self) -> None:
         """Negative origin raises ValueError."""
-        with pytest.raises(ValueError, match="origin must be"):
+        with _raises(ValueError, match="origin must be"):
             encode_hex(bytes([0xFF]), origin=-1)
 
     def test_origin_overflow_raises(self) -> None:
         """Origin beyond 16-bit range raises ValueError."""
         # origin=0x10000 is one past the 16-bit maximum (0xFFFF)
-        with pytest.raises(ValueError, match="origin must be"):
+        with _raises(ValueError, match="origin must be"):
             encode_hex(bytes([0xFF]), origin=0x10000)
 
     def test_image_overflows_16bit_raises(self) -> None:
         """Image that overflows the 16-bit space raises ValueError."""
         # 256 bytes at origin 0xFF01 → end at 0x10001 (overflow)
-        with pytest.raises(ValueError, match="overflows"):
+        with _raises(ValueError, match="overflows"):
             encode_hex(bytes(256), origin=0xFF01)
 
 
@@ -284,17 +289,17 @@ class TestDecodeHexErrors:
 
     def test_missing_colon_raises(self) -> None:
         """Line not starting with ':' raises ValueError."""
-        with pytest.raises(ValueError, match="expected ':'"):
+        with _raises(ValueError, match="expected ':'"):
             decode_hex("0300000001020FF7\n:00000001FF\n")
 
     def test_invalid_hex_raises(self) -> None:
         """Non-hex characters in record raise ValueError."""
-        with pytest.raises(ValueError, match="invalid hex"):
+        with _raises(ValueError, match="invalid hex"):
             decode_hex(":ZZZZZZZZ\n")
 
     def test_record_too_short_raises(self) -> None:
         """Record with fewer than 5 bytes raises ValueError."""
-        with pytest.raises(ValueError, match="too short"):
+        with _raises(ValueError, match="too short"):
             decode_hex(":0000FF\n")
 
     def test_bad_checksum_raises(self) -> None:
@@ -306,7 +311,7 @@ class TestDecodeHexErrors:
         # Replace checksum with 'FF' (wrong for this record unless it happens to match)
         corrupted_line = lines[0][:-2] + "00\n"
         corrupted = corrupted_line + lines[1] + "\n"
-        with pytest.raises(ValueError, match="checksum mismatch"):
+        with _raises(ValueError, match="checksum mismatch"):
             decode_hex(corrupted)
 
     def test_unsupported_record_type_raises(self) -> None:
@@ -314,14 +319,14 @@ class TestDecodeHexErrors:
         # Construct a valid type-02 record by hand
         # :02 0000 02 0000 FC  (Extended Segment Address)
         rec = ":020000020000FC\n:00000001FF\n"
-        with pytest.raises(ValueError, match="unsupported record type"):
+        with _raises(ValueError, match="unsupported record type"):
             decode_hex(rec)
 
     def test_truncated_data_raises(self) -> None:
         """Record that claims more data bytes than present raises ValueError."""
         # byte_count=5 but only 3 data bytes present (and no checksum)
         # :05 0000 00 01 02 03  (missing 2 data bytes + checksum)
-        with pytest.raises(ValueError):
+        with _raises(ValueError):
             decode_hex(":050000000102\n")
 
     def test_oversized_image_raises(self) -> None:
@@ -334,7 +339,7 @@ class TestDecodeHexErrors:
         # sum([1, 0x40, 0x01, 0x00, 0x00]) = 0x42; cs = 0xBE
         r2 = ":0140010000BE\n"
         eof = ":00000001FF\n"
-        with pytest.raises(ValueError, match="too large"):
+        with _raises(ValueError, match="too large"):
             decode_hex(r1 + r2 + eof)
 
 
@@ -382,3 +387,62 @@ class TestIntel8008Specifics:
         origin, binary_back = pkg_decode(hex_text)
         assert origin == 0
         assert binary_back == assembled
+
+
+@contextmanager
+def _raises(
+    exc_type: type[BaseException] | tuple[type[BaseException], ...],
+    match: str | None = None,
+) -> Iterator[None]:
+    """Assert that the block raises ``exc_type`` (optionally matching regex)."""
+    try:
+        yield
+    except exc_type as exc:
+        if match is not None and not re.search(match, str(exc)):
+            raise AssertionError(
+                f"Pattern {match!r} did not match {str(exc)!r}"
+            ) from exc
+        return
+    raise AssertionError(f"Expected {exc_type} to be raised")
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    """Adapt a plain assertion test function to a ``Suite`` callback."""
+
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def build_suite() -> Suite:
+    """Collect all intel-8008-packager tests into a deterministic Suite."""
+    suite = Suite()
+    for attr_name, obj in list(globals().items()):
+        if (
+            attr_name.startswith("Test")
+            and isinstance(obj, type)
+            and obj.__module__ == __name__
+        ):
+            for name, member in obj.__dict__.items():
+                if name.startswith("test_") and callable(member):
+
+                    def _call(cls: type[Any] = obj, method_name: str = name) -> None:
+                        getattr(cls(), method_name)()
+
+                    suite.add(f"{__name__}/{obj.__name__}.{name}", _wrap(_call))
+        elif (
+            attr_name.startswith("test_")
+            and callable(obj)
+            and getattr(obj, "__module__", None) == __name__
+        ):
+            suite.add(f"{__name__}/{attr_name}", _wrap(obj))
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))

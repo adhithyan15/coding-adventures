@@ -18,7 +18,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-import pytest
+from _harness import raises
 
 from twig import stdlib_path
 from twig.ast_extract import extract_program
@@ -35,9 +35,7 @@ class TestStdlibPath:
         assert isinstance(stdlib_path(), Path)
 
     def test_path_exists(self) -> None:
-        assert stdlib_path().exists(), (
-            f"stdlib root does not exist: {stdlib_path()}"
-        )
+        assert stdlib_path().exists(), f"stdlib root does not exist: {stdlib_path()}"
 
     def test_path_is_directory(self) -> None:
         assert stdlib_path().is_dir()
@@ -114,7 +112,7 @@ class TestAutoIncludeStdlib:
         """
         from twig.errors import TwigCompileError
 
-        with pytest.raises(TwigCompileError, match="No module search paths"):
+        with raises(TwigCompileError, match="No module search paths"):
             resolve_modules(
                 "stdlib/io",
                 search_paths=[],
@@ -135,8 +133,7 @@ class TestAutoIncludeStdlib:
         """A user module that imports stdlib/io resolves correctly."""
         (tmp_path / "user").mkdir()
         (tmp_path / "user" / "hello.tw").write_text(
-            "(module user/hello (import stdlib/io))\n"
-            "(stdlib/io/println 42)\n"
+            "(module user/hello (import stdlib/io))\n(stdlib/io/println 42)\n"
         )
         modules = resolve_modules("user/hello", search_paths=[tmp_path])
         names = [m.name for m in modules]
@@ -151,11 +148,6 @@ class TestAutoIncludeStdlib:
 
 class TestStdlibIoExports:
     """``stdlib/io`` declares the expected export surface."""
-
-    @pytest.fixture()
-    def io_module(self):
-        modules = resolve_modules("stdlib/io", search_paths=[])
-        return next(m for m in modules if m.name == "stdlib/io")
 
     def test_module_declaration_present(self, io_module) -> None:
         assert io_module.program.module is not None
@@ -189,11 +181,6 @@ class TestStdlibIoExports:
 class TestStdlibListExports:
     """``stdlib/list`` declares the expected export surface."""
 
-    @pytest.fixture()
-    def list_module(self):
-        modules = resolve_modules("stdlib/list", search_paths=[])
-        return next(m for m in modules if m.name == "stdlib/list")
-
     def test_module_declaration_present(self, list_module) -> None:
         assert list_module.program.module is not None
 
@@ -222,11 +209,6 @@ class TestStdlibListExports:
 
 class TestStdlibPrintExports:
     """``stdlib/print`` declares the expected export surface."""
-
-    @pytest.fixture()
-    def print_module(self):
-        modules = resolve_modules("stdlib/print", search_paths=[])
-        return next(m for m in modules if m.name == "stdlib/print")
 
     def test_module_declaration_present(self, print_module) -> None:
         assert print_module.program.module is not None

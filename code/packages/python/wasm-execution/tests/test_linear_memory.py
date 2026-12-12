@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import struct
 
-import pytest
+import _harness as pytest
 
 from wasm_execution.host_interface import TrapError
 from wasm_execution.linear_memory import MAX_PAGES, PAGE_SIZE, LinearMemory

@@ -1,227 +1,241 @@
-// SqlValueDiscriminatedUnionTests.cs — unit tests for the SqlValue discriminated union.
+// SqlValueTests.cs — unit tests for the SqlValue discriminated union.
 //
 // SqlValue is a closed, typed representation of a SQL primitive. This is distinct
 // from the portable object?-based row values; SqlValue provides richer type safety
 // for callers that want explicit variant handling rather than runtime type checks.
 
 using CodingAdventures.SqlBackend;
+using CodingAdventures.TestBootstrap.L0;
+using static CodingAdventures.TestBootstrap.L0.Assertions;
 
 namespace CodingAdventures.SqlBackend.Tests;
 
-public sealed class SqlValueDiscriminatedUnionTests
+public static class SqlValueDiscriminatedUnionTests
 {
+    internal static void Register(Suite suite)
+    {
+        SqlBackendTestRunner.RegisterTest(suite, "sql-value/null-is-singleton", Null_IsSingleton);
+        SqlBackendTestRunner.RegisterTest(suite, "sql-value/null-has-correct-kind", Null_HasCorrectKind);
+        SqlBackendTestRunner.RegisterTest(suite, "sql-value/null-to-string-returns-null", Null_ToString_ReturnsNULL);
+        SqlBackendTestRunner.RegisterTest(suite, "sql-value/null-equals-null", Null_EqualsNull);
+        SqlBackendTestRunner.RegisterTest(suite, "sql-value/null-does-not-equal-integer", Null_DoesNotEqualInteger);
+
+        SqlBackendTestRunner.RegisterTest(suite, "sql-value/integer-has-correct-kind", Integer_HasCorrectKind);
+        SqlBackendTestRunner.RegisterTest(suite, "sql-value/integer-round-trips-0", () => Integer_RoundTrips(0L));
+        SqlBackendTestRunner.RegisterTest(suite, "sql-value/integer-round-trips-1", () => Integer_RoundTrips(1L));
+        SqlBackendTestRunner.RegisterTest(suite, "sql-value/integer-round-trips-neg-1", () => Integer_RoundTrips(-1L));
+        SqlBackendTestRunner.RegisterTest(suite, "sql-value/integer-round-trips-max", () => Integer_RoundTrips(long.MaxValue));
+        SqlBackendTestRunner.RegisterTest(suite, "sql-value/integer-round-trips-min", () => Integer_RoundTrips(long.MinValue));
+        SqlBackendTestRunner.RegisterTest(suite, "sql-value/integer-as-real-throws", Integer_AsReal_Throws);
+        SqlBackendTestRunner.RegisterTest(suite, "sql-value/integer-equality", Integer_Equality);
+        SqlBackendTestRunner.RegisterTest(suite, "sql-value/integer-to-string", Integer_ToString);
+
+        SqlBackendTestRunner.RegisterTest(suite, "sql-value/real-has-correct-kind", Real_HasCorrectKind);
+        SqlBackendTestRunner.RegisterTest(suite, "sql-value/real-round-trips-0", () => Real_RoundTrips(0.0));
+        SqlBackendTestRunner.RegisterTest(suite, "sql-value/real-round-trips-pi", () => Real_RoundTrips(3.14));
+        SqlBackendTestRunner.RegisterTest(suite, "sql-value/real-round-trips-neg-1.5", () => Real_RoundTrips(-1.5));
+        SqlBackendTestRunner.RegisterTest(suite, "sql-value/real-as-integer-throws", Real_AsInteger_Throws);
+        SqlBackendTestRunner.RegisterTest(suite, "sql-value/real-equality", Real_Equality);
+
+        SqlBackendTestRunner.RegisterTest(suite, "sql-value/text-has-correct-kind", Text_HasCorrectKind);
+        SqlBackendTestRunner.RegisterTest(suite, "sql-value/text-round-trips", Text_RoundTrips);
+        SqlBackendTestRunner.RegisterTest(suite, "sql-value/text-null-argument-throws", Text_NullArgument_Throws);
+        SqlBackendTestRunner.RegisterTest(suite, "sql-value/text-equality", Text_Equality);
+        SqlBackendTestRunner.RegisterTest(suite, "sql-value/text-to-string-returns-raw", Text_ToString_ReturnsRawString);
+
+        SqlBackendTestRunner.RegisterTest(suite, "sql-value/boolean-has-correct-kind", Boolean_HasCorrectKind);
+        SqlBackendTestRunner.RegisterTest(suite, "sql-value/boolean-round-trips-true", () => Boolean_RoundTrips(true));
+        SqlBackendTestRunner.RegisterTest(suite, "sql-value/boolean-round-trips-false", () => Boolean_RoundTrips(false));
+        SqlBackendTestRunner.RegisterTest(suite, "sql-value/boolean-equality", Boolean_Equality);
+        SqlBackendTestRunner.RegisterTest(suite, "sql-value/boolean-to-string", Boolean_ToString);
+
+        SqlBackendTestRunner.RegisterTest(suite, "sql-value/blob-has-correct-kind", Blob_HasCorrectKind);
+        SqlBackendTestRunner.RegisterTest(suite, "sql-value/blob-round-trips", Blob_RoundTrips);
+        SqlBackendTestRunner.RegisterTest(suite, "sql-value/blob-null-argument-throws", Blob_NullArgument_Throws);
+        SqlBackendTestRunner.RegisterTest(suite, "sql-value/blob-content-equality", Blob_ContentEquality);
+        SqlBackendTestRunner.RegisterTest(suite, "sql-value/blob-to-string-contains-length", Blob_ToString_ContainsLength);
+
+        SqlBackendTestRunner.RegisterTest(suite, "sql-value/type-name-null", () => SqlTypeName_ReturnsCorrectName(SqlValueKind.Null, "NULL"));
+        SqlBackendTestRunner.RegisterTest(suite, "sql-value/type-name-integer", () => SqlTypeName_ReturnsCorrectName(SqlValueKind.Integer, "INTEGER"));
+        SqlBackendTestRunner.RegisterTest(suite, "sql-value/type-name-real", () => SqlTypeName_ReturnsCorrectName(SqlValueKind.Real, "REAL"));
+        SqlBackendTestRunner.RegisterTest(suite, "sql-value/type-name-text", () => SqlTypeName_ReturnsCorrectName(SqlValueKind.Text, "TEXT"));
+        SqlBackendTestRunner.RegisterTest(suite, "sql-value/type-name-boolean", () => SqlTypeName_ReturnsCorrectName(SqlValueKind.Boolean, "BOOLEAN"));
+        SqlBackendTestRunner.RegisterTest(suite, "sql-value/type-name-blob", () => SqlTypeName_ReturnsCorrectName(SqlValueKind.Blob, "BLOB"));
+
+        SqlBackendTestRunner.RegisterTest(suite, "sql-value/different-kinds-are-not-equal", DifferentKinds_AreNotEqual);
+        SqlBackendTestRunner.RegisterTest(suite, "sql-value/operator-equals-works", OperatorEquals_Works);
+        SqlBackendTestRunner.RegisterTest(suite, "sql-value/as-text-throws-when-not-text", AsText_Throws_WhenKindIsNotText);
+        SqlBackendTestRunner.RegisterTest(suite, "sql-value/as-boolean-throws-when-not-boolean", AsBoolean_Throws_WhenKindIsNotBoolean);
+        SqlBackendTestRunner.RegisterTest(suite, "sql-value/as-blob-throws-when-not-blob", AsBlob_Throws_WhenKindIsNotBlob);
+    }
+
     // ── Null ─────────────────────────────────────────────────────────────────
 
-    [Fact]
-    public void Null_IsSingleton()
+    private static void Null_IsSingleton()
     {
-        Assert.Same(SqlValue.Null, SqlValue.Null);
+        Expect(ReferenceEquals(SqlValue.Null, SqlValue.Null)).ToBeTrue();
     }
 
-    [Fact]
-    public void Null_HasCorrectKind()
+    private static void Null_HasCorrectKind()
     {
-        Assert.Equal(SqlValueKind.Null, SqlValue.Null.Kind);
-        Assert.True(SqlValue.Null.IsNull);
+        Expect(SqlValue.Null.Kind).ToBe(SqlValueKind.Null);
+        Expect(SqlValue.Null.IsNull).ToBeTrue();
     }
 
-    [Fact]
-    public void Null_ToString_ReturnsNULL()
+    private static void Null_ToString_ReturnsNULL()
     {
-        Assert.Equal("NULL", SqlValue.Null.ToString());
+        Expect(SqlValue.Null.ToString()).ToBe("NULL");
     }
 
-    [Fact]
-    public void Null_EqualsNull()
+    private static void Null_EqualsNull()
     {
-        Assert.Equal(SqlValue.Null, SqlValue.Null);
+        Expect(SqlValue.Null).ToBe(SqlValue.Null);
     }
 
-    [Fact]
-    public void Null_DoesNotEqualInteger()
+    private static void Null_DoesNotEqualInteger()
     {
-        Assert.NotEqual(SqlValue.Null, SqlValue.Integer(0));
+        Expect(SqlValue.Null).Not.ToBe(SqlValue.Integer(0));
     }
 
     // ── Integer ──────────────────────────────────────────────────────────────
 
-    [Fact]
-    public void Integer_HasCorrectKind()
+    private static void Integer_HasCorrectKind()
     {
         var v = SqlValue.Integer(42L);
-        Assert.Equal(SqlValueKind.Integer, v.Kind);
-        Assert.False(v.IsNull);
+        Expect(v.Kind).ToBe(SqlValueKind.Integer);
+        Expect(v.IsNull).ToBeFalse();
     }
 
-    [Theory]
-    [InlineData(0L)]
-    [InlineData(1L)]
-    [InlineData(-1L)]
-    [InlineData(long.MaxValue)]
-    [InlineData(long.MinValue)]
-    public void Integer_RoundTrips(long n)
+    private static void Integer_RoundTrips(long n)
     {
-        Assert.Equal(n, SqlValue.Integer(n).AsInteger());
+        Expect(SqlValue.Integer(n).AsInteger()).ToBe(n);
     }
 
-    [Fact]
-    public void Integer_AsReal_Throws()
+    private static void Integer_AsReal_Throws()
     {
-        Assert.Throws<InvalidCastException>(() => SqlValue.Integer(1).AsReal());
+        Expect(() => SqlValue.Integer(1).AsReal()).ToThrow<InvalidCastException>();
     }
 
-    [Fact]
-    public void Integer_Equality()
+    private static void Integer_Equality()
     {
-        Assert.Equal(SqlValue.Integer(7), SqlValue.Integer(7));
-        Assert.NotEqual(SqlValue.Integer(7), SqlValue.Integer(8));
+        Expect(SqlValue.Integer(7)).ToBe(SqlValue.Integer(7));
+        Expect(SqlValue.Integer(7)).Not.ToBe(SqlValue.Integer(8));
     }
 
-    [Fact]
-    public void Integer_ToString()
+    private static void Integer_ToString()
     {
-        Assert.Equal("42", SqlValue.Integer(42).ToString());
-        Assert.Equal("-1", SqlValue.Integer(-1).ToString());
+        Expect(SqlValue.Integer(42).ToString()).ToBe("42");
+        Expect(SqlValue.Integer(-1).ToString()).ToBe("-1");
     }
 
     // ── Real ─────────────────────────────────────────────────────────────────
 
-    [Fact]
-    public void Real_HasCorrectKind()
+    private static void Real_HasCorrectKind()
     {
-        Assert.Equal(SqlValueKind.Real, SqlValue.Real(3.14).Kind);
+        Expect(SqlValue.Real(3.14).Kind).ToBe(SqlValueKind.Real);
     }
 
-    [Theory]
-    [InlineData(0.0)]
-    [InlineData(3.14)]
-    [InlineData(-1.5)]
-    public void Real_RoundTrips(double d)
+    private static void Real_RoundTrips(double d)
     {
-        Assert.Equal(d, SqlValue.Real(d).AsReal());
+        Expect(SqlValue.Real(d).AsReal()).ToBe(d);
     }
 
-    [Fact]
-    public void Real_AsInteger_Throws()
+    private static void Real_AsInteger_Throws()
     {
-        Assert.Throws<InvalidCastException>(() => SqlValue.Real(1.0).AsInteger());
+        Expect(() => SqlValue.Real(1.0).AsInteger()).ToThrow<InvalidCastException>();
     }
 
-    [Fact]
-    public void Real_Equality()
+    private static void Real_Equality()
     {
-        Assert.Equal(SqlValue.Real(1.5), SqlValue.Real(1.5));
-        Assert.NotEqual(SqlValue.Real(1.5), SqlValue.Real(2.5));
+        Expect(SqlValue.Real(1.5)).ToBe(SqlValue.Real(1.5));
+        Expect(SqlValue.Real(1.5)).Not.ToBe(SqlValue.Real(2.5));
     }
 
     // ── Text ─────────────────────────────────────────────────────────────────
 
-    [Fact]
-    public void Text_HasCorrectKind()
+    private static void Text_HasCorrectKind()
     {
-        Assert.Equal(SqlValueKind.Text, SqlValue.Text("hello").Kind);
+        Expect(SqlValue.Text("hello").Kind).ToBe(SqlValueKind.Text);
     }
 
-    [Fact]
-    public void Text_RoundTrips()
+    private static void Text_RoundTrips()
     {
-        Assert.Equal("hello", SqlValue.Text("hello").AsText());
+        Expect(SqlValue.Text("hello").AsText()).ToBe("hello");
     }
 
-    [Fact]
-    public void Text_NullArgument_Throws()
+    private static void Text_NullArgument_Throws()
     {
-        Assert.Throws<ArgumentNullException>(() => SqlValue.Text(null!));
+        Expect(() => SqlValue.Text(null!)).ToThrow<ArgumentNullException>();
     }
 
-    [Fact]
-    public void Text_Equality()
+    private static void Text_Equality()
     {
-        Assert.Equal(SqlValue.Text("a"), SqlValue.Text("a"));
-        Assert.NotEqual(SqlValue.Text("a"), SqlValue.Text("b"));
+        Expect(SqlValue.Text("a")).ToBe(SqlValue.Text("a"));
+        Expect(SqlValue.Text("a")).Not.ToBe(SqlValue.Text("b"));
     }
 
-    [Fact]
-    public void Text_ToString_ReturnsRawString()
+    private static void Text_ToString_ReturnsRawString()
     {
-        Assert.Equal("hello", SqlValue.Text("hello").ToString());
+        Expect(SqlValue.Text("hello").ToString()).ToBe("hello");
     }
 
     // ── Boolean ──────────────────────────────────────────────────────────────
 
-    [Fact]
-    public void Boolean_HasCorrectKind()
+    private static void Boolean_HasCorrectKind()
     {
-        Assert.Equal(SqlValueKind.Boolean, SqlValue.Boolean(true).Kind);
+        Expect(SqlValue.Boolean(true).Kind).ToBe(SqlValueKind.Boolean);
     }
 
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void Boolean_RoundTrips(bool b)
+    private static void Boolean_RoundTrips(bool b)
     {
-        Assert.Equal(b, SqlValue.Boolean(b).AsBoolean());
+        Expect(SqlValue.Boolean(b).AsBoolean()).ToBe(b);
     }
 
-    [Fact]
-    public void Boolean_Equality()
+    private static void Boolean_Equality()
     {
-        Assert.Equal(SqlValue.Boolean(true), SqlValue.Boolean(true));
-        Assert.NotEqual(SqlValue.Boolean(true), SqlValue.Boolean(false));
+        Expect(SqlValue.Boolean(true)).ToBe(SqlValue.Boolean(true));
+        Expect(SqlValue.Boolean(true)).Not.ToBe(SqlValue.Boolean(false));
     }
 
-    [Fact]
-    public void Boolean_ToString()
+    private static void Boolean_ToString()
     {
-        Assert.Equal("TRUE", SqlValue.Boolean(true).ToString());
-        Assert.Equal("FALSE", SqlValue.Boolean(false).ToString());
+        Expect(SqlValue.Boolean(true).ToString()).ToBe("TRUE");
+        Expect(SqlValue.Boolean(false).ToString()).ToBe("FALSE");
     }
 
     // ── Blob ─────────────────────────────────────────────────────────────────
 
-    [Fact]
-    public void Blob_HasCorrectKind()
+    private static void Blob_HasCorrectKind()
     {
-        Assert.Equal(SqlValueKind.Blob, SqlValue.Blob(new byte[] { 1, 2, 3 }).Kind);
+        Expect(SqlValue.Blob(new byte[] { 1, 2, 3 }).Kind).ToBe(SqlValueKind.Blob);
     }
 
-    [Fact]
-    public void Blob_RoundTrips()
+    private static void Blob_RoundTrips()
     {
         var bytes = new byte[] { 0xFF, 0x00, 0xAB };
-        Assert.Equal(bytes, SqlValue.Blob(bytes).AsBlob());
+        Expect(SqlValue.Blob(bytes).AsBlob()).ToEqual(bytes);
     }
 
-    [Fact]
-    public void Blob_NullArgument_Throws()
+    private static void Blob_NullArgument_Throws()
     {
-        Assert.Throws<ArgumentNullException>(() => SqlValue.Blob(null!));
+        Expect(() => SqlValue.Blob(null!)).ToThrow<ArgumentNullException>();
     }
 
-    [Fact]
-    public void Blob_ContentEquality()
+    private static void Blob_ContentEquality()
     {
         var a = SqlValue.Blob(new byte[] { 1, 2, 3 });
         var b = SqlValue.Blob(new byte[] { 1, 2, 3 });
-        Assert.Equal(a, b);
+        Expect(a).ToBe(b);
     }
 
-    [Fact]
-    public void Blob_ToString_ContainsLength()
+    private static void Blob_ToString_ContainsLength()
     {
-        Assert.Contains("3B", SqlValue.Blob(new byte[] { 1, 2, 3 }).ToString());
+        Expect(SqlValue.Blob(new byte[] { 1, 2, 3 }).ToString()).ToContain("3B");
     }
 
     // ── SqlTypeName ───────────────────────────────────────────────────────────
 
-    [Theory]
-    [InlineData(SqlValueKind.Null,    "NULL")]
-    [InlineData(SqlValueKind.Integer, "INTEGER")]
-    [InlineData(SqlValueKind.Real,    "REAL")]
-    [InlineData(SqlValueKind.Text,    "TEXT")]
-    [InlineData(SqlValueKind.Boolean, "BOOLEAN")]
-    [InlineData(SqlValueKind.Blob,    "BLOB")]
-    public void SqlTypeName_ReturnsCorrectName(SqlValueKind kind, string expected)
+    private static void SqlTypeName_ReturnsCorrectName(SqlValueKind kind, string expected)
     {
         SqlValue v = kind switch
         {
@@ -231,15 +245,14 @@ public sealed class SqlValueDiscriminatedUnionTests
             SqlValueKind.Text    => SqlValue.Text(""),
             SqlValueKind.Boolean => SqlValue.Boolean(false),
             SqlValueKind.Blob    => SqlValue.Blob(Array.Empty<byte>()),
-            _ => throw new ArgumentOutOfRangeException()
+            _ => throw new ArgumentOutOfRangeException(nameof(kind))
         };
-        Assert.Equal(expected, v.SqlTypeName());
+        Expect(v.SqlTypeName()).ToBe(expected);
     }
 
     // ── Cross-type inequality ─────────────────────────────────────────────────
 
-    [Fact]
-    public void DifferentKinds_AreNotEqual()
+    private static void DifferentKinds_AreNotEqual()
     {
         var vals = new[]
         {
@@ -254,37 +267,35 @@ public sealed class SqlValueDiscriminatedUnionTests
         for (var j = 0; j < vals.Length; j++)
         {
             if (i != j)
-                Assert.NotEqual(vals[i], vals[j]);
+            {
+                Expect(vals[i]).Not.ToBe(vals[j]);
+            }
         }
     }
 
     // ── Operator == / != ─────────────────────────────────────────────────────
 
-    [Fact]
-    public void OperatorEquals_Works()
+    private static void OperatorEquals_Works()
     {
-        Assert.True(SqlValue.Integer(1) == SqlValue.Integer(1));
-        Assert.False(SqlValue.Integer(1) == SqlValue.Integer(2));
-        Assert.True(SqlValue.Integer(1) != SqlValue.Integer(2));
+        Expect(SqlValue.Integer(1) == SqlValue.Integer(1)).ToBeTrue();
+        Expect(SqlValue.Integer(1) == SqlValue.Integer(2)).ToBeFalse();
+        Expect(SqlValue.Integer(1) != SqlValue.Integer(2)).ToBeTrue();
     }
 
     // ── Wrong-variant accessor throws ─────────────────────────────────────────
 
-    [Fact]
-    public void AsText_Throws_WhenKindIsNotText()
+    private static void AsText_Throws_WhenKindIsNotText()
     {
-        Assert.Throws<InvalidCastException>(() => SqlValue.Integer(1).AsText());
+        Expect(() => SqlValue.Integer(1).AsText()).ToThrow<InvalidCastException>();
     }
 
-    [Fact]
-    public void AsBoolean_Throws_WhenKindIsNotBoolean()
+    private static void AsBoolean_Throws_WhenKindIsNotBoolean()
     {
-        Assert.Throws<InvalidCastException>(() => SqlValue.Null.AsBoolean());
+        Expect(() => SqlValue.Null.AsBoolean()).ToThrow<InvalidCastException>();
     }
 
-    [Fact]
-    public void AsBlob_Throws_WhenKindIsNotBlob()
+    private static void AsBlob_Throws_WhenKindIsNotBlob()
     {
-        Assert.Throws<InvalidCastException>(() => SqlValue.Text("x").AsBlob());
+        Expect(() => SqlValue.Text("x").AsBlob()).ToThrow<InvalidCastException>();
     }
 }

@@ -2,7 +2,7 @@
  * atom.test.ts — Atom 1.0 generator.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import {
   generateAtomFeed, type FeedMeta, type FeedItem,
 } from "../src/index.js";
@@ -134,7 +134,7 @@ describe("generateAtomFeed — entries", () => {
     ]);
     expect(xml).toContain(`<name>Bob</name>`);
     // No email element when email is undefined.
-    expect(xml).not.toMatch(/<email>.*Bob/);
+    expect(/<email>.*Bob/.test(xml)).toBe(false);
   });
 
   it("empty items list produces valid empty feed", () => {

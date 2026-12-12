@@ -5,7 +5,7 @@
  * AsyncIterable result.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { createCancellationTokenSource, silentLogger } from "@coding-adventures/forme-stage";
 import type { ContentNode, JsonValue } from "@coding-adventures/forme-types";
 import router from "../src/index.js";
@@ -187,7 +187,13 @@ describe("router stage — cancellation", () => {
       {},
       ctx,
     );
-    await expect(collect(out)).rejects.toThrow();
+    let threw = false;
+    try {
+      await collect(out);
+    } catch {
+      threw = true;
+    }
+    expect(threw).toBe(true);
   });
 
   it("aborts mid-stream when cancellation fires", async () => {

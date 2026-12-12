@@ -1,3 +1,7 @@
+---
+category: Testing & coverage
+---
+
 # Lesson 99 — `fsharp/zstd` inherited the same Repeated-Offset (R1/R2/R3) decode gap as `c/zstd` (Lesson 98), confirmed via real `zstd` CLI interop
 
 **Date:** 2026-08-05

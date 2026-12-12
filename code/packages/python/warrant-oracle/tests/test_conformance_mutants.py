@@ -35,7 +35,7 @@ from __future__ import annotations
 import hashlib
 import operator
 
-import pytest
+import _harness as pytest
 
 from coding_adventures_warrant_oracle import conformance as C
 from coding_adventures_warrant_oracle import domains as D

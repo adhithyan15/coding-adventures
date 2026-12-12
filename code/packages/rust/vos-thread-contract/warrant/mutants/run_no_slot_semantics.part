@@ -1,0 +1,1 @@
+  model abs_run_no_slot(s: Thread) -> (Reply, Thread) = (Unchanged, s)

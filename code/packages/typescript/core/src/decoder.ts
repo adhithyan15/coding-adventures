@@ -30,6 +30,8 @@ import type { RegisterFile } from "./register-file.js";
  * These map directly to the ID and EX stages of the pipeline.
  */
 export interface ISADecoder {
+  /** Opt in to the typed per-source bypass contract. */
+  readonly forwardingMode?: "operand-indexed-v1";
   /**
    * Decode raw instruction bits into a structured PipelineToken.
    *

@@ -1,0 +1,14 @@
+warrant d171_role_driver v1
+  record State(live: Bool)
+  model valid(s: State) -> Bool = s.live
+  op start() -> State
+  example start_honest:
+    valid(start()) == true
+  op digest_chunks(chunks: List<Bytes>) -> Bytes<20>
+  labels digest_chunks:
+    chunks public
+  op sum1(data: Bytes) -> Bytes<20>
+  labels sum1:
+    data public
+  claim split_independent:
+    forall a: Bytes, b: Bytes | len(a) <= 16 and len(b) <= 16 and a != b. digest_chunks([a, b]) == sum1(concat(a, b))

@@ -114,6 +114,22 @@ What differs from Python, and why:
   well-formed Unicode: invalid UTF-8 and unpaired surrogate escapes are refused
   (the Python lane still accepts a lone-surrogate escape).
 
+## The v2 subject-call adapter
+
+The v2 library now has a bounded `makeV2Subject` call wrapper beneath the
+future S7b session. It accepts only a parser-minted binding, the exact object
+returned by `loadV2Corpus`, a host description, and an already-resolved native
+export map. The loader privately retains a bounded, frozen view of raw type and
+operation metadata, including fields the evaluator's `Program` view does not
+need. The wrapper resolves by the normalized `export=` name, copies each
+`Bytes` argument into its own fixed buffer, checks exact scalar host types and
+ranges, and records calls at the function-entry boundary.
+
+This first call wrapper covers `Bool`, fixed-width signed and unsigned
+integers, `Nat`, and unsized `Bytes` inputs, with scalar results. It does not
+resolve source paths, run corpus suites, or write lane evidence. The full
+session and manifest remain separate S7b work.
+
 ## The model IR runs without `eval`
 
 Claim bodies are tiny expression trees. They are compiled once, before any case
@@ -161,10 +177,12 @@ corpus: typed values (signed integers, `Bytes<N>`, `Result`), one arithmetic rul
 that wraps, an IR with feature *levels*, resolved domain descriptors, chunked
 suites with per-chunk digests, and faults that are data. `src/v2/` is this lane's
 **library** for it at three levels, `ir.core` (S7a), `ir.fixed` and `ir.tuple`
-(S10f): the part of a v2 runner that has no binding, no session and no manifest
-in it. It is the TypeScript counterpart of the Python lane's S6a, and S7b (corpus
-session, binding, manifest) and S7c (`typescript/ct-compare` moves to v2) will
-build on it. `ir.data`, `ir.list` and `ir.seq` are not implemented and are
+(S10f). The first S7b increment adds a data-only binding parser/validator and
+the `v2-binding` kit handler. It checks binding declarations independently of
+the evaluator levels, including record, variant and tuple names. The runtime
+corpus session, source resolver, subject-call wrapper, aliasing probes, and v2
+manifest/check remain later S7b work; S7c (`typescript/ct-compare` moves to v2)
+is separate. `ir.data`, `ir.list` and `ir.seq` are not implemented and are
 refused as the level they belong to.
 
 > **On independence.** The point of a second lane is a *second, independent
@@ -191,7 +209,8 @@ levels -> types -> values -> domains -> fixed -> ir -> chunks -> faults -> corpu
 | `chunks.ts` | suite rows (closed key sets, bounds), the chunk file grammar and its cross-checks, and enumeration by unranking |
 | `faults.ts` | the three wrappers `pre`, `post`, `replace` |
 | `corpus.ts` | a committed v2 corpus read **per unit**: suites and controls classified live or not-live, paths checked component by component, `checkWork` before any suite runs |
-| `kit.ts` | `runKit` (and `runCase`, one case): the six `v2-*` conformance categories, run by `requires` |
+| `binding.ts` | the bounded data-only v2 binding parser and corpus/host validator, with opaque parsed handles and the R85 refusal reasons |
+| `kit.ts` | `runKit` (and `runCase`, one case): the seven `v2-*` conformance categories, run by `requires`; `v2-binding` is level-independent |
 
 ### Arithmetic and the two kinds of overflow
 
@@ -274,15 +293,16 @@ const report = runKit("code/specs/fixtures/warrant-corpus-conformance-v1");
 ```
 
 A case runs if and only if its `requires` is a subset of the lane's levels; per
-category, run plus skipped equals the index row's count; a category the runner
-does not know (`v2-binding`, until S7b) is digest-checked against the index and
-skipped whole, and its cases that this lane *could* have run are counted in
-`unrunnable` so a manifest writer can refuse to write. A `v2-chunk` case marked
+category, run plus skipped equals the index row's count; an unknown category is
+digest-checked against the index and skipped whole, and its cases that this lane
+*could* have run are counted in `unrunnable` so a manifest writer can refuse to
+write. `v2-binding` is known and runs at `ir.core`, independent of its corpus
+type names. A `v2-chunk` case marked
 `also_sequential` is also walked from chunk 0 in sequence, and chunk `c` alone
-must equal that walk. Since S10f the lane runs **every** case of the six `v2-*`
-categories (1,452: 839 at `ir.core` alone plus the 613 that S10d added at
-`ir.fixed` and `ir.tuple`), 0 failed, and skips only the 176 cases of
-`v2-binding`, which are S7b's. The whole run takes a few seconds, plus about five
+must equal that walk. The lane runs **every** case of the seven `v2-*`
+categories (1,628: 839 at `ir.core` alone, 613 that S10d added at `ir.fixed`
+and `ir.tuple`, and 176 binding cases), 0 failed and 0 skipped. The whole run
+takes a few seconds, plus about five
 seconds for the three sequential walks of the 2^24-case suite (25 million cases,
 no allocation per case).
 
@@ -334,9 +354,9 @@ meter is the corpus runner's, S7b; this lane's meter stays the conservative one.
 
 ### What is not here
 
-The corpus **session**, the binding (`evidence.bindings` v2 directives), the
+The corpus **session**, filesystem source resolution, subject invocation,
 manifest writer and `check`, `conformance_sha256`/`conformance_run`, the
-`ensures`/`inout` machinery and the aliasing fixtures are S7b; moving
+`ensures`/`inout` machinery and the aliasing fixtures are later S7b work; moving
 `typescript/ct-compare` to a v2 corpus is S7c, and with it the `not_live` of the
 `eq_u64` control, which needs this library's corpus reader behind the v2 manifest
 (the control itself, `ignore-high-bit`, is live here since S10f). `ir.data`

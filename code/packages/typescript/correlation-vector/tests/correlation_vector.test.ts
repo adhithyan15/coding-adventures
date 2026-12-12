@@ -15,7 +15,7 @@
  *   8. Edge cases         — unknown cvId ops, merge with origin, toJsonString/fromJsonString
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import {
   CVLog,
   type Origin,
@@ -38,7 +38,7 @@ describe("Root lifecycle", () => {
     const cvId = log.create(makeOrigin("app.ts", "5:12"));
 
     // The ID must match base.N: 8 hex chars, dot, one or more digits.
-    expect(cvId).toMatch(/^[0-9a-f]{8}\.\d+$/);
+    expect(/^[0-9a-f]{8}\.\d+$/.test(cvId)).toBe(true);
 
     // The entry must exist in the log.
     const entry = log.get(cvId);
@@ -55,7 +55,7 @@ describe("Root lifecycle", () => {
     const log = new CVLog();
     const cvId = log.create();
 
-    expect(cvId).toMatch(/^00000000\.\d+$/);
+    expect(/^00000000\.\d+$/.test(cvId)).toBe(true);
     const entry = log.get(cvId);
     expect(entry!.origin).toBeNull();
   });
@@ -290,7 +290,7 @@ describe("Merging", () => {
     const b = log.create(makeOrigin("b.ts", "1:0"));
 
     const mergedId = log.merge([a, b]);
-    expect(mergedId).toMatch(/^00000000\.\d+$/);
+    expect(/^00000000\.\d+$/.test(mergedId)).toBe(true);
   });
 
   it("merged CV has origin-based base when origin is given", () => {
@@ -300,7 +300,7 @@ describe("Merging", () => {
 
     const mergedId = log.merge([a, b], makeOrigin("join_stage", "a.id=b.id"));
     // Base should NOT be 00000000 — it should be a hash of the join origin.
-    expect(mergedId).not.toMatch(/^00000000\./);
+    expect(/^00000000\./.test(mergedId)).toBe(false);
     const entry = log.get(mergedId);
     expect(entry!.origin?.source).toBe("join_stage");
   });
@@ -403,7 +403,7 @@ describe("Disabled log", () => {
     const log = new CVLog(false);
     const cvId = log.create(makeOrigin("app.ts", "5:12"));
 
-    expect(cvId).toMatch(/^[0-9a-f]{8}\.\d+$/);
+    expect(/^[0-9a-f]{8}\.\d+$/.test(cvId)).toBe(true);
   });
 
   it("get returns undefined when disabled", () => {
@@ -448,7 +448,7 @@ describe("Disabled log", () => {
     const b = log.create(makeOrigin("b.ts", "1:0"));
     const mergedId = log.merge([a, b]);
 
-    expect(mergedId).toMatch(/^00000000\.\d+$/);
+    expect(/^00000000\.\d+$/.test(mergedId)).toBe(true);
     expect(log.get(mergedId)).toBeUndefined();
   });
 
@@ -543,7 +543,11 @@ describe("Serialization roundtrip", () => {
       expect(rEntry!.deleted).toEqual(entry.deleted);
 
       if (entry.origin) {
-        expect(rEntry!.origin).toEqual(entry.origin);
+        expect(rEntry!.origin).not.toBeNull();
+        expect(rEntry!.origin!.source).toBe(entry.origin.source);
+        expect(rEntry!.origin!.location).toBe(entry.origin.location);
+        expect(rEntry!.origin!.timestamp).toBe(entry.origin.timestamp);
+        expect(rEntry!.origin!.meta).toEqual(entry.origin.meta);
       } else {
         expect(rEntry!.origin).toBeNull();
       }
@@ -752,18 +756,18 @@ describe("Edge cases", () => {
     };
     const entry = serialized.entries[r];
 
-    expect(entry).toHaveProperty("parent_ids");
-    expect(entry).not.toHaveProperty("parentIds");
-    expect(entry).toHaveProperty("contributions");
-    expect(entry).toHaveProperty("deleted");
-    expect(entry).toHaveProperty("origin");
+    expect(Object.prototype.hasOwnProperty.call(entry, "parent_ids")).toBe(true);
+    expect(Object.prototype.hasOwnProperty.call(entry, "parentIds")).toBe(false);
+    expect(Object.prototype.hasOwnProperty.call(entry, "contributions")).toBe(true);
+    expect(Object.prototype.hasOwnProperty.call(entry, "deleted")).toBe(true);
+    expect(Object.prototype.hasOwnProperty.call(entry, "origin")).toBe(true);
   });
 
   it("serialized log has pass_order key (snake_case)", () => {
     const log = new CVLog();
     const serialized = log.serialize() as Record<string, unknown>;
-    expect(serialized).toHaveProperty("pass_order");
-    expect(serialized).not.toHaveProperty("passOrder");
+    expect(Object.prototype.hasOwnProperty.call(serialized, "pass_order")).toBe(true);
+    expect(Object.prototype.hasOwnProperty.call(serialized, "passOrder")).toBe(false);
   });
 
   it("deep chain with branches: A→(B,C); B→D; ancestors(D)=[B,A]", () => {
@@ -819,7 +823,7 @@ describe("Edge cases", () => {
 
 // ─── Edge-branch coverage ────────────────────────────────────────────────────
 //
-// The branches below are the ones vitest 4's stricter v8 counter flagged as
+// The branches below are the ones the v8 coverage counter flagged as
 // unhit: the false sides of `passOrder.includes`, `visited.has`, `if (entry)`,
 // and the malformed-id guards inside `_reconstructCounters`.
 
@@ -837,8 +841,8 @@ describe("edge branch coverage", () => {
   it("ancestors handles diamond parents (visited dedupe + missing entry)", () => {
     const log = new CVLog();
     const root = log.create(makeOrigin("a", "1"));
-    const left = log.derive(root, "split-l");
-    const right = log.derive(root, "split-r");
+    const left = log.derive(root, makeOrigin("a", "split-l"));
+    const right = log.derive(root, makeOrigin("a", "split-r"));
     const merged = log.merge([left, right], makeOrigin("a", "merge"));
     expect(log.ancestors(merged).filter((id) => id === root)).toHaveLength(1);
 
@@ -851,8 +855,8 @@ describe("edge branch coverage", () => {
   it("descendants dedupes shared descendants", () => {
     const log = new CVLog();
     const root = log.create(makeOrigin("a", "1"));
-    const c1 = log.derive(root, "c1");
-    const c2 = log.derive(root, "c2");
+    const c1 = log.derive(root, makeOrigin("a", "c1"));
+    const c2 = log.derive(root, makeOrigin("a", "c2"));
     log.merge([c1, c2], makeOrigin("a", "m"));
     const desc = log.descendants(root);
     expect(new Set(desc).size).toBe(desc.length);
@@ -861,17 +865,17 @@ describe("edge branch coverage", () => {
   it("lineage skips dangling ancestor entries (path's `if (e)` false branch)", () => {
     const log = new CVLog();
     const root = log.create(makeOrigin("a", "1"));
-    const child = log.derive(root, "step");
+    const child = log.derive(root, makeOrigin("a", "step"));
     const entry = log.get(child)!;
     (entry.parentIds as string[]).push("ghost");
-    expect(log.lineage(child).every((e) => e.cvId !== "ghost")).toBe(true);
+    expect(log.lineage(child).every((e) => e.id !== "ghost")).toBe(true);
   });
 
   it("deserialize tolerates malformed ids (_reconstructCounters guards)", () => {
     const log = new CVLog();
     const a = log.create(makeOrigin("a", "1"));
     log.create(makeOrigin("a", "2"));
-    const child = log.derive(a, "c");
+    const child = log.derive(a, makeOrigin("a", "c"));
     const ser = log.serialize() as Record<string, unknown>;
     const entries = ser.entries as Record<string, unknown>;
     entries["malformed"] = { cvId: "malformed", origin: makeOrigin("a", "1"), parentIds: [], contributions: [] };

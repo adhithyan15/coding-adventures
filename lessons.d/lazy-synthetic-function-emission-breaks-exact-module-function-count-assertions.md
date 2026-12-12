@@ -1,3 +1,7 @@
+---
+category: Compiler / VM / language pipeline
+---
+
 # Lazy synthetic-function emission breaks exact module-function-count assertions
 
 BA2 (BASIC multi-item PRINT) appends two synthetic helper functions

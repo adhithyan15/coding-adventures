@@ -1,5 +1,8 @@
 # Changelog
 
+- Run this package's test suite with package-scoped optimization while retaining
+  debug assertions and integer overflow checks; production profiles are unchanged.
+
 - Promote IPP printers from discovery-only coverage to bounded credential-free
   local status inspection while keeping print, job, queue, arbitrary attribute,
   credential, and IPPS trust surfaces out of scope.

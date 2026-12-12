@@ -1,10 +1,10 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import {
   fitMinMaxScaler,
   fitStandardScaler,
   transformMinMax,
   transformStandard,
-} from "../src/index";
+} from "../src/index.js";
 
 const rows = [
   [1000, 3, 1],

@@ -66,7 +66,8 @@ final big = pcg.nextU64();
 ```bash
 cd code/packages/dart/rng
 dart pub get
-dart test
+dart run test/conformance_test.dart
+dart run test/rng_test.dart
 ```
 
 Or use the repo build tool:

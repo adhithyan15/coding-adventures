@@ -1,3 +1,7 @@
+---
+category: TypeScript / JavaScript
+---
+
 # Matching the other event is not a reason two handlers may do the same thing
 
 2026-09-13.

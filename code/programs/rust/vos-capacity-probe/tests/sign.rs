@@ -1226,7 +1226,7 @@ fn a_verify_with_a_row_difference_is_refused_and_names_it() {
                 .expect("an A1 row")
                 .propagations += 1;
         },
-        "does not reproduce the recording: 1 row difference(s) and 0 decision difference(s); \
+        "does not reproduce the recording: 1 row difference(s), 0 decision difference(s), and 0 boundary-ceiling finding(s); \
          first: ",
     );
     refused_with(

@@ -6,678 +6,642 @@
 -- resolution, dot segment removal, roundtrip fidelity, historical URLs,
 -- IPv6, and edge cases.
 --
--- We use the busted test framework with describe/it blocks.
--- Each test group focuses on one aspect of the parser, making it easy
--- to locate failures and understand what each test verifies.
+-- Uses coding_adventures.test_bootstrap (Harness.Suite, Expect.expect, TAP v14).
+
+package.path = "../src/?.lua;../src/?/init.lua;../../test_bootstrap/src/?.lua;../../test_bootstrap/src/?/init.lua;" .. package.path
 
 local m = require("coding_adventures.url_parser")
+local tb = require("coding_adventures.test_bootstrap")
+local Harness = tb.Harness
+local Verdict = tb.Verdict
+local expect = tb.Expect.expect
+
+local suite = Harness.Suite.new()
+local function test(id, fn)
+    suite:add(id, function()
+        fn()
+        return Verdict.pass()
+    end)
+end
 
 -- ============================================================================
 -- Version
 -- ============================================================================
 
-describe("url-parser", function()
-    it("has a VERSION", function()
-        assert.is_not_nil(m.VERSION)
-        assert.equals("0.1.0", m.VERSION)
-    end)
-
-    -- ========================================================================
-    -- Basic Parsing
-    -- ========================================================================
-    -- These tests verify that common URLs are parsed into the expected
-    -- components. They cover the most frequent URL patterns.
-
-    describe("basic parsing", function()
-        it("parses a simple HTTP URL", function()
-            local url, err = m.parse("http://example.com")
-            assert.is_nil(err)
-            assert.equals("http", url.scheme)
-            assert.equals("example.com", url.host)
-            assert.equals("/", url.path)
-            assert.is_nil(url.query)
-            assert.is_nil(url.fragment)
-            assert.is_nil(url.userinfo)
-            assert.is_nil(url.port)
-        end)
-
-        it("parses a URL with all components", function()
-            local url, err = m.parse("https://user:pass@example.com:8080/path/to/page?q=1&lang=en#section2")
-            assert.is_nil(err)
-            assert.equals("https", url.scheme)
-            assert.equals("user:pass", url.userinfo)
-            assert.equals("example.com", url.host)
-            assert.equals(8080, url.port)
-            assert.equals("/path/to/page", url.path)
-            assert.equals("q=1&lang=en", url.query)
-            assert.equals("section2", url.fragment)
-        end)
-
-        it("parses a URL with path only", function()
-            local url, err = m.parse("http://example.com/path/to/resource")
-            assert.is_nil(err)
-            assert.equals("http", url.scheme)
-            assert.equals("example.com", url.host)
-            assert.equals("/path/to/resource", url.path)
-        end)
-
-        it("parses a URL with query only", function()
-            local url, err = m.parse("http://example.com?search=hello")
-            assert.is_nil(err)
-            assert.equals("http", url.scheme)
-            assert.equals("example.com", url.host)
-            assert.equals("search=hello", url.query)
-        end)
-
-        it("parses a URL with fragment only", function()
-            local url, err = m.parse("http://example.com#top")
-            assert.is_nil(err)
-            assert.equals("http", url.scheme)
-            assert.equals("example.com", url.host)
-            assert.equals("top", url.fragment)
-        end)
-
-        it("preserves the raw input", function()
-            local raw = "HTTP://Example.COM/Path"
-            local url, err = m.parse(raw)
-            assert.is_nil(err)
-            assert.equals(raw, url.raw)
-        end)
-    end)
-
-    -- ========================================================================
-    -- Component Extraction
-    -- ========================================================================
-
-    describe("component extraction", function()
-        it("extracts userinfo with special characters", function()
-            local url, err = m.parse("http://admin%40host:p%40ss@example.com/")
-            assert.is_nil(err)
-            assert.equals("admin%40host:p%40ss", url.userinfo)
-            assert.equals("example.com", url.host)
-        end)
-
-        it("handles URL with empty path after host", function()
-            local url, err = m.parse("http://example.com")
-            assert.is_nil(err)
-            assert.equals("/", url.path)
-        end)
-
-        it("handles multiple query parameters", function()
-            local url, err = m.parse("http://example.com/search?q=test&page=2&sort=asc")
-            assert.is_nil(err)
-            assert.equals("q=test&page=2&sort=asc", url.query)
-        end)
-
-        it("handles fragment with special characters", function()
-            local url, err = m.parse("http://example.com/page#section/2/part-a")
-            assert.is_nil(err)
-            assert.equals("section/2/part-a", url.fragment)
-        end)
-
-        it("handles query and fragment together", function()
-            local url, err = m.parse("http://example.com/path?q=1#frag")
-            assert.is_nil(err)
-            assert.equals("q=1", url.query)
-            assert.equals("frag", url.fragment)
-        end)
-    end)
-
-    -- ========================================================================
-    -- Case Normalization
-    -- ========================================================================
-    -- Schemes and hosts are case-insensitive per the RFCs, so we normalize
-    -- them to lowercase. Paths, queries, and fragments are case-sensitive.
-
-    describe("case normalization", function()
-        it("lowercases the scheme", function()
-            local url, err = m.parse("HTTP://example.com")
-            assert.is_nil(err)
-            assert.equals("http", url.scheme)
-        end)
-
-        it("lowercases the host", function()
-            local url, err = m.parse("http://EXAMPLE.COM")
-            assert.is_nil(err)
-            assert.equals("example.com", url.host)
-        end)
-
-        it("preserves path case", function()
-            local url, err = m.parse("http://example.com/Path/To/Page")
-            assert.is_nil(err)
-            assert.equals("/Path/To/Page", url.path)
-        end)
-
-        it("preserves query case", function()
-            local url, err = m.parse("http://example.com?Key=Value")
-            assert.is_nil(err)
-            assert.equals("Key=Value", url.query)
-        end)
-
-        it("preserves fragment case", function()
-            local url, err = m.parse("http://example.com#Section")
-            assert.is_nil(err)
-            assert.equals("Section", url.fragment)
-        end)
-    end)
-
-    -- ========================================================================
-    -- Port Handling
-    -- ========================================================================
-
-    describe("port handling", function()
-        it("parses explicit port", function()
-            local url, err = m.parse("http://example.com:9090/path")
-            assert.is_nil(err)
-            assert.equals(9090, url.port)
-        end)
-
-        it("effective_port returns explicit port when present", function()
-            local url = m.parse("http://example.com:9090")
-            assert.equals(9090, m.effective_port(url))
-        end)
-
-        it("effective_port returns default port for http", function()
-            local url = m.parse("http://example.com")
-            assert.equals(80, m.effective_port(url))
-        end)
-
-        it("effective_port returns default port for https", function()
-            local url = m.parse("https://example.com")
-            assert.equals(443, m.effective_port(url))
-        end)
-
-        it("effective_port returns default port for ftp", function()
-            local url = m.parse("ftp://files.example.com")
-            assert.equals(21, m.effective_port(url))
-        end)
-
-        it("effective_port returns nil for unknown scheme", function()
-            local url = m.parse("custom://example.com")
-            assert.is_nil(m.effective_port(url))
-        end)
-    end)
-
-    -- ========================================================================
-    -- Authority Reconstruction
-    -- ========================================================================
-
-    describe("authority", function()
-        it("reconstructs simple authority", function()
-            local url = m.parse("http://example.com")
-            assert.equals("example.com", m.authority(url))
-        end)
-
-        it("reconstructs authority with port", function()
-            local url = m.parse("http://example.com:8080")
-            assert.equals("example.com:8080", m.authority(url))
-        end)
-
-        it("reconstructs authority with userinfo", function()
-            local url = m.parse("http://user@example.com")
-            assert.equals("user@example.com", m.authority(url))
-        end)
-
-        it("reconstructs full authority", function()
-            local url = m.parse("http://user:pass@example.com:8080")
-            assert.equals("user:pass@example.com:8080", m.authority(url))
-        end)
-
-        it("returns empty string for no-authority URL", function()
-            local url = m.parse("mailto:user@example.com")
-            assert.equals("", m.authority(url))
-        end)
-    end)
-
-    -- ========================================================================
-    -- Invalid Inputs
-    -- ========================================================================
-
-    describe("invalid inputs", function()
-        it("rejects empty string", function()
-            local url, err = m.parse("")
-            assert.is_nil(url)
-            assert.equals("missing_scheme", err)
-        end)
-
-        it("rejects nil input", function()
-            local url, err = m.parse(nil)
-            assert.is_nil(url)
-            assert.equals("missing_scheme", err)
-        end)
-
-        it("rejects string without scheme", function()
-            local url, err = m.parse("://example.com")
-            assert.is_nil(url)
-            -- No valid scheme before ://
-        end)
-
-        it("rejects scheme starting with digit", function()
-            local url, err = m.parse("1http://example.com")
-            assert.is_nil(url)
-        end)
-    end)
-
-    -- ========================================================================
-    -- Percent-Encoding
-    -- ========================================================================
-    -- Percent-encoding converts unsafe characters to %XX hex sequences.
-    -- The unreserved set (A-Za-z0-9-_.~/) is NOT encoded.
-
-    describe("percent_encode", function()
-        it("does not encode unreserved characters", function()
-            assert.equals("abcABC012", m.percent_encode("abcABC012"))
-        end)
-
-        it("does not encode hyphens, underscores, dots, tildes", function()
-            assert.equals("-_.~", m.percent_encode("-_.~"))
-        end)
-
-        it("does not encode slashes", function()
-            assert.equals("/path/to/file", m.percent_encode("/path/to/file"))
-        end)
-
-        it("encodes spaces", function()
-            assert.equals("hello%20world", m.percent_encode("hello world"))
-        end)
-
-        it("encodes special characters", function()
-            assert.equals("%40%23%24%25", m.percent_encode("@#$%"))
-        end)
-
-        it("encodes non-ASCII bytes", function()
-            -- The euro sign in UTF-8 is 0xE2 0x82 0xAC
-            local encoded = m.percent_encode("\xC3\xA9")  -- e with acute accent (UTF-8)
-            assert.equals("%C3%A9", encoded)
-        end)
-
-        it("handles empty string", function()
-            assert.equals("", m.percent_encode(""))
-        end)
-    end)
-
-    -- ========================================================================
-    -- Percent-Decoding
-    -- ========================================================================
-
-    describe("percent_decode", function()
-        it("decodes %20 to space", function()
-            local result, err = m.percent_decode("hello%20world")
-            assert.is_nil(err)
-            assert.equals("hello world", result)
-        end)
-
-        it("decodes uppercase hex", function()
-            local result, err = m.percent_decode("%41%42%43")
-            assert.is_nil(err)
-            assert.equals("ABC", result)
-        end)
-
-        it("decodes lowercase hex", function()
-            local result, err = m.percent_decode("%61%62%63")
-            assert.is_nil(err)
-            assert.equals("abc", result)
-        end)
-
-        it("passes through unreserved characters", function()
-            local result, err = m.percent_decode("hello")
-            assert.is_nil(err)
-            assert.equals("hello", result)
-        end)
-
-        it("rejects truncated percent encoding", function()
-            local result, err = m.percent_decode("hello%2")
-            assert.is_nil(result)
-            assert.equals("invalid_percent_encoding", err)
-        end)
-
-        it("rejects invalid hex digits", function()
-            local result, err = m.percent_decode("hello%GG")
-            assert.is_nil(result)
-            assert.equals("invalid_percent_encoding", err)
-        end)
-
-        it("handles empty string", function()
-            local result, err = m.percent_decode("")
-            assert.is_nil(err)
-            assert.equals("", result)
-        end)
-
-        it("decodes mixed encoded and plain text", function()
-            local result, err = m.percent_decode("path%2Fto%2Ffile")
-            assert.is_nil(err)
-            assert.equals("path/to/file", result)
-        end)
-    end)
-
-    -- ========================================================================
-    -- Relative URL Resolution
-    -- ========================================================================
-    -- Relative URLs are resolved against a base URL. This is how browsers
-    -- interpret relative links in HTML pages.
-
-    describe("resolve", function()
-        local base = "http://a.com/b/c/d?q=1#f"
-
-        it("resolves empty reference (returns base without fragment)", function()
-            local url, err = m.resolve(base, "")
-            assert.is_nil(err)
-            assert.equals("http", url.scheme)
-            assert.equals("a.com", url.host)
-            assert.equals("/b/c/d", url.path)
-            assert.equals("q=1", url.query)
-            assert.is_nil(url.fragment)
-        end)
-
-        it("resolves fragment-only reference", function()
-            local url, err = m.resolve(base, "#new")
-            assert.is_nil(err)
-            assert.equals("http", url.scheme)
-            assert.equals("a.com", url.host)
-            assert.equals("/b/c/d", url.path)
-            assert.equals("q=1", url.query)
-            assert.equals("new", url.fragment)
-        end)
-
-        it("resolves absolute URL (has scheme)", function()
-            local url, err = m.resolve(base, "https://other.com/page")
-            assert.is_nil(err)
-            assert.equals("https", url.scheme)
-            assert.equals("other.com", url.host)
-            assert.equals("/page", url.path)
-        end)
-
-        it("resolves scheme-relative reference", function()
-            local url, err = m.resolve(base, "//other.com/page")
-            assert.is_nil(err)
-            assert.equals("http", url.scheme)
-            assert.equals("other.com", url.host)
-            assert.equals("/page", url.path)
-        end)
-
-        it("resolves absolute path reference", function()
-            local url, err = m.resolve(base, "/new/path")
-            assert.is_nil(err)
-            assert.equals("http", url.scheme)
-            assert.equals("a.com", url.host)
-            assert.equals("/new/path", url.path)
-            assert.is_nil(url.query)
-        end)
-
-        it("resolves relative path reference", function()
-            local url, err = m.resolve(base, "g")
-            assert.is_nil(err)
-            assert.equals("http", url.scheme)
-            assert.equals("a.com", url.host)
-            assert.equals("/b/c/g", url.path)
-        end)
-
-        it("resolves relative path with query", function()
-            local url, err = m.resolve(base, "g?y=2")
-            assert.is_nil(err)
-            assert.equals("/b/c/g", url.path)
-            assert.equals("y=2", url.query)
-        end)
-
-        it("resolves query-only reference", function()
-            local url, err = m.resolve(base, "?newquery")
-            assert.is_nil(err)
-            assert.equals("/b/c/d", url.path)
-            assert.equals("newquery", url.query)
-        end)
-
-        it("resolves relative path with fragment", function()
-            local url, err = m.resolve(base, "g#s")
-            assert.is_nil(err)
-            assert.equals("/b/c/g", url.path)
-            assert.equals("s", url.fragment)
-        end)
-    end)
-
-    -- ========================================================================
-    -- Dot Segment Removal
-    -- ========================================================================
-    -- Dot segments (. and ..) in paths must be resolved. These tests verify
-    -- that our remove_dot_segments function works correctly through resolve.
-
-    describe("dot segments", function()
-        local base = "http://a.com/b/c/d"
-
-        it("resolves ./g to /b/c/g", function()
-            local url = m.resolve(base, "./g")
-            assert.equals("/b/c/g", url.path)
-        end)
-
-        it("resolves ../g to /b/g", function()
-            local url = m.resolve(base, "../g")
-            assert.equals("/b/g", url.path)
-        end)
-
-        it("resolves ../../g to /g", function()
-            local url = m.resolve(base, "../../g")
-            assert.equals("/g", url.path)
-        end)
-
-        it("resolves ../../../g (above root) to /g", function()
-            local url = m.resolve(base, "../../../g")
-            assert.equals("/g", url.path)
-        end)
-
-        it("resolves /a/b/c/./../../g to /a/g", function()
-            local url = m.resolve(base, "/a/b/c/./../../g")
-            assert.equals("/a/g", url.path)
-        end)
-
-        it("resolves . to /b/c/", function()
-            local url = m.resolve(base, ".")
-            assert.equals("/b/c/", url.path)
-        end)
-
-        it("resolves .. to /b/", function()
-            local url = m.resolve(base, "..")
-            assert.equals("/b/", url.path)
-        end)
-    end)
-
-    -- ========================================================================
-    -- Roundtrip (parse -> to_url_string)
-    -- ========================================================================
-    -- A good parser should be able to reconstruct a URL string from its
-    -- parsed components that is functionally equivalent to the original.
-
-    describe("roundtrip", function()
-        it("roundtrips a simple URL", function()
-            local url = m.parse("http://example.com/path")
-            assert.equals("http://example.com/path", m.to_url_string(url))
-        end)
-
-        it("roundtrips a URL with all components", function()
-            local url = m.parse("https://user:pass@example.com:8080/path?q=1#frag")
-            assert.equals("https://user:pass@example.com:8080/path?q=1#frag", m.to_url_string(url))
-        end)
-
-        it("roundtrips a URL with query only", function()
-            local url = m.parse("http://example.com?key=value")
-            assert.equals("http://example.com/?key=value", m.to_url_string(url))
-        end)
-
-        it("roundtrips a mailto URL", function()
-            local url = m.parse("mailto:user@example.com")
-            assert.equals("mailto:user@example.com", m.to_url_string(url))
-        end)
-
-        it("roundtrips ftp URL", function()
-            local url = m.parse("ftp://files.example.com/pub/readme.txt")
-            assert.equals("ftp://files.example.com/pub/readme.txt", m.to_url_string(url))
-        end)
-    end)
-
-    -- ========================================================================
-    -- Historical / Scheme-Path URLs
-    -- ========================================================================
-    -- Some URL schemes don't use authority (no "//"). For example:
-    --   mailto:user@example.com
-    --   tel:+1-555-0100
-    --   urn:isbn:0451450523
-
-    describe("historical/scheme-path URLs", function()
-        it("parses mailto URL", function()
-            local url, err = m.parse("mailto:user@example.com")
-            assert.is_nil(err)
-            assert.equals("mailto", url.scheme)
-            assert.equals("user@example.com", url.path)
-            assert.is_nil(url.host)
-        end)
-
-        it("parses tel URL", function()
-            local url, err = m.parse("tel:+1-555-0100")
-            assert.is_nil(err)
-            assert.equals("tel", url.scheme)
-            assert.equals("+1-555-0100", url.path)
-        end)
-
-        it("parses urn URL", function()
-            local url, err = m.parse("urn:isbn:0451450523")
-            assert.is_nil(err)
-            assert.equals("urn", url.scheme)
-            assert.equals("isbn:0451450523", url.path)
-        end)
-
-        it("parses data URL", function()
-            local url, err = m.parse("data:text/plain;base64,SGVsbG8=")
-            assert.is_nil(err)
-            assert.equals("data", url.scheme)
-            assert.equals("text/plain;base64,SGVsbG8=", url.path)
-        end)
-
-        it("parses mailto with query (subject)", function()
-            local url, err = m.parse("mailto:user@example.com?subject=Hello")
-            assert.is_nil(err)
-            assert.equals("mailto", url.scheme)
-            assert.equals("user@example.com", url.path)
-            assert.equals("subject=Hello", url.query)
-        end)
-    end)
-
-    -- ========================================================================
-    -- IPv6
-    -- ========================================================================
-    -- IPv6 addresses in URLs are enclosed in square brackets: [::1]
-
-    describe("IPv6", function()
-        it("parses IPv6 localhost", function()
-            local url, err = m.parse("http://[::1]/path")
-            assert.is_nil(err)
-            assert.equals("[::1]", url.host)
-            assert.equals("/path", url.path)
-        end)
-
-        it("parses IPv6 with port", function()
-            local url, err = m.parse("http://[::1]:8080/path")
-            assert.is_nil(err)
-            assert.equals("[::1]", url.host)
-            assert.equals(8080, url.port)
-            assert.equals("/path", url.path)
-        end)
-
-        it("parses full IPv6 address", function()
-            local url, err = m.parse("http://[2001:db8::1]/")
-            assert.is_nil(err)
-            assert.equals("[2001:db8::1]", url.host)
-        end)
-
-        it("parses IPv6 with userinfo", function()
-            local url, err = m.parse("http://user@[::1]:3000/")
-            assert.is_nil(err)
-            assert.equals("user", url.userinfo)
-            assert.equals("[::1]", url.host)
-            assert.equals(3000, url.port)
-        end)
-    end)
-
-    -- ========================================================================
-    -- Edge Cases
-    -- ========================================================================
-
-    describe("edge cases", function()
-        it("handles URL with empty query", function()
-            local url, err = m.parse("http://example.com/path?")
-            assert.is_nil(err)
-            assert.equals("", url.query)
-        end)
-
-        it("handles URL with empty fragment", function()
-            local url, err = m.parse("http://example.com/path#")
-            assert.is_nil(err)
-            assert.equals("", url.fragment)
-        end)
-
-        it("handles URL with port but no path", function()
-            local url, err = m.parse("http://example.com:3000")
-            assert.is_nil(err)
-            assert.equals("example.com", url.host)
-            assert.equals(3000, url.port)
-            assert.equals("/", url.path)
-        end)
-
-        it("handles deeply nested path", function()
-            local url, err = m.parse("http://example.com/a/b/c/d/e/f/g")
-            assert.is_nil(err)
-            assert.equals("/a/b/c/d/e/f/g", url.path)
-        end)
-
-        it("handles scheme with plus and dot", function()
-            local url, err = m.parse("svn+ssh://example.com/repo")
-            assert.is_nil(err)
-            assert.equals("svn+ssh", url.scheme)
-        end)
-
-        it("handles scheme with hyphen", function()
-            local url, err = m.parse("coap-tcp://example.com/path")
-            assert.is_nil(err)
-            assert.equals("coap-tcp", url.scheme)
-        end)
-
-        it("handles URL with only scheme and host", function()
-            local url, err = m.parse("http://localhost")
-            assert.is_nil(err)
-            assert.equals("localhost", url.host)
-            assert.equals("/", url.path)
-        end)
-
-        it("handles URL with trailing slash", function()
-            local url, err = m.parse("http://example.com/")
-            assert.is_nil(err)
-            assert.equals("/", url.path)
-        end)
-
-        it("handles URL with numeric host (IPv4)", function()
-            local url, err = m.parse("http://127.0.0.1:8080/path")
-            assert.is_nil(err)
-            assert.equals("127.0.0.1", url.host)
-            assert.equals(8080, url.port)
-        end)
-
-        it("handles URL with query containing hash-like characters", function()
-            -- The first # always starts the fragment
-            local url, err = m.parse("http://example.com/path?q=a%23b#frag")
-            assert.is_nil(err)
-            assert.equals("q=a%23b", url.query)
-            assert.equals("frag", url.fragment)
-        end)
-
-        it("handles to_url_string with no host (scheme:path)", function()
-            local url = m.parse("mailto:test@example.com")
-            local s = m.to_url_string(url)
-            assert.equals("mailto:test@example.com", s)
-        end)
-
-        it("percent_encode then percent_decode roundtrips", function()
-            local original = "hello world@test#value"
-            local encoded = m.percent_encode(original)
-            local decoded, err = m.percent_decode(encoded)
-            assert.is_nil(err)
-            assert.equals(original, decoded)
-        end)
-    end)
+test("url-parser/has-version", function()
+    expect(m.VERSION).is_not.to_be_nil()
+    expect(m.VERSION).to_be("0.1.0")
 end)
+
+-- ============================================================================
+-- Basic Parsing
+-- ============================================================================
+
+test("url-parser/basic-parsing/simple-http-url", function()
+    local url, err = m.parse("http://example.com")
+    expect(err).to_be_nil()
+    expect(url.scheme).to_be("http")
+    expect(url.host).to_be("example.com")
+    expect(url.path).to_be("/")
+    expect(url.query).to_be_nil()
+    expect(url.fragment).to_be_nil()
+    expect(url.userinfo).to_be_nil()
+    expect(url.port).to_be_nil()
+end)
+
+test("url-parser/basic-parsing/all-components", function()
+    local url, err = m.parse("https://user:pass@example.com:8080/path/to/page?q=1&lang=en#section2")
+    expect(err).to_be_nil()
+    expect(url.scheme).to_be("https")
+    expect(url.userinfo).to_be("user:pass")
+    expect(url.host).to_be("example.com")
+    expect(url.port).to_be(8080)
+    expect(url.path).to_be("/path/to/page")
+    expect(url.query).to_be("q=1&lang=en")
+    expect(url.fragment).to_be("section2")
+end)
+
+test("url-parser/basic-parsing/path-only", function()
+    local url, err = m.parse("http://example.com/path/to/resource")
+    expect(err).to_be_nil()
+    expect(url.scheme).to_be("http")
+    expect(url.host).to_be("example.com")
+    expect(url.path).to_be("/path/to/resource")
+end)
+
+test("url-parser/basic-parsing/query-only", function()
+    local url, err = m.parse("http://example.com?search=hello")
+    expect(err).to_be_nil()
+    expect(url.scheme).to_be("http")
+    expect(url.host).to_be("example.com")
+    expect(url.query).to_be("search=hello")
+end)
+
+test("url-parser/basic-parsing/fragment-only", function()
+    local url, err = m.parse("http://example.com#top")
+    expect(err).to_be_nil()
+    expect(url.scheme).to_be("http")
+    expect(url.host).to_be("example.com")
+    expect(url.fragment).to_be("top")
+end)
+
+test("url-parser/basic-parsing/preserves-raw-input", function()
+    local raw = "HTTP://Example.COM/Path"
+    local url, err = m.parse(raw)
+    expect(err).to_be_nil()
+    expect(url.raw).to_be(raw)
+end)
+
+-- ============================================================================
+-- Component Extraction
+-- ============================================================================
+
+test("url-parser/component-extraction/userinfo-special-chars", function()
+    local url, err = m.parse("http://admin%40host:p%40ss@example.com/")
+    expect(err).to_be_nil()
+    expect(url.userinfo).to_be("admin%40host:p%40ss")
+    expect(url.host).to_be("example.com")
+end)
+
+test("url-parser/component-extraction/empty-path-after-host", function()
+    local url, err = m.parse("http://example.com")
+    expect(err).to_be_nil()
+    expect(url.path).to_be("/")
+end)
+
+test("url-parser/component-extraction/multiple-query-params", function()
+    local url, err = m.parse("http://example.com/search?q=test&page=2&sort=asc")
+    expect(err).to_be_nil()
+    expect(url.query).to_be("q=test&page=2&sort=asc")
+end)
+
+test("url-parser/component-extraction/fragment-special-chars", function()
+    local url, err = m.parse("http://example.com/page#section/2/part-a")
+    expect(err).to_be_nil()
+    expect(url.fragment).to_be("section/2/part-a")
+end)
+
+test("url-parser/component-extraction/query-and-fragment-together", function()
+    local url, err = m.parse("http://example.com/path?q=1#frag")
+    expect(err).to_be_nil()
+    expect(url.query).to_be("q=1")
+    expect(url.fragment).to_be("frag")
+end)
+
+-- ============================================================================
+-- Case Normalization
+-- ============================================================================
+
+test("url-parser/case-normalization/lowercases-scheme", function()
+    local url, err = m.parse("HTTP://example.com")
+    expect(err).to_be_nil()
+    expect(url.scheme).to_be("http")
+end)
+
+test("url-parser/case-normalization/lowercases-host", function()
+    local url, err = m.parse("http://EXAMPLE.COM")
+    expect(err).to_be_nil()
+    expect(url.host).to_be("example.com")
+end)
+
+test("url-parser/case-normalization/preserves-path-case", function()
+    local url, err = m.parse("http://example.com/Path/To/Page")
+    expect(err).to_be_nil()
+    expect(url.path).to_be("/Path/To/Page")
+end)
+
+test("url-parser/case-normalization/preserves-query-case", function()
+    local url, err = m.parse("http://example.com?Key=Value")
+    expect(err).to_be_nil()
+    expect(url.query).to_be("Key=Value")
+end)
+
+test("url-parser/case-normalization/preserves-fragment-case", function()
+    local url, err = m.parse("http://example.com#Section")
+    expect(err).to_be_nil()
+    expect(url.fragment).to_be("Section")
+end)
+
+-- ============================================================================
+-- Port Handling
+-- ============================================================================
+
+test("url-parser/port-handling/parses-explicit-port", function()
+    local url, err = m.parse("http://example.com:9090/path")
+    expect(err).to_be_nil()
+    expect(url.port).to_be(9090)
+end)
+
+test("url-parser/port-handling/effective_port-explicit", function()
+    local url = m.parse("http://example.com:9090")
+    expect(m.effective_port(url)).to_be(9090)
+end)
+
+test("url-parser/port-handling/effective_port-http-default", function()
+    local url = m.parse("http://example.com")
+    expect(m.effective_port(url)).to_be(80)
+end)
+
+test("url-parser/port-handling/effective_port-https-default", function()
+    local url = m.parse("https://example.com")
+    expect(m.effective_port(url)).to_be(443)
+end)
+
+test("url-parser/port-handling/effective_port-ftp-default", function()
+    local url = m.parse("ftp://files.example.com")
+    expect(m.effective_port(url)).to_be(21)
+end)
+
+test("url-parser/port-handling/effective_port-unknown-scheme", function()
+    local url = m.parse("custom://example.com")
+    expect(m.effective_port(url)).to_be_nil()
+end)
+
+-- ============================================================================
+-- Authority Reconstruction
+-- ============================================================================
+
+test("url-parser/authority/simple", function()
+    local url = m.parse("http://example.com")
+    expect(m.authority(url)).to_be("example.com")
+end)
+
+test("url-parser/authority/with-port", function()
+    local url = m.parse("http://example.com:8080")
+    expect(m.authority(url)).to_be("example.com:8080")
+end)
+
+test("url-parser/authority/with-userinfo", function()
+    local url = m.parse("http://user@example.com")
+    expect(m.authority(url)).to_be("user@example.com")
+end)
+
+test("url-parser/authority/full", function()
+    local url = m.parse("http://user:pass@example.com:8080")
+    expect(m.authority(url)).to_be("user:pass@example.com:8080")
+end)
+
+test("url-parser/authority/no-authority-url", function()
+    local url = m.parse("mailto:user@example.com")
+    expect(m.authority(url)).to_be("")
+end)
+
+-- ============================================================================
+-- Invalid Inputs
+-- ============================================================================
+
+test("url-parser/invalid-inputs/empty-string", function()
+    local url, err = m.parse("")
+    expect(url).to_be_nil()
+    expect(err).to_be("missing_scheme")
+end)
+
+test("url-parser/invalid-inputs/nil-input", function()
+    local url, err = m.parse(nil)
+    expect(url).to_be_nil()
+    expect(err).to_be("missing_scheme")
+end)
+
+test("url-parser/invalid-inputs/without-scheme", function()
+    local url, _ = m.parse("://example.com")
+    expect(url).to_be_nil()
+end)
+
+test("url-parser/invalid-inputs/scheme-starting-with-digit", function()
+    local url, _ = m.parse("1http://example.com")
+    expect(url).to_be_nil()
+end)
+
+-- ============================================================================
+-- Percent-Encoding
+-- ============================================================================
+
+test("url-parser/percent_encode/unreserved-chars", function()
+    expect(m.percent_encode("abcABC012")).to_be("abcABC012")
+end)
+
+test("url-parser/percent_encode/hyphens-underscores-dots-tildes", function()
+    expect(m.percent_encode("-_.~")).to_be("-_.~")
+end)
+
+test("url-parser/percent_encode/slashes", function()
+    expect(m.percent_encode("/path/to/file")).to_be("/path/to/file")
+end)
+
+test("url-parser/percent_encode/spaces", function()
+    expect(m.percent_encode("hello world")).to_be("hello%20world")
+end)
+
+test("url-parser/percent_encode/special-chars", function()
+    expect(m.percent_encode("@#$%")).to_be("%40%23%24%25")
+end)
+
+test("url-parser/percent_encode/non-ascii-bytes", function()
+    local encoded = m.percent_encode("\xC3\xA9")
+    expect(encoded).to_be("%C3%A9")
+end)
+
+test("url-parser/percent_encode/empty-string", function()
+    expect(m.percent_encode("")).to_be("")
+end)
+
+-- ============================================================================
+-- Percent-Decoding
+-- ============================================================================
+
+test("url-parser/percent_decode/percent-20-to-space", function()
+    local result, err = m.percent_decode("hello%20world")
+    expect(err).to_be_nil()
+    expect(result).to_be("hello world")
+end)
+
+test("url-parser/percent_decode/uppercase-hex", function()
+    local result, err = m.percent_decode("%41%42%43")
+    expect(err).to_be_nil()
+    expect(result).to_be("ABC")
+end)
+
+test("url-parser/percent_decode/lowercase-hex", function()
+    local result, err = m.percent_decode("%61%62%63")
+    expect(err).to_be_nil()
+    expect(result).to_be("abc")
+end)
+
+test("url-parser/percent_decode/unreserved-passthrough", function()
+    local result, err = m.percent_decode("hello")
+    expect(err).to_be_nil()
+    expect(result).to_be("hello")
+end)
+
+test("url-parser/percent_decode/rejects-truncated", function()
+    local result, err = m.percent_decode("hello%2")
+    expect(result).to_be_nil()
+    expect(err).to_be("invalid_percent_encoding")
+end)
+
+test("url-parser/percent_decode/rejects-invalid-hex", function()
+    local result, err = m.percent_decode("hello%GG")
+    expect(result).to_be_nil()
+    expect(err).to_be("invalid_percent_encoding")
+end)
+
+test("url-parser/percent_decode/empty-string", function()
+    local result, err = m.percent_decode("")
+    expect(err).to_be_nil()
+    expect(result).to_be("")
+end)
+
+test("url-parser/percent_decode/mixed-encoded-and-plain", function()
+    local result, err = m.percent_decode("path%2Fto%2Ffile")
+    expect(err).to_be_nil()
+    expect(result).to_be("path/to/file")
+end)
+
+-- ============================================================================
+-- Relative URL Resolution
+-- ============================================================================
+
+local RESOLVE_BASE = "http://a.com/b/c/d?q=1#f"
+
+test("url-parser/resolve/empty-reference", function()
+    local url, err = m.resolve(RESOLVE_BASE, "")
+    expect(err).to_be_nil()
+    expect(url.scheme).to_be("http")
+    expect(url.host).to_be("a.com")
+    expect(url.path).to_be("/b/c/d")
+    expect(url.query).to_be("q=1")
+    expect(url.fragment).to_be_nil()
+end)
+
+test("url-parser/resolve/fragment-only", function()
+    local url, err = m.resolve(RESOLVE_BASE, "#new")
+    expect(err).to_be_nil()
+    expect(url.scheme).to_be("http")
+    expect(url.host).to_be("a.com")
+    expect(url.path).to_be("/b/c/d")
+    expect(url.query).to_be("q=1")
+    expect(url.fragment).to_be("new")
+end)
+
+test("url-parser/resolve/absolute-url", function()
+    local url, err = m.resolve(RESOLVE_BASE, "https://other.com/page")
+    expect(err).to_be_nil()
+    expect(url.scheme).to_be("https")
+    expect(url.host).to_be("other.com")
+    expect(url.path).to_be("/page")
+end)
+
+test("url-parser/resolve/scheme-relative", function()
+    local url, err = m.resolve(RESOLVE_BASE, "//other.com/page")
+    expect(err).to_be_nil()
+    expect(url.scheme).to_be("http")
+    expect(url.host).to_be("other.com")
+    expect(url.path).to_be("/page")
+end)
+
+test("url-parser/resolve/absolute-path", function()
+    local url, err = m.resolve(RESOLVE_BASE, "/new/path")
+    expect(err).to_be_nil()
+    expect(url.scheme).to_be("http")
+    expect(url.host).to_be("a.com")
+    expect(url.path).to_be("/new/path")
+    expect(url.query).to_be_nil()
+end)
+
+test("url-parser/resolve/relative-path", function()
+    local url, err = m.resolve(RESOLVE_BASE, "g")
+    expect(err).to_be_nil()
+    expect(url.scheme).to_be("http")
+    expect(url.host).to_be("a.com")
+    expect(url.path).to_be("/b/c/g")
+end)
+
+test("url-parser/resolve/relative-path-with-query", function()
+    local url, err = m.resolve(RESOLVE_BASE, "g?y=2")
+    expect(err).to_be_nil()
+    expect(url.path).to_be("/b/c/g")
+    expect(url.query).to_be("y=2")
+end)
+
+test("url-parser/resolve/query-only", function()
+    local url, err = m.resolve(RESOLVE_BASE, "?newquery")
+    expect(err).to_be_nil()
+    expect(url.path).to_be("/b/c/d")
+    expect(url.query).to_be("newquery")
+end)
+
+test("url-parser/resolve/relative-path-with-fragment", function()
+    local url, err = m.resolve(RESOLVE_BASE, "g#s")
+    expect(err).to_be_nil()
+    expect(url.path).to_be("/b/c/g")
+    expect(url.fragment).to_be("s")
+end)
+
+-- ============================================================================
+-- Dot Segment Removal
+-- ============================================================================
+
+local DOT_BASE = "http://a.com/b/c/d"
+
+test("url-parser/dot-segments/dot-slash-g", function()
+    local url = m.resolve(DOT_BASE, "./g")
+    expect(url.path).to_be("/b/c/g")
+end)
+
+test("url-parser/dot-segments/dot-dot-slash-g", function()
+    local url = m.resolve(DOT_BASE, "../g")
+    expect(url.path).to_be("/b/g")
+end)
+
+test("url-parser/dot-segments/two-levels-up-g", function()
+    local url = m.resolve(DOT_BASE, "../../g")
+    expect(url.path).to_be("/g")
+end)
+
+test("url-parser/dot-segments/above-root-g", function()
+    local url = m.resolve(DOT_BASE, "../../../g")
+    expect(url.path).to_be("/g")
+end)
+
+test("url-parser/dot-segments/nested-dots", function()
+    local url = m.resolve(DOT_BASE, "/a/b/c/./../../g")
+    expect(url.path).to_be("/a/g")
+end)
+
+test("url-parser/dot-segments/single-dot", function()
+    local url = m.resolve(DOT_BASE, ".")
+    expect(url.path).to_be("/b/c/")
+end)
+
+test("url-parser/dot-segments/double-dot", function()
+    local url = m.resolve(DOT_BASE, "..")
+    expect(url.path).to_be("/b/")
+end)
+
+-- ============================================================================
+-- Roundtrip (parse -> to_url_string)
+-- ============================================================================
+
+test("url-parser/roundtrip/simple", function()
+    local url = m.parse("http://example.com/path")
+    expect(m.to_url_string(url)).to_be("http://example.com/path")
+end)
+
+test("url-parser/roundtrip/all-components", function()
+    local url = m.parse("https://user:pass@example.com:8080/path?q=1#frag")
+    expect(m.to_url_string(url)).to_be("https://user:pass@example.com:8080/path?q=1#frag")
+end)
+
+test("url-parser/roundtrip/query-only", function()
+    local url = m.parse("http://example.com?key=value")
+    expect(m.to_url_string(url)).to_be("http://example.com/?key=value")
+end)
+
+test("url-parser/roundtrip/mailto", function()
+    local url = m.parse("mailto:user@example.com")
+    expect(m.to_url_string(url)).to_be("mailto:user@example.com")
+end)
+
+test("url-parser/roundtrip/ftp", function()
+    local url = m.parse("ftp://files.example.com/pub/readme.txt")
+    expect(m.to_url_string(url)).to_be("ftp://files.example.com/pub/readme.txt")
+end)
+
+-- ============================================================================
+-- Historical / Scheme-Path URLs
+-- ============================================================================
+
+test("url-parser/historical/mailto", function()
+    local url, err = m.parse("mailto:user@example.com")
+    expect(err).to_be_nil()
+    expect(url.scheme).to_be("mailto")
+    expect(url.path).to_be("user@example.com")
+    expect(url.host).to_be_nil()
+end)
+
+test("url-parser/historical/tel", function()
+    local url, err = m.parse("tel:+1-555-0100")
+    expect(err).to_be_nil()
+    expect(url.scheme).to_be("tel")
+    expect(url.path).to_be("+1-555-0100")
+end)
+
+test("url-parser/historical/urn", function()
+    local url, err = m.parse("urn:isbn:0451450523")
+    expect(err).to_be_nil()
+    expect(url.scheme).to_be("urn")
+    expect(url.path).to_be("isbn:0451450523")
+end)
+
+test("url-parser/historical/data", function()
+    local url, err = m.parse("data:text/plain;base64,SGVsbG8=")
+    expect(err).to_be_nil()
+    expect(url.scheme).to_be("data")
+    expect(url.path).to_be("text/plain;base64,SGVsbG8=")
+end)
+
+test("url-parser/historical/mailto-with-query", function()
+    local url, err = m.parse("mailto:user@example.com?subject=Hello")
+    expect(err).to_be_nil()
+    expect(url.scheme).to_be("mailto")
+    expect(url.path).to_be("user@example.com")
+    expect(url.query).to_be("subject=Hello")
+end)
+
+-- ============================================================================
+-- IPv6
+-- ============================================================================
+
+test("url-parser/ipv6/localhost", function()
+    local url, err = m.parse("http://[::1]/path")
+    expect(err).to_be_nil()
+    expect(url.host).to_be("[::1]")
+    expect(url.path).to_be("/path")
+end)
+
+test("url-parser/ipv6/with-port", function()
+    local url, err = m.parse("http://[::1]:8080/path")
+    expect(err).to_be_nil()
+    expect(url.host).to_be("[::1]")
+    expect(url.port).to_be(8080)
+    expect(url.path).to_be("/path")
+end)
+
+test("url-parser/ipv6/full-address", function()
+    local url, err = m.parse("http://[2001:db8::1]/")
+    expect(err).to_be_nil()
+    expect(url.host).to_be("[2001:db8::1]")
+end)
+
+test("url-parser/ipv6/with-userinfo", function()
+    local url, err = m.parse("http://user@[::1]:3000/")
+    expect(err).to_be_nil()
+    expect(url.userinfo).to_be("user")
+    expect(url.host).to_be("[::1]")
+    expect(url.port).to_be(3000)
+end)
+
+-- ============================================================================
+-- Edge Cases
+-- ============================================================================
+
+test("url-parser/edge-cases/empty-query", function()
+    local url, err = m.parse("http://example.com/path?")
+    expect(err).to_be_nil()
+    expect(url.query).to_be("")
+end)
+
+test("url-parser/edge-cases/empty-fragment", function()
+    local url, err = m.parse("http://example.com/path#")
+    expect(err).to_be_nil()
+    expect(url.fragment).to_be("")
+end)
+
+test("url-parser/edge-cases/port-without-path", function()
+    local url, err = m.parse("http://example.com:3000")
+    expect(err).to_be_nil()
+    expect(url.host).to_be("example.com")
+    expect(url.port).to_be(3000)
+    expect(url.path).to_be("/")
+end)
+
+test("url-parser/edge-cases/deeply-nested-path", function()
+    local url, err = m.parse("http://example.com/a/b/c/d/e/f/g")
+    expect(err).to_be_nil()
+    expect(url.path).to_be("/a/b/c/d/e/f/g")
+end)
+
+test("url-parser/edge-cases/scheme-with-plus-and-dot", function()
+    local url, err = m.parse("svn+ssh://example.com/repo")
+    expect(err).to_be_nil()
+    expect(url.scheme).to_be("svn+ssh")
+end)
+
+test("url-parser/edge-cases/scheme-with-hyphen", function()
+    local url, err = m.parse("coap-tcp://example.com/path")
+    expect(err).to_be_nil()
+    expect(url.scheme).to_be("coap-tcp")
+end)
+
+test("url-parser/edge-cases/scheme-and-host-only", function()
+    local url, err = m.parse("http://localhost")
+    expect(err).to_be_nil()
+    expect(url.host).to_be("localhost")
+    expect(url.path).to_be("/")
+end)
+
+test("url-parser/edge-cases/trailing-slash", function()
+    local url, err = m.parse("http://example.com/")
+    expect(err).to_be_nil()
+    expect(url.path).to_be("/")
+end)
+
+test("url-parser/edge-cases/numeric-ipv4-host", function()
+    local url, err = m.parse("http://127.0.0.1:8080/path")
+    expect(err).to_be_nil()
+    expect(url.host).to_be("127.0.0.1")
+    expect(url.port).to_be(8080)
+end)
+
+test("url-parser/edge-cases/query-with-encoded-hash", function()
+    local url, err = m.parse("http://example.com/path?q=a%23b#frag")
+    expect(err).to_be_nil()
+    expect(url.query).to_be("q=a%23b")
+    expect(url.fragment).to_be("frag")
+end)
+
+test("url-parser/edge-cases/to_url_string-no-host", function()
+    local url = m.parse("mailto:test@example.com")
+    local s = m.to_url_string(url)
+    expect(s).to_be("mailto:test@example.com")
+end)
+
+test("url-parser/edge-cases/percent-encode-decode-roundtrip", function()
+    local original = "hello world@test#value"
+    local encoded = m.percent_encode(original)
+    local decoded, err = m.percent_decode(encoded)
+    expect(err).to_be_nil()
+    expect(decoded).to_be(original)
+end)
+
+os.exit(Harness.run_main(suite), true)

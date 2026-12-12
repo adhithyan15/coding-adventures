@@ -2,7 +2,7 @@
  * url.test.ts — isInternalSlug + assertResolvedUrl.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { isInternalSlug, assertResolvedUrl } from "../src/index.js";
 
 describe("isInternalSlug — accepts", () => {
@@ -144,15 +144,17 @@ describe("assertResolvedUrl — rejects", () => {
 
   it("long URL truncates to ~200 chars + ellipsis in message", () => {
     const long = "javascript:" + "a".repeat(500);
+    let threw = false;
     try {
       assertResolvedUrl(long);
-      expect.fail("expected throw");
     } catch (e) {
+      threw = true;
       const msg = (e as Error).message;
       // Should contain truncated URL with `…`
-      expect(msg).toMatch(/…/);
+      expect(/…/.test(msg)).toBe(true);
       // And the message itself shouldn't be enormous.
       expect(msg.length).toBeLessThan(400);
     }
+    expect(threw).toBe(true);
   });
 });

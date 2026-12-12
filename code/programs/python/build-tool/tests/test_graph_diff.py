@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-import pytest
+from _harness import MonkeyPatch, parametrize, raises
 
 from build_tool import graph_diff
 from build_tool.graph_diff import (
@@ -209,7 +209,7 @@ def test_independently_consumes_every_neutral_diff_fixture() -> None:
 
 
 def test_match_work_preflight_calls_matcher_at_limit_but_not_over_limit(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: MonkeyPatch,
 ) -> None:
     original = graph_diff.match_path
     calls = 0
@@ -237,7 +237,7 @@ def test_match_work_preflight_calls_matcher_at_limit_but_not_over_limit(
 
 
 def test_boundary_digest_validation_precedes_match_work_preflight(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: MonkeyPatch,
 ) -> None:
     source = _diff_input(_load("diff-selection-match-work-over-limit.json"))
     mismatched = DiffSelectionInput(
@@ -257,12 +257,12 @@ def test_boundary_digest_validation_precedes_match_work_preflight(
         ),
     )
 
-    with pytest.raises(ValueError, match="^DIFF_BOUNDARY_DIGEST_MISMATCH$"):
+    with raises(ValueError, match="^DIFF_BOUNDARY_DIGEST_MISMATCH$"):
         evaluate_diff_selection(mismatched)
 
 
 def test_match_limit_precedes_unknown_path_policy(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: MonkeyPatch,
 ) -> None:
     source = _diff_input(_load("diff-selection-match-work-over-limit.json"))
     unknown_too = DiffSelectionInput(
@@ -285,7 +285,7 @@ def test_match_limit_precedes_unknown_path_policy(
     assert actual.changed_packages == ()
 
 
-@pytest.mark.parametrize(
+@parametrize(
     ("input_value", "error_code"),
     (
         (GraphInput(("fixture/a", "fixture/a"), ()), "GRAPH_PACKAGE_DUPLICATE"),
@@ -309,7 +309,7 @@ def test_match_limit_precedes_unknown_path_policy(
 def test_graph_structural_validation_is_stable(
     input_value: GraphInput, error_code: str
 ) -> None:
-    with pytest.raises(ValueError, match=f"^{error_code}$"):
+    with raises(ValueError, match=f"^{error_code}$"):
         evaluate_graph(input_value)
 
 
@@ -317,18 +317,18 @@ def test_graph_resource_ceilings_reject_only_above_the_bound() -> None:
     exact_packages = tuple(f"fixture/p-{index}" for index in range(MAX_PACKAGES))
     assert len(evaluate_graph(GraphInput(exact_packages, ())).levels) == 1
 
-    with pytest.raises(ValueError, match="^GRAPH_PACKAGE_LIMIT_EXCEEDED$"):
+    with raises(ValueError, match="^GRAPH_PACKAGE_LIMIT_EXCEEDED$"):
         evaluate_graph(GraphInput((*exact_packages, "fixture/overflow"), ()))
 
     repeated = tuple(Edge("fixture/a", "fixture/b") for _ in range(MAX_EDGES + 1))
-    with pytest.raises(ValueError, match="^GRAPH_EDGE_LIMIT_EXCEEDED$"):
+    with raises(ValueError, match="^GRAPH_EDGE_LIMIT_EXCEEDED$"):
         evaluate_graph(GraphInput(("fixture/a", "fixture/b"), repeated))
 
 
 def test_diff_rejects_cycles_root_aliases_and_invalid_later_globs_before_matching(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: MonkeyPatch,
 ) -> None:
-    with pytest.raises(ValueError, match="^DIFF_EDGE_CYCLE$"):
+    with raises(ValueError, match="^DIFF_EDGE_CYCLE$"):
         evaluate_diff_selection(
             DiffSelectionInput(
                 packages=(
@@ -342,7 +342,7 @@ def test_diff_rejects_cycles_root_aliases_and_invalid_later_globs_before_matchin
             )
         )
 
-    with pytest.raises(ValueError, match="^DIFF_PATH_INVALID$"):
+    with raises(ValueError, match="^DIFF_PATH_INVALID$"):
         evaluate_diff_selection(
             DiffSelectionInput(
                 packages=(
@@ -363,7 +363,7 @@ def test_diff_rejects_cycles_root_aliases_and_invalid_later_globs_before_matchin
             AssertionError("matching must follow whole-list validation")
         ),
     )
-    with pytest.raises(ValueError, match="^DIFF_GLOB_INVALID$"):
+    with raises(ValueError, match="^DIFF_GLOB_INVALID$"):
         evaluate_diff_selection(
             DiffSelectionInput(
                 packages=(
@@ -381,7 +381,7 @@ def test_diff_rejects_cycles_root_aliases_and_invalid_later_globs_before_matchin
             )
         )
 
-    with pytest.raises(ValueError, match="^DIFF_GLOB_INVALID$"):
+    with raises(ValueError, match="^DIFF_GLOB_INVALID$"):
         evaluate_diff_selection(
             DiffSelectionInput(
                 packages=(

@@ -1,4 +1,6 @@
 cd ../transistors && npm ci --quiet
+npm ci --prefix ../test-bootstrap --silent
+npm run build --prefix ../test-bootstrap
 cd ../clock && npm ci --quiet
 cd ../fp-arithmetic && npm ci --quiet
 cd ../logic-gates && npm ci --quiet

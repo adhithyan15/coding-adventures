@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Migrated test runner from Vitest (`vitest`, `@vitest/coverage-v8`) to `@coding-adventures/test-bootstrap` + native Node test runner (`node --experimental-test-coverage --test-coverage-lines=80 --test`) via `tsconfig.test.json` (`dist-test/`).
+- Updated `BUILD`, added `BUILD_windows`, updated `package-lock.json` to build `@coding-adventures/test-bootstrap` and `@coding-adventures/sha512` first, and added `.gitignore`.
 - Add the explicit ESM extension to the public implementation re-export so
   Node16 module-resolution consumers compile the package transitively.
 

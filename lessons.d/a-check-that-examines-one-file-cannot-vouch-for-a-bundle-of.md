@@ -1,3 +1,7 @@
+---
+category: Security boundaries
+---
+
 # A check that examines one file cannot vouch for a bundle of 159
 
 Security review of the Qt payload found that the relocatability and signature

@@ -33,7 +33,7 @@ Coverage targets:
 
 from __future__ import annotations
 
-import pytest
+from _harness import raises
 from interpreter_ir import IIRFunction, IIRInstr, IIRModule
 
 from vm_core import VMCore
@@ -124,19 +124,19 @@ class TestRegisterSyscall:
     def test_register_syscall_rejects_zero(self) -> None:
         """Syscall 0 is reserved by the ABI — register_syscall must reject it."""
         vm = VMCore()
-        with pytest.raises(ValueError, match="outside the valid range"):
+        with raises(ValueError, match="outside the valid range"):
             vm.register_syscall(0, lambda arg: (0, 0))  # noqa: E731
 
     def test_register_syscall_rejects_above_255(self) -> None:
         """Syscall numbers > 255 are beyond the canonical table and must be rejected."""
         vm = VMCore()
-        with pytest.raises(ValueError, match="outside the valid range"):
+        with raises(ValueError, match="outside the valid range"):
             vm.register_syscall(256, lambda arg: (0, 0))  # noqa: E731
 
     def test_register_syscall_rejects_negative(self) -> None:
         """Negative syscall numbers are not valid SYSCALL00 numbers."""
         vm = VMCore()
-        with pytest.raises(ValueError, match="outside the valid range"):
+        with raises(ValueError, match="outside the valid range"):
             vm.register_syscall(-1, lambda arg: (0, 0))  # noqa: E731
 
     def test_register_syscall_accepts_boundary_255(self) -> None:

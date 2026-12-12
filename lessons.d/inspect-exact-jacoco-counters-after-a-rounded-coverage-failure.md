@@ -1,3 +1,7 @@
+---
+category: Testing & coverage
+---
+
 # Inspect exact JaCoCo counters after a rounded coverage failure
 
 Gradle rounded a 210-of-223 line result to `0.94`, hiding that exactly two more

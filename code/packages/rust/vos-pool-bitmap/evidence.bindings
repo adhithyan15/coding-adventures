@@ -1,0 +1,25 @@
+# Warrant bindings for the canonical bitmap pool. The generated harness uses the
+# public-field ghost image while every state transition reaches the production trait.
+package vos_pool_bitmap
+revision 0.1.0
+spec code/specs/vos-pool-bitmap.warrant
+output code/packages/rust/vos-pool-bitmap/tests/generated/warrant_evidence.rs
+seed 0x564f_5331_325f_5042
+property_cases 4096
+fuzz_iterations 5000
+negctl_fuzz_iterations 1000
+exhaustive_budget 400000
+
+struct Impl path=vos_pool_bitmap::ghost::Image fields=free_mask:u8
+struct AbsW path=vos_pool_bitmap::ghost::AbsW fields=w:u8
+struct CfgB path=vos_pool_bitmap::ghost::CfgB fields=v:u8
+enum Alloc path=vos_pool_contract::Alloc ctors=Empty,Id(0:u8)
+enum Free path=vos_pool_contract::Free ctors=Freed,Unchanged,OutOfRange
+
+op init export=vos_ghost_init ret=Impl faults=field-flip
+op alloc_out export=vos_ghost_alloc_out args=Impl ret=Alloc faults=wrong-ctor
+op alloc_img export=vos_ghost_alloc_img args=Impl ret=Impl faults=field-zero
+op free_out export=vos_ghost_free_out args=Impl,u8 ret=Free faults=wrong-ctor
+op free_img export=vos_ghost_free_img args=Impl,u8 ret=Impl faults=field-zero
+op alpha_w export=vos_ghost_alpha_w args=Impl ret=AbsW faults=field-zero,field-flip
+op cfg_b export=vos_ghost_cfg_b ret=CfgB faults=field-zero

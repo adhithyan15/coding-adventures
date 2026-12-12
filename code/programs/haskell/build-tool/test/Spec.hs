@@ -4,6 +4,7 @@ import ToolchainDetectionSpec (toolchainDetectionSpec)
 import BuildToolSpec (buildToolSpec)
 import DiscoveryDuneSpec (discoveryDuneSpec)
 import DiscoveryRegistrySpec (discoveryRegistrySpec)
+import GitDiffSpec (gitDiffSpec)
 import GraphDiffSpec (graphDiffSpec)
 import HashingSpec (hashingSpec)
 import ResolutionUtf8Spec
@@ -30,6 +31,7 @@ spec = do
     buildToolSpec
     discoveryDuneSpec
     discoveryRegistrySpec
+    gitDiffSpec
     graphDiffSpec
     hashingSpec
     resolutionUtf8Spec

@@ -52,11 +52,16 @@
 //! - [`pipeline`]: The pipeline engine with step/run
 //! - [`snapshot`]: Pipeline snapshots and execution statistics
 
-pub mod token;
 pub mod pipeline;
 pub mod snapshot;
+pub mod token;
 
 // Re-export key types for convenience.
-pub use token::{PipelineToken, PipelineStage, PipelineConfig, StageCategory};
-pub use pipeline::{Pipeline, HazardAction, HazardResponse, FetchFn, DecodeFn, ExecuteFn, MemoryFn, WritebackFn, HazardFn, PredictFn};
+pub use pipeline::{
+    DecodeFn, ExecuteFn, ExecuteWithOperandsFn, FaultCompletionFn, FaultSelection,
+    FaultSelectionError, FaultSelectionFn, FaultSelectionValidatorFn, FaultTokenIdentity, FetchFn,
+    ForwardedOperand, HazardAction, HazardFn, HazardResponse, MemoryFn, OperandForwardingFn,
+    OperandForwardingStage, OperandSlot, Pipeline, PredictFn, WritebackFn,
+};
 pub use snapshot::{PipelineSnapshot, PipelineStats};
+pub use token::{PipelineConfig, PipelineStage, PipelineToken, StageCategory};

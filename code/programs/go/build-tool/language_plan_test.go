@@ -60,6 +60,7 @@ func emitLanguagePlan(t *testing.T, root string, extra ...string) []byte {
 	t.Helper()
 	planPath := filepath.Join(t.TempDir(), "plan.json")
 	originalArgs, originalFlags, originalStderr, originalStdout := os.Args, flag.CommandLine, os.Stderr, os.Stdout
+	originalClosedLanguage := planClosedLanguage
 	devnull, err := os.OpenFile(os.DevNull, os.O_WRONLY, 0)
 	if err != nil {
 		t.Fatal(err)
@@ -72,6 +73,7 @@ func emitLanguagePlan(t *testing.T, root string, extra ...string) []byte {
 	os.Stderr, os.Stdout = devnull, devnull
 	code := run()
 	os.Args, flag.CommandLine, os.Stderr, os.Stdout = originalArgs, originalFlags, originalStderr, originalStdout
+	planClosedLanguage = originalClosedLanguage
 	devnull.Close()
 	if code != 0 {
 		t.Fatalf("run() exit %d", code)
@@ -277,6 +279,7 @@ func TestForeignTaintReturnsSuccessorErrors(t *testing.T) {
 func runExpectingFailure(t *testing.T, args ...string) int {
 	t.Helper()
 	originalArgs, originalFlags, originalStderr, originalStdout := os.Args, flag.CommandLine, os.Stderr, os.Stdout
+	originalClosedLanguage := planClosedLanguage
 	devnull, err := os.OpenFile(os.DevNull, os.O_WRONLY, 0)
 	if err != nil {
 		t.Fatal(err)
@@ -286,6 +289,7 @@ func runExpectingFailure(t *testing.T, args ...string) int {
 	os.Stderr, os.Stdout = devnull, devnull
 	code := run()
 	os.Args, flag.CommandLine, os.Stderr, os.Stdout = originalArgs, originalFlags, originalStderr, originalStdout
+	planClosedLanguage = originalClosedLanguage
 	devnull.Close()
 	return code
 }

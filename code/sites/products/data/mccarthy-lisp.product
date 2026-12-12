@@ -1,0 +1,152 @@
+{
+  "slug": "mccarthy-lisp",
+  "name": "McCarthy Lisp",
+  "line": "Languages & Compilers",
+  "status": "Prototype",
+  "evidence": [
+    {
+      "badge": "Cross-backend",
+      "path": "code/packages/rust/lang-aot/tests/conformance.rs",
+      "note": "a dedicated 19-program capstone: one table of programs run on the VM, native AOT, JIT, WASM, JVM, CLR, BEAM and LLVM, which must all agree"
+    },
+    {
+      "badge": "Tested",
+      "path": "code/packages/rust/lang-aot/tests/metacircular.rs",
+      "note": "McCarthy's EVAL written in McCarthy Lisp runs on every modern backend; the evaluator is a syntactic subset with no environment"
+    },
+    {
+      "badge": "Tested",
+      "path": "code/packages/rust/mccarthy-lisp-iir-compiler",
+      "note": "42 unit, 21 CST-walk and 52 end-to-end tests pass; the lexer (24), parser (52) and VM (34) have their own suites, plus 4 doc-tests across the four crates"
+    },
+    {
+      "badge": "Tested",
+      "path": "code/packages/rust/ibm704-backend",
+      "note": "17 tests pin the IBM 704 bytes; the backend only handles constants and returns"
+    },
+    {
+      "badge": "Tested",
+      "path": "code/packages/rust/lang-aot/tests/historical_round_trip.rs",
+      "note": "McCarthy 7 and Twig 7 emit byte-identical code on six historical backends including the IBM 704 and GE-225"
+    }
+  ],
+  "pitch": "McCarthy's 1960 Lisp, seven primitives plus LAMBDA and LABEL, running on eight backends and emitting code for the IBM 704.",
+  "why": "John McCarthy's 1960 paper defined Lisp with a handful of operations: QUOTE, ATOM, EQ, CAR, CDR, CONS and COND, plus LAMBDA and LABEL for functions. It was first implemented on the IBM 704. This project compiles that tiny language to the same shared IIR as everything else, then asks one question: can seven primitives run identically on a native executable, on WebAssembly, on the JVM, on Erlang and on an interpreter? The answer is the capstone test, a table of 19 programs with one correct answer each. The language is small enough that the interesting work is in the runtimes underneath it: tagged words for the native backends, uniform object references for the managed ones. And because the language is so small, it fits the one thing the IBM 704 backend can do today, load a constant and halt.",
+  "how": [
+    "A grammar-driven lexer and parser (code/grammars/mccarthy_lisp) read S-expressions, including the quote and dotted-pair shorthands.",
+    "mccarthy-lisp-iir-compiler walks the parse tree and emits IIR: CONS, CAR, CDR and ATOM become builtin calls, COND becomes chained branches, and LAMBDA and LABEL become lifted functions with captured variables forwarded as leading arguments. A recursive LABEL is an ordinary self-call.",
+    "mccarthy-lisp-vm is a dedicated interpreter over the shared tagged value model (integers, nil, symbols, pairs). The native, LLVM and JIT backends use tagged machine words; WASM, JVM, CLR and BEAM use the platform's own references.",
+    "For historical targets, ibm704-backend emits canonical 36-bit IBM 704 words and the GE-225 backend emits 20-bit words, from the same CIR that Twig uses. The IBM 704 simulator exists separately and is not yet wired to this backend's output."
+  ],
+  "demo": {
+    "kind": "none",
+    "href": "",
+    "label": ""
+  },
+  "commands": [
+    {
+      "cmd": "cd code/packages/rust && printf '((LABEL FF (LAMBDA (X) (COND ((ATOM X) X) ((QUOTE T) (FF (CAR X)))))) (CONS (CONS 7 8) 9))\\n' > /tmp/ff.lisp && cargo run -q --offline -p lang-aot --bin lang-aot -- /tmp/ff.lisp -o /tmp/ff && /tmp/ff; echo exit=$?",
+      "expected": "Prints exit=7. McCarthy's recursive FF finds the first atom of ((7 . 8) . 9) and the native program returns it as its exit code."
+    },
+    {
+      "cmd": "cd code/packages/rust && printf '42\\n' > /tmp/42.lisp && cargo run -q --offline -p lang-aot --bin lang-aot -- --emit=ibm704 /tmp/42.lisp -o /tmp/42.bin && od -An -tx1 /tmp/42.bin",
+      "expected": "Exit 0 and 15 bytes: 01 40 00 00 02 00 00 00 00 00 00 00 00 00 2a. That is three 5-byte words: CLA 2, HTR 0 and the literal +42."
+    },
+    {
+      "cmd": "cd code/packages/rust && printf '(CONS 1 2)\\n' > /tmp/cons.lisp && cargo run -q --offline -p lang-aot --bin lang-aot -- --emit=ibm704 /tmp/cons.lisp -o /tmp/cons.bin",
+      "expected": "Fails with exit 1: lang-aot: ibm704: ibm704-backend: unsupported op \"call_builtin\". The IBM 704 backend cannot yet emit CONS."
+    },
+    {
+      "cmd": "cd code/packages/rust && cargo test --offline -p lang-aot --test conformance",
+      "expected": "3 passed in about 30 seconds: the uniform-across-backends test, the native corpus (19 programs executed) and the encoded CLR corpus (19 programs executed). The real-CoreCLR lane needs ilasm, which was absent here, so it did not run."
+    },
+    {
+      "cmd": "cd code/packages/rust && cargo test --offline -p lang-aot --test metacircular --test historical_round_trip",
+      "expected": "6 passed, 0 failed: 2 for the metacircular evaluator on the modern backends and 4 in the historical round-trip file."
+    },
+    {
+      "cmd": "cd code/packages/rust && cargo test --offline -p mccarthy-lisp-lexer -p mccarthy-lisp-parser -p mccarthy-lisp-iir-compiler -p mccarthy-lisp-vm",
+      "expected": "All suites ok, 0 failed: lexer 11 + 13, parser 27 + 25, IIR compiler 42 + 21 + 52, VM 34, plus four further one-test runs (doc-tests)."
+    }
+  ],
+  "limitations": [
+    "The IBM 704 backend is emit-only and handles only constants from 0 to 32767 and returns. CONS, CAR and anything with a builtin call is refused (see the commands). The IBM 704 simulator exists but is not wired to this backend's output, so no McCarthy program has been run on a simulated 704.",
+    "The language is the 1960 core. It is the 1960 core only: integer atoms, upper-case symbols and the primitives above. There is no DEFINE; a Twig-style (define ...) program was rejected with a lexer error at the lowercase letters.",
+    "The metacircular EVAL is the syntactic subset: it handles the primitives on integer atoms but has no environment, so it cannot evaluate variables or user LAMBDAs inside the evaluated program.",
+    "The conformance table compares integer exit values, so symbol and list results are coerced to integers at the program boundary; a printer for lists and symbols on the compiled backends is not part of that proof.",
+    "The real-CoreCLR lane of the conformance suite needs ilasm and did not run in the environment used for these commands. The suite's other lanes depend on clang, java and erl being present.",
+    "McCarthy Lisp has no rows in the shared lang_matrix corpus; it relies on its own capstone, so it is not covered by the matrix's differential and counting tests.",
+    "There is no REPL or browser playground on this site."
+  ],
+  "timeline": [
+    {
+      "pr": 51,
+      "date": "2026-03-20",
+      "note": "The first McCarthy 1960 Lisp: lexer, parser, compiler and VM in the original language lanes."
+    },
+    {
+      "pr": 1633,
+      "date": "2026-04-28",
+      "note": "IBM 704 simulator, described as the host of FORTRAN I and LISP."
+    },
+    {
+      "pr": 4967,
+      "date": "2026-06-03",
+      "note": "L1: the McCarthy lexer and parser on the shared grammar engine; the plan document lands with it."
+    },
+    {
+      "pr": 4973,
+      "date": "2026-06-04",
+      "note": "L2a: the IIR compiler (literals, QUOTE, CONS, CAR, CDR, ATOM, EQ)."
+    },
+    {
+      "pr": 5344,
+      "date": "2026-06-10",
+      "note": "W16: the cross-backend conformance suite, completing the eight-backend matrix."
+    },
+    {
+      "pr": 5353,
+      "date": "2026-06-11",
+      "note": "L4 and L5: the IBM 704 backend, 'McCarthy Lisp on the silicon Lisp was born on'."
+    },
+    {
+      "pr": 5357,
+      "date": "2026-06-11",
+      "note": "L7: the metacircular evaluator on every modern backend."
+    },
+    {
+      "pr": 5359,
+      "date": "2026-06-11",
+      "note": "L6: byte-identical output to Twig on every historical backend."
+    },
+    {
+      "pr": 13367,
+      "date": "2026-08-27",
+      "note": "The backend campaign is marked complete in the spec."
+    }
+  ],
+  "paths": [
+    "code/packages/rust/mccarthy-lisp-lexer",
+    "code/packages/rust/mccarthy-lisp-parser",
+    "code/packages/rust/mccarthy-lisp-iir-compiler",
+    "code/packages/rust/mccarthy-lisp-vm",
+    "code/packages/rust/ibm704-backend",
+    "code/packages/rust/ibm704-simulator",
+    "code/packages/rust/ibm704-encoder",
+    "code/packages/rust/ge225-backend",
+    "code/packages/rust/lang-aot",
+    "code/grammars/mccarthy_lisp/mccarthy_lisp.tokens",
+    "code/grammars/mccarthy_lisp/mccarthy_lisp.grammar",
+    "code/specs/MCCARTHY-LISP-PLAN.md",
+    "code/specs/MCCARTHY-LISP-PLATFORM-MATRIX.md",
+    "code/specs/LANG-PLATFORM-MATRIX.md"
+  ],
+  "builtFrom": [
+    "grammar-engine",
+    "lang-platform"
+  ],
+  "usedBy": [],
+  "posts": [
+    "2026-12-12-eight-backends-one-answer"
+  ]
+}

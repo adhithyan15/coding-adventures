@@ -684,6 +684,14 @@ Responsibilities:
 
 No network, filesystem, Vault, radio, serial, or runtime I/O.
 
+The package's test-only workload may use a package-scoped optimized Cargo test
+profile when that materially reduces CI processing time. Such a profile must
+retain debug assertions and integer overflow checks, apply only to this package
+and only to the test profile, and leave production build profiles unchanged.
+The ordinary unoptimized test profile remains the baseline for comparison;
+the optimized profile must execute the same complete test inventory and
+assertions before it is selected for CI.
+
 ### `smart-home-primitive-kit`
 
 Future shared primitives package set.

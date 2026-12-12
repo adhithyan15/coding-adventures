@@ -1,0 +1,2 @@
+REM # build-tool: deps=python/test-bootstrap
+set PYTHONPATH=src;..\test-bootstrap\src&& python tests\run_tests.py

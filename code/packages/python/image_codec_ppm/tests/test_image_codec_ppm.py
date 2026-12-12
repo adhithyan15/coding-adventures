@@ -1,7 +1,30 @@
 """Tests for coding-adventures-image-codec-ppm."""
-import pytest
+from __future__ import annotations
+
+import re
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
 from image_codec_ppm import PpmCodec, decode_ppm, encode_ppm
 from pixel_container import create_pixel_container, fill_pixels, pixel_at, set_pixel
+
+
+@contextmanager
+def _raises(
+    exc_type: type[BaseException] | tuple[type[BaseException], ...],
+    match: str | None = None,
+) -> Iterator[None]:
+    """Assert that the block raises ``exc_type`` (optionally matching regex)."""
+    try:
+        yield
+    except exc_type as exc:
+        if match is not None and not re.search(match, str(exc)):
+            raise AssertionError(
+                f"Pattern {match!r} did not match {str(exc)!r}"
+            ) from exc
+        return
+    raise AssertionError(f"Expected {exc_type} to be raised")
 
 
 # ============================================================================
@@ -68,22 +91,22 @@ def test_2x1_rgb_order():
 
 
 def test_decode_bad_magic():
-    with pytest.raises(ValueError, match="P6"):
+    with _raises(ValueError, match="P6"):
         decode_ppm(b"P3\n1 1\n255\n" + bytes([0] * 3))
 
 
 def test_decode_unsupported_maxval():
-    with pytest.raises(ValueError, match="255"):
+    with _raises(ValueError, match="255"):
         decode_ppm(b"P6\n1 1\n256\n" + bytes([0] * 3))
 
 
 def test_decode_truncated():
-    with pytest.raises(ValueError, match="truncated"):
+    with _raises(ValueError, match="truncated"):
         decode_ppm(b"P6\n2 2\n255\n" + bytes([0] * 5))  # need 12 bytes
 
 
 def test_decode_bad_dimensions_text():
-    with pytest.raises((ValueError, Exception)):
+    with _raises((ValueError, Exception)):
         decode_ppm(b"P6\nabc def\n255\n" + bytes([0] * 3))
 
 
@@ -179,3 +202,29 @@ def test_codec_encode_decode():
     c2 = codec.decode(codec.encode(c))
     r, g, b, _ = pixel_at(c2, 0, 0)
     assert (r, g, b) == (1, 2, 3)
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    """Adapt a plain assertion test function to a ``Suite`` callback."""
+
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def build_suite() -> Suite:
+    """Collect all image_codec_ppm tests into a deterministic Suite."""
+    suite = Suite()
+    for name, obj in list(globals().items()):
+        if name.startswith("test_") and callable(obj):
+            suite.add(name, _wrap(obj))
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))

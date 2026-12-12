@@ -22,7 +22,7 @@
  * @module html-sanitizer.test
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { sanitizeHtml, HTML_STRICT, HTML_RELAXED, HTML_PASSTHROUGH } from "../src/index.js";
 import { stripControlChars, extractScheme, isSchemeAllowed } from "../src/url-utils.js";
 import type { HtmlSanitizationPolicy, DomVisitor } from "../src/policy.js";

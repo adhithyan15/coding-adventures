@@ -1,0 +1,562 @@
+{
+  "format": "historical-web-html2-lists-v1",
+  "profile": "html2-lists-1995",
+  "positive": [
+    {
+      "id": "ul-implies-li-end-at-next-item",
+      "source": "<UL><LI>One<LI>Two</UL>",
+      "tree": [
+        {
+          "tag": "ul",
+          "attributes": {},
+          "children": [
+            {
+              "tag": "li",
+              "attributes": {},
+              "children": [
+                "One"
+              ]
+            },
+            {
+              "tag": "li",
+              "attributes": {},
+              "children": [
+                "Two"
+              ]
+            }
+          ]
+        }
+      ],
+      "rationale": "A following LI implies the previous optional LI end tag."
+    },
+    {
+      "id": "ol-implies-li-end-at-root-close",
+      "source": "<OL><LI>One</OL>",
+      "tree": [
+        {
+          "tag": "ol",
+          "attributes": {},
+          "children": [
+            {
+              "tag": "li",
+              "attributes": {},
+              "children": [
+                "One"
+              ]
+            }
+          ]
+        }
+      ],
+      "rationale": "The matching required list close also closes the open item."
+    },
+    {
+      "id": "explicit-li-end-discards-separator-whitespace",
+      "source": "<UL><LI>One</LI> \t<LI>Two</LI></UL>",
+      "tree": [
+        {
+          "tag": "ul",
+          "attributes": {},
+          "children": [
+            {
+              "tag": "li",
+              "attributes": {},
+              "children": [
+                "One"
+              ]
+            },
+            {
+              "tag": "li",
+              "attributes": {},
+              "children": [
+                "Two"
+              ]
+            }
+          ]
+        }
+      ],
+      "rationale": "Separator whitespace between explicitly ended items is discarded."
+    },
+    {
+      "id": "omitted-li-end-keeps-following-whitespace-in-text",
+      "source": "<UL><LI>One  <LI>Two</UL>",
+      "tree": [
+        {
+          "tag": "ul",
+          "attributes": {},
+          "children": [
+            {
+              "tag": "li",
+              "attributes": {},
+              "children": [
+                "One  "
+              ]
+            },
+            {
+              "tag": "li",
+              "attributes": {},
+              "children": [
+                "Two"
+              ]
+            }
+          ]
+        }
+      ],
+      "rationale": "Whitespace stays in text until an omitted item end is implied."
+    },
+    {
+      "id": "empty-item-is-valid",
+      "source": "<UL><LI></LI></UL>",
+      "tree": [
+        {
+          "tag": "ul",
+          "attributes": {},
+          "children": [
+            {
+              "tag": "li",
+              "attributes": {},
+              "children": []
+            }
+          ]
+        }
+      ],
+      "rationale": "A list must have an item, but an item itself may be empty."
+    },
+    {
+      "id": "adjacent-empty-items",
+      "source": "<OL><LI><LI></LI></OL>",
+      "tree": [
+        {
+          "tag": "ol",
+          "attributes": {},
+          "children": [
+            {
+              "tag": "li",
+              "attributes": {},
+              "children": []
+            },
+            {
+              "tag": "li",
+              "attributes": {},
+              "children": []
+            }
+          ]
+        }
+      ],
+      "rationale": "A new LI closes an empty prior item and begins another."
+    },
+    {
+      "id": "crlf-normalizes-throughout-item-text",
+      "source": "<UL>\r\n<LI>first\r\nsecond</LI>\r\n</UL>",
+      "tree": [
+        {
+          "tag": "ul",
+          "attributes": {},
+          "children": [
+            {
+              "tag": "li",
+              "attributes": {},
+              "children": [
+                "first\nsecond"
+              ]
+            }
+          ]
+        }
+      ],
+      "rationale": "Whole-source CRLF normalization applies to item text and separators."
+    },
+    {
+      "id": "lowercase-entities-decode-once",
+      "source": "<UL><LI>&lt;&gt;&amp;&amp;lt;</LI></UL>",
+      "tree": [
+        {
+          "tag": "ul",
+          "attributes": {},
+          "children": [
+            {
+              "tag": "li",
+              "attributes": {},
+              "children": [
+                "<>&&lt;"
+              ]
+            }
+          ]
+        }
+      ],
+      "rationale": "Exact lowercase references decode once without rescanning output."
+    },
+    {
+      "id": "unknown-and-cased-entities-remain-literal",
+      "source": "<UL><LI>&quot; &LT; &#65;</LI></UL>",
+      "tree": [
+        {
+          "tag": "ul",
+          "attributes": {},
+          "children": [
+            {
+              "tag": "li",
+              "attributes": {},
+              "children": [
+                "&quot; &LT; &#65;"
+              ]
+            }
+          ]
+        }
+      ],
+      "rationale": "Unknown and differently cased references remain literal."
+    },
+    {
+      "id": "decoded-less-than-is-text",
+      "source": "<UL><LI>&lt;LI&gt;literal</LI></UL>",
+      "tree": [
+        {
+          "tag": "ul",
+          "attributes": {},
+          "children": [
+            {
+              "tag": "li",
+              "attributes": {},
+              "children": [
+                "<LI>literal"
+              ]
+            }
+          ]
+        }
+      ],
+      "rationale": "Decoded less-than is item text and cannot start markup."
+    },
+    {
+      "id": "ascii-outer-whitespace-is-discarded",
+      "source": " \t\n<UL><LI>x</LI></UL>\f\r",
+      "tree": [
+        {
+          "tag": "ul",
+          "attributes": {},
+          "children": [
+            {
+              "tag": "li",
+              "attributes": {},
+              "children": [
+                "x"
+              ]
+            }
+          ]
+        }
+      ],
+      "rationale": "Only the specified ASCII separators are accepted around the root."
+    },
+    {
+      "id": "ascii-case-folding-for-all-list-tags",
+      "source": "<oL><lI>x</lI></oL>",
+      "tree": [
+        {
+          "tag": "ol",
+          "attributes": {},
+          "children": [
+            {
+              "tag": "li",
+              "attributes": {},
+              "children": [
+                "x"
+              ]
+            }
+          ]
+        }
+      ],
+      "rationale": "Recognized tag letters are folded with ASCII case-insensitive matching."
+    },
+    {
+      "id": "whitespace-before-first-item",
+      "source": "<UL> \t\n<LI>x</UL>",
+      "tree": [
+        {
+          "tag": "ul",
+          "attributes": {},
+          "children": [
+            {
+              "tag": "li",
+              "attributes": {},
+              "children": [
+                "x"
+              ]
+            }
+          ]
+        }
+      ],
+      "rationale": "Separator whitespace before the first LI is allowed and discarded."
+    },
+    {
+      "id": "omitted-item-end-at-matching-close",
+      "source": "<UL><LI>last\t</UL>",
+      "tree": [
+        {
+          "tag": "ul",
+          "attributes": {},
+          "children": [
+            {
+              "tag": "li",
+              "attributes": {},
+              "children": [
+                "last\t"
+              ]
+            }
+          ]
+        }
+      ],
+      "rationale": "The matching root close ends an open item without trimming its text."
+    }
+  ],
+  "negative": [
+    {
+      "id": "empty-source",
+      "source": "",
+      "error": "ValueError",
+      "rationale": "A root list is required."
+    },
+    {
+      "id": "root-without-item",
+      "source": "<UL></UL>",
+      "error": "ValueError",
+      "rationale": "A list requires at least one LI."
+    },
+    {
+      "id": "only-separators-inside-list",
+      "source": "<OL> \t\n</OL>",
+      "error": "ValueError",
+      "rationale": "Whitespace does not satisfy the required item."
+    },
+    {
+      "id": "li-outside-root",
+      "source": "<LI>x</LI>",
+      "error": "ValueError",
+      "rationale": "Every LI must be inside the single root list."
+    },
+    {
+      "id": "text-before-root",
+      "source": "x<UL><LI>x</LI></UL>",
+      "error": "ValueError",
+      "rationale": "Non-whitespace text outside the root is unsupported."
+    },
+    {
+      "id": "text-before-first-item",
+      "source": "<UL>x<LI>y</LI></UL>",
+      "error": "ValueError",
+      "rationale": "Only separator whitespace may precede the first item."
+    },
+    {
+      "id": "stray-li-end",
+      "source": "<UL></LI><LI>x</LI></UL>",
+      "error": "ValueError",
+      "rationale": "An explicit LI end requires an open item."
+    },
+    {
+      "id": "repeated-li-end",
+      "source": "<UL><LI>x</LI></LI></UL>",
+      "error": "ValueError",
+      "rationale": "A second LI end has no matching open item."
+    },
+    {
+      "id": "unclosed-root-after-closed-item",
+      "source": "<UL><LI>x</LI>",
+      "error": "ValueError",
+      "rationale": "The list root has a required explicit end tag."
+    },
+    {
+      "id": "unclosed-root-after-omitted-item",
+      "source": "<UL><LI>x",
+      "error": "ValueError",
+      "rationale": "The list root must close even when its item end is omitted."
+    },
+    {
+      "id": "unclosed-root-after-explicit-item-end",
+      "source": "<OL><LI>x</LI>",
+      "error": "ValueError",
+      "rationale": "An explicit LI end does not satisfy the required list end."
+    },
+    {
+      "id": "wrong-root-end",
+      "source": "<UL><LI>x</LI></OL>",
+      "error": "ValueError",
+      "rationale": "The root must end with the matching list tag."
+    },
+    {
+      "id": "nested-list-is-unsupported",
+      "source": "<UL><LI>x<OL><LI>y</LI></OL></LI></UL>",
+      "error": "ValueError",
+      "rationale": "Nested list markup is outside this one-root text-only profile."
+    },
+    {
+      "id": "inline-markup-is-unsupported",
+      "source": "<UL><LI>x<B>y</B></LI></UL>",
+      "error": "ValueError",
+      "rationale": "Only list tags are recognized raw markup."
+    },
+    {
+      "id": "attributes-are-unsupported",
+      "source": "<UL CLASS=x><LI>x</LI></UL>",
+      "error": "ValueError",
+      "rationale": "Root list tags must use exact spelling without attributes."
+    },
+    {
+      "id": "space-inside-tag-is-unsupported",
+      "source": "<UL ><LI>x</LI></UL>",
+      "error": "ValueError",
+      "rationale": "Whitespace inside a tag spelling is unsupported."
+    },
+    {
+      "id": "self-closing-item-is-unsupported",
+      "source": "<UL><LI/></UL>",
+      "error": "ValueError",
+      "rationale": "An LI start must be exact; self-closing syntax is unsupported."
+    },
+    {
+      "id": "comment-is-unsupported",
+      "source": "<UL><!--x--><LI>x</LI></UL>",
+      "error": "ValueError",
+      "rationale": "Comments are unsupported raw markup."
+    },
+    {
+      "id": "declaration-is-unsupported",
+      "source": "<!DOCTYPE HTML><UL><LI>x</LI></UL>",
+      "error": "ValueError",
+      "rationale": "Declarations are unsupported raw markup."
+    },
+    {
+      "id": "raw-less-than-in-item-is-unsupported",
+      "source": "<UL><LI>x < y</LI></UL>",
+      "error": "ValueError",
+      "rationale": "A raw less-than must begin one of the six supported tags."
+    },
+    {
+      "id": "second-root-is-unsupported",
+      "source": "<UL><LI>x</LI></UL><OL><LI>y</LI></OL>",
+      "error": "ValueError",
+      "rationale": "Exactly one root list is accepted."
+    },
+    {
+      "id": "non-whitespace-after-root",
+      "source": "<UL><LI>x</LI></UL>tail",
+      "error": "ValueError",
+      "rationale": "Only ASCII separators may follow the root."
+    },
+    {
+      "id": "whitespace-between-explicit-item-end-and-text",
+      "source": "<UL><LI>x</LI> y<LI>z</LI></UL>",
+      "error": "ValueError",
+      "rationale": "After explicit LI closure, only separators may appear before another item."
+    },
+    {
+      "id": "item-end-after-root-close",
+      "source": "<UL><LI>x</LI></UL></LI>",
+      "error": "ValueError",
+      "rationale": "Markup after the root is outside the grammar."
+    }
+  ],
+  "type_errors": [
+    {
+      "id": "non-string-source",
+      "value": 7,
+      "error": "TypeError",
+      "rationale": "The public API accepts only Python str."
+    }
+  ],
+  "hweb06_negative": [
+    {
+      "id": "hweb06-rejects-ul-list-source",
+      "source": "<UL><LI>x</LI></UL>",
+      "error": "ValueError",
+      "rationale": "The earlier HWEB06 paragraph profile recognizes P and H1 only."
+    }
+  ],
+  "hweb00_comparison": [
+    {
+      "id": "ul-preserves-omitted-li",
+      "source": "<UL><LI>One<LI>Two</UL>",
+      "html2_tree": [
+        {
+          "tag": "ul",
+          "attributes": {},
+          "children": [
+            {
+              "tag": "li",
+              "attributes": {},
+              "children": [
+                "One"
+              ]
+            },
+            {
+              "tag": "li",
+              "attributes": {},
+              "children": [
+                "Two"
+              ]
+            }
+          ]
+        }
+      ],
+      "html00_tree": [
+        {
+          "tag": "ul",
+          "attributes": {},
+          "children": [
+            {
+              "tag": "li",
+              "attributes": {},
+              "children": [
+                "One"
+              ]
+            },
+            {
+              "tag": "li",
+              "attributes": {},
+              "children": [
+                "Two"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "ol-is-native-to-html2-lists",
+      "source": "<OL><LI>One<LI>Two</OL>",
+      "html2_tree": [
+        {
+          "tag": "ol",
+          "attributes": {},
+          "children": [
+            {
+              "tag": "li",
+              "attributes": {},
+              "children": [
+                "One"
+              ]
+            },
+            {
+              "tag": "li",
+              "attributes": {},
+              "children": [
+                "Two"
+              ]
+            }
+          ]
+        }
+      ],
+      "html00_tree": [
+        {
+          "tag": "li",
+          "attributes": {},
+          "children": [
+            "One"
+          ]
+        },
+        {
+          "tag": "li",
+          "attributes": {},
+          "children": [
+            "Two"
+          ]
+        }
+      ]
+    }
+  ]
+}

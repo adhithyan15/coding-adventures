@@ -1,0 +1,22 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+$LOAD_PATH.unshift(File.expand_path("../lib", __dir__)) unless $LOAD_PATH.include?(File.expand_path("../lib", __dir__))
+require "coding_adventures_test_bootstrap"
+
+def find_self_corpus_tfv
+  dir = File.expand_path(__dir__)
+  loop do
+    candidate = File.join(dir, "code/specs/fixtures/test-bootstrap-v1/cases.tfv")
+    return candidate if File.file?(candidate)
+
+    parent = File.dirname(dir)
+    raise "could not locate code/specs/fixtures/test-bootstrap-v1/cases.tfv above #{__dir__}" if parent == dir
+
+    dir = parent
+  end
+end
+
+tfv_text = File.binread(find_self_corpus_tfv)
+suite = CodingAdventures::TestBootstrap::SelfCorpus.build_suite(tfv_text)
+exit(CodingAdventures::TestBootstrap::Harness.run_main(suite, ARGV))

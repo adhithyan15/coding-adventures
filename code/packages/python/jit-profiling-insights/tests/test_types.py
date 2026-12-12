@@ -4,8 +4,7 @@ from __future__ import annotations
 
 import json
 
-import pytest
-
+from _harness import fixture
 from jit_profiling_insights.types import DispatchCost, ProfilingReport, TypeSite
 
 
@@ -44,7 +43,7 @@ class TestDispatchCost:
 
 
 class TestTypeSite:
-    @pytest.fixture
+    @fixture
     def site(self):
         return TypeSite(
             function="fibonacci",
@@ -134,7 +133,7 @@ class TestTypeSite:
 
 
 class TestProfilingReport:
-    @pytest.fixture
+    @fixture
     def guard_site(self):
         return TypeSite(
             function="fibonacci",
@@ -148,7 +147,7 @@ class TestProfilingReport:
             savings_description="eliminates 1 branch/call",
         )
 
-    @pytest.fixture
+    @fixture
     def generic_site(self):
         return TypeSite(
             function="main",
@@ -162,7 +161,7 @@ class TestProfilingReport:
             savings_description="eliminates generic dispatch",
         )
 
-    @pytest.fixture
+    @fixture
     def deopt_site(self):
         return TypeSite(
             function="hot",
@@ -176,7 +175,7 @@ class TestProfilingReport:
             savings_description="prevents interpreter fallback",
         )
 
-    @pytest.fixture
+    @fixture
     def report_with_sites(self, guard_site, generic_site):
         return ProfilingReport(
             program_name="fibonacci",

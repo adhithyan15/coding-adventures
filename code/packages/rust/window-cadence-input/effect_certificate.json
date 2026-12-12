@@ -1,0 +1,337 @@
+{
+  "schema_version": "ver24-effect-cert-v1",
+  "package": "rust/window-cadence-input",
+  "source_digest": "819cf97f3d516de1555cb61876e0b0af76550e1d77530592e4871459735e93ba",
+  "manifest_digest": "7b61eb05d8c5562c116544685fe2dc736f1a41457651966cb3056520337de5fa",
+  "declared_effects": [],
+  "entry_points": [
+    {
+      "name": "validate_refresh_hz",
+      "signature": "pub const fn validate_refresh_hz(hz: u16) -> Result<bool, CadenceInputError>",
+      "effects": []
+    },
+    {
+      "name": "validate_max_catchup_ticks",
+      "signature": "pub const fn validate_max_catchup_ticks(ticks: u32) -> Result<bool, CadenceInputError>",
+      "effects": []
+    },
+    {
+      "name": "validate_deadzone_milli",
+      "signature": "pub const fn validate_deadzone_milli(dz_milli: u16) -> Result<bool, CadenceInputError>",
+      "effects": []
+    },
+    {
+      "name": "validate_stream_frame_count",
+      "signature": "pub const fn validate_stream_frame_count(frame_count: usize) -> Result<bool, CadenceInputError>",
+      "effects": []
+    },
+    {
+      "name": "validate_stream_blob_bytes",
+      "signature": "pub const fn validate_stream_blob_bytes( blob_bytes: usize, frame_count: usize, ) -> Result<bool, CadenceInputError>",
+      "effects": []
+    },
+    {
+      "name": "validate_axis_sym",
+      "signature": "pub const fn validate_axis_sym(axis_val: i32) -> Result<bool, CadenceInputError>",
+      "effects": []
+    },
+    {
+      "name": "refresh_hz",
+      "signature": "pub const fn refresh_hz(self) -> u16",
+      "effects": []
+    },
+    {
+      "name": "refresh_validate",
+      "signature": "pub const fn refresh_validate(self) -> Result<u16, CadenceInputError>",
+      "effects": []
+    },
+    {
+      "name": "refresh_interval_ns",
+      "signature": "pub const fn refresh_interval_ns(self) -> Result<u64, CadenceInputError>",
+      "effects": []
+    },
+    {
+      "name": "cadence_config_new",
+      "signature": "pub fn cadence_config_new( refresh_rate: RefreshRate, tick_ns: u64, max_catchup_ticks: u32, max_frame_delta_ns: u64, vsync_phase_lock_ns: u64, ) -> Result<Self, CadenceInputError>",
+      "effects": []
+    },
+    {
+      "name": "cadence_config_from_refresh",
+      "signature": "pub fn cadence_config_from_refresh( refresh_rate: RefreshRate, ) -> Result<Self, CadenceInputError>",
+      "effects": []
+    },
+    {
+      "name": "cadence_config_validate",
+      "signature": "pub fn cadence_config_validate(&self) -> Result<(), CadenceInputError>",
+      "effects": []
+    },
+    {
+      "name": "cadence_frame_interval_ns",
+      "signature": "pub const fn cadence_frame_interval_ns(&self) -> Result<u64, CadenceInputError>",
+      "effects": []
+    },
+    {
+      "name": "scheduler_new",
+      "signature": "pub fn scheduler_new(refresh_rate: RefreshRate) -> Result<Self, CadenceInputError>",
+      "effects": []
+    },
+    {
+      "name": "scheduler_from_config",
+      "signature": "pub fn scheduler_from_config(config: CadenceConfig) -> Result<Self, CadenceInputError>",
+      "effects": []
+    },
+    {
+      "name": "scheduler_validate",
+      "signature": "pub fn scheduler_validate(&self) -> Result<(), CadenceInputError>",
+      "effects": []
+    },
+    {
+      "name": "scheduler_step",
+      "signature": "pub fn scheduler_step(&mut self, now_ns: u64) -> Result<CadenceStepOutput, CadenceInputError>",
+      "effects": []
+    },
+    {
+      "name": "scheduler_advance_delta",
+      "signature": "pub fn scheduler_advance_delta( &mut self, raw_delta_ns: u64, ) -> Result<CadenceStepOutput, CadenceInputError>",
+      "effects": []
+    },
+    {
+      "name": "scheduler_set_refresh",
+      "signature": "pub fn scheduler_set_refresh( &mut self, refresh_rate: RefreshRate, ) -> Result<(), CadenceInputError>",
+      "effects": []
+    },
+    {
+      "name": "scheduler_reset",
+      "signature": "pub fn scheduler_reset(&mut self) -> Result<(), CadenceInputError>",
+      "effects": []
+    },
+    {
+      "name": "scheduler_config",
+      "signature": "pub const fn scheduler_config(&self) -> &CadenceConfig",
+      "effects": []
+    },
+    {
+      "name": "scheduler_clock_state",
+      "signature": "pub const fn scheduler_clock_state(&self) -> &GameClockState",
+      "effects": []
+    },
+    {
+      "name": "scheduler_stats",
+      "signature": "pub const fn scheduler_stats(&self) -> FramePacingStats",
+      "effects": []
+    },
+    {
+      "name": "scheduler_last_timestamp_ns",
+      "signature": "pub const fn scheduler_last_timestamp_ns(&self) -> Option<u64>",
+      "effects": []
+    },
+    {
+      "name": "deadzone_default",
+      "signature": "pub const fn deadzone_default() -> Self",
+      "effects": []
+    },
+    {
+      "name": "deadzone_new",
+      "signature": "pub fn deadzone_new( radial_deadzone: f64, axial_deadzone: f64, sensitivity_curve: f64, ) -> Result<Self, CadenceInputError>",
+      "effects": []
+    },
+    {
+      "name": "deadzone_validate",
+      "signature": "pub fn deadzone_validate(&self) -> Result<(), CadenceInputError>",
+      "effects": []
+    },
+    {
+      "name": "deadzone_apply_axis",
+      "signature": "pub fn deadzone_apply_axis(&self, value: f64) -> Result<f64, CadenceInputError>",
+      "effects": []
+    },
+    {
+      "name": "deadzone_apply_stick",
+      "signature": "pub fn deadzone_apply_stick(&self, x: f64, y: f64) -> Result<(f64, f64), CadenceInputError>",
+      "effects": []
+    },
+    {
+      "name": "sample_keyboard",
+      "signature": "pub const fn sample_keyboard( event_ns: u64, player: u16, scancode: u32, state: ElementState, modifiers: ModifiersState, ) -> Self",
+      "effects": []
+    },
+    {
+      "name": "sample_pointer",
+      "signature": "pub const fn sample_pointer( event_ns: u64, player: u16, pos_x: f64, pos_y: f64, delta_x: f64, delta_y: f64, buttons_mask: u16, ) -> Self",
+      "effects": []
+    },
+    {
+      "name": "sample_gamepad",
+      "signature": "pub const fn sample_gamepad( event_ns: u64, player: u16, gamepad_index: u8, connected: bool, buttons_mask: u32, axes: GamepadAxisInput, ) -> Self",
+      "effects": []
+    },
+    {
+      "name": "sample_validate",
+      "signature": "pub fn sample_validate(&self) -> Result<(), CadenceInputError>",
+      "effects": []
+    },
+    {
+      "name": "game_frame_from_action",
+      "signature": "pub fn game_frame_from_action( frame: &ActionFrame, player: u16, event_ns: u64, ) -> Result<Self, CadenceInputError>",
+      "effects": []
+    },
+    {
+      "name": "game_frame_to_action",
+      "signature": "pub const fn game_frame_to_action(&self) -> ActionFrame",
+      "effects": []
+    },
+    {
+      "name": "game_frame_validate",
+      "signature": "pub fn game_frame_validate(&self) -> Result<(), CadenceInputError>",
+      "effects": []
+    },
+    {
+      "name": "normalizer_new",
+      "signature": "pub fn normalizer_new( player: u16, deadzone: DeadzoneConfig, ) -> Result<Self, CadenceInputError>",
+      "effects": []
+    },
+    {
+      "name": "normalizer_bind_scancode",
+      "signature": "pub fn normalizer_bind_scancode( &mut self, scancode: u32, button_slot: u8, ) -> Result<(), CadenceInputError>",
+      "effects": []
+    },
+    {
+      "name": "normalizer_set_pointer_scales",
+      "signature": "pub fn normalizer_set_pointer_scales( &mut self, pos_scale: f64, delta_scale: f64, ) -> Result<(), CadenceInputError>",
+      "effects": []
+    },
+    {
+      "name": "normalizer_reset",
+      "signature": "pub fn normalizer_reset(&mut self) -> Result<(), CadenceInputError>",
+      "effects": []
+    },
+    {
+      "name": "normalizer_process_batch",
+      "signature": "pub fn normalizer_process_batch( &mut self, tick: u64, samples: &[RawInputSample], ) -> Result<GameInputFrame, CadenceInputError>",
+      "effects": []
+    },
+    {
+      "name": "normalizer_reduce_to_action_frame",
+      "signature": "pub fn normalizer_reduce_to_action_frame( &mut self, tick: u64, samples: &[RawInputSample], ) -> Result<ActionFrame, CadenceInputError>",
+      "effects": []
+    },
+    {
+      "name": "normalizer_current_state",
+      "signature": "pub const fn normalizer_current_state(&self) -> &InputState",
+      "effects": []
+    },
+    {
+      "name": "normalizer_last_event_ns",
+      "signature": "pub const fn normalizer_last_event_ns(&self) -> Option<u64>",
+      "effects": []
+    },
+    {
+      "name": "normalizer_player",
+      "signature": "pub const fn normalizer_player(&self) -> u16",
+      "effects": []
+    },
+    {
+      "name": "normalizer_deadzone",
+      "signature": "pub const fn normalizer_deadzone(&self) -> DeadzoneConfig",
+      "effects": []
+    },
+    {
+      "name": "stream_header_new",
+      "signature": "pub fn stream_header_new( cadence: &CadenceConfig, deadzone: DeadzoneConfig, player: u16, ) -> Result<Self, CadenceInputError>",
+      "effects": []
+    },
+    {
+      "name": "stream_header_validate",
+      "signature": "pub fn stream_header_validate(&self) -> Result<(), CadenceInputError>",
+      "effects": []
+    },
+    {
+      "name": "stream_frame_new",
+      "signature": "pub fn stream_frame_new( frame: GameInputFrame, sim_steps: u32, should_present: bool, spiral_clamped: bool, ) -> Result<Self, CadenceInputError>",
+      "effects": []
+    },
+    {
+      "name": "stream_frame_validate",
+      "signature": "pub fn stream_frame_validate(&self) -> Result<(), CadenceInputError>",
+      "effects": []
+    },
+    {
+      "name": "stream_recorder_with_capacity",
+      "signature": "pub fn stream_recorder_with_capacity( header: InputStreamHeader, capacity: usize, ) -> Result<Self, CadenceInputError>",
+      "effects": []
+    },
+    {
+      "name": "stream_recorder_len",
+      "signature": "pub fn stream_recorder_len(&self) -> usize",
+      "effects": []
+    },
+    {
+      "name": "stream_recorder_capacity",
+      "signature": "pub const fn stream_recorder_capacity(&self) -> usize",
+      "effects": []
+    },
+    {
+      "name": "stream_recorder_is_empty",
+      "signature": "pub fn stream_recorder_is_empty(&self) -> bool",
+      "effects": []
+    },
+    {
+      "name": "stream_recorder_is_full",
+      "signature": "pub fn stream_recorder_is_full(&self) -> bool",
+      "effects": []
+    },
+    {
+      "name": "stream_recorder_header",
+      "signature": "pub const fn stream_recorder_header(&self) -> &InputStreamHeader",
+      "effects": []
+    },
+    {
+      "name": "stream_recorder_frames",
+      "signature": "pub fn stream_recorder_frames(&self) -> &[InputStreamFrame]",
+      "effects": []
+    },
+    {
+      "name": "stream_recorder_clear",
+      "signature": "pub fn stream_recorder_clear( &mut self, header: InputStreamHeader, ) -> Result<(), CadenceInputError>",
+      "effects": []
+    },
+    {
+      "name": "stream_recorder_push",
+      "signature": "pub fn stream_recorder_push( &mut self, entry: InputStreamFrame, ) -> Result<(), CadenceInputError>",
+      "effects": []
+    },
+    {
+      "name": "stream_recorder_encoded_len",
+      "signature": "pub fn stream_recorder_encoded_len(&self) -> Result<usize, CadenceInputError>",
+      "effects": []
+    },
+    {
+      "name": "stream_recorder_digest_fnv1a",
+      "signature": "pub fn stream_recorder_digest_fnv1a(&self) -> Result<u64, CadenceInputError>",
+      "effects": []
+    },
+    {
+      "name": "encode_stream_into",
+      "signature": "pub fn encode_stream_into( recorder: &InputStreamRecorder, out: &mut [u8], ) -> Result<usize, CadenceInputError>",
+      "effects": []
+    },
+    {
+      "name": "decode_stream_into",
+      "signature": "pub fn decode_stream_into( bytes: &[u8], recorder: &mut InputStreamRecorder, ) -> Result<usize, CadenceInputError>",
+      "effects": []
+    },
+    {
+      "name": "decode_stream_from_bytes",
+      "signature": "pub fn decode_stream_from_bytes(bytes: &[u8]) -> Result<InputStreamRecorder, CadenceInputError>",
+      "effects": []
+    },
+    {
+      "name": "replay_stream_verify",
+      "signature": "pub fn replay_stream_verify( recorder: &InputStreamRecorder, ) -> Result<StreamReplayReport, CadenceInputError>",
+      "effects": []
+    }
+  ],
+  "unconditional_roots": [],
+  "banned_construct_exceptions": [],
+  "label": "proved"
+}

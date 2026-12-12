@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import pytest
+from _bootstrap_helpers import raises
 
 from cas_multivariate.monomial import (
     cmp_monomials,
@@ -106,7 +106,7 @@ def test_grevlex_same_degree():
 
 def test_invalid_order():
     """Unknown ordering name raises ValueError."""
-    with pytest.raises(ValueError, match="Unknown monomial order"):
+    with raises(ValueError, match="Unknown monomial order"):
         monomial_key("blex")
 
 

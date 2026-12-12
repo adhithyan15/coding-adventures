@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Regenerate the source-bound Warrant evidence harness for the shared manifest writer contract: requested manifest write failures now produce exit status 1 after complete TAP output.
+
 ## 0.3.0
 
 - Upgraded `code/specs/note-frequency.warrant` and local `note-frequency.warrant` to Warrant v1 with pure oracle models, examples, and claims for `parse_note_parts`, `semitones_from_a4_parts`, and `note_to_frequency_millihertz` (VER04h).

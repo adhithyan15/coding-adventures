@@ -4,9 +4,6 @@ version = "0.3.0"
 description = "Trigonometric functions from first principles using Taylor series"
 requires-python = ">=3.9"
 
-[tool.pytest.ini_options]
-testpaths = ["tests"]
-
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"

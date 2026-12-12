@@ -7,7 +7,7 @@ no-mutation guarantee of frozen dataclasses.
 
 from __future__ import annotations
 
-import pytest
+from _harness import raises
 
 from symbolic_ir import (
     ADD,
@@ -89,7 +89,7 @@ def test_rational_zero_numerator() -> None:
 
 
 def test_rational_division_by_zero_raises() -> None:
-    with pytest.raises(ValueError, match="denominator cannot be zero"):
+    with raises(ValueError, match="denominator cannot be zero"):
         IRRational(1, 0)
 
 
@@ -143,7 +143,7 @@ def test_apply_order_matters() -> None:
 
 def test_nodes_are_frozen() -> None:
     x = IRSymbol("x")
-    with pytest.raises((AttributeError, TypeError)):
+    with raises((AttributeError, TypeError)):
         x.name = "y"  # type: ignore[misc]
 
 

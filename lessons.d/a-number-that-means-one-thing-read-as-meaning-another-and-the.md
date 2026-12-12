@@ -1,3 +1,7 @@
+---
+category: Repo policy / workflow reminders
+---
+
 # A number that means one thing, read as meaning another — and the fix reproducing the bug (human-language-data, HL09)
 
 The gap report said Spanish "reached A2". It had not: 178 words against the

@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+
+- Migrated the test suite off JUnit 5 and `kotlin.test` onto `kotlin/test-bootstrap` (TF01g Level 0 runner + TAP v14 output).
+
 ## 0.1.0 — Initial release
 
 - `PixelContainer(width, height, data)` — RGBA8 row-major pixel buffer.

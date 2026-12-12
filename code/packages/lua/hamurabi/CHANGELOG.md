@@ -1,6 +1,12 @@
 # Changelog
 
-All notable changes to this package will be documented in this file.
+All notable changes to this package will be documented here.
+
+## [Unreleased]
+
+### Changed
+
+- Migrated test suites (`tests/test_hamurabi.lua`, `tests/test_conformance.lua`, `BUILD`, `BUILD_windows`) off `busted` onto `coding_adventures.test_bootstrap` (`Harness.Suite`, `Expect.expect`, `Harness.run_main` with TAP v14 output).
 
 ## [0.1.0] - 2026-11-15
 

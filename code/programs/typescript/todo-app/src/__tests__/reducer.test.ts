@@ -6,7 +6,7 @@
  * test: input → output, no mocks needed.
  */
 
-import { describe, it, expect, vi } from "vitest";
+import { describe, it, expect, vi } from "./test-utils.js";
 import { webcrypto } from "node:crypto";
 import { reducer } from "../reducer.js";
 import type { AppState } from "../reducer.js";

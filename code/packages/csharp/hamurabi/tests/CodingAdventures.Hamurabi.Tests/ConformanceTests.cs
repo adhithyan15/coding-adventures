@@ -1,11 +1,12 @@
-namespace CodingAdventures.Hamurabi.Tests;
-
 using System;
 using System.IO;
 using System.Text.Json;
-using Xunit;
+using CodingAdventures.TestBootstrap.L0;
+using static CodingAdventures.TestBootstrap.L0.Assertions;
 
-public class ConformanceTests
+namespace CodingAdventures.Hamurabi.Tests;
+
+public static class ConformanceTests
 {
     private static string GetCasesJsonPath()
     {
@@ -14,9 +15,14 @@ public class ConformanceTests
         {
             dir = dir.Parent;
         }
-        Assert.NotNull(dir);
+
+        Expect(dir).ToNotBeNull();
         var path = Path.Combine(dir!.FullName, "code", "specs", "fixtures", "hamurabi-v1", "cases.json");
-        Assert.True(File.Exists(path), $"cases.json not found at {path}");
+        if (!File.Exists(path))
+        {
+            throw new AssertionFailedException($"cases.json not found at {path}");
+        }
+
         return path;
     }
 
@@ -80,27 +86,50 @@ public class ConformanceTests
 
     private static HamurabiError ParseError(string s) => Enum.Parse<HamurabiError>(s);
 
-    private static void AssertStatesEqual(HamurabiState expected, HamurabiState actual, string context)
+    private static void AssertField(bool condition, string message)
     {
-        Assert.True(expected.Year == actual.Year, $"{context}: Year expected {expected.Year}, got {actual.Year}");
-        Assert.True(expected.Population == actual.Population, $"{context}: Population expected {expected.Population}, got {actual.Population}");
-        Assert.True(expected.Bushels == actual.Bushels, $"{context}: Bushels expected {expected.Bushels}, got {actual.Bushels}");
-        Assert.True(expected.Acres == actual.Acres, $"{context}: Acres expected {expected.Acres}, got {actual.Acres}");
-        Assert.True(expected.LandPrice == actual.LandPrice, $"{context}: LandPrice expected {expected.LandPrice}, got {actual.LandPrice}");
-        Assert.True(expected.HarvestPerAcre == actual.HarvestPerAcre, $"{context}: HarvestPerAcre expected {expected.HarvestPerAcre}, got {actual.HarvestPerAcre}");
-        Assert.True(expected.RatsEaten == actual.RatsEaten, $"{context}: RatsEaten expected {expected.RatsEaten}, got {actual.RatsEaten}");
-        Assert.True(expected.StarvedLastYear == actual.StarvedLastYear, $"{context}: StarvedLastYear expected {expected.StarvedLastYear}, got {actual.StarvedLastYear}");
-        Assert.True(expected.StarvedTotal == actual.StarvedTotal, $"{context}: StarvedTotal expected {expected.StarvedTotal}, got {actual.StarvedTotal}");
-        Assert.True(expected.PercentStarvedSum == actual.PercentStarvedSum, $"{context}: PercentStarvedSum expected {expected.PercentStarvedSum}, got {actual.PercentStarvedSum}");
-        Assert.True(expected.ImmigrantsLastYear == actual.ImmigrantsLastYear, $"{context}: ImmigrantsLastYear expected {expected.ImmigrantsLastYear}, got {actual.ImmigrantsLastYear}");
-        Assert.True(expected.PlagueStruck == actual.PlagueStruck, $"{context}: PlagueStruck expected {expected.PlagueStruck}, got {actual.PlagueStruck}");
-        Assert.True(expected.Status.ToString() == actual.Status.ToString(), $"{context}: Status expected {expected.Status}, got {actual.Status}");
-        Assert.True(expected.RngState == actual.RngState, $"{context}: RngState expected {expected.RngState}, got {actual.RngState}");
-        Assert.True(expected.RngInc == actual.RngInc, $"{context}: RngInc expected {expected.RngInc}, got {actual.RngInc}");
+        if (!condition)
+        {
+            throw new AssertionFailedException(message);
+        }
     }
 
-    [Fact]
-    public void TestAllCasesInConformanceCorpus()
+    private static void AssertStatesEqual(HamurabiState expected, HamurabiState actual, string context)
+    {
+        AssertField(expected.Year == actual.Year, $"{context}: Year expected {expected.Year}, got {actual.Year}");
+        AssertField(expected.Population == actual.Population, $"{context}: Population expected {expected.Population}, got {actual.Population}");
+        AssertField(expected.Bushels == actual.Bushels, $"{context}: Bushels expected {expected.Bushels}, got {actual.Bushels}");
+        AssertField(expected.Acres == actual.Acres, $"{context}: Acres expected {expected.Acres}, got {actual.Acres}");
+        AssertField(expected.LandPrice == actual.LandPrice, $"{context}: LandPrice expected {expected.LandPrice}, got {actual.LandPrice}");
+        AssertField(expected.HarvestPerAcre == actual.HarvestPerAcre, $"{context}: HarvestPerAcre expected {expected.HarvestPerAcre}, got {actual.HarvestPerAcre}");
+        AssertField(expected.RatsEaten == actual.RatsEaten, $"{context}: RatsEaten expected {expected.RatsEaten}, got {actual.RatsEaten}");
+        AssertField(expected.StarvedLastYear == actual.StarvedLastYear, $"{context}: StarvedLastYear expected {expected.StarvedLastYear}, got {actual.StarvedLastYear}");
+        AssertField(expected.StarvedTotal == actual.StarvedTotal, $"{context}: StarvedTotal expected {expected.StarvedTotal}, got {actual.StarvedTotal}");
+        AssertField(expected.PercentStarvedSum == actual.PercentStarvedSum, $"{context}: PercentStarvedSum expected {expected.PercentStarvedSum}, got {actual.PercentStarvedSum}");
+        AssertField(expected.ImmigrantsLastYear == actual.ImmigrantsLastYear, $"{context}: ImmigrantsLastYear expected {expected.ImmigrantsLastYear}, got {actual.ImmigrantsLastYear}");
+        AssertField(expected.PlagueStruck == actual.PlagueStruck, $"{context}: PlagueStruck expected {expected.PlagueStruck}, got {actual.PlagueStruck}");
+        AssertField(expected.Status.ToString() == actual.Status.ToString(), $"{context}: Status expected {expected.Status}, got {actual.Status}");
+        AssertField(expected.RngState == actual.RngState, $"{context}: RngState expected {expected.RngState}, got {actual.RngState}");
+        AssertField(expected.RngInc == actual.RngInc, $"{context}: RngInc expected {expected.RngInc}, got {actual.RngInc}");
+    }
+
+    public static void Register(Suite suite)
+    {
+        suite.Add("hamurabi/conformance-corpus", _ =>
+        {
+            try
+            {
+                RunAllCasesInConformanceCorpus();
+                return Verdict.Pass;
+            }
+            catch (AssertionFailedException ex)
+            {
+                return Verdict.Fail(ex.FailureId, ex.Message);
+            }
+        });
+    }
+
+    private static void RunAllCasesInConformanceCorpus()
     {
         string jsonPath = GetCasesJsonPath();
         string jsonText = File.ReadAllText(jsonPath);
@@ -142,16 +171,16 @@ public class ConformanceTests
                     string expectedReport = turnEl.GetProperty("expected_report").GetString()!;
 
                     var valRes = Hamurabi.ValidateOrder(currentState, order);
-                    Assert.True(valRes.IsOk, $"Case '{id}' Turn {turnNum} ValidateOrder failed: {valRes.Error}");
+                    AssertField(valRes.IsOk, $"Case '{id}' Turn {turnNum} ValidateOrder failed: {valRes.Error}");
 
                     var stepRes = Hamurabi.StepYear(currentState, order);
-                    Assert.True(stepRes.IsOk, $"Case '{id}' Turn {turnNum} StepYear failed: {stepRes.Error}");
+                    AssertField(stepRes.IsOk, $"Case '{id}' Turn {turnNum} StepYear failed: {stepRes.Error}");
 
                     var nextState = stepRes.Value;
                     AssertStatesEqual(expectedState, nextState, $"Case '{id}' Turn {turnNum}");
 
                     string report = Hamurabi.FormatReport(nextState);
-                    Assert.Equal(expectedReport, report);
+                    Expect(report).ToBe(expectedReport);
 
                     currentState = nextState;
                 }
@@ -162,19 +191,19 @@ public class ConformanceTests
                 var expectedErr = ParseError(errorEl.GetString()!);
 
                 var valRes = Hamurabi.ValidateOrder(initialState, order);
-                Assert.False(valRes.IsOk, $"Case '{id}' expected error {expectedErr}, but ValidateOrder succeeded");
-                Assert.Equal(expectedErr, valRes.Error);
+                AssertField(!valRes.IsOk, $"Case '{id}' expected error {expectedErr}, but ValidateOrder succeeded");
+                Expect(valRes.Error).ToBe(expectedErr);
 
                 var stepRes = Hamurabi.StepYear(initialState, order);
-                Assert.False(stepRes.IsOk, $"Case '{id}' expected error {expectedErr}, but StepYear succeeded");
-                Assert.Equal(expectedErr, stepRes.Error);
+                AssertField(!stepRes.IsOk, $"Case '{id}' expected error {expectedErr}, but StepYear succeeded");
+                Expect(stepRes.Error).ToBe(expectedErr);
             }
             else
             {
-                Assert.Fail($"Case '{id}' has neither turns nor expected_error");
+                throw new AssertionFailedException($"Case '{id}' has neither turns nor expected_error");
             }
         }
 
-        Assert.Equal(31, caseCount);
+        Expect(caseCount).ToBe(31);
     }
 }

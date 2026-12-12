@@ -2,7 +2,7 @@
  * value-mappers.test.ts — Color / Length / FontStack / Shadow → CSS.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import {
   colorToCss, lengthToCss, fontStackToCss, shadowToCss,
 } from "../src/index.js";

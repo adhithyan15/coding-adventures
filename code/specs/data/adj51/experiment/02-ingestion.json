@@ -83,7 +83,7 @@
     {
       "id": "o9",
       "term": "family_history_cardiac_arrest(absent)",
-      "raw_value": "no familial history of cardiac arrest",
+      "raw_value": "[article text removed 2026-12-01]",
       "source_span": [
         195,
         232
@@ -113,7 +113,7 @@
     {
       "id": "o12",
       "term": "chest_pain(exertional_substernal_intermittent)",
-      "raw_value": "intermittent exertional substernal chest pain",
+      "raw_value": "[article text removed 2026-12-01]",
       "source_span": [
         314,
         359
@@ -123,7 +123,7 @@
     {
       "id": "o13",
       "term": "symptom_duration(months)",
-      "raw_value": "for the last few months",
+      "raw_value": "[article text removed 2026-12-01]",
       "source_span": [
         360,
         383
@@ -133,7 +133,7 @@
     {
       "id": "o14",
       "term": "symptom_progression(worsening)",
-      "raw_value": "progressively worsening in frequency and intensity",
+      "raw_value": "[article text removed 2026-12-01]",
       "source_span": [
         398,
         448
@@ -143,7 +143,7 @@
     {
       "id": "o15",
       "term": "recent_worsening_window(two_weeks)",
-      "raw_value": "in the last two weeks",
+      "raw_value": "[article text removed 2026-12-01]",
       "source_span": [
         461,
         482
@@ -153,7 +153,7 @@
     {
       "id": "o16",
       "term": "exertional_tolerance(severely_limited)",
-      "raw_value": "not able to walk to his car without stopping",
+      "raw_value": "[article text removed 2026-12-01]",
       "source_span": [
         515,
         559
@@ -183,7 +183,7 @@
     {
       "id": "o19",
       "term": "symptom_relief(rest)",
-      "raw_value": "Symptoms would resolve with rest",
+      "raw_value": "[article text removed 2026-12-01]",
       "source_span": [
         623,
         655
@@ -193,7 +193,7 @@
     {
       "id": "o20",
       "term": "denies_associated_symptoms(fever_chills_nausea_vomiting_diaphoresis_leg_swelling_recent_travel)",
-      "raw_value": "denied any fever, chills, nausea, vomiting, diaphoresis, leg swelling, or recent travel",
+      "raw_value": "[article text removed 2026-12-01]",
       "source_span": [
         669,
         756
@@ -203,7 +203,7 @@
     {
       "id": "o21",
       "term": "review_of_systems(otherwise_unremarkable)",
-      "raw_value": "Review of systems was otherwise unremarkable",
+      "raw_value": "[article text removed 2026-12-01]",
       "source_span": [
         758,
         802
@@ -263,7 +263,7 @@
     {
       "id": "o27",
       "term": "coronary_artery_calcium_score(elevated)",
-      "raw_value": "elevated coronary artery calcium score",
+      "raw_value": "[article text removed 2026-12-01]",
       "source_span": [
         1000,
         1038
@@ -333,7 +333,7 @@
     {
       "id": "o34",
       "term": "vital_signs(within_normal_limits)",
-      "raw_value": "vital signs were within normal limits",
+      "raw_value": "[article text removed 2026-12-01]",
       "source_span": [
         1258,
         1295
@@ -363,7 +363,7 @@
     {
       "id": "o37",
       "term": "blood_pressure(normal)",
-      "raw_value": "blood pressure 124/82 mmHg",
+      "raw_value": "[article text removed 2026-12-01]",
       "source_span": [
         1336,
         1362
@@ -373,7 +373,7 @@
     {
       "id": "o38",
       "term": "respiratory_rate(normal)",
-      "raw_value": "respiratory rate 16 breaths per minute",
+      "raw_value": "[article text removed 2026-12-01]",
       "source_span": [
         1364,
         1402
@@ -403,7 +403,7 @@
     {
       "id": "o41",
       "term": "weight(normal_to_overweight)",
-      "raw_value": "weight was 184.9 lbs",
+      "raw_value": "[article text removed 2026-12-01]",
       "source_span": [
         1457,
         1477
@@ -423,7 +423,7 @@
     {
       "id": "o43",
       "term": "physical_examination(unremarkable)",
-      "raw_value": "no abnormalities upon physical examination",
+      "raw_value": "[article text removed 2026-12-01]",
       "source_span": [
         1510,
         1552
@@ -443,7 +443,7 @@
     {
       "id": "o45",
       "term": "cardiac_exam(normal_s1_s2)",
-      "raw_value": "normal S1 and S2 heart sounds",
+      "raw_value": "[article text removed 2026-12-01]",
       "source_span": [
         1593,
         1622
@@ -453,7 +453,7 @@
     {
       "id": "o46",
       "term": "pulmonary_exam(clear_to_auscultation_bilaterally)",
-      "raw_value": "lungs were clear to auscultation bilaterally",
+      "raw_value": "[article text removed 2026-12-01]",
       "source_span": [
         1644,
         1688
@@ -463,7 +463,7 @@
     {
       "id": "o47",
       "term": "comprehensive_metabolic_panel(unremarkable)",
-      "raw_value": "Comprehensive metabolic panel was unremarkable",
+      "raw_value": "[article text removed 2026-12-01]",
       "source_span": [
         1710,
         1756
@@ -473,7 +473,7 @@
     {
       "id": "o48",
       "term": "hemoglobin_hematocrit(mildly_decreased)",
-      "raw_value": "slightly decreased hemoglobin and hematocrit",
+      "raw_value": "[article text removed 2026-12-01]",
       "source_span": [
         1818,
         1862
@@ -503,7 +503,7 @@
     {
       "id": "o51",
       "term": "coagulation_studies(unremarkable)",
-      "raw_value": "Coagulation studies revealed no abnormalities",
+      "raw_value": "[article text removed 2026-12-01]",
       "source_span": [
         1934,
         1979
@@ -513,7 +513,7 @@
     {
       "id": "o52",
       "term": "cardiac_biomarkers(within_normal_limits)",
-      "raw_value": "Cardiac biomarkers were within normal limits",
+      "raw_value": "[article text removed 2026-12-01]",
       "source_span": [
         1981,
         2025
@@ -523,7 +523,7 @@
     {
       "id": "o53",
       "term": "creatine_kinase_mb(below_threshold)",
-      "raw_value": "creatine kinase-MB was less than 1.0 ng/mL",
+      "raw_value": "[article text removed 2026-12-01]",
       "source_span": [
         2041,
         2083
@@ -533,7 +533,7 @@
     {
       "id": "o54",
       "term": "high_sensitivity_troponin_i_first(normal)",
-      "raw_value": "first high-sensitivity troponin I measurement was 5.9 ng/L",
+      "raw_value": "[article text removed 2026-12-01]",
       "source_span": [
         2089,
         2147
@@ -543,7 +543,7 @@
     {
       "id": "o55",
       "term": "high_sensitivity_troponin_i_second(normal)",
-      "raw_value": "second measurement was 6.3 ng/L",
+      "raw_value": "[article text removed 2026-12-01]",
       "source_span": [
         2176,
         2207
@@ -553,7 +553,7 @@
     {
       "id": "o56",
       "term": "chest_xray(negative_for_pneumothorax_opacities_free_air)",
-      "raw_value": "Chest X-ray was negative for pneumothorax, opacities, or free air",
+      "raw_value": "[article text removed 2026-12-01]",
       "source_span": [
         2209,
         2274
@@ -573,7 +573,7 @@
     {
       "id": "o58",
       "term": "electrocardiogram(no_acute_st_t_changes)",
-      "raw_value": "no acute ST/T wave abnormalities",
+      "raw_value": "[article text removed 2026-12-01]",
       "source_span": [
         2326,
         2358
@@ -639,7 +639,7 @@
         58
       ],
       "disposition": "discarded_as_non_factual",
-      "reason": "connective/narrative prose: ' with a past medical history of '"
+      "reason": "[article text removed 2026-12-01]"
     },
     {
       "range": [
@@ -845,7 +845,7 @@
         515
       ],
       "disposition": "discarded_as_non_factual",
-      "reason": "connective/narrative prose: '. The patient stated that he was '"
+      "reason": "[article text removed 2026-12-01]"
     },
     {
       "range": [
@@ -954,7 +954,7 @@
         854
       ],
       "disposition": "discarded_as_non_factual",
-      "reason": "connective/narrative prose: ', the patient stated he had '"
+      "reason": "[article text removed 2026-12-01]"
     },
     {
       "range": [
@@ -970,7 +970,7 @@
         913
       ],
       "disposition": "discarded_as_non_factual",
-      "reason": "connective/narrative prose: ' for a routine check-up. At the time, a '"
+      "reason": "[article text removed 2026-12-01]"
     },
     {
       "range": [
@@ -1066,7 +1066,7 @@
         1150
       ],
       "disposition": "discarded_as_non_factual",
-      "reason": "connective/narrative prose: '. His other home medications, including '"
+      "reason": "[article text removed 2026-12-01]"
     },
     {
       "range": [
@@ -1129,7 +1129,7 @@
         1258
       ],
       "disposition": "discarded_as_non_factual",
-      "reason": "connective/narrative prose: \".\\n\\nUpon presentation in the ED, the patient's \""
+      "reason": "[article text removed 2026-12-01]"
     },
     {
       "range": [
@@ -1348,7 +1348,7 @@
         1818
       ],
       "disposition": "discarded_as_non_factual",
-      "reason": "connective/narrative prose: '. Complete blood count with automated differential revealed a '"
+      "reason": "[article text removed 2026-12-01]"
     },
     {
       "range": [
@@ -1396,7 +1396,7 @@
         1934
       ],
       "disposition": "discarded_as_non_factual",
-      "reason": "connective/narrative prose: ', respectively, but were otherwise unremarkable. '"
+      "reason": "[article text removed 2026-12-01]"
     },
     {
       "range": [
@@ -1459,7 +1459,7 @@
         2176
       ],
       "disposition": "discarded_as_non_factual",
-      "reason": "connective/narrative prose: ', and three hours later, the '"
+      "reason": "[article text removed 2026-12-01]"
     },
     {
       "range": [

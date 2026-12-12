@@ -7,8 +7,7 @@ we use ``encode_type_b`` / ``encode_type_a`` to build instruction words.
 
 from __future__ import annotations
 
-import pytest
-
+from _harness import raises
 from ibm704_simulator import (
     OP_ADD,
     OP_ADM,
@@ -94,7 +93,7 @@ class TestHalts:
         sim = IBM704Simulator()
         _load(sim, encode_type_b(OP_HTR))
         sim.step()
-        with pytest.raises(RuntimeError):
+        with raises(RuntimeError):
             sim.step()
 
 
@@ -623,25 +622,25 @@ class TestFloatingPoint:
 
 class TestEncoders:
     def test_encode_type_b_rejects_oversize_opcode(self) -> None:
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             encode_type_b(0x1000)
 
     def test_encode_type_b_rejects_oversize_tag(self) -> None:
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             encode_type_b(OP_NOP, tag=8)
 
     def test_encode_type_b_rejects_oversize_address(self) -> None:
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             encode_type_b(OP_NOP, address=0x8000)
 
     def test_encode_type_a_rejects_invalid_prefix(self) -> None:
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             encode_type_a(0)
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             encode_type_a(4)
 
     def test_encode_type_a_rejects_oversize_decrement(self) -> None:
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             encode_type_a(PREFIX_TXI, decrement=0x8000)
 
 
@@ -655,7 +654,7 @@ class TestUnknownOpcode:
         sim = IBM704Simulator()
         # 0x0F0 has top 3 bits 0b000 (Type B range) and is not in v1 dispatch.
         _load(sim, encode_type_b(0x0F0))
-        with pytest.raises(RuntimeError, match="unknown opcode"):
+        with raises(RuntimeError, match="unknown opcode"):
             sim.step()
 
     def test_unknown_opcode_in_execute_records_error(self) -> None:
@@ -675,13 +674,13 @@ class TestUnknownOpcode:
 
 class TestMemoryValidation:
     def test_invalid_memory_size_raises(self) -> None:
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             IBM704Simulator(memory_words=0)
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             IBM704Simulator(memory_words=33000)
 
     def test_program_too_large_raises(self) -> None:
         sim = IBM704Simulator(memory_words=4)
         from ibm704_simulator.word import pack_program
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             sim.load(pack_program([0] * 5))

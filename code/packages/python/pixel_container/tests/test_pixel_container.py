@@ -1,14 +1,24 @@
 """Tests for coding-adventures-pixel-container."""
-import pytest
+from __future__ import annotations
+
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+
+from coding_adventures_test_bootstrap import (
+    PASS,
+    Ctx,
+    HarnessVerdict,
+    Suite,
+    run_main,
+)
 from pixel_container import (
-    PixelContainer,
     ImageCodec,
+    PixelContainer,
     create_pixel_container,
+    fill_pixels,
     pixel_at,
     set_pixel,
-    fill_pixels,
 )
-
 
 # ============================================================================
 # create_pixel_container
@@ -194,5 +204,40 @@ def test_image_codec_stub():
 
 
 def test_image_codec_is_abstract():
-    with pytest.raises(TypeError):
+    with _raises(TypeError):
         ImageCodec()  # type: ignore[abstract]
+
+
+@contextmanager
+def _raises(exc_type: type[BaseException]) -> Iterator[None]:
+    try:
+        yield
+    except exc_type:
+        return
+    raise AssertionError(f"Expected {exc_type} to be raised")
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    """Adapt a plain assertion test function to a ``Suite`` callback."""
+
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def build_suite() -> Suite:
+    """Collect all pixel_container tests into a deterministic Suite."""
+    suite = Suite()
+    for name, obj in list(globals().items()):
+        if name.startswith("test_") and callable(obj):
+            suite.add(name, _wrap(obj))
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))

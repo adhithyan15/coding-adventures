@@ -7,7 +7,7 @@
  * and doesn't have obvious issues.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { getStyles } from "../src/styles.js";
 
 describe("getStyles", () => {

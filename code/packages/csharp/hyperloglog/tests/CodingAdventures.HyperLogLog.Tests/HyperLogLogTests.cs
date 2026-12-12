@@ -1,85 +1,109 @@
+using CodingAdventures.TestBootstrap.L0;
+using static CodingAdventures.TestBootstrap.L0.Assertions;
+
 namespace CodingAdventures.HyperLogLog.Tests;
 
-public sealed class HyperLogLogTests
+public static class HyperLogLogTests
 {
-    [Fact]
-    public void StartsEmpty()
+    public static int Main(string[] args)
     {
-        var hll = new HyperLogLog();
-        Assert.Equal(0, hll.Count());
-        Assert.Equal(0, hll.Len());
+        Suite suite = new();
+        Register(suite);
+        return RunMain.Run(suite, args);
     }
 
-    [Fact]
-    public void IgnoresDuplicatesAndGrowsForUniqueValues()
+    private static void Check(Suite suite, string id, Action body)
     {
-        var hll = new HyperLogLog();
-        for (var i = 0; i < 1000; i++)
+        suite.Add(id, _ =>
         {
-            hll.Add("same");
-        }
+            try
+            {
+                body();
+                return Verdict.Pass;
+            }
+            catch (AssertionFailedException ex)
+            {
+                return Verdict.Fail(ex.FailureId, ex.Message);
+            }
+        });
+    }
 
-        Assert.True(hll.Count() < 10);
-
-        var spread = new HyperLogLog();
-        for (var i = 0; i < 1000; i++)
+    public static void Register(Suite suite)
+    {
+        Check(suite, "hyperloglog/starts-empty", () =>
         {
-            spread.Add($"item-{i}");
-        }
+            var hll = new HyperLogLog();
+            Expect(hll.Count()).ToBe(0);
+            Expect(hll.Len()).ToBe(0);
+        });
 
-        Assert.InRange(spread.Count(), 800, 1200);
-    }
-
-    [Fact]
-    public void MergesSketchesWithSamePrecision()
-    {
-        var left = new HyperLogLog(10);
-        var right = new HyperLogLog(10);
-        for (var i = 0; i < 200; i++)
+        Check(suite, "hyperloglog/ignores-duplicates-and-grows-for-unique-values", () =>
         {
-            left.Add($"left-{i}");
-            right.Add($"right-{i}");
-        }
+            var hll = new HyperLogLog();
+            for (var i = 0; i < 1000; i++)
+            {
+                hll.Add("same");
+            }
 
-        var merged = left.Merge(right);
-        Assert.True(merged.Count() >= left.Count());
-        Assert.True(merged.Count() >= right.Count());
-    }
+            Expect(hll.Count()).ToBeLessThan(10);
 
-    [Fact]
-    public void RejectsPrecisionMismatches()
-    {
-        var left = new HyperLogLog(10);
-        var right = new HyperLogLog(14);
-        Assert.Null(left.TryMerge(right));
-        Assert.Throws<HyperLogLogError>(() => left.Merge(right));
-    }
+            var spread = new HyperLogLog();
+            for (var i = 0; i < 1000; i++)
+            {
+                spread.Add($"item-{i}");
+            }
 
-    [Fact]
-    public void ExposesHelperMath()
-    {
-        Assert.Equal(12288, HyperLogLog.MemoryBytes(14));
-        Assert.Equal(14, HyperLogLog.OptimalPrecision(0.01));
-        Assert.True(HyperLogLog.ErrorRateForPrecision(14) > 0.008);
-    }
+            Expect(spread.Count()).ToBeGreaterThanOrEqual(800);
+            Expect(spread.Count()).ToBeLessThanOrEqual(1200);
+        });
 
-    [Fact]
-    public void SupportsConstructionCloningAndRepresentation()
-    {
-        Assert.Throws<HyperLogLogError>(() => new HyperLogLog(2));
-        Assert.Null(HyperLogLog.TryWithPrecision(99));
+        Check(suite, "hyperloglog/merges-sketches-with-same-precision", () =>
+        {
+            var left = new HyperLogLog(10);
+            var right = new HyperLogLog(10);
+            for (var i = 0; i < 200; i++)
+            {
+                left.Add($"left-{i}");
+                right.Add($"right-{i}");
+            }
 
-        var first = HyperLogLog.WithPrecision(8);
-        first.AddBytes([1, 2, 3]);
-        first.Add(true).Add(123).Add(new { Name = "sample" });
+            var merged = left.Merge(right);
+            Expect(merged.Count()).ToBeGreaterThanOrEqual(left.Count());
+            Expect(merged.Count()).ToBeGreaterThanOrEqual(right.Count());
+        });
 
-        var clone = first.Clone();
+        Check(suite, "hyperloglog/rejects-precision-mismatches", () =>
+        {
+            var left = new HyperLogLog(10);
+            var right = new HyperLogLog(14);
+            Expect(left.TryMerge(right)).ToBeNull();
+            Expect(() => left.Merge(right)).ToThrow<HyperLogLogError>();
+        });
 
-        Assert.True(first.Equals(clone));
-        Assert.True(first.Equals((object)clone));
-        Assert.Equal(first.GetHashCode(), clone.GetHashCode());
-        Assert.Equal(8, first.Precision());
-        Assert.Equal(256, first.NumRegisters());
-        Assert.Contains("precision=8", first.ToString());
+        Check(suite, "hyperloglog/exposes-helper-math", () =>
+        {
+            Expect(HyperLogLog.MemoryBytes(14)).ToBe(12288);
+            Expect(HyperLogLog.OptimalPrecision(0.01)).ToBe(14);
+            Expect(HyperLogLog.ErrorRateForPrecision(14)).ToBeGreaterThan(0.008);
+        });
+
+        Check(suite, "hyperloglog/supports-construction-cloning-and-representation", () =>
+        {
+            Expect(() => new HyperLogLog(2)).ToThrow<HyperLogLogError>();
+            Expect(HyperLogLog.TryWithPrecision(99)).ToBeNull();
+
+            var first = HyperLogLog.WithPrecision(8);
+            first.AddBytes([1, 2, 3]);
+            first.Add(true).Add(123).Add(new { Name = "sample" });
+
+            var clone = first.Clone();
+
+            Expect(first.Equals(clone)).ToBeTrue();
+            Expect(first.Equals((object)clone)).ToBeTrue();
+            Expect(first.GetHashCode()).ToBe(clone.GetHashCode());
+            Expect(first.Precision()).ToBe(8);
+            Expect(first.NumRegisters()).ToBe(256);
+            Expect(first.ToString()).ToContain("precision=8");
+        });
     }
 }

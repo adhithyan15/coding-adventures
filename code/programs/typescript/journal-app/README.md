@@ -34,8 +34,11 @@ npm install
 # Start dev server
 npm run dev
 
-# Run tests
+# Run tests (via @coding-adventures/test-bootstrap + node --test)
 npm test
+
+# Run tests with V8 coverage
+npm run test:coverage
 
 # Build for production
 npm run build

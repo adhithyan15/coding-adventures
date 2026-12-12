@@ -21,13 +21,26 @@
  *   12. State machine modeling (integration test)
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import {
   LabeledDirectedGraph,
   CycleError,
   NodeNotFoundError,
   EdgeNotFoundError,
 } from "../src/labeled-graph.js";
+
+function expectThrowsInstanceOf(
+  fn: () => unknown,
+  ctor: new (...args: never[]) => unknown,
+): void {
+  let caught: unknown;
+  try {
+    fn();
+  } catch (error) {
+    caught = error;
+  }
+  expect(caught instanceof ctor).toBe(true);
+}
 import { Graph } from "../src/graph.js";
 
 // ======================================================================
@@ -493,7 +506,7 @@ describe("LabeledDirectedGraph: Algorithms", () => {
 
   it("transitiveClosure nonexistent node throws", () => {
     const g = new LabeledDirectedGraph();
-    expect(() => g.transitiveClosure("X")).toThrow(NodeNotFoundError);
+    expectThrowsInstanceOf(() => g.transitiveClosure("X"), NodeNotFoundError);
   });
 });
 
@@ -504,64 +517,64 @@ describe("LabeledDirectedGraph: Algorithms", () => {
 describe("LabeledDirectedGraph: Errors", () => {
   it("removeNode missing throws", () => {
     const g = new LabeledDirectedGraph();
-    expect(() => g.removeNode("Z")).toThrow(NodeNotFoundError);
+    expectThrowsInstanceOf(() => g.removeNode("Z"), NodeNotFoundError);
   });
 
   it("removeEdge missing source throws", () => {
     const g = new LabeledDirectedGraph();
     g.addNode("B");
-    expect(() => g.removeEdge("A", "B", "x")).toThrow(NodeNotFoundError);
+    expectThrowsInstanceOf(() => g.removeEdge("A", "B", "x"), NodeNotFoundError);
   });
 
   it("removeEdge missing target throws", () => {
     const g = new LabeledDirectedGraph();
     g.addNode("A");
-    expect(() => g.removeEdge("A", "B", "x")).toThrow(NodeNotFoundError);
+    expectThrowsInstanceOf(() => g.removeEdge("A", "B", "x"), NodeNotFoundError);
   });
 
   it("removeEdge missing label throws", () => {
     const g = new LabeledDirectedGraph();
     g.addEdge("A", "B", "x");
-    expect(() => g.removeEdge("A", "B", "y")).toThrow(EdgeNotFoundError);
+    expectThrowsInstanceOf(() => g.removeEdge("A", "B", "y"), EdgeNotFoundError);
   });
 
   it("removeEdge no edge throws", () => {
     const g = new LabeledDirectedGraph();
     g.addNode("A");
     g.addNode("B");
-    expect(() => g.removeEdge("A", "B", "x")).toThrow(EdgeNotFoundError);
+    expectThrowsInstanceOf(() => g.removeEdge("A", "B", "x"), EdgeNotFoundError);
   });
 
   it("labels missing source throws", () => {
     const g = new LabeledDirectedGraph();
     g.addNode("B");
-    expect(() => g.labels("A", "B")).toThrow(NodeNotFoundError);
+    expectThrowsInstanceOf(() => g.labels("A", "B"), NodeNotFoundError);
   });
 
   it("labels missing target throws", () => {
     const g = new LabeledDirectedGraph();
     g.addNode("A");
-    expect(() => g.labels("A", "B")).toThrow(NodeNotFoundError);
+    expectThrowsInstanceOf(() => g.labels("A", "B"), NodeNotFoundError);
   });
 
   it("successors missing node throws", () => {
     const g = new LabeledDirectedGraph();
-    expect(() => g.successors("Z")).toThrow(NodeNotFoundError);
+    expectThrowsInstanceOf(() => g.successors("Z"), NodeNotFoundError);
   });
 
   it("predecessors missing node throws", () => {
     const g = new LabeledDirectedGraph();
-    expect(() => g.predecessors("Z")).toThrow(NodeNotFoundError);
+    expectThrowsInstanceOf(() => g.predecessors("Z"), NodeNotFoundError);
   });
 
   it("successors with label missing node throws", () => {
     const g = new LabeledDirectedGraph();
-    expect(() => g.successors("Z", "x")).toThrow(NodeNotFoundError);
+    expectThrowsInstanceOf(() => g.successors("Z", "x"), NodeNotFoundError);
   });
 
   it("predecessors with label missing node throws", () => {
     const g = new LabeledDirectedGraph();
-    expect(() => g.predecessors("Z", "x")).toThrow(NodeNotFoundError);
+    expectThrowsInstanceOf(() => g.predecessors("Z", "x"), NodeNotFoundError);
   });
 });
 

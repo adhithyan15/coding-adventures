@@ -9,9 +9,14 @@ These tests verify:
 
 from __future__ import annotations
 
+import inspect
+import re
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import FrozenInstanceError
+from typing import Any
 
-import pytest
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
 
 from wasm_types import (
     BlockType,
@@ -32,6 +37,22 @@ from wasm_types import (
     WasmModule,
     __version__,
 )
+
+
+@contextmanager
+def _raises(
+    exc_type: type[BaseException] | tuple[type[BaseException], ...],
+    match: str | None = None,
+) -> Iterator[None]:
+    try:
+        yield
+    except exc_type as exc:
+        if match is not None and not re.search(match, str(exc)):
+            raise AssertionError(
+                f"Pattern {match!r} did not match {str(exc)!r}"
+            ) from exc
+        return
+    raise AssertionError(f"Expected {exc_type} to be raised")
 
 
 # ---------------------------------------------------------------------------
@@ -179,12 +200,12 @@ class TestFuncType:
     # Test 21 — frozen struct cannot be mutated
     def test_frozen_cannot_mutate_params(self) -> None:
         ft = FuncType(params=(ValueType.I32,), results=())
-        with pytest.raises(FrozenInstanceError):
+        with _raises(FrozenInstanceError):
             ft.params = (ValueType.I64,)  # type: ignore[misc]
 
     def test_frozen_cannot_mutate_results(self) -> None:
         ft = FuncType(params=(), results=(ValueType.F32,))
-        with pytest.raises(FrozenInstanceError):
+        with _raises(FrozenInstanceError):
             ft.results = ()  # type: ignore[misc]
 
 
@@ -212,7 +233,7 @@ class TestLimits:
 
     def test_frozen_cannot_mutate(self) -> None:
         lim = Limits(min=1)
-        with pytest.raises(FrozenInstanceError):
+        with _raises(FrozenInstanceError):
             lim.min = 2  # type: ignore[misc]
 
 
@@ -233,7 +254,7 @@ class TestMemoryType:
 
     def test_frozen_cannot_mutate(self) -> None:
         mt = MemoryType(limits=Limits(min=1))
-        with pytest.raises(FrozenInstanceError):
+        with _raises(FrozenInstanceError):
             mt.limits = Limits(min=2)  # type: ignore[misc]
 
 
@@ -255,7 +276,7 @@ class TestTableType:
 
     def test_frozen_cannot_mutate(self) -> None:
         tt = TableType(limits=Limits(min=0))
-        with pytest.raises(FrozenInstanceError):
+        with _raises(FrozenInstanceError):
             tt.element_type = 0x6F  # type: ignore[misc]
 
 
@@ -276,7 +297,7 @@ class TestGlobalType:
 
     def test_frozen_cannot_mutate(self) -> None:
         gt = GlobalType(value_type=ValueType.I32, mutable=False)
-        with pytest.raises(FrozenInstanceError):
+        with _raises(FrozenInstanceError):
             gt.mutable = True  # type: ignore[misc]
 
 
@@ -334,7 +355,7 @@ class TestImport:
             kind=ExternalKind.FUNCTION,
             type_info=0,
         )
-        with pytest.raises(FrozenInstanceError):
+        with _raises(FrozenInstanceError):
             imp.name = "y"  # type: ignore[misc]
 
 
@@ -356,7 +377,7 @@ class TestExport:
 
     def test_frozen_cannot_mutate(self) -> None:
         exp = Export(name="foo", kind=ExternalKind.FUNCTION, index=1)
-        with pytest.raises(FrozenInstanceError):
+        with _raises(FrozenInstanceError):
             exp.index = 2  # type: ignore[misc]
 
 
@@ -387,7 +408,7 @@ class TestGlobal:
             global_type=GlobalType(ValueType.I32, mutable=False),
             init_expr=bytes([0x41, 0x00, 0x0B]),
         )
-        with pytest.raises(FrozenInstanceError):
+        with _raises(FrozenInstanceError):
             g.init_expr = b""  # type: ignore[misc]
 
 
@@ -421,7 +442,7 @@ class TestElement:
             offset_expr=b"",
             function_indices=(0,),
         )
-        with pytest.raises(FrozenInstanceError):
+        with _raises(FrozenInstanceError):
             elem.table_index = 1  # type: ignore[misc]
 
 
@@ -446,7 +467,7 @@ class TestDataSegment:
 
     def test_frozen_cannot_mutate(self) -> None:
         ds = DataSegment(memory_index=0, offset_expr=b"", data=b"x")
-        with pytest.raises(FrozenInstanceError):
+        with _raises(FrozenInstanceError):
             ds.data = b"y"  # type: ignore[misc]
 
 
@@ -471,7 +492,7 @@ class TestFunctionBody:
 
     def test_frozen_cannot_mutate(self) -> None:
         fb = FunctionBody(locals=(), code=b"")
-        with pytest.raises(FrozenInstanceError):
+        with _raises(FrozenInstanceError):
             fb.locals = (ValueType.I32,)  # type: ignore[misc]
 
 
@@ -492,7 +513,7 @@ class TestCustomSection:
 
     def test_frozen_cannot_mutate(self) -> None:
         cs = CustomSection(name="x", data=b"")
-        with pytest.raises(FrozenInstanceError):
+        with _raises(FrozenInstanceError):
             cs.name = "y"  # type: ignore[misc]
 
 
@@ -634,3 +655,41 @@ class TestWasmModule:
         m2 = WasmModule()
         m1.functions.append(0)
         assert m2.functions == []
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def build_suite() -> Suite:
+    """Collect all wasm-types tests into one deterministic Suite."""
+    suite = Suite()
+    for attr_name, obj in list(globals().items()):
+        if (
+            attr_name.startswith("Test")
+            and isinstance(obj, type)
+            and obj.__module__ == __name__
+        ):
+            for name, member in obj.__dict__.items():
+                if (
+                    name.startswith("test_")
+                    and callable(member)
+                    and len(inspect.signature(member).parameters) == 1
+                ):
+
+                    def _call(cls: type[Any] = obj, method_name: str = name) -> None:
+                        getattr(cls(), method_name)()
+
+                    suite.add(f"{obj.__name__}.{name}", _wrap(_call))
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import {
   ADD,
   COS,
@@ -21,7 +21,17 @@ import {
   irToFloat,
   mnewtonHandler,
   mnewtonSolve,
-} from "../src/index";
+} from "../src/index.js";
+
+function expectThrows(fn: () => unknown, errorType: Function): void {
+  let caught: unknown;
+  try {
+    fn();
+  } catch (err) {
+    caught = err;
+  }
+  expect(caught instanceof errorType).toBe(true);
+}
 
 function evalNode(node: IRNode): IRNode {
   if (node.kind !== "apply") return node;
@@ -168,7 +178,7 @@ describe("mnewtonSolve", () => {
   it("reports zero derivatives before taking a Newton step", () => {
     const x = sym("x");
     const f = app(SUB, [app(POW, [x, int(2)]), int(1)]);
-    expect(() => mnewtonSolve(f, x, numberNode(0), evalNode, diff)).toThrow(MNewtonError);
+    expectThrows(() => mnewtonSolve(f, x, numberNode(0), evalNode, diff), MNewtonError);
   });
 
   it("honors custom tolerance and max iterations", () => {

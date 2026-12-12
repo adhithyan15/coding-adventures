@@ -2,6 +2,10 @@
 
 All notable changes to `coding-adventures-skip-list` will be documented here.
 
+## [Unreleased]
+
+- Port test suite from `pytest` / `pytest-cov` to zero-dependency `coding_adventures_test_bootstrap` TAP v14 runner (`tests/test_skip_list.py`).
+
 ## [0.1.0] - 2026-04-08
 
 ### Added

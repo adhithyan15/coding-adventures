@@ -1,5 +1,13 @@
 # warrant-grammar
 
+See the [Boolean source showcase](examples/source-showcase/) for one checked
+Warrant definition emitted and executed in six languages.
+
+The [Twig refinement consequence seed](examples/twig-refinement/) applies that
+emitter to a finite branch-fact obligation, with exhaustive Boolean cases,
+bounded integer counterexamples and a compiled generated-kernel mutant. It is
+not a production Twig binding or a complete language implementation.
+
 Canonical Warrant v0/v1 grammar data for [VER04 P006a](../../../specs/VER04-warrant-language.md#11-grammar-artifacts-and-syntax-corpus-staging-p006).
 The existing grammar-tools compiler turns the repository's `.tokens` and
 `.grammar` files into native Rust structures committed in `src/`.
@@ -294,6 +302,30 @@ The faults `ignore-limit`, `off-by-one-limit`, `limit-after-alloc` and
 wasteful and a capped subject is the pilot (`wxh_evidence`, `wxh_vulnerable`,
 `wxh_wasteful`, `wxh_caps*`); no `lz*` API is touched.
 
+WX-H generated runners opt into healthy-worker retirement before the terminal
+TAP result and manifest. On Windows the idle worker uses a stop latch and
+50 ms receive waits; the supervisor verifies actual OS-thread termination and
+joins within a separate five-second cleanup cap. A cleanup failure withholds
+the final TAP point and manifest. Calls already abandoned for timeout or an
+allocation-cap trip are never joined. This is a Windows-only shutdown guarantee;
+the other platforms retain their existing exit behavior. Existing adopter
+harnesses need regeneration after the final Warrant source freeze to receive
+the updated runner.
+
+When a v1 document combines `ensures` rows with `heap` or `output` observations,
+the generated positive suites compose the postcondition and observer around the
+same returned value. Their manifest records per-test, per-operation counters
+and the applicable heap, output, and ordered post-row results. Absent feature fields mean that the feature is not declared for the operation;
+declared features retain explicit zero counts. Single-feature documents keep their
+existing harness path and manifest shape.
+
+For this combined mode, build, run, and write one suite in a fresh process.
+Publication is deliberately limited to one mixed suite window per process so
+filtered, faulted, repeated, or overlapping runs cannot be mistaken for the
+same accepted observations. These records describe what the generated host
+harness observed. They do not establish hidden-state completeness, source
+refinement, or proof of the subject implementation.
+
 ## Warrant v1: pinned external tables (VER04j WX-E)
 
 ```text
@@ -321,6 +353,14 @@ and drift-checks the copies. A table whose expected column is constant is W0601.
 The shipped fixtures are synthetic (`warrant-vectors-synthetic-v1`, README there
 records provenance); adding a NIST/RFC set is an owner decision and the loader is
 the hook.
+
+The repository-wide `tests/v0_compat.rs` regeneration sweep also loads each
+bound document's declared tables before compiling its harness. It compares
+table-bearing harnesses and their checked-in copies byte-for-byte with the
+existing table-aware generator; copies are read through the bounded,
+symlink-refusing fixture reader. This covers the CRC adopter and, when
+integrated, the IR adopter without changing their generated output or the v0
+goldens.
 
 ## Warrant v1: sequence built-ins, checker and evaluator (VER04k WX-D1)
 
@@ -355,6 +395,22 @@ The data counter bounds each value, not the memory of a whole evaluation: a read
 of a binder deep-copies its value and charges nothing, so many reads of one
 large value can take far more memory than its charge. VER04k section 9.1 (note
 on E4) records this as an open hazard, tracked as backlog WX-RD1.
+
+## Model-only claims (VER04m E18/V9)
+
+A closed Boolean `claim` with no applied operation call, or a universally
+quantified claim over supported complete finite domains, is evaluated as a
+model lemma and recorded in the generated test manifest's `tests[]` rows with
+`kind="lemma"`; the assurance report exposes these rows in `model_lemmas[]`.
+Unsupported or sampled domains are refused; a passing row requires at least
+one admitted case. These rows are diagnostic contract results: they do not
+contribute subject strength, negative-control coverage, or citation
+entitlement. By-value state closure, initialization witnesses, and adopter
+integration remain separate work. A checked `state_role=init role_inv=M` may
+select either the existing direct one-argument ground initializer witness or
+the D167 zero-argument form `M(init()) == true`. The latter pins an explicit
+no-argument identity and never implies a configuration or compiled-setting
+claim.
 
 ## Portable corpus (VER04i WD-003)
 
@@ -413,6 +469,22 @@ until S13.
 
 ## Tests and regeneration
 
+`tests/d197_single_transition_evidence.rs` is a fixture-only check of one generated
+claim's actual native transition count. It runs an unfiltered `run_main`, checks the
+writer's fresh manifest, and uses bounded reader/judge subprocesses for duplicate-call
+and exact fault controls. It does not change generator behavior or provide adopter
+evidence. Run the focused fixture and exact regeneration check with:
+
+```sh
+cargo test -p coding_adventures_warrant_grammar --test d197_single_transition_evidence
+cargo test -p coding_adventures_warrant_grammar --test d197_single_transition_regen
+```
+
+When a generated harness is asked to write `WARRANT_EVIDENCE_OUT`, a manifest I/O
+failure is reported as process exit status 1 after the complete TAP output has been
+flushed. The runner prints a fixed diagnostic without echoing the output path; a
+successful TAP run therefore cannot hide a stale or unwritten manifest.
+
 From the Rust workspace:
 
 ```sh
@@ -461,6 +533,39 @@ document into a Rust test target containing, for every `example` and `claim`,
 the L0 case, a bounded-exhaustive suite, a property suite, a fuzz suite and
 sabotage controls. The oracle is the *translated claim body*. See
 `examples/gen_evidence.rs` and [VER04h](../../../specs/VER04h-warrant-derived-evidence.md).
+
+`evidence::plan_evidence_registrations` exposes the checked suite's static
+registration roster for host consumers. It preserves producer order and returns
+each row's exact ID, kind, claim and primary operation, plus complete
+source-ordered applied-call membership and the separately filtered telemetry
+operation set. The planner requires the exact admitted Warrant source and raw
+binding bytes in `EvidenceSourceContext`; it reparses and checks that context,
+then derives state-role identities itself. Call sets are interned and exposed
+as read-only operation-name indices. The planner derives vector-table
+identities from checked `VectorsDecl` nodes; it does not read TFV payloads. The
+generator still performs its normal pinned-table loading and row validation.
+Plans are capped at 262,144 rows, 1,048,576 call edges, 16 MiB of
+operation-name/registration metadata and 4,194,304 deterministic work units.
+The work count is resource accounting only. The plan describes registrations,
+not test outcomes or proof strength.
+
+### By-value state-role observations (VER04m E8a, D005b2)
+
+`evidence.bindings` can opt an operation into a checked by-value state role:
+`state_role=step role_inv=M` records a step whose state is argument 0 and whose
+successor is result tuple field 1; `state_role=init role_inv=M
+init_example=name` records a selected, named initializer example. The current
+profile covers configured one-argument and direct zero-argument initializers,
+plus state-first step operations whose tuple result has state at field 1. Roles
+are source-checked against the checked Warrant operation and nominal state type before the
+generated harness records observations. Positive evidence points carry a
+complete role roster, including an empty roster when no role operation was
+called. The report consumer rechecks raw spec, source and binding identities
+and summarizes closure/init observations. These records are diagnostic
+witnesses for the named finite observations; they do not establish hidden
+state completeness, implementation refinement, or proof strength. See
+`tests/b2_*_evidence.rs` and `tests/b2_regen.rs` for actual writer fixtures and
+regeneration checks.
 
 ## `profile algorithm` and `realizes` (VER33 section 4, ADL-001a)
 

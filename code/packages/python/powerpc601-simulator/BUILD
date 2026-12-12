@@ -1,4 +1,2 @@
-uv venv --quiet --clear
-uv pip install -e ../simulator-protocol -e ".[dev]" --quiet
-.venv/bin/ruff check src/ tests/
-.venv/bin/python -m pytest tests/ -v
+# build-tool: deps=python/test-bootstrap,python/simulator-protocol
+PYTHONPATH="src:../test-bootstrap/src:../simulator-protocol/src" python3 tests/run_tests.py

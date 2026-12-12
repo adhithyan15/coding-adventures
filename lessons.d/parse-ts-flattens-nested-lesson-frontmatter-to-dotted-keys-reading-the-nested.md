@@ -1,3 +1,7 @@
+---
+category: TypeScript / JavaScript
+---
+
 # `parse.ts` FLATTENS nested lesson frontmatter to dotted keys — reading the nested shape returns an empty ledger, silently
 
 Screening sixteen candidate headwords against the atom ledger, I wrote:

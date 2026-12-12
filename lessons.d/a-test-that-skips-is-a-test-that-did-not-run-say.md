@@ -1,3 +1,7 @@
+---
+category: Testing & coverage
+---
+
 # A test that skips is a test that did not run — say so where it was supposed to run
 
 Both new symlink suites probe the filesystem and skip when it cannot create links. Correct

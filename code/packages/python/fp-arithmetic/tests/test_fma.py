@@ -9,7 +9,7 @@ Comprehensive tests covering:
 
 import math
 
-import pytest
+from _harness import parametrize
 
 from fp_arithmetic.fma import fp_convert, fp_fma
 from fp_arithmetic.formats import BF16, FP16, FP32, FloatBits
@@ -260,7 +260,7 @@ class TestFmaOverflowUnderflow:
 class TestFmaManyValues:
     """Parametrized FMA tests."""
 
-    @pytest.mark.parametrize(
+    @parametrize(
         "a_val,b_val,c_val",
         [
             (1.0, 1.0, 1.0),

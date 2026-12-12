@@ -3,7 +3,7 @@ import { access, cp, mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { Writable } from "node:stream";
+import { PassThrough, Writable } from "node:stream";
 import { describe, expect, it } from "vitest";
 import {
   createCancellationTokenSource,
@@ -459,6 +459,92 @@ describe("plugin host cross-process contract", () => {
     expect(values).toEqual([{ restarted: true }]);
     await stage.dispose?.(initContext());
     await host.dispose();
+  });
+
+  it("does not leak an unhandled rejection when disposal destroys a still-open stderr pipe", async () => {
+    // Deterministic reproduction of the Windows-only flake: stderr is a pipe
+    // that is guaranteed to still be open (never ended) when early
+    // abandonment makes the host dispose the session and destroy it.
+    const base = processFactory();
+    const openStderrs: PassThrough[] = [];
+    const factory: PluginProcessFactory = {
+      async launch(request) {
+        const launched = await base.launch(request);
+        const openStderr = new PassThrough();
+        openStderrs.push(openStderr);
+        return { ...launched, stderr: openStderr };
+      },
+    };
+    const unhandled: unknown[] = [];
+    const record = (reason: unknown) => { unhandled.push(reason); };
+    process.on("unhandledRejection", record);
+    try {
+      const host = await makeHost(factory);
+      const stage = await host.loadStage({
+        kind: "stage-ref", packageName: "@example/echo", export: "stream",
+      }, "stream-open-stderr");
+      async function* input() { yield { n: 1 } as never; yield { n: 2 } as never; }
+      for await (const _value of stage.run(input() as never, {}, context()) as AsyncIterable<unknown>) break;
+      expect(openStderrs[0]?.destroyed).toBe(true);
+      // Rejections are delivered on a later tick; let them surface.
+      await new Promise(resolve => setImmediate(resolve));
+      await new Promise(resolve => setImmediate(resolve));
+      expect(unhandled).toEqual([]);
+      // The session was retired: a fresh run restarts the plugin.
+      const values: unknown[] = [];
+      for await (const value of stage.run((async function* () {
+        yield { restarted: true } as never;
+      })() as never, {}, context()) as AsyncIterable<unknown>) values.push(value);
+      expect(values).toEqual([{ restarted: true }]);
+      await host.dispose();
+    } finally {
+      process.off("unhandledRejection", record);
+    }
+  });
+
+  it.each([
+    ["an Error", new Error("stderr exploded"), /stderr exploded/],
+    ["a non-Error value", "stderr exploded as a string", /stderr exploded as a string/],
+  ])("fails the session, without an unhandled rejection, when plugin stderr fails with %s mid-run", async (_label, failure, expected) => {
+    // The other half of readStderr's catch: an error that is NOT the expected
+    // teardown close must fail the session closed (fatal), surface to the
+    // consumer, and still never escape as an unhandled rejection.
+    const base = processFactory();
+    const stderrs: PassThrough[] = [];
+    const factory: PluginProcessFactory = {
+      async launch(request) {
+        const launched = await base.launch(request);
+        const stderr = new PassThrough();
+        stderrs.push(stderr);
+        return { ...launched, stderr };
+      },
+    };
+    const unhandled: unknown[] = [];
+    const record = (reason: unknown) => { unhandled.push(reason); };
+    process.on("unhandledRejection", record);
+    try {
+      const host = await makeHost(factory);
+      const stage = await host.loadStage({
+        kind: "stage-ref", packageName: "@example/echo", export: "stream",
+      }, "stream-stderr-error");
+      async function* input() {
+        yield { n: 1 } as never;
+        stderrs[0]!.destroy(failure as never);
+        await new Promise(resolve => setImmediate(resolve));
+        yield { n: 2 } as never;
+      }
+      await expect((async () => {
+        for await (const _value of stage.run(input() as never, {}, context()) as AsyncIterable<unknown>) {
+          // drain
+        }
+      })()).rejects.toThrow(expected);
+      await new Promise(resolve => setImmediate(resolve));
+      await new Promise(resolve => setImmediate(resolve));
+      expect(unhandled).toEqual([]);
+      await host.dispose();
+    } finally {
+      process.off("unhandledRejection", record);
+    }
   });
 
   it("releases the stream mutex when an upstream iterator return throws synchronously", async () => {

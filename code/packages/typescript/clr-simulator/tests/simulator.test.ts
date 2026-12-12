@@ -2,7 +2,7 @@
  * Comprehensive tests for the CLR IL Simulator.
  */
 
-import { describe, it, expect, beforeEach } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import type { Simulator } from "@coding-adventures/simulator-protocol";
 import {
   CEQ_BYTE,
@@ -385,7 +385,7 @@ describe("TestSimulatorProtocol", () => {
     const result = sim.execute(assembleClr(new Uint8Array([CLROpcode.BR_S, 0xfe])), 3);
 
     expect(result.ok).toBe(false);
-    expect(result.error).toMatch(/max_steps/);
+    expect(/max_steps/.test(result.error ?? "")).toBe(true);
     expect(result.steps).toBe(3);
   });
 });

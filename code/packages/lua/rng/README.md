@@ -87,8 +87,8 @@ unsigned 64-bit values.
 ## Running Tests
 
 ```bash
-cd tests && busted . --verbose --pattern=test_
+cd tests && LUA_PATH="../src/?.lua;../src/?/init.lua;../../test_bootstrap/src/?.lua;../../test_bootstrap/src/?/init.lua;;" lua test_rng.lua
+cd tests && LUA_PATH="../src/?.lua;../src/?/init.lua;../../test_bootstrap/src/?.lua;../../test_bootstrap/src/?/init.lua;;" lua test_conformance.lua
 ```
 
-Requires [busted](https://luarocks.org/modules/lunarmodules/busted) installed
-via LuaRocks. 41 tests covering all three generators.
+Uses the zero-dependency `coding_adventures.test_bootstrap` harness (TAP v14): 41 generator unit tests plus 7 `rng-v1` corpus and range v2 regression tests.

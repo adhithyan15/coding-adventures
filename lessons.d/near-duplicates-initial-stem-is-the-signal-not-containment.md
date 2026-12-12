@@ -1,3 +1,7 @@
+---
+category: Repo policy / workflow reminders
+---
+
 # Near-duplicates: initial stem is the signal, not containment
 
 Tranches keep answering the whole-string matcher by lengthening the delimiter list.

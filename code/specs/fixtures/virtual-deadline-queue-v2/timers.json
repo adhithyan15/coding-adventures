@@ -1,0 +1,171 @@
+{
+  "schemaVersion": 1,
+  "profile": "virtual-deadline-queue-v2",
+  "invalidCapacities": [
+    {"value": 0, "error": "E_INVALID_CAPACITY"},
+    {"value": true, "error": "E_INVALID_CAPACITY"},
+    {"value": 10001, "error": "E_INVALID_CAPACITY"}
+  ],
+  "invalidSnapshots": [
+    {
+      "id": "unknown-version",
+      "snapshot": {"version": 2, "capacity": 1, "now": 0, "nextTimerId": 1, "timers": [], "history": []},
+      "error": "E_INVALID_SNAPSHOT"
+    },
+    {
+      "id": "allocator-does-not-match-history",
+      "snapshot": {"version": 1, "capacity": 1, "now": 0, "nextTimerId": 2, "timers": [], "history": []},
+      "error": "E_INVALID_SNAPSHOT"
+    },
+    {
+      "id": "unexpected-envelope-key",
+      "snapshot": {"version": 1, "capacity": 1, "now": 0, "nextTimerId": 1, "timers": [], "history": [], "extra": null},
+      "error": "E_INVALID_SNAPSHOT"
+    },
+    {
+      "id": "fractional-timer-id-that-rounds-to-one",
+      "snapshot": {
+        "version": 1,
+        "capacity": 1,
+        "now": 0,
+        "nextTimerId": 2,
+        "timers": [{"timerId": 1.0000000000000001, "deadline": 1, "payload": 0.1}],
+        "history": [{"kind": "schedule", "delay": 1, "payload": 0.1}]
+      },
+      "error": "E_INVALID_SNAPSHOT"
+    }
+  ],
+  "cases": [
+    {
+      "id": "ordering-cancel-and-restore",
+      "capacity": 4,
+      "operations": [
+        {"kind": "schedule", "delay": 5, "payload": {"tag": "late-a"}},
+        {"kind": "schedule", "delay": 3, "payload": {"tag": "early"}},
+        {"kind": "schedule", "delay": 5, "payload": {"tag": "cancelled"}},
+        {"kind": "cancel", "timerId": 3},
+        {"kind": "schedule", "delay": 5, "payload": {"tag": "late-b"}},
+        {"kind": "advance", "to": 2},
+        {"kind": "advance", "to": 5},
+        {"kind": "advance", "to": 5}
+      ],
+      "expected": [
+        {"ok": {"timerId": 1, "deadline": 5}},
+        {"ok": {"timerId": 2, "deadline": 3}},
+        {"ok": {"timerId": 3, "deadline": 5}},
+        {"ok": {"timerId": 3, "cancelled": true}},
+        {"ok": {"timerId": 4, "deadline": 5}},
+        {"ok": {"now": 2, "expired": []}},
+        {"ok": {"now": 5, "expired": [
+          {"timerId": 2, "deadline": 3, "payload": {"tag": "early"}},
+          {"timerId": 1, "deadline": 5, "payload": {"tag": "late-a"}},
+          {"timerId": 4, "deadline": 5, "payload": {"tag": "late-b"}}
+        ]}},
+        {"ok": {"now": 5, "expired": []}}
+      ],
+      "restoreAfter": [3, 6],
+      "finalSnapshot": {
+        "version": 1,
+        "capacity": 4,
+        "now": 5,
+        "nextTimerId": 5,
+        "timers": [],
+        "history": [
+          {"kind": "schedule", "delay": 5, "payload": {"tag": "late-a"}},
+          {"kind": "schedule", "delay": 3, "payload": {"tag": "early"}},
+          {"kind": "schedule", "delay": 5, "payload": {"tag": "cancelled"}},
+          {"kind": "cancel", "timerId": 3},
+          {"kind": "schedule", "delay": 5, "payload": {"tag": "late-b"}},
+          {"kind": "advance", "to": 2},
+          {"kind": "advance", "to": 5},
+          {"kind": "advance", "to": 5}
+        ]
+      }
+    },
+    {
+      "id": "atomic-errors-and-id-nonreuse",
+      "capacity": 1,
+      "operations": [
+        {"kind": "schedule", "delay": 2, "payload": {"tag": "first"}},
+        {"kind": "schedule", "delay": 1, "payload": {"tag": "capacity-rejected"}},
+        {"kind": "cancel", "timerId": 9},
+        {"kind": "advance", "to": 1},
+        {"kind": "advance", "to": 0},
+        {"kind": "cancel", "timerId": 1},
+        {"kind": "schedule", "delay": 1, "payload": {"tag": "second"}},
+        {"kind": "advance", "to": 2}
+      ],
+      "expected": [
+        {"ok": {"timerId": 1, "deadline": 2}},
+        {"error": "E_CAPACITY_EXHAUSTED", "unchanged": true},
+        {"error": "E_TIMER_UNKNOWN", "unchanged": true},
+        {"ok": {"now": 1, "expired": []}},
+        {"error": "E_TIME_REVERSED", "unchanged": true},
+        {"ok": {"timerId": 1, "cancelled": true}},
+        {"ok": {"timerId": 2, "deadline": 2}},
+        {"ok": {"now": 2, "expired": [
+          {"timerId": 2, "deadline": 2, "payload": {"tag": "second"}}
+        ]}}
+      ],
+      "restoreAfter": [1, 4, 6],
+      "finalSnapshot": {
+        "version": 1,
+        "capacity": 1,
+        "now": 2,
+        "nextTimerId": 3,
+        "timers": [],
+        "history": [
+          {"kind": "schedule", "delay": 2, "payload": {"tag": "first"}},
+          {"kind": "advance", "to": 1},
+          {"kind": "cancel", "timerId": 1},
+          {"kind": "schedule", "delay": 1, "payload": {"tag": "second"}},
+          {"kind": "advance", "to": 2}
+        ]
+      }
+    },
+    {
+      "id": "safe-integer-boundaries",
+      "capacity": 2,
+      "operations": [
+        {"kind": "schedule", "delay": 9007199254740991.1, "payload": null},
+        {"kind": "schedule", "delay": 1e0, "payload": [true, null, 1.5, 0.1, 9007199254740993]},
+        {"kind": "advance", "to": 1.0},
+        {"kind": "schedule", "delay": 9007199254740990, "payload": {"tag": "last-deadline"}},
+        {"kind": "schedule", "delay": 9007199254740991, "payload": null},
+        {"kind": "advance", "to": 9007199254740991},
+        {"kind": "advance", "to": 9007199254740992},
+        {"kind": "schedule", "delay": 0.5, "payload": null},
+        {"kind": "schedule", "delay": true, "payload": null}
+      ],
+      "expected": [
+        {"error": "E_INVALID_REQUEST", "unchanged": true},
+        {"ok": {"timerId": 1, "deadline": 1}},
+        {"ok": {"now": 1, "expired": [
+          {"timerId": 1, "deadline": 1, "payload": [true, null, 1.5, 0.1, 9007199254740993]}
+        ]}},
+        {"ok": {"timerId": 2, "deadline": 9007199254740991}},
+        {"error": "E_DEADLINE_EXHAUSTED", "unchanged": true},
+        {"ok": {"now": 9007199254740991, "expired": [
+          {"timerId": 2, "deadline": 9007199254740991, "payload": {"tag": "last-deadline"}}
+        ]}},
+        {"error": "E_INVALID_REQUEST", "unchanged": true},
+        {"error": "E_INVALID_REQUEST", "unchanged": true},
+        {"error": "E_INVALID_REQUEST", "unchanged": true}
+      ],
+      "restoreAfter": [1, 3],
+      "finalSnapshot": {
+        "version": 1,
+        "capacity": 2,
+        "now": 9007199254740991,
+        "nextTimerId": 3,
+        "timers": [],
+        "history": [
+          {"kind": "schedule", "delay": 1, "payload": [true, null, 1.5, 0.1, 9007199254740993]},
+          {"kind": "advance", "to": 1},
+          {"kind": "schedule", "delay": 9007199254740990, "payload": {"tag": "last-deadline"}},
+          {"kind": "advance", "to": 9007199254740991}
+        ]
+      }
+    }
+  ]
+}

@@ -20,7 +20,7 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
-import pytest
+from _harness import CaptureFixture
 
 # The spec file lives alongside the main script.
 SPEC_FILE = str(Path(__file__).parent.parent / "wc.json")
@@ -297,7 +297,7 @@ class TestFormatCounts:
 class TestFileIntegration:
     """Test wc with actual temporary files."""
 
-    def test_count_real_file(self, capsys: pytest.CaptureFixture[str]) -> None:
+    def test_count_real_file(self, capsys: CaptureFixture[str]) -> None:
         sys.path.insert(0, str(Path(__file__).parent.parent))
         from wc_tool import main
 

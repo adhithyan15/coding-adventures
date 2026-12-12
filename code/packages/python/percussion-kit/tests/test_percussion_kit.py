@@ -18,9 +18,9 @@ from math import inf, nan
 from pathlib import Path
 from typing import TypeVar
 
-import pytest
+from _harness import approx, raises, wrap_test
+from coding_adventures_test_bootstrap import Suite
 from pcm_audio import PCMBuffer
-
 from percussion_kit import (
     CHOKE_RELEASE_RAMP_SECONDS,
     DEFAULT_MAX_MODE_COUNT,
@@ -220,8 +220,8 @@ def test_apply_hihat_choke_direct_helper() -> None:
     # During 15 ms ramp: strictly monotonic downward ramp
     for i in range(200, 349):
         assert choked[i] >= choked[i + 1]
-    assert choked[200] == pytest.approx(1.0)
-    assert choked[275] == pytest.approx(0.5, abs=0.01)
+    assert choked[200] == approx(1.0)
+    assert choked[275] == approx(0.5, abs=0.01)
 
     # After 15 ms ramp: strictly zero
     assert all(choked[i] == 0.0 for i in range(350, 500))
@@ -240,7 +240,7 @@ def test_apply_hihat_choke_edge_cases() -> None:
         choke_start_seconds=0.01,
         sample_rate_hz=rate,
     )
-    assert choked_start[0] == pytest.approx(1.0)
+    assert choked_start[0] == approx(1.0)
     assert choked_start[150] == 0.0
     assert choked_start[-1] == 0.0
 
@@ -291,11 +291,11 @@ def test_percussion_hit_event_attributes_and_validation() -> None:
     assert ev.start_time_seconds == 0.1
     assert ev.variation == "var1"
 
-    with pytest.raises(ValueError, match="hit_id must be a non-empty string"):
+    with raises(ValueError, match="hit_id must be a non-empty string"):
         PercussionHitEvent("", start_seconds=0.0)
-    with pytest.raises(ValueError, match="hit_id must be a non-empty string"):
+    with raises(ValueError, match="hit_id must be a non-empty string"):
         PercussionHitEvent(123, start_seconds=0.0)  # type: ignore[arg-type]
-    with pytest.raises(ValueError, match="track_id must be non-empty"):
+    with raises(ValueError, match="track_id must be non-empty"):
         PercussionHitEvent("snare", track_id="")
 
 
@@ -306,11 +306,11 @@ def test_sequence_render_properties_and_normalization_errors() -> None:
     assert seq.duration_seconds > 0.0
 
     # Malformed event tuple (len < 2)
-    with pytest.raises(ValueError, match="at least"):
+    with raises(ValueError, match="at least"):
         render_percussion_sequence([("kick",)], sample_rate_hz=8000)
 
     # Unsupported event type
-    with pytest.raises(ValueError, match="unsupported"):
+    with raises(ValueError, match="unsupported"):
         render_percussion_sequence([123], sample_rate_hz=8000)
 
 
@@ -348,14 +348,14 @@ def test_custom_choke_groups_and_differing_groups() -> None:
 
 def test_sequence_render_exceeding_budget_or_mode_limits() -> None:
     """Test render_percussion_sequence budget and mode limit failures."""
-    with pytest.raises(ValueError, match="max_mode_count"):
+    with raises(ValueError, match="max_mode_count"):
         render_percussion_sequence([("kick", 0.0)], max_mode_count=1)
 
-    with pytest.raises(ValueError, match="max_sample_count"):
+    with raises(ValueError, match="max_sample_count"):
         render_percussion_sequence([("crash", 0.0)], max_sample_count=100)
 
     # Individual hit fits, but late start time causes timeline to exceed sample_limit
-    with pytest.raises(ValueError, match="sequence render would require"):
+    with raises(ValueError, match="sequence render would require"):
         render_percussion_sequence(
             [PercussionHitEvent("kick", start_seconds=1.0)],
             sample_rate_hz=8000,
@@ -383,7 +383,7 @@ def test_closed_hihat_chokes_open_hihat_in_sequence() -> None:
 
     # Closed hi-hat alone finishes by 0.20s (envelope ~0.063s).
     # In sequence, at 0.20s, the signal should be strictly zero.
-    assert samples[int(0.20 * rate)] == pytest.approx(0.0, abs=1e-5)
+    assert samples[int(0.20 * rate)] == approx(0.0, abs=1e-5)
 
 
 def test_pedal_hihat_chokes_open_hihat() -> None:
@@ -397,7 +397,7 @@ def test_pedal_hihat_chokes_open_hihat() -> None:
     rendered_seq = render_percussion_sequence(events, sample_rate_hz=rate)
     samples = rendered_seq.floating_samples.samples
     # By 0.18s, pedal hi-hat has decayed and open hi-hat was choked
-    assert samples[int(0.18 * rate)] == pytest.approx(0.0, abs=1e-5)
+    assert samples[int(0.18 * rate)] == approx(0.0, abs=1e-5)
 
 
 def test_repeated_open_hihat_chokes_earlier_open_hihat() -> None:
@@ -459,15 +459,15 @@ def test_cwe400_mode_count_upper_bound() -> None:
 
     # 33 modes rejected by PercussionVoiceProfile
     too_many_modes = tuple(mode for _ in range(33))
-    with pytest.raises(ValueError, match="MAX_PERCUSSION_MODES"):
+    with raises(ValueError, match="MAX_PERCUSSION_MODES"):
         PercussionVoiceProfile("test", "Test", "misc", 0.5, too_many_modes, None, env)
 
     # render_percussion_hit rejects max_mode_count > MAX_PERCUSSION_MODES
-    with pytest.raises(ValueError, match="MAX_PERCUSSION_MODES"):
+    with raises(ValueError, match="MAX_PERCUSSION_MODES"):
         render_percussion_hit("kick", 0.05, max_mode_count=33)
 
     # render_percussion_sequence rejects max_mode_count > MAX_PERCUSSION_MODES
-    with pytest.raises(ValueError, match="MAX_PERCUSSION_MODES"):
+    with raises(ValueError, match="MAX_PERCUSSION_MODES"):
         render_percussion_sequence(
             [("kick", 0.0)],
             max_mode_count=33,
@@ -476,29 +476,29 @@ def test_cwe400_mode_count_upper_bound() -> None:
 
 def test_cwe400_duration_upper_bound() -> None:
     """MAX_HIT_DURATION_SECONDS = 30.0 enforced across all entry points."""
-    with pytest.raises(ValueError, match="MAX_HIT_DURATION_SECONDS"):
+    with raises(ValueError, match="MAX_HIT_DURATION_SECONDS"):
         render_percussion_hit("kick", 30.1)
 
-    with pytest.raises(ValueError, match="MAX_HIT_DURATION_SECONDS"):
+    with raises(ValueError, match="MAX_HIT_DURATION_SECONDS"):
         PercussionSignal(
             voice=get_percussion_voice("kick"),
             hit_duration_seconds=30.1,
         )
 
-    with pytest.raises(ValueError, match="MAX_HIT_DURATION_SECONDS"):
+    with raises(ValueError, match="MAX_HIT_DURATION_SECONDS"):
         PercussionHitEvent("kick", start_seconds=0.0, duration_seconds=30.1)
 
 
 def test_cwe400_sample_count_upper_bound() -> None:
     """MAX_SAMPLE_COUNT = 16_777_216 enforced."""
-    with pytest.raises(ValueError, match="MAX_SAMPLE_COUNT"):
+    with raises(ValueError, match="MAX_SAMPLE_COUNT"):
         render_percussion_hit(
             "kick",
             0.05,
             max_sample_count=MAX_SAMPLE_COUNT + 1,
         )
 
-    with pytest.raises(ValueError, match="MAX_SAMPLE_COUNT"):
+    with raises(ValueError, match="MAX_SAMPLE_COUNT"):
         render_percussion_sequence(
             [("kick", 0.0)],
             max_sample_count=MAX_SAMPLE_COUNT + 1,
@@ -507,38 +507,38 @@ def test_cwe400_sample_count_upper_bound() -> None:
 
 def test_cwe400_sequence_events_upper_bound() -> None:
     """MAX_SEQUENCE_EVENTS = 16_384 enforced."""
-    with pytest.raises(ValueError, match="MAX_SEQUENCE_EVENTS"):
+    with raises(ValueError, match="MAX_SEQUENCE_EVENTS"):
         render_percussion_sequence(
             [("kick", 0.0)],
             max_sequence_events=MAX_SEQUENCE_EVENTS + 1,
         )
 
     oversized = [("kick", 0.0)] * 10
-    with pytest.raises(ValueError, match="max_sequence_events"):
+    with raises(ValueError, match="max_sequence_events"):
         render_percussion_sequence(oversized, max_sequence_events=5)
 
 
 def test_unbounded_start_seconds_rejected_before_allocating() -> None:
     """CWE-400: start_seconds = 1e12 and non-finite values fail closed pre-flight."""
-    with pytest.raises(ValueError, match="above max_sample_count"):
+    with raises(ValueError, match="above max_sample_count"):
         render_percussion_sequence(
             [("kick", 1e12, 0.05)],
             sample_rate_hz=44_100,
         )
 
-    with pytest.raises(ValueError, match="finite"):
+    with raises(ValueError, match="finite"):
         render_percussion_sequence(
             [("kick", nan, 0.05)],
             sample_rate_hz=44_100,
         )
 
-    with pytest.raises(ValueError, match="finite"):
+    with raises(ValueError, match="finite"):
         render_percussion_sequence(
             [("kick", inf, 0.05)],
             sample_rate_hz=44_100,
         )
 
-    with pytest.raises(ValueError, match="finite"):
+    with raises(ValueError, match="finite"):
         render_percussion_sequence(
             [("kick", 0.0, nan)],
             sample_rate_hz=44_100,
@@ -547,37 +547,37 @@ def test_unbounded_start_seconds_rejected_before_allocating() -> None:
 
 def test_unconditional_choke_ramp_validation() -> None:
     """choke_ramp_seconds must be validated unconditionally, even on empty sequences."""
-    with pytest.raises(ValueError, match=">= 0.0"):
+    with raises(ValueError, match=">= 0.0"):
         render_percussion_sequence([], choke_ramp_seconds=-1.0)
 
-    with pytest.raises(ValueError, match="finite"):
+    with raises(ValueError, match="finite"):
         render_percussion_sequence([], choke_ramp_seconds=nan)
 
-    with pytest.raises(ValueError, match="finite"):
+    with raises(ValueError, match="finite"):
         render_percussion_sequence([], choke_ramp_seconds=inf)
 
-    with pytest.raises(ValueError, match="MAX_HIT_DURATION_SECONDS"):
+    with raises(ValueError, match="MAX_HIT_DURATION_SECONDS"):
         render_percussion_sequence([], choke_ramp_seconds=31.0)
 
-    with pytest.raises(ValueError, match=">= 0.0"):
+    with raises(ValueError, match=">= 0.0"):
         render_percussion_sequence([("kick", 0.0)], choke_ramp_seconds=-0.5)
 
 
 def test_max_sample_rate_hz_enforced_everywhere() -> None:
     """MAX_SAMPLE_RATE_HZ = 192_000 is enforced across all public functions."""
-    with pytest.raises(ValueError, match="MAX_SAMPLE_RATE_HZ"):
+    with raises(ValueError, match="MAX_SAMPLE_RATE_HZ"):
         render_percussion_hit("kick", 0.05, sample_rate_hz=192_001.0)
 
-    with pytest.raises(ValueError, match="MAX_SAMPLE_RATE_HZ"):
+    with raises(ValueError, match="MAX_SAMPLE_RATE_HZ"):
         render_percussion_hit("kick", 0.05, sample_rate_hz=1e12)
 
-    with pytest.raises(ValueError, match="MAX_SAMPLE_RATE_HZ"):
+    with raises(ValueError, match="MAX_SAMPLE_RATE_HZ"):
         render_percussion_sequence([], sample_rate_hz=192_001.0)
 
-    with pytest.raises(ValueError, match="MAX_SAMPLE_RATE_HZ"):
+    with raises(ValueError, match="MAX_SAMPLE_RATE_HZ"):
         apply_hihat_choke([1.0], 0.0, 0.01, sample_rate_hz=192_001.0)
 
-    with pytest.raises(ValueError, match="MAX_SAMPLE_RATE_HZ"):
+    with raises(ValueError, match="MAX_SAMPLE_RATE_HZ"):
         PercussionSignal(
             get_percussion_voice("kick"),
             0.05,
@@ -587,7 +587,7 @@ def test_max_sample_rate_hz_enforced_everywhere() -> None:
 
 def test_apply_hihat_choke_sample_limit_and_overflow() -> None:
     """apply_hihat_choke enforces MAX_SAMPLE_COUNT and protects against overflow."""
-    with pytest.raises(ValueError, match="MAX_HIT_DURATION_SECONDS"):
+    with raises(ValueError, match="MAX_HIT_DURATION_SECONDS"):
         apply_hihat_choke(
             [1.0],
             0.0,
@@ -601,19 +601,19 @@ def test_apply_hihat_choke_sample_limit_and_overflow() -> None:
         def __len__(self) -> int:
             return MAX_SAMPLE_COUNT + 1
 
-    with pytest.raises(ValueError, match="MAX_SAMPLE_COUNT"):
+    with raises(ValueError, match="MAX_SAMPLE_COUNT"):
         apply_hihat_choke(OversizedBuffer(), 0.0, 0.01, 8000)  # type: ignore[arg-type]
 
     # Extreme time_delta * rate overflow protection
-    with pytest.raises(ValueError, match="finite"):
+    with raises(ValueError, match="finite"):
         apply_hihat_choke([1.0], 0.0, 1e308, 192_000.0)
 
     # Safe round sample unit tests for finite and product bounds
-    with pytest.raises(ValueError, match="finite"):
+    with raises(ValueError, match="finite"):
         _safe_round_sample(nan, 44100.0)
-    with pytest.raises(ValueError, match="finite"):
+    with raises(ValueError, match="finite"):
         _safe_round_sample(1.0, nan)
-    with pytest.raises(ValueError, match="finite"):
+    with raises(ValueError, match="finite"):
         _safe_round_sample(1e308, 1e308)
     assert _safe_round_sample(0.5, 44100.0) == 22050
 
@@ -622,13 +622,13 @@ def test_percussion_signal_and_voice_dataclass_finite_and_bounds() -> None:
     """Signal, modes, and voice profiles enforce isfinite and bounds checks."""
     voice = get_percussion_voice("kick")
 
-    with pytest.raises(ValueError, match="finite"):
+    with raises(ValueError, match="finite"):
         PercussionSignal(voice, hit_duration_seconds=nan)
 
-    with pytest.raises(ValueError, match="finite"):
+    with raises(ValueError, match="finite"):
         PercussionSignal(voice, 0.05, amplitude=nan)
 
-    with pytest.raises(ValueError, match="finite"):
+    with raises(ValueError, match="finite"):
         PercussionSignal(voice, 0.05, sample_rate_hz=nan)
 
     sig = PercussionSignal(voice, 0.05)
@@ -636,31 +636,31 @@ def test_percussion_signal_and_voice_dataclass_finite_and_bounds() -> None:
     sbuf = sig.sample(0.05)
     assert sbuf.sample_count() > 0
 
-    with pytest.raises(ValueError, match="maximum allowed duration"):
+    with raises(ValueError, match="maximum allowed duration"):
         sig.sample(61.0)
 
-    with pytest.raises(ValueError, match="MAX_SAMPLE_COUNT"):
+    with raises(ValueError, match="MAX_SAMPLE_COUNT"):
         sig.sample(0.05, max_sample_count=MAX_SAMPLE_COUNT + 1)
 
     # Voice, mode, noise, and envelope bounds
-    with pytest.raises(ValueError, match="finite"):
+    with raises(ValueError, match="finite"):
         PercussionVoiceProfile(
             "v", "V", "v", nan, (), None, PercussionEnvelope(0, 0, 0.1)
         )
 
-    with pytest.raises(ValueError, match="MAX_HIT_DURATION_SECONDS"):
+    with raises(ValueError, match="MAX_HIT_DURATION_SECONDS"):
         PercussionMode(100.0, 1.0, 31.0)
 
-    with pytest.raises(ValueError, match="MAX_HIT_DURATION_SECONDS"):
+    with raises(ValueError, match="MAX_HIT_DURATION_SECONDS"):
         PercussionNoiseProfile(1.0, 31.0)
 
-    with pytest.raises(ValueError, match="MAX_HIT_DURATION_SECONDS"):
+    with raises(ValueError, match="MAX_HIT_DURATION_SECONDS"):
         PercussionEnvelope(31.0, 0.0, 0.1)
 
-    with pytest.raises(ValueError, match="MAX_HIT_DURATION_SECONDS"):
+    with raises(ValueError, match="MAX_HIT_DURATION_SECONDS"):
         PercussionEnvelope(0.0, 31.0, 0.1)
 
-    with pytest.raises(ValueError, match="MAX_HIT_DURATION_SECONDS"):
+    with raises(ValueError, match="MAX_HIT_DURATION_SECONDS"):
         PercussionEnvelope(0.0, 0.0, 31.0)
 
 
@@ -671,28 +671,12 @@ def test_streaming_memory_overlapping_events() -> None:
     assert seq.sample_count() > 0
 
 
-@pytest.mark.parametrize(
-    "bad_val",
-    [nan, inf, -1.0, "text", True],
-)
-def test_hostile_numeric_inputs_fail_closed(bad_val: object) -> None:
-    """All invalid and hostile numbers fail closed with ValueError."""
-    with pytest.raises(ValueError):
-        render_percussion_hit("kick", bad_val)  # type: ignore[arg-type]
-
-    with pytest.raises(ValueError):
-        render_percussion_hit("kick", 0.05, amplitude=bad_val)  # type: ignore[arg-type]
-
-    with pytest.raises(ValueError):
-        render_percussion_hit("kick", 0.05, sample_rate_hz=bad_val)  # type: ignore[arg-type]
-
-
 def test_unit_float_boundaries() -> None:
     """Unit float validation rejects values strictly outside [0.0, 1.0]."""
-    with pytest.raises(ValueError, match="in \\[0.0, 1.0\\]"):
+    with raises(ValueError, match="in \\[0.0, 1.0\\]"):
         render_percussion_hit("kick", 0.05, amplitude=-0.01)
 
-    with pytest.raises(ValueError, match="in \\[0.0, 1.0\\]"):
+    with raises(ValueError, match="in \\[0.0, 1.0\\]"):
         render_percussion_hit("kick", 0.05, amplitude=1.01)
 
 
@@ -840,11 +824,11 @@ def test_envelope_covers_attack_hold_and_decay() -> None:
         hold_seconds=0.1,
         decay_seconds=0.3,
     )
-    assert envelope.value_at(0.0, 0.05) == pytest.approx(0.0)
-    assert envelope.value_at(0.05, 0.05) == pytest.approx(0.5)
-    assert envelope.value_at(0.12, 0.05) == pytest.approx(1.0)
-    assert envelope.value_at(0.24, 0.05) == pytest.approx(0.8666666667)
-    assert envelope.value_at(0.55, 0.05) == pytest.approx(0.0)
+    assert envelope.value_at(0.0, 0.05) == approx(0.0)
+    assert envelope.value_at(0.05, 0.05) == approx(0.5)
+    assert envelope.value_at(0.12, 0.05) == approx(1.0)
+    assert envelope.value_at(0.24, 0.05) == approx(0.8666666667)
+    assert envelope.value_at(0.55, 0.05) == approx(0.0)
 
 
 def test_signal_decays_to_zero() -> None:
@@ -854,84 +838,78 @@ def test_signal_decays_to_zero() -> None:
         sample_rate_hz=8_000,
     )
     assert signal.value_at(0.0) != 0.0
-    assert signal.value_at(1.0) == pytest.approx(0.0)
+    assert signal.value_at(1.0) == approx(0.0)
 
 
 def test_profile_validation_rejects_invalid_shapes() -> None:
     envelope = PercussionEnvelope(0.0, 0.01, 0.1)
     mode = PercussionMode(100.0, 1.0, 0.2)
 
-    with pytest.raises(ValueError, match="id"):
+    with raises(ValueError, match="id"):
         PercussionVoiceProfile("", "Kick", "kick", 0.5, (mode,), None, envelope)
-    with pytest.raises(ValueError, match="display_name"):
+    with raises(ValueError, match="display_name"):
         PercussionVoiceProfile("kick", "", "kick", 0.5, (mode,), None, envelope)
-    with pytest.raises(ValueError, match="family"):
+    with raises(ValueError, match="family"):
         PercussionVoiceProfile("kick", "Kick", "", 0.5, (mode,), None, envelope)
-    with pytest.raises(ValueError, match="PercussionMode"):
+    with raises(ValueError, match="PercussionMode"):
         PercussionVoiceProfile("kick", "Kick", "kick", 0.5, (object(),), None, envelope)
-    with pytest.raises(ValueError, match="PercussionNoiseProfile"):
+    with raises(ValueError, match="PercussionNoiseProfile"):
         PercussionVoiceProfile("kick", "Kick", "kick", 0.5, (mode,), object(), envelope)
-    with pytest.raises(ValueError, match="PercussionEnvelope"):
+    with raises(ValueError, match="PercussionEnvelope"):
         PercussionVoiceProfile("kick", "Kick", "kick", 0.5, (mode,), None, object())
 
 
 def test_drum_kit_validation_rejects_bad_entries() -> None:
     voice = get_percussion_voice("kick")
-    with pytest.raises(ValueError, match="non-empty"):
+    with raises(ValueError, match="non-empty"):
         DrumKitProfile("", "Kit", {"kick": voice})
-    with pytest.raises(ValueError, match="non-empty"):
+    with raises(ValueError, match="non-empty"):
         DrumKitProfile("kit", "", {"kick": voice})
-    with pytest.raises(ValueError, match="non-empty"):
+    with raises(ValueError, match="non-empty"):
         DrumKitProfile("kit", "Kit", {})
-    with pytest.raises(ValueError, match="non-empty"):
+    with raises(ValueError, match="non-empty"):
         DrumKitProfile("kit", "Kit", {"": voice})
-    with pytest.raises(ValueError, match="PercussionVoiceProfile"):
+    with raises(ValueError, match="PercussionVoiceProfile"):
         DrumKitProfile("kit", "Kit", {"kick": object()})
 
 
 def test_lookup_validation_rejects_unknown_entries() -> None:
-    with pytest.raises(ValueError, match="unknown drum kit"):
+    with raises(ValueError, match="unknown drum kit"):
         get_drum_kit("jazz_kit")
-    with pytest.raises(ValueError, match="unknown hit"):
+    with raises(ValueError, match="unknown hit"):
         get_percussion_voice("nonexistent_instrument")
-    with pytest.raises(ValueError, match="non-empty string"):
+    with raises(ValueError, match="non-empty string"):
         get_percussion_voice("")
-    with pytest.raises(ValueError, match="id or DrumKitProfile"):
+    with raises(ValueError, match="id or DrumKitProfile"):
         get_drum_kit(123)  # type: ignore[arg-type]
 
 
-@pytest.mark.parametrize("program", [0, True])
-def test_integer_validation_rejects_bad_limits(program: object) -> None:
-    with pytest.raises(ValueError, match="max_mode_count"):
-        render_percussion_hit("kick", 0.05, max_mode_count=program)  # type: ignore[arg-type]
-
-
 def test_render_rejects_unbounded_work() -> None:
-    with pytest.raises(ValueError, match="max_sample_count"):
+    with raises(ValueError, match="max_sample_count"):
         render_percussion_hit("crash", 1.0, max_sample_count=10)
-    with pytest.raises(ValueError, match="max_mode_count"):
+    with raises(ValueError, match="max_mode_count"):
         render_percussion_hit("kick", 0.05, max_mode_count=1)
 
 
 def test_numeric_validation_rejects_bad_values() -> None:
-    with pytest.raises(ValueError, match="finite real"):
+    with raises(ValueError, match="finite real"):
         PercussionMode(True, 1.0, 0.2)
-    with pytest.raises(ValueError, match="finite"):
+    with raises(ValueError, match="finite"):
         PercussionMode(100.0, nan, 0.2)
-    with pytest.raises(ValueError, match="> 0.0"):
+    with raises(ValueError, match="> 0.0"):
         PercussionMode(0.0, 1.0, 0.2)
-    with pytest.raises(ValueError, match=">= 0.0"):
+    with raises(ValueError, match=">= 0.0"):
         PercussionNoiseProfile(-1.0, 0.1)
-    with pytest.raises(ValueError, match="seed"):
+    with raises(ValueError, match="seed"):
         PercussionNoiseProfile(0.5, 0.1, seed=True)
-    with pytest.raises(ValueError, match=">= 0.0"):
+    with raises(ValueError, match=">= 0.0"):
         PercussionEnvelope(-0.1, 0.0, 0.1)
-    with pytest.raises(ValueError, match="> 0.0"):
+    with raises(ValueError, match="> 0.0"):
         PercussionEnvelope(0.0, 0.0, 0.0)
 
 
 def test_signal_requires_voice_profile() -> None:
-    with pytest.raises(ValueError, match="PercussionVoiceProfile"):
+    with raises(ValueError, match="PercussionVoiceProfile"):
         PercussionSignal(
             voice=object(),  # type: ignore[arg-type]
             hit_duration_seconds=0.05,
@@ -948,3 +926,33 @@ def test_rendered_voice_can_be_resolved_through_explicit_kit_object() -> None:
 def test_default_mode_limit_matches_builtin_kit() -> None:
     crash = get_percussion_voice("crash")
     assert len(crash.modes) < DEFAULT_MAX_MODE_COUNT
+
+
+def register_parametrized(suite: Suite) -> None:
+    """Register parametrized percussion_kit test cases."""
+    bad_vals: tuple[object, ...] = (nan, inf, -1.0, "text", True)
+    for idx, bad_val in enumerate(bad_vals):
+
+        def _check_bad(val: object = bad_val) -> None:
+            with raises(ValueError):
+                render_percussion_hit("kick", val)  # type: ignore[arg-type]
+            with raises(ValueError):
+                render_percussion_hit("kick", 0.05, amplitude=val)  # type: ignore[arg-type]
+            with raises(ValueError):
+                render_percussion_hit("kick", 0.05, sample_rate_hz=val)  # type: ignore[arg-type]
+
+        suite.add(
+            f"test_percussion_kit/test_hostile_numeric_inputs_fail_closed.{idx}",
+            wrap_test(_check_bad),
+        )
+
+    for idx, program in enumerate((0, True)):
+
+        def _check_limit(val: object = program) -> None:
+            with raises(ValueError, match="max_mode_count"):
+                render_percussion_hit("kick", 0.05, max_mode_count=val)  # type: ignore[arg-type]
+
+        suite.add(
+            f"test_percussion_kit/test_integer_validation_rejects_bad_limits.{idx}",
+            wrap_test(_check_limit),
+        )

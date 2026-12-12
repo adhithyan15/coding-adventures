@@ -6,7 +6,7 @@
  * simulator's tests -- same programs, same expected results.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import {
   Intel4004GateLevel,
   GateALU,

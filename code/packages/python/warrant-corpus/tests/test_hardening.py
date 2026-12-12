@@ -7,7 +7,7 @@ import json
 import os
 from pathlib import Path
 
-import pytest
+import _harness as pytest
 from helpers import copy_corpus, mini_corpus, new_library
 from test_binding import make_subject
 

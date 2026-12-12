@@ -1,0 +1,279 @@
+{
+  "archive": {
+    "path": "LANG94-evidence.tar.zst",
+    "payload_files": 1079,
+    "payload_manifest_sha256": "42b73bcdde7a676cd215aaa8ff2f407349a549e26629fdc437014ef0798a98c1",
+    "readback_hash_errors": 0,
+    "readback_regular_members": 1080,
+    "sha256": "500374d4aa2cd3ed98a05dd12d6b48f94d8573df03c17fa58ce18e38468234d8",
+    "size_bytes": 95609258,
+    "test_executable_roundtrip_sha256": "ddd406ccc4c6844ded62b9952a1af59966868a66942672187f24ae7cc3caa690"
+  },
+  "binary_preservation": {
+    "runtime_blobs_manifest": "lang94-primary-isolated/payload-blobs/manifest.tsv",
+    "runtime_blobs_roundtrip_verified": true,
+    "test_executable_original_sha256": "ddd406ccc4c6844ded62b9952a1af59966868a66942672187f24ae7cc3caa690",
+    "test_executable_zstd": "lang94-primary-isolated/payload-blobs/test-executable.zst"
+  },
+  "boundaries": [
+    "The full matrix log and one explicitly captured 24:Beam artifact are retained; artifacts for all 535 individual cells were not retained.",
+    "The historical LANG90 scan remains diagnostic: 103 candidates originally yielded 26 matches, 25 wrong results and 52 backend-runner errors. Six comparison cells are now independently qualified and promoted; the remaining 97 are unpromoted and unreclassified.",
+    "No production-code mutation or mutation-kill claim is part of this test-only promotion."
+  ],
+  "branch": "codex/twig-narrowing-soundness",
+  "captured_matrix_cell": {
+    "backend": "BEAM",
+    "beam_sha256": "f7581089d07673835ae0e40ea3d90598c796af33e6ed573ba7a7ac82067b482e",
+    "canonical_iir_sha256": "5e42f64da47f0c1a443722ea15a0c8eec84af60acc93378baa01b8a8d38169d5",
+    "case": "None union match",
+    "expected_status": "Exit(42)",
+    "index": 24,
+    "process_status": 0,
+    "source_sha256": "dc55f28ea73d082ccbfdf9402c590b34fa3bca8bfddda9a2985aac1c658b1202",
+    "stderr_empty": true,
+    "stdout": "<<R>>42<</R>>",
+    "stdout_sha256": "02f4c5128663ffdcec6204165dc4177a08af9cf6d67e8a4ecaa9b8bb8cf3e7ec"
+  },
+  "code_commit": "4d5e9ae0b2309f9ab0789fa126219d0117a01e64",
+  "contaminated_attempts": {
+    "classification": "excluded, contaminated build artifact; not a semantic kill or current-primary failure",
+    "clean_isolated_rlib_sha256": "b5f111aede4bb8b0cc713b43f0a038683968cb6d43b4bc5babf22f6cb82c2168",
+    "clean_single_cell_replay": "23:Beam, same IIR SHA 6553839ff03c4e57cb836f97424a514412580e36c283ba3814d95d6158a39182, exit 0, stdout <<R>>42<</R>>",
+    "foreign_rlib_sha256": "e209260345c1fb42dc2097a2b3c36e0413f196c5c8e6eb6e27dd680b2ced774e",
+    "foreign_rlib_symbols": [
+      "lower_dynamic_arith_mode",
+      "lower_dynamic_arith_function_with_structural_equality"
+    ],
+    "launcher_setup_failure": "The first attempt invoked rustup as `rustup test`; no profile ran. Direct exact-binary runs are the qualification results.",
+    "preserved_archive": "lang94-primary-isolated/historical-contamination/contaminated-cache-preserve.tar.gz",
+    "preserved_archive_sha256": "b57043170b01f58ed2c8387f4516f91e3b93e0ef9f7ff87aa605299f483bb1a2",
+    "primary_source_dynamic_arith_sha256": "c663aca06536b85d17f12dd27779628b78470af7d83ceb52eb5d35a709339bbf"
+  },
+  "date": "2026-12-06",
+  "focused_profiles": [
+    {
+      "executions": 32,
+      "ignored": 0,
+      "log": "lang94-primary-isolated/gates-535/aliases.stdout",
+      "name": "LANG87 refined integer aliases",
+      "node_v8_executions": 4,
+      "passed": 1,
+      "status": "lang94-primary-isolated/gates-535/aliases.status",
+      "stderr_log": "lang94-primary-isolated/gates-535/aliases.stderr",
+      "tests": 1
+    },
+    {
+      "executions": 32,
+      "ignored": 0,
+      "log": "lang94-primary-isolated/gates-535/i64.stdout",
+      "name": "LANG87 full-width i64 aliases",
+      "node_v8_executions": 4,
+      "passed": 1,
+      "status": "lang94-primary-isolated/gates-535/i64.status",
+      "stderr_log": "lang94-primary-isolated/gates-535/i64.stderr",
+      "tests": 1
+    },
+    {
+      "executions": 8,
+      "ignored": 0,
+      "log": "lang94-primary-isolated/gates-535/affine.stdout",
+      "name": "LANG87 affine return",
+      "passed": 1,
+      "status": "lang94-primary-isolated/gates-535/affine.status",
+      "stderr_log": "lang94-primary-isolated/gates-535/affine.stderr",
+      "tests": 1
+    },
+    {
+      "executions": 40,
+      "ignored": 0,
+      "log": "lang94-primary-isolated/gates-535/truthiness.stdout",
+      "name": "LANG88 literal integer zero truthiness",
+      "passed": 1,
+      "status": "lang94-primary-isolated/gates-535/truthiness.status",
+      "stderr_log": "lang94-primary-isolated/gates-535/truthiness.stderr",
+      "tests": 1
+    },
+    {
+      "executions": 64,
+      "ignored": 0,
+      "log": "lang94-primary-isolated/gates-535/beam_terms.stdout",
+      "name": "LANG89 BEAM Boolean/nil terms",
+      "passed": 1,
+      "status": "lang94-primary-isolated/gates-535/beam_terms.status",
+      "stderr_log": "lang94-primary-isolated/gates-535/beam_terms.stderr",
+      "tests": 1
+    },
+    {
+      "executions": 15,
+      "ignored": 0,
+      "invalid_trap_type": 10,
+      "log": "lang94-primary-isolated/gates-535/pair_guard.stdout",
+      "name": "LANG92 BEAM pair guards",
+      "passed": 1,
+      "status": "lang94-primary-isolated/gates-535/pair_guard.status",
+      "stderr_log": "lang94-primary-isolated/gates-535/pair_guard.stderr",
+      "tests": 1,
+      "valid_controls": 5
+    },
+    {
+      "artifacts": "lang94-primary-isolated/gates-535/lang94-artifacts",
+      "executions": 32,
+      "ignored": 0,
+      "jit_f": "untyped interpreter fallback; compiled=false, invocation_count=0",
+      "log": "lang94-primary-isolated/gates-535/signed_comparison.stdout",
+      "name": "LANG94 signed parameter comparisons",
+      "passed": 1,
+      "stderr_log": "lang94-primary-isolated/gates-535/signed_comparison.stderr",
+      "tests": 1
+    },
+    {
+      "executions": 8,
+      "ignored": 0,
+      "log": "lang94-primary-isolated/gates-535/nil_control.stdout",
+      "name": "LANG88 nil-condition control",
+      "passed": 1,
+      "status": "lang94-primary-isolated/gates-535/nil_control.status",
+      "stderr_log": "lang94-primary-isolated/gates-535/nil_control.stderr",
+      "tests": 1
+    },
+    {
+      "executions": 8,
+      "ignored": 0,
+      "log": "lang94-primary-isolated/gates-535/boxed_zero_control.stdout",
+      "name": "LANG88 boxed integer zero control",
+      "passed": 1,
+      "status": "lang94-primary-isolated/gates-535/boxed_zero_control.status",
+      "stderr_log": "lang94-primary-isolated/gates-535/boxed_zero_control.stderr",
+      "tests": 1
+    }
+  ],
+  "lang94_canonical_iir_sha256": {
+    "between-bounds": "0ee3668a73624bb58677dbfab2c865dff3f0940724fa102b4eabb073a62175f9",
+    "boundary": "9df693cf3231be437b2c25748e0ea5d17e975fc0f180fc955734a5dc44ed6326",
+    "lower-bound": "67921e0cb8280e8fd3ea7ab7f45cf2857058305fb3b8d6acbedfc246837dcaff",
+    "positive": "1493b4505baa184dca8c8f029769e3c221e9c8286f3b5871face088428cb9382"
+  },
+  "matrix_run": {
+    "capture": "lang94-primary-isolated/matrix-535-capture-row24",
+    "environment": {
+      "LANG_MATRIX_CAPTURE_CELL": "24:Beam",
+      "LANG_MATRIX_ONLY_CELL": null,
+      "LANG_MATRIX_ONLY_LANGUAGE": "Twig",
+      "LANG_MATRIX_REPORT_ALL": null
+    },
+    "result": {
+      "declared": 535,
+      "executed": 535,
+      "failed": 0,
+      "ignored": 0,
+      "passed": 1,
+      "rows": 79,
+      "skipped": 0,
+      "status": 0,
+      "tests": 1
+    },
+    "status_file": "lang94-primary-isolated/twig-matrix-535.status",
+    "stderr": "lang94-primary-isolated/twig-matrix-535.stderr",
+    "stdout": "lang94-primary-isolated/twig-matrix-535.stdout",
+    "test": "matrix_every_proven_cell_agrees"
+  },
+  "promotion": {
+    "existing_lanes": [
+      "VM",
+      "JIT"
+    ],
+    "focused_cases": 4,
+    "focused_executions": 32,
+    "matrix_backend_counts": {
+      "BEAM": 60,
+      "CLR": 60,
+      "JIT": 79,
+      "JVM": 62,
+      "LLVM": 65,
+      "NativeAot": 65,
+      "VM": 79,
+      "WASM": 65
+    },
+    "matrix_cells": 535,
+    "matrix_rows": 79,
+    "matrix_skips": 0,
+    "newly_qualified_lanes": [
+      "NativeAot",
+      "LLVM",
+      "WASM",
+      "JVM",
+      "CLR",
+      "BEAM"
+    ],
+    "row": 49
+  },
+  "qualification": "LANG94 signed parameter comparison chain / Twig row 49 promotion",
+  "runtime_snapshot": {
+    "after": "lang94-primary-isolated/runtime-after-535.json",
+    "before": "lang94-primary-isolated/runtime-before-535.json",
+    "embedded_gc_archive_sha256": "28503341f3801d18712f34d85a2243d9c90ab7eccc7198844d2d9c56f20b40a2",
+    "embedded_twig_runtime_sha256": "43c7abab9c8ddc926ef8fc9f8e1ed9fe2b62957cdc6835c0c7ef4c3228fd586f",
+    "entries": 559,
+    "files": 558,
+    "release_gc_archive_sha256": "4405dfada3b80edb60f99921682c93e1e74b9623df016ebdb08fd9b6874e277e",
+    "same_bytes": true,
+    "scope_limit": "Does not claim complete OS or transitive dynamic-loader closure",
+    "sha256": "c21075ff9f4d8943f3d438bc610c46b9e76a42e27e20b6919ff76a7fd4c56b5b",
+    "symlinks": 1,
+    "test_executable_sha256": "ddd406ccc4c6844ded62b9952a1af59966868a66942672187f24ae7cc3caa690"
+  },
+  "schema_version": 1,
+  "source_snapshot": {
+    "after": "lang94-primary-isolated/source-after-535.json",
+    "before": "lang94-primary-isolated/source-before-535.json",
+    "final_documentation_map": "lang94-primary-isolated/source-postcommit.json",
+    "final_documentation_map_sha256": "80a6ebc8eca1d9d3dd155bbd89fa633488e0674159ee1dcfc804a5ee5f4e1a3e",
+    "head": "9347d4867d212eac1719b71048c6ef0ed1df74d6",
+    "paths": 21160,
+    "required_specs": [
+      "LANG87 source/refinement",
+      "LANG87 full-i64",
+      "LANG87 affine",
+      "LANG88 truthiness",
+      "LANG89 BEAM terms",
+      "LANG90 undeclared-cell diagnostic",
+      "LANG92 pair guards",
+      "LANG92 matrix process capture",
+      "LANG94 signed comparison"
+    ],
+    "same_bytes": true,
+    "scope": [
+      "code/packages/rust",
+      "code/grammars",
+      "code/packages/twig/compiler",
+      "code/test-fixtures/twig"
+    ],
+    "sha256": "9049ad58fc45219e638618308e817b0240c46be201214958a3d9824f8e9237df"
+  },
+  "status": "qualified",
+  "test_source_path": "code/packages/rust/lang-aot/tests/lang_matrix.rs",
+  "test_source_sha256": "bdbfdc21adbb35602ffed0fde8da7cf2c60a663ca98d730308665bfb7504abeb",
+  "tool_snapshot": {
+    "after": "lang94-primary-isolated/tool-inputs-after-535.json",
+    "before": "lang94-primary-isolated/tool-inputs-before-535.json",
+    "same_bytes": true,
+    "sha256": "fa229234bf7f19b3da8f1b0f063c13f012b64636f9f359dfd5798024d8fb5bae",
+    "tool_count": 14,
+    "tools": [
+      "cargo",
+      "rustc",
+      "clang",
+      "llvm-as",
+      "opt",
+      "cc",
+      "ld",
+      "ar",
+      "java",
+      "javac",
+      "dotnet 9 runtime",
+      "ilasm",
+      "Erlang/OTP",
+      "Node 24"
+    ]
+  }
+}

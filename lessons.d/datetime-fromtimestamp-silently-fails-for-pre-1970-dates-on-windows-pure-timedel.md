@@ -1,3 +1,7 @@
+---
+category: Python
+---
+
 # `datetime.fromtimestamp()` silently fails for pre-1970 dates on Windows — pure `timedelta` arithmetic doesn't
 
 `sql-vm`'s `unixepoch` date handling used `datetime.fromtimestamp(seconds,

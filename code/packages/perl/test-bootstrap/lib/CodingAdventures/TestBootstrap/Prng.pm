@@ -214,4 +214,40 @@ sub sub_seed {
     return $rng->next_u64;
 }
 
+# Strict L0 bounded draw in [0, n) for 1 <= n <= 2^32 (TF01 sections 5.1, 8.5).
+sub bounded_strict {
+    my ( $rng, $n ) = @_;
+    my $c = Scalar::Util::blessed($rng);
+    die "bounded_strict expects a Prng::Rng\n" if !defined $c || $c ne 'CodingAdventures::TestBootstrap::Prng::Rng';
+    $n = CodingAdventures::TestBootstrap::Int::check( $n, 'bounded(n)' );
+    die "bounded(n) requires 1 <= n <= 2^32\n"
+      if CodingAdventures::TestBootstrap::Int::sign($n) < 1
+      || CodingAdventures::TestBootstrap::Int::cmp( $n, 4_294_967_296 ) > 0;
+    return $rng->bounded($n);
+}
+
+# Deterministic test execution order (TF01 section 5.2 rules 2-3):
+# sorts a copy of `$ids` by exact UTF-8 byte order, then Fisher-Yates shuffles
+# from len-1 down to 1 with SplitMix64($seed).
+sub shuffle_order {
+    my ( $seed, $ids ) = @_;
+    $seed = CodingAdventures::TestBootstrap::Int::check( $seed, 'seed' );
+    die "ids must be an array reference\n" if ref $ids ne 'ARRAY';
+    my @order = map {
+        die "test id must be a string\n" if !defined $_ || ref $_;
+        my $b = $_;
+        utf8::encode($b) if utf8::is_utf8($b);
+        $b;
+    } @{$ids};
+    @order = sort { $a cmp $b } @order;
+    if ( @order > 1 ) {
+        my $rng = new($seed);
+        for ( my $i = $#order ; $i >= 1 ; $i-- ) {
+            my $j = $rng->bounded_word( $i + 1 );
+            @order[ $i, $j ] = @order[ $j, $i ];
+        }
+    }
+    return \@order;
+}
+
 1;

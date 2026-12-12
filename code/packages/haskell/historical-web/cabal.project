@@ -1,0 +1,3 @@
+packages: . ../test-bootstrap
+package historical-web
+    coverage: True

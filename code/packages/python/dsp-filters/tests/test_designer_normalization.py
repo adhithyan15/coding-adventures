@@ -6,7 +6,8 @@ import math
 import random
 import struct
 
-import pytest
+from _harness import assert_raises, register_module_tests
+from coding_adventures_test_bootstrap import Suite
 
 from dsp_filters import (
     InvalidCoefficientError,
@@ -72,10 +73,14 @@ def test_finite_reciprocal_path_preserves_legacy_result_bits() -> None:
 
 def test_normalizer_zero_and_invalid_cutoff_behavior_is_unchanged() -> None:
     assert design_low_pass(0.0, 3, WindowType.RECTANGULAR) == [0.0, 0.0, 0.0]
-    with pytest.raises(InvalidCoefficientError):
-        design_band_pass(0.0, 0.0, 3, WindowType.RECTANGULAR)
-    with pytest.raises(InvalidCoefficientError):
-        design_low_pass(math.nan, 3, WindowType.RECTANGULAR)
+    assert_raises(
+        InvalidCoefficientError,
+        lambda: design_band_pass(0.0, 0.0, 3, WindowType.RECTANGULAR),
+    )
+    assert_raises(
+        InvalidCoefficientError,
+        lambda: design_low_pass(math.nan, 3, WindowType.RECTANGULAR),
+    )
 
 
 def test_bounded_subnormal_corpus_is_finite() -> None:
@@ -101,12 +106,17 @@ def test_deterministic_raw_bit_boundary_property_cases() -> None:
     assert checked == 387
 
 
-@pytest.mark.parametrize("seed", [0xA0D10, 0x51BADA55])
-def test_seeded_subnormal_fuzz(seed: int) -> None:
-    rng = random.Random(seed)
-    for _ in range(64):
-        # Positive finite binary64 subnormal encoded directly as a raw word.
-        cutoff = _from_bits(rng.randrange(1, 1 << 52))
-        taps = rng.choice(TAP_COUNTS)
-        window = rng.choice(WINDOWS)
-        _exercise(cutoff, taps, window)
+def test_seeded_subnormal_fuzz() -> None:
+    for seed in (0xA0D10, 0x51BADA55):
+        rng = random.Random(seed)
+        for _ in range(64):
+            # Positive finite binary64 subnormal encoded directly as a raw word.
+            cutoff = _from_bits(rng.randrange(1, 1 << 52))
+            taps = rng.choice(TAP_COUNTS)
+            window = rng.choice(WINDOWS)
+            _exercise(cutoff, taps, window)
+
+
+def register_tests(suite: Suite, prefix: str = "designer_normalization") -> None:
+    """Register all FIR designer normalization tests on ``suite``."""
+    register_module_tests(suite, prefix, globals())

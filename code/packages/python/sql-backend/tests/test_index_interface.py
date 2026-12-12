@@ -13,7 +13,7 @@ Coverage targets:
 
 from __future__ import annotations
 
-import pytest
+from _harness import fail, raises
 
 from sql_backend import (
     ColumnDef,
@@ -155,18 +155,18 @@ class TestCreateIndex:
     def test_duplicate_name_raises(self) -> None:
         b = _backend_with_data()
         b.create_index(IndexDef(name="idx_users_age", table="users", columns=["age"]))
-        with pytest.raises(IndexAlreadyExists) as exc_info:
+        with raises(IndexAlreadyExists) as exc_info:
             b.create_index(IndexDef(name="idx_users_age", table="users", columns=["age"]))
         assert exc_info.value == IndexAlreadyExists(index="idx_users_age")
 
     def test_unknown_table_raises(self) -> None:
         b = _backend_with_data()
-        with pytest.raises(TableNotFound):
+        with raises(TableNotFound):
             b.create_index(IndexDef(name="idx", table="no_such_table", columns=["x"]))
 
     def test_unknown_column_raises(self) -> None:
         b = _backend_with_data()
-        with pytest.raises(ColumnNotFound) as exc_info:
+        with raises(ColumnNotFound) as exc_info:
             b.create_index(IndexDef(name="idx", table="users", columns=["no_col"]))
         assert exc_info.value == ColumnNotFound(table="users", column="no_col")
 
@@ -201,7 +201,7 @@ class TestDropIndex:
 
     def test_drop_missing_raises(self) -> None:
         b = _backend_with_data()
-        with pytest.raises(IndexNotFound) as exc_info:
+        with raises(IndexNotFound) as exc_info:
             b.drop_index("no_such_index")
         assert exc_info.value == IndexNotFound(index="no_such_index")
 
@@ -220,7 +220,7 @@ class TestDropIndex:
         b = _backend_with_data()
         b.create_index(IndexDef(name="idx_users_age", table="users", columns=["age"]))
         b.drop_index("idx_users_age")
-        with pytest.raises(IndexNotFound):
+        with raises(IndexNotFound):
             b.drop_index("idx_users_age")
 
 
@@ -278,7 +278,7 @@ class TestScanIndex:
 
     def test_unknown_index_raises(self) -> None:
         b = _backend_with_data()
-        with pytest.raises(IndexNotFound):
+        with raises(IndexNotFound):
             list(b.scan_index("no_such_index", None, None))
 
     def test_full_scan_returns_all(self) -> None:
@@ -348,7 +348,7 @@ class TestScanIndex:
             if a is None:
                 continue  # None < anything
             if b_val is None:
-                pytest.fail("NULL should sort before non-NULL")
+                fail("NULL should sort before non-NULL")
             assert a <= b_val
 
     def test_text_column_scan(self) -> None:

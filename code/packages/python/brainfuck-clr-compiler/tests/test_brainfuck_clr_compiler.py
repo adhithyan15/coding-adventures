@@ -1,8 +1,9 @@
 from __future__ import annotations
 
+import tempfile
 from pathlib import Path
 
-import pytest
+from _bootstrap_helpers import raises
 from cli_runtime_model import CliValue
 
 from brainfuck_clr_compiler import (
@@ -34,13 +35,15 @@ def test_pack_source_is_alias_for_compile_source() -> None:
     assert packed.type_name == compiled.type_name
 
 
-def test_write_assembly_file_writes_output(tmp_path: Path) -> None:
-    output_path = tmp_path / "BrainfuckProgram.dll"
+def test_write_assembly_file_writes_output() -> None:
+    with tempfile.TemporaryDirectory() as tmpdir:
+        tmp_path = Path(tmpdir)
+        output_path = tmp_path / "BrainfuckProgram.dll"
 
-    result = write_assembly_file("+.", output_path)
+        result = write_assembly_file("+.", output_path)
 
-    assert result.assembly_path == output_path
-    assert output_path.read_bytes() == result.assembly_bytes
+        assert result.assembly_path == output_path
+        assert output_path.read_bytes() == result.assembly_bytes
 
 
 def test_run_source_executes_output_program() -> None:
@@ -73,7 +76,7 @@ def test_compiler_instance_honors_names() -> None:
 
 
 def test_parse_error_raises_package_error() -> None:
-    with pytest.raises(PackageError) as exc_info:
+    with raises(PackageError) as exc_info:
         compile_source("[")
 
     assert exc_info.value.stage == "parse"

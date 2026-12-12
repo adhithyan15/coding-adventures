@@ -1,3 +1,7 @@
+---
+category: Security boundaries
+---
+
 # Lesson 104 — `cpp/zip`: a spec byte-offset table bug, and "trim to declared size" silently defeats an aggregate decompression-bomb budget
 
 **Date:** 2026-08-05

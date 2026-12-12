@@ -3,7 +3,7 @@ use intel_4004_assembler::assemble;
 use intel_4004_packager::{decode_hex, encode_hex};
 use ir_optimizer::optimize_program;
 use ir_to_intel_4004_compiler::IrToIntel4004Compiler;
-use nib_ir_compiler::{compile_nib, release_config};
+use nib_ir_compiler::{release_config, try_compile_nib};
 use nib_type_checker::{check_source, TypedAst};
 
 #[derive(Debug, Clone)]
@@ -28,7 +28,9 @@ pub fn compile_source(source: &str) -> Result<CompileArtifacts, String> {
     }
 
     let typed_ast = checked.typed_ast;
-    let raw_ir = compile_nib(typed_ast.clone(), release_config()).program;
+    let raw_ir = try_compile_nib(typed_ast.clone(), release_config())
+        .map_err(|error| error.to_string())?
+        .program;
     let optimized_ir = optimize_program(&raw_ir);
     let assembly = IrToIntel4004Compiler::default()
         .compile(&optimized_ir)

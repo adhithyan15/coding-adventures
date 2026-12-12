@@ -1,3 +1,2 @@
-uv venv --quiet --clear
-uv pip install -e ../hdl-ir -e ".[dev]" --quiet
-.venv/bin/python -m pytest tests/ -v
+# build-tool: deps=python/test-bootstrap,python/hdl-ir
+PYTHONPATH="src:../test-bootstrap/src:../hdl-ir/src" python3 tests/test_verilog_writer.py

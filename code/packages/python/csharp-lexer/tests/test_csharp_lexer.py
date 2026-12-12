@@ -24,12 +24,21 @@ through the modern 12.0 release in 2023.
 
 from __future__ import annotations
 
-import pytest
+import re
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from typing import Any
 
+from coding_adventures_test_bootstrap import (
+    PASS,
+    Ctx,
+    HarnessVerdict,
+    Suite,
+    run_main,
+)
 from lexer import Token, TokenType
 
 from csharp_lexer import create_csharp_lexer, tokenize_csharp
-
 
 # ============================================================================
 # Helper — makes assertions more readable
@@ -44,6 +53,23 @@ def token_types(tokens: list[Token]) -> list[str]:
 def token_values(tokens: list[Token]) -> list[str]:
     """Extract just the values from a token list."""
     return [t.value for t in tokens]
+
+
+@contextmanager
+def _raises(
+    exc_type: type[BaseException] | tuple[type[BaseException], ...],
+    match: str | None = None,
+) -> Iterator[None]:
+    """Assert that the enclosed block raises ``exc_type`` (matching ``match``)."""
+    try:
+        yield
+    except exc_type as exc:
+        if match is not None and re.search(match, str(exc)) is None:
+            raise AssertionError(
+                f"exception {str(exc)!r} did not match {match!r}"
+            ) from exc
+        return
+    raise AssertionError(f"expected {exc_type} to be raised")
 
 
 # ============================================================================
@@ -467,10 +493,54 @@ class TestVersionParameter:
 
     def test_unknown_version_raises_value_error(self) -> None:
         """An unrecognized version string must raise ``ValueError``."""
-        with pytest.raises(ValueError, match="Unknown C# version"):
+        with _raises(ValueError, match="Unknown C# version"):
             tokenize_csharp("int x = 1;", "99.0")
 
     def test_unknown_version_message_lists_valid(self) -> None:
         """The error message must include the list of valid versions."""
-        with pytest.raises(ValueError, match="Valid versions"):
+        with _raises(ValueError, match="Valid versions"):
             tokenize_csharp("int x = 1;", "13.0")
+
+
+def _wrap_test(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    """Adapt a zero-argument test method to a ``Suite`` callback."""
+
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def build_suite() -> Suite:
+    """Register every C# lexer test in deterministic order."""
+    suite = Suite()
+    test_classes: tuple[type[Any], ...] = (
+        TestBasicExpressions,
+        TestCSharpKeywords,
+        TestCSharpOperators,
+        TestDelimiters,
+        TestCreateCSharpLexer,
+        TestVersionParameter,
+    )
+    for test_cls in test_classes:
+        for name in sorted(dir(test_cls)):
+            if not name.startswith("test_"):
+                continue
+            method_obj = getattr(test_cls, name)
+            if callable(method_obj):
+
+                def _call(
+                    cls: type[Any] = test_cls, method_name: str = name
+                ) -> None:
+                    getattr(cls(), method_name)()
+
+                suite.add(f"{test_cls.__name__}/{name}", _wrap_test(_call))
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))

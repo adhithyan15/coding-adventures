@@ -1,15 +1,39 @@
 package com.codingadventures.dertlv
 
+import com.codingadventures.testbootstrapkt.l0.BootstrapAssertionError
+import com.codingadventures.testbootstrapkt.l0.FailureIds
+import com.codingadventures.testbootstrapkt.l0.L0Runner
+import com.codingadventures.testbootstrapkt.l0.Suite
+import com.codingadventures.testbootstrapkt.l0.Verdict
+import com.codingadventures.testbootstrapkt.l0.expect
+import com.codingadventures.testbootstrapkt.l0.expectThrown
 import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
 import java.nio.file.Files
 import java.nio.file.Path
-import org.junit.jupiter.api.DynamicTest
-import org.junit.jupiter.api.TestFactory
-import kotlin.test.Test
-import kotlin.test.assertContentEquals
-import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
+import kotlin.system.exitProcess
+
+fun main(args: Array<String>) {
+    val suite = Suite()
+    val t = DerTlvTest()
+
+    t.registerPortableConformance(suite)
+    add(suite, "viewsShareCallerArrayAndDefaultsArePublic", t::viewsShareCallerArrayAndDefaultsArePublic)
+    add(suite, "rejectsInvalidLimits", t::rejectsInvalidLimits)
+
+    exitProcess(L0Runner.runMain(suite, args))
+}
+
+private fun add(suite: Suite, id: String, body: () -> Unit) {
+    suite.add(id) {
+        try {
+            body()
+            Verdict.Pass
+        } catch (e: BootstrapAssertionError) {
+            Verdict.Fail(FailureIds.NOT_DEEP_EQUAL, e.message)
+        }
+    }
+}
 
 class DerTlvTest {
     private val mapper = ObjectMapper()
@@ -17,47 +41,45 @@ class DerTlvTest {
         Files.readString(Path.of("..", "..", "..", "specs", "fixtures", "der-tlv-v1", "cases.json")),
     )
 
-    @TestFactory
-    fun portableConformance(): List<DynamicTest> = fixture.path("cases").map { testCase ->
-        DynamicTest.dynamicTest(testCase.path("id").asText()) {
-            val input = materialize(testCase.path("input"))
-            val actual = if (testCase.path("operation").asText() == "cursor") {
-                runCursor(testCase, input)
-            } else {
-                runDecode(testCase, input)
-            }
-            assertEquals(
-                testCase.path("expected"),
-                mapper.readTree(mapper.writeValueAsString(actual)),
-            )
-            if (testCase.has("redacted_input_hex")) {
-                assertEquals(-1, mapper.writeValueAsString(actual).indexOf(testCase.path("redacted_input_hex").asText()))
+    fun registerPortableConformance(suite: Suite) {
+        for (testCase in fixture.path("cases")) {
+            val id = testCase.path("id").asText()
+            add(suite, "portableConformance/$id") {
+                val input = materialize(testCase.path("input"))
+                val actual = if (testCase.path("operation").asText() == "cursor") {
+                    runCursor(testCase, input)
+                } else {
+                    runDecode(testCase, input)
+                }
+                val encodedActual = mapper.writeValueAsString(actual)
+                expect(mapper.readTree(encodedActual)).toBe(testCase.path("expected"))
+                if (testCase.has("redacted_input_hex")) {
+                    expect(encodedActual.indexOf(testCase.path("redacted_input_hex").asText())).toBe(-1)
+                }
             }
         }
     }
 
-    @Test
     fun viewsShareCallerArrayAndDefaultsArePublic() {
         val input = byteArrayOf(4, 1, 42)
         val element = DerTlv.decodeExact(input)
         input[2] = 127
         val value = ByteArray(element.value.remaining()).also { element.value.get(it) }
-        assertContentEquals(byteArrayOf(127), value)
-        assertEquals(4_096, DerTlv.Limits().maxElements)
-        assertEquals(2, DerTlv.Cursor(byteArrayOf(5, 0)).remaining.remaining())
+        expect(value).toEqual(byteArrayOf(127))
+        expect(DerTlv.Limits().maxElements).toBe(4_096L)
+        expect(DerTlv.Cursor(byteArrayOf(5, 0)).remaining.remaining()).toBe(2)
     }
 
-    @Test
     fun rejectsInvalidLimits() {
-        assertFailsWith<IllegalArgumentException> { DerTlv.Limits(maxElements = -1) }
-        assertFailsWith<IllegalArgumentException> { DerTlv.Limits(maxTagNumber = 0x1_0000_0000L) }
+        expectThrown { DerTlv.Limits(maxElements = -1) }.toThrow<IllegalArgumentException>()
+        expectThrown { DerTlv.Limits(maxTagNumber = 0x1_0000_0000L) }.toThrow<IllegalArgumentException>()
     }
 
     private fun runDecode(testCase: JsonNode, input: ByteArray): Any = try {
         if (testCase.path("operation").asText() == "decode-one") {
             val decoded = DerTlv.decodeOne(input, limits(testCase))
             elementProjection(decoded.element, 0).also {
-                assertEquals(it["remainder_offset"], input.size - decoded.remainder.remaining())
+                expect(input.size - decoded.remainder.remaining()).toBe(it["remainder_offset"])
             }
         } else {
             elementProjection(DerTlv.decodeExact(input, limits(testCase)), 0)

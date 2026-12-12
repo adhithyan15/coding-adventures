@@ -1,0 +1,255 @@
+{
+  "schema": "tls-fixed-width-limb-arithmetic-v1",
+  "contract": "code/specs/tls-fixed-width-limb-arithmetic.md",
+  "model": "unsigned base-2^w limb add-with-carry and subtract-with-borrow; little-endian limb chains",
+  "edge_cases": [
+    {
+      "id": "add-zero",
+      "width": 4,
+      "operation": "add",
+      "a": 0,
+      "b": 0,
+      "input_bit": 0,
+      "result": 0,
+      "output_bit": 0,
+      "provenance": "Hand-evaluated from the F03a single-limb equations; pinned expected result and output bit."
+    },
+    {
+      "id": "add-carry-in-only",
+      "width": 4,
+      "operation": "add",
+      "a": 0,
+      "b": 0,
+      "input_bit": 1,
+      "result": 1,
+      "output_bit": 0,
+      "provenance": "Hand-evaluated from the F03a single-limb equations; pinned expected result and output bit."
+    },
+    {
+      "id": "add-max-plus-one",
+      "width": 4,
+      "operation": "add",
+      "a": 15,
+      "b": 1,
+      "input_bit": 0,
+      "result": 0,
+      "output_bit": 1,
+      "provenance": "Hand-evaluated from the F03a single-limb equations; pinned expected result and output bit."
+    },
+    {
+      "id": "add-max-plus-max-plus-carry",
+      "width": 4,
+      "operation": "add",
+      "a": 15,
+      "b": 15,
+      "input_bit": 1,
+      "result": 15,
+      "output_bit": 1,
+      "provenance": "Hand-evaluated from the F03a single-limb equations; pinned expected result and output bit."
+    },
+    {
+      "id": "sub-zero",
+      "width": 4,
+      "operation": "sub",
+      "a": 0,
+      "b": 0,
+      "input_bit": 0,
+      "result": 0,
+      "output_bit": 0,
+      "provenance": "Hand-evaluated from the F03a single-limb equations; pinned expected result and output bit."
+    },
+    {
+      "id": "sub-borrow-in-only",
+      "width": 4,
+      "operation": "sub",
+      "a": 0,
+      "b": 0,
+      "input_bit": 1,
+      "result": 15,
+      "output_bit": 1,
+      "provenance": "Hand-evaluated from the F03a single-limb equations; pinned expected result and output bit."
+    },
+    {
+      "id": "sub-minimum-negative-d",
+      "width": 4,
+      "operation": "sub",
+      "a": 0,
+      "b": 15,
+      "input_bit": 1,
+      "result": 0,
+      "output_bit": 1,
+      "provenance": "Hand-evaluated from the F03a single-limb equations; pinned expected result and output bit."
+    },
+    {
+      "id": "sub-equal-with-borrow",
+      "width": 4,
+      "operation": "sub",
+      "a": 15,
+      "b": 15,
+      "input_bit": 1,
+      "result": 15,
+      "output_bit": 1,
+      "provenance": "Hand-evaluated from the F03a single-limb equations; pinned expected result and output bit."
+    },
+    {
+      "id": "add-32-bit-boundary",
+      "width": 32,
+      "operation": "add",
+      "a": 4294967295,
+      "b": 1,
+      "input_bit": 0,
+      "result": 0,
+      "output_bit": 1,
+      "provenance": "Hand-evaluated from the F03a single-limb equations; pinned expected result and output bit."
+    },
+    {
+      "id": "sub-64-bit-boundary",
+      "width": 64,
+      "operation": "sub",
+      "a": 0,
+      "b": 18446744073709551615,
+      "input_bit": 1,
+      "result": 0,
+      "output_bit": 1,
+      "provenance": "Hand-evaluated from the F03a single-limb equations; pinned expected result and output bit."
+    }
+  ],
+  "chains": [
+    {
+      "id": "add-two-limb-carry-propagation",
+      "width": 4,
+      "operation": "add",
+      "a": [
+        15,
+        15
+      ],
+      "b": [
+        1,
+        0
+      ],
+      "input_bit": 0,
+      "result": [
+        0,
+        0
+      ],
+      "output_bit": 1,
+      "provenance": "Hand-evaluated from the F03a little-endian recurrence and full-value reconstruction identity."
+    },
+    {
+      "id": "sub-two-limb-borrow-propagation",
+      "width": 4,
+      "operation": "sub",
+      "a": [
+        0,
+        0
+      ],
+      "b": [
+        1,
+        0
+      ],
+      "input_bit": 0,
+      "result": [
+        15,
+        15
+      ],
+      "output_bit": 1,
+      "provenance": "Hand-evaluated from the F03a little-endian recurrence and full-value reconstruction identity."
+    },
+    {
+      "id": "add-two-limb-order-control",
+      "width": 4,
+      "operation": "add",
+      "a": [
+        1,
+        2
+      ],
+      "b": [
+        3,
+        4
+      ],
+      "input_bit": 0,
+      "result": [
+        4,
+        6
+      ],
+      "output_bit": 0,
+      "provenance": "Hand-evaluated from the F03a little-endian recurrence and full-value reconstruction identity."
+    }
+  ],
+  "exhaustive_domains": [
+    {
+      "width": 4,
+      "add_cases": 512,
+      "sub_cases": 512,
+      "expected_sha256": {
+        "add": "770b0f52f43162a2180aa04dfe4571ede05bc579b8ed07810ba69299f636502f",
+        "sub": "799659bb098cb71d93cccfcc8e357fb8171c0d63a26538a032e1186e68af54e4"
+      }
+    },
+    {
+      "width": 8,
+      "add_cases": 131072,
+      "sub_cases": 131072,
+      "expected_sha256": {
+        "add": "70ab850c37b7beeb7810106927d425a528a45ff0688da0cabf47650fdd707a98",
+        "sub": "d0cc2c0024fefef17b6cf37e85ebe6361f4fa81902b1000b32ffd6f3db73fb9c"
+      }
+    }
+  ],
+  "wider_samples": [
+    {
+      "width": 32,
+      "boundary_values": [
+        0,
+        1,
+        2,
+        2147483647,
+        2147483648,
+        2147483649,
+        4294967294,
+        4294967295
+      ],
+      "random_seed": "0xF03B000000000020",
+      "random_pairs_per_operation": 256,
+      "boundary_cases_per_operation": 128,
+      "expected_sha256": {
+        "add_boundary": "c582ceac4925cfc9205c1933f225600f5fe9b89673fcadad25cb6ce9e6c890db",
+        "add_random": "1baf85b44c38ec390f78d4e6235ffe76d3cfa23e9c8447594cd7c8d98bfe71be",
+        "sub_boundary": "e774f9facaf4a3c9d9a31a8293287856737ad50bb0995b2ce704136a3953219d",
+        "sub_random": "f9c4d3c5082aa81cc4e264b75b0f33fa4823bcbff162f0c391e0b5016d30d545"
+      }
+    },
+    {
+      "width": 64,
+      "boundary_values": [
+        0,
+        1,
+        2,
+        9223372036854775807,
+        9223372036854775808,
+        9223372036854775809,
+        18446744073709551614,
+        18446744073709551615
+      ],
+      "random_seed": "0xF03B000000000040",
+      "random_pairs_per_operation": 256,
+      "boundary_cases_per_operation": 128,
+      "expected_sha256": {
+        "add_boundary": "892f9f2869679937b20a0026e33c387c5d73cdaeafa670d899157bb14b717eef",
+        "add_random": "a78423f202be70de71fa39624e6ea46a1dc873d486e787554d2e8a6de6966720",
+        "sub_boundary": "19965f6c6a7208f6ab4912d74cae72162a42b6514ea01f3321fbb10c698336a0",
+        "sub_random": "c2e7fa9dbe2b111e0c727dbf0cfe8ce8bbf0efa49942b126d47ce2064f0e14bb"
+      }
+    }
+  ],
+  "provenance": {
+    "source": "code/specs/tls-fixed-width-limb-arithmetic.md",
+    "sections": [
+      "Single-limb operations",
+      "Chaining and representation"
+    ],
+    "derivation": "Expected values are direct integer evaluations of the contract equations; bitwise verification is implemented separately in oracle.py.",
+    "normative_external_vector_set": false
+  },
+  "receipt_encoding": "UTF-8 decimal rows a,b,input_bit,result,output_bit followed by LF; lower-case SHA-256."
+}

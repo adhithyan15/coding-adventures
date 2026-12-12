@@ -8,7 +8,7 @@
  * user-supplied source code could be interpreted as HTML.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { escapeHtml } from "../src/escape.js";
 
 describe("escapeHtml", () => {

@@ -9,7 +9,7 @@ open to ``ir.tuple``, and ``deferred`` witnesses are reachable only through an e
 
 from __future__ import annotations
 
-import pytest
+import _harness as pytest
 
 from coding_adventures_warrant_oracle.corpus_v1 import build_program
 from coding_adventures_warrant_oracle.corpus_v2 import derive

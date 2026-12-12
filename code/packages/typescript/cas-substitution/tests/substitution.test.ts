@@ -1,6 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import { ADD, MUL, POW, app, equals, int, sym } from "@coding-adventures/symbolic-ir";
-import { blank, pattern, replaceAll, replaceAllMany, rule, subst, substMany } from "../src/index";
+import { blank, pattern, replaceAll, replaceAllMany, rule, subst, substMany } from "../src/index.js";
 
 describe("cas-substitution", () => {
   it("performs structural substitution", () => {

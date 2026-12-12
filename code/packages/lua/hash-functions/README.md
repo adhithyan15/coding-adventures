@@ -26,5 +26,5 @@ not cryptographic hashes and must not be used for passwords or signatures.
 ```bash
 luarocks make --local --deps-mode=none coding-adventures-hash-functions-0.1.0-1.rockspec
 cd tests
-LUA_PATH="../src/?.lua;../src/?/init.lua;;" busted . --verbose --pattern=test_
+LUA_PATH="../src/?.lua;../src/?/init.lua;../../test_bootstrap/src/?.lua;../../test_bootstrap/src/?/init.lua;;" lua test_hash_functions.lua
 ```

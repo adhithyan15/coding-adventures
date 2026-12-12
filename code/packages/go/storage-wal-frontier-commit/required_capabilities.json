@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "package": "go/storage-wal-frontier-commit",
+  "capabilities": [],
+  "justification": "This package composes admitted WAL, frontier, and sequential block-device transitions."
+}

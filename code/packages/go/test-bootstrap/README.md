@@ -1,32 +1,36 @@
 # go/test-bootstrap
 
-The Go lane's shared test engines: one deterministic PRNG, the
+The Go lane's shared test harness and test engines: the Level 0 bootstrap
+harness of [TF01](../../../specs/TF01-bootstrap-harness.md) (specified for Go in
+[TF01d](../../../specs/TF01d-go-test-bootstrap.md)), one deterministic PRNG, the
 property-based testing (PBT) engine of [VER05](../../../specs/VER05-property-engine.md)
 (specified for Go in [VER05d](../../../specs/VER05d-go-pbt-engine.md)) and the
 coverage-guided fuzz engine of [VER06](../../../specs/VER06-coverage-guided-fuzz-engine.md)
 (specified for Go in [VER06e](../../../specs/VER06e-go-fuzz-engine.md)).
 
-Standard library only. No file, clock, network or environment access in the
-library packages.
+Standard library only (zero third-party runtime dependencies). No file, clock,
+network or environment access in the library packages.
 
 ## Where it fits
 
 ```text
- TF01 runner (later)                     your tests
+ cmd/self-corpus-runner                  your tests
           \                                   /
-           +--- prng ---- pbt ---- fuzz ---- tfv
-                |                              (strict TFV checks)
-   SplitMix64, FNV-1a, SubSeed    internal/corpusjson (shared strict JSON)
-   pbt: generators, shrinking, CheckProperty, pbt-v1 runner
-   fuzz: mutators, coverage bitmap, campaign, fuzz-v1 runner
+           +-- harness --- prng ---- pbt ---- fuzz ---- tfv
+                |            |                           |
+   Suite/Ctx/RunMain,     SplitMix64, FNV-1a,    Value AST, ParseFile,
+   TAP v14, L1 asserts,   SubSeed, ShuffleOrder  Encode*, ValuesEqual
+   15-ID vocab, 85-case corpus
 ```
 
 | Package | What it is |
 |---|---|
-| `prng` | `SplitMix64`, unbiased `Bounded` / `BoundedBig`, `FNV1a64`, `SubSeed` |
+| `harness` | TF01 L0 verdict core (`DeepEqual`, `ErrorIs`), closed 15-ID failure vocabulary, `Suite`/`Ctx`/`RunMain` TAP v14 runner, Level 1 assertion helpers, pure 85-case `test-bootstrap-v1` evaluator |
+| `prng` | `SplitMix64`, unbiased `Bounded` / `BoundedBig`, `FNV1a64`, `SubSeed`, `ShuffleOrder` |
 | `pbt` | `Gen[T]` combinators, integrated shrinking, honest `CheckProperty`, the `pbt-v1` corpus runner |
 | `fuzz` | the VER06 mutator algebra, 65,536-edge coverage bitmap, deterministic campaign with crash dedup and minimisation, opaque TAP failure lines, the `fuzz-v1` corpus runner |
-| `tfv` | strict validator for TFV v1 text (used to check `corpus_reject` cases) |
+| `tfv` | TFV v1 typed `Value` AST, strict `ParseFile` / `Validate`, canonical `EncodeValue`/`EncodeRecord`/`EncodeFile`, `CanonicalF64Bits`, `ValuesEqual` |
+| `cmd/self-corpus-runner` | standalone CLI replaying all 85 cases of `test-bootstrap-v1/cases.tfv` (`--seed`, `--sabotage always-pass`) |
 
 ## Usage
 
@@ -130,6 +134,12 @@ Things to know:
   `MinimalInput()`.
 
 ## Conformance
+
+The `harness` and `tfv` packages pass all 85 cases of the shared
+`test-bootstrap-v1` corpus (`code/specs/fixtures/test-bootstrap-v1/cases.tfv`)
+via both `harness/harness_test.go` and `go run ./cmd/self-corpus-runner`, and
+prove failure detection under `--sabotage always-pass` via
+`code/scripts/warrant_negctl.py`.
 
 The `pbt` package passes all 25 cases of the shared `pbt-v1` corpus
 (`code/specs/fixtures/pbt-v1/cases.json`) with exact generator outputs, shrink

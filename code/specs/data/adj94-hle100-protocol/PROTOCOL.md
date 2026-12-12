@@ -1,5 +1,7 @@
 # ADJ94 — Experimental protocol: 100-case HLE, 7 arms, byte-provenance enforced at every level
 
+> **Item text removed 2026-12** because the source dataset's terms do not permit redistribution; re-fetch by ID from the official release to reproduce. Removed here: raw per-item run files and item/gold text. Aggregates, analysis code and our own findings are kept. See `code/specs/data/BENCHMARK-CONTENT-POLICY.md`. Scripts that need the removed files read them from the directory named by an environment variable (`ADJ99_EXTERNAL_DIR` / `E2_EXTERNAL_DIR`) and exit with a clear message when it is absent.
+
 Status: **PRE-REGISTERED PLAN — not yet executed.** Hypotheses, arms, metrics, and analysis
 comparisons are fixed *before* the run so results aren't fit after the fact. Open decisions
 (needing sign-off) are listed in §12.

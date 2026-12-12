@@ -1,11 +1,6 @@
-// Package tfv validates TFV v1 text, the line format that carries test corpora
-// between languages (TF01 section 2).
-//
-// This is a validator, not yet a full reader: its one job in this module is to
-// let the property engine check the pbt-v1 "corpus_reject" cases with a real
-// parser instead of skipping them.  The TF01 runner that will decode values
-// into a tree is a later sub-package; the grammar below is complete, so that
-// runner can grow from this file.
+// Package tfv implements TFV v1, the line-oriented corpus transport of TF01
+// section 2: typed value AST, strict parser, canonical encoder, IEEE-754
+// canonical float64 bit equality, and deep equality.
 //
 // # The format in one screen
 //
@@ -13,30 +8,36 @@
 //	# comment
 //	<id> R<n> K<field> <value> K<field> <value> ...
 //
-// A value is one of
+// A value is one of eight kinds in prefix notation:
 //
-//	N  T  F                 null, true, false
-//	I<int>                  canonical decimal integer, at most 1000 digits
-//	D<16 hex>               IEEE-754 bit pattern, lowercase
-//	X<hex>  S<hex>          bytes / UTF-8 text as even-length lowercase hex
-//	L<n> v1 ... vn          list
-//	M<n> k1 v1 ... kn vn    map; no two keys deep-equal
+//	N                       null
+//	T / F                   true / false
+//	I<int>                  canonical decimal integer, up to 1000 digits
+//	D<16 hex>               IEEE-754 float64 bit pattern, lowercase
+//	X<hex>                  bytes as even-length lowercase hex
+//	S<hex>                  UTF-8 text as even-length lowercase hex
+//	L<n> v1 ... vn          ordered list
+//	M<n> k1 v1 ... kn vn    ordered map; no two keys deep-equal
 //
-// Tokens are separated by exactly one ASCII space.  Anything else is rejected:
-// uppercase or odd-length hex, "I-0", "I007", a count that disagrees with the
-// tokens, trailing tokens, doubled spaces, a duplicate field or record id,
-// invalid UTF-8 inside S, a carriage return in a record line, nesting deeper
-// than 64 containers, and integers of more than 1000 digits.
+// Tokens are separated by exactly one ASCII space.  There is exactly one
+// canonical spelling for every accepted record, so ParseFile followed by
+// EncodeFile reproduces accepted record lines byte for byte.
 //
-// Worked example.  "tfv 1\nr R1 Kop S706274 Kdata XFF\n" fails: XFF is
-// uppercase hex (and odd length).  "bad header\n" fails: the first line must be
-// exactly "tfv 1".
+// Worked example:
+//
+//	"tfv 1\nr R1 Kop S706274 Kdata XFF\n"  -> fails (uppercase hex)
+//	"tfv 1\nr R1 Kv I-0\n"                 -> fails (-0 is non-canonical)
+//	"tfv 1\nr R1 Kv D8000000000000000\n"   -> F64(-0.0), distinct from +0.0
 package tfv
 
 import (
+	"bytes"
+	"encoding/binary"
 	"errors"
 	"fmt"
-	"sort"
+	"math"
+	"math/big"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -51,10 +52,33 @@ const (
 	MaxIntDigits = 1000
 	// MaxInputBytes bounds the size of a document.
 	MaxInputBytes = 1 << 20
+	// CanonicalNaNBits is the quiet NaN bit pattern used when comparing NaNs.
+	CanonicalNaNBits uint64 = 0x7ff8_0000_0000_0000
 )
 
 // ErrInvalid wraps every rejection, so callers can use errors.Is.
 var ErrInvalid = errors.New("invalid TFV")
+
+// ParseError describes why a TFV v1 document or value was rejected, with an
+// optional 1-based line number.  It always unwraps to ErrInvalid.
+type ParseError struct {
+	Line    int
+	Message string
+}
+
+func (e *ParseError) Error() string {
+	if e.Line > 0 {
+		return fmt.Sprintf("%s: line %d: %s", ErrInvalid, e.Line, e.Message)
+	}
+	return fmt.Sprintf("%s: %s", ErrInvalid, e.Message)
+}
+
+// Unwrap returns ErrInvalid so errors.Is(err, ErrInvalid) matches.
+func (e *ParseError) Unwrap() error { return ErrInvalid }
+
+func reject(line int, format string, args ...any) error {
+	return &ParseError{Line: line, Message: fmt.Sprintf(format, args...)}
+}
 
 // q quotes a fragment of the input for an error message, clipped so a hostile
 // megabyte-long token cannot become a megabyte-long error.
@@ -66,42 +90,302 @@ func q(s string) string {
 	return strconv.Quote(s)
 }
 
-func reject(format string, args ...any) error {
-	return fmt.Errorf("%w: %s", ErrInvalid, fmt.Sprintf(format, args...))
+// ---------------------------------------------------------------------------
+// Typed Value AST
+// ---------------------------------------------------------------------------
+
+// ValueKind identifies which of the eight TFV v1 variants a Value holds.
+type ValueKind uint8
+
+const (
+	KindNull ValueKind = iota
+	KindBool
+	KindInt
+	KindF64
+	KindBytes
+	KindText
+	KindList
+	KindMap
+)
+
+// String returns the human-readable TFV kind name.
+func (k ValueKind) String() string {
+	switch k {
+	case KindNull:
+		return "null"
+	case KindBool:
+		return "bool"
+	case KindInt:
+		return "int"
+	case KindF64:
+		return "f64"
+	case KindBytes:
+		return "bytes"
+	case KindText:
+		return "text"
+	case KindList:
+		return "list"
+	case KindMap:
+		return "map"
+	default:
+		return fmt.Sprintf("ValueKind(%d)", k)
+	}
 }
+
+// Entry is one key/value pair inside a TFV map.
+type Entry struct {
+	Key   Value
+	Value Value
+}
+
+// Value is an immutable TFV v1 value.  The zero value is Null.
+type Value struct {
+	kind     ValueKind
+	boolVal  bool
+	intVal   *big.Int
+	f64Bits  uint64
+	bytesVal []byte
+	textVal  string
+	listVal  []Value
+	mapVal   []Entry
+}
+
+// Null returns the TFV null value (`N`).
+func Null() Value { return Value{kind: KindNull} }
+
+// Bool returns a TFV boolean value (`T` or `F`).
+func Bool(b bool) Value { return Value{kind: KindBool, boolVal: b} }
+
+// Int returns a TFV arbitrary-precision integer value (`I<int>`).  The input is
+// cloned so caller mutations cannot affect the Value.  Panics if n is nil.
+func Int(n *big.Int) Value {
+	if n == nil {
+		panic("tfv.Int: nil *big.Int")
+	}
+	return Value{kind: KindInt, intVal: new(big.Int).Set(n)}
+}
+
+// Int64 returns a TFV integer from an int64.
+func Int64(n int64) Value { return Value{kind: KindInt, intVal: big.NewInt(n)} }
+
+// Uint64 returns a TFV integer from a uint64.
+func Uint64(n uint64) Value { return Value{kind: KindInt, intVal: new(big.Int).SetUint64(n)} }
+
+// IntFromString parses a canonical TFV integer decimal string (no `I` prefix,
+// at most MaxIntDigits digits, never `-0`).
+func IntFromString(s string) (Value, error) {
+	if err := validInt(s); err != nil {
+		return Value{}, reject(0, "%v", err)
+	}
+	n, ok := new(big.Int).SetString(s, 10)
+	if !ok {
+		return Value{}, reject(0, "invalid integer %s", q(s))
+	}
+	return Value{kind: KindInt, intVal: n}, nil
+}
+
+// F64Bits returns a TFV float64 from its exact IEEE-754 64-bit pattern.
+func F64Bits(bits uint64) Value { return Value{kind: KindF64, f64Bits: bits} }
+
+// F64 returns a TFV float64 preserving exact IEEE-754 bits (including -0.0).
+func F64(f float64) Value { return F64Bits(math.Float64bits(f)) }
+
+// Bytes returns a TFV byte-string value (`X<hex>`), cloning b.
+func Bytes(b []byte) Value {
+	cp := make([]byte, len(b))
+	copy(cp, b)
+	return Value{kind: KindBytes, bytesVal: cp}
+}
+
+// Text returns a TFV text value (`S<hex>`).
+func Text(s string) Value { return Value{kind: KindText, textVal: s} }
+
+// List returns a TFV list value (`L<n> ...`), cloning the slice.
+func List(items ...Value) Value {
+	cp := make([]Value, len(items))
+	copy(cp, items)
+	return Value{kind: KindList, listVal: cp}
+}
+
+// Map returns a TFV map value (`M<n> ...`), cloning the slice.  Callers that
+// need duplicate-key checking on construction should use NewMap.
+func Map(entries ...Entry) Value {
+	cp := make([]Entry, len(entries))
+	copy(cp, entries)
+	return Value{kind: KindMap, mapVal: cp}
+}
+
+// NewMap constructs a TFV map value and rejects duplicate deep-equal keys.
+func NewMap(entries []Entry) (Value, error) {
+	for i := range entries {
+		for j := 0; j < i; j++ {
+			if ValuesEqual(entries[j].Key, entries[i].Key) {
+				return Value{}, reject(0, "map has two deep-equal keys")
+			}
+		}
+	}
+	return Map(entries...), nil
+}
+
+// Kind returns this value's TFV kind.
+func (v Value) Kind() ValueKind { return v.kind }
+
+// AsBool returns the boolean payload if v has KindBool.
+func (v Value) AsBool() (bool, bool) {
+	if v.kind != KindBool {
+		return false, false
+	}
+	return v.boolVal, true
+}
+
+// AsInt returns a fresh copy of the *big.Int payload if v has KindInt.
+func (v Value) AsInt() (*big.Int, bool) {
+	if v.kind != KindInt {
+		return nil, false
+	}
+	if v.intVal == nil {
+		return big.NewInt(0), true
+	}
+	return new(big.Int).Set(v.intVal), true
+}
+
+// AsInt64 returns the int64 payload if v has KindInt and fits in int64.
+func (v Value) AsInt64() (int64, bool) {
+	if v.kind != KindInt || v.intVal == nil || !v.intVal.IsInt64() {
+		return 0, false
+	}
+	return v.intVal.Int64(), true
+}
+
+// AsUint64 returns the uint64 payload if v has KindInt and fits in uint64.
+func (v Value) AsUint64() (uint64, bool) {
+	if v.kind != KindInt || v.intVal == nil || !v.intVal.IsUint64() {
+		return 0, false
+	}
+	return v.intVal.Uint64(), true
+}
+
+// AsF64Bits returns the raw IEEE-754 bit pattern if v has KindF64.
+func (v Value) AsF64Bits() (uint64, bool) {
+	if v.kind != KindF64 {
+		return 0, false
+	}
+	return v.f64Bits, true
+}
+
+// AsF64 returns the float64 payload if v has KindF64.
+func (v Value) AsF64() (float64, bool) {
+	if v.kind != KindF64 {
+		return 0, false
+	}
+	return math.Float64frombits(v.f64Bits), true
+}
+
+// AsBytes returns a fresh copy of the byte slice if v has KindBytes.
+func (v Value) AsBytes() ([]byte, bool) {
+	if v.kind != KindBytes {
+		return nil, false
+	}
+	cp := make([]byte, len(v.bytesVal))
+	copy(cp, v.bytesVal)
+	return cp, true
+}
+
+// AsText returns the string payload if v has KindText.
+func (v Value) AsText() (string, bool) {
+	if v.kind != KindText {
+		return "", false
+	}
+	return v.textVal, true
+}
+
+// AsList returns a fresh copy of the element slice if v has KindList.
+func (v Value) AsList() ([]Value, bool) {
+	if v.kind != KindList {
+		return nil, false
+	}
+	return slices.Clone(v.listVal), true
+}
+
+// AsMap returns a fresh copy of the entry slice if v has KindMap.
+func (v Value) AsMap() ([]Entry, bool) {
+	if v.kind != KindMap {
+		return nil, false
+	}
+	return slices.Clone(v.mapVal), true
+}
+
+// String renders v in canonical TFV v1 notation.
+func (v Value) String() string { return EncodeValue(v) }
+
+// Field is a named field inside a TFV record, preserving written order.
+type Field struct {
+	Name  string
+	Value Value
+}
+
+// Record is one decoded line of a TFV v1 file.
+type Record struct {
+	ID     string
+	Fields []Field
+}
+
+// Field returns the value for name if present in r.
+func (r Record) Field(name string) (Value, bool) {
+	for _, f := range r.Fields {
+		if f.Name == name {
+			return f.Value, true
+		}
+	}
+	return Value{}, false
+}
+
+// ---------------------------------------------------------------------------
+// Validation & Strict Parser
+// ---------------------------------------------------------------------------
 
 // Validate returns nil when text is a well-formed TFV v1 document and an error
 // wrapping ErrInvalid otherwise.  It never panics and reserves no memory from a
 // count in the input.
 func Validate(text string) error {
+	_, err := ParseFile(text)
+	return err
+}
+
+// ParseFile strictly parses a TFV v1 document into ordered records.  Any
+// violation of TF01 section 2 returns a *ParseError wrapping ErrInvalid.
+func ParseFile(text string) ([]Record, error) {
 	if len(text) > MaxInputBytes {
-		return reject("input of %d bytes exceeds %d", len(text), MaxInputBytes)
+		return nil, reject(0, "input of %d bytes exceeds %d", len(text), MaxInputBytes)
 	}
 	if !utf8.ValidString(text) {
-		return reject("document is not valid UTF-8")
+		return nil, reject(0, "document is not valid UTF-8")
 	}
 	lines := strings.Split(text, "\n")
 	if lines[len(lines)-1] == "" {
 		lines = lines[:len(lines)-1] // the final newline is optional
 	}
 	if len(lines) == 0 || lines[0] != Header {
-		return reject("the first line must be exactly %q", Header)
+		return nil, reject(1, "the first line must be exactly %q", Header)
 	}
-	seenIDs := map[string]bool{}
-	for n, line := range lines[1:] {
+	records := make([]Record, 0)
+	seenIDs := make(map[string]bool)
+	for i, line := range lines[1:] {
+		lineNo := i + 2
 		if line == "" || line[0] == '#' {
 			continue // blank and comment lines are skipped whole
 		}
-		id, err := validateRecord(line)
+		rec, err := parseRecord(line)
 		if err != nil {
-			return reject("line %d: %v", n+2, err)
+			return nil, reject(lineNo, "%v", err)
 		}
-		if seenIDs[id] {
-			return reject("line %d: duplicate record id %s", n+2, q(id))
+		if seenIDs[rec.ID] {
+			return nil, reject(lineNo, "duplicate record id %s", q(rec.ID))
 		}
-		seenIDs[id] = true
+		seenIDs[rec.ID] = true
+		records = append(records, rec)
 	}
-	return nil
+	return records, nil
 }
 
 func isIDByte(c byte) bool {
@@ -148,57 +432,60 @@ func (r *reader) next() (string, error) {
 	return tok, nil
 }
 
-func validateRecord(line string) (string, error) {
+func parseRecord(line string) (Record, error) {
 	if strings.ContainsRune(line, '\r') {
-		return "", errors.New("carriage return in a record line")
+		return Record{}, errors.New("carriage return in a record line")
 	}
 	tokens := strings.Split(line, " ")
 	for _, t := range tokens {
 		if t == "" {
-			return "", errors.New("leading, trailing or doubled space")
+			return Record{}, errors.New("leading, trailing or doubled space")
 		}
 	}
 	if len(tokens) < 2 {
-		return "", errors.New("a record needs an id and R<n>")
+		return Record{}, errors.New("a record needs an id and R<n>")
 	}
 	id := tokens[0]
 	if !validID(id) {
-		return "", fmt.Errorf("bad record id %s", q(id))
+		return Record{}, fmt.Errorf("bad record id %s", q(id))
 	}
 	if tokens[1][0] != 'R' {
-		return "", fmt.Errorf("expected R<n>, got %s", q(tokens[1]))
+		return Record{}, fmt.Errorf("expected R<n>, got %s", q(tokens[1]))
 	}
 	count, err := canonicalNat(tokens[1][1:])
 	if err != nil {
-		return "", fmt.Errorf("R count: %w", err)
+		return Record{}, fmt.Errorf("R count: %w", err)
 	}
 	r := &reader{tokens: tokens[2:]}
-	seen := map[string]bool{}
+	seen := make(map[string]bool)
+	fields := make([]Field, 0)
 	for i := 0; i < count; i++ {
 		keyTok, err := r.next()
 		if err != nil {
-			return "", err
+			return Record{}, err
 		}
 		if keyTok[0] != 'K' || !validFieldName(keyTok[1:]) {
-			return "", fmt.Errorf("bad field key %s", q(keyTok))
+			return Record{}, fmt.Errorf("bad field key %s", q(keyTok))
 		}
-		if seen[keyTok] {
-			return "", fmt.Errorf("duplicate field %s", q(keyTok[1:]))
+		name := keyTok[1:]
+		if seen[name] {
+			return Record{}, fmt.Errorf("duplicate field %s", q(name))
 		}
-		seen[keyTok] = true
-		if _, err := r.value(0); err != nil {
-			return "", err
+		seen[name] = true
+		val, err := r.value(0)
+		if err != nil {
+			return Record{}, err
 		}
+		fields = append(fields, Field{Name: name, Value: val})
 	}
 	if r.pos != len(r.tokens) {
-		return "", errors.New("trailing tokens after the last field")
+		return Record{}, errors.New("trailing tokens after the last field")
 	}
-	return id, nil
+	return Record{ID: id, Fields: fields}, nil
 }
 
 // canonicalNat parses 0 or digits without a leading zero.  The result is
-// clamped: a count too large for the tokens present is rejected later as
-// "record ends early", and no allocation depends on it.
+// bounded so no allocation depends on an untrusted count.
 func canonicalNat(s string) (int, error) {
 	if s == "" {
 		return 0, errors.New("empty count")
@@ -267,96 +554,338 @@ func validInt(body string) error {
 	return nil
 }
 
-// value validates one value and returns its deep-equality key, a string that
-// is equal for two values exactly when TF01 section 3.1 calls them deep-equal.
-// depth is the number of enclosing containers.
-func (r *reader) value(depth int) (string, error) {
+func (r *reader) value(depth int) (Value, error) {
 	tok, err := r.next()
 	if err != nil {
-		return "", err
+		return Value{}, err
 	}
 	tag, body := tok[0], tok[1:]
 	switch tag {
 	case 'N', 'T', 'F':
 		if body != "" {
-			return "", fmt.Errorf("unexpected body in %s", q(tok))
+			return Value{}, fmt.Errorf("unexpected body in %s", q(tok))
 		}
-		return string(tag), nil
+		switch tag {
+		case 'N':
+			return Null(), nil
+		case 'T':
+			return Bool(true), nil
+		default:
+			return Bool(false), nil
+		}
 	case 'I':
 		if err := validInt(body); err != nil {
-			return "", err
+			return Value{}, err
 		}
-		return tok, nil
+		n, ok := new(big.Int).SetString(body, 10)
+		if !ok {
+			return Value{}, fmt.Errorf("malformed integer %s", q(tok))
+		}
+		return Value{kind: KindInt, intVal: n}, nil
 	case 'D':
 		raw, ok := lowerHexBytes(body)
 		if len(body) != 16 || !ok {
-			return "", fmt.Errorf("float needs exactly 16 lowercase hex digits: %s", q(tok))
+			return Value{}, fmt.Errorf("float needs exactly 16 lowercase hex digits: %s", q(tok))
 		}
-		// Every NaN equals every NaN; -0 and +0 stay distinct.
-		exp := uint16(raw[0]&0x7f)<<4 | uint16(raw[1]>>4)
-		mantissaZero := raw[1]&0x0f == 0
-		for _, b := range raw[2:] {
-			mantissaZero = mantissaZero && b == 0
-		}
-		if exp == 0x7ff && !mantissaZero {
-			return "Dnan", nil
-		}
-		return tok, nil
+		return F64Bits(binary.BigEndian.Uint64(raw)), nil
 	case 'X':
-		if _, ok := lowerHexBytes(body); !ok {
-			return "", fmt.Errorf("bytes need even-length lowercase hex: %s", q(tok))
+		raw, ok := lowerHexBytes(body)
+		if !ok {
+			return Value{}, fmt.Errorf("bytes need even-length lowercase hex: %s", q(tok))
 		}
-		return tok, nil
+		return Value{kind: KindBytes, bytesVal: raw}, nil
 	case 'S':
 		raw, ok := lowerHexBytes(body)
 		if !ok {
-			return "", fmt.Errorf("text needs even-length lowercase hex: %s", q(tok))
+			return Value{}, fmt.Errorf("text needs even-length lowercase hex: %s", q(tok))
 		}
 		if !utf8.Valid(raw) {
-			return "", fmt.Errorf("text is not strict UTF-8: %s", q(tok))
+			return Value{}, fmt.Errorf("text is not strict UTF-8: %s", q(tok))
 		}
-		return tok, nil
+		return Text(string(raw)), nil
 	case 'L', 'M':
 		if depth+1 > MaxDepth {
-			return "", fmt.Errorf("nesting deeper than %d", MaxDepth)
+			return Value{}, fmt.Errorf("nesting deeper than %d", MaxDepth)
 		}
 		count, err := canonicalNat(body)
 		if err != nil {
-			return "", fmt.Errorf("%c count: %w", tag, err)
+			return Value{}, fmt.Errorf("%c count: %w", tag, err)
 		}
 		if tag == 'L' {
-			var b strings.Builder
-			b.WriteString("L[")
+			items := make([]Value, 0)
 			for i := 0; i < count; i++ {
-				k, err := r.value(depth + 1)
+				item, err := r.value(depth + 1)
 				if err != nil {
-					return "", err
+					return Value{}, err
 				}
-				b.WriteString(k)
-				b.WriteByte(',')
+				items = append(items, item)
 			}
-			b.WriteByte(']')
-			return b.String(), nil
+			return Value{kind: KindList, listVal: items}, nil
 		}
-		keys := map[string]bool{}
-		entries := make([]string, 0)
+		entries := make([]Entry, 0)
 		for i := 0; i < count; i++ {
 			k, err := r.value(depth + 1)
 			if err != nil {
-				return "", err
+				return Value{}, err
 			}
 			v, err := r.value(depth + 1)
 			if err != nil {
-				return "", err
+				return Value{}, err
 			}
-			if keys[k] {
-				return "", errors.New("duplicate map key")
+			for _, existing := range entries {
+				if ValuesEqual(existing.Key, k) {
+					return Value{}, errors.New("duplicate map key")
+				}
 			}
-			keys[k] = true
-			entries = append(entries, "("+k+"=>"+v+")")
+			entries = append(entries, Entry{Key: k, Value: v})
 		}
-		sort.Strings(entries)
-		return "M{" + strings.Join(entries, "") + "}", nil
+		return Value{kind: KindMap, mapVal: entries}, nil
 	}
-	return "", fmt.Errorf("unknown tag in %s", q(tok))
+	return Value{}, fmt.Errorf("unknown tag in %s", q(tok))
+}
+
+// ---------------------------------------------------------------------------
+// Canonical Encoder
+// ---------------------------------------------------------------------------
+
+// EncodeValue renders v in canonical TFV v1 notation (for example, `L2 I1 S61`).
+func EncodeValue(v Value) string {
+	var b strings.Builder
+	encodeValueInto(v, &b)
+	return b.String()
+}
+
+func encodeValueInto(v Value, b *strings.Builder) {
+	if b.Len() > 0 {
+		b.WriteByte(' ')
+	}
+	switch v.kind {
+	case KindNull:
+		b.WriteByte('N')
+	case KindBool:
+		if v.boolVal {
+			b.WriteByte('T')
+		} else {
+			b.WriteByte('F')
+		}
+	case KindInt:
+		b.WriteByte('I')
+		if v.intVal == nil {
+			b.WriteByte('0')
+		} else {
+			b.WriteString(v.intVal.String())
+		}
+	case KindF64:
+		fmt.Fprintf(b, "D%016x", v.f64Bits)
+	case KindBytes:
+		b.WriteByte('X')
+		writeLowerHex(b, v.bytesVal)
+	case KindText:
+		b.WriteByte('S')
+		writeLowerHex(b, []byte(v.textVal))
+	case KindList:
+		fmt.Fprintf(b, "L%d", len(v.listVal))
+		for _, item := range v.listVal {
+			encodeValueInto(item, b)
+		}
+	case KindMap:
+		fmt.Fprintf(b, "M%d", len(v.mapVal))
+		for _, entry := range v.mapVal {
+			encodeValueInto(entry.Key, b)
+			encodeValueInto(entry.Value, b)
+		}
+	}
+}
+
+func writeLowerHex(b *strings.Builder, data []byte) {
+	const digits = "0123456789abcdef"
+	for _, x := range data {
+		b.WriteByte(digits[x>>4])
+		b.WriteByte(digits[x&0x0f])
+	}
+}
+
+func validateValueForEncode(v Value, depth int) error {
+	switch v.kind {
+	case KindNull, KindBool, KindF64, KindBytes:
+		return nil
+	case KindInt:
+		text := "0"
+		if v.intVal != nil {
+			text = v.intVal.String()
+		}
+		return validInt(text)
+	case KindText:
+		if !utf8.ValidString(v.textVal) {
+			return errors.New("text is not valid UTF-8")
+		}
+		return nil
+	case KindList:
+		if depth+1 > MaxDepth {
+			return fmt.Errorf("nesting deeper than %d", MaxDepth)
+		}
+		for _, item := range v.listVal {
+			if err := validateValueForEncode(item, depth+1); err != nil {
+				return err
+			}
+		}
+		return nil
+	case KindMap:
+		if depth+1 > MaxDepth {
+			return fmt.Errorf("nesting deeper than %d", MaxDepth)
+		}
+		for i, entry := range v.mapVal {
+			if err := validateValueForEncode(entry.Key, depth+1); err != nil {
+				return err
+			}
+			if err := validateValueForEncode(entry.Value, depth+1); err != nil {
+				return err
+			}
+			for j := 0; j < i; j++ {
+				if ValuesEqual(v.mapVal[j].Key, entry.Key) {
+					return errors.New("duplicate map key")
+				}
+			}
+		}
+		return nil
+	default:
+		return fmt.Errorf("unknown value kind %v", v.kind)
+	}
+}
+
+// EncodeRecord encodes one Record as a canonical TFV v1 line (without trailing
+// newline), rejecting invalid IDs, field names, duplicate fields, oversized
+// integers, invalid UTF-8, nesting > MaxDepth, or duplicate map keys.
+func EncodeRecord(r Record) (string, error) {
+	if !validID(r.ID) {
+		return "", reject(0, "bad record id %s", q(r.ID))
+	}
+	seen := make(map[string]bool, len(r.Fields))
+	var b strings.Builder
+	fmt.Fprintf(&b, "%s R%d", r.ID, len(r.Fields))
+	for _, f := range r.Fields {
+		if !validFieldName(f.Name) {
+			return "", reject(0, "bad field name %s", q(f.Name))
+		}
+		if seen[f.Name] {
+			return "", reject(0, "duplicate field %s", q(f.Name))
+		}
+		seen[f.Name] = true
+		if err := validateValueForEncode(f.Value, 0); err != nil {
+			return "", reject(0, "field %s: %v", q(f.Name), err)
+		}
+		fmt.Fprintf(&b, " K%s", f.Name)
+		encodeValueInto(f.Value, &b)
+	}
+	return b.String(), nil
+}
+
+// EncodeFile encodes records into a complete canonical TFV v1 document ending
+// with `\n`, rejecting duplicate record IDs or invalid records.
+func EncodeFile(records []Record) (string, error) {
+	seenIDs := make(map[string]bool, len(records))
+	var b strings.Builder
+	b.WriteString(Header)
+	b.WriteByte('\n')
+	for i, r := range records {
+		if seenIDs[r.ID] {
+			return "", reject(i+2, "duplicate record id %s", q(r.ID))
+		}
+		seenIDs[r.ID] = true
+		line, err := EncodeRecord(r)
+		if err != nil {
+			return "", err
+		}
+		b.WriteString(line)
+		b.WriteByte('\n')
+	}
+	return b.String(), nil
+}
+
+// ---------------------------------------------------------------------------
+// Canonical Float64 & Deep Equality (TF01 §3.1)
+// ---------------------------------------------------------------------------
+
+// CanonicalF64Bits normalises every IEEE-754 NaN bit pattern to
+// CanonicalNaNBits (0x7ff8000000000000) while leaving every non-NaN bit
+// pattern untouched, so -0.0 (0x8000000000000000) stays distinct from +0.0.
+func CanonicalF64Bits(bits uint64) uint64 {
+	exponent := (bits >> 52) & 0x7ff
+	mantissa := bits & ((uint64(1) << 52) - 1)
+	if exponent == 0x7ff && mantissa != 0 {
+		return CanonicalNaNBits
+	}
+	return bits
+}
+
+// ValuesEqual reports whether a and b are deep-equal under TF01 section 3.1:
+//
+//   - null == null, bool == bool
+//   - int: exact mathematical equality (*big.Int Cmp == 0)
+//   - f64: exact bit equality after CanonicalF64Bits (-0 != +0, all NaNs equal)
+//   - bytes, text: same kind and identical sequence (bytes never equal text)
+//   - list: same length and pairwise ValuesEqual
+//   - map: same length, entry order ignored, every key uniquely matched by a
+//     ValuesEqual key in the other map with a ValuesEqual value
+//   - distinct kinds: never equal
+func ValuesEqual(a, b Value) bool {
+	if a.kind != b.kind {
+		return false
+	}
+	switch a.kind {
+	case KindNull:
+		return true
+	case KindBool:
+		return a.boolVal == b.boolVal
+	case KindInt:
+		ai, bi := a.intVal, b.intVal
+		if ai == nil {
+			ai = big.NewInt(0)
+		}
+		if bi == nil {
+			bi = big.NewInt(0)
+		}
+		return ai.Cmp(bi) == 0
+	case KindF64:
+		return CanonicalF64Bits(a.f64Bits) == CanonicalF64Bits(b.f64Bits)
+	case KindBytes:
+		return bytes.Equal(a.bytesVal, b.bytesVal)
+	case KindText:
+		return a.textVal == b.textVal
+	case KindList:
+		if len(a.listVal) != len(b.listVal) {
+			return false
+		}
+		for i := range a.listVal {
+			if !ValuesEqual(a.listVal[i], b.listVal[i]) {
+				return false
+			}
+		}
+		return true
+	case KindMap:
+		if len(a.mapVal) != len(b.mapVal) {
+			return false
+		}
+		// Match each entry in a to a unique entry in b so duplicate keys in a
+		// hand-built Value cannot falsely match one key in b.
+		used := make([]bool, len(b.mapVal))
+		for _, ea := range a.mapVal {
+			matched := -1
+			for j, eb := range b.mapVal {
+				if ValuesEqual(ea.Key, eb.Key) {
+					if matched >= 0 || used[j] {
+						return false
+					}
+					matched = j
+				}
+			}
+			if matched < 0 || !ValuesEqual(ea.Value, b.mapVal[matched].Value) {
+				return false
+			}
+			used[matched] = true
+		}
+		return true
+	default:
+		return false
+	}
 }

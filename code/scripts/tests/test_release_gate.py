@@ -347,18 +347,84 @@ class SignatureFormatTests(unittest.TestCase):
                 rg.parse_sshsig(bad)
 
     def test_signers_parsing(self) -> None:
-        good = f'# revision: 3\nowner@example namespaces="git" {SK} AAAAkey comment\n'
-        rev, entries = rg.parse_signers(good)
-        self.assertEqual((rev, entries[0]["principal"]), (3, "owner@example"))
-        for bad in (
+        four = "git,coding-adventures-statement,coding-adventures-buckets,coding-adventures-signers"
+        good_cases = (
+            (f"# revision: 3\nowner@example {SK} AAAAkey comment\n", ""),
+            (f'# revision: 3\nowner@example namespaces=git {SK} AAAAkey comment\n', "namespaces=git"),
+            (f'# revision: 3\nowner@example namespaces="git" {SK} AAAAkey comment\n', 'namespaces="git"'),
+            (f'# revision: 3\nowner@example namespaces="{four}" {SK} AAAAkey comment\n',
+             f'namespaces="{four}"'),
+            (f'# revision: 3\nowner@example NaMeSpAcEs="git,buckets" {SK} AAAAkey comment\n',
+             'NaMeSpAcEs="git,buckets"'),
+        )
+        for source, expected_options in good_cases:
+            with self.subTest(source=source):
+                rev, entries = rg.parse_signers(source)
+                self.assertEqual((rev, entries[0]["principal"]), (3, "owner@example"))
+                self.assertEqual(entries[0]["options"], expected_options)
+                self.assertEqual((entries[0]["key_type"], entries[0]["key"]), (SK, "AAAAkey"))
+
+        bad_cases = (
             f"owner {SK} AAAA\n",  # no revision
             "# revision: 1\n",  # no key
             "# revision: 1\nowner ssh-ed25519 AAAA\n",  # software key
             f"# revision: 1\nowner cert-authority {SK} AAAA\n",  # unsupported option
             "# revision: 1\nowner\n",
-        ):
-            with self.assertRaises(rg.GateError, msg=bad):
+            f'# revision: 1\nowner namespaces="" {SK} AAAA\n',
+            f'# revision: 1\nowner namespaces=\"git {SK} AAAA\n',  # unmatched quote
+            f'# revision: 1\nowner namespaces=\"git\"junk {SK} AAAA\n',
+            f'# revision: 1\nowner namespaces=git\" {SK} AAAA\n',
+            f'# revision: 1\nowner namespaces="git,,buckets" {SK} AAAA\n',
+            f'# revision: 1\nowner namespaces=",git" {SK} AAAA\n',
+            f'# revision: 1\nowner namespaces="git," {SK} AAAA\n',
+            f'# revision: 1\nowner namespaces="git,buckets",valid-after="20260101" {SK} AAAA\n',
+            f'# revision: 1\nowner namespaces="git",NAMESPACES="buckets" {SK} AAAA\n',
+            f'# revision: 1\nowner valid-after="20260101" {SK} AAAA\n',
+        )
+        for bad in bad_cases:
+            with self.subTest(bad=bad), self.assertRaises(rg.GateError):
                 rg.parse_signers(bad)
+
+    def test_ssh_verify_preserves_supplied_utf8_bytes(self) -> None:
+        data = b"message\x00with\r\nbytes"
+        namespaces = "git,coding-adventures-statement,coding-adventures-buckets,coding-adventures-signers"
+        for signer_eol in ("\n", "\r\n"):
+            for signer_terminal_newline in (False, True):
+                signers_text = (
+                    f'# revision: 1{signer_eol}'
+                    f'me NaMeSpAcEs="{namespaces}" {SK} AAAA café'
+                )
+                if signer_terminal_newline:
+                    signers_text += signer_eol
+                for signature_eol in ("\n", "\r\n"):
+                    for signature_terminal_newline in (False, True):
+                        signature = f"signature{signature_eol}payload"
+                        if signature_terminal_newline:
+                            signature += signature_eol
+                        captured: dict[str, object] = {}
+
+                        def fake_run(argv: list[str], cwd: Path, stdin: bytes | None = None,
+                                     *, captured=captured, **_kwargs: object):
+                            captured["argv"] = argv
+                            captured["stdin"] = stdin
+                            captured["allowed"] = Path(argv[argv.index("-f") + 1]).read_bytes()
+                            captured["signature"] = Path(argv[argv.index("-s") + 1]).read_bytes()
+                            return subprocess.CompletedProcess(argv, 0, b"", b"")
+
+                        with self.subTest(signer_eol=repr(signer_eol),
+                                          signer_terminal_newline=signer_terminal_newline,
+                                          signature_eol=repr(signature_eol),
+                                          signature_terminal_newline=signature_terminal_newline), \
+                                unittest.mock.patch.object(rg, "run", side_effect=fake_run):
+                            self.assertTrue(rg.ssh_verify(signers_text, "me@example", "test-ns", data, signature))
+
+                        argv = captured["argv"]
+                        self.assertEqual(captured["allowed"], signers_text.encode("utf-8"))
+                        self.assertEqual(captured["signature"], signature.encode("utf-8"))
+                        self.assertEqual(captured["stdin"], data)
+                        self.assertEqual(argv[:3], ["ssh-keygen", "-Y", "verify"])
+                        self.assertEqual(argv[argv.index("-I") + 1], "me@example")
+                        self.assertEqual(argv[argv.index("-n") + 1], "test-ns")
 
 
 def _git(repo: Path, *args: str) -> str:
@@ -497,7 +563,7 @@ def _tgz(members: dict[str, bytes], link: str | None = None) -> bytes:
 class ArtifactTests(unittest.TestCase):
     def test_members_and_byte_identity(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            art = Path(tmp) / "a.crate"
+            art = Path(tmp) / "x-0.1.0.crate"
             art.write_bytes(_tgz({"x-0.1.0/assurance_report.json": b"R", "x-0.1.0/ASSURANCE.md": b"A",
                                   "x-0.1.0/LICENSE": b"MIT License", "x-0.1.0/src/lib.rs": b""}))
             members = rg.artifact_members(art)
@@ -624,17 +690,22 @@ def _mini_repo(tmp: Path) -> tuple[Path, str]:
 
 
 class PipelineTests(unittest.TestCase):
-    def test_full_dry_run_passes_only_with_every_floor_check(self) -> None:
+    # Isolate the original F1-F12 and authorization regression with a trusted
+    # verifier stub. The real unavailable F13 and every public CLI mode are
+    # tested without this stub in test_ver35_release_floor.py.
+    @unittest.mock.patch.object(rg, "required_capability_floor", return_value=rg._check(
+        "F13", "independent capability qualification", "pass", "test-only trusted verifier"))
+    def test_full_dry_run_passes_only_with_every_floor_check(self, _qualification) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             repo, pkg = _mini_repo(Path(tmp))
             self.assertEqual(rg.main(["--repo-root", str(repo), "assurance", "--package", pkg, "--check"]), 1)
             self.assertEqual(rg.main(["--repo-root", str(repo), "assurance", "--package", pkg]), 0)
             self.assertEqual(rg.main(["--repo-root", str(repo), "assurance", "--package", pkg, "--check"]), 0)
             _commit(repo, {f"{pkg}/ASSURANCE.md": (repo / pkg / "ASSURANCE.md").read_text("utf-8")})
-            members = {f"x-0.1.0/{name}": (repo / pkg / name).read_bytes()
+            members = {f"coding_adventures_ct_compare-0.1.0/{name}": (repo / pkg / name).read_bytes()
                        for name in ("assurance_report.json", "ASSURANCE.md", "LICENSE", "src/lib.rs",
                                     "README.md", "CHANGELOG.md", "Cargo.toml")}
-            art = Path(tmp) / "x.crate"
+            art = Path(tmp) / "coding_adventures_ct_compare-0.1.0.crate"
             art.write_bytes(_tgz(members))
             required = rg.required_review_scope(repo, pkg, "rust", sorted(rg.artifact_members(art)))
             review = {"schema": rg.REVIEW_SCHEMA, "outcome": "pass", "reviewer": "t", "date": "2026-11-23",

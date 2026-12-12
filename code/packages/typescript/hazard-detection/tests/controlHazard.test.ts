@@ -5,7 +5,7 @@
  * branch mispredictions and signals the pipeline to flush.
  */
 
-import { describe, it, expect, beforeEach } from "vitest";
+import { describe, it, expect, beforeEach } from "@coding-adventures/test-bootstrap";
 import { ControlHazardDetector } from "../src/controlHazard.js";
 import { HazardAction, PipelineSlot } from "../src/types.js";
 

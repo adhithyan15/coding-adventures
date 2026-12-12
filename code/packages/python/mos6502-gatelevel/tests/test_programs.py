@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-import pytest
+from _harness import fixture, raises
 
 from mos6502_gatelevel import MOS6502GateLevelSimulator
 
 
-@pytest.fixture()
+@fixture()
 def sim():
     return MOS6502GateLevelSimulator()
 
@@ -250,11 +250,11 @@ class TestIOPrograms:
         assert result.final_state.a == 0xFF
 
     def test_invalid_port_raises(self, sim):
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             sim.set_input_port(240, 0)
 
     def test_invalid_port_get_raises(self, sim):
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             sim.get_output_port(240)
 
 

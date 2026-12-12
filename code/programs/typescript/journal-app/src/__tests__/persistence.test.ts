@@ -6,7 +6,7 @@
  * IndexedDB.
  */
 
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach } from "./test-utils.js";
 import { Store } from "@coding-adventures/store";
 import type { KVStorage } from "@coding-adventures/indexeddb";
 import { reducer, initialState } from "../reducer.js";

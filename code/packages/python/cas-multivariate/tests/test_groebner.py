@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from fractions import Fraction
 
-import pytest
+from _bootstrap_helpers import raises
 
 from cas_multivariate.groebner import GrobnerError, buchberger
 from cas_multivariate.polynomial import MPoly
@@ -60,7 +60,7 @@ def test_spoly_zero_raises():
     """S-polynomial with zero polynomial raises AssertionError."""
     f = MPoly({(1, 0): F(1)}, 2)
     z = MPoly.zero(2)
-    with pytest.raises(AssertionError):
+    with raises(AssertionError):
         s_poly(f, z)
 
 
@@ -189,5 +189,5 @@ def test_groebner_degree_limit():
     """Polynomial with degree > 8 raises GrobnerError."""
     # x^9 (degree 9 > 8)
     f = MPoly({(9, 0): F(1)}, 2)
-    with pytest.raises(GrobnerError):
+    with raises(GrobnerError):
         buchberger([f], order="grlex")

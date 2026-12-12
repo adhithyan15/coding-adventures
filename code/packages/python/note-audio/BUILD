@@ -1,12 +1,2 @@
-uv venv --quiet --clear
-uv pip install --no-deps -e ../note-frequency --quiet
-uv pip install --no-deps -e ../trig --quiet
-uv pip install --no-deps -e ../oscillator --quiet
-uv pip install --no-deps -e ../pcm-audio --quiet
-uv pip install --no-deps -e ../virtual-dac --quiet
-uv pip install --no-deps -e ../virtual-speaker --quiet
-uv pip install --no-deps -e ../wav-sink --quiet
-uv pip install --no-deps -e . --quiet
-uv pip install pytest pytest-cov ruff --quiet
-uv run --no-project ruff check src/ tests/
-uv run --no-project python -m pytest tests/ -v
+# build-tool: deps=python/note-frequency,python/oscillator,python/pcm-audio,python/trig,python/virtual-dac,python/virtual-speaker,python/wav-sink
+PYTHONPATH="src:../test-bootstrap/src:../note-frequency/src:../oscillator/src:../pcm-audio/src:../trig/src:../virtual-dac/src:../virtual-speaker/src:../wav-sink/src" python3 tests/run_tests.py

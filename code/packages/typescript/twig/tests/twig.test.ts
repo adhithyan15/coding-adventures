@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import { compileTwig, emitTwig, formatTwigValue, parseTwig, runTwig, tokenizeTwig } from "../src/index.js";
 
 describe("twig", () => {

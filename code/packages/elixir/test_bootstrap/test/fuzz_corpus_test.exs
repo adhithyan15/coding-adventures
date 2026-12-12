@@ -61,6 +61,7 @@ defmodule FuzzCorpusTest do
     end
 
     counts = Enum.frequencies_by(vs, &elem(&1, 0))
+
     for op <- ~w(bit_flip byte_flip arithmetic boundary block_delete block_insert block_duplicate splice sequence) do
       assert counts[op] >= 50, "only #{counts[op]} vectors for #{op}"
     end

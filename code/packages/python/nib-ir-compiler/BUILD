@@ -1,3 +1,2 @@
-uv venv --quiet --clear
-uv pip install -e ../graph -e ../directed-graph -e ../state-machine -e ../grammar-tools -e ../lexer -e ../parser -e ../nib-lexer -e ../nib-parser -e ../type-checker-protocol -e ../nib-type-checker -e ../compiler-ir -e ../compiler-source-map -e ".[dev]" --quiet
-.venv/bin/python -m pytest tests/ -v
+# build-tool: deps=python/compiler-ir,python/compiler-source-map,python/directed-graph,python/grammar-tools,python/graph,python/lexer,python/nib-lexer,python/nib-parser,python/nib-type-checker,python/parser,python/state-machine,python/type-checker-protocol
+PYTHONPATH="src:../test-bootstrap/src:../graph/src:../directed-graph/src:../state-machine/src:../grammar-tools/src:../lexer/src:../parser/src:../nib-lexer/src:../nib-parser/src:../type-checker-protocol/src:../nib-type-checker/src:../compiler-ir/src:../compiler-source-map/src" python3 tests/test_nib_ir_compiler.py

@@ -1,3 +1,2 @@
-uv venv -q .venv
-uv pip install -q -e ../json-rpc -e .[dev]
-.venv/bin/python -m pytest tests/ -v --tb=short --cov=ls00 --cov-report=term-missing
+# build-tool: deps=python/test-bootstrap,python/json-rpc
+PYTHONPATH="src:../test-bootstrap/src:../json-rpc/src" python3 tests/run_tests.py

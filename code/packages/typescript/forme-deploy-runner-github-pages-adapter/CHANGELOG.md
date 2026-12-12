@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Build large GitHub Pages candidate trees in sequential requests bounded to
+  100 entries and 64 KiB of UTF-8 JSON, preserving base-tree inheritance,
+  explicit deletions and atomic publication through one final ref update.
+- Reject oversized entries before tree writes and malformed intermediate tree
+  identities before reuse. Cover catalog-scale publication, encoded payload
+  size, mid-batch failure, cancellation and sibling preservation.
+
 ## 1.0.0 — 2026-10-05
 
 - Join the aligned stable Forme `1.0.0` package line targeting kernel API v2; see the [`forme-types` migration guide](../forme-types/MIGRATION-v2.md) for the breaking `RenderedPage` provenance and stage/plugin version changes.

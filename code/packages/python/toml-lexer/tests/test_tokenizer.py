@@ -13,10 +13,31 @@ type.
 
 from __future__ import annotations
 
-import pytest
-from lexer import GrammarLexer
+import inspect
+import re
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from typing import Any
 
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
+from lexer import GrammarLexer
 from toml_lexer import LexerError, Token, create_toml_lexer, tokenize_toml
+
+
+@contextmanager
+def _raises(
+    exc_type: type[BaseException] | tuple[type[BaseException], ...],
+    match: str | None = None,
+) -> Iterator[None]:
+    try:
+        yield
+    except exc_type as exc:
+        if match is not None and not re.search(match, str(exc)):
+            raise AssertionError(
+                f"Pattern {match!r} did not match {str(exc)!r}"
+            ) from exc
+        return
+    raise AssertionError(f"Expected {exc_type} to be raised")
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -943,12 +964,12 @@ class TestErrors:
         character doesn't match any other pattern either, so the lexer
         raises LexerError.
         """
-        with pytest.raises(LexerError):
+        with _raises(LexerError):
             tokenize_toml('"unterminated')
 
     def test_unterminated_literal_string(self) -> None:
         """An unterminated literal string should raise LexerError."""
-        with pytest.raises(LexerError):
+        with _raises(LexerError):
             tokenize_toml("'unterminated")
 
     def test_invalid_character(self) -> None:
@@ -957,5 +978,39 @@ class TestErrors:
         The backslash character ``\\`` outside of a string doesn't match
         any TOML token pattern.
         """
-        with pytest.raises(LexerError):
+        with _raises(LexerError):
             tokenize_toml("\\")
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def build_suite() -> Suite:
+    """Collect all toml-lexer tests into one deterministic Suite."""
+    suite = Suite()
+    for name, obj in list(globals().items()):
+        if name.startswith("Test") and isinstance(obj, type):
+            for method_name, member in obj.__dict__.items():
+                if (
+                    method_name.startswith("test_")
+                    and callable(member)
+                    and len(inspect.signature(member).parameters) == 1
+                ):
+
+                    def _call(cls: type[Any] = obj, m: str = method_name) -> None:
+                        getattr(cls(), m)()
+
+                    suite.add(f"{obj.__name__}.{method_name}", _wrap(_call))
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))

@@ -1,0 +1,19 @@
+  -- A bitmap has one concrete representation for each abstract free set.
+  claim canon_init:
+    forall b: Bool. init() == build(full())
+  claim canon_alloc_post:
+    forall b0: Bool, b1: Bool, b2: Bool, b3: Bool, b4: Bool, b5: Bool, b6: Bool, b7: Bool. (
+      build(dec(alpha_w(alloc_img(build(pool_of(b0, b1, b2, b3, b4, b5, b6, b7)))))) ==
+      alloc_img(build(pool_of(b0, b1, b2, b3, b4, b5, b6, b7))))
+  claim canon_alloc_img:
+    forall b0: Bool, b1: Bool, b2: Bool, b3: Bool, b4: Bool, b5: Bool, b6: Bool, b7: Bool. (
+      alloc_img(build(pool_of(b0, b1, b2, b3, b4, b5, b6, b7))) ==
+      build(after_alloc(pool_of(b0, b1, b2, b3, b4, b5, b6, b7), alloc_out(build(pool_of(b0, b1, b2, b3, b4, b5, b6, b7))))))
+  claim canon_free_post:
+    forall b0: Bool, b1: Bool, b2: Bool, b3: Bool, b4: Bool, b5: Bool, b6: Bool, b7: Bool, id: U8. (
+      build(dec(alpha_w(free_img(build(pool_of(b0, b1, b2, b3, b4, b5, b6, b7)), id)))) ==
+      free_img(build(pool_of(b0, b1, b2, b3, b4, b5, b6, b7)), id))
+  claim canon_free_img:
+    forall b0: Bool, b1: Bool, b2: Bool, b3: Bool, b4: Bool, b5: Bool, b6: Bool, b7: Bool, id: U8. (
+      free_img(build(pool_of(b0, b1, b2, b3, b4, b5, b6, b7)), id) ==
+      build(abs_free(pool_of(b0, b1, b2, b3, b4, b5, b6, b7), id).1))

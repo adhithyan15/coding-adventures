@@ -213,6 +213,6 @@ class TestDecodeSigned64:
         assert val == -1
 
     def test_unterminated(self) -> None:
-        import pytest
+        import _harness as pytest
         with pytest.raises(ValueError, match="unterminated"):
             _decode_signed_64(bytes([0x80]), 0)

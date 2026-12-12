@@ -16,7 +16,12 @@
 // unhedged, and `modality.ts` turns what it finds into the `eyes-or-hands-step`
 // reason.
 
-import { closingBracket, joinWrappedLines, parseDeliveryCue } from "./delivery-cue.js";
+import {
+  closingBracket,
+  joinWrappedLines,
+  parseDeliveryCue,
+  type DeliveryCue,
+} from "./delivery-cue.js";
 import { speakableInline } from "./speech.js";
 
 // ---------------------------------------------------------------------------
@@ -291,6 +296,12 @@ export function parseNarrationCue(inner: string): NarrationCue | null {
 /** A span of a paragraph: either words to say or a directive to obey. */
 export type CueSplit = { text: string } | { cue: NarrationCue };
 
+/** A parsed delivery cue with the same normalized authored bracket as narration. */
+export type RawDeliveryCue = DeliveryCue & { source: string };
+
+/** A prose span or raw cue, for readers that do not need speech rendering. */
+export type RawCueSplit = { text: string } | { cue: RawDeliveryCue };
+
 /**
  * Split a paragraph into prose spans and cues.
  *
@@ -304,7 +315,27 @@ export type CueSplit = { text: string } | { cue: NarrationCue };
  * {@link speakableInline} to resolve.
  */
 export function splitNarrationCues(text: string): CueSplit[] {
-  const parts: CueSplit[] = [];
+  return splitCues(text, parseNarrationCue);
+}
+
+/**
+ * Split a paragraph with the same bracket walk, while keeping prompt Markdown
+ * raw. Corpus detectors need the delivery action and source text, not the
+ * speech-rendered `instruction`; parsing that instruction here would traverse
+ * every Markdown span just to discard the result.
+ */
+export function splitRawDeliveryCues(text: string): RawCueSplit[] {
+  return splitCues(text, (inner) => {
+    const cue = parseDeliveryCue(inner);
+    return cue === null ? null : { ...cue, source: `[${joinWrappedLines(inner)}]` };
+  });
+}
+
+function splitCues<T>(
+  text: string,
+  parseCue: (inner: string) => T | null,
+): Array<{ text: string } | { cue: T }> {
+  const parts: Array<{ text: string } | { cue: T }> = [];
   let buffer = "";
   let index = 0;
   const flush = (): void => {
@@ -331,8 +362,8 @@ export function splitNarrationCues(text: string): CueSplit[] {
       index += 1;
       continue;
     }
-    const cue = parseNarrationCue(text.slice(index + 1, close));
-    if (cue) {
+    const cue = parseCue(text.slice(index + 1, close));
+    if (cue !== null) {
       flush();
       parts.push({ cue });
       index = close + 1;

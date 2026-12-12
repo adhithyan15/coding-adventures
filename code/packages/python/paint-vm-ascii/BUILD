@@ -1,4 +1,2 @@
-uv venv --quiet --clear
-uv pip install -e ../paint-instructions --quiet
-uv pip install -e ".[dev]" --quiet
-.venv/bin/python -m pytest tests/ -v
+# build-tool: deps=python/test-bootstrap,python/paint-instructions
+PYTHONPATH="src:../test-bootstrap/src:../paint-instructions/src" python3 tests/test_paint_vm_ascii.py

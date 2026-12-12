@@ -3,8 +3,14 @@
 from __future__ import annotations
 
 import math
+import re
+from contextlib import contextmanager
+from typing import TYPE_CHECKING, Any
 
-import pytest
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Iterator
 
 import coding_adventures_sir_runtime_array.array as array_mod
 from coding_adventures_sir_runtime_array import (
@@ -53,21 +59,21 @@ class TestCheckedShapeSize:
         assert checked_shape_size((3, 4)) == 12
 
     def test_rejects_negative_dimension(self) -> None:
-        with pytest.raises(ValueError, match="negative or non-integer"):
+        with _raises(ValueError, match="negative or non-integer"):
             checked_shape_size((-1, 2))
 
     def test_rejects_non_integer_dimension(self) -> None:
-        with pytest.raises(ValueError, match="negative or non-integer"):
+        with _raises(ValueError, match="negative or non-integer"):
             checked_shape_size((1.5, 2))  # type: ignore[arg-type]
 
     def test_rejects_bool_dimension(self) -> None:
         # bool is an int subclass in Python; a shape dimension must be a
         # real int, not a stray True/False.
-        with pytest.raises(ValueError, match="negative or non-integer"):
+        with _raises(ValueError, match="negative or non-integer"):
             checked_shape_size((True, 2))
 
     def test_rejects_shape_exceeding_max_elements_cap(self) -> None:
-        with pytest.raises(ValueError, match="exceeds the .*-element cap"):
+        with _raises(ValueError, match="exceeds the .*-element cap"):
             checked_shape_size((MAX_ELEMENTS + 1,))
 
     def test_accepts_shape_at_exactly_the_cap(self) -> None:
@@ -76,11 +82,11 @@ class TestCheckedShapeSize:
 
 class TestNdarrayConstruction:
     def test_ndarray_rejects_length_mismatch(self) -> None:
-        with pytest.raises(ValueError, match="implies 4 elements, got 3"):
+        with _raises(ValueError, match="implies 4 elements, got 3"):
             ndarray((2, 2), [1, 2, 3])
 
     def test_ndarray_rejects_non_list_data(self) -> None:
-        with pytest.raises(TypeError, match="data must be a list"):
+        with _raises(TypeError, match="data must be a list"):
             ndarray((2,), (1, 2))
 
     def test_scalar_factory(self) -> None:
@@ -105,7 +111,7 @@ class TestNdarrayConstruction:
         assert a.data == []
 
     def test_from_rows_rejects_ragged_rows(self) -> None:
-        with pytest.raises(ValueError, match="ragged rows"):
+        with _raises(ValueError, match="ragged rows"):
             from_rows([[1, 2], [3]])
 
     def test_from_rows_stores_column_major(self) -> None:
@@ -169,7 +175,7 @@ class TestGetSet:
 
     def test_set_out_of_bounds_raises(self) -> None:
         a = from_rows([[1, 2], [3, 4]])
-        with pytest.raises(ValueError, match="out of bounds"):
+        with _raises(ValueError, match="out of bounds"):
             sir_set(a, 5, 0, 1)
 
     def test_set_with_nan_index_raises_instead_of_silently_writing(self) -> None:
@@ -177,27 +183,33 @@ class TestGetSet:
         # would let r=NaN sail through (every relational comparison with
         # NaN is False), so this must raise, not silently misbehave.
         a = from_rows([[1, 2], [3, 4]])
-        with pytest.raises(ValueError, match="out of bounds"):
+        with _raises(ValueError, match="out of bounds"):
             sir_set(a, float("nan"), 0, 1)  # type: ignore[arg-type]
 
 
-class TestApplyOp:
-    @pytest.mark.parametrize(
-        ("op", "a", "b", "expected"),
-        [
-            ("Add", 2, 3, 5),
-            ("Sub", 5, 3, 2),
-            ("Mul", 4, 3, 12),
-            ("Pow", 2, 3, 8),
-            ("Max", 2, 3, 3),
-            ("Min", 2, 3, 2),
-        ],
-    )
-    def test_arithmetic_ops(self, op: str, a: int, b: int, expected: int) -> None:
-        result = apply_op(op, a, b)  # type: ignore[arg-type]
-        assert result == expected
-        assert type(result) is int  # int-preserving, not forced float
+_ARITHMETIC_OP_CASES: list[tuple[str, int, int, int]] = [
+    ("Add", 2, 3, 5),
+    ("Sub", 5, 3, 2),
+    ("Mul", 4, 3, 12),
+    ("Pow", 2, 3, 8),
+    ("Max", 2, 3, 3),
+    ("Min", 2, 3, 2),
+]
 
+_COMPARISON_OP_CASES: list[tuple[str, int, int, int]] = [
+    ("Eq", 3, 3, 1),
+    ("Eq", 3, 4, 0),
+    ("Ne", 3, 4, 1),
+    ("Ne", 3, 3, 0),
+    ("Lt", 2, 3, 1),
+    ("Lt", 3, 2, 0),
+    ("Le", 3, 3, 1),
+    ("Ge", 3, 3, 1),
+    ("Gt", 4, 3, 1),
+]
+
+
+class TestApplyOp:
     def test_div_always_true_divides(self) -> None:
         result = apply_op("Div", 7, 2)
         assert result == 3.5
@@ -210,30 +222,8 @@ class TestApplyOp:
         assert result == 2.0
         assert isinstance(result, float)
 
-    @pytest.mark.parametrize(
-        ("op", "a", "b", "expected"),
-        [
-            ("Eq", 3, 3, 1),
-            ("Eq", 3, 4, 0),
-            ("Ne", 3, 4, 1),
-            ("Ne", 3, 3, 0),
-            ("Lt", 2, 3, 1),
-            ("Lt", 3, 2, 0),
-            ("Le", 3, 3, 1),
-            ("Ge", 3, 3, 1),
-            ("Gt", 4, 3, 1),
-        ],
-    )
-    def test_comparisons_return_int_1_or_0_never_bool(
-        self, op: str, a: int, b: int, expected: int
-    ) -> None:
-        result = apply_op(op, a, b)  # type: ignore[arg-type]
-        assert result == expected
-        assert type(result) is int
-        assert not isinstance(result, bool)
-
     def test_unrecognised_op_raises(self) -> None:
-        with pytest.raises(ValueError, match="unrecognised ElementwiseOpKind"):
+        with _raises(ValueError, match="unrecognised ElementwiseOpKind"):
             apply_op("Bogus", 1, 2)  # type: ignore[arg-type]
 
 
@@ -279,7 +269,7 @@ class TestElementwise:
     def test_elementwise_shape_mismatch_raises(self) -> None:
         a = from_rows([[1, 2]])
         b = from_rows([[1], [2], [3]])
-        with pytest.raises(ValueError, match="non-conformable"):
+        with _raises(ValueError, match="non-conformable"):
             elementwise("Add", a, b)
 
 
@@ -303,7 +293,7 @@ class TestMatmul:
     def test_matmul_inner_dimension_mismatch_raises(self) -> None:
         a = from_rows([[1, 2]])  # 1x2
         b = from_rows([[1, 2]])  # 1x2, inner dims (2 vs 1) disagree
-        with pytest.raises(ValueError, match="inner dimensions disagree"):
+        with _raises(ValueError, match="inner dimensions disagree"):
             matmul(a, b)
 
     def test_matmul_rejects_outer_product_shaped_dos_before_allocating(self) -> None:
@@ -312,12 +302,10 @@ class TestMatmul:
         # rejected before `[0] * out_len` ever allocates.
         a = zeros(9000, 1)
         b = zeros(1, 9000)
-        with pytest.raises(ValueError, match="exceeds the .*-element cap"):
+        with _raises(ValueError, match="exceeds the .*-element cap"):
             matmul(a, b)
 
-    def test_matmul_rejects_large_shared_inner_dimension_cpu_dos(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
+    def test_matmul_rejects_large_shared_inner_dimension_cpu_dos(self) -> None:
         # SECURITY regression: the output shape (m, n) can stay small even
         # when the shared inner dimension `ka` is large, because `ka` is
         # bounded only by each *input*'s own individual element cap
@@ -325,21 +313,21 @@ class TestMatmul:
         # output check. Two boundary-legal inputs sharing a large `ka`
         # must still be rejected by the op-count guard. Lower MAX_ELEMENTS
         # so this test doesn't need to actually allocate anything huge.
-        monkeypatch.setattr(array_mod, "MAX_ELEMENTS", 100)
-        # a: 2x10 (20 elements, under cap); b: 10x2 (20 elements, under
-        # cap). Output shape (2, 2) = 4 elements, under cap. Op count
-        # m*n*ka = 2*2*10 = 40, under cap -- succeeds.
-        a = zeros(2, 10)
-        b = zeros(10, 2)
-        assert matmul(a, b).shape == (2, 2)
-        # a2: 2x30 (60 elements, under cap); b2: 30x2 (60 elements, under
-        # cap). Output shape (2, 2) = 4 elements, STILL under cap (would
-        # pass an output-shape-only check) -- but op count m*n*ka =
-        # 2*2*30 = 120 exceeds the (lowered) cap, so this must raise.
-        a2 = zeros(2, 30)
-        b2 = zeros(30, 2)
-        with pytest.raises(ValueError, match="exceeds the .*-element cap"):
-            matmul(a2, b2)
+        with _patch_attr(array_mod, "MAX_ELEMENTS", 100):
+            # a: 2x10 (20 elements, under cap); b: 10x2 (20 elements, under
+            # cap). Output shape (2, 2) = 4 elements, under cap. Op count
+            # m*n*ka = 2*2*10 = 40, under cap -- succeeds.
+            a = zeros(2, 10)
+            b = zeros(10, 2)
+            assert matmul(a, b).shape == (2, 2)
+            # a2: 2x30 (60 elements, under cap); b2: 30x2 (60 elements, under
+            # cap). Output shape (2, 2) = 4 elements, STILL under cap (would
+            # pass an output-shape-only check) -- but op count m*n*ka =
+            # 2*2*30 = 120 exceeds the (lowered) cap, so this must raise.
+            a2 = zeros(2, 30)
+            b2 = zeros(30, 2)
+            with _raises(ValueError, match="exceeds the .*-element cap"):
+                matmul(a2, b2)
 
 
 class TestTranspose:
@@ -377,7 +365,7 @@ class TestRange:
 
     def test_inclusive_stop_with_float_step_epsilon_tolerance(self) -> None:
         r = sir_range(0, 1, 0.25)
-        assert r.data == pytest.approx([0, 0.25, 0.5, 0.75, 1.0])
+        assert r.data == _approx([0, 0.25, 0.5, 0.75, 1.0])
 
     def test_empty_range_when_direction_disagrees(self) -> None:
         r = sir_range(5, 1, 1)
@@ -385,18 +373,20 @@ class TestRange:
         assert r.data == []
 
     def test_zero_step_raises(self) -> None:
-        with pytest.raises(ValueError, match="step cannot be zero"):
+        with _raises(ValueError, match="step cannot be zero"):
             sir_range(1, 5, 0)
 
     def test_non_finite_bound_raises(self) -> None:
-        with pytest.raises(ValueError, match="must be finite"):
+        with _raises(ValueError, match="must be finite"):
             sir_range(float("nan"), 5)
-        with pytest.raises(ValueError, match="must be finite"):
+        with _raises(ValueError, match="must be finite"):
             sir_range(1, float("inf"))
 
-    def test_range_exceeding_max_elements_cap_raises(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        monkeypatch.setattr(array_mod, "MAX_ELEMENTS", 3)
-        with pytest.raises(ValueError, match="produces more than"):
+    def test_range_exceeding_max_elements_cap_raises(self) -> None:
+        with (
+            _patch_attr(array_mod, "MAX_ELEMENTS", 3),
+            _raises(ValueError, match="produces more than"),
+        ):
             sir_range(1, 10)
 
 
@@ -429,25 +419,25 @@ class TestResolvePositionsAndAssertValidPosition:
         assert array_mod._assert_valid_position(3.0) == 3
 
     def test_assert_valid_position_rejects_fractional_float(self) -> None:
-        with pytest.raises(ValueError, match="not a finite integer"):
+        with _raises(ValueError, match="not a finite integer"):
             array_mod._assert_valid_position(3.5)
 
     def test_assert_valid_position_rejects_nan(self) -> None:
         # NaN.is_integer() is False, closing the same "comparison-based
         # check silently passes NaN" hazard the module docstring covers.
-        with pytest.raises(ValueError, match="not a finite integer"):
+        with _raises(ValueError, match="not a finite integer"):
             array_mod._assert_valid_position(float("nan"))
 
     def test_assert_valid_position_rejects_infinity(self) -> None:
-        with pytest.raises(ValueError, match="not a finite integer"):
+        with _raises(ValueError, match="not a finite integer"):
             array_mod._assert_valid_position(float("inf"))
 
     def test_assert_valid_position_rejects_bool(self) -> None:
-        with pytest.raises(ValueError, match="not a finite integer"):
+        with _raises(ValueError, match="not a finite integer"):
             array_mod._assert_valid_position(True)
 
     def test_assert_valid_position_rejects_non_numeric(self) -> None:
-        with pytest.raises(ValueError, match="not a finite integer"):
+        with _raises(ValueError, match="not a finite integer"):
             array_mod._assert_valid_position("3")  # type: ignore[arg-type]
 
     def test_resolve_positions_scalar(self) -> None:
@@ -462,12 +452,12 @@ class TestResolvePositionsAndAssertValidPosition:
 
     def test_resolve_positions_range_with_nan_element_raises(self) -> None:
         indices = from_vec([0.0, float("nan")])
-        with pytest.raises(ValueError, match="not a finite integer"):
+        with _raises(ValueError, match="not a finite integer"):
             array_mod._resolve_positions(index_range(indices), 5)
 
     def test_resolve_positions_unrecognised_kind_raises(self) -> None:
         bad = array_mod.IndexArg("bogus", None)  # type: ignore[arg-type]
-        with pytest.raises(ValueError, match="unrecognised IndexArg"):
+        with _raises(ValueError, match="unrecognised IndexArg"):
             array_mod._resolve_positions(bad, 5)
 
 
@@ -478,7 +468,7 @@ class TestIndexGet:
 
     def test_rank_one_out_of_bounds_raises(self) -> None:
         a = from_vec([1, 2, 3])
-        with pytest.raises(ValueError, match="linear index .* out of bounds"):
+        with _raises(ValueError, match="linear index .* out of bounds"):
             index_get(a, [index_scalar(10)])
 
     def test_rank_one_range_reads_sub_array(self) -> None:
@@ -501,12 +491,12 @@ class TestIndexGet:
 
     def test_rank_two_out_of_bounds_raises(self) -> None:
         a = from_rows([[1, 2], [3, 4]])
-        with pytest.raises(ValueError, match=r"\(5, 0\) out of bounds"):
+        with _raises(ValueError, match=r"\(5, 0\) out of bounds"):
             index_get(a, [index_scalar(5), index_scalar(0)])
 
     def test_unsupported_rank_raises(self) -> None:
         a = from_rows([[1, 2], [3, 4]])
-        with pytest.raises(ValueError, match="only 1 or 2 index arguments"):
+        with _raises(ValueError, match="only 1 or 2 index arguments"):
             index_get(a, [index_scalar(0), index_scalar(0), index_scalar(0)])
 
     def test_rank_two_outer_product_shaped_dos_before_allocating(self) -> None:
@@ -516,7 +506,7 @@ class TestIndexGet:
         a = zeros(1, 1)
         rows = index_range(from_vec(list(range(9000))))
         cols = index_range(from_vec(list(range(9000))))
-        with pytest.raises(ValueError, match="exceeds the .*-element cap"):
+        with _raises(ValueError, match="exceeds the .*-element cap"):
             index_get(a, [rows, cols])
 
 
@@ -555,17 +545,17 @@ class TestIndexSet:
 
     def test_broadcast_ndarray_value_length_mismatch_raises(self) -> None:
         a = from_rows([[1, 2], [3, 4]])
-        with pytest.raises(ValueError, match="expected 2"):
+        with _raises(ValueError, match="expected 2"):
             index_set(a, [index_whole(), index_scalar(0)], from_vec([10, 20, 30]))
 
     def test_rank_one_out_of_bounds_raises(self) -> None:
         a = from_vec([1, 2, 3])
-        with pytest.raises(ValueError, match="linear index .* out of bounds"):
+        with _raises(ValueError, match="linear index .* out of bounds"):
             index_set(a, [index_scalar(10)], 1)
 
     def test_unsupported_rank_raises(self) -> None:
         a = from_rows([[1, 2], [3, 4]])
-        with pytest.raises(ValueError, match="only 1 or 2 index arguments"):
+        with _raises(ValueError, match="only 1 or 2 index arguments"):
             index_set(a, [index_scalar(0), index_scalar(0), index_scalar(0)], 1)
 
 
@@ -621,16 +611,16 @@ class TestReduce:
         assert r.data == [6, 15]
 
     def test_empty_vector_raises(self) -> None:
-        with pytest.raises(ValueError, match="cannot fold an empty vector"):
+        with _raises(ValueError, match="cannot fold an empty vector"):
             reduce("Add", from_vec([]))
 
     def test_empty_row_matrix_raises(self) -> None:
-        with pytest.raises(ValueError, match="cannot fold an empty row"):
+        with _raises(ValueError, match="cannot fold an empty row"):
             reduce("Add", zeros(2, 0))
 
     def test_rank_greater_than_two_raises(self) -> None:
         a = NDArray((2, 2, 2), [0] * 8)
-        with pytest.raises(ValueError, match="rank > 2 not yet supported"):
+        with _raises(ValueError, match="rank > 2 not yet supported"):
             reduce("Add", a)
 
     def test_reduce_with_mul_op(self) -> None:
@@ -671,7 +661,7 @@ class TestScan:
 
     def test_rank_greater_than_two_raises(self) -> None:
         a = NDArray((2, 2, 2), [0] * 8)
-        with pytest.raises(ValueError, match="rank > 2 not yet supported"):
+        with _raises(ValueError, match="rank > 2 not yet supported"):
             scan("Add", a)
 
 
@@ -706,22 +696,20 @@ class TestOuter:
 
     def test_rank_greater_than_one_operand_raises(self) -> None:
         a = from_rows([[1, 2], [3, 4]])
-        with pytest.raises(ValueError, match="operands of rank > 1 not yet supported"):
+        with _raises(ValueError, match="operands of rank > 1 not yet supported"):
             outer("Add", a, from_vec([1, 2]))
 
-    def test_outer_product_dos_guard_caps_before_allocating(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
+    def test_outer_product_dos_guard_caps_before_allocating(self) -> None:
         # SECURITY regression, same class matmul's own security-review fix
         # caught: `m`/`n` are each individually small, but their PRODUCT
         # (the (m, n) output) must be capped before the double loop
         # allocates/iterates. Lower MAX_ELEMENTS so this doesn't need to
         # actually allocate anything huge.
-        monkeypatch.setattr(array_mod, "MAX_ELEMENTS", 100)
-        a = from_vec(list(range(20)))
-        b = from_vec(list(range(20)))
-        with pytest.raises(ValueError, match="exceeds the .*-element cap"):
-            outer("Mul", a, b)
+        with _patch_attr(array_mod, "MAX_ELEMENTS", 100):
+            a = from_vec(list(range(20)))
+            b = from_vec(list(range(20)))
+            with _raises(ValueError, match="exceeds the .*-element cap"):
+                outer("Mul", a, b)
 
 
 class TestShape:
@@ -788,23 +776,23 @@ class TestReshape:
         assert r.data == [9, 9, 9]
 
     def test_reshape_rejects_rank_greater_than_one_shape_argument(self) -> None:
-        with pytest.raises(ValueError, match="must be a scalar or vector"):
+        with _raises(ValueError, match="must be a scalar or vector"):
             reshape(from_rows([[1, 2], [3, 4]]), from_vec([1]))
 
     def test_reshape_rejects_negative_shape_element(self) -> None:
-        with pytest.raises(ValueError, match="non-negative integer"):
+        with _raises(ValueError, match="non-negative integer"):
             reshape(from_vec([-1]), from_vec([1]))
 
     def test_reshape_rejects_non_integer_shape_element(self) -> None:
-        with pytest.raises(ValueError, match="non-negative integer"):
+        with _raises(ValueError, match="non-negative integer"):
             reshape(from_vec([1.5]), from_vec([1]))
 
     def test_reshape_rejects_rank_greater_than_two_target(self) -> None:
-        with pytest.raises(ValueError, match="reshape to rank > 2 is not yet supported"):
+        with _raises(ValueError, match="reshape to rank > 2 is not yet supported"):
             reshape(from_vec([1, 2, 3]), from_vec([1]))
 
     def test_reshape_of_empty_source_into_nonempty_shape_raises(self) -> None:
-        with pytest.raises(ValueError, match="cannot reshape an empty source"):
+        with _raises(ValueError, match="cannot reshape an empty source"):
             reshape(from_vec([3]), from_vec([]))
 
     def test_reshape_of_empty_source_into_empty_shape_is_fine(self) -> None:
@@ -831,20 +819,22 @@ class TestIndexGenerator:
         assert r.data == [1, 2, 3]
 
     def test_rejects_non_scalar_argument(self) -> None:
-        with pytest.raises(ValueError, match="must be a scalar"):
+        with _raises(ValueError, match="must be a scalar"):
             index_generator(from_vec([1, 2]))
 
     def test_rejects_negative_argument(self) -> None:
-        with pytest.raises(ValueError, match="non-negative integer"):
+        with _raises(ValueError, match="non-negative integer"):
             index_generator(scalar(-1))
 
     def test_rejects_non_integer_argument(self) -> None:
-        with pytest.raises(ValueError, match="non-negative integer"):
+        with _raises(ValueError, match="non-negative integer"):
             index_generator(scalar(1.5))
 
-    def test_caps_n_before_allocating(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        monkeypatch.setattr(array_mod, "MAX_ELEMENTS", 10)
-        with pytest.raises(ValueError, match="exceeds the .*-element cap"):
+    def test_caps_n_before_allocating(self) -> None:
+        with (
+            _patch_attr(array_mod, "MAX_ELEMENTS", 10),
+            _raises(ValueError, match="exceeds the .*-element cap"),
+        ):
             index_generator(scalar(11))
 
 
@@ -875,22 +865,20 @@ class TestIndexOf:
         assert r.data == [4]
 
     def test_rejects_rank_greater_than_one_haystack(self) -> None:
-        with pytest.raises(ValueError, match="must be a scalar or vector"):
+        with _raises(ValueError, match="must be a scalar or vector"):
             index_of(from_rows([[1, 2], [3, 4]]), scalar(1))
 
-    def test_indexof_product_dos_guard_caps_before_scanning(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
+    def test_indexof_product_dos_guard_caps_before_scanning(self) -> None:
         # SECURITY regression -- the exact matmul-shaped bug class: each
         # operand is individually small, but the O(len(haystack) *
         # len(needle)) scan cost is a PRODUCT of two independent lengths,
         # which the (trivially small) output-length alone would never
         # catch. Must be capped before the scan loop runs.
-        monkeypatch.setattr(array_mod, "MAX_ELEMENTS", 100)
-        haystack = from_vec(list(range(20)))
-        needles = from_vec(list(range(20)))
-        with pytest.raises(ValueError, match="exceeds the .*-element cap"):
-            index_of(haystack, needles)
+        with _patch_attr(array_mod, "MAX_ELEMENTS", 100):
+            haystack = from_vec(list(range(20)))
+            needles = from_vec(list(range(20)))
+            with _raises(ValueError, match="exceeds the .*-element cap"):
+                index_of(haystack, needles)
 
 
 class TestRavel:
@@ -956,29 +944,27 @@ class TestCatenate:
     def test_matrix_catenate_unequal_row_counts_raises(self) -> None:
         a = from_rows([[1, 2]])
         b = from_rows([[1, 2], [3, 4]])
-        with pytest.raises(ValueError, match="equal row counts"):
+        with _raises(ValueError, match="equal row counts"):
             catenate(a, b)
 
     def test_rank_combination_not_supported_raises(self) -> None:
         a = from_rows([[1, 2], [3, 4]])
         b = from_vec([1, 2])
-        with pytest.raises(ValueError, match="not yet supported"):
+        with _raises(ValueError, match="not yet supported"):
             catenate(a, b)
 
-    def test_combined_length_dos_guard_caps_before_any_branch_allocates(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
+    def test_combined_length_dos_guard_caps_before_any_branch_allocates(self) -> None:
         # SECURITY regression: a script that repeatedly self-catenates
         # (`A <- A,A`) has no other ceiling on the combined size -- each
         # operand can be individually small while the SUM still exceeds
         # the cap, and this must be caught once, up front, regardless of
         # which of the five rank-combination branches would otherwise
         # run.
-        monkeypatch.setattr(array_mod, "MAX_ELEMENTS", 10)
-        a = from_vec(list(range(6)))
-        b = from_vec(list(range(6)))
-        with pytest.raises(ValueError, match="exceeds the .*-element cap"):
-            catenate(a, b)
+        with _patch_attr(array_mod, "MAX_ELEMENTS", 10):
+            a = from_vec(list(range(6)))
+            b = from_vec(list(range(6)))
+            with _raises(ValueError, match="exceeds the .*-element cap"):
+                catenate(a, b)
 
 
 class TestFlattenRowMajor:
@@ -1014,13 +1000,134 @@ class TestNonNegativeInt:
         assert array_mod._non_negative_int(3.0, who="test") == 3
 
     def test_rejects_bool(self) -> None:
-        with pytest.raises(ValueError, match="non-negative integer"):
+        with _raises(ValueError, match="non-negative integer"):
             array_mod._non_negative_int(True, who="test")
 
     def test_rejects_fractional_float(self) -> None:
-        with pytest.raises(ValueError, match="non-negative integer"):
+        with _raises(ValueError, match="non-negative integer"):
             array_mod._non_negative_int(3.5, who="test")
 
     def test_rejects_negative(self) -> None:
-        with pytest.raises(ValueError, match="non-negative integer"):
+        with _raises(ValueError, match="non-negative integer"):
             array_mod._non_negative_int(-1, who="test")
+
+
+class _Approx:
+    """Minimal float/sequence tolerance matcher replacing ``pytest.approx``."""
+
+    def __init__(
+        self,
+        expected: float | list[float],
+        rel: float = 1e-6,
+        abs_tol: float = 1e-12,
+    ) -> None:
+        self._expected = expected
+        self._rel = rel
+        self._abs = abs_tol
+
+    def _close(self, actual: object, exp: float) -> bool:
+        if not isinstance(actual, (int, float)) or isinstance(actual, bool):
+            return False
+        tol = max(self._rel * abs(exp), self._abs)
+        return abs(float(actual) - exp) <= tol
+
+    def __eq__(self, other: object) -> bool:
+        if isinstance(self._expected, list):
+            if not isinstance(other, list) or len(other) != len(self._expected):
+                return False
+            return all(
+                self._close(a, b)
+                for a, b in zip(other, self._expected, strict=True)
+            )
+        return self._close(other, self._expected)
+
+
+def _approx(
+    expected: float | list[float],
+    rel: float = 1e-6,
+    abs_tol: float = 1e-12,
+) -> _Approx:
+    return _Approx(expected, rel=rel, abs_tol=abs_tol)
+
+
+@contextmanager
+def _patch_attr(obj: Any, attr: str, value: Any) -> Iterator[None]:
+    old = getattr(obj, attr)
+    setattr(obj, attr, value)
+    try:
+        yield
+    finally:
+        setattr(obj, attr, old)
+
+
+@contextmanager
+def _raises(
+    exc_type: type[BaseException],
+    match: str | None = None,
+) -> Iterator[None]:
+    try:
+        yield
+    except exc_type as exc:
+        if match is not None and not re.search(match, str(exc)):
+            raise AssertionError(
+                f"Pattern {match!r} did not match {str(exc)!r}"
+            ) from exc
+        return
+    raise AssertionError(f"Expected {exc_type} to be raised")
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    """Adapt a plain assertion test function to a ``Suite`` callback."""
+
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def build_suite() -> Suite:
+    """Collect all sir-runtime-array tests into a deterministic Suite."""
+    suite = Suite()
+    for attr_name, obj in list(globals().items()):
+        if attr_name.startswith("Test") and isinstance(obj, type):
+            for name, member in obj.__dict__.items():
+                if name.startswith("test_") and callable(member):
+
+                    def _call(cls: type[Any] = obj, method_name: str = name) -> None:
+                        getattr(cls(), method_name)()
+
+                    suite.add(f"{obj.__name__}.{name}", _wrap(_call))
+        elif attr_name.startswith("test_") and callable(obj):
+            suite.add(attr_name, _wrap(obj))
+
+    for idx, (op, a, b, expected) in enumerate(_ARITHMETIC_OP_CASES):
+
+        def _arith(o: str = op, x: int = a, y: int = b, exp: int = expected) -> None:
+            result = apply_op(o, x, y)  # type: ignore[arg-type]
+            assert result == exp
+            assert type(result) is int
+
+        suite.add(f"TestApplyOp.test_arithmetic_ops_{idx}", _wrap(_arith))
+
+    for idx, (op, a, b, expected) in enumerate(_COMPARISON_OP_CASES):
+
+        def _cmp(o: str = op, x: int = a, y: int = b, exp: int = expected) -> None:
+            result = apply_op(o, x, y)  # type: ignore[arg-type]
+            assert result == exp
+            assert type(result) is int
+            assert not isinstance(result, bool)
+
+        suite.add(
+            f"TestApplyOp.test_comparisons_return_int_1_or_0_never_bool_{idx}",
+            _wrap(_cmp),
+        )
+
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))

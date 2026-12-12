@@ -1,0 +1,2 @@
+set PYTHONPATH=src;..\test-bootstrap\src&& python tests\test_queue.py
+set PYTHONPATH=src&& python ..\..\..\specs\fixtures\virtual-deadline-queue-v2\test-adapters\python\replay.py

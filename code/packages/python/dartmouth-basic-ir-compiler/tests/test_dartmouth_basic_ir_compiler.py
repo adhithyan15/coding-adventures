@@ -13,8 +13,18 @@ Tests cover:
 
 from __future__ import annotations
 
-import pytest
+import re
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from typing import Any
 
+from coding_adventures_test_bootstrap import (
+    PASS,
+    Ctx,
+    HarnessVerdict,
+    Suite,
+    run_main,
+)
 from compiler_ir import IrImmediate, IrLabel, IrOp, IrRegister
 from dartmouth_basic_parser import parse_dartmouth_basic
 
@@ -26,6 +36,23 @@ from dartmouth_basic_ir_compiler import (
     ascii_to_ge225,
     compile_basic,
 )
+
+
+@contextmanager
+def _raises(
+    exc_type: type[BaseException] | tuple[type[BaseException], ...],
+    match: str | None = None,
+) -> Iterator[None]:
+    """Assert that the enclosed block raises ``exc_type`` (matching ``match``)."""
+    try:
+        yield
+    except exc_type as exc:
+        if match is not None and re.search(match, str(exc)) is None:
+            raise AssertionError(
+                f"exception {str(exc)!r} did not match {match!r}"
+            ) from exc
+        return
+    raise AssertionError(f"expected {exc_type} to be raised")
 
 
 # ---------------------------------------------------------------------------
@@ -345,7 +372,7 @@ class TestPrint:
         assert GE225_CODES["H"] in char_codes
 
     def test_print_unsupported_char_raises(self) -> None:
-        with pytest.raises(CompileError, match="has no GE-225 typewriter"):
+        with _raises(CompileError, match="has no GE-225 typewriter"):
             compile_source("10 PRINT \"@#$\"\n20 END\n")
 
     def test_print_number_char_works(self) -> None:
@@ -393,7 +420,7 @@ class TestPrint:
 
     def test_invalid_char_encoding_raises(self) -> None:
         ast = parse_dartmouth_basic("10 END\n")
-        with pytest.raises(ValueError, match="char_encoding"):
+        with _raises(ValueError, match="char_encoding"):
             compile_basic(ast, char_encoding="utf8")
 
 
@@ -534,11 +561,11 @@ class TestForNext:
         assert "_for_1_check" in lbl
 
     def test_next_without_for_raises(self) -> None:
-        with pytest.raises(CompileError, match="NEXT without matching FOR"):
+        with _raises(CompileError, match="NEXT without matching FOR"):
             compile_source("10 NEXT I\n20 END\n")
 
     def test_next_wrong_variable_raises(self) -> None:
-        with pytest.raises(CompileError, match="does not match"):
+        with _raises(CompileError, match="does not match"):
             compile_source("10 FOR I = 1 TO 3\n20 NEXT J\n30 END\n")
 
 
@@ -568,25 +595,25 @@ class TestErrors:
     """Tests for CompileError on unsupported V1 features."""
 
     def test_gosub_raises(self) -> None:
-        with pytest.raises(CompileError, match="GOSUB"):
+        with _raises(CompileError, match="GOSUB"):
             compile_source("10 GOSUB 100\n100 RETURN\n")
 
     def test_dim_raises(self) -> None:
-        with pytest.raises(CompileError, match="DIM"):
+        with _raises(CompileError, match="DIM"):
             compile_source("10 DIM A(10)\n20 END\n")
 
     def test_power_operator_raises(self) -> None:
-        with pytest.raises(CompileError, match="power"):
+        with _raises(CompileError, match="power"):
             compile_source("10 LET A = 2 ^ 8\n20 END\n")
 
     def test_array_access_raises(self) -> None:
-        with pytest.raises(CompileError, match="array"):
+        with _raises(CompileError, match="array"):
             compile_source("10 LET A = B(3)\n20 END\n")
 
     def test_wrong_ast_root_raises_value_error(self) -> None:
         from lang_parser import ASTNode
         bad_node = ASTNode(rule_name="let_stmt", children=[])
-        with pytest.raises(ValueError, match="expected 'program'"):
+        with _raises(ValueError, match="expected 'program'"):
             compile_basic(bad_node)
 
     def test_print_variable_emits_digit_sequence(self) -> None:
@@ -787,7 +814,7 @@ class TestSyntheticAST:
         """let_stmt with no expr after EQ raises CompileError (line 441)."""
         # variable child present, but no EQ token so seen_eq=False and expr_node=None
         stmt = _node("let_stmt", _node("variable", _tok("NAME", "A")))
-        with pytest.raises(CompileError, match="malformed LET"):
+        with _raises(CompileError, match="malformed LET"):
             compile_basic(_wrap_in_program(stmt))
 
     def test_malformed_let_variable_no_name_raises(self) -> None:
@@ -799,7 +826,7 @@ class TestSyntheticAST:
             _tok("EQ", "="),
             _primary_number("1"),
         )
-        with pytest.raises(CompileError, match="could not extract variable name"):
+        with _raises(CompileError, match="could not extract variable name"):
             compile_basic(_wrap_in_program(stmt))
 
     def test_if_relop_with_no_token_raises(self) -> None:
@@ -813,7 +840,7 @@ class TestSyntheticAST:
             _primary_number("2"),
             _tok("NUMBER", "50"),
         )
-        with pytest.raises(CompileError, match="malformed IF"):
+        with _raises(CompileError, match="malformed IF"):
             compile_basic(_wrap_in_program(if_node))
 
     def test_if_unknown_relop_raises(self) -> None:
@@ -826,13 +853,13 @@ class TestSyntheticAST:
             _primary_number("2"),
             _tok("NUMBER", "50"),
         )
-        with pytest.raises(CompileError, match="unknown relational operator"):
+        with _raises(CompileError, match="unknown relational operator"):
             compile_basic(_wrap_in_program(if_node))
 
     def test_malformed_for_no_children_raises(self) -> None:
         """for_stmt with no children raises CompileError (line 699)."""
         stmt = _node("for_stmt")  # var_name=None, exprs=[]
-        with pytest.raises(CompileError, match="malformed FOR"):
+        with _raises(CompileError, match="malformed FOR"):
             compile_basic(_wrap_in_program(stmt))
 
     def test_expr_variable_node_directly_compiles(self) -> None:
@@ -863,14 +890,14 @@ class TestSyntheticAST:
         child2 = _primary_number("2")
         bad_wrapper = _node("paren_group", child1, child2)  # 2 children → not pass-through
         expr_node = _node("expr", bad_wrapper)
-        with pytest.raises(CompileError, match="unexpected expression node"):
+        with _raises(CompileError, match="unexpected expression node"):
             compile_basic(_wrap_in_program(_let("A", expr_node)))
 
     def test_empty_primary_raises(self) -> None:
         """primary with no children raises CompileError (line 866)."""
         empty_primary = _node("primary")
         expr_node = _node("expr", empty_primary)
-        with pytest.raises(CompileError, match="empty primary expression"):
+        with _raises(CompileError, match="empty primary expression"):
             compile_basic(_wrap_in_program(_let("A", expr_node)))
 
     def test_variable_expr_no_name_raises(self) -> None:
@@ -878,28 +905,28 @@ class TestSyntheticAST:
         # variable has no NAME token → _extract_var_name returns None → line 891
         empty_var = _node("variable")  # no NAME token, no LPAREN
         expr_node = _node("expr", empty_var)
-        with pytest.raises(CompileError, match="could not extract variable name"):
+        with _raises(CompileError, match="could not extract variable name"):
             compile_basic(_wrap_in_program(_let("B", expr_node)))
 
     def test_empty_unary_raises(self) -> None:
         """unary node with no inner expression raises CompileError (line 913)."""
         empty_unary = _node("unary")  # no children → inner_node=None
         expr_node = _node("expr", empty_unary)
-        with pytest.raises(CompileError, match="empty unary expression"):
+        with _raises(CompileError, match="empty unary expression"):
             compile_basic(_wrap_in_program(_let("A", expr_node)))
 
     def test_empty_power_raises(self) -> None:
         """power node with no children raises CompileError (line 956)."""
         empty_power = _node("power")  # no children → loop finds nothing
         expr_node = _node("expr", empty_power)
-        with pytest.raises(CompileError, match="empty power expression"):
+        with _raises(CompileError, match="empty power expression"):
             compile_basic(_wrap_in_program(_let("A", expr_node)))
 
     def test_empty_binop_chain_raises(self) -> None:
         """expr node with only operator tokens (no operand nodes) raises (line 984)."""
         # Only a PLUS token — type matches operator check, but no ASTNode operands
         expr_node = _node("expr", _tok("PLUS", "+"))
-        with pytest.raises(CompileError, match="empty expr expression"):
+        with _raises(CompileError, match="empty expr expression"):
             compile_basic(_wrap_in_program(_let("A", expr_node)))
 
     def test_unknown_binary_operator_raises(self) -> None:
@@ -907,11 +934,63 @@ class TestSyntheticAST:
         # Token type is PLUS (matches operator check) but value is garbage
         fake_op = _tok("PLUS", "@@@")
         expr_node = _node("expr", _primary_number("1"), fake_op, _primary_number("2"))
-        with pytest.raises(CompileError, match="unknown binary operator"):
+        with _raises(CompileError, match="unknown binary operator"):
             compile_basic(_wrap_in_program(_let("A", expr_node)))
 
     def test_goto_without_line_number_raises(self) -> None:
         """goto_stmt with no NUMBER token raises CompileError (line 1083)."""
         goto_node = _node("goto_stmt", _tok("KEYWORD", "GOTO"))  # no NUMBER
-        with pytest.raises(CompileError, match="could not find line number"):
+        with _raises(CompileError, match="could not find line number"):
             compile_basic(_wrap_in_program(goto_node))
+
+
+def _wrap_test(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    """Adapt a zero-argument test method to a ``Suite`` callback."""
+
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def build_suite() -> Suite:
+    """Register every Dartmouth BASIC IR compiler test in deterministic order."""
+    suite = Suite()
+    test_classes: tuple[type[Any], ...] = (
+        TestGE225Codes,
+        TestVariableRegisters,
+        TestProgramStructure,
+        TestRem,
+        TestLet,
+        TestPrint,
+        TestGoto,
+        TestIf,
+        TestForNext,
+        TestEndStop,
+        TestErrors,
+        TestEdgeCases,
+        TestFullPrograms,
+        TestSyntheticAST,
+    )
+    for test_cls in test_classes:
+        for name in sorted(dir(test_cls)):
+            if not name.startswith("test_"):
+                continue
+            method_obj = getattr(test_cls, name)
+            if callable(method_obj):
+
+                def _call(
+                    cls: type[Any] = test_cls, method_name: str = name
+                ) -> None:
+                    getattr(cls(), method_name)()
+
+                suite.add(f"{test_cls.__name__}/{name}", _wrap_test(_call))
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))

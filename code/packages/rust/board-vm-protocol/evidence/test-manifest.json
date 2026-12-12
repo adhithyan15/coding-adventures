@@ -1,0 +1,67 @@
+{
+  "evidence_seed": "4780092928177423186",
+  "module": "board_vm_protocol",
+  "schema": "warrant-test-evidence-v1",
+  "source_sha256": "8e299aca0e3cc8e791ce14ce34b938e00d0c74ef17eacfa1dc1e89b22686e66b",
+  "spec": "code/specs/board-vm-protocol.warrant",
+  "spec_sha256": "59a0c0314c4fb334b0a55e84d30db7b2b6c1f6d779e4adc16aab14e4b8501f18",
+  "tests": [
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/board_vm_protocol/example/crc16_empty",
+      "kind": "example",
+      "op": "crc16_ccitt_false",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/board_vm_protocol/example/crc16_check",
+      "kind": "example",
+      "op": "crc16_ccitt_false",
+      "verdict": "pass"
+    },
+    {
+      "admitted": 65536,
+      "cases": 65536,
+      "claim": "crc_model_step_forms_agree",
+      "discarded": 0,
+      "id": "warrant/board_vm_protocol/lemma/crc_model_step_forms_agree",
+      "kind": "lemma",
+      "op": "",
+      "verdict": "pass"
+    },
+    {
+      "cases": 256,
+      "claim": "crc16_singletons",
+      "id": "warrant/board_vm_protocol/table/crc16_singletons",
+      "kind": "table",
+      "op": "crc16_ccitt_false",
+      "rows_pinned": 256,
+      "table_sha256": "cc1e0a9f302806adf37ef49a5038eda063bea2402b034ae3472766d8dffa3ba1",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "crc16_empty",
+      "claim": "",
+      "fault": "flip-result-bit",
+      "id": "warrant/board_vm_protocol/negctl/example/crc16_ccitt_false/flip-result-bit",
+      "kind": "negctl",
+      "op": "crc16_ccitt_false",
+      "target": "example",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "crc16_singletons",
+      "claim": "",
+      "fault": "flip-result-bit",
+      "id": "warrant/board_vm_protocol/negctl/table/crc16_ccitt_false/flip-result-bit",
+      "kind": "negctl",
+      "op": "crc16_ccitt_false",
+      "target": "table",
+      "verdict": "pass"
+    }
+  ],
+  "warrant_version": "v1"
+}

@@ -5,7 +5,14 @@
 -- Asserts >= 95% executable line coverage across all production source files.
 -- ============================================================================
 
-package.path = "./?.lua;../src/?.lua;../src/?/init.lua;" .. package.path
+package.path = table.concat({
+  "./?.lua",
+  "../src/?.lua",
+  "../src/?/init.lua",
+  "../../test_bootstrap/src/?.lua",
+  "../../test_bootstrap/src/?/init.lua",
+  package.path,
+}, ";")
 
 local source_files = {
   "../src/coding_adventures/starlark_compiler/constants.lua",
@@ -80,13 +87,14 @@ package.loaded["coding_adventures.starlark_compiler.constants"] = nil
 package.loaded["coding_adventures.starlark_compiler.messages"] = nil
 package.loaded["coding_adventures.starlark_compiler.errors"] = nil
 package.loaded["coding_adventures.starlark_compiler.opcodes"] = nil
+package.loaded["test_starlark_compiler"] = nil
 
 debug.sethook(hook, "l")
 
--- Execute full test suite via busted.runner:
-arg = { ".", "--pattern=test_" }
-local runner = require("busted.runner")
-runner({ standalone = false })
+local tb = require("coding_adventures.test_bootstrap")
+local test_mod = require("test_starlark_compiler")
+local code = tb.Harness.run_main(test_mod.suite, {})
+assert(code == 0, "test_starlark_compiler suite failed with exit code " .. tostring(code))
 
 debug.sethook()
 

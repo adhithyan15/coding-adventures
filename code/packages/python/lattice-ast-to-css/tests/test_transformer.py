@@ -15,8 +15,7 @@ For error cases, we verify that the correct exception type is raised.
 
 from __future__ import annotations
 
-import pytest
-
+from _harness import raises
 from lattice_ast_to_css.emitter import CSSEmitter
 from lattice_ast_to_css.errors import (
     CircularReferenceError,
@@ -115,7 +114,7 @@ class TestVariableErrors:
 
     def test_undefined_variable(self) -> None:
         """Referencing an undefined variable raises UndefinedVariableError."""
-        with pytest.raises(UndefinedVariableError):
+        with raises(UndefinedVariableError):
             _compile("h1 { color: $nonexistent; }")
 
 
@@ -202,13 +201,13 @@ class TestMixinErrors:
     """Test error handling for mixins."""
 
     def test_undefined_mixin(self) -> None:
-        with pytest.raises(UndefinedMixinError) as exc_info:
+        with raises(UndefinedMixinError) as exc_info:
             _compile("h1 { @include nonexistent; }")
         assert exc_info.value.line == 1
         assert exc_info.value.column > 0
 
     def test_undefined_mixin_suggests_nearby_name(self) -> None:
-        with pytest.raises(UndefinedMixinError) as exc_info:
+        with raises(UndefinedMixinError) as exc_info:
             _compile("""
                 @mixin button() { color: red; }
                 h1 { @include buton; }
@@ -218,7 +217,7 @@ class TestMixinErrors:
 
     def test_circular_mixin(self) -> None:
         """Circular mixin reference raises CircularReferenceError."""
-        with pytest.raises(CircularReferenceError):
+        with raises(CircularReferenceError):
             _compile("""
                 @mixin a() { @include b; }
                 @mixin b() { @include a; }
@@ -226,7 +225,7 @@ class TestMixinErrors:
             """)
 
     def test_wrong_arity(self) -> None:
-        with pytest.raises(WrongArityError):
+        with raises(WrongArityError):
             _compile("""
                 @mixin box($a, $b) { color: $a; }
                 h1 { @include box(red, blue, green); }
@@ -403,7 +402,7 @@ class TestFunctionErrors:
     """Test error handling for functions."""
 
     def test_missing_return(self) -> None:
-        with pytest.raises(MissingReturnError):
+        with raises(MissingReturnError):
             _compile("""
                 @function noop($n) {
                     $x: $n;
@@ -413,7 +412,7 @@ class TestFunctionErrors:
 
     def test_wrong_function_arity(self) -> None:
         """Calling a function with wrong number of args raises WrongArityError."""
-        with pytest.raises(WrongArityError):
+        with raises(WrongArityError):
             _compile("""
                 @function double($n) { @return $n * 2; }
                 h1 { width: double(1, 2); }

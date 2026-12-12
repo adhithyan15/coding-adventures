@@ -11,6 +11,8 @@ npm ci --quiet --prefix ../../../packages/typescript/forme-errors
 npm ci --quiet --prefix ../../../packages/typescript/forme-capability
 npm ci --quiet --prefix ../../../packages/typescript/forme-stage
 npm ci --quiet --prefix ../../../packages/typescript/forme-pipeline-config
+npm ci --quiet --prefix ../../../packages/typescript/test-bootstrap
+npm run build --prefix ../../../packages/typescript/test-bootstrap
 npm ci --quiet --prefix ../../../packages/typescript/blake2b
 npm ci --quiet --prefix ../../../packages/typescript/sha512
 npm ci --quiet --prefix ../../../packages/typescript/ed25519

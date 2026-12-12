@@ -1,4 +1,4 @@
-import pytest
+from _harness import approx, parametrize, raises
 
 from note_frequency import Note, note_to_frequency, parse_note
 
@@ -27,13 +27,13 @@ class TestParseNote:
 
 
 class TestValidation:
-    @pytest.mark.parametrize("value", ["", "A", "H4", "#4", "4A", "A##4", "Bb"])
+    @parametrize("value", ["", "A", "H4", "#4", "4A", "A##4", "Bb"])
     def test_invalid_note_strings_raise(self, value: str) -> None:
-        with pytest.raises(ValueError, match="Invalid note"):
+        with raises(ValueError, match="Invalid note"):
             parse_note(value)
 
     def test_unsupported_spelling_raises(self) -> None:
-        with pytest.raises(ValueError, match="Unsupported note spelling"):
+        with raises(ValueError, match="Unsupported note spelling"):
             Note(letter="E", accidental="#", octave=4)
 
 
@@ -53,23 +53,23 @@ class TestSemitoneOffsets:
 
 class TestFrequencyMapping:
     def test_a4_is_440_hz(self) -> None:
-        assert parse_note("A4").frequency() == pytest.approx(440.0, abs=1e-12)
+        assert parse_note("A4").frequency() == approx(440.0, abs=1e-12)
 
     def test_a5_is_880_hz(self) -> None:
-        assert parse_note("A5").frequency() == pytest.approx(880.0, abs=1e-12)
+        assert parse_note("A5").frequency() == approx(880.0, abs=1e-12)
 
     def test_a3_is_220_hz(self) -> None:
-        assert parse_note("A3").frequency() == pytest.approx(220.0, abs=1e-12)
+        assert parse_note("A3").frequency() == approx(220.0, abs=1e-12)
 
     def test_middle_c_frequency(self) -> None:
-        assert note_to_frequency("C4") == pytest.approx(261.6255653005986, rel=1e-12)
+        assert note_to_frequency("C4") == approx(261.6255653005986, rel=1e-12)
 
     def test_sharp_and_flat_spellings_match_same_pitch(self) -> None:
-        assert note_to_frequency("C#4") == pytest.approx(
+        assert note_to_frequency("C#4") == approx(
             note_to_frequency("Db4"), rel=1e-12
         )
 
     def test_note_to_frequency_wrapper(self) -> None:
-        assert note_to_frequency("Bb3") == pytest.approx(
+        assert note_to_frequency("Bb3") == approx(
             parse_note("Bb3").frequency(), rel=1e-12
         )

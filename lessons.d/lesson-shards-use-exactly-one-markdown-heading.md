@@ -1,3 +1,7 @@
+---
+category: Repo policy / workflow reminders
+---
+
 # Lesson shards use exactly one Markdown heading
 
 A new lesson shard used second-level headings to separate its problem and

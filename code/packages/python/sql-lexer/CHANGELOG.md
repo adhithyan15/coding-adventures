@@ -2,6 +2,10 @@
 
 All notable changes to the SQL lexer package will be documented in this file.
 
+## [Unreleased]
+
+- Port test suite from `pytest` / `pytest-cov` to zero-dependency `coding_adventures_test_bootstrap` TAP v14 runner (`tests/test_tokenizer.py`).
+
 ## [0.27.1] - 2026-08-17
 
 ### Fixed

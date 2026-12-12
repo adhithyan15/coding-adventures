@@ -1,5 +1,2 @@
-uv venv --quiet --clear
-uv pip install -e ../wasm-leb128 --quiet
-uv pip install -e ../wasm-types --quiet
-uv pip install -e ".[dev]" --quiet
-.venv/bin/python -m pytest tests/ -v
+# build-tool: deps=python/wasm-leb128,python/wasm-types
+PYTHONPATH="src:../test-bootstrap/src:../wasm-leb128/src:../wasm-types/src" python3 tests/test_wasm_opcodes.py

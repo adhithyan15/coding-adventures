@@ -6,6 +6,7 @@ All notable changes to this package will be documented in this file.
 
 ### Added
 
+- Port test suite from `pytest` / `pytest-cov` to zero-dependency `coding_adventures_test_bootstrap` TAP v14 runner (`tests/run_tests.py`).
 - Consume the versioned SE04 cross-language fixture for byte-identical
   HChaCha20, raw XChaCha20, AEAD, and authentication-failure conformance.
 

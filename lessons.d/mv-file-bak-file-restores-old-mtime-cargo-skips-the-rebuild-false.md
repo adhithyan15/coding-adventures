@@ -1,3 +1,7 @@
+---
+category: Testing & coverage
+---
+
 # `mv file.bak file` restores OLD mtime → cargo skips the rebuild (false "race")
 
 While building WEB01b-1b I did a "does this test actually prove anything" check:

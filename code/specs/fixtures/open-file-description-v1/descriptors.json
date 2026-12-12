@@ -1,0 +1,193 @@
+{
+  "schemaVersion": 1,
+  "profile": "open-file-description-v1",
+  "invalidConfigs": [
+    {"id": "zero-tables", "config": {"maxTables": 0, "maxDescriptorsPerTable": 1, "maxOpenDescriptions": 1}, "error": "E_INVALID_CONFIG"},
+    {"id": "boolean-capacity", "config": {"maxTables": 1, "maxDescriptorsPerTable": true, "maxOpenDescriptions": 1}, "error": "E_INVALID_CONFIG"},
+    {"id": "too-many-descriptors", "config": {"maxTables": 1, "maxDescriptorsPerTable": 65, "maxOpenDescriptions": 1}, "error": "E_INVALID_CONFIG"},
+    {"id": "extra-config-field", "config": {"maxTables": 1, "maxDescriptorsPerTable": 1, "maxOpenDescriptions": 1, "stdio": true}, "error": "E_INVALID_CONFIG"}
+  ],
+  "invalidSnapshots": [
+    {
+      "id": "reference-count-disagrees-with-bindings",
+      "snapshot": {
+        "version": 1,
+        "config": {"maxTables": 2, "maxDescriptorsPerTable": 2, "maxOpenDescriptions": 2},
+        "nextDescriptionId": 2,
+        "tables": [{"pid": 7, "bindings": [{"fd": 0, "descriptionId": 1}]}],
+        "descriptions": [{"descriptionId": 1, "objectId": 42, "offset": 0, "refCount": 2}],
+        "history": [{"kind": "table.create", "pid": 7}, {"kind": "open", "pid": 7, "objectId": 42}]
+      },
+      "error": "E_INVALID_SNAPSHOT"
+    },
+    {
+      "id": "allocator-disagrees-with-open-history",
+      "snapshot": {
+        "version": 1,
+        "config": {"maxTables": 1, "maxDescriptorsPerTable": 1, "maxOpenDescriptions": 1},
+        "nextDescriptionId": 1,
+        "tables": [{"pid": 1, "bindings": [{"fd": 0, "descriptionId": 1}]}],
+        "descriptions": [{"descriptionId": 1, "objectId": 9, "offset": 0, "refCount": 1}],
+        "history": [{"kind": "table.create", "pid": 1}, {"kind": "open", "pid": 1, "objectId": 9}]
+      },
+      "error": "E_INVALID_SNAPSHOT"
+    },
+    {
+      "id": "unreferenced-description",
+      "snapshot": {
+        "version": 1,
+        "config": {"maxTables": 1, "maxDescriptorsPerTable": 1, "maxOpenDescriptions": 1},
+        "nextDescriptionId": 2,
+        "tables": [{"pid": 1, "bindings": []}],
+        "descriptions": [{"descriptionId": 1, "objectId": 9, "offset": 0, "refCount": 1}],
+        "history": [{"kind": "table.create", "pid": 1}, {"kind": "open", "pid": 1, "objectId": 9}, {"kind": "close", "pid": 1, "fd": 0}]
+      },
+      "error": "E_INVALID_SNAPSHOT"
+    },
+    {
+      "id": "extra-snapshot-key",
+      "snapshot": {
+        "version": 1,
+        "config": {"maxTables": 1, "maxDescriptorsPerTable": 1, "maxOpenDescriptions": 1},
+        "nextDescriptionId": 1,
+        "tables": [],
+        "descriptions": [],
+        "history": [],
+        "debug": true
+      },
+      "error": "E_INVALID_SNAPSHOT"
+    }
+  ],
+  "cases": [
+    {
+      "id": "independent-open-dup2-clone-and-last-close",
+      "config": {"maxTables": 4, "maxDescriptorsPerTable": 4, "maxOpenDescriptions": 4},
+      "operations": [
+        {"kind": "table.create", "pid": 7},
+        {"kind": "open", "pid": 7, "objectId": 42},
+        {"kind": "dup", "pid": 7, "oldFd": 0},
+        {"kind": "advance", "pid": 7, "fd": 1, "bytes": 4},
+        {"kind": "open", "pid": 7, "objectId": 42},
+        {"kind": "advance", "pid": 7, "fd": 2, "bytes": 2},
+        {"kind": "dup2", "pid": 7, "oldFd": 0, "newFd": 2},
+        {"kind": "table.clone", "parentPid": 7, "childPid": 8},
+        {"kind": "advance", "pid": 8, "fd": 2, "bytes": 3},
+        {"kind": "dup2", "pid": 8, "oldFd": 1, "newFd": 1},
+        {"kind": "close", "pid": 7, "fd": 0},
+        {"kind": "close", "pid": 7, "fd": 1},
+        {"kind": "close", "pid": 7, "fd": 2},
+        {"kind": "close", "pid": 8, "fd": 0},
+        {"kind": "close", "pid": 8, "fd": 1},
+        {"kind": "close", "pid": 8, "fd": 2}
+      ],
+      "expected": [
+        {"ok": {"pid": 7}},
+        {"ok": {"pid": 7, "fd": 0, "descriptionId": 1, "objectId": 42, "offset": 0}},
+        {"ok": {"pid": 7, "oldFd": 0, "newFd": 1, "descriptionId": 1}},
+        {"ok": {"pid": 7, "fd": 1, "descriptionId": 1, "previousOffset": 0, "bytes": 4, "nextOffset": 4}},
+        {"ok": {"pid": 7, "fd": 2, "descriptionId": 2, "objectId": 42, "offset": 0}},
+        {"ok": {"pid": 7, "fd": 2, "descriptionId": 2, "previousOffset": 0, "bytes": 2, "nextOffset": 2}},
+        {"ok": {"pid": 7, "oldFd": 0, "newFd": 2, "descriptionId": 1, "replaced": true, "releasedDescriptionId": 2}},
+        {"ok": {"parentPid": 7, "childPid": 8, "copiedDescriptors": 3}},
+        {"ok": {"pid": 8, "fd": 2, "descriptionId": 1, "previousOffset": 4, "bytes": 3, "nextOffset": 7}},
+        {"ok": {"pid": 8, "oldFd": 1, "newFd": 1, "descriptionId": 1, "replaced": false, "releasedDescriptionId": null}},
+        {"ok": {"pid": 7, "fd": 0, "descriptionId": 1, "remainingReferences": 5, "descriptionClosed": false}},
+        {"ok": {"pid": 7, "fd": 1, "descriptionId": 1, "remainingReferences": 4, "descriptionClosed": false}},
+        {"ok": {"pid": 7, "fd": 2, "descriptionId": 1, "remainingReferences": 3, "descriptionClosed": false}},
+        {"ok": {"pid": 8, "fd": 0, "descriptionId": 1, "remainingReferences": 2, "descriptionClosed": false}},
+        {"ok": {"pid": 8, "fd": 1, "descriptionId": 1, "remainingReferences": 1, "descriptionClosed": false}},
+        {"ok": {"pid": 8, "fd": 2, "descriptionId": 1, "remainingReferences": 0, "descriptionClosed": true}}
+      ],
+      "restoreAfter": [4, 9],
+      "finalSnapshot": {
+        "version": 1,
+        "config": {"maxTables": 4, "maxDescriptorsPerTable": 4, "maxOpenDescriptions": 4},
+        "nextDescriptionId": 3,
+        "tables": [{"pid": 7, "bindings": []}, {"pid": 8, "bindings": []}],
+        "descriptions": [],
+        "history": [
+          {"kind": "table.create", "pid": 7},
+          {"kind": "open", "pid": 7, "objectId": 42},
+          {"kind": "dup", "pid": 7, "oldFd": 0},
+          {"kind": "advance", "pid": 7, "fd": 1, "bytes": 4},
+          {"kind": "open", "pid": 7, "objectId": 42},
+          {"kind": "advance", "pid": 7, "fd": 2, "bytes": 2},
+          {"kind": "dup2", "pid": 7, "oldFd": 0, "newFd": 2},
+          {"kind": "table.clone", "parentPid": 7, "childPid": 8},
+          {"kind": "advance", "pid": 8, "fd": 2, "bytes": 3},
+          {"kind": "dup2", "pid": 8, "oldFd": 1, "newFd": 1},
+          {"kind": "close", "pid": 7, "fd": 0},
+          {"kind": "close", "pid": 7, "fd": 1},
+          {"kind": "close", "pid": 7, "fd": 2},
+          {"kind": "close", "pid": 8, "fd": 0},
+          {"kind": "close", "pid": 8, "fd": 1},
+          {"kind": "close", "pid": 8, "fd": 2}
+        ]
+      }
+    },
+    {
+      "id": "atomic-rejections-and-description-id-nonreuse",
+      "config": {"maxTables": 1.0, "maxDescriptorsPerTable": 2e0, "maxOpenDescriptions": 1.0},
+      "operations": [
+        {"kind": "table.create", "pid": 1},
+        {"kind": "open", "pid": 1, "objectId": 1.0000000000000001},
+        {"kind": "table.create", "pid": 9007199254740992},
+        {"kind": "open", "pid": 1, "objectId": 5e0},
+        {"kind": "open", "pid": 1, "objectId": 5},
+        {"kind": "dup", "pid": 1, "oldFd": 0},
+        {"kind": "open", "pid": 1, "objectId": 5},
+        {"kind": "advance", "pid": 1, "fd": 0, "bytes": 9007199254740991},
+        {"kind": "advance", "pid": 1, "fd": 1, "bytes": 1},
+        {"kind": "close", "pid": 1, "fd": 1},
+        {"kind": "close", "pid": 1, "fd": 0},
+        {"kind": "open", "pid": 1, "objectId": 5},
+        {"kind": "advance", "pid": 1, "fd": 1, "bytes": 0},
+        {"kind": "dup2", "pid": 1, "oldFd": 0, "newFd": 2},
+        {"kind": "advance", "pid": 9, "fd": 99, "bytes": 0},
+        {"kind": "table.create", "pid": 2},
+        {"kind": "table.clone", "parentPid": 9, "childPid": 2},
+        {"kind": "table.clone", "parentPid": 1, "childPid": 1},
+        {"kind": "dup2", "pid": 1, "oldFd": 0, "newFd": 0}
+      ],
+      "expected": [
+        {"ok": {"pid": 1}},
+        {"error": "E_INVALID_REQUEST", "unchanged": true},
+        {"error": "E_INVALID_REQUEST", "unchanged": true},
+        {"ok": {"pid": 1, "fd": 0, "descriptionId": 1, "objectId": 5, "offset": 0}},
+        {"error": "E_DESCRIPTION_LIMIT", "unchanged": true},
+        {"ok": {"pid": 1, "oldFd": 0, "newFd": 1, "descriptionId": 1}},
+        {"error": "E_DESCRIPTOR_LIMIT", "unchanged": true},
+        {"ok": {"pid": 1, "fd": 0, "descriptionId": 1, "previousOffset": 0, "bytes": 9007199254740991, "nextOffset": 9007199254740991}},
+        {"error": "E_OFFSET_OVERFLOW", "unchanged": true},
+        {"ok": {"pid": 1, "fd": 1, "descriptionId": 1, "remainingReferences": 1, "descriptionClosed": false}},
+        {"ok": {"pid": 1, "fd": 0, "descriptionId": 1, "remainingReferences": 0, "descriptionClosed": true}},
+        {"ok": {"pid": 1, "fd": 0, "descriptionId": 2, "objectId": 5, "offset": 0}},
+        {"error": "E_FD_UNKNOWN", "unchanged": true},
+        {"error": "E_FD_RANGE", "unchanged": true},
+        {"error": "E_TABLE_UNKNOWN", "unchanged": true},
+        {"error": "E_TABLE_LIMIT", "unchanged": true},
+        {"error": "E_TABLE_UNKNOWN", "unchanged": true},
+        {"error": "E_TABLE_EXISTS", "unchanged": true},
+        {"ok": {"pid": 1, "oldFd": 0, "newFd": 0, "descriptionId": 2, "replaced": false, "releasedDescriptionId": null}}
+      ],
+      "restoreAfter": [10, 14],
+      "finalSnapshot": {
+        "version": 1,
+        "config": {"maxTables": 1, "maxDescriptorsPerTable": 2, "maxOpenDescriptions": 1},
+        "nextDescriptionId": 3,
+        "tables": [{"pid": 1, "bindings": [{"fd": 0, "descriptionId": 2}]}],
+        "descriptions": [{"descriptionId": 2, "objectId": 5, "offset": 0, "refCount": 1}],
+        "history": [
+          {"kind": "table.create", "pid": 1},
+          {"kind": "open", "pid": 1, "objectId": 5},
+          {"kind": "dup", "pid": 1, "oldFd": 0},
+          {"kind": "advance", "pid": 1, "fd": 0, "bytes": 9007199254740991},
+          {"kind": "close", "pid": 1, "fd": 1},
+          {"kind": "close", "pid": 1, "fd": 0},
+          {"kind": "open", "pid": 1, "objectId": 5},
+          {"kind": "dup2", "pid": 1, "oldFd": 0, "newFd": 0}
+        ]
+      }
+    }
+  ]
+}

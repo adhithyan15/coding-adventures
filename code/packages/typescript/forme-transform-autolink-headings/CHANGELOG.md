@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Migrate test suite from Vitest to `@coding-adventures/test-bootstrap` and
+  native `node --test` with `--experimental-transform-types` and
+  `--experimental-test-coverage`.
 - Ignores headings inside fenced payloads while retaining the existing heading-only extraction behavior.
 
 ## 1.0.0 — 2026-10-05

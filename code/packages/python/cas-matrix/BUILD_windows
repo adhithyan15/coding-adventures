@@ -1,3 +1,2 @@
-uv venv .venv --quiet --no-project --clear
-uv pip install --python .venv -e ../symbolic-ir -e ../cas-solve -e .[dev] --quiet
-.venv\Scripts\python -m pytest tests/ -v --tb=short
+REM # build-tool: deps=python/symbolic-ir,python/cas-solve
+set PYTHONPATH=src;..\test-bootstrap\src;..\symbolic-ir\src;..\cas-solve\src;tests&& python tests\run_tests.py

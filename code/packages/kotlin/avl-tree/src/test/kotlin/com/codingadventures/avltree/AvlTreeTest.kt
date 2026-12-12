@@ -1,127 +1,135 @@
 package com.codingadventures.avltree
 
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertFalse
-import kotlin.test.assertNull
-import kotlin.test.assertTrue
+import com.codingadventures.testbootstrapkt.l0.L0Runner
+import com.codingadventures.testbootstrapkt.l0.Suite
+import com.codingadventures.testbootstrapkt.l0.Verdict
+import com.codingadventures.testbootstrapkt.l0.expect
+import kotlin.system.exitProcess
 
-class AvlTreeTest {
-    @Test
-    fun rotationsRebalanceTheTree() {
+fun buildSuite(): Suite {
+    val suite = Suite()
+
+    suite.add("avl-tree/rotations-rebalance") {
         var tree = AvlTree.fromValues(listOf(10, 20, 30))
 
-        assertEquals(listOf(10, 20, 30), tree.toSortedArray())
-        assertEquals(20, tree.root?.value)
-        assertTrue(tree.isValidBst())
-        assertTrue(tree.isValidAvl())
-        assertEquals(1, tree.height())
-        assertEquals(3, tree.size())
-        assertEquals(0, tree.balanceFactor(tree.root))
+        expect(tree.toSortedArray()).toEqual(listOf(10, 20, 30))
+        expect(tree.root?.value).toBe(20)
+        expect(tree.isValidBst()).toBeTrue()
+        expect(tree.isValidAvl()).toBeTrue()
+        expect(tree.height()).toBe(1)
+        expect(tree.size()).toBe(3)
+        expect(tree.balanceFactor(tree.root)).toBe(0)
 
         tree = AvlTree.fromValues(listOf(30, 20, 10))
-        assertEquals(20, tree.root?.value)
-        assertTrue(tree.isValidAvl())
+        expect(tree.root?.value).toBe(20)
+        expect(tree.isValidAvl()).toBeTrue()
+        Verdict.Pass
     }
 
-    @Test
-    fun searchAndOrderStatisticsWork() {
+    suite.add("avl-tree/search-and-order-statistics") {
         val tree = AvlTree.fromValues(listOf(40, 20, 60, 10, 30, 50, 70))
 
-        assertEquals(20, tree.search(20)?.value)
-        assertTrue(tree.contains(50))
-        assertEquals(10, tree.minValue())
-        assertEquals(70, tree.maxValue())
-        assertEquals(30, tree.predecessor(40))
-        assertEquals(50, tree.successor(40))
-        assertEquals(40, tree.kthSmallest(4))
-        assertEquals(3, tree.rank(35))
+        expect(tree.search(20)?.value).toBe(20)
+        expect(tree.contains(50)).toBeTrue()
+        expect(tree.minValue()).toBe(10)
+        expect(tree.maxValue()).toBe(70)
+        expect(tree.predecessor(40)).toBe(30)
+        expect(tree.successor(40)).toBe(50)
+        expect(tree.kthSmallest(4)).toBe(40)
+        expect(tree.rank(35)).toBe(3)
 
         val deleted = tree.delete(20)
-        assertFalse(deleted.contains(20))
-        assertTrue(deleted.isValidAvl())
-        assertTrue(tree.contains(20))
+        expect(deleted.contains(20)).toBeFalse()
+        expect(deleted.isValidAvl()).toBeTrue()
+        expect(tree.contains(20)).toBeTrue()
+        Verdict.Pass
     }
 
-    @Test
-    fun emptyTreeAndDuplicatesHandleEdges() {
+    suite.add("avl-tree/empty-tree-and-duplicates") {
         val empty = AvlTree.empty<Int>()
 
-        assertNull(empty.search(1))
-        assertNull(empty.minValue())
-        assertNull(empty.maxValue())
-        assertNull(empty.predecessor(1))
-        assertNull(empty.successor(1))
-        assertNull(empty.kthSmallest(0))
-        assertEquals(0, empty.rank(1))
-        assertEquals(0, empty.balanceFactor(null))
-        assertEquals(-1, empty.height())
-        assertEquals(0, empty.size())
-        assertEquals("AvlTree(root=null, size=0, height=-1)", empty.toString())
+        expect(empty.search(1)).toBeNull()
+        expect(empty.minValue()).toBeNull()
+        expect(empty.maxValue()).toBeNull()
+        expect(empty.predecessor(1)).toBeNull()
+        expect(empty.successor(1)).toBeNull()
+        expect(empty.kthSmallest(0)).toBeNull()
+        expect(empty.rank(1)).toBe(0)
+        expect(empty.balanceFactor(null)).toBe(0)
+        expect(empty.height()).toBe(-1)
+        expect(empty.size()).toBe(0)
+        expect(empty.toString()).toBe("AvlTree(root=null, size=0, height=-1)")
 
         val tree = AvlTree.fromValues(listOf(30, 20, 40, 10, 25, 35, 50))
         val duplicate = tree.insert(25)
-        assertEquals(tree.toSortedArray(), duplicate.toSortedArray())
-        assertEquals(tree.toSortedArray(), tree.delete(999).toSortedArray())
+        expect(duplicate.toSortedArray()).toEqual(tree.toSortedArray())
+        expect(tree.delete(999).toSortedArray()).toEqual(tree.toSortedArray())
+        Verdict.Pass
     }
 
-    @Test
-    fun doubleRotationsAndValidationFailuresAreCovered() {
+    suite.add("avl-tree/double-rotations-and-validation-failures") {
         val leftRight = AvlTree.fromValues(listOf(30, 10, 20))
         val rightLeft = AvlTree.fromValues(listOf(10, 30, 20))
 
-        assertEquals(20, leftRight.root?.value)
-        assertEquals(20, rightLeft.root?.value)
-        assertTrue(leftRight.isValidAvl())
-        assertTrue(rightLeft.isValidAvl())
+        expect(leftRight.root?.value).toBe(20)
+        expect(rightLeft.root?.value).toBe(20)
+        expect(leftRight.isValidAvl()).toBeTrue()
+        expect(rightLeft.isValidAvl()).toBeTrue()
 
         val badOrder = AvlTree(AvlNode(5, left = AvlNode.leaf(6), height = 1, size = 2))
         val badRightOrder = AvlTree(AvlNode(5, right = AvlNode.leaf(4), height = 1, size = 2))
         val badHeight = AvlTree(AvlNode(5, left = AvlNode.leaf(3), height = 99, size = 2))
 
-        assertFalse(badOrder.isValidBst())
-        assertFalse(badOrder.isValidAvl())
-        assertFalse(badRightOrder.isValidBst())
-        assertFalse(badRightOrder.isValidAvl())
-        assertFalse(badHeight.isValidAvl())
+        expect(badOrder.isValidBst()).toBeFalse()
+        expect(badOrder.isValidAvl()).toBeFalse()
+        expect(badRightOrder.isValidBst()).toBeFalse()
+        expect(badRightOrder.isValidAvl()).toBeFalse()
+        expect(badHeight.isValidAvl()).toBeFalse()
+        Verdict.Pass
     }
 
-    @Test
-    fun deleteWithNestedSuccessorAndStaticHelpersWork() {
+    suite.add("avl-tree/delete-nested-successor-and-static-helpers") {
         val tree = AvlTree.fromValues(listOf(5, 3, 8, 7, 9, 6))
 
         val deleted = tree.delete(5)
-        assertEquals(listOf(3, 6, 7, 8, 9), deleted.toSortedArray())
-        assertTrue(deleted.isValidAvl())
-        assertEquals(3, tree.kthSmallest(1))
-        assertEquals(9, tree.kthSmallest(6))
-        assertEquals(1, tree.rank(5))
+        expect(deleted.toSortedArray()).toEqual(listOf(3, 6, 7, 8, 9))
+        expect(deleted.isValidAvl()).toBeTrue()
+        expect(tree.kthSmallest(1)).toBe(3)
+        expect(tree.kthSmallest(6)).toBe(9)
+        expect(tree.rank(5)).toBe(1)
 
         var root: AvlNode<Int>? = null
         root = AvlTree.insertNode(root, 2)
         root = AvlTree.insertNode(root, 1)
         root = AvlTree.insertNode(root, 3)
 
-        assertEquals(2, AvlTree.searchNode(root, 2)?.value)
-        assertEquals(1, AvlTree.minValue(root))
-        assertEquals(3, AvlTree.maxValue(root))
-        assertEquals(2, AvlTree.kthSmallest(root, 2))
-        assertEquals(1, AvlTree.rank(root, 2))
-        assertEquals(0, AvlTree.balanceFactorNode(root))
-        assertTrue(AvlTree.isValidBst(root))
-        assertTrue(AvlTree.isValidAvl(root))
-        assertEquals(listOf(1, 2, 3), AvlTree.toSortedArray(root))
-        assertEquals(listOf(2, 3), AvlTree.toSortedArray(AvlTree.deleteNode(root, 1)))
-        assertNull(AvlTree.deleteNode(null, 1))
+        expect(AvlTree.searchNode(root, 2)?.value).toBe(2)
+        expect(AvlTree.minValue(root)).toBe(1)
+        expect(AvlTree.maxValue(root)).toBe(3)
+        expect(AvlTree.kthSmallest(root, 2)).toBe(2)
+        expect(AvlTree.rank(root, 2)).toBe(1)
+        expect(AvlTree.balanceFactorNode(root)).toBe(0)
+        expect(AvlTree.isValidBst(root)).toBeTrue()
+        expect(AvlTree.isValidAvl(root)).toBeTrue()
+        expect(AvlTree.toSortedArray(root)).toEqual(listOf(1, 2, 3))
+        expect(AvlTree.toSortedArray(AvlTree.deleteNode(root, 1))).toEqual(listOf(2, 3))
+        expect(AvlTree.deleteNode<Int>(null, 1)).toBeNull()
+        Verdict.Pass
     }
 
-    @Test
-    fun referenceComparableValuesRetainSortedOrder() {
+    suite.add("avl-tree/reference-comparable-values") {
         val tree = AvlTree.fromValues(listOf("delta", "alpha", "gamma"))
 
-        assertEquals(listOf("alpha", "delta", "gamma"), tree.toSortedArray())
-        assertEquals("AvlTree(root=delta, size=3, height=1)", tree.toString())
-        assertEquals("gamma", tree.successor("delta"))
-        assertNull(tree.predecessor("alpha"))
+        expect(tree.toSortedArray()).toEqual(listOf("alpha", "delta", "gamma"))
+        expect(tree.toString()).toBe("AvlTree(root=delta, size=3, height=1)")
+        expect(tree.successor("delta")).toBe("gamma")
+        expect(tree.predecessor("alpha")).toBeNull()
+        Verdict.Pass
     }
+
+    return suite
+}
+
+fun main(args: Array<String>) {
+    exitProcess(L0Runner.runMain(buildSuite(), args))
 }

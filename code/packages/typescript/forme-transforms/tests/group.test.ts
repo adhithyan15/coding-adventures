@@ -2,7 +2,7 @@
  * group.test.ts — partition, groupBy, unique.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { partition, groupBy, unique } from "../src/index.js";
 
 describe("partition", () => {

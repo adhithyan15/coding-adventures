@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import {
   ADD,
   MUL,
@@ -20,7 +20,20 @@ import {
   rk4Solve,
   type Binding,
   type Rk4Point,
-} from "../src/index";
+} from "../src/index.js";
+
+function expectThrows(fn: () => unknown, errClass: abstract new (...args: never[]) => Error): void {
+  let caught: unknown;
+  let threw = false;
+  try {
+    fn();
+  } catch (err) {
+    threw = true;
+    caught = err;
+  }
+  expect(threw).toBe(true);
+  expect(caught instanceof errClass).toBe(true);
+}
 
 function evalNumeric(node: IRNode, bindings: readonly Binding[]): number {
   const out = evalNode(node, bindings);
@@ -151,7 +164,7 @@ describe("rk4Solve", () => {
   });
 
   it("reports argument errors", () => {
-    expect(() => rk4Solve([int(0)], [1], [0, 1], 0, evalNumeric)).toThrow(Rk4ArgumentError);
+    expectThrows(() => rk4Solve([int(0)], [1], [0, 1], 0, evalNumeric), Rk4ArgumentError);
     expect(() => rk4Solve([int(0)], [1, 2], [0, 1], 0.1, evalNumeric)).toThrow("y0 has 2 entries");
     expect(() =>
       rk4Solve([int(0)], [1], [0, 1], 0.1, evalNumeric, { stateNames: ["a", "b"] }),
@@ -159,8 +172,10 @@ describe("rk4Solve", () => {
   });
 
   it("reports non-numeric RHS evaluation", () => {
-    expect(() => rk4Solve([sym("unbound")], [1], [0, 0.1], 0.05, evalNumeric, { stateNames: ["y"] }))
-      .toThrow(Rk4EvaluationError);
+    expectThrows(
+      () => rk4Solve([sym("unbound")], [1], [0, 0.1], 0.05, evalNumeric, { stateNames: ["y"] }),
+      Rk4EvaluationError,
+    );
   });
 
   it("simulates an underdamped RLC transient", () => {

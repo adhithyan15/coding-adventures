@@ -2,18 +2,15 @@
   "name": "coding-adventures-loss-functions",
   "version": "1.0.0",
   "description": "Loss functions for machine learning",
-  "main": "dist/index.js",
+  "main": "src/loss_functions.ts",
   "scripts": {
-    "test": "jest"
+    "build": "node node_modules/typescript/bin/tsc",
+    "test": "node node_modules/typescript/bin/tsc -p tsconfig.test.json && node --experimental-test-coverage --test-coverage-exclude=../** --test-coverage-exclude=dist-test/tests/** --test-coverage-lines=80 --test dist-test/tests/*.test.mjs",
+    "test:coverage": "node node_modules/typescript/bin/tsc -p tsconfig.test.json && node --experimental-test-coverage --test-coverage-exclude=../** --test-coverage-exclude=dist-test/tests/** --test-coverage-lines=80 --test dist-test/tests/*.test.mjs"
   },
   "dependencies": {},
   "devDependencies": {
-    "@types/jest": "^29.5.0",
-    "jest": "^29.5.0",
-    "ts-jest": "^29.1.0",
+    "@coding-adventures/test-bootstrap": "file:../test-bootstrap",
     "typescript": "^5.0.0"
-  },
-  "overrides": {
-    "js-yaml": "^3.15.1"
   }
 }

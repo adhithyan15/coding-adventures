@@ -1,0 +1,11 @@
+[package]
+name = "daw-time-fx"
+version = "0.1.0"
+edition = "2021"
+description = "DAW06: Modulated Stereo/Ping-Pong Tape Delay, Multi-Voice Chorus, Through-Zero Flanger, All-Pass Phaser, and 8-Channel Unitary FDN Reverb"
+license = "MIT"
+readme = "README.md"
+
+[dependencies]
+
+[dev-dependencies]

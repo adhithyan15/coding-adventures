@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import {
   ChannelMasterKey,
   OriginatorSigningKey,
@@ -106,9 +106,12 @@ describe("D18T orchestration", () => {
     expect((await store.createEpochChannel(
       fixture.definition, ChannelMasterKey.fromBytes(CURRENT_CMK),
     )).activeEpoch).toBe(0n);
-    await expect(store.createEpochChannel(
-      fixture.definition, ChannelMasterKey.fromBytes(new Uint8Array(32).fill(0x99)),
-    )).rejects.toMatchObject({ code: "conflicting_active_key" });
+    await expectRejectsCode(
+      store.createEpochChannel(
+        fixture.definition, ChannelMasterKey.fromBytes(new Uint8Array(32).fill(0x99)),
+      ),
+      "conflicting_active_key",
+    );
   });
 
   it("migrates a legacy pending state without changing its D18H", async () => {
@@ -148,10 +151,13 @@ describe("D18T orchestration", () => {
     expect(messageVerify(message, fixture.signer.publicKey, NEXT_CMK)).toEqual(utf8("epoch one"));
     expect((await store.commitReserved(fixture.definition, reservation, utf8("epoch one"), fixture.signer)).sequence).toBe(0n);
     expect((await store.state()).pendingHeader).toBeUndefined();
-    await expect(store.reservePublishUsingActiveEpoch(fixture.definition, {
-      messageId: messageId(3), timestampNs: 13n, originatorId: utf8("originator"),
-      contentType: "text/plain", keyEpoch: 0n,
-    }, utf8("old"))).rejects.toMatchObject({ code: "unactivated_epoch" });
+    await expectRejectsCode(
+      store.reservePublishUsingActiveEpoch(fixture.definition, {
+        messageId: messageId(3), timestampNs: 13n, originatorId: utf8("originator"),
+        contentType: "text/plain", keyEpoch: 0n,
+      }, utf8("old")),
+      "unactivated_epoch",
+    );
   });
 
   it("serializes publication and activation through one shared state CAS", async () => {
@@ -163,7 +169,7 @@ describe("D18T orchestration", () => {
       messageId: messageId(4), timestampNs: 14n, originatorId: utf8("originator"), contentType: "text/plain",
     }, utf8("epoch zero first"));
     expect(reservation.header.keyEpoch).toBe(0n);
-    await expect(store.activatePreparedEpoch(fixture.definition, 1n)).rejects.toMatchObject({ code: "pending_append" });
+    await expectRejectsCode(store.activatePreparedEpoch(fixture.definition, 1n), "pending_append");
     await store.commitReserved(fixture.definition, reservation, utf8("epoch zero first"), fixture.signer);
     expect(await store.activatePreparedEpoch(fixture.definition, 1n)).toBe("activated");
 
@@ -211,21 +217,28 @@ describe("D18T orchestration", () => {
     const store = await fixture.store();
     await store.migrateEpochState(fixture.definition, ChannelMasterKey.fromBytes(CURRENT_CMK));
     await store.prepareRotation(fixture.definition, [fixture.receiverB], fixture.rotation());
-    await expect(store.prepareRotation(
-      fixture.definition, [fixture.receiverB], fixture.rotation(new Uint8Array(32).fill(0x32), 0x52),
-    )).rejects.toMatchObject({ code: "conflicting_preparation" });
+    await expectRejectsCode(
+      store.prepareRotation(
+        fixture.definition, [fixture.receiverB], fixture.rotation(new Uint8Array(32).fill(0x32), 0x52),
+      ),
+      "conflicting_preparation",
+    );
 
     const invalid = await new Fixture().initialize();
     const invalidStore = await invalid.store();
     await invalidStore.migrateEpochState(invalid.definition, ChannelMasterKey.fromBytes(CURRENT_CMK));
-    await expect(invalidStore.prepareRotation(invalid.definition, [invalid.receiverA], invalid.rotation()))
-      .rejects.toMatchObject({ code: "invalid_plan" });
+    await expectRejectsCode(
+      invalidStore.prepareRotation(invalid.definition, [invalid.receiverA], invalid.rotation()),
+      "invalid_plan",
+    );
   });
 
   it("rejects non-durable production custody and erases secrets on logical destruction", async () => {
     const fixture = await new Fixture().initialize();
-    await expect(EpochActivationStore.open(fixture.backend, fixture.custody, channelId()))
-      .rejects.toMatchObject({ code: "custody_error" });
+    await expectRejectsCode(
+      EpochActivationStore.open(fixture.backend, fixture.custody, channelId()),
+      "custody_error",
+    );
     const store = await fixture.store();
     await store.migrateEpochState(fixture.definition, ChannelMasterKey.fromBytes(CURRENT_CMK));
     await store.prepareRotation(fixture.definition, [fixture.receiverB], fixture.rotation());
@@ -234,17 +247,18 @@ describe("D18T orchestration", () => {
     await store.applyDestruction(destroyed);
     expect(fixture.custody.retainedKeyCount).toBe(0);
     expect((await store.state()).activeEpoch).toBe(0n);
-    await expect(store.activatePreparedEpoch(destroyed, 1n)).rejects.toMatchObject({ code: "channel_destroyed" });
+    await expectRejectsCode(store.activatePreparedEpoch(destroyed, 1n), "channel_destroyed");
   });
 
   it("fails closed for missing custody, corrupt public records, and epoch order", async () => {
     const missing = await new Fixture().initialize();
     const missingStore = await missing.store();
     await missingStore.migrateEpochState(missing.definition, ChannelMasterKey.fromBytes(CURRENT_CMK));
-    await expect(missingStore.activatePreparedEpoch(missing.definition, 1n))
-      .rejects.toMatchObject({ code: "preparation_missing" });
-    await expect(missingStore.migrateEpochState(missing.definition))
-      .resolves.toMatchObject({ activeEpoch: 0n });
+    await expectRejectsCode(
+      missingStore.activatePreparedEpoch(missing.definition, 1n),
+      "preparation_missing",
+    );
+    expect((await missingStore.migrateEpochState(missing.definition)).activeEpoch).toBe(0n);
 
     const corrupt = await new Fixture().initialize();
     const corruptStore = await corrupt.store();
@@ -257,16 +271,20 @@ describe("D18T orchestration", () => {
       contentType: "application/octet-stream", metadata: {}, body: publicPreparation.planBytes,
       ifAbsent: true,
     });
-    await expect(corruptStore.recoverPreparation(corrupt.definition, 1n))
-      .rejects.toMatchObject({ code: "corrupt_record" });
+    await expectRejectsCode(
+      corruptStore.recoverPreparation(corrupt.definition, 1n),
+      "corrupt_record",
+    );
 
     const advanced = await new Fixture().initialize();
     const advancedStore = await advanced.store();
     await advancedStore.migrateEpochState(advanced.definition, ChannelMasterKey.fromBytes(CURRENT_CMK));
     await advancedStore.prepareRotation(advanced.definition, [advanced.receiverB], advanced.rotation());
     await advancedStore.activatePreparedEpoch(advanced.definition, 1n);
-    await expect(advancedStore.recoverPreparation(advanced.definition, 0n))
-      .rejects.toMatchObject({ code: "decreasing_epoch" });
+    await expectRejectsCode(
+      advancedStore.recoverPreparation(advanced.definition, 0n),
+      "decreasing_epoch",
+    );
   });
 
   it("returns concurrent_update after exactly sixteen activation CAS conflicts", async () => {
@@ -278,8 +296,10 @@ describe("D18T orchestration", () => {
     await store.migrateEpochState(fixture.definition, ChannelMasterKey.fromBytes(CURRENT_CMK));
     await store.prepareRotation(fixture.definition, [fixture.receiverB], fixture.rotation());
     backend.rejectStateCas = true;
-    await expect(store.activatePreparedEpoch(fixture.definition, 1n))
-      .rejects.toMatchObject({ code: "concurrent_update" });
+    await expectRejectsCode(
+      store.activatePreparedEpoch(fixture.definition, 1n),
+      "concurrent_update",
+    );
     expect(backend.rejected).toBe(16);
     expect((await store.state()).activeEpoch).toBe(0n);
   });
@@ -293,8 +313,10 @@ describe("D18T orchestration", () => {
     await new ChannelDefinitionStore(fixture.backend).create(definition);
     const store = await fixture.store();
     await store.migrateEpochState(definition, ChannelMasterKey.fromBytes(CURRENT_CMK));
-    await expect(store.prepareRotation(definition, [fixture.receiverB], fixture.rotation()))
-      .rejects.toMatchObject({ code: "epoch_exhausted" });
+    await expectRejectsCode(
+      store.prepareRotation(definition, [fixture.receiverB], fixture.rotation()),
+      "epoch_exhausted",
+    );
   });
 
   // A baseEpoch at u64::MAX has no successor at all. The D18T roster calls that
@@ -325,8 +347,10 @@ describe("D18T orchestration", () => {
       fixture.backend, doctored, channelId(),
     );
     // newEpoch === activeEpoch (0) reaches the validator with no epoch guard.
-    await expect(doctoredStore.recoverPreparation(fixture.definition, 0n))
-      .rejects.toMatchObject({ code: "epoch_exhausted" });
+    await expectRejectsCode(
+      doctoredStore.recoverPreparation(fixture.definition, 0n),
+      "epoch_exhausted",
+    );
   });
 
   // Custody slots are keyed by (channelId, epoch) and the first writer wins
@@ -353,9 +377,10 @@ describe("D18T orchestration", () => {
       createdAtNs: 1_725_000_000_000_000_000n,
       keyEpoch: 0n,
     });
-    await expect(
+    await expectRejectsCode(
       store.createEpochChannel(impostor, ChannelMasterKey.fromBytes(new Uint8Array(32).fill(0x99))),
-    ).rejects.toMatchObject({ code: "invalid_plan" });
+      "invalid_plan",
+    );
 
     // The slot was never claimed, so the legitimate owner can still open it.
     expect(fixture.custody.retainedKeyCount).toBe(0);
@@ -376,14 +401,23 @@ describe("D18T orchestration", () => {
       keyEpoch: 0n,
     });
     const cmk = ChannelMasterKey.fromBytes(CURRENT_CMK);
-    await expect(store.createEpochChannel(foreign, cmk)).rejects.toMatchObject({
-      code: "invalid_plan",
-    });
+    await expectRejectsCode(store.createEpochChannel(foreign, cmk), "invalid_plan");
     // A destroyed key refuses to hand its bytes back.
     expect(() => cmk.bytes).toThrow();
   });
 
 });
+
+async function expectRejectsCode(promise: Promise<unknown>, expectedCode: string): Promise<void> {
+  let caught: unknown;
+  try {
+    await promise;
+  } catch (err) {
+    caught = err;
+  }
+  expect(caught).toBeDefined();
+  expect((caught as { code?: string }).code).toBe(expectedCode);
+}
 
 class StateCasConflictBackend implements ChannelStorageBackend {
   readonly inner = new MemoryChannelStorage();

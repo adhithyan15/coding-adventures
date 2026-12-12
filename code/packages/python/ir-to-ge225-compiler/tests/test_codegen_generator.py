@@ -5,13 +5,12 @@ Covers: name, validate (valid + invalid IR), generate, protocol check, round-tri
 
 from __future__ import annotations
 
-import pytest
-
+from _harness import raises
 from codegen_core import CodeGenerator
 from compiler_ir import IrImmediate, IrInstruction, IrLabel, IrOp, IrProgram, IrRegister
+
 from ir_to_ge225_compiler import GE225CodeGenerator
 from ir_to_ge225_compiler.codegen import CodeGenError, CompileResult
-
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -113,7 +112,7 @@ class TestGE225CodeGenerator:
 
     def test_generate_bad_ir_raises(self) -> None:
         gen = GE225CodeGenerator()
-        with pytest.raises(CodeGenError):
+        with raises(CodeGenError):
             gen.generate(_bad_opcode_ir())
 
     def test_round_trip_validate_then_generate(self) -> None:

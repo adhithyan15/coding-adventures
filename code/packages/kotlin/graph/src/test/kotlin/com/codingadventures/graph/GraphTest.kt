@@ -1,36 +1,60 @@
 package com.codingadventures.graph
 
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertFalse
-import kotlin.test.assertTrue
-import kotlin.test.assertFailsWith
+import com.codingadventures.testbootstrapkt.l0.BootstrapAssertionError
+import com.codingadventures.testbootstrapkt.l0.FailureIds
+import com.codingadventures.testbootstrapkt.l0.L0Runner
+import com.codingadventures.testbootstrapkt.l0.Suite
+import com.codingadventures.testbootstrapkt.l0.Verdict
+import com.codingadventures.testbootstrapkt.l0.expect
+import com.codingadventures.testbootstrapkt.l0.expectThrown
+import kotlin.system.exitProcess
+
+fun main(args: Array<String>) {
+    val suite = Suite()
+    val t = GraphTest()
+
+    add(suite, "graph/undirectedEdgesAreSymmetric", t::undirectedEdgesAreSymmetric)
+    add(suite, "graph/traversalsUseSharedHelpers", t::traversalsUseSharedHelpers)
+    add(suite, "graph/connectedComponentsSplitDisconnectedSubgraphs", t::connectedComponentsSplitDisconnectedSubgraphs)
+    add(suite, "graph/removingMissingNodeThrows", t::removingMissingNodeThrows)
+    add(suite, "graph/propertyBagsTrackGraphNodeAndEdgeMetadata", t::propertyBagsTrackGraphNodeAndEdgeMetadata)
+
+    exitProcess(L0Runner.runMain(suite, args))
+}
+
+private fun add(suite: Suite, id: String, body: () -> Unit) {
+    suite.add(id) {
+        try {
+            body()
+            Verdict.Pass
+        } catch (e: BootstrapAssertionError) {
+            Verdict.Fail(FailureIds.NOT_DEEP_EQUAL, e.message)
+        }
+    }
+}
 
 class GraphTest {
 
-    @Test
     fun undirectedEdgesAreSymmetric() {
         val graph = Graph()
         graph.addEdge("A", "B", 2.5)
 
-        assertTrue(graph.hasEdge("A", "B"))
-        assertTrue(graph.hasEdge("B", "A"))
-        assertEquals(2.5, graph.edgeWeight("A", "B"))
-        assertEquals(2.5, graph.edgeWeight("B", "A"))
+        expect(graph.hasEdge("A", "B")).toBeTrue()
+        expect(graph.hasEdge("B", "A")).toBeTrue()
+        expect(graph.edgeWeight("A", "B")).toBe(2.5)
+        expect(graph.edgeWeight("B", "A")).toBe(2.5)
     }
 
-    @Test
     fun traversalsUseSharedHelpers() {
         val graph = Graph()
         graph.addEdge("A", "B")
         graph.addEdge("B", "C")
         graph.addEdge("A", "D")
 
-        assertEquals(listOf("A", "B", "D", "C"), graph.breadthFirst("A"))
-        assertEquals(listOf("A", "B", "C", "D"), graph.depthFirst("A"))
+        expect(graph.breadthFirst("A")).toBe(listOf("A", "B", "D", "C"))
+        expect(graph.depthFirst("A")).toBe(listOf("A", "B", "C", "D"))
     }
 
-    @Test
     fun connectedComponentsSplitDisconnectedSubgraphs() {
         val graph = Graph()
         graph.addEdge("A", "B")
@@ -38,50 +62,48 @@ class GraphTest {
         graph.addNode("E")
 
         val components = graph.connectedComponents()
-        assertEquals(3, components.size)
-        assertEquals(setOf("A", "B"), components[0])
-        assertEquals(setOf("C", "D"), components[1])
-        assertEquals(setOf("E"), components[2])
-        assertFalse(graph.isConnected())
+        expect(components.size).toBe(3)
+        expect(components[0]).toBe(setOf("A", "B"))
+        expect(components[1]).toBe(setOf("C", "D"))
+        expect(components[2]).toBe(setOf("E"))
+        expect(graph.isConnected()).toBeFalse()
     }
 
-    @Test
     fun removingMissingNodeThrows() {
         val graph = Graph()
-        assertFailsWith<NodeNotFoundError> { graph.removeNode("missing") }
+        expectThrown { graph.removeNode("missing") }.toThrow<NodeNotFoundError>()
     }
 
-    @Test
     fun propertyBagsTrackGraphNodeAndEdgeMetadata() {
         val graph = Graph()
 
         graph.setGraphProperty("name", "city-map")
         graph.setGraphProperty("version", 1)
-        assertEquals("city-map", graph.graphProperties()["name"])
-        assertEquals(1, graph.graphProperties()["version"])
+        expect(graph.graphProperties()["name"]).toBe("city-map")
+        expect(graph.graphProperties()["version"]).toBe(1)
         graph.removeGraphProperty("version")
-        assertFalse(graph.graphProperties().containsKey("version"))
+        expect(graph.graphProperties().containsKey("version")).toBeFalse()
 
         graph.addNode("A", mapOf("kind" to "input"))
         graph.addNode("A", mapOf("trainable" to false))
         graph.setNodeProperty("A", "slot", 0)
-        assertEquals("input", graph.nodeProperties("A")["kind"])
-        assertEquals(false, graph.nodeProperties("A")["trainable"])
-        assertEquals(0, graph.nodeProperties("A")["slot"])
+        expect(graph.nodeProperties("A")["kind"]).toBe("input")
+        expect(graph.nodeProperties("A")["trainable"]).toBe(false)
+        expect(graph.nodeProperties("A")["slot"]).toBe(0)
         graph.removeNodeProperty("A", "slot")
-        assertFalse(graph.nodeProperties("A").containsKey("slot"))
+        expect(graph.nodeProperties("A").containsKey("slot")).toBeFalse()
 
         graph.addEdge("A", "B", 2.5, mapOf("role" to "distance"))
-        assertEquals("distance", graph.edgeProperties("B", "A")["role"])
-        assertEquals(2.5, graph.edgeProperties("B", "A")["weight"])
+        expect(graph.edgeProperties("B", "A")["role"]).toBe("distance")
+        expect(graph.edgeProperties("B", "A")["weight"]).toBe(2.5)
         graph.setEdgeProperty("B", "A", "weight", 7.0)
-        assertEquals(7.0, graph.edgeWeight("A", "B"))
+        expect(graph.edgeWeight("A", "B")).toBe(7.0)
         graph.setEdgeProperty("A", "B", "trainable", true)
         graph.removeEdgeProperty("A", "B", "role")
-        assertEquals(true, graph.edgeProperties("A", "B")["trainable"])
-        assertFalse(graph.edgeProperties("A", "B").containsKey("role"))
+        expect(graph.edgeProperties("A", "B")["trainable"]).toBe(true)
+        expect(graph.edgeProperties("A", "B").containsKey("role")).toBeFalse()
 
         graph.removeEdge("A", "B")
-        assertFailsWith<EdgeNotFoundError> { graph.edgeProperties("A", "B") }
+        expectThrown { graph.edgeProperties("A", "B") }.toThrow<EdgeNotFoundError>()
     }
 }

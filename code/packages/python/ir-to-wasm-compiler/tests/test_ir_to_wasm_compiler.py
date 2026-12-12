@@ -1,6 +1,10 @@
 from __future__ import annotations
 
-import pytest
+import math
+from functools import partial
+
+from _harness import raises, wrap_test
+from coding_adventures_test_bootstrap import Suite
 from compiler_ir import (
     IDGenerator,
     IrDataDecl,
@@ -373,17 +377,7 @@ def test_compile_f64_sqrt() -> None:
     assert _runtime_result(module, "sqrt_real", [0.25]) == [0.5]
 
 
-@pytest.mark.parametrize(
-    ("opcode", "import_name", "arg", "expected"),
-    [
-        (IrOp.F64_SIN, "f64_sin", 0.0, 0.0),
-        (IrOp.F64_COS, "f64_cos", 0.0, 1.0),
-        (IrOp.F64_ATAN, "f64_atan", 1.0, 0.7853981633974483),
-        (IrOp.F64_LN, "f64_ln", 2.718281828459045, 1.0),
-        (IrOp.F64_EXP, "f64_exp", 1.0, 2.718281828459045),
-    ],
-)
-def test_compile_f64_unary_math_imports(
+def _check_compile_f64_unary_math_imports(
     opcode: IrOp,
     import_name: str,
     arg: float,
@@ -416,7 +410,33 @@ def test_compile_f64_unary_math_imports(
         ("compiler_math", import_name)
     ]
     result = _runtime_result(module, "real_math", [arg], host=WasiHost())
-    assert result == pytest.approx([expected])
+    assert len(result) == 1 and math.isclose(
+        result[0], expected, rel_tol=1e-6, abs_tol=1e-12
+    )
+
+
+def register_parametrized(suite: Suite) -> None:
+    """Register parametrized WASM compiler tests into ``suite``."""
+    mod = __name__
+    for opcode, import_name, arg, expected in (
+        (IrOp.F64_SIN, "f64_sin", 0.0, 0.0),
+        (IrOp.F64_COS, "f64_cos", 0.0, 1.0),
+        (IrOp.F64_ATAN, "f64_atan", 1.0, 0.7853981633974483),
+        (IrOp.F64_LN, "f64_ln", 2.718281828459045, 1.0),
+        (IrOp.F64_EXP, "f64_exp", 1.0, 2.718281828459045),
+    ):
+        suite.add(
+            f"{mod}/test_compile_f64_unary_math_imports.{import_name}",
+            wrap_test(
+                partial(
+                    _check_compile_f64_unary_math_imports,
+                    opcode,
+                    import_name,
+                    arg,
+                    expected,
+                )
+            ),
+        )
 
 
 def test_compile_f64_pow_import() -> None:
@@ -451,7 +471,9 @@ def test_compile_f64_pow_import() -> None:
         ("compiler_math", "f64_pow")
     ]
     result = _runtime_result(module, "real_pow", [9.0, 0.5], host=WasiHost())
-    assert result == pytest.approx([3.0])
+    assert len(result) == 1 and math.isclose(
+        result[0], 3.0, rel_tol=1e-6, abs_tol=1e-12
+    )
 
 
 def test_compile_function_call_and_run_it() -> None:
@@ -528,7 +550,7 @@ def test_compile_function_call_requires_explicit_argument_registers() -> None:
     program.add_instruction(IrInstruction(IrOp.LABEL, [IrLabel("_fn_double")], id=-1))
     program.add_instruction(IrInstruction(IrOp.RET, [], id=gen.next()))
 
-    with pytest.raises(WasmLoweringError, match="explicit argument register"):
+    with raises(WasmLoweringError, match="explicit argument register"):
         IrToWasmCompiler().compile(
             program,
             function_signatures=[
@@ -620,7 +642,7 @@ def test_compile_syscall_exit_uses_wasi_proc_exit() -> None:
         function_signatures=[FunctionSignature(label="_start", param_count=0, export_name="_start")],
     )
 
-    with pytest.raises(ProcExitError) as exc_info:
+    with raises(ProcExitError) as exc_info:
         _runtime_result(module, "_start", [], host=WasiHost())
     assert exc_info.value.exit_code == 7
     assert [imp.name for imp in module.imports] == ["proc_exit"]
@@ -841,7 +863,7 @@ class TestDispatchLoopLowerer:
         program.add_instruction(IrInstruction(IrOp.LABEL, [IrLabel("_start")], id=-1))
         program.add_instruction(IrInstruction(IrOp.HALT, [], id=IDGenerator().next()))
 
-        with pytest.raises(WasmLoweringError, match="unknown lowering strategy"):
+        with raises(WasmLoweringError, match="unknown lowering strategy"):
             IrToWasmCompiler().compile(
                 program,
                 [FunctionSignature(label="_start", param_count=0, export_name="_start")],
@@ -1144,5 +1166,5 @@ class TestValidateForWasm:
         prog = _simple_prog(
             IrInstruction(IrOp.LOAD_IMM, [_reg(1), _imm(2**40)], id=gen.next()),
         )
-        with pytest.raises(WasmLoweringError, match="pre-flight"):
+        with raises(WasmLoweringError, match="pre-flight"):
             IrToWasmCompiler().compile(prog)

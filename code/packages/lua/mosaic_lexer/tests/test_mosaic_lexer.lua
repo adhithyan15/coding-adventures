@@ -1,12 +1,12 @@
 -- Tests for mosaic_lexer
 -- =====================
 --
--- Comprehensive busted test suite for the hand-written Mosaic lexer.
+-- Comprehensive test_bootstrap suite for the hand-written Mosaic lexer.
 --
 -- Coverage:
 --   - Module loads and exposes the public API
 --   - VERSION string is present
---   - Empty input → only EOF
+--   - Empty input -> only EOF
 --   - Whitespace and comments are skipped silently
 --   - All control keywords: component, slot, when, each, as, from, import
 --   - All type keywords: text, number, bool, image, color, node, list, true, false
@@ -19,20 +19,32 @@
 --   - Position tracking (line and col)
 --   - Error handling: unexpected characters, unterminated strings
 
--- Path setup so busted can find the module source
 package.path = (
     "../src/?.lua;"          ..
     "../src/?/init.lua;"     ..
+    "../../test_bootstrap/src/?.lua;" ..
+    "../../test_bootstrap/src/?/init.lua;" ..
     package.path
 )
 
 local lexer = require("coding_adventures.mosaic_lexer")
+local tb = require("coding_adventures.test_bootstrap")
+local Harness, Verdict, Expect = tb.Harness, tb.Verdict, tb.Expect
+local expect = Expect.expect
+
+local suite = Harness.Suite.new()
+
+local function test(id, fn)
+    suite:add(id, function(ctx)
+        fn(ctx)
+        return Verdict.pass()
+    end)
+end
 
 -- ============================================================================
 -- Helpers
 -- ============================================================================
 
---- Extract the type sequence (excluding EOF) from a token list.
 local function types(tokens)
     local out = {}
     for _, tok in ipairs(tokens) do
@@ -41,16 +53,6 @@ local function types(tokens)
     return out
 end
 
---- Extract the value sequence (excluding EOF) from a token list.
-local function values(tokens)
-    local out = {}
-    for _, tok in ipairs(tokens) do
-        if tok.type ~= "EOF" then out[#out + 1] = tok.value end
-    end
-    return out
-end
-
---- Tokenize and assert no error.
 local function lex(src)
     local toks, err = lexer.tokenize(src)
     assert(toks, "unexpected lex error: " .. tostring(err))
@@ -61,355 +63,323 @@ end
 -- Module surface
 -- ============================================================================
 
-describe("mosaic_lexer module", function()
-    it("loads successfully", function()
-        assert.is_not_nil(lexer)
-    end)
+test("module/loads-successfully", function()
+    expect(lexer).to_be_defined()
+end)
 
-    it("exposes VERSION", function()
-        assert.is_string(lexer.VERSION)
-        assert.matches("^%d+%.%d+%.%d+$", lexer.VERSION)
-    end)
+test("module/exposes-semver-version", function()
+    expect(type(lexer.VERSION)).to_be("string")
+    expect(lexer.VERSION:match("^%d+%.%d+%.%d+$") ~= nil).to_be(true)
+end)
 
-    it("exposes tokenize as a function", function()
-        assert.is_function(lexer.tokenize)
-    end)
+test("module/exposes-tokenize-function", function()
+    expect(type(lexer.tokenize)).to_be("function")
+end)
 
-    it("returns two values: tokens and nil on success", function()
-        local toks, err = lexer.tokenize("")
-        assert.is_table(toks)
-        assert.is_nil(err)
-    end)
+test("module/returns-tokens-and-nil-on-success", function()
+    local toks, err = lexer.tokenize("")
+    expect(type(toks)).to_be("table")
+    expect(err).to_be_nil()
 end)
 
 -- ============================================================================
 -- Empty and whitespace inputs
 -- ============================================================================
 
-describe("empty and whitespace inputs", function()
-    it("empty string → only EOF", function()
-        local toks = lex("")
-        assert.equals(1, #toks)
-        assert.equals("EOF", toks[1].type)
-        assert.equals("",    toks[1].value)
-    end)
+test("whitespace/empty-string-only-eof", function()
+    local toks = lex("")
+    expect(#toks).to_be(1)
+    expect(toks[1].type).to_be("EOF")
+    expect(toks[1].value).to_be("")
+end)
 
-    it("whitespace-only → only EOF", function()
-        local toks = lex("   \t\r\n  ")
-        assert.equals(1, #toks)
-        assert.equals("EOF", toks[1].type)
-    end)
+test("whitespace/whitespace-only-eof", function()
+    local toks = lex("   \t\r\n  ")
+    expect(#toks).to_be(1)
+    expect(toks[1].type).to_be("EOF")
+end)
 
-    it("line comment is skipped", function()
-        local toks = lex("// this is a comment\n{}")
-        assert.are.same({"LBRACE", "RBRACE"}, types(toks))
-    end)
+test("whitespace/line-comment-skipped", function()
+    local toks = lex("// this is a comment\n{}")
+    expect(types(toks)).to_equal({"LBRACE", "RBRACE"})
+end)
 
-    it("block comment is skipped", function()
-        local toks = lex("/* skip me */ {}")
-        assert.are.same({"LBRACE", "RBRACE"}, types(toks))
-    end)
+test("whitespace/block-comment-skipped", function()
+    local toks = lex("/* skip me */ {}")
+    expect(types(toks)).to_equal({"LBRACE", "RBRACE"})
+end)
 
-    it("multi-line block comment is skipped", function()
-        local toks = lex("/*\nline1\nline2\n*/ component")
-        assert.are.same({"COMPONENT"}, types(toks))
-    end)
+test("whitespace/multiline-block-comment-skipped", function()
+    local toks = lex("/*\nline1\nline2\n*/ component")
+    expect(types(toks)).to_equal({"COMPONENT"})
 end)
 
 -- ============================================================================
 -- Control keywords
 -- ============================================================================
 
-describe("control keywords", function()
-    it("component → COMPONENT", function()
-        local toks = lex("component")
-        assert.equals("COMPONENT", toks[1].type)
-        assert.equals("component", toks[1].value)
-    end)
+test("control-keywords/component", function()
+    local toks = lex("component")
+    expect(toks[1].type).to_be("COMPONENT")
+    expect(toks[1].value).to_be("component")
+end)
 
-    it("slot → SLOT", function()
-        local toks = lex("slot")
-        assert.equals("SLOT", toks[1].type)
-    end)
+test("control-keywords/slot", function()
+    expect(lex("slot")[1].type).to_be("SLOT")
+end)
 
-    it("when → WHEN", function()
-        local toks = lex("when")
-        assert.equals("WHEN", toks[1].type)
-    end)
+test("control-keywords/when", function()
+    expect(lex("when")[1].type).to_be("WHEN")
+end)
 
-    it("each → EACH", function()
-        local toks = lex("each")
-        assert.equals("EACH", toks[1].type)
-    end)
+test("control-keywords/each", function()
+    expect(lex("each")[1].type).to_be("EACH")
+end)
 
-    it("as → AS", function()
-        local toks = lex("as")
-        assert.equals("AS", toks[1].type)
-    end)
+test("control-keywords/as", function()
+    expect(lex("as")[1].type).to_be("AS")
+end)
 
-    it("from → FROM", function()
-        local toks = lex("from")
-        assert.equals("FROM", toks[1].type)
-    end)
+test("control-keywords/from", function()
+    expect(lex("from")[1].type).to_be("FROM")
+end)
 
-    it("import → IMPORT", function()
-        local toks = lex("import")
-        assert.equals("IMPORT", toks[1].type)
-    end)
+test("control-keywords/import", function()
+    expect(lex("import")[1].type).to_be("IMPORT")
 end)
 
 -- ============================================================================
 -- Type keywords
 -- ============================================================================
 
-describe("type keywords", function()
-    local type_kws = {"text", "number", "bool", "image", "color", "node", "list", "true", "false"}
-    for _, kw in ipairs(type_kws) do
-        it(kw .. " → KEYWORD", function()
-            local toks = lex(kw)
-            assert.equals("KEYWORD", toks[1].type)
-            assert.equals(kw, toks[1].value)
-        end)
-    end
-end)
+local type_kws = {"text", "number", "bool", "image", "color", "node", "list", "true", "false"}
+for _, kw in ipairs(type_kws) do
+    test("type-keywords/" .. kw, function()
+        local toks = lex(kw)
+        expect(toks[1].type).to_be("KEYWORD")
+        expect(toks[1].value).to_be(kw)
+    end)
+end
 
 -- ============================================================================
 -- Structural tokens
 -- ============================================================================
 
-describe("structural tokens", function()
-    it("{ → LBRACE", function()
-        assert.equals("LBRACE", lex("{")[1].type)
-    end)
+test("structural/lbrace", function()
+    expect(lex("{")[1].type).to_be("LBRACE")
+end)
 
-    it("} → RBRACE", function()
-        assert.equals("RBRACE", lex("}")[1].type)
-    end)
+test("structural/rbrace", function()
+    expect(lex("}")[1].type).to_be("RBRACE")
+end)
 
-    it("< → LANGLE", function()
-        assert.equals("LANGLE", lex("<")[1].type)
-    end)
+test("structural/langle", function()
+    expect(lex("<")[1].type).to_be("LANGLE")
+end)
 
-    it("> → RANGLE", function()
-        assert.equals("RANGLE", lex(">")[1].type)
-    end)
+test("structural/rangle", function()
+    expect(lex(">")[1].type).to_be("RANGLE")
+end)
 
-    it(": → COLON", function()
-        assert.equals("COLON", lex(":")[1].type)
-    end)
+test("structural/colon", function()
+    expect(lex(":")[1].type).to_be("COLON")
+end)
 
-    it("; → SEMICOLON", function()
-        assert.equals("SEMICOLON", lex(";")[1].type)
-    end)
+test("structural/semicolon", function()
+    expect(lex(";")[1].type).to_be("SEMICOLON")
+end)
 
-    it("@ → AT", function()
-        assert.equals("AT", lex("@")[1].type)
-    end)
+test("structural/at", function()
+    expect(lex("@")[1].type).to_be("AT")
+end)
 
-    it(", → COMMA", function()
-        assert.equals("COMMA", lex(",")[1].type)
-    end)
+test("structural/comma", function()
+    expect(lex(",")[1].type).to_be("COMMA")
+end)
 
-    it(". → DOT", function()
-        assert.equals("DOT", lex(".")[1].type)
-    end)
+test("structural/dot", function()
+    expect(lex(".")[1].type).to_be("DOT")
+end)
 
-    it("= → EQUALS", function()
-        assert.equals("EQUALS", lex("=")[1].type)
-    end)
+test("structural/equals", function()
+    expect(lex("=")[1].type).to_be("EQUALS")
+end)
 
-    it("all structural in sequence", function()
-        local toks = lex("{}:<>;@,.")
-        assert.are.same(
-            {"LBRACE","RBRACE","COLON","LANGLE","RANGLE","SEMICOLON","AT","COMMA","DOT"},
-            types(toks)
-        )
-    end)
+test("structural/all-in-sequence", function()
+    local toks = lex("{}:<>;@,.")
+    expect(types(toks)).to_equal(
+        {"LBRACE","RBRACE","COLON","LANGLE","RANGLE","SEMICOLON","AT","COMMA","DOT"}
+    )
 end)
 
 -- ============================================================================
 -- String literals
 -- ============================================================================
 
-describe("string literals", function()
-    it("simple string", function()
-        local toks = lex('"hello"')
-        assert.equals("STRING", toks[1].type)
-        assert.equals("hello",  toks[1].value)
-    end)
+test("strings/simple-string", function()
+    local toks = lex('"hello"')
+    expect(toks[1].type).to_be("STRING")
+    expect(toks[1].value).to_be("hello")
+end)
 
-    it("empty string", function()
-        local toks = lex('""')
-        assert.equals("STRING", toks[1].type)
-        assert.equals("",       toks[1].value)
-    end)
+test("strings/empty-string", function()
+    local toks = lex('""')
+    expect(toks[1].type).to_be("STRING")
+    expect(toks[1].value).to_be("")
+end)
 
-    it("string with escape sequences preserved as-is", function()
-        local toks = lex('"a\\nb"')
-        assert.equals("STRING", toks[1].type)
-        assert.equals("a\\nb",  toks[1].value)
-    end)
+test("strings/escape-sequences-preserved", function()
+    local toks = lex('"a\\nb"')
+    expect(toks[1].type).to_be("STRING")
+    expect(toks[1].value).to_be("a\\nb")
+end)
 
-    it("string with embedded escaped quote", function()
-        local toks = lex('"say \\"hi\\""')
-        assert.equals("STRING", toks[1].type)
-    end)
+test("strings/embedded-escaped-quote", function()
+    local toks = lex('"say \\"hi\\""')
+    expect(toks[1].type).to_be("STRING")
+end)
 
-    it("string with unicode escape", function()
-        local toks = lex('"\\u0041"')
-        assert.equals("STRING",   toks[1].type)
-        assert.equals("\\u0041", toks[1].value)
-    end)
+test("strings/unicode-escape", function()
+    local toks = lex('"\\u0041"')
+    expect(toks[1].type).to_be("STRING")
+    expect(toks[1].value).to_be("\\u0041")
 end)
 
 -- ============================================================================
 -- HEX_COLOR
 -- ============================================================================
 
-describe("HEX_COLOR tokens", function()
-    it("#rrggbb → HEX_COLOR", function()
-        local toks = lex("#2563eb")
-        assert.equals("HEX_COLOR", toks[1].type)
-        assert.equals("#2563eb",   toks[1].value)
-    end)
+test("hex-color/rrggbb", function()
+    local toks = lex("#2563eb")
+    expect(toks[1].type).to_be("HEX_COLOR")
+    expect(toks[1].value).to_be("#2563eb")
+end)
 
-    it("#rgb → HEX_COLOR", function()
-        local toks = lex("#fff")
-        assert.equals("HEX_COLOR", toks[1].type)
-        assert.equals("#fff",      toks[1].value)
-    end)
+test("hex-color/rgb", function()
+    local toks = lex("#fff")
+    expect(toks[1].type).to_be("HEX_COLOR")
+    expect(toks[1].value).to_be("#fff")
+end)
 
-    it("#rrggbbaa → HEX_COLOR", function()
-        local toks = lex("#ff000080")
-        assert.equals("HEX_COLOR", toks[1].type)
-        assert.equals("#ff000080", toks[1].value)
-    end)
+test("hex-color/rrggbbaa", function()
+    local toks = lex("#ff000080")
+    expect(toks[1].type).to_be("HEX_COLOR")
+    expect(toks[1].value).to_be("#ff000080")
+end)
 
-    it("color inside property: background: #2563eb;", function()
-        local toks = lex("background: #2563eb;")
-        assert.are.same({"NAME","COLON","HEX_COLOR","SEMICOLON"}, types(toks))
-    end)
+test("hex-color/inside-property", function()
+    local toks = lex("background: #2563eb;")
+    expect(types(toks)).to_equal({"NAME","COLON","HEX_COLOR","SEMICOLON"})
 end)
 
 -- ============================================================================
 -- DIMENSION and NUMBER
 -- ============================================================================
 
-describe("DIMENSION tokens", function()
-    it("16dp → DIMENSION", function()
-        local toks = lex("16dp")
-        assert.equals("DIMENSION", toks[1].type)
-        assert.equals("16dp",      toks[1].value)
-    end)
-
-    it("1.5sp → DIMENSION", function()
-        local toks = lex("1.5sp")
-        assert.equals("DIMENSION", toks[1].type)
-        assert.equals("1.5sp",     toks[1].value)
-    end)
-
-    it("100% → DIMENSION", function()
-        local toks = lex("100%")
-        assert.equals("DIMENSION", toks[1].type)
-        assert.equals("100%",      toks[1].value)
-    end)
-
-    it("24px → DIMENSION", function()
-        local toks = lex("24px")
-        assert.equals("DIMENSION", toks[1].type)
-        assert.equals("24px",      toks[1].value)
-    end)
+test("dimension/16dp", function()
+    local toks = lex("16dp")
+    expect(toks[1].type).to_be("DIMENSION")
+    expect(toks[1].value).to_be("16dp")
 end)
 
-describe("NUMBER tokens", function()
-    it("42 → NUMBER", function()
-        local toks = lex("42")
-        assert.equals("NUMBER", toks[1].type)
-        assert.equals("42",     toks[1].value)
-    end)
+test("dimension/1.5sp", function()
+    local toks = lex("1.5sp")
+    expect(toks[1].type).to_be("DIMENSION")
+    expect(toks[1].value).to_be("1.5sp")
+end)
 
-    it("-3.14 → NUMBER", function()
-        local toks = lex("-3.14")
-        assert.equals("NUMBER", toks[1].type)
-        assert.equals("-3.14",  toks[1].value)
-    end)
+test("dimension/100-percent", function()
+    local toks = lex("100%")
+    expect(toks[1].type).to_be("DIMENSION")
+    expect(toks[1].value).to_be("100%")
+end)
 
-    it("0 → NUMBER", function()
-        local toks = lex("0")
-        assert.equals("NUMBER", toks[1].type)
-        assert.equals("0",      toks[1].value)
-    end)
+test("dimension/24px", function()
+    local toks = lex("24px")
+    expect(toks[1].type).to_be("DIMENSION")
+    expect(toks[1].value).to_be("24px")
+end)
+
+test("number/42", function()
+    local toks = lex("42")
+    expect(toks[1].type).to_be("NUMBER")
+    expect(toks[1].value).to_be("42")
+end)
+
+test("number/negative-3.14", function()
+    local toks = lex("-3.14")
+    expect(toks[1].type).to_be("NUMBER")
+    expect(toks[1].value).to_be("-3.14")
+end)
+
+test("number/zero", function()
+    local toks = lex("0")
+    expect(toks[1].type).to_be("NUMBER")
+    expect(toks[1].value).to_be("0")
 end)
 
 -- ============================================================================
 -- NAME tokens
 -- ============================================================================
 
-describe("NAME tokens", function()
-    it("plain identifier", function()
-        local toks = lex("Column")
-        assert.equals("NAME",   toks[1].type)
-        assert.equals("Column", toks[1].value)
-    end)
+test("name/plain-identifier", function()
+    local toks = lex("Column")
+    expect(toks[1].type).to_be("NAME")
+    expect(toks[1].value).to_be("Column")
+end)
 
-    it("underscore identifier", function()
-        local toks = lex("_my_var")
-        assert.equals("NAME",    toks[1].type)
-        assert.equals("_my_var", toks[1].value)
-    end)
+test("name/underscore-identifier", function()
+    local toks = lex("_my_var")
+    expect(toks[1].type).to_be("NAME")
+    expect(toks[1].value).to_be("_my_var")
+end)
 
-    it("CSS-style hyphenated name", function()
-        local toks = lex("corner-radius")
-        assert.equals("NAME",          toks[1].type)
-        assert.equals("corner-radius", toks[1].value)
-    end)
+test("name/css-hyphenated-name", function()
+    local toks = lex("corner-radius")
+    expect(toks[1].type).to_be("NAME")
+    expect(toks[1].value).to_be("corner-radius")
+end)
 
-    it("a11y-label hyphenated name", function()
-        local toks = lex("a11y-label")
-        assert.equals("NAME",       toks[1].type)
-        assert.equals("a11y-label", toks[1].value)
-    end)
+test("name/a11y-label-hyphenated-name", function()
+    local toks = lex("a11y-label")
+    expect(toks[1].type).to_be("NAME")
+    expect(toks[1].value).to_be("a11y-label")
 end)
 
 -- ============================================================================
 -- Position tracking
 -- ============================================================================
 
-describe("position tracking", function()
-    it("tracks column on single line", function()
-        -- component Foo
-        -- ^col=1    ^col=11
-        local toks = lex("component Foo")
-        assert.equals(1,  toks[1].col)
-        assert.equals(11, toks[2].col)
-    end)
+test("position/tracks-column-on-single-line", function()
+    local toks = lex("component Foo")
+    expect(toks[1].col).to_be(1)
+    expect(toks[2].col).to_be(11)
+end)
 
-    it("all tokens on single line have line=1", function()
-        local toks = lex("component Foo { }")
-        for _, tok in ipairs(toks) do
-            assert.equals(1, tok.line)
-        end
-    end)
+test("position/all-tokens-on-single-line-have-line-1", function()
+    local toks = lex("component Foo { }")
+    for _, tok in ipairs(toks) do
+        expect(tok.line).to_be(1)
+    end
+end)
 
-    it("line number increments after newline", function()
-        local toks = lex("component\nFoo")
-        assert.equals(1, toks[1].line)
-        assert.equals(2, toks[2].line)
-    end)
+test("position/line-number-increments-after-newline", function()
+    local toks = lex("component\nFoo")
+    expect(toks[1].line).to_be(1)
+    expect(toks[2].line).to_be(2)
+end)
 
-    it("col resets to 1 after newline", function()
-        local toks = lex("component\nFoo")
-        assert.equals(1, toks[2].col)
-    end)
+test("position/col-resets-to-1-after-newline", function()
+    local toks = lex("component\nFoo")
+    expect(toks[2].col).to_be(1)
 end)
 
 -- ============================================================================
 -- Full component round-trip
 -- ============================================================================
 
-describe("full component tokenization", function()
-    it("tokenizes a complete component declaration", function()
-        local src = [[
+test("component/complete-component-declaration", function()
+    local src = [[
 component ProfileCard {
   slot name: text;
   slot count: number = 0;
@@ -418,78 +388,67 @@ component ProfileCard {
   }
 }
 ]]
-        local toks = lex(src)
-        -- Verify overall token count is reasonable
-        assert.truthy(#toks > 15)
+    local toks = lex(src)
+    expect(#toks).to_be_greater_than(15)
+    expect(toks[1].type).to_be("COMPONENT")
+    expect(toks[1].value).to_be("component")
+    expect(toks[2].type).to_be("NAME")
+    expect(toks[2].value).to_be("ProfileCard")
+    expect(toks[#toks].type).to_be("EOF")
+end)
 
-        -- First token must be COMPONENT
-        assert.equals("COMPONENT", toks[1].type)
-        assert.equals("component", toks[1].value)
+test("component/when-block", function()
+    local src = 'when @active { Text { content: "Online"; } }'
+    local toks = lex(src)
+    local t = types(toks)
+    expect(t[1]).to_be("WHEN")
+    expect(t[2]).to_be("AT")
+    expect(t[3]).to_be("NAME")
+    expect(t[4]).to_be("LBRACE")
+end)
 
-        -- Second token must be NAME = "ProfileCard"
-        assert.equals("NAME",        toks[2].type)
-        assert.equals("ProfileCard", toks[2].value)
+test("component/each-block", function()
+    local src = 'each @items as item { }'
+    local toks = lex(src)
+    expect(types(toks)).to_equal({"EACH","AT","NAME","AS","NAME","LBRACE","RBRACE"})
+end)
 
-        -- Last token must be EOF
-        assert.equals("EOF", toks[#toks].type)
-    end)
+test("component/list-of-text-slot-type", function()
+    local src = "list<text>"
+    local toks = lex(src)
+    expect(types(toks)).to_equal({"KEYWORD","LANGLE","KEYWORD","RANGLE"})
+    expect(toks[1].value).to_be("list")
+    expect(toks[3].value).to_be("text")
+end)
 
-    it("tokenizes when block correctly", function()
-        local src = 'when @active { Text { content: "Online"; } }'
-        local toks = lex(src)
-        local t = types(toks)
-        assert.equals("WHEN", t[1])
-        assert.equals("AT",   t[2])
-        assert.equals("NAME", t[3])
-        assert.equals("LBRACE", t[4])
-    end)
-
-    it("tokenizes each block correctly", function()
-        local src = 'each @items as item { }'
-        local toks = lex(src)
-        assert.are.same(
-            {"EACH","AT","NAME","AS","NAME","LBRACE","RBRACE"},
-            types(toks)
-        )
-    end)
-
-    it("tokenizes list<text> slot type", function()
-        local src = "list<text>"
-        local toks = lex(src)
-        assert.are.same({"KEYWORD","LANGLE","KEYWORD","RANGLE"}, types(toks))
-        assert.equals("list", toks[1].value)
-        assert.equals("text", toks[3].value)
-    end)
-
-    it("tokenizes property with dimension value", function()
-        local src = "padding: 16dp;"
-        local toks = lex(src)
-        assert.are.same({"NAME","COLON","DIMENSION","SEMICOLON"}, types(toks))
-        assert.equals("16dp", toks[3].value)
-    end)
+test("component/property-with-dimension-value", function()
+    local src = "padding: 16dp;"
+    local toks = lex(src)
+    expect(types(toks)).to_equal({"NAME","COLON","DIMENSION","SEMICOLON"})
+    expect(toks[3].value).to_be("16dp")
 end)
 
 -- ============================================================================
 -- Error handling
 -- ============================================================================
 
-describe("error handling", function()
-    it("returns nil, errmsg on unexpected character", function()
-        local toks, err = lexer.tokenize("^")
-        assert.is_nil(toks)
-        assert.is_string(err)
-        assert.truthy(err:find("unexpected character"))
-    end)
-
-    it("returns nil, errmsg on unterminated string", function()
-        local toks, err = lexer.tokenize('"hello')
-        assert.is_nil(toks)
-        assert.is_string(err)
-    end)
-
-    it("returns nil, errmsg on unterminated block comment", function()
-        local toks, err = lexer.tokenize("/* not closed")
-        assert.is_nil(toks)
-        assert.is_string(err)
-    end)
+test("errors/unexpected-character", function()
+    local toks, err = lexer.tokenize("^")
+    expect(toks).to_be_nil()
+    expect(type(err)).to_be("string")
+    expect(err).to_contain("unexpected character")
 end)
+
+test("errors/unterminated-string", function()
+    local toks, err = lexer.tokenize('"hello')
+    expect(toks).to_be_nil()
+    expect(type(err)).to_be("string")
+end)
+
+test("errors/unterminated-block-comment", function()
+    local toks, err = lexer.tokenize("/* not closed")
+    expect(toks).to_be_nil()
+    expect(type(err)).to_be("string")
+end)
+
+os.exit(Harness.run_main(suite), true)

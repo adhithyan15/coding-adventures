@@ -21,7 +21,7 @@
  *   8. **EOF is always last** -- the last token in every result is EOF
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { tokenizeBrainfuck } from "../src/lexer.js";
 import type { Token } from "@coding-adventures/lexer";
 

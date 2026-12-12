@@ -1,3 +1,7 @@
+---
+category: Repo policy / workflow reminders
+---
+
 # Accumulator-PR pattern: GitHub auto-deletes the head branch on merge — a push right after merge silently recreates an empty-history branch with no PR
 
 Running a "keep adding commits to one PR" loop (per explicit user instruction, see

@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from fractions import Fraction
 
-import pytest
+from _harness import raises
 from polynomial import (
     add,
     deriv,
@@ -231,7 +231,7 @@ class TestNormalization:
         assert normalize(log[0]) == ()
 
     def test_zero_denominator_raises(self):
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             hermite_reduce(P(1), ())
 
 

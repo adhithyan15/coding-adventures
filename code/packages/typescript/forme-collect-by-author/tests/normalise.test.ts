@@ -2,7 +2,7 @@
  * normalise.test.ts — author-string normalisation rules.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { normaliseAuthor } from "../src/index.js";
 
 describe("normaliseAuthor — basic", () => {
@@ -71,7 +71,7 @@ describe("normaliseAuthor — security hardening", () => {
   it("output always matches /^[a-z0-9-]*$/", () => {
     const cases = ["<x>", "Ada & Charles", `"q"`, "../x", "\x00\x01", "夏目漱石"];
     for (const c of cases) {
-      expect(normaliseAuthor(c)).toMatch(/^[a-z0-9-]*$/);
+      expect(/^[a-z0-9-]*$/.test(normaliseAuthor(c))).toBe(true);
     }
   });
 });

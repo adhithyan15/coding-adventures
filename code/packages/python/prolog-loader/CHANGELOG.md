@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Port test suite from `pytest` / `pytest-cov` to zero-dependency `coding_adventures_test_bootstrap` TAP v14 runner (`tests/test_prolog_loader.py`).
 - adapt source-level standard stream aliases and richer stream options,
   including `user_input`, `user_output`, `user_error`, `reposition/1`,
   `eof_action/1`, `buffer/1`, and `close_on_abort/1`

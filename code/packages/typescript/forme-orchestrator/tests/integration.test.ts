@@ -6,7 +6,7 @@
  * Plus error/cancellation/dispose paths around it.
  */
 
-import { describe, it, expect, vi } from "vitest";
+import { describe, it, expect, vi } from "./test-helpers.js";
 import {
   KERNEL_API_VERSION,
   Kinds,

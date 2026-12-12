@@ -2,7 +2,7 @@
  * Tests for MOSFET transistors (NMOS and PMOS).
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { NMOS, PMOS } from "../src/mosfet.js";
 import { MOSFETRegion } from "../src/types.js";
 

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from _harness import register_module_tests
+from coding_adventures_test_bootstrap import Suite, run_main
 from symbolic_ir import ADD, MUL, IRApply, IRInteger, IRSymbol
 
 from cas_pattern_matching import Blank, Pattern, match
@@ -50,3 +52,14 @@ def test_two_patterns_in_one_expr() -> None:
     assert bindings is not None
     assert bindings["x"] == IRInteger(2)
     assert bindings["y"] == IRInteger(3)
+
+
+def register_tests(suite: Suite) -> None:
+    """Register all match_pattern tests into ``suite``."""
+    register_module_tests(suite, "match_pattern", globals())
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))

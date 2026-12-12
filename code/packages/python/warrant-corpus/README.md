@@ -166,8 +166,12 @@ section 2.2's limits (error types of 1 to 64 distinct cases, records of 1 to 32 
 constructors of at most 8 fields, no declared name that is a built-in), with the code of the context reading it
 (`type` for `v2-value`, `ill-typed` for `v2-ir`, `descriptor` for `v2-domain`, `corpus` for `v2-chunk` and a fault);
 an undefined level name in a suite's, fault's or op's `requires` is a corpus error, never `level-missing`; and a
-suite row whose `claim` is not one or two legal names is `corpus` (`chunks.chunk_file_name`, section 5.5). It does **not** yet read a v2 corpus, binding, session or manifest (slice S6b), and `python/ct-compare` still
-runs `warrant-corpus-v1` (slice S6c).
+suite row whose `claim` is not one or two legal names is `corpus`
+(`chunks.chunk_file_name`, section 5.5). The pure S6b binding reader now
+validates the lane-neutral `v2-binding` conformance vectors. Runtime v2 corpus
+loading, import/source checks, session and manifest handling, and the four
+runner-side negative/alias fixtures remain separate S6b work.
+`python/ct-compare` still runs `warrant-corpus-v1` (slice S6c).
 
 ### Running the v2 conformance kit
 
@@ -182,9 +186,11 @@ assert report.ok                      # every category accounted for, nothing fa
 
 A lane runs a case if and only if its `requires` is a subset of the levels it implements (`ir.core`, `ir.fixed`,
 `ir.tuple`) and skips the rest; per category **run plus skipped equals the index count**. The committed kit has
-1,628 v2 cases: 1,452 in the six categories this lane runs (734 from S5b, 48 from S5e, 670 from S10d at
-`ir.fixed` and `ir.tuple`), **1,452 run, 0 skipped, 0 failed**; and the 176 of `v2-binding` (S5d), a
-category this runner does not know, which is indexed, digest-checked and skipped whole (176 skipped) until S6b.
+1,628 v2 cases: 1,452 in the six evaluator categories this lane runs (734
+from S5b, 48 from S5e, 670 from S10d at `ir.fixed` and `ir.tuple`), plus 176
+`v2-binding` cases (S5d). The binding reader runs and checks all 176 cases
+against their shared expected outcomes; the six evaluator categories remain
+1,452 run, 0 skipped, 0 failed.
 Before S10e the lane skipped 613 of the S10d cases by their `requires` and ran 839. Cases with `also_sequential` are also walked sequentially:
 chunks `0..=c` from product ordinal 0 must equal the committed chunk file, and chunk `c` enumerated alone by
 unranking must equal the walk (about 50 seconds for the 16.7-million-case suite of the kit). A failure line

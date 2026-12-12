@@ -1,5 +1,2 @@
-uv venv --quiet --clear
-uv pip install -e ../paint-instructions --quiet
-uv pip install --no-deps -e .[dev] --quiet
-uv pip install jsonschema pytest pytest-cov ruff mypy --quiet
-uv run --no-project python -m pytest tests/ -v
+where uv >nul 2>&1 && (uv venv .venv --quiet --no-project --clear && uv pip install --python .venv jsonschema ruff --quiet && .venv\Scripts\python.exe -m ruff check src tests) || (python -m ruff check src tests)
+if exist .venv\Scripts\python.exe (set PYTHONPATH=src;..\paint-instructions\src;..\test-bootstrap\src&& .venv\Scripts\python.exe tests\run_tests.py) else (set PYTHONPATH=src;..\paint-instructions\src;..\test-bootstrap\src&& python tests\run_tests.py)

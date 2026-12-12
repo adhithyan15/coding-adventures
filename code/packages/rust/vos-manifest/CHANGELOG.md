@@ -4,6 +4,18 @@ All notable changes to this package are documented here.
 
 ## [0.1.0] - Unreleased
 
+### Added (VOS-D189)
+
+- `warrant::OpFact::exact_natural_pair` adds a checked, alias-resolved signature fact for the exact `(Out, Impl)` successor shape. The existing broad `Impl`-mentioning successor fields remain unchanged; wrong-slot, nested, wrapped, extra-state, reordered-state, and `inout` signatures remain outside the new classification.
+
+### Added (VOS-D021a)
+
+- `warrant::example_calls(text, ops)` walks parsed example expressions and returns their direct bound-operation calls, allowing targeted sabotage plans to bind an example to the exact operation it exercises.
+
+### Added (VOS-D165)
+
+- `warrant::document_module(text)` returns the module name from the parsed Warrant header, so generators can build exact positive TAP ids from document metadata instead of inferring a module name from a crate or path.
+
 ### Fixed (VOS-039c security review, round 2)
 
 - `Analysis::ops` judges "mentions `Impl`" on the RESOLVED type: `mentions_impl` (the literal name `Impl`) is gone, replaced by `coding_adventures_warrant_grammar::evidence::type_mentions`, the generator's own alias resolution, so `model State = Impl`, a chain of aliases, an alias of `Option<Impl>` or `Result<.., E>` and a record with such a field all count.  An unresolvable type counts as a state.  Tests in `tests/warrant.rs`: alias on both sides, one side, a chain, composites, a record field, and an alias of a non-state.

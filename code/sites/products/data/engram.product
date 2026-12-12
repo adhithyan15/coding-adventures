@@ -1,0 +1,93 @@
+{
+  "slug": "engram",
+  "name": "Engram",
+  "line": "Interfaces & Apps",
+  "status": "Live",
+  "evidence": [
+    {
+      "badge": "Tested",
+      "path": "code/packages/rust/engram-core",
+      "note": "179 unit tests on the spaced-repetition core"
+    },
+    {
+      "badge": "Conformance",
+      "path": "code/specs/engram-anki-parity.md",
+      "note": "a parity matrix against Anki Desktop where every row was checked against the code and the gaps are left as No"
+    },
+    {
+      "badge": "Cross-backend",
+      "path": ".github/workflows/release-engram.yml",
+      "note": "v0.4.0 ships a web zip, three desktop builds (macOS, Linux AppImage, Windows) and three Compose builds"
+    }
+  ],
+  "pitch": "Local-first spaced-repetition flashcards with Anki package import and export, built on a shared Rust core and one Mosaic UI.",
+  "why": "The stated goal is that a user can move between Engram and Anki Desktop in either direction without losing anything. Engram is also the proof that Mosaic ships a real product, so its parity document is deliberately candid about what is missing instead of how much exists.",
+  "how": [
+    "engram-core holds the scheduler (SM-2 and FSRS) and the Anki package reader and writer. WASM serves the web app and a C ABI serves the native hosts.",
+    "The UI is composed from Mosaic packages such as the card browser, review card and deck statistics. The app and the component packages were split in #6833.",
+    "A release gate runs an upgrade and corrupt-recovery check on every Engram payload (#18826), because local-first apps have to survive bad data on disk."
+  ],
+  "demo": {
+    "kind": "app",
+    "href": "/coding-adventures/engram/",
+    "label": "Open the live Engram app"
+  },
+  "commands": [
+    {
+      "cmd": "cd code/packages/rust && cargo test -p engram-core",
+      "expected": "test result: ok. 179 passed; 0 failed (the doc-test run reports 0 tests). About 2.5 s after the build."
+    }
+  ],
+  "limitations": [
+    "No LaTeX or MathJax rendering: maths and science decks show raw markup (a rendering spec exists).",
+    "No image occlusion: decks that use it import, but those cards cannot render.",
+    "No audio playback or text-to-speech: sound references are packaged but nothing plays them.",
+    "No AnkiWeb sync, and undo covers only the last review.",
+    "The latest tagged release is v0.4.0 (2026-09-03)."
+  ],
+  "timeline": [
+    {
+      "pr": 303,
+      "date": "2026-03-25",
+      "note": "Five Lattice transpiler bugs found by stress-testing the Engram app."
+    },
+    {
+      "pr": 6828,
+      "date": "2026-06-28",
+      "note": "Anki parity foundation."
+    },
+    {
+      "pr": 6833,
+      "date": "2026-06-28",
+      "note": "Split the Engram Mosaic app from its component package."
+    },
+    {
+      "pr": 13935,
+      "date": "2026-09-02",
+      "note": "Gap analysis for Anki Desktop parity and migration fidelity."
+    },
+    {
+      "pr": 18826,
+      "date": "2026-11-03",
+      "note": "Release gate: upgrade and corrupt-recovery check on every payload."
+    }
+  ],
+  "paths": [
+    "code/programs/mosaic/engram-app",
+    "code/packages/rust/engram-core",
+    "code/packages/rust/engram-anki-package",
+    "code/packages/rust/engram-mosaic-app",
+    "code/programs/typescript/engram-docs",
+    "code/specs/engram-anki-parity.md",
+    "code/specs/engram-app.md",
+    "code/specs/engram-latex-rendering.md",
+    ".github/workflows/deploy-engram.yml",
+    ".github/workflows/release-engram.yml"
+  ],
+  "builtFrom": [
+    "mosaic",
+    "lattice"
+  ],
+  "usedBy": [],
+  "posts": []
+}

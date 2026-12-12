@@ -24,7 +24,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-import pytest
+from _harness import skip_unless
 from twig import resolve_modules, stdlib_path
 
 from twig_beam_compiler import erl_available
@@ -34,10 +34,7 @@ from twig_beam_compiler.compiler import (
     compile_modules,
 )
 
-requires_erl = pytest.mark.skipif(
-    not erl_available(),
-    reason="erl not on PATH",
-)
+requires_erl = skip_unless(erl_available())
 
 
 # ---------------------------------------------------------------------------
@@ -65,8 +62,7 @@ class TestStdlibIoResolutionBeam:
         _write_module(
             tmp_path,
             "user/hello.tw",
-            "(module user/hello (import stdlib/io))\n"
-            "(stdlib/io/println 42)\n",
+            "(module user/hello (import stdlib/io))\n(stdlib/io/println 42)\n",
         )
         modules = resolve_modules("user/hello", search_paths=[tmp_path])
         names = [m.name for m in modules]
@@ -77,8 +73,7 @@ class TestStdlibIoResolutionBeam:
         _write_module(
             tmp_path,
             "user/hello.tw",
-            "(module user/hello (import stdlib/io))\n"
-            "(stdlib/io/println 42)\n",
+            "(module user/hello (import stdlib/io))\n(stdlib/io/println 42)\n",
         )
         modules = resolve_modules("user/hello", search_paths=[tmp_path])
         names = [m.name for m in modules]
@@ -89,8 +84,7 @@ class TestStdlibIoResolutionBeam:
         _write_module(
             tmp_path,
             "user/hello.tw",
-            "(module user/hello (import stdlib/io))\n"
-            "(stdlib/io/println 42)\n",
+            "(module user/hello (import stdlib/io))\n(stdlib/io/println 42)\n",
         )
         modules = resolve_modules("user/hello", search_paths=[tmp_path])
         names = [m.name for m in modules]
@@ -109,15 +103,12 @@ class TestStdlibIoResolutionBeam:
 class TestStdlibIoCompileStructuralBeam:
     """stdlib/io structurally compiles for BEAM (no erl needed)."""
 
-    def test_compile_modules_returns_multi_module_result(
-        self, tmp_path: Path
-    ) -> None:
+    def test_compile_modules_returns_multi_module_result(self, tmp_path: Path) -> None:
         """``compile_modules`` with stdlib/io returns a MultiModuleBeamResult."""
         _write_module(
             tmp_path,
             "user/hello.tw",
-            "(module user/hello (import stdlib/io))\n"
-            "(stdlib/io/println 42)\n",
+            "(module user/hello (import stdlib/io))\n(stdlib/io/println 42)\n",
         )
         modules = resolve_modules("user/hello", search_paths=[tmp_path])
         result = compile_modules(modules, entry_module="user/hello")
@@ -128,8 +119,7 @@ class TestStdlibIoCompileStructuralBeam:
         _write_module(
             tmp_path,
             "user/hello.tw",
-            "(module user/hello (import stdlib/io))\n"
-            "(stdlib/io/println 42)\n",
+            "(module user/hello (import stdlib/io))\n(stdlib/io/println 42)\n",
         )
         modules = resolve_modules("user/hello", search_paths=[tmp_path])
         result = compile_modules(modules, entry_module="user/hello")
@@ -141,8 +131,7 @@ class TestStdlibIoCompileStructuralBeam:
         _write_module(
             tmp_path,
             "user/hello.tw",
-            "(module user/hello (import stdlib/io))\n"
-            "(stdlib/io/println 42)\n",
+            "(module user/hello (import stdlib/io))\n(stdlib/io/println 42)\n",
         )
         modules = resolve_modules("user/hello", search_paths=[tmp_path])
         result = compile_modules(modules, entry_module="user/hello")
@@ -156,8 +145,7 @@ class TestStdlibIoCompileStructuralBeam:
         _write_module(
             tmp_path,
             "user/hello.tw",
-            "(module user/hello (import stdlib/io))\n"
-            "(stdlib/io/println 42)\n",
+            "(module user/hello (import stdlib/io))\n(stdlib/io/println 42)\n",
         )
         modules = resolve_modules("user/hello", search_paths=[tmp_path])
         result = compile_modules(modules, entry_module="user/hello")
@@ -171,8 +159,7 @@ class TestStdlibIoCompileStructuralBeam:
         _write_module(
             tmp_path,
             "user/hello.tw",
-            "(module user/hello (import stdlib/io))\n"
-            "(stdlib/io/println 42)\n",
+            "(module user/hello (import stdlib/io))\n(stdlib/io/println 42)\n",
         )
         modules = resolve_modules("user/hello", search_paths=[tmp_path])
         result = compile_modules(modules, entry_module="user/hello")
@@ -186,8 +173,7 @@ class TestStdlibIoCompileStructuralBeam:
         _write_module(
             tmp_path,
             "user/hello.tw",
-            "(module user/hello (import stdlib/io))\n"
-            "(stdlib/io/println 42)\n",
+            "(module user/hello (import stdlib/io))\n(stdlib/io/println 42)\n",
         )
         modules = resolve_modules("user/hello", search_paths=[tmp_path])
         result = compile_modules(modules, entry_module="user/hello")
@@ -212,6 +198,7 @@ class TestStdlibIoRuntimeBeam:
 
     def _run(self, entry: str, search_dir: Path):
         from twig_beam_compiler.compiler import run_modules
+
         modules = resolve_modules(entry, search_paths=[search_dir])
         return run_modules(modules, entry_module=entry)
 
@@ -220,8 +207,7 @@ class TestStdlibIoRuntimeBeam:
         _write_module(
             tmp_path,
             "user/hello.tw",
-            "(module user/hello (import stdlib/io))\n"
-            "(stdlib/io/println 42)\n",
+            "(module user/hello (import stdlib/io))\n(stdlib/io/println 42)\n",
         )
         result = self._run("user/hello", tmp_path)
         assert result.returncode == 0, result.stderr
@@ -232,8 +218,7 @@ class TestStdlibIoRuntimeBeam:
         _write_module(
             tmp_path,
             "user/hello.tw",
-            "(module user/hello (import stdlib/io))\n"
-            "(stdlib/io/println (+ 17 25))\n",
+            "(module user/hello (import stdlib/io))\n(stdlib/io/println (+ 17 25))\n",
         )
         result = self._run("user/hello", tmp_path)
         assert result.returncode == 0, result.stderr

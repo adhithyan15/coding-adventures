@@ -44,6 +44,19 @@ pub fn plan_rows_missing(res: &Results) -> usize {
 /// the findings about THESE rows, and only these, with [`is_about`].  The set is empty once the
 /// recording of VOS-028c3c commit B lands, and the filter is then a no-op.
 pub fn complete_plan_ids(mut res: Results) -> (Results, BTreeSet<String>) {
+    // This helper builds a fresh, synthetic recording envelope for command tests. Tests that
+    // exercise historical-provenance rejection construct the old metadata explicitly instead.
+    res.meta.version = env!("CARGO_PKG_VERSION").into();
+    if let Some(recording) = &mut res.meta.recording {
+        recording.mode = "record".into();
+        recording.run_id = Some("123".into());
+        recording.run_attempt = Some("1".into());
+        recording.shard = None;
+        recording.shards = Some(64);
+        recording.verifies_sha256 = None;
+    }
+    res.meta.merges.clear();
+    res.meta.regeneration = None;
     let mut fabricated = BTreeSet::new();
     let have: BTreeSet<Id> = res.rows.iter().map(id_of).collect();
     let mut add = Vec::new();

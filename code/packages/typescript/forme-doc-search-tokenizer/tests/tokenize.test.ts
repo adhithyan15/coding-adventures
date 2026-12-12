@@ -2,7 +2,7 @@
  * tokenize.test.ts — top-level pipeline tests.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { tokenize, STOP_WORDS } from "../src/index.js";
 
 describe("tokenize — defaults (no filter, no stem)", () => {

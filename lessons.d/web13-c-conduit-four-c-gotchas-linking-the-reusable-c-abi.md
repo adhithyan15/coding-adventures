@@ -1,3 +1,7 @@
+---
+category: Native extensions & FFI
+---
+
 # WEB13 C++ Conduit — four C++ gotchas linking the reusable C ABI
 
 **Date:** 2026-06-14

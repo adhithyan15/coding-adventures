@@ -8,7 +8,6 @@
     "src/**/*.ts"
   ],
   "exclude": [
-    "tests",
-    "vitest.config.ts"
+    "tests"
   ]
 }

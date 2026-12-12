@@ -2,6 +2,7 @@
 # WD-HARN1c: the shared negative-control checker (code/scripts/warrant_negctl.py) is called by
 # adopter BUILD lines; its tests run here so editing the script reruns them (see repository_inputs.go).
 cargo test -p coding_adventures_warrant_grammar
+cargo test --locked -p coding_adventures_warrant_grammar --example emit_bool_model
 cargo clippy -p coding_adventures_warrant_grammar --all-targets -- -D warnings
 cargo run -q -p coding_adventures_warrant_grammar --example regenerate -- --check
 python3 ../../../scripts/warrant_negctl.py -- cargo test -q -p coding_adventures_warrant_grammar --test self_corpus -- --sabotage always-pass

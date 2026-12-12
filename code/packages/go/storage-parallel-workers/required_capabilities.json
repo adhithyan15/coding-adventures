@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "package": "go/storage-parallel-workers",
+  "capabilities": [],
+  "justification": "The package starts in-process Go goroutines and imports only the local pure scheduler-state model and standard library."
+}

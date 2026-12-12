@@ -1,5 +1,7 @@
 # ADJ95 — defensibility pilot: can Haiku reach Opus-level defensibility with spider + CAS?
 
+> **Item text removed 2026-12** because the source dataset's terms do not permit redistribution; re-fetch by ID from the official release to reproduce. Removed here: raw per-item run files and item/gold text. Aggregates, analysis code and our own findings are kept. See `code/specs/data/BENCHMARK-CONTENT-POLICY.md`. Scripts that need the removed files read them from the directory named by an environment variable (`ADJ99_EXTERNAL_DIR` / `E2_EXTERNAL_DIR`) and exit with a clear message when it is absent.
+
 Refined design (closed-book dropped — proven noise-dominated in ADJ92/94). 10 fresh, stratified,
 text-only exact-match `cais/hle` items (Math×2, Physics×2, CS, Chemistry, Engineering, Biology,
 Humanities, Other), open-book, N=1. **Primary metric = defensibility** (blind Opus judge, 0–5,
@@ -27,12 +29,12 @@ The Opus CAS is built once and shared by `fw-opus` and `fw-haiku/opus-CAS`.
 | fw-opus | 3.5 | 2 | 1 + 1 partial | 10 |
 
 **Accuracy re-scored deterministically** (`rescore_deterministic.json`) — the LLM judge was unreliable
-on hard items: it marked `640` *correct* against gold `432` (divisors), substring-matched "SF9" that
-appeared only as a *rejected* option (LoRaWAN), etc. The corrected accuracy is **flat and low,
+on hard items: it marked a wrong answer *correct* on one item and substring-matched a rejected option as the
+answer on another, etc. The corrected accuracy is **flat and low,
 ~1–2/10 across all arms** — HLE is brutal and **the framework does NOT reliably lift accuracy on this
 set**; the original "fw-haiku/opus-CAS = plain-Opus at 3/10" was largely grader noise (plain-Opus is
 really 2/10). **Defensibility scores are unchanged** (they grade reasoning quality, not answer-match)
-and remain the robust result. One clean CAS-builder *accuracy* effect survives: `nettle` (Querner) —
+and remain the robust result. One clean CAS-builder *accuracy* effect survives: one lookup item (L) —
 Haiku's own spider missed the fact and abstained, the Opus-built CAS supplied it → Haiku correct.
 
 ## Findings
@@ -44,8 +46,7 @@ Haiku's own spider missed the fact and abstained, the Opus-built CAS supplied it
    re-scoring.** Opus-CAS (3.6) slightly beats Haiku-CAS (3.4) on defensibility. The original
    "Opus-CAS triples Haiku's accuracy (1→3)" was a **grader artifact** — after deterministic
    re-scoring, accuracy is flat (~1–2/10) across all arms and `fw-haiku/opus-CAS` does NOT reach
-   plain-Opus on accuracy. The one clean CAS-builder accuracy effect that survives is `nettle`
-   (Querner): Haiku's spider missed the fact and abstained; the Opus-built CAS supplied it → Haiku
+   plain-Opus on accuracy. The one clean CAS-builder accuracy effect that survives is item L: Haiku's spider missed the fact and abstained; the Opus-built CAS supplied it → Haiku
    correct. So the CAS-builder helps where the gap is *retrieval*, but there is no broad accuracy
    win at N=10.
 3. **Byte provenance held everywhere.** 10/10 provenance-complete for every framework arm (every
@@ -66,7 +67,7 @@ unreliable on hard items; deterministic re-scoring removed the inflation.)
 - **N=10, N=1/cell — directional, not significant.** Defensibility deltas among framework arms
   (3.4/3.5/3.6) are within noise; the large, reliable gap is framework vs plain-Haiku.
 - **HLE accuracy is brutally low across the board** (plain-Opus 3/10); several "incorrect" are
-  near-misses (e.g. the nested-function integral: all framework arms + plain-Opus agree on 5487).
+  near-misses (e.g. item F: all framework arms + plain-Opus agree, and the reference is itself doubtful).
   Accuracy is the noisy axis here; defensibility is the clean one.
 - Single blind Opus judge; defensibility rubric is a 0–5 holistic score.
 

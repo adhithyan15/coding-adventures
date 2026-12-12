@@ -2,7 +2,7 @@
  * selectors.test.ts — `Selector` union, frozen kind list, `sel.*` helpers.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { SELECTOR_KINDS, sel } from "../src/index.js";
 
 describe("SELECTOR_KINDS", () => {

@@ -106,7 +106,7 @@ def test_step_trace_has_mnemonic_and_description() -> None:
 def test_execute_result_final_state_is_frozen() -> None:
     from dataclasses import FrozenInstanceError
 
-    import pytest
+    from _harness import raises
     result = Intel8080Simulator().execute(bytes([0x76]))
-    with pytest.raises(FrozenInstanceError):
+    with raises(FrozenInstanceError):
         result.final_state.a = 99  # type: ignore[misc]

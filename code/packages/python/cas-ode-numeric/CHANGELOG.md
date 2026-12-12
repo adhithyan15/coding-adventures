@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Port test suite from `pytest` / `pytest-cov` to zero-dependency `coding_adventures_test_bootstrap` TAP v14 runner (`tests/test_rk4.py`).
+
 ## 0.1.0 — 2026-05-04
 
 **Initial release — fixed-step RK4 numeric ODE integrator.**

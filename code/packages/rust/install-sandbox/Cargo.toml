@@ -1,0 +1,18 @@
+[package]
+name = "install-sandbox"
+version = "0.1.0"
+edition = "2021"
+description = "Run untrusted package install scripts under a deny-default kernel sandbox and report every violation (SC01, PF-041)"
+license = "MIT"
+
+[lib]
+name = "install_sandbox"
+
+[[bin]]
+name = "install-sandbox"
+path = "src/main.rs"
+
+[dependencies]
+capability-cage = { path = "../capability-cage" }
+capability-os-sandbox = { path = "../capability-os-sandbox" }
+coding-adventures-json-value = { path = "../json-value" }

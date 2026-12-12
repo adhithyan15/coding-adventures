@@ -7,7 +7,7 @@
  * area of URL handling.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import {
   VERSION,
   Url,
@@ -469,17 +469,17 @@ describe("edge cases", () => {
 
 describe("error hierarchy", () => {
   it("all errors are instances of UrlError", () => {
-    expect(new MissingScheme()).toBeInstanceOf(UrlError);
-    expect(new InvalidScheme()).toBeInstanceOf(UrlError);
-    expect(new InvalidPort()).toBeInstanceOf(UrlError);
-    expect(new InvalidPercentEncoding()).toBeInstanceOf(UrlError);
-    expect(new EmptyHost()).toBeInstanceOf(UrlError);
-    expect(new RelativeWithoutBase()).toBeInstanceOf(UrlError);
+    expect(new MissingScheme() instanceof UrlError).toBe(true);
+    expect(new InvalidScheme() instanceof UrlError).toBe(true);
+    expect(new InvalidPort() instanceof UrlError).toBe(true);
+    expect(new InvalidPercentEncoding() instanceof UrlError).toBe(true);
+    expect(new EmptyHost() instanceof UrlError).toBe(true);
+    expect(new RelativeWithoutBase() instanceof UrlError).toBe(true);
   });
 
   it("all errors are instances of Error", () => {
-    expect(new MissingScheme()).toBeInstanceOf(Error);
-    expect(new InvalidScheme()).toBeInstanceOf(Error);
+    expect(new MissingScheme() instanceof Error).toBe(true);
+    expect(new InvalidScheme() instanceof Error).toBe(true);
   });
 });
 

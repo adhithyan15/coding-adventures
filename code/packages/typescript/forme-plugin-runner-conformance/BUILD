@@ -5,6 +5,8 @@
 (cd ../forme-capability && npm ci --quiet)
 (cd ../forme-stage && npm ci --quiet && npm run build)
 (cd ../forme-plugin-runner-ts && npm ci --quiet && npm run build)
+npm ci --prefix ../test-bootstrap --silent
+npm run build --prefix ../test-bootstrap
 npm ci --quiet
 npm run build
-npx vitest run --coverage
+npm test

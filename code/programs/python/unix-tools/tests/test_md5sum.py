@@ -20,7 +20,7 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
-import pytest
+from _harness import CaptureFixture, raises
 
 SPEC_FILE = str(Path(__file__).parent.parent / "md5sum.json")
 
@@ -125,7 +125,7 @@ class TestComputeMd5:
             os.unlink(fname)
 
     def test_nonexistent_file_raises(self) -> None:
-        with pytest.raises(FileNotFoundError):
+        with raises(FileNotFoundError):
             compute_md5("/nonexistent/file/path")
 
     def test_binary_content(self) -> None:
@@ -238,7 +238,7 @@ class TestCheckChecksums:
         finally:
             os.unlink(check_file)
 
-    def test_quiet_mode(self, capsys: pytest.CaptureFixture[str]) -> None:
+    def test_quiet_mode(self, capsys: CaptureFixture[str]) -> None:
         """Quiet mode should suppress OK messages."""
         with tempfile.NamedTemporaryFile(delete=False, mode="wb") as f:
             f.write(b"test")

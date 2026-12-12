@@ -1,6 +1,6 @@
 /** Exercise FM01 §7.2 filesystem identity persistence. */
 
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "@coding-adventures/test-bootstrap";
 import { mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -108,7 +108,7 @@ describe("sourceFs identity sidecars", () => {
     expect(byPath.get("b.md")).toBe(STABLE_ID_2);
   });
 
-  it.each([
+  for (const [label, text, diagnostic] of [
     ["invalid JSON", "not-json{", "contains invalid JSON"],
     ["empty JSON", "", "contains invalid JSON"],
     ["non-object JSON", JSON.stringify("text"), "is not a JSON object"],
@@ -119,13 +119,24 @@ describe("sourceFs identity sidecars", () => {
       JSON.stringify({ logicalId: "01952c0d-7e63-4000-8000-000000000001" }),
       "missing/malformed logicalId",
     ],
-  ])("rejects %s without overwriting it", async (_label, text, diagnostic) => {
-    await writeFile(join(root, "hello.md"), "body");
-    const sidecarPath = join(root, ".hello.md.id.json");
-    await writeFile(sidecarPath, text);
-    await expect(runAndCollect({ glob: "**/*.md", root })).rejects.toThrow(diagnostic);
-    expect(await readFile(sidecarPath, "utf-8")).toBe(text);
-  });
+  ] as const) {
+    it(`rejects ${label} without overwriting it`, async () => {
+      await writeFile(join(root, "hello.md"), "body");
+      const sidecarPath = join(root, ".hello.md.id.json");
+      await writeFile(sidecarPath, text);
+      let caught: unknown;
+      let threw = false;
+      try {
+        await runAndCollect({ glob: "**/*.md", root });
+      } catch (err) {
+        threw = true;
+        caught = err;
+      }
+      expect(threw).toBe(true);
+      expect(caught instanceof Error ? caught.message : String(caught)).toContain(diagnostic);
+      expect(await readFile(sidecarPath, "utf-8")).toBe(text);
+    });
+  }
 
   it("persistIdentities=false neither reads nor writes sidecars", async () => {
     await writeFile(join(root, "hello.md"), "body");

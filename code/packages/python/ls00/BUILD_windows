@@ -1,4 +1,2 @@
-uv venv -q .venv
-uv pip install -q --no-deps -e ../json-rpc -e .
-uv pip install -q pytest pytest-cov ruff mypy
-uv run --no-project python -m pytest tests/ -v --tb=short --cov=ls00 --cov-report=term-missing
+REM # build-tool: deps=python/test-bootstrap,python/json-rpc
+set PYTHONPATH=src;..\test-bootstrap\src;..\json-rpc\src&& python tests\run_tests.py

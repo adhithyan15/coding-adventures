@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import {
   PI,
   acosEval,
@@ -12,7 +12,7 @@ import {
   tanEval,
   trigReduce,
   trigSimplify,
-} from "../src/index";
+} from "../src/index.js";
 import {
   ACOS,
   ADD,

@@ -1,13 +1,19 @@
 package com.codingadventures.respprotocol
 
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertNotNull
-import kotlin.test.assertNull
+import com.codingadventures.testbootstrapkt.l0.L0Runner
+import com.codingadventures.testbootstrapkt.l0.Suite
+import com.codingadventures.testbootstrapkt.l0.Verdict
+import com.codingadventures.testbootstrapkt.l0.expect
+import kotlin.system.exitProcess
 
-class RespProtocolTest {
-    @Test
-    fun encodesAndDecodesArrayCommands() {
+fun main(args: Array<String>) {
+    val suite = Suite()
+    registerRespProtocolTests(suite)
+    exitProcess(L0Runner.runMain(suite, args))
+}
+
+internal fun registerRespProtocolTests(suite: Suite) {
+    suite.add("resp_protocol/encodes_and_decodes_array_commands") {
         val encoded = RespCodec.encode(
             RespValue.ArrayValue(
                 listOf(
@@ -17,12 +23,13 @@ class RespProtocolTest {
             ),
         )
         val decoded = RespCodec.decode(encoded)
-        assertNotNull(decoded)
-        assertEquals(encoded.size, decoded.nextOffset)
+        expect(decoded).toBeNotNull()
+        expect(decoded!!.nextOffset).toBe(encoded.size)
+        Verdict.PASS
     }
 
-    @Test
-    fun returnsNullForIncompleteFrames() {
-        assertNull(RespCodec.decode("$5\r\nhel".encodeToByteArray()))
+    suite.add("resp_protocol/returns_null_for_incomplete_frames") {
+        expect(RespCodec.decode("$5\r\nhel".encodeToByteArray())).toBeNull()
+        Verdict.PASS
     }
 }

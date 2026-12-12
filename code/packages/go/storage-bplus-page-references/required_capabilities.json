@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "package": "go/storage-bplus-page-references",
+  "capabilities": [],
+  "justification": "The inspector reads a caller-supplied block device through the block-device contract and never writes or flushes it."
+}

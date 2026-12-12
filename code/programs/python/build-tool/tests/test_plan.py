@@ -23,7 +23,7 @@ import json
 from pathlib import Path
 from unittest.mock import patch
 
-import pytest
+from _harness import raises
 
 from build_tool.plan import (
     CURRENT_SCHEMA_VERSION,
@@ -225,7 +225,7 @@ class TestAtomicPublication:
                     tmp_path / ".build-plan.json.staging.tmp"
                 ),
             ),
-            pytest.raises(OSError, match="full"),
+            raises(OSError, match="full"),
         ):
             write_plan(_make_plan(affected=[]), str(path))
 
@@ -240,7 +240,7 @@ class TestAtomicPublication:
 
         with (
             patch.object(Path, "replace", side_effect=OSError("replace failed")),
-            pytest.raises(OSError, match="replace failed"),
+            raises(OSError, match="replace failed"),
         ):
             write_plan(_make_plan(affected=None, force=True), str(path))
 
@@ -321,7 +321,7 @@ class TestVersionRejection:
         with open(path, "w") as f:
             json.dump(data, f)
 
-        with pytest.raises(ValueError, match="Unsupported build plan version"):
+        with raises(ValueError, match="Unsupported build plan version"):
             read_plan(path)
 
     def test_current_version_accepted(self, tmp_path):
@@ -363,7 +363,7 @@ class TestErrors:
     def test_missing_file(self, tmp_path):
         """Reading a non-existent file raises FileNotFoundError."""
         path = str(tmp_path / "nonexistent.json")
-        with pytest.raises(FileNotFoundError, match="Build plan not found"):
+        with raises(FileNotFoundError, match="Build plan not found"):
             read_plan(path)
 
     def test_invalid_json(self, tmp_path):
@@ -372,7 +372,7 @@ class TestErrors:
         with open(path, "w") as f:
             f.write("{not valid json}")
 
-        with pytest.raises(ValueError, match="Invalid JSON"):
+        with raises(ValueError, match="Invalid JSON"):
             read_plan(path)
 
     def test_write_stamps_current_version(self, tmp_path):

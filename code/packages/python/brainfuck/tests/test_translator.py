@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import pytest
+from _bootstrap_helpers import raises
 
 from brainfuck.opcodes import Op
 from brainfuck.translator import TranslationError, translate
@@ -146,21 +146,21 @@ class TestBracketErrors:
     """Mismatched brackets are caught during translation."""
 
     def test_unmatched_open_bracket(self) -> None:
-        with pytest.raises(TranslationError, match="Unmatched '\\['"):
+        with raises(TranslationError, match="Unmatched '\\['"):
             translate("[")
 
     def test_unmatched_close_bracket(self) -> None:
-        with pytest.raises(TranslationError, match="Unmatched '\\]'"):
+        with raises(TranslationError, match="Unmatched '\\]'"):
             translate("]")
 
     def test_extra_open_bracket(self) -> None:
-        with pytest.raises(TranslationError, match="Unmatched '\\['"):
+        with raises(TranslationError, match="Unmatched '\\['"):
             translate("[[]")
 
     def test_extra_close_bracket(self) -> None:
-        with pytest.raises(TranslationError, match="Unmatched '\\]'"):
+        with raises(TranslationError, match="Unmatched '\\]'"):
             translate("[]]")
 
     def test_multiple_unmatched(self) -> None:
-        with pytest.raises(TranslationError, match="2 unclosed"):
+        with raises(TranslationError, match="2 unclosed"):
             translate("[[")

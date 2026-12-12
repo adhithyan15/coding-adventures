@@ -1,0 +1,30 @@
+-- BVM-VER-01: first Board VM operation adopted into native VER evidence.
+-- This document intentionally binds one free function only. The 256-row table
+-- covers every singleton byte; arbitrary-length byte strings remain open.
+warrant board_vm_protocol v1
+  op crc16_ccitt_false(data: Bytes) -> U16
+  labels crc16_ccitt_false:
+    data public
+
+  -- Model-only invariant: the two CRC bit transitions use distinct forms.
+  -- `step_branch` branches on the high bit; `step_mask` multiplies the
+  -- polynomial by that bit. This complete U16 claim checks the model algebra,
+  -- not the implementation and not any CRC message domain.
+  model step_branch(crc: U16) -> U16 = if bit_and(crc, 32768u16) != 0u16 then bit_xor(shl(crc, 1), 4129u16) else shl(crc, 1)
+  model step_mask(crc: U16) -> U16 = bit_xor(shl(crc, 1), 4129u16 * bit_and(shr(crc, 15), 1u16))
+
+  vectors crc16_singletons:
+    source "board-vm-crc16-v1/crc16-singletons.tfv"
+    sha256 b"cc1e0a9f302806adf37ef49a5038eda063bea2402b034ae3472766d8dffa3ba1"
+    rows 256
+    column data: Bytes
+    column crc: U16
+    holds crc16_ccitt_false(data) == crc
+
+  example crc16_empty:
+    crc16_ccitt_false(b"") == 65535u16
+  example crc16_check:
+    crc16_ccitt_false(b"313233343536373839") == 0x29b1u16
+
+  claim crc_model_step_forms_agree:
+    forall crc: U16. step_branch(crc) == step_mask(crc)

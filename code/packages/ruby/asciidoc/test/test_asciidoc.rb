@@ -3,120 +3,147 @@
 require_relative "test_helper"
 
 # Tests for CodingAdventures::Asciidoc pipeline package.
-# Verifies the full AsciiDoc → HTML round-trip.
-class TestAsciidoc < Minitest::Test
-  def to_html(text)
-    CodingAdventures::Asciidoc.to_html(text)
-  end
+# Verifies the full AsciiDoc -> HTML round-trip.
+module CodingAdventures
+  module AsciidocTests
+    extend CodingAdventures::TestBootstrap::Matchers
 
-  # ── Headings ─────────────────────────────────────────────────────────────────
+    TestBootstrap = CodingAdventures::TestBootstrap
+    Matchers = TestBootstrap::Matchers
 
-  def test_h1
-    assert_includes to_html("= Hello\n"), "<h1>Hello</h1>"
-  end
+    def self.to_html(text)
+      CodingAdventures::Asciidoc.to_html(text)
+    end
 
-  def test_h2
-    assert_includes to_html("== Section\n"), "<h2>Section</h2>"
-  end
+    def self.build_suite
+      suite = TestBootstrap::Harness::Suite.new
 
-  def test_h3
-    assert_includes to_html("=== Sub\n"), "<h3>Sub</h3>"
-  end
+      # ── Headings ─────────────────────────────────────────────────────────────
 
-  # ── Paragraphs ───────────────────────────────────────────────────────────────
+      suite.add("asciidoc/h1") do |_ctx|
+        Matchers.verify { expect(to_html("= Hello\n")).to_contain("<h1>Hello</h1>") }
+      end
 
-  def test_simple_paragraph
-    assert_includes to_html("World\n"), "<p>World</p>"
-  end
+      suite.add("asciidoc/h2") do |_ctx|
+        Matchers.verify { expect(to_html("== Section\n")).to_contain("<h2>Section</h2>") }
+      end
 
-  def test_heading_and_paragraph
-    html = to_html("= Title\n\nBody.\n")
-    assert_includes html, "<h1>Title</h1>"
-    assert_includes html, "<p>Body.</p>"
-  end
+      suite.add("asciidoc/h3") do |_ctx|
+        Matchers.verify { expect(to_html("=== Sub\n")).to_contain("<h3>Sub</h3>") }
+      end
 
-  # ── Inline markup ────────────────────────────────────────────────────────────
+      # ── Paragraphs ───────────────────────────────────────────────────────────
 
-  def test_strong_markup
-    html = to_html("*bold*\n")
-    assert_includes html, "<strong>bold</strong>"
-  end
+      suite.add("asciidoc/simple_paragraph") do |_ctx|
+        Matchers.verify { expect(to_html("World\n")).to_contain("<p>World</p>") }
+      end
 
-  def test_emphasis_markup
-    html = to_html("_italic_\n")
-    assert_includes html, "<em>italic</em>"
-  end
+      suite.add("asciidoc/heading_and_paragraph") do |_ctx|
+        Matchers.verify do
+          html = to_html("= Title\n\nBody.\n")
+          expect(html).to_contain("<h1>Title</h1>")
+          expect(html).to_contain("<p>Body.</p>")
+        end
+      end
 
-  def test_code_span
-    html = to_html("`code`\n")
-    assert_includes html, "<code>code</code>"
-  end
+      # ── Inline markup ────────────────────────────────────────────────────────
 
-  # ── Code blocks ──────────────────────────────────────────────────────────────
+      suite.add("asciidoc/strong_markup") do |_ctx|
+        Matchers.verify { expect(to_html("*bold*\n")).to_contain("<strong>bold</strong>") }
+      end
 
-  def test_code_block_no_lang
-    html = to_html("----\nint x = 1;\n----\n")
-    assert_includes html, "<pre>"
-    assert_includes html, "int x = 1;"
-  end
+      suite.add("asciidoc/emphasis_markup") do |_ctx|
+        Matchers.verify { expect(to_html("_italic_\n")).to_contain("<em>italic</em>") }
+      end
 
-  def test_code_block_with_lang
-    html = to_html("[source,python]\n----\nprint('hi')\n----\n")
-    assert_includes html, "python"
-  end
+      suite.add("asciidoc/code_span") do |_ctx|
+        Matchers.verify { expect(to_html("`code`\n")).to_contain("<code>code</code>") }
+      end
 
-  # ── Lists ─────────────────────────────────────────────────────────────────────
+      # ── Code blocks ──────────────────────────────────────────────────────────
 
-  def test_unordered_list
-    html = to_html("* one\n* two\n")
-    assert_includes html, "<ul>"
-    assert_includes html, "one"
-    assert_includes html, "two"
-  end
+      suite.add("asciidoc/code_block_no_lang") do |_ctx|
+        Matchers.verify do
+          html = to_html("----\nint x = 1;\n----\n")
+          expect(html).to_contain("<pre>")
+          expect(html).to_contain("int x = 1;")
+        end
+      end
 
-  def test_ordered_list
-    html = to_html(". first\n. second\n")
-    assert_includes html, "<ol>"
-    assert_includes html, "first"
-  end
+      suite.add("asciidoc/code_block_with_lang") do |_ctx|
+        Matchers.verify do
+          html = to_html("[source,python]\n----\nprint('hi')\n----\n")
+          expect(html).to_contain("python")
+        end
+      end
 
-  # ── Blockquote ───────────────────────────────────────────────────────────────
+      # ── Lists ────────────────────────────────────────────────────────────────
 
-  def test_quote_block
-    html = to_html("____\nA quote.\n____\n")
-    assert_includes html, "<blockquote>"
-    assert_includes html, "A quote."
-  end
+      suite.add("asciidoc/unordered_list") do |_ctx|
+        Matchers.verify do
+          html = to_html("* one\n* two\n")
+          expect(html).to_contain("<ul>")
+          expect(html).to_contain("one")
+          expect(html).to_contain("two")
+        end
+      end
 
-  # ── Thematic break ───────────────────────────────────────────────────────────
+      suite.add("asciidoc/ordered_list") do |_ctx|
+        Matchers.verify do
+          html = to_html(". first\n. second\n")
+          expect(html).to_contain("<ol>")
+          expect(html).to_contain("first")
+        end
+      end
 
-  def test_thematic_break
-    html = to_html("'''\n")
-    assert_includes html, "<hr"
-  end
+      # ── Blockquote ───────────────────────────────────────────────────────────
 
-  # ── Links ─────────────────────────────────────────────────────────────────────
+      suite.add("asciidoc/quote_block") do |_ctx|
+        Matchers.verify do
+          html = to_html("____\nA quote.\n____\n")
+          expect(html).to_contain("<blockquote>")
+          expect(html).to_contain("A quote.")
+        end
+      end
 
-  def test_link_macro
-    html = to_html("link:https://example.com[Click here]\n")
-    assert_includes html, 'href="https://example.com"'
-    assert_includes html, "Click here"
-  end
+      # ── Thematic break ───────────────────────────────────────────────────────
 
-  def test_bare_url
-    html = to_html("https://example.com\n")
-    assert_includes html, "https://example.com"
-  end
+      suite.add("asciidoc/thematic_break") do |_ctx|
+        Matchers.verify { expect(to_html("'''\n")).to_contain("<hr") }
+      end
 
-  # ── Empty / comments ─────────────────────────────────────────────────────────
+      # ── Links ────────────────────────────────────────────────────────────────
 
-  def test_empty_input
-    html = to_html("")
-    assert html.empty? || html.strip.empty?
-  end
+      suite.add("asciidoc/link_macro") do |_ctx|
+        Matchers.verify do
+          html = to_html("link:https://example.com[Click here]\n")
+          expect(html).to_contain('href="https://example.com"')
+          expect(html).to_contain("Click here")
+        end
+      end
 
-  def test_comment_only
-    html = to_html("// comment\n")
-    refute_includes html, "<p>"
+      suite.add("asciidoc/bare_url") do |_ctx|
+        Matchers.verify { expect(to_html("https://example.com\n")).to_contain("https://example.com") }
+      end
+
+      # ── Empty / comments ─────────────────────────────────────────────────────
+
+      suite.add("asciidoc/empty_input") do |_ctx|
+        Matchers.verify do
+          html = to_html("")
+          expect(html.empty? || html.strip.empty?).to_be_truthy
+        end
+      end
+
+      suite.add("asciidoc/comment_only") do |_ctx|
+        Matchers.verify do
+          expect(to_html("// comment\n")).not.to_contain("<p>")
+        end
+      end
+
+      suite
+    end
   end
 end
+
+exit(CodingAdventures::TestBootstrap::Harness.run_main(CodingAdventures::AsciidocTests.build_suite, ARGV))

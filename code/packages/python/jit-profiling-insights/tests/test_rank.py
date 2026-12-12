@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import pytest
-
 from interpreter_ir import IIRFunction
 
 from jit_profiling_insights.rank import rank_sites, total_instructions

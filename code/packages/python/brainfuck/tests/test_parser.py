@@ -28,11 +28,10 @@ Test Categories
 
 from __future__ import annotations
 
-import pytest
-
-from brainfuck.parser import create_brainfuck_parser, parse_brainfuck
+from _bootstrap_helpers import raises
 from lang_parser import ASTNode, is_ast_node
 
+from brainfuck.parser import create_brainfuck_parser, parse_brainfuck
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -312,7 +311,7 @@ class TestUnmatchedBrackets:
         so the missing LOOP_END causes a parse error at parse time — before
         the program ever runs.
         """
-        with pytest.raises(Exception):
+        with raises(Exception):
             parse_brainfuck("[+")
 
     def test_unmatched_close_bracket_raises(self) -> None:
@@ -322,7 +321,7 @@ class TestUnmatchedBrackets:
         a loop body. A standalone ``]`` in the top-level instruction stream
         cannot be matched by any grammar rule.
         """
-        with pytest.raises(Exception):
+        with raises(Exception):
             parse_brainfuck("+]")
 
 

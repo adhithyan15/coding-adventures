@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 
 import { Intel4004Simulator } from "@coding-adventures/intel4004-simulator";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 
 import { NibCompiler, compileSource, decodeHex, writeHexFile } from "../src/index.js";
 

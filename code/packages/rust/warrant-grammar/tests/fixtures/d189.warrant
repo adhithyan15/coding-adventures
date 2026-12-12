@@ -1,0 +1,15 @@
+warrant d189 v1
+  record Impl(x: U8, choice: U8)
+
+  op advance(s: Impl) -> (Bool, Impl)
+  op preserve_record(s: Impl) -> Impl
+
+  labels advance:
+    s public
+  labels preserve_record:
+    s public
+
+  claim preserve_choice:
+    forall b: Bool. advance(Impl(1u8, 7u8)).1.choice == 7u8
+  claim preserve_record_choice:
+    forall b: Bool. preserve_record(Impl(1u8, 9u8)).choice == 9u8

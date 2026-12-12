@@ -1,3 +1,2 @@
-uv venv --quiet --clear
-uv pip install -e ../grammar-tools -e ../graph -e ../directed-graph -e ../state-machine -e ../lexer -e ".[dev]" --quiet
-.venv/bin/python -m pytest tests/ -v
+# build-tool: deps=python/graph,python/directed-graph,python/grammar-tools,python/state-machine,python/lexer
+PYTHONPATH="src:../test-bootstrap/src:../graph/src:../directed-graph/src:../grammar-tools/src:../state-machine/src:../lexer/src" python3 tests/run_tests.py

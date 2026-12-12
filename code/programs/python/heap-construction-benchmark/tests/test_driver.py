@@ -6,8 +6,10 @@ import io
 import json
 import random
 from collections.abc import Callable
+from types import SimpleNamespace
+from unittest.mock import patch
 
-import pytest
+from _harness import parametrize, raises
 from microbenchmark import Report
 
 from heap_construction_benchmark import driver
@@ -56,7 +58,18 @@ def test_driver_uses_fake_clock_and_emits_replayable_standard_report() -> None:
         "--revision",
         "spec-test",
     ]
-    assert driver.run(argv, stdout, stderr, ticking_clock()) == 0
+
+    def _forbid_os() -> str:
+        raise AssertionError("CLI metadata must not probe the host OS")
+
+    def _forbid_arch() -> str:
+        raise AssertionError("CLI metadata must not probe the host architecture")
+
+    with (
+        patch("heap_construction_benchmark.driver.platform.system", _forbid_os),
+        patch("heap_construction_benchmark.driver.platform.machine", _forbid_arch),
+    ):
+        assert driver.run(argv, stdout, stderr, ticking_clock()) == 0
     document = json.loads(stdout.getvalue())
     core = {key: document[key] for key in ("config", "batch_size", "pairs", "analysis")}
     report = Report.from_dict(core)
@@ -68,11 +81,31 @@ def test_driver_uses_fake_clock_and_emits_replayable_standard_report() -> None:
     assert document["runtime"]
     assert document["os"]
     assert document["arch"]
+    assert (document["os"], document["arch"]) == driver._platform_metadata()
     assert [pair.order for pair in report.pairs].count("baseline-first") == 3
     assert [pair.order for pair in report.pairs].count("candidate-first") == 2
 
 
-@pytest.mark.parametrize(
+def test_platform_metadata_uses_constants_and_nonempty_fallback() -> None:
+    with patch.object(
+        driver,
+        "sys",
+        SimpleNamespace(
+            platform="test-os",
+            implementation=SimpleNamespace(_multiarch="test-arch"),
+        ),
+    ):
+        assert driver._platform_metadata() == ("test-os", "test-arch")
+
+    with patch.object(
+        driver,
+        "sys",
+        SimpleNamespace(platform="", implementation=SimpleNamespace()),
+    ):
+        assert driver._platform_metadata() == ("unknown", "unknown")
+
+
+@parametrize(
     "argv",
     [
         ["--size", "0"],
@@ -89,8 +122,9 @@ def test_invalid_configuration_fails_before_clock_or_json(argv: list[str]) -> No
         return len(calls)
 
     stderr = io.StringIO()
-    with pytest.raises(SystemExit) as error:
+    with raises(SystemExit) as error:
         driver.run(argv, io.StringIO(), stderr, clock)
+    assert isinstance(error.value, SystemExit)
     assert error.value.code == 2
     assert calls == []
     assert stderr.getvalue()

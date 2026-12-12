@@ -12,6 +12,8 @@ cd ../forme-errors && npm ci --silent
 cd ../forme-capability && npm ci --silent
 cd ../forme-stage && npm ci --silent
 cd ../forme-pipeline-config && npm ci --silent
+npm ci --prefix ../test-bootstrap --silent
+npm run build --prefix ../test-bootstrap
 cd ../blake2b && npm ci --silent
 cd ../sha512 && npm ci --silent
 cd ../ed25519 && npm ci --silent
@@ -20,4 +22,6 @@ cd ../forme-plugin-runner-ts && npm ci --silent
 cd ../forme-plugin-host && npm ci --silent
 cd ../forme-identity && npm ci --silent
 cd ../forme-cache && npm ci --silent
-npm ci --silent && npx vitest run --coverage
+npm ci --silent
+npm run build
+npm test

@@ -1,3 +1,2 @@
-uv venv --quiet --clear
-uv pip install -e ../riscv-simulator -e ../cpu-simulator -e ../logic-gates -e ../arithmetic -e ".[dev]" --quiet
-.venv/bin/python -m pytest tests/ -v
+# build-tool: deps=python/arithmetic,python/logic-gates,python/cpu-simulator,python/riscv-simulator
+PYTHONPATH="src:../test-bootstrap/src:../arithmetic/src:../logic-gates/src:../cpu-simulator/src:../riscv-simulator/src" python3 tests/test_bootloader.py

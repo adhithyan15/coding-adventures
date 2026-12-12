@@ -6,7 +6,7 @@
  * actually keeps the two types apart.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import type { LogicalId, RevisionId } from "../src/index.js";
 
 describe("LogicalId / RevisionId branding", () => {

@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import math
 
+from _harness import register_module_tests
+from coding_adventures_test_bootstrap import Suite
+
 from dsp_fft import (
     Direction,
     bluestein_scalar,
@@ -77,3 +80,8 @@ def test_pbt_parseval_theorem() -> None:
         freq_energy = sum(X * X for X in spec) / n
 
         assert math.isclose(time_energy, freq_energy, rel_tol=1e-4)
+
+
+def register_tests(suite: Suite, prefix: str = "pbt") -> None:
+    """Register all property-based FFT tests on ``suite``."""
+    register_module_tests(suite, prefix, globals())

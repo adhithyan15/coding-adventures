@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import pytest
+from _bootstrap_helpers import raises
 from symbolic_ir import IRApply, IRInteger, IRSymbol
 
 from cas_list_operations import (
@@ -32,7 +32,7 @@ def test_length_empty() -> None:
 
 
 def test_length_non_list_raises() -> None:
-    with pytest.raises(ListOperationError):
+    with raises(ListOperationError):
         length(IRInteger(5))
 
 
@@ -41,7 +41,7 @@ def test_first() -> None:
 
 
 def test_first_empty_raises() -> None:
-    with pytest.raises(ListOperationError):
+    with raises(ListOperationError):
         first(L())
 
 
@@ -52,7 +52,7 @@ def test_rest() -> None:
 
 
 def test_rest_empty_raises() -> None:
-    with pytest.raises(ListOperationError):
+    with raises(ListOperationError):
         rest(L())
 
 
@@ -61,7 +61,7 @@ def test_last() -> None:
 
 
 def test_last_empty_raises() -> None:
-    with pytest.raises(ListOperationError):
+    with raises(ListOperationError):
         last(L())
 
 

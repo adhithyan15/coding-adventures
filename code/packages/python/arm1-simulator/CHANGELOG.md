@@ -2,6 +2,12 @@
 
 All notable changes to this package will be documented in this file.
 
+## [Unreleased]
+
+### Changed
+
+- Migrated test suite off `pytest` / `pytest-cov` onto zero-dependency `coding_adventures_test_bootstrap` (`Suite` + TAP v14 `run_main`).
+
 ## [0.1.0] - 2026-03-23
 
 ### Added

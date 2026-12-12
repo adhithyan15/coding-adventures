@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Migrate test suite from `vitest` to `@coding-adventures/test-bootstrap` and `node --test` with native `--experimental-test-coverage`.
+
 ## 0.1.0
 
 - Added logical SLC NAND pages, one-program-per-erase behavior, block erase, and

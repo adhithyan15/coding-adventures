@@ -173,6 +173,145 @@ test("snapshot preserves pending stimuli and rejects forged state", () => {
   assert.throws(() => Machine.restore(profile, JSON.stringify(forged)), /does not match replayed history/);
 });
 
+test("snapshot node bounds include the complete envelope and allow the exact limit", () => {
+  const profile: Profile = {
+    id: "snapshot-node-bound-profile",
+    initialState: () => Array.from({ length: 99_993 }, () => null),
+    transition: state => ({ state, effects: [] }),
+  };
+  const machine = new Machine(profile);
+  const encoded = machine.serialize();
+  assert.equal(Machine.restore(profile, encoded).serialize(), encoded);
+
+  const overLimit: Profile = {
+    ...profile,
+    id: "snapshot-node-bound-over-limit-profile",
+    initialState: () => Array.from({ length: 99_994 }, () => null),
+  };
+  assert.throws(() => new Machine(overLimit), /snapshot exceeds maximum JSON node count \(100000\)/);
+});
+
+test("pending stimuli are bounded cumulatively and a rejected inject is atomic", () => {
+  const profile: Profile = {
+    id: "snapshot-pending-bound-profile",
+    initialState: () => null,
+    transition: state => ({ state, effects: [] }),
+  };
+  const machine = new Machine(profile);
+  const stimulus = { kind: "ping", data: {} };
+  for (let index = 0; index < 33_331; index++) machine.inject(stimulus);
+
+  const encoded = machine.serialize();
+  assert.equal(Machine.restore(profile, encoded).serialize(), encoded);
+  assert.throws(() => machine.inject(stimulus), /snapshot exceeds maximum JSON node count \(100000\)/);
+  assert.equal(machine.serialize(), encoded);
+
+  const forged = JSON.parse(encoded) as { pending: unknown[] };
+  forged.pending.push(stimulus);
+  assert.throws(() => Machine.restore(profile, JSON.stringify(forged)), /snapshot exceeds maximum JSON node count \(100000\)/);
+});
+
+test("processed history is bounded cumulatively and a rejected step is atomic", () => {
+  const profile: Profile = {
+    id: "snapshot-history-bound-profile",
+    initialState: () => null,
+    transition: state => ({ state, effects: [] }),
+  };
+  const machine = new Machine(profile);
+  machine.run(33_331);
+  const encoded = machine.serialize();
+  assert.equal(Machine.restore(profile, encoded).serialize(), encoded);
+
+  assert.throws(() => machine.step(), /snapshot exceeds maximum JSON node count \(100000\)/);
+  assert.equal(machine.tick, 33_331);
+  assert.equal(machine.serialize(), encoded);
+});
+
+test("a transition that would exceed the snapshot envelope leaves machine state untouched", () => {
+  const profile: Profile = {
+    id: "snapshot-transition-bound-profile",
+    initialState: () => Array.from({ length: 99_990 }, () => null),
+    transition(state) {
+      return { state: Array.from({ length: 99_992 }, () => null), effects: [] };
+    },
+  };
+  const machine = new Machine(profile);
+  const before = machine.serialize();
+  assert.throws(() => machine.step(), /snapshot exceeds maximum JSON node count \(100000\)/);
+  assert.equal(machine.tick, 0);
+  assert.deepEqual(machine.events, []);
+  assert.equal(machine.serialize(), before);
+});
+
+test("snapshot depth includes the envelope and queued arrays", () => {
+  const nested = (levels: number): JsonValue => {
+    let value: JsonValue = null;
+    for (let index = 0; index < levels; index++) value = [value];
+    return value;
+  };
+  const profile: Profile = {
+    id: "snapshot-depth-bound-profile",
+    initialState: () => nested(63),
+    transition: state => ({ state, effects: [] }),
+  };
+  const machine = new Machine(profile);
+  const encoded = machine.serialize();
+  assert.equal(Machine.restore(profile, encoded).serialize(), encoded);
+
+  const tooDeepState: Profile = {
+    ...profile,
+    id: "snapshot-depth-bound-over-profile",
+    initialState: () => nested(64),
+  };
+  assert.throws(() => new Machine(tooDeepState), /snapshot exceeds maximum JSON depth \(64\)/);
+
+  const queued = new Machine({
+    id: "snapshot-pending-depth-profile",
+    initialState: () => null,
+    transition: state => ({ state, effects: [] }),
+  });
+  queued.inject({ kind: "ping", data: { value: nested(60) } });
+  const queuedEncoded = queued.serialize();
+  assert.equal(Machine.restore(queued.profile, queuedEncoded).serialize(), queuedEncoded);
+  assert.throws(() => queued.inject({ kind: "ping", data: { value: nested(61) } }), /maximum JSON depth \(64\)/);
+  assert.equal(queued.serialize(), queuedEncoded);
+});
+
+test("profile IDs obey the existing string bound and preserve UTF-16 length semantics", () => {
+  const exactId = `${"x".repeat(999_998)}😀`;
+  assert.equal(exactId.length, 1_000_000);
+  const profile: Profile = {
+    id: exactId,
+    initialState: () => null,
+    transition: state => ({ state, effects: [] }),
+  };
+  const encoded = new Machine(profile).serialize();
+  assert.equal(Machine.restore(profile, encoded).serialize(), encoded);
+
+  const overId = `${"x".repeat(999_999)}😀`;
+  assert.equal(overId.length, 1_000_001);
+  assert.throws(() => new Machine({ ...profile, id: overId }), /profile ID exceeds maximum length \(1000000\)/);
+  assert.throws(() => new Machine({ ...profile, id: "" }), /profile ID is required/);
+  assert.throws(() => new Machine({ ...profile, id: 42 } as unknown as Profile), /profile ID is required/);
+});
+
+test("snapshot identity remains stable if the caller mutates the profile object", () => {
+  const profile: Profile = {
+    id: "stable-profile-id",
+    initialState: () => null,
+    transition: state => ({ state, effects: [{ kind: "observed", data: {} }] }),
+  };
+  const machine = new Machine(profile);
+  (profile as { id: string }).id = "changed-after-construction";
+
+  const [event] = machine.step();
+  assert.equal(event?.profile, "stable-profile-id");
+  assert.equal(machine.snapshot().profile, "stable-profile-id");
+  const encoded = machine.serialize();
+  const equivalentProfile = { ...profile, id: "stable-profile-id" };
+  assert.equal(Machine.restore(equivalentProfile, encoded).serialize(), encoded);
+});
+
 test("profile policies remain distinct while sharing the same engine interface", () => {
   const batch = new Machine(new BatchMonitorProfile());
   const modern = new Machine(new ProtectedMessageSchedulerProfile());

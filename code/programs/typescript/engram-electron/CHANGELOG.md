@@ -1,5 +1,37 @@
 # Changelog — engram-electron
 
+## Unreleased
+
+### Security
+
+- **`package.json` / `package-lock.json`** — added `"overrides": { "minimatch@>=7.0.0 <11.0.1": "^11.0.9" }`
+  and regenerated the lockfile so `minimatch` resolves to `11.0.9` (patching
+  `GHSA-g3hv-75wg-m249` across `electron-builder` / `@electron/universal` /
+  `app-builder-lib`). `npm audit` reports 0 vulnerabilities.
+
+### Added
+
+- **`tests/dependency-security.test.mjs`** and **`tests/main.test.mjs`** —
+  native `node --test` suite with `--experimental-test-coverage` verifying
+  the `minimatch` override and lockfile floors, `electron >= 43.8.1`,
+  registry-only integrity hashes, window `webPreferences` hardening
+  (`nodeIntegration: false`, `contextIsolation: true`), dev/prod URL loading,
+  and platform lifecycle handlers.
+- **`BUILD_windows`** — Windows build recipe matching `BUILD`'s leaf-to-root
+  transitive dependency installation, `engram-app` build, TypeScript
+  compilation, and `npm test`.
+
+### Changed
+
+- **`BUILD_windows`** — install and build the shared TypeScript test-bootstrap
+  prerequisite before building the dependent app and Electron wrapper.
+- **`electron/main.ts`** — factored `DEFAULT_WINDOW_OPTIONS`,
+  `rendererIndexPath()`, `createWindow()`, and `registerAppLifecycle()` and
+  guarded top-level `app.whenReady()` auto-registration so compiled
+  `dist-electron/main.js` can be imported and tested directly under Node.
+- **`BUILD`** — updated to run `npm ci --quiet`, `npm run build`, and
+  `npm test`.
+
 ## 0.2.0 — 2026-03-25
 
 Initial release of the standalone Electron wrapper.

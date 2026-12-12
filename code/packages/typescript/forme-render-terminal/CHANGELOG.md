@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Migrate test suite from `vitest` / `@vitest/coverage-v8` to `@coding-adventures/test-bootstrap` and native `node --test --experimental-transform-types --experimental-test-coverage` with `tests/resolve-ts.mjs`, and add `BUILD_windows` / `# build-tool: deps=typescript/test-bootstrap`.
+
 - Accepts exact canonical fenced fields through existing bounded snapshots. Info/name must agree, nonempty payload must end with LF, and terminal text uses the existing escape/control filtering. Metadata is never executed or printed.
 
 ## 1.0.0 — 2026-10-05

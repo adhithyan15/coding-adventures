@@ -1,3 +1,7 @@
+---
+category: Repo policy / workflow reminders
+---
+
 # Use package-relative sibling paths inside package validation workdirs
 
 A validation command ran from `code/packages/typescript/der-asn1` but tried to

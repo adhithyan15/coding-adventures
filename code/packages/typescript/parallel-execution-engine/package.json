@@ -1,13 +1,13 @@
 {
   "name": "@coding-adventures/parallel-execution-engine",
   "version": "0.1.0",
-  "description": "Parallel execution engines for GPU/TPU/NPU — SIMT warps, SIMD wavefronts, systolic arrays, MAC arrays, and Intel Xe subslices",
+  "description": "Parallel execution engines for GPU/TPU/NPU \u2014 SIMT warps, SIMD wavefronts, systolic arrays, MAC arrays, and Intel Xe subslices",
   "type": "module",
   "main": "src/index.ts",
   "scripts": {
-    "build": "tsc",
-    "test": "vitest run",
-    "test:coverage": "vitest run --coverage"
+    "build": "node node_modules/typescript/bin/tsc",
+    "test": "node --test --experimental-transform-types --import ./tests/resolve-ts.mjs --experimental-test-coverage --test-coverage-exclude=../** --test-coverage-exclude=tests/** --test-coverage-lines=80 tests/*.test.ts",
+    "test:coverage": "node --test --experimental-transform-types --import ./tests/resolve-ts.mjs --experimental-test-coverage --test-coverage-exclude=../** --test-coverage-exclude=tests/** --test-coverage-lines=80 tests/*.test.ts"
   },
   "keywords": [
     "gpu",
@@ -31,8 +31,7 @@
     "@coding-adventures/fp-arithmetic": "file:../fp-arithmetic"
   },
   "devDependencies": {
-    "typescript": "^5.0.0",
-    "vitest": "^4.1.11",
-    "@vitest/coverage-v8": "^4.1.11"
+    "@coding-adventures/test-bootstrap": "file:../test-bootstrap",
+    "typescript": "^5.0.0"
   }
 }

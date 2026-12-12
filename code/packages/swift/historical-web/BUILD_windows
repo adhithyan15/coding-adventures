@@ -1,0 +1,2 @@
+REM # build-tool: deps = swift/test-bootstrap
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\run-build.ps1

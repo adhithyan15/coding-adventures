@@ -2,6 +2,12 @@
 
 All notable changes to this package will be documented in this file.
 
+## [Unreleased]
+
+### Changed
+
+- Migrated test suite from `busted` to `coding_adventures.test_bootstrap` (`Harness.Suite`, `Expect.expect`, TAP v14 output) and synced `BUILD_windows` with `BUILD`.
+
 ## [0.1.0] - 2026-04-04
 
 ### Added

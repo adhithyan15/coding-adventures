@@ -7,9 +7,11 @@ Uses the same instruction encoding helpers as the behavioral simulator tests.
 """
 
 import struct
-import pytest
-from aarch64_gatelevel.simulator import AArch64GateLevelSimulator
 
+from coding_adventures_test_bootstrap import Suite, run_main
+from conftest import register_module_tests
+
+from aarch64_gatelevel.simulator import AArch64GateLevelSimulator
 
 HALT = b"\x00\x00\x00\x00"
 
@@ -276,24 +278,6 @@ def test_b_skip():
 
 def test_bl_and_ret():
     """BL saves return address; RET returns to caller."""
-    # prog layout (4 bytes each):
-    # 0x00: BL +2 (jump to 0x08)
-    # 0x04: MOVZ X1, #42  (should execute after RET)
-    # 0x08: MOVZ X0, #99   (function body)
-    # 0x0C: RET
-    # 0x10: HALT
-    prog = (
-        branch_imm_b(1, 2) +                  # BL #+8 → 0x08, X30=0x04
-        movwide(1, 0b10, 0, 42, 1) +          # MOVZ X1, #42
-        HALT +                                  # 0x0C — but RET returns to 0x04+4=0x08? No...
-        # Wait: BL at 0x00 saves next_pc=0x04 in X30, then jumps to 0x08
-        # At 0x08: execute some code, then RET → X30=0x04
-        # At 0x04: MOVZ X1, #42
-        # At 0x08: nop would work, but we need RET at 0x0C
-        # Let me restructure:
-        b""
-    )
-    # Restructured:
     # 0x00: BL +3  → PC=0x0C; X30=0x04
     # 0x04: MOVZ X1, #42  (return site)
     # 0x08: HALT  (after return site, end)
@@ -588,3 +572,14 @@ def test_w_register_zero_extends():
     r = sim().execute(prog)
     # After W-register write, upper 32 bits should be 0
     assert r.final_state.gpr[0] == 0xFFFFFFFF  # only 32-bit result, zero-extended
+
+
+def register_tests(suite: Suite, prefix: str = "programs") -> None:
+    """Register all program tests on ``suite``."""
+    register_module_tests(suite, prefix, globals())
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))

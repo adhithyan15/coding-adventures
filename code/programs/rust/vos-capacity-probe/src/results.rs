@@ -616,6 +616,45 @@ pub const RESULTS: [&str; 10] = [
     "fail",
 ];
 
+/// The first producer release whose recordings are eligible for the amended VOS30 9.12.1
+/// verification rule. Exact equality is deliberate: older files need a new, wholesale recording.
+pub const AMENDED_VERIFY_RECORDING_VERSION: &str = "0.3.0";
+
+/// The run superseded by the 2026-11-26 amendment. It is permanently ineligible for verification
+/// or signing, even if a file's producer version is edited or its run id is zero-padded.
+pub const SUPERSEDED_UNSIGNED_RECORDING_RUN_ID: &str = "45486250172";
+
+/// Is a recording eligible for VOS30 9.12.1's amended comparison rule?
+///
+/// This is intentionally a record-side check, used before `check --full`, `decision-diff`, and
+/// `sign`. A newer verifier cannot retroactively make an older or merged recording eligible.
+pub fn amended_verify_recording_eligibility(recorded: &Results) -> Result<(), String> {
+    if recorded
+        .meta
+        .recording
+        .as_ref()
+        .and_then(|r| r.run_id.as_deref())
+        .is_some_and(|id| id.trim_start_matches('0') == SUPERSEDED_UNSIGNED_RECORDING_RUN_ID)
+    {
+        return Err(format!(
+            "recording run {SUPERSEDED_UNSIGNED_RECORDING_RUN_ID} is superseded unsigned and can never be verified or signed"
+        ));
+    }
+    if !recorded.meta.merges.is_empty() {
+        return Err(
+            "merged results are not eligible for amended verification; make a wholesale recording"
+                .into(),
+        );
+    }
+    if recorded.meta.version != AMENDED_VERIFY_RECORDING_VERSION {
+        return Err(format!(
+            "recording producer version {:?} is not registered for the amended 9.12.1 rule; make a wholesale recording with vos-capacity-probe {AMENDED_VERIFY_RECORDING_VERSION}",
+            recorded.meta.version
+        ));
+    }
+    Ok(())
+}
+
 fn int(v: i64) -> JsonValue {
     JsonValue::Number(JsonNumber::Integer(v))
 }
@@ -1591,6 +1630,21 @@ pub enum CompareClass {
     Minimal,
 }
 
+/// Findings and tolerated boundary differences from the registered full-verify rule.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct VerifyComparison {
+    /// Differences that make this row fail verification.
+    pub differences: Vec<String>,
+    /// Wall/cap races tolerated by VOS30 9.12.1, item 6.
+    pub boundary_notes: Vec<String>,
+}
+
+/// The joined-verify boundary-note ceiling. A row contributes at most one note, and callers
+/// deduplicate by row identity before passing the count. The ceiling is not applied to shards.
+pub fn boundary_note_ceiling_exceeded(note_rows: usize, joined_rows: usize) -> bool {
+    note_rows > 0 && 20 * note_rows > joined_rows
+}
+
 /// The [`CompareClass`] of a recorded row and its re-run.  Either side being wall-capped or
 /// ended badly is enough: a flip between a completed verdict and `unknown`/`wall` must be ONE
 /// finding about the result, not a heap of counter differences.
@@ -1630,6 +1684,17 @@ pub fn compare_class(rec: &Row, now: &Row) -> CompareClass {
 /// (a function of those, recomputed by `validate` and, under `--full`, from the re-run), and the
 /// values of the metrics in [`NONDETERMINISTIC_METRICS`].
 pub fn compare_rerun(rec: &Row, now: &Row) -> Vec<String> {
+    compare_rerun_with(rec, now, true, true)
+}
+
+/// Comparison policy shared by the legacy spot rule and full verification. The booleans only
+/// suppress a result or cap field where the amended rule explicitly declares that field raced.
+fn compare_rerun_with(
+    rec: &Row,
+    now: &Row,
+    compare_result: bool,
+    compare_cap: bool,
+) -> Vec<String> {
     let id = row_text_id(rec);
     let mut v = Vec::new();
     let mut diff = |name: &str, a: String, b: String| {
@@ -1651,8 +1716,10 @@ pub fn compare_rerun(rec: &Row, now: &Row) -> Vec<String> {
         // Identity, then the verdict.  When the verdicts differ the cap differs as a
         // consequence (`unsat`/`none` against `unknown`/`wall`), so only the verdict is
         // reported: a flip is ONE finding.  Everything else is partial and excluded.
-        diff("result", rec.result.clone(), now.result.clone());
-        if rec.result == now.result {
+        if compare_result {
+            diff("result", rec.result.clone(), now.result.clone());
+        }
+        if compare_cap && rec.result == now.result {
             diff("cap", rec.cap.clone(), now.cap.clone());
         }
         diff("wall_s", d(&rec.wall_s), d(&now.wall_s));
@@ -1684,12 +1751,16 @@ pub fn compare_rerun(rec: &Row, now: &Row) -> Vec<String> {
         rec.declared_bits.to_string(),
         now.declared_bits.to_string(),
     );
-    diff("result", rec.result.clone(), now.result.clone());
+    if compare_result {
+        diff("result", rec.result.clone(), now.result.clone());
+    }
     if class == CompareClass::WallWhole {
         // Both rows are `unknown` and at least one is wall-capped: the counters, proof fields,
         // note and metrics are whatever the clock allowed.  The cap and the budget are still
         // compared (`unknown`/`wall` against `unknown`/`conflicts` is a finding).
-        diff("cap", rec.cap.clone(), now.cap.clone());
+        if compare_cap {
+            diff("cap", rec.cap.clone(), now.cap.clone());
+        }
         diff("wall_s", d(&rec.wall_s), d(&now.wall_s));
         return v;
     }
@@ -1852,23 +1923,83 @@ pub fn within_band(recorded: f64, rerun: f64, slack: f64) -> bool {
     recorded <= rerun * TIMING_BAND + slack && rerun <= recorded * TIMING_BAND + slack
 }
 
-/// The whole per-row comparison of a verification: [`compare_rerun`] (every deterministic field,
-/// in the reduced set of the row's [`CompareClass`]) followed by [`compare_timing`] (the
-/// two-sided [`TIMING_BAND`] and the recomputed `green`, which only an [`CompareClass::Exact`]
-/// pair has).  It is the ONE rule `check --full` applies to a quick row in process
+/// The whole per-row comparison of a verification: the amended boundary classes in VOS30 9.12.1,
+/// otherwise [`compare_rerun`] (every deterministic field, in the reduced set of the row's
+/// [`CompareClass`]), followed by [`compare_timing`] (the two-sided [`TIMING_BAND`] and the
+/// recomputed `green`, which only an [`CompareClass::Exact`] pair has). It is the ONE rule
+/// `check --full` applies to a quick row in process
 /// ([`rerun_collect_budgeted`]), to a full-tier row in a child (`spot::rerun_one_row`) and that
 /// `decision-diff` applies to every identity of a joined verify file (VOS-D141).  Pure: it reads
 /// two rows and nothing else, so a verification can be judged again from its data, without the
 /// exit codes of the shards that made it.
 ///
-/// It adds and removes nothing: the tier rule (Exact, WallWhole, Minimal) lives in
-/// [`compare_class`] and the timing band applies only where `compare_timing` applies it, as
-/// before this function existed.  The spot check (`timing` false) still calls `compare_rerun`
-/// alone, as it always did.
-pub fn compare_verify(rec: &Row, now: &Row) -> Vec<String> {
-    let mut v = compare_rerun(rec, now);
-    v.extend(compare_timing(rec, now));
-    v
+/// Tolerated differences are returned separately as notes. The plain spot check (`timing` false)
+/// still calls `compare_rerun` alone, as it always did.
+pub fn compare_verify(rec: &Row, now: &Row) -> VerifyComparison {
+    let id = row_text_id(rec);
+    let mut comparison = VerifyComparison::default();
+    let budget_stop =
+        |r: &Row| r.result == "unknown" && matches!(r.cap.as_str(), "wall" | "conflicts");
+    let wall_stop = |r: &Row| (r.result == "unknown" && r.cap == "wall") || r.result == "killed";
+    let unsat_live = |r: &Row| {
+        if matches!(r.experiment.as_str(), "B5" | "D5") {
+            route_green(r)
+        } else {
+            // A stored true flag is fail-closed for the 8.3 predicate, even if the current
+            // measurements would recompute it as red.
+            r.green || green(r)
+        }
+    };
+
+    // Item 1: a wall and a conflict budget can race. Preserve all other comparisons, including
+    // the whole-instance structure and wall time, while dropping only this cap difference.
+    let budget_cap_race = budget_stop(rec)
+        && budget_stop(now)
+        && (rec.cap == "wall" || now.cap == "wall")
+        && rec.cap != now.cap;
+    if budget_cap_race {
+        comparison.boundary_notes.push(format!(
+            "{id}: item 1 (budget-stop cap differs: {} vs {})",
+            rec.cap, now.cap
+        ));
+    }
+
+    // Item 2: a completed unsat result remains a finding iff it is live under the decision's
+    // predicate. The rule is symmetric in which side contains the unsat row.
+    let unsat_wall_flip = (wall_stop(rec) && now.result == "unsat" && now.cap == "none")
+        || (wall_stop(now) && rec.result == "unsat" && rec.cap == "none");
+    let non_live_unsat_flip =
+        unsat_wall_flip && !unsat_live(if rec.result == "unsat" { rec } else { now });
+    if non_live_unsat_flip {
+        comparison
+            .boundary_notes
+            .push(format!("{id}: item 2 (wall stop against non-live unsat)"));
+    }
+
+    // Item 3: both outcomes are stopped by the clock; the child kill and solver wall are
+    // different observations of the same wall boundary.
+    let wall_killed_flip = (rec.result == "unknown" && rec.cap == "wall" && now.result == "killed")
+        || (now.result == "unknown" && now.cap == "wall" && rec.result == "killed");
+    if wall_killed_flip {
+        comparison
+            .boundary_notes
+            .push(format!("{id}: item 3 (wall stop against killed)"));
+    }
+
+    comparison.differences = compare_rerun_with(
+        rec,
+        now,
+        !(non_live_unsat_flip || wall_killed_flip),
+        !budget_cap_race,
+    );
+    if non_live_unsat_flip {
+        let wall = if rec.result == "unsat" { now } else { rec };
+        if wall.result == "unknown" && !is_segmented(&rec.experiment) {
+            comparison.differences.extend(compare_structure(rec, now));
+        }
+    }
+    comparison.differences.extend(compare_timing(rec, now));
+    comparison
 }
 
 /// What `check --full` additionally compares: the fields that **drive `green`** and that the
@@ -2127,7 +2258,7 @@ pub fn rerun_collect_budgeted(
                 now.peak_rss_kb = rec.peak_rss_kb;
                 now.green = green(&now);
                 let diffs = if timing {
-                    compare_verify(rec, &now)
+                    compare_verify(rec, &now).differences
                 } else {
                     compare_rerun(rec, &now)
                 };

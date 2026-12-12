@@ -2,7 +2,7 @@
  * Comprehensive tests for the Scytale cipher implementation.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import {
   MAX_BRUTE_FORCE_TEXT_LENGTH,
   bruteForce,

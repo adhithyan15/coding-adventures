@@ -22,11 +22,9 @@ Test Categories
 
 from __future__ import annotations
 
-import pytest
-
-from brainfuck.lexer import create_brainfuck_lexer, tokenize_brainfuck
 from lexer import Token
 
+from brainfuck.lexer import create_brainfuck_lexer, tokenize_brainfuck
 
 # ---------------------------------------------------------------------------
 # Helpers

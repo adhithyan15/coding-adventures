@@ -11,6 +11,9 @@ Defines the WIR core abstract syntax tree, static well-formedness and type check
 - **Trace Observation**: Branch conditions, memory access patterns, and capability invocations.
 - **Constant-Time Verification**: Dual-execution check ensuring secret inputs produce identical observable traces.
 - **Memory Model**: Provenance-tracked allocations preventing use-after-free and out-of-bounds accesses.
+- **Source snapshots**: A bounded `warrant-src-v1` parser validates portable
+  paths, lengths, ordering, and exact frame consumption without reading the
+  filesystem; source-equivalence probes add crate-root requirements separately.
 
 ## Proof obligations from Warrant (VER04h)
 

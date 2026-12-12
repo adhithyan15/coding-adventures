@@ -7,6 +7,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+- Port test suite from `pytest` / `pytest-cov` to zero-dependency `coding_adventures_test_bootstrap` TAP v14 runner (`tests/run_tests.py`).
+
 ### Changed — LANG19: CIRInstr, BackendProtocol, and optimizer extracted to codegen-core
 
 `codegen-core` (LANG19) introduced the universal `CodegenPipeline[IR]`

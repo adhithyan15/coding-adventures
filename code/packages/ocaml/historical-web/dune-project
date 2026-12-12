@@ -1,0 +1,7 @@
+(lang dune 3.16)
+(name coding-adventures-historical-web)
+(generate_opam_files false)
+(package
+ (name coding-adventures-historical-web)
+ (synopsis "Historical HTTP/0.9 and HTML Tags 1992 profiles")
+ (description "Pure in-memory implementations of early web protocol and markup profiles"))

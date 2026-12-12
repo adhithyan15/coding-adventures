@@ -46,7 +46,11 @@ where
 
         Expr::Slice { base, msb, lsb, .. } => {
             let base_val = evaluate(base, lookup);
-            let (msb, lsb) = if msb >= lsb { (*msb, *lsb) } else { (*lsb, *msb) };
+            let (msb, lsb) = if msb >= lsb {
+                (*msb, *lsb)
+            } else {
+                (*lsb, *msb)
+            };
             let width = msb - lsb + 1;
             let mask = (1i64 << width) - 1;
             (base_val >> lsb) & mask
@@ -89,7 +93,12 @@ where
             apply_binary(op, lhs, rhs)
         }
 
-        Expr::Ternary { cond, then_expr, else_expr, .. } => {
+        Expr::Ternary {
+            cond,
+            then_expr,
+            else_expr,
+            ..
+        } => {
             if evaluate(cond, lookup) != 0 {
                 evaluate(then_expr, lookup)
             } else {
@@ -116,10 +125,10 @@ pub fn referenced_signals(expr: &Expr) -> Vec<String> {
 
 fn eval_lit(v: &LitValue) -> i64 {
     match v {
-        LitValue::Int(n)  => *n,
+        LitValue::Int(n) => *n,
         LitValue::Bool(b) => *b as i64,
         LitValue::Float(f) => *f as i64,
-        LitValue::Str(s)  => s.parse::<i64>().unwrap_or(0),
+        LitValue::Str(s) => s.parse::<i64>().unwrap_or(0),
         LitValue::Bits(bits) => {
             let mut result = 0i64;
             for bit in bits {
@@ -155,20 +164,23 @@ where
 
 fn apply_unary(op: &str, operand: i64) -> i64 {
     match op {
-        "NEG"      => operand.wrapping_neg(),
-        "POS"      => operand,
+        "NEG" => operand.wrapping_neg(),
+        "POS" => operand,
         "LOGIC_NOT" => i64::from(operand == 0),
-        "NOT"      => (!operand) & 0xFFFF_FFFF,
-        "AND_RED"  => i64::from(operand != 0 && (operand & (operand + 1)) == 0),
-        "OR_RED"   => i64::from(operand != 0),
-        "XOR_RED"  => {
+        "NOT" => (!operand) & 0xFFFF_FFFF,
+        "AND_RED" => i64::from(operand != 0 && (operand & (operand + 1)) == 0),
+        "OR_RED" => i64::from(operand != 0),
+        "XOR_RED" => {
             let mut x = operand;
             let mut r = 0i64;
-            while x != 0 { r ^= x & 1; x >>= 1; }
+            while x != 0 {
+                r ^= x & 1;
+                x >>= 1;
+            }
             r
         }
         "NAND_RED" => i64::from(!(operand != 0 && (operand & (operand + 1)) == 0)),
-        "NOR_RED"  => i64::from(operand == 0),
+        "NOR_RED" => i64::from(operand == 0),
         "XNOR_RED" => 1 - apply_unary("XOR_RED", operand),
         _ => 0,
     }
@@ -176,29 +188,47 @@ fn apply_unary(op: &str, operand: i64) -> i64 {
 
 fn apply_binary(op: &str, lhs: i64, rhs: i64) -> i64 {
     match op {
-        "+"   => lhs.wrapping_add(rhs),
-        "-"   => lhs.wrapping_sub(rhs),
-        "*"   => lhs.wrapping_mul(rhs),
-        "/"   => if rhs == 0 { 0 } else { lhs / rhs },
-        "%"   => if rhs == 0 { 0 } else { lhs % rhs },
-        "**"  => lhs.wrapping_pow(rhs.clamp(0, 63) as u32),
-        "AND" | "&"  => lhs & rhs,
-        "OR"  | "|"  => lhs | rhs,
-        "XOR" | "^"  => lhs ^ rhs,
-        "NAND" => (!( lhs & rhs)) & 0xFFFF_FFFF,
-        "NOR"  => (!(lhs | rhs)) & 0xFFFF_FFFF,
+        "+" => lhs.wrapping_add(rhs),
+        "-" => lhs.wrapping_sub(rhs),
+        "*" => lhs.wrapping_mul(rhs),
+        "/" => {
+            if rhs == 0 {
+                0
+            } else {
+                lhs / rhs
+            }
+        }
+        "%" => {
+            if rhs == 0 {
+                0
+            } else {
+                lhs % rhs
+            }
+        }
+        "**" => lhs.wrapping_pow(rhs.clamp(0, 63) as u32),
+        "AND" | "&" => lhs & rhs,
+        "OR" | "|" => lhs | rhs,
+        "XOR" | "^" => lhs ^ rhs,
+        "NAND" => (!(lhs & rhs)) & 0xFFFF_FFFF,
+        "NOR" => (!(lhs | rhs)) & 0xFFFF_FFFF,
         "XNOR" => (!(lhs ^ rhs)) & 0xFFFF_FFFF,
-        "<<" | "<<<" => { let s = rhs.clamp(0, 63) as u32; lhs << s }
-        ">>" | ">>>" => { let s = rhs.clamp(0, 63) as u32; lhs >> s }
+        "<<" | "<<<" => {
+            let s = rhs.clamp(0, 63) as u32;
+            lhs << s
+        }
+        ">>" | ">>>" => {
+            let s = rhs.clamp(0, 63) as u32;
+            lhs >> s
+        }
         "==" | "===" => i64::from(lhs == rhs),
         "!=" | "!==" => i64::from(lhs != rhs),
-        "<"   => i64::from(lhs <  rhs),
-        "<="  => i64::from(lhs <= rhs),
-        ">"   => i64::from(lhs >  rhs),
-        ">="  => i64::from(lhs >= rhs),
-        "&&"  => i64::from(lhs != 0 && rhs != 0),
-        "||"  => i64::from(lhs != 0 || rhs != 0),
-        _     => 0,
+        "<" => i64::from(lhs < rhs),
+        "<=" => i64::from(lhs <= rhs),
+        ">" => i64::from(lhs > rhs),
+        ">=" => i64::from(lhs >= rhs),
+        "&&" => i64::from(lhs != 0 && rhs != 0),
+        "||" => i64::from(lhs != 0 || rhs != 0),
+        _ => 0,
     }
 }
 
@@ -218,7 +248,12 @@ fn collect_signals(expr: &Expr, out: &mut Vec<String>) {
             collect_signals(lhs, out);
             collect_signals(rhs, out);
         }
-        Expr::Ternary { cond, then_expr, else_expr, .. } => {
+        Expr::Ternary {
+            cond,
+            then_expr,
+            else_expr,
+            ..
+        } => {
             collect_signals(cond, out);
             collect_signals(then_expr, out);
             collect_signals(else_expr, out);

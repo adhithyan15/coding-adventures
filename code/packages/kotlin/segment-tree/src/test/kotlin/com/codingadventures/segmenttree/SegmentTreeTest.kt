@@ -1,364 +1,369 @@
 package com.codingadventures.segmenttree
 
-import org.junit.jupiter.api.DisplayName
-import org.junit.jupiter.api.Test
-import org.junit.jupiter.params.ParameterizedTest
-import org.junit.jupiter.params.provider.ValueSource
+import com.codingadventures.testbootstrapkt.l0.BootstrapAssertionError
+import com.codingadventures.testbootstrapkt.l0.L0Runner
+import com.codingadventures.testbootstrapkt.l0.Suite
+import com.codingadventures.testbootstrapkt.l0.Verdict
+import com.codingadventures.testbootstrapkt.l0.expect
+import com.codingadventures.testbootstrapkt.l0.expectThrown
 import kotlin.random.Random
-import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
-import kotlin.test.assertTrue
+import kotlin.system.exitProcess
 
 /**
- * Unit tests for [SegmentTree].
- *
- * Mirrors the Java test suite. Uses Kotlin idioms:
- * - `assertFailsWith<IllegalArgumentException>` instead of `assertThrows`
- * - `intArrayOf` / `arrayOf` for input construction
- * - `kotlin.random.Random` for stress tests
+ * Unit tests for [SegmentTree] executed via `kotlin/test-bootstrap`.
  */
-class SegmentTreeTest {
+fun main(args: Array<String>) {
+    val suite = Suite()
+    registerSegmentTreeTests(suite)
+    exitProcess(L0Runner.runMain(suite, args))
+}
+
+private fun check(condition: Boolean, message: String) {
+    if (!condition) {
+        throw BootstrapAssertionError(message)
+    }
+}
+
+private fun bruteSum(arr: IntArray, l: Int, r: Int): Int = (l..r).sumOf { arr[it] }
+
+private fun bruteMin(arr: IntArray, l: Int, r: Int): Int = (l..r).minOf { arr[it] }
+
+private fun bruteMax(arr: IntArray, l: Int, r: Int): Int = (l..r).maxOf { arr[it] }
+
+private fun bruteGcd(arr: IntArray, l: Int, r: Int): Int {
+    var g = arr[l]
+    for (i in l + 1..r) {
+        var a = g
+        var b = arr[i]
+        while (b != 0) {
+            val t = b
+            b = a % b
+            a = t
+        }
+        g = a
+    }
+    return g
+}
+
+internal fun registerSegmentTreeTests(suite: Suite) {
 
     // ─────────────────────────────────────────────────────────────────────────
     // 1. Empty and Single-Element Trees
     // ─────────────────────────────────────────────────────────────────────────
 
-    @Test
-    @DisplayName("sumTree on empty array — size 0, isEmpty true")
-    fun emptyTree_metadata() {
+    suite.add("empty_tree/metadata") {
         val st = SegmentTree.sumTree(intArrayOf())
-        assertEquals(0, st.size)
-        assertTrue(st.isEmpty)
+        expect(st.size).toBe(0)
+        expect(st.isEmpty).toBeTrue()
+        Verdict.PASS
     }
 
-    @Test
-    @DisplayName("sumTree on empty array — any query throws")
-    fun emptyTree_queryThrows() {
+    suite.add("empty_tree/query_throws") {
         val st = SegmentTree.sumTree(intArrayOf())
-        assertFailsWith<IllegalArgumentException> { st.query(0, 0) }
+        expectThrown { st.query(0, 0) }.toThrow<IllegalArgumentException>()
+        Verdict.PASS
     }
 
-    @Test
-    @DisplayName("sumTree on single element")
-    fun singleElement_sumTree() {
+    suite.add("single_element/sum_tree") {
         val st = SegmentTree.sumTree(intArrayOf(42))
-        assertEquals(42, st.query(0, 0))
-        assertEquals(1, st.size)
+        expect(st.query(0, 0)).toBe(42)
+        expect(st.size).toBe(1)
+        Verdict.PASS
     }
 
-    @Test
-    @DisplayName("minTree on single element")
-    fun singleElement_minTree() {
+    suite.add("single_element/min_tree") {
         val st = SegmentTree.minTree(intArrayOf(-7))
-        assertEquals(-7, st.query(0, 0))
+        expect(st.query(0, 0)).toBe(-7)
+        Verdict.PASS
     }
 
-    @Test
-    @DisplayName("maxTree on single element")
-    fun singleElement_maxTree() {
+    suite.add("single_element/max_tree") {
         val st = SegmentTree.maxTree(intArrayOf(99))
-        assertEquals(99, st.query(0, 0))
+        expect(st.query(0, 0)).toBe(99)
+        Verdict.PASS
     }
 
-    @Test
-    @DisplayName("update on single element")
-    fun singleElement_update() {
+    suite.add("single_element/update") {
         val st = SegmentTree.sumTree(intArrayOf(10))
         st.update(0, 55)
-        assertEquals(55, st.query(0, 0))
+        expect(st.query(0, 0)).toBe(55)
+        Verdict.PASS
     }
 
     // ─────────────────────────────────────────────────────────────────────────
     // 2. Sum Tree — Build and All Queries
     // ─────────────────────────────────────────────────────────────────────────
 
-    @Test
-    @DisplayName("sumTree spec example: [2,1,5,3,4]")
-    fun sumTree_specExample_allQueries() {
+    suite.add("sum_tree/spec_example_all_queries") {
         val st = SegmentTree.sumTree(intArrayOf(2, 1, 5, 3, 4))
 
-        assertEquals(15, st.query(0, 4))   // full range
-        assertEquals(9,  st.query(1, 3))   // [1..3] = 1+5+3
-        assertEquals(3,  st.query(0, 1))   // [0..1] = 2+1
-        assertEquals(7,  st.query(3, 4))   // [3..4] = 3+4
-        assertEquals(5,  st.query(2, 2))   // single element
+        expect(st.query(0, 4)).toBe(15)
+        expect(st.query(1, 3)).toBe(9)
+        expect(st.query(0, 1)).toBe(3)
+        expect(st.query(3, 4)).toBe(7)
+        expect(st.query(2, 2)).toBe(5)
+        Verdict.PASS
     }
 
-    @Test
-    @DisplayName("sumTree spec example: update arr[2]=7, re-query")
-    fun sumTree_specExample_update() {
+    suite.add("sum_tree/spec_example_update") {
         val st = SegmentTree.sumTree(intArrayOf(2, 1, 5, 3, 4))
 
-        assertEquals(9, st.query(1, 3))    // before: 1+5+3 = 9
+        expect(st.query(1, 3)).toBe(9)
 
-        st.update(2, 7)                    // arr[2] = 7
+        st.update(2, 7)
 
-        assertEquals(11, st.query(1, 3))   // after: 1+7+3 = 11
-        assertEquals(17, st.query(0, 4))   // full: 2+1+7+3+4 = 17
+        expect(st.query(1, 3)).toBe(11)
+        expect(st.query(0, 4)).toBe(17)
+        Verdict.PASS
     }
 
-    @Test
-    @DisplayName("sumTree: all queries match brute force for 5-element array")
-    fun sumTree_bruteForce_5elements() {
+    suite.add("sum_tree/brute_force_5_elements") {
         val arr = intArrayOf(2, 1, 5, 3, 4)
         val st = SegmentTree.sumTree(arr)
 
         for (l in arr.indices) {
             for (r in l until arr.size) {
-                assertEquals(bruteSum(arr, l, r), st.query(l, r),
-                    "sum[$l..$r]")
+                val expected = bruteSum(arr, l, r)
+                val actual = st.query(l, r)
+                check(actual == expected, "sum[$l..$r]: expected $expected, got $actual")
             }
         }
+        Verdict.PASS
     }
 
     // ─────────────────────────────────────────────────────────────────────────
     // 3. Min Tree
     // ─────────────────────────────────────────────────────────────────────────
 
-    @Test
-    @DisplayName("minTree: all queries match brute force for 6-element array")
-    fun minTree_bruteForce() {
+    suite.add("min_tree/brute_force") {
         val arr = intArrayOf(5, 3, 7, 1, 9, 2)
         val st = SegmentTree.minTree(arr)
 
         for (l in arr.indices) {
             for (r in l until arr.size) {
-                assertEquals(bruteMin(arr, l, r), st.query(l, r), "min[$l..$r]")
+                val expected = bruteMin(arr, l, r)
+                val actual = st.query(l, r)
+                check(actual == expected, "min[$l..$r]: expected $expected, got $actual")
             }
         }
+        Verdict.PASS
     }
 
-    @Test
-    @DisplayName("minTree: point update propagates correctly")
-    fun minTree_update() {
+    suite.add("min_tree/update") {
         val arr = intArrayOf(5, 3, 7, 1, 9, 2)
         val st = SegmentTree.minTree(arr)
 
-        assertEquals(1, st.query(0, 5))   // global min
+        expect(st.query(0, 5)).toBe(1)
 
         arr[3] = 10
         st.update(3, 10)
 
-        assertEquals(2, st.query(0, 5))   // new global min is 2
+        expect(st.query(0, 5)).toBe(2)
 
         for (l in arr.indices) {
             for (r in l until arr.size) {
-                assertEquals(bruteMin(arr, l, r), st.query(l, r))
+                expect(st.query(l, r)).toBe(bruteMin(arr, l, r))
             }
         }
+        Verdict.PASS
     }
 
     // ─────────────────────────────────────────────────────────────────────────
     // 4. Max Tree
     // ─────────────────────────────────────────────────────────────────────────
 
-    @Test
-    @DisplayName("maxTree: all queries match brute force")
-    fun maxTree_bruteForce() {
+    suite.add("max_tree/brute_force") {
         val arr = intArrayOf(3, -1, 4, 1, 5, 9, 2, 6)
         val st = SegmentTree.maxTree(arr)
 
         for (l in arr.indices) {
             for (r in l until arr.size) {
-                assertEquals(bruteMax(arr, l, r), st.query(l, r), "max[$l..$r]")
+                val expected = bruteMax(arr, l, r)
+                val actual = st.query(l, r)
+                check(actual == expected, "max[$l..$r]: expected $expected, got $actual")
             }
         }
+        Verdict.PASS
     }
 
-    @Test
-    @DisplayName("maxTree: update to new maximum")
-    fun maxTree_update_newMax() {
+    suite.add("max_tree/update_new_max") {
         val arr = intArrayOf(1, 2, 3, 4, 5)
         val st = SegmentTree.maxTree(arr)
 
-        assertEquals(5, st.query(0, 4))
+        expect(st.query(0, 4)).toBe(5)
 
         arr[2] = 100
         st.update(2, 100)
 
-        assertEquals(100, st.query(0, 4))
-        assertEquals(100, st.query(1, 3))
-        assertEquals(5,   st.query(3, 4))   // unaffected region: max(4,5)=5
+        expect(st.query(0, 4)).toBe(100)
+        expect(st.query(1, 3)).toBe(100)
+        expect(st.query(3, 4)).toBe(5)
+        Verdict.PASS
     }
 
     // ─────────────────────────────────────────────────────────────────────────
     // 5. GCD Tree
     // ─────────────────────────────────────────────────────────────────────────
 
-    @Test
-    @DisplayName("gcdTree spec example: [12, 8, 6, 4, 9]")
-    fun gcdTree_specExample() {
+    suite.add("gcd_tree/spec_example") {
         val st = SegmentTree.gcdTree(intArrayOf(12, 8, 6, 4, 9))
 
-        assertEquals(2, st.query(0, 2))   // gcd(12, gcd(8, 6)) = 2
-        assertEquals(1, st.query(1, 4))   // gcd(8, gcd(6, gcd(4, 9))) = 1
-        assertEquals(1, st.query(3, 4))   // gcd(4, 9) = 1
-        assertEquals(4, st.query(0, 1))   // gcd(12, 8) = 4
+        expect(st.query(0, 2)).toBe(2)
+        expect(st.query(1, 4)).toBe(1)
+        expect(st.query(3, 4)).toBe(1)
+        expect(st.query(0, 1)).toBe(4)
+        Verdict.PASS
     }
 
-    @Test
-    @DisplayName("gcdTree: all queries match brute force")
-    fun gcdTree_bruteForce() {
+    suite.add("gcd_tree/brute_force") {
         val arr = intArrayOf(12, 8, 6, 4, 9)
         val st = SegmentTree.gcdTree(arr)
 
         for (l in arr.indices) {
             for (r in l until arr.size) {
-                assertEquals(bruteGcd(arr, l, r), st.query(l, r), "gcd[$l..$r]")
+                val expected = bruteGcd(arr, l, r)
+                val actual = st.query(l, r)
+                check(actual == expected, "gcd[$l..$r]: expected $expected, got $actual")
             }
         }
+        Verdict.PASS
     }
 
     // ─────────────────────────────────────────────────────────────────────────
     // 6. toList Reconstruction
     // ─────────────────────────────────────────────────────────────────────────
 
-    @Test
-    @DisplayName("toList returns original values")
-    fun toList_afterBuild() {
+    suite.add("to_list/after_build") {
         val st = SegmentTree.sumTree(intArrayOf(2, 1, 5, 3, 4))
-        assertEquals(listOf(2, 1, 5, 3, 4), st.toList())
+        expect(st.toList()).toBe(listOf(2, 1, 5, 3, 4))
+        Verdict.PASS
     }
 
-    @Test
-    @DisplayName("toList reflects point updates")
-    fun toList_afterUpdate() {
+    suite.add("to_list/after_update") {
         val st = SegmentTree.sumTree(intArrayOf(2, 1, 5, 3, 4))
         st.update(2, 99)
         st.update(0, -1)
-        assertEquals(listOf(-1, 1, 99, 3, 4), st.toList())
+        expect(st.toList()).toBe(listOf(-1, 1, 99, 3, 4))
+        Verdict.PASS
     }
 
-    @Test
-    @DisplayName("toList on empty tree returns empty list")
-    fun toList_emptyTree() {
+    suite.add("to_list/empty_tree") {
         val st = SegmentTree.sumTree(intArrayOf())
-        assertEquals(emptyList<Int>(), st.toList())
+        expect(st.toList()).toBe(emptyList<Int>())
+        Verdict.PASS
     }
 
     // ─────────────────────────────────────────────────────────────────────────
     // 7. Edge Cases
     // ─────────────────────────────────────────────────────────────────────────
 
-    @Test
-    @DisplayName("full-range query equals aggregate of all elements")
-    fun fullRangeQuery() {
+    suite.add("edge/full_range_query") {
         val st = SegmentTree.sumTree(intArrayOf(1, 2, 3, 4, 5, 6, 7, 8, 9, 10))
-        assertEquals(55, st.query(0, 9))   // 1+2+...+10 = 55
+        expect(st.query(0, 9)).toBe(55)
+        Verdict.PASS
     }
 
-    @Test
-    @DisplayName("all elements equal — sum and min/max consistent")
-    fun allEqual() {
+    suite.add("edge/all_equal") {
         val arr = intArrayOf(7, 7, 7, 7, 7)
-        assertEquals(35, SegmentTree.sumTree(arr).query(0, 4))
-        assertEquals(7,  SegmentTree.minTree(arr).query(0, 4))
-        assertEquals(7,  SegmentTree.maxTree(arr).query(0, 4))
+        expect(SegmentTree.sumTree(arr).query(0, 4)).toBe(35)
+        expect(SegmentTree.minTree(arr).query(0, 4)).toBe(7)
+        expect(SegmentTree.maxTree(arr).query(0, 4)).toBe(7)
+        Verdict.PASS
     }
 
-    @Test
-    @DisplayName("large negative values")
-    fun negativeValues() {
+    suite.add("edge/negative_values") {
         val arr = intArrayOf(-10, -5, -20, -1, -15)
-        assertEquals(-20, SegmentTree.minTree(arr).query(0, 4))
-        assertEquals(-1,  SegmentTree.maxTree(arr).query(0, 4))
-        assertEquals(-51, SegmentTree.sumTree(arr).query(0, 4))
+        expect(SegmentTree.minTree(arr).query(0, 4)).toBe(-20)
+        expect(SegmentTree.maxTree(arr).query(0, 4)).toBe(-1)
+        expect(SegmentTree.sumTree(arr).query(0, 4)).toBe(-51)
+        Verdict.PASS
     }
 
-    @Test
-    @DisplayName("non-power-of-2 input length")
-    fun nonPowerOfTwo() {
+    suite.add("edge/non_power_of_two") {
         val arr = intArrayOf(1, 2, 3, 4, 5, 6, 7)
         val st = SegmentTree.sumTree(arr)
 
-        assertEquals(28, st.query(0, 6))   // 1+2+...+7 = 28
-        assertEquals(9,  st.query(1, 3))   // 2+3+4
+        expect(st.query(0, 6)).toBe(28)
+        expect(st.query(1, 3)).toBe(9)
 
         for (l in arr.indices) {
             for (r in l until arr.size) {
-                assertEquals(bruteSum(arr, l, r), st.query(l, r))
+                expect(st.query(l, r)).toBe(bruteSum(arr, l, r))
             }
         }
+        Verdict.PASS
     }
 
-    @Test
-    @DisplayName("update to same value leaves tree unchanged")
-    fun updateSameValue() {
+    suite.add("edge/update_same_value") {
         val arr = intArrayOf(2, 1, 5, 3, 4)
         val st = SegmentTree.sumTree(arr)
         val before = st.query(0, 4)
         st.update(2, 5)
-        assertEquals(before, st.query(0, 4))
+        expect(st.query(0, 4)).toBe(before)
+        Verdict.PASS
     }
 
     // ─────────────────────────────────────────────────────────────────────────
     // 8. Exception Paths
     // ─────────────────────────────────────────────────────────────────────────
 
-    @Test
-    @DisplayName("query with ql > qr throws IllegalArgumentException")
-    fun query_invalidRange_qlGtQr() {
+    suite.add("exception/query_invalid_range_ql_gt_qr") {
         val st = SegmentTree.sumTree(intArrayOf(1, 2, 3))
-        assertFailsWith<IllegalArgumentException> { st.query(2, 1) }
+        expectThrown { st.query(2, 1) }.toThrow<IllegalArgumentException>()
+        Verdict.PASS
     }
 
-    @Test
-    @DisplayName("query with negative ql throws IllegalArgumentException")
-    fun query_negativeLeft() {
+    suite.add("exception/query_negative_left") {
         val st = SegmentTree.sumTree(intArrayOf(1, 2, 3))
-        assertFailsWith<IllegalArgumentException> { st.query(-1, 2) }
+        expectThrown { st.query(-1, 2) }.toThrow<IllegalArgumentException>()
+        Verdict.PASS
     }
 
-    @Test
-    @DisplayName("query with qr out of bounds throws IllegalArgumentException")
-    fun query_rightOutOfBounds() {
+    suite.add("exception/query_right_out_of_bounds") {
         val st = SegmentTree.sumTree(intArrayOf(1, 2, 3))
-        assertFailsWith<IllegalArgumentException> { st.query(0, 3) }
+        expectThrown { st.query(0, 3) }.toThrow<IllegalArgumentException>()
+        Verdict.PASS
     }
 
-    @Test
-    @DisplayName("update with negative index throws IllegalArgumentException")
-    fun update_negativeIndex() {
+    suite.add("exception/update_negative_index") {
         val st = SegmentTree.sumTree(intArrayOf(1, 2, 3))
-        assertFailsWith<IllegalArgumentException> { st.update(-1, 5) }
+        expectThrown { st.update(-1, 5) }.toThrow<IllegalArgumentException>()
+        Verdict.PASS
     }
 
-    @Test
-    @DisplayName("update with index out of bounds throws IllegalArgumentException")
-    fun update_indexOutOfBounds() {
+    suite.add("exception/update_index_out_of_bounds") {
         val st = SegmentTree.sumTree(intArrayOf(1, 2, 3))
-        assertFailsWith<IllegalArgumentException> { st.update(3, 5) }
+        expectThrown { st.update(3, 5) }.toThrow<IllegalArgumentException>()
+        Verdict.PASS
     }
 
     // ─────────────────────────────────────────────────────────────────────────
     // 9. Multiple Updates
     // ─────────────────────────────────────────────────────────────────────────
 
-    @Test
-    @DisplayName("multiple sequential updates maintain consistency")
-    fun multipleUpdates() {
+    suite.add("updates/multiple_sequential") {
         val arr = intArrayOf(1, 2, 3, 4, 5)
         val st = SegmentTree.sumTree(arr)
 
-        arr[0] = 10;  st.update(0, 10)
-        arr[4] = 20;  st.update(4, 20)
-        arr[2] = 0;   st.update(2, 0)
+        arr[0] = 10; st.update(0, 10)
+        arr[4] = 20; st.update(4, 20)
+        arr[2] = 0; st.update(2, 0)
 
         for (l in arr.indices) {
             for (r in l until arr.size) {
-                assertEquals(bruteSum(arr, l, r), st.query(l, r),
-                    "After updates: sum[$l..$r]")
+                val expected = bruteSum(arr, l, r)
+                val actual = st.query(l, r)
+                check(actual == expected, "After updates: sum[$l..$r]: expected $expected, got $actual")
             }
         }
+        Verdict.PASS
     }
 
     // ─────────────────────────────────────────────────────────────────────────
     // 10. Random Stress Test
     // ─────────────────────────────────────────────────────────────────────────
 
-    @Test
-    @DisplayName("random stress: 200 elements, 200 queries + updates")
-    fun stress_randomQueriesAndUpdates() {
+    suite.add("stress/random_queries_and_updates") {
         val rng = Random(12345L)
         val n = 200
         val arr = IntArray(n) { rng.nextInt(1000) - 500 }
@@ -367,101 +372,83 @@ class SegmentTreeTest {
         val minSt = SegmentTree.minTree(arr)
         val maxSt = SegmentTree.maxTree(arr)
 
-        // Spot-check 50 random queries before updates
         repeat(50) {
             val l = rng.nextInt(n)
             val r = l + rng.nextInt(n - l)
-            assertEquals(bruteSum(arr, l, r), sumSt.query(l, r))
-            assertEquals(bruteMin(arr, l, r), minSt.query(l, r))
-            assertEquals(bruteMax(arr, l, r), maxSt.query(l, r))
+            expect(sumSt.query(l, r)).toBe(bruteSum(arr, l, r))
+            expect(minSt.query(l, r)).toBe(bruteMin(arr, l, r))
+            expect(maxSt.query(l, r)).toBe(bruteMax(arr, l, r))
         }
 
-        // 200 random point updates, spot-check after each
         repeat(200) {
             val idx = rng.nextInt(n)
             val v = rng.nextInt(1000) - 500
             arr[idx] = v
-            sumSt.update(idx, v); minSt.update(idx, v); maxSt.update(idx, v)
+            sumSt.update(idx, v)
+            minSt.update(idx, v)
+            maxSt.update(idx, v)
 
             val l = rng.nextInt(n)
             val r = l + rng.nextInt(n - l)
-            assertEquals(bruteSum(arr, l, r), sumSt.query(l, r))
-            assertEquals(bruteMin(arr, l, r), minSt.query(l, r))
-            assertEquals(bruteMax(arr, l, r), maxSt.query(l, r))
+            expect(sumSt.query(l, r)).toBe(bruteSum(arr, l, r))
+            expect(minSt.query(l, r)).toBe(bruteMin(arr, l, r))
+            expect(maxSt.query(l, r)).toBe(bruteMax(arr, l, r))
         }
+        Verdict.PASS
     }
 
-    @Test
-    @DisplayName("large array: 100k elements, spot queries")
-    fun stress_largeArray() {
+    suite.add("stress/large_array") {
         val n = 100_000
         val rng = Random(99L)
         val arr = IntArray(n) { rng.nextInt(1_000_000) }
         val st = SegmentTree.sumTree(arr)
 
-        assertEquals(bruteSum(arr, 0, n - 1), st.query(0, n - 1))
-        assertEquals(bruteSum(arr, 40_000, 59_999), st.query(40_000, 59_999))
-        assertEquals(arr[12_345], st.query(12_345, 12_345))
+        expect(st.query(0, n - 1)).toBe(bruteSum(arr, 0, n - 1))
+        expect(st.query(40_000, 59_999)).toBe(bruteSum(arr, 40_000, 59_999))
+        expect(st.query(12_345, 12_345)).toBe(arr[12_345])
+        Verdict.PASS
     }
 
     // ─────────────────────────────────────────────────────────────────────────
     // 11. Generic Combine
     // ─────────────────────────────────────────────────────────────────────────
 
-    @Test
-    @DisplayName("custom combine: range product")
-    fun customCombine_product() {
+    suite.add("custom_combine/product") {
         val arr = arrayOf(2, 3, 4, 5)
         val st = SegmentTree(arr, { a, b -> a * b }, 1)
 
-        assertEquals(120, st.query(0, 3))  // 2*3*4*5 = 120
-        assertEquals(24,  st.query(0, 2))  // 2*3*4 = 24
-        assertEquals(20,  st.query(2, 3))  // 4*5 = 20
-        assertEquals(6,   st.query(0, 1))  // 2*3 = 6
+        expect(st.query(0, 3)).toBe(120)
+        expect(st.query(0, 2)).toBe(24)
+        expect(st.query(2, 3)).toBe(20)
+        expect(st.query(0, 1)).toBe(6)
+        Verdict.PASS
     }
 
-    @Test
-    @DisplayName("custom combine: range bitwise OR")
-    fun customCombine_bitwiseOr() {
+    suite.add("custom_combine/bitwise_or") {
         val arr = arrayOf(0b0001, 0b0010, 0b0100, 0b1000)
         val st = SegmentTree(arr, { a, b -> a or b }, 0)
 
-        assertEquals(0b1111, st.query(0, 3))
-        assertEquals(0b0011, st.query(0, 1))
-        assertEquals(0b0110, st.query(1, 2))
+        expect(st.query(0, 3)).toBe(0b1111)
+        expect(st.query(0, 1)).toBe(0b0011)
+        expect(st.query(1, 2)).toBe(0b0110)
+        Verdict.PASS
     }
 
     // ─────────────────────────────────────────────────────────────────────────
     // 12. Parameterized: array sizes 1..20
     // ─────────────────────────────────────────────────────────────────────────
 
-    @ParameterizedTest
-    @ValueSource(ints = [1, 2, 3, 4, 5, 7, 8, 9, 15, 16, 17, 20])
-    @DisplayName("sumTree brute-force correctness for array sizes 1..20")
-    fun sumTree_allSizes_bruteForce(n: Int) {
-        val arr = IntArray(n) { it + 1 }  // [1, 2, ..., n]
-        val st = SegmentTree.sumTree(arr)
+    for (n in intArrayOf(1, 2, 3, 4, 5, 7, 8, 9, 15, 16, 17, 20)) {
+        suite.add("sum_tree/all_sizes_brute_force_n$n") {
+            val arr = IntArray(n) { it + 1 }
+            val st = SegmentTree.sumTree(arr)
 
-        for (l in arr.indices) {
-            for (r in l until arr.size) {
-                assertEquals(bruteSum(arr, l, r), st.query(l, r))
+            for (l in arr.indices) {
+                for (r in l until arr.size) {
+                    expect(st.query(l, r)).toBe(bruteSum(arr, l, r))
+                }
             }
+            Verdict.PASS
         }
-    }
-
-    // ─────────────────────────────────────────────────────────────────────────
-    // Brute-Force Helpers
-    // ─────────────────────────────────────────────────────────────────────────
-
-    private fun bruteSum(arr: IntArray, l: Int, r: Int): Int = (l..r).sumOf { arr[it] }
-
-    private fun bruteMin(arr: IntArray, l: Int, r: Int): Int = (l..r).minOf { arr[it] }
-
-    private fun bruteMax(arr: IntArray, l: Int, r: Int): Int = (l..r).maxOf { arr[it] }
-
-    private fun bruteGcd(arr: IntArray, l: Int, r: Int): Int {
-        var g = arr[l]
-        for (i in l + 1..r) { var a = g; var b = arr[i]; while (b != 0) { val t = b; b = a % b; a = t }; g = a }
-        return g
     }
 }

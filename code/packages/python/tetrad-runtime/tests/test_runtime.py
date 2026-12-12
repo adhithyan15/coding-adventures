@@ -14,8 +14,8 @@ failure.
 
 from __future__ import annotations
 
-import pytest
-
+from _harness import wrap_test
+from coding_adventures_test_bootstrap import Suite
 from tetrad_runtime import TetradRuntime
 
 # ---------------------------------------------------------------------------
@@ -160,20 +160,19 @@ def test_while_loop_accumulates() -> None:
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize(
-    "expr,expected",
-    [
-        ("3 == 3", 1),
-        ("3 == 4", 0),
-        ("3 != 4", 1),
-        ("3 < 4", 1),
-        ("4 < 3", 0),
-        ("3 <= 3", 1),
-        ("3 > 4", 0),
-        ("4 >= 3", 1),
-    ],
-)
-def test_comparisons(expr: str, expected: int) -> None:
+_COMPARISON_CASES: list[tuple[str, int]] = [
+    ("3 == 3", 1),
+    ("3 == 4", 0),
+    ("3 != 4", 1),
+    ("3 < 4", 1),
+    ("4 < 3", 0),
+    ("3 <= 3", 1),
+    ("3 > 4", 0),
+    ("4 >= 3", 1),
+]
+
+
+def _check_comparisons(expr: str, expected: int) -> None:
     src = f"fn main() -> u8 {{ return {expr}; }}"
     assert _run_both_paths(src) == expected
 
@@ -211,18 +210,17 @@ def test_short_circuit_or() -> None:
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize(
-    "expr,expected",
-    [
-        ("0xFF & 0x0F", 0x0F),
-        ("0x0F | 0xF0", 0xFF),
-        ("0xFF ^ 0x0F", 0xF0),
-        ("~0xFF", 0x00),
-        ("1 << 3", 8),
-        ("8 >> 2", 2),
-    ],
-)
-def test_bitwise(expr: str, expected: int) -> None:
+_BITWISE_CASES: list[tuple[str, int]] = [
+    ("0xFF & 0x0F", 0x0F),
+    ("0x0F | 0xF0", 0xFF),
+    ("0xFF ^ 0x0F", 0xF0),
+    ("~0xFF", 0x00),
+    ("1 << 3", 8),
+    ("8 >> 2", 2),
+]
+
+
+def _check_bitwise(expr: str, expected: int) -> None:
     src = f"fn main() -> u8 {{ return {expr}; }}"
     assert _run_both_paths(src) == expected
 
@@ -326,3 +324,17 @@ def test_run_code_object_path() -> None:
     code = compile_program("fn main() -> u8 { return 21 + 21; }")
     rt = TetradRuntime()
     assert rt.run_code_object(code) == 42
+
+
+def register_parametrized(suite: Suite) -> None:
+    """Register parametrized test cases for test_runtime."""
+    for idx, (expr, expected) in enumerate(_COMPARISON_CASES):
+        suite.add(
+            f"test_runtime/test_comparisons/{idx}",
+            wrap_test(lambda ex=expr, exp=expected: _check_comparisons(ex, exp)),
+        )
+    for idx, (expr, expected) in enumerate(_BITWISE_CASES):
+        suite.add(
+            f"test_runtime/test_bitwise/{idx}",
+            wrap_test(lambda ex=expr, exp=expected: _check_bitwise(ex, exp)),
+        )

@@ -1,257 +1,288 @@
 package com.codingadventures.sha512
 
-import org.junit.jupiter.api.Test
-import org.junit.jupiter.api.assertThrows
+import com.codingadventures.testbootstrapkt.l0.BootstrapAssertionError
+import com.codingadventures.testbootstrapkt.l0.L0Runner
+import com.codingadventures.testbootstrapkt.l0.Suite
+import com.codingadventures.testbootstrapkt.l0.Verdict
+import com.codingadventures.testbootstrapkt.l0.expect
+import com.codingadventures.testbootstrapkt.l0.expectThrown
 import java.io.File
-import java.io.FileInputStream
 import java.nio.ByteBuffer
 import java.nio.charset.CodingErrorAction
 import java.nio.charset.StandardCharsets
+import java.nio.file.Files
 import java.security.MessageDigest
 import java.util.HexFormat
 import java.util.Random
-import kotlin.test.assertContentEquals
-import kotlin.test.assertEquals
-import kotlin.test.assertFalse
-import kotlin.test.assertNotEquals
-import kotlin.test.assertNotNull
-import kotlin.test.assertTrue
+import kotlin.system.exitProcess
 
-class Sha512Test {
+fun main(args: Array<String>) {
+    val suite = Suite()
+    registerSha512Tests(suite)
+    exitProcess(L0Runner.runMain(suite, args))
+}
 
-    private val idPattern = Regex("^[a-z0-9]+(?:-[a-z0-9]+)*$")
-    private val hexLowerPattern = Regex("^[0-9a-f]*$")
-    private val digestHexPattern = Regex("^[0-9a-f]{128}$")
-    private val word64HexPattern = Regex("^[0-9a-f]{16}$")
-    private val chunksCsvPattern = Regex("^[1-9][0-9]*(?:,[1-9][0-9]*)*$")
+private val idPattern = Regex("^[a-z0-9]+(?:-[a-z0-9]+)*$")
+private val hexLowerPattern = Regex("^[0-9a-f]*$")
+private val digestHexPattern = Regex("^[0-9a-f]{128}$")
+private val word64HexPattern = Regex("^[0-9a-f]{16}$")
+private val chunksCsvPattern = Regex("^[1-9][0-9]*(?:,[1-9][0-9]*)*$")
 
-    private fun findFixturesFile(): File {
-        var current: File? = File(System.getProperty("user.dir"))
-        for (i in 0 until 10) {
-            if (current == null) break
-            val candidate = File(current, "code/specs/fixtures/sha512-v1/cases.txt")
-            if (candidate.exists() && candidate.isFile) {
-                return candidate
-            }
-            val candidate2 = File(current, "fixtures/sha512-v1/cases.txt")
-            if (candidate2.exists() && candidate2.isFile) {
-                return candidate2
-            }
-            current = current.parentFile
-        }
-        throw IllegalStateException("Could not find sha512-v1/cases.txt")
+private fun check(condition: Boolean, message: String) {
+    if (!condition) {
+        throw BootstrapAssertionError(message)
     }
+}
 
-    private fun readBoundedCorpus(file: File, maxBytes: Int): String {
-        val buf = ByteArray(maxBytes + 1)
-        var total = 0
-        FileInputStream(file).use { input ->
-            while (total < buf.size) {
-                val read = input.read(buf, total, buf.size - total)
-                if (read <= 0) break
-                total += read
-                if (total > maxBytes) {
-                    throw IllegalArgumentException(Sha512Messages.ERR_CORPUS_OVERSIZED)
-                }
-            }
-        }
-        if (total < 1 || total > maxBytes) {
-            throw IllegalArgumentException(Sha512Messages.ERR_CORPUS_OVERSIZED)
-        }
-        val decoder = StandardCharsets.UTF_8.newDecoder()
-            .onMalformedInput(CodingErrorAction.REPORT)
-            .onUnmappableCharacter(CodingErrorAction.REPORT)
-        return decoder.decode(ByteBuffer.wrap(buf, 0, total)).toString()
+private inline fun <reified E : Throwable> expectThrows(block: () -> Unit): E {
+    val caught = try {
+        block()
+        null
+    } catch (t: Throwable) {
+        t
+    } ?: throw BootstrapAssertionError("expected ${E::class.java.name} to be thrown, but nothing was thrown")
+    if (caught !is E) {
+        throw BootstrapAssertionError(
+            "expected ${E::class.java.name}, got ${caught::class.java.name}: ${caught.message}",
+        )
     }
+    return caught
+}
 
-    private fun parseCorpus(content: String) {
-        val lines = content.split("\r?\n".toRegex())
-        var rowCount = 0
-        var vCount = 0
-        var lCount = 0
+private fun findFixturesFile(): File {
+    var current: File? = File(System.getProperty("user.dir"))
+    for (i in 0 until 10) {
+        if (current == null) break
+        val candidate = File(current, "code/specs/fixtures/sha512-v1/cases.txt")
+        if (candidate.exists() && candidate.isFile) {
+            return candidate
+        }
+        val candidate2 = File(current, "fixtures/sha512-v1/cases.txt")
+        if (candidate2.exists() && candidate2.isFile) {
+            return candidate2
+        }
+        current = current.parentFile
+    }
+    throw IllegalStateException("Could not find sha512-v1/cases.txt")
+}
 
-        for (line in lines) {
-            val trimmed = line.trim()
-            if (trimmed.isEmpty() || trimmed.startsWith("#")) {
-                continue
-            }
-            rowCount++
-            val parts = trimmed.split("|")
-            if (parts.size != 5) {
-                throw IllegalArgumentException(Sha512Messages.ERR_CORPUS_MALFORMED)
-            }
-            val tag = parts[0]
-            val id = parts[1]
-            if (!idPattern.matches(id)) {
-                throw IllegalArgumentException(Sha512Messages.ERR_CORPUS_MALFORMED)
-            }
-
-            if (tag == "V") {
-                vCount++
-                val inputHex = parts[2]
-                val chunkCsv = parts[3]
-                val expectedDigestHex = parts[4]
-
-                if (!hexLowerPattern.matches(inputHex) || (inputHex.length % 2 != 0) || inputHex.length > 8192) {
-                    throw IllegalArgumentException(Sha512Messages.ERR_CORPUS_MALFORMED)
-                }
-                if (!digestHexPattern.matches(expectedDigestHex)) {
-                    throw IllegalArgumentException(Sha512Messages.ERR_CORPUS_MALFORMED)
-                }
-                val input = if (inputHex.isEmpty()) ByteArray(0) else HexFormat.of().parseHex(inputHex)
-                if (input.isEmpty()) {
-                    if (chunkCsv.isNotEmpty()) {
-                        throw IllegalArgumentException(Sha512Messages.ERR_CORPUS_MALFORMED)
-                    }
-                } else {
-                    if (chunkCsv.isEmpty() || !chunksCsvPattern.matches(chunkCsv)) {
-                        throw IllegalArgumentException(Sha512Messages.ERR_CORPUS_MALFORMED)
-                    }
-                    val chunks = chunkCsv.split(",")
-                    if (chunks.size > 64) {
-                        throw IllegalArgumentException(Sha512Messages.ERR_CORPUS_MALFORMED)
-                    }
-                    var sum = 0
-                    for (c in chunks) {
-                        sum += c.toInt()
-                    }
-                    if (sum != input.size) {
-                        throw IllegalArgumentException(Sha512Messages.ERR_CORPUS_MALFORMED)
-                    }
-                }
-
-                // Verify one-shot and streaming
-                val digest = sha512(input)
-                assertEquals(64, digest.size)
-                assertEquals(expectedDigestHex, HexFormat.of().formatHex(digest))
-                assertEquals(expectedDigestHex, sha512Hex(input))
-
-                val hasher = Sha512.create()
-                if (chunkCsv.isNotEmpty()) {
-                    var offset = 0
-                    for (chunkStr in chunkCsv.split(",")) {
-                        val size = chunkStr.toInt()
-                        hasher.update(input.copyOfRange(offset, offset + size))
-                        offset += size
-                    }
-                } else {
-                    hasher.update(input)
-                }
-                assertEquals(expectedDigestHex, hasher.hexDigest())
-            } else if (tag == "L") {
-                lCount++
-                val highStr = parts[2]
-                val lowStr = parts[3]
-                val expected = parts[4]
-
-                if (!word64HexPattern.matches(highStr) || !word64HexPattern.matches(lowStr)) {
-                    throw IllegalArgumentException(Sha512Messages.ERR_CORPUS_MALFORMED)
-                }
-                val high = highStr.toULong(16)
-                val low = lowStr.toULong(16)
-
-                if (expected == "ERROR") {
-                    val ex = assertThrows<Sha512Exception> {
-                        encodeBitLength(high, low)
-                    }
-                    assertEquals(Sha512Messages.ERR_MESSAGE_TOO_LONG, ex.message)
-                    assertEquals(Sha512ErrorCode.MESSAGE_TOO_LONG, ex.code)
-                } else {
-                    if (!hexLowerPattern.matches(expected) || expected.length != 32) {
-                        throw IllegalArgumentException(Sha512Messages.ERR_CORPUS_MALFORMED)
-                    }
-                    val encoded = encodeBitLength(high, low)
-                    assertEquals(16, encoded.size)
-                    assertEquals(expected, HexFormat.of().formatHex(encoded))
-                }
-            } else {
-                throw IllegalArgumentException(Sha512Messages.ERR_CORPUS_MALFORMED)
+private fun readBoundedCorpus(file: File, maxBytes: Int): String {
+    val buf = ByteArray(maxBytes + 1)
+    var total = 0
+    file.inputStream().use { input ->
+        while (total < buf.size) {
+            val read = input.read(buf, total, buf.size - total)
+            if (read <= 0) break
+            total += read
+            if (total > maxBytes) {
+                throw IllegalArgumentException(Sha512Messages.ERR_CORPUS_OVERSIZED)
             }
         }
+    }
+    if (total < 1 || total > maxBytes) {
+        throw IllegalArgumentException(Sha512Messages.ERR_CORPUS_OVERSIZED)
+    }
+    val decoder = StandardCharsets.UTF_8.newDecoder()
+        .onMalformedInput(CodingErrorAction.REPORT)
+        .onUnmappableCharacter(CodingErrorAction.REPORT)
+    return decoder.decode(ByteBuffer.wrap(buf, 0, total)).toString()
+}
 
-        if (rowCount !in 1..64) {
+private fun parseCorpus(content: String) {
+    val lines = content.split("\r?\n".toRegex())
+    var rowCount = 0
+    var vCount = 0
+    var lCount = 0
+
+    for (line in lines) {
+        val trimmed = line.trim()
+        if (trimmed.isEmpty() || trimmed.startsWith("#")) {
+            continue
+        }
+        rowCount++
+        val parts = trimmed.split("|")
+        if (parts.size != 5) {
             throw IllegalArgumentException(Sha512Messages.ERR_CORPUS_MALFORMED)
         }
-        assertEquals(9, vCount, "Corpus must have exactly 9 V rows")
-        assertEquals(6, lCount, "Corpus must have exactly 6 L rows")
+        val tag = parts[0]
+        val id = parts[1]
+        if (!idPattern.matches(id)) {
+            throw IllegalArgumentException(Sha512Messages.ERR_CORPUS_MALFORMED)
+        }
+
+        if (tag == "V") {
+            vCount++
+            val inputHex = parts[2]
+            val chunkCsv = parts[3]
+            val expectedDigestHex = parts[4]
+
+            if (!hexLowerPattern.matches(inputHex) || (inputHex.length % 2 != 0) || inputHex.length > 8192) {
+                throw IllegalArgumentException(Sha512Messages.ERR_CORPUS_MALFORMED)
+            }
+            if (!digestHexPattern.matches(expectedDigestHex)) {
+                throw IllegalArgumentException(Sha512Messages.ERR_CORPUS_MALFORMED)
+            }
+            val input = if (inputHex.isEmpty()) ByteArray(0) else HexFormat.of().parseHex(inputHex)
+            if (input.isEmpty()) {
+                if (chunkCsv.isNotEmpty()) {
+                    throw IllegalArgumentException(Sha512Messages.ERR_CORPUS_MALFORMED)
+                }
+            } else {
+                if (chunkCsv.isEmpty() || !chunksCsvPattern.matches(chunkCsv)) {
+                    throw IllegalArgumentException(Sha512Messages.ERR_CORPUS_MALFORMED)
+                }
+                val chunks = chunkCsv.split(",")
+                if (chunks.size > 64) {
+                    throw IllegalArgumentException(Sha512Messages.ERR_CORPUS_MALFORMED)
+                }
+                var sum = 0
+                for (c in chunks) {
+                    sum += c.toInt()
+                }
+                if (sum != input.size) {
+                    throw IllegalArgumentException(Sha512Messages.ERR_CORPUS_MALFORMED)
+                }
+            }
+
+            // Verify one-shot and streaming
+            val digest = sha512(input)
+            expect(digest.size).toBe(64)
+            expect(HexFormat.of().formatHex(digest)).toBe(expectedDigestHex)
+            expect(sha512Hex(input)).toBe(expectedDigestHex)
+
+            val hasher = Sha512.create()
+            if (chunkCsv.isNotEmpty()) {
+                var offset = 0
+                for (chunkStr in chunkCsv.split(",")) {
+                    val size = chunkStr.toInt()
+                    hasher.update(input.copyOfRange(offset, offset + size))
+                    offset += size
+                }
+            } else {
+                hasher.update(input)
+            }
+            expect(hasher.hexDigest()).toBe(expectedDigestHex)
+        } else if (tag == "L") {
+            lCount++
+            val highStr = parts[2]
+            val lowStr = parts[3]
+            val expected = parts[4]
+
+            if (!word64HexPattern.matches(highStr) || !word64HexPattern.matches(lowStr)) {
+                throw IllegalArgumentException(Sha512Messages.ERR_CORPUS_MALFORMED)
+            }
+            val high = highStr.toULong(16)
+            val low = lowStr.toULong(16)
+
+            if (expected == "ERROR") {
+                val ex = expectThrows<Sha512Exception> {
+                    encodeBitLength(high, low)
+                }
+                expect(ex.message).toBe(Sha512Messages.ERR_MESSAGE_TOO_LONG)
+                expect(ex.code).toBe(Sha512ErrorCode.MESSAGE_TOO_LONG)
+            } else {
+                if (!hexLowerPattern.matches(expected) || expected.length != 32) {
+                    throw IllegalArgumentException(Sha512Messages.ERR_CORPUS_MALFORMED)
+                }
+                val encoded = encodeBitLength(high, low)
+                expect(encoded.size).toBe(16)
+                expect(HexFormat.of().formatHex(encoded)).toBe(expected)
+            }
+        } else {
+            throw IllegalArgumentException(Sha512Messages.ERR_CORPUS_MALFORMED)
+        }
     }
 
-    @Test
-    fun testNeutralConformanceCorpus() {
+    if (rowCount !in 1..64) {
+        throw IllegalArgumentException(Sha512Messages.ERR_CORPUS_MALFORMED)
+    }
+    check(vCount == 9, "Corpus must have exactly 9 V rows, got $vCount")
+    check(lCount == 6, "Corpus must have exactly 6 L rows, got $lCount")
+}
+
+internal fun registerSha512Tests(suite: Suite) {
+
+    suite.add("sha512/neutral_conformance_corpus") {
         val fixtureFile = findFixturesFile()
         val content = readBoundedCorpus(fixtureFile, 4096)
         parseCorpus(content)
+        Verdict.PASS
     }
 
-    @Test
-    fun testCorpusReaderFailsClosedOnOversized() {
+    suite.add("sha512/corpus_reader_fails_closed_on_oversized") {
         val dummy = File.createTempFile("oversized", ".txt")
         dummy.deleteOnExit()
-        java.nio.file.Files.write(dummy.toPath(), ByteArray(4097))
-        assertThrows<IllegalArgumentException> {
-            readBoundedCorpus(dummy, 4096)
-        }
+        Files.write(dummy.toPath(), ByteArray(4097))
+        expectThrown { readBoundedCorpus(dummy, 4096) }
+            .toThrow<IllegalArgumentException>()
 
         val empty = File.createTempFile("empty", ".txt")
         empty.deleteOnExit()
-        assertThrows<IllegalArgumentException> {
-            readBoundedCorpus(empty, 4096)
-        }
+        expectThrown { readBoundedCorpus(empty, 4096) }
+            .toThrow<IllegalArgumentException>()
+        Verdict.PASS
     }
 
-    @Test
-    fun testCorpusReaderFailsClosedOnMalformedRows() {
+    suite.add("sha512/corpus_reader_fails_closed_on_malformed_rows") {
         // Unknown tag
-        assertThrows<IllegalArgumentException> { parseCorpus("X|unknown|1234|1|digest\n") }
+        expectThrown { parseCorpus("X|unknown|1234|1|digest\n") }
+            .toThrow<IllegalArgumentException>()
         // Wrong column count
-        assertThrows<IllegalArgumentException> { parseCorpus("V|id|1234\n") }
+        expectThrown { parseCorpus("V|id|1234\n") }
+            .toThrow<IllegalArgumentException>()
         // Uppercase hex in V input
-        assertThrows<IllegalArgumentException> { parseCorpus("V|id|AB|1|" + "0".repeat(128) + "\n") }
+        expectThrown { parseCorpus("V|id|AB|1|" + "0".repeat(128) + "\n") }
+            .toThrow<IllegalArgumentException>()
         // Uppercase hex in V digest
-        assertThrows<IllegalArgumentException> { parseCorpus("V|id|aa|1|" + "A".repeat(128) + "\n") }
+        expectThrown { parseCorpus("V|id|aa|1|" + "A".repeat(128) + "\n") }
+            .toThrow<IllegalArgumentException>()
         // Chunk sizes not summing to input size
-        assertThrows<IllegalArgumentException> { parseCorpus("V|id|aabb|1|" + "0".repeat(128) + "\n") }
+        expectThrown { parseCorpus("V|id|aabb|1|" + "0".repeat(128) + "\n") }
+            .toThrow<IllegalArgumentException>()
         // Invalid ID characters
-        assertThrows<IllegalArgumentException> { parseCorpus("V|ID_UPPER|aa|1|" + "0".repeat(128) + "\n") }
+        expectThrown { parseCorpus("V|ID_UPPER|aa|1|" + "0".repeat(128) + "\n") }
+            .toThrow<IllegalArgumentException>()
         // Uppercase in L row word
-        assertThrows<IllegalArgumentException> { parseCorpus("L|id|000000000000000A|0000000000000000|00000000000000000000000000000000\n") }
+        expectThrown { parseCorpus("L|id|000000000000000A|0000000000000000|00000000000000000000000000000000\n") }
+            .toThrow<IllegalArgumentException>()
         // Short L row word
-        assertThrows<IllegalArgumentException> { parseCorpus("L|id|0|0|ERROR\n") }
+        expectThrown { parseCorpus("L|id|0|0|ERROR\n") }
+            .toThrow<IllegalArgumentException>()
+        Verdict.PASS
     }
 
     // ─── 6-Class SHA-512 Resilience Showcase ──────────────────────────────────
 
-    @Test
-    fun testCveClass1CounterWraparoundPast61Bits() {
+    suite.add("sha512/cve_class_1_counter_wraparound_past_61_bits") {
         val lowOverflow = 0x2000000000000001uL // > 2^61 bytes
         val encoded = encodeBitLength(0uL, lowOverflow)
-        assertEquals("00000000000000010000000000000008", HexFormat.of().formatHex(encoded))
+        expect(HexFormat.of().formatHex(encoded)).toBe("00000000000000010000000000000008")
 
         val encodedHigh = encodeBitLength(1uL, 0uL)
-        assertEquals("00000000000000080000000000000000", HexFormat.of().formatHex(encodedHigh))
+        expect(HexFormat.of().formatHex(encodedHigh)).toBe("00000000000000080000000000000000")
+        Verdict.PASS
     }
 
-    @Test
-    fun testCveClass2FipsOverflowFailureAtomicity() {
+    suite.add("sha512/cve_class_2_fips_overflow_failure_atomicity") {
         val hasher = Sha512.create()
         hasher.update(byteArrayOf(1, 2, 3))
         val hexBefore = hasher.hexDigest()
 
-        val ex = assertThrows<Sha512Exception> {
+        val ex = expectThrows<Sha512Exception> {
             encodeBitLength(0x2000000000000000uL, 0uL)
         }
-        assertEquals(Sha512ErrorCode.MESSAGE_TOO_LONG, ex.code)
+        expect(ex.code).toBe(Sha512ErrorCode.MESSAGE_TOO_LONG)
 
         // Hasher state must remain intact
-        assertEquals(hexBefore, hasher.hexDigest())
+        expect(hasher.hexDigest()).toBe(hexBefore)
         hasher.update(byteArrayOf(4, 5, 6))
-        assertNotEquals(hexBefore, hasher.hexDigest())
+        expect(hasher.hexDigest()).not().toBe(hexBefore)
 
         // Exercise Hasher.update counter carry
         val carryHasher = Sha512.create()
         carryHasher.setByteCountersForTesting(0uL, 0xFFFF_FFFF_FFFF_FFFEuL)
         carryHasher.update(byteArrayOf(1, 2, 3))
-        assertNotNull(carryHasher.hexDigest())
+        expect(carryHasher.hexDigest()).toBeNotNull()
 
         // Exercise Hasher.update 128-bit domain overflow failure atomicity
         val overflowHasher = Sha512.create()
@@ -259,27 +290,27 @@ class Sha512Test {
         overflowHasher.setByteCountersForTesting(0x1FFF_FFFF_FFFF_FFFFuL, 0xFFFF_FFFF_FFFF_FFFFuL)
         val snap = overflowHasher.hexDigest()
 
-        val ofEx = assertThrows<Sha512Exception> {
+        val ofEx = expectThrows<Sha512Exception> {
             overflowHasher.update(byteArrayOf(1))
         }
-        assertEquals(Sha512ErrorCode.MESSAGE_TOO_LONG, ofEx.code)
-        assertEquals(snap, overflowHasher.hexDigest())
+        expect(ofEx.code).toBe(Sha512ErrorCode.MESSAGE_TOO_LONG)
+        expect(overflowHasher.hexDigest()).toBe(snap)
+        Verdict.PASS
     }
 
-    @Test
-    fun testCveClass3PaddingBoundarySplits() {
+    suite.add("sha512/cve_class_3_padding_boundary_splits") {
         val std = MessageDigest.getInstance("SHA-512")
 
         for (boundary in intArrayOf(111, 112, 127, 128, 129, 239, 240, 255, 256, 257)) {
             val data = ByteArray(boundary) { i -> (i * 31 + 7).toByte() }
             val expected = std.digest(data)
             val actual = sha512(data)
-            assertContentEquals(expected, actual, "Failed on boundary $boundary")
+            check(expected.contentEquals(actual), "Failed on boundary $boundary")
         }
+        Verdict.PASS
     }
 
-    @Test
-    fun testCveClass4BufferAliasingAndContinuation() {
+    suite.add("sha512/cve_class_4_buffer_aliasing_and_continuation") {
         val input = byteArrayOf(10, 20, 30, 40)
         val hasher = Sha512.create()
         hasher.update(input)
@@ -289,53 +320,47 @@ class Sha512Test {
 
         hasher.update(byteArrayOf(50, 60))
         val snapshot2 = hasher.hexDigest()
-        assertFalse(snapshot1 == snapshot2)
+        expect(snapshot1 == snapshot2).toBeFalse()
 
         val copy = hasher.copy()
-        assertEquals(snapshot2, copy.hexDigest())
+        expect(copy.hexDigest()).toBe(snapshot2)
         copy.update(byteArrayOf(70))
-        assertFalse(hasher.hexDigest() == copy.hexDigest())
+        expect(hasher.hexDigest() == copy.hexDigest()).toBeFalse()
+        Verdict.PASS
     }
 
-    @Test
-    fun testCveClass5FailClosedOnInvalidIndicesAndIntegerOverflow() {
+    suite.add("sha512/cve_class_5_fail_closed_on_invalid_indices_and_integer_overflow") {
         val hasher = Sha512.create()
         hasher.update(byteArrayOf(1, 2, 3))
         val before = hasher.hexDigest()
 
         // Integer overflow attack (offset = 1, length = Int.MAX_VALUE)
         val testData = byteArrayOf(1, 2, 3, 4)
-        val ex = assertThrows<IndexOutOfBoundsException> {
+        val ex = expectThrows<IndexOutOfBoundsException> {
             hasher.update(testData, 1, Int.MAX_VALUE)
         }
-        assertEquals(Sha512Messages.ERR_INDEX_OUT_OF_BOUNDS, ex.message)
-        assertEquals(before, hasher.hexDigest()) // Hasher state must be completely unmodified!
+        expect(ex.message).toBe(Sha512Messages.ERR_INDEX_OUT_OF_BOUNDS)
+        expect(hasher.hexDigest()).toBe(before) // Hasher state must be completely unmodified!
 
-        assertThrows<IndexOutOfBoundsException> {
-            hasher.update(testData, -1, 1)
-        }
-        assertThrows<IndexOutOfBoundsException> {
-            hasher.update(testData, 5, 1)
-        }
-        assertThrows<IndexOutOfBoundsException> {
-            hasher.update(testData, 0, 10)
-        }
+        expectThrown { hasher.update(testData, -1, 1) }.toThrow<IndexOutOfBoundsException>()
+        expectThrown { hasher.update(testData, 5, 1) }.toThrow<IndexOutOfBoundsException>()
+        expectThrown { hasher.update(testData, 0, 10) }.toThrow<IndexOutOfBoundsException>()
+        Verdict.PASS
     }
 
-    @Test
-    fun testCveClass6PayloadBlindErrorDiagnostics() {
-        val ex = assertThrows<Sha512Exception> {
+    suite.add("sha512/cve_class_6_payload_blind_error_diagnostics") {
+        val ex = expectThrows<Sha512Exception> {
             encodeBitLength(0xE000000000000000uL, 0uL)
         }
-        assertEquals(Sha512Messages.ERR_MESSAGE_TOO_LONG, ex.message)
-        assertEquals(Sha512ErrorCode.MESSAGE_TOO_LONG, ex.code)
-        assertFalse(ex.message!!.contains("0xE000"))
+        expect(ex.message).toBe(Sha512Messages.ERR_MESSAGE_TOO_LONG)
+        expect(ex.code).toBe(Sha512ErrorCode.MESSAGE_TOO_LONG)
+        expect(ex.message!!.contains("0xE000")).toBeFalse()
+        Verdict.PASS
     }
 
     // ─── Multi-chunk Streaming Cross-check & 10,000-Iteration Fuzz ─────────────
 
-    @Test
-    fun testMultiChunkAgainstJavaSecurityMessageDigest() {
+    suite.add("sha512/multi_chunk_against_java_security_message_digest") {
         val std = MessageDigest.getInstance("SHA-512")
         val prng = Random(0x5EED512L)
 
@@ -355,12 +380,12 @@ class Sha512Test {
                 offset += chunkSize
             }
             val actual = hasher.digest()
-            assertContentEquals(expected, actual, "Mismatch on length $len")
+            check(expected.contentEquals(actual), "Mismatch on length $len")
         }
+        Verdict.PASS
     }
 
-    @Test
-    fun testDeterministicFuzzLoop10kIterations() {
+    suite.add("sha512/deterministic_fuzz_loop_10k_iterations") {
         val std = MessageDigest.getInstance("SHA-512")
         val prng = Random(0xDEADBEEF512L)
 
@@ -380,24 +405,26 @@ class Sha512Test {
                 hasher.update(data, offset, chunkSize)
                 offset += chunkSize
             }
-            assertContentEquals(expected, hasher.digest(), "Fuzz iteration failed at $iter")
+            val actual = hasher.digest()
+            check(expected.contentEquals(actual), "Fuzz iteration failed at $iter")
         }
+        Verdict.PASS
     }
 
-    @Test
-    fun testSha512ObjectDelegatesAndMessagesCoverage() {
+    suite.add("sha512/object_delegates_and_messages_coverage") {
         val data = byteArrayOf(1, 2, 3)
-        assertContentEquals(sha512(data), Sha512.sha512(data))
-        assertEquals(sha512Hex(data), Sha512.sha512Hex(data))
+        expect(Sha512.sha512(data)).toEqual(sha512(data))
+        expect(Sha512.sha512Hex(data)).toBe(sha512Hex(data))
 
         val hasher = Sha512.create()
         hasher.update(byteArrayOf(1, 2, 3))
         hasher.update(byteArrayOf(4, 5, 6), 0, 0)
-        assertEquals(sha512Hex(byteArrayOf(1, 2, 3)), hasher.hexDigest())
+        expect(hasher.hexDigest()).toBe(sha512Hex(byteArrayOf(1, 2, 3)))
 
-        for (code in Sha512ErrorCode.values()) {
-            assertNotNull(Sha512Messages.messageFor(code))
+        for (code in Sha512ErrorCode.entries) {
+            expect(Sha512Messages.messageFor(code)).toBeNotNull()
         }
-        assertEquals(Sha512Messages.ERR_UNKNOWN, Sha512Messages.messageFor(null))
+        expect(Sha512Messages.messageFor(null)).toBe(Sha512Messages.ERR_UNKNOWN)
+        Verdict.PASS
     }
 }

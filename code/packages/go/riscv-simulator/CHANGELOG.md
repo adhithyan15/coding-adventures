@@ -3,6 +3,23 @@
 ## [0.4.0] - Unreleased
 
 ### Added
+
+- Added BUILD replay for the canonical RV32I branch-depth fixture on Unix and Windows.
+- Added native register-only RV32I topology checks for four-stage and
+  classic five-stage Cores. The shared input explicitly disables hazard
+  detection so the comparison isolates stage fill and retirement timing.
+- Added `NewRiscVCoreWithPreciseMemory` for opt-in classic-pipeline aligned
+  `LW`/`SW` bounds checking, WB store commits, and terminal data-fault results.
+- Added `NewRiscVCoreWithPreciseMemoryLatency` and the opt-in
+  `DataMemoryLatencyCycles` setting for deterministic one-outstanding flat-RAM
+  wait cycles while preserving precise WB-only stores.
+- Exposed detached precise memory request timing evidence for issue, waits, and
+  readiness, separately from architectural store commits.
+- Opted the RV32I core adapter into typed source-operand forwarding and added
+  a dependent pipeline-vs-sequential regression including load-use, branch,
+  and store-register operands.
+- Added bounded generated and fuzzed in-memory pipeline-vs-sequential checks
+  for dependency spacing, aligned store/load, x0, and branch paths.
 - Added opt-in host byte I/O syscalls for compiler end-to-end tests.
 
 ## [0.3.0] - 2026-04-02
@@ -15,6 +32,9 @@
 ## [0.2.0] - Unreleased
 
 ### Added
+- Bounded precise-memory fault comparisons against an independently stepped
+  sequential prefix for aligned out-of-range and misaligned word loads/stores;
+  the cases check older committed state and suppression of faulting/younger effects.
 - Full RV32I base integer instruction set (~30 new instructions):
   - I-type arithmetic: slti, sltiu, xori, ori, andi, slli, srli, srai
   - R-type arithmetic: sll, slt, sltu, xor, srl, sra, or, and

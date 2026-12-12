@@ -3,55 +3,166 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Step through a First Edition Unix-inspired file read.">
-  <title>Unix File Read · Historical OS Simulator</title>
+  <meta name="description" content="Explore a First Edition Unix file read, OS policies and a live RV32I board.">
+  <title>Historical OS Workbench</title>
 </head>
 <body>
   <main>
     <header>
-      <p class="edition">Historical OS Simulator <span>1971</span></p>
-      <h1>Inside a Unix file read</h1>
-      <p class="summary">Follow a path from directory entry to inode, then watch each read move the file descriptor’s byte offset.</p>
+      <p class="edition">Historical OS Workbench <span>1971 → teaching models</span></p>
+      <h1>Three machines, three clocks</h1>
+      <p class="summary">Step through a Unix syscall, an OS policy transition, and real RV32I instructions on a synthetic board. Each view keeps its own live state and counter.</p>
     </header>
-    <section class="workbench" aria-label="Unix simulator">
-      <div class="console">
-        <h2>Console</h2>
-        <form id="command-form">
-          <label for="command">Command</label>
-          <div class="command-line">
-            <span aria-hidden="true">$</span>
-            <input id="command" value="cat /hello" maxlength="256" spellcheck="false" autocomplete="off">
-            <button type="submit">Load</button>
+    <div class="explorations">
+      <section class="workbench unix-workbench" aria-label="Unix file-read simulator">
+        <div class="console">
+          <h2>First Edition Unix · file read</h2>
+          <form id="command-form">
+            <label for="command">Command</label>
+            <div class="command-line">
+              <span aria-hidden="true">$</span>
+              <input id="command" value="cat /hello" maxlength="256" spellcheck="false" autocomplete="off">
+              <button type="submit">Load</button>
+            </div>
+          </form>
+          <div class="examples" aria-label="Example commands">
+            <button type="button" data-command="cat /hello">cat /hello</button>
+            <button type="button" data-command="ls /etc">ls /etc</button>
+            <button type="button" data-command="cat /empty">cat /empty</button>
           </div>
-        </form>
-        <div class="examples" aria-label="Example commands">
-          <button type="button" data-command="cat /hello">cat /hello</button>
-          <button type="button" data-command="ls /etc">ls /etc</button>
-          <button type="button" data-command="cat /empty">cat /empty</button>
+          <div class="output">
+            <p id="prompt"></p>
+            <pre id="output" aria-label="Console output" aria-live="polite"></pre>
+          </div>
+          <div class="controls">
+            <button id="step" type="button">Step syscall</button>
+            <button id="run" type="button">Run command</button>
+            <button id="reset" type="button">Reset Unix</button>
+            <span id="status" role="status" aria-live="polite"></span>
+          </div>
         </div>
-        <div class="output">
-          <p id="prompt"></p>
-          <pre id="output" aria-label="Console output" aria-live="polite"></pre>
+        <div class="inspection">
+          <h2>Syscall trace</h2>
+          <p id="trace-empty">Step to see the next kernel operation.</p>
+          <ol id="trace" aria-label="Kernel operations"></ol>
+          <h3>Open descriptors</h3>
+          <ul id="descriptors" aria-label="Open file descriptors"></ul>
         </div>
-        <div class="controls">
-          <button id="step" type="button">Step</button>
-          <button id="run" type="button">Run</button>
-          <button id="reset" type="button">Reset</button>
-          <span id="status" role="status"></span>
+      </section>
+
+      <section class="module profile-panel" aria-labelledby="profile-heading">
+        <div class="module-header">
+          <div>
+            <p class="eyebrow">HOS03 · semantic policy</p>
+            <h2 id="profile-heading">OS profile</h2>
+          </div>
+          <span id="profile-status" class="module-status" role="status" aria-live="polite">Tick 0</span>
         </div>
-      </div>
-      <div class="inspection">
-        <h2>Kernel trace</h2>
-        <p id="trace-empty">Step to see the next kernel operation.</p>
-        <ol id="trace" aria-label="Kernel operations"></ol>
-        <h3>Open descriptors</h3>
-        <ul id="descriptors" aria-label="Open file descriptors"></ul>
-      </div>
-    </section>
+        <label for="profile-kind">Profile</label>
+        <select id="profile-kind">
+          <option value="batch">Batch monitor</option>
+          <option value="scheduler">Protected message scheduler</option>
+        </select>
+        <p id="profile-description" class="module-description">Queue two jobs, then advance policy transitions.</p>
+        <div class="controls module-controls">
+          <button id="profile-queue" type="button">Queue sample inputs</button>
+          <button id="profile-load-fixture" type="button">Load canonical fixture</button>
+          <button id="profile-step" type="button">Step transition</button>
+          <button id="profile-run" type="button">Run schedule</button>
+          <button id="profile-reset" type="button">Reset profile</button>
+        </div>
+        <dl class="metrics">
+          <div><dt>Logical tick</dt><dd id="profile-tick">0</dd></div>
+          <div><dt>Pending inputs</dt><dd id="profile-pending">0</dd></div>
+        </dl>
+        <h3>Live profile state</h3>
+        <pre id="profile-state" class="state-view" aria-label="Profile state"></pre>
+        <h3>Effects</h3>
+        <p id="profile-empty" class="empty-state">Queue inputs or step an idle tick.</p>
+        <ol id="profile-events" class="event-list" aria-label="Profile effects" aria-live="polite"></ol>
+      </section>
+
+      <section class="module cpu-panel" aria-labelledby="cpu-heading">
+        <div class="module-header">
+          <div>
+            <p class="eyebrow">HOS03b · instruction execution</p>
+            <h2 id="cpu-heading">RV32I board</h2>
+          </div>
+          <span id="cpu-status" class="module-status" role="status" aria-live="polite">Ready</span>
+        </div>
+        <label for="cpu-execution-mode">Execution mode</label>
+        <select id="cpu-execution-mode">
+          <option value="board">Board instruction mode</option>
+          <option value="staged-core">Live RV32I Core cycles</option>
+        </select>
+
+        <div id="cpu-instruction-panel">
+          <label for="cpu-board">Synthetic board map</label>
+          <select id="cpu-board"></select>
+          <p id="cpu-map" class="module-description"></p>
+          <div class="controls module-controls">
+            <button id="cpu-step" type="button">Step instruction</button>
+            <button id="cpu-run" type="button">Run up to 16 more</button>
+            <button id="cpu-reset" type="button">Reset CPU</button>
+          </div>
+          <dl class="metrics">
+            <div><dt>Instructions</dt><dd id="cpu-count">0</dd></div>
+            <div><dt>Program counter</dt><dd id="cpu-pc">0x0100</dd></div>
+            <div><dt>Allowance requested</dt><dd id="cpu-budget">0</dd></div>
+          </dl>
+          <h3>Registers</h3>
+          <div id="cpu-registers" class="register-grid" role="list" aria-label="CPU register values"></div>
+          <h3>Executed instructions</h3>
+          <ol id="cpu-history" class="event-list" aria-label="Executed instruction mnemonics"></ol>
+          <h3>Simulated console</h3>
+          <pre id="cpu-console" class="state-view" aria-label="Simulated console output">(empty)</pre>
+          <p id="cpu-console-bytes" class="empty-state">Bytes: none</p>
+          <h3>Mapped device effects</h3>
+          <p id="cpu-effects-empty" class="empty-state">No device writes yet.</p>
+          <ol id="cpu-effects" class="event-list" aria-label="Mapped device effects" aria-live="polite"></ol>
+        </div>
+
+        <section id="core-cycle-panel" aria-labelledby="core-cycle-heading" hidden>
+          <h3 id="core-cycle-heading">Live RV32I Core cycles</h3>
+          <label for="core-layout">Program and pipeline</label>
+          <select id="core-layout">
+            <option value="d05">D05 · classic five-stage</option>
+            <option value="d07-four-stage">D07 · register-only four-stage</option>
+            <option value="d07-five-stage">D07 · register-only five-stage</option>
+          </select>
+          <p id="core-description" class="module-description">Five-stage teaching Core running the bounded D05 program.</p>
+          <div class="controls module-controls">
+            <button id="core-step" type="button">Step one cycle</button>
+            <button id="core-run" type="button">Run to halt (100-cycle bound)</button>
+            <button id="core-reset" type="button">Reset Core cycles</button>
+          </div>
+          <p id="core-status" class="module-status" role="status" aria-live="polite">Ready</p>
+          <dl class="metrics core-metrics">
+            <div><dt>Core cycle</dt><dd id="core-cycle">0</dd></div>
+            <div><dt>Next fetch PC</dt><dd id="core-next-fetch-pc">0x0000</dd></div>
+            <div><dt>Stalls</dt><dd id="core-stall-count">0</dd></div>
+            <div><dt>Flushes</dt><dd id="core-flush-count">0</dd></div>
+          </dl>
+          <p id="core-cycle-flags" class="empty-state">No cycle has run.</p>
+          <h3>IF / ID / EX / MEM / WB</h3>
+          <ol id="core-stages" class="event-list" aria-label="Live Core pipeline stages" aria-live="polite"></ol>
+          <h3>WB retirements</h3>
+          <p id="core-retirements-empty" class="empty-state">No instruction has retired.</p>
+          <ol id="core-retirements" class="event-list" aria-label="Live Core retired instructions" aria-live="polite"></ol>
+          <h3>Operand bypasses</h3>
+          <p id="core-forwarding-empty" class="empty-state">No bypass has occurred yet.</p>
+          <ol id="core-forwarding" class="event-list" aria-label="Live Core operand bypasses" aria-live="polite"></ol>
+          <h3>Architectural registers</h3>
+          <div id="core-registers" class="register-grid" role="list" aria-label="Live Core register values"></div>
+          <h3>RAM word</h3>
+          <p id="core-memory" class="state-view" aria-label="Live Core RAM at byte address 128">128 · 0000002a</p>
+        </section>
+      </section>
+    </div>
     <footer>
       Original teaching model based on
       <a href="https://www.nokia.com/bell-labs/about/dennis-m-ritchie/1stEdman.html">First Edition Unix</a>.
-      The shell and disk image are simplified. This simulation runs in your browser.
+      The filesystem is simplified; OS policies and board maps are synthetic. Everything runs from in-memory state in your browser.
     </footer>
   </main>
   <script type="module" src="/src/index.ts"></script>

@@ -34,7 +34,7 @@
  * 10. Multiple modules
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { parseVerilog } from "../src/parser.js";
 import { isASTNode } from "@coding-adventures/parser";
 import type { ASTNode } from "@coding-adventures/parser";

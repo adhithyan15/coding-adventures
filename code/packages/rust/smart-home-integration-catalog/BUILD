@@ -1,1 +1,1 @@
-cargo test --locked -p smart-home-integration-catalog -- --nocapture
+cargo test --locked --config profile.test.package.smart-home-integration-catalog.opt-level=2 --config profile.test.package.smart-home-integration-catalog.debug-assertions=true --config profile.test.package.smart-home-integration-catalog.overflow-checks=true -p smart-home-integration-catalog -- --nocapture

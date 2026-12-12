@@ -8,333 +8,342 @@
 --   5. clone          — deep copy, no aliasing
 --   6. equals         — pixel-exact comparison, dimension mismatch
 --   7. error handling — invalid constructor arguments
---   8. edge cases     — 1×1 images, corner pixels, boundary pixels
+--   8. edge cases     — 1x1 images, corner pixels, boundary pixels
 
-package.path = package.path .. ";../src/?.lua;../src/?/init.lua"
+package.path = table.concat({
+    "../src/?.lua",
+    "../src/?/init.lua",
+    "../../test_bootstrap/src/?.lua",
+    "../../test_bootstrap/src/?/init.lua",
+    package.path,
+}, ";")
 
 local pc = require("coding_adventures.pixel_container")
+local tb = require("coding_adventures.test_bootstrap")
+local Harness = tb.Harness
+local Expect = tb.Expect
+local Verdict = tb.Verdict
+local expect = Expect.expect
+
+local suite = Harness.Suite.new()
+
+local function add_test(id, fn)
+    suite:add(id, function(ctx)
+        local ok, err = pcall(fn, ctx)
+        if ok then
+            return Verdict.pass()
+        end
+        if type(err) == "table" and getmetatable(err) == Expect.AssertionError then
+            return Verdict.fail("not-deep-equal", tostring(err))
+        end
+        error(err, 0)
+    end)
+end
 
 -- ============================================================================
 -- new
 -- ============================================================================
-describe("new", function()
 
-    it("stores width and height", function()
-        local c = pc.new(10, 20)
-        assert.are.equal(10, c.width)
-        assert.are.equal(20, c.height)
-    end)
+add_test("new/stores_width_and_height", function()
+    local c = pc.new(10, 20)
+    expect(c.width).to_be(10)
+    expect(c.height).to_be(20)
+end)
 
-    it("data table has width * height * 4 entries", function()
-        local c = pc.new(5, 3)
-        assert.are.equal(5 * 3 * 4, #c.data)
-    end)
+add_test("new/data_table_has_width_times_height_times_4_entries", function()
+    local c = pc.new(5, 3)
+    expect(#c.data).to_be(5 * 3 * 4)
+end)
 
-    it("all bytes are initialised to 0", function()
-        local c = pc.new(4, 4)
-        for i = 1, #c.data do
-            assert.are.equal(0, c.data[i],
-                "data[" .. i .. "] should be 0 after new()")
-        end
-    end)
+add_test("new/all_bytes_are_initialised_to_0", function()
+    local c = pc.new(4, 4)
+    for i = 1, #c.data do
+        expect(c.data[i]).to_be(0)
+    end
+end)
 
-    it("1×1 container has exactly 4 bytes", function()
-        local c = pc.new(1, 1)
-        assert.are.equal(4, #c.data)
-    end)
+add_test("new/one_by_one_container_has_exactly_4_bytes", function()
+    local c = pc.new(1, 1)
+    expect(#c.data).to_be(4)
+end)
 
-    it("raises error for width = 0", function()
-        assert.has_error(function() pc.new(0, 1) end)
-    end)
+add_test("new/raises_error_for_width_0", function()
+    expect(function() pc.new(0, 1) end).to_throw()
+end)
 
-    it("raises error for height = 0", function()
-        assert.has_error(function() pc.new(1, 0) end)
-    end)
+add_test("new/raises_error_for_height_0", function()
+    expect(function() pc.new(1, 0) end).to_throw()
+end)
 
-    it("raises error for negative width", function()
-        assert.has_error(function() pc.new(-1, 1) end)
-    end)
+add_test("new/raises_error_for_negative_width", function()
+    expect(function() pc.new(-1, 1) end).to_throw()
+end)
 
-    it("raises error for non-integer width", function()
-        assert.has_error(function() pc.new(2.5, 1) end)
-    end)
+add_test("new/raises_error_for_non_integer_width", function()
+    expect(function() pc.new(2.5, 1) end).to_throw()
+end)
 
-    it("exports VERSION string", function()
-        assert.is_string(pc.VERSION)
-    end)
+add_test("new/exports_version_string", function()
+    expect(type(pc.VERSION)).to_be("string")
+end)
 
-    it("uses compact logical byte storage instead of one boxed number per byte", function()
-        local c = pc.new(512, 512)
-        assert.are.equal(512 * 512 * 4, #c.data)
-        assert.is_nil(next(c.data))
-        assert.are.equal(0, c.data[1])
-        assert.are.equal(0, c.data[#c.data])
-    end)
+add_test("new/uses_compact_logical_byte_storage", function()
+    local c = pc.new(512, 512)
+    expect(#c.data).to_be(512 * 512 * 4)
+    expect(next(c.data)).to_be_nil()
+    expect(c.data[1]).to_be(0)
+    expect(c.data[#c.data]).to_be(0)
+end)
 
-    it("constructs compact storage from an exact binary byte string", function()
-        local c = pc.from_bytes(2, 1, string.char(1, 2, 3, 4, 5, 6, 7, 8))
-        assert.are.equal(8, #c.data)
-        assert.is_nil(next(c.data))
-        assert.are.same({1, 2, 3, 4}, {pc.pixel_at(c, 0, 0)})
-        assert.are.same({5, 6, 7, 8}, {pc.pixel_at(c, 1, 0)})
-        c.data[8] = 99
-        assert.are.equal(99, select(4, pc.pixel_at(c, 1, 0)))
-    end)
+add_test("new/constructs_compact_storage_from_exact_binary_byte_string", function()
+    local c = pc.from_bytes(2, 1, string.char(1, 2, 3, 4, 5, 6, 7, 8))
+    expect(#c.data).to_be(8)
+    expect(next(c.data)).to_be_nil()
+    expect({pc.pixel_at(c, 0, 0)}).to_equal({1, 2, 3, 4})
+    expect({pc.pixel_at(c, 1, 0)}).to_equal({5, 6, 7, 8})
+    c.data[8] = 99
+    expect(select(4, pc.pixel_at(c, 1, 0))).to_be(99)
+end)
 
-    it("rejects binary storage whose byte length does not match dimensions", function()
-        assert.has_error(function() pc.from_bytes(1, 1, "\0\0\0") end)
-    end)
+add_test("new/rejects_binary_storage_with_mismatched_byte_length", function()
+    expect(function() pc.from_bytes(1, 1, "\0\0\0") end).to_throw()
+end)
 
-    it("constructs compact storage from byte chunks without a full join", function()
-        local c = pc.from_byte_chunks(2, 1, {
-            string.char(1, 2, 3),
-            string.char(4, 5),
-            string.char(6, 7, 8),
-        })
-        assert.are.equal(8, #c.data)
-        assert.are.same({1, 2, 3, 4}, {pc.pixel_at(c, 0, 0)})
-        assert.are.same({5, 6, 7, 8}, {pc.pixel_at(c, 1, 0)})
-    end)
-
+add_test("new/constructs_compact_storage_from_byte_chunks_without_full_join", function()
+    local c = pc.from_byte_chunks(2, 1, {
+        string.char(1, 2, 3),
+        string.char(4, 5),
+        string.char(6, 7, 8),
+    })
+    expect(#c.data).to_be(8)
+    expect({pc.pixel_at(c, 0, 0)}).to_equal({1, 2, 3, 4})
+    expect({pc.pixel_at(c, 1, 0)}).to_equal({5, 6, 7, 8})
 end)
 
 -- ============================================================================
 -- pixel_at
 -- ============================================================================
-describe("pixel_at", function()
 
-    it("freshly created container returns 0,0,0,0 for any in-bounds pixel", function()
-        local c = pc.new(8, 8)
-        local r, g, b, a = pc.pixel_at(c, 3, 5)
-        assert.are.equal(0, r)
-        assert.are.equal(0, g)
-        assert.are.equal(0, b)
-        assert.are.equal(0, a)
-    end)
+add_test("pixel_at/fresh_container_returns_zeros_for_in_bounds_pixel", function()
+    local c = pc.new(8, 8)
+    local r, g, b, a = pc.pixel_at(c, 3, 5)
+    expect(r).to_be(0)
+    expect(g).to_be(0)
+    expect(b).to_be(0)
+    expect(a).to_be(0)
+end)
 
-    it("returns 0,0,0,0 for x out of bounds (right)", function()
-        local c = pc.new(4, 4)
-        local r, g, b, a = pc.pixel_at(c, 4, 0)
-        assert.are.equal(0, r)
-        assert.are.equal(0, g)
-        assert.are.equal(0, b)
-        assert.are.equal(0, a)
-    end)
+add_test("pixel_at/returns_zeros_for_x_out_of_bounds_right", function()
+    local c = pc.new(4, 4)
+    local r, g, b, a = pc.pixel_at(c, 4, 0)
+    expect(r).to_be(0)
+    expect(g).to_be(0)
+    expect(b).to_be(0)
+    expect(a).to_be(0)
+end)
 
-    it("returns 0,0,0,0 for y out of bounds (bottom)", function()
-        local c = pc.new(4, 4)
-        local r, g, b, a = pc.pixel_at(c, 0, 4)
-        assert.are.equal(0, r)
-        assert.are.equal(0, g)
-        assert.are.equal(0, b)
-        assert.are.equal(0, a)
-    end)
+add_test("pixel_at/returns_zeros_for_y_out_of_bounds_bottom", function()
+    local c = pc.new(4, 4)
+    local r, g, b, a = pc.pixel_at(c, 0, 4)
+    expect(r).to_be(0)
+    expect(g).to_be(0)
+    expect(b).to_be(0)
+    expect(a).to_be(0)
+end)
 
-    it("returns 0,0,0,0 for negative x", function()
-        local c = pc.new(4, 4)
-        local r, g, b, a = pc.pixel_at(c, -1, 0)
-        assert.are.equal(0, r)
-        assert.are.equal(0, g)
-        assert.are.equal(0, b)
-        assert.are.equal(0, a)
-    end)
+add_test("pixel_at/returns_zeros_for_negative_x", function()
+    local c = pc.new(4, 4)
+    local r, g, b, a = pc.pixel_at(c, -1, 0)
+    expect(r).to_be(0)
+    expect(g).to_be(0)
+    expect(b).to_be(0)
+    expect(a).to_be(0)
+end)
 
-    it("returns 0,0,0,0 for negative y", function()
-        local c = pc.new(4, 4)
-        local r, g, b, a = pc.pixel_at(c, 0, -1)
-        assert.are.equal(0, r)
-        assert.are.equal(0, g)
-        assert.are.equal(0, b)
-        assert.are.equal(0, a)
-    end)
-
+add_test("pixel_at/returns_zeros_for_negative_y", function()
+    local c = pc.new(4, 4)
+    local r, g, b, a = pc.pixel_at(c, 0, -1)
+    expect(r).to_be(0)
+    expect(g).to_be(0)
+    expect(b).to_be(0)
+    expect(a).to_be(0)
 end)
 
 -- ============================================================================
 -- set_pixel / pixel_at round-trip
 -- ============================================================================
-describe("set_pixel", function()
 
-    it("set and read back a pixel at (0,0)", function()
-        local c = pc.new(10, 10)
-        pc.set_pixel(c, 0, 0, 255, 128, 64, 200)
-        local r, g, b, a = pc.pixel_at(c, 0, 0)
-        assert.are.equal(255, r)
-        assert.are.equal(128, g)
-        assert.are.equal(64,  b)
-        assert.are.equal(200, a)
-    end)
+add_test("set_pixel/set_and_read_back_at_0_0", function()
+    local c = pc.new(10, 10)
+    pc.set_pixel(c, 0, 0, 255, 128, 64, 200)
+    local r, g, b, a = pc.pixel_at(c, 0, 0)
+    expect(r).to_be(255)
+    expect(g).to_be(128)
+    expect(b).to_be(64)
+    expect(a).to_be(200)
+end)
 
-    it("set and read back a pixel at the last position (width-1, height-1)", function()
-        local c = pc.new(5, 7)
-        pc.set_pixel(c, 4, 6, 10, 20, 30, 40)
-        local r, g, b, a = pc.pixel_at(c, 4, 6)
-        assert.are.equal(10, r)
-        assert.are.equal(20, g)
-        assert.are.equal(30, b)
-        assert.are.equal(40, a)
-    end)
+add_test("set_pixel/set_and_read_back_at_bottom_right", function()
+    local c = pc.new(5, 7)
+    pc.set_pixel(c, 4, 6, 10, 20, 30, 40)
+    local r, g, b, a = pc.pixel_at(c, 4, 6)
+    expect(r).to_be(10)
+    expect(g).to_be(20)
+    expect(b).to_be(30)
+    expect(a).to_be(40)
+end)
 
-    it("setting one pixel does not disturb neighbours", function()
-        local c = pc.new(3, 3)
-        pc.set_pixel(c, 1, 1, 100, 101, 102, 103)
-        -- Adjacent pixels should still be 0
-        local r0 = pc.pixel_at(c, 0, 1)
-        assert.are.equal(0, r0)
-        local r2 = pc.pixel_at(c, 2, 1)
-        assert.are.equal(0, r2)
-        -- Centre pixel should have the set value
-        local r, _, _, a = pc.pixel_at(c, 1, 1)
-        assert.are.equal(100, r)
-        assert.are.equal(103, a)
-    end)
+add_test("set_pixel/setting_one_pixel_does_not_disturb_neighbours", function()
+    local c = pc.new(3, 3)
+    pc.set_pixel(c, 1, 1, 100, 101, 102, 103)
+    -- Adjacent pixels should still be 0
+    local r0 = pc.pixel_at(c, 0, 1)
+    expect(r0).to_be(0)
+    local r2 = pc.pixel_at(c, 2, 1)
+    expect(r2).to_be(0)
+    -- Centre pixel should have the set value
+    local r, _, _, a = pc.pixel_at(c, 1, 1)
+    expect(r).to_be(100)
+    expect(a).to_be(103)
+end)
 
-    it("set_pixel is a no-op for x = width (out of bounds)", function()
-        local c = pc.new(4, 4)
-        -- Should not error and should not corrupt any data
-        pc.set_pixel(c, 4, 0, 255, 255, 255, 255)
-        local r = pc.pixel_at(c, 3, 0)
-        assert.are.equal(0, r)
-    end)
+add_test("set_pixel/noop_for_x_eq_width", function()
+    local c = pc.new(4, 4)
+    -- Should not error and should not corrupt any data
+    pc.set_pixel(c, 4, 0, 255, 255, 255, 255)
+    local r = pc.pixel_at(c, 3, 0)
+    expect(r).to_be(0)
+end)
 
-    it("set_pixel is a no-op for negative coordinates", function()
-        local c = pc.new(4, 4)
-        pc.set_pixel(c, -1, -1, 255, 255, 255, 255)
-        local r, _, _, _ = pc.pixel_at(c, 0, 0)
-        assert.are.equal(0, r)
-    end)
+add_test("set_pixel/noop_for_negative_coordinates", function()
+    local c = pc.new(4, 4)
+    pc.set_pixel(c, -1, -1, 255, 255, 255, 255)
+    local r = pc.pixel_at(c, 0, 0)
+    expect(r).to_be(0)
+end)
 
-    it("alpha channel stores 0 (transparent) and 255 (opaque) correctly", function()
-        local c = pc.new(2, 1)
-        pc.set_pixel(c, 0, 0, 0, 0, 0, 0)
-        pc.set_pixel(c, 1, 0, 0, 0, 0, 255)
-        local _, _, _, a0 = pc.pixel_at(c, 0, 0)
-        local _, _, _, a1 = pc.pixel_at(c, 1, 0)
-        assert.are.equal(0,   a0)
-        assert.are.equal(255, a1)
-    end)
+add_test("set_pixel/alpha_channel_stores_0_and_255_correctly", function()
+    local c = pc.new(2, 1)
+    pc.set_pixel(c, 0, 0, 0, 0, 0, 0)
+    pc.set_pixel(c, 1, 0, 0, 0, 0, 255)
+    local _, _, _, a0 = pc.pixel_at(c, 0, 0)
+    local _, _, _, a1 = pc.pixel_at(c, 1, 0)
+    expect(a0).to_be(0)
+    expect(a1).to_be(255)
+end)
 
-    it("overwriting a pixel replaces the previous value", function()
-        local c = pc.new(3, 3)
-        pc.set_pixel(c, 2, 2, 10, 20, 30, 40)
-        pc.set_pixel(c, 2, 2, 50, 60, 70, 80)
-        local r, g, b, a = pc.pixel_at(c, 2, 2)
-        assert.are.equal(50, r)
-        assert.are.equal(60, g)
-        assert.are.equal(70, b)
-        assert.are.equal(80, a)
-    end)
-
+add_test("set_pixel/overwriting_a_pixel_replaces_previous_value", function()
+    local c = pc.new(3, 3)
+    pc.set_pixel(c, 2, 2, 10, 20, 30, 40)
+    pc.set_pixel(c, 2, 2, 50, 60, 70, 80)
+    local r, g, b, a = pc.pixel_at(c, 2, 2)
+    expect(r).to_be(50)
+    expect(g).to_be(60)
+    expect(b).to_be(70)
+    expect(a).to_be(80)
 end)
 
 -- ============================================================================
 -- fill_pixels
 -- ============================================================================
-describe("fill_pixels", function()
 
-    it("sets every pixel to the given RGBA value", function()
-        local c = pc.new(4, 4)
-        pc.fill_pixels(c, 255, 0, 128, 255)
-        for y = 0, 3 do
-            for x = 0, 3 do
-                local r, g, b, a = pc.pixel_at(c, x, y)
-                assert.are.equal(255, r)
-                assert.are.equal(0,   g)
-                assert.are.equal(128, b)
-                assert.are.equal(255, a)
-            end
+add_test("fill_pixels/sets_every_pixel_to_given_rgba", function()
+    local c = pc.new(4, 4)
+    pc.fill_pixels(c, 255, 0, 128, 255)
+    for y = 0, 3 do
+        for x = 0, 3 do
+            local r, g, b, a = pc.pixel_at(c, x, y)
+            expect(r).to_be(255)
+            expect(g).to_be(0)
+            expect(b).to_be(128)
+            expect(a).to_be(255)
         end
-    end)
+    end
+end)
 
-    it("fill with all-zero clears the image", function()
-        local c = pc.new(3, 3)
-        pc.set_pixel(c, 1, 1, 200, 200, 200, 200)
-        pc.fill_pixels(c, 0, 0, 0, 0)
-        for i = 1, #c.data do
-            assert.are.equal(0, c.data[i])
-        end
-    end)
+add_test("fill_pixels/fill_with_all_zero_clears_image", function()
+    local c = pc.new(3, 3)
+    pc.set_pixel(c, 1, 1, 200, 200, 200, 200)
+    pc.fill_pixels(c, 0, 0, 0, 0)
+    for i = 1, #c.data do
+        expect(c.data[i]).to_be(0)
+    end
+end)
 
-    it("fill works on a 1×1 container", function()
-        local c = pc.new(1, 1)
-        pc.fill_pixels(c, 77, 88, 99, 111)
-        local r, g, b, a = pc.pixel_at(c, 0, 0)
-        assert.are.equal(77,  r)
-        assert.are.equal(88,  g)
-        assert.are.equal(99,  b)
-        assert.are.equal(111, a)
-    end)
-
+add_test("fill_pixels/fill_works_on_1x1_container", function()
+    local c = pc.new(1, 1)
+    pc.fill_pixels(c, 77, 88, 99, 111)
+    local r, g, b, a = pc.pixel_at(c, 0, 0)
+    expect(r).to_be(77)
+    expect(g).to_be(88)
+    expect(b).to_be(99)
+    expect(a).to_be(111)
 end)
 
 -- ============================================================================
 -- clone
 -- ============================================================================
-describe("clone", function()
 
-    it("clone has the same dimensions as the original", function()
-        local c = pc.new(6, 8)
-        local d = pc.clone(c)
-        assert.are.equal(c.width,  d.width)
-        assert.are.equal(c.height, d.height)
-    end)
+add_test("clone/same_dimensions_as_original", function()
+    local c = pc.new(6, 8)
+    local d = pc.clone(c)
+    expect(d.width).to_be(c.width)
+    expect(d.height).to_be(c.height)
+end)
 
-    it("clone contains the same pixel values", function()
-        local c = pc.new(3, 3)
-        pc.set_pixel(c, 1, 1, 12, 34, 56, 78)
-        local d = pc.clone(c)
-        local r, g, b, a = pc.pixel_at(d, 1, 1)
-        assert.are.equal(12, r)
-        assert.are.equal(34, g)
-        assert.are.equal(56, b)
-        assert.are.equal(78, a)
-    end)
+add_test("clone/contains_same_pixel_values", function()
+    local c = pc.new(3, 3)
+    pc.set_pixel(c, 1, 1, 12, 34, 56, 78)
+    local d = pc.clone(c)
+    local r, g, b, a = pc.pixel_at(d, 1, 1)
+    expect(r).to_be(12)
+    expect(g).to_be(34)
+    expect(b).to_be(56)
+    expect(a).to_be(78)
+end)
 
-    it("modifying the clone does not affect the original", function()
-        local c = pc.new(3, 3)
-        pc.set_pixel(c, 0, 0, 1, 2, 3, 4)
-        local d = pc.clone(c)
-        pc.set_pixel(d, 0, 0, 99, 99, 99, 99)
-        local r, _, _, _ = pc.pixel_at(c, 0, 0)
-        assert.are.equal(1, r)  -- original unchanged
-    end)
-
+add_test("clone/modifying_clone_does_not_affect_original", function()
+    local c = pc.new(3, 3)
+    pc.set_pixel(c, 0, 0, 1, 2, 3, 4)
+    local d = pc.clone(c)
+    pc.set_pixel(d, 0, 0, 99, 99, 99, 99)
+    local r = pc.pixel_at(c, 0, 0)
+    expect(r).to_be(1)  -- original unchanged
 end)
 
 -- ============================================================================
 -- equals
 -- ============================================================================
-describe("equals", function()
 
-    it("two fresh containers with the same dimensions are equal", function()
-        local a = pc.new(4, 4)
-        local b = pc.new(4, 4)
-        assert.is_true(pc.equals(a, b))
-    end)
-
-    it("a container equals its clone", function()
-        local c = pc.new(5, 5)
-        pc.fill_pixels(c, 100, 101, 102, 103)
-        assert.is_true(pc.equals(c, pc.clone(c)))
-    end)
-
-    it("containers with different widths are not equal", function()
-        local a = pc.new(4, 4)
-        local b = pc.new(5, 4)
-        assert.is_false(pc.equals(a, b))
-    end)
-
-    it("containers with different heights are not equal", function()
-        local a = pc.new(4, 4)
-        local b = pc.new(4, 5)
-        assert.is_false(pc.equals(a, b))
-    end)
-
-    it("containers with one differing pixel are not equal", function()
-        local a = pc.new(4, 4)
-        local b = pc.clone(a)
-        pc.set_pixel(b, 2, 2, 1, 0, 0, 0)
-        assert.is_false(pc.equals(a, b))
-    end)
-
+add_test("equals/two_fresh_containers_with_same_dimensions_are_equal", function()
+    local a = pc.new(4, 4)
+    local b = pc.new(4, 4)
+    expect(pc.equals(a, b)).to_be(true)
 end)
+
+add_test("equals/container_equals_its_clone", function()
+    local c = pc.new(5, 5)
+    pc.fill_pixels(c, 100, 101, 102, 103)
+    expect(pc.equals(c, pc.clone(c))).to_be(true)
+end)
+
+add_test("equals/different_widths_are_not_equal", function()
+    local a = pc.new(4, 4)
+    local b = pc.new(5, 4)
+    expect(pc.equals(a, b)).to_be(false)
+end)
+
+add_test("equals/different_heights_are_not_equal", function()
+    local a = pc.new(4, 4)
+    local b = pc.new(4, 5)
+    expect(pc.equals(a, b)).to_be(false)
+end)
+
+add_test("equals/one_differing_pixel_is_not_equal", function()
+    local a = pc.new(4, 4)
+    local b = pc.clone(a)
+    pc.set_pixel(b, 2, 2, 1, 0, 0, 0)
+    expect(pc.equals(a, b)).to_be(false)
+end)
+
+os.exit(Harness.run_main(suite), true)

@@ -1,6 +1,13 @@
 """Tests for ASIC floorplanning."""
 
-import pytest
+from __future__ import annotations
+
+import math
+import tempfile
+from pathlib import Path
+
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, expect, run_main
+from lef_def import Direction
 
 from asic_floorplan import (
     CellInstanceEstimate,
@@ -8,8 +15,6 @@ from asic_floorplan import (
     compute_floorplan,
     floorplan_to_def,
 )
-from lef_def import Direction
-
 
 # ---- compute_floorplan ----
 
@@ -40,8 +45,8 @@ def test_die_includes_io_ring():
     assert fp.die.y1 == 0.0
     assert fp.core.x1 == 5.0
     assert fp.core.y1 == 5.0
-    assert fp.die.x2 - fp.core.x2 == pytest.approx(5.0)
-    assert fp.die.y2 - fp.core.y2 == pytest.approx(5.0)
+    assert math.isclose(fp.die.x2 - fp.core.x2, 5.0, rel_tol=1e-6, abs_tol=1e-12)
+    assert math.isclose(fp.die.y2 - fp.core.y2, 5.0, rel_tol=1e-6, abs_tol=1e-12)
 
 
 def test_rows_alternate_orientation():
@@ -138,44 +143,56 @@ def test_no_io_pins():
 
 
 def test_zero_utilization_rejected():
-    with pytest.raises(ValueError, match="utilization"):
-        compute_floorplan(
+    expect(
+        lambda: compute_floorplan(
             cells=[CellInstanceEstimate("u", "x", area=1.0)],
-            site_height=1.0, site_width=1.0, site_name="x",
+            site_height=1.0,
+            site_width=1.0,
+            site_name="x",
             utilization=0.0,
         )
+    ).to_raise(ValueError, "utilization")
 
 
 def test_utilization_above_1_rejected():
-    with pytest.raises(ValueError, match="utilization"):
-        compute_floorplan(
+    expect(
+        lambda: compute_floorplan(
             cells=[CellInstanceEstimate("u", "x", area=1.0)],
-            site_height=1.0, site_width=1.0, site_name="x",
+            site_height=1.0,
+            site_width=1.0,
+            site_name="x",
             utilization=1.5,
         )
+    ).to_raise(ValueError, "utilization")
 
 
 def test_zero_aspect_rejected():
-    with pytest.raises(ValueError, match="aspect"):
-        compute_floorplan(
+    expect(
+        lambda: compute_floorplan(
             cells=[CellInstanceEstimate("u", "x", area=1.0)],
-            site_height=1.0, site_width=1.0, site_name="x",
+            site_height=1.0,
+            site_width=1.0,
+            site_name="x",
             aspect=0.0,
         )
+    ).to_raise(ValueError, "aspect")
 
 
 def test_zero_total_area_rejected():
-    with pytest.raises(ValueError, match="total cell area"):
-        compute_floorplan(
+    expect(
+        lambda: compute_floorplan(
             cells=[],
-            site_height=1.0, site_width=1.0, site_name="x",
+            site_height=1.0,
+            site_width=1.0,
+            site_name="x",
         )
+    ).to_raise(ValueError, "total cell area")
 
 
 # ---- DEF emission ----
 
 
-def test_floorplan_to_def(tmp_path):
+def test_floorplan_to_def():
     from lef_def import write_def
 
     cells = [CellInstanceEstimate(f"u{i}", "nand2_1", area=3.75) for i in range(20)]
@@ -187,10 +204,10 @@ def test_floorplan_to_def(tmp_path):
     )
 
     def_obj = floorplan_to_def(fp, design_name="adder4")
-    p = tmp_path / "x.def"
-    write_def(def_obj, p)
-
-    text = p.read_text()
+    with tempfile.TemporaryDirectory() as tmpdir:
+        p = Path(tmpdir) / "x.def"
+        write_def(def_obj, p)
+        text = p.read_text()
     assert "DESIGN adder4" in text
     assert "DIEAREA" in text
     assert "ROW row_0" in text
@@ -218,3 +235,38 @@ def test_4bit_adder_floorplan_smoke():
     # core area ≥ total cell area
     core_area = (fp.core.x2 - fp.core.x1) * (fp.core.y2 - fp.core.y1)
     assert core_area > 60.0 / 0.7 * 0.95  # within 5% (rounding to row/site grid)
+
+
+_TESTS = (
+    test_basic_floorplan,
+    test_die_includes_io_ring,
+    test_rows_alternate_orientation,
+    test_aspect_wide,
+    test_components_in_floorplan,
+    test_io_pins_placed_on_edges,
+    test_io_pins_inout_on_bottom,
+    test_no_io_pins,
+    test_zero_utilization_rejected,
+    test_utilization_above_1_rejected,
+    test_zero_aspect_rejected,
+    test_zero_total_area_rejected,
+    test_floorplan_to_def,
+    test_4bit_adder_floorplan_smoke,
+)
+
+
+def build_suite() -> Suite:
+    """Build the TAP v14 test suite for asic-floorplan."""
+    suite = Suite()
+    for fn in _TESTS:
+
+        def _run(_ctx: Ctx, _fn=fn) -> HarnessVerdict:
+            _fn()
+            return PASS
+
+        suite.add(fn.__name__, _run)
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))

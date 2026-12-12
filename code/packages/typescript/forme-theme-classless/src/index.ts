@@ -75,9 +75,17 @@ export const classlessTheme: StyleDocument = {
       { kind: "align", value: "center" },
     ]),
     rule("shell-body", sel.type("body"), [
-      { kind: "display", value: "inline-block" },
+      // PF02: a block body, not `inline-block`.  An inline-block body is sized
+      // shrink-to-fit, i.e. to its widest unbreakable descendant (a long
+      // `<pre>` line), so on a 320px phone the whole page grew to ~72ch and
+      // scrolled sideways.  A block body is bounded by the viewport; the
+      // auto side margins keep the reading column centred on wide screens.
+      { kind: "display", value: "block" },
       { kind: "max-width", value: { unit: "ch", value: 72 } },
+      { kind: "margin-inline", value: "auto" },
       { kind: "align", value: "start" },
+      // Long identifiers and URLs wrap instead of widening the column.
+      { kind: "overflow-wrap", value: "anywhere" },
       { kind: "font-family", value: ref("typography.families.body") },
       { kind: "font-size", value: ref("typography.scale.body") },
       { kind: "leading", value: ref("typography.leading.body") },
@@ -130,6 +138,11 @@ export const classlessTheme: StyleDocument = {
       { kind: "padding", value: box(ref("space.md"), ref("space.md")) },
       { kind: "background", value: ref("colors.softSurface") },
       { kind: "border-radius", value: ref("radii.md") },
+      // Code keeps its line structure, so it scrolls inside its own box
+      // rather than stretching the page (and must not inherit the body's
+      // `anywhere` wrapping, which would reflow code).
+      { kind: "overflow-x", value: "auto" },
+      { kind: "overflow-wrap", value: "normal" },
     ]),
     rule("code-block-inner", sel.descendantOf(sel.type("pre"), sel.type("code")), [
       { kind: "padding", value: box(px(0), px(0)) },

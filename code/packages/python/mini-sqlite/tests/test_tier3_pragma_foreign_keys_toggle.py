@@ -13,9 +13,8 @@ short-circuit paths.
 
 from __future__ import annotations
 
-import pytest
-
 import mini_sqlite
+from _harness import raises
 from mini_sqlite import errors as mini_errors
 
 
@@ -29,7 +28,7 @@ class TestDefaultOn:
             "CREATE TABLE c (id INTEGER PRIMARY KEY, "
             "p_id INTEGER REFERENCES p(id))"
         )
-        with pytest.raises(mini_errors.IntegrityError):
+        with raises(mini_errors.IntegrityError):
             c.execute("INSERT INTO c VALUES (1, 999)")
 
     def test_default_pragma_reads_one(self) -> None:
@@ -102,7 +101,7 @@ class TestPragmaToggleMidSession:
         # Re-enable
         c.execute("PRAGMA foreign_keys = ON")
         # Second insert: rejected (FK on)
-        with pytest.raises(mini_errors.IntegrityError):
+        with raises(mini_errors.IntegrityError):
             c.execute("INSERT INTO c VALUES (2, 888)")
 
 
@@ -119,7 +118,7 @@ class TestPerConnectionIsolation:
             "CREATE TABLE c (id INTEGER PRIMARY KEY, "
             "p_id INTEGER REFERENCES p(id))"
         )
-        with pytest.raises(mini_errors.IntegrityError):
+        with raises(mini_errors.IntegrityError):
             c2.execute("INSERT INTO c VALUES (1, 999)")
 
 

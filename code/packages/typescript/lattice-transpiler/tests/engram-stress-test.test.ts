@@ -22,7 +22,7 @@
 
 import { readFileSync } from "fs";
 import { join } from "path";
-import { describe, test, expect } from "vitest";
+import { describe, test, expect } from "@coding-adventures/test-bootstrap";
 import { transpileLattice } from "../src/index.js";
 
 const FIXTURE_PATH = join(import.meta.dirname, "fixtures", "engram.lattice");
@@ -80,7 +80,7 @@ describe("Engram app CSS stress test", () => {
   test("variables inside CSS custom props are substituted", () => {
     output = transpileLattice(source);
     // --body-bg: $body-bg should become --body-bg: #1a1a2e
-    expect(output).toMatch(/--body-bg\s*:\s*#1a1a2e/);
+    expect(/--body-bg\s*:\s*#1a1a2e/.test(output)).toBe(true);
   });
 
   // ── Multi-value shorthands ──────────────────────────────────────────────────
@@ -88,7 +88,7 @@ describe("Engram app CSS stress test", () => {
   test("multi-value padding (padding: $sm $md) is emitted correctly", () => {
     output = transpileLattice(source);
     // button { padding: 8px 16px; }
-    expect(output).toMatch(/padding\s*:\s*8px\s+16px/);
+    expect(/padding\s*:\s*8px\s+16px/.test(output)).toBe(true);
   });
 
   // ── Mixin expansion ─────────────────────────────────────────────────────────
@@ -121,7 +121,7 @@ describe("Engram app CSS stress test", () => {
     output = transpileLattice(source);
     // The mixin contains &:hover:not(:disabled) { background: $color; }
     // After expansion this should produce a :hover rule
-    expect(output).toMatch(/hover/);
+    expect(/hover/.test(output)).toBe(true);
   });
 
   // ── @extend / %placeholder ──────────────────────────────────────────────────
@@ -139,14 +139,14 @@ describe("Engram app CSS stress test", () => {
     output = transpileLattice(source);
     // darken($accent, 10) on #e94560 — should produce a darker red hex
     // We just check the output contains some --accent-hover that's a hex
-    expect(output).toMatch(/--accent-hover\s*:\s*#[0-9a-f]{6}/i);
+    expect(/--accent-hover\s*:\s*#[0-9a-f]{6}/i.test(output)).toBe(true);
   });
 
   test("lighten() on progress bar fill produces a valid hex color", () => {
     output = transpileLattice(source);
     // lighten(#4ade80, 5) should produce a slightly lighter green hex
     // The original #4ade80 lightened by 5% stays green
-    expect(output).toMatch(/background\s*:\s*#[0-9a-f]{6}/i);
+    expect(/background\s*:\s*#[0-9a-f]{6}/i.test(output)).toBe(true);
   });
 
   // ── CSS function pass-through ───────────────────────────────────────────────
@@ -154,7 +154,7 @@ describe("Engram app CSS stress test", () => {
   test("rgba() literal pass-through is preserved", () => {
     output = transpileLattice(source);
     // --wire-glow: rgba(0, 255, 136, 0.3) should survive unchanged
-    expect(output).toMatch(/rgba\(0,\s*255,\s*136,\s*0\.3\)/);
+    expect(/rgba\(0,\s*255,\s*136,\s*0\.3\)/.test(output)).toBe(true);
   });
 
   test("color-mix() with variables is emitted with substituted values", () => {

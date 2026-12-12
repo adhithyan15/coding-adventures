@@ -60,10 +60,10 @@ export type Ty =
   /** A record or variant declared in `types` (level `ir.data`). */
   | { readonly k: "Name"; readonly name: string };
 
-export const BOOL: Ty = { k: "Bool" };
-export const INT: Ty = { k: "Int" };
-export const NAT: Ty = { k: "Nat" };
-export const BYTES: Ty = { k: "Bytes", n: null };
+export const BOOL: Ty = Object.freeze({ k: "Bool" as const });
+export const INT: Ty = Object.freeze({ k: "Int" as const });
+export const NAT: Ty = Object.freeze({ k: "Nat" as const });
+export const BYTES: Ty = Object.freeze({ k: "Bytes" as const, n: null });
 
 /**
  * The scalar type names.  A `Map`, never a plain object: a name read from input
@@ -147,7 +147,7 @@ export function parseType(text: string, options: ParseOptions = {}): Ty {
     const word = identifier();
     if (word === "") return fail("a type was expected");
     if (word === "Bytes") {
-      if (text.charAt(at) !== "<") return BYTES;
+      if (text.charAt(at) !== "<") return { k: "Bytes", n: null };
       at += 1;
       const close = text.indexOf(">", at);
       if (close < 0) return fail("unclosed Bytes<");
@@ -178,7 +178,9 @@ export function parseType(text: string, options: ParseOptions = {}): Ty {
     }
     if (word === "Int" && options.allowInt !== true) return fail("Int is IR-internal");
     const scalar = SCALARS.get(word);
-    if (scalar !== undefined) return scalar;
+    // An OpSig is publicly reachable from Program. Never let its mutable Ty
+    // leaf share the singleton template used by later parseType/readOp calls.
+    if (scalar !== undefined) return { ...scalar };
     return { k: "Name", name: word };
   };
 
@@ -199,9 +201,54 @@ export function parseType(text: string, options: ParseOptions = {}): Ty {
 export interface TypeTable {
   readonly errors: ReadonlyMap<string, readonly string[]>;
   readonly data: ReadonlyMap<string, "record" | "variant">;
+  /** Ordered field names and type texts for every record, preserved for the S7b binding validator. */
+  readonly records: ReadonlyMap<string, readonly RecordField[]>;
+  /** Ordered constructors and payload type texts for every variant. */
+  readonly variants: ReadonlyMap<string, readonly VariantCtor[]>;
 }
 
-export const EMPTY_TABLE: TypeTable = { errors: new Map(), data: new Map() };
+export interface RecordField {
+  readonly name: string;
+  readonly type: string;
+}
+
+export interface VariantCtor {
+  readonly name: string;
+  readonly payload: readonly string[];
+}
+
+/** A runtime immutable map: unlike `Object.freeze(new Map())`, there is no mutator method or exposed backing map. */
+class ImmutableMap<K, V> implements ReadonlyMap<K, V> {
+  readonly #inner: Map<K, V>;
+
+  constructor(source: Iterable<readonly [K, V]>) {
+    this.#inner = new Map(source);
+    Object.freeze(this);
+  }
+
+  get size(): number { return this.#inner.size; }
+  get(key: K): V | undefined { return this.#inner.get(key); }
+  has(key: K): boolean { return this.#inner.has(key); }
+  entries(): MapIterator<[K, V]> { return this.#inner.entries(); }
+  keys(): MapIterator<K> { return this.#inner.keys(); }
+  values(): MapIterator<V> { return this.#inner.values(); }
+  forEach(callbackfn: (value: V, key: K, map: ReadonlyMap<K, V>) => void, thisArg?: unknown): void {
+    this.#inner.forEach((value, key) => callbackfn.call(thisArg, value, key, this));
+  }
+  [Symbol.iterator](): MapIterator<[K, V]> { return this.#inner[Symbol.iterator](); }
+  get [Symbol.toStringTag](): string { return "ImmutableMap"; }
+}
+
+function immutableMap<K, V>(source: Iterable<readonly [K, V]>): ReadonlyMap<K, V> {
+  return new ImmutableMap(source);
+}
+
+export const EMPTY_TABLE: TypeTable = Object.freeze({
+  errors: immutableMap<string, readonly string[]>([]),
+  data: immutableMap<string, "record" | "variant">([]),
+  records: immutableMap<string, readonly RecordField[]>([]),
+  variants: immutableMap<string, readonly VariantCtor[]>([]),
+});
 
 /** Section 2.2 rules 3 and 4: a record field is a `[name, type]` pair, `name` in the name grammar and `type` text. */
 function readField(field: unknown, code: KitCode): { name: string; type: string } {
@@ -323,6 +370,8 @@ export function readTypeTable(raw: unknown, code: KitCode = "corpus"): TypeTable
   }
   const errors = new Map<string, readonly string[]>();
   const data = new Map<string, "record" | "variant">();
+  const records = new Map<string, readonly RecordField[]>();
+  const variants = new Map<string, readonly VariantCtor[]>();
   const memberTypes = new Map<string, Members>();
   for (const [name, row] of Object.entries(raw as Record<string, unknown>)) {
     if (!NAME.test(name) || RESERVED_NAMES.has(name)) {
@@ -339,7 +388,7 @@ export function readTypeTable(raw: unknown, code: KitCode = "corpus"): TypeTable
         if (typeof item !== "string" || !NAME.test(item) || seen.has(item)) throw new KitError(code, "an error case is not a unique name");
         seen.add(item);
       }
-      errors.set(name, cases as string[]);
+      errors.set(name, Object.freeze([...cases] as string[]));
     } else if (kind === "record") {
       const fields = entry["fields"];
       if (!Array.isArray(fields) || fields.length < 1 || fields.length > 32) throw new KitError(code, "a record has 1 to 32 fields");
@@ -347,11 +396,13 @@ export function readTypeTable(raw: unknown, code: KitCode = "corpus"): TypeTable
       if (new Set(read.map((field) => field.name)).size !== read.length) throw new KitError(code, "a record names a field twice");
       memberTypes.set(name, read.map((field) => field.type));
       data.set(name, "record");
+      records.set(name, Object.freeze(read.map((field) => Object.freeze({ name: field.name, type: field.type }))));
     } else if (kind === "variant") {
       const ctors = entry["ctors"];
       if (!Array.isArray(ctors) || ctors.length < 2 || ctors.length > 64) throw new KitError(code, "a variant has 2 to 64 constructors");
       const seenCtors = new Set<string>();
       const texts: string[] = [];
+      const normalized: VariantCtor[] = [];
       for (const ctor of ctors) {
         if (!Array.isArray(ctor) || ctor.length !== 2 || typeof ctor[0] !== "string" || !NAME.test(ctor[0]) || RESERVED_NAMES.has(ctor[0])) {
           throw new KitError(code, "a constructor is [name, [types]] with a name in the name grammar");
@@ -362,16 +413,23 @@ export function readTypeTable(raw: unknown, code: KitCode = "corpus"): TypeTable
         if (seenCtors.has(ctor[0])) throw new KitError(code, "a variant names a constructor twice");
         seenCtors.add(ctor[0]);
         texts.push(...(members as string[]));
+        normalized.push(Object.freeze({ name: ctor[0], payload: Object.freeze([...(members as string[])]) }));
       }
       memberTypes.set(name, texts);
       data.set(name, "variant");
+      variants.set(name, Object.freeze(normalized));
     } else {
       throw new KitError(code, "a types row has an unknown kind");
     }
   }
   // R108, R117: the table is read whole, and before any value, descriptor or expression is read against it.
   checkMembers(memberTypes, errors, code);
-  return { errors, data };
+  return Object.freeze({
+    errors: immutableMap(errors),
+    data: immutableMap(data),
+    records: immutableMap(records),
+    variants: immutableMap(variants),
+  });
 }
 
 /**

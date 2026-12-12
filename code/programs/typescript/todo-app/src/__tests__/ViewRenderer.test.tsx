@@ -1,62 +1,24 @@
 /**
- * ViewRenderer.test.tsx — Unit tests for the ViewRenderer routing component.
+ * ViewRenderer.test.tsx — Component tests for the ViewRenderer routing component.
  *
- * ViewRenderer is a "router inside the views engine": given a viewId, it
+ * ViewRenderer is the "router inside the views engine": given a viewId, it
  * looks up the view in the store, reads config.type, and renders the right
  * component:
- *   "list"     → TaskList
- *   "kanban"   → KanbanView
- *   "calendar" → CalendarViewWrapper
+ *   "list"     → TaskList (#summary-bar)
+ *   "kanban"   → KanbanView (#kanban-view)
+ *   "calendar" → CalendarViewWrapper (region "Task calendar")
  *
- * We mock three things:
- *   1. The store module — so we control which views are returned
- *   2. The child renderer components — so tests are fast and isolated
- *   3. The state module — so store.dispatch calls don't fail
- *
- * Each test verifies:
- *   - The correct child component is rendered
- *   - The "view not found" fallback works for unknown viewIds
+ * We hydrate the real singleton store via stateLoadAction() before each test
+ * (matching journal-app component tests) so no module mocking is required.
  */
 
-import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen } from "@testing-library/react";
-import "@testing-library/jest-dom";
-import React from "react";
-
-// ── Module mocks ─────────────────────────────────────────────────────────────
-//
-// We mock the store, state module, and all three child renderers.
-// This way ViewRenderer can be tested in pure isolation.
-
-vi.mock("@coding-adventures/store", () => ({
-  useStore: vi.fn(),
-}));
-
-// Use real strings — the t() function just returns strings from the JSON catalog.
-// No mock needed; importing it directly works fine in the test environment.
-
-vi.mock("../state.js", () => ({
-  store: { getState: vi.fn(), dispatch: vi.fn(), subscribe: vi.fn(), use: vi.fn() },
-}));
-
-vi.mock("../components/TaskList.js", () => ({
-  TaskList: ({ onNavigate: _onNavigate }: { onNavigate: () => void }) => (
-    <div data-testid="todo-list">TaskList</div>
-  ),
-}));
-
-vi.mock("../components/KanbanView.js", () => ({
-  KanbanView: () => <div data-testid="kanban-view">KanbanView</div>,
-}));
-
-vi.mock("../components/CalendarViewWrapper.js", () => ({
-  CalendarViewWrapper: () => <div data-testid="calendar-view-wrapper">CalendarViewWrapper</div>,
-}));
-
-// ── Import after mocks ────────────────────────────────────────────────────────
-
+import { describe, it, expect, vi, beforeEach, afterEach } from "./test-utils.js";
+import { render, screen, cleanup } from "@testing-library/react";
 import { ViewRenderer } from "../components/ViewRenderer.js";
-import { useStore } from "@coding-adventures/store";
+import { store } from "../state.js";
+import { stateLoadAction } from "../actions.js";
+import { createGregorianCalendar } from "../calendar-settings.js";
+import type { SavedView } from "../views.js";
 
 // ── Fixtures ─────────────────────────────────────────────────────────────────
 
@@ -67,11 +29,11 @@ const DEFAULT_FILTER = {
   searchQuery: "",
 };
 
-function makeListView(id: string) {
+function makeListView(id: string): SavedView {
   return {
     id,
     name: "All Tasks",
-    config: { type: "list" as const, filter: DEFAULT_FILTER, sortField: "createdAt" as const, sortDirection: "desc" as const },
+    config: { type: "list", filter: DEFAULT_FILTER, sortField: "createdAt", sortDirection: "desc" },
     sortOrder: 0,
     isBuiltIn: true,
     createdAt: 0,
@@ -79,11 +41,11 @@ function makeListView(id: string) {
   };
 }
 
-function makeKanbanView(id: string) {
+function makeKanbanView(id: string): SavedView {
   return {
     id,
     name: "Board",
-    config: { type: "kanban" as const, filter: DEFAULT_FILTER, groupByField: "status" as const },
+    config: { type: "kanban", filter: DEFAULT_FILTER, groupByField: "status" },
     sortOrder: 1,
     isBuiltIn: true,
     createdAt: 0,
@@ -91,16 +53,16 @@ function makeKanbanView(id: string) {
   };
 }
 
-function makeCalendarView(id: string) {
+function makeCalendarView(id: string): SavedView {
   return {
     id,
     name: "This Month",
     config: {
-      type: "calendar" as const,
+      type: "calendar",
       filter: DEFAULT_FILTER,
-      dateField: "dueDate" as const,
-      granularity: "month" as const,
-      dateRange: { type: "rolling" as const, unit: "month" as const, count: 1 },
+      dateField: "dueDate",
+      granularity: "month",
+      dateRange: { type: "rolling", unit: "month", count: 1 },
       calendarId: "gregorian",
     },
     sortOrder: 2,
@@ -110,23 +72,20 @@ function makeCalendarView(id: string) {
   };
 }
 
-/**
- * makeAppState — builds a minimal AppState for mocking useStore.
- */
-function makeAppState(views: ReturnType<typeof makeListView | typeof makeKanbanView | typeof makeCalendarView>[]) {
-  return {
-    tasks: [],
-    views,
-    calendars: [],
-    activeViewId: views[0]?.id ?? "",
-  };
+function loadViews(views: SavedView[]) {
+  store.dispatch(
+    stateLoadAction([], views, [createGregorianCalendar()], views[0]?.id ?? "", [], []),
+  );
 }
 
-const mockUseStore = vi.mocked(useStore);
 const noop = () => {};
 
 beforeEach(() => {
-  vi.clearAllMocks();
+  loadViews([]);
+});
+
+afterEach(() => {
+  cleanup();
 });
 
 // ── Tests ─────────────────────────────────────────────────────────────────────
@@ -135,87 +94,80 @@ describe("ViewRenderer", () => {
   // ── List view ──────────────────────────────────────────────────────────────
 
   it("renders TaskList for a list view config", () => {
-    const listView = makeListView("all-tasks");
-    mockUseStore.mockReturnValue(makeAppState([listView]));
+    loadViews([makeListView("all-tasks")]);
 
-    render(<ViewRenderer viewId="all-tasks" onNavigate={noop} />);
-    expect(screen.getByTestId("todo-list")).toBeInTheDocument();
+    const { container } = render(<ViewRenderer viewId="all-tasks" onNavigate={noop} />);
+    expect(container.querySelector("#summary-bar")).toBeInTheDocument();
   });
 
   it("does not render KanbanView or CalendarViewWrapper for a list view config", () => {
-    const listView = makeListView("all-tasks");
-    mockUseStore.mockReturnValue(makeAppState([listView]));
+    loadViews([makeListView("all-tasks")]);
 
-    render(<ViewRenderer viewId="all-tasks" onNavigate={noop} />);
-    expect(screen.queryByTestId("kanban-view")).not.toBeInTheDocument();
-    expect(screen.queryByTestId("calendar-view-wrapper")).not.toBeInTheDocument();
+    const { container } = render(<ViewRenderer viewId="all-tasks" onNavigate={noop} />);
+    expect(container.querySelector("#kanban-view")).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Task calendar" })).not.toBeInTheDocument();
   });
 
   // ── Kanban view ────────────────────────────────────────────────────────────
 
   it("renders KanbanView for a kanban view config", () => {
-    const kanbanView = makeKanbanView("board");
-    mockUseStore.mockReturnValue(makeAppState([kanbanView]));
+    loadViews([makeKanbanView("board")]);
 
-    render(<ViewRenderer viewId="board" onNavigate={noop} />);
-    expect(screen.getByTestId("kanban-view")).toBeInTheDocument();
+    const { container } = render(<ViewRenderer viewId="board" onNavigate={noop} />);
+    expect(container.querySelector("#kanban-view")).toBeInTheDocument();
   });
 
   it("does not render TaskList or CalendarViewWrapper for a kanban view", () => {
-    const kanbanView = makeKanbanView("board");
-    mockUseStore.mockReturnValue(makeAppState([kanbanView]));
+    loadViews([makeKanbanView("board")]);
 
-    render(<ViewRenderer viewId="board" onNavigate={noop} />);
-    expect(screen.queryByTestId("todo-list")).not.toBeInTheDocument();
-    expect(screen.queryByTestId("calendar-view-wrapper")).not.toBeInTheDocument();
+    const { container } = render(<ViewRenderer viewId="board" onNavigate={noop} />);
+    expect(container.querySelector("#summary-bar")).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Task calendar" })).not.toBeInTheDocument();
   });
 
   // ── Calendar view ──────────────────────────────────────────────────────────
 
   it("renders CalendarViewWrapper for a calendar view config", () => {
-    const calView = makeCalendarView("this-month");
-    mockUseStore.mockReturnValue(makeAppState([calView]));
+    loadViews([makeCalendarView("this-month")]);
 
     render(<ViewRenderer viewId="this-month" onNavigate={noop} />);
-    expect(screen.getByTestId("calendar-view-wrapper")).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Task calendar" })).toBeInTheDocument();
   });
 
   it("does not render TaskList or KanbanView for a calendar view", () => {
-    const calView = makeCalendarView("this-month");
-    mockUseStore.mockReturnValue(makeAppState([calView]));
+    loadViews([makeCalendarView("this-month")]);
 
-    render(<ViewRenderer viewId="this-month" onNavigate={noop} />);
-    expect(screen.queryByTestId("todo-list")).not.toBeInTheDocument();
-    expect(screen.queryByTestId("kanban-view")).not.toBeInTheDocument();
+    const { container } = render(<ViewRenderer viewId="this-month" onNavigate={noop} />);
+    expect(container.querySelector("#summary-bar")).not.toBeInTheDocument();
+    expect(container.querySelector("#kanban-view")).not.toBeInTheDocument();
   });
 
   // ── View not found ─────────────────────────────────────────────────────────
 
   it("renders 'View not found' for an unknown viewId", () => {
-    mockUseStore.mockReturnValue(makeAppState([]));
+    loadViews([]);
 
     render(<ViewRenderer viewId="does-not-exist" onNavigate={noop} />);
     expect(screen.getByText("View not found")).toBeInTheDocument();
   });
 
   it("shows a generic 'doesn't exist' message (does not reflect URL input)", () => {
-    mockUseStore.mockReturnValue(makeAppState([]));
+    loadViews([]);
 
     render(<ViewRenderer viewId="my-deleted-view" onNavigate={noop} />);
-    // The error message should NOT reflect the raw viewId from the URL
     expect(screen.queryByText(/my-deleted-view/)).not.toBeInTheDocument();
     expect(screen.getByText(/doesn't exist or has been removed/)).toBeInTheDocument();
   });
 
   it("renders 'Go to All Tasks' button in the not-found state", () => {
-    mockUseStore.mockReturnValue(makeAppState([]));
+    loadViews([]);
 
     render(<ViewRenderer viewId="stale-id" onNavigate={noop} />);
     expect(screen.getByRole("button", { name: "Go to All Tasks" })).toBeInTheDocument();
   });
 
   it("clicking 'Go to All Tasks' calls onNavigate with /view/all-tasks", () => {
-    mockUseStore.mockReturnValue(makeAppState([]));
+    loadViews([]);
     const mockNavigate = vi.fn();
 
     render(<ViewRenderer viewId="stale-id" onNavigate={mockNavigate} />);
@@ -226,17 +178,15 @@ describe("ViewRenderer", () => {
   // ── Multiple views in store ────────────────────────────────────────────────
 
   it("renders the correct view when store has multiple views", () => {
-    const views = [
+    loadViews([
       makeListView("all-tasks"),
       makeKanbanView("board"),
       makeCalendarView("this-month"),
-    ];
-    mockUseStore.mockReturnValue(makeAppState(views));
+    ]);
 
-    // Request the calendar view specifically
-    render(<ViewRenderer viewId="this-month" onNavigate={noop} />);
-    expect(screen.getByTestId("calendar-view-wrapper")).toBeInTheDocument();
-    expect(screen.queryByTestId("todo-list")).not.toBeInTheDocument();
-    expect(screen.queryByTestId("kanban-view")).not.toBeInTheDocument();
+    const { container } = render(<ViewRenderer viewId="this-month" onNavigate={noop} />);
+    expect(screen.getByRole("region", { name: "Task calendar" })).toBeInTheDocument();
+    expect(container.querySelector("#summary-bar")).not.toBeInTheDocument();
+    expect(container.querySelector("#kanban-view")).not.toBeInTheDocument();
   });
 });

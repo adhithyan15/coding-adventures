@@ -10,7 +10,7 @@
  *    assert identical register/flag/memory state at each step.
  */
 
-import { describe, it, expect, beforeEach } from "vitest";
+import { describe, it, expect, beforeEach } from "@coding-adventures/test-bootstrap";
 import {
   Intel8008GateLevel,
   ProgramCounter,

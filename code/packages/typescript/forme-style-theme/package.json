@@ -1,13 +1,13 @@
 {
   "name": "@coding-adventures/forme-style-theme",
   "version": "1.0.0",
-  "description": "Theme registry + composition for Forme Style IR — composeWithTheme (base + theme → merged StyleDocument), createThemeRegistry (in-memory name → Theme lookup), resolveTokenRefs (bulk TokenRef resolution) (FM04 §7 / §13.3).",
+  "description": "Theme registry + composition for Forme Style IR \u2014 composeWithTheme (base + theme \u2192 merged StyleDocument), createThemeRegistry (in-memory name \u2192 Theme lookup), resolveTokenRefs (bulk TokenRef resolution) (FM04 \u00a77 / \u00a713.3).",
   "type": "module",
   "main": "src/index.ts",
   "scripts": {
-    "build": "tsc",
-    "test": "vitest run",
-    "test:coverage": "vitest run --coverage"
+    "build": "node node_modules/typescript/bin/tsc",
+    "test": "node --test --experimental-transform-types --import ./tests/resolve-ts.mjs --experimental-test-coverage --test-coverage-exclude=../** --test-coverage-exclude=tests/** --test-coverage-lines=80 tests/*.test.ts",
+    "test:coverage": "node --test --experimental-transform-types --import ./tests/resolve-ts.mjs --experimental-test-coverage --test-coverage-exclude=../** --test-coverage-exclude=tests/** --test-coverage-lines=80 tests/*.test.ts"
   },
   "author": "Adhithya Rajasekaran",
   "license": "MIT",
@@ -16,8 +16,7 @@
     "@coding-adventures/forme-types": "file:../forme-types"
   },
   "devDependencies": {
-    "typescript": "^5.0.0",
-    "vitest": "^4.1.11",
-    "@vitest/coverage-v8": "^4.1.11"
+    "@coding-adventures/test-bootstrap": "file:../test-bootstrap",
+    "typescript": "^5.0.0"
   }
 }

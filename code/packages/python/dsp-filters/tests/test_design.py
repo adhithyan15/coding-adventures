@@ -5,7 +5,8 @@ from __future__ import annotations
 import math
 import random
 
-import pytest
+from _harness import assert_raises, register_module_tests
+from coding_adventures_test_bootstrap import Suite
 
 from dsp_filters import (
     MAX_TAPS,
@@ -89,8 +90,11 @@ def test_chebyshev1_lowpass() -> None:
 
 
 def test_unknown_window_type() -> None:
-    with pytest.raises(InvalidCoefficientError, match="unknown window type"):
-        design_low_pass(0.1, 15, "unknown_window")
+    assert_raises(
+        InvalidCoefficientError,
+        lambda: design_low_pass(0.1, 15, "unknown_window"),
+        match="unknown window type",
+    )
 
 
 def test_public_fir_design_domain_edges_and_validation_order() -> None:
@@ -106,21 +110,30 @@ def test_public_fir_design_domain_edges_and_validation_order() -> None:
         lambda: design_high_pass(0.25, MAX_TAPS + 1, "rectangular"),
         lambda: design_band_pass(0.1, 0.2, MAX_TAPS + 1, "rectangular"),
     ):
-        with pytest.raises(InvalidCoefficientError, match="MAX_TAPS"):
-            design_call()
+        assert_raises(InvalidCoefficientError, design_call, match="MAX_TAPS")
 
     # Tap errors precede cutoff errors; BP ordering is checked after
     # finite cutoffs. The lane exposes its existing typed exception.
-    with pytest.raises(InvalidCoefficientError, match="num_taps"):
-        design_low_pass(math.nan, 0, "rectangular")
-    with pytest.raises(InvalidCoefficientError, match="cutoff_norm"):
-        design_low_pass(math.inf, 3, "rectangular")
-    with pytest.raises(
-        InvalidCoefficientError, match="cutoff frequencies must be finite"
-    ):
-        design_band_pass(0.1, math.inf, 3, "rectangular")
-    with pytest.raises(InvalidCoefficientError, match="cutoffs must satisfy"):
-        design_band_pass(0.2, 0.2, 3, "rectangular")
+    assert_raises(
+        InvalidCoefficientError,
+        lambda: design_low_pass(math.nan, 0, "rectangular"),
+        match="num_taps",
+    )
+    assert_raises(
+        InvalidCoefficientError,
+        lambda: design_low_pass(math.inf, 3, "rectangular"),
+        match="cutoff_norm",
+    )
+    assert_raises(
+        InvalidCoefficientError,
+        lambda: design_band_pass(0.1, math.inf, 3, "rectangular"),
+        match="cutoff frequencies must be finite",
+    )
+    assert_raises(
+        InvalidCoefficientError,
+        lambda: design_band_pass(0.2, 0.2, 3, "rectangular"),
+        match="cutoffs must satisfy",
+    )
 
 
 def test_seeded_fir_designer_valid_domain_samples() -> None:
@@ -138,3 +151,8 @@ def test_seeded_fir_designer_valid_domain_samples() -> None:
             assert len(design_band_pass(high * 0.2, high, taps, window)) == taps
             calls += 3
     assert calls == 384
+
+
+def register_tests(suite: Suite, prefix: str = "design") -> None:
+    """Register all filter design tests on ``suite``."""
+    register_module_tests(suite, prefix, globals())

@@ -1,149 +1,178 @@
+using System.Text;
+using CodingAdventures.TestBootstrap.L0;
+using static CodingAdventures.TestBootstrap.L0.Assertions;
 using BitsetType = CodingAdventures.Bitset.Bitset;
 
 namespace CodingAdventures.Bitset.Tests;
 
-public sealed class BitsetTests
+public static class BitsetTests
 {
-    [Fact]
-    public void NewTracksLengthCapacityAndEmptyQueries()
+    public static int Main(string[] args)
+    {
+        try
+        {
+            Console.OutputEncoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
+        }
+        catch (IOException)
+        {
+            // RunMain handles stdout usability checks.
+        }
+
+        return RunMain.Run(BuildSuite(), args);
+    }
+
+    public static Suite BuildSuite()
+    {
+        Suite suite = new();
+        suite.Add("bitset/new-tracks-length-capacity-and-empty-queries", _ => { NewTracksLengthCapacityAndEmptyQueries(); return Verdict.Pass; });
+        suite.Add("bitset/from-integer-supports-small-and-cross-word-values", _ => { FromIntegerSupportsSmallAndCrossWordValues(); return Verdict.Pass; });
+        suite.Add("bitset/from-binary-string-understands-conventional-bit-order", _ => { FromBinaryStringUnderstandsConventionalBitOrder(); return Verdict.Pass; });
+        suite.Add("bitset/from-binary-string-rejects-invalid-characters", _ => { FromBinaryStringRejectsInvalidCharacters(); return Verdict.Pass; });
+        suite.Add("bitset/set-clear-test-and-toggle-handle-single-bits", _ => { SetClearTestAndToggleHandleSingleBits(); return Verdict.Pass; });
+        suite.Add("bitset/clear-and-test-beyond-length-are-safe-no-ops", _ => { ClearAndTestBeyondLengthAreSafeNoOps(); return Verdict.Pass; });
+        suite.Add("bitset/set-and-toggle-auto-grow-with-doubling-capacity", _ => { SetAndToggleAutoGrowWithDoublingCapacity(); return Verdict.Pass; });
+        suite.Add("bitset/bulk-operations-match-reference-truth-tables", _ => { BulkOperationsMatchReferenceTruthTables(); return Verdict.Pass; });
+        suite.Add("bitset/bulk-operations-zero-extend-shorter-inputs", _ => { BulkOperationsZeroExtendShorterInputs(); return Verdict.Pass; });
+        suite.Add("bitset/not-only-flips-bits-inside-logical-length", _ => { NotOnlyFlipsBitsInsideLogicalLength(); return Verdict.Pass; });
+        suite.Add("bitset/any-all-none-and-is-empty-reflect-current-state", _ => { AnyAllNoneAndIsEmptyReflectCurrentState(); return Verdict.Pass; });
+        suite.Add("bitset/iter-set-bits-yields-ascending-indices-across-words", _ => { IterSetBitsYieldsAscendingIndicesAcrossWords(); return Verdict.Pass; });
+        suite.Add("bitset/binary-string-round-trip-preserves-leading-zeros", _ => { BinaryStringRoundTripPreservesLeadingZeros(); return Verdict.Pass; });
+        suite.Add("bitset/equality-ignores-internal-storage-choices-and-uses-logical-bits", _ => { EqualityIgnoresInternalStorageChoicesAndUsesLogicalBits(); return Verdict.Pass; });
+        suite.Add("bitset/negative-indices-throw", _ => { NegativeIndicesThrow(); return Verdict.Pass; });
+        suite.Add("bitset/to-string-uses-binary-form", _ => { ToStringUsesBinaryForm(); return Verdict.Pass; });
+        return suite;
+    }
+
+    private static void NewTracksLengthCapacityAndEmptyQueries()
     {
         var empty = new BitsetType(0);
-        Assert.Equal(0, empty.Length);
-        Assert.Equal(0, empty.Capacity);
-        Assert.Equal(0, empty.PopCount());
-        Assert.True(empty.None());
-        Assert.True(empty.All());
-        Assert.True(empty.IsEmpty);
-        Assert.Equal(string.Empty, empty.ToBinaryString());
-        Assert.Equal<ulong?>(0, empty.ToInteger());
+        Expect(empty.Length).ToBe(0);
+        Expect(empty.Capacity).ToBe(0);
+        Expect(empty.PopCount()).ToBe(0);
+        Expect(empty.None()).ToBeTrue();
+        Expect(empty.All()).ToBeTrue();
+        Expect(empty.IsEmpty).ToBeTrue();
+        Expect(empty.ToBinaryString()).ToBe(string.Empty);
+        Expect(empty.ToInteger()).ToBe((ulong?)0);
 
         var sized = new BitsetType(65);
-        Assert.Equal(65, sized.Length);
-        Assert.Equal(128, sized.Capacity);
-        Assert.False(sized.Any());
-        Assert.False(sized.Test(64));
+        Expect(sized.Length).ToBe(65);
+        Expect(sized.Capacity).ToBe(128);
+        Expect(sized.Any()).ToBeFalse();
+        Expect(sized.Test(64)).ToBeFalse();
     }
 
-    [Fact]
-    public void FromIntegerSupportsSmallAndCrossWordValues()
+    private static void FromIntegerSupportsSmallAndCrossWordValues()
     {
         var five = BitsetType.FromInteger((UInt128)5);
-        Assert.Equal(3, five.Length);
-        Assert.True(five.Test(0));
-        Assert.False(five.Test(1));
-        Assert.True(five.Test(2));
-        Assert.Equal("101", five.ToBinaryString());
-        Assert.Equal<ulong?>(5, five.ToInteger());
+        Expect(five.Length).ToBe(3);
+        Expect(five.Test(0)).ToBeTrue();
+        Expect(five.Test(1)).ToBeFalse();
+        Expect(five.Test(2)).ToBeTrue();
+        Expect(five.ToBinaryString()).ToBe("101");
+        Expect(five.ToInteger()).ToBe((ulong?)5);
 
         var crossWord = BitsetType.FromInteger((UInt128.One << 64) | UInt128.One);
-        Assert.Equal(65, crossWord.Length);
-        Assert.True(crossWord.Test(0));
-        Assert.True(crossWord.Test(64));
-        Assert.Null(crossWord.ToInteger());
+        Expect(crossWord.Length).ToBe(65);
+        Expect(crossWord.Test(0)).ToBeTrue();
+        Expect(crossWord.Test(64)).ToBeTrue();
+        Expect(crossWord.ToInteger()).ToBeNull();
     }
 
-    [Fact]
-    public void FromBinaryStringUnderstandsConventionalBitOrder()
+    private static void FromBinaryStringUnderstandsConventionalBitOrder()
     {
         var bitset = BitsetType.FromBinaryString("00101");
-        Assert.Equal(5, bitset.Length);
-        Assert.True(bitset.Test(0));
-        Assert.False(bitset.Test(1));
-        Assert.True(bitset.Test(2));
-        Assert.False(bitset.Test(3));
-        Assert.False(bitset.Test(4));
-        Assert.Equal("00101", bitset.ToBinaryString());
+        Expect(bitset.Length).ToBe(5);
+        Expect(bitset.Test(0)).ToBeTrue();
+        Expect(bitset.Test(1)).ToBeFalse();
+        Expect(bitset.Test(2)).ToBeTrue();
+        Expect(bitset.Test(3)).ToBeFalse();
+        Expect(bitset.Test(4)).ToBeFalse();
+        Expect(bitset.ToBinaryString()).ToBe("00101");
     }
 
-    [Fact]
-    public void FromBinaryStringRejectsInvalidCharacters()
+    private static void FromBinaryStringRejectsInvalidCharacters()
     {
-        Assert.Throws<BitsetError>(() => BitsetType.FromBinaryString("10x1"));
+        Expect(() => BitsetType.FromBinaryString("10x1")).ToThrow<BitsetError>();
     }
 
-    [Fact]
-    public void SetClearTestAndToggleHandleSingleBits()
+    private static void SetClearTestAndToggleHandleSingleBits()
     {
         var bitset = new BitsetType(10);
 
         bitset.Set(5);
-        Assert.True(bitset.Test(5));
-        Assert.Equal(1, bitset.PopCount());
+        Expect(bitset.Test(5)).ToBeTrue();
+        Expect(bitset.PopCount()).ToBe(1);
 
         bitset.Set(5);
-        Assert.Equal(1, bitset.PopCount());
+        Expect(bitset.PopCount()).ToBe(1);
 
         bitset.Clear(5);
-        Assert.False(bitset.Test(5));
-        Assert.Equal(0, bitset.PopCount());
+        Expect(bitset.Test(5)).ToBeFalse();
+        Expect(bitset.PopCount()).ToBe(0);
 
         bitset.Toggle(2);
-        Assert.True(bitset.Test(2));
+        Expect(bitset.Test(2)).ToBeTrue();
         bitset.Toggle(2);
-        Assert.False(bitset.Test(2));
+        Expect(bitset.Test(2)).ToBeFalse();
     }
 
-    [Fact]
-    public void ClearAndTestBeyondLengthAreSafeNoOps()
+    private static void ClearAndTestBeyondLengthAreSafeNoOps()
     {
         var bitset = new BitsetType(8);
         bitset.Set(1);
 
         bitset.Clear(100);
 
-        Assert.True(bitset.Test(1));
-        Assert.False(bitset.Test(100));
-        Assert.Equal(8, bitset.Length);
+        Expect(bitset.Test(1)).ToBeTrue();
+        Expect(bitset.Test(100)).ToBeFalse();
+        Expect(bitset.Length).ToBe(8);
     }
 
-    [Fact]
-    public void SetAndToggleAutoGrowWithDoublingCapacity()
+    private static void SetAndToggleAutoGrowWithDoublingCapacity()
     {
         var bitset = new BitsetType(100);
 
         bitset.Set(200);
 
-        Assert.Equal(201, bitset.Length);
-        Assert.Equal(256, bitset.Capacity);
-        Assert.True(bitset.Test(200));
-        Assert.False(bitset.Test(199));
+        Expect(bitset.Length).ToBe(201);
+        Expect(bitset.Capacity).ToBe(256);
+        Expect(bitset.Test(200)).ToBeTrue();
+        Expect(bitset.Test(199)).ToBeFalse();
 
         bitset.Toggle(500);
-        Assert.Equal(501, bitset.Length);
-        Assert.Equal(512, bitset.Capacity);
-        Assert.True(bitset.Test(500));
+        Expect(bitset.Length).ToBe(501);
+        Expect(bitset.Capacity).ToBe(512);
+        Expect(bitset.Test(500)).ToBeTrue();
     }
 
-    [Fact]
-    public void BulkOperationsMatchReferenceTruthTables()
+    private static void BulkOperationsMatchReferenceTruthTables()
     {
         var left = BitsetType.FromInteger((UInt128)0b1100);
         var right = BitsetType.FromInteger((UInt128)0b1010);
 
-        Assert.Equal("1000", left.And(right).ToBinaryString());
-        Assert.Equal("1110", left.Or(right).ToBinaryString());
-        Assert.Equal("0110", left.Xor(right).ToBinaryString());
-        Assert.Equal("0100", left.AndNot(right).ToBinaryString());
+        Expect(left.And(right).ToBinaryString()).ToBe("1000");
+        Expect(left.Or(right).ToBinaryString()).ToBe("1110");
+        Expect(left.Xor(right).ToBinaryString()).ToBe("0110");
+        Expect(left.AndNot(right).ToBinaryString()).ToBe("0100");
 
-        Assert.Equal("1000", (left & right).ToBinaryString());
-        Assert.Equal("1110", (left | right).ToBinaryString());
-        Assert.Equal("0110", (left ^ right).ToBinaryString());
+        Expect((left & right).ToBinaryString()).ToBe("1000");
+        Expect((left | right).ToBinaryString()).ToBe("1110");
+        Expect((left ^ right).ToBinaryString()).ToBe("0110");
     }
 
-    [Fact]
-    public void BulkOperationsZeroExtendShorterInputs()
+    private static void BulkOperationsZeroExtendShorterInputs()
     {
         var shortBitset = BitsetType.FromBinaryString("101");
         var longBitset = BitsetType.FromBinaryString("100001");
 
-        Assert.Equal("100101", shortBitset.Or(longBitset).ToBinaryString());
-        Assert.Equal("000001", shortBitset.And(longBitset).ToBinaryString());
-        Assert.Equal("100100", shortBitset.Xor(longBitset).ToBinaryString());
-        Assert.Equal(6, shortBitset.Or(longBitset).Length);
+        Expect(shortBitset.Or(longBitset).ToBinaryString()).ToBe("100101");
+        Expect(shortBitset.And(longBitset).ToBinaryString()).ToBe("000001");
+        Expect(shortBitset.Xor(longBitset).ToBinaryString()).ToBe("100100");
+        Expect(shortBitset.Or(longBitset).Length).ToBe(6);
     }
 
-    [Fact]
-    public void NotOnlyFlipsBitsInsideLogicalLength()
+    private static void NotOnlyFlipsBitsInsideLogicalLength()
     {
         var bitset = new BitsetType(5);
         bitset.Set(0);
@@ -151,35 +180,33 @@ public sealed class BitsetTests
 
         var inverted = bitset.Not();
 
-        Assert.Equal("11010", inverted.ToBinaryString());
-        Assert.Equal(3, inverted.PopCount());
-        Assert.False(inverted.Test(5));
-        Assert.Equal(bitset, ~inverted);
+        Expect(inverted.ToBinaryString()).ToBe("11010");
+        Expect(inverted.PopCount()).ToBe(3);
+        Expect(inverted.Test(5)).ToBeFalse();
+        Expect(~inverted).ToBe(bitset);
     }
 
-    [Fact]
-    public void AnyAllNoneAndIsEmptyReflectCurrentState()
+    private static void AnyAllNoneAndIsEmptyReflectCurrentState()
     {
         var empty = new BitsetType(0);
-        Assert.False(empty.Any());
-        Assert.True(empty.All());
-        Assert.True(empty.None());
-        Assert.True(empty.IsEmpty);
+        Expect(empty.Any()).ToBeFalse();
+        Expect(empty.All()).ToBeTrue();
+        Expect(empty.None()).ToBeTrue();
+        Expect(empty.IsEmpty).ToBeTrue();
 
         var partial = new BitsetType(5);
         partial.Set(0);
         partial.Set(4);
-        Assert.True(partial.Any());
-        Assert.False(partial.All());
-        Assert.False(partial.None());
+        Expect(partial.Any()).ToBeTrue();
+        Expect(partial.All()).ToBeFalse();
+        Expect(partial.None()).ToBeFalse();
 
         var full = BitsetType.FromBinaryString("11111");
-        Assert.True(full.All());
-        Assert.False(full.None());
+        Expect(full.All()).ToBeTrue();
+        Expect(full.None()).ToBeFalse();
     }
 
-    [Fact]
-    public void IterSetBitsYieldsAscendingIndicesAcrossWords()
+    private static void IterSetBitsYieldsAscendingIndicesAcrossWords()
     {
         var bitset = new BitsetType(130);
         bitset.Set(0);
@@ -187,24 +214,22 @@ public sealed class BitsetTests
         bitset.Set(64);
         bitset.Set(129);
 
-        Assert.Equal(new[] { 0, 2, 64, 129 }, bitset.IterSetBits().ToArray());
-        Assert.Equal(new[] { 0, 2, 64, 129 }, bitset.ToArray());
-        Assert.True(bitset.Contains(64));
+        Expect(bitset.IterSetBits().ToArray()).ToEqual(new[] { 0, 2, 64, 129 });
+        Expect(bitset.ToArray()).ToEqual(new[] { 0, 2, 64, 129 });
+        Expect(bitset.Contains(64)).ToBeTrue();
     }
 
-    [Fact]
-    public void BinaryStringRoundTripPreservesLeadingZeros()
+    private static void BinaryStringRoundTripPreservesLeadingZeros()
     {
         var bitset = new BitsetType(8);
         bitset.Set(0);
         bitset.Set(7);
 
-        Assert.Equal("10000001", bitset.ToBinaryString());
-        Assert.Equal(bitset, BitsetType.FromBinaryString(bitset.ToBinaryString()));
+        Expect(bitset.ToBinaryString()).ToBe("10000001");
+        Expect(BitsetType.FromBinaryString(bitset.ToBinaryString())).ToBe(bitset);
     }
 
-    [Fact]
-    public void EqualityIgnoresInternalStorageChoicesAndUsesLogicalBits()
+    private static void EqualityIgnoresInternalStorageChoicesAndUsesLogicalBits()
     {
         var left = BitsetType.FromBinaryString("101001");
         var right = new BitsetType(2);
@@ -212,26 +237,24 @@ public sealed class BitsetTests
         right.Set(3);
         right.Set(0);
 
-        Assert.Equal(left, right);
-        Assert.True(left == right);
-        Assert.False(left != right);
-        Assert.Equal(left.GetHashCode(), right.GetHashCode());
+        Expect(left).ToBe(right);
+        Expect(left == right).ToBeTrue();
+        Expect(left != right).ToBeFalse();
+        Expect(left.GetHashCode()).ToBe(right.GetHashCode());
     }
 
-    [Fact]
-    public void NegativeIndicesThrow()
+    private static void NegativeIndicesThrow()
     {
         var bitset = new BitsetType(4);
-        Assert.Throws<ArgumentOutOfRangeException>(() => bitset.Set(-1));
-        Assert.Throws<ArgumentOutOfRangeException>(() => bitset.Clear(-1));
-        Assert.Throws<ArgumentOutOfRangeException>(() => bitset.Test(-1));
-        Assert.Throws<ArgumentOutOfRangeException>(() => bitset.Toggle(-1));
+        Expect(() => bitset.Set(-1)).ToThrow<ArgumentOutOfRangeException>();
+        Expect(() => bitset.Clear(-1)).ToThrow<ArgumentOutOfRangeException>();
+        Expect(() => bitset.Test(-1)).ToThrow<ArgumentOutOfRangeException>();
+        Expect(() => bitset.Toggle(-1)).ToThrow<ArgumentOutOfRangeException>();
     }
 
-    [Fact]
-    public void ToStringUsesBinaryForm()
+    private static void ToStringUsesBinaryForm()
     {
         var bitset = BitsetType.FromBinaryString("101");
-        Assert.Equal("Bitset(101)", bitset.ToString());
+        Expect(bitset.ToString()).ToBe("Bitset(101)");
     }
 }

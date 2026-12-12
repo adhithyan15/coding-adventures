@@ -1,3 +1,7 @@
+---
+category: Repo policy / workflow reminders
+---
+
 # `git add -A` during a merge commits conflict markers
 
 `git commit` refuses to commit a file left in unmerged state. **`git add -A`

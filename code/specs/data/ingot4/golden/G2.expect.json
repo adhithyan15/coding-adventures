@@ -1,0 +1,11 @@
+{
+  "name": "G2",
+  "bytes": 32,
+  "steps": 31,
+  "halted": true,
+  "acc": 0,
+  "carry": 0,
+  "pc": 3,
+  "registers": [0, 0, 0, 1, 1, 2, 3, 5, 8, 13, 0, 0, 0, 0, 0, 0],
+  "image": "500301d0b2d1b3f1a283b4f1a384b5f1a485b6f1a586b7f1a687b8f1a788b9c0"
+}

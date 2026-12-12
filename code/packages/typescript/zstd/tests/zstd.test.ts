@@ -9,7 +9,8 @@
  * FSE table construction, sequence-count encoding, and the wire format decoder.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it } from "node:test";
+import { expect } from "@coding-adventures/test-bootstrap";
 import {
   compress,
   decompress,
@@ -210,12 +211,12 @@ describe("TC-8: large repetitive text", () => {
   //
   // Timeout bumped to 30 s: the LZSS pass over 200 KB takes ~10 s on slower
   // CI runners. Default 5 s timeout was too tight.
-  it("round-trips 200 KB of repetitive text (>= 128 sequences per block)", () => {
+  it("round-trips 200 KB of repetitive text (>= 128 sequences per block)", { timeout: 30_000 }, () => {
     const pattern = "hello world and more text for compression testing!\n";
     const text = pattern.repeat(4000); // ~204 KB → first block has ~500 sequences
     const input = new TextEncoder().encode(text);
     expect(rt(input)).toEqual(input);
-  }, 30_000);
+  });
 });
 
 // ─── Bad magic throws ──────────────────────────────────────────────────────────
@@ -416,8 +417,9 @@ function isZstdCliAvailable(): boolean {
   }
 }
 
-describe.skipIf(!isZstdCliAvailable())(
+describe(
   "TC-9: cross-language / interoperability (real zstd CLI)",
+  { skip: !isZstdCliAvailable() },
   () => {
     it("round-trips both directions on the spec's TC-9 text", () => {
       // Same text as TC-5 / the spec's own TC-9 example: enough repetition

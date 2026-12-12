@@ -1,9 +1,8 @@
 package com.codingadventures.logicgates
 
-import org.junit.jupiter.api.Test
-import org.junit.jupiter.api.assertThrows
-import kotlin.test.assertEquals
-import kotlin.test.assertTrue
+import com.codingadventures.testbootstrapkt.l0.Suite
+import com.codingadventures.testbootstrapkt.l0.expect
+import com.codingadventures.testbootstrapkt.l0.expectThrown
 
 /**
  * Exhaustive validation of the 11 basic gates.
@@ -37,67 +36,77 @@ class LogicGatesExhaustiveTest {
         (-1024..1024).filter { it != 0 && it != 1 } +
             listOf(Int.MIN_VALUE, Int.MIN_VALUE + 1, Int.MAX_VALUE - 1, Int.MAX_VALUE)
 
-    @Test fun unaryTruthTables() {
-        for ((name, p) in unary) {
-            assertEquals(p.second[0], p.first(0), name)
-            assertEquals(p.second[1], p.first(1), name)
+    fun register(suite: Suite) {
+        addTest(suite, "exhaustive/unaryTruthTables", ::unaryTruthTables)
+        addTest(suite, "exhaustive/binaryTruthTables", ::binaryTruthTables)
+        addTest(suite, "exhaustive/nandBuiltMatchesDirect", ::nandBuiltMatchesDirect)
+        addTest(suite, "exhaustive/unaryRejectsEveryInvalid", ::unaryRejectsEveryInvalid)
+        addTest(suite, "exhaustive/binaryRejectsEveryInvalidInEveryPosition", ::binaryRejectsEveryInvalidInEveryPosition)
+        addTest(suite, "exhaustive/exceptionIsIllegalArgumentException", ::exceptionIsIllegalArgumentException)
+        addTest(suite, "exhaustive/multiInputGatesStillValidate", ::multiInputGatesStillValidate)
+    }
+
+    fun unaryTruthTables() {
+        for ((_, p) in unary) {
+            expect(p.first(0)).toBe(p.second[0])
+            expect(p.first(1)).toBe(p.second[1])
         }
     }
 
-    @Test fun binaryTruthTables() {
-        for ((name, p) in binary) {
+    fun binaryTruthTables() {
+        for ((_, p) in binary) {
             var i = 0
             for (a in 0..1) for (b in 0..1) {
                 val r = p.first(a, b)
-                assertEquals(p.second[i++], r, "$name($a,$b)")
-                assertTrue(r == 0 || r == 1)
+                expect(r).toBe(p.second[i++])
+                expect(r == 0 || r == 1).toBeTrue()
             }
         }
     }
 
-    @Test fun nandBuiltMatchesDirect() {
+    fun nandBuiltMatchesDirect() {
         for (a in 0..1) {
-            assertEquals(g.NOT(a), g.nandNOT(a))
+            expect(g.nandNOT(a)).toBe(g.NOT(a))
             for (b in 0..1) {
-                assertEquals(g.AND(a, b), g.nandAND(a, b))
-                assertEquals(g.OR(a, b), g.nandOR(a, b))
-                assertEquals(g.XOR(a, b), g.nandXOR(a, b))
+                expect(g.nandAND(a, b)).toBe(g.AND(a, b))
+                expect(g.nandOR(a, b)).toBe(g.OR(a, b))
+                expect(g.nandXOR(a, b)).toBe(g.XOR(a, b))
             }
         }
     }
 
     private fun check(e: InvalidBitException, param: String, value: Int) {
-        assertEquals(param, e.parameter)
-        assertEquals(value, e.value)
+        expect(e.parameter).toBe(param)
+        expect(e.value).toBe(value)
     }
 
-    @Test fun unaryRejectsEveryInvalid() {
+    fun unaryRejectsEveryInvalid() {
         for ((name, p) in unary) for (v in invalid) {
-            val e = assertThrows<InvalidBitException>("$name($v)") { p.first(v) }
+            val e = catchThrown<InvalidBitException>("$name($v)") { p.first(v) }
             check(e, "a", v)
         }
     }
 
-    @Test fun binaryRejectsEveryInvalidInEveryPosition() {
+    fun binaryRejectsEveryInvalidInEveryPosition() {
         for ((name, p) in binary) for (v in invalid) {
             for (other in listOf(0, 1)) {
-                check(assertThrows<InvalidBitException>("$name($v,$other)") { p.first(v, other) }, "a", v)
-                check(assertThrows<InvalidBitException>("$name($other,$v)") { p.first(other, v) }, "b", v)
+                check(catchThrown<InvalidBitException>("$name($v,$other)") { p.first(v, other) }, "a", v)
+                check(catchThrown<InvalidBitException>("$name($other,$v)") { p.first(other, v) }, "b", v)
             }
             // Both invalid: the FIRST parameter is reported.
-            check(assertThrows<InvalidBitException>("$name($v,$v)") { p.first(v, v) }, "a", v)
+            check(catchThrown<InvalidBitException>("$name($v,$v)") { p.first(v, v) }, "a", v)
         }
     }
 
-    @Test fun exceptionIsIllegalArgumentException() {
-        assertThrows<IllegalArgumentException> { g.NAND(2, 0) }
+    fun exceptionIsIllegalArgumentException() {
+        expectThrown { g.NAND(2, 0) }.toThrow<IllegalArgumentException>()
     }
 
-    @Test fun multiInputGatesStillValidate() {
-        assertThrows<InvalidBitException> { g.AND_N(1, 2, 1) }
-        assertThrows<InvalidBitException> { g.OR_N(0, 0, 5) }
-        assertThrows<InvalidBitException> { g.XOR_N(0, 7) }
-        assertThrows<IllegalArgumentException> { g.AND_N(1) }
-        assertEquals(0, g.XOR_N())
+    fun multiInputGatesStillValidate() {
+        expectThrown { g.AND_N(1, 2, 1) }.toThrow<InvalidBitException>()
+        expectThrown { g.OR_N(0, 0, 5) }.toThrow<InvalidBitException>()
+        expectThrown { g.XOR_N(0, 7) }.toThrow<InvalidBitException>()
+        expectThrown { g.AND_N(1) }.toThrow<IllegalArgumentException>()
+        expect(g.XOR_N()).toBe(0)
     }
 }

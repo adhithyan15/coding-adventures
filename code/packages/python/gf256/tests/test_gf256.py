@@ -1,22 +1,37 @@
 """Tests for the gf256 package."""
 
-import pytest
+from __future__ import annotations
+
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from typing import Any
+
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
 from gf256 import (
-    VERSION,
-    ZERO,
+    ALOG,
+    LOG,
     ONE,
     PRIMITIVE_POLYNOMIAL,
-    LOG,
-    ALOG,
+    VERSION,
+    ZERO,
     add,
-    subtract,
-    multiply,
     divide,
-    power,
     inverse,
-    zero,
+    multiply,
     one,
+    power,
+    subtract,
+    zero,
 )
+
+
+@contextmanager
+def _raises(exc_type: type[BaseException]) -> Iterator[None]:
+    try:
+        yield
+    except exc_type:
+        return
+    raise AssertionError(f"Expected {exc_type.__name__} to be raised")
 
 
 # =============================================================================
@@ -184,9 +199,9 @@ class TestMultiply:
 
 class TestDivide:
     def test_divide_by_zero_raises(self):
-        with pytest.raises(ValueError):
+        with _raises(ValueError):
             divide(1, 0)
-        with pytest.raises(ValueError):
+        with _raises(ValueError):
             divide(0, 0)
 
     def test_divide_by_one(self):
@@ -249,7 +264,7 @@ class TestPower:
 
 class TestInverse:
     def test_inverse_zero_raises(self):
-        with pytest.raises(ValueError):
+        with _raises(ValueError):
             inverse(0)
 
     def test_inverse_one_is_one(self):
@@ -352,12 +367,12 @@ class TestGF256Field:
 
     def test_divide_zero_raises(self):
         f = GF256Field(0x11B)
-        with pytest.raises(ValueError):
+        with _raises(ValueError):
             f.divide(5, 0)
 
     def test_inverse_zero_raises(self):
         f = GF256Field(0x11B)
-        with pytest.raises(ValueError):
+        with _raises(ValueError):
             f.inverse(0)
 
     def test_add_is_xor(self):
@@ -370,3 +385,36 @@ class TestGF256Field:
     def test_polynomial_stored(self):
         f = GF256Field(0x11B)
         assert f.polynomial == 0x11B
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    """Adapt a plain assertion test method to a ``Suite`` callback."""
+
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def build_suite() -> Suite:
+    """Collect all gf256 tests into a deterministic Suite."""
+    suite = Suite()
+    for name, obj in list(globals().items()):
+        if name.startswith("Test") and isinstance(obj, type):
+            for method_name, member in obj.__dict__.items():
+                if method_name.startswith("test_") and callable(member):
+
+                    def _call(cls: type[Any] = obj, m: str = method_name) -> None:
+                        getattr(cls(), m)()
+
+                    suite.add(f"{obj.__name__}.{method_name}", _wrap(_call))
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))
+

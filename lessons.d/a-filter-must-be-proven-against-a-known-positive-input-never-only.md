@@ -1,3 +1,7 @@
+---
+category: Testing & coverage
+---
+
 # A filter must be proven against a known-positive input, never only a quiet one
 
 Two filters lied in the same session, both by silently matching the wrong thing while looking healthy.

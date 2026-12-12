@@ -31,6 +31,36 @@ import {
   simpleConfig,
 } from "../src/index.js";
 
+class TypedMockDecoder extends MockDecoder {
+  readonly forwardingMode = "operand-indexed-v1" as const;
+
+  override execute(token: import("@coding-adventures/cpu-pipeline").PipelineToken, regFile: RegisterFile) {
+    const read = (operand: "rs1" | "rs2", register: number): number => {
+      if (register < 0) return 0;
+      const forwarded = token.forwardedOperands?.find(
+        (item) => item.operand === operand && item.register === register,
+      );
+      return forwarded?.value ?? regFile.read(register);
+    };
+    switch (token.opcode) {
+      case "ADDI":
+        token.aluResult = read("rs1", token.rs1) + token.immediate;
+        token.writeData = token.aluResult;
+        break;
+      case "ADD":
+        token.aluResult = read("rs1", token.rs1) + read("rs2", token.rs2);
+        token.writeData = token.aluResult;
+        break;
+      case "LOAD":
+        token.aluResult = read("rs1", token.rs1) + token.immediate;
+        break;
+      default:
+        break;
+    }
+    return token;
+  }
+}
+
 // =========================================================================
 // Config tests
 // =========================================================================
@@ -405,6 +435,44 @@ describe("Core assembly", () => {
 // =========================================================================
 
 describe("Core execution", () => {
+  it("executes with simultaneous typed EX and MEM operands including zero", () => {
+    const c = Core.create(simpleConfig(), new TypedMockDecoder());
+    c.loadProgram(encodeProgram(
+      encodeADDI(1, 0, 0),
+      encodeADDI(2, 0, 7),
+      encodeADD(3, 1, 2),
+      encodeHALT(),
+    ), 0);
+
+    for (let i = 0; i < 5; i++) c.step();
+    const consumer = c.pipeline().stageContents("EX");
+    expect(consumer?.forwardedOperands).toEqual([
+      { operand: "rs1", register: 1, value: 0, sourceStage: "MEM" },
+      { operand: "rs2", register: 2, value: 7, sourceStage: "EX" },
+    ]);
+    c.run(100);
+    expect(c.readRegister(3)).toBe(7);
+  });
+
+  it("holds a typed load-use consumer in Decode and inserts its bubble in Execute", () => {
+    const c = Core.create(simpleConfig(), new TypedMockDecoder());
+    c.memoryController().writeWord(64, 37);
+    c.loadProgram(encodeProgram(
+      encodeLOAD(1, 0, 64),
+      encodeADDI(2, 1, 1),
+      encodeHALT(),
+    ), 0);
+
+    for (let i = 0; i < 4; i++) c.step();
+    expect(c.pipeline().stageContents("ID")?.opcode).toBe("ADDI");
+    expect(c.pipeline().stageContents("EX")?.isBubble).toBe(true);
+    expect(c.pipeline().stageContents("ID")?.forwardedOperands).toEqual([]);
+    expect(c.stats().stallCount).toBe(1);
+
+    c.run(100);
+    expect(c.readRegister(2)).toBe(38);
+  });
+
   it("runs HALT-only program", () => {
     const c = Core.create(simpleConfig(), new MockDecoder());
     const program = encodeProgram(encodeHALT());

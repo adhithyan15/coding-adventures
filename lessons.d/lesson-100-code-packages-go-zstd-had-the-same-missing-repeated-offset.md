@@ -1,3 +1,7 @@
+---
+category: Testing & coverage
+---
+
 # Lesson 100 — `code/packages/go/zstd` had the same missing Repeated-Offset (R1/R2/R3) decode support found in `c/zstd` (PR #9941); confirmed independently, fixed, with a deterministic low-level regression test added
 
 **Date:** 2026-08-05

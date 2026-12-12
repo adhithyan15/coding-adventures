@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { AVLNode, AVLTree } from "../src/index";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
+import { AVLNode, AVLTree } from "../src/index.js";
 
 describe("AVLTree", () => {
   it("rebalances left and right rotations", () => {

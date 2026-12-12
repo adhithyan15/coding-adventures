@@ -1,3 +1,7 @@
+---
+category: Compiler / VM / language pipeline
+---
+
 # `iir-to-llvm`'s own real-execution write-barrier differential is NOT automatically portable from `field_store` to `array_set` — a within-one-frame vacuous pass, no callee-return boundary needed (AOT00-T8 follow-up)
 
 Adding `array_set`'s generational write-barrier emission (mirroring `field_store`'s —

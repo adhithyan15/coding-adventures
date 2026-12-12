@@ -39,11 +39,10 @@ Dartmouth BASIC Tokenization Notes
 
 from __future__ import annotations
 
-import pytest
-
+from _harness import register_module_tests
+from coding_adventures_test_bootstrap import Suite, run_main
 from dartmouth_basic_lexer import create_dartmouth_basic_lexer, tokenize_dartmouth_basic
 from lexer import GrammarLexer, Token
-
 
 # ---------------------------------------------------------------------------
 # Helper utilities
@@ -1226,3 +1225,13 @@ class TestEdgeCases:
         assert "GOSUB" in gosub_values
         return_values = token_values("99 RETURN\n")
         assert "RETURN" in return_values
+
+def register_tests(suite: Suite) -> None:
+    """Register all dartmouth_basic_lexer tests into ``suite``."""
+    register_module_tests(suite, "dartmouth_basic_lexer", globals())
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))

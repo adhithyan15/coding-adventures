@@ -2,7 +2,7 @@
 // Source SHA-256: efd6c3a85a0c1d0676c31bf709d7c3d7eb5f4aef6b31ac2f904ebad6d76ad02c
 // Do not edit by hand.
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { breakCipher, decrypt, encrypt, findKey, findKeyLength } from "../src/index.js";
 
 function errorId(error: unknown): string {

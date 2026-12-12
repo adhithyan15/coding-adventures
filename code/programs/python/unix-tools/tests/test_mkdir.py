@@ -18,7 +18,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-import pytest
+from _harness import CaptureFixture
 
 # The spec file lives alongside the main script.
 SPEC_FILE = str(Path(__file__).parent.parent / "mkdir.json")
@@ -191,7 +191,7 @@ class TestCreateDirectory:
         result = create_directory(dirpath, parents=True, mode=None, verbose=False)
         assert result is True
 
-    def test_verbose_output(self, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    def test_verbose_output(self, tmp_path: Path, capsys: CaptureFixture[str]) -> None:
         dirpath = str(tmp_path / "verbosedir")
         create_directory(dirpath, parents=False, mode=None, verbose=True)
         captured = capsys.readouterr()

@@ -1,7 +1,7 @@
 """Tests for the OpenGL compute simulator."""
 
-import pytest
-from gpu_core import limm, halt
+from _harness import raises
+from gpu_core import halt, limm
 
 from vendor_api_simulators.opengl import (
     GLContext,
@@ -52,7 +52,7 @@ class TestGLShaderManagement:
     def test_create_shader_invalid_type(self):
         """create_shader with invalid type raises ValueError."""
         gl = GLContext()
-        with pytest.raises(ValueError, match="GL_COMPUTE_SHADER"):
+        with raises(ValueError, match="GL_COMPUTE_SHADER"):
             gl.create_shader(0x8B31)  # GL_VERTEX_SHADER
 
     def test_shader_source(self):
@@ -65,7 +65,7 @@ class TestGLShaderManagement:
     def test_shader_source_invalid_handle(self):
         """shader_source with invalid handle raises ValueError."""
         gl = GLContext()
-        with pytest.raises(ValueError, match="Invalid shader"):
+        with raises(ValueError, match="Invalid shader"):
             gl.shader_source(999, "test")
 
     def test_compile_shader(self):
@@ -79,7 +79,7 @@ class TestGLShaderManagement:
     def test_compile_invalid_shader(self):
         """compile_shader with invalid handle raises ValueError."""
         gl = GLContext()
-        with pytest.raises(ValueError, match="Invalid shader"):
+        with raises(ValueError, match="Invalid shader"):
             gl.compile_shader(999)
 
     def test_delete_shader(self):
@@ -119,14 +119,14 @@ class TestGLProgramManagement:
         """attach_shader with invalid program raises ValueError."""
         gl = GLContext()
         shader = gl.create_shader(GL_COMPUTE_SHADER)
-        with pytest.raises(ValueError, match="Invalid program"):
+        with raises(ValueError, match="Invalid program"):
             gl.attach_shader(999, shader)
 
     def test_attach_shader_invalid_shader(self):
         """attach_shader with invalid shader raises ValueError."""
         gl = GLContext()
         prog = gl.create_program()
-        with pytest.raises(ValueError, match="Invalid shader"):
+        with raises(ValueError, match="Invalid shader"):
             gl.attach_shader(prog, 999)
 
     def test_link_program(self):
@@ -144,14 +144,14 @@ class TestGLProgramManagement:
     def test_link_program_invalid(self):
         """link_program with invalid handle raises ValueError."""
         gl = GLContext()
-        with pytest.raises(ValueError, match="Invalid program"):
+        with raises(ValueError, match="Invalid program"):
             gl.link_program(999)
 
     def test_link_program_no_shaders(self):
         """link_program with no shaders raises RuntimeError."""
         gl = GLContext()
         prog = gl.create_program()
-        with pytest.raises(RuntimeError, match="no attached shaders"):
+        with raises(RuntimeError, match="no attached shaders"):
             gl.link_program(prog)
 
     def test_use_program(self):
@@ -182,14 +182,14 @@ class TestGLProgramManagement:
     def test_use_program_invalid(self):
         """use_program with invalid handle raises ValueError."""
         gl = GLContext()
-        with pytest.raises(ValueError, match="Invalid program"):
+        with raises(ValueError, match="Invalid program"):
             gl.use_program(999)
 
     def test_use_program_unlinked(self):
         """use_program with unlinked program raises RuntimeError."""
         gl = GLContext()
         prog = gl.create_program()
-        with pytest.raises(RuntimeError, match="not linked"):
+        with raises(RuntimeError, match="not linked"):
             gl.use_program(prog)
 
     def test_delete_program(self):
@@ -241,7 +241,7 @@ class TestGLBufferManagement:
     def test_bind_buffer_invalid(self):
         """bind_buffer with invalid handle raises ValueError."""
         gl = GLContext()
-        with pytest.raises(ValueError, match="Invalid buffer"):
+        with raises(ValueError, match="Invalid buffer"):
             gl.bind_buffer(GL_SHADER_STORAGE_BUFFER, 999)
 
     def test_buffer_data(self):
@@ -255,7 +255,7 @@ class TestGLBufferManagement:
     def test_buffer_data_no_bind(self):
         """buffer_data without bound buffer raises RuntimeError."""
         gl = GLContext()
-        with pytest.raises(RuntimeError, match="No buffer bound"):
+        with raises(RuntimeError, match="No buffer bound"):
             gl.buffer_data(GL_SHADER_STORAGE_BUFFER, 16, None, GL_STATIC_DRAW)
 
     def test_buffer_data_null_data(self):
@@ -277,7 +277,7 @@ class TestGLBufferManagement:
     def test_buffer_sub_data_no_bind(self):
         """buffer_sub_data without bound buffer raises."""
         gl = GLContext()
-        with pytest.raises(RuntimeError, match="No buffer bound"):
+        with raises(RuntimeError, match="No buffer bound"):
             gl.buffer_sub_data(GL_SHADER_STORAGE_BUFFER, 0, b"\x00")
 
     def test_buffer_sub_data_no_data_store(self):
@@ -285,7 +285,7 @@ class TestGLBufferManagement:
         gl = GLContext()
         bufs = gl.gen_buffers(1)
         gl.bind_buffer(GL_SHADER_STORAGE_BUFFER, bufs[0])
-        with pytest.raises(RuntimeError, match="no data store"):
+        with raises(RuntimeError, match="no data store"):
             gl.buffer_sub_data(GL_SHADER_STORAGE_BUFFER, 0, b"\x00")
 
     def test_bind_buffer_base(self):
@@ -300,7 +300,7 @@ class TestGLBufferManagement:
     def test_bind_buffer_base_invalid(self):
         """bind_buffer_base with invalid handle raises."""
         gl = GLContext()
-        with pytest.raises(ValueError, match="Invalid buffer"):
+        with raises(ValueError, match="Invalid buffer"):
             gl.bind_buffer_base(GL_SHADER_STORAGE_BUFFER, 0, 999)
 
     def test_delete_buffers(self):
@@ -325,7 +325,7 @@ class TestGLBufferManagement:
     def test_map_buffer_range_no_bind(self):
         """map_buffer_range without bound buffer raises."""
         gl = GLContext()
-        with pytest.raises(RuntimeError, match="No buffer bound"):
+        with raises(RuntimeError, match="No buffer bound"):
             gl.map_buffer_range(GL_SHADER_STORAGE_BUFFER, 0, 16, GL_MAP_READ_BIT)
 
     def test_unmap_buffer(self):
@@ -342,7 +342,7 @@ class TestGLBufferManagement:
         gl = GLContext()
         bufs = gl.gen_buffers(1)
         gl.bind_buffer(GL_SHADER_STORAGE_BUFFER, bufs[0])
-        with pytest.raises(RuntimeError, match="no data store"):
+        with raises(RuntimeError, match="no data store"):
             gl.map_buffer_range(GL_SHADER_STORAGE_BUFFER, 0, 16, GL_MAP_READ_BIT)
 
     def test_buffer_data_replace(self):
@@ -379,7 +379,7 @@ class TestGLDispatch:
     def test_dispatch_without_program(self):
         """dispatch_compute without active program raises."""
         gl = GLContext()
-        with pytest.raises(RuntimeError, match="No program"):
+        with raises(RuntimeError, match="No program"):
             gl.dispatch_compute(1, 1, 1)
 
     def test_dispatch_with_ssbo(self, simple_instructions):
@@ -463,7 +463,7 @@ class TestGLUniforms:
     def test_get_uniform_location_invalid_program(self):
         """get_uniform_location with invalid program raises."""
         gl = GLContext()
-        with pytest.raises(ValueError, match="Invalid program"):
+        with raises(ValueError, match="Invalid program"):
             gl.get_uniform_location(999, "alpha")
 
     def test_uniform_1f(self):

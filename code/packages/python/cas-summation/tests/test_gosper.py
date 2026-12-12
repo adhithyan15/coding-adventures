@@ -43,6 +43,8 @@ from symbolic_ir import (
 )
 
 from cas_summation import evaluate_sum
+from _harness import register_class_tests
+from coding_adventures_test_bootstrap import Suite, run_main
 from cas_summation.gosper import (
     _decompose,
     _hyp_ratio,
@@ -336,3 +338,23 @@ class TestGosperPieces:
         assert numer == [Fraction(2), Fraction(2)]
         # denom should be k = 0 + k.
         assert denom == [Fraction(0), Fraction(1)]
+
+
+_TEST_CLASSES: tuple[type[object], ...] = (
+    TestPolyHelpers,
+    TestGosperAcceptance,
+    TestGosperFallThrough,
+    TestGosperRegression,
+    TestGosperPieces,
+)
+
+
+def register_tests(suite: Suite) -> None:
+    """Register all Gosper summation tests into ``suite``."""
+    register_class_tests(suite, "gosper", _TEST_CLASSES)
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))

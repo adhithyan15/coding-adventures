@@ -1,0 +1,141 @@
+-- UI11b -- Window Cadence & Deterministic Input Streams (`window-cadence-input`).
+--
+-- Warrant document for window-cadence-input (VER04j and VER04m: state=explicit).
+-- Formal verification contract for bounded refresh rates, catch-up limits,
+-- deadzone range bounds, symmetric quantized axis bounds, and hardened binary
+-- stream framing invariants (CWE-20 / CWE-125 / CWE-400 / CWE-502 / CWE-835).
+
+warrant window_cadence_input v1
+  error CadenceInputError = InvalidRefreshRate | InvalidMaxCatchupTicks | InvalidTickInterval | NonMonotonicTimestamp | NonFiniteInput | ValueOutOfBounds | InvalidDeadzone | InvalidButtonSlot | InvalidAxisSlot | TooManyChanges | TooManyBindings | BufferTooSmall | StreamFull | StreamCorrupt | ArithmeticOverflow | ClockFailure
+
+  model Unit = Bool
+  variant RefreshRateKind = Hz60 | Hz120 | Hz240 | CustomHz
+  variant InputDeviceKind = Keyboard | Pointer | Gamepad
+
+  -- Refresh rate bounded to [1, 1000] Hz (CWE-20 / CWE-369 / CWE-400).
+  model valid_refresh_hz(hz: Nat) -> Bool = hz >= 1 and hz <= 1000
+  -- Bounded catch-up ticks per step: [1, 1024] (CWE-400 / CWE-835 spiral-of-death guard).
+  model valid_max_catchup_ticks(ticks: Nat) -> Bool = ticks >= 1 and ticks <= 1024
+  -- Deadzone in thousandths [0, 950] corresponding to [0.0, 0.95] (CWE-369).
+  model valid_deadzone_milli(dz_milli: Nat) -> Bool = dz_milli <= 950
+  -- Input stream frame count capped at MAX_STREAM_FRAMES = 65_536 (CWE-400).
+  model valid_stream_frame_count(frame_count: Nat) -> Bool = frame_count <= 65536
+  -- Exact binary stream byte length: 56-byte header + frame_count * 80-byte frames + 8-byte FNV-1a trailer (CWE-125 / CWE-502).
+  model valid_stream_blob_bytes(blob_bytes: Nat, frame_count: Nat) -> Bool = frame_count <= 65536 and blob_bytes == 64 + frame_count * 80
+  -- Symmetric quantized axis value in [-32767, 32767] matching game-input-frame (CWE-20).
+  model valid_axis_sym(axis_val: Int) -> Bool = axis_val >= -32767 and axis_val <= 32767
+
+  op validate_refresh_hz(hz: Nat) -> Result<Unit, CadenceInputError>
+  op validate_max_catchup_ticks(ticks: Nat) -> Result<Unit, CadenceInputError>
+  op validate_deadzone_milli(dz_milli: Nat) -> Result<Unit, CadenceInputError>
+  op validate_stream_frame_count(frame_count: Nat) -> Result<Unit, CadenceInputError>
+  op validate_stream_blob_bytes(blob_bytes: Nat, frame_count: Nat) -> Result<Unit, CadenceInputError>
+  op validate_axis_sym(axis_val: Int) -> Result<Unit, CadenceInputError>
+
+  assume platform:
+    none
+  assume environment:
+    none
+
+  labels validate_refresh_hz:
+    hz public
+  labels validate_max_catchup_ticks:
+    ticks public
+  labels validate_deadzone_milli:
+    dz_milli public
+  labels validate_stream_frame_count:
+    frame_count public
+  labels validate_stream_blob_bytes:
+    blob_bytes public
+    frame_count public
+  labels validate_axis_sym:
+    axis_val public
+
+  input validate_refresh_hz.hz:
+    hostile
+    ensures no_panic, terminates
+  input validate_max_catchup_ticks.ticks:
+    hostile
+    ensures no_panic, terminates
+  input validate_deadzone_milli.dz_milli:
+    hostile
+    ensures no_panic, terminates
+  input validate_stream_frame_count.frame_count:
+    hostile
+    ensures no_panic, terminates
+  input validate_stream_blob_bytes.blob_bytes:
+    hostile
+    ensures no_panic, terminates
+  input validate_stream_blob_bytes.frame_count:
+    hostile
+    ensures no_panic, terminates
+  input validate_axis_sym.axis_val:
+    hostile
+    ensures no_panic, terminates
+
+  bound validate_refresh_hz:
+    steps <= 32
+    heap <= 0
+    depth <= 4
+  bound validate_max_catchup_ticks:
+    steps <= 32
+    heap <= 0
+    depth <= 4
+  bound validate_deadzone_milli:
+    steps <= 32
+    heap <= 0
+    depth <= 4
+  bound validate_stream_frame_count:
+    steps <= 32
+    heap <= 0
+    depth <= 4
+  bound validate_stream_blob_bytes:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+  bound validate_axis_sym:
+    steps <= 32
+    heap <= 0
+    depth <= 4
+
+  example refresh_60:
+    validate_refresh_hz(60) == Ok(true)
+  example refresh_zero:
+    validate_refresh_hz(0) == Err(CadenceInputError.InvalidRefreshRate)
+  example refresh_over:
+    validate_refresh_hz(1001) == Err(CadenceInputError.InvalidRefreshRate)
+  example catchup_valid:
+    validate_max_catchup_ticks(8) == Ok(true)
+  example catchup_zero:
+    validate_max_catchup_ticks(0) == Err(CadenceInputError.InvalidMaxCatchupTicks)
+  example deadzone_max:
+    validate_deadzone_milli(950) == Ok(true)
+  example deadzone_over:
+    validate_deadzone_milli(951) == Err(CadenceInputError.InvalidDeadzone)
+  example stream_count_max:
+    validate_stream_frame_count(65536) == Ok(true)
+  example stream_count_over:
+    validate_stream_frame_count(65537) == Err(CadenceInputError.StreamFull)
+  example stream_blob_empty:
+    validate_stream_blob_bytes(64, 0) == Ok(true)
+  example stream_blob_two:
+    validate_stream_blob_bytes(224, 2) == Ok(true)
+  example stream_blob_truncated:
+    validate_stream_blob_bytes(223, 2) == Err(CadenceInputError.StreamCorrupt)
+  example axis_min_sym:
+    validate_axis_sym(-32767) == Ok(true)
+  example axis_i16_min_rejected:
+    validate_axis_sym(-32768) == Err(CadenceInputError.ValueOutOfBounds)
+
+  claim validate_refresh_hz_agrees:
+    forall hz: Nat. validate_refresh_hz(hz) == (if valid_refresh_hz(hz) then Ok(true) else Err(CadenceInputError.InvalidRefreshRate))
+  claim validate_max_catchup_ticks_agrees:
+    forall t: Nat. validate_max_catchup_ticks(t) == (if valid_max_catchup_ticks(t) then Ok(true) else Err(CadenceInputError.InvalidMaxCatchupTicks))
+  claim validate_deadzone_milli_agrees:
+    forall d: Nat. validate_deadzone_milli(d) == (if valid_deadzone_milli(d) then Ok(true) else Err(CadenceInputError.InvalidDeadzone))
+  claim validate_stream_frame_count_agrees:
+    forall n: Nat. validate_stream_frame_count(n) == (if valid_stream_frame_count(n) then Ok(true) else Err(CadenceInputError.StreamFull))
+  claim validate_stream_blob_bytes_agrees:
+    forall b: Nat, n: Nat. validate_stream_blob_bytes(b, n) == (if valid_stream_blob_bytes(b, n) then Ok(true) else Err(CadenceInputError.StreamCorrupt))
+  claim validate_axis_sym_agrees:
+    forall a: Int. validate_axis_sym(a) == (if valid_axis_sym(a) then Ok(true) else Err(CadenceInputError.ValueOutOfBounds))

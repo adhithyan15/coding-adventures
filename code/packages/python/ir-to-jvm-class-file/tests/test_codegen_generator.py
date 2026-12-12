@@ -5,13 +5,12 @@ Covers: name, validate (valid + invalid IR), generate, protocol check, round-tri
 
 from __future__ import annotations
 
-import pytest
-
+from _harness import raises
 from codegen_core import CodeGenerator
 from compiler_ir import IrImmediate, IrInstruction, IrLabel, IrOp, IrProgram, IrRegister
-from ir_to_jvm_class_file import JVMCodeGenerator
-from ir_to_jvm_class_file.backend import JVMClassArtifact, JvmBackendError
 
+from ir_to_jvm_class_file import JVMCodeGenerator
+from ir_to_jvm_class_file.backend import JvmBackendError, JVMClassArtifact
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -114,7 +113,7 @@ class TestJVMCodeGenerator:
 
     def test_generate_bad_ir_raises(self) -> None:
         gen = JVMCodeGenerator()
-        with pytest.raises(JvmBackendError):
+        with raises(JvmBackendError):
             gen.generate(_bad_syscall_ir())
 
     def test_round_trip_validate_then_generate(self) -> None:

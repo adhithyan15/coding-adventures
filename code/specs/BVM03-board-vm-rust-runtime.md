@@ -93,6 +93,16 @@ stack: [Value; max_stack_values]
 handles: [HandleSlot; max_handles]
 ```
 
+`run_module` and `run_module_slice` validate the complete instruction stream,
+including branch targets landing on instruction boundaries, before execution.
+`run_code` and `run_code_slice` accept raw byte slices and do not perform that
+full validation scan. When an executed branch computes a target beyond the
+slice, or its arithmetic underflows or overflows, raw-slice execution must
+return `RuntimeErrorKind::InvalidBytecode`. A target equal to the slice length
+remains valid and ends execution. Raw-slice execution does not prevalidate
+untaken branch targets and does not promise to reject a target inside an
+operand; callers that need those checks use the module APIs.
+
 Boards with a heap may opt into dynamic buffers later, but tests must cover the
 fixed-buffer path.
 
@@ -269,8 +279,45 @@ pub struct Handle {
 }
 ```
 
-Generation counters prevent stale handles from accidentally controlling a newly
-opened resource in the same slot.
+Generation counters reject stale handles after slot reuse, but an eight-bit
+generation is not globally unique across unbounded reuses. Handle values are
+copyable on the VM operand stack, so a successful typed close must revoke every
+remaining active-stack alias of that exact `(index, generation)` before the
+slot can be reused. Revocation replaces each matching stack value with the
+reserved invalid generation `0`; newly allocated handles always begin at a
+nonzero generation. The close operation's own popped value is already absent
+from the active stack. Unrelated values and handles must remain unchanged.
+
+A failed typed HAL close leaves the handle slot and all remaining aliases
+unchanged, preserving the runtime's ownership and retry behavior. Alias
+revocation is bounded by the configured operand-stack capacity and happens only
+after the HAL close succeeds. This protects copies retained inside the active
+VM stack; it does not enlarge the generation counter or promise global
+uniqueness for values retained outside the runtime.
+
+The public runtime oracle must execute real bytecode through `Runtime::run_code`
+across 256 allocations traversing all 255 nonzero handle generations, with
+generation 1 repeated: retain a generation-1 alias, close and reopen the same
+slot through generation 255, then allocate generation 1 again. The stale alias
+must return `HandleNotFound` before a HAL close side effect; an independent HAL
+event ledger must record each close attempt before any lookup/failure, show 256
+successful opens and exactly 255 close attempts, and leave the new
+generation-1 resource live. A follow-up public close through that surviving
+handle must release token 256 exactly once. A separate injected HAL-close
+failure must leave the remaining stack alias and unrelated live resource
+usable for a later public retry. The private finite alias-mask oracle also
+checks a same-index/different-generation handle, a different-index handle,
+scalars, and an exact alias outside `stack_len`; only exact aliases within the
+active stack prefix are tombstoned. Do not use private-state tests as the only
+runtime evidence. These finite tests do not establish behavior after arbitrary
+external copies or eliminate the documented 8-bit wrap limit.
+
+Because the generation field is eight bits, numeric handle values do not have
+global identity across unbounded slot reuse, especially for copies retained
+outside the active runtime. The close rule above revokes active VM-stack aliases
+on each successful typed close; it does not make generation values globally
+unique. `RESET_VM` clears the VM stack and advances generations once for the
+cleanup attempt.
 
 When a program ends:
 
@@ -278,6 +325,35 @@ When a program ends:
   was requested.
 - Stored programs keep handles until they halt, fault, or are stopped.
 - `RESET_VM` closes all handles.
+
+`RESET_VM` is fallible. It clears interpreter execution state and attempts to
+close every runtime-owned GPIO, TCP, and UDP resource. A successful HAL close
+releases that resource and invalidates its portable handle. If a close returns
+an error, the runtime retains that token and kind for a later reset retry, but
+does not permit bytecode execution while any close is still pending. Reset
+continues attempting other closable resources after the first error and reports
+the first failure. A failed reset must not be acknowledged as STOPPED, start a
+new run, or request a bootloader reboot. A later reset may retry retained
+resources; successful closes are never repeated.
+
+The short-lived UDP socket used by `network.dns.exchange_udp` is also runtime
+owned until its close succeeds. If DNS I/O and socket close both fail, the I/O
+error is reported first while the socket remains in cleanup custody; retry and
+fallback attempts stop until a successful reset releases it.
+
+The `BoardHal` close contract is that `Ok(())` means the resource is released
+and `Err(_)` means the resource remains owned by the HAL and can be retried.
+GPIO and TCP/UDP socket handles have matching close operations. The current
+I2C, SPI, UART, and CAN open hooks return bus identifiers but have no matching
+close hooks; those identifiers are borrowed bus references in this tranche,
+not resources whose release is guaranteed by RESET_VM. This boundary must be
+revisited if an adapter makes one of those opens acquire owned state.
+
+Portable handles and advertised handle counts use `u8` fields. Runtime tables
+therefore admit at most 255 simultaneously open handles (indices 0 through
+254); larger compile-time arrays do not extend the usable table and must not
+cause token acquisition without a representable handle. Board descriptors
+advertise the same effective capacity.
 
 ## Main Loop
 
@@ -287,7 +363,8 @@ The firmware main loop is transport-driven:
 loop:
   poll transport for complete frame
   if frame available:
-    decode protocol frame
+    decode protocol frame and validate CRC
+    admit only a nonzero-ID host request before dispatch
     dispatch message
     send response
 
@@ -297,13 +374,44 @@ loop:
 ```
 
 Boards without background execution can run only foreground programs and return
-`UnsupportedCapability` or `BoardBusy` for background requests.
+`UnsupportedCapability` or `BoardBusy` for background requests. The board
+request admission check rejects zero request IDs, response-direction flags, and
+known board-to-host message tags before command dispatch, with no response frame
+and no protocol or VM state changes.
+
+The generic `DeviceStreamEndpoint` owns a fixed-capacity wire buffer and retains
+an incomplete zero-terminated COBS frame between calls. `serve_available()`
+reads only through the transport's `try_read_byte()` method. A transport adapter
+must implement that method as a genuinely nonblocking poll to provide the
+nonblocking guarantee; the trait's compatibility default delegates to
+`read_byte()` and may block. The adapter's `write_all()` and `flush()` must also
+have bounded behavior for the full call to return promptly. With such an
+adapter, `serve_available()` returns `Idle` when no byte is ready or when the
+available bytes end before a frame delimiter, preserving partial bytes for the
+next poll. It dispatches at most one complete frame per call, so a continuously
+ready transport cannot starve the firmware loop. `serve_one()` remains blocking
+and can resume a frame started by `serve_available()`.
+
+The receive buffer is bounded by its compile-time capacity, including the
+terminating zero. A frame that cannot fit returns `IncomingWireFrameTooLarge`
+and is discarded through its next zero delimiter before a later frame can be
+accepted. A zero-capacity wire buffer rejects input without indexing it.
 
 ## Instruction Budget
 
-Every run has an instruction budget. The runtime decrements it after each
-decoded instruction. If the budget reaches zero, foreground execution returns
-`BudgetExceeded`.
+Every run has an instruction budget. Each invocation of a slice starts with an
+independent remaining-budget counter; the counter is decremented after each
+decoded instruction and is never derived from the cumulative cursor total. This
+keeps a caller-seeded or long-lived cursor from changing the amount of work
+allowed in the current slice. A zero budget executes no instructions. When the
+remaining budget reaches zero while code remains, the slice returns
+`BudgetExceeded` and can be resumed with a new slice budget.
+
+`RunCursor.instructions_executed` and the corresponding report field are
+cumulative diagnostic counts. They saturate at `u32::MAX` rather than wrapping
+or panicking; saturation does not replenish or reduce the independent current
+slice budget. Thus every slice executes at most its requested number of decoded
+instructions, including when the cumulative count is already `u32::MAX`.
 
 Stored programs that are intended to run forever must either:
 
@@ -412,6 +520,106 @@ or embedded targets make another shape cleaner.
 - Protocol integration test with in-memory transport.
 - Recovery test: bad stored program can be bypassed during host grace period.
 - Board smoke test: blink onboard LED.
+
+## Deterministic Runtime Validation Scope
+
+The runtime crate's validation suite uses deterministic inputs and independent
+expected results for edge behavior at public VM boundaries. This work does not
+include fuzzing and must not be described as fuzz coverage or as a proof over
+all bytecode programs. The coverage percentage is line coverage for
+`board-vm-runtime/src/` only; it is an implementation coverage measure, not a
+claim that the runtime's input domain is exhaustive.
+
+The package-level validation record includes these concrete domains:
+
+- **Slice fuel and cursors:** the finite matrix of budgets `0..=5`, NOP-stream
+  lengths `0..=6`, and starting cumulative totals `{0, 1, u32::MAX - 1,
+  u32::MAX}`. For each case, an expected result is computed from
+  `min(budget, code_len)`, not by copying the runtime counter algorithm. Check
+  the cursor position, saturated cumulative count, report count, and status.
+  Separate cases exercise zero-budget behavior, backward and forward jumps,
+  exact-budget termination, a loop stopped by one slice's budget, and pause /
+  resume after the diagnostic total saturates.
+- **Instruction decoding:** independently enumerate the declared opcode-byte
+  set and the reserved bytes. For each instruction form with operands, check
+  every strict truncated prefix and the complete encoding; exercise signed
+  jump offsets at the accepted edges and targets before, within, and beyond the
+  code slice. Rejections must return a runtime error without executing a
+  partial instruction. For branch target arithmetic, use public
+  `board_vm_ir::validate` and `Runtime::run_module_slice` regressions over
+  modules with code longer than 32 KiB: accept a backward self-branch whose
+  `next_ip` is 40,000 and offset is -2, and reject a forward branch with
+  `next_ip` 65,520 and offset +127 as out of bounds. The valid module must
+  execute one instruction from that branch and return `BudgetExceeded` with
+  its cursor at 39,998; the invalid module must be rejected by module-slice
+  execution as `ValidationFailed` before execution. Use `NOP` bytes for filler
+  so each specified branch location is an instruction boundary. Keep the
+  encoded instruction offsets and expected targets as literal fixture values.
+- **Finite branch-arithmetic oracle:** independently enumerate every unsigned
+  16-bit `next_ip` value and every `i8` offset. Use an independent `i32`
+  mathematical sum as the expected arithmetic result, converting to `Some(usize)`
+  only when nonnegative and representable on the host; compare the production
+  helper's `Option<usize>` result before separately checking the module bound.
+  Include a test-only model of 16-bit signed narrowing as a negative control
+  for the wide fixtures. The 40,000- and 65,520-byte code slices are wide-host
+  source regressions, not valid safe slices on a 16-bit target, whose slice
+  length is bounded by `isize::MAX`; they do not demonstrate acceptance of an
+  invalid branch on a 16-bit target. Add a literal 32,755-byte code-section
+  model ending with `[0x30, 0x7f]`: its next ip is 32,755, mathematical target
+  is 32,882, and serialized module size is 32,767 bytes (8-byte fixed header,
+  three-byte code-length ULEB, code, one-byte empty constant-length ULEB). The
+  old signed intermediate overflows with 16-bit overflow checks; wrapping
+  arithmetic rejects after producing a negative target that is clamped to 0.
+  Also verify raw `run_code_slice` rejects the executed target of `[0x30, 0x7f]`
+  in a two-byte slice and the `next_ip = 32,755`, `+127` legal-size model as
+  `InvalidBytecode`. A raw conditional branch with a false condition and
+  out-of-slice target is rejected when taken; the same branch with a true
+  condition is not evaluated and may continue. These raw-slice cases check
+  arithmetic and slice bounds only, not instruction-boundary validation.
+  The expected behavior is rejection as out of bounds, not a wrong branch
+  acceptance. State explicitly that these tests are a finite arithmetic model
+  and source-level regression, not execution on native 16-bit hardware, an
+  exhaustive proof for arbitrary `usize` widths, or a claim about a deployed
+  board profile. Module APIs and the IR validator must agree on valid,
+  end-of-code, and out-of-bounds branch targets; the raw runtime must reject
+  executed underflow and out-of-slice targets while leaving full boundary
+  validation to the module APIs.
+- **Stack values and operands:** check empty-stack underflow, stack-capacity
+  overflow, and wrong-type operands for each public value kind consumed by an
+  instruction. Check byte-buffer offsets and lengths at empty, one-byte,
+  maximum, and just-over-maximum boundaries against literal expected bytes or
+  errors.
+- **Handles and HAL refusal:** check successful handle use plus empty, stale,
+  wrong-kind, and full-table cases. A minimal HAL that retains the trait's
+  default refusal behavior must map unsupported capability calls to the
+  documented runtime error without creating a handle or reporting success.
+- **Public dispatch validation:** enumerate the 256 opcode bytes using an
+  independent known-opcode list, test every strict truncated operand prefix,
+  and exercise all 256 GPIO mode-byte values against the four declared modes.
+  The integration cases also check module-slice resume/revalidation, handle
+  generation reuse, default optional-HAL refusal mappings, and a literal
+  expected DNS A-query byte sequence plus malformed hostname boundaries.
+- **Historical measured result:** the pre-BVMS-00D run with repository-pinned
+  Rust and `cargo-tarpaulin` 0.37.2 using the LLVM engine reported 263/280
+  lines in `board-vm-ir/src/lib.rs` and 839/993 lines in
+  `board-vm-runtime/src/lib.rs` (1102/1273 combined, 86.57%). This predates the
+  alias-revocation source change below and is not a current-source result.
+- **Current BVMS-00D qualification:** at source checkpoint
+  `51953c15cef25be0947bf0465fe6e389b286557b`, retained LLVM data reports
+  1283/1416 source-mapped executable lines (90.61%) in the production prefix
+  of `board-vm-runtime/src/lib.rs` before its `#[cfg(test)]` module. This
+  source-bounded denominator differs from the historical tarpaulin denominator;
+  the percentages should not be compared as if they were the same measure. The
+  95% whole-library target remains unmet. Within the changed `close_handle`
+  helper, the invalid/closed/wrong-generation refusal return at lines 1545–1548
+  is the missed path; successful close and active-stack alias tombstoning are
+  covered. The exact profile, source hashes, filter, and missed-line list are
+  retained in the BVMS-00D qualification receipt.
+
+Finite subdomains are named with their exact values and expected outcomes in
+the tests. A bounded set of cases is never called “exhaustive” for the full
+bytecode language. When reporting coverage, include the changed package's
+`src/` numerator and denominator and do not use the virtual-workspace aggregate.
 
 ## Future Extensions
 

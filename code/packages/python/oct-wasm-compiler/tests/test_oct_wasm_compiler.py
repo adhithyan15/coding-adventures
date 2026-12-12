@@ -12,9 +12,13 @@ Test structure
 
 from __future__ import annotations
 
+import re
+import tempfile
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
-import pytest
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
 
 from oct_wasm_compiler import (
     OctWasmCompiler,
@@ -165,32 +169,38 @@ def test_pack_source_produces_same_binary_as_compile_source() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_write_wasm_file_creates_file(tmp_path: Path) -> None:
+def test_write_wasm_file_creates_file() -> None:
     """write_wasm_file writes the WASM binary to the given path."""
-    output = tmp_path / "program.wasm"
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp_path = Path(tmp)
+        output = tmp_path / "program.wasm"
 
-    result = write_wasm_file(_EMPTY_MAIN, output)
+        result = write_wasm_file(_EMPTY_MAIN, output)
 
-    assert output.exists()
-    assert output.read_bytes() == result.binary
+        assert output.exists()
+        assert output.read_bytes() == result.binary
 
 
-def test_write_wasm_file_sets_wasm_path(tmp_path: Path) -> None:
+def test_write_wasm_file_sets_wasm_path() -> None:
     """write_wasm_file populates PackageResult.wasm_path."""
-    output = tmp_path / "program.wasm"
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp_path = Path(tmp)
+        output = tmp_path / "program.wasm"
 
-    result = write_wasm_file(_EMPTY_MAIN, output)
+        result = write_wasm_file(_EMPTY_MAIN, output)
 
-    assert result.wasm_path == output
+        assert result.wasm_path == output
 
 
-def test_write_wasm_file_creates_parent_dirs(tmp_path: Path) -> None:
+def test_write_wasm_file_creates_parent_dirs() -> None:
     """write_wasm_file creates intermediate parent directories."""
-    output = tmp_path / "nested" / "program.wasm"
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp_path = Path(tmp)
+        output = tmp_path / "nested" / "program.wasm"
 
-    write_wasm_file(_EMPTY_MAIN, output)
+        write_wasm_file(_EMPTY_MAIN, output)
 
-    assert output.exists()
+        assert output.exists()
 
 
 # ---------------------------------------------------------------------------
@@ -213,9 +223,10 @@ def test_compiler_instance_compile_source() -> None:
 
 def test_parse_error_raises_package_error() -> None:
     """A syntax error in the Oct source raises PackageError at the parse stage."""
-    with pytest.raises(PackageError) as exc_info:
+    with _raises(PackageError) as exc_info:
         compile_source("fn main() {")  # missing closing brace
 
+    assert exc_info.value is not None
     assert exc_info.value.stage == "parse"
 
 
@@ -226,7 +237,55 @@ def test_type_check_error_raises_package_error() -> None:
     rejects.  (Boolean literals are coercible to u8 in Oct's type system, so
     the opposite assignment is used to guarantee a real type mismatch.)
     """
-    with pytest.raises(PackageError) as exc_info:
+    with _raises(PackageError) as exc_info:
         compile_source("fn main() { let x: bool = 5; }")
 
+    assert exc_info.value is not None
     assert exc_info.value.stage == "type-check"
+
+
+class _ExceptionInfo:
+    def __init__(self) -> None:
+        self.value: BaseException | None = None
+
+
+@contextmanager
+def _raises(
+    exc_type: type[BaseException] | tuple[type[BaseException], ...],
+    match: str | None = None,
+) -> Iterator[_ExceptionInfo]:
+    info = _ExceptionInfo()
+    try:
+        yield info
+    except exc_type as exc:
+        if match is not None and not re.search(match, str(exc)):
+            raise AssertionError(
+                f"Pattern {match!r} did not match {str(exc)!r}"
+            ) from exc
+        info.value = exc
+        return
+    raise AssertionError(f"Expected {exc_type} to be raised")
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def build_suite() -> Suite:
+    """Collect all oct-wasm-compiler tests into one deterministic Suite."""
+    suite = Suite()
+    for name, obj in list(globals().items()):
+        if name.startswith("test_") and callable(obj):
+            suite.add(name, _wrap(obj))
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))

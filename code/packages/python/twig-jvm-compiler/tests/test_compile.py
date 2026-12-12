@@ -6,7 +6,7 @@ that actually run on real ``java`` live in :mod:`test_real_jvm`.
 
 from __future__ import annotations
 
-import pytest
+from _harness import raises
 from compiler_ir import IrOp
 from twig.errors import TwigCompileError
 
@@ -68,14 +68,9 @@ def test_top_level_value_define_inlined() -> None:
     prog = compile_to_ir("(define x 42) (+ x x)")
     # No globals machinery — both x references should appear as
     # LOAD_IMM 42 in the program.
-    load_imms = [
-        instr
-        for instr in prog.instructions
-        if instr.opcode == IrOp.LOAD_IMM
-    ]
+    load_imms = [instr for instr in prog.instructions if instr.opcode == IrOp.LOAD_IMM]
     forty_two_loads = [
-        i for i in load_imms
-        if any(getattr(o, "value", None) == 42 for o in i.operands)
+        i for i in load_imms if any(getattr(o, "value", None) == 42 for o in i.operands)
     ]
     assert len(forty_two_loads) >= 2
 
@@ -125,28 +120,28 @@ def test_mutual_recursion_compiles() -> None:
 
 
 def test_print_rejected() -> None:
-    with pytest.raises(TwigCompileError, match="print"):
+    with raises(TwigCompileError, match="print"):
         compile_to_ir("(print 1)")
 
 
 def test_unbound_name_rejected() -> None:
-    with pytest.raises(TwigCompileError, match="unbound"):
+    with raises(TwigCompileError, match="unbound"):
         compile_to_ir("undefined")
 
 
 def test_non_literal_value_define_rejected() -> None:
     """``(define x (+ 1 2))`` is out of scope until TW02.5."""
-    with pytest.raises(TwigCompileError, match="literal RHS"):
+    with raises(TwigCompileError, match="literal RHS"):
         compile_to_ir("(define x (+ 1 2))")
 
 
 def test_wrong_arity_rejected() -> None:
-    with pytest.raises(TwigCompileError, match="2 arguments"):
+    with raises(TwigCompileError, match="2 arguments"):
         compile_to_ir("(+ 1 2 3)")
 
 
 def test_function_arity_mismatch_rejected() -> None:
-    with pytest.raises(TwigCompileError, match="takes 1 arguments"):
+    with raises(TwigCompileError, match="takes 1 arguments"):
         compile_to_ir("(define (f x) x) (f 1 2)")
 
 
@@ -157,14 +152,12 @@ def test_lambda_lifts_to_top_level_region() -> None:
     """An anonymous lambda becomes a fresh ``_lambda_N`` region
     and the use site emits MAKE_CLOSURE referencing it."""
     from compiler_ir import IrLabel, IrOp
-    ir = compile_to_ir(
-        "(define (make-adder n) (lambda (x) (+ x n))) (make-adder 7)"
-    )
+
+    ir = compile_to_ir("(define (make-adder n) (lambda (x) (+ x n))) (make-adder 7)")
     labels = [
         ins.operands[0].name
         for ins in ir.instructions
-        if ins.opcode is IrOp.LABEL
-        and isinstance(ins.operands[0], IrLabel)
+        if ins.opcode is IrOp.LABEL and isinstance(ins.operands[0], IrLabel)
     ]
     assert "make-adder" in labels
     assert "_start" in labels
@@ -181,9 +174,9 @@ def test_closure_call_emits_apply_closure() -> None:
     the result is a closure value, not a known top-level
     function) lowers to APPLY_CLOSURE."""
     from compiler_ir import IrOp
+
     ir = compile_to_ir(
-        "(define (make-adder n) (lambda (x) (+ x n)))"
-        "((make-adder 7) 35)"
+        "(define (make-adder n) (lambda (x) (+ x n)))((make-adder 7) 35)"
     )
     ap = [i for i in ir.instructions if i.opcode is IrOp.APPLY_CLOSURE]
     assert len(ap) == 1
@@ -196,6 +189,7 @@ def test_closure_call_emits_apply_closure() -> None:
 def test_nil_emits_load_nil() -> None:
     """A bare ``nil`` literal compiles to ``LOAD_NIL``."""
     from compiler_ir import IrOp
+
     ir = compile_to_ir("nil")
     assert IrOp.LOAD_NIL in [i.opcode for i in ir.instructions]
 
@@ -204,6 +198,7 @@ def test_quoted_symbol_emits_make_symbol() -> None:
     """``'foo`` (or ``(quote foo)``) compiles to ``MAKE_SYMBOL``
     with the symbol name as an ``IrLabel``."""
     from compiler_ir import IrLabel, IrOp
+
     ir = compile_to_ir("'foo")
     mks = [i for i in ir.instructions if i.opcode is IrOp.MAKE_SYMBOL]
     assert len(mks) == 1
@@ -213,46 +208,52 @@ def test_quoted_symbol_emits_make_symbol() -> None:
 
 def test_cons_emits_make_cons() -> None:
     from compiler_ir import IrOp
+
     ir = compile_to_ir("(cons 1 nil)")
     assert IrOp.MAKE_CONS in [i.opcode for i in ir.instructions]
 
 
 def test_car_emits_car() -> None:
     from compiler_ir import IrOp
+
     ir = compile_to_ir("(car (cons 1 nil))")
     assert IrOp.CAR in [i.opcode for i in ir.instructions]
 
 
 def test_cdr_emits_cdr() -> None:
     from compiler_ir import IrOp
+
     ir = compile_to_ir("(cdr (cons 1 nil))")
     assert IrOp.CDR in [i.opcode for i in ir.instructions]
 
 
 def test_null_predicate_emits_is_null() -> None:
     from compiler_ir import IrOp
+
     ir = compile_to_ir("(null? nil)")
     assert IrOp.IS_NULL in [i.opcode for i in ir.instructions]
 
 
 def test_pair_predicate_emits_is_pair() -> None:
     from compiler_ir import IrOp
+
     ir = compile_to_ir("(pair? (cons 1 nil))")
     assert IrOp.IS_PAIR in [i.opcode for i in ir.instructions]
 
 
 def test_symbol_predicate_emits_is_symbol() -> None:
     from compiler_ir import IrOp
+
     ir = compile_to_ir("(symbol? 'foo)")
     assert IrOp.IS_SYMBOL in [i.opcode for i in ir.instructions]
 
 
 def test_cons_arity_validation() -> None:
     """``cons`` takes exactly 2 args."""
-    with pytest.raises(TwigCompileError, match="cons"):
+    with raises(TwigCompileError, match="cons"):
         compile_to_ir("(cons 1)")
 
 
 def test_car_arity_validation() -> None:
-    with pytest.raises(TwigCompileError, match="car"):
+    with raises(TwigCompileError, match="car"):
         compile_to_ir("(car)")

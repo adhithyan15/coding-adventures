@@ -1,4 +1,2 @@
-uv venv .venv --quiet --no-project --clear
-uv pip install --python .venv -e . --quiet
-uv pip install --python .venv pytest pytest-cov ruff mypy --quiet
-.venv\Scripts\python.exe -m pytest tests/ -v
+REM # build-tool: deps=python/test-bootstrap
+set PYTHONPATH=src;..\test-bootstrap\src&& python tests\run_tests.py

@@ -162,7 +162,7 @@ Layer-contract linking (VER27 section 4.14, backlog LV-005) is not built. These
 are the stable names under which a later layer will link to what this layer
 proved. **A claim name is a published identifier: renaming one breaks every
 upper layer's assumption**, so a rename needs a deprecation note here. Each
-claim is verified by an exhaustive suite (every input of the stated domain), a
+claim is checked by an exhaustive suite (every input of the stated domain), a
 property suite (4,096 cases) and a fuzz suite (5,000 iterations).
 
 The claims fall in four families:

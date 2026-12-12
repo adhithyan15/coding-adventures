@@ -138,6 +138,51 @@ export class DataHazardDetector {
       });
     }
 
+    // Operand-indexed callers get a complete result per source position. The
+    // original sourceRegs path below remains unchanged for existing users.
+    if (idStage.sourceOperands !== undefined) {
+      const forwardedOperands = [] as NonNullable<HazardResult["forwardedOperands"]>[number][];
+      for (const source of idStage.sourceOperands) {
+        if (idStage.zeroRegister && source.register === 0) continue;
+        const exMatches = exStage.valid && exStage.destReg !== null &&
+          !(idStage.zeroRegister && exStage.destReg === 0) && exStage.destReg === source.register;
+        if (exMatches && exStage.memRead) {
+          return new HazardResult({
+            action: HazardAction.STALL,
+            stallCycles: 1,
+            reason: `load-use hazard: R${source.register} is being loaded by instruction at PC=0x${exStage.pc.toString(16).toUpperCase().padStart(4, "0")} — must stall 1 cycle`,
+          });
+        }
+        const producer = exMatches ? exStage :
+          (memStage.valid && memStage.destReg !== null &&
+            !(idStage.zeroRegister && memStage.destReg === 0) && memStage.destReg === source.register
+            ? memStage : null);
+        if (producer === null) continue;
+        const value = producer.destValue;
+        if (value === null || !Number.isSafeInteger(value)) {
+          throw new Error(`typed forwarding producer for R${source.register} has no valid value`);
+        }
+        forwardedOperands.push({
+          operand: source.operand,
+          register: source.register,
+          value,
+          sourceStage: exMatches ? "EX" : "MEM",
+        });
+      }
+      if (forwardedOperands.length === 0) {
+        return new HazardResult({ action: HazardAction.NONE, reason: "no typed data dependencies detected" });
+      }
+      const first = forwardedOperands[0];
+      const fromEX = forwardedOperands.some((operand) => operand.sourceStage === "EX");
+      return new HazardResult({
+        action: fromEX ? HazardAction.FORWARD_FROM_EX : HazardAction.FORWARD_FROM_MEM,
+        forwardedValue: first.value,
+        forwardedFrom: first.sourceStage,
+        forwardedOperands,
+        reason: "operand-indexed RAW dependencies forwarded",
+      });
+    }
+
     // If the instruction has no source registers, it can't have a
     // data dependency. Examples: NOP, unconditional jump.
     if (idStage.sourceRegs.length === 0) {

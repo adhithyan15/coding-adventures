@@ -22,7 +22,8 @@
  * loudly (never silently OOB-read or hand back a Tensor of wrong shape).
  */
 
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach } from "@coding-adventures/test-bootstrap";
+import assert from "node:assert/strict";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -155,7 +156,7 @@ describe("safetensors — validation on load", () => {
     bogus.write("oops", 8);
     const file = p("trunc.safetensors");
     fs.writeFileSync(file, bogus);
-    expect(() => loadSafetensors(file)).toThrow(RangeError);
+    assert.throws(() => loadSafetensors(file), RangeError);
   });
 
   it("rejects header that is not valid JSON", () => {
@@ -165,7 +166,7 @@ describe("safetensors — validation on load", () => {
     garbage.copy(total, 8);
     const file = p("badjson.safetensors");
     fs.writeFileSync(file, total);
-    expect(() => loadSafetensors(file)).toThrow(SyntaxError);
+    assert.throws(() => loadSafetensors(file), SyntaxError);
   });
 
   it("rejects data_offsets that are out of bounds", () => {
@@ -179,7 +180,7 @@ describe("safetensors — validation on load", () => {
     headerBytes.copy(total, 8);
     const file = p("oob.safetensors");
     fs.writeFileSync(file, total);
-    expect(() => loadSafetensors(file)).toThrow(RangeError);
+    assert.throws(() => loadSafetensors(file), RangeError);
   });
 
   it("rejects offsets whose byte length doesn't match shape × 4", () => {

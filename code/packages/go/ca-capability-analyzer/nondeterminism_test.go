@@ -4,7 +4,10 @@ package main
 // ambient randomness is rand:read:*, a go statement is thread:spawn:*, and
 // seeded randomness is pure computation that must never be reported.
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func countCap(caps []DetectedCapability, want CapabilityString) int {
 	n := 0
@@ -154,7 +157,7 @@ func TestAnalyzeDir_NondeterminismNeedsDeclaration(t *testing.T) {
 import "math/rand"
 func start() { go func() { _ = rand.Intn(3) }() }
 `
-	undeclared := t.TempDir()
+	undeclared := physicalTestDir(t)
 	writeGoFile(t, undeclared, "worker.go", src)
 	result, err := AnalyzeDir(undeclared)
 	if err != nil {
@@ -167,7 +170,7 @@ func start() { go func() { _ = rand.Intn(3) }() }
 		t.Errorf("expected 2 CAP001 violations, got %d: %v", got, result.Violations)
 	}
 
-	declared := t.TempDir()
+	declared := physicalTestDir(t)
 	writeGoFile(t, declared, "worker.go", src)
 	writeManifestInDir(t, declared, `{
 		"version": 1,
@@ -189,7 +192,7 @@ func start() { go func() { _ = rand.Intn(3) }() }
 
 func TestLoadManifest_RejectsNondeterminismCrossPairs(t *testing.T) {
 	for _, pair := range [][2]string{{"proc", "spawn"}, {"ui", "message"}, {"rand", "write"}} {
-		dir := t.TempDir()
+		dir := physicalTestDir(t)
 		writeManifestInDir(t, dir, `{
 			"version": 1,
 			"package": "go/x",
@@ -198,8 +201,8 @@ func TestLoadManifest_RejectsNondeterminismCrossPairs(t *testing.T) {
 			],
 			"justification": "cross-pair fixture"
 		}`)
-		if _, err := AnalyzeDir(dir); err == nil {
-			t.Errorf("%s:%s must be rejected", pair[0], pair[1])
+		if _, err := AnalyzeDir(dir); err == nil || !strings.Contains(err.Error(), "invalid category/action pair") {
+			t.Errorf("%s:%s must be rejected as an invalid pair, got %v", pair[0], pair[1], err)
 		}
 	}
 }

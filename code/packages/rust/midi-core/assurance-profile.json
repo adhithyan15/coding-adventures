@@ -1,0 +1,19 @@
+{
+  "schema": "warrant-assurance-profile-v1",
+  "name": "midi-core",
+  "kind": "transform",
+  "rows": {
+    "326": {
+      "applicability": "excluded",
+      "reason": "no keys: the package takes and generates no cryptographic key material; operands are SMF byte slices, VLQ integers, MIDI 1.0/MPE channel messages, and tempo-map timing parameters only"
+    },
+    "327": {
+      "applicability": "excluded",
+      "reason": "pure MIDI/MPE/SMF codec and timing transform: package implements VLQ coding, SMF Type 0/1/2 serialization/parsing, MPE expression state, and integer tempo-map conversion only, no cipher, hash or MAC"
+    },
+    "407": {
+      "applicability": "excluded",
+      "reason": "bounded work per call: decode_vlq_checked runs at most 4 iterations, encode_vlq/mpe_pitch_bend_cents_x1000/ticks_to_samples_checked/ticks_to_micros_checked execute in O(1) constant time, and SMF parsing enforces MAX_MIDI_BYTES = 16777216, MAX_TRACKS = 128, MAX_EVENTS = 500000, MAX_SYSEX_BYTES = 65536, and MAX_META_BYTES = 65536 with single-pass linear scanning"
+    }
+  }
+}

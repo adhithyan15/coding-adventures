@@ -1,6 +1,7 @@
 package nibircompiler
 
 import (
+	"fmt"
 	"strconv"
 
 	ir "github.com/adhithyan15/coding-adventures/code/packages/go/compiler-ir"
@@ -29,9 +30,45 @@ type Compiler struct {
 	ifCount       int
 	registerFloor int
 	constValues   map[string]int
+	// liveTemps holds registers that carry a spilled left operand (see protectLeft).
+	liveTemps []int
 }
 
+// compileError is the panic payload used to abort compilation with a message.
+type compileError struct{ message string }
+
+func (e compileError) Error() string { return e.message }
+
+// fail aborts compilation: an unsupported construct must be an error, never a
+// silent default (returning the left operand, loading 0, ...).
+func fail(format string, args ...any) {
+	panic(compileError{message: "nib-ir-compiler: " + fmt.Sprintf(format, args...)})
+}
+
+// CompileNib compiles a typed Nib AST.  It panics with a descriptive error if
+// the program uses a construct that cannot be compiled correctly (saturating
+// add, an unresolvable name, ...); use CompileNibChecked to receive that as an
+// error value instead.
 func CompileNib(typedAST *nibtypechecker.TypedAST, config BuildConfig) CompileResult {
+	result, err := CompileNibChecked(typedAST, config)
+	if err != nil {
+		panic(err)
+	}
+	return result
+}
+
+// CompileNibChecked is CompileNib with unsupported constructs reported as an
+// error instead of a panic.
+func CompileNibChecked(typedAST *nibtypechecker.TypedAST, config BuildConfig) (result CompileResult, err error) {
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			if ce, ok := recovered.(compileError); ok {
+				result, err = CompileResult{}, ce
+				return
+			}
+			panic(recovered)
+		}
+	}()
 	compiler := &Compiler{
 		config:      config,
 		typedAST:    typedAST,
@@ -40,7 +77,7 @@ func CompileNib(typedAST *nibtypechecker.TypedAST, config BuildConfig) CompileRe
 		constValues: map[string]int{},
 	}
 	compiler.compile(typedAST.Root)
-	return CompileResult{Program: compiler.program}
+	return CompileResult{Program: compiler.program}, nil
 }
 
 func (c *Compiler) compile(ast *parser.ASTNode) {
@@ -411,9 +448,11 @@ func (c *Compiler) compileExpr(node any, registers map[string]int) int {
 func (c *Compiler) compileTokenExpr(token lexer.Token, registers map[string]int) int {
 	typeName := tokenTypeName(token)
 	if typeName == "INT_LIT" || typeName == "HEX_LIT" {
-		if parsed, ok := parseLiteral(token.Value, typeName); ok {
-			c.emit(ir.OpLoadImm, ir.IrRegister{Index: regScratch}, ir.IrImmediate{Value: parsed})
+		parsed, ok := parseLiteral(token.Value, typeName)
+		if !ok {
+			fail("literal %q does not fit", token.Value)
 		}
+		c.emit(ir.OpLoadImm, ir.IrRegister{Index: regScratch}, ir.IrImmediate{Value: parsed})
 		return regScratch
 	}
 	if token.Value == "true" || token.Value == "false" {
@@ -431,12 +470,21 @@ func (c *Compiler) compileTokenExpr(token lexer.Token, registers map[string]int)
 		c.emit(ir.OpLoadImm, ir.IrRegister{Index: regScratch}, ir.IrImmediate{Value: value})
 		return regScratch
 	}
+	// Fail closed: loading nothing for a name we cannot resolve would give the
+	// program a wrong value without any diagnostic.
+	fail("cannot resolve name %q (static variable reads are not implemented)", token.Value)
 	return regScratch
 }
 
 func (c *Compiler) compilePrimary(node *parser.ASTNode, registers map[string]int) int {
 	if len(node.Children) == 0 {
 		return regScratch
+	}
+	// Parenthesized: "(" expr ")".  Must be tested before the generic case,
+	// which would compile the LPAREN token as a leaf and silently drop the
+	// whole inner expression.
+	if token, ok := node.Children[0].(lexer.Token); ok && tokenTypeName(token) == "LPAREN" && len(node.Children) >= 2 {
+		return c.compileExpr(node.Children[1], registers)
 	}
 	return c.compileExpr(node.Children[0], registers)
 }
@@ -459,7 +507,21 @@ func (c *Compiler) compileCallExpr(node *parser.ASTNode, registers map[string]in
 	if functionName == "" {
 		return regScratch
 	}
-	stagedArgBase := c.claimRegisterBlock(regArgBase+len(args), len(args))
+	// A spilled left operand lives in a register the callee may reuse: copy
+	// each live temporary aside before the call and restore it afterwards.
+	type savedTemp struct{ original, copy int }
+	saved := []savedTemp{}
+	nextSave := c.firstFreeTemp()
+	for _, temp := range c.liveTemps {
+		c.emit(ir.OpAddImm, ir.IrRegister{Index: nextSave}, ir.IrRegister{Index: temp}, ir.IrImmediate{Value: 0})
+		saved = append(saved, savedTemp{original: temp, copy: nextSave})
+		nextSave++
+	}
+	liveBefore := len(c.liveTemps)
+	for _, s := range saved {
+		c.liveTemps = append(c.liveTemps, s.copy)
+	}
+	stagedArgBase := c.claimRegisterBlock(max(regArgBase+len(args), c.firstFreeTemp()), len(args))
 	for index, arg := range args {
 		valueRegister := c.compileExpr(arg, registers)
 		destination := stagedArgBase + index
@@ -475,6 +537,10 @@ func (c *Compiler) compileCallExpr(node *parser.ASTNode, registers map[string]in
 		}
 	}
 	c.emit(ir.OpCall, ir.IrLabel{Name: "_fn_" + functionName})
+	c.liveTemps = c.liveTemps[:liveBefore]
+	for _, s := range saved {
+		c.emit(ir.OpAddImm, ir.IrRegister{Index: s.original}, ir.IrRegister{Index: s.copy}, ir.IrImmediate{Value: 0})
+	}
 	return regScratch
 }
 
@@ -492,10 +558,13 @@ func (c *Compiler) compileCompoundExpr(node *parser.ASTNode, registers map[strin
 	for index := 1; index < len(node.Children)-1; index += 2 {
 		operatorToken, ok := node.Children[index].(lexer.Token)
 		if !ok {
-			continue
+			fail("operator in %s is not a token", node.RuleName)
 		}
+		operand, spilled := c.protectLeft(leftRegister, node.Children[index+1], registers)
 		rightRegister := c.compileExpr(node.Children[index+1], registers)
-		leftRegister = c.emitBinary(operatorToken.Value, leftRegister, rightRegister)
+		result := c.emitBinary(operatorToken.Value, operand, rightRegister)
+		c.releaseLeft(spilled)
+		leftRegister = result
 	}
 	return leftRegister
 }
@@ -508,13 +577,73 @@ func (c *Compiler) compileAddExpr(node *parser.ASTNode, registers map[string]int
 	for index := 1; index < len(node.Children)-1; index += 2 {
 		operatorToken, ok := node.Children[index].(lexer.Token)
 		if !ok {
-			continue
+			fail("operator in %s is not a token", node.RuleName)
 		}
+		operand, spilled := c.protectLeft(leftRegister, node.Children[index+1], registers)
 		rightRegister := c.compileExpr(node.Children[index+1], registers)
 		nibType, _ := c.typedAST.TypeOf(node)
-		leftRegister = c.emitAddOp(operatorToken.Value, leftRegister, rightRegister, nibType)
+		result := c.emitAddOp(operatorToken.Value, operand, rightRegister, nibType)
+		c.releaseLeft(spilled)
+		leftRegister = result
 	}
 	return leftRegister
+}
+
+// Expression temporaries.
+//
+// Every literal, call result and operator result lands in scratch v1. That is
+// fine for `a +% b` (variables have their own registers) but wrong when BOTH
+// operands are scratch-resident: `2 +% 3` loaded 2 then 3 into v1 and computed
+// 3 + 3. The same clobbering hit `(a +% 1) +% 2` and `~(a +% 1)`. If the left
+// result is in v1 and the right operand is anything but a plain variable, copy
+// the left value to a temporary above the variable registers first; the
+// temporary is released once the operator has been emitted.
+
+// firstFreeTemp is the lowest register not owned by a variable or live temp.
+func (c *Compiler) firstFreeTemp() int {
+	free := c.registerFloor
+	for _, temp := range c.liveTemps {
+		if temp+1 > free {
+			free = temp + 1
+		}
+	}
+	return free
+}
+
+func (c *Compiler) isPlainVariable(node any, registers map[string]int) bool {
+	for {
+		ast, ok := node.(*parser.ASTNode)
+		if !ok {
+			break
+		}
+		if len(ast.Children) != 1 {
+			return false
+		}
+		node = ast.Children[0]
+	}
+	token, ok := node.(lexer.Token)
+	if !ok || tokenTypeName(token) != "NAME" || token.Value == "true" || token.Value == "false" {
+		return false
+	}
+	_, isVar := registers[token.Value]
+	_, isConst := c.constValues[token.Value]
+	return isVar && !isConst
+}
+
+func (c *Compiler) protectLeft(left int, rightNode any, registers map[string]int) (int, bool) {
+	if left != regScratch || c.isPlainVariable(rightNode, registers) {
+		return left, false
+	}
+	temp := c.firstFreeTemp()
+	c.emit(ir.OpAddImm, ir.IrRegister{Index: temp}, ir.IrRegister{Index: left}, ir.IrImmediate{Value: 0})
+	c.liveTemps = append(c.liveTemps, temp)
+	return temp, true
+}
+
+func (c *Compiler) releaseLeft(spilled bool) {
+	if spilled {
+		c.liveTemps = c.liveTemps[:len(c.liveTemps)-1]
+	}
 }
 
 func (c *Compiler) emitUnary(operator string, operandRegister int, node *parser.ASTNode) int {
@@ -522,13 +651,19 @@ func (c *Compiler) emitUnary(operator string, operandRegister int, node *parser.
 		c.emit(ir.OpCmpEq, ir.IrRegister{Index: regScratch}, ir.IrRegister{Index: operandRegister}, ir.IrRegister{Index: regZero})
 		return regScratch
 	}
+	if operator != "~" {
+		fail("unsupported unary operator %q", operator)
+	}
 	nibType, _ := c.typedAST.TypeOf(node)
 	mask := 0x0F
 	if nibType == nibtypechecker.TypeU8 {
 		mask = 0xFF
 	}
-	c.emit(ir.OpLoadImm, ir.IrRegister{Index: regScratch}, ir.IrImmediate{Value: mask})
-	c.emit(ir.OpSub, ir.IrRegister{Index: regScratch}, ir.IrRegister{Index: regScratch}, ir.IrRegister{Index: operandRegister})
+	// Load the mask into a TEMPORARY, not v1: the operand itself may be sitting
+	// in v1 (e.g. `~(a +% 1)`).
+	maskRegister := c.firstFreeTemp()
+	c.emit(ir.OpLoadImm, ir.IrRegister{Index: maskRegister}, ir.IrImmediate{Value: mask})
+	c.emit(ir.OpSub, ir.IrRegister{Index: regScratch}, ir.IrRegister{Index: maskRegister}, ir.IrRegister{Index: operandRegister})
 	return regScratch
 }
 
@@ -547,10 +682,14 @@ func (c *Compiler) emitBinary(operator string, leftRegister int, rightRegister i
 		c.emit(ir.OpCmpGt, ir.IrRegister{Index: regScratch}, ir.IrRegister{Index: leftRegister}, ir.IrRegister{Index: rightRegister})
 		return regScratch
 	case "<=":
-		c.emit(ir.OpCmpGt, ir.IrRegister{Index: regScratch}, ir.IrRegister{Index: rightRegister}, ir.IrRegister{Index: leftRegister})
+		// a <= b is NOT (a > b); a >= b is NOT (a < b). (They used to be the
+		// strict comparisons with swapped operands, which answer "false" when a == b.)
+		c.emit(ir.OpCmpGt, ir.IrRegister{Index: regScratch}, ir.IrRegister{Index: leftRegister}, ir.IrRegister{Index: rightRegister})
+		c.emit(ir.OpCmpEq, ir.IrRegister{Index: regScratch}, ir.IrRegister{Index: regScratch}, ir.IrRegister{Index: regZero})
 		return regScratch
 	case ">=":
-		c.emit(ir.OpCmpLt, ir.IrRegister{Index: regScratch}, ir.IrRegister{Index: rightRegister}, ir.IrRegister{Index: leftRegister})
+		c.emit(ir.OpCmpLt, ir.IrRegister{Index: regScratch}, ir.IrRegister{Index: leftRegister}, ir.IrRegister{Index: rightRegister})
+		c.emit(ir.OpCmpEq, ir.IrRegister{Index: regScratch}, ir.IrRegister{Index: regScratch}, ir.IrRegister{Index: regZero})
 		return regScratch
 	case "&&":
 		c.emit(ir.OpAnd, ir.IrRegister{Index: regScratch}, ir.IrRegister{Index: leftRegister}, ir.IrRegister{Index: rightRegister})
@@ -563,6 +702,7 @@ func (c *Compiler) emitBinary(operator string, leftRegister int, rightRegister i
 		c.emit(ir.OpAnd, ir.IrRegister{Index: regScratch}, ir.IrRegister{Index: leftRegister}, ir.IrRegister{Index: rightRegister})
 		return regScratch
 	default:
+		fail("unsupported binary operator %q", operator)
 		return leftRegister
 	}
 }
@@ -583,10 +723,15 @@ func (c *Compiler) emitAddOp(operator string, leftRegister int, rightRegister in
 	case "-":
 		c.emit(ir.OpSub, ir.IrRegister{Index: regScratch}, ir.IrRegister{Index: leftRegister}, ir.IrRegister{Index: rightRegister})
 		return regScratch
-	case "+", "+?":
+	case "+":
 		c.emit(ir.OpAdd, ir.IrRegister{Index: regScratch}, ir.IrRegister{Index: leftRegister}, ir.IrRegister{Index: rightRegister})
 		return regScratch
+	case "+?":
+		// A plain ADD would silently WRAP instead of saturating (15 +? 1 = 0).
+		fail("saturating addition '+?' is not implemented")
+		return leftRegister
 	default:
+		fail("unsupported arithmetic operator %q", operator)
 		return leftRegister
 	}
 }

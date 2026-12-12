@@ -1,12 +1,10 @@
 package com.codingadventures.treeset
 
-import org.junit.jupiter.api.DisplayName
-import org.junit.jupiter.api.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertFalse
-import kotlin.test.assertNotEquals
-import kotlin.test.assertNull
-import kotlin.test.assertTrue
+import com.codingadventures.testbootstrapkt.l0.L0Runner
+import com.codingadventures.testbootstrapkt.l0.Suite
+import com.codingadventures.testbootstrapkt.l0.Verdict
+import com.codingadventures.testbootstrapkt.l0.expect
+import kotlin.system.exitProcess
 
 /**
  * Comprehensive tests for [TreeSet].
@@ -25,372 +23,341 @@ import kotlin.test.assertTrue
  * 11. Iteration order
  * 12. Stress test
  */
-class TreeSetTest {
+fun main(args: Array<String>) {
+    val suite = Suite()
+    registerTreeSetTests(suite)
+    exitProcess(L0Runner.runMain(suite, args))
+}
 
+internal fun registerTreeSetTests(suite: Suite) {
     // =========================================================================
     // 1. Construction
     // =========================================================================
 
-    @Test
-    @DisplayName("Empty constructor creates empty set")
-    fun emptyConstructor() {
+    suite.add("tree_set/empty_constructor") {
         val s = TreeSet<Int>()
-        assertEquals(0, s.size)
-        assertTrue(s.isEmpty)
+        expect(s.size).toBe(0)
+        expect(s.isEmpty).toBeTrue()
+        Verdict.PASS
     }
 
-    @Test
-    @DisplayName("Constructor from Iterable populates the set")
-    fun iterableConstructor() {
+    suite.add("tree_set/iterable_constructor") {
         val s = TreeSet(listOf(3, 1, 4, 1, 5, 9, 2, 6))
-        assertEquals(7, s.size)  // 1 duplicate collapsed
-        assertTrue(s.contains(3))
-        assertTrue(s.contains(9))
+        expect(s.size).toBe(7) // 1 duplicate collapsed
+        expect(s.contains(3)).toBeTrue()
+        expect(s.contains(9)).toBeTrue()
+        Verdict.PASS
     }
 
-    @Test
-    @DisplayName("TreeSet.of() factory creates set from varargs")
-    fun factoryOf() {
+    suite.add("tree_set/factory_of") {
         val s = TreeSet.of(5, 3, 7)
-        assertEquals(3, s.size)
-        assertTrue(s.contains(5))
+        expect(s.size).toBe(3)
+        expect(s.contains(5)).toBeTrue()
+        Verdict.PASS
     }
 
     // =========================================================================
     // 2. add / remove / contains
     // =========================================================================
 
-    @Test
-    @DisplayName("add inserts elements; duplicate add is a no-op")
-    fun addBasic() {
+    suite.add("tree_set/add_basic") {
         val s = TreeSet<String>()
         s.add("apple").add("banana").add("apple")
-        assertEquals(2, s.size)
-        assertTrue(s.contains("apple"))
-        assertTrue(s.contains("banana"))
+        expect(s.size).toBe(2)
+        expect(s.contains("apple")).toBeTrue()
+        expect(s.contains("banana")).toBeTrue()
+        Verdict.PASS
     }
 
-    @Test
-    @DisplayName("remove returns true when element was present")
-    fun removePresent() {
+    suite.add("tree_set/remove_present") {
         val s = TreeSet(listOf(1, 2, 3))
-        assertTrue(s.remove(2))
-        assertFalse(s.contains(2))
-        assertEquals(2, s.size)
+        expect(s.remove(2)).toBeTrue()
+        expect(s.contains(2)).toBeFalse()
+        expect(s.size).toBe(2)
+        Verdict.PASS
     }
 
-    @Test
-    @DisplayName("remove returns false when element was absent")
-    fun removeAbsent() {
+    suite.add("tree_set/remove_absent") {
         val s = TreeSet(listOf(1, 2, 3))
-        assertFalse(s.remove(99))
-        assertEquals(3, s.size)
+        expect(s.remove(99)).toBeFalse()
+        expect(s.size).toBe(3)
+        Verdict.PASS
     }
 
-    @Test
-    @DisplayName("delete and discard are aliases for remove")
-    fun deleteDiscardAliases() {
+    suite.add("tree_set/delete_discard_aliases") {
         val s = TreeSet(listOf(10, 20))
-        assertTrue(s.delete(10))
-        assertFalse(s.discard(99))
-        assertEquals(1, s.size)
+        expect(s.delete(10)).toBeTrue()
+        expect(s.discard(99)).toBeFalse()
+        expect(s.size).toBe(1)
+        Verdict.PASS
     }
 
     // =========================================================================
     // 3. min / max / first / last
     // =========================================================================
 
-    @Test
-    @DisplayName("min and max return null on empty set")
-    fun minMaxEmpty() {
+    suite.add("tree_set/min_max_empty") {
         val s = TreeSet<Int>()
-        assertNull(s.min())
-        assertNull(s.max())
+        expect(s.min()).toBeNull()
+        expect(s.max()).toBeNull()
+        Verdict.PASS
     }
 
-    @Test
-    @DisplayName("min and max return correct values")
-    fun minMaxBasic() {
+    suite.add("tree_set/min_max_basic") {
         val s = TreeSet(listOf(5, 3, 8, 1, 9))
-        assertEquals(1, s.min())
-        assertEquals(9, s.max())
-        assertEquals(1, s.first())
-        assertEquals(9, s.last())
+        expect(s.min()).toBe(1)
+        expect(s.max()).toBe(9)
+        expect(s.first()).toBe(1)
+        expect(s.last()).toBe(9)
+        Verdict.PASS
     }
 
     // =========================================================================
     // 4. predecessor / successor
     // =========================================================================
 
-    @Test
-    @DisplayName("predecessor returns null for minimum element")
-    fun predecessorOfMin() {
+    suite.add("tree_set/predecessor_of_min") {
         val s = TreeSet(listOf(1, 3, 5))
-        assertNull(s.predecessor(1))
+        expect(s.predecessor(1)).toBeNull()
+        Verdict.PASS
     }
 
-    @Test
-    @DisplayName("predecessor returns largest element strictly less than value")
-    fun predecessorBasic() {
+    suite.add("tree_set/predecessor_basic") {
         val s = TreeSet(listOf(10, 20, 30, 40))
-        assertEquals(10, s.predecessor(20))
-        assertEquals(20, s.predecessor(25))  // 25 not in set
-        assertEquals(30, s.predecessor(40))
+        expect(s.predecessor(20)).toBe(10)
+        expect(s.predecessor(25)).toBe(20) // 25 not in set
+        expect(s.predecessor(40)).toBe(30)
+        Verdict.PASS
     }
 
-    @Test
-    @DisplayName("successor returns null for maximum element")
-    fun successorOfMax() {
+    suite.add("tree_set/successor_of_max") {
         val s = TreeSet(listOf(1, 3, 5))
-        assertNull(s.successor(5))
+        expect(s.successor(5)).toBeNull()
+        Verdict.PASS
     }
 
-    @Test
-    @DisplayName("successor returns smallest element strictly greater than value")
-    fun successorBasic() {
+    suite.add("tree_set/successor_basic") {
         val s = TreeSet(listOf(10, 20, 30, 40))
-        assertEquals(30, s.successor(20))
-        assertEquals(30, s.successor(25))  // 25 not in set
-        assertNull(s.successor(40))
+        expect(s.successor(20)).toBe(30)
+        expect(s.successor(25)).toBe(30) // 25 not in set
+        expect(s.successor(40)).toBeNull()
+        Verdict.PASS
     }
 
     // =========================================================================
     // 5. rank / byRank / kthSmallest
     // =========================================================================
 
-    @Test
-    @DisplayName("rank returns 0-based count of smaller elements")
-    fun rankBasic() {
+    suite.add("tree_set/rank_basic") {
         val s = TreeSet(listOf(10, 20, 30, 40, 50))
-        assertEquals(0, s.rank(10))
-        assertEquals(1, s.rank(20))
-        assertEquals(2, s.rank(30))
-        assertEquals(4, s.rank(50))
+        expect(s.rank(10)).toBe(0)
+        expect(s.rank(20)).toBe(1)
+        expect(s.rank(30)).toBe(2)
+        expect(s.rank(50)).toBe(4)
+        Verdict.PASS
     }
 
-    @Test
-    @DisplayName("rank of absent value equals insertion position")
-    fun rankAbsent() {
+    suite.add("tree_set/rank_absent") {
         val s = TreeSet(listOf(10, 20, 30))
-        assertEquals(1, s.rank(15))
-        assertEquals(0, s.rank(5))
-        assertEquals(3, s.rank(35))
+        expect(s.rank(15)).toBe(1)
+        expect(s.rank(5)).toBe(0)
+        expect(s.rank(35)).toBe(3)
+        Verdict.PASS
     }
 
-    @Test
-    @DisplayName("byRank returns correct element (0-based)")
-    fun byRankBasic() {
+    suite.add("tree_set/by_rank_basic") {
         val s = TreeSet(listOf(5, 3, 7, 1))
-        assertEquals(1, s.byRank(0))
-        assertEquals(3, s.byRank(1))
-        assertEquals(5, s.byRank(2))
-        assertEquals(7, s.byRank(3))
+        expect(s.byRank(0)).toBe(1)
+        expect(s.byRank(1)).toBe(3)
+        expect(s.byRank(2)).toBe(5)
+        expect(s.byRank(3)).toBe(7)
+        Verdict.PASS
     }
 
-    @Test
-    @DisplayName("byRank returns null for out-of-range index")
-    fun byRankOutOfRange() {
+    suite.add("tree_set/by_rank_out_of_range") {
         val s = TreeSet(listOf(1, 2, 3))
-        assertNull(s.byRank(-1))
-        assertNull(s.byRank(3))
+        expect(s.byRank(-1)).toBeNull()
+        expect(s.byRank(3)).toBeNull()
+        Verdict.PASS
     }
 
-    @Test
-    @DisplayName("kthSmallest returns correct element (1-based)")
-    fun kthSmallestBasic() {
+    suite.add("tree_set/kth_smallest_basic") {
         val s = TreeSet(listOf(5, 3, 7, 1))
-        assertEquals(1, s.kthSmallest(1))
-        assertEquals(3, s.kthSmallest(2))
-        assertEquals(5, s.kthSmallest(3))
-        assertEquals(7, s.kthSmallest(4))
-        assertNull(s.kthSmallest(0))
-        assertNull(s.kthSmallest(5))
+        expect(s.kthSmallest(1)).toBe(1)
+        expect(s.kthSmallest(2)).toBe(3)
+        expect(s.kthSmallest(3)).toBe(5)
+        expect(s.kthSmallest(4)).toBe(7)
+        expect(s.kthSmallest(0)).toBeNull()
+        expect(s.kthSmallest(5)).toBeNull()
+        Verdict.PASS
     }
 
     // =========================================================================
     // 6. range
     // =========================================================================
 
-    @Test
-    @DisplayName("range returns elements within inclusive bounds")
-    fun rangeInclusive() {
+    suite.add("tree_set/range_inclusive") {
         val s = TreeSet((1..10).toList())
-        assertEquals(listOf(3, 4, 5, 6, 7), s.range(3, 7))
+        expect(s.range(3, 7)).toEqual(listOf(3, 4, 5, 6, 7))
+        Verdict.PASS
     }
 
-    @Test
-    @DisplayName("range with equal bounds returns single element")
-    fun rangeSingleElement() {
+    suite.add("tree_set/range_single_element") {
         val s = TreeSet(listOf(10, 20, 30))
-        assertEquals(listOf(20), s.range(20, 20))
+        expect(s.range(20, 20)).toEqual(listOf(20))
+        Verdict.PASS
     }
 
-    @Test
-    @DisplayName("range returns empty list when no elements fall in range")
-    fun rangeMiss() {
+    suite.add("tree_set/range_miss") {
         val s = TreeSet(listOf(1, 2, 3))
-        assertTrue(s.range(5, 10).isEmpty())
+        expect(s.range(5, 10).isEmpty()).toBeTrue()
+        Verdict.PASS
     }
 
-    @Test
-    @DisplayName("range exclusive bounds exclude endpoints")
-    fun rangeExclusive() {
+    suite.add("tree_set/range_exclusive") {
         val s = TreeSet(listOf(1, 2, 3, 4, 5))
-        assertEquals(listOf(2, 3, 4), s.range(1, 5, inclusive = false))
+        expect(s.range(1, 5, inclusive = false)).toEqual(listOf(2, 3, 4))
+        Verdict.PASS
     }
 
     // =========================================================================
     // 7. toList / toSortedArray
     // =========================================================================
 
-    @Test
-    @DisplayName("toList returns elements in ascending order")
-    fun toListSorted() {
+    suite.add("tree_set/to_list_sorted") {
         val s = TreeSet(listOf(5, 3, 7, 1, 4, 6, 8))
-        assertEquals(listOf(1, 3, 4, 5, 6, 7, 8), s.toList())
-        assertEquals(s.toList(), s.toSortedArray())
+        expect(s.toList()).toEqual(listOf(1, 3, 4, 5, 6, 7, 8))
+        expect(s.toSortedArray()).toEqual(s.toList())
+        Verdict.PASS
     }
 
     // =========================================================================
     // 8. Set algebra
     // =========================================================================
 
-    @Test
-    @DisplayName("union combines all elements from both sets")
-    fun union() {
+    suite.add("tree_set/union") {
         val a = TreeSet(listOf(1, 3, 5))
         val b = TreeSet(listOf(2, 3, 4))
-        assertEquals(listOf(1, 2, 3, 4, 5), a.union(b).toList())
+        expect(a.union(b).toList()).toEqual(listOf(1, 2, 3, 4, 5))
+        Verdict.PASS
     }
 
-    @Test
-    @DisplayName("intersection keeps only shared elements")
-    fun intersection() {
+    suite.add("tree_set/intersection") {
         val a = TreeSet(listOf(1, 2, 3, 4, 5))
         val b = TreeSet(listOf(3, 4, 5, 6, 7))
-        assertEquals(listOf(3, 4, 5), a.intersection(b).toList())
+        expect(a.intersection(b).toList()).toEqual(listOf(3, 4, 5))
+        Verdict.PASS
     }
 
-    @Test
-    @DisplayName("intersection of disjoint sets is empty")
-    fun intersectionDisjoint() {
+    suite.add("tree_set/intersection_disjoint") {
         val a = TreeSet(listOf(1, 2, 3))
         val b = TreeSet(listOf(4, 5, 6))
-        assertTrue(a.intersection(b).isEmpty)
+        expect(a.intersection(b).isEmpty).toBeTrue()
+        Verdict.PASS
     }
 
-    @Test
-    @DisplayName("difference removes elements present in other")
-    fun difference() {
+    suite.add("tree_set/difference") {
         val a = TreeSet(listOf(1, 2, 3, 4, 5))
         val b = TreeSet(listOf(3, 4, 5, 6, 7))
-        assertEquals(listOf(1, 2), a.difference(b).toList())
+        expect(a.difference(b).toList()).toEqual(listOf(1, 2))
+        Verdict.PASS
     }
 
-    @Test
-    @DisplayName("symmetricDifference keeps elements in exactly one set")
-    fun symmetricDifference() {
+    suite.add("tree_set/symmetric_difference") {
         val a = TreeSet(listOf(1, 2, 3, 4))
         val b = TreeSet(listOf(3, 4, 5, 6))
-        assertEquals(listOf(1, 2, 5, 6), a.symmetricDifference(b).toList())
+        expect(a.symmetricDifference(b).toList()).toEqual(listOf(1, 2, 5, 6))
+        Verdict.PASS
     }
 
-    @Test
-    @DisplayName("Set algebra operations do not mutate operands")
-    fun algebraDoesNotMutate() {
+    suite.add("tree_set/algebra_does_not_mutate") {
         val a = TreeSet(listOf(1, 2, 3))
         val b = TreeSet(listOf(2, 3, 4))
-        a.union(b); a.intersection(b); a.difference(b); a.symmetricDifference(b)
-        assertEquals(3, a.size)
-        assertEquals(3, b.size)
+        a.union(b)
+        a.intersection(b)
+        a.difference(b)
+        a.symmetricDifference(b)
+        expect(a.size).toBe(3)
+        expect(b.size).toBe(3)
+        Verdict.PASS
     }
 
     // =========================================================================
     // 9. Predicates
     // =========================================================================
 
-    @Test
-    @DisplayName("isSubset returns true when all elements are in other")
-    fun isSubset() {
+    suite.add("tree_set/is_subset") {
         val sub = TreeSet(listOf(2, 3))
         val sup = TreeSet(listOf(1, 2, 3, 4))
-        assertTrue(sub.isSubset(sup))
-        assertFalse(sup.isSubset(sub))
+        expect(sub.isSubset(sup)).toBeTrue()
+        expect(sup.isSubset(sub)).toBeFalse()
+        Verdict.PASS
     }
 
-    @Test
-    @DisplayName("isSuperset is the reverse of isSubset")
-    fun isSuperset() {
+    suite.add("tree_set/is_superset") {
         val small = TreeSet(listOf(2, 3))
         val large = TreeSet(listOf(1, 2, 3, 4))
-        assertTrue(large.isSuperset(small))
-        assertFalse(small.isSuperset(large))
+        expect(large.isSuperset(small)).toBeTrue()
+        expect(small.isSuperset(large)).toBeFalse()
+        Verdict.PASS
     }
 
-    @Test
-    @DisplayName("empty set is subset of every set")
-    fun emptyIsSubset() {
+    suite.add("tree_set/empty_is_subset") {
         val empty = TreeSet<Int>()
-        val some  = TreeSet(listOf(1, 2))
-        assertTrue(empty.isSubset(some))
-        assertFalse(some.isSubset(empty))
+        val some = TreeSet(listOf(1, 2))
+        expect(empty.isSubset(some)).toBeTrue()
+        expect(some.isSubset(empty)).toBeFalse()
+        Verdict.PASS
     }
 
-    @Test
-    @DisplayName("isDisjoint returns true for non-overlapping sets")
-    fun isDisjoint() {
+    suite.add("tree_set/is_disjoint") {
         val a = TreeSet(listOf(1, 2, 3))
         val b = TreeSet(listOf(4, 5, 6))
-        assertTrue(a.isDisjoint(b))
+        expect(a.isDisjoint(b)).toBeTrue()
+        Verdict.PASS
     }
 
-    @Test
-    @DisplayName("isDisjoint returns false for overlapping sets")
-    fun isDisjointOverlap() {
+    suite.add("tree_set/is_disjoint_overlap") {
         val a = TreeSet(listOf(1, 2, 3))
         val b = TreeSet(listOf(3, 4, 5))
-        assertFalse(a.isDisjoint(b))
+        expect(a.isDisjoint(b)).toBeFalse()
+        Verdict.PASS
     }
 
     // =========================================================================
     // 10. equals / hashCode
     // =========================================================================
 
-    @Test
-    @DisplayName("Two TreeSets with same elements are equal")
-    fun equalsBasic() {
+    suite.add("tree_set/equals_basic") {
         val a = TreeSet(listOf(1, 2, 3))
         val b = TreeSet(listOf(3, 2, 1))
-        assertEquals(a, b)
-        assertEquals(a.hashCode(), b.hashCode())
+        expect(a).toBe(b)
+        expect(a.hashCode()).toBe(b.hashCode())
+        Verdict.PASS
     }
 
-    @Test
-    @DisplayName("TreeSets with different elements are not equal")
-    fun notEqual() {
+    suite.add("tree_set/not_equal") {
         val a = TreeSet(listOf(1, 2, 3))
         val b = TreeSet(listOf(1, 2, 4))
-        assertNotEquals(a, b)
+        expect(a).not().toBe(b)
+        Verdict.PASS
     }
 
     // =========================================================================
     // 11. Iteration order
     // =========================================================================
 
-    @Test
-    @DisplayName("Iterator yields elements in ascending order")
-    fun iterationOrder() {
+    suite.add("tree_set/iteration_order") {
         val s = TreeSet(listOf(5, 2, 8, 1, 9, 3))
-        assertEquals(listOf(1, 2, 3, 5, 8, 9), s.toList())
+        expect(s.toList()).toEqual(listOf(1, 2, 3, 5, 8, 9))
+        Verdict.PASS
     }
 
     // =========================================================================
     // 12. Stress test
     // =========================================================================
 
-    @Test
-    @DisplayName("Stress: 1000 operations with reference java.util.TreeSet")
-    fun stressTest() {
+    suite.add("tree_set/stress_test") {
         val our = TreeSet<Int>()
         val ref = java.util.TreeSet<Int>()
         val rng = java.util.Random(314)
@@ -398,27 +365,37 @@ class TreeSetTest {
         // Phase 1: 500 inserts
         repeat(500) {
             val k = rng.nextInt(300)
-            our.add(k); ref.add(k)
+            our.add(k)
+            ref.add(k)
         }
-        assertEquals(ref.size, our.size)
-        assertEquals(ref.toList(), our.toList())
+        expect(our.size).toBe(ref.size)
+        expect(our.toList()).toEqual(ref.toList())
 
         // Phase 2: 200 deletes
         val keys = ref.toList().take(200)
-        for (k in keys) { our.remove(k); ref.remove(k) }
-        assertEquals(ref.size, our.size)
+        for (k in keys) {
+            our.remove(k)
+            ref.remove(k)
+        }
+        expect(our.size).toBe(ref.size)
 
         // Phase 3: 300 mixed ops
         repeat(300) {
             val k = rng.nextInt(600)
-            if (rng.nextBoolean()) { our.add(k); ref.add(k) }
-            else if (ref.contains(k)) { our.remove(k); ref.remove(k) }
+            if (rng.nextBoolean()) {
+                our.add(k)
+                ref.add(k)
+            } else if (ref.contains(k)) {
+                our.remove(k)
+                ref.remove(k)
+            }
         }
-        assertEquals(ref.size, our.size)
-        assertEquals(ref.toList(), our.toList())
+        expect(our.size).toBe(ref.size)
+        expect(our.toList()).toEqual(ref.toList())
 
         // Phase 4: min/max match
-        assertEquals(ref.first(), our.min())
-        assertEquals(ref.last(), our.max())
+        expect(our.min()).toBe(ref.first())
+        expect(our.max()).toBe(ref.last())
+        Verdict.PASS
     }
 }

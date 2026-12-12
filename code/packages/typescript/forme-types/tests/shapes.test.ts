@@ -10,7 +10,7 @@
  * authoring a stage that needs to construct a value of a given kind.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import {
   EMPTY_INTERACTIVITY,
   EMPTY_STYLE,

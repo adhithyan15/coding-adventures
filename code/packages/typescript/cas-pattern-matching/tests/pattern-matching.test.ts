@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import { ADD, COS, LIST, MUL, POW, SIN, app, int, numberNode, rational, stringNode, sym } from "@coding-adventures/symbolic-ir";
 import {
   Bindings,
@@ -14,7 +14,7 @@ import {
   rewrite,
   rule,
   ruleDelayed,
-} from "../src/index";
+} from "../src/index.js";
 
 describe("blank", () => {
   it("matches unconstrained nodes", () => {

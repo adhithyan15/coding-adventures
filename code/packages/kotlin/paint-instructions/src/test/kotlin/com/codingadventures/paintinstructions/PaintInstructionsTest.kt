@@ -1,78 +1,179 @@
 package com.codingadventures.paintinstructions
 
-import org.junit.jupiter.api.Test
-import org.junit.jupiter.api.assertThrows
-import kotlin.test.assertEquals
-import kotlin.test.assertNotEquals
-import kotlin.test.assertIs
-import kotlin.test.assertTrue
+import com.codingadventures.testbootstrapkt.l0.BootstrapAssertionError
+import com.codingadventures.testbootstrapkt.l0.FailureIds
+import com.codingadventures.testbootstrapkt.l0.L0Runner
+import com.codingadventures.testbootstrapkt.l0.Suite
+import com.codingadventures.testbootstrapkt.l0.Verdict
+import com.codingadventures.testbootstrapkt.l0.expect
+import com.codingadventures.testbootstrapkt.l0.expectThrown
+import kotlin.system.exitProcess
+
+internal fun Suite.registerTest(id: String, body: () -> Unit) {
+    add(id) { _ ->
+        try {
+            body()
+            Verdict.PASS
+        } catch (e: BootstrapAssertionError) {
+            Verdict.fail(FailureIds.NOT_DEEP_EQUAL, e.message)
+        }
+    }
+}
 
 /**
  * Tests for the paint-instructions package.
  *
- * We aim for ≥ 90 % line coverage.  Every public API function and every sealed
- * class branch is exercised.  The tests are grouped by type and labelled with
- * their equivalence class so it's clear what each test proves.
- *
- * ## Testing philosophy
- *
- * A paint-instructions package is foundational: it has no dependencies of its
- * own and every higher-level package (barcode-2d, paint-vm backends, …) relies
- * on it.  Bugs here propagate everywhere.  So we test every function, every
- * default, every error path, and every sealed class variant.
+ * Every public API function and every sealed class branch is exercised.
  */
-class PaintInstructionsTest {
+object PaintInstructionsTest {
+
+    @JvmStatic
+    fun main(args: Array<String>) {
+        val suite = Suite()
+        register(suite)
+        exitProcess(L0Runner.runMain(suite, args))
+    }
+
+    fun register(suite: Suite) {
+        // VERSION
+        suite.registerTest("PaintInstructionsTest/VERSION_is_0_1_0", ::versionIs010)
+
+        // PathCommand
+        suite.registerTest("PaintInstructionsTest/PathCommand_MoveTo_stores_x_and_y", ::pathCommandMoveToStoresXAndY)
+        suite.registerTest("PaintInstructionsTest/PathCommand_LineTo_stores_x_and_y", ::pathCommandLineToStoresXAndY)
+        suite.registerTest("PaintInstructionsTest/PathCommand_ClosePath_is_a_singleton_data_object", ::pathCommandClosePathIsSingleton)
+        suite.registerTest("PaintInstructionsTest/PathCommand_MoveTo_equality_uses_structural_equality", ::pathCommandMoveToEquality)
+        suite.registerTest("PaintInstructionsTest/PathCommand_MoveTo_inequality_on_different_coordinates", ::pathCommandMoveToInequality)
+        suite.registerTest("PaintInstructionsTest/PathCommand_when_expression_is_exhaustive_at_compile_time", ::pathCommandWhenExhaustive)
+
+        // PaintColorRGBA8
+        suite.registerTest("PaintInstructionsTest/PaintColorRGBA8_stores_all_four_channels", ::paintColorRGBA8StoresAllFourChannels)
+        suite.registerTest("PaintInstructionsTest/PaintColorRGBA8_equality_uses_structural_equality", ::paintColorRGBA8Equality)
+        suite.registerTest("PaintInstructionsTest/PaintColorRGBA8_inequality_on_different_alpha", ::paintColorRGBA8Inequality)
+
+        // parseColorRGBA8
+        suite.registerTest("PaintInstructionsTest/parseColorRGBA8_parses_3_digit_rgb_shorthand", ::parseColor3Digit)
+        suite.registerTest("PaintInstructionsTest/parseColorRGBA8_parses_4_digit_rgba_shorthand", ::parseColor4Digit)
+        suite.registerTest("PaintInstructionsTest/parseColorRGBA8_parses_6_digit_rrggbb_with_full_alpha", ::parseColor6Digit)
+        suite.registerTest("PaintInstructionsTest/parseColorRGBA8_parses_8_digit_rrggbbaa", ::parseColor8Digit)
+        suite.registerTest("PaintInstructionsTest/parseColorRGBA8_is_case_insensitive", ::parseColorCaseInsensitive)
+        suite.registerTest("PaintInstructionsTest/parseColorRGBA8_trims_whitespace", ::parseColorTrimsWhitespace)
+        suite.registerTest("PaintInstructionsTest/parseColorRGBA8_throws_without_leading_hash", ::parseColorThrowsWithoutHash)
+        suite.registerTest("PaintInstructionsTest/parseColorRGBA8_throws_for_5_digit_string", ::parseColorThrows5Digit)
+        suite.registerTest("PaintInstructionsTest/parseColorRGBA8_parses_black_correctly", ::parseColorBlack)
+        suite.registerTest("PaintInstructionsTest/parseColorRGBA8_parses_fully_transparent_colour", ::parseColorTransparent)
+
+        // PaintInstruction
+        suite.registerTest("PaintInstructionsTest/PaintInstruction_PaintRect_stores_geometry_and_fill", ::paintInstructionRectStoresFields)
+        suite.registerTest("PaintInstructionsTest/PaintInstruction_PaintRect_default_metadata_is_emptyMap", ::paintInstructionRectDefaultMetadata)
+        suite.registerTest("PaintInstructionsTest/PaintInstruction_PaintRect_stores_custom_metadata", ::paintInstructionRectCustomMetadata)
+        suite.registerTest("PaintInstructionsTest/PaintInstruction_PaintPath_stores_commands_and_fill", ::paintInstructionPathStoresFields)
+        suite.registerTest("PaintInstructionsTest/PaintInstruction_PaintPath_default_metadata_is_emptyMap", ::paintInstructionPathDefaultMetadata)
+        suite.registerTest("PaintInstructionsTest/PaintInstruction_when_expression_exhaustive", ::paintInstructionWhenExhaustive)
+
+        // paintRect helper
+        suite.registerTest("PaintInstructionsTest/paintRect_returns_PaintRect_with_correct_fields", ::paintRectHelperFields)
+        suite.registerTest("PaintInstructionsTest/paintRect_defaults_fill_to_black_when_blank", ::paintRectHelperBlankFill)
+        suite.registerTest("PaintInstructionsTest/paintRect_defaults_fill_to_black_when_only_whitespace", ::paintRectHelperWhitespaceFill)
+        suite.registerTest("PaintInstructionsTest/paintRect_with_all_defaults", ::paintRectHelperDefaults)
+        suite.registerTest("PaintInstructionsTest/paintRect_stores_metadata", ::paintRectHelperMetadata)
+
+        // paintPath helper
+        suite.registerTest("PaintInstructionsTest/paintPath_returns_PaintPath_with_correct_fields", ::paintPathHelperFields)
+        suite.registerTest("PaintInstructionsTest/paintPath_defaults_fill_to_black_when_blank", ::paintPathHelperBlankFill)
+        suite.registerTest("PaintInstructionsTest/paintPath_stores_metadata", ::paintPathHelperMetadata)
+
+        // createScene helper
+        suite.registerTest("PaintInstructionsTest/createScene_stores_all_fields", ::createSceneStoresAllFields)
+        suite.registerTest("PaintInstructionsTest/createScene_defaults_background_to_white_when_blank", ::createSceneBlankBackground)
+        suite.registerTest("PaintInstructionsTest/createScene_defaults_background_to_white_when_whitespace", ::createSceneWhitespaceBackground)
+        suite.registerTest("PaintInstructionsTest/createScene_defaults_instructions_to_empty_list", ::createSceneDefaultInstructions)
+        suite.registerTest("PaintInstructionsTest/createScene_defaults_metadata_to_empty_map", ::createSceneDefaultMetadata)
+
+        // PaintScene
+        suite.registerTest("PaintInstructionsTest/PaintScene_equality_based_on_content", ::paintSceneEquality)
+        suite.registerTest("PaintInstructionsTest/PaintScene_inequality_when_width_differs", ::paintSceneInequality)
+        suite.registerTest("PaintInstructionsTest/PaintScene_copy_preserves_unchanged_fields", ::paintSceneCopy)
+
+        // Integration
+        suite.registerTest("PaintInstructionsTest/full_scene_with_rect_and_path_instructions", ::fullSceneWithRectAndPath)
+        suite.registerTest("PaintInstructionsTest/scene_instruction_list_is_immutable_under_copy", ::sceneInstructionListCopy)
+
+        // Edge cases
+        suite.registerTest("PaintInstructionsTest/paintRect_with_zero_dimensions_is_valid", ::paintRectZeroDimensions)
+        suite.registerTest("PaintInstructionsTest/paintPath_with_empty_command_list_is_valid", ::paintPathEmptyCommands)
+        suite.registerTest("PaintInstructionsTest/createScene_with_zero_dimensions_is_valid", ::createSceneZeroDimensions)
+        suite.registerTest("PaintInstructionsTest/parseColorRGBA8_mixed_case_channel_digits", ::parseColorMixedCase)
+
+        // PaintRect stroke
+        suite.registerTest("PaintInstructionsTest/PaintRect_stroke_and_strokeWidth_default_to_empty_and_zero", ::paintRectStrokeDefaults)
+        suite.registerTest("PaintInstructionsTest/PaintRect_stroke_and_strokeWidth_are_stored_when_provided", ::paintRectStrokeStored)
+
+        // Transform2D
+        suite.registerTest("PaintInstructionsTest/Transform2D_IDENTITY_reports_isIdentity_true", ::transform2dIdentityTrue)
+        suite.registerTest("PaintInstructionsTest/Transform2D_non_identity_reports_isIdentity_false", ::transform2dIdentityFalse)
+
+        // PaintGlyphPlacement
+        suite.registerTest("PaintInstructionsTest/PaintGlyphPlacement_stores_glyphId_x_y", ::paintGlyphPlacementStoresFields)
+
+        // PaintLine
+        suite.registerTest("PaintInstructionsTest/paintLine_stores_endpoints_stroke_and_strokeWidth", ::paintLineStoresFields)
+
+        // PaintGlyphRun
+        suite.registerTest("PaintInstructionsTest/paintGlyphRun_stores_glyphs_fontRef_fontSize_fill", ::paintGlyphRunStoresFields)
+
+        // PaintGroup
+        suite.registerTest("PaintInstructionsTest/paintGroup_has_no_transform_and_no_opacity_by_default", ::paintGroupDefaults)
+        suite.registerTest("PaintInstructionsTest/paintGroup_preserves_children_in_order", ::paintGroupPreservesChildren)
+        suite.registerTest("PaintInstructionsTest/PaintGroup_explicit_transform_and_opacity_are_stored", ::paintGroupExplicitTransformAndOpacity)
+
+        // PaintClip
+        suite.registerTest("PaintInstructionsTest/paintClip_stores_clip_bounds_and_children", ::paintClipStoresBoundsAndChildren)
+
+        // PaintLayer
+        suite.registerTest("PaintInstructionsTest/paintLayer_has_no_filters_and_no_transform_opacity_blendMode_by_default", ::paintLayerDefaults)
+        suite.registerTest("PaintInstructionsTest/PaintLayer_hasFilters_can_be_set_explicitly", ::paintLayerHasFiltersExplicit)
+    }
 
     // =========================================================================
     // VERSION
     // =========================================================================
 
-    @Test
-    fun `VERSION is 0_1_0`() {
-        assertEquals("0.1.0", VERSION)
+    private fun versionIs010() {
+        expect(VERSION).toBe("0.1.0")
     }
 
     // =========================================================================
     // PathCommand sealed hierarchy
     // =========================================================================
 
-    @Test
-    fun `PathCommand MoveTo stores x and y`() {
+    private fun pathCommandMoveToStoresXAndY() {
         val cmd = PathCommand.MoveTo(3.5, 7.25)
-        assertEquals(3.5, cmd.x)
-        assertEquals(7.25, cmd.y)
+        expect(cmd.x).toBe(3.5)
+        expect(cmd.y).toBe(7.25)
     }
 
-    @Test
-    fun `PathCommand LineTo stores x and y`() {
+    private fun pathCommandLineToStoresXAndY() {
         val cmd = PathCommand.LineTo(100.0, 200.0)
-        assertEquals(100.0, cmd.x)
-        assertEquals(200.0, cmd.y)
+        expect(cmd.x).toBe(100.0)
+        expect(cmd.y).toBe(200.0)
     }
 
-    @Test
-    fun `PathCommand ClosePath is a singleton data object`() {
-        // data object means every reference is the same object.
+    private fun pathCommandClosePathIsSingleton() {
         val a = PathCommand.ClosePath
         val b = PathCommand.ClosePath
-        assertEquals(a, b)
+        expect(a).toBe(b)
     }
 
-    @Test
-    fun `PathCommand MoveTo equality uses structural equality`() {
-        // Two MoveTos with the same coordinates are equal.
-        assertEquals(PathCommand.MoveTo(1.0, 2.0), PathCommand.MoveTo(1.0, 2.0))
+    private fun pathCommandMoveToEquality() {
+        expect(PathCommand.MoveTo(1.0, 2.0)).toBe(PathCommand.MoveTo(1.0, 2.0))
     }
 
-    @Test
-    fun `PathCommand MoveTo inequality on different coordinates`() {
-        assertNotEquals(PathCommand.MoveTo(1.0, 2.0), PathCommand.MoveTo(1.0, 3.0))
+    private fun pathCommandMoveToInequality() {
+        expect(PathCommand.MoveTo(1.0, 2.0)).not().toBe(PathCommand.MoveTo(1.0, 3.0))
     }
 
-    @Test
-    fun `PathCommand when expression is exhaustive at compile time`() {
-        // This test just exercises the when — if a new variant is added and
-        // this when is not updated, the code won't compile.
+    private fun pathCommandWhenExhaustive() {
         val cmds: List<PathCommand> = listOf(
             PathCommand.MoveTo(0.0, 0.0),
             PathCommand.LineTo(10.0, 0.0),
@@ -85,157 +186,130 @@ class PaintInstructionsTest {
                 is PathCommand.ClosePath -> "close"
             }
         }
-        assertEquals(listOf("move", "line", "close"), kinds)
+        expect(kinds).toBe(listOf("move", "line", "close"))
     }
 
     // =========================================================================
     // PaintColorRGBA8
     // =========================================================================
 
-    @Test
-    fun `PaintColorRGBA8 stores all four channels`() {
+    private fun paintColorRGBA8StoresAllFourChannels() {
         val c = PaintColorRGBA8(r = 10, g = 20, b = 30, a = 200)
-        assertEquals(10, c.r)
-        assertEquals(20, c.g)
-        assertEquals(30, c.b)
-        assertEquals(200, c.a)
+        expect(c.r).toBe(10)
+        expect(c.g).toBe(20)
+        expect(c.b).toBe(30)
+        expect(c.a).toBe(200)
     }
 
-    @Test
-    fun `PaintColorRGBA8 equality uses structural equality`() {
+    private fun paintColorRGBA8Equality() {
         val c1 = PaintColorRGBA8(255, 0, 0, 255)
         val c2 = PaintColorRGBA8(255, 0, 0, 255)
-        assertEquals(c1, c2)
+        expect(c1).toBe(c2)
     }
 
-    @Test
-    fun `PaintColorRGBA8 inequality on different alpha`() {
-        assertNotEquals(
-            PaintColorRGBA8(255, 0, 0, 255),
-            PaintColorRGBA8(255, 0, 0, 128),
-        )
+    private fun paintColorRGBA8Inequality() {
+        expect(PaintColorRGBA8(255, 0, 0, 255))
+            .not()
+            .toBe(PaintColorRGBA8(255, 0, 0, 128))
     }
 
     // =========================================================================
     // parseColorRGBA8
     // =========================================================================
 
-    @Test
-    fun `parseColorRGBA8 parses 3-digit rgb shorthand`() {
-        // #f00 → red with full alpha
+    private fun parseColor3Digit() {
         val c = parseColorRGBA8("#f00")
-        assertEquals(PaintColorRGBA8(0xff, 0x00, 0x00, 0xff), c)
+        expect(c).toBe(PaintColorRGBA8(0xff, 0x00, 0x00, 0xff))
     }
 
-    @Test
-    fun `parseColorRGBA8 parses 4-digit rgba shorthand`() {
-        // #f008 → red with alpha 0x88 = 136
+    private fun parseColor4Digit() {
         val c = parseColorRGBA8("#f008")
-        assertEquals(PaintColorRGBA8(0xff, 0x00, 0x00, 0x88), c)
+        expect(c).toBe(PaintColorRGBA8(0xff, 0x00, 0x00, 0x88))
     }
 
-    @Test
-    fun `parseColorRGBA8 parses 6-digit rrggbb with full alpha`() {
+    private fun parseColor6Digit() {
         val c = parseColorRGBA8("#ffffff")
-        assertEquals(PaintColorRGBA8(255, 255, 255, 255), c)
+        expect(c).toBe(PaintColorRGBA8(255, 255, 255, 255))
     }
 
-    @Test
-    fun `parseColorRGBA8 parses 8-digit rrggbbaa`() {
+    private fun parseColor8Digit() {
         val c = parseColorRGBA8("#ff000080")
-        assertEquals(PaintColorRGBA8(255, 0, 0, 128), c)
+        expect(c).toBe(PaintColorRGBA8(255, 0, 0, 128))
     }
 
-    @Test
-    fun `parseColorRGBA8 is case-insensitive`() {
-        // Upper-case hex digits are valid CSS.
-        assertEquals(parseColorRGBA8("#FFFFFF"), parseColorRGBA8("#ffffff"))
+    private fun parseColorCaseInsensitive() {
+        expect(parseColorRGBA8("#FFFFFF")).toBe(parseColorRGBA8("#ffffff"))
     }
 
-    @Test
-    fun `parseColorRGBA8 trims whitespace`() {
-        assertEquals(parseColorRGBA8("#000000"), parseColorRGBA8("  #000000  "))
+    private fun parseColorTrimsWhitespace() {
+        expect(parseColorRGBA8("#000000")).toBe(parseColorRGBA8("  #000000  "))
     }
 
-    @Test
-    fun `parseColorRGBA8 throws without leading hash`() {
-        assertThrows<IllegalArgumentException> {
-            parseColorRGBA8("000000")
-        }
+    private fun parseColorThrowsWithoutHash() {
+        expectThrown { parseColorRGBA8("000000") }.toThrow<IllegalArgumentException>()
     }
 
-    @Test
-    fun `parseColorRGBA8 throws for 5-digit string`() {
-        assertThrows<IllegalArgumentException> {
-            parseColorRGBA8("#12345")
-        }
+    private fun parseColorThrows5Digit() {
+        expectThrown { parseColorRGBA8("#12345") }.toThrow<IllegalArgumentException>()
     }
 
-    @Test
-    fun `parseColorRGBA8 parses black correctly`() {
+    private fun parseColorBlack() {
         val c = parseColorRGBA8("#000")
-        assertEquals(PaintColorRGBA8(0, 0, 0, 255), c)
+        expect(c).toBe(PaintColorRGBA8(0, 0, 0, 255))
     }
 
-    @Test
-    fun `parseColorRGBA8 parses fully transparent colour`() {
+    private fun parseColorTransparent() {
         val c = parseColorRGBA8("#00000000")
-        assertEquals(PaintColorRGBA8(0, 0, 0, 0), c)
+        expect(c).toBe(PaintColorRGBA8(0, 0, 0, 0))
     }
 
     // =========================================================================
     // PaintInstruction sealed hierarchy
     // =========================================================================
 
-    @Test
-    fun `PaintInstruction PaintRect stores geometry and fill`() {
+    private fun paintInstructionRectStoresFields() {
         val r = PaintInstruction.PaintRect(x = 5, y = 10, width = 20, height = 30, fill = "#ff0000")
-        assertEquals(5, r.x)
-        assertEquals(10, r.y)
-        assertEquals(20, r.width)
-        assertEquals(30, r.height)
-        assertEquals("#ff0000", r.fill)
+        expect(r.x).toBe(5)
+        expect(r.y).toBe(10)
+        expect(r.width).toBe(20)
+        expect(r.height).toBe(30)
+        expect(r.fill).toBe("#ff0000")
     }
 
-    @Test
-    fun `PaintInstruction PaintRect default metadata is emptyMap`() {
+    private fun paintInstructionRectDefaultMetadata() {
         val r = PaintInstruction.PaintRect(0, 0, 10, 10, "#000")
-        assertEquals(emptyMap(), r.metadata)
+        expect(r.metadata).toBe(emptyMap<String, String>())
     }
 
-    @Test
-    fun `PaintInstruction PaintRect stores custom metadata`() {
+    private fun paintInstructionRectCustomMetadata() {
         val r = PaintInstruction.PaintRect(
-            0, 0, 10, 10, "#000",
+            0,
+            0,
+            10,
+            10,
+            "#000",
             metadata = mapOf("role" to "finder"),
         )
-        assertEquals("finder", r.metadata["role"])
+        expect(r.metadata["role"]).toBe("finder")
     }
 
-    @Test
-    fun `PaintInstruction PaintPath stores commands and fill`() {
+    private fun paintInstructionPathStoresFields() {
         val cmds = listOf(
             PathCommand.MoveTo(0.0, 0.0),
             PathCommand.LineTo(10.0, 0.0),
             PathCommand.ClosePath,
         )
         val p = PaintInstruction.PaintPath(commands = cmds, fill = "#0000ff")
-        assertEquals(cmds, p.commands)
-        assertEquals("#0000ff", p.fill)
+        expect(p.commands).toBe(cmds)
+        expect(p.fill).toBe("#0000ff")
     }
 
-    @Test
-    fun `PaintInstruction PaintPath default metadata is emptyMap`() {
+    private fun paintInstructionPathDefaultMetadata() {
         val p = PaintInstruction.PaintPath(emptyList(), "#000")
-        assertEquals(emptyMap(), p.metadata)
+        expect(p.metadata).toBe(emptyMap<String, String>())
     }
 
-    @Test
-    fun `PaintInstruction when expression exhaustive`() {
-        // Deliberately exercises every permitted subtype with no `else`
-        // branch: adding an eighth subtype to PaintInstruction should make
-        // this fail to compile (exhaustiveness check), not fail silently at
-        // runtime -- that's the whole point of a sealed class.
+    private fun paintInstructionWhenExhaustive() {
         val instructions: List<PaintInstruction> = listOf(
             PaintInstruction.PaintRect(0, 0, 10, 10, "#000"),
             PaintInstruction.PaintPath(emptyList(), "#fff"),
@@ -256,80 +330,71 @@ class PaintInstructionsTest {
                 is PaintInstruction.PaintLayer -> "layer"
             }
         }
-        assertEquals(listOf("rect", "path", "line", "glyph_run", "group", "clip", "layer"), kinds)
+        expect(kinds).toBe(listOf("rect", "path", "line", "glyph_run", "group", "clip", "layer"))
     }
 
     // =========================================================================
     // paintRect helper
     // =========================================================================
 
-    @Test
-    fun `paintRect returns PaintRect with correct fields`() {
+    private fun paintRectHelperFields() {
         val r = paintRect(x = 1, y = 2, width = 3, height = 4, fill = "#aabbcc")
-        assertIs<PaintInstruction.PaintRect>(r)
-        assertEquals(1, r.x)
-        assertEquals(2, r.y)
-        assertEquals(3, r.width)
-        assertEquals(4, r.height)
-        assertEquals("#aabbcc", r.fill)
+        expect(r).toBeInstanceOf<PaintInstruction.PaintRect>()
+        expect(r.x).toBe(1)
+        expect(r.y).toBe(2)
+        expect(r.width).toBe(3)
+        expect(r.height).toBe(4)
+        expect(r.fill).toBe("#aabbcc")
     }
 
-    @Test
-    fun `paintRect defaults fill to black when blank`() {
+    private fun paintRectHelperBlankFill() {
         val r = paintRect(0, 0, 10, 10, fill = "")
-        assertEquals("#000000", r.fill)
+        expect(r.fill).toBe("#000000")
     }
 
-    @Test
-    fun `paintRect defaults fill to black when only whitespace`() {
+    private fun paintRectHelperWhitespaceFill() {
         val r = paintRect(0, 0, 10, 10, fill = "   ")
-        assertEquals("#000000", r.fill)
+        expect(r.fill).toBe("#000000")
     }
 
-    @Test
-    fun `paintRect with all defaults`() {
+    private fun paintRectHelperDefaults() {
         val r = paintRect(0, 0, 5, 5)
-        assertEquals("#000000", r.fill)
-        assertEquals(emptyMap(), r.metadata)
+        expect(r.fill).toBe("#000000")
+        expect(r.metadata).toBe(emptyMap<String, String>())
     }
 
-    @Test
-    fun `paintRect stores metadata`() {
+    private fun paintRectHelperMetadata() {
         val r = paintRect(0, 0, 10, 10, metadata = mapOf("src" to "qr"))
-        assertEquals("qr", r.metadata["src"])
+        expect(r.metadata["src"]).toBe("qr")
     }
 
     // =========================================================================
     // paintPath helper
     // =========================================================================
 
-    @Test
-    fun `paintPath returns PaintPath with correct fields`() {
+    private fun paintPathHelperFields() {
         val cmds = listOf(PathCommand.MoveTo(0.0, 0.0), PathCommand.ClosePath)
         val p = paintPath(commands = cmds, fill = "#123456")
-        assertIs<PaintInstruction.PaintPath>(p)
-        assertEquals(cmds, p.commands)
-        assertEquals("#123456", p.fill)
+        expect(p).toBeInstanceOf<PaintInstruction.PaintPath>()
+        expect(p.commands).toBe(cmds)
+        expect(p.fill).toBe("#123456")
     }
 
-    @Test
-    fun `paintPath defaults fill to black when blank`() {
+    private fun paintPathHelperBlankFill() {
         val p = paintPath(emptyList(), fill = "")
-        assertEquals("#000000", p.fill)
+        expect(p.fill).toBe("#000000")
     }
 
-    @Test
-    fun `paintPath stores metadata`() {
+    private fun paintPathHelperMetadata() {
         val p = paintPath(emptyList(), metadata = mapOf("shape" to "hex"))
-        assertEquals("hex", p.metadata["shape"])
+        expect(p.metadata["shape"]).toBe("hex")
     }
 
     // =========================================================================
     // createScene helper
     // =========================================================================
 
-    @Test
-    fun `createScene stores all fields`() {
+    private fun createSceneStoresAllFields() {
         val instructions = listOf(paintRect(0, 0, 10, 10))
         val scene = createScene(
             width = 100,
@@ -338,82 +403,70 @@ class PaintInstructionsTest {
             instructions = instructions,
             metadata = mapOf("version" to "1"),
         )
-        assertEquals(100, scene.width)
-        assertEquals(200, scene.height)
-        assertEquals("#aabbcc", scene.background)
-        assertEquals(instructions, scene.instructions)
-        assertEquals("1", scene.metadata["version"])
+        expect(scene.width).toBe(100)
+        expect(scene.height).toBe(200)
+        expect(scene.background).toBe("#aabbcc")
+        expect(scene.instructions).toBe(instructions)
+        expect(scene.metadata["version"]).toBe("1")
     }
 
-    @Test
-    fun `createScene defaults background to white when blank`() {
+    private fun createSceneBlankBackground() {
         val scene = createScene(100, 100, background = "")
-        assertEquals("#ffffff", scene.background)
+        expect(scene.background).toBe("#ffffff")
     }
 
-    @Test
-    fun `createScene defaults background to white when whitespace`() {
+    private fun createSceneWhitespaceBackground() {
         val scene = createScene(100, 100, background = "   ")
-        assertEquals("#ffffff", scene.background)
+        expect(scene.background).toBe("#ffffff")
     }
 
-    @Test
-    fun `createScene defaults instructions to empty list`() {
+    private fun createSceneDefaultInstructions() {
         val scene = createScene(50, 50)
-        assertEquals(emptyList(), scene.instructions)
+        expect(scene.instructions).toBe(emptyList<PaintInstruction>())
     }
 
-    @Test
-    fun `createScene defaults metadata to empty map`() {
+    private fun createSceneDefaultMetadata() {
         val scene = createScene(50, 50)
-        assertEquals(emptyMap(), scene.metadata)
+        expect(scene.metadata).toBe(emptyMap<String, String>())
     }
 
     // =========================================================================
     // PaintScene data class
     // =========================================================================
 
-    @Test
-    fun `PaintScene equality based on content`() {
+    private fun paintSceneEquality() {
         val s1 = PaintScene(100, 100, "#fff", emptyList())
         val s2 = PaintScene(100, 100, "#fff", emptyList())
-        assertEquals(s1, s2)
+        expect(s1).toBe(s2)
     }
 
-    @Test
-    fun `PaintScene inequality when width differs`() {
+    private fun paintSceneInequality() {
         val s1 = PaintScene(100, 100, "#fff", emptyList())
         val s2 = PaintScene(200, 100, "#fff", emptyList())
-        assertNotEquals(s1, s2)
+        expect(s1).not().toBe(s2)
     }
 
-    @Test
-    fun `PaintScene copy preserves unchanged fields`() {
+    private fun paintSceneCopy() {
         val s1 = PaintScene(100, 200, "#fff", emptyList())
         val s2 = s1.copy(width = 300)
-        assertEquals(300, s2.width)
-        assertEquals(200, s2.height)
-        assertEquals("#fff", s2.background)
+        expect(s2.width).toBe(300)
+        expect(s2.height).toBe(200)
+        expect(s2.background).toBe("#fff")
     }
 
     // =========================================================================
     // Integration: full scene with mixed instructions
     // =========================================================================
 
-    @Test
-    fun `full scene with rect and path instructions`() {
-        // Simulate how a barcode layout engine builds a scene:
-        // 1) A background rect covering the whole canvas.
-        // 2) Dark square modules as PaintRects.
-        // 3) A hex module as a PaintPath.
-
+    private fun fullSceneWithRectAndPath() {
         val hexCommands = (0 until 6).map { i ->
             val angle = Math.toRadians(i * 60.0)
             val r = 6.0
-            if (i == 0)
+            if (i == 0) {
                 PathCommand.MoveTo(50.0 + r * kotlin.math.cos(angle), 50.0 + r * kotlin.math.sin(angle))
-            else
+            } else {
                 PathCommand.LineTo(50.0 + r * kotlin.math.cos(angle), 50.0 + r * kotlin.math.sin(angle))
+            }
         } + listOf(PathCommand.ClosePath)
 
         val instructions = listOf(
@@ -424,204 +477,180 @@ class PaintInstructionsTest {
 
         val scene = createScene(width = 210, height = 210, instructions = instructions)
 
-        assertEquals(210, scene.width)
-        assertEquals(210, scene.height)
-        assertEquals(3, scene.instructions.size)
-        assertIs<PaintInstruction.PaintRect>(scene.instructions[0])
-        assertIs<PaintInstruction.PaintRect>(scene.instructions[1])
-        assertIs<PaintInstruction.PaintPath>(scene.instructions[2])
+        expect(scene.width).toBe(210)
+        expect(scene.height).toBe(210)
+        expect(scene.instructions.size).toBe(3)
+        expect(scene.instructions[0]).toBeInstanceOf<PaintInstruction.PaintRect>()
+        expect(scene.instructions[1]).toBeInstanceOf<PaintInstruction.PaintRect>()
+        expect(scene.instructions[2]).toBeInstanceOf<PaintInstruction.PaintPath>()
 
         val path = scene.instructions[2] as PaintInstruction.PaintPath
-        // 6 vertex commands + 1 ClosePath = 7 commands
-        assertEquals(7, path.commands.size)
-        assertIs<PathCommand.MoveTo>(path.commands.first())
-        assertIs<PathCommand.ClosePath>(path.commands.last())
+        expect(path.commands.size).toBe(7)
+        expect(path.commands.first()).toBeInstanceOf<PathCommand.MoveTo>()
+        expect(path.commands.last()).toBeInstanceOf<PathCommand.ClosePath>()
     }
 
-    @Test
-    fun `scene instruction list is immutable under copy`() {
+    private fun sceneInstructionListCopy() {
         val original = createScene(
-            100, 100,
+            100,
+            100,
             instructions = listOf(paintRect(0, 0, 10, 10)),
         )
-        // Kotlin data class copy is a shallow copy — the list reference itself
-        // is copied but the list is immutable so there's no aliasing hazard.
         val modified = original.copy(width = 200)
-        assertEquals(1, modified.instructions.size)
-        assertEquals(1, original.instructions.size)
+        expect(modified.instructions.size).toBe(1)
+        expect(original.instructions.size).toBe(1)
     }
 
     // =========================================================================
     // Edge cases
     // =========================================================================
 
-    @Test
-    fun `paintRect with zero dimensions is valid`() {
-        // Some renderers may optimise away zero-size rects, but the model
-        // itself must accept them.
+    private fun paintRectZeroDimensions() {
         val r = paintRect(0, 0, 0, 0)
-        assertEquals(0, r.width)
-        assertEquals(0, r.height)
+        expect(r.width).toBe(0)
+        expect(r.height).toBe(0)
     }
 
-    @Test
-    fun `paintPath with empty command list is valid`() {
-        // An empty path draws nothing, but should not throw at construction.
+    private fun paintPathEmptyCommands() {
         val p = paintPath(emptyList())
-        assertTrue(p.commands.isEmpty())
+        expect(p.commands.isEmpty()).toBeTrue()
     }
 
-    @Test
-    fun `createScene with zero dimensions is valid`() {
+    private fun createSceneZeroDimensions() {
         val scene = createScene(0, 0)
-        assertEquals(0, scene.width)
-        assertEquals(0, scene.height)
+        expect(scene.width).toBe(0)
+        expect(scene.height).toBe(0)
     }
 
-    @Test
-    fun `parseColorRGBA8 mixed case channel digits`() {
-        // "aAbB" in mixed case should still parse.
+    private fun parseColorMixedCase() {
         val c = parseColorRGBA8("#AaBb11FF")
-        assertEquals(0xAA, c.r)
-        assertEquals(0xBB, c.g)
-        assertEquals(0x11, c.b)
-        assertEquals(0xFF, c.a)
+        expect(c.r).toBe(0xAA)
+        expect(c.g).toBe(0xBB)
+        expect(c.b).toBe(0x11)
+        expect(c.a).toBe(0xFF)
     }
 
     // =========================================================================
     // PaintRect stroke (P2D02 extension)
     // =========================================================================
 
-    @Test
-    fun `PaintRect stroke and strokeWidth default to empty and zero`() {
+    private fun paintRectStrokeDefaults() {
         val r = PaintInstruction.PaintRect(0, 0, 10, 10, "#000")
-        assertEquals("", r.stroke)
-        assertEquals(0.0, r.strokeWidth)
+        expect(r.stroke).toBe("")
+        expect(r.strokeWidth).toBe(0.0)
     }
 
-    @Test
-    fun `PaintRect stroke and strokeWidth are stored when provided`() {
+    private fun paintRectStrokeStored() {
         val r = PaintInstruction.PaintRect(0, 0, 10, 10, "", stroke = "#000000", strokeWidth = 1.5)
-        assertEquals("#000000", r.stroke)
-        assertEquals(1.5, r.strokeWidth)
+        expect(r.stroke).toBe("#000000")
+        expect(r.strokeWidth).toBe(1.5)
     }
 
     // =========================================================================
     // Transform2D
     // =========================================================================
 
-    @Test
-    fun `Transform2D IDENTITY reports isIdentity true`() {
-        assertTrue(Transform2D.IDENTITY.isIdentity())
+    private fun transform2dIdentityTrue() {
+        expect(Transform2D.IDENTITY.isIdentity()).toBeTrue()
     }
 
-    @Test
-    fun `Transform2D non-identity reports isIdentity false`() {
-        assertTrue(!Transform2D(2.0, 0.0, 0.0, 1.0, 0.0, 0.0).isIdentity())
+    private fun transform2dIdentityFalse() {
+        expect(Transform2D(2.0, 0.0, 0.0, 1.0, 0.0, 0.0).isIdentity()).toBeFalse()
     }
 
     // =========================================================================
     // PaintGlyphPlacement
     // =========================================================================
 
-    @Test
-    fun `PaintGlyphPlacement stores glyphId x y`() {
+    private fun paintGlyphPlacementStoresFields() {
         val p = PaintGlyphPlacement('h'.code, 8.0, 16.0)
-        assertEquals('h'.code, p.glyphId)
-        assertEquals(8.0, p.x)
-        assertEquals(16.0, p.y)
+        expect(p.glyphId).toBe('h'.code)
+        expect(p.x).toBe(8.0)
+        expect(p.y).toBe(16.0)
     }
 
     // =========================================================================
     // PaintInstruction.PaintLine
     // =========================================================================
 
-    @Test
-    fun `paintLine stores endpoints stroke and strokeWidth`() {
+    private fun paintLineStoresFields() {
         val line = paintLine(0.0, 0.0, 10.0, 20.0, "#000000", 1.0)
-        assertEquals(0.0, line.x1)
-        assertEquals(0.0, line.y1)
-        assertEquals(10.0, line.x2)
-        assertEquals(20.0, line.y2)
-        assertEquals("#000000", line.stroke)
-        assertEquals(1.0, line.strokeWidth)
+        expect(line.x1).toBe(0.0)
+        expect(line.y1).toBe(0.0)
+        expect(line.x2).toBe(10.0)
+        expect(line.y2).toBe(20.0)
+        expect(line.stroke).toBe("#000000")
+        expect(line.strokeWidth).toBe(1.0)
     }
 
     // =========================================================================
     // PaintInstruction.PaintGlyphRun
     // =========================================================================
 
-    @Test
-    fun `paintGlyphRun stores glyphs fontRef fontSize fill`() {
+    private fun paintGlyphRunStoresFields() {
         val glyphs = listOf(PaintGlyphPlacement('h'.code, 0.0, 0.0), PaintGlyphPlacement('i'.code, 8.0, 0.0))
         val run = paintGlyphRun(glyphs, "terminal-mono", 16.0, "#000000")
-        assertEquals(2, run.glyphs.size)
-        assertEquals("terminal-mono", run.fontRef)
-        assertEquals(16.0, run.fontSize)
-        assertEquals("#000000", run.fill)
+        expect(run.glyphs.size).toBe(2)
+        expect(run.fontRef).toBe("terminal-mono")
+        expect(run.fontSize).toBe(16.0)
+        expect(run.fill).toBe("#000000")
     }
 
     // =========================================================================
     // PaintInstruction.PaintGroup
     // =========================================================================
 
-    @Test
-    fun `paintGroup has no transform and no opacity by default`() {
+    private fun paintGroupDefaults() {
         val group = paintGroup(emptyList())
-        assertEquals(null, group.transform)
-        assertEquals(null, group.opacity)
+        expect(group.transform).toBeNull()
+        expect(group.opacity).toBeNull()
     }
 
-    @Test
-    fun `paintGroup preserves children in order`() {
+    private fun paintGroupPreservesChildren() {
         val rect = PaintInstruction.PaintRect(0, 0, 1, 1, "#000")
         val group = paintGroup(listOf(rect))
-        assertEquals(1, group.children.size)
-        assertEquals(rect, group.children[0])
+        expect(group.children.size).toBe(1)
+        expect(group.children[0]).toBe(rect)
     }
 
-    @Test
-    fun `PaintGroup explicit transform and opacity are stored`() {
+    private fun paintGroupExplicitTransformAndOpacity() {
         val group = PaintInstruction.PaintGroup(
             emptyList(),
             transform = Transform2D(2.0, 0.0, 0.0, 2.0, 0.0, 0.0),
             opacity = 0.5,
         )
-        assertEquals(2.0, group.transform?.a)
-        assertEquals(0.5, group.opacity)
+        expect(group.transform?.a).toBe(2.0)
+        expect(group.opacity).toBe(0.5)
     }
 
     // =========================================================================
     // PaintInstruction.PaintClip
     // =========================================================================
 
-    @Test
-    fun `paintClip stores clip bounds and children`() {
+    private fun paintClipStoresBoundsAndChildren() {
         val glyph = paintGlyphRun(listOf(PaintGlyphPlacement('a'.code, 0.0, 0.0)), "font", 1.0, "#000")
         val clip = paintClip(0.0, 0.0, 8.0, 16.0, listOf(glyph))
-        assertEquals(0.0, clip.x)
-        assertEquals(0.0, clip.y)
-        assertEquals(8.0, clip.width)
-        assertEquals(16.0, clip.height)
-        assertEquals(1, clip.children.size)
+        expect(clip.x).toBe(0.0)
+        expect(clip.y).toBe(0.0)
+        expect(clip.width).toBe(8.0)
+        expect(clip.height).toBe(16.0)
+        expect(clip.children.size).toBe(1)
     }
 
     // =========================================================================
     // PaintInstruction.PaintLayer
     // =========================================================================
 
-    @Test
-    fun `paintLayer has no filters and no transform opacity blendMode by default`() {
+    private fun paintLayerDefaults() {
         val layer = paintLayer(emptyList())
-        assertEquals(false, layer.hasFilters)
-        assertEquals(null, layer.blendMode)
-        assertEquals(null, layer.opacity)
-        assertEquals(null, layer.transform)
+        expect(layer.hasFilters).toBeFalse()
+        expect(layer.blendMode).toBeNull()
+        expect(layer.opacity).toBeNull()
+        expect(layer.transform).toBeNull()
     }
 
-    @Test
-    fun `PaintLayer hasFilters can be set explicitly`() {
+    private fun paintLayerHasFiltersExplicit() {
         val layer = PaintInstruction.PaintLayer(emptyList(), hasFilters = true)
-        assertTrue(layer.hasFilters)
+        expect(layer.hasFilters).toBeTrue()
     }
 }

@@ -1,0 +1,55 @@
+{
+  "method": "Pull-request runs of .github/workflows/ci.yml that succeeded on their first attempt (run_attempt == 1, conclusion success). Minutes are updated_at minus created_at, so they include queueing. p50/p90 use nearest-rank percentiles; n is the number of runs. Seeded rows were measured 2026-11-30 at the listed dates; their sampling window was not recorded. Rows added by --refresh-ci sample the 7 days ending on the date, capped at 500 runs.",
+  "schemaVersion": 1,
+  "series": [
+    {
+      "date": "2026-05-15",
+      "n": 54,
+      "p50Minutes": 5,
+      "p90Minutes": 7,
+      "source": "seed-2026-11-30"
+    },
+    {
+      "date": "2026-06-15",
+      "n": 38,
+      "p50Minutes": 5,
+      "p90Minutes": 7,
+      "source": "seed-2026-11-30"
+    },
+    {
+      "date": "2026-07-15",
+      "n": 20,
+      "p50Minutes": 9,
+      "p90Minutes": 11,
+      "source": "seed-2026-11-30"
+    },
+    {
+      "date": "2026-08-15",
+      "n": 81,
+      "p50Minutes": 11,
+      "p90Minutes": 17,
+      "source": "seed-2026-11-30"
+    },
+    {
+      "date": "2026-09-15",
+      "n": 85,
+      "p50Minutes": 21,
+      "p90Minutes": 49,
+      "source": "seed-2026-11-30"
+    },
+    {
+      "date": "2026-10-15",
+      "n": 55,
+      "p50Minutes": 53,
+      "p90Minutes": 111,
+      "source": "seed-2026-11-30"
+    },
+    {
+      "date": "2026-11-25",
+      "n": 34,
+      "p50Minutes": 120,
+      "p90Minutes": 184,
+      "source": "seed-2026-11-30"
+    }
+  ]
+}

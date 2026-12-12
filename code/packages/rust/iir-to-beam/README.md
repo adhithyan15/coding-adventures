@@ -100,7 +100,7 @@ assert_eq!(&bytes[0..4], b"FOR1");
 | `mul` | `gc_bif2 erlang:*/2` (int or float — already polymorphic) |
 | `div` (i64) | `gc_bif2 erlang:div/2` |
 | `div` (f64) | `gc_bif2 erlang:'/'/2` (BEAM03/VM-D034 — `erlang:div/2` traps on a float operand) |
-| `mod` | `gc_bif2 erlang:rem/2` (no f64 case in any current frontend) |
+| `mod` | Runtime `is_integer` checks; integer zero raises `Trap.DivZero`, otherwise `gc_bif2 erlang:rem/2` (non-integers retain `badarith`; no f64 source case) |
 | `int_to_real` | `gc_bif1 erlang:float/1` (BEAM03) |
 | `real_to_int_trunc` | `gc_bif1 erlang:trunc/1` (BEAM03) |
 | `neg` | `gc_bif1 erlang:-/1` (int or float — already polymorphic; proven for f64 in the BEAM03 continuation slice) |

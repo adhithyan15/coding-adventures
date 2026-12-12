@@ -8,564 +8,738 @@ package com.codingadventures.sqlplanner
 //   Error    Error-path tests (unknown table, unknown column, ambiguous column)
 //   Expr     Expression-type tests
 
-import org.junit.jupiter.api.Test
-import org.junit.jupiter.api.assertThrows
-import org.junit.jupiter.api.DisplayName
-import kotlin.test.assertEquals
-import kotlin.test.assertIs
-import kotlin.test.assertNotNull
-import kotlin.test.assertNull
-import kotlin.test.assertTrue
-import kotlin.test.assertFalse
+import com.codingadventures.testbootstrapkt.l0.BootstrapAssertionError
+import com.codingadventures.testbootstrapkt.l0.L0Runner
+import com.codingadventures.testbootstrapkt.l0.Suite
+import com.codingadventures.testbootstrapkt.l0.Verdict
+import com.codingadventures.testbootstrapkt.l0.expect
+import com.codingadventures.testbootstrapkt.l0.expectThrown
+import kotlin.system.exitProcess
 
-class SqlPlannerTest {
+fun main(args: Array<String>) {
+    val suite = Suite()
+    registerSqlPlannerTests(suite)
+    exitProcess(L0Runner.runMain(suite, args))
+}
 
-    // ── Schema fixture ────────────────────────────────────────────────────────
+private inline fun <reified T> assertIsType(value: Any?): T {
+    if (value is T) return value
+    throw BootstrapAssertionError(
+        "expected instance of ${T::class.java.name}, got ${value?.let { it::class.java.name }}",
+    )
+}
 
-    private val schema = InMemorySchemaProvider(mapOf(
-        "users"    to listOf("id", "name", "age", "email"),
-        "orders"   to listOf("id", "user_id", "amount", "status"),
-        "products" to listOf("id", "name", "price", "category")
-    ))
+private inline fun <reified T : Throwable> assertThrowsEx(block: () -> Unit): T {
+    try {
+        block()
+    } catch (t: Throwable) {
+        if (t is T) return t
+        throw BootstrapAssertionError(
+            "expected ${T::class.java.name}, got ${t::class.java.name}: ${t.message}",
+        )
+    }
+    throw BootstrapAssertionError("expected ${T::class.java.name} to be thrown, but returned normally")
+}
 
-    private fun planner() = SqlPlanner(schema)
+private val schema = InMemorySchemaProvider(
+    mapOf(
+        "users" to listOf("id", "name", "age", "email"),
+        "orders" to listOf("id", "user_id", "amount", "status"),
+        "products" to listOf("id", "name", "price", "category"),
+    ),
+)
 
-    // ── Helpers ───────────────────────────────────────────────────────────────
+private fun planner() = SqlPlanner(schema)
 
-    private fun selectStar(table: String) = Statement.Select(
-        distinct = false,
-        columns  = listOf(OutputColumn.Star),
-        from     = listOf(TableRef(table, null)),
-        joins    = emptyList(),
-        where    = null, groupBy = emptyList(), having = null,
-        orderBy  = emptyList(), limit = null)
+private fun selectStar(table: String) = Statement.Select(
+    distinct = false,
+    columns = listOf(OutputColumn.Star),
+    from = listOf(TableRef(table, null)),
+    joins = emptyList(),
+    where = null,
+    groupBy = emptyList(),
+    having = null,
+    orderBy = emptyList(),
+    limit = null,
+)
 
-    private fun selectStarWhere(table: String, where: SqlExpr) = Statement.Select(
-        distinct = false,
-        columns  = listOf(OutputColumn.Star),
-        from     = listOf(TableRef(table, null)),
-        joins    = emptyList(),
-        where    = where, groupBy = emptyList(), having = null,
-        orderBy  = emptyList(), limit = null)
+private fun selectStarWhere(table: String, where: SqlExpr) = Statement.Select(
+    distinct = false,
+    columns = listOf(OutputColumn.Star),
+    from = listOf(TableRef(table, null)),
+    joins = emptyList(),
+    where = where,
+    groupBy = emptyList(),
+    having = null,
+    orderBy = emptyList(),
+    limit = null,
+)
 
-    private fun col(column: String)              = OutputColumn.Expr(SqlExpr.Column(null, column), null)
-    private fun colAs(column: String, alias: String) = OutputColumn.Expr(SqlExpr.Column(null, column), alias)
+private fun col(column: String) = OutputColumn.Expr(SqlExpr.Column(null, column), null)
 
+private fun colAs(column: String, alias: String) = OutputColumn.Expr(SqlExpr.Column(null, column), alias)
+
+internal fun registerSqlPlannerTests(suite: Suite) {
     // ═══════════════════════════════════════════════════════════════════════════
-    // C1 — SELECT * FROM users
+    // Conformance tests (C1–C13)
     // ═══════════════════════════════════════════════════════════════════════════
-    @Test @DisplayName("C1: SELECT * FROM users")
-    fun c1_selectStarFromUsers() {
+
+    suite.add("sql_planner/c1_select_star_from_users") {
         val plan = planner().plan(selectStar("users"))
-        val proj = assertIs<LogicalPlan.Project>(plan)
-        assertEquals(1, proj.columns.size)
-        assertIs<OutputColumn.Star>(proj.columns[0])
-        val scan = assertIs<LogicalPlan.Scan>(proj.input)
-        assertEquals("users", scan.table)
+        val proj = assertIsType<LogicalPlan.Project>(plan)
+        expect(proj.columns.size).toBe(1)
+        assertIsType<OutputColumn.Star>(proj.columns[0])
+        val scan = assertIsType<LogicalPlan.Scan>(proj.input)
+        expect(scan.table).toBe("users")
+        Verdict.PASS
     }
 
-    // ═══════════════════════════════════════════════════════════════════════════
-    // C2 — SELECT * FROM users WHERE age > 18
-    // ═══════════════════════════════════════════════════════════════════════════
-    @Test @DisplayName("C2: SELECT * FROM users WHERE age > 18")
-    fun c2_selectStarWhereAge() {
+    suite.add("sql_planner/c2_select_star_where_age") {
         val where = SqlExpr.BinaryOp(BinaryOperator.GT, SqlExpr.Column(null, "age"), SqlExpr.Literal(18L))
-        val plan  = planner().plan(selectStarWhere("users", where))
-        val proj  = assertIs<LogicalPlan.Project>(plan)
-        val filt  = assertIs<LogicalPlan.Filter>(proj.input)
-        val pred  = assertIs<SqlExpr.BinaryOp>(filt.predicate)
-        assertEquals(BinaryOperator.GT, pred.op)
-        val col   = assertIs<SqlExpr.Column>(pred.left)
-        assertEquals("age", col.column)
+        val plan = planner().plan(selectStarWhere("users", where))
+        val proj = assertIsType<LogicalPlan.Project>(plan)
+        val filt = assertIsType<LogicalPlan.Filter>(proj.input)
+        val pred = assertIsType<SqlExpr.BinaryOp>(filt.predicate)
+        expect(pred.op).toBe(BinaryOperator.GT)
+        val col = assertIsType<SqlExpr.Column>(pred.left)
+        expect(col.column).toBe("age")
+        Verdict.PASS
     }
 
-    // ═══════════════════════════════════════════════════════════════════════════
-    // C3 — SELECT id, name FROM users
-    // ═══════════════════════════════════════════════════════════════════════════
-    @Test @DisplayName("C3: SELECT id, name FROM users")
-    fun c3_selectColumns() {
-        val stmt = Statement.Select(false, listOf(col("id"), col("name")),
-            listOf(TableRef("users", null)), emptyList(), null, emptyList(), null, emptyList(), null)
+    suite.add("sql_planner/c3_select_columns") {
+        val stmt = Statement.Select(
+            false,
+            listOf(col("id"), col("name")),
+            listOf(TableRef("users", null)),
+            emptyList(),
+            null,
+            emptyList(),
+            null,
+            emptyList(),
+            null,
+        )
         val plan = planner().plan(stmt)
-        val proj = assertIs<LogicalPlan.Project>(plan)
-        assertEquals(2, proj.columns.size)
-        val c0 = assertIs<OutputColumn.Expr>(proj.columns[0])
-        val c1 = assertIs<OutputColumn.Expr>(proj.columns[1])
-        assertEquals("id",   (c0.expression as SqlExpr.Column).column)
-        assertEquals("name", (c1.expression as SqlExpr.Column).column)
+        val proj = assertIsType<LogicalPlan.Project>(plan)
+        expect(proj.columns.size).toBe(2)
+        val c0 = assertIsType<OutputColumn.Expr>(proj.columns[0])
+        val c1 = assertIsType<OutputColumn.Expr>(proj.columns[1])
+        expect((c0.expression as SqlExpr.Column).column).toBe("id")
+        expect((c1.expression as SqlExpr.Column).column).toBe("name")
+        Verdict.PASS
     }
 
-    // ═══════════════════════════════════════════════════════════════════════════
-    // C4 — SELECT name AS n FROM users
-    // ═══════════════════════════════════════════════════════════════════════════
-    @Test @DisplayName("C4: SELECT name AS n FROM users")
-    fun c4_selectAlias() {
-        val stmt = Statement.Select(false, listOf(colAs("name", "n")),
-            listOf(TableRef("users", null)), emptyList(), null, emptyList(), null, emptyList(), null)
+    suite.add("sql_planner/c4_select_alias") {
+        val stmt = Statement.Select(
+            false,
+            listOf(colAs("name", "n")),
+            listOf(TableRef("users", null)),
+            emptyList(),
+            null,
+            emptyList(),
+            null,
+            emptyList(),
+            null,
+        )
         val plan = planner().plan(stmt)
-        val proj = assertIs<LogicalPlan.Project>(plan)
-        val c0   = assertIs<OutputColumn.Expr>(proj.columns[0])
-        assertEquals("n", c0.alias)
+        val proj = assertIsType<LogicalPlan.Project>(plan)
+        val c0 = assertIsType<OutputColumn.Expr>(proj.columns[0])
+        expect(c0.alias).toBe("n")
+        Verdict.PASS
     }
 
-    // ═══════════════════════════════════════════════════════════════════════════
-    // C5 — SELECT * FROM users ORDER BY name ASC
-    // ═══════════════════════════════════════════════════════════════════════════
-    @Test @DisplayName("C5: SELECT * FROM users ORDER BY name ASC")
-    fun c5_orderBy() {
-        val stmt = Statement.Select(false, listOf(OutputColumn.Star),
-            listOf(TableRef("users", null)), emptyList(), null, emptyList(), null,
-            listOf(SortKey(SqlExpr.Column(null, "name"), SortDir.ASC, NullOrder.NULLS_LAST)), null)
+    suite.add("sql_planner/c5_order_by") {
+        val stmt = Statement.Select(
+            false,
+            listOf(OutputColumn.Star),
+            listOf(TableRef("users", null)),
+            emptyList(),
+            null,
+            emptyList(),
+            null,
+            listOf(SortKey(SqlExpr.Column(null, "name"), SortDir.ASC, NullOrder.NULLS_LAST)),
+            null,
+        )
         val plan = planner().plan(stmt)
-        val proj = assertIs<LogicalPlan.Project>(plan)
-        val sort = assertIs<LogicalPlan.Sort>(proj.input)
-        assertEquals(1, sort.keys.size)
-        assertEquals(SortDir.ASC, sort.keys[0].direction)
+        val proj = assertIsType<LogicalPlan.Project>(plan)
+        val sort = assertIsType<LogicalPlan.Sort>(proj.input)
+        expect(sort.keys.size).toBe(1)
+        expect(sort.keys[0].direction).toBe(SortDir.ASC)
+        Verdict.PASS
     }
 
-    // ═══════════════════════════════════════════════════════════════════════════
-    // C6 — SELECT * FROM users LIMIT 10
-    // ═══════════════════════════════════════════════════════════════════════════
-    @Test @DisplayName("C6: SELECT * FROM users LIMIT 10")
-    fun c6_limit() {
-        val stmt = Statement.Select(false, listOf(OutputColumn.Star),
-            listOf(TableRef("users", null)), emptyList(), null, emptyList(), null, emptyList(),
-            LimitClause(10L, null))
-        val plan  = planner().plan(stmt)
-        val proj  = assertIs<LogicalPlan.Project>(plan)
-        val limit = assertIs<LogicalPlan.Limit>(proj.input)
-        assertEquals(10L, limit.count)
-        assertNull(limit.offset)
-    }
-
-    // ═══════════════════════════════════════════════════════════════════════════
-    // C7 — SELECT DISTINCT name FROM users
-    // ═══════════════════════════════════════════════════════════════════════════
-    @Test @DisplayName("C7: SELECT DISTINCT name FROM users")
-    fun c7_distinct() {
-        val stmt = Statement.Select(true, listOf(col("name")),
-            listOf(TableRef("users", null)), emptyList(), null, emptyList(), null, emptyList(), null)
+    suite.add("sql_planner/c6_limit") {
+        val stmt = Statement.Select(
+            false,
+            listOf(OutputColumn.Star),
+            listOf(TableRef("users", null)),
+            emptyList(),
+            null,
+            emptyList(),
+            null,
+            emptyList(),
+            LimitClause(10L, null),
+        )
         val plan = planner().plan(stmt)
-        val proj = assertIs<LogicalPlan.Project>(plan)
-        val dist = assertIs<LogicalPlan.Distinct>(proj.input)
-        assertIs<LogicalPlan.Scan>(dist.input)
+        val proj = assertIsType<LogicalPlan.Project>(plan)
+        val limit = assertIsType<LogicalPlan.Limit>(proj.input)
+        expect(limit.count).toBe(10L)
+        expect(limit.offset).toBeNull()
+        Verdict.PASS
     }
 
-    // ═══════════════════════════════════════════════════════════════════════════
-    // C8 — SELECT COUNT(*) FROM users GROUP BY age
-    // ═══════════════════════════════════════════════════════════════════════════
-    @Test @DisplayName("C8: SELECT COUNT(*) FROM users GROUP BY age")
-    fun c8_aggregate() {
+    suite.add("sql_planner/c7_distinct") {
+        val stmt = Statement.Select(
+            true,
+            listOf(col("name")),
+            listOf(TableRef("users", null)),
+            emptyList(),
+            null,
+            emptyList(),
+            null,
+            emptyList(),
+            null,
+        )
+        val plan = planner().plan(stmt)
+        val proj = assertIsType<LogicalPlan.Project>(plan)
+        val dist = assertIsType<LogicalPlan.Distinct>(proj.input)
+        assertIsType<LogicalPlan.Scan>(dist.input)
+        Verdict.PASS
+    }
+
+    suite.add("sql_planner/c8_aggregate") {
         val countStar = SqlExpr.AggExpr(AggFunction.COUNT, AggArg.Star, false)
         val stmt = Statement.Select(
-            false, listOf(OutputColumn.Expr(countStar, null)),
-            listOf(TableRef("users", null)), emptyList(), null,
-            listOf(SqlExpr.Column(null, "age")), null, emptyList(), null)
+            false,
+            listOf(OutputColumn.Expr(countStar, null)),
+            listOf(TableRef("users", null)),
+            emptyList(),
+            null,
+            listOf(SqlExpr.Column(null, "age")),
+            null,
+            emptyList(),
+            null,
+        )
         val plan = planner().plan(stmt)
-        val proj = assertIs<LogicalPlan.Project>(plan)
-        val agg  = assertIs<LogicalPlan.Aggregate>(proj.input)
-        assertEquals(1, agg.groupBy.size)
-        assertTrue(agg.aggregates.isNotEmpty())
+        val proj = assertIsType<LogicalPlan.Project>(plan)
+        val agg = assertIsType<LogicalPlan.Aggregate>(proj.input)
+        expect(agg.groupBy.size).toBe(1)
+        expect(agg.aggregates.isNotEmpty()).toBeTrue()
+        Verdict.PASS
     }
 
-    // ═══════════════════════════════════════════════════════════════════════════
-    // C9 — HAVING generates Having node
-    // ═══════════════════════════════════════════════════════════════════════════
-    @Test @DisplayName("C9: HAVING clause generates Having node")
-    fun c9_having() {
+    suite.add("sql_planner/c9_having") {
         val countStar = SqlExpr.AggExpr(AggFunction.COUNT, AggArg.Star, false)
-        val having    = SqlExpr.BinaryOp(BinaryOperator.GT, countStar, SqlExpr.Literal(5L))
+        val having = SqlExpr.BinaryOp(BinaryOperator.GT, countStar, SqlExpr.Literal(5L))
         val stmt = Statement.Select(
-            false, listOf(col("age")),
-            listOf(TableRef("users", null)), emptyList(), null,
-            listOf(SqlExpr.Column(null, "age")), having, emptyList(), null)
+            false,
+            listOf(col("age")),
+            listOf(TableRef("users", null)),
+            emptyList(),
+            null,
+            listOf(SqlExpr.Column(null, "age")),
+            having,
+            emptyList(),
+            null,
+        )
         val plan = planner().plan(stmt)
-        val proj = assertIs<LogicalPlan.Project>(plan)
-        val hav  = assertIs<LogicalPlan.Having>(proj.input)
-        assertIs<LogicalPlan.Aggregate>(hav.input)
+        val proj = assertIsType<LogicalPlan.Project>(plan)
+        val hav = assertIsType<LogicalPlan.Having>(proj.input)
+        assertIsType<LogicalPlan.Aggregate>(hav.input)
+        Verdict.PASS
     }
 
-    // ═══════════════════════════════════════════════════════════════════════════
-    // C10 — INSERT
-    // ═══════════════════════════════════════════════════════════════════════════
-    @Test @DisplayName("C10: INSERT into known table produces Insert plan")
-    fun c10_insert() {
-        val stmt = Statement.Insert("users", listOf("id", "name", "age", "email"),
-            listOf(listOf(SqlExpr.Literal(1L), SqlExpr.Literal("Alice"), SqlExpr.Literal(30L), SqlExpr.Literal("alice@example.com"))))
+    suite.add("sql_planner/c10_insert") {
+        val stmt = Statement.Insert(
+            "users",
+            listOf("id", "name", "age", "email"),
+            listOf(
+                listOf(
+                    SqlExpr.Literal(1L),
+                    SqlExpr.Literal("Alice"),
+                    SqlExpr.Literal(30L),
+                    SqlExpr.Literal("alice@example.com"),
+                ),
+            ),
+        )
         val plan = planner().plan(stmt)
-        val ins  = assertIs<LogicalPlan.Insert>(plan)
-        assertEquals("users", ins.table)
-        assertEquals(4, ins.columns.size)
+        val ins = assertIsType<LogicalPlan.Insert>(plan)
+        expect(ins.table).toBe("users")
+        expect(ins.columns.size).toBe(4)
+        Verdict.PASS
     }
 
-    // ═══════════════════════════════════════════════════════════════════════════
-    // C11 — UPDATE
-    // ═══════════════════════════════════════════════════════════════════════════
-    @Test @DisplayName("C11: UPDATE produces Update plan")
-    fun c11_update() {
-        val stmt = Statement.Update("users",
+    suite.add("sql_planner/c11_update") {
+        val stmt = Statement.Update(
+            "users",
             listOf(Assignment("age", SqlExpr.Literal(31L))),
-            SqlExpr.BinaryOp(BinaryOperator.EQ, SqlExpr.Column(null, "id"), SqlExpr.Literal(1L)))
+            SqlExpr.BinaryOp(BinaryOperator.EQ, SqlExpr.Column(null, "id"), SqlExpr.Literal(1L)),
+        )
         val plan = planner().plan(stmt)
-        val upd  = assertIs<LogicalPlan.Update>(plan)
-        assertEquals("users", upd.table)
-        assertEquals(1, upd.assignments.size)
+        val upd = assertIsType<LogicalPlan.Update>(plan)
+        expect(upd.table).toBe("users")
+        expect(upd.assignments.size).toBe(1)
+        Verdict.PASS
     }
 
-    // ═══════════════════════════════════════════════════════════════════════════
-    // C12 — DELETE
-    // ═══════════════════════════════════════════════════════════════════════════
-    @Test @DisplayName("C12: DELETE produces Delete plan")
-    fun c12_delete() {
-        val stmt = Statement.Delete("users",
-            SqlExpr.BinaryOp(BinaryOperator.EQ, SqlExpr.Column(null, "id"), SqlExpr.Literal(1L)))
+    suite.add("sql_planner/c12_delete") {
+        val stmt = Statement.Delete(
+            "users",
+            SqlExpr.BinaryOp(BinaryOperator.EQ, SqlExpr.Column(null, "id"), SqlExpr.Literal(1L)),
+        )
         val plan = planner().plan(stmt)
-        val del  = assertIs<LogicalPlan.Delete>(plan)
-        assertEquals("users", del.table)
-        assertNotNull(del.predicate)
+        val del = assertIsType<LogicalPlan.Delete>(plan)
+        expect(del.table).toBe("users")
+        expect(del.predicate).toBeNotNull()
+        Verdict.PASS
     }
 
-    // ═══════════════════════════════════════════════════════════════════════════
-    // C13 — CREATE TABLE + DROP TABLE
-    // ═══════════════════════════════════════════════════════════════════════════
-    @Test @DisplayName("C13a: CREATE TABLE produces CreateTable plan")
-    fun c13a_createTable() {
-        val stmt = Statement.CreateTable("logs", false,
-            listOf(ColumnDef("id", "INTEGER", notNull = true, primaryKey = true, unique = false, default = null)))
+    suite.add("sql_planner/c13a_create_table") {
+        val stmt = Statement.CreateTable(
+            "logs",
+            false,
+            listOf(ColumnDef("id", "INTEGER", notNull = true, primaryKey = true, unique = false, default = null)),
+        )
         val plan = planner().plan(stmt)
-        val ct   = assertIs<LogicalPlan.CreateTable>(plan)
-        assertEquals("logs", ct.table)
-        assertFalse(ct.ifNotExists)
+        val ct = assertIsType<LogicalPlan.CreateTable>(plan)
+        expect(ct.table).toBe("logs")
+        expect(ct.ifNotExists).toBeFalse()
+        Verdict.PASS
     }
 
-    @Test @DisplayName("C13b: DROP TABLE produces DropTable plan")
-    fun c13b_dropTable() {
+    suite.add("sql_planner/c13b_drop_table") {
         val stmt = Statement.DropTable("logs", true)
         val plan = planner().plan(stmt)
-        val dt   = assertIs<LogicalPlan.DropTable>(plan)
-        assertEquals("logs", dt.table)
-        assertTrue(dt.ifExists)
+        val dt = assertIsType<LogicalPlan.DropTable>(plan)
+        expect(dt.table).toBe("logs")
+        expect(dt.ifExists).toBeTrue()
+        Verdict.PASS
     }
 
     // ═══════════════════════════════════════════════════════════════════════════
     // Structural tests
     // ═══════════════════════════════════════════════════════════════════════════
 
-    @Test @DisplayName("Struct: multi-FROM cross join")
-    fun struct_multiFromCrossJoin() {
-        val stmt = Statement.Select(false, listOf(OutputColumn.Star),
+    suite.add("sql_planner/struct_multi_from_cross_join") {
+        val stmt = Statement.Select(
+            false,
+            listOf(OutputColumn.Star),
             listOf(TableRef("users", null), TableRef("orders", null)),
-            emptyList(), null, emptyList(), null, emptyList(), null)
+            emptyList(),
+            null,
+            emptyList(),
+            null,
+            emptyList(),
+            null,
+        )
         val plan = planner().plan(stmt)
-        val proj = assertIs<LogicalPlan.Project>(plan)
-        val join = assertIs<LogicalPlan.Join>(proj.input)
-        assertEquals(JoinKind.CROSS, join.kind)
+        val proj = assertIsType<LogicalPlan.Project>(plan)
+        val join = assertIsType<LogicalPlan.Join>(proj.input)
+        expect(join.kind).toBe(JoinKind.CROSS)
+        Verdict.PASS
     }
 
-    @Test @DisplayName("Struct: INNER JOIN on condition")
-    fun struct_innerJoin() {
-        val on  = SqlExpr.BinaryOp(BinaryOperator.EQ,
-            SqlExpr.Column("users", "id"), SqlExpr.Column("orders", "user_id"))
-        val jc  = JoinClause(JoinKind.INNER, "orders", null, on)
-        val stmt = Statement.Select(false, listOf(OutputColumn.Star),
-            listOf(TableRef("users", null)), listOf(jc),
-            null, emptyList(), null, emptyList(), null)
+    suite.add("sql_planner/struct_inner_join") {
+        val on = SqlExpr.BinaryOp(
+            BinaryOperator.EQ,
+            SqlExpr.Column("users", "id"),
+            SqlExpr.Column("orders", "user_id"),
+        )
+        val jc = JoinClause(JoinKind.INNER, "orders", null, on)
+        val stmt = Statement.Select(
+            false,
+            listOf(OutputColumn.Star),
+            listOf(TableRef("users", null)),
+            listOf(jc),
+            null,
+            emptyList(),
+            null,
+            emptyList(),
+            null,
+        )
         val plan = planner().plan(stmt)
-        val proj = assertIs<LogicalPlan.Project>(plan)
-        val join = assertIs<LogicalPlan.Join>(proj.input)
-        assertEquals(JoinKind.INNER, join.kind)
+        val proj = assertIsType<LogicalPlan.Project>(plan)
+        val join = assertIsType<LogicalPlan.Join>(proj.input)
+        expect(join.kind).toBe(JoinKind.INNER)
+        Verdict.PASS
     }
 
-    @Test @DisplayName("Struct: table alias resolves correctly")
-    fun struct_tableAlias() {
-        val stmt = Statement.Select(false,
+    suite.add("sql_planner/struct_table_alias") {
+        val stmt = Statement.Select(
+            false,
             listOf(OutputColumn.Expr(SqlExpr.Column("u", "name"), null)),
             listOf(TableRef("users", "u")),
-            emptyList(), null, emptyList(), null, emptyList(), null)
+            emptyList(),
+            null,
+            emptyList(),
+            null,
+            emptyList(),
+            null,
+        )
         val plan = planner().plan(stmt)
-        val proj = assertIs<LogicalPlan.Project>(plan)
-        val c0   = assertIs<OutputColumn.Expr>(proj.columns[0])
-        val col  = assertIs<SqlExpr.Column>(c0.expression)
-        assertEquals("u",    col.table)
-        assertEquals("name", col.column)
+        val proj = assertIsType<LogicalPlan.Project>(plan)
+        val c0 = assertIsType<OutputColumn.Expr>(proj.columns[0])
+        val col = assertIsType<SqlExpr.Column>(c0.expression)
+        expect(col.table).toBe("u")
+        expect(col.column).toBe("name")
+        Verdict.PASS
     }
 
-    @Test @DisplayName("Struct: DISTINCT + ORDER BY + LIMIT stacking")
-    fun struct_distinctSortLimit() {
+    suite.add("sql_planner/struct_distinct_sort_limit") {
         val stmt = Statement.Select(
-            true, listOf(col("name")),
-            listOf(TableRef("users", null)), emptyList(), null, emptyList(), null,
+            true,
+            listOf(col("name")),
+            listOf(TableRef("users", null)),
+            emptyList(),
+            null,
+            emptyList(),
+            null,
             listOf(SortKey(SqlExpr.Column(null, "name"), SortDir.DESC, NullOrder.NULLS_LAST)),
-            LimitClause(5L, 2L))
-        val plan  = planner().plan(stmt)
-        val proj  = assertIs<LogicalPlan.Project>(plan)
-        val limit = assertIs<LogicalPlan.Limit>(proj.input)
-        val sort  = assertIs<LogicalPlan.Sort>(limit.input)
-        val dist  = assertIs<LogicalPlan.Distinct>(sort.input)
-        assertIs<LogicalPlan.Scan>(dist.input)
-        assertEquals(5L, limit.count)
-        assertEquals(2L, limit.offset)
+            LimitClause(5L, 2L),
+        )
+        val plan = planner().plan(stmt)
+        val proj = assertIsType<LogicalPlan.Project>(plan)
+        val limit = assertIsType<LogicalPlan.Limit>(proj.input)
+        val sort = assertIsType<LogicalPlan.Sort>(limit.input)
+        val dist = assertIsType<LogicalPlan.Distinct>(sort.input)
+        assertIsType<LogicalPlan.Scan>(dist.input)
+        expect(limit.count).toBe(5L)
+        expect(limit.offset).toBe(2L)
+        Verdict.PASS
     }
 
-    @Test @DisplayName("Struct: planAll returns one plan per statement")
-    fun struct_planAll() {
+    suite.add("sql_planner/struct_plan_all") {
         val stmts = listOf<Statement>(selectStar("users"), Statement.DropTable("nope", true))
         val plans = planner().planAll(stmts)
-        assertEquals(2, plans.size)
-        assertIs<LogicalPlan.Project>(plans[0])
-        assertIs<LogicalPlan.DropTable>(plans[1])
+        expect(plans.size).toBe(2)
+        assertIsType<LogicalPlan.Project>(plans[0])
+        assertIsType<LogicalPlan.DropTable>(plans[1])
+        Verdict.PASS
     }
 
     // ═══════════════════════════════════════════════════════════════════════════
     // Error tests
     // ═══════════════════════════════════════════════════════════════════════════
 
-    @Test @DisplayName("Error: unknown table in FROM throws UnknownTableException")
-    fun error_unknownTable() {
-        val ex = assertThrows<UnknownTableException> { planner().plan(selectStar("ghost")) }
-        assertEquals("ghost", ex.table)
+    suite.add("sql_planner/error_unknown_table") {
+        val ex = assertThrowsEx<UnknownTableException> { planner().plan(selectStar("ghost")) }
+        expect(ex.table).toBe("ghost")
+        Verdict.PASS
     }
 
-    @Test @DisplayName("Error: unknown column in WHERE throws UnknownColumnException")
-    fun error_unknownColumn() {
+    suite.add("sql_planner/error_unknown_column") {
         val where = SqlExpr.BinaryOp(BinaryOperator.EQ, SqlExpr.Column(null, "no_such_col"), SqlExpr.Literal(1L))
-        assertThrows<UnknownColumnException> { planner().plan(selectStarWhere("users", where)) }
+        expectThrown { planner().plan(selectStarWhere("users", where)) }.toThrow<UnknownColumnException>()
+        Verdict.PASS
     }
 
-    @Test @DisplayName("Error: ambiguous unqualified column throws AmbiguousColumnException")
-    fun error_ambiguousColumn() {
-        val stmt = Statement.Select(false,
+    suite.add("sql_planner/error_ambiguous_column") {
+        val stmt = Statement.Select(
+            false,
             listOf(OutputColumn.Expr(SqlExpr.Column(null, "id"), null)),
             listOf(TableRef("users", null), TableRef("orders", null)),
-            emptyList(), null, emptyList(), null, emptyList(), null)
-        val ex = assertThrows<AmbiguousColumnException> { planner().plan(stmt) }
-        assertEquals("id", ex.column)
-        assertTrue(ex.tables.size >= 2)
+            emptyList(),
+            null,
+            emptyList(),
+            null,
+            emptyList(),
+            null,
+        )
+        val ex = assertThrowsEx<AmbiguousColumnException> { planner().plan(stmt) }
+        expect(ex.column).toBe("id")
+        expect(ex.tables.size).toBeGreaterThanOrEqual(2)
+        Verdict.PASS
     }
 
-    @Test @DisplayName("Error: qualified column against unknown alias throws UnknownTableException")
-    fun error_unknownAlias() {
-        val stmt = Statement.Select(false,
+    suite.add("sql_planner/error_unknown_alias") {
+        val stmt = Statement.Select(
+            false,
             listOf(OutputColumn.Expr(SqlExpr.Column("x", "id"), null)),
             listOf(TableRef("users", null)),
-            emptyList(), null, emptyList(), null, emptyList(), null)
-        assertThrows<UnknownTableException> { planner().plan(stmt) }
+            emptyList(),
+            null,
+            emptyList(),
+            null,
+            emptyList(),
+            null,
+        )
+        expectThrown { planner().plan(stmt) }.toThrow<UnknownTableException>()
+        Verdict.PASS
     }
 
-    @Test @DisplayName("Error: INSERT into unknown table throws UnknownTableException")
-    fun error_insertUnknownTable() {
-        assertThrows<UnknownTableException> {
+    suite.add("sql_planner/error_insert_unknown_table") {
+        expectThrown {
             planner().plan(Statement.Insert("nope", listOf("id"), listOf(listOf(SqlExpr.Literal(1L)))))
-        }
+        }.toThrow<UnknownTableException>()
+        Verdict.PASS
     }
 
-    @Test @DisplayName("Error: UPDATE on unknown table throws UnknownTableException")
-    fun error_updateUnknownTable() {
-        assertThrows<UnknownTableException> {
+    suite.add("sql_planner/error_update_unknown_table") {
+        expectThrown {
             planner().plan(Statement.Update("nope", listOf(Assignment("id", SqlExpr.Literal(1L))), null))
-        }
+        }.toThrow<UnknownTableException>()
+        Verdict.PASS
     }
 
-    @Test @DisplayName("Error: DELETE from unknown table throws UnknownTableException")
-    fun error_deleteUnknownTable() {
-        assertThrows<UnknownTableException> {
+    suite.add("sql_planner/error_delete_unknown_table") {
+        expectThrown {
             planner().plan(Statement.Delete("nope", null))
-        }
+        }.toThrow<UnknownTableException>()
+        Verdict.PASS
     }
 
     // ═══════════════════════════════════════════════════════════════════════════
     // Expression-type tests
     // ═══════════════════════════════════════════════════════════════════════════
 
-    @Test @DisplayName("Expr: IS NULL predicate resolves inner column")
-    fun expr_isNull() {
-        val plan  = planner().plan(selectStarWhere("users", SqlExpr.IsNull(SqlExpr.Column(null, "email"))))
-        val proj  = assertIs<LogicalPlan.Project>(plan)
-        val filt  = assertIs<LogicalPlan.Filter>(proj.input)
-        val isNull = assertIs<SqlExpr.IsNull>(filt.predicate)
-        assertEquals("email", (isNull.operand as SqlExpr.Column).column)
+    suite.add("sql_planner/expr_is_null") {
+        val plan = planner().plan(selectStarWhere("users", SqlExpr.IsNull(SqlExpr.Column(null, "email"))))
+        val proj = assertIsType<LogicalPlan.Project>(plan)
+        val filt = assertIsType<LogicalPlan.Filter>(proj.input)
+        val isNull = assertIsType<SqlExpr.IsNull>(filt.predicate)
+        expect((isNull.operand as SqlExpr.Column).column).toBe("email")
+        Verdict.PASS
     }
 
-    @Test @DisplayName("Expr: IS NOT NULL predicate resolves inner column")
-    fun expr_isNotNull() {
-        val plan  = planner().plan(selectStarWhere("users", SqlExpr.IsNotNull(SqlExpr.Column(null, "email"))))
-        val proj  = assertIs<LogicalPlan.Project>(plan)
-        val filt  = assertIs<LogicalPlan.Filter>(proj.input)
-        assertIs<SqlExpr.IsNotNull>(filt.predicate)
+    suite.add("sql_planner/expr_is_not_null") {
+        val plan = planner().plan(selectStarWhere("users", SqlExpr.IsNotNull(SqlExpr.Column(null, "email"))))
+        val proj = assertIsType<LogicalPlan.Project>(plan)
+        val filt = assertIsType<LogicalPlan.Filter>(proj.input)
+        assertIsType<SqlExpr.IsNotNull>(filt.predicate)
+        Verdict.PASS
     }
 
-    @Test @DisplayName("Expr: BETWEEN resolves value, lo, hi columns")
-    fun expr_between() {
-        val plan  = planner().plan(selectStarWhere("users",
-            SqlExpr.Between(SqlExpr.Column(null, "age"), SqlExpr.Literal(18L), SqlExpr.Literal(65L))))
-        val proj  = assertIs<LogicalPlan.Project>(plan)
-        val filt  = assertIs<LogicalPlan.Filter>(proj.input)
-        val bet   = assertIs<SqlExpr.Between>(filt.predicate)
-        assertEquals("age", (bet.value as SqlExpr.Column).column)
+    suite.add("sql_planner/expr_between") {
+        val plan = planner().plan(
+            selectStarWhere(
+                "users",
+                SqlExpr.Between(SqlExpr.Column(null, "age"), SqlExpr.Literal(18L), SqlExpr.Literal(65L)),
+            ),
+        )
+        val proj = assertIsType<LogicalPlan.Project>(plan)
+        val filt = assertIsType<LogicalPlan.Filter>(proj.input)
+        val bet = assertIsType<SqlExpr.Between>(filt.predicate)
+        expect((bet.value as SqlExpr.Column).column).toBe("age")
+        Verdict.PASS
     }
 
-    @Test @DisplayName("Expr: IN resolves value and items")
-    fun expr_in() {
-        val plan  = planner().plan(selectStarWhere("users",
-            SqlExpr.In(SqlExpr.Column(null, "age"), listOf(SqlExpr.Literal(20L), SqlExpr.Literal(30L)))))
-        val proj  = assertIs<LogicalPlan.Project>(plan)
-        val filt  = assertIs<LogicalPlan.Filter>(proj.input)
-        val inExpr = assertIs<SqlExpr.In>(filt.predicate)
-        assertEquals(2, inExpr.items.size)
+    suite.add("sql_planner/expr_in") {
+        val plan = planner().plan(
+            selectStarWhere(
+                "users",
+                SqlExpr.In(SqlExpr.Column(null, "age"), listOf(SqlExpr.Literal(20L), SqlExpr.Literal(30L))),
+            ),
+        )
+        val proj = assertIsType<LogicalPlan.Project>(plan)
+        val filt = assertIsType<LogicalPlan.Filter>(proj.input)
+        val inExpr = assertIsType<SqlExpr.In>(filt.predicate)
+        expect(inExpr.items.size).toBe(2)
+        Verdict.PASS
     }
 
-    @Test @DisplayName("Expr: NOT IN resolves value and items")
-    fun expr_notIn() {
-        val plan  = planner().plan(selectStarWhere("users",
-            SqlExpr.NotIn(SqlExpr.Column(null, "age"), listOf(SqlExpr.Literal(0L)))))
-        val proj  = assertIs<LogicalPlan.Project>(plan)
-        val filt  = assertIs<LogicalPlan.Filter>(proj.input)
-        assertIs<SqlExpr.NotIn>(filt.predicate)
+    suite.add("sql_planner/expr_not_in") {
+        val plan = planner().plan(
+            selectStarWhere(
+                "users",
+                SqlExpr.NotIn(SqlExpr.Column(null, "age"), listOf(SqlExpr.Literal(0L))),
+            ),
+        )
+        val proj = assertIsType<LogicalPlan.Project>(plan)
+        val filt = assertIsType<LogicalPlan.Filter>(proj.input)
+        assertIsType<SqlExpr.NotIn>(filt.predicate)
+        Verdict.PASS
     }
 
-    @Test @DisplayName("Expr: LIKE resolves value column")
-    fun expr_like() {
-        val plan  = planner().plan(selectStarWhere("users", SqlExpr.Like(SqlExpr.Column(null, "name"), "%Alice%")))
-        val proj  = assertIs<LogicalPlan.Project>(plan)
-        val filt  = assertIs<LogicalPlan.Filter>(proj.input)
-        val like  = assertIs<SqlExpr.Like>(filt.predicate)
-        assertEquals("%Alice%", like.pattern)
+    suite.add("sql_planner/expr_like") {
+        val plan = planner().plan(selectStarWhere("users", SqlExpr.Like(SqlExpr.Column(null, "name"), "%Alice%")))
+        val proj = assertIsType<LogicalPlan.Project>(plan)
+        val filt = assertIsType<LogicalPlan.Filter>(proj.input)
+        val like = assertIsType<SqlExpr.Like>(filt.predicate)
+        expect(like.pattern).toBe("%Alice%")
+        Verdict.PASS
     }
 
-    @Test @DisplayName("Expr: NOT LIKE resolves value column")
-    fun expr_notLike() {
-        val plan  = planner().plan(selectStarWhere("users", SqlExpr.NotLike(SqlExpr.Column(null, "name"), "%Bob%")))
-        val proj  = assertIs<LogicalPlan.Project>(plan)
-        val filt  = assertIs<LogicalPlan.Filter>(proj.input)
-        assertIs<SqlExpr.NotLike>(filt.predicate)
+    suite.add("sql_planner/expr_not_like") {
+        val plan = planner().plan(selectStarWhere("users", SqlExpr.NotLike(SqlExpr.Column(null, "name"), "%Bob%")))
+        val proj = assertIsType<LogicalPlan.Project>(plan)
+        val filt = assertIsType<LogicalPlan.Filter>(proj.input)
+        assertIsType<SqlExpr.NotLike>(filt.predicate)
+        Verdict.PASS
     }
 
-    @Test @DisplayName("Expr: Unary NOT resolves operand column")
-    fun expr_unaryNot() {
-        val where = SqlExpr.UnaryOp(UnaryOperator.NOT,
-            SqlExpr.BinaryOp(BinaryOperator.EQ, SqlExpr.Column(null, "age"), SqlExpr.Literal(0L)))
-        val plan  = planner().plan(selectStarWhere("users", where))
-        val proj  = assertIs<LogicalPlan.Project>(plan)
-        val filt  = assertIs<LogicalPlan.Filter>(proj.input)
-        assertIs<SqlExpr.UnaryOp>(filt.predicate)
+    suite.add("sql_planner/expr_unary_not") {
+        val where = SqlExpr.UnaryOp(
+            UnaryOperator.NOT,
+            SqlExpr.BinaryOp(BinaryOperator.EQ, SqlExpr.Column(null, "age"), SqlExpr.Literal(0L)),
+        )
+        val plan = planner().plan(selectStarWhere("users", where))
+        val proj = assertIsType<LogicalPlan.Project>(plan)
+        val filt = assertIsType<LogicalPlan.Filter>(proj.input)
+        assertIsType<SqlExpr.UnaryOp>(filt.predicate)
+        Verdict.PASS
     }
 
-    @Test @DisplayName("Expr: FuncCall resolves argument columns")
-    fun expr_funcCall() {
-        val where = SqlExpr.BinaryOp(BinaryOperator.GT,
+    suite.add("sql_planner/expr_func_call") {
+        val where = SqlExpr.BinaryOp(
+            BinaryOperator.GT,
             SqlExpr.FuncCall("LENGTH", listOf(SqlExpr.Column(null, "name"))),
-            SqlExpr.Literal(3L))
-        val plan  = planner().plan(selectStarWhere("users", where))
-        val proj  = assertIs<LogicalPlan.Project>(plan)
-        val filt  = assertIs<LogicalPlan.Filter>(proj.input)
-        val bop   = assertIs<SqlExpr.BinaryOp>(filt.predicate)
-        val fn    = assertIs<SqlExpr.FuncCall>(bop.left)
-        assertEquals("LENGTH", fn.name)
+            SqlExpr.Literal(3L),
+        )
+        val plan = planner().plan(selectStarWhere("users", where))
+        val proj = assertIsType<LogicalPlan.Project>(plan)
+        val filt = assertIsType<LogicalPlan.Filter>(proj.input)
+        val bop = assertIsType<SqlExpr.BinaryOp>(filt.predicate)
+        val fn = assertIsType<SqlExpr.FuncCall>(bop.left)
+        expect(fn.name).toBe("LENGTH")
+        Verdict.PASS
     }
 
     // ─── Error propagation inside expressions ─────────────────────────────────
 
-    @Test @DisplayName("Expr error: BETWEEN bad value column throws")
-    fun exprErr_betweenValue() {
-        assertThrows<UnknownColumnException> {
-            planner().plan(selectStarWhere("users",
-                SqlExpr.Between(SqlExpr.Column(null, "ghost"), SqlExpr.Literal(1L), SqlExpr.Literal(10L))))
-        }
+    suite.add("sql_planner/expr_err_between_value") {
+        expectThrown {
+            planner().plan(
+                selectStarWhere(
+                    "users",
+                    SqlExpr.Between(SqlExpr.Column(null, "ghost"), SqlExpr.Literal(1L), SqlExpr.Literal(10L)),
+                ),
+            )
+        }.toThrow<UnknownColumnException>()
+        Verdict.PASS
     }
 
-    @Test @DisplayName("Expr error: BETWEEN bad lo column throws")
-    fun exprErr_betweenLo() {
-        assertThrows<UnknownColumnException> {
-            planner().plan(selectStarWhere("users",
-                SqlExpr.Between(SqlExpr.Column(null, "age"), SqlExpr.Column(null, "ghost_lo"), SqlExpr.Literal(10L))))
-        }
+    suite.add("sql_planner/expr_err_between_lo") {
+        expectThrown {
+            planner().plan(
+                selectStarWhere(
+                    "users",
+                    SqlExpr.Between(SqlExpr.Column(null, "age"), SqlExpr.Column(null, "ghost_lo"), SqlExpr.Literal(10L)),
+                ),
+            )
+        }.toThrow<UnknownColumnException>()
+        Verdict.PASS
     }
 
-    @Test @DisplayName("Expr error: BETWEEN bad hi column throws")
-    fun exprErr_betweenHi() {
-        assertThrows<UnknownColumnException> {
-            planner().plan(selectStarWhere("users",
-                SqlExpr.Between(SqlExpr.Column(null, "age"), SqlExpr.Literal(1L), SqlExpr.Column(null, "ghost_hi"))))
-        }
+    suite.add("sql_planner/expr_err_between_hi") {
+        expectThrown {
+            planner().plan(
+                selectStarWhere(
+                    "users",
+                    SqlExpr.Between(SqlExpr.Column(null, "age"), SqlExpr.Literal(1L), SqlExpr.Column(null, "ghost_hi")),
+                ),
+            )
+        }.toThrow<UnknownColumnException>()
+        Verdict.PASS
     }
 
-    @Test @DisplayName("Expr error: IN bad item column throws")
-    fun exprErr_inItem() {
-        assertThrows<UnknownColumnException> {
-            planner().plan(selectStarWhere("users",
-                SqlExpr.In(SqlExpr.Column(null, "age"), listOf(SqlExpr.Column(null, "ghost_col")))))
-        }
+    suite.add("sql_planner/expr_err_in_item") {
+        expectThrown {
+            planner().plan(
+                selectStarWhere(
+                    "users",
+                    SqlExpr.In(SqlExpr.Column(null, "age"), listOf(SqlExpr.Column(null, "ghost_col"))),
+                ),
+            )
+        }.toThrow<UnknownColumnException>()
+        Verdict.PASS
     }
 
-    @Test @DisplayName("Expr error: NOT IN bad item column throws")
-    fun exprErr_notInItem() {
-        assertThrows<UnknownColumnException> {
-            planner().plan(selectStarWhere("users",
-                SqlExpr.NotIn(SqlExpr.Column(null, "age"), listOf(SqlExpr.Column(null, "ghost_col")))))
-        }
+    suite.add("sql_planner/expr_err_not_in_item") {
+        expectThrown {
+            planner().plan(
+                selectStarWhere(
+                    "users",
+                    SqlExpr.NotIn(SqlExpr.Column(null, "age"), listOf(SqlExpr.Column(null, "ghost_col"))),
+                ),
+            )
+        }.toThrow<UnknownColumnException>()
+        Verdict.PASS
     }
 
-    @Test @DisplayName("Expr error: FuncCall bad arg column throws")
-    fun exprErr_funcCallArg() {
-        assertThrows<UnknownColumnException> {
-            planner().plan(selectStarWhere("users",
-                SqlExpr.BinaryOp(BinaryOperator.GT,
-                    SqlExpr.FuncCall("LENGTH", listOf(SqlExpr.Column(null, "ghost_col"))),
-                    SqlExpr.Literal(3L))))
-        }
+    suite.add("sql_planner/expr_err_func_call_arg") {
+        expectThrown {
+            planner().plan(
+                selectStarWhere(
+                    "users",
+                    SqlExpr.BinaryOp(
+                        BinaryOperator.GT,
+                        SqlExpr.FuncCall("LENGTH", listOf(SqlExpr.Column(null, "ghost_col"))),
+                        SqlExpr.Literal(3L),
+                    ),
+                ),
+            )
+        }.toThrow<UnknownColumnException>()
+        Verdict.PASS
     }
 
-    @Test @DisplayName("Expr error: IS NULL bad inner column throws")
-    fun exprErr_isNullBadCol() {
-        assertThrows<UnknownColumnException> {
+    suite.add("sql_planner/expr_err_is_null_bad_col") {
+        expectThrown {
             planner().plan(selectStarWhere("users", SqlExpr.IsNull(SqlExpr.Column(null, "ghost_col"))))
-        }
+        }.toThrow<UnknownColumnException>()
+        Verdict.PASS
     }
 
-    @Test @DisplayName("Expr error: IS NOT NULL bad inner column throws")
-    fun exprErr_isNotNullBadCol() {
-        assertThrows<UnknownColumnException> {
+    suite.add("sql_planner/expr_err_is_not_null_bad_col") {
+        expectThrown {
             planner().plan(selectStarWhere("users", SqlExpr.IsNotNull(SqlExpr.Column(null, "ghost_col"))))
-        }
+        }.toThrow<UnknownColumnException>()
+        Verdict.PASS
     }
 
-    @Test @DisplayName("Expr error: LIKE bad value column throws")
-    fun exprErr_likeBadCol() {
-        assertThrows<UnknownColumnException> {
+    suite.add("sql_planner/expr_err_like_bad_col") {
+        expectThrown {
             planner().plan(selectStarWhere("users", SqlExpr.Like(SqlExpr.Column(null, "ghost_col"), "%x%")))
-        }
+        }.toThrow<UnknownColumnException>()
+        Verdict.PASS
     }
 
-    @Test @DisplayName("Expr error: NOT LIKE bad value column throws")
-    fun exprErr_notLikeBadCol() {
-        assertThrows<UnknownColumnException> {
+    suite.add("sql_planner/expr_err_not_like_bad_col") {
+        expectThrown {
             planner().plan(selectStarWhere("users", SqlExpr.NotLike(SqlExpr.Column(null, "ghost_col"), "%x%")))
-        }
+        }.toThrow<UnknownColumnException>()
+        Verdict.PASS
     }
 
-    @Test @DisplayName("Expr: Literal null value preserved")
-    fun expr_literalNull() {
+    suite.add("sql_planner/expr_literal_null") {
         planner().plan(selectStarWhere("users", SqlExpr.IsNull(SqlExpr.Literal(null))))
+        Verdict.PASS
     }
 
-    @Test @DisplayName("Aggregate: SUM with no GROUP BY produces Aggregate node")
-    fun agg_sumNoGroupBy() {
-        val sum  = SqlExpr.AggExpr(AggFunction.SUM, AggArg.Expr(SqlExpr.Column(null, "amount")), false)
-        val stmt = Statement.Select(false, listOf(OutputColumn.Expr(sum, null)),
-            listOf(TableRef("orders", null)), emptyList(), null, emptyList(), null, emptyList(), null)
+    suite.add("sql_planner/agg_sum_no_group_by") {
+        val sum = SqlExpr.AggExpr(AggFunction.SUM, AggArg.Expr(SqlExpr.Column(null, "amount")), false)
+        val stmt = Statement.Select(
+            false,
+            listOf(OutputColumn.Expr(sum, null)),
+            listOf(TableRef("orders", null)),
+            emptyList(),
+            null,
+            emptyList(),
+            null,
+            emptyList(),
+            null,
+        )
         val plan = planner().plan(stmt)
-        val proj = assertIs<LogicalPlan.Project>(plan)
-        assertIs<LogicalPlan.Aggregate>(proj.input)
+        val proj = assertIsType<LogicalPlan.Project>(plan)
+        assertIsType<LogicalPlan.Aggregate>(proj.input)
+        Verdict.PASS
     }
 
-    @Test @DisplayName("Aggregate: COUNT DISTINCT")
-    fun agg_countDistinct() {
-        val cd   = SqlExpr.AggExpr(AggFunction.COUNT, AggArg.Expr(SqlExpr.Column(null, "name")), true)
-        val stmt = Statement.Select(false, listOf(OutputColumn.Expr(cd, null)),
-            listOf(TableRef("users", null)), emptyList(), null, emptyList(), null, emptyList(), null)
+    suite.add("sql_planner/agg_count_distinct") {
+        val cd = SqlExpr.AggExpr(AggFunction.COUNT, AggArg.Expr(SqlExpr.Column(null, "name")), true)
+        val stmt = Statement.Select(
+            false,
+            listOf(OutputColumn.Expr(cd, null)),
+            listOf(TableRef("users", null)),
+            emptyList(),
+            null,
+            emptyList(),
+            null,
+            emptyList(),
+            null,
+        )
         val plan = planner().plan(stmt)
-        val proj = assertIs<LogicalPlan.Project>(plan)
-        val agg  = assertIs<LogicalPlan.Aggregate>(proj.input)
-        assertTrue(agg.aggregates[0].distinct)
+        val proj = assertIsType<LogicalPlan.Project>(plan)
+        val agg = assertIsType<LogicalPlan.Aggregate>(proj.input)
+        expect(agg.aggregates[0].distinct).toBeTrue()
+        Verdict.PASS
     }
 }

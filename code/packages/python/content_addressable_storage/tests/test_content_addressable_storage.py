@@ -22,11 +22,17 @@ test for the CAS logic independent of the disk.
 
 from __future__ import annotations
 
-from coding_adventures_sha1 import sha1 as _sha1_test
+import inspect
 import pathlib
+import re
+import tempfile
+from collections.abc import Callable, Iterator
+from contextlib import ExitStack, contextmanager
+from typing import Any
 from unittest.mock import patch
 
-import pytest
+from coding_adventures_sha1 import sha1 as _sha1_test
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
 
 from coding_adventures_content_addressable_storage import (  # type: ignore[attr-defined]
     BlobStore,
@@ -73,15 +79,13 @@ class MemoryStore(BlobStore):
         return [k for k in self._data if k[: len(prefix)] == prefix]
 
 
-@pytest.fixture
 def mem_cas() -> ContentAddressableStore:
     """CAS backed by an in-memory store — fast, no disk."""
     return ContentAddressableStore(MemoryStore())
 
 
-@pytest.fixture
 def disk_cas(tmp_path: pathlib.Path) -> ContentAddressableStore:
-    """CAS backed by LocalDiskStore in a pytest tmp directory."""
+    """CAS backed by LocalDiskStore in a temporary directory."""
     return ContentAddressableStore(LocalDiskStore(tmp_path))
 
 
@@ -108,15 +112,15 @@ class TestHexUtils:
         assert key_to_hex(key) == "f" * 40
 
     def test_hex_to_key_wrong_length(self) -> None:
-        with pytest.raises(ValueError, match="40 hex chars"):
+        with _raises(ValueError, match="40 hex chars"):
             hex_to_key("abc")
 
     def test_hex_to_key_invalid_chars(self) -> None:
-        with pytest.raises(ValueError):
+        with _raises(ValueError):
             hex_to_key("z" * 40)
 
     def test_key_to_hex_wrong_length(self) -> None:
-        with pytest.raises(ValueError, match="20 bytes"):
+        with _raises(ValueError, match="20 bytes"):
             key_to_hex(b"short")
 
 
@@ -137,11 +141,11 @@ class TestDecodeHexPrefix:
         assert _decode_hex_prefix("a") == bytes([0xA0])
 
     def test_empty_raises(self) -> None:
-        with pytest.raises(ValueError, match="empty"):
+        with _raises(ValueError, match="empty"):
             _decode_hex_prefix("")
 
     def test_invalid_char_raises(self) -> None:
-        with pytest.raises(ValueError):
+        with _raises(ValueError):
             _decode_hex_prefix("zzzz")
 
     def test_full_40_chars(self) -> None:
@@ -161,7 +165,7 @@ class TestDecodeHexPrefix:
 class TestBlobStoreAbstract:
     def test_cannot_instantiate_directly(self) -> None:
         """BlobStore must be abstract — direct instantiation should fail."""
-        with pytest.raises(TypeError, match="Can't instantiate abstract class"):
+        with _raises(TypeError, match="Can't instantiate abstract class"):
             BlobStore()  # type: ignore[abstract]
 
     def test_partial_implementation_fails(self) -> None:
@@ -176,7 +180,7 @@ class TestBlobStoreAbstract:
 
             # Missing exists() and keys_with_prefix()
 
-        with pytest.raises(TypeError):
+        with _raises(TypeError):
             Partial()  # type: ignore[abstract]
 
     def test_memory_store_is_concrete(self) -> None:
@@ -256,14 +260,14 @@ class TestNotFound:
     def test_get_unknown_key(self, mem_cas: ContentAddressableStore) -> None:
         """Getting an unknown key raises CasNotFoundError."""
         unknown_key = bytes([0xDE, 0xAD] + [0x00] * 18)
-        with pytest.raises(CasNotFoundError) as exc_info:
+        with _raises(CasNotFoundError) as exc_info:
             mem_cas.get(unknown_key)
         assert exc_info.value.key == unknown_key
 
     def test_not_found_is_cas_error(self, mem_cas: ContentAddressableStore) -> None:
         """CasNotFoundError is a subclass of CasError."""
         unknown_key = bytes([0xFF] * 20)
-        with pytest.raises(CasError):
+        with _raises(CasError):
             mem_cas.get(unknown_key)
 
     def test_not_found_message_contains_hex(
@@ -271,7 +275,7 @@ class TestNotFound:
     ) -> None:
         """The error message includes the hex representation of the missing key."""
         unknown_key = bytes([0xAB] * 20)
-        with pytest.raises(CasNotFoundError) as exc_info:
+        with _raises(CasNotFoundError) as exc_info:
             mem_cas.get(unknown_key)
         assert "ab" * 20 in str(exc_info.value)
 
@@ -293,7 +297,7 @@ class TestCorrupted:
         path = store._object_path(key)
         path.write_bytes(corrupted_bytes)
 
-        with pytest.raises(CasCorruptedError) as exc_info:
+        with _raises(CasCorruptedError) as exc_info:
             cas.get(key)
         assert exc_info.value.key == key
 
@@ -305,7 +309,7 @@ class TestCorrupted:
         key = cas.put(b"will be corrupted")
         store._object_path(key).write_bytes(b"corrupted!")
 
-        with pytest.raises(CasError):
+        with _raises(CasError):
             cas.get(key)
 
     def test_corrupted_message_contains_hex(self, tmp_path: pathlib.Path) -> None:
@@ -316,7 +320,7 @@ class TestCorrupted:
         key = cas.put(b"data")
         store._object_path(key).write_bytes(b"wrong")
 
-        with pytest.raises(CasCorruptedError) as exc_info:
+        with _raises(CasCorruptedError) as exc_info:
             cas.get(key)
         assert key_to_hex(key) in str(exc_info.value)
 
@@ -383,7 +387,7 @@ class TestFindByPrefix:
         self._populate(mem_cas)
         # Use a prefix that is extremely unlikely to match any real SHA-1.
         fake_prefix = "0000000000"
-        with pytest.raises(CasPrefixNotFoundError) as exc_info:
+        with _raises(CasPrefixNotFoundError) as exc_info:
             mem_cas.find_by_prefix(fake_prefix)
         assert exc_info.value.prefix == fake_prefix
 
@@ -422,19 +426,19 @@ class TestFindByPrefix:
 
         cas = ContentAddressableStore(store)
         # "abcd1234" is a prefix that matches both keys.
-        with pytest.raises(CasAmbiguousPrefixError) as exc_info:
+        with _raises(CasAmbiguousPrefixError) as exc_info:
             cas.find_by_prefix("abcd1234")
         assert exc_info.value.prefix == "abcd1234"
 
     def test_invalid_hex_prefix(self, mem_cas: ContentAddressableStore) -> None:
         """A non-hex prefix raises CasInvalidPrefixError."""
-        with pytest.raises(CasInvalidPrefixError) as exc_info:
+        with _raises(CasInvalidPrefixError) as exc_info:
             mem_cas.find_by_prefix("zzz")
         assert "zzz" in exc_info.value.prefix
 
     def test_empty_prefix_raises(self, mem_cas: ContentAddressableStore) -> None:
         """An empty prefix raises CasInvalidPrefixError (not a lookup error)."""
-        with pytest.raises(CasInvalidPrefixError):
+        with _raises(CasInvalidPrefixError):
             mem_cas.find_by_prefix("")
 
     def test_odd_length_prefix(self, mem_cas: ContentAddressableStore) -> None:
@@ -689,23 +693,23 @@ class TestCasStoreErrorPropagation:
         self.cas = ContentAddressableStore(FailingStore())
 
     def test_put_wraps_store_error(self) -> None:
-        with pytest.raises(CasStoreError) as exc_info:
+        with _raises(CasStoreError) as exc_info:
             self.cas.put(b"data")
         assert "simulated put failure" in str(exc_info.value)
 
     def test_get_wraps_unexpected_store_error(self) -> None:
         """An unexpected (non-FileNotFoundError) exception from get is wrapped."""
-        with pytest.raises(CasStoreError) as exc_info:
+        with _raises(CasStoreError) as exc_info:
             self.cas.get(bytes([0x01] * 20))
         assert "simulated get failure" in str(exc_info.value)
 
     def test_exists_wraps_store_error(self) -> None:
-        with pytest.raises(CasStoreError) as exc_info:
+        with _raises(CasStoreError) as exc_info:
             self.cas.exists(bytes([0x01] * 20))
         assert "simulated exists failure" in str(exc_info.value)
 
     def test_find_by_prefix_wraps_store_error(self) -> None:
-        with pytest.raises(CasStoreError) as exc_info:
+        with _raises(CasStoreError) as exc_info:
             self.cas.find_by_prefix("abcd")
         assert "simulated keys_with_prefix failure" in str(exc_info.value)
 
@@ -726,7 +730,7 @@ class TestAtomicWrite:
 
         with (
             patch("pathlib.Path.write_bytes", side_effect=OSError("disk full")),
-            pytest.raises(OSError, match="disk full"),
+            _raises(OSError, match="disk full"),
         ):
             store.put(key, b"write fail test")
 
@@ -789,6 +793,81 @@ class TestAtomicWrite:
 
         with (
             patch("os.replace", side_effect=OSError("genuine failure")),
-            pytest.raises(OSError, match="genuine failure"),
+            _raises(OSError, match="genuine failure"),
         ):
             store.put(key, data)
+
+
+class _ExcInfo:
+    """Captures the raised exception for ``with _raises(...) as exc_info:``."""
+
+    def __init__(self) -> None:
+        self.value: BaseException | None = None
+
+
+@contextmanager
+def _raises(
+    exc_type: type[BaseException] | tuple[type[BaseException], ...],
+    match: str | None = None,
+) -> Iterator[_ExcInfo]:
+    """Assert that the block raises ``exc_type`` (optionally matching regex)."""
+    info = _ExcInfo()
+    try:
+        yield info
+    except exc_type as exc:
+        info.value = exc
+        if match is not None and not re.search(match, str(exc)):
+            raise AssertionError(
+                f"Pattern {match!r} did not match {str(exc)!r}"
+            ) from exc
+        return
+    raise AssertionError(f"Expected {exc_type} to be raised")
+
+
+def _wrap_method(cls: type[Any], method_name: str) -> Callable[[Ctx], HarnessVerdict]:
+    """Adapt a test method (resolving fixtures) to a ``Suite`` callback."""
+
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        instance = cls()
+        if hasattr(instance, "setup_method"):
+            instance.setup_method()
+        bound = getattr(instance, method_name)
+        params = inspect.signature(bound).parameters
+        try:
+            with ExitStack() as stack:
+                kwargs: dict[str, Any] = {}
+                if "tmp_path" in params:
+                    tmp_dir = stack.enter_context(tempfile.TemporaryDirectory())
+                    kwargs["tmp_path"] = pathlib.Path(tmp_dir)
+                if "mem_cas" in params:
+                    kwargs["mem_cas"] = mem_cas()
+                if "disk_cas" in params:
+                    tmp_dir = stack.enter_context(tempfile.TemporaryDirectory())
+                    kwargs["disk_cas"] = disk_cas(pathlib.Path(tmp_dir))
+                bound(**kwargs)
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        finally:
+            if hasattr(instance, "teardown_method"):
+                instance.teardown_method()
+        return PASS
+
+    return _run
+
+
+def build_suite() -> Suite:
+    """Collect all CAS tests into a deterministic Suite."""
+    suite = Suite()
+    for name, obj in list(globals().items()):
+        if name.startswith("Test") and isinstance(obj, type):
+            for method_name, member in obj.__dict__.items():
+                if method_name.startswith("test_") and callable(member):
+                    suite.add(
+                        f"{obj.__name__}.{method_name}",
+                        _wrap_method(obj, method_name),
+                    )
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))

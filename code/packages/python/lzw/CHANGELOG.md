@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Changed
+
+- Port test suite from `pytest` / `pytest-cov` to zero-dependency `coding_adventures_test_bootstrap` TAP v14 runner (`tests/run_tests.py`).
+
 ### Security
 
 - No code change: no allocation is sized from the header.

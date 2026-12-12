@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import pytest
+from _harness import raises
 
 from sql_planner import (
     AggFunc,
@@ -46,7 +46,7 @@ class TestNodeEquality:
 
     def test_frozen(self) -> None:
         s = _scan()
-        with pytest.raises(Exception):  # noqa: B017 — FrozenInstanceError
+        with raises(Exception):  # noqa: B017 — FrozenInstanceError
             s.table = "other"  # type: ignore[misc]
 
 
@@ -62,11 +62,11 @@ class TestInsertSource:
         assert src.query is not None
 
     def test_both_rejected(self) -> None:
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             InsertSource(values=((Literal(value=1),),), query=_scan())
 
     def test_neither_rejected(self) -> None:
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             InsertSource()
 
 

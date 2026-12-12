@@ -1,0 +1,19 @@
+{
+  "schema": "warrant-assurance-profile-v1",
+  "name": "sim-nes-apu-mappers",
+  "kind": "transform",
+  "rows": {
+    "326": {
+      "applicability": "excluded",
+      "reason": "no keys: the package takes and generates no key material; operands are NES APU register bytes, iNES ROM byte slices, mapper bank indices, and PCM audio samples"
+    },
+    "327": {
+      "applicability": "excluded",
+      "reason": "pure hardware simulation: package implements Ricoh 2A03 NES APU synthesis, iNES ROM loading, and NROM/MMC1/MMC3 mapper banking only, no cipher, hash or MAC"
+    },
+    "407": {
+      "applicability": "excluded",
+      "reason": "bounded work per call: APU stepping is capped by MAX_APU_STEP_CYCLES = 1_000_000, bridge execution by MAX_CONSOLE_INSTRUCTIONS = 100_000, and iNES parsing by MAX_PRG_ROM_BYTES = 524_288 / MAX_CHR_ROM_BYTES = 262_144"
+    }
+  }
+}

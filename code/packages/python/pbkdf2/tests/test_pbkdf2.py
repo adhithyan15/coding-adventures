@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
-import pytest
+import re
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from typing import Any
 
 from coding_adventures_pbkdf2 import (
     pbkdf2_hmac_sha1,
@@ -12,7 +15,13 @@ from coding_adventures_pbkdf2 import (
     pbkdf2_hmac_sha512,
     pbkdf2_hmac_sha512_hex,
 )
-
+from coding_adventures_test_bootstrap import (
+    PASS,
+    Ctx,
+    HarnessVerdict,
+    Suite,
+    run_main,
+)
 
 # ──────────────────────────────────────────────────────────────────────────────
 # RFC 6070 test vectors — PBKDF2-HMAC-SHA1
@@ -133,23 +142,23 @@ class TestHexVariants:
 
 class TestValidation:
     def test_empty_password_raises(self) -> None:
-        with pytest.raises(ValueError, match="password must not be empty"):
+        with _raises(ValueError, match="password must not be empty"):
             pbkdf2_hmac_sha256(b"", b"salt", 1, 32)
 
     def test_empty_password_sha1_raises(self) -> None:
-        with pytest.raises(ValueError, match="password must not be empty"):
+        with _raises(ValueError, match="password must not be empty"):
             pbkdf2_hmac_sha1(b"", b"salt", 1, 20)
 
     def test_zero_iterations_raises(self) -> None:
-        with pytest.raises(ValueError, match="iterations must be positive"):
+        with _raises(ValueError, match="iterations must be positive"):
             pbkdf2_hmac_sha256(b"pw", b"salt", 0, 32)
 
     def test_negative_iterations_raises(self) -> None:
-        with pytest.raises(ValueError, match="iterations must be positive"):
+        with _raises(ValueError, match="iterations must be positive"):
             pbkdf2_hmac_sha256(b"pw", b"salt", -1, 32)
 
     def test_zero_key_length_raises(self) -> None:
-        with pytest.raises(ValueError, match="key_length must be positive"):
+        with _raises(ValueError, match="key_length must be positive"):
             pbkdf2_hmac_sha256(b"pw", b"salt", 1, 0)
 
     def test_empty_salt_allowed(self) -> None:
@@ -176,3 +185,51 @@ class TestValidation:
         a = pbkdf2_hmac_sha256(b"password", b"salt", 1, 32)
         b = pbkdf2_hmac_sha256(b"password", b"salt", 2, 32)
         assert a != b
+
+
+@contextmanager
+def _raises(
+    exc_type: type[BaseException],
+    match: str | None = None,
+) -> Iterator[None]:
+    try:
+        yield
+    except exc_type as exc:
+        if match is not None and not re.search(match, str(exc)):
+            raise AssertionError(
+                f"Pattern {match!r} did not match {str(exc)!r}"
+            ) from exc
+        return
+    raise AssertionError(f"Expected {exc_type} to be raised")
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    """Adapt a plain assertion test function to a ``Suite`` callback."""
+
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def build_suite() -> Suite:
+    """Collect all PBKDF2 tests into a deterministic Suite."""
+    suite = Suite()
+    for attr_name, obj in list(globals().items()):
+        if attr_name.startswith("Test") and isinstance(obj, type):
+            for name, member in obj.__dict__.items():
+                if name.startswith("test_") and callable(member):
+
+                    def _call(cls: type[Any] = obj, method_name: str = name) -> None:
+                        getattr(cls(), method_name)()
+
+                    suite.add(f"{obj.__name__}.{name}", _wrap(_call))
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))

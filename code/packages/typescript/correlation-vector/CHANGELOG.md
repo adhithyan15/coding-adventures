@@ -1,5 +1,12 @@
 # Changelog — @coding-adventures/correlation-vector
 
+## [0.1.1] — 2026-12-01
+
+### Changed
+
+- Migrated test suite from `vitest` / `@vitest/coverage-v8` to `@coding-adventures/test-bootstrap` and native `node --test` with `--experimental-test-coverage` (95% line/branch/function thresholds preserved).
+- Added conditional package `exports`, `tsconfig.test.json`, `tests/resolve-ts.mjs`, and `BUILD_windows`.
+
 ## [0.1.0] — 2026-04-05
 
 ### Added

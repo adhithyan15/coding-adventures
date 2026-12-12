@@ -77,7 +77,7 @@ import math
 from dataclasses import replace
 from math import exp, isclose
 
-import pytest
+from _harness import approx, parametrize, raises
 from mosfet_models import MOSFET, Level1Model, Level1Params, MosfetType
 
 from spice_engine import (
@@ -613,17 +613,17 @@ def test_model_card_aliases_build_device_instances() -> None:
         "AF": 1.3,
     }
     assert diode_card.unsupported_parameters == ()
-    assert diode_model.Is == pytest.approx(2.0e-14)
-    assert diode_model.Cjo == pytest.approx(1.5e-12)
-    assert diode_model.Tt == pytest.approx(4.0e-9)
-    assert diode_model.Vj == pytest.approx(0.8)
-    assert pytest.approx(0.4) == diode_model.M
-    assert pytest.approx(0.35) == diode_model.Fc
-    assert pytest.approx(2.2) == diode_model.Xti
-    assert pytest.approx(1.05) == diode_model.Eg
-    assert pytest.approx(10.0) == diode_model.Rs
-    assert pytest.approx(1.0e-12) == diode_model.Kf
-    assert pytest.approx(1.3) == diode_model.Af
+    assert diode_model.Is == approx(2.0e-14)
+    assert diode_model.Cjo == approx(1.5e-12)
+    assert diode_model.Tt == approx(4.0e-9)
+    assert diode_model.Vj == approx(0.8)
+    assert approx(0.4) == diode_model.M
+    assert approx(0.35) == diode_model.Fc
+    assert approx(2.2) == diode_model.Xti
+    assert approx(1.05) == diode_model.Eg
+    assert approx(10.0) == diode_model.Rs
+    assert approx(1.0e-12) == diode_model.Kf
+    assert approx(1.3) == diode_model.Af
 
     bjt_card = normalize_model_card(
         "Qsmall", "npn", {"BETA": 125.0, "BETA_R": 0.25, "CBE": 2.0e-12, "XTI": 2.4, "XTB": 1.5, "EG": 1.05, "VA": 80.0, "VB": 120.0, "IK": 2.0e-3, "IKR": 3.0e-3, "T_NOM": 50.0, "KF": 1.0e-12, "AF": 1.3, "PTF": 30.0, "XTF": 2.0, "ITF": 4.0e-3, "VTF": 0.6, "RE": 12.0, "RC": 13.0, "RB": 14.0, "RBM": 2.0, "IRB": 5.0e-6, "XCJC": 0.4, "ISE": 3.0e-13, "NE": 1.7, "ISC": 4.0e-13, "NC": 1.8, "NF": 1.2, "NR": 1.3, "PE": 0.8, "ME": 0.4, "PC": 0.7, "MC": 0.45, "FC": 0.4}
@@ -631,40 +631,40 @@ def test_model_card_aliases_build_device_instances() -> None:
     bjt_model = bjt_from_model_card("Q1", "c", "b", "e", bjt_card)
     assert bjt_card.parameters == {"BF": 125.0, "BR": 0.25, "CJE": 2.0e-12, "XTI": 2.4, "XTB": 1.5, "EG": 1.05, "VAF": 80.0, "VAR": 120.0, "IKF": 2.0e-3, "IKR": 3.0e-3, "TNOM": 50.0, "KF": 1.0e-12, "AF": 1.3, "PTF": 30.0, "XTF": 2.0, "ITF": 4.0e-3, "VTF": 0.6, "RE": 12.0, "RC": 13.0, "RB": 14.0, "RBM": 2.0, "IRB": 5.0e-6, "XCJC": 0.4, "ISE": 3.0e-13, "NE": 1.7, "ISC": 4.0e-13, "NC": 1.8, "NF": 1.2, "NR": 1.3, "VJE": 0.8, "MJE": 0.4, "VJC": 0.7, "MJC": 0.45, "FC": 0.4}
     assert bjt_model.polarity == "NPN"
-    assert bjt_model.beta_f == pytest.approx(125.0)
-    assert bjt_model.beta_r == pytest.approx(0.25)
-    assert bjt_model.Cje == pytest.approx(2.0e-12)
-    assert bjt_model.Xti == pytest.approx(2.4)
-    assert bjt_model.Xtb == pytest.approx(1.5)
-    assert bjt_model.Eg == pytest.approx(1.05)
-    assert bjt_model.Vaf == pytest.approx(80.0)
-    assert bjt_model.Var == pytest.approx(120.0)
-    assert bjt_model.Ikf == pytest.approx(2.0e-3)
-    assert bjt_model.Ikr == pytest.approx(3.0e-3)
-    assert bjt_model.Tnom == pytest.approx(323.15)
-    assert bjt_model.Kf == pytest.approx(1.0e-12)
-    assert bjt_model.Af == pytest.approx(1.3)
-    assert bjt_model.Ptf == pytest.approx(30.0)
-    assert bjt_model.Xtf == pytest.approx(2.0)
-    assert bjt_model.Itf == pytest.approx(4.0e-3)
-    assert bjt_model.Vtf == pytest.approx(0.6)
-    assert bjt_model.Re == pytest.approx(12.0)
-    assert bjt_model.Rc == pytest.approx(13.0)
-    assert bjt_model.Rb == pytest.approx(14.0)
-    assert bjt_model.Rbm == pytest.approx(2.0)
-    assert bjt_model.Irb == pytest.approx(5.0e-6)
-    assert bjt_model.Xcjc == pytest.approx(0.4)
-    assert bjt_model.Ise == pytest.approx(3.0e-13)
-    assert bjt_model.Ne == pytest.approx(1.7)
-    assert bjt_model.Isc == pytest.approx(4.0e-13)
-    assert bjt_model.Nc == pytest.approx(1.8)
-    assert bjt_model.Nf == pytest.approx(1.2)
-    assert bjt_model.Nr == pytest.approx(1.3)
-    assert bjt_model.Vje == pytest.approx(0.8)
-    assert bjt_model.Mje == pytest.approx(0.4)
-    assert bjt_model.Vjc == pytest.approx(0.7)
-    assert bjt_model.Mjc == pytest.approx(0.45)
-    assert bjt_model.Fc == pytest.approx(0.4)
+    assert bjt_model.beta_f == approx(125.0)
+    assert bjt_model.beta_r == approx(0.25)
+    assert bjt_model.Cje == approx(2.0e-12)
+    assert bjt_model.Xti == approx(2.4)
+    assert bjt_model.Xtb == approx(1.5)
+    assert bjt_model.Eg == approx(1.05)
+    assert bjt_model.Vaf == approx(80.0)
+    assert bjt_model.Var == approx(120.0)
+    assert bjt_model.Ikf == approx(2.0e-3)
+    assert bjt_model.Ikr == approx(3.0e-3)
+    assert bjt_model.Tnom == approx(323.15)
+    assert bjt_model.Kf == approx(1.0e-12)
+    assert bjt_model.Af == approx(1.3)
+    assert bjt_model.Ptf == approx(30.0)
+    assert bjt_model.Xtf == approx(2.0)
+    assert bjt_model.Itf == approx(4.0e-3)
+    assert bjt_model.Vtf == approx(0.6)
+    assert bjt_model.Re == approx(12.0)
+    assert bjt_model.Rc == approx(13.0)
+    assert bjt_model.Rb == approx(14.0)
+    assert bjt_model.Rbm == approx(2.0)
+    assert bjt_model.Irb == approx(5.0e-6)
+    assert bjt_model.Xcjc == approx(0.4)
+    assert bjt_model.Ise == approx(3.0e-13)
+    assert bjt_model.Ne == approx(1.7)
+    assert bjt_model.Isc == approx(4.0e-13)
+    assert bjt_model.Nc == approx(1.8)
+    assert bjt_model.Nf == approx(1.2)
+    assert bjt_model.Nr == approx(1.3)
+    assert bjt_model.Vje == approx(0.8)
+    assert bjt_model.Mje == approx(0.4)
+    assert bjt_model.Vjc == approx(0.7)
+    assert bjt_model.Mjc == approx(0.45)
+    assert bjt_model.Fc == approx(0.4)
 
     jfet_card = normalize_model_card(
         "Jn",
@@ -716,26 +716,26 @@ def test_model_card_aliases_build_device_instances() -> None:
         "BETATCE": -0.5,
     }
     assert jfet_model.polarity == "NJF"
-    assert jfet_model.beta == pytest.approx(9.0e-4)
-    assert jfet_model.vto == pytest.approx(-1.8)
-    assert jfet_model.lambda_ == pytest.approx(0.02)
-    assert jfet_model.Kf == pytest.approx(1.0e-12)
-    assert jfet_model.Af == pytest.approx(1.3)
-    assert jfet_model.Pb == pytest.approx(0.8)
-    assert jfet_model.Fc == pytest.approx(0.35)
-    assert jfet_model.Is == pytest.approx(2.0e-13)
-    assert jfet_model.Xti == pytest.approx(2.5)
-    assert jfet_model.Eg == pytest.approx(1.05)
-    assert pytest.approx(1.1) == jfet_model.B
-    assert jfet_model.Nlev == pytest.approx(3.0)
-    assert jfet_model.Gdsnoi == pytest.approx(1.25)
-    assert jfet_model.Rd == pytest.approx(125.0)
-    assert jfet_model.Rs == pytest.approx(75.0)
-    assert jfet_model.Tnom == pytest.approx(323.15)
-    assert jfet_model.Tcv == pytest.approx(0.01)
-    assert jfet_model.Vtotc == pytest.approx(-0.0025)
-    assert jfet_model.Bex == pytest.approx(1.5)
-    assert jfet_model.Betatce == pytest.approx(-0.5)
+    assert jfet_model.beta == approx(9.0e-4)
+    assert jfet_model.vto == approx(-1.8)
+    assert jfet_model.lambda_ == approx(0.02)
+    assert jfet_model.Kf == approx(1.0e-12)
+    assert jfet_model.Af == approx(1.3)
+    assert jfet_model.Pb == approx(0.8)
+    assert jfet_model.Fc == approx(0.35)
+    assert jfet_model.Is == approx(2.0e-13)
+    assert jfet_model.Xti == approx(2.5)
+    assert jfet_model.Eg == approx(1.05)
+    assert approx(1.1) == jfet_model.B
+    assert jfet_model.Nlev == approx(3.0)
+    assert jfet_model.Gdsnoi == approx(1.25)
+    assert jfet_model.Rd == approx(125.0)
+    assert jfet_model.Rs == approx(75.0)
+    assert jfet_model.Tnom == approx(323.15)
+    assert jfet_model.Tcv == approx(0.01)
+    assert jfet_model.Vtotc == approx(-0.0025)
+    assert jfet_model.Bex == approx(1.5)
+    assert jfet_model.Betatce == approx(-0.5)
 
     mos_card = normalize_model_card(
         "Mn",
@@ -789,30 +789,30 @@ def test_model_card_aliases_build_device_instances() -> None:
     assert isinstance(mos_model.model, MOSFET)
     assert mos_model.model.type == MosfetType.NMOS
     assert isinstance(mos_model.model.model, Level1Model)
-    assert pytest.approx(0.55) == mos_model.model.model.params.VT0
-    assert pytest.approx(0.04) == mos_model.model.model.params.LAMBDA
-    assert pytest.approx(1.6e16) == mos_model.model.model.params.N_SUB
-    assert pytest.approx(3.0e-13) == mos_model.model.model.params.CBD
-    assert pytest.approx(0.9) == mos_model.model.model.params.PB
-    assert pytest.approx(0.45) == mos_model.model.model.params.MJ
-    assert pytest.approx(0.25) == mos_model.model.model.params.MJSW
-    assert pytest.approx(0.4) == mos_model.model.model.params.FC
-    assert pytest.approx(50.0e-9) == mos_model.model.model.params.LD
-    assert pytest.approx(125.0) == mos_model.model.model.params.RD
-    assert pytest.approx(75.0) == mos_model.model.model.params.RS
-    assert pytest.approx(50.0) == mos_model.model.model.params.RSH
-    assert pytest.approx(1.0) == mos_model.model.model.params.NRD
-    assert pytest.approx(1.0) == mos_model.model.model.params.NRS
-    assert pytest.approx(2.0e-3) == mos_model.model.model.params.CJ
-    assert pytest.approx(4.0e-12) == mos_model.model.model.params.IS
-    assert pytest.approx(2.0e-6) == mos_model.model.model.params.JS
-    assert pytest.approx(25.0e-9) == mos_model.model.model.params.TOX
-    assert pytest.approx(500.0) == mos_model.model.model.params.U0
-    assert pytest.approx(500.0 * 1.0e-4 * 3.453133e-11 / 25.0e-9) == (
+    assert approx(0.55) == mos_model.model.model.params.VT0
+    assert approx(0.04) == mos_model.model.model.params.LAMBDA
+    assert approx(1.6e16) == mos_model.model.model.params.N_SUB
+    assert approx(3.0e-13) == mos_model.model.model.params.CBD
+    assert approx(0.9) == mos_model.model.model.params.PB
+    assert approx(0.45) == mos_model.model.model.params.MJ
+    assert approx(0.25) == mos_model.model.model.params.MJSW
+    assert approx(0.4) == mos_model.model.model.params.FC
+    assert approx(50.0e-9) == mos_model.model.model.params.LD
+    assert approx(125.0) == mos_model.model.model.params.RD
+    assert approx(75.0) == mos_model.model.model.params.RS
+    assert approx(50.0) == mos_model.model.model.params.RSH
+    assert approx(1.0) == mos_model.model.model.params.NRD
+    assert approx(1.0) == mos_model.model.model.params.NRS
+    assert approx(2.0e-3) == mos_model.model.model.params.CJ
+    assert approx(4.0e-12) == mos_model.model.model.params.IS
+    assert approx(2.0e-6) == mos_model.model.model.params.JS
+    assert approx(25.0e-9) == mos_model.model.model.params.TOX
+    assert approx(500.0) == mos_model.model.model.params.U0
+    assert approx(500.0 * 1.0e-4 * 3.453133e-11 / 25.0e-9) == (
         mos_model.model.model.params.KP
     )
-    assert pytest.approx(2.0e-24) == mos_model.model.model.params.KF
-    assert pytest.approx(1.4) == mos_model.model.model.params.AF
+    assert approx(2.0e-24) == mos_model.model.model.params.KF
+    assert approx(1.4) == mos_model.model.model.params.AF
 
 
 def test_model_card_normalization_gives_canonical_parameters_precedence() -> None:
@@ -820,7 +820,7 @@ def test_model_card_normalization_gives_canonical_parameters_precedence() -> Non
         "Dfast", "diode", {"IS": 2.0e-14, "JS": 4.0e-14}
     )
 
-    assert diode_card.parameters["IS"] == pytest.approx(2.0e-14)
+    assert diode_card.parameters["IS"] == approx(2.0e-14)
 
 
 def test_mos_model_card_surface_mobility_derives_kp_with_explicit_precedence() -> None:
@@ -832,8 +832,8 @@ def test_mos_model_card_surface_mobility_derives_kp_with_explicit_precedence() -
         "b",
         normalize_model_card("Mdefault", "nmos", {"TOX": 100.0e-9}),
     )
-    assert pytest.approx(600.0) == default_mobility.model.model.params.U0
-    assert pytest.approx(600.0 * 1.0e-4 * 3.453133e-11 / 100.0e-9) == (
+    assert approx(600.0) == default_mobility.model.model.params.U0
+    assert approx(600.0 * 1.0e-4 * 3.453133e-11 / 100.0e-9) == (
         default_mobility.model.model.params.KP
     )
 
@@ -849,8 +849,8 @@ def test_mos_model_card_surface_mobility_derives_kp_with_explicit_precedence() -
             {"TOX": 100.0e-9, "U0": 500.0, "KP": 250.0e-6},
         ),
     )
-    assert pytest.approx(500.0) == explicit.model.model.params.U0
-    assert pytest.approx(250.0e-6) == explicit.model.model.params.KP
+    assert approx(500.0) == explicit.model.model.params.U0
+    assert approx(250.0e-6) == explicit.model.model.params.KP
 
 
 def test_mos_model_card_substrate_doping_derives_electrostatics_with_precedence() -> None:
@@ -881,9 +881,9 @@ def test_mos_model_card_substrate_doping_derives_electrostatics_with_precedence(
         1.0e10 * 1.0e4 * 1.602_176_634e-19 / (3.453133e-11 / 100.0e-9)
     )
     expected_vt0 = process_vt0 - surface_state_shift
-    assert pytest.approx(expected_phi) == derived.model.model.params.PHI
-    assert pytest.approx(expected_gamma) == derived.model.model.params.GAMMA
-    assert pytest.approx(expected_vt0) == derived.model.model.params.VT0
+    assert approx(expected_phi) == derived.model.model.params.PHI
+    assert approx(expected_gamma) == derived.model.model.params.GAMMA
+    assert approx(expected_vt0) == derived.model.model.params.VT0
 
     pmos = mosfet_from_model_card(
         "M2",
@@ -897,7 +897,7 @@ def test_mos_model_card_substrate_doping_derives_electrostatics_with_precedence(
             {"NSUB": 4.0e15, "TOX": 100.0e-9, "NSS": 1.0e10},
         ),
     )
-    assert pytest.approx(
+    assert approx(
         -process_vt0 - surface_state_shift
     ) == pmos.model.model.params.VT0
 
@@ -920,11 +920,11 @@ def test_mos_model_card_substrate_doping_derives_electrostatics_with_precedence(
             },
         ),
     )
-    assert pytest.approx(0.72) == explicit.model.model.params.PHI
-    assert pytest.approx(0.41) == explicit.model.model.params.GAMMA
-    assert pytest.approx(0.63) == explicit.model.model.params.VT0
+    assert approx(0.72) == explicit.model.model.params.PHI
+    assert approx(0.41) == explicit.model.model.params.GAMMA
+    assert approx(0.63) == explicit.model.model.params.VT0
 
-    with pytest.raises(
+    with raises(
         ValueError,
         match="MOSFET NSUB must exceed the intrinsic carrier density",
     ):
@@ -955,7 +955,7 @@ def test_mos_model_card_gate_material_shifts_process_derived_threshold() -> None
         "b",
         normalize_model_card("Mopposite", "nmos", {**process, "TPG": -1.0}),
     )
-    assert pytest.approx(
+    assert approx(
         default_nmos.model.model.params.VT0 + band_gap
     ) == opposite_nmos.model.model.params.VT0
 
@@ -967,7 +967,7 @@ def test_mos_model_card_gate_material_shifts_process_derived_threshold() -> None
         "b",
         normalize_model_card("Mmetal", "nmos", {**process, "TPG": 0.0}),
     )
-    assert pytest.approx(
+    assert approx(
         default_nmos.model.model.params.VT0 - 0.05
     ) == metal_nmos.model.model.params.VT0
 
@@ -982,7 +982,7 @@ def test_mos_model_card_gate_material_shifts_process_derived_threshold() -> None
         "b",
         normalize_model_card("Mpopposite", "pmos", {**process, "TPG": -1.0}),
     )
-    assert pytest.approx(
+    assert approx(
         default_pmos.model.model.params.VT0 - band_gap
     ) == opposite_pmos.model.model.params.VT0
 
@@ -996,13 +996,13 @@ def test_mos_model_card_gate_material_shifts_process_derived_threshold() -> None
             "Mexplicit", "nmos", {**process, "TPG": -1.0, "VTO": 0.63}
         ),
     )
-    assert pytest.approx(0.63) == explicit.model.model.params.VT0
+    assert approx(0.63) == explicit.model.model.params.VT0
 
-    with pytest.raises(ValueError, match="MOSFET TPG must be -1, 0, or 1"):
+    with raises(ValueError, match="MOSFET TPG must be -1, 0, or 1"):
         normalize_model_card("Minvalid", "nmos", {"TPG": 0.5})
 
     for invalid_nss in (-1.0, math.inf, math.nan):
-        with pytest.raises(
+        with raises(
             ValueError, match="MOSFET NSS must be finite and non-negative"
         ):
             normalize_model_card("Minvalid", "nmos", {"NSS": invalid_nss})
@@ -1010,10 +1010,10 @@ def test_mos_model_card_gate_material_shifts_process_derived_threshold() -> None
 
 def test_mos_model_card_rejects_invalid_nominal_temperature() -> None:
     valid = normalize_model_card("Mvalid", "nmos", {"TNOM": 325.0})
-    assert valid.parameters["T_NOM"] == pytest.approx(325.0)
+    assert valid.parameters["T_NOM"] == approx(325.0)
 
     for invalid_temperature in (0.0, -1.0, math.inf, math.nan):
-        with pytest.raises(
+        with raises(
             ValueError, match="MOSFET TNOM must be finite and positive"
         ):
             normalize_model_card("Minvalid", "nmos", {"TNOM": invalid_temperature})
@@ -1021,10 +1021,10 @@ def test_mos_model_card_rejects_invalid_nominal_temperature() -> None:
 
 def test_mos_model_card_rejects_invalid_substrate_doping() -> None:
     valid = normalize_model_card("Mvalid", "nmos", {"NSUB": 4.0e15})
-    assert valid.parameters["N_SUB"] == pytest.approx(4.0e15)
+    assert valid.parameters["N_SUB"] == approx(4.0e15)
 
     for invalid_doping in (0.0, -1.0, math.inf, math.nan):
-        with pytest.raises(
+        with raises(
             ValueError, match="MOSFET NSUB must be finite and positive"
         ):
             normalize_model_card("Minvalid", "nmos", {"NSUB": invalid_doping})
@@ -1032,10 +1032,10 @@ def test_mos_model_card_rejects_invalid_substrate_doping() -> None:
 
 def test_mos_model_card_rejects_invalid_oxide_thickness() -> None:
     valid = normalize_model_card("Mvalid", "nmos", {"TOX": 100.0e-9})
-    assert valid.parameters["TOX"] == pytest.approx(100.0e-9)
+    assert valid.parameters["TOX"] == approx(100.0e-9)
 
     for invalid_thickness in (0.0, -1.0, math.inf, math.nan):
-        with pytest.raises(
+        with raises(
             ValueError, match="MOSFET TOX must be finite and positive"
         ):
             normalize_model_card("Minvalid", "nmos", {"TOX": invalid_thickness})
@@ -1044,10 +1044,10 @@ def test_mos_model_card_rejects_invalid_oxide_thickness() -> None:
 def test_mos_model_card_rejects_invalid_surface_mobility() -> None:
     for name, value in (("U0", 0.0), ("UO", 600.0)):
         valid = normalize_model_card("Mvalid", "nmos", {name: value})
-        assert valid.parameters["U0"] == pytest.approx(value)
+        assert valid.parameters["U0"] == approx(value)
 
     for invalid_mobility in (-1.0, math.inf, math.nan):
-        with pytest.raises(
+        with raises(
             ValueError, match="MOSFET U0 must be finite and non-negative"
         ):
             normalize_model_card("Minvalid", "nmos", {"U0": invalid_mobility})
@@ -1055,10 +1055,10 @@ def test_mos_model_card_rejects_invalid_surface_mobility() -> None:
 
 def test_mos_model_card_rejects_invalid_transconductance() -> None:
     valid = normalize_model_card("Mvalid", "nmos", {"KP": 200.0e-6})
-    assert valid.parameters["KP"] == pytest.approx(200.0e-6)
+    assert valid.parameters["KP"] == approx(200.0e-6)
 
     for invalid_transconductance in (0.0, -1.0, math.inf, math.nan):
-        with pytest.raises(
+        with raises(
             ValueError, match="MOSFET KP must be finite and positive"
         ):
             normalize_model_card(
@@ -1069,30 +1069,30 @@ def test_mos_model_card_rejects_invalid_transconductance() -> None:
 def test_mos_model_card_rejects_non_finite_threshold_voltage() -> None:
     for name, value in (("VT0", -0.7), ("VTO", 0.0), ("VTH", 0.7)):
         valid = normalize_model_card("Mvalid", "nmos", {name: value})
-        assert valid.parameters["VT0"] == pytest.approx(value)
+        assert valid.parameters["VT0"] == approx(value)
 
     for invalid_threshold in (-math.inf, math.inf, math.nan):
-        with pytest.raises(ValueError, match="MOSFET VT0 must be finite"):
+        with raises(ValueError, match="MOSFET VT0 must be finite"):
             normalize_model_card("Minvalid", "nmos", {"VTO": invalid_threshold})
 
 
 def test_mos_model_card_rejects_non_finite_channel_modulation() -> None:
     for name, value in (("LAMBDA", -0.01), ("LAM", 0.0), ("LAMBDA", 0.01)):
         valid = normalize_model_card("Mvalid", "nmos", {name: value})
-        assert valid.parameters["LAMBDA"] == pytest.approx(value)
+        assert valid.parameters["LAMBDA"] == approx(value)
 
     for invalid_modulation in (-math.inf, math.inf, math.nan):
-        with pytest.raises(ValueError, match="MOSFET LAMBDA must be finite"):
+        with raises(ValueError, match="MOSFET LAMBDA must be finite"):
             normalize_model_card("Minvalid", "nmos", {"LAM": invalid_modulation})
 
 
 def test_mos_model_card_rejects_non_positive_or_non_finite_surface_potential() -> None:
     for value in (0.1, 0.84, 2.0):
         valid = normalize_model_card("Mvalid", "nmos", {"PHI": value})
-        assert valid.parameters["PHI"] == pytest.approx(value)
+        assert valid.parameters["PHI"] == approx(value)
 
     for invalid_potential in (-math.inf, -0.1, 0.0, math.inf, math.nan):
-        with pytest.raises(
+        with raises(
             ValueError, match="MOSFET PHI must be finite and positive"
         ):
             normalize_model_card("Minvalid", "nmos", {"PHI": invalid_potential})
@@ -1101,10 +1101,10 @@ def test_mos_model_card_rejects_non_positive_or_non_finite_surface_potential() -
 def test_mos_model_card_rejects_negative_or_non_finite_body_effect_coefficient() -> None:
     for value in (0.0, 0.27, 1.0):
         valid = normalize_model_card("Mvalid", "nmos", {"GAMMA": value})
-        assert valid.parameters["GAMMA"] == pytest.approx(value)
+        assert valid.parameters["GAMMA"] == approx(value)
 
     for invalid_coefficient in (-math.inf, -0.1, math.inf, math.nan):
-        with pytest.raises(
+        with raises(
             ValueError, match="MOSFET GAMMA must be finite and non-negative"
         ):
             normalize_model_card("Minvalid", "nmos", {"GAMMA": invalid_coefficient})
@@ -1113,30 +1113,30 @@ def test_mos_model_card_rejects_negative_or_non_finite_body_effect_coefficient()
 def test_mos_model_card_rejects_non_positive_or_non_finite_bulk_junction_potential() -> None:
     for value in (0.1, 0.8, 2.0):
         valid = normalize_model_card("Mvalid", "nmos", {"PB": value})
-        assert valid.parameters["PB"] == pytest.approx(value)
+        assert valid.parameters["PB"] == approx(value)
 
     for invalid_potential in (-math.inf, -0.1, 0.0, math.inf, math.nan):
-        with pytest.raises(ValueError, match="MOSFET PB must be finite and positive"):
+        with raises(ValueError, match="MOSFET PB must be finite and positive"):
             normalize_model_card("Minvalid", "nmos", {"PB": invalid_potential})
 
 
 def test_mos_model_card_rejects_negative_or_non_finite_junction_grading_coefficient() -> None:
     for value in (0.0, 0.5, 1.0):
         valid = normalize_model_card("Mvalid", "nmos", {"MJ": value})
-        assert valid.parameters["MJ"] == pytest.approx(value)
+        assert valid.parameters["MJ"] == approx(value)
 
     for invalid_coefficient in (-math.inf, -0.1, math.inf, math.nan):
-        with pytest.raises(ValueError, match="MOSFET MJ must be finite and non-negative"):
+        with raises(ValueError, match="MOSFET MJ must be finite and non-negative"):
             normalize_model_card("Minvalid", "nmos", {"MJ": invalid_coefficient})
 
 
 def test_mos_model_card_rejects_out_of_range_or_non_finite_depletion_coefficient() -> None:
     for value in (0.0, 0.5, 0.999):
         valid = normalize_model_card("Mvalid", "nmos", {"FC": value})
-        assert valid.parameters["FC"] == pytest.approx(value)
+        assert valid.parameters["FC"] == approx(value)
 
     for invalid_coefficient in (-math.inf, -0.1, 1.0, math.inf, math.nan):
-        with pytest.raises(
+        with raises(
             ValueError, match=r"MOSFET FC must be finite and in \[0, 1\)"
         ):
             normalize_model_card("Minvalid", "nmos", {"FC": invalid_coefficient})
@@ -1145,10 +1145,10 @@ def test_mos_model_card_rejects_out_of_range_or_non_finite_depletion_coefficient
 def test_mos_model_card_rejects_negative_or_non_finite_sidewall_grading_coefficient() -> None:
     for value in (0.0, 0.33, 1.0):
         valid = normalize_model_card("Mvalid", "nmos", {"MJSW": value})
-        assert valid.parameters["MJSW"] == pytest.approx(value)
+        assert valid.parameters["MJSW"] == approx(value)
 
     for invalid_coefficient in (-math.inf, -0.1, math.inf, math.nan):
-        with pytest.raises(
+        with raises(
             ValueError, match="MOSFET MJSW must be finite and non-negative"
         ):
             normalize_model_card("Minvalid", "nmos", {"MJSW": invalid_coefficient})
@@ -1157,10 +1157,10 @@ def test_mos_model_card_rejects_negative_or_non_finite_sidewall_grading_coeffici
 def test_mos_model_card_rejects_negative_or_non_finite_bottom_junction_capacitance() -> None:
     for value in (0.0, 2.0e-3, 1.0):
         valid = normalize_model_card("Mvalid", "nmos", {"CJ": value})
-        assert valid.parameters["CJ"] == pytest.approx(value)
+        assert valid.parameters["CJ"] == approx(value)
 
     for invalid_capacitance in (-math.inf, -0.1, math.inf, math.nan):
-        with pytest.raises(
+        with raises(
             ValueError, match="MOSFET CJ must be finite and non-negative"
         ):
             normalize_model_card("Minvalid", "nmos", {"CJ": invalid_capacitance})
@@ -1169,10 +1169,10 @@ def test_mos_model_card_rejects_negative_or_non_finite_bottom_junction_capacitan
 def test_mos_model_card_rejects_negative_or_non_finite_sidewall_junction_capacitance() -> None:
     for value in (0.0, 2.0e-10, 1.0):
         valid = normalize_model_card("Mvalid", "nmos", {"CJSW": value})
-        assert valid.parameters["CJSW"] == pytest.approx(value)
+        assert valid.parameters["CJSW"] == approx(value)
 
     for invalid_capacitance in (-math.inf, -0.1, math.inf, math.nan):
-        with pytest.raises(
+        with raises(
             ValueError, match="MOSFET CJSW must be finite and non-negative"
         ):
             normalize_model_card("Minvalid", "nmos", {"CJSW": invalid_capacitance})
@@ -1182,10 +1182,10 @@ def test_mos_model_card_rejects_negative_or_non_finite_source_bulk_capacitance()
     for parameter in ("CBS", "CJS"):
         for value in (0.0, 2.0e-10, 1.0):
             valid = normalize_model_card("Mvalid", "nmos", {parameter: value})
-            assert valid.parameters["CBS"] == pytest.approx(value)
+            assert valid.parameters["CBS"] == approx(value)
 
         for invalid_capacitance in (-math.inf, -0.1, math.inf, math.nan):
-            with pytest.raises(
+            with raises(
                 ValueError, match="MOSFET CBS must be finite and non-negative"
             ):
                 normalize_model_card(
@@ -1197,10 +1197,10 @@ def test_mos_model_card_rejects_negative_or_non_finite_drain_bulk_capacitance() 
     for parameter in ("CBD", "CJD"):
         for value in (0.0, 2.0e-10, 1.0):
             valid = normalize_model_card("Mvalid", "nmos", {parameter: value})
-            assert valid.parameters["CBD"] == pytest.approx(value)
+            assert valid.parameters["CBD"] == approx(value)
 
         for invalid_capacitance in (-math.inf, -0.1, math.inf, math.nan):
-            with pytest.raises(
+            with raises(
                 ValueError, match="MOSFET CBD must be finite and non-negative"
             ):
                 normalize_model_card(
@@ -1211,10 +1211,10 @@ def test_mos_model_card_rejects_negative_or_non_finite_drain_bulk_capacitance() 
 def test_mos_model_card_rejects_negative_or_non_finite_gate_source_overlap_capacitance() -> None:
     for value in (0.0, 2.0e-10, 1.0):
         valid = normalize_model_card("Mvalid", "nmos", {"CGSO": value})
-        assert valid.parameters["CGSO"] == pytest.approx(value)
+        assert valid.parameters["CGSO"] == approx(value)
 
     for invalid_capacitance in (-math.inf, -0.1, math.inf, math.nan):
-        with pytest.raises(
+        with raises(
             ValueError, match="MOSFET CGSO must be finite and non-negative"
         ):
             normalize_model_card("Minvalid", "nmos", {"CGSO": invalid_capacitance})
@@ -1223,10 +1223,10 @@ def test_mos_model_card_rejects_negative_or_non_finite_gate_source_overlap_capac
 def test_mos_model_card_rejects_negative_or_non_finite_gate_drain_overlap_capacitance() -> None:
     for value in (0.0, 2.0e-10, 1.0):
         valid = normalize_model_card("Mvalid", "nmos", {"CGDO": value})
-        assert valid.parameters["CGDO"] == pytest.approx(value)
+        assert valid.parameters["CGDO"] == approx(value)
 
     for invalid_capacitance in (-math.inf, -0.1, math.inf, math.nan):
-        with pytest.raises(
+        with raises(
             ValueError, match="MOSFET CGDO must be finite and non-negative"
         ):
             normalize_model_card("Minvalid", "nmos", {"CGDO": invalid_capacitance})
@@ -1235,10 +1235,10 @@ def test_mos_model_card_rejects_negative_or_non_finite_gate_drain_overlap_capaci
 def test_mos_model_card_rejects_negative_or_non_finite_gate_bulk_overlap_capacitance() -> None:
     for value in (0.0, 2.0e-10, 1.0):
         valid = normalize_model_card("Mvalid", "nmos", {"CGBO": value})
-        assert valid.parameters["CGBO"] == pytest.approx(value)
+        assert valid.parameters["CGBO"] == approx(value)
 
     for invalid_capacitance in (-math.inf, -0.1, math.inf, math.nan):
-        with pytest.raises(
+        with raises(
             ValueError, match="MOSFET CGBO must be finite and non-negative"
         ):
             normalize_model_card("Minvalid", "nmos", {"CGBO": invalid_capacitance})
@@ -1247,20 +1247,20 @@ def test_mos_model_card_rejects_negative_or_non_finite_gate_bulk_overlap_capacit
 def test_mos_model_card_rejects_non_positive_or_non_finite_saturation_current() -> None:
     for value in (1.0e-15, 2.0e-10, 1.0):
         valid = normalize_model_card("Mvalid", "nmos", {"IS": value})
-        assert valid.parameters["IS"] == pytest.approx(value)
+        assert valid.parameters["IS"] == approx(value)
 
     for invalid_current in (-math.inf, -0.1, 0.0, math.inf, math.nan):
-        with pytest.raises(ValueError, match="MOSFET IS must be finite and positive"):
+        with raises(ValueError, match="MOSFET IS must be finite and positive"):
             normalize_model_card("Minvalid", "nmos", {"IS": invalid_current})
 
 
 def test_mos_model_card_rejects_negative_or_non_finite_saturation_current_density() -> None:
     for value in (0.0, 2.0e-10, 1.0):
         valid = normalize_model_card("Mvalid", "nmos", {"JS": value})
-        assert valid.parameters["JS"] == pytest.approx(value)
+        assert valid.parameters["JS"] == approx(value)
 
     for invalid_density in (-math.inf, -0.1, math.inf, math.nan):
-        with pytest.raises(
+        with raises(
             ValueError, match="MOSFET JS must be finite and non-negative"
         ):
             normalize_model_card("Minvalid", "nmos", {"JS": invalid_density})
@@ -1269,29 +1269,29 @@ def test_mos_model_card_rejects_negative_or_non_finite_saturation_current_densit
 def test_mos_model_card_rejects_non_positive_or_non_finite_width() -> None:
     for value in (1.0e-9, 2.0e-6, 1.0):
         valid = normalize_model_card("Mvalid", "nmos", {"W": value})
-        assert valid.parameters["W"] == pytest.approx(value)
+        assert valid.parameters["W"] == approx(value)
 
     for invalid_width in (-math.inf, -0.1, 0.0, math.inf, math.nan):
-        with pytest.raises(ValueError, match="MOSFET W must be finite and positive"):
+        with raises(ValueError, match="MOSFET W must be finite and positive"):
             normalize_model_card("Minvalid", "nmos", {"W": invalid_width})
 
 
 def test_mos_model_card_rejects_non_positive_or_non_finite_length() -> None:
     for value in (1.0e-9, 2.0e-6, 1.0):
         valid = normalize_model_card("Mvalid", "nmos", {"L": value})
-        assert valid.parameters["L"] == pytest.approx(value)
+        assert valid.parameters["L"] == approx(value)
 
     for invalid_length in (-math.inf, -0.1, 0.0, math.inf, math.nan):
-        with pytest.raises(ValueError, match="MOSFET L must be finite and positive"):
+        with raises(ValueError, match="MOSFET L must be finite and positive"):
             normalize_model_card("Minvalid", "nmos", {"L": invalid_length})
 
 
 def test_mos_model_card_rejects_invalid_lateral_diffusion_length() -> None:
     valid = normalize_model_card("Mvalid", "nmos", {"LD": 0.1e-6, "L": 1.0e-6})
-    assert valid.parameters["LD"] == pytest.approx(0.1e-6)
+    assert valid.parameters["LD"] == approx(0.1e-6)
 
     default_length = normalize_model_card("Mdefault", "pmos", {"LD": 50.0e-9})
-    assert default_length.parameters["LD"] == pytest.approx(50.0e-9)
+    assert default_length.parameters["LD"] == approx(50.0e-9)
 
     invalid_cards = (
         {"L": 1.0e-6, "LD": -math.inf},
@@ -1302,7 +1302,7 @@ def test_mos_model_card_rejects_invalid_lateral_diffusion_length() -> None:
         {"LD": 65.0e-9},
     )
     for parameters in invalid_cards:
-        with pytest.raises(
+        with raises(
             ValueError,
             match=r"MOSFET LD must be finite and non-negative with L - 2\*LD > 0",
         ):
@@ -1312,50 +1312,50 @@ def test_mos_model_card_rejects_invalid_lateral_diffusion_length() -> None:
 def test_mos_model_card_rejects_negative_or_non_finite_drain_resistance() -> None:
     for value in (0.0, 10.0, 1.0e6):
         valid = normalize_model_card("Mvalid", "nmos", {"RD": value})
-        assert valid.parameters["RD"] == pytest.approx(value)
+        assert valid.parameters["RD"] == approx(value)
 
     for invalid_resistance in (-math.inf, -0.1, math.inf, math.nan):
-        with pytest.raises(ValueError, match="MOSFET RD must be finite and non-negative"):
+        with raises(ValueError, match="MOSFET RD must be finite and non-negative"):
             normalize_model_card("Minvalid", "nmos", {"RD": invalid_resistance})
 
 
 def test_mos_model_card_rejects_negative_or_non_finite_source_resistance() -> None:
     for value in (0.0, 10.0, 1.0e6):
         valid = normalize_model_card("Mvalid", "pmos", {"RS": value})
-        assert valid.parameters["RS"] == pytest.approx(value)
+        assert valid.parameters["RS"] == approx(value)
 
     for invalid_resistance in (-math.inf, -0.1, math.inf, math.nan):
-        with pytest.raises(ValueError, match="MOSFET RS must be finite and non-negative"):
+        with raises(ValueError, match="MOSFET RS must be finite and non-negative"):
             normalize_model_card("Minvalid", "pmos", {"RS": invalid_resistance})
 
 
 def test_mos_model_card_rejects_negative_or_non_finite_sheet_resistance() -> None:
     for value in (0.0, 10.0, 1.0e6):
         valid = normalize_model_card("Mvalid", "nmos", {"RSH": value})
-        assert valid.parameters["RSH"] == pytest.approx(value)
+        assert valid.parameters["RSH"] == approx(value)
 
     for invalid_resistance in (-math.inf, -0.1, math.inf, math.nan):
-        with pytest.raises(ValueError, match="MOSFET RSH must be finite and non-negative"):
+        with raises(ValueError, match="MOSFET RSH must be finite and non-negative"):
             normalize_model_card("Minvalid", "nmos", {"RSH": invalid_resistance})
 
 
 def test_mos_model_card_rejects_negative_or_non_finite_flicker_noise_coefficient() -> None:
     for value in (0.0, 1.0e-24, 1.0):
         valid = normalize_model_card("Mvalid", "pmos", {"KF": value})
-        assert valid.parameters["KF"] == pytest.approx(value)
+        assert valid.parameters["KF"] == approx(value)
 
     for invalid_coefficient in (-math.inf, -0.1, math.inf, math.nan):
-        with pytest.raises(ValueError, match="MOSFET KF must be finite and non-negative"):
+        with raises(ValueError, match="MOSFET KF must be finite and non-negative"):
             normalize_model_card("Minvalid", "pmos", {"KF": invalid_coefficient})
 
 
 def test_mos_model_card_rejects_negative_or_non_finite_flicker_noise_exponent() -> None:
     for value in (0.0, 1.0, 2.0):
         valid = normalize_model_card("Mvalid", "nmos", {"AF": value})
-        assert valid.parameters["AF"] == pytest.approx(value)
+        assert valid.parameters["AF"] == approx(value)
 
     for invalid_exponent in (-math.inf, -0.1, math.inf, math.nan):
-        with pytest.raises(ValueError, match="MOSFET AF must be finite and non-negative"):
+        with raises(ValueError, match="MOSFET AF must be finite and non-negative"):
             normalize_model_card("Minvalid", "nmos", {"AF": invalid_exponent})
 
 
@@ -1363,7 +1363,7 @@ def test_dc_rejects_invalid_jfet_flicker_noise_coefficient() -> None:
     circuit = Circuit()
     circuit.add(JFET("J1", "drain", "gate", "0", Kf=-1.0))
 
-    with pytest.raises(
+    with raises(
         ValueError,
         match="flicker-noise coefficient must be finite and non-negative",
     ):
@@ -1374,7 +1374,7 @@ def test_dc_rejects_invalid_jfet_flicker_noise_exponent() -> None:
     circuit = Circuit()
     circuit.add(JFET("J1", "drain", "gate", "0", Af=-1.0))
 
-    with pytest.raises(
+    with raises(
         ValueError,
         match="flicker-noise exponent must be finite and non-negative",
     ):
@@ -1385,7 +1385,7 @@ def test_dc_rejects_invalid_jfet_junction_potential() -> None:
     circuit = Circuit()
     circuit.add(JFET("J1", "drain", "gate", "0", Pb=0.0))
 
-    with pytest.raises(ValueError, match="PB must be finite and positive"):
+    with raises(ValueError, match="PB must be finite and positive"):
         dc_op(circuit)
 
 
@@ -1393,7 +1393,7 @@ def test_dc_rejects_invalid_jfet_forward_bias_depletion_coefficient() -> None:
     circuit = Circuit()
     circuit.add(JFET("J1", "drain", "gate", "0", Fc=1.0))
 
-    with pytest.raises(ValueError, match=r"FC must be finite and in \[0, 1\)"):
+    with raises(ValueError, match=r"FC must be finite and in \[0, 1\)"):
         dc_op(circuit)
 
 
@@ -1401,7 +1401,7 @@ def test_dc_rejects_invalid_jfet_gate_saturation_current() -> None:
     circuit = Circuit()
     circuit.add(JFET("J1", "drain", "gate", "0", Is=-1.0))
 
-    with pytest.raises(
+    with raises(
         ValueError,
         match="gate saturation current must be finite and non-negative",
     ):
@@ -1412,7 +1412,7 @@ def test_dc_rejects_invalid_jfet_drain_resistance() -> None:
     circuit = Circuit()
     circuit.add(JFET("J1", "drain", "gate", "0", Rd=-1.0))
 
-    with pytest.raises(
+    with raises(
         ValueError,
         match="drain resistance must be finite and non-negative",
     ):
@@ -1423,7 +1423,7 @@ def test_dc_rejects_invalid_jfet_source_resistance() -> None:
     circuit = Circuit()
     circuit.add(JFET("J1", "drain", "gate", "0", Rs=-1.0))
 
-    with pytest.raises(
+    with raises(
         ValueError,
         match="source resistance must be finite and non-negative",
     ):
@@ -1434,7 +1434,7 @@ def test_dc_rejects_invalid_jfet_doping_tail_parameter() -> None:
     circuit = Circuit()
     circuit.add(JFET("J1", "drain", "gate", "0", B=math.nan))
 
-    with pytest.raises(ValueError, match="doping-tail parameter must be finite"):
+    with raises(ValueError, match="doping-tail parameter must be finite"):
         dc_op(circuit)
 
 
@@ -1468,7 +1468,7 @@ def test_dc_jfet_drain_resistance_drops_intrinsic_drain_voltage() -> None:
     circuit.add(JFET("J1", "drain", "gate", "0", beta=1.0e-3, Rd=1_000.0))
 
     result = dc_op(circuit)
-    assert result.node_voltages["drain"] == pytest.approx(5.0)
+    assert result.node_voltages["drain"] == approx(5.0)
     assert result.node_voltages["__spice_J1_drain"] < 5.0
 
 
@@ -1489,7 +1489,7 @@ def test_dc_mosfet_drain_resistance_drops_intrinsic_drain_voltage() -> None:
     ))
 
     result = dc_op(circuit)
-    assert result.node_voltages["drain"] == pytest.approx(5.0)
+    assert result.node_voltages["drain"] == approx(5.0)
     assert result.node_voltages["__spice_M1_drain"] < 5.0
 
 
@@ -1545,8 +1545,8 @@ def test_dc_mosfet_bulk_junction_current_density_scales_diffusion_areas() -> Non
     density = bias_current(Level1Params(IS=1.0e-30, JS=1.0e-6, AS=0.5e-6, AD=1.5e-6))
     missing_area = bias_current(Level1Params(IS=1.0e-12, JS=1.0, AS=0.0, AD=1.0))
 
-    assert density == pytest.approx(scalar, rel=1.0e-6)
-    assert missing_area == pytest.approx(scalar, rel=1.0e-6)
+    assert density == approx(scalar, rel=1.0e-6)
+    assert missing_area == approx(scalar, rel=1.0e-6)
 
 
 def test_dc_rejects_negative_mosfet_bulk_junction_current_density() -> None:
@@ -1562,7 +1562,7 @@ def test_dc_rejects_negative_mosfet_bulk_junction_current_density() -> None:
         )
     )
 
-    with pytest.raises(ValueError, match="MOSFET JS must be finite and non-negative"):
+    with raises(ValueError, match="MOSFET JS must be finite and non-negative"):
         dc_op(circuit)
 
 
@@ -1654,8 +1654,8 @@ def test_bjt_legacy_leakage_ratios_derive_currents_with_explicit_precedence() ->
         "C2": 15.0,
         "C4": 20.0,
     }
-    assert legacy.Ise == pytest.approx(3.0e-13)
-    assert legacy.Isc == pytest.approx(4.0e-13)
+    assert legacy.Ise == approx(3.0e-13)
+    assert legacy.Isc == approx(4.0e-13)
 
     explicit_card = normalize_model_card(
         "Qexplicit",
@@ -1669,17 +1669,17 @@ def test_bjt_legacy_leakage_ratios_derive_currents_with_explicit_precedence() ->
         },
     )
     explicit = bjt_from_model_card("Q2", "c", "b", "e", explicit_card)
-    assert explicit.Ise == pytest.approx(5.0e-13)
-    assert explicit.Isc == pytest.approx(6.0e-13)
+    assert explicit.Ise == approx(5.0e-13)
+    assert explicit.Isc == approx(6.0e-13)
 
 
 def test_model_card_audit_fixtures_cover_supported_device_families() -> None:
     fixtures = device_model_audit_fixtures()
     assert [fixture.kind for fixture in fixtures] == ["D", "NPN", "NJF", "NMOS"]
-    assert fixtures[0].parameters["IS"] == pytest.approx(2.0e-14)
-    assert fixtures[1].parameters["BF"] == pytest.approx(125.0)
-    assert fixtures[2].parameters["VTO"] == pytest.approx(-1.8)
-    assert fixtures[3].parameters["VT0"] == pytest.approx(0.55)
+    assert fixtures[0].parameters["IS"] == approx(2.0e-14)
+    assert fixtures[1].parameters["BF"] == approx(125.0)
+    assert fixtures[2].parameters["VTO"] == approx(-1.8)
+    assert fixtures[3].parameters["VT0"] == approx(0.55)
 
 
 def test_device_model_behavior_audit_fixtures_run_reference_bias_points() -> None:
@@ -1723,7 +1723,7 @@ def test_device_model_temperature_audit_fixtures_run_reference_sweeps() -> None:
         for actual, expected in zip(result.points, fixture.temperature_points, strict=True):
             value = actual.result.node_voltages[fixture.probe_node]
             assert actual.result.converged
-            assert actual.temperature_kelvin == pytest.approx(expected.temperature_kelvin)
+            assert actual.temperature_kelvin == approx(expected.temperature_kelvin)
             assert expected.expected_min <= value <= expected.expected_max
 
     jfet_fixture = next(fixture for fixture in fixtures if fixture.kind == "NJF")
@@ -2628,7 +2628,7 @@ def test_transient_mosfet_bulk_junction_depletion_shaping_reduces_reverse_bias_c
     assert shaped.converged
     fixed_first = fixed.points[1].node_voltages["drain"]
     shaped_first = shaped.points[1].node_voltages["drain"]
-    assert fixed_first == pytest.approx(1.5, rel=0.05)
+    assert fixed_first == approx(1.5, rel=0.05)
     assert shaped_first > fixed_first + 0.04
     assert shaped_first < 1.7
 
@@ -2714,7 +2714,7 @@ def test_transient_mosfet_forward_bias_depletion_coefficient_shapes_bulk_charge(
     assert first_drain_voltage(0.2) < first_drain_voltage(0.8)
 
 
-@pytest.mark.parametrize("fc", [float("nan"), -0.1, 1.0])
+@parametrize("fc", [float("nan"), -0.1, 1.0])
 def test_mosfet_rejects_invalid_forward_bias_depletion_coefficient(fc: float) -> None:
     circuit = Circuit()
     circuit.add(VoltageSource("Vin", "in", "0", 0.0))
@@ -2728,11 +2728,11 @@ def test_mosfet_rejects_invalid_forward_bias_depletion_coefficient(fc: float) ->
         MOSFET(MosfetType.NMOS, Level1Model(Level1Params(FC=fc))),
     ))
 
-    with pytest.raises(ValueError, match=r"MOSFET FC must be finite and in \[0, 1\)"):
+    with raises(ValueError, match=r"MOSFET FC must be finite and in \[0, 1\)"):
         dc_op(circuit)
 
 
-@pytest.mark.parametrize("mjsw", [float("nan"), -1.0])
+@parametrize("mjsw", [float("nan"), -1.0])
 def test_mosfet_rejects_invalid_sidewall_grading_coefficient(mjsw: float) -> None:
     circuit = Circuit()
     circuit.add(Mosfet(
@@ -2744,14 +2744,14 @@ def test_mosfet_rejects_invalid_sidewall_grading_coefficient(mjsw: float) -> Non
         MOSFET(MosfetType.NMOS, Level1Model(Level1Params(MJSW=mjsw))),
     ))
 
-    with pytest.raises(
+    with raises(
         ValueError,
         match="MOSFET MJSW must be finite and non-negative",
     ):
         dc_op(circuit)
 
 
-@pytest.mark.parametrize("ld", [float("nan"), -0.1e-6, 0.5e-6])
+@parametrize("ld", [float("nan"), -0.1e-6, 0.5e-6])
 def test_mosfet_rejects_invalid_lateral_diffusion_length(ld: float) -> None:
     circuit = Circuit()
     circuit.add(Mosfet(
@@ -2763,7 +2763,7 @@ def test_mosfet_rejects_invalid_lateral_diffusion_length(ld: float) -> None:
         MOSFET(MosfetType.NMOS, Level1Model(Level1Params(L=1.0e-6, LD=ld))),
     ))
 
-    with pytest.raises(
+    with raises(
         ValueError,
         match=r"MOSFET LD must be finite and non-negative with L - 2\*LD > 0",
     ):
@@ -2788,10 +2788,10 @@ def test_mosfet_lateral_diffusion_uses_effective_channel_length() -> None:
         ))
         return abs(dc_op(circuit).branch_currents["I(Vdrain)"])
 
-    assert drain_current(0.1e-6) / drain_current(0.0) == pytest.approx(1.25)
+    assert drain_current(0.1e-6) / drain_current(0.0) == approx(1.25)
 
 
-@pytest.mark.parametrize("tox", [float("nan"), 0.0, -1.0e-9])
+@parametrize("tox", [float("nan"), 0.0, -1.0e-9])
 def test_mosfet_rejects_invalid_oxide_thickness(tox: float) -> None:
     circuit = Circuit()
     circuit.add(Mosfet(
@@ -2803,14 +2803,14 @@ def test_mosfet_rejects_invalid_oxide_thickness(tox: float) -> None:
         MOSFET(MosfetType.NMOS, Level1Model(Level1Params(TOX=tox))),
     ))
 
-    with pytest.raises(
+    with raises(
         ValueError,
         match="MOSFET TOX must be finite and positive",
     ):
         dc_op(circuit)
 
 
-@pytest.mark.parametrize("drain_resistance", [float("nan"), -1.0])
+@parametrize("drain_resistance", [float("nan"), -1.0])
 def test_mosfet_rejects_invalid_drain_resistance(
     drain_resistance: float,
 ) -> None:
@@ -2827,14 +2827,14 @@ def test_mosfet_rejects_invalid_drain_resistance(
         ),
     ))
 
-    with pytest.raises(
+    with raises(
         ValueError,
         match="MOSFET RD must be finite and non-negative",
     ):
         dc_op(circuit)
 
 
-@pytest.mark.parametrize("source_resistance", [float("nan"), -1.0])
+@parametrize("source_resistance", [float("nan"), -1.0])
 def test_mosfet_rejects_invalid_source_resistance(
     source_resistance: float,
 ) -> None:
@@ -2851,14 +2851,14 @@ def test_mosfet_rejects_invalid_source_resistance(
         ),
     ))
 
-    with pytest.raises(
+    with raises(
         ValueError,
         match="MOSFET RS must be finite and non-negative",
     ):
         dc_op(circuit)
 
 
-@pytest.mark.parametrize("sheet_resistance", [float("nan"), -1.0])
+@parametrize("sheet_resistance", [float("nan"), -1.0])
 def test_mosfet_rejects_invalid_sheet_resistance(
     sheet_resistance: float,
 ) -> None:
@@ -2875,14 +2875,14 @@ def test_mosfet_rejects_invalid_sheet_resistance(
         ),
     ))
 
-    with pytest.raises(
+    with raises(
         ValueError,
         match="MOSFET RSH must be finite and non-negative",
     ):
         dc_op(circuit)
 
 
-@pytest.mark.parametrize("drain_squares", [float("nan"), -1.0])
+@parametrize("drain_squares", [float("nan"), -1.0])
 def test_mosfet_rejects_invalid_drain_squares(
     drain_squares: float,
 ) -> None:
@@ -2899,14 +2899,14 @@ def test_mosfet_rejects_invalid_drain_squares(
         ),
     ))
 
-    with pytest.raises(
+    with raises(
         ValueError,
         match="MOSFET NRD must be finite and non-negative",
     ):
         dc_op(circuit)
 
 
-@pytest.mark.parametrize("source_squares", [float("nan"), -1.0])
+@parametrize("source_squares", [float("nan"), -1.0])
 def test_mosfet_rejects_invalid_source_squares(
     source_squares: float,
 ) -> None:
@@ -2923,14 +2923,14 @@ def test_mosfet_rejects_invalid_source_squares(
         ),
     ))
 
-    with pytest.raises(
+    with raises(
         ValueError,
         match="MOSFET NRS must be finite and non-negative",
     ):
         dc_op(circuit)
 
 
-@pytest.mark.parametrize("drain_area", [float("nan"), -1.0])
+@parametrize("drain_area", [float("nan"), -1.0])
 def test_mosfet_rejects_invalid_drain_area(drain_area: float) -> None:
     circuit = Circuit()
     circuit.add(Mosfet(
@@ -2945,14 +2945,14 @@ def test_mosfet_rejects_invalid_drain_area(drain_area: float) -> None:
         ),
     ))
 
-    with pytest.raises(
+    with raises(
         ValueError,
         match="MOSFET AD must be finite and non-negative",
     ):
         dc_op(circuit)
 
 
-@pytest.mark.parametrize("source_area", [float("nan"), -1.0])
+@parametrize("source_area", [float("nan"), -1.0])
 def test_mosfet_rejects_invalid_source_area(source_area: float) -> None:
     circuit = Circuit()
     circuit.add(Mosfet(
@@ -2967,14 +2967,14 @@ def test_mosfet_rejects_invalid_source_area(source_area: float) -> None:
         ),
     ))
 
-    with pytest.raises(
+    with raises(
         ValueError,
         match="MOSFET AS must be finite and non-negative",
     ):
         dc_op(circuit)
 
 
-@pytest.mark.parametrize("source_perimeter", [float("nan"), -1.0])
+@parametrize("source_perimeter", [float("nan"), -1.0])
 def test_mosfet_rejects_invalid_source_perimeter(source_perimeter: float) -> None:
     circuit = Circuit()
     circuit.add(Mosfet(
@@ -2989,14 +2989,14 @@ def test_mosfet_rejects_invalid_source_perimeter(source_perimeter: float) -> Non
         ),
     ))
 
-    with pytest.raises(
+    with raises(
         ValueError,
         match="MOSFET PS must be finite and non-negative",
     ):
         dc_op(circuit)
 
 
-@pytest.mark.parametrize("bottom_junction_capacitance", [float("nan"), -1.0])
+@parametrize("bottom_junction_capacitance", [float("nan"), -1.0])
 def test_mosfet_rejects_invalid_bottom_junction_capacitance(
     bottom_junction_capacitance: float,
 ) -> None:
@@ -3013,7 +3013,7 @@ def test_mosfet_rejects_invalid_bottom_junction_capacitance(
         ),
     ))
 
-    with pytest.raises(
+    with raises(
         ValueError,
         match="MOSFET CJ must be finite and non-negative",
     ):
@@ -3039,7 +3039,7 @@ def test_transient_diode_transit_time_holds_forward_charge_on_turnoff() -> None:
 
     assert no_storage.converged
     assert stored.converged
-    assert no_storage.points[1].node_voltages["out"] == pytest.approx(0.0, abs=1.0e-12)
+    assert no_storage.points[1].node_voltages["out"] == approx(0.0, abs=1.0e-12)
     assert stored.points[1].node_voltages["out"] > 0.6
     assert stored.points[1].node_voltages["out"] < stored.points[0].node_voltages["out"]
 
@@ -3212,7 +3212,7 @@ def test_transient_bjt_forward_transit_time_holds_base_charge_on_turnoff() -> No
 
     assert no_storage.converged
     assert stored.converged
-    assert no_storage.points[1].node_voltages["base"] == pytest.approx(0.0, abs=1.0e-12)
+    assert no_storage.points[1].node_voltages["base"] == approx(0.0, abs=1.0e-12)
     assert stored.points[1].node_voltages["base"] > 0.6
     assert stored.points[1].node_voltages["base"] < stored.points[0].node_voltages["base"]
     assert abs(
@@ -3237,10 +3237,10 @@ def test_transient_bjt_forward_transit_time_holds_base_charge_on_turnoff() -> No
 
 def test_non_level_one_or_non_finite_mos_model_cards_are_explicitly_rejected() -> None:
     valid = normalize_model_card("Mvalid", "nmos", {"LEVEL": 1.0})
-    assert valid.parameters["LEVEL"] == pytest.approx(1.0)
+    assert valid.parameters["LEVEL"] == approx(1.0)
 
     for invalid_level in (2.0, -math.inf, math.inf, math.nan):
-        with pytest.raises(ValueError, match="only MOS LEVEL=1"):
+        with raises(ValueError, match="only MOS LEVEL=1"):
             normalize_model_card("Mbad", "nmos", {"LEVEL": invalid_level})
 
 
@@ -3266,8 +3266,8 @@ def test_custom_model_evaluator_hook_stamps_dc_current() -> None:
 
     result = dc_op(circuit)
 
-    assert result.node_voltages["in"] == pytest.approx(1.0)
-    assert result.branch_currents["I(V1)"] == pytest.approx(-2.0e-3)
+    assert result.node_voltages["in"] == approx(1.0)
+    assert result.branch_currents["I(V1)"] == approx(-2.0e-3)
 
 
 def test_custom_linear_conductance_model_fast_path_stamps_dc_current() -> None:
@@ -3277,7 +3277,7 @@ def test_custom_linear_conductance_model_fast_path_stamps_dc_current() -> None:
 
     result = dc_op(circuit)
 
-    assert result.branch_currents["I(V1)"] == pytest.approx(-2.0e-3)
+    assert result.branch_currents["I(V1)"] == approx(-2.0e-3)
 
 
 def test_custom_model_source_analyzer_accepts_subset_and_rejects_dynamic_constructs() -> None:
@@ -3299,10 +3299,10 @@ def test_custom_model_source_analyzer_accepts_subset_and_rejects_dynamic_constru
 
 
 def test_waveform_period_reports_periodic_source_forms() -> None:
-    assert waveform_period(SinWaveform(frequency=2.0)) == pytest.approx(0.5)
+    assert waveform_period(SinWaveform(frequency=2.0)) == approx(0.5)
     assert waveform_period(SinWaveform(frequency=2.0, damping=1.0)) is None
     assert waveform_period(SinWaveform(frequency=0.0)) is None
-    assert waveform_period(PulseWaveform(period=2.5)) == pytest.approx(2.5)
+    assert waveform_period(PulseWaveform(period=2.5)) == approx(2.5)
     assert waveform_period(PwlWaveform(((0.0, 0.0), (1.0, 1.0)))) is None
     assert waveform_period(ExpWaveform()) is None
 
@@ -3325,7 +3325,7 @@ def test_estimate_period_finds_harmonic_periodic_source_period() -> None:
     )
     c.add(Resistor("R1", "in", "out", 1_000.0))
 
-    assert estimate_period(c) == pytest.approx(1.0e-3)
+    assert estimate_period(c) == approx(1.0e-3)
 
 
 def test_estimate_period_rejects_nonperiodic_or_incommensurate_sources() -> None:
@@ -3365,28 +3365,28 @@ def test_pss_residual_reports_one_period_node_closure() -> None:
     result = pss_residual(c, steps_per_period=32)
 
     assert isinstance(result, PssResidualResult)
-    assert result.period == pytest.approx(1.0e-3)
-    assert result.time_step == pytest.approx(1.0e-3 / 32.0)
+    assert result.period == approx(1.0e-3)
+    assert result.time_step == approx(1.0e-3 / 32.0)
     assert result.converged is True
-    assert result.residual_tol == pytest.approx(1.0e-6)
+    assert result.residual_tol == approx(1.0e-6)
     assert result.within_tolerance is True
-    assert result.node_residuals["in"] == pytest.approx(0.0, abs=1.0e-12)
-    assert result.branch_residuals["I(V1)"] == pytest.approx(0.0, abs=1.0e-12)
+    assert result.node_residuals["in"] == approx(0.0, abs=1.0e-12)
+    assert result.branch_residuals["I(V1)"] == approx(0.0, abs=1.0e-12)
     assert [(entry.kind, entry.name) for entry in result.residual_vector] == [
         ("node", "in"),
         ("branch_current", "I(V1)"),
     ]
-    assert [entry.value for entry in result.residual_vector] == pytest.approx(
+    assert [entry.value for entry in result.residual_vector] == approx(
         [0.0, 0.0],
         abs=1.0e-12,
     )
-    assert result.max_abs_branch_residual == pytest.approx(0.0, abs=1.0e-12)
-    assert result.max_abs_residual == pytest.approx(0.0, abs=1.0e-12)
+    assert result.max_abs_branch_residual == approx(0.0, abs=1.0e-12)
+    assert result.max_abs_residual == approx(0.0, abs=1.0e-12)
     expected_l2_norm = math.sqrt(
         sum(entry.value * entry.value for entry in result.residual_vector)
     )
-    assert result.residual_l2_norm == pytest.approx(expected_l2_norm, abs=1.0e-12)
-    assert result.residual_rms_norm == pytest.approx(
+    assert result.residual_l2_norm == approx(expected_l2_norm, abs=1.0e-12)
+    assert result.residual_rms_norm == approx(
         expected_l2_norm / math.sqrt(len(result.residual_vector)),
         abs=1.0e-12,
     )
@@ -3409,9 +3409,9 @@ def test_pss_residual_jacobian_reports_reactive_initial_state_columns() -> None:
     result = pss_residual_jacobian(c, steps_per_period=32, perturbation=1.0e-5)
 
     assert isinstance(result, PssResidualJacobianResult)
-    assert result.perturbation == pytest.approx(1.0e-5)
+    assert result.perturbation == approx(1.0e-5)
     assert [(state.kind, state.name, state.value) for state in result.state_vector] == [
-        ("capacitor_voltage", "C1", pytest.approx(0.1)),
+        ("capacitor_voltage", "C1", approx(0.1)),
     ]
     assert result.columns[0].state == result.state_vector[0]
     assert len(result.jacobian) == len(result.residual.residual_vector)
@@ -3419,7 +3419,7 @@ def test_pss_residual_jacobian_reports_reactive_initial_state_columns() -> None:
     derivative_by_name = {
         entry.name: entry.value for entry in result.columns[0].residual_derivatives
     }
-    assert derivative_by_name["out"] == pytest.approx(
+    assert derivative_by_name["out"] == approx(
         next(row[0] for row, entry in zip(result.jacobian, result.residual.residual_vector, strict=True) if entry.name == "out")
     )
     assert abs(derivative_by_name["out"]) > 0.1
@@ -3446,10 +3446,10 @@ def test_pss_newton_update_reports_reactive_state_corrections() -> None:
     assert result.jacobian.state_vector[0].name == "C1"
     assert result.state_updates[0].kind == "capacitor_voltage"
     assert result.state_updates[0].name == "C1"
-    assert result.next_state_vector[0].value == pytest.approx(
+    assert result.next_state_vector[0].value == approx(
         result.jacobian.state_vector[0].value + result.state_updates[0].value
     )
-    assert result.update_l2_norm == pytest.approx(abs(result.state_updates[0].value))
+    assert result.update_l2_norm == approx(abs(result.state_updates[0].value))
     assert math.isfinite(result.state_updates[0].value)
 
 
@@ -3478,11 +3478,11 @@ def test_pss_newton_candidate_applies_reactive_state_update() -> None:
         if isinstance(element, Capacitor) and element.name == "C1"
     )
     original_cap = next(element for element in c.elements if isinstance(element, Capacitor))
-    assert original_cap.initial_voltage == pytest.approx(0.1)
-    assert candidate_cap.initial_voltage == pytest.approx(
+    assert original_cap.initial_voltage == approx(0.1)
+    assert candidate_cap.initial_voltage == approx(
         result.update.next_state_vector[0].value
     )
-    assert result.candidate_residual.period == pytest.approx(
+    assert result.candidate_residual.period == approx(
         result.update.jacobian.residual.period
     )
     assert math.isfinite(result.candidate_residual.residual_l2_norm)
@@ -3513,10 +3513,10 @@ def test_pss_newton_iteration_accepts_improving_candidate() -> None:
     assert result.next_residual is candidate_residual
     assert result.converged == candidate_residual.within_tolerance
     assert candidate_residual.residual_l2_norm < base_residual.residual_l2_norm
-    assert result.residual_l2_reduction == pytest.approx(
+    assert result.residual_l2_reduction == approx(
         base_residual.residual_l2_norm - candidate_residual.residual_l2_norm
     )
-    assert result.residual_l2_ratio == pytest.approx(
+    assert result.residual_l2_ratio == approx(
         candidate_residual.residual_l2_norm / base_residual.residual_l2_norm
     )
 
@@ -3585,8 +3585,8 @@ def test_pss_returns_solved_steady_state_period() -> None:
     assert result.time_step == result.solve.final_residual.time_step
     assert result.steady_state.converged is True
     assert result.steady_state.points
-    assert result.steady_state.points[-1].time == pytest.approx(result.period)
-    assert result.steady_state.points[0].node_voltages["out"] == pytest.approx(
+    assert result.steady_state.points[-1].time == approx(result.period)
+    assert result.steady_state.points[0].node_voltages["out"] == approx(
         result.solve.final_state_vector[0].value
     )
 
@@ -3629,8 +3629,8 @@ def test_pss_corners_runs_analysis_per_corner_and_formats_tables() -> None:
     assert [point.corner_name for point in result.points] == ["nominal", "rload-high"]
     assert result.points[0].result.converged
     assert result.points[1].result.converged
-    assert result.points[0].result.period == pytest.approx(1.0e-3)
-    assert result.points[1].result.steady_state.points[1].branch_currents["I(V1)"] == pytest.approx(-5.0e-4)
+    assert result.points[0].result.period == approx(1.0e-3)
+    assert result.points[1].result.steady_state.points[1].branch_currents["I(V1)"] == approx(-5.0e-4)
     assert format_pss_table(nominal, ["V(in)", "I(V1)"]) == (
         "Index\tPeriod\tTimeStep\tConverged\tIterations\tResidualL2\tTime\tV(in)\tI(V1)\n"
         "0\t1.000000e-03\t2.500000e-04\ttrue\t1\t2.449295e-16\t0.000000e+00\t0.000000e+00\t0.000000e+00\n"
@@ -3681,7 +3681,7 @@ def test_pss_residual_rejects_negative_residual_tolerance() -> None:
         )
     )
 
-    with pytest.raises(ValueError, match="residual_tol"):
+    with raises(ValueError, match="residual_tol"):
         pss_residual(c, residual_tol=-1.0)
 
 
@@ -3697,7 +3697,7 @@ def test_pss_residual_jacobian_rejects_non_positive_perturbation() -> None:
         )
     )
 
-    with pytest.raises(ValueError, match="perturbation"):
+    with raises(ValueError, match="perturbation"):
         pss_residual_jacobian(c, perturbation=0.0)
 
 
@@ -3719,7 +3719,7 @@ def test_pss_newton_update_without_reactive_state_returns_empty_update() -> None
     assert result is not None
     assert result.state_updates == []
     assert result.next_state_vector == []
-    assert result.update_l2_norm == pytest.approx(0.0)
+    assert result.update_l2_norm == approx(0.0)
 
 
 # ---- Linear solver ----
@@ -3748,7 +3748,7 @@ def test_solve_singular_raises():
     # Two identical rows -> singular
     A = [[1.0, 1.0], [1.0, 1.0]]
     b = [1.0, 2.0]
-    with pytest.raises(ZeroDivisionError):
+    with raises(ZeroDivisionError):
         _solve(A, b)
 
 
@@ -3789,7 +3789,7 @@ def test_dc_initial_conditions_seed_operating_point_vector():
         summary.initial_conditions,
         summary.nodesets,
     )
-    assert vector == pytest.approx([10.0, 4.0, 0.0])
+    assert vector == approx([10.0, 4.0, 0.0])
 
     r = dc_op_with_initial_conditions(c, summary, convergence_aids=False)
 
@@ -3822,11 +3822,11 @@ def test_large_resistor_ladder_uses_sparse_real_solver_path():
     assert r.diagnostics.matrix_size == 36
     assert r.diagnostics.solver == "sparse_real"
     assert r.diagnostics.convergence_aid == "newton"
-    assert r.diagnostics.tolerance == pytest.approx(1.0e-6)
+    assert r.diagnostics.tolerance == approx(1.0e-6)
     assert math.isfinite(r.diagnostics.max_delta)
     assert r.diagnostics.newton_step_limit is None
     assert r.diagnostics.limited_newton_steps == 0
-    assert r.diagnostics.minimum_damping_factor == pytest.approx(1.0)
+    assert r.diagnostics.minimum_damping_factor == approx(1.0)
     profile = r.diagnostics.solver_profile
     assert profile.matrix_size == 36
     assert profile.solver == "sparse_real"
@@ -3908,14 +3908,14 @@ def test_subcircuit_expansion_preserves_complete_diode_model():
     c.add(XInstance("X1", ("a",), "diode-cell"))
 
     expanded = next(element for element in c.elements if isinstance(element, Diode))
-    assert expanded.Vj == pytest.approx(0.8)
-    assert pytest.approx(0.4) == expanded.M
-    assert expanded.Fc == pytest.approx(0.35)
-    assert expanded.Xti == pytest.approx(2.2)
-    assert expanded.Eg == pytest.approx(1.05)
-    assert expanded.Rs == pytest.approx(10.0)
-    assert expanded.Kf == pytest.approx(1.0e-12)
-    assert expanded.Af == pytest.approx(1.3)
+    assert expanded.Vj == approx(0.8)
+    assert approx(0.4) == expanded.M
+    assert expanded.Fc == approx(0.35)
+    assert expanded.Xti == approx(2.2)
+    assert expanded.Eg == approx(1.05)
+    assert expanded.Rs == approx(10.0)
+    assert expanded.Kf == approx(1.0e-12)
+    assert expanded.Af == approx(1.3)
 
 
 def test_subcircuit_expansion_preserves_complete_jfet_model():
@@ -3929,23 +3929,23 @@ def test_subcircuit_expansion_preserves_complete_jfet_model():
     circuit.add(XInstance("X1", ("d1", "g1", "0"), "jfet-cell"))
 
     expanded = next(element for element in circuit.elements if isinstance(element, JFET))
-    assert expanded.Kf == pytest.approx(1.0e-12)
-    assert expanded.Af == pytest.approx(1.3)
-    assert expanded.Pb == pytest.approx(0.8)
-    assert expanded.Fc == pytest.approx(0.35)
-    assert expanded.Is == pytest.approx(2.0e-13)
-    assert expanded.Xti == pytest.approx(2.5)
-    assert expanded.Eg == pytest.approx(1.05)
-    assert pytest.approx(1.1) == expanded.B
-    assert expanded.Nlev == pytest.approx(3.0)
-    assert expanded.Gdsnoi == pytest.approx(1.25)
-    assert expanded.Rd == pytest.approx(125.0)
-    assert expanded.Rs == pytest.approx(75.0)
-    assert expanded.Tcv == pytest.approx(0.01)
-    assert expanded.Vtotc == pytest.approx(-0.0025)
-    assert expanded.Bex == pytest.approx(1.5)
-    assert expanded.Betatce == pytest.approx(-0.5)
-    assert expanded.Tnom == pytest.approx(323.15)
+    assert expanded.Kf == approx(1.0e-12)
+    assert expanded.Af == approx(1.3)
+    assert expanded.Pb == approx(0.8)
+    assert expanded.Fc == approx(0.35)
+    assert expanded.Is == approx(2.0e-13)
+    assert expanded.Xti == approx(2.5)
+    assert expanded.Eg == approx(1.05)
+    assert approx(1.1) == expanded.B
+    assert expanded.Nlev == approx(3.0)
+    assert expanded.Gdsnoi == approx(1.25)
+    assert expanded.Rd == approx(125.0)
+    assert expanded.Rs == approx(75.0)
+    assert expanded.Tcv == approx(0.01)
+    assert expanded.Vtotc == approx(-0.0025)
+    assert expanded.Bex == approx(1.5)
+    assert expanded.Betatce == approx(-0.5)
+    assert expanded.Tnom == approx(323.15)
 
 
 def test_subcircuit_expansion_preserves_mos_geometry():
@@ -3989,19 +3989,19 @@ def test_subcircuit_expansion_preserves_mos_geometry():
     expanded = next(
         element for element in circuit.elements if isinstance(element, Mosfet)
     )
-    assert pytest.approx(1.0e-6) == expanded.model.model.params.L
-    assert pytest.approx(0.1e-6) == expanded.model.model.params.LD
-    assert pytest.approx(125.0) == expanded.model.model.params.RD
-    assert pytest.approx(75.0) == expanded.model.model.params.RS
-    assert pytest.approx(50.0) == expanded.model.model.params.RSH
-    assert pytest.approx(2.0) == expanded.model.model.params.NRD
-    assert pytest.approx(3.0) == expanded.model.model.params.NRS
-    assert pytest.approx(4.0e-12) == expanded.model.model.params.AD
-    assert pytest.approx(5.0e-12) == expanded.model.model.params.AS
-    assert pytest.approx(6.0e-6) == expanded.model.model.params.PS
-    assert pytest.approx(0.25) == expanded.model.model.params.MJSW
-    assert pytest.approx(2.0e-3) == expanded.model.model.params.CJ
-    assert pytest.approx(25.0e-9) == expanded.model.model.params.TOX
+    assert approx(1.0e-6) == expanded.model.model.params.L
+    assert approx(0.1e-6) == expanded.model.model.params.LD
+    assert approx(125.0) == expanded.model.model.params.RD
+    assert approx(75.0) == expanded.model.model.params.RS
+    assert approx(50.0) == expanded.model.model.params.RSH
+    assert approx(2.0) == expanded.model.model.params.NRD
+    assert approx(3.0) == expanded.model.model.params.NRS
+    assert approx(4.0e-12) == expanded.model.model.params.AD
+    assert approx(5.0e-12) == expanded.model.model.params.AS
+    assert approx(6.0e-6) == expanded.model.model.params.PS
+    assert approx(0.25) == expanded.model.model.params.MJSW
+    assert approx(2.0e-3) == expanded.model.model.params.CJ
+    assert approx(25.0e-9) == expanded.model.model.params.TOX
 
 
 def test_subcircuit_expansion_preserves_complete_bjt_model():
@@ -4015,38 +4015,38 @@ def test_subcircuit_expansion_preserves_complete_bjt_model():
     circuit.add(XInstance("X1", ("c1", "b1", "0"), "bjt-cell"))
 
     expanded = next(element for element in circuit.elements if isinstance(element, BJT))
-    assert expanded.Xti == pytest.approx(2.4)
-    assert expanded.Eg == pytest.approx(1.05)
-    assert expanded.Vaf == pytest.approx(80.0)
-    assert expanded.Var == pytest.approx(120.0)
-    assert expanded.Nf == pytest.approx(1.2)
-    assert expanded.Nr == pytest.approx(1.3)
-    assert expanded.Vje == pytest.approx(0.8)
-    assert expanded.Mje == pytest.approx(0.4)
-    assert expanded.Vjc == pytest.approx(0.7)
-    assert expanded.Mjc == pytest.approx(0.45)
-    assert expanded.Fc == pytest.approx(0.4)
-    assert expanded.Ikf == pytest.approx(2.0e-3)
-    assert expanded.Ise == pytest.approx(3.0e-13)
-    assert expanded.Ne == pytest.approx(1.7)
-    assert expanded.Isc == pytest.approx(4.0e-13)
-    assert expanded.Nc == pytest.approx(1.8)
-    assert expanded.Xtb == pytest.approx(1.5)
-    assert expanded.beta_r == pytest.approx(0.25)
-    assert expanded.Ikr == pytest.approx(3.0e-3)
-    assert expanded.Tnom == pytest.approx(323.15)
-    assert expanded.Kf == pytest.approx(1.0e-12)
-    assert expanded.Af == pytest.approx(1.3)
-    assert expanded.Ptf == pytest.approx(30.0)
-    assert expanded.Xtf == pytest.approx(2.0)
-    assert expanded.Itf == pytest.approx(4.0e-3)
-    assert expanded.Vtf == pytest.approx(0.6)
-    assert expanded.Re == pytest.approx(12.0)
-    assert expanded.Rc == pytest.approx(13.0)
-    assert expanded.Rb == pytest.approx(14.0)
-    assert expanded.Rbm == pytest.approx(2.0)
-    assert expanded.Irb == pytest.approx(5.0e-6)
-    assert expanded.Xcjc == pytest.approx(0.4)
+    assert expanded.Xti == approx(2.4)
+    assert expanded.Eg == approx(1.05)
+    assert expanded.Vaf == approx(80.0)
+    assert expanded.Var == approx(120.0)
+    assert expanded.Nf == approx(1.2)
+    assert expanded.Nr == approx(1.3)
+    assert expanded.Vje == approx(0.8)
+    assert expanded.Mje == approx(0.4)
+    assert expanded.Vjc == approx(0.7)
+    assert expanded.Mjc == approx(0.45)
+    assert expanded.Fc == approx(0.4)
+    assert expanded.Ikf == approx(2.0e-3)
+    assert expanded.Ise == approx(3.0e-13)
+    assert expanded.Ne == approx(1.7)
+    assert expanded.Isc == approx(4.0e-13)
+    assert expanded.Nc == approx(1.8)
+    assert expanded.Xtb == approx(1.5)
+    assert expanded.beta_r == approx(0.25)
+    assert expanded.Ikr == approx(3.0e-3)
+    assert expanded.Tnom == approx(323.15)
+    assert expanded.Kf == approx(1.0e-12)
+    assert expanded.Af == approx(1.3)
+    assert expanded.Ptf == approx(30.0)
+    assert expanded.Xtf == approx(2.0)
+    assert expanded.Itf == approx(4.0e-3)
+    assert expanded.Vtf == approx(0.6)
+    assert expanded.Re == approx(12.0)
+    assert expanded.Rc == approx(13.0)
+    assert expanded.Rb == approx(14.0)
+    assert expanded.Rbm == approx(2.0)
+    assert expanded.Irb == approx(5.0e-6)
+    assert expanded.Xcjc == approx(0.4)
 
 
 def test_branch_current_in_voltage_source():
@@ -4063,7 +4063,7 @@ def test_branch_current_in_voltage_source():
 # ---- DC analysis: ground aliases ----
 
 
-@pytest.mark.parametrize("ground", ["0", "gnd", "GND"])
+@parametrize("ground", ["0", "gnd", "GND"])
 def test_ground_aliases(ground: str):
     c = Circuit()
     c.add(VoltageSource("V1", "vin", ground, voltage=5.0))
@@ -4142,7 +4142,7 @@ def test_diode_breakdown_voltage_increases_reverse_current():
     assert leakage_result.converged
     assert breakdown_result.converged
     assert abs(breakdown_result.branch_currents["I(V1)"]) > 1e6 * abs(leakage_result.branch_currents["I(V1)"])
-    assert abs(breakdown_result.branch_currents["I(V1)"]) == pytest.approx(1e-6, rel=1e-3)
+    assert abs(breakdown_result.branch_currents["I(V1)"]) == approx(1e-6, rel=1e-3)
 
 
 def test_diode_temperature_scaling_reduces_fixed_current_forward_drop():
@@ -4180,7 +4180,7 @@ def test_diode_temperature_scaling_uses_model_saturation_current_exponent():
         nominal_temperature_kelvin=nominal_temperature_kelvin,
     )
 
-    assert default_hot.Is / flat_hot.Is == pytest.approx(
+    assert default_hot.Is / flat_hot.Is == approx(
         (temperature_kelvin / nominal_temperature_kelvin) ** 3
     )
 
@@ -4304,33 +4304,33 @@ def test_jfet_temperature_scaling_uses_vtotc_betatce_and_model_nominal_temperatu
         320.0,
     )
 
-    assert at_model_nominal.vto == pytest.approx(-2.0)
-    assert at_model_nominal.beta == pytest.approx(1.0e-4)
-    assert hot.vto == pytest.approx(-2.025)
-    assert hot.beta == pytest.approx(1.0e-4 * 1.01**10.0)
+    assert at_model_nominal.vto == approx(-2.0)
+    assert at_model_nominal.beta == approx(1.0e-4)
+    assert hot.vto == approx(-2.025)
+    assert hot.beta == approx(1.0e-4 * 1.01**10.0)
     assert hot.Is > at_model_nominal.Is
-    assert cold.vto == pytest.approx(-1.975)
-    assert cold.beta == pytest.approx(1.0e-4 * 1.01**-10.0)
+    assert cold.vto == approx(-1.975)
+    assert cold.beta == approx(1.0e-4 * 1.01**-10.0)
     assert cold.Is < at_model_nominal.Is
     lower_gap_hot = jfet_at_temperature(
         replace(transistor, Eg=1.0),
         320.0,
     )
     assert lower_gap_hot.Is < hot.Is
-    assert invariant.vto == pytest.approx(-2.0)
-    assert invariant.beta == pytest.approx(1.0e-4)
-    assert bex_fallback.beta == pytest.approx(1.0e-4 * 320.0 / 310.0)
+    assert invariant.vto == approx(-2.0)
+    assert invariant.beta == approx(1.0e-4)
+    assert bex_fallback.beta == approx(1.0e-4 * 320.0 / 310.0)
     tcv_fallback = jfet_at_temperature(
         JFET("Jtcv", "d", "g", "s", vto=-2.0, Tcv=0.01, Tnom=310.0),
         320.0,
     )
-    assert tcv_fallback.vto == pytest.approx(-2.1)
+    assert tcv_fallback.vto == approx(-2.1)
 
 
 def test_dc_rejects_invalid_jfet_temperature_parameters():
     circuit = Circuit()
     circuit.add(JFET("Jbad", "d", "g", "0", Xti=float("nan")))
-    with pytest.raises(
+    with raises(
         ValueError,
         match="gate saturation-current temperature exponent must be finite",
     ):
@@ -4338,32 +4338,32 @@ def test_dc_rejects_invalid_jfet_temperature_parameters():
 
     circuit = Circuit()
     circuit.add(JFET("Jbad", "d", "g", "0", Eg=0.0))
-    with pytest.raises(ValueError, match="bandgap voltage must be finite and positive"):
+    with raises(ValueError, match="bandgap voltage must be finite and positive"):
         dc_op(circuit)
 
     circuit = Circuit()
     circuit.add(JFET("Jbad", "d", "g", "0", Tcv=float("nan")))
-    with pytest.raises(ValueError, match="TCV must be finite"):
+    with raises(ValueError, match="TCV must be finite"):
         dc_op(circuit)
 
     circuit = Circuit()
     circuit.add(JFET("Jbad", "d", "g", "0", Vtotc=float("nan")))
-    with pytest.raises(ValueError, match="VTOTC must be finite"):
+    with raises(ValueError, match="VTOTC must be finite"):
         dc_op(circuit)
 
     circuit = Circuit()
     circuit.add(JFET("Jbad", "d", "g", "0", Tnom=0.0))
-    with pytest.raises(ValueError, match="TNOM must be finite and positive"):
+    with raises(ValueError, match="TNOM must be finite and positive"):
         dc_op(circuit)
 
     circuit = Circuit()
     circuit.add(JFET("Jbad", "d", "g", "0", Bex=float("nan")))
-    with pytest.raises(ValueError, match="BEX must be finite"):
+    with raises(ValueError, match="BEX must be finite"):
         dc_op(circuit)
 
     circuit = Circuit()
     circuit.add(JFET("Jbad", "d", "g", "0", Betatce=float("nan")))
-    with pytest.raises(ValueError, match="BETATCE must be finite"):
+    with raises(ValueError, match="BETATCE must be finite"):
         dc_op(circuit)
 
 
@@ -4377,49 +4377,49 @@ def test_bjt_temperature_scaling_uses_beta_temperature_exponent():
 def test_bjt_temperature_scaling_uses_model_nominal_temperature():
     transistor = BJT("Q1", "c", "b", "e", Tnom=325.0)
     at_model_nominal = bjt_at_temperature(transistor, 325.0)
-    assert at_model_nominal.Is == pytest.approx(transistor.Is)
-    assert at_model_nominal.Vt == pytest.approx(transistor.Vt)
+    assert at_model_nominal.Is == approx(transistor.Is)
+    assert at_model_nominal.Vt == approx(transistor.Vt)
 
 
 def test_dc_rejects_invalid_bjt_nominal_temperature():
     circuit = Circuit()
     circuit.add(BJT("Qbad", "c", "b", "0", Tnom=0.0))
-    with pytest.raises(ValueError, match="nominal temperature must be finite and positive"):
+    with raises(ValueError, match="nominal temperature must be finite and positive"):
         dc_op(circuit)
 
 
 def test_dc_rejects_invalid_diode_flicker_noise_exponent():
     circuit = Circuit()
     circuit.add(Diode("Dbad", "a", "0", Af=-1.0))
-    with pytest.raises(ValueError, match="flicker-noise exponent must be finite and non-negative"):
+    with raises(ValueError, match="flicker-noise exponent must be finite and non-negative"):
         dc_op(circuit)
 
 
 def test_dc_rejects_invalid_bjt_flicker_noise_coefficient():
     circuit = Circuit()
     circuit.add(BJT("Qbad", "c", "b", "0", Kf=-1.0))
-    with pytest.raises(ValueError, match="flicker noise coefficient must be finite and non-negative"):
+    with raises(ValueError, match="flicker noise coefficient must be finite and non-negative"):
         dc_op(circuit)
 
 
 def test_dc_rejects_invalid_bjt_flicker_noise_exponent():
     circuit = Circuit()
     circuit.add(BJT("Qbad", "c", "b", "0", Af=-1.0))
-    with pytest.raises(ValueError, match="flicker noise exponent must be finite and non-negative"):
+    with raises(ValueError, match="flicker noise exponent must be finite and non-negative"):
         dc_op(circuit)
 
 
 def test_dc_rejects_invalid_bjt_forward_excess_phase():
     circuit = Circuit()
     circuit.add(BJT("Qbad", "c", "b", "0", Ptf=-1.0))
-    with pytest.raises(ValueError, match="forward excess phase must be finite and non-negative"):
+    with raises(ValueError, match="forward excess phase must be finite and non-negative"):
         dc_op(circuit)
 
 
 def test_dc_rejects_invalid_bjt_forward_transit_time_bias_coefficient():
     circuit = Circuit()
     circuit.add(BJT("Qbad", "c", "b", "0", Xtf=-1.0))
-    with pytest.raises(
+    with raises(
         ValueError,
         match="forward transit-time bias coefficient must be finite and non-negative",
     ):
@@ -4429,7 +4429,7 @@ def test_dc_rejects_invalid_bjt_forward_transit_time_bias_coefficient():
 def test_dc_rejects_invalid_bjt_forward_transit_time_current():
     circuit = Circuit()
     circuit.add(BJT("Qbad", "c", "b", "0", Itf=-1.0))
-    with pytest.raises(
+    with raises(
         ValueError,
         match="forward transit-time current must be finite and non-negative",
     ):
@@ -4439,7 +4439,7 @@ def test_dc_rejects_invalid_bjt_forward_transit_time_current():
 def test_dc_rejects_invalid_bjt_forward_transit_time_voltage():
     circuit = Circuit()
     circuit.add(BJT("Qbad", "c", "b", "0", Vtf=-1.0))
-    with pytest.raises(
+    with raises(
         ValueError,
         match="forward transit-time voltage must be finite and non-negative",
     ):
@@ -4449,7 +4449,7 @@ def test_dc_rejects_invalid_bjt_forward_transit_time_voltage():
 def test_dc_rejects_invalid_bjt_emitter_resistance():
     circuit = Circuit()
     circuit.add(BJT("Qbad", "c", "b", "0", Re=-1.0))
-    with pytest.raises(
+    with raises(
         ValueError,
         match="emitter resistance must be finite and non-negative",
     ):
@@ -4459,7 +4459,7 @@ def test_dc_rejects_invalid_bjt_emitter_resistance():
 def test_dc_rejects_invalid_bjt_collector_resistance():
     circuit = Circuit()
     circuit.add(BJT("Qbad", "c", "b", "0", Rc=-1.0))
-    with pytest.raises(
+    with raises(
         ValueError,
         match="collector resistance must be finite and non-negative",
     ):
@@ -4469,7 +4469,7 @@ def test_dc_rejects_invalid_bjt_collector_resistance():
 def test_dc_rejects_invalid_bjt_base_resistance():
     circuit = Circuit()
     circuit.add(BJT("Qbad", "c", "b", "0", Rb=-1.0))
-    with pytest.raises(
+    with raises(
         ValueError,
         match="base resistance must be finite and non-negative",
     ):
@@ -4479,7 +4479,7 @@ def test_dc_rejects_invalid_bjt_base_resistance():
 def test_dc_rejects_invalid_bjt_base_collector_capacitance_fraction():
     circuit = Circuit()
     circuit.add(BJT("Qbad", "c", "b", "0", Xcjc=1.1))
-    with pytest.raises(
+    with raises(
         ValueError,
         match="base-collector capacitance fraction must be between zero and one",
     ):
@@ -4489,7 +4489,7 @@ def test_dc_rejects_invalid_bjt_base_collector_capacitance_fraction():
 def test_dc_rejects_invalid_bjt_beta_temperature_exponent():
     circuit = Circuit()
     circuit.add(BJT("Qbad", "c", "b", "0", Xtb=math.nan))
-    with pytest.raises(ValueError, match="beta temperature exponent must be finite"):
+    with raises(ValueError, match="beta temperature exponent must be finite"):
         dc_op(circuit)
 
 
@@ -4518,7 +4518,7 @@ def test_bjt_temperature_scaling_uses_model_energy_gap():
 def test_dc_rejects_invalid_bjt_energy_gap():
     circuit = Circuit()
     circuit.add(BJT("Qbad", "c", "b", "0", Eg=0.0))
-    with pytest.raises(ValueError, match="BJT energy gap must be finite and positive"):
+    with raises(ValueError, match="BJT energy gap must be finite and positive"):
         dc_op(circuit)
 
 
@@ -4539,7 +4539,7 @@ def test_bjt_forward_early_voltage_modulates_collector_current():
 def test_dc_rejects_invalid_bjt_forward_early_voltage():
     circuit = Circuit()
     circuit.add(BJT("Qbad", "c", "b", "0", Vaf=-1.0))
-    with pytest.raises(ValueError, match="BJT forward Early voltage must be finite and non-negative"):
+    with raises(ValueError, match="BJT forward Early voltage must be finite and non-negative"):
         dc_op(circuit)
 
 
@@ -4558,7 +4558,7 @@ def test_bjt_reverse_early_voltage_modulates_collector_current():
 def test_dc_rejects_invalid_bjt_reverse_early_voltage():
     circuit = Circuit()
     circuit.add(BJT("Qbad", "c", "b", "0", Var=-1.0))
-    with pytest.raises(
+    with raises(
         ValueError, match="BJT reverse Early voltage must be finite and non-negative"
     ):
         dc_op(circuit)
@@ -4590,7 +4590,7 @@ def test_bjt_reverse_beta_controls_base_collector_junction_current():
 def test_dc_rejects_invalid_bjt_reverse_beta():
     circuit = Circuit()
     circuit.add(BJT("Qbad", "c", "b", "0", beta_r=0.0))
-    with pytest.raises(ValueError, match="BJT reverse beta must be positive"):
+    with raises(ValueError, match="BJT reverse beta must be positive"):
         dc_op(circuit)
 
 
@@ -4608,7 +4608,7 @@ def test_bjt_reverse_beta_rolloff_increases_high_current_base_current():
 def test_dc_rejects_invalid_bjt_reverse_beta_rolloff_current():
     circuit = Circuit()
     circuit.add(BJT("Qbad", "c", "b", "0", Ikr=-1.0))
-    with pytest.raises(
+    with raises(
         ValueError, match="BJT reverse beta roll-off current must be finite and non-negative"
     ):
         dc_op(circuit)
@@ -4617,7 +4617,7 @@ def test_dc_rejects_invalid_bjt_reverse_beta_rolloff_current():
 def test_dc_rejects_invalid_bjt_forward_beta_rolloff_current():
     circuit = Circuit()
     circuit.add(BJT("Qbad", "c", "b", "0", Ikf=-1.0))
-    with pytest.raises(
+    with raises(
         ValueError, match="BJT forward beta roll-off current must be finite and non-negative"
     ):
         dc_op(circuit)
@@ -4636,12 +4636,12 @@ def test_bjt_base_emitter_leakage_increases_base_current():
 def test_dc_rejects_invalid_bjt_base_emitter_leakage_parameters():
     circuit = Circuit()
     circuit.add(BJT("Qbad", "c", "b", "0", Ise=-1.0))
-    with pytest.raises(ValueError, match="base-emitter leakage saturation current"):
+    with raises(ValueError, match="base-emitter leakage saturation current"):
         dc_op(circuit)
 
     circuit = Circuit()
     circuit.add(BJT("Qbad", "c", "b", "0", Ne=0.0))
-    with pytest.raises(ValueError, match="base-emitter leakage emission coefficient"):
+    with raises(ValueError, match="base-emitter leakage emission coefficient"):
         dc_op(circuit)
 
 
@@ -4658,12 +4658,12 @@ def test_bjt_base_collector_leakage_increases_base_current():
 def test_dc_rejects_invalid_bjt_base_collector_leakage_parameters():
     circuit = Circuit()
     circuit.add(BJT("Qbad", "c", "b", "0", Isc=-1.0))
-    with pytest.raises(ValueError, match="base-collector leakage saturation current"):
+    with raises(ValueError, match="base-collector leakage saturation current"):
         dc_op(circuit)
 
     circuit = Circuit()
     circuit.add(BJT("Qbad", "c", "b", "0", Nc=0.0))
-    with pytest.raises(ValueError, match="base-collector leakage emission coefficient"):
+    with raises(ValueError, match="base-collector leakage emission coefficient"):
         dc_op(circuit)
 
 
@@ -4682,18 +4682,18 @@ def test_bjt_forward_emission_coefficient_reduces_collector_current():
 def test_dc_rejects_invalid_bjt_forward_emission_coefficient():
     circuit = Circuit()
     circuit.add(BJT("Qbad", "c", "b", "0", Nf=0.0))
-    with pytest.raises(ValueError, match="BJT forward emission coefficient must be finite and positive"):
+    with raises(ValueError, match="BJT forward emission coefficient must be finite and positive"):
         dc_op(circuit)
 
 
 def test_dc_rejects_invalid_bjt_reverse_emission_coefficient():
     circuit = Circuit()
     circuit.add(BJT("Qbad", "c", "b", "0", Nr=0.0))
-    with pytest.raises(ValueError, match="BJT reverse emission coefficient must be finite and positive"):
+    with raises(ValueError, match="BJT reverse emission coefficient must be finite and positive"):
         dc_op(circuit)
 
 
-@pytest.mark.parametrize(
+@parametrize(
     ("kwargs", "message"),
     [
         ({"Vje": 0.0}, "BJT base-emitter junction potential must be finite and positive"),
@@ -4706,7 +4706,7 @@ def test_dc_rejects_invalid_bjt_reverse_emission_coefficient():
 def test_dc_rejects_invalid_bjt_depletion_parameters(kwargs, message):
     circuit = Circuit()
     circuit.add(BJT("Qbad", "c", "b", "0", **kwargs))
-    with pytest.raises(ValueError, match=message):
+    with raises(ValueError, match=message):
         dc_op(circuit)
 
 
@@ -4769,9 +4769,9 @@ def test_mosfet_temperature_scaling_keeps_surface_mobility_and_kp_aligned():
     nominal_params = nominal.model.model.params
     hot_params = hot.model.model.params
 
-    assert pytest.approx(nominal_params.KP * scale) == hot_params.KP
-    assert pytest.approx(nominal_params.U0 * scale) == hot_params.U0
-    assert pytest.approx(nominal_params.KP / nominal_params.U0) == (
+    assert approx(nominal_params.KP * scale) == hot_params.KP
+    assert approx(nominal_params.U0 * scale) == hot_params.U0
+    assert approx(nominal_params.KP / nominal_params.U0) == (
         hot_params.KP / hot_params.U0
     )
 
@@ -4799,10 +4799,10 @@ def test_mosfet_temperature_scaling_adjusts_phi_and_threshold_by_polarity():
     nmos_params = hot_nmos.model.model.params
     pmos_params = hot_pmos.model.model.params
 
-    assert pytest.approx(0.766_340_574_915_624_6) == nmos_params.PHI
-    assert pytest.approx(nmos_params.PHI) == pmos_params.PHI
-    assert pytest.approx(0.379_106_188_982_781_14) == nmos_params.VT0
-    assert pytest.approx(-0.365_036_965_282_786_06) == pmos_params.VT0
+    assert approx(0.766_340_574_915_624_6) == nmos_params.PHI
+    assert approx(nmos_params.PHI) == pmos_params.PHI
+    assert approx(0.379_106_188_982_781_14) == nmos_params.VT0
+    assert approx(-0.365_036_965_282_786_06) == pmos_params.VT0
 
 
 def test_mosfet_temperature_scaling_adjusts_bulk_junction_potential():
@@ -4818,8 +4818,8 @@ def test_mosfet_temperature_scaling_adjusts_bulk_junction_potential():
     cold = mosfet_at_temperature(nominal, 275.0)
     hot = mosfet_at_temperature(nominal, 350.0)
 
-    assert pytest.approx(0.839_148_690_629_946_5) == cold.model.model.params.PB
-    assert pytest.approx(0.719_697_229_921_455) == hot.model.model.params.PB
+    assert approx(0.839_148_690_629_946_5) == cold.model.model.params.PB
+    assert approx(0.719_697_229_921_455) == hot.model.model.params.PB
 
 
 def test_mosfet_temperature_scaling_adjusts_zero_bias_junction_capacitances():
@@ -4846,14 +4846,14 @@ def test_mosfet_temperature_scaling_adjusts_zero_bias_junction_capacitances():
     hot_bottom_scale = 1.060_159_235_535_130_4
     hot_sidewall_scale = 1.039_705_095_096_974_2
 
-    assert pytest.approx(2.0e-12 * cold_bottom_scale) == cold_params.CJ
-    assert pytest.approx(3.0e-12 * cold_bottom_scale) == cold_params.CBS
-    assert pytest.approx(4.0e-12 * cold_bottom_scale) == cold_params.CBD
-    assert pytest.approx(5.0e-12 * cold_sidewall_scale) == cold_params.CJSW
-    assert pytest.approx(2.0e-12 * hot_bottom_scale) == hot_params.CJ
-    assert pytest.approx(3.0e-12 * hot_bottom_scale) == hot_params.CBS
-    assert pytest.approx(4.0e-12 * hot_bottom_scale) == hot_params.CBD
-    assert pytest.approx(5.0e-12 * hot_sidewall_scale) == hot_params.CJSW
+    assert approx(2.0e-12 * cold_bottom_scale) == cold_params.CJ
+    assert approx(3.0e-12 * cold_bottom_scale) == cold_params.CBS
+    assert approx(4.0e-12 * cold_bottom_scale) == cold_params.CBD
+    assert approx(5.0e-12 * cold_sidewall_scale) == cold_params.CJSW
+    assert approx(2.0e-12 * hot_bottom_scale) == hot_params.CJ
+    assert approx(3.0e-12 * hot_bottom_scale) == hot_params.CBS
+    assert approx(4.0e-12 * hot_bottom_scale) == hot_params.CBD
+    assert approx(5.0e-12 * hot_sidewall_scale) == hot_params.CJSW
 
 
 def test_mosfet_temperature_scaling_adjusts_bulk_junction_saturation_currents():
@@ -4879,9 +4879,9 @@ def test_mosfet_temperature_scaling_adjusts_bulk_junction_saturation_currents():
     scale = ratio**3 * math.exp(exponent)
     params = hot.model.model.params
 
-    assert pytest.approx(2.0e-15 * scale) == params.IS
-    assert pytest.approx(3.0e-12 * scale) == params.JS
-    assert pytest.approx(1_500.0) == params.JS / params.IS
+    assert approx(2.0e-15 * scale) == params.IS
+    assert approx(3.0e-12 * scale) == params.JS
+    assert approx(1_500.0) == params.JS / params.IS
 
     circuit = Circuit([nominal])
     silicon = circuit_at_temperature(circuit, 350.0, energy_gap_ev=1.11)
@@ -4910,15 +4910,15 @@ def test_mosfet_temperature_scaling_prefers_model_nominal_temperature():
         nominal_temperature_kelvin=300.15,
     )
 
-    assert pytest.approx(200.0e-6 * expected_scale) == hot.model.model.params.KP
-    assert pytest.approx(500.0 * expected_scale) == hot.model.model.params.U0
+    assert approx(200.0e-6 * expected_scale) == hot.model.model.params.KP
+    assert approx(500.0 * expected_scale) == hot.model.model.params.U0
 
     adjusted = circuit_at_temperature(
         Circuit([nominal]),
         350.0,
         nominal_temperature_kelvin=300.15,
     )
-    assert pytest.approx(200.0e-6 * expected_scale) == (
+    assert approx(200.0e-6 * expected_scale) == (
         adjusted.elements[0].model.model.params.KP
     )
 
@@ -4938,7 +4938,7 @@ def test_mosfet_temperature_scaling_prefers_model_nominal_temperature():
         350.0,
         nominal_temperature_kelvin=325.0,
     )
-    assert pytest.approx(200.0e-6 * expected_scale) == (
+    assert approx(200.0e-6 * expected_scale) == (
         fallback_hot.model.model.params.KP
     )
 
@@ -5214,9 +5214,9 @@ def test_transient_gear2_rc_charging_bootstraps_then_uses_bdf2():
 
     assert result.converged
     assert result.method == "gear2"
-    assert result.points[1].node_voltages["vc"] == pytest.approx(0.5, abs=1e-12)
-    assert result.points[2].node_voltages["vc"] == pytest.approx(0.8, abs=1e-12)
-    assert result.points[3].node_voltages["vc"] == pytest.approx(0.94, abs=1e-12)
+    assert result.points[1].node_voltages["vc"] == approx(0.5, abs=1e-12)
+    assert result.points[2].node_voltages["vc"] == approx(0.8, abs=1e-12)
+    assert result.points[3].node_voltages["vc"] == approx(0.94, abs=1e-12)
 
 
 def test_transient_gear2_rl_current_buildup_bootstraps_then_uses_bdf2():
@@ -5228,9 +5228,9 @@ def test_transient_gear2_rl_current_buildup_bootstraps_then_uses_bdf2():
     result = transient(c, t_stop=3.0e-3, t_step=1.0e-3, method="gear2")
 
     assert result.converged
-    assert result.points[1].branch_currents["L1"] == pytest.approx(0.5e-3, abs=1e-12)
-    assert result.points[2].branch_currents["L1"] == pytest.approx(0.8e-3, abs=1e-12)
-    assert result.points[3].branch_currents["L1"] == pytest.approx(0.94e-3, abs=1e-12)
+    assert result.points[1].branch_currents["L1"] == approx(0.5e-3, abs=1e-12)
+    assert result.points[2].branch_currents["L1"] == approx(0.8e-3, abs=1e-12)
+    assert result.points[3].branch_currents["L1"] == approx(0.94e-3, abs=1e-12)
 
 
 def test_transient_gear2_damps_coarse_lc_oscillator_more_than_trap():
@@ -5273,10 +5273,10 @@ def test_transient_transmission_line_delays_matched_step():
     result = transient(c, t_stop=2.0 * delay, t_step=delay / 2.0, method="euler")
 
     assert result.converged
-    assert result.points[0].node_voltages.get("out", 0.0) == pytest.approx(0.0, abs=1e-12)
-    assert result.points[1].node_voltages.get("out", 0.0) == pytest.approx(0.0, abs=1e-12)
-    assert result.points[2].node_voltages["out"] == pytest.approx(1.0, rel=1e-9, abs=1e-9)
-    assert result.points[2].branch_currents["I(T1:2)"] == pytest.approx(-0.02, rel=1e-9)
+    assert result.points[0].node_voltages.get("out", 0.0) == approx(0.0, abs=1e-12)
+    assert result.points[1].node_voltages.get("out", 0.0) == approx(0.0, abs=1e-12)
+    assert result.points[2].node_voltages["out"] == approx(1.0, rel=1e-9, abs=1e-9)
+    assert result.points[2].branch_currents["I(T1:2)"] == approx(-0.02, rel=1e-9)
 
 
 def test_transient_transmission_line_rejects_invalid_parameters():
@@ -5285,7 +5285,7 @@ def test_transient_transmission_line_rejects_invalid_parameters():
     c.add(TransmissionLine("Tbad", "in", "0", "out", "0", 50.0, 0.0))
     c.add(Resistor("RL", "out", "0", 50.0))
 
-    with pytest.raises(ValueError, match="delay must be positive"):
+    with raises(ValueError, match="delay must be positive"):
         transient(c, t_stop=1.0e-9, t_step=1.0e-9, method="euler")
 
 
@@ -5430,8 +5430,8 @@ def test_jfet_n_channel_source_resistor_bias_dc() -> None:
     result = dc_op(c)
 
     assert result.converged
-    assert result.node_voltages["source"] == pytest.approx(1.0, abs=0.05)
-    assert result.node_voltages["drain"] == pytest.approx(8.0, abs=0.1)
+    assert result.node_voltages["source"] == approx(1.0, abs=0.05)
+    assert result.node_voltages["drain"] == approx(8.0, abs=0.1)
 
 
 def test_jfet_common_source_ac_gain_from_bias_point() -> None:
@@ -5444,8 +5444,8 @@ def test_jfet_common_source_ac_gain_from_bias_point() -> None:
     result = ac_sweep(c, f_start=1_000.0, f_stop=1_000.0, n_points=1)
 
     out = result.points[0].node_voltages["drain"]
-    assert out.real == pytest.approx(-4.0, abs=1.0e-6)
-    assert out.imag == pytest.approx(0.0, abs=1.0e-12)
+    assert out.real == approx(-4.0, abs=1.0e-6)
+    assert out.imag == approx(0.0, abs=1.0e-12)
 
 
 def test_ac_jfet_gate_source_capacitance_shunts_high_frequency_gate_drive() -> None:
@@ -5886,7 +5886,7 @@ def test_solve_complex_singular_raises():
     """_solve_complex raises ZeroDivisionError for singular matrix."""
     A = [[1.0 + 0j, 1.0 + 0j], [1.0 + 0j, 1.0 + 0j]]
     b = [1.0 + 0j, 2.0 + 0j]
-    with pytest.raises(ZeroDivisionError):
+    with raises(ZeroDivisionError):
         _solve_complex(A, b)
 
 
@@ -6297,7 +6297,7 @@ def test_ac_mutual_inductor_transformer_ratio():
 
     point = ac_sweep(c, f_start=freq, f_stop=freq, n_points=1, sweep="lin").points[0]
 
-    assert point.node_voltages["sec"] == pytest.approx(expected)
+    assert point.node_voltages["sec"] == approx(expected)
 
 
 def test_ac_mutual_inductor_rejects_missing_reference():
@@ -6306,7 +6306,7 @@ def test_ac_mutual_inductor_rejects_missing_reference():
     c.add(Inductor("Lpri", "pri", "0", 1.0e-3))
     c.add(MutualInductor("Kbad", "Lpri", "Lmissing", 0.9))
 
-    with pytest.raises(ValueError, match="referenced inductor"):
+    with raises(ValueError, match="referenced inductor"):
         ac_sweep(c, f_start=1_000.0, f_stop=1_000.0, n_points=1, sweep="lin")
 
 
@@ -6322,7 +6322,7 @@ def test_ac_transmission_line_matched_load_phase_delay():
 
     point = ac_sweep(c, f_start=freq, f_stop=freq, n_points=1, sweep="lin").points[0]
 
-    assert point.node_voltages["out"] == pytest.approx(-0.5j)
+    assert point.node_voltages["out"] == approx(-0.5j)
 
 
 def test_ac_transmission_line_rejects_invalid_parameters():
@@ -6331,7 +6331,7 @@ def test_ac_transmission_line_rejects_invalid_parameters():
     c.add(TransmissionLine("Tbad", "src", "0", "out", "0", 0.0, 1.0e-9))
     c.add(Resistor("Rload", "out", "0", 50.0))
 
-    with pytest.raises(ValueError, match="characteristic impedance must be positive"):
+    with raises(ValueError, match="characteristic impedance must be positive"):
         ac_sweep(c, f_start=1_000.0, f_stop=1_000.0, n_points=1, sweep="lin")
 
 
@@ -7179,7 +7179,7 @@ def test_tfresult_converged_false():
 def test_tfresult_is_frozen():
     """TfResult is frozen — attributes cannot be reassigned."""
     r = TfResult(transfer_ratio=1.0, input_impedance=100.0, output_impedance=50.0)
-    with pytest.raises((AttributeError, TypeError)):
+    with raises((AttributeError, TypeError)):
         r.transfer_ratio = 0.0  # type: ignore[misc]
 
 
@@ -7605,7 +7605,7 @@ def test_tf_raises_on_missing_source():
     c.add(VoltageSource("V1", "in", "0", 1.0))
     c.add(Resistor("R1", "in", "0", 1000.0))
 
-    with pytest.raises(ValueError, match="nonexistent"):
+    with raises(ValueError, match="nonexistent"):
         tf(c, output_node="in", input_source="nonexistent")
 
 
@@ -7615,7 +7615,7 @@ def test_tf_raises_on_non_source_element():
     c.add(VoltageSource("V1", "in", "0", 1.0))
     c.add(Resistor("R1", "in", "out", 1000.0))
 
-    with pytest.raises(ValueError, match="VoltageSource or CurrentSource"):
+    with raises(ValueError, match="VoltageSource or CurrentSource"):
         tf(c, output_node="out", input_source="R1")
 
 
@@ -7625,7 +7625,7 @@ def test_tf_raises_on_unknown_output_node():
     c.add(VoltageSource("V1", "in", "0", 1.0))
     c.add(Resistor("R1", "in", "0", 1000.0))
 
-    with pytest.raises(ValueError, match="ghost_node"):
+    with raises(ValueError, match="ghost_node"):
         tf(c, output_node="ghost_node", input_source="V1")
 
 
@@ -7703,7 +7703,7 @@ def test_dcsweeppoint_is_frozen() -> None:
         branch_currents={"V1": 0.001},
         converged=True,
     )
-    with pytest.raises((AttributeError, TypeError)):
+    with raises((AttributeError, TypeError)):
         pt.source_value = 2.0  # type: ignore[misc]
 
 
@@ -7797,9 +7797,9 @@ def test_dc_sweep_probe_measurements_execute_parsed_cards() -> None:
     )
     average = measure_dc_sweep_probe(result, "out_avg", "V(out)", "avg")
 
-    assert peak.value == pytest.approx(1.0)
+    assert peak.value == approx(1.0)
     assert peak.analysis == "dc"
-    assert average.value == pytest.approx(0.5)
+    assert average.value == approx(0.5)
     assert format_measurement_table([peak, average]) == (
         "Name\tAnalysis\tProbe\tMode\tFrom\tTo\tValue\n"
         "out_peak\tdc\tV(out)\tmax\t1.000000e+00\t2.000000e+00\t1.000000e+00\n"
@@ -7833,7 +7833,7 @@ def test_dc_sweep_source_value_sequence() -> None:
     result = dc_sweep(c, "V1", 0.0, 1.0, 0.25)
 
     values = [pt.source_value for pt in result.points]
-    assert values == pytest.approx([0.0, 0.25, 0.50, 0.75, 1.0], abs=1e-9)
+    assert values == approx([0.0, 0.25, 0.50, 0.75, 1.0], abs=1e-9)
 
 
 def test_dc_sweep_original_circuit_unchanged() -> None:
@@ -7863,7 +7863,7 @@ def test_dc_sweep_descending_step() -> None:
     result = dc_sweep(c, "V1", 5.0, 0.0, -1.0)
 
     values = [pt.source_value for pt in result.points]
-    assert values == pytest.approx([5.0, 4.0, 3.0, 2.0, 1.0, 0.0], abs=1e-9)
+    assert values == approx([5.0, 4.0, 3.0, 2.0, 1.0, 0.0], abs=1e-9)
 
 
 def test_dc_sweep_wrong_sign_step_returns_empty() -> None:
@@ -8025,7 +8025,7 @@ def test_dc_sweep_current_source_descending() -> None:
     result = dc_sweep(c, "I1", 0.004, 0.001, -0.001)
 
     values = [pt.source_value for pt in result.points]
-    assert values == pytest.approx([0.004, 0.003, 0.002, 0.001], abs=1e-12)
+    assert values == approx([0.004, 0.003, 0.002, 0.001], abs=1e-12)
 
 
 # ---------------------------------------------------------------------------
@@ -8039,7 +8039,7 @@ def test_dc_sweep_zero_step_raises() -> None:
     c.add(VoltageSource("V1", "n", "0", 0.0))
     c.add(Resistor("R1", "n", "0", 1000.0))
 
-    with pytest.raises(ValueError, match="step"):
+    with raises(ValueError, match="step"):
         dc_sweep(c, "V1", 0.0, 5.0, 0.0)
 
 
@@ -8049,7 +8049,7 @@ def test_dc_sweep_missing_source_raises() -> None:
     c.add(VoltageSource("V1", "n", "0", 1.0))
     c.add(Resistor("R1", "n", "0", 1000.0))
 
-    with pytest.raises(ValueError, match="Vbad"):
+    with raises(ValueError, match="Vbad"):
         dc_sweep(c, "Vbad", 0.0, 1.0, 0.1)
 
 
@@ -8059,7 +8059,7 @@ def test_dc_sweep_resistor_not_accepted_as_source() -> None:
     c.add(VoltageSource("V1", "n", "0", 1.0))
     c.add(Resistor("R1", "n", "0", 1000.0))
 
-    with pytest.raises(ValueError, match="R1"):
+    with raises(ValueError, match="R1"):
         dc_sweep(c, "R1", 0.0, 1.0, 0.1)
 
 
@@ -8510,7 +8510,7 @@ def test_sens_invalid_output_node_raises() -> None:
     c.add(VoltageSource("Vin", "in", "0", 5.0))
     c.add(Resistor("R1", "in", "0", 1000.0))
 
-    with pytest.raises(ValueError, match="nonexistent"):
+    with raises(ValueError, match="nonexistent"):
         sens_dc(c, "nonexistent")
 
 
@@ -8902,7 +8902,7 @@ def test_mc_invalid_output_node_raises() -> None:
     c.add(VoltageSource("Vin", "in", "0", 5.0))
     c.add(Resistor("R1", "in", "0", 1000.0))
 
-    with pytest.raises(ValueError, match="nonexistent"):
+    with raises(ValueError, match="nonexistent"):
         mc_dc(c, "nonexistent", n_trials=5)
 
 
@@ -8912,7 +8912,7 @@ def test_mc_invalid_distribution_raises() -> None:
     c.add(VoltageSource("Vin", "in", "0", 5.0))
     c.add(Resistor("R1", "in", "0", 1000.0))
 
-    with pytest.raises(ValueError, match="distribution"):
+    with raises(ValueError, match="distribution"):
         mc_dc(c, "in", n_trials=5, distribution="triangular")
 
 
@@ -8922,7 +8922,7 @@ def test_mc_n_trials_zero_raises() -> None:
     c.add(VoltageSource("Vin", "in", "0", 5.0))
     c.add(Resistor("R1", "in", "0", 1000.0))
 
-    with pytest.raises(ValueError, match="n_trials"):
+    with raises(ValueError, match="n_trials"):
         mc_dc(c, "in", n_trials=0)
 
 
@@ -9479,7 +9479,7 @@ def test_noise_diode_kf_adds_inverse_frequency_flicker_noise() -> None:
     ]
 
     assert flicker_psds[0] > 0.0
-    assert flicker_psds[0] / flicker_psds[1] == pytest.approx(100.0)
+    assert flicker_psds[0] / flicker_psds[1] == approx(100.0)
 
 
 def test_noise_jfet_kf_adds_inverse_frequency_flicker_noise() -> None:
@@ -9500,7 +9500,7 @@ def test_noise_jfet_kf_adds_inverse_frequency_flicker_noise() -> None:
     ]
 
     assert flicker_psds[0] > 0.0
-    assert flicker_psds[0] / flicker_psds[1] == pytest.approx(100.0)
+    assert flicker_psds[0] / flicker_psds[1] == approx(100.0)
 
 
 def test_noise_jfet_nlev_and_gdsnoi_select_and_scale_channel_noise() -> None:
@@ -9531,12 +9531,12 @@ def test_noise_jfet_nlev_and_gdsnoi_select_and_scale_channel_noise() -> None:
 
     expected_conductance = (2.0 / 3.0) * 1.0e-3 * 2.0 * 1.75 / 1.5
     expected_psd = 4.0 * 1.380_649e-23 * 300.0 * expected_conductance
-    assert source_psd(3.0, 1.0) / expected_psd == pytest.approx(1.0)
-    assert source_psd(2.0, 4.0) / source_psd(1.0, 1.0) == pytest.approx(1.0)
-    assert source_psd(3.0, 2.0) / source_psd(3.0, 1.0) == pytest.approx(2.0)
+    assert source_psd(3.0, 1.0) / expected_psd == approx(1.0)
+    assert source_psd(2.0, 4.0) / source_psd(1.0, 1.0) == approx(1.0)
+    assert source_psd(3.0, 2.0) / source_psd(3.0, 1.0) == approx(2.0)
 
 
-@pytest.mark.parametrize(
+@parametrize(
     ("field", "value", "message"),
     [
         ("Nlev", 2.5, "noise equation level must be a finite integer"),
@@ -9550,7 +9550,7 @@ def test_noise_rejects_invalid_jfet_channel_noise_parameters(
     circuit.add(VoltageSource("Vgate", "gate", "0", 0.0))
     circuit.add(JFET("J1", "out", "gate", "0", **{field: value}))
 
-    with pytest.raises(ValueError, match=message):
+    with raises(ValueError, match=message):
         noise_ac(circuit, "out", "Vgate", freqs=[1_000.0])
 
 
@@ -9567,7 +9567,7 @@ def test_noise_jfet_rd_adds_thermal_noise() -> None:
         for entry in entries
         if entry.element_name == "J1:RD" and entry.noise_type == "thermal"
     )
-    assert rd.source_psd == pytest.approx(4.0 * 1.380_649e-23 * 300.0 / 250.0)
+    assert rd.source_psd == approx(4.0 * 1.380_649e-23 * 300.0 / 250.0)
 
 
 def test_noise_mosfet_rd_adds_thermal_noise() -> None:
@@ -9593,7 +9593,7 @@ def test_noise_mosfet_rd_adds_thermal_noise() -> None:
         for entry in entries
         if entry.element_name == "M1:RD" and entry.noise_type == "thermal"
     )
-    assert rd.source_psd == pytest.approx(4.0 * 1.380_649e-23 * 300.0 / 250.0)
+    assert rd.source_psd == approx(4.0 * 1.380_649e-23 * 300.0 / 250.0)
 
 
 def test_noise_mosfet_rs_adds_thermal_noise() -> None:
@@ -9619,7 +9619,7 @@ def test_noise_mosfet_rs_adds_thermal_noise() -> None:
         for entry in entries
         if entry.element_name == "M1:RS" and entry.noise_type == "thermal"
     )
-    assert rs.source_psd == pytest.approx(4.0 * 1.380_649e-23 * 300.0 / 250.0)
+    assert rs.source_psd == approx(4.0 * 1.380_649e-23 * 300.0 / 250.0)
 
 
 def test_noise_mosfet_rsh_adds_both_terminal_noise_sources() -> None:
@@ -9646,7 +9646,7 @@ def test_noise_mosfet_rsh_adds_both_terminal_noise_sources() -> None:
             for candidate in entries
             if candidate.element_name == name and candidate.noise_type == "thermal"
         )
-        assert entry.source_psd == pytest.approx(
+        assert entry.source_psd == approx(
             4.0 * 1.380_649e-23 * 300.0 / resistance
         )
 
@@ -9664,7 +9664,7 @@ def test_noise_jfet_rs_adds_thermal_noise() -> None:
         for entry in entries
         if entry.element_name == "J1:RS" and entry.noise_type == "thermal"
     )
-    assert rs.source_psd == pytest.approx(4.0 * 1.380_649e-23 * 300.0 / 250.0)
+    assert rs.source_psd == approx(4.0 * 1.380_649e-23 * 300.0 / 250.0)
 
 
 def test_noise_jfet_gate_junctions_emit_distinct_shot_sources() -> None:
@@ -9797,7 +9797,7 @@ def test_noise_bjt_kf_adds_inverse_frequency_flicker_noise() -> None:
     ]
 
     assert flicker_psds[0] > 0.0
-    assert flicker_psds[0] / flicker_psds[1] == pytest.approx(100.0)
+    assert flicker_psds[0] / flicker_psds[1] == approx(100.0)
 
 
 def test_noise_bjt_af_controls_base_current_exponent() -> None:
@@ -9990,7 +9990,7 @@ def test_noise_rejects_invalid_mosfet_flicker_noise_coefficient() -> None:
         ),
     ))
 
-    with pytest.raises(ValueError, match="KF must be finite and non-negative"):
+    with raises(ValueError, match="KF must be finite and non-negative"):
         noise_ac(c, "out", "Vgate", freqs=[1000.0])
 
 
@@ -10007,7 +10007,7 @@ def test_noise_rejects_invalid_mosfet_flicker_noise_exponent() -> None:
         MOSFET(MosfetType.NMOS, Level1Model(Level1Params(AF=-1.0))),
     ))
 
-    with pytest.raises(ValueError, match="AF must be finite and non-negative"):
+    with raises(ValueError, match="AF must be finite and non-negative"):
         noise_ac(c, "out", "Vgate", freqs=[1000.0])
 
 
@@ -10154,7 +10154,7 @@ def test_noise_noisepoint_is_frozen() -> None:
     """NoisePoint is a frozen dataclass (attempting to set field raises)."""
     c = _divider_circuit()
     result = noise_ac(c, "out", "Vin", freqs=[1000.0])
-    with pytest.raises((AttributeError, TypeError)):
+    with raises((AttributeError, TypeError)):
         result.points[0].freq = 9999.0  # type: ignore[misc]
 
 
@@ -10163,7 +10163,7 @@ def test_noise_noiseentry_is_frozen() -> None:
     c = _divider_circuit()
     result = noise_ac(c, "out", "Vin", freqs=[1000.0])
     entry = result.points[0].entries[0]
-    with pytest.raises((AttributeError, TypeError)):
+    with raises((AttributeError, TypeError)):
         entry.output_psd = -1.0  # type: ignore[misc]
 
 
@@ -10173,7 +10173,7 @@ def test_noise_noiseentry_is_frozen() -> None:
 def test_vccs_frozen() -> None:
     """VCCS is a frozen dataclass (immutable after construction)."""
     g = VCCS("G1", "out", "0", "in", "0", gm=0.01)
-    with pytest.raises((AttributeError, TypeError)):
+    with raises((AttributeError, TypeError)):
         g.gm = 0.02  # type: ignore[misc]
 
 
@@ -10185,13 +10185,13 @@ def test_vccs_fields() -> None:
     assert g.n_minus == "0"
     assert g.ctrl_plus == "in"
     assert g.ctrl_minus == "0"
-    assert g.gm == pytest.approx(0.02)
+    assert g.gm == approx(0.02)
 
 
 def test_vccs_negative_gm() -> None:
     """VCCS accepts negative gm (for sign-inverting configurations)."""
     g = VCCS("G_inv", "out", "0", "in", "0", gm=-0.05)
-    assert g.gm == pytest.approx(-0.05)
+    assert g.gm == approx(-0.05)
 
 
 def test_vccs_in_element_union() -> None:
@@ -10210,7 +10210,7 @@ def test_vccs_in_element_union() -> None:
 def test_vcvs_frozen() -> None:
     """VCVS is a frozen dataclass (immutable after construction)."""
     e = VCVS("E1", "out", "0", "vin", "0", gain=2.0)
-    with pytest.raises((AttributeError, TypeError)):
+    with raises((AttributeError, TypeError)):
         e.gain = 3.0  # type: ignore[misc]
 
 
@@ -10222,7 +10222,7 @@ def test_vcvs_fields() -> None:
     assert e.n_minus == "0"
     assert e.ctrl_plus == "vin"
     assert e.ctrl_minus == "0"
-    assert e.gain == pytest.approx(-10.0)
+    assert e.gain == approx(-10.0)
 
 
 def test_vcvs_differential_ctrl() -> None:
@@ -10230,7 +10230,7 @@ def test_vcvs_differential_ctrl() -> None:
     e = VCVS("Ediff", "out", "0", "vp", "vm", gain=5.0)
     assert e.ctrl_plus == "vp"
     assert e.ctrl_minus == "vm"
-    assert e.gain == pytest.approx(5.0)
+    assert e.gain == approx(5.0)
 
 
 def test_vcvs_in_element_union() -> None:
@@ -10249,7 +10249,7 @@ def test_vcvs_in_element_union() -> None:
 def test_cccs_frozen() -> None:
     """CCCS is a frozen dataclass (immutable after construction)."""
     f = CCCS("F1", "out", "0", "Vsense", beta=2.0)
-    with pytest.raises((AttributeError, TypeError)):
+    with raises((AttributeError, TypeError)):
         f.beta = 3.0  # type: ignore[misc]
 
 
@@ -10260,13 +10260,13 @@ def test_cccs_fields() -> None:
     assert f.n_plus == "out"
     assert f.n_minus == "0"
     assert f.ctrl_source == "Vsense"
-    assert f.beta == pytest.approx(5.0)
+    assert f.beta == approx(5.0)
 
 
 def test_cccs_negative_beta() -> None:
     """CCCS accepts negative beta (current direction reversal)."""
     f = CCCS("Finv", "out", "0", "Vsense", beta=-1.0)
-    assert f.beta == pytest.approx(-1.0)
+    assert f.beta == approx(-1.0)
 
 
 def test_cccs_in_element_union() -> None:
@@ -10287,7 +10287,7 @@ def test_cccs_in_element_union() -> None:
 def test_ccvs_frozen() -> None:
     """CCVS is a frozen dataclass (immutable after construction)."""
     h = CCVS("H1", "out", "0", "Vsense", transresistance=1000.0)
-    with pytest.raises((AttributeError, TypeError)):
+    with raises((AttributeError, TypeError)):
         h.transresistance = 2000.0  # type: ignore[misc]
 
 
@@ -10298,7 +10298,7 @@ def test_ccvs_fields() -> None:
     assert h.n_plus == "out"
     assert h.n_minus == "0"
     assert h.ctrl_source == "Vsense"
-    assert h.transresistance == pytest.approx(500.0)
+    assert h.transresistance == approx(500.0)
 
 
 def test_ccvs_in_element_union() -> None:
@@ -10328,7 +10328,7 @@ def test_vccs_dc_inverting() -> None:
     ])
     r = dc_op(c)
     # V_out = -0.01 * 100 * 1.0 = -1.0 V
-    assert r.node_voltages["out"] == pytest.approx(-1.0, abs=1e-9)
+    assert r.node_voltages["out"] == approx(-1.0, abs=1e-9)
 
 
 def test_vccs_dc_noninverting() -> None:
@@ -10345,7 +10345,7 @@ def test_vccs_dc_noninverting() -> None:
     ])
     r = dc_op(c)
     # V_out = +0.01 * 100 * 1.0 = +1.0 V
-    assert r.node_voltages["out"] == pytest.approx(1.0, abs=1e-9)
+    assert r.node_voltages["out"] == approx(1.0, abs=1e-9)
 
 
 def test_vccs_dc_zero_gm() -> None:
@@ -10357,7 +10357,7 @@ def test_vccs_dc_zero_gm() -> None:
     ])
     r = dc_op(c)
     # No current injected → Rload has no current → V_out = 0
-    assert r.node_voltages["out"] == pytest.approx(0.0, abs=1e-9)
+    assert r.node_voltages["out"] == approx(0.0, abs=1e-9)
 
 
 def test_vccs_dc_gain_scaling() -> None:
@@ -10369,7 +10369,7 @@ def test_vccs_dc_gain_scaling() -> None:
     ])
     r = dc_op(c)
     # V_out = gm * R * V_in = 0.02 * 50 * 2.0 = 2.0 V
-    assert r.node_voltages["out"] == pytest.approx(2.0, abs=1e-9)
+    assert r.node_voltages["out"] == approx(2.0, abs=1e-9)
 
 
 def test_vccs_dc_differential_ctrl() -> None:
@@ -10383,7 +10383,7 @@ def test_vccs_dc_differential_ctrl() -> None:
     ])
     r = dc_op(c)
     # V_out = 0.01 * 100 * (3 - 1) = 2.0 V
-    assert r.node_voltages["out"] == pytest.approx(2.0, abs=1e-9)
+    assert r.node_voltages["out"] == approx(2.0, abs=1e-9)
 
 
 # ── Section 58: DC analysis – VCVS ───────────────────────────────────────────
@@ -10402,7 +10402,7 @@ def test_vcvs_dc_unity_buffer() -> None:
         Resistor("Rload", "out", "0", 1000.0),
     ])
     r = dc_op(c)
-    assert r.node_voltages["out"] == pytest.approx(5.0, abs=1e-9)
+    assert r.node_voltages["out"] == approx(5.0, abs=1e-9)
 
 
 def test_vcvs_dc_inverting_gain() -> None:
@@ -10413,7 +10413,7 @@ def test_vcvs_dc_inverting_gain() -> None:
         Resistor("Rload", "out", "0", 1000.0),
     ])
     r = dc_op(c)
-    assert r.node_voltages["out"] == pytest.approx(-6.0, abs=1e-9)
+    assert r.node_voltages["out"] == approx(-6.0, abs=1e-9)
 
 
 def test_vcvs_dc_large_gain() -> None:
@@ -10425,7 +10425,7 @@ def test_vcvs_dc_large_gain() -> None:
     ])
     r = dc_op(c)
     # V_out = 1000 * 0.001 = 1.0 V
-    assert r.node_voltages["out"] == pytest.approx(1.0, abs=1e-9)
+    assert r.node_voltages["out"] == approx(1.0, abs=1e-9)
 
 
 def test_vcvs_dc_differential_ctrl() -> None:
@@ -10438,7 +10438,7 @@ def test_vcvs_dc_differential_ctrl() -> None:
     ])
     r = dc_op(c)
     # V_diff = 4 - 1 = 3V → V_out = 1.0 * 3 = 3.0V
-    assert r.node_voltages["out"] == pytest.approx(3.0, abs=1e-9)
+    assert r.node_voltages["out"] == approx(3.0, abs=1e-9)
 
 
 def test_vcvs_dc_branch_current_recorded() -> None:
@@ -10452,7 +10452,7 @@ def test_vcvs_dc_branch_current_recorded() -> None:
     assert "I(E1)" in r.branch_currents
     # Rload current = V_out / R_load = 5.0 / 1000 = 5 mA
     # VCVS sinks this current from its output terminal
-    assert abs(r.branch_currents["I(E1)"]) == pytest.approx(5e-3, rel=1e-6)
+    assert abs(r.branch_currents["I(E1)"]) == approx(5e-3, rel=1e-6)
 
 
 def test_vcvs_dc_load_independent() -> None:
@@ -10466,8 +10466,8 @@ def test_vcvs_dc_load_independent() -> None:
         return dc_op(c).node_voltages["out"]
 
     # V_out = 6V regardless of load
-    assert _vout(100.0) == pytest.approx(6.0, abs=1e-9)
-    assert _vout(10_000.0) == pytest.approx(6.0, abs=1e-9)
+    assert _vout(100.0) == approx(6.0, abs=1e-9)
+    assert _vout(10_000.0) == approx(6.0, abs=1e-9)
 
 
 # ── Section 59: DC analysis – CCCS ───────────────────────────────────────────
@@ -10498,34 +10498,34 @@ def test_cccs_dc_basic() -> None:
     """CCCS mirrors and scales current: V_out = beta × I_ctrl × R_load."""
     r = dc_op(_cccs_circuit(beta=2.0, r_load=500.0))
     # V_out = 2 * 1e-3 * 500 = 1.0 V
-    assert r.node_voltages["out"] == pytest.approx(1.0, abs=1e-9)
+    assert r.node_voltages["out"] == approx(1.0, abs=1e-9)
 
 
 def test_cccs_dc_unity_beta() -> None:
     """CCCS with beta=1.0 replicates the controlling current exactly."""
     r = dc_op(_cccs_circuit(beta=1.0, r_load=1000.0))
     # V_out = 1 * 1e-3 * 1000 = 1.0 V
-    assert r.node_voltages["out"] == pytest.approx(1.0, abs=1e-9)
+    assert r.node_voltages["out"] == approx(1.0, abs=1e-9)
 
 
 def test_cccs_dc_zero_beta() -> None:
     """CCCS with beta=0 injects no output current (open circuit)."""
     r = dc_op(_cccs_circuit(beta=0.0, r_load=500.0))
-    assert r.node_voltages["out"] == pytest.approx(0.0, abs=1e-9)
+    assert r.node_voltages["out"] == approx(0.0, abs=1e-9)
 
 
 def test_cccs_dc_negative_beta() -> None:
     """CCCS with beta=-1 reverses the current direction."""
     r = dc_op(_cccs_circuit(beta=-1.0, r_load=500.0))
     # V_out = -1 * 1e-3 * 500 = -0.5 V
-    assert r.node_voltages["out"] == pytest.approx(-0.5, abs=1e-9)
+    assert r.node_voltages["out"] == approx(-0.5, abs=1e-9)
 
 
 def test_cccs_dc_higher_gain() -> None:
     """CCCS with larger beta amplifies proportionally."""
     r = dc_op(_cccs_circuit(beta=5.0, r_load=200.0))
     # V_out = 5 * 1e-3 * 200 = 1.0 V
-    assert r.node_voltages["out"] == pytest.approx(1.0, abs=1e-9)
+    assert r.node_voltages["out"] == approx(1.0, abs=1e-9)
 
 
 # ── Section 60: DC analysis – CCVS ───────────────────────────────────────────
@@ -10552,19 +10552,19 @@ def test_ccvs_dc_basic() -> None:
     """CCVS forces V_out = rm × I_ctrl."""
     r = dc_op(_ccvs_circuit(rm=500.0))
     # V_out = 500 * 1e-3 = 0.5 V
-    assert r.node_voltages["out"] == pytest.approx(0.5, abs=1e-9)
+    assert r.node_voltages["out"] == approx(0.5, abs=1e-9)
 
 
 def test_ccvs_dc_unit_transresistance() -> None:
     """CCVS with rm=1000 Ω: V_out = 1 kΩ × 1 mA = 1 V."""
     r = dc_op(_ccvs_circuit(rm=1000.0))
-    assert r.node_voltages["out"] == pytest.approx(1.0, abs=1e-9)
+    assert r.node_voltages["out"] == approx(1.0, abs=1e-9)
 
 
 def test_ccvs_dc_zero_transresistance() -> None:
     """CCVS with rm=0 is a short circuit (ideal wire from output to ground)."""
     r = dc_op(_ccvs_circuit(rm=0.0))
-    assert r.node_voltages["out"] == pytest.approx(0.0, abs=1e-9)
+    assert r.node_voltages["out"] == approx(0.0, abs=1e-9)
 
 
 def test_ccvs_dc_with_load() -> None:
@@ -10576,7 +10576,7 @@ def test_ccvs_dc_with_load() -> None:
     )
     r = dc_op(c_with_load)
     # V_out is still 0.5V regardless of the load resistance
-    assert r.node_voltages["out"] == pytest.approx(0.5, abs=1e-9)
+    assert r.node_voltages["out"] == approx(0.5, abs=1e-9)
 
 
 def test_ccvs_dc_branch_current_recorded() -> None:
@@ -10597,7 +10597,7 @@ def test_vcvs_ac_unity_buffer() -> None:
     ])
     result = ac_sweep(c, f_start=1.0, f_stop=1e6, n_points=5)
     for pt in result.points:
-        assert abs(pt.node_voltages["out"]) == pytest.approx(1.0, rel=1e-6)
+        assert abs(pt.node_voltages["out"]) == approx(1.0, rel=1e-6)
 
 
 def test_vcvs_ac_gain() -> None:
@@ -10609,7 +10609,7 @@ def test_vcvs_ac_gain() -> None:
     ])
     result = ac_sweep(c, f_start=1.0, f_stop=1e4, n_points=3)
     for pt in result.points:
-        assert abs(pt.node_voltages["out"]) == pytest.approx(3.0, rel=1e-6)
+        assert abs(pt.node_voltages["out"]) == approx(3.0, rel=1e-6)
 
 
 def test_vccs_ac_transconductance() -> None:
@@ -10622,7 +10622,7 @@ def test_vccs_ac_transconductance() -> None:
     result = ac_sweep(c, f_start=1.0, f_stop=1e6, n_points=5)
     for pt in result.points:
         # V_out = gm * R_load * V_in = 0.01 * 100 * 1 = 1.0
-        assert abs(pt.node_voltages["out"]) == pytest.approx(1.0, rel=1e-6)
+        assert abs(pt.node_voltages["out"]) == approx(1.0, rel=1e-6)
 
 
 def test_cccs_ac_current_gain() -> None:
@@ -10637,7 +10637,7 @@ def test_cccs_ac_current_gain() -> None:
     result = ac_sweep(c, f_start=1.0, f_stop=1e3, n_points=3)
     for pt in result.points:
         # V_out = beta * (V_in/R_in) * R_load = 2 * (1/1000) * 500 = 1.0
-        assert abs(pt.node_voltages["out"]) == pytest.approx(1.0, rel=1e-6)
+        assert abs(pt.node_voltages["out"]) == approx(1.0, rel=1e-6)
 
 
 def test_ccvs_ac_transresistance() -> None:
@@ -10652,7 +10652,7 @@ def test_ccvs_ac_transresistance() -> None:
     result = ac_sweep(c, f_start=1.0, f_stop=1e4, n_points=3)
     for pt in result.points:
         # V_out = rm * (V_in/R_in) = 500 * (1/1000) = 0.5
-        assert abs(pt.node_voltages["out"]) == pytest.approx(0.5, rel=1e-6)
+        assert abs(pt.node_voltages["out"]) == approx(0.5, rel=1e-6)
 
 
 # ── Section 62: DC sweep – VCVS ──────────────────────────────────────────────
@@ -10668,7 +10668,7 @@ def test_vcvs_dc_sweep_linear() -> None:
     result = dc_sweep(c, "Vin", 0.0, 3.0, 1.0)
     v_outs = [pt.node_voltages["out"] for pt in result.points]
     # At V_in = 0, 1, 2, 3: V_out = 0, 2, 4, 6
-    assert v_outs == pytest.approx([0.0, 2.0, 4.0, 6.0], abs=1e-9)
+    assert v_outs == approx([0.0, 2.0, 4.0, 6.0], abs=1e-9)
 
 
 def test_vccs_dc_sweep() -> None:
@@ -10681,7 +10681,7 @@ def test_vccs_dc_sweep() -> None:
     result = dc_sweep(c, "Vin", 0.0, 2.0, 1.0)
     v_outs = [pt.node_voltages["out"] for pt in result.points]
     # V_out = -gm * R * V_in = -0.01 * 100 * V_in = -V_in
-    assert v_outs == pytest.approx([0.0, -1.0, -2.0], abs=1e-9)
+    assert v_outs == approx([0.0, -1.0, -2.0], abs=1e-9)
 
 
 # ── Section 63: Transient – controlled sources ────────────────────────────────
@@ -10696,7 +10696,7 @@ def test_vcvs_transient_unity() -> None:
     ])
     result = transient(c, t_stop=1e-3, t_step=1e-4)
     for pt in result.points:
-        assert pt.node_voltages["out"] == pytest.approx(3.0, abs=1e-6)
+        assert pt.node_voltages["out"] == approx(3.0, abs=1e-6)
 
 
 def test_vccs_transient() -> None:
@@ -10708,7 +10708,7 @@ def test_vccs_transient() -> None:
     ])
     result = transient(c, t_stop=1e-3, t_step=1e-4)
     for pt in result.points:
-        assert pt.node_voltages["out"] == pytest.approx(1.0, abs=1e-6)
+        assert pt.node_voltages["out"] == approx(1.0, abs=1e-6)
 
 
 def test_cccs_transient() -> None:
@@ -10722,7 +10722,7 @@ def test_cccs_transient() -> None:
     ])
     result = transient(c, t_stop=1e-3, t_step=1e-4)
     for pt in result.points:
-        assert pt.node_voltages["out"] == pytest.approx(1.0, abs=1e-6)
+        assert pt.node_voltages["out"] == approx(1.0, abs=1e-6)
 
 
 def test_ccvs_transient() -> None:
@@ -10736,7 +10736,7 @@ def test_ccvs_transient() -> None:
     ])
     result = transient(c, t_stop=1e-3, t_step=1e-4)
     for pt in result.points:
-        assert pt.node_voltages["out"] == pytest.approx(0.5, abs=1e-6)
+        assert pt.node_voltages["out"] == approx(0.5, abs=1e-6)
 
 
 # ── Section 64: TF analysis – VCVS ───────────────────────────────────────────
@@ -10750,7 +10750,7 @@ def test_vcvs_tf_unity() -> None:
         Resistor("Rload", "out", "0", 1000.0),
     ])
     result = tf(c, output_node="out", input_source="Vin")
-    assert result.gain == pytest.approx(1.0, rel=1e-6)
+    assert result.gain == approx(1.0, rel=1e-6)
 
 
 def test_vcvs_tf_gain_two() -> None:
@@ -10761,7 +10761,7 @@ def test_vcvs_tf_gain_two() -> None:
         Resistor("Rload", "out", "0", 1000.0),
     ])
     result = tf(c, output_node="out", input_source="Vin")
-    assert result.gain == pytest.approx(2.0, rel=1e-6)
+    assert result.gain == approx(2.0, rel=1e-6)
 
 
 def test_vcvs_tf_inverting() -> None:
@@ -10772,7 +10772,7 @@ def test_vcvs_tf_inverting() -> None:
         Resistor("Rload", "out", "0", 1000.0),
     ])
     result = tf(c, output_node="out", input_source="Vin")
-    assert result.gain == pytest.approx(-5.0, rel=1e-6)
+    assert result.gain == approx(-5.0, rel=1e-6)
 
 
 def test_cccs_tf() -> None:
@@ -10786,7 +10786,7 @@ def test_cccs_tf() -> None:
     ])
     result = tf(c, output_node="out", input_source="Vin")
     # TF = V_out / V_in = beta * R_load / R_in = 2 * 500 / 1000 = 1.0
-    assert result.gain == pytest.approx(1.0, rel=1e-6)
+    assert result.gain == approx(1.0, rel=1e-6)
 
 
 def test_ccvs_tf() -> None:
@@ -10800,7 +10800,7 @@ def test_ccvs_tf() -> None:
     ])
     result = tf(c, output_node="out", input_source="Vin")
     # TF = V_out / V_in = rm / R_in = 500 / 1000 = 0.5
-    assert result.gain == pytest.approx(0.5, rel=1e-6)
+    assert result.gain == approx(0.5, rel=1e-6)
 
 
 # ── Section 65: Sensitivity – VCVS ───────────────────────────────────────────
@@ -10815,7 +10815,7 @@ def test_vcvs_sens_dc_runs() -> None:
     ])
     result = sens_dc(c, "out")
     assert isinstance(result.entries, list)
-    assert result.nominal_voltage == pytest.approx(5.0, abs=1e-9)
+    assert result.nominal_voltage == approx(5.0, abs=1e-9)
 
 
 def test_vccs_sens_dc_runs() -> None:
@@ -10827,7 +10827,7 @@ def test_vccs_sens_dc_runs() -> None:
     ])
     result = sens_dc(c, "out")
     assert isinstance(result.entries, list)
-    assert result.nominal_voltage == pytest.approx(1.0, abs=1e-9)
+    assert result.nominal_voltage == approx(1.0, abs=1e-9)
 
 
 # ── Section 66: Monte Carlo – VCVS ───────────────────────────────────────────
@@ -10869,7 +10869,7 @@ def test_cccs_dc_unknown_ctrl_source_raises() -> None:
         Resistor("Rload", "out", "0", 100.0),
         CCCS("F1", "out", "0", "Vnonexistent", beta=2.0),
     ])
-    with pytest.raises(ValueError, match="Vnonexistent"):
+    with raises(ValueError, match="Vnonexistent"):
         dc_op(c)
 
 
@@ -10880,7 +10880,7 @@ def test_ccvs_dc_unknown_ctrl_source_raises() -> None:
         VoltageSource("Vin", "in", "0", 1.0),
         CCVS("H1", "out", "0", "Vnonexistent", transresistance=100.0),
     ])
-    with pytest.raises(ValueError, match="Vnonexistent"):
+    with raises(ValueError, match="Vnonexistent"):
         dc_op(c)
 
 
@@ -10891,7 +10891,7 @@ def test_cccs_ac_unknown_ctrl_source_raises() -> None:
         Resistor("Rload", "out", "0", 100.0),
         CCCS("F1", "out", "0", "Vbad", beta=1.0),
     ])
-    with pytest.raises(ValueError, match="Vbad"):
+    with raises(ValueError, match="Vbad"):
         ac_sweep(c, f_start=1.0, f_stop=1e3, n_points=2)
 
 
@@ -10902,7 +10902,7 @@ def test_ccvs_ac_unknown_ctrl_source_raises() -> None:
         CCVS("H1", "out", "0", "Vbad", transresistance=500.0),
         Resistor("Rload", "out", "0", 100.0),
     ])
-    with pytest.raises(ValueError, match="Vbad"):
+    with raises(ValueError, match="Vbad"):
         ac_sweep(c, f_start=1.0, f_stop=1e3, n_points=2)
 
 
@@ -10933,37 +10933,37 @@ def test_ccvs_ac_unknown_ctrl_source_raises() -> None:
 def test_pwl_waveform_before_first_breakpoint() -> None:
     """Before the first breakpoint PwlWaveform holds the first value."""
     w = PwlWaveform(points=((1.0, 0.5), (2.0, 1.5)))
-    assert w(0.0) == pytest.approx(0.5)
-    assert w(-10.0) == pytest.approx(0.5)
+    assert w(0.0) == approx(0.5)
+    assert w(-10.0) == approx(0.5)
 
 
 def test_pwl_waveform_after_last_breakpoint() -> None:
     """After the last breakpoint PwlWaveform holds the last value."""
     w = PwlWaveform(points=((0.0, 0.0), (1.0, 5.0)))
-    assert w(2.0) == pytest.approx(5.0)
-    assert w(100.0) == pytest.approx(5.0)
+    assert w(2.0) == approx(5.0)
+    assert w(100.0) == approx(5.0)
 
 
 def test_pwl_waveform_at_breakpoints() -> None:
     """PwlWaveform returns exact values at defined breakpoints."""
     w = PwlWaveform(points=((0.0, 0.0), (1.0, 3.0), (2.0, 1.0)))
-    assert w(0.0) == pytest.approx(0.0)
-    assert w(1.0) == pytest.approx(3.0)
-    assert w(2.0) == pytest.approx(1.0)
+    assert w(0.0) == approx(0.0)
+    assert w(1.0) == approx(3.0)
+    assert w(2.0) == approx(1.0)
 
 
 def test_pwl_waveform_linear_interpolation() -> None:
     """PwlWaveform interpolates linearly between breakpoints."""
     w = PwlWaveform(points=((0.0, 0.0), (1.0, 1.0)))
-    assert w(0.25) == pytest.approx(0.25)
-    assert w(0.5) == pytest.approx(0.5)
-    assert w(0.75) == pytest.approx(0.75)
+    assert w(0.25) == approx(0.25)
+    assert w(0.5) == approx(0.5)
+    assert w(0.75) == approx(0.75)
 
 
 def test_pwl_waveform_negative_values() -> None:
     """PwlWaveform handles negative breakpoint values correctly."""
     w = PwlWaveform(points=((0.0, -2.0), (1.0, 2.0)))
-    assert w(0.5) == pytest.approx(0.0)
+    assert w(0.5) == approx(0.0)
 
 
 def test_pwl_waveform_transient_step() -> None:
@@ -10992,14 +10992,14 @@ def test_pwl_waveform_transient_step() -> None:
 def test_sin_waveform_before_delay() -> None:
     """SinWaveform returns offset before the delay time."""
     w = SinWaveform(offset=1.0, amplitude=2.0, frequency=10.0, delay=0.5)
-    assert w(0.0) == pytest.approx(1.0)
-    assert w(0.499) == pytest.approx(1.0)
+    assert w(0.0) == approx(1.0)
+    assert w(0.499) == approx(1.0)
 
 
 def test_sin_waveform_at_zero_phase() -> None:
     """At t = delay the waveform returns offset (sin(0) = 0)."""
     w = SinWaveform(offset=0.5, amplitude=1.0, frequency=1.0, delay=0.1)
-    assert w(0.1) == pytest.approx(0.5, abs=1e-12)
+    assert w(0.1) == approx(0.5, abs=1e-12)
 
 
 def test_sin_waveform_quarter_period() -> None:
@@ -11008,7 +11008,7 @@ def test_sin_waveform_quarter_period() -> None:
     T = 1.0 / freq
     delay = 0.0
     w = SinWaveform(offset=0.0, amplitude=3.0, frequency=freq, delay=delay)
-    assert w(delay + T / 4) == pytest.approx(3.0, abs=1e-10)
+    assert w(delay + T / 4) == approx(3.0, abs=1e-10)
 
 
 def test_sin_waveform_damped_decays() -> None:
@@ -11061,13 +11061,13 @@ def test_fourier_extracts_transient_sinusoid_components() -> None:
     assert isinstance(analysis, FourierResult)
     assert isinstance(analysis.probes[0], FourierProbeResult)
     assert isinstance(analysis.probes[0].harmonics[0], FourierHarmonic)
-    assert analysis.start_time == pytest.approx(period)
+    assert analysis.start_time == approx(period)
     probe = analysis.probes[0]
     fundamental = probe.harmonics[0]
-    assert probe.dc == pytest.approx(offset, abs=2.0e-3)
-    assert fundamental.frequency == pytest.approx(freq)
-    assert fundamental.magnitude == pytest.approx(amp, rel=2.0e-3)
-    assert fundamental.sine == pytest.approx(amp, rel=2.0e-3)
+    assert probe.dc == approx(offset, abs=2.0e-3)
+    assert fundamental.frequency == approx(freq)
+    assert fundamental.magnitude == approx(amp, rel=2.0e-3)
+    assert fundamental.sine == approx(amp, rel=2.0e-3)
     assert abs(fundamental.cosine) < 2.0e-3
     assert probe.total_harmonic_distortion < 2.0e-3
 
@@ -11103,10 +11103,10 @@ def test_fourier_transient_deck_routes_parsed_four_cards() -> None:
     fundamental = probe.harmonics[0]
     assert probe.probe == "V(in)"
     assert len(probe.harmonics) == 5
-    assert analysis.start_time == pytest.approx(period)
-    assert probe.dc == pytest.approx(offset, abs=2.0e-3)
-    assert fundamental.frequency == pytest.approx(freq)
-    assert fundamental.magnitude == pytest.approx(amp, rel=2.0e-3)
+    assert analysis.start_time == approx(period)
+    assert probe.dc == approx(offset, abs=2.0e-3)
+    assert fundamental.frequency == approx(freq)
+    assert fundamental.magnitude == approx(amp, rel=2.0e-3)
 
 
 def test_fourier_corners_runs_analysis_per_corner_and_formats_tables() -> None:
@@ -11136,11 +11136,11 @@ def test_fourier_corners_runs_analysis_per_corner_and_formats_tables() -> None:
     )
 
     assert isinstance(result, CornerFourierResult)
-    assert result.fundamental_frequency == pytest.approx(1_000.0)
+    assert result.fundamental_frequency == approx(1_000.0)
     assert result.points[0].corner_name == "nominal"
     assert result.points[1].corner_name == "r2-high"
-    assert result.points[0].result.probes[0].harmonics[0].magnitude == pytest.approx(0.5)
-    assert result.points[1].result.probes[0].harmonics[0].magnitude == pytest.approx(
+    assert result.points[0].result.probes[0].harmonics[0].magnitude == approx(0.5)
+    assert result.points[1].result.probes[0].harmonics[0].magnitude == approx(
         2.0 / 3.0
     )
     assert format_corner_fourier_table(result) == (
@@ -11172,7 +11172,7 @@ def test_pole_zero_result_shape_supports_simple_rc_pole_fixture() -> None:
 
     assert isinstance(result, PoleZeroResult)
     assert result.entries[0].kind == "pole"
-    assert result.entries[0].frequency == pytest.approx(
+    assert result.entries[0].frequency == approx(
         1.0 / (2.0 * math.pi * resistance * capacitance)
     )
 
@@ -11225,8 +11225,8 @@ def test_pole_zero_corners_runs_selected_topology_per_corner_and_formats_table()
     assert result.topology == "rc-lowpass"
     assert result.points[0].corner_name == "nominal"
     assert result.points[1].corner_name == "cap-high"
-    assert result.points[0].result.entries[0].real == pytest.approx(-1.0e3)
-    assert result.points[1].result.entries[0].real == pytest.approx(-5.0e2)
+    assert result.points[0].result.entries[0].real == approx(-1.0e3)
+    assert result.points[1].result.entries[0].real == approx(-5.0e2)
     assert format_corner_pole_zero_table(result) == (
         "Corner\tIndex\tKind\tReal\tImaginary\tFrequency\tDamping\n"
         "nominal\t0\tpole\t-1.000000e+03\t0.000000e+00\t1.591549e+02\t1.000000e+00\n"
@@ -11463,7 +11463,7 @@ def test_distortion_result_shape_supports_nonlinear_device_smoke_fixture() -> No
 
     assert isinstance(result, DistortionResult)
     assert result.points[0].harmonics[0].harmonic == 2
-    assert result.points[0].total_harmonic_distortion == pytest.approx(0.025)
+    assert result.points[0].total_harmonic_distortion == approx(0.025)
 
 
 def test_distortion_from_fourier_projects_probe_harmonics() -> None:
@@ -11525,11 +11525,11 @@ def test_distortion_from_transient_extracts_harmonic_content() -> None:
     assert result.input_source == "Vin"
     assert result.output_probe == "V(out)"
     point = result.points[0]
-    assert point.frequency == pytest.approx(freq)
-    assert point.fundamental_magnitude == pytest.approx(1.0, abs=2.0e-3)
+    assert point.frequency == approx(freq)
+    assert point.fundamental_magnitude == approx(1.0, abs=2.0e-3)
     assert point.harmonics[0].harmonic == 2
-    assert point.harmonics[0].magnitude == pytest.approx(0.1, abs=2.0e-3)
-    assert point.total_harmonic_distortion == pytest.approx(0.1, abs=2.0e-3)
+    assert point.harmonics[0].magnitude == approx(0.1, abs=2.0e-3)
+    assert point.total_harmonic_distortion == approx(0.1, abs=2.0e-3)
 
 
 def test_distortion_from_transient_corners_projects_each_corner() -> None:
@@ -11566,11 +11566,11 @@ def test_distortion_from_transient_corners_projects_each_corner() -> None:
     assert result.output_probe == "V(out)"
     assert result.points[0].corner_name == "nominal"
     assert result.points[1].corner_name == "rbot-high"
-    assert result.points[0].result.points[0].fundamental_magnitude == pytest.approx(
+    assert result.points[0].result.points[0].fundamental_magnitude == approx(
         0.5,
         abs=2.0e-3,
     )
-    assert result.points[1].result.points[0].fundamental_magnitude == pytest.approx(
+    assert result.points[1].result.points[0].fundamental_magnitude == approx(
         0.75,
         abs=2.0e-3,
     )
@@ -12131,9 +12131,9 @@ def test_run_deck_analysis_routes_selected_plan_and_output_table() -> None:
     assert dc_execution.output_plan_artifacts[0].source_name == "V1"
     assert dc_execution.output_plan_artifacts[0].output_node is None
     assert dc_execution.output_plan_artifacts[0].sweep_kind is None
-    assert dc_execution.output_plan_artifacts[0].start_value == pytest.approx(0.0)
-    assert dc_execution.output_plan_artifacts[0].stop_value == pytest.approx(1.0)
-    assert dc_execution.output_plan_artifacts[0].step_value == pytest.approx(1.0)
+    assert dc_execution.output_plan_artifacts[0].start_value == approx(0.0)
+    assert dc_execution.output_plan_artifacts[0].stop_value == approx(1.0)
+    assert dc_execution.output_plan_artifacts[0].step_value == approx(1.0)
     assert dc_execution.output_plan_artifacts[0].point_count is None
     assert dc_execution.output_plan_artifacts[0].start_frequency_hz is None
     assert dc_execution.output_plan_artifacts[0].stop_frequency_hz is None
@@ -12215,9 +12215,9 @@ def test_run_deck_analysis_routes_selected_plan_and_output_table() -> None:
     assert dc_execution.run_artifacts[0].analysis == "dc"
     assert dc_execution.run_artifacts[0].source_name == "V1"
     assert dc_execution.run_artifacts[0].output_node is None
-    assert dc_execution.run_artifacts[0].start_value == pytest.approx(0.0)
-    assert dc_execution.run_artifacts[0].stop_value == pytest.approx(1.0)
-    assert dc_execution.run_artifacts[0].step_value == pytest.approx(1.0)
+    assert dc_execution.run_artifacts[0].start_value == approx(0.0)
+    assert dc_execution.run_artifacts[0].stop_value == approx(1.0)
+    assert dc_execution.run_artifacts[0].step_value == approx(1.0)
     assert dc_execution.run_artifacts[0].result_column_count == 5
     assert dc_execution.run_artifacts[0].result_columns == [
         "Index",
@@ -12259,8 +12259,8 @@ def test_run_deck_analysis_routes_selected_plan_and_output_table() -> None:
     assert ac_execution.output_plan_artifacts[0].output_node is None
     assert ac_execution.output_plan_artifacts[0].sweep_kind == "dec"
     assert ac_execution.output_plan_artifacts[0].point_count == 1
-    assert ac_execution.output_plan_artifacts[0].start_frequency_hz == pytest.approx(1.0e3)
-    assert ac_execution.output_plan_artifacts[0].stop_frequency_hz == pytest.approx(1.0e3)
+    assert ac_execution.output_plan_artifacts[0].start_frequency_hz == approx(1.0e3)
+    assert ac_execution.output_plan_artifacts[0].stop_frequency_hz == approx(1.0e3)
     assert ac_execution.output_plan_artifacts[0].start_value is None
     assert ac_execution.output_plan_artifacts[0].step_time is None
     assert ac_execution.output_plan_artifacts[0].use_initial_conditions is None
@@ -12311,8 +12311,8 @@ def test_run_deck_analysis_routes_selected_plan_and_output_table() -> None:
     assert ac_execution.run_artifacts[0].output_node is None
     assert ac_execution.run_artifacts[0].sweep_kind == "dec"
     assert ac_execution.run_artifacts[0].point_count == 1
-    assert ac_execution.run_artifacts[0].start_frequency_hz == pytest.approx(1.0e3)
-    assert ac_execution.run_artifacts[0].stop_frequency_hz == pytest.approx(1.0e3)
+    assert ac_execution.run_artifacts[0].start_frequency_hz == approx(1.0e3)
+    assert ac_execution.run_artifacts[0].stop_frequency_hz == approx(1.0e3)
     assert ac_execution.run_artifacts[0].result_column_count == 7
     assert ac_execution.run_artifacts[0].result_columns == [
         "Index",
@@ -12347,8 +12347,8 @@ def test_run_deck_analysis_routes_selected_plan_and_output_table() -> None:
     tran_execution = run_deck_analysis(circuit, netlist, "tran")
     assert tran_execution.output_probes == ["V(mid)"]
     assert tran_execution.output_directives == [".save"]
-    assert tran_execution.output_plan_artifacts[0].step_time == pytest.approx(1.0e-3)
-    assert tran_execution.output_plan_artifacts[0].stop_time == pytest.approx(1.0e-3)
+    assert tran_execution.output_plan_artifacts[0].step_time == approx(1.0e-3)
+    assert tran_execution.output_plan_artifacts[0].stop_time == approx(1.0e-3)
     assert tran_execution.output_plan_artifacts[0].start_time is None
     assert tran_execution.output_plan_artifacts[0].max_step is None
     assert tran_execution.output_plan_artifacts[0].use_initial_conditions is False
@@ -12380,8 +12380,8 @@ def test_run_deck_analysis_routes_selected_plan_and_output_table() -> None:
     assert tran_execution.run_artifacts[0].output_probes == ["V(mid)"]
     assert tran_execution.run_artifacts[0].source_name is None
     assert tran_execution.run_artifacts[0].output_node is None
-    assert tran_execution.run_artifacts[0].step_time == pytest.approx(1.0e-3)
-    assert tran_execution.run_artifacts[0].stop_time == pytest.approx(1.0e-3)
+    assert tran_execution.run_artifacts[0].step_time == approx(1.0e-3)
+    assert tran_execution.run_artifacts[0].stop_time == approx(1.0e-3)
     assert tran_execution.run_artifacts[0].result_column_count == 3
     assert tran_execution.run_artifacts[0].result_columns == ["Index", "Time", "V(mid)"]
     assert tran_execution.run_artifacts[0].table_count == 4
@@ -12412,9 +12412,9 @@ def test_run_deck_analysis_routes_selected_plan_and_output_table() -> None:
     assert tf_execution.plan.output_node == "mid"
     assert tf_execution.plan.source_name == "V1"
     assert isinstance(tf_execution.result, TfResult)
-    assert tf_execution.result.transfer_ratio == pytest.approx(0.5)
-    assert tf_execution.result.input_impedance == pytest.approx(2000.0)
-    assert tf_execution.result.output_impedance == pytest.approx(500.0)
+    assert tf_execution.result.transfer_ratio == approx(0.5)
+    assert tf_execution.result.input_impedance == approx(2000.0)
+    assert tf_execution.result.output_impedance == approx(500.0)
     assert tf_execution.output_probes == ["V(mid)"]
     assert tf_execution.output_directives == []
     assert tf_execution.output_plan_artifacts[0].output_node == "mid"
@@ -12508,8 +12508,8 @@ def test_run_deck_analysis_routes_selected_plan_and_output_table() -> None:
     assert noise_execution.plan.source_name == "V1"
     assert noise_execution.plan.sweep_kind == "lin"
     assert noise_execution.plan.point_count == 1
-    assert noise_execution.plan.start_frequency == pytest.approx(1.0e3)
-    assert noise_execution.plan.stop_frequency == pytest.approx(1.0e3)
+    assert noise_execution.plan.start_frequency == approx(1.0e3)
+    assert noise_execution.plan.stop_frequency == approx(1.0e3)
     assert isinstance(noise_execution.result, NoiseResult)
     assert noise_execution.result.output_node == "mid"
     assert noise_execution.result.input_source == "V1"
@@ -12519,8 +12519,8 @@ def test_run_deck_analysis_routes_selected_plan_and_output_table() -> None:
     assert noise_execution.output_plan_artifacts[0].output_node == "mid"
     assert noise_execution.output_plan_artifacts[0].sweep_kind == "lin"
     assert noise_execution.output_plan_artifacts[0].point_count == 1
-    assert noise_execution.output_plan_artifacts[0].start_frequency_hz == pytest.approx(1.0e3)
-    assert noise_execution.output_plan_artifacts[0].stop_frequency_hz == pytest.approx(1.0e3)
+    assert noise_execution.output_plan_artifacts[0].start_frequency_hz == approx(1.0e3)
+    assert noise_execution.output_plan_artifacts[0].stop_frequency_hz == approx(1.0e3)
     assert noise_execution.output_plan_artifact_records[0]["OutputNode"] == "mid"
     assert noise_execution.output_plan_artifact_records[0]["SweepKind"] == "lin"
     assert noise_execution.output_plan_artifact_records[0]["PointCount"] == "1"
@@ -12547,8 +12547,8 @@ def test_run_deck_analysis_routes_selected_plan_and_output_table() -> None:
     assert noise_execution.run_artifacts[0].output_node == "mid"
     assert noise_execution.run_artifacts[0].sweep_kind == "lin"
     assert noise_execution.run_artifacts[0].point_count == 1
-    assert noise_execution.run_artifacts[0].start_frequency_hz == pytest.approx(1.0e3)
-    assert noise_execution.run_artifacts[0].stop_frequency_hz == pytest.approx(1.0e3)
+    assert noise_execution.run_artifacts[0].start_frequency_hz == approx(1.0e3)
+    assert noise_execution.run_artifacts[0].stop_frequency_hz == approx(1.0e3)
     assert noise_execution.run_artifacts[0].result_rows == 1
     assert noise_execution.run_artifacts[0].result_column_count == 10
     assert noise_execution.run_artifacts[0].result_columns == [
@@ -12584,13 +12584,13 @@ def test_run_deck_analysis_routes_selected_plan_and_output_table() -> None:
         circuit,
         ".save V(mid)\n.tran 2m 6m 2m 1m uic\n.end\n",
     )
-    assert tran_window_execution.plan.start_time == pytest.approx(2.0e-3)
-    assert tran_window_execution.plan.max_step == pytest.approx(1.0e-3)
+    assert tran_window_execution.plan.start_time == approx(2.0e-3)
+    assert tran_window_execution.plan.max_step == approx(1.0e-3)
     assert tran_window_execution.plan.use_initial_conditions is True
-    assert tran_window_execution.run_artifacts[0].step_time == pytest.approx(2.0e-3)
-    assert tran_window_execution.run_artifacts[0].stop_time == pytest.approx(6.0e-3)
-    assert tran_window_execution.run_artifacts[0].start_time == pytest.approx(2.0e-3)
-    assert tran_window_execution.run_artifacts[0].max_step == pytest.approx(1.0e-3)
+    assert tran_window_execution.run_artifacts[0].step_time == approx(2.0e-3)
+    assert tran_window_execution.run_artifacts[0].stop_time == approx(6.0e-3)
+    assert tran_window_execution.run_artifacts[0].start_time == approx(2.0e-3)
+    assert tran_window_execution.run_artifacts[0].max_step == approx(1.0e-3)
     assert tran_window_execution.run_artifacts[0].use_initial_conditions is True
     assert tran_window_execution.run_artifacts[0].result_column_count == 3
     assert tran_window_execution.run_artifacts[0].result_columns == [
@@ -12608,7 +12608,7 @@ def test_run_deck_analysis_routes_selected_plan_and_output_table() -> None:
     assert tran_window_execution.tables == ["result", "output-plan", "run-artifact"]
     assert tran_window_execution.output_probes == ["V(mid)"]
     assert isinstance(tran_window_execution.result, TransientResult)
-    assert [point.time for point in tran_window_execution.result.points] == pytest.approx(
+    assert [point.time for point in tran_window_execution.result.points] == approx(
         [2.0e-3, 4.0e-3, 6.0e-3],
     )
     assert tran_window_execution.table == (
@@ -12625,7 +12625,7 @@ def test_run_deck_analysis_routes_selected_plan_and_output_table() -> None:
     assert tran_window_run_artifact_record["DeckAnalysisKindList"] == "tran"
     assert tran_window_run_artifact_record["DeckAnalysisDirectives"] == "1"
 
-    with pytest.raises(ValueError, match="multiple analysis cards"):
+    with raises(ValueError, match="multiple analysis cards"):
         run_deck_analysis(circuit, netlist)
 
     lin_execution = run_deck_analysis(circuit, ".save V(mid)\n.ac lin 3 1 3\n.end\n")
@@ -12657,7 +12657,7 @@ def test_run_deck_executes_all_analysis_cards_in_source_order() -> None:
     circuit.add(Resistor("R1", "in", "0", 1000.0))
     netlist = ".save V(in)\n.op\n.dc V1 0 1 1\n.op\n.end\n"
 
-    with pytest.raises(ValueError, match="multiple analysis cards"):
+    with raises(ValueError, match="multiple analysis cards"):
         run_deck_analysis(circuit, netlist)
 
     execution = run_deck(circuit, netlist)
@@ -13139,7 +13139,7 @@ def test_run_deck_analysis_exposes_selected_fourier_artifacts() -> None:
         tran_execution.tables
     )
     result = tran_execution.fourier[0]
-    assert result.fundamental_frequency == pytest.approx(2000.0)
+    assert result.fundamental_frequency == approx(2000.0)
     assert result.probes[0].probe == "V(mid)"
     assert len(result.probes[0].harmonics) == 1
     assert tran_execution.fourier_table == format_fourier_table(result)
@@ -13156,8 +13156,8 @@ def test_run_deck_analysis_exposes_selected_fourier_artifacts() -> None:
     assert tran_execution.run_artifacts[0].fourier_count == 1
     assert tran_execution.run_artifacts[0].source_name is None
     assert tran_execution.run_artifacts[0].output_node is None
-    assert tran_execution.run_artifacts[0].step_time == pytest.approx(5.0e-4)
-    assert tran_execution.run_artifacts[0].stop_time == pytest.approx(1.0e-3)
+    assert tran_execution.run_artifacts[0].step_time == approx(5.0e-4)
+    assert tran_execution.run_artifacts[0].stop_time == approx(1.0e-3)
     assert tran_execution.run_artifacts[0].result_column_count == 3
     assert tran_execution.run_artifacts[0].result_columns == ["Index", "Time", "V(mid)"]
     assert tran_execution.run_artifacts[0].table_count == 4
@@ -13252,17 +13252,17 @@ def test_transient_probe_measurements_are_stable() -> None:
         to_time=3.0e-3,
     )
 
-    assert peak_to_peak.value == pytest.approx(1.5)
+    assert peak_to_peak.value == approx(1.5)
     assert peak_to_peak.mode == "pp"
-    assert final_value.value == pytest.approx(0.75)
+    assert final_value.value == approx(0.75)
     assert final_value.mode == "last"
-    assert midpoint.value == pytest.approx(0.5)
+    assert midpoint.value == approx(0.5)
     assert midpoint.mode == "find"
-    assert crossing.value == pytest.approx(1.5e-3)
+    assert crossing.value == approx(1.5e-3)
     assert crossing.mode == "when"
-    assert second_crossing.value == pytest.approx(2.75e-3)
+    assert second_crossing.value == approx(2.75e-3)
     assert second_crossing.mode == "when"
-    assert propagation_delay.value == pytest.approx(1.0e-3)
+    assert propagation_delay.value == approx(1.0e-3)
     assert propagation_delay.probe == "V(in)->V(out)"
     assert propagation_delay.mode == "delay"
     assert format_measurement_table(
@@ -13515,9 +13515,9 @@ def test_ac_sweep_probe_measurements_execute_parsed_cards() -> None:
     )
     average = measure_ac_sweep_probe(result, "out_avg", "V(out)", "avg")
 
-    assert peak.value == pytest.approx(2.0)
+    assert peak.value == approx(2.0)
     assert peak.analysis == "ac"
-    assert average.value == pytest.approx(1.1666666666666667)
+    assert average.value == approx(1.1666666666666667)
     assert format_measurement_table([peak, average]) == (
         "Name\tAnalysis\tProbe\tMode\tFrom\tTo\tValue\n"
         "out_peak\tac\tV(out)\tmax\t1.000000e+01\t1.000000e+02\t2.000000e+00\n"
@@ -13548,23 +13548,23 @@ def test_ac_sweep_probe_measurements_execute_parsed_cards() -> None:
 def test_pulse_waveform_before_delay() -> None:
     """PulseWaveform holds v_initial before the delay time."""
     w = PulseWaveform(v_initial=0.0, v_pulsed=5.0, delay=1.0)
-    assert w(0.0) == pytest.approx(0.0)
-    assert w(0.999) == pytest.approx(0.0)
+    assert w(0.0) == approx(0.0)
+    assert w(0.999) == approx(0.0)
 
 
 def test_pulse_waveform_during_high_phase() -> None:
     """PulseWaveform is v_pulsed during the flat top."""
     # delay=0, rise_time=0, pulse_width=0.5, period=1.0
     w = PulseWaveform(v_initial=0.0, v_pulsed=3.3, pulse_width=0.5, period=1.0)
-    assert w(0.1) == pytest.approx(3.3)
-    assert w(0.49) == pytest.approx(3.3)
+    assert w(0.1) == approx(3.3)
+    assert w(0.49) == approx(3.3)
 
 
 def test_pulse_waveform_during_low_phase() -> None:
     """PulseWaveform is v_initial during the low phase."""
     w = PulseWaveform(v_initial=0.0, v_pulsed=5.0, pulse_width=0.5, period=1.0)
-    assert w(0.75) == pytest.approx(0.0)
-    assert w(0.99) == pytest.approx(0.0)
+    assert w(0.75) == approx(0.0)
+    assert w(0.99) == approx(0.0)
 
 
 def test_pulse_waveform_rise_edge() -> None:
@@ -13572,9 +13572,9 @@ def test_pulse_waveform_rise_edge() -> None:
     w = PulseWaveform(v_initial=0.0, v_pulsed=1.0,
                       rise_time=0.2, fall_time=0.0,
                       pulse_width=0.5, period=1.0)
-    assert w(0.0) == pytest.approx(0.0)
-    assert w(0.1) == pytest.approx(0.5)
-    assert w(0.2) == pytest.approx(1.0)
+    assert w(0.0) == approx(0.0)
+    assert w(0.1) == approx(0.5)
+    assert w(0.2) == approx(1.0)
 
 
 def test_pulse_waveform_fall_edge() -> None:
@@ -13583,17 +13583,17 @@ def test_pulse_waveform_fall_edge() -> None:
                       rise_time=0.0, fall_time=0.2,
                       pulse_width=0.5, period=1.0)
     # During falling edge: t_rel ∈ [0.5, 0.7)
-    assert w(0.5) == pytest.approx(1.0, abs=1e-10)  # start of fall
-    assert w(0.6) == pytest.approx(0.5, abs=1e-10)  # mid-fall
-    assert w(0.7) == pytest.approx(0.0, abs=1e-10)  # end of fall → low
+    assert w(0.5) == approx(1.0, abs=1e-10)  # start of fall
+    assert w(0.6) == approx(0.5, abs=1e-10)  # mid-fall
+    assert w(0.7) == approx(0.0, abs=1e-10)  # end of fall → low
 
 
 def test_pulse_waveform_periodic() -> None:
     """PulseWaveform repeats with the given period."""
     w = PulseWaveform(v_initial=0.0, v_pulsed=1.0, pulse_width=0.5, period=1.0)
     # t=0.1 (first period high) and t=1.1 (second period high) should match.
-    assert w(0.1) == pytest.approx(w(1.1))
-    assert w(0.75) == pytest.approx(w(1.75))
+    assert w(0.1) == approx(w(1.1))
+    assert w(0.75) == approx(w(1.75))
 
 
 def test_pulse_waveform_transient_current_source() -> None:
@@ -13630,8 +13630,8 @@ def test_pulse_waveform_transient_current_source() -> None:
 def test_exp_waveform_before_rise_delay() -> None:
     """ExpWaveform holds v_initial before rise_delay."""
     w = ExpWaveform(v_initial=0.0, v_pulsed=1.0, rise_delay=0.5, rise_tc=0.1)
-    assert w(0.0) == pytest.approx(0.0)
-    assert w(0.5) == pytest.approx(0.0)
+    assert w(0.0) == approx(0.0)
+    assert w(0.5) == approx(0.0)
 
 
 def test_exp_waveform_rises_exponentially() -> None:
@@ -13645,7 +13645,7 @@ def test_exp_waveform_rises_exponentially() -> None:
                     fall_delay=100.0, fall_tc=1.0)
     for t in [0.5, 1.0, 2.0, 3.0]:
         expected = v0 + (v1 - v0) * (1.0 - math.exp(-t / tc1))
-        assert w(t) == pytest.approx(expected, abs=1e-12)
+        assert w(t) == approx(expected, abs=1e-12)
 
 
 def test_exp_waveform_falls_after_fall_delay() -> None:
@@ -13745,7 +13745,7 @@ def test_waveform_source_dc_op_uses_static_voltage() -> None:
     ])
     op = dc_op(c)
     assert op.converged
-    assert op.node_voltages["in"] == pytest.approx(3.0)
+    assert op.node_voltages["in"] == approx(3.0)
 
 
 # ---------------------------------------------------------------------------
@@ -13776,7 +13776,7 @@ def test_dc_newton_matches_dc_op_on_simple_circuit() -> None:
     public_result = dc_op(c)
     private_result = _dc_newton(c, max_iterations=50, tol=1e-6)
     assert private_result.converged
-    assert private_result.node_voltages["out"] == pytest.approx(
+    assert private_result.node_voltages["out"] == approx(
         public_result.node_voltages["out"], abs=1e-9
     )
 
@@ -13810,7 +13810,7 @@ def test_dc_op_convergence_aids_false_still_converges_linear() -> None:
     result = dc_op(c, convergence_aids=False)
     assert result.converged
     assert result.convergence_aid == "newton"
-    assert result.node_voltages["a"] == pytest.approx(10.0)
+    assert result.node_voltages["a"] == approx(10.0)
 
 
 def test_dc_op_reports_no_convergence_aid_when_disabled_solve_fails() -> None:
@@ -13841,15 +13841,15 @@ def test_dc_op_newton_step_limit_reports_damped_nonlinear_step() -> None:
 
     assert not result.converged
     assert result.convergence_aid == "none"
-    assert result.diagnostics.newton_step_limit == pytest.approx(0.25)
+    assert result.diagnostics.newton_step_limit == approx(0.25)
     assert result.diagnostics.limited_newton_steps == 1
     assert 0.0 < result.diagnostics.minimum_damping_factor < 1.0
-    assert result.diagnostics.max_delta == pytest.approx(0.25)
+    assert result.diagnostics.max_delta == approx(0.25)
     assert max(abs(value) for value in result.node_voltages.values()) <= 0.25 + 1e-12
 
 
 def test_dc_op_rejects_invalid_newton_step_limit() -> None:
-    with pytest.raises(ValueError, match="newton_step_limit must be finite and positive"):
+    with raises(ValueError, match="newton_step_limit must be finite and positive"):
         dc_op(Circuit(), newton_step_limit=0.0)
 
 
@@ -13885,7 +13885,7 @@ def test_dc_gmin_step_resistor_divider() -> None:
     assert result is not None
     assert result.converged
     # V(mid) = 6 * 4k / (2k + 4k) = 4.0 V
-    assert result.node_voltages["mid"] == pytest.approx(4.0, abs=1e-3)
+    assert result.node_voltages["mid"] == approx(4.0, abs=1e-3)
 
 
 def test_dc_gmin_step_diode_circuit() -> None:
@@ -13900,7 +13900,7 @@ def test_dc_gmin_step_diode_circuit() -> None:
     assert result.converged
     # Gmin result should be very close to plain Newton result.
     plain = dc_op(c, convergence_aids=False)
-    assert result.node_voltages["out"] == pytest.approx(
+    assert result.node_voltages["out"] == approx(
         plain.node_voltages["out"], abs=1e-4
     )
 
@@ -13922,7 +13922,7 @@ def test_dc_gmin_step_custom_parameters() -> None:
     result = _dc_gmin_step(c, gmin_start=1e-2, n_steps=5)
     assert result is not None
     assert result.converged
-    assert result.node_voltages["a"] == pytest.approx(3.3, abs=1e-4)
+    assert result.node_voltages["a"] == approx(3.3, abs=1e-4)
 
 
 # ---- _dc_source_step -------------------------------------------------------
@@ -13939,7 +13939,7 @@ def test_dc_source_step_resistor_divider() -> None:
     assert result is not None
     assert result.converged
     # V(mid) = 10 * 1k / (1k + 1k) = 5.0 V
-    assert result.node_voltages["mid"] == pytest.approx(5.0, abs=1e-4)
+    assert result.node_voltages["mid"] == approx(5.0, abs=1e-4)
 
 
 def test_dc_source_step_current_source() -> None:
@@ -13953,7 +13953,7 @@ def test_dc_source_step_current_source() -> None:
     result = _dc_source_step(c)
     assert result is not None
     assert result.converged
-    assert result.node_voltages["out"] == pytest.approx(i_val * r_val, abs=1e-6)
+    assert result.node_voltages["out"] == approx(i_val * r_val, abs=1e-6)
 
 
 def test_dc_source_step_diode_circuit() -> None:
@@ -13967,7 +13967,7 @@ def test_dc_source_step_diode_circuit() -> None:
     assert result is not None
     assert result.converged
     plain = dc_op(c, convergence_aids=False)
-    assert result.node_voltages["out"] == pytest.approx(
+    assert result.node_voltages["out"] == approx(
         plain.node_voltages["out"], abs=1e-4
     )
 
@@ -13981,7 +13981,7 @@ def test_dc_source_step_custom_n_steps() -> None:
     result = _dc_source_step(c, n_steps=5)
     assert result is not None
     assert result.converged
-    assert result.node_voltages["a"] == pytest.approx(1.0, abs=1e-6)
+    assert result.node_voltages["a"] == approx(1.0, abs=1e-6)
 
 
 # ---- dc_op public interface -----------------------------------------------
@@ -13998,7 +13998,7 @@ def test_dc_op_convergence_aids_default_gives_same_result() -> None:
     r_without = dc_op(c, convergence_aids=False)
     assert r_with.converged
     assert r_without.converged
-    assert r_with.node_voltages["out"] == pytest.approx(
+    assert r_with.node_voltages["out"] == approx(
         r_without.node_voltages["out"], abs=1e-9
     )
 
@@ -14014,7 +14014,7 @@ def test_dc_op_with_aids_and_diode() -> None:
     r_no_aids = dc_op(c, convergence_aids=False)
     assert r_aids.converged
     assert r_no_aids.converged
-    assert r_aids.node_voltages["b"] == pytest.approx(
+    assert r_aids.node_voltages["b"] == approx(
         r_no_aids.node_voltages["b"], abs=1e-4
     )
 
@@ -14078,7 +14078,7 @@ def test_x_from_result_round_trip() -> None:
     assert len(x) == len(nodes) + len(branch_srcs)
     # Node voltage entries should match result
     for i, nd in enumerate(nodes):
-        assert x[i] == pytest.approx(result.node_voltages[nd])
+        assert x[i] == approx(result.node_voltages[nd])
 
 
 def test_s_parameters_series_resistor_two_port() -> None:
@@ -14100,10 +14100,10 @@ def test_s_parameters_series_resistor_two_port() -> None:
     assert isinstance(result, SParameterResult)
     assert isinstance(result.points[0], SParameterPoint)
     point = result.points[0]
-    assert point.s11.real == pytest.approx(1.0 / 3.0)
-    assert point.s22.real == pytest.approx(1.0 / 3.0)
-    assert point.s21.real == pytest.approx(2.0 / 3.0)
-    assert point.s12.real == pytest.approx(2.0 / 3.0)
+    assert point.s11.real == approx(1.0 / 3.0)
+    assert point.s22.real == approx(1.0 / 3.0)
+    assert point.s21.real == approx(2.0 / 3.0)
+    assert point.s12.real == approx(2.0 / 3.0)
     assert abs(point.s11.imag) < 1.0e-12
     assert abs(point.s21.imag) < 1.0e-12
 
@@ -14127,7 +14127,7 @@ def test_dc_corners_runs_named_parameter_overrides() -> None:
 
     assert isinstance(result, CornerSweepResult)
     voltages = [point.result.node_voltages["out"] for point in result.points]
-    assert voltages == pytest.approx([5.0, 10.0 / 3.0, 6.0, -5.0])
+    assert voltages == approx([5.0, 10.0 / 3.0, 6.0, -5.0])
     assert format_corner_dc_table(result, ["V(out)", "I(Vin)"]) == (
         "Corner\tIndex\tV(out)\tI(Vin)\n"
         "nominal\t0\t5.000000e+00\t-5.000000e-03\n"
@@ -14159,9 +14159,9 @@ def test_dc_sweep_corners_runs_source_sweeps_per_corner() -> None:
     assert isinstance(result, CornerDcSweepResult)
     assert result.source_name == "Vin"
     assert [point.corner_name for point in result.points] == ["nominal", "rbot-fast"]
-    assert [point.source_value for point in result.points[0].result.points] == pytest.approx([0.0, 5.0, 10.0])
-    assert [point.node_voltages["out"] for point in result.points[0].result.points] == pytest.approx([0.0, 2.5, 5.0])
-    assert [point.node_voltages["out"] for point in result.points[1].result.points] == pytest.approx([0.0, 5.0 / 3.0, 10.0 / 3.0])
+    assert [point.source_value for point in result.points[0].result.points] == approx([0.0, 5.0, 10.0])
+    assert [point.node_voltages["out"] for point in result.points[0].result.points] == approx([0.0, 2.5, 5.0])
+    assert [point.node_voltages["out"] for point in result.points[1].result.points] == approx([0.0, 5.0 / 3.0, 10.0 / 3.0])
     assert format_corner_dc_sweep_table(result, ["V(out)", "I(Vin)"]) == (
         "Corner\tIndex\tSource\tValue\tV(out)\tI(Vin)\n"
         "nominal\t0\tVin\t0.000000e+00\t0.000000e+00\t0.000000e+00\n"
@@ -14196,11 +14196,11 @@ def test_ac_sweep_corners_runs_frequency_sweeps_per_corner() -> None:
 
     assert isinstance(result, CornerAcSweepResult)
     assert [point.corner_name for point in result.points] == ["nominal", "r-fast"]
-    assert result.points[0].result.points[0].freq == pytest.approx(corner_freq)
+    assert result.points[0].result.points[0].freq == approx(corner_freq)
     nominal_out = result.points[0].result.points[0].node_voltages["out"]
     fast_out = result.points[1].result.points[0].node_voltages["out"]
-    assert abs(nominal_out) == pytest.approx(1.0 / math.sqrt(2.0))
-    assert abs(fast_out) == pytest.approx(1.0 / math.sqrt(1.25))
+    assert abs(nominal_out) == approx(1.0 / math.sqrt(2.0))
+    assert abs(fast_out) == approx(1.0 / math.sqrt(1.25))
     assert format_corner_ac_table(result, ["V(out)", "I(Vin)"]) == (
         "Corner\tIndex\tFrequency\tProbe\tReal\tImaginary\tMagnitude\tPhase\n"
         "nominal\t0\t1.591549e+02\tV(out)\t5.000000e-01\t-5.000000e-01\t7.071068e-01\t-4.500000e+01\n"
@@ -14232,8 +14232,8 @@ def test_tf_corners_runs_transfer_function_per_corner() -> None:
     assert result.input_source == "Vin"
     assert result.output_node == "out"
     assert [point.corner_name for point in result.points] == ["nominal", "rbot-fast", "rbot-slow"]
-    assert [point.result.gain for point in result.points] == pytest.approx([0.5, 1.0 / 3.0, 2.0 / 3.0])
-    assert [point.result.input_impedance for point in result.points] == pytest.approx([2000.0, 1500.0, 3000.0])
+    assert [point.result.gain for point in result.points] == approx([0.5, 1.0 / 3.0, 2.0 / 3.0])
+    assert [point.result.input_impedance for point in result.points] == approx([2000.0, 1500.0, 3000.0])
     assert format_corner_tf_table(result) == (
         "Corner\tTransferRatio\tInputImpedance\tOutputImpedance\n"
         "nominal\t5.000000e-01\t2.000000e+03\t5.000000e+02\n"
@@ -14261,7 +14261,7 @@ def test_transient_corners_runs_waveforms_per_corner_and_formats_tables() -> Non
 
     assert isinstance(result, CornerTransientResult)
     assert [point.corner_name for point in result.points] == ["nominal", "r2-high"]
-    assert [point.points[-1].node_voltages["mid"] for point in result.points] == pytest.approx([5.0, 20.0 / 3.0])
+    assert [point.points[-1].node_voltages["mid"] for point in result.points] == approx([5.0, 20.0 / 3.0])
     assert format_corner_transient_table(result, ["V(vin)", "V(mid)", "I(V1)"]) == (
         "Corner\tIndex\tTime\tV(vin)\tV(mid)\tI(V1)\n"
         "nominal\t0\t0.000000e+00\t1.000000e+01\t5.000000e+00\t-5.000000e-03\n"
@@ -14296,7 +14296,7 @@ def test_transient_adaptive_corners_runs_waveforms_per_corner_and_formats_tables
 
     assert isinstance(result, CornerAdaptiveTransientResult)
     assert [point.corner_name for point in result.points] == ["nominal", "r1-high"]
-    assert [point.result.points[-1].node_voltages["out"] for point in result.points] == pytest.approx([8.8888889e-1, 6.4e-1])
+    assert [point.result.points[-1].node_voltages["out"] for point in result.points] == approx([8.8888889e-1, 6.4e-1])
     assert format_corner_adaptive_transient_table(result, ["V(vin)", "V(out)", "I(V1)"]) == (
         "Corner\tMethod\tStepsRejected\tConverged\tIndex\tTime\tV(vin)\tV(out)\tI(V1)\n"
         "nominal\ttrap\t0\ttrue\t0\t0.000000e+00\t1.000000e+00\t0.000000e+00\t-1.000000e-03\n"
@@ -14331,7 +14331,7 @@ def test_mc_dc_corners_runs_trials_per_corner_and_formats_tables() -> None:
     assert isinstance(result, CornerMcResult)
     assert result.output_node == "mid"
     assert [point.corner_name for point in result.points] == ["nominal", "rbot-fast"]
-    assert [point.result.mean for point in result.points] == pytest.approx([5.0, 10.0 / 3.0])
+    assert [point.result.mean for point in result.points] == approx([5.0, 10.0 / 3.0])
     assert format_mc_table(nominal) == (
         "Trial\tOutputNode\tOutputValue\tMean\tStdDev\tConverged\n"
         "0\tmid\t5.000000e+00\t5.000000e+00\t0.000000e+00\ttrue\n"
@@ -14366,7 +14366,7 @@ def test_sens_dc_corners_runs_analysis_per_corner_and_formats_tables() -> None:
     assert isinstance(result, CornerSensResult)
     assert result.output_node == "out"
     assert [point.corner_name for point in result.points] == ["nominal", "rbot-fast"]
-    assert [point.result.nominal_voltage for point in result.points] == pytest.approx(
+    assert [point.result.nominal_voltage for point in result.points] == approx(
         [5.0, 10.0 / 3.0]
     )
     assert format_sens_table(nominal).splitlines()[0] == (
@@ -14405,7 +14405,7 @@ def test_noise_ac_corners_runs_analysis_per_corner_and_formats_tables() -> None:
     assert result.output_node == "out"
     assert result.input_source == "Iin"
     assert [point.corner_name for point in result.points] == ["nominal", "rload-high"]
-    assert [point.result.points[0].output_psd for point in result.points] == pytest.approx(
+    assert [point.result.points[0].output_psd for point in result.points] == approx(
         [1.6567788e-17, 3.3135576e-17]
     )
     assert format_noise_table(nominal) == (
@@ -14454,8 +14454,8 @@ def test_s_parameters_corners_runs_two_port_extraction_and_formats_tables() -> N
     assert result.port1_source == "P1"
     assert result.port2_source == "P2"
     assert [point.corner_name for point in result.points] == ["nominal", "series-high"]
-    assert result.points[0].result.points[0].s21.real == pytest.approx(2.0 / 3.0)
-    assert result.points[1].result.points[0].s21.real == pytest.approx(0.5)
+    assert result.points[0].result.points[0].s21.real == approx(2.0 / 3.0)
+    assert result.points[1].result.points[0].s21.real == approx(0.5)
     assert format_s_parameter_table(nominal) == (
         "Index\tFrequency\tPort1\tPort2\tParameter\tReal\tImaginary\tMagnitude\tPhase\n"
         "0\t1.000000e+06\tP1\tP2\tS11\t3.333333e-01\t0.000000e+00\t"
@@ -14522,7 +14522,7 @@ def test_digital_bridge_builds_sources_schedule_and_vcd_output() -> None:
     )
     assert len(waveform.points) == len(expected_points)
     for point, expected in zip(waveform.points, expected_points, strict=True):
-        assert point == pytest.approx(expected)
+        assert point == approx(expected)
     assert source.name == "Vclk"
     assert [source.name for source in sources] == ["Vclk", "Venable"]
     assert format_digital_bridge_schedule_table(schedule) == (

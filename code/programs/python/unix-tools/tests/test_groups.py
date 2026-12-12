@@ -17,7 +17,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-import pytest
+from _harness import CaptureFixture, raises, skip
 
 SPEC_FILE = str(Path(__file__).parent.parent / "groups.json")
 
@@ -84,7 +84,7 @@ class TestGetUserGroups:
     def test_specific_user(self) -> None:
         """Look up the current user by name — should work."""
         if not hasattr(os, "getuid"):
-            pytest.skip("Not on Unix")
+            skip("Not on Unix")
         import getpass
 
         username = getpass.getuser()
@@ -94,14 +94,14 @@ class TestGetUserGroups:
 
     def test_nonexistent_user_raises(self) -> None:
         if not hasattr(os, "getuid"):
-            pytest.skip("Not on Unix")
-        with pytest.raises(KeyError):
+            skip("Not on Unix")
+        with raises(KeyError):
             get_user_groups("nonexistent_user_xyz_99999")
 
     def test_current_user_has_primary_group(self) -> None:
         """The primary group should appear in the results."""
         if not hasattr(os, "getgid"):
-            pytest.skip("Not on Unix")
+            skip("Not on Unix")
         groups = get_user_groups()
         # At minimum, we should have at least one group.
         assert len(groups) >= 1
@@ -113,7 +113,7 @@ class TestGetUserGroups:
 
 
 class TestMain:
-    def test_main_no_args(self, capsys: pytest.CaptureFixture[str]) -> None:
+    def test_main_no_args(self, capsys: CaptureFixture[str]) -> None:
         from groups_tool import main
 
         old_argv = sys.argv
@@ -127,7 +127,7 @@ class TestMain:
         captured = capsys.readouterr()
         assert len(captured.out.strip()) > 0
 
-    def test_main_with_current_user(self, capsys: pytest.CaptureFixture[str]) -> None:
+    def test_main_with_current_user(self, capsys: CaptureFixture[str]) -> None:
         import getpass
 
         from groups_tool import main

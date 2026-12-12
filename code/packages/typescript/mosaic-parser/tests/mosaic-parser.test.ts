@@ -27,7 +27,7 @@
  *  10. **Error cases** — invalid syntax throws
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { parseMosaic } from "../src/parser.js";
 import type { ASTNode } from "@coding-adventures/parser";
 

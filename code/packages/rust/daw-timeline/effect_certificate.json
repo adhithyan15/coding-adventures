@@ -1,0 +1,11 @@
+{
+  "schema_version": "ver24-effect-cert-v1",
+  "package": "rust/daw-timeline",
+  "source_digest": "7c8e61aa3848b0ebd2033055828bd6fe2ce2af5685b370a6d5efd7341c2a54e3",
+  "manifest_digest": "dcc2bcf4951cc8eb0e5632e21d62030720a10beeb8de4727c672cb4fd466f16d",
+  "declared_effects": [],
+  "entry_points": [],
+  "unconditional_roots": [],
+  "banned_construct_exceptions": [],
+  "label": "proved"
+}

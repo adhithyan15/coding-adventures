@@ -1,3 +1,7 @@
+---
+category: Native extensions & FFI
+---
+
 # clang `@llvm.floor.f64`/math intrinsics need `-lm` on Linux (E8 PR-2, #6584)
 
 A RUN-verified iir-to-llvm test that compiled a program using `@llvm.floor.f64`

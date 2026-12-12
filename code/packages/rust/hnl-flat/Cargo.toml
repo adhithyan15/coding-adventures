@@ -1,0 +1,32 @@
+[package]
+name = "hnl-flat"
+version = "0.2.0"
+edition = "2021"
+description = "HNLF: the canonical flat netlist format. A strict, single-pass, zero-dependency reader and writer with exactly one byte spelling per netlist, plus (feature `hnl`) the normative conversions to and from HNL"
+license = "MIT"
+
+# The only dependency of the default build is the in-repo SHA-256 (used for
+# `identity`). There is no third-party crate: no serde, no rand, no hashing
+# crate. Release floor F8 (zero third-party runtime dependencies) stays
+# closed.
+[dependencies]
+coding_adventures_sha256 = { path = "../sha256" }
+
+# The HNL conversions (spec section 5). Only with `--features hnl` does the
+# crate depend on `gate-netlist-format` (which brings serde): the default
+# build, and every consumer that only reads, writes or hashes HNLF files,
+# does not. The feature only *adds* items; it changes no existing behaviour.
+gate-netlist-format = { path = "../gate-netlist-format", optional = true }
+
+[features]
+default = []
+hnl = ["dep:gate-netlist-format"]
+
+# Test-only: the HNL builder makes realistic designs, and the HNL simulator is
+# the second, independent implementation of the cycle semantics that the
+# conversion properties of spec 5.3 are checked against (lock-step). Neither
+# is linked into the library; the tests that use them are compiled only with
+# `--features hnl`.
+[dev-dependencies]
+hnl-builder = { path = "../hnl-builder" }
+hardware-vm = { path = "../hardware-vm" }

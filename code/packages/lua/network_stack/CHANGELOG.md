@@ -1,5 +1,10 @@
 # Changelog — network_stack (Lua)
 
+## Unreleased
+
+### Changed
+- Ported test suite from `busted` to `coding_adventures.test_bootstrap` (`Harness.Suite` / `Expect.expect`, TAP v14).
+
 ## 0.1.0 — 2026-03-31
 
 ### Added
@@ -11,4 +16,4 @@
 - `TCPSegment` — Layer 4: TCP header with flags, seq/ack numbers, serialize/deserialize
 - `UDPDatagram` — Layer 4: UDP header serialize/deserialize
 - `NetworkStack` — full stack: send_udp, send_tcp, receive (with full decapsulation)
-- 95%+ test coverage via busted test suite
+- 95%+ test coverage via test suite

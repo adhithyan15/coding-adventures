@@ -4,10 +4,17 @@
 --         snapshot, clear, newline, carriage return, tab, backspace,
 --         cursor wrapping, and scrolling.
 --
--- Lua 5.4 busted test suite.
+-- Lua 5.4 test_bootstrap suite.
 
-package.path = "../src/?.lua;" .. "../src/?/init.lua;" .. package.path
+package.path = "../src/?.lua;../src/?/init.lua;../../test_bootstrap/src/?.lua;../../test_bootstrap/src/?/init.lua;" .. package.path
+
 local Display = require("coding_adventures.display")
+local tb = require("coding_adventures.test_bootstrap")
+local Harness = tb.Harness
+local Verdict = tb.Verdict
+local expect = tb.Expect.expect
+
+local suite = Harness.Suite.new()
 
 -- Helper: create a fresh driver with a zeroed memory buffer.
 local function make_driver(cols, rows)
@@ -20,230 +27,251 @@ local function make_driver(cols, rows)
     return driver
 end
 
-describe("display", function()
+-- ---------------------------------------------------------------------------
+-- Version
+-- ---------------------------------------------------------------------------
 
-    -- -----------------------------------------------------------------------
-    -- Version
-    -- -----------------------------------------------------------------------
-
-    it("has VERSION", function()
-        assert.is_not_nil(Display.VERSION)
-        assert.equals("0.1.0", Display.VERSION)
-    end)
-
-    -- -----------------------------------------------------------------------
-    -- DisplayConfig
-    -- -----------------------------------------------------------------------
-
-    it("DisplayConfig defaults to 80 columns and 25 rows", function()
-        local cfg = Display.DisplayConfig.new()
-        assert.equals(80, cfg.columns)
-        assert.equals(25, cfg.rows)
-    end)
-
-    it("DisplayConfig respects custom dimensions", function()
-        local cfg = Display.DisplayConfig.new({columns=40, rows=10})
-        assert.equals(40, cfg.columns)
-        assert.equals(10, cfg.rows)
-    end)
-
-    -- -----------------------------------------------------------------------
-    -- DisplayDriver construction
-    -- -----------------------------------------------------------------------
-
-    it("DisplayDriver starts with cursor at (0, 0)", function()
-        local drv = make_driver()
-        assert.equals(0, drv.cursor_row)
-        assert.equals(0, drv.cursor_col)
-    end)
-
-    -- -----------------------------------------------------------------------
-    -- put_char — basic printable character
-    -- -----------------------------------------------------------------------
-
-    it("put_char writes a character to the framebuffer", function()
-        local drv = make_driver(80, 25)
-        drv:put_char(string.byte("H"))
-        local snap = drv:snapshot()
-        assert.equals("H", snap.lines[1])
-    end)
-
-    it("put_char advances the cursor by one column", function()
-        local drv = make_driver(80, 25)
-        drv:put_char(string.byte("A"))
-        assert.equals(0, drv.cursor_row)
-        assert.equals(1, drv.cursor_col)
-    end)
-
-    it("put_char writes multiple characters in sequence", function()
-        local drv = make_driver(80, 25)
-        drv:put_char(string.byte("H"))
-        drv:put_char(string.byte("i"))
-        local snap = drv:snapshot()
-        assert.equals("Hi", snap.lines[1])
-    end)
-
-    -- -----------------------------------------------------------------------
-    -- puts_str
-    -- -----------------------------------------------------------------------
-
-    it("puts_str writes a full string", function()
-        local drv = make_driver(80, 25)
-        drv:puts_str("Hello World")
-        local snap = drv:snapshot()
-        assert.equals("Hello World", snap.lines[1])
-    end)
-
-    -- -----------------------------------------------------------------------
-    -- snapshot line count
-    -- -----------------------------------------------------------------------
-
-    it("snapshot returns one entry per row", function()
-        local drv = make_driver(80, 25)
-        local snap = drv:snapshot()
-        assert.equals(25, #snap.lines)
-    end)
-
-    it("snapshot lines are empty strings for blank rows", function()
-        local drv = make_driver(80, 25)
-        local snap = drv:snapshot()
-        for _, line in ipairs(snap.lines) do
-            assert.equals("", line)
-        end
-    end)
-
-    -- -----------------------------------------------------------------------
-    -- Newline (0x0A)
-    -- -----------------------------------------------------------------------
-
-    it("newline moves cursor to start of the next row", function()
-        local drv = make_driver(80, 25)
-        drv:puts_str("Hi")
-        drv:put_char(0x0A)
-        assert.equals(1, drv.cursor_row)
-        assert.equals(0, drv.cursor_col)
-    end)
-
-    it("newline followed by text writes to the second row", function()
-        local drv = make_driver(80, 25)
-        drv:puts_str("Row1")
-        drv:put_char(0x0A)
-        drv:puts_str("Row2")
-        local snap = drv:snapshot()
-        assert.equals("Row1", snap.lines[1])
-        assert.equals("Row2", snap.lines[2])
-    end)
-
-    -- -----------------------------------------------------------------------
-    -- Carriage return (0x0D)
-    -- -----------------------------------------------------------------------
-
-    it("carriage return moves cursor to column 0 on the same row", function()
-        local drv = make_driver(80, 25)
-        drv:puts_str("ABC")
-        drv:put_char(0x0D)
-        assert.equals(0, drv.cursor_row)
-        assert.equals(0, drv.cursor_col)
-    end)
-
-    it("carriage return then writing overwrites from column 0", function()
-        local drv = make_driver(80, 25)
-        drv:puts_str("XXXX")
-        drv:put_char(0x0D)
-        drv:puts_str("Hi")
-        local snap = drv:snapshot()
-        -- "Hi" overwrites the first two chars of "XXXX"
-        assert.equals("HiXX", snap.lines[1])
-    end)
-
-    -- -----------------------------------------------------------------------
-    -- Tab (0x09)
-    -- -----------------------------------------------------------------------
-
-    it("tab advances cursor to the next multiple of 8", function()
-        local drv = make_driver(80, 25)
-        drv:puts_str("AB")       -- cursor at col 2
-        drv:put_char(0x09)       -- next tab stop is 8
-        assert.equals(8, drv.cursor_col)
-    end)
-
-    it("tab from column 0 advances to column 8", function()
-        local drv = make_driver(80, 25)
-        drv:put_char(0x09)
-        assert.equals(8, drv.cursor_col)
-    end)
-
-    -- -----------------------------------------------------------------------
-    -- Backspace (0x08)
-    -- -----------------------------------------------------------------------
-
-    it("backspace moves cursor left one column", function()
-        local drv = make_driver(80, 25)
-        drv:puts_str("AB")
-        drv:put_char(0x08)
-        assert.equals(1, drv.cursor_col)
-    end)
-
-    it("backspace at column 0 does not move cursor further left", function()
-        local drv = make_driver(80, 25)
-        drv:put_char(0x08)
-        assert.equals(0, drv.cursor_col)
-    end)
-
-    -- -----------------------------------------------------------------------
-    -- Line wrap
-    -- -----------------------------------------------------------------------
-
-    it("writing past the last column wraps to the next row", function()
-        local drv = make_driver(5, 10)   -- only 5 columns wide
-        drv:puts_str("ABCDE")            -- fills row 0 columns 0-4
-        -- cursor should now be at row 1, col 0
-        assert.equals(1, drv.cursor_row)
-        assert.equals(0, drv.cursor_col)
-    end)
-
-    -- -----------------------------------------------------------------------
-    -- Scrolling
-    -- -----------------------------------------------------------------------
-
-    it("scrolling up when the last row is full shifts content up", function()
-        local drv = make_driver(10, 3)   -- 3 rows, 10 cols
-        drv:puts_str("Row0")
-        drv:put_char(0x0A)
-        drv:puts_str("Row1")
-        drv:put_char(0x0A)
-        drv:puts_str("Row2")
-        drv:put_char(0x0A)  -- trigger scroll
-        drv:puts_str("Row3")
-
-        local snap = drv:snapshot()
-        assert.equals("Row1", snap.lines[1])
-        assert.equals("Row2", snap.lines[2])
-        assert.equals("Row3", snap.lines[3])
-    end)
-
-    -- -----------------------------------------------------------------------
-    -- clear
-    -- -----------------------------------------------------------------------
-
-    it("clear resets cursor to (0, 0)", function()
-        local drv = make_driver(80, 25)
-        drv:puts_str("stuff")
-        drv:clear()
-        assert.equals(0, drv.cursor_row)
-        assert.equals(0, drv.cursor_col)
-    end)
-
-    it("clear makes all lines blank", function()
-        local drv = make_driver(80, 5)
-        drv:puts_str("Line 0")
-        drv:put_char(0x0A)
-        drv:puts_str("Line 1")
-        drv:clear()
-        local snap = drv:snapshot()
-        for _, line in ipairs(snap.lines) do
-            assert.equals("", line)
-        end
-    end)
-
+suite:add("version/has_version", function()
+    expect(Display.VERSION).to_be_defined()
+    expect(Display.VERSION).to_be("0.1.0")
+    return Verdict.pass()
 end)
+
+-- ---------------------------------------------------------------------------
+-- DisplayConfig
+-- ---------------------------------------------------------------------------
+
+suite:add("config/defaults_80x25", function()
+    local cfg = Display.DisplayConfig.new()
+    expect(cfg.columns).to_be(80)
+    expect(cfg.rows).to_be(25)
+    return Verdict.pass()
+end)
+
+suite:add("config/custom_dimensions", function()
+    local cfg = Display.DisplayConfig.new({columns=40, rows=10})
+    expect(cfg.columns).to_be(40)
+    expect(cfg.rows).to_be(10)
+    return Verdict.pass()
+end)
+
+-- ---------------------------------------------------------------------------
+-- DisplayDriver construction
+-- ---------------------------------------------------------------------------
+
+suite:add("driver/initial_cursor_zero", function()
+    local drv = make_driver()
+    expect(drv.cursor_row).to_be(0)
+    expect(drv.cursor_col).to_be(0)
+    return Verdict.pass()
+end)
+
+-- ---------------------------------------------------------------------------
+-- put_char — basic printable character
+-- ---------------------------------------------------------------------------
+
+suite:add("put_char/writes_character", function()
+    local drv = make_driver(80, 25)
+    drv:put_char(string.byte("H"))
+    local snap = drv:snapshot()
+    expect(snap.lines[1]).to_be("H")
+    return Verdict.pass()
+end)
+
+suite:add("put_char/advances_cursor", function()
+    local drv = make_driver(80, 25)
+    drv:put_char(string.byte("A"))
+    expect(drv.cursor_row).to_be(0)
+    expect(drv.cursor_col).to_be(1)
+    return Verdict.pass()
+end)
+
+suite:add("put_char/writes_sequence", function()
+    local drv = make_driver(80, 25)
+    drv:put_char(string.byte("H"))
+    drv:put_char(string.byte("i"))
+    local snap = drv:snapshot()
+    expect(snap.lines[1]).to_be("Hi")
+    return Verdict.pass()
+end)
+
+-- ---------------------------------------------------------------------------
+-- puts_str
+-- ---------------------------------------------------------------------------
+
+suite:add("puts_str/writes_full_string", function()
+    local drv = make_driver(80, 25)
+    drv:puts_str("Hello World")
+    local snap = drv:snapshot()
+    expect(snap.lines[1]).to_be("Hello World")
+    return Verdict.pass()
+end)
+
+-- ---------------------------------------------------------------------------
+-- snapshot line count
+-- ---------------------------------------------------------------------------
+
+suite:add("snapshot/one_entry_per_row", function()
+    local drv = make_driver(80, 25)
+    local snap = drv:snapshot()
+    expect(#snap.lines).to_be(25)
+    return Verdict.pass()
+end)
+
+suite:add("snapshot/blank_rows_empty_strings", function()
+    local drv = make_driver(80, 25)
+    local snap = drv:snapshot()
+    for _, line in ipairs(snap.lines) do
+        expect(line).to_be("")
+    end
+    return Verdict.pass()
+end)
+
+-- ---------------------------------------------------------------------------
+-- Newline (0x0A)
+-- ---------------------------------------------------------------------------
+
+suite:add("newline/moves_cursor_next_row", function()
+    local drv = make_driver(80, 25)
+    drv:puts_str("Hi")
+    drv:put_char(0x0A)
+    expect(drv.cursor_row).to_be(1)
+    expect(drv.cursor_col).to_be(0)
+    return Verdict.pass()
+end)
+
+suite:add("newline/writes_second_row", function()
+    local drv = make_driver(80, 25)
+    drv:puts_str("Row1")
+    drv:put_char(0x0A)
+    drv:puts_str("Row2")
+    local snap = drv:snapshot()
+    expect(snap.lines[1]).to_be("Row1")
+    expect(snap.lines[2]).to_be("Row2")
+    return Verdict.pass()
+end)
+
+-- ---------------------------------------------------------------------------
+-- Carriage return (0x0D)
+-- ---------------------------------------------------------------------------
+
+suite:add("cr/moves_cursor_col_zero", function()
+    local drv = make_driver(80, 25)
+    drv:puts_str("ABC")
+    drv:put_char(0x0D)
+    expect(drv.cursor_row).to_be(0)
+    expect(drv.cursor_col).to_be(0)
+    return Verdict.pass()
+end)
+
+suite:add("cr/overwrites_from_col_zero", function()
+    local drv = make_driver(80, 25)
+    drv:puts_str("XXXX")
+    drv:put_char(0x0D)
+    drv:puts_str("Hi")
+    local snap = drv:snapshot()
+    -- "Hi" overwrites the first two chars of "XXXX"
+    expect(snap.lines[1]).to_be("HiXX")
+    return Verdict.pass()
+end)
+
+-- ---------------------------------------------------------------------------
+-- Tab (0x09)
+-- ---------------------------------------------------------------------------
+
+suite:add("tab/next_multiple_of_8", function()
+    local drv = make_driver(80, 25)
+    drv:puts_str("AB")       -- cursor at col 2
+    drv:put_char(0x09)       -- next tab stop is 8
+    expect(drv.cursor_col).to_be(8)
+    return Verdict.pass()
+end)
+
+suite:add("tab/from_col_zero", function()
+    local drv = make_driver(80, 25)
+    drv:put_char(0x09)
+    expect(drv.cursor_col).to_be(8)
+    return Verdict.pass()
+end)
+
+-- ---------------------------------------------------------------------------
+-- Backspace (0x08)
+-- ---------------------------------------------------------------------------
+
+suite:add("backspace/moves_left_one", function()
+    local drv = make_driver(80, 25)
+    drv:puts_str("AB")
+    drv:put_char(0x08)
+    expect(drv.cursor_col).to_be(1)
+    return Verdict.pass()
+end)
+
+suite:add("backspace/clamps_at_col_zero", function()
+    local drv = make_driver(80, 25)
+    drv:put_char(0x08)
+    expect(drv.cursor_col).to_be(0)
+    return Verdict.pass()
+end)
+
+-- ---------------------------------------------------------------------------
+-- Line wrap
+-- ---------------------------------------------------------------------------
+
+suite:add("wrap/wraps_past_last_col", function()
+    local drv = make_driver(5, 10)   -- only 5 columns wide
+    drv:puts_str("ABCDE")            -- fills row 0 columns 0-4
+    -- cursor should now be at row 1, col 0
+    expect(drv.cursor_row).to_be(1)
+    expect(drv.cursor_col).to_be(0)
+    return Verdict.pass()
+end)
+
+-- ---------------------------------------------------------------------------
+-- Scrolling
+-- ---------------------------------------------------------------------------
+
+suite:add("scroll/shifts_content_up", function()
+    local drv = make_driver(10, 3)   -- 3 rows, 10 cols
+    drv:puts_str("Row0")
+    drv:put_char(0x0A)
+    drv:puts_str("Row1")
+    drv:put_char(0x0A)
+    drv:puts_str("Row2")
+    drv:put_char(0x0A)  -- trigger scroll
+    drv:puts_str("Row3")
+
+    local snap = drv:snapshot()
+    expect(snap.lines[1]).to_be("Row1")
+    expect(snap.lines[2]).to_be("Row2")
+    expect(snap.lines[3]).to_be("Row3")
+    return Verdict.pass()
+end)
+
+-- ---------------------------------------------------------------------------
+-- clear
+-- ---------------------------------------------------------------------------
+
+suite:add("clear/resets_cursor", function()
+    local drv = make_driver(80, 25)
+    drv:puts_str("stuff")
+    drv:clear()
+    expect(drv.cursor_row).to_be(0)
+    expect(drv.cursor_col).to_be(0)
+    return Verdict.pass()
+end)
+
+suite:add("clear/makes_all_lines_blank", function()
+    local drv = make_driver(80, 5)
+    drv:puts_str("Line 0")
+    drv:put_char(0x0A)
+    drv:puts_str("Line 1")
+    drv:clear()
+    local snap = drv:snapshot()
+    for _, line in ipairs(snap.lines) do
+        expect(line).to_be("")
+    end
+    return Verdict.pass()
+end)
+
+local code = Harness.run_main(suite)
+os.exit(code, true)

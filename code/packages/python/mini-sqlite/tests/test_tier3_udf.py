@@ -2,12 +2,11 @@
 
 import math
 
-import pytest
-
 import mini_sqlite
+from _harness import fixture, raises
 
 
-@pytest.fixture()
+@fixture()
 def conn():
     c = mini_sqlite.connect(":memory:")
     c.execute("CREATE TABLE nums (val REAL)")
@@ -79,7 +78,7 @@ def test_udf_wrong_arg_count():
     c.create_function("double", 1, lambda x: x * 2)
     c.execute("CREATE TABLE one (x INTEGER)")
     c.execute("INSERT INTO one VALUES (1)")
-    with pytest.raises(mini_sqlite.InternalError):
+    with raises(mini_sqlite.InternalError):
         c.execute("SELECT double(1, 2) FROM one").fetchall()
 
 

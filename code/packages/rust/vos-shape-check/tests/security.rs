@@ -144,7 +144,6 @@ fn item3_a_ghost_function_without_a_ufcs_call_is_a_finding() {
     for ok in [
         "    pub fn vos_ghost_alpha(s: Image) -> u8 { s.mask }",
         "    pub fn vos_ghost_alpha_w(s: Image) -> u8 { s.mask }",
-        "    pub fn vos_ghost_cfg_n() -> u8 { 8 }",
     ] {
         let r = run(&ghost_with(ok));
         assert!(
@@ -155,6 +154,11 @@ fn item3_a_ghost_function_without_a_ufcs_call_is_a_finding() {
             r.render()
         );
     }
+    has_msg(
+        &ghost_with("    pub fn vos_ghost_cfg_n() -> u8 { 8 }"),
+        "SH17",
+        "closed nullary associated-constant projection shape",
+    );
 }
 
 // 4 ------------------------------------------------ crate-level attributes

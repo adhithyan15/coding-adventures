@@ -1,5 +1,5 @@
-import { describe, expect, test } from "vitest";
-import { IdealDcSupply, IdealSineSupply } from "../src/index";
+import { describe, expect, test } from "@coding-adventures/test-bootstrap";
+import { IdealDcSupply, IdealSineSupply } from "../src/index.js";
 
 describe("IdealDcSupply", () => {
   test("returns a constant waveform", () => {

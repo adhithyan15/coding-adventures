@@ -405,13 +405,15 @@ tenth universal backend.
 
 [lang-aot/BUILD](../packages/rust/lang-aot/BUILD) explicitly includes the
 `conformance`, `macsyma_conformance`, `jit_mccarthy`, per-backend lambda/heap,
-and `cargo_archive_path` targets in its first cargo command. It separately runs:
-
-```sh
-cargo test -p lang-aot --test lang_matrix t7_differential_random_basic_
-cargo test -p lang-aot --test lang_matrix portable_text_stdout_
-cargo test -p lang-aot --test lang_matrix non_algol_matrix_every_proven_cell_agrees -- --exact --nocapture
-```
+and `cargo_archive_path` targets in its first cargo command. Its filtered
+`lang_matrix` inventory uses five additional invocations: 75 safe exact test
+names plus the inventory guard in one harness process, two MacroOct identity
+checks with `--nocapture`, separate processes for the single-cell environment
+test and complete matrix sweep, and one JVM-helper artifact equivalence test.
+The guard compares libtest's compiled inventory against the historical
+substring selectors and exact list. Together the commands run the 79 existing
+behavioral tests, the guard, and the cache-equivalence test, without repeating
+the trap-kind test.
 
 The complete unfiltered `lang_matrix` target is excluded (VM-025). Frontend
 BUILD files run their own package tests, including FLOW-MATIC's stream JIT and
@@ -432,6 +434,55 @@ that meant the CLR-real column effectively never executed on its own PR
 merge-gate CI, only on a forced main-branch full build (which sets every
 toolchain flag). The declaration follows the exact pattern
 `java-to-semantic-ir/BUILD` already uses for its own extra Python dependency.
+
+The `lang_matrix` target uses exact test names because the unfiltered target
+includes the known ALGOL exclusion. Keep its selection roster aligned with the
+test inventory: the roster executes 79 existing behavioral tests, the
+inventory guard, and the cache-equivalence test. It includes the full matrix
+sweep and single-cell environment-variable test. Those two process-global
+tests run in separate test processes: the single-cell test writes
+`LANG_MATRIX_ONLY_CELL`, while the full sweep reads it and owns the optional
+report-all panic hook. MacroOct's identity checks retain `--nocapture` for
+their lowering diagnostics. When changing this roster, verify each exact name
+against `cargo test -p lang-aot --test lang_matrix -- --list` and check that
+the five groups execute 76, 2, 1, 1, and 1 tests respectively; Rust treats an
+exact filter matching zero tests as a successful command.
+
+#### JVM helper classes in the test harness
+
+`run_jvm` uses two closed Java source constants, `BFRuntime` and
+`BasicRuntime`. The `lang-aot/BUILD` runner opts into the cache only through
+`LANG_MATRIX_JVM_HELPER_CACHE=fixed-temurin21` and declares
+`# needs-toolchain: java`, so the existing CI `needs_java` input provisions
+JDK 21 for this crate.
+Caching is eligible only when `JAVA_HOME` identifies a JDK whose `java` and
+`javac` are the same executables selected by `PATH`, the JDK identity remains
+stable during the test process, and `CLASSPATH`, `JDK_JAVAC_OPTIONS`,
+`JDK_JAVA_OPTIONS`, `JAVA_TOOL_OPTIONS`, and `_JAVA_OPTIONS` are absent. The
+cache compiler invocation uses the newly created empty output directory as its
+explicit classpath, disables annotation processing, and fixes source encoding
+to UTF-8. The toolchain is assumed fixed during each test process;
+canonical paths, release metadata, and executable size/modification-time
+snapshots are drift detectors, not cryptographic SDK attestation. If any profile
+check is ambiguous or unsupported, `run_jvm` uses its existing per-case
+`javac` path.
+
+Cache successful compiled class bytes and relative paths only. Include the
+primary class and all nested `$...class` files; copy those bytes into each
+existing fresh private case directory. `Main.class`, the fresh `java` process,
+stdin wiring, and runtime isolation remain per case. This reuses immutable
+build artifacts without sharing mutable Java runtime state. The selected
+artifact test compares both cached helper families with direct compilation,
+checks nested-class collection, retries after an initializer failure, and
+proves two per-case copies remain independent when one is mutated.
+
+The recorded Linux Temurin 21 comparison (2026-11-29) measured the same
+76-test exact selector group at 801.44 seconds before reuse and 368.04 seconds
+after reuse, a 54.08% reduction in the test harness's reported duration. The
+candidate's exact outer process wall was not captured, so do not describe this
+as a full workflow wall-time result. Its separate full-matrix run exercised
+5,214 proven cells and skipped 2,472 cells because clang, .NET/ilasm, and
+Erlang were absent on that host.
 
 Reproduce the dedicated capstones with:
 

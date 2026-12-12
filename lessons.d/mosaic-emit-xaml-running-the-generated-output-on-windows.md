@@ -1,3 +1,7 @@
+---
+category: Mosaic compiler pipeline
+---
+
 # mosaic-emit-xaml — running the generated output on Windows
 
 - **`HostDialog` cannot lower inside a `<UserControl>` root — the XAML root must BE the `<ContentDialog>` and the partial class must extend `ContentDialog`.** Discovered while making the first end-to-end Mosaic→XAML→on-screen-dialog demo run (`code/programs/csharp/hello-dialog-xaml/`). WinUI 3's `ContentDialog` is a top-layer primitive that becomes the visual root when shown; wrapping it as `<UserControl><ContentDialog>...</ContentDialog></UserControl>` parents the dialog to the UserControl, then `await ShowAsync()` fails with `ArgumentException: Value does not fall within the expected range` or a native `0xc000027b` heap-corruption crash in `CoreMessagingXP.dll`, depending on timing. **Fix pattern**: when the moslayout root is `HostDialog`, `emit_xaml` must emit `<ContentDialog x:Class="...">` as the root and the matching `.xaml.cs` partial class must be `: ContentDialog`. Non-HostDialog cases keep the existing `<UserControl>` lowering. Generalises to any future top-layer-popup primitive (HostFlyout, HostMenuFlyout, etc.) — same "root promotion" rule.

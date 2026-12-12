@@ -2,7 +2,7 @@
  * builder.test.ts — `buildSidebar` integration tests.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { buildSidebar } from "../src/index.js";
 import type { PageInput, SidebarEntry } from "../src/index.js";
 

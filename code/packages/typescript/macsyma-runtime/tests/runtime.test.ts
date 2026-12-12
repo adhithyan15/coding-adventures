@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import {
   ADD,
   ASSUME,
@@ -395,7 +395,8 @@ describe("macsyma-runtime", () => {
 
     expect(enabled.output).toEqual(TRUE);
     expect(timed.output).toEqual(int(5));
-    expect(timed.timingText).toMatch(/^Evaluation took \d+\.\d{6} seconds\.$/);
+    expect(timed.timingText).toBeDefined();
+    expect(/^Evaluation took \d+\.\d{6} seconds\.$/.test(timed.timingText!)).toBe(true);
     expect(disabled.output).toEqual(FALSE);
     expect(disabled.timingText).toBeUndefined();
     expect(untimed.output).toEqual(int(9));
@@ -408,7 +409,8 @@ describe("macsyma-runtime", () => {
 
     expect(suppressed.display).toBe(false);
     expect(suppressed.output).toEqual(int(5));
-    expect(suppressed.timingText).toMatch(/^Evaluation took \d+\.\d{6} seconds\.$/);
+    expect(suppressed.timingText).toBeDefined();
+    expect(/^Evaluation took \d+\.\d{6} seconds\.$/.test(suppressed.timingText!)).toBe(true);
   });
 
   it("restores showtime to false when killed", () => {
@@ -426,7 +428,7 @@ describe("macsyma-runtime", () => {
     const [, result] = payload.results;
 
     expect(result.display).toBe(false);
-    expect(result.timingText).toMatch(/^Evaluation took \d+\.\d{6} seconds\.$/);
+    expect(/^Evaluation took \d+\.\d{6} seconds\.$/.test(result.timingText)).toBe(true);
     expect(payload.visibleOutputs).toEqual([result.timingText]);
   });
 
@@ -1025,7 +1027,7 @@ describe("macsyma-runtime", () => {
     const payload = JSON.parse(session.evalJson("1 + ;"));
     expect(payload.ok).toBe(false);
     expect(payload.error.kind).toBe("runtime");
-    expect(payload.error.message).toMatch(/^Incorrect syntax at line 1, column \d+:/);
+    expect(/^Incorrect syntax at line 1, column \d+:/.test(payload.error.message)).toBe(true);
     expect(payload.error.message).toContain("1 + ;\n");
     expect(payload.history.inputCount).toBe(1);
   });

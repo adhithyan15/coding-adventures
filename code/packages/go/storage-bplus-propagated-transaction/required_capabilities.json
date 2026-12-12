@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "package": "go/storage-bplus-propagated-transaction",
+  "capabilities": [],
+  "justification": "The transaction uses only the injected block device and local pure B+ and WAL packages."
+}

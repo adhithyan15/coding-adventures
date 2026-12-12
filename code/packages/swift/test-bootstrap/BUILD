@@ -1,1 +1,2 @@
-if command -v xcrun >/dev/null 2>&1; then xcrun swift test --enable-code-coverage --verbose; else swift test --enable-code-coverage --verbose; fi
+# needs-toolchain: python
+if command -v xcrun >/dev/null 2>&1; then xcrun swift test --enable-code-coverage --verbose && xcrun swift build --product self-corpus-runner && xcrun swift run --skip-build self-corpus-runner && python3 ../../../scripts/warrant_negctl.py -- xcrun swift run --skip-build self-corpus-runner --sabotage always-pass; else swift test --enable-code-coverage --verbose && swift build --product self-corpus-runner && swift run --skip-build self-corpus-runner && python3 ../../../scripts/warrant_negctl.py -- swift run --skip-build self-corpus-runner --sabotage always-pass; fi

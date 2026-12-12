@@ -15,7 +15,7 @@
  *   - Edge cases in block item expansion and cleanup pass
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import {
   LatticeTransformer,
   CSSEmitter,

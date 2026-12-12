@@ -7,11 +7,29 @@ from coding_adventures_test_bootstrap.tfv import (
     MAX_DEPTH,
     MAX_INPUT_BYTES,
     MAX_INT_DIGITS,
+    TFV_NULL,
+    TfvBool,
+    TfvBytes,
+    TfvError,
+    TfvF64,
+    TfvInt,
+    TfvList,
+    TfvMap,
     TFVRecord,
+    TfvRecord,
+    TfvText,
+    canonical_f64_bits,
+    encode_tfv_file,
+    encode_tfv_record,
+    encode_tfv_value,
     format_record,
     format_tfv,
     format_value,
     parse_tfv,
+    parse_tfv_file,
+    parse_tfv_value,
+    to_tfv_value,
+    values_equal,
 )
 
 
@@ -221,3 +239,129 @@ def test_hex_bodies_must_be_even_length_lowercase() -> None:
             parse_tfv(bad)
     assert parse_tfv("tfv 1\nr R1 Kdata Xff\n")[0].fields["data"] == b"\xff"
     assert parse_tfv("tfv 1\nr R1 Kdata X\n")[0].fields["data"] == b""
+
+
+def test_strict_tf01_parse_and_roundtrip_rules() -> None:
+    # Header-only (with and without trailing newline) is accepted with 0 records
+    assert parse_tfv_file("tfv 1") == []
+    assert parse_tfv_file("tfv 1\n") == []
+
+    # Comments (even with \r inside comment) and blank lines are skipped
+    doc = (
+        "tfv 1\n"
+        "# a comment with \r inside is allowed\n"
+        "\n"
+        "rec/1 R4 Ka N Kb D8000000000000000 Kc M1 L1 I1 S6f6b Kd X00ff\n"
+    )
+    records = parse_tfv_file(doc)
+    assert len(records) == 1
+    assert records[0].id == "rec/1"
+    assert records[0].field("a") == TFV_NULL
+    assert records[0].field("b") == TfvF64(0x8000_0000_0000_0000)
+    assert records[0].field("missing") is None
+    assert records[0].fields_dict()["d"] == TfvBytes(b"\x00\xff")
+    assert (
+        encode_tfv_file(records)
+        == "tfv 1\nrec/1 R4 Ka N Kb D8000000000000000 Kc M1 L1 I1 S6f6b Kd X00ff\n"
+    )
+
+
+def test_strict_tf01_rejections_tf01_section_8_1() -> None:
+    rejected = [
+        "",
+        "\n",
+        "\ufefftfv 1\n",
+        "tfv 1\r\n",
+        "tfv 1\nr R0\r\n",
+        "tfv 1\n r R0\n",
+        "tfv 1\nr R0 \n",
+        "tfv 1\nr  R0\n",
+        "tfv 1\nr\tR0\n",
+        "tfv 1\nr\u00a0R0\n",
+        "tfv 1\n# ok\nr R0\nr R0\n",
+        "tfv 1\nr R1 Ka I\u0662\n",  # Arabic-Indic digit
+        "tfv 1\nr R1 Ka I-0\n",
+        "tfv 1\nr R1 Ka I01\n",
+        "tfv 1\nr R1 Ka I-01\n",
+        "tfv 1\nr R01 Ka I1\n",
+        "tfv 1\nr R1 Ka L01 I1\n",
+        "tfv 1\nr R1 Ka D7ff800000000000\n",
+        "tfv 1\nr R1 Ka XFF\n",
+        "tfv 1\nr R1 Ka Seda080\n",  # UTF-8 surrogate
+        "tfv 1\nr R1 Ka Sc080\n",  # UTF-8 overlong
+        "tfv 1\nr R1 Ka M2 D7ff8000000000000 N D7ff0000000000001 T\n",  # dup NaN key
+        "tfv 1\nr R1 Ka " + "L1 " * 65 + "N\n",  # depth 65
+        "tfv 1\nr R1 Ka I" + "9" * 1001 + "\n",
+        "tfv 1\nr R1 Ka L" + "9" * 25 + "\n",
+    ]
+    for doc in rejected:
+        with pytest.raises(TfvError):
+            parse_tfv_file(doc)
+
+    # Depth 64 (outermost container = depth 1) is accepted
+    depth64 = "tfv 1\nr R1 Ka " + "L1 " * 64 + "N\n"
+    parsed64 = parse_tfv_file(depth64)
+    assert encode_tfv_file(parsed64) == depth64
+
+    # Huge input size
+    with pytest.raises(TfvError, match="MAX_INPUT_BYTES"):
+        parse_tfv_file("tfv 1\n" + "a" * (MAX_INPUT_BYTES + 1))
+
+
+def test_tfv_value_constructors_conversion_and_equivalence() -> None:
+    assert canonical_f64_bits(0x7FF0_0000_0000_0001) == 0x7FF8_0000_0000_0000
+    assert canonical_f64_bits(0x8000_0000_0000_0000) == 0x8000_0000_0000_0000
+
+    assert parse_tfv_value("L2 T F") == TfvList([TfvBool(True), TfvBool(False)])
+    for bad_val in ("", "N extra", "N\n", " N"):
+        with pytest.raises(TfvError):
+            parse_tfv_value(bad_val)
+
+    native = {
+        "n": None,
+        "b": True,
+        "i": 42,
+        "f": -0.0,
+        "raw": b"\xab",
+        "lst": [1, 2],
+    }
+    tv = to_tfv_value(native)
+    assert isinstance(tv, TfvMap)
+    assert to_tfv_value(tv) is tv
+    assert values_equal(tv, to_tfv_value(native))
+    assert encode_tfv_value(TfvMap([])) == "M0"
+    assert encode_tfv_value(TfvList([])) == "L0"
+
+    with pytest.raises(TfvError, match="deep-equal keys"):
+        TfvMap(
+            [
+                (TfvF64(0x7FF8_0000_0000_0000), TfvInt(1)),
+                (TfvF64(0x7FF0_0000_0000_0001), TfvInt(2)),
+            ]
+        )
+    with pytest.raises(TypeError):
+        TfvBool(1)  # type: ignore[arg-type]
+    with pytest.raises(TypeError):
+        TfvInt(True)
+    with pytest.raises(ValueError):
+        TfvInt(int("9" * 1001))
+    with pytest.raises(TypeError):
+        TfvF64(True)
+    with pytest.raises(ValueError):
+        TfvF64(1 << 64)
+    with pytest.raises(TypeError):
+        TfvF64.from_float(1)  # type: ignore[arg-type]
+    with pytest.raises(TypeError):
+        TfvBytes("abc")  # type: ignore[arg-type]
+    with pytest.raises(TypeError):
+        TfvText(b"abc")  # type: ignore[arg-type]
+    with pytest.raises(TypeError):
+        to_tfv_value(object())
+    with pytest.raises(TfvError):
+        encode_tfv_record("bad id", ())
+    with pytest.raises(TfvError):
+        encode_tfv_record("ok", (("BadField", TFV_NULL),))
+    with pytest.raises(TfvError):
+        encode_tfv_record("ok", (("a", TFV_NULL), ("a", TFV_NULL)))
+    with pytest.raises(TfvError):
+        encode_tfv_file([TfvRecord("dup", ()), TfvRecord("dup", ())])

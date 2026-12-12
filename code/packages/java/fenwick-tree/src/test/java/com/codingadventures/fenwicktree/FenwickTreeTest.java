@@ -4,67 +4,112 @@
 
 package com.codingadventures.fenwicktree;
 
-import org.junit.jupiter.api.Test;
-import static org.junit.jupiter.api.Assertions.*;
+import static com.codingadventures.testbootstrap.l0.Expect.expect;
+import static com.codingadventures.testbootstrap.l0.Expect.expectThrown;
 
-class FenwickTreeTest {
+import com.codingadventures.testbootstrap.l0.BootstrapAssertionError;
+import com.codingadventures.testbootstrap.l0.Expect;
+import com.codingadventures.testbootstrap.l0.FailureIds;
+import com.codingadventures.testbootstrap.l0.L0Runner;
+import com.codingadventures.testbootstrap.l0.Suite;
+import com.codingadventures.testbootstrap.l0.Verdict;
+
+public final class FenwickTreeTest {
+
+    private FenwickTreeTest() {}
+
+    public static void main(String[] args) {
+        Suite suite = new Suite();
+        test(suite, "constructEmpty", FenwickTreeTest::constructEmpty);
+        test(suite, "constructFromArray", FenwickTreeTest::constructFromArray);
+        test(suite, "constructFromArraySingleElement", FenwickTreeTest::constructFromArraySingleElement);
+        test(suite, "constructRejectsEmptyArray", FenwickTreeTest::constructRejectsEmptyArray);
+        test(suite, "constructRejectsZeroCapacity", FenwickTreeTest::constructRejectsZeroCapacity);
+        test(suite, "updateAndPrefixSumSingle", FenwickTreeTest::updateAndPrefixSumSingle);
+        test(suite, "updateMultiplePositions", FenwickTreeTest::updateMultiplePositions);
+        test(suite, "updateNegativeDelta", FenwickTreeTest::updateNegativeDelta);
+        test(suite, "updateAllPositions", FenwickTreeTest::updateAllPositions);
+        test(suite, "prefixSumAtOne", FenwickTreeTest::prefixSumAtOne);
+        test(suite, "rangeSumFullRange", FenwickTreeTest::rangeSumFullRange);
+        test(suite, "rangeSumMiddle", FenwickTreeTest::rangeSumMiddle);
+        test(suite, "rangeSumSingleElement", FenwickTreeTest::rangeSumSingleElement);
+        test(suite, "rangeSumStartsAtOne", FenwickTreeTest::rangeSumStartsAtOne);
+        test(suite, "rangeSumAfterUpdate", FenwickTreeTest::rangeSumAfterUpdate);
+        test(suite, "updateRejectsOutOfRange", FenwickTreeTest::updateRejectsOutOfRange);
+        test(suite, "prefixSumRejectsOutOfRange", FenwickTreeTest::prefixSumRejectsOutOfRange);
+        test(suite, "rangeSumRejectsLGreaterThanR", FenwickTreeTest::rangeSumRejectsLGreaterThanR);
+        test(suite, "singleElementTree", FenwickTreeTest::singleElementTree);
+        test(suite, "largeNegativeValues", FenwickTreeTest::largeNegativeValues);
+        test(suite, "largeDataset", FenwickTreeTest::largeDataset);
+        System.exit(L0Runner.runMain(suite, args));
+    }
+
+    private static void test(Suite suite, String id, Expect.ThrowingRunnable body) {
+        suite.add(
+                id,
+                ctx -> {
+                    try {
+                        body.run();
+                        return Verdict.PASS;
+                    } catch (BootstrapAssertionError e) {
+                        return Verdict.fail(FailureIds.NOT_DEEP_EQUAL, e.getMessage());
+                    } catch (RuntimeException | Error e) {
+                        throw e;
+                    } catch (Throwable t) {
+                        throw new AssertionError(t);
+                    }
+                });
+    }
 
     // =========================================================================
     // 1. Construction
     // =========================================================================
 
-    @Test
-    void constructEmpty() {
+    static void constructEmpty() {
         FenwickTree t = new FenwickTree(5);
-        assertEquals(5, t.capacity());
-        assertEquals(0L, t.prefixSum(5)); // all zeros
+        expect(t.capacity()).toBe(5);
+        expect(t.prefixSum(5)).toBe(0L); // all zeros
     }
 
-    @Test
-    void constructFromArray() {
+    static void constructFromArray() {
         // arr = [3, 2, -1, 6, 5]  (0-indexed)
         FenwickTree t = new FenwickTree(new long[]{3, 2, -1, 6, 5});
-        assertEquals(5, t.capacity());
-        assertEquals(3L,  t.prefixSum(1));  // 3
-        assertEquals(5L,  t.prefixSum(2));  // 3+2
-        assertEquals(4L,  t.prefixSum(3));  // 3+2-1
-        assertEquals(10L, t.prefixSum(4));  // 3+2-1+6
-        assertEquals(15L, t.prefixSum(5));  // 3+2-1+6+5
+        expect(t.capacity()).toBe(5);
+        expect(t.prefixSum(1)).toBe(3L);  // 3
+        expect(t.prefixSum(2)).toBe(5L);  // 3+2
+        expect(t.prefixSum(3)).toBe(4L);  // 3+2-1
+        expect(t.prefixSum(4)).toBe(10L); // 3+2-1+6
+        expect(t.prefixSum(5)).toBe(15L); // 3+2-1+6+5
     }
 
-    @Test
-    void constructFromArraySingleElement() {
+    static void constructFromArraySingleElement() {
         FenwickTree t = new FenwickTree(new long[]{42});
-        assertEquals(42L, t.prefixSum(1));
+        expect(t.prefixSum(1)).toBe(42L);
     }
 
-    @Test
-    void constructRejectsEmptyArray() {
-        assertThrows(IllegalArgumentException.class, () -> new FenwickTree(new long[]{}));
-        assertThrows(IllegalArgumentException.class, () -> new FenwickTree((long[]) null));
+    static void constructRejectsEmptyArray() {
+        expectThrown(() -> new FenwickTree(new long[]{})).toThrow(IllegalArgumentException.class);
+        expectThrown(() -> new FenwickTree((long[]) null)).toThrow(IllegalArgumentException.class);
     }
 
-    @Test
-    void constructRejectsZeroCapacity() {
-        assertThrows(IllegalArgumentException.class, () -> new FenwickTree(0));
-        assertThrows(IllegalArgumentException.class, () -> new FenwickTree(-1));
+    static void constructRejectsZeroCapacity() {
+        expectThrown(() -> new FenwickTree(0)).toThrow(IllegalArgumentException.class);
+        expectThrown(() -> new FenwickTree(-1)).toThrow(IllegalArgumentException.class);
     }
 
     // =========================================================================
     // 2. update / prefixSum — basic
     // =========================================================================
 
-    @Test
-    void updateAndPrefixSumSingle() {
+    static void updateAndPrefixSumSingle() {
         FenwickTree t = new FenwickTree(5);
         t.update(3, 10);
-        assertEquals(0L,  t.prefixSum(2));  // position 3 not yet reached
-        assertEquals(10L, t.prefixSum(3));
-        assertEquals(10L, t.prefixSum(5));  // no other elements
+        expect(t.prefixSum(2)).toBe(0L);  // position 3 not yet reached
+        expect(t.prefixSum(3)).toBe(10L);
+        expect(t.prefixSum(5)).toBe(10L); // no other elements
     }
 
-    @Test
-    void updateMultiplePositions() {
+    static void updateMultiplePositions() {
         FenwickTree t = new FenwickTree(5);
         t.update(1, 3);
         t.update(2, 2);
@@ -72,136 +117,121 @@ class FenwickTreeTest {
         t.update(4, 6);
         t.update(5, 5);
 
-        assertEquals(3L,  t.prefixSum(1));
-        assertEquals(5L,  t.prefixSum(2));
-        assertEquals(4L,  t.prefixSum(3));
-        assertEquals(10L, t.prefixSum(4));
-        assertEquals(15L, t.prefixSum(5));
+        expect(t.prefixSum(1)).toBe(3L);
+        expect(t.prefixSum(2)).toBe(5L);
+        expect(t.prefixSum(3)).toBe(4L);
+        expect(t.prefixSum(4)).toBe(10L);
+        expect(t.prefixSum(5)).toBe(15L);
     }
 
-    @Test
-    void updateNegativeDelta() {
+    static void updateNegativeDelta() {
         FenwickTree t = new FenwickTree(3);
         t.update(2, 10);
         t.update(2, -3);
-        assertEquals(7L, t.prefixSum(2));
+        expect(t.prefixSum(2)).toBe(7L);
     }
 
-    @Test
-    void updateAllPositions() {
+    static void updateAllPositions() {
         // Fill array with values 1..n, then check running sum = n*(n+1)/2
         int n = 10;
         FenwickTree t = new FenwickTree(n);
         for (int i = 1; i <= n; i++) t.update(i, i);
         for (int i = 1; i <= n; i++) {
             long expected = (long) i * (i + 1) / 2;
-            assertEquals(expected, t.prefixSum(i),
-                "prefixSum(" + i + ") should be " + expected);
+            expect(t.prefixSum(i)).toBe(expected);
         }
     }
 
-    @Test
-    void prefixSumAtOne() {
+    static void prefixSumAtOne() {
         FenwickTree t = new FenwickTree(5);
         t.update(1, 7);
-        assertEquals(7L, t.prefixSum(1));
+        expect(t.prefixSum(1)).toBe(7L);
     }
 
     // =========================================================================
     // 3. rangeSum
     // =========================================================================
 
-    @Test
-    void rangeSumFullRange() {
+    static void rangeSumFullRange() {
         FenwickTree t = new FenwickTree(new long[]{3, 2, -1, 6, 5});
-        assertEquals(15L, t.rangeSum(1, 5));
+        expect(t.rangeSum(1, 5)).toBe(15L);
     }
 
-    @Test
-    void rangeSumMiddle() {
+    static void rangeSumMiddle() {
         FenwickTree t = new FenwickTree(new long[]{3, 2, -1, 6, 5});
         // 2 + (-1) + 6 = 7
-        assertEquals(7L, t.rangeSum(2, 4));
+        expect(t.rangeSum(2, 4)).toBe(7L);
     }
 
-    @Test
-    void rangeSumSingleElement() {
+    static void rangeSumSingleElement() {
         FenwickTree t = new FenwickTree(new long[]{3, 2, -1, 6, 5});
-        assertEquals(-1L, t.rangeSum(3, 3));
-        assertEquals(6L,  t.rangeSum(4, 4));
+        expect(t.rangeSum(3, 3)).toBe(-1L);
+        expect(t.rangeSum(4, 4)).toBe(6L);
     }
 
-    @Test
-    void rangeSumStartsAtOne() {
+    static void rangeSumStartsAtOne() {
         FenwickTree t = new FenwickTree(new long[]{3, 2, -1, 6, 5});
-        assertEquals(4L, t.rangeSum(1, 3));
+        expect(t.rangeSum(1, 3)).toBe(4L);
     }
 
-    @Test
-    void rangeSumAfterUpdate() {
+    static void rangeSumAfterUpdate() {
         FenwickTree t = new FenwickTree(new long[]{1, 2, 3, 4, 5});
         t.update(3, 10); // arr[3] becomes 13
         // rangeSum(2,4) = 2 + 13 + 4 = 19
-        assertEquals(19L, t.rangeSum(2, 4));
+        expect(t.rangeSum(2, 4)).toBe(19L);
     }
 
     // =========================================================================
     // 4. Edge cases and bounds
     // =========================================================================
 
-    @Test
-    void updateRejectsOutOfRange() {
+    static void updateRejectsOutOfRange() {
         FenwickTree t = new FenwickTree(5);
-        assertThrows(IllegalArgumentException.class, () -> t.update(0, 1));
-        assertThrows(IllegalArgumentException.class, () -> t.update(6, 1));
+        expectThrown(() -> t.update(0, 1)).toThrow(IllegalArgumentException.class);
+        expectThrown(() -> t.update(6, 1)).toThrow(IllegalArgumentException.class);
     }
 
-    @Test
-    void prefixSumRejectsOutOfRange() {
+    static void prefixSumRejectsOutOfRange() {
         FenwickTree t = new FenwickTree(5);
-        assertThrows(IllegalArgumentException.class, () -> t.prefixSum(0));
-        assertThrows(IllegalArgumentException.class, () -> t.prefixSum(6));
+        expectThrown(() -> t.prefixSum(0)).toThrow(IllegalArgumentException.class);
+        expectThrown(() -> t.prefixSum(6)).toThrow(IllegalArgumentException.class);
     }
 
-    @Test
-    void rangeSumRejectsLGreaterThanR() {
+    static void rangeSumRejectsLGreaterThanR() {
         FenwickTree t = new FenwickTree(5);
         t.update(2, 1);
         t.update(3, 1);
-        assertThrows(IllegalArgumentException.class, () -> t.rangeSum(3, 2));
+        expectThrown(() -> t.rangeSum(3, 2)).toThrow(IllegalArgumentException.class);
     }
 
-    @Test
-    void singleElementTree() {
+    static void singleElementTree() {
         FenwickTree t = new FenwickTree(1);
         t.update(1, 42);
-        assertEquals(42L, t.prefixSum(1));
-        assertEquals(42L, t.rangeSum(1, 1));
+        expect(t.prefixSum(1)).toBe(42L);
+        expect(t.rangeSum(1, 1)).toBe(42L);
     }
 
-    @Test
-    void largeNegativeValues() {
+    static void largeNegativeValues() {
         FenwickTree t = new FenwickTree(3);
         t.update(1, Long.MIN_VALUE / 2);
         t.update(2, Long.MIN_VALUE / 2);
         // Should not overflow since both halves of Long.MIN_VALUE fit in long
-        assertEquals(Long.MIN_VALUE, t.prefixSum(2));
+        expect(t.prefixSum(2)).toBe(Long.MIN_VALUE);
     }
 
     // =========================================================================
     // 5. Large dataset smoke test
     // =========================================================================
 
-    @Test
-    void largeDataset() {
+    static void largeDataset() {
         int n = 1000;
         FenwickTree t = new FenwickTree(n);
         for (int i = 1; i <= n; i++) t.update(i, i);
         // sum 1..n = n*(n+1)/2
         long expected = (long) n * (n + 1) / 2;
-        assertEquals(expected, t.prefixSum(n));
+        expect(t.prefixSum(n)).toBe(expected);
         // rangeSum(500..1000) = sum(1..1000) - sum(1..499) = n*(n+1)/2 - 499*500/2
         long lo = 499L * 500 / 2;
-        assertEquals(expected - lo, t.rangeSum(500, n));
+        expect(t.rangeSum(500, n)).toBe(expected - lo);
     }
 }

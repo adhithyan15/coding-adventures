@@ -2,7 +2,7 @@
  * render-shell.test.ts — main renderPageShell integration tests.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { renderPageShell } from "../src/index.js";
 import type { PageShellInput } from "../src/index.js";
 
@@ -52,7 +52,7 @@ describe("renderPageShell — head", () => {
       page: { title: "<script>", body: "" },
     }));
     expect(head).toContain("&lt;script&gt;");
-    expect(head).not.toMatch(/<title>[^|]*<script>/);
+    expect(/<title>[^|]*<script>/.test(head)).toBe(false);
   });
   it("escapes XSS in description", () => {
     const { head } = renderPageShell(input({

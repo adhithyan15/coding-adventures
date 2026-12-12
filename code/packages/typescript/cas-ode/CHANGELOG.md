@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Migrate test suite from `vitest` / `@vitest/coverage-v8` to `@coding-adventures/test-bootstrap` and `node --test --experimental-test-coverage`.
+- Add conditional `exports` (`development`, `module`, `types`, `import`) while preserving `"main": "src/index.ts"`.
 - Run POSIX dependency lock commands explicitly through Bash on Windows.
 
 ## 0.4.0 — 2026-05-29

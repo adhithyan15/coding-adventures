@@ -10,7 +10,7 @@ Comprehensive tests covering:
 
 import math
 
-import pytest
+from _harness import parametrize
 
 from fp_arithmetic.formats import FP32, FloatBits
 from fp_arithmetic.fp_multiplier import fp_mul
@@ -267,7 +267,7 @@ class TestFpMulOverflowUnderflow:
 class TestFpMulManyValues:
     """Parametrized tests for multiplication."""
 
-    @pytest.mark.parametrize(
+    @parametrize(
         "a_val,b_val",
         [
             (1.0, 1.0),

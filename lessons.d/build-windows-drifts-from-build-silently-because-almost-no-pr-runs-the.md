@@ -1,3 +1,7 @@
+---
+category: Cross-platform & Windows BUILD_windows
+---
+
 # `BUILD_windows` drifts from `BUILD` silently, because almost no PR runs the Windows shard
 
 Adding BUILD files to 93 orphan Rust crates pulled several Swift packages

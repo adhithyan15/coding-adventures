@@ -1,3 +1,7 @@
+---
+category: Repo policy / workflow reminders
+---
+
 # A "not yet measurable" edge is a bomb with someone else's finger on the pin
 
 Same PR. It documented two atoms as unmeasured-because-nothing-follows-them, and

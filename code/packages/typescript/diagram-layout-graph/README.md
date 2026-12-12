@@ -17,5 +17,5 @@ Current behavior:
 ## Running tests
 
 ```bash
-npx vitest run --coverage
+npm test
 ```

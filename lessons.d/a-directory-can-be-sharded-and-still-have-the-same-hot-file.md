@@ -1,3 +1,7 @@
+---
+category: Repo policy / workflow reminders
+---
+
 # A directory can be sharded and still have the same hot file
 
 `core/book-generation.d/` had replaced the corpus monolith, but it grouped all six declaration

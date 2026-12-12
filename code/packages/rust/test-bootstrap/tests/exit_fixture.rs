@@ -16,6 +16,7 @@
 //! | `panic`          | one pass, one test that panics                           |
 //! | `vacuous`        | one test that returns `Pass` without asserting anything  |
 //! | `bad-failure-id` | one test that fabricates an unregistered failure id      |
+//! | `preterminal-bad-failure-id` | opt-in runner with one invalid failure and a finish marker |
 //! | `duplicate`      | two tests with the same id                               |
 //! | `empty`          | no tests at all                                          |
 //! | `exit-zero`      | one pass, then a test that calls `process::exit(0)`      |
@@ -54,6 +55,24 @@ pub(crate) fn main() {
                 failure_id: "made-up",
                 message: "x".into(),
             });
+        }
+        "preterminal-bad-failure-id" => {
+            suite.add("fixture/invalid", |_| Verdict::Fail {
+                failure_id: "made-up",
+                message: "private detail".into(),
+            });
+            suite.add("fixture/pass", |_| Verdict::Pass);
+            let finish_marker = std::env::var_os("TFB_FINISH_PATH");
+            let code = run::main_recorded_with_preterminal(
+                &suite,
+                move |_| {
+                    if let Some(path) = finish_marker {
+                        std::fs::write(path, b"finish-called").expect("write finish marker");
+                    }
+                },
+                || Ok(()),
+            );
+            std::process::exit(code);
         }
         "duplicate" => {
             suite.add("fixture/dup", |_| Verdict::Pass);

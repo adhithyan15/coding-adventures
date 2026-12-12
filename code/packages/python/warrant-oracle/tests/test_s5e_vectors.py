@@ -11,7 +11,7 @@ import json
 import pathlib
 import re
 
-import pytest
+import _harness as pytest
 
 from coding_adventures_warrant_oracle import ast as A
 from coding_adventures_warrant_oracle import conformance as C

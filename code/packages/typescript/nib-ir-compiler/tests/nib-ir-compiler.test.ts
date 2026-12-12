@@ -1,7 +1,7 @@
 import { IrOp } from "@coding-adventures/compiler-ir";
 import { checkNib } from "@coding-adventures/nib-type-checker";
 import { parseNib } from "@coding-adventures/nib-parser";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 
 import { compileNib, debugConfig, releaseConfig } from "../src/index.js";
 
@@ -62,5 +62,61 @@ describe("nib-ir-compiler", () => {
     const releaseProgram = compileSource("fn main() { let x: u4 = 1; }", false);
     expect(debugProgram.instructions.some((instruction) => instruction.opcode === IrOp.COMMENT)).toBe(true);
     expect(releaseProgram.instructions.some((instruction) => instruction.opcode === IrOp.COMMENT)).toBe(false);
+  });
+
+  it("compiles if/else, assignments, consts, hex/bool literals, and unary ops", () => {
+    const program = compileSource(`
+      const LIMIT: u8 = 0x10;
+      const STEP: u8 = 0x11;
+      fn main() -> u8 {
+        let acc: u8 = LIMIT;
+        let flag: bool = true;
+        if !flag {
+          acc = STEP - acc;
+        } else {
+          acc = ~acc;
+        }
+        let nibble: u4 = ~0x3;
+        return acc;
+      }
+    `);
+    expect(program.instructions.some((instruction) => instruction.opcode === IrOp.BRANCH_Z)).toBe(true);
+    expect(program.instructions.some((instruction) => instruction.opcode === IrOp.SUB)).toBe(true);
+    expect(program.instructions.some((instruction) => instruction.opcode === IrOp.CMP_EQ)).toBe(true);
+  });
+
+  it("compiles comparisons, logical ops, bitwise ops, parenthesized exprs, and nested calls", () => {
+    const program = compileSource(`
+      fn id(x: u4) -> u4 { return x; }
+      fn main() -> bool {
+        let a: u4 = (1 +% 2) +% id(3);
+        let b: u4 = 4;
+        let ok: bool = (a == b) || (a != b) && (a < b) || (a > b) || (a <= b) || (a >= b);
+        let masked: u4 = (a & b);
+        let sum: u4 = id(1) +% id(2);
+        return ok;
+      }
+    `);
+    expect(program.instructions.some((instruction) => instruction.opcode === IrOp.CMP_EQ)).toBe(true);
+    expect(program.instructions.some((instruction) => instruction.opcode === IrOp.CMP_NE)).toBe(true);
+    expect(program.instructions.some((instruction) => instruction.opcode === IrOp.CMP_LT)).toBe(true);
+    expect(program.instructions.some((instruction) => instruction.opcode === IrOp.CMP_GT)).toBe(true);
+    expect(program.instructions.some((instruction) => instruction.opcode === IrOp.AND)).toBe(true);
+  });
+
+  it("compiles bcd wrapping addition", () => {
+    const program = compileSource(`
+      fn addBcd(a: bcd, b: bcd) -> bcd {
+        return a +% b;
+      }
+    `, true);
+    expect(program.instructions.some((instruction) => instruction.opcode === IrOp.COMMENT)).toBe(true);
+  });
+
+  it("fails closed on unimplemented saturating add, unresolved static reads, and non-program ASTs", () => {
+    expect(() => compileSource("fn main() { let x: u4 = 1 +? 2; }")).toThrow("saturating addition");
+    expect(() => compileSource("static g: u4 = 1; fn main() { let x: u4 = g; }")).toThrow("cannot resolve name");
+    const ast = parseNib("fn main() { }");
+    expect(() => compileNib({ ...ast, ruleName: "not_program" })).toThrow("expected 'program' AST node");
   });
 });

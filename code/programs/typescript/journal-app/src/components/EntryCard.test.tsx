@@ -2,8 +2,10 @@
  * EntryCard.test.tsx — Component tests for the EntryCard component.
  */
 
-import { describe, it, expect } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { describe, it, expect, afterEach } from "../__tests__/test-utils.js";
+import { render, screen, cleanup } from "@testing-library/react";
+
+afterEach(cleanup);
 import { EntryCard } from "./EntryCard.js";
 import type { Entry } from "../types.js";
 

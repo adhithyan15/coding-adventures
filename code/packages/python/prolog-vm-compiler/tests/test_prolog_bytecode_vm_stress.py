@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-import pytest
+from _harness import CaptureFixture
 from logic_engine import Compound, Number, atom, logic_list, num, string, term
 
 from prolog_vm_compiler import (
@@ -817,7 +817,7 @@ class TestPrologBytecodeVMStress:
 
     def test_standard_streams_match_structured_vm(
         self,
-        capsys: pytest.CaptureFixture[str],
+        capsys: CaptureFixture[str],
     ) -> None:
         compiled = compile_swi_prolog_source(
             """

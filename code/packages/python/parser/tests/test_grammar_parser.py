@@ -32,10 +32,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
-import pytest
+from _harness import raises
 from grammar_tools import parse_parser_grammar
-from lexer import Lexer, Token, TokenType
-
 from lang_parser.grammar_parser import (
     ASTNode,
     GrammarParseError,
@@ -48,6 +46,7 @@ from lang_parser.grammar_parser import (
     is_ast_node,
     walk_ast,
 )
+from lexer import Lexer, Token, TokenType
 
 # =============================================================================
 # FIXTURES — Load the grammar once and reuse across tests
@@ -56,11 +55,10 @@ from lang_parser.grammar_parser import (
 GRAMMARS_DIR = Path(__file__).parent.parent.parent.parent.parent / "grammars"
 
 
-@pytest.fixture
 def grammar():  # noqa: ANN201
     """Load the python.grammar file and parse it into a ParserGrammar."""
     grammar_path = GRAMMARS_DIR / "python" / "python.grammar"
-    return parse_parser_grammar(grammar_path.read_text())
+    return parse_parser_grammar(grammar_path.read_text(encoding="utf-8"))
 
 
 # =============================================================================
@@ -486,12 +484,12 @@ class TestErrors:
 
     def test_unexpected_token(self, grammar: object) -> None:
         """A stray operator should raise GrammarParseError."""
-        with pytest.raises(GrammarParseError, match="Unexpected token"):
+        with raises(GrammarParseError, match="Unexpected token"):
             parse_source(")", grammar)
 
     def test_error_includes_position(self, grammar: object) -> None:
         """GrammarParseError should include the problematic token."""
-        with pytest.raises(GrammarParseError) as exc_info:
+        with raises(GrammarParseError) as exc_info:
             parse_source(")", grammar)
 
         error = exc_info.value
@@ -505,7 +503,7 @@ class TestErrors:
         tokens = [Token(type=TokenType.EOF, value="", line=1, column=1)]
         parser = GrammarParser(tokens, empty_grammar)
 
-        with pytest.raises(GrammarParseError, match="no rules"):
+        with raises(GrammarParseError, match="no rules"):
             parser.parse()
 
     def test_undefined_rule_raises(self, grammar: object) -> None:
@@ -524,7 +522,7 @@ class TestErrors:
         tokens = [Token(type=TokenType.NUMBER, value="42", line=1, column=1)]
         parser = GrammarParser(tokens, bad_grammar)
 
-        with pytest.raises(GrammarParseError):
+        with raises(GrammarParseError):
             parser.parse()
 
 
@@ -810,22 +808,17 @@ class TestStarlarkPipeline:
     This is the ultimate integration test for the grammar-driven stack.
     """
 
-    @pytest.fixture()
     def starlark_grammar(self):  # noqa: ANN201
         """Load the starlark.grammar file."""
         grammar_path = GRAMMARS_DIR / "starlark" / "starlark.grammar"
-        if not grammar_path.exists():
-            pytest.skip("starlark.grammar not found")
-        return parse_parser_grammar(grammar_path.read_text())
+        return parse_parser_grammar(grammar_path.read_text(encoding="utf-8"))
 
-    @pytest.fixture()
     def starlark_tokens(self):  # noqa: ANN201
         """Load the starlark.tokens file."""
         from grammar_tools import parse_token_grammar
+
         tokens_path = GRAMMARS_DIR / "starlark" / "starlark.tokens"
-        if not tokens_path.exists():
-            pytest.skip("starlark.tokens not found")
-        return parse_token_grammar(tokens_path.read_text())
+        return parse_token_grammar(tokens_path.read_text(encoding="utf-8"))
 
     def test_simple_assignment(
         self,
@@ -991,7 +984,7 @@ class TestPositiveLookahead:
             Token(type=TokenType.EOF, value="", line=1, column=2),
         ]
         parser = GrammarParser(tokens, grammar)
-        with pytest.raises(GrammarParseError):
+        with raises(GrammarParseError):
             parser.parse()
 
     def test_positive_lookahead_does_not_consume(self) -> None:
@@ -1091,7 +1084,7 @@ class TestNegativeLookahead:
             Token(type=TokenType.EOF, value="", line=1, column=3),
         ]
         parser = GrammarParser(tokens, grammar)
-        with pytest.raises(GrammarParseError):
+        with raises(GrammarParseError):
             parser.parse()
 
     def test_negative_lookahead_does_not_consume(self) -> None:
@@ -1216,7 +1209,7 @@ class TestOneOrMoreRepetition:
             Token(type=TokenType.EOF, value="", line=1, column=2),
         ]
         parser = GrammarParser(tokens, grammar)
-        with pytest.raises(GrammarParseError):
+        with raises(GrammarParseError):
             parser.parse()
 
 
@@ -1303,8 +1296,8 @@ class TestSeparatedRepetition:
             Literal,
             ParserGrammar,
             RuleReference,
-            Sequence,
             SeparatedRepetition,
+            Sequence,
         )
 
         grammar = ParserGrammar(rules=[
@@ -1357,7 +1350,7 @@ class TestSeparatedRepetition:
             Token(type=TokenType.EOF, value="", line=1, column=2),
         ]
         parser = GrammarParser(tokens, grammar)
-        with pytest.raises(GrammarParseError):
+        with raises(GrammarParseError):
             parser.parse()
 
     def test_separated_trailing_separator_not_consumed(self) -> None:
@@ -1367,8 +1360,8 @@ class TestSeparatedRepetition:
             Literal,
             ParserGrammar,
             RuleReference,
-            Sequence,
             SeparatedRepetition,
+            Sequence,
         )
 
         # Grammar: start = { NUMBER // "," } NAME ;

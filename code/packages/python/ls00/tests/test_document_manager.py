@@ -7,9 +7,9 @@ open -> apply changes -> close.
 
 from __future__ import annotations
 
-import pytest
+from _harness import raises
 
-from ls00 import DocumentManager, TextChange, Position, Range
+from ls00 import DocumentManager, Position, Range, TextChange
 
 
 class TestDocumentManagerOpen:
@@ -92,7 +92,7 @@ class TestDocumentManagerApplyChanges:
     def test_apply_changes_not_open_raises(self) -> None:
         """Applying changes to a non-open document raises KeyError."""
         dm = DocumentManager()
-        with pytest.raises(KeyError):
+        with raises(KeyError):
             dm.apply_changes(
                 "file:///notopen.txt",
                 [TextChange(range=None, new_text="x")],

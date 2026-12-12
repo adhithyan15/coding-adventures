@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-import pytest
+from _harness import raises
 from logic_builtins import (
     PrologEvaluationError,
     PrologInstantiationError,
@@ -182,21 +182,21 @@ class TestPrologVMRuntime:
     def test_runtime_raises_prolog_arithmetic_errors(self) -> None:
         runtime = create_swi_prolog_vm_runtime("")
 
-        with pytest.raises(PrologInstantiationError) as instantiation:
+        with raises(PrologInstantiationError) as instantiation:
             runtime.query("X is Y + 1.")
         assert instantiation.value.kind == "instantiation_error"
 
-        with pytest.raises(PrologTypeError) as type_error:
+        with raises(PrologTypeError) as type_error:
             runtime.query("X is tea + 1.")
         assert type_error.value.expected == "evaluable"
 
-        with pytest.raises(PrologEvaluationError) as evaluation:
+        with raises(PrologEvaluationError) as evaluation:
             runtime.query("X is 1 / 0.")
         assert evaluation.value.evaluation_error == "zero_divisor"
 
-        with pytest.raises(PrologInstantiationError):
+        with raises(PrologInstantiationError):
             runtime.query("Y < 3.")
-        with pytest.raises(PrologTypeError):
+        with raises(PrologTypeError):
             runtime.query("tea < 3.")
 
     def test_runtime_can_be_created_from_an_existing_compiled_program(self) -> None:
@@ -656,7 +656,7 @@ class TestPrologVMRuntime:
     def test_runtime_rejects_empty_and_negative_limited_queries(self) -> None:
         runtime = create_swi_prolog_vm_runtime("fact(ok).")
 
-        with pytest.raises(ValueError, match="must not be empty"):
+        with raises(ValueError, match="must not be empty"):
             runtime.query("")
-        with pytest.raises(ValueError, match="non-negative"):
+        with raises(ValueError, match="non-negative"):
             runtime.query("fact(ok)", limit=-1)

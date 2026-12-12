@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "@coding-adventures/test-bootstrap";
 import {
   SIMPLE_AGENT_RESPONSE_CONTENT_TYPE,
   ChannelClient,
@@ -61,6 +61,20 @@ class ScriptedTransport implements HostTransport {
   }
 }
 
+async function expectRejects(
+  promise: Promise<unknown>,
+  expectedMessage: string,
+): Promise<void> {
+  let caught: unknown;
+  try {
+    await promise;
+  } catch (err) {
+    caught = err;
+  }
+  expect(caught instanceof Error).toBe(true);
+  expect((caught as Error).message).toContain(expectedMessage);
+}
+
 beforeEach(() => {
   clearHostTransport();
   clearDefinedAgent();
@@ -73,7 +87,7 @@ describe("JsonRpcLineTransport", () => {
     );
     const transport = new JsonRpcLineTransport(lines);
 
-    await expect(transport.request("system.identity", {})).resolves.toEqual({
+    expect(await transport.request("system.identity", {})).toEqual({
       ok: true,
     });
     expect(JSON.parse(lines.writes[0]!)).toEqual({
@@ -91,12 +105,12 @@ describe("JsonRpcLineTransport", () => {
     );
     const transport = new JsonRpcLineTransport(lines);
 
-    await expect(
-      Promise.all([
+    expect(
+      await Promise.all([
         transport.request("first", {}),
         transport.request("second", {}),
       ]),
-    ).resolves.toEqual(["first", "second"]);
+    ).toEqual(["first", "second"]);
     expect(lines.writes.map((line) => JSON.parse(line).id)).toEqual([1, 2]);
   });
 
@@ -109,14 +123,12 @@ describe("JsonRpcLineTransport", () => {
       .request("channel.read", {})
       .catch((cause) => cause);
 
-    expect(error).toBeInstanceOf(HostRpcError);
-    expect(error).toMatchObject({
-      code: -32001,
-      data: { reason: "not wired" },
-    });
+    expect(error instanceof HostRpcError).toBe(true);
+    expect((error as HostRpcError).code).toBe(-32001);
+    expect((error as HostRpcError).data).toEqual({ reason: "not wired" });
   });
 
-  it.each([
+  const malformedResponseCases: Array<[string | null, string]> = [
     [null, "closed"],
     ["not json", "valid JSON"],
     ['{"id":1,"result":null}', "JSON-RPC 2.0"],
@@ -127,26 +139,28 @@ describe("JsonRpcLineTransport", () => {
       '{"jsonrpc":"2.0","id":1,"error":{"code":"bad","message":"x"}}',
       "malformed",
     ],
-  ])("rejects malformed response %j", async (response, message) => {
-    const transport = new JsonRpcLineTransport(new ScriptedLines(response));
-    await expect(transport.request("system.now", {})).rejects.toThrow(message);
-  });
+  ];
+  for (const [response, message] of malformedResponseCases) {
+    it(`rejects malformed response ${JSON.stringify(response)}`, async () => {
+      const transport = new JsonRpcLineTransport(new ScriptedLines(response));
+      await expectRejects(transport.request("system.now", {}), message);
+    });
+  }
 
   it("rejects invalid local request fields", async () => {
     const transport = new JsonRpcLineTransport(new ScriptedLines());
     expect(() => transport.request("", {})).toThrow("non-empty");
-    await expect(
+    await expectRejects(
       transport.request("ok", [] as unknown as Record<string, unknown>),
-    ).rejects.toThrow("params");
+      "params",
+    );
   });
 });
 
 describe("ChannelClient", () => {
   it("reads null without inventing a message", async () => {
     const transport = new ScriptedTransport(null);
-    await expect(
-      new ChannelClient(transport).read("inbox"),
-    ).resolves.toBeNull();
+    expect(await new ChannelClient(transport).read("inbox")).toBeNull();
     expect(transport.calls).toEqual([
       { method: "channel.read", params: { channel_id: "inbox" } },
     ]);
@@ -161,7 +175,7 @@ describe("ChannelClient", () => {
       payload_b64: "AP+AQQ==",
     });
 
-    await expect(new ChannelClient(transport).read("inbox")).resolves.toEqual({
+    expect(await new ChannelClient(transport).read("inbox")).toEqual({
       id: "0198-message",
       sequence: 9007199254740993n,
       timestampNs: 18446744073709551615n,
@@ -195,7 +209,7 @@ describe("ChannelClient", () => {
     const transport = new ScriptedTransport({ message_id: "published" }, null);
     const client = new ChannelClient(transport);
     await client.write("outbox", new Uint8Array());
-    await expect(client.ack("inbox", "message")).resolves.toBeUndefined();
+    expect(await client.ack("inbox", "message")).toBeUndefined();
     expect(transport.calls[0]!.params.content_type).toBe(
       "application/octet-stream",
     );
@@ -205,7 +219,7 @@ describe("ChannelClient", () => {
     });
   });
 
-  it.each([
+  const malformedChannelReadCases: Array<[unknown, string]> = [
     [{}, "message_id"],
     [
       {
@@ -247,34 +261,42 @@ describe("ChannelClient", () => {
       },
       "base64",
     ],
-  ])("rejects malformed channel.read result %j", async (result, message) => {
-    await expect(
-      new ChannelClient(new ScriptedTransport(result)).read("inbox"),
-    ).rejects.toThrow(message);
-  });
+  ];
+  for (const [result, message] of malformedChannelReadCases) {
+    it(`rejects malformed channel.read result ${JSON.stringify(result)}`, async () => {
+      await expectRejects(
+        new ChannelClient(new ScriptedTransport(result)).read("inbox"),
+        message,
+      );
+    });
+  }
 
   it("rejects malformed write and ack results", async () => {
-    await expect(
+    await expectRejects(
       new ChannelClient(new ScriptedTransport(null)).write(
         "out",
         new Uint8Array(),
       ),
-    ).rejects.toThrow("object");
-    await expect(
+      "object",
+    );
+    await expectRejects(
       new ChannelClient(new ScriptedTransport({})).ack("in", "msg"),
-    ).rejects.toThrow("must be null");
+      "must be null",
+    );
   });
 
   it("rejects invalid arguments before calling the host", async () => {
     const client = new ChannelClient(new ScriptedTransport());
-    await expect(client.read("")).rejects.toThrow("channelId");
-    await expect(
+    await expectRejects(client.read(""), "channelId");
+    await expectRejects(
       client.write("out", "bad" as unknown as Uint8Array),
-    ).rejects.toThrow("Uint8Array");
-    await expect(client.write("out", new Uint8Array(), "")).rejects.toThrow(
+      "Uint8Array",
+    );
+    await expectRejects(
+      client.write("out", new Uint8Array(), ""),
       "contentType",
     );
-    await expect(client.ack("in", "")).rejects.toThrow("messageId");
+    await expectRejects(client.ack("in", ""), "messageId");
   });
 });
 
@@ -290,11 +312,11 @@ describe("module-level channel API", () => {
     const transport = new ScriptedTransport(null, { message_id: "new" }, null);
     configureHostTransport(transport);
 
-    await expect(channel_read("in")).resolves.toBeNull();
-    await expect(
-      channel_write("out", new Uint8Array([65]), "text/plain"),
-    ).resolves.toBe("new");
-    await expect(channel_ack("in", "old")).resolves.toBeUndefined();
+    expect(await channel_read("in")).toBeNull();
+    expect(
+      await channel_write("out", new Uint8Array([65]), "text/plain"),
+    ).toBe("new");
+    expect(await channel_ack("in", "old")).toBeUndefined();
     expect(transport.calls.map((call) => call.method)).toEqual([
       "channel.read",
       "channel.write",
@@ -336,12 +358,12 @@ describe("VaultClient", () => {
     const transport = new ScriptedTransport(null, null);
     const client = new VaultClient(transport);
 
-    await expect(
-      client.requestDirect("bank-creds", "browser-agent"),
-    ).resolves.toBeUndefined();
-    await expect(
-      client.releaseLease("vault-ref-secret-bearer"),
-    ).resolves.toBeUndefined();
+    expect(
+      await client.requestDirect("bank-creds", "browser-agent"),
+    ).toBeUndefined();
+    expect(
+      await client.releaseLease("vault-ref-secret-bearer"),
+    ).toBeUndefined();
     expect(transport.calls).toEqual([
       {
         method: "vault.requestDirect",
@@ -357,7 +379,7 @@ describe("VaultClient", () => {
     ]);
   });
 
-  it.each([
+  const malformedLeaseCases: Array<[unknown, string]> = [
     [null, "object"],
     [{}, "vault_ref"],
     [{ vault_ref: "", expires_at_ms: 1 }, "vault_ref"],
@@ -369,44 +391,49 @@ describe("VaultClient", () => {
       "expires_at_ms",
     ],
     [{ vault_ref: "ref", expires_at_ms: "1" }, "expires_at_ms"],
-  ])("rejects malformed vault.requestLease result %j", async (result, message) => {
-    await expect(
-      new VaultClient(new ScriptedTransport(result)).requestLease("secret", 1),
-    ).rejects.toThrow(message);
-  });
+  ];
+  for (const [result, message] of malformedLeaseCases) {
+    it(`rejects malformed vault.requestLease result ${JSON.stringify(result)}`, async () => {
+      await expectRejects(
+        new VaultClient(new ScriptedTransport(result)).requestLease("secret", 1),
+        message,
+      );
+    });
+  }
 
-  it.each([0, 7_776_000_001, 1.5, Number.NaN])(
-    "rejects invalid lease TTL %j before calling the host",
-    async (ttlMs) => {
+  for (const ttlMs of [0, 7_776_000_001, 1.5, Number.NaN]) {
+    it(`rejects invalid lease TTL ${String(ttlMs)} before calling the host`, async () => {
       const transport = new ScriptedTransport();
-      await expect(
+      await expectRejects(
         new VaultClient(transport).requestLease("secret", ttlMs),
-      ).rejects.toThrow("ttlMs");
+        "ttlMs",
+      );
       expect(transport.calls).toEqual([]);
-    },
-  );
+    });
+  }
 
   it("rejects invalid arguments and malformed null acknowledgements", async () => {
     const invalid = new ScriptedTransport();
     const invalidClient = new VaultClient(invalid);
-    await expect(invalidClient.requestLease("", 1)).rejects.toThrow(
-      "secretName",
-    );
-    await expect(invalidClient.requestDirect("secret", "")).rejects.toThrow(
+    await expectRejects(invalidClient.requestLease("", 1), "secretName");
+    await expectRejects(
+      invalidClient.requestDirect("secret", ""),
       "consumerAgentId",
     );
-    await expect(invalidClient.releaseLease("")).rejects.toThrow("vaultRef");
+    await expectRejects(invalidClient.releaseLease(""), "vaultRef");
     expect(invalid.calls).toEqual([]);
 
-    await expect(
+    await expectRejects(
       new VaultClient(new ScriptedTransport({})).requestDirect(
         "secret",
         "consumer",
       ),
-    ).rejects.toThrow("must be null");
-    await expect(
+      "must be null",
+    );
+    await expectRejects(
       new VaultClient(new ScriptedTransport("ok")).releaseLease("ref"),
-    ).rejects.toThrow("must be null");
+      "must be null",
+    );
   });
 });
 
@@ -427,14 +454,13 @@ describe("module-level Vault API", () => {
     );
     configureHostTransport(transport);
 
-    await expect(vault_request_lease("secret", 1_000)).resolves.toMatchObject({
-      vault_ref: "opaque-ref",
-      expires_at_ms: 2_000,
-    });
-    await expect(
-      vault_request_direct("secret", "consumer"),
-    ).resolves.toBeUndefined();
-    await expect(vault_release_lease("opaque-ref")).resolves.toBeUndefined();
+    const lease = await vault_request_lease("secret", 1_000);
+    expect(lease.vault_ref).toBe("opaque-ref");
+    expect(lease.expires_at_ms).toBe(2_000);
+    expect(
+      await vault_request_direct("secret", "consumer"),
+    ).toBeUndefined();
+    expect(await vault_release_lease("opaque-ref")).toBeUndefined();
     expect(transport.calls.map((call) => call.method)).toEqual([
       "vault.requestLease",
       "vault.requestDirect",
@@ -453,7 +479,7 @@ describe("Level 2 defineAgent runtime", () => {
   };
 
   it("runs a defined one-file handler before publishing and acknowledging", async () => {
-    const handler = vi.fn(async (message) => {
+    const handler = vi.fn(async (message: { sequence: bigint; contentType: string; plaintext: string }) => {
       const body = JSON.parse(message.plaintext) as { city: string };
       expect(message.sequence).toBe(7n);
       expect(message.contentType).toBe("application/json");
@@ -470,13 +496,13 @@ describe("Level 2 defineAgent runtime", () => {
       outputChannelId: "weather-reports",
     });
 
-    await expect(runtime.runOnce()).resolves.toEqual({
+    expect(await runtime.runOnce()).toEqual({
       status: "processed",
       inputMessageId: "0198-input",
       outputMessageId: "0198-output",
       response: "The weather in Seattle is sunny.",
     });
-    expect(handler).toHaveBeenCalledOnce();
+    expect(handler.mock.calls.length).toBe(1);
     expect(transport.calls.map((call) => call.method)).toEqual([
       "channel.read",
       "channel.write",
@@ -497,8 +523,8 @@ describe("Level 2 defineAgent runtime", () => {
       handler,
     );
 
-    await expect(runtime.runOnce()).resolves.toEqual({ status: "idle" });
-    expect(handler).not.toHaveBeenCalled();
+    expect(await runtime.runOnce()).toEqual({ status: "idle" });
+    expect(handler.mock.calls.length).toBe(0);
   });
 
   it("leaves input unacknowledged when handler or publication fails", async () => {
@@ -510,7 +536,7 @@ describe("Level 2 defineAgent runtime", () => {
         throw new Error("handler failed");
       },
     );
-    await expect(throwingRuntime.runOnce()).rejects.toThrow("handler failed");
+    await expectRejects(throwingRuntime.runOnce(), "handler failed");
     expect(handlerFailure.calls.map((call) => call.method)).toEqual([
       "channel.read",
     ]);
@@ -524,9 +550,7 @@ describe("Level 2 defineAgent runtime", () => {
       { inputChannelId: "in", outputChannelId: "out" },
       async () => "response",
     );
-    await expect(publishingRuntime.runOnce()).rejects.toThrow(
-      "CapabilityDenied",
-    );
+    await expectRejects(publishingRuntime.runOnce(), "CapabilityDenied");
     expect(publishFailure.calls.map((call) => call.method)).toEqual([
       "channel.read",
       "channel.write",
@@ -540,7 +564,7 @@ describe("Level 2 defineAgent runtime", () => {
       { inputChannelId: "in", outputChannelId: "out" },
       async () => "unused",
     );
-    await expect(invalidInputRuntime.runOnce()).rejects.toThrow("UTF-8");
+    await expectRejects(invalidInputRuntime.runOnce(), "UTF-8");
 
     for (const response of ["   ", 42] as unknown[]) {
       const transport = new ScriptedTransport(incoming);
@@ -549,7 +573,7 @@ describe("Level 2 defineAgent runtime", () => {
         { inputChannelId: "in", outputChannelId: "out" },
         async () => response as string,
       );
-      await expect(runtime.runOnce()).rejects.toThrow("non-empty text");
+      await expectRejects(runtime.runOnce(), "non-empty text");
       expect(transport.calls.map((call) => call.method)).toEqual([
         "channel.read",
       ]);
@@ -568,7 +592,7 @@ describe("Level 2 defineAgent runtime", () => {
       async () => "response",
     );
 
-    await expect(runtime.runOnce()).rejects.toThrow("ack failed");
+    await expectRejects(runtime.runOnce(), "ack failed");
     expect(transport.calls.map((call) => call.method)).toEqual([
       "channel.read",
       "channel.write",
@@ -613,7 +637,11 @@ describe("Level 2 defineAgent runtime", () => {
       { inputChannelId: "in", outputChannelId: "out" },
     );
 
-    await expect(first.runOnce()).resolves.toMatchObject({ response: "first" });
+    const firstResult = await first.runOnce();
+    expect(firstResult.status).toBe("processed");
+    if (firstResult.status === "processed") {
+      expect(firstResult.response).toBe("first");
+    }
     expect(() => defineAgent(async () => "second")).toThrow("already defined");
   });
 });

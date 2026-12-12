@@ -15,6 +15,8 @@ VM.  The integrator-side behaviour is tested in
 
 from __future__ import annotations
 
+from _harness import register_module_tests
+from coding_adventures_test_bootstrap import Suite, run_main
 from symbolic_ir import (
     EQUAL,
     GREATER,
@@ -221,3 +223,14 @@ def test_assume_compound_dedupes() -> None:
     # forget zeroes out the fact.
     ctx.forget_relation(_gt(A_SQ, B_SQ))
     assert ctx.is_true_relation(_gt(A_SQ, B_SQ)) is None
+
+
+def register_tests(suite: Suite) -> None:
+    """Register all compound-assumption tests into ``suite``."""
+    register_module_tests(suite, "assumptions_compound", globals())
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))

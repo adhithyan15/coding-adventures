@@ -1,0 +1,307 @@
+{
+  "schema": "rv32i-branch-depth-input-v1",
+  "id": "taken-branch-depth-six-slot-recovery",
+  "entry_pc": 0,
+  "execution_width": 1,
+  "branch_predictor": "static-not-taken",
+  "hazard_detection": true,
+  "forwarding": false,
+  "ram_bytes": 256,
+  "max_cycles": 32,
+  "program": {
+    "instruction_word_encoding": "8 lowercase hex digits; RV32I 32-bit word",
+    "byte_order": "little-endian",
+    "program_bytes_hex": "6308000023200004930030061301800593017000730000001300000013000000130000001300000013000000",
+    "words": [
+      {
+        "pc": 0,
+        "word_hex": "00000863",
+        "mnemonic": "beq x0,x0,+16",
+        "role": "taken-branch"
+      },
+      {
+        "pc": 4,
+        "word_hex": "04002023",
+        "mnemonic": "sw x0,64(x0)",
+        "role": "wrong-path-memory-write"
+      },
+      {
+        "pc": 8,
+        "word_hex": "06300093",
+        "mnemonic": "addi x1,x0,99",
+        "role": "wrong-path-register-write"
+      },
+      {
+        "pc": 12,
+        "word_hex": "05800113",
+        "mnemonic": "addi x2,x0,88",
+        "role": "wrong-path-register-write"
+      },
+      {
+        "pc": 16,
+        "word_hex": "00700193",
+        "mnemonic": "addi x3,x0,7",
+        "role": "target"
+      },
+      {
+        "pc": 20,
+        "word_hex": "00000073",
+        "mnemonic": "ecall",
+        "role": "halt"
+      },
+      {
+        "pc": 24,
+        "word_hex": "00000013",
+        "mnemonic": "addi x0,x0,0",
+        "role": "padding"
+      },
+      {
+        "pc": 28,
+        "word_hex": "00000013",
+        "mnemonic": "addi x0,x0,0",
+        "role": "padding"
+      },
+      {
+        "pc": 32,
+        "word_hex": "00000013",
+        "mnemonic": "addi x0,x0,0",
+        "role": "padding"
+      },
+      {
+        "pc": 36,
+        "word_hex": "00000013",
+        "mnemonic": "addi x0,x0,0",
+        "role": "padding"
+      },
+      {
+        "pc": 40,
+        "word_hex": "00000013",
+        "mnemonic": "addi x0,x0,0",
+        "role": "padding"
+      }
+    ]
+  },
+  "initial_registers": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+  ],
+  "initial_ram_hex": "63080000232000049300300613018005930170007300000013000000130000001300000013000000130000000000000000000000000000000000000000000000443322110000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+  "initial_ram_marker": {
+    "address": 64,
+    "word_hex": "11223344",
+    "byte_order": "little-endian"
+  },
+  "expected_architecture": {
+    "retired_pcs": [
+      0,
+      16,
+      20
+    ],
+    "halt_pc": 20,
+    "halt_reason": "ecall",
+    "registers": [
+      0,
+      0,
+      0,
+      7,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "final_ram_hex": "63080000232000049300300613018005930170007300000013000000130000001300000013000000130000000000000000000000000000000000000000000000443322110000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+    "architectural_store_receipts": []
+  },
+  "topologies": [
+    {
+      "id": "classic-five-stage",
+      "stages": [
+        {
+          "name": "IF",
+          "category": "fetch"
+        },
+        {
+          "name": "ID",
+          "category": "decode"
+        },
+        {
+          "name": "EX",
+          "category": "execute"
+        },
+        {
+          "name": "MEM",
+          "category": "memory"
+        },
+        {
+          "name": "WB",
+          "category": "writeback"
+        }
+      ],
+      "execute_stage_index": 2,
+      "flush_stage_count": 2,
+      "wrong_path_pcs_fetched_before_resolution": [
+        4,
+        8
+      ],
+      "wrong_path_pcs_flushed": [
+        4,
+        8
+      ],
+      "redirect_target_fetch_cycle": 4,
+      "expected_if_fetch_pcs": [
+        0,
+        4,
+        8,
+        16,
+        20,
+        24,
+        28,
+        32,
+        36
+      ],
+      "expected_ifbuf_forwarded_pcs": null,
+      "retirement_cycles": [
+        5,
+        8,
+        9
+      ],
+      "total_cycles": 9,
+      "flush_cycles": 1,
+      "stall_cycles": 0,
+      "branch_execute_cycle": 3,
+      "flush_arbitration_cycle": 4
+    },
+    {
+      "id": "deep-six-stage-with-pass-fetch-buffer",
+      "stages": [
+        {
+          "name": "IF",
+          "category": "fetch"
+        },
+        {
+          "name": "IFBUF",
+          "category": "fetch"
+        },
+        {
+          "name": "ID",
+          "category": "decode"
+        },
+        {
+          "name": "EX",
+          "category": "execute"
+        },
+        {
+          "name": "MEM",
+          "category": "memory"
+        },
+        {
+          "name": "WB",
+          "category": "writeback"
+        }
+      ],
+      "execute_stage_index": 3,
+      "flush_stage_count": 3,
+      "wrong_path_pcs_fetched_before_resolution": [
+        4,
+        8,
+        12
+      ],
+      "wrong_path_pcs_flushed": [
+        4,
+        8,
+        12
+      ],
+      "redirect_target_fetch_cycle": 5,
+      "expected_if_fetch_pcs": [
+        0,
+        4,
+        8,
+        12,
+        16,
+        20,
+        24,
+        28,
+        32,
+        36,
+        40
+      ],
+      "expected_ifbuf_forwarded_pcs": [
+        null,
+        0,
+        4,
+        8,
+        null,
+        16,
+        20,
+        24,
+        28,
+        32,
+        36
+      ],
+      "retirement_cycles": [
+        6,
+        10,
+        11
+      ],
+      "total_cycles": 11,
+      "flush_cycles": 1,
+      "stall_cycles": 0,
+      "branch_execute_cycle": 4,
+      "flush_arbitration_cycle": 5
+    }
+  ]
+}

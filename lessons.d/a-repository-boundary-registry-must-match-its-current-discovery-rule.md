@@ -1,3 +1,7 @@
+---
+category: Workspace & package metadata
+---
+
 # A repository boundary registry must match its current discovery rule
 
 A closed source-input registry can omit a package root even when its schema and

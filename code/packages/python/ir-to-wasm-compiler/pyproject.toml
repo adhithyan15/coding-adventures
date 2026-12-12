@@ -43,8 +43,6 @@ dev = [
     "coding-adventures-interpreter-ir",
     "coding-adventures-ir-optimizer",
     "coding-adventures-codegen-core",
-    "pytest>=8.0",
-    "pytest-cov>=5.0",
     "ruff>=0.4",
 ]
 
@@ -57,10 +55,6 @@ line-length = 88
 
 [tool.ruff.lint]
 select = ["E", "W", "F", "I", "UP", "B", "SIM", "ANN"]
-
-[tool.pytest.ini_options]
-testpaths = ["tests"]
-addopts = "--cov=ir_to_wasm_compiler --cov-report=term-missing --cov-fail-under=80"
 
 [tool.coverage.run]
 source = ["src/ir_to_wasm_compiler"]

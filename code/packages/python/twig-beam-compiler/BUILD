@@ -1,3 +1,2 @@
-uv venv --quiet --clear
-uv pip install -e ../graph -e ../directed-graph -e ../state-machine -e ../grammar-tools -e ../lexer -e ../parser -e ../interpreter-ir -e ../vm-core -e ../twig -e ../compiler-ir -e ../ir-optimizer -e ../beam-opcode-metadata -e ../beam-bytecode-encoder -e ../ir-to-beam -e ".[dev]" --quiet
-.venv/bin/python -m pytest tests/ -v
+# build-tool: deps=python/test-bootstrap,python/graph,python/directed-graph,python/grammar-tools,python/state-machine,python/lexer,python/parser,python/interpreter-ir,python/vm-core,python/twig,python/compiler-ir,python/ir-optimizer,python/beam-opcode-metadata,python/beam-bytecode-encoder,python/ir-to-beam
+PYTHONPATH="src:../test-bootstrap/src:../graph/src:../directed-graph/src:../grammar-tools/src:../state-machine/src:../lexer/src:../parser/src:../interpreter-ir/src:../vm-core/src:../twig/src:../compiler-ir/src:../ir-optimizer/src:../beam-opcode-metadata/src:../beam-bytecode-encoder/src:../ir-to-beam/src" python3 tests/run_tests.py

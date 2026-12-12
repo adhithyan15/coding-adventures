@@ -23,7 +23,12 @@ impl CellTypeSig {
         inputs: &'static [&'static str],
         outputs: &'static [&'static str],
     ) -> Self {
-        Self { name, inputs, outputs, pin_widths: HashMap::new() }
+        Self {
+            name,
+            inputs,
+            outputs,
+            pin_widths: HashMap::new(),
+        }
     }
 
     pub fn width(&self, pin: &str) -> u32 {
@@ -39,33 +44,33 @@ impl CellTypeSig {
 pub static BUILTIN_CELL_TYPES: std::sync::LazyLock<HashMap<&'static str, CellTypeSig>> =
     std::sync::LazyLock::new(|| {
         let cells: Vec<CellTypeSig> = vec![
-            CellTypeSig::new("BUF",     &["A"],             &["Y"]),
-            CellTypeSig::new("NOT",     &["A"],             &["Y"]),
-            CellTypeSig::new("AND2",    &["A","B"],         &["Y"]),
-            CellTypeSig::new("AND3",    &["A","B","C"],     &["Y"]),
-            CellTypeSig::new("AND4",    &["A","B","C","D"], &["Y"]),
-            CellTypeSig::new("OR2",     &["A","B"],         &["Y"]),
-            CellTypeSig::new("OR3",     &["A","B","C"],     &["Y"]),
-            CellTypeSig::new("OR4",     &["A","B","C","D"], &["Y"]),
-            CellTypeSig::new("NAND2",   &["A","B"],         &["Y"]),
-            CellTypeSig::new("NAND3",   &["A","B","C"],     &["Y"]),
-            CellTypeSig::new("NAND4",   &["A","B","C","D"], &["Y"]),
-            CellTypeSig::new("NOR2",    &["A","B"],         &["Y"]),
-            CellTypeSig::new("NOR3",    &["A","B","C"],     &["Y"]),
-            CellTypeSig::new("NOR4",    &["A","B","C","D"], &["Y"]),
-            CellTypeSig::new("XOR2",    &["A","B"],         &["Y"]),
-            CellTypeSig::new("XOR3",    &["A","B","C"],     &["Y"]),
-            CellTypeSig::new("XNOR2",   &["A","B"],         &["Y"]),
-            CellTypeSig::new("XNOR3",   &["A","B","C"],     &["Y"]),
-            CellTypeSig::new("MUX2",    &["A","B","S"],     &["Y"]),
-            CellTypeSig::new("DFF",     &["D","CLK"],       &["Q"]),
-            CellTypeSig::new("DFF_R",   &["D","CLK","R"],   &["Q"]),
-            CellTypeSig::new("DFF_S",   &["D","CLK","S"],   &["Q"]),
-            CellTypeSig::new("DFF_RS",  &["D","CLK","R","S"], &["Q"]),
-            CellTypeSig::new("DLATCH",  &["D","EN"],        &["Q"]),
-            CellTypeSig::new("TBUF",    &["A","OE"],        &["Y"]),
-            CellTypeSig::new("CONST_0", &[],                &["Y"]),
-            CellTypeSig::new("CONST_1", &[],                &["Y"]),
+            CellTypeSig::new("BUF", &["A"], &["Y"]),
+            CellTypeSig::new("NOT", &["A"], &["Y"]),
+            CellTypeSig::new("AND2", &["A", "B"], &["Y"]),
+            CellTypeSig::new("AND3", &["A", "B", "C"], &["Y"]),
+            CellTypeSig::new("AND4", &["A", "B", "C", "D"], &["Y"]),
+            CellTypeSig::new("OR2", &["A", "B"], &["Y"]),
+            CellTypeSig::new("OR3", &["A", "B", "C"], &["Y"]),
+            CellTypeSig::new("OR4", &["A", "B", "C", "D"], &["Y"]),
+            CellTypeSig::new("NAND2", &["A", "B"], &["Y"]),
+            CellTypeSig::new("NAND3", &["A", "B", "C"], &["Y"]),
+            CellTypeSig::new("NAND4", &["A", "B", "C", "D"], &["Y"]),
+            CellTypeSig::new("NOR2", &["A", "B"], &["Y"]),
+            CellTypeSig::new("NOR3", &["A", "B", "C"], &["Y"]),
+            CellTypeSig::new("NOR4", &["A", "B", "C", "D"], &["Y"]),
+            CellTypeSig::new("XOR2", &["A", "B"], &["Y"]),
+            CellTypeSig::new("XOR3", &["A", "B", "C"], &["Y"]),
+            CellTypeSig::new("XNOR2", &["A", "B"], &["Y"]),
+            CellTypeSig::new("XNOR3", &["A", "B", "C"], &["Y"]),
+            CellTypeSig::new("MUX2", &["A", "B", "S"], &["Y"]),
+            CellTypeSig::new("DFF", &["D", "CLK"], &["Q"]),
+            CellTypeSig::new("DFF_R", &["D", "CLK", "R"], &["Q"]),
+            CellTypeSig::new("DFF_S", &["D", "CLK", "S"], &["Q"]),
+            CellTypeSig::new("DFF_RS", &["D", "CLK", "R", "S"], &["Q"]),
+            CellTypeSig::new("DLATCH", &["D", "EN"], &["Q"]),
+            CellTypeSig::new("TBUF", &["A", "OE"], &["Y"]),
+            CellTypeSig::new("CONST_0", &[], &["Y"]),
+            CellTypeSig::new("CONST_1", &[], &["Y"]),
         ];
         cells.into_iter().map(|c| (c.name, c)).collect()
     });

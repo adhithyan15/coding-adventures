@@ -1,35 +1,84 @@
 package com.codingadventures.huffmantree;
 
-import org.junit.jupiter.api.DisplayName;
-import org.junit.jupiter.api.Test;
+import static com.codingadventures.testbootstrap.l0.Expect.expect;
+import static com.codingadventures.testbootstrap.l0.Expect.expectThrown;
 
+import com.codingadventures.testbootstrap.l0.BootstrapAssertionError;
+import com.codingadventures.testbootstrap.l0.Expect;
+import com.codingadventures.testbootstrap.l0.FailureIds;
+import com.codingadventures.testbootstrap.l0.L0Runner;
+import com.codingadventures.testbootstrap.l0.Suite;
+import com.codingadventures.testbootstrap.l0.Verdict;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
-
-import static org.junit.jupiter.api.Assertions.*;
+import java.util.Set;
 
 /**
  * Comprehensive tests for {@link HuffmanTree}.
- *
- * <p>Test organisation:
- * <ol>
- *   <li>Construction — empty/zero-freq errors, single, two, three symbols</li>
- *   <li>Code table — prefix-free property, single-symbol convention</li>
- *   <li>codeFor — hit, miss, single-symbol</li>
- *   <li>Canonical code table — AAABBC example, same lengths as regular, prefix-free</li>
- *   <li>Encode/decode round-trips — single, three symbols, all 256 bytes</li>
- *   <li>decodeAll error — exhausted bit stream</li>
- *   <li>Inspection — weight, depth, symbolCount, leavesWithCodes</li>
- *   <li>Tie-breaking determinism</li>
- *   <li>isValid</li>
- * </ol>
  */
-class HuffmanTreeTest {
+public final class HuffmanTreeTest {
 
-    // =========================================================================
-    // Helpers
-    // =========================================================================
+    private HuffmanTreeTest() {}
+
+    public static void main(String[] args) {
+        Suite suite = new Suite();
+        test(suite, "buildEmptyThrows", HuffmanTreeTest::buildEmptyThrows);
+        test(suite, "buildNullThrows", HuffmanTreeTest::buildNullThrows);
+        test(suite, "buildZeroFreqThrows", HuffmanTreeTest::buildZeroFreqThrows);
+        test(suite, "buildNegativeFreqThrows", HuffmanTreeTest::buildNegativeFreqThrows);
+        test(suite, "singleSymbol", HuffmanTreeTest::singleSymbol);
+        test(suite, "twoSymbols", HuffmanTreeTest::twoSymbols);
+        test(suite, "threeSymbols", HuffmanTreeTest::threeSymbols);
+        test(suite, "isValidAfterBuild", HuffmanTreeTest::isValidAfterBuild);
+        test(suite, "largeAlphabet", HuffmanTreeTest::largeAlphabet);
+        test(suite, "codeTableAAABBCFrequencies", HuffmanTreeTest::codeTableAAABBCFrequencies);
+        test(suite, "codeTableSingleSymbol", HuffmanTreeTest::codeTableSingleSymbol);
+        test(suite, "codeTablePrefixFree", HuffmanTreeTest::codeTablePrefixFree);
+        test(suite, "codeTableContainsAllSymbols", HuffmanTreeTest::codeTableContainsAllSymbols);
+        test(suite, "codeForMatchesTable", HuffmanTreeTest::codeForMatchesTable);
+        test(suite, "codeForMissing", HuffmanTreeTest::codeForMissing);
+        test(suite, "codeForSingleSymbol", HuffmanTreeTest::codeForSingleSymbol);
+        test(suite, "canonicalAAABBC", HuffmanTreeTest::canonicalAAABBC);
+        test(suite, "canonicalLengthsMatchRegular", HuffmanTreeTest::canonicalLengthsMatchRegular);
+        test(suite, "canonicalSingleSymbol", HuffmanTreeTest::canonicalSingleSymbol);
+        test(suite, "canonicalPrefixFree", HuffmanTreeTest::canonicalPrefixFree);
+        test(suite, "roundTripSingleSymbol", HuffmanTreeTest::roundTripSingleSymbol);
+        test(suite, "roundTripAAABBC", HuffmanTreeTest::roundTripAAABBC);
+        test(suite, "roundTripAllBytes", HuffmanTreeTest::roundTripAllBytes);
+        test(suite, "decodeExhausted", HuffmanTreeTest::decodeExhausted);
+        test(suite, "weightSum", HuffmanTreeTest::weightSum);
+        test(suite, "depthSingleSymbol", HuffmanTreeTest::depthSingleSymbol);
+        test(suite, "depthTwoSymbols", HuffmanTreeTest::depthTwoSymbols);
+        test(suite, "depthThreeSymbols", HuffmanTreeTest::depthThreeSymbols);
+        test(suite, "symbolCountBasic", HuffmanTreeTest::symbolCountBasic);
+        test(suite, "leavesWithCodesSingle", HuffmanTreeTest::leavesWithCodesSingle);
+        test(suite, "leavesWithCodesThreeSymbols", HuffmanTreeTest::leavesWithCodesThreeSymbols);
+        test(suite, "equalWeightsValid", HuffmanTreeTest::equalWeightsValid);
+        test(suite, "equalWeightsDeterministic", HuffmanTreeTest::equalWeightsDeterministic);
+        test(suite, "equalWeightsLowerSymbolLeft", HuffmanTreeTest::equalWeightsLowerSymbolLeft);
+        test(suite, "isValidTrue", HuffmanTreeTest::isValidTrue);
+        test(suite, "isValidLarge", HuffmanTreeTest::isValidLarge);
+        System.exit(L0Runner.runMain(suite, args));
+    }
+
+    private static void test(Suite suite, String id, Expect.ThrowingRunnable body) {
+        suite.add(
+                id,
+                ctx -> {
+                    try {
+                        body.run();
+                        return Verdict.PASS;
+                    } catch (BootstrapAssertionError e) {
+                        return Verdict.fail(FailureIds.NOT_DEEP_EQUAL, e.getMessage());
+                    } catch (RuntimeException | Error e) {
+                        throw e;
+                    } catch (Throwable t) {
+                        throw new AssertionError(t);
+                    }
+                });
+    }
 
     /** Convenience: build from int pairs (symbol, freq). */
     private static HuffmanTree build(int... pairs) {
@@ -40,102 +89,66 @@ class HuffmanTreeTest {
         return HuffmanTree.build(weights);
     }
 
-    // =========================================================================
-    // 1. Construction
-    // =========================================================================
-
-    @Test
-    @DisplayName("build() from empty list throws IllegalArgumentException")
-    void buildEmptyThrows() {
-        assertThrows(IllegalArgumentException.class,
-            () -> HuffmanTree.build(List.of()));
+    private static void buildEmptyThrows() {
+        expectThrown(() -> HuffmanTree.build(List.of())).toThrow(IllegalArgumentException.class);
     }
 
-    @Test
-    @DisplayName("build() with null list throws IllegalArgumentException")
-    void buildNullThrows() {
-        assertThrows(IllegalArgumentException.class,
-            () -> HuffmanTree.build(null));
+    private static void buildNullThrows() {
+        expectThrown(() -> HuffmanTree.build(null)).toThrow(IllegalArgumentException.class);
     }
 
-    @Test
-    @DisplayName("build() with zero frequency throws IllegalArgumentException")
-    void buildZeroFreqThrows() {
-        assertThrows(IllegalArgumentException.class,
-            () -> build(65, 0));
+    private static void buildZeroFreqThrows() {
+        expectThrown(() -> build(65, 0)).toThrow(IllegalArgumentException.class);
     }
 
-    @Test
-    @DisplayName("build() with negative frequency throws IllegalArgumentException")
-    void buildNegativeFreqThrows() {
-        assertThrows(IllegalArgumentException.class,
-            () -> build(65, -1));
+    private static void buildNegativeFreqThrows() {
+        expectThrown(() -> build(65, -1)).toThrow(IllegalArgumentException.class);
     }
 
-    @Test
-    @DisplayName("Single symbol: symbolCount=1, weight=freq")
-    void singleSymbol() {
+    private static void singleSymbol() {
         HuffmanTree tree = build(65, 5);
-        assertEquals(1, tree.symbolCount());
-        assertEquals(5, tree.weight());
+        expect(tree.symbolCount()).toBe(1);
+        expect(tree.weight()).toBe(5);
     }
 
-    @Test
-    @DisplayName("Two symbols: symbolCount=2, weight=sum of freqs")
-    void twoSymbols() {
+    private static void twoSymbols() {
         HuffmanTree tree = build(65, 3, 66, 1);
-        assertEquals(2, tree.symbolCount());
-        assertEquals(4, tree.weight());
+        expect(tree.symbolCount()).toBe(2);
+        expect(tree.weight()).toBe(4);
     }
 
-    @Test
-    @DisplayName("Three symbols AAABBC: symbolCount=3, weight=6")
-    void threeSymbols() {
+    private static void threeSymbols() {
         HuffmanTree tree = build(65, 3, 66, 2, 67, 1);
-        assertEquals(3, tree.symbolCount());
-        assertEquals(6, tree.weight());
+        expect(tree.symbolCount()).toBe(3);
+        expect(tree.weight()).toBe(6);
     }
 
-    @Test
-    @DisplayName("isValid() is true after build")
-    void isValidAfterBuild() {
+    private static void isValidAfterBuild() {
         HuffmanTree tree = build(65, 3, 66, 2, 67, 1);
-        assertTrue(tree.isValid());
+        expect(tree.isValid()).toBeTrue();
     }
 
-    @Test
-    @DisplayName("Large alphabet (256 symbols) builds and is valid")
-    void largeAlphabet() {
+    private static void largeAlphabet() {
         List<int[]> weights = new ArrayList<>();
         for (int i = 0; i < 256; i++) weights.add(new int[]{i, i + 1});
         HuffmanTree tree = HuffmanTree.build(weights);
-        assertEquals(256, tree.symbolCount());
-        assertTrue(tree.isValid());
+        expect(tree.symbolCount()).toBe(256);
+        expect(tree.isValid()).toBeTrue();
     }
 
-    // =========================================================================
-    // 2. Code table
-    // =========================================================================
-
-    @Test
-    @DisplayName("AAABBC: A gets shortest code (highest frequency)")
-    void codeTableAAABBCFrequencies() {
+    private static void codeTableAAABBCFrequencies() {
         HuffmanTree tree = build(65, 3, 66, 2, 67, 1);
         Map<Integer, String> table = tree.codeTable();
-        assertTrue(table.get(65).length() < table.get(66).length());
-        assertTrue(table.get(66).length() <= table.get(67).length());
+        expect(table.get(65).length()).toBeLessThan(table.get(66).length());
+        expect(table.get(66).length()).toBeLessThanOrEqual(table.get(67).length());
     }
 
-    @Test
-    @DisplayName("Single symbol: code is \"0\"")
-    void codeTableSingleSymbol() {
+    private static void codeTableSingleSymbol() {
         HuffmanTree tree = build(65, 1);
-        assertEquals("0", tree.codeTable().get(65));
+        expect(tree.codeTable().get(65)).toBe("0");
     }
 
-    @Test
-    @DisplayName("All codes are prefix-free (10 symbols)")
-    void codeTablePrefixFree() {
+    private static void codeTablePrefixFree() {
         List<int[]> weights = new ArrayList<>();
         for (int i = 0; i < 10; i++) weights.add(new int[]{i, i + 1});
         HuffmanTree tree = HuffmanTree.build(weights);
@@ -143,90 +156,69 @@ class HuffmanTreeTest {
         List<String> codes = new ArrayList<>(table.values());
         for (int i = 0; i < codes.size(); i++) {
             for (int j = 0; j < codes.size(); j++) {
-                if (i != j) {
-                    assertFalse(codes.get(i).startsWith(codes.get(j)),
-                        codes.get(i) + " starts with " + codes.get(j));
+                if (i != j && codes.get(i).startsWith(codes.get(j))) {
+                    throw new BootstrapAssertionError(codes.get(i) + " starts with " + codes.get(j));
                 }
             }
         }
     }
 
-    @Test
-    @DisplayName("codeTable returns entry for every symbol")
-    void codeTableContainsAllSymbols() {
+    private static void codeTableContainsAllSymbols() {
         HuffmanTree tree = build(65, 3, 66, 2, 67, 1);
         Map<Integer, String> table = tree.codeTable();
-        assertTrue(table.containsKey(65));
-        assertTrue(table.containsKey(66));
-        assertTrue(table.containsKey(67));
+        expect(table.containsKey(65)).toBeTrue();
+        expect(table.containsKey(66)).toBeTrue();
+        expect(table.containsKey(67)).toBeTrue();
     }
 
-    // =========================================================================
-    // 3. codeFor
-    // =========================================================================
-
-    @Test
-    @DisplayName("codeFor returns same value as codeTable for each symbol")
-    void codeForMatchesTable() {
+    private static void codeForMatchesTable() {
         HuffmanTree tree = build(65, 3, 66, 2, 67, 1);
         Map<Integer, String> table = tree.codeTable();
-        assertEquals(table.get(65), tree.codeFor(65));
-        assertEquals(table.get(66), tree.codeFor(66));
-        assertEquals(table.get(67), tree.codeFor(67));
+        expect(tree.codeFor(65)).toBe(table.get(65));
+        expect(tree.codeFor(66)).toBe(table.get(66));
+        expect(tree.codeFor(67)).toBe(table.get(67));
     }
 
-    @Test
-    @DisplayName("codeFor returns null for absent symbol")
-    void codeForMissing() {
+    private static void codeForMissing() {
         HuffmanTree tree = build(65, 3, 66, 2);
-        assertNull(tree.codeFor(99));
+        expect(tree.codeFor(99)).toBeNull();
     }
 
-    @Test
-    @DisplayName("codeFor single symbol returns \"0\"")
-    void codeForSingleSymbol() {
+    private static void codeForSingleSymbol() {
         HuffmanTree tree = build(65, 5);
-        assertEquals("0", tree.codeFor(65));
+        expect(tree.codeFor(65)).toBe("0");
     }
 
-    // =========================================================================
-    // 4. Canonical code table
-    // =========================================================================
-
-    @Test
-    @DisplayName("AAABBC canonical: A→\"0\", B→\"10\", C→\"11\"")
-    void canonicalAAABBC() {
+    private static void canonicalAAABBC() {
         HuffmanTree tree = build(65, 3, 66, 2, 67, 1);
         Map<Integer, String> canonical = tree.canonicalCodeTable();
-        assertEquals("0",  canonical.get(65));
-        assertEquals("10", canonical.get(66));
-        assertEquals("11", canonical.get(67));
+        expect(canonical.get(65)).toBe("0");
+        expect(canonical.get(66)).toBe("10");
+        expect(canonical.get(67)).toBe("11");
     }
 
-    @Test
-    @DisplayName("Canonical code lengths match regular code lengths (8 symbols)")
-    void canonicalLengthsMatchRegular() {
+    private static void canonicalLengthsMatchRegular() {
         List<int[]> weights = new ArrayList<>();
         for (int i = 0; i < 8; i++) weights.add(new int[]{i, i + 1});
         HuffmanTree tree = HuffmanTree.build(weights);
-        Map<Integer, String> regular   = tree.codeTable();
+        Map<Integer, String> regular = tree.codeTable();
         Map<Integer, String> canonical = tree.canonicalCodeTable();
         for (int sym : regular.keySet()) {
-            assertEquals(regular.get(sym).length(), canonical.get(sym).length(),
-                "Length mismatch for symbol " + sym);
+            if (regular.get(sym).length() != canonical.get(sym).length()) {
+                throw new BootstrapAssertionError(
+                        "Length mismatch for symbol " + sym
+                                + ": expected " + regular.get(sym).length()
+                                + ", got " + canonical.get(sym).length());
+            }
         }
     }
 
-    @Test
-    @DisplayName("Canonical single symbol returns {sym → \"0\"}")
-    void canonicalSingleSymbol() {
+    private static void canonicalSingleSymbol() {
         HuffmanTree tree = build(65, 5);
-        assertEquals("0", tree.canonicalCodeTable().get(65));
+        expect(tree.canonicalCodeTable().get(65)).toBe("0");
     }
 
-    @Test
-    @DisplayName("Canonical codes are prefix-free (10 symbols)")
-    void canonicalPrefixFree() {
+    private static void canonicalPrefixFree() {
         List<int[]> weights = new ArrayList<>();
         for (int i = 0; i < 10; i++) weights.add(new int[]{i, i + 1});
         HuffmanTree tree = HuffmanTree.build(weights);
@@ -235,166 +227,118 @@ class HuffmanTreeTest {
         for (int i = 0; i < codes.size(); i++) {
             for (int j = 0; j < codes.size(); j++) {
                 if (i != j) {
-                    assertFalse(codes.get(i).startsWith(codes.get(j)));
+                    expect(codes.get(i).startsWith(codes.get(j))).toBeFalse();
                 }
             }
         }
     }
 
-    // =========================================================================
-    // 5. Encode / decode round-trips
-    // =========================================================================
-
-    @Test
-    @DisplayName("Single-symbol round-trip: [A,A,A]")
-    void roundTripSingleSymbol() {
+    private static void roundTripSingleSymbol() {
         HuffmanTree tree = build(65, 5);
         Map<Integer, String> table = tree.codeTable();
         String bits = table.get(65) + table.get(65) + table.get(65);
-        assertEquals(List.of(65, 65, 65), tree.decodeAll(bits, 3));
+        expect(tree.decodeAll(bits, 3)).toEqual(List.of(65, 65, 65));
     }
 
-    @Test
-    @DisplayName("AAABBC round-trip: encode then decode")
-    void roundTripAAABBC() {
+    private static void roundTripAAABBC() {
         List<Integer> symbols = List.of(65, 65, 65, 66, 66, 67);
         HuffmanTree tree = build(65, 3, 66, 2, 67, 1);
         Map<Integer, String> table = tree.codeTable();
         StringBuilder sb = new StringBuilder();
         for (int s : symbols) sb.append(table.get(s));
-        assertEquals(symbols, tree.decodeAll(sb.toString(), symbols.size()));
+        expect(tree.decodeAll(sb.toString(), symbols.size())).toEqual(symbols);
     }
 
-    @Test
-    @DisplayName("All 256 byte values round-trip")
-    void roundTripAllBytes() {
+    private static void roundTripAllBytes() {
         List<int[]> weights = new ArrayList<>();
         for (int i = 0; i < 256; i++) weights.add(new int[]{i, i + 1});
         HuffmanTree tree = HuffmanTree.build(weights);
         Map<Integer, String> table = tree.codeTable();
         StringBuilder sb = new StringBuilder();
         List<Integer> symbols = new ArrayList<>();
-        for (int i = 0; i < 256; i++) { symbols.add(i); sb.append(table.get(i)); }
-        assertEquals(symbols, tree.decodeAll(sb.toString(), 256));
+        for (int i = 0; i < 256; i++) {
+            symbols.add(i);
+            sb.append(table.get(i));
+        }
+        expect(tree.decodeAll(sb.toString(), 256)).toEqual(symbols);
     }
 
-    @Test
-    @DisplayName("decodeAll throws when bit stream exhausted")
-    void decodeExhausted() {
+    private static void decodeExhausted() {
         HuffmanTree tree = build(65, 3, 66, 2, 67, 1);
-        // "0" decodes only 1 symbol but count=5 requested
-        assertThrows(IllegalArgumentException.class,
-            () -> tree.decodeAll("0", 5));
+        expectThrown(() -> tree.decodeAll("0", 5)).toThrow(IllegalArgumentException.class);
     }
 
-    // =========================================================================
-    // 6. Inspection
-    // =========================================================================
-
-    @Test
-    @DisplayName("weight() returns sum of all frequencies")
-    void weightSum() {
+    private static void weightSum() {
         HuffmanTree tree = build(65, 3, 66, 2, 67, 1);
-        assertEquals(6, tree.weight());
+        expect(tree.weight()).toBe(6);
     }
 
-    @Test
-    @DisplayName("depth() of single-symbol tree is 0")
-    void depthSingleSymbol() {
-        assertEquals(0, build(65, 1).depth());
+    private static void depthSingleSymbol() {
+        expect(build(65, 1).depth()).toBe(0);
     }
 
-    @Test
-    @DisplayName("depth() of two-symbol tree is 1")
-    void depthTwoSymbols() {
-        assertEquals(1, build(65, 3, 66, 1).depth());
+    private static void depthTwoSymbols() {
+        expect(build(65, 3, 66, 1).depth()).toBe(1);
     }
 
-    @Test
-    @DisplayName("depth() of AAABBC tree is 2")
-    void depthThreeSymbols() {
-        assertEquals(2, build(65, 3, 66, 2, 67, 1).depth());
+    private static void depthThreeSymbols() {
+        expect(build(65, 3, 66, 2, 67, 1).depth()).toBe(2);
     }
 
-    @Test
-    @DisplayName("symbolCount() returns number of distinct symbols")
-    void symbolCountBasic() {
+    private static void symbolCountBasic() {
         List<int[]> weights = new ArrayList<>();
         for (int i = 0; i < 10; i++) weights.add(new int[]{i, i + 1});
-        assertEquals(10, HuffmanTree.build(weights).symbolCount());
+        expect(HuffmanTree.build(weights).symbolCount()).toBe(10);
     }
 
-    @Test
-    @DisplayName("leavesWithCodes() single symbol returns [(65, \"0\")]")
-    void leavesWithCodesSingle() {
+    private static void leavesWithCodesSingle() {
         HuffmanTree tree = build(65, 5);
         List<Object[]> leaves = tree.leavesWithCodes();
-        assertEquals(1, leaves.size());
-        assertEquals(65,  (int) leaves.get(0)[0]);
-        assertEquals("0", (String) leaves.get(0)[1]);
+        expect(leaves.size()).toBe(1);
+        expect((int) leaves.get(0)[0]).toBe(65);
+        expect((String) leaves.get(0)[1]).toBe("0");
     }
 
-    @Test
-    @DisplayName("leavesWithCodes() contains all symbols in AAABBC tree")
-    void leavesWithCodesThreeSymbols() {
+    private static void leavesWithCodesThreeSymbols() {
         HuffmanTree tree = build(65, 3, 66, 2, 67, 1);
         List<Object[]> leaves = tree.leavesWithCodes();
-        assertEquals(3, leaves.size());
-        java.util.Set<Integer> syms = new java.util.HashSet<>();
+        expect(leaves.size()).toBe(3);
+        Set<Integer> syms = new HashSet<>();
         for (Object[] leaf : leaves) syms.add((Integer) leaf[0]);
-        assertTrue(syms.contains(65));
-        assertTrue(syms.contains(66));
-        assertTrue(syms.contains(67));
+        expect(syms.contains(65)).toBeTrue();
+        expect(syms.contains(66)).toBeTrue();
+        expect(syms.contains(67)).toBeTrue();
     }
 
-    // =========================================================================
-    // 7. Tie-breaking determinism
-    // =========================================================================
-
-    @Test
-    @DisplayName("Equal-weight alphabet is structurally valid")
-    void equalWeightsValid() {
+    private static void equalWeightsValid() {
         HuffmanTree tree = build(65, 1, 66, 1, 67, 1, 68, 1);
-        assertTrue(tree.isValid());
-        assertEquals(4, tree.symbolCount());
-        assertEquals(4, tree.weight());
+        expect(tree.isValid()).toBeTrue();
+        expect(tree.symbolCount()).toBe(4);
+        expect(tree.weight()).toBe(4);
     }
 
-    @Test
-    @DisplayName("Same input always produces same code table")
-    void equalWeightsDeterministic() {
+    private static void equalWeightsDeterministic() {
         List<int[]> weights = new ArrayList<>();
         for (int i = 0; i < 8; i++) weights.add(new int[]{i, 1});
         HuffmanTree t1 = HuffmanTree.build(new ArrayList<>(weights));
         HuffmanTree t2 = HuffmanTree.build(new ArrayList<>(weights));
-        assertEquals(t1.codeTable(), t2.codeTable());
+        expect(t1.codeTable()).toEqual(t2.codeTable());
     }
 
-    @Test
-    @DisplayName("Two equal-weight leaves: lower symbol (65) gets code '0'")
-    void equalWeightsLowerSymbolLeft() {
+    private static void equalWeightsLowerSymbolLeft() {
         HuffmanTree tree = build(65, 1, 66, 1);
         Map<Integer, String> table = tree.codeTable();
-        // Both have length 1; lower symbol (65) gets left branch ('0')
-        assertEquals(1, table.get(65).length());
-        assertEquals(1, table.get(66).length());
+        expect(table.get(65).length()).toBe(1);
+        expect(table.get(66).length()).toBe(1);
     }
 
-    // =========================================================================
-    // 8. isValid
-    // =========================================================================
-
-    @Test
-    @DisplayName("isValid() is true for a well-formed tree")
-    void isValidTrue() {
-        assertTrue(build(65, 3, 66, 2, 67, 1).isValid());
+    private static void isValidTrue() {
+        expect(build(65, 3, 66, 2, 67, 1).isValid()).toBeTrue();
     }
 
-    @Test
-    @DisplayName("isValid() is true for large tree (50 symbols)")
-    void isValidLarge() {
+    private static void isValidLarge() {
         List<int[]> weights = new ArrayList<>();
         for (int i = 0; i < 50; i++) weights.add(new int[]{i, i + 1});
-        assertTrue(HuffmanTree.build(weights).isValid());
+        expect(HuffmanTree.build(weights).isValid()).toBeTrue();
     }
 }

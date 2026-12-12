@@ -21,13 +21,29 @@ import json
 import os
 from collections import defaultdict
 
+def _external_dir(var="ADJ99_EXTERNAL_DIR"):
+    """Directory holding verdicts.json and verdicts_sonnet.json.
+
+    Item text removed 2026-12 because the source dataset's terms do not permit redistribution; re-fetch by ID from the official release to reproduce.
+    Fails loudly (never silently) when the directory is not supplied.
+    """
+    path = os.environ.get(var)
+    if not path or not os.path.isdir(path):
+        raise SystemExit(
+            f"{var} must point to a local directory with the removed benchmark-derived "
+            f"files (verdicts.json and verdicts_sonnet.json). Item text removed 2026-12 because the source dataset's terms do not permit redistribution; re-fetch by ID from the official release to reproduce."
+        )
+    return path
+
+
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 RESCORE = os.path.abspath(os.path.join(HERE, ".."))
 ARMS = ["plain-haiku", "plain-opus", "fw-haiku", "fw-opus"]
 
 cell_map = {c["idx"]: c for c in json.load(open(os.path.join(RESCORE, "cell_map.json")))}
-opus = {v["idx"]: v for v in json.load(open(os.path.join(RESCORE, "verdicts.json")))}
-sonnet = {v["idx"]: v for v in json.load(open(os.path.join(HERE, "verdicts_sonnet.json")))}
+opus = {v["idx"]: v for v in json.load(open(os.path.join(_external_dir(), "verdicts.json")))}
+sonnet = {v["idx"]: v for v in json.load(open(os.path.join(_external_dir(), "verdicts_sonnet.json")))}
 
 # Only cells both judges scored.
 both = sorted(set(opus) & set(sonnet))

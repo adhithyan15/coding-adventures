@@ -196,14 +196,19 @@ func (s *SkipList[T]) Range(min, max T, inclusive bool) []T {
 	return result
 }
 
+// FirstGreaterOrEqual returns the first stored value that is not less than
+// value in the caller-supplied comparator order. A nil receiver or a missing
+// successor returns the zero value and false.
 func (s *SkipList[T]) FirstGreaterOrEqual(value T) (T, bool) {
 	var zero T
-	for _, item := range s.ToSlice() {
-		if !s.less(item, value) {
-			return item, true
-		}
+	if s == nil {
+		return zero, false
 	}
-	return zero, false
+	candidate := s.lowerBound(value)
+	if candidate == nil {
+		return zero, false
+	}
+	return candidate.value, true
 }
 
 func (s *SkipList[T]) Equal(a, b T) bool {
@@ -215,17 +220,24 @@ func (s *SkipList[T]) equal(a, b T) bool {
 }
 
 func (s *SkipList[T]) find(value T) (*node[T], bool) {
+	current := s.lowerBound(value)
+	if current != nil && s.equal(current.value, value) {
+		return current, true
+	}
+	return nil, false
+}
+
+// lowerBound returns the first node that is not less than value. Following
+// indexed links from the highest populated level leaves current at the
+// predecessor, so one base-level link reaches the candidate.
+func (s *SkipList[T]) lowerBound(value T) *node[T] {
 	current := s.head
 	for level := s.level - 1; level >= 0; level-- {
 		for current.forward[level] != nil && s.less(current.forward[level].value, value) {
 			current = current.forward[level]
 		}
 	}
-	current = current.forward[0]
-	if current != nil && s.equal(current.value, value) {
-		return current, true
-	}
-	return nil, false
+	return current.forward[0]
 }
 
 func (s *SkipList[T]) randomLevel() int {

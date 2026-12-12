@@ -26,7 +26,12 @@ Test Organization
 
 from __future__ import annotations
 
-import pytest
+import re
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from typing import Any
+
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
 from lexer import Token, TokenType
 
 from python_lexer import (
@@ -35,7 +40,6 @@ from python_lexer import (
     create_python_lexer,
     tokenize_python,
 )
-
 
 # ============================================================================
 # Helpers — make assertions more readable
@@ -150,8 +154,7 @@ class TestAllVersions:
     assignment expression.
     """
 
-    @pytest.mark.parametrize("version", SUPPORTED_VERSIONS)
-    def test_version_tokenizes_assignment(self, version: str) -> None:
+    def _check_version_tokenizes_assignment(self, version: str) -> None:
         """Every version should be able to tokenize ``x = 1``.
 
         This is a smoke test: if the grammar file loads and the basic
@@ -165,8 +168,7 @@ class TestAllVersions:
         assert "INT" in types
         assert types[-1] == "EOF"
 
-    @pytest.mark.parametrize("version", SUPPORTED_VERSIONS)
-    def test_version_tokenizes_function_def(self, version: str) -> None:
+    def _check_version_tokenizes_function_def(self, version: str) -> None:
         """Every version should handle a simple function definition.
 
         ``def`` has been a keyword since Python 1.0, so all versions
@@ -397,12 +399,12 @@ class TestErrorHandling:
 
     def test_unsupported_version_raises(self) -> None:
         """Requesting an unsupported version should raise ValueError."""
-        with pytest.raises(ValueError, match="Unsupported Python version"):
+        with _raises(ValueError, match="Unsupported Python version"):
             tokenize_python("x = 1\n", version="4.0")
 
     def test_unsupported_version_message(self) -> None:
         """The error message should list supported versions."""
-        with pytest.raises(ValueError, match="Supported versions"):
+        with _raises(ValueError, match="Supported versions"):
             tokenize_python("x = 1\n", version="1.0")
 
 
@@ -509,3 +511,69 @@ class TestGrammarCaching:
         tokens_27 = tokenize_python("print\n", version="2.7")
         tokens_30 = tokenize_python("print\n", version="3.0")
         assert tokens_27[0].type != tokens_30[0].type
+
+
+@contextmanager
+def _raises(
+    exc_type: type[BaseException] | tuple[type[BaseException], ...],
+    match: str | None = None,
+) -> Iterator[None]:
+    """Assert that the block raises ``exc_type`` (optionally matching ``match``)."""
+    try:
+        yield
+    except exc_type as exc:
+        if match is not None and not re.search(match, str(exc)):
+            raise AssertionError(
+                f"Pattern {match!r} did not match {str(exc)!r}"
+            ) from exc
+        return
+    raise AssertionError(f"Expected {exc_type} to be raised")
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    """Adapt a plain assertion test function to a ``Suite`` callback."""
+
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def build_suite() -> Suite:
+    """Collect all Python lexer tests into a deterministic Suite."""
+    suite = Suite()
+    for attr_name, obj in list(globals().items()):
+        if attr_name.startswith("Test") and isinstance(obj, type):
+            for name, member in obj.__dict__.items():
+                if name.startswith("test_") and callable(member):
+
+                    def _call(cls: type[Any] = obj, method_name: str = name) -> None:
+                        getattr(cls(), method_name)()
+
+                    suite.add(f"{obj.__name__}.{name}", _wrap(_call))
+
+    for version in SUPPORTED_VERSIONS:
+
+        def _check_assign(ver: str = version) -> None:
+            TestAllVersions()._check_version_tokenizes_assignment(ver)
+
+        def _check_func(ver: str = version) -> None:
+            TestAllVersions()._check_version_tokenizes_function_def(ver)
+
+        suite.add(
+            f"TestAllVersions.test_version_tokenizes_assignment.{version}",
+            _wrap(_check_assign),
+        )
+        suite.add(
+            f"TestAllVersions.test_version_tokenizes_function_def.{version}",
+            _wrap(_check_func),
+        )
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))

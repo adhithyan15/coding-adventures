@@ -1,3 +1,2 @@
-uv venv --quiet --clear
-uv pip install -e ../compiler-ir -e ../beam-opcode-metadata -e ../beam-bytes-decoder -e ../beam-bytecode-encoder -e ".[dev]" --quiet
-.venv/bin/python -m pytest tests/ -v
+# build-tool: deps=python/beam-bytecode-encoder,python/beam-opcode-metadata,python/compiler-ir
+PYTHONPATH="src:../test-bootstrap/src:../compiler-ir/src:../beam-opcode-metadata/src:../beam-bytes-decoder/src:../beam-bytecode-encoder/src" python3 tests/run_tests.py

@@ -5,13 +5,12 @@ Covers: name, validate (valid + invalid IR), generate, protocol check, round-tri
 
 from __future__ import annotations
 
-import pytest
-
+from _harness import raises
 from codegen_core import CodeGenerator
 from compiler_ir import IrImmediate, IrInstruction, IrLabel, IrOp, IrProgram, IrRegister
-from ir_to_wasm_compiler import WASMCodeGenerator, WasmLoweringError
 from wasm_types import WasmModule
 
+from ir_to_wasm_compiler import WASMCodeGenerator, WasmLoweringError
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -73,7 +72,7 @@ class TestWASMCodeGenerator:
 
     def test_generate_bad_ir_raises(self) -> None:
         gen = WASMCodeGenerator()
-        with pytest.raises(Exception):
+        with raises(Exception):
             gen.generate(_bad_ir())
 
     def test_round_trip_validate_then_generate(self) -> None:

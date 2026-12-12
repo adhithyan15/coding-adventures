@@ -1,6 +1,6 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { generateKeypair as x25519PublicKey, x25519 } from "@coding-adventures/x25519";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import {
   ChannelMasterKey,
   KEY_GRANT_ERROR_CODES,
@@ -102,8 +102,16 @@ interface Fixture {
   stable_error_codes: KeyGrantErrorCode[];
 }
 
+const primaryFixtureUrl = new URL(
+  "../../../../fixtures/chief-of-staff-channel-key-grant/v1/manifest.json",
+  import.meta.url,
+);
+const compiledFixtureUrl = new URL(
+  "../../../../../fixtures/chief-of-staff-channel-key-grant/v1/manifest.json",
+  import.meta.url,
+);
 const fixture = JSON.parse(readFileSync(
-  new URL("../../../../fixtures/chief-of-staff-channel-key-grant/v1/manifest.json", import.meta.url),
+  existsSync(primaryFixtureUrl) ? primaryFixtureUrl : compiledFixtureUrl,
   "utf8",
 )) as Fixture;
 const signingSeed = fromHex(fixture.test_signing_key.seed_hex);
@@ -123,7 +131,7 @@ describe("D18Q shared grant fixture", () => {
     ]);
     expect(fixture.fixture_format).toBe("D18Q-channel-key-grant-fixtures-v1");
     expect(fixture.spec).toBe("code/specs/D18Q-chief-of-staff-channel-key-grant-profile.md");
-    expect(fixture.generator_blob_sha1).toMatch(/^[0-9a-f]{40}$/);
+    expect(/^[0-9a-f]{40}$/.test(fixture.generator_blob_sha1)).toBe(true);
     expect(fixture.warning).toContain("test-only");
     expect(fixture.warning).toContain("Never log");
     expect(fixture.constants).toEqual({
@@ -202,22 +210,21 @@ describe("D18Q shared grant fixture", () => {
       const epoch = BigInt(testCase.key_epoch);
       const receiverPrivateKey = fromHex(testCase.receiver_private_key_hex);
       const receiver = ReceiverKeyPair.fromPrivateKey(receiverPrivateKey);
-      expect(receiver.publicKey, `${testCase.name}: receiver public key`)
+      expect(receiver.publicKey)
         .toEqual(fromHex(testCase.receiver_public_key_hex));
       const ephemeralPrivateKey = fromHex(testCase.ephemeral_private_key_hex);
       const ephemeralPublicKey = x25519PublicKey(ephemeralPrivateKey);
-      expect(ephemeralPublicKey, `${testCase.name}: ephemeral public key`)
+      expect(ephemeralPublicKey)
         .toEqual(fromHex(testCase.ephemeral_public_key_hex));
       const sharedSecret = x25519(ephemeralPrivateKey, receiver.publicKey);
-      expect(sharedSecret, `${testCase.name}: shared secret`)
+      expect(sharedSecret)
         .toEqual(fromHex(testCase.shared_secret_hex));
-      expect(keyGrantHkdfSalt(testChannelId, epoch), `${testCase.name}: salt`)
+      expect(keyGrantHkdfSalt(testChannelId, epoch))
         .toEqual(fromBase64(testCase.hkdf_salt_b64));
-      expect(keyGrantHkdfInfo(receiverId), `${testCase.name}: info`)
+      expect(keyGrantHkdfInfo(receiverId))
         .toEqual(fromBase64(testCase.hkdf_info_b64));
       expect(
         keyGrantWrappingKey(sharedSecret, testChannelId, epoch, receiverId),
-        `${testCase.name}: wrapping key`,
       ).toEqual(fromHex(testCase.wrapping_key_hex));
       const fields = new KeyGrantFields(originatorId, receiverId, testChannelId, epoch);
       const cmk = ChannelMasterKey.fromBytes(fromHex(testCase.cmk_hex));
@@ -230,13 +237,13 @@ describe("D18Q shared grant fixture", () => {
         fromHex(testCase.wrapping_nonce_hex),
       );
       const record = fromBase64(testCase.d18g_b64);
-      expect(grantSerialize(grant), `${testCase.name}: D18G`).toEqual(record);
+      expect(grantSerialize(grant)).toEqual(record);
       expect(grant.wrappedCmk).toEqual(fromHex(testCase.wrapped_cmk_hex));
       expect(grant.originatorSignature).toEqual(fromHex(testCase.signature_hex));
       expect(keyGrantAad(grant)).toEqual(fromBase64(testCase.grant_aad_b64));
       expect(keyGrantSignatureInput(grant)).toEqual(fromBase64(testCase.signature_input_b64));
       const decoded = grantDeserialize(record);
-      expect(grantSerialize(decoded), `${testCase.name}: round trip`).toEqual(record);
+      expect(grantSerialize(decoded)).toEqual(record);
       expect(() => verifyGrantSignature(
         decoded, originatorId, receiverId, testChannelId, originatorPublicKey,
       )).not.toThrow();
@@ -356,12 +363,12 @@ describe("D18Q shared grant fixture", () => {
       } catch (error) {
         actual = errorCode(error);
       }
-      expect(actual, step.name).toBe(step.expected);
-      expect(String(state.latestEpoch), `${step.name}: latest`).toBe(step.latest_epoch);
+      expect(actual).toBe(step.expected);
+      expect(String(state.latestEpoch)).toBe(step.latest_epoch);
       const retained = [0n, 1n, 2n, 3n].filter((epoch) => {
         try { state.key(epoch).destroy(); return true; } catch { return false; }
       }).map(String);
-      expect(retained, `${step.name}: retained`).toEqual(step.retained_epochs);
+      expect(retained).toEqual(step.retained_epochs);
     }
     expectCode(() => state.key(BigInt(trace.missing_epoch)), trace.missing_epoch_error);
     expectCode(() => state.installGrant(new PortableKeyGrant({
@@ -522,7 +529,7 @@ function expectCode(operation: () => unknown, code: KeyGrantErrorCode, label?: s
     operation();
     throw new Error(`${label ?? code}: operation unexpectedly succeeded`);
   } catch (error) {
-    expect(errorCode(error), label).toBe(code);
+    expect(errorCode(error)).toBe(code);
   }
 }
 

@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from fractions import Fraction
 
+from _harness import register_module_tests
+from coding_adventures_test_bootstrap import Suite, run_main
 from symbolic_ir import IRInteger
 
 from cas_solve import solve_quadratic
@@ -54,3 +56,14 @@ def test_perfect_square_discriminant_with_rational_coeffs() -> None:
 
     assert IRRational(-1, 2) in out
     assert IRRational(1, 2) in out
+
+
+def register_tests(suite: Suite) -> None:
+    """Register all quadratic solver tests into ``suite``."""
+    register_module_tests(suite, "quadratic", globals())
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))

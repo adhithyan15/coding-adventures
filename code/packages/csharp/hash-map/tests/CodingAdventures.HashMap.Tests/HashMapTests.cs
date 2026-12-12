@@ -1,43 +1,69 @@
+using CodingAdventures.TestBootstrap.L0;
+using static CodingAdventures.TestBootstrap.L0.Assertions;
+
 namespace CodingAdventures.HashMap.Tests;
 
-public sealed class HashMapTests
+public static class HashMapTests
 {
-    [Fact]
-    public void CreatesReadsUpdatesAndDeletesImmutably()
+    public static int Main(string[] args)
     {
-        var empty = new HashMap<string, int>();
-        var filled = empty.Set("a", 1).Set("b", 2);
-
-        Assert.Equal(0, empty.Size);
-        Assert.Equal(2, filled.Size);
-        Assert.Equal(1, filled.Get("a"));
-        Assert.True(filled.Has("b"));
-
-        var updated = filled.Set("a", 3);
-        Assert.Equal(3, updated.Get("a"));
-        Assert.Equal(1, filled.Get("a"));
-
-        var removed = updated.Delete("a");
-        Assert.False(removed.Has("a"));
-        Assert.True(updated.Has("a"));
+        Suite suite = new();
+        Register(suite);
+        return RunMain.Run(suite, args);
     }
 
-    [Fact]
-    public void EnumeratesKeysValuesAndEntries()
+    private static void Check(Suite suite, string id, Action body)
     {
-        var map = HashMap<string, int>.FromEntries(
-        [
-            new KeyValuePair<string, int>("x", 1),
-            new KeyValuePair<string, int>("y", 2)
-        ]);
+        suite.Add(id, _ =>
+        {
+            try
+            {
+                body();
+                return Verdict.Pass;
+            }
+            catch (AssertionFailedException ex)
+            {
+                return Verdict.Fail(ex.FailureId, ex.Message);
+            }
+        });
+    }
 
-        Assert.Equal(["x", "y"], map.Keys());
-        Assert.Equal([1, 2], map.Values());
-        Assert.Equal(
-        [
-            new KeyValuePair<string, int>("x", 1),
-            new KeyValuePair<string, int>("y", 2)
-        ],
-        map.Entries());
+    public static void Register(Suite suite)
+    {
+        Check(suite, "hash-map/creates-reads-updates-and-deletes-immutably", () =>
+        {
+            var empty = new HashMap<string, int>();
+            var filled = empty.Set("a", 1).Set("b", 2);
+
+            Expect(empty.Size).ToBe(0);
+            Expect(filled.Size).ToBe(2);
+            Expect(filled.Get("a")).ToBe(1);
+            Expect(filled.Has("b")).ToBeTrue();
+
+            var updated = filled.Set("a", 3);
+            Expect(updated.Get("a")).ToBe(3);
+            Expect(filled.Get("a")).ToBe(1);
+
+            var removed = updated.Delete("a");
+            Expect(removed.Has("a")).ToBeFalse();
+            Expect(updated.Has("a")).ToBeTrue();
+        });
+
+        Check(suite, "hash-map/enumerates-keys-values-and-entries", () =>
+        {
+            var map = HashMap<string, int>.FromEntries(
+            [
+                new KeyValuePair<string, int>("x", 1),
+                new KeyValuePair<string, int>("y", 2)
+            ]);
+
+            Expect(map.Keys()).ToEqual(new[] { "x", "y" });
+            Expect(map.Values()).ToEqual(new[] { 1, 2 });
+
+            var entries = map.Entries();
+            Expect(entries).ToHaveLength(2);
+            Expect(entries[0]).ToBe(new KeyValuePair<string, int>("x", 1));
+            Expect(entries[1]).ToBe(new KeyValuePair<string, int>("y", 2));
+        });
     }
 }

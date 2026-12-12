@@ -10,7 +10,7 @@ operands give ``Option<Int>`` (R7).
 
 from __future__ import annotations
 
-import pytest
+import _harness as pytest
 
 from coding_adventures_warrant_oracle import levels as L
 from coding_adventures_warrant_oracle.errors import OracleError

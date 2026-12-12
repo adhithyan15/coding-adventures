@@ -100,10 +100,12 @@ ordering, resource limits, validation, and trace semantics.
 ## Development
 
 ```bash
-uv venv
-uv pip install -e ".[dev]"
-python -m pytest tests/ -v
+PYTHONPATH="src:../test-bootstrap/src" python3 tests/run_tests.py
 ```
+
+This runs the package's dependency-free TAP v14 suite through
+`coding_adventures_test_bootstrap`, including the shared deterministic-link
+conformance vectors.
 
 ## Specification
 

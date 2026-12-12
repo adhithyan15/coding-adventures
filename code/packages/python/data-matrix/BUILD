@@ -1,6 +1,2 @@
-uv venv --quiet --clear
-uv pip install -e ../paint-instructions --quiet
-uv pip install -e ../barcode-2d --quiet
-uv pip install -e ../gf256 --quiet
-uv pip install -e ".[dev]" --quiet
-.venv/bin/python -m pytest tests/ -v
+# build-tool: deps=python/test-bootstrap,python/paint-instructions,python/barcode-2d,python/gf256
+PYTHONPATH="src:../test-bootstrap/src:../paint-instructions/src:../barcode-2d/src:../gf256/src" python3 tests/run_tests.py

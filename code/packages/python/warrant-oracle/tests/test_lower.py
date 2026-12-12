@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from collections import Counter
 
-import pytest
+import _harness as pytest
 from conftest import ADOPTERS, TINY, V1_CORPUS, adopter_bytes
 
 from coding_adventures_warrant_oracle.errors import OracleError

@@ -47,7 +47,7 @@ import {
   type IRNode,
 } from "@coding-adventures/symbolic-ir";
 
-import { GAMMA_FUNC } from "./index";
+import { GAMMA_FUNC } from "./index.js";
 
 // π / %e as IR symbols (MACSYMA convention).
 const PI = sym("%pi");

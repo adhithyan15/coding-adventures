@@ -19,7 +19,7 @@ from __future__ import annotations
 import hashlib
 import json
 
-import pytest
+import _harness as pytest
 
 from coding_adventures_warrant_oracle import conformance as C
 from coding_adventures_warrant_oracle import domains as D

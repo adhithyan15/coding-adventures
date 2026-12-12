@@ -1,0 +1,12 @@
+# BVM-VER-03a: binds the real public enum and free function.
+package board_vm_ir
+revision 0.1.0
+spec code/specs/board-vm-ir.warrant
+output code/packages/rust/board-vm-ir/tests/generated/warrant_evidence.rs
+seed 0x01
+property_cases 256
+fuzz_iterations 5000
+negctl_fuzz_iterations 1000
+exhaustive_budget 65536
+enum Op path=board_vm_ir::Op ctors=Halt,Nop,PushFalse,PushTrue,PushU8(0:u8),PushU16(0:u16),PushU32(0:u32),PushI16(0:i16),PushBytes(offset:u16,len:u8),Dup,Drop,Swap,Over,JumpS8(0:i8),JumpIfFalseS8(0:i8),JumpIfTrueS8(0:i8),CallU8(0:u8),CallU16(0:u16),ReturnTop
+op called_capability export=called_capability args=Op ret=opt<u16> faults=flip-result-bit

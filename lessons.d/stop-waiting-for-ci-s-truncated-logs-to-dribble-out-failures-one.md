@@ -1,3 +1,7 @@
+---
+category: CI & GitHub Actions
+---
+
 # Stop waiting for CI's truncated logs to dribble out failures one round at a time — run the build tool's own detection locally against the same diff base
 
 Four consecutive CI rounds on PR #11553 each fixed a batch of Windows failures

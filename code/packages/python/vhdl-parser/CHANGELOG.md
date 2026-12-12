@@ -2,6 +2,12 @@
 
 All notable changes to the VHDL Parser package will be documented in this file.
 
+## [Unreleased]
+
+### Changed
+
+- Migrated test runner from `pytest` / `pytest-cov` to `coding_adventures_test_bootstrap` TAP v14 runner.
+
 ## [0.1.0] - 2026-03-22
 
 ### Added

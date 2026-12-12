@@ -1,5 +1,10 @@
 # Changelog — trie (Kotlin)
 
+## [Unreleased]
+
+### Changed
+- Migrated unit tests off JUnit 5 / `kotlin.test` onto internal `kotlin/test-bootstrap` (`Suite`, `L0Runner`, `expect`, TAP v14 output) and updated `BUILD` / `BUILD_windows` with the shared `jvm-test-bootstrap.lock`.
+
 ## [0.1.0] — 2026-04-25
 
 ### Added

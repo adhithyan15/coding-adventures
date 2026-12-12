@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import {
   makeFuncType,
   ValueType,
@@ -18,6 +18,8 @@ function constExpr(value: number): Uint8Array {
   const end = getOpcodeByName("end")!.opcode;
   return new Uint8Array([i32Const, ...encodeSigned(value), end]);
 }
+
+const WasmEncodeErrorCtor = WasmEncodeError as unknown as new (...args: unknown[]) => Error;
 
 describe("encodeModule", () => {
   it("encodes a simple exported function into a valid wasm binary", () => {
@@ -215,8 +217,9 @@ describe("encodeModule", () => {
       },
     });
 
-    expect(() => encodeModule(module)).toThrowError(
-      new WasmEncodeError("function imports require a numeric type index"),
+    expect(() => encodeModule(module)).toThrow(WasmEncodeErrorCtor);
+    expect(() => encodeModule(module)).toThrow(
+      "function imports require a numeric type index",
     );
   });
 
@@ -229,8 +232,9 @@ describe("encodeModule", () => {
       typeInfo: 0,
     });
 
-    expect(() => encodeModule(module)).toThrowError(
-      new WasmEncodeError("unsupported import kind: 99"),
+    expect(() => encodeModule(module)).toThrow(WasmEncodeErrorCtor);
+    expect(() => encodeModule(module)).toThrow(
+      "unsupported import kind: 99",
     );
   });
 });

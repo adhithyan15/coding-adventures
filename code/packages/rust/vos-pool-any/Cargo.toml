@@ -1,0 +1,30 @@
+[package]
+name = "vos-pool-any"
+version = "0.1.0"
+edition = "2021"
+publish = false # evidence-only: never published or shipped (SH16)
+description = "Evidence-only full-choice pool-any implementation of vos-pool-contract at B = 8"
+
+[lib]
+name = "vos_pool_any"
+path = "src/lib.rs"
+
+[features]
+ghost = []
+
+[dependencies]
+vos-pool-contract = { path = "../vos-pool-contract" }
+
+[dev-dependencies]
+coding_adventures_sha256 = { path = "../sha256" }
+coding_adventures_test_bootstrap = { path = "../test-bootstrap" }
+
+[[test]]
+name = "warrant_evidence"
+path = "tests/warrant_evidence.rs"
+harness = false
+required-features = ["ghost"]
+
+[[test]]
+name = "behaviour"
+path = "tests/behaviour.rs"

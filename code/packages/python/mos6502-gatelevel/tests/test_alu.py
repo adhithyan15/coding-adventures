@@ -2,13 +2,11 @@
 
 from __future__ import annotations
 
-import pytest
-
 from mos6502_gatelevel.alu import (
     ALUResult6502,
     add8,
-    asl8,
     and8,
+    asl8,
     bit8,
     compare8,
     daa_adc,
@@ -22,7 +20,6 @@ from mos6502_gatelevel.alu import (
     sub8,
     xor8,
 )
-
 
 # ── ALUResult6502 ─────────────────────────────────────────────────────────────
 

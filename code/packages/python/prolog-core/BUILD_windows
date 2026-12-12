@@ -1,3 +1,2 @@
-uv venv .venv --quiet --no-project --clear
-uv pip install --python .venv -e ../symbol-core -e ../logic-core -e ../logic-engine -e .[dev]
-.venv\Scripts\python -m pytest tests/ -v
+REM # build-tool: deps=python/symbol-core,python/logic-core,python/logic-engine
+set PYTHONPATH=src;..\test-bootstrap\src;..\symbol-core\src;..\logic-core\src;..\logic-engine\src&& python tests\test_prolog_core.py

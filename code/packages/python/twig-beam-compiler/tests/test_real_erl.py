@@ -8,14 +8,11 @@ twig-clr-compiler factorial test on real ``dotnet``.
 
 from __future__ import annotations
 
-import pytest
+from _harness import skip_unless
 
 from twig_beam_compiler import erl_available, run_source
 
-requires_erl = pytest.mark.skipif(
-    not erl_available(),
-    reason="erl not on PATH",
-)
+requires_erl = skip_unless(erl_available())
 
 
 # ── Arithmetic ─────────────────────────────────────────────────────────────

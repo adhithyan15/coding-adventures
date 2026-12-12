@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import { InvalidItfInputError, encodeItf, normalizeItf } from "../src/index.js";
 
 interface FixtureCase {

@@ -2,7 +2,7 @@
  * Tests for BLAS data types: Vector, Matrix, enums, and conversion utilities.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import {
   Vector,
   Matrix,

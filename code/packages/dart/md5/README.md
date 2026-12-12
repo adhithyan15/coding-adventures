@@ -48,6 +48,6 @@ with `& 0xFFFFFFFF`.
 ## Running the tests
 
 ```
-dart pub get
-dart test
+dart pub get --offline
+dart run test/md5_test.dart
 ```

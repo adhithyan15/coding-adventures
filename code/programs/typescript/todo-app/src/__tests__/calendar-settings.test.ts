@@ -18,7 +18,7 @@
  *   2026-03-22 = Sunday
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "./test-utils.js";
 import {
   isWorkingDay,
   workingHoursOnDate,

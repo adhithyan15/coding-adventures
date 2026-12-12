@@ -1,0 +1,283 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "HOS03f virtual I/O profile cases",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "cases"],
+  "properties": {
+    "schemaVersion": {"const": 1},
+    "cases": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 2,
+      "items": {"$ref": "#/$defs/case"},
+      "allOf": [
+        {
+          "contains": {
+            "properties": {"profile": {"const": "virtual-readiness-v1"}},
+            "required": ["profile"]
+          },
+          "minContains": 1,
+          "maxContains": 1
+        },
+        {
+          "contains": {
+            "properties": {"profile": {"const": "virtual-completion-v1"}},
+            "required": ["profile"]
+          },
+          "minContains": 1,
+          "maxContains": 1
+        }
+      ]
+    }
+  },
+  "$defs": {
+    "identifier": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._-]{1,32}$"
+    },
+    "integer": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+    },
+    "bytes": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 1048576
+    },
+    "case": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "profile",
+        "stimuli",
+        "budgets",
+        "restoreAfterBudget",
+        "expectedTick",
+        "expectedState",
+        "expectedEffects"
+      ],
+      "properties": {
+        "profile": {
+          "enum": ["virtual-readiness-v1", "virtual-completion-v1"]
+        },
+        "stimuli": {
+          "type": "array",
+          "minItems": 1,
+          "items": {"$ref": "#/$defs/stimulus"}
+        },
+        "budgets": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 8,
+          "items": {"type": "integer", "minimum": 1, "maximum": 100000}
+        },
+        "restoreAfterBudget": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "expectedTick": {"$ref": "#/$defs/integer"},
+        "expectedState": {"type": "object"},
+        "expectedEffects": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/effect"}
+        }
+      }
+    },
+    "effect": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["tick", "profile", "kind", "data"],
+      "properties": {
+        "tick": {"$ref": "#/$defs/integer"},
+        "profile": {"type": "string"},
+        "kind": {"type": "string", "minLength": 1},
+        "data": {"type": "object"}
+      }
+    },
+    "stimulus": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "data"],
+          "properties": {
+            "kind": {"const": "descriptor.open"},
+            "data": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["id", "interest", "writable"],
+              "properties": {
+                "id": {"$ref": "#/$defs/identifier"},
+                "interest": {
+                  "enum": [["read"], ["write"], ["read", "write"]]
+                },
+                "writable": {"type": "boolean"}
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "data"],
+          "properties": {
+            "kind": {"const": "descriptor.open"},
+            "data": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["id"],
+              "properties": {"id": {"$ref": "#/$defs/identifier"}}
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "data"],
+          "properties": {
+            "kind": {"const": "readiness.inject"},
+            "data": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["id", "bytes"],
+              "properties": {
+                "id": {"$ref": "#/$defs/identifier"},
+                "bytes": {"$ref": "#/$defs/bytes"}
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "data"],
+          "properties": {
+            "kind": {"const": "readiness.set-writable"},
+            "data": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["id", "writable"],
+              "properties": {
+                "id": {"$ref": "#/$defs/identifier"},
+                "writable": {"type": "boolean"}
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "data"],
+          "properties": {
+            "kind": {"const": "read.consume"},
+            "data": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["id", "bytes"],
+              "properties": {
+                "id": {"$ref": "#/$defs/identifier"},
+                "bytes": {"$ref": "#/$defs/bytes"}
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "data"],
+          "properties": {
+            "kind": {"const": "descriptor.close"},
+            "data": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["id"],
+              "properties": {"id": {"$ref": "#/$defs/identifier"}}
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "data"],
+          "properties": {
+            "kind": {"const": "readiness.poll"},
+            "data": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["maxEvents"],
+              "properties": {
+                "maxEvents": {"type": "integer", "minimum": 1, "maximum": 16}
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "data"],
+          "properties": {
+            "kind": {"const": "request.submit"},
+            "data": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["id", "descriptor", "operation", "delay", "resultBytes"],
+              "properties": {
+                "id": {"$ref": "#/$defs/identifier"},
+                "descriptor": {"$ref": "#/$defs/identifier"},
+                "operation": {"enum": ["read", "write"]},
+                "delay": {"type": "integer", "minimum": 1, "maximum": 1048576},
+                "resultBytes": {"$ref": "#/$defs/bytes"}
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "data"],
+          "properties": {
+            "kind": {"const": "request.cancel"},
+            "data": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["id"],
+              "properties": {"id": {"$ref": "#/$defs/identifier"}}
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "data"],
+          "properties": {
+            "kind": {"const": "clock.advance"},
+            "data": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["to"],
+              "properties": {"to": {"$ref": "#/$defs/integer"}}
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "data"],
+          "properties": {
+            "kind": {"const": "completion.dequeue"},
+            "data": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["maxItems"],
+              "properties": {
+                "maxItems": {"type": "integer", "minimum": 1, "maximum": 16}
+              }
+            }
+          }
+        }
+      ]
+    }
+  }
+}

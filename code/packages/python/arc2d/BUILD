@@ -1,6 +1,2 @@
-uv venv --quiet --clear
-uv pip install --no-deps -e ../trig --quiet
-uv pip install --no-deps -e ../point2d --quiet
-uv pip install --no-deps -e ../bezier2d --quiet
-uv pip install -e ".[dev]" --quiet
-.venv/bin/python -m pytest tests/ -v
+# build-tool: deps=python/test-bootstrap,python/trig,python/point2d,python/bezier2d
+PYTHONPATH="src:../trig/src:../point2d/src:../bezier2d/src:../test-bootstrap/src" python3 tests/test_arc2d.py

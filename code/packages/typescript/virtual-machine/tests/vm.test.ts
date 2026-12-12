@@ -11,7 +11,7 @@
  *     3. Assert: Check the stack, variables, output, and traces.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 
 import {
   OpCode,
@@ -28,6 +28,12 @@ import {
   InvalidOpcodeError,
   InvalidOperandError,
 } from "../src/index.js";
+function errClass<T extends Error>(
+  ctor: abstract new (...args: never[]) => T,
+): new (...args: unknown[]) => Error {
+  return ctor as unknown as new (...args: unknown[]) => Error;
+}
+
 
 // =========================================================================
 // Helpers
@@ -97,14 +103,14 @@ describe("TestLoadConst", () => {
         [{ opcode: OpCode.LOAD_CONST, operand: 5 }, { opcode: OpCode.HALT }],
         [42],
       ),
-    ).toThrow(InvalidOperandError);
+    ).toThrow(errClass(InvalidOperandError));
   });
 
   it("should throw InvalidOperandError when operand is missing", () => {
     /** LOAD_CONST without an operand should raise an error. */
     expect(() =>
       run([{ opcode: OpCode.LOAD_CONST }, { opcode: OpCode.HALT }]),
-    ).toThrow(InvalidOperandError);
+    ).toThrow(errClass(InvalidOperandError));
   });
 });
 
@@ -129,7 +135,7 @@ describe("TestPop", () => {
     /** POP on an empty stack should raise StackUnderflowError. */
     expect(() =>
       run([{ opcode: OpCode.POP }, { opcode: OpCode.HALT }]),
-    ).toThrow(StackUnderflowError);
+    ).toThrow(errClass(StackUnderflowError));
   });
 });
 
@@ -153,7 +159,7 @@ describe("TestDup", () => {
     /** DUP on an empty stack should raise StackUnderflowError. */
     expect(() =>
       run([{ opcode: OpCode.DUP }, { opcode: OpCode.HALT }]),
-    ).toThrow(StackUnderflowError);
+    ).toThrow(errClass(StackUnderflowError));
   });
 });
 
@@ -203,7 +209,7 @@ describe("TestAdd", () => {
         ],
         [42],
       ),
-    ).toThrow(StackUnderflowError);
+    ).toThrow(errClass(StackUnderflowError));
   });
 });
 
@@ -300,7 +306,7 @@ describe("TestDiv", () => {
         ],
         [10, 0],
       ),
-    ).toThrow(DivisionByZeroError);
+    ).toThrow(errClass(DivisionByZeroError));
   });
 
   it("should produce correct quotient for exact division", () => {
@@ -349,7 +355,7 @@ describe("TestNamedVariables", () => {
         null,
         ["x"],
       ),
-    ).toThrow(UndefinedNameError);
+    ).toThrow(errClass(UndefinedNameError));
   });
 
   it("should overwrite previous value on re-store", () => {
@@ -382,7 +388,7 @@ describe("TestNamedVariables", () => {
         [42],
         ["x"],
       ),
-    ).toThrow(InvalidOperandError);
+    ).toThrow(errClass(InvalidOperandError));
   });
 
   it("should throw InvalidOperandError for out-of-range LOAD_NAME index", () => {
@@ -393,7 +399,7 @@ describe("TestNamedVariables", () => {
         null,
         ["x"],
       ),
-    ).toThrow(InvalidOperandError);
+    ).toThrow(errClass(InvalidOperandError));
   });
 });
 
@@ -435,7 +441,7 @@ describe("TestLocalVariables", () => {
     /** LOAD_LOCAL from an uninitialized slot should raise an error. */
     expect(() =>
       run([{ opcode: OpCode.LOAD_LOCAL, operand: 0 }, { opcode: OpCode.HALT }]),
-    ).toThrow(InvalidOperandError);
+    ).toThrow(errClass(InvalidOperandError));
   });
 
   it("should auto-grow the locals array for high index", () => {
@@ -464,14 +470,14 @@ describe("TestLocalVariables", () => {
         ],
         [42],
       ),
-    ).toThrow(InvalidOperandError);
+    ).toThrow(errClass(InvalidOperandError));
   });
 
   it("should throw InvalidOperandError for LOAD_LOCAL with missing operand", () => {
     /** LOAD_LOCAL without an operand should raise InvalidOperandError. */
     expect(() =>
       run([{ opcode: OpCode.LOAD_LOCAL }, { opcode: OpCode.HALT }]),
-    ).toThrow(InvalidOperandError);
+    ).toThrow(errClass(InvalidOperandError));
   });
 });
 
@@ -602,7 +608,7 @@ describe("TestJump", () => {
     /** JUMP without an operand should raise InvalidOperandError. */
     expect(() =>
       run([{ opcode: OpCode.JUMP }, { opcode: OpCode.HALT }]),
-    ).toThrow(InvalidOperandError);
+    ).toThrow(errClass(InvalidOperandError));
   });
 });
 
@@ -776,7 +782,7 @@ describe("TestPrint", () => {
   it("should throw StackUnderflowError on empty stack", () => {
     expect(() =>
       run([{ opcode: OpCode.PRINT }, { opcode: OpCode.HALT }]),
-    ).toThrow(StackUnderflowError);
+    ).toThrow(errClass(StackUnderflowError));
   });
 });
 
@@ -855,7 +861,7 @@ describe("TestFunctions", () => {
         null,
         ["no_such_func"],
       ),
-    ).toThrow(UndefinedNameError);
+    ).toThrow(errClass(UndefinedNameError));
   });
 
   it("should throw VMError for non-callable", () => {
@@ -868,7 +874,7 @@ describe("TestFunctions", () => {
       null,
       ["not_func"],
     );
-    expect(() => vm.execute(code)).toThrow(VMError);
+    expect(() => vm.execute(code)).toThrow(errClass(VMError));
   });
 
   it("should treat RETURN at top level as HALT", () => {
@@ -994,13 +1000,13 @@ describe("TestErrors", () => {
   it("should throw StackUnderflowError on arithmetic with empty stack", () => {
     expect(() =>
       run([{ opcode: OpCode.SUB }, { opcode: OpCode.HALT }]),
-    ).toThrow(StackUnderflowError);
+    ).toThrow(errClass(StackUnderflowError));
   });
 
   it("should throw StackUnderflowError on comparison with empty stack", () => {
     expect(() =>
       run([{ opcode: OpCode.CMP_EQ }, { opcode: OpCode.HALT }]),
-    ).toThrow(StackUnderflowError);
+    ).toThrow(errClass(StackUnderflowError));
   });
 
   it("should throw InvalidOpcodeError for unknown opcode", () => {
@@ -1016,7 +1022,7 @@ describe("TestErrors", () => {
       names: [],
     };
     const vm = new VirtualMachine();
-    expect(() => vm.execute(code)).toThrow(InvalidOpcodeError);
+    expect(() => vm.execute(code)).toThrow(errClass(InvalidOpcodeError));
   });
 });
 
@@ -1315,13 +1321,13 @@ describe("TestEdgeCases", () => {
   it("MUL on empty stack should throw StackUnderflowError", () => {
     expect(() =>
       run([{ opcode: OpCode.MUL }, { opcode: OpCode.HALT }]),
-    ).toThrow(StackUnderflowError);
+    ).toThrow(errClass(StackUnderflowError));
   });
 
   it("DIV on empty stack should throw StackUnderflowError", () => {
     expect(() =>
       run([{ opcode: OpCode.DIV }, { opcode: OpCode.HALT }]),
-    ).toThrow(StackUnderflowError);
+    ).toThrow(errClass(StackUnderflowError));
   });
 
   it("should produce DIVISION BY ZERO description for div-by-zero case", () => {

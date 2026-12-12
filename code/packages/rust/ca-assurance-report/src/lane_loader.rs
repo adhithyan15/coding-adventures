@@ -1187,6 +1187,7 @@ fn render_canonical(value: &JsonValue, depth: usize, out: &mut String) {
                 out.push_str(&format!("{n}"));
             }
         }
+        JsonValue::InexactNumber(number) => out.push_str(number.raw_token()),
         JsonValue::String(s) => escape_canonical(s, out),
         JsonValue::Array(items) if items.is_empty() => out.push_str("[]"),
         JsonValue::Array(items) => {

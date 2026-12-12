@@ -275,10 +275,38 @@ final class FuzzHandleTests: XCTestCase {
             try go(300) // 300 identical labels
         }
         XCTAssertEqual(r.crashes.first?.frames, ["rec___" + "_"])
-        let deep = try run { _, h in
-            func go(_ n: Int) throws { if n == 0 { throw FuzzSupport.Boom() }; try h.scope("f\(n % 100)") { try go(n - 1) } }
-            try go(6000) // deeper than the 4,096 recorded scopes; the body still runs
+        XCTAssertEqual(Handle.maxLabelDepth, 4096)
+
+        // Windows' test runner stack overflows before the 6,000-deep recursion
+        // reaches the scope cap on its default thread. Keep the stress case and
+        // its report assertions intact, but give only this worker a larger stack.
+        let deepResult = Box<Result<FuzzReport, Error>?>(nil)
+        let deepScopeAttempts = Box(0)
+        let finished = DispatchSemaphore(value: 0)
+        let deepThread = Thread {
+            deepResult.value = Result {
+                try self.run { _, h in
+                    func go(_ n: Int) throws {
+                        if n == 0 { throw FuzzSupport.Boom() }
+                        try h.scope("f\(n % 100)") {
+                            deepScopeAttempts.value += 1
+                            try go(n - 1)
+                        }
+                    }
+                    try go(6000) // deeper than the 4,096 recorded scopes; the body still runs
+                }
+            }
+            finished.signal()
         }
+        deepThread.stackSize = 32 * 1024 * 1024
+        deepThread.start()
+        guard finished.wait(timeout: .now() + 30) == .success else {
+            deepThread.cancel()
+            XCTFail("the deep scope worker did not finish")
+            return
+        }
+        let deep = try XCTUnwrap(deepResult.value).get()
+        XCTAssertEqual(deepScopeAttempts.value, 6000, "all scope bodies run beyond the recording cap")
         XCTAssertLessThanOrEqual(deep.crashes.first?.frames.count ?? 999, 64)
         XCTAssertEqual(deep.crashes.count, 1)
         XCTAssertFalse(deep.crashes[0].frames.contains { $0.contains(":") })

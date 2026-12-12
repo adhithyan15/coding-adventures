@@ -1,41 +1,39 @@
+import 'dart:io';
 import 'dart:math';
+
 import 'package:coding_adventures_starlark_compiler/starlark_compiler.dart';
-import 'package:test/test.dart';
+import 'package:coding_adventures_test_bootstrap/test_bootstrap.dart';
 
-void main() {
-  group('Opcode Enumeration & Properties', () {
-    test('defines exactly 61 opcodes', () {
-      expect(Op.values.length, equals(61));
-      expect(expectedOpcodeCount, equals(61));
-    });
-
-    test('all opcodes have valid 8-bit unsigned byte values', () {
+void registerStarlarkCompilerTests(Suite suite) {
+  suite
+    ..add('opcode_enumeration/defines-exactly-61-opcodes', (_) {
+      expect(Op.values.length).toBe(61);
+      expect(expectedOpcodeCount).toBe(61);
+      return const Pass();
+    })
+    ..add('opcode_enumeration/valid-8-bit-unsigned-byte-values', (_) {
       for (final op in Op.values) {
-        expect(op.byteValue, inInclusiveRange(0x01, 0xFF));
-        expect(opByte(op), equals(op.byteValue));
-        expect(op.symbol, isNotEmpty);
-        expect(opSymbol(op), equals(op.symbol));
-        expect(op.toString(), equals(op.symbol));
+        expect(op.byteValue >= 0x01 && op.byteValue <= 0xFF).toBeTruthy();
+        expect(opByte(op)).toBe(op.byteValue);
+        expect(op.symbol.isNotEmpty).toBeTruthy();
+        expect(opSymbol(op)).toBe(op.symbol);
+        expect(op.toString()).toBe(op.symbol);
       }
-    });
-
-    test('all opcodes match their category high nibbles', () {
+      return const Pass();
+    })
+    ..add('opcode_enumeration/matches-category-high-nibbles', (_) {
       for (final op in Op.values) {
         final expectedNibble = (op.byteValue >> 4) & 0x0F;
-        expect(op.category.nibble, equals(expectedNibble),
-            reason: 'Op ${op.symbol} (0x${op.byteValue.toRadixString(16)}) '
-                'nibble mismatch with category ${op.category.id}');
-        expect(opCategory(op), equals(op.category));
+        expect(op.category.nibble).toBe(expectedNibble);
+        expect(opCategory(op)).toBe(op.category);
       }
-    });
-  });
-
-  group('OpCategory Enumeration & Properties', () {
-    test('defines exactly 12 categories', () {
-      expect(OpCategory.values.length, equals(12));
-    });
-
-    test('categories expose snake_case and camelCase identifiers', () {
+      return const Pass();
+    })
+    ..add('op_category/defines-exactly-12-categories', (_) {
+      expect(OpCategory.values.length).toBe(12);
+      return const Pass();
+    })
+    ..add('op_category/exposes-snake-and-camel-identifiers', (_) {
       const expectedPairs = <OpCategory, (String, String)>{
         OpCategory.stack: ('stack', 'stack'),
         OpCategory.variable: ('variable', 'variable'),
@@ -46,7 +44,7 @@ void main() {
         OpCategory.collection: ('collection', 'collection'),
         OpCategory.subscriptAttribute: (
           'subscript_attribute',
-          'subscriptAttribute'
+          'subscriptAttribute',
         ),
         OpCategory.iteration: ('iteration', 'iteration'),
         OpCategory.module: ('module', 'module'),
@@ -56,230 +54,218 @@ void main() {
 
       for (final category in OpCategory.values) {
         final expected = expectedPairs[category]!;
-        expect(category.id, equals(expected.$1));
-        expect(category.camelName, equals(expected.$2));
-        expect(category.toString(), equals(category.id));
+        expect(category.id).toBe(expected.$1);
+        expect(category.camelName).toBe(expected.$2);
+        expect(category.toString()).toBe(category.id);
       }
-    });
-  });
-
-  group('Public Provider Functions & Defensive Copying', () {
-    test('allOps returns exactly 61 opcodes in canonical order', () {
+      return const Pass();
+    })
+    ..add('provider_functions/allOps-returns-61-in-canonical-order', (_) {
       final ops = allOps();
-      expect(ops.length, equals(61));
-      expect(ops, equals(Op.values));
+      expect(ops.length).toBe(61);
+      expect(ops.length).toBe(Op.values.length);
+      for (var i = 0; i < ops.length; i++) {
+        expect(ops[i]).toBe(Op.values[i]);
+      }
 
       // Assert defensive copy
       ops.clear();
-      expect(ops, isEmpty);
-      expect(allOps().length, equals(61));
-    });
-
-    test('opFromByte resolves all 61 assigned opcodes', () {
+      expect(ops.isEmpty).toBeTruthy();
+      expect(allOps().length).toBe(61);
+      return const Pass();
+    })
+    ..add('provider_functions/opFromByte-resolves-all-61-opcodes', (_) {
       for (final op in Op.values) {
         final resolved = opFromByte(op.byteValue);
-        expect(resolved, equals(op));
+        expect(resolved).toBe(op);
       }
-    });
-
-    test('opFromByte returns null for unassigned byte holes and out of range',
-        () {
-      expect(opFromByte(-1), isNull);
-      expect(opFromByte(256), isNull);
-      expect(opFromByte(1000), isNull);
-      expect(opFromByte(0x00), isNull); // 0x00 is unassigned hole
-      expect(opFromByte(0x07), isNull); // Hole in stack group
-      expect(opFromByte(0x16), isNull); // Hole in variable group
-      expect(opFromByte(0xFE), isNull); // Hole before halt
-    });
-
-    test('opCategoryFromByte returns correct category or null for holes', () {
-      expect(opCategoryFromByte(0x01), equals(OpCategory.stack));
-      expect(opCategoryFromByte(0x20), equals(OpCategory.arithmetic));
-      expect(opCategoryFromByte(0xFF), equals(OpCategory.vmControl));
-      expect(opCategoryFromByte(0x00), isNull);
-      expect(opCategoryFromByte(-1), isNull);
-      expect(opCategoryFromByte(256), isNull);
-    });
-
-    test('opFromSymbol resolves all 61 symbols and returns null for unknown',
-        () {
+      return const Pass();
+    })
+    ..add('provider_functions/opFromByte-returns-null-for-holes-and-oob', (_) {
+      expect(opFromByte(-1)).toBeNull();
+      expect(opFromByte(256)).toBeNull();
+      expect(opFromByte(1000)).toBeNull();
+      expect(opFromByte(0x00)).toBeNull(); // 0x00 is unassigned hole
+      expect(opFromByte(0x07)).toBeNull(); // Hole in stack group
+      expect(opFromByte(0x16)).toBeNull(); // Hole in variable group
+      expect(opFromByte(0xFE)).toBeNull(); // Hole before halt
+      return const Pass();
+    })
+    ..add('provider_functions/opCategoryFromByte-returns-category-or-null',
+        (_) {
+      expect(opCategoryFromByte(0x01)).toBe(OpCategory.stack);
+      expect(opCategoryFromByte(0x20)).toBe(OpCategory.arithmetic);
+      expect(opCategoryFromByte(0xFF)).toBe(OpCategory.vmControl);
+      expect(opCategoryFromByte(0x00)).toBeNull();
+      expect(opCategoryFromByte(-1)).toBeNull();
+      expect(opCategoryFromByte(256)).toBeNull();
+      return const Pass();
+    })
+    ..add('provider_functions/opFromSymbol-resolves-all-61-or-null', (_) {
       for (final op in Op.values) {
-        expect(opFromSymbol(op.symbol), equals(op));
+        expect(opFromSymbol(op.symbol)).toBe(op);
       }
-      expect(opFromSymbol('Unknown'), isNull);
-      expect(opFromSymbol(''), isNull);
-      expect(opFromSymbol('loadconst'), isNull); // case sensitive
-    });
-  });
-
-  group('Operator Mappings & Fresh-Map Ownership', () {
-    test('binaryOpMap contains 12 operators and enforces fresh-map ownership',
-        () {
+      expect(opFromSymbol('Unknown')).toBeNull();
+      expect(opFromSymbol('')).toBeNull();
+      expect(opFromSymbol('loadconst')).toBeNull(); // case sensitive
+      return const Pass();
+    })
+    ..add('operator_mappings/binaryOpMap-12-operators-fresh-map', (_) {
       final map = binaryOpMap();
-      expect(map.length, equals(12));
-      expect(map['+'], equals(Op.add));
-      expect(map['-'], equals(Op.sub));
-      expect(map['*'], equals(Op.mul));
-      expect(map['/'], equals(Op.div));
-      expect(map['//'], equals(Op.floorDiv));
-      expect(map['%'], equals(Op.mod));
-      expect(map['**'], equals(Op.power));
-      expect(map['&'], equals(Op.bitAnd));
-      expect(map['|'], equals(Op.bitOr));
-      expect(map['^'], equals(Op.bitXor));
-      expect(map['<<'], equals(Op.lShift));
-      expect(map['>>'], equals(Op.rShift));
+      expect(map.length).toBe(12);
+      expect(map['+']).toBe(Op.add);
+      expect(map['-']).toBe(Op.sub);
+      expect(map['*']).toBe(Op.mul);
+      expect(map['/']).toBe(Op.div);
+      expect(map['//']).toBe(Op.floorDiv);
+      expect(map['%']).toBe(Op.mod);
+      expect(map['**']).toBe(Op.power);
+      expect(map['&']).toBe(Op.bitAnd);
+      expect(map['|']).toBe(Op.bitOr);
+      expect(map['^']).toBe(Op.bitXor);
+      expect(map['<<']).toBe(Op.lShift);
+      expect(map['>>']).toBe(Op.rShift);
 
       // Test mutation isolation
       map.clear();
-      expect(binaryOpMap().length, equals(12));
-      expect(binaryOpcode('+'), equals(Op.add));
-    });
-
-    test('compareOpMap contains 8 operators and enforces fresh-map ownership',
-        () {
+      expect(binaryOpMap().length).toBe(12);
+      expect(binaryOpcode('+')).toBe(Op.add);
+      return const Pass();
+    })
+    ..add('operator_mappings/compareOpMap-8-operators-fresh-map', (_) {
       final map = compareOpMap();
-      expect(map.length, equals(8));
-      expect(map['=='], equals(Op.cmpEq));
-      expect(map['!='], equals(Op.cmpNe));
-      expect(map['<'], equals(Op.cmpLt));
-      expect(map['>'], equals(Op.cmpGt));
-      expect(map['<='], equals(Op.cmpLe));
-      expect(map['>='], equals(Op.cmpGe));
-      expect(map['in'], equals(Op.cmpIn));
-      expect(map['not in'], equals(Op.cmpNotIn));
+      expect(map.length).toBe(8);
+      expect(map['==']).toBe(Op.cmpEq);
+      expect(map['!=']).toBe(Op.cmpNe);
+      expect(map['<']).toBe(Op.cmpLt);
+      expect(map['>']).toBe(Op.cmpGt);
+      expect(map['<=']).toBe(Op.cmpLe);
+      expect(map['>=']).toBe(Op.cmpGe);
+      expect(map['in']).toBe(Op.cmpIn);
+      expect(map['not in']).toBe(Op.cmpNotIn);
 
       map['=='] = Op.halt;
-      expect(compareOpMap()['=='], equals(Op.cmpEq));
-      expect(compareOpcode('=='), equals(Op.cmpEq));
-    });
-
-    test(
-        'augmentedAssignMap contains 12 operators and enforces fresh-map ownership',
-        () {
+      expect(compareOpMap()['==']).toBe(Op.cmpEq);
+      expect(compareOpcode('==')).toBe(Op.cmpEq);
+      return const Pass();
+    })
+    ..add('operator_mappings/augmentedAssignMap-12-operators-fresh-map', (_) {
       final map = augmentedAssignMap();
-      expect(map.length, equals(12));
-      expect(map['+='], equals(Op.add));
-      expect(map['-='], equals(Op.sub));
-      expect(map['*='], equals(Op.mul));
-      expect(map['/='], equals(Op.div));
-      expect(map['//='], equals(Op.floorDiv));
-      expect(map['%='], equals(Op.mod));
-      expect(map['**='], equals(Op.power));
-      expect(map['&='], equals(Op.bitAnd));
-      expect(map['|='], equals(Op.bitOr));
-      expect(map['^='], equals(Op.bitXor));
-      expect(map['<<='], equals(Op.lShift));
-      expect(map['>>='], equals(Op.rShift));
+      expect(map.length).toBe(12);
+      expect(map['+=']).toBe(Op.add);
+      expect(map['-=']).toBe(Op.sub);
+      expect(map['*=']).toBe(Op.mul);
+      expect(map['/=']).toBe(Op.div);
+      expect(map['//=']).toBe(Op.floorDiv);
+      expect(map['%=']).toBe(Op.mod);
+      expect(map['**=']).toBe(Op.power);
+      expect(map['&=']).toBe(Op.bitAnd);
+      expect(map['|=']).toBe(Op.bitOr);
+      expect(map['^=']).toBe(Op.bitXor);
+      expect(map['<<=']).toBe(Op.lShift);
+      expect(map['>>=']).toBe(Op.rShift);
 
       map.remove('+=');
-      expect(augmentedAssignMap().containsKey('+='), isTrue);
-      expect(augmentedAssignOpcode('+='), equals(Op.add));
-    });
-
-    test('unaryOpMap contains 2 operators and enforces fresh-map ownership',
-        () {
+      expect(augmentedAssignMap().containsKey('+=')).toBeTruthy();
+      expect(augmentedAssignOpcode('+=')).toBe(Op.add);
+      return const Pass();
+    })
+    ..add('operator_mappings/unaryOpMap-2-operators-fresh-map', (_) {
       final map = unaryOpMap();
-      expect(map.length, equals(2));
-      expect(map['-'], equals(Op.negate));
-      expect(map['~'], equals(Op.bitNot));
+      expect(map.length).toBe(2);
+      expect(map['-']).toBe(Op.negate);
+      expect(map['~']).toBe(Op.bitNot);
 
       map.clear();
-      expect(unaryOpMap().length, equals(2));
-      expect(unaryOpcode('-'), equals(Op.negate));
-    });
-
-    test('individual opcode lookups return null for unknown operators', () {
-      expect(binaryOpcode('@'), isNull);
-      expect(binaryOpcode('++'), isNull);
-      expect(compareOpcode('IN'), isNull);
-      expect(compareOpcode('not  in'), isNull);
-      expect(augmentedAssignOpcode(':='), isNull);
-      expect(unaryOpcode('+'), isNull);
-      expect(unaryOpcode('not'), isNull);
-    });
-  });
-
-  group('Standing Rule #20 Diagnostics & Exception Hierarchy', () {
-    test('InvalidByteException complies with closed diagnostic invariants', () {
+      expect(unaryOpMap().length).toBe(2);
+      expect(unaryOpcode('-')).toBe(Op.negate);
+      return const Pass();
+    })
+    ..add('operator_mappings/unknown-operators-return-null', (_) {
+      expect(binaryOpcode('@')).toBeNull();
+      expect(binaryOpcode('++')).toBeNull();
+      expect(compareOpcode('IN')).toBeNull();
+      expect(compareOpcode('not  in')).toBeNull();
+      expect(augmentedAssignOpcode(':=')).toBeNull();
+      expect(unaryOpcode('+')).toBeNull();
+      expect(unaryOpcode('not')).toBeNull();
+      return const Pass();
+    })
+    ..add('rule20_diagnostics/InvalidByteException-invariants', (_) {
       const ex = InvalidByteException();
-      expect(ex.code, equals(StarlarkCompilerErrorCode.invalidByte));
-      expect(ex.code.id, equals('invalid-byte'));
-      expect(ex.message, equals(StarlarkCompilerMessages.invalidByte));
-      expect(ex.toString(), contains('invalid-byte'));
-    });
-
-    test('UnknownOpcodeException complies with closed diagnostic invariants',
-        () {
+      expect(ex.code).toBe(StarlarkCompilerErrorCode.invalidByte);
+      expect(ex.code.id).toBe('invalid-byte');
+      expect(ex.message).toBe(StarlarkCompilerMessages.invalidByte);
+      expect(ex.toString()).toContain('invalid-byte');
+      return const Pass();
+    })
+    ..add('rule20_diagnostics/UnknownOpcodeException-invariants', (_) {
       const ex = UnknownOpcodeException();
-      expect(ex.code, equals(StarlarkCompilerErrorCode.unknownOpcode));
-      expect(ex.code.id, equals('unknown-opcode'));
-      expect(ex.message, equals(StarlarkCompilerMessages.unknownOpcode));
-      expect(ex.toString(), contains('unknown-opcode'));
-    });
-
-    test('UnknownOperatorException complies with closed diagnostic invariants',
-        () {
+      expect(ex.code).toBe(StarlarkCompilerErrorCode.unknownOpcode);
+      expect(ex.code.id).toBe('unknown-opcode');
+      expect(ex.message).toBe(StarlarkCompilerMessages.unknownOpcode);
+      expect(ex.toString()).toContain('unknown-opcode');
+      return const Pass();
+    })
+    ..add('rule20_diagnostics/UnknownOperatorException-invariants', (_) {
       const ex = UnknownOperatorException();
-      expect(ex.code, equals(StarlarkCompilerErrorCode.unknownOperator));
-      expect(ex.code.id, equals('unknown-operator'));
-      expect(ex.message, equals(StarlarkCompilerMessages.unknownOperator));
-      expect(ex.toString(), contains('unknown-operator'));
-    });
-
-    test('InvalidCorpusException factory variants comply with Rule #20', () {
+      expect(ex.code).toBe(StarlarkCompilerErrorCode.unknownOperator);
+      expect(ex.code.id).toBe('unknown-operator');
+      expect(ex.message).toBe(StarlarkCompilerMessages.unknownOperator);
+      expect(ex.toString()).toContain('unknown-operator');
+      return const Pass();
+    })
+    ..add('rule20_diagnostics/InvalidCorpusException-factory-variants', (_) {
       const ex1 = InvalidCorpusException.byteLimitExceeded();
-      expect(ex1.code, equals(StarlarkCompilerErrorCode.invalidCorpus));
-      expect(ex1.code.id, equals('invalid-corpus'));
-      expect(ex1.message,
-          equals(StarlarkCompilerMessages.corpusByteLimitExceeded));
+      expect(ex1.code).toBe(StarlarkCompilerErrorCode.invalidCorpus);
+      expect(ex1.code.id).toBe('invalid-corpus');
+      expect(ex1.message).toBe(
+        StarlarkCompilerMessages.corpusByteLimitExceeded,
+      );
 
       const ex2 = InvalidCorpusException.malformedTransport();
-      expect(ex2.code, equals(StarlarkCompilerErrorCode.invalidCorpus));
-      expect(ex2.message,
-          equals(StarlarkCompilerMessages.corpusMalformedTransport));
+      expect(ex2.code).toBe(StarlarkCompilerErrorCode.invalidCorpus);
+      expect(ex2.message).toBe(
+        StarlarkCompilerMessages.corpusMalformedTransport,
+      );
 
       const ex3 = InvalidCorpusException.schemaViolation();
-      expect(ex3.code, equals(StarlarkCompilerErrorCode.invalidCorpus));
-      expect(
-          ex3.message, equals(StarlarkCompilerMessages.corpusSchemaViolation));
-    });
-
-    test('centralized messages include redacted and invalid placeholders', () {
-      expect(StarlarkCompilerMessages.redacted, equals('<redacted>'));
-      expect(StarlarkCompilerMessages.invalid, equals('<invalid>'));
-    });
-  });
-
-  group('5-Class Security Resilience Showcase', () {
-    test('Class 1: Bounded Memory & Input Envelope Protection', () {
-      expect(maxCorpusBytes, equals(131072));
-      expect(maxJsonNestingDepth, equals(8));
-      expect(expectedHoleCount, equals(195));
-      expect(expectedDecodeCount, equals(256));
-    });
-
-    test('Class 2: Lexical, Character & Encoding Integrity', () {
-      expect(minSurrogateCodePoint, equals(0xD800));
-      expect(maxSurrogateCodePoint, equals(0xDFFF));
-      expect(minHighSurrogate, equals(0xD800));
-      expect(maxHighSurrogate, equals(0xDBFF));
-      expect(minLowSurrogate, equals(0xDC00));
-      expect(maxLowSurrogate, equals(0xDFFF));
-    });
-
-    test('Class 3: Deterministic Fresh-State Isolation', () {
+      expect(ex3.code).toBe(StarlarkCompilerErrorCode.invalidCorpus);
+      expect(ex3.message).toBe(StarlarkCompilerMessages.corpusSchemaViolation);
+      return const Pass();
+    })
+    ..add('rule20_diagnostics/centralized-placeholders', (_) {
+      expect(StarlarkCompilerMessages.redacted).toBe('<redacted>');
+      expect(StarlarkCompilerMessages.invalid).toBe('<invalid>');
+      return const Pass();
+    })
+    ..add('security_resilience/class1-bounded-memory-and-envelope', (_) {
+      expect(maxCorpusBytes).toBe(131072);
+      expect(maxJsonNestingDepth).toBe(8);
+      expect(expectedHoleCount).toBe(195);
+      expect(expectedDecodeCount).toBe(256);
+      return const Pass();
+    })
+    ..add('security_resilience/class2-lexical-character-encoding', (_) {
+      expect(minSurrogateCodePoint).toBe(0xD800);
+      expect(maxSurrogateCodePoint).toBe(0xDFFF);
+      expect(minHighSurrogate).toBe(0xD800);
+      expect(maxHighSurrogate).toBe(0xDBFF);
+      expect(minLowSurrogate).toBe(0xDC00);
+      expect(maxLowSurrogate).toBe(0xDFFF);
+      return const Pass();
+    })
+    ..add('security_resilience/class3-deterministic-fresh-state', (_) {
       final list1 = allOps();
       final list2 = allOps();
-      expect(identical(list1, list2), isFalse);
+      expect(identical(list1, list2)).toBeFalsy();
 
       final map1 = binaryOpMap();
       final map2 = binaryOpMap();
-      expect(identical(map1, map2), isFalse);
-    });
-
-    test('Class 4: Closed Diagnostic Catalog & Payload Blindness', () {
+      expect(identical(map1, map2)).toBeFalsy();
+      return const Pass();
+    })
+    ..add('security_resilience/class4-closed-diagnostic-catalog', (_) {
       const exceptions = <StarlarkCompilerException>[
         InvalidByteException(),
         UnknownOpcodeException(),
@@ -289,23 +275,21 @@ void main() {
         InvalidCorpusException.schemaViolation(),
       ];
       for (final ex in exceptions) {
-        expect(ex.message, isNotEmpty);
-        expect(ex.message.contains('%s'), isFalse);
-        expect(ex.message.contains('%d'), isFalse);
-        expect(ex.message.contains('<script>'), isFalse);
+        expect(ex.message.isNotEmpty).toBeTruthy();
+        expect(ex.message.contains('%s')).toBeFalsy();
+        expect(ex.message.contains('%d')).toBeFalsy();
+        expect(ex.message.contains('<script>')).toBeFalsy();
       }
-    });
-
-    test('Class 5: Adversarial Transport & Mutation Resilience', () {
-      expect(minByteValue, equals(0x00));
-      expect(maxByteValue, equals(0xFF));
-      expect(stp01SchemaVersion, equals(1));
-      expect(stp01Profile, equals('standalone-provider-v1'));
-    });
-  });
-
-  group('200-Case Deterministic PRNG Property Test', () {
-    test('cross-validates random opcode, category, and operator queries', () {
+      return const Pass();
+    })
+    ..add('security_resilience/class5-adversarial-transport-resilience', (_) {
+      expect(minByteValue).toBe(0x00);
+      expect(maxByteValue).toBe(0xFF);
+      expect(stp01SchemaVersion).toBe(1);
+      expect(stp01Profile).toBe('standalone-provider-v1');
+      return const Pass();
+    })
+    ..add('prng_property/200-case-cross-validation', (_) {
       final rng = Random(0x5741524C41524B); // 'STARLARK'
 
       for (var i = 0; i < 200; i++) {
@@ -315,17 +299,17 @@ void main() {
         final cat = opCategoryFromByte(queryByte);
 
         if (queryByte < 0 || queryByte > 255) {
-          expect(op, isNull);
-          expect(cat, isNull);
+          expect(op).toBeNull();
+          expect(cat).toBeNull();
         } else if (op != null) {
-          expect(op.byteValue, equals(queryByte));
-          expect(cat, equals(op.category));
-          expect(opByte(op), equals(queryByte));
-          expect(opSymbol(op), equals(op.symbol));
-          expect(opCategory(op), equals(op.category));
-          expect(opFromSymbol(op.symbol), equals(op));
+          expect(op.byteValue).toBe(queryByte);
+          expect(cat).toBe(op.category);
+          expect(opByte(op)).toBe(queryByte);
+          expect(opSymbol(op)).toBe(op.symbol);
+          expect(opCategory(op)).toBe(op.category);
+          expect(opFromSymbol(op.symbol)).toBe(op);
         } else {
-          expect(cat, isNull);
+          expect(cat).toBeNull();
         }
 
         // 2. Random operator query
@@ -378,18 +362,24 @@ void main() {
         final uOp = unaryOpcode(opSym);
 
         if (bOp != null) {
-          expect(binaryOpMap()[opSym], equals(bOp));
+          expect(binaryOpMap()[opSym]).toBe(bOp);
         }
         if (cOp != null) {
-          expect(compareOpMap()[opSym], equals(cOp));
+          expect(compareOpMap()[opSym]).toBe(cOp);
         }
         if (aOp != null) {
-          expect(augmentedAssignMap()[opSym], equals(aOp));
+          expect(augmentedAssignMap()[opSym]).toBe(aOp);
         }
         if (uOp != null) {
-          expect(unaryOpMap()[opSym], equals(uOp));
+          expect(unaryOpMap()[opSym]).toBe(uOp);
         }
       }
+      return const Pass();
     });
-  });
+}
+
+Future<void> main(List<String> args) async {
+  final suite = Suite();
+  registerStarlarkCompilerTests(suite);
+  exitCode = await runMain(suite, args);
 }

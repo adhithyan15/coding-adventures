@@ -1,0 +1,30 @@
+[
+  {
+    "meta_offset": "0",
+    "meta_size": "0",
+    "index_offset": "0",
+    "index_size": "0",
+    "wire": "0000000000000000000000000000000000000000000000000000000000000000000000000000000057fb808b247547db"
+  },
+  {
+    "meta_offset": "127",
+    "meta_size": "128",
+    "index_offset": "16384",
+    "index_size": "16383",
+    "wire": "7f8001808001ff7f000000000000000000000000000000000000000000000000000000000000000057fb808b247547db"
+  },
+  {
+    "meta_offset": "1",
+    "meta_size": "255",
+    "index_offset": "256",
+    "index_size": "16384",
+    "wire": "01ff018002808001000000000000000000000000000000000000000000000000000000000000000057fb808b247547db"
+  },
+  {
+    "meta_offset": "18446744073709551614",
+    "meta_size": "18446744073709551614",
+    "index_offset": "18446744073709551614",
+    "index_size": "18446744073709551614",
+    "wire": "feffffffffffffffff01feffffffffffffffff01feffffffffffffffff01feffffffffffffffff0157fb808b247547db"
+  }
+]

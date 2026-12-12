@@ -1,0 +1,34 @@
+[package]
+name = "window-cadence-input"
+version = "0.1.0"
+edition = "2021"
+description = "UI11b: Pure deterministic high-frequency frame cadence scheduler, sub-millisecond input normalizer, and hardened binary input stream recorder"
+license = "MIT"
+
+[dependencies]
+game-clock = { path = "../game-clock" }
+game-input-frame = { path = "../game-input-frame" }
+window-core = { path = "../window-core" }
+
+[dev-dependencies]
+coding_adventures_test_bootstrap = { path = "../test-bootstrap" }
+coding_adventures_sha256 = { path = "../sha256" }
+capability-runtime-conformance = { path = "../capability-runtime-conformance" }
+
+[[test]]
+name = "conformance"
+path = "tests/conformance.rs"
+
+[[test]]
+name = "hostile_inputs"
+path = "tests/hostile_inputs.rs"
+
+[[test]]
+name = "microbenchmarks"
+path = "tests/microbenchmarks.rs"
+harness = false
+
+[[test]]
+name = "runtime_capability"
+path = "tests/runtime_capability.rs"
+harness = false

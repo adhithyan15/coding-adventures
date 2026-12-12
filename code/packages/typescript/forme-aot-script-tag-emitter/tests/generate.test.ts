@@ -2,7 +2,7 @@
  * generate.test.ts — end-to-end generateScriptTags.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { generateScriptTags } from "../src/index.js";
 
 const SHA256_B64 = "A".repeat(43) + "=";
@@ -232,16 +232,13 @@ describe("generateScriptTags — HTML escaping", () => {
 
 describe("generateScriptTags — fail-fast (no partial output)", () => {
   it("bad entry mid-array throws — no output", () => {
-    try {
+    expect(() =>
       generateScriptTags([
         { src: "/a.js" },
         { src: "/b.js", integrity: "bad-format" },
         { src: "/c.js" },
-      ]);
-      expect.fail("expected throw");
-    } catch (e) {
-      expect((e as Error).message).toMatch(/algo must be one of/);
-    }
+      ]),
+    ).toThrow(/algo must be one of/);
   });
 });
 

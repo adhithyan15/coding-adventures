@@ -2,6 +2,10 @@
 
 All notable changes to the `json-serializer` package will be documented here.
 
+## [Unreleased]
+
+- Port test suite from `pytest` / `pytest-cov` to zero-dependency `coding_adventures_test_bootstrap` TAP v14 runner (`tests/test_serializer.py`).
+
 ## [0.1.0] - 2026-03-22
 
 ### Added

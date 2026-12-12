@@ -2,7 +2,7 @@
  * Tests for electrical analysis functions.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import {
   computeNoiseMargins,
   analyzePower,
@@ -126,8 +126,8 @@ describe("Timing Analysis", () => {
 describe("Comparison Utilities", () => {
   it("compare_cmos_vs_ttl should return both CMOS and TTL data", () => {
     const result = compareCmosVsTtl();
-    expect(result).toHaveProperty("cmos");
-    expect(result).toHaveProperty("ttl");
+    expect("cmos" in result).toBe(true);
+    expect("ttl" in result).toBe(true);
   });
 
   it("CMOS should have much less static power than TTL", () => {
@@ -161,11 +161,11 @@ describe("Comparison Utilities", () => {
   it("scaling results should have expected keys", () => {
     const result = demonstrateCmosScaling([180e-9]);
     const entry = result[0];
-    expect(entry).toHaveProperty("node_nm");
-    expect(entry).toHaveProperty("vdd_v");
-    expect(entry).toHaveProperty("vth_v");
-    expect(entry).toHaveProperty("propagation_delay_s");
-    expect(entry).toHaveProperty("dynamic_power_w");
-    expect(entry).toHaveProperty("leakage_current_a");
+    expect("node_nm" in entry).toBe(true);
+    expect("vdd_v" in entry).toBe(true);
+    expect("vth_v" in entry).toBe(true);
+    expect("propagation_delay_s" in entry).toBe(true);
+    expect("dynamic_power_w" in entry).toBe(true);
+    expect("leakage_current_a" in entry).toBe(true);
   });
 });

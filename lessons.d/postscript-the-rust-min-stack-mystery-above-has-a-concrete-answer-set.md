@@ -1,3 +1,7 @@
+---
+category: Cross-platform & Windows BUILD_windows
+---
+
 # Postscript: the RUST_MIN_STACK mystery above has a concrete answer — `set VAR=value &&` puts a TRAILING SPACE in the value
 
 The entry above correctly concludes "prefer `Thread::Builder::stack_size()`

@@ -1,3 +1,7 @@
+---
+category: CI & GitHub Actions
+---
+
 # A script documented as `./script.sh` must ship mode 100755 — and only the platform that cannot detect it will introduce the bug
 
 `check-book-compile.sh` documents its own usage as `./code/scripts/check-book-compile.sh`

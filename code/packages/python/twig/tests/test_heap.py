@@ -6,7 +6,7 @@ without going through the full compile-execute pipeline.
 
 from __future__ import annotations
 
-import pytest
+from _harness import raises
 
 from twig.errors import TwigRuntimeError
 from twig.heap import NIL, Heap, HeapHandle
@@ -62,7 +62,7 @@ def test_symbol_name_round_trip() -> None:
 def test_symbol_name_on_non_symbol_raises() -> None:
     heap = Heap()
     cons = heap.alloc_cons(1, 2)
-    with pytest.raises(TwigRuntimeError):
+    with raises(TwigRuntimeError):
         heap.symbol_name(cons)
 
 
@@ -195,21 +195,21 @@ def test_car_on_dangling_handle_raises() -> None:
     heap = Heap()
     h = heap.alloc_cons(1, 2)
     heap.decref(h)
-    with pytest.raises(TwigRuntimeError):
+    with raises(TwigRuntimeError):
         heap.car(h)
 
 
 def test_car_on_symbol_raises() -> None:
     heap = Heap()
     s = heap.make_symbol("x")
-    with pytest.raises(TwigRuntimeError):
+    with raises(TwigRuntimeError):
         heap.car(s)
 
 
 def test_closure_fn_on_cons_raises() -> None:
     heap = Heap()
     c = heap.alloc_cons(1, 2)
-    with pytest.raises(TwigRuntimeError):
+    with raises(TwigRuntimeError):
         heap.closure_fn(c)
 
 
@@ -220,6 +220,7 @@ def test_closure_fn_on_cons_raises() -> None:
 
 def test_nil_is_singleton() -> None:
     from twig.heap import _Nil  # noqa: PLC2701 - testing internals
+
     assert _Nil() is NIL
 
 

@@ -1,6 +1,7 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import { DerCursor, type DerLimits } from "@coding-adventures/der-tlv";
 import {
   Asn1Cursor,
@@ -46,7 +47,11 @@ interface Fixture {
 }
 
 function fixture(name: string): Fixture {
-  const path = fileURLToPath(new URL(`../../../../specs/fixtures/${name}/cases.json`, import.meta.url));
+  const here = dirname(fileURLToPath(import.meta.url));
+  const relPath = `specs/fixtures/${name}/cases.json`;
+  const path = existsSync(join(here, "../../../../", relPath))
+    ? join(here, "../../../../", relPath)
+    : join(here, "../../../../../", relPath);
   return JSON.parse(readFileSync(path, "utf8")) as Fixture;
 }
 
@@ -100,8 +105,35 @@ function limits(testCase: FixtureCase): Asn1Limits {
   };
 }
 
+function expectThrows<E extends Error>(fn: () => unknown, ErrorCtor: new (...args: never[]) => E): void {
+  let caught: unknown;
+  let threw = false;
+  try {
+    fn();
+  } catch (err) {
+    threw = true;
+    caught = err;
+  }
+  expect(threw).toBe(true);
+  expect(caught instanceof ErrorCtor).toBe(true);
+}
+
+function expectAsn1ErrorKind(fn: () => unknown, expectedKind: Asn1ErrorKind): void {
+  let caught: unknown;
+  let threw = false;
+  try {
+    fn();
+  } catch (err) {
+    threw = true;
+    caught = err;
+  }
+  expect(threw).toBe(true);
+  expect(caught instanceof Asn1Error).toBe(true);
+  expect((caught as Asn1Error).kind).toBe(expectedKind);
+}
+
 function failure(error: unknown, scope: string): Record<string, unknown> {
-  expect(error).toBeInstanceOf(Asn1Error);
+  expect(error instanceof Asn1Error).toBe(true);
   const typed = error as Asn1Error;
   const result: Record<string, unknown> = {
     outcome: "error",
@@ -121,18 +153,18 @@ function verifyUpstream(id: string): unknown {
     const input = materialize(referenced.input);
     const element = new Asn1Decoder(configured).decodeExact(input);
     const expected = referenced.expected as Record<string, unknown>;
-    expect(expected.outcome, id).toBe("element");
-    expect(element.tag, id).toEqual(expected.tag);
-    expect(element.header.length, id).toBe(expected.header_len);
-    expect(element.encoded.length, id).toBe(expected.encoded_len);
-    expect(element.encoded.length, id).toBe(input.length);
+    expect(expected.outcome).toBe("element");
+    expect(element.tag).toEqual(expected.tag);
+    expect(element.header.length).toBe(expected.header_len);
+    expect(element.encoded.length).toBe(expected.encoded_len);
+    expect(element.encoded.length).toBe(input.length);
   } catch (error: unknown) {
     const typed = error as Asn1Error;
     const expected = referenced.expected as Record<string, unknown>;
-    expect(expected.outcome, id).toBe("error");
-    expect(typed.kind, id).toBe(Asn1ErrorKind.Framing);
-    expect(typed.framingKind, id).toBe(expected.error_id);
-    expect(typed.offset, id).toBe(expected.offset);
+    expect(expected.outcome).toBe("error");
+    expect(typed.kind).toBe(Asn1ErrorKind.Framing);
+    expect(typed.framingKind).toBe(expected.error_id);
+    expect(typed.offset).toBe(expected.offset);
     if (referenced.redacted_input_hex !== undefined) {
       expect(String(typed)).not.toContain(referenced.redacted_input_hex);
       expect(JSON.stringify(failure(typed, "operation-input"))).not.toContain(referenced.redacted_input_hex);
@@ -249,19 +281,19 @@ describe("DER ASN.1 v1 portable conformance", () => {
 
   it("keeps typed wrappers unforgeable and validates limits", () => {
     const tokenless = Asn1Element as unknown as new (...args: unknown[]) => Asn1Element;
-    expect(() => new tokenless()).toThrow(TypeError);
+    expectThrows(() => new tokenless(), TypeError);
     for (const valueType of [Asn1Cursor, decodeInteger(new Asn1Decoder().decodeExact(Uint8Array.of(0x02, 0x01, 0x01))).constructor,
       decodeBitString(new Asn1Decoder().decodeExact(Uint8Array.of(0x03, 0x01, 0x00))).constructor,
       decodeObjectIdentifier(new Asn1Decoder().decodeExact(Uint8Array.of(0x06, 0x01, 0x2a))).constructor]) {
       const untrusted = valueType as unknown as new (...args: unknown[]) => unknown;
-      expect(() => new untrusted()).toThrow(TypeError);
+      expectThrows(() => new untrusted(), TypeError);
     }
     for (const configured of [
       { ...defaultAsn1Limits(), maxDepth: -1 },
       { ...defaultAsn1Limits(), maxTotalElements: Number.NaN },
       { ...defaultAsn1Limits(), maxOidArcs: 1.5 },
       { ...defaultAsn1Limits(), der: { ...defaultAsn1Limits().der, maxInputLen: Number.NaN } },
-    ]) expect(() => new Asn1Decoder(configured)).toThrow(RangeError);
+    ]) expectThrows(() => new Asn1Decoder(configured), RangeError);
   });
 
   it("does not derive construction authority from ambient Symbol", async () => {
@@ -274,8 +306,8 @@ describe("DER ASN.1 v1 portable conformance", () => {
       },
     });
     try {
-      vi.resetModules();
-      await import("../src/index.js?ambient-symbol-tamper");
+      const distUrl = new URL("../../dist/index.js?ambient-symbol-tamper", import.meta.url).href;
+      await import(distUrl);
     } finally {
       globalThis.Symbol = original;
     }
@@ -290,10 +322,12 @@ describe("DER ASN.1 v1 portable conformance", () => {
       valueOffset: { value: 2, configurable: true },
       depth: { value: -1, configurable: true },
     });
-    expect(() => decodeBoolean(fake)).toThrowError(expect.objectContaining({ kind: Asn1ErrorKind.UnexpectedTag }));
-    expect(() => trustedElementShape(fake)).toThrowError(expect.objectContaining({ kind: Asn1ErrorKind.UnexpectedTag }));
-    expect(() => new Asn1Decoder({ ...defaultAsn1Limits(), maxDepth: 1 }).sequence(fake))
-      .toThrowError(expect.objectContaining({ kind: Asn1ErrorKind.UnexpectedTag }));
+    expectAsn1ErrorKind(() => decodeBoolean(fake), Asn1ErrorKind.UnexpectedTag);
+    expectAsn1ErrorKind(() => trustedElementShape(fake), Asn1ErrorKind.UnexpectedTag);
+    expectAsn1ErrorKind(
+      () => new Asn1Decoder({ ...defaultAsn1Limits(), maxDepth: 1 }).sequence(fake),
+      Asn1ErrorKind.UnexpectedTag,
+    );
 
     const real = new Asn1Decoder().decodeExact(Uint8Array.of(0x01, 0x01, 0xff));
     const descriptor = Object.getOwnPropertyDescriptor(Asn1Element.prototype, "tag")!;
@@ -322,8 +356,8 @@ describe("DER ASN.1 v1 portable conformance", () => {
     expect(trustedDecoderLimits(decoder)).toEqual(defaultAsn1Limits());
     const cursor = trustedSequence(decoder, sequence);
     const fakeCursor = Object.create(Asn1Cursor.prototype) as Asn1Cursor;
-    expect(() => trustedCursorRemainingLength(fakeCursor)).toThrow(TypeError);
-    expect(() => trustedCursorRead(fakeCursor, decoder)).toThrow(TypeError);
+    expectThrows(() => trustedCursorRemainingLength(fakeCursor), TypeError);
+    expectThrows(() => trustedCursorRead(fakeCursor, decoder), TypeError);
 
     const remainingDescriptor = Object.getOwnPropertyDescriptor(DerCursor.prototype, "remaining")!;
     const readDescriptor = Object.getOwnPropertyDescriptor(DerCursor.prototype, "read")!;
@@ -335,7 +369,7 @@ describe("DER ASN.1 v1 portable conformance", () => {
     });
     try {
       expect(trustedCursorRemainingLength(cursor)).toBe(2);
-      expect(trustedCursorRead(cursor, decoder)).toBeInstanceOf(Asn1Element);
+      expect(trustedCursorRead(cursor, decoder) instanceof Asn1Element).toBe(true);
       expect(trustedCursorRemainingLength(cursor)).toBe(0);
       cursor.finish();
     } finally {
@@ -368,7 +402,7 @@ describe("DER ASN.1 v1 portable conformance", () => {
     const first = new Asn1Decoder();
     const cursor: Asn1Cursor = first.sequence(first.decodeExact(Uint8Array.of(0x30, 0x02, 0x05, 0x00)));
     const second = new Asn1Decoder(defaultAsn1Limits());
-    expect(cursor.read(second)).toBeInstanceOf(Asn1Element);
+    expect(cursor.read(second) instanceof Asn1Element).toBe(true);
     expect(second.elementsRead).toBe(1);
     expect(cursor.remaining.length).toBe(0);
   });
@@ -395,7 +429,7 @@ describe("DER ASN.1 v1 portable conformance", () => {
 
   it("freezes stable runtime error identifiers", () => {
     const mutableKinds = Asn1ErrorKind as unknown as Record<string, string>;
-    expect(() => { mutableKinds.InvalidBooleanValue = "spoofed-error-id"; }).toThrow(TypeError);
+    expectThrows(() => { mutableKinds.InvalidBooleanValue = "spoofed-error-id"; }, TypeError);
     expect(Asn1ErrorKind.InvalidBooleanValue).toBe("invalid-boolean-value");
   });
 
@@ -412,10 +446,10 @@ describe("DER ASN.1 v1 portable conformance", () => {
     for (const variant of variants) {
       const decoder = new Asn1Decoder();
       const cursor = decoder.sequence(decoder.decodeExact(Uint8Array.of(0x30, 0x02, 0x05, 0x00)));
-      expect(() => cursor.read(new Asn1Decoder(variant))).toThrowError(expect.objectContaining({ kind: Asn1ErrorKind.DecoderLimitMismatch }));
+      expectAsn1ErrorKind(() => cursor.read(new Asn1Decoder(variant)), Asn1ErrorKind.DecoderLimitMismatch);
     }
     const raw = Asn1Decoder.readCursor as unknown as (...args: unknown[]) => unknown;
-    expect(() => raw(Symbol(), undefined, 0, defaultAsn1Limits(), new Asn1Decoder())).toThrow(TypeError);
+    expectThrows(() => raw(Symbol(), undefined, 0, defaultAsn1Limits(), new Asn1Decoder()), TypeError);
   });
 
   it("compares OID arcs exactly", () => {
@@ -427,7 +461,7 @@ describe("DER ASN.1 v1 portable conformance", () => {
 
   it("redacts hostile input from public errors", () => {
     const element = new Asn1Decoder().decodeExact(Uint8Array.of(0x16, 0x02, 0x61, 0xff));
-    expect(() => decodeIA5String(element)).toThrowError(expect.objectContaining({ kind: Asn1ErrorKind.NonAsciiIa5String }));
+    expectAsn1ErrorKind(() => decodeIA5String(element), Asn1ErrorKind.NonAsciiIa5String);
     try { decodeIA5String(element); } catch (error: unknown) {
       expect(String(error)).not.toContain("61ff");
       expect(String(error)).not.toContain("255");

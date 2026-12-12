@@ -16,7 +16,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-import pytest
+from _harness import raises, skip_unless
 from compiler_ir import IrLabel, IrOp
 from twig import resolve_modules
 
@@ -35,8 +35,7 @@ from twig_jvm_compiler.compiler import MultiModuleExecutionResult
 # ---------------------------------------------------------------------------
 
 
-@pytest.fixture()
-def two_module_dir(tmp_path: Path) -> Path:
+def make_two_module_dir(tmp_path: Path) -> Path:
     """Write the two-module acceptance-criterion program to a temp directory.
 
     Files::
@@ -151,7 +150,7 @@ class TestCompileModules:
 
     def test_invalid_entry_module_raises(self, two_module_dir: Path) -> None:
         modules = _resolve("user/hello", two_module_dir)
-        with pytest.raises(ValueError, match="not found"):
+        with raises(ValueError, match="not found"):
             compile_modules(modules, entry_module="does/not/exist")
 
 
@@ -209,7 +208,8 @@ class TestCrossModuleCallInIr:
             if instr.opcode == IrOp.CALL
         ]
         qualified_labels = [
-            lbl.name for lbl in call_labels
+            lbl.name
+            for lbl in call_labels
             if isinstance(lbl, IrLabel) and "/" in lbl.name
         ]
         assert qualified_labels, (
@@ -240,10 +240,7 @@ class TestCrossModuleCallInIr:
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.skipif(
-    not java_available(),
-    reason="java not on PATH — skipping real-JVM multi-module test",
-)
+@skip_unless(java_available())
 class TestRunModulesOnRealJava:
     """End-to-end test: the two-module program runs on real java and
     exits with code 0 (SYSCALL 1 writes the byte 42 to stdout)."""

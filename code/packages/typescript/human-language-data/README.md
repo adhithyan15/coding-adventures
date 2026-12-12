@@ -260,7 +260,7 @@ the discovery mechanism; it has no hand-maintained index, manifest, or aggregate
 | `queries.ts` | `allConcepts` / `conceptsByLanguage` / `languagesForConcept` / `coverageByLanguage` | ✅ |
 | `modality.ts` | per-lesson channel (voice/sight/pen) and per-chapter drivable prefix | ✅ |
 | `drivable-instructions.ts` | the steps a narrator would say plainly that need eyes or hands (`eyes-or-hands-step`), including page-following and paired reading | ✅ |
-| `narration-cues.ts` | what one cue sounds like (spoken or deferred) and where a paragraph's cues are | ✅ |
+| `narration-cues.ts` | what one cue sounds like (spoken or deferred), plus the raw delivery view used by corpus detectors | ✅ |
 | `for-the-ear.ts` | a typed activity prompt and a heading, reworded for a listener ("Type …" → "Say …"; a label without its asking) | ✅ |
 | `speech.ts` | Markdown → speakable words; Markdown tables → spoken utterances or a reasoned refusal | ✅ |
 | `narration.ts` | typed lesson AST → narration segments and the continuous voice script | ✅ |
@@ -269,7 +269,14 @@ the discovery mechanism; it has no hand-maintained index, manifest, or aggregate
 | `gentle-ramp-retirement.ts` | rejects resurrection of retired generated snapshots | ⛔ (fs) |
 | `report.ts` | deterministic duration, prerequisite, book, schema, and modality gap report | ✅ |
 | `lesson-budgets.ts` | explicit idiom, sense, and culture-claim budget measurement | ✅ |
+| `script-pace.ts` | declared sign instruction, spacing and exact unmeasured segment debt | ✅ |
+| `lesson-order.ts` | shared chapter/sequence/ID order for continuity and both script measurements | ✅ |
 | `loader.ts` | reads the curriculum off disk | ⛔ (fs) |
+
+The raw delivery view and public narration splitter share one bracket walk.
+Corpus detectors read cue action and authored Markdown without rendering speech
+text they discard; the public narration APIs continue to produce the same
+spoken and deferred cue values.
 | `lesson-cache.ts` | test-suite-only, content-addressed cache of each track's parsed lessons | ⛔ (fs) |
 | `cli.ts` | `validate` command + report | ⛔ (fs) |
 | `report-cli.ts` | prints JSON or text for CI artifact capture | ⛔ (fs) |
@@ -396,6 +403,15 @@ remain legal through distinct ordered path segments.
 
 ## Completion-plan assessment readiness
 
+Human-review dispatch joins missing evidence IDs to the exact structurally
+complete mock forms and their teaching prerequisites. Each item exposes
+`mockIds`; mixed readiness produces separate ready and blocked portions.
+Completed earlier forms remain reviewable while later rungs are unfinished.
+Unknown per-form or human-status coverage stays blocked and cannot count a
+track done. This is eligibility for review, not evidence that review or a
+learner study occurred. See [the readiness contract](../../../specs/book-human-validation-readiness.md).
+
+
 The direct `npm run plan` command awaits bounded canonical lesson and
 curriculum-membership reads. Its synchronous `runCompletionPlan` library API
 remains available; both paths use the same planner and output contract.
@@ -433,3 +449,12 @@ by piece" source) is authored incrementally, one script at a time, starting with
 Telugu/Kannada/Malayalam/Gurmukhi. This package reads whatever is present and
 degrades gracefully (coverage checks become warnings, then errors once a script
 file declares itself complete).
+
+## Static book font declarations
+
+The font loader and glyph wrapper reader share a forward-only scanner for
+static fontspec family declarations. Malformed or unsupported declarations
+refuse measurement with an offset diagnostic. Unknown referenced font coverage
+is reported as `unmeasuredFontUses` and `unmeasuredFonts`; it cannot print the
+healthy “every character renders” result. This remains a glyph measurement,
+not a native compiler sandbox. See [the scanning contract](../../../specs/book-font-declaration-scanning.md).

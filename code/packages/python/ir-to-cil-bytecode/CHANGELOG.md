@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Port test suite from `pytest` / `pytest-cov` to zero-dependency `coding_adventures_test_bootstrap` TAP v14 runner (`tests/run_tests.py`).
+
 ## 0.12.0 — 2026-05-04 — inline host syscalls + local_count floor (TW04 Phase 4c/4e)
 
 ### Added — `inline_host_syscalls` config flag

@@ -1,5 +1,10 @@
 # Changelog — fenwick-tree (Java)
 
+## [Unreleased]
+
+### Changed
+- Migrated test suite from JUnit 5 to `java/test-bootstrap` (`Suite`, `L0Runner`, `Expect`) emitting TAP v14 offline with no external test repositories.
+
 ## [0.1.0] — 2026-04-25
 
 ### Added

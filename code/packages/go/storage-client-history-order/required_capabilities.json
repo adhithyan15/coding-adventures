@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "package": "go/storage-client-history-order",
+  "capabilities": [],
+  "justification": "The package validates scalar interval records and computes masks using only Go values and the standard library."
+}

@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "package": "go/storage-bplus-root-transaction",
+  "capabilities": [],
+  "justification": "The root transaction uses the repository block-device and WAL APIs without additional host capabilities."
+}

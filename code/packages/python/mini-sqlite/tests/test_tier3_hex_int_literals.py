@@ -195,22 +195,20 @@ class TestHexEdgeCases:
 
     def test_seventeen_digits_raises(self) -> None:
         # > 16 hex digits exceeds 64 bits → SQLite raises "hex literal too big".
-        import pytest
-
+        from _harness import raises
         from mini_sqlite.errors import OperationalError
 
-        with pytest.raises(OperationalError, match="hex literal too big"):
+        with raises(OperationalError, match="hex literal too big"):
             mini_sqlite.connect(":memory:").execute("SELECT 0x10000000000000000")
 
     def test_huge_hex_rejected_quickly(self) -> None:
         # Defense in depth: a megabyte-sized hex literal must NOT trigger
         # the O(N²) int(s, 16) path.  We reject at the length-check step.
-        import pytest
-
+        from _harness import raises
         from mini_sqlite.errors import OperationalError
 
         big = "SELECT 0x" + "F" * 1_000_000
-        with pytest.raises(OperationalError, match="hex literal too big"):
+        with raises(OperationalError, match="hex literal too big"):
             mini_sqlite.connect(":memory:").execute(big)
 
 

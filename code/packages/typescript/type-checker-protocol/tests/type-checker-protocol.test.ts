@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 
 import {
   GenericTypeChecker,
@@ -72,5 +72,35 @@ describe("type-checker-protocol", () => {
     const result = new RuleDrivenChecker().check({ kind: "unknown", value: "x" });
     expect(result.ok).toBe(true);
     expect(result.typedAst.value).toBe("x");
+  });
+
+  it("supports default locate, notHandled fallthrough, and kind normalization", () => {
+    class DefaultLocateChecker extends GenericTypeChecker<SimpleNode> {
+      constructor() {
+        super();
+        this.registerHook("node", "__foo--bar__", () => this.notHandled());
+        this.registerHook("node", "foo_bar", (node) => {
+          this.error(`fallback:${node.kind}`, node);
+          return "handled";
+        });
+      }
+
+      protected run(ast: SimpleNode): void {
+        this.dispatch("node", ast);
+      }
+
+      protected nodeKind(node: SimpleNode): string | null {
+        return node.kind || null;
+      }
+    }
+
+    const checker = new DefaultLocateChecker();
+    const res1 = checker.check({ kind: "__foo--bar__" });
+    expect(res1.ok).toBe(false);
+    expect(res1.errors).toEqual([{ message: "fallback:__foo--bar__", line: 1, column: 1 }]);
+
+    const res2 = checker.check({ kind: "" });
+    expect(res2.ok).toBe(true);
+    expect(res2.errors).toEqual([]);
   });
 });

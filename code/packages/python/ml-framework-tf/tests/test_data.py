@@ -1,7 +1,8 @@
 """Tests for tf.data.Dataset — data pipeline utilities."""
 
-import pytest
 from ml_framework_core import Tensor
+
+from _harness import raises
 from ml_framework_tf.data import Dataset
 
 
@@ -32,7 +33,7 @@ class TestFromTensorSlices:
     def test_mismatched_first_dim(self):
         x = Tensor.from_list([[1.0], [2.0]])
         y = Tensor.from_list([1.0, 2.0, 3.0])
-        with pytest.raises(ValueError, match="same first dimension"):
+        with raises(ValueError, match="same first dimension"):
             Dataset.from_tensor_slices((x, y))
 
     def test_1d_tensor(self):
@@ -43,7 +44,7 @@ class TestFromTensorSlices:
         assert elements[0].data == [10.0]
 
     def test_invalid_type(self):
-        with pytest.raises(TypeError):
+        with raises(TypeError):
             Dataset.from_tensor_slices("not a tensor")
 
 
@@ -95,7 +96,7 @@ class TestStackEmpty:
     def test_stack_empty_raises(self):
         from ml_framework_tf.data import _stack_tensors
 
-        with pytest.raises(ValueError, match="Cannot stack"):
+        with raises(ValueError, match="Cannot stack"):
             _stack_tensors([])
 
 

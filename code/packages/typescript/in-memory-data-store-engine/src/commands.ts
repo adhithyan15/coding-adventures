@@ -197,7 +197,7 @@ function cmdGet(store: Store, args: string[]): CommandResult {
   if (!entry) {
     return [store, bulkString(null)];
   }
-  if (entry.entryType !== "string") {
+  if (entry.value.kind !== "string") {
     return [store, errorValue("WRONGTYPE Operation against a key holding the wrong kind of value")];
   }
   return [store, bulkString(entry.value.value)];
@@ -250,7 +250,7 @@ function adjustInteger(store: Store, key: string, delta: number): CommandResult 
   let current = 0;
   let expiresAt: number | null = null;
   if (entry !== undefined) {
-    if (entry.entryType !== "string") {
+    if (entry.value.kind !== "string") {
       return [store, errorValue("WRONGTYPE Operation against a key holding the wrong kind of value")];
     }
     const parsed = parseInteger(entry.value.value);
@@ -314,7 +314,7 @@ function cmdAppend(store: Store, args: string[]): CommandResult {
   let current = "";
   let expiresAt: number | null = null;
   if (entry !== undefined) {
-    if (entry.entryType !== "string") {
+    if (entry.value.kind !== "string") {
       return [store, errorValue("WRONGTYPE Operation against a key holding the wrong kind of value")];
     }
     current = entry.value.value;
@@ -330,7 +330,7 @@ function cmdHset(store: Store, args: string[]): CommandResult {
   }
   const key = args[0];
   const entry = store.get(key);
-  let map = entry?.entryType === "hash" ? entry.value.value.clone() : new HashMap<string, string>();
+  let map = entry?.value.kind === "hash" ? entry.value.value.clone() : new HashMap<string, string>();
   const expiresAt = entry?.expiresAt ?? null;
   let added = 0;
   for (let i = 1; i < args.length; i += 2) {
@@ -352,7 +352,7 @@ function cmdHget(store: Store, args: string[]): CommandResult {
   if (entry === undefined) {
     return [store, bulkString(null)];
   }
-  if (entry.entryType !== "hash") {
+  if (entry.value.kind !== "hash") {
     return [store, errorValue("WRONGTYPE Operation against a key holding the wrong kind of value")];
   }
   return [store, maybeBulk(entry.value.value.get(args[1]))];
@@ -367,7 +367,7 @@ function cmdHdel(store: Store, args: string[]): CommandResult {
   if (entry === undefined) {
     return [store, integer(0)];
   }
-  if (entry.entryType !== "hash") {
+  if (entry.value.kind !== "hash") {
     return [store, errorValue("WRONGTYPE Operation against a key holding the wrong kind of value")];
   }
   let map = entry.value.value.clone();
@@ -390,7 +390,7 @@ function cmdHgetall(store: Store, args: string[]): CommandResult {
   if (entry === undefined) {
     return [store, array([])];
   }
-  if (entry.entryType !== "hash") {
+  if (entry.value.kind !== "hash") {
     return [store, errorValue("WRONGTYPE Operation against a key holding the wrong kind of value")];
   }
   const entries = entry.value.value.entries().sort(([left], [right]) => left.localeCompare(right));
@@ -408,7 +408,7 @@ function cmdHlen(store: Store, args: string[]): CommandResult {
   if (entry === undefined) {
     return [store, integer(0)];
   }
-  if (entry.entryType !== "hash") {
+  if (entry.value.kind !== "hash") {
     return [store, errorValue("WRONGTYPE Operation against a key holding the wrong kind of value")];
   }
   return [store, integer(entry.value.value.size)];
@@ -422,7 +422,7 @@ function cmdHexists(store: Store, args: string[]): CommandResult {
   if (entry === undefined) {
     return [store, integer(0)];
   }
-  if (entry.entryType !== "hash") {
+  if (entry.value.kind !== "hash") {
     return [store, errorValue("WRONGTYPE Operation against a key holding the wrong kind of value")];
   }
   return [store, integer(entry.value.value.has(args[1]) ? 1 : 0)];
@@ -436,7 +436,7 @@ function cmdHkeys(store: Store, args: string[]): CommandResult {
   if (entry === undefined) {
     return [store, array([])];
   }
-  if (entry.entryType !== "hash") {
+  if (entry.value.kind !== "hash") {
     return [store, errorValue("WRONGTYPE Operation against a key holding the wrong kind of value")];
   }
   return [
@@ -458,7 +458,7 @@ function cmdHvals(store: Store, args: string[]): CommandResult {
   if (entry === undefined) {
     return [store, array([])];
   }
-  if (entry.entryType !== "hash") {
+  if (entry.value.kind !== "hash") {
     return [store, errorValue("WRONGTYPE Operation against a key holding the wrong kind of value")];
   }
   return [
@@ -479,7 +479,7 @@ function cmdLpush(store: Store, args: string[]): CommandResult {
   const key = args[0];
   const entry = store.get(key);
   const expiresAt = entry?.expiresAt ?? null;
-  let list = entry?.entryType === "list" ? entry.value.value.slice() : [];
+  let list = entry?.value.kind === "list" ? entry.value.value.slice() : [];
   for (const value of args.slice(1)) {
     list.unshift(value);
   }
@@ -493,7 +493,7 @@ function cmdRpush(store: Store, args: string[]): CommandResult {
   const key = args[0];
   const entry = store.get(key);
   const expiresAt = entry?.expiresAt ?? null;
-  let list = entry?.entryType === "list" ? entry.value.value.slice() : [];
+  let list = entry?.value.kind === "list" ? entry.value.value.slice() : [];
   for (const value of args.slice(1)) {
     list.push(value);
   }
@@ -509,7 +509,7 @@ function cmdLpop(store: Store, args: string[]): CommandResult {
   if (entry === undefined) {
     return [store, bulkString(null)];
   }
-  if (entry.entryType !== "list") {
+  if (entry.value.kind !== "list") {
     return [store, errorValue("WRONGTYPE Operation against a key holding the wrong kind of value")];
   }
   const list = entry.value.value.slice();
@@ -527,7 +527,7 @@ function cmdRpop(store: Store, args: string[]): CommandResult {
   if (entry === undefined) {
     return [store, bulkString(null)];
   }
-  if (entry.entryType !== "list") {
+  if (entry.value.kind !== "list") {
     return [store, errorValue("WRONGTYPE Operation against a key holding the wrong kind of value")];
   }
   const list = entry.value.value.slice();
@@ -544,7 +544,7 @@ function cmdLlen(store: Store, args: string[]): CommandResult {
   if (entry === undefined) {
     return [store, integer(0)];
   }
-  if (entry.entryType !== "list") {
+  if (entry.value.kind !== "list") {
     return [store, errorValue("WRONGTYPE Operation against a key holding the wrong kind of value")];
   }
   return [store, integer(entry.value.value.length)];
@@ -563,7 +563,7 @@ function cmdLrange(store: Store, args: string[]): CommandResult {
   if (entry === undefined) {
     return [store, array([])];
   }
-  if (entry.entryType !== "list") {
+  if (entry.value.kind !== "list") {
     return [store, errorValue("WRONGTYPE Operation against a key holding the wrong kind of value")];
   }
   const list = entry.value.value;
@@ -596,7 +596,7 @@ function cmdLindex(store: Store, args: string[]): CommandResult {
   if (entry === undefined) {
     return [store, bulkString(null)];
   }
-  if (entry.entryType !== "list") {
+  if (entry.value.kind !== "list") {
     return [store, errorValue("WRONGTYPE Operation against a key holding the wrong kind of value")];
   }
   const list = entry.value.value;
@@ -614,7 +614,7 @@ function cmdSadd(store: Store, args: string[]): CommandResult {
   const key = args[0];
   const entry = store.get(key);
   const expiresAt = entry?.expiresAt ?? null;
-  let set = entry?.entryType === "set" ? entry.value.value.clone() : new HashSet<string>();
+  let set = entry?.value.kind === "set" ? entry.value.value.clone() : new HashSet<string>();
   let added = 0;
   for (const member of args.slice(1)) {
     if (!set.has(member)) {
@@ -634,7 +634,7 @@ function cmdSrem(store: Store, args: string[]): CommandResult {
   if (entry === undefined) {
     return [store, integer(0)];
   }
-  if (entry.entryType !== "set") {
+  if (entry.value.kind !== "set") {
     return [store, errorValue("WRONGTYPE Operation against a key holding the wrong kind of value")];
   }
   let set = entry.value.value.clone();
@@ -657,7 +657,7 @@ function cmdSismember(store: Store, args: string[]): CommandResult {
   if (entry === undefined) {
     return [store, integer(0)];
   }
-  if (entry.entryType !== "set") {
+  if (entry.value.kind !== "set") {
     return [store, errorValue("WRONGTYPE Operation against a key holding the wrong kind of value")];
   }
   return [store, integer(entry.value.value.has(args[1]) ? 1 : 0)];
@@ -671,7 +671,7 @@ function cmdSmembers(store: Store, args: string[]): CommandResult {
   if (entry === undefined) {
     return [store, array([])];
   }
-  if (entry.entryType !== "set") {
+  if (entry.value.kind !== "set") {
     return [store, errorValue("WRONGTYPE Operation against a key holding the wrong kind of value")];
   }
   return [store, array(entry.value.value.toList().sort().map((member) => bulkString(member)))];
@@ -685,7 +685,7 @@ function cmdScard(store: Store, args: string[]): CommandResult {
   if (entry === undefined) {
     return [store, integer(0)];
   }
-  if (entry.entryType !== "set") {
+  if (entry.value.kind !== "set") {
     return [store, errorValue("WRONGTYPE Operation against a key holding the wrong kind of value")];
   }
   return [store, integer(entry.value.value.size)];
@@ -701,7 +701,7 @@ function cmdSunion(store: Store, args: string[]): CommandResult {
     if (entry === undefined) {
       continue;
     }
-    if (entry.entryType !== "set") {
+    if (entry.value.kind !== "set") {
       return [store, errorValue("WRONGTYPE Operation against a key holding the wrong kind of value")];
     }
     out = out.union(entry.value.value);
@@ -717,7 +717,7 @@ function cmdSinter(store: Store, args: string[]): CommandResult {
   let first = true;
   for (const key of args) {
     const entry = store.get(key);
-    const set = entry === undefined ? new HashSet<string>() : entry.entryType === "set" ? entry.value.value : null;
+    const set = entry === undefined ? new HashSet<string>() : entry.value.kind === "set" ? entry.value.value : null;
     if (set === null) {
       return [store, errorValue("WRONGTYPE Operation against a key holding the wrong kind of value")];
     }
@@ -735,7 +735,7 @@ function cmdSdiff(store: Store, args: string[]): CommandResult {
   let first = true;
   for (const key of args) {
     const entry = store.get(key);
-    const set = entry === undefined ? new HashSet<string>() : entry.entryType === "set" ? entry.value.value : null;
+    const set = entry === undefined ? new HashSet<string>() : entry.value.kind === "set" ? entry.value.value : null;
     if (set === null) {
       return [store, errorValue("WRONGTYPE Operation against a key holding the wrong kind of value")];
     }
@@ -752,7 +752,7 @@ function cmdZadd(store: Store, args: string[]): CommandResult {
   const key = args[0];
   const entry = store.get(key);
   const expiresAt = entry?.expiresAt ?? null;
-  let zset = entry?.entryType === "zset" ? entry.value.value.clone() : SortedSet.new();
+  let zset = entry?.value.kind === "zset" ? entry.value.value.clone() : SortedSet.new();
   let added = 0;
   for (let i = 1; i < args.length; i += 2) {
     const score = parseFloatStrict(args[i]);
@@ -780,7 +780,7 @@ function cmdZrange(store: Store, args: string[]): CommandResult {
   if (entry === undefined) {
     return [store, array([])];
   }
-  if (entry.entryType !== "zset") {
+  if (entry.value.kind !== "zset") {
     return [store, errorValue("WRONGTYPE Operation against a key holding the wrong kind of value")];
   }
   const values = entry.value.value.rangeByIndex(start, end);
@@ -808,7 +808,7 @@ function cmdZrangebyscore(store: Store, args: string[]): CommandResult {
   if (entry === undefined) {
     return [store, array([])];
   }
-  if (entry.entryType !== "zset") {
+  if (entry.value.kind !== "zset") {
     return [store, errorValue("WRONGTYPE Operation against a key holding the wrong kind of value")];
   }
   const values = entry.value.value.rangeByScore(min, max);
@@ -830,7 +830,7 @@ function cmdZrank(store: Store, args: string[]): CommandResult {
   if (entry === undefined) {
     return [store, bulkString(null)];
   }
-  if (entry.entryType !== "zset") {
+  if (entry.value.kind !== "zset") {
     return [store, errorValue("WRONGTYPE Operation against a key holding the wrong kind of value")];
   }
   const rank = entry.value.value.rank(args[1]);
@@ -845,7 +845,7 @@ function cmdZscore(store: Store, args: string[]): CommandResult {
   if (entry === undefined) {
     return [store, bulkString(null)];
   }
-  if (entry.entryType !== "zset") {
+  if (entry.value.kind !== "zset") {
     return [store, errorValue("WRONGTYPE Operation against a key holding the wrong kind of value")];
   }
   const score = entry.value.value.score(args[1]);
@@ -860,7 +860,7 @@ function cmdZcard(store: Store, args: string[]): CommandResult {
   if (entry === undefined) {
     return [store, integer(0)];
   }
-  if (entry.entryType !== "zset") {
+  if (entry.value.kind !== "zset") {
     return [store, errorValue("WRONGTYPE Operation against a key holding the wrong kind of value")];
   }
   return [store, integer(entry.value.value.len())];
@@ -875,7 +875,7 @@ function cmdZrem(store: Store, args: string[]): CommandResult {
   if (entry === undefined) {
     return [store, integer(0)];
   }
-  if (entry.entryType !== "zset") {
+  if (entry.value.kind !== "zset") {
     return [store, errorValue("WRONGTYPE Operation against a key holding the wrong kind of value")];
   }
   const zset = entry.value.value.clone();
@@ -896,7 +896,7 @@ function cmdPfadd(store: Store, args: string[]): CommandResult {
   const key = args[0];
   const entry = store.get(key);
   const expiresAt = entry?.expiresAt ?? null;
-  let hll = entry?.entryType === "hll" ? entry.value.value.clone() : new HyperLogLog();
+  let hll = entry?.value.kind === "hll" ? entry.value.value.clone() : new HyperLogLog();
   const before = hll.clone();
   for (const member of args.slice(1)) {
     hll.add(member);
@@ -916,7 +916,7 @@ function cmdPfcount(store: Store, args: string[]): CommandResult {
     if (entry === undefined) {
       continue;
     }
-    if (entry.entryType !== "hll") {
+    if (entry.value.kind !== "hll") {
       return [store, errorValue("WRONGTYPE Operation against a key holding the wrong kind of value")];
     }
     hll = first ? entry.value.value.clone() : hll.merge(entry.value.value);
@@ -937,7 +937,7 @@ function cmdPfmerge(store: Store, args: string[]): CommandResult {
     if (entry === undefined) {
       continue;
     }
-    if (entry.entryType !== "hll") {
+    if (entry.value.kind !== "hll") {
       return [store, errorValue("WRONGTYPE Operation against a key holding the wrong kind of value")];
     }
     merged = first ? entry.value.value.clone() : merged.merge(entry.value.value);

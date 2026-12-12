@@ -49,6 +49,11 @@ void main() {
     ],
   };
   var killed = 0;
+  final testBootstrapPath =
+      Directory('../test-bootstrap').absolute.path.replaceAll('\\', '/');
+  final pubspecText = File('pubspec.yaml')
+      .readAsStringSync()
+      .replaceFirst('path: ../test-bootstrap', "path: '$testBootstrapPath'");
   final temp = Directory.systemTemp.createTempSync('fenwick-mutations-');
   try {
     for (final entry in mutations.entries) {
@@ -57,9 +62,7 @@ void main() {
         throw StateError('Mutation anchor is ambiguous: ${entry.key}');
       }
       final copy = Directory('${temp.path}/mutant-$killed')..createSync();
-      for (final name in ['pubspec.yaml', 'pubspec.lock']) {
-        File(name).copySync('${copy.path}/$name');
-      }
+      File('${copy.path}/pubspec.yaml').writeAsStringSync(pubspecText);
       for (final folder in ['lib', 'test']) {
         for (final file in Directory(folder).listSync(recursive: true)) {
           if (file is File) {
@@ -91,11 +94,11 @@ void main() {
           throw StateError('Mutation has analyzer errors: $output');
         }
       }
-      final result = run(['test', '--reporter', 'expanded']);
+      final result = run(['run', 'test/fenwick_tree_test.dart']);
       final output = '${result.stdout}${result.stderr}';
       if (result.exitCode != 1 ||
-          !output.contains('Some tests failed') ||
-          output.contains('Failed to load')) {
+          !output.contains('not ok ') ||
+          output.contains('Bail out!')) {
         throw StateError(
             'Undetected or invalid mutation ${entry.key}: $output');
       }

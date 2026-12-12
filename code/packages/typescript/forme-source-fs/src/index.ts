@@ -21,7 +21,7 @@
  * The pragmatic v0 resolution: source-fs declares `storage:read` and
  * `storage:write` in required_capabilities.json and accesses the
  * filesystem via `node:fs/promises` directly.  Its writes are limited
- * to exclusive creation of missing identity sidecars. When FM02
+ * to staging and exclusively publishing missing identity sidecars. When FM02
  * lands and the orchestrator wires real StorageApis around stages,
  * source-fs will be one of the implementations rather than a
  * consumer.
@@ -29,7 +29,8 @@
  * Documented as a stage-level exception both here and in the README.
  */
 
-import { readFile, writeFile } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import { link, open, readFile, rm } from "node:fs/promises";
 import { basename, dirname, join, relative } from "node:path";
 import {
   Kinds,
@@ -153,16 +154,29 @@ async function resolvePersistedIdentity(
   const sidecarPath = identitySidecarPath(absSourcePath);
   const generated = generateLogicalId();
   const text = `${JSON.stringify({ logicalId: generated }, null, 2)}\n`;
+  // Exclusive open creates a visible empty file. Write the full JSON on
+  // the same filesystem first, then publish it without replacing a winner.
+  const staged = join(dirname(sidecarPath), `.forme-identity-${randomUUID()}.tmp`);
+  const file = await open(staged, "wx");
   try {
-    await writeFile(sidecarPath, text, { encoding: "utf-8", flag: "wx" });
-    return { identity: generated, created: true };
-  } catch (error) {
-    if ((error as { code?: string }).code !== "EEXIST") throw error;
+    try {
+      await file.writeFile(text, "utf-8");
+    } finally {
+      await file.close();
+    }
+    try {
+      await link(staged, sidecarPath);
+      return { identity: generated, created: true };
+    } catch (error) {
+      if ((error as { code?: string }).code !== "EEXIST") throw error;
+    }
     const winner = await readPersistedIdentity(absSourcePath, logger);
     if (winner === null) {
       throw new Error(`forme-source-fs: identity sidecar disappeared during creation: ${sidecarPath}`);
     }
     return { identity: winner, created: false };
+  } finally {
+    await rm(staged, { force: true });
   }
 }
 

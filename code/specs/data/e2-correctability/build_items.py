@@ -26,9 +26,29 @@ import re
 from collections import defaultdict
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-ADJ99 = os.path.abspath(os.path.join(HERE, "..", "adj99-hle100-run"))
-CELLS_DIR = os.path.join(HERE, "cells")
-ORACLE_DIR = os.path.join(HERE, "oracle")
+
+
+def _external_dir(var):
+    """Return the external directory named by env var `var`, or exit loudly.
+
+    Item text removed 2026-12 because the source dataset's terms do not permit redistribution; re-fetch by ID from the official release to reproduce.
+    Inputs (ADJ99 items/batches) are read from ADJ99_EXTERNAL_DIR and the
+    generated cells/oracle/items_e2.json are written under E2_EXTERNAL_DIR,
+    never into the repository.
+    """
+    path = os.environ.get(var)
+    if not path or not os.path.isdir(path):
+        raise SystemExit(
+            var + " must point to a local directory outside the repository. "
+            "Item text removed 2026-12 because the source dataset's terms do not permit redistribution; re-fetch by ID from the official release to reproduce."
+        )
+    return path
+
+
+ADJ99 = _external_dir("ADJ99_EXTERNAL_DIR")
+E2_OUT = _external_dir("E2_EXTERNAL_DIR")
+CELLS_DIR = os.path.join(E2_OUT, "cells")
+ORACLE_DIR = os.path.join(E2_OUT, "oracle")
 os.makedirs(CELLS_DIR, exist_ok=True)
 os.makedirs(ORACLE_DIR, exist_ok=True)
 
@@ -151,7 +171,7 @@ for c in cells:
            "answer": c["answer"], "reasoning_raw": c["reasoning_raw"]}
     json.dump(orc, open(os.path.join(ORACLE_DIR, "cell_%04d.json" % c["idx"]), "w"),
               ensure_ascii=False, indent=1)
-json.dump(cells, open(os.path.join(HERE, "items_e2.json"), "w"), ensure_ascii=False, indent=1)
+json.dump(cells, open(os.path.join(E2_OUT, "items_e2.json"), "w"), ensure_ascii=False, indent=1)
 
 # --- leak-check: can a regex separate arms on the NORMALIZED text? -----------
 # Chrome tells (should be gone). Structure tells (the treatment; may remain).

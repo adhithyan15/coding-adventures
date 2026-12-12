@@ -66,10 +66,7 @@ argon2i(password, salt, time_cost, memory_cost, parallelism, tag_length,
 ## Running the tests
 
 ```bash
-uv venv
-uv pip install -e ../blake2b
-uv pip install -e ".[dev]"
-pytest
+PYTHONPATH=src:../test-bootstrap/src:../blake2b/src python3 tests/test_argon2i.py
 ```
 
 The suite includes the RFC 9106 §5.2 `argon2i` vector and a spread of

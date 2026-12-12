@@ -1,6 +1,13 @@
 """Tests for the standardized logic instruction layer."""
 
-import pytest
+from __future__ import annotations
+
+import re
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from typing import Any
+
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
 from logic_engine import (
     atom,
     conj,
@@ -24,6 +31,23 @@ from logic_instructions import (
     run_query,
     validate,
 )
+
+
+@contextmanager
+def _raises(
+    exc_type: type[BaseException] | tuple[type[BaseException], ...],
+    match: str | None = None,
+) -> Iterator[None]:
+    """Assert that the block raises ``exc_type`` (optionally matching regex)."""
+    try:
+        yield
+    except exc_type as exc:
+        if match is not None and not re.search(match, str(exc)):
+            raise AssertionError(
+                f"Pattern {match!r} did not match {str(exc)!r}"
+            ) from exc
+        return
+    raise AssertionError(f"Expected {exc_type} to be raised")
 
 
 class TestVersion:
@@ -80,7 +104,7 @@ class TestInstructionPrograms:
     def test_validate_rejects_duplicate_relation_declarations(self) -> None:
         parent = relation("parent", 2)
 
-        with pytest.raises(ValueError, match="declared more than once"):
+        with _raises(ValueError, match="declared more than once"):
             validate(
                 instruction_program(
                     defrel(parent),
@@ -95,7 +119,7 @@ class TestInstructionPrograms:
         x = var("X")
         y = var("Y")
 
-        with pytest.raises(ValueError, match="rule body references undeclared"):
+        with _raises(ValueError, match="rule body references undeclared"):
             validate(
                 instruction_program(
                     defrel(ancestor),
@@ -107,7 +131,7 @@ class TestInstructionPrograms:
         parent = relation("parent", 2)
         who = var("Who")
 
-        with pytest.raises(ValueError, match="query references undeclared"):
+        with _raises(ValueError, match="query references undeclared"):
             validate(instruction_program(query(parent("homer", who))))
 
     def test_validate_rejects_facts_with_variables(self) -> None:
@@ -210,7 +234,7 @@ class TestInstructionPrograms:
             fact(parent("homer", "bart")),
         )
 
-        with pytest.raises(IndexError, match="out of range"):
+        with _raises(IndexError, match="out of range"):
             run_query(program_value)
 
     def test_assemble_exposes_relations_program_and_queries(self) -> None:
@@ -256,10 +280,10 @@ class TestInstructionPrograms:
 
         assert parent_decl.relation == relation("parent", 2)
 
-        with pytest.raises(ValueError, match="requires arity"):
+        with _raises(ValueError, match="requires arity"):
             defrel("parent")
 
-        with pytest.raises(ValueError, match="does not accept arity"):
+        with _raises(ValueError, match="does not accept arity"):
             defrel(relation("parent", 2), arity=2)
 
     def test_defdynamic_accepts_symbols_and_rejects_ambiguous_arguments(self) -> None:
@@ -267,22 +291,22 @@ class TestInstructionPrograms:
 
         assert parent_decl.relation == relation("parent", 2)
 
-        with pytest.raises(ValueError, match="requires arity"):
+        with _raises(ValueError, match="requires arity"):
             defdynamic("parent")
 
-        with pytest.raises(ValueError, match="does not accept arity"):
+        with _raises(ValueError, match="does not accept arity"):
             defdynamic(relation("parent", 2), arity=2)
 
     def test_fact_rule_and_query_reject_invalid_shapes(self) -> None:
         parent = relation("parent", 2)
 
-        with pytest.raises(TypeError, match="relation call"):
+        with _raises(TypeError, match="relation call"):
             fact("not-a-call")  # type: ignore[arg-type]
 
-        with pytest.raises(TypeError, match="relation call"):
+        with _raises(TypeError, match="relation call"):
             rule("not-a-call", parent("homer", "bart"))  # type: ignore[arg-type]
 
-        with pytest.raises(TypeError, match="goal expression"):
+        with _raises(TypeError, match="goal expression"):
             query("not-a-goal")  # type: ignore[arg-type]
 
     def test_query_outputs_coerce_terms_and_reject_bool_values(self) -> None:
@@ -296,9 +320,41 @@ class TestInstructionPrograms:
 
         assert run_query(program_value) == [(atom("ok"), num(7))]
 
-        with pytest.raises(TypeError, match="bool values are ambiguous"):
+        with _raises(TypeError, match="bool values are ambiguous"):
             query(parent("homer", "bart"), outputs=(True,))
 
     def test_instruction_program_rejects_unknown_instruction_entries(self) -> None:
-        with pytest.raises(TypeError, match="InstructionProgram entries"):
+        with _raises(TypeError, match="InstructionProgram entries"):
             instruction_program("not-an-instruction")  # type: ignore[arg-type]
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    """Adapt a plain assertion test method to a ``Suite`` callback."""
+
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def build_suite() -> Suite:
+    """Collect all logic-instructions tests into a deterministic Suite."""
+    suite = Suite()
+    for name, obj in list(globals().items()):
+        if name.startswith("Test") and isinstance(obj, type):
+            for method_name, member in obj.__dict__.items():
+                if method_name.startswith("test_") and callable(member):
+
+                    def _call(cls: type[Any] = obj, m: str = method_name) -> None:
+                        getattr(cls(), m)()
+
+                    suite.add(f"{obj.__name__}.{method_name}", _wrap(_call))
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))

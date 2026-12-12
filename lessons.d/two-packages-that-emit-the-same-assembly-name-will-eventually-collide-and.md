@@ -1,3 +1,7 @@
+---
+category: Workspace & package metadata
+---
+
 # Two packages that emit the same assembly name will eventually collide — and coverlet reports the collision as 0% coverage, not as an error
 
 `fsharp/conduit` failed `build (macos-latest)` with all 40 tests passing and

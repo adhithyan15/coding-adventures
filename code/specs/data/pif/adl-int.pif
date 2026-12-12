@@ -1,0 +1,105 @@
+pif 1
+logic 1
+profile native "adl-prelude\u{20}0.1"
+features
+import sha256:f8df112e5288c86e813d3794b65d3d50554304379071471c2ad7e87c406264c2
+import sha256:e8188bf0336ab191f1f6cdbe670aa471be55630760fd13d6625a928613b295dd
+import sha256:f7cdf84c6aade7723e66d017d7ed32efb7fd0481619b02d8a030aad8f8be8520
+nstr 1 0 "Nat"
+econst 1 1 []
+nstr 2 0 "Int"
+econst 2 2 []
+nstr 3 0 "Bool"
+econst 3 3 []
+nstr 4 3 "false"
+econst 4 4 []
+nstr 5 0 "Adl"
+nstr 6 5 "Nat"
+nstr 7 6 "beq"
+econst 5 7 []
+lsucc 1 0
+nstr 8 0 "_"
+elam 6 default 8 2 3
+evar 7 1
+evar 8 0
+eapp 9 5 7
+eapp 10 9 8
+nstr 9 0 "right_nat"
+elam 11 default 9 1 10
+elam 12 default 9 1 4
+nstr 10 2 "rec"
+econst 13 10 [1]
+eapp 14 13 6
+eapp 15 14 11
+eapp 16 15 12
+eapp 17 16 7
+nstr 11 0 "left_nat"
+elam 18 default 11 1 17
+eapp 19 14 12
+eapp 20 19 11
+eapp 21 20 7
+elam 22 default 11 1 21
+eapp 23 14 18
+eapp 24 23 22
+eapp 25 24 7
+nstr 12 0 "right"
+elam 26 default 12 2 25
+nstr 13 0 "left"
+elam 27 default 13 2 26
+epi 28 default 12 2 3
+epi 29 default 13 2 28
+nstr 14 5 "Int"
+nstr 15 14 "beq"
+def 15 [] 29 27 @regular 1
+nstr 16 2 "ofNat"
+econst 30 16 []
+nstr 17 2 "negSucc"
+econst 31 17 []
+econst 32 15 []
+nstr 18 0 "Eq"
+econst 33 18 [1]
+nstr 19 18 "refl"
+econst 34 19 [1]
+eapp 35 30 7
+eapp 36 30 8
+eapp 37 32 35
+eapp 38 37 36
+eapp 39 33 3
+eapp 40 39 38
+eapp 41 40 10
+epi 42 default 9 1 41
+epi 43 default 11 1 42
+eapp 44 34 3
+eapp 45 44 10
+elam 46 default 9 1 45
+elam 47 default 11 1 46
+nstr 20 14 "beq_ofNat_ofNat"
+theorem 20 [] 43 47
+eapp 48 31 8
+eapp 49 37 48
+eapp 50 39 49
+eapp 51 50 4
+epi 52 default 9 1 51
+epi 53 default 11 1 52
+eapp 54 44 4
+elam 55 default 9 1 54
+elam 56 default 11 1 55
+nstr 21 14 "beq_ofNat_negSucc"
+theorem 21 [] 53 56
+eapp 57 31 7
+eapp 58 32 57
+eapp 59 58 36
+eapp 60 39 59
+eapp 61 60 4
+epi 62 default 9 1 61
+epi 63 default 11 1 62
+nstr 22 14 "beq_negSucc_ofNat"
+theorem 22 [] 63 56
+eapp 64 58 48
+eapp 65 39 64
+eapp 66 65 10
+epi 67 default 9 1 66
+epi 68 default 11 1 67
+nstr 23 14 "beq_negSucc_negSucc"
+theorem 23 [] 68 47
+end 97

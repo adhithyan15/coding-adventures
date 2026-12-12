@@ -117,7 +117,7 @@
  * that's left to language plugins).
  */
 
-import type { Instruction, CodeObject } from "./vm-types.js";
+import type { Instruction, CodeObject, OpCodeValue } from "./vm-types.js";
 import { OpCode } from "./vm-types.js";
 
 // =========================================================================
@@ -540,10 +540,11 @@ export class GenericCompiler {
    *     // idx is the position of this instruction (e.g., 0, 1, 2, ...)
    */
   emit(opcode: number, operand?: number | string | null): number {
+    const op = opcode as OpCodeValue;
     const instruction: Instruction =
       operand !== undefined
-        ? { opcode, operand }
-        : { opcode };
+        ? { opcode: op, operand }
+        : { opcode: op };
     this.instructions.push(instruction);
     return this.instructions.length - 1;
   }
@@ -791,7 +792,7 @@ export class GenericCompiler {
     // Package the result as a CodeObject.
     const codeObject: CodeObject = {
       instructions: this.instructions,
-      constants: this.constants,
+      constants: this.constants as (number | string)[],
       names: this.names,
     };
 
@@ -918,7 +919,7 @@ export class GenericCompiler {
     // Package everything into a self-contained CodeObject.
     return {
       instructions: this.instructions,
-      constants: this.constants,
+      constants: this.constants as (number | string)[],
       names: this.names,
     };
   }

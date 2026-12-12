@@ -1,9 +1,31 @@
 """Tests for coding-adventures-image-codec-bmp."""
-import struct
+from __future__ import annotations
 
-import pytest
+import re
+import struct
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
 from image_codec_bmp import BmpCodec, decode_bmp, encode_bmp
 from pixel_container import create_pixel_container, fill_pixels, pixel_at, set_pixel
+
+
+@contextmanager
+def _raises(
+    exc_type: type[BaseException] | tuple[type[BaseException], ...],
+    match: str | None = None,
+) -> Iterator[None]:
+    """Assert that the block raises ``exc_type`` (optionally matching regex)."""
+    try:
+        yield
+    except exc_type as exc:
+        if match is not None and not re.search(match, str(exc)):
+            raise AssertionError(
+                f"Pattern {match!r} did not match {str(exc)!r}"
+            ) from exc
+        return
+    raise AssertionError(f"Expected {exc_type} to be raised")
 
 
 # ============================================================================
@@ -99,12 +121,12 @@ def test_2x1_pixel_order():
 
 
 def test_decode_too_short():
-    with pytest.raises(ValueError, match="too short"):
+    with _raises(ValueError, match="too short"):
         decode_bmp(b"\x00" * 10)
 
 
 def test_decode_bad_magic():
-    with pytest.raises(ValueError, match="magic"):
+    with _raises(ValueError, match="magic"):
         decode_bmp(b"XX" + b"\x00" * 52)
 
 
@@ -112,7 +134,7 @@ def test_decode_unsupported_bit_depth():
     c = create_pixel_container(1, 1)
     bmp = bytearray(encode_bmp(c))
     struct.pack_into("<H", bmp, 28, 24)  # change to 24bpp
-    with pytest.raises(ValueError, match="bit depth"):
+    with _raises(ValueError, match="bit depth"):
         decode_bmp(bytes(bmp))
 
 
@@ -120,14 +142,14 @@ def test_decode_unsupported_compression():
     c = create_pixel_container(1, 1)
     bmp = bytearray(encode_bmp(c))
     struct.pack_into("<I", bmp, 30, 1)  # BI_RLE8
-    with pytest.raises(ValueError, match="compression"):
+    with _raises(ValueError, match="compression"):
         decode_bmp(bytes(bmp))
 
 
 def test_decode_truncated_pixel_data():
     c = create_pixel_container(4, 4)
     bmp = encode_bmp(c)[:60]  # cut off most pixels
-    with pytest.raises(ValueError, match="truncated"):
+    with _raises(ValueError, match="truncated"):
         decode_bmp(bmp)
 
 
@@ -220,3 +242,29 @@ def test_decode_bottom_up():
     c2 = decode_bmp(bytes(bmp))
     assert pixel_at(c2, 0, 0) == (10, 0, 0, 255)
     assert pixel_at(c2, 0, 1) == (20, 0, 0, 255)
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    """Adapt a plain assertion test function to a ``Suite`` callback."""
+
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def build_suite() -> Suite:
+    """Collect all image_codec_bmp tests into a deterministic Suite."""
+    suite = Suite()
+    for name, obj in list(globals().items()):
+        if name.startswith("test_") and callable(obj):
+            suite.add(name, _wrap(obj))
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))

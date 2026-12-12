@@ -430,7 +430,12 @@
       "paths": [
         "code/specs/data/adj-facts-stdlib/**",
         "code/specs/data/adj-formula-stdlib/**",
+        "code/specs/data/adj-stdlib-coverage/**",
+        "code/specs/data/adj-stdlib-provenance/**",
         "code/specs/data/mycin-2026/**",
+        "code/packages/rust/Cargo.toml",
+        "code/packages/rust/Cargo.lock",
+        ".cargo/config.toml",
         "code/scripts/adj_stdlib_report.py",
         "code/scripts/adj_stdlib_manifest.py",
         "code/scripts/adj_stdlib_provenance.py",
@@ -462,6 +467,20 @@
         "code/programs/kotlin/build-tool/**",
         "code/programs/dart/build-tool/**",
         "code/programs/ocaml/build-tool/**"
+      ]
+    },
+    "contracts-build-tool-source-registry": {
+      "scope": "step",
+      "description": "Registry coverage of blog, products and landing-page data files, so an unregistered post fails its own PR instead of breaking main.",
+      "paths": [
+        "code/sites/blog/data/**",
+        "code/sites/products/data/**",
+        "code/sites/products/products.css",
+        "code/sites/landing-page/data/**",
+        "code/sites/landing-page/landing.css",
+        "code/specs/fixtures/build-tool-v1/language-source-input-registry.json",
+        "code/scripts/build_tool_conformance.py",
+        "code/scripts/tests/test_build_tool_conformance_runner.py"
       ]
     },
     "contracts-capability-cage": {
@@ -552,10 +571,11 @@
     },
     "build-macos-os-suites": {
       "scope": "step",
-      "description": "Suites that run only on the macOS build leg, independent of any toolchain flag.",
+      "description": "Suites that run only on macOS plus the Go capability analyzer tests whose temp-path and architecture checks are platform-sensitive.",
       "packages": [
         "typescript/forme-sandbox-core",
-        "typescript/forme-sandbox-macos"
+        "typescript/forme-sandbox-macos",
+        "go/ca-capability-analyzer"
       ],
       "paths": [
         "code/scripts/adj_stdlib_provenance.py",
@@ -573,8 +593,9 @@
     },
     "build-windows-os-suites": {
       "scope": "step",
-      "description": "Native Windows suites: Closure compiler publication/ACL regressions, native Perl XS consumers, the D18S AppContainer applier and the Windows broker (key files, key adoption, launch, supervised end to end), independent of any toolchain flag.",
+      "description": "Native Windows suites: Closure compiler publication/ACL regressions, native Perl XS consumers, D18S AppContainer and broker suites, and Go capability-analyzer path-ordering tests, independent of toolchain flags.",
       "packages": [
+        "go/ca-capability-analyzer",
         "perl/conduit",
         "perl/irc-server-native",
         "perl/programs/conduit-hello",
@@ -603,6 +624,21 @@
         "code/specs/FM02-forme-plugin-host.md"
       ]
     },
+    "go-build-tool-native-resolver": {
+      "scope": "job",
+      "description": "Native macOS and Windows resolver regressions for the Go build tool.",
+      "packages": [
+        "go/programs/build-tool"
+      ],
+      "paths": [
+        "code/programs/go/build-tool/**",
+        "code/scripts/tests/test_go_build_tool_native_resolver_ci.py",
+        "code/specs/fixtures/build-tool-v1/cases/resolution-go-field-aware.json",
+        "code/specs/ci-gate-registry.md",
+        "code/specs/data/ci-gates.json",
+        ".github/workflows/ci.yml"
+      ]
+    },
     "kiln-sandbox": {
       "scope": "job",
       "description": "Kiln sandbox-exec end to end on linux/amd64: user, mount, PID, network, IPC and UTS namespaces, seccomp, and the real-strace trace parse. Required, never skipped, because the sandbox tests skip silently where namespaces are unavailable.",
@@ -627,7 +663,8 @@
         "code/packages/go/state-machine/**",
         "code/packages/go/directed-graph/**",
         "code/grammars/strace/**",
-        "code/scripts/tests/test_assert_kiln_sandbox_tests.py"
+        "code/scripts/tests/test_assert_kiln_sandbox_tests.py",
+        ".github/workflows/kiln-sandbox.yml"
       ]
     }
   }

@@ -83,8 +83,8 @@ final hex = paintPath(
 ## Running tests
 
 ```sh
-dart pub get
-dart test
+dart pub get --offline
+dart run test/paint_instructions_test.dart
 ```
 
 ## Design decisions

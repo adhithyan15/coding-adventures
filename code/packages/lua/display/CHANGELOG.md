@@ -2,6 +2,12 @@
 
 All notable changes to this package will be documented in this file.
 
+## [0.1.1] - 2026-12-01
+
+### Changed
+
+- Ported test suite from `busted` to `coding_adventures.test_bootstrap` (`Harness.Suite`, `Expect.expect`, TAP v14 output) and updated `BUILD` / `BUILD_windows` with `lua/test_bootstrap` dependency and `luac -p` syntax verification.
+
 ## [0.1.0] - 2026-03-28
 
 ### Added

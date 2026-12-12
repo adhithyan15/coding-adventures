@@ -18,6 +18,13 @@ tier), LANG24 (constraint VM), UI47 (host capability effects).
 
 ## 1. The policy in one paragraph
 
+> **Target policy, not yet enforced.** This section states where the program
+> is going, not what runs today. No release gate enforces it on main, and
+> nothing has been published to a package registry. Current status is the
+> header above and [the delivery backlog](VER-BACKLOG.md); "verified" in this
+> repository always means a named evidence class (for example
+> `Kernel-checked`, `Tested`), never the whole policy.
+
 Nothing leaves this repository — not a library on npm, crates.io, PyPI,
 RubyGems or Hex, not an app, not an editor extension — unless the code it
 contains has been **unit tested, property tested, fuzzed and formally

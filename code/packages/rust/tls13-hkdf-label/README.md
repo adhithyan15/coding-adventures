@@ -78,6 +78,9 @@ derive_secret_from_transcript_hash_fixed(
 
 ## Development
 
+The RFC 9846 §7.1 finite corpus and independent oracle are described in
+[tests/fixtures/README.md](tests/fixtures/README.md).
+
 From `code/packages/rust`:
 
 ```bash

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Port test suite from `pytest` / `pytest-cov` to zero-dependency `coding_adventures_test_bootstrap` TAP v14 runner (`tests/test_prolog_core.py`).
 - Add ISO/Core operator defaults for strict term equality, variant equality,
   and standard term ordering (`==/2`, `\\==/2`, `=@=/2`, `\\=@=/2`, `@</2`,
   `@=</2`, `@>/2`, and `@>=/2`).

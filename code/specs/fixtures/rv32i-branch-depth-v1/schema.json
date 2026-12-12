@@ -1,0 +1,339 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "RV32I branch-depth input and expected results v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "id",
+    "entry_pc",
+    "execution_width",
+    "branch_predictor",
+    "hazard_detection",
+    "forwarding",
+    "ram_bytes",
+    "max_cycles",
+    "program",
+    "initial_registers",
+    "initial_ram_hex",
+    "initial_ram_marker",
+    "expected_architecture",
+    "topologies"
+  ],
+  "properties": {
+    "schema": {
+      "const": "rv32i-branch-depth-input-v1"
+    },
+    "id": {
+      "const": "taken-branch-depth-six-slot-recovery"
+    },
+    "entry_pc": {
+      "const": 0
+    },
+    "execution_width": {
+      "const": 1
+    },
+    "branch_predictor": {
+      "const": "static-not-taken"
+    },
+    "hazard_detection": {
+      "const": true
+    },
+    "forwarding": {
+      "const": false
+    },
+    "ram_bytes": {
+      "const": 256
+    },
+    "max_cycles": {
+      "type": "integer",
+      "minimum": 11,
+      "maximum": 32
+    },
+    "program": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "instruction_word_encoding",
+        "byte_order",
+        "program_bytes_hex",
+        "words"
+      ],
+      "properties": {
+        "instruction_word_encoding": {
+          "const": "8 lowercase hex digits; RV32I 32-bit word"
+        },
+        "byte_order": {
+          "const": "little-endian"
+        },
+        "program_bytes_hex": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{88}$"
+        },
+        "words": {
+          "type": "array",
+          "minItems": 11,
+          "maxItems": 11,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "pc",
+              "word_hex",
+              "mnemonic",
+              "role"
+            ],
+            "properties": {
+              "pc": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "word_hex": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{8}$"
+              },
+              "mnemonic": {
+                "type": "string"
+              },
+              "role": {
+                "enum": [
+                  "taken-branch",
+                  "wrong-path-memory-write",
+                  "wrong-path-register-write",
+                  "target",
+                  "halt",
+                  "padding"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "initial_registers": {
+      "type": "array",
+      "minItems": 32,
+      "maxItems": 32,
+      "items": {
+        "type": "integer",
+        "minimum": 0
+      }
+    },
+    "initial_ram_hex": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{512}$"
+    },
+    "initial_ram_marker": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "address",
+        "word_hex",
+        "byte_order"
+      ],
+      "properties": {
+        "address": {
+          "const": 64
+        },
+        "word_hex": {
+          "const": "11223344"
+        },
+        "byte_order": {
+          "const": "little-endian"
+        }
+      }
+    },
+    "expected_architecture": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "retired_pcs",
+        "halt_pc",
+        "halt_reason",
+        "registers",
+        "final_ram_hex",
+        "architectural_store_receipts"
+      ],
+      "properties": {
+        "retired_pcs": {
+          "const": [
+            0,
+            16,
+            20
+          ]
+        },
+        "halt_pc": {
+          "const": 20
+        },
+        "halt_reason": {
+          "const": "ecall"
+        },
+        "registers": {
+          "type": "array",
+          "minItems": 32,
+          "maxItems": 32,
+          "items": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "final_ram_hex": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{512}$"
+        },
+        "architectural_store_receipts": {
+          "const": []
+        }
+      }
+    },
+    "topologies": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 2,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "stages",
+          "execute_stage_index",
+          "branch_execute_cycle",
+          "flush_arbitration_cycle",
+          "flush_stage_count",
+          "wrong_path_pcs_fetched_before_resolution",
+          "wrong_path_pcs_flushed",
+          "redirect_target_fetch_cycle",
+          "expected_if_fetch_pcs",
+          "expected_ifbuf_forwarded_pcs",
+          "retirement_cycles",
+          "total_cycles",
+          "flush_cycles",
+          "stall_cycles"
+        ],
+        "properties": {
+          "id": {
+            "enum": [
+              "classic-five-stage",
+              "deep-six-stage-with-pass-fetch-buffer"
+            ]
+          },
+          "stages": {
+            "type": "array",
+            "minItems": 5,
+            "maxItems": 6,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "name",
+                "category"
+              ],
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "category": {
+                  "enum": [
+                    "fetch",
+                    "decode",
+                    "execute",
+                    "memory",
+                    "writeback"
+                  ]
+                }
+              }
+            }
+          },
+          "execute_stage_index": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 5
+          },
+          "flush_stage_count": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 5
+          },
+          "wrong_path_pcs_fetched_before_resolution": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "wrong_path_pcs_flushed": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "redirect_target_fetch_cycle": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "expected_if_fetch_pcs": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "expected_ifbuf_forwarded_pcs": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "oneOf": [
+                    {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          "retirement_cycles": {
+            "type": "array",
+            "minItems": 3,
+            "maxItems": 3,
+            "items": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          "total_cycles": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "flush_cycles": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "stall_cycles": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "branch_execute_cycle": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "flush_arbitration_cycle": {
+            "type": "integer",
+            "minimum": 1
+          }
+        }
+      }
+    }
+  }
+}

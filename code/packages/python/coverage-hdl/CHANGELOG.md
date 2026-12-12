@@ -2,6 +2,9 @@
 
 ## [0.1.0] — Unreleased
 
+### Changed
+- Port test suite from `pytest` / `pytest-cov` to zero-dependency `coding_adventures_test_bootstrap` TAP v14 runner (`tests/test_coverage.py`).
+
 ### Added
 - `Coverpoint(name, signal, bins=...)`: watches one signal, hits accumulate in matching bins.
 - `Bin` + helpers: `bin_value(name, v)`, `bin_range(name, lo, hi)`, `bin_default()`.

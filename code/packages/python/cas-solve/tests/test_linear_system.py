@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from fractions import Fraction
 
-import pytest
+from _harness import register_module_tests
+from coding_adventures_test_bootstrap import Suite, run_main
 from symbolic_ir import IRApply, IRInteger, IRRational, IRSymbol
 
 from cas_solve import solve_linear_system
@@ -172,3 +173,14 @@ def test_system_zero_form() -> None:
     assert result is not None
     assert _rule_value(result, X) == _int(0)
     assert _rule_value(result, Y) == _int(0)
+
+
+def register_tests(suite: Suite) -> None:
+    """Register all linear-system solver tests into ``suite``."""
+    register_module_tests(suite, "linear_system", globals())
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))

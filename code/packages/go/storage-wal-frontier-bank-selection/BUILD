@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# Unix package checks
+set -eu
+go test -count=1 ./... -cover
+go test -race -count=1 ./...
+go vet ./...

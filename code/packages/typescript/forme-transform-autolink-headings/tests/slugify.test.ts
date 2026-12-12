@@ -2,7 +2,7 @@
  * slugify.test.ts — GitHub-flavoured slugification rules.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { slugify } from "../src/index.js";
 
 describe("slugify — basic shape", () => {
@@ -91,7 +91,7 @@ describe("slugify — output guarantees", () => {
   it("output matches /^[a-z0-9-]+$/", () => {
     const inputs = ["Hello!", "Step 2", "<a>", "日本語", "  spaces  ", "a/b/c"];
     for (const input of inputs) {
-      expect(slugify(input)).toMatch(/^[a-z0-9-]+$/);
+      expect(/^[a-z0-9-]+$/.test(slugify(input))).toBe(true);
     }
   });
 

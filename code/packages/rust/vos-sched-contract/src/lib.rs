@@ -6,6 +6,7 @@
 //! scheduler. The scheduler that gets shipped is `vos-sched-fp-bitmap`
 //! (VOS-011); the one that stands for *every* safe scheduler is
 //! `vos-sched-any` (VOS-012).
+#![deny(clippy::arithmetic_side_effects)]
 //!
 //! ## What a scheduler is, in one paragraph
 //!

@@ -209,15 +209,23 @@ afterEach(() => {
 // `lstat`ed and parsed), the book corpus, the scripts and the ledgers. None of that
 // reaches the manifest. On a loaded Windows runner those extra file opens were what
 // pushed this hook past its 30 s budget, while the manifest itself built in seconds.
-let realLessons: ParsedLesson[] = [];
+let realLessonFacts: Array<{ lessonId: string; language: string; type: string }> = [];
 let realManifest: ReturnType<typeof buildModalityManifest>;
 let committedManifestOnce: Promise<ModalityManifest> | undefined;
 beforeAll(async () => {
   // This hook derives every lesson, but does not contend with a second
   // whole-corpus reader for the same cold disk. The independent committed
   // owners are loaded once, lazily, by the two assertions that need them.
-  realLessons = await loadLessonsAsync();
-  realManifest = buildModalityManifest(realLessons);
+  const lessons = await loadLessonsAsync();
+  realManifest = buildModalityManifest(lessons);
+  realLessonFacts = lessons.map((lesson) => ({
+    lessonId: lesson.realization.lessonId,
+    language: lesson.language,
+    type: lesson.realization.type,
+  }));
+  // The later corpus assertions need only these three source facts. Drop the
+  // parsed AST array before the independent committed-owner reload.
+  lessons.length = 0;
 });
 
 // The COMMITTED manifest, read from disk at most once per file.
@@ -902,8 +910,7 @@ describe("the script strand is declared, not inferred", () => {
   const built = () => realManifest;
 
   it("never marks a lesson that is not a writing lesson, in any track", () => {
-    const lessons = realLessons;
-    const type = new Map(lessons.map((l) => [l.realization.lessonId, l.realization.type]));
+    const type = new Map(realLessonFacts.map((lesson) => [lesson.lessonId, lesson.type]));
     const misapplied = realManifest.lessons.filter((entry) => entry.delivery !== undefined)
       .filter((entry) => type.get(entry.id) !== "writing")
       .map((entry) => entry.id);
@@ -921,17 +928,17 @@ describe("the script strand is declared, not inferred", () => {
   });
 
   it("covers every writing lesson of every track that has adopted it", () => {
-    const lessons = realLessons;
+    const lessons = realLessonFacts;
     const manifest = realManifest;
     const marked = manifest.lessons.filter((entry) => entry.delivery === "script");
     expect(marked.length).toBeGreaterThan(0);
 
-    const language = new Map(lessons.map((l) => [l.realization.lessonId, l.language]));
+    const language = new Map(lessons.map((lesson) => [lesson.lessonId, lesson.language]));
     const adopted = new Set(marked.map((entry) => language.get(entry.id)));
     for (const track of adopted) {
       const writing = lessons
-        .filter((l) => l.language === track && l.realization.type === "writing")
-        .map((l) => l.realization.lessonId)
+        .filter((lesson) => lesson.language === track && lesson.type === "writing")
+        .map((lesson) => lesson.lessonId)
         .sort();
       const declared = marked
         .filter((entry) => language.get(entry.id) === track)
@@ -963,7 +970,6 @@ describe("corpus regression", () => {
   // Exact corpus state is checked per language in tests/corpus/*.test.ts.
   // This shared file keeps only size-independent manifest invariants.
   it("keeps every rollup internally consistent", () => {
-    const lessons = realLessons;
     const manifest = realManifest;
     expect(manifest.summary.totalLessons).toBe(manifest.lessons.length);
     // Index the manifest once. Looking each drivable id up with

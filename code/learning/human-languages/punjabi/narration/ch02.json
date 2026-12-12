@@ -4,7 +4,7 @@
   "chapter": 2,
   "title": "Introducing Yourself",
   "drivablePrefix": 6,
-  "sourceHash": "fnv1a64:cb18dbd7889361a7",
+  "sourceHash": "fnv1a64:afb6084cd479a386",
   "lessons": [
     {
       "id": "PA-C02-naam",
@@ -900,7 +900,7 @@
         "writing-block",
         "script-block"
       ],
-      "sourceHash": "fnv1a64:3c332c8aa260e22f",
+      "sourceHash": "fnv1a64:8b9b9c3dea59dc15",
       "notice": {
         "modality": "pen",
         "needs": [

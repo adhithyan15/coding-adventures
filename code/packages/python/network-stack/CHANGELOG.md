@@ -12,6 +12,9 @@ All notable changes to the network-stack package will be documented in this file
   `NetworkWire` behavior is unchanged.
 - Added seeded reference-oracle, malformed-input, and resource-cap campaigns
   for deterministic link event ordering and atomic state changes.
+### Changed
+
+- Port test suite from `pytest` / `pytest-cov` to zero-dependency `coding_adventures_test_bootstrap` TAP v14 runner (`tests/run_tests.py`).
 
 ## [0.1.0] - 2026-03-21
 

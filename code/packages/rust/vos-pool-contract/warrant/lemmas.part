@@ -1,0 +1,57 @@
+  -- The initial state is in the invariant and every abstract transition preserves it.
+  claim closure_at_m:
+    forall b0: Bool, b1: Bool, b2: Bool, b3: Bool, b4: Bool, b5: Bool, b6: Bool, b7: Bool, id: U8. (
+      inv(init_m()) and
+      inv(pool_of(b0, b1, b2, b3, b4, b5, b6, b7)) =>
+        (inv(abs_free(pool_of(b0, b1, b2, b3, b4, b5, b6, b7), id).1) and
+         inv(after_alloc(pool_of(b0, b1, b2, b3, b4, b5, b6, b7), lowest(pool_of(b0, b1, b2, b3, b4, b5, b6, b7))))))
+  claim alloc_any_is_safe:
+    forall b0: Bool, b1: Bool, b2: Bool, b3: Bool, b4: Bool, b5: Bool, b6: Bool, b7: Bool, choice: U8. (
+      safe_alloc(pool_of(b0, b1, b2, b3, b4, b5, b6, b7),
+                 alloc_with_oracle(pool_of(b0, b1, b2, b3, b4, b5, b6, b7), choice).0,
+                 alloc_with_oracle(pool_of(b0, b1, b2, b3, b4, b5, b6, b7), choice).1))
+  claim alloc_any_never_empty_when_nonempty:
+    forall b0: Bool, b1: Bool, b2: Bool, b3: Bool, b4: Bool, b5: Bool, b6: Bool, b7: Bool, choice: U8. (
+      nonempty(pool_of(b0, b1, b2, b3, b4, b5, b6, b7)) =>
+        alloc_with_oracle(pool_of(b0, b1, b2, b3, b4, b5, b6, b7), choice).0 != Empty)
+  claim free_invalid_is_out_of_range_noop:
+    forall b0: Bool, b1: Bool, b2: Bool, b3: Bool, b4: Bool, b5: Bool, b6: Bool, b7: Bool, id: U8. (
+      (id >= 8u8) =>
+        (abs_free(pool_of(b0, b1, b2, b3, b4, b5, b6, b7), id).0 == OutOfRange and
+         abs_free(pool_of(b0, b1, b2, b3, b4, b5, b6, b7), id).1 == pool_of(b0, b1, b2, b3, b4, b5, b6, b7)))
+  claim free_allocated_becomes_free:
+    forall b0: Bool, b1: Bool, b2: Bool, b3: Bool, b4: Bool, b5: Bool, b6: Bool, b7: Bool, id: U8. (
+      (id < 8u8 and not mem(pool_of(b0, b1, b2, b3, b4, b5, b6, b7), id)) =>
+        (abs_free(pool_of(b0, b1, b2, b3, b4, b5, b6, b7), id).0 == Freed and
+         mem(abs_free(pool_of(b0, b1, b2, b3, b4, b5, b6, b7), id).1, id)))
+  claim free_idempotent:
+    forall b0: Bool, b1: Bool, b2: Bool, b3: Bool, b4: Bool, b5: Bool, b6: Bool, b7: Bool, id: U8. (
+      mem(pool_of(b0, b1, b2, b3, b4, b5, b6, b7), id) =>
+        (abs_free(pool_of(b0, b1, b2, b3, b4, b5, b6, b7), id).0 == Unchanged and
+         abs_free(pool_of(b0, b1, b2, b3, b4, b5, b6, b7), id).1 == pool_of(b0, b1, b2, b3, b4, b5, b6, b7)))
+  claim policy_implies_safety:
+    forall b0: Bool, b1: Bool, b2: Bool, b3: Bool, b4: Bool, b5: Bool, b6: Bool, b7: Bool, choose_empty: Bool, id: U8. (
+      policy_alloc(pool_of(b0, b1, b2, b3, b4, b5, b6, b7),
+                   if choose_empty then Empty else Id(id),
+                   after_alloc(pool_of(b0, b1, b2, b3, b4, b5, b6, b7), if choose_empty then Empty else Id(id))) =>
+        safe_alloc(pool_of(b0, b1, b2, b3, b4, b5, b6, b7),
+                   if choose_empty then Empty else Id(id),
+                   after_alloc(pool_of(b0, b1, b2, b3, b4, b5, b6, b7), if choose_empty then Empty else Id(id))))
+  claim lowest_is_minimum:
+    forall b0: Bool, b1: Bool, b2: Bool, b3: Bool, b4: Bool, b5: Bool, b6: Bool, b7: Bool, id: U8. (
+      mem(pool_of(b0, b1, b2, b3, b4, b5, b6, b7), id) =>
+        (match lowest(pool_of(b0, b1, b2, b3, b4, b5, b6, b7)) with
+           Empty -> false
+         | Id(chosen) -> mem(pool_of(b0, b1, b2, b3, b4, b5, b6, b7), chosen) and chosen <= id))
+  claim put_changes_only_the_named_bit:
+    forall b0: Bool, b1: Bool, b2: Bool, b3: Bool, b4: Bool, b5: Bool, b6: Bool, b7: Bool, id: U8, value: Bool. (
+      put(pool_of(b0, b1, b2, b3, b4, b5, b6, b7), id, value) ==
+        pool_of(if id == 0u8 then value else b0, if id == 1u8 then value else b1,
+                if id == 2u8 then value else b2, if id == 3u8 then value else b3,
+                if id == 4u8 then value else b4, if id == 5u8 then value else b5,
+                if id == 6u8 then value else b6, if id == 7u8 then value else b7))
+  claim alloc_rejects_id_255:
+    forall b0: Bool, b1: Bool, b2: Bool, b3: Bool, b4: Bool, b5: Bool, b6: Bool, b7: Bool. (
+      not valid_alloc(pool_of(b0, b1, b2, b3, b4, b5, b6, b7), Id(255u8)))
+  claim config_b_is_id_range:
+    forall id: U8. pre_free(id) == (id < cfg_B())

@@ -84,3 +84,15 @@ gaps — a backend may lower `border-style` but honour only `solid`.
 
 Pass `-coverage=false` to skip it; it costs a few hundred extra compiler
 invocations.
+
+## The gallery: one component, nine hosts
+
+`gallery.html` shows `mosaic-pkg-card`'s Mosaic source next to what every
+emitter generates for it (react, electron, swiftui, qt, webcomponent, html,
+xaml, flutter, compose), via `mosaic-compile pkg`. It is regenerated on every
+build, never hand-written, and pinned by golden files in `testdata/gallery/`:
+
+```bash
+MOSAIC_COMPILE=/path/to/mosaic-compile go test ./...      # verify
+MOSAIC_COMPILE=... go test -run Golden -update ./...      # accept an emitter change
+```

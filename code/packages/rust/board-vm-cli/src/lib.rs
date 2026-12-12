@@ -41,6 +41,9 @@ use board_vm_serial::{
 use board_vm_targets::{all_targets, BoardTargetInfo, OnboardLed};
 use board_vm_tcp::{BoardTcpTransport, TcpConfig, TcpTransportError};
 
+mod sim;
+pub use sim::{is_sim_endpoint, SimTransport, SIM_ENDPOINT_SCHEME};
+
 pub const DEFAULT_PROGRAM_ID: u16 = 1;
 pub const DEFAULT_INSTRUCTION_BUDGET: u32 = 12;
 pub const DEFAULT_HOST_NONCE: u32 = 0xB0A2_D001;
@@ -219,6 +222,7 @@ impl BootloaderRebootOptions {
 enum SessionTransport {
     Serial(BoardSerialTransport<Box<dyn SerialPort>, 1024>),
     Tcp(BoardTcpTransport<TcpStream, 1024>),
+    Sim(SimTransport<std::io::Stdout>),
     Bluetooth(LanguageBluetoothTransport<LanguageCoreBluetoothWireTransactor, 4096>),
 }
 
@@ -231,6 +235,7 @@ impl RawFrameTransport for SessionTransport {
         match self {
             Self::Serial(transport) => transport.exchange_raw_frame(request, response_out),
             Self::Tcp(transport) => transport.exchange_raw_frame(request, response_out),
+            Self::Sim(transport) => transport.exchange_raw_frame(request, response_out),
             Self::Bluetooth(transport) => transport.exchange_raw_frame(request, response_out),
         }
     }
@@ -462,6 +467,7 @@ where
         "pico-uf2-list" | "list-pico-uf2" | "list-pico" => Ok(CliCommand::PicoUf2List),
         "smoke" => parse_smoke_args(args),
         "repl" => parse_repl_args(args),
+        "sim" => parse_sim_args(args),
         "bootloader-reboot" | "reboot-bootloader" => parse_bootloader_reboot_args(args),
         "eject" => parse_eject_args(args),
         "help" | "--help" | "-h" => Ok(CliCommand::Help),
@@ -628,6 +634,27 @@ where
         instruction_budget: options.instruction_budget,
         host_nonce: options.host_nonce,
     }))
+}
+
+/// `board-vm sim` is `board-vm repl --endpoint sim://`: the same shell,
+/// pointed at the in-process simulated board instead of hardware.
+fn parse_sim_args<I>(args: I) -> Result<CliCommand, CliError>
+where
+    I: Iterator<Item = String>,
+{
+    let command = parse_repl_args(args)?;
+    match command {
+        CliCommand::Repl(mut options) => {
+            if options.endpoint.is_some() || options.port.is_some() {
+                return Err(CliError::UnexpectedArgument(
+                    "sim takes no --port or --endpoint".to_owned(),
+                ));
+            }
+            options.endpoint = Some(SIM_ENDPOINT_SCHEME.to_owned());
+            Ok(CliCommand::Repl(options))
+        }
+        other => Ok(other),
+    }
 }
 
 fn parse_bootloader_reboot_args<I>(mut args: I) -> Result<CliCommand, CliError>
@@ -906,6 +933,7 @@ pub struct SmokeConnectionReport {
 pub enum SmokeConnectionTransport {
     SerialPort,
     TcpSocket,
+    Simulator,
     BluetoothLeGatt,
     BluetoothClassicRfcomm,
 }
@@ -915,6 +943,7 @@ impl SmokeConnectionTransport {
         match self {
             Self::SerialPort => "serial_port",
             Self::TcpSocket => "tcp_socket",
+            Self::Simulator => "simulator",
             Self::BluetoothLeGatt => "bluetooth_le_gatt",
             Self::BluetoothClassicRfcomm => "bluetooth_classic_rfcomm",
         }
@@ -1651,6 +1680,10 @@ fn open_smoke_transport(
 ) -> Result<(SmokeConnectionTransport, String, SessionTransport), CliError> {
     if let Some(endpoint) = options.endpoint.as_deref() {
         ensure_endpoint_not_mixed_with_port(options.port.as_deref())?;
+        if is_sim_endpoint(endpoint) {
+            let (label, transport) = open_sim_session();
+            return Ok((SmokeConnectionTransport::Simulator, label, transport));
+        }
         let endpoint_summary = endpoint_session_summary(endpoint, options.baud_rate)?;
         let endpoint_transport =
             SessionEndpointTransport::from(endpoint_summary.endpoint.endpoint_transport);
@@ -1688,6 +1721,10 @@ fn open_bootloader_reboot_transport(
 ) -> Result<(SmokeConnectionTransport, String, SessionTransport), CliError> {
     if let Some(endpoint) = options.endpoint.as_deref() {
         ensure_endpoint_not_mixed_with_port(options.port.as_deref())?;
+        if is_sim_endpoint(endpoint) {
+            let (label, transport) = open_sim_session();
+            return Ok((SmokeConnectionTransport::Simulator, label, transport));
+        }
         let endpoint_summary = endpoint_session_summary(endpoint, options.baud_rate)?;
         let endpoint_transport =
             SessionEndpointTransport::from(endpoint_summary.endpoint.endpoint_transport);
@@ -1723,6 +1760,9 @@ fn open_bootloader_reboot_transport(
 fn open_repl_transport(options: &ReplOptions) -> Result<(String, SessionTransport), CliError> {
     if let Some(endpoint) = options.endpoint.as_deref() {
         ensure_endpoint_not_mixed_with_port(options.port.as_deref())?;
+        if is_sim_endpoint(endpoint) {
+            return Ok(open_sim_session());
+        }
         let endpoint_summary = endpoint_session_summary(endpoint, options.baud_rate)?;
         let endpoint_transport =
             SessionEndpointTransport::from(endpoint_summary.endpoint.endpoint_transport);
@@ -1742,6 +1782,14 @@ fn open_repl_transport(options: &ReplOptions) -> Result<(String, SessionTranspor
         &options.board,
         options.baud_rate,
         options.timeout_ms,
+    )
+}
+
+/// Start a fresh simulated board whose pin activity prints to stdout.
+fn open_sim_session() -> (String, SessionTransport) {
+    (
+        "sim://loopback (simulated board, no hardware)".to_owned(),
+        SessionTransport::Sim(SimTransport::new(std::io::stdout())),
     )
 }
 
@@ -1901,7 +1949,15 @@ where
         if input.read_line(&mut line)? == 0 {
             break;
         }
-        let command = parse_repl_line(&line)?;
+        // A typo at a prompt should not end the session (and, for the
+        // simulator, throw away the board's state): report it and re-prompt.
+        let command = match parse_repl_line(&line) {
+            Ok(command) => command,
+            Err(error) => {
+                writeln!(output, "error: {error} (try `help`)")?;
+                continue;
+            }
+        };
         if !run_repl_command(client, state, command, &mut output)? {
             break;
         }
@@ -2265,18 +2321,19 @@ pub fn format_onboard_led(led: Option<OnboardLed>) -> String {
 }
 
 pub fn usage() -> &'static str {
-    "usage:\n  board-vm list-ports\n  board-vm list-targets\n  board-vm esp-detect --port <path> [--baud <rate>] [--timeout-ms <ms>] [--no-reset]\n  board-vm esp-upload --port <path> --image <path> [--offset <addr>] [--block-size <bytes>] [--flash-size <bytes>] [--baud <rate>] [--timeout-ms <ms>] [--no-reset] [--no-verify] [--stay-in-bootloader]\n  board-vm pico-uf2 --image <path.uf2> [--mount <RPI-RP2 mount>]\n  board-vm pico-uf2 --list\n  board-vm smoke [--port <path>|--endpoint serial://path|tcp://host:port|ble://device?...|btspp://device:channel] [--board <selector>] [--baud <rate>] [--timeout-ms <ms>] [--program-id <id>] [--budget <instructions>] [--host-nonce <u32>]\n  board-vm repl [--port <path>|--endpoint serial://path|tcp://host:port|ble://device?...|btspp://device:channel] [--board <selector>] [--baud <rate>] [--timeout-ms <ms>] [--program-id <id>] [--budget <instructions>] [--host-nonce <u32>]\n  board-vm bootloader-reboot [--port <path>|--endpoint serial://path|tcp://host:port|ble://device?...|btspp://device:channel] [--board <selector>] [--baud <rate>] [--timeout-ms <ms>] [--host-nonce <u32>]\n  board-vm eject blink --out <path> [--program-id <id>] [--slot <slot>] [--boot-policy store-only|run-at-boot|run-if-no-host|<u8>]"
+    "usage:\n  board-vm list-ports\n  board-vm list-targets\n  board-vm esp-detect --port <path> [--baud <rate>] [--timeout-ms <ms>] [--no-reset]\n  board-vm esp-upload --port <path> --image <path> [--offset <addr>] [--block-size <bytes>] [--flash-size <bytes>] [--baud <rate>] [--timeout-ms <ms>] [--no-reset] [--no-verify] [--stay-in-bootloader]\n  board-vm pico-uf2 --image <path.uf2> [--mount <RPI-RP2 mount>]\n  board-vm pico-uf2 --list\n  board-vm smoke [--port <path>|--endpoint serial://path|tcp://host:port|ble://device?...|btspp://device:channel] [--board <selector>] [--baud <rate>] [--timeout-ms <ms>] [--program-id <id>] [--budget <instructions>] [--host-nonce <u32>]\n  board-vm repl [--port <path>|--endpoint serial://path|tcp://host:port|ble://device?...|btspp://device:channel] [--board <selector>] [--baud <rate>] [--timeout-ms <ms>] [--program-id <id>] [--budget <instructions>] [--host-nonce <u32>]\n  board-vm bootloader-reboot [--port <path>|--endpoint serial://path|tcp://host:port|ble://device?...|btspp://device:channel] [--board <selector>] [--baud <rate>] [--timeout-ms <ms>] [--host-nonce <u32>]\n  board-vm sim [--timeout-ms <ms>] [--program-id <id>] [--budget <instructions>]   (simulated board, no hardware; same as repl --endpoint sim://)\n  board-vm eject blink --out <path> [--program-id <id>] [--slot <slot>] [--boot-policy store-only|run-at-boot|run-if-no-host|<u8>]"
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use board_vm_client::{CapabilityInfo, TransportError};
+    use board_vm_client::{CapabilityInfo, ClientError, TransportError};
     use board_vm_loopback::{LoopbackBoard, LOOPBACK_BOARD_ID, LOOPBACK_RUNTIME_ID};
     use board_vm_protocol::{
         decode_frame, decode_hello, encode_frame, encode_hello_ack, Frame, HelloAck, MessageType,
         RunStatus, FLAG_IS_RESPONSE,
     };
+    use std::sync::{Arc, Mutex};
 
     struct LoopbackSmokeTransport {
         board: LoopbackBoard<512, 8, 8>,
@@ -2360,6 +2417,96 @@ mod tests {
                 _ => Err(TransportError::Io),
             }
         }
+    }
+
+    struct HelloValidationTransport {
+        selected_version: u8,
+        ack_nonce: u32,
+        malformed_ack: bool,
+        requests: Arc<Mutex<Vec<MessageType>>>,
+    }
+
+    // BVM09 HELLO_ACK_TRUNCATED: a shared protocol-corpus payload with a
+    // valid selected version and a missing final field.
+    const TRUNCATED_HELLO_ACK_FIXTURE: &[u8] = &[
+        0x01, 0x0a, 0x6c, 0x75, 0x6e, 0x61, 0x2d, 0x62, 0x6f, 0x61, 0x72, 0x64, 0x0b, 0x62, 0x76,
+        0x6d, 0x2d, 0x72, 0x75, 0x6e, 0x74, 0x69, 0x6d, 0x65, 0xcd, 0xab, 0x34, 0x12, 0x04, 0x03,
+        0x02, 0x01, 0x00,
+    ];
+
+    impl RawFrameTransport for HelloValidationTransport {
+        fn exchange_raw_frame(
+            &mut self,
+            request: &[u8],
+            response_out: &mut [u8],
+        ) -> Result<usize, TransportError> {
+            let request = decode_frame(request).map_err(|_| TransportError::Io)?;
+            self.requests.lock().unwrap().push(request.message_type);
+            if self.malformed_ack {
+                return encode_frame(
+                    &Frame {
+                        flags: FLAG_IS_RESPONSE,
+                        message_type: MessageType::HELLO_ACK,
+                        request_id: request.request_id,
+                        payload: TRUNCATED_HELLO_ACK_FIXTURE,
+                    },
+                    response_out,
+                )
+                .map_err(|_| TransportError::Io);
+            }
+            let mut payload = [0; 128];
+            let payload_len = encode_hello_ack(
+                &HelloAck {
+                    selected_version: self.selected_version,
+                    board_name: LOOPBACK_BOARD_ID,
+                    runtime_name: LOOPBACK_RUNTIME_ID,
+                    host_nonce: self.ack_nonce,
+                    board_nonce: 0xB04D_B007,
+                    max_frame_payload: 256,
+                },
+                &mut payload,
+            )
+            .map_err(|_| TransportError::Io)?;
+            encode_frame(
+                &Frame {
+                    flags: FLAG_IS_RESPONSE,
+                    message_type: MessageType::HELLO_ACK,
+                    request_id: request.request_id,
+                    payload: &payload[..payload_len],
+                },
+                response_out,
+            )
+            .map_err(|_| TransportError::Io)
+        }
+    }
+
+    fn invalid_hello_transport(
+        selected_version: u8,
+        ack_nonce: u32,
+    ) -> (HelloValidationTransport, Arc<Mutex<Vec<MessageType>>>) {
+        let requests = Arc::new(Mutex::new(Vec::new()));
+        (
+            HelloValidationTransport {
+                selected_version,
+                ack_nonce,
+                malformed_ack: false,
+                requests: Arc::clone(&requests),
+            },
+            requests,
+        )
+    }
+
+    fn malformed_hello_transport() -> (HelloValidationTransport, Arc<Mutex<Vec<MessageType>>>) {
+        let requests = Arc::new(Mutex::new(Vec::new()));
+        (
+            HelloValidationTransport {
+                selected_version: 1,
+                ack_nonce: 0,
+                malformed_ack: true,
+                requests: Arc::clone(&requests),
+            },
+            requests,
+        )
     }
 
     struct LoopbackBluetoothWireTransactor {
@@ -3418,6 +3565,137 @@ stop program_id=3 status=Stopped instructions=0 elapsed_ms=250 stack_depth=0 ope
         assert_eq!(report.hello.board_name, LOOPBACK_BOARD_ID);
         assert_eq!(report.hello.runtime_name, LOOPBACK_RUNTIME_ID);
         assert_eq!(report.hello.host_nonce, 0x1020_3040);
+    }
+
+    #[test]
+    fn smoke_stops_after_a_mismatched_hello_nonce() {
+        let host_nonce = 0x1020_3040;
+        let options = SmokeOptions {
+            port: None,
+            endpoint: Some("tcp://127.0.0.1:4170".to_owned()),
+            board: "auto".to_owned(),
+            baud_rate: DEFAULT_BAUD_RATE,
+            timeout_ms: DEFAULT_TIMEOUT_MS,
+            program_id: 1,
+            instruction_budget: 100,
+            host_nonce,
+        };
+        let (transport, requests) = invalid_hello_transport(1, host_nonce ^ 1);
+
+        let result = run_smoke_with_transport(&options, transport);
+
+        assert_eq!(
+            result,
+            Err(CliError::Smoke {
+                stage: SmokeStage::Hello,
+                source: ClientError::HelloNonceMismatch {
+                    expected: host_nonce,
+                    actual: host_nonce ^ 1,
+                },
+            })
+        );
+        assert_eq!(
+            result.as_ref().unwrap_err().to_string(),
+            format!(
+                "smoke failed during hello: HelloNonceMismatch {{ expected: {host_nonce}, actual: {} }}",
+                host_nonce ^ 1
+            )
+        );
+        assert_eq!(*requests.lock().unwrap(), [MessageType::HELLO]);
+    }
+
+    #[test]
+    fn repl_does_not_consume_commands_after_an_unsupported_hello_version() {
+        let options = ReplOptions {
+            port: None,
+            endpoint: Some("tcp://127.0.0.1:4170".to_owned()),
+            board: "auto".to_owned(),
+            baud_rate: DEFAULT_BAUD_RATE,
+            timeout_ms: DEFAULT_TIMEOUT_MS,
+            program_id: 1,
+            instruction_budget: 100,
+            host_nonce: 0x1020_3040,
+        };
+        let (transport, requests) = invalid_hello_transport(0, options.host_nonce);
+        let mut input = std::io::Cursor::new(b"caps\nquit\n".as_slice());
+        let mut output = Vec::new();
+
+        let result = run_repl_with_transport(&options, transport, &mut input, &mut output);
+
+        assert_eq!(
+            result,
+            Err(CliError::Client(ClientError::Protocol(
+                board_vm_protocol::ProtocolError::UnsupportedVersion(0),
+            )))
+        );
+        assert_eq!(
+            result.as_ref().unwrap_err().to_string(),
+            "client error: Protocol(UnsupportedVersion(0))"
+        );
+        assert_eq!(input.position(), 0);
+        assert_eq!(*requests.lock().unwrap(), [MessageType::HELLO]);
+        let output = String::from_utf8(output).unwrap();
+        assert!(output.contains("connected "));
+        assert!(!output.contains("board-vm> "));
+        assert!(!output.contains("commands:"));
+    }
+
+    #[test]
+    fn bootloader_reboot_does_not_send_reboot_after_a_bad_hello() {
+        let options = BootloaderRebootOptions {
+            port: None,
+            endpoint: Some("tcp://127.0.0.1:4170".to_owned()),
+            board: "auto".to_owned(),
+            baud_rate: DEFAULT_BAUD_RATE,
+            timeout_ms: DEFAULT_TIMEOUT_MS,
+            host_nonce: 0x1020_3040,
+        };
+        let (transport, requests) = invalid_hello_transport(1, options.host_nonce ^ 1);
+
+        let result = run_bootloader_reboot_with_transport(&options, transport);
+
+        assert_eq!(
+            result,
+            Err(CliError::Client(ClientError::HelloNonceMismatch {
+                expected: options.host_nonce,
+                actual: options.host_nonce ^ 1,
+            }))
+        );
+        assert_eq!(
+            result.as_ref().unwrap_err().to_string(),
+            format!(
+                "client error: HelloNonceMismatch {{ expected: {}, actual: {} }}",
+                options.host_nonce,
+                options.host_nonce ^ 1
+            )
+        );
+        assert_eq!(*requests.lock().unwrap(), [MessageType::HELLO]);
+    }
+
+    #[test]
+    fn smoke_stops_after_a_malformed_hello_ack() {
+        let options = SmokeOptions {
+            port: None,
+            endpoint: Some("tcp://127.0.0.1:4170".to_owned()),
+            board: "auto".to_owned(),
+            baud_rate: DEFAULT_BAUD_RATE,
+            timeout_ms: DEFAULT_TIMEOUT_MS,
+            program_id: 1,
+            instruction_budget: 100,
+            host_nonce: 0x1020_3040,
+        };
+        let (transport, requests) = malformed_hello_transport();
+
+        let result = run_smoke_with_transport(&options, transport);
+
+        assert_eq!(
+            result,
+            Err(CliError::Smoke {
+                stage: SmokeStage::Hello,
+                source: ClientError::Protocol(board_vm_protocol::ProtocolError::InputTooShort),
+            })
+        );
+        assert_eq!(*requests.lock().unwrap(), [MessageType::HELLO]);
     }
 
     #[test]

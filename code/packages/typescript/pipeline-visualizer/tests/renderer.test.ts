@@ -12,7 +12,7 @@
  * - JSON round-trip (report -> JSON -> file -> renderFromJson)
  */
 
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach } from "@coding-adventures/test-bootstrap";
 import { writeFileSync, readFileSync, existsSync, unlinkSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";

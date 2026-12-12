@@ -195,15 +195,15 @@ multi-language plan.  Sister stack: `c-bridge` →
 
 ## Test coverage
 
-148 vitest cases, 0 failures across 4 files:
+Tested with `@coding-adventures/test-bootstrap` and `node --test`:
 
 ```bash
-npm test                   # runs all four
-# Or individually:
-npx vitest run tests/tensor.test.ts                # 61 tests
-npx vitest run tests/autograd.test.ts              # 18 tests
-npx vitest run tests/ops.test.ts                   # 67 tests
-npx vitest run tests/end-to-end-training.test.ts   #  2 tests
+npm test                   # runs all test files with coverage
+# Or individually after building tsconfig.test.json:
+node --test dist-test/tests/tensor.test.js
+node --test dist-test/tests/autograd.test.js
+node --test dist-test/tests/ops.test.js
+node --test dist-test/tests/end-to-end-training.test.js
 ```
 
 ## Storage model

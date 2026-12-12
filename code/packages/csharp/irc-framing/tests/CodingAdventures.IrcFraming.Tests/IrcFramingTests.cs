@@ -1,108 +1,126 @@
 using System.Text;
+using CodingAdventures.TestBootstrap.L0;
+using static CodingAdventures.TestBootstrap.L0.Assertions;
 
 namespace CodingAdventures.IrcFraming.Tests;
 
-public sealed class IrcFramingTests
+public static class IrcFramingTests
 {
-    [Fact]
-    public void VersionIsExposed()
+    public static int Main(string[] args)
     {
-        Assert.Equal("0.1.0", IrcFraming.Version);
-        Assert.Equal(510, Framer.MaxContentBytes);
+        Suite suite = new();
+        suite.Add("VersionIsExposed", _ => { VersionIsExposed(); return Verdict.Pass; });
+        suite.Add("ExtractsSingleCrlfFrame", _ => { ExtractsSingleCrlfFrame(); return Verdict.Pass; });
+        suite.Add("AcceptsLfOnlyFrames", _ => { AcceptsLfOnlyFrames(); return Verdict.Pass; });
+        suite.Add("ExtractsMultipleFramesAndLeavesPartialTail", _ => { ExtractsMultipleFramesAndLeavesPartialTail(); return Verdict.Pass; });
+        suite.Add("BuffersMessagesSplitAcrossFeeds", _ => { BuffersMessagesSplitAcrossFeeds(); return Verdict.Pass; });
+        suite.Add("HandlesCrlfSplitAcrossFeeds", _ => { HandlesCrlfSplitAcrossFeeds(); return Verdict.Pass; });
+        suite.Add("EmptyFeedIsNoopAndEmptyLineYieldsEmptyFrame", _ => { EmptyFeedIsNoopAndEmptyLineYieldsEmptyFrame(); return Verdict.Pass; });
+        suite.Add("RejectsNullFeed", _ => { RejectsNullFeed(); return Verdict.Pass; });
+        suite.Add("AcceptsExactMaximumAndDiscardsOverlongLines", _ => { AcceptsExactMaximumAndDiscardsOverlongLines(); return Verdict.Pass; });
+        suite.Add("OverlongLineDoesNotBlockFollowingValidFrames", _ => { OverlongLineDoesNotBlockFollowingValidFrames(); return Verdict.Pass; });
+        suite.Add("ResetClearsBufferedData", _ => { ResetClearsBufferedData(); return Verdict.Pass; });
+        suite.Add("NoLfInChunksIsBounded", _ => { NoLfInChunksIsBounded(); return Verdict.Pass; });
+        suite.Add("NoLfInOneFeedIsBounded", _ => { NoLfInOneFeedIsBounded(); return Verdict.Pass; });
+        suite.Add("FramerRecoversAfterFlood", _ => { FramerRecoversAfterFlood(); return Verdict.Pass; });
+        suite.Add("PendingLineAtLimitIsKept", _ => { PendingLineAtLimitIsKept(); return Verdict.Pass; });
+        suite.Add("PendingLineOverLimitIsDropped", _ => { PendingLineOverLimitIsDropped(); return Verdict.Pass; });
+        suite.Add("CompleteLinesBeforeFloodSurvive", _ => { CompleteLinesBeforeFloodSurvive(); return Verdict.Pass; });
+        suite.Add("ResetClearsDiscardState", _ => { ResetClearsDiscardState(); return Verdict.Pass; });
+        return RunMain.Run(suite, args);
     }
 
-    [Fact]
-    public void ExtractsSingleCrlfFrame()
+    private static void VersionIsExposed()
+    {
+        Expect(IrcFraming.Version).ToBe("0.1.0");
+        Expect(Framer.MaxContentBytes).ToBe(510);
+    }
+
+    private static void ExtractsSingleCrlfFrame()
     {
         var framer = new Framer();
         framer.Feed(Bytes("NICK alice\r\n"));
 
         var frames = framer.Frames();
 
-        Assert.Single(frames);
-        Assert.Equal<byte>(Bytes("NICK alice"), frames[0]);
-        Assert.Equal(0, framer.BufferSize);
+        Expect(frames).ToHaveLength(1);
+        Expect(frames[0]).ToEqual(Bytes("NICK alice"));
+        Expect(framer.BufferSize).ToBe(0);
     }
 
-    [Fact]
-    public void AcceptsLfOnlyFrames()
+    private static void AcceptsLfOnlyFrames()
     {
         var framer = new Framer();
         framer.Feed(Bytes("NICK alice\nUSER bob\n"));
 
         var frames = framer.Frames();
 
-        Assert.Equal(2, frames.Count);
-        Assert.Equal<byte>(Bytes("NICK alice"), frames[0]);
-        Assert.Equal<byte>(Bytes("USER bob"), frames[1]);
+        Expect(frames).ToHaveLength(2);
+        Expect(frames[0]).ToEqual(Bytes("NICK alice"));
+        Expect(frames[1]).ToEqual(Bytes("USER bob"));
     }
 
-    [Fact]
-    public void ExtractsMultipleFramesAndLeavesPartialTail()
+    private static void ExtractsMultipleFramesAndLeavesPartialTail()
     {
         var framer = new Framer();
         framer.Feed(Bytes("A\r\nB\r\nC"));
 
         var frames = framer.Frames();
 
-        Assert.Equal(2, frames.Count);
-        Assert.Equal<byte>(Bytes("A"), frames[0]);
-        Assert.Equal<byte>(Bytes("B"), frames[1]);
-        Assert.Equal(1, framer.BufferSize);
+        Expect(frames).ToHaveLength(2);
+        Expect(frames[0]).ToEqual(Bytes("A"));
+        Expect(frames[1]).ToEqual(Bytes("B"));
+        Expect(framer.BufferSize).ToBe(1);
 
         framer.Feed(Bytes("\r\n"));
-        Assert.Equal<byte>(Bytes("C"), framer.Frames()[0]);
+        Expect(framer.Frames()[0]).ToEqual(Bytes("C"));
     }
 
-    [Fact]
-    public void BuffersMessagesSplitAcrossFeeds()
+    private static void BuffersMessagesSplitAcrossFeeds()
     {
         var framer = new Framer();
         framer.Feed(Bytes("NICK al"));
 
-        Assert.Empty(framer.Frames());
-        Assert.Equal(7, framer.BufferSize);
+        Expect(framer.Frames()).ToHaveLength(0);
+        Expect(framer.BufferSize).ToBe(7);
 
         framer.Feed(Bytes("ice\r\n"));
 
-        Assert.Equal<byte>(Bytes("NICK alice"), framer.Frames()[0]);
-        Assert.Equal(0, framer.BufferSize);
+        Expect(framer.Frames()[0]).ToEqual(Bytes("NICK alice"));
+        Expect(framer.BufferSize).ToBe(0);
     }
 
-    [Fact]
-    public void HandlesCrlfSplitAcrossFeeds()
+    private static void HandlesCrlfSplitAcrossFeeds()
     {
         var framer = new Framer();
         framer.Feed(Bytes("NICK alice\r"));
-        Assert.Empty(framer.Frames());
+        Expect(framer.Frames()).ToHaveLength(0);
 
         framer.Feed(Bytes("\n"));
 
-        Assert.Equal<byte>(Bytes("NICK alice"), framer.Frames()[0]);
+        Expect(framer.Frames()[0]).ToEqual(Bytes("NICK alice"));
     }
 
-    [Fact]
-    public void EmptyFeedIsNoopAndEmptyLineYieldsEmptyFrame()
+    private static void EmptyFeedIsNoopAndEmptyLineYieldsEmptyFrame()
     {
         var framer = new Framer();
         framer.Feed([]);
-        Assert.Equal(0, framer.BufferSize);
-        Assert.Empty(framer.Frames());
+        Expect(framer.BufferSize).ToBe(0);
+        Expect(framer.Frames()).ToHaveLength(0);
 
         framer.Feed(Bytes("\r\n"));
-        var frame = Assert.Single(framer.Frames());
-        Assert.Empty(frame);
+        var frames = framer.Frames();
+        Expect(frames).ToHaveLength(1);
+        Expect(frames[0]).ToHaveLength(0);
     }
 
-    [Fact]
-    public void RejectsNullFeed()
+    private static void RejectsNullFeed()
     {
         var framer = new Framer();
-        Assert.Throws<ArgumentNullException>(() => framer.Feed((byte[]?)null!));
+        Expect(() => framer.Feed((byte[]?)null!)).ToThrow<ArgumentNullException>();
     }
 
-    [Fact]
-    public void AcceptsExactMaximumAndDiscardsOverlongLines()
+    private static void AcceptsExactMaximumAndDiscardsOverlongLines()
     {
         var exact = Enumerable.Repeat((byte)'A', 510).ToArray();
         var overlong = Enumerable.Repeat((byte)'X', 511).ToArray();
@@ -110,15 +128,14 @@ public sealed class IrcFramingTests
 
         framer.Feed(exact);
         framer.Feed(Bytes("\r\n"));
-        Assert.Equal(510, framer.Frames()[0].Length);
+        Expect(framer.Frames()[0].Length).ToBe(510);
 
         framer.Feed(overlong);
         framer.Feed(Bytes("\r\n"));
-        Assert.Empty(framer.Frames());
+        Expect(framer.Frames()).ToHaveLength(0);
     }
 
-    [Fact]
-    public void OverlongLineDoesNotBlockFollowingValidFrames()
+    private static void OverlongLineDoesNotBlockFollowingValidFrames()
     {
         var framer = new Framer();
         framer.Feed(Enumerable.Repeat((byte)'X', 511).ToArray());
@@ -126,23 +143,22 @@ public sealed class IrcFramingTests
 
         var frames = framer.Frames();
 
-        Assert.Equal(2, frames.Count);
-        Assert.Equal<byte>(Bytes("NICK alice"), frames[0]);
-        Assert.Equal<byte>(Bytes("USER bob"), frames[1]);
+        Expect(frames).ToHaveLength(2);
+        Expect(frames[0]).ToEqual(Bytes("NICK alice"));
+        Expect(frames[1]).ToEqual(Bytes("USER bob"));
     }
 
-    [Fact]
-    public void ResetClearsBufferedData()
+    private static void ResetClearsBufferedData()
     {
         var framer = new Framer();
         framer.Feed(Bytes("partial"));
-        Assert.Equal(7, framer.BufferSize);
+        Expect(framer.BufferSize).ToBe(7);
 
         framer.Reset();
 
-        Assert.Equal(0, framer.BufferSize);
+        Expect(framer.BufferSize).ToBe(0);
         framer.Feed(Bytes("PING :x\r\n"));
-        Assert.Equal<byte>(Bytes("PING :x"), framer.Frames()[0]);
+        Expect(framer.Frames()[0]).ToEqual(Bytes("PING :x"));
     }
 
     // -----------------------------------------------------------------
@@ -157,8 +173,7 @@ public sealed class IrcFramingTests
 
     private static byte[] Filled(int count, char c) => Enumerable.Repeat((byte)c, count).ToArray();
 
-    [Fact]
-    public void NoLfInChunksIsBounded()
+    private static void NoLfInChunksIsBounded()
     {
         var framer = new Framer();
         var chunk = Filled(4096, 'A');
@@ -169,22 +184,20 @@ public sealed class IrcFramingTests
             worst = Math.Max(worst, framer.BufferSize);
         }
 
-        Assert.True(worst <= 512, $"buffer grew to {worst} bytes with no LF");
-        Assert.Empty(framer.Frames());
+        Expect(worst).ToBeLessThanOrEqual(512);
+        Expect(framer.Frames()).ToHaveLength(0);
     }
 
-    [Fact]
-    public void NoLfInOneFeedIsBounded()
+    private static void NoLfInOneFeedIsBounded()
     {
         var framer = new Framer();
         framer.Feed(Filled(SixteenMiB, 'A'));
 
-        Assert.True(framer.BufferSize <= 512, $"buffer grew to {framer.BufferSize}");
-        Assert.Empty(framer.Frames());
+        Expect(framer.BufferSize).ToBeLessThanOrEqual(512);
+        Expect(framer.Frames()).ToHaveLength(0);
     }
 
-    [Fact]
-    public void FramerRecoversAfterFlood()
+    private static void FramerRecoversAfterFlood()
     {
         var framer = new Framer();
         framer.Feed(Filled(4096, 'A'));
@@ -193,55 +206,51 @@ public sealed class IrcFramingTests
 
         var frames = framer.Frames();
 
-        Assert.Single(frames);
-        Assert.Equal<byte>(Bytes("NICK alice"), frames[0]);
-        Assert.Equal(0, framer.BufferSize);
+        Expect(frames).ToHaveLength(1);
+        Expect(frames[0]).ToEqual(Bytes("NICK alice"));
+        Expect(framer.BufferSize).ToBe(0);
     }
 
-    [Fact]
-    public void PendingLineAtLimitIsKept()
+    private static void PendingLineAtLimitIsKept()
     {
         // 510 content bytes plus a CR is a legal line still waiting for its LF.
         var framer = new Framer();
         framer.Feed(Filled(510, 'A').Append((byte)'\r').ToArray());
-        Assert.Equal(511, framer.BufferSize);
+        Expect(framer.BufferSize).ToBe(511);
 
         framer.Feed(Bytes("\n"));
         var frames = framer.Frames();
 
-        Assert.Single(frames);
-        Assert.Equal(510, frames[0].Length);
+        Expect(frames).ToHaveLength(1);
+        Expect(frames[0].Length).ToBe(510);
     }
 
-    [Fact]
-    public void PendingLineOverLimitIsDropped()
+    private static void PendingLineOverLimitIsDropped()
     {
         var framer = new Framer();
         framer.Feed(Filled(512, 'A'));
-        Assert.Equal(0, framer.BufferSize);
+        Expect(framer.BufferSize).ToBe(0);
 
         framer.Feed(Bytes("\r\nPING x\r\n"));
         var frames = framer.Frames();
 
-        Assert.Single(frames);
-        Assert.Equal<byte>(Bytes("PING x"), frames[0]);
+        Expect(frames).ToHaveLength(1);
+        Expect(frames[0]).ToEqual(Bytes("PING x"));
     }
 
-    [Fact]
-    public void CompleteLinesBeforeFloodSurvive()
+    private static void CompleteLinesBeforeFloodSurvive()
     {
         var framer = new Framer();
         framer.Feed(Bytes("NICK a\r\n").Concat(Filled(2000, 'A')).ToArray());
 
         var frames = framer.Frames();
 
-        Assert.Single(frames);
-        Assert.Equal<byte>(Bytes("NICK a"), frames[0]);
-        Assert.Equal(0, framer.BufferSize);
+        Expect(frames).ToHaveLength(1);
+        Expect(frames[0]).ToEqual(Bytes("NICK a"));
+        Expect(framer.BufferSize).ToBe(0);
     }
 
-    [Fact]
-    public void ResetClearsDiscardState()
+    private static void ResetClearsDiscardState()
     {
         // Reset must end the skip-to-LF state, or the next line is swallowed.
         var framer = new Framer();
@@ -251,8 +260,8 @@ public sealed class IrcFramingTests
 
         var frames = framer.Frames();
 
-        Assert.Single(frames);
-        Assert.Equal<byte>(Bytes("NICK a"), frames[0]);
+        Expect(frames).ToHaveLength(1);
+        Expect(frames[0]).ToEqual(Bytes("NICK a"));
     }
 
     private static byte[] Bytes(string text) => Encoding.ASCII.GetBytes(text);

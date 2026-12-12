@@ -1,3 +1,7 @@
+---
+category: Rust
+---
+
 # A struct literal inside a platform `cfg` gate is invisible to the other platforms' compilers (cowsay, PR #12168)
 
 `rust/programs/cowsay` failed only on `build (macos-latest)` with

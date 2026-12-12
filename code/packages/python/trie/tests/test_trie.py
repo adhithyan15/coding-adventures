@@ -25,11 +25,26 @@ from __future__ import annotations
 
 import random
 import string
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 
-import pytest
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
 
 from trie import Trie, TrieCursor
 from trie.trie import KeyNotFoundError
+
+
+@contextmanager
+def _raises(
+    exc_type: type[BaseException] | tuple[type[BaseException], ...],
+) -> Iterator[None]:
+    """Assert that the block raises ``exc_type``."""
+    try:
+        yield
+    except exc_type:
+        return
+    raise AssertionError(f"Expected {exc_type} to be raised")
+
 
 # ─── Helpers ─────────────────────────────────────────────────────────────────
 
@@ -489,7 +504,7 @@ class TestDictLikeInterface:
 
     def test_getitem_not_found_raises(self) -> None:
         t: Trie[int] = Trie()
-        with pytest.raises(KeyNotFoundError):
+        with _raises(KeyNotFoundError):
             _ = t["missing"]
 
     def test_delitem(self) -> None:
@@ -500,7 +515,7 @@ class TestDictLikeInterface:
 
     def test_delitem_not_found_raises(self) -> None:
         t: Trie[int] = Trie()
-        with pytest.raises(KeyNotFoundError):
+        with _raises(KeyNotFoundError):
             del t["missing"]
 
     def test_contains_non_string(self) -> None:
@@ -781,3 +796,37 @@ class TestTrieCursor:
             tokens.append((cursor.value or 0, 0))
 
         assert tokens == [(0, 65), (1, 66), (0, 67), (0, 66), (4, 65), (4, 67)]
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    """Adapt a plain assertion test function to a ``Suite`` callback."""
+
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def build_suite() -> Suite:
+    """Collect all trie tests into one deterministic Suite."""
+    suite = Suite()
+    for attr_name, obj in list(globals().items()):
+        if attr_name.startswith("Test") and isinstance(obj, type):
+            for name, member in obj.__dict__.items():
+                if name.startswith("test_") and callable(member):
+
+                    def _call(cls: type[object] = obj, method_name: str = name) -> None:
+                        getattr(cls(), method_name)()
+
+                    suite.add(f"{obj.__name__}.{name}", _wrap(_call))
+        elif attr_name.startswith("test_") and callable(obj):
+            suite.add(attr_name, _wrap(obj))
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))

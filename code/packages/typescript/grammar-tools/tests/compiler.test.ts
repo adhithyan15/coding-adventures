@@ -24,7 +24,7 @@
  * object literals themselves are pure JavaScript, so this approach works.
  */
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import {
   parseTokenGrammar,
   parseParserGrammar,
@@ -178,7 +178,7 @@ describe("CompileTokenGrammarRoundTrip", () => {
     const source = "TEXT = /[^<]+/\ngroup tag:\n  ATTR = /[a-z]+/\n  EQ = \"=\"\n";
     const original = parseTokenGrammar(source);
     const loaded = evalTokenGrammar(compileTokenGrammar(original));
-    expect(loaded.groups).toHaveProperty("tag");
+    expect(Object.prototype.hasOwnProperty.call(loaded.groups, "tag")).toBe(true);
     expect(loaded.groups["tag"].definitions).toHaveLength(2);
   });
 

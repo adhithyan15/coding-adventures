@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Changed
+
+- Migrated test suite off `pytest` / `pytest-cov` onto zero-dependency `coding_adventures_test_bootstrap` (`Suite` + TAP v14 `run_main`), keeping `ruff check src/ tests/`.
+
 ### Fixed
 
 - Added `BUILD_windows`. The Unix `BUILD` calls `.venv/bin/python`, which does not

@@ -1,0 +1,1 @@
+- Add Resetting-authorized initialization of all four zero-rank WAL frontier copies.

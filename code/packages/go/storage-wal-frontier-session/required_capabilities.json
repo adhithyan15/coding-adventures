@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "package": "go/storage-wal-frontier-session",
+  "capabilities": [],
+  "justification": "The package composes local block-device and WAL modules through an in-process recoverable gate."
+}

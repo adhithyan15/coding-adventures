@@ -2,7 +2,13 @@
 
 ## Status
 
-Accepted as the design direction (2026-11-11); implementation not started.
+Accepted as the design direction (2026-11-11). Partial implementation exists:
+key encoding, source and host interfaces, the ledger, environment scrubbing,
+legacy planning, and trace/sandbox/census tooling. The native build path is not
+implemented: Kiln has no BUILD-language parser/planner, native `plan`/`build`/
+`lint` commands, language rules, repository package migration, or replacement
+CI selection path. KILN01 remains a draft and has no language implementation.
+See [KILN-BACKLOG](KILN-BACKLOG.md) for the tracked replacement sequence.
 Supersedes B01 (BUILD.lark), B02 (build sandbox), B03 (vendoring) and B04
 (Starlark migration). Once Kiln ships, it also replaces the change-detection and
 execution sections of `12-build-system.md`.
@@ -61,8 +67,11 @@ arrive before the migration**, which is why §15 starts by caching the
 
 **Goals, in priority order**
 
-1. **Caching in CI.** If a target's inputs are byte-for-byte what main already
-   built and tested, do not build or test it again.
+1. **A fast, trustworthy inner loop.** Keep required pull-request checks under
+   10 minutes, measuring queue delay separately. If a target's inputs are
+   byte-for-byte what main already built and tested, do not build or test it
+   again. Scheduled full-repository builds may take longer and should improve
+   independently.
 2. **Plain declarations.** Inputs, outputs, tools and steps that a newcomer can
    read without learning a programming language.
 3. **Automatic isolation.** Every step runs in a private copy of exactly what
@@ -78,9 +87,6 @@ arrive before the migration**, which is why §15 starts by caching the
 **Non-goals**
 
 - **Storing build outputs between CI runs.** Only hashes cross runs (§10).
-- **Interface-based cutoff** (skipping callers when only an implementation
-  changed). Considered and dropped: it conflicts with building dependencies
-  from source, and it turns into a risky test-selection policy.
 - **File-level actions for ecosystem languages.** Kiln wraps cargo, npm, uv,
   mix and friends as whole-package steps; it does not reimplement them.
   Fine-grained actions are for tools built in this repo (grammar → parser,
@@ -88,6 +94,15 @@ arrive before the migration**, which is why §15 starts by caching the
 - **Remote execution.** Out of scope.
 - **Making local builds fast.** A local speed-up falls out of the design
   (§10.4), but no decision is made for its sake.
+
+**Dependency cutoff direction.** Interface-based cutoff was previously
+considered and dropped. It is now under investigation as a contract-based
+optimization: an unchanged API or signature hash alone does not justify
+skipping a consumer. A cutoff requires evidence that the consumer's relevant
+behavioral obligations remain satisfied, including negative witnesses for
+implementation changes that preserve a surface signature. Until a sound
+contract and validation exist, use the conservative dependency closure. See
+[KILN-BACKLOG](KILN-BACKLOG.md).
 
 ---
 
@@ -1124,6 +1139,15 @@ contains:
 2. **The relations the current build tool already knows**: the dependency
    graph, the repository-input boundary and the test-trigger relations,
    imported from the old tool's graph export (KILN03 §2).
+   A repository-input consumer's name must be the exact qualified package
+   identity produced by package discovery from its tracked BUILD location.
+   Discovery keeps the directory basename verbatim: for example,
+   `code/packages/ruby/unix_history_simulator` is
+   `ruby/unix_history_simulator`, not a normalized hyphenated spelling.
+   Fixture selection and repository-input cache-key dispatch must use that
+   same identity; tests should compare against discovered package names or
+   explicit canonical names, not derive their expected name from the selector
+   helper being tested.
 3. **Ecosystem globals**: `code/packages/rust/Cargo.toml` and its lockfile,
    shared `tsconfig` bases, and similar files, listed in the rule.
 4. **The legacy `BUILD` and `BUILD_windows` text**, the old build tool's

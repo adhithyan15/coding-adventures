@@ -4,7 +4,8 @@ import math
 from collections.abc import Iterator
 from dataclasses import FrozenInstanceError
 
-import pytest
+from _harness import approx_equal, approx_seq, raises, wrap_test
+from coding_adventures_test_bootstrap import Suite
 
 from oscillator import (
     INTEGER_TOLERANCE,
@@ -55,24 +56,24 @@ class TestSineOscillator:
     def test_default_one_hz_parity_vector(self) -> None:
         signal = SineOscillator(frequency_hz=1.0)
 
-        assert signal.value_at(0.00) == pytest.approx(0.0, abs=ABS_TOLERANCE)
-        assert signal.value_at(0.25) == pytest.approx(1.0, abs=ABS_TOLERANCE)
-        assert signal.value_at(0.50) == pytest.approx(0.0, abs=ABS_TOLERANCE)
-        assert signal.value_at(0.75) == pytest.approx(-1.0, abs=ABS_TOLERANCE)
-        assert signal.value_at(1.00) == pytest.approx(0.0, abs=ABS_TOLERANCE)
+        assert approx_equal(signal.value_at(0.00), 0.0, abs_tol=ABS_TOLERANCE)
+        assert approx_equal(signal.value_at(0.25), 1.0, abs_tol=ABS_TOLERANCE)
+        assert approx_equal(signal.value_at(0.50), 0.0, abs_tol=ABS_TOLERANCE)
+        assert approx_equal(signal.value_at(0.75), -1.0, abs_tol=ABS_TOLERANCE)
+        assert approx_equal(signal.value_at(1.00), 0.0, abs_tol=ABS_TOLERANCE)
 
     def test_amplitude_and_offset_parity_vector(self) -> None:
         signal = SineOscillator(frequency_hz=1.0, amplitude=2.0, offset=3.0)
 
-        assert signal.value_at(0.00) == pytest.approx(3.0, abs=ABS_TOLERANCE)
-        assert signal.value_at(0.25) == pytest.approx(5.0, abs=ABS_TOLERANCE)
-        assert signal.value_at(0.75) == pytest.approx(1.0, abs=ABS_TOLERANCE)
+        assert approx_equal(signal.value_at(0.00), 3.0, abs_tol=ABS_TOLERANCE)
+        assert approx_equal(signal.value_at(0.25), 5.0, abs_tol=ABS_TOLERANCE)
+        assert approx_equal(signal.value_at(0.75), 1.0, abs_tol=ABS_TOLERANCE)
 
     def test_phase_cycles_parity_vector(self) -> None:
         signal = SineOscillator(frequency_hz=1.0, phase_cycles=0.25)
 
-        assert signal.value_at(0.00) == pytest.approx(1.0, abs=ABS_TOLERANCE)
-        assert signal.value_at(0.25) == pytest.approx(0.0, abs=ABS_TOLERANCE)
+        assert approx_equal(signal.value_at(0.00), 1.0, abs_tol=ABS_TOLERANCE)
+        assert approx_equal(signal.value_at(0.25), 0.0, abs_tol=ABS_TOLERANCE)
 
     def test_zero_frequency_is_constant_from_initial_phase(self) -> None:
         signal = SineOscillator(
@@ -82,13 +83,13 @@ class TestSineOscillator:
             offset=3.0,
         )
 
-        assert signal.value_at(0.0) == pytest.approx(5.0, abs=ABS_TOLERANCE)
-        assert signal.value_at(123.456) == pytest.approx(5.0, abs=ABS_TOLERANCE)
+        assert approx_equal(signal.value_at(0.0), 5.0, abs_tol=ABS_TOLERANCE)
+        assert approx_equal(signal.value_at(123.456), 5.0, abs_tol=ABS_TOLERANCE)
 
     def test_negative_time_is_allowed_for_continuous_evaluation(self) -> None:
         signal = SineOscillator(frequency_hz=1.0)
 
-        assert signal.value_at(-0.25) == pytest.approx(-1.0, abs=ABS_TOLERANCE)
+        assert approx_equal(signal.value_at(-0.25), -1.0, abs_tol=ABS_TOLERANCE)
 
     def test_phase_beyond_two_to_the_29_radians_stays_finite(self) -> None:
         # trig.sin returns NaN beyond 2**29 radians; the oscillator reduces its
@@ -100,7 +101,7 @@ class TestSineOscillator:
         value = signal.value_at(week + 0.25 / 440.0)
 
         assert math.isfinite(value)
-        assert value == pytest.approx(1.0, abs=1e-9)
+        assert approx_equal(value, 1.0, abs_tol=1e-9)
 
     def test_phase_in_cycles_is_exactly_periodic(self) -> None:
         signal = SineOscillator(frequency_hz=1.0, phase_cycles=0.125)
@@ -110,7 +111,7 @@ class TestSineOscillator:
     def test_sine_is_immutable(self) -> None:
         signal = SineOscillator(frequency_hz=1.0)
 
-        with pytest.raises(FrozenInstanceError):
+        with raises(FrozenInstanceError):
             signal.frequency_hz = 2.0  # type: ignore[misc]
 
 
@@ -144,7 +145,7 @@ class TestSquareOscillator:
     def test_square_is_immutable(self) -> None:
         signal = SquareOscillator(frequency_hz=1.0)
 
-        with pytest.raises(FrozenInstanceError):
+        with raises(FrozenInstanceError):
             signal.duty_cycle = 0.8  # type: ignore[misc]
 
 
@@ -155,9 +156,10 @@ class TestUniformSampler:
 
         buffer = sampler.sample(signal, duration_seconds=1.0)
 
-        assert buffer.samples == pytest.approx(
+        assert approx_seq(
+            buffer.samples,
             (0.0, 1.0, 0.0, -1.0),
-            abs=ABS_TOLERANCE,
+            abs_tol=ABS_TOLERANCE,
         )
         assert buffer.sample_rate_hz == 4.0
         assert buffer.start_time_seconds == 0.0
@@ -168,9 +170,10 @@ class TestUniformSampler:
 
         buffer = sampler.sample_count(signal, sample_count=4)
 
-        assert buffer.samples == pytest.approx(
+        assert approx_seq(
+            buffer.samples,
             (0.0, 1.0, 0.0, -1.0),
-            abs=ABS_TOLERANCE,
+            abs_tol=ABS_TOLERANCE,
         )
 
     def test_sampler_samples_generator_yields_values(self) -> None:
@@ -179,9 +182,9 @@ class TestUniformSampler:
 
         stream = sampler.samples(signal, sample_count=2)
 
-        assert next(stream) == pytest.approx(0.0, abs=ABS_TOLERANCE)
-        assert next(stream) == pytest.approx(1.0, abs=ABS_TOLERANCE)
-        with pytest.raises(StopIteration):
+        assert approx_equal(next(stream), 0.0, abs_tol=ABS_TOLERANCE)
+        assert approx_equal(next(stream), 1.0, abs_tol=ABS_TOLERANCE)
+        with raises(StopIteration):
             next(stream)
 
     def test_sampler_nyquist_frequency(self) -> None:
@@ -221,21 +224,11 @@ class TestSampleBuffer:
     def test_sample_buffer_is_immutable(self) -> None:
         buffer = SampleBuffer(samples=(0.0,), sample_rate_hz=1.0)
 
-        with pytest.raises(FrozenInstanceError):
+        with raises(FrozenInstanceError):
             buffer.samples = (1.0,)  # type: ignore[misc]
 
 
 class TestHelperFunctions:
-    @pytest.mark.parametrize(
-        ("duration_seconds", "sample_rate_hz", "expected"),
-        [
-            (1.0, 44_100.0, 44_100),
-            (0.5, 48_000.0, 24_000),
-            (0.01, 48_000.0, 480),
-            (0.0, 44_100.0, 0),
-            (1.0 / 3.0, 10.0, 3),
-        ],
-    )
     def test_sample_count_for_duration(
         self,
         duration_seconds: float,
@@ -256,106 +249,44 @@ class TestHelperFunctions:
 
 
 class TestValidationAndHardening:
-    @pytest.mark.parametrize(
-        "kwargs",
-        [
-            {"frequency_hz": -1.0},
-            {"frequency_hz": float("nan")},
-            {"frequency_hz": float("inf")},
-            {"frequency_hz": True},
-            {"frequency_hz": 1.0, "amplitude": -1.0},
-            {"frequency_hz": 1.0, "amplitude": True},
-            {"frequency_hz": 1.0, "phase_cycles": float("nan")},
-            {"frequency_hz": 1.0, "phase_cycles": True},
-            {"frequency_hz": 1.0, "offset": float("inf")},
-            {"frequency_hz": 1.0, "offset": True},
-        ],
-    )
     def test_sine_rejects_invalid_parameters(self, kwargs: dict[str, float]) -> None:
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             SineOscillator(**kwargs)
 
-    @pytest.mark.parametrize(
-        "kwargs",
-        [
-            {"frequency_hz": -1.0},
-            {"frequency_hz": 1.0, "low": float("nan")},
-            {"frequency_hz": 1.0, "low": True},
-            {"frequency_hz": 1.0, "high": float("inf")},
-            {"frequency_hz": 1.0, "high": True},
-            {"frequency_hz": 1.0, "duty_cycle": 0.0},
-            {"frequency_hz": 1.0, "duty_cycle": 1.0},
-            {"frequency_hz": 1.0, "duty_cycle": float("nan")},
-            {"frequency_hz": 1.0, "duty_cycle": True},
-            {"frequency_hz": 1.0, "phase_cycles": float("inf")},
-        ],
-    )
     def test_square_rejects_invalid_parameters(self, kwargs: dict[str, float]) -> None:
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             SquareOscillator(**kwargs)
 
-    @pytest.mark.parametrize(
-        "sample_rate_hz",
-        [
-            0.0,
-            -1.0,
-            float("nan"),
-            float("inf"),
-            -float("inf"),
-            False,
-            True,
-            MAX_SAMPLE_RATE_HZ + 1.0,
-            1_000_000.0,
-        ],
-    )
     def test_sampler_rejects_invalid_sample_rates(
         self,
         sample_rate_hz: float,
     ) -> None:
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             UniformSampler(sample_rate_hz=sample_rate_hz)
 
-    @pytest.mark.parametrize(
-        ("duration_seconds", "sample_rate_hz"),
-        [
-            (-1.0, 4.0),
-            (float("nan"), 4.0),
-            (1.0, 0.0),
-            (MAX_DURATION_SECONDS + 0.1, 44_100.0),
-            (float("inf"), 44_100.0),
-            (True, 44_100.0),
-            (1.0, True),
-        ],
-    )
     def test_sample_count_helper_rejects_invalid_inputs(
         self,
         duration_seconds: float,
         sample_rate_hz: float,
     ) -> None:
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             sample_count_for_duration(duration_seconds, sample_rate_hz)
 
-    def test_sample_count_helper_rejects_oversized_allocation(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
+    def test_sample_count_helper_rejects_oversized_allocation(self) -> None:
         import oscillator.oscillator as osc_mod
 
-        monkeypatch.setattr(osc_mod, "MAX_SAMPLES", 100)
-        with pytest.raises(ValueError, match="MAX_SAMPLES"):
-            sample_count_for_duration(1.0, 1000.0)
+        prev = osc_mod.MAX_SAMPLES
+        osc_mod.MAX_SAMPLES = 100
+        try:
+            with raises(ValueError, match="MAX_SAMPLES"):
+                sample_count_for_duration(1.0, 1000.0)
+        finally:
+            osc_mod.MAX_SAMPLES = prev
 
-    @pytest.mark.parametrize(
-        "index",
-        [-1, 1.5, True, False, -100, MAX_SAMPLES, MAX_SAMPLES + 1],
-    )
     def test_time_at_sample_rejects_invalid_index(self, index: int) -> None:
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             time_at_sample(index, 4.0)
 
-    @pytest.mark.parametrize(
-        "sample_count",
-        [-1, 1.5, True, False, -5, MAX_SAMPLES + 1],
-    )
     def test_sampler_rejects_invalid_explicit_count(
         self,
         sample_count: int,
@@ -363,16 +294,16 @@ class TestValidationAndHardening:
         sampler = UniformSampler(sample_rate_hz=4.0)
         signal = SineOscillator(frequency_hz=1.0)
 
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             tuple(sampler.samples(signal, sample_count=sample_count))
 
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             sampler.sample_count(signal, sample_count=sample_count)
 
     def test_sample_buffer_rejects_non_finite_samples(self) -> None:
-        with pytest.raises(ValueError, match="samples\\[1\\]"):
+        with raises(ValueError, match="samples\\[1\\]"):
             SampleBuffer(samples=(0.0, float("nan")), sample_rate_hz=1.0)
-        with pytest.raises(ValueError, match="samples\\[0\\]"):
+        with raises(ValueError, match="samples\\[0\\]"):
             SampleBuffer(samples=(True,), sample_rate_hz=1.0)  # type: ignore[arg-type]
 
     def test_sample_buffer_rejects_oversized_allocation(self) -> None:
@@ -383,14 +314,13 @@ class TestValidationAndHardening:
             def __iter__(self) -> Iterator[object]:
                 return iter(())
 
-        with pytest.raises(ValueError, match="MAX_SAMPLES"):
+        with raises(ValueError, match="MAX_SAMPLES"):
             SampleBuffer(samples=FakeOversizedSeq(), sample_rate_hz=1000.0)  # type: ignore[arg-type]
 
-    @pytest.mark.parametrize("index", [-1, 2, 1.5, True, False, 100])
     def test_sample_buffer_time_at_rejects_invalid_index(self, index: int) -> None:
         buffer = SampleBuffer(samples=(0.0, 1.0), sample_rate_hz=2.0)
 
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             buffer.time_at(index)
 
     def test_constants_and_tolerances(self) -> None:
@@ -398,7 +328,7 @@ class TestValidationAndHardening:
         assert MAX_DURATION_SECONDS == 60.0
         assert MAX_SAMPLES == 16_777_216
         assert INTEGER_TOLERANCE == 1e-9
-        assert pytest.approx(2.0 * math.pi) == TWO_PI
+        assert approx_equal(TWO_PI, 2.0 * math.pi)
 
 
 # =============================================================================
@@ -479,3 +409,152 @@ def test_non_finite_phase_is_nan_not_an_exception() -> None:
     # frequency * time overflows to inf; floor(inf) would raise OverflowError, but
     # the Rust and TypeScript lanes return NaN, so Python must too.
     assert math.isnan(SineOscillator(440).value_at(1e308))
+
+
+def register_parametrized(suite: Suite) -> None:
+    """Register parametrized oscillator cases into ``suite``."""
+    duration_cases: list[tuple[float, float, int]] = [
+        (1.0, 44_100.0, 44_100),
+        (0.5, 48_000.0, 24_000),
+        (0.01, 48_000.0, 480),
+        (0.0, 44_100.0, 0),
+        (1.0 / 3.0, 10.0, 3),
+    ]
+    for idx, (dur, rate, exp) in enumerate(duration_cases):
+        suite.add(
+            f"test_oscillator/TestHelperFunctions.test_sample_count_for_duration/{idx}",
+            wrap_test(
+                lambda d=dur, r=rate, e=exp: (
+                    TestHelperFunctions().test_sample_count_for_duration(d, r, e)
+                )
+            ),
+        )
+
+    sine_invalid: list[dict[str, float]] = [
+        {"frequency_hz": -1.0},
+        {"frequency_hz": float("nan")},
+        {"frequency_hz": float("inf")},
+        {"frequency_hz": True},
+        {"frequency_hz": 1.0, "amplitude": -1.0},
+        {"frequency_hz": 1.0, "amplitude": True},
+        {"frequency_hz": 1.0, "phase_cycles": float("nan")},
+        {"frequency_hz": 1.0, "phase_cycles": True},
+        {"frequency_hz": 1.0, "offset": float("inf")},
+        {"frequency_hz": 1.0, "offset": True},
+    ]
+    for idx, kw in enumerate(sine_invalid):
+        suite.add(
+            f"test_oscillator/TestValidationAndHardening.test_sine_rejects_invalid_parameters/{idx}",
+            wrap_test(
+                lambda k=kw: (
+                    TestValidationAndHardening().test_sine_rejects_invalid_parameters(k)
+                )
+            ),
+        )
+
+    square_invalid: list[dict[str, float]] = [
+        {"frequency_hz": -1.0},
+        {"frequency_hz": 1.0, "low": float("nan")},
+        {"frequency_hz": 1.0, "low": True},
+        {"frequency_hz": 1.0, "high": float("inf")},
+        {"frequency_hz": 1.0, "high": True},
+        {"frequency_hz": 1.0, "duty_cycle": 0.0},
+        {"frequency_hz": 1.0, "duty_cycle": 1.0},
+        {"frequency_hz": 1.0, "duty_cycle": float("nan")},
+        {"frequency_hz": 1.0, "duty_cycle": True},
+        {"frequency_hz": 1.0, "phase_cycles": float("inf")},
+    ]
+    for idx, kw in enumerate(square_invalid):
+        suite.add(
+            f"test_oscillator/TestValidationAndHardening.test_square_rejects_invalid_parameters/{idx}",
+            wrap_test(
+                lambda k=kw: (
+                    TestValidationAndHardening().test_square_rejects_invalid_parameters(
+                        k
+                    )
+                )
+            ),
+        )
+
+    bad_rates: list[float] = [
+        0.0,
+        -1.0,
+        float("nan"),
+        float("inf"),
+        -float("inf"),
+        False,
+        True,
+        MAX_SAMPLE_RATE_HZ + 1.0,
+        1_000_000.0,
+    ]
+    for idx, rate in enumerate(bad_rates):
+        suite.add(
+            f"test_oscillator/TestValidationAndHardening.test_sampler_rejects_invalid_sample_rates/{idx}",
+            wrap_test(
+                lambda r=rate: (
+                    TestValidationAndHardening().test_sampler_rejects_invalid_sample_rates(
+                        r
+                    )
+                )
+            ),
+        )
+
+    bad_count_inputs: list[tuple[float, float]] = [
+        (-1.0, 4.0),
+        (float("nan"), 4.0),
+        (1.0, 0.0),
+        (MAX_DURATION_SECONDS + 0.1, 44_100.0),
+        (float("inf"), 44_100.0),
+        (True, 44_100.0),
+        (1.0, True),
+    ]
+    for idx, (dur, rate) in enumerate(bad_count_inputs):
+        suite.add(
+            f"test_oscillator/TestValidationAndHardening.test_sample_count_helper_rejects_invalid_inputs/{idx}",
+            wrap_test(
+                lambda d=dur, r=rate: (
+                    TestValidationAndHardening().test_sample_count_helper_rejects_invalid_inputs(
+                        d, r
+                    )
+                )
+            ),
+        )
+
+    bad_indices: list[Any] = [-1, 1.5, True, False, -100, MAX_SAMPLES, MAX_SAMPLES + 1]
+    for idx, val in enumerate(bad_indices):
+        suite.add(
+            f"test_oscillator/TestValidationAndHardening.test_time_at_sample_rejects_invalid_index/{idx}",
+            wrap_test(
+                lambda v=val: (
+                    TestValidationAndHardening().test_time_at_sample_rejects_invalid_index(
+                        v
+                    )
+                )
+            ),
+        )
+
+    bad_explicit_counts: list[Any] = [-1, 1.5, True, False, -5, MAX_SAMPLES + 1]
+    for idx, val in enumerate(bad_explicit_counts):
+        suite.add(
+            f"test_oscillator/TestValidationAndHardening.test_sampler_rejects_invalid_explicit_count/{idx}",
+            wrap_test(
+                lambda v=val: (
+                    TestValidationAndHardening().test_sampler_rejects_invalid_explicit_count(
+                        v
+                    )
+                )
+            ),
+        )
+
+    bad_buf_indices: list[Any] = [-1, 2, 1.5, True, False, 100]
+    for idx, val in enumerate(bad_buf_indices):
+        suite.add(
+            f"test_oscillator/TestValidationAndHardening.test_sample_buffer_time_at_rejects_invalid_index/{idx}",
+            wrap_test(
+                lambda v=val: (
+                    TestValidationAndHardening().test_sample_buffer_time_at_rejects_invalid_index(
+                        v
+                    )
+                )
+            ),
+        )

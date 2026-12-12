@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { parseManifest, ManifestError } from "../src/index.js";
 
 const FULL_MANIFEST = `
@@ -364,9 +364,9 @@ y = 2
   it("reports the line and column on syntax errors", () => {
     try {
       parseManifest(`x = 1\ny = "unterminated\n`);
-      expect.fail("should have thrown");
+      throw new Error("should have thrown");
     } catch (err) {
-      expect((err as Error).message).toMatch(/line 2/);
+      expect(/line 2/.test((err as Error).message)).toBe(true);
     }
   });
 
@@ -395,34 +395,34 @@ describe("parseManifest — security: prototype pollution defences", () => {
     expect(() => parseManifest(`
 [__proto__]
 polluted = "yes"
-`)).toThrowError(/reserved|__proto__/);
+`)).toThrow(/reserved|__proto__/);
   });
 
   it("rejects __proto__ as a key", () => {
     expect(() => parseManifest(`__proto__ = "x"`))
-      .toThrowError(/reserved|__proto__/);
+      .toThrow(/reserved|__proto__/);
   });
 
   it("rejects __proto__.x dotted key", () => {
     expect(() => parseManifest(`__proto__.polluted = "x"`))
-      .toThrowError(/reserved|__proto__/);
+      .toThrow(/reserved|__proto__/);
   });
 
   it("rejects constructor key", () => {
     expect(() => parseManifest(`constructor = "x"`))
-      .toThrowError(/reserved|constructor/);
+      .toThrow(/reserved|constructor/);
   });
 
   it("rejects prototype key", () => {
     expect(() => parseManifest(`prototype = "x"`))
-      .toThrowError(/reserved|prototype/);
+      .toThrow(/reserved|prototype/);
   });
 
   it("rejects [[__proto__]] array-of-tables header", () => {
     expect(() => parseManifest(`
 [[__proto__]]
 x = 1
-`)).toThrowError(/reserved|__proto__/);
+`)).toThrow(/reserved|__proto__/);
   });
 
   it("parsing does NOT pollute Object.prototype", () => {

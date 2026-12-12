@@ -1,0 +1,11 @@
+{
+  "name": "G6",
+  "bytes": 41,
+  "steps": 101,
+  "halted": true,
+  "acc": 0,
+  "carry": 0,
+  "pc": 3,
+  "registers": [0, 12, 12, 12, 4, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+  "image": "502201d0b3d0b4d4b5f1a495f3f7b6a6141ef1a382b3d1b1f1a481b44009a3b1c0c0d3b25003a1b2c0"
+}

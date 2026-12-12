@@ -26,25 +26,39 @@ tasks.withType<JavaCompile> {
 }
 
 dependencies {
-    testImplementation(kotlin("test"))
-    testImplementation("org.junit.jupiter:junit-jupiter:5.11.4")
-    testRuntimeOnly("org.junit.platform:junit-platform-launcher")
-}
-
-tasks.test {
-    useJUnitPlatform()
-    finalizedBy(tasks.jacocoTestReport)
+    testImplementation("com.codingadventures:test-bootstrap-kt:0.2.0")
 }
 
 jacoco { toolVersion = "0.8.12" }
 
+val runTests = tasks.register<JavaExec>("runTests") {
+    group = "verification"
+    description = "Runs the test-bootstrap L0 suite."
+    dependsOn(tasks.testClasses)
+    classpath = sourceSets["test"].runtimeClasspath
+    mainClass.set("com.codingadventures.lz78.Lz78Test")
+    outputs.upToDateWhen { false }
+    finalizedBy(tasks.jacocoTestReport)
+}
+
+jacoco.applyTo(runTests.get())
+
+tasks.test {
+    enabled = false
+    dependsOn(runTests)
+    finalizedBy(tasks.jacocoTestReport)
+}
+
 tasks.jacocoTestReport {
-    dependsOn(tasks.test)
+    dependsOn(runTests)
+    executionData.setFrom(runTests.get().extensions.getByType<JacocoTaskExtension>().destinationFile)
     reports { xml.required.set(true); html.required.set(true) }
+    finalizedBy(tasks.jacocoTestCoverageVerification)
 }
 
 tasks.jacocoTestCoverageVerification {
     dependsOn(tasks.jacocoTestReport)
+    executionData.setFrom(runTests.get().extensions.getByType<JacocoTaskExtension>().destinationFile)
     violationRules { rule { limit { counter = "LINE"; value = "COVEREDRATIO"; minimum = "0.95".toBigDecimal() } } }
 }
 

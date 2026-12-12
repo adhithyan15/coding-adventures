@@ -93,7 +93,7 @@
     {
       "id": "o10",
       "term": "imaging_neck_ct(prevertebral_soft_tissue_swelling)",
-      "raw_value": "Neck CT showed prevertebral soft tissue swelling",
+      "raw_value": "[article text removed 2026-12-01]",
       "source_span": [
         203,
         251
@@ -133,7 +133,7 @@
     {
       "id": "o14",
       "term": "symptom_course(persistent_neck_facial_swelling)",
-      "raw_value": "persistent neck and facial swelling",
+      "raw_value": "[article text removed 2026-12-01]",
       "source_span": [
         332,
         367
@@ -183,7 +183,7 @@
     {
       "id": "o19",
       "term": "interval_since_initial(three_weeks)",
-      "raw_value": "Three weeks after initial symptoms",
+      "raw_value": "[article text removed 2026-12-01]",
       "source_span": [
         491,
         525
@@ -203,7 +203,7 @@
     {
       "id": "o21",
       "term": "symptom_progression(worsening_hemoptysis)",
-      "raw_value": "worsening cough with blood-tinged sputum",
+      "raw_value": "[article text removed 2026-12-01]",
       "source_span": [
         599,
         639
@@ -263,7 +263,7 @@
     {
       "id": "o27",
       "term": "symptom(weight_loss_self_attributed_intentional)",
-      "raw_value": "weight loss that she attributed to intentional efforts",
+      "raw_value": "[article text removed 2026-12-01]",
       "source_span": [
         755,
         809
@@ -273,7 +273,7 @@
     {
       "id": "o28",
       "term": "substance_use_history(none)",
-      "raw_value": "no smoking, alcohol, or intravenous drug use history",
+      "raw_value": "[article text removed 2026-12-01]",
       "source_span": [
         821,
         873
@@ -283,7 +283,7 @@
     {
       "id": "o29",
       "term": "dental_infection(absent)",
-      "raw_value": "dentist confirmed no active dental infection",
+      "raw_value": "[article text removed 2026-12-01]",
       "source_span": [
         879,
         923
@@ -293,7 +293,7 @@
     {
       "id": "o30",
       "term": "white_blood_cell_count(markedly_elevated)",
-      "raw_value": "white blood cell count 44,000 per microliter",
+      "raw_value": "[article text removed 2026-12-01]",
       "source_span": [
         947,
         991
@@ -333,7 +333,7 @@
     {
       "id": "o34",
       "term": "hemoglobin(moderately_low)",
-      "raw_value": "hemoglobin 9.1 grams per deciliter",
+      "raw_value": "[article text removed 2026-12-01]",
       "source_span": [
         1060,
         1094
@@ -343,7 +343,7 @@
     {
       "id": "o35",
       "term": "platelet_count(elevated)",
-      "raw_value": "platelet count 585,000 per microliter",
+      "raw_value": "[article text removed 2026-12-01]",
       "source_span": [
         1096,
         1133
@@ -413,7 +413,7 @@
     {
       "id": "o42",
       "term": "white_blood_cell_count_trend(rising_markedly_elevated)",
-      "raw_value": "white blood cell count rose to 55,000 per microliter",
+      "raw_value": "[article text removed 2026-12-01]",
       "source_span": [
         1325,
         1377
@@ -476,7 +476,7 @@
       "id": "q1",
       "term": "diagnosis(underlying_pulmonary_pathology)",
       "source_span": null,
-      "note": "Implied by complex case presentation: what is the underlying diagnosis explaining the right upper lobe mass, mediastinal involvement, lymphadenopathy, leukemoid reaction (WBC 44,000 rising to 55,000 with left shift / myelocytes / monocytosis), constitutional symptoms (night sweats, weight loss), and failure of antibacterial therapy? Differential includes lung malignancy (e.g. pulmonary adenocarcinoma or squamous cell carcinoma) versus chronic infection (TB, fungal, pulmonary actinomycosis) versus hematologic malignancy with paraneoplastic leukocytosis."
+      "note": "[article text removed 2026-12-01]"
     },
     {
       "id": "q2",
@@ -800,7 +800,7 @@
         572
       ],
       "disposition": "discarded_as_non_factual",
-      "reason": "connective/narrative prose: ' she returned to the Emergency Department with '"
+      "reason": "[article text removed 2026-12-01]"
     },
     {
       "range": [

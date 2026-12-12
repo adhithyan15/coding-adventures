@@ -2,3 +2,8 @@
 pubspec.lock
 # Cargo build output for the cdylib (also in root .gitignore).
 /target/
+# Cargo writes a lock file for this standalone workspace on every
+# `cargo build` in tools/run-tests.sh. Every dependency is an in-repo path
+# crate, so the lock pins nothing; left untracked, it dirties the checkout and
+# trips harnesses that refuse to run on uncommitted inputs (board-vm-bluetooth).
+/Cargo.lock

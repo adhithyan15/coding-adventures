@@ -15,7 +15,7 @@
  *   because lookup never recurses)
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import type { Theme } from "@coding-adventures/forme-style-ir";
 import { createThemeRegistry } from "../src/index.js";
 

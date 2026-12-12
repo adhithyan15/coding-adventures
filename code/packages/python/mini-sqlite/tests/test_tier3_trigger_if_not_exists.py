@@ -34,9 +34,8 @@ from __future__ import annotations
 
 import sqlite3
 
-import pytest
-
 import mini_sqlite
+from _harness import raises
 
 
 def _our_exec(*stmts: str) -> mini_sqlite.Connection:
@@ -172,7 +171,7 @@ class TestDuplicateWithoutGuardRaises:
             "CREATE TABLE t (x INT)",
             "CREATE TRIGGER trg AFTER INSERT ON t FOR EACH ROW BEGIN SELECT 1; END",
         )
-        with pytest.raises(mini_sqlite.InternalError):
+        with raises(mini_sqlite.InternalError):
             con.execute(
                 "CREATE TRIGGER trg AFTER INSERT ON t FOR EACH ROW BEGIN SELECT 2; END"
             )

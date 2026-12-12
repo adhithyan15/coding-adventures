@@ -1,6 +1,7 @@
+import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import {resolve} from "node:path";
-import {describe, expect, it} from "vitest";
+import {describe, expect, it} from "@coding-adventures/test-bootstrap";
 import {
   ClockOverflowError,
   HddSimulator,
@@ -39,8 +40,8 @@ describe("shared HDD v1 vectors", () => {
   it("matches shared portable clock boundary probes", () => {
     for (const probe of vectors.timing_probes) {
       if (probe.error) {
-        expect(() => calculateIoTiming(probe.start_tick, probe.head_track,
-          probe.target_track, probe.target_sector, 3, 4, 1)).toThrow(ClockOverflowError);
+        assert.throws(() => calculateIoTiming(probe.start_tick, probe.head_track,
+          probe.target_track, probe.target_sector, 3, 4, 1), ClockOverflowError);
       } else {
         const actual = calculateIoTiming(probe.start_tick, probe.head_track,
           probe.target_track, probe.target_sector, 3, 4, 1);
@@ -60,10 +61,10 @@ describe("shared HDD v1 vectors", () => {
         const before = snapshot(disk);
         if (operation.error) {
           const ErrorType = operation.error === "InvalidLbaError" ? InvalidLbaError : InvalidSectorDataError;
-          expect(() => {
+          assert.throws(() => {
             if (operation.op === "read") disk.readSector(operation.lba);
             else disk.writeSector(operation.lba, Uint8Array.from(Buffer.from(operation.data_hex ?? "", "hex")));
-          }).toThrow(ErrorType);
+          }, ErrorType);
           expect(snapshot(disk)).toBe(before);
           continue;
         }
@@ -102,21 +103,22 @@ describe("state, boundaries, and copied byte storage", () => {
     expect(state.sectors[0]).toEqual([0, 0, 0, 0, 0, 0, 0, 0]);
   });
 
-  it.each([-1, 32, 2 ** 80, 0.5, Number.NaN, Number.POSITIVE_INFINITY, "0", true, null])(
-    "rejects malformed/out of range LBA %s atomically", (lba) => {
+  for (const lba of [-1, 32, 2 ** 80, 0.5, Number.NaN, Number.POSITIVE_INFINITY, "0", true, null]) {
+    it(`rejects malformed/out of range LBA ${String(lba)} atomically`, () => {
       const disk = new HddSimulator(); const before = snapshot(disk);
-      expect(() => disk.readSector(lba as number)).toThrow(InvalidLbaError);
+      assert.throws(() => disk.readSector(lba as number), InvalidLbaError);
       expect(snapshot(disk)).toBe(before);
-    },
-  );
+    });
+  }
 
-  it.each([new Uint8Array(0), new Uint8Array(7), new Uint8Array(9), "abcdefgh", null, 5])(
-    "rejects invalid write payload atomically", (data) => {
+  for (const data of [new Uint8Array(0), new Uint8Array(7), new Uint8Array(9), "abcdefgh", null, 5]) {
+    const label = data instanceof Uint8Array ? `Uint8Array(${data.length})` : String(data);
+    it(`rejects invalid write payload ${label} atomically`, () => {
       const disk = new HddSimulator(); const before = snapshot(disk);
-      expect(() => disk.writeSector(0, data as Uint8Array)).toThrow(InvalidSectorDataError);
+      assert.throws(() => disk.writeSector(0, data as Uint8Array), InvalidSectorDataError);
       expect(snapshot(disk)).toBe(before);
-    },
-  );
+    });
+  }
 
   it("fuzzes malformed requests with a fixed seed and preserves full state", () => {
     let state = 0xBAD5EC7;
@@ -129,9 +131,9 @@ describe("state, boundaries, and copied byte storage", () => {
     const badData: unknown[] = [new Uint8Array(0), new Uint8Array(7), new Uint8Array(9), "abcdefgh", null, 7, {}];
     for (let i = 0; i < 64; i += 1) {
       const before = snapshot(disk);
-      expect(() => disk.readSector(badLbas[next(badLbas.length)] as number)).toThrow(InvalidLbaError);
+      assert.throws(() => disk.readSector(badLbas[next(badLbas.length)] as number), InvalidLbaError);
       expect(snapshot(disk)).toBe(before);
-      expect(() => disk.writeSector(0, badData[next(badData.length)] as Uint8Array)).toThrow(InvalidSectorDataError);
+      assert.throws(() => disk.writeSector(0, badData[next(badData.length)] as Uint8Array), InvalidSectorDataError);
       expect(snapshot(disk)).toBe(before);
     }
   });
@@ -143,25 +145,25 @@ describe("state, boundaries, and copied byte storage", () => {
       get() { trapCalls += 1; throw new Error("must not invoke proxy trap"); },
       getPrototypeOf() { trapCalls += 1; throw new Error("must not invoke proxy trap"); },
     });
-    expect(() => disk.writeSector(0, proxy)).toThrow(InvalidSectorDataError);
+    assert.throws(() => disk.writeSector(0, proxy), InvalidSectorDataError);
     expect(trapCalls).toBe(0);
 
     const detached = new Uint8Array(8);
     structuredClone(detached.buffer, {transfer: [detached.buffer]});
-    expect(() => disk.writeSector(0, detached)).toThrow(InvalidSectorDataError);
+    assert.throws(() => disk.writeSector(0, detached), InvalidSectorDataError);
 
     if (typeof SharedArrayBuffer !== "undefined") {
       const sharedBuffer = new SharedArrayBuffer(8);
       const shared = new Uint8Array(sharedBuffer);
-      expect(() => disk.writeSector(0, shared)).toThrow(InvalidSectorDataError);
+      assert.throws(() => disk.writeSector(0, shared), InvalidSectorDataError);
       Object.setPrototypeOf(sharedBuffer, ArrayBuffer.prototype);
       const spoofedBufferView = new Uint8Array(sharedBuffer);
-      expect(() => disk.writeSector(0, spoofedBufferView)).toThrow(InvalidSectorDataError);
+      assert.throws(() => disk.writeSector(0, spoofedBufferView), InvalidSectorDataError);
     }
 
     const spoofed = new Uint16Array(8);
     Object.setPrototypeOf(spoofed, Uint8Array.prototype);
-    expect(() => disk.writeSector(0, spoofed as unknown as Uint8Array)).toThrow(InvalidSectorDataError);
+    assert.throws(() => disk.writeSector(0, spoofed as unknown as Uint8Array), InvalidSectorDataError);
   });
 
   it("reads typed-array metadata through intrinsics, not own accessors", () => {
@@ -217,7 +219,7 @@ describe("bounded exhaustive and generative oracles", () => {
   });
 
   it("rejects timing beyond the portable exact clock ceiling", () => {
-    expect(() => calculateIoTiming(MAX_SAFE_TICK, 0, 0, 0, 3, 4, 1)).toThrow(ClockOverflowError);
+    assert.throws(() => calculateIoTiming(MAX_SAFE_TICK, 0, 0, 0, 3, 4, 1), ClockOverflowError);
     expect(calculateIoTiming(MAX_SAFE_TICK - 1, 0, 0, 2, 3, 4, 1).endTick).toBe(MAX_SAFE_TICK);
   });
 

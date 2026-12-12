@@ -1,3 +1,7 @@
+---
+category: Testing & coverage
+---
+
 # A gate that recovers a constant by regex can be disarmed by a comment
 
 Replacing a hardcoded CI ceiling with one **derived** from the corpus was the right move and

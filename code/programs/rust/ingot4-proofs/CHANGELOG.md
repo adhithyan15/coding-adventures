@@ -1,0 +1,140 @@
+# Changelog
+
+## 0.4.0
+
+Security review at push (INFO items taken): `stack_mod_native` no longer indexes past the three
+slots on a push at `ptr = 3` (outside the invariant, never compared; it now writes no slot, as the
+bit-vector form does), and `tests/words.rs` accepts a row with `inv` only at rung `tested` (read
+alone). Receipt: only the `spec` source digests of the ten rows citing `stack_inv.rs` changed.
+
+Review fixes (slice 2):
+
+- `tests/reset_inv.rs`: the "reset removed" test was mislabelled (`FlopSibling` makes a DFF_S, which
+  sets the flop). It is renamed `a_flop_that_is_set_instead_of_reset...`; a new test really removes
+  the reset (hand-built `FlopKind::Dff`, `r = None`) at the first, a middle and the last flop of all
+  eight blocks and asserts the counterexample is on that bit.
+- `stack_inv::stack_mod_native` and `stack3_under_inv_claim`: an independently written native-integer
+  form for the enumerated W = 3 under-Inv claim (VER18 7.5). Receipt: only the `spec` source-digest
+  field changed, on every row citing `stack_spec.rs` or `stack_inv.rs` (their source text changed);
+  no verdict, count or control changed.
+- `check_bytes` calls `hw_proof::check` again; a non-UTF-8 receipt is refused (`HW09`) directly.
+- The teeth test names `rst` as the receipt's claim does and asserts `rst = 0` in the counterexample.
+- `stack_inv.rs` and the README state that under the invariant `StackModSpec` equals `StackSpec`, so
+  the under-Inv rows are entailed by the all-states rows; the duplicate `gather` is shared.
+- VER18 12.2: the slice-2 paragraph moved below the claim table, which is whole again.
+
+Slice 2 claims (VER18 5.3, 5.5, 8.8, 12.2, 12.3): reset, the stack-pointer invariant, and the
+stack stated under it.
+
+- `src/reset_spec.rs`: `RstAt` (the `rst` predicate, by port index; a test checks the port is
+  named `rst`) and `reset` claims, `<block>/reset` for `pc-w8`, `pc-w12`, `acc-cy`,
+  `stack-w8`, `stack-w12`, `model/stack-d3-w3`, `regfile-16x4` and `model/regfile-4x1`: from any state, with
+  `rst = 1`, one clock gives all-zero (PF46 section 5, PF46d section 7), no don't-care flop.
+- `src/stack_inv.rs`: `PtrNotThree` (`NOT(ptr[1] AND ptr[0])`, VER18 12.3), the three invariant
+  claims `inv/stack-ptr-w8`, `inv/stack-ptr-w12`, `model/inv/stack-ptr-w3` (1-induction, base and
+  step rows), and `StackModSpec`, the pure mod-3 stack with nothing about `ptr = 3`, in three
+  step claims `stack-w8-under-inv`, `stack-w12-under-inv`, `model/stack-d3-w3-under-inv` that cite
+  the invariant and the reset claim. The all-states stack claims are kept. The netlist satisfies
+  the invariant at every width.
+- The necessity control (VER18 7.2) is a test, because the engine has no `M-relax`: the same pure
+  specification without `with_inv` is SAT with `ptr = 3`.
+- `regfile-16x4/reset` (64 flops, all zero) is the eighth reset claim, added once the engine's control
+  search reserved slots for flop and reset-network edits (it had refused the claim with `HW06`).
+- Receipt: 25 claims, 36 rows; `gen` and `check` about 0.8 s and 12 MB in release.
+- `compare_receipt` (new) is the comparison half of `check_bytes`; `tests/hostile.rs` generates the
+  receipt once (`OnceLock`) and compares every tampered copy against it, with full sampling in both
+  profiles (a flipped byte at every 100th position, a forged digest in every row), instead of
+  regenerating per case. `check_bytes` stays covered end to end.
+- Tests: `tests/reset_inv.rs` (12). Existing count assertions updated (`engine.rs`, `hostile.rs`);
+  `words.rs` accepts a row stated under an invariant as `tested` when read alone.
+- VER18 12.2/12.3 updated: per-width ids for the invariant and the under-invariant stack claim.
+
+## 0.3.0
+
+Slice #20804 (step-equivalence part): the return stack and the register file.
+
+- `gate/ingot4/stack-w8`, `gate/ingot4/stack-w12` (`return_stack_module`, 3 deep) and
+  `gate/ingot4/regfile-16x4` (`regfile_module`, `REGFILE_CFG`), specifications in
+  `src/stack_spec.rs` and `src/regs_spec.rs` written from PF46 sections 5 and 6 and PF46d section 4,
+  with the async reset as an ordinary input. No `inv` or `reset` claim is cited. PF46 section 6.4 and PF46d
+  section 7 give push-beats-pop, port-1-wins and reset clearing the stack entries, but section 6.4
+  is "as built" (written from the crate), so those are not an independent source; the spec headers
+  say so. Only the pointer value 3 is in no PF46 text: its as-built behaviour is now recorded in
+  PF46 section 6.4 (which also had an erratum fixed: the two register-file write ports are for
+  `FIM`, `XCH` uses port 0).
+- All three are above `enum_bits` 24 (37, 47 and 87 input bits), so each is a single-form claim with
+  a `/miter` row (`checked`, `collapsed no`) and no `/exhaustive` row. Scaled siblings of the same
+  generators, `gate/ingot4/model/stack-d3-w3` (17 bits) and `gate/ingot4/model/regfile-4x1` (15 bits),
+  have a separately written native form and an `/exhaustive` row (`domain: full`, 131072 and
+  32768 cases) that cross-checks the generic specification code.
+- Flop order is by name bytes: stack `e0_q_* e1_q_* e2_q_* sp_*`, register file `R0 R10 .. R15 R1 ..
+  R9`; `StackLayout` and `RegsLayout` encode it and `tests/mem.rs` checks it against the netlist
+  symbols and with a two-flops-swapped netlist.
+- Tests: `tests/mem.rs` (22): full sabotage sweeps (stack 246 / 318 / 156, register file 1052 / 109;
+  one equivalent mutant per stack, listed and explained: stuck-at-1 of `NOT sp0` in `at_last`),
+  wrong specifications, port completeness, literal PF46 vectors. `StackSpec::new` and `RegsSpec::new`
+  refuse out-of-range shapes.
+- Receipt: 11 claims, 18 rows; `check` takes about 0.3 s and 13 MB in release (3.4 s in debug).
+- `tests/hostile.rs`: the report-length assertion is 29 lines; in debug builds the tamper loops
+  sample half as densely (every regeneration costs 3.4 s there); `BUILD` runs it in debug again.
+
+## 0.2.0
+
+Slice #20802: `step-equiv` claims for the sequential blocks.
+
+- `gate/ingot4/pc-w8`, `gate/ingot4/pc-w12` (program counter at both profile widths) and
+  `gate/ingot4/acc-cy` (accumulator + carry), specifications in `src/pc_spec.rs` and
+  `src/acc_spec.rs` written from PF46 sections 4.2, 5, 6.4 and PF46d 4.2, 4.3, 7, with the async
+  reset as an ordinary input. No `inv` or `reset` claim is cited.
+- The receipt's `enum-bits` is 24: the W = 8 counter (19 bits) and the accumulator (13 bits) get
+  `/exhaustive` rows (`domain: full`); the W = 12 counter (27 bits) is a single-form claim with
+  a `/miter` row only.
+- Specifications are shaped differently from the netlists so no miter folds (`collapsed no`).
+- Flop order is by name bytes (`0 1 10 11 2 ...` from W = 11); the counter specification applies
+  it and a test checks it against the netlist symbols.
+- Tests: `tests/seq.rs` (17 and one opt-in), full sabotage sweeps (99, 151 and 20 mutants, all
+  caught), wrong specifications, port completeness.
+- Review fixes: `tests/hostile.rs` runs in the debug (overflow-checked) BUILD line again; literal
+  PF46 vectors for the counter and the accumulator (native form and netlist), and the test
+  models' header no longer reads as independent of the specifications; an `#[ignore]`d two-form
+  W = 11 counter claim compares the permuted native form with the symbolic form (about 12 s,
+  `cargo test --release --test seq -- --ignored`); the unsupported "twenty times the budget" is
+  replaced by the measurements; `PcSpec`/`pc_native` refuse a width outside 1..=16; stale 0.1.0
+  text (crate description, headers, BUILD comment, VER18 14.3) brought up to date.
+
+## 0.1.0
+
+Security review at push: the `wrote <path>` and `<path> is current` success lines escape the
+receipt path through the same `show()` as every error line (a newline, ESC or bidi override in
+`--receipt` reached stdout raw); a test pins it and fails without the fix. The capability file now
+says that only `..` is refused and absolute paths are the caller's choice.
+
+Review round 1: the sabotage sweep is the whole catalogue (514/372/24, all caught, asserted
+equal to the total); each block's module is the netlist top (`module ingot4_alu`, no wrapper);
+`tests/pf46_semantics.rs` re-derives every decoder line from instruction semantics; the
+decoder specification now cites its real sources; the command line takes `args_os` and maps a
+failed write to standard output to exit 2; the receipt reader re-checks the opened handle and
+names the path in errors; temporary names are tried in turn instead of failing on a stale one;
+tests use fresh scratch directories only and the word scan covers BUILD_windows, the
+capability file and the tests.
+
+First chip client of the hardware-proof engine (VER18; #20800, #20801; epic #20816).
+
+- Specifications written from PF46 (the decoder's control-line names and `alu_op` assignments
+  from PF46d section 4 and the header of `ingot4-netlist/src/decoder.rs`) and independent of the
+  builders' gate networks: the ALU (every op,
+  carry and borrow), the instruction decoder (all 256 opcodes in both phases, every control
+  line) and the JCN condition, each in two forms (`BvDomain` for the SAT miter and the 64-lane
+  enumeration, and a plain-integer native form), so the receipt can say `domain: full`.
+- Claims `gate/ingot4/alu`, `gate/ingot4/decoder`, `gate/ingot4/jcn-condition`; `gen` writes
+  `receipts/blocks.txt`, `check` regenerates it and compares byte for byte (wired into BUILD).
+- The receipt has, per block, a `/miter` row (UNSAT, DRAT accepted, rung `checked`, sabotage
+  control SAT and replayed, per-output controls all killed) and an `/exhaustive` row
+  (`domain: full`, 8192, 512 and 128 cases).
+- Tests: committed receipt current, tampered and hostile receipts (`HW09`), every one-gate
+  sabotage of each block caught with an independently replayed counterexample, wrong
+  specifications caught by SAT and enumeration alike, the ALU native form against
+  `intel4004-gatelevel`, forbidden-word scans.
+- Found while writing the ALU specification: the incoming borrow of SUB is `CY` itself (the
+  carry-in is `~CY`); a first reading as `~CY` was refused by the engine with a counterexample
+  at once, as it should be.

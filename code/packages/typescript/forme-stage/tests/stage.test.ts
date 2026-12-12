@@ -2,7 +2,7 @@
  * forme-stage — Stage interface + defineStage tests
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { Kinds, streamOf } from "@coding-adventures/forme-types";
 import {
   defineStage,
@@ -117,7 +117,8 @@ describe("defineStage — type narrowing", () => {
         meta: {},
       },
     }, null, makeContext());
-    expect(result).toMatchObject({ name: "post.md", discriminant: "image/png" });
+    expect((result as { name?: unknown }).name).toBe("post.md");
+    expect((result as { discriminant?: unknown }).discriminant).toBe("image/png");
   });
 });
 

@@ -43,7 +43,12 @@ filter by index or use :meth:`list.__contains__` to ignore prompts.
 
 from __future__ import annotations
 
-import pytest
+import builtins
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from typing import Any
+
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
 
 from coding_adventures_repl import (
     DefaultPrompt,
@@ -434,7 +439,7 @@ class TestRunInteractive:
     so we can verify the interactive code path without opening a terminal.
     """
 
-    def test_run_echoes_input(self, monkeypatch: pytest.MonkeyPatch) -> None:
+    def test_run_echoes_input(self) -> None:
         """run() echoes input using the default EchoLanguage."""
         inputs = iter(["hello", ":quit"])
         printed: list[str] = []
@@ -442,14 +447,15 @@ class TestRunInteractive:
         def mock_input(_prompt: str = "") -> str:
             return next(inputs, None) or ""
 
-        monkeypatch.setattr("builtins.input", mock_input)
-        monkeypatch.setattr("builtins.print", lambda s: printed.append(s))
-
-        Repl.run()
+        with (
+            _patch_attr(builtins, "input", mock_input),
+            _patch_attr(builtins, "print", lambda s: printed.append(s)),
+        ):
+            Repl.run()
 
         assert "hello" in printed
 
-    def test_run_eof_stops_loop(self, monkeypatch: pytest.MonkeyPatch) -> None:
+    def test_run_eof_stops_loop(self) -> None:
         """run() stops cleanly when input() raises EOFError (Ctrl-D)."""
         printed: list[str] = []
         call_count = 0
@@ -459,15 +465,16 @@ class TestRunInteractive:
             call_count += 1
             raise EOFError
 
-        monkeypatch.setattr("builtins.input", mock_input)
-        monkeypatch.setattr("builtins.print", lambda s: printed.append(s))
-
-        Repl.run()
+        with (
+            _patch_attr(builtins, "input", mock_input),
+            _patch_attr(builtins, "print", lambda s: printed.append(s)),
+        ):
+            Repl.run()
 
         # Loop should have exited cleanly with no output.
         assert printed == []
 
-    def test_run_error_result(self, monkeypatch: pytest.MonkeyPatch) -> None:
+    def test_run_error_result(self) -> None:
         """run() displays error results from the language."""
 
         class ErrorLang(Language):
@@ -478,14 +485,15 @@ class TestRunInteractive:
 
         inputs = iter(["bad", ":quit"])
         printed: list[str] = []
-        monkeypatch.setattr("builtins.input", lambda _prompt="": next(inputs, ""))
-        monkeypatch.setattr("builtins.print", lambda s: printed.append(s))
-
-        Repl.run(language=ErrorLang())
+        with (
+            _patch_attr(builtins, "input", lambda _prompt="": next(inputs, "")),
+            _patch_attr(builtins, "print", lambda s: printed.append(s)),
+        ):
+            Repl.run(language=ErrorLang())
 
         assert any("Error:" in p for p in printed)
 
-    def test_run_nil_output_silent(self, monkeypatch: pytest.MonkeyPatch) -> None:
+    def test_run_nil_output_silent(self) -> None:
         """run() produces no output for ("ok", None) results."""
 
         class SilentLang(Language):
@@ -496,10 +504,11 @@ class TestRunInteractive:
 
         inputs = iter(["x", ":quit"])
         printed: list[str] = []
-        monkeypatch.setattr("builtins.input", lambda _prompt="": next(inputs, ""))
-        monkeypatch.setattr("builtins.print", lambda s: printed.append(s))
-
-        Repl.run(language=SilentLang())
+        with (
+            _patch_attr(builtins, "input", lambda _prompt="": next(inputs, "")),
+            _patch_attr(builtins, "print", lambda s: printed.append(s)),
+        ):
+            Repl.run(language=SilentLang())
 
         assert printed == []
 
@@ -635,3 +644,47 @@ class TestSyncMode:
         assert len(values) == 1
         assert "Error:" in values[0]
         assert "oops" in values[0]
+
+
+@contextmanager
+def _patch_attr(obj: object, name: str, value: Any) -> Iterator[None]:
+    """Temporarily replace an attribute on ``obj`` and restore it on exit."""
+    original = getattr(obj, name)
+    setattr(obj, name, value)
+    try:
+        yield
+    finally:
+        setattr(obj, name, original)
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    """Adapt a plain assertion test function to a ``Suite`` callback."""
+
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def build_suite() -> Suite:
+    """Collect all coding-adventures-repl tests into a deterministic ``Suite``."""
+    suite = Suite()
+    for name, obj in list(globals().items()):
+        if name.startswith("Test") and isinstance(obj, type):
+            for method_name, member in obj.__dict__.items():
+                if method_name.startswith("test_") and callable(member):
+
+                    def _call(cls: type[Any] = obj, m: str = method_name) -> None:
+                        getattr(cls(), m)()
+
+                    suite.add(f"{obj.__name__}.{method_name}", _wrap(_call))
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))
+

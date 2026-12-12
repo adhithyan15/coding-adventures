@@ -14,7 +14,16 @@ Tests are organised by attack category, then by policy option.
 
 from __future__ import annotations
 
-import pytest
+from collections.abc import Callable
+
+from coding_adventures_test_bootstrap import (
+    PASS,
+    Ctx,
+    HarnessVerdict,
+    Suite,
+    expect,
+    run_main,
+)
 
 from coding_adventures_document_html_sanitizer import (
     HTML_PASSTHROUGH,
@@ -593,8 +602,9 @@ class TestHtmlSanitizationPolicy:
         import dataclasses
 
         p = HtmlSanitizationPolicy()
-        with pytest.raises(dataclasses.FrozenInstanceError):
-            p.drop_comments = False  # type: ignore[misc]
+        expect(lambda: setattr(p, "drop_comments", False)).to_raise(
+            dataclasses.FrozenInstanceError
+        )
 
     def test_default_policy_has_secure_defaults(self):
         p = HtmlSanitizationPolicy()
@@ -635,3 +645,46 @@ class TestHtmlSanitizationPolicy:
         custom = dataclasses.replace(HTML_STRICT, drop_comments=False)
         assert custom.drop_comments is False
         assert custom.drop_elements == HTML_STRICT.drop_elements
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    def _body(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _body
+
+
+_TEST_CLASSES = (
+    TestUrlUtils,
+    TestCommentStripping,
+    TestElementDropping,
+    TestEventHandlerStripping,
+    TestNamedAttributeStripping,
+    TestUrlSanitization,
+    TestCssInjection,
+    TestNamedPresets,
+    TestXSSVectors,
+    TestAttributeParsing,
+    TestHtmlSanitizationPolicy,
+)
+
+
+def register_tests(suite: Suite, prefix: str = "document-html-sanitizer") -> None:
+    """Register all document-html-sanitizer tests on ``suite``."""
+    for cls in _TEST_CLASSES:
+        instance = cls()
+        for attr in dir(instance):
+            if attr.startswith("test_"):
+                suite.add(
+                    f"{prefix}/{cls.__name__}/{attr}", _wrap(getattr(instance, attr))
+                )
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))

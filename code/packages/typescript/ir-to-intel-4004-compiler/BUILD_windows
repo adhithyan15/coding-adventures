@@ -1,4 +1,9 @@
-cd ../compiler-ir && npm ci --quiet
-cd ../intel-4004-ir-validator && npm ci --quiet
-npm ci --quiet
-npx vitest run --coverage
+# build-tool: deps=typescript/test-bootstrap
+npm ci --prefix ../test-bootstrap --silent
+npm run build --prefix ../test-bootstrap
+npm ci --prefix ../compiler-ir --silent
+npm run build --prefix ../compiler-ir
+npm ci --prefix ../intel-4004-ir-validator --silent
+npm ci --silent
+npm run build
+npm test

@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Changed: migrated test runner from Vitest (`vitest`, `@vitest/coverage-v8`)
+  to `@coding-adventures/test-bootstrap` + native Node test runner
+  (`node --experimental-test-coverage --test-coverage-lines=80 --test`) via
+  `tsconfig.test.json` (`dist-test/`).
+- Changed: updated `BUILD`, `BUILD_windows`, and `package-lock.json` to build
+  `@coding-adventures/test-bootstrap` first, and added `.gitignore`.
 - Fixed: raised that same CBR01 portable-conformance test's timeout from 15s
   to 60s. On `build (windows-2025)` with ~490 packages building at once
   (#17972) it took 18.4s and timed out; it takes ~3.4s on an idle machine.

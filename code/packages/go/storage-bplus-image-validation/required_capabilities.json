@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "package": "go/storage-bplus-image-validation",
+  "capabilities": [],
+  "justification": "The validator inspects caller-supplied captured pages using pure codecs and performs no device I/O."
+}

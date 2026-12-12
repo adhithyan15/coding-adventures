@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import {
   MATRIX,
   MatrixError,
@@ -31,12 +31,22 @@ import {
   trace,
   transpose,
   zeroMatrix,
-} from "../src/index";
+} from "../src/index.js";
 import { ADD, LIST, MUL, POW, SQRT, SUB, app, equals, int, numberNode, rational, sym, type IRNode } from "@coding-adventures/symbolic-ir";
 import { Matrix, getMatrixBackend, resetMatrixBackend, setMatrixBackend, type MatrixBackend } from "matrix";
 
 function irow(values: readonly number[]): IRNode[] {
   return values.map((value) => int(value));
+}
+
+function expectThrows(fn: () => unknown, errorType: Function): void {
+  let caught: unknown;
+  try {
+    fn();
+  } catch (err) {
+    caught = err;
+  }
+  expect(caught instanceof errorType).toBe(true);
 }
 
 describe("construction and shape", () => {
@@ -51,8 +61,8 @@ describe("construction and shape", () => {
   });
 
   it("rejects jagged and empty matrices", () => {
-    expect(() => matrix([irow([1, 2]), irow([3])])).toThrow(MatrixError);
-    expect(() => matrix([])).toThrow(MatrixError);
+    expectThrows(() => matrix([irow([1, 2]), irow([3])]), MatrixError);
+    expectThrows(() => matrix([]), MatrixError);
   });
 
   it("reports dimensions and entries", () => {
@@ -61,8 +71,8 @@ describe("construction and shape", () => {
     expect(numRows(m)).toBe(2);
     expect(numCols(m)).toBe(3);
     expect(equals(getEntry(m, 2, 1), int(4))).toBe(true);
-    expect(() => getEntry(m, 3, 1)).toThrow(MatrixError);
-    expect(() => getEntry(m, 1, 4)).toThrow(MatrixError);
+    expectThrows(() => getEntry(m, 3, 1), MatrixError);
+    expectThrows(() => getEntry(m, 1, 4), MatrixError);
   });
 
   it("extracts cloned rows and rejects non-matrices", () => {
@@ -71,7 +81,7 @@ describe("construction and shape", () => {
     expect(equals(rows[1][1], sym("d"))).toBe(true);
     expect(isMatrix(int(5))).toBe(false);
     expect(isMatrix(app(ADD, [int(1)]))).toBe(false);
-    expect(() => rowsOf(sym("x"))).toThrow(MatrixError);
+    expectThrows(() => rowsOf(sym("x")), MatrixError);
   });
 });
 
@@ -84,8 +94,8 @@ describe("constructors and transpose", () => {
     expect(numRows(zero)).toBe(2);
     expect(numCols(zero)).toBe(4);
     expect(equals(getEntry(zero, 2, 2), int(0))).toBe(true);
-    expect(() => identityMatrix(0)).toThrow(MatrixError);
-    expect(() => zeroMatrix(0, 2)).toThrow(MatrixError);
+    expectThrows(() => identityMatrix(0), MatrixError);
+    expectThrows(() => zeroMatrix(0, 2), MatrixError);
   });
 
   it("transposes square and rectangular matrices", () => {
@@ -105,7 +115,7 @@ describe("arithmetic", () => {
     const b = matrix([irow([3, 4])]);
     expect(equals(getEntry(addMatrices(a, b), 1, 1), int(4))).toBe(true);
     expect(equals(getEntry(subMatrices(a, b), 1, 1), int(-2))).toBe(true);
-    expect(() => addMatrices(a, matrix([irow([1])]))).toThrow(MatrixError);
+    expectThrows(() => addMatrices(a, matrix([irow([1])])), MatrixError);
   });
 
   it("falls back to symbolic add and subtract when entries are symbolic", () => {
@@ -150,7 +160,7 @@ describe("arithmetic", () => {
     expect(numRows(c)).toBe(1);
     expect(numCols(c)).toBe(1);
     expect(equals(getEntry(c, 1, 1), int(11))).toBe(true);
-    expect(() => dot(a, matrix([irow([3, 4])]))).toThrow(MatrixError);
+    expectThrows(() => dot(a, matrix([irow([3, 4])])), MatrixError);
   });
 
   it("routes numeric matrix arithmetic through the shared matrix backend", () => {
@@ -208,7 +218,7 @@ describe("arithmetic", () => {
   it("computes symbolic trace", () => {
     expect(equals(trace(matrix([irow([1, 2]), irow([3, 4])])), app(ADD, [int(1), int(4)]))).toBe(true);
     expect(equals(trace(matrix([[sym("a")]])), sym("a"))).toBe(true);
-    expect(() => trace(matrix([irow([1, 2, 3])]))).toThrow(MatrixError);
+    expectThrows(() => trace(matrix([irow([1, 2, 3])])), MatrixError);
   });
 });
 
@@ -223,7 +233,7 @@ describe("determinant and inverse", () => {
       expect(equals(d3.head, ADD)).toBe(true);
       expect(d3.args.length).toBe(3);
     }
-    expect(() => determinant(matrix([irow([1, 2, 3])]))).toThrow(MatrixError);
+    expectThrows(() => determinant(matrix([irow([1, 2, 3])])), MatrixError);
   });
 
   it("computes symbolic inverse matrix shape and entries", () => {
@@ -239,7 +249,7 @@ describe("determinant and inverse", () => {
     const inv1 = inverse(matrix([[sym("a")]]));
     expect(numRows(inv1)).toBe(1);
     expect(numCols(inv1)).toBe(1);
-    expect(() => inverse(matrix([irow([1, 2, 3])]))).toThrow(MatrixError);
+    expectThrows(() => inverse(matrix([irow([1, 2, 3])])), MatrixError);
   });
 });
 
@@ -267,8 +277,8 @@ describe("characteristic polynomial", () => {
   });
 
   it("rejects non-square and symbolic-entry matrices", () => {
-    expect(() => charPolyCoeffs(matrix([irow([1, 2, 3]), irow([4, 5, 6])]))).toThrow(MatrixError);
-    expect(() => charPoly(matrix([[sym("a")]]), sym("lambda"))).toThrow(MatrixError);
+    expectThrows(() => charPolyCoeffs(matrix([irow([1, 2, 3]), irow([4, 5, 6])])), MatrixError);
+    expectThrows(() => charPoly(matrix([[sym("a")]]), sym("lambda")), MatrixError);
   });
 });
 
@@ -316,9 +326,9 @@ describe("eigenvalues", () => {
   });
 
   it("rejects unsupported shapes and symbolic entries", () => {
-    expect(() => eigenvalues(matrix([irow([1, 2, 3]), irow([4, 5, 6])]))).toThrow(MatrixError);
-    expect(() => eigenvalues(identityMatrix(5))).toThrow(MatrixError);
-    expect(() => eigenvalues(matrix([[sym("a")]]))).toThrow(MatrixError);
+    expectThrows(() => eigenvalues(matrix([irow([1, 2, 3]), irow([4, 5, 6])])), MatrixError);
+    expectThrows(() => eigenvalues(identityMatrix(5)), MatrixError);
+    expectThrows(() => eigenvalues(matrix([[sym("a")]])), MatrixError);
   });
 });
 
@@ -370,9 +380,9 @@ describe("eigenvectors", () => {
   });
 
   it("rejects unsupported shapes and symbolic entries", () => {
-    expect(() => eigenvectors(matrix([irow([1, 2, 3]), irow([4, 5, 6])]))).toThrow(MatrixError);
-    expect(() => eigenvectors(identityMatrix(5))).toThrow(MatrixError);
-    expect(() => eigenvectors(matrix([[sym("a")]]))).toThrow(MatrixError);
+    expectThrows(() => eigenvectors(matrix([irow([1, 2, 3]), irow([4, 5, 6])])), MatrixError);
+    expectThrows(() => eigenvectors(identityMatrix(5)), MatrixError);
+    expectThrows(() => eigenvectors(matrix([[sym("a")]])), MatrixError);
   });
 });
 
@@ -416,8 +426,8 @@ describe("rowReduce and rank", () => {
 
   it("rejects symbolic entries for exact row reduction", () => {
     const m = matrix([[sym("a"), int(1)], [int(0), int(1)]]);
-    expect(() => rowReduce(m)).toThrow(MatrixError);
-    expect(() => rank(m)).toThrow(MatrixError);
+    expectThrows(() => rowReduce(m), MatrixError);
+    expectThrows(() => rank(m), MatrixError);
   });
 });
 
@@ -438,8 +448,8 @@ describe("norms", () => {
   it("computes Frobenius norms and rejects matrix Euclidean norms", () => {
     expect(frobeniusNorm(matrix([irow([1, 1]), irow([1, 1])]))).toEqual(int(2));
     expect(norm(identityMatrix(3), "frobenius")).toEqual(app(SQRT, [int(3)]));
-    expect(() => norm(matrix([irow([1, 2]), irow([3, 4])]))).toThrow(MatrixError);
-    expect(() => norm(matrix([irow([1, 2])]), "spectral")).toThrow(MatrixError);
+    expectThrows(() => norm(matrix([irow([1, 2]), irow([3, 4])])), MatrixError);
+    expectThrows(() => norm(matrix([irow([1, 2])]), "spectral"), MatrixError);
   });
 });
 
@@ -464,8 +474,8 @@ describe("LU decomposition", () => {
   });
 
   it("rejects singular and non-square matrices", () => {
-    expect(() => luDecompose(zeroMatrix(2, 2))).toThrow(MatrixError);
-    expect(() => luDecompose(matrix([irow([1, 2, 3]), irow([4, 5, 6])]))).toThrow(MatrixError);
+    expectThrows(() => luDecompose(zeroMatrix(2, 2)), MatrixError);
+    expectThrows(() => luDecompose(matrix([irow([1, 2, 3]), irow([4, 5, 6])])), MatrixError);
   });
 });
 

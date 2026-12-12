@@ -1,5 +1,12 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+
+- Migrated the test suite off `pytest` / `pytest-cov` onto the zero-dependency
+  `coding-adventures-test-bootstrap` TAP v14 harness.
+
 ## 0.3.1 — 2026-08-17
 
 ### Fixed

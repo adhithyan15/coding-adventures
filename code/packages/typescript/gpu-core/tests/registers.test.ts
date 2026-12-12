@@ -2,7 +2,7 @@
  * Tests for the FPRegisterFile.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { FP32, FP16, BF16, floatToBits } from "@coding-adventures/fp-arithmetic";
 import { FPRegisterFile } from "../src/registers.js";
 

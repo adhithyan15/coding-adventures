@@ -64,6 +64,7 @@ the shared file this layout removes. Edit the shard, never the aggregate.
 - Perl
 - Elixir
 - Swift
+- Dart
 - C#
 - Haskell
 - TypeScript / JavaScript

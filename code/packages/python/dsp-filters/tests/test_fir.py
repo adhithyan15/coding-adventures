@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import math
 
+from _harness import register_module_tests
+from coding_adventures_test_bootstrap import Suite
+
 from dsp_filters import fir, fir_fft
 
 
@@ -35,3 +38,8 @@ def test_fir_fft_matches_direct_fir() -> None:
         direct_out = fir(sig, ker)
         fft_out = fir_fft(sig, ker)
         _assert_close(direct_out, fft_out, tol=1e-4)
+
+
+def register_tests(suite: Suite, prefix: str = "fir") -> None:
+    """Register all FIR filtering tests on ``suite``."""
+    register_module_tests(suite, prefix, globals())

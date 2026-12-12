@@ -11,11 +11,31 @@ Test organisation
 
 from __future__ import annotations
 
+import re
 import struct
-
-import pytest
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from typing import Any
 
 from coding_adventures_huffman_compression import compress, decompress
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
+
+
+@contextmanager
+def _raises(
+    exc_type: type[BaseException] | tuple[type[BaseException], ...],
+    match: str | None = None,
+) -> Iterator[None]:
+    """Assert that the block raises ``exc_type`` (optionally matching regex)."""
+    try:
+        yield
+    except exc_type as exc:
+        if match is not None and not re.search(match, str(exc)):
+            raise AssertionError(
+                f"Pattern {match!r} did not match {str(exc)!r}"
+            ) from exc
+        return
+    raise AssertionError(f"Expected {exc_type} to be raised")
 
 
 # ---------------------------------------------------------------------------
@@ -313,42 +333,74 @@ def _hostile(entries: list[tuple[int, int]], orig: int, payload: bytes) -> bytes
 
 class TestHostileInput:
     def test_huge_length_gap_rejected(self) -> None:
-        with pytest.raises(ValueError):
+        with _raises(ValueError):
             decompress(_hostile([(0, 1), (1, 255)], 4, b"\xff" * 8))
 
     def test_zero_length_rejected(self) -> None:
-        with pytest.raises(ValueError):
+        with _raises(ValueError):
             decompress(_hostile([(0, 0)], 1, b"\x00"))
 
     def test_oversubscribed_rejected(self) -> None:
-        with pytest.raises(ValueError):
+        with _raises(ValueError):
             decompress(_hostile([(0, 1), (1, 1), (2, 1)], 1, b"\x00"))
 
     def test_unsorted_rejected(self) -> None:
-        with pytest.raises(ValueError):
+        with _raises(ValueError):
             decompress(_hostile([(0, 2), (1, 1)], 1, b"\x00"))
 
     def test_symbol_count_over_256_rejected(self) -> None:
         entries = [(i % 256, 9) for i in range(257)]
-        with pytest.raises(ValueError):
+        with _raises(ValueError):
             decompress(_hostile(entries, 1, b"\x00"))
 
     def test_duplicate_symbol_rejected(self) -> None:
-        with pytest.raises(ValueError):
+        with _raises(ValueError):
             decompress(_hostile([(0, 1), (0, 1)], 1, b"\x00"))
 
     def test_declared_length_u32_max_rejected(self) -> None:
-        with pytest.raises(ValueError):
+        with _raises(ValueError):
             decompress(_hostile([(0, 1), (1, 1)], 0xFFFFFFFF, b"\x00" * 4))
 
     def test_truncated_table_rejected(self) -> None:
-        with pytest.raises(ValueError):
+        with _raises(ValueError):
             decompress(struct.pack(">II", 1, 5) + b"\x00\x01")
 
     def test_unmatched_bits_fail_fast(self) -> None:
-        with pytest.raises(ValueError):
+        with _raises(ValueError):
             decompress(_hostile([(0, 1)], 8, b"\xff" * 100_000))
 
     def test_large_roundtrip_is_linear(self) -> None:
         data = bytes(i % 7 for i in range(400_000))
         assert decompress(compress(data)) == data
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    """Adapt a plain assertion test method to a ``Suite`` callback."""
+
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def build_suite() -> Suite:
+    """Collect all huffman-compression tests into a deterministic Suite."""
+    suite = Suite()
+    for name, obj in list(globals().items()):
+        if name.startswith("Test") and isinstance(obj, type):
+            for method_name, member in obj.__dict__.items():
+                if method_name.startswith("test_") and callable(member):
+
+                    def _call(cls: type[Any] = obj, m: str = method_name) -> None:
+                        getattr(cls(), m)()
+
+                    suite.add(f"{obj.__name__}.{method_name}", _wrap(_call))
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))

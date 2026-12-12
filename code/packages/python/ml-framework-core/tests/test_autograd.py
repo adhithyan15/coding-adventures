@@ -1,6 +1,6 @@
 """Tests for the autograd engine: backward, gradient computation, no_grad."""
 
-import pytest
+from _harness import raises
 
 from ml_framework_core.autograd import Function, is_grad_enabled, no_grad
 from ml_framework_core.tensor import Tensor
@@ -244,13 +244,13 @@ class TestBackwardErrors:
         """backward() on non-scalar without gradient should raise."""
         x = Tensor.from_list([1.0, 2.0, 3.0], requires_grad=True)
         y = x * 2.0
-        with pytest.raises(RuntimeError, match="non-scalar"):
+        with raises(RuntimeError, match="non-scalar"):
             y.backward()
 
     def test_backward_non_grad_tensor(self):
         """backward() on tensor without requires_grad should raise."""
         x = Tensor.from_list([1.0, 2.0])
-        with pytest.raises(
+        with raises(
             RuntimeError, match="doesn't require grad"
         ):
             x.backward()
@@ -310,12 +310,12 @@ class TestFunctionBase:
 
     def test_function_forward_not_implemented(self):
         f = Function()
-        with pytest.raises(NotImplementedError):
+        with raises(NotImplementedError):
             f.forward()
 
     def test_function_backward_not_implemented(self):
         f = Function()
-        with pytest.raises(NotImplementedError):
+        with raises(NotImplementedError):
             f.backward(Tensor([1.0], (1,)))
 
     def test_save_for_backward(self):

@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { Affine2D } from "../src/index.js";
 import { Point } from "@coding-adventures/point2d";
 

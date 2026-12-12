@@ -15,8 +15,17 @@ that decoder bugs don't mask encoder bugs.
 from __future__ import annotations
 
 import struct
+from collections.abc import Callable
 
-import pytest
+from coding_adventures_test_bootstrap import (
+    PASS,
+    Ctx,
+    HarnessVerdict,
+    Suite,
+    expect,
+    run_main,
+)
+
 from beam_bytecode_encoder import (
     BEAMEncodeError,
     BEAMExport,
@@ -26,6 +35,17 @@ from beam_bytecode_encoder import (
     BEAMModule,
     encode_beam,
 )
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    def _body(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _body
 
 
 def _smallest_module() -> BEAMModule:
@@ -169,7 +189,8 @@ class TestPadding:
     def test_chunks_are_four_byte_aligned(self) -> None:
         # Use atom names that produce a non-aligned AtU8 payload.
         module = BEAMModule(
-            name="aa",  # 2-byte atom + 1-byte length = 3 bytes plus 4-byte count = 7 bytes
+            # 2-byte atom + 1-byte length = 3 bytes plus 4-byte count = 7 bytes
+            name="aa",
             atoms=("aa",),
             instructions=(),
             exports=(BEAMExport(1, 0, 1),),
@@ -187,8 +208,8 @@ class TestPadding:
 
 class TestValidation:
     def test_empty_atoms_rejected(self) -> None:
-        with pytest.raises(BEAMEncodeError, match="atoms must not be empty"):
-            encode_beam(
+        expect(
+            lambda: encode_beam(
                 BEAMModule(
                     name="x",
                     atoms=(),
@@ -197,10 +218,11 @@ class TestValidation:
                     label_count=0,
                 )
             )
+        ).to_raise(BEAMEncodeError, "atoms must not be empty")
 
     def test_name_must_match_first_atom(self) -> None:
-        with pytest.raises(BEAMEncodeError, match="must equal atoms"):
-            encode_beam(
+        expect(
+            lambda: encode_beam(
                 BEAMModule(
                     name="x",
                     atoms=("y",),
@@ -209,10 +231,11 @@ class TestValidation:
                     label_count=0,
                 )
             )
+        ).to_raise(BEAMEncodeError, "must equal atoms")
 
     def test_export_with_oob_atom_rejected(self) -> None:
-        with pytest.raises(BEAMEncodeError, match="function_atom_index"):
-            encode_beam(
+        expect(
+            lambda: encode_beam(
                 BEAMModule(
                     name="m",
                     atoms=("m",),
@@ -221,10 +244,11 @@ class TestValidation:
                     label_count=1,
                 )
             )
+        ).to_raise(BEAMEncodeError, "function_atom_index")
 
     def test_export_label_zero_rejected(self) -> None:
-        with pytest.raises(BEAMEncodeError, match="label must be >= 1"):
-            encode_beam(
+        expect(
+            lambda: encode_beam(
                 BEAMModule(
                     name="m",
                     atoms=("m",),
@@ -233,10 +257,11 @@ class TestValidation:
                     label_count=1,
                 )
             )
+        ).to_raise(BEAMEncodeError, "label must be >= 1")
 
     def test_export_label_above_count_rejected(self) -> None:
-        with pytest.raises(BEAMEncodeError, match="label_count"):
-            encode_beam(
+        expect(
+            lambda: encode_beam(
                 BEAMModule(
                     name="m",
                     atoms=("m",),
@@ -245,11 +270,12 @@ class TestValidation:
                     label_count=2,
                 )
             )
+        ).to_raise(BEAMEncodeError, "label_count")
 
     def test_oversize_atom_rejected(self) -> None:
         big = "x" * 256
-        with pytest.raises(BEAMEncodeError, match="< 256 bytes"):
-            encode_beam(
+        expect(
+            lambda: encode_beam(
                 BEAMModule(
                     name=big,
                     atoms=(big,),
@@ -258,6 +284,7 @@ class TestValidation:
                     label_count=1,
                 )
             )
+        ).to_raise(BEAMEncodeError, "< 256 bytes")
 
 
 class TestFunT:
@@ -318,8 +345,8 @@ class TestFunT:
         assert row == (2, 3, 2, 0, 2, 0x12345678)
 
     def test_funt_validation_rejects_bad_atom_index(self) -> None:
-        with pytest.raises(BEAMEncodeError, match="function_atom_index"):
-            encode_beam(
+        expect(
+            lambda: encode_beam(
                 self._module_with_fun(
                     BEAMFun(
                         function_atom_index=99,  # out of bounds
@@ -331,10 +358,11 @@ class TestFunT:
                     )
                 )
             )
+        ).to_raise(BEAMEncodeError, "function_atom_index")
 
     def test_funt_validation_rejects_bad_label(self) -> None:
-        with pytest.raises(BEAMEncodeError, match="code_label"):
-            encode_beam(
+        expect(
+            lambda: encode_beam(
                 self._module_with_fun(
                     BEAMFun(
                         function_atom_index=2,
@@ -346,10 +374,11 @@ class TestFunT:
                     )
                 )
             )
+        ).to_raise(BEAMEncodeError, "code_label")
 
     def test_funt_validation_rejects_non_sequential_index(self) -> None:
-        with pytest.raises(BEAMEncodeError, match="number rows sequentially"):
-            encode_beam(
+        expect(
+            lambda: encode_beam(
                 self._module_with_fun(
                     BEAMFun(
                         function_atom_index=2,
@@ -361,6 +390,7 @@ class TestFunT:
                     )
                 )
             )
+        ).to_raise(BEAMEncodeError, "number rows sequentially")
 
     def test_funt_old_uniq_truncates_to_32_bits(self) -> None:
         """A 64-bit ``old_uniq`` is silently truncated to 32 bits.
@@ -383,3 +413,27 @@ class TestFunT:
         # Last u32 of the row is old_uniq.
         old_uniq = struct.unpack(">I", funt[24:28])[0]
         assert old_uniq == 0xFFFFFFFF
+
+
+def register_tests(suite: Suite, prefix: str = "encode_module") -> None:
+    """Register all module encoding tests on ``suite``."""
+    for cls in (
+        TestPreamble,
+        TestRequiredChunksPresent,
+        TestChunkPayloads,
+        TestPadding,
+        TestValidation,
+        TestFunT,
+    ):
+        instance = cls()
+        for attr in dir(instance):
+            if attr.startswith("test_"):
+                suite.add(
+                    f"{prefix}/{cls.__name__}/{attr}", _wrap(getattr(instance, attr))
+                )
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))

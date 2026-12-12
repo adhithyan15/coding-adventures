@@ -95,7 +95,11 @@ crc16_le:
 ```
 
 COBS gives the receiver a reliable frame boundary and lets it recover after
-garbage bytes. The terminating zero byte is not part of the CRC.
+garbage bytes. Within the encoded block, every code byte is nonzero and each
+code byte is followed by exactly `code - 1` nonzero data bytes. A decoder must
+reject a zero byte in a code or data position; the only literal zero in the wire
+form is the delimiter after the encoded block. The terminating zero byte is not
+part of the CRC.
 
 Packet transports may omit COBS if the packet layer already preserves message
 boundaries, but they must preserve the same `raw_frame || crc16_le` bytes.
@@ -110,6 +114,13 @@ Version is a single byte for v1:
 
 Future incompatible revisions use a new version byte. Hosts must fail the
 handshake if the board reports no mutually supported version.
+
+The host's `HELLO` advertises its offered version interval. A high-level host
+client accepts `HELLO_ACK.selected_version` only if that value is both inside
+the outstanding offer and implemented by that client. The v1 Rust client
+currently offers `[1, 1]` and implements only version `1`, so `1` is the only
+accepted selection. Structural payload decoding may preserve any `u8` version
+value; semantic negotiation validation belongs to the high-level handshake.
 
 ### Flags
 
@@ -130,9 +141,62 @@ Compression is reserved for larger future payloads. v1 senders must not set
 request ids. The board copies the id into the response. `0` is reserved for
 unsolicited events and logs.
 
+A host sets `response_required` when it expects a correlated command response.
+This bit is request-side expectation metadata; it is not authentication or
+authorization and does not change the board request-admission rules below.
+
 At most one request may be in flight on boards that do not advertise
 `transport.pipelining`. Hosts must assume no pipelining until the capability is
 reported.
+
+At the high-level session boundary, a successful response has flags exactly
+`FLAG_IS_RESPONSE` (`0x02`), a nonzero outer request id equal to the outstanding
+request, and the expected response message type; `ERROR` is not a successful
+response type. An error response has flags exactly
+`FLAG_IS_RESPONSE | FLAG_IS_ERROR_RESPONSE` (`0x06`), message type `ERROR`, and
+an `ErrorPayload.request_id` equal to both the outer frame id and the
+outstanding request id. Thus `response_required` is clear on every response.
+Other structurally valid flag combinations are not admitted as session
+responses. A response whose transport-reported byte count is larger than the
+provided response buffer is rejected before slicing or frame decoding. Each
+failure is surfaced as a typed client error.
+
+A structurally valid frame with a session-invalid flag combination is a
+response-admission error, not a structural `ReservedFlags` codec error. If the
+Rust client has no existing error variant that accurately represents a
+response-flag mismatch, it uses a distinct typed client error and records the
+source-compatibility impact of adding a public enum variant for downstream
+callers with exhaustive matches.
+
+These are session rules, not generic-codec rules. A structural frame decoder
+validates the version, CRC, and reserved/compressed flag bits, but does not
+infer direction, response kind, message type, or request correlation from the
+flags. In particular, values `0x00..=0x07` remain structurally decodable; the
+high-level session applies the rules above.
+
+Before this tightening, the Rust host client permitted
+`FLAG_RESPONSE_REQUIRED` on response flags `0x03` and `0x07`. TypeScript and Go
+session clients already rejected those combinations. Current board responders
+emit success flags `0x02` and error flags `0x06`. A third-party emitter using
+`0x03` or `0x07` will no longer interoperate with a conforming host session.
+
+### Board request admission
+
+A board admits a frame to command dispatch only when its `request_id` is
+nonzero, neither `is_response` nor `is_error_response` is set, and the message
+type is host-to-board or bidirectional. The board-only message types are
+`HELLO_ACK`, `CAPS_REPORT`, `RUN_REPORT`, `STATE_REPORT`, `EVENT`, `LOG`, and
+`ERROR`; `PING` and `PONG` are bidirectional. Unknown and vendor-extension tags
+continue through envelope admission when their ID and direction are valid, so
+normal dispatch can report them as unsupported.
+
+A frame rejected by this admission check causes no command dispatch or device
+state change. The board returns a local admission error without writing an
+`ERROR` frame: request ID zero cannot correlate a response, and replying to a
+response or an `ERROR` frame can create an error loop. Frame decoding, including
+CRC validation, happens before admission, and the generic codec remains able to
+decode response frames and opaque message tags for host-side use. Inbound
+request admission is unchanged by the session response-flag rules above.
 
 ## Message Types
 
@@ -163,6 +227,13 @@ reported.
 Message types `0x80..0xFF` are board-vendor extensions. A portable host SDK
 must not require them for core behavior.
 
+`RESET_VM` has an empty request payload and a nonzero request id. A board must
+reject a response-flagged frame as a request so an echoed acknowledgement
+cannot reset the VM. A successful reset replies with an empty `RESET_VM`
+response carrying the request id; a cleanup failure replies with `ERROR` and
+the same request id, with `bytecode_offset` set to `0xFFFFFFFF`. The response
+is sent only after the runtime has released all resources it can close.
+
 ## Payloads
 
 ### `Hello`
@@ -174,7 +245,12 @@ host_name: string
 host_nonce: u32
 ```
 
-The board replies with the selected version and echoes the nonce.
+The board replies with the selected version and echoes the nonce. A high-level
+host client accepts the reply only when `HelloAck.host_nonce` exactly equals
+the nonce from its outstanding `HELLO`. A mismatch is a typed client error and
+the handshake does not succeed. The nonce correlates this reply with the host
+request; it is not authentication, proof of board identity, or replay
+protection. `board_nonce` remains an opaque value to the host in v1.
 
 ### `HelloAck`
 
@@ -296,6 +372,18 @@ return_count: uleb128
 returns: Value[return_count]
 ```
 
+The declared return count is untrusted. Before reserving storage for decoded
+values, a decoder MUST establish that the count is representable as a host
+index and no larger than the number of encoded bytes remaining, since each
+`Value` consumes at least its one-byte tag. The count alone MUST NOT drive an
+unbounded allocation. A host client reports an impossible count or fallible
+reservation failure through its typed client error; the Rust language-core
+decoder reports an impossible count as a malformed response through the
+existing `RuntimeError` category. In either case, the per-value decoder still
+validates each complete encoding and the report decoder still rejects trailing
+payload bytes. This constraint applies even when a transport or frame-size
+limit is also enforced.
+
 Status:
 
 | Value | Name | Meaning |
@@ -400,6 +488,22 @@ If the board is running a background program, it must still accept `STOP`,
 - Unknown message and unknown enum tests.
 - Cross-language conformance: every SDK encodes the same payload to identical
   bytes before COBS and CRC.
+- Structural `HELLO_ACK` decoding accepts every possible `selected_version`
+  byte (`0..=255`); the high-level Rust `BoardVmClient::hello` API accepts only
+  the offered, implemented v1 value (`1`). Drive all 256 values through that
+  public client API using a validly framed response with the requested nonce.
+- For nonce validation through `BoardVmClient::hello`, prove matching boundary
+  values `0`, `1`, and `u32::MAX` succeed; prove boundary mismatches
+  `(host=0, ack=1)`, `(host=1, ack=0)`, and
+  `(host=u32::MAX, ack=u32::MAX ^ 1)` fail. Keep these boundary cases separate
+  from a named test that rejects every one-bit flip of a fixed nontrivial
+  32-bit nonce (all 32 bit positions), so the nonce guard mutant must fail on a
+  one-bit case rather than a boundary case.
+- Run real public-API guard mutants in an isolated source/build copy: bypassing
+  selected-version validation must fail the 256-value version matrix, and
+  bypassing nonce validation must fail the single-bit mismatch matrix. The
+  named assertion must be the relevant typed client error, not a generic
+  transport or compile failure.
 
 ## Future Extensions
 

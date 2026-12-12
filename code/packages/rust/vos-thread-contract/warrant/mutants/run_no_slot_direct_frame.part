@@ -1,0 +1,3 @@
+  model abs_run_no_slot(s: Thread) -> (Reply, Thread) = (
+    if s.life0 == Running then (Changed, Thread(Running, if s.life1 == Running then Blocked else s.life1, s.high0, s.tag0, s.tag1))
+    else (if s.life1 == Running then (Changed, Thread(Blocked, Running, s.high0, s.tag0, s.tag1)) else (Unchanged, s)))

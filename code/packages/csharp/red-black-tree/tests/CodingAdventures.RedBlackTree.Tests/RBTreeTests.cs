@@ -1,130 +1,173 @@
+using System.Text;
 using CodingAdventures.RedBlackTree;
+using CodingAdventures.TestBootstrap.L0;
+using static CodingAdventures.TestBootstrap.L0.Assertions;
 
 namespace CodingAdventures.RedBlackTree.Tests;
 
-public sealed class RBTreeTests
+public static class RBTreeTests
 {
-    [Fact]
-    public void EmptyTreeReportsMetadataAndMissingValues()
+    public static int Main(string[] args)
+    {
+        try
+        {
+            Console.OutputEncoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
+        }
+        catch (IOException)
+        {
+        }
+
+        Suite suite = new();
+        Register(suite, "empty-tree-metadata-and-missing-values", EmptyTreeReportsMetadataAndMissingValues);
+        Register(suite, "single-insert-creates-black-root", SingleInsertCreatesBlackRoot);
+        Register(suite, "insert-sequences-stay-valid-and-sorted", InsertSequencesStayValidAndSorted);
+        Register(suite, "duplicates-are-ignored", DuplicatesAreIgnored);
+        Register(suite, "search-min-max-predecessor-successor", SearchMinMaxPredecessorSuccessorWork);
+        Register(suite, "kth-smallest-uses-sorted-order", KthSmallestUsesSortedOrder);
+        Register(suite, "delete-cases-preserve-invariants", DeleteCasesPreserveInvariants);
+        Register(suite, "delete-all-elements-in-several-orders", DeleteAllElementsInSeveralOrders);
+        Register(suite, "immutability-keeps-old-tree-unchanged", ImmutabilityKeepsOldTreeUnchanged);
+        Register(suite, "height-black-height-and-tostring", HeightBlackHeightAndToStringAreConsistent);
+        Register(suite, "random-stress-matches-sorted-set", RandomStressMatchesSortedSet);
+        Register(suite, "node-records-expose-color-and-is-red", NodeRecordsExposeColorAndIsRed);
+        return RunMain.Run(suite, args);
+    }
+
+    private static void Register(Suite suite, string id, Action body) =>
+        suite.Add(id, _ =>
+        {
+            try
+            {
+                body();
+                return Verdict.Pass;
+            }
+            catch (AssertionFailedException ex)
+            {
+                return Verdict.Fail(ex.FailureId, ex.Message);
+            }
+        });
+
+    private static void ExpectInvariant(bool condition, string context)
+    {
+        if (!condition)
+        {
+            throw new AssertionFailedException(context);
+        }
+    }
+
+    private static void EmptyTreeReportsMetadataAndMissingValues()
     {
         var tree = RBTree.Empty();
 
-        Assert.True(tree.IsValidRB());
-        Assert.True(tree.IsEmpty);
-        Assert.Equal(0, tree.Size());
-        Assert.Equal(0, tree.Height());
-        Assert.Equal(0, tree.BlackHeight());
-        Assert.False(tree.Contains(42));
-        Assert.Null(tree.Min());
-        Assert.Null(tree.Max());
-        Assert.Empty(tree.ToSortedList());
-        Assert.Throws<InvalidOperationException>(() => tree.KthSmallest(1));
+        Expect(tree.IsValidRB()).ToBeTrue();
+        Expect(tree.IsEmpty).ToBeTrue();
+        Expect(tree.Size()).ToBe(0);
+        Expect(tree.Height()).ToBe(0);
+        Expect(tree.BlackHeight()).ToBe(0);
+        Expect(tree.Contains(42)).ToBeFalse();
+        Expect(tree.Min()).ToBeNull();
+        Expect(tree.Max()).ToBeNull();
+        Expect(tree.ToSortedList()).ToHaveLength(0);
+        Expect(() => tree.KthSmallest(1)).ToThrow<InvalidOperationException>();
     }
 
-    [Fact]
-    public void SingleInsertCreatesBlackRoot()
+    private static void SingleInsertCreatesBlackRoot()
     {
         var tree = Build(10);
 
-        Assert.True(tree.IsValidRB());
-        Assert.Equal(Color.Black, tree.GetRoot()!.Color);
-        Assert.Equal(tree.Root, tree.GetRoot());
-        Assert.Equal(1, tree.Size());
-        Assert.True(tree.Contains(10));
-        Assert.False(tree.Contains(11));
-        Assert.Equal(10, tree.Min());
-        Assert.Equal(10, tree.Max());
+        Expect(tree.IsValidRB()).ToBeTrue();
+        Expect(tree.GetRoot()!.Color).ToBe(Color.Black);
+        Expect(tree.GetRoot()).ToBe(tree.Root);
+        Expect(tree.Size()).ToBe(1);
+        Expect(tree.Contains(10)).ToBeTrue();
+        Expect(tree.Contains(11)).ToBeFalse();
+        Expect(tree.Min()).ToBe(10);
+        Expect(tree.Max()).ToBe(10);
     }
 
-    [Fact]
-    public void InsertSequencesStayValidAndSorted()
+    private static void InsertSequencesStayValidAndSorted()
     {
         var ascending = RBTree.Empty();
         for (var i = 1; i <= 40; i++)
         {
             ascending = ascending.Insert(i);
-            Assert.True(ascending.IsValidRB(), $"after inserting {i}");
+            ExpectInvariant(ascending.IsValidRB(), $"after inserting {i}");
         }
 
-        Assert.Equal(Enumerable.Range(1, 40), ascending.ToSortedList());
+        Expect(ascending.ToSortedList()).ToEqual(Enumerable.Range(1, 40));
 
         var descending = RBTree.Empty();
         for (var i = 40; i >= 1; i--)
         {
             descending = descending.Insert(i);
-            Assert.True(descending.IsValidRB(), $"after inserting {i}");
+            ExpectInvariant(descending.IsValidRB(), $"after inserting {i}");
         }
 
-        Assert.Equal(Enumerable.Range(1, 40), descending.ToSortedList());
+        Expect(descending.ToSortedList()).ToEqual(Enumerable.Range(1, 40));
     }
 
-    [Fact]
-    public void DuplicatesAreIgnored()
+    private static void DuplicatesAreIgnored()
     {
         var tree = Build(5, 5, 5, 3, 3, 7);
 
-        Assert.True(tree.IsValidRB());
-        Assert.Equal(3, tree.Size());
-        Assert.Equal(new[] { 3, 5, 7 }, tree.ToSortedList());
+        Expect(tree.IsValidRB()).ToBeTrue();
+        Expect(tree.Size()).ToBe(3);
+        Expect(tree.ToSortedList()).ToEqual(new[] { 3, 5, 7 });
     }
 
-    [Fact]
-    public void SearchMinMaxPredecessorSuccessorWork()
+    private static void SearchMinMaxPredecessorSuccessorWork()
     {
         var tree = Build(10, 5, 15, 3, 7, 12, 20);
 
-        Assert.True(tree.Contains(10));
-        Assert.True(tree.Contains(20));
-        Assert.False(tree.Contains(11));
-        Assert.Equal(3, tree.Min());
-        Assert.Equal(20, tree.Max());
-        Assert.Equal(10, tree.Predecessor(12));
-        Assert.Equal(7, tree.Predecessor(10));
-        Assert.Null(tree.Predecessor(3));
-        Assert.Equal(12, tree.Successor(10));
-        Assert.Equal(10, tree.Successor(7));
-        Assert.Null(tree.Successor(20));
+        Expect(tree.Contains(10)).ToBeTrue();
+        Expect(tree.Contains(20)).ToBeTrue();
+        Expect(tree.Contains(11)).ToBeFalse();
+        Expect(tree.Min()).ToBe(3);
+        Expect(tree.Max()).ToBe(20);
+        Expect(tree.Predecessor(12)).ToBe(10);
+        Expect(tree.Predecessor(10)).ToBe(7);
+        Expect(tree.Predecessor(3)).ToBeNull();
+        Expect(tree.Successor(10)).ToBe(12);
+        Expect(tree.Successor(7)).ToBe(10);
+        Expect(tree.Successor(20)).ToBeNull();
     }
 
-    [Fact]
-    public void KthSmallestUsesSortedOrder()
+    private static void KthSmallestUsesSortedOrder()
     {
         var tree = Build(5, 3, 8, 1, 9, 4);
 
-        Assert.Equal(1, tree.KthSmallest(1));
-        Assert.Equal(3, tree.KthSmallest(2));
-        Assert.Equal(4, tree.KthSmallest(3));
-        Assert.Equal(5, tree.KthSmallest(4));
-        Assert.Equal(8, tree.KthSmallest(5));
-        Assert.Equal(9, tree.KthSmallest(6));
-        Assert.Throws<InvalidOperationException>(() => tree.KthSmallest(0));
-        Assert.Throws<InvalidOperationException>(() => tree.KthSmallest(7));
+        Expect(tree.KthSmallest(1)).ToBe(1);
+        Expect(tree.KthSmallest(2)).ToBe(3);
+        Expect(tree.KthSmallest(3)).ToBe(4);
+        Expect(tree.KthSmallest(4)).ToBe(5);
+        Expect(tree.KthSmallest(5)).ToBe(8);
+        Expect(tree.KthSmallest(6)).ToBe(9);
+        Expect(() => tree.KthSmallest(0)).ToThrow<InvalidOperationException>();
+        Expect(() => tree.KthSmallest(7)).ToThrow<InvalidOperationException>();
     }
 
-    [Fact]
-    public void DeleteCasesPreserveInvariants()
+    private static void DeleteCasesPreserveInvariants()
     {
         var absent = Build(5, 3, 7).Delete(99);
-        Assert.True(absent.IsValidRB());
-        Assert.Equal(new[] { 3, 5, 7 }, absent.ToSortedList());
+        Expect(absent.IsValidRB()).ToBeTrue();
+        Expect(absent.ToSortedList()).ToEqual(new[] { 3, 5, 7 });
 
-        Assert.True(Build(42).Delete(42).IsEmpty);
+        Expect(Build(42).Delete(42).IsEmpty).ToBeTrue();
 
         var rootDeleted = Build(5, 3).Delete(5);
-        Assert.True(rootDeleted.IsValidRB());
-        Assert.Equal(new[] { 3 }, rootDeleted.ToSortedList());
+        Expect(rootDeleted.IsValidRB()).ToBeTrue();
+        Expect(rootDeleted.ToSortedList()).ToEqual(new[] { 3 });
 
         var leafDeleted = Build(5, 3, 7).Delete(3);
-        Assert.True(leafDeleted.IsValidRB());
-        Assert.Equal(new[] { 5, 7 }, leafDeleted.ToSortedList());
+        Expect(leafDeleted.IsValidRB()).ToBeTrue();
+        Expect(leafDeleted.ToSortedList()).ToEqual(new[] { 5, 7 });
 
         var internalDeleted = Build(10, 5, 15, 3, 7, 12, 20).Delete(5);
-        Assert.True(internalDeleted.IsValidRB());
-        Assert.Equal(new[] { 3, 7, 10, 12, 15, 20 }, internalDeleted.ToSortedList());
+        Expect(internalDeleted.IsValidRB()).ToBeTrue();
+        Expect(internalDeleted.ToSortedList()).ToEqual(new[] { 3, 7, 10, 12, 15, 20 });
     }
 
-    [Fact]
-    public void DeleteAllElementsInSeveralOrders()
+    private static void DeleteAllElementsInSeveralOrders()
     {
         var values = new[] { 10, 5, 15, 3, 7, 12, 20 };
         var tree = Build(values);
@@ -132,52 +175,49 @@ public sealed class RBTreeTests
         foreach (var value in values)
         {
             tree = tree.Delete(value);
-            Assert.True(tree.IsValidRB(), $"after deleting {value}");
-            Assert.False(tree.Contains(value));
+            ExpectInvariant(tree.IsValidRB(), $"after deleting {value}");
+            Expect(tree.Contains(value)).ToBeFalse();
         }
 
-        Assert.True(tree.IsEmpty);
+        Expect(tree.IsEmpty).ToBeTrue();
 
         var minOrder = Build(1, 2, 3, 4, 5);
         for (var i = 1; i <= 5; i++)
         {
             minOrder = minOrder.Delete(i);
-            Assert.True(minOrder.IsValidRB());
+            Expect(minOrder.IsValidRB()).ToBeTrue();
         }
 
         var maxOrder = Build(1, 2, 3, 4, 5);
         for (var i = 5; i >= 1; i--)
         {
             maxOrder = maxOrder.Delete(i);
-            Assert.True(maxOrder.IsValidRB());
+            Expect(maxOrder.IsValidRB()).ToBeTrue();
         }
     }
 
-    [Fact]
-    public void ImmutabilityKeepsOldTreeUnchanged()
+    private static void ImmutabilityKeepsOldTreeUnchanged()
     {
         var original = Build(5, 3, 7);
         var modified = original.Insert(1).Insert(9).Delete(3);
 
-        Assert.Equal(new[] { 3, 5, 7 }, original.ToSortedList());
-        Assert.Equal(new[] { 1, 5, 7, 9 }, modified.ToSortedList());
-        Assert.True(modified.IsValidRB());
+        Expect(original.ToSortedList()).ToEqual(new[] { 3, 5, 7 });
+        Expect(modified.ToSortedList()).ToEqual(new[] { 1, 5, 7, 9 });
+        Expect(modified.IsValidRB()).ToBeTrue();
     }
 
-    [Fact]
-    public void HeightBlackHeightAndToStringAreConsistent()
+    private static void HeightBlackHeightAndToStringAreConsistent()
     {
         var tree = Build(Enumerable.Range(1, 100).ToArray());
         var maxAllowedHeight = (int)(2 * Math.Ceiling(Math.Log2(101)));
 
-        Assert.True(tree.IsValidRB());
-        Assert.True(tree.Height() <= maxAllowedHeight);
-        Assert.True(tree.BlackHeight() > 0);
-        Assert.Equal($"RBTree{{size={tree.Size()}, height={tree.Height()}, blackHeight={tree.BlackHeight()}}}", tree.ToString());
+        Expect(tree.IsValidRB()).ToBeTrue();
+        Expect(tree.Height()).ToBeLessThanOrEqual(maxAllowedHeight);
+        Expect(tree.BlackHeight()).ToBeGreaterThan(0);
+        Expect(tree.ToString()).ToBe($"RBTree{{size={tree.Size()}, height={tree.Height()}, blackHeight={tree.BlackHeight()}}}");
     }
 
-    [Fact]
-    public void RandomStressMatchesSortedSet()
+    private static void RandomStressMatchesSortedSet()
     {
         var random = new Random(42);
         var tree = RBTree.Empty();
@@ -188,30 +228,29 @@ public sealed class RBTreeTests
             var value = random.Next(100);
             tree = tree.Insert(value);
             reference.Add(value);
-            Assert.True(tree.IsValidRB());
-            Assert.Equal(reference, tree.ToSortedList());
+            Expect(tree.IsValidRB()).ToBeTrue();
+            Expect(tree.ToSortedList()).ToEqual(reference);
         }
 
         foreach (var value in reference.OrderBy(_ => random.Next()).ToArray())
         {
             tree = tree.Delete(value);
             reference.Remove(value);
-            Assert.True(tree.IsValidRB());
-            Assert.Equal(reference, tree.ToSortedList());
+            Expect(tree.IsValidRB()).ToBeTrue();
+            Expect(tree.ToSortedList()).ToEqual(reference);
         }
 
-        Assert.True(tree.IsEmpty);
+        Expect(tree.IsEmpty).ToBeTrue();
     }
 
-    [Fact]
-    public void NodeRecordsExposeColorAndIsRed()
+    private static void NodeRecordsExposeColorAndIsRed()
     {
         var red = new RBTree.Node(5, Color.Red);
         var black = red with { Color = Color.Black };
 
-        Assert.True(red.IsRed);
-        Assert.False(black.IsRed);
-        Assert.Equal(5, red.Value);
+        Expect(red.IsRed).ToBeTrue();
+        Expect(black.IsRed).ToBeFalse();
+        Expect(red.Value).ToBe(5);
     }
 
     private static RBTree Build(params int[] values)

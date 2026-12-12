@@ -36,7 +36,7 @@ from __future__ import annotations
 
 import math
 
-import pytest
+from _harness import fixture, importorskip
 from symbolic_ir import (
     IRApply,
     IRFloat,
@@ -366,7 +366,7 @@ class TestPhase32_Macsyma:
     """
 
     def _make_vm(self) -> VM:
-        pytest.importorskip(
+        importorskip(
             "macsyma_runtime",
             reason="macsyma-runtime not installed; skipping MACSYMA e2e test",
         )
@@ -390,7 +390,7 @@ class TestPhase32_Macsyma:
             result = vm.eval(stmt)
         return result
 
-    @pytest.fixture()
+    @fixture
     def vm(self) -> VM:
         return self._make_vm()
 

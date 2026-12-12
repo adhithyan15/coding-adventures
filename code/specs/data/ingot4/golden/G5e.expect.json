@@ -1,0 +1,11 @@
+{
+  "name": "G5e",
+  "bytes": 26,
+  "steps": 20,
+  "halted": true,
+  "acc": 0,
+  "carry": 0,
+  "pc": 3,
+  "registers": [0, 0, 4, 1, 0, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+  "image": "500301d4b2d0b3d3b5f1a295f4f2f7b4a41417d9b34019d1b3c0"
+}

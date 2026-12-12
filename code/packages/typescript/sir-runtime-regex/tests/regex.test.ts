@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { compile, isMatch, matchData, stripExtended } from "../src/index.js";
 
 describe("compile — flag translation", () => {

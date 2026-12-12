@@ -4,6 +4,11 @@ All notable changes to this package will be documented in this file.
 
 ## [Unreleased]
 
+### Changed
+
+- Migrated the test suite off `pytest` / `pytest-cov` onto the zero-dependency
+  `coding-adventures-test-bootstrap` TAP v14 harness.
+
 ### Added
 
 - Accepted ALGOL dummy statements as semantic no-ops in `then`, `else`, `do`,

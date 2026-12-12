@@ -28,8 +28,8 @@ after the exact grant record is found.
 
 ```sh
 npm ci
-npx vitest run --coverage
-npx tsc --noEmit
+npm run build
+npm test
 ```
 
 The conformance test reproduces every shared definition, state, cursor, key,

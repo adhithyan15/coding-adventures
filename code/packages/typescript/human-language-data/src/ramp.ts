@@ -60,6 +60,9 @@
 import type { ChapterPolicy, Script } from "./types.js";
 import type { ParsedLesson } from "./parse.js";
 import { hasOwn } from "./constants.js";
+import { readingOrder } from "./lesson-order.js";
+import { measureScriptPace, type ScriptPaceReport } from "./script-pace.js";
+export { readingOrder } from "./lesson-order.js";
 
 /**
  * Which Unicode scripts make up each of the curriculum's script ids.
@@ -280,30 +283,6 @@ export function belongsToAny(ch: string, systems: ReadonlySet<string>): boolean 
   return matchingSystems(ch).some((system) => systems.has(system));
 }
 
-/**
- * Reading order within a track: chapter, then sequence, then id for stability.
- *
- * Exported because `continuity.ts` measures the same walk. Two independent
- * orderings that drift apart would make the two reports disagree about which
- * lesson comes first, and the disagreement would be silent.
- */
-export function readingOrder(a: ParsedLesson, b: ParsedLesson): number {
-  const chapter = (lesson: ParsedLesson) =>
-    typeof lesson.realization.chapter === "number" && Number.isFinite(lesson.realization.chapter)
-      ? lesson.realization.chapter
-      : Number.MAX_SAFE_INTEGER;
-  const sequence = (lesson: ParsedLesson) => {
-    const raw = lesson.frontmatter.sequence;
-    const value = typeof raw === "number" ? raw : Number(raw);
-    return Number.isFinite(value) ? value : Number.MAX_SAFE_INTEGER;
-  };
-  return (
-    chapter(a) - chapter(b) ||
-    sequence(a) - sequence(b) ||
-    a.realization.lessonId.localeCompare(b.realization.lessonId)
-  );
-}
-
 /** One lesson that introduces more than the budget allows. */
 export interface RampViolation {
   lessonId: string;
@@ -400,6 +379,8 @@ export interface RampReport {
   tracks: TrackRampCoverage[];
   /** The script ramp — a second, independent curve. See the note at the top of this file. */
   script: ScriptRampReport;
+  /** Source-backed instruction declarations; never a glyph-exposure certificate. */
+  scriptPace: ScriptPaceReport;
   summary: {
     /** Lessons above `maxNewAtomsPerLesson`. The HL-C18 burn-down list. */
     lessonViolations: number;
@@ -715,6 +696,7 @@ export function measureRamp(lessons: ParsedLesson[], policy: ChapterPolicy): Ram
     chapters,
     tracks: [...tracks.values()].sort((a, b) => a.language.localeCompare(b.language)),
     script: measureScriptRamp(lessons, policy),
+    scriptPace: measureScriptPace(lessons, policy),
     summary: {
       lessonViolations: violations.length,
       chapterViolations: chapters.length,

@@ -1,6 +1,3 @@
-cd ..\..\..\packages\python\single-layer-network && uv run --no-project --with pytest python -m pytest tests
-cd ..\..\..\packages\python\two-layer-network && uv run --no-project --with pytest python -m pytest tests
-cd ..\..\..\packages\python\multi-directed-graph && uv run --no-project --with pytest python -m pytest tests
-cd ..\..\..\packages\python\neural-network && set "PYTHONPATH=src;..\multi-directed-graph\src" && uv run --no-project --with pytest python -m pytest tests
-cd ..\..\..\packages\python\neural-graph-vm && set "PYTHONPATH=..\multi-directed-graph\src;..\neural-network\src;src" && uv run --no-project --with pytest python -m pytest tests
-set "PYTHONPATH=..\..\..\packages\python\two-layer-network\src;..\..\..\packages\python\single-layer-network\src;..\..\..\packages\python\multi-directed-graph\src;..\..\..\packages\python\neural-network\src;..\..\..\packages\python\neural-graph-vm\src" && uv run --no-project python main.py
+REM # build-tool: deps=python/test-bootstrap,python/single-layer-network,python/two-layer-network,python/multi-directed-graph,python/neural-network,python/neural-graph-vm
+set PYTHONPATH=.;..\..\..\packages\python\test-bootstrap\src;..\..\..\packages\python\two-layer-network\src;..\..\..\packages\python\single-layer-network\src;..\..\..\packages\python\multi-directed-graph\src;..\..\..\packages\python\neural-network\src;..\..\..\packages\python\neural-graph-vm\src&& python tests\run_tests.py
+set PYTHONPATH=.;..\..\..\packages\python\two-layer-network\src;..\..\..\packages\python\single-layer-network\src;..\..\..\packages\python\multi-directed-graph\src;..\..\..\packages\python\neural-network\src;..\..\..\packages\python\neural-graph-vm\src&& python main.py

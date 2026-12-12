@@ -2,7 +2,7 @@
  * opengraph.test.ts — OpenGraph generator.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { generateOpenGraphTags, type OpenGraphMeta } from "../src/index.js";
 
 const MIN: OpenGraphMeta = {
@@ -94,9 +94,9 @@ describe("generateOpenGraphTags — URL validation", () => {
     // output.  We assert that the throw is the only observable.
     try {
       generateOpenGraphTags({ ...MIN, image: "/relative" });
-      expect.fail("expected throw");
+      throw new Error("expected throw");
     } catch (e) {
-      expect((e as Error).message).toMatch(/og:image/);
+      expect(/og:image/.test((e as Error).message)).toBe(true);
     }
   });
 });

@@ -6,7 +6,7 @@
  * doc → tree pipeline, integration with heading-anchors).
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { buildTocTree, extractToc } from "../src/index.js";
 import type { TocEntry } from "../src/types.js";
 import type {

@@ -35,11 +35,13 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"os/signal"
 	"path/filepath"
 	"runtime"
 	"sort"
+	"strconv"
 	"strings"
 	"syscall"
 
@@ -168,6 +170,35 @@ func expandAffectedSetWithPrereqs(
 func packagesForPlatform(packages []discovery.Package, goos string) []discovery.Package {
 	platformPackages, _ := overlayPlatformBuildFiles(packages, goos, false)
 	return platformPackages
+}
+
+// selectPlanShard narrows execution to one prerequisite-closed entry while
+// keeping the affected marker limited to roots that this shard owns.
+func selectPlanShard(
+	packages []discovery.Package,
+	affectedSet map[string]bool,
+	shard plan.ShardEntry,
+) ([]discovery.Package, map[string]bool) {
+	shardSet := make(map[string]bool, len(shard.PackageNames))
+	for _, name := range shard.PackageNames {
+		shardSet[name] = true
+	}
+	filtered := make([]discovery.Package, 0, len(shard.PackageNames))
+	for _, pkg := range packages {
+		if shardSet[pkg.Name] {
+			filtered = append(filtered, pkg)
+		}
+	}
+	if affectedSet != nil {
+		filteredAffected := make(map[string]bool)
+		for name := range affectedSet {
+			if shardSet[name] {
+				filteredAffected[name] = true
+			}
+		}
+		affectedSet = filteredAffected
+	}
+	return filtered, affectedSet
 }
 
 // overlayPlatformBuildFiles is packagesForPlatform with an opt-in strict mode:
@@ -1170,6 +1201,34 @@ func affectedListFromSet(affectedSet map[string]bool) []string {
 
 // run contains the actual logic, separated from main() so we can
 // return an exit code cleanly.
+// reportGitDiffFailure explains, loudly, that change detection has failed and
+// what the fallback costs. The fallback is the hash-based cache, and on a
+// fresh CI runner that cache is empty, so the run selects EVERY package: a
+// pull request that should take minutes takes hours. That is the safe answer
+// when we genuinely cannot see the diff, but it must never be quiet, or a
+// broken checkout (missing base ref, shallow history) looks exactly like a
+// very large change.
+//
+// With annotate set (GitHub Actions) it also writes a ::warning:: workflow
+// command to annotations (standard output, where the runner reads them), so the failure shows on the run summary rather than only deep in
+// a job log. The annotation text is flattened to one line, and '%', '\r' and
+// '\n' are escaped as the workflow-command syntax requires, so git's stderr
+// cannot end the annotation early or inject a second command.
+func reportGitDiffFailure(w, annotations io.Writer, annotate bool, diffBase string, err error) {
+	fmt.Fprintf(w, "ERROR: Git diff against %s failed: %v\n", diffBase, err)
+	fmt.Fprintln(w, "Git diff unavailable — falling back to hash-based cache. On a runner without a warm cache this rebuilds and re-tests EVERY package.")
+	if annotate {
+		message := fmt.Sprintf("git diff against %s failed (%v); falling back to the hash-based cache, which selects every package on a fresh runner", diffBase, err)
+		fmt.Fprintf(annotations, "::warning title=build-tool change detection failed::%s\n", escapeWorkflowCommandData(message))
+	}
+}
+
+// escapeWorkflowCommandData escapes a GitHub Actions workflow-command message
+// ('%' first, so the escapes it introduces are not escaped again).
+func escapeWorkflowCommandData(message string) string {
+	return strings.NewReplacer("%", "%25", "\r", "%0D", "\n", "%0A").Replace(message)
+}
+
 func run() int {
 	return runWithPackageHasher(hasher.HashPackage)
 }
@@ -1207,12 +1266,20 @@ func hashPackagesAndDependencies(
 	return packageHashes, depsHashes, "", nil
 }
 
-// cacheHashPackages hashes the execution packages and their transitive
-// providers, avoiding unrelated packages on filtered or sharded runs.
-func cacheHashPackages(execution, universe []discovery.Package, graph *directedgraph.Graph) ([]discovery.Package, error) {
+// cacheHashPackages hashes selected execution roots and their transitive
+// providers. A known affected set bounds the roots, while a nil set retains
+// the full cache-fallback or forced-build behavior.
+func cacheHashPackages(
+	execution, universe []discovery.Package,
+	graph *directedgraph.Graph,
+	affectedSet map[string]bool,
+) ([]discovery.Package, error) {
 	selected := make(map[string]bool)
 	queue := make([]string, 0, len(execution))
 	for _, pkg := range execution {
+		if affectedSet != nil && !affectedSet[pkg.Name] {
+			continue
+		}
 		if !selected[pkg.Name] {
 			selected[pkg.Name] = true
 			queue = append(queue, pkg.Name)
@@ -1255,7 +1322,46 @@ func hashPackageWithRepositoryInputs(
 	repoRoot string,
 	fallback func(discovery.Package) (string, error),
 ) (string, error) {
+	if pkg.Name == "rust/board-vm-bluetooth" {
+		return hashBoardVMBluetoothWithOptionalRefusals(pkg, repoRoot, hasher.HashPackageWithRepositoryInputsBoundedAndMemoryFiles)
+	}
 	switch pkg.Name {
+	case "rust/board-vm-ir":
+		return hasher.HashPackageWithRepositoryInputsAndTrees(pkg, repoRoot,
+			repositoryFileInputsExcludingTrees(boardVMIREvidencePaths, boardVMIREvidenceTreePaths), boardVMIREvidenceTreePaths)
+	case "rust/warrant-grammar":
+		staticFiles := repositoryFileInputsExcludingTrees(warrantGrammarPaths, warrantGrammarTreePaths)
+		before, err := discoverWarrantGrammarReaderInputs(repoRoot)
+		if err != nil {
+			return "", fmt.Errorf("discover Warrant grammar reader inputs: %w", err)
+		}
+		readerSet := make(map[string]struct{}, len(before.files))
+		for _, file := range before.files {
+			readerSet[file] = struct{}{}
+		}
+		staticWithoutReaderFiles := make([]string, 0, len(staticFiles))
+		for _, file := range staticFiles {
+			if _, readerFile := readerSet[file]; !readerFile {
+				staticWithoutReaderFiles = append(staticWithoutReaderFiles, file)
+			}
+		}
+		boundedFiles := make([]hasher.BoundedRepositoryFile, 0, len(before.files))
+		for _, file := range before.files {
+			boundedFiles = append(boundedFiles, hasher.BoundedRepositoryFile{Path: file, Info: before.fileInfo[file]})
+		}
+		hash, err := hasher.HashPackageWithRepositoryInputsAndTreesAndBoundedFiles(
+			pkg, repoRoot, staticWithoutReaderFiles, boundedFiles, warrantGrammarTreePaths)
+		if err != nil {
+			return "", err
+		}
+		after, err := discoverWarrantGrammarReaderInputs(repoRoot)
+		if err != nil || !sameWarrantGrammarReaderInventory(before, after) {
+			return "", fmt.Errorf("Warrant grammar reader inventory changed while hashing")
+		}
+		return hash, nil
+	case "rust/board-vm-protocol":
+		return hasher.HashPackageWithRepositoryInputsAndTrees(pkg, repoRoot,
+			repositoryFileInputsExcludingTrees(boardVMProtocolEvidencePaths, boardVMProtocolEvidenceTreePaths), boardVMProtocolEvidenceTreePaths)
 	case "rust/fixed-point":
 		return hasher.HashPackageWithRepositoryInputs(pkg, repoRoot, fixedPointInputPaths)
 	case "rust/ca-assurance-report":
@@ -1263,6 +1369,9 @@ func hashPackageWithRepositoryInputs(
 			append(append([]string{}, warrantAssurancePaths...), fixedPointReporterFileInputs...), fixedPointReporterTreePaths)
 	case "rust/warrant-ir":
 		return hasher.HashPackageWithRepositoryInputsAndTrees(pkg, repoRoot, fixedPointWarrantIRFileInputs, fixedPointWarrantIRTreePaths)
+	case "wasm/unix-history-simulator":
+		return hasher.HashPackageWithRepositoryInputsAndTrees(pkg, repoRoot,
+			repositoryInputsForPackage(pkg.Name), repositoryInputTreesForPackage(pkg.Name))
 	}
 	if inputs := repositoryInputsForPackage(pkg.Name); len(inputs) > 0 {
 		return hasher.HashPackageWithRepositoryInputs(pkg, repoRoot, inputs)
@@ -1285,6 +1394,8 @@ func runWithPackageHasher(hashPackage func(discovery.Package) (string, error)) i
 	planFile := flag.String("plan-file", "", "Read build plan JSON, skip discovery/resolution/diff (used by CI build job)")
 	shardCount := flag.Int("shard-count", 0, "Split emitted build plans into this many CI shards")
 	shardIndex := flag.Int("shard-index", -1, "Run only the selected shard from a build plan")
+	prShardWorker := flag.Bool("pr-shard-worker", false, "Require and execute one validated adaptive incremental PR shard")
+	adaptivePRSharding := flag.Bool("adaptive-pr-sharding", false, "Opt into evidence-bounded Linux incremental PR sharding while emitting a build plan")
 	emitShardMatrix := flag.Bool("emit-shard-matrix", false, "Output build_shards JSON for GitHub Actions matrix expansion")
 	shardWeightsPath := flag.String("shard-weights", "", "Measured per-package durations (ci-package-durations-v1 JSON, repo-relative or absolute); selects locality-aware sharding v2")
 	ciGates := flag.String("ci-gates", cigates.DefaultRegistryPath, "CI gate registry (repo-relative) used to decide which Actions jobs this change needs; empty disables gating")
@@ -1295,6 +1406,7 @@ func runWithPackageHasher(hashPackage func(discovery.Package) (string, error)) i
 	execWrapperFlag := flag.String("exec-wrapper", "", "JSON array of strings: a prefix for every BUILD step's command, run as `wrapper... sh -c <line>` with KILN_ACTION, KILN_STEP and KILN_STEP_COUNT in the wrapper's environment (Kiln tracing; incompatible with -clippy and -prune-leaf-targets)")
 	emitKilnSteps := flag.String("emit-kiln-steps", "", "With -emit-kiln-graph only: also write the kiln-legacy-steps/1 export (the lines executor.EffectiveStepLines returns for this OS, per package) to this path, from the same discovery pass")
 	emitResults := flag.String("emit-results", "", "After the run, write the kiln-legacy-results/1 record (status and step counts per package) to this path")
+	showSuccessOutput := flag.String("show-success-output", "", "Print captured stdout and stderr for one exact package after the report, only when it built successfully")
 
 	commandTimeout := flag.Duration("command-timeout", executor.DefaultCommandTimeout, "Kill any single BUILD command that runs longer than this (Go duration, e.g. 90m); 0 disables. The package fails and the message names the command")
 
@@ -1302,6 +1414,30 @@ func runWithPackageHasher(hashPackage func(discovery.Package) (string, error)) i
 
 	if *commandTimeout < 0 {
 		fmt.Fprintf(os.Stderr, "Error: -command-timeout must not be negative (got %s); use 0 to disable.\n", *commandTimeout)
+		return 1
+	}
+	if *prShardWorker && *planFile == "" {
+		fmt.Fprintln(os.Stderr, "Error: -pr-shard-worker requires -plan-file.")
+		return 1
+	}
+	if *prShardWorker && *shardIndex < 0 {
+		fmt.Fprintln(os.Stderr, "Error: -pr-shard-worker requires a non-negative -shard-index.")
+		return 1
+	}
+	if *prShardWorker && *language != "all" {
+		fmt.Fprintln(os.Stderr, "Error: -pr-shard-worker requires -language all.")
+		return 1
+	}
+	if *prShardWorker && *force {
+		fmt.Fprintln(os.Stderr, "Error: -pr-shard-worker cannot be combined with -force.")
+		return 1
+	}
+	if *prShardWorker && (*dryRun || *emitPlan != "" || *detectLanguages || *emitKilnGraph != "" || *emitKilnSteps != "") {
+		fmt.Fprintln(os.Stderr, "Error: -pr-shard-worker cannot be combined with plan-emission or language-detection modes.")
+		return 1
+	}
+	if *adaptivePRSharding && *emitPlan == "" {
+		fmt.Fprintln(os.Stderr, "Error: -adaptive-pr-sharding is only valid with -emit-plan.")
 		return 1
 	}
 
@@ -1471,6 +1607,10 @@ func runWithPackageHasher(hashPackage func(discovery.Package) (string, error)) i
 	if *planFile != "" {
 		bp, err := plan.Read(*planFile)
 		if err != nil {
+			if *prShardWorker {
+				fmt.Fprintf(os.Stderr, "Error: PR shard worker could not read plan file %s: %v\n", *planFile, err)
+				return 1
+			}
 			fmt.Fprintf(os.Stderr, "Warning: could not read plan file %s: %v\n", *planFile, err)
 			fmt.Fprintln(os.Stderr, "Falling back to normal discovery flow")
 		} else {
@@ -1550,7 +1690,28 @@ func runWithPackageHasher(hashPackage func(discovery.Package) (string, error)) i
 				}
 			}
 
-			if *shardIndex >= 0 {
+			if *prShardWorker {
+				if runtime.GOOS != "linux" {
+					fmt.Fprintf(os.Stderr, "Error: PR shard workers are Linux-only (got %s)\n", runtime.GOOS)
+					return 1
+				}
+				if *force || bp.Force {
+					fmt.Fprintln(os.Stderr, "Error: PR shard worker cannot run a forced build plan")
+					return 1
+				}
+				if err := plan.ValidatePRShardPlan(bp); err != nil {
+					fmt.Fprintf(os.Stderr, "Error: %v\n", err)
+					return 1
+				}
+				shard, ok := plan.FindShard(bp.PRShards, *shardIndex)
+				if !ok {
+					fmt.Fprintf(os.Stderr, "Error: PR shard %d not found in build plan\n", *shardIndex)
+					return 1
+				}
+				packages, affectedSet = selectPlanShard(packages, affectedSet, shard)
+				fmt.Printf("Selected PR %s: %d assigned packages, %d packages including prerequisites\n",
+					shard.Name, len(shard.AssignedPackages), len(shard.PackageNames))
+			} else if *shardIndex >= 0 {
 				if len(bp.Shards) == 0 {
 					bp.Shards = plan.ComputePlatformShardsWithWeights(bp, *shardCount, shardWeights)
 				}
@@ -1713,10 +1874,17 @@ func runWithPackageHasher(hashPackage func(discovery.Package) (string, error)) i
 		// Step 5: Git-diff change detection (default mode).
 		// Git is the source of truth — no cache file needed for primary workflow.
 		if !*force {
-			changedFiles, statuses := gitdiff.GetChangedFilesWithStatus(repoRoot, *diffBase)
+			// An empty diff and a failed diff are different answers (see
+			// GetChangedFilesWithStatus): an empty diff falls through the
+			// selection below to "nothing to build"; only a real failure
+			// (diffErr != nil, changedFiles == nil) takes the hash fallback.
+			changedFiles, statuses, diffErr := gitdiff.GetChangedFilesWithStatus(repoRoot, *diffBase)
 			changeStatusesForPlan = statuses
 			changedFilesForPlan = changedFiles
-			if len(changedFiles) > 0 {
+			if diffErr == nil {
+				if len(changedFiles) == 0 {
+					fmt.Printf("Git diff: no files differ from %s\n", *diffBase)
+				}
 				if containsPath(changedFiles, gitdiff.CIWorkflowPath) {
 					ciChange := gitdiff.AnalyzeCIWorkflowChanges(repoRoot, *diffBase)
 					if ciChange.RequiresFullRebuild {
@@ -1799,7 +1967,7 @@ func runWithPackageHasher(hashPackage func(discovery.Package) (string, error)) i
 					}
 				}
 			} else {
-				fmt.Println("Git diff unavailable — falling back to hash-based cache")
+				reportGitDiffFailure(os.Stderr, os.Stdout, os.Getenv("GITHUB_ACTIONS") == "true", *diffBase, diffErr)
 			}
 		}
 	}
@@ -1909,6 +2077,7 @@ func runWithPackageHasher(hashPackage func(discovery.Package) (string, error)) i
 			*detectLanguages,
 			*shardCount,
 			*emitShardMatrix,
+			*adaptivePRSharding,
 			*ciGates,
 			*language,
 		)
@@ -1918,8 +2087,9 @@ func runWithPackageHasher(hashPackage func(discovery.Package) (string, error)) i
 		return detectNeededLanguages(packages, affectedSet, *force, ciToolchains)
 	}
 
-	// Step 6: Hash all packages (needed for cache fallback).
-	hashInputs, err := cacheHashPackages(packages, cachePackages, graph)
+	// Step 6: Hash selected execution roots and their providers for cache
+	// comparison. Unknown or forced builds retain the full execution set.
+	hashInputs, err := cacheHashPackages(packages, cachePackages, graph, affectedSet)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Error resolving cache hash closure: %v\n", err)
 		return 2
@@ -1987,6 +2157,7 @@ func runWithPackageHasher(hashPackage func(discovery.Package) (string, error)) i
 
 	// Step 10: Print report.
 	reporter.PrintReport(results, nil)
+	reporter.PrintSelectedSuccessOutput(results, *showSuccessOutput, nil)
 
 	if *emitResults != "" {
 		if err := writeKilnResults(packages, repoRoot, results, *emitResults); err != nil {
@@ -2212,7 +2383,7 @@ func emitBuildPlan(
 ) int {
 	return emitBuildPlanAgainst(nil, packages, graph, affectedSet, changedPackageRoots, changedFiles, nil,
 		force, ciToolchains, diffBase, repoRoot, outputPath, alsoDetectLanguages, shardCount,
-		alsoEmitShardMatrix, ciGatesPath, language)
+		alsoEmitShardMatrix, false, ciGatesPath, language)
 }
 
 // emitBuildPlanAgainst is emitBuildPlan with the unfiltered discovery list
@@ -2235,6 +2406,7 @@ func emitBuildPlanAgainst(
 	alsoDetectLanguages bool,
 	shardCount int,
 	alsoEmitShardMatrix bool,
+	adaptivePRSharding bool,
 	ciGatesPath string,
 	language string,
 ) int {
@@ -2384,6 +2556,7 @@ func emitBuildPlanAgainst(
 	}
 
 	bp := &plan.BuildPlan{
+		SchemaVersion:     plan.CurrentSchemaVersion,
 		DiffBase:          diffBase,
 		Force:             force,
 		AffectedPackages:  affectedList,
@@ -2395,6 +2568,21 @@ func emitBuildPlanAgainst(
 
 	if shardCount > 0 {
 		bp.Shards = plan.ComputePlatformShardsWithWeights(bp, shardCount, shardWeights)
+	}
+	if adaptivePRSharding && !force {
+		prShards, selected, err := plan.ComputeAdaptivePRShards(bp, shardWeights)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "Error planning adaptive PR shards: %v\n", err)
+			return 1
+		}
+		if selected {
+			bp.PRShardingSelected = true
+			bp.PRShards = prShards
+			if err := plan.ValidatePRShardPlan(bp); err != nil {
+				fmt.Fprintf(os.Stderr, "Error validating adaptive PR shards: %v\n", err)
+				return 1
+			}
+		}
 	}
 
 	// Decide which CI jobs this change actually needs. A missing or malformed
@@ -2423,6 +2611,11 @@ func emitBuildPlanAgainst(
 	if err := plan.Write(bp, outputPath); err != nil {
 		fmt.Fprintf(os.Stderr, "Error writing build plan: %v\n", err)
 		return 1
+	}
+	if adaptivePRSharding {
+		if code := outputPRShardingSelection(bp.PRShardingSelected); code != 0 {
+			return code
+		}
 	}
 
 	fmt.Printf("Build plan written to %s (%d packages)\n", outputPath, len(packages))
@@ -2525,6 +2718,29 @@ func outputCIGateFlags(verdicts map[string]bool) int {
 		return 1
 	}
 
+	return 0
+}
+
+func outputPRShardingSelection(selected bool) int {
+	value := strconv.FormatBool(selected)
+	line := "pr_sharded=" + value
+	fmt.Println(line)
+	if path := os.Getenv("GITHUB_OUTPUT"); path != "" {
+		file, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY|os.O_CREATE, 0644)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "Error writing PR shard selection to $GITHUB_OUTPUT: %v\n", err)
+			return 1
+		}
+		if _, err := fmt.Fprintln(file, line); err != nil {
+			file.Close()
+			fmt.Fprintf(os.Stderr, "Error writing PR shard selection to $GITHUB_OUTPUT: %v\n", err)
+			return 1
+		}
+		if err := file.Close(); err != nil {
+			fmt.Fprintf(os.Stderr, "Error closing $GITHUB_OUTPUT after PR shard selection: %v\n", err)
+			return 1
+		}
+	}
 	return 0
 }
 

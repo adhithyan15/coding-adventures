@@ -19,7 +19,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-import pytest
+from _harness import CaptureFixture
 
 # The spec file lives alongside the main script.
 SPEC_FILE = str(Path(__file__).parent.parent / "printenv.json")
@@ -136,7 +136,7 @@ class TestVersionFlag:
 class TestPrintAllEnv:
     """Test printing all environment variables."""
 
-    def test_prints_home(self, capsys: pytest.CaptureFixture[str]) -> None:
+    def test_prints_home(self, capsys: CaptureFixture[str]) -> None:
         sys.path.insert(0, str(Path(__file__).parent.parent))
         from printenv_tool import print_all_env
 
@@ -145,7 +145,7 @@ class TestPrintAllEnv:
         # HOME should appear in the output as NAME=VALUE.
         assert "HOME=" in captured.out
 
-    def test_prints_path(self, capsys: pytest.CaptureFixture[str]) -> None:
+    def test_prints_path(self, capsys: CaptureFixture[str]) -> None:
         sys.path.insert(0, str(Path(__file__).parent.parent))
         from printenv_tool import print_all_env
 
@@ -162,7 +162,7 @@ class TestPrintAllEnv:
 class TestPrintSpecificVars:
     """Test printing specific environment variables."""
 
-    def test_existing_variable(self, capsys: pytest.CaptureFixture[str]) -> None:
+    def test_existing_variable(self, capsys: CaptureFixture[str]) -> None:
         sys.path.insert(0, str(Path(__file__).parent.parent))
         from printenv_tool import print_specific_vars
 
@@ -176,7 +176,7 @@ class TestPrintSpecificVars:
         finally:
             del os.environ["TEST_PRINTENV_VAR"]
 
-    def test_missing_variable(self, capsys: pytest.CaptureFixture[str]) -> None:
+    def test_missing_variable(self, capsys: CaptureFixture[str]) -> None:
         sys.path.insert(0, str(Path(__file__).parent.parent))
         from printenv_tool import print_specific_vars
 
@@ -185,7 +185,7 @@ class TestPrintSpecificVars:
         assert captured.out == ""
         assert exit_code == 1
 
-    def test_mixed_existing_and_missing(self, capsys: pytest.CaptureFixture[str]) -> None:
+    def test_mixed_existing_and_missing(self, capsys: CaptureFixture[str]) -> None:
         sys.path.insert(0, str(Path(__file__).parent.parent))
         from printenv_tool import print_specific_vars
 
@@ -201,7 +201,7 @@ class TestPrintSpecificVars:
         finally:
             del os.environ["TEST_PRINTENV_EXISTS"]
 
-    def test_null_terminator(self, capsys: pytest.CaptureFixture[str]) -> None:
+    def test_null_terminator(self, capsys: CaptureFixture[str]) -> None:
         sys.path.insert(0, str(Path(__file__).parent.parent))
         from printenv_tool import print_specific_vars
 

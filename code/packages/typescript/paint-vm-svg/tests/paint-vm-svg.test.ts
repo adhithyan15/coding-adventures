@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import { VERSION, renderToSvgString, createSvgContext, createSvgVM, assembleSvg } from "../src/index.js";
 import {
   paintScene,
@@ -45,7 +45,7 @@ function simpleScene(): PaintScene {
 describe("renderToSvgString()", () => {
   it("returns a string starting with <svg", () => {
     const svg = renderToSvgString(simpleScene());
-    expect(svg).toMatch(/^<svg/);
+    expect(/^<svg/.test(svg)).toBe(true);
   });
 
   it("includes xmlns attribute", () => {
@@ -59,9 +59,39 @@ describe("renderToSvgString()", () => {
     expect(svg).toContain('height="600"');
   });
 
+  it("scales scene coordinates with the CSS viewport while preserving aspect ratio", () => {
+    // A width/height-only SVG clips its fixed coordinates when CSS makes the
+    // viewport narrower. Both assembly paths must describe the scene bounds.
+    const scene = paintScene(960, 240, "transparent", [
+      paintRect(900, 180, 40, 40, { fill: "#3b82f6" }),
+    ]);
+    const direct = renderToSvgString(scene);
+    const ctx = createSvgContext();
+    createSvgVM().execute(scene, ctx);
+    expect(assembleSvg(scene, ctx)).toBe(direct);
+    expect(direct).toContain('viewBox="0 0 960 240"');
+    expect(direct).toContain('preserveAspectRatio="xMidYMid meet"');
+    expect(direct).toContain('x="900" y="180"');
+  });
+
+  it("keeps fractional, tall and empty scene viewports in their own coordinate system", () => {
+    for (const [width, height] of [[137.5, 960.25], [960, 137], [0, 40], [40, 0], [0, 0]]) {
+      expect(renderToSvgString(paintScene(width, height, "transparent", [])))
+        .toContain(`viewBox="0 0 ${width} ${height}"`);
+    }
+  });
+
+  it("rejects negative scene extents instead of generating an invalid viewBox", () => {
+    for (const [width, height] of [[-1, 40], [40, -1], [-1, -1]]) {
+      const scene = paintScene(width, height, "transparent", []);
+      expect(() => renderToSvgString(scene)).toThrow(RangeError);
+      expect(() => assembleSvg(scene, createSvgContext())).toThrow(RangeError);
+    }
+  });
+
   it("closes with </svg>", () => {
     const svg = renderToSvgString(simpleScene());
-    expect(svg).toMatch(/<\/svg>$/);
+    expect(/<\/svg>$/.test(svg)).toBe(true);
   });
 
   it("emits a background rect when background is not transparent", () => {
@@ -422,7 +452,7 @@ describe("PaintGradient → SVG gradient in defs", () => {
       ]),
     );
     // Should not crash; should produce valid SVG
-    expect(svg).toMatch(/^<svg/);
+    expect(/^<svg/.test(svg)).toBe(true);
     expect(svg).not.toContain("<linearGradient");
   });
 });
@@ -682,7 +712,7 @@ describe("export()", () => {
     const vm = createSvgVM();
     expect(() =>
       vm.export(paintScene(100, 100, "#fff", [])),
-    ).toThrowError(ExportNotSupportedError);
+    ).toThrow(ExportNotSupportedError);
   });
 });
 
@@ -699,7 +729,7 @@ describe("XML attribute escaping", () => {
       ]),
     );
     // Should produce valid XML — no bare & characters in attributes
-    expect(svg).not.toMatch(/="[^"]*&[^a-z#][^"]*"/);
+    expect(/="[^"]*&[^a-z#][^"]*"/.test(svg)).toBe(false);
   });
 
   it("escapes quotes in id attributes", () => {
@@ -1154,7 +1184,7 @@ describe("PaintText → SVG <text>", () => {
     expect(svg).not.toContain("<script>");
     // Verify the attribute was not broken open — font-family value must be
     // a safe substring of the original (all letters, digits, etc.)
-    expect(svg).toMatch(/font-family="[^"<>]*"/);
+    expect(/font-family="[^"<>]*"/.test(svg)).toBe(true);
   });
 
   it("renders a complete text+rect scene (cowsay-style layout preview)", () => {

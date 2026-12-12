@@ -14,7 +14,16 @@ The primary stress tests are:
 
 from __future__ import annotations
 
-import pytest
+from collections.abc import Callable
+from typing import Any
+
+from coding_adventures_test_bootstrap import (
+    PASS,
+    Ctx,
+    HarnessVerdict,
+    Suite,
+    run_main,
+)
 
 from css_lexer import tokenize_css
 
@@ -585,3 +594,52 @@ class TestComplexInputs:
         """Input with only comments produces only EOF."""
         tokens = tokenize_css("/* comment */")
         assert len(tokens) == 1
+
+
+def _wrap_test(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    """Adapt a zero-argument test method to a ``Suite`` callback."""
+
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def build_suite() -> Suite:
+    """Register every CSS lexer test in deterministic order."""
+    suite = Suite()
+    test_classes: tuple[type[Any], ...] = (
+        TestBasicTokens,
+        TestCompoundTokens,
+        TestFunctionTokens,
+        TestOperatorsAndDelimiters,
+        TestComments,
+        TestLegacyTokens,
+        TestCustomPropertiesAndPrefixes,
+        TestUnicodeRange,
+        TestErrorTokens,
+        TestWhitespace,
+        TestComplexInputs,
+    )
+    for test_cls in test_classes:
+        for name in sorted(dir(test_cls)):
+            if not name.startswith("test_"):
+                continue
+            method_obj = getattr(test_cls, name)
+            if callable(method_obj):
+
+                def _call(
+                    cls: type[Any] = test_cls, method_name: str = name
+                ) -> None:
+                    getattr(cls(), method_name)()
+
+                suite.add(f"{test_cls.__name__}/{name}", _wrap_test(_call))
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))

@@ -1,33 +1,135 @@
 package com.codingadventures.gradientdescent;
 
-import static org.junit.jupiter.api.Assertions.assertArrayEquals;
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNotSame;
-import static org.junit.jupiter.api.Assertions.assertSame;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.junit.jupiter.api.Assertions.fail;
+import static com.codingadventures.testbootstrap.l0.Expect.expect;
+import static com.codingadventures.testbootstrap.l0.Expect.expectThrown;
 
+import com.codingadventures.testbootstrap.l0.BootstrapAssertionError;
+import com.codingadventures.testbootstrap.l0.Expect;
+import com.codingadventures.testbootstrap.l0.FailureIds;
+import com.codingadventures.testbootstrap.l0.L0Runner;
+import com.codingadventures.testbootstrap.l0.Suite;
+import com.codingadventures.testbootstrap.l0.Verdict;
 import java.util.Arrays;
 import java.util.HashSet;
 import java.util.Set;
 import java.util.SplittableRandom;
-import org.junit.jupiter.api.Nested;
-import org.junit.jupiter.api.Test;
 
-class GradientDescentTest {
+public final class GradientDescentTest {
 
     private static final double TOLERANCE = 1e-12;
 
+    private GradientDescentTest() {}
+
+    public static void main(String[] args) {
+        Suite suite = new Suite();
+        test(suite, "specParityVector", GradientDescentTest::specParityVector);
+        test(suite, "dyadicWitnessIsExact", GradientDescentTest::dyadicWitnessIsExact);
+        test(suite, "singleElementAndZeroLearningRate", GradientDescentTest::singleElementAndZeroLearningRate);
+        test(suite, "negativeLearningRateIsGradientAscent", GradientDescentTest::negativeLearningRateIsGradientAscent);
+        test(suite, "returnsFreshArrayAndDoesNotMutateInputs", GradientDescentTest::returnsFreshArrayAndDoesNotMutateInputs);
+        test(suite, "subnormalAndSignedZeroInputsAreFinite", GradientDescentTest::subnormalAndSignedZeroInputsAreFinite);
+        test(suite, "errorCodesCarryContractIdsAndMessages", GradientDescentTest::errorCodesCarryContractIdsAndMessages);
+        test(suite, "exceptionRejectsNullCode", GradientDescentTest::exceptionRejectsNullCode);
+        test(suite, "constantsAndPlaceholders", GradientDescentTest::constantsAndPlaceholders);
+        test(suite, "eachRuleFiresInIsolation", GradientDescentTest::eachRuleFiresInIsolation);
+
+        test(suite, "ValidationPrecedence/nullBeatsMismatch", ValidationPrecedence::nullBeatsMismatch);
+        test(suite, "ValidationPrecedence/mismatchBeatsEmpty", ValidationPrecedence::mismatchBeatsEmpty);
+        test(suite, "ValidationPrecedence/emptyBeatsNonFiniteLearningRate", ValidationPrecedence::emptyBeatsNonFiniteLearningRate);
+        test(suite, "ValidationPrecedence/mismatchBeatsTooLarge", ValidationPrecedence::mismatchBeatsTooLarge);
+        test(suite, "ValidationPrecedence/tooLargeBeatsNonFiniteLearningRate", ValidationPrecedence::tooLargeBeatsNonFiniteLearningRate);
+        test(suite, "ValidationPrecedence/tooLargeBeatsNonFiniteInput", ValidationPrecedence::tooLargeBeatsNonFiniteInput);
+        test(suite, "ValidationPrecedence/nonFiniteLearningRateBeatsNonFiniteInput", ValidationPrecedence::nonFiniteLearningRateBeatsNonFiniteInput);
+        test(suite, "ValidationPrecedence/nonFiniteInputBeatsOverflowEvenWhenOverflowComesFirst", ValidationPrecedence::nonFiniteInputBeatsOverflowEvenWhenOverflowComesFirst);
+
+        test(suite, "ResourceCeiling/oneOverTheLimitIsRejected", ResourceCeiling::oneOverTheLimitIsRejected);
+        test(suite, "ResourceCeiling/exactlyTheLimitIsAccepted", ResourceCeiling::exactlyTheLimitIsAccepted);
+
+        test(suite, "NumericPoisoning/nonFiniteWeightsRejected", NumericPoisoning::nonFiniteWeightsRejected);
+        test(suite, "NumericPoisoning/nonFiniteGradientsRejected", NumericPoisoning::nonFiniteGradientsRejected);
+        test(suite, "NumericPoisoning/nonFiniteLearningRateRejected", NumericPoisoning::nonFiniteLearningRateRejected);
+        test(suite, "NumericPoisoning/additionOverflowRefused", NumericPoisoning::additionOverflowRefused);
+        test(suite, "NumericPoisoning/negativeOverflowRefused", NumericPoisoning::negativeOverflowRefused);
+        test(suite, "NumericPoisoning/stepOverflowRefused", NumericPoisoning::stepOverflowRefused);
+
+        test(suite, "AliasSafety/sameArrayForWeightsAndGradients", AliasSafety::sameArrayForWeightsAndGradients);
+        test(suite, "AliasSafety/outputAndInputsAreIndependentAfterReturn", AliasSafety::outputAndInputsAreIndependentAfterReturn);
+
+        test(suite, "PayloadBlind/mismatchIsBlind", PayloadBlind::mismatchIsBlind);
+        test(suite, "PayloadBlind/nonFiniteLearningRateIsBlind", PayloadBlind::nonFiniteLearningRateIsBlind);
+        test(suite, "PayloadBlind/nonFiniteInputIsBlind", PayloadBlind::nonFiniteInputIsBlind);
+        test(suite, "PayloadBlind/overflowIsBlind", PayloadBlind::overflowIsBlind);
+        test(suite, "PayloadBlind/allMessagesAreStaticAndDigitFree", PayloadBlind::allMessagesAreStaticAndDigitFree);
+
+        test(suite, "dyadicMultiStepLinearity", GradientDescentTest::dyadicMultiStepLinearity);
+        test(suite, "adversarialMutationFuzz", GradientDescentTest::adversarialMutationFuzz);
+
+        System.exit(L0Runner.runMain(suite, args));
+    }
+
+    private static void test(Suite suite, String id, Expect.ThrowingRunnable body) {
+        suite.add(
+                id,
+                ctx -> {
+                    try {
+                        body.run();
+                        return Verdict.PASS;
+                    } catch (BootstrapAssertionError e) {
+                        return Verdict.fail(FailureIds.NOT_DEEP_EQUAL, e.getMessage());
+                    } catch (RuntimeException | Error e) {
+                        throw e;
+                    } catch (Throwable t) {
+                        throw new AssertionError(t);
+                    }
+                });
+    }
+
+    private static <T extends Throwable> T expectThrows(Class<T> type, Expect.ThrowingRunnable action) {
+        Throwable caught = null;
+        try {
+            action.run();
+        } catch (Throwable t) {
+            caught = t;
+        }
+        if (caught == null) {
+            throw new BootstrapAssertionError("expected " + type.getName() + ", nothing thrown");
+        }
+        if (!type.isInstance(caught)) {
+            throw new BootstrapAssertionError(
+                    "expected " + type.getName() + ", got " + caught.getClass().getName());
+        }
+        return type.cast(caught);
+    }
+
+    private static void assertClose(double expected, double actual, double delta) {
+        if (Double.isNaN(expected) && Double.isNaN(actual)) {
+            return;
+        }
+        if (Math.abs(expected - actual) > delta || Double.isNaN(expected) || Double.isNaN(actual)) {
+            throw new BootstrapAssertionError(
+                    "expected " + expected + " +/- " + delta + ", got " + actual);
+        }
+    }
+
+    private static void assertDoubleArrayEquals(double[] expected, double[] actual, double delta) {
+        if (actual == null || expected.length != actual.length) {
+            throw new BootstrapAssertionError(
+                    "expected array length " + expected.length
+                            + ", got " + (actual == null ? "null" : actual.length));
+        }
+        for (int i = 0; i < expected.length; i++) {
+            assertClose(expected[i], actual[i], delta);
+        }
+    }
+
     private static InvalidGradientDescentInputException expectError(
             GradientDescentErrorCode expected, double[] weights, double[] gradients, double lr) {
-        InvalidGradientDescentInputException e = assertThrows(
+        InvalidGradientDescentInputException e = expectThrows(
                 InvalidGradientDescentInputException.class,
                 () -> GradientDescent.sgd(weights, gradients, lr));
-        assertSame(expected, e.getCode());
-        assertEquals(expected.getErrorId(), e.getErrorId());
-        assertEquals(expected.getMessage(), e.getMessage());
+        expect(e.getCode()).toBeSameAs(expected);
+        expect(e.getErrorId()).toBe(expected.getErrorId());
+        expect(e.getMessage()).toBe(expected.getMessage());
         return e;
     }
 
@@ -39,65 +141,57 @@ class GradientDescentTest {
 
     // ------------------------------------------------------------------ basics
 
-    @Test
-    void specParityVector() {
+    static void specParityVector() {
         double[] w = {1.0, -0.5, 2.0};
         double[] g = {0.1, -0.2, 0.0};
         double lr = 0.1;
         double[] result = GradientDescent.sgd(w, g, lr);
-        assertArrayEquals(new double[] {0.99, -0.48, 2.0}, result, TOLERANCE);
+        assertDoubleArrayEquals(new double[] {0.99, -0.48, 2.0}, result, TOLERANCE);
         for (int i = 0; i < w.length; i++) {
             double step = lr * g[i];
             double reference = w[i] - step;
-            assertEquals(Double.doubleToRawLongBits(reference),
-                    Double.doubleToRawLongBits(result[i]),
-                    "result must be bit-exact with the unfused reference");
+            expect(Double.doubleToRawLongBits(result[i]))
+                    .toBe(Double.doubleToRawLongBits(reference));
         }
     }
 
-    @Test
-    void dyadicWitnessIsExact() {
+    static void dyadicWitnessIsExact() {
         double[] result = GradientDescent.sgd(
                 new double[] {1.0, -0.5, 2.0}, new double[] {0.5, -0.25, 0.0}, 0.5);
-        assertArrayEquals(new double[] {0.75, -0.375, 2.0}, result, 0.0);
+        assertDoubleArrayEquals(new double[] {0.75, -0.375, 2.0}, result, 0.0);
     }
 
-    @Test
-    void singleElementAndZeroLearningRate() {
-        assertArrayEquals(new double[] {3.0}, GradientDescent.sgd(
+    static void singleElementAndZeroLearningRate() {
+        assertDoubleArrayEquals(new double[] {3.0}, GradientDescent.sgd(
                 new double[] {3.0}, new double[] {100.0}, 0.0), 0.0);
     }
 
-    @Test
-    void negativeLearningRateIsGradientAscent() {
-        assertArrayEquals(new double[] {2.0}, GradientDescent.sgd(
+    static void negativeLearningRateIsGradientAscent() {
+        assertDoubleArrayEquals(new double[] {2.0}, GradientDescent.sgd(
                 new double[] {1.0}, new double[] {1.0}, -1.0), 0.0);
     }
 
-    @Test
-    void returnsFreshArrayAndDoesNotMutateInputs() {
+    static void returnsFreshArrayAndDoesNotMutateInputs() {
         double[] w = {1.0, 2.0};
         double[] g = {0.5, 0.5};
         double[] result = GradientDescent.sgd(w, g, 1.0);
-        assertNotSame(w, result);
-        assertNotSame(g, result);
-        assertArrayEquals(new double[] {1.0, 2.0}, w, 0.0);
-        assertArrayEquals(new double[] {0.5, 0.5}, g, 0.0);
-        assertArrayEquals(new double[] {0.5, 1.5}, result, 0.0);
+        expect(result).not().toBeSameAs(w);
+        expect(result).not().toBeSameAs(g);
+        assertDoubleArrayEquals(new double[] {1.0, 2.0}, w, 0.0);
+        assertDoubleArrayEquals(new double[] {0.5, 0.5}, g, 0.0);
+        assertDoubleArrayEquals(new double[] {0.5, 1.5}, result, 0.0);
     }
 
-    @Test
-    void subnormalAndSignedZeroInputsAreFinite() {
+    static void subnormalAndSignedZeroInputsAreFinite() {
         double[] result = GradientDescent.sgd(
                 new double[] {Double.MIN_VALUE, -0.0}, new double[] {-0.0, Double.MIN_VALUE}, 1.0);
-        assertEquals(Double.MIN_VALUE, result[0], 0.0);
-        assertEquals(-Double.MIN_VALUE, result[1], 0.0);
+        assertClose(Double.MIN_VALUE, result[0], 0.0);
+        assertClose(-Double.MIN_VALUE, result[1], 0.0);
     }
 
     // --------------------------------------------------------- error plumbing
 
-    @Test
-    void errorCodesCarryContractIdsAndMessages() {
+    static void errorCodesCarryContractIdsAndMessages() {
         String[][] table = {
             {"NULL_INPUT", "null-input", "weights and gradients must not be null"},
             {"LENGTH_MISMATCH", "length-mismatch", "weights and gradients must have the same length"},
@@ -107,34 +201,32 @@ class GradientDescentTest {
             {"NON_FINITE_INPUT", "non-finite-input", "weights and gradients must be finite numbers"},
             {"NUMERIC_OVERFLOW", "numeric-overflow", "updated weight is not a finite number"},
         };
-        assertEquals(table.length, GradientDescentErrorCode.values().length);
+        expect(GradientDescentErrorCode.values().length).toBe(table.length);
         for (String[] row : table) {
             GradientDescentErrorCode code = GradientDescentErrorCode.valueOf(row[0]);
-            assertEquals(row[1], code.getErrorId());
-            assertEquals(row[2], code.getMessage());
+            expect(code.getErrorId()).toBe(row[1]);
+            expect(code.getMessage()).toBe(row[2]);
             InvalidGradientDescentInputException e = new InvalidGradientDescentInputException(code);
-            assertSame(code, e.getCode());
-            assertEquals(row[1], e.getErrorId());
-            assertEquals(row[2], e.getMessage());
-            assertTrue(e instanceof IllegalArgumentException);
+            expect(e.getCode()).toBeSameAs(code);
+            expect(e.getErrorId()).toBe(row[1]);
+            expect(e.getMessage()).toBe(row[2]);
+            expect(e).toBeInstanceOf(IllegalArgumentException.class);
         }
     }
 
-    @Test
-    void exceptionRejectsNullCode() {
-        assertThrows(NullPointerException.class, () -> new InvalidGradientDescentInputException(null));
+    static void exceptionRejectsNullCode() {
+        expectThrown(() -> new InvalidGradientDescentInputException(null))
+                .toThrow(NullPointerException.class);
     }
 
-    @Test
-    void constantsAndPlaceholders() {
-        assertEquals("0.1.0", GradientDescentConstants.VERSION);
-        assertEquals(1_048_576, GradientDescentConstants.MAX_VECTOR_LENGTH);
-        assertEquals("<redacted>", GradientDescentMessages.REDACTED_PLACEHOLDER);
-        assertEquals("<invalid>", GradientDescentMessages.INVALID_PLACEHOLDER);
+    static void constantsAndPlaceholders() {
+        expect(GradientDescentConstants.VERSION).toBe("0.1.0");
+        expect(GradientDescentConstants.MAX_VECTOR_LENGTH).toBe(1_048_576);
+        expect(GradientDescentMessages.REDACTED_PLACEHOLDER).toBe("<redacted>");
+        expect(GradientDescentMessages.INVALID_PLACEHOLDER).toBe("<invalid>");
     }
 
-    @Test
-    void eachRuleFiresInIsolation() {
+    static void eachRuleFiresInIsolation() {
         expectError(GradientDescentErrorCode.NULL_INPUT, null, new double[] {1.0}, 0.1);
         expectError(GradientDescentErrorCode.NULL_INPUT, new double[] {1.0}, null, 0.1);
         expectError(GradientDescentErrorCode.NULL_INPUT, null, null, 0.1);
@@ -152,52 +244,45 @@ class GradientDescentTest {
     // ============================================================ 5-class showcase
 
     /** Class 1: validation precedence, one test per adjacent pair of rules. */
-    @Nested
-    class ValidationPrecedence {
-        @Test
-        void nullBeatsMismatch() {
+    static final class ValidationPrecedence {
+        private ValidationPrecedence() {}
+
+        static void nullBeatsMismatch() {
             expectError(GradientDescentErrorCode.NULL_INPUT, null, new double[] {1.0, 2.0}, Double.NaN);
             expectError(GradientDescentErrorCode.NULL_INPUT, new double[0], null, Double.NaN);
         }
 
-        @Test
-        void mismatchBeatsEmpty() {
+        static void mismatchBeatsEmpty() {
             expectError(GradientDescentErrorCode.LENGTH_MISMATCH, new double[0], new double[] {1.0}, 0.1);
             expectError(GradientDescentErrorCode.LENGTH_MISMATCH, new double[] {1.0}, new double[0], 0.1);
         }
 
-        @Test
-        void emptyBeatsNonFiniteLearningRate() {
+        static void emptyBeatsNonFiniteLearningRate() {
             expectError(GradientDescentErrorCode.EMPTY_INPUT, new double[0], new double[0], Double.NaN);
         }
 
-        @Test
-        void mismatchBeatsTooLarge() {
+        static void mismatchBeatsTooLarge() {
             expectError(GradientDescentErrorCode.LENGTH_MISMATCH,
                     new double[GradientDescentConstants.MAX_VECTOR_LENGTH + 1], new double[1], 0.1);
         }
 
-        @Test
-        void tooLargeBeatsNonFiniteLearningRate() {
+        static void tooLargeBeatsNonFiniteLearningRate() {
             int n = GradientDescentConstants.MAX_VECTOR_LENGTH + 1;
             expectError(GradientDescentErrorCode.INPUT_TOO_LARGE, new double[n], new double[n], Double.NaN);
         }
 
-        @Test
-        void tooLargeBeatsNonFiniteInput() {
+        static void tooLargeBeatsNonFiniteInput() {
             int n = GradientDescentConstants.MAX_VECTOR_LENGTH + 1;
             expectError(GradientDescentErrorCode.INPUT_TOO_LARGE,
                     filled(n, Double.NaN), filled(n, Double.POSITIVE_INFINITY), 0.1);
         }
 
-        @Test
-        void nonFiniteLearningRateBeatsNonFiniteInput() {
+        static void nonFiniteLearningRateBeatsNonFiniteInput() {
             expectError(GradientDescentErrorCode.NON_FINITE_LEARNING_RATE,
                     new double[] {Double.NaN}, new double[] {Double.NaN}, Double.NaN);
         }
 
-        @Test
-        void nonFiniteInputBeatsOverflowEvenWhenOverflowComesFirst() {
+        static void nonFiniteInputBeatsOverflowEvenWhenOverflowComesFirst() {
             // Element 0 would overflow; element 1 is NaN. The full pre-pass must
             // report the NaN, proving no arithmetic ran before validation finished.
             expectError(GradientDescentErrorCode.NON_FINITE_INPUT,
@@ -206,72 +291,66 @@ class GradientDescentTest {
     }
 
     /** Class 2: CWE-400 resource ceiling. */
-    @Nested
-    class ResourceCeiling {
-        @Test
-        void oneOverTheLimitIsRejected() {
+    static final class ResourceCeiling {
+        private ResourceCeiling() {}
+
+        static void oneOverTheLimitIsRejected() {
             int n = GradientDescentConstants.MAX_VECTOR_LENGTH + 1;
-            assertEquals(1_048_577, n);
+            expect(n).toBe(1_048_577);
             expectError(GradientDescentErrorCode.INPUT_TOO_LARGE, new double[n], new double[n], 0.1);
         }
 
-        @Test
-        void exactlyTheLimitIsAccepted() {
+        static void exactlyTheLimitIsAccepted() {
             int n = GradientDescentConstants.MAX_VECTOR_LENGTH;
-            assertEquals(1_048_576, n);
+            expect(n).toBe(1_048_576);
             double[] result = GradientDescent.sgd(filled(n, 1.0), filled(n, 0.5), 0.5);
-            assertEquals(n, result.length);
-            assertEquals(0.75, result[0], 0.0);
-            assertEquals(0.75, result[n - 1], 0.0);
+            expect(result.length).toBe(n);
+            assertClose(0.75, result[0], 0.0);
+            assertClose(0.75, result[n - 1], 0.0);
         }
     }
 
     /** Class 3: CWE-682 numeric poisoning and overflow refusal. */
-    @Nested
-    class NumericPoisoning {
-        private final double[] specials = {
+    static final class NumericPoisoning {
+        private static final double[] SPECIALS = {
             Double.NaN, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY
         };
 
-        @Test
-        void nonFiniteWeightsRejected() {
-            for (double s : specials) {
+        private NumericPoisoning() {}
+
+        static void nonFiniteWeightsRejected() {
+            for (double s : SPECIALS) {
                 expectError(GradientDescentErrorCode.NON_FINITE_INPUT,
                         new double[] {1.0, s}, new double[] {0.1, 0.1}, 0.1);
             }
         }
 
-        @Test
-        void nonFiniteGradientsRejected() {
-            for (double s : specials) {
+        static void nonFiniteGradientsRejected() {
+            for (double s : SPECIALS) {
                 expectError(GradientDescentErrorCode.NON_FINITE_INPUT,
                         new double[] {1.0, 1.0}, new double[] {0.1, s}, 0.1);
             }
         }
 
-        @Test
-        void nonFiniteLearningRateRejected() {
-            for (double s : specials) {
+        static void nonFiniteLearningRateRejected() {
+            for (double s : SPECIALS) {
                 expectError(GradientDescentErrorCode.NON_FINITE_LEARNING_RATE,
                         new double[] {1.0}, new double[] {0.1}, s);
             }
         }
 
-        @Test
-        void additionOverflowRefused() {
+        static void additionOverflowRefused() {
             // 1e308 - (-1.0 * 1e308) = 2e308 = +Inf
             expectError(GradientDescentErrorCode.NUMERIC_OVERFLOW,
                     new double[] {0.0, 1e308}, new double[] {0.0, -1e308}, 1.0);
         }
 
-        @Test
-        void negativeOverflowRefused() {
+        static void negativeOverflowRefused() {
             expectError(GradientDescentErrorCode.NUMERIC_OVERFLOW,
                     new double[] {-1e308}, new double[] {1e308}, 1.0);
         }
 
-        @Test
-        void stepOverflowRefused() {
+        static void stepOverflowRefused() {
             // lr * g alone overflows even though w, g and lr are all finite.
             expectError(GradientDescentErrorCode.NUMERIC_OVERFLOW,
                     new double[] {0.0}, new double[] {1e308}, 1e10);
@@ -279,39 +358,39 @@ class GradientDescentTest {
     }
 
     /** Class 4: alias safety and purity. */
-    @Nested
-    class AliasSafety {
-        @Test
-        void sameArrayForWeightsAndGradients() {
+    static final class AliasSafety {
+        private AliasSafety() {}
+
+        static void sameArrayForWeightsAndGradients() {
             double[] x = {1.0, -2.0, 4.0};
             double[] result = GradientDescent.sgd(x, x, 0.5);
-            assertArrayEquals(new double[] {0.5, -1.0, 2.0}, result, 0.0);
-            assertArrayEquals(new double[] {1.0, -2.0, 4.0}, x, 0.0);
-            assertNotSame(x, result);
+            assertDoubleArrayEquals(new double[] {0.5, -1.0, 2.0}, result, 0.0);
+            assertDoubleArrayEquals(new double[] {1.0, -2.0, 4.0}, x, 0.0);
+            expect(result).not().toBeSameAs(x);
         }
 
-        @Test
-        void outputAndInputsAreIndependentAfterReturn() {
+        static void outputAndInputsAreIndependentAfterReturn() {
             double[] w = {1.0, 2.0};
             double[] g = {1.0, 1.0};
             double[] result = GradientDescent.sgd(w, g, 0.5);
             result[0] = 99.0;
-            assertEquals(1.0, w[0], 0.0);
-            assertEquals(1.0, g[0], 0.0);
+            assertClose(1.0, w[0], 0.0);
+            assertClose(1.0, g[0], 0.0);
             w[1] = -99.0;
             g[1] = -99.0;
-            assertEquals(1.5, result[1], 0.0);
+            assertClose(1.5, result[1], 0.0);
         }
     }
 
     /** Class 5: CWE-209 payload-blind errors. */
-    @Nested
-    class PayloadBlind {
+    static final class PayloadBlind {
         private static final double SENTINEL_WEIGHT = 13371337.0;
         private static final double SENTINEL_LR = 0.4242;
         private static final int SENTINEL_LENGTH = 7;
 
-        private void assertBlind(InvalidGradientDescentInputException e) {
+        private PayloadBlind() {}
+
+        private static void assertBlind(InvalidGradientDescentInputException e) {
             String[] forbidden = {
                 String.valueOf(SENTINEL_WEIGHT), "13371337", String.valueOf(SENTINEL_LR), "4242",
                 String.valueOf(SENTINEL_LENGTH), String.valueOf(SENTINEL_LENGTH - 1),
@@ -320,39 +399,35 @@ class GradientDescentTest {
             String[] surfaces = {e.getMessage(), e.getLocalizedMessage(), e.toString(), e.getErrorId()};
             for (String surface : surfaces) {
                 for (String f : forbidden) {
-                    assertFalse(surface.contains(f), "error text leaked payload: " + f);
+                    expect(surface.contains(f)).toBeFalse();
                 }
             }
         }
 
-        private double[] sentinelWeights() {
+        private static double[] sentinelWeights() {
             double[] w = filled(SENTINEL_LENGTH, 1.0);
             w[3] = SENTINEL_WEIGHT;
             return w;
         }
 
-        @Test
-        void mismatchIsBlind() {
+        static void mismatchIsBlind() {
             assertBlind(expectError(GradientDescentErrorCode.LENGTH_MISMATCH,
                     sentinelWeights(), filled(SENTINEL_LENGTH - 1, 0.1), SENTINEL_LR));
         }
 
-        @Test
-        void nonFiniteLearningRateIsBlind() {
+        static void nonFiniteLearningRateIsBlind() {
             assertBlind(expectError(GradientDescentErrorCode.NON_FINITE_LEARNING_RATE,
                     sentinelWeights(), filled(SENTINEL_LENGTH, 0.1), Double.NaN));
         }
 
-        @Test
-        void nonFiniteInputIsBlind() {
+        static void nonFiniteInputIsBlind() {
             double[] g = filled(SENTINEL_LENGTH, 0.1);
             g[SENTINEL_LENGTH - 1] = Double.POSITIVE_INFINITY;
             assertBlind(expectError(GradientDescentErrorCode.NON_FINITE_INPUT,
                     sentinelWeights(), g, SENTINEL_LR));
         }
 
-        @Test
-        void overflowIsBlind() {
+        static void overflowIsBlind() {
             double[] w = sentinelWeights();
             double[] g = filled(SENTINEL_LENGTH, 0.1);
             w[SENTINEL_LENGTH - 1] = Double.MAX_VALUE;
@@ -360,18 +435,16 @@ class GradientDescentTest {
             assertBlind(expectError(GradientDescentErrorCode.NUMERIC_OVERFLOW, w, g, SENTINEL_LR));
         }
 
-        @Test
-        void allMessagesAreStaticAndDigitFree() {
+        static void allMessagesAreStaticAndDigitFree() {
             for (GradientDescentErrorCode code : GradientDescentErrorCode.values()) {
-                assertFalse(code.getMessage().matches(".*\\d.*"), code.name());
+                expect(code.getMessage().matches(".*\\d.*")).toBeFalse();
             }
         }
     }
 
     // ===================================================== property and fuzz
 
-    @Test
-    void dyadicMultiStepLinearity() {
+    static void dyadicMultiStepLinearity() {
         // Small dyadic values (k / 2^m) keep every intermediate exactly
         // representable, so two steps of size a and b must equal one step of
         // size (a + b) bit for bit.
@@ -389,14 +462,13 @@ class GradientDescentTest {
             double[] twoSteps = GradientDescent.sgd(GradientDescent.sgd(w, g, a), g, b);
             double[] oneStep = GradientDescent.sgd(w, g, a + b);
             for (int i = 0; i < n; i++) {
-                assertEquals(Double.doubleToRawLongBits(oneStep[i]),
-                        Double.doubleToRawLongBits(twoSteps[i]));
+                expect(Double.doubleToRawLongBits(twoSteps[i]))
+                        .toBe(Double.doubleToRawLongBits(oneStep[i]));
             }
         }
     }
 
-    @Test
-    void adversarialMutationFuzz() {
+    static void adversarialMutationFuzz() {
         double[] pool = {
             Double.NaN, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY, 0.0, -0.0,
             Double.MAX_VALUE, -Double.MAX_VALUE, 1e308, -1e308, Double.MIN_VALUE,
@@ -419,20 +491,20 @@ class GradientDescentTest {
             double lr = rng.nextBoolean() ? pool[rng.nextInt(pool.length)] : rng.nextDouble() * 2.0 - 1.0;
             try {
                 double[] result = GradientDescent.sgd(w, g, lr);
-                assertEquals(w.length, result.length);
+                expect(result.length).toBe(w.length);
                 for (double v : result) {
-                    assertTrue(Double.isFinite(v));
+                    expect(Double.isFinite(v)).toBeTrue();
                 }
                 successes++;
             } catch (InvalidGradientDescentInputException e) {
-                assertTrue(knownIds.contains(e.getErrorId()));
+                expect(knownIds.contains(e.getErrorId())).toBeTrue();
                 failures++;
             } catch (RuntimeException e) {
-                fail("unexpected exception type: " + e.getClass().getName());
+                throw new BootstrapAssertionError("unexpected exception type: " + e.getClass().getName());
             }
         }
-        assertTrue(successes > 0);
-        assertTrue(failures > 0);
+        expect(successes > 0).toBeTrue();
+        expect(failures > 0).toBeTrue();
     }
 
     private static double[] randomVector(SplittableRandom rng, double[] pool, int length) {

@@ -1,3 +1,7 @@
+---
+category: Testing & coverage
+---
+
 # `grep "Tests "` on vitest output hides whole test FILES failing
 
 Same incident. Verification was scripted as

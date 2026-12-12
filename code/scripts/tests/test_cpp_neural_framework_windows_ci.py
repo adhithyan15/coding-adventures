@@ -6,6 +6,7 @@ import test_c_bounded_json_windows_ci as bounded
 
 
 class CppNeuralWindowsTests(unittest.TestCase):
+    run_matrix = bounded.BoundedJsonWindowsCITests.run_matrix
     plan = bounded.BoundedJsonWindowsCITests.plan
 
     def test_direct_and_windows_closure_keep_training_lane(self):

@@ -4,8 +4,6 @@ from __future__ import annotations
 
 import json
 
-import pytest
-
 from vm_type_suggestions.types import Confidence, ParamSuggestion, SuggestionReport
 
 
@@ -95,7 +93,6 @@ class TestParamSuggestion:
 
 
 class TestSuggestionReport:
-    @pytest.fixture
     def full_report(self):
         return SuggestionReport(
             program_name="test",

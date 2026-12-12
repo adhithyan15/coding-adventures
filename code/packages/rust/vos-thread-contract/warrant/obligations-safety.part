@@ -1,0 +1,50 @@
+  -- Shape A: every invariant concrete state is related, operations refine the
+  -- contract tuple, and each concrete successor remains invariant.
+  claim safety_init:
+    forall high0: Bool, tag0: Bool, tag1: Bool. (
+      inv_impl(init(Config(high0, tag0, tag1))) and
+      inv(alpha_w(init(Config(high0, tag0, tag1)))) and
+      alpha_w(init(Config(high0, tag0, tag1))) == init_m(Config(high0, tag0, tag1)))
+
+  claim safety_create:
+    forall s: Impl, id: U8. (
+      inv_impl(s) =>
+      (inv(alpha_w(s)) and
+       create(s, id).0 == abs_create(alpha_w(s), id).0 and
+       alpha_w(create(s, id).1) == abs_create(alpha_w(s), id).1 and
+       inv_impl(create(s, id).1)))
+  claim safety_exit:
+    forall s: Impl, id: U8. (
+      inv_impl(s) =>
+      (inv(alpha_w(s)) and
+       exit(s, id).0 == abs_exit(alpha_w(s), id).0 and
+       alpha_w(exit(s, id).1) == abs_exit(alpha_w(s), id).1 and
+       inv_impl(exit(s, id).1)))
+  claim safety_block:
+    forall s: Impl, id: U8. (
+      inv_impl(s) =>
+      (inv(alpha_w(s)) and
+       block(s, id).0 == abs_block(alpha_w(s), id).0 and
+       alpha_w(block(s, id).1) == abs_block(alpha_w(s), id).1 and
+       inv_impl(block(s, id).1)))
+  claim safety_unblock:
+    forall s: Impl, id: U8. (
+      inv_impl(s) =>
+      (inv(alpha_w(s)) and
+       unblock(s, id).0 == abs_unblock(alpha_w(s), id).0 and
+       alpha_w(unblock(s, id).1) == abs_unblock(alpha_w(s), id).1 and
+       inv_impl(unblock(s, id).1)))
+  claim safety_run_no_slot:
+    forall s: Impl. (
+      inv_impl(s) =>
+      (inv(alpha_w(s)) and
+       run(s, NoSlot).0 == abs_run(alpha_w(s), NoSlot).0 and
+       alpha_w(run(s, NoSlot).1) == abs_run(alpha_w(s), NoSlot).1 and
+       inv_impl(run(s, NoSlot).1)))
+  claim safety_run_slot:
+    forall s: Impl, id: U8. (
+      inv_impl(s) =>
+      (inv(alpha_w(s)) and
+       run(s, Slot(id)).0 == abs_run(alpha_w(s), Slot(id)).0 and
+       alpha_w(run(s, Slot(id)).1) == abs_run(alpha_w(s), Slot(id)).1 and
+       inv_impl(run(s, Slot(id)).1)))

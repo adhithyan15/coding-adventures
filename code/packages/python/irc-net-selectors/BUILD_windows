@@ -1,0 +1,1 @@
+set PYTHONPATH=src;..\test-bootstrap\src&& python tests\test_irc_net_selectors.py

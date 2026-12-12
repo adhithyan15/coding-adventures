@@ -1,0 +1,9 @@
+  model abs_run_slot(s: Thread, id: U8) -> (Reply, Thread) = (
+    if id >= 2u8 then (OutOfRange, s)
+    else (if id == 0u8 then
+      (if s.life0 == Running then (Unchanged, s)
+       else (if s.life0 == Runnable then (Changed, Thread(Running, if s.life1 == Running then Runnable else s.life1, s.high0, s.tag0, s.tag1))
+             else (InvalidTransition, if s.life1 == Running then set1(s, Runnable) else s)))
+    else (if s.life1 == Running then (Unchanged, s)
+          else (if s.life1 == Runnable then (Changed, Thread(if s.life0 == Running then Runnable else s.life0, Running, s.high0, s.tag0, s.tag1))
+                else (InvalidTransition, if s.life0 == Running then set0(s, Runnable) else s)))))

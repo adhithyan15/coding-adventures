@@ -2,7 +2,7 @@
  * build-tree.test.ts — flat HeadingSlug[] → hierarchical TocNode[].
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import type { HeadingSlug } from "@coding-adventures/forme-transform-autolink-headings";
 import { buildTree } from "../src/index.js";
 

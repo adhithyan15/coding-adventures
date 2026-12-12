@@ -2,7 +2,7 @@
  * compile.test.ts — end-to-end orchestration over the FM04 family.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import {
   emptyStyleDocument, styleRuleId, sel,
   type StyleDocument, type Theme,

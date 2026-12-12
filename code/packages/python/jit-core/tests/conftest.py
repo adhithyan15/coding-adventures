@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from typing import Any
 
-import pytest
 from interpreter_ir import IIRFunction, IIRInstr, IIRModule
 from interpreter_ir.function import FunctionTypeStatus
 
@@ -100,11 +99,9 @@ class SummingBackend:
 # Fixtures
 # ---------------------------------------------------------------------------
 
-@pytest.fixture
 def mock_backend() -> MockBackend:
     return MockBackend()
 
 
-@pytest.fixture
 def summing_backend() -> SummingBackend:
     return SummingBackend()

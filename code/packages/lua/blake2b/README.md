@@ -74,7 +74,7 @@ BLAKE2Xb, and BLAKE3 are out of scope per the HF06 spec.
 ## Running the tests
 
 ```bash
-cd tests && busted . --verbose --pattern=test_
+cd tests && LUA_PATH="../src/?.lua;../src/?/init.lua;../../test_bootstrap/src/?.lua;../../test_bootstrap/src/?/init.lua;;" lua test_blake2b.lua
 ```
 
 Tests cross-validate against fixed known-answer vectors precomputed from

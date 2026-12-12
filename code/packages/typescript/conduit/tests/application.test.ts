@@ -4,7 +4,7 @@
  * Application is pure TypeScript — no native code involved.
  */
 
-import { describe, it, expect, vi } from "vitest";
+import { describe, it, expect, vi } from "@coding-adventures/test-bootstrap";
 import { Application } from "../src/application.js";
 import type { Handler, ErrorHandler } from "../src/application.js";
 

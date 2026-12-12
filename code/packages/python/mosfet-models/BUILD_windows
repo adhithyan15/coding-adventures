@@ -1,3 +1,2 @@
-uv venv .venv --quiet --no-project --clear
-uv pip install --python .venv -e ../device-physics -e .[dev] --quiet
-.venv\Scripts\python -m pytest tests/ -v
+REM # build-tool: deps=python/device-physics
+set PYTHONPATH=src;..\test-bootstrap\src;..\device-physics\src&& python tests\test_models.py

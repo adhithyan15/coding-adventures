@@ -1,3 +1,7 @@
+---
+category: TypeScript / JavaScript
+---
+
 # A TypeScript package can pass its own typecheck and fail a stricter source-importing consumer
 
 Splitting Script Ductus into owner modules passed the package's `tsc --noEmit`, but Language

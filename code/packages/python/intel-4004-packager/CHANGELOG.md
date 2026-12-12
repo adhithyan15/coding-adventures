@@ -1,5 +1,11 @@
 # Changelog — intel-4004-packager
 
+## [Unreleased]
+
+### Changed
+
+- Port test suite from `pytest` / `pytest-cov` to zero-dependency `coding_adventures_test_bootstrap` TAP v14 runner (`tests/test_hex_encoder.py`).
+
 ## [0.2.0] — 2026-04-14
 
 ### Changed

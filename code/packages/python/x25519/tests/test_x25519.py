@@ -8,7 +8,13 @@ They are the canonical way to verify an X25519 implementation.
 
 from __future__ import annotations
 
-import pytest
+import inspect
+import re
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from typing import Any
+
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
 from coding_adventures_x25519 import (
     P,
     A24,
@@ -25,6 +31,22 @@ from coding_adventures_x25519 import (
     x25519,
     x25519_base,
 )
+
+
+@contextmanager
+def _raises(
+    exc_type: type[BaseException] | tuple[type[BaseException], ...],
+    match: str | None = None,
+) -> Iterator[None]:
+    try:
+        yield
+    except exc_type as exc:
+        if match is not None and not re.search(match, str(exc)):
+            raise AssertionError(
+                f"Pattern {match!r} did not match {str(exc)!r}"
+            ) from exc
+        return
+    raise AssertionError(f"Expected {exc_type} to be raised")
 
 
 # ============================================================================
@@ -186,12 +208,12 @@ class TestEncoding:
 
     def test_invalid_length_u(self) -> None:
         """u-coordinate must be exactly 32 bytes."""
-        with pytest.raises(ValueError, match="32 bytes"):
+        with _raises(ValueError, match="32 bytes"):
             decode_u_coordinate(b"\x00" * 31)
 
     def test_invalid_length_scalar(self) -> None:
         """Scalar must be exactly 32 bytes."""
-        with pytest.raises(ValueError, match="32 bytes"):
+        with _raises(ValueError, match="32 bytes"):
             decode_scalar(b"\x00" * 33)
 
 
@@ -408,3 +430,41 @@ class TestEdgeCases:
         lhs = field_mul(a, field_add(b, c))
         rhs = field_add(field_mul(a, b), field_mul(a, c))
         assert lhs == rhs
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def build_suite() -> Suite:
+    """Collect all x25519 tests into one deterministic Suite."""
+    suite = Suite()
+    for attr_name, obj in list(globals().items()):
+        if (
+            attr_name.startswith("Test")
+            and isinstance(obj, type)
+            and obj.__module__ == __name__
+        ):
+            for name, member in obj.__dict__.items():
+                if (
+                    name.startswith("test_")
+                    and callable(member)
+                    and len(inspect.signature(member).parameters) == 1
+                ):
+
+                    def _call(cls: type[Any] = obj, method_name: str = name) -> None:
+                        getattr(cls(), method_name)()
+
+                    suite.add(f"{obj.__name__}.{name}", _wrap(_call))
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))

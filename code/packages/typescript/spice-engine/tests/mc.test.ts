@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import {
   Circuit,
   SpiceError,
@@ -24,6 +24,16 @@ function divider(): Circuit {
 
 function voltages(result: ReturnType<typeof mcDc>): number[] {
   return result.points.map((point) => point.voltage("mid") ?? Number.NaN);
+}
+
+function expectThrowsSpiceError(fn: () => unknown): void {
+  let caught: unknown;
+  try {
+    fn();
+  } catch (err) {
+    caught = err;
+  }
+  expect(caught instanceof SpiceError).toBe(true);
 }
 
 describe("mcDc", () => {
@@ -191,18 +201,18 @@ describe("mcDc", () => {
   it("rejects invalid inputs", () => {
     const circuit = divider();
 
-    expect(() => mcDc(circuit, "missing")).toThrowError(SpiceError);
-    expect(() => mcDc(circuit, "missing")).toThrowError(
+    expectThrowsSpiceError(() => mcDc(circuit, "missing"));
+    expect(() => mcDc(circuit, "missing")).toThrow(
       "output node was not found in circuit",
     );
-    expect(() => mcDc(circuit, "mid", 0)).toThrowError(
+    expect(() => mcDc(circuit, "mid", 0)).toThrow(
       "nTrials must be a positive integer",
     );
     expect(() =>
       mcDc(circuit, "mid", 1, { tolerance: Number.NaN }),
-    ).toThrowError("tolerance must be finite and non-negative");
+    ).toThrow("tolerance must be finite and non-negative");
     expect(() =>
       mcDc(circuit, "mid", 1, { distribution: "triangular" as never }),
-    ).toThrowError("distribution must be 'gaussian' or 'uniform'");
+    ).toThrow("distribution must be 'gaussian' or 'uniform'");
   });
 });

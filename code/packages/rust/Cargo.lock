@@ -249,6 +249,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "adl-prelude"
+version = "0.1.0"
+dependencies = [
+ "coding_adventures_sha256",
+ "lean-kernel",
+ "pif-check",
+ "pif-writer",
+]
+
+[[package]]
 name = "adler2"
 version = "2.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1042,6 +1052,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "board-vm-browser"
+version = "0.1.0"
+dependencies = [
+ "board-vm-client",
+ "board-vm-host",
+ "board-vm-ir",
+ "board-vm-loopback",
+ "board-vm-protocol",
+ "board-vm-runtime",
+]
+
+[[package]]
 name = "board-vm-cli"
 version = "0.1.0"
 dependencies = [
@@ -1052,6 +1074,7 @@ dependencies = [
  "board-vm-language-core",
  "board-vm-loopback",
  "board-vm-protocol",
+ "board-vm-runtime",
  "board-vm-serial",
  "board-vm-targets",
  "board-vm-tcp",
@@ -1061,7 +1084,9 @@ dependencies = [
 name = "board-vm-client"
 version = "0.1.0"
 dependencies = [
+ "board-vm-device",
  "board-vm-host",
+ "board-vm-ir",
  "board-vm-loopback",
  "board-vm-protocol",
  "board-vm-runtime",
@@ -1132,6 +1157,10 @@ dependencies = [
 [[package]]
 name = "board-vm-ir"
 version = "0.1.0"
+dependencies = [
+ "coding_adventures_sha256",
+ "coding_adventures_test_bootstrap",
+]
 
 [[package]]
 name = "board-vm-language-core"
@@ -1179,6 +1208,10 @@ dependencies = [
 [[package]]
 name = "board-vm-protocol"
 version = "0.1.0"
+dependencies = [
+ "coding_adventures_sha256",
+ "coding_adventures_test_bootstrap",
+]
 
 [[package]]
 name = "board-vm-runtime"
@@ -2786,10 +2819,8 @@ dependencies = [
 
 [[package]]
 name = "codegen-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
- "compiler-ir",
- "ir-optimizer",
  "jit-core",
 ]
 
@@ -4714,6 +4745,9 @@ dependencies = [
 [[package]]
 name = "coding_adventures_ca_capability_analyzer"
 version = "0.3.2"
+dependencies = [
+ "capability-cage",
+]
 
 [[package]]
 name = "coding_adventures_canonical_cbor"
@@ -4804,6 +4838,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "coding_adventures_guest_microbenchmark_support"
+version = "0.1.0"
+dependencies = [
+ "coding_adventures_microbenchmark",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "coding_adventures_hash_analysis"
 version = "0.1.0"
 dependencies = [
@@ -4819,6 +4862,14 @@ dependencies = [
  "coding-adventures-json-value",
  "coding_adventures_sha256",
  "coding_adventures_test_bootstrap",
+]
+
+[[package]]
+name = "coding_adventures_historical_web"
+version = "0.1.0"
+dependencies = [
+ "coding_adventures_test_bootstrap",
+ "serde_json",
 ]
 
 [[package]]
@@ -4849,6 +4900,27 @@ dependencies = [
 [[package]]
 name = "coding_adventures_md5"
 version = "0.1.0"
+
+[[package]]
+name = "coding_adventures_microbenchmark"
+version = "0.1.0"
+dependencies = [
+ "coding_adventures_rank_statistics",
+ "coding_adventures_test_bootstrap",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "coding_adventures_mosaic_microbenchmark"
+version = "0.1.0"
+dependencies = [
+ "coding_adventures_guest_microbenchmark_support",
+ "coding_adventures_microbenchmark",
+ "mosaic-analyzer",
+ "mosaic-vm",
+ "serde_json",
+]
 
 [[package]]
 name = "coding_adventures_music_analysis"
@@ -4971,9 +5043,14 @@ name = "coding_adventures_pif_grammar"
 version = "0.1.0"
 dependencies = [
  "grammar-tools",
+ "lean-kernel",
  "lexer",
  "parser",
 ]
+
+[[package]]
+name = "coding_adventures_rank_statistics"
+version = "0.1.0"
 
 [[package]]
 name = "coding_adventures_scrypt"
@@ -5009,6 +5086,7 @@ dependencies = [
 name = "coding_adventures_sha256"
 version = "0.1.0"
 dependencies = [
+ "coding_adventures_test_bootstrap",
  "coding_adventures_zeroize",
 ]
 
@@ -5033,6 +5111,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "coding_adventures_starlark_microbenchmark"
+version = "0.1.0"
+dependencies = [
+ "coding_adventures_guest_microbenchmark_support",
+ "coding_adventures_microbenchmark",
+ "starlark-interpreter",
+]
+
+[[package]]
 name = "coding_adventures_storage_fs"
 version = "0.1.0"
 dependencies = [
@@ -5044,6 +5131,17 @@ dependencies = [
 [[package]]
 name = "coding_adventures_test_bootstrap"
 version = "0.5.2"
+
+[[package]]
+name = "coding_adventures_twig_guest_microbenchmark"
+version = "0.1.0"
+dependencies = [
+ "coding_adventures_guest_microbenchmark_support",
+ "coding_adventures_microbenchmark",
+ "interpreter-ir",
+ "serde_json",
+ "twig-vm",
+]
 
 [[package]]
 name = "coding_adventures_uuid"
@@ -5463,6 +5561,7 @@ dependencies = [
  "grammar-tools",
  "lexer",
  "parser",
+ "serde_json",
 ]
 
 [[package]]
@@ -5477,6 +5576,18 @@ dependencies = [
  "coding_adventures_warrant_grammar",
  "drat-check",
  "toml 0.8.23",
+]
+
+[[package]]
+name = "coding_adventures_wasm_guest_microbenchmark"
+version = "0.1.0"
+dependencies = [
+ "coding_adventures_guest_microbenchmark_support",
+ "coding_adventures_microbenchmark",
+ "serde_json",
+ "wasm-module-encoder",
+ "wasm-runtime",
+ "wasm-types",
 ]
 
 [[package]]
@@ -5888,6 +5999,14 @@ name = "cpu-cache"
 version = "0.1.0"
 
 [[package]]
+name = "cpu-lockstep"
+version = "0.1.0"
+dependencies = [
+ "intel4004-gatelevel",
+ "intel4004-simulator",
+]
+
+[[package]]
 name = "cpu-pipeline"
 version = "0.1.0"
 
@@ -6086,6 +6205,31 @@ dependencies = [
  "numeric-tower",
  "r-vector",
  "wall-clock",
+]
+
+[[package]]
+name = "daw-envelope-lfo"
+version = "0.1.0"
+
+[[package]]
+name = "daw-eq-dynamics"
+version = "0.1.0"
+
+[[package]]
+name = "daw-mixer"
+version = "0.1.0"
+
+[[package]]
+name = "daw-time-fx"
+version = "0.1.0"
+
+[[package]]
+name = "daw-timeline"
+version = "0.1.0"
+dependencies = [
+ "capability-runtime-conformance",
+ "coding_adventures_sha256",
+ "coding_adventures_test_bootstrap",
 ]
 
 [[package]]
@@ -7129,7 +7273,7 @@ version = "0.1.0"
 
 [[package]]
 name = "gate-netlist-format"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -7438,6 +7582,10 @@ dependencies = [
 [[package]]
 name = "graph"
 version = "0.1.0"
+dependencies = [
+ "cdcl-sat",
+ "coding_adventures_test_bootstrap",
+]
 
 [[package]]
 name = "half"
@@ -7466,8 +7614,9 @@ dependencies = [
 
 [[package]]
 name = "hardware-vm"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
+ "gate-netlist-format",
  "hdl-ir",
 ]
 
@@ -7576,6 +7725,45 @@ dependencies = [
  "libc",
  "pkg-config",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "historical-web-twig"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "twig-vm",
+]
+
+[[package]]
+name = "hnl-aig"
+version = "0.1.0"
+dependencies = [
+ "bit-blaster",
+ "gate-netlist-format",
+ "hardware-vm",
+ "hnl-builder",
+ "hnl-flat",
+ "ingot4-netlist",
+]
+
+[[package]]
+name = "hnl-builder"
+version = "0.1.0"
+dependencies = [
+ "gate-netlist-format",
+ "hardware-vm",
+ "serde_json",
+]
+
+[[package]]
+name = "hnl-flat"
+version = "0.2.0"
+dependencies = [
+ "coding_adventures_sha256",
+ "gate-netlist-format",
+ "hardware-vm",
+ "hnl-builder",
 ]
 
 [[package]]
@@ -7826,6 +8014,20 @@ name = "huffman-tree"
 version = "0.1.0"
 dependencies = [
  "coding-adventures-heap",
+]
+
+[[package]]
+name = "hw-proof"
+version = "0.2.0"
+dependencies = [
+ "bit-blaster",
+ "cdcl-sat",
+ "coding_adventures_sha256",
+ "drat-check",
+ "gate-netlist-format",
+ "hnl-aig",
+ "hnl-builder",
+ "hnl-flat",
 ]
 
 [[package]]
@@ -8400,6 +8602,50 @@ dependencies = [
 ]
 
 [[package]]
+name = "indian-music-theory"
+version = "0.1.0"
+dependencies = [
+ "capability-runtime-conformance",
+ "coding_adventures_sha256",
+ "coding_adventures_test_bootstrap",
+]
+
+[[package]]
+name = "indian-percussion"
+version = "0.1.0"
+
+[[package]]
+name = "indian-plucked-drone"
+version = "0.1.0"
+
+[[package]]
+name = "indian-wind-bowed-reed"
+version = "0.1.0"
+
+[[package]]
+name = "ingot4-netlist"
+version = "0.2.0"
+dependencies = [
+ "gate-netlist-format",
+ "hardware-vm",
+ "hnl-builder",
+ "intel4004-gatelevel",
+ "intel4004-simulator",
+ "serde_json",
+]
+
+[[package]]
+name = "ingot4-oracles"
+version = "0.1.0"
+dependencies = [
+ "cpu-lockstep",
+ "gate-netlist-format",
+ "hnl-builder",
+ "ingot4-netlist",
+ "intel4004-simulator",
+]
+
+[[package]]
 name = "inout"
 version = "0.2.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -8407,6 +8653,15 @@ checksum = "3a580c13f0ffc335ef42dd3f6b1a41b726051c5e1656d9a3aa6fddb3c5dfbbf9"
 dependencies = [
  "block-padding",
  "hybrid-array",
+]
+
+[[package]]
+name = "install-sandbox"
+version = "0.1.0"
+dependencies = [
+ "capability-cage",
+ "capability-os-sandbox",
+ "coding-adventures-json-value",
 ]
 
 [[package]]
@@ -8446,8 +8701,11 @@ version = "0.1.0"
 name = "intel4004-backend"
 version = "0.2.0"
 dependencies = [
+ "aot-core",
  "intel4004-encoder",
+ "intel4004-simulator",
  "jit-core",
+ "nib-iir-compiler",
  "vm-core",
 ]
 
@@ -9898,6 +10156,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "mermaid-diagram-ir-json"
+version = "0.1.0"
+dependencies = [
+ "coding_adventures_sha256",
+ "diagram-ir",
+ "mermaid-parser",
+ "serde_json",
+]
+
+[[package]]
 name = "mermaid-lexer"
 version = "0.176.0"
 dependencies = [
@@ -9954,6 +10222,13 @@ name = "microwatt-powerisa-simulator"
 version = "0.1.0"
 dependencies = [
  "coding_adventures_sha256",
+]
+
+[[package]]
+name = "midi-core"
+version = "0.1.0"
+dependencies = [
+ "coding_adventures_test_bootstrap",
 ]
 
 [[package]]
@@ -12099,7 +12374,10 @@ version = "0.1.0"
 name = "riscv-simulator"
 version = "0.1.0"
 dependencies = [
+ "core",
+ "cpu-pipeline",
  "cpu-simulator",
+ "serde_json",
 ]
 
 [[package]]
@@ -12732,6 +13010,31 @@ dependencies = [
  "logic-gates",
  "oscillator",
  "pcm-audio",
+]
+
+[[package]]
+name = "sim-nes-apu-mappers"
+version = "0.1.0"
+dependencies = [
+ "audio-mixer-realtime",
+ "capability-runtime-conformance",
+ "coding_adventures_sha256",
+ "coding_adventures_test_bootstrap",
+ "mos6502-simulator",
+ "pcm-audio",
+ "sim-nes-ppu",
+]
+
+[[package]]
+name = "sim-nes-ppu"
+version = "0.1.0"
+dependencies = [
+ "capability-runtime-conformance",
+ "coding_adventures_sha256",
+ "coding_adventures_test_bootstrap",
+ "mos6502-simulator",
+ "palette-indexed",
+ "pixel-container",
 ]
 
 [[package]]
@@ -14527,6 +14830,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "synth-fm-wavetable"
+version = "0.1.0"
+
+[[package]]
+name = "synth-physical-granular"
+version = "0.1.0"
+
+[[package]]
+name = "synth-subtractive"
+version = "0.1.0"
+
+[[package]]
 name = "synthesis"
 version = "0.1.0"
 dependencies = [
@@ -14831,6 +15146,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "tls-limb-arithmetic"
+version = "0.1.0"
+dependencies = [
+ "bit-blaster",
+ "cdcl-sat",
+ "coding_adventures_sha256",
+ "drat-check",
+ "serde_json",
+]
+
+[[package]]
+name = "tls-p256-field"
+version = "0.1.0"
+dependencies = [
+ "coding_adventures_sha256",
+ "serde_json",
+ "tls-limb-arithmetic",
+]
+
+[[package]]
 name = "tls-platform"
 version = "0.1.0"
 dependencies = [
@@ -15029,6 +15364,7 @@ name = "tls13-hkdf-label"
 version = "0.1.0"
 dependencies = [
  "coding_adventures_hkdf",
+ "serde_json",
 ]
 
 [[package]]
@@ -16305,6 +16641,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "vos-pool-any"
+version = "0.1.0"
+dependencies = [
+ "coding_adventures_sha256",
+ "coding_adventures_test_bootstrap",
+ "vos-pool-contract",
+]
+
+[[package]]
+name = "vos-pool-bitmap"
+version = "0.1.0"
+dependencies = [
+ "coding_adventures_sha256",
+ "coding_adventures_test_bootstrap",
+ "vos-pool-contract",
+]
+
+[[package]]
+name = "vos-pool-contract"
+version = "0.1.0"
+
+[[package]]
 name = "vos-probe-ready"
 version = "0.1.0"
 dependencies = [
@@ -16353,6 +16711,10 @@ dependencies = [
  "lexer",
  "parser",
 ]
+
+[[package]]
+name = "vos-thread-contract"
+version = "0.1.0"
 
 [[package]]
 name = "wall-clock"
@@ -16810,6 +17172,18 @@ name = "window-c"
 version = "0.1.0"
 dependencies = [
  "window-appkit",
+ "window-core",
+]
+
+[[package]]
+name = "window-cadence-input"
+version = "0.1.0"
+dependencies = [
+ "capability-runtime-conformance",
+ "coding_adventures_sha256",
+ "coding_adventures_test_bootstrap",
+ "game-clock",
+ "game-input-frame",
  "window-core",
 ]
 

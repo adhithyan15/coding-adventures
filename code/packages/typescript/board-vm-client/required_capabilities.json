@@ -1,0 +1,32 @@
+{
+  "$schema": "https://raw.githubusercontent.com/adhithyan15/coding-adventures/main/code/specs/schemas/required_capabilities.schema.json",
+  "version": 1,
+  "package": "typescript/board-vm-client",
+  "capabilities": [
+    {
+      "category": "net",
+      "action": "connect",
+      "target": "caller-supplied TCP host:port",
+      "justification": "The Node TCP adapter opens only the explicit endpoint supplied by the caller so this SDK can exchange BVM01 frames with a board."
+    },
+    {
+      "category": "net",
+      "action": "dns",
+      "target": "caller-supplied TCP hostname",
+      "justification": "Node resolves a caller-supplied hostname when the explicit TCP adapter connects; the SDK performs no discovery or scanning."
+    },
+    {
+      "category": "fs",
+      "action": "read",
+      "target": "../../../fixtures/board-vm/protocol/v1/*",
+      "justification": "Package build and tests read the shared BVM09 TSV and its independent reference checker; production session code does not read files."
+    },
+    {
+      "category": "proc",
+      "action": "exec",
+      "target": "python3",
+      "justification": "The package BUILD invokes the standard-library BVM09 reference checker before TypeScript tests to ensure shared fixtures remain canonical."
+    }
+  ],
+  "justification": "Runtime network access is limited to explicit caller-selected endpoints. Filesystem and process access are used only by package validation to check the repository-owned shared protocol corpus."
+}

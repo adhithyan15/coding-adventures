@@ -166,6 +166,11 @@ fn finding_2_the_report_says_which_signoff_parts_were_compared() {
     ]));
     assert_eq!(out.code, 0, "{}", out.stdout);
     assert!(out.stdout.contains("\"signoff\":{\"provided\":true,\"base_environment\":\"checked\",\"goals\":\"checked\",\"aggregate\":\"checked\"}"), "{}", out.stdout);
+    assert!(
+        out.stdout.contains("\"base_trust\":\"signoff-checked\""),
+        "{}",
+        out.stdout
+    );
     assert!(out.stdout.contains("\"goals_sha256_verified\":true"));
     // A sign-off whose aggregate is wrong is refused.
     let bad = t.put(

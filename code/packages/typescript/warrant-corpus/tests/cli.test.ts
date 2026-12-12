@@ -2,11 +2,11 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import { LABELS_FILE, childEnv, labelsFor, main, type Io } from "../src/cli.ts";
 import { loadCorpus } from "../src/corpus.ts";
 import { ENV_FAULT, ENV_FILTER, ENV_OUT } from "../src/session.ts";
-import { CORPUS_DIR, REGISTRY_PATH, REPO_ROOT, miniCorpus, newLibrary, tempDir, type Library } from "./helpers.ts";
+import { CORPUS_DIR, REGISTRY_PATH, REPO_ROOT, miniCorpus, newLibrary, tempDir, type Library, expectMatch } from "./helpers.ts";
 
 interface Captured {
   io: Io;
@@ -53,7 +53,7 @@ describe("simple commands", () => {
     writeFileSync(join(dir, "a.ts"), "x");
     const result = await exec(["source-digest", dir]);
     expect(result.status).toBe(0);
-    expect(result.out[0]).toMatch(/^[0-9a-f]{64}$/);
+    expectMatch(result.out[0], /^[0-9a-f]{64}$/);
   });
 });
 
@@ -95,12 +95,12 @@ describe("run and check", () => {
     writeFileSync(manifest, original.replace(`"faulted": false`, `"faulted":false`));
     let result = await check();
     expect(result.status).toBe(1);
-    expect(result.out.join("\n")).toMatch(/drifted \(formatting\)/);
+    expectMatch(result.out.join("\n"), /drifted \(formatting\)/);
 
     writeFileSync(manifest, original.replace(/"source_sha256": "[0-9a-f]{2}/, '"source_sha256": "ff'));
     result = await check();
     expect(result.status).toBe(1);
-    expect(result.out.join("\n")).toMatch(/drifted \(source_sha256\)/);
+    expectMatch(result.out.join("\n"), /drifted \(source_sha256\)/);
 
     writeFileSync(manifest, original.replace('"name": "node"', '"name": "bun"'));
     result = await check();
@@ -108,11 +108,11 @@ describe("run and check", () => {
 
     writeFileSync(manifest, "[]");
     result = await check();
-    expect(result.out.join("\n")).toMatch(/not a lane manifest/);
+    expectMatch(result.out.join("\n"), /not a lane manifest/);
     writeFileSync(manifest, "{");
     expect((await check()).status).toBe(1);
     writeFileSync(manifest, Buffer.from([0xff]));
-    expect((await check()).out.join("\n")).toMatch(/cannot read the committed manifest/);
+    expectMatch((await check()).out.join("\n"), /cannot read the committed manifest/);
     writeFileSync(manifest, original.replace(/"toolchain": \{/, '"toolchain": 5, "x": {'));
     expect((await check()).status).toBe(1);
 
@@ -128,9 +128,9 @@ describe("run and check", () => {
     writeFileSync(sidecar, original.replace("full", "sample"));
     const changed = await exec(["check", ...flags(lib, root, corpusDir), manifest]);
     expect(changed.status).toBe(1);
-    expect(changed.out.join("\n")).toMatch(/differs from the labels/);
+    expectMatch(changed.out.join("\n"), /differs from the labels/);
     writeFileSync(sidecar, Buffer.from([0xff]));
-    expect((await exec(["check", ...flags(lib, root, corpusDir), manifest])).out.join("\n")).toMatch(/missing or unreadable/);
+    expectMatch((await exec(["check", ...flags(lib, root, corpusDir), manifest])).out.join("\n"), /missing or unreadable/);
   });
 
   it("a failing library exits 1 and writes nothing", async () => {
@@ -164,7 +164,7 @@ describe("run and check", () => {
     expect(existsSync(out)).toBe(false);
     const check = await exec(["check", ...flags(lib, root, corpusDir), out], env);
     expect(check.status).toBe(1);
-    expect(check.out.join("\n")).toMatch(/cannot produce a manifest/);
+    expectMatch(check.out.join("\n"), /cannot produce a manifest/);
   });
 
   it("refuses unsafe environments with exit 2", async () => {
@@ -173,7 +173,7 @@ describe("run and check", () => {
     for (const env of [{ [ENV_FILTER]: "x" }, { [ENV_FAULT]: "none", [ENV_FILTER]: "x" }, { [ENV_FAULT]: "bogus" }, { [ENV_FAULT]: "invert", [ENV_FILTER]: "no such id" }]) {
       const result = await exec(["run", ...flags(lib, root, corpusDir)], env);
       expect(result.status).toBe(2);
-      expect(result.err[0]).toMatch(/^error: /);
+      expectMatch(result.err[0], /^error: /);
     }
   });
 });
@@ -181,7 +181,7 @@ describe("run and check", () => {
 describe("usage errors exit 2", () => {
   const usage = async (argv: string[]): Promise<void> => {
     const result = await exec(argv);
-    expect(result.status, argv.join(" ")).toBe(2);
+    expect(result.status).toBe(2);
     expect(result.err.length).toBeGreaterThan(0);
   };
 
@@ -237,7 +237,7 @@ describe("validate-manifest", () => {
     writeFileSync(registry, JSON.stringify({ consumers: [row] }));
     const refused = await exec(["validate-manifest", "--repo-root", root, "--corpus", corpusDir, "--registry", registry, manifest]);
     expect(refused.status).toBe(2);
-    expect(refused.err[0]).toMatch(/registered exactly once/);
+    expectMatch(refused.err[0], /registered exactly once/);
   });
 
   it("accepts a registry that lists the lane, and --require-active", async () => {
@@ -270,7 +270,7 @@ describe("validate-manifest", () => {
 });
 
 describe("sabotage", () => {
-  it("re-runs every control in a child process and each one fails loudly", async () => {
+  it("re-runs every control in a child process and each one fails loudly", { timeout: 120_000 }, async () => {
     const lib = newLibrary();
     const { root, corpusDir } = miniCorpus();
     const result = await exec(["sabotage", ...flags(lib, root, corpusDir)]);
@@ -279,16 +279,16 @@ describe("sabotage", () => {
       "ok sabotage ignore-last-byte:eq_fixed (exit 1)",
       "ok sabotage invert:eq_fixed (exit 1)",
     ]);
-  }, 120_000);
+  });
 
-  it("fails when a child cannot demonstrate the fault", async () => {
+  it("fails when a child cannot demonstrate the fault", { timeout: 120_000 }, async () => {
     const lib = newLibrary();
     const { root, corpusDir } = miniCorpus();
     const broken: Library = { packageDir: lib.packageDir, binding: join(tempDir(), "missing.bindings") };
     const result = await exec(["sabotage", ...flags(broken, root, corpusDir)]);
     expect(result.status).toBe(1);
     expect(result.out.every((line) => line.startsWith("not ok sabotage "))).toBe(true);
-  }, 120_000);
+  });
 
   it("gives each child a fault, a filter and no output file", () => {
     const env = childEnv({ A: "1", [ENV_OUT]: "x", [ENV_FILTER]: "old" }, "invert:eq");
@@ -306,7 +306,7 @@ describe("the process entry", () => {
     expect(good.stdout.split("\n")[0]).toBe("ignore-last-byte:eq");
     const bad = run(["nope"]);
     expect(bad.status).toBe(2);
-    expect(bad.stderr).toMatch(/^error: usage/);
+    expectMatch(bad.stderr, /^error: usage/);
     mkdirSync(tempDir(), { recursive: true });
   });
 });

@@ -56,8 +56,9 @@ alexa-hello/
 ```bash
 cd code/packages/python/alexa-hello
 uv venv --quiet --clear
-uv pip install -e ".[dev]" --quiet
-.venv/bin/python -m pytest tests/ -v
+uv pip install --no-deps -e ../test-bootstrap --quiet
+uv pip install -e . --quiet
+.venv/bin/python tests/test_handler.py
 ```
 
 ## Deploying to AWS Lambda

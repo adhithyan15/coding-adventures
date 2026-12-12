@@ -794,6 +794,171 @@ fn sh17_prefix_on_functions_and_reexports() {
 }
 
 #[test]
+fn sh17_config_getters_accept_only_the_closed_projection_shapes() {
+    let _batch = Batch::begin();
+    let getter_input = |source: &str| {
+        let mut input = body(source);
+        input.cargo_toml = Some(format!("{MANIFEST}\n[features]\nghost = []\n"));
+        input
+    };
+    let src = r#"
+pub trait Config { const B: u8; const N: u16; }
+pub struct Concrete;
+impl Config for Concrete { const B: u8 = 8; const N: u16 = 16; }
+#[cfg(feature = "ghost")]
+pub mod ghost {
+    use super::*;
+    pub struct CfgB { pub v: u8 }
+    pub fn vos_ghost_cfg_b() -> CfgB { CfgB { v: <Concrete as Config>::B } }
+    pub fn vos_ghost_cfg_n() -> u16 { <Concrete as Config>::N }
+}
+
+#[cfg(feature = "ghost")]
+pub use ghost::{vos_ghost_cfg_b, vos_ghost_cfg_n};
+"#;
+    check(getter_input(src), Expect::Clean, "boxed and scalar getters");
+    let trailing_comma = src.replace(
+        "CfgB { v: <Concrete as Config>::B }",
+        "CfgB { v: <Concrete as Config>::B, }",
+    );
+    check(
+        getter_input(&trailing_comma),
+        Expect::Clean,
+        "boxed getter trailing comma",
+    );
+    let ufcs_helper = src.replace("<Concrete as Config>::N", "<Concrete as Config>::helper()");
+    check(
+        getter_input(&ufcs_helper),
+        Expect::Fires("SH17".into()),
+        "reserved getter cannot masquerade as an ordinary UFCS wrapper",
+    );
+
+    for (from, to) in [
+        ("CfgB { v: <Concrete as Config>::B }", "CfgB { v: 8 }"),
+        (
+            "CfgB { v: <Concrete as Config>::B }",
+            "CfgB { v: <Concrete as Config>::N }",
+        ),
+        (
+            "CfgB { v: <Concrete as Config>::B }",
+            "CfgB { v: helper() }",
+        ),
+        (
+            "CfgB { v: <Concrete as Config>::B }",
+            "CfgB { v: <Concrete as Config>::B as u8 }",
+        ),
+    ] {
+        check(
+            mutate(getter_input(src), from, to),
+            Expect::Fires("SH17".into()),
+            to,
+        );
+    }
+    for invalid in [
+        "CfgB { wrong: <Concrete as Config>::B }",
+        "CfgB { v: <Concrete as Config>::B };",
+        "CfgB { v: if true { <Concrete as Config>::B } else { <Concrete as Config>::B } }",
+        "CfgB { v: { <Concrete as Config>::B } }",
+        "CfgB { v: <Concrete as Config>::B, x: 0 }",
+        "CfgOther { v: <Concrete as Config>::B }",
+        "CfgB { v: <Concrete as Config>::B + 1 }",
+    ] {
+        let changed = src.replace("CfgB { v: <Concrete as Config>::B }", invalid);
+        check(
+            getter_input(&changed),
+            Expect::Fires("SH17".into()),
+            invalid,
+        );
+    }
+    let attr_expr = src.replace(
+        "<Concrete as Config>::N",
+        "#[allow(unused)] <Concrete as Config>::N",
+    );
+    check(
+        getter_input(&attr_expr),
+        Expect::Fires("SH17".into()),
+        "expression attribute",
+    );
+    let args = src.replace("vos_ghost_cfg_n()", "vos_ghost_cfg_n(arg: u8)");
+    check(
+        getter_input(&args),
+        Expect::Fires("SH17".into()),
+        "getter arguments",
+    );
+    let generic = src.replace("vos_ghost_cfg_n()", "vos_ghost_cfg_n<T>()");
+    check(
+        getter_input(&generic),
+        Expect::Fires("SH17".into()),
+        "getter generics",
+    );
+    let wrong_record = src.replace(
+        "pub struct CfgB { pub v: u8 }",
+        "pub struct CfgB { pub v: u8, pub x: u8 }",
+    );
+    check(
+        getter_input(&wrong_record),
+        Expect::Fires("SH17".into()),
+        "extra record field",
+    );
+    let aliased = src.replace(
+        "vos_ghost_cfg_b, vos_ghost_cfg_n",
+        "vos_ghost_cfg_b as vos_ghost_cfg_n, vos_ghost_cfg_n",
+    );
+    check(
+        getter_input(&aliased),
+        Expect::Fires("SH17".into()),
+        "renamed getter export",
+    );
+    for (from, to) in [
+        (
+            "pub use ghost::{vos_ghost_cfg_b, vos_ghost_cfg_n};",
+            "pub use ghost::{vos_ghost_alpha as vos_ghost_cfg_b, vos_ghost_cfg_b, vos_ghost_cfg_n};",
+        ),
+        (
+            "pub use ghost::{vos_ghost_cfg_b, vos_ghost_cfg_n};",
+            "pub use ghost::{vos_ghost_cfg_n as vos_ghost_cfg_b, vos_ghost_cfg_n};",
+        ),
+    ] {
+        check(
+            mutate(getter_input(src), from, to),
+            Expect::Fires("SH17".into()),
+            to,
+        );
+    }
+}
+
+#[test]
+fn sh17_getter_and_record_index_work_grows_linearly() {
+    let _batch = Batch::begin();
+    scales_linearly("configuration getter index", 100, 4, |n| {
+        let mut source = String::from(
+            "pub trait Config {}\npub struct Concrete;\n#[cfg(feature = \"ghost\")]\npub mod ghost {\n",
+        );
+        for i in 0..n {
+            let mut value = i;
+            let mut key = String::new();
+            loop {
+                key.insert(0, char::from(b'a' + (value % 26) as u8));
+                value /= 26;
+                if value == 0 {
+                    break;
+                }
+            }
+            source.push_str(&format!(
+                "pub struct Ret{key} {{ pub v: u8 }}\npub fn vos_ghost_cfg_{key}() -> Ret{key} {{ Ret{key} {{ v: <Concrete as Config>::{} }} }}\n",
+                key.to_ascii_uppercase()
+            ));
+        }
+        source.push_str("}\n");
+        let mut input = body(&source);
+        input.cargo_toml = Some(format!("{MANIFEST}\n[features]\nghost = []\n"));
+        let (report, steps) = run_counted(&input);
+        assert!(report.passed(), "{}", report.render());
+        steps
+    });
+}
+
+#[test]
 fn sh17_wrapper_must_have_exactly_one_ufcs_call_and_compute_nothing() {
     let _batch = Batch::begin();
     let two = "let (o, Bitmap { mask }) = <BitmapReady as ReadySet>::insert(Bitmap { mask: s.mask }, p);\n        (o, Image { mask })                      // exhaustive";

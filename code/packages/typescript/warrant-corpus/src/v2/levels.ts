@@ -84,7 +84,6 @@ for (const [level, tags] of [
 ] as const) {
   for (const tag of tags) TAG_LEVEL.set(tag, level);
 }
-
 /** The level a tag belongs to, or `undefined` for a tag of no level (an unknown tag). */
 export function levelOfTag(tag: string): string | undefined {
   return TAG_LEVEL.get(tag);
@@ -108,4 +107,17 @@ export function firstMissing(needed: Iterable<string>, have: ReadonlySet<string>
   const lacking = new Set([...needed].filter((level) => !have.has(level)));
   for (const level of NAMING_ORDER) if (lacking.has(level)) return level;
   return [...lacking].sort()[0];
+}
+
+/** Manifest status rule: first absent validated reach level in Unicode code-point order. */
+export function firstMissingCodePoint(needed: Iterable<string>, have: ReadonlySet<string>): string | undefined {
+  const missing = [...new Set([...needed].filter((level) => !have.has(level)))];
+  const compare = (left: string, right: string): number => {
+    const a = [...left].map((char) => char.codePointAt(0) as number);
+    const b = [...right].map((char) => char.codePointAt(0) as number);
+    const length = Math.min(a.length, b.length);
+    for (let index = 0; index < length; index += 1) if (a[index] !== b[index]) return (a[index] as number) - (b[index] as number);
+    return a.length - b.length;
+  };
+  return missing.sort(compare)[0];
 }

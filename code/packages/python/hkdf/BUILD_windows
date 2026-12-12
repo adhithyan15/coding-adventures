@@ -1,5 +1,2 @@
-uv venv --quiet --clear
-uv pip install -e ../md5 -e ../sha1 -e ../sha256 -e ../sha512 -e ../hmac --quiet
-uv pip install --no-deps -e .[dev] --quiet
-uv pip install pytest pytest-cov --quiet
-uv run --no-project python -m pytest tests\ -v
+REM # build-tool: deps=python/md5,python/sha1,python/sha256,python/sha512,python/hmac
+set PYTHONPATH=src;..\test-bootstrap\src;..\md5\src;..\sha1\src;..\sha256\src;..\sha512\src;..\hmac\src&& python tests\test_hkdf.py

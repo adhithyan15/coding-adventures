@@ -7,7 +7,7 @@
  * - Ripple carry adder: various bit widths and edge cases
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { halfAdder, fullAdder, rippleCarryAdder } from "../src/index.js";
 import type { Bit } from "@coding-adventures/logic-gates";
 
@@ -18,7 +18,7 @@ function intToBits(n: number, width: number): Bit[] {
 
 /** Convert an LSB-first bit array back to an integer. */
 function bitsToInt(bits: Bit[]): number {
-  return bits.reduce((acc, bit, i) => acc + (bit << i), 0);
+  return bits.reduce<number>((acc, bit, i) => acc + (bit << i), 0);
 }
 
 // ---------------------------------------------------------------------------

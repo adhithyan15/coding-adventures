@@ -1,3 +1,2 @@
-uv venv --quiet --clear
-uv pip install -e ../simulator-protocol -e ../virtual-machine -e ../tetrad-lexer -e ../tetrad-parser -e ../tetrad-type-checker -e ../tetrad-compiler -e ../interpreter-ir -e ../compiler-ir -e ../ir-optimizer -e ../codegen-core -e ../vm-core -e ../jit-core -e ../intel4004-simulator -e ../intel4004-backend -e ../debug-sidecar -e .[dev] --quiet
-.venv\Scripts\python -m pytest tests/ -v
+REM # build-tool: deps=python/codegen-core,python/compiler-ir,python/debug-sidecar,python/intel4004-backend,python/intel4004-simulator,python/interpreter-ir,python/ir-optimizer,python/jit-core,python/simulator-protocol,python/tetrad-compiler,python/tetrad-lexer,python/tetrad-parser,python/tetrad-type-checker,python/virtual-machine,python/vm-core
+set PYTHONPATH=src;..\test-bootstrap\src;..\simulator-protocol\src;..\virtual-machine\src;..\tetrad-lexer\src;..\tetrad-parser\src;..\tetrad-type-checker\src;..\tetrad-compiler\src;..\interpreter-ir\src;..\compiler-ir\src;..\ir-optimizer\src;..\codegen-core\src;..\vm-core\src;..\jit-core\src;..\intel4004-simulator\src;..\intel4004-backend\src;..\debug-sidecar\src&& python tests\run_tests.py

@@ -2,7 +2,7 @@
  * render-sidebar.test.ts — sidebar tree → HTML tests.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { renderSidebar } from "../src/index.js";
 import type { SidebarEntry } from "../src/index.js";
 

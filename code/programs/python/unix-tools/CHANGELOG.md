@@ -4,6 +4,12 @@ All notable changes to the `unix-tools` package will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
+## [Unreleased]
+
+### Changed
+
+- Port test suite from `pytest` to zero-dependency `coding_adventures_test_bootstrap` TAP v14 runner (`tests/run_tests.py`).
+
 ## [1.0.0] - 2026-03-21
 
 ### Added

@@ -12,7 +12,7 @@
  *   7. Error handling — InputTooLong, UnsupportedMode, ECCNotAvailable
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import {
   encode,
   mqrLayout,

@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "package": "go/storage-wal-frontier-append-admission",
+  "capabilities": [],
+  "justification": "This package only inspects an admitted sequential block device before append."
+}

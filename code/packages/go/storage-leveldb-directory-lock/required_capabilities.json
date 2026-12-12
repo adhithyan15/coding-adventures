@@ -1,0 +1,26 @@
+{
+  "$schema": "https://raw.githubusercontent.com/adhithyan15/coding-adventures/main/code/specs/schemas/required_capabilities.schema.json",
+  "version": 1,
+  "package": "go/storage-leveldb-directory-lock",
+  "capabilities": [
+    {
+      "category": "fs",
+      "action": "read",
+      "target": "caller-provided existing LevelDB directory LOCK entry",
+      "justification": "Acquire opens and stats the caller-scoped LOCK identity to require a held regular file."
+    },
+    {
+      "category": "fs",
+      "action": "write",
+      "target": "caller-provided existing LevelDB directory LOCK entry",
+      "justification": "Acquire may create the conventional LOCK entry and requests an exclusive kernel lock on its held descriptor; it never removes or rewrites the entry."
+    },
+    {
+      "category": "fs",
+      "action": "create",
+      "target": "caller-provided existing LevelDB directory LOCK entry",
+      "justification": "Acquire uses O_CREATE to establish the conventional LOCK entry when it is absent."
+    }
+  ],
+  "justification": "The package opens one scoped LOCK identity and owns its descriptor until Lease.Close."
+}

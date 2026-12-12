@@ -15,7 +15,7 @@
  * to keep things consistent and readable.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 
 import {
   GenericVM,
@@ -25,7 +25,13 @@ import {
   type BuiltinFunction,
 } from "../src/generic-vm.js";
 
-import type { Instruction, CodeObject, VMTrace } from "../src/vm.js";
+import type { Instruction, CodeObject, VMTrace, VMValue, OpCodeValue } from "../src/vm.js";
+function errClass<T extends Error>(
+  ctor: abstract new (...args: never[]) => T,
+): new (...args: unknown[]) => Error {
+  return ctor as unknown as new (...args: unknown[]) => Error;
+}
+
 import {
   VMError,
   StackUnderflowError,
@@ -532,7 +538,7 @@ describe("GenericVM", () => {
        */
       const vm = new GenericVM();
 
-      expect(() => vm.pop()).toThrow(StackUnderflowError);
+      expect(() => vm.pop()).toThrow(errClass(StackUnderflowError));
       expect(() => vm.pop()).toThrow("Cannot pop from an empty stack");
     });
 
@@ -542,7 +548,7 @@ describe("GenericVM", () => {
        */
       const vm = new GenericVM();
 
-      expect(() => vm.peek()).toThrow(StackUnderflowError);
+      expect(() => vm.peek()).toThrow(errClass(StackUnderflowError));
       expect(() => vm.peek()).toThrow("Cannot peek at an empty stack");
     });
 
@@ -600,7 +606,7 @@ describe("GenericVM", () => {
        */
       const vm = new GenericVM();
 
-      expect(() => vm.popFrame()).toThrow(VMError);
+      expect(() => vm.popFrame()).toThrow(errClass(VMError));
       expect(() => vm.popFrame()).toThrow(
         "Cannot pop from an empty call stack",
       );
@@ -621,7 +627,7 @@ describe("GenericVM", () => {
       vm.pushFrame({ depth: 3 });
 
       // The 4th push should fail — we're already at depth 3
-      expect(() => vm.pushFrame({ depth: 4 })).toThrow(MaxRecursionError);
+      expect(() => vm.pushFrame({ depth: 4 })).toThrow(errClass(MaxRecursionError));
       expect(() => vm.pushFrame({ depth: 4 })).toThrow(
         "Maximum recursion depth of 3 exceeded",
       );
@@ -638,7 +644,7 @@ describe("GenericVM", () => {
       const vm = new GenericVM();
       vm.setMaxRecursionDepth(0);
 
-      expect(() => vm.pushFrame({ depth: 1 })).toThrow(MaxRecursionError);
+      expect(() => vm.pushFrame({ depth: 1 })).toThrow(errClass(MaxRecursionError));
     });
 
     it("should allow unlimited recursion when depth is null", () => {
@@ -670,7 +676,7 @@ describe("GenericVM", () => {
       vm.setMaxRecursionDepth(2);
       vm.pushFrame({ depth: 1 });
       vm.pushFrame({ depth: 2 });
-      expect(() => vm.pushFrame({ depth: 3 })).toThrow(MaxRecursionError);
+      expect(() => vm.pushFrame({ depth: 3 })).toThrow(errClass(MaxRecursionError));
 
       // Now increase the limit
       vm.setMaxRecursionDepth(5);
@@ -748,7 +754,7 @@ describe("GenericVM", () => {
        */
       const vm = new GenericVM();
 
-      const impl = (...args: (number | string | CodeObject | null)[]) =>
+      const impl = (...args: VMValue[]) =>
         (args[0] as string).length;
       vm.registerBuiltin("len", impl);
 
@@ -795,7 +801,7 @@ describe("GenericVM", () => {
       vm.registerOpcode(TestOp.HALT, makeHaltHandler());
 
       // Custom CALL_BUILTIN opcode
-      const CALL_BUILTIN = 0xb0;
+      const CALL_BUILTIN = 0xb0 as OpCodeValue;
       vm.registerOpcode(CALL_BUILTIN, (v, instr, code) => {
         const nameIndex = instr.operand as number;
         const name = code.names[nameIndex];
@@ -998,10 +1004,10 @@ describe("GenericVM", () => {
       const vm = createTestVM();
 
       const code = makeCode([
-        { opcode: 0xde }, // not registered
+        { opcode: 0xde as OpCodeValue }, // not registered
       ]);
 
-      expect(() => vm.execute(code)).toThrow(InvalidOpcodeError);
+      expect(() => vm.execute(code)).toThrow(errClass(InvalidOpcodeError));
       expect(() => {
         vm.reset();
         vm.execute(code);
@@ -1017,7 +1023,7 @@ describe("GenericVM", () => {
 
       const code = makeCode([{ opcode: 0x01 }]);
 
-      expect(() => vm.execute(code)).toThrow(InvalidOpcodeError);
+      expect(() => vm.execute(code)).toThrow(errClass(InvalidOpcodeError));
     });
 
     it("should propagate errors from handlers", () => {
@@ -1032,7 +1038,7 @@ describe("GenericVM", () => {
 
       const code = makeCode([{ opcode: 0x01 }]);
 
-      expect(() => vm.execute(code)).toThrow(VMTypeError);
+      expect(() => vm.execute(code)).toThrow(errClass(VMTypeError));
       expect(() => {
         vm.reset();
         vm.execute(code);
@@ -1049,7 +1055,7 @@ describe("GenericVM", () => {
 
       const code = makeCode([{ opcode: TestOp.ADD }]);
 
-      expect(() => vm.execute(code)).toThrow(StackUnderflowError);
+      expect(() => vm.execute(code)).toThrow(errClass(StackUnderflowError));
     });
   });
 
@@ -1244,8 +1250,8 @@ describe("GenericVM", () => {
        * by generic VMError handlers.
        */
       const error = new MaxRecursionError();
-      expect(error).toBeInstanceOf(VMError);
-      expect(error).toBeInstanceOf(MaxRecursionError);
+      expect(error).toBeInstanceOf(errClass(VMError));
+      expect(error).toBeInstanceOf(errClass(MaxRecursionError));
       expect(error.name).toBe("MaxRecursionError");
       expect(error.message).toBe("Maximum recursion depth exceeded");
     });
@@ -1257,8 +1263,8 @@ describe("GenericVM", () => {
 
     it("VMTypeError should be an instance of VMError", () => {
       const error = new VMTypeError();
-      expect(error).toBeInstanceOf(VMError);
-      expect(error).toBeInstanceOf(VMTypeError);
+      expect(error).toBeInstanceOf(errClass(VMError));
+      expect(error).toBeInstanceOf(errClass(VMTypeError));
       expect(error.name).toBe("VMTypeError");
       expect(error.message).toBe("Type error");
     });
@@ -1411,12 +1417,12 @@ describe("GenericVM", () => {
 
     it("should throw on pop from empty typed stack", () => {
       const vm = new GenericVM();
-      expect(() => vm.popTyped()).toThrow(StackUnderflowError);
+      expect(() => vm.popTyped()).toThrow(errClass(StackUnderflowError));
     });
 
     it("should throw on peek of empty typed stack", () => {
       const vm = new GenericVM();
-      expect(() => vm.peekTyped()).toThrow(StackUnderflowError);
+      expect(() => vm.peekTyped()).toThrow(errClass(StackUnderflowError));
     });
 
     it("should support BigInt values on typed stack", () => {

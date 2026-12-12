@@ -5,13 +5,20 @@ Covers: name, validate (valid + invalid IR), generate, protocol check, round-tri
 
 from __future__ import annotations
 
-import pytest
-
+from _harness import raises
 from codegen_core import CodeGenerator
-from compiler_ir import IrDataDecl, IrImmediate, IrInstruction, IrLabel, IrOp, IrProgram, IrRegister
+from compiler_ir import (
+    IrDataDecl,
+    IrImmediate,
+    IrInstruction,
+    IrLabel,
+    IrOp,
+    IrProgram,
+    IrRegister,
+)
 from intel_4004_ir_validator import IrValidationError
-from ir_to_intel_4004_compiler import Intel4004CodeGenerator
 
+from ir_to_intel_4004_compiler import Intel4004CodeGenerator
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -109,7 +116,7 @@ class TestIntel4004CodeGenerator:
 
     def test_generate_bad_ir_raises(self) -> None:
         gen = Intel4004CodeGenerator()
-        with pytest.raises(IrValidationError):
+        with raises(IrValidationError):
             gen.generate(_too_many_registers_ir())
 
     def test_round_trip_validate_then_generate(self) -> None:

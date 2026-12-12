@@ -24,7 +24,9 @@ import math
 import struct
 from pathlib import Path
 
-import pytest
+from _harness import approx, raises, wrap_test
+from coding_adventures_test_bootstrap import Suite
+
 import trig
 from trig import trig as impl
 
@@ -120,23 +122,22 @@ class TestFixtureIntegrity:
         assert float_to_bits(impl._DEG_PER_RAD) == consts["DEG_PER_RAD"]
 
 
+_LITERAL_BIT_CASES = [
+    (1e-15, 0x3CD203AF9EE75616),  # tan pole threshold, sqrt tolerance
+    (1.0e308, 0x7FE1CCF385EBC8A0),  # tan pole sentinel
+    (1e-17, 0x3C670EF54646D497),  # atan series cut-off
+    (1e-300, 0x01A56E1FC2F8F359),  # sqrt subnormal floor
+    (
+        7.450580596923828e-9,
+        0x3E40000000000000,
+    ),  # atan identity threshold == 2**-27
+]
+
+
 class TestLiteralConstants:
     """Decimal literals written in the source parse to the pinned bit patterns."""
 
-    @pytest.mark.parametrize(
-        ("literal", "bits"),
-        [
-            (1e-15, 0x3CD203AF9EE75616),  # tan pole threshold, sqrt tolerance
-            (1.0e308, 0x7FE1CCF385EBC8A0),  # tan pole sentinel
-            (1e-17, 0x3C670EF54646D497),  # atan series cut-off
-            (1e-300, 0x01A56E1FC2F8F359),  # sqrt subnormal floor
-            (
-                7.450580596923828e-9,
-                0x3E40000000000000,
-            ),  # atan identity threshold == 2**-27
-        ],
-    )
-    def test_literal_bits(self, literal: float, bits: int) -> None:
+    def check_literal_bits(self, literal: float, bits: int) -> None:
         assert float_to_bits(literal) == bits
 
     def test_degree_constants_equal_the_divisions(self) -> None:
@@ -144,8 +145,7 @@ class TestLiteralConstants:
         assert impl._DEG_PER_RAD == 180.0 / impl.PI
 
 
-@pytest.mark.parametrize("group", GROUPS)
-def test_every_vector_matches_bit_for_bit(group: str) -> None:
+def _check_every_vector_matches_bit_for_bit(group: str) -> None:
     """Every row of the group: the function returns exactly the reference bits."""
     failures = []
     checked = 0
@@ -213,19 +213,8 @@ class TestContract:
         assert trig.sin(5e-324) == 5e-324
         assert trig.cos(tiny) == 1.0
 
-    @pytest.mark.parametrize("fn", [trig.sin, trig.cos, trig.tan])
-    @pytest.mark.parametrize(
-        "x",
-        [
-            float("nan"),
-            float("inf"),
-            -float("inf"),
-            1e20,
-            2.0**29 * (1 + 2.0**-52),
-            1.7976931348623157e308,
-        ],
-    )
-    def test_outside_the_domain_is_nan(self, fn, x: float) -> None:
+    def check_outside_the_domain_is_nan(self, fn: object, x: float) -> None:
+        assert callable(fn)
         assert math.isnan(fn(x))
 
     def test_the_last_in_domain_value_is_finite(self) -> None:
@@ -270,8 +259,42 @@ class TestContract:
         # k = -1, -5 map to quadrant 3: "& 3" is the floor modulus.
         x = -trig.HALF_PI
         assert trig.sin(x) == -trig.sin(trig.HALF_PI)
-        assert trig.cos(-5 * trig.HALF_PI) == pytest.approx(0.0, abs=1e-15)
+        assert trig.cos(-5 * trig.HALF_PI) == approx(0.0, abs=1e-15)
 
     def test_huge_integers_beyond_float_range_are_rejected_loudly(self) -> None:
-        with pytest.raises(OverflowError):
+        with raises(OverflowError):
             trig.sin(10**400)
+
+
+_OUTSIDE_DOMAIN_VALUES = [
+    float("nan"),
+    float("inf"),
+    -float("inf"),
+    1e20,
+    2.0**29 * (1 + 2.0**-52),
+    1.7976931348623157e308,
+]
+
+
+def register_parametrized(suite: Suite) -> None:
+    """Register parametrized conformance cases into ``suite``."""
+    lit_suite = TestLiteralConstants()
+    for idx, (literal, bits) in enumerate(_LITERAL_BIT_CASES):
+        suite.add(
+            f"test_conformance/TestLiteralConstants.test_literal_bits/case-{idx}",
+            wrap_test(lambda lit=literal, b=bits: lit_suite.check_literal_bits(lit, b)),
+        )
+    for group in GROUPS:
+        suite.add(
+            f"test_conformance/test_every_vector_matches_bit_for_bit/{group}",
+            wrap_test(lambda g=group: _check_every_vector_matches_bit_for_bit(g)),
+        )
+    contract = TestContract()
+    for fn_name, fn in (("sin", trig.sin), ("cos", trig.cos), ("tan", trig.tan)):
+        for idx, x in enumerate(_OUTSIDE_DOMAIN_VALUES):
+            suite.add(
+                f"test_conformance/TestContract.test_outside_the_domain_is_nan/{fn_name}-{idx}",
+                wrap_test(
+                    lambda f=fn, val=x: contract.check_outside_the_domain_is_nan(f, val)
+                ),
+            )

@@ -8,7 +8,8 @@
  * wider widths on the edge values of section 5.1 and every shift count that matters.  A fast path of `fixed.ts` that is
  * wrong at one value of one width cannot hide in a kit of a few hundred cases; here it has nowhere to go.
  */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
+import { expectMatchObject } from "./support.ts";
 import { KitError } from "../../src/v2/errors.ts";
 import { type Fx, binaryFixed, boundValue, unaryFixed } from "../../src/v2/fixed.ts";
 import { type Param, Program, type ProgramInput } from "../../src/v2/ir.ts";
@@ -169,19 +170,19 @@ describe("bitwise operations", () => {
       const values = edges(ty);
       for (const tag of ops) {
         const f = binaryFixed(tag, ty as Fx) as (a: number | bigint, b: number | bigint) => number | bigint;
-        for (const a of values) for (const b of values) expect(f(hostOf(ty, a), hostOf(ty, b)), `${tag} ${name(ty)} ${a} ${b}`).toBe(hostOf(ty, refBitwise(tag, ty, a, b)));
+        for (const a of values) for (const b of values) expect(f(hostOf(ty, a), hostOf(ty, b))).toBe(hostOf(ty, refBitwise(tag, ty, a, b)));
       }
       const not = unaryFixed("bit_not", ty as Fx) as (a: number | bigint) => number | bigint;
-      for (const a of values) expect(not(hostOf(ty, a)), `bit_not ${name(ty)} ${a}`).toBe(hostOf(ty, read(ty, pat(ty, ~a))));
+      for (const a of values) expect(not(hostOf(ty, a))).toBe(hostOf(ty, read(ty, pat(ty, ~a))));
     }
   });
 
   it("evaluates through the typer with the spec's examples", () => {
-    expect(evaluate(["bit_not", lit("I8", 0)])).toMatchObject({ value: -1, type: "I8" });
-    expect(evaluate(["bit_and", lit("U8", 0xf0), lit("U8", 0x3c)])).toMatchObject({ value: 0x30, type: "U8" });
-    expect(evaluate(["bit_xor", lit("U64", "18446744073709551615"), lit("U64", 1)])).toMatchObject({ value: 18446744073709551614n, type: "U64" });
-    expect(evaluate(["bit_or", lit("I64", "-9223372036854775808"), lit("I64", 1)])).toMatchObject({ value: -9223372036854775807n, type: "I64" });
-    expect(evaluate(["bit_and", lit("U32", "4294967295"), lit("U32", "4294967294")])).toMatchObject({ value: 4294967294, type: "U32" });
+    expectMatchObject(evaluate(["bit_not", lit("I8", 0)]), { value: -1, type: "I8" });
+    expectMatchObject(evaluate(["bit_and", lit("U8", 0xf0), lit("U8", 0x3c)]), { value: 0x30, type: "U8" });
+    expectMatchObject(evaluate(["bit_xor", lit("U64", "18446744073709551615"), lit("U64", 1)]), { value: 18446744073709551614n, type: "U64" });
+    expectMatchObject(evaluate(["bit_or", lit("I64", "-9223372036854775808"), lit("I64", 1)]), { value: -9223372036854775807n, type: "I64" });
+    expectMatchObject(evaluate(["bit_and", lit("U32", "4294967295"), lit("U32", "4294967294")]), { value: 4294967294, type: "U32" });
   });
 });
 
@@ -194,7 +195,7 @@ describe("shifts and rotations", () => {
       for (const tag of tags) {
         if (tag === "sar" && ty.k === "U") continue;
         const run = f(tag, ty);
-        for (const a of everything(ty)) for (const n of COUNTS) expect(run(Number(a), n), `${tag} ${name(ty)} ${a} ${n}`).toBe(Number(refShift(tag, ty, a, n)));
+        for (const a of everything(ty)) for (const n of COUNTS) expect(run(Number(a), n)).toBe(Number(refShift(tag, ty, a, n)));
       }
     }
   });
@@ -204,7 +205,7 @@ describe("shifts and rotations", () => {
       for (const tag of tags) {
         if (tag === "sar" && ty.k === "U") continue;
         const run = f(tag, ty);
-        for (const a of edges(ty)) for (const n of COUNTS) expect(run(hostOf(ty, a), n), `${tag} ${name(ty)} ${a} ${n}`).toBe(hostOf(ty, refShift(tag, ty, a, n)));
+        for (const a of edges(ty)) for (const n of COUNTS) expect(run(hostOf(ty, a), n)).toBe(hostOf(ty, refShift(tag, ty, a, n)));
       }
     }
   });
@@ -236,7 +237,7 @@ describe("typing: every operand rule of Appendix A.1", () => {
       ["bit", lit("U8", 1), lit("Int", 1)], ["bit", lit("Nat", 1), lit("Nat", 1)], ["bit", lit("U8", 1), ["lit", true]],
       ["checked_sub", lit("I8", 1), lit("U8", 1)], ["checked_mul", ["lit", true], ["lit", true]], ["div_trunc", lit("I8", 1)], ["be_bytes"],
     ]) {
-      expect(outcome(() => evaluate(bad)), JSON.stringify(bad)).toBe("ill-typed");
+      expect(outcome(() => evaluate(bad))).toBe("ill-typed");
     }
     expect(evaluate(["sar", lit("I8", -4), lit("Nat", 1)]).value).toBe(-2);
   });
@@ -248,42 +249,42 @@ describe("popcount, clz, ctz and bit", () => {
       const values = ty.w === 8 ? everything(ty) : edges(ty);
       for (const tag of ["popcount", "clz", "ctz"]) {
         const run = unaryFixed(tag, ty as Fx) as (a: number | bigint) => bigint;
-        for (const a of values) expect(run(hostOf(ty, a)), `${tag} ${name(ty)} ${a}`).toBe(refCount(tag, ty, a));
+        for (const a of values) expect(run(hostOf(ty, a))).toBe(refCount(tag, ty, a));
       }
       const bit = binaryFixed("bit", ty as Fx) as (a: number | bigint, i: bigint) => boolean;
       for (const a of values) {
         for (const i of [0n, 1n, 7n, 8n, 15n, 16n, 31n, 32n, 63n, 64n, 65n, 1000n, (1n << 100n)]) {
           const expected = i >= WIDTH(ty) ? false : ((pat(ty, a) >> i) & 1n) === 1n;
-          expect(bit(hostOf(ty, a), i), `bit ${name(ty)} ${a} ${i}`).toBe(expected);
+          expect(bit(hostOf(ty, a), i)).toBe(expected);
         }
       }
     }
   });
 
   it("types popcount, clz and ctz as Nat and bit as Bool", () => {
-    expect(evaluate(["popcount", lit("U8", 255)])).toMatchObject({ value: 8n, type: "Nat" });
-    expect(evaluate(["clz", lit("U16", 0)])).toMatchObject({ value: 16n, type: "Nat" });
-    expect(evaluate(["ctz", lit("I32", "-2147483648")])).toMatchObject({ value: 31n, type: "Nat" });
-    expect(evaluate(["bit", lit("I8", -1), lit("Nat", 7)])).toMatchObject({ value: true, type: "Bool" });
-    expect(evaluate(["bit", lit("U8", 0), lit("Nat", 8)])).toMatchObject({ value: false, type: "Bool" });
+    expectMatchObject(evaluate(["popcount", lit("U8", 255)]), { value: 8n, type: "Nat" });
+    expectMatchObject(evaluate(["clz", lit("U16", 0)]), { value: 16n, type: "Nat" });
+    expectMatchObject(evaluate(["ctz", lit("I32", "-2147483648")]), { value: 31n, type: "Nat" });
+    expectMatchObject(evaluate(["bit", lit("I8", -1), lit("Nat", 7)]), { value: true, type: "Bool" });
+    expectMatchObject(evaluate(["bit", lit("U8", 0), lit("Nat", 8)]), { value: false, type: "Bool" });
   });
 });
 
 describe("widen, wrap, try, to_int, to_nat, max_value and min_value", () => {
   it("widen keeps the value and needs a range inside the target", () => {
-    expect(evaluate(["widen", "U32", lit("U8", 200)])).toMatchObject({ value: 200, type: "U32" });
-    expect(evaluate(["widen", "I16", lit("I8", -128)])).toMatchObject({ value: -128, type: "I16" });
-    expect(evaluate(["widen", "I16", lit("U8", 255)])).toMatchObject({ value: 255, type: "I16" });
-    expect(evaluate(["widen", "U64", lit("U32", "4294967295")])).toMatchObject({ value: 4294967295n, type: "U64" });
-    expect(evaluate(["widen", "I64", lit("I32", "-2147483648")])).toMatchObject({ value: -2147483648n, type: "I64" });
-    expect(evaluate(["widen", "U8", lit("U8", 7)])).toMatchObject({ value: 7, type: "U8" });
+    expectMatchObject(evaluate(["widen", "U32", lit("U8", 200)]), { value: 200, type: "U32" });
+    expectMatchObject(evaluate(["widen", "I16", lit("I8", -128)]), { value: -128, type: "I16" });
+    expectMatchObject(evaluate(["widen", "I16", lit("U8", 255)]), { value: 255, type: "I16" });
+    expectMatchObject(evaluate(["widen", "U64", lit("U32", "4294967295")]), { value: 4294967295n, type: "U64" });
+    expectMatchObject(evaluate(["widen", "I64", lit("I32", "-2147483648")]), { value: -2147483648n, type: "I64" });
+    expectMatchObject(evaluate(["widen", "U8", lit("U8", 7)]), { value: 7, type: "U8" });
     for (const bad of [
       ["widen", "U8", lit("U16", 1)], ["widen", "U32", lit("I8", 1)], ["widen", "I8", lit("U8", 1)], ["widen", "U16", lit("I16", 1)],
       ["widen", "Bool", lit("U8", 1)], ["widen", "Nat", lit("U8", 1)], ["widen", "U32", lit("Nat", 1)], ["widen", "U32", ["lit", true]],
       ["widen", 5, lit("U8", 1)], ["widen", "U32"], ["widen", "U32", lit("U8", 1), lit("U8", 2)], ["widen", "(U8,U8)", lit("U8", 1)],
       ["widen", "Int", lit("U8", 1)],
     ]) {
-      expect(outcome(() => evaluate(bad)), JSON.stringify(bad)).toBe("ill-typed");
+      expect(outcome(() => evaluate(bad))).toBe("ill-typed");
     }
   });
 
@@ -292,7 +293,7 @@ describe("widen, wrap, try, to_int, to_nat, max_value and min_value", () => {
     expect(evaluate(["wrap", "U8", lit("Int", -1)]).value).toBe(255);
     expect(evaluate(["wrap", "U8", lit("Nat", "18446744073709551615")]).value).toBe(255);
     expect(evaluate(["wrap", "U64", lit("Int", -1)]).value).toBe(18446744073709551615n);
-    expect(evaluate(["wrap", "I64", lit("U64", "18446744073709551615")])).toMatchObject({ value: -1n, type: "I64" });
+    expectMatchObject(evaluate(["wrap", "I64", lit("U64", "18446744073709551615")]), { value: -1n, type: "I64" });
     expect(evaluate(["wrap", "U8", lit("I32", -2)]).value).toBe(254);
     expect(evaluate(["wrap", "I16", lit("U16", 40000)]).value).toBe(-25536);
     // an exact value far outside any fixed width: the 2^127 window
@@ -300,7 +301,7 @@ describe("widen, wrap, try, to_int, to_nat, max_value and min_value", () => {
     expect(evaluate(["wrap", "U32", ["mul", lit("Nat", "4294967296"), lit("Nat", "4294967297")]]).value).toBe(0);
     expect(evaluate(["wrap", "U64", ["mul", lit("Nat", "4294967296"), lit("Nat", "4294967297")]]).value).toBe(4294967296n);
     for (const bad of [["wrap", "Nat", lit("U8", 1)], ["wrap", "Bool", lit("U8", 1)], ["wrap", "U8", ["lit", true]], ["wrap", "Nope", lit("U8", 1)], ["wrap", "U8", ["lit", { type: "Bytes", value: "00" }]]]) {
-      expect(outcome(() => evaluate(bad)), JSON.stringify(bad)).toBe("ill-typed");
+      expect(outcome(() => evaluate(bad))).toBe("ill-typed");
     }
   });
 
@@ -317,24 +318,24 @@ describe("widen, wrap, try, to_int, to_nat, max_value and min_value", () => {
   });
 
   it("to_int is any fixed width and to_nat an unsigned one", () => {
-    expect(evaluate(["to_int", lit("I8", -3)])).toMatchObject({ value: -3n, type: "Int" });
-    expect(evaluate(["to_int", lit("U64", "18446744073709551615")])).toMatchObject({ value: 18446744073709551615n, type: "Int" });
-    expect(evaluate(["to_nat", lit("U32", 7)])).toMatchObject({ value: 7n, type: "Nat" });
+    expectMatchObject(evaluate(["to_int", lit("I8", -3)]), { value: -3n, type: "Int" });
+    expectMatchObject(evaluate(["to_int", lit("U64", "18446744073709551615")]), { value: 18446744073709551615n, type: "Int" });
+    expectMatchObject(evaluate(["to_nat", lit("U32", 7)]), { value: 7n, type: "Nat" });
     for (const bad of [["to_nat", lit("I8", 1)], ["to_int", ["lit", true]], ["to_nat", lit("Nat", 1)], ["to_int", lit("Nat", 1)], ["to_int"], ["to_nat", lit("U8", 1), lit("U8", 1)]]) {
-      expect(outcome(() => evaluate(bad)), JSON.stringify(bad)).toBe("ill-typed");
+      expect(outcome(() => evaluate(bad))).toBe("ill-typed");
     }
   });
 
   it("max_value and min_value are nodes of their own, cost 1, never folded", () => {
     for (const ty of KINDS) {
       const [low, high] = fixedRange(ty.k, ty.w);
-      expect(evaluate(["max_value", name(ty)])).toMatchObject({ value: hostOf(ty, high), type: name(ty), cost: 1 });
-      expect(evaluate(["min_value", name(ty)])).toMatchObject({ value: hostOf(ty, low), type: name(ty), cost: 1 });
+      expectMatchObject(evaluate(["max_value", name(ty)]), { value: hostOf(ty, high), type: name(ty), cost: 1 });
+      expectMatchObject(evaluate(["min_value", name(ty)]), { value: hostOf(ty, low), type: name(ty), cost: 1 });
       expect(boundValue("max_value", ty as Fx)).toBe(hostOf(ty, high));
       expect(boundValue("min_value", ty as Fx)).toBe(hostOf(ty, low));
     }
     for (const bad of [["max_value", "Nat"], ["min_value", "Bool"], ["max_value"], ["max_value", 3], ["max_value", "I64", "I8"], ["max_value", "(U8,U8)"]]) {
-      expect(outcome(() => evaluate(bad)), JSON.stringify(bad)).toBe("ill-typed");
+      expect(outcome(() => evaluate(bad))).toBe("ill-typed");
     }
   });
 });
@@ -349,7 +350,7 @@ describe("checked_add, checked_sub, checked_mul", () => {
         for (const a of values) {
           for (const b of values) {
             const expected = refChecked(tag, ty, a, b);
-            expect(f(hostOf(ty, a), hostOf(ty, b)), `${tag} ${name(ty)} ${a} ${b}`).toBe(expected === undefined ? undefined : hostOf(ty, expected));
+            expect(f(hostOf(ty, a), hostOf(ty, b))).toBe(expected === undefined ? undefined : hostOf(ty, expected));
           }
         }
       }
@@ -380,7 +381,7 @@ describe("div, rem, div_trunc, rem_trunc, imin, imax", () => {
         const f = binaryFixed(tag, ty as Fx) as (a: number | bigint, b: number | bigint) => number | bigint | undefined;
         for (const a of values) for (const b of values) {
           const expected = b === 0n ? undefined : hostOf(ty, tag === "div" ? a / b : a % b);
-          expect(f(hostOf(ty, a), hostOf(ty, b)), `${tag} ${name(ty)} ${a} ${b}`).toBe(expected);
+          expect(f(hostOf(ty, a), hostOf(ty, b))).toBe(expected);
         }
       }
     }
@@ -394,7 +395,7 @@ describe("div, rem, div_trunc, rem_trunc, imin, imax", () => {
         const f = binaryFixed(tag, ty as Fx) as (a: number | bigint, b: number | bigint) => number | bigint | undefined;
         for (const a of values) for (const b of values) {
           const expected = b === 0n || (a === min && b === -1n) ? undefined : hostOf(ty, tag === "div_trunc" ? a / b : a % b);
-          expect(f(hostOf(ty, a), hostOf(ty, b)), `${tag} ${name(ty)} ${a} ${b}`).toBe(expected);
+          expect(f(hostOf(ty, a), hostOf(ty, b))).toBe(expected);
         }
       }
     }
@@ -405,16 +406,16 @@ describe("div, rem, div_trunc, rem_trunc, imin, imax", () => {
     const run = (tag: string, a: string, b: string): Value => evaluate(["unwrap_or", [tag, lit("Int", a), lit("Int", b)], d]).value;
     for (const [a, b] of [["7", "2"], ["-7", "2"], ["7", "-2"], ["-7", "-2"], ["6", "3"], ["-6", "3"], ["0", "5"], ["0", "-5"], ["5", "1"], ["-5", "-1"]]) {
       const [q, r] = refFloor(BigInt(a as string), BigInt(b as string));
-      expect(run("div", a as string, b as string), `div ${a} ${b}`).toBe(q);
-      expect(run("rem", a as string, b as string), `rem ${a} ${b}`).toBe(r);
+      expect(run("div", a as string, b as string)).toBe(q);
+      expect(run("rem", a as string, b as string)).toBe(r);
     }
     expect(run("div", "5", "0")).toBe(99n);
     expect(run("rem", "5", "0")).toBe(99n);
     // two Nat operands give Option<Int>; the default is an Int literal, so no widening is needed
-    expect(evaluate(["unwrap_or", ["rem", lit("Nat", 5), lit("Int", 2)], lit("Int", 0)])).toMatchObject({ value: 1n, type: "Int" });
+    expectMatchObject(evaluate(["unwrap_or", ["rem", lit("Nat", 5), lit("Int", 2)], lit("Int", 0)]), { value: 1n, type: "Int" });
     expect(evaluate(["unwrap_or", ["div", lit("Nat", "18446744073709551615"), lit("Nat", 2)], lit("Int", 0)]).value).toBe(9223372036854775807n);
     // a Nat default widens into the Int payload
-    expect(evaluate(["unwrap_or", ["div", lit("Int", 5), lit("Int", 0)], lit("Nat", 4)])).toMatchObject({ value: 4n, type: "Int" });
+    expectMatchObject(evaluate(["unwrap_or", ["div", lit("Int", 5), lit("Int", 0)], lit("Nat", 4)]), { value: 4n, type: "Int" });
   });
 
   it("refuses a signed pair for div/rem and an unsigned pair for the _trunc forms", () => {
@@ -423,28 +424,28 @@ describe("div, rem, div_trunc, rem_trunc, imin, imax", () => {
       ["div", lit("U8", 1), lit("Int", 1)], ["div", ["lit", true], ["lit", true]],
       ["div_trunc", lit("U8", 1), lit("U8", 1)], ["rem_trunc", lit("I8", 1), lit("I16", 1)], ["div_trunc", lit("Int", 1), lit("Int", 1)],
     ]) {
-      expect(outcome(() => evaluate(bad)), JSON.stringify(bad)).toBe("ill-typed");
+      expect(outcome(() => evaluate(bad))).toBe("ill-typed");
     }
   });
 
   it("imin and imax are exact over Int and Nat and give Int", () => {
-    expect(evaluate(["imin", lit("Int", -3), lit("Nat", 2)])).toMatchObject({ value: -3n, type: "Int" });
-    expect(evaluate(["imax", lit("Int", -3), lit("Nat", 2)])).toMatchObject({ value: 2n, type: "Int" });
+    expectMatchObject(evaluate(["imin", lit("Int", -3), lit("Nat", 2)]), { value: -3n, type: "Int" });
+    expectMatchObject(evaluate(["imax", lit("Int", -3), lit("Nat", 2)]), { value: 2n, type: "Int" });
     expect(evaluate(["imax", lit("Nat", "18446744073709551615"), lit("Nat", 1)]).value).toBe(18446744073709551615n);
     expect(evaluate(["imin", lit("Nat", 4), lit("Nat", 4)]).value).toBe(4n);
     for (const bad of [["imin", lit("U8", 1), lit("U8", 1)], ["imax", lit("Nat", 1), lit("I8", 1)], ["imax", lit("Nat", 1)]]) {
-      expect(outcome(() => evaluate(bad)), JSON.stringify(bad)).toBe("ill-typed");
+      expect(outcome(() => evaluate(bad))).toBe("ill-typed");
     }
   });
 });
 
 describe("be_bytes, le_bytes, from_be, from_le and at", () => {
   it("be_bytes and le_bytes give the two's-complement bytes, typed Bytes<w/8>", () => {
-    expect(evaluate(["be_bytes", lit("U32", "16909060")])).toMatchObject({ value: Uint8Array.of(1, 2, 3, 4), type: "Bytes<4>" });
-    expect(evaluate(["le_bytes", lit("U32", "16909060")])).toMatchObject({ value: Uint8Array.of(4, 3, 2, 1), type: "Bytes<4>" });
-    expect(evaluate(["be_bytes", lit("I16", -2)])).toMatchObject({ value: Uint8Array.of(0xff, 0xfe), type: "Bytes<2>" });
-    expect(evaluate(["le_bytes", lit("I64", -2)])).toMatchObject({ value: Uint8Array.of(0xfe, 255, 255, 255, 255, 255, 255, 255), type: "Bytes<8>" });
-    expect(evaluate(["be_bytes", lit("U8", 7)])).toMatchObject({ value: Uint8Array.of(7), type: "Bytes<1>" });
+    expectMatchObject(evaluate(["be_bytes", lit("U32", "16909060")]), { value: Uint8Array.of(1, 2, 3, 4), type: "Bytes<4>" });
+    expectMatchObject(evaluate(["le_bytes", lit("U32", "16909060")]), { value: Uint8Array.of(4, 3, 2, 1), type: "Bytes<4>" });
+    expectMatchObject(evaluate(["be_bytes", lit("I16", -2)]), { value: Uint8Array.of(0xff, 0xfe), type: "Bytes<2>" });
+    expectMatchObject(evaluate(["le_bytes", lit("I64", -2)]), { value: Uint8Array.of(0xfe, 255, 255, 255, 255, 255, 255, 255), type: "Bytes<8>" });
+    expectMatchObject(evaluate(["be_bytes", lit("U8", 7)]), { value: Uint8Array.of(7), type: "Bytes<1>" });
     expect(outcome(() => evaluate(["be_bytes", lit("Nat", 1)]))).toBe("ill-typed");
   });
 
@@ -454,7 +455,7 @@ describe("be_bytes, le_bytes, from_be, from_le and at", () => {
         const host = hostOf(ty, a);
         for (const [pack, unpack] of [["be_bytes", "from_be"], ["le_bytes", "from_le"]] as const) {
           const out = evaluate([unpack, name(ty), [pack, lit(name(ty), String(a))]]);
-          expect(out.value, `${unpack} ${name(ty)} ${a}`).toBe(host);
+          expect(out.value).toBe(host);
           expect(out.type).toBe(name(ty));
         }
       }
@@ -494,9 +495,9 @@ describe("be_bytes, le_bytes, from_be, from_le and at", () => {
     expect(at(lit("Nat", 3))).toBe(99);
     expect(at(lit("Int", -1))).toBe(99);
     expect(at(lit("Nat", "18446744073709551615"))).toBe(99);
-    expect(evaluate(["unwrap_or", ["at", ["var", "b"], lit("Nat", 1)], lit("U8", 99)], [["b", "Bytes<3>", Uint8Array.of(10, 20, 30)]])).toMatchObject({ value: 20, type: "U8" });
+    expectMatchObject(evaluate(["unwrap_or", ["at", ["var", "b"], lit("Nat", 1)], lit("U8", 99)], [["b", "Bytes<3>", Uint8Array.of(10, 20, 30)]]), { value: 20, type: "U8" });
     for (const bad of [["at", ["var", "b"], lit("U8", 0)], ["at", lit("U8", 1), lit("Nat", 0)], ["at", ["var", "b"]]]) {
-      expect(outcome(() => evaluate(bad, b)), JSON.stringify(bad)).toBe("ill-typed");
+      expect(outcome(() => evaluate(bad, b))).toBe("ill-typed");
     }
   });
 });
@@ -543,7 +544,7 @@ describe("unwrap_or and the intermediate Option", () => {
       ["ok", ["div", lit("Int", 1), lit("Int", 1)]],
     ]) {
       const error = refusal(ir);
-      expect([error?.code, error?.level], JSON.stringify(ir)).toEqual(["level-missing", "ir.data"]);
+      expect([error?.code, error?.level]).toEqual(["level-missing", "ir.data"]);
     }
     // the consumer's own operand is fine, whatever stands under it
     expect(refusal(["unwrap_or", ["checked_add", lit("U8", 1), lit("U8", 1)], lit("U8", 0)])).toBeUndefined();
@@ -567,7 +568,7 @@ describe("unwrap_or and the intermediate Option", () => {
         }
         return undefined;
       })();
-      expect([error?.code, error?.level], target).toEqual(["level-missing", "ir.data"]);
+      expect([error?.code, error?.level]).toEqual(["level-missing", "ir.data"]);
     }
   });
 });
@@ -577,7 +578,7 @@ describe("the levels of the tags", () => {
     const noFixed = program({ levels: ["ir.core", "ir.tuple"] });
     const noTuple = program({ levels: ["ir.core", "ir.fixed"] });
     for (const ir of [["bit_not", lit("U8", 1)], ["unwrap_or", ["try", "U8", lit("Int", 1)], lit("U8", 0)], ["max_value", "U8"], ["widen", "U16", lit("U8", 1)]]) {
-      expect(outcome(() => evaluate(ir, [], noFixed)), JSON.stringify(ir)).toBe("level-missing");
+      expect(outcome(() => evaluate(ir, [], noFixed))).toBe("level-missing");
     }
     expect(outcome(() => evaluate(["tuple", [lit("U8", 1), lit("U8", 2)]], [], noTuple))).toBe("level-missing");
     expect(outcome(() => evaluate(["bit_not", lit("U8", 1)], [], noTuple))).toBe("ok");

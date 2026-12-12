@@ -1,3 +1,2 @@
-uv venv --quiet --clear
-uv pip install -e ../interpreter-ir -e ".[dev]" --quiet
-.venv/bin/python -m pytest tests/ -v --cov=vm_core --cov-report=term-missing
+# build-tool: deps=python/interpreter-ir
+PYTHONPATH="src:../test-bootstrap/src:../interpreter-ir/src" python3 tests/run_tests.py

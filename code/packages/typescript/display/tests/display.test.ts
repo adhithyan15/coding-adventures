@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { DisplayDriver, DisplaySnapshot, defaultDisplayConfig, BYTES_PER_CELL, makeAttribute, ColorWhite, ColorBlue } from "../src/index.js";
 
 function makeDriver(cols = 40, rows = 10) {

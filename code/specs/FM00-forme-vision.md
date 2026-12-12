@@ -1,6 +1,9 @@
 # FM00 — Forme: A Universal Authoring Pipeline
 
-> **Status:** Vision document. Not yet a build-ready spec.
+> **Status:** Long-range vision. The build-ready contracts are the numbered
+> companion specs (FM01-FM09), which are implemented; the delivery ledger is the
+> [completion roadmap](FM00-forme-completion-roadmap.md) (all 76 items done as
+> of its 2026-10-25 audit). This document itself is not a build-ready spec.
 > **Working name:** "Forme" — a printer's term for the locked block of type
 > ready to go on the press. Provisional; can be renamed in one pass.
 > **Spec prefix:** `FM`. Also provisional.

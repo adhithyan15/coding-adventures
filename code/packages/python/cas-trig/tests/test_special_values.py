@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-import pytest
+from _harness import register_module_tests
+from coding_adventures_test_bootstrap import Suite, run_main
 from symbolic_ir import IRApply, IRInteger, IRRational, IRSymbol
 
 from cas_trig.special_values import lookup_special_value
@@ -183,3 +184,14 @@ def test_unrecognised_function_returns_none() -> None:
     """Unrecognised function name returns None."""
     result = lookup_special_value("Exp", PI)
     assert result is None
+
+
+def register_tests(suite: Suite) -> None:
+    """Register all special-value lookup tests into ``suite``."""
+    register_module_tests(suite, "special_values", globals())
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))

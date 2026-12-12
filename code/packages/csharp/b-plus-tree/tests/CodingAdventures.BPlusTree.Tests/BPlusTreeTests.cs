@@ -1,195 +1,226 @@
+using System.Text;
 using CodingAdventures.BPlusTree;
+using CodingAdventures.TestBootstrap.L0;
+using static CodingAdventures.TestBootstrap.L0.Assertions;
 
 namespace CodingAdventures.BPlusTree.Tests;
 
-public sealed class BPlusTreeTests
+/// <summary>
+/// Standalone Level 0 TAP v14 test runner for <see cref="BPlusTree{TKey, TValue}"/>.
+/// Verifies leaf splitting, linked-leaf range/full scans, deletion, null-value
+/// retention, null-key rejection, and randomized parity against <see cref="SortedDictionary{TKey, TValue}"/>.
+/// </summary>
+public static class BPlusTreeTests
 {
-    [Fact]
-    public void ConstructorRejectsInvalidMinimumDegree()
+    public static int Main(string[] args)
     {
-        Assert.Throws<ArgumentOutOfRangeException>(() => new BPlusTree<int, string>(1));
-
-        var tree = new BPlusTree<int, string>();
-        Assert.Equal(2, tree.MinimumDegree);
-        Assert.Equal(0, tree.Count);
-        Assert.Equal(0, tree.Size);
-        Assert.True(tree.IsEmpty);
-        Assert.Equal(0, tree.Height());
-        Assert.True(tree.IsValid());
-    }
-
-    [Fact]
-    public void InsertSearchAndUpdateKeepSizeStable()
-    {
-        var tree = new BPlusTree<int, string>(3);
-        foreach (var key in new[] { 10, 5, 20, 1, 15, 30 })
+        try
         {
-            tree.Insert(key, $"v{key}");
+            Console.OutputEncoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
+        }
+        catch (IOException)
+        {
+            // RunMain reports unusable standard output cleanly.
         }
 
-        tree.Insert(15, "updated");
-
-        Assert.Equal(6, tree.Count);
-        Assert.True(tree.Contains(20));
-        Assert.False(tree.Contains(99));
-        Assert.Equal("updated", tree.Search(15));
-        Assert.Null(tree.Search(99));
-        Assert.True(tree.IsValid());
+        return RunMain.Run(BuildSuite(), args);
     }
 
-    [Fact]
-    public void ContainsHandlesNullValues()
+    public static Suite BuildSuite()
     {
-        var tree = new BPlusTree<int, string?>();
+        Suite suite = new();
 
-        tree.Insert(42, null);
-
-        Assert.True(tree.Contains(42));
-        Assert.Null(tree.Search(42));
-        Assert.True(tree.IsValid());
-    }
-
-    [Fact]
-    public void NullKeysAreRejected()
-    {
-        var tree = new BPlusTree<string, int>();
-
-        Assert.Throws<ArgumentNullException>(() => tree.Insert(null!, 1));
-        Assert.Throws<ArgumentNullException>(() => tree.Search(null!));
-        Assert.Throws<ArgumentNullException>(() => tree.Contains(null!));
-        Assert.Throws<ArgumentNullException>(() => tree.Delete(null!));
-        Assert.Throws<ArgumentNullException>(() => tree.RangeScan(null!, "z"));
-        Assert.Throws<ArgumentNullException>(() => tree.RangeScan("a", null!));
-    }
-
-    [Fact]
-    public void SequentialInsertsSplitLeavesAndTraverseSorted()
-    {
-        var tree = new BPlusTree<int, string>(2);
-        for (var key = 1; key <= 3; key++)
+        suite.Add("b-plus-tree/constructor-rejects-invalid-degree", _ =>
         {
-            tree.Insert(key, $"v{key}");
-        }
+            Expect(() => new BPlusTree<int, string>(1)).ToThrow<ArgumentOutOfRangeException>();
 
-        Assert.Equal(0, tree.Height());
+            BPlusTree<int, string> tree = new();
+            Expect(tree.MinimumDegree).ToBe(2);
+            Expect(tree.Count).ToBe(0);
+            Expect(tree.Size).ToBe(0);
+            Expect(tree.IsEmpty).ToBeTrue();
+            Expect(tree.Height()).ToBe(0);
+            Expect(tree.IsValid()).ToBeTrue();
+            return Verdict.Pass;
+        });
 
-        for (var key = 4; key <= 50; key++)
+        suite.Add("b-plus-tree/insert-search-and-update", _ =>
         {
-            tree.Insert(key, $"v{key}");
-            Assert.True(tree.IsValid());
-        }
-
-        Assert.True(tree.Height() >= 2);
-        Assert.Equal(Enumerable.Range(1, 50), tree.FullScan().Select(entry => entry.Key));
-        Assert.Equal(tree.FullScan().Select(entry => entry.Key), tree.Select(entry => entry.Key));
-    }
-
-    [Fact]
-    public void RangeScanIsInclusiveAndRejectsInvertedBounds()
-    {
-        var tree = new BPlusTree<int, string>(2);
-        foreach (var key in new[] { 9, 3, 7, 1, 5, 2, 8, 4, 6, 10 })
-        {
-            tree.Insert(key, $"v{key}");
-        }
-
-        Assert.Equal(new[] { 3, 4, 5, 6, 7 }, tree.RangeScan(3, 7).Select(entry => entry.Key));
-        Assert.Equal(new[] { 3, 4, 5, 6, 7 }, tree.RangeQuery(3, 7).Select(entry => entry.Key));
-        Assert.Empty(tree.RangeScan(11, 20));
-        Assert.Throws<ArgumentException>(() => tree.RangeScan(7, 3));
-    }
-
-    [Fact]
-    public void MinMaxAndEmptyEdgesBehavePredictably()
-    {
-        var tree = new BPlusTree<int, string>();
-
-        Assert.Throws<InvalidOperationException>(() => tree.MinKey());
-        Assert.Throws<InvalidOperationException>(() => tree.MaxKey());
-        Assert.Empty(tree.FullScan());
-        Assert.Empty(tree.InOrder());
-        Assert.Empty(tree.RangeScan(1, 10));
-        Assert.Equal("BPlusTree(t=2, size=0, height=0)", tree.ToString());
-
-        tree.Insert(20, "twenty");
-        tree.Insert(10, "ten");
-        tree.Insert(30, "thirty");
-
-        Assert.Equal(10, tree.MinKey());
-        Assert.Equal(30, tree.MaxKey());
-        Assert.Equal("BPlusTree(t=2, size=3, height=0)", tree.ToString());
-    }
-
-    [Fact]
-    public void DeleteRemovesKeysAndMissingDeleteIsNoOp()
-    {
-        var tree = new BPlusTree<int, string>(2);
-        for (var key = 1; key <= 25; key++)
-        {
-            tree.Insert(key, $"v{key}");
-        }
-
-        foreach (var key in new[] { 7, 12, 1, 25, 13, 14, 15, 16, 17, 18 })
-        {
-            tree.Delete(key);
-            Assert.False(tree.Contains(key));
-            Assert.True(tree.IsValid());
-        }
-
-        tree.Delete(99);
-
-        Assert.Equal(15, tree.Count);
-        Assert.Equal(2, tree.MinKey());
-        Assert.Equal(24, tree.MaxKey());
-        Assert.True(tree.Height() > 0);
-    }
-
-    [Fact]
-    public void MultipleMinimumDegreesStayValid()
-    {
-        foreach (var degree in new[] { 2, 3, 5, 8 })
-        {
-            var tree = new BPlusTree<int, string>(degree);
-            for (var key = 100; key >= 1; key--)
+            BPlusTree<int, string> tree = new(3);
+            foreach (int key in new[] { 10, 5, 20, 1, 15, 30 })
             {
                 tree.Insert(key, $"v{key}");
             }
 
-            Assert.True(tree.IsValid());
-            Assert.Equal(Enumerable.Range(1, 100), tree.FullScan().Select(entry => entry.Key));
-        }
-    }
+            tree.Insert(15, "updated");
 
-    [Fact]
-    public void StressMatchesSortedDictionary()
-    {
-        var tree = new BPlusTree<int, string?>(3);
-        var reference = new SortedDictionary<int, string?>();
-        var random = new Random(1234);
+            Expect(tree.Count).ToBe(6);
+            Expect(tree.Contains(20)).ToBeTrue();
+            Expect(tree.Contains(99)).ToBeFalse();
+            Expect(tree.Search(15)).ToBe("updated");
+            Expect(tree.Search(99)).ToBeNull();
+            Expect(tree.IsValid()).ToBeTrue();
+            return Verdict.Pass;
+        });
 
-        for (var step = 0; step < 500; step++)
+        suite.Add("b-plus-tree/contains-handles-null-values", _ =>
         {
-            var key = random.Next(200);
-            if (random.Next(4) == 0)
+            BPlusTree<int, string?> tree = new();
+
+            tree.Insert(42, null);
+
+            Expect(tree.Contains(42)).ToBeTrue();
+            Expect(tree.Search(42)).ToBeNull();
+            Expect(tree.IsValid()).ToBeTrue();
+            return Verdict.Pass;
+        });
+
+        suite.Add("b-plus-tree/null-keys-rejected", _ =>
+        {
+            BPlusTree<string, int> tree = new();
+
+            Expect(() => tree.Insert(null!, 1)).ToThrow<ArgumentNullException>();
+            Expect(() => tree.Search(null!)).ToThrow<ArgumentNullException>();
+            Expect(() => tree.Contains(null!)).ToThrow<ArgumentNullException>();
+            Expect(() => tree.Delete(null!)).ToThrow<ArgumentNullException>();
+            Expect(() => tree.RangeScan(null!, "z")).ToThrow<ArgumentNullException>();
+            Expect(() => tree.RangeScan("a", null!)).ToThrow<ArgumentNullException>();
+            return Verdict.Pass;
+        });
+
+        suite.Add("b-plus-tree/sequential-inserts-split-and-traverse", _ =>
+        {
+            BPlusTree<int, string> tree = new(2);
+            for (int key = 1; key <= 3; key++)
+            {
+                tree.Insert(key, $"v{key}");
+            }
+
+            Expect(tree.Height()).ToBe(0);
+
+            for (int key = 4; key <= 50; key++)
+            {
+                tree.Insert(key, $"v{key}");
+                Expect(tree.IsValid()).ToBeTrue();
+            }
+
+            Expect(tree.Height()).ToBeGreaterThanOrEqual(2);
+            Expect(tree.FullScan().Select(entry => entry.Key)).ToEqual(Enumerable.Range(1, 50));
+            Expect(tree.Select(entry => entry.Key)).ToEqual(tree.FullScan().Select(entry => entry.Key));
+            return Verdict.Pass;
+        });
+
+        suite.Add("b-plus-tree/range-scan-inclusive-and-rejects-inverted", _ =>
+        {
+            BPlusTree<int, string> tree = new(2);
+            foreach (int key in new[] { 9, 3, 7, 1, 5, 2, 8, 4, 6, 10 })
+            {
+                tree.Insert(key, $"v{key}");
+            }
+
+            Expect(tree.RangeScan(3, 7).Select(entry => entry.Key)).ToEqual(new[] { 3, 4, 5, 6, 7 });
+            Expect(tree.RangeQuery(3, 7).Select(entry => entry.Key)).ToEqual(new[] { 3, 4, 5, 6, 7 });
+            Expect(tree.RangeScan(11, 20)).ToHaveLength(0);
+            Expect(() => tree.RangeScan(7, 3)).ToThrow<ArgumentException>();
+            return Verdict.Pass;
+        });
+
+        suite.Add("b-plus-tree/min-max-and-empty-edges", _ =>
+        {
+            BPlusTree<int, string> tree = new();
+
+            Expect(() => tree.MinKey()).ToThrow<InvalidOperationException>();
+            Expect(() => tree.MaxKey()).ToThrow<InvalidOperationException>();
+            Expect(tree.FullScan()).ToHaveLength(0);
+            Expect(tree.InOrder()).ToHaveLength(0);
+            Expect(tree.RangeScan(1, 10)).ToHaveLength(0);
+            Expect(tree.ToString()).ToBe("BPlusTree(t=2, size=0, height=0)");
+
+            tree.Insert(20, "twenty");
+            tree.Insert(10, "ten");
+            tree.Insert(30, "thirty");
+
+            Expect(tree.MinKey()).ToBe(10);
+            Expect(tree.MaxKey()).ToBe(30);
+            Expect(tree.ToString()).ToBe("BPlusTree(t=2, size=3, height=0)");
+            return Verdict.Pass;
+        });
+
+        suite.Add("b-plus-tree/delete-removes-keys-and-missing-noop", _ =>
+        {
+            BPlusTree<int, string> tree = new(2);
+            for (int key = 1; key <= 25; key++)
+            {
+                tree.Insert(key, $"v{key}");
+            }
+
+            foreach (int key in new[] { 7, 12, 1, 25, 13, 14, 15, 16, 17, 18 })
             {
                 tree.Delete(key);
-                reference.Remove(key);
-            }
-            else
-            {
-                var value = random.Next(5) == 0 ? null : $"v{step}";
-                tree.Insert(key, value);
-                reference[key] = value;
+                Expect(tree.Contains(key)).ToBeFalse();
+                Expect(tree.IsValid()).ToBeTrue();
             }
 
-            Assert.Equal(reference.Count, tree.Count);
-            Assert.True(tree.IsValid());
-            Assert.Equal(reference.Keys, tree.FullScan().Select(entry => entry.Key));
-            foreach (var entry in reference)
+            tree.Delete(99);
+
+            Expect(tree.Count).ToBe(15);
+            Expect(tree.MinKey()).ToBe(2);
+            Expect(tree.MaxKey()).ToBe(24);
+            Expect(tree.Height()).ToBeGreaterThan(0);
+            return Verdict.Pass;
+        });
+
+        suite.Add("b-plus-tree/multiple-minimum-degrees-stay-valid", _ =>
+        {
+            foreach (int degree in new[] { 2, 3, 5, 8 })
             {
-                Assert.True(tree.Contains(entry.Key));
-                Assert.Equal(entry.Value, tree.Search(entry.Key));
+                BPlusTree<int, string> tree = new(degree);
+                for (int key = 100; key >= 1; key--)
+                {
+                    tree.Insert(key, $"v{key}");
+                }
+
+                Expect(tree.IsValid()).ToBeTrue();
+                Expect(tree.FullScan().Select(entry => entry.Key)).ToEqual(Enumerable.Range(1, 100));
             }
-        }
+
+            return Verdict.Pass;
+        });
+
+        suite.Add("b-plus-tree/stress-matches-sorted-dictionary", _ =>
+        {
+            BPlusTree<int, string?> tree = new(3);
+            SortedDictionary<int, string?> reference = new();
+            Random random = new(1234);
+
+            for (int step = 0; step < 500; step++)
+            {
+                int key = random.Next(200);
+                if (random.Next(4) == 0)
+                {
+                    tree.Delete(key);
+                    reference.Remove(key);
+                }
+                else
+                {
+                    string? value = random.Next(5) == 0 ? null : $"v{step}";
+                    tree.Insert(key, value);
+                    reference[key] = value;
+                }
+
+                Expect(tree.Count).ToBe(reference.Count);
+                Expect(tree.IsValid()).ToBeTrue();
+                Expect(tree.FullScan().Select(entry => entry.Key)).ToEqual(reference.Keys);
+                foreach (KeyValuePair<int, string?> entry in reference)
+                {
+                    Expect(tree.Contains(entry.Key)).ToBeTrue();
+                    Expect(tree.Search(entry.Key)).ToBe(entry.Value);
+                }
+            }
+
+            return Verdict.Pass;
+        });
+
+        return suite;
     }
 }

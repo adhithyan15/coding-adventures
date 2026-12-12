@@ -2508,11 +2508,81 @@
     "squash_merge_commit": null,
     "entries": [
       {
+        "path": "code/packages/python/dsp-filters/pyproject.toml",
+        "historical_blob_oid": "6da77a063cf409bcac2195d28eb7e9a85a21d7de",
+        "comparison_base_blob_oid": "6da77a063cf409bcac2195d28eb7e9a85a21d7de",
+        "reviewed_current_blob_oid": "8f3b702fe7df213fde8c228917c7a2dd577d2f75",
+        "reason": "PORT-PY-15: remove pytest/pytest-cov dev deps and ini options after porting to python/test-bootstrap"
+      },
+      {
+        "path": "code/packages/python/dsp-filters/tests/test_biquad_sos.py",
+        "historical_blob_oid": "34a7e4260bf171d5fe060939129cc9b16cd231a5",
+        "comparison_base_blob_oid": "34a7e4260bf171d5fe060939129cc9b16cd231a5",
+        "reviewed_current_blob_oid": "db3e22d2b5e9a40f2cc49f986b6f07c77aff043e",
+        "reason": "PORT-PY-15: port test_biquad_sos off pytest onto python/test-bootstrap Suite"
+      },
+      {
+        "path": "code/packages/python/dsp-filters/tests/test_checked_biquad.py",
+        "historical_blob_oid": "fa18da22b2cdc14cec2b07b608ce95b9e1eb0ed0",
+        "comparison_base_blob_oid": "fa18da22b2cdc14cec2b07b608ce95b9e1eb0ed0",
+        "reviewed_current_blob_oid": "712fd202adaf49630866d13907bade3b1d6f9119",
+        "reason": "PORT-PY-15: port test_checked_biquad off pytest onto python/test-bootstrap Suite"
+      },
+      {
         "path": "code/packages/python/dsp-filters/tests/test_checked_properties.py",
         "historical_blob_oid": "1da57c34cbda39c1f7fc18fe370849ff663a682e",
         "comparison_base_blob_oid": "1da57c34cbda39c1f7fc18fe370849ff663a682e",
-        "reviewed_current_blob_oid": "7fee8185e7d6381a36850b9e7ba9d719e0b6b1a5",
-        "reason": "VER06d fuzz engine upgrade: faulty-target campaign uses the engine's own dedup and minimiser"
+        "reviewed_current_blob_oid": "40a0a25a3675664c9f30828e0e3cdcefa96eb3b1",
+        "reason": "VER06d fuzz engine upgrade and PORT-PY-15 port off pytest onto python/test-bootstrap Suite"
+      },
+      {
+        "path": "code/packages/python/dsp-filters/tests/test_design.py",
+        "historical_blob_oid": "b89e33f5ec16ef9c923ee2c8ab5c5a46185e3335",
+        "comparison_base_blob_oid": "b89e33f5ec16ef9c923ee2c8ab5c5a46185e3335",
+        "reviewed_current_blob_oid": "b7c5f73a13c7e47f0691af2c729caa315433a970",
+        "reason": "PORT-PY-15: port test_design off pytest onto python/test-bootstrap Suite"
+      },
+      {
+        "path": "code/packages/python/dsp-filters/tests/test_designer_normalization.py",
+        "historical_blob_oid": "1483c4f76fcc8da59fd7ea14eea05c4a5b6d4a9b",
+        "comparison_base_blob_oid": "1483c4f76fcc8da59fd7ea14eea05c4a5b6d4a9b",
+        "reviewed_current_blob_oid": "fecc4bb8a7e6f1345f523358afad15041b481252",
+        "reason": "PORT-PY-15: port test_designer_normalization off pytest onto python/test-bootstrap Suite"
+      },
+      {
+        "path": "code/packages/python/dsp-filters/tests/test_fir.py",
+        "historical_blob_oid": "be5f91cffd1553fc1bf00b3ea7263e9d4d140732",
+        "comparison_base_blob_oid": "be5f91cffd1553fc1bf00b3ea7263e9d4d140732",
+        "reviewed_current_blob_oid": "61ef41ca66905278018804ae04bca2d3e860f311",
+        "reason": "PORT-PY-15: register test_fir on python/test-bootstrap Suite"
+      },
+      {
+        "path": "code/packages/python/dsp-filters/tests/test_hostile_inputs.py",
+        "historical_blob_oid": "5742ddaed68c84d36b44f427660b41f302c3137e",
+        "comparison_base_blob_oid": "5742ddaed68c84d36b44f427660b41f302c3137e",
+        "reviewed_current_blob_oid": "53374582ebc4586da42c86b26a4c3baa5c150acb",
+        "reason": "PORT-PY-15: port test_hostile_inputs off pytest onto python/test-bootstrap Suite"
+      },
+      {
+        "path": "code/packages/python/dsp-filters/tests/test_iir.py",
+        "historical_blob_oid": "1dff75ac5978fdd8acaa72e0d1bf5b6c7937b754",
+        "comparison_base_blob_oid": "1dff75ac5978fdd8acaa72e0d1bf5b6c7937b754",
+        "reviewed_current_blob_oid": "d57c5c0f6bf78e8ae1e67960e443280e8e9aa149",
+        "reason": "PORT-PY-15: register test_iir on python/test-bootstrap Suite"
+      },
+      {
+        "path": "code/packages/python/dsp-filters/tests/test_pbt.py",
+        "historical_blob_oid": "3371cb6dbbcb35bb8c02ad1a55a8efe23396e175",
+        "comparison_base_blob_oid": "3371cb6dbbcb35bb8c02ad1a55a8efe23396e175",
+        "reviewed_current_blob_oid": "69bef7373e8e07a4f179367200efff8dce48db3e",
+        "reason": "PORT-PY-15: register test_pbt on python/test-bootstrap Suite"
+      },
+      {
+        "path": "code/packages/python/dsp-filters/tests/test_shared_conformance.py",
+        "historical_blob_oid": "c50800453287466bec953c1e8b477ba90dd028f1",
+        "comparison_base_blob_oid": "c50800453287466bec953c1e8b477ba90dd028f1",
+        "reviewed_current_blob_oid": "369be3e21aeb94b50a58b1675628ba4901924c0b",
+        "reason": "PORT-PY-15: port test_shared_conformance off pytest onto python/test-bootstrap Suite"
       },
       {
         "path": "code/packages/python/test-bootstrap/src/coding_adventures_test_bootstrap/fuzz.py",
@@ -2553,7 +2623,7 @@
         "path": "code/scripts/validate_dsp_filter_assurance_inventory.py",
         "historical_blob_oid": null,
         "comparison_base_blob_oid": "d209f13418af5fb17b582b7c78989dc5416a84f9",
-        "reviewed_current_blob_oid": "db3304142fe4a2d65e06a110c9c9e270cc877486",
+        "reviewed_current_blob_oid": "997ee3dd05f12dab71b99fc762d9d442869ad94f",
         "reason": "AF-04c1 committed-HEAD source-drift checker"
       }
     ]

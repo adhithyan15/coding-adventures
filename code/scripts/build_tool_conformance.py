@@ -16,6 +16,7 @@ import binascii
 import fnmatch
 import hashlib
 import json
+import math
 import os
 import posixpath
 import re
@@ -60,6 +61,7 @@ CLI_MAX_ARGUMENT_CHARACTERS = 256
 CLI_MAX_ARGUMENT_BYTES = 4096
 MAX_DECLARED_SOURCE_MATCH_WORK = 50_000_000
 MAX_DIFF_SELECTION_MATCH_WORK = 50_000_000
+MAX_SCHEMA_CACHE_KEY_BYTES = 128 * 1024
 # Package-local metadata for the `metadata_policy: "package_local"` variant of
 # diff selection.  These package-root files are checked by the package's own
 # BUILD but read by no dependent's build or tests (the repository-wide evidence
@@ -2263,6 +2265,85 @@ def preflight_workspace(case: dict[str, Any]) -> list[WorkspaceFile]:
     return sorted(staged_files, key=lambda entry: entry.path.casefold())
 
 
+class _SchemaSnapshotIneligible(Exception):
+    """The caller supplied a schema that is not an exact JSON tree."""
+
+
+def _detach_schema_json(value: Any) -> Any:
+    """Copy exact JSON built-ins without retaining aliases to caller data."""
+
+    value_type = type(value)
+    if value_type is dict:
+        detached: dict[str, Any] = {}
+        for key, item in value.items():
+            if type(key) is not str:
+                raise _SchemaSnapshotIneligible
+            detached[key] = _detach_schema_json(item)
+        return detached
+    if value_type is list:
+        return [_detach_schema_json(item) for item in value]
+    if (
+        value is None
+        or value_type is bool
+        or value_type is int
+        or value_type is str
+    ):
+        return value
+    if value_type is float and math.isfinite(value):
+        return value
+    raise _SchemaSnapshotIneligible
+
+
+def _schema_snapshot(schema: Any) -> tuple[Any, bytes] | None:
+    """Return a detached JSON schema and its ordered compact UTF-8 key."""
+
+    try:
+        detached = _detach_schema_json(schema)
+        snapshot = json.dumps(
+            detached,
+            ensure_ascii=False,
+            separators=(",", ":"),
+            allow_nan=False,
+        ).encode("utf-8")
+    except (
+        _SchemaSnapshotIneligible,
+        UnicodeEncodeError,
+        ValueError,
+        RecursionError,
+    ):
+        # Preserve the legacy validation path for values that cannot be keyed
+        # without coercion. This catch intentionally ends before validation.
+        return None
+    return detached, snapshot
+
+
+def _reject_external_schema_refs(value: Any) -> None:
+    if isinstance(value, dict):
+        for keyword in ("$ref", "$dynamicRef"):
+            reference = value.get(keyword)
+            if isinstance(reference, str) and not reference.startswith("#"):
+                raise ConformanceError(
+                    "SCHEMA_REFERENCE_FORBIDDEN",
+                    f"external schema reference is forbidden: {reference}",
+                )
+        for item in value.values():
+            _reject_external_schema_refs(item)
+    elif isinstance(value, list):
+        for item in value:
+            _reject_external_schema_refs(item)
+
+
+@lru_cache(maxsize=16)
+def _check_schema_metadata(snapshot: bytes) -> None:
+    """Cache only successful ref scans and Draft 2020-12 schema checks."""
+
+    import jsonschema
+
+    schema = json.loads(snapshot)
+    _reject_external_schema_refs(schema)
+    jsonschema.Draft202012Validator.check_schema(schema)
+
+
 def _schema_errors(
     instance: dict[str, Any],
     schema: dict[str, Any],
@@ -2275,25 +2356,20 @@ def _schema_errors(
             "install jsonschema==4.26.0 to validate conformance documents",
         ) from error
 
-    def reject_external_refs(value: Any) -> None:
-        if isinstance(value, dict):
-            for keyword in ("$ref", "$dynamicRef"):
-                reference = value.get(keyword)
-                if isinstance(reference, str) and not reference.startswith("#"):
-                    raise ConformanceError(
-                        "SCHEMA_REFERENCE_FORBIDDEN",
-                        f"external schema reference is forbidden: {reference}",
-                    )
-            for item in value.values():
-                reject_external_refs(item)
-        elif isinstance(value, list):
-            for item in value:
-                reject_external_refs(item)
-
-    reject_external_refs(schema)
+    snapshot = _schema_snapshot(schema)
     try:
-        jsonschema.Draft202012Validator.check_schema(schema)
-        validator = jsonschema.Draft202012Validator(schema)
+        if snapshot is None:
+            validation_schema = schema
+            _reject_external_schema_refs(validation_schema)
+            jsonschema.Draft202012Validator.check_schema(validation_schema)
+        else:
+            validation_schema, snapshot_bytes = snapshot
+            if len(snapshot_bytes) <= MAX_SCHEMA_CACHE_KEY_BYTES:
+                _check_schema_metadata(snapshot_bytes)
+            else:
+                _reject_external_schema_refs(validation_schema)
+                jsonschema.Draft202012Validator.check_schema(validation_schema)
+        validator = jsonschema.Draft202012Validator(validation_schema)
         errors = sorted(
             validator.iter_errors(instance),
             key=lambda error: [str(part) for part in error.absolute_path],
@@ -6008,7 +6084,9 @@ def _build_parser() -> argparse.ArgumentParser:
         "sync-boundary",
         help=(
             "Regenerate the repository-source-input boundary, its C#/Swift "
-            "projections and every pinned digest from the repository."
+            "projections and every pinned boundary and language-registry "
+            "digest (plus the byte copies of the registry JSON); verify, but "
+            "never rewrite, the generated registry data embeds."
         ),
     )
     sync_parser.add_argument(

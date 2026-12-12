@@ -8,7 +8,7 @@ import shutil
 import sys
 import tempfile
 
-import pytest
+import _harness as pytest
 from helpers import CORPUS_DIR, REPO_ROOT, new_library
 
 from coding_adventures_warrant_corpus import RunConfig, execute, load_corpus, prepare

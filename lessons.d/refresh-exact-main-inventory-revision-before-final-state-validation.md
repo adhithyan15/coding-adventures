@@ -1,3 +1,7 @@
+---
+category: Repo policy / workflow reminders
+---
+
 # Refresh exact-main inventory revision before final state validation
 
 The remote-tracking `origin/main` advanced during the final validation window,

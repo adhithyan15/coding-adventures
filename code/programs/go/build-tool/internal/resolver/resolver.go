@@ -630,15 +630,10 @@ func isDartPackageIdentifier(value string) bool {
 //	a value spanning lines in [dependencies.a]     may misread     refuses
 //	a backslash in a link-table value              may misread     refuses
 //
-// (The strict reader runs after this one, in resolveTestTriggers; its
-// refusal still fails the whole resolution, so the order does not matter.)
-//
-// What is NOT backstopped is the reader's own cost and size, because it runs
-// first: it reads the manifest with the strict reader's guard (a regular
-// file of at most 1 MiB) and refuses one entry continuing past
-// maxCargoEntryLines lines or maxCargoEntryBytes bytes, so a crafted
-// manifest can neither exhaust memory nor (with the linear join below) time.
-// Both refusals are *CargoManifestError, like the strict reader's.
+// The full resolver strictly admits selected Cargo roots before package-name
+// lookup and graph construction. This helper remains available to focused
+// callers; it uses the same guarded reader and one-line entry caps as the
+// shared per-resolution snapshot path.
 func parseRustDeps(pkg discovery.Package, knownNames map[string]string) ([]string, error) {
 	cargoToml := filepath.Join(pkg.Path, "Cargo.toml")
 	data, found, err := readCargoManifestBytes(cargoToml)
@@ -649,7 +644,28 @@ func parseRustDeps(pkg discovery.Package, knownNames map[string]string) ([]strin
 	if err != nil {
 		return nil, &CargoManifestError{Path: cargoToml, Reason: err.Error()}
 	}
+	return resolveCargoLinkNames(crateNames, knownNames), nil
+}
 
+func parseRustDepsFromSnapshots(pkg discovery.Package, knownNames map[string]string, snapshots *cargoManifestSnapshots) ([]string, error) {
+	cargoToml := filepath.Join(pkg.Path, "Cargo.toml")
+	role := snapshots.root(pkg)
+	if role == nil {
+		return nil, &CargoManifestError{Path: cargoToml, Reason: "selected manifest was not admitted"}
+	}
+	if err := snapshots.validateSelectedRole(pkg, role); err != nil {
+		return nil, err
+	}
+	if !role.found {
+		return nil, nil
+	}
+	if role.linkErr != nil {
+		return nil, reattributeCargoError(role.linkErr, cargoToml)
+	}
+	return resolveCargoLinkNames(role.linkNames, knownNames), nil
+}
+
+func resolveCargoLinkNames(crateNames []string, knownNames map[string]string) []string {
 	var internalDeps []string
 	seen := make(map[string]bool)
 	for _, crateName := range crateNames {
@@ -658,7 +674,7 @@ func parseRustDeps(pkg discovery.Package, knownNames map[string]string) ([]strin
 			internalDeps = append(internalDeps, pkgName)
 		}
 	}
-	return internalDeps, nil
+	return internalDeps
 }
 
 // cargoLinkTableNames are the table names whose path entries link into, or
@@ -711,7 +727,7 @@ const (
 func cargoLinkDependencyNames(text string) ([]string, error) {
 	text = strings.TrimPrefix(text, "\ufeff")
 	var names []string
-	lines := strings.Split(text, "\n")
+	lines := newCargoLineIterator(text)
 	cleanLine := func(raw string) string {
 		return strings.Trim(stripTomlLineComment(strings.TrimSuffix(raw, "\r")), " \t")
 	}
@@ -728,12 +744,15 @@ func cargoLinkDependencyNames(text string) ([]string, error) {
 		}
 	}
 
-	for index := 0; index < len(lines); index++ {
-		line := cleanLine(lines[index])
+	for rawLine, lineNumber, hasLine := lines.next(); hasLine; rawLine, lineNumber, hasLine = lines.next() {
+		line := cleanLine(rawLine)
 		if strings.HasPrefix(line, "[") && strings.HasSuffix(line, "]") {
 			finishTable()
 			kind, subKey = classifyCargoLinkHeader(line)
 			subPath, subPackage = "", ""
+			continue
+		}
+		if kind == cargoLinkTableIgnored {
 			continue
 		}
 
@@ -748,13 +767,16 @@ func cargoLinkDependencyNames(text string) ([]string, error) {
 				var scanner tomlBracketScanner
 				scanner.feed(value)
 				if scanner.depth > 0 {
-					startLine := index + 1
+					startLine := lineNumber
 					pieces := []string{value}
 					entryLines, entryBytes := 1, len(line)
 					closed := false
-					for !closed && index+1 < len(lines) {
-						index++
-						next := cleanLine(lines[index])
+					for !closed {
+						nextLine, _, hasNext := lines.next()
+						if !hasNext {
+							break
+						}
+						next := cleanLine(nextLine)
 						scanner.feed(" ")
 						scanner.feed(next)
 						pieces = append(pieces, next)
@@ -2451,6 +2473,11 @@ func buildKnownDotnetProjectPaths(packages []discovery.Package) map[string]strin
 }
 
 func buildKnownNamesForLanguage(packages []discovery.Package, language string) map[string]string {
+	known, _ := buildKnownNamesForLanguageWithCargo(packages, language, nil)
+	return known
+}
+
+func buildKnownNamesForLanguageWithCargo(packages []discovery.Package, language string, snapshots *cargoManifestSnapshots) (map[string]string, error) {
 	known := make(map[string]string)
 	knownLanguage := make(map[string]string)
 	ambiguous := make(map[string]bool)
@@ -2578,7 +2605,17 @@ func buildKnownNamesForLanguage(packages []discovery.Package, language string) m
 			// "logic-gates" → "logic-gates"
 			crateName := strings.ToLower(filepath.Base(pkg.Path))
 			setKnown(crateName, pkg.Name, pkg.Path, pkg.Language)
-			if cargoName := readCargoPackageName(pkg.Path); cargoName != "" {
+			var cargoName string
+			if snapshots != nil {
+				var err error
+				cargoName, err = snapshots.cargoName(pkg)
+				if err != nil {
+					return nil, err
+				}
+			} else {
+				cargoName = readCargoPackageName(pkg.Path)
+			}
+			if cargoName != "" {
 				setKnown(cargoName, pkg.Name, pkg.Path, pkg.Language)
 			}
 
@@ -2588,7 +2625,17 @@ func buildKnownNamesForLanguage(packages []discovery.Package, language string) m
 			// "graph". The bare crate names belong to the canonical Rust crates
 			// they wrap; reusing them here can create self-loops when the Rust
 			// package is absent from discovery.
-			if cargoName := readCargoPackageName(pkg.Path); cargoName != "" {
+			var cargoName string
+			if snapshots != nil {
+				var err error
+				cargoName, err = snapshots.cargoName(pkg)
+				if err != nil {
+					return nil, err
+				}
+			} else {
+				cargoName = readCargoPackageName(pkg.Path)
+			}
+			if cargoName != "" {
 				setKnown(cargoName, pkg.Name, pkg.Path, pkg.Language)
 			}
 
@@ -2705,22 +2752,26 @@ func buildKnownNamesForLanguage(packages []discovery.Package, language string) m
 		}
 	}
 
-	return known
+	return known, nil
 }
 
+var cargoPackageNamePattern = regexp.MustCompile(`(?m)^\s*name\s*=\s*"([^"]+)"`)
+
 func readCargoPackageName(pkgPath string) string {
-	data, err := os.ReadFile(filepath.Join(pkgPath, "Cargo.toml"))
-	if err != nil {
+	data, found, err := readCargoManifestBytes(filepath.Join(pkgPath, "Cargo.toml"))
+	if err != nil || !found {
 		return ""
 	}
+	return cargoPackageNameFromText(string(data))
+}
 
-	re := regexp.MustCompile(`(?m)^\s*name\s*=\s*"([^"]+)"`)
-	match := re.FindSubmatch(data)
+func cargoPackageNameFromText(text string) string {
+	match := cargoPackageNamePattern.FindStringSubmatch(text)
 	if len(match) != 2 {
 		return ""
 	}
 
-	return strings.ToLower(strings.TrimSpace(string(match[1])))
+	return strings.ToLower(strings.TrimSpace(match[1]))
 }
 
 // findCabalFile returns the sole Cabal manifest in a package directory.
@@ -2791,6 +2842,10 @@ func ResolveWithTestTriggers(packages []discovery.Package) (*directedgraph.Graph
 // but Cargo path entries resolve against known, every discovered package, so
 // a path into a filtered-out package is not mistaken for an unlisted crate.
 func ResolveWithTestTriggersAgainst(packages, known []discovery.Package) (*directedgraph.Graph, TestTriggers, error) {
+	return resolveWithTestTriggersAgainst(packages, known, readCargoManifestBytes)
+}
+
+func resolveWithTestTriggersAgainst(packages, known []discovery.Package, read cargoManifestReadFunc) (*directedgraph.Graph, TestTriggers, error) {
 	graph := directedgraph.New()
 
 	// First, add all packages as nodes. Even packages with no dependencies
@@ -2805,20 +2860,34 @@ func ResolveWithTestTriggersAgainst(packages, known []discovery.Package) (*direc
 		return nil, nil, err
 	}
 
+	// Admit selected Cargo roots in caller order before language-name probing,
+	// normal graph expansion, or trigger traversal. The compact per-role facts
+	// are derived from each guarded snapshot and shared by all resolver stages.
+	cargoSnapshots := newCargoManifestSnapshots(read)
+	if err := cargoSnapshots.prepareSelected(packages); err != nil {
+		return nil, nil, err
+	}
+
 	// Build the ecosystem-specific name mapping table.
 	knownNamesByLanguage := make(map[string]map[string]string)
 	knownGradlePathsByLanguage := make(map[string]map[string]string)
 	knownDotnetProjectPaths := buildKnownDotnetProjectPaths(packages)
 	knownPackageNames := make(map[string]bool, len(packages))
-	nameTable := func(language string) map[string]string {
+	nameTable := func(language string) (map[string]string, error) {
 		if _, ok := knownNamesByLanguage[language]; !ok {
-			knownNamesByLanguage[language] = buildKnownNamesForLanguage(packages, language)
+			knownNames, err := buildKnownNamesForLanguageWithCargo(packages, language, cargoSnapshots)
+			if err != nil {
+				return nil, err
+			}
+			knownNamesByLanguage[language] = knownNames
 		}
-		return knownNamesByLanguage[language]
+		return knownNamesByLanguage[language], nil
 	}
 	for _, pkg := range packages {
 		knownPackageNames[pkg.Name] = true
-		nameTable(pkg.Language)
+		if _, err := nameTable(pkg.Language); err != nil {
+			return nil, nil, err
+		}
 		if (pkg.Language == "java" || pkg.Language == "kotlin") && knownGradlePathsByLanguage[pkg.Language] == nil {
 			knownGradlePathsByLanguage[pkg.Language] = buildKnownGradlePathsForLanguage(packages, pkg.Language)
 		}
@@ -2841,7 +2910,7 @@ func ResolveWithTestTriggersAgainst(packages, known []discovery.Package) (*direc
 			deps = parseDartDeps(pkg, knownNames)
 		case "rust", "wasm":
 			var err error
-			deps, err = parseRustDeps(pkg, knownNames)
+			deps, err = parseRustDepsFromSnapshots(pkg, knownNames, cargoSnapshots)
 			if err != nil {
 				return nil, nil, err
 			}
@@ -2895,7 +2964,7 @@ func ResolveWithTestTriggersAgainst(packages, known []discovery.Package) (*direc
 		}
 	}
 
-	triggers, err := resolveTestTriggers(packages, known)
+	triggers, err := resolveTestTriggersWithSnapshots(packages, known, cargoSnapshots)
 	if err != nil {
 		return nil, nil, err
 	}

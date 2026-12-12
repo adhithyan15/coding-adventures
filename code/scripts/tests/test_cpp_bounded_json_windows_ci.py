@@ -6,6 +6,7 @@ import test_c_bounded_json_windows_ci as bounded
 
 
 class CppBoundedJsonWindowsTests(unittest.TestCase):
+    run_matrix = bounded.BoundedJsonWindowsCITests.run_matrix
     plan = bounded.BoundedJsonWindowsCITests.plan
 
     def test_direct_and_platform_closure_select_windows(self):

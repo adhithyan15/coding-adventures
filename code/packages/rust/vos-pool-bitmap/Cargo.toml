@@ -1,0 +1,30 @@
+[package]
+name = "vos-pool-bitmap"
+version = "0.1.0"
+edition = "2021"
+description = "Canonical one-byte bitmap pool implementing vos-pool-contract at B = 8"
+license = "MIT"
+
+[lib]
+name = "vos_pool_bitmap"
+path = "src/lib.rs"
+
+[features]
+ghost = []
+
+[dependencies]
+vos-pool-contract = { path = "../vos-pool-contract" }
+
+[dev-dependencies]
+coding_adventures_sha256 = { path = "../sha256" }
+coding_adventures_test_bootstrap = { path = "../test-bootstrap" }
+
+[[test]]
+name = "warrant_evidence"
+path = "tests/warrant_evidence.rs"
+harness = false
+required-features = ["ghost"]
+
+[[test]]
+name = "behaviour"
+path = "tests/behaviour.rs"

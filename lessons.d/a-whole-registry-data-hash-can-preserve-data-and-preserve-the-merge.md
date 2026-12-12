@@ -1,3 +1,7 @@
+---
+category: Repo policy / workflow reminders
+---
+
 # A whole-registry data hash can preserve data and preserve the merge conflict
 
 The Script Ductus owner split pinned one SHA-256 over the complete serialized registry. That was

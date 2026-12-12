@@ -6,6 +6,7 @@ All notable changes to the Lua `pixel-container` package are documented here.
 
 ### Changed
 
+- Ported test suite from `busted` to `coding_adventures.test_bootstrap` (`Harness.Suite` / `Expect.expect`, TAP v14).
 - Replace the dense boxed-number byte array with a compact chunked byte backing
   while preserving mutable 1-indexed `data` access and length semantics.
 - Add `from_bytes` and `from_byte_chunks` constructors so bounded image decoders

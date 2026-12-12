@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import math
 
+from _harness import register_module_tests
+from coding_adventures_test_bootstrap import Suite
+
 from dsp_conv import (
     BoundaryMode,
     box_blur_kernel,
@@ -59,3 +62,8 @@ def test_laplacian_and_sharpen() -> None:
     sh = sharpen_kernel(amount=1.5)
     assert len(sh) == 9
     assert math.isclose(sum(sh), 1.0, rel_tol=1e-5)
+
+
+def register_tests(suite: Suite, prefix: str = "kernels") -> None:
+    """Register all kernel helper tests on ``suite``."""
+    register_module_tests(suite, prefix, globals())

@@ -1,7 +1,7 @@
 """Tests for the OpenCL runtime simulator."""
 
-import pytest
-from gpu_core import limm, halt
+from _harness import raises
+from gpu_core import halt, limm
 
 from vendor_api_simulators.opencl import (
     CLPlatform,
@@ -164,7 +164,7 @@ class TestCLProgram:
         """create_kernel() before build raises RuntimeError."""
         ctx = CLContext()
         prog = ctx.create_program_with_source("test")
-        with pytest.raises(RuntimeError, match="not built"):
+        with raises(RuntimeError, match="not built"):
             prog.create_kernel("main")
 
     def test_create_kernel_after_build(self):

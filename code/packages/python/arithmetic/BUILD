@@ -1,3 +1,2 @@
-uv venv --quiet --clear
-uv pip install -e ../logic-gates -e ".[dev]" --quiet
-.venv/bin/python -m pytest tests/ -v
+# build-tool: deps=python/logic-gates
+PYTHONPATH="src:../test-bootstrap/src:../logic-gates/src" python3 tests/run_tests.py

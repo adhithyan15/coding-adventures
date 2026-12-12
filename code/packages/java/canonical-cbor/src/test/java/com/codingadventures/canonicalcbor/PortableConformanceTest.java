@@ -1,9 +1,15 @@
 package com.codingadventures.canonicalcbor;
 
+import static com.codingadventures.testbootstrap.l0.Expect.expect;
+
+import com.codingadventures.testbootstrap.l0.BootstrapAssertionError;
+import com.codingadventures.testbootstrap.l0.Expect;
+import com.codingadventures.testbootstrap.l0.FailureIds;
+import com.codingadventures.testbootstrap.l0.L0Runner;
+import com.codingadventures.testbootstrap.l0.Suite;
+import com.codingadventures.testbootstrap.l0.Verdict;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import org.junit.jupiter.api.Test;
-
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -12,26 +18,83 @@ import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
 
-import static org.junit.jupiter.api.Assertions.assertArrayEquals;
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-
 /** Executes every language-neutral CBR01 vector against the Java lane. */
-class PortableConformanceTest {
+public final class PortableConformanceTest {
     private static final ObjectMapper JSON = new ObjectMapper();
     private static final HexFormat HEX = HexFormat.of();
 
-    @Test
-    void exactPortableBytesMatchSharedOracle() throws Exception {
+    private PortableConformanceTest() {}
+
+    public static void main(String[] args) {
+        Suite suite = new Suite();
+        test(suite, "exactPortableBytesMatchSharedOracle",
+                PortableConformanceTest::exactPortableBytesMatchSharedOracle);
+        test(suite, "unsignedMaximumUsesAllEightArgumentBytes",
+                PortableConformanceTest::unsignedMaximumUsesAllEightArgumentBytes);
+        test(suite, "errorsNeverReflectPayloadBytes",
+                PortableConformanceTest::errorsNeverReflectPayloadBytes);
+        test(suite, "publicValuesDefendBytesAndCheckedAppendPublishesAtomically",
+                PortableConformanceTest::publicValuesDefendBytesAndCheckedAppendPublishesAtomically);
+        test(suite, "textRejectsUnpairedSurrogatesWithoutReplacementEncoding",
+                PortableConformanceTest::textRejectsUnpairedSurrogatesWithoutReplacementEncoding);
+        test(suite, "oversizedUtf8IsRejectedBeforePublishing",
+                PortableConformanceTest::oversizedUtf8IsRejectedBeforePublishing);
+        System.exit(L0Runner.runMain(suite, args));
+    }
+
+    private static void test(Suite suite, String id, Expect.ThrowingRunnable body) {
+        suite.add(
+                id,
+                ctx -> {
+                    try {
+                        body.run();
+                        return Verdict.PASS;
+                    } catch (BootstrapAssertionError e) {
+                        return Verdict.fail(FailureIds.NOT_DEEP_EQUAL, e.getMessage());
+                    } catch (RuntimeException | Error e) {
+                        throw e;
+                    } catch (Throwable t) {
+                        throw new AssertionError(t);
+                    }
+                });
+    }
+
+    private static <T extends Throwable> T expectThrows(
+            Class<T> type, Expect.ThrowingRunnable action, String context) {
+        Throwable caught = null;
+        try {
+            action.run();
+        } catch (Throwable t) {
+            caught = t;
+        }
+        if (caught == null) {
+            throw new BootstrapAssertionError(
+                    context + ": expected " + type.getName() + ", nothing thrown");
+        }
+        if (!type.isInstance(caught)) {
+            throw new BootstrapAssertionError(
+                    context + ": expected " + type.getName() + ", got " + caught.getClass().getName());
+        }
+        return type.cast(caught);
+    }
+
+    private static void expectBytes(byte[] expected, byte[] actual, String context) {
+        try {
+            expect(actual).toEqual(expected);
+        } catch (BootstrapAssertionError e) {
+            throw new BootstrapAssertionError(context + ": " + e.getMessage());
+        }
+    }
+
+    static void exactPortableBytesMatchSharedOracle() throws Exception {
         JsonNode root = JSON.readTree(Files.readString(findFixture()));
-        assertEquals(1, root.path("schema_version").asInt());
-        assertEquals("rfc8949-section-4.2.3-length-first", root.path("profile").asText());
-        assertEquals(CanonicalCbor.MAX_NESTING_DEPTH,
-                root.path("limits").path("max_nesting_depth").asInt());
-        assertEquals(CanonicalCbor.MAX_ENCODED_BYTES,
-                root.path("limits").path("max_encoded_bytes").asInt());
-        assertEquals(55, root.path("cases").size());
+        expect(root.path("schema_version").asInt()).toBe(1);
+        expect(root.path("profile").asText()).toBe("rfc8949-section-4.2.3-length-first");
+        expect(root.path("limits").path("max_nesting_depth").asInt())
+                .toBe(CanonicalCbor.MAX_NESTING_DEPTH);
+        expect(root.path("limits").path("max_encoded_bytes").asInt())
+                .toBe(CanonicalCbor.MAX_ENCODED_BYTES);
+        expect(root.path("cases").size()).toBe(55);
 
         for (JsonNode testCase : root.path("cases")) {
             String id = testCase.path("id").asText();
@@ -41,7 +104,7 @@ class PortableConformanceTest {
             switch (operation) {
                 case "round-trip" -> {
                     CborValue value = CanonicalCbor.decode(fromHex(input));
-                    assertArrayEquals(fromHex(expected), CanonicalCbor.encodeChecked(value), id);
+                    expectBytes(fromHex(expected), CanonicalCbor.encodeChecked(value), id);
                 }
                 case "decode-error" -> {
                     byte[] wire = input.startsWith("nested-array-wire:")
@@ -49,9 +112,9 @@ class PortableConformanceTest {
                             : fromHex(input);
                     assertError(expected, () -> CanonicalCbor.decode(wire), id);
                 }
-                case "encode-map" -> assertArrayEquals(
+                case "encode-map" -> expectBytes(
                         fromHex(expected), CanonicalCbor.encodeChecked(mapValue(input)), id);
-                case "generated-round-trip" -> assertArrayEquals(
+                case "generated-round-trip" -> expectBytes(
                         generatedWire(expected), CanonicalCbor.encodeChecked(generatedValue(input)), id);
                 case "encode-error" -> {
                     CborValue value = input.equals("duplicate-map-key")
@@ -60,69 +123,81 @@ class PortableConformanceTest {
                     ByteArrayOutputStream destination = new ByteArrayOutputStream();
                     destination.write(0xaa);
                     assertError(expected, () -> CanonicalCbor.encodeIntoChecked(value, destination), id);
-                    assertArrayEquals(new byte[]{(byte) 0xaa}, destination.toByteArray(), id);
+                    expectBytes(new byte[]{(byte) 0xaa}, destination.toByteArray(), id);
                 }
                 default -> throw new AssertionError(id + ": unknown operation");
             }
         }
     }
 
-    @Test
-    void unsignedMaximumUsesAllEightArgumentBytes() throws Exception {
+    static void unsignedMaximumUsesAllEightArgumentBytes() throws Exception {
         CborValue value = new CborValue.Unsigned(-1L);
-        assertArrayEquals(fromHex("1bffffffffffffffff"), CanonicalCbor.encodeChecked(value));
-        assertEquals(value, CanonicalCbor.decode(fromHex("1bffffffffffffffff")));
+        expect(CanonicalCbor.encodeChecked(value)).toEqual(fromHex("1bffffffffffffffff"));
+        expect(CanonicalCbor.decode(fromHex("1bffffffffffffffff"))).toBe(value);
     }
 
-    @Test
-    void errorsNeverReflectPayloadBytes() {
-        CborException error = assertThrows(CborException.class,
-                () -> CanonicalCbor.decode(fromHex("63e298")));
-        assertEquals("length-too-large", error.id());
-        assertTrue(error.getMessage().startsWith("canonical-cbor:"));
-        assertTrue(!error.getMessage().contains("e298"));
+    static void errorsNeverReflectPayloadBytes() {
+        CborException error = expectThrows(
+                CborException.class,
+                () -> CanonicalCbor.decode(fromHex("63e298")),
+                "errorsNeverReflectPayloadBytes");
+        expect(error.id()).toBe("length-too-large");
+        expect(error.getMessage().startsWith("canonical-cbor:")).toBeTrue();
+        expect(error.getMessage().contains("e298")).toBeFalse();
     }
 
-    @Test
-    void publicValuesDefendBytesAndCheckedAppendPublishesAtomically() throws Exception {
+    static void publicValuesDefendBytesAndCheckedAppendPublishesAtomically() throws Exception {
         byte[] source = new byte[]{1, 2, 3};
         CborValue.Bytes value = new CborValue.Bytes(source);
         source[0] = 9;
-        assertArrayEquals(new byte[]{1, 2, 3}, value.value());
-        assertEquals(new CborValue.Bytes(new byte[]{1, 2, 3}), value);
-        assertEquals(new CborValue.Bytes(new byte[]{1, 2, 3}).hashCode(), value.hashCode());
-        assertEquals("Bytes[length=3]", value.toString());
+        expect(value.value()).toEqual(new byte[]{1, 2, 3});
+        expect(value).toBe(new CborValue.Bytes(new byte[]{1, 2, 3}));
+        expect(value.hashCode()).toBe(new CborValue.Bytes(new byte[]{1, 2, 3}).hashCode());
+        expect(value.toString()).toBe("Bytes[length=3]");
 
         ByteArrayOutputStream destination = new ByteArrayOutputStream();
         destination.write(0xaa);
         CanonicalCbor.encodeIntoChecked(new CborValue.Unsigned(24), destination);
-        assertArrayEquals(fromHex("aa1818"), destination.toByteArray());
-        assertThrows(IllegalArgumentException.class, () -> new CborException("unknown-id"));
+        expect(destination.toByteArray()).toEqual(fromHex("aa1818"));
+        expectThrows(
+                IllegalArgumentException.class,
+                () -> new CborException("unknown-id"),
+                "unknown-id");
     }
 
-    @Test
-    void textRejectsUnpairedSurrogatesWithoutReplacementEncoding() throws Exception {
-        assertThrows(IllegalArgumentException.class, () -> new CborValue.Text("\ud800"));
-        assertThrows(IllegalArgumentException.class, () -> new CborValue.Text("\udc00"));
-        assertArrayEquals(fromHex("64f09f9880"),
-                CanonicalCbor.encodeChecked(new CborValue.Text("\ud83d\ude00")));
+    static void textRejectsUnpairedSurrogatesWithoutReplacementEncoding() throws Exception {
+        expectThrows(
+                IllegalArgumentException.class,
+                () -> new CborValue.Text("\ud800"),
+                "high-surrogate");
+        expectThrows(
+                IllegalArgumentException.class,
+                () -> new CborValue.Text("\udc00"),
+                "low-surrogate");
+        expect(CanonicalCbor.encodeChecked(new CborValue.Text("\ud83d\ude00")))
+                .toEqual(fromHex("64f09f9880"));
     }
 
-    @Test
-    void oversizedUtf8IsRejectedBeforePublishing() {
+    static void oversizedUtf8IsRejectedBeforePublishing() {
         CborValue.Text value = new CborValue.Text("\u0800".repeat(400_000));
         assertError("encode-too-large", () -> CanonicalCbor.encodeChecked(value), "large-text");
         ByteArrayOutputStream destination = new ByteArrayOutputStream();
         destination.write(0xaa);
         assertError("encode-too-large",
                 () -> CanonicalCbor.encodeIntoChecked(value, destination), "large-text-append");
-        assertArrayEquals(new byte[]{(byte) 0xaa}, destination.toByteArray());
+        expect(destination.toByteArray()).toEqual(new byte[]{(byte) 0xaa});
     }
 
-    private static void assertError(String id, ThrowingAction action, String caseId) {
-        CborException error = assertThrows(CborException.class, action::run, caseId);
-        assertEquals(id, error.id(), caseId);
-        assertTrue(error.getMessage().startsWith("canonical-cbor:"), caseId);
+    private static void assertError(String id, Expect.ThrowingRunnable action, String caseId) {
+        CborException error = expectThrows(CborException.class, action, caseId);
+        if (!id.equals(error.id())) {
+            throw new BootstrapAssertionError(
+                    caseId + ": expected error id " + id + ", got " + error.id());
+        }
+        if (!error.getMessage().startsWith("canonical-cbor:")) {
+            throw new BootstrapAssertionError(
+                    caseId + ": expected canonical-cbor prefix, got " + error.getMessage());
+        }
     }
 
     private static CborValue mapValue(String specification) throws CborException {
@@ -202,10 +277,5 @@ class PortableConformanceTest {
             directory = directory.getParent();
         }
         throw new IOException("canonical-cbor-v1 fixture not found");
-    }
-
-    @FunctionalInterface
-    private interface ThrowingAction {
-        void run() throws Exception;
     }
 }

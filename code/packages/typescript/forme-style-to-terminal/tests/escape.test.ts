@@ -2,7 +2,7 @@
  * escape.test.ts — ANSI-unsafe stripping + TS-string-literal escaping.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import {
   stripAnsiUnsafe, escapeTsString, sanitiseKey,
 } from "../src/index.js";

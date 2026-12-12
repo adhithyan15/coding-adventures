@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+
+- Migrated test runner from `pytest` / `pytest-cov` to `coding_adventures_test_bootstrap` TAP v14 runner via `tests/run_tests.py` and `tests/_harness.py`.
+
 ## [0.1.0] - 2026-03-20
 
 ### Added

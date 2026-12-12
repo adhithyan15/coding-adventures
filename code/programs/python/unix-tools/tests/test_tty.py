@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
-import pytest
+from _harness import CaptureFixture, raises
 
 # The spec file lives alongside the main script.
 SPEC_FILE = str(Path(__file__).parent.parent / "tty.json")
@@ -84,14 +84,14 @@ class TestGetTtyName:
 class TestMainWithTty:
     """Test main() when stdin IS a terminal."""
 
-    def test_prints_tty_name(self, capsys: pytest.CaptureFixture[str]) -> None:
+    def test_prints_tty_name(self, capsys: CaptureFixture[str]) -> None:
         from tty_tool import main
 
         old_argv = sys.argv
         try:
             sys.argv = ["tty"]
             with patch("tty_tool.get_tty_name", return_value="/dev/ttys003"):
-                with pytest.raises(SystemExit) as exc_info:
+                with raises(SystemExit) as exc_info:
                     main()
                 assert exc_info.value.code == 0
         finally:
@@ -99,14 +99,14 @@ class TestMainWithTty:
         captured = capsys.readouterr()
         assert captured.out.strip() == "/dev/ttys003"
 
-    def test_silent_prints_nothing(self, capsys: pytest.CaptureFixture[str]) -> None:
+    def test_silent_prints_nothing(self, capsys: CaptureFixture[str]) -> None:
         from tty_tool import main
 
         old_argv = sys.argv
         try:
             sys.argv = ["tty", "-s"]
             with patch("tty_tool.get_tty_name", return_value="/dev/ttys003"):
-                with pytest.raises(SystemExit) as exc_info:
+                with raises(SystemExit) as exc_info:
                     main()
                 assert exc_info.value.code == 0
         finally:
@@ -121,7 +121,7 @@ class TestMainWithTty:
         try:
             sys.argv = ["tty"]
             with patch("tty_tool.get_tty_name", return_value="/dev/ttys003"):
-                with pytest.raises(SystemExit) as exc_info:
+                with raises(SystemExit) as exc_info:
                     main()
                 assert exc_info.value.code == 0
         finally:
@@ -136,14 +136,14 @@ class TestMainWithTty:
 class TestMainWithoutTty:
     """Test main() when stdin is NOT a terminal."""
 
-    def test_prints_not_a_tty(self, capsys: pytest.CaptureFixture[str]) -> None:
+    def test_prints_not_a_tty(self, capsys: CaptureFixture[str]) -> None:
         from tty_tool import main
 
         old_argv = sys.argv
         try:
             sys.argv = ["tty"]
             with patch("tty_tool.get_tty_name", return_value=None):
-                with pytest.raises(SystemExit) as exc_info:
+                with raises(SystemExit) as exc_info:
                     main()
                 assert exc_info.value.code == 1
         finally:
@@ -151,14 +151,14 @@ class TestMainWithoutTty:
         captured = capsys.readouterr()
         assert captured.out.strip() == "not a tty"
 
-    def test_silent_prints_nothing(self, capsys: pytest.CaptureFixture[str]) -> None:
+    def test_silent_prints_nothing(self, capsys: CaptureFixture[str]) -> None:
         from tty_tool import main
 
         old_argv = sys.argv
         try:
             sys.argv = ["tty", "-s"]
             with patch("tty_tool.get_tty_name", return_value=None):
-                with pytest.raises(SystemExit) as exc_info:
+                with raises(SystemExit) as exc_info:
                     main()
                 assert exc_info.value.code == 1
         finally:
@@ -173,7 +173,7 @@ class TestMainWithoutTty:
         try:
             sys.argv = ["tty"]
             with patch("tty_tool.get_tty_name", return_value=None):
-                with pytest.raises(SystemExit) as exc_info:
+                with raises(SystemExit) as exc_info:
                     main()
                 assert exc_info.value.code == 1
         finally:
@@ -250,5 +250,5 @@ class TestUnknownFlags:
     def test_unknown_flag_raises(self) -> None:
         from cli_builder import ParseErrors
 
-        with pytest.raises(ParseErrors):
+        with raises(ParseErrors):
             parse_argv(["tty", "--unknown"])

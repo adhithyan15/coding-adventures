@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 
-import pytest
+from _harness import raises
 from music_machine import (
     PORTABLE_FORMAT_VERSION,
     PortableScore,
@@ -121,11 +121,11 @@ def test_transcribe_pcm_buffer_metadata() -> None:
 
 
 def test_transcribe_invalid_inputs() -> None:
-    with pytest.raises(InvalidInputError):
+    with raises(InvalidInputError):
         transcribe_pcm_to_portable_score([1.0], sample_rate_hz=None)
-    with pytest.raises(InvalidInputError):
+    with raises(InvalidInputError):
         transcribe_pcm_to_portable_score([1.0], sample_rate_hz=100.0)  # below 1000 Hz
-    with pytest.raises(InvalidInputError):
+    with raises(InvalidInputError):
         transcribe_pcm_to_portable_score([1.0], sample_rate_hz=44100.0, bpm=0.0)
-    with pytest.raises(InvalidInputError):
+    with raises(InvalidInputError):
         transcribe_pcm_to_portable_score(["invalid"], sample_rate_hz=44100.0)

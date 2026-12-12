@@ -481,7 +481,7 @@ function gf128Mul(x: Uint8Array, y: Uint8Array): Uint8Array {
  * @returns 16-byte GHASH result
  */
 function ghash(h: Uint8Array, aad: Uint8Array, ciphertext: Uint8Array): Uint8Array {
-  let y = new Uint8Array(16);
+  let y: Uint8Array = new Uint8Array(16);
 
   // Helper: process a data buffer in 16-byte blocks (zero-pad the last block)
   function processBlocks(data: Uint8Array): void {
@@ -584,7 +584,7 @@ export function gcmEncrypt(
   // Step 3: CTR-encrypt the plaintext starting at J0+1
   // Each block of plaintext is XOR'd with AES_encrypt(counter, key)
   const ciphertext = new Uint8Array(plaintext.length);
-  let counter = j0;
+  let counter: Uint8Array = j0;
 
   for (let i = 0; i < plaintext.length; i += BLOCK_SIZE) {
     counter = incrementCounter(counter);
@@ -663,7 +663,7 @@ export function gcmDecrypt(
 
   // Step 3: CTR-decrypt (same as CTR-encrypt with counter starting at J0+1)
   const plaintext = new Uint8Array(ciphertext.length);
-  let counter = j0;
+  let counter: Uint8Array = j0;
 
   for (let i = 0; i < ciphertext.length; i += BLOCK_SIZE) {
     counter = incrementCounter(counter);

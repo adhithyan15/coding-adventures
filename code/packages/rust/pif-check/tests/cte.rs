@@ -11,9 +11,7 @@ use pif_check::cte::{
     binding_cte, display_cte_from_store, goal_digest, name_cte, quote, CteError, Dterm,
     MAX_CTE_BYTES,
 };
-use pif_check::goals::{
-    aggregate, check_goals, constants_of, list_constants, parse_goals_list, CheckedGoal,
-};
+use pif_check::goals::{aggregate, check_goals, list_constants, parse_goals_list, CheckedGoal};
 use pif_check::resolver::Resolver;
 use pif_check::{CheckError, Digest};
 
@@ -420,9 +418,10 @@ fn a_goal_in_a_base_file_is_refused() {
     let c = w.to_text();
     let m = mem(&[&p, c.as_bytes()]);
     let chain = [entry(Role::Prelude, &p), entry(Role::Model, c.as_bytes())];
-    let l = load_chain(&Resolver::new(&m), &chain, &LoadOptions::default()).unwrap();
     assert_eq!(
-        check_goals(&l, None, None).err().unwrap(),
+        load_chain(&Resolver::new(&m), &chain, &LoadOptions::default())
+            .err()
+            .unwrap(),
         CheckError::GoalInBaseFile { index: 1 }
     );
 }
@@ -559,27 +558,22 @@ fn a_claim_file_may_not_redeclare_a_constant_of_a_goal() {
     let m = mem(&[&p, c.as_bytes()]);
     let chain = [entry(Role::Prelude, &p), entry(Role::Claim, c.as_bytes())];
     // Without a goals list the reader cannot know the goal's constants; the gate's own check does.
-    let l = load_chain(&Resolver::new(&m), &chain, &LoadOptions::default()).unwrap();
-    let ty = l.env.get(&n("Pif.t")).unwrap().ty;
-    assert!(constants_of(&l.env.store, ty).contains(&n("Pif.mine")));
-    let hint = goal_digest(&l.env.store, ty).unwrap();
-    let e = check_goals(&l, None, None).err().unwrap();
-    // (the recorded hint is wrong, which is reported first; fix the hint and retry)
-    assert_eq!(e.code(), "GoalDigestMismatch");
+    let l = load_chain(&Resolver::new(&m), &chain, &LoadOptions::default())
+        .err()
+        .unwrap();
+    assert_eq!(l, CheckError::GoalConstantRedeclared("Pif.mine".into()));
+    let hint = goal_digest_for_mine_goal();
     let c2 = c.replace(&Digest::of(b"hint").hex(), &hint.hex());
     let m2 = mem(&[&p, c2.as_bytes()]);
     let chain2 = [entry(Role::Prelude, &p), entry(Role::Claim, c2.as_bytes())];
-    let l2 = load_chain(&Resolver::new(&m2), &chain2, &LoadOptions::default()).unwrap();
     assert_eq!(
-        check_goals(&l2, None, None).err().unwrap(),
+        load_chain(&Resolver::new(&m2), &chain2, &LoadOptions::default())
+            .err()
+            .unwrap(),
         CheckError::GoalConstantRedeclared("Pif.mine".into())
     );
     // With the goals list, the reader itself refuses the file (R-GOL-4).
-    let list = parse_goals_list(&format!(
-        "c.t {}\n",
-        display_cte_from_store(&l2.env.store, l2.env.get(&n("Pif.t")).unwrap().ty).unwrap()
-    ))
-    .unwrap();
+    let list = parse_goals_list(&format!("c.t {}\n", display_cte_for_mine_goal())).unwrap();
     let opts = LoadOptions {
         goal_constants: list_constants(&list),
         ..LoadOptions::default()
@@ -595,4 +589,28 @@ fn a_claim_file_may_not_redeclare_a_constant_of_a_goal() {
             error: lean_kernel::pif::PifError::GoalConstantRedeclared
         }
     );
+}
+
+fn goal_digest_for_mine_goal() -> Digest {
+    let mut env = lean_kernel::Environment::new();
+    let bool_ty = env.store.constant(&n("Bool"), &[]);
+    let mine = env.store.constant(&n("Pif.mine"), &[]);
+    let eq = env.store.constant(
+        &n("Eq"),
+        &[lean_kernel::Level::succ(&lean_kernel::Level::zero())],
+    );
+    let ty = env.store.apps(eq, &[bool_ty, mine, mine]);
+    goal_digest(&env.store, ty).unwrap()
+}
+
+fn display_cte_for_mine_goal() -> String {
+    let mut env = lean_kernel::Environment::new();
+    let bool_ty = env.store.constant(&n("Bool"), &[]);
+    let mine = env.store.constant(&n("Pif.mine"), &[]);
+    let eq = env.store.constant(
+        &n("Eq"),
+        &[lean_kernel::Level::succ(&lean_kernel::Level::zero())],
+    );
+    let ty = env.store.apps(eq, &[bool_ty, mine, mine]);
+    display_cte_from_store(&env.store, ty).unwrap()
 }

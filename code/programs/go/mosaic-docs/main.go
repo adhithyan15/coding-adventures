@@ -131,8 +131,24 @@ func main() {
 	if *withCoverage {
 		coverage = measureCoverage(*compiler, *root)
 	}
-	if err := render(comps, *out, coverage); err != nil {
+	// The gallery needs the sample fixtures of the component it shows, so it is
+	// built from the discovered component rather than re-deriving them.
+	var fixtures string
+	for _, c := range comps {
+		if c.Package == galleryPackage && c.Name == galleryComponent {
+			fixtures = c.sampleFixtures()
+		}
+	}
+	gallery := buildGallery(*compiler, *root, *out, fixtures)
+	if err := render(comps, *out, coverage, gallery); err != nil {
 		fmt.Fprintf(os.Stderr, "mosaic-docs: %v\n", err)
+		os.Exit(1)
+	}
+
+	// Fail closed: the page promises nine hosts, so a backend that produced
+	// nothing must stop the deploy, not publish a gallery with a hole in it.
+	if bad := gallery.Failed(); len(bad) > 0 {
+		fmt.Fprintf(os.Stderr, "mosaic-docs: gallery backend(s) produced no source: %s\n", strings.Join(bad, ", "))
 		os.Exit(1)
 	}
 

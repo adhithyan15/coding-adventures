@@ -5,7 +5,7 @@
 // Test strategy:
 //   1. Known reference values (seed=1) — cross-checked against the Go
 //      implementation to confirm identical bit-for-bit output.
-//   2. Reproducibility — same seed → same sequence (independent instances).
+//   2. Reproducibility — same seed -> same sequence (independent instances).
 //   3. Different seeds produce different sequences.
 //   4. nextU64 consistency — must equal (hi shl 32) or lo.
 //   5. nextFloat in [0.0, 1.0).
@@ -15,284 +15,300 @@
 
 package com.codingadventures.rng
 
-import org.junit.jupiter.api.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertNotEquals
-import kotlin.test.assertTrue
+import com.codingadventures.testbootstrapkt.l0.BootstrapAssertionError
+import com.codingadventures.testbootstrapkt.l0.L0Runner
+import com.codingadventures.testbootstrapkt.l0.Suite
+import com.codingadventures.testbootstrapkt.l0.Verdict
+import com.codingadventures.testbootstrapkt.l0.expect
+import kotlin.system.exitProcess
 
-class RngTest {
+fun main(args: Array<String>) {
+    val suite = Suite()
+    registerRngTests(suite)
+    registerConformanceTests(suite)
+    exitProcess(L0Runner.runMain(suite, args))
+}
+
+private fun check(condition: Boolean, message: String) {
+    if (!condition) {
+        throw BootstrapAssertionError(message)
+    }
+}
+
+internal fun registerRngTests(suite: Suite) {
 
     // =========================================================================
     // Known reference values (seed = 1, verified against Go implementation)
     // =========================================================================
 
-    @Test
-    fun lcgSeed1FirstThreeValues() {
+    suite.add("rng/lcg_seed_1_first_three_values") {
         val g = Lcg(1L)
-        assertEquals(1817669548L, g.nextU32(), "LCG seed=1 call 1")
-        assertEquals(2187888307L, g.nextU32(), "LCG seed=1 call 2")
-        assertEquals(2784682393L, g.nextU32(), "LCG seed=1 call 3")
+        expect(g.nextU32()).toBe(1817669548L)
+        expect(g.nextU32()).toBe(2187888307L)
+        expect(g.nextU32()).toBe(2784682393L)
+        Verdict.PASS
     }
 
-    @Test
-    fun xorshift64Seed1FirstThreeValues() {
+    suite.add("rng/xorshift64_seed_1_first_three_values") {
         val g = Xorshift64(1L)
-        assertEquals(1082269761L, g.nextU32(), "Xorshift64 seed=1 call 1")
-        assertEquals(201397313L,  g.nextU32(), "Xorshift64 seed=1 call 2")
-        assertEquals(1854285353L, g.nextU32(), "Xorshift64 seed=1 call 3")
+        expect(g.nextU32()).toBe(1082269761L)
+        expect(g.nextU32()).toBe(201397313L)
+        expect(g.nextU32()).toBe(1854285353L)
+        Verdict.PASS
     }
 
-    @Test
-    fun pcg32Seed1FirstThreeValues() {
+    suite.add("rng/pcg32_seed_1_first_three_values") {
         val g = Pcg32(1L)
-        assertEquals(1412771199L, g.nextU32(), "PCG32 seed=1 call 1")
-        assertEquals(1791099446L, g.nextU32(), "PCG32 seed=1 call 2")
-        assertEquals(124312908L,  g.nextU32(), "PCG32 seed=1 call 3")
+        expect(g.nextU32()).toBe(1412771199L)
+        expect(g.nextU32()).toBe(1791099446L)
+        expect(g.nextU32()).toBe(124312908L)
+        Verdict.PASS
     }
 
     // =========================================================================
-    // Reproducibility — same seed → same sequence
+    // Reproducibility — same seed -> same sequence
     // =========================================================================
 
-    @Test
-    fun lcgReproducible() {
+    suite.add("rng/lcg_reproducible") {
         val a = Lcg(42L)
         val b = Lcg(42L)
         repeat(10) { i ->
-            assertEquals(a.nextU32(), b.nextU32(), "LCG mismatch at step $i")
+            check(a.nextU32() == b.nextU32(), "LCG mismatch at step $i")
         }
+        Verdict.PASS
     }
 
-    @Test
-    fun xorshift64Reproducible() {
+    suite.add("rng/xorshift64_reproducible") {
         val a = Xorshift64(42L)
         val b = Xorshift64(42L)
         repeat(10) { i ->
-            assertEquals(a.nextU32(), b.nextU32(), "Xorshift64 mismatch at step $i")
+            check(a.nextU32() == b.nextU32(), "Xorshift64 mismatch at step $i")
         }
+        Verdict.PASS
     }
 
-    @Test
-    fun pcg32Reproducible() {
+    suite.add("rng/pcg32_reproducible") {
         val a = Pcg32(42L)
         val b = Pcg32(42L)
         repeat(10) { i ->
-            assertEquals(a.nextU32(), b.nextU32(), "PCG32 mismatch at step $i")
+            check(a.nextU32() == b.nextU32(), "PCG32 mismatch at step $i")
         }
+        Verdict.PASS
     }
 
     // =========================================================================
-    // Different seeds → different sequences
+    // Different seeds -> different sequences
     // =========================================================================
 
-    @Test
-    fun lcgDifferentSeedsDifferentOutput() {
+    suite.add("rng/lcg_different_seeds_different_output") {
         val a = Lcg(1L)
         val b = Lcg(2L)
-        assertNotEquals(a.nextU32(), b.nextU32(), "LCG seed=1 vs seed=2 should differ")
+        expect(a.nextU32()).not().toBe(b.nextU32())
+        Verdict.PASS
     }
 
-    @Test
-    fun xorshift64DifferentSeedsDifferentOutput() {
+    suite.add("rng/xorshift64_different_seeds_different_output") {
         val a = Xorshift64(1L)
         val b = Xorshift64(2L)
-        assertNotEquals(a.nextU32(), b.nextU32(), "Xorshift64 seed=1 vs seed=2 should differ")
+        expect(a.nextU32()).not().toBe(b.nextU32())
+        Verdict.PASS
     }
 
-    @Test
-    fun pcg32DifferentSeedsDifferentOutput() {
+    suite.add("rng/pcg32_different_seeds_different_output") {
         val a = Pcg32(1L)
         val b = Pcg32(2L)
-        assertNotEquals(a.nextU32(), b.nextU32(), "PCG32 seed=1 vs seed=2 should differ")
+        expect(a.nextU32()).not().toBe(b.nextU32())
+        Verdict.PASS
     }
 
     // =========================================================================
     // nextU32 range — all values must be in [0, 2^32)
     // =========================================================================
 
-    @Test
-    fun lcgNextU32InRange() {
+    suite.add("rng/lcg_next_u32_in_range") {
         val g = Lcg(999L)
         repeat(1000) {
             val v = g.nextU32()
-            assertTrue(v in 0L..4294967295L, "LCG nextU32 out of range: $v")
+            check(v in 0L..4294967295L, "LCG nextU32 out of range: $v")
         }
+        Verdict.PASS
     }
 
-    @Test
-    fun xorshift64NextU32InRange() {
+    suite.add("rng/xorshift64_next_u32_in_range") {
         val g = Xorshift64(999L)
         repeat(1000) {
             val v = g.nextU32()
-            assertTrue(v in 0L..4294967295L, "Xorshift64 nextU32 out of range: $v")
+            check(v in 0L..4294967295L, "Xorshift64 nextU32 out of range: $v")
         }
+        Verdict.PASS
     }
 
-    @Test
-    fun pcg32NextU32InRange() {
+    suite.add("rng/pcg32_next_u32_in_range") {
         val g = Pcg32(999L)
         repeat(1000) {
             val v = g.nextU32()
-            assertTrue(v in 0L..4294967295L, "PCG32 nextU32 out of range: $v")
+            check(v in 0L..4294967295L, "PCG32 nextU32 out of range: $v")
         }
+        Verdict.PASS
     }
 
     // =========================================================================
     // nextU64 consistency — must equal (hi shl 32) or lo from nextU32 pairs
     // =========================================================================
 
-    @Test
-    fun lcgNextU64ConsistentWithNextU32Pairs() {
+    suite.add("rng/lcg_next_u64_consistent_with_next_u32_pairs") {
         val ref = Lcg(7L)
         val hi = ref.nextU32()
         val lo = ref.nextU32()
         val expected = (hi shl 32) or lo
 
         val g = Lcg(7L)
-        assertEquals(expected, g.nextU64(), "LCG nextU64 must equal (hi shl 32) or lo")
+        expect(g.nextU64()).toBe(expected)
+        Verdict.PASS
     }
 
-    @Test
-    fun xorshift64NextU64ConsistentWithNextU32Pairs() {
+    suite.add("rng/xorshift64_next_u64_consistent_with_next_u32_pairs") {
         val ref = Xorshift64(7L)
         val hi = ref.nextU32()
         val lo = ref.nextU32()
         val expected = (hi shl 32) or lo
 
         val g = Xorshift64(7L)
-        assertEquals(expected, g.nextU64(), "Xorshift64 nextU64 must equal (hi shl 32) or lo")
+        expect(g.nextU64()).toBe(expected)
+        Verdict.PASS
     }
 
-    @Test
-    fun pcg32NextU64ConsistentWithNextU32Pairs() {
+    suite.add("rng/pcg32_next_u64_consistent_with_next_u32_pairs") {
         val ref = Pcg32(7L)
         val hi = ref.nextU32()
         val lo = ref.nextU32()
         val expected = (hi shl 32) or lo
 
         val g = Pcg32(7L)
-        assertEquals(expected, g.nextU64(), "PCG32 nextU64 must equal (hi shl 32) or lo")
+        expect(g.nextU64()).toBe(expected)
+        Verdict.PASS
     }
 
     // =========================================================================
     // nextFloat — must be in [0.0, 1.0)
     // =========================================================================
 
-    @Test
-    fun lcgNextFloatInRange() {
+    suite.add("rng/lcg_next_float_in_range") {
         val g = Lcg(5L)
         repeat(1000) {
             val v = g.nextFloat()
-            assertTrue(v >= 0.0 && v < 1.0, "LCG nextFloat out of range: $v")
+            check(v >= 0.0 && v < 1.0, "LCG nextFloat out of range: $v")
         }
+        Verdict.PASS
     }
 
-    @Test
-    fun xorshift64NextFloatInRange() {
+    suite.add("rng/xorshift64_next_float_in_range") {
         val g = Xorshift64(5L)
         repeat(1000) {
             val v = g.nextFloat()
-            assertTrue(v >= 0.0 && v < 1.0, "Xorshift64 nextFloat out of range: $v")
+            check(v >= 0.0 && v < 1.0, "Xorshift64 nextFloat out of range: $v")
         }
+        Verdict.PASS
     }
 
-    @Test
-    fun pcg32NextFloatInRange() {
+    suite.add("rng/pcg32_next_float_in_range") {
         val g = Pcg32(5L)
         repeat(1000) {
             val v = g.nextFloat()
-            assertTrue(v >= 0.0 && v < 1.0, "PCG32 nextFloat out of range: $v")
+            check(v >= 0.0 && v < 1.0, "PCG32 nextFloat out of range: $v")
         }
+        Verdict.PASS
     }
 
     // =========================================================================
     // nextIntInRange — boundary and distribution checks
     // =========================================================================
 
-    @Test
-    fun lcgNextIntInRangeAllInBounds() {
+    suite.add("rng/lcg_next_int_in_range_all_in_bounds") {
         val g = Lcg(3L)
         repeat(1000) {
             val v = g.nextIntInRange(1L, 6L)
-            assertTrue(v in 1L..6L, "LCG die roll out of range: $v")
+            check(v in 1L..6L, "LCG die roll out of range: $v")
         }
+        Verdict.PASS
     }
 
-    @Test
-    fun xorshift64NextIntInRangeAllInBounds() {
+    suite.add("rng/xorshift64_next_int_in_range_all_in_bounds") {
         val g = Xorshift64(3L)
         repeat(1000) {
             val v = g.nextIntInRange(1L, 6L)
-            assertTrue(v in 1L..6L, "Xorshift64 die roll out of range: $v")
+            check(v in 1L..6L, "Xorshift64 die roll out of range: $v")
         }
+        Verdict.PASS
     }
 
-    @Test
-    fun pcg32NextIntInRangeAllInBounds() {
+    suite.add("rng/pcg32_next_int_in_range_all_in_bounds") {
         val g = Pcg32(3L)
         repeat(1000) {
             val v = g.nextIntInRange(1L, 6L)
-            assertTrue(v in 1L..6L, "PCG32 die roll out of range: $v")
+            check(v in 1L..6L, "PCG32 die roll out of range: $v")
         }
+        Verdict.PASS
     }
 
-    /** A range of size 1 must always return the single possible value. */
-    @Test
-    fun nextIntInRangeSizeOne() {
+    suite.add("rng/next_int_in_range_size_one") {
         val lcg = Lcg(0L)
-        val xs  = Xorshift64(0L)
+        val xs = Xorshift64(0L)
         val pcg = Pcg32(0L)
         repeat(20) {
-            assertEquals(7L, lcg.nextIntInRange(7L, 7L), "LCG range(7,7)")
-            assertEquals(7L, xs.nextIntInRange(7L, 7L),  "Xorshift64 range(7,7)")
-            assertEquals(7L, pcg.nextIntInRange(7L, 7L), "PCG32 range(7,7)")
+            expect(lcg.nextIntInRange(7L, 7L)).toBe(7L)
+            expect(xs.nextIntInRange(7L, 7L)).toBe(7L)
+            expect(pcg.nextIntInRange(7L, 7L)).toBe(7L)
         }
+        Verdict.PASS
     }
 
     // =========================================================================
     // Edge case: Xorshift64 seed 0 is replaced with 1
     // =========================================================================
 
-    @Test
-    fun xorshift64Seed0EquivalentToSeed1() {
+    suite.add("rng/xorshift64_seed_0_equivalent_to_seed_1") {
         val fromZero = Xorshift64(0L)
-        val fromOne  = Xorshift64(1L)
+        val fromOne = Xorshift64(1L)
         repeat(5) { i ->
-            assertEquals(fromOne.nextU32(), fromZero.nextU32(),
-                "Xorshift64 seed=0 should behave like seed=1 at step $i")
+            check(
+                fromOne.nextU32() == fromZero.nextU32(),
+                "Xorshift64 seed=0 should behave like seed=1 at step $i",
+            )
         }
+        Verdict.PASS
     }
 
     // =========================================================================
     // Large seeds — verify generators work with large / negative-looking longs
     // =========================================================================
 
-    @Test
-    fun lcgLargeSeedDoesNotThrow() {
+    suite.add("rng/lcg_large_seed_does_not_throw") {
         val g = Lcg(Long.MAX_VALUE)
         repeat(100) { g.nextU32() }
+        Verdict.PASS
     }
 
-    @Test
-    fun xorshift64LargeSeedDoesNotThrow() {
+    suite.add("rng/xorshift64_large_seed_does_not_throw") {
         val g = Xorshift64(Long.MAX_VALUE)
         repeat(100) { g.nextU32() }
+        Verdict.PASS
     }
 
-    @Test
-    fun pcg32LargeSeedDoesNotThrow() {
+    suite.add("rng/pcg32_large_seed_does_not_throw") {
         val g = Pcg32(Long.MAX_VALUE)
         repeat(100) { g.nextU32() }
+        Verdict.PASS
     }
 
     // =========================================================================
     // PCG32 seed=0 produces non-zero output (initseq warms up state)
     // =========================================================================
 
-    @Test
-    fun pcg32Seed0IsNonTrivial() {
+    suite.add("rng/pcg32_seed_0_is_non_trivial") {
         val g = Pcg32(0L)
         val v = g.nextU32()
-        assertTrue(v > 0L, "PCG32 seed=0 first output should be non-zero")
+        expect(v).toBeGreaterThan(0L)
+        Verdict.PASS
     }
 }

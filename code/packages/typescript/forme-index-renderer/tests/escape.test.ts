@@ -2,7 +2,7 @@
  * escape.test.ts — HTML escape + URL validation.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { escapeHtmlAttr, escapeHtmlText, assertItemUrl } from "../src/index.js";
 
 describe("escapeHtmlAttr", () => {

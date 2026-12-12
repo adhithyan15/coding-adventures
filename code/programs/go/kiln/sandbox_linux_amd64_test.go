@@ -61,6 +61,21 @@ const probeCommand = "sandbox-probe"
 func TestMain(m *testing.M) {
 	if len(os.Args) > 1 {
 		switch os.Args[1] {
+		case nativeParentDeathDriverTestCommand:
+			os.Exit(runNativeParentDeathDriver(os.Args[2:]))
+		case sandbox.NativeSupervisorCommand:
+			if isNativeSupervisorTestMode(os.Args) {
+				os.Exit(runNativeSupervisorTestHelper(os.Args[2:]))
+			}
+			if isNativeParentDeathSupervisor(os.Args[2:]) {
+				os.Exit(runNativeParentDeathSupervisorHook(os.Args[2:], os.Stderr))
+			}
+			os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
+		case sandbox.NativeInitCommand:
+			if status, handled := runNativePreReadyInitTestHook(os.Args[2:]); handled {
+				os.Exit(status)
+			}
+			os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
 		case sandbox.ExecCommand, sandbox.InitCommand:
 			os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
 		case probeCommand:

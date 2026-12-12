@@ -1,4 +1,4 @@
-import { describe, test } from "vitest";
+import { describe, test } from "@coding-adventures/test-bootstrap";
 import { transpileLattice } from "../src/index.js";
 import { readFileSync } from "fs";
 import { join } from "path";

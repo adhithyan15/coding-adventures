@@ -54,7 +54,7 @@ const wait_result = pm.wait(init.pid);
 ## Testing
 
 ```bash
-npx vitest run --coverage
+npm test
 ```
 
 ## License

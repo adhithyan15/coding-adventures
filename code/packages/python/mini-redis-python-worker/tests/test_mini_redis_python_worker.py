@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from io import StringIO
+from unittest.mock import patch
 
-import pytest
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
 
 import mini_redis_python_worker.stdio_worker as stdio_worker
 from mini_redis_python_worker import (
@@ -320,9 +322,7 @@ def test_stdio_worker_reports_protocol_errors_and_skips_blank_lines() -> None:
     )
 
 
-def test_stdio_worker_main_delegates_to_worker_loop(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_stdio_worker_main_delegates_to_worker_loop() -> None:
     """The installed CLI entry point starts the stdio worker loop."""
 
     called = False
@@ -331,6 +331,32 @@ def test_stdio_worker_main_delegates_to_worker_loop(
         nonlocal called
         called = True
 
-    monkeypatch.setattr(stdio_worker, "run_stdio_worker", fake_run_stdio_worker)
-    stdio_worker.main()
+    with patch.object(stdio_worker, "run_stdio_worker", fake_run_stdio_worker):
+        stdio_worker.main()
     assert called
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    """Adapt a plain assertion test function to a ``Suite`` callback."""
+
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def build_suite() -> Suite:
+    """Collect all mini-redis-python-worker tests into a deterministic Suite."""
+    suite = Suite()
+    for name, obj in list(globals().items()):
+        if name.startswith("test_") and callable(obj):
+            suite.add(name, _wrap(obj))
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))

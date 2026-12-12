@@ -1020,7 +1020,7 @@ export class RegisterVM {
       case Opcode.CREATE_CLOSURE: {
         // Create a closure capturing the current context.
         // operands[0] = constants index of the nested CodeObject
-        const nestedCode = code.constants[operands[0]] as CodeObject;
+        const nestedCode = code.constants[operands[0]] as unknown as CodeObject;
         const closure: VMFunction = {
           kind: 'function',
           code: nestedCode,

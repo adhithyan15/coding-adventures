@@ -8,6 +8,35 @@ Everything that decides anything is the pure library
 
 ## What it does
 
+### D171b host snapshot adapter foundation
+
+The library's `adopter` module can validate one captured host snapshot and
+derive checked Warrant state-role identities from the same specification,
+bindings, and native source-frame bytes. It does not reread paths or accept a
+second manifest after D171a validation. The generic host snapshot alone does
+not establish a paired-step contract, configuration identity, implementation
+invariant, full-report strength, or compiled-code result.
+
+A synthetic paired `(Out, State)` fixture exercises the generated writer and
+the first closed descriptor path. That descriptor pins exact Warrant/binding
+identities, source bytes, wrapper tokens, and one contract configuration. It is
+fixture-only: none of the current split-wrapper adopters is registered as a
+paired adapter. The base host snapshot remains unlabelled; only a successful
+closed descriptor match returns the fixture's `B = 8` configuration label.
+
+`capture_dependency_files` can also capture the component and sibling contract
+metadata through the host tool's bounded path reader. It checks their existing
+VOS/Cargo/contract syntax and incorporates the raw file digests into the
+snapshot fingerprint. A reviewed descriptor can issue a configuration label
+only after joining the pinned contract value, direct getter, typed example,
+and that example's actual validated parent verdict from the same snapshot.
+Each reviewed descriptor also pins its exact typed implementation kind and
+canonical ordered obligation list. Descriptor matching requires captured
+dependency metadata and compares those pins even when the descriptor has no
+configuration label; generic host-snapshot validation remains dependency-
+optional. The reviewed-match fingerprint v2 includes these descriptor pins,
+while the generic host and dependency fingerprints keep their existing form.
+
 An implementation of a contract package (VOS02 R1-R4) does not write its own
 `.warrant`.  The document is **generated**: the contract package's contract block, the
 implementation's hand-written block, and the obligation blocks the implementation carries,
@@ -20,6 +49,7 @@ vos-link check-doc code/packages/rust/<impl> [--root <repo>]   # exit 1 on any d
 vos-link check-component code/packages/rust/<impl> [--root <repo>]   # is the crate a complete component? (VOS04 5.6)
 vos-link gen-contract    code/packages/rust/<contract> [--root <repo>]   # writes warrant/lemmas.table (VOS-039b-1)
 vos-link check-contract  code/packages/rust/<contract> [--root <repo>]   # lemmas, mutants, config mutants, the table
+vos-link clear-evidence code/packages/rust/<crate> [--root <repo>]     # safely removes only evidence/test-manifest.json
 vos-link check-publish   [--root <repo>]                                # every evidence-only vos-* crate says publish = false (VOS-D104)
 ```
 
@@ -31,6 +61,12 @@ vos-link check-publish   [--root <repo>]                                # every 
 
 ## `gen-build` and `check-component` (VOS-039a, VOS04 section 5.6)
 
+`clear-evidence <crate-dir>` is the fixed-target cleanup used before generated
+evidence runs. It has no output-path option and only removes the crate's
+`evidence/test-manifest.json`, after checking its parent chain and final entry
+for symlinks or Windows reparse points. A missing parent or manifest is an
+idempotent success.
+
 `gen-build` writes the canonical region of `BUILD` and `BUILD_windows` (lines 1 to 9 of VOS04 5.2, the
 Linux tarpaulin coverage gate, then `check-component`, then a marker; your own lines go below it) from
 `vos.toml`, `evidence.bindings`, the generated document and `warrant/sabotage.plan`, and the tolerance
@@ -41,7 +77,7 @@ recognised), a bad or incomplete sabotage plan or tolerance script (`CC04`), a m
 (`CC05`, read inside the Go slice with comments and raw strings removed), an `-any` crate without
 `publish = false` (`CC06`), a missing or too-low `coverage-floor` (`CC07`) and an evidence manifest that
 is not the document's claims times the tiers (`CC08`: counts, controls that PASS, whole-id excuses).
-For kind `any` the oracle must be shown to survive (`CC11`, VOS-039c, VOS-D080): the `Impl` field outside the cone of `build` is exactly one, the LAST, and numeric, every state-producing operation (an `op` of the generated document that returns `Impl` and takes one; read from the document, not from the optional `ret=`/`args=` of the bindings) lists the fault `field-flip-last`, and the sabotage plan attacks each with a claim of the contract's `any` tier that calls it alone.  The claims themselves live in the contract (`insert_oracle_*`, `remove_oracle_*`, VOS10 9.3); the build proves that they fail under the fault.
+For kind `any` the oracle must be shown to survive (`CC11`, VOS-039c, VOS-D080): the `Impl` field outside the cone of `build` is exactly one, the LAST, and numeric; the broad state-producing operation census remains unchanged. Legacy successors list `field-flip-last` and have a contract-owned exhaustive claim attacking each alone. D189 adds an exact checked natural pair, `(Out, Impl)`, which instead lists `tuple1-field-flip-last` and has an exhaustive contract-owned claim with `attack=<same operation>`; no other shape can use that fault. The claims themselves live in the contract (`insert_oracle_*`, `remove_oracle_*`, VOS10 9.3); the build proves that they fail under the fault.
 Since VOS-039b-1 a **contract crate** (kind `contract`) is a component too: `gen-build` writes a shorter,
 identical `BUILD` and `BUILD_windows` (tests, shape check, capability analyzer, `check-contract`,
 `check-component`; no environment variable, no python), and `check-component` judges its file set (`CC02`),
@@ -52,6 +88,7 @@ Since VOS-040c a contract whose `vos.toml` says `sat = "model"` gets one more ge
 well-formed, current `warrant/lemmas.sat` with one row per lemma per width and at least one counted obligation (files only: the lane
 depends on this crate, so it cannot be called from here, and the BUILD line does the solving), and the absent key is clean.
 An implementation that makes any SAT claim fails `CC12` (`sat` key, `warrant/lemmas.sat`, or a BUILD line naming the lane).
+Every component kind must carry a direct root `#![deny(clippy::arithmetic_side_effects)]` or stronger `#![forbid(...)]`; `CC13` rejects comment, `cfg_attr` and nested-module spoofs, as well as scoped lint-level overrides.
 
 ## Bounds against ceilings, contract-crate closure and the publish sweep (VOS-039b-2b, VOS-D112)
 

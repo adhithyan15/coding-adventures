@@ -1,6 +1,9 @@
 """Tests for memory."""
 
-import pytest
+from __future__ import annotations
+
+from _harness import raises, register_class_tests
+from coding_adventures_test_bootstrap import Suite, run_main
 
 from cpu_simulator.memory import Memory
 
@@ -24,12 +27,12 @@ class TestMemoryByte:
 
     def test_out_of_bounds_read(self) -> None:
         mem = Memory(size=16)
-        with pytest.raises(IndexError, match="out of bounds"):
+        with raises(IndexError, match="out of bounds"):
             mem.read_byte(16)
 
     def test_out_of_bounds_write(self) -> None:
         mem = Memory(size=16)
-        with pytest.raises(IndexError, match="out of bounds"):
+        with raises(IndexError, match="out of bounds"):
             mem.write_byte(16, 0)
 
 
@@ -81,7 +84,7 @@ class TestMemoryLoad:
 
     def test_load_out_of_bounds(self) -> None:
         mem = Memory(size=4)
-        with pytest.raises(IndexError, match="out of bounds"):
+        with raises(IndexError, match="out of bounds"):
             mem.load_bytes(2, b"\x01\x02\x03")  # 3 bytes starting at 2 = needs 5
 
 
@@ -95,5 +98,26 @@ class TestMemoryDump:
 
 class TestMemoryValidation:
     def test_zero_size(self) -> None:
-        with pytest.raises(ValueError, match="at least 1"):
+        with raises(ValueError, match="at least 1"):
             Memory(size=0)
+
+
+def register_tests(suite: Suite) -> None:
+    """Register all memory tests on ``suite``."""
+    register_class_tests(
+        suite,
+        "memory",
+        (
+            TestMemoryByte,
+            TestMemoryWord,
+            TestMemoryLoad,
+            TestMemoryDump,
+            TestMemoryValidation,
+        ),
+    )
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))

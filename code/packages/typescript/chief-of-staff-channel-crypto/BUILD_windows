@@ -1,12 +1,15 @@
-npm --prefix ../sha256 install --silent
-npm --prefix ../sha512 install --silent
-npm --prefix ../hmac install --silent
-npm --prefix ../hkdf install --silent
-npm --prefix ../ed25519 install --silent
-npm --prefix ../x25519 install --silent
-npm --prefix ../chacha20-poly1305 install --silent
-npm --prefix ../md5 install --silent
-npm --prefix ../sha1 install --silent
-npm --prefix ../uuid install --silent
-npm ci --silent
-npx vitest run --coverage
+npm ci --prefix ../sha256 --silent
+npm ci --prefix ../sha512 --silent
+npm ci --prefix ../hmac --silent
+npm ci --prefix ../hkdf --silent
+npm ci --prefix ../ed25519 --silent
+npm ci --prefix ../x25519 --silent
+npm ci --prefix ../test-bootstrap --silent
+npm run build --prefix ../test-bootstrap
+npm ci --prefix ../chacha20-poly1305 --silent
+npm ci --prefix ../md5 --silent
+npm ci --prefix ../sha1 --silent
+npm ci --prefix ../uuid --silent
+npm ci --quiet
+npm run build
+npm test

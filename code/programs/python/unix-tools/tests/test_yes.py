@@ -15,7 +15,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-import pytest
+from _harness import CaptureFixture
 
 # The spec file lives alongside the main script.
 SPEC_FILE = str(Path(__file__).parent.parent / "yes.json")
@@ -93,21 +93,21 @@ class TestBuildYesLine:
 class TestYesLoop:
     """Test the yes_loop function with a limited iteration count."""
 
-    def test_loop_zero_times(self, capsys: pytest.CaptureFixture[str]) -> None:
+    def test_loop_zero_times(self, capsys: CaptureFixture[str]) -> None:
         from yes_tool import yes_loop
 
         yes_loop("y", max_count=0)
         captured = capsys.readouterr()
         assert captured.out == ""
 
-    def test_loop_one_time(self, capsys: pytest.CaptureFixture[str]) -> None:
+    def test_loop_one_time(self, capsys: CaptureFixture[str]) -> None:
         from yes_tool import yes_loop
 
         yes_loop("y", max_count=1)
         captured = capsys.readouterr()
         assert captured.out == "y\n"
 
-    def test_loop_five_times(self, capsys: pytest.CaptureFixture[str]) -> None:
+    def test_loop_five_times(self, capsys: CaptureFixture[str]) -> None:
         from yes_tool import yes_loop
 
         yes_loop("y", max_count=5)
@@ -116,7 +116,7 @@ class TestYesLoop:
         assert len(lines) == 5
         assert all(line == "y" for line in lines)
 
-    def test_loop_custom_string(self, capsys: pytest.CaptureFixture[str]) -> None:
+    def test_loop_custom_string(self, capsys: CaptureFixture[str]) -> None:
         from yes_tool import yes_loop
 
         yes_loop("hello world", max_count=3)

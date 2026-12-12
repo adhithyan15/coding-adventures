@@ -16,9 +16,13 @@ Each test group corresponds to a major opcode category and is named
 ``test_<category>_<specific_behaviour>``.
 """
 
+import re
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
+from typing import Any
 
-import pytest
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
 
 from register_vm import (
     UNDEFINED,
@@ -864,7 +868,7 @@ class TestScope:
     def test_context_depth_out_of_range_raises(self) -> None:
         """Walking past the end of the context chain should raise IndexError."""
         ctx = new_context(None, 1)
-        with pytest.raises(IndexError):
+        with _raises(IndexError):
             get_slot(ctx, 5, 0)
 
     def test_create_and_pop_context_in_vm(self) -> None:
@@ -1692,7 +1696,7 @@ class TestGenericRegisterVMBasics:
     def test_unregistered_opcode_raises_generic_vm_error(self) -> None:
         g = _build_grvm()
         frame = _frame(Instr(0xAA, []))
-        with pytest.raises(GenericVMError, match="no handler registered"):
+        with _raises(GenericVMError, match="no handler registered"):
             g.run(frame)
 
     def test_ip_advances_sequentially(self) -> None:
@@ -1857,7 +1861,7 @@ class TestGenericVMError:
     def test_error_message_contains_opcode(self) -> None:
         g = GenericRegisterVM()
         frame = _frame(Instr(0xBB, []))
-        with pytest.raises(GenericVMError) as exc_info:
+        with _raises(GenericVMError) as exc_info:
             g.run(frame)
         assert "0xBB" in str(exc_info.value)
 
@@ -1870,8 +1874,66 @@ class TestGenericVMError:
             registers=[0] * 8,
             depth=2,
         )
-        with pytest.raises(GenericVMError) as exc_info:
+        with _raises(GenericVMError) as exc_info:
             g.run(frame)
         msg = str(exc_info.value)
         assert "depth=2" in msg
         assert "ip=0" in msg
+
+
+class _ExcInfo:
+    """Minimal exception holder replacing ``pytest.ExceptionInfo``."""
+
+    def __init__(self) -> None:
+        self.value: BaseException | None = None
+
+
+@contextmanager
+def _raises(
+    exc_type: type[BaseException] | tuple[type[BaseException], ...],
+    match: str | None = None,
+) -> Iterator[_ExcInfo]:
+    """Assert that the block raises ``exc_type`` (optionally matching ``match``)."""
+    info = _ExcInfo()
+    try:
+        yield info
+    except exc_type as exc:
+        info.value = exc
+        if match is not None and not re.search(match, str(exc)):
+            raise AssertionError(
+                f"Pattern {match!r} did not match {str(exc)!r}"
+            ) from exc
+        return
+    raise AssertionError(f"Expected {exc_type} to be raised")
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    """Adapt a plain assertion test function to a ``Suite`` callback."""
+
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def build_suite() -> Suite:
+    """Collect all register-vm tests into a deterministic Suite."""
+    suite = Suite()
+    for attr_name, obj in list(globals().items()):
+        if attr_name.startswith("Test") and isinstance(obj, type):
+            for name, member in obj.__dict__.items():
+                if name.startswith("test_") and callable(member):
+
+                    def _call(cls: type[Any] = obj, method_name: str = name) -> None:
+                        getattr(cls(), method_name)()
+
+                    suite.add(f"{obj.__name__}.{name}", _wrap(_call))
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))

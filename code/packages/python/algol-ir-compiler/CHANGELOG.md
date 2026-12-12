@@ -6,6 +6,8 @@ All notable changes to this package will be documented in this file.
 
 ### Changed
 
+- Migrated the test suite off `pytest` / `pytest-cov` onto the zero-dependency
+  `coding-adventures-test-bootstrap` TAP v14 harness.
 - Lowered ALGOL dummy statements as no-op IR in `then`, `else`, `do`, and
   terminal-label statement positions.
 - Lowered ALGOL scalar locals through planned activation-frame slots instead

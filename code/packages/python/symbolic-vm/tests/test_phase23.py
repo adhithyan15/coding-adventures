@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import math
 
-import pytest
+from _harness import fail, importorskip
 from macsyma_compiler import compile_macsyma
 from macsyma_compiler.compiler import _STANDARD_FUNCTIONS
 from macsyma_parser import parse_macsyma
@@ -221,7 +221,7 @@ def _run_macsyma(src: str) -> IRNode:
     in the standalone ``symbolic-vm`` CI environment where only
     ``macsyma-compiler`` / ``macsyma-parser`` are installed as dev deps).
     """
-    pytest.importorskip(
+    importorskip(
         "macsyma_runtime",
         reason="macsyma-runtime not installed; skipping MACSYMA e2e test",
     )
@@ -540,7 +540,7 @@ class TestPhase23_GammaBeta:
         elif isinstance(result, IRFloat):
             assert abs(result.value - 1 / 12) < 1e-8
         else:
-            pytest.fail(f"Unexpected type: {result!r}")
+            fail(f"Unexpected type: {result!r}")
 
     def test_macsyma_gamma_5(self) -> None:
         """End-to-end: gamma(5) = 24."""

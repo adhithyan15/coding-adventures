@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Migrated test suite from `vitest` / `@vitest/coverage-v8` to `@coding-adventures/test-bootstrap` and native `node --test --experimental-transform-types` with `--experimental-test-coverage`.
+
 ### Fixed
 
 - The "decodes a large valid input in linear time" test no longer relies on

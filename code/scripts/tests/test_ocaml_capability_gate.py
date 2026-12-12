@@ -20,6 +20,25 @@ REGISTRY_PATH = REPO_ROOT / "code/specs/data/ci-gates.json"
 MANIFEST_SCHEMA_PATH = (
     REPO_ROOT / "code/specs/schemas/required_capabilities.schema.json"
 )
+CI_GATE_REQUIRED_DEPENDENCIES = frozenset(
+    {"detect", "contracts", "ocaml-capability-gate"}
+)
+
+
+def ci_gate_has_required_dependencies(workflow: str) -> bool:
+    """Check required CI dependencies by job-scoped membership, not order."""
+
+    job = re.search(
+        r"(?ms)^  ci-gate:\n(.*?)(?=^  [a-z0-9][a-z0-9-]*:\n|\Z)",
+        workflow,
+    )
+    if job is None:
+        return False
+    needs = re.search(r"(?m)^    needs: \[([^\]]*)\]$", job.group(1))
+    if needs is None:
+        return False
+    dependencies = {item.strip() for item in needs.group(1).split(",") if item.strip()}
+    return CI_GATE_REQUIRED_DEPENDENCIES <= dependencies
 
 
 def load_coverage_gate():
@@ -32,6 +51,31 @@ def load_coverage_gate():
 
 
 class OcamlCapabilityGateTest(unittest.TestCase):
+    def test_ci_gate_dependency_check_allows_extras_and_rejects_missing_ocaml(self) -> None:
+        def workflow_with_needs(needs: str) -> str:
+            return (
+                "jobs:\n"
+                "  unrelated:\n"
+                "    needs: [detect, contracts, ocaml-capability-gate]\n"
+                "  ci-gate:\n"
+                f"    needs: [{needs}]\n"
+                "  following:\n"
+                "    needs: []\n"
+            )
+
+        self.assertTrue(
+            ci_gate_has_required_dependencies(
+                workflow_with_needs(
+                    "consumer-validation, detect, ocaml-capability-gate, contracts"
+                )
+            )
+        )
+        self.assertFalse(
+            ci_gate_has_required_dependencies(
+                workflow_with_needs("consumer-validation, detect, contracts")
+            )
+        )
+
     def test_behavior_fixture_is_schema_valid(self) -> None:
         schema = json.loads(
             (FIXTURE_ROOT / "cases.schema.json").read_text(encoding="utf-8")
@@ -209,12 +253,12 @@ class OcamlCapabilityGateTest(unittest.TestCase):
             'find . -name dune-workspace -print -quit',
             'test "${#roots[@]}" -gt 0',
             '"$analyzer" --dir "$(dirname "$project")"',
-            "needs: [detect, contracts, ocaml-capability-gate,",
             "OCAML_CAPABILITY_RESULT: ${{ needs['ocaml-capability-gate'].result }}",
             '"$OCAML_CAPABILITY_RESULT"',
         )
         for fragment in required_fragments:
             self.assertIn(fragment, workflow)
+        self.assertTrue(ci_gate_has_required_dependencies(workflow))
 
 
 if __name__ == "__main__":

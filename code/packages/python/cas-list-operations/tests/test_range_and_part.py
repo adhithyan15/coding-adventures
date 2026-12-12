@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import pytest
+from _bootstrap_helpers import raises
 from symbolic_ir import IRApply, IRInteger
 
 from cas_list_operations import LIST, ListOperationError, part, range_
@@ -36,7 +36,7 @@ def test_range_negative_step() -> None:
 
 
 def test_range_step_zero_raises() -> None:
-    with pytest.raises(ListOperationError):
+    with raises(ListOperationError):
         range_(1, 5, 0)
 
 
@@ -61,10 +61,10 @@ def test_part_negative() -> None:
 
 
 def test_part_zero_invalid() -> None:
-    with pytest.raises(ListOperationError):
+    with raises(ListOperationError):
         part(L(10, 20, 30), 0)
 
 
 def test_part_out_of_range() -> None:
-    with pytest.raises(ListOperationError):
+    with raises(ListOperationError):
         part(L(10, 20, 30), 5)

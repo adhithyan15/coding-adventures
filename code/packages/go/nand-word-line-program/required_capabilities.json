@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "package": "go/nand-word-line-program",
+  "capabilities": [],
+  "justification": "The word line is a pure value model. Its test-only DB01 comparison uses an in-memory NAND device."
+}

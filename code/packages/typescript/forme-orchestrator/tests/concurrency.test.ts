@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "./test-helpers.js";
 import { CancellationError } from "@coding-adventures/forme-errors";
 import {
   createCancellationTokenSource,
@@ -7,13 +7,12 @@ import {
 import { createConcurrencyPool } from "../src/concurrency.js";
 
 describe("shared concurrency pool", () => {
-  it.each([0, -1, 1.5, Number.POSITIVE_INFINITY, Number.MAX_SAFE_INTEGER + 1])(
-    "rejects invalid limit %s",
-    limit => {
+  for (const limit of [0, -1, 1.5, Number.POSITIVE_INFINITY, Number.MAX_SAFE_INTEGER + 1]) {
+    it(`rejects invalid limit ${String(limit)}`, () => {
       expect(() => createConcurrencyPool(limit, neverCancelledToken()))
         .toThrow("positive safe integer");
-    },
-  );
+    });
+  }
 
   it("enforces the limit and starts queued work in FIFO order", async () => {
     const pool = createConcurrencyPool(2, neverCancelledToken());

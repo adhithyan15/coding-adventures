@@ -2,7 +2,7 @@
  * forme-errors — StageError tests
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { StageError, ERROR_CODES } from "../src/index.js";
 import type { LogicalId } from "@coding-adventures/forme-types";
 

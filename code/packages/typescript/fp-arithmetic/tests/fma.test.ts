@@ -1,7 +1,7 @@
 /**
  * Tests for fma.ts -- fused multiply-add and format conversion.
  */
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { FP32, FP16, BF16, type FloatBits } from "../src/formats.js";
 import { fpFma, fpConvert } from "../src/fma.js";
 import { floatToBits, bitsToFloat, isInf, isNaN as fpIsNaN, isZero } from "../src/ieee754.js";

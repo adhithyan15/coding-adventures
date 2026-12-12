@@ -1,3 +1,7 @@
+---
+category: Testing & coverage
+---
+
 # A test's own `#[cfg(not(target_os = "windows"))]` guard can be stale evidence, not a platform limitation
 
 `embeddable-http-server`'s `sharded_http_server_serves_concurrent_clients_across_shards`

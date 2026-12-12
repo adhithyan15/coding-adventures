@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import math
 
+from _harness import register_module_tests
+from coding_adventures_test_bootstrap import Suite
+
 from dsp_complex import ComplexTensor
 
 
@@ -62,3 +65,8 @@ def test_pbt_magnitude_phase_properties() -> None:
         recovered_i = mag * math.sin(phase)
         assert math.isclose(r, recovered_r, rel_tol=1e-5, abs_tol=1e-5)
         assert math.isclose(i, recovered_i, rel_tol=1e-5, abs_tol=1e-5)
+
+
+def register_tests(suite: Suite, prefix: str = "pbt") -> None:
+    """Register all property-based tests on ``suite``."""
+    register_module_tests(suite, prefix, globals())

@@ -28,7 +28,7 @@ import {
   sym,
   type IRNode,
 } from "@coding-adventures/symbolic-ir";
-import { tryLieSymmetry, type LieOps } from "./lieSymmetry";
+import { tryLieSymmetry, type LieOps } from "./lieSymmetry.js";
 
 export const ODE2 = sym("ODE2");
 export const C = sym("%c");

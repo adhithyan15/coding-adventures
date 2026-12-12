@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import { argon2d, argon2dHex } from "../src/index.js";
 
 function filled(len: number, byte: number): Uint8Array {

@@ -16,11 +16,28 @@ Instruction encoding:
 
 from __future__ import annotations
 
+import re
 import struct
-
-import pytest
+from collections.abc import Iterator
+from contextlib import contextmanager
 
 from alpha_axp_gatelevel import AlphaAXPGateLevelSimulator
+
+
+@contextmanager
+def _raises(
+    exc_type: type[BaseException], *, match: str | None = None
+) -> Iterator[None]:
+    """Assert that the enclosed block raises ``exc_type`` (matching ``match``)."""
+    try:
+        yield
+    except exc_type as exc:
+        if match is not None and re.search(match, str(exc)) is None:
+            raise AssertionError(
+                f"exception {str(exc)!r} did not match {match!r}"
+            ) from exc
+        return
+    raise AssertionError(f"expected {exc_type.__name__} to be raised")
 
 # ── Encoding helpers ──────────────────────────────────────────────────────────
 
@@ -121,7 +138,7 @@ class TestErrorPaths:
 
     def test_program_too_large(self):
         sim = AlphaAXPGateLevelSimulator()
-        with pytest.raises(ValueError, match="exceeds memory"):
+        with _raises(ValueError, match="exceeds memory"):
             sim.load(bytes(65537))
 
     def test_get_set_ports_and_interrupt(self):

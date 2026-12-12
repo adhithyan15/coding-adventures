@@ -1,3 +1,7 @@
+---
+category: Testing & coverage
+---
+
 # Lesson 98 — `code/packages/c/zstd`'s decoder needed real Repeated-Offset (R1/R2/R3) support to pass TC-9 in both directions, even though this repo's ZStd ports deliberately never EMIT repeat-offset codes
 
 **Date:** 2026-08-05

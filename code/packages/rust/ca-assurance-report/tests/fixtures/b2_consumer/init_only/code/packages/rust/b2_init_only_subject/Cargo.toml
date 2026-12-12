@@ -1,0 +1,4 @@
+[package]
+name = "b2_init_only_subject"
+version = "0.0.0"
+edition = "2021"

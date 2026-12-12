@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Migrate test suite from Vitest to `@coding-adventures/test-bootstrap` and
+  native `node --test` with `--experimental-transform-types` and
+  `--experimental-test-coverage`.
 - Adopt the sixteen-case portable TE04 extension corpus through the public
   parser and HTML renderer APIs. Compare complete AST and HTML output with a
   dynamic reader, add independent source/AST/HTML corruption witnesses, and

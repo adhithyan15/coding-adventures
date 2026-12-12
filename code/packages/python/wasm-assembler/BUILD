@@ -1,3 +1,2 @@
-uv venv --quiet --clear
-uv pip install -e ../virtual-machine -e ../wasm-leb128 -e ../wasm-types -e ../wasm-opcodes -e ../wasm-module-parser -e ../wasm-validator -e ../wasm-execution -e ../wasm-runtime -e ../wasm-module-encoder -e .[dev] --quiet
-.venv/bin/python -m pytest tests/ -v
+# build-tool: deps=python/wasm-leb128,python/wasm-types,python/wasm-module-encoder,python/wasm-opcodes
+PYTHONPATH="src:../test-bootstrap/src:../wasm-leb128/src:../wasm-types/src:../wasm-module-encoder/src:../wasm-opcodes/src:../virtual-machine/src:../wasm-module-parser/src:../wasm-execution/src:../wasm-validator/src:../wasm-runtime/src" python3 tests/test_wasm_assembler.py

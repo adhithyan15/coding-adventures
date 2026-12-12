@@ -140,6 +140,184 @@ func ComputePlatformShardsWithWeights(bp *BuildPlan, shardCount int, weights *Sh
 	return ComputeWeightedShards(platformShardPlan(bp), shardCount, weights)
 }
 
+const (
+	adaptivePRMinAffected = 64
+	adaptivePRMinSeconds  = 1800
+	adaptivePRMaxShards   = 3
+)
+
+// ComputeAdaptivePRShards returns a Linux-only incremental partition only
+// when the existing measured sharder can prove a useful split. The baseline
+// and candidates all use the same weighted closure assignment; no second
+// scheduling algorithm is introduced here.
+func ComputeAdaptivePRShards(bp *BuildPlan, weights *ShardWeights) ([]ShardEntry, bool, error) {
+	if bp == nil || bp.Force || weights == nil {
+		return nil, false, nil
+	}
+	linux := bp.StateForPlatform("linux")
+	if linux.AffectedPackages == nil || len(linux.AffectedPackages) < adaptivePRMinAffected {
+		return nil, false, nil
+	}
+
+	linuxPlan := *bp
+	linuxPlan.Force = false
+	linuxPlan.AffectedPackages = append([]string(nil), linux.AffectedPackages...)
+	linuxPlan.DependencyEdges = append([][2]string(nil), linux.DependencyEdges...)
+	linuxPlan.PlatformOverrides = nil
+	linuxPlan.Shards = nil
+	linuxPlan.PRShards = nil
+	linuxPlan.PRShardingSelected = false
+
+	baseline := ComputePlatformShardsWithWeights(&linuxPlan, 1, weights)
+	if len(baseline) != 1 {
+		return nil, false, fmt.Errorf("adaptive PR sharding: could not form the one-shard Linux baseline")
+	}
+	baselineSeconds := baseline[0].EstimatedCost
+	if baselineSeconds < adaptivePRMinSeconds {
+		return nil, false, nil
+	}
+
+	// If no package in the actual Linux closure has an observed duration, the
+	// resolver falls all the way back to heuristic units. Those are adequate
+	// for ordering, but not evidence for a seconds-based split threshold.
+	measured := false
+	for _, name := range baseline[0].PackageNames {
+		if _, ok := weights.Durations[name]; ok {
+			measured = true
+			break
+		}
+	}
+	if !measured {
+		return nil, false, nil
+	}
+
+	for shardCount := 2; shardCount <= adaptivePRMaxShards; shardCount++ {
+		candidate := ComputePlatformShardsWithWeights(&linuxPlan, shardCount, weights)
+		if len(candidate) < 2 || len(candidate) > adaptivePRMaxShards {
+			continue
+		}
+		if err := validatePRShardEntries(&linuxPlan, candidate); err != nil {
+			// The generated candidate is an optimization attempt. If it cannot
+			// prove a valid partition, leave the plan on its legacy route.
+			continue
+		}
+		largest := 0
+		projectedWork := 0
+		occurrences := 0
+		union := make(map[string]bool)
+		for _, shard := range candidate {
+			if shard.EstimatedCost > largest {
+				largest = shard.EstimatedCost
+			}
+			projectedWork += shard.EstimatedCost
+			occurrences += len(shard.PackageNames)
+			for _, name := range shard.PackageNames {
+				union[name] = true
+			}
+		}
+		if float64(largest) >= 0.8*float64(baselineSeconds) {
+			continue
+		}
+		if float64(projectedWork) > 1.3*float64(baselineSeconds) {
+			continue
+		}
+		if occurrences*10 > len(union)*13 {
+			continue
+		}
+		return candidate, true, nil
+	}
+	return nil, false, nil
+}
+
+// ValidatePRShardPlan is the strict reader contract for the opt-in PR worker.
+// The ordinary build-plan reader intentionally keeps its historic fallback
+// semantics; only a row marked as a PR shard requires this proof.
+func ValidatePRShardPlan(bp *BuildPlan) error {
+	if bp == nil {
+		return fmt.Errorf("missing build plan")
+	}
+	if bp.SchemaVersion != CurrentSchemaVersion {
+		return fmt.Errorf("unsupported build plan version %d for PR shard worker", bp.SchemaVersion)
+	}
+	if !bp.PRShardingSelected {
+		return fmt.Errorf("build plan does not select PR sharding")
+	}
+	if bp.Force {
+		return fmt.Errorf("forced build plan cannot be used by an incremental PR shard")
+	}
+	if err := validatePRShardEntries(bp, bp.PRShards); err != nil {
+		return fmt.Errorf("invalid PR shard partition: %w", err)
+	}
+	return nil
+}
+
+func validatePRShardEntries(bp *BuildPlan, shards []ShardEntry) error {
+	if bp == nil {
+		return fmt.Errorf("missing plan")
+	}
+	if len(shards) < 2 || len(shards) > adaptivePRMaxShards {
+		return fmt.Errorf("shard count %d is outside [2,%d]", len(shards), adaptivePRMaxShards)
+	}
+	linux := bp.StateForPlatform("linux")
+	if linux.AffectedPackages == nil || len(linux.AffectedPackages) == 0 {
+		return fmt.Errorf("Linux affected set is null or empty")
+	}
+	known := make(map[string]bool, len(bp.Packages))
+	for _, pkg := range bp.Packages {
+		if pkg.Name == "" || known[pkg.Name] {
+			return fmt.Errorf("package list contains an empty or duplicate name %q", pkg.Name)
+		}
+		known[pkg.Name] = true
+	}
+	affected := make(map[string]bool, len(linux.AffectedPackages))
+	for _, name := range linux.AffectedPackages {
+		if !known[name] || affected[name] {
+			return fmt.Errorf("Linux affected set contains an unknown or duplicate package %q", name)
+		}
+		affected[name] = true
+	}
+	for _, edge := range linux.DependencyEdges {
+		if !known[edge[0]] || !known[edge[1]] {
+			return fmt.Errorf("Linux dependency edge names an unknown package %q -> %q", edge[0], edge[1])
+		}
+		if affected[edge[1]] && !affected[edge[0]] {
+			return fmt.Errorf("Linux affected set contains %q without prerequisite %q", edge[1], edge[0])
+		}
+	}
+
+	assigned := make(map[string]bool, len(affected))
+	for index, shard := range shards {
+		if shard.Index != index {
+			return fmt.Errorf("shard index %d at position %d is not contiguous", shard.Index, index)
+		}
+		if len(shard.AssignedPackages) == 0 || len(shard.PackageNames) == 0 {
+			return fmt.Errorf("shard %d has an empty assigned or package set", index)
+		}
+		members := make(map[string]bool, len(shard.PackageNames))
+		for _, name := range shard.PackageNames {
+			if !known[name] || members[name] {
+				return fmt.Errorf("shard %d has an unknown or duplicate package %q", index, name)
+			}
+			members[name] = true
+		}
+		for _, name := range shard.AssignedPackages {
+			if !affected[name] || assigned[name] || !members[name] {
+				return fmt.Errorf("shard %d has an unknown, duplicate, or uncontained assignment %q", index, name)
+			}
+			assigned[name] = true
+		}
+		for _, edge := range linux.DependencyEdges {
+			if members[edge[1]] && !members[edge[0]] {
+				return fmt.Errorf("shard %d contains %q without prerequisite %q", index, edge[1], edge[0])
+			}
+		}
+	}
+	if len(assigned) != len(affected) {
+		return fmt.Errorf("assigned package count %d does not cover Linux affected count %d", len(assigned), len(affected))
+	}
+	return nil
+}
+
 // ComputeWeightedShards is sharding v2: closure-aware assignment balanced on
 // measured seconds. See the comment at the top of this file.
 func ComputeWeightedShards(bp *BuildPlan, shardCount int, weights *ShardWeights) []ShardEntry {

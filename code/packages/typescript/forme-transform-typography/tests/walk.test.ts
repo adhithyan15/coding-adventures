@@ -2,7 +2,7 @@
  * walk.test.ts — AST walker: DocumentNode → typography-transformed copy.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import type {
   BlockNode,
   DocumentNode,

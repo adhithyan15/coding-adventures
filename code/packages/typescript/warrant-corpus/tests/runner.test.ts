@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import { Subject, parseBinding, resolveExports } from "../src/binding.ts";
 import type { Corpus, Suite } from "../src/corpus.ts";
 import { CorpusError } from "../src/errors.ts";
@@ -13,7 +13,7 @@ import {
   shuffled,
   suitePassed,
 } from "../src/runner.ts";
-import { BINDING_TEXT, newLibrary, realCorpus } from "./helpers.ts";
+import { BINDING_TEXT, expectThrows, newLibrary, realCorpus } from "./helpers.ts";
 
 const corpus = realCorpus();
 const binding = parseBinding(new TextEncoder().encode(BINDING_TEXT));
@@ -110,7 +110,7 @@ describe("runSuite", () => {
       { rhs: ["var", "nope"] as unknown },
     ]) {
       const subject = await subjectFor();
-      expect(() => runSuite(corpus, withSuite(W2, change), subject, false)).toThrow(CorpusError);
+      expectThrows(() => runSuite(corpus, withSuite(W2, change), subject, false), CorpusError);
       expect(subject.totalCalls(["eq_fixed", "eq"])).toBe(0);
     }
   });
@@ -134,7 +134,7 @@ describe("runSuite", () => {
     expect([result.cases, result.discarded]).toEqual([139_818, 101_000]);
     expect(suitePassed(result)).toBe(true);
     const wide = withSuite(W2, { rhs: ["lit", true] as unknown, lhs: ["subject_op", "eq_fixed", [["var", "a"], ["var", "b"]], [3]] as unknown });
-    expect(() => runSuite(corpus, wide, new Subject(binding, new Map(), corpus.ops, corpus.errors), false)).toThrow(CorpusError);
+    expectThrows(() => runSuite(corpus, wide, new Subject(binding, new Map(), corpus.ops, corpus.errors), false), CorpusError);
   });
 });
 

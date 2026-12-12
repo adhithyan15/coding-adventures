@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased — Test bootstrap migration
+
+- Port test suite from `pytest` / `pytest-cov` to zero-dependency `coding_adventures_test_bootstrap` TAP v14 runner (`tests/test_range.py`).
+
 ## 0.1.0 — initial release
 
 First release of the SIR range runtime for Python, per

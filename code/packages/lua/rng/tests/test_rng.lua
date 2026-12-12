@@ -5,339 +5,344 @@
 --   Xorshift64: [1082269761, 201397313,  1854285353]
 --   PCG32:      [1412771199, 1791099446, 124312908]
 --
--- Lua 5.4 busted test suite.
+-- Lua 5.4 test_bootstrap suite (TAP v14).
 
-package.path = "../src/?.lua;" .. "../src/?/init.lua;" .. package.path
+package.path = table.concat({
+  "../src/?.lua",
+  "../src/?/init.lua",
+  "../../test_bootstrap/src/?.lua",
+  "../../test_bootstrap/src/?/init.lua",
+  package.path,
+}, ";")
+
+local tb = require("coding_adventures.test_bootstrap")
+local Harness, Verdict, expect = tb.Harness, tb.Verdict, tb.Expect.expect
+
 local rng = require("coding_adventures.rng")
+
+local suite = Harness.Suite.new()
+
+local function test(id, fn)
+  suite:add(id, function(ctx)
+    local ok, err = pcall(fn, ctx)
+    if ok then
+      return Verdict.pass()
+    end
+    if type(err) == "table" and err.name == "AssertionError" then
+      return Verdict.fail("not-deep-equal", tostring(err))
+    end
+    error(err, 0)
+  end)
+end
 
 -- ============================================================================
 -- MODULE
 -- ============================================================================
 
-describe("rng module", function()
+test("module/has_version", function()
+  expect(rng.VERSION).is_not.to_be_nil()
+  expect(rng.VERSION).to_be("0.1.0")
+end)
 
-    it("has VERSION", function()
-        assert.is_not_nil(rng.VERSION)
-        assert.equals("0.1.0", rng.VERSION)
-    end)
+test("module/exports_lcg_class", function()
+  expect(rng.LCG).is_not.to_be_nil()
+end)
 
-    it("exports LCG class", function()
-        assert.is_not_nil(rng.LCG)
-    end)
+test("module/exports_xorshift64_class", function()
+  expect(rng.Xorshift64).is_not.to_be_nil()
+end)
 
-    it("exports Xorshift64 class", function()
-        assert.is_not_nil(rng.Xorshift64)
-    end)
-
-    it("exports PCG32 class", function()
-        assert.is_not_nil(rng.PCG32)
-    end)
-
+test("module/exports_pcg32_class", function()
+  expect(rng.PCG32).is_not.to_be_nil()
 end)
 
 -- ============================================================================
 -- LCG
 -- ============================================================================
 
-describe("LCG", function()
+test("lcg/first_output_seed_1", function()
+  local g = rng.LCG.new(1)
+  expect(g:next_u32()).to_be(1817669548)
+end)
 
-    -- Reference values for seed=1
-    it("produces correct first output for seed=1 (reference value)", function()
-        local g = rng.LCG.new(1)
-        assert.equals(1817669548, g:next_u32())
-    end)
+test("lcg/second_output_seed_1", function()
+  local g = rng.LCG.new(1)
+  g:next_u32()
+  expect(g:next_u32()).to_be(2187888307)
+end)
 
-    it("produces correct second output for seed=1", function()
-        local g = rng.LCG.new(1)
-        g:next_u32()
-        assert.equals(2187888307, g:next_u32())
-    end)
+test("lcg/third_output_seed_1", function()
+  local g = rng.LCG.new(1)
+  g:next_u32()
+  g:next_u32()
+  expect(g:next_u32()).to_be(2784682393)
+end)
 
-    it("produces correct third output for seed=1", function()
-        local g = rng.LCG.new(1)
-        g:next_u32()
-        g:next_u32()
-        assert.equals(2784682393, g:next_u32())
-    end)
+test("lcg/seed_0_is_valid_and_deterministic", function()
+  local g = rng.LCG.new(0)
+  local v = g:next_u32()
+  expect(v >= 0 and v <= 0xFFFFFFFF).to_be(true)
+end)
 
-    it("seed=0 is valid and produces deterministic output", function()
-        local g = rng.LCG.new(0)
-        local v = g:next_u32()
-        -- Must be a non-negative integer in [0, 2^32-1]
-        assert.is_true(v >= 0 and v <= 0xFFFFFFFF)
-    end)
+test("lcg/same_seed_identical_sequences", function()
+  local g1 = rng.LCG.new(42)
+  local g2 = rng.LCG.new(42)
+  for _ = 1, 10 do
+    expect(g1:next_u32()).to_be(g2:next_u32())
+  end
+end)
 
-    it("two generators with the same seed produce identical sequences", function()
-        local g1 = rng.LCG.new(42)
-        local g2 = rng.LCG.new(42)
-        for _ = 1, 10 do
-            assert.equals(g1:next_u32(), g2:next_u32())
-        end
-    end)
+test("lcg/different_seeds_different_first_values", function()
+  local g1 = rng.LCG.new(1)
+  local g2 = rng.LCG.new(2)
+  expect(g1:next_u32()).is_not.to_be(g2:next_u32())
+end)
 
-    it("two generators with different seeds produce different first values", function()
-        local g1 = rng.LCG.new(1)
-        local g2 = rng.LCG.new(2)
-        assert.not_equals(g1:next_u32(), g2:next_u32())
-    end)
+test("lcg/next_u32_in_range", function()
+  local g = rng.LCG.new(7)
+  for _ = 1, 20 do
+    local v = g:next_u32()
+    expect(v >= 0).to_be(true)
+    expect(v <= 0xFFFFFFFF).to_be(true)
+  end
+end)
 
-    it("next_u32 returns value in [0, 2^32-1]", function()
-        local g = rng.LCG.new(7)
-        for _ = 1, 20 do
-            local v = g:next_u32()
-            assert.is_true(v >= 0)
-            assert.is_true(v <= 0xFFFFFFFF)
-        end
-    end)
+test("lcg/next_u64_returns_64bit_value", function()
+  local g = rng.LCG.new(1)
+  local v = g:next_u64()
+  expect(v).is_not.to_be_nil()
+  expect(math.type(v) == "integer" or math.type(v) == "float").to_be(true)
+end)
 
-    it("next_u64 returns a 64-bit value", function()
-        local g = rng.LCG.new(1)
-        local v = g:next_u64()
-        -- A u64 fits in a Lua integer (up to 2^63-1 without sign issues, but
-        -- as a bit pattern it's always >= 0 or the MSB is set making it negative
-        -- as a signed integer). We check it uses 64 bits: hi and lo must compose.
-        assert.is_not_nil(v)
-        assert.is_true(math.type(v) == "integer" or math.type(v) == "float")
-    end)
+test("lcg/next_u64_is_deterministic", function()
+  local g1 = rng.LCG.new(99)
+  local g2 = rng.LCG.new(99)
+  expect(g1:next_u64()).to_be(g2:next_u64())
+end)
 
-    it("next_u64 is deterministic", function()
-        local g1 = rng.LCG.new(99)
-        local g2 = rng.LCG.new(99)
-        assert.equals(g1:next_u64(), g2:next_u64())
-    end)
+test("lcg/next_float_in_unit_interval", function()
+  local g = rng.LCG.new(123)
+  for _ = 1, 20 do
+    local f = g:next_float()
+    expect(f >= 0.0).to_be(true)
+    expect(f < 1.0).to_be(true)
+  end
+end)
 
-    it("next_float returns value in [0.0, 1.0)", function()
-        local g = rng.LCG.new(123)
-        for _ = 1, 20 do
-            local f = g:next_float()
-            assert.is_true(f >= 0.0)
-            assert.is_true(f < 1.0)
-        end
-    end)
+test("lcg/next_int_in_range_within_bounds", function()
+  local g = rng.LCG.new(5)
+  for _ = 1, 50 do
+    local v = g:next_int_in_range(1, 6)
+    expect(v >= 1).to_be(true)
+    expect(v <= 6).to_be(true)
+  end
+end)
 
-    it("next_int_in_range returns value within [min, max]", function()
-        local g = rng.LCG.new(5)
-        for _ = 1, 50 do
-            local v = g:next_int_in_range(1, 6)
-            assert.is_true(v >= 1)
-            assert.is_true(v <= 6)
-        end
-    end)
+test("lcg/next_int_in_range_covers_full_range", function()
+  local g = rng.LCG.new(0)
+  local seen = {}
+  for _ = 1, 200 do
+    local v = g:next_int_in_range(0, 4)
+    seen[v] = true
+  end
+  for idx = 0, 4 do
+    expect(seen[idx]).to_be(true)
+  end
+end)
 
-    it("next_int_in_range covers full range over many draws", function()
-        local g = rng.LCG.new(0)
-        local seen = {}
-        for _ = 1, 200 do
-            local v = g:next_int_in_range(0, 4)
-            seen[v] = true
-        end
-        for i = 0, 4 do
-            assert.is_true(seen[i] == true, "value " .. i .. " not seen")
-        end
-    end)
-
-    it("next_int_in_range with min==max always returns min", function()
-        local g = rng.LCG.new(3)
-        for _ = 1, 10 do
-            assert.equals(7, g:next_int_in_range(7, 7))
-        end
-    end)
-
+test("lcg/next_int_in_range_min_equals_max", function()
+  local g = rng.LCG.new(3)
+  for _ = 1, 10 do
+    expect(g:next_int_in_range(7, 7)).to_be(7)
+  end
 end)
 
 -- ============================================================================
 -- Xorshift64
 -- ============================================================================
 
-describe("Xorshift64", function()
+test("xorshift64/first_output_seed_1", function()
+  local g = rng.Xorshift64.new(1)
+  expect(g:next_u32()).to_be(1082269761)
+end)
 
-    it("produces correct first output for seed=1 (reference value)", function()
-        local g = rng.Xorshift64.new(1)
-        assert.equals(1082269761, g:next_u32())
-    end)
+test("xorshift64/second_output_seed_1", function()
+  local g = rng.Xorshift64.new(1)
+  g:next_u32()
+  expect(g:next_u32()).to_be(201397313)
+end)
 
-    it("produces correct second output for seed=1", function()
-        local g = rng.Xorshift64.new(1)
-        g:next_u32()
-        assert.equals(201397313, g:next_u32())
-    end)
+test("xorshift64/third_output_seed_1", function()
+  local g = rng.Xorshift64.new(1)
+  g:next_u32()
+  g:next_u32()
+  expect(g:next_u32()).to_be(1854285353)
+end)
 
-    it("produces correct third output for seed=1", function()
-        local g = rng.Xorshift64.new(1)
-        g:next_u32()
-        g:next_u32()
-        assert.equals(1854285353, g:next_u32())
-    end)
+test("xorshift64/seed_0_replaced_with_1", function()
+  local g0 = rng.Xorshift64.new(0)
+  local g1 = rng.Xorshift64.new(1)
+  expect(g0:next_u32()).to_be(g1:next_u32())
+end)
 
-    it("seed=0 is replaced with 1", function()
-        local g0 = rng.Xorshift64.new(0)
-        local g1 = rng.Xorshift64.new(1)
-        assert.equals(g0:next_u32(), g1:next_u32())
-    end)
+test("xorshift64/same_seed_identical_sequences", function()
+  local g1 = rng.Xorshift64.new(55)
+  local g2 = rng.Xorshift64.new(55)
+  for _ = 1, 10 do
+    expect(g1:next_u32()).to_be(g2:next_u32())
+  end
+end)
 
-    it("two generators with same seed produce identical sequences", function()
-        local g1 = rng.Xorshift64.new(55)
-        local g2 = rng.Xorshift64.new(55)
-        for _ = 1, 10 do
-            assert.equals(g1:next_u32(), g2:next_u32())
-        end
-    end)
+test("xorshift64/next_u32_in_range", function()
+  local g = rng.Xorshift64.new(7)
+  for _ = 1, 20 do
+    local v = g:next_u32()
+    expect(v >= 0).to_be(true)
+    expect(v <= 0xFFFFFFFF).to_be(true)
+  end
+end)
 
-    it("next_u32 returns value in [0, 2^32-1]", function()
-        local g = rng.Xorshift64.new(7)
-        for _ = 1, 20 do
-            local v = g:next_u32()
-            assert.is_true(v >= 0)
-            assert.is_true(v <= 0xFFFFFFFF)
-        end
-    end)
+test("xorshift64/next_float_in_unit_interval", function()
+  local g = rng.Xorshift64.new(123)
+  for _ = 1, 20 do
+    local f = g:next_float()
+    expect(f >= 0.0).to_be(true)
+    expect(f < 1.0).to_be(true)
+  end
+end)
 
-    it("next_float returns value in [0.0, 1.0)", function()
-        local g = rng.Xorshift64.new(123)
-        for _ = 1, 20 do
-            local f = g:next_float()
-            assert.is_true(f >= 0.0)
-            assert.is_true(f < 1.0)
-        end
-    end)
+test("xorshift64/next_int_in_range_within_bounds", function()
+  local g = rng.Xorshift64.new(5)
+  for _ = 1, 50 do
+    local v = g:next_int_in_range(1, 6)
+    expect(v >= 1).to_be(true)
+    expect(v <= 6).to_be(true)
+  end
+end)
 
-    it("next_int_in_range returns value within [min, max]", function()
-        local g = rng.Xorshift64.new(5)
-        for _ = 1, 50 do
-            local v = g:next_int_in_range(1, 6)
-            assert.is_true(v >= 1)
-            assert.is_true(v <= 6)
-        end
-    end)
+test("xorshift64/next_int_in_range_covers_full_range", function()
+  local g = rng.Xorshift64.new(2)
+  local seen = {}
+  for _ = 1, 200 do
+    local v = g:next_int_in_range(0, 4)
+    seen[v] = true
+  end
+  for idx = 0, 4 do
+    expect(seen[idx]).to_be(true)
+  end
+end)
 
-    it("next_int_in_range covers full range over many draws", function()
-        local g = rng.Xorshift64.new(2)
-        local seen = {}
-        for _ = 1, 200 do
-            local v = g:next_int_in_range(0, 4)
-            seen[v] = true
-        end
-        for i = 0, 4 do
-            assert.is_true(seen[i] == true, "value " .. i .. " not seen")
-        end
-    end)
+test("xorshift64/next_int_in_range_min_equals_max", function()
+  local g = rng.Xorshift64.new(3)
+  for _ = 1, 10 do
+    expect(g:next_int_in_range(42, 42)).to_be(42)
+  end
+end)
 
-    it("next_int_in_range with min==max always returns min", function()
-        local g = rng.Xorshift64.new(3)
-        for _ = 1, 10 do
-            assert.equals(42, g:next_int_in_range(42, 42))
-        end
-    end)
-
-    it("next_u64 is deterministic", function()
-        local g1 = rng.Xorshift64.new(77)
-        local g2 = rng.Xorshift64.new(77)
-        assert.equals(g1:next_u64(), g2:next_u64())
-    end)
-
+test("xorshift64/next_u64_is_deterministic", function()
+  local g1 = rng.Xorshift64.new(77)
+  local g2 = rng.Xorshift64.new(77)
+  expect(g1:next_u64()).to_be(g2:next_u64())
 end)
 
 -- ============================================================================
 -- PCG32
 -- ============================================================================
 
-describe("PCG32", function()
-
-    it("produces correct first output for seed=1 (reference value)", function()
-        local g = rng.PCG32.new(1)
-        assert.equals(1412771199, g:next_u32())
-    end)
-
-    it("produces correct second output for seed=1", function()
-        local g = rng.PCG32.new(1)
-        g:next_u32()
-        assert.equals(1791099446, g:next_u32())
-    end)
-
-    it("produces correct third output for seed=1", function()
-        local g = rng.PCG32.new(1)
-        g:next_u32()
-        g:next_u32()
-        assert.equals(124312908, g:next_u32())
-    end)
-
-    it("two generators with same seed produce identical sequences", function()
-        local g1 = rng.PCG32.new(12345)
-        local g2 = rng.PCG32.new(12345)
-        for _ = 1, 10 do
-            assert.equals(g1:next_u32(), g2:next_u32())
-        end
-    end)
-
-    it("different seeds produce different sequences", function()
-        local g1 = rng.PCG32.new(1)
-        local g2 = rng.PCG32.new(2)
-        assert.not_equals(g1:next_u32(), g2:next_u32())
-    end)
-
-    it("seed=0 is valid", function()
-        local g = rng.PCG32.new(0)
-        local v = g:next_u32()
-        assert.is_true(v >= 0 and v <= 0xFFFFFFFF)
-    end)
-
-    it("next_u32 returns value in [0, 2^32-1]", function()
-        local g = rng.PCG32.new(7)
-        for _ = 1, 20 do
-            local v = g:next_u32()
-            assert.is_true(v >= 0)
-            assert.is_true(v <= 0xFFFFFFFF)
-        end
-    end)
-
-    it("next_float returns value in [0.0, 1.0)", function()
-        local g = rng.PCG32.new(123)
-        for _ = 1, 20 do
-            local f = g:next_float()
-            assert.is_true(f >= 0.0)
-            assert.is_true(f < 1.0)
-        end
-    end)
-
-    it("next_int_in_range returns value within [min, max]", function()
-        local g = rng.PCG32.new(5)
-        for _ = 1, 50 do
-            local v = g:next_int_in_range(1, 6)
-            assert.is_true(v >= 1)
-            assert.is_true(v <= 6)
-        end
-    end)
-
-    it("next_int_in_range covers full range over many draws", function()
-        local g = rng.PCG32.new(3)
-        local seen = {}
-        for _ = 1, 200 do
-            local v = g:next_int_in_range(0, 4)
-            seen[v] = true
-        end
-        for i = 0, 4 do
-            assert.is_true(seen[i] == true, "value " .. i .. " not seen")
-        end
-    end)
-
-    it("next_int_in_range with min==max always returns min", function()
-        local g = rng.PCG32.new(9)
-        for _ = 1, 10 do
-            assert.equals(100, g:next_int_in_range(100, 100))
-        end
-    end)
-
-    it("next_u64 is deterministic", function()
-        local g1 = rng.PCG32.new(11)
-        local g2 = rng.PCG32.new(11)
-        assert.equals(g1:next_u64(), g2:next_u64())
-    end)
-
-    -- PCG32 and LCG produce different sequences (different output permutations)
-    it("PCG32 and LCG produce different outputs for the same seed", function()
-        local lcg = rng.LCG.new(1)
-        local pcg = rng.PCG32.new(1)
-        assert.not_equals(lcg:next_u32(), pcg:next_u32())
-    end)
-
+test("pcg32/first_output_seed_1", function()
+  local g = rng.PCG32.new(1)
+  expect(g:next_u32()).to_be(1412771199)
 end)
+
+test("pcg32/second_output_seed_1", function()
+  local g = rng.PCG32.new(1)
+  g:next_u32()
+  expect(g:next_u32()).to_be(1791099446)
+end)
+
+test("pcg32/third_output_seed_1", function()
+  local g = rng.PCG32.new(1)
+  g:next_u32()
+  g:next_u32()
+  expect(g:next_u32()).to_be(124312908)
+end)
+
+test("pcg32/same_seed_identical_sequences", function()
+  local g1 = rng.PCG32.new(12345)
+  local g2 = rng.PCG32.new(12345)
+  for _ = 1, 10 do
+    expect(g1:next_u32()).to_be(g2:next_u32())
+  end
+end)
+
+test("pcg32/different_seeds_different_sequences", function()
+  local g1 = rng.PCG32.new(1)
+  local g2 = rng.PCG32.new(2)
+  expect(g1:next_u32()).is_not.to_be(g2:next_u32())
+end)
+
+test("pcg32/seed_0_is_valid", function()
+  local g = rng.PCG32.new(0)
+  local v = g:next_u32()
+  expect(v >= 0 and v <= 0xFFFFFFFF).to_be(true)
+end)
+
+test("pcg32/next_u32_in_range", function()
+  local g = rng.PCG32.new(7)
+  for _ = 1, 20 do
+    local v = g:next_u32()
+    expect(v >= 0).to_be(true)
+    expect(v <= 0xFFFFFFFF).to_be(true)
+  end
+end)
+
+test("pcg32/next_float_in_unit_interval", function()
+  local g = rng.PCG32.new(123)
+  for _ = 1, 20 do
+    local f = g:next_float()
+    expect(f >= 0.0).to_be(true)
+    expect(f < 1.0).to_be(true)
+  end
+end)
+
+test("pcg32/next_int_in_range_within_bounds", function()
+  local g = rng.PCG32.new(5)
+  for _ = 1, 50 do
+    local v = g:next_int_in_range(1, 6)
+    expect(v >= 1).to_be(true)
+    expect(v <= 6).to_be(true)
+  end
+end)
+
+test("pcg32/next_int_in_range_covers_full_range", function()
+  local g = rng.PCG32.new(3)
+  local seen = {}
+  for _ = 1, 200 do
+    local v = g:next_int_in_range(0, 4)
+    seen[v] = true
+  end
+  for idx = 0, 4 do
+    expect(seen[idx]).to_be(true)
+  end
+end)
+
+test("pcg32/next_int_in_range_min_equals_max", function()
+  local g = rng.PCG32.new(9)
+  for _ = 1, 10 do
+    expect(g:next_int_in_range(100, 100)).to_be(100)
+  end
+end)
+
+test("pcg32/next_u64_is_deterministic", function()
+  local g1 = rng.PCG32.new(11)
+  local g2 = rng.PCG32.new(11)
+  expect(g1:next_u64()).to_be(g2:next_u64())
+end)
+
+test("pcg32/differs_from_lcg_same_seed", function()
+  local lcg = rng.LCG.new(1)
+  local pcg = rng.PCG32.new(1)
+  expect(pcg:next_u32()).is_not.to_be(lcg:next_u32())
+end)
+
+os.exit(Harness.run_main(suite), true)

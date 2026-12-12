@@ -8,7 +8,8 @@ from __future__ import annotations
 
 from typing import Any
 
-import pytest
+from _harness import register_module_tests
+from coding_adventures_test_bootstrap import Suite, run_main
 from symbolic_ir import IRApply, IRInteger, IRNode, IRSymbol
 
 from cas_number_theory.handlers import build_number_theory_handler_table
@@ -173,3 +174,14 @@ def test_is_prime_symbolic_passthrough() -> None:
     vm = make_vm()
     expr = IRApply(_IS_PRIME, (IRSymbol("x"),))
     assert vm.eval(expr) == expr
+
+
+def register_tests(suite: Suite) -> None:
+    """Register all handler tests into ``suite``."""
+    register_module_tests(suite, "handlers", globals())
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))

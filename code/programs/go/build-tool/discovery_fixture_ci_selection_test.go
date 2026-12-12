@@ -13,7 +13,6 @@ import (
 	"testing"
 
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/discovery"
-	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/gitdiff"
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/plan"
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/resolver"
 )
@@ -155,7 +154,7 @@ func TestDiscoveryRegistryFixtureRenameKeepsDeletedSourcePath(t *testing.T) {
 	}
 	git("add", "-A")
 	git("-c", "user.name=Fixture Test", "-c", "user.email=fixture@example.invalid", "commit", "-qm", "rename")
-	if changed := gitdiff.GetChangedFiles(root, "base"); !containsPath(changed, discoveryRegistryFixturePath) {
+	if changed := mustChangedFiles(t, root, "base"); !containsPath(changed, discoveryRegistryFixturePath) {
 		t.Fatalf("rename diff omitted old fixture path: %v", changed)
 	}
 }

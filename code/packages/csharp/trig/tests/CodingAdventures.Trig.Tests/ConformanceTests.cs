@@ -27,11 +27,13 @@
 
 using System.Security.Cryptography;
 using System.Text.Json;
-using Xunit.Sdk;
+using System.Text.RegularExpressions;
+using CodingAdventures.TestBootstrap.L0;
+using static CodingAdventures.TestBootstrap.L0.Assertions;
 
 namespace CodingAdventures.Trig.Tests;
 
-public sealed class ConformanceTests
+public static class ConformanceTests
 {
     private static readonly string[] Groups = ["edge", "sweep-binade", "sweep-cw", "sweep-prng"];
     private const ulong QuietNaNBits = 0x7FF8000000000000UL;
@@ -52,7 +54,7 @@ public sealed class ConformanceTests
             dir = dir.Parent;
         }
 
-        Assert.NotNull(dir);
+        Expect(dir).ToNotBeNull();
         return Path.Combine(dir!.FullName, "code", "specs", "fixtures", "trig-reference-v1");
     }
 
@@ -65,7 +67,7 @@ public sealed class ConformanceTests
     private static IEnumerable<string> ReadLines(string file)
     {
         var text = File.ReadAllText(Path.Combine(FixtureDir(), file));
-        Assert.EndsWith("\n", text);
+        Expect(text.EndsWith('\n')).ToBeTrue();
         return text.Split('\n').Where(l => l.Length > 0);
     }
 
@@ -75,7 +77,7 @@ public sealed class ConformanceTests
         foreach (var line in ReadLines(group + ".tsv"))
         {
             var f = line.Split('\t');
-            Assert.Equal(5, f.Length);
+            Expect(f.Length).ToBe(5);
             rows.Add(new Row(f[0], f[1], f[2], f[3], f[4]));
         }
 
@@ -102,7 +104,7 @@ public sealed class ConformanceTests
             case "sqrt": return Trig.Sqrt(v);
             case "atan": return Trig.Atan(v);
             default:
-                throw new XunitException("unknown op in fixture: " + op);
+                throw new InvalidOperationException("unknown op in fixture: " + op);
         }
     }
 
@@ -129,57 +131,8 @@ public sealed class ConformanceTests
         return want == QuietNaNBits ? double.IsNaN(got) : BitsOf(got) == want;
     }
 
-    // ------------------------------------------------------------------
-    // 1. Fixture integrity
-    // ------------------------------------------------------------------
-
     internal static JsonDocument Manifest() =>
         JsonDocument.Parse(File.ReadAllText(Path.Combine(FixtureDir(), "manifest.json")));
-
-    [Fact]
-    public void ManifestHashesAndCountsMatchTheFiles()
-    {
-        using var m = Manifest();
-        Assert.Equal("TRIG-REF-1", m.RootElement.GetProperty("algorithm").GetString());
-        var seen = 0;
-        foreach (var g in m.RootElement.GetProperty("groups").EnumerateArray())
-        {
-            var file = g.GetProperty("file").GetString()!;
-            var data = File.ReadAllBytes(Path.Combine(FixtureDir(), file));
-            Assert.Equal(g.GetProperty("sha256").GetString(), Convert.ToHexString(SHA256.HashData(data)).ToLowerInvariant());
-            Assert.Equal(g.GetProperty("rows").GetInt32(), data.Count(b => b == (byte)'\n'));
-            seen++;
-        }
-
-        Assert.Equal(Groups.Length, seen);
-    }
-
-    [Fact]
-    public void RowSyntaxIsClosed()
-    {
-        var ops = new[] { "sin", "cos", "tan", "radians", "degrees", "sqrt", "atan", "atan2" };
-        var hex = new System.Text.RegularExpressions.Regex("^[0-9a-f]{16}$");
-        foreach (var group in Groups)
-        {
-            foreach (var r in Load(group))
-            {
-                Assert.Contains(r.Op, ops);
-                var inputs = r.Op == "atan2" ? r.X.Split(',') : new[] { r.X };
-                Assert.Equal(r.Op == "atan2" ? 2 : 1, inputs.Length);
-                foreach (var input in inputs)
-                {
-                    Assert.Matches(hex, input);
-                }
-
-                Assert.True(r.Y == "error" || hex.IsMatch(r.Y), "y " + r.Y);
-                Assert.True(r.Cr == "-" || hex.IsMatch(r.Cr), "cr " + r.Cr);
-            }
-        }
-    }
-
-    // ------------------------------------------------------------------
-    // 2. Bit-for-bit match, per group, failing rows counted per op
-    // ------------------------------------------------------------------
 
     private static void CheckGroup(string group)
     {
@@ -199,23 +152,13 @@ public sealed class ConformanceTests
             }
         }
 
-        Assert.True(checkedRows > 0, group + " has rows");
-        Assert.True(
-            failing.Count == 0,
-            $"{group}: failing rows per op {{{string.Join(", ", failing.Select(p => p.Key + "=" + p.Value))}}}; first {string.Join(" | ", first)}");
+        Expect(checkedRows).ToBeGreaterThan(0);
+        if (failing.Count != 0)
+        {
+            throw new AssertionFailedException(
+                $"{group}: failing rows per op {{{string.Join(", ", failing.Select(p => p.Key + "=" + p.Value))}}}; first {string.Join(" | ", first)}");
+        }
     }
-
-    [Fact] public void EdgeVectorsMatchBitForBit() => CheckGroup("edge");
-
-    [Fact] public void SweepBinadeVectorsMatchBitForBit() => CheckGroup("sweep-binade");
-
-    [Fact] public void SweepCwVectorsMatchBitForBit() => CheckGroup("sweep-cw");
-
-    [Fact] public void SweepPrngVectorsMatchBitForBit() => CheckGroup("sweep-prng");
-
-    // ------------------------------------------------------------------
-    // 3. Accuracy against the correctly rounded column
-    // ------------------------------------------------------------------
 
     /// <summary>Map a double's bits onto a monotone integer line so that steps can be counted.</summary>
     private static long Ordered(ulong bits)
@@ -253,7 +196,11 @@ public sealed class ConformanceTests
                 continue;
             }
 
-            Assert.True(Limits.ContainsKey(r.Op), $"op {r.Op} has a cr value but no accuracy limit");
+            if (!Limits.ContainsKey(r.Op))
+            {
+                throw new AssertionFailedException($"op {r.Op} has a cr value but no accuracy limit");
+            }
+
             var steps = Math.Abs(Ordered(BitsOf(call(r))) - Ordered(Parse(r.Cr)));
             worst[r.Op] = Math.Max(worst.GetValueOrDefault(r.Op), steps);
         }
@@ -261,147 +208,203 @@ public sealed class ConformanceTests
         return worst;
     }
 
-    [Fact]
-    public void AccuracyAgainstTheCorrectlyRoundedColumn()
+    internal static void Register(Suite suite)
     {
-        var worst = WorstSteps(Groups.SelectMany(Load), r => Call(r.Op, r.X));
-        foreach (var (op, limit) in Limits)
+        // 1. Fixture integrity
+        suite.Add("trig/conformance-manifest-hashes-and-counts", _ =>
         {
-            var w = worst.GetValueOrDefault(op);
-            Assert.True(w <= limit, $"{op}: worst {w} steps > {limit}");
-        }
-    }
+            using var m = Manifest();
+            Expect(m.RootElement.GetProperty("algorithm").GetString()).ToBe("TRIG-REF-1");
+            var seen = 0;
+            foreach (var g in m.RootElement.GetProperty("groups").EnumerateArray())
+            {
+                var file = g.GetProperty("file").GetString()!;
+                var data = File.ReadAllBytes(Path.Combine(FixtureDir(), file));
+                Expect(Convert.ToHexString(SHA256.HashData(data)).ToLowerInvariant())
+                    .ToBe(g.GetProperty("sha256").GetString()!);
+                Expect(data.Count(b => b == (byte)'\n')).ToBe(g.GetProperty("rows").GetInt32());
+                seen++;
+            }
 
-    [Fact]
-    public void AnOpWithACrValueButNoLimitFails()
-    {
-        // sqrt rows carry no cr today; if one ever does, the gate must refuse it.
-        var row = new Row("sqrt", "4000000000000000", "3ff6a09e667f3bcd", "3ff6a09e667f3bcd", "");
-        Assert.ThrowsAny<XunitException>(() => WorstSteps([row], r => Call(r.Op, r.X)));
-    }
+            Expect(seen).ToBe(Groups.Length);
+            return Verdict.Pass;
+        });
 
-    [Fact]
-    public void TanIsTheOneOpWithNoAccuracyClaim()
-    {
-        // A tan row with a deliberately wrong cr is skipped, not failed.
-        var row = new Row("tan", "3ff0000000000000", "3ff8eb245cbee3a6", "0000000000000001", "");
-        Assert.Empty(WorstSteps([row], r => Call(r.Op, r.X)));
-        Assert.DoesNotContain("tan", Limits.Keys);
-    }
-
-    [Fact]
-    public void AnUnknownOpFails()
-    {
-        Assert.ThrowsAny<XunitException>(() => Call("sinh", "0000000000000000"));
-    }
-
-    // ------------------------------------------------------------------
-    // Contract points of PHY00a 3.3 asserted directly
-    // ------------------------------------------------------------------
-
-    [Fact]
-    public void SinOfNegativeZeroIsNegativeZero()
-    {
-        Assert.Equal(0x8000000000000000UL, BitsOf(Trig.Sin(-0.0)));
-        Assert.Equal(0UL, BitsOf(Trig.Sin(0.0)));
-    }
-
-    [Fact]
-    public void CosOfZeroIsOne()
-    {
-        Assert.Equal(1.0, Trig.Cos(0.0));
-        Assert.Equal(1.0, Trig.Cos(-0.0));
-    }
-
-    [Fact]
-    public void TinyArgumentsAreReturnedUnchanged()
-    {
-        var tiny = FromHex("3e3fffffffffffff");
-        Assert.Equal(BitsOf(tiny), BitsOf(Trig.Sin(tiny)));
-        Assert.Equal(BitsOf(double.Epsilon), BitsOf(Trig.Sin(double.Epsilon)));
-        Assert.Equal(1.0, Trig.Cos(tiny));
-    }
-
-    [Fact]
-    public void OutsideTheDomainIsNaN()
-    {
-        double[] xs =
-        [
-            double.NaN, double.PositiveInfinity, double.NegativeInfinity, 1e20,
-            BitConverter.UInt64BitsToDouble(0x41C0000000000001UL), double.MaxValue,
-        ];
-        foreach (var x in xs)
+        suite.Add("trig/conformance-row-syntax-is-closed", _ =>
         {
-            Assert.True(double.IsNaN(Trig.Sin(x)), "sin " + x);
-            Assert.True(double.IsNaN(Trig.Cos(x)), "cos " + x);
-            Assert.True(double.IsNaN(Trig.Tan(x)), "tan " + x);
-        }
-    }
+            var ops = new[] { "sin", "cos", "tan", "radians", "degrees", "sqrt", "atan", "atan2" };
+            var hex = new Regex("^[0-9a-f]{16}$");
+            foreach (var group in Groups)
+            {
+                foreach (var r in Load(group))
+                {
+                    Expect(ops.Contains(r.Op)).ToBeTrue();
+                    var inputs = r.Op == "atan2" ? r.X.Split(',') : new[] { r.X };
+                    Expect(inputs.Length).ToBe(r.Op == "atan2" ? 2 : 1);
+                    foreach (var input in inputs)
+                    {
+                        Expect(hex.IsMatch(input)).ToBeTrue();
+                    }
 
-    [Fact]
-    public void TheLastInDomainValueIsFinite()
-    {
-        Assert.Equal(0x3FD4E67C0E2622DFUL, BitsOf(Trig.Sin(536870912.0)));
-        Assert.Equal(0xBFEE3EDD2DFEEF90UL, BitsOf(Trig.Cos(536870912.0)));
-    }
+                    Expect(r.Y == "error" || hex.IsMatch(r.Y)).ToBeTrue();
+                    Expect(r.Cr == "-" || hex.IsMatch(r.Cr)).ToBeTrue();
+                }
+            }
 
-    [Fact]
-    public void RadiansAndDegreesAreSingleMultiplies()
-    {
-        Assert.Equal(Trig.PI, Trig.Radians(180.0));
-        Assert.Equal(180.0, Trig.Degrees(Trig.PI));
-        Assert.Equal(double.PositiveInfinity, Trig.Degrees(1.7e308));
-        Assert.True(double.IsNaN(Trig.Radians(double.NaN)));
-        Assert.Equal(0x8000000000000000UL, BitsOf(Trig.Radians(-0.0)));
-        Assert.Equal(0x8000000000000000UL, BitsOf(Trig.Degrees(-0.0)));
-    }
+            return Verdict.Pass;
+        });
 
-    [Fact]
-    public void TanPoleSentinel()
-    {
-        Assert.Equal(1e308, Trig.Tan(Trig.PI / 2.0));
-        Assert.Equal(-1e308, Trig.Tan(-Trig.PI / 2.0));
-    }
+        // 2. Bit-for-bit match, per group, failing rows counted per op
+        suite.Add("trig/conformance-edge-vectors", _ => { CheckGroup("edge"); return Verdict.Pass; });
+        suite.Add("trig/conformance-sweep-binade-vectors", _ => { CheckGroup("sweep-binade"); return Verdict.Pass; });
+        suite.Add("trig/conformance-sweep-cw-vectors", _ => { CheckGroup("sweep-cw"); return Verdict.Pass; });
+        suite.Add("trig/conformance-sweep-prng-vectors", _ => { CheckGroup("sweep-prng"); return Verdict.Pass; });
 
-    [Fact]
-    public void Atan2OfNaNIsNaN()
-    {
-        var nan = double.NaN;
-        Assert.True(double.IsNaN(Trig.Atan2(nan, 1.0)));
-        Assert.True(double.IsNaN(Trig.Atan2(1.0, nan)));
-        Assert.True(double.IsNaN(Trig.Atan2(-1.0, nan)));
-        Assert.True(double.IsNaN(Trig.Atan2(nan, nan)));
-        Assert.True(double.IsNaN(Trig.Atan2(nan, -1.0)));
-        Assert.True(double.IsNaN(Trig.Atan2(nan, 0.0)));
-    }
+        // 3. Accuracy against the correctly rounded column
+        suite.Add("trig/conformance-accuracy-vs-cr", _ =>
+        {
+            var worst = WorstSteps(Groups.SelectMany(Load), r => Call(r.Op, r.X));
+            foreach (var (op, limit) in Limits)
+            {
+                var w = worst.GetValueOrDefault(op);
+                if (w > limit)
+                {
+                    throw new AssertionFailedException($"{op}: worst {w} steps > {limit}");
+                }
+            }
 
-    [Fact]
-    public void Atan2PinnedConventions()
-    {
-        Assert.Equal(Trig.PI, Trig.Atan2(-0.0, -1.0));
-        Assert.Equal(0.0, Trig.Atan2(0.0, 0.0));
-        Assert.True(double.IsNaN(Trig.Atan2(double.PositiveInfinity, double.PositiveInfinity)));
-        Assert.Equal(Trig.PI / 2.0, Trig.Atan2(1e300, 1e-300));
-    }
+            return Verdict.Pass;
+        });
 
-    [Fact]
-    public void AtanKeepsTheSignOfZero()
-    {
-        Assert.Equal(0x8000000000000000UL, BitsOf(Trig.Atan(-0.0)));
-    }
+        suite.Add("trig/conformance-op-with-cr-and-no-limit-fails", _ =>
+        {
+            // sqrt rows carry no cr today; if one ever does, the gate must refuse it.
+            var row = new Row("sqrt", "4000000000000000", "3ff6a09e667f3bcd", "3ff6a09e667f3bcd", "");
+            Expect(() => WorstSteps([row], r => Call(r.Op, r.X))).ToThrow<AssertionFailedException>();
+            return Verdict.Pass;
+        });
 
-    [Fact]
-    public void NegativeQuadrantArithmetic()
-    {
-        // k = -1 and k = -5 map to quadrant 3: "& 3" is the floor modulus.
-        Assert.Equal(-Trig.Sin(Trig.PI / 2.0), Trig.Sin(-Trig.PI / 2.0));
-        Assert.False(double.IsNaN(Trig.Sin(-5 * (Trig.PI / 2.0))));
-        Assert.True(Math.Abs(Trig.Cos(-5 * (Trig.PI / 2.0))) < 1e-15);
-    }
+        suite.Add("trig/conformance-tan-has-no-accuracy-claim", _ =>
+        {
+            // A tan row with a deliberately wrong cr is skipped, not failed.
+            var row = new Row("tan", "3ff0000000000000", "3ff8eb245cbee3a6", "0000000000000001", "");
+            Expect(WorstSteps([row], r => Call(r.Op, r.X))).ToHaveLength(0);
+            Expect(Limits.ContainsKey("tan")).ToBeFalse();
+            return Verdict.Pass;
+        });
 
-    [Fact]
-    public void SqrtOfNegativeIsAnError()
-    {
-        Assert.Throws<ArgumentOutOfRangeException>(() => Trig.Sqrt(-1.0));
+        suite.Add("trig/conformance-unknown-op-fails", _ =>
+        {
+            Expect(() => Call("sinh", "0000000000000000")).ToThrow<InvalidOperationException>();
+            return Verdict.Pass;
+        });
+
+        // Contract points of PHY00a 3.3 asserted directly
+        suite.Add("trig/conformance-sin-negative-zero", _ =>
+        {
+            Expect(BitsOf(Trig.Sin(-0.0))).ToBe(0x8000000000000000UL);
+            Expect(BitsOf(Trig.Sin(0.0))).ToBe(0UL);
+            return Verdict.Pass;
+        });
+
+        suite.Add("trig/conformance-cos-zero-is-one", _ =>
+        {
+            Expect(Trig.Cos(0.0)).ToBe(1.0);
+            Expect(Trig.Cos(-0.0)).ToBe(1.0);
+            return Verdict.Pass;
+        });
+
+        suite.Add("trig/conformance-tiny-arguments-unchanged", _ =>
+        {
+            var tiny = FromHex("3e3fffffffffffff");
+            Expect(BitsOf(Trig.Sin(tiny))).ToBe(BitsOf(tiny));
+            Expect(BitsOf(Trig.Sin(double.Epsilon))).ToBe(BitsOf(double.Epsilon));
+            Expect(Trig.Cos(tiny)).ToBe(1.0);
+            return Verdict.Pass;
+        });
+
+        suite.Add("trig/conformance-outside-domain-is-nan", _ =>
+        {
+            double[] xs =
+            [
+                double.NaN, double.PositiveInfinity, double.NegativeInfinity, 1e20,
+                BitConverter.UInt64BitsToDouble(0x41C0000000000001UL), double.MaxValue,
+            ];
+            foreach (var x in xs)
+            {
+                Expect(Trig.Sin(x)).ToBeNaN();
+                Expect(Trig.Cos(x)).ToBeNaN();
+                Expect(Trig.Tan(x)).ToBeNaN();
+            }
+
+            return Verdict.Pass;
+        });
+
+        suite.Add("trig/conformance-last-in-domain-is-finite", _ =>
+        {
+            Expect(BitsOf(Trig.Sin(536870912.0))).ToBe(0x3FD4E67C0E2622DFUL);
+            Expect(BitsOf(Trig.Cos(536870912.0))).ToBe(0xBFEE3EDD2DFEEF90UL);
+            return Verdict.Pass;
+        });
+
+        suite.Add("trig/conformance-radians-and-degrees-single-multiplies", _ =>
+        {
+            Expect(Trig.Radians(180.0)).ToBe(Trig.PI);
+            Expect(Trig.Degrees(Trig.PI)).ToBe(180.0);
+            Expect(Trig.Degrees(1.7e308)).ToBe(double.PositiveInfinity);
+            Expect(Trig.Radians(double.NaN)).ToBeNaN();
+            Expect(BitsOf(Trig.Radians(-0.0))).ToBe(0x8000000000000000UL);
+            Expect(BitsOf(Trig.Degrees(-0.0))).ToBe(0x8000000000000000UL);
+            return Verdict.Pass;
+        });
+
+        suite.Add("trig/conformance-tan-pole-sentinel", _ =>
+        {
+            Expect(Trig.Tan(Trig.PI / 2.0)).ToBe(1e308);
+            Expect(Trig.Tan(-Trig.PI / 2.0)).ToBe(-1e308);
+            return Verdict.Pass;
+        });
+
+        suite.Add("trig/conformance-atan2-nan-is-nan", _ =>
+        {
+            var nan = double.NaN;
+            Expect(Trig.Atan2(nan, 1.0)).ToBeNaN();
+            Expect(Trig.Atan2(1.0, nan)).ToBeNaN();
+            Expect(Trig.Atan2(-1.0, nan)).ToBeNaN();
+            Expect(Trig.Atan2(nan, nan)).ToBeNaN();
+            Expect(Trig.Atan2(nan, -1.0)).ToBeNaN();
+            Expect(Trig.Atan2(nan, 0.0)).ToBeNaN();
+            return Verdict.Pass;
+        });
+
+        suite.Add("trig/conformance-atan2-pinned-conventions", _ =>
+        {
+            Expect(Trig.Atan2(-0.0, -1.0)).ToBe(Trig.PI);
+            Expect(Trig.Atan2(0.0, 0.0)).ToBe(0.0);
+            Expect(Trig.Atan2(double.PositiveInfinity, double.PositiveInfinity)).ToBeNaN();
+            Expect(Trig.Atan2(1e300, 1e-300)).ToBe(Trig.PI / 2.0);
+            return Verdict.Pass;
+        });
+
+        suite.Add("trig/conformance-atan-keeps-sign-of-zero", _ =>
+        {
+            Expect(BitsOf(Trig.Atan(-0.0))).ToBe(0x8000000000000000UL);
+            return Verdict.Pass;
+        });
+
+        suite.Add("trig/conformance-negative-quadrant-arithmetic", _ =>
+        {
+            // k = -1 and k = -5 map to quadrant 3: "& 3" is the floor modulus.
+            Expect(Trig.Sin(-Trig.PI / 2.0)).ToBe(-Trig.Sin(Trig.PI / 2.0));
+            Expect(double.IsNaN(Trig.Sin(-5 * (Trig.PI / 2.0)))).ToBeFalse();
+            Expect(Math.Abs(Trig.Cos(-5 * (Trig.PI / 2.0)))).ToBeLessThan(1e-15);
+            return Verdict.Pass;
+        });
+
+        suite.Add("trig/conformance-sqrt-of-negative-errors", _ =>
+        {
+            Expect(() => Trig.Sqrt(-1.0)).ToThrow<ArgumentOutOfRangeException>();
+            return Verdict.Pass;
+        });
     }
 }

@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import {
   createDeployPlan,
   createDryRunReport,
@@ -39,7 +39,7 @@ describe("createDryRunReport", () => {
       totalElapsedMs: 0,
     });
     expect(serializeDeployReport(report)).toBe(serializeDeployReport(report));
-    expect(serializeDeployReport(report)).toMatch(/^\{\n  "version": 1,/);
+    expect(/^\{\n  "version": 1,/.test(serializeDeployReport(report))).toBe(true);
   });
 
   it("rejects an empty target name", () => {

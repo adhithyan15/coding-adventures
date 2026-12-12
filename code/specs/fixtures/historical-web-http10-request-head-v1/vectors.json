@@ -1,0 +1,215 @@
+{
+  "format": "historical-web-http10-request-head-v1",
+  "profile": "http-1.0-request-head-1996",
+  "positive": [
+    {
+      "id": "empty-header-block",
+      "wire_hex": "474554202f20485454502f312e300d0a0d0a",
+      "method": "GET",
+      "target": "/",
+      "headers": []
+    },
+    {
+      "id": "one-header",
+      "wire_hex": "474554202f696e64657820485454502f312e300d0a486f73743a6578616d706c650d0a0d0a",
+      "method": "GET",
+      "target": "/index",
+      "headers": [
+        {
+          "name_hex": "486f7374",
+          "value_hex": "6578616d706c65"
+        }
+      ]
+    },
+    {
+      "id": "head-and-empty-value",
+      "wire_hex": "48454144202f612e6220485454502f312e300d0a583a0d0a0d0a",
+      "method": "HEAD",
+      "target": "/a.b",
+      "headers": [
+        {
+          "name_hex": "58",
+          "value_hex": ""
+        }
+      ]
+    },
+    {
+      "id": "post-with-opaque-value",
+      "wire_hex": "504f5354202f615f622d3920485454502f312e300d0a582d42696e3a80ff0d0a0d0a",
+      "method": "POST",
+      "target": "/a_b-9",
+      "headers": [
+        {
+          "name_hex": "582d42696e",
+          "value_hex": "80ff"
+        }
+      ]
+    },
+    {
+      "id": "ordered-duplicate-names",
+      "wire_hex": "474554202f20485454502f312e300d0a486f73743a610d0a686f73743a620d0a0d0a",
+      "method": "GET",
+      "target": "/",
+      "headers": [
+        {
+          "name_hex": "486f7374",
+          "value_hex": "61"
+        },
+        {
+          "name_hex": "686f7374",
+          "value_hex": "62"
+        }
+      ]
+    },
+    {
+      "id": "leading-and-trailing-value-whitespace",
+      "wire_hex": "474554202f706174682f3220485454502f312e300d0a583a200976616c7565090d0a0d0a",
+      "method": "GET",
+      "target": "/path/2",
+      "headers": [
+        {
+          "name_hex": "58",
+          "value_hex": "200976616c756509"
+        }
+      ]
+    },
+    {
+      "id": "multiple-empty-and-colon-values",
+      "wire_hex": "504f5354202f5f20485454502f312e300d0a413a0d0a423a3a74776f0d0a0d0a",
+      "method": "POST",
+      "target": "/_",
+      "headers": [
+        {
+          "name_hex": "41",
+          "value_hex": ""
+        },
+        {
+          "name_hex": "42",
+          "value_hex": "3a74776f"
+        }
+      ]
+    },
+    {
+      "id": "max-target-alphabet-mix",
+      "wire_hex": "48454144202f417a30392e5f2d20485454502f312e300d0a582d313a760d0a0d0a",
+      "method": "HEAD",
+      "target": "/Az09._-",
+      "headers": [
+        {
+          "name_hex": "582d31",
+          "value_hex": "76"
+        }
+      ]
+    }
+  ],
+  "negative": [
+    {
+      "id": "empty-wire",
+      "wire_hex": ""
+    },
+    {
+      "id": "http09-simple-request",
+      "wire_hex": "474554202f0d0a"
+    },
+    {
+      "id": "missing-request-crlf",
+      "wire_hex": "474554202f20485454502f312e30"
+    },
+    {
+      "id": "wrong-version",
+      "wire_hex": "474554202f20485454502f312e310d0a0d0a"
+    },
+    {
+      "id": "unsupported-method",
+      "wire_hex": "505554202f20485454502f312e300d0a0d0a"
+    },
+    {
+      "id": "lowercase-method",
+      "wire_hex": "676574202f20485454502f312e300d0a0d0a"
+    },
+    {
+      "id": "empty-target",
+      "wire_hex": "4745542020485454502f312e300d0a0d0a"
+    },
+    {
+      "id": "invalid-target-question",
+      "wire_hex": "474554202f3f7820485454502f312e300d0a0d0a"
+    },
+    {
+      "id": "method-tab-separator",
+      "wire_hex": "474554092f20485454502f312e300d0a0d0a"
+    },
+    {
+      "id": "missing-header-terminator",
+      "wire_hex": "474554202f20485454502f312e300d0a583a790d0a"
+    },
+    {
+      "id": "header-no-colon",
+      "wire_hex": "474554202f20485454502f312e300d0a4261640d0a0d0a"
+    },
+    {
+      "id": "empty-header-name",
+      "wire_hex": "474554202f20485454502f312e300d0a3a780d0a0d0a"
+    },
+    {
+      "id": "header-control",
+      "wire_hex": "474554202f20485454502f312e300d0a583a000d0a0d0a"
+    },
+    {
+      "id": "folded-header",
+      "wire_hex": "474554202f20485454502f312e300d0a583a790d0a097a0d0a0d0a"
+    },
+    {
+      "id": "early-empty-line",
+      "wire_hex": "474554202f20485454502f312e300d0a0d0a583a790d0a0d0a"
+    },
+    {
+      "id": "extra-empty-line",
+      "wire_hex": "474554202f20485454502f312e300d0a0d0a0d0a"
+    },
+    {
+      "id": "body-after-terminator",
+      "wire_hex": "474554202f20485454502f312e300d0a0d0a626f6479"
+    },
+    {
+      "id": "single-byte-suffix",
+      "wire_hex": "474554202f20485454502f312e300d0a0d0a58"
+    },
+    {
+      "id": "bad-request-line-cr",
+      "wire_hex": "474554202f20485454502f312e300d580a0d0a"
+    },
+    {
+      "id": "first-crlf-in-target",
+      "wire_hex": "474554202f610d0a6220485454502f312e300d0a0d0a"
+    },
+    {
+      "id": "multiple-request-lines",
+      "wire_hex": "474554202f20485454502f312e300d0a474554202f6220485454502f312e300d0a0d0a"
+    },
+    {
+      "id": "header-block-ends-with-extra-byte",
+      "wire_hex": "474554202f20485454502f312e300d0a583a790d0a0d0a80"
+    },
+    {
+      "id": "nonascii-target",
+      "wire_hex": "474554202fff20485454502f312e300d0a0d0a"
+    },
+    {
+      "id": "header-bare-lf",
+      "wire_hex": "474554202f20485454502f312e300d0a583a790a0d0a"
+    },
+    {
+      "id": "empty-method",
+      "wire_hex": "202f20485454502f312e300d0a0d0a"
+    }
+  ],
+  "type_errors": [
+    null,
+    true,
+    1,
+    "GET / HTTP/1.0\r\n\r\n",
+    [],
+    {}
+  ]
+}

@@ -1,3 +1,7 @@
+---
+category: Compiler / VM / language pipeline
+---
+
 # Registering a `{0,8}`-style movable GC kind for `vm-core`'s generic `gc_alloc` is NOT a safe drop-in, unlike native-AOT's `__dyn_cons`/records — vm-core's fields are tagged words, not always-boxed (AOT00-T9 PR-5 follow-up scouting)
 
 While scoping the next GC work item after AOT00-T9 PR-5 (moving-minor pacing) landed, I

@@ -3,6 +3,7 @@
 package sandbox
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"runtime"
@@ -22,3 +23,18 @@ func RunExec(_ []string, stderr io.Writer) int { return unsupported(stderr, Exec
 
 // RunInit refuses: there is no sandbox on this platform.
 func RunInit(_ []string, stderr io.Writer) int { return unsupported(stderr, InitCommand) }
+
+// RunNativeStep refuses before creating any native lifecycle state.
+func RunNativeStep(_ context.Context, _ NativeStepRequest) (NativeStepResult, error) {
+	return NativeStepResult{Quiescent: true}, fmt.Errorf("native sandbox execution requires linux/amd64")
+}
+
+// RunNativeSupervisor is unavailable outside Linux/amd64.
+func RunNativeSupervisor(_ []string, stderr io.Writer) int {
+	return unsupported(stderr, NativeSupervisorCommand)
+}
+
+// RunNativeInit is unavailable outside Linux/amd64.
+func RunNativeInit(_ []string, stderr io.Writer) int {
+	return unsupported(stderr, NativeInitCommand)
+}

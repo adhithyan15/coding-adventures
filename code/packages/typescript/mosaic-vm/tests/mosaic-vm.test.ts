@@ -21,7 +21,7 @@
  *   9. **MosaicVMError** — unknown slot reference
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { MosaicVM, MosaicVMError } from "../src/vm.js";
 import { analyzeMosaic } from "@coding-adventures/mosaic-analyzer";
 import type { MosaicRenderer, MosaicEmitResult, ResolvedProperty, SlotContext } from "../src/types.js";

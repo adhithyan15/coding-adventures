@@ -13,6 +13,13 @@ binary protocol details stay in Rust:
 - raw response frame decoding and payload offset reporting
 - target upload plans for Arduino CLI, ESP ROM serial, and Pico UF2 adapters
 
+Semantic `decode_raw_response` and `decode_wire_response` reject a
+`RUN_REPORT.return_count` larger than the remaining minimum Value-tag bytes
+before fallibly reserving the return vector. Count and reservation failures use
+typed `LanguageCoreError` variants mapped to existing status codes. The C ABI
+`board_vm_language_decode_wire_frame` remains structural-only: it validates a
+wire frame and reports the raw payload view without decoding report values.
+
 This crate exports a normal Rust API for the repo's language bridge packages.
 Ruby bindings should be built on `ruby-bridge`, Python bindings on
 `python-bridge`, and other runtimes should follow the same pattern with their

@@ -10,113 +10,219 @@
 
 package com.codingadventures.logicgates
 
-import org.junit.jupiter.api.Test
-import org.junit.jupiter.api.assertThrows
-import kotlin.test.assertEquals
+import com.codingadventures.testbootstrapkt.l0.BootstrapAssertionError
+import com.codingadventures.testbootstrapkt.l0.FailureIds
+import com.codingadventures.testbootstrapkt.l0.L0Runner
+import com.codingadventures.testbootstrapkt.l0.Suite
+import com.codingadventures.testbootstrapkt.l0.Verdict
+import com.codingadventures.testbootstrapkt.l0.expect
+import com.codingadventures.testbootstrapkt.l0.expectThrown
+import kotlin.system.exitProcess
+
+fun main(args: Array<String>) {
+    val suite = Suite()
+    LogicGatesTest().register(suite)
+    LogicGatesExhaustiveTest().register(suite)
+    NaryGatesTest().register(suite)
+    NullGuardTest().register(suite)
+    exitProcess(L0Runner.runMain(suite, args))
+}
+
+internal fun addTest(suite: Suite, id: String, body: () -> Unit) {
+    suite.add(id) {
+        try {
+            body()
+            Verdict.Pass
+        } catch (e: BootstrapAssertionError) {
+            Verdict.Fail(FailureIds.NOT_DEEP_EQUAL, e.message)
+        }
+    }
+}
+
+internal inline fun <reified E : Throwable> catchThrown(message: String = "", block: () -> Unit): E {
+    var caught: Throwable? = null
+    try {
+        block()
+    } catch (t: Throwable) {
+        caught = t
+    }
+    if (caught == null) {
+        throw BootstrapAssertionError(
+            if (message.isEmpty()) "expected ${E::class.java.name} to be thrown"
+            else "$message: expected ${E::class.java.name} to be thrown",
+        )
+    }
+    if (caught !is E) {
+        throw BootstrapAssertionError(
+            if (message.isEmpty()) "expected ${E::class.java.name}, got ${caught::class.java.name}"
+            else "$message: expected ${E::class.java.name}, got ${caught::class.java.name}",
+        )
+    }
+    return caught
+}
 
 class LogicGatesTest {
+
+    fun register(suite: Suite) {
+        addTest(suite, "basic/not0Returns1", ::not0Returns1)
+        addTest(suite, "basic/not1Returns0", ::not1Returns0)
+
+        addTest(suite, "basic/and00", ::and00)
+        addTest(suite, "basic/and01", ::and01)
+        addTest(suite, "basic/and10", ::and10)
+        addTest(suite, "basic/and11", ::and11)
+
+        addTest(suite, "basic/or00", ::or00)
+        addTest(suite, "basic/or01", ::or01)
+        addTest(suite, "basic/or10", ::or10)
+        addTest(suite, "basic/or11", ::or11)
+
+        addTest(suite, "basic/xor00", ::xor00)
+        addTest(suite, "basic/xor01", ::xor01)
+        addTest(suite, "basic/xor10", ::xor10)
+        addTest(suite, "basic/xor11", ::xor11)
+
+        addTest(suite, "basic/nand00", ::nand00)
+        addTest(suite, "basic/nand01", ::nand01)
+        addTest(suite, "basic/nand10", ::nand10)
+        addTest(suite, "basic/nand11", ::nand11)
+
+        addTest(suite, "basic/nor00", ::nor00)
+        addTest(suite, "basic/nor01", ::nor01)
+        addTest(suite, "basic/nor10", ::nor10)
+        addTest(suite, "basic/nor11", ::nor11)
+
+        addTest(suite, "basic/xnor00", ::xnor00)
+        addTest(suite, "basic/xnor01", ::xnor01)
+        addTest(suite, "basic/xnor10", ::xnor10)
+        addTest(suite, "basic/xnor11", ::xnor11)
+
+        addTest(suite, "basic/nandNotMatchesNot", ::nandNotMatchesNot)
+        addTest(suite, "basic/nandAndMatchesAnd", ::nandAndMatchesAnd)
+        addTest(suite, "basic/nandOrMatchesOr", ::nandOrMatchesOr)
+        addTest(suite, "basic/nandXorMatchesXor", ::nandXorMatchesXor)
+
+        addTest(suite, "basic/andNAllOnes", ::andNAllOnes)
+        addTest(suite, "basic/andNWithOneZero", ::andNWithOneZero)
+        addTest(suite, "basic/andN2Inputs", ::andN2Inputs)
+        addTest(suite, "basic/andNRequiresAtLeast2Inputs", ::andNRequiresAtLeast2Inputs)
+
+        addTest(suite, "basic/orNAllZeros", ::orNAllZeros)
+        addTest(suite, "basic/orNWithOneOne", ::orNWithOneOne)
+        addTest(suite, "basic/orN2Inputs", ::orN2Inputs)
+        addTest(suite, "basic/orNRequiresAtLeast2Inputs", ::orNRequiresAtLeast2Inputs)
+
+        addTest(suite, "basic/xorNEmpty", ::xorNEmpty)
+        addTest(suite, "basic/xorNSingleBit0", ::xorNSingleBit0)
+        addTest(suite, "basic/xorNSingleBit1", ::xorNSingleBit1)
+        addTest(suite, "basic/xorNEvenNumberOfOnes", ::xorNEvenNumberOfOnes)
+        addTest(suite, "basic/xorNOddNumberOfOnes", ::xorNOddNumberOfOnes)
+
+        addTest(suite, "basic/notRejectsNegative", ::notRejectsNegative)
+        addTest(suite, "basic/notRejects2", ::notRejects2)
+        addTest(suite, "basic/andRejectsInvalidA", ::andRejectsInvalidA)
+        addTest(suite, "basic/andRejectsInvalidB", ::andRejectsInvalidB)
+        addTest(suite, "basic/orRejectsInvalid", ::orRejectsInvalid)
+        addTest(suite, "basic/xorRejectsInvalid", ::xorRejectsInvalid)
+        addTest(suite, "basic/nandRejectsInvalid", ::nandRejectsInvalid)
+        addTest(suite, "basic/norRejectsInvalid", ::norRejectsInvalid)
+        addTest(suite, "basic/xnorRejectsInvalid", ::xnorRejectsInvalid)
+        addTest(suite, "basic/andNRejectsInvalidInput", ::andNRejectsInvalidInput)
+        addTest(suite, "basic/orNRejectsInvalidInput", ::orNRejectsInvalidInput)
+        addTest(suite, "basic/xorNRejectsInvalidInput", ::xorNRejectsInvalidInput)
+
+        addTest(suite, "basic/nandIsNotAnd", ::nandIsNotAnd)
+        addTest(suite, "basic/norIsNotOr", ::norIsNotOr)
+        addTest(suite, "basic/xnorIsNotXor", ::xnorIsNotXor)
+        addTest(suite, "basic/deMorganAndToNand", ::deMorganAndToNand)
+        addTest(suite, "basic/deMorganOrToNor", ::deMorganOrToNor)
+    }
 
     // =========================================================================
     // 1. NOT — truth table
     // =========================================================================
 
-    @Test fun not0Returns1() = assertEquals(1, LogicGates.NOT(0))
-    @Test fun not1Returns0() = assertEquals(0, LogicGates.NOT(1))
+    fun not0Returns1() = expect(LogicGates.NOT(0)).toBe(1)
+    fun not1Returns0() = expect(LogicGates.NOT(1)).toBe(0)
 
     // =========================================================================
     // 2. AND — truth table
     // =========================================================================
 
-    @Test fun and00() = assertEquals(0, LogicGates.AND(0, 0))
-    @Test fun and01() = assertEquals(0, LogicGates.AND(0, 1))
-    @Test fun and10() = assertEquals(0, LogicGates.AND(1, 0))
-    @Test fun and11() = assertEquals(1, LogicGates.AND(1, 1))
+    fun and00() = expect(LogicGates.AND(0, 0)).toBe(0)
+    fun and01() = expect(LogicGates.AND(0, 1)).toBe(0)
+    fun and10() = expect(LogicGates.AND(1, 0)).toBe(0)
+    fun and11() = expect(LogicGates.AND(1, 1)).toBe(1)
 
     // =========================================================================
     // 3. OR — truth table
     // =========================================================================
 
-    @Test fun or00() = assertEquals(0, LogicGates.OR(0, 0))
-    @Test fun or01() = assertEquals(1, LogicGates.OR(0, 1))
-    @Test fun or10() = assertEquals(1, LogicGates.OR(1, 0))
-    @Test fun or11() = assertEquals(1, LogicGates.OR(1, 1))
+    fun or00() = expect(LogicGates.OR(0, 0)).toBe(0)
+    fun or01() = expect(LogicGates.OR(0, 1)).toBe(1)
+    fun or10() = expect(LogicGates.OR(1, 0)).toBe(1)
+    fun or11() = expect(LogicGates.OR(1, 1)).toBe(1)
 
     // =========================================================================
     // 4. XOR — truth table
     // =========================================================================
 
-    @Test fun xor00() = assertEquals(0, LogicGates.XOR(0, 0))
-    @Test fun xor01() = assertEquals(1, LogicGates.XOR(0, 1))
-    @Test fun xor10() = assertEquals(1, LogicGates.XOR(1, 0))
-    @Test fun xor11() = assertEquals(0, LogicGates.XOR(1, 1))
+    fun xor00() = expect(LogicGates.XOR(0, 0)).toBe(0)
+    fun xor01() = expect(LogicGates.XOR(0, 1)).toBe(1)
+    fun xor10() = expect(LogicGates.XOR(1, 0)).toBe(1)
+    fun xor11() = expect(LogicGates.XOR(1, 1)).toBe(0)
 
     // =========================================================================
     // 5. NAND — truth table
     // =========================================================================
 
-    @Test fun nand00() = assertEquals(1, LogicGates.NAND(0, 0))
-    @Test fun nand01() = assertEquals(1, LogicGates.NAND(0, 1))
-    @Test fun nand10() = assertEquals(1, LogicGates.NAND(1, 0))
-    @Test fun nand11() = assertEquals(0, LogicGates.NAND(1, 1))
+    fun nand00() = expect(LogicGates.NAND(0, 0)).toBe(1)
+    fun nand01() = expect(LogicGates.NAND(0, 1)).toBe(1)
+    fun nand10() = expect(LogicGates.NAND(1, 0)).toBe(1)
+    fun nand11() = expect(LogicGates.NAND(1, 1)).toBe(0)
 
     // =========================================================================
     // 6. NOR — truth table
     // =========================================================================
 
-    @Test fun nor00() = assertEquals(1, LogicGates.NOR(0, 0))
-    @Test fun nor01() = assertEquals(0, LogicGates.NOR(0, 1))
-    @Test fun nor10() = assertEquals(0, LogicGates.NOR(1, 0))
-    @Test fun nor11() = assertEquals(0, LogicGates.NOR(1, 1))
+    fun nor00() = expect(LogicGates.NOR(0, 0)).toBe(1)
+    fun nor01() = expect(LogicGates.NOR(0, 1)).toBe(0)
+    fun nor10() = expect(LogicGates.NOR(1, 0)).toBe(0)
+    fun nor11() = expect(LogicGates.NOR(1, 1)).toBe(0)
 
     // =========================================================================
     // 7. XNOR — truth table
     // =========================================================================
 
-    @Test fun xnor00() = assertEquals(1, LogicGates.XNOR(0, 0))
-    @Test fun xnor01() = assertEquals(0, LogicGates.XNOR(0, 1))
-    @Test fun xnor10() = assertEquals(0, LogicGates.XNOR(1, 0))
-    @Test fun xnor11() = assertEquals(1, LogicGates.XNOR(1, 1))
+    fun xnor00() = expect(LogicGates.XNOR(0, 0)).toBe(1)
+    fun xnor01() = expect(LogicGates.XNOR(0, 1)).toBe(0)
+    fun xnor10() = expect(LogicGates.XNOR(1, 0)).toBe(0)
+    fun xnor11() = expect(LogicGates.XNOR(1, 1)).toBe(1)
 
     // =========================================================================
     // 8. NAND-derived gates match the originals (functional completeness)
     // =========================================================================
 
-    @Test
     fun nandNotMatchesNot() {
-        assertEquals(LogicGates.NOT(0), LogicGates.nandNOT(0))
-        assertEquals(LogicGates.NOT(1), LogicGates.nandNOT(1))
+        expect(LogicGates.nandNOT(0)).toBe(LogicGates.NOT(0))
+        expect(LogicGates.nandNOT(1)).toBe(LogicGates.NOT(1))
     }
 
-    @Test
     fun nandAndMatchesAnd() {
         for (a in 0..1) for (b in 0..1) {
-            assertEquals(
-                LogicGates.AND(a, b),
-                LogicGates.nandAND(a, b),
-                "nandAND($a,$b) should match AND"
-            )
+            expect(LogicGates.nandAND(a, b)).toBe(LogicGates.AND(a, b))
         }
     }
 
-    @Test
     fun nandOrMatchesOr() {
         for (a in 0..1) for (b in 0..1) {
-            assertEquals(
-                LogicGates.OR(a, b),
-                LogicGates.nandOR(a, b),
-                "nandOR($a,$b) should match OR"
-            )
+            expect(LogicGates.nandOR(a, b)).toBe(LogicGates.OR(a, b))
         }
     }
 
-    @Test
     fun nandXorMatchesXor() {
         for (a in 0..1) for (b in 0..1) {
-            assertEquals(
-                LogicGates.XOR(a, b),
-                LogicGates.nandXOR(a, b),
-                "nandXOR($a,$b) should match XOR"
-            )
+            expect(LogicGates.nandXOR(a, b)).toBe(LogicGates.XOR(a, b))
         }
     }
 
@@ -124,128 +230,117 @@ class LogicGatesTest {
     // 9. AND_N
     // =========================================================================
 
-    @Test fun andNAllOnes()       = assertEquals(1, LogicGates.AND_N(1, 1, 1, 1))
-    @Test fun andNWithOneZero()   = assertEquals(0, LogicGates.AND_N(1, 1, 0, 1))
+    fun andNAllOnes() = expect(LogicGates.AND_N(1, 1, 1, 1)).toBe(1)
+    fun andNWithOneZero() = expect(LogicGates.AND_N(1, 1, 0, 1)).toBe(0)
 
-    @Test
     fun andN2Inputs() {
-        assertEquals(1, LogicGates.AND_N(1, 1))
-        assertEquals(0, LogicGates.AND_N(1, 0))
+        expect(LogicGates.AND_N(1, 1)).toBe(1)
+        expect(LogicGates.AND_N(1, 0)).toBe(0)
     }
 
-    @Test
     fun andNRequiresAtLeast2Inputs() {
-        assertThrows<IllegalArgumentException> { LogicGates.AND_N(1) }
-        assertThrows<IllegalArgumentException> { LogicGates.AND_N() }
+        expectThrown { LogicGates.AND_N(1) }.toThrow<IllegalArgumentException>()
+        expectThrown { LogicGates.AND_N() }.toThrow<IllegalArgumentException>()
     }
 
     // =========================================================================
     // 10. OR_N
     // =========================================================================
 
-    @Test fun orNAllZeros()     = assertEquals(0, LogicGates.OR_N(0, 0, 0, 0))
-    @Test fun orNWithOneOne()   = assertEquals(1, LogicGates.OR_N(0, 0, 1, 0))
+    fun orNAllZeros() = expect(LogicGates.OR_N(0, 0, 0, 0)).toBe(0)
+    fun orNWithOneOne() = expect(LogicGates.OR_N(0, 0, 1, 0)).toBe(1)
 
-    @Test
     fun orN2Inputs() {
-        assertEquals(0, LogicGates.OR_N(0, 0))
-        assertEquals(1, LogicGates.OR_N(0, 1))
+        expect(LogicGates.OR_N(0, 0)).toBe(0)
+        expect(LogicGates.OR_N(0, 1)).toBe(1)
     }
 
-    @Test
     fun orNRequiresAtLeast2Inputs() {
-        assertThrows<IllegalArgumentException> { LogicGates.OR_N(0) }
-        assertThrows<IllegalArgumentException> { LogicGates.OR_N() }
+        expectThrown { LogicGates.OR_N(0) }.toThrow<IllegalArgumentException>()
+        expectThrown { LogicGates.OR_N() }.toThrow<IllegalArgumentException>()
     }
 
     // =========================================================================
     // 11. XOR_N (parity)
     // =========================================================================
 
-    @Test fun xorNEmpty()      = assertEquals(0, LogicGates.XOR_N())       // even parity
-    @Test fun xorNSingleBit0() = assertEquals(0, LogicGates.XOR_N(0))
-    @Test fun xorNSingleBit1() = assertEquals(1, LogicGates.XOR_N(1))
+    fun xorNEmpty() = expect(LogicGates.XOR_N()).toBe(0)
+    fun xorNSingleBit0() = expect(LogicGates.XOR_N(0)).toBe(0)
+    fun xorNSingleBit1() = expect(LogicGates.XOR_N(1)).toBe(1)
 
-    @Test
     fun xorNEvenNumberOfOnes() {
-        assertEquals(0, LogicGates.XOR_N(1, 1))                            // 2 ones
-        assertEquals(0, LogicGates.XOR_N(1, 1, 1, 1))                     // 4 ones
-        assertEquals(0, LogicGates.XOR_N(0, 0, 0, 0, 0, 0, 1, 1))        // 2 ones in 8
+        expect(LogicGates.XOR_N(1, 1)).toBe(0)
+        expect(LogicGates.XOR_N(1, 1, 1, 1)).toBe(0)
+        expect(LogicGates.XOR_N(0, 0, 0, 0, 0, 0, 1, 1)).toBe(0)
     }
 
-    @Test
     fun xorNOddNumberOfOnes() {
-        assertEquals(1, LogicGates.XOR_N(1, 0))                            // 1 one
-        assertEquals(1, LogicGates.XOR_N(1, 1, 1))                        // 3 ones
-        assertEquals(1, LogicGates.XOR_N(0, 0, 0, 0, 0, 0, 0, 1))        // 1 one in 8
+        expect(LogicGates.XOR_N(1, 0)).toBe(1)
+        expect(LogicGates.XOR_N(1, 1, 1)).toBe(1)
+        expect(LogicGates.XOR_N(0, 0, 0, 0, 0, 0, 0, 1)).toBe(1)
     }
 
     // =========================================================================
     // 12. Input validation — invalid values
     // =========================================================================
 
-    @Test fun notRejectsNegative()  = assertThrows<IllegalArgumentException> { LogicGates.NOT(-1) }
-    @Test fun notRejects2()         = assertThrows<IllegalArgumentException> { LogicGates.NOT(2) }
-    @Test fun andRejectsInvalidA()  = assertThrows<IllegalArgumentException> { LogicGates.AND(2, 1) }
-    @Test fun andRejectsInvalidB()  = assertThrows<IllegalArgumentException> { LogicGates.AND(1, -1) }
-    @Test fun orRejectsInvalid()    = assertThrows<IllegalArgumentException> { LogicGates.OR(5, 0) }
-    @Test fun xorRejectsInvalid()   = assertThrows<IllegalArgumentException> { LogicGates.XOR(0, 2) }
-    @Test fun nandRejectsInvalid()  = assertThrows<IllegalArgumentException> { LogicGates.NAND(3, 1) }
-    @Test fun norRejectsInvalid()   = assertThrows<IllegalArgumentException> { LogicGates.NOR(0, -1) }
-    @Test fun xnorRejectsInvalid()  = assertThrows<IllegalArgumentException> { LogicGates.XNOR(2, 0) }
+    fun notRejectsNegative() = expectThrown { LogicGates.NOT(-1) }.toThrow<IllegalArgumentException>()
+    fun notRejects2() = expectThrown { LogicGates.NOT(2) }.toThrow<IllegalArgumentException>()
+    fun andRejectsInvalidA() = expectThrown { LogicGates.AND(2, 1) }.toThrow<IllegalArgumentException>()
+    fun andRejectsInvalidB() = expectThrown { LogicGates.AND(1, -1) }.toThrow<IllegalArgumentException>()
+    fun orRejectsInvalid() = expectThrown { LogicGates.OR(5, 0) }.toThrow<IllegalArgumentException>()
+    fun xorRejectsInvalid() = expectThrown { LogicGates.XOR(0, 2) }.toThrow<IllegalArgumentException>()
+    fun nandRejectsInvalid() = expectThrown { LogicGates.NAND(3, 1) }.toThrow<IllegalArgumentException>()
+    fun norRejectsInvalid() = expectThrown { LogicGates.NOR(0, -1) }.toThrow<IllegalArgumentException>()
+    fun xnorRejectsInvalid() = expectThrown { LogicGates.XNOR(2, 0) }.toThrow<IllegalArgumentException>()
 
-    @Test fun andNRejectsInvalidInput() =
-        assertThrows<IllegalArgumentException> { LogicGates.AND_N(1, 2) }
+    fun andNRejectsInvalidInput() {
+        expectThrown { LogicGates.AND_N(1, 2) }.toThrow<IllegalArgumentException>()
+    }
 
-    @Test fun orNRejectsInvalidInput() =
-        assertThrows<IllegalArgumentException> { LogicGates.OR_N(1, -1) }
+    fun orNRejectsInvalidInput() {
+        expectThrown { LogicGates.OR_N(1, -1) }.toThrow<IllegalArgumentException>()
+    }
 
-    @Test fun xorNRejectsInvalidInput() =
-        assertThrows<IllegalArgumentException> { LogicGates.XOR_N(1, 2) }
+    fun xorNRejectsInvalidInput() {
+        expectThrown { LogicGates.XOR_N(1, 2) }.toThrow<IllegalArgumentException>()
+    }
 
     // =========================================================================
     // 13. Cross-consistency checks
     // =========================================================================
 
-    @Test
     fun nandIsNotAnd() {
-        // NAND(a,b) = NOT(AND(a,b)) for all inputs
         for (a in 0..1) for (b in 0..1) {
-            assertEquals(LogicGates.NOT(LogicGates.AND(a, b)), LogicGates.NAND(a, b))
+            expect(LogicGates.NAND(a, b)).toBe(LogicGates.NOT(LogicGates.AND(a, b)))
         }
     }
 
-    @Test
     fun norIsNotOr() {
         for (a in 0..1) for (b in 0..1) {
-            assertEquals(LogicGates.NOT(LogicGates.OR(a, b)), LogicGates.NOR(a, b))
+            expect(LogicGates.NOR(a, b)).toBe(LogicGates.NOT(LogicGates.OR(a, b)))
         }
     }
 
-    @Test
     fun xnorIsNotXor() {
         for (a in 0..1) for (b in 0..1) {
-            assertEquals(LogicGates.NOT(LogicGates.XOR(a, b)), LogicGates.XNOR(a, b))
+            expect(LogicGates.XNOR(a, b)).toBe(LogicGates.NOT(LogicGates.XOR(a, b)))
         }
     }
 
-    @Test
     fun deMorganAndToNand() {
-        // De Morgan: NOT(A AND B) = NOT(A) OR NOT(B)
         for (a in 0..1) for (b in 0..1) {
             val lhs = LogicGates.NAND(a, b)
             val rhs = LogicGates.OR(LogicGates.NOT(a), LogicGates.NOT(b))
-            assertEquals(lhs, rhs, "De Morgan: NAND($a,$b)")
+            expect(rhs).toBe(lhs)
         }
     }
 
-    @Test
     fun deMorganOrToNor() {
-        // De Morgan: NOT(A OR B) = NOT(A) AND NOT(B)
         for (a in 0..1) for (b in 0..1) {
             val lhs = LogicGates.NOR(a, b)
             val rhs = LogicGates.AND(LogicGates.NOT(a), LogicGates.NOT(b))
-            assertEquals(lhs, rhs, "De Morgan: NOR($a,$b)")
+            expect(rhs).toBe(lhs)
         }
     }
 }

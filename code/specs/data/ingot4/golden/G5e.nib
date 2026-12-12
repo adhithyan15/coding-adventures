@@ -1,0 +1,1 @@
+fn main() { let a: u4 = 4; let b: u4 = 0; if a == 3 { b = 9; } else { b = 1; } }

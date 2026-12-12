@@ -1,5 +1,6 @@
 /** Types: the section 2.1 grammar, the section 2.2 table, flows and unify (R51), static widths (R70). */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
+import { expectMatchObject } from "./support.ts";
 import { KitError } from "../../src/v2/errors.ts";
 import {
   EMPTY_TABLE, type Ty, checkNames, eraseNamedWidths, flows, isExact, isFixed, isInteger, isName, isUndetermined,
@@ -35,7 +36,7 @@ describe("parseType", () => {
       "(U8)", "(U8,", "(U8,Bool", "(A,B,C,D,E,F,G,H,I)", "List<U8", "List<>", "Option", "Result<U8>", "Result<U8,>", "Result<U8,E", "Result<U8,1>",
       "Result<U8, E>", "U8,U8", "<U8>", "Bool<U8>",
     ]) {
-      expect(code(() => parseType(text)), text).toBe("type");
+      expect(code(() => parseType(text))).toBe("type");
     }
   });
 
@@ -88,7 +89,7 @@ describe("the types table (section 2.2)", () => {
       { V: { kind: "variant", ctors: [["A", []]] } },
       { V: { kind: "variant" } },
     ];
-    for (const raw of bad) expect(code(() => readTypeTable(raw)), JSON.stringify(raw)).toBe("corpus");
+    for (const raw of bad) expect(code(() => readTypeTable(raw))).toBe("corpus");
     expect(code(() => readTypeTable([], "type"))).toBe("type");
   });
 
@@ -225,15 +226,15 @@ describe("flows and unify (R51)", () => {
     expect(unify({ k: "Result", ok: null, err: "G" }, { k: "Result", ok: null, err: null, cands: ["E"] })).toBeNull();
     expect(unify({ k: "Result", ok: t("U8"), err: null }, { k: "Result", ok: t("U8"), err: null })).toEqual({ k: "Result", ok: t("U8"), err: null });
     // two bare errors whose candidate sets meet
-    expect(unify({ k: "Result", ok: null, err: null, cands: ["E", "F"] }, { k: "Result", ok: null, err: null, cands: ["F", "G"] })).toMatchObject({ err: "F" });
-    expect(unify({ k: "Result", ok: null, err: null, cands: ["E", "F"] }, { k: "Result", ok: null, err: null, cands: ["E", "F", "G"] })).toMatchObject({ err: null, cands: ["E", "F"] });
+    expectMatchObject(unify({ k: "Result", ok: null, err: null, cands: ["E", "F"] }, { k: "Result", ok: null, err: null, cands: ["F", "G"] }), { err: "F" });
+    expectMatchObject(unify({ k: "Result", ok: null, err: null, cands: ["E", "F"] }, { k: "Result", ok: null, err: null, cands: ["E", "F", "G"] }), { err: null, cands: ["E", "F"] });
     expect(unify({ k: "Result", ok: null, err: null, cands: ["E"] }, { k: "Result", ok: null, err: null, cands: ["F"] })).toBeNull();
-    expect(unify({ k: "Result", ok: null, err: null, cands: ["E", "F"] }, { k: "Result", ok: null, err: null })).toMatchObject({ cands: ["E", "F"] });
-    expect(unify({ k: "Result", ok: null, err: null }, { k: "Result", ok: null, err: null, cands: ["E", "F"] })).toMatchObject({ cands: ["E", "F"] });
-    expect(unify({ k: "Result", ok: null, err: null }, { k: "Result", ok: null, err: null, cands: ["E"] })).toMatchObject({ err: "E" });
-    expect(unify({ k: "Result", ok: null, err: null, cands: ["E"] }, { k: "Result", ok: null, err: null })).toMatchObject({ err: "E" });
-    expect(unify({ k: "Result", ok: null, err: null }, { k: "Result", ok: null, err: null })).toMatchObject({ err: null });
-    expect(unify({ k: "Result", ok: null, err: null, cands: ["E", "F"] }, { k: "Result", ok: null, err: "F" })).toMatchObject({ err: "F" });
+    expectMatchObject(unify({ k: "Result", ok: null, err: null, cands: ["E", "F"] }, { k: "Result", ok: null, err: null }), { cands: ["E", "F"] });
+    expectMatchObject(unify({ k: "Result", ok: null, err: null }, { k: "Result", ok: null, err: null, cands: ["E", "F"] }), { cands: ["E", "F"] });
+    expectMatchObject(unify({ k: "Result", ok: null, err: null }, { k: "Result", ok: null, err: null, cands: ["E"] }), { err: "E" });
+    expectMatchObject(unify({ k: "Result", ok: null, err: null, cands: ["E"] }, { k: "Result", ok: null, err: null }), { err: "E" });
+    expectMatchObject(unify({ k: "Result", ok: null, err: null }, { k: "Result", ok: null, err: null }), { err: null });
+    expectMatchObject(unify({ k: "Result", ok: null, err: null, cands: ["E", "F"] }, { k: "Result", ok: null, err: "F" }), { err: "F" });
     expect(unify(t("(U8,U8)"), t("(U8,U8)"))).toEqual(t("(U8,U8)"));
     expect(unify(t("(U8,U8)"), t("(U8,U16)"))).toBeNull();
   });

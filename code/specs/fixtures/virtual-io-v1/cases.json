@@ -1,0 +1,599 @@
+{
+  "schemaVersion": 1,
+  "cases": [
+    {
+      "profile": "virtual-readiness-v1",
+      "stimuli": [
+        {
+          "kind": "descriptor.open",
+          "data": {
+            "id": "sock-b",
+            "interest": [
+              "read"
+            ],
+            "writable": false
+          }
+        },
+        {
+          "kind": "descriptor.open",
+          "data": {
+            "id": "sock-a",
+            "interest": [
+              "read",
+              "write"
+            ],
+            "writable": true
+          }
+        },
+        {
+          "kind": "readiness.inject",
+          "data": {
+            "id": "sock-a",
+            "bytes": 3
+          }
+        },
+        {
+          "kind": "readiness.inject",
+          "data": {
+            "id": "sock-b",
+            "bytes": 1
+          }
+        },
+        {
+          "kind": "readiness.poll",
+          "data": {
+            "maxEvents": 1
+          }
+        },
+        {
+          "kind": "readiness.poll",
+          "data": {
+            "maxEvents": 2
+          }
+        },
+        {
+          "kind": "read.consume",
+          "data": {
+            "id": "sock-a",
+            "bytes": 1
+          }
+        },
+        {
+          "kind": "readiness.poll",
+          "data": {
+            "maxEvents": 2
+          }
+        },
+        {
+          "kind": "read.consume",
+          "data": {
+            "id": "sock-a",
+            "bytes": 2
+          }
+        },
+        {
+          "kind": "readiness.set-writable",
+          "data": {
+            "id": "sock-a",
+            "writable": false
+          }
+        },
+        {
+          "kind": "readiness.poll",
+          "data": {
+            "maxEvents": 2
+          }
+        },
+        {
+          "kind": "read.consume",
+          "data": {
+            "id": "sock-a",
+            "bytes": 1
+          }
+        },
+        {
+          "kind": "descriptor.close",
+          "data": {
+            "id": "sock-b"
+          }
+        },
+        {
+          "kind": "descriptor.open",
+          "data": {
+            "id": "sock-b",
+            "interest": [
+              "read"
+            ],
+            "writable": false
+          }
+        },
+        {
+          "kind": "readiness.poll",
+          "data": {
+            "maxEvents": 2
+          }
+        }
+      ],
+      "budgets": [
+        5,
+        3,
+        7
+      ],
+      "restoreAfterBudget": 1,
+      "expectedTick": 15,
+      "expectedState": {
+        "descriptors": [
+          {
+            "id": "sock-a",
+            "interest": [
+              "read",
+              "write"
+            ],
+            "readableBytes": 0,
+            "writable": false
+          },
+          {
+            "id": "sock-b",
+            "interest": [
+              "read"
+            ],
+            "readableBytes": 0,
+            "writable": false
+          }
+        ]
+      },
+      "expectedEffects": [
+        {
+          "tick": 1,
+          "profile": "virtual-readiness-v1",
+          "kind": "descriptor.opened",
+          "data": {
+            "id": "sock-b"
+          }
+        },
+        {
+          "tick": 2,
+          "profile": "virtual-readiness-v1",
+          "kind": "descriptor.opened",
+          "data": {
+            "id": "sock-a"
+          }
+        },
+        {
+          "tick": 3,
+          "profile": "virtual-readiness-v1",
+          "kind": "readiness.injected",
+          "data": {
+            "id": "sock-a",
+            "bytesAvailable": 3
+          }
+        },
+        {
+          "tick": 4,
+          "profile": "virtual-readiness-v1",
+          "kind": "readiness.injected",
+          "data": {
+            "id": "sock-b",
+            "bytesAvailable": 1
+          }
+        },
+        {
+          "tick": 5,
+          "profile": "virtual-readiness-v1",
+          "kind": "io.ready",
+          "data": {
+            "id": "sock-a",
+            "events": [
+              "readable",
+              "writable"
+            ]
+          }
+        },
+        {
+          "tick": 6,
+          "profile": "virtual-readiness-v1",
+          "kind": "io.ready",
+          "data": {
+            "id": "sock-a",
+            "events": [
+              "readable",
+              "writable"
+            ]
+          }
+        },
+        {
+          "tick": 6,
+          "profile": "virtual-readiness-v1",
+          "kind": "io.ready",
+          "data": {
+            "id": "sock-b",
+            "events": [
+              "readable"
+            ]
+          }
+        },
+        {
+          "tick": 7,
+          "profile": "virtual-readiness-v1",
+          "kind": "read.consumed",
+          "data": {
+            "id": "sock-a",
+            "bytes": 1,
+            "bytesRemaining": 2
+          }
+        },
+        {
+          "tick": 8,
+          "profile": "virtual-readiness-v1",
+          "kind": "io.ready",
+          "data": {
+            "id": "sock-a",
+            "events": [
+              "readable",
+              "writable"
+            ]
+          }
+        },
+        {
+          "tick": 8,
+          "profile": "virtual-readiness-v1",
+          "kind": "io.ready",
+          "data": {
+            "id": "sock-b",
+            "events": [
+              "readable"
+            ]
+          }
+        },
+        {
+          "tick": 9,
+          "profile": "virtual-readiness-v1",
+          "kind": "read.consumed",
+          "data": {
+            "id": "sock-a",
+            "bytes": 2,
+            "bytesRemaining": 0
+          }
+        },
+        {
+          "tick": 10,
+          "profile": "virtual-readiness-v1",
+          "kind": "readiness.writable-set",
+          "data": {
+            "id": "sock-a",
+            "writable": false
+          }
+        },
+        {
+          "tick": 11,
+          "profile": "virtual-readiness-v1",
+          "kind": "io.ready",
+          "data": {
+            "id": "sock-b",
+            "events": [
+              "readable"
+            ]
+          }
+        },
+        {
+          "tick": 12,
+          "profile": "virtual-readiness-v1",
+          "kind": "io.rejected",
+          "data": {
+            "operation": "read.consume",
+            "reason": "insufficient-readable-bytes"
+          }
+        },
+        {
+          "tick": 13,
+          "profile": "virtual-readiness-v1",
+          "kind": "descriptor.closed",
+          "data": {
+            "id": "sock-b"
+          }
+        },
+        {
+          "tick": 14,
+          "profile": "virtual-readiness-v1",
+          "kind": "descriptor.opened",
+          "data": {
+            "id": "sock-b"
+          }
+        },
+        {
+          "tick": 15,
+          "profile": "virtual-readiness-v1",
+          "kind": "io.poll.empty",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "profile": "virtual-completion-v1",
+      "stimuli": [
+        {
+          "kind": "descriptor.open",
+          "data": {
+            "id": "device-a"
+          }
+        },
+        {
+          "kind": "request.submit",
+          "data": {
+            "id": "req-b",
+            "descriptor": "device-a",
+            "operation": "read",
+            "delay": 2,
+            "resultBytes": 5
+          }
+        },
+        {
+          "kind": "request.submit",
+          "data": {
+            "id": "req-a",
+            "descriptor": "device-a",
+            "operation": "write",
+            "delay": 2,
+            "resultBytes": 2
+          }
+        },
+        {
+          "kind": "request.submit",
+          "data": {
+            "id": "req-c",
+            "descriptor": "device-a",
+            "operation": "read",
+            "delay": 5,
+            "resultBytes": 1
+          }
+        },
+        {
+          "kind": "completion.dequeue",
+          "data": {
+            "maxItems": 1
+          }
+        },
+        {
+          "kind": "clock.advance",
+          "data": {
+            "to": 1
+          }
+        },
+        {
+          "kind": "completion.dequeue",
+          "data": {
+            "maxItems": 1
+          }
+        },
+        {
+          "kind": "clock.advance",
+          "data": {
+            "to": 2
+          }
+        },
+        {
+          "kind": "completion.dequeue",
+          "data": {
+            "maxItems": 1
+          }
+        },
+        {
+          "kind": "request.cancel",
+          "data": {
+            "id": "req-c"
+          }
+        },
+        {
+          "kind": "completion.dequeue",
+          "data": {
+            "maxItems": 1
+          }
+        },
+        {
+          "kind": "clock.advance",
+          "data": {
+            "to": 5
+          }
+        },
+        {
+          "kind": "completion.dequeue",
+          "data": {
+            "maxItems": 1
+          }
+        },
+        {
+          "kind": "clock.advance",
+          "data": {
+            "to": 4
+          }
+        },
+        {
+          "kind": "descriptor.close",
+          "data": {
+            "id": "device-a"
+          }
+        }
+      ],
+      "budgets": [
+        6,
+        5,
+        4
+      ],
+      "restoreAfterBudget": 1,
+      "expectedTick": 15,
+      "expectedState": {
+        "now": 5,
+        "descriptors": [],
+        "issuedRequests": [
+          "req-a",
+          "req-b",
+          "req-c"
+        ],
+        "pending": [],
+        "completions": []
+      },
+      "expectedEffects": [
+        {
+          "tick": 1,
+          "profile": "virtual-completion-v1",
+          "kind": "descriptor.opened",
+          "data": {
+            "id": "device-a"
+          }
+        },
+        {
+          "tick": 2,
+          "profile": "virtual-completion-v1",
+          "kind": "io.request-submitted",
+          "data": {
+            "id": "req-b",
+            "descriptor": "device-a",
+            "operation": "read",
+            "dueAt": 2,
+            "resultBytes": 5
+          }
+        },
+        {
+          "tick": 3,
+          "profile": "virtual-completion-v1",
+          "kind": "io.request-submitted",
+          "data": {
+            "id": "req-a",
+            "descriptor": "device-a",
+            "operation": "write",
+            "dueAt": 2,
+            "resultBytes": 2
+          }
+        },
+        {
+          "tick": 4,
+          "profile": "virtual-completion-v1",
+          "kind": "io.request-submitted",
+          "data": {
+            "id": "req-c",
+            "descriptor": "device-a",
+            "operation": "read",
+            "dueAt": 5,
+            "resultBytes": 1
+          }
+        },
+        {
+          "tick": 5,
+          "profile": "virtual-completion-v1",
+          "kind": "io.completion.empty",
+          "data": {}
+        },
+        {
+          "tick": 6,
+          "profile": "virtual-completion-v1",
+          "kind": "clock.advanced",
+          "data": {
+            "from": 0,
+            "to": 1
+          }
+        },
+        {
+          "tick": 7,
+          "profile": "virtual-completion-v1",
+          "kind": "io.completion.empty",
+          "data": {}
+        },
+        {
+          "tick": 8,
+          "profile": "virtual-completion-v1",
+          "kind": "clock.advanced",
+          "data": {
+            "from": 1,
+            "to": 2
+          }
+        },
+        {
+          "tick": 8,
+          "profile": "virtual-completion-v1",
+          "kind": "io.completion-enqueued",
+          "data": {
+            "id": "req-a",
+            "descriptor": "device-a",
+            "operation": "write",
+            "dueAt": 2,
+            "resultBytes": 2
+          }
+        },
+        {
+          "tick": 8,
+          "profile": "virtual-completion-v1",
+          "kind": "io.completion-enqueued",
+          "data": {
+            "id": "req-b",
+            "descriptor": "device-a",
+            "operation": "read",
+            "dueAt": 2,
+            "resultBytes": 5
+          }
+        },
+        {
+          "tick": 9,
+          "profile": "virtual-completion-v1",
+          "kind": "io.completion-dequeued",
+          "data": {
+            "id": "req-a",
+            "descriptor": "device-a",
+            "operation": "write",
+            "resultBytes": 2
+          }
+        },
+        {
+          "tick": 10,
+          "profile": "virtual-completion-v1",
+          "kind": "io.request-cancelled",
+          "data": {
+            "id": "req-c"
+          }
+        },
+        {
+          "tick": 11,
+          "profile": "virtual-completion-v1",
+          "kind": "io.completion-dequeued",
+          "data": {
+            "id": "req-b",
+            "descriptor": "device-a",
+            "operation": "read",
+            "resultBytes": 5
+          }
+        },
+        {
+          "tick": 12,
+          "profile": "virtual-completion-v1",
+          "kind": "clock.advanced",
+          "data": {
+            "from": 2,
+            "to": 5
+          }
+        },
+        {
+          "tick": 13,
+          "profile": "virtual-completion-v1",
+          "kind": "io.completion.empty",
+          "data": {}
+        },
+        {
+          "tick": 14,
+          "profile": "virtual-completion-v1",
+          "kind": "io.rejected",
+          "data": {
+            "operation": "clock.advance",
+            "reason": "time-reversal"
+          }
+        },
+        {
+          "tick": 15,
+          "profile": "virtual-completion-v1",
+          "kind": "descriptor.closed",
+          "data": {
+            "id": "device-a"
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -1,7 +1,43 @@
+using System.Text;
+using CodingAdventures.TestBootstrap.L0;
+using static CodingAdventures.TestBootstrap.L0.Assertions;
+
 namespace CodingAdventures.CompilerSourceMap.Tests;
 
-public sealed class CompilerSourceMapTests
+public static class CompilerSourceMapTests
 {
+    public static int Main(string[] args)
+    {
+        try
+        {
+            Console.OutputEncoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
+        }
+        catch (IOException)
+        {
+            // RunMain handles stdout usability checks.
+        }
+
+        return RunMain.Run(BuildSuite(), args);
+    }
+
+    public static Suite BuildSuite()
+    {
+        Suite suite = new();
+        suite.Add("compiler-source-map/source-position-formats-and-compares", _ => { SourcePositionFormatsAndCompares(); return Verdict.Pass; });
+        suite.Add("compiler-source-map/source-to-ast-adds-and-looks-up-node-ids", _ => { SourceToAstAddsAndLooksUpNodeIds(); return Verdict.Pass; });
+        suite.Add("compiler-source-map/ast-to-ir-supports-forward-and-reverse-lookup", _ => { AstToIrSupportsForwardAndReverseLookup(); return Verdict.Pass; });
+        suite.Add("compiler-source-map/ir-to-ir-handles-mappings-deletion-and-reverse-lookup", _ => { IrToIrHandlesMappingsDeletionAndReverseLookup(); return Verdict.Pass; });
+        suite.Add("compiler-source-map/ir-to-machine-code-finds-instruction-ranges", _ => { IrToMachineCodeFindsInstructionRanges(); return Verdict.Pass; });
+        suite.Add("compiler-source-map/new-chain-starts-empty", _ => { NewChainStartsEmpty(); return Verdict.Pass; });
+        suite.Add("compiler-source-map/forward-lookup-composes-all-segments", _ => { ForwardLookupComposesAllSegments(); return Verdict.Pass; });
+        suite.Add("compiler-source-map/reverse-lookup-composes-segments-back-to-source", _ => { ReverseLookupComposesSegmentsBackToSource(); return Verdict.Pass; });
+        suite.Add("compiler-source-map/incomplete-or-missing-mappings-return-null", _ => { IncompleteOrMissingMappingsReturnNull(); return Verdict.Pass; });
+        suite.Add("compiler-source-map/optimizer-contraction-feeds-forward-lookup", _ => { OptimizerContractionFeedsForwardLookup(); return Verdict.Pass; });
+        suite.Add("compiler-source-map/optimizer-deletion-drops-forward-results", _ => { OptimizerDeletionDropsForwardResults(); return Verdict.Pass; });
+        suite.Add("compiler-source-map/reverse-lookup-fails-when-optimizer-trace-is-missing", _ => { ReverseLookupFailsWhenOptimizerTraceIsMissing(); return Verdict.Pass; });
+        return suite;
+    }
+
     private static SourceMapChain BuildTestChain()
     {
         var chain = SourceMapChain.New();
@@ -31,44 +67,40 @@ public sealed class CompilerSourceMapTests
         return chain;
     }
 
-    [Fact]
-    public void SourcePositionFormatsAndCompares()
+    private static void SourcePositionFormatsAndCompares()
     {
         var position = new SourcePosition("hello.bf", 1, 3, 1);
 
-        Assert.Equal("hello.bf:1:3 (len=1)", position.ToString());
-        Assert.Equal(position, new SourcePosition("hello.bf", 1, 3, 1));
-        Assert.NotEqual(position, new SourcePosition("hello.bf", 1, 4, 1));
+        Expect(position.ToString()).ToBe("hello.bf:1:3 (len=1)");
+        Expect(position).ToBe(new SourcePosition("hello.bf", 1, 3, 1));
+        Expect(position).Not.ToBe(new SourcePosition("hello.bf", 1, 4, 1));
     }
 
-    [Fact]
-    public void SourceToAstAddsAndLooksUpNodeIds()
+    private static void SourceToAstAddsAndLooksUpNodeIds()
     {
         var segment = new SourceToAst();
         var position = new SourcePosition("a.bf", 1, 1, 1);
 
         segment.Add(position, 42);
 
-        Assert.Equal(position, segment.LookupByNodeId(42));
-        Assert.Null(segment.LookupByNodeId(999));
+        Expect(segment.LookupByNodeId(42)).ToBe(position);
+        Expect(segment.LookupByNodeId(999)).ToBeNull();
     }
 
-    [Fact]
-    public void AstToIrSupportsForwardAndReverseLookup()
+    private static void AstToIrSupportsForwardAndReverseLookup()
     {
         var segment = new AstToIr();
 
         segment.Add(5, [20, 21]);
         segment.Add(6, [22]);
 
-        Assert.Equal([20L, 21L], segment.LookupByAstNodeId(5));
-        Assert.Equal(5, segment.LookupByIrId(21));
-        Assert.Equal(6, segment.LookupByIrId(22));
-        Assert.Equal(-1, segment.LookupByIrId(999));
+        Expect(segment.LookupByAstNodeId(5)).ToEqual(new[] { 20L, 21L });
+        Expect(segment.LookupByIrId(21)).ToBe(5);
+        Expect(segment.LookupByIrId(22)).ToBe(6);
+        Expect(segment.LookupByIrId(999)).ToBe(-1);
     }
 
-    [Fact]
-    public void IrToIrHandlesMappingsDeletionAndReverseLookup()
+    private static void IrToIrHandlesMappingsDeletionAndReverseLookup()
     {
         var segment = new IrToIr("contraction");
 
@@ -76,79 +108,73 @@ public sealed class CompilerSourceMapTests
         segment.AddMapping(8, [100]);
         segment.AddDeletion(9);
 
-        Assert.Equal([100L], segment.LookupByOriginalId(7));
-        Assert.Equal(7, segment.LookupByNewId(100));
-        Assert.Null(segment.LookupByOriginalId(9));
-        Assert.Contains(9, segment.Deleted);
-        Assert.Equal("contraction", segment.PassName);
+        Expect(segment.LookupByOriginalId(7)).ToEqual(new[] { 100L });
+        Expect(segment.LookupByNewId(100)).ToBe(7L);
+        Expect(segment.LookupByOriginalId(9)).ToBeNull();
+        Expect(segment.Deleted).ToContain(9L);
+        Expect(segment.PassName).ToBe("contraction");
     }
 
-    [Fact]
-    public void IrToMachineCodeFindsInstructionRanges()
+    private static void IrToMachineCodeFindsInstructionRanges()
     {
         var segment = new IrToMachineCode();
 
         segment.Add(5, 0x20, 4);
         segment.Add(6, 0x24, 8);
 
-        Assert.Equal((0x20L, 4L), segment.LookupByIrId(5));
-        Assert.Equal((-1L, 0L), segment.LookupByIrId(999));
-        Assert.Equal(5, segment.LookupByMachineCodeOffset(0x23));
-        Assert.Equal(6, segment.LookupByMachineCodeOffset(0x24));
-        Assert.Equal(-1, segment.LookupByMachineCodeOffset(0xFF));
+        Expect(segment.LookupByIrId(5)).ToBe((0x20L, 4L));
+        Expect(segment.LookupByIrId(999)).ToBe((-1L, 0L));
+        Expect(segment.LookupByMachineCodeOffset(0x23)).ToBe(5L);
+        Expect(segment.LookupByMachineCodeOffset(0x24)).ToBe(6L);
+        Expect(segment.LookupByMachineCodeOffset(0xFF)).ToBe(-1L);
     }
 
-    [Fact]
-    public void NewChainStartsEmpty()
+    private static void NewChainStartsEmpty()
     {
         var chain = SourceMapChain.New();
 
-        Assert.Empty(chain.SourceToAst.Entries);
-        Assert.Empty(chain.AstToIr.Entries);
-        Assert.Empty(chain.IrToIr);
-        Assert.Null(chain.IrToMachineCode);
+        Expect(chain.SourceToAst.Entries).ToHaveLength(0);
+        Expect(chain.AstToIr.Entries).ToHaveLength(0);
+        Expect(chain.IrToIr).ToHaveLength(0);
+        Expect(chain.IrToMachineCode).ToBeNull();
     }
 
-    [Fact]
-    public void ForwardLookupComposesAllSegments()
+    private static void ForwardLookupComposesAllSegments()
     {
         var chain = BuildTestChain();
 
         var results = chain.SourceToMc(new SourcePosition("hello.bf", 1, 1, 1));
 
-        Assert.NotNull(results);
-        Assert.Equal([2L, 3L, 4L, 5L], results.Select(entry => entry.IrId));
-        Assert.Equal(0x0C, results[0].MachineCodeOffset);
+        Expect(results).ToNotBeNull();
+        Expect(results!.Select(entry => entry.IrId).ToArray()).ToEqual(new[] { 2L, 3L, 4L, 5L });
+        Expect(results![0].MachineCodeOffset).ToBe(0x0CL);
     }
 
-    [Fact]
-    public void ReverseLookupComposesSegmentsBackToSource()
+    private static void ReverseLookupComposesSegmentsBackToSource()
     {
         var chain = BuildTestChain();
 
         var plus = chain.McToSource(0x14);
         var dot = chain.McToSource(0x2C);
 
-        Assert.Equal(new SourcePosition("hello.bf", 1, 1, 1), plus);
-        Assert.Equal(new SourcePosition("hello.bf", 1, 2, 1), dot);
+        Expect(plus).ToBe(new SourcePosition("hello.bf", 1, 1, 1));
+        Expect(dot).ToBe(new SourcePosition("hello.bf", 1, 2, 1));
     }
 
-    [Fact]
-    public void IncompleteOrMissingMappingsReturnNull()
+    private static void IncompleteOrMissingMappingsReturnNull()
     {
         var chain = SourceMapChain.New();
         chain.SourceToAst.Add(new SourcePosition("a.bf", 1, 1, 1), 0);
         chain.AstToIr.Add(0, [1, 2]);
 
-        Assert.Null(chain.SourceToMc(new SourcePosition("a.bf", 1, 1, 1)));
-        Assert.Null(chain.McToSource(0));
+        Expect(chain.SourceToMc(new SourcePosition("a.bf", 1, 1, 1))).ToBeNull();
+        Expect(chain.McToSource(0)).ToBeNull();
 
         chain.IrToMachineCode = new IrToMachineCode();
-        Assert.Null(chain.SourceToMc(new SourcePosition("a.bf", 9, 1, 1)));
+        Expect(chain.SourceToMc(new SourcePosition("a.bf", 9, 1, 1))).ToBeNull();
     }
 
-    [Fact]
-    public void OptimizerContractionFeedsForwardLookup()
+    private static void OptimizerContractionFeedsForwardLookup()
     {
         var chain = SourceMapChain.New();
         var position = new SourcePosition("t.bf", 1, 1, 1);
@@ -167,13 +193,15 @@ public sealed class CompilerSourceMapTests
 
         var results = chain.SourceToMc(position);
 
-        Assert.NotNull(results);
-        Assert.Equal(3, results.Count);
-        Assert.All(results, entry => Assert.Equal(100, entry.IrId));
+        Expect(results).ToNotBeNull();
+        Expect(results!.Count).ToBe(3);
+        foreach (var entry in results)
+        {
+            Expect(entry.IrId).ToBe(100L);
+        }
     }
 
-    [Fact]
-    public void OptimizerDeletionDropsForwardResults()
+    private static void OptimizerDeletionDropsForwardResults()
     {
         var chain = SourceMapChain.New();
         var position = new SourcePosition("t.bf", 1, 1, 1);
@@ -192,13 +220,12 @@ public sealed class CompilerSourceMapTests
 
         var results = chain.SourceToMc(position);
 
-        Assert.NotNull(results);
-        Assert.Single(results);
-        Assert.Equal(1, results[0].IrId);
+        Expect(results).ToNotBeNull();
+        Expect(results!).ToHaveLength(1);
+        Expect(results![0].IrId).ToBe(1L);
     }
 
-    [Fact]
-    public void ReverseLookupFailsWhenOptimizerTraceIsMissing()
+    private static void ReverseLookupFailsWhenOptimizerTraceIsMissing()
     {
         var chain = SourceMapChain.New();
         chain.SourceToAst.Add(new SourcePosition("t.bf", 1, 1, 1), 0);
@@ -212,6 +239,6 @@ public sealed class CompilerSourceMapTests
         machineCode.Add(200, 0, 4);
         chain.IrToMachineCode = machineCode;
 
-        Assert.Null(chain.McToSource(0));
+        Expect(chain.McToSource(0)).ToBeNull();
     }
 }

@@ -1,3 +1,7 @@
+---
+category: Repo policy / workflow reminders
+---
+
 # A lesson's `gloss` and `etymology_hook` reach the generated `.tex`, so prose gates read them — and `npm run validate` does not
 
 `standalone-book`'s cross-volume claim scan (the "the course"/"the curriculum" ban,

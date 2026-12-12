@@ -1,5 +1,2 @@
-uv venv --quiet --clear
-uv pip install -e ../paint-instructions --quiet
-uv pip install -e ../barcode-2d --quiet
-uv pip install -e .[dev] --quiet
-.venv\Scripts\python.exe -m pytest tests\ -v
+REM # build-tool: deps=python/test-bootstrap,python/paint-instructions,python/barcode-2d
+set PYTHONPATH=src;..\test-bootstrap\src;..\paint-instructions\src;..\barcode-2d\src&& python tests\test_pdf417.py

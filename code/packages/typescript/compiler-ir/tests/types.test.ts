@@ -3,7 +3,7 @@
  * IrProgram, IDGenerator, and operand utilities.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import {
   IrProgram,
   IDGenerator,

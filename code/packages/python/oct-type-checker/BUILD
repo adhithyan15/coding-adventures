@@ -1,3 +1,2 @@
-uv venv --quiet --clear
-uv pip install -e ../graph -e ../directed-graph -e ../grammar-tools -e ../lexer -e ../parser -e ../state-machine -e ../oct-lexer -e ../oct-parser -e ../type-checker-protocol -e ".[dev]" --quiet
-.venv/bin/python -m pytest tests/ -v
+# build-tool: deps=python/directed-graph,python/grammar-tools,python/graph,python/lexer,python/oct-lexer,python/oct-parser,python/parser,python/state-machine,python/type-checker-protocol
+PYTHONPATH="src:../test-bootstrap/src:../graph/src:../directed-graph/src:../grammar-tools/src:../lexer/src:../parser/src:../state-machine/src:../oct-lexer/src:../oct-parser/src:../type-checker-protocol/src" python3 tests/test_oct_type_checker.py

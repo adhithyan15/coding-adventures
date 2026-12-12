@@ -1,0 +1,324 @@
+# hw-proof
+
+The chip-generic hardware-proof engine of VER18 (`code/specs/VER18-hardware-proofs.md`; issues
+#20800 and #20801). It turns "this netlist implements that specification" into a SAT question
+and keeps the discipline that makes the answer evidence. It is a **library only and contains no
+chip names**: a chip is a sibling program that supplies netlists, specifications and claim ids.
+
+**Slice 1** (0.1.0) implements `comb-equiv` (VER18 5.1) and `step-equiv` (5.2), with the
+enumeration, sabotage controls, non-vacuity check and receipts around them.
+
+**Slice 2** (this version, 0.2.0; issues #20803 and #20804) adds the transition-system claims
+and the citation closure that makes a step claim stated under an invariant mean something:
+
+| Claim | Constructor | Rows | Rung |
+|---|---|---|---|
+| `reset`, first form (5.3): from any state, one reset clock reaches `init` | `Claim::reset(id, src, &rst, &init)` | one, id = claim id | `checked` |
+| `invariant` (5.5): a conjunct set, 1-induction | `Claim::invariant(id, src, &rst)` then `with_conjunct(name, &p)` or one `with_predicate(&p)` | `base_j` and `step_j` per conjunct | `checked` |
+| `bmc(N)` (5.5): the conjunction holds on the first `N` states after the reset image | `Claim::bmc(id, src, &rst, n)` | one, id = claim id, `bounded N` | `bounded(N)`, below `checked` |
+| citation closure (8.8) | `with_inv(inv_id, reset_id, &p)` and `with_rst(&p)` on a comb or step claim | adds `cites` to the citing rows | the weakest cited row at most |
+
+The second form of `reset` (boundary, `Inv`, `Init_A`) and a non-empty don't-care set are
+refused (`HW10`): they belong to `refine`, which does not exist yet.
+
+## Where it sits in the stack
+
+```text
+  hnl-flat FlatNetlist --hnl-aig--> CutAig          spec written once against BvDomain
+                                      |                       |
+                                      +-----------+-----------+
+                                                  v
+   bit-blaster (Aig, Tseitin) -> cdcl-sat (conflict budget, DRAT) -> drat-check (default limits)
+   hw-proof: domain, claim, eval, miter, solve, enumerate, mutate, control, induct, prove, receipt
+```
+
+It depends on `hnl-flat`, `hnl-aig`, `bit-blaster`, `cdcl-sat`, `drat-check` and
+`coding_adventures_sha256`. It has no I/O and no unsafe code (`#![forbid(unsafe_code)]`).
+
+## How a claim is checked
+
+1. The netlist is imported to a cut AIG (`hnl-aig`); the shape of the claim is checked.
+2. A **miter** is built from the transition's own output and next-state edges. `Env` and `Inv`
+   are unit-asserted constraints (no solver assumptions). An `Env` that reads state, or an
+   `Inv` that reads an input, is `HW10`. So is a claim whose code leaves the graph in a shape
+   the engine did not hand it: an extra free variable, a changed netlist part, a node that
+   reads a node at or above itself, or a returned edge that is not a node of the graph.
+3. **Non-vacuity** (6.4): the constraints alone must be satisfiable and their model must replay.
+4. One CNF, `cdcl-sat` under a conflict budget with a DRAT proof, `drat-check` under
+   `drat_check::Limits::default()`, which is never raised. UNSAT with an accepted DRAT is the
+   only pass. A SAT model is decoded and replayed on the concrete side; a model that does not
+   replay is an internal error, never a verdict.
+5. When the design has at most `enum_bits` AIG input bits, **every** input pattern is
+   enumerated 64 at a time and enumeration must agree with SAT (calibration). A
+   `domain: full` row is emitted **only if the claim has a native-integer form**
+   (`with_native`, VER18 7.5), because that row's label says the specification was checked
+   against a native function; without one, only the `/miter` row is emitted. A restricted row
+   (a claim with `Env` or `Inv`) is `tested`, and its `cases` field is the **live** count: the
+   patterns on which the constraints hold, not `2^n`.
+
+   **Two forms are only compared by enumeration.** A claim with separately written symbolic
+   and concrete forms (`from_parts`, `with_env_parts`) or a native form is **refused** (`HW10`)
+   when the block has more AIG input bits than `enum_bits`: above that, nothing would compare
+   the forms, and a symbolic form that differs from the concrete one could earn a `checked` row
+   (`round3::a_two_form_claim_on_a_block_too_big_to_enumerate_is_refused_not_checked`, a 16-bit
+   adder with a one-point trojan). A claim written once (`comb`, `step`, `with_env`) is not
+   affected.
+
+   **Enumeration has a work budget.** `enum_bits` (at most 30) bounds the patterns, not the
+   time, so one enumeration is also capped at `limits::MAX_ENUM_WORK` = 2^30 units: 64-lane
+   words times (AND nodes + port bits + 1), plus 64 lanes of (port bits + input bits + 8) per word
+   when a native form is cross-checked, about a second in release. A block within
+   `enum_bits` but over the budget is treated as above `enum_bits` (SAT path only; a two-form or
+   native claim is `HW10`), and `enumerate` called directly refuses it (`HW01`). A 12-bit ripple
+   adder (25 bits, about 10^8 units) is enumerated, a 14-bit one (29 bits, about 1.7 * 10^9)
+   is not (`tests/enum_work.rs`). Measured on the ripple adder with a native form (whole
+   `prove`): 17 input bits 17 ms, 21 bits 0.26 s, 23 bits 1.1 s in release (13.8 s debug).
+6. **Sabotage controls** (7): a one-edit mutation of the netlist (or a flipped specification
+   group) must come back SAT *and* replay, for the claim and for each compared group. A control
+   that comes back UNSAT fails the run (`HW06`). `Env` and `Inv` are rebuilt for every control;
+   each control's predicates are compared with those of the miter that was solved (one
+   reference, a structural digest that no node index enters), and a difference is `HW10`.
+7. Receipts (8.2) are produced by `gen` and compared by `check` byte for byte (`HW09`).
+
+## Usage
+
+```rust
+use hw_proof::{prove, BvDomain, Claim, Limits, Spec, SpecIo, SpecOut};
+
+struct Mux;
+impl Spec for Mux {
+    fn eval<D: BvDomain>(&self, d: &mut D, io: &SpecIo<D::V>) -> SpecOut<D::V> {
+        let y = d.mux(&io.inputs[2], &io.inputs[1], &io.inputs[0]);
+        SpecOut { outputs: vec![y], next: None }
+    }
+}
+// Without a native form: one row, gate/chip/mux/miter (rung checked).
+// let claim = Claim::comb("gate/chip/mux", "mux spec v1", &Mux);
+// With one: also gate/chip/mux/exhaustive (domain: full), because the native form is
+// what the `full` label says was checked against.
+// let claim = claim.with_native(|io| NativeOut {
+//     outputs: vec![if io.inputs[2] == 1 { io.inputs[1] } else { io.inputs[0] }],
+//     next: 0,
+// });
+// let report = prove(&claim, &net, &Limits::default())?;
+```
+
+```rust,ignore
+// The mod-3 counter of VER18 3.8: reset reaches 0, and `!(q1 & q0)` is 1-inductive.
+let reset = Claim::reset("gate/c/reset", "reset spec", &RstInput, &[false, false]);
+// `Claim::invariant` and `Claim::bmc` return a `PredicateClaim`: the only type with
+// `with_predicate` / `with_conjunct`. `.into()` makes it a `Claim` (for a `Job`).
+let inv = Claim::invariant("gate/c/inv", "inv spec", &RstInput).with_predicate(&NotThree);
+let step = Claim::step("gate/c/counter", "counter spec", &CounterSpec)
+    .with_inv("gate/c/inv", "gate/c/reset", &NotThree)
+    .with_rst(&RstInput);
+// gen(chip, &limits, &[job(reset), job(inv), job(step)]) emits all five rows, the step rows
+// citing `gate/c/inv/base`, `gate/c/inv/step` and `gate/c/reset`.
+```
+
+`Claim::step` takes a `Spec` whose `SpecOut::next` is the successor state; `with_env`,
+`with_inv` and `with_native` add the environment, the invariant and a native-integer
+cross-check. `prove` on a claim stated under an invariant still runs; **`gen` emits it only
+if the citation closes** (VER18 8.8): the cited invariant claim and its reset claim must be
+in the same job list and pass in the same run, the citing claim must state its `Rst`
+(`with_rst`), and the `inv` (digest of the conjunct set) and `rst` parts of its `iface` must be
+structurally equal to the cited rows'. A missing, failed or mismatched citation is `HW10` and no
+row of the citing claim is written; a row that cites carries `cites`, and `rungs(&rows)` ranks it
+no higher than its weakest cited row (`rung_of` alone ranks it `tested`: it cannot see the
+closure). `Row::render` refuses a row that cites without `cites`. No cycle can exist: the cited
+claims are `invariant` and `reset` claims, which cite nothing.
+
+**The closure holds by construction.** "Passed" is not "emitted": a claim can pass its own gates
+and still emit nothing, and whatever cites it must then emit nothing either. So:
+
+```text
+  check_job_list   before anything runs: unique claim ids, and no two claims that could emit
+                   the same row id (planned from the claims' shapes). A list that breaks this is
+                   refused whole (HW10): gen AND closure return Err, no row of any claim.
+  resolve          ONE function behind gen, check and closure. A least fixed point over job
+                   POSITIONS: a job enters the emitted set only after the jobs it cites are in
+                   it. A cited job that emits nothing, for ANY reason, takes its citers with
+                   it, transitively; a citation cycle never enters.
+  audit            the emitted rows, read alone, row by row: no id twice; consistent fields;
+                   at most 256 sorted cites; every cited id an emitted reset or invariant row
+                   that cites nothing; ONE reset row (the row's `reset`); a base AND a step
+                   row per cited conjunct of the row's `inv`; equal module, inv, rst and env.
+                   A violation is an internal error: nothing is printed.
+  rungs            runs the same per-row audit on whatever rows it is handed, and ranks a
+                   row that fails it `tested`.
+```
+
+**No assumption without a citation.** The miter of a step claim assumes the `Inv` it is stated
+under. The only way to state one is `with_inv`, which records the citation; the conjunct
+builders that add a predicate without one exist on `PredicateClaim` only, and the engine
+refuses (`HW10`) a block claim with a predicate and no cited invariant however it was built. In
+the receipt, an `inv=` digest appears in a row's `iface` exactly when the row is an invariant
+or bmc row or it cites, and a `restricted:` domain names the `env` and `inv` ids that
+restricted it (never an empty list).
+
+**The reset row has its own `Rst`.** The `rst` digest of a citing row is compared with the
+invariant rows' and with the reset row's. A reset claim proved under a narrower `Rst` (true on
+fewer reset clocks) is a true claim and not a citable one
+(`citation::a_reset_claim_under_another_rst_than_its_citers_is_not_a_citable_reset`).
+
+**Claim code is called once per build.** `Env`, `Rst` and each conjunct of an `invariant` or
+`bmc` claim are called exactly once per build, over the clock-0 inputs and the state variables.
+`P(d(s,i))` in a step obligation and `Env` at each later clock of a `bmc(N)` are **structural
+copies** of that one cone with its variables substituted, not further calls. The checks and the
+`iface` digest are of that single instance, so a predicate with internal state cannot be one
+function where it is assumed and another where it is proved. Between builds (the proof, every
+control, every witness) the digests of `Env`, `Rst`, each conjunct and the specification's
+compared bits must be equal (`HW10`); `tests/single_call.rs` has predicates periodic in their
+call count, and the fuzz runs a two-faced predicate set every round.
+
+A `bmc` claim named `gate/c/inv/base` beside an invariant claim `gate/c/inv` is the list error
+the first line is about (`tests/closure.rs` has that list in every order, and a property test
+over random job lists).
+
+**The `Env` rule is exact equality.** The citing claim's `env` digest must equal the cited rows'
+(or be absent where theirs is). A claim under a *stronger* `Env` than its invariant's is refused
+even though citing would be sound; the case split will need "the cited `Env` is a conjunct of
+the citing `Env`" (VER18 14.4).
+`gen(chip, &limits, &jobs)` renders a receipt and `check(chip, &limits, &jobs,
+&text)` regenerates it and compares byte for byte.
+
+### New receipt fields (additive)
+
+A row of a new kind, or one that cites, ends with ` kind <k> bounded <n|-> cites <ids|->`;
+the chip client's slice-1 rows have none of it and stay byte-identical. `kind` is one of
+`reset`, `invariant-base`, `invariant-step`, `bmc`, `step-equiv` (a comb-equiv claim cannot be stated under an invariant, so it has no slice 2 kind). `iface` is
+`K=<n>[,env=..][,inv=..][,rst=..]` where `inv` is the digest of the **sorted conjunct cone
+digests** and `rst` the cone digest of `Rst`. Example, a `bmc(3)` row (digests shortened):
+
+```text
+claim gate/c/bmc netlist hnlf-sha256:a2aa.. module mod3 module-sha hnlf-sha256:a2aa.. method sat-drat k 3 domain - cases - and 21 vars 25 clauses 62 cnf 780b.. spec 4596.. abs - iface K=3,inv=2cba..,rst=27c2.. inv - reset - env - verdict unsat collapsed propagation-only control sat control-index 0 conj-controls 3/3 witness witnessed diff-start - label bounded_model_check_to_3_clocks_after_reset,_DRAT_certificate_checked_by_drat-check kind bmc bounded 3 cites -
+```
+
+Reading `control`: `sat` is a netlist mutation the obligation's SAT query killed; `sat-reset-network`
+is the whole reset network flipped at once (every `DFF_R` to `DFF_S` and back), offered only when at
+least two reset or set flops lie in the cone of influence of the obligation and used when no single
+mutation killed it; `control-index` is the position of the killing control in the candidate list the
+obligation was offered (netlist mutations first, the reset network last). Every citing row also names
+the `env` digest it was proved under: the closure refuses a citation whose `env` differs from the cited
+rows' (both absent counts as equal).
+
+The `bmc(3)` row above carries `bounded 3`, `k 3` and the label `labels::label_bmc(3)`.
+
+Reading `conj-controls k/n`: always `n/n` on an emitted row, and **not independent evidence**.
+A per-conjunct control negates what one conjunct compares and must be SAT with a model that
+replays; once the obligation is UNSAT and its premise is witnessed, that is true by logic
+alone. It checks that the builder really reads each conjunct and that the replay agrees. The
+control that could have come out the other way is the netlist mutation (`control`,
+`control-index`); the `M-relax` necessity control is not done (see Pending).
+
+## Outcomes
+
+| Outcome | Code | Where it comes from | Test |
+|---|---|---|---|
+| holds (UNSAT, DRAT accepted) | none | `solve::judge` | `comb::a_four_bit_adder_holds_...` |
+| counterexample (SAT, replayed) | HW03 | `prove::replayed_counterexample` | `comb` (mutated adder, transposed mux) |
+| DRAT rejected or absent, or over the checker's own limits (including a CNF above its variable limit) | HW04 | `solve::judge_checked`, `prove::check_checker_size` | `outcomes::a_tampered_drat_is_rejected_with_hw04`, `solve::tests` |
+| no verdict (conflict budget, or accepted proof over the `check_work` budget) | HW05 | `solve::judge`, `solve::judge_checked` | `outcomes::a_conflict_budget_of_zero_or_one_...`, `solve::tests` |
+| control missing or survived | HW06 | `control` | `controls`, `flaky` |
+| vacuous constraints | HW07 | `prove::check_nonvacuity` | `step` (contradictory `Env`) |
+| enumeration, native form or control disagree with SAT | HW08 | `enumerate`, `prove::calibrate` | `enumeration`, `flaky` |
+| stale or malformed receipt | HW09 | `receipt::check` | `receipts` |
+| claim misuse (a claim that replaces the symbolic domain it was given, a two-form claim above `enum_bits`, an empty job list, a chip name with a forbidden word, `Env` reads state, width, fault, a foreign AIG edge as a result or as an operand, extra free variables, a replaced graph, a predicate that changes between builds, a claim that cites an `inv` or a `reset` given to `gen`, an id that is not `[A-Za-z0-9_./-]` or carries a forbidden word as a token) | HW10 | `miter`, `eval`, `receipt`, `control` | `step`, `hostile`, `flaky`, `review`, `miter::tests` |
+| input refused, over a limit (including more than `max_conjuncts` conjuncts, `max_bmc_depth` clocks or `max_state_bits` bits, and an unrolling past `max_ands`) | HW01 | `limits`, `induct` | `hostile`, `transition_hostile`, `invariant`, `induct::tests` |
+| a reset or base row whose reset value is wrong, an invariant that is not 1-inductive (the step row's counterexample may be unreachable: the row says which obligation, not that the property is false), a bmc violation | HW03 | `induct::counterexample` | `reset`, `invariant`, `fuzz` |
+| a transition claim with no killing control, an empty conjunct, or a constant property | HW06 / HW07 | `induct::run_obligation`, `induct::nonvacuity` | `vacuity`, `invariant` |
+| a citation that is missing, failed, not emitted, mismatched (module, `inv`, `rst` or `env` digest) or of the wrong kind, a comb-equiv claim stated under an invariant; a transition claim that cites; a forged row (fields that contradict each other) | HW10 | `receipt::resolve`, `receipt::Row::render`, `induct::check_claim` | `citation`, `closure`, `receipt_rows`, `transition_hostile` |
+| a job list with a duplicate claim id, or two claims that could emit the same row id (the whole list is refused, in `gen` and in `closure`) | HW10 | `receipt::check_job_list` | `closure`, `review_slice2` |
+| a transition obligation with no `Rst` where one is read, or a reset claim without one `init` value per state bit | HW10 | `induct::check_claim`, `induct::Ob::build` | `induct::tests` |
+| SAT that does not replay, lying model, or a disagreement the independent cycle model does not reproduce | internal error | `prove`, `solve::judge`, `eval::machine_confirms` | `outcomes`, `flaky`, `solve::tests`, `eval::tests` |
+
+Every SAT counterexample, for the claim and for each control, is replayed twice: on the AIG
+evaluator and on `hnl_flat::Machine`, the reference cycle model, which shares no code with
+`hnl-aig`. The disagreement must reproduce on both; each of the three call sites (the claim's
+counterexample, a control's model on the sabotaged side, the same model on the unmutated
+netlist) has a test that hands it the wrong netlist. (Enumeration itself reads the AIG evaluator;
+`review::the_cycle_model_agrees_with_the_aig_evaluator_on_every_pattern` cross-checks it against
+the model on every pattern of two designs.)
+
+The `spec` field of a row is the digest of the **caller-supplied specification text**, not of
+the specification code: it binds the words the caller wrote, so changing the code without
+changing the text does not change the receipt. Keep the two in step.
+
+Labels and messages never use forbidden words (`labels::FORBIDDEN_WORDS`), and the `Rung` enum
+has no variant above `Checked`/`Exhaustive`. Two tests hold the line: `tests/words.rs` scans
+every string literal of `src/` (decoded as the compiler decodes it, alone and joined with its
+neighbours, test modules excluded by brace matching), and the wrappers in `tests/common` check
+the `Display` of every failure any suite provokes.
+
+Identifiers (claim, constraint and module ids) are matched **on whole tokens**: an id is split on
+`_ . / -`, and a forbidden word is carried when its own words are consecutive tokens. So
+`gate/x/proved` and `a/proof_of.correctness` are refused (HW10) while `improved-adder` is an
+ordinary name. The price: a word glued to other letters with no separator is a different token.
+
+## Loop and allocation audit
+
+| Where | Bound | Source of the bound |
+|---|---|---|
+| `Concrete`/`Symbolic` ops | width at most 2^16; AND nodes at most `max_ands` | `MAX_WIDTH`, `Limits::max_ands` |
+| `Miter::build` | one pass over the claim; one pass over the nodes for the structural checks; cones walked iteratively, once per node | `max_ands` |
+| `cone_digest` | iterative; one hash per cone node, memoised in a table of the cone's size | `max_ands` |
+| `solve_cnf` | `max_conflicts` conflicts | `Limits` (50,000 at most) |
+| `drat-check` | `Limits::default()`: 2^20 variables, 2^32 work | not raisable |
+| `enumerate` | 2^enum_bits patterns, 64 per word; words * (ANDs + port bits + 1, + 64 * (port bits + input bits + 8) with a native form) at most 2^30 | `enum_bits` at most 30, `MAX_ENUM_WORK` |
+| `mutate::catalogue` | at most `max_candidates` candidates | `Limits` (256 at most) |
+| `control` | one solve per candidate, then one per compared group | `max_candidates`, group count |
+| `receipt::check_job_list` | one ordered-map insertion per claim id and per planned row id (two per conjunct of an invariant claim) | job list, conjuncts given |
+| `receipt::resolve` | at most `jobs + 1` rounds of one pass over the jobs (each round decides at least one job or is the last); the structural check is citing rows times cited rows | job list |
+| `receipt::audit`, `rungs` | one hash-map insertion per row; per citing row at most `MAX_CITES` lookups (a longer list fails before it is walked), no row cloned; `rungs` adds one `min` per cite | rows given, `MAX_CITES` per row |
+| `induct::Template::over` | one new node per cone node of the single predicate instance, refused past `max_ands` before any is added; one binary search per operand | `max_ands` |
+| `receipt::gen`/`check` | rows times a constant; ids and tokens validated | job list |
+| `induct::Ob::build` | `max_bmc_depth` copies of the cut, each admitted only if `max_ands` still holds *before* it is added | `Limits::max_bmc_depth`, `max_ands` |
+| `induct::run_obligation` | `2 x` conjuncts + 1 obligations, each one CNF and one solve; per-conjunct controls plus the netlist candidates | `max_conjuncts`, `max_candidates` |
+| `induct::run_clocks` | one pass per clock, two engines | `max_bmc_depth` |
+| `propagation_refutes` | one visit per clause per assignment | fixed point of unit propagation |
+| `cone_cells`, `cone_reach` | iterative, one visit per node | netlist size |
+
+## Worst-case table
+
+Measured in release mode on the ripple adder of the tests (the route budget, `Limits::default()`):
+
+| Design | AIG inputs | AND nodes | Variables | Clauses | Conflicts | Checker work | Wall time |
+|---|---|---|---|---|---|---|---|
+| 2-bit adder | 5 | 37 | 40 | 106 | 24 | 5,473 | under 1 ms |
+| 4-bit adder | 9 | 79 | 86 | 232 | 103 | 60,184 | about 1 ms |
+| 6-bit adder | 13 | 121 | 132 | 358 | 205 | 140,938 | about 2 ms |
+| 8-bit adder | 17 | 163 | 178 | 484 | 232 | 157,382 | about 5 ms |
+
+Ceilings: 50,000 conflicts; checker work 2^31 under a checker that stops at 2^32; an enumeration
+of at most 2^30 patterns (2^24 words); a miter of at most 2^22 AND nodes, and a CNF of at most
+2^20 variables (above that: `HW04`, a limit of the checker).
+
+Slice 2 realistic sizes (release, `tests/invariant.rs::a_thirty_two_flop_chain_stays_inside_the_budget`,
+run with `--ignored --nocapture`): 32 flops with 32 conjuncts (64 rows) in about 85 ms; `bmc(32)`
+over the same design in about 30 ms; peak resident set about 6 MB. In debug builds the same run is
+about 0.55 s and 0.4 s. The structured fuzz (300 designs of 1 to 5 flops, half of them shift chains and
+half random logic of every reset style; random `Env`/`Rst` truth-table predicates; 1 to 3 conjuncts drawn
+at random or from the oracle's reachability; random reset images; bmc depths on the oracle's
+first-violation boundary; a citation scenario; each verdict cross-checked against explicit-state BFS on
+`hnl_flat::Machine`, with tallies asserted as lower bounds so that every verdict is exercised) takes
+about 3 s in release and about 26 s in debug.
+
+## Pending
+
+- `refine` (5.6), k-induction with k > 1, and the case split (11.2).
+- The reset second form and non-empty don't-care sets (they need `refine`).
+- The enumeration calibration of 7.4 for the new kinds (the fuzz against BFS stands in for it).
+- The `M-relax` and `M-spec` necessity controls, and the cycle-simulator (`hardware-vm`) replay of 7
+  (the independent replay here is `hnl_flat::Machine`, the reference model).
+- Enumeration through the independent cycle model (only the counterexample and control replays use it).
+- A per-run wall-clock budget for enumeration.
+- A partial `check` at a lower `enum-bits`.
+- The `abs`, `k` and `diff-start` receipt fields.
+- The `ingot4-proofs` program and every chip claim: this crate names no chip.
+
+## Running
+
+```bash
+cargo test --locked -p hw-proof
+cargo clippy --locked -p hw-proof --all-targets -- -D warnings
+```

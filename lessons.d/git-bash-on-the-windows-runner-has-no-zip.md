@@ -1,3 +1,7 @@
+---
+category: Cross-platform & Windows BUILD_windows
+---
+
 # Git Bash on the Windows runner has no `zip`
 
 The Compose Desktop release job built the Windows app perfectly, then died in

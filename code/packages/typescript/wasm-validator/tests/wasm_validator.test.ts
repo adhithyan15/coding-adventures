@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import {
   ExternalKind,
   ValueType,
@@ -825,7 +825,7 @@ function expectValidationError(
   action: () => unknown,
   kind: ValidationErrorKind
 ): void {
-  expect(action).toThrowError(ValidationError);
+  expect(action).toThrow(ValidationError);
   try {
     action();
   } catch (error) {

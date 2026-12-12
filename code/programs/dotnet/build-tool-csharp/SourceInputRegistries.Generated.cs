@@ -881,8 +881,8 @@ internal static class SourceInputRegistryProjection
         {
           "id": "typescript-blog-authored-inputs",
           "package_root": "code/sites/blog",
-          "paths": ["data/.2026-05-08-capability-typed-stages.md.id.json", "data/.2026-05-12-why-forme.md.id.json", "data/.2026-05-15-hello-forme.md.id.json", "data/2026-05-08-capability-typed-stages.md", "data/2026-05-12-why-forme.md", "data/2026-05-15-hello-forme.md", "data/assets/.forme-pipeline.svg.id.json", "data/assets/.pipeline-steps.js.id.json", "data/assets/forme-pipeline.svg"],
-          "reason": "The blog Forme pipeline consumes exactly the three reviewed posts, their persisted identities, the checked SVG asset, and the progressive module identity sidecar; TypeScript code remains suffix-selected.",
+          "paths": ["data/.2026-05-08-capability-typed-stages.md.id.json", "data/.2026-05-12-why-forme.md.id.json", "data/.2026-05-15-hello-forme.md.id.json", "data/.2026-11-30-agent-engineering-from-first-principles.md.id.json", "data/.2026-12-01-why-we-wrote-our-own-build-tool.md.id.json", "data/.2026-12-02-ways-our-build-tool-failed-us.md.id.json", "data/.2026-12-03-swapping-the-engine-kiln.md.id.json", "data/.2026-12-04-one-lesson-per-file.md.id.json", "data/.2026-12-05-gates-that-fail-closed.md.id.json", "data/.2026-12-06-green-is-not-mergeable.md.id.json", "data/.2026-12-07-nesting-dolls-supply-chain-defence.md.id.json", "data/.2026-12-07-zero-javascript-delivery.md.id.json", "data/.2026-12-08-rce-in-our-own-books-workflow.md.id.json", "data/.2026-12-09-dijkstra-exhausted.md.id.json", "data/.2026-12-09-hamurabi-on-a-pdp-8.md.id.json", "data/.2026-12-09-we-broke-our-own-md5-in-nine-languages.md.id.json", "data/.2026-12-09-why-a-joke-language-gets-a-jit.md.id.json", "data/.2026-12-09-why-were-replacing-electron.md.id.json", "data/.2026-12-10-evidence-that-computes-itself.md.id.json", "data/.2026-12-11-a-proof-checker-small-enough-to-trust.md.id.json", "data/.2026-12-12-eight-backends-one-answer.md.id.json", "data/.2026-12-13-grammar-files-as-lego-bricks.md.id.json", "data/.2026-12-14-one-ui-language-nine-hosts.md.id.json", "data/.2026-12-15-the-llm-decomposes-the-engine-decides.md.id.json", "data/.2026-12-16-post-mortem-the-loop-that-stalled.md.id.json", "data/.2026-12-17-a-spec-test-suite-beats-500-unit-tests.md.id.json", "data/.2026-12-18-from-nand-to-nib-on-our-own-4-bit-cpu.md.id.json", "data/.2026-12-19-building-a-cpu-the-way-we-build-software.md.id.json", "data/.2026-12-20-small-languages-as-historical-snapshots.md.id.json", "data/.2026-12-21-how-far-are-we-from-c.md.id.json", "data/2026-05-08-capability-typed-stages.md", "data/2026-05-12-why-forme.md", "data/2026-05-15-hello-forme.md", "data/2026-11-30-agent-engineering-from-first-principles.md", "data/2026-12-01-why-we-wrote-our-own-build-tool.md", "data/2026-12-02-ways-our-build-tool-failed-us.md", "data/2026-12-03-swapping-the-engine-kiln.md", "data/2026-12-04-one-lesson-per-file.md", "data/2026-12-05-gates-that-fail-closed.md", "data/2026-12-06-green-is-not-mergeable.md", "data/2026-12-07-nesting-dolls-supply-chain-defence.md", "data/2026-12-07-zero-javascript-delivery.md", "data/2026-12-08-rce-in-our-own-books-workflow.md", "data/2026-12-09-dijkstra-exhausted.md", "data/2026-12-09-hamurabi-on-a-pdp-8.md", "data/2026-12-09-we-broke-our-own-md5-in-nine-languages.md", "data/2026-12-09-why-a-joke-language-gets-a-jit.md", "data/2026-12-09-why-were-replacing-electron.md", "data/2026-12-10-evidence-that-computes-itself.md", "data/2026-12-11-a-proof-checker-small-enough-to-trust.md", "data/2026-12-12-eight-backends-one-answer.md", "data/2026-12-13-grammar-files-as-lego-bricks.md", "data/2026-12-14-one-ui-language-nine-hosts.md", "data/2026-12-15-the-llm-decomposes-the-engine-decides.md", "data/2026-12-16-post-mortem-the-loop-that-stalled.md", "data/2026-12-17-a-spec-test-suite-beats-500-unit-tests.md", "data/2026-12-18-from-nand-to-nib-on-our-own-4-bit-cpu.md", "data/2026-12-19-building-a-cpu-the-way-we-build-software.md", "data/2026-12-20-small-languages-as-historical-snapshots.md", "data/2026-12-21-how-far-are-we-from-c.md", "data/assets/.forme-pipeline.svg.id.json", "data/assets/.pipeline-steps.js.id.json", "data/assets/forme-pipeline.svg"],
+          "reason": "The blog Forme pipeline consumes exactly the reviewed Markdown posts under data/, their persisted identities, the checked SVG asset, and the progressive module identity sidecar; the registered post set is mirrored by the blog verifier, which derives its expected routes from data/*.md; TypeScript code remains suffix-selected.",
           "owner": "build-tool-site-authored-resource-source-input-extension"
         },
         {
@@ -890,6 +890,13 @@ internal static class SourceInputRegistryProjection
           "package_root": "code/sites/landing-page",
           "paths": ["data/.index.landing.id.json", "data/assets/.og.jpg.id.json", "data/assets/og.jpg", "data/index.landing", "landing.css"],
           "reason": "The landing Forme pipeline consumes exactly the reviewed landing document, persisted identities, checked image, and root stylesheet.",
+          "owner": "build-tool-site-authored-resource-source-input-extension"
+        },
+        {
+          "id": "typescript-products-site-authored-inputs",
+          "package_root": "code/sites/products",
+          "paths": ["data/.adjudication.product.id.json", "data/.algol-60.product.id.json", "data/.board-vm.product.id.json", "data/.brainfuck.product.id.json", "data/.build-tool.product.id.json", "data/.capability-security.product.id.json", "data/.chief-of-staff.product.id.json", "data/.cli-builder.product.id.json", "data/.dartmouth-basic.product.id.json", "data/.database.product.id.json", "data/.engram.product.id.json", "data/.forme.product.id.json", "data/.grammar-engine.product.id.json", "data/.kiln.product.id.json", "data/.lang-platform.product.id.json", "data/.lang-vm.product.id.json", "data/.lattice.product.id.json", "data/.mccarthy-lisp.product.id.json", "data/.mosaic.product.id.json", "data/.neural.product.id.json", "data/.nib.product.id.json", "data/.nibble-4.product.id.json", "data/.paint-vm.product.id.json", "data/.proof-kernel.product.id.json", "data/.semantic-ir.product.id.json", "data/.trestle.product.id.json", "data/.twig.product.id.json", "data/.venture.product.id.json", "data/.warrant.product.id.json", "data/.wasm-runtime.product.id.json", "data/adjudication.product", "data/algol-60.product", "data/board-vm.product", "data/brainfuck.product", "data/build-tool.product", "data/capability-security.product", "data/chief-of-staff.product", "data/cli-builder.product", "data/dartmouth-basic.product", "data/database.product", "data/engram.product", "data/forme.product", "data/grammar-engine.product", "data/kiln.product", "data/lang-platform.product", "data/lang-vm.product", "data/lattice.product", "data/mccarthy-lisp.product", "data/mosaic.product", "data/neural.product", "data/nib.product", "data/nibble-4.product", "data/pages/about.page", "data/pages/factory-lessons.page", "data/pages/factory-playbook.page", "data/pages/factory.page", "data/paint-vm.product", "data/proof-kernel.product", "data/semantic-ir.product", "data/trestle.product", "data/twig.product", "data/venture.product", "data/warrant.product", "data/wasm-runtime.product", "data/wayback.collection", "products.css"],
+          "reason": "The products Forme pipeline consumes exactly the reviewed product data files, their persisted identities, the prose pages under data/pages and the wayback collection data/wayback.collection (both read by the render stage, so with no identity files), and the root stylesheet; TypeScript code remains suffix-selected. Adding a product page means adding its two data files (a prose page or the wayback collection, its one file) here and re-running sync-boundary.",
           "owner": "build-tool-site-authored-resource-source-input-extension"
         }
       ],
@@ -1024,7 +1031,7 @@ internal static class SourceInputRegistryProjection
     internal const string RepositoryBoundaryJson = """
 {
   "schema_version": 1,
-  "language_source_input_registry_sha256": "4b695e89c165297a539091b9e74b60a3be0fd6b056c13fb36d66cdc696e7a1d2",
+  "language_source_input_registry_sha256": "7dc603751150b65ac810ff1fa42fa3b49b6129755d3df689e48a89b643d1d41b",
   "boundaries": [
     {
       "id": "dart-hash-map-v1-corpus-input",
@@ -1107,54 +1114,25 @@ internal static class SourceInputRegistryProjection
       "input_origin": "python",
       "applies_to": {
         "exact_roots": [
-          "code/packages/python/arithmetic",
-          "code/packages/python/arm-simulator",
-          "code/packages/python/arm1-simulator",
           "code/packages/python/assembler",
-          "code/packages/python/blas-library",
-          "code/packages/python/bytecode-compiler",
           "code/packages/python/ca-capability-analyzer",
-          "code/packages/python/cache",
           "code/packages/python/clock",
-          "code/packages/python/clr-simulator",
-          "code/packages/python/compiler-pipeline",
-          "code/packages/python/compute-runtime",
-          "code/packages/python/compute-unit",
-          "code/packages/python/cpu-simulator",
           "code/packages/python/device-simulator",
-          "code/packages/python/dsp-complex",
-          "code/packages/python/dsp-conv",
-          "code/packages/python/dsp-dct",
-          "code/packages/python/dsp-fft",
-          "code/packages/python/dsp-filters",
-          "code/packages/python/dsp-stft",
-          "code/packages/python/dsp-wavelets",
-          "code/packages/python/fp-arithmetic",
           "code/packages/python/gpu-core",
           "code/packages/python/grammar-tools",
+          "code/packages/python/indian-music-theory",
+          "code/packages/python/indian-percussion",
+          "code/packages/python/indian-plucked-drone",
+          "code/packages/python/indian-wind-bowed-reed",
           "code/packages/python/intel4004-simulator",
           "code/packages/python/intel8008-gatelevel",
-          "code/packages/python/intel8008-simulator",
           "code/packages/python/jit-compiler",
-          "code/packages/python/jvm-simulator",
-          "code/packages/python/lexer",
-          "code/packages/python/logic-gates",
-          "code/packages/python/ml-framework-core",
-          "code/packages/python/ml-framework-keras",
-          "code/packages/python/ml-framework-tf",
-          "code/packages/python/ml-framework-torch",
-          "code/packages/python/music-analysis",
-          "code/packages/python/parallel-execution-engine",
-          "code/packages/python/parser",
-          "code/packages/python/riscv-simulator",
-          "code/packages/python/rom-bios",
-          "code/packages/python/simulator-protocol",
           "code/packages/python/state-machine",
+          "code/packages/python/synth-fm-wavetable",
+          "code/packages/python/synth-physical-granular",
+          "code/packages/python/synth-subtractive",
           "code/packages/python/test-bootstrap",
-          "code/packages/python/tree-set-native",
-          "code/packages/python/vendor-api-simulators",
-          "code/packages/python/virtual-machine",
-          "code/packages/python/wasm-simulator"
+          "code/packages/python/tree-set-native"
         ],
         "descendant_roots": [],
         "excluded_roots": []
@@ -1169,10 +1147,259 @@ internal static class SourceInputRegistryProjection
       "owner": "build-tool-shared-and-generated-boundary-source-input-contract"
     },
     {
+      "id": "repository-database-media-ftl-allocation-retirement-fixture-inputs",
+      "input_origin": "repository",
+      "applies_to": {
+        "exact_roots": [
+          "code/packages/go/ftl-allocation-retirement"
+        ],
+        "descendant_roots": [],
+        "excluded_roots": []
+      },
+      "inputs": [
+        {
+          "path": "code/specs/fixtures/database-media-v1/ftl-allocation-retirement.json",
+          "role": "cross_package_exact"
+        }
+      ],
+      "reason": "The Go allocation-retirement tests read their exact shared DB05d2a vector from the repository fixtures.",
+      "owner": "build-tool-shared-and-generated-boundary-source-input-contract"
+    },
+    {
+      "id": "repository-database-media-ftl-block-reclamation-fixture-inputs",
+      "input_origin": "repository",
+      "applies_to": {
+        "exact_roots": [
+          "code/packages/go/ftl-nand-relocation"
+        ],
+        "descendant_roots": [],
+        "excluded_roots": []
+      },
+      "inputs": [
+        {
+          "path": "code/specs/fixtures/database-media-v1/ftl-block-reclamation.json",
+          "role": "cross_package_exact"
+        }
+      ],
+      "reason": "The Go ftl-nand-relocation tests read their exact shared DB05 FTL relocation vectors from the repository fixtures.",
+      "owner": "build-tool-shared-and-generated-boundary-source-input-contract"
+    },
+    {
+      "id": "repository-database-media-ftl-copy-aware-victim-fixture-inputs",
+      "input_origin": "repository",
+      "applies_to": {
+        "exact_roots": [
+          "code/packages/go/ftl-erase-victim"
+        ],
+        "descendant_roots": [],
+        "excluded_roots": []
+      },
+      "inputs": [
+        {
+          "path": "code/specs/fixtures/database-media-v1/ftl-copy-aware-victim.json",
+          "role": "cross_package_exact"
+        }
+      ],
+      "reason": "The Go ftl-erase-victim tests read their exact shared DB05c3c copy-aware victim-selection vector from the repository fixtures.",
+      "owner": "build-tool-shared-and-generated-boundary-source-input-contract"
+    },
+    {
+      "id": "repository-database-media-ftl-erase-budget-fixture-inputs",
+      "input_origin": "repository",
+      "applies_to": {
+        "exact_roots": [
+          "code/packages/go/ftl-erase-budget"
+        ],
+        "descendant_roots": [],
+        "excluded_roots": []
+      },
+      "inputs": [
+        {
+          "path": "code/specs/fixtures/database-media-v1/ftl-erase-budget.json",
+          "role": "cross_package_exact"
+        }
+      ],
+      "reason": "The Go erase-budget tests read their exact shared DB05d1 vector from the repository fixtures.",
+      "owner": "build-tool-shared-and-generated-boundary-source-input-contract"
+    },
+    {
+      "id": "repository-database-media-ftl-erase-victim-fixture-inputs",
+      "input_origin": "repository",
+      "applies_to": {
+        "exact_roots": [
+          "code/packages/go/ftl-erase-victim"
+        ],
+        "descendant_roots": [],
+        "excluded_roots": []
+      },
+      "inputs": [
+        {
+          "path": "code/specs/fixtures/database-media-v1/ftl-erase-victim.json",
+          "role": "cross_package_exact"
+        }
+      ],
+      "reason": "The Go ftl-erase-victim tests read their exact shared DB05c1 victim-selection vector from the repository fixtures.",
+      "owner": "build-tool-shared-and-generated-boundary-source-input-contract"
+    },
+    {
+      "id": "repository-database-media-ftl-evacuation-fixture-inputs",
+      "input_origin": "repository",
+      "applies_to": {
+        "exact_roots": [
+          "code/packages/go/ftl-nand-relocation"
+        ],
+        "descendant_roots": [],
+        "excluded_roots": []
+      },
+      "inputs": [
+        {
+          "path": "code/specs/fixtures/database-media-v1/ftl-evacuation.json",
+          "role": "cross_package_exact"
+        }
+      ],
+      "reason": "The Go ftl-nand-relocation tests read their exact shared DB05 FTL relocation vectors from the repository fixtures.",
+      "owner": "build-tool-shared-and-generated-boundary-source-input-contract"
+    },
+    {
+      "id": "repository-database-media-ftl-evacuation-plan-fixture-inputs",
+      "input_origin": "repository",
+      "applies_to": {
+        "exact_roots": [
+          "code/packages/go/ftl-evacuation-plan"
+        ],
+        "descendant_roots": [],
+        "excluded_roots": []
+      },
+      "inputs": [
+        {
+          "path": "code/specs/fixtures/database-media-v1/ftl-evacuation-plan.json",
+          "role": "cross_package_exact"
+        }
+      ],
+      "reason": "The Go ftl-evacuation-plan tests read their exact shared DB05c3a evacuation vector from the repository fixtures.",
+      "owner": "build-tool-shared-and-generated-boundary-source-input-contract"
+    },
+    {
+      "id": "repository-database-media-ftl-live-page-copy-fixture-inputs",
+      "input_origin": "repository",
+      "applies_to": {
+        "exact_roots": [
+          "code/packages/go/ftl-nand-relocation"
+        ],
+        "descendant_roots": [],
+        "excluded_roots": []
+      },
+      "inputs": [
+        {
+          "path": "code/specs/fixtures/database-media-v1/ftl-live-page-copy.json",
+          "role": "cross_package_exact"
+        }
+      ],
+      "reason": "The Go ftl-nand-relocation tests read their exact shared DB05 FTL relocation vectors from the repository fixtures.",
+      "owner": "build-tool-shared-and-generated-boundary-source-input-contract"
+    },
+    {
+      "id": "repository-database-media-ftl-nand-relocation-fixture-inputs",
+      "input_origin": "repository",
+      "applies_to": {
+        "exact_roots": [
+          "code/packages/go/ftl-nand-relocation"
+        ],
+        "descendant_roots": [],
+        "excluded_roots": []
+      },
+      "inputs": [
+        {
+          "path": "code/specs/fixtures/database-media-v1/ftl-nand-relocation.json",
+          "role": "cross_package_exact"
+        }
+      ],
+      "reason": "The Go ftl-nand-relocation tests read their exact shared DB05 FTL relocation vectors from the repository fixtures.",
+      "owner": "build-tool-shared-and-generated-boundary-source-input-contract"
+    },
+    {
+      "id": "repository-database-media-ftl-page-map-fixture-inputs",
+      "input_origin": "repository",
+      "applies_to": {
+        "exact_roots": [
+          "code/packages/go/ftl-page-map"
+        ],
+        "descendant_roots": [],
+        "excluded_roots": []
+      },
+      "inputs": [
+        {
+          "path": "code/specs/fixtures/database-media-v1/ftl-page-map.json",
+          "role": "cross_package_exact"
+        }
+      ],
+      "reason": "The Go ftl-page-map tests read their exact shared DB05a vector from the repository fixtures.",
+      "owner": "build-tool-shared-and-generated-boundary-source-input-contract"
+    },
+    {
+      "id": "repository-database-media-ftl-page-reclamation-fixture-inputs",
+      "input_origin": "repository",
+      "applies_to": {
+        "exact_roots": [
+          "code/packages/go/ftl-page-map"
+        ],
+        "descendant_roots": [],
+        "excluded_roots": []
+      },
+      "inputs": [
+        {
+          "path": "code/specs/fixtures/database-media-v1/ftl-page-reclamation.json",
+          "role": "cross_package_exact"
+        }
+      ],
+      "reason": "The Go ftl-page-map tests read their exact shared DB05c2a vector from the repository fixtures.",
+      "owner": "build-tool-shared-and-generated-boundary-source-input-contract"
+    },
+    {
+      "id": "repository-database-media-ftl-retirement-drain-plan-fixture-inputs",
+      "input_origin": "repository",
+      "applies_to": {
+        "exact_roots": [
+          "code/packages/go/ftl-evacuation-plan"
+        ],
+        "descendant_roots": [],
+        "excluded_roots": []
+      },
+      "inputs": [
+        {
+          "path": "code/specs/fixtures/database-media-v1/ftl-retirement-drain-plan.json",
+          "role": "cross_package_exact"
+        }
+      ],
+      "reason": "The Go ftl-evacuation-plan tests read their exact shared DB05d2b1 retirement-drain vector from the repository fixtures.",
+      "owner": "build-tool-shared-and-generated-boundary-source-input-contract"
+    },
+    {
+      "id": "repository-database-media-hdd-crash-cuts-fixture-inputs",
+      "input_origin": "repository",
+      "applies_to": {
+        "exact_roots": [
+          "code/packages/go/hdd-write-crash-cuts"
+        ],
+        "descendant_roots": [],
+        "excluded_roots": []
+      },
+      "inputs": [
+        {
+          "path": "code/specs/fixtures/database-media-v1/hdd-write-crash-cuts.json",
+          "role": "cross_package_exact"
+        }
+      ],
+      "reason": "The Go hdd-write-crash-cuts tests read their exact shared DB04a crash-cut vector from the repository fixtures.",
+      "owner": "build-tool-shared-and-generated-boundary-source-input-contract"
+    },
+    {
       "id": "repository-database-media-hdd-fixture-inputs",
       "input_origin": "repository",
       "applies_to": {
         "exact_roots": [
+          "code/packages/c/hdd-simulator",
+          "code/packages/go/hdd-simulator",
           "code/packages/python/hdd-simulator",
           "code/packages/typescript/hdd-simulator"
         ],
@@ -1185,7 +1412,46 @@ internal static class SourceInputRegistryProjection
           "role": "cross_package_exact"
         }
       ],
-      "reason": "The Python and TypeScript hdd-simulator tests read only their exact shared DB media vector from the repository fixtures.",
+      "reason": "The C, Go, Python and TypeScript hdd-simulator tests read only their exact shared DB media vector from the repository fixtures.",
+      "owner": "build-tool-shared-and-generated-boundary-source-input-contract"
+    },
+    {
+      "id": "repository-database-media-nand-block-erase-cuts-fixture-inputs",
+      "input_origin": "repository",
+      "applies_to": {
+        "exact_roots": [
+          "code/packages/go/nand-block-erase-cuts"
+        ],
+        "descendant_roots": [],
+        "excluded_roots": []
+      },
+      "inputs": [
+        {
+          "path": "code/specs/fixtures/database-media-v1/nand-block-erase-cuts.json",
+          "role": "cross_package_exact"
+        }
+      ],
+      "reason": "The Go nand-block-erase-cuts tests read their exact shared DB04d vector from the repository fixtures.",
+      "owner": "build-tool-shared-and-generated-boundary-source-input-contract"
+    },
+    {
+      "id": "repository-database-media-nand-factory-bad-blocks-fixture-inputs",
+      "input_origin": "repository",
+      "applies_to": {
+        "exact_roots": [
+          "code/packages/go/ftl-allocation-retirement",
+          "code/packages/go/nand-factory-bad-blocks"
+        ],
+        "descendant_roots": [],
+        "excluded_roots": []
+      },
+      "inputs": [
+        {
+          "path": "code/specs/fixtures/database-media-v1/nand-factory-bad-blocks.json",
+          "role": "cross_package_exact"
+        }
+      ],
+      "reason": "The Go NAND factory-bad-blocks tests and allocation-retirement composition tests both read the exact shared DB04c2 vector.",
       "owner": "build-tool-shared-and-generated-boundary-source-input-contract"
     },
     {
@@ -1194,6 +1460,8 @@ internal static class SourceInputRegistryProjection
       "applies_to": {
         "exact_roots": [
           "code/packages/c/nand-flash",
+          "code/packages/cpp/nand-flash",
+          "code/packages/go/nand-flash",
           "code/packages/python/nand-flash",
           "code/packages/typescript/nand-flash"
         ],
@@ -1206,7 +1474,45 @@ internal static class SourceInputRegistryProjection
           "role": "cross_package_exact"
         }
       ],
-      "reason": "The C, Python and TypeScript nand-flash tests read only their exact shared DB media vector from the repository fixtures.",
+      "reason": "The C, C++, Go, Python and TypeScript nand-flash tests read only their exact shared DB media vector from the repository fixtures.",
+      "owner": "build-tool-shared-and-generated-boundary-source-input-contract"
+    },
+    {
+      "id": "repository-database-media-nand-page-program-cuts-fixture-inputs",
+      "input_origin": "repository",
+      "applies_to": {
+        "exact_roots": [
+          "code/packages/go/nand-page-program-cuts"
+        ],
+        "descendant_roots": [],
+        "excluded_roots": []
+      },
+      "inputs": [
+        {
+          "path": "code/specs/fixtures/database-media-v1/nand-page-program-cuts.json",
+          "role": "cross_package_exact"
+        }
+      ],
+      "reason": "The Go nand-page-program-cuts tests read their exact shared DB04b interrupted-program vector from the repository fixtures.",
+      "owner": "build-tool-shared-and-generated-boundary-source-input-contract"
+    },
+    {
+      "id": "repository-database-media-nand-read-fault-schedule-fixture-inputs",
+      "input_origin": "repository",
+      "applies_to": {
+        "exact_roots": [
+          "code/packages/go/nand-read-fault-schedule"
+        ],
+        "descendant_roots": [],
+        "excluded_roots": []
+      },
+      "inputs": [
+        {
+          "path": "code/specs/fixtures/database-media-v1/nand-read-fault-schedule.json",
+          "role": "cross_package_exact"
+        }
+      ],
+      "reason": "The Go nand-read-fault-schedule tests read their exact shared DB04c1 vector from the repository fixtures.",
       "owner": "build-tool-shared-and-generated-boundary-source-input-contract"
     },
     {
@@ -1479,6 +1785,8 @@ internal static class SourceInputRegistryProjection
           "code/packages/typescript/matrix-rust-napi",
           "code/programs/java/conduit-hello",
           "code/programs/mosaic/task-app/host/web",
+          "code/programs/rust/ingot4-golden",
+          "code/programs/rust/ingot4-proofs",
           "code/programs/rust/ircd",
           "code/programs/rust/vos-capacity-probe",
           "code/programs/rust/vos-link",
@@ -1645,6 +1953,7 @@ internal static class SourceInputRegistryProjection
           "code/packages/rust/adjudication-polarity-modality",
           "code/packages/rust/adjudication-round-trip",
           "code/packages/rust/adjudication-tsa-demo",
+          "code/packages/rust/adl-prelude",
           "code/packages/rust/board-vm-esp-rom",
           "code/packages/rust/cas-algebraic",
           "code/packages/rust/cas-complex",
@@ -1702,18 +2011,11 @@ internal static class SourceInputRegistryProjection
       "input_origin": "starlark",
       "applies_to": {
         "exact_roots": [
-          "code/packages/typescript/arithmetic",
-          "code/packages/typescript/repl",
-          "code/packages/typescript/sir-runtime-array",
           "code/packages/typescript/sir-runtime-core",
           "code/packages/typescript/sir-runtime-exceptions",
           "code/packages/typescript/sir-runtime-oop",
-          "code/packages/typescript/sir-runtime-pairs",
-          "code/packages/typescript/sir-runtime-range",
-          "code/packages/typescript/sir-runtime-regex",
           "code/packages/typescript/sir-runtime-shell",
-          "code/packages/typescript/sir-runtime-symbolic",
-          "code/packages/typescript/symbolic-ir"
+          "code/packages/typescript/sir-runtime-symbolic"
         ],
         "descendant_roots": [],
         "excluded_roots": []
@@ -1807,6 +2109,7 @@ internal static class SourceInputRegistryProjection
           "code/packages/typescript/blas-library",
           "code/packages/typescript/block-ram",
           "code/packages/typescript/bloom-filter",
+          "code/packages/typescript/board-vm-client",
           "code/packages/typescript/bootloader",
           "code/packages/typescript/brainfuck",
           "code/packages/typescript/brainfuck-ir-compiler",
@@ -1846,6 +2149,7 @@ internal static class SourceInputRegistryProjection
           "code/packages/typescript/directed-graph",
           "code/packages/typescript/display",
           "code/packages/typescript/document-ast",
+          "code/packages/typescript/document-ast-sanitizer",
           "code/packages/typescript/document-ast-to-html",
           "code/packages/typescript/document-ast-to-layout",
           "code/packages/typescript/dot-parser",
@@ -1914,6 +2218,7 @@ internal static class SourceInputRegistryProjection
           "code/packages/typescript/forme-stage",
           "code/packages/typescript/forme-style-cli",
           "code/packages/typescript/forme-style-ir",
+          "code/packages/typescript/forme-style-lattice",
           "code/packages/typescript/forme-style-orchestrator",
           "code/packages/typescript/forme-style-theme",
           "code/packages/typescript/forme-style-to-css",
@@ -1990,8 +2295,10 @@ internal static class SourceInputRegistryProjection
           "code/packages/typescript/lisp-lexer",
           "code/packages/typescript/lisp-parser",
           "code/packages/typescript/logic-gates",
+          "code/packages/typescript/macsyma-lexer",
           "code/packages/typescript/macsyma-runtime",
           "code/packages/typescript/markov-chain",
+          "code/packages/typescript/mermaid-diagram-image",
           "code/packages/typescript/mini-sqlite",
           "code/packages/typescript/mosaic-ir-to-layout",
           "code/packages/typescript/multi-directed-graph",
@@ -2019,9 +2326,11 @@ internal static class SourceInputRegistryProjection
           "code/packages/typescript/python-lexer",
           "code/packages/typescript/python-parser",
           "code/packages/typescript/radix-tree",
+          "code/packages/typescript/rank-statistics",
           "code/packages/typescript/register-vm",
           "code/packages/typescript/repl",
           "code/packages/typescript/resp-protocol",
+          "code/packages/typescript/riscv-core-adapter",
           "code/packages/typescript/riscv-simulator",
           "code/packages/typescript/rom-bios",
           "code/packages/typescript/rpc",

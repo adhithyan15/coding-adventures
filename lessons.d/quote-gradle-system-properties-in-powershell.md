@@ -1,3 +1,7 @@
+---
+category: Cross-platform & Windows BUILD_windows
+---
+
 # Quote Gradle system properties in PowerShell
 
 PowerShell split an unquoted Gradle `-Dkotlin.compiler.execution.strategy=...`

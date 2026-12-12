@@ -1,24 +1,23 @@
 /// Conformance of the Dart port to TRIG-REF-1, bit for bit (PHY00a 6.5).
 ///
-/// Scope: the Dart VM only (JIT and AOT).  Nothing here has been run under
-/// dart2js, so no bit-exactness is claimed on the web, and `@TestOn('vm')`
-/// keeps the suite from pretending otherwise.
+/// Scope: the Dart VM only (JIT and AOT). Nothing here has been run under
+/// dart2js, so no bit-exactness is claimed on the web.
 ///
 /// The 62,154 vectors arrive as generated Dart source (this package declares no
-/// filesystem capability), decoded by the validated loader.  Every row is
+/// filesystem capability), decoded by the validated loader. Every row is
 /// compared as integers, never as printed floats; a reference NaN
-/// (`7ff8000000000000`) matches any NaN.  `sin` and `cos` are also checked
+/// (`7ff8000000000000`) matches any NaN. `sin` and `cos` are also checked
 /// against the correctly rounded `cr` column within 3 ulp, `radians` and
-/// `degrees` within 1 ulp.  `tan` makes no accuracy claim.
-@TestOn('vm')
+/// `degrees` within 1 ulp. `tan` makes no accuracy claim.
 library;
 
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:coding_adventures_test_bootstrap/test_bootstrap.dart';
 import 'package:coding_adventures_trig/src/constants.dart';
 import 'package:coding_adventures_trig/trig.dart' as trig;
-import 'package:test/test.dart';
 
 import 'generated/trig_reference_vectors.dart';
 import 'support/vector_loader.dart';
@@ -103,7 +102,16 @@ String? check(Vector v) {
   return bits == v.y ? null : '${v.op}(${v.x}) = $bits, wanted ${v.y}';
 }
 
-void main() {
+void _expectThrowsFormatException(void Function() body) {
+  try {
+    body();
+  } on FormatException {
+    return;
+  }
+  throw BootstrapAssertionError('expected FormatException to be thrown');
+}
+
+Future<void> main(List<String> args) async {
   final groups = <String, String>{
     'edge': trigReferenceEdgeBase64,
     'sweep-binade': trigReferenceSweepBinadeBase64,
@@ -120,30 +128,30 @@ void main() {
       ),
   };
 
-  group('TRIG-REF-1 vectors, bit for bit', () {
-    for (final entry in loaded.entries) {
-      for (final op in trigReferenceOpRows[entry.key]!.keys) {
-        test('${entry.key} $op', () {
-          final failures = <String>[];
-          for (final v in entry.value.where((v) => v.op == op)) {
-            final why = check(v);
-            if (why != null) failures.add(why);
-          }
-          expect(failures, isEmpty, reason: '${failures.length} rows failed');
-        });
-      }
-    }
+  final suite = Suite();
 
-    test('every one of the 62,154 vectors was loaded', () {
+  for (final entry in loaded.entries) {
+    for (final op in trigReferenceOpRows[entry.key]!.keys) {
+      suite.add('trig-ref-1/${entry.key}/$op', (_) {
+        final failures = <String>[];
+        for (final v in entry.value.where((v) => v.op == op)) {
+          final why = check(v);
+          if (why != null) failures.add(why);
+        }
+        expect(failures).toHaveLength(0);
+        return const Pass();
+      });
+    }
+  }
+
+  suite
+    ..add('trig-ref-1/every-one-of-62154-vectors-loaded', (_) {
       expect(
         loaded.values.fold<int>(0, (a, b) => a + b.length),
-        62154,
-      );
-    });
-  });
-
-  group('accuracy against the correctly rounded value', () {
-    test('sin and cos within 3 ulp, radians and degrees within 1 ulp', () {
+      ).toBe(62154);
+      return const Pass();
+    })
+    ..add('accuracy/sin-cos-within-3-ulp-radians-degrees-within-1-ulp', (_) {
       final failures = <String>[];
       var checked = 0;
       for (final rows in loaded.values) {
@@ -163,118 +171,115 @@ void main() {
           }
         }
       }
-      expect(failures, isEmpty);
-      expect(checked, greaterThan(40000));
-    });
-
-    test('tan makes no accuracy claim: only its bits are pinned', () {
+      expect(failures).toHaveLength(0);
+      expect(checked).toBeGreaterThan(40000);
+      return const Pass();
+    })
+    ..add('accuracy/tan-makes-no-accuracy-claim', (_) {
       // The pole sentinel is a convention (PHY00a 3.8), not an approximation,
       // so rows may carry a cr that tan is not required to approach.
-      expect(noAccuracyClaim, {'tan'});
-      expect(ulpLimit.containsKey('tan'), isFalse);
-    });
-  });
-
-  group('the loader refuses bad input', () {
-    String enc(String text) => base64Encode(utf8.encode(text));
-
-    test('an unknown op', () {
-      expect(
+      expect(noAccuracyClaim.length).toBe(1);
+      expect(noAccuracyClaim.contains('tan')).toBeTruthy();
+      expect(ulpLimit.containsKey('tan')).toBeFalsy();
+      return const Pass();
+    })
+    ..add('loader/refuses-unknown-op', (_) {
+      String enc(String text) => base64Encode(utf8.encode(text));
+      _expectThrowsFormatException(
         () => decodeGroup(
           'x',
           enc('exp\t0000000000000000\t0000000000000000\t-\t\n'),
           rows: 1,
           opRows: {'exp': 1},
         ),
-        throwsFormatException,
       );
-    });
-
-    test('an unknown flag, a short row, upper-case hex, a wrong count', () {
+      return const Pass();
+    })
+    ..add('loader/refuses-bad-flag-short-row-uppercase-hex-wrong-count', (_) {
+      String enc(String text) => base64Encode(utf8.encode(text));
       const ok = 'sin\t0000000000000000\t0000000000000000\t-\t';
-      expect(
+      _expectThrowsFormatException(
         () =>
-            decodeGroup('x', enc('$ok' 'bogus\n'), rows: 1, opRows: {'sin': 1}),
-        throwsFormatException,
+            decodeGroup('x', enc('${ok}bogus\n'), rows: 1, opRows: {'sin': 1}),
       );
-      expect(
-        () => decodeGroup('x', enc('sin\t0000000000000000\t0000000000000000\n'),
-            rows: 1, opRows: {'sin': 1}),
-        throwsFormatException,
-      );
-      expect(
+      _expectThrowsFormatException(
         () => decodeGroup(
-            'x', enc('sin\tABCDEF0000000000\t0000000000000000\t-\t\n'),
-            rows: 1, opRows: {'sin': 1}),
-        throwsFormatException,
+          'x',
+          enc('sin\t0000000000000000\t0000000000000000\n'),
+          rows: 1,
+          opRows: {'sin': 1},
+        ),
       );
-      expect(
+      _expectThrowsFormatException(
+        () => decodeGroup(
+          'x',
+          enc('sin\tABCDEF0000000000\t0000000000000000\t-\t\n'),
+          rows: 1,
+          opRows: {'sin': 1},
+        ),
+      );
+      _expectThrowsFormatException(
         () => decodeGroup('x', enc('$ok\n'), rows: 2, opRows: {'sin': 2}),
-        throwsFormatException,
       );
-      expect(
+      _expectThrowsFormatException(
         () => decodeGroup('x', enc('$ok\n'), rows: 1, opRows: {'sin': 2}),
-        throwsFormatException,
       );
-    });
-
-    test('an oversized group', () {
+      return const Pass();
+    })
+    ..add('loader/refuses-oversized-group', (_) {
       final big = List.filled(maxGroupBytes + 1, 0x61);
-      expect(
+      _expectThrowsFormatException(
         () => decodeGroup('x', base64Encode(big), rows: 1, opRows: {}),
-        throwsFormatException,
       );
-    });
-  });
-
-  group('constants, bit for bit (PHY00a 6.5 e)', () {
-    test('every constant equals the manifest bits', () {
-      expect(
-          referenceConstants.keys.toSet(), trigReferenceConstants.keys.toSet());
+      return const Pass();
+    })
+    ..add('constants/every-constant-equals-manifest-bits', (_) {
+      final actualKeys = referenceConstants.keys.toSet();
+      final expectedKeys = trigReferenceConstants.keys.toSet();
+      expect(actualKeys.length).toBe(expectedKeys.length);
+      expect(actualKeys.containsAll(expectedKeys)).toBeTruthy();
       for (final e in trigReferenceConstants.entries) {
-        expect(toHex(referenceConstants[e.key]!), e.value, reason: e.key);
+        expect(toHex(referenceConstants[e.key]!)).toBe(e.value);
       }
-    });
-  });
-
-  group('atan keeps the left-to-right term grouping (PHY00a 3.9)', () {
-    // The legacy quotient-first grouping `term *= -t^2 * (2n-1) / (2n+1)`
-    // returned ...0.08187573246385522 for the first of these; the specified
-    // grouping returns ...24.  No shared vector exercises it, so pin it here.
-    test('inputs where the two groupings differ in the last bit', () {
+      return const Pass();
+    })
+    ..add('atan/keeps-left-to-right-term-grouping', (_) {
+      // The legacy quotient-first grouping `term *= -t^2 * (2n-1) / (2n+1)`
+      // returned ...0.08187573246385522 for the first of these; the specified
+      // grouping returns ...24. No shared vector exercises it, so pin it here.
       final expected = <double, double>{
         0.08205917940820592: 0.08187573246385524,
         0.08508914910850891: 0.08488468348354855,
         0.15570844291557084: 0.15446804772596162,
       };
       for (final e in expected.entries) {
-        expect(toHex(trig.atan(e.key)), toHex(e.value), reason: '${e.key}');
+        expect(toHex(trig.atan(e.key))).toBe(toHex(e.value));
       }
-    });
-  });
-
-  group('behaviour that changed under TRIG-REF-1', () {
-    test('atan2 of a NaN is NaN, not +-pi/2', () {
-      expect(trig.atan2(1.0, double.nan).isNaN, isTrue);
-      expect(trig.atan2(-1.0, double.nan).isNaN, isTrue);
-      expect(trig.atan2(double.nan, 1.0).isNaN, isTrue);
-      expect(trig.atan2(double.nan, double.nan).isNaN, isTrue);
-    });
-
-    test('sin, cos and tan are NaN beyond 2^29, NaN and infinity', () {
+      return const Pass();
+    })
+    ..add('trig-ref-1-behaviour/atan2-of-nan-is-nan', (_) {
+      expect(trig.atan2(1.0, double.nan).isNaN).toBeTruthy();
+      expect(trig.atan2(-1.0, double.nan).isNaN).toBeTruthy();
+      expect(trig.atan2(double.nan, 1.0).isNaN).toBeTruthy();
+      expect(trig.atan2(double.nan, double.nan).isNaN).toBeTruthy();
+      return const Pass();
+    })
+    ..add('trig-ref-1-behaviour/sin-cos-tan-nan-beyond-2pow29-nan-inf', (_) {
       for (final f in [trig.sin, trig.cos, trig.tan]) {
-        expect(f(536870912.0 * 2.0).isNaN, isTrue);
-        expect(f(double.nan).isNaN, isTrue);
-        expect(f(double.infinity).isNaN, isTrue);
-        expect(f(double.negativeInfinity).isNaN, isTrue);
-        expect(f(1e22).isNaN, isTrue);
+        expect(f(536870912.0 * 2.0).isNaN).toBeTruthy();
+        expect(f(double.nan).isNaN).toBeTruthy();
+        expect(f(double.infinity).isNaN).toBeTruthy();
+        expect(f(double.negativeInfinity).isNaN).toBeTruthy();
+        expect(f(1e22).isNaN).toBeTruthy();
       }
-      expect(trig.sin(536870912.0).isNaN, isFalse);
+      expect(trig.sin(536870912.0).isNaN).toBeFalsy();
+      return const Pass();
+    })
+    ..add('trig-ref-1-behaviour/signed-zero-sin-and-tan-neg-zero', (_) {
+      expect(toHex(trig.sin(-0.0))).toBe('8000000000000000');
+      expect(toHex(trig.tan(-0.0))).toBe('8000000000000000');
+      return const Pass();
     });
 
-    test('signed zero: sin(-0) is -0', () {
-      expect(toHex(trig.sin(-0.0)), '8000000000000000');
-      expect(toHex(trig.tan(-0.0)), '8000000000000000');
-    });
-  });
+  exitCode = await runMain(suite, args);
 }

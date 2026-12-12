@@ -7,7 +7,7 @@ SLLV/SRLV/SRAV, SLTI/SLTIU, XORI, LH/SH/LB/SB, BLEZ/BGTZ edge cases.
 
 import struct
 
-import pytest
+from _harness import raises
 
 from mips_r2000_gatelevel import MIPSR2000GateLevelSimulator
 
@@ -383,7 +383,7 @@ class TestErrorPaths:
 
     def test_load_too_large(self):
         sim = MIPSR2000GateLevelSimulator()
-        with pytest.raises(ValueError, match="too large"):
+        with raises(ValueError, match="too large"):
             sim.load(bytes(0x10001))
 
     def test_halted_step_is_noop(self):

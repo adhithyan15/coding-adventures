@@ -81,8 +81,8 @@ const core = new GPUCore({ isa: new MyCustomISA() });
 
 ```bash
 cd code/packages/typescript/gpu-core
-npm install
-npx vitest run
+npm ci
+npm test
 ```
 
 ## Dependencies

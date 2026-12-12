@@ -9,10 +9,28 @@ implementation of RFC 7693 is correct.
 from __future__ import annotations
 
 import hashlib
+import re
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 
-import pytest
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
 
 from coding_adventures_blake2b import Blake2bHasher, blake2b, blake2b_hex
+
+
+@contextmanager
+def _raises(
+    exc_type: type[BaseException], *, match: str | None = None
+) -> Iterator[None]:
+    try:
+        yield
+    except exc_type as exc:
+        if match is not None and re.search(match, str(exc)) is None:
+            raise AssertionError(
+                f"exception {str(exc)!r} did not match {match!r}"
+            ) from exc
+        return
+    raise AssertionError(f"expected {exc_type.__name__} to be raised")
 
 # ----------------------------------------------------------------------
 # Core vectors -- fixed expected values checked into the test suite
@@ -71,11 +89,7 @@ def test_keyed_long_vector() -> None:
 # ----------------------------------------------------------------------
 
 
-@pytest.mark.parametrize(
-    "size",
-    [0, 1, 63, 64, 65, 127, 128, 129, 255, 256, 257, 1024, 4096, 9999],
-)
-def test_matches_stdlib_across_sizes(size: int) -> None:
+def check_matches_stdlib_across_sizes(size: int) -> None:
     """Match stdlib at every length near block boundaries plus large sizes.
 
     Block size is 128 bytes, so ``127``, ``128``, and ``129`` are the
@@ -85,8 +99,7 @@ def test_matches_stdlib_across_sizes(size: int) -> None:
     assert blake2b(data).hex() == hashlib.blake2b(data).hexdigest()
 
 
-@pytest.mark.parametrize("digest_size", [1, 16, 20, 32, 48, 64])
-def test_matches_stdlib_various_digest_sizes(digest_size: int) -> None:
+def check_matches_stdlib_various_digest_sizes(digest_size: int) -> None:
     data = b"The quick brown fox jumps over the lazy dog"
     ours = blake2b(data, digest_size=digest_size)
     theirs = hashlib.blake2b(data, digest_size=digest_size).digest()
@@ -94,8 +107,7 @@ def test_matches_stdlib_various_digest_sizes(digest_size: int) -> None:
     assert len(ours) == digest_size
 
 
-@pytest.mark.parametrize("key_len", [1, 16, 32, 64])
-def test_matches_stdlib_keyed(key_len: int) -> None:
+def check_matches_stdlib_keyed(key_len: int) -> None:
     key = bytes(range(1, key_len + 1))
     data = b"secret message body"
     ours = blake2b(data, key=key, digest_size=32)
@@ -191,24 +203,23 @@ def test_update_returns_self_for_chaining() -> None:
 # ----------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("bad", [0, -1, 65, 100])
-def test_invalid_digest_size(bad: int) -> None:
-    with pytest.raises(ValueError, match="digest_size"):
+def check_invalid_digest_size(bad: int) -> None:
+    with _raises(ValueError, match="digest_size"):
         blake2b(b"", digest_size=bad)
 
 
 def test_key_too_long() -> None:
-    with pytest.raises(ValueError, match="key length"):
+    with _raises(ValueError, match="key length"):
         blake2b(b"", key=b"k" * 65)
 
 
 def test_salt_wrong_length() -> None:
-    with pytest.raises(ValueError, match="salt"):
+    with _raises(ValueError, match="salt"):
         blake2b(b"", salt=b"short")
 
 
 def test_personal_wrong_length() -> None:
-    with pytest.raises(ValueError, match="personal"):
+    with _raises(ValueError, match="personal"):
         blake2b(b"", personal=b"too-short")
 
 
@@ -233,3 +244,80 @@ def test_hex_digest_matches_digest_hex() -> None:
 
 def test_blake2b_hex_wrapper() -> None:
     assert blake2b_hex(b"abc") == blake2b(b"abc").hex()
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    def _body(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _body
+
+
+def build_suite() -> Suite:
+    """Register all BLAKE2b tests on a deterministic TAP v14 Suite."""
+    suite = Suite()
+    for fn in (
+        test_empty_message_default_output,
+        test_abc,
+        test_quick_brown_fox,
+        test_truncated_digest,
+        test_keyed_long_vector,
+        test_matches_stdlib_salt_and_personal,
+        test_streaming_matches_one_shot_single_chunk,
+        test_streaming_matches_one_shot_many_chunks,
+        test_streaming_across_block_boundary,
+        test_streaming_exact_block_then_more,
+        test_digest_is_idempotent,
+        test_update_after_digest,
+        test_copy_is_independent,
+        test_update_returns_self_for_chaining,
+        test_key_too_long,
+        test_salt_wrong_length,
+        test_personal_wrong_length,
+        test_max_length_key_accepted,
+        test_hex_digest_matches_digest_hex,
+        test_blake2b_hex_wrapper,
+    ):
+        suite.add(fn.__name__, _wrap(fn))
+
+    for size in (0, 1, 63, 64, 65, 127, 128, 129, 255, 256, 257, 1024, 4096, 9999):
+
+        def _size_case(s: int = size) -> None:
+            check_matches_stdlib_across_sizes(s)
+
+        suite.add(f"test_matches_stdlib_across_sizes/{size}", _wrap(_size_case))
+
+    for digest_size in (1, 16, 20, 32, 48, 64):
+
+        def _digest_case(d: int = digest_size) -> None:
+            check_matches_stdlib_various_digest_sizes(d)
+
+        suite.add(
+            f"test_matches_stdlib_various_digest_sizes/{digest_size}",
+            _wrap(_digest_case),
+        )
+
+    for key_len in (1, 16, 32, 64):
+
+        def _key_case(k: int = key_len) -> None:
+            check_matches_stdlib_keyed(k)
+
+        suite.add(f"test_matches_stdlib_keyed/{key_len}", _wrap(_key_case))
+
+    for bad in (0, -1, 65, 100):
+        slug = str(bad).replace("-", "neg")
+
+        def _bad_case(b: int = bad) -> None:
+            check_invalid_digest_size(b)
+
+        suite.add(f"test_invalid_digest_size/{slug}", _wrap(_bad_case))
+
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))

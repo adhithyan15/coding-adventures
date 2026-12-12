@@ -9,9 +9,8 @@ import zlib
 from pathlib import Path
 from typing import Any, cast
 
-import pytest
-
 import coding_adventures_zip as zip_module
+from _harness import parametrize, raises
 from coding_adventures_zip import (
     RAW_INFLATE_ERROR_CODES,
     RAW_INFLATE_MAX_OUTPUT,
@@ -59,7 +58,7 @@ def test_closed_fixture_metadata() -> None:
     assert tuple(FIXTURE["error_ids"]) == RAW_INFLATE_ERROR_CODES
 
 
-@pytest.mark.parametrize("case", FIXTURE["cases"], ids=lambda case: case["id"])
+@parametrize("case", FIXTURE["cases"], ids=lambda case: case["id"])
 def test_closed_fixture(case: dict[str, Any]) -> None:
     expected: dict[str, Any] = case["expected"]
     operation = case["operation"]
@@ -73,7 +72,7 @@ def test_closed_fixture(case: dict[str, Any]) -> None:
             case
         )
     elif operation == "inflate-error":
-        with pytest.raises(RawInflateError) as raised:
+        with raises(RawInflateError) as raised:
             raw_inflate_counted(
                 _from_hex(case["input_hex"]), max_output=_inflate_limit(case)
             )
@@ -89,7 +88,7 @@ def test_closed_fixture(case: dict[str, Any]) -> None:
             checksum = crc32(_from_hex(chunk), initial=checksum)
         assert f"{checksum:08x}" == expected["crc32_hex"]
     else:
-        pytest.fail(f"unknown fixture operation: {operation}")
+        raise AssertionError(f"unknown fixture operation: {operation}")
 
 
 DYNAMIC = bytes.fromhex(
@@ -173,7 +172,7 @@ def test_zip_reader_accepts_dynamic_raw_payload() -> None:
 
 def test_zip_reader_rejects_compressed_suffix_cavity() -> None:
     reader = ZipReader(_raw_zip("cavity.bin", DYNAMIC + b"\xde\xad", DYNAMIC_OUTPUT))
-    with pytest.raises(ValueError, match="compressed payload contains trailing bytes"):
+    with raises(ValueError, match="compressed payload contains trailing bytes"):
         reader.read(reader.entries()[0])
 
 
@@ -186,7 +185,7 @@ def test_zip_reader_rejects_declared_size_mismatch_without_trimming() -> None:
             declared_size=len(DYNAMIC_OUTPUT) + 1,
         )
     )
-    with pytest.raises(ValueError, match="uncompressed size does not match"):
+    with raises(ValueError, match="uncompressed size does not match"):
         reader.read(reader.entries()[0])
 
 
@@ -203,22 +202,25 @@ def test_full_32k_window_foreign_stream() -> None:
     assert raw_inflate(compressed, max_output=len(expected)) == expected
 
 
-def test_multi_megabyte_incompressible_deflate_uses_bounded_storage(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_multi_megabyte_incompressible_deflate_uses_bounded_storage() -> None:
     def reject_boxed_tokens(*args: object, **kwargs: object) -> None:
         raise AssertionError("large raw_deflate must not materialize LZSS tokens")
 
-    monkeypatch.setattr(zip_module, "lzss_encode", reject_boxed_tokens)
-    data = random.Random(0xC0DEC0DE).randbytes(2 * 1024 * 1024)
-    compressed = raw_deflate(data)
-    block_overhead = 5 * ((len(data) + 65_534) // 65_535)
-    assert len(compressed) <= len(data) + block_overhead
-    assert zlib.decompress(compressed, wbits=-zlib.MAX_WBITS) == data
+    lzss_attr = "lzss_encode"
+    original = getattr(zip_module, lzss_attr)
+    setattr(zip_module, lzss_attr, reject_boxed_tokens)
+    try:
+        data = random.Random(0xC0DEC0DE).randbytes(2 * 1024 * 1024)
+        compressed = raw_deflate(data)
+        block_overhead = 5 * ((len(data) + 65_534) // 65_535)
+        assert len(compressed) <= len(data) + block_overhead
+        assert zlib.decompress(compressed, wbits=-zlib.MAX_WBITS) == data
+    finally:
+        setattr(zip_module, lzss_attr, original)
 
 
-@pytest.mark.parametrize("limit", [-1, RAW_INFLATE_MAX_OUTPUT + 1, 1.5, True])
+@parametrize("limit", [-1, RAW_INFLATE_MAX_OUTPUT + 1, 1.5, True])
 def test_invalid_limit_fails_before_decoding(limit: object) -> None:
-    with pytest.raises(RawInflateError) as raised:
+    with raises(RawInflateError) as raised:
         raw_inflate_counted(b"\x01\x00\x00\xff\xff", max_output=cast(Any, limit))
     assert raised.value.code == "invalid-output-limit"

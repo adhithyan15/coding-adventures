@@ -2,14 +2,34 @@
 
 from __future__ import annotations
 
+import re
 import struct
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from typing import Any
 
-import pytest
+from coding_adventures_test_bootstrap import (
+    PASS,
+    Ctx,
+    HarnessVerdict,
+    Suite,
+    run_main,
+)
 
-from rom_bios.bios import AnnotatedInstruction, BIOSConfig, BIOSFirmware, DefaultBIOSConfig
+from rom_bios.bios import (
+    AnnotatedInstruction,
+    BIOSConfig,
+    BIOSFirmware,
+    DefaultBIOSConfig,
+)
 from rom_bios.hardware_info import HARDWARE_INFO_SIZE, HardwareInfo
-from rom_bios.rom import ROM, DefaultROMConfig, ROMConfig, DEFAULT_ROM_BASE, DEFAULT_ROM_SIZE
-
+from rom_bios.rom import (
+    DEFAULT_ROM_BASE,
+    DEFAULT_ROM_SIZE,
+    ROM,
+    DefaultROMConfig,
+    ROMConfig,
+)
 
 # ═══════════════════════════════════════════════════════════════
 # ROM Tests
@@ -26,7 +46,7 @@ class TestROM:
 
     def test_new_rom_raises_on_oversized_firmware(self: TestROM) -> None:
         oversized = bytes(DEFAULT_ROM_SIZE + 1)
-        with pytest.raises(ValueError, match="firmware larger than ROM size"):
+        with _raises(ValueError, match="firmware larger than ROM size"):
             ROM(DefaultROMConfig(), oversized)
 
     def test_read_byte(self: TestROM) -> None:
@@ -138,7 +158,7 @@ class TestHardwareInfo:
         assert data[4] == 80  # display_columns
 
     def test_from_bytes_raises_on_short_data(self: TestHardwareInfo) -> None:
-        with pytest.raises(ValueError, match="data too short"):
+        with _raises(ValueError, match="data too short"):
             HardwareInfo.from_bytes(bytes([0x01, 0x02]))
 
 
@@ -259,3 +279,53 @@ class TestDefaults:
         assert config.display_rows == 25
         assert config.framebuffer_base == 0xFFFB0000
         assert config.bootloader_entry == 0x00010000
+
+
+@contextmanager
+def _raises(
+    exc_type: type[BaseException] | tuple[type[BaseException], ...],
+    match: str | None = None,
+) -> Iterator[None]:
+    """Assert that the block raises ``exc_type`` (optionally matching regex)."""
+    try:
+        yield
+    except exc_type as exc:
+        if match is not None and not re.search(match, str(exc)):
+            raise AssertionError(
+                f"Pattern {match!r} did not match {str(exc)!r}"
+            ) from exc
+        return
+    raise AssertionError(f"Expected {exc_type} to be raised")
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    """Adapt a plain assertion test function to a ``Suite`` callback."""
+
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def build_suite() -> Suite:
+    """Collect all rom-bios tests into a deterministic ``Suite``."""
+    suite = Suite()
+    for name, obj in list(globals().items()):
+        if name.startswith("Test") and isinstance(obj, type):
+            for method_name, member in obj.__dict__.items():
+                if method_name.startswith("test_") and callable(member):
+
+                    def _call(cls: type[Any] = obj, m: str = method_name) -> None:
+                        getattr(cls(), m)()
+
+                    suite.add(f"{obj.__name__}.{method_name}", _wrap(_call))
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))
+

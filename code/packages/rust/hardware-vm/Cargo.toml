@@ -1,8 +1,9 @@
 [package]
 name = "hardware-vm"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
-description = "Event-driven simulation kernel for HIR — combinational ContAssign evaluation with subscriber callbacks"
+description = "Simulation kernels: event-driven HIR VM and a cycle-accurate HNL gate and flip-flop simulator (scalar and 64-lane)"
 
 [dependencies]
 hdl-ir = { path = "../hdl-ir" }
+gate-netlist-format = { path = "../gate-netlist-format" }

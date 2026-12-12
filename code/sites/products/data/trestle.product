@@ -1,0 +1,99 @@
+{
+  "slug": "trestle",
+  "name": "Trestle",
+  "line": "Interfaces & Apps",
+  "status": "Live",
+  "evidence": [
+    {
+      "badge": "Tested",
+      "path": "code/packages/rust/task-core",
+      "note": "123 unit tests on the pure scheduling core (no I/O, no clock)"
+    },
+    {
+      "badge": "Conformance",
+      "path": "code/programs/mosaic/task-app/fixtures/presentation-contract-v1.json",
+      "note": "a presentation-contract fixture exercised by the web and native hosts"
+    },
+    {
+      "badge": "Cross-backend",
+      "path": ".github/workflows/release-task-app.yml",
+      "note": "release v0.5.15 ships a web zip plus five native bundles (SwiftUI, Qt, Flutter, Compose, XAML), each with a generated-project archive"
+    }
+  ],
+  "pitch": "A task and scheduling app where kanban, Gantt and to-do lists are views of one Task, running on the web and on five native hosts from one Mosaic UI.",
+  "why": "The task core is designed for the hardest case, project scheduling in the style of Microsoft Project, so every simpler tool is a restriction of one rich Task. Trestle was built app-first, which exposed platform gaps late; the project paused it to build the Mosaic component program first (#14019) and now treats Trestle as the proof that one UI description can reach many hosts. The folder, crates and release tags still use the earlier name task-app.",
+  "how": [
+    "task-core is a pure Rust library: automatic scheduling, calendars, formulas and checklists, with no I/O or clock. A WASM wrapper serves the web host, and a C ABI adapter serves the native hosts.",
+    "The UI is a single Mosaic component set. The web host runs it as React over IndexedDB; the native hosts are generated SwiftUI, Qt, Flutter, Compose and XAML projects.",
+    "A relocatability gate and a release-upgrade fixture exist because dogfooding found real bugs: a bundle that only worked at a domain root (#14484), and emit tests that never built the output (#13926)."
+  ],
+  "demo": {
+    "kind": "app",
+    "href": "/coding-adventures/task-app/",
+    "label": "Open the live Trestle web app"
+  },
+  "commands": [
+    {
+      "cmd": "cd code/packages/rust && cargo test -p task-core",
+      "expected": "test result: ok. 123 passed; 0 failed (the doc-test run reports 0 tests)."
+    },
+    {
+      "cmd": "gh release view task-app-v0.5.15 --repo adhithyan15/coding-adventures --json assets -q '.assets[].name'",
+      "expected": "Recorded, not re-run in CI: 13 assets, namely SHA256SUMS, a release manifest JSON, the web zip, and for each of SwiftUI (macOS), Qt, Flutter, Compose (Linux) and XAML (Windows) one bundle and one project archive."
+    }
+  ],
+  "limitations": [
+    "The native bundles are unsigned. The macOS app is an unsigned Trestle.app; the Windows app is an unsigned, unpackaged portable executable; the Linux archives are unpack-and-run bundles for x86_64.",
+    "There is no sync or multi-user support.",
+    "Gantt and resource-levelling depth compared with Microsoft Project has not been verified.",
+    "The v0.5.15 release's 13 assets had 16 downloads in total when checked, so the native bundles have had very little outside use.",
+    "The release machinery is heavy relative to the product's polish, and the code still carries the older task-app name in places."
+  ],
+  "timeline": [
+    {
+      "pr": 8135,
+      "date": "2026-07-13",
+      "note": "First web app: to-do with automatic scheduling."
+    },
+    {
+      "pr": 10076,
+      "date": "2026-08-08",
+      "note": "The on-screen brand changes from Planner to Trestle."
+    },
+    {
+      "pr": 14019,
+      "date": "2026-09-02",
+      "note": "Feature work paused behind the Mosaic component program."
+    },
+    {
+      "pr": 14484,
+      "date": "2026-09-08",
+      "note": "Publish Trestle continuously and make the bundle relocatable."
+    },
+    {
+      "pr": 15951,
+      "date": "2026-09-24",
+      "note": "The Checklists view."
+    },
+    {
+      "pr": 18551,
+      "date": "2026-10-29",
+      "note": "v0.5.14 fidelity checkpoint; v0.5.15 followed the same day."
+    }
+  ],
+  "paths": [
+    "code/programs/mosaic/task-app",
+    "code/programs/mosaic/task-app/fixtures/presentation-contract-v1.json",
+    "code/packages/rust/task-core",
+    "code/packages/rust/task-wasm",
+    "code/packages/rust/task-mosaic-app",
+    "code/specs/task-app-platform-completion-v1.md",
+    ".github/workflows/deploy-task-app.yml",
+    ".github/workflows/release-task-app.yml"
+  ],
+  "builtFrom": [
+    "mosaic"
+  ],
+  "usedBy": [],
+  "posts": []
+}

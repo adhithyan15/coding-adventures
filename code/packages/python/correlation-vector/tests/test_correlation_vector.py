@@ -18,13 +18,22 @@ that the failure message alone tells you which contract was violated.
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
+from typing import Any
 
-import pytest
+from coding_adventures_test_bootstrap import (
+    PASS,
+    Ctx,
+    HarnessVerdict,
+    Suite,
+    expect,
+    run_main,
+)
 
 from coding_adventures_correlation_vector import (
+    Contribution,
     CVEntry,
     CVLog,
-    Contribution,
     DeletionRecord,
     Origin,
 )
@@ -162,8 +171,9 @@ class TestRootLifecycle:
         log = CVLog()
         cv_id = log.create(make_origin())
         log.delete(cv_id, "dce", "unreachable")
-        with pytest.raises(ValueError, match="deleted"):
-            log.contribute(cv_id, "renamer", "renamed")
+        expect(lambda: log.contribute(cv_id, "renamer", "renamed")).to_raise(
+            ValueError, "deleted"
+        )
 
     def test_pass_order_deduplication(self) -> None:
         """The same source appearing multiple times in pass_order only once."""
@@ -903,3 +913,35 @@ class TestEdgeCases:
         rest_origin = restored.get(cv_id).origin  # type: ignore[union-attr]
         assert rest_origin is not None
         assert rest_origin.timestamp == "2024-06-15T12:00:00Z"
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    """Adapt a plain assertion test method to a ``Suite`` callback."""
+
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def build_suite() -> Suite:
+    """Collect all correlation-vector tests into a deterministic Suite."""
+    suite = Suite()
+    for name, obj in list(globals().items()):
+        if name.startswith("Test") and isinstance(obj, type):
+            for method_name, member in obj.__dict__.items():
+                if method_name.startswith("test_") and callable(member):
+
+                    def _call(cls: type[Any] = obj, m: str = method_name) -> None:
+                        getattr(cls(), m)()
+
+                    suite.add(f"{obj.__name__}.{method_name}", _wrap(_call))
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))

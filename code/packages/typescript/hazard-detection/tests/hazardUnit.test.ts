@@ -6,7 +6,7 @@
  * FLUSH > STALL > FORWARD > NONE.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { HazardUnit, pickHighestPriority } from "../src/hazardUnit.js";
 import { HazardAction, HazardResult, PipelineSlot } from "../src/types.js";
 
@@ -119,6 +119,22 @@ describe("priority system", () => {
 
     expect(result.action).toBe(HazardAction.FORWARD_FROM_EX);
     expect(result.forwardedValue).toBe(42);
+  });
+
+  it("drops typed bypasses when a shared-memory structural stall wins", () => {
+    const unit = new HazardUnit({ numAlus: 2, splitCaches: false });
+    const result = unit.check(
+      new PipelineSlot({ valid: true, pc: 12 }),
+      new PipelineSlot({
+        valid: true,
+        sourceOperands: [{ operand: "rs1", register: 1 }],
+      }),
+      new PipelineSlot({ valid: true, destReg: 1, destValue: 4 }),
+      new PipelineSlot({ valid: true, memRead: true }),
+    );
+
+    expect(result.action).toBe(HazardAction.STALL);
+    expect(result.forwardedOperands).toBeUndefined();
   });
 
   it("should return NONE when no hazards exist", () => {

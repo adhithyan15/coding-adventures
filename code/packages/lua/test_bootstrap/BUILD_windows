@@ -1,4 +1,8 @@
-# Runs every tests/test_*.lua: the unit suites, the shared pbt-v1 corpus (25/25) and
-# the shared fuzz-v1 corpus (25/25) with its negative controls, and Go's 820 fuzz
-# reference vectors (parsed from the committed Go table, not copied).
+# needs-toolchain: python
+# Runs every tests/test_*.lua (TF01 L0 contracts + 85-case test-bootstrap-v1,
+# Level 1 expect matchers, VER05o pbt-v1 25/25, VER06p fuzz-v1 25/25 and 820 Go
+# reference vectors), replays the standalone 85-case TF01 self-corpus CLI, and
+# verifies sabotage mode via warrant_negctl.py.
 cd tests && busted . --verbose --pattern=test_
+lua bin\self_corpus_runner.lua
+python ../../../scripts/warrant_negctl.py -- lua bin/self_corpus_runner.lua --sabotage always-pass

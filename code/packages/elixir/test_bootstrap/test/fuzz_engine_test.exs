@@ -390,7 +390,14 @@ defmodule FuzzEngineTest do
               receive do
                 :go ->
                   Handle.edge(h, 77)
-                  r = try do Handle.tick(h) catch kind, reason -> {kind, reason} end
+
+                  r =
+                    try do
+                      Handle.tick(h)
+                    catch
+                      kind, reason -> {kind, reason}
+                    end
+
                   send(me, {:helper_result, r, Handle.edges(h)})
               after
                 5000 -> :ok
@@ -419,7 +426,13 @@ defmodule FuzzEngineTest do
       Executor.run(
         fn _d, h ->
           target = self()
-          _ = spawn(fn -> Handle.edge(h, 9); send(target, :helper_done) end)
+
+          _ =
+            spawn(fn ->
+              Handle.edge(h, 9)
+              send(target, :helper_done)
+            end)
+
           assert_receive_inline(:helper_done)
           :ok
         end,
@@ -458,9 +471,29 @@ defmodule FuzzEngineTest do
 
   test "each execution has its own handle: edges and budgets never leak into the next" do
     me = self()
-    {_, _, _} = Executor.run(fn _d, h -> Handle.edge(h, 1); send(me, {:h, h}) end, <<1>>, opts())
+
+    {_, _, _} =
+      Executor.run(
+        fn _d, h ->
+          Handle.edge(h, 1)
+          send(me, {:h, h})
+        end,
+        <<1>>,
+        opts()
+      )
+
     assert_receive {:h, first}, 1000
-    {:pass, edges, _} = Executor.run(fn _d, h -> send(me, {:h, h}); :ok end, <<1>>, opts())
+
+    {:pass, edges, _} =
+      Executor.run(
+        fn _d, h ->
+          send(me, {:h, h})
+          :ok
+        end,
+        <<1>>,
+        opts()
+      )
+
     assert_receive {:h, second}, 1000
     assert edges == []
     refute first.cells == second.cells
@@ -783,7 +816,16 @@ defmodule FuzzEngineTest do
     assert Options.new().max_iterations == 1000
     assert Options.new().ci == :unset
 
-    for {k, v} <- [max_iterations: -1, max_input_len: 1 <<< 21, base_energy: -1, minimize_budget: 100_001, step_budget: 100_000_001, mem_budget: (1 <<< 30) + 1, timeout_ms: 0, timeout_ms: 60_001] do
+    for {k, v} <- [
+          max_iterations: -1,
+          max_input_len: 1 <<< 21,
+          base_energy: -1,
+          minimize_budget: 100_001,
+          step_budget: 100_000_001,
+          mem_budget: (1 <<< 30) + 1,
+          timeout_ms: 0,
+          timeout_ms: 60_001
+        ] do
       assert_raise ArgumentError, ~r/#{k}/, fn -> Options.new([{k, v}]) end
     end
 

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import pytest
+from _bootstrap_helpers import raises
 from symbolic_ir import ADD, MUL, POW, SUB, IRApply, IRInteger, IRSymbol
 
 from cas_limit_series import PolynomialError, taylor_polynomial
@@ -61,7 +61,7 @@ def test_taylor_compound_polynomial() -> None:
 
 
 def test_taylor_negative_order_raises() -> None:
-    with pytest.raises(ValueError):
+    with raises(ValueError):
         taylor_polynomial(IRInteger(1), x, IRInteger(0), order=-1)
 
 
@@ -70,14 +70,14 @@ def test_taylor_non_polynomial_raises() -> None:
     from symbolic_ir import SIN
 
     expr = IRApply(SIN, (x,))
-    with pytest.raises(PolynomialError):
+    with raises(PolynomialError):
         taylor_polynomial(expr, x, IRInteger(0), order=3)
 
 
 def test_taylor_unknown_symbol_raises() -> None:
     """A non-target symbol raises."""
     expr = IRApply(MUL, (IRSymbol("y"), x))
-    with pytest.raises(PolynomialError):
+    with raises(PolynomialError):
         taylor_polynomial(expr, x, IRInteger(0), order=2)
 
 

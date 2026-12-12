@@ -12,8 +12,9 @@ from __future__ import annotations
 
 import random
 import struct
+from collections.abc import Callable
 
-import pytest
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
 
 from coding_adventures_brotli import (
     _DIST_TABLE,
@@ -661,13 +662,11 @@ def test_header_icc_count_nonzero() -> None:
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("n", [1, 2, 3, 4, 7, 8, 16, 100, 256, 1000])
 def test_repeated_byte_various_lengths(n: int) -> None:
     """Repeated single byte of various lengths round-trips correctly."""
     roundtrip(b"Q" * n)
 
 
-@pytest.mark.parametrize("seed", [0, 1, 7, 42, 99, 12345])
 def test_random_data_various_seeds(seed: int) -> None:
     """Random data round-trips for various seeds."""
     rng = random.Random(seed)
@@ -694,3 +693,48 @@ def test_all_same_byte_variants() -> None:
     """All-same-byte inputs for each distinct byte value round-trip."""
     for byte_val in [0x00, 0x41, 0x61, 0x7F, 0xFF]:
         roundtrip(bytes([byte_val]) * 64)
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def build_suite() -> Suite:
+    """Register all Brotli tests on a deterministic TAP v14 Suite."""
+    suite = Suite()
+    parametrized = {
+        "test_repeated_byte_various_lengths",
+        "test_random_data_various_seeds",
+    }
+    for name, obj in globals().items():
+        if name.startswith("test_") and name not in parametrized and callable(obj):
+            suite.add(name, _wrap(obj))
+
+    for n in (1, 2, 3, 4, 7, 8, 16, 100, 256, 1000):
+
+        def _repeated_case(length: int = n) -> None:
+            test_repeated_byte_various_lengths(length)
+
+        suite.add(
+            f"test_repeated_byte_various_lengths/{n}", _wrap(_repeated_case)
+        )
+
+    for seed in (0, 1, 7, 42, 99, 12345):
+
+        def _random_case(s: int = seed) -> None:
+            test_random_data_various_seeds(s)
+
+        suite.add(f"test_random_data_various_seeds/{seed}", _wrap(_random_case))
+
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))

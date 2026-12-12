@@ -7,8 +7,9 @@ from collections.abc import Iterator, Sequence
 from fractions import Fraction
 from types import SimpleNamespace
 
-import pytest
 from audio_device_sink.audio_device_sink import _play_samples  # type: ignore[import]
+from coding_adventures_test_bootstrap import Suite, expect, run_main
+from conftest import patch_attr, wrap_test
 
 import audio_device_sink as audio_device_sink_module
 from audio_device_sink import (
@@ -51,21 +52,25 @@ class _ExplodingLenSequence(Sequence[int]):
 
 def test_hostile_cwe_20_bool_rejection_on_int_params() -> None:
     for bad_bool in (True, False):
-        with pytest.raises(TypeError, match="sample_rate_hz"):
-            play_samples([], sample_rate_hz=bad_bool)
-        with pytest.raises(TypeError, match="channel_count"):
-            play_samples([], sample_rate_hz=44_100, channel_count=bad_bool)
-        with pytest.raises(TypeError, match="samples\\[0\\]"):
-            play_samples([bad_bool], sample_rate_hz=44_100)
-        with pytest.raises(TypeError, match="bit_depth"):
-            play_pcm_buffer(
+        expect(lambda b=bad_bool: play_samples([], sample_rate_hz=b)).to_raise(
+            TypeError, "sample_rate_hz"
+        )
+        expect(
+            lambda b=bad_bool: play_samples([], sample_rate_hz=44_100, channel_count=b)
+        ).to_raise(TypeError, "channel_count")
+        expect(lambda b=bad_bool: play_samples([b], sample_rate_hz=44_100)).to_raise(
+            TypeError, "samples[0]"
+        )
+        expect(
+            lambda b=bad_bool: play_pcm_buffer(
                 SimpleNamespace(
                     samples=[],
                     pcm_format=SimpleNamespace(
-                        sample_rate_hz=44_100, channel_count=1, bit_depth=bad_bool
+                        sample_rate_hz=44_100, channel_count=1, bit_depth=b
                     ),
                 )
             )
+        ).to_raise(TypeError, "bit_depth")
 
 
 def test_hostile_cwe_20_nan_inf_and_overflow_rates() -> None:
@@ -79,16 +84,19 @@ def test_hostile_cwe_20_nan_inf_and_overflow_rates() -> None:
         Fraction(10**500, 1),
         Fraction(44_100 * 10**20 + 1, 10**20),
     ):
-        with pytest.raises(ValueError):
-            play_samples([], sample_rate_hz=bad_float)
+        expect(lambda r=bad_float: play_samples([], sample_rate_hz=r)).to_raise(
+            ValueError
+        )
 
     for bad_int_rate in (0, -1, -44_100, MAX_SAMPLE_RATE_HZ + 1, 10**100):
-        with pytest.raises(ValueError):
-            play_samples([], sample_rate_hz=bad_int_rate)
+        expect(lambda r=bad_int_rate: play_samples([], sample_rate_hz=r)).to_raise(
+            ValueError
+        )
 
     for bad_type in ("44100", None, complex(1, 0), object()):
-        with pytest.raises(TypeError):
-            play_samples([], sample_rate_hz=bad_type)
+        expect(lambda t=bad_type: play_samples([], sample_rate_hz=t)).to_raise(
+            TypeError
+        )
 
     assert MIN_SAMPLE_RATE_HZ == 1
 
@@ -98,10 +106,12 @@ def test_hostile_o1_error_formatting_on_huge_integers() -> None:
     # must stay O(1) and raise ValueError cleanly rather than crashing on str(value).
     huge_int = 10**10_000
     t0 = time.monotonic()
-    with pytest.raises(ValueError, match="out-of-range integer"):
-        play_samples([huge_int], sample_rate_hz=44_100)
-    with pytest.raises(ValueError, match="out-of-range integer"):
-        play_samples([-huge_int], sample_rate_hz=44_100)
+    expect(lambda: play_samples([huge_int], sample_rate_hz=44_100)).to_raise(
+        ValueError, "out-of-range integer"
+    )
+    expect(lambda: play_samples([-huge_int], sample_rate_hz=44_100)).to_raise(
+        ValueError, "out-of-range integer"
+    )
     elapsed = time.monotonic() - t0
     assert elapsed < 1.0
 
@@ -109,12 +119,17 @@ def test_hostile_o1_error_formatting_on_huge_integers() -> None:
 def test_hostile_cwe_400_preflight_bounds_and_streaming_caps() -> None:
     # Sized huge sequences must be rejected in O(1) before iteration
     t0 = time.monotonic()
-    with pytest.raises(ValueError, match="limited"):
-        play_samples(_VirtualLargeSequence(MAX_SAMPLES + 1), sample_rate_hz=44_100)
-    with pytest.raises(ValueError, match="limited"):
-        play_samples(range(10**12), sample_rate_hz=44_100)
-    with pytest.raises(ValueError, match="limited"):
-        play_samples(_ExplodingLenSequence(), sample_rate_hz=44_100)
+    expect(
+        lambda: play_samples(
+            _VirtualLargeSequence(MAX_SAMPLES + 1), sample_rate_hz=44_100
+        )
+    ).to_raise(ValueError, "limited")
+    expect(lambda: play_samples(range(10**12), sample_rate_hz=44_100)).to_raise(
+        ValueError, "limited"
+    )
+    expect(
+        lambda: play_samples(_ExplodingLenSequence(), sample_rate_hz=44_100)
+    ).to_raise(ValueError, "limited")
     assert time.monotonic() - t0 < 1.0
 
     # Unsized generator exceeding cap at 1 Hz (limit = 600 samples)
@@ -122,22 +137,21 @@ def test_hostile_cwe_400_preflight_bounds_and_streaming_caps() -> None:
         for _ in range(count):
             yield 0
 
-    with pytest.raises(ValueError, match="limited"):
-        play_samples(gen(601), sample_rate_hz=1)
+    expect(lambda: play_samples(gen(601), sample_rate_hz=1)).to_raise(
+        ValueError, "limited"
+    )
 
     for bad_iterable in ("1234", b"\x00\x01", bytearray(b"\x00\x01"), 123, None):
-        with pytest.raises(TypeError):
-            play_samples(bad_iterable, sample_rate_hz=44_100)  # type: ignore[arg-type]
+        expect(
+            lambda s=bad_iterable: play_samples(s, sample_rate_hz=44_100)  # type: ignore[arg-type]
+        ).to_raise(TypeError)
 
 
 def test_hostile_native_ffi_boundary_guards() -> None:
     # Wrong arity / missing args (CWE-476 / CWE-20)
-    with pytest.raises(TypeError):
-        _play_samples()
-    with pytest.raises(TypeError):
-        _play_samples([], 44_100)
-    with pytest.raises(TypeError):
-        _play_samples([], 44_100, 1, "extra")
+    expect(lambda: _play_samples()).to_raise(TypeError)
+    expect(lambda: _play_samples([], 44_100)).to_raise(TypeError)
+    expect(lambda: _play_samples([], 44_100, 1, "extra")).to_raise(TypeError)
 
     # Non-integer / bool / out-of-range rate & channel at raw FFI boundary
     for bad_rate in (
@@ -150,24 +164,23 @@ def test_hostile_native_ffi_boundary_guards() -> None:
         10**100,
         None,
     ):
-        with pytest.raises(TypeError):
-            _play_samples([], bad_rate, 1)
+        expect(lambda r=bad_rate: _play_samples([], r, 1)).to_raise(TypeError)
 
     for bad_ch in (True, False, 0, 2, -1, 10**100, None):
-        with pytest.raises(TypeError):
-            _play_samples([], 44_100, bad_ch)
+        expect(lambda c=bad_ch: _play_samples([], 44_100, c)).to_raise(TypeError)
 
     # String/bytes/bytearray/non-iterable rejected with TypeError at raw FFI boundary
     for bad_type_samples in ("bad", b"\x00\x01", bytearray(b"\x00\x01"), None, 123):
-        with pytest.raises(TypeError):
-            _play_samples(bad_type_samples, 44_100, 1)
+        expect(lambda s=bad_type_samples: _play_samples(s, 44_100, 1)).to_raise(
+            TypeError
+        )
 
     # OverflowError on oversized __len__() propagates untouched in O(1)
     t0 = time.monotonic()
-    with pytest.raises(OverflowError):
-        _play_samples(_ExplodingLenSequence(), 44_100, 1)
-    with pytest.raises(OverflowError):
-        _play_samples(range(1 << 100), 44_100, 1)
+    expect(lambda: _play_samples(_ExplodingLenSequence(), 44_100, 1)).to_raise(
+        OverflowError
+    )
+    expect(lambda: _play_samples(range(1 << 100), 44_100, 1)).to_raise(OverflowError)
     assert time.monotonic() - t0 < 1.0
 
     # Custom iterator exception propagates untouched instead of ValueError
@@ -178,8 +191,9 @@ def test_hostile_native_ffi_boundary_guards() -> None:
         def __next__(self) -> int:
             raise RuntimeError("iterator boom")
 
-    with pytest.raises(RuntimeError, match="iterator boom"):
-        _play_samples(_BrokenIterator(), 44_100, 1)
+    expect(lambda: _play_samples(_BrokenIterator(), 44_100, 1)).to_raise(
+        RuntimeError, "iterator boom"
+    )
 
     # Sample bounds and O(1) pre-flight size cap at raw FFI boundary
     for bad_samples in (
@@ -194,28 +208,46 @@ def test_hostile_native_ffi_boundary_guards() -> None:
         (0 for _ in range(601)),
     ):
         rate = 1 if isinstance(bad_samples, Iterator) else 44_100
-        with pytest.raises(ValueError):
-            _play_samples(bad_samples, rate, 1)
+        expect(lambda s=bad_samples, r=rate: _play_samples(s, r, 1)).to_raise(
+            ValueError
+        )
 
 
-def test_hostile_play_pcm_buffer_rejects_bad_bit_depth_and_bad_native_report(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_hostile_play_pcm_buffer_rejects_bad_bit_depth_and_bad_native_report() -> None:
     bad_buf = SimpleNamespace(
         samples=[0],
         pcm_format=SimpleNamespace(
             sample_rate_hz=44_100, channel_count=1, bit_depth=24
         ),
     )
-    with pytest.raises(ValueError, match="16-bit"):
-        play_pcm_buffer(bad_buf)
+    expect(lambda: play_pcm_buffer(bad_buf)).to_raise(ValueError, "16-bit")
 
-    monkeypatch.setattr(
+    with patch_attr(
         audio_device_sink_module,
         "_play_samples",
         lambda _s, r, c: (1, r, c, float("nan"), "fake"),
-    )
-    with pytest.raises(audio_device_sink_module.AudioDeviceError, match="non-finite"):
-        play_samples([0], sample_rate_hz=44_100)
+    ):
+        expect(lambda: play_samples([0], sample_rate_hz=44_100)).to_raise(
+            audio_device_sink_module.AudioDeviceError, "non-finite"
+        )
 
     assert MAX_BLOCKING_DURATION_SECONDS == 600.0
+
+
+def register_tests(suite: Suite, prefix: str = "hostile") -> None:
+    """Register all hostile-input tests on ``suite``."""
+    for fn in (
+        test_hostile_cwe_20_bool_rejection_on_int_params,
+        test_hostile_cwe_20_nan_inf_and_overflow_rates,
+        test_hostile_o1_error_formatting_on_huge_integers,
+        test_hostile_cwe_400_preflight_bounds_and_streaming_caps,
+        test_hostile_native_ffi_boundary_guards,
+        test_hostile_play_pcm_buffer_rejects_bad_bit_depth_and_bad_native_report,
+    ):
+        suite.add(f"{prefix}/{fn.__name__}", wrap_test(fn))
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))

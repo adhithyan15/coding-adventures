@@ -1,8 +1,7 @@
 """Cursor API — execute, fetch, iteration, description, rowcount."""
 
-import pytest
-
 import mini_sqlite
+from _harness import raises
 
 
 def _seeded():
@@ -92,7 +91,7 @@ def test_cursor_close_blocks_further_use():
     conn = _seeded()
     cur = conn.cursor()
     cur.close()
-    with pytest.raises(mini_sqlite.ProgrammingError):
+    with raises(mini_sqlite.ProgrammingError):
         cur.execute("SELECT 1")
 
 
@@ -100,7 +99,7 @@ def test_closed_connection_blocks_cursor_use():
     conn = _seeded()
     cur = conn.cursor()
     conn.close()
-    with pytest.raises(mini_sqlite.ProgrammingError):
+    with raises(mini_sqlite.ProgrammingError):
         cur.execute("SELECT 1")
 
 
@@ -158,7 +157,7 @@ def test_parameterised_insert_with_named_params():
 
 def test_named_params_missing_key_raises_programming_error():
     conn = _seeded()
-    with pytest.raises(mini_sqlite.ProgrammingError, match=":dept"):
+    with raises(mini_sqlite.ProgrammingError, match=":dept"):
         conn.execute(
             "SELECT * FROM employees WHERE dept = :dept", {"other": "eng"},
         )

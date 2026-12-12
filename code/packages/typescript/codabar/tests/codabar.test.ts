@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import {
   VERSION,
   InvalidCodabarInputError,
@@ -7,6 +7,16 @@ import {
   expandCodabarRuns,
   drawCodabar,
 } from "../src/index.js";
+
+function expectThrows(fn: () => unknown, ErrorClass: new (message: string) => Error): void {
+  let caught: unknown;
+  try {
+    fn();
+  } catch (err) {
+    caught = err;
+  }
+  expect(caught instanceof ErrorClass).toBe(true);
+}
 
 describe("VERSION", () => {
   it("stays at 0.1.0", () => {
@@ -24,15 +34,17 @@ describe("normalizeCodabar()", () => {
   });
 
   it("rejects invalid body characters", () => {
-    expect(() => normalizeCodabar("40*56")).toThrow(InvalidCodabarInputError);
+    expectThrows(() => normalizeCodabar("40*56"), InvalidCodabarInputError);
   });
 });
 
 describe("encodeCodabar()", () => {
   it("marks the outer symbols as start and stop", () => {
     const encoded = encodeCodabar("40156");
-    expect(encoded[0]).toMatchObject({ char: "A", role: "start" });
-    expect(encoded[encoded.length - 1]).toMatchObject({ char: "A", role: "stop" });
+    expect(encoded[0].char).toBe("A");
+    expect(encoded[0].role).toBe("start");
+    expect(encoded[encoded.length - 1].char).toBe("A");
+    expect(encoded[encoded.length - 1].role).toBe("stop");
   });
 });
 

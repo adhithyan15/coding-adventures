@@ -30,7 +30,7 @@
  *   = 0xE3A00001
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import {
   encodeDataProcessing,
   encodeBranch,

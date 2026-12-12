@@ -15,7 +15,7 @@ prove the whole stack composes as intended.
 
 from __future__ import annotations
 
-import pytest
+from _harness import raises
 from macsyma_compiler import compile_macsyma
 from macsyma_parser import parse_macsyma
 from symbolic_ir import (
@@ -79,7 +79,7 @@ def test_strict_user_function_two_args() -> None:
 
 
 def test_strict_undefined_raises() -> None:
-    with pytest.raises(NameError):
+    with raises(NameError):
         run_strict("x + 1;")
 
 

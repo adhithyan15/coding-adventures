@@ -1,0 +1,11 @@
+[package]
+name = "indian-wind-bowed-reed"
+version = "0.1.0"
+edition = "2021"
+description = "IND03: Physical, formant, and waveguide models for Indian wind, bowed, and free-reed instruments (Bansuri, Shehnai, Harmonium, Sarangi)"
+license = "MIT"
+readme = "README.md"
+
+[dependencies]
+
+[dev-dependencies]

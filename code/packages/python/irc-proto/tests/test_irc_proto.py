@@ -11,7 +11,11 @@ Coverage target: 95%+.  Every branch in parse() and serialize() is exercised.
 
 from __future__ import annotations
 
-import pytest
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from typing import Any
+
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
 
 from irc_proto import (
     Message,
@@ -236,20 +240,20 @@ class TestParseErrors:
     """Lines that cannot be parsed must raise ParseError."""
 
     def test_empty_line_raises(self) -> None:
-        with pytest.raises(ParseError):
+        with _raises(ParseError):
             parse("")
 
     def test_whitespace_only_raises(self) -> None:
-        with pytest.raises(ParseError):
+        with _raises(ParseError):
             parse("   ")
 
     def test_single_space_raises(self) -> None:
-        with pytest.raises(ParseError):
+        with _raises(ParseError):
             parse(" ")
 
     def test_prefix_only_no_command_raises(self) -> None:
         # A line with only a prefix and nothing after is malformed.
-        with pytest.raises(ParseError):
+        with _raises(ParseError):
             parse(":irc.local")
 
 
@@ -373,3 +377,46 @@ class TestRoundTrip:
     def test_roundtrip_join(self) -> None:
         msg = self._roundtrip("JOIN #general")
         assert msg == Message(None, "JOIN", ["#general"])
+
+
+@contextmanager
+def _raises(
+    exc_type: type[BaseException] | tuple[type[BaseException], ...],
+) -> Iterator[None]:
+    try:
+        yield
+    except exc_type:
+        return
+    raise AssertionError(f"Expected {exc_type} to be raised")
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    """Adapt a plain assertion test function to a ``Suite`` callback."""
+
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def build_suite() -> Suite:
+    """Collect all irc-proto tests into a deterministic ``Suite``."""
+    suite = Suite()
+    for name, obj in list(globals().items()):
+        if name.startswith("Test") and isinstance(obj, type):
+            for method_name, member in obj.__dict__.items():
+                if method_name.startswith("test_") and callable(member):
+
+                    def _call(cls: type[Any] = obj, m: str = method_name) -> None:
+                        getattr(cls(), m)()
+
+                    suite.add(f"{obj.__name__}.{method_name}", _wrap(_call))
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))

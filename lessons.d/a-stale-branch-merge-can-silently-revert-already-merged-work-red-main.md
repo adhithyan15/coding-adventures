@@ -1,3 +1,7 @@
+---
+category: Repo policy / workflow reminders
+---
+
 # A stale-branch merge can silently REVERT already-merged work → red main from two green PRs
 
 **Symptom:** `main` stopped compiling. `spreadsheet-core-wasm` 0.15 (SSIO PR4

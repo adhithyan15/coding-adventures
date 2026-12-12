@@ -127,12 +127,11 @@ class TestMultiRowAnchorRejection:
     """Multi-row VALUES anchor should fail with a clear, actionable error."""
 
     def test_multi_row_values_anchor_rejected(self) -> None:
-        import pytest
-
+        from _harness import raises
         from mini_sqlite import errors as mini_errors
 
         mini = mini_sqlite.connect(":memory:")
-        with pytest.raises(mini_errors.ProgrammingError, match="multi-row VALUES"):
+        with raises(mini_errors.ProgrammingError, match="multi-row VALUES"):
             mini.execute(
                 "WITH RECURSIVE c(n) AS ("
                 "  VALUES(1), (2)"

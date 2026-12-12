@@ -1,3 +1,7 @@
+---
+category: C#
+---
+
 # Exclude nested test sources from C# library projects
 
 The generated C# DER ASN.1 library project used SDK default globbing, so its

@@ -22,7 +22,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-import pytest
+from _harness import raises
 
 SPEC_FILE = str(Path(__file__).parent.parent / "split.json")
 
@@ -158,15 +158,15 @@ class TestGenerateSuffix:
 
     def test_overflow_raises(self) -> None:
         """Exceeding suffix space raises ValueError."""
-        with pytest.raises(ValueError, match="exhausted"):
+        with raises(ValueError, match="exhausted"):
             generate_suffix(676, 2)  # 26*26 = 676 is too many.
 
     def test_numeric_overflow(self) -> None:
-        with pytest.raises(ValueError, match="exhausted"):
+        with raises(ValueError, match="exhausted"):
             generate_suffix(100, 2, numeric=True)
 
     def test_hex_overflow(self) -> None:
-        with pytest.raises(ValueError, match="exhausted"):
+        with raises(ValueError, match="exhausted"):
             generate_suffix(256, 2, hexadecimal=True)
 
 

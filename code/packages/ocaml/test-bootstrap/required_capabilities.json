@@ -1,0 +1,32 @@
+{
+  "$schema": "https://raw.githubusercontent.com/adhithyan15/coding-adventures/main/code/specs/schemas/required_capabilities.schema.json",
+  "version": 1,
+  "package": "ocaml/test-bootstrap",
+  "capabilities": [
+    {
+      "category": "fs",
+      "action": "list",
+      "target": "*",
+      "justification": "CLI binary only: bin/self_corpus_runner.ml calls Sys.file_exists while walking ancestor directories to locate code/specs/fixtures/test-bootstrap-v1/cases.tfv. The library performs no filesystem access."
+    },
+    {
+      "category": "fs",
+      "action": "read",
+      "target": "*",
+      "justification": "CLI binary only: bin/self_corpus_runner.ml reads code/specs/fixtures/test-bootstrap-v1/cases.tfv via In_channel.with_open_bin. The library performs no filesystem access."
+    },
+    {
+      "category": "stdout",
+      "action": "write",
+      "target": "*",
+      "justification": "Harness.run_main and bin/self_corpus_runner.ml write TAP v14 output to stdout and CLI diagnostics to stderr via Out_channel. Pure Harness.run accepts caller-supplied callbacks."
+    },
+    {
+      "category": "thread",
+      "action": "spawn",
+      "target": "*",
+      "justification": "Test code only: the suite calls Domain.spawn to prove that concurrent charges to one budget tree are atomic, that a spawned domain inherits the ambient scope, and that a domain outliving its scope holds a spent handle (its checks are property-exhausted). The library itself spawns nothing."
+    }
+  ],
+  "justification": "In-memory L0/L1/L2 test bootstrap library. Core modules perform no filesystem, network, process, or environment access (the CI flag is a parameter); Harness.run_main writes TAP v14 output, bin/self_corpus_runner.ml reads cases.tfv from the checkout, and tests spawn in-process domains."
+}

@@ -11,9 +11,10 @@ Covers:
   - udiv64 / sdiv64
 """
 
-import pytest
+from coding_adventures_test_bootstrap import Suite, run_main
+from conftest import register_module_tests
+
 from aarch64_gatelevel.alu import (
-    ALUResult64,
     add32,
     add64,
     and32,
@@ -42,7 +43,6 @@ from aarch64_gatelevel.alu import (
     xor64,
 )
 from aarch64_gatelevel.bits import bits_to_int, int_to_bits
-
 
 # ── add64 ─────────────────────────────────────────────────────────────────────
 
@@ -481,3 +481,14 @@ def test_sdiv64_zero_divisor():
     b = int_to_bits(0, 64)
     r = sdiv64(a, b)
     assert bits_to_int(r) == 0
+
+
+def register_tests(suite: Suite, prefix: str = "alu") -> None:
+    """Register all ALU tests on ``suite``."""
+    register_module_tests(suite, prefix, globals())
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))

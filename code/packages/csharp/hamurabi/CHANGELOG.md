@@ -5,6 +5,11 @@ All notable changes to the `CodingAdventures.Hamurabi.CSharp` package will be do
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+- Ported test suite (including `hamurabi-v1` corpus conformance checks) off xUnit and coverlet onto `CodingAdventures.TestBootstrap.L0` (TAP v14).
+
 ## 0.1.0 — 2026-11-15
 
 ### Added

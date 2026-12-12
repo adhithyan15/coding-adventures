@@ -7,10 +7,46 @@ tests but targets the JVM backend.
 
 from __future__ import annotations
 
-import pytest
+import re
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from typing import Any
 from unittest.mock import patch
 
+from coding_adventures_test_bootstrap import (
+    PASS,
+    Ctx,
+    HarnessVerdict,
+    Suite,
+    run_main,
+)
+
 from dartmouth_basic_jvm_compiler import BasicError, RunResult, run_basic
+
+
+class _ExcInfo:
+    """Captured exception container for ``_raises``."""
+
+    value: BaseException | None = None
+
+
+@contextmanager
+def _raises(
+    exc_type: type[BaseException] | tuple[type[BaseException], ...],
+    match: str | None = None,
+) -> Iterator[_ExcInfo]:
+    """Assert that the enclosed block raises ``exc_type`` (matching ``match``)."""
+    info = _ExcInfo()
+    try:
+        yield info
+    except exc_type as exc:
+        if match is not None and re.search(match, str(exc)) is None:
+            raise AssertionError(
+                f"exception {str(exc)!r} did not match {match!r}"
+            ) from exc
+        info.value = exc
+        return
+    raise AssertionError(f"expected {exc_type} to be raised")
 
 
 # ---------------------------------------------------------------------------
@@ -363,17 +399,17 @@ class TestErrors:
     """BasicError is raised for unsupported features and bad input."""
 
     def test_gosub_raises(self) -> None:
-        with pytest.raises(BasicError):
+        with _raises(BasicError):
             run_basic("10 GOSUB 100\n20 END\n100 RETURN\n")
 
     def test_unsupported_char_raises(self) -> None:
-        with pytest.raises(BasicError):
+        with _raises(BasicError):
             run_basic("10 PRINT \"@#$\"\n20 END\n")
 
     def test_parse_error_wraps_as_basic_error(self) -> None:
         """A parser failure in stage 1 is wrapped as BasicError."""
         with patch("dartmouth_basic_parser.parse_dartmouth_basic", side_effect=ValueError("bad input")):
-            with pytest.raises(BasicError, match="parse error"):
+            with _raises(BasicError, match="parse error"):
                 run_basic("10 END\n")
 
     def test_jvm_lowering_error_wraps_as_basic_error(self) -> None:
@@ -382,7 +418,7 @@ class TestErrors:
             "ir_to_jvm_class_file.lower_ir_to_jvm_class_file",
             side_effect=RuntimeError("lowering failed"),
         ):
-            with pytest.raises(BasicError):
+            with _raises(BasicError):
                 run_basic("10 END\n")
 
     def test_runtime_error_wraps_as_basic_error(self) -> None:
@@ -391,7 +427,7 @@ class TestErrors:
             "jvm_runtime.JVMRuntime.run_method",
             side_effect=RuntimeError("execution fault"),
         ):
-            with pytest.raises(BasicError, match="runtime error"):
+            with _raises(BasicError, match="runtime error"):
                 run_basic("10 END\n")
 
     def test_basic_error_from_runtime_propagates_unchanged(self) -> None:
@@ -401,7 +437,7 @@ class TestErrors:
             "jvm_runtime.JVMRuntime.run_method",
             side_effect=original,
         ):
-            with pytest.raises(BasicError) as exc_info:
+            with _raises(BasicError) as exc_info:
                 run_basic("10 END\n")
         assert exc_info.value is original
 
@@ -429,3 +465,50 @@ class TestRunResult:
     def test_halt_address_is_zero(self) -> None:
         result = run_basic("10 END\n")
         assert result.halt_address == 0
+
+
+def _wrap_test(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    """Adapt a zero-argument test method to a ``Suite`` callback."""
+
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def build_suite() -> Suite:
+    """Register every JVM compiler test in deterministic order."""
+    suite = Suite()
+    test_classes: tuple[type[Any], ...] = (
+        TestLet,
+        TestPrintString,
+        TestPrintNumeric,
+        TestForNext,
+        TestIfThen,
+        TestGoto,
+        TestClassicPrograms,
+        TestErrors,
+        TestRunResult,
+    )
+    for test_cls in test_classes:
+        for name in sorted(dir(test_cls)):
+            if not name.startswith("test_"):
+                continue
+            method_obj = getattr(test_cls, name)
+            if callable(method_obj):
+
+                def _call(
+                    cls: type[Any] = test_cls, method_name: str = name
+                ) -> None:
+                    getattr(cls(), method_name)()
+
+                suite.add(f"{test_cls.__name__}/{name}", _wrap_test(_call))
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))

@@ -1,0 +1,4 @@
+go test fuzz v1
+byte('\x00')
+[]byte("FTLC\x02\x010")
+bool(true)

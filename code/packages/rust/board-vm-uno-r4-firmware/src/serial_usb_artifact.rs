@@ -744,7 +744,11 @@ mod tests {
     /// Build the expected text of a relative path the way the planner does, so
     /// the assertion holds on Windows (`\\` separators) as well as Unix.
     fn native_path(parts: &[&str]) -> String {
-        parts.iter().collect::<PathBuf>().to_string_lossy().into_owned()
+        parts
+            .iter()
+            .collect::<PathBuf>()
+            .to_string_lossy()
+            .into_owned()
     }
 
     /// The expected tool path: `dir` joined with `name` plus the host's
@@ -857,8 +861,18 @@ mod tests {
             [
                 "-O",
                 "binary",
-                &native_path(&["target", "thumbv7em-none-eabihf", "release", "uno-r4-wifi-serialusb-server"]),
-                &native_path(&["target", "thumbv7em-none-eabihf", "release", "uno-r4-wifi-serialusb-server.bin"]),
+                &native_path(&[
+                    "target",
+                    "thumbv7em-none-eabihf",
+                    "release",
+                    "uno-r4-wifi-serialusb-server"
+                ]),
+                &native_path(&[
+                    "target",
+                    "thumbv7em-none-eabihf",
+                    "release",
+                    "uno-r4-wifi-serialusb-server.bin"
+                ]),
             ]
         );
     }
@@ -881,7 +895,12 @@ mod tests {
                 "-b",
                 UNO_R4_WIFI_FQBN,
                 "-i",
-                &native_path(&["target", "thumbv7em-none-eabihf", "release", "uno-r4-wifi-serialusb-server.bin"]),
+                &native_path(&[
+                    "target",
+                    "thumbv7em-none-eabihf",
+                    "release",
+                    "uno-r4-wifi-serialusb-server.bin"
+                ]),
                 "--upload-property",
                 "runtime.tools.bossac-1.9.1-arduino5.path=/tmp/arduino-bossa/bin",
             ]
@@ -1100,6 +1119,43 @@ mod tests {
         assert_eq!(
             options.command_plan().unwrap_err(),
             ArtifactCliError::MissingPort("--port is required with --upload")
+        );
+    }
+
+    #[test]
+    fn cli_parser_reports_missing_invalid_and_unknown_arguments() {
+        assert_eq!(
+            parse_artifact_args(["--core"], SerialUsbArtifactOptions::default()).unwrap_err(),
+            ArtifactCliError::MissingValue("--core")
+        );
+        assert_eq!(
+            parse_artifact_args(
+                ["--timeout-ms", "invalid"],
+                SerialUsbArtifactOptions::default()
+            )
+            .unwrap_err(),
+            ArtifactCliError::InvalidNumber {
+                option: "--timeout-ms",
+                value: "invalid".to_string(),
+            }
+        );
+        assert_eq!(
+            parse_artifact_args(["--no-such-option"], SerialUsbArtifactOptions::default())
+                .unwrap_err(),
+            ArtifactCliError::UnknownOption("--no-such-option".to_string())
+        );
+    }
+
+    #[test]
+    fn command_preview_quotes_spaces_and_embedded_single_quotes() {
+        let command = CommandSpec::new("/tool path/cli")
+            .arg("arg with spaces")
+            .arg("a'b")
+            .env("ENV NAME", "value with ' quote");
+
+        assert_eq!(
+            command.shell_line(),
+            r#"'ENV NAME'='value with '\'' quote' '/tool path/cli' 'arg with spaces' 'a'\''b'"#
         );
     }
 

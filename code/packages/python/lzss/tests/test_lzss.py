@@ -1,8 +1,12 @@
 """Tests for coding_adventures_lzss — LZSS compression algorithm (CMP02)."""
 
-import struct
+from __future__ import annotations
 
-import pytest
+import struct
+from functools import partial
+
+from _harness import wrap_test
+from coding_adventures_test_bootstrap import Suite
 
 from coding_adventures_lzss import (
     Literal,
@@ -206,8 +210,8 @@ class TestRoundTrip:
         data = b"\xff" * 10000
         assert rt(data) == data
 
-    @pytest.mark.parametrize("n", [1, 10, 100, 1000])
-    def test_various_lengths(self, n: int) -> None:
+    @staticmethod
+    def check_various_lengths(n: int) -> None:
         data = bytes(i % 256 for i in range(n))
         assert rt(data) == data
 
@@ -295,3 +299,12 @@ class TestCompressionEffectiveness:
         data = b"ABCDEF" * 500  # 3000 bytes
         compressed = compress(data)
         assert len(compressed) < len(data) // 2
+
+
+def register_parametrized(suite: Suite) -> None:
+    """Register parametrized length tests."""
+    for n in (1, 10, 100, 1000):
+        suite.add(
+            f"test_lzss/TestRoundTrip.test_various_lengths/{n}",
+            wrap_test(partial(TestRoundTrip.check_various_lengths, n)),
+        )

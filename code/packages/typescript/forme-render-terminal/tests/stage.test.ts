@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import {
   Kinds,
   streamOf,
@@ -22,6 +22,45 @@ import {
 import { emptyStyleDocument, sel, styleRuleId } from "@coding-adventures/forme-style-ir";
 import { createOutputProvenance } from "@coding-adventures/forme-identity";
 import renderTerminal, { packageTerminal } from "../src/index.js";
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function expectMatchObject(actual: unknown, expected: Record<string, unknown>): void {
+  expect(isPlainObject(actual)).toBe(true);
+  const record = actual as Record<string, unknown>;
+  for (const [key, value] of Object.entries(expected)) {
+    if (isPlainObject(value) && isPlainObject(record[key])) {
+      expectMatchObject(record[key], value);
+    } else {
+      expect(record[key]).toEqual(value);
+    }
+  }
+}
+
+async function expectRejects(
+  promise: Promise<unknown>,
+  expected?: string | RegExp,
+): Promise<void> {
+  let caught: unknown;
+  let threw = false;
+  try {
+    await promise;
+  } catch (err) {
+    threw = true;
+    caught = err;
+  }
+  expect(threw).toBe(true);
+  if (expected !== undefined) {
+    const msg = caught instanceof Error ? caught.message : String(caught);
+    if (typeof expected === "string") {
+      expect(msg).toContain(expected);
+    } else {
+      expect(expected.test(msg)).toBe(true);
+    }
+  }
+}
 
 const ID = "00000000-0000-7000-8000-000000000001" as ContentNode["identity"];
 const REV = ("blake2b:" + "1".repeat(64)) as ContentNode["revision"];
@@ -92,7 +131,7 @@ describe("render-terminal stage", () => {
     const output = renderTerminal.run(values([node()]) as never, { style: theme, interactivity } as never, context()) as AsyncIterable<TerminalBuffer>;
     for await (const item of output) result.push(item);
     expect(result).toHaveLength(1);
-    expect(result[0]!.text).toMatch(/\u001b\[1mHello\[31m\n\n\u001b\[0m/);
+    expect(/\u001b\[1mHello\[31m\n\n\u001b\[0m/.test(result[0]!.text)).toBe(true);
     expect(result[0]!.text).toContain("Fallback");
     expect(result[0]!.text).not.toContain("<script>");
     expect(result[0]!.usedStyle).toEqual(["heading", "strong"]);
@@ -106,13 +145,13 @@ describe("render-terminal stage", () => {
     const consume = async (input: ContentNode, style = theme) => {
       for await (const _ of renderTerminal.run(values([input]) as never, { style } as never, context()) as AsyncIterable<unknown>) { /* drain */ }
     };
-    await expect(consume(unrouted)).rejects.toThrow(/no route/);
+    await expectRejects(consume(unrouted), /no route/);
     const hostilePath = { ...unrouted, sourcePath: "bad\u001b]52;c;x\u0007\u202E.md" };
     let message = "";
     try { await consume(hostilePath); } catch (error) { message = (error as Error).message; }
     expect(message).toContain("bad\\u{1b}]52;c;x\\u{7}\\u{202e}.md");
-    expect(message).not.toMatch(/[\u001b\u0007\u202e]/);
-    await expect(consume(node(), { ...theme, theme: "missing" })).rejects.toThrow(/unresolved/);
+    expect(/[\u001b\u0007\u202e]/.test(message)).toBe(false);
+    await expectRejects(consume(node(), { ...theme, theme: "missing" }), /unresolved/);
   });
 
   it("renders every portable Document AST family", async () => {
@@ -158,40 +197,41 @@ describe("render-terminal stage", () => {
     expect(results[0]!.text).toContain("[x] done");
     expect(results[0]!.text).toContain("> quote");
     expect(results[0]!.text).toContain("link <https://example.com[1m>");
-    expect(results[0]!.degradations).toMatchObject([{ code: "raw-node-dropped", format: "latex" }]);
+    expect(results[0]!.degradations).toHaveLength(1);
+    expectMatchObject(results[0]!.degradations[0], { code: "raw-node-dropped", format: "latex" });
   });
 
   it("fails closed on malformed renderer config", async () => {
     const drain = async (config: unknown) => {
       for await (const _ of renderTerminal.run(values([node()]) as never, config as never, context()) as AsyncIterable<unknown>) { /* drain */ }
     };
-    await expect(drain({ unknown: true })).rejects.toThrow(/unknown/);
-    await expect(drain({ activeStyleContexts: "screen" })).rejects.toThrow(/bounded array/);
-    await expect(drain({ interactivity: "bad" })).rejects.toThrow(/bounded array/);
-    await expect(drain({ interactivity: [{ route: "bad", document: interactivity[0]!.document }] })).rejects.toThrow(/route is invalid/);
-    await expect(drain({ interactivity: [interactivity[0], interactivity[0]] })).rejects.toThrow(/duplicate interactivity route/);
-    await expect(drain({ activeStyleContexts: ["x".repeat(129)] })).rejects.toThrow(/bounded string/);
+    await expectRejects(drain({ unknown: true }), /unknown/);
+    await expectRejects(drain({ activeStyleContexts: "screen" }), /bounded array/);
+    await expectRejects(drain({ interactivity: "bad" }), /bounded array/);
+    await expectRejects(drain({ interactivity: [{ route: "bad", document: interactivity[0]!.document }] }), /route is invalid/);
+    await expectRejects(drain({ interactivity: [interactivity[0], interactivity[0]] }), /duplicate interactivity route/);
+    await expectRejects(drain({ activeStyleContexts: ["x".repeat(129)] }), /bounded string/);
     const accessor = {} as Record<string, unknown>;
     Object.defineProperty(accessor, "style", { get: () => theme });
-    await expect(drain(accessor)).rejects.toThrow(/accessor/);
+    await expectRejects(drain(accessor), /accessor/);
     const symbolConfig = {};
     Object.defineProperty(symbolConfig, Symbol("hidden"), { get: () => { throw new Error("must not run"); } });
-    await expect(drain(symbolConfig)).resolves.toBeUndefined();
+    expect(await drain(symbolConfig)).toBeUndefined();
     const sparse = new Array(1);
-    await expect(drain({ activeStyleContexts: sparse })).rejects.toThrow(/data element/);
+    await expectRejects(drain({ activeStyleContexts: sparse }), /data element/);
     const arrayAccessor: unknown[] = [];
     Object.defineProperty(arrayAccessor, "0", { get: () => "screen" });
     Object.defineProperty(arrayAccessor, "length", { value: 1 });
-    await expect(drain({ activeStyleContexts: arrayAccessor })).rejects.toThrow(/data element/);
-    await expect(drain({ activeStyleContexts: ["screen"] })).resolves.toBeUndefined();
+    await expectRejects(drain({ activeStyleContexts: arrayAccessor }), /data element/);
+    expect(await drain({ activeStyleContexts: ["screen"] })).toBeUndefined();
     const cycle: any = {};
     cycle.self = cycle;
-    await expect(drain({ style: cycle })).rejects.toThrow(/cycles/);
-    await expect(drain({ style: new Date() })).rejects.toThrow(/plain objects/);
-    await expect(drain({ ["x".repeat(257)]: true })).rejects.toThrow(/unsafe field name/);
+    await expectRejects(drain({ style: cycle }), /cycles/);
+    await expectRejects(drain({ style: new Date() }), /plain objects/);
+    await expectRejects(drain({ ["x".repeat(257)]: true }), /unsafe field name/);
     const namedArray = ["screen"];
     Object.defineProperty(namedArray, "x".repeat(33), { enumerable: true, value: true });
-    await expect(drain({ activeStyleContexts: namedArray })).rejects.toThrow(/unsafe array property/);
+    await expectRejects(drain({ activeStyleContexts: namedArray }), /unsafe array property/);
   });
 
   it("rejects malformed ContentNode and Document AST shapes at the boundary", async () => {
@@ -214,8 +254,8 @@ describe("render-terminal stage", () => {
       { ...node(), document: { type: "table", align: ["diagonal"], children: [] } },
       { ...node(), document: { type: "autolink", destination: "x", isEmail: "yes" } },
     ];
-    for (const value of invalid) await expect(drain(value)).rejects.toThrow(/forme-render-terminal/);
-    await expect(drain({ ...node(), frontmatter: { ["x".repeat(257)]: true } })).rejects.toThrow(/unsafe field name/);
+    for (const value of invalid) await expectRejects(drain(value), /forme-render-terminal/);
+    await expectRejects(drain({ ...node(), frontmatter: { ["x".repeat(257)]: true } }), /unsafe field name/);
   });
 
   it("bounds adversarial document and raw-HTML structure", async () => {
@@ -224,18 +264,18 @@ describe("render-terminal stage", () => {
     };
     let child: any = { type: "text", value: "deep" };
     for (let index = 0; index < 514; index++) child = { type: "strong", children: [child] };
-    await expect(drain({ ...node(), document: { type: "document", children: [child] } } as ContentNode)).rejects.toThrow(/structural limit/);
+    await expectRejects(drain({ ...node(), document: { type: "document", children: [child] } } as ContentNode), /structural limit/);
     const hugeRaw = { ...node(), document: { type: "document", children: [
       { type: "raw_block", format: "html", value: `<p>${"x".repeat(1_048_576)}</p>` },
     ] } } as ContentNode;
-    await expect(drain(hugeRaw)).rejects.toThrow(/raw HTML exceeds/);
+    await expectRejects(drain(hugeRaw), /raw HTML exceeds/);
   });
 
   it("requires each configured island fallback exactly once", async () => {
     const drain = async () => {
       for await (const _ of renderTerminal.run(values([{ ...node(), document: { type: "document", children: [] } }]) as never, { interactivity } as never, context()) as AsyncIterable<unknown>) { /* drain */ }
     };
-    await expect(drain()).rejects.toThrow(/fallback id.*0 matches/);
+    await expectRejects(drain(), /fallback id.*0 matches/);
   });
 
   it("does not count removed script or style elements as island fallbacks", async () => {
@@ -245,7 +285,7 @@ describe("render-terminal stage", () => {
     const drain = async () => {
       for await (const _ of renderTerminal.run(values([scripted]) as never, { interactivity } as never, context()) as AsyncIterable<unknown>) { /* drain */ }
     };
-    await expect(drain()).rejects.toThrow(/fallback id.*0 matches/);
+    await expectRejects(drain(), /fallback id.*0 matches/);
   });
 
   it("snapshots hostile content without invoking accessors and strips presentation controls", async () => {
@@ -254,8 +294,8 @@ describe("render-terminal stage", () => {
     const drain = async (input: unknown) => {
       for await (const _ of renderTerminal.run(values([input]) as never, {} as never, context()) as AsyncIterable<unknown>) { /* drain */ }
     };
-    await expect(drain(getter)).rejects.toThrow(/accessor/);
-    await expect(drain(new Proxy(node(), {}))).rejects.toThrow(/descriptor-safe JSON/);
+    await expectRejects(drain(getter), /accessor/);
+    await expectRejects(drain(new Proxy(node(), {})), /descriptor-safe JSON/);
 
     const controlled = { ...node(), assetRefs: [], document: { type: "document", children: [
       { type: "text", value: "before\roverwrite\u202Eafter\u2066" },
@@ -268,7 +308,8 @@ describe("render-terminal stage", () => {
     ] } } as ContentNode;
     const rawResults: TerminalBuffer[] = [];
     for await (const item of renderTerminal.run(values([rawFormat]) as never, {} as never, context()) as AsyncIterable<TerminalBuffer>) rawResults.push(item);
-    expect(rawResults[0]!.degradations[0]).toMatchObject({ format: "html", message: expect.not.stringMatching(/[\u001b\u202e]/) });
+    expectMatchObject(rawResults[0]!.degradations[0], { format: "html" });
+    expect(/[\u001b\u202e]/.test(rawResults[0]!.degradations[0]!.message)).toBe(false);
   });
 
   it("binds output provenance to style and terminal bytes", async () => {
@@ -304,18 +345,18 @@ describe("package-terminal stage", () => {
       route: "/same", text: "x", usedStyle: [], usedAssets: [], degradations: [],
       revision: REV, provenance: PROVENANCE,
     };
-    await expect(packageTerminal.run(values([buffer, buffer]) as never, {} as never, context())).rejects.toThrow(/duplicate route/);
-    await expect(packageTerminal.run(values([buffer]) as never, { root: "../escape" } as never, context())).rejects.toThrow(/root/);
-    await expect(packageTerminal.run(values([{ ...buffer, route: "/../escape" }]) as never, {} as never, context())).rejects.toThrow(/unsafe/);
-    await expect(packageTerminal.run(values([{ ...buffer, route: "/CON" }]) as never, {} as never, context())).rejects.toThrow(/unsafe portable path/);
-    await expect(packageTerminal.run(values([{ ...buffer, route: "/trail." }]) as never, {} as never, context())).rejects.toThrow(/unsafe portable path/);
-    await expect(packageTerminal.run(values([{ ...buffer, route: `/${"x".repeat(240)}` }]) as never, {} as never, context())).rejects.toThrow(/unsafe portable path/);
-    await expect(packageTerminal.run(values([{ ...buffer, route: "/Same" }, { ...buffer, route: "/same" }]) as never, {} as never, context())).rejects.toThrow(/portable path collision/);
-    await expect(packageTerminal.run(values([{ ...buffer, route: "/foo" }, { ...buffer, route: "/foo.ansi/bar" }]) as never, {} as never, context())).rejects.toThrow(/portable path collision/);
-    await expect(packageTerminal.run(values([buffer]) as never, { root: "NUL" } as never, context())).rejects.toThrow(/unsafe portable path/);
+    await expectRejects(packageTerminal.run(values([buffer, buffer]) as never, {} as never, context()), /duplicate route/);
+    await expectRejects(packageTerminal.run(values([buffer]) as never, { root: "../escape" } as never, context()), /root/);
+    await expectRejects(packageTerminal.run(values([{ ...buffer, route: "/../escape" }]) as never, {} as never, context()), /unsafe/);
+    await expectRejects(packageTerminal.run(values([{ ...buffer, route: "/CON" }]) as never, {} as never, context()), /unsafe portable path/);
+    await expectRejects(packageTerminal.run(values([{ ...buffer, route: "/trail." }]) as never, {} as never, context()), /unsafe portable path/);
+    await expectRejects(packageTerminal.run(values([{ ...buffer, route: `/${"x".repeat(240)}` }]) as never, {} as never, context()), /unsafe portable path/);
+    await expectRejects(packageTerminal.run(values([{ ...buffer, route: "/Same" }, { ...buffer, route: "/same" }]) as never, {} as never, context()), /portable path collision/);
+    await expectRejects(packageTerminal.run(values([{ ...buffer, route: "/foo" }, { ...buffer, route: "/foo.ansi/bar" }]) as never, {} as never, context()), /portable path collision/);
+    await expectRejects(packageTerminal.run(values([buffer]) as never, { root: "NUL" } as never, context()), /unsafe portable path/);
     const longRoot = Array(10).fill("r".repeat(203)).join("/");
-    await expect(packageTerminal.run(values([buffer]) as never, { root: longRoot } as never, context())).rejects.toThrow(/2048-character/);
-    await expect(packageTerminal.run(values([buffer]) as never, { extra: true } as never, context())).rejects.toThrow(/unknown/);
+    await expectRejects(packageTerminal.run(values([buffer]) as never, { root: longRoot } as never, context()), /2048-character/);
+    await expectRejects(packageTerminal.run(values([buffer]) as never, { extra: true } as never, context()), /unknown/);
   });
 
   it("snapshots hostile buffers and enforces per-file limits before packaging", async () => {
@@ -325,16 +366,16 @@ describe("package-terminal stage", () => {
     };
     const hostile: any = { ...buffer, degradations: [{ code: "raw-node-dropped", format: "html", nodePath: [], message: "x" }] };
     Object.defineProperty(hostile.degradations[0], "toJSON", { enumerable: true, value: () => { throw new Error("must not run"); } });
-    await expect(packageTerminal.run(values([hostile]) as never, {} as never, context())).rejects.toThrow(/descriptor-safe JSON/);
-    await expect(packageTerminal.run(values([{ ...buffer, text: "x".repeat(8_388_609) }]) as never, {} as never, context())).rejects.toThrow(/8 MiB limit/);
-    await expect(packageTerminal.run(values([{ ...buffer, usedStyle: [3] }]) as never, {} as never, context())).rejects.toThrow(/usedStyle/);
-    await expect(packageTerminal.run(values([{ ...buffer, usedAssets: ["bad"] }]) as never, {} as never, context())).rejects.toThrow(/usedAssets/);
-    await expect(packageTerminal.run(values([{ ...buffer, degradations: [{ code: "unknown", message: "x" }] }]) as never, {} as never, context())).rejects.toThrow(/code is unknown/);
-    await expect(packageTerminal.run(values([{ ...buffer, provenance: { ...buffer.provenance, revision: "bad" } }]) as never, {} as never, context())).rejects.toThrow(/revision is invalid/);
-    await expect(packageTerminal.run(values([{ ...buffer, provenance: { contributors: PROVENANCE.contributors, revision: REV } }]) as never, {} as never, context())).rejects.toThrow(/not canonical/);
-    await expect(packageTerminal.run(values([{ ...buffer, text: "safe\u001b]52;c;bad\u0007" }]) as never, {} as never, context())).rejects.toThrow(/non-SGR/);
-    await expect(packageTerminal.run(values([{ ...buffer, text: "safe\rspoof" }]) as never, {} as never, context())).rejects.toThrow(/presentation controls/);
-    await expect(packageTerminal.run(values([{ ...buffer, text: "\ud800" }]) as never, {} as never, context())).rejects.toThrow(/malformed Unicode/);
+    await expectRejects(packageTerminal.run(values([hostile]) as never, {} as never, context()), /descriptor-safe JSON/);
+    await expectRejects(packageTerminal.run(values([{ ...buffer, text: "x".repeat(8_388_609) }]) as never, {} as never, context()), /8 MiB limit/);
+    await expectRejects(packageTerminal.run(values([{ ...buffer, usedStyle: [3] }]) as never, {} as never, context()), /usedStyle/);
+    await expectRejects(packageTerminal.run(values([{ ...buffer, usedAssets: ["bad"] }]) as never, {} as never, context()), /usedAssets/);
+    await expectRejects(packageTerminal.run(values([{ ...buffer, degradations: [{ code: "unknown", message: "x" }] }]) as never, {} as never, context()), /code is unknown/);
+    await expectRejects(packageTerminal.run(values([{ ...buffer, provenance: { ...buffer.provenance, revision: "bad" } }]) as never, {} as never, context()), /revision is invalid/);
+    await expectRejects(packageTerminal.run(values([{ ...buffer, provenance: { contributors: PROVENANCE.contributors, revision: REV } }]) as never, {} as never, context()), /not canonical/);
+    await expectRejects(packageTerminal.run(values([{ ...buffer, text: "safe\u001b]52;c;bad\u0007" }]) as never, {} as never, context()), /non-SGR/);
+    await expectRejects(packageTerminal.run(values([{ ...buffer, text: "safe\rspoof" }]) as never, {} as never, context()), /presentation controls/);
+    await expectRejects(packageTerminal.run(values([{ ...buffer, text: "\ud800" }]) as never, {} as never, context()), /malformed Unicode/);
     let diagnostic = "";
     try {
       await packageTerminal.run(values([{ ...buffer, route: `/${"x".repeat(5_000)}\u001b\u202e` }]) as never, {} as never, context());
@@ -342,8 +383,8 @@ describe("package-terminal stage", () => {
       diagnostic = (error as Error).message;
     }
     expect(diagnostic.length).toBeLessThan(512);
-    expect(diagnostic).toMatch(/unsafe route/);
-    expect(diagnostic).not.toMatch(/[\u001b\u202e]/);
+    expect(/unsafe route/.test(diagnostic)).toBe(true);
+    expect(/[\u001b\u202e]/.test(diagnostic)).toBe(false);
   });
 
   it("supports an empty default-root artifact", async () => {
@@ -370,5 +411,5 @@ it("renders inert canonical fences and rejects unknown or wrongly typed metadata
   const accepted=await consume({...fence,name,info,value:"x\n"});
   expect(accepted.text).toContain("x"); expect(accepted.text).not.toContain(info!);
  }
- for (const bad of [{...fence,name:"other"},{...fence,name:"",info:null},{...fence,info:" C++ <script> "},{...fence,info:""},{...fence,name:null},{...fence,value:"no LF"},{...fence,info:42},{...fence,name:{}},{...fence,value:null},{...fence,extra:true}]) await expect(consume(bad)).rejects.toThrow();
+ for (const bad of [{...fence,name:"other"},{...fence,name:"",info:null},{...fence,info:" C++ <script> "},{...fence,info:""},{...fence,name:null},{...fence,value:"no LF"},{...fence,info:42},{...fence,name:{}},{...fence,value:null},{...fence,extra:true}]) await expectRejects(consume(bad));
 });

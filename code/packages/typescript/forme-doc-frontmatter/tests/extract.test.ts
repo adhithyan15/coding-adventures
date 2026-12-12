@@ -2,7 +2,7 @@
  * extract.test.ts — end-to-end extractFrontmatter.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { extractFrontmatter } from "../src/index.js";
 
 describe("extractFrontmatter — no frontmatter", () => {

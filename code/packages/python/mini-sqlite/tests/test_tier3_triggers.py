@@ -11,7 +11,7 @@ Tests are organised in four classes:
 
 from __future__ import annotations
 
-import pytest  # noqa: F401  (used for pytest.raises)
+from _harness import raises
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -313,7 +313,7 @@ class TestTriggerBackend:
         b = InMemoryBackend()
         d = TriggerDef(name="t1", table="orders", timing="AFTER", event="INSERT", body="SELECT 1")
         b.create_trigger(d)
-        with pytest.raises(TriggerAlreadyExists):
+        with raises(TriggerAlreadyExists):
             b.create_trigger(d)
 
     def test_drop_trigger_removes_from_list(self) -> None:
@@ -333,7 +333,7 @@ class TestTriggerBackend:
         from sql_backend.errors import TriggerNotFound  # type: ignore[import]
 
         b = InMemoryBackend()
-        with pytest.raises(TriggerNotFound):
+        with raises(TriggerNotFound):
             b.drop_trigger("ghost")
 
     def test_drop_trigger_if_exists_no_error(self) -> None:
@@ -599,7 +599,7 @@ class TestTriggerIntegration:
         from mini_sqlite.errors import InternalError  # type: ignore[import]
 
         conn = _make_conn()
-        with pytest.raises(InternalError):
+        with raises(InternalError):
             conn.execute("DROP TRIGGER no_such_trigger")
 
     # ----------------------------------------------------------------
@@ -615,7 +615,7 @@ class TestTriggerIntegration:
             "CREATE TRIGGER recurse AFTER INSERT ON counter FOR EACH ROW "
             "BEGIN INSERT INTO counter VALUES (1) ; END"
         )
-        with pytest.raises(Exception, match="depth"):
+        with raises(Exception, match="depth"):
             conn.execute("INSERT INTO counter VALUES (1)")
 
     # ----------------------------------------------------------------

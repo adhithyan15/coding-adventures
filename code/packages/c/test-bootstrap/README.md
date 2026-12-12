@@ -1,19 +1,62 @@
 # test-bootstrap (C)
 
-The C property-based testing engine, conforming to the shared `pbt-v1` corpus
-(`code/specs/fixtures/pbt-v1`, 25 cases) with exact generator outputs, exact
-shrink minimals **and step counts**. Spec: `code/specs/VER05i-c-pbt-engine.md`.
+The C bootstrap testing suite, containing three self-contained pure ISO C layers:
 
-Pure ISO C17, libc only, no extension and no third-party code. It compiles under
-GCC, Clang and MSVC through the shared [`iso-harness`](../iso-harness/) with
-`-std=c17 -pedantic-errors -Wall -Wextra -Werror`.
+1. **Level 0 Bootstrap Harness & Level 1 Assertions (`test_bootstrap.h`, `tf_*.h`)** —
+   TFV v1 parser/encoder, bit-exact IEEE-754 deep equality, SplitMix64 shuffle &
+   sub-seeds, closed 15-ID failure vocabulary, `setjmp`/`longjmp` panic/assertion
+   containment with `tf_ctx_defer` cleanup, TAP v14 reporter, `TF_EXPECT_*` Level 1
+   assertions, and the 85-case `test-bootstrap-v1` self-corpus evaluator +
+   `tools/self_corpus_runner.c`. Spec: `code/specs/TF01j-c-test-bootstrap.md`.
+2. **Level 2 Property-Based Testing Engine (`pbt.h`)** — conforms to the shared
+   `pbt-v1` corpus (`code/specs/fixtures/pbt-v1`, 25 cases) with exact generator
+   outputs, exact shrink minimals **and step counts**. Spec:
+   `code/specs/VER05i-c-pbt-engine.md`.
+3. **Level 3 Coverage-Guided Fuzz Engine (`fuzz.h`)** — conforms to the shared
+   `fuzz-v1` corpus (`code/specs/fixtures/fuzz-v1`, 25 cases) and to the 820
+   oracle vectors of the Go lane. Spec: `code/specs/VER06j-c-fuzz-engine.md`.
 
-The package also holds the **coverage-guided fuzz engine**, conforming to the
-shared `fuzz-v1` corpus (`code/specs/fixtures/fuzz-v1`, 25 cases) and to the 820
-oracle vectors of the Go lane. Spec: `code/specs/VER06j-c-fuzz-engine.md`. See
-[Fuzzing](#fuzzing) below.
+Pure ISO C11/C17, libc only, no extensions and no third-party code. Compiles under
+GCC, Clang, and MSVC through the shared [`iso-harness`](../iso-harness/) with
+`-std=c17 -pedantic-errors -Wall -Wextra -Werror` (`/permissive- /W4 /WX`).
 
-## What it does
+## Level 0 & Level 1 Quick Example (`test_bootstrap.h`)
+
+```c
+#include "test_bootstrap.h"
+
+static tf_verdict_t test_add(tf_ctx_t *ctx, void *user)
+{
+    (void)ctx;
+    (void)user;
+    TF_EXPECT_EQ_INT(2 + 2, 4);
+    TF_EXPECT_NE_F64_EXACT(0.0, -0.0);
+    return tf_verdict_pass();
+}
+
+int main(int argc, const char *const *argv)
+{
+    tf_suite_t suite;
+    int rc;
+    tf_suite_init(&suite);
+    tf_suite_add(&suite, "math/add", test_add, NULL);
+    rc = tf_run_main(&suite, argc, argv, stdout, stderr);
+    tf_suite_free(&suite);
+    return rc;
+}
+```
+
+Standalone 85-case self-corpus CLI:
+
+```sh
+# Normal run (exits 0, TAP v14 1..85)
+./_build/gcc-self_corpus_runner
+
+# Sabotage negative-control proof (exits 1, checked by warrant_negctl.py)
+python3 ../../../scripts/warrant_negctl.py -- ./_build/gcc-self_corpus_runner --sabotage always-pass
+```
+
+## What the PBT engine does
 
 A property-based test checks a *claim about every input a generator can
 produce*, not one example. The engine:
@@ -39,9 +82,9 @@ produce*, not one example. The engine:
 ```
 
 It sits at L2 of the VER testing pyramid (runtime generative testing), above the
-L0 harness and below the prover.
+L0/L1 harness (`tf_harness.h`, `tf_assert.h`) and below the prover.
 
-## Example
+## Example (PBT)
 
 ```c
 #include <stdio.h>
@@ -85,20 +128,12 @@ int main(void)
 
 ## Things worth knowing
 
-- **Integers** are `pbt_big` (a fixed-limb bignum, up to 1000 bits), because
-  `unsigned __int128` is not ISO C. A `pbt_val` of kind `INT` holds one inline.
-- **Single-threaded.** There is no lock and no global state besides the test
-  seams in `pbt_hooks.h`. The shrink budget is an explicit `pbt_budget *`
-  parameter (pass `NULL` at the top level; a property that wants to run a nested
-  check passes the scope it was handed).
-- **Properties are `const`.** They must not mutate or free the value: the
-  shrinkers hand them views into the working array rather than copies.
-- **Errors are values.** Constructors return `NULL`, entry points return a
-  `PBT_E_*` status, and a refused call yields a *failing* verdict, never a pass.
-- **No timeout.** A property that never returns hangs the run (`property-timeout`
-  is registered but never produced, as in every lane).
-- A fixed `CI` redaction caveat applies: `repro-fnv` is a correlation id, not a
-  secret; it can be brute-forced over a small witness space.
+- **Integers** are `pbt_big` (a fixed-limb bignum, up to 1000 bits) in the PBT engine, and canonical decimal strings up to 1000 digits in the TFV v1 L0 AST (`tf_value_t`).
+- **Single-threaded.** There is no lock and no global state besides the test seams in `pbt_hooks.h` and active-context tracking during `tf_suite_run`. The shrink budget is an explicit `pbt_budget *` parameter.
+- **Properties are `const`.** They must not mutate or free the value: the shrinkers hand them views into the working array rather than copies.
+- **Errors are values.** Constructors return `NULL`, entry points return a `PBT_E_*` status (or `-1` / `tf_verdict_fail` in L0), and a refused call yields a *failing* verdict, never a pass.
+- **No timeout.** A property or L0 test that never returns hangs the run (`property-timeout` is registered but never produced, as in every lane).
+- A fixed `CI` redaction caveat applies: `repro-fnv` is a correlation id, not a secret; it can be brute-forced over a small witness space.
 
 ## Fuzzing
 
@@ -144,34 +179,19 @@ int main(void)
 - **Coverage source.** The default is *caller-reported edges* (`fz_edge`); a run
   that reported none is labelled `black-box-uninstrumented`, never "guided". An
   optional, **non-ISO** unit `src/fuzz_sancov.c` feeds real compiler edges
-  (`-fsanitize-coverage=trace-pc-guard`, label `sancov-trace-pc-guard`): compile
-  only your *target* translation unit with the flag, link `fuzz_sancov.c`, and
-  leave the engine uninstrumented. The pure-ISO build never includes it
-  (`tools/run.sh` has a dedicated step and test).
-- **Crashes are declared, not caught.** A real SIGSEGV or abort cannot be
-  survived portably in ISO C, so in-process signal handling is out of scope: run
-  such a target in a separate process and feed its exit status to
-  `fz_run_outcomes` through your own executor.
+  (`-fsanitize-coverage=trace-pc-guard`, label `sancov-trace-pc-guard`).
+- **Crashes are declared, not caught.** In-process SIGSEGV/SIGABRT handling is
+  out of scope in pure ISO C; L0 tests use `setjmp`/`longjmp` via `tf_ctx_panic`
+  and `TF_EXPECT_*` assertions.
 - **Budgets are sticky.** `fz_tick(h)` / `fz_reserve(h, n)` return nonzero when
-  exhausted and keep doing so; after the target returns, an exhausted handle is a
-  timeout or OOM, never a pass or a crash. Hang protection is cooperative (only
-  `fz_tick` counts); CI still needs an external wall-clock limit.
-- **One handle per execution**, retired after the target returns: a pointer a
-  target kept is inert (and memory-safe) afterwards.
-- **Private output.** The only public failure line is
-  `not ok N - target [fuzz-*:hex8]` (`fz_format_tap_failure`); no input byte or
-  seed ever appears in a report string. Minimal inputs are in the report for
-  explicit access: never log them.
-- **Caps.** Input length, seeds (10,000), crashes (1,000), retained bytes
-  (256 MiB, drops counted), minimisation (campaign-wide) and the corpus
-  runner's `mutate_sequence` work (2^24 bytes actually copied) are all bounded;
-  every allocation is checked and leak-free (an OOM sweep covers the campaign,
-  the minimiser and the corpus runner).
-- Linux links `-lm` (the energy schedule uses `sqrt`).
+  exhausted and keep doing so.
+- **One handle per execution**, retired after the target returns.
+- **Private output.** No input byte or seed ever appears in a report string.
+- Linux links `-lm` for the fuzz energy schedule (`tf_*.c` requires no `-lm`).
 
 ## Building and testing
 
 ```sh
-sh BUILD              # every compiler found, strict ISO, then ASan + UBSan
+sh BUILD              # every compiler found, strict ISO, ASan+UBSan, self_corpus_runner + negctl
 sh tools/coverage.sh  # on-demand llvm-cov report (not a gate)
 ```

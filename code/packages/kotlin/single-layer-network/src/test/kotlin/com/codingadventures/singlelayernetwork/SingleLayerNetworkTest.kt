@@ -1,12 +1,19 @@
 package com.codingadventures.singlelayernetwork
 
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertTrue
+import com.codingadventures.testbootstrapkt.l0.L0Runner
+import com.codingadventures.testbootstrapkt.l0.Suite
+import com.codingadventures.testbootstrapkt.l0.Verdict
+import com.codingadventures.testbootstrapkt.l0.expect
+import kotlin.system.exitProcess
 
-class SingleLayerNetworkTest {
-    @Test
-    fun oneEpochExposesMatrixGradients() {
+fun main(args: Array<String>) {
+    val suite = Suite()
+    registerSingleLayerNetworkTests(suite)
+    exitProcess(L0Runner.runMain(suite, args))
+}
+
+internal fun registerSingleLayerNetworkTests(suite: Suite) {
+    suite.add("single_layer_network/one_epoch_exposes_matrix_gradients") {
         val step = trainOneEpochWithMatrices(
             inputs = arrayOf(doubleArrayOf(1.0, 2.0)),
             targets = arrayOf(doubleArrayOf(3.0, 5.0)),
@@ -15,22 +22,31 @@ class SingleLayerNetworkTest {
             learningRate = 0.1,
         )
 
-        assertEquals(-3.0, step.weightGradients[0][0], 1.0e-6)
-        assertEquals(-10.0, step.weightGradients[1][1], 1.0e-6)
-        assertEquals(0.3, step.nextWeights[0][0], 1.0e-6)
-        assertEquals(1.0, step.nextWeights[1][1], 1.0e-6)
+        expect(step.weightGradients[0][0]).toBeCloseTo(-3.0, 6)
+        expect(step.weightGradients[1][1]).toBeCloseTo(-10.0, 6)
+        expect(step.nextWeights[0][0]).toBeCloseTo(0.3, 6)
+        expect(step.nextWeights[1][1]).toBeCloseTo(1.0, 6)
+        Verdict.PASS
     }
 
-    @Test
-    fun fitLearnsMInputsToNOutputs() {
+    suite.add("single_layer_network/fit_learns_m_inputs_to_n_outputs") {
         val model = SingleLayerNetwork(3, 2)
         val history = model.fit(
-            inputs = arrayOf(doubleArrayOf(0.0, 0.0, 1.0), doubleArrayOf(1.0, 2.0, 1.0), doubleArrayOf(2.0, 1.0, 1.0)),
-            targets = arrayOf(doubleArrayOf(1.0, -1.0), doubleArrayOf(3.0, 2.0), doubleArrayOf(4.0, 1.0)),
+            inputs = arrayOf(
+                doubleArrayOf(0.0, 0.0, 1.0),
+                doubleArrayOf(1.0, 2.0, 1.0),
+                doubleArrayOf(2.0, 1.0, 1.0),
+            ),
+            targets = arrayOf(
+                doubleArrayOf(1.0, -1.0),
+                doubleArrayOf(3.0, 2.0),
+                doubleArrayOf(4.0, 1.0),
+            ),
             learningRate = 0.05,
             epochs = 500,
         )
-        assertTrue(history.last().loss < history.first().loss)
-        assertEquals(2, model.predict(arrayOf(doubleArrayOf(1.0, 1.0, 1.0)))[0].size)
+        expect(history.last().loss).toBeLessThan(history.first().loss)
+        expect(model.predict(arrayOf(doubleArrayOf(1.0, 1.0, 1.0)))[0].size).toBe(2)
+        Verdict.PASS
     }
 }

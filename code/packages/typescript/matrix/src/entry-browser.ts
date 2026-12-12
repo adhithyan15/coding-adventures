@@ -18,7 +18,7 @@ export {
   getMatrixBackend,
   setMatrixBackend,
   resetMatrixBackend,
-} from "./matrix";
+} from "./matrix.js";
 
 // Browser-side: the original pure-TS CpuMatrixBackend, unchanged.
-export { CpuMatrixBackend } from "./backends/cpu-pure-ts";
+export { CpuMatrixBackend } from "./backends/cpu-pure-ts.js";

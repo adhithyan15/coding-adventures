@@ -1,5 +1,2 @@
-uv venv --quiet --clear
-uv pip install -e ../grammar-tools -e ../graph -e ../directed-graph -e ../state-machine -e ../lexer -e ../parser -e ../virtual-machine --quiet
-uv pip install --no-deps -e .[dev] --quiet
-uv pip install pytest pytest-cov ruff mypy --quiet
-uv run --no-project python -m pytest tests/ -v
+REM # build-tool: deps=python/grammar-tools,python/graph,python/directed-graph,python/state-machine,python/lexer,python/parser,python/virtual-machine
+set PYTHONPATH=src;..\test-bootstrap\src;..\grammar-tools\src;..\graph\src;..\directed-graph\src;..\state-machine\src;..\lexer\src;..\parser\src;..\virtual-machine\src;tests&& python tests\run_tests.py

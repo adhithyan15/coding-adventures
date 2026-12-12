@@ -1,3 +1,7 @@
+---
+category: Repo policy / workflow reminders
+---
+
 # A vocabulary gate can be inflated by a word the course already owns
 
 `vocabularyOf` counts distinct headwords on lessons whose `type` is `word`/`phrase`. That

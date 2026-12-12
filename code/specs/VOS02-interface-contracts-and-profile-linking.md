@@ -161,7 +161,11 @@ apply them.
 **R1. Three kinds of text belong to the contract package.**
 
 1. The **contract block**: abstract state M, abstract operations, `inv`, the tier
-   relations and the `pre_` models (VOS01 section 2). It holds **models only**.
+   relations and the `pre_` models (VOS01 section 2). It holds **models only** and
+   must type-check using only declarations in that block. Configuration helpers
+   synthesized by `check-contract` are available to `lemmas.part`, not to this
+   shared block, which `gen-doc` embeds without a configuration preamble. This
+   self-contained check does not type-check the operation-bound tier claims.
 2. One **obligations block** per tier: `safety`, `policy`, `canonical` and `any`.
    Each is a list of whole `claim` declarations, as the contract author wrote
    them.
@@ -689,10 +693,14 @@ carried by an implementation whose state has them: carrying them is the `any`
 kind. The oracle is, by rule, the LAST field of `Impl` (CD07 and the kit rule CC11,
 section 10.1 and VOS04 5.6): the evidence fault that corrupts it, `field-flip-last`
 (VER04j 4.8), reaches only that field. Coverage is itself falsifiable (a sabotaged `-any` must be rejected); that
-needs variant faults inside tuple components, which is WX-SV item 2 (section 9.3).
-Until it lands, the coverage claims have no negative control and the report prints
-`controls: none (WX-SV item 2)`, not a label the controls would earn (VOS01 section
-7, item 19).
+needs tuple-component faults and a matching contract/CC11 migration, which are
+split between D021a and D021b (section 9.3). D021a's generator support alone
+does not alter these obligations or populate current adopter plans. The
+`controls: none (WX-SV item 2)` note applies only to the prospective natural
+tuple coverage path until D021b wires the migrated obligations and CC11 rule.
+Existing projection controls and their evidence remain valid, including the
+current pool-any's 87 and bitmap's 22 registered external controls; D021a does
+not remove or downgrade them (VOS01 section 7, item 19).
 
 ### 3.4 What a profile may do with the kinds
 
@@ -763,27 +771,35 @@ which is implemented with WX-G.
 ### 4.4 The interim vocabulary
 
 The spike found that today's generator cannot attach a negative control to the
-natural form of the toy (section 13.3). Until WX-SV item 2 lands, the ghost
-face of a **tuple-returning** operation exposes it as a projection pair, and the
-abstraction and configuration are returned as one-field records of integers:
+natural form of the toy (section 13.3). Existing adopters use a projection pair
+until D021b migrates their obligations. D021a lets a new contract use a natural
+tuple step after the generator supports its required fault shapes. The
+abstraction can use a natural record result when it meets `record-change`'s type
+guard. The configuration carrier remains until WX-SV item 4 adds manifest
+configuration support:
 
-| Natural form (target, after WX-SV) | Interim form (today) | Why |
+| Natural form | Interim form (current adopters) | Owner and reason |
 |---|---|---|
-| `op insert(s: Impl, p: U8) -> (Upd, Impl)` | `insert_out(s, p) -> Upd` and `insert_img(s, p) -> Impl` | no fault applies to a tuple whose second component is not an integer |
-| `op alpha(s: Impl) -> M` | `alpha_w(s: Impl) -> AbsW`, `model dec(x: AbsW) -> M` | no fault applies to a record of `Bool`s; `field-zero` needs an integer field |
-| `op cfg_n() -> Nat` | `op cfg_n() -> CfgN`, `record CfgN(v: U8)` | no fault applies to a nullary scalar |
+| `op insert(s: Impl, p: U8) -> (Upd, Impl)` | `insert_out(s, p) -> Upd` and `insert_img(s, p) -> Impl` | D021a adds generator faults for the supported tuple; existing adopters switch only in D021b after D005, when their obligation text and digests are regenerated |
+| `op alpha(s: Impl) -> M` | `alpha_w(s: Impl) -> AbsW`, `model dec(x: AbsW) -> M` | D021a permits a new natural result when `M` meets `record-change`'s type guard; existing adopters migrate only in D021b |
+| `op cfg_n() -> Nat` | `op cfg_n() -> CfgN`, `record CfgN(v: U8)` | WX-SV item 4 owns configuration manifest support; neither D021a nor D021b removes this carrier |
 
 The fault vocabulary of the generator is closed and each fault reaches one place (VER04j 4.8):
 `field-zero` and `field-flip` the FIRST numeric field of a record result and `field-flip-last` (VOS-039c) the LAST,
 which for an `-any` image `Impl(mask, choice)` is the oracle register; an operation that returns an `Impl` from an
 `Impl` lists `field-flip-last` so the claims that it keeps the oracle (VOS10 9.3) have a fault that can fail them.
 
-The interim names are part of the vocabulary of R3 for as long as they are needed.
-When WX-SV lands the obligation text changes (one claim per operation instead of
-an `_out` claim and an `_img` claim), the obligations digests change, every
-implementation regenerates, and that is a **contract-text change event**
-(VOS00 section 8), planned, in-tree and mechanical. It is the price of having run
-today; the alternative was no evidence at all.
+Existing adopters keep the projection vocabulary until D021b. D021a adds
+opt-in generator faults and an isolated compiled fixture for the natural
+two-component return form, but does not change any contract text or make
+existing adopters' controls complete. New contracts may use the natural typed
+forms only when the selected fault shapes and other required tools support them.
+After D005, D021b changes the obligation text (one claim per operation instead
+of an `_out` claim and an `_img` claim), changes digests, and regenerates every
+affected implementation once on the final contract and lemma bytes. That is the
+planned **contract-text change event** (VOS00 section 8); the separate
+configuration carrier remains until WX-SV item 4, and no adopter digest is
+updated in D021a.
 
 The `canonical` block uses a second spike finding. A negative control attaches to
 a claim by its **subject operation**, the first operation found by a shallow,
@@ -831,6 +847,21 @@ SH17 is the structural half of "the ghost face is faithful": the wrapper cannot
 compute anything, so what it forwards is what the production code returns. It
 does not prove the image's *fields* are the abstraction the claims need; `alpha`
 and the `canonical` block do that.
+
+**Configuration getters (VOS-D156).** A crate-root export named
+`vos_ghost_cfg_<key>` is reserved, for any lowercase ASCII key, and is never a
+free-form evidence body. It is nullary and nongeneric, has one explicit return
+type, and returns exactly a spelled associated constant projection
+`<Concrete as Interface>::KEY`: either directly as `u8`, `u16`, `u32`, `u64`
+or `usize`, or inside a same-crate, single-field ghost record `Ret { v: ... }`
+whose declared `v` field and return type are both `Ret`. `KEY` is the uppercase
+spelling of `<key>`. This is deliberately a lexical guarantee: the checker
+does not resolve whether `Concrete` and `Interface` identify the intended
+configuration trait or implementation. Rust typechecking checks access, while
+the configuration pin remains owned by the existing manifest/evidence path.
+An inspected crate-root `pub use` must preserve a reserved getter's exact
+source name; an alias cannot turn a non-getter into a getter or change its key.
+See VOS03 section 4 SH17 for the full accepted grammar and rejected forms.
 
 ### 4.7 The `realises=` key
 
@@ -1258,6 +1289,188 @@ reads files can check **now** and what the `contract.<impl>.<...>` id would add
 | capability | Read `effect_certificate.json` and the capability audit; require the empty set. Permanent until VQ5 settles how a capability strength is classified | `contract.<impl>.capability.<category>` |
 | timing | `timing: none claimed`. A profile that requires a timing tier fails closed (VOS-031) | `contract.<impl>.timing.<op>` |
 
+**VOS-D171a: generic host snapshot validation.** `vos-link check-component`
+CC08 validates native-source and Warrant pins plus registered-suite coverage;
+CC09 checks declared ceilings and CC11 checks the `any` oracle rule. None
+validates D005b2/D167 role identities, the complete set of registered points,
+or parent-verdict-derived initializer and closure statuses. Before reporting
+observed host closure/init data, the report library MUST expose the E8b
+`ValidatedHostRun` path. It validates one exact bounded Warrant/binding/native
+frame/test-manifest snapshot using the complete expected registration plan from
+the checked source and producer rules, including non-crediting WX-F driver
+registrations. It validates every registration and recorded verdict; telemetry
+rosters are required only when their B1/B2 producer profile is active. The
+snapshot must retain every expected point, including the sole failed or
+unevaluable point; deletion or reclassification cannot turn an open result
+into `evidenced`. A coherent unsigned change to a verdict and dependent fields
+can produce a new fingerprint, so this API does not authenticate which
+snapshot was executed. If legacy bindings are absent and prevent reconstruction
+of the authoritative registration plan, the result is `NoRoles` without a
+validated point or telemetry view. This is a generic checked host-data boundary
+only: it does not consume proof/profile/effect sidecars, produce a full report,
+establish a VER29 strength or complete X1, or attest compiled behavior. It does
+not change the Warrant syntax, binding format, or producer manifest schema.
+
+**VOS-D171b: concrete adopter and configuration join.** D171b is a VOS-specific
+adapter over D171a's opaque `ValidatedHostRun`; it MUST NOT make the generic
+report API VOS-aware or add fields to the test-manifest wire format. Its
+capture API MUST pass one set of exact Warrant, raw binding, native source-frame
+and test-manifest bytes to D171a and D171b, or verify those exact digests
+against D171a's read-only identities before using any additional source data.
+Point IDs, parent verdicts, and state-role observations MUST come only from
+that validated object. A second manifest parser, caller-supplied point list,
+or manifest-selected path is not an acceptable source of role evidence.
+
+The adapter MUST resolve a reviewed, closed, versioned descriptor for a known
+adopter. The descriptor is trusted policy, never data loaded from the
+manifest. It fixes the expected implementation package/module, Rust marker,
+trait, associated state and ghost image types; Warrant package and logical
+spec path; concrete `Impl` record and ordered fields; `inv_impl(Impl)` model
+and exact raw body span; canonical initializer; ordered paired step roles;
+and operation-to-export bindings. For every required role, the descriptor's
+`operation` MUST resolve in the exact parsed binding manifest to an ordinary
+export whose name equals that role's pinned `export`. The adapter MUST perform
+this operation-to-export equality check for every role before checking the
+pinned source body or returning a reviewed match; a same-snapshot binding to a
+sibling wrapper MUST NOT satisfy the role merely because that sibling's source
+body exists. The optional configuration descriptor also fixes the contract
+package/path and identity, expected raw `contract.vos`
+digest, key/value, direct getter operation/export, trait receiver/associated
+constant, and typed literal example identity. Unknown, duplicate,
+missing-required, or contradictory descriptor fields MUST refuse. Input
+manifest data MUST NOT select or redefine the expected descriptor.
+
+Every selected reviewed descriptor MUST also pin the exact typed implementation
+kind (`production`, `reference`, or `any`) and the canonical ordered list of
+component obligations. These are descriptor fields, independent of the
+optional configuration pin. Selecting a descriptor requires a captured
+dependency snapshot and exact equality with the component kind and ordered
+obligation list validated from those captured bytes against the captured
+contract. A missing snapshot, different kind, or different valid obligation
+list MUST refuse before any configuration label is considered. Generic E8b
+host-snapshot validation remains dependency-optional; this requirement applies
+only when matching a reviewed VOS descriptor. This comparison does not change
+GD02/GD05 admission, infer compiled behavior, or increase assurance strength.
+The reviewed-match fingerprint MUST include the expected kind and the
+obligation count and ordered canonical tier names in a length-delimited v2
+record. Generic host and dependency fingerprints remain unchanged.
+
+`inv_impl(Impl)` is a concrete implementation predicate and MUST remain
+distinct from the abstract contract invariant `inv(M)`. For example, a
+scheduler's `inv_impl` can constrain `ptr < 8` while its abstract invariant is
+`true`. D171b MUST NOT promote an arbitrary unary model, a name/signature, or a
+`role_inv` binding by itself to an abstract contract invariant. Abstract
+correspondence requires the separately audited alpha and contract
+obligations; a pure model cannot call operational alpha to create that
+correspondence. A concrete host observation is not a proof that every
+reachable implementation state satisfies `inv_impl`.
+
+For each paired step, checked Warrant source and the descriptor MUST agree on
+the nominal `Impl` state: argument zero is `Impl` and the direct result is
+`(Out, Impl)`. The accepted ghost export MUST make one direct call to the
+expected trait method and return both the unchanged answer and the complete
+image of that call's successor. A closed source grammar tied to the descriptor
+requires the unique expected scope/import/trait implementation/export, exact
+receiver and argument forwarding, one invocation, one tuple destructure, and
+a complete field-for-field projection from the returned successor. It MUST
+reject a second call, an old-state image, reconstructed or partial successor,
+changed/reordered/duplicated fields, shadowing, extra operation, or split
+answer/image exports. This is a bounded lexical identity check, not Rust name
+resolution, type checking, macro expansion, Cargo resolution, or compiled
+code validation. Existing split `*_out` and `*_img` wrappers cannot earn
+paired-role credit. The initializer check similarly requires the descriptor's
+canonical initializer flow to produce the complete returned image, using only
+the D005b2/D167 initializer forms admitted by the checked Warrant role plan.
+
+The adapter MUST join the descriptor to the exact Warrant AST and raw source
+spans in the D171a snapshot: concrete model body, `Impl` field order/types,
+role roster, operation signatures, and binding export for each required role.
+It MUST derive closure/init status from the complete validated registration
+set and actual parent verdicts. A passing sibling cannot donate a witness; an
+omitted, failing, or unevaluable contrary point cannot be erased. Missing
+optional role/example data is `NotStated` only where the checked D005b2/D167
+schema permits absence. Missing required identity, malformed source shape,
+wrong model, duplicate role, unknown operation, or mismatch to an independently
+trusted expected run fingerprint MUST refuse. Coherent unsigned input changes
+may yield a new internally consistent fingerprint; neither D171a nor D171b
+authenticates which run occurred.
+
+A configuration-labelled result is conditional and requires an additional
+single-capture dependency snapshot. Under the approved package root and
+bounded no-symlink/reparse readers, capture the exact component `vos.toml` and
+`Cargo.toml`, contract `vos.toml` and `contract.vos`, and contract
+`Cargo.toml` only when the descriptor asserts its package identity. Reuse
+GD02/GD05 admission and the checked `contract.vos` parser on those same
+captured bytes, retaining their raw digests. The descriptor fixes each trusted
+relative path, package name, kind, interface, expected config value and raw
+`contract.vos` digest. Require component metadata to name the expected
+contract, contract metadata to declare the expected contract kind/name/
+interface, and the exact direct Cargo path dependency to identify the expected
+relative contract path. Other legitimate contract configuration keys may
+remain. A Warrant `contract` marker hashes `contract.part`, not `contract.vos`,
+and cannot replace the raw configuration pin.
+
+For that label, the getter operation MUST bind to the exact expected ghost
+export. The source checker MUST require the unique expected trait implementation
+and exact receiver/associated-constant projection (for example,
+`<RoundRobin as Sched>::N`), with the getter result type matching the checked
+Warrant operation. The selected Warrant example MUST be the exact typed
+equality between this getter and the canonical literal, identified by its raw
+source span and registered test ID, and its parent verdict MUST be `Pass` in
+the same validated run/source/spec/bindings context. Current scheduler/pool
+examples use `N = 8`/`n_is_eight` or `B = 8`/`b_is_eight`; these do not
+establish a generic build-configuration attestation. If this example has no
+B1/B2 call counters, the adapter MUST report no `A`/`C` values. It MUST NOT
+invent counts or add a synthetic monitor solely to create them. Bind the
+dependency snapshot and descriptor/version to the D171a fingerprint with a
+domain-labelled, length-prefixed digest record. A path dependency or manifest
+metadata does not establish resolved or compiled dependency identity; no
+lockfile or compiled-setting claim is implied.
+
+D171b does not add a `vos-link check-evidence` command, mutate manifests,
+replace sidecars, or confer VER strength. `ca-assurance-report --check` over
+truthful proof/profile/effect artifacts, anchors and ordinary cross-manifest
+requirements remains necessary for a full VOS02 section 8 result; other X1
+evidence remains necessary for complete X1. No current adopter receives
+paired-role credit from its existing split wrappers. First validate the
+one-call source grammar on an isolated, clearly fixture-only paired tuple
+adopter. Do not retrofit or claim current schedulers/pools as paired until
+D021b's obligation and binding migration is ready. Preserve existing CC11,
+`-any` oracle, tier/plan and BUILD obligations. Freeze the five adopter
+descriptors, role/getter identities and registrations before D021b's single
+final Any regeneration; D171b MUST NOT change accepted Any/bitmap source,
+spec, binding, harness, manifest, or BUILD artifacts.
+
+D171b conformance tests MUST start with a real D171a writer-produced snapshot
+for a clearly labelled isolated paired-tuple fixture; they MUST NOT hand-author
+the manifest or claim that a current split adopter is paired. Retain a positive
+same-call answer/successor case and a separate passing selected initializer.
+Controls MUST refuse a swapped/renamed/body-mutated `inv_impl`, changed `Impl`
+field order/type, wrong role or export binding, split answer/image exports,
+second trait call, old-state or reconstructed successor, incomplete or
+reordered image fields, wrong getter receiver/binding, contract/config digest
+mismatch, altered typed literal/example identity, missing registered example,
+or nonpassing selected parent. Role-binding controls MUST include a missing
+role operation, a wrong export, and a binding to a sibling wrapper whose source
+body is present; the last case MUST be refused by the operation-to-export join,
+not only by source-body absence. A sibling observation MUST NOT donate a role
+or configuration witness. Include a getter example without B1/B2 counters and
+assert that the result carries no invented `A`/`C`; retain full
+`ca-assurance-report --check` sidecar refusals independently of D171b status.
+
+Before that one D021b regeneration, settle the shared role signatures, closure
+rows, initializer examples, alpha/config getter identities, CC11/tier/plan/BUILD
+and registration inputs. A mechanical migration may proceed while publication
+credit is withheld. Publishing a functional result in this section, or claiming
+complete X1, separately requires `ca-assurance-report --check` over truthful
+supporting proof/profile/effect artifacts and anchors plus the other required
+X1 evidence. A Warrant test manifest—even with valid D005b2/D167 records and a
+validated host snapshot—does not replace the full report, establish complete
+X1, or prove compiled behavior. `vos-link check-evidence` does not currently
+exist; D171a does not add that VOS command, and five kit validators have no
+generated report command. Section 8 defines D171b's separate VOS-facing adapter
+boundary; it does not make that adapter a replacement report command.
+
 ### 8.1 A new finding: contract-less dependencies withhold three kinds
 
 VER29 section 7.2.1 says a timing, resource or capability strength is **withheld**
@@ -1363,16 +1576,21 @@ by-value step of VOS01 section 1.1, which has no `inout`.
 | # | Item | Priority | Why VOS needs it |
 |---|---|---|---|
 | 1 | The E11 `codec` line (`build=fn:...`, `observe=...`) for **by-value argument and result positions**, with E15's two codec obligations (`codec-roundtrip`, `rebuild-equivalence`) required for the H3 rung once it exists | P2 | removes the ghost face's wrappers; the state may stay private |
-| 2 | VER04j section 4.8 faults applied **inside tuple components** (`wrong-ctor` of component 0 of `(Upd, Impl)`, `field-zero` and friends on a tuple's records), plus `drop-state-update` (the by-value twin of `stale-post`), plus a fault that changes a record's `Bool`/enum/integer field when the initial value is already zero | P1 | the negative controls of refinement and of `-any` coverage; without them no by-value step has any control (section 13.3) |
+| 2 | **D021a generator support:** VER04j 4.8's closed, opt-in fault matrix for exact `(Out, State)` returns: component-0/1 predecessor-constructor controls; component-1 `field-zero`, `field-flip`, Boolean flip, and last-numeric flip; `drop-state-update` restoring the original argument-0 value only when both positions have equal full resolved Warrant types; and non-inert `record-change` / `tuple1-record-change` for a direct Boolean, numeric, or enum field. This fault equality is not a semantic `State` annotation. Require exact operation/fault attack membership, positive claims and examples that call the attacked operation, D165 full TAP-ID acceptance, Unix/Windows selector output, and one isolated compiled natural-step fixture with a signed predecessor payload. No contract obligation rewrite or adopter migration in this slice. **D021b**, after D005, replaces the interim projection obligations with one tuple-step claim per operation and regenerates all adopters on final digests; it remains a contract-text change event | P1 | the negative controls of refinement and of `-any` coverage; without them no by-value step has any control (section 13.3) |
 | 3 | VER04m E8 `closure:` and `init:` lines for `state=none` steps, and the `lemma` kind (E18, V9) | P2 | covers VOS-D005: VOS00's X1 needs closure and init evidenced for by-value components |
 | 4 | A manifest `config` object, fed by a `config=<NAME>` key on nullary ops and printed in labels | P2 | VOS00 section 9.3's printing rule; removes the `CfgN` carrier of section 4.4 |
 
-**Probe (ii) answered.** The brief hoped `wrong-ctor` would reach tuple component 0
-and make `const-variant:<Ctor>` unnecessary. It does not: VER04j section 4.8 and
-item 23 apply faults to a top-level result or inside `Ok`/`Some` only, and the
-generator rejects every fault on `(Upd, Impl)` (section 13.3). Item 2 is therefore
-wider than first stated, and `const-variant:<Ctor>` stays on the table until a
-component-level `wrong-ctor` exists (it is not requested separately).
+**Probe (ii) answered.** The existing `wrong-ctor` does not reach tuple
+component 0: VER04j section 4.8 applies faults to a top-level result or inside
+`Ok`/`Some`, and the generator rejects every fault on `(Upd, Impl)` (section
+13.3). D021a adds `tuple0-wrong-ctor` only for a multi-constructor variant in
+component 0, so `const-variant:<Ctor>` is not separately requested. D021a also
+keeps the support boundary narrow: it handles only an exact arity-two
+`(Out, State)` result and one component level, refuses wrappers and nested
+aggregates, and uses bounded typed predecessor payloads rather than domain
+enumeration. D021b still owns CC11 adaptation, obligation changes, and every
+adopter migration; until then, this document's interim projection obligations
+remain the accepted contract vocabulary.
 
 **AS-008, a VER13 catalogue entry for `core`.** Section 8.1: so resource, timing
 and capability strengths are not withheld for class K (VER29 section 7.2.1).
@@ -1429,6 +1647,16 @@ the tiers and the instance), never copied.  Its digest will be pinned by the loc
 until then `check-doc` binds only its tier list (each `tier` row against the
 `obligations-*.part` files, both ways), and the ceilings and `config N` are compared with
 nothing by `check-doc`; `check-component` compares the ceilings with the bound rows (CC09, VOS-039b-2b) and `check-contract` generates `config N`.
+
+This is one reduced contract instance and one generated document. It does not
+join an X1 run to evidence at a different shipped shape or configuration.
+VOS-D068's future X2 strategy is X1 plus a separate shipped-shape host
+property/fuzz run and a per-trap image monitor, tied to the same source/build,
+instance, configuration and model identities (VOS01 section 4.1). The shipped
+host lane, monitor, profile join and image-build gate are not implemented by
+`gen-doc` or `check-doc`; their owners and fail-closed requirements are recorded
+in VOS04 rule 8. Until those gates exist, do not combine a reduced X1 result
+with a shipped-shape X2 claim.
 
 **D-GD2. Which crate names which contract, and which tiers are embedded.** The crate's
 `vos.toml` has two more keys, both required for kind `production`, `reference` and `any`:
@@ -1625,6 +1853,12 @@ theorem ready-in-set  trace
   rests on vos-sleepq-any (kind any): soundness 1/1, coverage 2/2 (controls: none, WX-SV item 2)
   transferred, single-trace
 ```
+
+The `controls: none` in this concrete report is scoped to that crate's
+unimplemented natural-tuple coverage path. It does not describe all `-any`
+components or withdraw controls already registered for the interim projection
+vocabulary; for example, the current pool-any and bitmap manifests retain their
+87 and 22 external-control registrations respectively.
 
 **The derived transfer row (R8).** `transferred, single-trace` is printed, never
 scored: it states that the theorem was evidenced over `-any` and holds for every

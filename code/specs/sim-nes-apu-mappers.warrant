@@ -1,0 +1,140 @@
+-- GAME27b -- Ricoh 2A03 NES Audio Processing Unit & Cartridge Mappers (sim-nes-apu-mappers).
+--
+-- Warrant document for sim-nes-apu-mappers (VER04j and VER04m: state=explicit).
+-- Formal verification contract for bounded APU execution budgets, validated
+-- PCM sample rates (8_000..=192_000 Hz), hardened iNES header counts,
+-- DMC $FFFF -> $8000 address wrapping, and 4-step/5-step frame counter transitions.
+
+warrant sim_nes_apu_mappers v1
+  error NesApuMapperError = StepBudgetExceeded | InvalidSampleRate | InvalidRegisterAddress | InvalidBusAddress | BufferTooSmall | InvalidInesMagic | TruncatedRom | ZeroPrgRom | PrgRomTooLarge | ChrRomTooLarge | PrgRamTooLarge | UnsupportedMapper | InvalidPrgBankSize | InvalidChrBankSize | ArithmeticOverflow | InvalidFrameCounterStep | NonFiniteAudioSample | PpuBridgeError | AudioExportError | CpuBridgeError
+
+  model Unit = Bool
+
+  variant FrameCounterMode = FourStep | FiveStep
+
+  model validate_apu_step_budget_model(cycles: U32) -> Result<Unit, NesApuMapperError> = if cycles <= 1000000u32 then Ok(true) else Err(NesApuMapperError.StepBudgetExceeded)
+
+  model validate_sample_rate_model(rate_hz: U32) -> Result<Unit, NesApuMapperError> = if rate_hz >= 8000u32 and rate_hz <= 192000u32 then Ok(true) else Err(NesApuMapperError.InvalidSampleRate)
+
+  model is_supported_mapper(mapper_id: U16) -> Bool = mapper_id == 0u16 or mapper_id == 1u16 or mapper_id == 4u16
+
+  model validate_ines_header_counts_model(prg_banks_16k: U8, chr_banks_8k: U8, mapper_id: U16) -> Result<Unit, NesApuMapperError> = if prg_banks_16k == 0u8 then Err(NesApuMapperError.ZeroPrgRom) else if prg_banks_16k > 32u8 then Err(NesApuMapperError.PrgRomTooLarge) else if chr_banks_8k > 32u8 then Err(NesApuMapperError.ChrRomTooLarge) else if not is_supported_mapper(mapper_id) then Err(NesApuMapperError.UnsupportedMapper) else Ok(true)
+
+  model advance_dmc_address_model(addr: U16) -> Result<U16, NesApuMapperError> = if addr == 65535u16 then Ok(32768u16) else Ok(addr + 1u16)
+
+  model valid_frame_step(step: U8, five_step_mode: Bool) -> Bool = if five_step_mode then step < 5u8 else step < 4u8
+
+  model step_frame_counter_mode_model(step: U8, five_step_mode: Bool) -> Result<U8, NesApuMapperError> = if five_step_mode then (if step >= 5u8 then Err(NesApuMapperError.InvalidFrameCounterStep) else if step == 4u8 then Ok(0u8) else Ok(step + 1u8)) else (if step >= 4u8 then Err(NesApuMapperError.InvalidFrameCounterStep) else if step == 3u8 then Ok(0u8) else Ok(step + 1u8))
+
+  op validate_apu_step_budget(cycles: U32) -> Result<Unit, NesApuMapperError>
+  op validate_sample_rate(rate_hz: U32) -> Result<Unit, NesApuMapperError>
+  op validate_ines_header_counts(prg_banks_16k: U8, chr_banks_8k: U8, mapper_id: U16) -> Result<Unit, NesApuMapperError>
+  op advance_dmc_address(addr: U16) -> Result<U16, NesApuMapperError>
+  op step_frame_counter_mode(step: U8, five_step_mode: Bool) -> Result<U8, NesApuMapperError>
+
+  assume platform:
+    none
+  assume environment:
+    none
+
+  labels validate_apu_step_budget:
+    cycles public
+  labels validate_sample_rate:
+    rate_hz public
+  labels validate_ines_header_counts:
+    prg_banks_16k public
+    chr_banks_8k public
+    mapper_id public
+  labels advance_dmc_address:
+    addr public
+  labels step_frame_counter_mode:
+    step public
+    five_step_mode public
+
+  input validate_apu_step_budget.cycles:
+    hostile
+    ensures no_panic, terminates
+  input validate_sample_rate.rate_hz:
+    hostile
+    ensures no_panic, terminates
+  input validate_ines_header_counts.prg_banks_16k:
+    hostile
+    ensures no_panic, terminates
+  input validate_ines_header_counts.chr_banks_8k:
+    hostile
+    ensures no_panic, terminates
+  input validate_ines_header_counts.mapper_id:
+    hostile
+    ensures no_panic, terminates
+  input advance_dmc_address.addr:
+    hostile
+    ensures no_panic, terminates
+  input step_frame_counter_mode.step:
+    hostile
+    ensures no_panic, terminates
+  input step_frame_counter_mode.five_step_mode:
+    hostile
+    ensures no_panic, terminates
+
+  bound validate_apu_step_budget:
+    steps <= 16
+    heap <= 0
+    depth <= 2
+  bound validate_sample_rate:
+    steps <= 16
+    heap <= 0
+    depth <= 2
+  bound validate_ines_header_counts:
+    steps <= 32
+    heap <= 0
+    depth <= 2
+  bound advance_dmc_address:
+    steps <= 16
+    heap <= 0
+    depth <= 2
+  bound step_frame_counter_mode:
+    steps <= 32
+    heap <= 0
+    depth <= 2
+
+  example budget_max_ok:
+    validate_apu_step_budget(1000000u32) == Ok(true)
+  example budget_over_err:
+    validate_apu_step_budget(1000001u32) == Err(NesApuMapperError.StepBudgetExceeded)
+  example rate_44100_ok:
+    validate_sample_rate(44100u32) == Ok(true)
+  example rate_zero_err:
+    validate_sample_rate(0u32) == Err(NesApuMapperError.InvalidSampleRate)
+  example rate_too_high_err:
+    validate_sample_rate(192001u32) == Err(NesApuMapperError.InvalidSampleRate)
+  example ines_nrom_ok:
+    validate_ines_header_counts(2u8, 1u8, 0u16) == Ok(true)
+  example ines_zero_prg_err:
+    validate_ines_header_counts(0u8, 1u8, 0u16) == Err(NesApuMapperError.ZeroPrgRom)
+  example ines_bad_mapper_err:
+    validate_ines_header_counts(2u8, 1u8, 99u16) == Err(NesApuMapperError.UnsupportedMapper)
+  example dmc_wrap_ffff_to_8000:
+    advance_dmc_address(65535u16) == Ok(32768u16)
+  example dmc_step_8000_to_8001:
+    advance_dmc_address(32768u16) == Ok(32769u16)
+  example frame_4step_wrap:
+    step_frame_counter_mode(3u8, false) == Ok(0u8)
+  example frame_5step_wrap:
+    step_frame_counter_mode(4u8, true) == Ok(0u8)
+  example frame_invalid_step_err:
+    step_frame_counter_mode(4u8, false) == Err(NesApuMapperError.InvalidFrameCounterStep)
+
+  claim validate_apu_step_budget_matches_model:
+    forall c: U32. validate_apu_step_budget(c) == validate_apu_step_budget_model(c)
+
+  claim validate_sample_rate_matches_model:
+    forall r: U32. validate_sample_rate(r) == validate_sample_rate_model(r)
+
+  claim validate_ines_header_counts_matches_model:
+    forall p: U8, ch: U8, m: U16. validate_ines_header_counts(p, ch, m) == validate_ines_header_counts_model(p, ch, m)
+
+  claim advance_dmc_address_matches_model:
+    forall a: U16. advance_dmc_address(a) == advance_dmc_address_model(a)
+
+  claim step_frame_counter_preserves_invariant:
+    forall s: U8, m: Bool. if valid_frame_step(s, m) then (match step_frame_counter_mode(s, m) with Ok(next) -> valid_frame_step(next, m) | Err(_) -> false) else true

@@ -1,3 +1,7 @@
+---
+category: Testing & coverage
+---
+
 # Adjudicate oracle differences against the manifest contract
 
 A full Haskell-versus-Go Rust graph comparison initially showed two Haskell-only

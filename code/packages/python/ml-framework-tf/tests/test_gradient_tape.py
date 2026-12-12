@@ -1,9 +1,9 @@
 """Tests for tf.GradientTape — explicit gradient computation."""
 
-import pytest
 import ml_framework_tf as tf
-from ml_framework_tf.variable import Variable
+from _harness import raises
 from ml_framework_tf.gradient_tape import GradientTape
+from ml_framework_tf.variable import Variable
 
 
 class TestBasicGradients:
@@ -60,7 +60,7 @@ class TestTapeConsumption:
             tape.watch(x)
             loss = tf.reduce_sum(x * x)
         tape.gradient(loss, [x])
-        with pytest.raises(RuntimeError, match="non-persistent"):
+        with raises(RuntimeError, match="non-persistent"):
             tape.gradient(loss, [x])
 
     def test_persistent_tape(self):

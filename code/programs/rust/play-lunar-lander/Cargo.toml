@@ -1,0 +1,21 @@
+[package]
+name = "play-lunar-lander"
+version = "0.1.0"
+edition = "2021"
+description = "Playable interactive CLI and 5x76 ASCII telemetry HUD for Lunar Lander (GAME02), driving lunar-lander and paint-vm-ascii"
+license = "MIT"
+publish = false
+
+[workspace]
+
+[lib]
+name = "play_lunar_lander"
+path = "src/lib.rs"
+
+[[bin]]
+name = "play-lunar-lander"
+path = "src/main.rs"
+
+[dependencies]
+lunar-lander = { path = "../../../packages/rust/lunar-lander" }
+paint-vm-ascii = { path = "../../../packages/rust/paint-vm-ascii" }

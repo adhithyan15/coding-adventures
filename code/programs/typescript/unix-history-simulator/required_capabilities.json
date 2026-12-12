@@ -3,5 +3,5 @@
   "version": 1,
   "package": "typescript/unix-history-simulator",
   "capabilities": [],
-  "justification": "The simulator runs on an in-memory image with the browser DOM as its input and output surface."
+  "justification": "The browser workbench runs on in-memory Unix, profile, and board state and uses the DOM for its input and output surface."
 }

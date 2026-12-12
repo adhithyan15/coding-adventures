@@ -1,11 +1,16 @@
 # KILN01 — The Kiln Language, Version 1
 
-**Status:** Draft, for review. **Implementation not started.** This spec is the
-one KILN00 §6 says is missing: KILN00 fixes *what a target means*, and KILN02
-fixes *how an action becomes 32 bytes*, but neither fixes the text between
-them. Until this document exists there is nothing for a parser, a linter or a
-conformance port to agree on. It decides no new policy; every construct here
-is one KILN00 §6 already sketches, written down precisely enough to implement.
+**Status:** Draft, for review; the grammar and policy proposals here are not
+accepted as the implementation contract. No parser or expander for this
+language exists. The current Kiln program has legacy planning, key/ledger, and
+trace tooling, but it does not parse or plan `kiln 1` BUILD files. The first
+implementation is a deliberately narrow subset tracked in
+[KILN-BACKLOG](KILN-BACKLOG.md); it must be specified and accepted before code,
+and does not imply implementation of this full draft.
+
+This spec proposes the text between KILN00's target model and KILN02's key
+encoding. It records a candidate language contract for review; its constructs
+and open questions remain subject to the decisions listed below.
 
 **Layer:** Language definition for the build system (KILN00).
 

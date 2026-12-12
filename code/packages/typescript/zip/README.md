@@ -168,7 +168,12 @@ valid field width. Symbols 30 and 31 still fail if actually decoded.
 ## Running tests
 
 ```bash
-npm install
-npx vitest run --coverage
+npm ci --prefix ../test-bootstrap --silent
+npm run build --prefix ../test-bootstrap
+npm ci --prefix ../lzss --silent
+npm run build --prefix ../lzss
+npm ci
+npm run build
+npm test
 python -m pytest ../../../../scripts/tests/test_zip_raw_rfc1951_fixtures.py -q
 ```

@@ -1,5 +1,10 @@
 # Changelog — trig (Java)
 
+## [Unreleased]
+
+### Changed
+- Port unit and TRIG-REF-1 conformance tests off JUnit 5 onto internal `java/test-bootstrap` (`Suite`, `L0Runner`, `Expect`, TAP v14) and remove `mavenCentral()` for offline builds.
+
 ## [0.2.0] — 2026-11-16
 
 Converged on the shared reference algorithm TRIG-REF-1 of

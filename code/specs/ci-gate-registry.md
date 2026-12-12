@@ -260,6 +260,18 @@ readers, not a claim that every front replays every fixture in its subfamily.
 The shared `contracts-build-tool-conformance` gate remains responsible for
 all cases, including cases with no native reader.
 
+### Content-only PRs and the source-input registry
+
+The language source-input registry enumerates blog, products and landing-page
+data files one by one, and the conformance runner test
+`test_language_source_input_registry_covers_reviewed_repository_inputs` fails
+when one is missing. A post maps to no build-tool package and running the full
+`contracts-build-tool-conformance` job per post is too heavy, so the step gate
+`contracts-build-tool-source-registry` selects those directories and runs only
+that single test in `consumer-validation`. The step is skipped when the full
+conformance step already runs, requires exactly one test to run, and the
+`ci-gate` roll-up rejects a missing or malformed selector output.
+
 Only a flat filename with a nonempty stem after its most specific prefix and
 a final `.json` extension belongs to one of these subfamilies. Classify
 `repository-` and `shared-input-` before the package-local fallback; empty
@@ -516,6 +528,42 @@ Linux, so without the gate that walk runs natively only when some unrelated
 gated package happens to share the PR. That is how its original breakage sat
 latent from #829 until #17722.
 
+### Go capability analyzer native Windows acceptance
+
+The `build-windows-os-suites` gate MUST include only
+`go/ca-capability-analyzer` for this addition. Its
+`ordering_windows_test.go` contains path-ordering behavior that requires
+native Windows semantics; the exact affected analyzer package must reach the
+Windows `BUILD_windows` test recipe. Do not enable the general Windows suite
+for all Go packages. Keep the existing Windows suite package owners unchanged.
+
+The gate's package list controls a runner flag; the build plan independently
+controls which packages that runner builds. An analyzer-only plan must set
+`RUN_WINDOWS_OS_SUITES`, select exactly one unsharded `windows-2025` matrix
+row, and make the ordinary `Build and test affected packages` step condition
+true. Its populated Windows affected-package list must contain the analyzer so
+the selected build dispatches `BUILD_windows`. An unrelated Go-only plan must
+keep that gate false and produce zero Windows rows; populate the Linux, macOS
+and Windows affected-package lists so the workflow's missing-plan fail-safe
+cannot mask a routing failure. Test both plans with the production registry
+evaluator and CI selector, not hard-coded gate values. Existing macOS/Windows
+owners and normal Linux/macOS selection must remain intact.
+
+A registry-only route change may not place the analyzer in its own affected
+package set, because the registry lives outside the analyzer package. Its
+selector replay proves the package-owner rule, Windows matrix and build-step
+condition only; it does not prove the analyzer recipe ran. The route remains
+pending native analyzer acceptance until the route and the Windows-specific
+analyzer regression coexist on one exact tested head. That native run must show
+the analyzer in the Windows plan, a non-skipped affected-package step, the
+actual `BUILD_windows` recipe and native test command/result. A queued,
+skipped or zero-job result, matrix inclusion alone, Linux replay or
+cross-compilation is not native Windows evidence.
+
+Related work: issue #21041 is part of #20869. Completed macOS route #20974 is
+separate; #20955 tracks the front-path identity regression. Do not duplicate
+#21005 source or claim it ran on Windows until the exact combined head does.
+
 ### Windows recipe changes prove themselves on the pull request
 
 The `build-windows-recipes` gate (BUILD-002) has no `packages`, only `paths`:
@@ -561,6 +609,72 @@ specification-only diff; an unrelated Rust affected set must not enable the gate
 An OS-labelled green job whose compiler test step was skipped is insufficient
 native acceptance evidence. Linux/macOS ordinary package tests already execute
 on their selected matrix legs.
+
+### VOS core Rust packages get native Windows runtime coverage on incremental PRs
+
+The ordinary Windows package-test step is intentionally skipped for a Rust-only
+change: its condition is limited to other Windows toolchain and native-suite
+selectors. A Rust toolchain flag can therefore add a Windows matrix row and
+install Rust 1.100.0 while no Rust runtime test runs there. The incremental PR
+matrix MUST add one bounded native runtime step for the fixed core owner set:
+
+| Canonical build-plan package | Cargo package / manifest |
+| --- | --- |
+| `rust/warrant-grammar` | `coding_adventures_warrant_grammar` in `code/packages/rust/Cargo.toml` |
+| `rust/ca-assurance-report` | `coding_adventures_ca_assurance_report` in `code/packages/rust/Cargo.toml` |
+| `rust/test-bootstrap` | `coding_adventures_test_bootstrap` in `code/packages/rust/Cargo.toml` |
+| `rust/vos-manifest` | `vos-manifest` in `code/packages/rust/Cargo.toml` |
+| `rust/programs/vos-link` | `vos-link` in `code/programs/rust/vos-link/Cargo.toml` |
+
+Selection MUST use the validated Windows affected-package set from the emitted
+build plan. A Windows platform override is authoritative when present; when it
+is absent, use the top-level affected-package set. An explicit empty list selects
+no core package. A null or otherwise unbounded affected set selects the entire
+five-package allowlist conservatively. Malformed plan/override/list data MUST
+fail closed; it cannot silently produce an empty selection. The conservative
+five-package dispatch is marked invalid and the final outcome guard fails, even
+if those tests happen to pass. Only these exact canonical identifiers may be
+dispatched. This bounded lane MUST NOT select Warrant adopters, `Any`, or
+unrelated Rust packages.
+
+A nonempty selection MUST add the Windows runner to an incremental pull-request
+matrix and install the pinned Rust 1.100.0 toolchain even if the global Rust
+toolchain flag is false. Run `cargo test` for the selected workspace packages and
+for `vos-link` only when its canonical program identifier is selected. These are
+runtime tests, not compile-only checks. A nonzero Cargo status fails the native
+step. The matrix planner must publish both the selected canonical identifier list
+and its required boolean; an unconditional final outcome guard must reject
+malformed, duplicate, unknown, mismatched, missing, skipped, cancelled, or failed
+native results when any core package was selected. The planner must assert that
+this selection produces exactly one unsharded `windows-2025` row for an
+incremental PR; the final result gate must require success of the selected
+Windows build aggregate. A green required aggregate with the Windows row omitted
+or the native test skipped is insufficient evidence.
+
+This bounded step applies only to incremental pull requests, including
+adaptive-sharded PRs (where the Windows row remains one unsharded row). Preserve
+Linux and macOS plans and the meaning of existing full-build, push, manual, and
+schedule workflows. In particular, do not repeat this step on all 15 Windows
+cross-OS full-build shards; existing full-build package recipes retain their
+current behavior. A full-build-labeled PR remains Linux-only under existing
+policy and does not supply native Windows receipt evidence. Tests must execute
+the production matrix planner and assert selector-to-Windows-row, selector-to-
+Rust-setup, selector-to-runtime-command, and strict outcome-to-required-build
+rollup behavior, including false-green mutations. They must cover Windows
+override/fallback, empty/unbounded/malformed selections, an unrelated Rust
+package, and preservation of the two/three-shard adaptive Linux matrix.
+
+### Go capability analyzer native macOS tests
+
+The `build-macos-os-suites` gate MUST include `go/ca-capability-analyzer`.
+Its package tests exercise path and architecture behavior that differs on macOS,
+including physical test-owned temporary roots and the native architecture
+selector. An affected analyzer package MUST set `RUN_MACOS_OS_SUITES`, which
+retains `macos-latest` in the PR build matrix; the normal affected-package build
+then runs the module tests on that runner. This is package-specific: unrelated
+Go-only changes MUST NOT add the macOS leg. The real registry evaluator MUST
+have a positive analyzer-package case and an unrelated-Go negative case, and
+the production build-matrix planner MUST replay both selections.
 
 ### Portable evaluation boundary
 
@@ -716,10 +830,55 @@ because Actions output names cannot contain hyphens. The `run_` prefix keeps
 them distinct from the existing `needs_<lang>` toolchain flags, which
 `internal/validator.validateCIFullBuildToolchains` asserts on separately.
 
+## Native Go build-tool resolver regression (VOS-D199)
+
+The Go build tool has an OS-sensitive Cargo path and manifest resolver. A change
+to `code/programs/go/build-tool` must schedule a focused native resolver suite on
+`macos-latest` and `windows-2025`; the ordinary Linux build remains in place.
+This is a distinct gate, not a reason to run every affected Go package on every
+platform. The job key is `go-build-tool-native-resolver`, and its registry entry
+uses the exact owning package `go/programs/build-tool` plus raw changed-path
+patterns for `code/programs/go/build-tool/**`, `.github/workflows/ci.yml`,
+`code/specs/ci-gate-registry.md`, `code/specs/data/ci-gates.json`, the D190
+resolver's external `resolution-go-field-aware.json` test input, and its selector
+test. The normal package/path union and rename/deletion semantics apply.
+Unavailable change lists select all gates; malformed registries and planning
+errors fail detection. Neither case may silently produce a false selector.
+Changes to unrelated Go packages do not select this native resolver gate.
+
+Each native leg uses Go `1.26.1`, read-only module resolution
+(`GOFLAGS=-mod=readonly`), and runs the resolver package tests from
+`code/programs/go/build-tool`:
+
+```sh
+go test -timeout=15m -count=1 ./internal/resolver -v
+```
+
+Keep the test suite's existing strict one-second assertion and its 1 MiB manifest,
+256-line entry, and 64 KiB entry limits unchanged. Give the job a finite 25-minute
+outer timeout, and retain the complete command output in the Actions job log. Pin
+the existing checkout action at `3d3c42e5aac5ba805825da76410c181273ba90b1` and
+Go setup action at `b7ad1dad31e06c5925ef5d2fc7ad053ef454303e`; use
+`contents: read`. Do not introduce a write token or a new dependency.
+
+The selected flag is `run_go_build_tool_native_resolver`. Add the native job to
+the stable CI gate's dependencies. Selector controls must cover the Go build-tool
+package, resolver source/tests, module/dependency files, CI selector/workflow paths,
+renames/deletions, and unrelated Go package changes. Rollup controls must show that
+a selected but missing, cancelled, failed, abandoned, or skipped native result
+fails; an unselected skipped job passes. This job is covered by the existing
+`CI gate`/`CI push gate` rollups rather than a dynamic required matrix label. The
+manual `full_build=true, cross_os_full=true` path remains broad validation, not a
+substitute for this focused required PR gate.
+
 ## Interaction with branch protection
 
-Skipping is safe. The `ci-gate` job already runs `if: always()` and treats a
-dependency result of `skipped` as passing:
+Skipping an unselected conditional gate is safe. The `ci-gate` job runs
+`if: always()` and treats an unselected dependency result of `skipped` as passing.
+VOS-D199 is the explicit exception: if its selector is true, its native job must
+succeed, and a skipped result is an error. The selected-state check must be based
+on the same validated `ci_jobs` result that selected the job, not on a runner or
+matrix side effect.
 
 ```bash
 case "$r" in
@@ -729,8 +888,8 @@ esac
 ```
 
 `CI gate` remains the single required pull-request context, so no branch
-protection settings change. A gated job that skips reports `skipped`, and the
-gate stays green.
+protection settings change. An unselected gated job may skip; a selected D199
+job may not.
 
 ## Relationship to the existing acceptance scripts
 
@@ -764,3 +923,4 @@ language.
 4. `code/scripts/tests/test_ci_gate_registry.py` fails if steps 1 and 2
    disagree, so a gate name that does not match a job — or a gated job with no
    registry entry — cannot merge.
+

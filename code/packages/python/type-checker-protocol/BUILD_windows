@@ -1,3 +1,1 @@
-uv venv --quiet --clear
-uv pip install -e .[dev] --quiet
-.venv\Scripts\python -m pytest tests/ -v
+set PYTHONPATH=src;..\test-bootstrap\src&& python tests\test_type_checker_protocol.py

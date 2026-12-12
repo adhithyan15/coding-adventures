@@ -1,3 +1,7 @@
+---
+category: Repo policy / workflow reminders
+---
+
 # An issue saying "the shared half is done" is a claim, not a fact
 
 #14024 read: *"Depends on `build-native.sh`, which already builds the engine,

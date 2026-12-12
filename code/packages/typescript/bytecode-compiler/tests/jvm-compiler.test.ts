@@ -11,7 +11,7 @@
  * 5. **Edge cases** — Constant deduplication, many variables, etc.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import type {
   NumberLiteral,
   StringLiteral,
@@ -245,25 +245,25 @@ describe("TestArithmeticOps", () => {
   it("iadd", () => {
     /** Addition should emit iadd (0x60). */
     const code = compileAst(program(assign("x", binop(num(1), "+", num(2)))));
-    expect(code.bytecode).toContain(IADD);
+    expect(Array.from(code.bytecode)).toContain(IADD);
   });
 
   it("isub", () => {
     /** Subtraction should emit isub (0x64). */
     const code = compileAst(program(assign("x", binop(num(5), "-", num(3)))));
-    expect(code.bytecode).toContain(ISUB);
+    expect(Array.from(code.bytecode)).toContain(ISUB);
   });
 
   it("imul", () => {
     /** Multiplication should emit imul (0x68). */
     const code = compileAst(program(assign("x", binop(num(4), "*", num(3)))));
-    expect(code.bytecode).toContain(IMUL);
+    expect(Array.from(code.bytecode)).toContain(IMUL);
   });
 
   it("idiv", () => {
     /** Division should emit idiv (0x6C). */
     const code = compileAst(program(assign("x", binop(num(10), "/", num(2)))));
-    expect(code.bytecode).toContain(IDIV);
+    expect(Array.from(code.bytecode)).toContain(IDIV);
   });
 });
 
@@ -423,18 +423,31 @@ describe("TestReturnType", () => {
   it("returns JVMCodeObject", () => {
     /** compile() should return a JVMCodeObject. */
     const code = compileAst(program(num(1)));
-    expect(code).toHaveProperty("bytecode");
-    expect(code).toHaveProperty("constants");
-    expect(code).toHaveProperty("numLocals");
-    expect(code).toHaveProperty("localNames");
+    expect("bytecode" in code).toBe(true);
+    expect("constants" in code).toBe(true);
+    expect("numLocals" in code).toBe(true);
+    expect("localNames" in code).toBe(true);
   });
 
   it("bytecode is Uint8Array", () => {
     /** The bytecode field should be a Uint8Array. */
     const code = compileAst(program(num(1)));
-    expect(code.bytecode).toBeInstanceOf(Uint8Array);
+    expect(code.bytecode instanceof Uint8Array).toBe(true);
   });
 });
+
+function expectThrows(fn: () => unknown, errClass: abstract new (...args: never[]) => Error): void {
+  let caught: unknown;
+  let threw = false;
+  try {
+    fn();
+  } catch (err) {
+    threw = true;
+    caught = err;
+  }
+  expect(threw).toBe(true);
+  expect(caught instanceof errClass).toBe(true);
+}
 
 // =========================================================================
 // Error handling tests
@@ -445,7 +458,7 @@ describe("TestErrorHandling", () => {
     /** Passing an unrecognized AST node should raise TypeError. */
     const compiler = new JVMCompiler();
     const fakeNode = { kind: "FakeNode" } as unknown as Expression;
-    expect(() => compiler.compileExpression(fakeNode)).toThrow(TypeError);
+    expectThrows(() => compiler.compileExpression(fakeNode), TypeError);
     expect(() => compiler.compileExpression(fakeNode)).toThrow(
       /Unknown expression type/,
     );

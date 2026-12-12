@@ -1,6 +1,10 @@
 from __future__ import annotations
 
-import pytest
+import re
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
 
 from jvm_class_file import build_minimal_class_file, parse_class_file
 from jvm_class_file.class_file import (
@@ -52,7 +56,7 @@ def test_parse_minimal_class_file() -> None:
 
 
 def test_invalid_magic_raises() -> None:
-    with pytest.raises(ValueError, match="Invalid class-file magic"):
+    with _raises(ValueError, match="Invalid class-file magic"):
         parse_class_file(b"nope")
 
 
@@ -79,7 +83,7 @@ def test_resolve_string_constant_and_lookup_helpers() -> None:
         for index, entry in enumerate(parsed.constant_pool)
         if isinstance(entry, JVMClassInfo)
     )
-    with pytest.raises(ValueError, match="not a loadable constant"):
+    with _raises(ValueError, match="not a loadable constant"):
         parsed.resolve_constant(class_index)
 
     utf8_index = next(
@@ -105,3 +109,45 @@ def test_resolve_field_and_method_references_from_real_class() -> None:
     )
     assert parsed.resolve_class_name(21) == "HelloWorld"
     assert parsed.resolve_name_and_type(17) == ("println", "(Ljava/lang/String;)V")
+
+
+@contextmanager
+def _raises(
+    exc_type: type[BaseException] | tuple[type[BaseException], ...],
+    match: str | None = None,
+) -> Iterator[None]:
+    try:
+        yield
+    except exc_type as exc:
+        if match is not None and not re.search(match, str(exc)):
+            raise AssertionError(
+                f"Pattern {match!r} did not match {str(exc)!r}"
+            ) from exc
+        return
+    raise AssertionError(f"Expected {exc_type} to be raised")
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    """Adapt a plain assertion test function to a ``Suite`` callback."""
+
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def build_suite() -> Suite:
+    """Collect all JVM class-file tests into a deterministic Suite."""
+    suite = Suite()
+    for name, obj in list(globals().items()):
+        if name.startswith("test_") and callable(obj):
+            suite.add(name, _wrap(obj))
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))

@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "package": "go/nvme-completion-ring",
+  "capabilities": [],
+  "justification": "The completion ring is a pure in-memory value model and uses no external capabilities."
+}

@@ -1,5 +1,11 @@
 # Changelog — @coding-adventures/layout-ir
 
+## Unreleased
+
+### Changed
+
+- Migrate test suite from `vitest` to `@coding-adventures/test-bootstrap` and `node --test` with native `--experimental-test-coverage`.
+
 ## 0.1.0 — 2026-04-04
 
 Initial release.

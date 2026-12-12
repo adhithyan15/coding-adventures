@@ -1,3 +1,7 @@
+---
+category: Cross-platform & Windows BUILD_windows
+---
+
 # A `--check` gate that reads only the working tree cannot see this class at all
 
 `book-cli --check` regenerates from the working tree and compares to the working tree. When both

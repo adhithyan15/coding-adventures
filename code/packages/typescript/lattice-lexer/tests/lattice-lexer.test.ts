@@ -9,7 +9,7 @@
  * category of tokens in turn.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { tokenizeLatticeLexer, createLatticeLexer } from "../src/index.js";
 import type { Token } from "../src/index.js";
 
@@ -575,6 +575,21 @@ describe("lattice-lexer", () => {
       expect(tokens[0].value).toBe("@include");
       expect(tokens[1].type).toBe("FUNCTION");
       expect(tokens[1].value).toBe("button(");
+    });
+  });
+
+  describe("source offsets (selector whitespace, #21009)", () => {
+    it("records offsets so adjacent and separated tokens can be told apart", () => {
+      const compound = tokenizeLatticeLexer(".a.b").filter((t) => t.type !== "EOF");
+      expect(compound[1].endOffset).toBe(compound[2].startOffset); // a|.
+
+      const descendant = tokenizeLatticeLexer(".a .b").filter((t) => t.type !== "EOF");
+      expect(descendant[2].startOffset).toBeGreaterThan(descendant[1].endOffset as number);
+    });
+
+    it("a skipped comment also leaves an offset gap", () => {
+      const toks = tokenizeLatticeLexer(".a/* x */.b").filter((t) => t.type !== "EOF");
+      expect(toks[2].startOffset).toBeGreaterThan(toks[1].endOffset as number);
     });
   });
 });

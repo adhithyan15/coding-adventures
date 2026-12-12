@@ -8,10 +8,10 @@
  * pinned — different specialisation tuples may yield permutations.
  */
 
-import { describe, expect, it } from "vitest";
-import { tryNVariateHensel, BiRational } from "../src/index";
-import type { NPoly } from "../src/index";
-import { _internals } from "../src/hensel";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
+import { tryNVariateHensel, BiRational } from "../src/index.js";
+import type { NPoly } from "../src/index.js";
+import { _internals } from "../src/hensel.js";
 
 function nKey(tup: number[]): string {
   return tup.join(",");

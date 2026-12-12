@@ -1,0 +1,7130 @@
+{
+  "accepted_blind_faults": [],
+  "assumes": [],
+  "budget": 16777216,
+  "chunk_size": 65536,
+  "controls": [
+    {
+      "blind_claims": [],
+      "fault": "drop-consumed",
+      "id": "warrant/daw_timeline/negctl/exhaustive/quantize_tick_swung_checked/drop-consumed",
+      "op": "quantize_tick_swung_checked",
+      "required_claims": [
+        "warrant/daw_timeline/exhaustive/quantize_swung_matches_model",
+        "warrant/daw_timeline/exhaustive/quantize_strength_sweep_matches_model",
+        "warrant/daw_timeline/exhaustive/quantize_rejects_zero_grid"
+      ],
+      "requires": [
+        "ir.tuple"
+      ],
+      "slim_witness": [
+        {
+          "claim": "warrant/daw_timeline/exhaustive/quantize_swung_matches_model",
+          "unproven": true
+        },
+        {
+          "claim": "warrant/daw_timeline/exhaustive/quantize_strength_sweep_matches_model",
+          "unproven": true
+        },
+        {
+          "claim": "warrant/daw_timeline/exhaustive/quantize_rejects_zero_grid",
+          "unproven": true
+        }
+      ],
+      "target_kind": "exhaustive"
+    },
+    {
+      "blind_claims": [],
+      "fault": "missing-error",
+      "id": "warrant/daw_timeline/negctl/exhaustive/quantize_tick_swung_checked/missing-error",
+      "op": "quantize_tick_swung_checked",
+      "required_claims": [
+        "warrant/daw_timeline/exhaustive/quantize_swung_matches_model",
+        "warrant/daw_timeline/exhaustive/quantize_strength_sweep_matches_model",
+        "warrant/daw_timeline/exhaustive/quantize_rejects_zero_grid"
+      ],
+      "requires": [
+        "ir.tuple"
+      ],
+      "slim_witness": [
+        {
+          "claim": "warrant/daw_timeline/exhaustive/quantize_swung_matches_model",
+          "unproven": true
+        },
+        {
+          "claim": "warrant/daw_timeline/exhaustive/quantize_strength_sweep_matches_model",
+          "unproven": true
+        },
+        {
+          "claim": "warrant/daw_timeline/exhaustive/quantize_rejects_zero_grid",
+          "unproven": true
+        }
+      ],
+      "target_kind": "exhaustive"
+    },
+    {
+      "blind_claims": [],
+      "fault": "off-by-one-consumed",
+      "id": "warrant/daw_timeline/negctl/exhaustive/quantize_tick_swung_checked/off-by-one-consumed",
+      "op": "quantize_tick_swung_checked",
+      "required_claims": [
+        "warrant/daw_timeline/exhaustive/quantize_swung_matches_model",
+        "warrant/daw_timeline/exhaustive/quantize_strength_sweep_matches_model",
+        "warrant/daw_timeline/exhaustive/quantize_rejects_zero_grid"
+      ],
+      "requires": [
+        "ir.fixed",
+        "ir.tuple"
+      ],
+      "slim_witness": [
+        {
+          "claim": "warrant/daw_timeline/exhaustive/quantize_swung_matches_model",
+          "unproven": true
+        },
+        {
+          "claim": "warrant/daw_timeline/exhaustive/quantize_strength_sweep_matches_model",
+          "unproven": true
+        },
+        {
+          "claim": "warrant/daw_timeline/exhaustive/quantize_rejects_zero_grid",
+          "unproven": true
+        }
+      ],
+      "target_kind": "exhaustive"
+    },
+    {
+      "blind_claims": [],
+      "fault": "ok-as-err",
+      "id": "warrant/daw_timeline/negctl/exhaustive/quantize_tick_swung_checked/ok-as-err",
+      "op": "quantize_tick_swung_checked",
+      "required_claims": [
+        "warrant/daw_timeline/exhaustive/quantize_swung_matches_model",
+        "warrant/daw_timeline/exhaustive/quantize_strength_sweep_matches_model",
+        "warrant/daw_timeline/exhaustive/quantize_rejects_zero_grid"
+      ],
+      "requires": [
+        "ir.tuple"
+      ],
+      "slim_witness": [
+        {
+          "claim": "warrant/daw_timeline/exhaustive/quantize_swung_matches_model",
+          "unproven": true
+        },
+        {
+          "claim": "warrant/daw_timeline/exhaustive/quantize_strength_sweep_matches_model",
+          "unproven": true
+        },
+        {
+          "claim": "warrant/daw_timeline/exhaustive/quantize_rejects_zero_grid",
+          "unproven": true
+        }
+      ],
+      "target_kind": "exhaustive"
+    },
+    {
+      "blind_claims": [],
+      "fault": "swap-components",
+      "id": "warrant/daw_timeline/negctl/exhaustive/quantize_tick_swung_checked/swap-components",
+      "op": "quantize_tick_swung_checked",
+      "required_claims": [
+        "warrant/daw_timeline/exhaustive/quantize_swung_matches_model",
+        "warrant/daw_timeline/exhaustive/quantize_strength_sweep_matches_model",
+        "warrant/daw_timeline/exhaustive/quantize_rejects_zero_grid"
+      ],
+      "requires": [
+        "ir.tuple"
+      ],
+      "slim_witness": [
+        {
+          "claim": "warrant/daw_timeline/exhaustive/quantize_swung_matches_model",
+          "unproven": true
+        },
+        {
+          "claim": "warrant/daw_timeline/exhaustive/quantize_strength_sweep_matches_model",
+          "unproven": true
+        },
+        {
+          "claim": "warrant/daw_timeline/exhaustive/quantize_rejects_zero_grid",
+          "unproven": true
+        }
+      ],
+      "target_kind": "exhaustive"
+    },
+    {
+      "blind_claims": [],
+      "fault": "drop-consumed",
+      "id": "warrant/daw_timeline/negctl/exhaustive/split_clip_bounds/drop-consumed",
+      "op": "split_clip_bounds",
+      "required_claims": [
+        "warrant/daw_timeline/exhaustive/split_clip_matches_model",
+        "warrant/daw_timeline/exhaustive/split_clip_rejects_zero_duration"
+      ],
+      "requires": [
+        "ir.tuple"
+      ],
+      "slim_witness": [
+        {
+          "claim": "warrant/daw_timeline/exhaustive/split_clip_matches_model",
+          "unproven": true
+        },
+        {
+          "claim": "warrant/daw_timeline/exhaustive/split_clip_rejects_zero_duration",
+          "unproven": true
+        }
+      ],
+      "target_kind": "exhaustive"
+    },
+    {
+      "blind_claims": [],
+      "fault": "missing-error",
+      "id": "warrant/daw_timeline/negctl/exhaustive/split_clip_bounds/missing-error",
+      "op": "split_clip_bounds",
+      "required_claims": [
+        "warrant/daw_timeline/exhaustive/split_clip_matches_model",
+        "warrant/daw_timeline/exhaustive/split_clip_rejects_zero_duration"
+      ],
+      "requires": [
+        "ir.tuple"
+      ],
+      "slim_witness": [
+        {
+          "claim": "warrant/daw_timeline/exhaustive/split_clip_matches_model",
+          "unproven": true
+        },
+        {
+          "claim": "warrant/daw_timeline/exhaustive/split_clip_rejects_zero_duration",
+          "unproven": true
+        }
+      ],
+      "target_kind": "exhaustive"
+    },
+    {
+      "blind_claims": [],
+      "fault": "off-by-one-consumed",
+      "id": "warrant/daw_timeline/negctl/exhaustive/split_clip_bounds/off-by-one-consumed",
+      "op": "split_clip_bounds",
+      "required_claims": [
+        "warrant/daw_timeline/exhaustive/split_clip_matches_model",
+        "warrant/daw_timeline/exhaustive/split_clip_rejects_zero_duration"
+      ],
+      "requires": [
+        "ir.fixed",
+        "ir.tuple"
+      ],
+      "slim_witness": [
+        {
+          "claim": "warrant/daw_timeline/exhaustive/split_clip_matches_model",
+          "unproven": true
+        },
+        {
+          "claim": "warrant/daw_timeline/exhaustive/split_clip_rejects_zero_duration",
+          "unproven": true
+        }
+      ],
+      "target_kind": "exhaustive"
+    },
+    {
+      "blind_claims": [],
+      "fault": "ok-as-err",
+      "id": "warrant/daw_timeline/negctl/exhaustive/split_clip_bounds/ok-as-err",
+      "op": "split_clip_bounds",
+      "required_claims": [
+        "warrant/daw_timeline/exhaustive/split_clip_matches_model",
+        "warrant/daw_timeline/exhaustive/split_clip_rejects_zero_duration"
+      ],
+      "requires": [
+        "ir.tuple"
+      ],
+      "slim_witness": [
+        {
+          "claim": "warrant/daw_timeline/exhaustive/split_clip_matches_model",
+          "unproven": true
+        },
+        {
+          "claim": "warrant/daw_timeline/exhaustive/split_clip_rejects_zero_duration",
+          "unproven": true
+        }
+      ],
+      "target_kind": "exhaustive"
+    },
+    {
+      "blind_claims": [],
+      "fault": "swap-components",
+      "id": "warrant/daw_timeline/negctl/exhaustive/split_clip_bounds/swap-components",
+      "op": "split_clip_bounds",
+      "required_claims": [
+        "warrant/daw_timeline/exhaustive/split_clip_matches_model",
+        "warrant/daw_timeline/exhaustive/split_clip_rejects_zero_duration"
+      ],
+      "requires": [
+        "ir.tuple"
+      ],
+      "slim_witness": [
+        {
+          "claim": "warrant/daw_timeline/exhaustive/split_clip_matches_model",
+          "unproven": true
+        },
+        {
+          "claim": "warrant/daw_timeline/exhaustive/split_clip_rejects_zero_duration",
+          "unproven": true
+        }
+      ],
+      "target_kind": "exhaustive"
+    },
+    {
+      "blind_claims": [],
+      "fault": "field-zero",
+      "id": "warrant/daw_timeline/negctl/exhaustive/tala_position_at_tick/field-zero",
+      "op": "tala_position_at_tick",
+      "required_claims": [
+        "warrant/daw_timeline/exhaustive/tala_step_all_matras_match_model",
+        "warrant/daw_timeline/exhaustive/tala_step_rejects_zero_matra_ticks"
+      ],
+      "requires": [
+        "ir.data",
+        "ir.tuple"
+      ],
+      "slim_witness": [
+        {
+          "claim": "warrant/daw_timeline/exhaustive/tala_step_all_matras_match_model",
+          "unproven": true
+        },
+        {
+          "claim": "warrant/daw_timeline/exhaustive/tala_step_rejects_zero_matra_ticks",
+          "unproven": true
+        }
+      ],
+      "target_kind": "exhaustive"
+    },
+    {
+      "blind_claims": [],
+      "fault": "missing-error",
+      "id": "warrant/daw_timeline/negctl/exhaustive/tala_position_at_tick/missing-error",
+      "op": "tala_position_at_tick",
+      "required_claims": [
+        "warrant/daw_timeline/exhaustive/tala_step_all_matras_match_model",
+        "warrant/daw_timeline/exhaustive/tala_step_rejects_zero_matra_ticks"
+      ],
+      "requires": [
+        "ir.data"
+      ],
+      "slim_witness": [
+        {
+          "claim": "warrant/daw_timeline/exhaustive/tala_step_all_matras_match_model",
+          "unproven": true
+        },
+        {
+          "claim": "warrant/daw_timeline/exhaustive/tala_step_rejects_zero_matra_ticks",
+          "unproven": true
+        }
+      ],
+      "target_kind": "exhaustive"
+    },
+    {
+      "blind_claims": [],
+      "fault": "field-zero",
+      "id": "warrant/daw_timeline/negctl/exhaustive/tick_to_bar_beat_tick/field-zero",
+      "op": "tick_to_bar_beat_tick",
+      "required_claims": [
+        "warrant/daw_timeline/exhaustive/bar_beat_tick_all_sigs_match_model",
+        "warrant/daw_timeline/exhaustive/bar_beat_tick_ticks_match_model",
+        "warrant/daw_timeline/exhaustive/bar_beat_tick_rejects_bad_ppqn"
+      ],
+      "requires": [
+        "ir.data",
+        "ir.tuple"
+      ],
+      "slim_witness": [
+        {
+          "claim": "warrant/daw_timeline/exhaustive/bar_beat_tick_all_sigs_match_model",
+          "unproven": true
+        },
+        {
+          "claim": "warrant/daw_timeline/exhaustive/bar_beat_tick_ticks_match_model",
+          "unproven": true
+        },
+        {
+          "claim": "warrant/daw_timeline/exhaustive/bar_beat_tick_rejects_bad_ppqn",
+          "unproven": true
+        }
+      ],
+      "target_kind": "exhaustive"
+    },
+    {
+      "blind_claims": [],
+      "fault": "missing-error",
+      "id": "warrant/daw_timeline/negctl/exhaustive/tick_to_bar_beat_tick/missing-error",
+      "op": "tick_to_bar_beat_tick",
+      "required_claims": [
+        "warrant/daw_timeline/exhaustive/bar_beat_tick_all_sigs_match_model",
+        "warrant/daw_timeline/exhaustive/bar_beat_tick_ticks_match_model",
+        "warrant/daw_timeline/exhaustive/bar_beat_tick_rejects_bad_ppqn"
+      ],
+      "requires": [
+        "ir.data"
+      ],
+      "slim_witness": [
+        {
+          "claim": "warrant/daw_timeline/exhaustive/bar_beat_tick_all_sigs_match_model",
+          "unproven": true
+        },
+        {
+          "claim": "warrant/daw_timeline/exhaustive/bar_beat_tick_ticks_match_model",
+          "unproven": true
+        },
+        {
+          "claim": "warrant/daw_timeline/exhaustive/bar_beat_tick_rejects_bad_ppqn",
+          "unproven": true
+        }
+      ],
+      "target_kind": "exhaustive"
+    },
+    {
+      "blind_claims": [],
+      "fault": "field-zero",
+      "id": "warrant/daw_timeline/negctl/exhaustive/ticks_to_sample_count/field-zero",
+      "op": "ticks_to_sample_count",
+      "required_claims": [
+        "warrant/daw_timeline/exhaustive/ticks_to_samples_matches_model",
+        "warrant/daw_timeline/exhaustive/ticks_to_samples_bpm_sweep_matches_model",
+        "warrant/daw_timeline/exhaustive/ticks_to_samples_rejects_bad_ppqn",
+        "warrant/daw_timeline/exhaustive/ticks_to_samples_rejects_bad_sr"
+      ],
+      "requires": [
+        "ir.data",
+        "ir.tuple"
+      ],
+      "slim_witness": [
+        {
+          "claim": "warrant/daw_timeline/exhaustive/ticks_to_samples_matches_model",
+          "unproven": true
+        },
+        {
+          "claim": "warrant/daw_timeline/exhaustive/ticks_to_samples_bpm_sweep_matches_model",
+          "unproven": true
+        },
+        {
+          "claim": "warrant/daw_timeline/exhaustive/ticks_to_samples_rejects_bad_ppqn",
+          "unproven": true
+        },
+        {
+          "claim": "warrant/daw_timeline/exhaustive/ticks_to_samples_rejects_bad_sr",
+          "unproven": true
+        }
+      ],
+      "target_kind": "exhaustive"
+    },
+    {
+      "blind_claims": [],
+      "fault": "missing-error",
+      "id": "warrant/daw_timeline/negctl/exhaustive/ticks_to_sample_count/missing-error",
+      "op": "ticks_to_sample_count",
+      "required_claims": [
+        "warrant/daw_timeline/exhaustive/ticks_to_samples_matches_model",
+        "warrant/daw_timeline/exhaustive/ticks_to_samples_bpm_sweep_matches_model",
+        "warrant/daw_timeline/exhaustive/ticks_to_samples_rejects_bad_ppqn",
+        "warrant/daw_timeline/exhaustive/ticks_to_samples_rejects_bad_sr"
+      ],
+      "requires": [
+        "ir.data"
+      ],
+      "slim_witness": [
+        {
+          "claim": "warrant/daw_timeline/exhaustive/ticks_to_samples_matches_model",
+          "unproven": true
+        },
+        {
+          "claim": "warrant/daw_timeline/exhaustive/ticks_to_samples_bpm_sweep_matches_model",
+          "unproven": true
+        },
+        {
+          "claim": "warrant/daw_timeline/exhaustive/ticks_to_samples_rejects_bad_ppqn",
+          "unproven": true
+        },
+        {
+          "claim": "warrant/daw_timeline/exhaustive/ticks_to_samples_rejects_bad_sr",
+          "unproven": true
+        }
+      ],
+      "target_kind": "exhaustive"
+    }
+  ],
+  "document": "v1",
+  "examples": [
+    {
+      "args": [
+        "480",
+        "480",
+        "12000",
+        "48000"
+      ],
+      "expected": {
+        "ok": [
+          "24000"
+        ]
+      },
+      "id": "warrant/daw_timeline/example/ticks_to_samples_quarter_120bpm_48k",
+      "op": "ticks_to_sample_count",
+      "result_type": "Result<SampleCount,TimelineError>"
+    },
+    {
+      "args": [
+        "480",
+        "0",
+        "12000",
+        "48000"
+      ],
+      "expected": {
+        "err": "INVALID_PARAMETER"
+      },
+      "id": "warrant/daw_timeline/example/ticks_to_samples_zero_ppqn_rejected",
+      "op": "ticks_to_sample_count",
+      "result_type": "Result<SampleCount,TimelineError>"
+    },
+    {
+      "args": [
+        "480",
+        "480",
+        "1999",
+        "48000"
+      ],
+      "expected": {
+        "err": "INVALID_PARAMETER"
+      },
+      "id": "warrant/daw_timeline/example/ticks_to_samples_low_bpm_rejected",
+      "op": "ticks_to_sample_count",
+      "result_type": "Result<SampleCount,TimelineError>"
+    },
+    {
+      "args": [
+        "480",
+        "480",
+        "40001",
+        "48000"
+      ],
+      "expected": {
+        "err": "INVALID_PARAMETER"
+      },
+      "id": "warrant/daw_timeline/example/ticks_to_samples_high_bpm_rejected",
+      "op": "ticks_to_sample_count",
+      "result_type": "Result<SampleCount,TimelineError>"
+    },
+    {
+      "args": [
+        "480",
+        "480",
+        "12000",
+        "7999"
+      ],
+      "expected": {
+        "err": "INVALID_PARAMETER"
+      },
+      "id": "warrant/daw_timeline/example/ticks_to_samples_low_sr_rejected",
+      "op": "ticks_to_sample_count",
+      "result_type": "Result<SampleCount,TimelineError>"
+    },
+    {
+      "args": [
+        "18446744073709551615",
+        "1",
+        "2000",
+        "384000"
+      ],
+      "expected": {
+        "err": "ARITHMETIC_OVERFLOW"
+      },
+      "id": "warrant/daw_timeline/example/ticks_to_samples_overflow_rejected",
+      "op": "ticks_to_sample_count",
+      "result_type": "Result<SampleCount,TimelineError>"
+    },
+    {
+      "args": [
+        "0",
+        "480",
+        "4",
+        "4"
+      ],
+      "expected": {
+        "ok": [
+          "1",
+          "1",
+          "0"
+        ]
+      },
+      "id": "warrant/daw_timeline/example/bar_beat_tick_origin_4_4",
+      "op": "tick_to_bar_beat_tick",
+      "result_type": "Result<BarBeatTick,TimelineError>"
+    },
+    {
+      "args": [
+        "2880",
+        "480",
+        "4",
+        "4"
+      ],
+      "expected": {
+        "ok": [
+          "2",
+          "3",
+          "0"
+        ]
+      },
+      "id": "warrant/daw_timeline/example/bar_beat_tick_bar2_beat3",
+      "op": "tick_to_bar_beat_tick",
+      "result_type": "Result<BarBeatTick,TimelineError>"
+    },
+    {
+      "args": [
+        "1680",
+        "480",
+        "7",
+        "8"
+      ],
+      "expected": {
+        "ok": [
+          "2",
+          "1",
+          "0"
+        ]
+      },
+      "id": "warrant/daw_timeline/example/bar_beat_tick_7_8_bar2",
+      "op": "tick_to_bar_beat_tick",
+      "result_type": "Result<BarBeatTick,TimelineError>"
+    },
+    {
+      "args": [
+        "0",
+        "480",
+        "4",
+        "3"
+      ],
+      "expected": {
+        "err": "INVALID_PARAMETER"
+      },
+      "id": "warrant/daw_timeline/example/bar_beat_tick_bad_den_rejected",
+      "op": "tick_to_bar_beat_tick",
+      "result_type": "Result<BarBeatTick,TimelineError>"
+    },
+    {
+      "args": [
+        "0",
+        "1",
+        "4",
+        "8"
+      ],
+      "expected": {
+        "err": "INVALID_PARAMETER"
+      },
+      "id": "warrant/daw_timeline/example/bar_beat_tick_zero_tpb_rejected",
+      "op": "tick_to_bar_beat_tick",
+      "result_type": "Result<BarBeatTick,TimelineError>"
+    },
+    {
+      "args": [
+        "18446744073709551615",
+        "8",
+        "1",
+        "32"
+      ],
+      "expected": {
+        "err": "ARITHMETIC_OVERFLOW"
+      },
+      "id": "warrant/daw_timeline/example/bar_beat_tick_u64_max_bar_overflow_rejected",
+      "op": "tick_to_bar_beat_tick",
+      "result_type": "Result<BarBeatTick,TimelineError>"
+    },
+    {
+      "args": [
+        "0",
+        "480",
+        "16"
+      ],
+      "expected": {
+        "ok": [
+          "1",
+          "1",
+          "0"
+        ]
+      },
+      "id": "warrant/daw_timeline/example/tala_teental_sam",
+      "op": "tala_position_at_tick",
+      "result_type": "Result<TalaStep,TimelineError>"
+    },
+    {
+      "args": [
+        "3840",
+        "480",
+        "16"
+      ],
+      "expected": {
+        "ok": [
+          "1",
+          "9",
+          "0"
+        ]
+      },
+      "id": "warrant/daw_timeline/example/tala_teental_khali_matra9",
+      "op": "tala_position_at_tick",
+      "result_type": "Result<TalaStep,TimelineError>"
+    },
+    {
+      "args": [
+        "4800",
+        "480",
+        "10"
+      ],
+      "expected": {
+        "ok": [
+          "2",
+          "1",
+          "0"
+        ]
+      },
+      "id": "warrant/daw_timeline/example/tala_jhaptaal_avartan2",
+      "op": "tala_position_at_tick",
+      "result_type": "Result<TalaStep,TimelineError>"
+    },
+    {
+      "args": [
+        "0",
+        "0",
+        "16"
+      ],
+      "expected": {
+        "err": "INVALID_PARAMETER"
+      },
+      "id": "warrant/daw_timeline/example/tala_zero_matra_ticks_rejected",
+      "op": "tala_position_at_tick",
+      "result_type": "Result<TalaStep,TimelineError>"
+    },
+    {
+      "args": [
+        "18446744073709551615",
+        "1",
+        "1"
+      ],
+      "expected": {
+        "err": "ARITHMETIC_OVERFLOW"
+      },
+      "id": "warrant/daw_timeline/example/tala_u64_max_avartan_overflow_rejected",
+      "op": "tala_position_at_tick",
+      "result_type": "Result<TalaStep,TimelineError>"
+    },
+    {
+      "args": [
+        "130",
+        "120",
+        "1000",
+        "0"
+      ],
+      "expected": {
+        "ok": [
+          "120",
+          "1"
+        ]
+      },
+      "id": "warrant/daw_timeline/example/quantize_straight_full_strength",
+      "op": "quantize_tick_swung_checked",
+      "result_type": "Result<(U64,U64),TimelineError>"
+    },
+    {
+      "args": [
+        "170",
+        "120",
+        "1000",
+        "500"
+      ],
+      "expected": {
+        "ok": [
+          "180",
+          "1"
+        ]
+      },
+      "id": "warrant/daw_timeline/example/quantize_swing_500_odd_step",
+      "op": "quantize_tick_swung_checked",
+      "result_type": "Result<(U64,U64),TimelineError>"
+    },
+    {
+      "args": [
+        "140",
+        "120",
+        "500",
+        "0"
+      ],
+      "expected": {
+        "ok": [
+          "130",
+          "1"
+        ]
+      },
+      "id": "warrant/daw_timeline/example/quantize_half_strength",
+      "op": "quantize_tick_swung_checked",
+      "result_type": "Result<(U64,U64),TimelineError>"
+    },
+    {
+      "args": [
+        "120",
+        "120",
+        "1000",
+        "751"
+      ],
+      "expected": {
+        "err": "INVALID_PARAMETER"
+      },
+      "id": "warrant/daw_timeline/example/quantize_bad_swing_rejected",
+      "op": "quantize_tick_swung_checked",
+      "result_type": "Result<(U64,U64),TimelineError>"
+    },
+    {
+      "args": [
+        "18446744073709551615",
+        "1",
+        "0",
+        "750"
+      ],
+      "expected": {
+        "err": "ARITHMETIC_OVERFLOW"
+      },
+      "id": "warrant/daw_timeline/example/quantize_u64_max_grid_idx_overflow_rejected",
+      "op": "quantize_tick_swung_checked",
+      "result_type": "Result<(U64,U64),TimelineError>"
+    },
+    {
+      "args": [
+        "480",
+        "960",
+        "120",
+        "720"
+      ],
+      "expected": {
+        "ok": [
+          "240",
+          "360"
+        ]
+      },
+      "id": "warrant/daw_timeline/example/split_clip_valid",
+      "op": "split_clip_bounds",
+      "result_type": "Result<(U64,U64),TimelineError>"
+    },
+    {
+      "args": [
+        "480",
+        "960",
+        "0",
+        "480"
+      ],
+      "expected": {
+        "err": "INVALID_PARAMETER"
+      },
+      "id": "warrant/daw_timeline/example/split_clip_at_start_rejected",
+      "op": "split_clip_bounds",
+      "result_type": "Result<(U64,U64),TimelineError>"
+    },
+    {
+      "args": [
+        "480",
+        "960",
+        "0",
+        "1440"
+      ],
+      "expected": {
+        "err": "INVALID_PARAMETER"
+      },
+      "id": "warrant/daw_timeline/example/split_clip_at_end_rejected",
+      "op": "split_clip_bounds",
+      "result_type": "Result<(U64,U64),TimelineError>"
+    },
+    {
+      "args": [
+        "480",
+        "0",
+        "0",
+        "500"
+      ],
+      "expected": {
+        "err": "INVALID_PARAMETER"
+      },
+      "id": "warrant/daw_timeline/example/split_clip_zero_duration_rejected",
+      "op": "split_clip_bounds",
+      "result_type": "Result<(U64,U64),TimelineError>"
+    }
+  ],
+  "fault_models": {},
+  "faults": [
+    {
+      "expr": [
+        "match",
+        [
+          "var",
+          "result"
+        ],
+        [
+          [
+            [
+              "ok",
+              [
+                "bind",
+                "ok_payload"
+              ]
+            ],
+            [
+              "ok",
+              [
+                "tuple",
+                [
+                  [
+                    "project",
+                    [
+                      "var",
+                      "ok_payload"
+                    ],
+                    0
+                  ],
+                  [
+                    "lit",
+                    {
+                      "type": "U64",
+                      "value": "0"
+                    }
+                  ]
+                ]
+              ]
+            ]
+          ],
+          [
+            [
+              "err_any"
+            ],
+            [
+              "var",
+              "result"
+            ]
+          ]
+        ]
+      ],
+      "fault": "drop-consumed",
+      "kind": "post",
+      "op": "quantize_tick_swung_checked",
+      "requires": [
+        "ir.tuple"
+      ]
+    },
+    {
+      "expr": [
+        "if",
+        [
+          "is_err",
+          [
+            "var",
+            "result"
+          ]
+        ],
+        [
+          "ok",
+          [
+            "tuple",
+            [
+              [
+                "var",
+                "tick"
+              ],
+              [
+                "var",
+                "tick"
+              ]
+            ]
+          ]
+        ],
+        [
+          "var",
+          "result"
+        ]
+      ],
+      "fault": "missing-error",
+      "kind": "replace",
+      "op": "quantize_tick_swung_checked",
+      "requires": [
+        "ir.tuple"
+      ]
+    },
+    {
+      "expr": [
+        "match",
+        [
+          "var",
+          "result"
+        ],
+        [
+          [
+            [
+              "ok",
+              [
+                "bind",
+                "ok_payload"
+              ]
+            ],
+            [
+              "ok",
+              [
+                "tuple",
+                [
+                  [
+                    "project",
+                    [
+                      "var",
+                      "ok_payload"
+                    ],
+                    0
+                  ],
+                  [
+                    "bit_xor",
+                    [
+                      "project",
+                      [
+                        "var",
+                        "ok_payload"
+                      ],
+                      1
+                    ],
+                    [
+                      "lit",
+                      {
+                        "type": "U64",
+                        "value": "1"
+                      }
+                    ]
+                  ]
+                ]
+              ]
+            ]
+          ],
+          [
+            [
+              "err_any"
+            ],
+            [
+              "var",
+              "result"
+            ]
+          ]
+        ]
+      ],
+      "fault": "off-by-one-consumed",
+      "kind": "post",
+      "op": "quantize_tick_swung_checked",
+      "requires": [
+        "ir.fixed",
+        "ir.tuple"
+      ]
+    },
+    {
+      "expr": [
+        "match",
+        [
+          "var",
+          "result"
+        ],
+        [
+          [
+            [
+              "ok",
+              [
+                "wild"
+              ]
+            ],
+            [
+              "err",
+              "INVALID_PARAMETER"
+            ]
+          ],
+          [
+            [
+              "err_any"
+            ],
+            [
+              "var",
+              "result"
+            ]
+          ]
+        ]
+      ],
+      "fault": "ok-as-err",
+      "kind": "post",
+      "op": "quantize_tick_swung_checked",
+      "requires": [
+        "ir.tuple"
+      ]
+    },
+    {
+      "expr": [
+        "match",
+        [
+          "var",
+          "result"
+        ],
+        [
+          [
+            [
+              "ok",
+              [
+                "bind",
+                "ok_payload"
+              ]
+            ],
+            [
+              "ok",
+              [
+                "tuple",
+                [
+                  [
+                    "project",
+                    [
+                      "var",
+                      "ok_payload"
+                    ],
+                    1
+                  ],
+                  [
+                    "project",
+                    [
+                      "var",
+                      "ok_payload"
+                    ],
+                    0
+                  ]
+                ]
+              ]
+            ]
+          ],
+          [
+            [
+              "err_any"
+            ],
+            [
+              "var",
+              "result"
+            ]
+          ]
+        ]
+      ],
+      "fault": "swap-components",
+      "kind": "post",
+      "op": "quantize_tick_swung_checked",
+      "requires": [
+        "ir.tuple"
+      ]
+    },
+    {
+      "expr": [
+        "match",
+        [
+          "var",
+          "result"
+        ],
+        [
+          [
+            [
+              "ok",
+              [
+                "bind",
+                "ok_payload"
+              ]
+            ],
+            [
+              "ok",
+              [
+                "tuple",
+                [
+                  [
+                    "project",
+                    [
+                      "var",
+                      "ok_payload"
+                    ],
+                    0
+                  ],
+                  [
+                    "lit",
+                    {
+                      "type": "U64",
+                      "value": "0"
+                    }
+                  ]
+                ]
+              ]
+            ]
+          ],
+          [
+            [
+              "err_any"
+            ],
+            [
+              "var",
+              "result"
+            ]
+          ]
+        ]
+      ],
+      "fault": "drop-consumed",
+      "kind": "post",
+      "op": "split_clip_bounds",
+      "requires": [
+        "ir.tuple"
+      ]
+    },
+    {
+      "expr": [
+        "if",
+        [
+          "is_err",
+          [
+            "var",
+            "result"
+          ]
+        ],
+        [
+          "ok",
+          [
+            "tuple",
+            [
+              [
+                "var",
+                "clip_start"
+              ],
+              [
+                "var",
+                "clip_start"
+              ]
+            ]
+          ]
+        ],
+        [
+          "var",
+          "result"
+        ]
+      ],
+      "fault": "missing-error",
+      "kind": "replace",
+      "op": "split_clip_bounds",
+      "requires": [
+        "ir.tuple"
+      ]
+    },
+    {
+      "expr": [
+        "match",
+        [
+          "var",
+          "result"
+        ],
+        [
+          [
+            [
+              "ok",
+              [
+                "bind",
+                "ok_payload"
+              ]
+            ],
+            [
+              "ok",
+              [
+                "tuple",
+                [
+                  [
+                    "project",
+                    [
+                      "var",
+                      "ok_payload"
+                    ],
+                    0
+                  ],
+                  [
+                    "bit_xor",
+                    [
+                      "project",
+                      [
+                        "var",
+                        "ok_payload"
+                      ],
+                      1
+                    ],
+                    [
+                      "lit",
+                      {
+                        "type": "U64",
+                        "value": "1"
+                      }
+                    ]
+                  ]
+                ]
+              ]
+            ]
+          ],
+          [
+            [
+              "err_any"
+            ],
+            [
+              "var",
+              "result"
+            ]
+          ]
+        ]
+      ],
+      "fault": "off-by-one-consumed",
+      "kind": "post",
+      "op": "split_clip_bounds",
+      "requires": [
+        "ir.fixed",
+        "ir.tuple"
+      ]
+    },
+    {
+      "expr": [
+        "match",
+        [
+          "var",
+          "result"
+        ],
+        [
+          [
+            [
+              "ok",
+              [
+                "wild"
+              ]
+            ],
+            [
+              "err",
+              "INVALID_PARAMETER"
+            ]
+          ],
+          [
+            [
+              "err_any"
+            ],
+            [
+              "var",
+              "result"
+            ]
+          ]
+        ]
+      ],
+      "fault": "ok-as-err",
+      "kind": "post",
+      "op": "split_clip_bounds",
+      "requires": [
+        "ir.tuple"
+      ]
+    },
+    {
+      "expr": [
+        "match",
+        [
+          "var",
+          "result"
+        ],
+        [
+          [
+            [
+              "ok",
+              [
+                "bind",
+                "ok_payload"
+              ]
+            ],
+            [
+              "ok",
+              [
+                "tuple",
+                [
+                  [
+                    "project",
+                    [
+                      "var",
+                      "ok_payload"
+                    ],
+                    1
+                  ],
+                  [
+                    "project",
+                    [
+                      "var",
+                      "ok_payload"
+                    ],
+                    0
+                  ]
+                ]
+              ]
+            ]
+          ],
+          [
+            [
+              "err_any"
+            ],
+            [
+              "var",
+              "result"
+            ]
+          ]
+        ]
+      ],
+      "fault": "swap-components",
+      "kind": "post",
+      "op": "split_clip_bounds",
+      "requires": [
+        "ir.tuple"
+      ]
+    },
+    {
+      "expr": [
+        "match",
+        [
+          "var",
+          "result"
+        ],
+        [
+          [
+            [
+              "ok",
+              [
+                "bind",
+                "ok_payload"
+              ]
+            ],
+            [
+              "ok",
+              [
+                "ctor",
+                "TalaStep",
+                [
+                  [
+                    "lit",
+                    {
+                      "type": "U64",
+                      "value": "0"
+                    }
+                  ],
+                  [
+                    "field",
+                    [
+                      "var",
+                      "ok_payload"
+                    ],
+                    1
+                  ],
+                  [
+                    "field",
+                    [
+                      "var",
+                      "ok_payload"
+                    ],
+                    2
+                  ]
+                ]
+              ]
+            ]
+          ],
+          [
+            [
+              "err_any"
+            ],
+            [
+              "var",
+              "result"
+            ]
+          ]
+        ]
+      ],
+      "fault": "field-zero",
+      "kind": "post",
+      "op": "tala_position_at_tick",
+      "requires": [
+        "ir.data",
+        "ir.tuple"
+      ]
+    },
+    {
+      "expr": [
+        "if",
+        [
+          "is_err",
+          [
+            "var",
+            "result"
+          ]
+        ],
+        [
+          "ok",
+          [
+            "ctor",
+            "TalaStep",
+            [
+              [
+                "var",
+                "tick"
+              ],
+              [
+                "var",
+                "tala_matras"
+              ],
+              [
+                "var",
+                "tick"
+              ]
+            ]
+          ]
+        ],
+        [
+          "var",
+          "result"
+        ]
+      ],
+      "fault": "missing-error",
+      "kind": "replace",
+      "op": "tala_position_at_tick",
+      "requires": [
+        "ir.data"
+      ]
+    },
+    {
+      "expr": [
+        "match",
+        [
+          "var",
+          "result"
+        ],
+        [
+          [
+            [
+              "ok",
+              [
+                "bind",
+                "ok_payload"
+              ]
+            ],
+            [
+              "ok",
+              [
+                "ctor",
+                "BarBeatTick",
+                [
+                  [
+                    "lit",
+                    {
+                      "type": "U64",
+                      "value": "0"
+                    }
+                  ],
+                  [
+                    "field",
+                    [
+                      "var",
+                      "ok_payload"
+                    ],
+                    1
+                  ],
+                  [
+                    "field",
+                    [
+                      "var",
+                      "ok_payload"
+                    ],
+                    2
+                  ]
+                ]
+              ]
+            ]
+          ],
+          [
+            [
+              "err_any"
+            ],
+            [
+              "var",
+              "result"
+            ]
+          ]
+        ]
+      ],
+      "fault": "field-zero",
+      "kind": "post",
+      "op": "tick_to_bar_beat_tick",
+      "requires": [
+        "ir.data",
+        "ir.tuple"
+      ]
+    },
+    {
+      "expr": [
+        "if",
+        [
+          "is_err",
+          [
+            "var",
+            "result"
+          ]
+        ],
+        [
+          "ok",
+          [
+            "ctor",
+            "BarBeatTick",
+            [
+              [
+                "var",
+                "tick"
+              ],
+              [
+                "var",
+                "tick"
+              ],
+              [
+                "var",
+                "tick"
+              ]
+            ]
+          ]
+        ],
+        [
+          "var",
+          "result"
+        ]
+      ],
+      "fault": "missing-error",
+      "kind": "replace",
+      "op": "tick_to_bar_beat_tick",
+      "requires": [
+        "ir.data"
+      ]
+    },
+    {
+      "expr": [
+        "match",
+        [
+          "var",
+          "result"
+        ],
+        [
+          [
+            [
+              "ok",
+              [
+                "bind",
+                "ok_payload"
+              ]
+            ],
+            [
+              "ok",
+              [
+                "ctor",
+                "SampleCount",
+                [
+                  [
+                    "lit",
+                    {
+                      "type": "U64",
+                      "value": "0"
+                    }
+                  ]
+                ]
+              ]
+            ]
+          ],
+          [
+            [
+              "err_any"
+            ],
+            [
+              "var",
+              "result"
+            ]
+          ]
+        ]
+      ],
+      "fault": "field-zero",
+      "kind": "post",
+      "op": "ticks_to_sample_count",
+      "requires": [
+        "ir.data",
+        "ir.tuple"
+      ]
+    },
+    {
+      "expr": [
+        "if",
+        [
+          "is_err",
+          [
+            "var",
+            "result"
+          ]
+        ],
+        [
+          "ok",
+          [
+            "ctor",
+            "SampleCount",
+            [
+              [
+                "var",
+                "delta_ticks"
+              ]
+            ]
+          ]
+        ],
+        [
+          "var",
+          "result"
+        ]
+      ],
+      "fault": "missing-error",
+      "kind": "replace",
+      "op": "ticks_to_sample_count",
+      "requires": [
+        "ir.data"
+      ]
+    }
+  ],
+  "generator": {
+    "name": "warrant-corpus-gen",
+    "version": "0.6.0"
+  },
+  "levels": [
+    "ir.core",
+    "ir.data",
+    "ir.fixed",
+    "ir.tuple"
+  ],
+  "max_ir_cost": 2000,
+  "model_order": [
+    "valid_ppqn",
+    "valid_bpm_x100",
+    "valid_sample_rate",
+    "valid_den",
+    "valid_sig",
+    "valid_tala",
+    "u64_max_int",
+    "ticks_to_samples_exact",
+    "ticks_to_samples_model",
+    "bbt_tpb",
+    "bbt_tpbar",
+    "bbt_rem_bar",
+    "bbt_bar",
+    "bar_beat_tick_model",
+    "tala_cycle",
+    "tala_rem_cycle",
+    "tala_avartan",
+    "tala_step_model",
+    "abs_diff",
+    "q_delay",
+    "q_pos",
+    "q_base",
+    "q_c0",
+    "q_d0",
+    "q_d1",
+    "q_d2",
+    "q_best01_idx",
+    "q_best01_dist",
+    "q_best_idx",
+    "q_target",
+    "q_interpolated",
+    "quantize_swung_model",
+    "split_end_int",
+    "split_left_dur",
+    "split_right_off",
+    "split_clip_bounds_model"
+  ],
+  "models": {
+    "abs_diff": {
+      "body": [
+        "if",
+        [
+          "ge",
+          [
+            "var",
+            "a"
+          ],
+          [
+            "var",
+            "b"
+          ]
+        ],
+        [
+          "sub",
+          [
+            "var",
+            "a"
+          ],
+          [
+            "var",
+            "b"
+          ]
+        ],
+        [
+          "sub",
+          [
+            "var",
+            "b"
+          ],
+          [
+            "var",
+            "a"
+          ]
+        ]
+      ],
+      "params": [
+        [
+          "a",
+          "Int"
+        ],
+        [
+          "b",
+          "Int"
+        ]
+      ]
+    },
+    "bar_beat_tick_model": {
+      "body": [
+        "if",
+        [
+          "or",
+          [
+            "not",
+            [
+              "model_call",
+              "valid_ppqn",
+              [
+                [
+                  "var",
+                  "ppqn"
+                ]
+              ]
+            ]
+          ],
+          [
+            "not",
+            [
+              "model_call",
+              "valid_sig",
+              [
+                [
+                  "var",
+                  "num"
+                ],
+                [
+                  "var",
+                  "den"
+                ]
+              ]
+            ]
+          ]
+        ],
+        [
+          "err",
+          "INVALID_PARAMETER"
+        ],
+        [
+          "if",
+          [
+            "eq",
+            [
+              "model_call",
+              "bbt_tpb",
+              [
+                [
+                  "var",
+                  "ppqn"
+                ],
+                [
+                  "var",
+                  "den"
+                ]
+              ]
+            ],
+            [
+              "lit",
+              {
+                "type": "Int",
+                "value": "0"
+              }
+            ]
+          ],
+          [
+            "err",
+            "INVALID_PARAMETER"
+          ],
+          [
+            "if",
+            [
+              "gt",
+              [
+                "model_call",
+                "bbt_bar",
+                [
+                  [
+                    "var",
+                    "tick"
+                  ],
+                  [
+                    "var",
+                    "ppqn"
+                  ],
+                  [
+                    "var",
+                    "num"
+                  ],
+                  [
+                    "var",
+                    "den"
+                  ]
+                ]
+              ],
+              [
+                "model_call",
+                "u64_max_int",
+                []
+              ]
+            ],
+            [
+              "err",
+              "ARITHMETIC_OVERFLOW"
+            ],
+            [
+              "ok",
+              [
+                "ctor",
+                "BarBeatTick",
+                [
+                  [
+                    "wrap",
+                    "U64",
+                    [
+                      "model_call",
+                      "bbt_bar",
+                      [
+                        [
+                          "var",
+                          "tick"
+                        ],
+                        [
+                          "var",
+                          "ppqn"
+                        ],
+                        [
+                          "var",
+                          "num"
+                        ],
+                        [
+                          "var",
+                          "den"
+                        ]
+                      ]
+                    ]
+                  ],
+                  [
+                    "wrap",
+                    "U64",
+                    [
+                      "add",
+                      [
+                        "lit",
+                        {
+                          "type": "Int",
+                          "value": "1"
+                        }
+                      ],
+                      [
+                        "unwrap_or",
+                        [
+                          "div",
+                          [
+                            "model_call",
+                            "bbt_rem_bar",
+                            [
+                              [
+                                "var",
+                                "tick"
+                              ],
+                              [
+                                "var",
+                                "ppqn"
+                              ],
+                              [
+                                "var",
+                                "num"
+                              ],
+                              [
+                                "var",
+                                "den"
+                              ]
+                            ]
+                          ],
+                          [
+                            "model_call",
+                            "bbt_tpb",
+                            [
+                              [
+                                "var",
+                                "ppqn"
+                              ],
+                              [
+                                "var",
+                                "den"
+                              ]
+                            ]
+                          ]
+                        ],
+                        [
+                          "lit",
+                          {
+                            "type": "Int",
+                            "value": "0"
+                          }
+                        ]
+                      ]
+                    ]
+                  ],
+                  [
+                    "wrap",
+                    "U64",
+                    [
+                      "unwrap_or",
+                      [
+                        "rem",
+                        [
+                          "model_call",
+                          "bbt_rem_bar",
+                          [
+                            [
+                              "var",
+                              "tick"
+                            ],
+                            [
+                              "var",
+                              "ppqn"
+                            ],
+                            [
+                              "var",
+                              "num"
+                            ],
+                            [
+                              "var",
+                              "den"
+                            ]
+                          ]
+                        ],
+                        [
+                          "model_call",
+                          "bbt_tpb",
+                          [
+                            [
+                              "var",
+                              "ppqn"
+                            ],
+                            [
+                              "var",
+                              "den"
+                            ]
+                          ]
+                        ]
+                      ],
+                      [
+                        "lit",
+                        {
+                          "type": "Int",
+                          "value": "0"
+                        }
+                      ]
+                    ]
+                  ]
+                ]
+              ]
+            ]
+          ]
+        ]
+      ],
+      "params": [
+        [
+          "tick",
+          "U64"
+        ],
+        [
+          "ppqn",
+          "U16"
+        ],
+        [
+          "num",
+          "U8"
+        ],
+        [
+          "den",
+          "U8"
+        ]
+      ]
+    },
+    "bbt_bar": {
+      "body": [
+        "add",
+        [
+          "lit",
+          {
+            "type": "Int",
+            "value": "1"
+          }
+        ],
+        [
+          "unwrap_or",
+          [
+            "div",
+            [
+              "to_nat",
+              [
+                "var",
+                "tick"
+              ]
+            ],
+            [
+              "model_call",
+              "bbt_tpbar",
+              [
+                [
+                  "var",
+                  "ppqn"
+                ],
+                [
+                  "var",
+                  "num"
+                ],
+                [
+                  "var",
+                  "den"
+                ]
+              ]
+            ]
+          ],
+          [
+            "lit",
+            {
+              "type": "Int",
+              "value": "0"
+            }
+          ]
+        ]
+      ],
+      "params": [
+        [
+          "tick",
+          "U64"
+        ],
+        [
+          "ppqn",
+          "U16"
+        ],
+        [
+          "num",
+          "U8"
+        ],
+        [
+          "den",
+          "U8"
+        ]
+      ]
+    },
+    "bbt_rem_bar": {
+      "body": [
+        "unwrap_or",
+        [
+          "rem",
+          [
+            "to_nat",
+            [
+              "var",
+              "tick"
+            ]
+          ],
+          [
+            "model_call",
+            "bbt_tpbar",
+            [
+              [
+                "var",
+                "ppqn"
+              ],
+              [
+                "var",
+                "num"
+              ],
+              [
+                "var",
+                "den"
+              ]
+            ]
+          ]
+        ],
+        [
+          "lit",
+          {
+            "type": "Int",
+            "value": "0"
+          }
+        ]
+      ],
+      "params": [
+        [
+          "tick",
+          "U64"
+        ],
+        [
+          "ppqn",
+          "U16"
+        ],
+        [
+          "num",
+          "U8"
+        ],
+        [
+          "den",
+          "U8"
+        ]
+      ]
+    },
+    "bbt_tpb": {
+      "body": [
+        "unwrap_or",
+        [
+          "div",
+          [
+            "mul",
+            [
+              "to_nat",
+              [
+                "var",
+                "ppqn"
+              ]
+            ],
+            [
+              "lit",
+              {
+                "type": "Nat",
+                "value": "4"
+              }
+            ]
+          ],
+          [
+            "to_nat",
+            [
+              "var",
+              "den"
+            ]
+          ]
+        ],
+        [
+          "lit",
+          {
+            "type": "Int",
+            "value": "0"
+          }
+        ]
+      ],
+      "params": [
+        [
+          "ppqn",
+          "U16"
+        ],
+        [
+          "den",
+          "U8"
+        ]
+      ]
+    },
+    "bbt_tpbar": {
+      "body": [
+        "mul",
+        [
+          "model_call",
+          "bbt_tpb",
+          [
+            [
+              "var",
+              "ppqn"
+            ],
+            [
+              "var",
+              "den"
+            ]
+          ]
+        ],
+        [
+          "to_nat",
+          [
+            "var",
+            "num"
+          ]
+        ]
+      ],
+      "params": [
+        [
+          "ppqn",
+          "U16"
+        ],
+        [
+          "num",
+          "U8"
+        ],
+        [
+          "den",
+          "U8"
+        ]
+      ]
+    },
+    "q_base": {
+      "body": [
+        "unwrap_or",
+        [
+          "div",
+          [
+            "var",
+            "t"
+          ],
+          [
+            "var",
+            "g"
+          ]
+        ],
+        [
+          "lit",
+          {
+            "type": "Int",
+            "value": "0"
+          }
+        ]
+      ],
+      "params": [
+        [
+          "t",
+          "Int"
+        ],
+        [
+          "g",
+          "Int"
+        ]
+      ]
+    },
+    "q_best01_dist": {
+      "body": [
+        "if",
+        [
+          "le",
+          [
+            "model_call",
+            "q_d1",
+            [
+              [
+                "var",
+                "t"
+              ],
+              [
+                "var",
+                "g"
+              ],
+              [
+                "var",
+                "swing_milli"
+              ]
+            ]
+          ],
+          [
+            "model_call",
+            "q_d0",
+            [
+              [
+                "var",
+                "t"
+              ],
+              [
+                "var",
+                "g"
+              ],
+              [
+                "var",
+                "swing_milli"
+              ]
+            ]
+          ]
+        ],
+        [
+          "model_call",
+          "q_d1",
+          [
+            [
+              "var",
+              "t"
+            ],
+            [
+              "var",
+              "g"
+            ],
+            [
+              "var",
+              "swing_milli"
+            ]
+          ]
+        ],
+        [
+          "model_call",
+          "q_d0",
+          [
+            [
+              "var",
+              "t"
+            ],
+            [
+              "var",
+              "g"
+            ],
+            [
+              "var",
+              "swing_milli"
+            ]
+          ]
+        ]
+      ],
+      "params": [
+        [
+          "t",
+          "Int"
+        ],
+        [
+          "g",
+          "Int"
+        ],
+        [
+          "swing_milli",
+          "U16"
+        ]
+      ]
+    },
+    "q_best01_idx": {
+      "body": [
+        "if",
+        [
+          "le",
+          [
+            "model_call",
+            "q_d1",
+            [
+              [
+                "var",
+                "t"
+              ],
+              [
+                "var",
+                "g"
+              ],
+              [
+                "var",
+                "swing_milli"
+              ]
+            ]
+          ],
+          [
+            "model_call",
+            "q_d0",
+            [
+              [
+                "var",
+                "t"
+              ],
+              [
+                "var",
+                "g"
+              ],
+              [
+                "var",
+                "swing_milli"
+              ]
+            ]
+          ]
+        ],
+        [
+          "model_call",
+          "q_base",
+          [
+            [
+              "var",
+              "t"
+            ],
+            [
+              "var",
+              "g"
+            ]
+          ]
+        ],
+        [
+          "model_call",
+          "q_c0",
+          [
+            [
+              "var",
+              "t"
+            ],
+            [
+              "var",
+              "g"
+            ]
+          ]
+        ]
+      ],
+      "params": [
+        [
+          "t",
+          "Int"
+        ],
+        [
+          "g",
+          "Int"
+        ],
+        [
+          "swing_milli",
+          "U16"
+        ]
+      ]
+    },
+    "q_best_idx": {
+      "body": [
+        "if",
+        [
+          "le",
+          [
+            "model_call",
+            "q_d2",
+            [
+              [
+                "var",
+                "t"
+              ],
+              [
+                "var",
+                "g"
+              ],
+              [
+                "var",
+                "swing_milli"
+              ]
+            ]
+          ],
+          [
+            "model_call",
+            "q_best01_dist",
+            [
+              [
+                "var",
+                "t"
+              ],
+              [
+                "var",
+                "g"
+              ],
+              [
+                "var",
+                "swing_milli"
+              ]
+            ]
+          ]
+        ],
+        [
+          "add",
+          [
+            "model_call",
+            "q_base",
+            [
+              [
+                "var",
+                "t"
+              ],
+              [
+                "var",
+                "g"
+              ]
+            ]
+          ],
+          [
+            "lit",
+            {
+              "type": "Int",
+              "value": "1"
+            }
+          ]
+        ],
+        [
+          "model_call",
+          "q_best01_idx",
+          [
+            [
+              "var",
+              "t"
+            ],
+            [
+              "var",
+              "g"
+            ],
+            [
+              "var",
+              "swing_milli"
+            ]
+          ]
+        ]
+      ],
+      "params": [
+        [
+          "t",
+          "Int"
+        ],
+        [
+          "g",
+          "Int"
+        ],
+        [
+          "swing_milli",
+          "U16"
+        ]
+      ]
+    },
+    "q_c0": {
+      "body": [
+        "if",
+        [
+          "gt",
+          [
+            "model_call",
+            "q_base",
+            [
+              [
+                "var",
+                "t"
+              ],
+              [
+                "var",
+                "g"
+              ]
+            ]
+          ],
+          [
+            "lit",
+            {
+              "type": "Int",
+              "value": "0"
+            }
+          ]
+        ],
+        [
+          "sub",
+          [
+            "model_call",
+            "q_base",
+            [
+              [
+                "var",
+                "t"
+              ],
+              [
+                "var",
+                "g"
+              ]
+            ]
+          ],
+          [
+            "lit",
+            {
+              "type": "Int",
+              "value": "1"
+            }
+          ]
+        ],
+        [
+          "lit",
+          {
+            "type": "Int",
+            "value": "0"
+          }
+        ]
+      ],
+      "params": [
+        [
+          "t",
+          "Int"
+        ],
+        [
+          "g",
+          "Int"
+        ]
+      ]
+    },
+    "q_d0": {
+      "body": [
+        "model_call",
+        "abs_diff",
+        [
+          [
+            "var",
+            "t"
+          ],
+          [
+            "model_call",
+            "q_pos",
+            [
+              [
+                "model_call",
+                "q_c0",
+                [
+                  [
+                    "var",
+                    "t"
+                  ],
+                  [
+                    "var",
+                    "g"
+                  ]
+                ]
+              ],
+              [
+                "var",
+                "g"
+              ],
+              [
+                "var",
+                "swing_milli"
+              ]
+            ]
+          ]
+        ]
+      ],
+      "params": [
+        [
+          "t",
+          "Int"
+        ],
+        [
+          "g",
+          "Int"
+        ],
+        [
+          "swing_milli",
+          "U16"
+        ]
+      ]
+    },
+    "q_d1": {
+      "body": [
+        "model_call",
+        "abs_diff",
+        [
+          [
+            "var",
+            "t"
+          ],
+          [
+            "model_call",
+            "q_pos",
+            [
+              [
+                "model_call",
+                "q_base",
+                [
+                  [
+                    "var",
+                    "t"
+                  ],
+                  [
+                    "var",
+                    "g"
+                  ]
+                ]
+              ],
+              [
+                "var",
+                "g"
+              ],
+              [
+                "var",
+                "swing_milli"
+              ]
+            ]
+          ]
+        ]
+      ],
+      "params": [
+        [
+          "t",
+          "Int"
+        ],
+        [
+          "g",
+          "Int"
+        ],
+        [
+          "swing_milli",
+          "U16"
+        ]
+      ]
+    },
+    "q_d2": {
+      "body": [
+        "model_call",
+        "abs_diff",
+        [
+          [
+            "var",
+            "t"
+          ],
+          [
+            "model_call",
+            "q_pos",
+            [
+              [
+                "add",
+                [
+                  "model_call",
+                  "q_base",
+                  [
+                    [
+                      "var",
+                      "t"
+                    ],
+                    [
+                      "var",
+                      "g"
+                    ]
+                  ]
+                ],
+                [
+                  "lit",
+                  {
+                    "type": "Int",
+                    "value": "1"
+                  }
+                ]
+              ],
+              [
+                "var",
+                "g"
+              ],
+              [
+                "var",
+                "swing_milli"
+              ]
+            ]
+          ]
+        ]
+      ],
+      "params": [
+        [
+          "t",
+          "Int"
+        ],
+        [
+          "g",
+          "Int"
+        ],
+        [
+          "swing_milli",
+          "U16"
+        ]
+      ]
+    },
+    "q_delay": {
+      "body": [
+        "unwrap_or",
+        [
+          "div",
+          [
+            "add",
+            [
+              "mul",
+              [
+                "var",
+                "g"
+              ],
+              [
+                "to_nat",
+                [
+                  "var",
+                  "swing_milli"
+                ]
+              ]
+            ],
+            [
+              "lit",
+              {
+                "type": "Int",
+                "value": "500"
+              }
+            ]
+          ],
+          [
+            "lit",
+            {
+              "type": "Int",
+              "value": "1000"
+            }
+          ]
+        ],
+        [
+          "lit",
+          {
+            "type": "Int",
+            "value": "0"
+          }
+        ]
+      ],
+      "params": [
+        [
+          "g",
+          "Int"
+        ],
+        [
+          "swing_milli",
+          "U16"
+        ]
+      ]
+    },
+    "q_interpolated": {
+      "body": [
+        "if",
+        [
+          "ge",
+          [
+            "var",
+            "target"
+          ],
+          [
+            "var",
+            "t"
+          ]
+        ],
+        [
+          "add",
+          [
+            "var",
+            "t"
+          ],
+          [
+            "unwrap_or",
+            [
+              "div",
+              [
+                "add",
+                [
+                  "mul",
+                  [
+                    "sub",
+                    [
+                      "var",
+                      "target"
+                    ],
+                    [
+                      "var",
+                      "t"
+                    ]
+                  ],
+                  [
+                    "to_nat",
+                    [
+                      "var",
+                      "strength_milli"
+                    ]
+                  ]
+                ],
+                [
+                  "lit",
+                  {
+                    "type": "Int",
+                    "value": "500"
+                  }
+                ]
+              ],
+              [
+                "lit",
+                {
+                  "type": "Int",
+                  "value": "1000"
+                }
+              ]
+            ],
+            [
+              "lit",
+              {
+                "type": "Int",
+                "value": "0"
+              }
+            ]
+          ]
+        ],
+        [
+          "sub",
+          [
+            "var",
+            "t"
+          ],
+          [
+            "unwrap_or",
+            [
+              "div",
+              [
+                "add",
+                [
+                  "mul",
+                  [
+                    "sub",
+                    [
+                      "var",
+                      "t"
+                    ],
+                    [
+                      "var",
+                      "target"
+                    ]
+                  ],
+                  [
+                    "to_nat",
+                    [
+                      "var",
+                      "strength_milli"
+                    ]
+                  ]
+                ],
+                [
+                  "lit",
+                  {
+                    "type": "Int",
+                    "value": "500"
+                  }
+                ]
+              ],
+              [
+                "lit",
+                {
+                  "type": "Int",
+                  "value": "1000"
+                }
+              ]
+            ],
+            [
+              "lit",
+              {
+                "type": "Int",
+                "value": "0"
+              }
+            ]
+          ]
+        ]
+      ],
+      "params": [
+        [
+          "t",
+          "Int"
+        ],
+        [
+          "target",
+          "Int"
+        ],
+        [
+          "strength_milli",
+          "U16"
+        ]
+      ]
+    },
+    "q_pos": {
+      "body": [
+        "add",
+        [
+          "mul",
+          [
+            "var",
+            "idx"
+          ],
+          [
+            "var",
+            "g"
+          ]
+        ],
+        [
+          "if",
+          [
+            "eq",
+            [
+              "unwrap_or",
+              [
+                "rem",
+                [
+                  "var",
+                  "idx"
+                ],
+                [
+                  "lit",
+                  {
+                    "type": "Int",
+                    "value": "2"
+                  }
+                ]
+              ],
+              [
+                "lit",
+                {
+                  "type": "Int",
+                  "value": "0"
+                }
+              ]
+            ],
+            [
+              "lit",
+              {
+                "type": "Int",
+                "value": "1"
+              }
+            ]
+          ],
+          [
+            "model_call",
+            "q_delay",
+            [
+              [
+                "var",
+                "g"
+              ],
+              [
+                "var",
+                "swing_milli"
+              ]
+            ]
+          ],
+          [
+            "lit",
+            {
+              "type": "Int",
+              "value": "0"
+            }
+          ]
+        ]
+      ],
+      "params": [
+        [
+          "idx",
+          "Int"
+        ],
+        [
+          "g",
+          "Int"
+        ],
+        [
+          "swing_milli",
+          "U16"
+        ]
+      ]
+    },
+    "q_target": {
+      "body": [
+        "model_call",
+        "q_pos",
+        [
+          [
+            "model_call",
+            "q_best_idx",
+            [
+              [
+                "var",
+                "t"
+              ],
+              [
+                "var",
+                "g"
+              ],
+              [
+                "var",
+                "swing_milli"
+              ]
+            ]
+          ],
+          [
+            "var",
+            "g"
+          ],
+          [
+            "var",
+            "swing_milli"
+          ]
+        ]
+      ],
+      "params": [
+        [
+          "t",
+          "Int"
+        ],
+        [
+          "g",
+          "Int"
+        ],
+        [
+          "swing_milli",
+          "U16"
+        ]
+      ]
+    },
+    "quantize_swung_model": {
+      "body": [
+        "if",
+        [
+          "or",
+          [
+            "or",
+            [
+              "or",
+              [
+                "eq",
+                [
+                  "var",
+                  "grid_ticks"
+                ],
+                [
+                  "lit",
+                  {
+                    "type": "U64",
+                    "value": "0"
+                  }
+                ]
+              ],
+              [
+                "gt",
+                [
+                  "var",
+                  "grid_ticks"
+                ],
+                [
+                  "lit",
+                  {
+                    "type": "U64",
+                    "value": "1000000000"
+                  }
+                ]
+              ]
+            ],
+            [
+              "gt",
+              [
+                "var",
+                "strength_milli"
+              ],
+              [
+                "lit",
+                {
+                  "type": "U16",
+                  "value": "1000"
+                }
+              ]
+            ]
+          ],
+          [
+            "gt",
+            [
+              "var",
+              "swing_milli"
+            ],
+            [
+              "lit",
+              {
+                "type": "U16",
+                "value": "750"
+              }
+            ]
+          ]
+        ],
+        [
+          "err",
+          "INVALID_PARAMETER"
+        ],
+        [
+          "if",
+          [
+            "or",
+            [
+              "gt",
+              [
+                "model_call",
+                "q_interpolated",
+                [
+                  [
+                    "to_nat",
+                    [
+                      "var",
+                      "tick"
+                    ]
+                  ],
+                  [
+                    "model_call",
+                    "q_target",
+                    [
+                      [
+                        "to_nat",
+                        [
+                          "var",
+                          "tick"
+                        ]
+                      ],
+                      [
+                        "to_nat",
+                        [
+                          "var",
+                          "grid_ticks"
+                        ]
+                      ],
+                      [
+                        "var",
+                        "swing_milli"
+                      ]
+                    ]
+                  ],
+                  [
+                    "var",
+                    "strength_milli"
+                  ]
+                ]
+              ],
+              [
+                "model_call",
+                "u64_max_int",
+                []
+              ]
+            ],
+            [
+              "gt",
+              [
+                "model_call",
+                "q_best_idx",
+                [
+                  [
+                    "to_nat",
+                    [
+                      "var",
+                      "tick"
+                    ]
+                  ],
+                  [
+                    "to_nat",
+                    [
+                      "var",
+                      "grid_ticks"
+                    ]
+                  ],
+                  [
+                    "var",
+                    "swing_milli"
+                  ]
+                ]
+              ],
+              [
+                "model_call",
+                "u64_max_int",
+                []
+              ]
+            ]
+          ],
+          [
+            "err",
+            "ARITHMETIC_OVERFLOW"
+          ],
+          [
+            "ok",
+            [
+              "tuple",
+              [
+                [
+                  "wrap",
+                  "U64",
+                  [
+                    "model_call",
+                    "q_interpolated",
+                    [
+                      [
+                        "to_nat",
+                        [
+                          "var",
+                          "tick"
+                        ]
+                      ],
+                      [
+                        "model_call",
+                        "q_target",
+                        [
+                          [
+                            "to_nat",
+                            [
+                              "var",
+                              "tick"
+                            ]
+                          ],
+                          [
+                            "to_nat",
+                            [
+                              "var",
+                              "grid_ticks"
+                            ]
+                          ],
+                          [
+                            "var",
+                            "swing_milli"
+                          ]
+                        ]
+                      ],
+                      [
+                        "var",
+                        "strength_milli"
+                      ]
+                    ]
+                  ]
+                ],
+                [
+                  "wrap",
+                  "U64",
+                  [
+                    "model_call",
+                    "q_best_idx",
+                    [
+                      [
+                        "to_nat",
+                        [
+                          "var",
+                          "tick"
+                        ]
+                      ],
+                      [
+                        "to_nat",
+                        [
+                          "var",
+                          "grid_ticks"
+                        ]
+                      ],
+                      [
+                        "var",
+                        "swing_milli"
+                      ]
+                    ]
+                  ]
+                ]
+              ]
+            ]
+          ]
+        ]
+      ],
+      "params": [
+        [
+          "tick",
+          "U64"
+        ],
+        [
+          "grid_ticks",
+          "U64"
+        ],
+        [
+          "strength_milli",
+          "U16"
+        ],
+        [
+          "swing_milli",
+          "U16"
+        ]
+      ]
+    },
+    "split_clip_bounds_model": {
+      "body": [
+        "if",
+        [
+          "eq",
+          [
+            "var",
+            "clip_duration"
+          ],
+          [
+            "lit",
+            {
+              "type": "U64",
+              "value": "0"
+            }
+          ]
+        ],
+        [
+          "err",
+          "INVALID_PARAMETER"
+        ],
+        [
+          "if",
+          [
+            "gt",
+            [
+              "model_call",
+              "split_end_int",
+              [
+                [
+                  "var",
+                  "clip_start"
+                ],
+                [
+                  "var",
+                  "clip_duration"
+                ]
+              ]
+            ],
+            [
+              "model_call",
+              "u64_max_int",
+              []
+            ]
+          ],
+          [
+            "err",
+            "ARITHMETIC_OVERFLOW"
+          ],
+          [
+            "if",
+            [
+              "or",
+              [
+                "le",
+                [
+                  "var",
+                  "split_tick"
+                ],
+                [
+                  "var",
+                  "clip_start"
+                ]
+              ],
+              [
+                "ge",
+                [
+                  "to_nat",
+                  [
+                    "var",
+                    "split_tick"
+                  ]
+                ],
+                [
+                  "model_call",
+                  "split_end_int",
+                  [
+                    [
+                      "var",
+                      "clip_start"
+                    ],
+                    [
+                      "var",
+                      "clip_duration"
+                    ]
+                  ]
+                ]
+              ]
+            ],
+            [
+              "err",
+              "INVALID_PARAMETER"
+            ],
+            [
+              "if",
+              [
+                "gt",
+                [
+                  "model_call",
+                  "split_right_off",
+                  [
+                    [
+                      "var",
+                      "clip_start"
+                    ],
+                    [
+                      "var",
+                      "source_offset"
+                    ],
+                    [
+                      "var",
+                      "split_tick"
+                    ]
+                  ]
+                ],
+                [
+                  "model_call",
+                  "u64_max_int",
+                  []
+                ]
+              ],
+              [
+                "err",
+                "ARITHMETIC_OVERFLOW"
+              ],
+              [
+                "ok",
+                [
+                  "tuple",
+                  [
+                    [
+                      "wrap",
+                      "U64",
+                      [
+                        "model_call",
+                        "split_left_dur",
+                        [
+                          [
+                            "var",
+                            "clip_start"
+                          ],
+                          [
+                            "var",
+                            "split_tick"
+                          ]
+                        ]
+                      ]
+                    ],
+                    [
+                      "wrap",
+                      "U64",
+                      [
+                        "model_call",
+                        "split_right_off",
+                        [
+                          [
+                            "var",
+                            "clip_start"
+                          ],
+                          [
+                            "var",
+                            "source_offset"
+                          ],
+                          [
+                            "var",
+                            "split_tick"
+                          ]
+                        ]
+                      ]
+                    ]
+                  ]
+                ]
+              ]
+            ]
+          ]
+        ]
+      ],
+      "params": [
+        [
+          "clip_start",
+          "U64"
+        ],
+        [
+          "clip_duration",
+          "U64"
+        ],
+        [
+          "source_offset",
+          "U64"
+        ],
+        [
+          "split_tick",
+          "U64"
+        ]
+      ]
+    },
+    "split_end_int": {
+      "body": [
+        "add",
+        [
+          "to_nat",
+          [
+            "var",
+            "clip_start"
+          ]
+        ],
+        [
+          "to_nat",
+          [
+            "var",
+            "clip_duration"
+          ]
+        ]
+      ],
+      "params": [
+        [
+          "clip_start",
+          "U64"
+        ],
+        [
+          "clip_duration",
+          "U64"
+        ]
+      ]
+    },
+    "split_left_dur": {
+      "body": [
+        "sub",
+        [
+          "to_nat",
+          [
+            "var",
+            "split_tick"
+          ]
+        ],
+        [
+          "to_nat",
+          [
+            "var",
+            "clip_start"
+          ]
+        ]
+      ],
+      "params": [
+        [
+          "clip_start",
+          "U64"
+        ],
+        [
+          "split_tick",
+          "U64"
+        ]
+      ]
+    },
+    "split_right_off": {
+      "body": [
+        "add",
+        [
+          "to_nat",
+          [
+            "var",
+            "source_offset"
+          ]
+        ],
+        [
+          "model_call",
+          "split_left_dur",
+          [
+            [
+              "var",
+              "clip_start"
+            ],
+            [
+              "var",
+              "split_tick"
+            ]
+          ]
+        ]
+      ],
+      "params": [
+        [
+          "clip_start",
+          "U64"
+        ],
+        [
+          "source_offset",
+          "U64"
+        ],
+        [
+          "split_tick",
+          "U64"
+        ]
+      ]
+    },
+    "tala_avartan": {
+      "body": [
+        "add",
+        [
+          "lit",
+          {
+            "type": "Int",
+            "value": "1"
+          }
+        ],
+        [
+          "unwrap_or",
+          [
+            "div",
+            [
+              "to_nat",
+              [
+                "var",
+                "tick"
+              ]
+            ],
+            [
+              "model_call",
+              "tala_cycle",
+              [
+                [
+                  "var",
+                  "matra_ticks"
+                ],
+                [
+                  "var",
+                  "matras"
+                ]
+              ]
+            ]
+          ],
+          [
+            "lit",
+            {
+              "type": "Int",
+              "value": "0"
+            }
+          ]
+        ]
+      ],
+      "params": [
+        [
+          "tick",
+          "U64"
+        ],
+        [
+          "matra_ticks",
+          "U64"
+        ],
+        [
+          "matras",
+          "U8"
+        ]
+      ]
+    },
+    "tala_cycle": {
+      "body": [
+        "mul",
+        [
+          "to_nat",
+          [
+            "var",
+            "matra_ticks"
+          ]
+        ],
+        [
+          "to_nat",
+          [
+            "var",
+            "matras"
+          ]
+        ]
+      ],
+      "params": [
+        [
+          "matra_ticks",
+          "U64"
+        ],
+        [
+          "matras",
+          "U8"
+        ]
+      ]
+    },
+    "tala_rem_cycle": {
+      "body": [
+        "unwrap_or",
+        [
+          "rem",
+          [
+            "to_nat",
+            [
+              "var",
+              "tick"
+            ]
+          ],
+          [
+            "model_call",
+            "tala_cycle",
+            [
+              [
+                "var",
+                "matra_ticks"
+              ],
+              [
+                "var",
+                "matras"
+              ]
+            ]
+          ]
+        ],
+        [
+          "lit",
+          {
+            "type": "Int",
+            "value": "0"
+          }
+        ]
+      ],
+      "params": [
+        [
+          "tick",
+          "U64"
+        ],
+        [
+          "matra_ticks",
+          "U64"
+        ],
+        [
+          "matras",
+          "U8"
+        ]
+      ]
+    },
+    "tala_step_model": {
+      "body": [
+        "if",
+        [
+          "not",
+          [
+            "model_call",
+            "valid_tala",
+            [
+              [
+                "var",
+                "matra_ticks"
+              ],
+              [
+                "var",
+                "matras"
+              ]
+            ]
+          ]
+        ],
+        [
+          "err",
+          "INVALID_PARAMETER"
+        ],
+        [
+          "if",
+          [
+            "gt",
+            [
+              "model_call",
+              "tala_avartan",
+              [
+                [
+                  "var",
+                  "tick"
+                ],
+                [
+                  "var",
+                  "matra_ticks"
+                ],
+                [
+                  "var",
+                  "matras"
+                ]
+              ]
+            ],
+            [
+              "model_call",
+              "u64_max_int",
+              []
+            ]
+          ],
+          [
+            "err",
+            "ARITHMETIC_OVERFLOW"
+          ],
+          [
+            "ok",
+            [
+              "ctor",
+              "TalaStep",
+              [
+                [
+                  "wrap",
+                  "U64",
+                  [
+                    "model_call",
+                    "tala_avartan",
+                    [
+                      [
+                        "var",
+                        "tick"
+                      ],
+                      [
+                        "var",
+                        "matra_ticks"
+                      ],
+                      [
+                        "var",
+                        "matras"
+                      ]
+                    ]
+                  ]
+                ],
+                [
+                  "wrap",
+                  "U8",
+                  [
+                    "add",
+                    [
+                      "lit",
+                      {
+                        "type": "Int",
+                        "value": "1"
+                      }
+                    ],
+                    [
+                      "unwrap_or",
+                      [
+                        "div",
+                        [
+                          "model_call",
+                          "tala_rem_cycle",
+                          [
+                            [
+                              "var",
+                              "tick"
+                            ],
+                            [
+                              "var",
+                              "matra_ticks"
+                            ],
+                            [
+                              "var",
+                              "matras"
+                            ]
+                          ]
+                        ],
+                        [
+                          "to_nat",
+                          [
+                            "var",
+                            "matra_ticks"
+                          ]
+                        ]
+                      ],
+                      [
+                        "lit",
+                        {
+                          "type": "Int",
+                          "value": "0"
+                        }
+                      ]
+                    ]
+                  ]
+                ],
+                [
+                  "wrap",
+                  "U64",
+                  [
+                    "unwrap_or",
+                    [
+                      "rem",
+                      [
+                        "model_call",
+                        "tala_rem_cycle",
+                        [
+                          [
+                            "var",
+                            "tick"
+                          ],
+                          [
+                            "var",
+                            "matra_ticks"
+                          ],
+                          [
+                            "var",
+                            "matras"
+                          ]
+                        ]
+                      ],
+                      [
+                        "to_nat",
+                        [
+                          "var",
+                          "matra_ticks"
+                        ]
+                      ]
+                    ],
+                    [
+                      "lit",
+                      {
+                        "type": "Int",
+                        "value": "0"
+                      }
+                    ]
+                  ]
+                ]
+              ]
+            ]
+          ]
+        ]
+      ],
+      "params": [
+        [
+          "tick",
+          "U64"
+        ],
+        [
+          "matra_ticks",
+          "U64"
+        ],
+        [
+          "matras",
+          "U8"
+        ]
+      ]
+    },
+    "ticks_to_samples_exact": {
+      "body": [
+        "unwrap_or",
+        [
+          "div",
+          [
+            "mul",
+            [
+              "mul",
+              [
+                "to_nat",
+                [
+                  "var",
+                  "delta_ticks"
+                ]
+              ],
+              [
+                "lit",
+                {
+                  "type": "Nat",
+                  "value": "6000"
+                }
+              ]
+            ],
+            [
+              "to_nat",
+              [
+                "var",
+                "sr"
+              ]
+            ]
+          ],
+          [
+            "mul",
+            [
+              "to_nat",
+              [
+                "var",
+                "ppqn"
+              ]
+            ],
+            [
+              "to_nat",
+              [
+                "var",
+                "bpm_x100"
+              ]
+            ]
+          ]
+        ],
+        [
+          "lit",
+          {
+            "type": "Int",
+            "value": "0"
+          }
+        ]
+      ],
+      "params": [
+        [
+          "delta_ticks",
+          "U64"
+        ],
+        [
+          "ppqn",
+          "U16"
+        ],
+        [
+          "bpm_x100",
+          "U32"
+        ],
+        [
+          "sr",
+          "U32"
+        ]
+      ]
+    },
+    "ticks_to_samples_model": {
+      "body": [
+        "if",
+        [
+          "or",
+          [
+            "or",
+            [
+              "not",
+              [
+                "model_call",
+                "valid_ppqn",
+                [
+                  [
+                    "var",
+                    "ppqn"
+                  ]
+                ]
+              ]
+            ],
+            [
+              "not",
+              [
+                "model_call",
+                "valid_bpm_x100",
+                [
+                  [
+                    "var",
+                    "bpm_x100"
+                  ]
+                ]
+              ]
+            ]
+          ],
+          [
+            "not",
+            [
+              "model_call",
+              "valid_sample_rate",
+              [
+                [
+                  "var",
+                  "sr"
+                ]
+              ]
+            ]
+          ]
+        ],
+        [
+          "err",
+          "INVALID_PARAMETER"
+        ],
+        [
+          "if",
+          [
+            "gt",
+            [
+              "model_call",
+              "ticks_to_samples_exact",
+              [
+                [
+                  "var",
+                  "delta_ticks"
+                ],
+                [
+                  "var",
+                  "ppqn"
+                ],
+                [
+                  "var",
+                  "bpm_x100"
+                ],
+                [
+                  "var",
+                  "sr"
+                ]
+              ]
+            ],
+            [
+              "model_call",
+              "u64_max_int",
+              []
+            ]
+          ],
+          [
+            "err",
+            "ARITHMETIC_OVERFLOW"
+          ],
+          [
+            "ok",
+            [
+              "ctor",
+              "SampleCount",
+              [
+                [
+                  "wrap",
+                  "U64",
+                  [
+                    "model_call",
+                    "ticks_to_samples_exact",
+                    [
+                      [
+                        "var",
+                        "delta_ticks"
+                      ],
+                      [
+                        "var",
+                        "ppqn"
+                      ],
+                      [
+                        "var",
+                        "bpm_x100"
+                      ],
+                      [
+                        "var",
+                        "sr"
+                      ]
+                    ]
+                  ]
+                ]
+              ]
+            ]
+          ]
+        ]
+      ],
+      "params": [
+        [
+          "delta_ticks",
+          "U64"
+        ],
+        [
+          "ppqn",
+          "U16"
+        ],
+        [
+          "bpm_x100",
+          "U32"
+        ],
+        [
+          "sr",
+          "U32"
+        ]
+      ]
+    },
+    "u64_max_int": {
+      "body": [
+        "to_nat",
+        [
+          "lit",
+          {
+            "type": "U64",
+            "value": "18446744073709551615"
+          }
+        ]
+      ],
+      "params": []
+    },
+    "valid_bpm_x100": {
+      "body": [
+        "and",
+        [
+          "ge",
+          [
+            "var",
+            "bpm_x100"
+          ],
+          [
+            "lit",
+            {
+              "type": "U32",
+              "value": "2000"
+            }
+          ]
+        ],
+        [
+          "le",
+          [
+            "var",
+            "bpm_x100"
+          ],
+          [
+            "lit",
+            {
+              "type": "U32",
+              "value": "40000"
+            }
+          ]
+        ]
+      ],
+      "params": [
+        [
+          "bpm_x100",
+          "U32"
+        ]
+      ]
+    },
+    "valid_den": {
+      "body": [
+        "or",
+        [
+          "or",
+          [
+            "or",
+            [
+              "or",
+              [
+                "or",
+                [
+                  "eq",
+                  [
+                    "var",
+                    "den"
+                  ],
+                  [
+                    "lit",
+                    {
+                      "type": "U8",
+                      "value": "1"
+                    }
+                  ]
+                ],
+                [
+                  "eq",
+                  [
+                    "var",
+                    "den"
+                  ],
+                  [
+                    "lit",
+                    {
+                      "type": "U8",
+                      "value": "2"
+                    }
+                  ]
+                ]
+              ],
+              [
+                "eq",
+                [
+                  "var",
+                  "den"
+                ],
+                [
+                  "lit",
+                  {
+                    "type": "U8",
+                    "value": "4"
+                  }
+                ]
+              ]
+            ],
+            [
+              "eq",
+              [
+                "var",
+                "den"
+              ],
+              [
+                "lit",
+                {
+                  "type": "U8",
+                  "value": "8"
+                }
+              ]
+            ]
+          ],
+          [
+            "eq",
+            [
+              "var",
+              "den"
+            ],
+            [
+              "lit",
+              {
+                "type": "U8",
+                "value": "16"
+              }
+            ]
+          ]
+        ],
+        [
+          "eq",
+          [
+            "var",
+            "den"
+          ],
+          [
+            "lit",
+            {
+              "type": "U8",
+              "value": "32"
+            }
+          ]
+        ]
+      ],
+      "params": [
+        [
+          "den",
+          "U8"
+        ]
+      ]
+    },
+    "valid_ppqn": {
+      "body": [
+        "and",
+        [
+          "ge",
+          [
+            "var",
+            "ppqn"
+          ],
+          [
+            "lit",
+            {
+              "type": "U16",
+              "value": "1"
+            }
+          ]
+        ],
+        [
+          "le",
+          [
+            "var",
+            "ppqn"
+          ],
+          [
+            "lit",
+            {
+              "type": "U16",
+              "value": "32767"
+            }
+          ]
+        ]
+      ],
+      "params": [
+        [
+          "ppqn",
+          "U16"
+        ]
+      ]
+    },
+    "valid_sample_rate": {
+      "body": [
+        "and",
+        [
+          "ge",
+          [
+            "var",
+            "sr"
+          ],
+          [
+            "lit",
+            {
+              "type": "U32",
+              "value": "8000"
+            }
+          ]
+        ],
+        [
+          "le",
+          [
+            "var",
+            "sr"
+          ],
+          [
+            "lit",
+            {
+              "type": "U32",
+              "value": "384000"
+            }
+          ]
+        ]
+      ],
+      "params": [
+        [
+          "sr",
+          "U32"
+        ]
+      ]
+    },
+    "valid_sig": {
+      "body": [
+        "and",
+        [
+          "and",
+          [
+            "ge",
+            [
+              "var",
+              "num"
+            ],
+            [
+              "lit",
+              {
+                "type": "U8",
+                "value": "1"
+              }
+            ]
+          ],
+          [
+            "le",
+            [
+              "var",
+              "num"
+            ],
+            [
+              "lit",
+              {
+                "type": "U8",
+                "value": "64"
+              }
+            ]
+          ]
+        ],
+        [
+          "model_call",
+          "valid_den",
+          [
+            [
+              "var",
+              "den"
+            ]
+          ]
+        ]
+      ],
+      "params": [
+        [
+          "num",
+          "U8"
+        ],
+        [
+          "den",
+          "U8"
+        ]
+      ]
+    },
+    "valid_tala": {
+      "body": [
+        "and",
+        [
+          "and",
+          [
+            "ge",
+            [
+              "var",
+              "matra_ticks"
+            ],
+            [
+              "lit",
+              {
+                "type": "U64",
+                "value": "1"
+              }
+            ]
+          ],
+          [
+            "ge",
+            [
+              "var",
+              "matras"
+            ],
+            [
+              "lit",
+              {
+                "type": "U8",
+                "value": "1"
+              }
+            ]
+          ]
+        ],
+        [
+          "le",
+          [
+            "var",
+            "matras"
+          ],
+          [
+            "lit",
+            {
+              "type": "U8",
+              "value": "128"
+            }
+          ]
+        ]
+      ],
+      "params": [
+        [
+          "matra_ticks",
+          "U64"
+        ],
+        [
+          "matras",
+          "U8"
+        ]
+      ]
+    }
+  },
+  "module": "daw_timeline",
+  "ops": {
+    "quantize_tick_swung_checked": {
+      "params": [
+        [
+          "tick",
+          "U64"
+        ],
+        [
+          "grid_ticks",
+          "U64"
+        ],
+        [
+          "strength_milli",
+          "U16"
+        ],
+        [
+          "swing_milli",
+          "U16"
+        ]
+      ],
+      "requires": [
+        "ir.core",
+        "ir.tuple"
+      ],
+      "ret": "Result<(U64,U64),TimelineError>"
+    },
+    "split_clip_bounds": {
+      "params": [
+        [
+          "clip_start",
+          "U64"
+        ],
+        [
+          "clip_duration",
+          "U64"
+        ],
+        [
+          "source_offset",
+          "U64"
+        ],
+        [
+          "split_tick",
+          "U64"
+        ]
+      ],
+      "requires": [
+        "ir.core",
+        "ir.tuple"
+      ],
+      "ret": "Result<(U64,U64),TimelineError>"
+    },
+    "tala_position_at_tick": {
+      "params": [
+        [
+          "tick",
+          "U64"
+        ],
+        [
+          "matra_ticks",
+          "U64"
+        ],
+        [
+          "tala_matras",
+          "U8"
+        ]
+      ],
+      "requires": [
+        "ir.core",
+        "ir.data"
+      ],
+      "ret": "Result<TalaStep,TimelineError>"
+    },
+    "tick_to_bar_beat_tick": {
+      "params": [
+        [
+          "tick",
+          "U64"
+        ],
+        [
+          "ppqn",
+          "U16"
+        ],
+        [
+          "numerator",
+          "U8"
+        ],
+        [
+          "denominator",
+          "U8"
+        ]
+      ],
+      "requires": [
+        "ir.core",
+        "ir.data"
+      ],
+      "ret": "Result<BarBeatTick,TimelineError>"
+    },
+    "ticks_to_sample_count": {
+      "params": [
+        [
+          "delta_ticks",
+          "U64"
+        ],
+        [
+          "ppqn",
+          "U16"
+        ],
+        [
+          "tempo_bpm_x100",
+          "U32"
+        ],
+        [
+          "sample_rate_hz",
+          "U32"
+        ]
+      ],
+      "requires": [
+        "ir.core",
+        "ir.data"
+      ],
+      "ret": "Result<SampleCount,TimelineError>"
+    }
+  },
+  "profile": "warrant-corpus-v2",
+  "profile_sha256": "19ea45d1112a9820dae4450ffeb8f09bd5dd14049520cce0536c4f75907e10bb",
+  "schema_version": 2,
+  "spec": "code/specs/daw-timeline.warrant",
+  "spec_sha256": "67de06d0b660d3b13fd0e049fe9ccec3134e77b3c1a4d15daf5a51eb4089287b",
+  "suites": [
+    {
+      "admit": [
+        "lit",
+        true
+      ],
+      "binders": [
+        [
+          "ticks",
+          {
+            "domain": {
+              "d": "u64_edge",
+              "size": 377
+            },
+            "type": "U64"
+          }
+        ],
+        [
+          "ppqn",
+          {
+            "domain": {
+              "d": "fx_edge",
+              "size": 281,
+              "t": "U16"
+            },
+            "type": "U16"
+          }
+        ]
+      ],
+      "body": [
+        "eq",
+        [
+          "subject_op",
+          "ticks_to_sample_count",
+          [
+            [
+              "var",
+              "ticks"
+            ],
+            [
+              "var",
+              "ppqn"
+            ],
+            [
+              "lit",
+              {
+                "type": "U32",
+                "value": "12000"
+              }
+            ],
+            [
+              "lit",
+              {
+                "type": "U32",
+                "value": "48000"
+              }
+            ]
+          ]
+        ],
+        [
+          "model_call",
+          "ticks_to_samples_model",
+          [
+            [
+              "var",
+              "ticks"
+            ],
+            [
+              "var",
+              "ppqn"
+            ],
+            [
+              "lit",
+              {
+                "type": "U32",
+                "value": "12000"
+              }
+            ],
+            [
+              "lit",
+              {
+                "type": "U32",
+                "value": "48000"
+              }
+            ]
+          ]
+        ]
+      ],
+      "cases": 105937,
+      "chunks": 2,
+      "chunks_sha256": "eebc35e5ec0cde64dc0c07e9f8475e2301d009d880c72a1d346c7acb85e06e7d",
+      "claim": "ticks_to_samples_matches_model",
+      "demoted": [
+        "1"
+      ],
+      "discarded": 0,
+      "domain_label": "bounded-set",
+      "expected_calls": 105937,
+      "expected_sha256": "2b4a3a3348ead15c8753129deee1be8e7924615933447d909b3ca1a823489858",
+      "id": "warrant/daw_timeline/exhaustive/ticks_to_samples_matches_model",
+      "inputs_sha256": "322eab463aafb2186f6e0a211a32d74c840f107eb2f5d22fb79d1acaa44b1582",
+      "ir_cost": 179,
+      "kind": "exhaustive",
+      "ops": [
+        "ticks_to_sample_count"
+      ],
+      "oracle": {
+        "expected": [
+          "model_call",
+          "ticks_to_samples_model",
+          [
+            [
+              "var",
+              "ticks"
+            ],
+            [
+              "var",
+              "ppqn"
+            ],
+            [
+              "lit",
+              {
+                "type": "U32",
+                "value": "12000"
+              }
+            ],
+            [
+              "lit",
+              {
+                "type": "U32",
+                "value": "48000"
+              }
+            ]
+          ]
+        ],
+        "kind": "reference",
+        "subject": [
+          "subject_op",
+          "ticks_to_sample_count",
+          [
+            [
+              "var",
+              "ticks"
+            ],
+            [
+              "var",
+              "ppqn"
+            ],
+            [
+              "lit",
+              {
+                "type": "U32",
+                "value": "12000"
+              }
+            ],
+            [
+              "lit",
+              {
+                "type": "U32",
+                "value": "48000"
+              }
+            ]
+          ]
+        ]
+      },
+      "product": 105937,
+      "requires": [
+        "ir.core",
+        "ir.data",
+        "ir.fixed"
+      ],
+      "result_type": "Result<SampleCount,TimelineError>",
+      "slim_chunks": [
+        0,
+        1
+      ],
+      "slim_expected_sha256": "2b4a3a3348ead15c8753129deee1be8e7924615933447d909b3ca1a823489858",
+      "slim_inputs_sha256": "322eab463aafb2186f6e0a211a32d74c840f107eb2f5d22fb79d1acaa44b1582",
+      "stream": "warrant-stream-v2",
+      "wraps": 0
+    },
+    {
+      "admit": [
+        "lit",
+        true
+      ],
+      "binders": [
+        [
+          "bpm_x100",
+          {
+            "domain": {
+              "d": "fx_edge",
+              "size": 313,
+              "t": "U32"
+            },
+            "type": "U32"
+          }
+        ]
+      ],
+      "body": [
+        "eq",
+        [
+          "subject_op",
+          "ticks_to_sample_count",
+          [
+            [
+              "lit",
+              {
+                "type": "U64",
+                "value": "960"
+              }
+            ],
+            [
+              "lit",
+              {
+                "type": "U16",
+                "value": "480"
+              }
+            ],
+            [
+              "var",
+              "bpm_x100"
+            ],
+            [
+              "lit",
+              {
+                "type": "U32",
+                "value": "48000"
+              }
+            ]
+          ]
+        ],
+        [
+          "model_call",
+          "ticks_to_samples_model",
+          [
+            [
+              "lit",
+              {
+                "type": "U64",
+                "value": "960"
+              }
+            ],
+            [
+              "lit",
+              {
+                "type": "U16",
+                "value": "480"
+              }
+            ],
+            [
+              "var",
+              "bpm_x100"
+            ],
+            [
+              "lit",
+              {
+                "type": "U32",
+                "value": "48000"
+              }
+            ]
+          ]
+        ]
+      ],
+      "cases": 313,
+      "chunks": 1,
+      "chunks_sha256": "703613d1bba47decad9b828985c7e4c649175f356ae77a65a7c664e0a606fdf6",
+      "claim": "ticks_to_samples_bpm_sweep_matches_model",
+      "demoted": [],
+      "discarded": 0,
+      "domain_label": "bounded-set",
+      "expected_calls": 313,
+      "expected_sha256": "3a199ee70874d1fc7ed7c306f5d49e49ae6918ac055718d7e6e5711c48aeb743",
+      "id": "warrant/daw_timeline/exhaustive/ticks_to_samples_bpm_sweep_matches_model",
+      "inputs_sha256": "2b2f1ad35af2fa77c646199374f30abfe78f0e925d653063c57481b85128ac7e",
+      "ir_cost": 179,
+      "kind": "exhaustive",
+      "ops": [
+        "ticks_to_sample_count"
+      ],
+      "oracle": {
+        "expected": [
+          "model_call",
+          "ticks_to_samples_model",
+          [
+            [
+              "lit",
+              {
+                "type": "U64",
+                "value": "960"
+              }
+            ],
+            [
+              "lit",
+              {
+                "type": "U16",
+                "value": "480"
+              }
+            ],
+            [
+              "var",
+              "bpm_x100"
+            ],
+            [
+              "lit",
+              {
+                "type": "U32",
+                "value": "48000"
+              }
+            ]
+          ]
+        ],
+        "kind": "reference",
+        "subject": [
+          "subject_op",
+          "ticks_to_sample_count",
+          [
+            [
+              "lit",
+              {
+                "type": "U64",
+                "value": "960"
+              }
+            ],
+            [
+              "lit",
+              {
+                "type": "U16",
+                "value": "480"
+              }
+            ],
+            [
+              "var",
+              "bpm_x100"
+            ],
+            [
+              "lit",
+              {
+                "type": "U32",
+                "value": "48000"
+              }
+            ]
+          ]
+        ]
+      },
+      "product": 313,
+      "requires": [
+        "ir.core",
+        "ir.data",
+        "ir.fixed"
+      ],
+      "result_type": "Result<SampleCount,TimelineError>",
+      "slim_chunks": [
+        0
+      ],
+      "slim_expected_sha256": "3a199ee70874d1fc7ed7c306f5d49e49ae6918ac055718d7e6e5711c48aeb743",
+      "slim_inputs_sha256": "2b2f1ad35af2fa77c646199374f30abfe78f0e925d653063c57481b85128ac7e",
+      "stream": "warrant-stream-v2",
+      "wraps": 0
+    },
+    {
+      "admit": [
+        "or",
+        [
+          "eq",
+          [
+            "var",
+            "ppqn"
+          ],
+          [
+            "lit",
+            {
+              "type": "U16",
+              "value": "0"
+            }
+          ]
+        ],
+        [
+          "gt",
+          [
+            "var",
+            "ppqn"
+          ],
+          [
+            "lit",
+            {
+              "type": "U16",
+              "value": "32767"
+            }
+          ]
+        ]
+      ],
+      "binders": [
+        [
+          "ppqn",
+          {
+            "domain": {
+              "d": "fx_full",
+              "size": 65536,
+              "t": "U16"
+            },
+            "type": "U16"
+          }
+        ]
+      ],
+      "body": [
+        "eq",
+        [
+          "subject_op",
+          "ticks_to_sample_count",
+          [
+            [
+              "lit",
+              {
+                "type": "U64",
+                "value": "480"
+              }
+            ],
+            [
+              "var",
+              "ppqn"
+            ],
+            [
+              "lit",
+              {
+                "type": "U32",
+                "value": "12000"
+              }
+            ],
+            [
+              "lit",
+              {
+                "type": "U32",
+                "value": "48000"
+              }
+            ]
+          ]
+        ],
+        [
+          "err",
+          "INVALID_PARAMETER"
+        ]
+      ],
+      "cases": 32769,
+      "chunks": 1,
+      "chunks_sha256": "721623fa80fc7830cf5efb8d61ce2b559dbd43d28f75e4bb1243ea3a7a910d7c",
+      "claim": "ticks_to_samples_rejects_bad_ppqn",
+      "demoted": [],
+      "discarded": 32767,
+      "domain_label": "full",
+      "expected_calls": 32769,
+      "expected_sha256": "78547020fc8133d564d6743713e8a5789ac3ec9d387f7b114fca49bf7daf639d",
+      "id": "warrant/daw_timeline/exhaustive/ticks_to_samples_rejects_bad_ppqn",
+      "inputs_sha256": "82d9124a65de388ef0949bb7fc700d7d86a8a40e6374516e955983aeaa953025",
+      "ir_cost": 15,
+      "kind": "exhaustive",
+      "ops": [
+        "ticks_to_sample_count"
+      ],
+      "oracle": {
+        "expected": [
+          "err",
+          "INVALID_PARAMETER"
+        ],
+        "kind": "reference",
+        "subject": [
+          "subject_op",
+          "ticks_to_sample_count",
+          [
+            [
+              "lit",
+              {
+                "type": "U64",
+                "value": "480"
+              }
+            ],
+            [
+              "var",
+              "ppqn"
+            ],
+            [
+              "lit",
+              {
+                "type": "U32",
+                "value": "12000"
+              }
+            ],
+            [
+              "lit",
+              {
+                "type": "U32",
+                "value": "48000"
+              }
+            ]
+          ]
+        ]
+      },
+      "product": 65536,
+      "requires": [
+        "ir.core",
+        "ir.data"
+      ],
+      "result_type": "Result<SampleCount,TimelineError>",
+      "slim_chunks": [
+        0
+      ],
+      "slim_expected_sha256": "78547020fc8133d564d6743713e8a5789ac3ec9d387f7b114fca49bf7daf639d",
+      "slim_inputs_sha256": "82d9124a65de388ef0949bb7fc700d7d86a8a40e6374516e955983aeaa953025",
+      "stream": "warrant-stream-v2",
+      "wraps": 0
+    },
+    {
+      "admit": [
+        "or",
+        [
+          "lt",
+          [
+            "var",
+            "sr"
+          ],
+          [
+            "lit",
+            {
+              "type": "U32",
+              "value": "8000"
+            }
+          ]
+        ],
+        [
+          "gt",
+          [
+            "var",
+            "sr"
+          ],
+          [
+            "lit",
+            {
+              "type": "U32",
+              "value": "384000"
+            }
+          ]
+        ]
+      ],
+      "binders": [
+        [
+          "sr",
+          {
+            "domain": {
+              "d": "fx_edge",
+              "size": 313,
+              "t": "U32"
+            },
+            "type": "U32"
+          }
+        ]
+      ],
+      "body": [
+        "eq",
+        [
+          "subject_op",
+          "ticks_to_sample_count",
+          [
+            [
+              "lit",
+              {
+                "type": "U64",
+                "value": "480"
+              }
+            ],
+            [
+              "lit",
+              {
+                "type": "U16",
+                "value": "480"
+              }
+            ],
+            [
+              "lit",
+              {
+                "type": "U32",
+                "value": "12000"
+              }
+            ],
+            [
+              "var",
+              "sr"
+            ]
+          ]
+        ],
+        [
+          "err",
+          "INVALID_PARAMETER"
+        ]
+      ],
+      "cases": 307,
+      "chunks": 1,
+      "chunks_sha256": "45d6155e4bf7f149131d64926bddde7b6faf963a4720e5cb779b62acc77c3d3d",
+      "claim": "ticks_to_samples_rejects_bad_sr",
+      "demoted": [],
+      "discarded": 6,
+      "domain_label": "bounded-set",
+      "expected_calls": 307,
+      "expected_sha256": "852e855b2b4b71cd38b8f65f749d9851e4ceea2ab3d636a23b060c8a77a0263e",
+      "id": "warrant/daw_timeline/exhaustive/ticks_to_samples_rejects_bad_sr",
+      "inputs_sha256": "4a871df8ca2819933bdedcc6288e64443d4711870ec503a1f921590fa2a029aa",
+      "ir_cost": 15,
+      "kind": "exhaustive",
+      "ops": [
+        "ticks_to_sample_count"
+      ],
+      "oracle": {
+        "expected": [
+          "err",
+          "INVALID_PARAMETER"
+        ],
+        "kind": "reference",
+        "subject": [
+          "subject_op",
+          "ticks_to_sample_count",
+          [
+            [
+              "lit",
+              {
+                "type": "U64",
+                "value": "480"
+              }
+            ],
+            [
+              "lit",
+              {
+                "type": "U16",
+                "value": "480"
+              }
+            ],
+            [
+              "lit",
+              {
+                "type": "U32",
+                "value": "12000"
+              }
+            ],
+            [
+              "var",
+              "sr"
+            ]
+          ]
+        ]
+      },
+      "product": 313,
+      "requires": [
+        "ir.core",
+        "ir.data"
+      ],
+      "result_type": "Result<SampleCount,TimelineError>",
+      "slim_chunks": [
+        0
+      ],
+      "slim_expected_sha256": "852e855b2b4b71cd38b8f65f749d9851e4ceea2ab3d636a23b060c8a77a0263e",
+      "slim_inputs_sha256": "4a871df8ca2819933bdedcc6288e64443d4711870ec503a1f921590fa2a029aa",
+      "stream": "warrant-stream-v2",
+      "wraps": 0
+    },
+    {
+      "admit": [
+        "lit",
+        true
+      ],
+      "binders": [
+        [
+          "num",
+          {
+            "domain": {
+              "d": "u8_all",
+              "size": 256
+            },
+            "type": "U8"
+          }
+        ],
+        [
+          "den",
+          {
+            "domain": {
+              "d": "u8_all",
+              "size": 256
+            },
+            "type": "U8"
+          }
+        ]
+      ],
+      "body": [
+        "eq",
+        [
+          "subject_op",
+          "tick_to_bar_beat_tick",
+          [
+            [
+              "lit",
+              {
+                "type": "U64",
+                "value": "3840"
+              }
+            ],
+            [
+              "lit",
+              {
+                "type": "U16",
+                "value": "480"
+              }
+            ],
+            [
+              "var",
+              "num"
+            ],
+            [
+              "var",
+              "den"
+            ]
+          ]
+        ],
+        [
+          "model_call",
+          "bar_beat_tick_model",
+          [
+            [
+              "lit",
+              {
+                "type": "U64",
+                "value": "3840"
+              }
+            ],
+            [
+              "lit",
+              {
+                "type": "U16",
+                "value": "480"
+              }
+            ],
+            [
+              "var",
+              "num"
+            ],
+            [
+              "var",
+              "den"
+            ]
+          ]
+        ]
+      ],
+      "cases": 65536,
+      "chunks": 1,
+      "chunks_sha256": "75e87b810e384ca1efc4d30ef19f99fe93a5fbf9d5905745baf5126435444896",
+      "claim": "bar_beat_tick_all_sigs_match_model",
+      "demoted": [],
+      "discarded": 0,
+      "domain_label": "full",
+      "expected_calls": 65536,
+      "expected_sha256": "d62f5721ab35b9b6068244bdbef98837649058e7b4bdffc5faaacb8f0b0cba85",
+      "id": "warrant/daw_timeline/exhaustive/bar_beat_tick_all_sigs_match_model",
+      "inputs_sha256": "a0e0aad10a905a9d8653185344280b0764ed4a9adbefd015208ae5a41e7b491d",
+      "ir_cost": 469,
+      "kind": "exhaustive",
+      "ops": [
+        "tick_to_bar_beat_tick"
+      ],
+      "oracle": {
+        "expected": [
+          "model_call",
+          "bar_beat_tick_model",
+          [
+            [
+              "lit",
+              {
+                "type": "U64",
+                "value": "3840"
+              }
+            ],
+            [
+              "lit",
+              {
+                "type": "U16",
+                "value": "480"
+              }
+            ],
+            [
+              "var",
+              "num"
+            ],
+            [
+              "var",
+              "den"
+            ]
+          ]
+        ],
+        "kind": "reference",
+        "subject": [
+          "subject_op",
+          "tick_to_bar_beat_tick",
+          [
+            [
+              "lit",
+              {
+                "type": "U64",
+                "value": "3840"
+              }
+            ],
+            [
+              "lit",
+              {
+                "type": "U16",
+                "value": "480"
+              }
+            ],
+            [
+              "var",
+              "num"
+            ],
+            [
+              "var",
+              "den"
+            ]
+          ]
+        ]
+      },
+      "product": 65536,
+      "requires": [
+        "ir.core",
+        "ir.data",
+        "ir.fixed"
+      ],
+      "result_type": "Result<BarBeatTick,TimelineError>",
+      "slim_chunks": [
+        0
+      ],
+      "slim_expected_sha256": "d62f5721ab35b9b6068244bdbef98837649058e7b4bdffc5faaacb8f0b0cba85",
+      "slim_inputs_sha256": "a0e0aad10a905a9d8653185344280b0764ed4a9adbefd015208ae5a41e7b491d",
+      "stream": "warrant-stream-v2",
+      "wraps": 0
+    },
+    {
+      "admit": [
+        "lit",
+        true
+      ],
+      "binders": [
+        [
+          "t",
+          {
+            "domain": {
+              "d": "u64_edge",
+              "size": 377
+            },
+            "type": "U64"
+          }
+        ],
+        [
+          "num",
+          {
+            "domain": {
+              "d": "u8_all",
+              "size": 256
+            },
+            "type": "U8"
+          }
+        ]
+      ],
+      "body": [
+        "eq",
+        [
+          "subject_op",
+          "tick_to_bar_beat_tick",
+          [
+            [
+              "var",
+              "t"
+            ],
+            [
+              "lit",
+              {
+                "type": "U16",
+                "value": "480"
+              }
+            ],
+            [
+              "var",
+              "num"
+            ],
+            [
+              "lit",
+              {
+                "type": "U8",
+                "value": "4"
+              }
+            ]
+          ]
+        ],
+        [
+          "model_call",
+          "bar_beat_tick_model",
+          [
+            [
+              "var",
+              "t"
+            ],
+            [
+              "lit",
+              {
+                "type": "U16",
+                "value": "480"
+              }
+            ],
+            [
+              "var",
+              "num"
+            ],
+            [
+              "lit",
+              {
+                "type": "U8",
+                "value": "4"
+              }
+            ]
+          ]
+        ]
+      ],
+      "cases": 96512,
+      "chunks": 2,
+      "chunks_sha256": "35d1e6c75237f5542cec7e9e6df6f60b66a7ce307ce07af6f96637b8b88ea340",
+      "claim": "bar_beat_tick_ticks_match_model",
+      "demoted": [],
+      "discarded": 0,
+      "domain_label": "bounded-set",
+      "expected_calls": 96512,
+      "expected_sha256": "e8d3f9ff5c6cead1f1a8363af500e308f2681125285da002461ea1724872daef",
+      "id": "warrant/daw_timeline/exhaustive/bar_beat_tick_ticks_match_model",
+      "inputs_sha256": "e1b0e06f2b1457a508817f0a9136e4efe1a0cbe895bb9d901bf312b960ce063e",
+      "ir_cost": 469,
+      "kind": "exhaustive",
+      "ops": [
+        "tick_to_bar_beat_tick"
+      ],
+      "oracle": {
+        "expected": [
+          "model_call",
+          "bar_beat_tick_model",
+          [
+            [
+              "var",
+              "t"
+            ],
+            [
+              "lit",
+              {
+                "type": "U16",
+                "value": "480"
+              }
+            ],
+            [
+              "var",
+              "num"
+            ],
+            [
+              "lit",
+              {
+                "type": "U8",
+                "value": "4"
+              }
+            ]
+          ]
+        ],
+        "kind": "reference",
+        "subject": [
+          "subject_op",
+          "tick_to_bar_beat_tick",
+          [
+            [
+              "var",
+              "t"
+            ],
+            [
+              "lit",
+              {
+                "type": "U16",
+                "value": "480"
+              }
+            ],
+            [
+              "var",
+              "num"
+            ],
+            [
+              "lit",
+              {
+                "type": "U8",
+                "value": "4"
+              }
+            ]
+          ]
+        ]
+      },
+      "product": 96512,
+      "requires": [
+        "ir.core",
+        "ir.data",
+        "ir.fixed"
+      ],
+      "result_type": "Result<BarBeatTick,TimelineError>",
+      "slim_chunks": [
+        0,
+        1
+      ],
+      "slim_expected_sha256": "e8d3f9ff5c6cead1f1a8363af500e308f2681125285da002461ea1724872daef",
+      "slim_inputs_sha256": "e1b0e06f2b1457a508817f0a9136e4efe1a0cbe895bb9d901bf312b960ce063e",
+      "stream": "warrant-stream-v2",
+      "wraps": 0
+    },
+    {
+      "admit": [
+        "or",
+        [
+          "eq",
+          [
+            "var",
+            "ppqn"
+          ],
+          [
+            "lit",
+            {
+              "type": "U16",
+              "value": "0"
+            }
+          ]
+        ],
+        [
+          "gt",
+          [
+            "var",
+            "ppqn"
+          ],
+          [
+            "lit",
+            {
+              "type": "U16",
+              "value": "32767"
+            }
+          ]
+        ]
+      ],
+      "binders": [
+        [
+          "ppqn",
+          {
+            "domain": {
+              "d": "fx_full",
+              "size": 65536,
+              "t": "U16"
+            },
+            "type": "U16"
+          }
+        ]
+      ],
+      "body": [
+        "eq",
+        [
+          "subject_op",
+          "tick_to_bar_beat_tick",
+          [
+            [
+              "lit",
+              {
+                "type": "U64",
+                "value": "0"
+              }
+            ],
+            [
+              "var",
+              "ppqn"
+            ],
+            [
+              "lit",
+              {
+                "type": "U8",
+                "value": "4"
+              }
+            ],
+            [
+              "lit",
+              {
+                "type": "U8",
+                "value": "4"
+              }
+            ]
+          ]
+        ],
+        [
+          "err",
+          "INVALID_PARAMETER"
+        ]
+      ],
+      "cases": 32769,
+      "chunks": 1,
+      "chunks_sha256": "e993a8406a840bc70216849d736ba1a701708ab110d427cbcfde59313453e2f1",
+      "claim": "bar_beat_tick_rejects_bad_ppqn",
+      "demoted": [],
+      "discarded": 32767,
+      "domain_label": "full",
+      "expected_calls": 32769,
+      "expected_sha256": "3251ee2e6e75d4874ea4d3af37a8291dbe0f03ea413eb25774ace5ead30e8662",
+      "id": "warrant/daw_timeline/exhaustive/bar_beat_tick_rejects_bad_ppqn",
+      "inputs_sha256": "51da737f8d5eaef7a4a60ca6151a31ec8692bdee291a8c54f20f773fa65438e8",
+      "ir_cost": 15,
+      "kind": "exhaustive",
+      "ops": [
+        "tick_to_bar_beat_tick"
+      ],
+      "oracle": {
+        "expected": [
+          "err",
+          "INVALID_PARAMETER"
+        ],
+        "kind": "reference",
+        "subject": [
+          "subject_op",
+          "tick_to_bar_beat_tick",
+          [
+            [
+              "lit",
+              {
+                "type": "U64",
+                "value": "0"
+              }
+            ],
+            [
+              "var",
+              "ppqn"
+            ],
+            [
+              "lit",
+              {
+                "type": "U8",
+                "value": "4"
+              }
+            ],
+            [
+              "lit",
+              {
+                "type": "U8",
+                "value": "4"
+              }
+            ]
+          ]
+        ]
+      },
+      "product": 65536,
+      "requires": [
+        "ir.core",
+        "ir.data"
+      ],
+      "result_type": "Result<BarBeatTick,TimelineError>",
+      "slim_chunks": [
+        0
+      ],
+      "slim_expected_sha256": "3251ee2e6e75d4874ea4d3af37a8291dbe0f03ea413eb25774ace5ead30e8662",
+      "slim_inputs_sha256": "51da737f8d5eaef7a4a60ca6151a31ec8692bdee291a8c54f20f773fa65438e8",
+      "stream": "warrant-stream-v2",
+      "wraps": 0
+    },
+    {
+      "admit": [
+        "lit",
+        true
+      ],
+      "binders": [
+        [
+          "t",
+          {
+            "domain": {
+              "d": "u64_edge",
+              "size": 377
+            },
+            "type": "U64"
+          }
+        ],
+        [
+          "matras",
+          {
+            "domain": {
+              "d": "u8_all",
+              "size": 256
+            },
+            "type": "U8"
+          }
+        ]
+      ],
+      "body": [
+        "eq",
+        [
+          "subject_op",
+          "tala_position_at_tick",
+          [
+            [
+              "var",
+              "t"
+            ],
+            [
+              "lit",
+              {
+                "type": "U64",
+                "value": "480"
+              }
+            ],
+            [
+              "var",
+              "matras"
+            ]
+          ]
+        ],
+        [
+          "model_call",
+          "tala_step_model",
+          [
+            [
+              "var",
+              "t"
+            ],
+            [
+              "lit",
+              {
+                "type": "U64",
+                "value": "480"
+              }
+            ],
+            [
+              "var",
+              "matras"
+            ]
+          ]
+        ]
+      ],
+      "cases": 96512,
+      "chunks": 2,
+      "chunks_sha256": "d7e777a99de31b7579a4ce7cf9e7f9b0300188959b2db947139a9b24d9cb95af",
+      "claim": "tala_step_all_matras_match_model",
+      "demoted": [],
+      "discarded": 0,
+      "domain_label": "bounded-set",
+      "expected_calls": 96512,
+      "expected_sha256": "91dccedcfc465a5f0d987db116a4d819d80c1efc2c57acfd4848b3e564ef47f2",
+      "id": "warrant/daw_timeline/exhaustive/tala_step_all_matras_match_model",
+      "inputs_sha256": "ed376b45ab34ecf30a68db5c0b1f1ffd881a8aec489cef6a08c1c0195ec91d1b",
+      "ir_cost": 234,
+      "kind": "exhaustive",
+      "ops": [
+        "tala_position_at_tick"
+      ],
+      "oracle": {
+        "expected": [
+          "model_call",
+          "tala_step_model",
+          [
+            [
+              "var",
+              "t"
+            ],
+            [
+              "lit",
+              {
+                "type": "U64",
+                "value": "480"
+              }
+            ],
+            [
+              "var",
+              "matras"
+            ]
+          ]
+        ],
+        "kind": "reference",
+        "subject": [
+          "subject_op",
+          "tala_position_at_tick",
+          [
+            [
+              "var",
+              "t"
+            ],
+            [
+              "lit",
+              {
+                "type": "U64",
+                "value": "480"
+              }
+            ],
+            [
+              "var",
+              "matras"
+            ]
+          ]
+        ]
+      },
+      "product": 96512,
+      "requires": [
+        "ir.core",
+        "ir.data",
+        "ir.fixed"
+      ],
+      "result_type": "Result<TalaStep,TimelineError>",
+      "slim_chunks": [
+        0,
+        1
+      ],
+      "slim_expected_sha256": "91dccedcfc465a5f0d987db116a4d819d80c1efc2c57acfd4848b3e564ef47f2",
+      "slim_inputs_sha256": "ed376b45ab34ecf30a68db5c0b1f1ffd881a8aec489cef6a08c1c0195ec91d1b",
+      "stream": "warrant-stream-v2",
+      "wraps": 0
+    },
+    {
+      "admit": [
+        "lit",
+        true
+      ],
+      "binders": [
+        [
+          "matras",
+          {
+            "domain": {
+              "d": "u8_all",
+              "size": 256
+            },
+            "type": "U8"
+          }
+        ]
+      ],
+      "body": [
+        "eq",
+        [
+          "subject_op",
+          "tala_position_at_tick",
+          [
+            [
+              "lit",
+              {
+                "type": "U64",
+                "value": "480"
+              }
+            ],
+            [
+              "lit",
+              {
+                "type": "U64",
+                "value": "0"
+              }
+            ],
+            [
+              "var",
+              "matras"
+            ]
+          ]
+        ],
+        [
+          "err",
+          "INVALID_PARAMETER"
+        ]
+      ],
+      "cases": 256,
+      "chunks": 1,
+      "chunks_sha256": "7c52cee9e4f97b8b935181e4b01ad0c31aefc4c94ef44a58df40200e5fb41e84",
+      "claim": "tala_step_rejects_zero_matra_ticks",
+      "demoted": [],
+      "discarded": 0,
+      "domain_label": "full",
+      "expected_calls": 256,
+      "expected_sha256": "6aa1957a4d7ee1f007b07879c76cf9f815dab03101db67e7d4c7a121a2ea7da8",
+      "id": "warrant/daw_timeline/exhaustive/tala_step_rejects_zero_matra_ticks",
+      "inputs_sha256": "3c6e414eb83ea4b6e3b7e9bcc86eaa6ad81373429dbeb1e8e49e4cbd6d45d6f7",
+      "ir_cost": 8,
+      "kind": "exhaustive",
+      "ops": [
+        "tala_position_at_tick"
+      ],
+      "oracle": {
+        "expected": [
+          "err",
+          "INVALID_PARAMETER"
+        ],
+        "kind": "reference",
+        "subject": [
+          "subject_op",
+          "tala_position_at_tick",
+          [
+            [
+              "lit",
+              {
+                "type": "U64",
+                "value": "480"
+              }
+            ],
+            [
+              "lit",
+              {
+                "type": "U64",
+                "value": "0"
+              }
+            ],
+            [
+              "var",
+              "matras"
+            ]
+          ]
+        ]
+      },
+      "product": 256,
+      "requires": [
+        "ir.core",
+        "ir.data"
+      ],
+      "result_type": "Result<TalaStep,TimelineError>",
+      "slim_chunks": [
+        0
+      ],
+      "slim_expected_sha256": "6aa1957a4d7ee1f007b07879c76cf9f815dab03101db67e7d4c7a121a2ea7da8",
+      "slim_inputs_sha256": "3c6e414eb83ea4b6e3b7e9bcc86eaa6ad81373429dbeb1e8e49e4cbd6d45d6f7",
+      "stream": "warrant-stream-v2",
+      "wraps": 0
+    },
+    {
+      "admit": [
+        "lit",
+        true
+      ],
+      "binders": [
+        [
+          "t",
+          {
+            "domain": {
+              "d": "u64_edge",
+              "size": 377
+            },
+            "type": "U64"
+          }
+        ],
+        [
+          "swing",
+          {
+            "domain": {
+              "d": "fx_edge",
+              "size": 281,
+              "t": "U16"
+            },
+            "type": "U16"
+          }
+        ]
+      ],
+      "body": [
+        "eq",
+        [
+          "subject_op",
+          "quantize_tick_swung_checked",
+          [
+            [
+              "var",
+              "t"
+            ],
+            [
+              "lit",
+              {
+                "type": "U64",
+                "value": "120"
+              }
+            ],
+            [
+              "lit",
+              {
+                "type": "U16",
+                "value": "1000"
+              }
+            ],
+            [
+              "var",
+              "swing"
+            ]
+          ]
+        ],
+        [
+          "model_call",
+          "quantize_swung_model",
+          [
+            [
+              "var",
+              "t"
+            ],
+            [
+              "lit",
+              {
+                "type": "U64",
+                "value": "120"
+              }
+            ],
+            [
+              "lit",
+              {
+                "type": "U16",
+                "value": "1000"
+              }
+            ],
+            [
+              "var",
+              "swing"
+            ]
+          ]
+        ]
+      ],
+      "cases": 105937,
+      "chunks": 2,
+      "chunks_sha256": "cd2642e963502d27bce91b1e65ba8eeb5e5acc90c17fe56f30b011b6dbe58da2",
+      "claim": "quantize_swung_matches_model",
+      "demoted": [
+        "1"
+      ],
+      "discarded": 0,
+      "domain_label": "bounded-set",
+      "expected_calls": 105937,
+      "expected_sha256": "5ac22b26b035ed821b5666ec043257592c13ce3fa2a84bcc63c6e806a216afd5",
+      "id": "warrant/daw_timeline/exhaustive/quantize_swung_matches_model",
+      "inputs_sha256": "24666be00eb0acddcffd24144ef60cbbde834efeb9aea2fe805cadc466f5cb14",
+      "ir_cost": 3397,
+      "kind": "exhaustive",
+      "ops": [
+        "quantize_tick_swung_checked"
+      ],
+      "oracle": {
+        "expected": [
+          "model_call",
+          "quantize_swung_model",
+          [
+            [
+              "var",
+              "t"
+            ],
+            [
+              "lit",
+              {
+                "type": "U64",
+                "value": "120"
+              }
+            ],
+            [
+              "lit",
+              {
+                "type": "U16",
+                "value": "1000"
+              }
+            ],
+            [
+              "var",
+              "swing"
+            ]
+          ]
+        ],
+        "kind": "reference",
+        "subject": [
+          "subject_op",
+          "quantize_tick_swung_checked",
+          [
+            [
+              "var",
+              "t"
+            ],
+            [
+              "lit",
+              {
+                "type": "U64",
+                "value": "120"
+              }
+            ],
+            [
+              "lit",
+              {
+                "type": "U16",
+                "value": "1000"
+              }
+            ],
+            [
+              "var",
+              "swing"
+            ]
+          ]
+        ]
+      },
+      "product": 105937,
+      "requires": [
+        "ir.core",
+        "ir.fixed",
+        "ir.tuple"
+      ],
+      "result_type": "Result<(U64,U64),TimelineError>",
+      "slim_chunks": [
+        0,
+        1
+      ],
+      "slim_expected_sha256": "5ac22b26b035ed821b5666ec043257592c13ce3fa2a84bcc63c6e806a216afd5",
+      "slim_inputs_sha256": "24666be00eb0acddcffd24144ef60cbbde834efeb9aea2fe805cadc466f5cb14",
+      "stream": "warrant-stream-v2",
+      "wraps": 0
+    },
+    {
+      "admit": [
+        "lit",
+        true
+      ],
+      "binders": [
+        [
+          "t",
+          {
+            "domain": {
+              "d": "u64_edge",
+              "size": 377
+            },
+            "type": "U64"
+          }
+        ],
+        [
+          "strength",
+          {
+            "domain": {
+              "d": "fx_edge",
+              "size": 281,
+              "t": "U16"
+            },
+            "type": "U16"
+          }
+        ]
+      ],
+      "body": [
+        "eq",
+        [
+          "subject_op",
+          "quantize_tick_swung_checked",
+          [
+            [
+              "var",
+              "t"
+            ],
+            [
+              "lit",
+              {
+                "type": "U64",
+                "value": "120"
+              }
+            ],
+            [
+              "var",
+              "strength"
+            ],
+            [
+              "lit",
+              {
+                "type": "U16",
+                "value": "333"
+              }
+            ]
+          ]
+        ],
+        [
+          "model_call",
+          "quantize_swung_model",
+          [
+            [
+              "var",
+              "t"
+            ],
+            [
+              "lit",
+              {
+                "type": "U64",
+                "value": "120"
+              }
+            ],
+            [
+              "var",
+              "strength"
+            ],
+            [
+              "lit",
+              {
+                "type": "U16",
+                "value": "333"
+              }
+            ]
+          ]
+        ]
+      ],
+      "cases": 105937,
+      "chunks": 2,
+      "chunks_sha256": "daef796ae2b2cd748a3aa94720412af248b3f576a482c2bd8542b2d781f6cf3a",
+      "claim": "quantize_strength_sweep_matches_model",
+      "demoted": [
+        "1"
+      ],
+      "discarded": 0,
+      "domain_label": "bounded-set",
+      "expected_calls": 105937,
+      "expected_sha256": "c23f964ff67926a208adc80e09375cf3c4c8e708817d85ac53a5a193c1ab77ae",
+      "id": "warrant/daw_timeline/exhaustive/quantize_strength_sweep_matches_model",
+      "inputs_sha256": "2bbd23c637662a2c5394ec40a51e547ebc9cdec57c01116b35212324b6a423bf",
+      "ir_cost": 3397,
+      "kind": "exhaustive",
+      "ops": [
+        "quantize_tick_swung_checked"
+      ],
+      "oracle": {
+        "expected": [
+          "model_call",
+          "quantize_swung_model",
+          [
+            [
+              "var",
+              "t"
+            ],
+            [
+              "lit",
+              {
+                "type": "U64",
+                "value": "120"
+              }
+            ],
+            [
+              "var",
+              "strength"
+            ],
+            [
+              "lit",
+              {
+                "type": "U16",
+                "value": "333"
+              }
+            ]
+          ]
+        ],
+        "kind": "reference",
+        "subject": [
+          "subject_op",
+          "quantize_tick_swung_checked",
+          [
+            [
+              "var",
+              "t"
+            ],
+            [
+              "lit",
+              {
+                "type": "U64",
+                "value": "120"
+              }
+            ],
+            [
+              "var",
+              "strength"
+            ],
+            [
+              "lit",
+              {
+                "type": "U16",
+                "value": "333"
+              }
+            ]
+          ]
+        ]
+      },
+      "product": 105937,
+      "requires": [
+        "ir.core",
+        "ir.fixed",
+        "ir.tuple"
+      ],
+      "result_type": "Result<(U64,U64),TimelineError>",
+      "slim_chunks": [
+        0,
+        1
+      ],
+      "slim_expected_sha256": "c23f964ff67926a208adc80e09375cf3c4c8e708817d85ac53a5a193c1ab77ae",
+      "slim_inputs_sha256": "2bbd23c637662a2c5394ec40a51e547ebc9cdec57c01116b35212324b6a423bf",
+      "stream": "warrant-stream-v2",
+      "wraps": 0
+    },
+    {
+      "admit": [
+        "lit",
+        true
+      ],
+      "binders": [
+        [
+          "t",
+          {
+            "domain": {
+              "d": "u64_edge",
+              "size": 377
+            },
+            "type": "U64"
+          }
+        ]
+      ],
+      "body": [
+        "eq",
+        [
+          "subject_op",
+          "quantize_tick_swung_checked",
+          [
+            [
+              "var",
+              "t"
+            ],
+            [
+              "lit",
+              {
+                "type": "U64",
+                "value": "0"
+              }
+            ],
+            [
+              "lit",
+              {
+                "type": "U16",
+                "value": "1000"
+              }
+            ],
+            [
+              "lit",
+              {
+                "type": "U16",
+                "value": "0"
+              }
+            ]
+          ]
+        ],
+        [
+          "err",
+          "INVALID_PARAMETER"
+        ]
+      ],
+      "cases": 377,
+      "chunks": 1,
+      "chunks_sha256": "a893e43486d99fb2c3a4953ff3bb1984d6b095e0103eef9786dc39241ebe4832",
+      "claim": "quantize_rejects_zero_grid",
+      "demoted": [],
+      "discarded": 0,
+      "domain_label": "bounded-set",
+      "expected_calls": 377,
+      "expected_sha256": "22b21f3f11eddeb701bbee9b14ce7d2e6b9a0eab9414ae00cacde40b4aebb2b3",
+      "id": "warrant/daw_timeline/exhaustive/quantize_rejects_zero_grid",
+      "inputs_sha256": "c1c0d442f18a1f3eac878d6a31d3d1ce2416a760aaa40c07f53d8cf65cb79f23",
+      "ir_cost": 9,
+      "kind": "exhaustive",
+      "ops": [
+        "quantize_tick_swung_checked"
+      ],
+      "oracle": {
+        "expected": [
+          "err",
+          "INVALID_PARAMETER"
+        ],
+        "kind": "reference",
+        "subject": [
+          "subject_op",
+          "quantize_tick_swung_checked",
+          [
+            [
+              "var",
+              "t"
+            ],
+            [
+              "lit",
+              {
+                "type": "U64",
+                "value": "0"
+              }
+            ],
+            [
+              "lit",
+              {
+                "type": "U16",
+                "value": "1000"
+              }
+            ],
+            [
+              "lit",
+              {
+                "type": "U16",
+                "value": "0"
+              }
+            ]
+          ]
+        ]
+      },
+      "product": 377,
+      "requires": [
+        "ir.core",
+        "ir.tuple"
+      ],
+      "result_type": "Result<(U64,U64),TimelineError>",
+      "slim_chunks": [
+        0
+      ],
+      "slim_expected_sha256": "22b21f3f11eddeb701bbee9b14ce7d2e6b9a0eab9414ae00cacde40b4aebb2b3",
+      "slim_inputs_sha256": "c1c0d442f18a1f3eac878d6a31d3d1ce2416a760aaa40c07f53d8cf65cb79f23",
+      "stream": "warrant-stream-v2",
+      "wraps": 0
+    },
+    {
+      "admit": [
+        "lit",
+        true
+      ],
+      "binders": [
+        [
+          "dur",
+          {
+            "domain": {
+              "d": "u8_all",
+              "size": 256
+            },
+            "type": "U8"
+          }
+        ],
+        [
+          "split",
+          {
+            "domain": {
+              "d": "u8_all",
+              "size": 256
+            },
+            "type": "U8"
+          }
+        ]
+      ],
+      "body": [
+        "eq",
+        [
+          "subject_op",
+          "split_clip_bounds",
+          [
+            [
+              "lit",
+              {
+                "type": "U64",
+                "value": "100"
+              }
+            ],
+            [
+              "widen",
+              "U64",
+              [
+                "var",
+                "dur"
+              ]
+            ],
+            [
+              "lit",
+              {
+                "type": "U64",
+                "value": "50"
+              }
+            ],
+            [
+              "add",
+              [
+                "lit",
+                {
+                  "type": "U64",
+                  "value": "100"
+                }
+              ],
+              [
+                "widen",
+                "U64",
+                [
+                  "var",
+                  "split"
+                ]
+              ]
+            ]
+          ]
+        ],
+        [
+          "model_call",
+          "split_clip_bounds_model",
+          [
+            [
+              "lit",
+              {
+                "type": "U64",
+                "value": "100"
+              }
+            ],
+            [
+              "widen",
+              "U64",
+              [
+                "var",
+                "dur"
+              ]
+            ],
+            [
+              "lit",
+              {
+                "type": "U64",
+                "value": "50"
+              }
+            ],
+            [
+              "add",
+              [
+                "lit",
+                {
+                  "type": "U64",
+                  "value": "100"
+                }
+              ],
+              [
+                "widen",
+                "U64",
+                [
+                  "var",
+                  "split"
+                ]
+              ]
+            ]
+          ]
+        ]
+      ],
+      "cases": 65536,
+      "chunks": 1,
+      "chunks_sha256": "ab45f16f89b49c10c45ae0140d66294bf86045a28af550b5e335df5fe6dcfdcd",
+      "claim": "split_clip_matches_model",
+      "demoted": [],
+      "discarded": 0,
+      "domain_label": "full",
+      "expected_calls": 65536,
+      "expected_sha256": "063db2bbac17afbc940b193c4e0b37c084d8f6e74d378fc1bb4324b2bb097586",
+      "id": "warrant/daw_timeline/exhaustive/split_clip_matches_model",
+      "inputs_sha256": "063bbdf1c7dc7280d53a8a812ee60f312c774e10465ce46feb6e98a093a925ab",
+      "ir_cost": 189,
+      "kind": "exhaustive",
+      "ops": [
+        "split_clip_bounds"
+      ],
+      "oracle": {
+        "expected": [
+          "model_call",
+          "split_clip_bounds_model",
+          [
+            [
+              "lit",
+              {
+                "type": "U64",
+                "value": "100"
+              }
+            ],
+            [
+              "widen",
+              "U64",
+              [
+                "var",
+                "dur"
+              ]
+            ],
+            [
+              "lit",
+              {
+                "type": "U64",
+                "value": "50"
+              }
+            ],
+            [
+              "add",
+              [
+                "lit",
+                {
+                  "type": "U64",
+                  "value": "100"
+                }
+              ],
+              [
+                "widen",
+                "U64",
+                [
+                  "var",
+                  "split"
+                ]
+              ]
+            ]
+          ]
+        ],
+        "kind": "reference",
+        "subject": [
+          "subject_op",
+          "split_clip_bounds",
+          [
+            [
+              "lit",
+              {
+                "type": "U64",
+                "value": "100"
+              }
+            ],
+            [
+              "widen",
+              "U64",
+              [
+                "var",
+                "dur"
+              ]
+            ],
+            [
+              "lit",
+              {
+                "type": "U64",
+                "value": "50"
+              }
+            ],
+            [
+              "add",
+              [
+                "lit",
+                {
+                  "type": "U64",
+                  "value": "100"
+                }
+              ],
+              [
+                "widen",
+                "U64",
+                [
+                  "var",
+                  "split"
+                ]
+              ]
+            ]
+          ]
+        ]
+      },
+      "product": 65536,
+      "requires": [
+        "ir.core",
+        "ir.fixed",
+        "ir.tuple"
+      ],
+      "result_type": "Result<(U64,U64),TimelineError>",
+      "slim_chunks": [
+        0
+      ],
+      "slim_expected_sha256": "063db2bbac17afbc940b193c4e0b37c084d8f6e74d378fc1bb4324b2bb097586",
+      "slim_inputs_sha256": "063bbdf1c7dc7280d53a8a812ee60f312c774e10465ce46feb6e98a093a925ab",
+      "stream": "warrant-stream-v2",
+      "wraps": 0
+    },
+    {
+      "admit": [
+        "lit",
+        true
+      ],
+      "binders": [
+        [
+          "start",
+          {
+            "domain": {
+              "d": "u8_all",
+              "size": 256
+            },
+            "type": "U8"
+          }
+        ],
+        [
+          "split",
+          {
+            "domain": {
+              "d": "u8_all",
+              "size": 256
+            },
+            "type": "U8"
+          }
+        ]
+      ],
+      "body": [
+        "eq",
+        [
+          "subject_op",
+          "split_clip_bounds",
+          [
+            [
+              "widen",
+              "U64",
+              [
+                "var",
+                "start"
+              ]
+            ],
+            [
+              "lit",
+              {
+                "type": "U64",
+                "value": "0"
+              }
+            ],
+            [
+              "lit",
+              {
+                "type": "U64",
+                "value": "0"
+              }
+            ],
+            [
+              "widen",
+              "U64",
+              [
+                "var",
+                "split"
+              ]
+            ]
+          ]
+        ],
+        [
+          "err",
+          "INVALID_PARAMETER"
+        ]
+      ],
+      "cases": 65536,
+      "chunks": 1,
+      "chunks_sha256": "f5fed96304009672e20b6486924c4d72ae3016056d8f259c376bed7d5137eab6",
+      "claim": "split_clip_rejects_zero_duration",
+      "demoted": [],
+      "discarded": 0,
+      "domain_label": "full",
+      "expected_calls": 65536,
+      "expected_sha256": "6b6fea7447e5f93758ad419df9832054a8bb38919339a50787e009e34061eace",
+      "id": "warrant/daw_timeline/exhaustive/split_clip_rejects_zero_duration",
+      "inputs_sha256": "fed92451cc19eb4d91beca0db8ad47c38572575f4d12b417be7cabfc643620b1",
+      "ir_cost": 11,
+      "kind": "exhaustive",
+      "ops": [
+        "split_clip_bounds"
+      ],
+      "oracle": {
+        "expected": [
+          "err",
+          "INVALID_PARAMETER"
+        ],
+        "kind": "reference",
+        "subject": [
+          "subject_op",
+          "split_clip_bounds",
+          [
+            [
+              "widen",
+              "U64",
+              [
+                "var",
+                "start"
+              ]
+            ],
+            [
+              "lit",
+              {
+                "type": "U64",
+                "value": "0"
+              }
+            ],
+            [
+              "lit",
+              {
+                "type": "U64",
+                "value": "0"
+              }
+            ],
+            [
+              "widen",
+              "U64",
+              [
+                "var",
+                "split"
+              ]
+            ]
+          ]
+        ]
+      },
+      "product": 65536,
+      "requires": [
+        "ir.core",
+        "ir.fixed",
+        "ir.tuple"
+      ],
+      "result_type": "Result<(U64,U64),TimelineError>",
+      "slim_chunks": [
+        0
+      ],
+      "slim_expected_sha256": "6b6fea7447e5f93758ad419df9832054a8bb38919339a50787e009e34061eace",
+      "slim_inputs_sha256": "fed92451cc19eb4d91beca0db8ad47c38572575f4d12b417be7cabfc643620b1",
+      "stream": "warrant-stream-v2",
+      "wraps": 0
+    }
+  ],
+  "types": {
+    "BarBeatTick": {
+      "fields": [
+        [
+          "bar",
+          "U64"
+        ],
+        [
+          "beat",
+          "U64"
+        ],
+        [
+          "tick",
+          "U64"
+        ]
+      ],
+      "kind": "record"
+    },
+    "SampleCount": {
+      "fields": [
+        [
+          "samples",
+          "U64"
+        ]
+      ],
+      "kind": "record"
+    },
+    "TalaStep": {
+      "fields": [
+        [
+          "avartan",
+          "U64"
+        ],
+        [
+          "matra",
+          "U8"
+        ],
+        [
+          "tick_in_matra",
+          "U64"
+        ]
+      ],
+      "kind": "record"
+    },
+    "TimelineError": {
+      "cases": [
+        "INVALID_PARAMETER",
+        "ARITHMETIC_OVERFLOW",
+        "LIMIT_EXCEEDED",
+        "OVERLAP",
+        "NOT_FOUND",
+        "BUFFER_TOO_SMALL"
+      ],
+      "kind": "error"
+    }
+  }
+}

@@ -498,3 +498,13 @@ normalized entity projection, command mapping, health, audit, and tests.
 ```bash
 bash BUILD
 ```
+
+The test command enables optimization only for this package's test profile. It
+keeps debug assertions and integer overflow checks enabled, and does not change
+the production or dependency-crate profiles.
+
+On a local Rust 1.100.0 run with four test threads, the 351-test harness took
+17m10s with the default profile and 3m18s with the package test profile. The
+complete fresh-target Cargo commands took 17m46s and 4m44s, respectively,
+including compilation. This is one local measurement; hosted CI timings depend
+on runner hardware and cache state.

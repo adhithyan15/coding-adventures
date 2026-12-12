@@ -1,2 +1,1 @@
-uv pip install --system -e .[dev] --quiet
-python -m pytest tests/ -v
+PYTHONPATH="src:../test-bootstrap/src" python3 tests/test_irc_net_selectors.py

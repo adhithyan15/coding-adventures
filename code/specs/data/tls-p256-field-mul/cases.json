@@ -1,0 +1,165 @@
+{
+  "schema": "tls-p256-field-mul-v1",
+  "contract": "code/specs/tls-p256-field-mul.md",
+  "provenance": {
+    "parameter_source": "NIST SP 800-186 section 3.2.1.3",
+    "published_multiply_known_answer_vectors_claimed": false,
+    "generated_values_are_standardized_vectors": false
+  },
+  "modulus_hex": "ffffffff00000001000000000000000000000000ffffffffffffffffffffffff",
+  "encoding": "canonical field values and expected field outputs are 32-byte big-endian lowercase hex",
+  "arithmetic": {
+    "operation": "mul_p",
+    "family_order": [
+      "E",
+      "L"
+    ],
+    "pair_order": "row-major: left operand outermost, right operand innermost; E precedes L",
+    "families": {
+      "E": [
+        "0",
+        "1",
+        "2",
+        "p-2",
+        "p-1"
+      ],
+      "L": [
+        "0",
+        "1",
+        "2^64-1",
+        "2^64",
+        "2^128-1",
+        "2^128",
+        "2^192-1",
+        "2^192",
+        "2^224-1",
+        "2^224",
+        "p-2",
+        "p-1"
+      ]
+    },
+    "overlap": {
+      "shared_values": [
+        "0",
+        "1",
+        "p-2",
+        "p-1"
+      ],
+      "ordered_pairs": 16,
+      "family_memberships": 169,
+      "distinct_pairs": 153
+    },
+    "samples": {
+      "generator": "sha256-counter-v1",
+      "domain_utf8": "coding-adventures/TLS-F04e/P256-mul/v1",
+      "sample_indices": "i=0..4095 inclusive; for each i, j=0 then j=1",
+      "pair_count": 4096,
+      "derivation": "SHA256(domain_utf8 || 00 || u32_be(i) || u8(j) || u32_be(k)); interpret digest big-endian and accept iff digest < p; retry k from 0 through 2^32-1",
+      "pair_order": "i ascending, then j ascending; left operand is j=0 and right operand is j=1",
+      "seed_or_nonce": "none; domain and counters fully specify the stream"
+    }
+  },
+  "anchors": [
+    {
+      "id": "zero-times-p-minus-one",
+      "a": "0000000000000000000000000000000000000000000000000000000000000000",
+      "b": "ffffffff00000001000000000000000000000000fffffffffffffffffffffffe",
+      "quotient": "0000000000000000000000000000000000000000000000000000000000000000",
+      "result": "0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+      "id": "one-times-p-minus-one",
+      "a": "0000000000000000000000000000000000000000000000000000000000000001",
+      "b": "ffffffff00000001000000000000000000000000fffffffffffffffffffffffe",
+      "quotient": "0000000000000000000000000000000000000000000000000000000000000000",
+      "result": "ffffffff00000001000000000000000000000000fffffffffffffffffffffffe"
+    },
+    {
+      "id": "p-minus-one-square",
+      "a": "ffffffff00000001000000000000000000000000fffffffffffffffffffffffe",
+      "b": "ffffffff00000001000000000000000000000000fffffffffffffffffffffffe",
+      "quotient": "ffffffff00000001000000000000000000000000fffffffffffffffffffffffd",
+      "result": "0000000000000000000000000000000000000000000000000000000000000001"
+    }
+  ],
+  "mutation_controls": {
+    "oracle": [
+      "drop-high-product-limb",
+      "lose-reducer-257th-bit",
+      "omit-conditional-subtraction",
+      "truncate-mac-carry-to-one-bit",
+      "greater-equal-to-strict-greater"
+    ],
+    "candidate_output": [],
+    "witnesses": [
+      {
+        "id": "drop-high-product-limb",
+        "a": "ffffffff00000001000000000000000000000000fffffffffffffffffffffffe",
+        "b": "0000000000000000000000000000000000000000000000000000000000000002",
+        "expected_result": "ffffffff00000001000000000000000000000000fffffffffffffffffffffffd",
+        "mutant_result": "fffffffe00000002000000000000000000000001fffffffffffffffffffffffc"
+      },
+      {
+        "id": "lose-reducer-257th-bit",
+        "reducer_r": "ffffffff00000001000000000000000000000000fffffffffffffffffffffffe",
+        "bit": 0,
+        "expected_step_result": "ffffffff00000001000000000000000000000000fffffffffffffffffffffffd",
+        "mutant_step_result": "fffffffe00000002000000000000000000000001fffffffffffffffffffffffc",
+        "a": "ffffffff00000001000000000000000000000000fffffffffffffffffffffffe",
+        "b": "0000000000000000000000000000000000000000000000000000000000000002"
+      },
+      {
+        "id": "omit-conditional-subtraction",
+        "reducer_r": "7fffffff80000000800000000000000000000000800000000000000000000000",
+        "bit": 0,
+        "expected_step_result": "0000000000000000000000000000000000000000000000000000000000000001",
+        "mutant_step_result": "ffffffff00000001000000000000000000000001000000000000000000000000",
+        "a": "ffffffff00000001000000000000000000000000fffffffffffffffffffffffe",
+        "b": "ffffffff00000001000000000000000000000000fffffffffffffffffffffffe"
+      },
+      {
+        "id": "truncate-mac-carry-to-one-bit",
+        "a": "ffffffff00000001000000000000000000000000fffffffffffffffffffffffe",
+        "b": "ffffffff00000001000000000000000000000000fffffffffffffffffffffffe",
+        "expected_result": "0000000000000000000000000000000000000000000000000000000000000001",
+        "mutant_result": "00000004fffffff9fffffffbfffffffdfffffff8000000050000000400000008"
+      },
+      {
+        "id": "greater-equal-to-strict-greater",
+        "reducer_r": "7fffffff800000008000000000000000000000007fffffffffffffffffffffff",
+        "bit": 1,
+        "expected_step_result": "0000000000000000000000000000000000000000000000000000000000000000",
+        "mutant_step_result": "ffffffff00000001000000000000000000000000ffffffffffffffffffffffff"
+      }
+    ]
+  },
+  "receipts": {
+    "receipt_format": "SHA-256 over ordered ASCII rows, each terminated by LF; exact row fields are documented in README.md",
+    "family_memberships": 169,
+    "distinct_boundary_pairs": 153,
+    "boundary_inputs": {
+      "count": 153,
+      "sha256": "9686431ba7049647823b9fcb71c611bab43f2e7a5e48290a69d6fdefba1e69ce"
+    },
+    "boundary_outputs": {
+      "count": 153,
+      "sha256": "96da8997b6d3a1fab4eab9d86cbfac760d906c88df7dede4bfe5a73fc48e93f8"
+    },
+    "sample_inputs": {
+      "count": 4096,
+      "sha256": "be2feba4746e6c2256ed290b74eaba6f5e7e4b660f7891624058e7e9e3f3abe0"
+    },
+    "sample_outputs": {
+      "count": 4096,
+      "sha256": "f2cce1983164a8aed1989fd44b9922a7c3e189b8411afe9bfdefeecc07a6a1a5"
+    },
+    "anchors": {
+      "count": 3,
+      "sha256": "bb4ac1bb732cb6bcf1d11672c12b33be0ecbde06e9907c55138e6d8629749cff"
+    },
+    "mutation_controls": {
+      "oracle": 5,
+      "candidate_output": 0
+    }
+  }
+}

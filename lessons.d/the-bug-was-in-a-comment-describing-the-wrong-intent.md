@@ -1,3 +1,7 @@
+---
+category: Mosaic compiler pipeline
+---
+
 # The bug was in a comment describing the wrong intent
 
 The XAML emitter could not compile any package with a layout variant. The code

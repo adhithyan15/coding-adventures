@@ -19,6 +19,12 @@ const (
 	// InitCommand is the init of the new PID namespace, which the root
 	// re-executes `/proc/self/exe` as.  It is not a user command.
 	InitCommand = "sandbox-init"
+	// NativeSupervisorCommand and NativeInitCommand are private helpers used
+	// only by the native build/check lifecycle. They are not traced commands.
+	NativeSupervisorCommand = "sandbox-native-supervisor"
+	NativeInitCommand       = "sandbox-native-init"
+	nativeGateInitFD        = 4
+	nativeReadyInitFD       = 5
 )
 
 // ExitFailure is the status of a sandbox that failed before the step ran.  125
@@ -39,7 +45,8 @@ const ActionEnv = "KILN_ACTION"
 // THREAD exits).  Calling LockOSThread from an init function is the documented
 // way to make main run on the main thread.
 func init() {
-	if len(os.Args) > 1 && (os.Args[1] == ExecCommand || os.Args[1] == InitCommand) {
+	if len(os.Args) > 1 && (os.Args[1] == ExecCommand || os.Args[1] == InitCommand ||
+		os.Args[1] == NativeSupervisorCommand || os.Args[1] == NativeInitCommand) {
 		runtime.LockOSThread()
 	}
 }
@@ -276,8 +283,10 @@ type InitArgs struct {
 	GID    uint32
 	// ExecNotifyFD is the init's descriptor of the notification socket (the
 	// optional --exec-notify-fd the root puts before the `--`), or NoFD.
-	ExecNotifyFD int
-	Argv         []string
+	ExecNotifyFD  int
+	NativeGateFD  int
+	NativeReadyFD int
+	Argv          []string
 }
 
 // ParseInitArgs parses
@@ -295,6 +304,7 @@ func ParseInitArgs(args []string) (*InitArgs, error) {
 		}
 	}
 	a.ExecNotifyFD = NoFD
+	a.NativeGateFD, a.NativeReadyFD = NoFD, NoFD
 	rest := args[10:]
 	if rest[0] == "--exec-notify-fd" {
 		if len(rest) < 3 {
@@ -327,6 +337,33 @@ func ParseInitArgs(args []string) (*InitArgs, error) {
 		return nil, err
 	}
 	return &a, nil
+}
+
+// ParseNativeInitArgs parses the native-only gate descriptors, then delegates
+// the unchanged sandbox-init arguments to ParseInitArgs. The native command
+// maps the fail-closed gate reader and ready writer to these exact descriptors.
+func ParseNativeInitArgs(args []string) (*InitArgs, error) {
+	bad := errors.New("usage: kiln sandbox-native-init --config P --sha256 H --action A --uid N --gid N --native-gate-fd 4 --native-ready-fd 5 -- <argv...>")
+	if len(args) < 16 || args[10] != "--native-gate-fd" || args[12] != "--native-ready-fd" {
+		return nil, bad
+	}
+	gate, err := parseOutputFD("--native-gate-fd", args[11])
+	if err != nil || gate != nativeGateInitFD {
+		return nil, bad
+	}
+	ready, err := parseOutputFD("--native-ready-fd", args[13])
+	if err != nil || ready != nativeReadyInitFD {
+		return nil, bad
+	}
+	base := make([]string, 0, len(args)-4)
+	base = append(base, args[:10]...)
+	base = append(base, args[14:]...)
+	parsed, err := ParseInitArgs(base)
+	if err != nil {
+		return nil, err
+	}
+	parsed.NativeGateFD, parsed.NativeReadyFD = gate, ready
+	return parsed, nil
 }
 
 // checkArgv requires a non-empty argv without NUL bytes (they cannot be passed

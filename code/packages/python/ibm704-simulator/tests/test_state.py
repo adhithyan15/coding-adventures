@@ -4,8 +4,7 @@ from __future__ import annotations
 
 from dataclasses import FrozenInstanceError
 
-import pytest
-
+from _harness import raises
 from ibm704_simulator import IBM704Simulator, IBM704State
 
 
@@ -37,7 +36,7 @@ def _make_state(**overrides: object) -> IBM704State:
 
 def test_state_is_frozen() -> None:
     state = _make_state()
-    with pytest.raises(FrozenInstanceError):
+    with raises(FrozenInstanceError):
         state.accumulator_magnitude = 99  # type: ignore[misc]
 
 
@@ -45,7 +44,7 @@ def test_state_memory_is_immutable_tuple() -> None:
     state = _make_state()
     assert isinstance(state.memory, tuple)
     # Tuples don't have item assignment.
-    with pytest.raises(TypeError):
+    with raises(TypeError):
         state.memory[0] = 1  # type: ignore[index]
 
 

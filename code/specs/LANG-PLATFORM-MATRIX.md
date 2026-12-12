@@ -1,6 +1,9 @@
 # Language × Backend platform matrix
 
-**Current status (2026-09-05):** the shared LANG driver wires ten languages.
+**Current status (2026-11-30):** the shared LANG driver wires fifteen languages
+(the 15 `Language` variants in `lang-aot/src/lib.rs`; per-frontend row and cell
+counts are in [LANG-VM-FEATURE-COVERAGE.md](LANG-VM-FEATURE-COVERAGE.md)). The
+complete unfiltered `lang_matrix` target is not in normal CI (VM-025).
 The baseline target remains seven standard engines: native AOT, LLVM, WASM,
 JVM, CLR, VM, and JIT. Selected BEAM cells extend that baseline per program.
 A wired frontend or a green baseline program is not a full language proof.
@@ -13,13 +16,13 @@ A wired frontend or a green baseline program is not a full language proof.
 | McCarthy Lisp | [`conformance.rs`](../packages/rust/lang-aot/tests/conformance.rs) | Dedicated W16 core conformance, with host/toolchain gates |
 | Macsyma | [`macsyma_conformance.rs`](../packages/rust/lang-aot/tests/macsyma_conformance.rs) | v0 integer arithmetic/assignment across the five code generators, its VM and universal JIT; broader symbolic semantics need their own proofs |
 
-The ten [`Language` variants](../packages/rust/lang-aot/src/lib.rs) feed shared
+The fifteen [`Language` variants](../packages/rust/lang-aot/src/lib.rs) feed shared
 IIR, then the applicable lowering and runtime path. The unified VM/JIT runners
 are generic IIR engines; they are not limited to the historical McCarthy
 interpreter. Dedicated language suites still retain their own reference VMs.
 
 ```text
-10 wired Language variants → shared IIR → applicable lowering/runtime
+15 wired Language variants → shared IIR → applicable lowering/runtime
                                          ├─ native AOT / LLVM / WASM / JVM / CLR
                                          ├─ VM / JIT
                                          └─ BEAM where the program declares it
@@ -30,7 +33,7 @@ already executed on VM/JIT as well as the five code generators (VM-010).
 FLOW-MATIC has its `MOVE`/`WRITE-ITEM` baseline (VM-020); Macsyma's numeric
 conformance includes the universal JIT (VM-021). VM-027 in the
 [completion backlog](LANG-VM-NON-ALGOL-BACKLOG.md) audits feature coverage
-across all ten languages. VM-014 is decomposed, not an untouched frontend task.
+across all fifteen languages. VM-014 is decomposed, not an untouched frontend task.
 
 ## Normal CI versus full-platform audits
 

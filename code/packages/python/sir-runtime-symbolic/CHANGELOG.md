@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased — Test bootstrap migration
+
+- Port test suite from `pytest` / `pytest-cov` to zero-dependency `coding_adventures_test_bootstrap` TAP v14 runner (`tests/test_runtime.py`).
+
 ## 0.1.0 — initial release (SIR23 Tier A pattern matcher, Phase A Slice 4)
 
 First release of the SIR23 Tier A symbolic-expression + pattern/rewrite

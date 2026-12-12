@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "package": "go/storage-bplus-delete-plan",
+  "capabilities": [],
+  "justification": "The package validates a caller-supplied captured path and constructs an in-memory page replacement plan."
+}

@@ -10,7 +10,7 @@ Tests are organised in three classes:
 
 from __future__ import annotations
 
-import pytest
+from _harness import raises
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -248,7 +248,7 @@ class TestCTEErrors:
         from mini_sqlite import OperationalError  # type: ignore[import]
 
         conn = _make_conn()
-        with pytest.raises(OperationalError):
+        with raises(OperationalError):
             conn.execute("SELECT id FROM no_such_table").fetchall()
 
     def test_cte_body_can_be_complex_select(self) -> None:

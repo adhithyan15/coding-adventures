@@ -1,3 +1,7 @@
+---
+category: Repo policy / workflow reminders
+---
+
 # Before authoring a lesson, read what the track already taught
 
 I wrote a four-lesson B1 chapter for Spanish. Two of the four re-taught material the

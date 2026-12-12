@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Migrated test suite from Vitest to `@coding-adventures/test-bootstrap` and native Node `--test --experimental-transform-types --experimental-test-coverage`.
+
 - Thread the plugin host's immutable kind registry through DAG construction.
   Registered extension producers may widen through direct or transitive
   parents, while narrowing, registry drift, incompatible ancestry versions,

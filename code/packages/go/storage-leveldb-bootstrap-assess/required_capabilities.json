@@ -1,0 +1,7 @@
+{
+  "$schema": "https://raw.githubusercontent.com/adhithyan15/coding-adventures/main/code/specs/schemas/required_capabilities.schema.json",
+  "version": 1,
+  "package": "go/storage-leveldb-bootstrap-assess",
+  "capabilities": [],
+  "justification": "Assess classifies caller-supplied detached file observations in memory and performs no filesystem or operating-system operations."
+}

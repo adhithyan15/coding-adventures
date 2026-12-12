@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import { MUL, POW, app, int, sym } from "@coding-adventures/symbolic-ir";
 import {
   crt,
@@ -19,7 +19,17 @@ import {
   prevPrime,
   primesUpTo,
   totient,
-} from "../src/index";
+} from "../src/index.js";
+
+function expectThrows(fn: () => unknown, errorType: Function): void {
+  let caught: unknown;
+  try {
+    fn();
+  } catch (err) {
+    caught = err;
+  }
+  expect(caught instanceof errorType).toBe(true);
+}
 
 describe("arithmetic", () => {
   it("computes gcd and lcm", () => {
@@ -69,7 +79,7 @@ describe("arithmetic", () => {
     expect(moebiusMu(9)).toBe(0);
     expect(moebiusMu(6)).toBe(1);
     expect(moebiusMu(30)).toBe(-1);
-    expect(() => moebiusMu(0)).toThrow(RangeError);
+    expectThrows(() => moebiusMu(0), RangeError);
   });
 
   it("computes Jacobi symbols for positive odd moduli", () => {
@@ -78,8 +88,8 @@ describe("arithmetic", () => {
     expect(jacobiSymbol(0, 5)).toBe(0);
     expect(jacobiSymbol(-1, 7)).toBe(-1);
     expect(jacobiSymbol(1001, 9907)).toBe(-1);
-    expect(() => jacobiSymbol(2, 4)).toThrow(RangeError);
-    expect(() => jacobiSymbol(2, 0)).toThrow(RangeError);
+    expectThrows(() => jacobiSymbol(2, 4), RangeError);
+    expectThrows(() => jacobiSymbol(2, 0), RangeError);
   });
 
   it("counts integer digits in a base", () => {
@@ -90,7 +100,7 @@ describe("arithmetic", () => {
     expect(integerLength(8, 2)).toBe(4);
     expect(integerLength(-100)).toBe(3);
     expect(integerLength(255, 16)).toBe(2);
-    expect(() => integerLength(10, 1)).toThrow(RangeError);
+    expectThrows(() => integerLength(10, 1), RangeError);
   });
 });
 
@@ -147,16 +157,16 @@ describe("factorization", () => {
     expect(factored.kind).toBe("apply");
     if (factored.kind === "apply") {
       expect(factored.head).toEqual(MUL);
-      expect(factored.args).toContainEqual(app(POW, [int(2), int(2)]));
-      expect(factored.args).toContainEqual(int(3));
+      expect(factored.args).toContain(app(POW, [int(2), int(2)]));
+      expect(factored.args).toContain(int(3));
     }
 
     const negative = factorizeIr(int(-6));
     expect(negative.kind).toBe("apply");
     if (negative.kind === "apply") {
-      expect(negative.args).toContainEqual(int(-1));
-      expect(negative.args).toContainEqual(int(2));
-      expect(negative.args).toContainEqual(int(3));
+      expect(negative.args).toContain(int(-1));
+      expect(negative.args).toContain(int(2));
+      expect(negative.args).toContain(int(3));
     }
   });
 });

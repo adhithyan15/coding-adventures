@@ -1,11 +1,10 @@
 """Tests for BLOB type — binary data via x'HEX' literals."""
 
-import pytest
-
 import mini_sqlite
+from _harness import fixture
 
 
-@pytest.fixture()
+@fixture()
 def conn():
     c = mini_sqlite.connect(":memory:")
     c.execute("CREATE TABLE blobs (id INTEGER, data BLOB)")

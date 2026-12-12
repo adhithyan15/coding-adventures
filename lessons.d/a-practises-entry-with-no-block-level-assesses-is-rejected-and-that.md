@@ -1,3 +1,7 @@
+---
+category: Repo policy / workflow reminders
+---
+
 # A `practises` entry with no block-level `assesses` is rejected, and that gate is the point (human-language-data)
 
 Closing spaced-retrieval windows looked like a frontmatter edit: add the atom to

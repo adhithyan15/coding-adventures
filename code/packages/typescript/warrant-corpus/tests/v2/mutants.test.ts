@@ -20,11 +20,11 @@
  */
 import { cpSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { pathToFileURL } from "node:url";
-import { describe, expect, it } from "vitest";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import { KIT_DIR, tempDir } from "./support.ts";
 
-const SRC = join(dirname(new URL(import.meta.url).pathname), "..", "..", "src");
+const SRC = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "src");
 
 interface Mutant {
   readonly name: string;
@@ -270,7 +270,7 @@ async function load(mutant: Mutant): Promise<{ runKit: (dir: string, options: { 
   const path = join(root, "src", "v2", mutant.file);
   let text = readFileSync(path, "utf8");
   for (const [find, replace] of mutant.edits) {
-    expect(text.split(find).length - 1, `${mutant.name}: the edit must match exactly once`).toBe(1);
+    expect(text.split(find).length - 1).toBe(1);
     text = text.replace(find, () => replace);
   }
   if (mutant.file === "faults.ts" && text.includes("flows(typed.ty")) text = text.replace('import { eraseNamedWidths, faultCommon, typeLevels }', 'import { eraseNamedWidths, faultCommon, flows, typeLevels }');
@@ -283,7 +283,7 @@ describe("falsification: every mutant makes the kit fail", () => {
   it("covers every area the spec names, with at least 12 mutants", () => {
     expect(MUTANTS.length).toBeGreaterThanOrEqual(12);
     for (const area of ["values", "arithmetic", "ir", "domains", "chunks", "faults"]) {
-      expect(MUTANTS.filter((m) => m.area === area).length, area).toBeGreaterThanOrEqual(1);
+      expect(MUTANTS.filter((m) => m.area === area).length).toBeGreaterThanOrEqual(1);
     }
     expect(new Set(MUTANTS.map((m) => m.name)).size).toBe(MUTANTS.length);
   });
@@ -294,20 +294,17 @@ describe("falsification: every mutant makes the kit fail", () => {
   });
 
   for (const mutant of MUTANTS) {
-    it(`${mutant.name} (${mutant.area}): ${mutant.rule}`, async () => {
+    it(`${mutant.name} (${mutant.area}): ${mutant.rule}`, { timeout: 120_000 }, async () => {
       const library = await load(mutant);
       const report = library.runKit(KIT_DIR, { sequential: false });
-      expect(report.failed, "the kit must fail").toBeGreaterThan(0);
+      expect(report.failed).toBeGreaterThan(0);
       for (const category of mutant.kills) {
         const row = report.categories.find((r) => r.category === category);
-        expect(row?.failed.length, `${mutant.name} must fail a ${category} case`).toBeGreaterThan(0);
+        expect(row?.failed.length).toBeGreaterThan(0);
         expect(row?.failed[0]?.id.startsWith(`${category}/`)).toBe(true);
         // N9: a mutant is killed by an *outcome that differs*, never only by a harness crash, which any bug would cause.
-        expect(
-          row?.failed.some((f) => f.note.startsWith("outcome differs")),
-          `${mutant.name} must change an outcome in ${category}, not only crash the harness`,
-        ).toBe(true);
+        expect(row?.failed.some((f) => f.note.startsWith("outcome differs"))).toBe(true);
       }
-    }, 120_000);
+    });
   }
 });

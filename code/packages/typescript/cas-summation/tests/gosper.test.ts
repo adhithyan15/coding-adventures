@@ -6,7 +6,7 @@
  * verifies the closed form against the direct numeric sum at several
  * concrete values of the free parameter ``N``.
  */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import {
   ADD,
   DIV,
@@ -29,8 +29,8 @@ import {
   rationalValue,
   tryGosperSum,
   type RationalValue,
-} from "../src/index";
-import { __test } from "../src/gosper";
+} from "../src/index.js";
+import { __test } from "../src/gosper.js";
 
 // ---------------------------------------------------------------------------
 // Stub VM — evaluates arithmetic + reduces ``GammaFunc(integer)`` to the

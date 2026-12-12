@@ -2,17 +2,16 @@
  * twitter.test.ts — Twitter Card generator.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { generateTwitterCardTags, type TwitterCardMeta } from "../src/index.js";
 
 describe("generateTwitterCardTags — card types", () => {
-  it.each(["summary", "summary_large_image", "player", "app"] as const)(
-    "accepts card type %s",
-    (card) => {
+  for (const card of ["summary", "summary_large_image", "player", "app"] as const) {
+    it(`accepts card type ${card}`, () => {
       const out = generateTwitterCardTags({ card });
       expect(out).toContain(`<meta name="twitter:card" content="${card}">`);
-    },
-  );
+    });
+  }
 
   it("rejects unknown card type", () => {
     expect(() => generateTwitterCardTags({ card: "wonky" as never }))

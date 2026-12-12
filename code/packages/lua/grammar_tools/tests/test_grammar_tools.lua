@@ -1,22 +1,27 @@
--- Tests for grammar-tools — comprehensive busted test suite.
+-- Tests for grammar-tools — comprehensive test suite using
+-- coding_adventures.test_bootstrap.
 --
 -- This test file covers all three modules:
 --   1. Token grammar parsing and validation
 --   2. Parser grammar parsing and validation
 --   3. Cross-validation between token and parser grammars
---
--- We target 95%+ code coverage by testing:
---   - Happy paths (valid inputs producing correct output)
---   - Error paths (invalid inputs producing correct error messages)
---   - Edge cases (empty inputs, boundary conditions)
---   - All section types (keywords, reserved, skip, errors, groups)
---   - All grammar element types (reference, literal, sequence, alternation,
---     repetition, optional, group)
 
--- Add src/ to the module search path so we can require the package.
-package.path = "../src/?.lua;" .. "../src/?/init.lua;" .. package.path
+package.path = "../src/?.lua;../src/?/init.lua;../../test_bootstrap/src/?.lua;../../test_bootstrap/src/?/init.lua;" .. package.path
 
 local grammar_tools = require("coding_adventures.grammar_tools")
+local tb = require("coding_adventures.test_bootstrap")
+local Harness = tb.Harness
+local Verdict = tb.Verdict
+local expect = tb.Expect.expect
+
+local suite = Harness.Suite.new()
+
+local function test(id, fn)
+    suite:add(id, function()
+        fn()
+        return Verdict.pass()
+    end)
+end
 
 -- ============================================================================
 -- Utility: check that an issue list contains a string
@@ -35,222 +40,213 @@ end
 -- Module basics
 -- ============================================================================
 
-describe("grammar-tools", function()
-    it("has a version", function()
-        assert.are.equal("0.1.0", grammar_tools.VERSION)
-    end)
+test("module/has-version", function()
+    expect(grammar_tools.VERSION).to_be("0.1.0")
+end)
 
-    it("exports expected types and functions", function()
-        assert.is_not_nil(grammar_tools.TokenDefinition)
-        assert.is_not_nil(grammar_tools.PatternGroup)
-        assert.is_not_nil(grammar_tools.TokenGrammar)
-        assert.is_not_nil(grammar_tools.GrammarRule)
-        assert.is_not_nil(grammar_tools.ParserGrammar)
-        assert.is_function(grammar_tools.parse_token_grammar)
-        assert.is_function(grammar_tools.parse_parser_grammar)
-        assert.is_function(grammar_tools.validate_token_grammar)
-        assert.is_function(grammar_tools.validate_parser_grammar)
-        assert.is_function(grammar_tools.cross_validate)
-    end)
+test("module/exports-types-and-functions", function()
+    expect(grammar_tools.TokenDefinition).is_not.to_be_nil()
+    expect(grammar_tools.PatternGroup).is_not.to_be_nil()
+    expect(grammar_tools.TokenGrammar).is_not.to_be_nil()
+    expect(grammar_tools.GrammarRule).is_not.to_be_nil()
+    expect(grammar_tools.ParserGrammar).is_not.to_be_nil()
+    expect(type(grammar_tools.parse_token_grammar)).to_be("function")
+    expect(type(grammar_tools.parse_parser_grammar)).to_be("function")
+    expect(type(grammar_tools.validate_token_grammar)).to_be("function")
+    expect(type(grammar_tools.validate_parser_grammar)).to_be("function")
+    expect(type(grammar_tools.cross_validate)).to_be("function")
 end)
 
 -- ============================================================================
 -- TokenDefinition
 -- ============================================================================
 
-describe("TokenDefinition", function()
-    it("creates a definition with all fields", function()
-        local defn = grammar_tools.TokenDefinition.new({
-            name = "NUMBER",
-            pattern = "[0-9]+",
-            is_regex = true,
-            line_number = 5,
-            alias = "NUM",
-        })
-        assert.are.equal("NUMBER", defn.name)
-        assert.are.equal("[0-9]+", defn.pattern)
-        assert.is_true(defn.is_regex)
-        assert.are.equal(5, defn.line_number)
-        assert.are.equal("NUM", defn.alias)
-    end)
+test("token-definition/creates-with-all-fields", function()
+    local defn = grammar_tools.TokenDefinition.new({
+        name = "NUMBER",
+        pattern = "[0-9]+",
+        is_regex = true,
+        line_number = 5,
+        alias = "NUM",
+    })
+    expect(defn.name).to_be("NUMBER")
+    expect(defn.pattern).to_be("[0-9]+")
+    expect(defn.is_regex).to_be(true)
+    expect(defn.line_number).to_be(5)
+    expect(defn.alias).to_be("NUM")
+end)
 
-    it("defaults fields when not provided", function()
-        local defn = grammar_tools.TokenDefinition.new({})
-        assert.are.equal("", defn.name)
-        assert.are.equal("", defn.pattern)
-        assert.is_false(defn.is_regex)
-        assert.are.equal(0, defn.line_number)
-        assert.are.equal("", defn.alias)
-    end)
+test("token-definition/defaults-fields", function()
+    local defn = grammar_tools.TokenDefinition.new({})
+    expect(defn.name).to_be("")
+    expect(defn.pattern).to_be("")
+    expect(defn.is_regex).to_be(false)
+    expect(defn.line_number).to_be(0)
+    expect(defn.alias).to_be("")
 end)
 
 -- ============================================================================
 -- PatternGroup
 -- ============================================================================
 
-describe("PatternGroup", function()
-    it("creates a group with name and definitions", function()
-        local group = grammar_tools.PatternGroup.new("tag", {})
-        assert.are.equal("tag", group.name)
-        assert.are.same({}, group.definitions)
-    end)
+test("pattern-group/creates-with-name-and-defs", function()
+    local group = grammar_tools.PatternGroup.new("tag", {})
+    expect(group.name).to_be("tag")
+    expect(group.definitions).to_equal({})
+end)
 
-    it("defaults definitions to empty table", function()
-        local group = grammar_tools.PatternGroup.new("cdata")
-        assert.are.same({}, group.definitions)
-    end)
+test("pattern-group/defaults-definitions-empty", function()
+    local group = grammar_tools.PatternGroup.new("cdata")
+    expect(group.definitions).to_equal({})
 end)
 
 -- ============================================================================
 -- TokenGrammar construction
 -- ============================================================================
 
-describe("TokenGrammar", function()
-    it("creates an empty grammar", function()
-        local g = grammar_tools.TokenGrammar.new()
-        assert.are.same({}, g.definitions)
-        assert.are.same({}, g.keywords)
-        assert.are.equal("", g.mode)
-        assert.are.equal("", g.escape_mode)
-        assert.are.same({}, g.skip_definitions)
-        assert.are.same({}, g.error_definitions)
-        assert.are.same({}, g.reserved_keywords)
-        assert.are.same({}, g.groups)
-    end)
+test("token-grammar/creates-empty-grammar", function()
+    local g = grammar_tools.TokenGrammar.new()
+    expect(g.definitions).to_equal({})
+    expect(g.keywords).to_equal({})
+    expect(g.mode).to_be("")
+    expect(g.escape_mode).to_be("")
+    expect(g.skip_definitions).to_equal({})
+    expect(g.error_definitions).to_equal({})
+    expect(g.reserved_keywords).to_equal({})
+    expect(g.groups).to_equal({})
 end)
 
 -- ============================================================================
 -- parse_token_grammar — happy paths
 -- ============================================================================
 
-describe("parse_token_grammar", function()
-    it("parses basic token definitions", function()
-        local source = [[
+test("parse-token/basic-definitions", function()
+    local source = [[
 NAME = /[a-zA-Z_]+/
 EQUALS = "="
 keywords:
   if
   else
 ]]
-        local grammar, err = grammar_tools.parse_token_grammar(source)
-        assert.is_nil(err)
-        assert.are.equal(2, #grammar.definitions)
-        assert.are.equal("NAME", grammar.definitions[1].name)
-        assert.are.equal("[a-zA-Z_]+", grammar.definitions[1].pattern)
-        assert.is_true(grammar.definitions[1].is_regex)
-        assert.are.equal("EQUALS", grammar.definitions[2].name)
-        assert.are.equal("=", grammar.definitions[2].pattern)
-        assert.is_false(grammar.definitions[2].is_regex)
-        assert.are.equal(2, #grammar.keywords)
-        assert.are.equal("if", grammar.keywords[1])
-        assert.are.equal("else", grammar.keywords[2])
-    end)
+    local grammar, err = grammar_tools.parse_token_grammar(source)
+    expect(err).to_be_nil()
+    expect(#grammar.definitions).to_be(2)
+    expect(grammar.definitions[1].name).to_be("NAME")
+    expect(grammar.definitions[1].pattern).to_be("[a-zA-Z_]+")
+    expect(grammar.definitions[1].is_regex).to_be(true)
+    expect(grammar.definitions[2].name).to_be("EQUALS")
+    expect(grammar.definitions[2].pattern).to_be("=")
+    expect(grammar.definitions[2].is_regex).to_be(false)
+    expect(#grammar.keywords).to_be(2)
+    expect(grammar.keywords[1]).to_be("if")
+    expect(grammar.keywords[2]).to_be("else")
+end)
 
-    it("parses mode directive", function()
-        local grammar, err = grammar_tools.parse_token_grammar("mode: indentation\nNAME = /[a-z]+/")
-        assert.is_nil(err)
-        assert.are.equal("indentation", grammar.mode)
-    end)
+test("parse-token/mode-directive", function()
+    local grammar, err = grammar_tools.parse_token_grammar("mode: indentation\nNAME = /[a-z]+/")
+    expect(err).to_be_nil()
+    expect(grammar.mode).to_be("indentation")
+end)
 
-    it("parses layout keywords section", function()
-        local source = "mode: layout\nNAME = /[a-z]+/\nlayout_keywords:\n  let\n  where\n  do\n  of"
-        local grammar, err = grammar_tools.parse_token_grammar(source)
-        assert.is_nil(err)
-        assert.are.equal("layout", grammar.mode)
-        assert.are.same({ "let", "where", "do", "of" }, grammar.layout_keywords)
-    end)
+test("parse-token/layout-keywords-section", function()
+    local source = "mode: layout\nNAME = /[a-z]+/\nlayout_keywords:\n  let\n  where\n  do\n  of"
+    local grammar, err = grammar_tools.parse_token_grammar(source)
+    expect(err).to_be_nil()
+    expect(grammar.mode).to_be("layout")
+    expect(grammar.layout_keywords).to_equal({ "let", "where", "do", "of" })
+end)
 
-    it("parses escapes directive", function()
-        local grammar, err = grammar_tools.parse_token_grammar("escapes: none\nNAME = /[a-z]+/")
-        assert.is_nil(err)
-        assert.are.equal("none", grammar.escape_mode)
-    end)
+test("parse-token/escapes-directive", function()
+    local grammar, err = grammar_tools.parse_token_grammar("escapes: none\nNAME = /[a-z]+/")
+    expect(err).to_be_nil()
+    expect(grammar.escape_mode).to_be("none")
+end)
 
-    it("parses skip section", function()
-        local source = "NAME = /[a-z]+/\nskip:\n  WHITESPACE = /[ \\t]+/\n  COMMENT = /#[^\\n]*/"
-        local grammar, err = grammar_tools.parse_token_grammar(source)
-        assert.is_nil(err)
-        assert.are.equal(2, #grammar.skip_definitions)
-        assert.are.equal("WHITESPACE", grammar.skip_definitions[1].name)
-        assert.are.equal("COMMENT", grammar.skip_definitions[2].name)
-    end)
+test("parse-token/skip-section", function()
+    local source = "NAME = /[a-z]+/\nskip:\n  WHITESPACE = /[ \\t]+/\n  COMMENT = /#[^\\n]*/"
+    local grammar, err = grammar_tools.parse_token_grammar(source)
+    expect(err).to_be_nil()
+    expect(#grammar.skip_definitions).to_be(2)
+    expect(grammar.skip_definitions[1].name).to_be("WHITESPACE")
+    expect(grammar.skip_definitions[2].name).to_be("COMMENT")
+end)
 
-    it("parses reserved section", function()
-        local source = "NAME = /[a-z]+/\nreserved:\n  class\n  import"
-        local grammar, err = grammar_tools.parse_token_grammar(source)
-        assert.is_nil(err)
-        assert.are.equal(2, #grammar.reserved_keywords)
-        assert.are.equal("class", grammar.reserved_keywords[1])
-        assert.are.equal("import", grammar.reserved_keywords[2])
-    end)
+test("parse-token/reserved-section", function()
+    local source = "NAME = /[a-z]+/\nreserved:\n  class\n  import"
+    local grammar, err = grammar_tools.parse_token_grammar(source)
+    expect(err).to_be_nil()
+    expect(#grammar.reserved_keywords).to_be(2)
+    expect(grammar.reserved_keywords[1]).to_be("class")
+    expect(grammar.reserved_keywords[2]).to_be("import")
+end)
 
-    it("parses errors section with regex", function()
-        local source = 'NAME = /[a-z]+/\nerrors:\n  BAD_STRING = /"[^"\\n]*/\n  BAD_CHAR = /./'
-        local grammar, err = grammar_tools.parse_token_grammar(source)
-        assert.is_nil(err)
-        assert.are.equal(2, #grammar.error_definitions)
-        assert.are.equal("BAD_STRING", grammar.error_definitions[1].name)
-        assert.is_true(grammar.error_definitions[1].is_regex)
-        assert.are.equal("BAD_CHAR", grammar.error_definitions[2].name)
-    end)
+test("parse-token/errors-section-regex", function()
+    local source = 'NAME = /[a-z]+/\nerrors:\n  BAD_STRING = /"[^"\\n]*/\n  BAD_CHAR = /./'
+    local grammar, err = grammar_tools.parse_token_grammar(source)
+    expect(err).to_be_nil()
+    expect(#grammar.error_definitions).to_be(2)
+    expect(grammar.error_definitions[1].name).to_be("BAD_STRING")
+    expect(grammar.error_definitions[1].is_regex).to_be(true)
+    expect(grammar.error_definitions[2].name).to_be("BAD_CHAR")
+end)
 
-    it("parses errors section with literal", function()
-        local source = 'NAME = /[a-z]+/\nerrors:\n  BAD_EQ = "=="'
-        local grammar, err = grammar_tools.parse_token_grammar(source)
-        assert.is_nil(err)
-        assert.are.equal(1, #grammar.error_definitions)
-        assert.are.equal("==", grammar.error_definitions[1].pattern)
-    end)
+test("parse-token/errors-section-literal", function()
+    local source = 'NAME = /[a-z]+/\nerrors:\n  BAD_EQ = "=="'
+    local grammar, err = grammar_tools.parse_token_grammar(source)
+    expect(err).to_be_nil()
+    expect(#grammar.error_definitions).to_be(1)
+    expect(grammar.error_definitions[1].pattern).to_be("==")
+end)
 
-    it("parses regex alias (-> ALIAS)", function()
-        local source = 'STRING_DQ = /"[^"]*"/ -> STRING'
-        local grammar, err = grammar_tools.parse_token_grammar(source)
-        assert.is_nil(err)
-        assert.are.equal("STRING", grammar.definitions[1].alias)
-    end)
+test("parse-token/regex-alias", function()
+    local source = 'STRING_DQ = /"[^"]*"/ -> STRING'
+    local grammar, err = grammar_tools.parse_token_grammar(source)
+    expect(err).to_be_nil()
+    expect(grammar.definitions[1].alias).to_be("STRING")
+end)
 
-    it("parses literal alias (-> ALIAS)", function()
-        local source = 'PLUS_SIGN = "+" -> PLUS'
-        local grammar, err = grammar_tools.parse_token_grammar(source)
-        assert.is_nil(err)
-        assert.are.equal("PLUS", grammar.definitions[1].alias)
-    end)
+test("parse-token/literal-alias", function()
+    local source = 'PLUS_SIGN = "+" -> PLUS'
+    local grammar, err = grammar_tools.parse_token_grammar(source)
+    expect(err).to_be_nil()
+    expect(grammar.definitions[1].alias).to_be("PLUS")
+end)
 
-    it("handles comments and blank lines", function()
-        local source = "# comment\nNAME = /[a-z]+/\n# another comment\n\n"
-        local grammar, err = grammar_tools.parse_token_grammar(source)
-        assert.is_nil(err)
-        assert.are.equal(1, #grammar.definitions)
-    end)
+test("parse-token/comments-and-blank-lines", function()
+    local source = "# comment\nNAME = /[a-z]+/\n# another comment\n\n"
+    local grammar, err = grammar_tools.parse_token_grammar(source)
+    expect(err).to_be_nil()
+    expect(#grammar.definitions).to_be(1)
+end)
 
-    it("exits section on non-indented line", function()
-        local source = "keywords:\n  if\nNAME = /[a-z]+/"
-        local grammar, err = grammar_tools.parse_token_grammar(source)
-        assert.is_nil(err)
-        assert.are.equal(1, #grammar.keywords)
-        assert.are.equal("if", grammar.keywords[1])
-        assert.are.equal(1, #grammar.definitions)
-        assert.are.equal("NAME", grammar.definitions[1].name)
-    end)
+test("parse-token/exits-section-on-non-indented", function()
+    local source = "keywords:\n  if\nNAME = /[a-z]+/"
+    local grammar, err = grammar_tools.parse_token_grammar(source)
+    expect(err).to_be_nil()
+    expect(#grammar.keywords).to_be(1)
+    expect(grammar.keywords[1]).to_be("if")
+    expect(#grammar.definitions).to_be(1)
+    expect(grammar.definitions[1].name).to_be("NAME")
+end)
 
-    it("handles alternate section headers (space before colon)", function()
-        local g1, _ = grammar_tools.parse_token_grammar("NAME = /[a-z]+/\nkeywords :\n  for")
-        assert.are.equal(1, #g1.keywords)
-        assert.are.equal("for", g1.keywords[1])
+test("parse-token/alternate-section-headers", function()
+    local g1, _ = grammar_tools.parse_token_grammar("NAME = /[a-z]+/\nkeywords :\n  for")
+    expect(#g1.keywords).to_be(1)
+    expect(g1.keywords[1]).to_be("for")
 
-        local g2, _ = grammar_tools.parse_token_grammar("NAME = /[a-z]+/\nreserved :\n  yield")
-        assert.are.equal(1, #g2.reserved_keywords)
-        assert.are.equal("yield", g2.reserved_keywords[1])
+    local g2, _ = grammar_tools.parse_token_grammar("NAME = /[a-z]+/\nreserved :\n  yield")
+    expect(#g2.reserved_keywords).to_be(1)
+    expect(g2.reserved_keywords[1]).to_be("yield")
 
-        local g3, _ = grammar_tools.parse_token_grammar("NAME = /[a-z]+/\nskip :\n  WS = /[ ]+/")
-        assert.are.equal(1, #g3.skip_definitions)
+    local g3, _ = grammar_tools.parse_token_grammar("NAME = /[a-z]+/\nskip :\n  WS = /[ ]+/")
+    expect(#g3.skip_definitions).to_be(1)
 
-        local g4, _ = grammar_tools.parse_token_grammar("NAME = /[a-z]+/\nerrors :\n  BAD = /./")
-        assert.are.equal(1, #g4.error_definitions)
-    end)
+    local g4, _ = grammar_tools.parse_token_grammar("NAME = /[a-z]+/\nerrors :\n  BAD = /./")
+    expect(#g4.error_definitions).to_be(1)
+end)
 
-    it("parses a starlark-like token file", function()
-        local source = [[
+test("parse-token/starlark-like-token-file", function()
+    local source = [[
 mode: indentation
 
 NAME = /[a-zA-Z_][a-zA-Z0-9_]*/
@@ -279,531 +275,518 @@ skip:
   WHITESPACE = /[ \t]+/
   COMMENT = /#[^\n]*/
 ]]
-        local grammar, err = grammar_tools.parse_token_grammar(source)
-        assert.is_nil(err)
-        assert.are.equal("indentation", grammar.mode)
-        assert.are.equal(2, #grammar.reserved_keywords)
-        assert.are.equal(2, #grammar.skip_definitions)
-        assert.are.equal(8, #grammar.definitions)
-    end)
+    local grammar, err = grammar_tools.parse_token_grammar(source)
+    expect(err).to_be_nil()
+    expect(grammar.mode).to_be("indentation")
+    expect(#grammar.reserved_keywords).to_be(2)
+    expect(#grammar.skip_definitions).to_be(2)
+    expect(#grammar.definitions).to_be(8)
+end)
 
-    -- Groups
-    it("parses a basic group", function()
-        local source = 'TEXT = /[^<]+/\nTAG_OPEN = "<"\n\ngroup tag:\n  TAG_NAME = /[a-zA-Z]+/\n  TAG_CLOSE = ">"\n'
-        local grammar, err = grammar_tools.parse_token_grammar(source)
-        assert.is_nil(err)
-        assert.are.equal(2, #grammar.definitions)
-        assert.is_not_nil(grammar.groups["tag"])
-        assert.are.equal("tag", grammar.groups["tag"].name)
-        assert.are.equal(2, #grammar.groups["tag"].definitions)
-        assert.are.equal("TAG_NAME", grammar.groups["tag"].definitions[1].name)
-        assert.are.equal("TAG_CLOSE", grammar.groups["tag"].definitions[2].name)
-    end)
+test("parse-token/basic-group", function()
+    local source = 'TEXT = /[^<]+/\nTAG_OPEN = "<"\n\ngroup tag:\n  TAG_NAME = /[a-zA-Z]+/\n  TAG_CLOSE = ">"\n'
+    local grammar, err = grammar_tools.parse_token_grammar(source)
+    expect(err).to_be_nil()
+    expect(#grammar.definitions).to_be(2)
+    expect(grammar.groups["tag"]).is_not.to_be_nil()
+    expect(grammar.groups["tag"].name).to_be("tag")
+    expect(#grammar.groups["tag"].definitions).to_be(2)
+    expect(grammar.groups["tag"].definitions[1].name).to_be("TAG_NAME")
+    expect(grammar.groups["tag"].definitions[2].name).to_be("TAG_CLOSE")
+end)
 
-    it("parses multiple groups", function()
-        local source = 'TEXT = /[^<]+/\n\ngroup tag:\n  TAG_NAME = /[a-zA-Z]+/\n\ngroup cdata:\n  CDATA_TEXT = /[^]]+/\n  CDATA_END = "]]>"\n'
-        local grammar, err = grammar_tools.parse_token_grammar(source)
-        assert.is_nil(err)
-        assert.is_not_nil(grammar.groups["tag"])
-        assert.is_not_nil(grammar.groups["cdata"])
-        assert.are.equal(1, #grammar.groups["tag"].definitions)
-        assert.are.equal(2, #grammar.groups["cdata"].definitions)
-    end)
+test("parse-token/multiple-groups", function()
+    local source = 'TEXT = /[^<]+/\n\ngroup tag:\n  TAG_NAME = /[a-zA-Z]+/\n\ngroup cdata:\n  CDATA_TEXT = /[^]]+/\n  CDATA_END = "]]>"\n'
+    local grammar, err = grammar_tools.parse_token_grammar(source)
+    expect(err).to_be_nil()
+    expect(grammar.groups["tag"]).is_not.to_be_nil()
+    expect(grammar.groups["cdata"]).is_not.to_be_nil()
+    expect(#grammar.groups["tag"].definitions).to_be(1)
+    expect(#grammar.groups["cdata"].definitions).to_be(2)
+end)
 
-    it("parses group with alias", function()
-        local source = 'TEXT = /[^<]+/\n\ngroup tag:\n  ATTR_VALUE_DQ = /"[^"]*"/ -> ATTR_VALUE\n'
-        local grammar, err = grammar_tools.parse_token_grammar(source)
-        assert.is_nil(err)
-        local group = grammar.groups["tag"]
-        assert.are.equal("ATTR_VALUE_DQ", group.definitions[1].name)
-        assert.are.equal("ATTR_VALUE", group.definitions[1].alias)
-    end)
+test("parse-token/group-with-alias", function()
+    local source = 'TEXT = /[^<]+/\n\ngroup tag:\n  ATTR_VALUE_DQ = /"[^"]*"/ -> ATTR_VALUE\n'
+    local grammar, err = grammar_tools.parse_token_grammar(source)
+    expect(err).to_be_nil()
+    local group = grammar.groups["tag"]
+    expect(group.definitions[1].name).to_be("ATTR_VALUE_DQ")
+    expect(group.definitions[1].alias).to_be("ATTR_VALUE")
+end)
 
-    it("parses group with literal and regex patterns", function()
-        local source = 'TEXT = /[^<]+/\n\ngroup tag:\n  EQUALS = "="\n  TAG_NAME = /[a-zA-Z]+/\n'
-        local grammar, err = grammar_tools.parse_token_grammar(source)
-        assert.is_nil(err)
-        local group = grammar.groups["tag"]
-        assert.is_false(group.definitions[1].is_regex)
-        assert.are.equal("=", group.definitions[1].pattern)
-        assert.is_true(group.definitions[2].is_regex)
-    end)
+test("parse-token/group-with-literal-and-regex", function()
+    local source = 'TEXT = /[^<]+/\n\ngroup tag:\n  EQUALS = "="\n  TAG_NAME = /[a-zA-Z]+/\n'
+    local grammar, err = grammar_tools.parse_token_grammar(source)
+    expect(err).to_be_nil()
+    local group = grammar.groups["tag"]
+    expect(group.definitions[1].is_regex).to_be(false)
+    expect(group.definitions[1].pattern).to_be("=")
+    expect(group.definitions[2].is_regex).to_be(true)
+end)
 
-    it("has empty groups map when no groups defined", function()
-        local source = 'NUMBER = /[0-9]+/\nPLUS = "+"\n'
-        local grammar, err = grammar_tools.parse_token_grammar(source)
-        assert.is_nil(err)
-        assert.is_table(grammar.groups)
-        -- Count entries
-        local count = 0
-        for _ in pairs(grammar.groups) do count = count + 1 end
-        assert.are.equal(0, count)
-    end)
+test("parse-token/empty-groups-map", function()
+    local source = 'NUMBER = /[0-9]+/\nPLUS = "+"\n'
+    local grammar, err = grammar_tools.parse_token_grammar(source)
+    expect(err).to_be_nil()
+    expect(type(grammar.groups)).to_be("table")
+    local count = 0
+    for _ in pairs(grammar.groups) do count = count + 1 end
+    expect(count).to_be(0)
+end)
 
-    it("handles groups and skip sections together", function()
-        local source = 'skip:\n  WS = /[ \\t]+/\n\nTEXT = /[^<]+/\n\ngroup tag:\n  TAG_NAME = /[a-zA-Z]+/\n'
-        local grammar, err = grammar_tools.parse_token_grammar(source)
-        assert.is_nil(err)
-        assert.are.equal(1, #grammar.skip_definitions)
-        assert.are.equal(1, #grammar.definitions)
-        assert.is_not_nil(grammar.groups["tag"])
-    end)
+test("parse-token/groups-and-skip-together", function()
+    local source = 'skip:\n  WS = /[ \\t]+/\n\nTEXT = /[^<]+/\n\ngroup tag:\n  TAG_NAME = /[a-zA-Z]+/\n'
+    local grammar, err = grammar_tools.parse_token_grammar(source)
+    expect(err).to_be_nil()
+    expect(#grammar.skip_definitions).to_be(1)
+    expect(#grammar.definitions).to_be(1)
+    expect(grammar.groups["tag"]).is_not.to_be_nil()
 end)
 
 -- ============================================================================
 -- parse_token_grammar — error paths
 -- ============================================================================
 
-describe("parse_token_grammar errors", function()
-    it("rejects missing mode value", function()
-        local _, err = grammar_tools.parse_token_grammar("mode:")
-        assert.is_not_nil(err)
-        assert.truthy(err:find("Missing value after 'mode:'"))
-    end)
+test("parse-token-errors/missing-mode-value", function()
+    local _, err = grammar_tools.parse_token_grammar("mode:")
+    expect(err).is_not.to_be_nil()
+    expect(err:find("Missing value after 'mode:'")).to_be_truthy()
+end)
 
-    it("rejects missing escapes value", function()
-        local _, err = grammar_tools.parse_token_grammar("escapes:")
-        assert.is_not_nil(err)
-        assert.truthy(err:find("Missing value after 'escapes:'"))
-    end)
+test("parse-token-errors/missing-escapes-value", function()
+    local _, err = grammar_tools.parse_token_grammar("escapes:")
+    expect(err).is_not.to_be_nil()
+    expect(err:find("Missing value after 'escapes:'")).to_be_truthy()
+end)
 
-    it("rejects unclosed regex", function()
-        local _, err = grammar_tools.parse_token_grammar("FOO = /unclosed")
-        assert.is_not_nil(err)
-        assert.truthy(err:find("Unclosed regex"))
-    end)
+test("parse-token-errors/unclosed-regex", function()
+    local _, err = grammar_tools.parse_token_grammar("FOO = /unclosed")
+    expect(err).is_not.to_be_nil()
+    expect(err:find("Unclosed regex")).to_be_truthy()
+end)
 
-    it("rejects unclosed literal", function()
-        local _, err = grammar_tools.parse_token_grammar('FOO = "unclosed')
-        assert.is_not_nil(err)
-        assert.truthy(err:find("Unclosed literal"))
-    end)
+test("parse-token-errors/unclosed-literal", function()
+    local _, err = grammar_tools.parse_token_grammar('FOO = "unclosed')
+    expect(err).is_not.to_be_nil()
+    expect(err:find("Unclosed literal")).to_be_truthy()
+end)
 
-    it("rejects empty regex", function()
-        local _, err = grammar_tools.parse_token_grammar("FOO = //")
-        assert.is_not_nil(err)
-        assert.truthy(err:find("Empty regex"))
-    end)
+test("parse-token-errors/empty-regex", function()
+    local _, err = grammar_tools.parse_token_grammar("FOO = //")
+    expect(err).is_not.to_be_nil()
+    expect(err:find("Empty regex")).to_be_truthy()
+end)
 
-    it("rejects empty literal", function()
-        local _, err = grammar_tools.parse_token_grammar('FOO = ""')
-        assert.is_not_nil(err)
-        assert.truthy(err:find("Empty literal"))
-    end)
+test("parse-token-errors/empty-literal", function()
+    local _, err = grammar_tools.parse_token_grammar('FOO = ""')
+    expect(err).is_not.to_be_nil()
+    expect(err:find("Empty literal")).to_be_truthy()
+end)
 
-    it("rejects missing alias after ->", function()
-        local _, err = grammar_tools.parse_token_grammar("FOO = /x/ ->")
-        assert.is_not_nil(err)
-        assert.truthy(err:find("Missing alias"))
-    end)
+test("parse-token-errors/missing-alias-after-arrow", function()
+    local _, err = grammar_tools.parse_token_grammar("FOO = /x/ ->")
+    expect(err).is_not.to_be_nil()
+    expect(err:find("Missing alias")).to_be_truthy()
+end)
 
-    it("rejects missing alias after -> on literal", function()
-        local _, err = grammar_tools.parse_token_grammar('FOO = "+" ->')
-        assert.is_not_nil(err)
-        assert.truthy(err:find("Missing alias"))
-    end)
+test("parse-token-errors/missing-alias-on-literal", function()
+    local _, err = grammar_tools.parse_token_grammar('FOO = "+" ->')
+    expect(err).is_not.to_be_nil()
+    expect(err:find("Missing alias")).to_be_truthy()
+end)
 
-    it("rejects unexpected text after regex", function()
-        local _, err = grammar_tools.parse_token_grammar("FOO = /abc/ extra")
-        assert.is_not_nil(err)
-        assert.truthy(err:find("Unexpected text"))
-    end)
+test("parse-token-errors/unexpected-text-after-regex", function()
+    local _, err = grammar_tools.parse_token_grammar("FOO = /abc/ extra")
+    expect(err).is_not.to_be_nil()
+    expect(err:find("Unexpected text")).to_be_truthy()
+end)
 
-    it("rejects unexpected text after literal", function()
-        local _, err = grammar_tools.parse_token_grammar('FOO = "+" extra')
-        assert.is_not_nil(err)
-        assert.truthy(err:find("Unexpected text"))
-    end)
+test("parse-token-errors/unexpected-text-after-literal", function()
+    local _, err = grammar_tools.parse_token_grammar('FOO = "+" extra')
+    expect(err).is_not.to_be_nil()
+    expect(err:find("Unexpected text")).to_be_truthy()
+end)
 
-    it("rejects bad pattern delimiter", function()
-        local _, err = grammar_tools.parse_token_grammar("FOO = xyz")
-        assert.is_not_nil(err)
-        assert.truthy(err:find("Pattern must be"))
-    end)
+test("parse-token-errors/bad-pattern-delimiter", function()
+    local _, err = grammar_tools.parse_token_grammar("FOO = xyz")
+    expect(err).is_not.to_be_nil()
+    expect(err:find("Pattern must be")).to_be_truthy()
+end)
 
-    it("rejects missing token name", function()
-        local _, err = grammar_tools.parse_token_grammar(" = /abc/")
-        assert.is_not_nil(err)
-        assert.truthy(err:find("Missing token name"))
-    end)
+test("parse-token-errors/missing-token-name", function()
+    local _, err = grammar_tools.parse_token_grammar(" = /abc/")
+    expect(err).is_not.to_be_nil()
+    expect(err:find("Missing token name")).to_be_truthy()
+end)
 
-    it("rejects missing pattern after =", function()
-        local _, err = grammar_tools.parse_token_grammar("FOO = ")
-        assert.is_not_nil(err)
-        assert.truthy(err:find("Missing pattern"))
-    end)
+test("parse-token-errors/missing-pattern-after-equals", function()
+    local _, err = grammar_tools.parse_token_grammar("FOO = ")
+    expect(err).is_not.to_be_nil()
+    expect(err:find("Missing pattern")).to_be_truthy()
+end)
 
-    it("rejects line without =", function()
-        local _, err = grammar_tools.parse_token_grammar("FOO /abc/")
-        assert.is_not_nil(err)
-        assert.truthy(err:find("Expected token definition"))
-    end)
+test("parse-token-errors/line-without-equals", function()
+    local _, err = grammar_tools.parse_token_grammar("FOO /abc/")
+    expect(err).is_not.to_be_nil()
+    expect(err:find("Expected token definition")).to_be_truthy()
+end)
 
-    it("rejects skip without =", function()
-        local _, err = grammar_tools.parse_token_grammar("skip:\n  BAD_PATTERN")
-        assert.is_not_nil(err)
-        assert.truthy(err:find("Expected skip pattern"))
-    end)
+test("parse-token-errors/skip-without-equals", function()
+    local _, err = grammar_tools.parse_token_grammar("skip:\n  BAD_PATTERN")
+    expect(err).is_not.to_be_nil()
+    expect(err:find("Expected skip pattern")).to_be_truthy()
+end)
 
-    it("rejects incomplete skip", function()
-        local _, err = grammar_tools.parse_token_grammar("skip:\n  BAD =")
-        assert.is_not_nil(err)
-        assert.truthy(err:find("Incomplete skip"))
-    end)
+test("parse-token-errors/incomplete-skip", function()
+    local _, err = grammar_tools.parse_token_grammar("skip:\n  BAD =")
+    expect(err).is_not.to_be_nil()
+    expect(err:find("Incomplete skip")).to_be_truthy()
+end)
 
-    it("rejects error without =", function()
-        local _, err = grammar_tools.parse_token_grammar("NAME = /x/\nerrors:\n  BAD_PATTERN")
-        assert.is_not_nil(err)
-        assert.truthy(err:find("Expected error pattern"))
-    end)
+test("parse-token-errors/error-without-equals", function()
+    local _, err = grammar_tools.parse_token_grammar("NAME = /x/\nerrors:\n  BAD_PATTERN")
+    expect(err).is_not.to_be_nil()
+    expect(err:find("Expected error pattern")).to_be_truthy()
+end)
 
-    it("rejects incomplete error", function()
-        local _, err = grammar_tools.parse_token_grammar("NAME = /x/\nerrors:\n  BAD =")
-        assert.is_not_nil(err)
-        assert.truthy(err:find("Incomplete error pattern"))
-    end)
+test("parse-token-errors/incomplete-error", function()
+    local _, err = grammar_tools.parse_token_grammar("NAME = /x/\nerrors:\n  BAD =")
+    expect(err).is_not.to_be_nil()
+    expect(err:find("Incomplete error pattern")).to_be_truthy()
+end)
 
-    -- Group error paths
-    it("rejects missing group name", function()
-        local _, err = grammar_tools.parse_token_grammar("TEXT = /abc/\ngroup :\n  FOO = /x/\n")
-        assert.is_not_nil(err)
-        assert.truthy(err:find("Missing group name"))
-    end)
+test("parse-token-errors/missing-group-name", function()
+    local _, err = grammar_tools.parse_token_grammar("TEXT = /abc/\ngroup :\n  FOO = /x/\n")
+    expect(err).is_not.to_be_nil()
+    expect(err:find("Missing group name")).to_be_truthy()
+end)
 
-    it("rejects uppercase group name", function()
-        local _, err = grammar_tools.parse_token_grammar("TEXT = /abc/\ngroup Tag:\n  FOO = /x/\n")
-        assert.is_not_nil(err)
-        assert.truthy(err:find("Invalid group name"))
-    end)
+test("parse-token-errors/uppercase-group-name", function()
+    local _, err = grammar_tools.parse_token_grammar("TEXT = /abc/\ngroup Tag:\n  FOO = /x/\n")
+    expect(err).is_not.to_be_nil()
+    expect(err:find("Invalid group name")).to_be_truthy()
+end)
 
-    it("rejects group name starting with digit", function()
-        local _, err = grammar_tools.parse_token_grammar("TEXT = /abc/\ngroup 1tag:\n  FOO = /x/\n")
-        assert.is_not_nil(err)
-        assert.truthy(err:find("Invalid group name"))
-    end)
+test("parse-token-errors/digit-start-group-name", function()
+    local _, err = grammar_tools.parse_token_grammar("TEXT = /abc/\ngroup 1tag:\n  FOO = /x/\n")
+    expect(err).is_not.to_be_nil()
+    expect(err:find("Invalid group name")).to_be_truthy()
+end)
 
-    it("rejects reserved group name 'default'", function()
-        local _, err = grammar_tools.parse_token_grammar("TEXT = /abc/\ngroup default:\n  FOO = /x/\n")
-        assert.is_not_nil(err)
-        assert.truthy(err:find("Reserved group name"))
-    end)
+test("parse-token-errors/reserved-group-default", function()
+    local _, err = grammar_tools.parse_token_grammar("TEXT = /abc/\ngroup default:\n  FOO = /x/\n")
+    expect(err).is_not.to_be_nil()
+    expect(err:find("Reserved group name")).to_be_truthy()
+end)
 
-    it("rejects reserved group name 'skip'", function()
-        local _, err = grammar_tools.parse_token_grammar("TEXT = /abc/\ngroup skip:\n  FOO = /x/\n")
-        assert.is_not_nil(err)
-        assert.truthy(err:find("Reserved group name"))
-    end)
+test("parse-token-errors/reserved-group-skip", function()
+    local _, err = grammar_tools.parse_token_grammar("TEXT = /abc/\ngroup skip:\n  FOO = /x/\n")
+    expect(err).is_not.to_be_nil()
+    expect(err:find("Reserved group name")).to_be_truthy()
+end)
 
-    it("rejects reserved group name 'keywords'", function()
-        local _, err = grammar_tools.parse_token_grammar("TEXT = /abc/\ngroup keywords:\n  FOO = /x/\n")
-        assert.is_not_nil(err)
-        assert.truthy(err:find("Reserved group name"))
-    end)
+test("parse-token-errors/reserved-group-keywords", function()
+    local _, err = grammar_tools.parse_token_grammar("TEXT = /abc/\ngroup keywords:\n  FOO = /x/\n")
+    expect(err).is_not.to_be_nil()
+    expect(err:find("Reserved group name")).to_be_truthy()
+end)
 
-    it("rejects reserved group name 'reserved'", function()
-        local _, err = grammar_tools.parse_token_grammar("TEXT = /abc/\ngroup reserved:\n  FOO = /x/\n")
-        assert.is_not_nil(err)
-        assert.truthy(err:find("Reserved group name"))
-    end)
+test("parse-token-errors/reserved-group-reserved", function()
+    local _, err = grammar_tools.parse_token_grammar("TEXT = /abc/\ngroup reserved:\n  FOO = /x/\n")
+    expect(err).is_not.to_be_nil()
+    expect(err:find("Reserved group name")).to_be_truthy()
+end)
 
-    it("rejects reserved group name 'errors'", function()
-        local _, err = grammar_tools.parse_token_grammar("TEXT = /abc/\ngroup errors:\n  FOO = /x/\n")
-        assert.is_not_nil(err)
-        assert.truthy(err:find("Reserved group name"))
-    end)
+test("parse-token-errors/reserved-group-errors", function()
+    local _, err = grammar_tools.parse_token_grammar("TEXT = /abc/\ngroup errors:\n  FOO = /x/\n")
+    expect(err).is_not.to_be_nil()
+    expect(err:find("Reserved group name")).to_be_truthy()
+end)
 
-    it("rejects duplicate group name", function()
-        local source = "TEXT = /abc/\ngroup tag:\n  FOO = /x/\ngroup tag:\n  BAR = /y/\n"
-        local _, err = grammar_tools.parse_token_grammar(source)
-        assert.is_not_nil(err)
-        assert.truthy(err:find("Duplicate group name"))
-    end)
+test("parse-token-errors/duplicate-group-name", function()
+    local source = "TEXT = /abc/\ngroup tag:\n  FOO = /x/\ngroup tag:\n  BAR = /y/\n"
+    local _, err = grammar_tools.parse_token_grammar(source)
+    expect(err).is_not.to_be_nil()
+    expect(err:find("Duplicate group name")).to_be_truthy()
+end)
 
-    it("rejects bad definition in group", function()
-        local source = "TEXT = /abc/\ngroup tag:\n  not a definition\n"
-        local _, err = grammar_tools.parse_token_grammar(source)
-        assert.is_not_nil(err)
-        assert.truthy(err:find("Expected token definition"))
-    end)
+test("parse-token-errors/bad-definition-in-group", function()
+    local source = "TEXT = /abc/\ngroup tag:\n  not a definition\n"
+    local _, err = grammar_tools.parse_token_grammar(source)
+    expect(err).is_not.to_be_nil()
+    expect(err:find("Expected token definition")).to_be_truthy()
+end)
 
-    it("rejects incomplete definition in group", function()
-        local source = "TEXT = /abc/\ngroup tag:\n  FOO = \n"
-        local _, err = grammar_tools.parse_token_grammar(source)
-        assert.is_not_nil(err)
-        assert.truthy(err:find("Incomplete definition"))
-    end)
+test("parse-token-errors/incomplete-definition-in-group", function()
+    local source = "TEXT = /abc/\ngroup tag:\n  FOO = \n"
+    local _, err = grammar_tools.parse_token_grammar(source)
+    expect(err).is_not.to_be_nil()
+    expect(err:find("Incomplete definition")).to_be_truthy()
 end)
 
 -- ============================================================================
 -- TokenGrammar: token_names and effective_token_names
 -- ============================================================================
 
-describe("TokenGrammar:token_names", function()
-    it("includes both original name and alias", function()
-        local source = 'STRING_DQ = /"[^"]*"/ -> STRING'
-        local grammar, _ = grammar_tools.parse_token_grammar(source)
-        local names = grammar:token_names()
-        assert.is_true(names["STRING_DQ"])
-        assert.is_true(names["STRING"])
-    end)
-
-    it("includes names from groups", function()
-        local source = 'TEXT = /[^<]+/\n\ngroup tag:\n  TAG_NAME = /[a-zA-Z]+/\n  ATTR_DQ = /"[^"]*"/ -> ATTR_VALUE\n'
-        local grammar, _ = grammar_tools.parse_token_grammar(source)
-        local names = grammar:token_names()
-        assert.is_true(names["TEXT"])
-        assert.is_true(names["TAG_NAME"])
-        assert.is_true(names["ATTR_DQ"])
-        assert.is_true(names["ATTR_VALUE"])
-    end)
-
-    it("does not include error definition names", function()
-        local source = 'NAME = /[a-z]+/\nerrors:\n  BAD_STRING = /"[^"\\n]*/\n'
-        local grammar, _ = grammar_tools.parse_token_grammar(source)
-        local names = grammar:token_names()
-        assert.is_nil(names["BAD_STRING"])
-    end)
+test("token-names/includes-original-and-alias", function()
+    local source = 'STRING_DQ = /"[^"]*"/ -> STRING'
+    local grammar, _ = grammar_tools.parse_token_grammar(source)
+    local names = grammar:token_names()
+    expect(names["STRING_DQ"]).to_be(true)
+    expect(names["STRING"]).to_be(true)
 end)
 
-describe("TokenGrammar:effective_token_names", function()
-    it("returns alias instead of name when alias exists", function()
-        local source = 'TEXT = /[^<]+/\n\ngroup tag:\n  ATTR_DQ = /"[^"]*"/ -> ATTR_VALUE\n'
-        local grammar, _ = grammar_tools.parse_token_grammar(source)
-        local names = grammar:effective_token_names()
-        assert.is_true(names["TEXT"])
-        assert.is_true(names["ATTR_VALUE"])
-        assert.is_nil(names["ATTR_DQ"])
-    end)
+test("token-names/includes-names-from-groups", function()
+    local source = 'TEXT = /[^<]+/\n\ngroup tag:\n  TAG_NAME = /[a-zA-Z]+/\n  ATTR_DQ = /"[^"]*"/ -> ATTR_VALUE\n'
+    local grammar, _ = grammar_tools.parse_token_grammar(source)
+    local names = grammar:token_names()
+    expect(names["TEXT"]).to_be(true)
+    expect(names["TAG_NAME"]).to_be(true)
+    expect(names["ATTR_DQ"]).to_be(true)
+    expect(names["ATTR_VALUE"]).to_be(true)
+end)
+
+test("token-names/excludes-error-definitions", function()
+    local source = 'NAME = /[a-z]+/\nerrors:\n  BAD_STRING = /"[^"\\n]*/\n'
+    local grammar, _ = grammar_tools.parse_token_grammar(source)
+    local names = grammar:token_names()
+    expect(names["BAD_STRING"]).to_be_nil()
+end)
+
+test("effective-token-names/prefers-alias", function()
+    local source = 'TEXT = /[^<]+/\n\ngroup tag:\n  ATTR_DQ = /"[^"]*"/ -> ATTR_VALUE\n'
+    local grammar, _ = grammar_tools.parse_token_grammar(source)
+    local names = grammar:effective_token_names()
+    expect(names["TEXT"]).to_be(true)
+    expect(names["ATTR_VALUE"]).to_be(true)
+    expect(names["ATTR_DQ"]).to_be_nil()
 end)
 
 -- ============================================================================
 -- validate_token_grammar
 -- ============================================================================
 
-describe("validate_token_grammar", function()
-    it("reports no issues for a clean grammar", function()
-        local source = "NAME = /[a-z]+/\nNUMBER = /[0-9]+/"
-        local grammar, _ = grammar_tools.parse_token_grammar(source)
-        local issues = grammar_tools.validate_token_grammar(grammar)
-        assert.are.equal(0, #issues)
-    end)
+test("validate-token/clean-grammar", function()
+    local source = "NAME = /[a-z]+/\nNUMBER = /[0-9]+/"
+    local grammar, _ = grammar_tools.parse_token_grammar(source)
+    local issues = grammar_tools.validate_token_grammar(grammar)
+    expect(#issues).to_be(0)
+end)
 
-    it("reports duplicate token names", function()
-        local grammar = grammar_tools.TokenGrammar.new()
-        grammar.definitions = {
-            grammar_tools.TokenDefinition.new({ name = "FOO", pattern = "x", is_regex = true, line_number = 1 }),
-            grammar_tools.TokenDefinition.new({ name = "FOO", pattern = "y", is_regex = true, line_number = 2 }),
-        }
-        local issues = grammar_tools.validate_token_grammar(grammar)
-        assert.is_true(has_issue(issues, "Duplicate"))
-    end)
+test("validate-token/duplicate-token-names", function()
+    local grammar = grammar_tools.TokenGrammar.new()
+    grammar.definitions = {
+        grammar_tools.TokenDefinition.new({ name = "FOO", pattern = "x", is_regex = true, line_number = 1 }),
+        grammar_tools.TokenDefinition.new({ name = "FOO", pattern = "y", is_regex = true, line_number = 2 }),
+    }
+    local issues = grammar_tools.validate_token_grammar(grammar)
+    expect(has_issue(issues, "Duplicate")).to_be(true)
+end)
 
-    it("reports empty pattern", function()
-        local grammar = grammar_tools.TokenGrammar.new()
-        grammar.definitions = {
-            grammar_tools.TokenDefinition.new({ name = "FOO", pattern = "", is_regex = true, line_number = 1 }),
-        }
-        local issues = grammar_tools.validate_token_grammar(grammar)
-        assert.is_true(has_issue(issues, "Empty pattern"))
-    end)
+test("validate-token/empty-pattern", function()
+    local grammar = grammar_tools.TokenGrammar.new()
+    grammar.definitions = {
+        grammar_tools.TokenDefinition.new({ name = "FOO", pattern = "", is_regex = true, line_number = 1 }),
+    }
+    local issues = grammar_tools.validate_token_grammar(grammar)
+    expect(has_issue(issues, "Empty pattern")).to_be(true)
+end)
 
-    it("reports non-UPPER_CASE token names", function()
-        local grammar = grammar_tools.TokenGrammar.new()
-        grammar.definitions = {
-            grammar_tools.TokenDefinition.new({ name = "foo", pattern = "x", is_regex = true, line_number = 1 }),
-        }
-        local issues = grammar_tools.validate_token_grammar(grammar)
-        assert.is_true(has_issue(issues, "should be UPPER_CASE"))
-    end)
+test("validate-token/non-uppercase-name", function()
+    local grammar = grammar_tools.TokenGrammar.new()
+    grammar.definitions = {
+        grammar_tools.TokenDefinition.new({ name = "foo", pattern = "x", is_regex = true, line_number = 1 }),
+    }
+    local issues = grammar_tools.validate_token_grammar(grammar)
+    expect(has_issue(issues, "should be UPPER_CASE")).to_be(true)
+end)
 
-    it("reports non-UPPER_CASE alias", function()
-        local grammar = grammar_tools.TokenGrammar.new()
-        grammar.definitions = {
-            grammar_tools.TokenDefinition.new({ name = "FOO", pattern = "x", is_regex = true, line_number = 1, alias = "bar" }),
-        }
-        local issues = grammar_tools.validate_token_grammar(grammar)
-        assert.is_true(has_issue(issues, "Alias 'bar'"))
-    end)
+test("validate-token/non-uppercase-alias", function()
+    local grammar = grammar_tools.TokenGrammar.new()
+    grammar.definitions = {
+        grammar_tools.TokenDefinition.new({ name = "FOO", pattern = "x", is_regex = true, line_number = 1, alias = "bar" }),
+    }
+    local issues = grammar_tools.validate_token_grammar(grammar)
+    expect(has_issue(issues, "Alias 'bar'")).to_be(true)
+end)
 
-    it("reports unknown lexer mode", function()
-        local grammar = grammar_tools.TokenGrammar.new()
-        grammar.mode = "unknown"
-        local issues = grammar_tools.validate_token_grammar(grammar)
-        assert.is_true(has_issue(issues, "Unknown lexer mode"))
-    end)
+test("validate-token/unknown-lexer-mode", function()
+    local grammar = grammar_tools.TokenGrammar.new()
+    grammar.mode = "unknown"
+    local issues = grammar_tools.validate_token_grammar(grammar)
+    expect(has_issue(issues, "Unknown lexer mode")).to_be(true)
+end)
 
-    it("accepts valid mode 'indentation'", function()
-        local grammar = grammar_tools.TokenGrammar.new()
-        grammar.mode = "indentation"
-        local issues = grammar_tools.validate_token_grammar(grammar)
-        assert.is_false(has_issue(issues, "Unknown lexer mode"))
-    end)
+test("validate-token/valid-mode-indentation", function()
+    local grammar = grammar_tools.TokenGrammar.new()
+    grammar.mode = "indentation"
+    local issues = grammar_tools.validate_token_grammar(grammar)
+    expect(has_issue(issues, "Unknown lexer mode")).to_be(false)
+end)
 
-    it("accepts valid mode 'layout'", function()
-        local grammar = grammar_tools.TokenGrammar.new()
-        grammar.mode = "layout"
-        grammar.layout_keywords = { "let" }
-        local issues = grammar_tools.validate_token_grammar(grammar)
-        assert.is_false(has_issue(issues, "Unknown lexer mode"))
-    end)
+test("validate-token/valid-mode-layout", function()
+    local grammar = grammar_tools.TokenGrammar.new()
+    grammar.mode = "layout"
+    grammar.layout_keywords = { "let" }
+    local issues = grammar_tools.validate_token_grammar(grammar)
+    expect(has_issue(issues, "Unknown lexer mode")).to_be(false)
+end)
 
-    it("requires layout keywords in layout mode", function()
-        local grammar = grammar_tools.TokenGrammar.new()
-        grammar.mode = "layout"
-        local issues = grammar_tools.validate_token_grammar(grammar)
-        assert.is_true(has_issue(issues, "layout_keywords"))
-    end)
+test("validate-token/requires-layout-keywords", function()
+    local grammar = grammar_tools.TokenGrammar.new()
+    grammar.mode = "layout"
+    local issues = grammar_tools.validate_token_grammar(grammar)
+    expect(has_issue(issues, "layout_keywords")).to_be(true)
+end)
 
-    it("reports unknown escape mode", function()
-        local grammar = grammar_tools.TokenGrammar.new()
-        grammar.escape_mode = "backslash"
-        local issues = grammar_tools.validate_token_grammar(grammar)
-        assert.is_true(has_issue(issues, "Unknown escape mode"))
-    end)
+test("validate-token/unknown-escape-mode", function()
+    local grammar = grammar_tools.TokenGrammar.new()
+    grammar.escape_mode = "backslash"
+    local issues = grammar_tools.validate_token_grammar(grammar)
+    expect(has_issue(issues, "Unknown escape mode")).to_be(true)
+end)
 
-    it("accepts valid escape mode 'none'", function()
-        local grammar = grammar_tools.TokenGrammar.new()
-        grammar.escape_mode = "none"
-        local issues = grammar_tools.validate_token_grammar(grammar)
-        assert.is_false(has_issue(issues, "Unknown escape mode"))
-    end)
+test("validate-token/valid-escape-mode-none", function()
+    local grammar = grammar_tools.TokenGrammar.new()
+    grammar.escape_mode = "none"
+    local issues = grammar_tools.validate_token_grammar(grammar)
+    expect(has_issue(issues, "Unknown escape mode")).to_be(false)
+end)
 
-    it("reports empty pattern group", function()
-        local grammar = grammar_tools.TokenGrammar.new()
-        grammar.groups["empty"] = grammar_tools.PatternGroup.new("empty")
-        local issues = grammar_tools.validate_token_grammar(grammar)
-        assert.is_true(has_issue(issues, "Empty pattern group"))
-    end)
+test("validate-token/empty-pattern-group", function()
+    local grammar = grammar_tools.TokenGrammar.new()
+    grammar.groups["empty"] = grammar_tools.PatternGroup.new("empty")
+    local issues = grammar_tools.validate_token_grammar(grammar)
+    expect(has_issue(issues, "Empty pattern group")).to_be(true)
+end)
 
-    it("validates definitions within groups", function()
-        local grammar = grammar_tools.TokenGrammar.new()
-        grammar.groups["tag"] = grammar_tools.PatternGroup.new("tag", {
-            grammar_tools.TokenDefinition.new({ name = "foo", pattern = "x", is_regex = true, line_number = 5 }),
-        })
-        local issues = grammar_tools.validate_token_grammar(grammar)
-        assert.is_true(has_issue(issues, "should be UPPER_CASE"))
-    end)
+test("validate-token/validates-group-definitions", function()
+    local grammar = grammar_tools.TokenGrammar.new()
+    grammar.groups["tag"] = grammar_tools.PatternGroup.new("tag", {
+        grammar_tools.TokenDefinition.new({ name = "foo", pattern = "x", is_regex = true, line_number = 5 }),
+    })
+    local issues = grammar_tools.validate_token_grammar(grammar)
+    expect(has_issue(issues, "should be UPPER_CASE")).to_be(true)
+end)
 
-    it("validates skip definitions", function()
-        local grammar = grammar_tools.TokenGrammar.new()
-        grammar.skip_definitions = {
-            grammar_tools.TokenDefinition.new({ name = "ws", pattern = "x", is_regex = true, line_number = 1 }),
-        }
-        local issues = grammar_tools.validate_token_grammar(grammar)
-        assert.is_true(has_issue(issues, "should be UPPER_CASE"))
-    end)
+test("validate-token/validates-skip-definitions", function()
+    local grammar = grammar_tools.TokenGrammar.new()
+    grammar.skip_definitions = {
+        grammar_tools.TokenDefinition.new({ name = "ws", pattern = "x", is_regex = true, line_number = 1 }),
+    }
+    local issues = grammar_tools.validate_token_grammar(grammar)
+    expect(has_issue(issues, "should be UPPER_CASE")).to_be(true)
+end)
 
-    it("validates error definitions", function()
-        local grammar = grammar_tools.TokenGrammar.new()
-        grammar.error_definitions = {
-            grammar_tools.TokenDefinition.new({ name = "bad", pattern = "x", is_regex = true, line_number = 1 }),
-        }
-        local issues = grammar_tools.validate_token_grammar(grammar)
-        assert.is_true(has_issue(issues, "should be UPPER_CASE"))
-    end)
+test("validate-token/validates-error-definitions", function()
+    local grammar = grammar_tools.TokenGrammar.new()
+    grammar.error_definitions = {
+        grammar_tools.TokenDefinition.new({ name = "bad", pattern = "x", is_regex = true, line_number = 1 }),
+    }
+    local issues = grammar_tools.validate_token_grammar(grammar)
+    expect(has_issue(issues, "should be UPPER_CASE")).to_be(true)
 end)
 
 -- ============================================================================
 -- parse_parser_grammar — happy paths
 -- ============================================================================
 
-describe("parse_parser_grammar", function()
-    it("parses a basic grammar with sequence and repetition", function()
-        local source = "expression = term { ( PLUS | MINUS ) term } ;\nterm = NUMBER ;\n"
-        local grammar, err = grammar_tools.parse_parser_grammar(source)
-        assert.is_nil(err)
-        assert.are.equal(2, #grammar.rules)
-        assert.are.equal("expression", grammar.rules[1].name)
-        assert.are.equal("term", grammar.rules[2].name)
-    end)
+test("parse-parser/sequence-and-repetition", function()
+    local source = "expression = term { ( PLUS | MINUS ) term } ;\nterm = NUMBER ;\n"
+    local grammar, err = grammar_tools.parse_parser_grammar(source)
+    expect(err).to_be_nil()
+    expect(#grammar.rules).to_be(2)
+    expect(grammar.rules[1].name).to_be("expression")
+    expect(grammar.rules[2].name).to_be("term")
+end)
 
-    it("parses alternation", function()
-        local source = "expr = NUMBER | NAME ;"
-        local grammar, err = grammar_tools.parse_parser_grammar(source)
-        assert.is_nil(err)
-        assert.are.equal("alternation", grammar.rules[1].body.type)
-        assert.are.equal(2, #grammar.rules[1].body.choices)
-    end)
+test("parse-parser/alternation", function()
+    local source = "expr = NUMBER | NAME ;"
+    local grammar, err = grammar_tools.parse_parser_grammar(source)
+    expect(err).to_be_nil()
+    expect(grammar.rules[1].body.type).to_be("alternation")
+    expect(#grammar.rules[1].body.choices).to_be(2)
+end)
 
-    it("parses optional", function()
-        local source = "expr = NUMBER [ PLUS NUMBER ] ;"
-        local grammar, err = grammar_tools.parse_parser_grammar(source)
-        assert.is_nil(err)
-        assert.are.equal("sequence", grammar.rules[1].body.type)
-        assert.are.equal("optional", grammar.rules[1].body.elements[2].type)
-    end)
+test("parse-parser/optional", function()
+    local source = "expr = NUMBER [ PLUS NUMBER ] ;"
+    local grammar, err = grammar_tools.parse_parser_grammar(source)
+    expect(err).to_be_nil()
+    expect(grammar.rules[1].body.type).to_be("sequence")
+    expect(grammar.rules[1].body.elements[2].type).to_be("optional")
+end)
 
-    it("parses repetition", function()
-        local source = "list = { NUMBER } ;"
-        local grammar, err = grammar_tools.parse_parser_grammar(source)
-        assert.is_nil(err)
-        assert.are.equal("repetition", grammar.rules[1].body.type)
-    end)
+test("parse-parser/repetition", function()
+    local source = "list = { NUMBER } ;"
+    local grammar, err = grammar_tools.parse_parser_grammar(source)
+    expect(err).to_be_nil()
+    expect(grammar.rules[1].body.type).to_be("repetition")
+end)
 
-    it("parses group (parentheses)", function()
-        local source = "expr = ( NUMBER ) ;"
-        local grammar, err = grammar_tools.parse_parser_grammar(source)
-        assert.is_nil(err)
-        assert.are.equal("group", grammar.rules[1].body.type)
-    end)
+test("parse-parser/group", function()
+    local source = "expr = ( NUMBER ) ;"
+    local grammar, err = grammar_tools.parse_parser_grammar(source)
+    expect(err).to_be_nil()
+    expect(grammar.rules[1].body.type).to_be("group")
+end)
 
-    it("parses literal strings", function()
-        local source = 'expr = NUMBER "+" NUMBER ;'
-        local grammar, err = grammar_tools.parse_parser_grammar(source)
-        assert.is_nil(err)
-        assert.are.equal("sequence", grammar.rules[1].body.type)
-        assert.are.equal("literal", grammar.rules[1].body.elements[2].type)
-        assert.are.equal("+", grammar.rules[1].body.elements[2].value)
-    end)
+test("parse-parser/literal-strings", function()
+    local source = 'expr = NUMBER "+" NUMBER ;'
+    local grammar, err = grammar_tools.parse_parser_grammar(source)
+    expect(err).to_be_nil()
+    expect(grammar.rules[1].body.type).to_be("sequence")
+    expect(grammar.rules[1].body.elements[2].type).to_be("literal")
+    expect(grammar.rules[1].body.elements[2].value).to_be("+")
+end)
 
-    it("distinguishes rule references from token references", function()
-        local source = "program = expr ; expr = NUMBER ;"
-        local grammar, err = grammar_tools.parse_parser_grammar(source)
-        assert.is_nil(err)
-        local ref = grammar.rules[1].body
-        assert.are.equal("rule_reference", ref.type)
-        assert.is_false(ref.is_token)
-        assert.are.equal("expr", ref.name)
+test("parse-parser/distinguishes-rule-and-token-refs", function()
+    local source = "program = expr ; expr = NUMBER ;"
+    local grammar, err = grammar_tools.parse_parser_grammar(source)
+    expect(err).to_be_nil()
+    local ref = grammar.rules[1].body
+    expect(ref.type).to_be("rule_reference")
+    expect(ref.is_token).to_be(false)
+    expect(ref.name).to_be("expr")
 
-        local tok_ref = grammar.rules[2].body
-        assert.are.equal("rule_reference", tok_ref.type)
-        assert.is_true(tok_ref.is_token)
-        assert.are.equal("NUMBER", tok_ref.name)
-    end)
+    local tok_ref = grammar.rules[2].body
+    expect(tok_ref.type).to_be("rule_reference")
+    expect(tok_ref.is_token).to_be(true)
+    expect(tok_ref.name).to_be("NUMBER")
+end)
 
-    it("parses multiple rules", function()
-        local source = "a = NUMBER ; b = NAME ; c = STRING ;"
-        local grammar, err = grammar_tools.parse_parser_grammar(source)
-        assert.is_nil(err)
-        assert.are.equal(3, #grammar.rules)
-    end)
+test("parse-parser/multiple-rules", function()
+    local source = "a = NUMBER ; b = NAME ; c = STRING ;"
+    local grammar, err = grammar_tools.parse_parser_grammar(source)
+    expect(err).to_be_nil()
+    expect(#grammar.rules).to_be(3)
+end)
 
-    it("handles comments", function()
-        local source = "# comment\nexpr = NUMBER ; # inline comment"
-        local grammar, err = grammar_tools.parse_parser_grammar(source)
-        assert.is_nil(err)
-        assert.are.equal(1, #grammar.rules)
-    end)
+test("parse-parser/handles-comments", function()
+    local source = "# comment\nexpr = NUMBER ; # inline comment"
+    local grammar, err = grammar_tools.parse_parser_grammar(source)
+    expect(err).to_be_nil()
+    expect(#grammar.rules).to_be(1)
+end)
 
-    it("parses nested alternation inside group", function()
-        local source = "expr = ( NUMBER | NAME | STRING ) ;"
-        local grammar, err = grammar_tools.parse_parser_grammar(source)
-        assert.is_nil(err)
-        assert.are.equal("group", grammar.rules[1].body.type)
-        assert.are.equal("alternation", grammar.rules[1].body.element.type)
-        assert.are.equal(3, #grammar.rules[1].body.element.choices)
-    end)
+test("parse-parser/nested-alternation-in-group", function()
+    local source = "expr = ( NUMBER | NAME | STRING ) ;"
+    local grammar, err = grammar_tools.parse_parser_grammar(source)
+    expect(err).to_be_nil()
+    expect(grammar.rules[1].body.type).to_be("group")
+    expect(grammar.rules[1].body.element.type).to_be("alternation")
+    expect(#grammar.rules[1].body.element.choices).to_be(3)
+end)
 
-    it("tracks line numbers", function()
-        local source = "\nexpr = NUMBER ;\nterm = NAME ;"
-        local grammar, err = grammar_tools.parse_parser_grammar(source)
-        assert.is_nil(err)
-        assert.are.equal(2, grammar.rules[1].line_number)
-        assert.are.equal(3, grammar.rules[2].line_number)
-    end)
+test("parse-parser/tracks-line-numbers", function()
+    local source = "\nexpr = NUMBER ;\nterm = NAME ;"
+    local grammar, err = grammar_tools.parse_parser_grammar(source)
+    expect(err).to_be_nil()
+    expect(grammar.rules[1].line_number).to_be(2)
+    expect(grammar.rules[2].line_number).to_be(3)
+end)
 
-    it("parses complex expression grammar", function()
-        local source = [[
+test("parse-parser/complex-expression-grammar", function()
+    local source = [[
 program = { statement } ;
 statement = assignment | expr_stmt ;
 assignment = NAME EQUALS expression NEWLINE ;
@@ -812,399 +795,377 @@ expression = term { ( PLUS | MINUS ) term } ;
 term = factor { ( STAR | SLASH ) factor } ;
 factor = NUMBER | NAME | "(" expression ")" ;
 ]]
-        local grammar, err = grammar_tools.parse_parser_grammar(source)
-        assert.is_nil(err)
-        assert.are.equal(7, #grammar.rules)
-    end)
+    local grammar, err = grammar_tools.parse_parser_grammar(source)
+    expect(err).to_be_nil()
+    expect(#grammar.rules).to_be(7)
+end)
 
-    it("returns single element (not sequence) for single-element body", function()
-        local source = "expr = NUMBER ;"
-        local grammar, err = grammar_tools.parse_parser_grammar(source)
-        assert.is_nil(err)
-        -- Should be a RuleReference directly, not wrapped in a Sequence
-        assert.are.equal("rule_reference", grammar.rules[1].body.type)
-    end)
+test("parse-parser/single-element-not-wrapped-in-sequence", function()
+    local source = "expr = NUMBER ;"
+    local grammar, err = grammar_tools.parse_parser_grammar(source)
+    expect(err).to_be_nil()
+    expect(grammar.rules[1].body.type).to_be("rule_reference")
 end)
 
 -- ============================================================================
 -- parse_parser_grammar — error paths
 -- ============================================================================
 
-describe("parse_parser_grammar errors", function()
-    it("rejects unterminated string literal", function()
-        local _, err = grammar_tools.parse_parser_grammar('expr = "unclosed ;')
-        assert.is_not_nil(err)
-        assert.truthy(err:find("Unterminated string"))
-    end)
+test("parse-parser-errors/unterminated-string-literal", function()
+    local _, err = grammar_tools.parse_parser_grammar('expr = "unclosed ;')
+    expect(err).is_not.to_be_nil()
+    expect(err:find("Unterminated string")).to_be_truthy()
+end)
 
-    it("rejects unexpected character", function()
-        local _, err = grammar_tools.parse_parser_grammar("expr = @ ;")
-        assert.is_not_nil(err)
-        assert.truthy(err:find("Unexpected character"))
-    end)
+test("parse-parser-errors/unexpected-character", function()
+    local _, err = grammar_tools.parse_parser_grammar("expr = @ ;")
+    expect(err).is_not.to_be_nil()
+    expect(err:find("Unexpected character")).to_be_truthy()
+end)
 
-    it("rejects missing semicolon", function()
-        local _, err = grammar_tools.parse_parser_grammar("expr = NUMBER")
-        assert.is_not_nil(err)
-        assert.truthy(err:find("Expected SEMI"))
-    end)
+test("parse-parser-errors/missing-semicolon", function()
+    local _, err = grammar_tools.parse_parser_grammar("expr = NUMBER")
+    expect(err).is_not.to_be_nil()
+    expect(err:find("Expected SEMI")).to_be_truthy()
+end)
 
-    it("rejects missing equals", function()
-        local _, err = grammar_tools.parse_parser_grammar("expr NUMBER ;")
-        assert.is_not_nil(err)
-        assert.truthy(err:find("Expected EQUALS"))
-    end)
+test("parse-parser-errors/missing-equals", function()
+    local _, err = grammar_tools.parse_parser_grammar("expr NUMBER ;")
+    expect(err).is_not.to_be_nil()
+    expect(err:find("Expected EQUALS")).to_be_truthy()
+end)
 
-    it("rejects empty sequence before pipe", function()
-        local _, err = grammar_tools.parse_parser_grammar("expr = | NUMBER ;")
-        assert.is_not_nil(err)
-        assert.truthy(err:find("Expected at least one element"))
-    end)
+test("parse-parser-errors/empty-sequence-before-pipe", function()
+    local _, err = grammar_tools.parse_parser_grammar("expr = | NUMBER ;")
+    expect(err).is_not.to_be_nil()
+    expect(err:find("Expected at least one element")).to_be_truthy()
+end)
 
-    it("rejects unclosed brace", function()
-        local _, err = grammar_tools.parse_parser_grammar("expr = { NUMBER ;")
-        assert.is_not_nil(err)
-        assert.truthy(err:find("Expected RBRACE"))
-    end)
+test("parse-parser-errors/unclosed-brace", function()
+    local _, err = grammar_tools.parse_parser_grammar("expr = { NUMBER ;")
+    expect(err).is_not.to_be_nil()
+    expect(err:find("Expected RBRACE")).to_be_truthy()
+end)
 
-    it("rejects unclosed bracket", function()
-        local _, err = grammar_tools.parse_parser_grammar("expr = [ NUMBER ;")
-        assert.is_not_nil(err)
-        assert.truthy(err:find("Expected RBRACKET"))
-    end)
+test("parse-parser-errors/unclosed-bracket", function()
+    local _, err = grammar_tools.parse_parser_grammar("expr = [ NUMBER ;")
+    expect(err).is_not.to_be_nil()
+    expect(err:find("Expected RBRACKET")).to_be_truthy()
+end)
 
-    it("rejects unclosed paren", function()
-        local _, err = grammar_tools.parse_parser_grammar("expr = ( NUMBER ;")
-        assert.is_not_nil(err)
-        assert.truthy(err:find("Expected RPAREN"))
-    end)
+test("parse-parser-errors/unclosed-paren", function()
+    local _, err = grammar_tools.parse_parser_grammar("expr = ( NUMBER ;")
+    expect(err).is_not.to_be_nil()
+    expect(err:find("Expected RPAREN")).to_be_truthy()
+end)
 
-    it("rejects unexpected token at start of rule", function()
-        local _, err = grammar_tools.parse_parser_grammar("; = NUMBER ;")
-        assert.is_not_nil(err)
-        assert.truthy(err:find("Expected IDENT"))
-    end)
+test("parse-parser-errors/unexpected-token-at-rule-start", function()
+    local _, err = grammar_tools.parse_parser_grammar("; = NUMBER ;")
+    expect(err).is_not.to_be_nil()
+    expect(err:find("Expected IDENT")).to_be_truthy()
 end)
 
 -- ============================================================================
 -- ParserGrammar: rule_names, rule_references, token_references
 -- ============================================================================
 
-describe("ParserGrammar:rule_names", function()
-    it("returns all defined rule names", function()
-        local source = "program = statement ;\nstatement = NAME ;\n"
-        local grammar, _ = grammar_tools.parse_parser_grammar(source)
-        local names = grammar:rule_names()
-        assert.is_true(names["program"])
-        assert.is_true(names["statement"])
-    end)
+test("parser-grammar/rule-names", function()
+    local source = "program = statement ;\nstatement = NAME ;\n"
+    local grammar, _ = grammar_tools.parse_parser_grammar(source)
+    local names = grammar:rule_names()
+    expect(names["program"]).to_be(true)
+    expect(names["statement"]).to_be(true)
 end)
 
-describe("ParserGrammar:rule_references", function()
-    it("returns lowercase rule references from bodies", function()
-        local source = "program = statement ;\nstatement = NAME ;\n"
-        local grammar, _ = grammar_tools.parse_parser_grammar(source)
-        local refs = grammar:rule_references()
-        assert.is_true(refs["statement"])
-        assert.is_nil(refs["program"]) -- defined, not referenced in bodies
-    end)
-
-    it("collects references from nested elements", function()
-        local source = "program = { statement } ;\nstatement = expr ;\nexpr = NUMBER ;\n"
-        local grammar, _ = grammar_tools.parse_parser_grammar(source)
-        local refs = grammar:rule_references()
-        assert.is_true(refs["statement"])
-        assert.is_true(refs["expr"])
-    end)
+test("parser-grammar/rule-references-lowercase", function()
+    local source = "program = statement ;\nstatement = NAME ;\n"
+    local grammar, _ = grammar_tools.parse_parser_grammar(source)
+    local refs = grammar:rule_references()
+    expect(refs["statement"]).to_be(true)
+    expect(refs["program"]).to_be_nil()
 end)
 
-describe("ParserGrammar:token_references", function()
-    it("returns UPPERCASE token references from bodies", function()
-        local source = "expr = NUMBER PLUS NAME ;\n"
-        local grammar, _ = grammar_tools.parse_parser_grammar(source)
-        local refs = grammar:token_references()
-        assert.is_true(refs["NUMBER"])
-        assert.is_true(refs["PLUS"])
-        assert.is_true(refs["NAME"])
-    end)
+test("parser-grammar/rule-references-nested", function()
+    local source = "program = { statement } ;\nstatement = expr ;\nexpr = NUMBER ;\n"
+    local grammar, _ = grammar_tools.parse_parser_grammar(source)
+    local refs = grammar:rule_references()
+    expect(refs["statement"]).to_be(true)
+    expect(refs["expr"]).to_be(true)
+end)
 
-    it("collects token references from alternation", function()
-        local source = "expr = NUMBER | STRING ;\n"
-        local grammar, _ = grammar_tools.parse_parser_grammar(source)
-        local refs = grammar:token_references()
-        assert.is_true(refs["NUMBER"])
-        assert.is_true(refs["STRING"])
-    end)
+test("parser-grammar/token-references-uppercase", function()
+    local source = "expr = NUMBER PLUS NAME ;\n"
+    local grammar, _ = grammar_tools.parse_parser_grammar(source)
+    local refs = grammar:token_references()
+    expect(refs["NUMBER"]).to_be(true)
+    expect(refs["PLUS"]).to_be(true)
+    expect(refs["NAME"]).to_be(true)
+end)
 
-    it("collects token references from optional", function()
-        local source = "expr = [ NUMBER ] ;\n"
-        local grammar, _ = grammar_tools.parse_parser_grammar(source)
-        local refs = grammar:token_references()
-        assert.is_true(refs["NUMBER"])
-    end)
+test("parser-grammar/token-references-alternation", function()
+    local source = "expr = NUMBER | STRING ;\n"
+    local grammar, _ = grammar_tools.parse_parser_grammar(source)
+    local refs = grammar:token_references()
+    expect(refs["NUMBER"]).to_be(true)
+    expect(refs["STRING"]).to_be(true)
+end)
 
-    it("collects token references from group", function()
-        local source = "expr = ( NUMBER ) ;\n"
-        local grammar, _ = grammar_tools.parse_parser_grammar(source)
-        local refs = grammar:token_references()
-        assert.is_true(refs["NUMBER"])
-    end)
+test("parser-grammar/token-references-optional", function()
+    local source = "expr = [ NUMBER ] ;\n"
+    local grammar, _ = grammar_tools.parse_parser_grammar(source)
+    local refs = grammar:token_references()
+    expect(refs["NUMBER"]).to_be(true)
+end)
 
-    it("collects token references from repetition", function()
-        local source = "expr = { NUMBER } ;\n"
-        local grammar, _ = grammar_tools.parse_parser_grammar(source)
-        local refs = grammar:token_references()
-        assert.is_true(refs["NUMBER"])
-    end)
+test("parser-grammar/token-references-group", function()
+    local source = "expr = ( NUMBER ) ;\n"
+    local grammar, _ = grammar_tools.parse_parser_grammar(source)
+    local refs = grammar:token_references()
+    expect(refs["NUMBER"]).to_be(true)
+end)
+
+test("parser-grammar/token-references-repetition", function()
+    local source = "expr = { NUMBER } ;\n"
+    local grammar, _ = grammar_tools.parse_parser_grammar(source)
+    local refs = grammar:token_references()
+    expect(refs["NUMBER"]).to_be(true)
 end)
 
 -- ============================================================================
 -- validate_parser_grammar
 -- ============================================================================
 
-describe("validate_parser_grammar", function()
-    it("reports no issues for a clean grammar", function()
-        local source = "program = { statement } ;\nstatement = NAME NUMBER ;\n"
-        local grammar, _ = grammar_tools.parse_parser_grammar(source)
-        local token_names = { NAME = true, NUMBER = true }
-        local issues = grammar_tools.validate_parser_grammar(grammar, token_names)
-        assert.are.equal(0, #issues)
-    end)
+test("validate-parser/clean-grammar", function()
+    local source = "program = { statement } ;\nstatement = NAME NUMBER ;\n"
+    local grammar, _ = grammar_tools.parse_parser_grammar(source)
+    local token_names = { NAME = true, NUMBER = true }
+    local issues = grammar_tools.validate_parser_grammar(grammar, token_names)
+    expect(#issues).to_be(0)
+end)
 
-    it("reports duplicate rule names", function()
-        local source = "expr = NUMBER ;\nexpr = NAME ;\n"
-        local grammar, _ = grammar_tools.parse_parser_grammar(source)
-        local issues = grammar_tools.validate_parser_grammar(grammar, nil)
-        assert.is_true(has_issue(issues, "Duplicate rule name"))
-    end)
+test("validate-parser/duplicate-rule-names", function()
+    local source = "expr = NUMBER ;\nexpr = NAME ;\n"
+    local grammar, _ = grammar_tools.parse_parser_grammar(source)
+    local issues = grammar_tools.validate_parser_grammar(grammar, nil)
+    expect(has_issue(issues, "Duplicate rule name")).to_be(true)
+end)
 
-    it("reports non-lowercase rule names", function()
-        local source = "Program = NUMBER ;\n"
-        local grammar, _ = grammar_tools.parse_parser_grammar(source)
-        local issues = grammar_tools.validate_parser_grammar(grammar, nil)
-        assert.is_true(has_issue(issues, "should be lowercase"))
-    end)
+test("validate-parser/non-lowercase-rule-names", function()
+    local source = "Program = NUMBER ;\n"
+    local grammar, _ = grammar_tools.parse_parser_grammar(source)
+    local issues = grammar_tools.validate_parser_grammar(grammar, nil)
+    expect(has_issue(issues, "should be lowercase")).to_be(true)
+end)
 
-    it("reports undefined rule references", function()
-        local source = "program = statement ;\n"
-        local grammar, _ = grammar_tools.parse_parser_grammar(source)
-        local issues = grammar_tools.validate_parser_grammar(grammar, nil)
-        assert.is_true(has_issue(issues, "Undefined rule reference"))
-        assert.is_true(has_issue(issues, "statement"))
-    end)
+test("validate-parser/undefined-rule-references", function()
+    local source = "program = statement ;\n"
+    local grammar, _ = grammar_tools.parse_parser_grammar(source)
+    local issues = grammar_tools.validate_parser_grammar(grammar, nil)
+    expect(has_issue(issues, "Undefined rule reference")).to_be(true)
+    expect(has_issue(issues, "statement")).to_be(true)
+end)
 
-    it("reports undefined token references", function()
-        local source = "expr = SEMICOLON ;\n"
-        local grammar, _ = grammar_tools.parse_parser_grammar(source)
-        local token_names = { NUMBER = true, NAME = true }
-        local issues = grammar_tools.validate_parser_grammar(grammar, token_names)
-        assert.is_true(has_issue(issues, "Undefined token reference"))
-        assert.is_true(has_issue(issues, "SEMICOLON"))
-    end)
+test("validate-parser/undefined-token-references", function()
+    local source = "expr = SEMICOLON ;\n"
+    local grammar, _ = grammar_tools.parse_parser_grammar(source)
+    local token_names = { NUMBER = true, NAME = true }
+    local issues = grammar_tools.validate_parser_grammar(grammar, token_names)
+    expect(has_issue(issues, "Undefined token reference")).to_be(true)
+    expect(has_issue(issues, "SEMICOLON")).to_be(true)
+end)
 
-    it("does not report undefined tokens when token_names is nil", function()
-        local source = "expr = SEMICOLON ;\n"
-        local grammar, _ = grammar_tools.parse_parser_grammar(source)
-        local issues = grammar_tools.validate_parser_grammar(grammar, nil)
-        assert.is_false(has_issue(issues, "Undefined token reference"))
-    end)
+test("validate-parser/ignores-undefined-tokens-when-nil", function()
+    local source = "expr = SEMICOLON ;\n"
+    local grammar, _ = grammar_tools.parse_parser_grammar(source)
+    local issues = grammar_tools.validate_parser_grammar(grammar, nil)
+    expect(has_issue(issues, "Undefined token reference")).to_be(false)
+end)
 
-    it("allows synthetic tokens (NEWLINE, INDENT, DEDENT, EOF)", function()
-        local source = "stmt = NAME NEWLINE ;\n"
-        local grammar, _ = grammar_tools.parse_parser_grammar(source)
-        local token_names = { NAME = true }
-        local issues = grammar_tools.validate_parser_grammar(grammar, token_names)
-        assert.is_false(has_issue(issues, "NEWLINE"))
-    end)
+test("validate-parser/allows-synthetic-tokens", function()
+    local source = "stmt = NAME NEWLINE ;\n"
+    local grammar, _ = grammar_tools.parse_parser_grammar(source)
+    local token_names = { NAME = true }
+    local issues = grammar_tools.validate_parser_grammar(grammar, token_names)
+    expect(has_issue(issues, "NEWLINE")).to_be(false)
+end)
 
-    it("reports unreachable rules (not start rule)", function()
-        local source = "program = NUMBER ;\northan = NAME ;\n"
-        local grammar, _ = grammar_tools.parse_parser_grammar(source)
-        local issues = grammar_tools.validate_parser_grammar(grammar, nil)
-        assert.is_true(has_issue(issues, "unreachable"))
-        assert.is_true(has_issue(issues, "orthan"))
-    end)
+test("validate-parser/reports-unreachable-rules", function()
+    local source = "program = NUMBER ;\northan = NAME ;\n"
+    local grammar, _ = grammar_tools.parse_parser_grammar(source)
+    local issues = grammar_tools.validate_parser_grammar(grammar, nil)
+    expect(has_issue(issues, "unreachable")).to_be(true)
+    expect(has_issue(issues, "orthan")).to_be(true)
+end)
 
-    it("does not flag start rule as unreachable", function()
-        local source = "program = NUMBER ;\n"
-        local grammar, _ = grammar_tools.parse_parser_grammar(source)
-        local issues = grammar_tools.validate_parser_grammar(grammar, nil)
-        assert.is_false(has_issue(issues, "unreachable"))
-    end)
+test("validate-parser/start-rule-not-unreachable", function()
+    local source = "program = NUMBER ;\n"
+    local grammar, _ = grammar_tools.parse_parser_grammar(source)
+    local issues = grammar_tools.validate_parser_grammar(grammar, nil)
+    expect(has_issue(issues, "unreachable")).to_be(false)
+end)
 
-    it("handles empty grammar", function()
-        local source = ""
-        local grammar, _ = grammar_tools.parse_parser_grammar(source)
-        local issues = grammar_tools.validate_parser_grammar(grammar, nil)
-        assert.are.equal(0, #issues)
-    end)
+test("validate-parser/empty-grammar", function()
+    local source = ""
+    local grammar, _ = grammar_tools.parse_parser_grammar(source)
+    local issues = grammar_tools.validate_parser_grammar(grammar, nil)
+    expect(#issues).to_be(0)
 end)
 
 -- ============================================================================
 -- cross_validate
 -- ============================================================================
 
-describe("cross_validate", function()
-    it("reports no issues for a clean pair", function()
-        local token_grammar, _ = grammar_tools.parse_token_grammar("NAME = /[a-z]+/\nNUMBER = /[0-9]+/\n")
-        local parser_grammar, _ = grammar_tools.parse_parser_grammar("expr = NAME NUMBER ;\n")
-        local issues = grammar_tools.cross_validate(token_grammar, parser_grammar)
-        assert.are.equal(0, #issues)
-    end)
+test("cross-validate/clean-pair", function()
+    local token_grammar, _ = grammar_tools.parse_token_grammar("NAME = /[a-z]+/\nNUMBER = /[0-9]+/\n")
+    local parser_grammar, _ = grammar_tools.parse_parser_grammar("expr = NAME NUMBER ;\n")
+    local issues = grammar_tools.cross_validate(token_grammar, parser_grammar)
+    expect(#issues).to_be(0)
+end)
 
-    it("reports missing token reference", function()
-        local token_grammar, _ = grammar_tools.parse_token_grammar("NAME = /[a-z]+/\n")
-        local parser_grammar, _ = grammar_tools.parse_parser_grammar("expr = NAME SEMICOLON ;\n")
-        local issues = grammar_tools.cross_validate(token_grammar, parser_grammar)
-        assert.is_true(has_issue(issues, "Error:"))
-        assert.is_true(has_issue(issues, "SEMICOLON"))
-    end)
+test("cross-validate/missing-token-reference", function()
+    local token_grammar, _ = grammar_tools.parse_token_grammar("NAME = /[a-z]+/\n")
+    local parser_grammar, _ = grammar_tools.parse_parser_grammar("expr = NAME SEMICOLON ;\n")
+    local issues = grammar_tools.cross_validate(token_grammar, parser_grammar)
+    expect(has_issue(issues, "Error:")).to_be(true)
+    expect(has_issue(issues, "SEMICOLON")).to_be(true)
+end)
 
-    it("reports unused token as warning", function()
-        local token_grammar, _ = grammar_tools.parse_token_grammar("NAME = /[a-z]+/\nUNUSED = /[0-9]+/\n")
-        local parser_grammar, _ = grammar_tools.parse_parser_grammar("expr = NAME ;\n")
-        local issues = grammar_tools.cross_validate(token_grammar, parser_grammar)
-        assert.is_true(has_issue(issues, "Warning:"))
-        assert.is_true(has_issue(issues, "UNUSED"))
-    end)
+test("cross-validate/unused-token-warning", function()
+    local token_grammar, _ = grammar_tools.parse_token_grammar("NAME = /[a-z]+/\nUNUSED = /[0-9]+/\n")
+    local parser_grammar, _ = grammar_tools.parse_parser_grammar("expr = NAME ;\n")
+    local issues = grammar_tools.cross_validate(token_grammar, parser_grammar)
+    expect(has_issue(issues, "Warning:")).to_be(true)
+    expect(has_issue(issues, "UNUSED")).to_be(true)
+end)
 
-    it("treats synthetic tokens (NEWLINE, EOF) as valid", function()
-        local token_grammar, _ = grammar_tools.parse_token_grammar("NAME = /[a-z]+/\n")
-        local parser_grammar, _ = grammar_tools.parse_parser_grammar("stmt = NAME NEWLINE ;\n")
-        local issues = grammar_tools.cross_validate(token_grammar, parser_grammar)
-        assert.is_false(has_issue(issues, "NEWLINE"))
-    end)
+test("cross-validate/synthetic-tokens-valid", function()
+    local token_grammar, _ = grammar_tools.parse_token_grammar("NAME = /[a-z]+/\n")
+    local parser_grammar, _ = grammar_tools.parse_parser_grammar("stmt = NAME NEWLINE ;\n")
+    local issues = grammar_tools.cross_validate(token_grammar, parser_grammar)
+    expect(has_issue(issues, "NEWLINE")).to_be(false)
+end)
 
-    it("adds INDENT/DEDENT when mode is indentation", function()
-        local token_grammar, _ = grammar_tools.parse_token_grammar("mode: indentation\nNAME = /[a-z]+/\n")
-        local parser_grammar, _ = grammar_tools.parse_parser_grammar("block = INDENT NAME DEDENT ;\n")
-        local issues = grammar_tools.cross_validate(token_grammar, parser_grammar)
-        assert.is_false(has_issue(issues, "INDENT"))
-        assert.is_false(has_issue(issues, "DEDENT"))
-    end)
+test("cross-validate/indentation-adds-indent-dedent", function()
+    local token_grammar, _ = grammar_tools.parse_token_grammar("mode: indentation\nNAME = /[a-z]+/\n")
+    local parser_grammar, _ = grammar_tools.parse_parser_grammar("block = INDENT NAME DEDENT ;\n")
+    local issues = grammar_tools.cross_validate(token_grammar, parser_grammar)
+    expect(has_issue(issues, "INDENT")).to_be(false)
+    expect(has_issue(issues, "DEDENT")).to_be(false)
+end)
 
-    it("considers alias as used", function()
-        local token_grammar, _ = grammar_tools.parse_token_grammar('STRING_DQ = /"[^"]*"/ -> STRING\n')
-        local parser_grammar, _ = grammar_tools.parse_parser_grammar("expr = STRING ;\n")
-        local issues = grammar_tools.cross_validate(token_grammar, parser_grammar)
-        -- STRING_DQ should not be reported as unused because its alias STRING is used
-        assert.is_false(has_issue(issues, "Warning:"))
-    end)
+test("cross-validate/alias-considered-used", function()
+    local token_grammar, _ = grammar_tools.parse_token_grammar('STRING_DQ = /"[^"]*"/ -> STRING\n')
+    local parser_grammar, _ = grammar_tools.parse_parser_grammar("expr = STRING ;\n")
+    local issues = grammar_tools.cross_validate(token_grammar, parser_grammar)
+    expect(has_issue(issues, "Warning:")).to_be(false)
+end)
 
-    it("reports token without alias as unused when alias is used", function()
-        local token_grammar, _ = grammar_tools.parse_token_grammar('STRING_DQ = /"[^"]*"/ -> STRING\nUNUSED = /./\n')
-        local parser_grammar, _ = grammar_tools.parse_parser_grammar("expr = STRING ;\n")
-        local issues = grammar_tools.cross_validate(token_grammar, parser_grammar)
-        assert.is_true(has_issue(issues, "UNUSED"))
-    end)
+test("cross-validate/token-without-alias-unused-warning", function()
+    local token_grammar, _ = grammar_tools.parse_token_grammar('STRING_DQ = /"[^"]*"/ -> STRING\nUNUSED = /./\n')
+    local parser_grammar, _ = grammar_tools.parse_parser_grammar("expr = STRING ;\n")
+    local issues = grammar_tools.cross_validate(token_grammar, parser_grammar)
+    expect(has_issue(issues, "UNUSED")).to_be(true)
 end)
 
 -- ============================================================================
 -- Element constructors
 -- ============================================================================
 
-describe("element constructors", function()
-    it("creates rule_reference", function()
-        local elem = grammar_tools.make_rule_reference("expr", false)
-        assert.are.equal("rule_reference", elem.type)
-        assert.are.equal("expr", elem.name)
-        assert.is_false(elem.is_token)
-    end)
+test("elements/rule-reference", function()
+    local elem = grammar_tools.make_rule_reference("expr", false)
+    expect(elem.type).to_be("rule_reference")
+    expect(elem.name).to_be("expr")
+    expect(elem.is_token).to_be(false)
+end)
 
-    it("creates literal", function()
-        local elem = grammar_tools.make_literal("+")
-        assert.are.equal("literal", elem.type)
-        assert.are.equal("+", elem.value)
-    end)
+test("elements/literal", function()
+    local elem = grammar_tools.make_literal("+")
+    expect(elem.type).to_be("literal")
+    expect(elem.value).to_be("+")
+end)
 
-    it("creates sequence", function()
-        local elem = grammar_tools.make_sequence({})
-        assert.are.equal("sequence", elem.type)
-    end)
+test("elements/sequence", function()
+    local elem = grammar_tools.make_sequence({})
+    expect(elem.type).to_be("sequence")
+end)
 
-    it("creates alternation", function()
-        local elem = grammar_tools.make_alternation({})
-        assert.are.equal("alternation", elem.type)
-    end)
+test("elements/alternation", function()
+    local elem = grammar_tools.make_alternation({})
+    expect(elem.type).to_be("alternation")
+end)
 
-    it("creates repetition", function()
-        local inner = grammar_tools.make_literal("x")
-        local elem = grammar_tools.make_repetition(inner)
-        assert.are.equal("repetition", elem.type)
-        assert.are.equal("literal", elem.element.type)
-    end)
+test("elements/repetition", function()
+    local inner = grammar_tools.make_literal("x")
+    local elem = grammar_tools.make_repetition(inner)
+    expect(elem.type).to_be("repetition")
+    expect(elem.element.type).to_be("literal")
+end)
 
-    it("creates optional", function()
-        local inner = grammar_tools.make_literal("x")
-        local elem = grammar_tools.make_optional(inner)
-        assert.are.equal("optional", elem.type)
-    end)
+test("elements/optional", function()
+    local inner = grammar_tools.make_literal("x")
+    local elem = grammar_tools.make_optional(inner)
+    expect(elem.type).to_be("optional")
+end)
 
-    it("creates group", function()
-        local inner = grammar_tools.make_literal("x")
-        local elem = grammar_tools.make_group(inner)
-        assert.are.equal("group", elem.type)
-    end)
+test("elements/group", function()
+    local inner = grammar_tools.make_literal("x")
+    local elem = grammar_tools.make_group(inner)
+    expect(elem.type).to_be("group")
 end)
 
 -- ============================================================================
 -- GrammarRule
 -- ============================================================================
 
-describe("GrammarRule", function()
-    it("creates a rule with name, body, and line number", function()
-        local body = grammar_tools.make_literal("x")
-        local rule = grammar_tools.GrammarRule.new("expr", body, 42)
-        assert.are.equal("expr", rule.name)
-        assert.are.equal("literal", rule.body.type)
-        assert.are.equal(42, rule.line_number)
-    end)
+test("grammar-rule/creates-with-name-body-line", function()
+    local body = grammar_tools.make_literal("x")
+    local rule = grammar_tools.GrammarRule.new("expr", body, 42)
+    expect(rule.name).to_be("expr")
+    expect(rule.body.type).to_be("literal")
+    expect(rule.line_number).to_be(42)
 end)
 
 -- ============================================================================
 -- ParserGrammar construction
 -- ============================================================================
 
-describe("ParserGrammar", function()
-    it("creates an empty grammar", function()
-        local g = grammar_tools.ParserGrammar.new()
-        assert.are.same({}, g.rules)
-    end)
+test("parser-grammar/creates-empty", function()
+    local g = grammar_tools.ParserGrammar.new()
+    expect(g.rules).to_equal({})
+end)
 
-    it("creates a grammar with rules", function()
-        local body = grammar_tools.make_literal("x")
-        local rule = grammar_tools.GrammarRule.new("expr", body, 1)
-        local g = grammar_tools.ParserGrammar.new({ rule })
-        assert.are.equal(1, #g.rules)
-    end)
+test("parser-grammar/creates-with-rules", function()
+    local body = grammar_tools.make_literal("x")
+    local rule = grammar_tools.GrammarRule.new("expr", body, 1)
+    local g = grammar_tools.ParserGrammar.new({ rule })
+    expect(#g.rules).to_be(1)
 end)
 
 -- ============================================================================
 -- Edge cases: collect_rule_refs and collect_token_refs with nil
 -- ============================================================================
 
-describe("reference collection edge cases", function()
-    it("handles literal elements (no references)", function()
-        local source = 'expr = "+" ;'
-        local grammar, _ = grammar_tools.parse_parser_grammar(source)
-        local rule_refs = grammar:rule_references()
-        local token_refs = grammar:token_references()
-        -- Literal has no references
-        local rule_count = 0
-        for _ in pairs(rule_refs) do rule_count = rule_count + 1 end
-        local token_count = 0
-        for _ in pairs(token_refs) do token_count = token_count + 1 end
-        assert.are.equal(0, rule_count)
-        assert.are.equal(0, token_count)
-    end)
-
-    it("handles deeply nested structures", function()
-        local source = "expr = { [ ( NUMBER | name ) ] } ;\nname = NAME ;\n"
-        local grammar, _ = grammar_tools.parse_parser_grammar(source)
-        local rule_refs = grammar:rule_references()
-        local token_refs = grammar:token_references()
-        assert.is_true(rule_refs["name"])
-        assert.is_true(token_refs["NUMBER"])
-        assert.is_true(token_refs["NAME"])
-    end)
+test("edge-cases/literal-has-no-references", function()
+    local source = 'expr = "+" ;'
+    local grammar, _ = grammar_tools.parse_parser_grammar(source)
+    local rule_refs = grammar:rule_references()
+    local token_refs = grammar:token_references()
+    local rule_count = 0
+    for _ in pairs(rule_refs) do rule_count = rule_count + 1 end
+    local token_count = 0
+    for _ in pairs(token_refs) do token_count = token_count + 1 end
+    expect(rule_count).to_be(0)
+    expect(token_count).to_be(0)
 end)
+
+test("edge-cases/deeply-nested-structures", function()
+    local source = "expr = { [ ( NUMBER | name ) ] } ;\nname = NAME ;\n"
+    local grammar, _ = grammar_tools.parse_parser_grammar(source)
+    local rule_refs = grammar:rule_references()
+    local token_refs = grammar:token_references()
+    expect(rule_refs["name"]).to_be(true)
+    expect(token_refs["NUMBER"]).to_be(true)
+    expect(token_refs["NAME"]).to_be(true)
+end)
+
+os.exit(Harness.run_main(suite), true)

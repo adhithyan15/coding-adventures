@@ -67,7 +67,7 @@ from __future__ import annotations
 import io
 import sys
 
-import pytest
+from _harness import raises
 from interpreter_ir import (
     CATCH_ALL,
     ExceptionTableEntry,
@@ -197,7 +197,7 @@ class TestHandlerChainError:
 
     def test_is_exception(self) -> None:
         """HandlerChainError can be raised and caught."""
-        with pytest.raises(HandlerChainError):
+        with raises(HandlerChainError):
             raise HandlerChainError("test")
 
 
@@ -249,7 +249,7 @@ class TestInvokeHandlerValidation:
         ]
         # The signal instruction will find the handler and try to invoke it.
         # Since handler_fn=42 (not str), HandlerChainError should be raised.
-        with pytest.raises(HandlerChainError, match="handler_fn must be a str"):
+        with raises(HandlerChainError, match="handler_fn must be a str"):
             vm.execute(_mod(noop))
 
     def test_unknown_function_name_raises_handler_chain_error(self) -> None:
@@ -276,7 +276,7 @@ class TestInvokeHandlerValidation:
                 stack_depth=0,
             )
         ]
-        with pytest.raises(HandlerChainError, match="nonexistent_function"):
+        with raises(HandlerChainError, match="nonexistent_function"):
             vm.execute(_mod(main))
 
     def test_frame_overflow_raises_frame_overflow_error(self) -> None:
@@ -312,7 +312,7 @@ class TestInvokeHandlerValidation:
         ]
         # With max_frames=1, the main frame fills the limit; pushing a handler
         # frame should raise FrameOverflowError.
-        with pytest.raises(FrameOverflowError):
+        with raises(FrameOverflowError):
             vm.execute(_mod(main, noop_handler))
 
 
@@ -386,7 +386,7 @@ class TestPushPopHandler:
             _i("ret", None, ["ok"]),
         )
         vm = VMCore()
-        with pytest.raises(HandlerChainError):
+        with raises(HandlerChainError):
             vm.execute(_mod(main))
 
     def test_pop_handler_underflow_message(self) -> None:
@@ -398,7 +398,7 @@ class TestPushPopHandler:
             _i("ret", None, ["ok"]),
         )
         vm = VMCore()
-        with pytest.raises(HandlerChainError, match="pop_handler"):
+        with raises(HandlerChainError, match="pop_handler"):
             vm.execute(_mod(main))
 
 
@@ -586,7 +586,7 @@ class TestErrorOpcode:
             _i("ret", None, ["ok"]),
         )
         vm = VMCore()
-        with pytest.raises(UncaughtConditionError) as exc_info:
+        with raises(UncaughtConditionError) as exc_info:
             vm.execute(_mod(main))
         assert exc_info.value.condition == 99
 
@@ -700,7 +700,7 @@ class TestErrorOpcode:
             _i("ret", None, ["ok"]),
         )
         vm = VMCore()
-        with pytest.raises(UncaughtConditionError):
+        with raises(UncaughtConditionError):
             vm.execute(_mod(main, handler))
 
 

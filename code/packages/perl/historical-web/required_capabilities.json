@@ -1,0 +1,7 @@
+{
+  "$schema": "https://raw.githubusercontent.com/adhithyan15/coding-adventures/main/code/specs/schemas/required_capabilities.schema.json",
+  "version": 1,
+  "package": "perl/historical-web",
+  "capabilities": [],
+  "justification": "The HTTP codec and archived HTML parser operate only on caller-provided in-memory byte and character strings."
+}

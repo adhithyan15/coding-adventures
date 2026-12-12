@@ -43,6 +43,9 @@ This ensures compatibility regardless of which form the lexer produces.
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
 from lang_parser import ASTNode
 from lexer import Token
 
@@ -976,3 +979,31 @@ class TestCreateVhdlParser:
         assert ast.rule_name == "design_file"
         entities = find_nodes(ast, "entity_declaration")
         assert len(entities) == 1
+
+
+def _wrap_method(cls: type[object], method_name: str) -> Callable[[Ctx], HarnessVerdict]:
+    """Adapt a parameterless ``Test*`` method to a ``Suite`` callback."""
+
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            getattr(cls(), method_name)()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def build_suite() -> Suite:
+    """Collect all VHDL parser tests into a deterministic ``Suite``."""
+    suite = Suite()
+    for cls_name, cls_obj in list(globals().items()):
+        if cls_name.startswith("Test") and isinstance(cls_obj, type):
+            for name, member in cls_obj.__dict__.items():
+                if name.startswith("test_") and callable(member):
+                    suite.add(f"{cls_name}.{name}", _wrap_method(cls_obj, name))
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))

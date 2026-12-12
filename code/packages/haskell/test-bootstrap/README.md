@@ -75,15 +75,54 @@ values (the engine `force`s them). `forkWithBudget` children run unmasked, drop 
 exceptions (`forkWithBudgetHandler` receives the type name only) and are not killed when
 the scope closes; they hold a spent handle.
 
+## Level 0 Bootstrap Harness & Level 1 Matchers (TF01o)
+
+In addition to the VER05n property engine, `test-bootstrap` provides the Haskell
+lane of the TF01 Level 0 bootstrap harness (`CodingAdventures.TestBootstrap.L0`,
+spec: [`TF01o`](../../../specs/TF01o-haskell-test-bootstrap.md)):
+
+- `Tfv`: typed AST (`TfvValue`, `TfvRecord`), strict `parseFile`, canonical
+  `encodeValue`/`encodeRecord`/`encodeFile`, bit-exact IEEE-754 operations
+  (`canonicalF64Bits`, `doubleToF64Bits`, `f64BitsToDouble`, `f64Equals`), and
+  TF01 §3.1 `valuesEqual`.
+- `Prng`: pure `stepU64`, `stepBounded`, and UTF-8 byte-ordered SplitMix64
+  `shuffleOrder`.
+- `L0.Verdict`: closed 15-ID failure vocabulary (`isRegisteredFailureId`),
+  `Verdict` (`Pass | Fail`), pure `deepEqual` and `errorIs`.
+- `L0.Harness`: deterministic `Suite` / `Ctx` / `runMain` TAP v14 runner with
+  upfront flushed `1..N`, synchronous `SomeException` panic containment
+  (rethrowing `SomeAsyncException`), YAML 1.2 escaping (`yamlQuote`),
+  serialization-boundary `Bail out! invalid failure id`, and `--seed` /
+  `--sabotage always-pass` CLI flags.
+- `L0.Expect`: Level 1 `expect` / `not_` matchers (`toBe`, `toBeF64`,
+  `toEqual`, `toBeTrue`, `toBeFalse`, `toBeNothing`/`toBeNull`, `toBeJust`,
+  `toBeLeft`, `toBeRight`, `toBeNaN`, ordering, `toBeCloseTo`, `toContain*`,
+  `toHaveLength`, `toThrow*`).
+
+```haskell
+import Data.Function ((&))
+import CodingAdventures.TestBootstrap.L0
+
+main :: IO ()
+main = do
+  expect (-0.0 :: Double) & not_ & toEqual (0.0 :: Double)
+  runMain $ addPureTest "sanity" (\c -> ctxDeepEqual c (toTfv True) (toTfv True)) newSuite
+```
+
 ## Conformance
 
-`cabal test all` runs two suites: `spec` (unit, hazard and negative-control tests) and
+`cabal test all` runs two suites: `spec` (unit, L0 contract, Level 1 matcher,
+85-case `test-bootstrap-v1` self-corpus, hazard and negative-control tests) and
 `pbt-v1-conformance`, which loads `code/specs/fixtures/pbt-v1/cases.json` and must
-print `pbt-v1: 25/25`.
+print `pbt-v1: 25/25`. The standalone `self-corpus-runner` replays all 85 cases
+in `code/specs/fixtures/test-bootstrap-v1/cases.tfv`:
 
 ```bash
 cd code/packages/haskell/test-bootstrap
 cabal test all
+cabal build all
+cabal run -v0 self-corpus-runner
+python3 ../../../scripts/warrant_negctl.py -- cabal run -v0 self-corpus-runner -- --sabotage always-pass
 cabal test all --enable-coverage    # HPC; the changelog quotes the measurement
 ```
 

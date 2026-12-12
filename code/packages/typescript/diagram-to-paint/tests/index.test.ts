@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import { parseDotToGraphDiagram } from "@coding-adventures/dot-parser";
 import { layoutGraphDiagram } from "@coding-adventures/diagram-layout-graph";
 import { diagramToPaint } from "../src/index.js";

@@ -1,5 +1,2 @@
-uv venv --quiet --clear
-uv pip install -e ../paint-instructions --quiet
-uv pip install -e ../barcode-2d --quiet
-uv pip install -e .[dev] --quiet
-.venv\Scripts\python.exe -m pytest tests\ -v
+REM # build-tool: deps=python/test-bootstrap
+set PYTHONPATH=src;..\barcode-2d\src;..\paint-instructions\src;..\test-bootstrap\src&& python tests\test_aztec_code.py

@@ -103,7 +103,7 @@ Nodes are immutable by convention — constructors return new tables and nothing
 
 ```bash
 cd tests
-busted . --verbose --pattern=test_
+LUA_PATH="../src/?.lua;../src/?/init.lua;../../test_bootstrap/src/?.lua;../../test_bootstrap/src/?/init.lua;;" lua test_document_ast.lua
 ```
 
 ## Spec

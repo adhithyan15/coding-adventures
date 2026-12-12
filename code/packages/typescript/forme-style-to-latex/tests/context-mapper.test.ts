@@ -2,7 +2,7 @@
  * context-mapper.test.ts — context → LaTeX conditional.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { contextToLatex, CONTEXT_FLAG_DECLARATIONS } from "../src/index.js";
 
 describe("contextToLatex — kernel-blessed contexts", () => {

@@ -2,7 +2,7 @@
  * typeset.test.ts — string-level substitution rules.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { typeset } from "../src/index.js";
 
 describe("typeset — smart quotes (double)", () => {

@@ -1,3 +1,2 @@
-uv venv --quiet --clear
-uv pip install -e ../wasm-leb128 -e ../wasm-types -e ../wasm-opcodes -e ../wasm-module-parser -e .[dev] --quiet
-.venv/bin/python -m pytest tests/ -v
+# build-tool: deps=python/wasm-leb128,python/wasm-types
+PYTHONPATH="src:../test-bootstrap/src:../wasm-leb128/src:../wasm-types/src:../wasm-opcodes/src:../wasm-module-parser/src" python3 tests/test_wasm_module_encoder.py

@@ -2,7 +2,7 @@
  * validate.test.ts — field-level validators.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import {
   validateCrawlDelay,
   validateDirectiveValue,
@@ -92,12 +92,7 @@ describe("validateDirectiveValue — rejects (header injection)", () => {
   });
 
   it("error message contains field name", () => {
-    try {
-      validateDirectiveValue("", "my-special-field");
-      expect.fail("expected throw");
-    } catch (e) {
-      expect((e as Error).message).toContain("my-special-field");
-    }
+    expect(() => validateDirectiveValue("", "my-special-field")).toThrow("my-special-field");
   });
 });
 
@@ -177,14 +172,16 @@ describe("validateSitemapUrl — rejects", () => {
 
   it("long unsafe URL truncated in error", () => {
     const long = "ftp://" + "x".repeat(500);
+    let caught: unknown;
     try {
       validateSitemapUrl(long);
-      expect.fail("expected throw");
     } catch (e) {
-      const msg = (e as Error).message;
-      expect(msg).toMatch(/…/);
-      expect(msg.length).toBeLessThan(400);
+      caught = e;
     }
+    expect(caught instanceof Error).toBe(true);
+    const msg = (caught as Error).message;
+    expect(msg.includes("…")).toBe(true);
+    expect(msg.length).toBeLessThan(400);
   });
 });
 

@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "package": "go/storage-bplus-path-admission",
+  "capabilities": [],
+  "justification": "Path admission validates owned persisted page images and performs no device I/O."
+}

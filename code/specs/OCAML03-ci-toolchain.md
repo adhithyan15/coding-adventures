@@ -41,6 +41,20 @@ repository branch, tag, unpinned action version, `depext`, package pin, network
 fallback, cache that can substitute project dependencies, or skip-success path.
 Windows uses the setup action's MinGW compiler mode.
 
+Both the dedicated OCAML03/OCAML07 workflows and generic CI on Windows 2025
+MUST use the same pinned setup action with `windows-compiler: mingw` and
+`windows-environment: cygwin`. Cygwin's `mingw64-x86_64-gcc-core` (GCC 14)
+compiles `ocaml-base-compiler.5.2.1` cleanly, whereas MSYS2's rolling GCC 15
+defaults to C23 and rejects OCaml 5.2.1's `CAMLnoret` runtime declarations.
+Before installing generic Windows build dependencies, CI MUST prepend opam's
+internal Cygwin `bin` directory onto a deduplicated `PATH` (and append it to
+`GITHUB_PATH` for subsequent steps so `cmd.exe` stays under its 8,191-character
+limit), then verify through `opam exec` that `x86_64-w64-mingw32-gcc` and
+`x86_64-w64-mingw32-ar` are available to both POSIX shells and `cmd.exe`,
+check the compiler target triple, and compile/archive a small C probe. This
+proves both tools are usable inside the environment that builds `ppxlib`,
+`menhir`, and package C shims.
+
 The setup action's cache prefix MUST bind the exact source commit, workflow run,
 run attempt, target, and phase. Fresh-solve and locked-fixture phases MUST NOT
 share or restore a cache from any prior run or rerun, and each phase MUST fail
@@ -141,6 +155,30 @@ lock contract requires the job and its "Verify repo-wide metadata contracts"
 step to stay unconditional and to keep running that test, so a `ci.yml` edit
 cannot drop the check it is now the only trigger for.
 
+### D204: Scope bootstrap mutation fixtures to `jobs.build`
+
+Identity mutation fixtures for generic CI MUST select the named owning job and
+step structurally. Build-bootstrap mutations target `jobs.build`; capability
+setup mutations target `jobs.ocaml-capability-gate`. They MUST NOT use a global
+first/last textual match: an unrelated later job may legitimately contain the
+same pinned checkout action or `persist-credentials` value. Each negative
+fixture MUST prove that it changed the intended job/step, left unrelated job
+text unchanged, and still causes `validate_generic_ci_workflow_text` to reject
+the mutation. The order-independence regression MUST place a later unrelated
+job containing the same checkout/credential literals after `jobs.build` and
+exercise all three build-bootstrap attacks that were previously redirected.
+Retain existing attacks against both OCaml setup jobs and all production
+validator checks; this requirement corrects test fixture targeting, not the
+accepted workflow contract or unrelated explicit contract/detect tests.
+
+This requirement follows a D199 PR run in which the newly-added Go native
+resolver job appeared after `jobs.build`. Three build-bootstrap mutations in
+`test_rejects_mutable_or_weakened_bootstrap_identity` used `rfind`, changed the
+Go job's checkout instead of the OCaml bootstrap, and consequently failed to
+exercise the OCaml validator. The validator correctly accepted the unchanged
+`jobs.build` value. A separate existing attack deliberately targets
+`ocaml-capability-gate`; that coverage remains required.
+
 *Revision 2026-09-25.* The first version pushed on every branch and watched
 `ci.yml`. Every pull request therefore ran the three-target matrix twice (push
 and pull request), and every unrelated edit to `ci.yml` ran it too, competing
@@ -161,7 +199,8 @@ Both fixture kinds run sequentially on every target. Every nonblank line in the
 selected `BUILD` or `BUILD_windows` file is one independent command, matching
 the repository build tool's line-oriented behavior. Unix lines execute through
 a fresh POSIX shell; Windows lines execute through a fresh `cmd.exe` process
-while the setup action's Cygwin/MinGW toolchain remains on `PATH`. CI MUST NOT
+while the active switch's Cygwin/MinGW toolchain remains on `PATH`.
+CI MUST NOT
 use `continue-on-error`, conditional success, `|| true`, or an absent-tool
 skip. The run fails unless formatting, Alcotest, and measured `bisect_ppx`
 coverage all execute and produce a nonempty coverage artifact.

@@ -28,10 +28,7 @@ Each test follows the pattern:
 
 from __future__ import annotations
 
-import pytest
-
-from lexer import Token, TokenType
-
+from _harness import raises
 from lang_parser.parser import (
     Assignment,
     BinaryOp,
@@ -42,7 +39,7 @@ from lang_parser.parser import (
     Program,
     StringLiteral,
 )
-
+from lexer import Token, TokenType
 
 # =============================================================================
 # HELPERS
@@ -854,7 +851,7 @@ class TestErrors:
             tok(TokenType.NUMBER, "1"),
             eof(),
         ]
-        with pytest.raises(ParseError, match="Unexpected token"):
+        with raises(ParseError, match="Unexpected token"):
             parse_tokens(tokens)
 
     def test_missing_closing_paren(self) -> None:
@@ -866,7 +863,7 @@ class TestErrors:
             tok(TokenType.NUMBER, "2"),
             eof(),
         ]
-        with pytest.raises(ParseError, match="Expected RPAREN, got EOF"):
+        with raises(ParseError, match="Expected RPAREN, got EOF"):
             parse_tokens(tokens)
 
     def test_unexpected_equals(self) -> None:
@@ -876,7 +873,7 @@ class TestErrors:
             tok(TokenType.NUMBER, "42"),
             eof(),
         ]
-        with pytest.raises(ParseError, match="Unexpected token"):
+        with raises(ParseError, match="Unexpected token"):
             parse_tokens(tokens)
 
     def test_error_includes_token_info(self) -> None:
@@ -884,7 +881,7 @@ class TestErrors:
         bad_token = tok(TokenType.RPAREN, ")", line=3, column=7)
         tokens = [bad_token, eof()]
 
-        with pytest.raises(ParseError) as exc_info:
+        with raises(ParseError) as exc_info:
             parse_tokens(tokens)
 
         error = exc_info.value
@@ -899,7 +896,7 @@ class TestErrors:
             tok(TokenType.PLUS, "+"),
             eof(),
         ]
-        with pytest.raises(ParseError, match="Unexpected token"):
+        with raises(ParseError, match="Unexpected token"):
             parse_tokens(tokens)
 
     def test_missing_operand_after_star(self) -> None:
@@ -909,7 +906,7 @@ class TestErrors:
             tok(TokenType.STAR, "*"),
             eof(),
         ]
-        with pytest.raises(ParseError, match="Unexpected token"):
+        with raises(ParseError, match="Unexpected token"):
             parse_tokens(tokens)
 
     def test_double_operator(self) -> None:
@@ -921,7 +918,7 @@ class TestErrors:
             tok(TokenType.NUMBER, "2"),
             eof(),
         ]
-        with pytest.raises(ParseError, match="Unexpected token"):
+        with raises(ParseError, match="Unexpected token"):
             parse_tokens(tokens)
 
     def test_unexpected_rparen(self) -> None:
@@ -933,7 +930,7 @@ class TestErrors:
         ]
         # The parser will parse NumberLiteral(1) as an expression statement,
         # then try to consume NEWLINE but find RPAREN instead.
-        with pytest.raises(ParseError, match="Expected NEWLINE, got RPAREN"):
+        with raises(ParseError, match="Expected NEWLINE, got RPAREN"):
             parse_tokens(tokens)
 
 

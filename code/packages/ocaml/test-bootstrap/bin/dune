@@ -1,0 +1,5 @@
+(executable
+ (name self_corpus_runner)
+ (libraries coding_adventures_test_bootstrap)
+ (instrumentation
+  (backend bisect_ppx)))

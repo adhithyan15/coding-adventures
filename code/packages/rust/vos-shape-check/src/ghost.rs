@@ -48,6 +48,7 @@ use crate::rules::Ctx;
 use crate::syntax::{is_keyword, item_end, matching_lt, scan_header, Attr, FileCtx, Header};
 
 const GHOST_PREFIX: &str = "vos_ghost_";
+const CONFIG_GETTER_PREFIX: &str = "vos_ghost_cfg_";
 
 /// The features named by `feature = "F"` pairs inside `toks`.
 fn features_in(toks: &[Token]) -> Vec<String> {
@@ -452,6 +453,16 @@ fn find_type<'a>(types: &'a [TypeDef], name: &str, ghost: bool) -> Option<&'a Ty
 fn wrappers(cx: &mut Ctx<'_>) {
     let files = cx.files;
     let types = cx.types.clone();
+    // Build this once so many getters cannot each rescan a source-sized type
+    // table. Duplicate names stay visible and make a getter ambiguous/fail-closed.
+    let mut ghost_structs: std::collections::BTreeMap<String, Vec<&TypeDef>> =
+        std::collections::BTreeMap::new();
+    for td in &types {
+        crate::steps::tick();
+        if td.keyword == "struct" && td.in_ghost {
+            ghost_structs.entry(td.name.clone()).or_default().push(td);
+        }
+    }
     let mut paired: BTreeSet<String> = BTreeSet::new();
     let mut msgs: Vec<(String, u32, String)> = Vec::new();
     let mut gaps: Vec<(String, u32, String)> = Vec::new();
@@ -495,7 +506,20 @@ fn wrappers(cx: &mut Ctx<'_>) {
             if !t[b].is_punct("{") {
                 continue;
             }
-            wrapper_body(f, &types, name, b, &mut paired, &mut msgs);
+            if is_config_getter_name(&name.text) {
+                if !config_getter_is_valid(f, &ghost_structs, name, b) {
+                    msgs.push((
+                        f.path.clone(),
+                        name.line,
+                        format!(
+                            "configuration getter `{}` must use the closed nullary associated-constant projection shape",
+                            name.text
+                        ),
+                    ));
+                }
+            } else {
+                wrapper_body(f, &types, name, b, &mut paired, &mut msgs);
+            }
         }
     }
     for td in types
@@ -552,6 +576,18 @@ fn reexport_prefixes(f: &FileCtx, msgs: &mut Vec<(String, u32, String)>) {
             } else if x.kind == Kind::Ident && x.text != "self" && x.text != "as" {
                 if t.get(j + 1).is_some_and(|n| n.is_ident("as")) {
                     if let Some(alias) = t.get(j + 2) {
+                        if x.text.starts_with(CONFIG_GETTER_PREFIX)
+                            || alias.text.starts_with(CONFIG_GETTER_PREFIX)
+                        {
+                            msgs.push((
+                                f.path.clone(),
+                                alias.line,
+                                format!(
+                                    "reserved configuration getter export `{}` must retain its exact source name `{}`",
+                                    alias.text, x.text
+                                ),
+                            ));
+                        }
                         if !alias.text.starts_with(GHOST_PREFIX) {
                             msgs.push((
                                 f.path.clone(),
@@ -582,6 +618,107 @@ fn reexport_prefixes(f: &FileCtx, msgs: &mut Vec<(String, u32, String)>) {
             j += 1;
         }
     }
+}
+
+/// Whether `name` is in the reserved configuration-getter namespace.
+fn is_config_getter_name(name: &str) -> bool {
+    name.starts_with(CONFIG_GETTER_PREFIX)
+}
+
+/// Validate the deliberately small SH17 configuration getter grammar.
+///
+/// This is lexical: it establishes the spelling of the associated constant
+/// projection, not the identity of the trait or implementation named there.
+fn config_getter_is_valid(
+    f: &FileCtx,
+    ghost_structs: &std::collections::BTreeMap<String, Vec<&TypeDef>>,
+    name: &Token,
+    body: usize,
+) -> bool {
+    let Some(key) = name.text.strip_prefix(CONFIG_GETTER_PREFIX) else {
+        return false;
+    };
+    if key.is_empty() {
+        return false;
+    }
+    for byte in key.bytes() {
+        crate::steps::tick();
+        if !byte.is_ascii_lowercase() {
+            return false;
+        }
+    }
+
+    let t = &f.toks;
+    // A getter has exactly `()` followed immediately by one explicit return
+    // type. This excludes parameters, generics, where clauses and attributes
+    // between the signature and body without needing name resolution.
+    if body < 4 || !t.get(body - 4).is_some_and(|x| x.is_punct("(")) {
+        return false;
+    }
+    let open = body - 4;
+    if open == 0
+        || !t[open - 1].is_ident(&name.text)
+        || !t.get(open + 1).is_some_and(|x| x.is_punct(")"))
+        || !t.get(open + 2).is_some_and(|x| x.is_punct("->"))
+    {
+        return false;
+    }
+    let Some(ret) = t.get(open + 3).filter(|_| open + 4 == body) else {
+        return false;
+    };
+    if ret.kind != Kind::Ident {
+        return false;
+    }
+    let upper_key = key.to_ascii_uppercase();
+    let b_end = f.pair[body];
+    let expr = &t[body + 1..b_end];
+    let primitive = matches!(ret.text.as_str(), "u8" | "u16" | "u32" | "u64" | "usize");
+    if primitive {
+        return projection_matches(expr, &upper_key);
+    }
+
+    let Some(records) = ghost_structs.get(&ret.text) else {
+        return false;
+    };
+    let [record] = records.as_slice() else {
+        return false;
+    };
+    if record.generic || record.malformed {
+        return false;
+    }
+    if record.fields.len() != 1 || record.fields[0].name != "v" {
+        return false;
+    }
+    // `Ret { v: <Concrete as Interface>::KEY }`, with one optional comma.
+    if expr.len() < 4 || expr[0].text != ret.text || !expr[1].is_punct("{") {
+        return false;
+    }
+    let close = f.pair[body + 2];
+    if close + 1 != b_end || !t[close].is_punct("}") {
+        return false;
+    }
+    let inner = &t[body + 3..close];
+    if inner.len() < 2 || !inner[0].is_ident("v") || !inner[1].is_punct(":") {
+        return false;
+    }
+    let mut projection_end = inner.len();
+    if projection_end > 0 && inner[projection_end - 1].is_punct(",") {
+        projection_end -= 1;
+    }
+    projection_matches(&inner[2..projection_end], &upper_key)
+}
+
+/// The only accepted value expression is `<Concrete as Interface>::KEY`.
+fn projection_matches(tokens: &[Token], expected_key: &str) -> bool {
+    tokens.len() == 7
+        && tokens[0].is_punct("<")
+        && tokens[1].kind == Kind::Ident
+        && tokens[2].is_ident("as")
+        && tokens[3].kind == Kind::Ident
+        && tokens[4].is_punct(">")
+        && tokens[5].is_punct("::")
+        && tokens[6].kind == Kind::Ident
+        && tokens[6].text == expected_key
 }
 
 /// SH17 (b), (c), (d) for one ghost function body starting at `{` index `b`.
@@ -629,20 +766,17 @@ fn wrapper_body(
     let mut bad = |l: u32, m: String| msgs.push((path.clone(), l, m));
     if ufcs.is_empty() {
         // Only a CLOSED list of exports may have a free body: the abstraction
-        // `alpha` (and the interim `alpha_w`) and the configuration `cfg_*`
-        // exports of VOS02 section 4.4.  Every other ghost function is a
+        // `alpha` (and the interim `alpha_w`). Configuration getters are
+        // checked separately against their exact projection grammar. Every other ghost function is a
         // wrapper and MUST contain its one UFCS call; otherwise it could
         // reimplement the operation and the evidence would cover a lookalike.
         // EXACT names (VOS02 section 4.4): a prefix would let
         // `vos_ghost_alpha_evil` keep a free body.
-        let export = matches!(
-            fname.as_str(),
-            "vos_ghost_alpha" | "vos_ghost_alpha_w" | "vos_ghost_cfg_n"
-        );
+        let export = matches!(fname.as_str(), "vos_ghost_alpha" | "vos_ghost_alpha_w");
         if !export {
             bad(
                 line,
-                format!("ghost function `{fname}` has no UFCS call `<T as Trait>::f(..)`; only `vos_ghost_alpha`, `vos_ghost_alpha_w` and `vos_ghost_cfg_n` may have a free body, every other ghost function is a wrapper"),
+                format!("ghost function `{fname}` has no UFCS call `<T as Trait>::f(..)`; only `vos_ghost_alpha` and `vos_ghost_alpha_w` may have a free body, every other function must match a reserved getter shape or be a wrapper"),
             );
         }
         return;

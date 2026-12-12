@@ -7,6 +7,8 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## Unreleased
 
+- Port test suite from `pytest` / `pytest-cov` to zero-dependency `coding_adventures_test_bootstrap` TAP v14 runner (`tests/run_tests.py`).
+
 - Recreate both BUILD environments with Python 3.13, preserve the audited RESP
   prerequisite order, and run Ruff, formatting, strict MyPy, and pytest through
   the named package-local interpreter.

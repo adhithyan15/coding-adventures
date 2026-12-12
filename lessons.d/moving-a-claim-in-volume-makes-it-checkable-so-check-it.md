@@ -1,3 +1,7 @@
+---
+category: Repo policy / workflow reminders
+---
+
 # Moving a claim in-volume makes it checkable — so check it
 
 Rewriting "the course" as "this book" is usually right: the reader is holding the

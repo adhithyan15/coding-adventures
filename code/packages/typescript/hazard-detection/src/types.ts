@@ -106,6 +106,8 @@ export interface PipelineSlotFields {
   valid?: boolean;
   pc?: number;
   sourceRegs?: readonly number[];
+  sourceOperands?: readonly SourceOperandRef[];
+  zeroRegister?: boolean;
   destReg?: number | null;
   destValue?: number | null;
   isBranch?: boolean;
@@ -115,6 +117,17 @@ export interface PipelineSlotFields {
   memWrite?: boolean;
   usesAlu?: boolean;
   usesFp?: boolean;
+}
+
+export type SourceOperandName = "rs1" | "rs2";
+export type ForwardingStageName = "EX" | "MEM";
+export interface SourceOperandRef {
+  operand: SourceOperandName;
+  register: number;
+}
+export interface ForwardedOperand extends SourceOperandRef {
+  value: number;
+  sourceStage: ForwardingStageName;
 }
 
 /**
@@ -128,6 +141,8 @@ export class PipelineSlot {
   readonly valid: boolean;
   readonly pc: number;
   readonly sourceRegs: readonly number[];
+  readonly sourceOperands: readonly SourceOperandRef[] | undefined;
+  readonly zeroRegister: boolean;
   readonly destReg: number | null;
   readonly destValue: number | null;
   readonly isBranch: boolean;
@@ -142,6 +157,8 @@ export class PipelineSlot {
     this.valid = fields.valid ?? false;
     this.pc = fields.pc ?? 0;
     this.sourceRegs = fields.sourceRegs ?? [];
+    this.sourceOperands = fields.sourceOperands;
+    this.zeroRegister = fields.zeroRegister ?? false;
     this.destReg = fields.destReg ?? null;
     this.destValue = fields.destValue ?? null;
     this.isBranch = fields.isBranch ?? false;
@@ -255,6 +272,7 @@ export interface HazardResultFields {
   stallCycles?: number;
   flushCount?: number;
   reason?: string;
+  forwardedOperands?: readonly ForwardedOperand[];
 }
 
 export class HazardResult {
@@ -264,6 +282,7 @@ export class HazardResult {
   readonly stallCycles: number;
   readonly flushCount: number;
   readonly reason: string;
+  readonly forwardedOperands: readonly ForwardedOperand[] | undefined;
 
   constructor(fields: HazardResultFields = {}) {
     this.action = fields.action ?? HazardAction.NONE;
@@ -272,5 +291,6 @@ export class HazardResult {
     this.stallCycles = fields.stallCycles ?? 0;
     this.flushCount = fields.flushCount ?? 0;
     this.reason = fields.reason ?? "";
+    this.forwardedOperands = fields.forwardedOperands?.map((operand) => ({ ...operand }));
   }
 }

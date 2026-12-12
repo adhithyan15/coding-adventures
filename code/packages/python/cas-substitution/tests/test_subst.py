@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from _harness import register_module_tests
+from coding_adventures_test_bootstrap import Suite, run_main
 from symbolic_ir import ADD, MUL, POW, SIN, IRApply, IRInteger, IRSymbol
 
 from cas_substitution import subst, subst_many
@@ -74,3 +76,14 @@ def test_subst_many_order_matters() -> None:
     # x -> y, then y -> z. Result: z.
     rules = [(IRSymbol("x"), IRSymbol("y")), (IRSymbol("y"), IRSymbol("z"))]
     assert subst_many(rules, expr) == IRSymbol("z")
+
+
+def register_tests(suite: Suite) -> None:
+    """Register all subst tests into ``suite``."""
+    register_module_tests(suite, "subst", globals())
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))

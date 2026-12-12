@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "package": "go/storage-page-ownership-cell",
+  "capabilities": [],
+  "justification": "The codec transforms caller-owned page bytes and lifecycle values without device or filesystem operations."
+}

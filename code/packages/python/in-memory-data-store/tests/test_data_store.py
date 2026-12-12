@@ -1,9 +1,13 @@
 from __future__ import annotations
 
+import re
+import tempfile
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import cast
 
-import pytest
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
 from in_memory_data_store_engine import DataStoreEngine, Store
 from in_memory_data_store_protocol import CommandFrame, EngineResponse
 from resp_protocol import RespError, decode, decode_all, encode
@@ -29,6 +33,21 @@ def decoded(value: bytes) -> object:
     return result
 
 
+@contextmanager
+def _raises(
+    exc_type: type[BaseException] | tuple[type[BaseException], ...],
+    match: str | None = None,
+) -> Iterator[None]:
+    """Assert that the block raises ``exc_type`` (optionally matching regex)."""
+    try:
+        yield
+    except exc_type as exc:
+        if match is not None and not re.search(match, str(exc)):
+            raise AssertionError(f"Pattern {match!r} did not match {str(exc)!r}") from exc
+        return
+    raise AssertionError(f"Expected {exc_type} to be raised")
+
+
 def test_resp_execution_composition_and_streaming() -> None:
     store = InMemoryDataStore()
     assert store.execute_resp_bytes(command("PING")) == b"+PONG\r\n"
@@ -49,7 +68,7 @@ def test_resp_execution_composition_and_streaming() -> None:
 
 def test_constructor_alias_factory_and_context_manager() -> None:
     engine = DataStoreEngine()
-    with pytest.raises(ValueError, match="mutually exclusive"):
+    with _raises(ValueError, match="mutually exclusive"):
         InMemoryDataStore(engine=engine, store=Store())
     created = create_in_memory_data_store(engine=engine)
     assert isinstance(created, InMemoryDataStore)
@@ -84,47 +103,77 @@ def test_response_conversions_cover_all_resp_types() -> None:
     assert encode_resp_stream(responses[:2]) == b"+OK\r\n-ERR bad\r\n"
 
 
-def test_aof_replays_successful_mutations_and_canonicalizes_expire(
-    tmp_path: Path,
-) -> None:
-    aof = tmp_path / "nested" / "appendonly.aof"
-    with InMemoryDataStore(aof_path=aof) as store:
-        store.execute_parts([b"SET", b"persistent", b"yes"])
-        store.execute_parts([b"INCR", b"count"])
-        store.execute_parts([b"SELECT", b"1"])
-        store.execute_parts([b"SET", b"db1", b"value"])
-        store.execute_parts([b"SELECT", b"0"])
-        store.execute_parts([b"SET", b"ttl", b"value"])
-        store.execute_parts([b"EXPIRE", b"ttl", b"60"])
-        store.execute_parts([b"GET", b"persistent"])
-        store.execute_parts([b"UNKNOWN"])
+def test_aof_replays_successful_mutations_and_canonicalizes_expire() -> None:
+    with tempfile.TemporaryDirectory() as tmp_dir:
+        aof = Path(tmp_dir) / "nested" / "appendonly.aof"
+        with InMemoryDataStore(aof_path=aof) as store:
+            store.execute_parts([b"SET", b"persistent", b"yes"])
+            store.execute_parts([b"INCR", b"count"])
+            store.execute_parts([b"SELECT", b"1"])
+            store.execute_parts([b"SET", b"db1", b"value"])
+            store.execute_parts([b"SELECT", b"0"])
+            store.execute_parts([b"SET", b"ttl", b"value"])
+            store.execute_parts([b"EXPIRE", b"ttl", b"60"])
+            store.execute_parts([b"GET", b"persistent"])
+            store.execute_parts([b"UNKNOWN"])
 
-    frames, consumed = decode_all(aof.read_bytes())
-    assert consumed == len(aof.read_bytes())
-    assert all(
-        isinstance(frame, list) and all(isinstance(part, bytes) for part in frame)
-        for frame in frames
-    )
-    byte_frames = cast(list[list[bytes]], frames)
-    assert byte_frames[0] == [b"SET", b"persistent", b"yes"]
-    assert [b"SELECT", b"1"] in byte_frames
-    assert any(frame[0] == b"EXPIREAT" and frame[1] == b"ttl" for frame in byte_frames)
-    assert not any(frame[0] in {b"GET", b"UNKNOWN"} for frame in byte_frames)
+        frames, consumed = decode_all(aof.read_bytes())
+        assert consumed == len(aof.read_bytes())
+        assert all(
+            isinstance(frame, list) and all(isinstance(part, bytes) for part in frame)
+            for frame in frames
+        )
+        byte_frames = cast(list[list[bytes]], frames)
+        assert byte_frames[0] == [b"SET", b"persistent", b"yes"]
+        assert [b"SELECT", b"1"] in byte_frames
+        assert any(frame[0] == b"EXPIREAT" and frame[1] == b"ttl" for frame in byte_frames)
+        assert not any(frame[0] in {b"GET", b"UNKNOWN"} for frame in byte_frames)
 
-    with InMemoryDataStore(aof_path=aof) as replayed:
-        assert replayed.execute_parts([b"GET", b"persistent"]).value == b"yes"
-        assert replayed.execute_parts([b"GET", b"count"]).value == b"1"
-        replayed.execute_parts([b"SELECT", b"1"])
-        assert replayed.execute_parts([b"GET", b"db1"]).value == b"value"
+        with InMemoryDataStore(aof_path=aof) as replayed:
+            assert replayed.execute_parts([b"GET", b"persistent"]).value == b"yes"
+            assert replayed.execute_parts([b"GET", b"count"]).value == b"1"
+            replayed.execute_parts([b"SELECT", b"1"])
+            assert replayed.execute_parts([b"GET", b"db1"]).value == b"value"
 
 
-def test_aof_none_sync_policy_and_empty_replay(tmp_path: Path) -> None:
-    aof = tmp_path / "appendonly.aof"
-    store = InMemoryDataStore(aof_path=aof, aof_sync_policy=AofSyncPolicy.NONE)
-    store.execute_parts([b"SET", b"key", b"value"])
-    store.close()
-    store.close()
-    assert aof.exists()
-    aof.write_bytes(aof.read_bytes() + b"*2\r\n")
-    with InMemoryDataStore(aof_path=aof) as replayed:
-        assert replayed.execute_parts([b"GET", b"key"]).value == b"value"
+def test_aof_none_sync_policy_and_empty_replay() -> None:
+    with tempfile.TemporaryDirectory() as tmp_dir:
+        aof = Path(tmp_dir) / "appendonly.aof"
+        store = InMemoryDataStore(aof_path=aof, aof_sync_policy=AofSyncPolicy.NONE)
+        store.execute_parts([b"SET", b"key", b"value"])
+        store.close()
+        store.close()
+        assert aof.exists()
+        aof.write_bytes(aof.read_bytes() + b"*2\r\n")
+        with InMemoryDataStore(aof_path=aof) as replayed:
+            assert replayed.execute_parts([b"GET", b"key"]).value == b"value"
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    """Adapt a plain assertion test function to a ``Suite`` callback."""
+
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def build_suite() -> Suite:
+    """Collect all in-memory-data-store tests into a deterministic Suite."""
+    suite = Suite()
+    for name, obj in list(globals().items()):
+        if (
+            name.startswith("test_")
+            and callable(obj)
+            and getattr(obj, "__module__", None) == __name__
+        ):
+            suite.add(f"{__name__}/{name}", _wrap(obj))
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))

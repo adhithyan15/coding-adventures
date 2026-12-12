@@ -1,0 +1,1 @@
+- Select the native Python HOS04d queue when its canonical timer vectors or external replay adapter changes, and export only those two files as package cache inputs.

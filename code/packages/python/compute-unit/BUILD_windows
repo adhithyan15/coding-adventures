@@ -1,10 +1,2 @@
-uv venv --quiet --clear
-uv pip install --no-deps -e ../logic-gates --quiet
-uv pip install --no-deps -e ../arithmetic --quiet
-uv pip install --no-deps -e ../clock --quiet
-uv pip install --no-deps -e ../fp-arithmetic --quiet
-uv pip install --no-deps -e ../gpu-core --quiet
-uv pip install --no-deps -e ../parallel-execution-engine --quiet
-uv pip install --no-deps -e .[dev] --quiet
-uv pip install pytest pytest-cov ruff mypy --quiet
-uv run --no-project python -m pytest tests/ -v --tb=short
+REM # build-tool: deps=python/logic-gates,python/arithmetic,python/clock,python/fp-arithmetic,python/gpu-core,python/parallel-execution-engine
+set PYTHONPATH=src;..\test-bootstrap\src;..\logic-gates\src;..\arithmetic\src;..\clock\src;..\fp-arithmetic\src;..\gpu-core\src;..\parallel-execution-engine\src&& python tests\run_tests.py

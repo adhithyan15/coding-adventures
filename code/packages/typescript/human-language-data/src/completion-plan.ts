@@ -162,6 +162,8 @@ export interface WorkItem {
   tranches: number;
   /** Concrete prerequisites that keep this item visible but out of the actionable head. */
   blockedBy?: readonly string[];
+  /** Exact declared forms eligible for, or blocked from, this review task. */
+  mockIds?: readonly string[];
 }
 
 /** Work counted rather than listed, because listing it would be a lie. */
@@ -223,6 +225,8 @@ export interface MockAssessmentCoverage {
   completeMocks: number;
   missingMocks: readonly string[];
   blockedBy: readonly string[];
+  /** All declared forms, including forms beyond the minimum. Absent means unmeasured. */
+  forms?: readonly { id: string; complete: boolean; blockedBy: readonly string[] }[];
 }
 
 export interface CompletionPlanInput {
@@ -310,6 +314,59 @@ function nextMissingInventory(
 }
 
 /**
+ * Join human debt to the exact form, never to a rung's aggregate pass count.
+ * Earlier eligible forms remain usable even when the curriculum has moved on.
+ * Keep one ready and one blocked frontier so incomplete siblings cannot hide a
+ * reviewable form, while every missing artifact remains in the projection.
+ */
+function humanReviewItems(
+  language: string,
+  ceiling: CefrLevel,
+  human: readonly HumanValidationCoverage[],
+  mocks: readonly MockAssessmentCoverage[],
+): WorkItem[] {
+  const relevant = human.filter((status) => levelRank(status.level) <= levelRank(ceiling))
+    .sort((a, b) => levelRank(a.level) - levelRank(b.level));
+  const measured = new Set(relevant.map((status) => status.level));
+  const unknown = TASK_SHAPE_LEVELS.filter((level) => levelRank(level) <= levelRank(ceiling) && !measured.has(level));
+  const result: WorkItem[] = [];
+  for (const status of relevant) {
+    const forms = mocks.find((entry) => entry.level === status.level)?.forms;
+    const ready: string[] = [];
+    const blocked: string[] = [];
+    const blockers: string[] = [];
+    for (const id of [...new Set(status.missingMocks)]) {
+      const form = forms?.find((entry) => entry.id === id);
+      if (form?.complete && form.blockedBy.length === 0) ready.push(id);
+      else {
+        blocked.push(id);
+        blockers.push(...(form === undefined ? [`mock-status/${language}/${status.level}/${id}`]
+          : form.blockedBy.length > 0 ? form.blockedBy : [`mock-evidence/${language}/${status.level}/${id}`]));
+      }
+    }
+    for (const [ids, isBlocked] of [[ready, false], [blocked, true]] as const) {
+      if (ids.length === 0 || result.some((item) => Boolean(item.blockedBy?.length) === isBlocked)) continue;
+      result.push({
+        id: `human-validation/${language}/${status.level}${isBlocked ? "/blocked" : ""}`,
+        kind: "human-validation", language, level: status.level, mockIds: ids,
+        goal: `human-validate ${ids.length} of ${status.requiredMocks} ${status.level} full mock(s) for ` +
+          `${language}: ${ids.join(", ")}; check in the reviewer or pilot evidence`,
+        outstanding: ids.length, tranches: tranchesFor(ids.length, "human-validation"),
+        ...(isBlocked ? { blockedBy: [...new Set(blockers)] } : {}),
+      });
+    }
+  }
+  if (unknown.length > 0) result.push({
+    id: `human-validation/${language}/status`, kind: "human-validation", language, level: unknown[0]!,
+    goal: `measure human-validation status for ${language}: ${unknown.join(", ")}; readiness is unknown`,
+    // These units are missing status observations, not invented participants or reviews.
+    outstanding: unknown.length, tranches: unknown.length,
+    blockedBy: unknown.map((level) => `human-status/${language}/${level}`),
+  });
+  return result;
+}
+
+/**
  * Build the ordered queue from measured deficits.
  *
  * Pure over report data — it never touches the filesystem — so a test can hand
@@ -383,28 +440,11 @@ export function buildCompletionPlan(input: CompletionPlanInput): CompletionPlan 
     const level = track.inProgressAt;
     if (level === null || levelRank(level) > levelRank(ceiling)) {
       const missingMock = nextMissingMock();
-      const missingHumanValidation = contracted.has(track.language) && input.humanValidation !== undefined
-        ? (humanValidationByLanguage.get(track.language) ?? [])
-            .filter((status) =>
-              levelRank(status.level) <= levelRank(ceiling) && status.missingMocks.length > 0
-            )
-            .sort((a, b) => levelRank(a.level) - levelRank(b.level))[0]
-        : undefined;
       if (missingMock !== undefined) mine.push(mockItem(missingMock));
-      if (missingHumanValidation !== undefined) {
-        mine.push({
-          id: `human-validation/${track.language}/${missingHumanValidation.level}`,
-          kind: "human-validation",
-          language: track.language,
-          level: missingHumanValidation.level,
-          goal:
-            `human-validate ${missingHumanValidation.missingMocks.length} of ` +
-            `${missingHumanValidation.requiredMocks} ${missingHumanValidation.level} full mock(s) for ` +
-            `${track.language} and check in the reviewer or pilot evidence`,
-          outstanding: missingHumanValidation.missingMocks.length,
-          tranches: tranchesFor(missingHumanValidation.missingMocks.length, "human-validation"),
-        });
-      }
+      if (contracted.has(track.language)) mine.push(...humanReviewItems(
+        track.language, ceiling, humanValidationByLanguage.get(track.language) ?? [],
+        mockAssessmentsByLanguage.get(track.language) ?? [],
+      ));
       if (mine.length === 0) {
         tracksDone += 1;
       } else {
@@ -479,34 +519,11 @@ export function buildCompletionPlan(input: CompletionPlanInput): CompletionPlan 
     const missingMock = nextMissingMock();
     if (missingMock !== undefined) mine.push(mockItem(missingMock));
 
-    // Policy has required human validation since HL16, but until HL-C13440 the
-    // contract could not name its evidence and the queue could not represent
-    // its absence. Keep legacy contracts readable and put the missing proof on
-    // the queue instead. One item owns one rung, however many mocks that rung
-    // still needs reviewed.
-    if (contracted.has(track.language) && input.humanValidation !== undefined) {
-      const missingHumanValidation = (humanValidationByLanguage.get(track.language) ?? [])
-        .filter((status) =>
-          levelRank(status.level) >= levelRank(level)
-          && levelRank(status.level) <= levelRank(ceiling)
-          && status.missingMocks.length > 0
-        )
-        .sort((a, b) => levelRank(a.level) - levelRank(b.level))[0];
-      if (missingHumanValidation !== undefined) {
-        mine.push({
-          id: `human-validation/${track.language}/${missingHumanValidation.level}`,
-          kind: "human-validation",
-          language: track.language,
-          level,
-          goal:
-            `human-validate ${missingHumanValidation.missingMocks.length} of ` +
-            `${missingHumanValidation.requiredMocks} ${missingHumanValidation.level} full mock(s) for ` +
-            `${track.language} and check in the reviewer or pilot evidence`,
-          outstanding: missingHumanValidation.missingMocks.length,
-          tranches: tranchesFor(missingHumanValidation.missingMocks.length, "human-validation"),
-        });
-      }
-    }
+    // Human review has its own exact-form frontier, independent of the corpus rung.
+    if (contracted.has(track.language)) mine.push(...humanReviewItems(
+      track.language, ceiling, humanValidationByLanguage.get(track.language) ?? [],
+      mockAssessmentsByLanguage.get(track.language) ?? [],
+    ));
 
     // The external language-point target for the next certifiable rung, if it is not written.
     const missing = nextMissingInventory(track.language, level, ceiling, have, CERTIFIABLE_LEVELS);
@@ -771,7 +788,11 @@ function project(input: CompletionPlanInput, ceiling: CefrLevel, items: readonly
     (sum, status) => sum + status.missingMocks.length,
     0,
   );
-  const humanValidationItems = input.humanValidation === undefined || assessmentItems > 0
+  const humanStatusUnmeasured = [...validAssessmentContracts].some((language) =>
+    TASK_SHAPE_LEVELS.some((level) => levelRank(level) <= levelRank(ceiling)
+      && !relevantHumanValidation.some((status) => status.language === language && status.level === level)),
+  );
+  const humanValidationItems = input.humanValidation === undefined || assessmentItems > 0 || humanStatusUnmeasured
     ? null
     : relevantHumanValidation.filter((status) => status.missingMocks.length > 0).length;
   const relevantCapstones = (input.externalCapstones ?? []).filter(
@@ -857,7 +878,8 @@ function project(input: CompletionPlanInput, ceiling: CefrLevel, items: readonly
           ? "not measured — no human-validation evidence report was supplied"
           : humanValidationItems === null
             ? `${missingHumanValidationEvidence} mock validation evidence artifact(s) missing from ` +
-              `${relevantHumanValidation.length} measured rung(s); not projectable until every track has a contract`
+              `${relevantHumanValidation.length} measured rung(s); not projectable until every track has a contract ` +
+              `and every required rung has a status observation`
             : `${missingHumanValidationEvidence} mock validation evidence artifact(s) missing across ` +
               `${humanValidationItems} (track x level) work item(s)`,
     },

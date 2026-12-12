@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import dataclasses
 
-import pytest
+from _harness import raises
 from simulator_protocol import ExecutionResult, Simulator, StepTrace
 
 from manchester_baby_simulator import BabySimulator, BabyState
@@ -264,7 +264,7 @@ class TestStep:
         sim.reset()
         sim.load(w(STP))
         sim.step()   # executes STP → halted=True
-        with pytest.raises(RuntimeError):
+        with raises(RuntimeError):
             sim.step()
 
     def test_step_trace_description_contains_line(self):
@@ -349,7 +349,7 @@ class TestGetState:
         sim = BabySimulator()
         state = sim.get_state()
         assert dataclasses.is_dataclass(state)
-        with pytest.raises(Exception):
+        with raises(Exception):
             state.accumulator = 99  # type: ignore[misc]
 
     def test_snapshot_store_is_tuple(self):

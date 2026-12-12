@@ -71,5 +71,5 @@ Go implementation at `code/packages/go/transistors/`. The Lua port uses metatabl
 
 ```bash
 # Run tests (from the package root)
-cd tests && busted . --verbose --pattern=test_
+cd tests && LUA_PATH="../src/?.lua;../src/?/init.lua;../../test_bootstrap/src/?.lua;../../test_bootstrap/src/?/init.lua;;" lua test_transistors.lua && LUA_PATH="../src/?.lua;../src/?/init.lua;../../test_bootstrap/src/?.lua;../../test_bootstrap/src/?/init.lua;;" lua test_validate_bit_strict.lua
 ```

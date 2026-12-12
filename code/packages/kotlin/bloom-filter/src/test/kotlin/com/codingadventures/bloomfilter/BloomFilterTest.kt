@@ -4,81 +4,77 @@
 
 package com.codingadventures.bloomfilter
 
-import org.junit.jupiter.api.Test
-import org.junit.jupiter.api.assertThrows
-import kotlin.test.assertEquals
-import kotlin.test.assertFalse
-import kotlin.test.assertTrue
+import com.codingadventures.testbootstrapkt.l0.L0Runner
+import com.codingadventures.testbootstrapkt.l0.Suite
+import com.codingadventures.testbootstrapkt.l0.Verdict
+import com.codingadventures.testbootstrapkt.l0.expect
+import com.codingadventures.testbootstrapkt.l0.expectThrown
+import kotlin.system.exitProcess
 
-class BloomFilterTest {
+fun buildSuite(): Suite {
+    val suite = Suite()
 
     // =========================================================================
     // 1. Construction
     // =========================================================================
 
-    @Test
-    fun constructorSizesFilter() {
+    suite.add("construction/sizes-filter") {
         val bf = BloomFilter<String>(1000, 0.01)
-        assertTrue(bf.bitCount > 0)
-        assertTrue(bf.hashCount >= 1)
-        assertEquals(0, bf.bitsSet)
-        assertEquals(0, bf.size)
+        expect(bf.bitCount).toBeGreaterThan(0)
+        expect(bf.hashCount).toBeGreaterThanOrEqual(1)
+        expect(bf.bitsSet).toBe(0)
+        expect(bf.size).toBe(0)
+        Verdict.Pass
     }
-
-    @Test
-    fun explicitConstructorSetsParams() {
+    suite.add("construction/explicit-sets-params") {
         val bf = BloomFilter.explicit<String>(1000, 5)
-        assertEquals(1000, bf.bitCount)
-        assertEquals(5, bf.hashCount)
+        expect(bf.bitCount).toBe(1000)
+        expect(bf.hashCount).toBe(5)
+        Verdict.Pass
     }
-
-    @Test
-    fun optimalParamsFor1PercentFPR() {
+    suite.add("construction/optimal-params-1pct") {
         val bf = BloomFilter<String>(1000, 0.01)
-        assertTrue(bf.bitCount > 8000, "m should be > 8000 for 1% FPR")
-        assertTrue(bf.hashCount >= 5, "k should be >= 5 for 1% FPR")
+        expect(bf.bitCount).toBeGreaterThan(8000)
+        expect(bf.hashCount).toBeGreaterThanOrEqual(5)
+        Verdict.Pass
     }
 
     // =========================================================================
     // 2. Zero false negatives
     // =========================================================================
 
-    @Test
-    fun addedElementIsAlwaysFound() {
+    suite.add("membership/added-element-found") {
         val bf = BloomFilter<String>(1000, 0.01)
         bf.add("hello")
-        assertTrue(bf.contains("hello"))
+        expect(bf.contains("hello")).toBeTrue()
+        Verdict.Pass
     }
-
-    @Test
-    fun addedElementsAreAlwaysFound() {
+    suite.add("membership/added-elements-found") {
         val bf = BloomFilter<String>(1000, 0.01)
         val words = listOf("apple", "banana", "cherry", "date", "elderberry")
         words.forEach { bf.add(it) }
-        words.forEach { assertTrue(bf.contains(it), "added element must be found: $it") }
+        words.forEach { expect(bf.contains(it)).toBeTrue() }
+        Verdict.Pass
     }
-
-    @Test
-    fun zeroFalseNegativesForManyElements() {
+    suite.add("membership/zero-false-negatives-many") {
         val bf = BloomFilter<String>(1000, 0.01)
         repeat(500) { bf.add("element-$it") }
         repeat(500) {
-            assertTrue(bf.contains("element-$it"), "element-$it was added, must be found")
+            expect(bf.contains("element-$it")).toBeTrue()
         }
+        Verdict.Pass
     }
-
-    @Test
-    fun emptyFilterContainsNothing() {
+    suite.add("membership/empty-contains-nothing") {
         val bf = BloomFilter<String>(1000, 0.01)
-        assertFalse(bf.contains("absolutely-not-added"))
+        expect(bf.contains("absolutely-not-added")).toBeFalse()
+        Verdict.Pass
     }
 
     // =========================================================================
     // 3. False positive rate within bounds
     // =========================================================================
 
-    @Test
-    fun falsePositiveRateWithinBounds() {
+    suite.add("fpr/within-bounds") {
         val n = 1000
         val bf = BloomFilter<String>(n, 0.01)
         val added = mutableSetOf<String>()
@@ -96,219 +92,201 @@ class BloomFilterTest {
         }
 
         val actualFPR = falsePositives.toDouble() / probes
-        assertTrue(actualFPR <= 0.05, "FPR should be ≤ 5%, got: ${actualFPR * 100}%")
+        expect(actualFPR).toBeLessThanOrEqual(0.05)
+        Verdict.Pass
     }
 
     // =========================================================================
     // 4. Statistics
     // =========================================================================
 
-    @Test
-    fun bitsSetIncreasesOnAdd() {
+    suite.add("stats/bits-set-increases") {
         val bf = BloomFilter<String>(10_000, 0.01)
-        assertEquals(0, bf.bitsSet)
+        expect(bf.bitsSet).toBe(0)
         bf.add("first")
-        assertTrue(bf.bitsSet > 0)
+        expect(bf.bitsSet).toBeGreaterThan(0)
+        Verdict.Pass
     }
-
-    @Test
-    fun fillRatioIsZeroForEmptyFilter() {
+    suite.add("stats/fill-ratio-zero-empty") {
         val bf = BloomFilter<String>(1000, 0.01)
-        assertEquals(0.0, bf.fillRatio)
+        expect(bf.fillRatio).toBe(0.0)
+        Verdict.Pass
     }
-
-    @Test
-    fun fillRatioIncreasesAfterAdds() {
+    suite.add("stats/fill-ratio-increases") {
         val bf = BloomFilter<String>(1000, 0.01)
         bf.add("a")
-        assertTrue(bf.fillRatio > 0.0)
-        assertTrue(bf.fillRatio < 1.0)
+        expect(bf.fillRatio).toBeGreaterThan(0.0)
+        expect(bf.fillRatio).toBeLessThan(1.0)
+        Verdict.Pass
     }
-
-    @Test
-    fun estimatedFPRIsZeroForEmptyFilter() {
+    suite.add("stats/estimated-fpr-zero-empty") {
         val bf = BloomFilter<String>(1000, 0.01)
-        assertEquals(0.0, bf.estimatedFalsePositiveRate)
+        expect(bf.estimatedFalsePositiveRate).toBe(0.0)
+        Verdict.Pass
     }
-
-    @Test
-    fun estimatedFPRRisesAsFillIncreases() {
+    suite.add("stats/estimated-fpr-rises") {
         val bf = BloomFilter<String>(100, 0.01)
         repeat(500) { bf.add("x$it") }
-        assertTrue(bf.estimatedFalsePositiveRate > 0.0)
+        expect(bf.estimatedFalsePositiveRate).toBeGreaterThan(0.0)
+        Verdict.Pass
     }
-
-    @Test
-    fun sizeBytesCoversAllBits() {
+    suite.add("stats/size-bytes-covers-bits") {
         val bf = BloomFilter<String>(1000, 0.01)
-        assertTrue(bf.sizeBytes * 8 >= bf.bitCount)
+        expect(bf.sizeBytes * 8).toBeGreaterThanOrEqual(bf.bitCount)
+        Verdict.Pass
     }
 
     // =========================================================================
     // 5. isOverCapacity
     // =========================================================================
 
-    @Test
-    fun notOverCapacityWhenEmpty() {
-        assertFalse(BloomFilter<String>(100, 0.01).isOverCapacity)
+    suite.add("capacity/not-over-when-empty") {
+        expect(BloomFilter<String>(100, 0.01).isOverCapacity).toBeFalse()
+        Verdict.Pass
     }
-
-    @Test
-    fun notOverCapacityAtExpectedLoad() {
+    suite.add("capacity/not-over-at-expected-load") {
         val bf = BloomFilter<String>(100, 0.01)
         repeat(100) { bf.add("e$it") }
-        assertFalse(bf.isOverCapacity)
+        expect(bf.isOverCapacity).toBeFalse()
+        Verdict.Pass
     }
-
-    @Test
-    fun isOverCapacityWhenExceeded() {
+    suite.add("capacity/over-when-exceeded") {
         val bf = BloomFilter<String>(10, 0.01)
         repeat(11) { bf.add("e$it") }
-        assertTrue(bf.isOverCapacity)
+        expect(bf.isOverCapacity).toBeTrue()
+        Verdict.Pass
     }
-
-    @Test
-    fun explicitFilterNeverOverCapacity() {
+    suite.add("capacity/explicit-never-over") {
         val bf = BloomFilter.explicit<String>(100, 5)
         repeat(1000) { bf.add("e$it") }
-        assertFalse(bf.isOverCapacity)
+        expect(bf.isOverCapacity).toBeFalse()
+        Verdict.Pass
     }
 
     // =========================================================================
     // 6. Static utilities
     // =========================================================================
 
-    @Test
-    fun optimalMGrowsWithN() {
-        val m100  = BloomFilter.optimalM(100,  0.01)
+    suite.add("utils/optimal-m-grows-with-n") {
+        val m100 = BloomFilter.optimalM(100, 0.01)
         val m1000 = BloomFilter.optimalM(1000, 0.01)
-        assertTrue(m1000 > m100)
+        expect(m1000).toBeGreaterThan(m100)
+        Verdict.Pass
     }
-
-    @Test
-    fun optimalMGrowsWithDecreasingFPR() {
-        val m1pct  = BloomFilter.optimalM(1000, 0.01)
+    suite.add("utils/optimal-m-grows-with-decreasing-fpr") {
+        val m1pct = BloomFilter.optimalM(1000, 0.01)
         val m01pct = BloomFilter.optimalM(1000, 0.001)
-        assertTrue(m01pct > m1pct)
+        expect(m01pct).toBeGreaterThan(m1pct)
+        Verdict.Pass
     }
-
-    @Test
-    fun optimalKReturnsAtLeastOne() {
-        assertTrue(BloomFilter.optimalK(100, 1000) >= 1)
+    suite.add("utils/optimal-k-at-least-one") {
+        expect(BloomFilter.optimalK(100, 1000)).toBeGreaterThanOrEqual(1)
+        Verdict.Pass
     }
-
-    @Test
-    fun capacityForMemoryIsPositive() {
-        assertTrue(BloomFilter.capacityForMemory(1_000_000, 0.01) > 0)
+    suite.add("utils/capacity-for-memory-positive") {
+        expect(BloomFilter.capacityForMemory(1_000_000, 0.01)).toBeGreaterThan(0)
+        Verdict.Pass
     }
-
-    @Test
-    fun capacityForMemoryGrowsWithMemory() {
+    suite.add("utils/capacity-for-memory-grows") {
         val c1 = BloomFilter.capacityForMemory(100_000, 0.01)
         val c2 = BloomFilter.capacityForMemory(200_000, 0.01)
-        assertTrue(c2 > c1)
+        expect(c2).toBeGreaterThan(c1)
+        Verdict.Pass
     }
 
     // =========================================================================
     // 7. toString
     // =========================================================================
 
-    @Test
-    fun toStringContainsKeyFields() {
+    suite.add("to-string/contains-key-fields") {
         val bf = BloomFilter<String>(100, 0.01)
         bf.add("a")
         val s = bf.toString()
-        assertTrue(s.contains("BloomFilter"))
-        assertTrue(s.contains("m="))
-        assertTrue(s.contains("k="))
+        expect(s).toContain("BloomFilter")
+        expect(s).toContain("m=")
+        expect(s).toContain("k=")
+        Verdict.Pass
     }
 
     // =========================================================================
     // 8. Different element types
     // =========================================================================
 
-    @Test
-    fun worksWithIntegers() {
+    suite.add("types/integers") {
         val bf = BloomFilter<Int>(1000, 0.01)
         bf.add(42)
         bf.add(100)
-        assertTrue(bf.contains(42))
-        assertTrue(bf.contains(100))
+        expect(bf.contains(42)).toBeTrue()
+        expect(bf.contains(100)).toBeTrue()
+        Verdict.Pass
     }
-
-    @Test
-    fun worksWithLong() {
+    suite.add("types/long") {
         val bf = BloomFilter<Long>(1000, 0.01)
         bf.add(1_000_000_000_000L)
-        assertTrue(bf.contains(1_000_000_000_000L))
+        expect(bf.contains(1_000_000_000_000L)).toBeTrue()
+        Verdict.Pass
     }
 
     // =========================================================================
     // 9. Input validation
     // =========================================================================
 
-    @Test
-    fun constructorRejectsZeroExpectedItems() {
-        assertThrows<IllegalArgumentException> { BloomFilter<String>(0, 0.01) }
+    suite.add("validation/rejects-zero-expected-items") {
+        expectThrown { BloomFilter<String>(0, 0.01) }.toThrow<IllegalArgumentException>()
+        Verdict.Pass
     }
-
-    @Test
-    fun constructorRejectsNegativeExpectedItems() {
-        assertThrows<IllegalArgumentException> { BloomFilter<String>(-1, 0.01) }
+    suite.add("validation/rejects-negative-expected-items") {
+        expectThrown { BloomFilter<String>(-1, 0.01) }.toThrow<IllegalArgumentException>()
+        Verdict.Pass
     }
-
-    @Test
-    fun constructorRejectsZeroFPR() {
-        assertThrows<IllegalArgumentException> { BloomFilter<String>(1000, 0.0) }
+    suite.add("validation/rejects-zero-fpr") {
+        expectThrown { BloomFilter<String>(1000, 0.0) }.toThrow<IllegalArgumentException>()
+        Verdict.Pass
     }
-
-    @Test
-    fun constructorRejectsOneFPR() {
-        assertThrows<IllegalArgumentException> { BloomFilter<String>(1000, 1.0) }
+    suite.add("validation/rejects-one-fpr") {
+        expectThrown { BloomFilter<String>(1000, 1.0) }.toThrow<IllegalArgumentException>()
+        Verdict.Pass
     }
-
-    @Test
-    fun constructorRejectsNegativeFPR() {
-        assertThrows<IllegalArgumentException> { BloomFilter<String>(1000, -0.01) }
+    suite.add("validation/rejects-negative-fpr") {
+        expectThrown { BloomFilter<String>(1000, -0.01) }.toThrow<IllegalArgumentException>()
+        Verdict.Pass
     }
-
-    @Test
-    fun explicitConstructorRejectsZeroBits() {
-        assertThrows<IllegalArgumentException> { BloomFilter.explicit<String>(0, 5) }
+    suite.add("validation/explicit-rejects-zero-bits") {
+        expectThrown { BloomFilter.explicit<String>(0, 5) }.toThrow<IllegalArgumentException>()
+        Verdict.Pass
     }
-
-    @Test
-    fun explicitConstructorRejectsZeroHashFunctions() {
-        assertThrows<IllegalArgumentException> { BloomFilter.explicit<String>(100, 0) }
+    suite.add("validation/explicit-rejects-zero-hash-functions") {
+        expectThrown { BloomFilter.explicit<String>(100, 0) }.toThrow<IllegalArgumentException>()
+        Verdict.Pass
     }
-
-    @Test
-    fun optimalMRejectsZeroN() {
-        assertThrows<IllegalArgumentException> { BloomFilter.optimalM(0, 0.01) }
+    suite.add("validation/optimal-m-rejects-zero-n") {
+        expectThrown { BloomFilter.optimalM(0, 0.01) }.toThrow<IllegalArgumentException>()
+        Verdict.Pass
     }
-
-    @Test
-    fun optimalMRejectsInvalidP() {
-        assertThrows<IllegalArgumentException> { BloomFilter.optimalM(1000, 0.0) }
-        assertThrows<IllegalArgumentException> { BloomFilter.optimalM(1000, 1.1) }
+    suite.add("validation/optimal-m-rejects-invalid-p") {
+        expectThrown { BloomFilter.optimalM(1000, 0.0) }.toThrow<IllegalArgumentException>()
+        expectThrown { BloomFilter.optimalM(1000, 1.1) }.toThrow<IllegalArgumentException>()
+        Verdict.Pass
     }
 
     // =========================================================================
     // 10. Internal hash functions (determinism)
     // =========================================================================
 
-    @Test
-    fun fnv1a32IsStable() {
-        // Known test vector: fnv1a32("") == 0x811C9DC5 (2166136261 as unsigned)
+    suite.add("hash/fnv1a32-is-stable") {
         val empty = BloomFilter.fnv1a32("".toByteArray())
-        assertEquals(0x811C9DC5.toInt(), empty)
+        expect(empty).toBe(0x811C9DC5.toInt())
+        Verdict.Pass
+    }
+    suite.add("hash/djb2-is-stable") {
+        val empty = BloomFilter.djb2_32("".toByteArray())
+        expect(empty).toBe(5381)
+        Verdict.Pass
     }
 
-    @Test
-    fun djb2IsStable() {
-        // Known test vector: djb2("") == 5381 (initial value, no bytes processed)
-        // After folding to 32 bits: 5381L xor (5381L ushr 32) = 5381 (high bits are 0)
-        val empty = BloomFilter.djb2_32("".toByteArray())
-        assertEquals(5381, empty)
-    }
+    return suite
+}
+
+fun main(args: Array<String>) {
+    exitProcess(L0Runner.runMain(buildSuite(), args))
 }

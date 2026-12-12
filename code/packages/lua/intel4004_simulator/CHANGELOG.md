@@ -1,5 +1,9 @@
 # Changelog — coding-adventures-intel4004-simulator (Lua)
 
+## Unreleased
+
+- Port `tests/test_intel4004_simulator.lua` off `busted` onto `coding_adventures.test_bootstrap` (`Harness.Suite`, `Expect.expect`, `Harness.run_main` emitting TAP v14), and update `BUILD` / `BUILD_windows` with `# build-tool: deps=lua/test_bootstrap`.
+
 ## 0.1.0 — 2026-03-31
 
 Initial release. Lua port of the Elixir intel4004_simulator package.

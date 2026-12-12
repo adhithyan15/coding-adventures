@@ -204,6 +204,29 @@ impl Name {
         out.reverse();
         out
     }
+
+    /// Compare against root-first components without allocating a component vector.
+    ///
+    /// This narrow inspection helper is enabled only for the default-off PIF test
+    /// observer, whose bounded callback must not allocate while checking names.
+    #[cfg(feature = "pif-test-observer")]
+    pub fn matches_parts(&self, expected: &[NamePart]) -> bool {
+        let mut current = self;
+        for part in expected.iter().rev() {
+            match (&current.0.kind, part) {
+                (Kind::Str(prefix, actual), NamePart::Str(want))
+                    if actual.len() == want.len() && actual.as_bytes() == want.as_bytes() =>
+                {
+                    current = prefix;
+                }
+                (Kind::Num(prefix, actual), NamePart::Num(want)) if actual == want => {
+                    current = prefix;
+                }
+                _ => return false,
+            }
+        }
+        matches!(current.0.kind, Kind::Anonymous)
+    }
 }
 
 /// Drop iteratively so a very long name cannot overflow the stack.

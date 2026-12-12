@@ -1,0 +1,12 @@
+module github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-write-batch
+
+go 1.26
+
+require (
+	github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-length-prefixed v0.0.0
+	github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-varint v0.0.0
+)
+
+replace github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-length-prefixed => ../storage-leveldb-length-prefixed
+
+replace github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-varint => ../storage-leveldb-varint

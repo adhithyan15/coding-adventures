@@ -1,5 +1,7 @@
 # ADJ72 artifacts — the inward spider + byte-stability
 
+> **Item text removed 2026-12** because the source dataset's terms do not permit redistribution; re-fetch by ID from the official release to reproduce. Removed here: raw per-item run files and item/gold text. Aggregates, analysis code and our own findings are kept. See `code/specs/data/BENCHMARK-CONTENT-POLICY.md`. Scripts that need the removed files read them from the directory named by an environment variable (`ADJ99_EXTERNAL_DIR` / `E2_EXTERNAL_DIR`) and exit with a clear message when it is absent.
+
 Spec: [`code/specs/ADJ72-inward-spider-byte-stability.md`](../../ADJ72-inward-spider-byte-stability.md).
 
 All runs were blind closed-book by default (subagents forbidden web/tools except the
@@ -21,21 +23,8 @@ adj72/
 │   ├── assemble_and_analyze.py  stability buckets + category cross-tab
 │   ├── assembled.json           per-claim assembled resamples
 │   └── FINDINGS.md              headline: 0 fabrications in 29 stable claims; 16/17 traps caught
-├── hle-twolayer/                Palmyrene RIB 1065 — the STABLE-ERROR HLE case
-│   ├── question.txt / GROUND_TRUTH_judge_only.md
-│   ├── phase1_ir.json           byte-accounted IR decomposition
-│   ├── phase2_rules_round{1..3}.json   closed-book rule derivation (3 resamples)
-│   ├── phase2_gate.md           gate result: all glosses stable but WRONG
-│   ├── phase2_5_grounding.json  open-book justification: CONTRADICTED
-│   ├── phase3_answer.json       composed: "Regina, the freedwoman of Barates, alas"
-│   └── RESULTS.md               one layer fails, two layers succeed
-├── hle-hummingbird/             Hummingbird sesamoid — the UNSTABLE-GAP + contamination case
-│   ├── question.txt
-│   ├── grounding.json           open-book: primary source (Zusi & Bentz 1984) → 4
-│   └── RESULTS.md               framework beats bare models AND naive RAG (rejects "2")
-└── haiku-test/                  Haiku-as-worker test (Agent model=haiku)
-    ├── humingbird_spider.json   Haiku spider: right source, PDF-extract ceiling, UNDETERMINED
-    ├── palmyrene_spider.json    Haiku spider: CONTRADICTED → correct, cited
+├── (hle-twolayer/, hle-hummingbird/ removed 2026-12: HLE item text and traces)
+└── haiku-test/                  Haiku-as-worker test (outcome summary only; traces removed)
     └── RESULTS.md               zero confident-wrong answers; wrong→right where web-groundable
 ```
 

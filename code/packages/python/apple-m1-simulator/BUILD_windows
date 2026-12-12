@@ -1,4 +1,3 @@
-uv venv .venv --quiet --no-project --clear
-uv pip install --python .venv -e ../simulator-protocol -e .[dev] --quiet
-.venv\Scripts\python -m ruff check src/ tests/
-.venv\Scripts\python -m pytest tests/ -v
+REM # build-tool: deps=python/test-bootstrap,python/simulator-protocol
+where uv >nul 2>&1 & if errorlevel 1 (python -m ruff check src/ tests/) else (uv run --no-project --with ruff ruff check src/ tests/)
+set PYTHONPATH=src;..\test-bootstrap\src;..\simulator-protocol\src;tests&& python tests\run_tests.py

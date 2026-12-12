@@ -1,0 +1,110 @@
+pif 1
+logic 1
+profile native "adl-prelude\u{20}0.1"
+features
+import sha256:f8df112e5288c86e813d3794b65d3d50554304379071471c2ad7e87c406264c2
+import sha256:e8188bf0336ab191f1f6cdbe670aa471be55630760fd13d6625a928613b295dd
+nstr 1 0 "Nat"
+econst 1 1 []
+nstr 2 0 "Bool"
+econst 2 2 []
+nstr 3 2 "true"
+econst 3 3 []
+nstr 4 2 "false"
+econst 4 4 []
+lsucc 1 0
+nstr 5 0 "_"
+epi 5 default 5 1 2
+elam 6 default 5 1 2
+elam 7 default 5 1 5
+nstr 6 0 "_ih"
+elam 8 default 6 2 4
+nstr 7 0 "right_pred"
+elam 9 default 7 1 8
+nstr 8 1 "rec"
+econst 10 8 [1]
+evar 11 0
+eapp 12 10 6
+eapp 13 12 3
+eapp 14 13 9
+eapp 15 14 11
+nstr 9 0 "right"
+elam 16 default 9 1 15
+evar 17 3
+evar 18 1
+eapp 19 17 18
+elam 20 default 6 2 19
+elam 21 default 7 1 20
+eapp 22 12 4
+eapp 23 22 21
+eapp 24 23 11
+elam 25 default 9 1 24
+nstr 10 0 "ih"
+elam 26 default 10 5 25
+nstr 11 0 "left_pred"
+elam 27 default 11 1 26
+eapp 28 10 7
+eapp 29 28 16
+eapp 30 29 27
+eapp 31 30 18
+eapp 32 31 11
+nstr 12 0 "b"
+elam 33 default 12 1 32
+nstr 13 0 "a"
+elam 34 default 13 1 33
+epi 35 default 12 1 2
+epi 36 default 13 1 35
+nstr 14 0 "Adl"
+nstr 15 14 "Nat"
+nstr 16 15 "beq"
+def 16 [] 36 34 @regular 1
+nstr 17 1 "zero"
+econst 37 17 []
+nstr 18 1 "succ"
+econst 38 18 []
+econst 39 16 []
+nstr 19 0 "Eq"
+econst 40 19 [1]
+nstr 20 19 "refl"
+econst 41 20 [1]
+eapp 42 39 37
+eapp 43 42 37
+eapp 44 40 2
+eapp 45 44 43
+eapp 46 45 3
+eapp 47 41 2
+eapp 48 47 3
+nstr 21 15 "beq_zero_zero"
+theorem 21 [] 46 48
+eapp 49 38 11
+eapp 50 42 49
+eapp 51 44 50
+eapp 52 51 4
+epi 53 default 12 1 52
+eapp 54 47 4
+elam 55 default 12 1 54
+nstr 22 15 "beq_zero_succ"
+theorem 22 [] 53 55
+eapp 56 39 49
+eapp 57 56 37
+eapp 58 44 57
+eapp 59 58 4
+epi 60 default 13 1 59
+elam 61 default 13 1 54
+nstr 23 15 "beq_succ_zero"
+theorem 23 [] 60 61
+eapp 62 38 18
+eapp 63 39 62
+eapp 64 63 49
+eapp 65 39 18
+eapp 66 65 11
+eapp 67 44 64
+eapp 68 67 66
+epi 69 default 12 1 68
+epi 70 default 13 1 69
+eapp 71 47 66
+elam 72 default 12 1 71
+elam 73 default 13 1 72
+nstr 24 15 "beq_succ_succ"
+theorem 24 [] 70 73
+end 103

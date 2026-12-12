@@ -1,6 +1,18 @@
 """Tests for the first ALGOL 60 type-checking subset."""
 
+from __future__ import annotations
+
+from collections.abc import Callable
+from typing import Any
+
 from algol_parser import parse_algol
+from coding_adventures_test_bootstrap import (
+    PASS,
+    Ctx,
+    HarnessVerdict,
+    Suite,
+    run_main,
+)
 from lang_parser import ASTNode
 
 from algol_type_checker import (
@@ -2858,3 +2870,34 @@ class TestAlgolTypeChecker:
         result = check_algol(ast)
 
         assert result.ok
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    """Adapt a plain assertion test method to a ``Suite`` callback."""
+
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def build_suite() -> Suite:
+    """Register every ALGOL type checker test in TAP order."""
+    suite = Suite()
+    for test_cls in (TestVersion, TestAlgolTypeChecker):
+        for name, member in test_cls.__dict__.items():
+            if name.startswith("test_") and callable(member):
+
+                def _call(cls: type[Any] = test_cls, method_name: str = name) -> None:
+                    getattr(cls(), method_name)()
+
+                suite.add(f"{test_cls.__name__}.{name}", _wrap(_call))
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))

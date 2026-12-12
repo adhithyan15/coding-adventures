@@ -40,7 +40,8 @@
  */
 
 export type { BranchPredictor, Prediction } from "./base.js";
-export { BTBEntry, BranchTargetBuffer, createBTBEntry } from "./btb.js";
+export type { BTBEntry } from "./btb.js";
+export { BranchTargetBuffer, createBTBEntry } from "./btb.js";
 export {
   ONE_BIT_BOOL_TO_DFA_STATE,
   ONE_BIT_DFA,

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import type { BlockNode } from "@coding-adventures/document-ast";
 import { toHtml } from "@coding-adventures/document-ast-to-html";
 import {

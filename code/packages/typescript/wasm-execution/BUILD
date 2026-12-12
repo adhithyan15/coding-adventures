@@ -1,3 +1,5 @@
+npm ci --prefix ../test-bootstrap --silent
+npm run build --prefix ../test-bootstrap
 cd ../wasm-leb128 && npm ci --quiet
 cd ../wasm-types && npm ci --quiet
 cd ../wasm-opcodes && npm ci --quiet

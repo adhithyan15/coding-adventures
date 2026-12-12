@@ -6,7 +6,7 @@
  * the testing strategy outlined in the D12 specification.
  */
 
-import { describe, it, expect, beforeEach } from "vitest";
+import { describe, it, expect, beforeEach } from "@coding-adventures/test-bootstrap";
 import {
   DeviceType,
   DeviceRegistry,

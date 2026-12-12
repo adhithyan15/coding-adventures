@@ -19,7 +19,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-import pytest
+from _harness import CaptureFixture
 
 # The spec file lives alongside the main script.
 SPEC_FILE = str(Path(__file__).parent.parent / "tee.json")
@@ -152,7 +152,7 @@ class TestVersionFlag:
 class TestTeeCopy:
     """Test the tee_copy function directly."""
 
-    def test_copy_to_stdout_only(self, capsys: pytest.CaptureFixture[str]) -> None:
+    def test_copy_to_stdout_only(self, capsys: CaptureFixture[str]) -> None:
         """With no output files, tee_copy should just write to stdout."""
         sys.path.insert(0, str(Path(__file__).parent.parent))
         from tee_tool import tee_copy

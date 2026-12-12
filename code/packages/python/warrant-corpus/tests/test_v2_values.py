@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import hashlib
 
-import pytest
+import _harness as pytest
 
 from coding_adventures_warrant_corpus.v2.errors import Refusal
 from coding_adventures_warrant_corpus.v2.semantics import STANDARD

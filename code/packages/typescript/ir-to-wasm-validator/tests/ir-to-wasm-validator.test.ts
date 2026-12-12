@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import { IrProgram, IrOp, imm, lbl } from "@coding-adventures/compiler-ir";
 
 import { validate, VERSION, WasmIrValidator } from "../src/index.js";
@@ -28,7 +28,7 @@ describe("validate", () => {
 
   it("exposes a VERSION string", () => {
     expect(typeof VERSION).toBe("string");
-    expect(VERSION).toMatch(/^\d+\.\d+\.\d+/);
+    expect(/^\d+\.\d+\.\d+/.test(VERSION)).toBe(true);
   });
 
   it("WasmIrValidator can be instantiated directly", () => {

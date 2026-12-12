@@ -118,8 +118,8 @@ outside [0, 1]; these are clamped during sRGB re-encoding.
 ## Running tests
 
 ```bash
-npm install
-npx vitest run --coverage
+npm ci
+npm test
 ```
 
 ## License

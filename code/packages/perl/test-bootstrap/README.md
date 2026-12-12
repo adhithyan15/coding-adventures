@@ -82,7 +82,12 @@ print "$_\n" for @{ $verdict->{lines} };   # not ok 1 - my/target [fuzz-crash:3a
 * **Coverage** is what the target reports through the handle (`$h->edge($id)`). The debugger
   hooks (`Devel::*`, `$^P`, `DB::DB`) are deliberately not used: 10x to 50x slower, one global
   slot shared with the coverage gate, and a target can silently drop them (spec section 4.2).
-* **Isolation** is one `Safe::call` per execution under a one-shot `Time::HiRes::alarm`.
+* **Isolation** is one `Safe::call` per execution under a one-shot alarm. The executor uses
+  `Time::HiRes::alarm` where implemented and otherwise rounds up to `CORE::alarm`'s whole
+  seconds. On Win32 the core alarm can set a timer but always returns zero, so the executor
+  cannot recover or restore a caller's remaining interval there. Tests skip only the
+  caller-deadline assertions that require this query; engine timeout and tamper checks still
+  use the available alarm path.
   Perl delivers signals between ops, so a **single long op (a huge `x`, a pathological regex)
   is not interruptible**, and a target that catches the alarm's exception in an unbounded loop
   cannot be stopped in-process; the CI job timeout is the backstop (an out-of-process runner is
@@ -126,17 +131,63 @@ Not contained: `exit`, `exec`, `fork` and `kill` inside a property, and a labell
 `last OUTER` aimed at the caller's loop. The redacted `repro-fnv` is a non-secret
 fingerprint, not a commitment.
 
+## Level 0 Bootstrap Harness & Level 1 Matchers (TF01q)
+
+In addition to the L2 PBT and Fuzz engines, this package implements the Perl lane of the
+Level 0 bootstrap harness ([TF01q](../../../specs/TF01q-perl-test-bootstrap.md), child of
+[TF01](../../../specs/TF01-bootstrap-harness.md)) and Level 1 `expect()` matchers:
+
+- **TFV v1 AST, Parser & Canonical Encoder (`Tfv`)**: `parse_file`, `encode_value`,
+  `encode_record`, and `encode_file` alongside the existing `validate`/`valid` gate,
+  enforcing 64-level nesting limits, 1,000-digit integers, strict UTF-8, and duplicate-key
+  rejection via `values_equal`.
+- **Verdict Core (`Verdict`)**: bit-exact IEEE-754 float64 comparison via big-endian
+  `pack('d>', ...)` / `unpack('Q>', ...)` (`-0.0 != +0.0`, all NaN payloads equal),
+  `values_equal`, `deep_equal`, `error_is`, `to_value`, and the closed 15-ID failure
+  vocabulary (`is_registered_failure_id`).
+- **Deterministic Runner (`Harness`, `Prng`)**: UTF-8 byte sorting + `SplitMix64`
+  Fisher-Yates (`shuffle_order`), isolated per-test sub-seeds, `Safe::call` / `eval {}`
+  panic/die/escape containment without leaking error text into TAP, upfront flushed `1..N`,
+  YAML double-quoted scalar escaping (`yaml_quote`), serialization-boundary
+  `Bail out! invalid failure id`, CLI flags (`--seed`, `--sabotage always-pass`,
+  `--nocapture`, exit 2 on usage errors), and `LANE = 'perl'`.
+- **Level 1 Matchers (`Expect`)**: `expect($actual)` with `not` negation (`to_be`,
+  `to_equal`, `to_strict_equal`, `to_be_truthy`, `to_be_falsy`, `to_be_null`,
+  `to_be_defined`, `to_be_undefined`, `to_be_nan`, `to_be_instance_of`, ordering,
+  `to_be_close_to`, `to_contain`, `to_have_length`, `to_throw`).
+- **Self-Corpus (`SelfCorpus`, `bin/self_corpus_runner.pl`)**: replays all 85 cases in
+  `code/specs/fixtures/test-bootstrap-v1/cases.tfv` and supports `--sabotage always-pass`
+  verified externally via `code/scripts/warrant_negctl.py`.
+
+```perl
+use CodingAdventures::TestBootstrap;
+use CodingAdventures::TestBootstrap::Expect qw(expect);
+
+my $suite = CodingAdventures::TestBootstrap::Harness::Suite->new();
+$suite->add( 'math/add', sub {
+    my ($ctx) = @_;
+    return $ctx->deep_equal(
+        CodingAdventures::TestBootstrap::Verdict::to_value( 2 + 2 ),
+        CodingAdventures::TestBootstrap::Verdict::to_value(4),
+    );
+} );
+exit CodingAdventures::TestBootstrap::Harness::run_main( $suite, \@ARGV );
+```
+
 ## Modules
 
 `Int`, `Prng`, `Limits`, `FailureIds`, `Hooks`, `Safe`, `Budget`, `Gen`, `Gens`,
-`Shrink`, `Runner`, `Canon`, `StrictJson`, `Values`, `Tfv`, `Corpus`, all under
+`Shrink`, `Runner`, `Canon`, `StrictJson`, `Values`, `Tfv`, `Corpus`, `Verdict`,
+`Harness`, `Expect`, `SelfCorpus`, and `Fuzz::*`, all under
 `CodingAdventures::TestBootstrap::`.
 
 ## Testing
 
 ```text
 cpanm --installdeps --quiet .
-prove -l -v t/
+prove -Ilib -v t/
+perl -Ilib bin/self_corpus_runner.pl
+python3 ../../../scripts/warrant_negctl.py -- perl -Ilib bin/self_corpus_runner.pl --sabotage always-pass
 ```
 
 `t/08-corpus.t` replays `code/specs/fixtures/pbt-v1/cases.json` and runs a negative

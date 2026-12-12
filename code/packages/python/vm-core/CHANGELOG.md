@@ -6,6 +6,10 @@ All notable changes to this package will be documented in this file.
 
 ## [Unreleased]
 
+### Changed
+
+- Migrated test runner from `pytest` / `pytest-cov` to `coding_adventures_test_bootstrap` TAP v14 runner (`tests/run_tests.py` + `tests/_harness.py`).
+
 ### Added — VMCOND00 Phase 4: Restart chain (Layer 4) + Exit-point chain (Layer 5)
 
 Implements VMCOND00 Layers 4 and 5 — named restarts and non-local exits — in

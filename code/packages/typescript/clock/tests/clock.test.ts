@@ -6,7 +6,7 @@
  * division, and multi-phase generation.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import {
   Clock,
   ClockDivider,

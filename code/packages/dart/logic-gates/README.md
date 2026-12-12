@@ -75,5 +75,9 @@ void main() {
 
 ```sh
 dart pub get
-dart test
+dart run test/combinational_test.dart
+dart run test/gates_exhaustive_test.dart
+dart run test/gates_test.dart
+dart run test/hardening_test.dart
+dart run test/sequential_test.dart
 ```

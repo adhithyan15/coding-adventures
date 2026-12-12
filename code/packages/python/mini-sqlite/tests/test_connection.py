@@ -1,8 +1,7 @@
 """Connection behaviour — lifecycle, transactions, context manager."""
 
-import pytest
-
 import mini_sqlite
+from _harness import raises
 
 
 def test_cursor_returns_new_cursor():
@@ -21,11 +20,11 @@ def test_close_is_idempotent():
 def test_closed_connection_rejects_operations():
     conn = mini_sqlite.connect(":memory:")
     conn.close()
-    with pytest.raises(mini_sqlite.ProgrammingError):
+    with raises(mini_sqlite.ProgrammingError):
         conn.cursor()
-    with pytest.raises(mini_sqlite.ProgrammingError):
+    with raises(mini_sqlite.ProgrammingError):
         conn.commit()
-    with pytest.raises(mini_sqlite.ProgrammingError):
+    with raises(mini_sqlite.ProgrammingError):
         conn.rollback()
 
 
@@ -72,7 +71,7 @@ def test_context_manager_rolls_back_on_exception():
     conn = mini_sqlite.connect(":memory:")
     conn.execute("CREATE TABLE t (x INTEGER)")
     conn.commit()
-    with pytest.raises(RuntimeError), conn:  # noqa: SIM117
+    with raises(RuntimeError), conn:  # noqa: SIM117
         conn.execute("INSERT INTO t VALUES (99)")
         raise RuntimeError("boom")
     rows = conn.execute("SELECT * FROM t").fetchall()

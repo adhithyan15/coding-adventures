@@ -2,15 +2,28 @@
 
 from __future__ import annotations
 
-import pytest
+from _harness import fixture, raises
 
 from mos6502_gatelevel.decoder import (
-    ABS, ABX, ABY, ACC, IMP, IMM, IND, INX, INY, REL, ZP, ZPX, ZPY,
-    Decoder6502, DecodedInstruction,
+    ABS,
+    ABX,
+    ABY,
+    ACC,
+    IMM,
+    IMP,
+    IND,
+    INX,
+    INY,
+    REL,
+    ZP,
+    ZPX,
+    ZPY,
+    DecodedInstruction,
+    Decoder6502,
 )
 
 
-@pytest.fixture()
+@fixture()
 def dec():
     return Decoder6502()
 
@@ -27,7 +40,7 @@ class TestDecodedInstruction:
 
     def test_frozen(self):
         d = DecodedInstruction(opcode=0xA9, mnemonic="LDA", mode=IMM, mode_name="IMM")
-        with pytest.raises((AttributeError, TypeError)):
+        with raises((AttributeError, TypeError)):
             d.opcode = 0x00  # type: ignore[misc]
 
 
@@ -226,7 +239,7 @@ class TestDecode:
     def test_illegal_opcode_raises(self, dec):
         # Some illegal opcodes: 0x02, 0x12, 0x80, 0x89
         for illegal in [0x02, 0x12, 0x80, 0x89, 0xFF]:
-            with pytest.raises(ValueError, match="Illegal"):
+            with raises(ValueError, match="Illegal"):
                 dec.decode(illegal)
 
     def test_all_151_legal_opcodes_decode(self, dec):

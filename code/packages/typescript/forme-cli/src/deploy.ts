@@ -31,7 +31,11 @@ import {
 
 const BUNDLE_MAGIC = Buffer.from("FORME-CONTENT-BUNDLE-V1\n", "ascii");
 const MAX_CONFIG_BYTES = 1024 * 1024;
-const MAX_INLINE_BYTES = 128 * 1024 * 1024;
+// The inline bundle is one JSON object whose values are base64 (4/3 inflation)
+// of every unique file in the site, so it must hold a whole site deploy. 384 MiB
+// fits a 256 MiB site (the forme-emit-site-fs cap) as ~342 MiB of base64 plus
+// keys, and stays under V8's ~512 MiB string limit.
+const MAX_INLINE_BYTES = 384 * 1024 * 1024;
 
 interface DistTreeArtifact {
   readonly variant: { readonly kind: "dist-tree" };

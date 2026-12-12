@@ -1,63 +1,88 @@
 using CodingAdventures.GrammarTools;
+using CodingAdventures.TestBootstrap.L0;
+using static CodingAdventures.TestBootstrap.L0.Assertions;
 
 namespace CodingAdventures.GrammarTools.Tests;
 
-public class GrammarToolsTests
+public static class GrammarToolsTests
 {
-    [Fact]
-    public void TokenGrammarParser_ParsesSections()
+    public static int Main(string[] args)
     {
-        var grammar = TokenGrammarParser.Parse("""
-            NUMBER = /[0-9]+/
-            PLUS = "+"
-            skip:
-              WS = /[ \t]+/
-            keywords:
-              if
-            reserved:
-              class
-            errors:
-              BAD = /.+/
-            """);
-
-        Assert.Equal(2, grammar.Definitions.Count);
-        Assert.Single(grammar.SkipDefinitions!);
-        Assert.Single(grammar.Keywords);
-        Assert.Single(grammar.ReservedKeywords!);
-        Assert.Single(grammar.ErrorDefinitions!);
+        Suite suite = new();
+        Register(suite);
+        return RunMain.Run(suite, args);
     }
 
-    [Fact]
-    public void TokenGrammarParser_AllowsArrowLiteral()
+    private static void Check(Suite suite, string id, Action body)
     {
-        var grammar = TokenGrammarParser.Parse("""
-            escapes: none
-            case_sensitive: false
-            skip:
-              WS = /[ \t]+/
-            TRIGGER = "->"
-            NAME = /[a-z]+/ -> IDENT
-            """);
-
-        Assert.Equal("none", grammar.EscapeMode);
-        Assert.False(grammar.CaseSensitive);
-        Assert.True(grammar.CaseInsensitive);
-        Assert.Single(grammar.SkipDefinitions!);
-        Assert.Equal("->", grammar.Definitions[0].Pattern);
-        Assert.Null(grammar.Definitions[0].Alias);
-        Assert.Equal("IDENT", grammar.Definitions[1].Alias);
+        suite.Add(id, _ =>
+        {
+            try
+            {
+                body();
+                return Verdict.Pass;
+            }
+            catch (AssertionFailedException ex)
+            {
+                return Verdict.Fail(ex.FailureId, ex.Message);
+            }
+        });
     }
 
-    [Fact]
-    public void ParserGrammarParser_ParsesCoreForms()
+    public static void Register(Suite suite)
     {
-        var grammar = ParserGrammarParser.Parse("""
-            program = { statement } ;
-            statement = NAME | NUMBER | [ STRING ] | &NAME NAME | !PLUS NUMBER | { NUMBER // COMMA } ;
-            """);
+        Check(suite, "grammar-tools/token-grammar-parser-parses-sections", () =>
+        {
+            var grammar = TokenGrammarParser.Parse("""
+                NUMBER = /[0-9]+/
+                PLUS = "+"
+                skip:
+                  WS = /[ \t]+/
+                keywords:
+                  if
+                reserved:
+                  class
+                errors:
+                  BAD = /.+/
+                """);
 
-        Assert.Equal(2, grammar.Rules.Count);
-        Assert.Equal("program", grammar.Rules[0].Name);
-        Assert.Equal("statement", grammar.Rules[1].Name);
+            Expect(grammar.Definitions).ToHaveLength(2);
+            Expect(grammar.SkipDefinitions!).ToHaveLength(1);
+            Expect(grammar.Keywords).ToHaveLength(1);
+            Expect(grammar.ReservedKeywords!).ToHaveLength(1);
+            Expect(grammar.ErrorDefinitions!).ToHaveLength(1);
+        });
+
+        Check(suite, "grammar-tools/token-grammar-parser-allows-arrow-literal", () =>
+        {
+            var grammar = TokenGrammarParser.Parse("""
+                escapes: none
+                case_sensitive: false
+                skip:
+                  WS = /[ \t]+/
+                TRIGGER = "->"
+                NAME = /[a-z]+/ -> IDENT
+                """);
+
+            Expect(grammar.EscapeMode).ToBe("none");
+            Expect(grammar.CaseSensitive).ToBeFalse();
+            Expect(grammar.CaseInsensitive).ToBeTrue();
+            Expect(grammar.SkipDefinitions!).ToHaveLength(1);
+            Expect(grammar.Definitions[0].Pattern).ToBe("->");
+            Expect(grammar.Definitions[0].Alias).ToBeNull();
+            Expect(grammar.Definitions[1].Alias).ToBe("IDENT");
+        });
+
+        Check(suite, "grammar-tools/parser-grammar-parser-parses-core-forms", () =>
+        {
+            var grammar = ParserGrammarParser.Parse("""
+                program = { statement } ;
+                statement = NAME | NUMBER | [ STRING ] | &NAME NAME | !PLUS NUMBER | { NUMBER // COMMA } ;
+                """);
+
+            Expect(grammar.Rules).ToHaveLength(2);
+            Expect(grammar.Rules[0].Name).ToBe("program");
+            Expect(grammar.Rules[1].Name).ToBe("statement");
+        });
     }
 }

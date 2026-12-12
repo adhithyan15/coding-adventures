@@ -1,0 +1,14 @@
+# BVM-VER-01: a single public free-function binding. The model-only U16 lemma is
+# separate from the real-export evidence. There are no subject forall claims, so
+# the native generator registers table, examples and lemma suites; no fuzz suite
+# exists for this evidence shape.
+package board_vm_protocol
+revision 0.1.0
+spec code/specs/board-vm-protocol.warrant
+output code/packages/rust/board-vm-protocol/tests/generated/warrant_evidence.rs
+seed 0x4256_4d31_315f_4352
+property_cases 256
+fuzz_iterations 5000
+negctl_fuzz_iterations 1000
+exhaustive_budget 65536
+op crc16_ccitt_false export=crc16_ccitt_false ret=u16 faults=flip-result-bit

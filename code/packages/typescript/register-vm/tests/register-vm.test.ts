@@ -21,7 +21,7 @@
  * Plus additional tests for broader opcode coverage.
  */
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it } from '@coding-adventures/test-bootstrap';
 import {
   Opcode,
   RegisterVM,
@@ -37,7 +37,7 @@ import {
   getSlot,
   setSlot,
 } from '../src/index.js';
-import type { CodeObject, RegisterInstruction } from '../src/index.js';
+import type { CodeObject, RegisterInstruction, VMValue } from '../src/index.js';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Helpers
@@ -56,12 +56,14 @@ function instrFb(opcode: Opcode, feedbackSlot: number, ...operands: number[]): R
 /** Build a minimal CodeObject from an instruction list. */
 function code(
   instructions: RegisterInstruction[],
-  opts: Partial<Omit<CodeObject, 'instructions'>> = {},
+  opts: Partial<Omit<CodeObject, 'instructions' | 'constants'>> & {
+    constants?: (VMValue | CodeObject)[];
+  } = {},
 ): CodeObject {
   return {
     name: opts.name ?? 'test',
     instructions,
-    constants: opts.constants ?? [],
+    constants: (opts.constants ?? []) as VMValue[],
     names: opts.names ?? [],
     registerCount: opts.registerCount ?? 8,
     feedbackSlotCount: opts.feedbackSlotCount ?? 4,
@@ -632,7 +634,7 @@ describe('STACK_CHECK — stack overflow detection', () => {
     const result = vm.execute(outerCode);
 
     expect(result.error).not.toBeNull();
-    expect(result.error!.message).toMatch(/maximum call stack/i);
+    expect(/maximum call stack/i.test(result.error!.message)).toBe(true);
   });
 });
 
@@ -1116,7 +1118,7 @@ describe('Error handling', () => {
       ]),
     );
     expect(result.error).not.toBeNull();
-    expect(result.error!.message).toMatch(/not a function/i);
+    expect(/not a function/i.test(result.error!.message)).toBe(true);
   });
 
   it('THROW produces a VM error', () => {
@@ -1140,7 +1142,7 @@ describe('Error handling', () => {
       code([{ opcode: 0xde, operands: [], feedbackSlot: null }]),
     );
     expect(result.error).not.toBeNull();
-    expect(result.error!.message).toMatch(/unknown opcode/i);
+    expect(/unknown opcode/i.test(result.error!.message)).toBe(true);
   });
 });
 
@@ -1283,7 +1285,7 @@ describe('CONSTRUCT opcode', () => {
       ]),
     );
     expect(result.error).not.toBeNull();
-    expect(result.error!.message).toMatch(/not a constructor/i);
+    expect(/not a constructor/i.test(result.error!.message)).toBe(true);
   });
 });
 
@@ -1644,7 +1646,7 @@ describe('Iterator protocol', () => {
       ]),
     );
     expect(result.error).not.toBeNull();
-    expect(result.error!.message).toMatch(/not iterable/i);
+    expect(/not iterable/i.test(result.error!.message)).toBe(true);
   });
 
   it('CALL_ITERATOR_STEP with non-iterator is a no-op', () => {

@@ -2,6 +2,7 @@
 
 ## Unreleased - 2026-08-26
 
+- Migrated test runner from `pytest` / `pytest-cov` to `coding_adventures_test_bootstrap` TAP v14 runner (`tests/run_tests.py` + `tests/_harness.py`) and added `BUILD_windows`.
 - Execute all 26 normative Vigenere fixture objects through the generated native consumer.
 - Align Vigenere transforms and cryptanalysis with CR03 ASCII, limit, ordering, 90%-threshold, tie, and exact-key-length behavior.
 - Add direct native regressions for Unicode pass-through, preflight limits, and deterministic low-signal analysis.

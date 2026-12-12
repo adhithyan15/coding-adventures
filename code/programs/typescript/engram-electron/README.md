@@ -17,11 +17,26 @@ engram-electron/     ← this package
     tsconfig.json
   electron-builder.yml
   package.json       electron + electron-builder only; no React/Vite deps
-  BUILD              builds engram-app first, then compiles main process
+  BUILD              builds engram-app first, compiles main process, runs tests
+  BUILD_windows      Windows equivalent of BUILD
+  tests/             node --test unit and dependency-security tests
   renderer/          ← git-ignored; populated by BUILD step
   dist-electron/     ← git-ignored; compiled main.js
   release/           ← git-ignored; electron-builder output
 ```
+
+## Testing & security
+
+```bash
+cd code/programs/typescript/engram-electron
+npm ci --quiet
+npm run build
+npm test
+npm audit
+```
+
+- Uses Node's native test runner (`node --test`) with coverage (`--experimental-test-coverage` at >=80% line threshold); no `vitest` dependency.
+- `package.json` pins `"overrides": { "minimatch@>=7.0.0 <11.0.1": "^11.0.9" }` to patch `GHSA-g3hv-75wg-m249` in `electron-builder` transitive dependencies, and `tests/dependency-security.test.mjs` asserts both the `minimatch` override/lockfile and `electron >= 43.8.1` (`GHSA-jr5w-w6x2-84p9`).
 
 ## Development workflow
 

@@ -1,8 +1,36 @@
 # Changelog
 
+## Unreleased
+
+- **VOS-D189:** CC11 recognizes only a checked natural `(Out, Impl)` successor as eligible for `tuple1-field-flip-last`; it requires the exact fault and a contract-owned exhaustive claim with `attack=<same operation>`. The legacy successor census and `field-flip-last` rule remain unchanged for every other successor shape.
+- **VOS-D171b foundation:** add a library API that validates D171a once, derives checked role metadata and a bounded Rust-token view from the same snapshot bytes, and captures sibling contract metadata through the bounded path reader. Dependency digests are fingerprinted. No CLI command or evidence-manifest wire change is added.
+- **VOS-D171b dependency admission:** the same pure GD05 implementation-kind, contract, and obligation checks now validate both `inputs::load` and captured adapter metadata. Cargo identity checks retain table-header syntax, require unique package/direct-dependency fields, and refuse `[[package]]` or array-table dependency lookalikes. Windows filesystem reads now refuse reparse points and open files with `FILE_FLAG_OPEN_REPARSE_POINT`; a native junction regression guards the captured-contract path.
+- **VOS-D171b paired fixture:** add a generated natural `(Out, State)` writer fixture and a closed descriptor that pins its Warrant roles, exact trait-wrapper source tokens, and contract configuration. A successful descriptor match labels only the fixture's `B = 8` getter/example; the base snapshot stays unlabelled and existing split-wrapper adopters remain unsupported.
+- **VOS-D194 descriptor metadata:** reviewed descriptors pin the exact implementation kind and canonical ordered component obligations. Matching requires the same captured dependency snapshot even without a configuration label, checks these metadata pins before the optional config join, and fingerprints them in the D171b reviewed-match v2 record. Generic D171a host validation and generic host/dependency fingerprints remain unchanged.
+- **VOS-D198 role binding join:** reviewed role pins now require the exact operation-to-export mapping from the same parsed binding snapshot before pinned source-body checks or reviewed-role credit. Controls cover missing operations, wrong exports, and an existing sibling wrapper with the pinned body; no descriptor registry, host schema, evidence manifest, or accepted artifact changes.
+- **VOS-D173:** The Windows CC08 junction test uses a fixed `cmd.exe` tail and typed environment paths, reports creation diagnostics, asserts the reparse point, and reads the intended external bytes before the refusal checks. Its scratch path exercises shell metacharacters.
+- **VOS-D021a:** plan validation now requires exact `attack=<op>` membership for the new tuple/record faults and checks that the selected claim or example directly calls that operation; generated Unix and Windows sabotage commands retain their exact positive TAP-id target.
+- Add `CC13` to require a crate-root arithmetic-side-effects lint on every component kind, including contracts; reject comment, cfg, nested-attribute and scoped-waiver spoofs.
+- **VOS-D165:** `gen-build` now passes the exact positive claim/example TAP id (from the parsed Warrant module and sabotage plan) to `warrant_negctl.py`; `check-component` requires this in both canonical BUILD variants.
+- **VOS-D165:** `check-component` tests pin exact TAP descriptions and reject a passing, missing, duplicate, TODO/SKIP, prefix-sibling, or wrong-module target while preserving the generic checker mode.
+
 All notable changes to this package are documented here.
 
 ## [0.1.0] - Unreleased
+
+### Added (VOS-D158, common-part isolation slice)
+
+- `check-contract` and `gen-contract` independently type-check `warrant/contract.part` without generated `cfg_<KEY>` models before running the existing combined contract-and-lemmas check. An unused reference to an evaluator-only config helper now fails with CK02, matching the fact that `gen-doc` embeds the shared part without that preamble. The config-dependent lemmas and their V-1/V+1 checks remain unchanged. This does not type-check operation-bound tier obligation parts; reusable declaration contexts for those remain queued.
+- Regression: `ck02_contract_part_cannot_depend_on_the_generated_config_preamble` verifies both commands reject an unused `cfg_N()` reference and that a failed generation leaves `warrant/lemmas.table` unchanged.
+### Fixed (VOS-D162, evidence-manifest path safety)
+
+- `check-component` now validates the full parent chain of `evidence/test-manifest.json`, including Windows reparse points, before CC08 reads it.
+- `gen-build` replaces shell `rm`/`del` with the fixed-target `vos-link clear-evidence .` command in both BUILD variants. The command only removes the component's manifest and is safe when the parent or file is missing.
+- Added CLI coverage for the fixed target and parent-link CC08 coverage; generated BUILD assertions now require the safe cleanup command.
+
+### Changed (VOS-D163)
+
+- Generated full positive evidence, filtered sabotage, and tolerance-script commands use the command-scoped Cargo test profile `--config profile.test.opt-level=3` in both BUILD templates. Unit, behavior, doc, and coverage commands retain their existing profiles; the test profile's default debug assertions and overflow checks remain enabled.
 
 ### Added (VOS-040c, VOS31 section 10)
 

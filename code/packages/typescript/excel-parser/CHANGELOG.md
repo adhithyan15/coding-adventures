@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.1
+
+- Migrate test suite from Vitest to `@coding-adventures/test-bootstrap` and native `node --test --experimental-transform-types` with `tests/resolve-ts.mjs` and `--experimental-test-coverage` (`--test-coverage-lines=80`, excluding `src/_grammar.ts`)
+
 ## 0.2.0
 
 - **Browser-safe**: `parseExcelFormula` now consumes the grammar from the

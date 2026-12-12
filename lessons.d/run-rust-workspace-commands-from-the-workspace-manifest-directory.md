@@ -1,3 +1,7 @@
+---
+category: Rust
+---
+
 # Run Rust workspace commands from the workspace manifest directory
 
 The repository's Rust packages are not governed by a Cargo workspace manifest

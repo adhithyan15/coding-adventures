@@ -1,3 +1,7 @@
+---
+category: Cross-platform & Windows BUILD_windows
+---
+
 # Windows cmd subprocess executable paths need native backslashes
 
 A Python validation helper passed `C:/Windows/System32/cmd.exe` as argv[0]

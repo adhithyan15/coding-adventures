@@ -4,14 +4,53 @@ from __future__ import annotations
 
 import json
 import random
+import re
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
-import pytest
-
 import network_stack.network_simulation as simulation
 from network_stack import DeterministicLink, LinkImpairment
+
+
+@contextmanager
+def raises(error_type: type[Exception], match: str | None = None) -> Iterator[None]:
+    """Assert an exception using only the standard library."""
+    try:
+        yield
+    except error_type as exc:
+        if match is not None:
+            assert re.search(match, str(exc)), f"{exc!r} does not match {match!r}"
+    else:
+        raise AssertionError(f"expected {error_type.__name__}")
+
+
+@contextmanager
+def patched_constants() -> Iterator[_Patch]:
+    """Restore module constants even when a test assertion fails."""
+    patcher = _Patch()
+    try:
+        yield patcher
+    finally:
+        patcher.undo()
+
+
+class _Patch:
+    """Small fixture helper that restores patched module constants."""
+
+    def __init__(self) -> None:
+        self._originals: list[tuple[object, str, object]] = []
+
+    def setattr(self, target: object, name: str, value: object) -> None:
+        self._originals.append((target, name, getattr(target, name)))
+        setattr(target, name, value)
+
+    def undo(self) -> None:
+        for target, name, value in reversed(self._originals):
+            setattr(target, name, value)
+        self._originals.clear()
 
 
 def _fixture_dir() -> Path:
@@ -95,7 +134,7 @@ def test_shared_invalid_scenarios_are_rejected_without_state_changes() -> None:
             _run_operation(link, setup)
         operation = case["operation"]
         before = (link.now, link.pending_copies, link.trace)
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             if case["id"] == "mutable_frame":
                 link.send("a", bytearray(b"\x00"))  # type: ignore[arg-type]
             elif operation["op"] == "advance":
@@ -141,7 +180,7 @@ def test_pending_limit_rejects_send_atomically_and_drop_needs_no_queue_space() -
     link = DeterministicLink()
     link.send_a(b"x", LinkImpairment(copies=simulation.MAX_COPIES))
     before = (link.pending_copies, link.trace)
-    with pytest.raises(ValueError, match="pending copy limit"):
+    with raises(ValueError, match="pending copy limit"):
         link.send_b(b"y", LinkImpairment(copies=simulation.MAX_COPIES))
     assert (link.pending_copies, link.trace) == before
     link.send_b(b"dropped", LinkImpairment(drop=True, copies=2))
@@ -149,63 +188,56 @@ def test_pending_limit_rejects_send_atomically_and_drop_needs_no_queue_space() -
     assert link.trace[-1].sequence == 1
 
 
-def test_aggregate_pending_and_trace_byte_limits_reject_atomically(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    link = DeterministicLink()
-    monkeypatch.setattr(simulation, "MAX_PENDING_FRAME_BYTES", 3)
-    link.send_a(b"ab")
-    before = (link.pending_copies, link.trace)
-    with pytest.raises(ValueError, match="pending frame byte limit"):
-        link.send_a(b"cd", LinkImpairment(copies=2))
-    assert (link.pending_copies, link.trace) == before
+def test_aggregate_pending_and_trace_byte_limits_reject_atomically() -> None:
+    with patched_constants() as monkeypatch:
+        link = DeterministicLink()
+        monkeypatch.setattr(simulation, "MAX_PENDING_FRAME_BYTES", 3)
+        link.send_a(b"ab")
+        before = (link.pending_copies, link.trace)
+        with raises(ValueError, match="pending frame byte limit"):
+            link.send_a(b"cd", LinkImpairment(copies=2))
+        assert (link.pending_copies, link.trace) == before
 
-    monkeypatch.setattr(simulation, "MAX_TRACE_FRAME_HEX_BYTES", 3)
-    link.advance_to(0)
-    with pytest.raises(ValueError, match="trace frame byte limit"):
-        link.receive_b()
-    assert (link.pending_copies, link.trace) == before
+        monkeypatch.setattr(simulation, "MAX_TRACE_FRAME_HEX_BYTES", 3)
+        link.advance_to(0)
+        with raises(ValueError, match="trace frame byte limit"):
+            link.receive_b()
+        assert (link.pending_copies, link.trace) == before
 
 
-def test_trace_limit_rejects_send_and_receive_atomically(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    link = DeterministicLink()
-    link.send_a(b"ready")
-    monkeypatch.setattr(simulation, "MAX_TRACE_EVENTS", len(link.trace))
-    before = (link.pending_copies, link.trace)
-    with pytest.raises(ValueError, match="trace event limit"):
-        link.receive_b()
-    assert (link.pending_copies, link.trace) == before
-    with pytest.raises(ValueError, match="trace event limit"):
-        link.send_a(b"unaccepted")
-    assert (link.pending_copies, link.trace) == before
+def test_trace_limit_rejects_send_and_receive_atomically() -> None:
+    with patched_constants() as monkeypatch:
+        link = DeterministicLink()
+        link.send_a(b"ready")
+        monkeypatch.setattr(simulation, "MAX_TRACE_EVENTS", len(link.trace))
+        before = (link.pending_copies, link.trace)
+        with raises(ValueError, match="trace event limit"):
+            link.receive_b()
+        assert (link.pending_copies, link.trace) == before
+        with raises(ValueError, match="trace event limit"):
+            link.send_a(b"unaccepted")
+        assert (link.pending_copies, link.trace) == before
 
 
 def test_frame_size_and_sequence_limits_are_enforced() -> None:
     link = DeterministicLink()
-    with pytest.raises(ValueError, match="frame exceeds"):
+    with raises(ValueError, match="frame exceeds"):
         link.send_a(b"x" * (simulation.MAX_FRAME_BYTES + 1))
     assert link.trace == ()
     link._next_sequence = simulation.MAX_SEQUENCE + 1
-    with pytest.raises(ValueError, match="sequence limit"):
+    with raises(ValueError, match="sequence limit"):
         link.send_a(b"x")
     assert link.trace == ()
 
 
-@pytest.mark.parametrize(
-    "endpoint",
-    [None, "", "A", "c", True],
-    ids=["none", "empty", "upper", "other", "bool"],
-)
-def test_invalid_endpoint_types_are_rejected(endpoint: object) -> None:
-    with pytest.raises(ValueError, match="endpoint"):
-        DeterministicLink().has_data(endpoint)  # type: ignore[arg-type]
+def test_invalid_endpoint_types_are_rejected() -> None:
+    for endpoint in (None, "", "A", "c", True):
+        with raises(ValueError, match="endpoint"):
+            DeterministicLink().has_data(endpoint)  # type: ignore[arg-type]
 
 
-@pytest.mark.parametrize(
-    "kwargs",
-    [
+def test_impairments_reject_bool_and_out_of_range_values() -> None:
+    for kwargs in (
         {"drop": 1},
         {"delay": True},
         {"delay": -1},
@@ -213,23 +245,19 @@ def test_invalid_endpoint_types_are_rejected(endpoint: object) -> None:
         {"copies": False},
         {"copies": 0},
         {"copies": simulation.MAX_COPIES + 1},
-    ],
-)
-def test_impairments_reject_bool_and_out_of_range_values(
-    kwargs: dict[str, object],
-) -> None:
-    with pytest.raises(ValueError):
-        LinkImpairment(**kwargs)  # type: ignore[arg-type]
+    ):
+        with raises(ValueError):
+            LinkImpairment(**kwargs)  # type: ignore[arg-type]
 
 
 def test_send_validation_does_not_consume_state() -> None:
     link = DeterministicLink()
     for frame in (bytearray(b"mutable"), memoryview(b"view"), "text"):
-        with pytest.raises(ValueError, match="immutable bytes"):
+        with raises(ValueError, match="immutable bytes"):
             link.send_a(frame)  # type: ignore[arg-type]
         assert link.trace == ()
         assert link.pending_copies == 0
-    with pytest.raises(ValueError, match="LinkImpairment"):
+    with raises(ValueError, match="LinkImpairment"):
         link.send_a(b"ok", object())  # type: ignore[arg-type]
     assert link.trace == ()
 
@@ -237,7 +265,7 @@ def test_send_validation_does_not_consume_state() -> None:
 def test_delivery_tick_overflow_is_rejected_atomically() -> None:
     link = DeterministicLink()
     link.advance_to(simulation.MAX_TICK)
-    with pytest.raises(ValueError, match="delivery tick"):
+    with raises(ValueError, match="delivery tick"):
         link.send_a(b"overflow", LinkImpairment(delay=1))
     assert link.now == simulation.MAX_TICK
     assert link.trace == ()
@@ -400,7 +428,7 @@ def test_generated_invalid_inputs_leave_state_unchanged() -> None:
             link._next_sequence,
             link.trace,
         )
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             if kind == 0:
                 link.advance_to(generator.choice(bad_ticks))  # type: ignore[arg-type]
             elif kind == 1:
@@ -430,101 +458,102 @@ def test_generated_invalid_inputs_leave_state_unchanged() -> None:
         assert after == before, f"seed={campaign_seed} attempt={attempt} mutated state"
 
 
-def test_generated_resource_caps_reject_without_partial_mutation(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_generated_resource_caps_reject_without_partial_mutation() -> None:
     """Run 128 seeded cases across queue-count, queue-byte, and trace caps."""
-    campaign_seed = 0xCA9170
-    generator = random.Random(campaign_seed)
+    with patched_constants() as monkeypatch:
+        campaign_seed = 0xCA9170
+        generator = random.Random(campaign_seed)
 
-    for attempt in range(32):
-        queue_limit = generator.randrange(4, 24)
-        monkeypatch.setattr(simulation, "MAX_PENDING_COPIES", queue_limit)
-        monkeypatch.setattr(simulation, "MAX_PENDING_FRAME_BYTES", 10_000)
-        monkeypatch.setattr(simulation, "MAX_TRACE_EVENTS", 10_000)
-        link = DeterministicLink()
-        while True:
-            before = (
-                link.pending_copies,
-                link._pending_frame_bytes,
-                link._next_sequence,
-                link.trace,
-            )
-            copies = generator.randrange(1, 5)
-            frame = generator.randbytes(generator.randrange(1, 5))
-            if before[0] + copies > queue_limit:
-                with pytest.raises(ValueError, match="pending copy limit"):
-                    link.send_a(frame, LinkImpairment(copies=copies))
-                assert (
+        for attempt in range(32):
+            queue_limit = generator.randrange(4, 24)
+            monkeypatch.setattr(simulation, "MAX_PENDING_COPIES", queue_limit)
+            monkeypatch.setattr(simulation, "MAX_PENDING_FRAME_BYTES", 10_000)
+            monkeypatch.setattr(simulation, "MAX_TRACE_EVENTS", 10_000)
+            link = DeterministicLink()
+            while True:
+                before = (
                     link.pending_copies,
                     link._pending_frame_bytes,
                     link._next_sequence,
                     link.trace,
-                ) == before, (
-                    f"seed={campaign_seed + attempt} queue cap partial mutation"
                 )
-                break
-            link.send_a(frame, LinkImpairment(copies=copies))
-        monkeypatch.undo()
+                copies = generator.randrange(1, 5)
+                frame = generator.randbytes(generator.randrange(1, 5))
+                if before[0] + copies > queue_limit:
+                    with raises(ValueError, match="pending copy limit"):
+                        link.send_a(frame, LinkImpairment(copies=copies))
+                    assert (
+                        link.pending_copies,
+                        link._pending_frame_bytes,
+                        link._next_sequence,
+                        link.trace,
+                    ) == before, (
+                        f"seed={campaign_seed + attempt} queue cap partial mutation"
+                    )
+                    break
+                link.send_a(frame, LinkImpairment(copies=copies))
 
-    for attempt in range(32):
-        byte_limit = generator.randrange(4, 80)
-        monkeypatch.setattr(simulation, "MAX_PENDING_COPIES", 10_000)
-        monkeypatch.setattr(simulation, "MAX_PENDING_FRAME_BYTES", byte_limit)
-        monkeypatch.setattr(simulation, "MAX_TRACE_EVENTS", 10_000)
-        link = DeterministicLink()
-        while True:
-            before = (
-                link.pending_copies,
-                link._pending_frame_bytes,
-                link._next_sequence,
-                link.trace,
-            )
-            frame = generator.randbytes(generator.randrange(1, 8))
-            if before[1] + len(frame) > byte_limit:
-                with pytest.raises(ValueError, match="pending frame byte limit"):
-                    link.send_b(frame)
-                assert (
+        for attempt in range(32):
+            byte_limit = generator.randrange(4, 80)
+            monkeypatch.setattr(simulation, "MAX_PENDING_COPIES", 10_000)
+            monkeypatch.setattr(simulation, "MAX_PENDING_FRAME_BYTES", byte_limit)
+            monkeypatch.setattr(simulation, "MAX_TRACE_EVENTS", 10_000)
+            link = DeterministicLink()
+            while True:
+                before = (
                     link.pending_copies,
                     link._pending_frame_bytes,
                     link._next_sequence,
                     link.trace,
-                ) == before, f"seed={campaign_seed + attempt} byte cap partial mutation"
-                break
-            link.send_b(frame)
-        monkeypatch.undo()
+                )
+                frame = generator.randbytes(generator.randrange(1, 8))
+                if before[1] + len(frame) > byte_limit:
+                    with raises(ValueError, match="pending frame byte limit"):
+                        link.send_b(frame)
+                    assert (
+                        link.pending_copies,
+                        link._pending_frame_bytes,
+                        link._next_sequence,
+                        link.trace,
+                    ) == before, (
+                        f"seed={campaign_seed + attempt} byte cap partial mutation"
+                    )
+                    break
+                link.send_b(frame)
 
-    for attempt in range(32):
-        trace_limit = generator.randrange(2, 12)
-        monkeypatch.setattr(simulation, "MAX_TRACE_EVENTS", trace_limit)
-        link = DeterministicLink()
-        for index in range(trace_limit):
-            link.send_a(bytes([index]), LinkImpairment(drop=True))
-        before = (link._next_sequence, link.trace, link.pending_copies)
-        with pytest.raises(ValueError, match="trace event limit"):
-            link.send_b(b"overflow", LinkImpairment(drop=True))
-        assert (link._next_sequence, link.trace, link.pending_copies) == before, (
-            f"seed={campaign_seed + attempt} trace cap partial mutation"
-        )
-        monkeypatch.undo()
+        for attempt in range(32):
+            trace_limit = generator.randrange(2, 12)
+            monkeypatch.setattr(simulation, "MAX_TRACE_EVENTS", trace_limit)
+            link = DeterministicLink()
+            for index in range(trace_limit):
+                link.send_a(bytes([index]), LinkImpairment(drop=True))
+            before = (link._next_sequence, link.trace, link.pending_copies)
+            with raises(ValueError, match="trace event limit"):
+                link.send_b(b"overflow", LinkImpairment(drop=True))
+            assert (link._next_sequence, link.trace, link.pending_copies) == before, (
+                f"seed={campaign_seed + attempt} trace cap partial mutation"
+            )
 
-    for attempt in range(32):
-        frame = generator.randbytes(generator.randrange(1, 16))
-        monkeypatch.setattr(simulation, "MAX_TRACE_FRAME_HEX_BYTES", len(frame) * 2 - 1)
-        link = DeterministicLink()
-        link.send_a(frame)
-        before = (
-            link.pending_copies,
-            link._pending_frame_bytes,
-            link._trace_frame_hex_bytes,
-            link.trace,
-        )
-        with pytest.raises(ValueError, match="trace frame byte limit"):
-            link.receive_b()
-        assert (
-            link.pending_copies,
-            link._pending_frame_bytes,
-            link._trace_frame_hex_bytes,
-            link.trace,
-        ) == before, f"seed={campaign_seed + attempt} trace-byte cap partial mutation"
-        monkeypatch.undo()
+        for attempt in range(32):
+            frame = generator.randbytes(generator.randrange(1, 16))
+            monkeypatch.setattr(
+                simulation, "MAX_TRACE_FRAME_HEX_BYTES", len(frame) * 2 - 1
+            )
+            link = DeterministicLink()
+            link.send_a(frame)
+            before = (
+                link.pending_copies,
+                link._pending_frame_bytes,
+                link._trace_frame_hex_bytes,
+                link.trace,
+            )
+            with raises(ValueError, match="trace frame byte limit"):
+                link.receive_b()
+            assert (
+                link.pending_copies,
+                link._pending_frame_bytes,
+                link._trace_frame_hex_bytes,
+                link.trace,
+            ) == before, (
+                f"seed={campaign_seed + attempt} trace-byte cap partial mutation"
+            )

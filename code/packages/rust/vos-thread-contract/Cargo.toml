@@ -1,0 +1,15 @@
+[package]
+name = "vos-thread-contract"
+version = "0.1.0"
+edition = "2021"
+description = "Reduced thread-table interface contract of the verified OS program (VOS-C02c, VOS12)"
+
+[lib]
+name = "vos_thread_contract"
+path = "src/lib.rs"
+
+[dependencies]
+
+[[test]]
+name = "trait_usable"
+path = "tests/trait_usable.rs"

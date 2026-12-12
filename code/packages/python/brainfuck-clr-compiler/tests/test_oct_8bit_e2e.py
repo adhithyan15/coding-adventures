@@ -61,7 +61,7 @@ expected GE-225 character.
 """
 from __future__ import annotations
 
-import pytest
+from _bootstrap_helpers import raises
 from cli_assembly_writer import CLIAssemblyConfig, write_cli_assembly
 from clr_vm_simulator import CLRVMStdlibHost, run_clr_entry_point
 from compiler_ir import (
@@ -148,7 +148,7 @@ class TestOctSyscallBehaviour:
 
         # The validator fires inside lower_ir_to_cil_bytecode() — no CIL bytes
         # are produced, no assembly is written, and no CLR VM is invoked.
-        with pytest.raises(CILBackendError, match=r"57|pre-flight"):
+        with raises(CILBackendError, match=r"57|pre-flight"):
             lower_ir_to_cil_bytecode(program, CILBackendConfig(syscall_arg_reg=4))
 
 

@@ -10,5 +10,6 @@
     "rootDir": "src",
     "declaration": true
   },
-  "include": ["src"]
+  "include": ["src/**/*.ts"],
+  "exclude": ["tests", "dist", "dist-test", "node_modules"]
 }

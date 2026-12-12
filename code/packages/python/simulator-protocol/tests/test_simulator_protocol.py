@@ -20,15 +20,17 @@ Tests are grouped by type:
 from __future__ import annotations
 
 import dataclasses
+import re
+from contextlib import contextmanager
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
-import pytest
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
 
 from simulator_protocol import ExecutionResult, Simulator, StepTrace
 
 if TYPE_CHECKING:
-    pass
+    from collections.abc import Callable, Iterator
 
 
 # ===========================================================================
@@ -138,25 +140,25 @@ class TestStepTrace:
     def test_step_trace_is_frozen(self) -> None:
         """StepTrace is immutable — mutations raise FrozenInstanceError."""
         trace = StepTrace(pc_before=0, pc_after=1, mnemonic="NOP", description="NOP @ 0x000")
-        with pytest.raises(dataclasses.FrozenInstanceError):
+        with _raises(dataclasses.FrozenInstanceError):
             trace.pc_before = 99  # type: ignore[misc]
 
     def test_step_trace_mnemonic_frozen(self) -> None:
         """Mnemonic field is also immutable."""
         trace = StepTrace(pc_before=0, pc_after=1, mnemonic="ADD R2", description="ADD R2 @ 0x000")
-        with pytest.raises(dataclasses.FrozenInstanceError):
+        with _raises(dataclasses.FrozenInstanceError):
             trace.mnemonic = "NOP"  # type: ignore[misc]
 
     def test_step_trace_description_frozen(self) -> None:
         """Description field is also immutable."""
         trace = StepTrace(pc_before=0, pc_after=1, mnemonic="LDM 7", description="LDM 7 @ 0x003")
-        with pytest.raises(dataclasses.FrozenInstanceError):
+        with _raises(dataclasses.FrozenInstanceError):
             trace.description = "changed"  # type: ignore[misc]
 
     def test_step_trace_pc_after_frozen(self) -> None:
         """pc_after field is also immutable."""
         trace = StepTrace(pc_before=0, pc_after=5, mnemonic="JUN 5", description="JUN 5 @ 0x000")
-        with pytest.raises(dataclasses.FrozenInstanceError):
+        with _raises(dataclasses.FrozenInstanceError):
             trace.pc_after = 0  # type: ignore[misc]
 
     def test_step_trace_equality(self) -> None:
@@ -247,7 +249,7 @@ class TestExecutionResult:
             error=None,
             traces=[],
         )
-        with pytest.raises(dataclasses.FrozenInstanceError):
+        with _raises(dataclasses.FrozenInstanceError):
             result.steps = 99  # type: ignore[misc]
 
     def test_execution_result_halted_frozen(self) -> None:
@@ -256,7 +258,7 @@ class TestExecutionResult:
         result: ExecutionResult[MockState] = ExecutionResult(
             halted=True, steps=1, final_state=state, error=None, traces=[]
         )
-        with pytest.raises(dataclasses.FrozenInstanceError):
+        with _raises(dataclasses.FrozenInstanceError):
             result.halted = False  # type: ignore[misc]
 
     def test_execution_result_traces_accessible(self) -> None:
@@ -435,5 +437,55 @@ class TestEndToEndLoop:
         """final_state is a frozen snapshot — mutations raise FrozenInstanceError."""
         sim = MockSimulator()
         result = sim.execute(bytes([0xD5, 0x01]))
-        with pytest.raises(dataclasses.FrozenInstanceError):
+        with _raises(dataclasses.FrozenInstanceError):
             result.final_state.accumulator = 0  # type: ignore[misc]
+
+
+@contextmanager
+def _raises(
+    exc_type: type[BaseException],
+    match: str | None = None,
+) -> Iterator[None]:
+    try:
+        yield
+    except exc_type as exc:
+        if match is not None and not re.search(match, str(exc)):
+            raise AssertionError(
+                f"Pattern {match!r} did not match {str(exc)!r}"
+            ) from exc
+        return
+    raise AssertionError(f"Expected {exc_type} to be raised")
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    """Adapt a plain assertion test function to a ``Suite`` callback."""
+
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def build_suite() -> Suite:
+    """Collect all simulator-protocol tests into a deterministic Suite."""
+    suite = Suite()
+    for attr_name, obj in list(globals().items()):
+        if attr_name.startswith("Test") and isinstance(obj, type):
+            for name, member in obj.__dict__.items():
+                if name.startswith("test_") and callable(member):
+
+                    def _call(cls: type[Any] = obj, method_name: str = name) -> None:
+                        getattr(cls(), method_name)()
+
+                    suite.add(f"{obj.__name__}.{name}", _wrap(_call))
+        elif attr_name.startswith("test_") and callable(obj):
+            suite.add(attr_name, _wrap(obj))
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))

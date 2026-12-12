@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-import pytest
+import re
+from collections.abc import Iterator
+from contextlib import contextmanager
 
 from aot_core.snapshot import (
     FLAG_VM_RUNTIME,
@@ -13,6 +15,22 @@ from aot_core.snapshot import (
     read,
     write,
 )
+
+
+@contextmanager
+def _raises(
+    exc_type: type[BaseException], *, match: str | None = None
+) -> Iterator[None]:
+    """Assert that the enclosed block raises ``exc_type`` (matching ``match``)."""
+    try:
+        yield
+    except exc_type as exc:
+        if match is not None and re.search(match, str(exc)) is None:
+            raise AssertionError(
+                f"exception {str(exc)!r} did not match {match!r}"
+            ) from exc
+        return
+    raise AssertionError(f"expected {exc_type.__name__} to be raised")
 
 # ---------------------------------------------------------------------------
 # Basic write / read roundtrip
@@ -101,20 +119,20 @@ class TestHeaderFormat:
 
 class TestReadErrors:
     def test_too_short_raises(self):
-        with pytest.raises(ValueError, match="too short"):
+        with _raises(ValueError, match="too short"):
             read(b"\x00" * 10)
 
     def test_bad_magic_raises(self):
         raw = write(b"")
         bad = b"BAD\x00" + raw[4:]
-        with pytest.raises(ValueError, match="bad magic"):
+        with _raises(ValueError, match="bad magic"):
             read(bad)
 
     def test_truncated_code_section_raises(self):
         code = b"\x01\x02\x03\x04"
         raw = write(code)
         # Chop 2 bytes from the code section.
-        with pytest.raises(ValueError, match="truncated"):
+        with _raises(ValueError, match="truncated"):
             read(raw[:-2])
 
     def test_truncated_iir_table_raises(self):
@@ -122,7 +140,7 @@ class TestReadErrors:
         iir = b"\xBB\xCC\xDD"
         raw = write(code, iir_table=iir)
         # Keep header + code but chop the IIR table.
-        with pytest.raises(ValueError, match="truncated"):
+        with _raises(ValueError, match="truncated"):
             read(raw[:HEADER_SIZE + len(code) + 1])
 
 

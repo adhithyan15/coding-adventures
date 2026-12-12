@@ -1,3 +1,7 @@
+---
+category: Native extensions & FFI
+---
+
 # ISO C (pre-C23) forbids implicit `T[N][M]` → `const T[N][M]`; clang allows it, gcc `-pedantic-errors` rejects it
 
 **Symptom:** A pure-ISO C package built clean on macOS (Apple clang) but failed

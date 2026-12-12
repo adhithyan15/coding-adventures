@@ -270,9 +270,7 @@ fn ghost_exports_are_exact_names_not_prefixes() {
     for evil in [
         "vos_ghost_alpha_evil",
         "vos_ghost_alpha_",
-        "vos_ghost_cfg_evil",
         "vos_ghost_alphaX",
-        "vos_ghost_cfg_nn",
     ] {
         check(
             ghost_with(&format!("    pub fn {evil}(s: Img) -> u8 {{ s.mask }}")),
@@ -280,11 +278,21 @@ fn ghost_exports_are_exact_names_not_prefixes() {
             evil,
         );
     }
-    for ok in ["vos_ghost_alpha", "vos_ghost_alpha_w", "vos_ghost_cfg_n"] {
+    for ok in ["vos_ghost_alpha", "vos_ghost_alpha_w"] {
         check(
             ghost_with(&format!("    pub fn {ok}(s: Img) -> u8 {{ s.mask }}")),
             Expect::Clean,
             ok,
+        );
+    }
+    for getter in ["vos_ghost_cfg_evil", "vos_ghost_cfg_nn"] {
+        check(
+            ghost_with(&format!("    pub fn {getter}(s: Img) -> u8 {{ s.mask }}")),
+            Expect::Msg(
+                "SH17".into(),
+                "closed nullary associated-constant projection shape".into(),
+            ),
+            getter,
         );
     }
 }

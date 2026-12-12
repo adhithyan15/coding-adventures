@@ -107,7 +107,7 @@ defmodule CodingAdventures.TestBootstrap.Fuzz.Mutate do
   # flips never go through one.)
   defp invert_all(bin) do
     words = div(byte_size(bin), 8) * 8
-    <<head::binary-size(words), tail::binary>> = bin
+    <<head::binary-size(^words), tail::binary>> = bin
 
     inverted_head = for <<w::64 <- head>>, into: <<>>, do: <<bxor(w, 0xFFFF_FFFF_FFFF_FFFF)::64>>
     inverted_tail = for <<b <- tail>>, into: <<>>, do: <<bxor(b, 0xFF)>>
@@ -124,16 +124,17 @@ defmodule CodingAdventures.TestBootstrap.Fuzz.Mutate do
     if first == last do
       xor_byte(raw, first, band(first_mask, last_mask))
     else
-      middle = binary_part(raw, first + 1, last - first - 1)
+      mid_len = last - first - 1
+      middle = binary_part(raw, first + 1, mid_len)
 
-      <<pre::binary-size(first), f, _::binary-size(last - first - 1), l, post::binary>> = raw
+      <<pre::binary-size(^first), f, _::binary-size(^mid_len), l, post::binary>> = raw
 
       <<pre::binary, bxor(f, first_mask), invert_all(middle)::binary, bxor(l, last_mask), post::binary>>
     end
   end
 
   defp xor_byte(raw, i, mask) do
-    <<pre::binary-size(i), b, post::binary>> = raw
+    <<pre::binary-size(^i), b, post::binary>> = raw
     <<pre::binary, bxor(b, mask), post::binary>>
   end
 
@@ -175,7 +176,7 @@ defmodule CodingAdventures.TestBootstrap.Fuzz.Mutate do
 
     if widths_ok?(width, size) do
       at = Integer.mod(byte_offset, size - width + 1)
-      <<pre::binary-size(at), chunk::binary-size(width), post::binary>> = raw
+      <<pre::binary-size(^at), chunk::binary-size(^width), post::binary>> = raw
       mask = (1 <<< (8 * width)) - 1
       pre <> write(band(read(chunk, order) + delta, mask), width, order) <> post
     else
@@ -194,7 +195,7 @@ defmodule CodingAdventures.TestBootstrap.Fuzz.Mutate do
 
     if widths_ok?(width, size) do
       at = Integer.mod(byte_offset, size - width + 1)
-      <<pre::binary-size(at), _::binary-size(width), post::binary>> = raw
+      <<pre::binary-size(^at), _::binary-size(^width), post::binary>> = raw
       pre <> write(band(val, (1 <<< (8 * width)) - 1), width, order) <> post
     else
       raw

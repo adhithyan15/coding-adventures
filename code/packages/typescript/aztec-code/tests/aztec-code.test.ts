@@ -14,7 +14,7 @@
  *  - Determinism
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import {
   encode,
   encodeAndLayout,
@@ -48,24 +48,28 @@ describe("VERSION", () => {
 // Error classes
 // ---------------------------------------------------------------------------
 
+const ErrorCtor = Error as unknown as new (...args: unknown[]) => Error;
+const AztecErrorCtor = AztecError as unknown as new (...args: unknown[]) => Error;
+const InputTooLongErrorCtor = InputTooLongError as unknown as new (...args: unknown[]) => Error;
+
 describe("error classes", () => {
   it("AztecError extends Error", () => {
     const e = new AztecError("test");
-    expect(e).toBeInstanceOf(Error);
-    expect(e).toBeInstanceOf(AztecError);
+    expect(e).toBeInstanceOf(ErrorCtor);
+    expect(e).toBeInstanceOf(AztecErrorCtor);
     expect(e.name).toBe("AztecError");
     expect(e.message).toBe("test");
   });
 
   it("InputTooLongError extends AztecError", () => {
     const e = new InputTooLongError("too long");
-    expect(e).toBeInstanceOf(AztecError);
-    expect(e).toBeInstanceOf(InputTooLongError);
+    expect(e).toBeInstanceOf(AztecErrorCtor);
+    expect(e).toBeInstanceOf(InputTooLongErrorCtor);
     expect(e.name).toBe("InputTooLongError");
   });
 
   it("throws InputTooLongError for huge input", () => {
-    expect(() => encode("x".repeat(2000))).toThrow(InputTooLongError);
+    expect(() => encode("x".repeat(2000))).toThrow(InputTooLongErrorCtor);
   });
 });
 
@@ -378,7 +382,7 @@ describe("encodeAndLayout", () => {
   });
 
   it("accepts optional config", () => {
-    const scene = encodeAndLayout("Hello", undefined, { moduleSize: 10 });
+    const scene = encodeAndLayout("Hello", undefined, { moduleSizePx: 10 } as Parameters<typeof encodeAndLayout>[2]);
     expect(scene).toBeDefined();
   });
 });
@@ -409,7 +413,7 @@ describe("renderSvg", () => {
   });
 
   it("accepts optional options and config", () => {
-    const svg = renderSvg("A", { minEccPercent: 23 }, { moduleSize: 5 });
+    const svg = renderSvg("A", { minEccPercent: 23 }, { moduleSizePx: 5 } as Parameters<typeof renderSvg>[2]);
     expect(svg).toContain("<svg");
   });
 });
@@ -541,7 +545,7 @@ describe("additional coverage", () => {
     const g = encode("A");
     const original = g.modules[0]![0];
     // Mutate the copy
-    g.modules[0]![0] = !original;
+    (g.modules[0] as boolean[])[0] = !original;
     // Re-encode should give fresh grid
     const g2 = encode("A");
     expect(g2.modules[0]![0]).toBe(original);

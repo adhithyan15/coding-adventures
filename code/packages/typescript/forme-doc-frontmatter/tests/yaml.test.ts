@@ -2,7 +2,7 @@
  * yaml.test.ts — tiny YAML subset parser.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { parseYaml } from "../src/index.js";
 
 describe("parseYaml — scalars", () => {
@@ -123,7 +123,7 @@ describe("parseYaml — security defences", () => {
   it("error message truncates long bare scalars", () => {
     try {
       parseYaml(`x: ${"a".repeat(500)}{bad}`);
-      expect.fail("expected throw");
+      throw new Error("expected throw");
     } catch (e) {
       const msg = (e as Error).message;
       expect(msg).toContain("…");

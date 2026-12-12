@@ -57,7 +57,9 @@
  *   server.serve();      // blocks until stop() or Ctrl-C
  */
 
+import { existsSync } from "node:fs";
 import { createRequire } from "node:module";
+import { fileURLToPath } from "node:url";
 import { Application } from "./application.js";
 import { Request } from "./request.js";
 import { HaltError } from "./halt_error.js";
@@ -117,8 +119,14 @@ type JsHandler = (env: Record<string, string>) => ResponseTuple | null | undefin
 function loadNative(): NativeModule {
   // __dirname equivalent for ESM.
   const req = createRequire(import.meta.url);
-  // The BUILD script copies the compiled .node file next to index.js.
-  return req("../conduit_native_node.node") as NativeModule;
+  // The BUILD script copies the compiled .node file to the package root.
+  // From dist/server.js that is ../conduit_native_node.node; from
+  // dist-test/src/server.js it is ../../conduit_native_node.node.
+  const besideDist = new URL("../conduit_native_node.node", import.meta.url);
+  const target = existsSync(besideDist)
+    ? besideDist
+    : new URL("../../conduit_native_node.node", import.meta.url);
+  return req(fileURLToPath(target)) as NativeModule;
 }
 
 // ── Server options ────────────────────────────────────────────────────────────

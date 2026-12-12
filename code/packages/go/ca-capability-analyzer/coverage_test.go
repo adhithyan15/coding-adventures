@@ -102,11 +102,11 @@ func TestImportLocalName_NotPresent(t *testing.T) {
 	}
 }
 
-// ── importLine edge cases ─────────────────────────────────────────────────────
+// ── importSpecPosition edge cases ─────────────────────────────────────────────
 
-// TestImportLine_NotFound verifies that importLine returns 0 when the import
-// is not present in the file.
-func TestImportLine_NotFound(t *testing.T) {
+// TestImportSpecPosition_NotFound verifies that a missing import has no AST
+// position, so physical ordering metadata uses the explicit zero-offset case.
+func TestImportSpecPosition_NotFound(t *testing.T) {
 	src := `package foo
 import "fmt"
 `
@@ -115,9 +115,9 @@ import "fmt"
 	if err != nil {
 		t.Fatal(err)
 	}
-	line := importLine(fset, f, "os") // "os" not imported
-	if line != 0 {
-		t.Errorf("expected 0 for missing import, got %d", line)
+	position := importSpecPosition(f, "os") // "os" not imported
+	if position != token.NoPos {
+		t.Errorf("expected token.NoPos for missing import, got %v", position)
 	}
 }
 
@@ -126,7 +126,7 @@ import "fmt"
 // TestDeclaredCapabilityList verifies that DeclaredCapabilityList returns the
 // expected capability strings from a manifest.
 func TestDeclaredCapabilityList(t *testing.T) {
-	dir := t.TempDir()
+	dir := physicalTestDir(t)
 	if err := os.WriteFile(filepath.Join(dir, "required_capabilities.json"), []byte(`{
 		"version": 1,
 		"package": "go/test",
@@ -159,7 +159,7 @@ func TestDeclaredCapabilityList(t *testing.T) {
 // TestDeclaredCapabilityList_NoManifest verifies that no error is returned when
 // there is no manifest file (returns empty list).
 func TestDeclaredCapabilityList_NoManifest(t *testing.T) {
-	dir := t.TempDir()
+	dir := physicalTestDir(t)
 	list, err := DeclaredCapabilityList(dir)
 	if err != nil {
 		t.Fatalf("DeclaredCapabilityList: %v", err)
@@ -168,7 +168,6 @@ func TestDeclaredCapabilityList_NoManifest(t *testing.T) {
 		t.Errorf("expected empty list for missing manifest, got %v", list)
 	}
 }
-
 
 // ── detectSpecialCalls extra paths ────────────────────────────────────────────
 
@@ -246,7 +245,7 @@ func f() { os.Lstat("x") }
 // TestAnalyzeDir_UnparseableFileSkipped verifies that a .go file with a
 // syntax error is skipped gracefully rather than aborting the analysis.
 func TestAnalyzeDir_UnparseableFileSkipped(t *testing.T) {
-	dir := t.TempDir()
+	dir := physicalTestDir(t)
 	// Write a valid file and an invalid one.
 	writeGoFile(t, dir, "valid.go", `package foo
 func Add(a, b int) int { return a + b }
@@ -259,16 +258,19 @@ this is not valid Go {{{
 	if err != nil {
 		t.Fatalf("AnalyzeDir should not error on parse failures, got: %v", err)
 	}
-	// The valid file has no OS calls so should pass.
-	if !result.Passed() {
-		t.Errorf("expected pass with only parse-error file skipped, got %v", result.Violations)
+	// The valid file has no OS calls, but incomplete source must still fail closed.
+	if result.Passed() {
+		t.Fatal("expected parse error to make the result fail closed")
+	}
+	if len(result.ParseErrors) == 0 {
+		t.Fatal("expected parse error to be retained")
 	}
 }
 
 // TestAnalyzeDir_BothCapAndBanned verifies that a file with both an undeclared
 // capability and a banned construct produces both CAP001 and CAP002 violations.
 func TestAnalyzeDir_BothCapAndBanned(t *testing.T) {
-	dir := t.TempDir()
+	dir := physicalTestDir(t)
 	writeGoFile(t, dir, "foo.go", `package foo
 import "C"
 import "os"
@@ -300,7 +302,8 @@ func f() { os.ReadFile("x") }
 
 // TestAnalyzeDir_ResultDir verifies that AnalysisResult.Dir is the absolute path.
 func TestAnalyzeDir_ResultDir(t *testing.T) {
-	dir := t.TempDir()
+	dir := physicalTestDir(t)
+	ensureTestModule(t, dir, "go/test-pkg")
 	result, err := AnalyzeDir(dir)
 	if err != nil {
 		t.Fatalf("AnalyzeDir: %v", err)

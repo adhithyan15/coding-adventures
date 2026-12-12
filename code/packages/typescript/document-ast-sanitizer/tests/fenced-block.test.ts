@@ -1,4 +1,4 @@
-import { expect, it } from "vitest";
+import { expect, it } from "@coding-adventures/test-bootstrap";
 import { sanitize, STRICT } from "../src/index.js";
 import type { DocumentNode } from "@coding-adventures/document-ast";
 it("preserves inert fence fields and applies the existing drop-code policy", () => {

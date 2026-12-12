@@ -1,3 +1,7 @@
+---
+category: Compiler / VM / language pipeline
+---
+
 # 2026-09-05 — Literal facts need program-point validity
 
 A function-wide map keyed by mutable string register cannot represent two

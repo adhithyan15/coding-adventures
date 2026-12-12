@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import {
   VERSION,
   normalize,
@@ -38,7 +38,7 @@ function polyEqual(
 
 describe("VERSION", () => {
   it("is a semver string", () => {
-    expect(VERSION).toMatch(/^\d+\.\d+\.\d+$/);
+    expect(/^\d+\.\d+\.\d+$/.test(VERSION)).toBe(true);
   });
 });
 

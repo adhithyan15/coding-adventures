@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { Point, Rect } from "../src/index.js";
 
 const EPS = 1e-9;

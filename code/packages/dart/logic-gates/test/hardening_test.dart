@@ -1,8 +1,9 @@
 import 'dart:collection';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:coding_adventures_logic_gates/coding_adventures_logic_gates.dart';
-import 'package:test/test.dart';
+import 'package:coding_adventures_test_bootstrap/test_bootstrap.dart';
 
 /// A list that lies: reads of `[]` count up, and after [honest] reads every
 /// further read returns [lie] instead of the real element.
@@ -84,9 +85,18 @@ class Spy {
   }
 }
 
-void main() {
-  group('single-read snapshots', () {
-    test('muxN never returns a non-bit from a lying list', () {
+T _expectThrows<T extends Object>(void Function() body) {
+  try {
+    body();
+  } on T catch (err) {
+    return err;
+  }
+  throw BootstrapAssertionError('expected $T to be thrown');
+}
+
+void registerHardeningTests(Suite suite) {
+  suite
+    ..add('hardening/snapshots/muxN-never-returns-non-bit', (ctx) {
       for (var honest = 0; honest < 12; honest++) {
         final list = LyingList([0, 1, 0, 1], honest: honest);
         Object? result;
@@ -95,23 +105,23 @@ void main() {
         } on ArgumentError {
           result = null;
         }
-        expect(result, anyOf(isNull, 0, 1), reason: 'honest=$honest');
+        expect(result == null || result == 0 || result == 1).toBeTruthy();
       }
-    });
-
-    test('muxN with a lying list that turns bad rejects or stays a bit', () {
+      return const Pass();
+    })
+    ..add('hardening/snapshots/muxN-lying-list-rejects-or-stays-bit', (ctx) {
       final list = LyingList([0, 1, 0, 1], honest: 4);
-      expect(muxN(list, [1, 1]), 1);
-      expect(list.reads, 4);
-      expect(list.perIndex.values.every((n) => n == 1), isTrue);
-    });
-
-    test('lying after the first read is caught as InvalidBitError', () {
+      expect(muxN(list, [1, 1])).toBe(1);
+      expect(list.reads).toBe(4);
+      expect(list.perIndex.values.every((n) => n == 1)).toBeTruthy();
+      return const Pass();
+    })
+    ..add('hardening/snapshots/lying-after-first-read-invalid-bit', (ctx) {
       final list = LyingList([0, 1, 0, 1], honest: 1);
-      expect(() => muxN(list, [0, 0]), throwsA(isA<InvalidBitError>()));
-    });
-
-    test('every list entry point reads each index at most once', () {
+      _expectThrows<InvalidBitError>(() => muxN(list, [0, 0]));
+      return const Pass();
+    })
+    ..add('hardening/snapshots/every-list-entry-reads-index-once', (ctx) {
       final lists = <String, void Function(LyingList)>{
         'andN': andN,
         'orN': orN,
@@ -131,32 +141,30 @@ void main() {
         } on ArgumentError {
           // shape errors are fine; reads are what we count
         }
-        expect(l.perIndex.values.every((n) => n <= 1), isTrue, reason: name);
+        expect(l.perIndex.values.every((n) => n <= 1)).toBeTruthy();
       });
-    });
-
-    test('length is read once even if it changes', () {
+      return const Pass();
+    })
+    ..add('hardening/snapshots/length-read-once', (ctx) {
       final l = ShrinkingList();
-      expect(xorN(l), 0);
-      expect(l.lengthReads, 1);
-    });
-
-    test('caller mutation after the call cannot affect a returned value', () {
+      expect(xorN(l)).toBe(0);
+      expect(l.lengthReads).toBe(1);
+      return const Pass();
+    })
+    ..add('hardening/snapshots/caller-mutation-cannot-affect-result', (ctx) {
       final list = [0, 1, 0, 1];
       final result = muxN(list, [1, 0]);
       list[1] = 0;
-      expect(result, 1);
-    });
-
-    test('mux8 rejects wrong-size lists without reading elements', () {
+      expect(result).toBe(1);
+      return const Pass();
+    })
+    ..add('hardening/snapshots/mux8-rejects-wrong-size-without-reads', (ctx) {
       final h = HugeList(1099511627776);
-      expect(() => mux8(h, [0, 0, 0]), throwsArgumentError);
-      expect(h.reads, 0);
-    });
-  });
-
-  group('caps before work', () {
-    test('huge or lazy lists are rejected without element reads', () {
+      _expectThrows<ArgumentError>(() => mux8(h, [0, 0, 0]));
+      expect(h.reads).toBe(0);
+      return const Pass();
+    })
+    ..add('hardening/caps/huge-lists-rejected-without-reads', (ctx) {
       final h = HugeList(1099511627776);
       for (final call in <void Function()>[
         () => andN(h),
@@ -170,226 +178,219 @@ void main() {
         () => register(h, 1),
         () => mux4(0, 0, 0, 0, h),
       ]) {
-        expect(call, throwsArgumentError);
+        _expectThrows<ArgumentError>(call);
       }
-      expect(h.reads, 0);
-    });
-
-    test('negative claimed length is an ArgumentError', () {
-      expect(() => xorN(HugeList(-1)), throwsArgumentError);
-    });
-
-    test('N-ary and mux boundary at 65536 inputs', () {
+      expect(h.reads).toBe(0);
+      return const Pass();
+    })
+    ..add('hardening/caps/negative-claimed-length-throws', (ctx) {
+      _expectThrows<ArgumentError>(() => xorN(HugeList(-1)));
+      return const Pass();
+    })
+    ..add('hardening/caps/n-ary-and-mux-65536-boundary', (ctx) {
       final ok = List<Bit>.filled(65536, 1);
-      expect(andN(ok), 1);
-      expect(orN(ok), 1);
-      expect(xorN(ok), 0);
+      expect(andN(ok)).toBe(1);
+      expect(orN(ok)).toBe(1);
+      expect(xorN(ok)).toBe(0);
       final tooMany = List<Bit>.filled(65537, 1);
-      expect(() => andN(tooMany), throwsArgumentError);
-      expect(() => orN(tooMany), throwsArgumentError);
-      expect(() => xorN(tooMany), throwsArgumentError);
-      expect(() => encoder(tooMany), throwsArgumentError);
-      expect(() => priorityEncoder(tooMany), throwsArgumentError);
-      expect(muxN(List<Bit>.filled(65536, 1), List<Bit>.filled(16, 0)), 1);
-      expect(
+      _expectThrows<ArgumentError>(() => andN(tooMany));
+      _expectThrows<ArgumentError>(() => orN(tooMany));
+      _expectThrows<ArgumentError>(() => xorN(tooMany));
+      _expectThrows<ArgumentError>(() => encoder(tooMany));
+      _expectThrows<ArgumentError>(() => priorityEncoder(tooMany));
+      expect(muxN(List<Bit>.filled(65536, 1), List<Bit>.filled(16, 0))).toBe(1);
+      _expectThrows<ArgumentError>(
         () => muxN(List<Bit>.filled(131072, 1), List<Bit>.filled(17, 0)),
-        throwsArgumentError,
       );
-    });
-
-    test('decoder at 16/17/63/64 select bits', () {
-      expect(decoder(List<Bit>.filled(16, 0)).length, 65536);
+      return const Pass();
+    })
+    ..add('hardening/caps/decoder-16-17-63-64-select-bits', (ctx) {
+      expect(decoder(List<Bit>.filled(16, 0)).length).toBe(65536);
       for (final n in [17, 63, 64, 65]) {
-        expect(
-          () => decoder(List<Bit>.filled(n, 0)),
-          throwsA(isA<ArgumentError>()
-              .having((e) => e is RangeError, 'range', isFalse)),
-          reason: '$n',
-        );
+        final err =
+            _expectThrows<ArgumentError>(() => decoder(List<Bit>.filled(n, 0)));
+        expect(err is RangeError).toBeFalsy();
       }
-    });
-
-    test('demux select cap and outputCount cap', () {
-      expect(demux(1, List<Bit>.filled(16, 0)).length, 65536);
+      return const Pass();
+    })
+    ..add('hardening/caps/demux-select-and-output-count-cap', (ctx) {
+      expect(demux(1, List<Bit>.filled(16, 0)).length).toBe(65536);
       for (final n in [17, 63, 64]) {
-        expect(
-          () => demux(1, List<Bit>.filled(n, 0)),
-          throwsArgumentError,
-        );
+        _expectThrows<ArgumentError>(() => demux(1, List<Bit>.filled(n, 0)));
       }
-      expect(() => demux(1, [0], 4503599627370496), throwsArgumentError);
-    });
-
-    test('register / shiftRegister / counter widths', () {
-      expect(register(List<Bit>.filled(65536, 0), 1).$1.length, 65536);
-      expect(
+      _expectThrows<ArgumentError>(() => demux(1, [0], 4503599627370496));
+      return const Pass();
+    })
+    ..add('hardening/caps/register-shift-register-counter-widths', (ctx) {
+      expect(register(List<Bit>.filled(65536, 0), 1).$1.length).toBe(65536);
+      _expectThrows<ArgumentError>(
         () => register(List<Bit>.filled(65537, 0), 1),
-        throwsArgumentError,
       );
-      expect(
+      _expectThrows<ArgumentError>(
         () => shiftRegister(0, 1, width: 65537),
-        throwsArgumentError,
       );
-      expect(
-          () => shiftRegister(0, 1, width: 1099511627776), throwsArgumentError);
-      expect(counter(1, width: 64).$1.length, 64);
-      expect(() => counter(1, width: 65), throwsArgumentError);
-      expect(() => counter(1, width: 1099511627776), throwsArgumentError);
-      expect(
+      _expectThrows<ArgumentError>(
+        () => shiftRegister(0, 1, width: 1099511627776),
+      );
+      expect(counter(1, width: 64).$1.length).toBe(64);
+      _expectThrows<ArgumentError>(() => counter(1, width: 65));
+      _expectThrows<ArgumentError>(() => counter(1, width: 1099511627776));
+      _expectThrows<ArgumentError>(
         () => CounterState(value: HugeList(1099511627776), ffState: const []),
-        throwsArgumentError,
       );
-      expect(
-        () => register([0, 1], 1,
-            state: List.filled(70000, const FlipFlopState())),
-        throwsArgumentError,
+      _expectThrows<ArgumentError>(
+        () => register(
+          [0, 1],
+          1,
+          state: List.filled(70000, const FlipFlopState()),
+        ),
       );
-    });
-  });
-
-  group('no caller code in errors', () {
-    test('spy objects smuggled via dynamic lists are never stringified', () {
+      return const Pass();
+    })
+    ..add('hardening/no-caller-code/spy-objects-never-stringified', (ctx) {
       Spy.calls = 0;
       final spyList = <Object?>[Spy(), 1];
-      expect(
-        () => andN(spyList.cast<int>().toList(growable: false)),
-        anyOf(throwsA(isA<InvalidBitError>()), throwsA(isA<TypeError>())),
-      );
-      expect(Spy.calls, 0);
-    });
-
-    test('InvalidBitError sanitises non-int values', () {
+      var caught = false;
+      try {
+        andN(spyList.cast<int>().toList(growable: false));
+      } on InvalidBitError {
+        caught = true;
+      } on TypeError {
+        caught = true;
+      }
+      expect(caught).toBeTruthy();
+      expect(Spy.calls).toBe(0);
+      return const Pass();
+    })
+    ..add('hardening/no-caller-code/invalid-bit-error-sanitises-non-int',
+        (ctx) {
       Spy.calls = 0;
       final e = InvalidBitError(Spy(), 'a');
-      expect(e.toString(), contains('non-integer value'));
-      expect(e.invalidValue, 'non-integer value');
-      expect(Spy.calls, 0);
-      expect(() => validateBit(Spy(), 'x'), throwsA(isA<InvalidBitError>()));
-      expect(() => validateBit(1.5, 'x'), throwsA(isA<InvalidBitError>()));
-      expect(() => validateBit('1', 'x'), throwsA(isA<InvalidBitError>()));
-      expect(() => validateBit(null, 'x'), throwsA(isA<InvalidBitError>()));
-      expect(Spy.calls, 0);
-    });
-
-    test('shape errors never embed the caller list', () {
-      try {
-        encoder([1, 1]);
-        fail('expected');
-      } on ArgumentError catch (e) {
-        expect(e.toString(), isNot(contains('[1, 1]')));
-      }
-    });
-
-    test('error names are built from index, not from caller data', () {
-      try {
-        andN([1, 0, 3]);
-        fail('expected');
-      } on InvalidBitError catch (e) {
-        expect(e.name, 'inputs[2]');
-        expect(e.invalidValue, 3);
-      }
-    });
-  });
-
-  group(
-      'web canonical outputs (-0.0 / 1.0)',
-      skip: identical(1, 1.0) ? false : 'web-only',
-      webCanonicalTests);
-
-  group('additional hostile shapes', () {
-    test('xorN / andN / orN with a one-element hostile list', () {
-      expect(() => xorN(LyingList([1], honest: 0)),
-          throwsA(isA<InvalidBitError>()));
-      expect(xorN(LyingList([1])), 1);
-      expect(() => andN(LyingList([1], honest: 0)), throwsArgumentError);
-    });
-
-    test('a list whose length grows cannot loop forever', () {
+      expect(e.toString()).toContain('non-integer value');
+      expect(e.invalidValue).toBe('non-integer value');
+      expect(Spy.calls).toBe(0);
+      _expectThrows<InvalidBitError>(() => validateBit(Spy(), 'x'));
+      _expectThrows<InvalidBitError>(() => validateBit(1.5, 'x'));
+      _expectThrows<InvalidBitError>(() => validateBit('1', 'x'));
+      _expectThrows<InvalidBitError>(() => validateBit(null, 'x'));
+      expect(Spy.calls).toBe(0);
+      return const Pass();
+    })
+    ..add('hardening/no-caller-code/shape-errors-never-embed-list', (ctx) {
+      final err = _expectThrows<ArgumentError>(() => encoder([1, 1]));
+      expect(err.toString()).not.toContain('[1, 1]');
+      return const Pass();
+    })
+    ..add('hardening/no-caller-code/error-names-built-from-index', (ctx) {
+      final err = _expectThrows<InvalidBitError>(() => andN([1, 0, 3]));
+      expect(err.name).toBe('inputs[2]');
+      expect(err.invalidValue).toBe(3);
+      return const Pass();
+    })
+    ..add('hardening/hostile-shapes/one-element-lying-list', (ctx) {
+      _expectThrows<InvalidBitError>(
+        () => xorN(LyingList([1], honest: 0)),
+      );
+      expect(xorN(LyingList([1]))).toBe(1);
+      _expectThrows<ArgumentError>(
+        () => andN(LyingList([1], honest: 0)),
+      );
+      return const Pass();
+    })
+    ..add('hardening/hostile-shapes/growing-list-cannot-loop-forever', (ctx) {
       final g = GrowingList();
-      expect(xorN(g), 0);
-      expect(g.lengthReads, 1);
-      expect(() => andN(GrowingList()), returnsNormally);
-    });
-
-    test('decoder / demux reject 45 and 62 select bits before allocating', () {
+      expect(xorN(g)).toBe(0);
+      expect(g.lengthReads).toBe(1);
+      expect(andN(GrowingList())).toBe(0);
+      return const Pass();
+    })
+    ..add('hardening/hostile-shapes/decoder-demux-45-62-before-alloc', (ctx) {
       for (final n in [45, 62]) {
-        expect(() => decoder(List<Bit>.filled(n, 0)), throwsArgumentError);
-        expect(() => demux(1, List<Bit>.filled(n, 0)), throwsArgumentError);
+        _expectThrows<ArgumentError>(() => decoder(List<Bit>.filled(n, 0)));
+        _expectThrows<ArgumentError>(() => demux(1, List<Bit>.filled(n, 0)));
       }
-    });
-
-    test('InvalidBitError is an Error, not an Exception', () {
+      return const Pass();
+    })
+    ..add('hardening/hostile-shapes/invalid-bit-error-is-error-not-exception',
+        (ctx) {
       final e = InvalidBitError(2, 'a');
-      expect(e, isA<Error>());
-      expect(e, isNot(isA<Exception>()));
-      expect(e, isA<ArgumentError>());
-    });
-
-    test('shape errors retain no caller reference', () {
-      try {
-        andN([1]);
-        fail('expected');
-      } on ArgumentError catch (e) {
-        expect(e.invalidValue, isA<int>());
-      }
-    });
-
-    test('List<dynamic> from jsonDecode fails at the call boundary', () {
+      expect(e).toBeInstanceOf<Error>();
+      expect(e is Exception).toBeFalsy();
+      expect(e).toBeInstanceOf<ArgumentError>();
+      return const Pass();
+    })
+    ..add('hardening/hostile-shapes/shape-errors-retain-no-caller-ref', (ctx) {
+      final err = _expectThrows<ArgumentError>(() => andN([1]));
+      expect(err.invalidValue).toBeInstanceOf<int>();
+      return const Pass();
+    })
+    ..add('hardening/hostile-shapes/list-dynamic-from-json-decode-fails',
+        (ctx) {
       final Object? decoded = jsonDecode('[1, 0]');
-      expect(() => Function.apply(andN, [decoded]), throwsA(isA<TypeError>()));
+      _expectThrows<TypeError>(() => Function.apply(andN, [decoded]));
       final cast = (decoded! as List<dynamic>).cast<int>().toList();
-      expect(andN(cast), 0);
+      expect(andN(cast)).toBe(0);
       final bad = (jsonDecode('[1, "x"]') as List<dynamic>).cast<int>();
-      expect(() => andN(bad.toList()), throwsA(isA<TypeError>()));
+      _expectThrows<TypeError>(() => andN(bad.toList()));
+      return const Pass();
     });
-  });
+
+  if (identical(1, 1.0)) {
+    registerWebCanonicalTests(suite);
+  }
 }
 
 bool _isNegZero(Object? x) => x is num && x == 0 && (1 / x).isNegative;
 
-void webCanonicalTests() {
+void registerWebCanonicalTests(Suite suite) {
   // On dart2js `-0.0` and `1.0` pass as bits; outputs must be fresh canonical
   // ints (never the caller's -0.0). VM cannot even express these as `int`.
   // Lazily typed as int: only evaluated inside web-only tests.
   int nzf() => (-0.0 as dynamic) as int;
   int onef() => (1.0 as dynamic) as int;
-  test('srLatch returns canonical 0 for -0.0 state', () {
-    final nz = nzf(), one = onef();
-    final r = srLatch(0, 0, q: nz, qBar: one);
-    expect(_isNegZero(r.$1), isFalse);
-    expect(r, (0, 1));
-  });
-  test('latches, registers, counters, demux, triState are canonical', () {
-    final nz = nzf(), one = onef();
-    final d = dLatch(nz, 0, q: nz, qBar: one);
-    expect(_isNegZero(d.$1), isFalse);
-    final reg = register([nz, one], 0);
-    expect(reg.$1.any(_isNegZero), isFalse);
-    final out = Function.apply(demux, [
-      nz,
-      [0]
-    ]) as List<Bit>;
-    expect(out.any(_isNegZero), isFalse);
-    expect(_isNegZero(triState(nz, one)), isFalse);
-    expect(
-        _isNegZero(Function.apply(andN, [
-          [nz, one]
-        ])),
-        isFalse);
-    final c = Function.apply(counter, [
-      0
-    ], {
-      #state: CounterState(value: [
+
+  suite
+    ..add('hardening/web-canonical/srLatch-canonical-0', (ctx) {
+      final nz = nzf(), one = onef();
+      final r = srLatch(0, 0, q: nz, qBar: one);
+      expect(_isNegZero(r.$1)).toBeFalsy();
+      expect(r == (0, 1)).toBeTruthy();
+      return const Pass();
+    })
+    ..add('hardening/web-canonical/latches-registers-counters-demux-tristate',
+        (ctx) {
+      final nz = nzf(), one = onef();
+      final d = dLatch(nz, 0, q: nz, qBar: one);
+      expect(_isNegZero(d.$1)).toBeFalsy();
+      final reg = register([nz, one], 0);
+      expect(reg.$1.any(_isNegZero)).toBeFalsy();
+      final out = Function.apply(demux, [
         nz,
-        nz
-      ], ffState: const [
-        FlipFlopState(),
-        FlipFlopState(),
-      ]),
-      #width: 2,
-    }) as (List<Bit>, CounterState);
-    expect(c.$2.value.any(_isNegZero), isFalse);
-  });
+        [0],
+      ]) as List<Bit>;
+      expect(out.any(_isNegZero)).toBeFalsy();
+      expect(_isNegZero(triState(nz, one))).toBeFalsy();
+      expect(
+        _isNegZero(
+          Function.apply(andN, [
+            [nz, one],
+          ]),
+        ),
+      ).toBeFalsy();
+      final c = Function.apply(
+        counter,
+        [0],
+        {
+          #state: CounterState(
+            value: [nz, nz],
+            ffState: const [FlipFlopState(), FlipFlopState()],
+          ),
+          #width: 2,
+        },
+      ) as (List<Bit>, CounterState);
+      expect(c.$2.value.any(_isNegZero)).toBeFalsy();
+      return const Pass();
+    });
 }
 
 /// Reports a growing length on every read after the first.
@@ -403,4 +404,10 @@ class GrowingList extends ListBase<int> {
   int operator [](int i) => i.isEven ? 1 : 0;
   @override
   void operator []=(int i, int v) => throw UnsupportedError('fixed');
+}
+
+Future<void> main(List<String> args) async {
+  final suite = Suite();
+  registerHardeningTests(suite);
+  exitCode = await runMain(suite, args);
 }

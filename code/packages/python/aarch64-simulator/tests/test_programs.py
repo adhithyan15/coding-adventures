@@ -1,5 +1,8 @@
 """Integration tests: small programs that exercise multiple instructions."""
 
+from coding_adventures_test_bootstrap import Suite, run_main
+from conftest import register_module_tests
+
 from aarch64_simulator import (
     COND_EQ,
     COND_NE,
@@ -368,3 +371,14 @@ def test_bl_ret_subroutine():
     )
     s = run(prog, {0: 21})
     assert s.x0 == 42
+
+
+def register_tests(suite: Suite, prefix: str = "programs") -> None:
+    """Register all program integration tests on ``suite``."""
+    register_module_tests(suite, prefix, globals())
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))

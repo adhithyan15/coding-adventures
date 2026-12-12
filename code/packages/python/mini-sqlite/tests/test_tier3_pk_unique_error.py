@@ -22,9 +22,8 @@ from __future__ import annotations
 
 import sqlite3
 
-import pytest
-
 import mini_sqlite
+from _harness import raises
 from mini_sqlite import errors as mini_errors
 
 
@@ -37,9 +36,9 @@ class TestNamedPK:
         for c in (mini, ref):
             c.execute("CREATE TABLE pk (a INT PRIMARY KEY)")
             c.execute("INSERT INTO pk VALUES (1)")
-        with pytest.raises(mini_errors.IntegrityError) as mini_exc:
+        with raises(mini_errors.IntegrityError) as mini_exc:
             mini.execute("INSERT INTO pk VALUES (1)")
-        with pytest.raises(sqlite3.IntegrityError) as ref_exc:
+        with raises(sqlite3.IntegrityError) as ref_exc:
             ref.execute("INSERT INTO pk VALUES (1)")
         assert str(mini_exc.value) == str(ref_exc.value)
         assert str(mini_exc.value) == "UNIQUE constraint failed: pk.a"
@@ -54,9 +53,9 @@ class TestIntegerPK:
         for c in (mini, ref):
             c.execute("CREATE TABLE ipk (id INTEGER PRIMARY KEY, v TEXT)")
             c.execute("INSERT INTO ipk VALUES (1, 'a')")
-        with pytest.raises(mini_errors.IntegrityError) as mini_exc:
+        with raises(mini_errors.IntegrityError) as mini_exc:
             mini.execute("INSERT INTO ipk VALUES (1, 'b')")
-        with pytest.raises(sqlite3.IntegrityError) as ref_exc:
+        with raises(sqlite3.IntegrityError) as ref_exc:
             ref.execute("INSERT INTO ipk VALUES (1, 'b')")
         assert str(mini_exc.value) == str(ref_exc.value)
         assert str(mini_exc.value) == "UNIQUE constraint failed: ipk.id"
@@ -71,9 +70,9 @@ class TestExplicitUnique:
         for c in (mini, ref):
             c.execute("CREATE TABLE un (x INT UNIQUE)")
             c.execute("INSERT INTO un VALUES (10)")
-        with pytest.raises(mini_errors.IntegrityError) as mini_exc:
+        with raises(mini_errors.IntegrityError) as mini_exc:
             mini.execute("INSERT INTO un VALUES (10)")
-        with pytest.raises(sqlite3.IntegrityError) as ref_exc:
+        with raises(sqlite3.IntegrityError) as ref_exc:
             ref.execute("INSERT INTO un VALUES (10)")
         assert str(mini_exc.value) == str(ref_exc.value)
         assert str(mini_exc.value) == "UNIQUE constraint failed: un.x"
@@ -89,9 +88,9 @@ class TestUpdateViolation:
             c.execute("CREATE TABLE pk (a INT PRIMARY KEY)")
             c.execute("INSERT INTO pk VALUES (1)")
             c.execute("INSERT INTO pk VALUES (2)")
-        with pytest.raises(mini_errors.IntegrityError) as mini_exc:
+        with raises(mini_errors.IntegrityError) as mini_exc:
             mini.execute("UPDATE pk SET a = 1 WHERE a = 2")
-        with pytest.raises(sqlite3.IntegrityError) as ref_exc:
+        with raises(sqlite3.IntegrityError) as ref_exc:
             ref.execute("UPDATE pk SET a = 1 WHERE a = 2")
         assert str(mini_exc.value) == str(ref_exc.value)
         assert str(mini_exc.value) == "UNIQUE constraint failed: pk.a"

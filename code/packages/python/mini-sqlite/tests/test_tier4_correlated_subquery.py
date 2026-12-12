@@ -22,16 +22,15 @@ Test matrix
 
 from __future__ import annotations
 
-import pytest
-
 import mini_sqlite
+from _harness import fixture
 
 # ---------------------------------------------------------------------------
 # Fixtures
 # ---------------------------------------------------------------------------
 
 
-@pytest.fixture
+@fixture
 def conn():
     """In-memory database with employees + departments tables.
 

@@ -1,3 +1,7 @@
+---
+category: Cross-platform & Windows BUILD_windows
+---
+
 # A non-recursive function can still overflow a 1 MiB Windows test-thread stack — debug builds don't reuse stack slots across `match` arms
 
 `chief-of-staff-smart-home-tools` aborted on `windows-latest` with

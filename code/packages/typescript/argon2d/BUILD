@@ -1,3 +1,7 @@
-cd ../blake2b && npm ci --silent
+npm ci --prefix ../test-bootstrap --silent
+npm run build --prefix ../test-bootstrap
+npm ci --prefix ../blake2b --silent
+npm run build --prefix ../blake2b
 npm ci --silent
-npx vitest run --coverage
+npm run build
+npm test

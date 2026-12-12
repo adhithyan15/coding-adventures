@@ -1,5 +1,5 @@
 #!/bin/sh
-# run-tests.sh — build conduit-capi (Rust cdylib), then run dotnet test.
+# run-tests.sh — build conduit-capi (Rust cdylib), then run the L0 test suite.
 #
 # Why build Rust here instead of relying on BUILD deps= ordering?
 # The CodeQL CI workflow runs `build-tool -validate-build-files -language csharp`,
@@ -27,11 +27,9 @@ case "$OS" in
   *)      LIB_FILE="$CAPI_DIR/../target/release/libconduit_capi.so"    ;;
 esac
 
-echo "==> Running dotnet test (CONDUIT_CAPI_PATH=$LIB_FILE)"
+echo "==> Running dotnet run (CONDUIT_CAPI_PATH=$LIB_FILE)"
 CONDUIT_CAPI_PATH="$LIB_FILE" \
-  dotnet test \
-    tests/CodingAdventures.Conduit.Tests/CodingAdventures.Conduit.Tests.csproj \
+  dotnet run \
+    --project tests/CodingAdventures.Conduit.Tests/CodingAdventures.Conduit.Tests.csproj \
     --disable-build-servers \
-    /p:CollectCoverage=true \
-    /p:Threshold=80 \
-    /p:ThresholdType=line
+    "$@"

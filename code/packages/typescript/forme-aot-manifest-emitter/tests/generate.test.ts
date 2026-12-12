@@ -2,7 +2,7 @@
  * generate.test.ts — end-to-end generateManifest.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { generateManifest } from "../src/index.js";
 
 describe("generateManifest — minimal config", () => {
@@ -187,17 +187,14 @@ describe("generateManifest — icons array", () => {
   });
 
   it("error message identifies bad icon index", () => {
-    try {
+    expect(() =>
       generateManifest({
         icons: [
           { src: "/good.png" },
           { src: "javascript:bad" },
         ],
-      });
-      expect.fail("expected throw");
-    } catch (e) {
-      expect((e as Error).message).toContain("icons[1].src");
-    }
+      }),
+    ).toThrow("icons[1].src");
   });
 });
 

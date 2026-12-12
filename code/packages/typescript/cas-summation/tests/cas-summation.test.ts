@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import {
   ADD,
   DIV,
@@ -28,11 +28,18 @@ import {
   rationalValue,
   trySpecialInfinite,
   type RationalValue,
-} from "../src/index";
+} from "../src/index.js";
 // Track B2 — Apart-retry telescope chain tests need a real VM with the
 // Apart handler installed.  symbolic-vm is a devDependency of
 // cas-summation; the published runtime does not depend on it.
 import { SymbolicBackend, VM } from "@coding-adventures/symbolic-vm";
+
+function expectApplyWithHead(node: IRNode, expectedHead: IRNode): void {
+  expect(node.kind).toBe("apply");
+  if (node.kind === "apply") {
+    expect(node.head).toEqual(expectedHead);
+  }
+}
 
 function evalNode(node: IRNode): IRNode {
   if (node.kind !== "apply") return node;
@@ -1397,7 +1404,7 @@ describe("summation: Phase 86 generic log × sqrt × polynomial recogniser", () 
     const f = app(SUB, [gK, gKp1]);
     const result = evaluateSum(f, k, int(1), sym("%inf"), evalNode);
     // exp(k)·log(k)·sqrt(k) grows exponentially → must NOT vanish.
-    expect(result).toMatchObject({ kind: "apply", head: SUM });
+    expectApplyWithHead(result, SUM);
   });
 
   it("refuses Sqrt of negative polynomial (complex-valued)", () => {
@@ -1411,7 +1418,7 @@ describe("summation: Phase 86 generic log × sqrt × polynomial recogniser", () 
     const gKp1 = app(DIV, [numKp1, app(POW, [kp1, int(3)])]);
     const f = app(SUB, [gK, gKp1]);
     const result = evaluateSum(f, k, int(1), sym("%inf"), evalNode);
-    expect(result).toMatchObject({ kind: "apply", head: SUM });
+    expectApplyWithHead(result, SUM);
   });
 
   it("pure bounded falls through to Phase 49 (sum still closes)", () => {

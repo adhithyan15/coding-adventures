@@ -1,5 +1,11 @@
 # Changelog — twig-clr-compiler
 
+## Unreleased
+
+### Changed
+
+- Port test suite from `pytest` / `pytest-cov` to zero-dependency `coding_adventures_test_bootstrap` TAP v14 runner (`tests/run_tests.py`).
+
 ## 0.8.0 — 2026-05-04 — TW04 Phase 4g — stdlib/io end-to-end on CLR
 
 ### Added — stdlib/io runtime tests (`tests/test_stdlib_clr.py`)

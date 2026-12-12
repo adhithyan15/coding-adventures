@@ -89,7 +89,7 @@ func planFor(t *testing.T, root string, packages []discovery.Package, changed []
 	affected = withPackageLocalChanges(graph, affected, local)
 
 	out := filepath.Join(root, "plan.json")
-	if code := emitBuildPlanAgainst(nil, packages, graph, affected, roots, changed, statuses, false, nil, "origin/main", root, out, false, 0, false, "", "all"); code != 0 {
+	if code := emitBuildPlanAgainst(nil, packages, graph, affected, roots, changed, statuses, false, nil, "origin/main", root, out, false, 0, false, false, "", "all"); code != 0 {
 		t.Fatalf("emitBuildPlanAgainst exit %d", code)
 	}
 	data, err := os.ReadFile(out)

@@ -5,11 +5,13 @@ import hashlib
 import json
 import os
 import signal
+import ssl
 import subprocess
 import sys
 import tempfile
 import time
 import unittest
+import urllib.error
 import urllib.request
 from pathlib import Path
 from unittest import mock
@@ -151,6 +153,120 @@ class UnicodeDownloadBoundaryTests(unittest.TestCase):
                 label="test",
             )
         open_mock.assert_not_called()
+
+    def _download_abc(self) -> bytes:
+        return generator._download_exact(
+            "https://www.unicode.org/test.txt",
+            expected_size=3,
+            expected_hash=hashlib.sha256(b"abc").hexdigest(),
+            label="test",
+        )
+
+    def test_download_retries_a_transient_handshake_timeout(self) -> None:
+        url = "https://www.unicode.org/test.txt"
+        timeout = urllib.error.URLError("_ssl.c:983: The handshake operation timed out")
+        with (
+            mock.patch.object(
+                generator._HTTPS_OPENER, "open", side_effect=[timeout, _Response(url, b"abc")]
+            ) as open_mock,
+            mock.patch.object(generator, "_sleep") as sleep_mock,
+            mock.patch("sys.stderr"),
+        ):
+            self.assertEqual(self._download_abc(), b"abc")
+        self.assertEqual(open_mock.call_count, 2)
+        sleep_mock.assert_called_once_with(2.0)
+
+    def test_download_gives_up_after_bounded_transient_failures(self) -> None:
+        errors = [TimeoutError("timed out")] * generator._DOWNLOAD_ATTEMPTS
+        with (
+            mock.patch.object(generator._HTTPS_OPENER, "open", side_effect=errors) as open_mock,
+            mock.patch.object(generator, "_sleep") as sleep_mock,
+            mock.patch("sys.stderr"),
+            self.assertRaises(TimeoutError),
+        ):
+            self._download_abc()
+        self.assertEqual(open_mock.call_count, generator._DOWNLOAD_ATTEMPTS)
+        self.assertEqual(sleep_mock.call_count, generator._DOWNLOAD_ATTEMPTS - 1)
+
+    def test_download_retries_server_errors_but_not_client_errors(self) -> None:
+        url = "https://www.unicode.org/test.txt"
+
+        def http_error(code: int) -> urllib.error.HTTPError:
+            return urllib.error.HTTPError(url, code, "status", {}, None)
+
+        with (
+            mock.patch.object(
+                generator._HTTPS_OPENER, "open", side_effect=[http_error(503), _Response(url, b"abc")]
+            ),
+            mock.patch.object(generator, "_sleep"),
+            mock.patch("sys.stderr"),
+        ):
+            self.assertEqual(self._download_abc(), b"abc")
+        with (
+            mock.patch.object(generator._HTTPS_OPENER, "open", side_effect=[http_error(404)]) as open_mock,
+            mock.patch.object(generator, "_sleep") as sleep_mock,
+            self.assertRaises(urllib.error.HTTPError),
+        ):
+            self._download_abc()
+        self.assertEqual(open_mock.call_count, 1)
+        sleep_mock.assert_not_called()
+
+    def test_download_never_retries_a_certificate_failure(self) -> None:
+        cert = urllib.error.URLError(ssl.SSLCertVerificationError(1, "certificate verify failed"))
+        with (
+            mock.patch.object(generator._HTTPS_OPENER, "open", side_effect=[cert]) as open_mock,
+            mock.patch.object(generator, "_sleep") as sleep_mock,
+            self.assertRaises(urllib.error.URLError),
+        ):
+            self._download_abc()
+        self.assertEqual(open_mock.call_count, 1)
+        sleep_mock.assert_not_called()
+
+    def test_retry_log_line_is_bounded_and_escapes_server_text(self) -> None:
+        url = "https://www.unicode.org/test.txt"
+        noisy = urllib.error.URLError("bad\r\nInjected: header" + "x" * 500)
+        with (
+            mock.patch.object(
+                generator._HTTPS_OPENER, "open", side_effect=[noisy, _Response(url, b"abc")]
+            ),
+            mock.patch.object(generator, "_sleep"),
+            mock.patch("sys.stderr") as stderr,
+        ):
+            self.assertEqual(self._download_abc(), b"abc")
+        logged = "".join(call.args[0] for call in stderr.write.call_args_list)
+        self.assertNotIn("\r", logged)
+        self.assertEqual(logged.count("\n"), 1)  # print's own newline only
+        self.assertLess(len(logged), 400)
+
+    def test_download_never_retries_an_integrity_failure(self) -> None:
+        # Wrong bytes are a verdict about the content, not network noise: one
+        # attempt, then fail closed.
+        url = "https://www.unicode.org/test.txt"
+        with (
+            mock.patch.object(
+                generator._HTTPS_OPENER, "open", return_value=_Response(url, b"abd")
+            ) as open_mock,
+            mock.patch.object(generator, "_sleep") as sleep_mock,
+            self.assertRaisesRegex(RuntimeError, "hash mismatch"),
+        ):
+            self._download_abc()
+        self.assertEqual(open_mock.call_count, 1)
+        sleep_mock.assert_not_called()
+
+    def test_download_never_retries_a_refused_redirect_or_url_drift(self) -> None:
+        refused = RuntimeError("Unicode download refused redirect from https://www.unicode.org/test.txt")
+        for side_effect in (
+            [refused],
+            [_Response("https://internal.example/test.txt", b"abc")],
+        ):
+            with (
+                mock.patch.object(generator._HTTPS_OPENER, "open", side_effect=side_effect) as open_mock,
+                mock.patch.object(generator, "_sleep") as sleep_mock,
+                self.assertRaises(RuntimeError),
+            ):
+                self._download_abc()
+            self.assertEqual(open_mock.call_count, 1)
+            sleep_mock.assert_not_called()
 
     def test_redirect_handler_fails_closed(self) -> None:
         request = urllib.request.Request("https://www.unicode.org/test.txt")

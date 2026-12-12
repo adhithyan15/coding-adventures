@@ -3,11 +3,12 @@
 Covers all block-level and inline constructs defined in spec TE03.
 """
 
-import pytest
+from __future__ import annotations
+
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
 
 from coding_adventures_asciidoc_parser import parse
 from coding_adventures_asciidoc_parser.inline_parser import parse_inline
-
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -353,3 +354,50 @@ class TestNestedInline:
         assert nodes[0]["type"] == "strong"
         inner_types = [c["type"] for c in nodes[0]["children"]]
         assert "emphasis" in inner_types
+
+
+_TEST_CLASSES: tuple[type[object], ...] = (
+    TestDocumentRoot,
+    TestHeadings,
+    TestParagraph,
+    TestThematicBreak,
+    TestCodeBlock,
+    TestPassthroughBlock,
+    TestQuoteBlock,
+    TestUnorderedList,
+    TestOrderedList,
+    TestComments,
+    TestMixedBlocks,
+    TestInlineText,
+    TestInlineStrong,
+    TestInlineEmphasis,
+    TestInlineCodeSpan,
+    TestInlineLinks,
+    TestInlineImage,
+    TestInlineCrossRef,
+    TestInlineBreaks,
+    TestNestedInline,
+)
+
+
+def build_suite() -> Suite:
+    """Build the TAP v14 test suite for asciidoc_parser."""
+    suite = Suite()
+    for cls in _TEST_CLASSES:
+        prefix = cls.__name__
+        for name in sorted(dir(cls)):
+            if not name.startswith("test_"):
+                continue
+
+            def _run(
+                _ctx: Ctx, _cls: type[object] = cls, _name: str = name
+            ) -> HarnessVerdict:
+                getattr(_cls(), _name)()
+                return PASS
+
+            suite.add(f"{prefix}/{name}", _run)
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))

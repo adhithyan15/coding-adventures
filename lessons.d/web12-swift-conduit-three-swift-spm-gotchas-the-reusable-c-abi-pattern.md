@@ -1,3 +1,7 @@
+---
+category: Swift
+---
+
 # WEB12 Swift Conduit — three Swift/SPM gotchas + the reusable C ABI pattern
 
 **Date:** 2026-06-14

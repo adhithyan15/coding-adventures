@@ -69,7 +69,7 @@
  * want per-tenant isolation can construct their own backends.
  */
 
-import type { Matrix, MatrixBackend } from "../matrix";
+import type { Matrix, MatrixBackend } from "../matrix.js";
 
 // Lazy require so simply importing this module from a context where
 // the addon isn't built yet (browser bundlers, fresh checkout before

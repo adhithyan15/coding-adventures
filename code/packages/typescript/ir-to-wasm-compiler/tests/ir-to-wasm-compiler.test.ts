@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import { parseBrainfuck } from "@coding-adventures/brainfuck";
 import { compile, releaseConfig } from "@coding-adventures/brainfuck-ir-compiler";
 import {
@@ -155,13 +155,10 @@ describe("IrToWasmCompiler", () => {
     ]);
 
     expect(module.memories).toHaveLength(1);
-    expect(module.data).toEqual([
-      {
-        memoryIndex: 0,
-        offsetExpr: expect.any(Uint8Array),
-        data: new Uint8Array(8),
-      },
-    ]);
+    expect(module.data).toHaveLength(1);
+    expect(module.data[0].memoryIndex).toBe(0);
+    expect(module.data[0].offsetExpr).toBeInstanceOf(Uint8Array);
+    expect(module.data[0].data).toEqual(new Uint8Array(8));
     expect(module.exports.some((entry) => entry.name === "memory")).toBe(true);
     expect(module.exports.some((entry) => entry.name === "store_read")).toBe(true);
   });
@@ -215,19 +212,20 @@ describe("IrToWasmCompiler", () => {
     program.addInstruction({ opcode: IrOp.LABEL, operands: [lbl("_start")], id: -1 });
     addInstruction(program, ids, IrOp.SYSCALL, [imm(99)]);
 
-    expect(() =>
+    const compileUnsupported = () =>
       new IrToWasmCompiler().compile(program, [
         { label: "_start", paramCount: 0, exportName: "_start" },
-      ]),
-    ).toThrowError(new WasmLoweringError("unsupported SYSCALL number(s): 99"));
+      ]);
+    expect(compileUnsupported).toThrow(WasmLoweringError);
+    expect(compileUnsupported).toThrow("unsupported SYSCALL number(s): 99");
   });
 
   it("rejects functions without signatures", () => {
     const program = new IrProgram("_fn_add");
     program.addInstruction({ opcode: IrOp.LABEL, operands: [lbl("_fn_add")], id: -1 });
 
-    expect(() => new IrToWasmCompiler().compile(program)).toThrowError(
-      new WasmLoweringError("missing function signature for _fn_add"),
-    );
+    const compileMissingSig = () => new IrToWasmCompiler().compile(program);
+    expect(compileMissingSig).toThrow(WasmLoweringError);
+    expect(compileMissingSig).toThrow("missing function signature for _fn_add");
   });
 });

@@ -5,6 +5,12 @@ All notable changes to this package will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+
+- Migrate `test/canonical_cbor_test.dart` and `test/vectors_test.dart` off `package:test` onto `coding_adventures_test_bootstrap` (`Suite`, `runMain`, `expect`, TAP v14 output) and run `coverage:test_with_coverage` directly against `test/canonical_cbor_test.dart`.
+
 ## [0.1.0] - 2026-11-14
 
 ### Added

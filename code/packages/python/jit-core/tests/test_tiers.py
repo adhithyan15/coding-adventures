@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from typing import Any
 
-import pytest
+from _harness import raises
 from conftest import MockBackend, make_fn, make_instr, make_mod
 from interpreter_ir.function import FunctionTypeStatus
 from vm_core import VMMetrics
@@ -284,7 +284,7 @@ class TestManualCompile:
         jit._module = mod
         jit._unspecializable.add("f")
 
-        with pytest.raises(UnspecializableError):
+        with raises(UnspecializableError):
             jit.compile("f")
 
     def test_compile_returns_false_when_backend_returns_none(self):

@@ -17,7 +17,8 @@
  *  - Fn wrapper: no params, identity-ish forward.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
+import assert from "node:assert/strict";
 import { Tensor, SGD, Adam, Linear, Sequential, Fn, Optimizer } from "../src/index.js";
 
 /** Helper: create a leaf tensor with requiresGrad. */
@@ -29,7 +30,7 @@ function param(data: number[], shape?: number[]): Tensor {
 
 describe("Optimizer base", () => {
   it("rejects empty params list", () => {
-    expect(() => new SGD([], 0.1)).toThrow(RangeError);
+    assert.throws(() => new SGD([], 0.1), RangeError);
   });
 
   it("zeroGrad sets every param.grad to null", () => {
@@ -68,8 +69,8 @@ describe("SGD", () => {
 
   it("rejects non-positive lr", () => {
     const a = param([1]);
-    expect(() => new SGD([a], 0)).toThrow(RangeError);
-    expect(() => new SGD([a], -0.1)).toThrow(RangeError);
+    assert.throws(() => new SGD([a], 0), RangeError);
+    assert.throws(() => new SGD([a], -0.1), RangeError);
   });
 });
 
@@ -102,9 +103,9 @@ describe("Adam", () => {
 
   it("rejects out-of-range hyperparams", () => {
     const a = param([1]);
-    expect(() => new Adam([a], -0.1)).toThrow(RangeError);
-    expect(() => new Adam([a], 0.001, 1.0)).toThrow(RangeError); // beta1 must be < 1
-    expect(() => new Adam([a], 0.001, 0.9, -0.1)).toThrow(RangeError);
+    assert.throws(() => new Adam([a], -0.1), RangeError);
+    assert.throws(() => new Adam([a], 0.001, 1.0), RangeError); // beta1 must be < 1
+    assert.throws(() => new Adam([a], 0.001, 0.9, -0.1), RangeError);
   });
 
   it("converges on a quadratic loss", () => {
@@ -161,8 +162,8 @@ describe("Linear", () => {
   });
 
   it("rejects non-positive in/out", () => {
-    expect(() => new Linear(0, 5)).toThrow(RangeError);
-    expect(() => new Linear(5, 0)).toThrow(RangeError);
+    assert.throws(() => new Linear(0, 5), RangeError);
+    assert.throws(() => new Linear(5, 0), RangeError);
   });
 });
 

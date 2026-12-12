@@ -1,0 +1,15 @@
+[package]
+name = "historical-web-twig"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.100.0"
+description = "In-process TwigVM test host for HWEB24 HTTP/0.9 assurance"
+license = "MIT"
+
+[dev-dependencies]
+serde_json = "1.0"
+twig-vm = { path = "../twig-vm" }
+
+[[test]]
+name = "hweb24_http09"
+path = "tests/hweb24_http09.rs"

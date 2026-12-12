@@ -1,5 +1,11 @@
 """Tests for HIR -> HNL synthesis."""
 
+from __future__ import annotations
+
+from collections.abc import Callable
+from typing import Any
+
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
 from hdl_ir import (
     HIR,
     BinaryOp,
@@ -14,6 +20,7 @@ from hdl_ir import (
     TyVector,
     UnaryOp,
 )
+
 from synthesis import synthesize
 
 
@@ -229,3 +236,34 @@ def test_literal_constants():
     bm = hnl.modules["c"]
     consts = [i for i in bm.instances if i.cell_type in ("CONST_0", "CONST_1")]
     assert len(consts) == 4  # one per bit
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def build_suite() -> Suite:
+    """Collect all synthesis tests into one deterministic Suite."""
+    suite = Suite()
+    for name, obj in list(globals().items()):
+        if name.startswith("Test") and isinstance(obj, type):
+            for method_name, member in obj.__dict__.items():
+                if method_name.startswith("test_") and callable(member):
+
+                    def _call(cls: type[Any] = obj, m: str = method_name) -> None:
+                        getattr(cls(), m)()
+
+                    suite.add(f"{obj.__name__}.{method_name}", _wrap(_call))
+        elif name.startswith("test_") and callable(obj):
+            suite.add(name, _wrap(obj))
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))

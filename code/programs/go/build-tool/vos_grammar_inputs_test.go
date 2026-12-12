@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/discovery"
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/globmatch"
 )
 
@@ -72,6 +73,11 @@ func TestVosToolInputsSelectImplementations(t *testing.T) {
 		"code/packages/rust/ca-capability-analyzer/a.rs": true,
 		"code/packages/rust/lexer/src/a.rs":              true,
 		"code/grammars/vos_document/vos_document.tokens": true,
+		// Shared BUILD helper is a file input, not a directory; editing it must select the
+		// sabotage suites, while similarly named neighbours remain outside the matcher.
+		"code/scripts/warrant_negctl.py":       true,
+		"code/scripts/warrant_negctl.py.bak":   false,
+		"code/scripts/warrant_negctl.py/child": false,
 		// The implementation's own generated document, and only its own.
 		"code/specs/vos-sched-fp-bitmap.warrant":       true,
 		"code/specs/vos-sched-any.warrant":             false,
@@ -91,6 +97,9 @@ func TestVosToolInputsSelectImplementations(t *testing.T) {
 	other := vosImplementationRow("vos-sched-any")
 	if !other.matches("code/specs/vos-sched-any.warrant") || other.matches("code/specs/vos-sched-fp-bitmap.warrant") {
 		t.Error("a row selects its own document only")
+	}
+	if vosImplementationRow("vos-probe-ready").matches("code/scripts/warrant_negctl.py") {
+		t.Error("the probe-ready implementation has no negative-control BUILD line")
 	}
 	// The registered row of the -any crate (VOS-012a): present, selects its own document and the
 	// VOS tools, and nothing of its sibling.
@@ -114,6 +123,120 @@ func TestVosToolInputsSelectImplementations(t *testing.T) {
 		if got := anyRow.matches(path); got != want {
 			t.Errorf("rust/vos-sched-any matches(%q) = %v, want %v", path, got, want)
 		}
+	}
+}
+
+// VOS-C01a: pool-any has its own generated document row and selects the VOS tools.
+func TestVosPoolAnyRowSelectsOnlyItsOwnDocument(t *testing.T) {
+	var row *repositoryInputConsumer
+	for i := range repositoryInputConsumers {
+		if repositoryInputConsumers[i].name == "rust/vos-pool-any" {
+			row = &repositoryInputConsumers[i]
+		}
+	}
+	if row == nil || row.language != "rust" || len(row.paths) == 0 {
+		t.Fatalf("no usable repository input row for rust/vos-pool-any: %+v", row)
+	}
+	for path, want := range map[string]bool{
+		"code/specs/vos-pool-any.warrant":          true,
+		"code/specs/vos-pool-contract.warrant":     false,
+		"code/specs/vos-sched-any.warrant":         false,
+		"code/scripts/warrant_negctl.py":           true,
+		"code/programs/rust/vos-link/src/check.rs": true,
+		"code/packages/rust/vos-manifest/src/a.rs": true,
+		"code/packages/rust/vos-pool-any/src/a.rs": false,
+	} {
+		if got := row.matches(path); got != want {
+			t.Errorf("rust/vos-pool-any matches(%q) = %v, want %v", path, got, want)
+		}
+	}
+}
+
+// D176: registry consumers must correspond to real discovered packages. The Any candidate
+// carried a pool-bitmap row before that sibling package was present in its discovered tree; the
+// stale row matched shared VOS tool inputs and made CI fail closed before emitting a build plan.
+func TestVosSharedToolChangeSelectsOnlyDiscoveredConsumers(t *testing.T) {
+	root := toolchainFixtureRepoRoot(t)
+	packages, err := discovery.DiscoverPackagesAllPlatforms(filepath.Join(root, "code"))
+	if err != nil {
+		t.Fatalf("discover packages: %v", err)
+	}
+	byName := make(map[string]bool, len(packages))
+	for _, pkg := range packages {
+		byName[pkg.Name] = true
+	}
+	for _, name := range []string{
+		"rust/vos-pool-any",
+		"rust/vos-pool-bitmap",
+		"rust/vos-pool-contract",
+		"rust/vos-sched-any",
+		"rust/vos-sched-contract",
+		"rust/vos-sched-rr",
+		"rust/vos-thread-contract",
+		"rust/vos-sched-fp-bitmap",
+		"rust/vos-probe-ready",
+	} {
+		if !byName[name] {
+			t.Errorf("expected actual package %q to be discovered", name)
+		}
+	}
+	toolChanges := []struct {
+		path string
+		want []string
+		no   []string
+	}{
+		{
+			path: "code/programs/rust/vos-link/src/check.rs",
+			want: []string{"rust/vos-pool-any", "rust/vos-pool-bitmap", "rust/vos-pool-contract", "rust/vos-sched-any", "rust/vos-sched-contract", "rust/vos-sched-rr", "rust/vos-thread-contract", "rust/vos-sched-fp-bitmap", "rust/vos-probe-ready"},
+		},
+		{
+			path: "code/scripts/warrant_negctl.py",
+			want: []string{"rust/vos-pool-any", "rust/vos-pool-bitmap", "rust/vos-sched-any", "rust/vos-sched-rr", "rust/vos-sched-fp-bitmap"},
+			no:   []string{"rust/vos-pool-contract", "rust/vos-thread-contract", "rust/vos-sched-contract", "rust/vos-probe-ready"},
+		},
+	}
+	for _, test := range toolChanges {
+		changed := []string{test.path}
+		for _, goos := range []string{"linux", "darwin", "windows"} {
+			roots, err := changedPackageRootsForPlatform(changed, packages, root, goos)
+			if err != nil {
+				t.Fatalf("%s selection for shared VOS tool input %v: %v", goos, changed, err)
+			}
+			if test.path == "code/programs/rust/vos-link/src/check.rs" && !roots["rust/programs/vos-link"] {
+				t.Errorf("%s build roots omit the directly changed VOS tool: %v", goos, roots)
+			}
+		}
+		selected, err := repositoryInputConsumersForChange(changed, packages, "all")
+		if err != nil {
+			t.Fatalf("repository-input consumers for shared VOS tool input %v: %v", changed, err)
+		}
+		for _, name := range test.want {
+			if !selected[name] {
+				t.Errorf("build plan for %v omits discovered VOS consumer %q: %v", changed, name, selected)
+			}
+		}
+		for _, name := range test.no {
+			if selected[name] {
+				t.Errorf("build plan for %v unexpectedly selects VOS consumer %q: %v", changed, name, selected)
+			}
+		}
+		for name := range selected {
+			if !byName[name] {
+				t.Errorf("build plan selected consumer %q absent from actual discovery", name)
+			}
+		}
+	}
+
+	// Keep the fail-closed invariant: an actual registered consumer omitted from discovery
+	// still prevents a misleading partial plan.
+	withoutAny := make([]discovery.Package, 0, len(packages)-1)
+	for _, pkg := range packages {
+		if pkg.Name != "rust/vos-pool-any" {
+			withoutAny = append(withoutAny, pkg)
+		}
+	}
+	if _, err := repositoryInputConsumersForChange([]string{toolChanges[0].path}, withoutAny, "all"); err == nil || !strings.Contains(err.Error(), "rust/vos-pool-any") {
+		t.Fatalf("missing real VOS consumer should remain a hard error, got %v", err)
 	}
 }
 
@@ -191,10 +314,15 @@ func TestVosCapacityProbeAndFixtureRows(t *testing.T) {
 }
 
 // Every directory a VOS tool path names exists, so a rename cannot silently orphan the row.
-func TestVosToolPathsExist(t *testing.T) {
+func TestVosToolInputsExist(t *testing.T) {
 	for _, p := range vosToolPaths {
 		if _, err := os.Stat(filepath.Join("..", "..", "..", "..", p)); err != nil {
 			t.Errorf("vosToolPaths: %s: %v", p, err)
+		}
+	}
+	for _, p := range vosToolFiles {
+		if _, err := os.Stat(filepath.Join("..", "..", "..", "..", p)); err != nil {
+			t.Errorf("vosToolFiles: %s: %v", p, err)
 		}
 	}
 }
@@ -254,7 +382,67 @@ func TestVosContractRowSelectsTheVosTools(t *testing.T) {
 	}
 }
 
-// VOS-040c: the SAT paths select ONLY the contract row.  Every implementation row and the
+// VOS-C01c: the pool contract has the same out-of-Cargo VOS tool edges as the
+// scheduler contract, so a tool change reruns its generated contract checks.
+func TestVosPoolContractRowSelectsTheVosTools(t *testing.T) {
+	var row *repositoryInputConsumer
+	for i := range repositoryInputConsumers {
+		if repositoryInputConsumers[i].name == "rust/vos-pool-contract" {
+			row = &repositoryInputConsumers[i]
+		}
+	}
+	if row == nil || row.language != "rust" || len(row.paths) == 0 {
+		t.Fatalf("no usable repository input row for rust/vos-pool-contract: %+v", row)
+	}
+	for path, want := range map[string]bool{
+		"code/programs/rust/vos-link/src/contract_check.rs": true,
+		"code/packages/rust/vos-manifest/src/warrant.rs":    true,
+		"code/packages/rust/vos-shape-check/src/a.rs":       true,
+		"code/packages/rust/warrant-grammar/src/a.rs":       true,
+		"code/programs/rust/vos-model-sat/src/lane.rs":      true,
+		"code/packages/rust/bit-blaster/src/aig.rs":         true,
+		"code/packages/rust/cdcl-sat/src/lib.rs":            true,
+		"code/packages/rust/drat-check/src/lib.rs":          true,
+		"code/specs/vos-pool-contract.warrant":              false,
+		"code/packages/rust/vos-manifest-x/src/a.rs":        false,
+	} {
+		if got := row.matches(path); got != want {
+			t.Errorf("rust/vos-pool-contract matches(%q) = %v, want %v", path, got, want)
+		}
+	}
+}
+
+// C02c registers its independent reduced thread-table contract with the same VOS tool inputs.
+func TestVosThreadContractRowSelectsTheVosTools(t *testing.T) {
+	var row *repositoryInputConsumer
+	for i := range repositoryInputConsumers {
+		if repositoryInputConsumers[i].name == "rust/vos-thread-contract" {
+			row = &repositoryInputConsumers[i]
+		}
+	}
+	if row == nil || row.language != "rust" || len(row.paths) == 0 {
+		t.Fatalf("no usable repository input row for rust/vos-thread-contract: %+v", row)
+	}
+	for path, want := range map[string]bool{
+		"code/programs/rust/vos-link/src/contract_check.rs":          true,
+		"code/packages/rust/vos-manifest/src/warrant.rs":             true,
+		"code/packages/rust/vos-shape-check/src/a.rs":                true,
+		"code/packages/rust/warrant-grammar/src/a.rs":                true,
+		"code/programs/rust/vos-model-sat/src/lane.rs":               true,
+		"code/packages/rust/bit-blaster/src/aig.rs":                  true,
+		"code/packages/rust/cdcl-sat/src/lib.rs":                     true,
+		"code/packages/rust/drat-check/src/lib.rs":                   true,
+		"code/packages/rust/vos-thread-contract/warrant/lemmas.part": false,
+		"code/packages/rust/vos-thread-contract/src/lib.rs":          false,
+		"code/packages/rust/vos-thread-contract-x/src/lib.rs":        false,
+	} {
+		if got := row.matches(path); got != want {
+			t.Errorf("rust/vos-thread-contract matches(%q) = %v, want %v", path, got, want)
+		}
+	}
+}
+
+// VOS-040c: the SAT paths select ONLY the contract row. Every implementation row and the
 // vos-probe-ready fixture row must ignore a solver edit, or each one would be re-run for it.
 func TestVosContractSatPathsSelectNoImplementationRow(t *testing.T) {
 	probes := []string{
@@ -265,7 +453,7 @@ func TestVosContractSatPathsSelectNoImplementationRow(t *testing.T) {
 	}
 	checked := 0
 	for _, row := range repositoryInputConsumers {
-		if !strings.HasPrefix(row.name, "rust/vos-") || row.name == "rust/vos-sched-contract" {
+		if !strings.HasPrefix(row.name, "rust/vos-") || row.name == "rust/vos-sched-contract" || row.name == "rust/vos-pool-contract" || row.name == "rust/vos-thread-contract" {
 			continue
 		}
 		if strings.HasPrefix(row.name, "rust/vos-capacity-probe") || row.name == "rust/vos-link" {

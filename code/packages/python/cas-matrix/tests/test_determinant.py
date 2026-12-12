@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import pytest
+from _bootstrap_helpers import raises
 from symbolic_ir import IRApply, IRInteger, IRSymbol
 
 from cas_matrix import (
@@ -57,7 +57,7 @@ def test_det_3x3_structure() -> None:
 
 def test_det_non_square_raises() -> None:
     M = matrix([Is(1, 2, 3)])
-    with pytest.raises(MatrixError):
+    with raises(MatrixError):
         determinant(M)
 
 
@@ -74,7 +74,7 @@ def test_inverse_2x2_shape() -> None:
 
 def test_inverse_non_square_raises() -> None:
     M = matrix([Is(1, 2, 3)])
-    with pytest.raises(MatrixError):
+    with raises(MatrixError):
         inverse(M)
 
 

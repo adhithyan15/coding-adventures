@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Port test suite from `pytest` / `pytest-cov` to zero-dependency `coding_adventures_test_bootstrap` TAP v14 runner (`tests/test_compiler_ir.py`).
+
 ### Added — VMCOND00 Phase 4: PUSH_RESTART, POP_RESTART, FIND_RESTART, INVOKE_RESTART, COMPUTE_RESTARTS, ESTABLISH_EXIT, EXIT_TO opcodes
 
 Adds seven new `IrOp` enum values implementing VMCOND00 Layers 4 and 5 —

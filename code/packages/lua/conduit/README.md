@@ -91,14 +91,16 @@ cd ext/conduit_native && cargo build --release && cd ../..
 # Copy the native extension where Lua can find it
 python3 -c "import glob,shutil,sys,os; ..."
 # Run tests
-busted tests/ --verbose
+cd tests
+LUA_PATH="../?.lua;../?/init.lua;../../test_bootstrap/src/?.lua;../../test_bootstrap/src/?/init.lua;;" \
+  sh -c 'lua test_halt.lua && lua test_request.lua && lua test_handler_context.lua && lua test_application.lua && lua test_server.lua'
 ```
 
 Or just run the `BUILD` script via the repo build tool.
 
 ## Tests
 
-60+ tests across five files using `busted`:
+107 tests across five files using `coding_adventures.test_bootstrap`:
 
 - `tests/test_halt.lua` — HaltError construction and raise
 - `tests/test_request.lua` — Request accessor methods
@@ -113,14 +115,14 @@ Lua 5.4 is single-threaded. `web-core` dispatches requests on background Rust
 I/O threads. Every dispatch closure acquires an `Arc<Mutex<()>>` (the "Lua lock")
 before calling `lua_pcall`, serialising native callbacks with each other. The
 lock does not guard ordinary execution on the Lua process's main thread, so
-tests run the foreground server in a dedicated child process while Busted
-drives it over TCP.
+tests run the foreground server in a dedicated child process while the test
+runner drives it over TCP.
 
 ## Dependencies
 
 - Lua 5.4
 - Rust stable toolchain (for building the C extension)
-- `busted` + `luasocket` (test-only)
+- `lua/test_bootstrap` + `luasocket` (test-only)
 
 ## Related packages
 

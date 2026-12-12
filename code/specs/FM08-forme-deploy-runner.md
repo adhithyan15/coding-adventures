@@ -441,6 +441,19 @@ The v0 spec covers two reference adapters:
   failure and returns an explicit `INDETERMINATE` error if the
   published ownership state still cannot be proved.
 
+  The REST boundary constructs large candidate trees incrementally. Each
+  `POST /git/trees` contains at most 100 entries and 64 KiB of UTF-8 JSON,
+  including its base-tree envelope. The first request inherits the observed
+  base tree; each subsequent request inherits the preceding returned tree.
+  Entry order, regular-file modes, blob identities and explicit null-SHA
+  deletions are preserved. An entry that cannot fit alone is rejected before
+  any tree request. Empty input retains the single empty-tree request behavior.
+  Intermediate trees are immutable, unpublished objects: only the final tree
+  is committed, verified and published through the existing single non-forced
+  ref update. Failure or cancellation abandons intermediate objects. Batching
+  does not classify arbitrary 422 responses as transient or weaken the
+  ownership, candidate verification or concurrent-publisher checks above.
+
 Future v1+ adapters: S3, Netlify, Cloudflare Pages, and Vercel. Their
 per-object versus transactional guarantees remain governed by the generic
 adapter contract below but do not block the repository's headless v0 target.

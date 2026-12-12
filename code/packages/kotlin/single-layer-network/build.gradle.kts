@@ -1,28 +1,43 @@
-import org.jetbrains.kotlin.gradle.dsl.JvmTarget
-
 layout.buildDirectory = file("gradle-build")
 
 plugins {
     kotlin("jvm") version "2.1.20"
+    `java-library`
 }
 
-java {
-    sourceCompatibility = JavaVersion.VERSION_21
-    targetCompatibility = JavaVersion.VERSION_21
+group = "com.codingadventures"
+version = "0.1.0"
+
+repositories {
+    mavenCentral()
 }
 
-kotlin {
+tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile> {
     compilerOptions {
-        jvmTarget = JvmTarget.JVM_21
+        jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_21)
     }
 }
 
+tasks.withType<JavaCompile> {
+    sourceCompatibility = "21"
+    targetCompatibility = "21"
+    options.release.set(21)
+}
+
 dependencies {
-    testImplementation(kotlin("test"))
-    testImplementation("org.junit.jupiter:junit-jupiter:5.11.4")
-    testRuntimeOnly("org.junit.platform:junit-platform-launcher")
+    testImplementation("com.codingadventures:test-bootstrap-kt:0.2.0")
+}
+
+val runTests = tasks.register<JavaExec>("runTests") {
+    description = "Runs the test-bootstrap L0 suite."
+    group = "verification"
+    dependsOn(tasks.testClasses)
+    classpath = sourceSets["test"].runtimeClasspath
+    mainClass.set("com.codingadventures.singlelayernetwork.SingleLayerNetworkTestKt")
+    outputs.upToDateWhen { false }
 }
 
 tasks.test {
-    useJUnitPlatform()
+    enabled = false
+    dependsOn(runTests)
 }

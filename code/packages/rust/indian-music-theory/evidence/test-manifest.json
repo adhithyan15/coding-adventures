@@ -1,0 +1,849 @@
+{
+  "evidence_seed": "5282234386729621041",
+  "module": "indian_music_theory",
+  "schema": "warrant-test-evidence-v1",
+  "source_sha256": "c645e7ad25a49cd0e48f3782dd698a38732393e5dd9530165329970d6a907509",
+  "spec": "code/specs/indian-music-theory.warrant",
+  "spec_sha256": "5fd0ef3b90a72f3a53b5d58252aba60253efba4d245c9c14f03cf14c649bbde8",
+  "tests": [
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/indian_music_theory/example/shruti_0_sa",
+      "kind": "example",
+      "op": "shruti_ratio",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/indian_music_theory/example/shruti_7_antara_ga",
+      "kind": "example",
+      "op": "shruti_ratio",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/indian_music_theory/example/shruti_13_pa",
+      "kind": "example",
+      "op": "shruti_ratio",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/indian_music_theory/example/shruti_21_n2",
+      "kind": "example",
+      "op": "shruti_ratio",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/indian_music_theory/example/shruti_22_rejected",
+      "kind": "example",
+      "op": "shruti_ratio",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/indian_music_theory/example/melakarta_1_kanakangi",
+      "kind": "example",
+      "op": "melakarta_swaras",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/indian_music_theory/example/melakarta_15_mayamalavagowla",
+      "kind": "example",
+      "op": "melakarta_swaras",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/indian_music_theory/example/melakarta_29_shankarabharanam",
+      "kind": "example",
+      "op": "melakarta_swaras",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/indian_music_theory/example/melakarta_65_mechakalyani",
+      "kind": "example",
+      "op": "melakarta_swaras",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/indian_music_theory/example/melakarta_72_rasikapriya",
+      "kind": "example",
+      "op": "melakarta_swaras",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/indian_music_theory/example/melakarta_0_rejected",
+      "kind": "example",
+      "op": "melakarta_swaras",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/indian_music_theory/example/melakarta_73_rejected",
+      "kind": "example",
+      "op": "melakarta_swaras",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/indian_music_theory/example/tihai_teental_5_1",
+      "kind": "example",
+      "op": "tihai_solve",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/indian_music_theory/example/tihai_teental_exact_cycle",
+      "kind": "example",
+      "op": "tihai_solve",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/indian_music_theory/example/tihai_zero_beats_rejected",
+      "kind": "example",
+      "op": "tihai_solve",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/indian_music_theory/example/tihai_zero_phrase_rejected",
+      "kind": "example",
+      "op": "tihai_solve",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/indian_music_theory/example/mpe_center_zero",
+      "kind": "example",
+      "op": "mpe_pitch_bend_14bit",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/indian_music_theory/example/mpe_max_48_st",
+      "kind": "example",
+      "op": "mpe_pitch_bend_14bit",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/indian_music_theory/example/mpe_min_48_st",
+      "kind": "example",
+      "op": "mpe_pitch_bend_14bit",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/indian_music_theory/example/mpe_zero_range_rejected",
+      "kind": "example",
+      "op": "mpe_pitch_bend_14bit",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/indian_music_theory/example/mpe_out_of_range_rejected",
+      "kind": "example",
+      "op": "mpe_pitch_bend_14bit",
+      "verdict": "pass"
+    },
+    {
+      "cases": 256,
+      "claim": "shruti_ratio_all_u8_matches_model",
+      "demoted": [],
+      "discarded": 0,
+      "domain": "i: U8 full(256)",
+      "id": "warrant/indian_music_theory/exhaustive/shruti_ratio_all_u8_matches_model",
+      "kind": "exhaustive",
+      "op": "shruti_ratio",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "cases": 4096,
+      "claim": "shruti_ratio_all_u8_matches_model",
+      "discarded": 0,
+      "equal_cases": 0,
+      "id": "warrant/indian_music_theory/property/shruti_ratio_all_u8_matches_model",
+      "kind": "property",
+      "op": "shruti_ratio",
+      "seed": "11511180733207524627",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "admitted": 5008,
+      "claim": "shruti_ratio_all_u8_matches_model",
+      "id": "warrant/indian_music_theory/fuzz/shruti_ratio_all_u8_matches_model",
+      "iterations": 5000,
+      "kind": "fuzz",
+      "op": "shruti_ratio",
+      "seed": "15418318781877710508",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "cases": 22,
+      "claim": "shruti_ratio_valid_in_octave",
+      "demoted": [],
+      "discarded": 234,
+      "domain": "i: U8 full(256)",
+      "id": "warrant/indian_music_theory/exhaustive/shruti_ratio_valid_in_octave",
+      "kind": "exhaustive",
+      "op": "shruti_ratio",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "cases": 4096,
+      "claim": "shruti_ratio_valid_in_octave",
+      "discarded": 43404,
+      "equal_cases": 0,
+      "id": "warrant/indian_music_theory/property/shruti_ratio_valid_in_octave",
+      "kind": "property",
+      "op": "shruti_ratio",
+      "seed": "3538175407543163865",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "admitted": 1597,
+      "claim": "shruti_ratio_valid_in_octave",
+      "id": "warrant/indian_music_theory/fuzz/shruti_ratio_valid_in_octave",
+      "iterations": 5000,
+      "kind": "fuzz",
+      "op": "shruti_ratio",
+      "seed": "9275761715165506373",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "cases": 256,
+      "claim": "melakarta_swaras_all_u8_matches_model",
+      "demoted": [],
+      "discarded": 0,
+      "domain": "n: U8 full(256)",
+      "id": "warrant/indian_music_theory/exhaustive/melakarta_swaras_all_u8_matches_model",
+      "kind": "exhaustive",
+      "op": "melakarta_swaras",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "cases": 4096,
+      "claim": "melakarta_swaras_all_u8_matches_model",
+      "discarded": 0,
+      "equal_cases": 0,
+      "id": "warrant/indian_music_theory/property/melakarta_swaras_all_u8_matches_model",
+      "kind": "property",
+      "op": "melakarta_swaras",
+      "seed": "2459500118617116178",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "admitted": 5008,
+      "claim": "melakarta_swaras_all_u8_matches_model",
+      "id": "warrant/indian_music_theory/fuzz/melakarta_swaras_all_u8_matches_model",
+      "iterations": 5000,
+      "kind": "fuzz",
+      "op": "melakarta_swaras",
+      "seed": "2622196002791342666",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "cases": 72,
+      "claim": "melakarta_swaras_valid_ordering",
+      "demoted": [],
+      "discarded": 184,
+      "domain": "n: U8 full(256)",
+      "id": "warrant/indian_music_theory/exhaustive/melakarta_swaras_valid_ordering",
+      "kind": "exhaustive",
+      "op": "melakarta_swaras",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "cases": 4096,
+      "claim": "melakarta_swaras_valid_ordering",
+      "discarded": 10301,
+      "equal_cases": 0,
+      "id": "warrant/indian_music_theory/property/melakarta_swaras_valid_ordering",
+      "kind": "property",
+      "op": "melakarta_swaras",
+      "seed": "3047188736006711388",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "admitted": 1724,
+      "claim": "melakarta_swaras_valid_ordering",
+      "id": "warrant/indian_music_theory/fuzz/melakarta_swaras_valid_ordering",
+      "iterations": 5000,
+      "kind": "fuzz",
+      "op": "melakarta_swaras",
+      "seed": "8758348378143523110",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "cases": 142129,
+      "claim": "tihai_solve_bedam_matches_model",
+      "demoted": [],
+      "discarded": 0,
+      "domain": "t: U64 edge(377); p: U64 edge(377)",
+      "id": "warrant/indian_music_theory/exhaustive/tihai_solve_bedam_matches_model",
+      "kind": "exhaustive",
+      "op": "tihai_solve",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "cases": 4096,
+      "claim": "tihai_solve_bedam_matches_model",
+      "discarded": 0,
+      "equal_cases": 1053,
+      "id": "warrant/indian_music_theory/property/tihai_solve_bedam_matches_model",
+      "kind": "property",
+      "op": "tihai_solve",
+      "seed": "6403354383506542493",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "admitted": 5008,
+      "claim": "tihai_solve_bedam_matches_model",
+      "id": "warrant/indian_music_theory/fuzz/tihai_solve_bedam_matches_model",
+      "iterations": 5000,
+      "kind": "fuzz",
+      "op": "tihai_solve",
+      "seed": "5391361375213927420",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "cases": 142129,
+      "claim": "tihai_solve_teental_matches_model",
+      "demoted": [],
+      "discarded": 0,
+      "domain": "p: U64 edge(377); g: U64 edge(377)",
+      "id": "warrant/indian_music_theory/exhaustive/tihai_solve_teental_matches_model",
+      "kind": "exhaustive",
+      "op": "tihai_solve",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "cases": 4096,
+      "claim": "tihai_solve_teental_matches_model",
+      "discarded": 0,
+      "equal_cases": 1069,
+      "id": "warrant/indian_music_theory/property/tihai_solve_teental_matches_model",
+      "kind": "property",
+      "op": "tihai_solve",
+      "seed": "11121439645788588047",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "admitted": 5008,
+      "claim": "tihai_solve_teental_matches_model",
+      "id": "warrant/indian_music_theory/fuzz/tihai_solve_teental_matches_model",
+      "iterations": 5000,
+      "kind": "fuzz",
+      "op": "tihai_solve",
+      "seed": "13192792186558040273",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "cases": 71289,
+      "claim": "tihai_solve_lands_on_sam",
+      "demoted": [],
+      "discarded": 70840,
+      "domain": "t: U64 edge(377); p: U64 edge(377)",
+      "id": "warrant/indian_music_theory/exhaustive/tihai_solve_lands_on_sam",
+      "kind": "exhaustive",
+      "op": "tihai_solve",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "cases": 4096,
+      "claim": "tihai_solve_lands_on_sam",
+      "discarded": 10261,
+      "equal_cases": 1516,
+      "id": "warrant/indian_music_theory/property/tihai_solve_lands_on_sam",
+      "kind": "property",
+      "op": "tihai_solve",
+      "seed": "8746862750159088849",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "admitted": 726,
+      "claim": "tihai_solve_lands_on_sam",
+      "id": "warrant/indian_music_theory/fuzz/tihai_solve_lands_on_sam",
+      "iterations": 5000,
+      "kind": "fuzz",
+      "op": "tihai_solve",
+      "seed": "2068678487654060063",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "cases": 109,
+      "claim": "tihai_solve_rejects_oversized_gap",
+      "demoted": [],
+      "discarded": 268,
+      "domain": "g: U64 edge(377)",
+      "id": "warrant/indian_music_theory/exhaustive/tihai_solve_rejects_oversized_gap",
+      "kind": "exhaustive",
+      "op": "tihai_solve",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "cases": 4096,
+      "claim": "tihai_solve_rejects_oversized_gap",
+      "discarded": 4966,
+      "equal_cases": 0,
+      "id": "warrant/indian_music_theory/property/tihai_solve_rejects_oversized_gap",
+      "kind": "property",
+      "op": "tihai_solve",
+      "seed": "14941076873762678518",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "admitted": 3142,
+      "claim": "tihai_solve_rejects_oversized_gap",
+      "id": "warrant/indian_music_theory/fuzz/tihai_solve_rejects_oversized_gap",
+      "iterations": 5000,
+      "kind": "fuzz",
+      "op": "tihai_solve",
+      "seed": "4720527462691419398",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "cases": 159488,
+      "claim": "mpe_pitch_bend_matches_model",
+      "demoted": [],
+      "discarded": 0,
+      "domain": "cents: I64 edge(623); bend_range: U8 full(256)",
+      "id": "warrant/indian_music_theory/exhaustive/mpe_pitch_bend_matches_model",
+      "kind": "exhaustive",
+      "op": "mpe_pitch_bend_14bit",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "cases": 4096,
+      "claim": "mpe_pitch_bend_matches_model",
+      "discarded": 0,
+      "equal_cases": 0,
+      "id": "warrant/indian_music_theory/property/mpe_pitch_bend_matches_model",
+      "kind": "property",
+      "op": "mpe_pitch_bend_14bit",
+      "seed": "5436848504750457266",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "admitted": 5008,
+      "claim": "mpe_pitch_bend_matches_model",
+      "id": "warrant/indian_music_theory/fuzz/mpe_pitch_bend_matches_model",
+      "iterations": 5000,
+      "kind": "fuzz",
+      "op": "mpe_pitch_bend_14bit",
+      "seed": "18151631797619583992",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "cases": 159488,
+      "claim": "mpe_pitch_bend_bounded_when_ok",
+      "demoted": [],
+      "discarded": 0,
+      "domain": "cents: I64 edge(623); bend_range: U8 full(256)",
+      "id": "warrant/indian_music_theory/exhaustive/mpe_pitch_bend_bounded_when_ok",
+      "kind": "exhaustive",
+      "op": "mpe_pitch_bend_14bit",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "cases": 4096,
+      "claim": "mpe_pitch_bend_bounded_when_ok",
+      "discarded": 0,
+      "equal_cases": 0,
+      "id": "warrant/indian_music_theory/property/mpe_pitch_bend_bounded_when_ok",
+      "kind": "property",
+      "op": "mpe_pitch_bend_14bit",
+      "seed": "1105652803878876002",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "admitted": 5008,
+      "claim": "mpe_pitch_bend_bounded_when_ok",
+      "id": "warrant/indian_music_theory/fuzz/mpe_pitch_bend_bounded_when_ok",
+      "iterations": 5000,
+      "kind": "fuzz",
+      "op": "mpe_pitch_bend_14bit",
+      "seed": "11421974583627669811",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "melakarta_1_kanakangi",
+      "claim": "",
+      "fault": "field-zero",
+      "id": "warrant/indian_music_theory/negctl/example/melakarta_swaras/field-zero",
+      "kind": "negctl",
+      "op": "melakarta_swaras",
+      "target": "example",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "melakarta_0_rejected",
+      "claim": "",
+      "fault": "missing-error",
+      "id": "warrant/indian_music_theory/negctl/example/melakarta_swaras/missing-error",
+      "kind": "negctl",
+      "op": "melakarta_swaras",
+      "target": "example",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "melakarta_swaras_all_u8_matches_model",
+      "claim": "",
+      "fault": "field-zero",
+      "id": "warrant/indian_music_theory/negctl/exhaustive/melakarta_swaras/field-zero",
+      "kind": "negctl",
+      "op": "melakarta_swaras",
+      "target": "exhaustive",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "melakarta_swaras_all_u8_matches_model",
+      "claim": "",
+      "fault": "missing-error",
+      "id": "warrant/indian_music_theory/negctl/exhaustive/melakarta_swaras/missing-error",
+      "kind": "negctl",
+      "op": "melakarta_swaras",
+      "target": "exhaustive",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "melakarta_swaras_all_u8_matches_model",
+      "claim": "",
+      "fault": "field-zero",
+      "id": "warrant/indian_music_theory/negctl/property/melakarta_swaras/field-zero",
+      "kind": "negctl",
+      "op": "melakarta_swaras",
+      "target": "property",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "melakarta_swaras_all_u8_matches_model",
+      "claim": "",
+      "fault": "missing-error",
+      "id": "warrant/indian_music_theory/negctl/property/melakarta_swaras/missing-error",
+      "kind": "negctl",
+      "op": "melakarta_swaras",
+      "target": "property",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "melakarta_swaras_all_u8_matches_model",
+      "claim": "",
+      "fault": "field-zero",
+      "id": "warrant/indian_music_theory/negctl/fuzz/melakarta_swaras/field-zero",
+      "kind": "negctl",
+      "op": "melakarta_swaras",
+      "target": "fuzz",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "melakarta_swaras_all_u8_matches_model",
+      "claim": "",
+      "fault": "missing-error",
+      "id": "warrant/indian_music_theory/negctl/fuzz/melakarta_swaras/missing-error",
+      "kind": "negctl",
+      "op": "melakarta_swaras",
+      "target": "fuzz",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "mpe_center_zero",
+      "claim": "",
+      "fault": "field-zero",
+      "id": "warrant/indian_music_theory/negctl/example/mpe_pitch_bend_14bit/field-zero",
+      "kind": "negctl",
+      "op": "mpe_pitch_bend_14bit",
+      "target": "example",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "mpe_zero_range_rejected",
+      "claim": "",
+      "fault": "missing-error",
+      "id": "warrant/indian_music_theory/negctl/example/mpe_pitch_bend_14bit/missing-error",
+      "kind": "negctl",
+      "op": "mpe_pitch_bend_14bit",
+      "target": "example",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "mpe_pitch_bend_matches_model",
+      "claim": "",
+      "fault": "field-zero",
+      "id": "warrant/indian_music_theory/negctl/exhaustive/mpe_pitch_bend_14bit/field-zero",
+      "kind": "negctl",
+      "op": "mpe_pitch_bend_14bit",
+      "target": "exhaustive",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "mpe_pitch_bend_matches_model",
+      "claim": "",
+      "fault": "missing-error",
+      "id": "warrant/indian_music_theory/negctl/exhaustive/mpe_pitch_bend_14bit/missing-error",
+      "kind": "negctl",
+      "op": "mpe_pitch_bend_14bit",
+      "target": "exhaustive",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "mpe_pitch_bend_matches_model",
+      "claim": "",
+      "fault": "field-zero",
+      "id": "warrant/indian_music_theory/negctl/property/mpe_pitch_bend_14bit/field-zero",
+      "kind": "negctl",
+      "op": "mpe_pitch_bend_14bit",
+      "target": "property",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "mpe_pitch_bend_matches_model",
+      "claim": "",
+      "fault": "missing-error",
+      "id": "warrant/indian_music_theory/negctl/property/mpe_pitch_bend_14bit/missing-error",
+      "kind": "negctl",
+      "op": "mpe_pitch_bend_14bit",
+      "target": "property",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "mpe_pitch_bend_matches_model",
+      "claim": "",
+      "fault": "field-zero",
+      "id": "warrant/indian_music_theory/negctl/fuzz/mpe_pitch_bend_14bit/field-zero",
+      "kind": "negctl",
+      "op": "mpe_pitch_bend_14bit",
+      "target": "fuzz",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "mpe_pitch_bend_matches_model",
+      "claim": "",
+      "fault": "missing-error",
+      "id": "warrant/indian_music_theory/negctl/fuzz/mpe_pitch_bend_14bit/missing-error",
+      "kind": "negctl",
+      "op": "mpe_pitch_bend_14bit",
+      "target": "fuzz",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "shruti_0_sa",
+      "claim": "",
+      "fault": "field-zero",
+      "id": "warrant/indian_music_theory/negctl/example/shruti_ratio/field-zero",
+      "kind": "negctl",
+      "op": "shruti_ratio",
+      "target": "example",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "shruti_22_rejected",
+      "claim": "",
+      "fault": "missing-error",
+      "id": "warrant/indian_music_theory/negctl/example/shruti_ratio/missing-error",
+      "kind": "negctl",
+      "op": "shruti_ratio",
+      "target": "example",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "shruti_ratio_all_u8_matches_model",
+      "claim": "",
+      "fault": "field-zero",
+      "id": "warrant/indian_music_theory/negctl/exhaustive/shruti_ratio/field-zero",
+      "kind": "negctl",
+      "op": "shruti_ratio",
+      "target": "exhaustive",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "shruti_ratio_all_u8_matches_model",
+      "claim": "",
+      "fault": "missing-error",
+      "id": "warrant/indian_music_theory/negctl/exhaustive/shruti_ratio/missing-error",
+      "kind": "negctl",
+      "op": "shruti_ratio",
+      "target": "exhaustive",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "shruti_ratio_all_u8_matches_model",
+      "claim": "",
+      "fault": "field-zero",
+      "id": "warrant/indian_music_theory/negctl/property/shruti_ratio/field-zero",
+      "kind": "negctl",
+      "op": "shruti_ratio",
+      "target": "property",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "shruti_ratio_all_u8_matches_model",
+      "claim": "",
+      "fault": "missing-error",
+      "id": "warrant/indian_music_theory/negctl/property/shruti_ratio/missing-error",
+      "kind": "negctl",
+      "op": "shruti_ratio",
+      "target": "property",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "shruti_ratio_all_u8_matches_model",
+      "claim": "",
+      "fault": "field-zero",
+      "id": "warrant/indian_music_theory/negctl/fuzz/shruti_ratio/field-zero",
+      "kind": "negctl",
+      "op": "shruti_ratio",
+      "target": "fuzz",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "shruti_ratio_all_u8_matches_model",
+      "claim": "",
+      "fault": "missing-error",
+      "id": "warrant/indian_music_theory/negctl/fuzz/shruti_ratio/missing-error",
+      "kind": "negctl",
+      "op": "shruti_ratio",
+      "target": "fuzz",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "tihai_teental_5_1",
+      "claim": "",
+      "fault": "field-zero",
+      "id": "warrant/indian_music_theory/negctl/example/tihai_solve/field-zero",
+      "kind": "negctl",
+      "op": "tihai_solve",
+      "target": "example",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "tihai_zero_beats_rejected",
+      "claim": "",
+      "fault": "missing-error",
+      "id": "warrant/indian_music_theory/negctl/example/tihai_solve/missing-error",
+      "kind": "negctl",
+      "op": "tihai_solve",
+      "target": "example",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "tihai_solve_bedam_matches_model",
+      "claim": "",
+      "fault": "field-zero",
+      "id": "warrant/indian_music_theory/negctl/exhaustive/tihai_solve/field-zero",
+      "kind": "negctl",
+      "op": "tihai_solve",
+      "target": "exhaustive",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "tihai_solve_bedam_matches_model",
+      "claim": "",
+      "fault": "missing-error",
+      "id": "warrant/indian_music_theory/negctl/exhaustive/tihai_solve/missing-error",
+      "kind": "negctl",
+      "op": "tihai_solve",
+      "target": "exhaustive",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "tihai_solve_bedam_matches_model",
+      "claim": "",
+      "fault": "field-zero",
+      "id": "warrant/indian_music_theory/negctl/property/tihai_solve/field-zero",
+      "kind": "negctl",
+      "op": "tihai_solve",
+      "target": "property",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "tihai_solve_bedam_matches_model",
+      "claim": "",
+      "fault": "missing-error",
+      "id": "warrant/indian_music_theory/negctl/property/tihai_solve/missing-error",
+      "kind": "negctl",
+      "op": "tihai_solve",
+      "target": "property",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "tihai_solve_bedam_matches_model",
+      "claim": "",
+      "fault": "field-zero",
+      "id": "warrant/indian_music_theory/negctl/fuzz/tihai_solve/field-zero",
+      "kind": "negctl",
+      "op": "tihai_solve",
+      "target": "fuzz",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "tihai_solve_bedam_matches_model",
+      "claim": "",
+      "fault": "missing-error",
+      "id": "warrant/indian_music_theory/negctl/fuzz/tihai_solve/missing-error",
+      "kind": "negctl",
+      "op": "tihai_solve",
+      "target": "fuzz",
+      "verdict": "pass"
+    }
+  ],
+  "warrant_version": "v1"
+}

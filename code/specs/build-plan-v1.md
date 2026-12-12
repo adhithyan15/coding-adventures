@@ -97,6 +97,17 @@ the checked-in schema.
         "$ref": "#/$defs/shard_entry"
       }
     },
+    "pr_sharding_selected": {
+      "type": "boolean",
+      "description": "Optional marker that the bounded adaptive incremental Linux PR policy selected a split. When true, pr_shards contains the strict partition consumed by PR shard workers."
+    },
+    "pr_shards": {
+      "type": "array",
+      "description": "Optional prerequisite-closed Linux-only partition for an incremental pull request. It does not replace the platform-union shards field used by forced full builds. See build-plan-sharding.md.",
+      "items": {
+        "$ref": "#/$defs/shard_entry"
+      }
+    },
     "ci_jobs": {
       "type": "object",
       "description": "Optional. Maps each gate id in code/specs/data/ci-gates.json to whether this change requires that CI job. Absent when no gate registry was consulted. See ci-gate-registry.md.",
@@ -242,6 +253,7 @@ the checked-in schema.
 | Add optional `build_timeout` to package_entry | No | Additive — v1 readers ignore it |
 | Add optional `platform_overrides` top-level field | No | Additive |
 | Add optional `shards` top-level field | No | Additive |
+| Add optional `pr_sharding_selected` and `pr_shards` top-level fields | No | Additive Linux-only incremental PR partition |
 | Add optional `ci_jobs` top-level field | No | Additive |
 | Add `"zig"` to the language enum | No | Additive |
 | Rename `rel_path` → `path` | **Yes → v2** | Breaking — v1 readers expect `rel_path` |
@@ -269,6 +281,21 @@ the checked-in schema.
 
 The distinction between `null` and `[]` is critical. JSON serialization
 preserves this: `null` serializes as `null`, `[]` serializes as `[]`.
+
+The same distinction must hold one step earlier, in change detection. "Git
+diff is unavailable" means Git **failed** (unknown base ref, missing merge
+base and tips, not a repository, undecodable output). A diff that **succeeds
+with no paths** (the branch's tree equals its base, for example after the same
+change landed on main through another pull request) is not unavailable: it is
+an empty change and yields `[]`, on the top level and in every
+`platform_overrides` entry. A change source must therefore report failure
+separately from its list of paths (the Go tool's
+`gitdiff.GetChangedFilesWithStatus` returns an `error`); a source that returns
+an empty list for both cannot tell `[]` from `null`, and turns every empty
+pull request into a full rebuild. A real failure keeps the `null` fallback and
+must be reported loudly (the Go tool prints an `ERROR:` line to stderr and,
+under GitHub Actions, a `::warning::` annotation), because a full rebuild on a
+fresh runner can take hours.
 
 ## Platform-specific graph state
 

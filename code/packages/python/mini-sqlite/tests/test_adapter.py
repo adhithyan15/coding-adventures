@@ -1,6 +1,5 @@
 """Adapter — ASTNode → Statement translation."""
 
-import pytest
 from sql_parser import parse_sql
 from sql_planner import (
     AggFunc,
@@ -19,6 +18,7 @@ from sql_planner import (
 )
 
 import mini_sqlite
+from _harness import raises
 from mini_sqlite.adapter import to_statement
 
 
@@ -177,7 +177,7 @@ def test_expr_function_call():
 
 
 def test_expr_like_requires_string_literal():
-    with pytest.raises(mini_sqlite.ProgrammingError):
+    with raises(mini_sqlite.ProgrammingError):
         adapt("SELECT * FROM t WHERE a LIKE b")
 
 
@@ -188,7 +188,7 @@ def test_agg_count_star():
 
 
 def test_agg_wrong_arity():
-    with pytest.raises(mini_sqlite.ProgrammingError):
+    with raises(mini_sqlite.ProgrammingError):
         adapt("SELECT COUNT() FROM t")
 
 

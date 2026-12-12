@@ -1,3 +1,7 @@
+---
+category: Repo policy / workflow reminders
+---
+
 # An agent isolated in a `.claude/worktrees/<id>` worktree must NEVER `cd` to the repo's top-level absolute path — it silently lands in a DIFFERENT sibling checkout
 
 **Context:** Started a task already inside a dedicated worktree at

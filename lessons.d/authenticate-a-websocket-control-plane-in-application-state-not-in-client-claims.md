@@ -1,3 +1,7 @@
+---
+category: Security boundaries
+---
+
 # Authenticate a WebSocket control plane in application state, not in client claims
 
 A portable WebSocket server cannot assume Unix-socket peer credentials, and the

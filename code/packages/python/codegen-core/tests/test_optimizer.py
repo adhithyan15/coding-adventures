@@ -6,6 +6,9 @@ Tests are designed to be exhaustive across all foldable operators.
 
 from __future__ import annotations
 
+from _harness import register_module_tests
+from coding_adventures_test_bootstrap import Suite, run_main
+
 from codegen_core.cir import CIRInstr
 from codegen_core.optimizer.cir_optimizer import (
     CIROptimizer,
@@ -178,3 +181,14 @@ class TestCIROptimizer:
         result = opt.run(cir)
         assert isinstance(result, list)
         assert all(isinstance(i, CIRInstr) for i in result)
+
+
+def register_tests(suite: Suite) -> None:
+    """Register all optimizer tests into ``suite``."""
+    register_module_tests(suite, "optimizer", globals())
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))

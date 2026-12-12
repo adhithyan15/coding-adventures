@@ -1,6 +1,6 @@
 """Tests for formats.py — FloatFormat and FloatBits data structures."""
 
-import pytest
+from _harness import raises
 
 from fp_arithmetic.formats import BF16, FP16, FP32, FloatBits, FloatFormat
 
@@ -41,7 +41,7 @@ class TestFloatFormat:
 
     def test_frozen(self) -> None:
         """FloatFormat should be immutable (frozen=True)."""
-        with pytest.raises(AttributeError):
+        with raises(AttributeError):
             FP32.bias = 42  # type: ignore[misc]
 
     def test_custom_format(self) -> None:
@@ -97,7 +97,7 @@ class TestFloatBits:
     def test_frozen(self) -> None:
         """FloatBits should be immutable."""
         bits = FloatBits(sign=0, exponent=[0] * 8, mantissa=[0] * 23, fmt=FP32)
-        with pytest.raises(AttributeError):
+        with raises(AttributeError):
             bits.sign = 1  # type: ignore[misc]
 
     def test_format_reference(self) -> None:

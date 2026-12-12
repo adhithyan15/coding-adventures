@@ -1,9 +1,12 @@
 from __future__ import annotations
 
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
-import pytest
 from cli_runtime_model import CliValue
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
 
 from nib_clr_compiler import (
     NibClrCompiler,
@@ -13,6 +16,22 @@ from nib_clr_compiler import (
     run_source,
     write_assembly_file,
 )
+
+
+class _ExceptionInfo:
+    def __init__(self) -> None:
+        self.value: PackageError | None = None
+
+
+@contextmanager
+def _raises_package_error() -> Iterator[_ExceptionInfo]:
+    info = _ExceptionInfo()
+    try:
+        yield info
+    except PackageError as exc:
+        info.value = exc
+        return
+    raise AssertionError("Expected PackageError to be raised")
 
 
 def test_compile_source_returns_pipeline_artifacts() -> None:
@@ -35,13 +54,14 @@ def test_pack_source_is_alias_for_compile_source() -> None:
     assert packed.type_name == compiled.type_name
 
 
-def test_write_assembly_file_writes_output(tmp_path: Path) -> None:
-    output_path = tmp_path / "NibProgram.dll"
+def test_write_assembly_file_writes_output() -> None:
+    with TemporaryDirectory() as tmp_dir:
+        output_path = Path(tmp_dir) / "NibProgram.dll"
 
-    result = write_assembly_file("fn main() -> u4 { return 7; }", output_path)
+        result = write_assembly_file("fn main() -> u4 { return 7; }", output_path)
 
-    assert result.assembly_path == output_path
-    assert output_path.read_bytes() == result.assembly_bytes
+        assert result.assembly_path == output_path
+        assert output_path.read_bytes() == result.assembly_bytes
 
 
 def test_run_source_executes_main_return() -> None:
@@ -81,14 +101,40 @@ def test_compiler_instance_honors_names() -> None:
 
 
 def test_type_error_raises_package_error() -> None:
-    with pytest.raises(PackageError) as exc_info:
+    with _raises_package_error() as exc_info:
         compile_source("fn main() { let x: bool = 1 +% 2; }")
 
+    assert exc_info.value is not None
     assert exc_info.value.stage == "type-check"
 
 
 def test_parse_error_raises_package_error() -> None:
-    with pytest.raises(PackageError) as exc_info:
+    with _raises_package_error() as exc_info:
         compile_source("fn main(")
 
+    assert exc_info.value is not None
     assert exc_info.value.stage == "parse"
+
+
+def _wrap(fn: Callable[[], object]) -> Callable[[Ctx], HarnessVerdict]:
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def build_suite() -> Suite:
+    """Collect all nib-clr-compiler tests into one deterministic Suite."""
+    suite = Suite()
+    for name, obj in list(globals().items()):
+        if name.startswith("test_") and callable(obj):
+            suite.add(name, _wrap(obj))
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))

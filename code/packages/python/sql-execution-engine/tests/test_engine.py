@@ -23,7 +23,11 @@ departments:
 
 from __future__ import annotations
 
-import pytest
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from typing import Any
+
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
 
 from sql_execution_engine import (
     DataSource,
@@ -36,6 +40,40 @@ from sql_execution_engine.errors import (
     ExecutionError,
     TableNotFoundError,
 )
+
+
+class _Approx:
+    def __init__(
+        self, expected: float, rel: float = 1e-6, abs_tol: float = 1e-12
+    ) -> None:
+        self._expected = expected
+        self._rel = rel
+        self._abs = abs_tol
+
+    def __eq__(self, other: object) -> bool:
+        if not isinstance(other, (int, float)) or isinstance(other, bool):
+            return False
+        tol = max(self._rel * abs(self._expected), self._abs)
+        return abs(float(other) - self._expected) <= tol
+
+
+def _approx(expected: float, rel: float = 1e-6, abs_tol: float = 1e-12) -> _Approx:
+    return _Approx(expected, rel=rel, abs_tol=abs_tol)
+
+
+class _ExcInfo[E: BaseException]:
+    value: E
+
+
+@contextmanager
+def _raises[E: BaseException](exc_type: type[E]) -> Iterator[_ExcInfo[E]]:
+    info: _ExcInfo[E] = _ExcInfo()
+    try:
+        yield info
+    except exc_type as exc:
+        info.value = exc
+        return
+    raise AssertionError(f"Expected {exc_type.__name__} to be raised")
 
 
 # ---------------------------------------------------------------------------
@@ -417,7 +455,7 @@ class TestAggregates:
         assert len(result.rows) == 1
         avg_val = list(result.rows[0].values())[0]
         expected = (90000 + 75000 + 95000 + 60000) / 4
-        assert avg_val == pytest.approx(expected)
+        assert avg_val == _approx(expected)
 
 
 # ---------------------------------------------------------------------------
@@ -483,7 +521,7 @@ class TestArithmetic:
     def test_salary_times_constant(self) -> None:
         result = run("SELECT salary * 1.1 AS adjusted FROM employees WHERE id = 1")
         assert len(result.rows) == 1
-        assert result.rows[0]["adjusted"] == pytest.approx(99000.0)
+        assert result.rows[0]["adjusted"] == _approx(99000.0)
 
     def test_arithmetic_addition(self) -> None:
         result = run("SELECT salary + 5000 AS bumped FROM employees WHERE id = 4")
@@ -499,12 +537,12 @@ class TestTableNotFoundError:
     """Querying an unknown table raises TableNotFoundError."""
 
     def test_unknown_table(self) -> None:
-        with pytest.raises(TableNotFoundError) as exc_info:
+        with _raises(TableNotFoundError) as exc_info:
             run("SELECT * FROM nonexistent_table")
         assert "nonexistent_table" in str(exc_info.value)
 
     def test_is_execution_error(self) -> None:
-        with pytest.raises(ExecutionError):
+        with _raises(ExecutionError):
             run("SELECT * FROM nonexistent_table")
 
 
@@ -517,11 +555,11 @@ class TestColumnNotFoundError:
     """Referencing an unknown column raises ColumnNotFoundError."""
 
     def test_unknown_column_in_where(self) -> None:
-        with pytest.raises(ColumnNotFoundError):
+        with _raises(ColumnNotFoundError):
             run("SELECT id FROM employees WHERE nonexistent_col = 1")
 
     def test_is_execution_error(self) -> None:
-        with pytest.raises(ExecutionError):
+        with _raises(ExecutionError):
             run("SELECT id FROM employees WHERE nonexistent_col = 1")
 
 
@@ -681,3 +719,37 @@ class TestAdditionalCoverage:
             "ON employees.dept_id = departments.id"
         )
         assert len(result.rows) == 3
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    """Adapt a plain assertion test function to a ``Suite`` callback."""
+
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def build_suite() -> Suite:
+    """Collect all sql-execution-engine tests into a deterministic Suite."""
+    suite = Suite()
+    for attr_name, obj in list(globals().items()):
+        if attr_name.startswith("Test") and isinstance(obj, type):
+            for name, member in obj.__dict__.items():
+                if name.startswith("test_") and callable(member):
+
+                    def _call(
+                        cls: type[Any] = obj, method_name: str = name
+                    ) -> None:
+                        getattr(cls(), method_name)()
+
+                    suite.add(f"{obj.__name__}.{name}", _wrap(_call))
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))

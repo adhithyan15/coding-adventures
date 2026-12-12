@@ -1,0 +1,1221 @@
+{
+  "evidence_seed": "4913480198763205199",
+  "module": "b2_roles",
+  "schema": "warrant-test-evidence-v1",
+  "source_sha256": "9eb8db6181cb3ac7aed2c00fc61fa8761d391fe05f3043bb4284c4be0c0880af",
+  "spec": "code/specs/b2_roles_subject.warrant",
+  "spec_sha256": "0ab707578e8045ffd8ca5cdeecb10e95b42012581ae3c69b0afc1bb9a1ede6d2",
+  "state_role_bindings_sha256": "f674396d8bb016d4ecfdf35c89cda4f5d79a30b96d825dced539a8c5aed2b4ba",
+  "tests": [
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/b2_roles/example/start_honest",
+      "kind": "example",
+      "op": "start",
+      "operation_observations": [],
+      "state_role_observations": [
+        {
+          "calls_attempted": 1,
+          "calls_completed": 1,
+          "init_admitted_completed": 1,
+          "init_config_sha256": "fa70033c8e86bdcd93975a80f42ab7364455d4e7552dccbfc22a09561d50e6c0",
+          "init_config_type": "U8",
+          "init_example": "start_honest",
+          "init_example_sha256": "966ac8dc773c6aa451bb8ecc8484a466fb26e57f00762f1e93f6670cac98e4ab",
+          "op": "start",
+          "role": "init",
+          "role_inv": "state_ok",
+          "state_type": "State"
+        }
+      ],
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/b2_roles/example/start_other_config_honest",
+      "kind": "example",
+      "op": "start",
+      "operation_observations": [],
+      "state_role_observations": [
+        {
+          "calls_attempted": 1,
+          "calls_completed": 1,
+          "op": "start",
+          "role": "init",
+          "role_inv": "state_ok",
+          "state_type": "State"
+        }
+      ],
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/b2_roles/example/start_actual_failure",
+      "kind": "example",
+      "op": "start",
+      "operation_observations": [],
+      "state_role_observations": [
+        {
+          "calls_attempted": 1,
+          "calls_completed": 1,
+          "op": "start",
+          "role": "init",
+          "role_inv": "state_ok",
+          "state_type": "State"
+        }
+      ],
+      "verdict": "fail"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/b2_roles/example/start_false_admission",
+      "kind": "example",
+      "op": "start",
+      "operation_observations": [],
+      "state_role_observations": [
+        {
+          "calls_attempted": 1,
+          "calls_completed": 1,
+          "op": "start",
+          "role": "init",
+          "role_inv": "state_ok",
+          "state_type": "State"
+        }
+      ],
+      "verdict": "fail"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/b2_roles/example/start_unavailable_admission",
+      "kind": "example",
+      "op": "start",
+      "operation_observations": [],
+      "state_role_observations": [
+        {
+          "calls_attempted": 1,
+          "calls_completed": 1,
+          "op": "start",
+          "role": "init",
+          "role_inv": "state_ok",
+          "state_type": "State"
+        }
+      ],
+      "verdict": "fail"
+    },
+    {
+      "bound_at_max": 0,
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/b2_roles/example/advance_true_antecedent_satisfied",
+      "instances_observed": 1,
+      "kind": "example",
+      "max_observed_heap": 0,
+      "op": "advance",
+      "operation_observations": [
+        {
+          "calls_attempted": 1,
+          "calls_completed": 1,
+          "heap_bound_checks": 1,
+          "heap_bound_violations": 0,
+          "heap_measurements": 1,
+          "host_unreachable": 0,
+          "max_peak": 0,
+          "monitor_failures": [],
+          "op": "advance",
+          "post_outside_refinement": 0,
+          "post_refinement_unavailable": 0,
+          "post_rows": [
+            {
+              "not_reached": 0,
+              "row": 1,
+              "satisfied": 1,
+              "unevaluable": 0,
+              "violated": 0
+            },
+            {
+              "not_reached": 0,
+              "row": 2,
+              "satisfied": 1,
+              "unevaluable": 0,
+              "violated": 0
+            }
+          ],
+          "worker_entered": 1
+        }
+      ],
+      "state_role_observations": [
+        {
+          "calls_attempted": 1,
+          "calls_completed": 1,
+          "closure_not_reached": 0,
+          "closure_reached": 1,
+          "closure_row": 2,
+          "closure_row_sha256": "850cb7aad130781cae2b8c59b450612e6651b0af740ef11b956a761bb6a4fc5f",
+          "closure_satisfied": 1,
+          "closure_unevaluable": 0,
+          "closure_violated": 0,
+          "op": "advance",
+          "post_outside_refinement": 0,
+          "post_refinement_unavailable": 0,
+          "role": "step",
+          "role_inv": "state_ok",
+          "state_type": "State",
+          "true_antecedent_satisfied": 1
+        }
+      ],
+      "verdict": "pass"
+    },
+    {
+      "bound_at_max": 0,
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/b2_roles/example/advance_false_antecedent",
+      "instances_observed": 1,
+      "kind": "example",
+      "max_observed_heap": 0,
+      "op": "advance",
+      "operation_observations": [
+        {
+          "calls_attempted": 1,
+          "calls_completed": 1,
+          "heap_bound_checks": 1,
+          "heap_bound_violations": 0,
+          "heap_measurements": 1,
+          "host_unreachable": 0,
+          "max_peak": 0,
+          "monitor_failures": [],
+          "op": "advance",
+          "post_outside_refinement": 0,
+          "post_refinement_unavailable": 0,
+          "post_rows": [
+            {
+              "not_reached": 0,
+              "row": 1,
+              "satisfied": 1,
+              "unevaluable": 0,
+              "violated": 0
+            },
+            {
+              "not_reached": 0,
+              "row": 2,
+              "satisfied": 1,
+              "unevaluable": 0,
+              "violated": 0
+            }
+          ],
+          "worker_entered": 1
+        }
+      ],
+      "state_role_observations": [
+        {
+          "calls_attempted": 1,
+          "calls_completed": 1,
+          "closure_not_reached": 0,
+          "closure_reached": 1,
+          "closure_row": 2,
+          "closure_row_sha256": "850cb7aad130781cae2b8c59b450612e6651b0af740ef11b956a761bb6a4fc5f",
+          "closure_satisfied": 1,
+          "closure_unevaluable": 0,
+          "closure_violated": 0,
+          "op": "advance",
+          "post_outside_refinement": 0,
+          "post_refinement_unavailable": 0,
+          "role": "step",
+          "role_inv": "state_ok",
+          "state_type": "State",
+          "true_antecedent_satisfied": 0
+        }
+      ],
+      "verdict": "pass"
+    },
+    {
+      "bound_at_max": 0,
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/b2_roles/example/advance_closure_failure",
+      "instances_observed": 1,
+      "kind": "example",
+      "max_observed_heap": 0,
+      "op": "advance",
+      "operation_observations": [
+        {
+          "calls_attempted": 1,
+          "calls_completed": 1,
+          "heap_bound_checks": 1,
+          "heap_bound_violations": 0,
+          "heap_measurements": 1,
+          "host_unreachable": 0,
+          "max_peak": 0,
+          "monitor_failures": [
+            {
+              "call_index": 1,
+              "kind": "postcondition",
+              "note": "postcondition-violated: advance row 2",
+              "row": 2
+            }
+          ],
+          "op": "advance",
+          "post_outside_refinement": 0,
+          "post_refinement_unavailable": 0,
+          "post_rows": [
+            {
+              "not_reached": 0,
+              "row": 1,
+              "satisfied": 1,
+              "unevaluable": 0,
+              "violated": 0
+            },
+            {
+              "not_reached": 0,
+              "row": 2,
+              "satisfied": 0,
+              "unevaluable": 0,
+              "violated": 1
+            }
+          ],
+          "worker_entered": 1
+        }
+      ],
+      "state_role_observations": [
+        {
+          "calls_attempted": 1,
+          "calls_completed": 1,
+          "closure_not_reached": 0,
+          "closure_reached": 1,
+          "closure_row": 2,
+          "closure_row_sha256": "850cb7aad130781cae2b8c59b450612e6651b0af740ef11b956a761bb6a4fc5f",
+          "closure_satisfied": 0,
+          "closure_unevaluable": 0,
+          "closure_violated": 1,
+          "op": "advance",
+          "post_outside_refinement": 0,
+          "post_refinement_unavailable": 0,
+          "role": "step",
+          "role_inv": "state_ok",
+          "state_type": "State",
+          "true_antecedent_satisfied": 0
+        }
+      ],
+      "verdict": "fail"
+    },
+    {
+      "bound_at_max": 0,
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/b2_roles/example/advance_closure_unavailable",
+      "instances_observed": 1,
+      "kind": "example",
+      "max_observed_heap": 0,
+      "op": "advance",
+      "operation_observations": [
+        {
+          "calls_attempted": 1,
+          "calls_completed": 1,
+          "heap_bound_checks": 1,
+          "heap_bound_violations": 0,
+          "heap_measurements": 1,
+          "host_unreachable": 0,
+          "max_peak": 0,
+          "monitor_failures": [
+            {
+              "call_index": 1,
+              "kind": "postcondition",
+              "note": "postcondition-unevaluable: advance row 2",
+              "row": 2
+            }
+          ],
+          "op": "advance",
+          "post_outside_refinement": 0,
+          "post_refinement_unavailable": 0,
+          "post_rows": [
+            {
+              "not_reached": 0,
+              "row": 1,
+              "satisfied": 1,
+              "unevaluable": 0,
+              "violated": 0
+            },
+            {
+              "not_reached": 0,
+              "row": 2,
+              "satisfied": 0,
+              "unevaluable": 1,
+              "violated": 0
+            }
+          ],
+          "worker_entered": 1
+        }
+      ],
+      "state_role_observations": [
+        {
+          "calls_attempted": 1,
+          "calls_completed": 1,
+          "closure_not_reached": 0,
+          "closure_reached": 1,
+          "closure_row": 2,
+          "closure_row_sha256": "850cb7aad130781cae2b8c59b450612e6651b0af740ef11b956a761bb6a4fc5f",
+          "closure_satisfied": 0,
+          "closure_unevaluable": 1,
+          "closure_violated": 0,
+          "op": "advance",
+          "post_outside_refinement": 0,
+          "post_refinement_unavailable": 0,
+          "role": "step",
+          "role_inv": "state_ok",
+          "state_type": "State",
+          "true_antecedent_satisfied": 0
+        }
+      ],
+      "verdict": "fail"
+    },
+    {
+      "bound_at_max": 0,
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/b2_roles/example/advance_prior_row_false",
+      "instances_observed": 1,
+      "kind": "example",
+      "max_observed_heap": 0,
+      "op": "advance",
+      "operation_observations": [
+        {
+          "calls_attempted": 1,
+          "calls_completed": 1,
+          "heap_bound_checks": 1,
+          "heap_bound_violations": 0,
+          "heap_measurements": 1,
+          "host_unreachable": 0,
+          "max_peak": 0,
+          "monitor_failures": [
+            {
+              "call_index": 1,
+              "kind": "postcondition",
+              "note": "postcondition-violated: advance row 1",
+              "row": 1
+            }
+          ],
+          "op": "advance",
+          "post_outside_refinement": 0,
+          "post_refinement_unavailable": 0,
+          "post_rows": [
+            {
+              "not_reached": 0,
+              "row": 1,
+              "satisfied": 0,
+              "unevaluable": 0,
+              "violated": 1
+            },
+            {
+              "not_reached": 1,
+              "row": 2,
+              "satisfied": 0,
+              "unevaluable": 0,
+              "violated": 0
+            }
+          ],
+          "worker_entered": 1
+        }
+      ],
+      "state_role_observations": [
+        {
+          "calls_attempted": 1,
+          "calls_completed": 1,
+          "closure_not_reached": 1,
+          "closure_reached": 0,
+          "closure_row": 2,
+          "closure_row_sha256": "850cb7aad130781cae2b8c59b450612e6651b0af740ef11b956a761bb6a4fc5f",
+          "closure_satisfied": 0,
+          "closure_unevaluable": 0,
+          "closure_violated": 0,
+          "op": "advance",
+          "post_outside_refinement": 0,
+          "post_refinement_unavailable": 0,
+          "role": "step",
+          "role_inv": "state_ok",
+          "state_type": "State",
+          "true_antecedent_satisfied": 0
+        }
+      ],
+      "verdict": "fail"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/b2_roles/example/advance_dead_branch",
+      "kind": "example",
+      "op": "advance",
+      "operation_observations": [
+        {
+          "calls_attempted": 0,
+          "calls_completed": 0,
+          "heap_bound_checks": 0,
+          "heap_bound_violations": 0,
+          "heap_measurements": 0,
+          "host_unreachable": 0,
+          "max_peak": null,
+          "monitor_failures": [],
+          "op": "advance",
+          "post_outside_refinement": 0,
+          "post_refinement_unavailable": 0,
+          "post_rows": [
+            {
+              "not_reached": 0,
+              "row": 1,
+              "satisfied": 0,
+              "unevaluable": 0,
+              "violated": 0
+            },
+            {
+              "not_reached": 0,
+              "row": 2,
+              "satisfied": 0,
+              "unevaluable": 0,
+              "violated": 0
+            }
+          ],
+          "worker_entered": 0
+        }
+      ],
+      "state_role_observations": [
+        {
+          "calls_attempted": 0,
+          "calls_completed": 0,
+          "closure_not_reached": 0,
+          "closure_reached": 0,
+          "closure_row": 2,
+          "closure_row_sha256": "850cb7aad130781cae2b8c59b450612e6651b0af740ef11b956a761bb6a4fc5f",
+          "closure_satisfied": 0,
+          "closure_unevaluable": 0,
+          "closure_violated": 0,
+          "op": "advance",
+          "post_outside_refinement": 0,
+          "post_refinement_unavailable": 0,
+          "role": "step",
+          "role_inv": "state_ok",
+          "state_type": "State",
+          "true_antecedent_satisfied": 0
+        }
+      ],
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/b2_roles/example/marker_empty_role_roster",
+      "kind": "example",
+      "op": "marker",
+      "operation_observations": [],
+      "state_role_observations": [],
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/b2_roles/example/advance_dead_branch_with_ordinary_call",
+      "kind": "example",
+      "op": "advance",
+      "operation_observations": [
+        {
+          "calls_attempted": 0,
+          "calls_completed": 0,
+          "heap_bound_checks": 0,
+          "heap_bound_violations": 0,
+          "heap_measurements": 0,
+          "host_unreachable": 0,
+          "max_peak": null,
+          "monitor_failures": [],
+          "op": "advance",
+          "post_outside_refinement": 0,
+          "post_refinement_unavailable": 0,
+          "post_rows": [
+            {
+              "not_reached": 0,
+              "row": 1,
+              "satisfied": 0,
+              "unevaluable": 0,
+              "violated": 0
+            },
+            {
+              "not_reached": 0,
+              "row": 2,
+              "satisfied": 0,
+              "unevaluable": 0,
+              "violated": 0
+            }
+          ],
+          "worker_entered": 0
+        }
+      ],
+      "state_role_observations": [
+        {
+          "calls_attempted": 0,
+          "calls_completed": 0,
+          "closure_not_reached": 0,
+          "closure_reached": 0,
+          "closure_row": 2,
+          "closure_row_sha256": "850cb7aad130781cae2b8c59b450612e6651b0af740ef11b956a761bb6a4fc5f",
+          "closure_satisfied": 0,
+          "closure_unevaluable": 0,
+          "closure_violated": 0,
+          "op": "advance",
+          "post_outside_refinement": 0,
+          "post_refinement_unavailable": 0,
+          "role": "step",
+          "role_inv": "state_ok",
+          "state_type": "State",
+          "true_antecedent_satisfied": 0
+        }
+      ],
+      "verdict": "pass"
+    },
+    {
+      "bound_at_max": 0,
+      "cases": 1,
+      "claim": "advance_antecedent_unavailable",
+      "demoted": [],
+      "discarded": 0,
+      "domain": "gate: Bool set(2)",
+      "id": "warrant/b2_roles/exhaustive/advance_antecedent_unavailable",
+      "instances_observed": 1,
+      "kind": "exhaustive",
+      "max_observed_heap": 0,
+      "op": "advance",
+      "operation_observations": [
+        {
+          "calls_attempted": 1,
+          "calls_completed": 1,
+          "heap_bound_checks": 1,
+          "heap_bound_violations": 0,
+          "heap_measurements": 1,
+          "host_unreachable": 0,
+          "max_peak": 0,
+          "monitor_failures": [
+            {
+              "call_index": 1,
+              "kind": "postcondition",
+              "note": "postcondition-unevaluable: advance row 2",
+              "row": 2
+            }
+          ],
+          "op": "advance",
+          "post_outside_refinement": 0,
+          "post_refinement_unavailable": 0,
+          "post_rows": [
+            {
+              "not_reached": 0,
+              "row": 1,
+              "satisfied": 1,
+              "unevaluable": 0,
+              "violated": 0
+            },
+            {
+              "not_reached": 0,
+              "row": 2,
+              "satisfied": 0,
+              "unevaluable": 1,
+              "violated": 0
+            }
+          ],
+          "worker_entered": 1
+        }
+      ],
+      "state_role_observations": [
+        {
+          "calls_attempted": 1,
+          "calls_completed": 1,
+          "closure_not_reached": 0,
+          "closure_reached": 1,
+          "closure_row": 2,
+          "closure_row_sha256": "850cb7aad130781cae2b8c59b450612e6651b0af740ef11b956a761bb6a4fc5f",
+          "closure_satisfied": 0,
+          "closure_unevaluable": 1,
+          "closure_violated": 0,
+          "op": "advance",
+          "post_outside_refinement": 0,
+          "post_refinement_unavailable": 0,
+          "role": "step",
+          "role_inv": "state_ok",
+          "state_type": "State",
+          "true_antecedent_satisfied": 0
+        }
+      ],
+      "unreachable_by_type": 0,
+      "verdict": "fail"
+    },
+    {
+      "bound_at_max": 0,
+      "cases": 2,
+      "claim": "advance_antecedent_unavailable",
+      "discarded": 0,
+      "equal_cases": 0,
+      "id": "warrant/b2_roles/property/advance_antecedent_unavailable",
+      "instances_observed": 2,
+      "kind": "property",
+      "max_observed_heap": 0,
+      "op": "advance",
+      "operation_observations": [
+        {
+          "calls_attempted": 2,
+          "calls_completed": 2,
+          "heap_bound_checks": 2,
+          "heap_bound_violations": 0,
+          "heap_measurements": 2,
+          "host_unreachable": 0,
+          "max_peak": 0,
+          "monitor_failures": [
+            {
+              "call_index": 1,
+              "kind": "postcondition",
+              "note": "postcondition-unevaluable: advance row 2",
+              "row": 2
+            },
+            {
+              "call_index": 2,
+              "kind": "postcondition",
+              "note": "postcondition-unevaluable: advance row 2",
+              "row": 2
+            }
+          ],
+          "op": "advance",
+          "post_outside_refinement": 0,
+          "post_refinement_unavailable": 0,
+          "post_rows": [
+            {
+              "not_reached": 0,
+              "row": 1,
+              "satisfied": 2,
+              "unevaluable": 0,
+              "violated": 0
+            },
+            {
+              "not_reached": 0,
+              "row": 2,
+              "satisfied": 0,
+              "unevaluable": 2,
+              "violated": 0
+            }
+          ],
+          "worker_entered": 2
+        }
+      ],
+      "seed": "18405147587587145221",
+      "state_role_observations": [
+        {
+          "calls_attempted": 2,
+          "calls_completed": 2,
+          "closure_not_reached": 0,
+          "closure_reached": 2,
+          "closure_row": 2,
+          "closure_row_sha256": "850cb7aad130781cae2b8c59b450612e6651b0af740ef11b956a761bb6a4fc5f",
+          "closure_satisfied": 0,
+          "closure_unevaluable": 2,
+          "closure_violated": 0,
+          "op": "advance",
+          "post_outside_refinement": 0,
+          "post_refinement_unavailable": 0,
+          "role": "step",
+          "role_inv": "state_ok",
+          "state_type": "State",
+          "true_antecedent_satisfied": 0
+        }
+      ],
+      "unreachable_by_type": 0,
+      "verdict": "fail"
+    },
+    {
+      "admitted": 10,
+      "bound_at_max": 0,
+      "claim": "advance_antecedent_unavailable",
+      "id": "warrant/b2_roles/fuzz/advance_antecedent_unavailable",
+      "instances_observed": 10,
+      "iterations": 0,
+      "kind": "fuzz",
+      "max_observed_heap": 0,
+      "op": "advance",
+      "operation_observations": [
+        {
+          "calls_attempted": 10,
+          "calls_completed": 10,
+          "heap_bound_checks": 10,
+          "heap_bound_violations": 0,
+          "heap_measurements": 10,
+          "host_unreachable": 0,
+          "max_peak": 0,
+          "monitor_failures": [
+            {
+              "call_index": 1,
+              "kind": "postcondition",
+              "note": "postcondition-unevaluable: advance row 2",
+              "row": 2
+            },
+            {
+              "call_index": 2,
+              "kind": "postcondition",
+              "note": "postcondition-unevaluable: advance row 2",
+              "row": 2
+            },
+            {
+              "call_index": 3,
+              "kind": "postcondition",
+              "note": "postcondition-unevaluable: advance row 2",
+              "row": 2
+            },
+            {
+              "call_index": 4,
+              "kind": "postcondition",
+              "note": "postcondition-unevaluable: advance row 2",
+              "row": 2
+            },
+            {
+              "call_index": 5,
+              "kind": "postcondition",
+              "note": "postcondition-unevaluable: advance row 2",
+              "row": 2
+            },
+            {
+              "call_index": 6,
+              "kind": "postcondition",
+              "note": "postcondition-unevaluable: advance row 2",
+              "row": 2
+            },
+            {
+              "call_index": 7,
+              "kind": "postcondition",
+              "note": "postcondition-unevaluable: advance row 2",
+              "row": 2
+            },
+            {
+              "call_index": 8,
+              "kind": "postcondition",
+              "note": "postcondition-unevaluable: advance row 2",
+              "row": 2
+            },
+            {
+              "call_index": 9,
+              "kind": "postcondition",
+              "note": "postcondition-unevaluable: advance row 2",
+              "row": 2
+            },
+            {
+              "call_index": 10,
+              "kind": "postcondition",
+              "note": "postcondition-unevaluable: advance row 2",
+              "row": 2
+            }
+          ],
+          "op": "advance",
+          "post_outside_refinement": 0,
+          "post_refinement_unavailable": 0,
+          "post_rows": [
+            {
+              "not_reached": 0,
+              "row": 1,
+              "satisfied": 10,
+              "unevaluable": 0,
+              "violated": 0
+            },
+            {
+              "not_reached": 0,
+              "row": 2,
+              "satisfied": 0,
+              "unevaluable": 10,
+              "violated": 0
+            }
+          ],
+          "worker_entered": 10
+        }
+      ],
+      "seed": "5752048086054421958",
+      "state_role_observations": [
+        {
+          "calls_attempted": 10,
+          "calls_completed": 10,
+          "closure_not_reached": 0,
+          "closure_reached": 10,
+          "closure_row": 2,
+          "closure_row_sha256": "850cb7aad130781cae2b8c59b450612e6651b0af740ef11b956a761bb6a4fc5f",
+          "closure_satisfied": 0,
+          "closure_unevaluable": 10,
+          "closure_violated": 0,
+          "op": "advance",
+          "post_outside_refinement": 0,
+          "post_refinement_unavailable": 0,
+          "role": "step",
+          "role_inv": "state_ok",
+          "state_type": "State",
+          "true_antecedent_satisfied": 0
+        }
+      ],
+      "unreachable_by_type": 0,
+      "verdict": "fail"
+    },
+    {
+      "bound_at_max": 0,
+      "cases": 4,
+      "claim": "advance/post",
+      "demoted": [],
+      "discarded": 0,
+      "domain": "s: record State(Bool set(2), U8 full(256)) size(512); mode: U8 full(256)",
+      "id": "warrant/b2_roles/exhaustive/advance/post",
+      "instances_observed": 4,
+      "kind": "exhaustive",
+      "max_observed_heap": 0,
+      "monitored_calls": 4,
+      "op": "advance",
+      "operation_observations": [
+        {
+          "calls_attempted": 4,
+          "calls_completed": 4,
+          "heap_bound_checks": 4,
+          "heap_bound_violations": 0,
+          "heap_measurements": 4,
+          "host_unreachable": 0,
+          "max_peak": 0,
+          "monitor_failures": [
+            {
+              "call_index": 4,
+              "kind": "postcondition",
+              "note": "postcondition-violated: advance row 1",
+              "row": 1
+            }
+          ],
+          "op": "advance",
+          "post_outside_refinement": 0,
+          "post_refinement_unavailable": 0,
+          "post_rows": [
+            {
+              "not_reached": 0,
+              "row": 1,
+              "satisfied": 3,
+              "unevaluable": 0,
+              "violated": 1
+            },
+            {
+              "not_reached": 1,
+              "row": 2,
+              "satisfied": 3,
+              "unevaluable": 0,
+              "violated": 0
+            }
+          ],
+          "worker_entered": 4
+        }
+      ],
+      "postcondition_rows": 2,
+      "state_role_observations": [
+        {
+          "calls_attempted": 4,
+          "calls_completed": 4,
+          "closure_not_reached": 1,
+          "closure_reached": 3,
+          "closure_row": 2,
+          "closure_row_sha256": "850cb7aad130781cae2b8c59b450612e6651b0af740ef11b956a761bb6a4fc5f",
+          "closure_satisfied": 3,
+          "closure_unevaluable": 0,
+          "closure_violated": 0,
+          "op": "advance",
+          "post_outside_refinement": 0,
+          "post_refinement_unavailable": 0,
+          "role": "step",
+          "role_inv": "state_ok",
+          "state_type": "State",
+          "true_antecedent_satisfied": 0
+        }
+      ],
+      "unreachable_by_type": 0,
+      "verdict": "fail"
+    },
+    {
+      "bound_at_max": 0,
+      "cases": 2,
+      "claim": "advance/post",
+      "discarded": 0,
+      "equal_cases": 0,
+      "id": "warrant/b2_roles/property/advance/post",
+      "instances_observed": 15,
+      "kind": "property",
+      "max_observed_heap": 0,
+      "monitored_calls": 15,
+      "op": "advance",
+      "operation_observations": [
+        {
+          "calls_attempted": 15,
+          "calls_completed": 15,
+          "heap_bound_checks": 15,
+          "heap_bound_violations": 0,
+          "heap_measurements": 15,
+          "host_unreachable": 0,
+          "max_peak": 0,
+          "monitor_failures": [
+            {
+              "call_index": 2,
+              "kind": "postcondition",
+              "note": "postcondition-unevaluable: advance row 2",
+              "row": 2
+            },
+            {
+              "call_index": 3,
+              "kind": "postcondition",
+              "note": "postcondition-unevaluable: advance row 2",
+              "row": 2
+            },
+            {
+              "call_index": 6,
+              "kind": "postcondition",
+              "note": "postcondition-unevaluable: advance row 2",
+              "row": 2
+            },
+            {
+              "call_index": 8,
+              "kind": "postcondition",
+              "note": "postcondition-unevaluable: advance row 2",
+              "row": 2
+            },
+            {
+              "call_index": 10,
+              "kind": "postcondition",
+              "note": "postcondition-unevaluable: advance row 2",
+              "row": 2
+            },
+            {
+              "call_index": 13,
+              "kind": "postcondition",
+              "note": "postcondition-unevaluable: advance row 2",
+              "row": 2
+            },
+            {
+              "call_index": 14,
+              "kind": "postcondition",
+              "note": "postcondition-unevaluable: advance row 2",
+              "row": 2
+            },
+            {
+              "call_index": 15,
+              "kind": "postcondition",
+              "note": "postcondition-unevaluable: advance row 2",
+              "row": 2
+            }
+          ],
+          "op": "advance",
+          "post_outside_refinement": 0,
+          "post_refinement_unavailable": 0,
+          "post_rows": [
+            {
+              "not_reached": 0,
+              "row": 1,
+              "satisfied": 15,
+              "unevaluable": 0,
+              "violated": 0
+            },
+            {
+              "not_reached": 0,
+              "row": 2,
+              "satisfied": 7,
+              "unevaluable": 8,
+              "violated": 0
+            }
+          ],
+          "worker_entered": 15
+        }
+      ],
+      "postcondition_rows": 2,
+      "seed": "10431314886816431003",
+      "state_role_observations": [
+        {
+          "calls_attempted": 15,
+          "calls_completed": 15,
+          "closure_not_reached": 0,
+          "closure_reached": 15,
+          "closure_row": 2,
+          "closure_row_sha256": "850cb7aad130781cae2b8c59b450612e6651b0af740ef11b956a761bb6a4fc5f",
+          "closure_satisfied": 7,
+          "closure_unevaluable": 8,
+          "closure_violated": 0,
+          "op": "advance",
+          "post_outside_refinement": 0,
+          "post_refinement_unavailable": 0,
+          "role": "step",
+          "role_inv": "state_ok",
+          "state_type": "State",
+          "true_antecedent_satisfied": 1
+        }
+      ],
+      "unreachable_by_type": 0,
+      "verdict": "fail"
+    },
+    {
+      "admitted": 24,
+      "bound_at_max": 0,
+      "claim": "advance/post",
+      "id": "warrant/b2_roles/fuzz/advance/post",
+      "instances_observed": 24,
+      "iterations": 16,
+      "kind": "fuzz",
+      "max_observed_heap": 0,
+      "monitored_calls": 24,
+      "op": "advance",
+      "operation_observations": [
+        {
+          "calls_attempted": 24,
+          "calls_completed": 24,
+          "heap_bound_checks": 24,
+          "heap_bound_violations": 0,
+          "heap_measurements": 24,
+          "host_unreachable": 0,
+          "max_peak": 0,
+          "monitor_failures": [],
+          "op": "advance",
+          "post_outside_refinement": 0,
+          "post_refinement_unavailable": 0,
+          "post_rows": [
+            {
+              "not_reached": 0,
+              "row": 1,
+              "satisfied": 24,
+              "unevaluable": 0,
+              "violated": 0
+            },
+            {
+              "not_reached": 0,
+              "row": 2,
+              "satisfied": 24,
+              "unevaluable": 0,
+              "violated": 0
+            }
+          ],
+          "worker_entered": 24
+        }
+      ],
+      "postcondition_rows": 2,
+      "seed": "17955230985554563629",
+      "state_role_observations": [
+        {
+          "calls_attempted": 24,
+          "calls_completed": 24,
+          "closure_not_reached": 0,
+          "closure_reached": 24,
+          "closure_row": 2,
+          "closure_row_sha256": "850cb7aad130781cae2b8c59b450612e6651b0af740ef11b956a761bb6a4fc5f",
+          "closure_satisfied": 24,
+          "closure_unevaluable": 0,
+          "closure_violated": 0,
+          "op": "advance",
+          "post_outside_refinement": 0,
+          "post_refinement_unavailable": 0,
+          "role": "step",
+          "role_inv": "state_ok",
+          "state_type": "State",
+          "true_antecedent_satisfied": 0
+        }
+      ],
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "advance_true_antecedent_satisfied",
+      "claim": "",
+      "fault": "tuple1-field-flip",
+      "id": "warrant/b2_roles/negctl/example/advance/tuple1-field-flip",
+      "kind": "negctl",
+      "op": "advance",
+      "target": "example",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "advance_prior_row_false",
+      "claim": "",
+      "fault": "drop-state-update",
+      "id": "warrant/b2_roles/negctl/example/advance/drop-state-update",
+      "kind": "negctl",
+      "op": "advance",
+      "target": "example",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "advance_antecedent_unavailable",
+      "claim": "",
+      "fault": "tuple1-field-flip",
+      "id": "warrant/b2_roles/negctl/exhaustive/advance/tuple1-field-flip",
+      "kind": "negctl",
+      "op": "advance",
+      "target": "exhaustive",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "advance_antecedent_unavailable",
+      "claim": "",
+      "fault": "drop-state-update",
+      "id": "warrant/b2_roles/negctl/exhaustive/advance/drop-state-update",
+      "kind": "negctl",
+      "op": "advance",
+      "target": "exhaustive",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "advance_antecedent_unavailable",
+      "claim": "",
+      "fault": "tuple1-field-flip",
+      "id": "warrant/b2_roles/negctl/property/advance/tuple1-field-flip",
+      "kind": "negctl",
+      "op": "advance",
+      "target": "property",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "advance_antecedent_unavailable",
+      "claim": "",
+      "fault": "drop-state-update",
+      "id": "warrant/b2_roles/negctl/property/advance/drop-state-update",
+      "kind": "negctl",
+      "op": "advance",
+      "target": "property",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "advance_antecedent_unavailable",
+      "claim": "",
+      "fault": "tuple1-field-flip",
+      "id": "warrant/b2_roles/negctl/fuzz/advance/tuple1-field-flip",
+      "kind": "negctl",
+      "op": "advance",
+      "target": "fuzz",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "advance_antecedent_unavailable",
+      "claim": "",
+      "fault": "drop-state-update",
+      "id": "warrant/b2_roles/negctl/fuzz/advance/drop-state-update",
+      "kind": "negctl",
+      "op": "advance",
+      "target": "fuzz",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "marker_empty_role_roster",
+      "claim": "",
+      "fault": "record-change",
+      "id": "warrant/b2_roles/negctl/example/marker/record-change",
+      "kind": "negctl",
+      "op": "marker",
+      "target": "example",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "start_honest",
+      "claim": "",
+      "fault": "record-change",
+      "id": "warrant/b2_roles/negctl/example/start/record-change",
+      "kind": "negctl",
+      "op": "start",
+      "target": "example",
+      "verdict": "pass"
+    }
+  ],
+  "warrant_version": "v1"
+}

@@ -6,7 +6,7 @@
  * of the TCP/IP model.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import {
   EthernetFrame,
   ARPTable,

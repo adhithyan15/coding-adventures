@@ -12,8 +12,7 @@ real JVM bytecode bytes. We test at multiple levels:
 
 from __future__ import annotations
 
-import pytest
-
+from _bootstrap_helpers import raises
 from lang_parser import (
     Assignment,
     BinaryOp,
@@ -39,13 +38,12 @@ from bytecode_compiler.jvm_compiler import (
     ISTORE_1,
     ISTORE_3,
     ISUB,
-    JVMCodeObject,
-    JVMCompiler,
     LDC,
     POP,
     RETURN,
+    JVMCodeObject,
+    JVMCompiler,
 )
-
 
 # =========================================================================
 # Helpers
@@ -605,5 +603,5 @@ class TestErrorHandling:
             pass
 
         compiler = JVMCompiler()
-        with pytest.raises(TypeError, match="Unknown expression type"):
+        with raises(TypeError, match="Unknown expression type"):
             compiler._compile_expression(FakeNode())  # type: ignore[arg-type]

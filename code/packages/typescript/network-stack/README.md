@@ -56,8 +56,8 @@ const data = wire.receive_b(); // [1, 2, 3]
 ## Testing
 
 ```bash
-npm install
-npx vitest run --coverage
+npm ci
+npm test
 ```
 
 ## License

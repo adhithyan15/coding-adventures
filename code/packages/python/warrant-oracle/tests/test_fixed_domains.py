@@ -8,7 +8,7 @@
 
 from __future__ import annotations
 
-import pytest
+import _harness as pytest
 
 from coding_adventures_warrant_oracle.corpus_v1 import build_program
 from coding_adventures_warrant_oracle.domains import count_binders, descriptor_size

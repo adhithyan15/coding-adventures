@@ -16,7 +16,7 @@
  * implementations match the formal specification.
  */
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import {
   ONE_BIT_BOOL_TO_DFA_STATE,
   ONE_BIT_DFA,

@@ -6,6 +6,7 @@ All notable changes to `coding-adventures-hyperloglog` are documented here.
 
 ### Changed
 
+- Port test suite from `pytest` / `pytest-cov` to zero-dependency `coding_adventures_test_bootstrap` TAP v14 runner (`tests/test_hyperloglog.py`).
 - Made the canonical and Windows BUILD fronts repeatable by clearing the
   package-local virtual environment, installing the local hash-functions
   dependency before this package, and running every tool through that exact

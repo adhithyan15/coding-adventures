@@ -1,3 +1,7 @@
+---
+category: Repo policy / workflow reminders
+---
+
 # Generated per-language arrays are still hot files when work is per lesson
 
 The modality manifest had already escaped a corpus-wide aggregate, but every

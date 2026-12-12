@@ -1,11 +1,73 @@
 using System.Text;
 using System.Text.Json;
-using Xunit;
+using CodingAdventures.TestBootstrap.L0;
+using static CodingAdventures.TestBootstrap.L0.Assertions;
 
 namespace CodingAdventures.StarlarkCompiler.CSharp.Tests;
 
-public class StarlarkCompilerTests
+public static class StarlarkCompilerTests
 {
+    public static int Main(string[] args)
+    {
+        try
+        {
+            Console.OutputEncoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
+        }
+        catch (IOException)
+        {
+        }
+
+        Suite suite = new();
+        Register(suite, "stp01-cases-json-conformance", STP01_CasesJson_Conformance_Verification);
+        Register(suite, "independent-literal-opcodes-and-operators", IndependentLiteralVerification_OpcodesAndOperators);
+        Register(suite, "op-category-metadata-and-extensions", OpCategory_MetadataAndExtensions);
+        Register(suite, "boundary-and-lookup-failures", BoundaryAndLookupFailures);
+        Register(suite, "fresh-map-ownership-guarantee", FreshMapOwnershipGuarantee);
+        Register(suite, "standing-rule-20-diagnostic-catalog-and-exceptions", StandingRule20_DiagnosticCatalogAndExceptions);
+        Register(suite, "transport-and-schema-corruption-rejections", TransportAndSchemaCorruptionRejections);
+        Register(suite, "security-showcase-5-class-resilience", SecurityShowcase_5ClassResilience);
+        Register(suite, "deterministic-200-case-prng-property-test", Deterministic_200Case_PRNG_PropertyTest);
+        Register(suite, "adversarial-10000-iteration-mutation-fuzz-loop", Adversarial_10000Iteration_MutationFuzzLoop);
+        return RunMain.Run(suite, args);
+    }
+
+    private static void Register(Suite suite, string id, Action body) =>
+        suite.Add(id, _ =>
+        {
+            try
+            {
+                body();
+                return Verdict.Pass;
+            }
+            catch (AssertionFailedException ex)
+            {
+                return Verdict.Fail(ex.FailureId, ex.Message);
+            }
+        });
+
+    private static TException ExpectThrows<TException>(Action action)
+        where TException : Exception
+    {
+        try
+        {
+            action();
+        }
+        catch (TException ex)
+        {
+            return ex;
+        }
+        catch (Exception ex)
+        {
+            throw new AssertionFailedException(
+                $"expected exception {typeof(TException).Name}, got {ex.GetType().Name}",
+                failureId: L0FailureIds.WrongError);
+        }
+
+        throw new AssertionFailedException(
+            $"expected exception {typeof(TException).Name}, none thrown",
+            failureId: L0FailureIds.NoError);
+    }
+
     private static readonly (int Byte, string Symbol, string Category)[] IndependentOpcodes =
     [
         (0x01, "LoadConst", "stack"),
@@ -129,8 +191,8 @@ public class StarlarkCompilerTests
 
     private static string LocateFixture(string relativePath)
     {
-        var current = AppContext.BaseDirectory;
-        for (var i = 0; i < 10; i++)
+        var current = AppContext.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        for (var i = 0; i < 16; i++)
         {
             var candidate = Path.Combine(current, relativePath);
             if (File.Exists(candidate))
@@ -144,12 +206,11 @@ public class StarlarkCompilerTests
         throw new FileNotFoundException($"Cannot locate fixture: {relativePath}");
     }
 
-    [Fact]
-    public void STP01_CasesJson_Conformance_Verification()
+    private static void STP01_CasesJson_Conformance_Verification()
     {
         var fixturePath = LocateFixture("code/specs/fixtures/starlark-opcode-provider-v1/cases.json");
         var rawBytes = File.ReadAllBytes(fixturePath);
-        Assert.True(rawBytes.Length <= StarlarkCompilerConstants.MaxCorpusBytes);
+        Expect(rawBytes.Length <= StarlarkCompilerConstants.MaxCorpusBytes).ToBeTrue();
 
         // Validate via provider
         StarlarkOpcodes.ValidateCorpusBytes(rawBytes);
@@ -159,7 +220,7 @@ public class StarlarkCompilerTests
 
         // Opcodes array verification
         var opcodes = root.GetProperty("opcodes");
-        Assert.Equal(61, opcodes.GetArrayLength());
+        Expect(opcodes.GetArrayLength()).ToBe(61);
         foreach (var item in opcodes.EnumerateArray())
         {
             var symbol = item.GetProperty("symbol").GetString()!;
@@ -167,18 +228,18 @@ public class StarlarkCompilerTests
             var category = item.GetProperty("category").GetString()!;
 
             var op = StarlarkOpcodes.OpFromSymbol(symbol);
-            Assert.NotNull(op);
-            Assert.Equal(b, StarlarkOpcodes.OpByte(op.Value));
-            Assert.Equal(symbol, StarlarkOpcodes.OpSymbol(op.Value));
-            Assert.Equal(category, StarlarkOpcodes.OpCategoryOf(op.Value).Id());
+            Expect(op).ToNotBeNull();
+            Expect((int)StarlarkOpcodes.OpByte(op!.Value)).ToBe(b);
+            Expect(StarlarkOpcodes.OpSymbol(op.Value)).ToBe(symbol);
+            Expect(StarlarkOpcodes.OpCategoryOf(op.Value).Id()).ToBe(category);
 
             var opFromByte = StarlarkOpcodes.OpFromByte(b);
-            Assert.Equal(op, opFromByte);
+            Expect(opFromByte).ToBe(op);
         }
 
         // Decode table verification (256 entries)
         var decode = root.GetProperty("decode");
-        Assert.Equal(256, decode.GetArrayLength());
+        Expect(decode.GetArrayLength()).ToBe(256);
         var decodeIdx = 0;
         var nonNullCount = 0;
         foreach (var item in decode.EnumerateArray())
@@ -187,19 +248,20 @@ public class StarlarkCompilerTests
             var symbolProp = item.GetProperty("symbol");
             if (symbolProp.ValueKind == JsonValueKind.Null)
             {
-                Assert.Null(opFromByte);
+                Expect(opFromByte).ToBeNull();
             }
             else
             {
                 nonNullCount++;
                 var symbol = symbolProp.GetString();
-                Assert.NotNull(opFromByte);
-                Assert.Equal(symbol, StarlarkOpcodes.OpSymbol(opFromByte.Value));
+                Expect(symbol).ToNotBeNull();
+                Expect(opFromByte).ToNotBeNull();
+                Expect(StarlarkOpcodes.OpSymbol(opFromByte!.Value)).ToBe(symbol!);
             }
             decodeIdx++;
         }
-        Assert.Equal(61, nonNullCount);
-        Assert.Equal(195, 256 - nonNullCount);
+        Expect(nonNullCount).ToBe(61);
+        Expect(256 - nonNullCount).ToBe(195);
 
         // Operators map verification
         var operators = root.GetProperty("operators");
@@ -212,36 +274,36 @@ public class StarlarkCompilerTests
         {
             var opStr = item.GetProperty("operator").GetString()!;
             var sym = item.GetProperty("symbol").GetString()!;
-            Assert.True(binMap.ContainsKey(opStr));
-            Assert.Equal(sym, StarlarkOpcodes.OpSymbol(binMap[opStr]));
-            Assert.Equal(sym, StarlarkOpcodes.OpSymbol(StarlarkOpcodes.BinaryOpcode(opStr)!.Value));
+            Expect(binMap.ContainsKey(opStr)).ToBeTrue();
+            Expect(StarlarkOpcodes.OpSymbol(binMap[opStr])).ToBe(sym);
+            Expect(StarlarkOpcodes.OpSymbol(StarlarkOpcodes.BinaryOpcode(opStr)!.Value)).ToBe(sym);
         }
 
         foreach (var item in operators.GetProperty("compare").EnumerateArray())
         {
             var opStr = item.GetProperty("operator").GetString()!;
             var sym = item.GetProperty("symbol").GetString()!;
-            Assert.True(cmpMap.ContainsKey(opStr));
-            Assert.Equal(sym, StarlarkOpcodes.OpSymbol(cmpMap[opStr]));
-            Assert.Equal(sym, StarlarkOpcodes.OpSymbol(StarlarkOpcodes.CompareOpcode(opStr)!.Value));
+            Expect(cmpMap.ContainsKey(opStr)).ToBeTrue();
+            Expect(StarlarkOpcodes.OpSymbol(cmpMap[opStr])).ToBe(sym);
+            Expect(StarlarkOpcodes.OpSymbol(StarlarkOpcodes.CompareOpcode(opStr)!.Value)).ToBe(sym);
         }
 
         foreach (var item in operators.GetProperty("augmented_assign").EnumerateArray())
         {
             var opStr = item.GetProperty("operator").GetString()!;
             var sym = item.GetProperty("symbol").GetString()!;
-            Assert.True(augMap.ContainsKey(opStr));
-            Assert.Equal(sym, StarlarkOpcodes.OpSymbol(augMap[opStr]));
-            Assert.Equal(sym, StarlarkOpcodes.OpSymbol(StarlarkOpcodes.AugmentedAssignOpcode(opStr)!.Value));
+            Expect(augMap.ContainsKey(opStr)).ToBeTrue();
+            Expect(StarlarkOpcodes.OpSymbol(augMap[opStr])).ToBe(sym);
+            Expect(StarlarkOpcodes.OpSymbol(StarlarkOpcodes.AugmentedAssignOpcode(opStr)!.Value)).ToBe(sym);
         }
 
         foreach (var item in operators.GetProperty("unary").EnumerateArray())
         {
             var opStr = item.GetProperty("operator").GetString()!;
             var sym = item.GetProperty("symbol").GetString()!;
-            Assert.True(unMap.ContainsKey(opStr));
-            Assert.Equal(sym, StarlarkOpcodes.OpSymbol(unMap[opStr]));
-            Assert.Equal(sym, StarlarkOpcodes.OpSymbol(StarlarkOpcodes.UnaryOpcode(opStr)!.Value));
+            Expect(unMap.ContainsKey(opStr)).ToBeTrue();
+            Expect(StarlarkOpcodes.OpSymbol(unMap[opStr])).ToBe(sym);
+            Expect(StarlarkOpcodes.OpSymbol(StarlarkOpcodes.UnaryOpcode(opStr)!.Value)).ToBe(sym);
         }
 
         // Unknown lookups verification
@@ -256,28 +318,27 @@ public class StarlarkCompilerTests
                 "compare" => StarlarkOpcodes.CompareOpcode(opStr),
                 "augmented_assign" => StarlarkOpcodes.AugmentedAssignOpcode(opStr),
                 "unary" => StarlarkOpcodes.UnaryOpcode(opStr),
-                _ => throw new Exception("unknown group"),
+                _ => throw new InvalidOperationException("unknown group"),
             };
-            Assert.Null(result);
+            Expect(result).ToBeNull();
         }
     }
 
-    [Fact]
-    public void IndependentLiteralVerification_OpcodesAndOperators()
+    private static void IndependentLiteralVerification_OpcodesAndOperators()
     {
-        Assert.Equal(61, IndependentOpcodes.Length);
+        Expect(IndependentOpcodes.Length).ToBe(61);
         foreach (var (b, sym, cat) in IndependentOpcodes)
         {
             var op = StarlarkOpcodes.OpFromByte(b);
-            Assert.NotNull(op);
-            Assert.Equal(sym, StarlarkOpcodes.OpSymbol(op.Value));
-            Assert.Equal(cat, StarlarkOpcodes.OpCategoryOf(op.Value).Id());
+            Expect(op).ToNotBeNull();
+            Expect(StarlarkOpcodes.OpSymbol(op!.Value)).ToBe(sym);
+            Expect(StarlarkOpcodes.OpCategoryOf(op.Value).Id()).ToBe(cat);
 
             var opFromSym = StarlarkOpcodes.OpFromSymbol(sym);
-            Assert.Equal(op, opFromSym);
+            Expect(opFromSym).ToBe(op);
         }
 
-        Assert.Equal(34, IndependentOperators.Length);
+        Expect(IndependentOperators.Length).ToBe(34);
         foreach (var (group, opStr, expectedSym) in IndependentOperators)
         {
             Op? op = group switch
@@ -288,195 +349,189 @@ public class StarlarkCompilerTests
                 "unary" => StarlarkOpcodes.UnaryOpcode(opStr),
                 _ => null,
             };
-            Assert.NotNull(op);
-            Assert.Equal(expectedSym, StarlarkOpcodes.OpSymbol(op.Value));
+            Expect(op).ToNotBeNull();
+            Expect(StarlarkOpcodes.OpSymbol(op!.Value)).ToBe(expectedSym);
         }
     }
 
-    [Fact]
-    public void OpCategory_MetadataAndExtensions()
+    private static void OpCategory_MetadataAndExtensions()
     {
         var allCats = Enum.GetValues<OpCategory>();
-        Assert.Equal(12, allCats.Length);
+        Expect(allCats.Length).ToBe(12);
         foreach (var cat in allCats)
         {
-            Assert.False(string.IsNullOrEmpty(cat.Id()));
-            Assert.False(string.IsNullOrEmpty(cat.CamelName()));
-            Assert.True(cat.Nibble() <= 0xF);
+            Expect(string.IsNullOrEmpty(cat.Id())).ToBeFalse();
+            Expect(string.IsNullOrEmpty(cat.CamelName())).ToBeFalse();
+            Expect(cat.Nibble() <= 0xF).ToBeTrue();
         }
 
-        Assert.Equal("stack", OpCategory.Stack.Id());
-        Assert.Equal("control_flow", OpCategory.ControlFlow.Id());
-        Assert.Equal("controlFlow", OpCategory.ControlFlow.CamelName());
-        Assert.Equal("subscriptAttribute", OpCategory.SubscriptAttribute.CamelName());
-        Assert.Equal("vmControl", OpCategory.VmControl.CamelName());
-        Assert.Equal(0x0, OpCategory.Stack.Nibble());
-        Assert.Equal(0xF, OpCategory.VmControl.Nibble());
+        Expect(OpCategory.Stack.Id()).ToBe("stack");
+        Expect(OpCategory.ControlFlow.Id()).ToBe("control_flow");
+        Expect(OpCategory.ControlFlow.CamelName()).ToBe("controlFlow");
+        Expect(OpCategory.SubscriptAttribute.CamelName()).ToBe("subscriptAttribute");
+        Expect(OpCategory.VmControl.CamelName()).ToBe("vmControl");
+        Expect((int)OpCategory.Stack.Nibble()).ToBe(0x0);
+        Expect((int)OpCategory.VmControl.Nibble()).ToBe(0xF);
 
         var invalidCat = (OpCategory)999;
-        Assert.Throws<StarlarkCompilerException>(() => invalidCat.Id());
-        Assert.Throws<StarlarkCompilerException>(() => invalidCat.CamelName());
+        Expect(() => invalidCat.Id()).ToThrow<StarlarkCompilerException>();
+        Expect(() => invalidCat.CamelName()).ToThrow<StarlarkCompilerException>();
     }
 
-    [Fact]
-    public void BoundaryAndLookupFailures()
+    private static void BoundaryAndLookupFailures()
     {
-        Assert.Null(StarlarkOpcodes.OpFromByte(-1));
-        Assert.Null(StarlarkOpcodes.OpFromByte(256));
-        Assert.Null(StarlarkOpcodes.OpFromByte(1000));
-        Assert.Null(StarlarkOpcodes.OpFromByte(0x00)); // Unassigned hole 0x00
-        Assert.Null(StarlarkOpcodes.OpFromByte(0x07)); // Unassigned hole 0x07
-        Assert.Null(StarlarkOpcodes.OpFromByte(0xFE)); // Unassigned hole 0xFE
+        Expect(StarlarkOpcodes.OpFromByte(-1)).ToBeNull();
+        Expect(StarlarkOpcodes.OpFromByte(256)).ToBeNull();
+        Expect(StarlarkOpcodes.OpFromByte(1000)).ToBeNull();
+        Expect(StarlarkOpcodes.OpFromByte(0x00)).ToBeNull(); // Unassigned hole 0x00
+        Expect(StarlarkOpcodes.OpFromByte(0x07)).ToBeNull(); // Unassigned hole 0x07
+        Expect(StarlarkOpcodes.OpFromByte(0xFE)).ToBeNull(); // Unassigned hole 0xFE
 
-        Assert.Null(StarlarkOpcodes.OpCategoryFromByte(-1));
-        Assert.Null(StarlarkOpcodes.OpCategoryFromByte(256));
-        Assert.Null(StarlarkOpcodes.OpCategoryFromByte(0x00));
-        Assert.Equal(OpCategory.Stack, StarlarkOpcodes.OpCategoryFromByte(0x01));
+        Expect(StarlarkOpcodes.OpCategoryFromByte(-1)).ToBeNull();
+        Expect(StarlarkOpcodes.OpCategoryFromByte(256)).ToBeNull();
+        Expect(StarlarkOpcodes.OpCategoryFromByte(0x00)).ToBeNull();
+        Expect(StarlarkOpcodes.OpCategoryFromByte(0x01)).ToBe(OpCategory.Stack);
 
-        Assert.Null(StarlarkOpcodes.OpFromSymbol(null));
-        Assert.Null(StarlarkOpcodes.OpFromSymbol(""));
-        Assert.Null(StarlarkOpcodes.OpFromSymbol("UnknownOpcode"));
-        Assert.Null(StarlarkOpcodes.OpFromSymbol("loadconst")); // Case-sensitive
+        Expect(StarlarkOpcodes.OpFromSymbol(null)).ToBeNull();
+        Expect(StarlarkOpcodes.OpFromSymbol("")).ToBeNull();
+        Expect(StarlarkOpcodes.OpFromSymbol("UnknownOpcode")).ToBeNull();
+        Expect(StarlarkOpcodes.OpFromSymbol("loadconst")).ToBeNull(); // Case-sensitive
 
-        Assert.Null(StarlarkOpcodes.BinaryOpcode(null));
-        Assert.Null(StarlarkOpcodes.BinaryOpcode("invalid"));
-        Assert.Null(StarlarkOpcodes.CompareOpcode(null));
-        Assert.Null(StarlarkOpcodes.CompareOpcode("invalid"));
-        Assert.Null(StarlarkOpcodes.AugmentedAssignOpcode(null));
-        Assert.Null(StarlarkOpcodes.AugmentedAssignOpcode("invalid"));
-        Assert.Null(StarlarkOpcodes.UnaryOpcode(null));
-        Assert.Null(StarlarkOpcodes.UnaryOpcode("invalid"));
+        Expect(StarlarkOpcodes.BinaryOpcode(null)).ToBeNull();
+        Expect(StarlarkOpcodes.BinaryOpcode("invalid")).ToBeNull();
+        Expect(StarlarkOpcodes.CompareOpcode(null)).ToBeNull();
+        Expect(StarlarkOpcodes.CompareOpcode("invalid")).ToBeNull();
+        Expect(StarlarkOpcodes.AugmentedAssignOpcode(null)).ToBeNull();
+        Expect(StarlarkOpcodes.AugmentedAssignOpcode("invalid")).ToBeNull();
+        Expect(StarlarkOpcodes.UnaryOpcode(null)).ToBeNull();
+        Expect(StarlarkOpcodes.UnaryOpcode("invalid")).ToBeNull();
     }
 
-    [Fact]
-    public void FreshMapOwnershipGuarantee()
+    private static void FreshMapOwnershipGuarantee()
     {
         var map1 = StarlarkOpcodes.BinaryOpMap();
         var map2 = StarlarkOpcodes.BinaryOpMap();
-        Assert.NotSame(map1, map2);
+        Expect(ReferenceEquals(map1, map2)).ToBeFalse();
         map1["+"] = Op.Halt;
-        Assert.Equal(Op.Add, map2["+"]);
-        Assert.Equal(Op.Add, StarlarkOpcodes.BinaryOpcode("+"));
+        Expect(map2["+"]).ToBe(Op.Add);
+        Expect(StarlarkOpcodes.BinaryOpcode("+")).ToBe(Op.Add);
 
         var cmp1 = StarlarkOpcodes.CompareOpMap();
         var cmp2 = StarlarkOpcodes.CompareOpMap();
-        Assert.NotSame(cmp1, cmp2);
+        Expect(ReferenceEquals(cmp1, cmp2)).ToBeFalse();
         cmp1["=="] = Op.Halt;
-        Assert.Equal(Op.CmpEq, cmp2["=="]);
+        Expect(cmp2["=="]).ToBe(Op.CmpEq);
 
         var aug1 = StarlarkOpcodes.AugmentedAssignMap();
         var aug2 = StarlarkOpcodes.AugmentedAssignMap();
-        Assert.NotSame(aug1, aug2);
+        Expect(ReferenceEquals(aug1, aug2)).ToBeFalse();
         aug1["+="] = Op.Halt;
-        Assert.Equal(Op.Add, aug2["+="]);
+        Expect(aug2["+="]).ToBe(Op.Add);
 
         var un1 = StarlarkOpcodes.UnaryOpMap();
         var un2 = StarlarkOpcodes.UnaryOpMap();
-        Assert.NotSame(un1, un2);
+        Expect(ReferenceEquals(un1, un2)).ToBeFalse();
         un1["-"] = Op.Halt;
-        Assert.Equal(Op.Negate, un2["-"]);
+        Expect(un2["-"]).ToBe(Op.Negate);
 
         var ops1 = StarlarkOpcodes.AllOps();
         var ops2 = StarlarkOpcodes.AllOps();
-        Assert.NotSame(ops1, ops2);
-        Assert.Equal(61, ops1.Count);
+        Expect(ReferenceEquals(ops1, ops2)).ToBeFalse();
+        Expect(ops1.Count).ToBe(61);
     }
 
-    [Fact]
-    public void StandingRule20_DiagnosticCatalogAndExceptions()
+    private static void StandingRule20_DiagnosticCatalogAndExceptions()
     {
         var exInvalidByte = StarlarkCompilerException.InvalidByte();
-        Assert.Equal(StarlarkCompilerConstants.ErrorIdInvalidByte, exInvalidByte.ErrorId);
-        Assert.Equal(StarlarkCompilerErrorCode.InvalidByte, exInvalidByte.Code);
-        Assert.DoesNotContain("0x", exInvalidByte.Message);
+        Expect(exInvalidByte.ErrorId).ToBe(StarlarkCompilerConstants.ErrorIdInvalidByte);
+        Expect(exInvalidByte.Code).ToBe(StarlarkCompilerErrorCode.InvalidByte);
+        Expect(exInvalidByte.Message).Not.ToContain("0x");
 
         var exUnknownOpcode = StarlarkCompilerException.UnknownOpcode();
-        Assert.Equal(StarlarkCompilerConstants.ErrorIdUnknownOpcode, exUnknownOpcode.ErrorId);
-        Assert.Equal(StarlarkCompilerErrorCode.UnknownOpcode, exUnknownOpcode.Code);
+        Expect(exUnknownOpcode.ErrorId).ToBe(StarlarkCompilerConstants.ErrorIdUnknownOpcode);
+        Expect(exUnknownOpcode.Code).ToBe(StarlarkCompilerErrorCode.UnknownOpcode);
 
         var exUnknownOperator = StarlarkCompilerException.UnknownOperator();
-        Assert.Equal(StarlarkCompilerConstants.ErrorIdUnknownOperator, exUnknownOperator.ErrorId);
-        Assert.Equal(StarlarkCompilerErrorCode.UnknownOperator, exUnknownOperator.Code);
+        Expect(exUnknownOperator.ErrorId).ToBe(StarlarkCompilerConstants.ErrorIdUnknownOperator);
+        Expect(exUnknownOperator.Code).ToBe(StarlarkCompilerErrorCode.UnknownOperator);
 
         var exByteLimit = StarlarkCompilerException.CorpusByteLimitExceeded();
-        Assert.Equal(StarlarkCompilerConstants.ErrorIdInvalidCorpus, exByteLimit.ErrorId);
-        Assert.Equal(StarlarkCompilerErrorCode.CorpusByteLimitExceeded, exByteLimit.Code);
+        Expect(exByteLimit.ErrorId).ToBe(StarlarkCompilerConstants.ErrorIdInvalidCorpus);
+        Expect(exByteLimit.Code).ToBe(StarlarkCompilerErrorCode.CorpusByteLimitExceeded);
 
         var exTransport = StarlarkCompilerException.CorpusMalformedTransport();
-        Assert.Equal(StarlarkCompilerConstants.ErrorIdInvalidCorpus, exTransport.ErrorId);
-        Assert.Equal(StarlarkCompilerErrorCode.CorpusMalformedTransport, exTransport.Code);
+        Expect(exTransport.ErrorId).ToBe(StarlarkCompilerConstants.ErrorIdInvalidCorpus);
+        Expect(exTransport.Code).ToBe(StarlarkCompilerErrorCode.CorpusMalformedTransport);
 
         var exSchema = StarlarkCompilerException.CorpusSchemaViolation();
-        Assert.Equal(StarlarkCompilerConstants.ErrorIdInvalidCorpus, exSchema.ErrorId);
-        Assert.Equal(StarlarkCompilerErrorCode.CorpusSchemaViolation, exSchema.Code);
+        Expect(exSchema.ErrorId).ToBe(StarlarkCompilerConstants.ErrorIdInvalidCorpus);
+        Expect(exSchema.Code).ToBe(StarlarkCompilerErrorCode.CorpusSchemaViolation);
     }
 
-    [Fact]
-    public void TransportAndSchemaCorruptionRejections()
+    private static void TransportAndSchemaCorruptionRejections()
     {
         // Null payload rejection
-        var exNull = Assert.Throws<StarlarkCompilerException>(() => StarlarkOpcodes.ValidateCorpusBytes(null!));
-        Assert.Equal(StarlarkCompilerErrorCode.CorpusMalformedTransport, exNull.Code);
+        var exNull = ExpectThrows<StarlarkCompilerException>(() => StarlarkOpcodes.ValidateCorpusBytes(null!));
+        Expect(exNull.Code).ToBe(StarlarkCompilerErrorCode.CorpusMalformedTransport);
 
         // Byte limit exceeded
         var oversized = new byte[StarlarkCompilerConstants.MaxCorpusBytes + 1];
-        var ex1 = Assert.Throws<StarlarkCompilerException>(() => StarlarkOpcodes.ValidateCorpusBytes(oversized));
-        Assert.Equal(StarlarkCompilerErrorCode.CorpusByteLimitExceeded, ex1.Code);
+        var ex1 = ExpectThrows<StarlarkCompilerException>(() => StarlarkOpcodes.ValidateCorpusBytes(oversized));
+        Expect(ex1.Code).ToBe(StarlarkCompilerErrorCode.CorpusByteLimitExceeded);
 
         // BOM rejection
         var bomBytes = new byte[] { 0xEF, 0xBB, 0xBF, (byte)'{', (byte)'}' };
-        var ex2 = Assert.Throws<StarlarkCompilerException>(() => StarlarkOpcodes.ValidateCorpusBytes(bomBytes));
-        Assert.Equal(StarlarkCompilerErrorCode.CorpusMalformedTransport, ex2.Code);
+        var ex2 = ExpectThrows<StarlarkCompilerException>(() => StarlarkOpcodes.ValidateCorpusBytes(bomBytes));
+        Expect(ex2.Code).ToBe(StarlarkCompilerErrorCode.CorpusMalformedTransport);
 
         // Invalid UTF-8
         var invalidUtf8 = new byte[] { (byte)'{', 0xFF, (byte)'}' };
-        var ex3 = Assert.Throws<StarlarkCompilerException>(() => StarlarkOpcodes.ValidateCorpusBytes(invalidUtf8));
-        Assert.Equal(StarlarkCompilerErrorCode.CorpusMalformedTransport, ex3.Code);
+        var ex3 = ExpectThrows<StarlarkCompilerException>(() => StarlarkOpcodes.ValidateCorpusBytes(invalidUtf8));
+        Expect(ex3.Code).ToBe(StarlarkCompilerErrorCode.CorpusMalformedTransport);
 
         // Lone high surrogate byte sequence (CESU-8 / invalid UTF-8)
         var highSurrogateBytes = new byte[] { (byte)'{', 0xED, 0xA0, 0x80, (byte)'}' };
-        var exSurrogate = Assert.Throws<StarlarkCompilerException>(() => StarlarkOpcodes.ValidateCorpusBytes(highSurrogateBytes));
-        Assert.Equal(StarlarkCompilerErrorCode.CorpusMalformedTransport, exSurrogate.Code);
+        var exSurrogate = ExpectThrows<StarlarkCompilerException>(() => StarlarkOpcodes.ValidateCorpusBytes(highSurrogateBytes));
+        Expect(exSurrogate.Code).ToBe(StarlarkCompilerErrorCode.CorpusMalformedTransport);
 
         // Malformed JSON syntax
         var malformedJson = Encoding.UTF8.GetBytes("{broken");
-        var exMalformed = Assert.Throws<StarlarkCompilerException>(() => StarlarkOpcodes.ValidateCorpusBytes(malformedJson));
-        Assert.Equal(StarlarkCompilerErrorCode.CorpusMalformedTransport, exMalformed.Code);
+        var exMalformed = ExpectThrows<StarlarkCompilerException>(() => StarlarkOpcodes.ValidateCorpusBytes(malformedJson));
+        Expect(exMalformed.Code).ToBe(StarlarkCompilerErrorCode.CorpusMalformedTransport);
 
         // Schema violations
         var notAnObject = Encoding.UTF8.GetBytes("[1, 2, 3]");
-        Assert.Throws<StarlarkCompilerException>(() => StarlarkOpcodes.ValidateCorpusBytes(notAnObject));
+        Expect(() => StarlarkOpcodes.ValidateCorpusBytes(notAnObject)).ToThrow<StarlarkCompilerException>();
 
         var wrongVersion = Encoding.UTF8.GetBytes("{\"schema_version\": 99, \"profile\": \"standalone-provider-v1\", \"opcodes\": [], \"decode\": []}");
-        Assert.Throws<StarlarkCompilerException>(() => StarlarkOpcodes.ValidateCorpusBytes(wrongVersion));
+        Expect(() => StarlarkOpcodes.ValidateCorpusBytes(wrongVersion)).ToThrow<StarlarkCompilerException>();
 
         var wrongVersionType = Encoding.UTF8.GetBytes("{\"schema_version\": \"1\", \"profile\": \"standalone-provider-v1\", \"opcodes\": [], \"decode\": []}");
-        var exWrongVersionType = Assert.Throws<StarlarkCompilerException>(() => StarlarkOpcodes.ValidateCorpusBytes(wrongVersionType));
-        Assert.Equal(StarlarkCompilerErrorCode.CorpusSchemaViolation, exWrongVersionType.Code);
+        var exWrongVersionType = ExpectThrows<StarlarkCompilerException>(() => StarlarkOpcodes.ValidateCorpusBytes(wrongVersionType));
+        Expect(exWrongVersionType.Code).ToBe(StarlarkCompilerErrorCode.CorpusSchemaViolation);
 
         var wrongProfile = Encoding.UTF8.GetBytes("{\"schema_version\": 1, \"profile\": \"wrong\", \"opcodes\": [], \"decode\": []}");
-        Assert.Throws<StarlarkCompilerException>(() => StarlarkOpcodes.ValidateCorpusBytes(wrongProfile));
+        Expect(() => StarlarkOpcodes.ValidateCorpusBytes(wrongProfile)).ToThrow<StarlarkCompilerException>();
 
         var wrongProfileType = Encoding.UTF8.GetBytes("{\"schema_version\": 1, \"profile\": 123, \"opcodes\": [], \"decode\": []}");
-        var exWrongProfileType = Assert.Throws<StarlarkCompilerException>(() => StarlarkOpcodes.ValidateCorpusBytes(wrongProfileType));
-        Assert.Equal(StarlarkCompilerErrorCode.CorpusSchemaViolation, exWrongProfileType.Code);
+        var exWrongProfileType = ExpectThrows<StarlarkCompilerException>(() => StarlarkOpcodes.ValidateCorpusBytes(wrongProfileType));
+        Expect(exWrongProfileType.Code).ToBe(StarlarkCompilerErrorCode.CorpusSchemaViolation);
 
         var wrongOpCount = Encoding.UTF8.GetBytes("{\"schema_version\": 1, \"profile\": \"standalone-provider-v1\", \"opcodes\": [{}], \"decode\": []}");
-        Assert.Throws<StarlarkCompilerException>(() => StarlarkOpcodes.ValidateCorpusBytes(wrongOpCount));
+        Expect(() => StarlarkOpcodes.ValidateCorpusBytes(wrongOpCount)).ToThrow<StarlarkCompilerException>();
 
         var dummyOps = new string[61];
         Array.Fill(dummyOps, "{}");
         var opsJson = string.Join(",", dummyOps);
         var wrongDecodeCount = Encoding.UTF8.GetBytes($"{{\"schema_version\": 1, \"profile\": \"standalone-provider-v1\", \"opcodes\": [{opsJson}], \"decode\": []}}");
-        Assert.Throws<StarlarkCompilerException>(() => StarlarkOpcodes.ValidateCorpusBytes(wrongDecodeCount));
+        Expect(() => StarlarkOpcodes.ValidateCorpusBytes(wrongDecodeCount)).ToThrow<StarlarkCompilerException>();
     }
 
-    [Fact]
-    public void SecurityShowcase_5ClassResilience()
+    private static void SecurityShowcase_5ClassResilience()
     {
         // Class 1: Memory Exhaustion / Payload Size Defense
         var bomb = new byte[StarlarkCompilerConstants.MaxCorpusBytes + 10];
-        Assert.Throws<StarlarkCompilerException>(() => StarlarkOpcodes.ValidateCorpusBytes(bomb));
+        Expect(() => StarlarkOpcodes.ValidateCorpusBytes(bomb)).ToThrow<StarlarkCompilerException>();
 
         // Class 2: Stack Exhaustion Defense - Rapid 100k lookups without recursion
         for (var i = 0; i < 100_000; i++)
@@ -484,7 +539,7 @@ public class StarlarkCompilerTests
             var op = StarlarkOpcodes.OpFromByte(i & 0xFF);
             if (op.HasValue)
             {
-                Assert.NotNull(StarlarkOpcodes.OpSymbol(op.Value));
+                Expect(StarlarkOpcodes.OpSymbol(op.Value)).ToNotBeNull();
             }
         }
 
@@ -496,28 +551,27 @@ public class StarlarkCompilerTests
             {
                 if (op.HasValue)
                 {
-                    Assert.Equal((byte)b, StarlarkOpcodes.OpByte(op.Value));
+                    Expect((int)StarlarkOpcodes.OpByte(op.Value)).ToBe(b);
                 }
             }
             else
             {
-                Assert.Null(op);
+                Expect(op).ToBeNull();
             }
         }
 
         // Class 4: Injection & Parsing Boundary Defense (Rule #20)
         var ex = StarlarkCompilerException.InvalidByte();
-        Assert.Equal("starlark-compiler: invalid opcode byte value", ex.Message);
-        Assert.Equal("invalid-byte", ex.ErrorId);
+        Expect(ex.Message).ToBe("starlark-compiler: invalid opcode byte value");
+        Expect(ex.ErrorId).ToBe("invalid-byte");
 
         // Class 5: State Mutation Defense
         var bin = StarlarkOpcodes.BinaryOpMap();
         bin.Clear();
-        Assert.Equal(12, StarlarkOpcodes.BinaryOpMap().Count);
+        Expect(StarlarkOpcodes.BinaryOpMap().Count).ToBe(12);
     }
 
-    [Fact]
-    public void Deterministic_200Case_PRNG_PropertyTest()
+    private static void Deterministic_200Case_PRNG_PropertyTest()
     {
         var rng = new Random(1337);
         for (var i = 0; i < 200; i++)
@@ -528,19 +582,18 @@ public class StarlarkCompilerTests
             {
                 if (op.HasValue)
                 {
-                    Assert.Equal(val, StarlarkOpcodes.OpByte(op.Value));
-                    Assert.Equal(op, StarlarkOpcodes.OpFromSymbol(StarlarkOpcodes.OpSymbol(op.Value)));
+                    Expect((int)StarlarkOpcodes.OpByte(op.Value)).ToBe(val);
+                    Expect(StarlarkOpcodes.OpFromSymbol(StarlarkOpcodes.OpSymbol(op.Value))).ToBe(op);
                 }
             }
             else
             {
-                Assert.Null(op);
+                Expect(op).ToBeNull();
             }
         }
     }
 
-    [Fact]
-    public void Adversarial_10000Iteration_MutationFuzzLoop()
+    private static void Adversarial_10000Iteration_MutationFuzzLoop()
     {
         var rng = new Random(42);
         var baseCorpus = Encoding.UTF8.GetBytes("{\"schema_version\": 1, \"profile\": \"standalone-provider-v1\"}");

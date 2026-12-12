@@ -4,6 +4,10 @@ All notable changes to this package will be documented in this file.
 
 ## [Unreleased]
 
+### Changed
+
+- Ported tests off xUnit onto `csharp/test-bootstrap` (`CodingAdventures.TestBootstrap.L0`) emitting TAP v14 (`# tf-lane: csharp`) via `dotnet run --project tests/CodingAdventures.Lzw.Tests/CodingAdventures.Lzw.Tests.csproj --disable-build-servers`.
+
 ### Security
 
 - Hardening (CWE-789): the declared length is clamped instead of raw-cast; DecodeCodes stops once the declared length is reached. Not run locally.

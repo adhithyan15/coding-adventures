@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import pytest
+from _harness import raises
 from logic_engine import atom, goal_as_term, logic_list, relation, solve_all, term
 
 from swi_prolog_parser import (
@@ -182,15 +182,15 @@ class TestSwiParser:
         assert len(ast.children) == 1
 
     def test_parse_swi_program_rejects_queries(self) -> None:
-        with pytest.raises(PrologParseError, match="expected only clauses"):
+        with raises(PrologParseError, match="expected only clauses"):
             parse_swi_program("?- true.\n")
 
     def test_parse_swi_query_rejects_directives(self) -> None:
-        with pytest.raises(PrologParseError, match="directive"):
+        with raises(PrologParseError, match="directive"):
             parse_swi_query(":- initialization(main).\n")
 
     def test_parse_swi_query_rejects_clauses(self) -> None:
-        with pytest.raises(PrologParseError, match="expected only a query"):
+        with raises(PrologParseError, match="expected only a query"):
             parse_swi_query("parent(homer, bart).\n")
 
     def test_parse_swi_source_executes_dcg_rules(self) -> None:

@@ -1,5 +1,13 @@
 # Changelog — visicalc-html
 
+## Unreleased - PF-031
+
+- Deploy to GitHub Pages at `/coding-adventures/visicalc/` via
+  `.github/workflows/deploy-visicalc.yml`: builds the WASM engine bundle, runs
+  the engine smoke tests and `verify-infinite.mjs`, verifies the staged site is
+  relocatable, then publishes `index.html`, `infinite.html` and `vendor/`.
+  Pull requests build and check only.
+
 ## Unreleased - BUILD-001
 
 - `vendor/spreadsheet-engine-wasm.js` is generated and no longer committed. `scripts/bundle-wasm-engine.sh` builds the spreadsheet `.wasm` if missing and drops its `--check` mode; `scripts/verify-infinite.mjs` says how to build a missing bundle. Build with `bash code/scripts/build-demo-wasm.sh visicalc`.

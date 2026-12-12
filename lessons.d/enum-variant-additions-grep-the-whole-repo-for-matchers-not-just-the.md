@@ -1,3 +1,7 @@
+---
+category: Rust
+---
+
 # Enum-variant additions: grep the WHOLE repo for matchers, not just the crates you plan to touch (CLOC12.175)
 
 Adding `ClassMember::Field` to javascript-ast broke `javascript-parser`'s **test**

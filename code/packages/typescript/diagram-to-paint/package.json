@@ -4,10 +4,18 @@
   "description": "Compiles layouted diagrams to PaintScene and PaintInstruction",
   "type": "module",
   "main": "src/index.ts",
+  "exports": {
+    ".": {
+      "development": "./src/index.ts",
+      "module": "./src/index.ts",
+      "types": "./src/index.ts",
+      "import": "./dist/index.js"
+    }
+  },
   "scripts": {
-    "build": "tsc",
-    "test": "vitest run",
-    "test:coverage": "vitest run --coverage"
+    "build": "node node_modules/typescript/bin/tsc",
+    "test": "node node_modules/typescript/bin/tsc -p tsconfig.test.json && node --experimental-transform-types --import ./tests/resolve-ts.mjs --experimental-test-coverage --test-coverage-exclude=../** --test-coverage-exclude=dist-test/tests/** --test-coverage-exclude=tests/** --test-coverage-lines=80 --test dist-test/tests/*.test.js",
+    "test:coverage": "node node_modules/typescript/bin/tsc -p tsconfig.test.json && node --experimental-transform-types --import ./tests/resolve-ts.mjs --experimental-test-coverage --test-coverage-exclude=../** --test-coverage-exclude=dist-test/tests/** --test-coverage-exclude=tests/** --test-coverage-lines=80 --test dist-test/tests/*.test.js"
   },
   "keywords": [
     "diagram",
@@ -23,10 +31,9 @@
     "@coding-adventures/pixel-container": "file:../pixel-container"
   },
   "devDependencies": {
-    "@coding-adventures/dot-parser": "file:../dot-parser",
     "@coding-adventures/diagram-layout-graph": "file:../diagram-layout-graph",
-    "typescript": "^5.0.0",
-    "vitest": "^4.1.11",
-    "@vitest/coverage-v8": "^4.1.11"
+    "@coding-adventures/dot-parser": "file:../dot-parser",
+    "@coding-adventures/test-bootstrap": "file:../test-bootstrap",
+    "typescript": "^5.0.0"
   }
 }

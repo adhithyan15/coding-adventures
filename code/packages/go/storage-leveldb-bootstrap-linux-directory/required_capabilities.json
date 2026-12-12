@@ -1,0 +1,26 @@
+{
+  "$schema": "https://raw.githubusercontent.com/adhithyan15/coding-adventures/main/code/specs/schemas/required_capabilities.schema.json",
+  "version": 1,
+  "package": "go/storage-leveldb-bootstrap-linux-directory",
+  "capabilities": [
+    {
+      "category": "fs",
+      "action": "read",
+      "target": "caller-provided existing directory's CURRENT, MANIFEST-000001, 000002.log, and 000001.dbtmp names",
+      "justification": "The adapter Lstat-checks and opens only the four conventional bootstrap names; OpenExisting rejects symlinks and verifies the held descriptor's device/inode against the directory entry."
+    },
+    {
+      "category": "fs",
+      "action": "create",
+      "target": "caller-provided existing directory's CURRENT, MANIFEST-000001, 000002.log, and 000001.dbtmp names",
+      "justification": "CreateExclusive and OpenExclusive create the conventional manifest, empty WAL, and staging CURRENT files; the atomic rename creates CURRENT."
+    },
+    {
+      "category": "fs",
+      "action": "write",
+      "target": "caller-provided existing directory's bootstrap files and directory metadata",
+      "justification": "Returned existing and newly created file descriptors support writes and file sync; the adapter atomically renames the staging file without replacement and syncs directory metadata."
+    }
+  ],
+  "justification": "The adapter scopes all operations to four conventional names inside one held caller-provided directory and never overwrites a destination."
+}

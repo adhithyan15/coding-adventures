@@ -1,5 +1,30 @@
 # regex-engine — zero-dependency, linear-time regex (`is_match` core)
 
+## Checked SafeX compile and boolean execution
+
+The additive `regex_engine::checked` module exposes a separate typed path:
+`CheckedPattern::compile(source, CompileLimits::default())`, followed by
+`CheckedPattern::is_match(text, mode, limits) -> Result<bool, MatchError>`.
+The checked v0 grammar is case-sensitive and accepts scalar literals, explicit
+scalar-range classes, grouping, alternation, greedy repetition, dot, and
+`^`/`$`. It rejects shorthand classes, Unicode properties, word boundaries,
+inline flags, lazy quantifiers, lookaround, backreferences, and unknown escapes.
+Invalid syntax, unsupported syntax, and exhausted compile or runtime budgets
+remain distinct typed errors.
+
+Boolean execution exposes `MatchMode::FullMatch` and `MatchMode::Search`. The
+runtime checks UTF-8 input bytes before decoding, uses an independent scalar
+decode budget and VM work budget, bounds live threads and VM workspace, and
+returns `Ok(false)` only after a completed no-match. Its borrowed `&str` path
+does not build a second input string, character vector, or offset vector. The
+`MatchLimits::default()` profile is finite; callers may choose smaller limits.
+The decoded-storage budget is currently unused for this borrowed-input API.
+
+This slice does not qualify captures, match extents, iteration, or replacement.
+It makes no exhaustive-language or cross-language safety claim. The pre-existing
+`Regex` and `RegexBuilder` APIs remain the compatibility profile and are not
+covered by the checked boundary.
+
 A from-scratch regular-expression engine covering the subset the Engram
 flashcard search needs, built so the Engram stack needs no third-party regex
 crate (zero-dependency policy). This first release ships the **`is_match`**
@@ -115,3 +140,17 @@ and **84k+** replaced-output comparisons — all exact.
 ```
 cargo test -p regex-engine
 ```
+
+The package `BUILD` command passes invocation-local Cargo `--config`
+test-profile overrides to `regex-engine` and its five named reference-regex
+dependencies: `regex`, `regex-automata`, `regex-syntax`, `aho-corasick`, and
+`memchr`. Each gets `opt-level=2`, with debug assertions and overflow checks
+still enabled. Other Cargo test commands keep their normal workspace profile.
+
+On a local four-core runner with Rust 1.100.0 and `RUST_TEST_THREADS=4`, the
+default-profile control took 1769.188s. A temporary command-line profile run
+took 320.440s. The exact package BUILD command also passed; Cargo reported
+22.48s to compile and 295.96s across its test binaries, an approximate 318.44s
+phase total because shell wall time was not captured. All runs passed the same
+28 unit and eight cross-check tests with unchanged corpus counts. These local
+results do not establish hosted CI timing or guarantee a sub-ten-minute CI run.

@@ -34,7 +34,7 @@ import time
 from contextlib import suppress
 from unittest.mock import MagicMock
 
-import pytest
+from _harness import raises
 
 from tcp_server import TcpServer
 
@@ -269,7 +269,7 @@ class TestProperties:
         There is no socket yet, so getsockname() cannot be called.
         """
         server = TcpServer(host="127.0.0.1", port=16393)
-        with pytest.raises(RuntimeError, match="not been started"):
+        with raises(RuntimeError, match="not been started"):
             _ = server.address
 
     def test_is_running_lifecycle(self) -> None:

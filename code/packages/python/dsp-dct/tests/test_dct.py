@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import math
 
+from _harness import register_module_tests
+from coding_adventures_test_bootstrap import Suite
+
 from dsp_dct import DctNorm, DctType, dct, idct
 
 
@@ -92,3 +95,8 @@ def test_type_and_norm_string_and_int_parsing() -> None:
     assert len(c4) == 4
     assert len(c5) == 4
     assert len(c6) == 4
+
+
+def register_tests(suite: Suite, prefix: str = "dct") -> None:
+    """Register all DCT tests on ``suite``."""
+    register_module_tests(suite, prefix, globals())

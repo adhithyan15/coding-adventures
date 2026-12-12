@@ -1,3 +1,7 @@
+---
+category: Cross-platform & Windows BUILD_windows
+---
+
 # A quoted `set "VAR=value" && command` in `BUILD_windows` can silently fail to set the variable — and the failure is invisible unless something downstream crashes
 
 `chief-of-staff-smart-home-tools`' `BUILD_windows` used

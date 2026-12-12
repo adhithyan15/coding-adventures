@@ -3,6 +3,7 @@
 All notable changes to this package are documented here.
 
 ## [0.1.0] - Unreleased
+- Regenerate the source-bound Warrant evidence harness for the shared manifest writer contract: requested manifest write failures now produce exit status 1 after complete TAP output.
 
 ### Added (VOS-028b)
 

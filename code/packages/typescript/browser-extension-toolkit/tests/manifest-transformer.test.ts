@@ -1,5 +1,5 @@
-import { describe, it, expect } from "vitest";
-import { transformManifest, type ManifestV3 } from "../src/manifest-transformer";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
+import { transformManifest, type ManifestV3 } from "../src/manifest-transformer.js";
 
 /**
  * Manifest Transformer Tests

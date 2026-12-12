@@ -2,7 +2,12 @@
 
 from __future__ import annotations
 
-import pytest
+import re
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from typing import Any
+
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
 from logic_engine import atom, logic_list, program, relation, solve_all, term, var
 
 from prolog_core import (
@@ -92,10 +97,10 @@ class TestOperatorTable:
         assert updated.get("-", "yfx") is not None
 
     def test_apply_op_directive_rejects_invalid_arguments(self) -> None:
-        with pytest.raises(TypeError, match="associativity must be an atom"):
+        with _raises(TypeError, match="associativity must be an atom"):
             apply_op_directive(empty_operator_table(), term("op", 500, 1, "++"))
 
-        with pytest.raises(TypeError, match="contain atoms"):
+        with _raises(TypeError, match="contain atoms"):
             apply_op_directive(
                 empty_operator_table(),
                 term("op", 500, "yfx", term(".", 1, "[]")),
@@ -130,7 +135,7 @@ class TestDialectProfiles:
         ]
 
     def test_unknown_profile_reports_known_dialects(self) -> None:
-        with pytest.raises(ValueError, match="known dialects"):
+        with _raises(ValueError, match="known dialects"):
             dialect_profile("mercury")
 
 
@@ -214,13 +219,13 @@ class TestPredicateRegistry:
     def test_apply_predicate_directive_rejects_invalid_predicate_indicators(
         self,
     ) -> None:
-        with pytest.raises(TypeError, match="predicate indicator or proper list"):
+        with _raises(TypeError, match="predicate indicator or proper list"):
             apply_predicate_directive(
                 empty_predicate_registry(),
                 directive(relation("dynamic", 1)("parent")),
             )
 
-        with pytest.raises(TypeError, match="contain predicate indicators"):
+        with _raises(TypeError, match="contain predicate indicators"):
             apply_predicate_directive(
                 empty_predicate_registry(),
                 directive(
@@ -333,7 +338,7 @@ class TestModules:
         assert parsed.import_all is True
 
     def test_module_spec_rejects_invalid_exports(self) -> None:
-        with pytest.raises(TypeError, match="export lists may only contain"):
+        with _raises(TypeError, match="export lists may only contain"):
             module_spec_from_directive(
                 directive(
                     relation("module", 2)(
@@ -379,7 +384,55 @@ class TestExpansions:
         assert parsed.expansion == term("call", "Goal")
 
     def test_term_expansion_from_directive_rejects_wrong_arity(self) -> None:
-        with pytest.raises(ValueError, match=r"term_expansion/2 directives require"):
+        with _raises(ValueError, match=r"term_expansion/2 directives require"):
             term_expansion_from_directive(
                 directive(relation("term_expansion", 1)("edge")),
             )
+
+
+@contextmanager
+def _raises(
+    exc_type: type[BaseException] | tuple[type[BaseException], ...],
+    match: str | None = None,
+) -> Iterator[None]:
+    try:
+        yield
+    except exc_type as exc:
+        if match is not None and not re.search(match, str(exc)):
+            raise AssertionError(
+                f"Pattern {match!r} did not match {str(exc)!r}"
+            ) from exc
+        return
+    raise AssertionError(f"Expected {exc_type} to be raised")
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    """Adapt a plain assertion test function to a ``Suite`` callback."""
+
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def build_suite() -> Suite:
+    """Collect all prolog-core tests into a deterministic ``Suite``."""
+    suite = Suite()
+    for name, obj in list(globals().items()):
+        if name.startswith("Test") and isinstance(obj, type):
+            for method_name, member in obj.__dict__.items():
+                if method_name.startswith("test_") and callable(member):
+
+                    def _call(cls: type[Any] = obj, m: str = method_name) -> None:
+                        getattr(cls(), m)()
+
+                    suite.add(f"{obj.__name__}.{method_name}", _wrap(_call))
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))

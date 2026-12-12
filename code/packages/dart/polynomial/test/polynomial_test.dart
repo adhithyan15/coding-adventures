@@ -1,127 +1,130 @@
-import 'package:coding_adventures_polynomial/coding_adventures_polynomial.dart';
-import 'package:test/test.dart';
+import 'dart:io';
 
-/// Helper to check deep list equality.
+import 'package:coding_adventures_polynomial/coding_adventures_polynomial.dart';
+import 'package:coding_adventures_test_bootstrap/test_bootstrap.dart';
+
+/// Helper to check deep list equality within 1e-10 tolerance.
 void expectPoly(Polynomial actual, List<num> expected) {
-  expect(actual.length, equals(expected.length),
-      reason: 'lengths differ: got $actual, expected $expected');
+  expect(actual.length).toEqual(expected.length);
   for (int i = 0; i < expected.length; i++) {
-    expect(actual[i], closeTo(expected[i], 1e-10),
-        reason: 'index $i: got $actual, expected $expected');
+    final diff = actual[i] - expected[i];
+    expect(!diff.isNaN && diff.abs() <= 1e-10).toBeTruthy();
   }
 }
 
-void main() {
-  // ==========================================================================
-  // normalize
-  // ==========================================================================
+void _expectClose(num actual, num expected, num tolerance) {
+  final diff = actual - expected;
+  expect(!diff.isNaN && diff.abs() <= tolerance).toBeTruthy();
+}
 
-  group('normalize', () {
-    test('strips trailing zeros', () {
+void _expectThrows<E extends Object>(void Function() fn) {
+  try {
+    fn();
+  } on E {
+    return;
+  }
+  throw BootstrapAssertionError('expected $E to be thrown');
+}
+
+Future<void> main(List<String> args) async {
+  final suite = Suite()
+    // =========================================================================
+    // normalize
+    // =========================================================================
+    ..add('normalize/strips_trailing_zeros', (ctx) {
       expectPoly(normalize([1, 0, 0]), [1]);
       expectPoly(normalize([0]), []);
       expectPoly(normalize([0, 0, 0]), []);
-    });
-
-    test('returns empty list for zero polynomial', () {
-      expect(normalize([]), isEmpty);
-      expect(normalize([0]), isEmpty);
-    });
-
-    test('leaves already-normalized polynomial unchanged', () {
+      return const Pass();
+    })
+    ..add('normalize/returns_empty_list_for_zero_polynomial', (ctx) {
+      expect(normalize([]).isEmpty).toBeTruthy();
+      expect(normalize([0]).isEmpty).toBeTruthy();
+      return const Pass();
+    })
+    ..add('normalize/leaves_already_normalized_unchanged', (ctx) {
       expectPoly(normalize([1, 2, 3]), [1, 2, 3]);
       expectPoly(normalize([7]), [7]);
-    });
-
-    test('strips only trailing zeros, not leading ones', () {
-      // [0, 1] means 0 + 1·x = x — should remain [0, 1]
+      return const Pass();
+    })
+    ..add('normalize/strips_only_trailing_zeros_not_leading_zeros', (ctx) {
       expectPoly(normalize([0, 1]), [0, 1]);
       expectPoly(normalize([0, 0, 3]), [0, 0, 3]);
-    });
-  });
-
-  // ==========================================================================
-  // degree
-  // ==========================================================================
-
-  group('polynomialDegree', () {
-    test('degree of zero polynomial is -1', () {
-      expect(polynomialDegree([]), equals(-1));
-      expect(polynomialDegree([0]), equals(-1));
-      expect(polynomialDegree([0, 0, 0]), equals(-1));
-    });
-
-    test('degree of constant polynomial is 0', () {
-      expect(polynomialDegree([7]), equals(0));
-      expect(polynomialDegree([1]), equals(0));
-    });
-
-    test('degree of linear polynomial is 1', () {
-      expect(polynomialDegree([0, 5]), equals(1));
-      expect(polynomialDegree([3, 2]), equals(1));
-    });
-
-    test('degree([3, 0, 2]) = 2 (highest non-zero at index 2)', () {
-      expect(polynomialDegree([3, 0, 2]), equals(2));
-    });
-
-    test('degree ignores trailing zeros', () {
-      expect(polynomialDegree([3, 0, 2, 0, 0]), equals(2));
-    });
-  });
-
-  // ==========================================================================
-  // zero and one
-  // ==========================================================================
-
-  group('polynomialZero and polynomialOne', () {
-    test('zero() returns empty list', () {
-      expect(polynomialZero(), isEmpty);
-    });
-
-    test('one() returns [1]', () {
+      return const Pass();
+    })
+    // =========================================================================
+    // degree
+    // =========================================================================
+    ..add('polynomialDegree/zero_polynomial_is_minus_one', (ctx) {
+      expect(polynomialDegree([])).toEqual(-1);
+      expect(polynomialDegree([0])).toEqual(-1);
+      expect(polynomialDegree([0, 0, 0])).toEqual(-1);
+      return const Pass();
+    })
+    ..add('polynomialDegree/constant_polynomial_is_zero', (ctx) {
+      expect(polynomialDegree([7])).toEqual(0);
+      expect(polynomialDegree([1])).toEqual(0);
+      return const Pass();
+    })
+    ..add('polynomialDegree/linear_polynomial_is_one', (ctx) {
+      expect(polynomialDegree([0, 5])).toEqual(1);
+      expect(polynomialDegree([3, 2])).toEqual(1);
+      return const Pass();
+    })
+    ..add('polynomialDegree/highest_nonzero_at_index_2', (ctx) {
+      expect(polynomialDegree([3, 0, 2])).toEqual(2);
+      return const Pass();
+    })
+    ..add('polynomialDegree/ignores_trailing_zeros', (ctx) {
+      expect(polynomialDegree([3, 0, 2, 0, 0])).toEqual(2);
+      return const Pass();
+    })
+    // =========================================================================
+    // zero and one
+    // =========================================================================
+    ..add('zero_and_one/zero_returns_empty_list', (ctx) {
+      expect(polynomialZero().isEmpty).toBeTruthy();
+      return const Pass();
+    })
+    ..add('zero_and_one/one_returns_one', (ctx) {
       expectPoly(polynomialOne(), [1]);
-    });
-
-    test('add(zero(), p) = p', () {
+      return const Pass();
+    })
+    ..add('zero_and_one/add_zero_identity', (ctx) {
       final p = [3, 1, 2];
       expectPoly(polynomialAdd(polynomialZero(), p), p);
       expectPoly(polynomialAdd(p, polynomialZero()), p);
-    });
-
-    test('multiply(one(), p) = p', () {
+      return const Pass();
+    })
+    ..add('zero_and_one/multiply_one_identity', (ctx) {
       final p = [3, 1, 2];
       expectPoly(polynomialMultiply(polynomialOne(), p), p);
       expectPoly(polynomialMultiply(p, polynomialOne()), p);
-    });
-  });
-
-  // ==========================================================================
-  // add
-  // ==========================================================================
-
-  group('polynomialAdd', () {
-    test('basic add: [1,2,3] + [4,5] = [5,7,3]', () {
+      return const Pass();
+    })
+    // =========================================================================
+    // add
+    // =========================================================================
+    ..add('polynomialAdd/basic_add', (ctx) {
       expectPoly(polynomialAdd([1, 2, 3], [4, 5]), [5, 7, 3]);
-    });
-
-    test('add with zero polynomial', () {
+      return const Pass();
+    })
+    ..add('polynomialAdd/with_zero_polynomial', (ctx) {
       expectPoly(polynomialAdd([1, 2], []), [1, 2]);
       expectPoly(polynomialAdd([], [3, 4, 5]), [3, 4, 5]);
-    });
-
-    test('add that produces trailing zeros normalizes', () {
-      // [1, 2, 3] + [-1, -2, -3] = [0, 0, 0] → []
+      return const Pass();
+    })
+    ..add('polynomialAdd/trailing_zeros_normalizes', (ctx) {
       expectPoly(polynomialAdd([1, 2, 3], [-1, -2, -3]), []);
-    });
-
-    test('add is commutative', () {
+      return const Pass();
+    })
+    ..add('polynomialAdd/commutative', (ctx) {
       final a = [1, 2, 3];
       final b = [4, 5];
       expectPoly(polynomialAdd(a, b), polynomialAdd(b, a));
-    });
-
-    test('add is associative', () {
+      return const Pass();
+    })
+    ..add('polynomialAdd/associative', (ctx) {
       final a = [1, 2];
       final b = [3, 4, 5];
       final c = [6];
@@ -129,64 +132,56 @@ void main() {
         polynomialAdd(polynomialAdd(a, b), c),
         polynomialAdd(a, polynomialAdd(b, c)),
       );
-    });
-  });
-
-  // ==========================================================================
-  // subtract
-  // ==========================================================================
-
-  group('polynomialSubtract', () {
-    test('basic subtract: [5,7,3] - [1,2,3] = [4,5]', () {
-      // [5,7,3] - [1,2,3] = [4,5,0] → normalize → [4,5]
+      return const Pass();
+    })
+    // =========================================================================
+    // subtract
+    // =========================================================================
+    ..add('polynomialSubtract/basic_subtract', (ctx) {
       expectPoly(polynomialSubtract([5, 7, 3], [1, 2, 3]), [4, 5]);
-    });
-
-    test('subtract polynomial from itself gives zero', () {
+      return const Pass();
+    })
+    ..add('polynomialSubtract/from_itself_gives_zero', (ctx) {
       final p = [3, 1, 4, 1];
       expectPoly(polynomialSubtract(p, p), []);
-    });
-
-    test('subtract zero polynomial', () {
+      return const Pass();
+    })
+    ..add('polynomialSubtract/zero_polynomial', (ctx) {
       expectPoly(polynomialSubtract([1, 2, 3], []), [1, 2, 3]);
-    });
-
-    test('subtract from zero gives negation', () {
+      return const Pass();
+    })
+    ..add('polynomialSubtract/from_zero_gives_negation', (ctx) {
       expectPoly(polynomialSubtract([], [1, 2, 3]), [-1, -2, -3]);
-    });
-  });
-
-  // ==========================================================================
-  // multiply
-  // ==========================================================================
-
-  group('polynomialMultiply', () {
-    test('basic multiply: [1,2] × [3,4] = [3,10,8]', () {
-      // (1 + 2x)(3 + 4x) = 3 + 4x + 6x + 8x² = 3 + 10x + 8x²
+      return const Pass();
+    })
+    // =========================================================================
+    // multiply
+    // =========================================================================
+    ..add('polynomialMultiply/basic_multiply', (ctx) {
       expectPoly(polynomialMultiply([1, 2], [3, 4]), [3, 10, 8]);
-    });
-
-    test('multiply by zero gives zero', () {
+      return const Pass();
+    })
+    ..add('polynomialMultiply/by_zero_gives_zero', (ctx) {
       expectPoly(polynomialMultiply([1, 2, 3], []), []);
       expectPoly(polynomialMultiply([], [4, 5]), []);
-    });
-
-    test('multiply by one is identity', () {
+      return const Pass();
+    })
+    ..add('polynomialMultiply/by_one_is_identity', (ctx) {
       expectPoly(polynomialMultiply([1, 2, 3], [1]), [1, 2, 3]);
       expectPoly(polynomialMultiply([1], [1, 2, 3]), [1, 2, 3]);
-    });
-
-    test('multiply constants: [3] × [4] = [12]', () {
+      return const Pass();
+    })
+    ..add('polynomialMultiply/constants', (ctx) {
       expectPoly(polynomialMultiply([3], [4]), [12]);
-    });
-
-    test('multiply is commutative', () {
+      return const Pass();
+    })
+    ..add('polynomialMultiply/commutative', (ctx) {
       final a = [1, 2, 3];
       final b = [4, 5];
       expectPoly(polynomialMultiply(a, b), polynomialMultiply(b, a));
-    });
-
-    test('multiply is associative', () {
+      return const Pass();
+    })
+    ..add('polynomialMultiply/associative', (ctx) {
       final a = [1, 2];
       final b = [3, 4];
       final c = [5, 6];
@@ -194,10 +189,9 @@ void main() {
         polynomialMultiply(polynomialMultiply(a, b), c),
         polynomialMultiply(a, polynomialMultiply(b, c)),
       );
-    });
-
-    test('multiply distributes over add', () {
-      // a*(b+c) = a*b + a*c
+      return const Pass();
+    })
+    ..add('polynomialMultiply/distributes_over_add', (ctx) {
       final a = [1, 2];
       final b = [3, 4];
       final c = [5, 6];
@@ -205,187 +199,152 @@ void main() {
         polynomialMultiply(a, polynomialAdd(b, c)),
         polynomialAdd(polynomialMultiply(a, b), polynomialMultiply(a, c)),
       );
-    });
-
-    test('degree(a*b) = degree(a) + degree(b)', () {
-      final a = [1, 0, 1]; // 1 + x²  (degree 2)
-      final b = [1, 1];    // 1 + x   (degree 1)
+      return const Pass();
+    })
+    ..add('polynomialMultiply/degree_sum', (ctx) {
+      final a = [1, 0, 1];
+      final b = [1, 1];
       final product = polynomialMultiply(a, b);
-      expect(polynomialDegree(product),
-          equals(polynomialDegree(a) + polynomialDegree(b)));
-    });
-  });
-
-  // ==========================================================================
-  // divmod
-  // ==========================================================================
-
-  group('polynomialDivmod', () {
-    test('basic division: [5,1,3,2] ÷ [2,1] = q=[3,-1,2], r=[-1]', () {
-      // 5 + x + 3x² + 2x³  divided by  2 + x
-      // From the spec: quotient = 3 - x + 2x², remainder = -1
+      expect(
+        polynomialDegree(product),
+      ).toEqual(polynomialDegree(a) + polynomialDegree(b));
+      return const Pass();
+    })
+    // =========================================================================
+    // divmod
+    // =========================================================================
+    ..add('polynomialDivmod/basic_division', (ctx) {
       final (q, r) = polynomialDivmod([5, 1, 3, 2], [2, 1]);
       expectPoly(q, [3, -1, 2]);
       expectPoly(r, [-1]);
-    });
-
-    test('verify: a = b*q + r', () {
+      return const Pass();
+    })
+    ..add('polynomialDivmod/verify_identity', (ctx) {
       final a = [5, 1, 3, 2];
       final b = [2, 1];
       final (q, r) = polynomialDivmod(a, b);
       final bq = polynomialAdd(polynomialMultiply(b, q), r);
       expectPoly(bq, a);
-    });
-
-    test('degree(remainder) < degree(divisor)', () {
+      return const Pass();
+    })
+    ..add('polynomialDivmod/degree_remainder_lt_divisor', (ctx) {
       final a = [5, 1, 3, 2];
       final b = [2, 1];
       final (_, r) = polynomialDivmod(a, b);
-      expect(polynomialDegree(r), lessThan(polynomialDegree(b)));
-    });
-
-    test('a has lower degree than b: quotient = [], remainder = a', () {
+      expect(polynomialDegree(r)).toBeLessThan(polynomialDegree(b));
+      return const Pass();
+    })
+    ..add('polynomialDivmod/lower_degree_dividend', (ctx) {
       final (q, r) = polynomialDivmod([1, 2], [1, 2, 3]);
       expectPoly(q, []);
       expectPoly(r, [1, 2]);
-    });
-
-    test('exact division: [6, 11, 6, 1] ÷ [2, 1] (divisible)', () {
-      // (x+1)(x+2)(x+3) = (x+1)·(x²+5x+6) = x³+6x²+11x+6
-      // Represents [6, 11, 6, 1] in little-endian.
-      // Divide by (x+1) = [1, 1]: remainder should be []
+      return const Pass();
+    })
+    ..add('polynomialDivmod/exact_division', (ctx) {
       final (q, r) = polynomialDivmod([6, 11, 6, 1], [1, 1]);
       expectPoly(r, []);
-      // Verify reconstruction
       expectPoly(polynomialMultiply(q, [1, 1]), [6, 11, 6, 1]);
-    });
-
-    test('divide by zero throws ArgumentError', () {
-      expect(() => polynomialDivmod([1, 2], []), throwsArgumentError);
-      expect(() => polynomialDivmod([1, 2], [0]), throwsArgumentError);
-    });
-  });
-
-  // ==========================================================================
-  // divide and mod (convenience wrappers)
-  // ==========================================================================
-
-  group('polynomialDivide and polynomialMod', () {
-    test('divide returns quotient', () {
+      return const Pass();
+    })
+    ..add('polynomialDivmod/divide_by_zero_throws_ArgumentError', (ctx) {
+      _expectThrows<ArgumentError>(() => polynomialDivmod([1, 2], []));
+      _expectThrows<ArgumentError>(() => polynomialDivmod([1, 2], [0]));
+      return const Pass();
+    })
+    // =========================================================================
+    // divide and mod
+    // =========================================================================
+    ..add('polynomialDivide_and_mod/divide_returns_quotient', (ctx) {
       expectPoly(polynomialDivide([5, 1, 3, 2], [2, 1]), [3, -1, 2]);
-    });
-
-    test('mod returns remainder', () {
+      return const Pass();
+    })
+    ..add('polynomialDivide_and_mod/mod_returns_remainder', (ctx) {
       expectPoly(polynomialMod([5, 1, 3, 2], [2, 1]), [-1]);
-    });
-  });
-
-  // ==========================================================================
-  // evaluate
-  // ==========================================================================
-
-  group('polynomialEvaluate', () {
-    test('evaluate [3,1,2] at x=4 = 39', () {
-      // 3 + 4 + 2·16 = 3 + 4 + 32 = 39
-      expect(polynomialEvaluate([3, 1, 2], 4), closeTo(39, 1e-10));
-    });
-
-    test('evaluate zero polynomial at any x = 0', () {
-      expect(polynomialEvaluate([], 5), equals(0));
-      expect(polynomialEvaluate([0], 100), equals(0));
-    });
-
-    test('evaluate constant polynomial at any x = constant', () {
-      expect(polynomialEvaluate([7], 100), closeTo(7, 1e-10));
-      expect(polynomialEvaluate([7], 0), closeTo(7, 1e-10));
-    });
-
-    test('evaluate at x=0 returns constant term', () {
-      expect(polynomialEvaluate([3, 1, 2], 0), closeTo(3, 1e-10));
-    });
-
-    test('evaluate at x=1 returns sum of coefficients', () {
-      // p(1) = sum of all coefficients
-      expect(polynomialEvaluate([1, 2, 3], 1), closeTo(6, 1e-10));
-    });
-
-    test('Horner is equivalent to naive evaluation', () {
-      final p = [5, 0, -3, 1]; // 5 - 3x² + x³
-      // Naive: 5 + 0*2 - 3*4 + 1*8 = 5 + 0 - 12 + 8 = 1
-      expect(polynomialEvaluate(p, 2), closeTo(1, 1e-10));
-    });
-  });
-
-  // ==========================================================================
-  // gcd
-  // ==========================================================================
-
-  group('polynomialGcd', () {
-    test('gcd(p, []) = p (GCD with zero is the other polynomial)', () {
+      return const Pass();
+    })
+    // =========================================================================
+    // evaluate
+    // =========================================================================
+    ..add('polynomialEvaluate/at_4', (ctx) {
+      _expectClose(polynomialEvaluate([3, 1, 2], 4), 39, 1e-10);
+      return const Pass();
+    })
+    ..add('polynomialEvaluate/zero_polynomial', (ctx) {
+      expect(polynomialEvaluate([], 5)).toEqual(0);
+      expect(polynomialEvaluate([0], 100)).toEqual(0);
+      return const Pass();
+    })
+    ..add('polynomialEvaluate/constant_polynomial', (ctx) {
+      _expectClose(polynomialEvaluate([7], 100), 7, 1e-10);
+      _expectClose(polynomialEvaluate([7], 0), 7, 1e-10);
+      return const Pass();
+    })
+    ..add('polynomialEvaluate/at_zero_returns_constant_term', (ctx) {
+      _expectClose(polynomialEvaluate([3, 1, 2], 0), 3, 1e-10);
+      return const Pass();
+    })
+    ..add('polynomialEvaluate/at_one_returns_coefficient_sum', (ctx) {
+      _expectClose(polynomialEvaluate([1, 2, 3], 1), 6, 1e-10);
+      return const Pass();
+    })
+    ..add('polynomialEvaluate/horner_matches_naive', (ctx) {
+      final p = [5, 0, -3, 1];
+      _expectClose(polynomialEvaluate(p, 2), 1, 1e-10);
+      return const Pass();
+    })
+    // =========================================================================
+    // gcd
+    // =========================================================================
+    ..add('polynomialGcd/with_zero_right', (ctx) {
       expectPoly(polynomialGcd([1, 2, 1], []), [1, 2, 1]);
-    });
-
-    test('gcd([], p) = p', () {
+      return const Pass();
+    })
+    ..add('polynomialGcd/with_zero_left', (ctx) {
       expectPoly(polynomialGcd([], [1, 2, 1]), [1, 2, 1]);
-    });
-
-    test('gcd(p, p) = p (normalized)', () {
+      return const Pass();
+    })
+    ..add('polynomialGcd/self', (ctx) {
       final p = [2, 3, 1];
       expectPoly(polynomialGcd(p, p), p);
-    });
-
-    test('gcd of coprime polynomials is constant', () {
-      // [6,7,1] = (x+1)(x+6) and [6,5,1] = (x+2)(x+3) share no common root.
-      // GCD should be a constant (degree 0).
+      return const Pass();
+    })
+    ..add('polynomialGcd/coprime_is_constant', (ctx) {
       final g = polynomialGcd([6, 7, 1], [6, 5, 1]);
-      // We don't assert exact value (depends on normalization); just that
-      // the GCD divides both with zero remainder.
-      expect(polynomialDegree(polynomialMod([6, 7, 1], g)), lessThan(0));
-      expect(polynomialDegree(polynomialMod([6, 5, 1], g)), lessThan(0));
-    });
-
-    test('gcd divides both inputs', () {
-      // (x+1)(x+2) = [2, 3, 1], (x+1)(x+3) = [3, 4, 1]
-      // GCD should be proportional to (x+1) = [1, 1]
-      final a = [2, 3, 1];  // (x+1)(x+2)
-      final b = [3, 4, 1];  // (x+1)(x+3)
+      expect(polynomialDegree(polynomialMod([6, 7, 1], g))).toBeLessThan(0);
+      expect(polynomialDegree(polynomialMod([6, 5, 1], g))).toBeLessThan(0);
+      return const Pass();
+    })
+    ..add('polynomialGcd/divides_both_inputs', (ctx) {
+      final a = [2, 3, 1];
+      final b = [3, 4, 1];
       final g = polynomialGcd(a, b);
-      // GCD divides both
-      expect(polynomialDegree(polynomialMod(a, g)), lessThan(0));
-      expect(polynomialDegree(polynomialMod(b, g)), lessThan(0));
-    });
-  });
-
-  // ==========================================================================
-  // Edge cases
-  // ==========================================================================
-
-  group('edge cases', () {
-    test('all operations with zero polynomial', () {
+      expect(polynomialDegree(polynomialMod(a, g))).toBeLessThan(0);
+      expect(polynomialDegree(polynomialMod(b, g))).toBeLessThan(0);
+      return const Pass();
+    })
+    // =========================================================================
+    // edge cases & constants
+    // =========================================================================
+    ..add('edge_cases/all_operations_with_zero_polynomial', (ctx) {
       expectPoly(polynomialAdd([], []), []);
       expectPoly(polynomialSubtract([], []), []);
       expectPoly(polynomialMultiply([], []), []);
-      expect(polynomialEvaluate([], 42), equals(0));
-    });
-
-    test('add two big polynomials', () {
+      expect(polynomialEvaluate([], 42)).toEqual(0);
+      return const Pass();
+    })
+    ..add('edge_cases/add_two_big_polynomials', (ctx) {
       final a = List<num>.generate(100, (i) => i.toDouble());
       final b = List<num>.generate(100, (i) => (100 - i).toDouble());
       final sum = polynomialAdd(a, b);
-      // Every coefficient should be 100
       for (int i = 0; i < 100; i++) {
-        expect(sum[i], closeTo(100, 1e-10), reason: 'sum[$i] should be 100');
+        _expectClose(sum[i], 100, 1e-10);
       }
+      return const Pass();
+    })
+    ..add('constants/version_is_defined', (ctx) {
+      expect(version.isNotEmpty).toBeTruthy();
+      return const Pass();
     });
-  });
 
-  // ==========================================================================
-  // Constants
-  // ==========================================================================
-
-  group('constants', () {
-    test('version is defined', () {
-      expect(version, isNotEmpty);
-    });
-  });
+  exitCode = await runMain(suite, args);
 }

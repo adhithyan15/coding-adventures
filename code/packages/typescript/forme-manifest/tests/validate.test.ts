@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { KINDS } from "@coding-adventures/forme-types";
 import {
   parseManifest,
@@ -113,7 +113,7 @@ subtypeOf = "ContentNode"
 describe("validateManifest — rejections (one per FM02 §3.3 rule)", () => {
   it("rejects unsupported manifestVersion", () => {
     const m = { ...valid(), manifestVersion: 99 };
-    expect(() => validateManifest(m)).toThrowError(/manifestVersion.*not supported/);
+    expect(() => validateManifest(m)).toThrow(/manifestVersion.*not supported/);
   });
 
   it("rejects missing plugin.name", () => {
@@ -125,7 +125,7 @@ describe("validateManifest — rejections (one per FM02 §3.3 rule)", () => {
     const m: Manifest = { ...valid(), plugin: { ...valid().plugin, name: "Bad-Name" } };
     try {
       validateManifest(m);
-      expect.fail("should throw");
+      throw new Error("should throw");
     } catch (err) {
       expect((err as ManifestError).errors[0]!.code).toBe("PLUGIN_NAME_INVALID");
     }
@@ -140,35 +140,35 @@ describe("validateManifest — rejections (one per FM02 §3.3 rule)", () => {
 
   it("rejects invalid plugin.version", () => {
     const m: Manifest = { ...valid(), plugin: { ...valid().plugin, version: "not.a.semver" } };
-    expect(() => validateManifest(m)).toThrowError(/PLUGIN_VERSION_INVALID|semver/);
+    expect(() => validateManifest(m)).toThrow(/PLUGIN_VERSION_INVALID|semver/);
   });
 
   it("rejects invalid apiVersion", () => {
     const m: Manifest = { ...valid(), plugin: { ...valid().plugin, apiVersion: 99 } };
-    expect(() => validateManifest(m)).toThrowError(/apiVersion 99/);
+    expect(() => validateManifest(m)).toThrow(/apiVersion 99/);
   });
 
   it("refuses legacy kernel API v1 manifests", () => {
     const m: Manifest = { ...valid(), plugin: { ...valid().plugin, apiVersion: 1 } };
-    expect(() => validateManifest(m)).toThrowError(/apiVersion 1.*not supported.*2/);
+    expect(() => validateManifest(m)).toThrow(/apiVersion 1.*not supported.*2/);
   });
 
   it("rejects unrecognised runtime.kind", () => {
     const v = valid();
     const m: Manifest = { ...v, runtime: { ...v.runtime, kind: "ruby" as never } };
-    expect(() => validateManifest(m)).toThrowError(/RUNTIME_KIND_INVALID|must be one of/);
+    expect(() => validateManifest(m)).toThrow(/RUNTIME_KIND_INVALID|must be one of/);
   });
 
   it("rejects binary runtime without platforms", () => {
     const v = valid();
     const m: Manifest = { ...v, runtime: { kind: "binary", entry: "./e" } };
-    expect(() => validateManifest(m)).toThrowError(/platforms|RUNTIME_PLATFORMS_MISSING/);
+    expect(() => validateManifest(m)).toThrow(/platforms|RUNTIME_PLATFORMS_MISSING/);
   });
 
   it("rejects non-binary runtime without entry", () => {
     const v = valid();
     const m: Manifest = { ...v, runtime: { kind: "node", entry: "" } };
-    expect(() => validateManifest(m)).toThrowError(/RUNTIME_ENTRY_MISSING|required for non-binary/);
+    expect(() => validateManifest(m)).toThrow(/RUNTIME_ENTRY_MISSING|required for non-binary/);
   });
 
   it("rejects malformed capability strings", () => {
@@ -180,7 +180,7 @@ describe("validateManifest — rejections (one per FM02 §3.3 rule)", () => {
         optional: [],
       },
     };
-    expect(() => validateManifest(m)).toThrowError(/CAPABILITY_MALFORMED|failed to parse/);
+    expect(() => validateManifest(m)).toThrow(/CAPABILITY_MALFORMED|failed to parse/);
   });
 
   it("rejects FIRST_PARTY_ONLY required capabilities", () => {
@@ -192,7 +192,7 @@ describe("validateManifest — rejections (one per FM02 §3.3 rule)", () => {
         optional: [],
       },
     };
-    expect(() => validateManifest(m)).toThrowError(/CAPABILITY_FIRST_PARTY_ONLY|reserved for first-party/);
+    expect(() => validateManifest(m)).toThrow(/CAPABILITY_FIRST_PARTY_ONLY|reserved for first-party/);
   });
 
   it("rejects capability missing reason", () => {
@@ -204,13 +204,13 @@ describe("validateManifest — rejections (one per FM02 §3.3 rule)", () => {
         optional: [],
       },
     };
-    expect(() => validateManifest(m)).toThrowError(/reason/);
+    expect(() => validateManifest(m)).toThrow(/reason/);
   });
 
   it("rejects contributes with no stages and no kinds", () => {
     const v = valid();
     const m: Manifest = { ...v, contributes: { stages: [], kinds: [] } };
-    expect(() => validateManifest(m)).toThrowError(/at least one stage or kind/);
+    expect(() => validateManifest(m)).toThrow(/at least one stage or kind/);
   });
 
   it("rejects duplicate stage ids", () => {
@@ -225,7 +225,7 @@ describe("validateManifest — rejections (one per FM02 §3.3 rule)", () => {
         kinds: [],
       },
     };
-    expect(() => validateManifest(m)).toThrowError(/STAGE_ID_DUPLICATE|more than once/);
+    expect(() => validateManifest(m)).toThrow(/STAGE_ID_DUPLICATE|more than once/);
   });
 
   it("rejects invalid stage ids", () => {
@@ -237,7 +237,7 @@ describe("validateManifest — rejections (one per FM02 §3.3 rule)", () => {
         kinds: [],
       },
     };
-    expect(() => validateManifest(m)).toThrowError(/STAGE_ID_INVALID/);
+    expect(() => validateManifest(m)).toThrow(/STAGE_ID_INVALID/);
   });
 
   it("rejects unknown kernel kind in stage", () => {
@@ -249,25 +249,27 @@ describe("validateManifest — rejections (one per FM02 §3.3 rule)", () => {
         kinds: [],
       },
     };
-    expect(() => validateManifest(m)).toThrowError(/unknown kind/);
+    expect(() => validateManifest(m)).toThrow(/unknown kind/);
   });
 
-  it.each([
+  for (const kind of [
     "Stream<UnknownKind>",
     "Stream<Stream<ContentSource>>",
     "Stream<>",
     "Stream<ContentSource",
-  ])("rejects malformed stream kind reference %s", (kind) => {
-    const v = valid();
-    const m: Manifest = {
-      ...v,
-      contributes: {
-        stages: [{ id: "s", consumes: kind, produces: "ContentNode" }],
-        kinds: [],
-      },
-    };
-    expect(() => validateManifest(m)).toThrowError(/kind|Stream/);
-  });
+  ]) {
+    it(`rejects malformed stream kind reference ${kind}`, () => {
+      const v = valid();
+      const m: Manifest = {
+        ...v,
+        contributes: {
+          stages: [{ id: "s", consumes: kind, produces: "ContentNode" }],
+          kinds: [],
+        },
+      };
+      expect(() => validateManifest(m)).toThrow(/kind|Stream/);
+    });
+  }
 
   it("rejects ext: kind not matching the format", () => {
     const v = valid();
@@ -278,7 +280,7 @@ describe("validateManifest — rejections (one per FM02 §3.3 rule)", () => {
         kinds: [{ name: "no-prefix", version: "1.0" }],
       },
     };
-    expect(() => validateManifest(m)).toThrowError(/begin with "ext:"|KIND_NAME_INVALID/);
+    expect(() => validateManifest(m)).toThrow(/begin with "ext:"|KIND_NAME_INVALID/);
   });
 
   it("rejects ext: kind with capital letters", () => {
@@ -302,7 +304,7 @@ describe("validateManifest — rejections (one per FM02 §3.3 rule)", () => {
         kinds: [{ name: "ext:foo", version: "1" }],
       },
     };
-    expect(() => validateManifest(m)).toThrowError(/MAJOR.MINOR/);
+    expect(() => validateManifest(m)).toThrow(/MAJOR.MINOR/);
   });
 
   it("rejects kind subtypeOf pointing at neither kernel nor ext:", () => {
@@ -314,19 +316,19 @@ describe("validateManifest — rejections (one per FM02 §3.3 rule)", () => {
         kinds: [{ name: "ext:foo", version: "1.0", subtypeOf: "Whatever" }],
       },
     };
-    expect(() => validateManifest(m)).toThrowError(/subtypeOf/);
+    expect(() => validateManifest(m)).toThrow(/subtypeOf/);
   });
 
   it("rejects negative resource values", () => {
     const v = valid();
     const m: Manifest = { ...v, resources: { maxMemoryMb: -1 } };
-    expect(() => validateManifest(m)).toThrowError(/positive integer/);
+    expect(() => validateManifest(m)).toThrow(/positive integer/);
   });
 
   it("rejects resource values above the ceiling", () => {
     const v = valid();
     const m: Manifest = { ...v, resources: { maxMemoryMb: 999_999 } };
-    expect(() => validateManifest(m)).toThrowError(/ceiling/);
+    expect(() => validateManifest(m)).toThrow(/ceiling/);
   });
 
   it("rejects unknown signature algorithm", () => {
@@ -340,7 +342,7 @@ describe("validateManifest — rejections (one per FM02 §3.3 rule)", () => {
         signedAt: "2026-05-16T00:00:00Z",
       },
     };
-    expect(() => validateManifest(m)).toThrowError(/SIGNATURE_ALGORITHM_INVALID/);
+    expect(() => validateManifest(m)).toThrow(/SIGNATURE_ALGORITHM_INVALID/);
   });
 
   it("rejects signature with missing publicKey", () => {
@@ -349,7 +351,7 @@ describe("validateManifest — rejections (one per FM02 §3.3 rule)", () => {
       ...v,
       signature: { algorithm: "ed25519", publicKey: "", signature: "x", signedAt: "2026-05-16T00:00:00Z" },
     };
-    expect(() => validateManifest(m)).toThrowError(/publicKey/);
+    expect(() => validateManifest(m)).toThrow(/publicKey/);
   });
 
   it("rejects signedAt not RFC 3339", () => {
@@ -358,7 +360,7 @@ describe("validateManifest — rejections (one per FM02 §3.3 rule)", () => {
       ...v,
       signature: { algorithm: "ed25519", publicKey: "x", signature: "y", signedAt: "yesterday" },
     };
-    expect(() => validateManifest(m)).toThrowError(/RFC 3339/);
+    expect(() => validateManifest(m)).toThrow(/RFC 3339/);
   });
 
   it("aggregates multiple errors", () => {
@@ -371,7 +373,7 @@ describe("validateManifest — rejections (one per FM02 §3.3 rule)", () => {
     };
     try {
       validateManifest(m);
-      expect.fail("should throw");
+      throw new Error("should throw");
     } catch (err) {
       expect(err).toBeInstanceOf(ManifestError);
       const e = err as ManifestError;
@@ -411,8 +413,8 @@ describe("validateManifest — security checks", () => {
         },
       };
 
-      expect(() => validateManifest(stageManifest)).toThrowError(/unknown kind/);
-      expect(() => validateManifest(subtypeManifest)).toThrowError(/subtypeOf/);
+      expect(() => validateManifest(stageManifest)).toThrow(/unknown kind/);
+      expect(() => validateManifest(subtypeManifest)).toThrow(/subtypeOf/);
     } finally {
       RESERVED_KIND_NAMES.delete(injectedKind);
     }
@@ -427,7 +429,7 @@ describe("validateManifest — security checks", () => {
         optional: [{ realm: "system", scope: "shell", reason: "later maybe" }],
       },
     };
-    expect(() => validateManifest(m)).toThrowError(/CAPABILITY_FIRST_PARTY_ONLY/);
+    expect(() => validateManifest(m)).toThrow(/CAPABILITY_FIRST_PARTY_ONLY/);
   });
 
   it("FIRST_PARTY_ONLY check considers only (realm, scope), ignoring detail", () => {
@@ -444,31 +446,31 @@ describe("validateManifest — security checks", () => {
         optional: [],
       },
     };
-    expect(() => validateManifest(m)).toThrowError(/CAPABILITY_FIRST_PARTY_ONLY/);
+    expect(() => validateManifest(m)).toThrow(/CAPABILITY_FIRST_PARTY_ONLY/);
   });
 
   it("rejects runtime.entry containing NUL byte", () => {
     const v = valid();
     const m: Manifest = { ...v, runtime: { kind: "node", entry: "./e\x00.js" } };
-    expect(() => validateManifest(m)).toThrowError(/control characters/);
+    expect(() => validateManifest(m)).toThrow(/control characters/);
   });
 
   it("rejects runtime.entry with path traversal", () => {
     const v = valid();
     const m: Manifest = { ...v, runtime: { kind: "node", entry: "../escape.js" } };
-    expect(() => validateManifest(m)).toThrowError(/traversal/);
+    expect(() => validateManifest(m)).toThrow(/traversal/);
   });
 
   it("rejects runtime.entry that is absolute POSIX", () => {
     const v = valid();
     const m: Manifest = { ...v, runtime: { kind: "node", entry: "/abs/path" } };
-    expect(() => validateManifest(m)).toThrowError(/absolute/);
+    expect(() => validateManifest(m)).toThrow(/absolute/);
   });
 
   it("rejects runtime.entry that is absolute Windows", () => {
     const v = valid();
     const m: Manifest = { ...v, runtime: { kind: "node", entry: "C:\\Windows\\System32\\evil.js" } };
-    expect(() => validateManifest(m)).toThrowError(/absolute/);
+    expect(() => validateManifest(m)).toThrow(/absolute/);
   });
 
   it("rejects binary runtime.platforms[*] with traversal", () => {
@@ -481,7 +483,7 @@ describe("validateManifest — security checks", () => {
         platforms: { "linux-x86_64": "../../etc/passwd" },
       },
     };
-    expect(() => validateManifest(m)).toThrowError(/traversal/);
+    expect(() => validateManifest(m)).toThrow(/traversal/);
   });
 
   it("rejects stage.configSchema with traversal", () => {
@@ -498,7 +500,7 @@ describe("validateManifest — security checks", () => {
         kinds: [],
       },
     };
-    expect(() => validateManifest(m)).toThrowError(/traversal/);
+    expect(() => validateManifest(m)).toThrow(/traversal/);
   });
 
   it("rejects kind.schema with NUL byte", () => {
@@ -510,6 +512,6 @@ describe("validateManifest — security checks", () => {
         kinds: [{ name: "ext:k", version: "1.0", schema: "./s\x00.json" }],
       },
     };
-    expect(() => validateManifest(m)).toThrowError(/control characters/);
+    expect(() => validateManifest(m)).toThrow(/control characters/);
   });
 });

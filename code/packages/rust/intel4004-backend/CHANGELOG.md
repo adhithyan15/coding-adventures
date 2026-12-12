@@ -1,5 +1,13 @@
 # Changelog — intel4004-backend
 
+## [Unreleased]
+
+### Added
+
+- Lower typed `add_u4` with `CLC; ADD` to preserve Nib's independent modulo-16
+  operation semantics. Add Route-B source-to-simulator canaries for overflow,
+  prior-carry clearing, constant return, and wide-immediate refusal.
+
 ## v0.2.0 — 2026-08-31 — Intel 4004 global RAM mapping
 
 `global_store` and `global_load` now address the Intel 4004's complete

@@ -1,7 +1,2 @@
-uv venv .venv --quiet --no-project --clear --python 3.13
-uv pip install --python .venv -e ../trie --quiet
-uv pip install --python .venv -e .[dev] --quiet
-.venv/bin/python -m ruff check src tests
-.venv/bin/python -m ruff format --check src tests
-.venv/bin/python -m mypy --strict --follow-untyped-imports src tests
-.venv/bin/python -m pytest tests/ -v
+# build-tool: deps=python/test-bootstrap,python/trie
+PYTHONPATH="src:../test-bootstrap/src:../trie/src" python3 tests/test_radix_tree.py

@@ -1,0 +1,571 @@
+{
+  "schemaVersion": 1,
+  "profile": "gm-naa-io-batch-monitor-v1",
+  "provenance": {
+    "kind": "source-grounded-teaching-model",
+    "primarySources": [
+      {
+        "title": "Robert L. Patrick, General Motors/North American Monitor for the IBM 704 Computer (RAND P-7316, 1987)",
+        "url": "https://www.rand.org/content/dam/rand/pubs/papers/2008/P7316.pdf",
+        "supports": "Three batch phases and GM-variant core-map selective dump followed by continuation after failure."
+      },
+      {
+        "title": "Robert L. Patrick, Operating Systems at Conception (Computer History Museum Software Preservation Group, 2008)",
+        "url": "https://softwarepreservation.computerhistory.org/os/gm.html",
+        "supports": "1956 IBM 704 deployment, tape-based phases, deck contents, batch-wide input/output conversion, accounting, and no attached terminal hardware."
+      }
+    ],
+    "note": "The case is an explicit logical teaching model, not a recovered card deck or historical trace. Job outcomes are supplied stimuli; the dump is a marker; event ordering and ticks are model choices."
+  },
+  "cases": [
+    {
+      "id": "failure-dump-continue",
+      "initialState": {
+        "phase": "idle",
+        "batchId": null,
+        "jobs": [],
+        "nextJobIndex": 0,
+        "binaryRecords": [],
+        "decimalRecords": []
+      },
+      "steps": [
+        {
+          "stimulus": {
+            "kind": "batch.submit",
+            "data": {
+              "batchId": "BATCH-01",
+              "jobs": [
+                {
+                  "jobId": "JOB-A",
+                  "accountingTag": "acct-a",
+                  "coreMapDeclared": true,
+                  "deckItems": [
+                    {
+                      "kind": "accounting"
+                    },
+                    {
+                      "kind": "control"
+                    },
+                    {
+                      "kind": "program"
+                    },
+                    {
+                      "kind": "data"
+                    }
+                  ]
+                },
+                {
+                  "jobId": "JOB-B",
+                  "accountingTag": "acct-b",
+                  "coreMapDeclared": true,
+                  "deckItems": [
+                    {
+                      "kind": "accounting"
+                    },
+                    {
+                      "kind": "control"
+                    },
+                    {
+                      "kind": "program"
+                    },
+                    {
+                      "kind": "data"
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "expectedState": {
+            "phase": "input-translation",
+            "batchId": "BATCH-01",
+            "jobs": [
+              {
+                "jobId": "JOB-A",
+                "accountingTag": "acct-a",
+                "coreMapDeclared": true,
+                "deckItems": [
+                  {
+                    "kind": "accounting"
+                  },
+                  {
+                    "kind": "control"
+                  },
+                  {
+                    "kind": "program"
+                  },
+                  {
+                    "kind": "data"
+                  }
+                ],
+                "result": null
+              },
+              {
+                "jobId": "JOB-B",
+                "accountingTag": "acct-b",
+                "coreMapDeclared": true,
+                "deckItems": [
+                  {
+                    "kind": "accounting"
+                  },
+                  {
+                    "kind": "control"
+                  },
+                  {
+                    "kind": "program"
+                  },
+                  {
+                    "kind": "data"
+                  }
+                ],
+                "result": null
+              }
+            ],
+            "nextJobIndex": 0,
+            "binaryRecords": [],
+            "decimalRecords": []
+          },
+          "expectedEffects": [
+            {
+              "tick": 1,
+              "profile": "gm-naa-io-batch-monitor-v1",
+              "kind": "batch.accepted",
+              "data": {
+                "batchId": "BATCH-01",
+                "jobCount": 2
+              }
+            }
+          ]
+        },
+        {
+          "stimulus": {
+            "kind": "job.result",
+            "data": {
+              "jobId": "JOB-A",
+              "outcome": "failure"
+            }
+          },
+          "expectedState": {
+            "phase": "input-translation",
+            "batchId": "BATCH-01",
+            "jobs": [
+              {
+                "jobId": "JOB-A",
+                "accountingTag": "acct-a",
+                "coreMapDeclared": true,
+                "deckItems": [
+                  {
+                    "kind": "accounting"
+                  },
+                  {
+                    "kind": "control"
+                  },
+                  {
+                    "kind": "program"
+                  },
+                  {
+                    "kind": "data"
+                  }
+                ],
+                "result": null
+              },
+              {
+                "jobId": "JOB-B",
+                "accountingTag": "acct-b",
+                "coreMapDeclared": true,
+                "deckItems": [
+                  {
+                    "kind": "accounting"
+                  },
+                  {
+                    "kind": "control"
+                  },
+                  {
+                    "kind": "program"
+                  },
+                  {
+                    "kind": "data"
+                  }
+                ],
+                "result": null
+              }
+            ],
+            "nextJobIndex": 0,
+            "binaryRecords": [],
+            "decimalRecords": []
+          },
+          "expectedEffects": [
+            {
+              "tick": 2,
+              "profile": "gm-naa-io-batch-monitor-v1",
+              "kind": "job.result.rejected",
+              "data": {
+                "jobId": "JOB-A",
+                "reason": "phase-not-compute"
+              }
+            }
+          ]
+        },
+        {
+          "stimulus": {
+            "kind": "clock.tick",
+            "data": {}
+          },
+          "expectedState": {
+            "phase": "compute",
+            "batchId": "BATCH-01",
+            "jobs": [
+              {
+                "jobId": "JOB-A",
+                "accountingTag": "acct-a",
+                "coreMapDeclared": true,
+                "deckItems": [
+                  {
+                    "kind": "accounting"
+                  },
+                  {
+                    "kind": "control"
+                  },
+                  {
+                    "kind": "program"
+                  },
+                  {
+                    "kind": "data"
+                  }
+                ],
+                "result": null
+              },
+              {
+                "jobId": "JOB-B",
+                "accountingTag": "acct-b",
+                "coreMapDeclared": true,
+                "deckItems": [
+                  {
+                    "kind": "accounting"
+                  },
+                  {
+                    "kind": "control"
+                  },
+                  {
+                    "kind": "program"
+                  },
+                  {
+                    "kind": "data"
+                  }
+                ],
+                "result": null
+              }
+            ],
+            "nextJobIndex": 0,
+            "binaryRecords": [],
+            "decimalRecords": []
+          },
+          "expectedEffects": [
+            {
+              "tick": 3,
+              "profile": "gm-naa-io-batch-monitor-v1",
+              "kind": "batch.input-translated",
+              "data": {
+                "batchId": "BATCH-01",
+                "jobCount": 2
+              }
+            }
+          ]
+        },
+        {
+          "stimulus": {
+            "kind": "job.result",
+            "data": {
+              "jobId": "JOB-A",
+              "outcome": "failure"
+            }
+          },
+          "expectedState": {
+            "phase": "compute",
+            "batchId": "BATCH-01",
+            "jobs": [
+              {
+                "jobId": "JOB-A",
+                "accountingTag": "acct-a",
+                "coreMapDeclared": true,
+                "deckItems": [
+                  {
+                    "kind": "accounting"
+                  },
+                  {
+                    "kind": "control"
+                  },
+                  {
+                    "kind": "program"
+                  },
+                  {
+                    "kind": "data"
+                  }
+                ],
+                "result": "failure"
+              },
+              {
+                "jobId": "JOB-B",
+                "accountingTag": "acct-b",
+                "coreMapDeclared": true,
+                "deckItems": [
+                  {
+                    "kind": "accounting"
+                  },
+                  {
+                    "kind": "control"
+                  },
+                  {
+                    "kind": "program"
+                  },
+                  {
+                    "kind": "data"
+                  }
+                ],
+                "result": null
+              }
+            ],
+            "nextJobIndex": 1,
+            "binaryRecords": [
+              {
+                "jobId": "JOB-A",
+                "kind": "selective-core-map-dump-marker"
+              }
+            ],
+            "decimalRecords": []
+          },
+          "expectedEffects": [
+            {
+              "tick": 4,
+              "profile": "gm-naa-io-batch-monitor-v1",
+              "kind": "job.failed",
+              "data": {
+                "jobId": "JOB-A"
+              }
+            },
+            {
+              "tick": 4,
+              "profile": "gm-naa-io-batch-monitor-v1",
+              "kind": "memory.dump-marked",
+              "data": {
+                "jobId": "JOB-A",
+                "kind": "selective-core-map"
+              }
+            },
+            {
+              "tick": 4,
+              "profile": "gm-naa-io-batch-monitor-v1",
+              "kind": "job.accounted",
+              "data": {
+                "jobId": "JOB-A",
+                "accountingTag": "acct-a"
+              }
+            },
+            {
+              "tick": 4,
+              "profile": "gm-naa-io-batch-monitor-v1",
+              "kind": "monitor.continued",
+              "data": {
+                "batchId": "BATCH-01",
+                "nextJobId": "JOB-B"
+              }
+            }
+          ]
+        },
+        {
+          "stimulus": {
+            "kind": "job.result",
+            "data": {
+              "jobId": "JOB-B",
+              "outcome": "success"
+            }
+          },
+          "expectedState": {
+            "phase": "output-translation",
+            "batchId": "BATCH-01",
+            "jobs": [
+              {
+                "jobId": "JOB-A",
+                "accountingTag": "acct-a",
+                "coreMapDeclared": true,
+                "deckItems": [
+                  {
+                    "kind": "accounting"
+                  },
+                  {
+                    "kind": "control"
+                  },
+                  {
+                    "kind": "program"
+                  },
+                  {
+                    "kind": "data"
+                  }
+                ],
+                "result": "failure"
+              },
+              {
+                "jobId": "JOB-B",
+                "accountingTag": "acct-b",
+                "coreMapDeclared": true,
+                "deckItems": [
+                  {
+                    "kind": "accounting"
+                  },
+                  {
+                    "kind": "control"
+                  },
+                  {
+                    "kind": "program"
+                  },
+                  {
+                    "kind": "data"
+                  }
+                ],
+                "result": "success"
+              }
+            ],
+            "nextJobIndex": 2,
+            "binaryRecords": [
+              {
+                "jobId": "JOB-A",
+                "kind": "selective-core-map-dump-marker"
+              },
+              {
+                "jobId": "JOB-B",
+                "kind": "program-output-marker"
+              }
+            ],
+            "decimalRecords": []
+          },
+          "expectedEffects": [
+            {
+              "tick": 5,
+              "profile": "gm-naa-io-batch-monitor-v1",
+              "kind": "job.completed",
+              "data": {
+                "jobId": "JOB-B"
+              }
+            },
+            {
+              "tick": 5,
+              "profile": "gm-naa-io-batch-monitor-v1",
+              "kind": "job.accounted",
+              "data": {
+                "jobId": "JOB-B",
+                "accountingTag": "acct-b"
+              }
+            },
+            {
+              "tick": 5,
+              "profile": "gm-naa-io-batch-monitor-v1",
+              "kind": "batch.output-phase-ready",
+              "data": {
+                "batchId": "BATCH-01",
+                "recordCount": 2
+              }
+            }
+          ]
+        },
+        {
+          "stimulus": {
+            "kind": "clock.tick",
+            "data": {}
+          },
+          "expectedState": {
+            "phase": "complete",
+            "batchId": "BATCH-01",
+            "jobs": [
+              {
+                "jobId": "JOB-A",
+                "accountingTag": "acct-a",
+                "coreMapDeclared": true,
+                "deckItems": [
+                  {
+                    "kind": "accounting"
+                  },
+                  {
+                    "kind": "control"
+                  },
+                  {
+                    "kind": "program"
+                  },
+                  {
+                    "kind": "data"
+                  }
+                ],
+                "result": "failure"
+              },
+              {
+                "jobId": "JOB-B",
+                "accountingTag": "acct-b",
+                "coreMapDeclared": true,
+                "deckItems": [
+                  {
+                    "kind": "accounting"
+                  },
+                  {
+                    "kind": "control"
+                  },
+                  {
+                    "kind": "program"
+                  },
+                  {
+                    "kind": "data"
+                  }
+                ],
+                "result": "success"
+              }
+            ],
+            "nextJobIndex": 2,
+            "binaryRecords": [
+              {
+                "jobId": "JOB-A",
+                "kind": "selective-core-map-dump-marker"
+              },
+              {
+                "jobId": "JOB-B",
+                "kind": "program-output-marker"
+              }
+            ],
+            "decimalRecords": [
+              {
+                "jobId": "JOB-A",
+                "kind": "selective-core-map-dump-marker",
+                "format": "decimal"
+              },
+              {
+                "jobId": "JOB-B",
+                "kind": "program-output-marker",
+                "format": "decimal"
+              }
+            ]
+          },
+          "expectedEffects": [
+            {
+              "tick": 6,
+              "profile": "gm-naa-io-batch-monitor-v1",
+              "kind": "batch.output-translated",
+              "data": {
+                "batchId": "BATCH-01",
+                "records": [
+                  {
+                    "jobId": "JOB-A",
+                    "kind": "selective-core-map-dump-marker",
+                    "format": "decimal"
+                  },
+                  {
+                    "jobId": "JOB-B",
+                    "kind": "program-output-marker",
+                    "format": "decimal"
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "restoreAfterStep": 4
+    }
+  ]
+}

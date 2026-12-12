@@ -1,3 +1,7 @@
+---
+category: Rust
+---
+
 # Generating Unicode/data tables for a zero-dep crate; reading a branch diff when main has advanced
 
 Context: Phase C1 of the Engram zero-dep program replaced `unicode-normalization`

@@ -35,8 +35,12 @@ Test Categories
 
 from __future__ import annotations
 
-import pytest
+import re
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from typing import Any
 
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
 from compiler_ir import IrOp, IrProgram
 
 from nib_ir_compiler import BuildConfig, CompileResult, compile_nib, debug_config, release_config
@@ -888,7 +892,7 @@ class TestErrorHandling:
         """compile_nib() with a non-program root should raise ValueError."""
         from lang_parser import ASTNode
         bad_node = ASTNode(rule_name="fn_decl", children=[])
-        with pytest.raises(ValueError, match="expected 'program' AST node"):
+        with _raises(ValueError, match="expected 'program' AST node"):
             compile_nib(bad_node)
 
     def test_typed_ast_with_no_functions_compiles(self) -> None:
@@ -896,3 +900,52 @@ class TestErrorHandling:
         p = compile_source("static x: u4 = 7;")
         assert p is not None
         assert IrOp.HALT in opcodes(p)
+
+
+@contextmanager
+def _raises(
+    exc_type: type[BaseException] | tuple[type[BaseException], ...],
+    match: str | None = None,
+) -> Iterator[None]:
+    try:
+        yield
+    except exc_type as exc:
+        if match is not None and not re.search(match, str(exc)):
+            raise AssertionError(
+                f"Pattern {match!r} did not match {str(exc)!r}"
+            ) from exc
+        return
+    raise AssertionError(f"Expected {exc_type} to be raised")
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def build_suite() -> Suite:
+    """Collect all nib-ir-compiler tests into one deterministic Suite."""
+    suite = Suite()
+    for name, obj in list(globals().items()):
+        if name.startswith("Test") and isinstance(obj, type):
+            for method_name, member in obj.__dict__.items():
+                if method_name.startswith("test_") and callable(member):
+
+                    def _call(cls: type[Any] = obj, m: str = method_name) -> None:
+                        getattr(cls(), m)()
+
+                    suite.add(f"{obj.__name__}.{method_name}", _wrap(_call))
+        elif name.startswith("test_") and callable(obj):
+            suite.add(name, _wrap(obj))
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))
+

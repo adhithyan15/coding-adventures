@@ -64,6 +64,17 @@ accepts the credential as an explicit value; the package never reads ambient
 environment variables. FM-B047's CLI composition owns selection of the single
 credential variable and capability grant.
 
+Large deployments build their candidate tree incrementally: each GitHub tree
+request carries at most 100 entries and 64 KiB of serialized UTF-8 JSON. Each
+batch inherits the preceding tree, preserving sibling sites and earlier
+changes, including stale-file deletions. Only the final tree is committed and
+verified before the single non-forced ref update. A failed batch or cancellation
+leaves unpublished Git objects; it cannot expose a partially updated site.
+This avoids submitting an entire expanded catalog in one tree request, which
+can time out with GitHub HTTP 422 even after the blobs uploaded successfully.
+It does not guarantee GitHub availability; an arbitrary 422 remains a permanent
+error rather than being retried as a ref conflict.
+
 ## Retry and cancellation contract
 
 - `409`/`422` from the non-forced ref update means another publisher advanced

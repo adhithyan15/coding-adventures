@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "package": "go/nand-cell-block-page-program",
+  "capabilities": [],
+  "justification": "Programming is a pure immutable value transition compared with in-memory DB01 tests."
+}

@@ -21,6 +21,22 @@ while len(picks)<100:
     if strata[c]: picks.append(strata[c].pop())
     ci+=1
 out=[{'id':str(r['id'])[:10],'question':r['question'],'answer':str(r['answer']),'category':r['category']} for r in picks]
-json.dump(out, open('code/specs/data/adj99-hle100-run/items_100.json','w'), ensure_ascii=False, indent=0)
+json.dump(out, open(os.path.join(_external_dir(), 'items_100.json'),'w'), ensure_ascii=False, indent=0)
 from collections import Counter
+
+def _external_dir(var="ADJ99_EXTERNAL_DIR"):
+    """Directory holding the output location for items_100.json (must stay outside the repo).
+
+    Item text removed 2026-12 because the source dataset's terms do not permit redistribution; re-fetch by ID from the official release to reproduce.
+    Fails loudly (never silently) when the directory is not supplied.
+    """
+    path = os.environ.get(var)
+    if not path or not os.path.isdir(path):
+        raise SystemExit(
+            f"{var} must point to a local directory with the removed benchmark-derived "
+            f"files (the output location for items_100.json (must stay outside the repo)). Item text removed 2026-12 because the source dataset's terms do not permit redistribution; re-fetch by ID from the official release to reproduce."
+        )
+    return path
+
+
 print('sampled', len(out), 'items; by category:', dict(Counter(o['category'] for o in out)))

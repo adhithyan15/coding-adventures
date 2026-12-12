@@ -6,3 +6,13 @@ description = "Binary protocol framing and payload codecs for Board VM"
 
 [lib]
 path = "src/lib.rs"
+
+# The generated evidence manifest binds the run to the exact protocol source.
+[dev-dependencies]
+coding_adventures_test_bootstrap = { path = "../test-bootstrap" }
+coding_adventures_sha256 = { path = "../sha256" }
+
+[[test]]
+name = "warrant_evidence"
+path = "tests/warrant_evidence.rs"
+harness = false

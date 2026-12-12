@@ -1,6 +1,6 @@
 /** Tests for @coding-adventures/sir-runtime-array. */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import * as arr from "../src/index.js";
 
 describe("ndarray construction and accessors", () => {
@@ -355,7 +355,7 @@ describe("indexGet / indexSet", () => {
       [4, 5, 6],
     ]);
     const row0 = arr.indexGet(a, [{ kind: "scalar", value: 0 }, { kind: "whole" }]);
-    expect(row0).not.toBeTypeOf("number");
+    expect(typeof row0).not.toBe("number");
     expect(Array.from((row0 as arr.NDArray).data)).toEqual([1, 2, 3]);
 
     const col1 = arr.indexGet(a, [{ kind: "whole" }, { kind: "scalar", value: 1 }]);

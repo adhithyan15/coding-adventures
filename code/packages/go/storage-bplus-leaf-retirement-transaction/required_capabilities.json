@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "package": "go/storage-bplus-leaf-retirement-transaction",
+  "capabilities": [],
+  "justification": "The Go B+ leaf retirement transaction delegates page reads and WAL writes to its declared block-device contract."
+}

@@ -1,11 +1,134 @@
 import { describe, expect, it } from "vitest";
+import { createHash } from "node:crypto";
 import {
   createGitHubRestBoundary,
   createGitHubRestReadBoundary,
   GitHubPagesBoundaryError,
+  type GitHubTreeEntry,
 } from "../src/index.js";
 
 describe("createGitHubRestBoundary", () => {
+  it("publishes a 2,144-page tree through bounded requests with one final ref update", async () => {
+    const original = hex("original");
+    const siblings = new Map([
+      ["blog/index.html", hex("blog")],
+      ["lattice/index.html", hex("lattice")],
+      ["products/obsolete.html", hex("obsolete")],
+    ]);
+    const trees = new Map([[original, siblings]]);
+    const calls: { url: string; body: Record<string, any> }[] = [];
+    const entries: GitHubTreeEntry[] = Array.from({ length: 2144 }, (_, i) => [
+      { path: `products/package-${i}/index.html`, mode: "100644", type: "blob", sha: hex(`html-${i}`) },
+      { path: `products/package-${i}/style.css`, mode: "100644", type: "blob", sha: hex(`css-${i}`) },
+    ] as GitHubTreeEntry[]).flat();
+    entries.push(
+      { path: "products/obsolete.html", mode: "100644", type: "blob", sha: null },
+      { path: ".forme/deployments/products.json", mode: "100644", type: "blob", sha: hex("ownership") },
+    );
+    const fetch = (async (url: string | URL | Request, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body));
+      calls.push({ url: String(url), body });
+      if (String(url).endsWith("/git/trees")) {
+        // Simulate the provider rejecting oversized work. This is the failure
+        // the old single-request implementation encounters on large sites.
+        if (body.tree.length > 100 || Buffer.byteLength(String(init?.body)) > 65536) {
+          return json({ message: "input too large to process" }, 422);
+        }
+        const parent = trees.get(body.base_tree);
+        if (!parent) throw new Error("unknown base tree");
+        const next = new Map(parent);
+        for (const entry of body.tree) {
+          expect(entry.mode).toBe("100644");
+          expect(entry.type).toBe("blob");
+          if (entry.sha === null) next.delete(entry.path);
+          else next.set(entry.path, entry.sha);
+        }
+        const sha = createHash("sha1").update(JSON.stringify([...next])).digest("hex");
+        trees.set(sha, next);
+        return json({ sha }, 201);
+      }
+      if (String(url).endsWith("/git/commits")) return json({ sha: hex("published") }, 201);
+      return json({});
+    }) as typeof globalThis.fetch;
+    const boundary = createGitHubRestBoundary({ token: "secret", fetch });
+    const repository = { owner: "octo", repository: "site" };
+    const result = await boundary.createTree({ ...repository, baseTreeSha: original, entries });
+    const final = trees.get(result.sha)!;
+    expect(final.get("blog/index.html")).toBe(siblings.get("blog/index.html"));
+    expect(final.get("lattice/index.html")).toBe(siblings.get("lattice/index.html"));
+    expect(final.has("products/obsolete.html")).toBe(false);
+    for (const entry of entries.filter((entry) => entry.sha !== null)) {
+      expect(final.get(entry.path)).toBe(entry.sha);
+    }
+    const changes = calls.flatMap((call) => call.body.tree);
+    expect(changes).toEqual(entries);
+    expect(calls.length).toBe(43);
+    const commit = await boundary.createCommit({ ...repository, treeSha: result.sha, parents: [hex("parent")], message: "deploy" });
+    await boundary.updateRef({ ...repository, ref: "heads/gh-pages", sha: commit.sha, force: false });
+    expect(calls.at(-2)?.body).toEqual({ message: "deploy", tree: result.sha, parents: [hex("parent")] });
+    expect(calls.at(-1)?.body).toEqual({ sha: commit.sha, force: false });
+    expect(calls.filter((call) => call.url.includes("/git/refs/"))).toHaveLength(1);
+  });
+
+  it("bounds UTF-8 payload bytes including JSON escaping before the entry-count limit", async () => {
+    const calls: RequestInit[] = [];
+    const fetch = (async (_url: unknown, init: RequestInit) => {
+      calls.push(init);
+      return json({ sha: hex(`tree-${calls.length}`) }, 201);
+    }) as typeof globalThis.fetch;
+    const entries: GitHubTreeEntry[] = Array.from({ length: 100 }, (_, i) => ({
+      path: `${i}/${'界"\\'.repeat(200)}.html`, mode: "100644", type: "blob", sha: hex("blob"),
+    }));
+    await createGitHubRestBoundary({ token: "secret", fetch }).createTree({
+      owner: "octo", repository: "site", baseTreeSha: hex("base"), entries,
+    });
+    expect(calls.length).toBeGreaterThan(1);
+    for (const call of calls) expect(Buffer.byteLength(String(call.body))).toBeLessThanOrEqual(65536);
+    expect(calls.flatMap((call) => JSON.parse(String(call.body)).tree)).toEqual(entries);
+  });
+
+  it("rejects an oversized later entry before creating any tree objects", async () => {
+    const mock = fetchQueue();
+    await expect(createGitHubRestBoundary({ token: "secret", fetch: mock.fetch }).createTree({
+      owner: "octo", repository: "site", baseTreeSha: hex("base"),
+      entries: [
+        { path: "ok.html", mode: "100644", type: "blob", sha: hex("blob") },
+        { path: "x".repeat(65536), mode: "100644", type: "blob", sha: hex("blob") },
+      ],
+    })).rejects.toThrow(/request limit/);
+    expect(mock.calls).toHaveLength(0);
+  });
+
+  it("abandons intermediate trees on a permanent error without committing or updating a ref", async () => {
+    const mock = fetchQueue(json({ sha: hex("first") }, 201), json({ message: "invalid tree" }, 422));
+    await expect(createGitHubRestBoundary({ token: "secret", fetch: mock.fetch }).createTree({
+      owner: "octo", repository: "site", baseTreeSha: hex("base"),
+      entries: Array.from({ length: 201 }, (_, i) => ({ path: `${i}.html`, mode: "100644", type: "blob", sha: hex("blob") })),
+    })).rejects.toMatchObject({ code: "UNPROCESSABLE", status: 422 });
+    expect(mock.calls).toHaveLength(2);
+    expect(mock.calls.every((call) => call.url.endsWith("/git/trees"))).toBe(true);
+  });
+
+  it("stops between tree batches when cancelled and rejects malformed intermediate SHAs", async () => {
+    const controller = new AbortController();
+    let calls = 0;
+    const fetch = (async () => {
+      calls += 1;
+      controller.abort();
+      return json({ sha: hex("first") }, 201);
+    }) as typeof globalThis.fetch;
+    const entries: GitHubTreeEntry[] = Array.from({ length: 101 }, (_, i) => ({ path: `${i}.html`, mode: "100644", type: "blob", sha: hex("blob") }));
+    await expect(createGitHubRestBoundary({ token: "secret", fetch }).createTree({
+      owner: "octo", repository: "site", baseTreeSha: hex("base"), entries, signal: controller.signal,
+    })).rejects.toBeDefined();
+    expect(calls).toBe(1);
+    const mock = fetchQueue(json({ sha: "bad" }, 201));
+    await expect(createGitHubRestBoundary({ token: "secret", fetch: mock.fetch }).createTree({
+      owner: "octo", repository: "site", baseTreeSha: hex("base"), entries,
+    })).rejects.toMatchObject({ code: "MALFORMED_RESPONSE" });
+    expect(mock.calls).toHaveLength(1);
+  });
+
   it("supports anonymous GET-only inspection without an authorization header", async () => {
     const mock = fetchQueue(json({ object: { sha: hex("a") } }));
     const boundary = createGitHubRestReadBoundary({ fetch: mock.fetch });

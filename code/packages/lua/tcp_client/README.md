@@ -131,10 +131,9 @@ end
 ```bash
 # Install dependencies
 luarocks install luasocket
-luarocks install busted
 
 # Run tests
-cd tests && LUA_PATH="../src/?.lua;../src/?/init.lua;;" busted . --verbose --pattern=test_
+cd tests && LUA_PATH="../src/?.lua;../src/?/init.lua;../../test_bootstrap/src/?.lua;../../test_bootstrap/src/?/init.lua;;" lua test_tcp_client.lua
 
 # Or use the BUILD file
 bash BUILD

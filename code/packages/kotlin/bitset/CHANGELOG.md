@@ -2,6 +2,12 @@
 
 All notable changes to this package will be documented in this file.
 
+## [Unreleased]
+
+### Changed
+- Migrated test suite from JUnit 5 / `kotlin.test` to `kotlin/test-bootstrap` (`L0Runner` TAP v14 runner via `runTests` `JavaExec` task).
+- Updated `BUILD` and `BUILD_windows` to declare `deps=kotlin/test-bootstrap` and coordinate composite builds via `.build-locks`.
+
 ## [0.1.0] - 2026-04-25
 
 ### Added

@@ -1,3 +1,7 @@
+---
+category: Security boundaries
+---
+
 # `openout_any=p` vets the NAME and then opens it — it does not resolve symlinks, so guarding one output filename guards one of eight
 
 Round two of the same security review. The `book.pdf` symlink guard added in round

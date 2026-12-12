@@ -4,6 +4,7 @@
 
 ### Changed
 
+- `.gitignore` now ignores the `Cargo.lock` that `cargo build` writes for this standalone workspace. Left untracked, it dirtied CI checkouts and made `rust/board-vm-bluetooth` refuse to run ("candidate checkout has uncommitted or untracked inputs"). Every dependency is an in-repo path crate, so the lock pins nothing.
 - `BUILD_windows` now runs the real test suite on Windows through `tools\run-tests.ps1` (builds the Rust cdylib, points `dart:ffi` at the built DLL via the package's `*_NATIVE_PATH` variable, then `dart pub get` and `dart test`), mirroring `tools/run-tests.sh`, instead of skipping.
 
 ## 0.1.0 — 2026-07-11

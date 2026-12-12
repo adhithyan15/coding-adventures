@@ -1,5 +1,5 @@
-import { describe, it, expect, beforeEach, vi } from "vitest";
-import { getBrowserAPI } from "../src/browser-api";
+import { describe, it, expect, beforeEach, vi } from "@coding-adventures/test-bootstrap";
+import { getBrowserAPI } from "../src/browser-api.js";
 
 /**
  * Browser API Shim Tests

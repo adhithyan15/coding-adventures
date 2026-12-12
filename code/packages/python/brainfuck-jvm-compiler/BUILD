@@ -1,3 +1,2 @@
-uv venv --quiet --clear
-uv pip install -e ../graph -e ../directed-graph -e ../state-machine -e ../virtual-machine -e ../grammar-tools -e ../lexer -e ../parser -e ../brainfuck -e ../compiler-ir -e ../compiler-source-map -e ../brainfuck-ir-compiler -e ../ir-optimizer -e ../jvm-class-file -e ../ir-to-jvm-class-file -e ".[dev]" --quiet
-.venv/bin/python -m pytest tests/ -v
+# build-tool: deps=python/test-bootstrap,python/graph,python/directed-graph,python/state-machine,python/virtual-machine,python/grammar-tools,python/lexer,python/parser,python/brainfuck,python/compiler-ir,python/compiler-source-map,python/brainfuck-ir-compiler,python/ir-optimizer,python/jvm-class-file,python/ir-to-jvm-class-file
+PYTHONPATH="src:../test-bootstrap/src:../graph/src:../directed-graph/src:../state-machine/src:../virtual-machine/src:../grammar-tools/src:../lexer/src:../parser/src:../brainfuck/src:../compiler-ir/src:../compiler-source-map/src:../brainfuck-ir-compiler/src:../ir-optimizer/src:../jvm-class-file/src:../ir-to-jvm-class-file/src" python3 tests/test_brainfuck_jvm_compiler.py

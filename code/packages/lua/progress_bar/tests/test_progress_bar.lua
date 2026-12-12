@@ -1,25 +1,25 @@
 -- Tests for progress-bar.
 --
 -- This test suite mirrors the Go test suite (progress_test.go) to ensure
--- the Lua port has equivalent behavior. We use busted as the test framework.
+-- the Lua port has equivalent behavior. It runs under coding_adventures.test_bootstrap.
 --
 -- Because the Lua version is synchronous (no goroutines), we don't need
 -- sleep() calls or concurrency tests. Instead, we can directly inspect
 -- the output buffer after each :send() call.
 
--- Add src/ to the module search path so we can require the package.
-package.path = "../src/?.lua;" .. "../src/?/init.lua;" .. package.path
+package.path = "../src/?.lua;../src/?/init.lua;../../test_bootstrap/src/?.lua;../../test_bootstrap/src/?/init.lua;" .. package.path
 
 local progress = require("coding_adventures.progress_bar")
+local tb = require("coding_adventures.test_bootstrap")
+local Harness = tb.Harness
+local Expect = tb.Expect
+local Verdict = tb.Verdict
+local expect = Expect.expect
 
 -- ---------------------------------------------------------------------------
 -- Helper: a string buffer that captures :write() calls
 -- ---------------------------------------------------------------------------
 
--- MockWriter acts as an io.Writer substitute. It accumulates everything
--- written to it in a string buffer, which tests can inspect.
---
--- This is the Lua equivalent of Go's bytes.Buffer.
 local function MockWriter()
     local self = { buffer = "" }
     function self:write(str)
@@ -32,10 +32,6 @@ end
 -- Helper: run a tracker and return its output
 -- ---------------------------------------------------------------------------
 
--- run_tracker creates a Tracker backed by a MockWriter, sends the given
--- events, then stops it and returns everything written to the buffer.
---
--- This mirrors the Go runTracker helper.
 local function run_tracker(total, label, events)
     local writer = MockWriter()
     local tracker = progress.new(total, writer, label)
@@ -49,851 +45,752 @@ local function run_tracker(total, label, events)
     return writer.buffer
 end
 
+local suite = Harness.Suite.new()
+
+local function add_test(id, fn)
+    suite:add(id, function(ctx)
+        local ok, err = pcall(fn, ctx)
+        if ok then
+            return Verdict.pass()
+        end
+        if type(err) == "table" and getmetatable(err) == Expect.AssertionError then
+            return Verdict.fail("not-deep-equal", tostring(err))
+        end
+        error(err, 0)
+    end)
+end
+
 -- ---------------------------------------------------------------------------
 -- Tests for module metadata
 -- ---------------------------------------------------------------------------
 
-describe("progress-bar module", function()
-    it("has a version", function()
-        assert.are.equal("0.1.0", progress.VERSION)
-    end)
+add_test("module/has_a_version", function()
+    expect(progress.VERSION).to_be("0.1.0")
+end)
 
-    it("exports event type constants", function()
-        assert.are.equal("STARTED", progress.STARTED)
-        assert.are.equal("FINISHED", progress.FINISHED)
-        assert.are.equal("SKIPPED", progress.SKIPPED)
-    end)
+add_test("module/exports_event_type_constants", function()
+    expect(progress.STARTED).to_be("STARTED")
+    expect(progress.FINISHED).to_be("FINISHED")
+    expect(progress.SKIPPED).to_be("SKIPPED")
+end)
 
-    it("exports the new constructor", function()
-        assert.is_function(progress.new)
-    end)
+add_test("module/exports_new_constructor", function()
+    expect(type(progress.new)).to_be("function")
+end)
 
-    it("exports _format_activity for testing", function()
-        assert.is_function(progress._format_activity)
-    end)
+add_test("module/exports_format_activity_for_testing", function()
+    expect(type(progress._format_activity)).to_be("function")
 end)
 
 -- ---------------------------------------------------------------------------
 -- Tests for Tracker construction
 -- ---------------------------------------------------------------------------
 
-describe("Tracker construction", function()
-    it("creates a tracker with correct total", function()
-        local writer = MockWriter()
-        local tracker = progress.new(10, writer, "")
-        assert.are.equal(10, tracker.total)
-    end)
+add_test("construction/creates_tracker_with_correct_total", function()
+    local writer = MockWriter()
+    local tracker = progress.new(10, writer, "")
+    expect(tracker.total).to_be(10)
+end)
 
-    it("creates a tracker with zero completed", function()
-        local writer = MockWriter()
-        local tracker = progress.new(5, writer, "")
-        assert.are.equal(0, tracker.completed)
-    end)
+add_test("construction/creates_tracker_with_zero_completed", function()
+    local writer = MockWriter()
+    local tracker = progress.new(5, writer, "")
+    expect(tracker.completed).to_be(0)
+end)
 
-    it("creates a tracker with empty building set", function()
-        local writer = MockWriter()
-        local tracker = progress.new(5, writer, "")
-        -- building should be an empty table
-        local count = 0
-        for _ in pairs(tracker.building) do count = count + 1 end
-        assert.are.equal(0, count)
-    end)
+add_test("construction/creates_tracker_with_empty_building_set", function()
+    local writer = MockWriter()
+    local tracker = progress.new(5, writer, "")
+    local count = 0
+    for _ in pairs(tracker.building) do count = count + 1 end
+    expect(count).to_be(0)
+end)
 
-    it("stores the label", function()
-        local writer = MockWriter()
-        local tracker = progress.new(5, writer, "Level")
-        assert.are.equal("Level", tracker.label)
-    end)
+add_test("construction/stores_the_label", function()
+    local writer = MockWriter()
+    local tracker = progress.new(5, writer, "Level")
+    expect(tracker.label).to_be("Level")
+end)
 
-    it("defaults label to empty string when nil", function()
-        local writer = MockWriter()
-        local tracker = progress.new(5, writer, nil)
-        assert.are.equal("", tracker.label)
-    end)
+add_test("construction/defaults_label_to_empty_string_when_nil", function()
+    local writer = MockWriter()
+    local tracker = progress.new(5, writer, nil)
+    expect(tracker.label).to_be("")
+end)
 
-    it("uses the Tracker metatable", function()
-        local writer = MockWriter()
-        local tracker = progress.new(5, writer, "")
-        assert.are.equal(progress._Tracker, getmetatable(tracker))
-    end)
+add_test("construction/uses_the_tracker_metatable", function()
+    local writer = MockWriter()
+    local tracker = progress.new(5, writer, "")
+    expect(getmetatable(tracker)).to_be(progress._Tracker)
 end)
 
 -- ---------------------------------------------------------------------------
 -- Tests for event counting and basic rendering
 -- ---------------------------------------------------------------------------
 
-describe("empty tracker", function()
-    -- TestEmptyTracker: a tracker with zero events renders a zeroed-out bar
-    -- with "waiting..." status.
-    it("shows 0/N counter", function()
-        local out = run_tracker(5, "", nil)
-        assert.truthy(out:find("0/5", 1, true))
-    end)
-
-    it("shows 'waiting...' for idle state", function()
-        local out = run_tracker(5, "", nil)
-        assert.truthy(out:find("waiting...", 1, true))
-    end)
+add_test("empty_tracker/shows_0_over_N_counter", function()
+    local out = run_tracker(5, "", nil)
+    expect(out).to_contain("0/5")
 end)
 
-describe("STARTED event", function()
-    -- TestStartedEvent: a STARTED event adds the item name to the
-    -- "Building:" display without incrementing the completed counter.
-    it("does not increment completed counter", function()
-        local out = run_tracker(5, "", {
-            { type = progress.STARTED, name = "pkg-a" },
-        })
-        assert.truthy(out:find("0/5", 1, true))
-    end)
-
-    it("shows the item name in the building list", function()
-        local out = run_tracker(5, "", {
-            { type = progress.STARTED, name = "pkg-a" },
-        })
-        assert.truthy(out:find("pkg-a", 1, true))
-    end)
-
-    it("shows 'Building:' prefix", function()
-        local out = run_tracker(5, "", {
-            { type = progress.STARTED, name = "pkg-a" },
-        })
-        assert.truthy(out:find("Building:", 1, true))
-    end)
+add_test("empty_tracker/shows_waiting_for_idle_state", function()
+    local out = run_tracker(5, "", nil)
+    expect(out).to_contain("waiting...")
 end)
 
-describe("FINISHED event", function()
-    -- TestFinishedEvent: a FINISHED event increments the completed counter
-    -- and removes the item from the building set.
-    it("increments completed counter", function()
-        local out = run_tracker(1, "", {
-            { type = progress.STARTED, name = "pkg-a" },
-            { type = progress.FINISHED, name = "pkg-a", status = "built" },
-        })
-        assert.truthy(out:find("1/1", 1, true))
-    end)
-
-    it("shows 'done' when all items complete", function()
-        local out = run_tracker(1, "", {
-            { type = progress.STARTED, name = "pkg-a" },
-            { type = progress.FINISHED, name = "pkg-a", status = "built" },
-        })
-        assert.truthy(out:find("done", 1, true))
-    end)
-
-    it("removes item from building set", function()
-        local writer = MockWriter()
-        local tracker = progress.new(2, writer, "")
-        tracker:start()
-        tracker:send({ type = progress.STARTED, name = "pkg-a" })
-        tracker:send({ type = progress.FINISHED, name = "pkg-a", status = "built" })
-        -- After finishing, pkg-a should not be in the building set
-        assert.is_nil(tracker.building["pkg-a"])
-    end)
+add_test("started_event/does_not_increment_completed_counter", function()
+    local out = run_tracker(5, "", {
+        { type = progress.STARTED, name = "pkg-a" },
+    })
+    expect(out).to_contain("0/5")
 end)
 
-describe("SKIPPED event", function()
-    -- TestSkippedEvent: a SKIPPED event increments the completed counter
-    -- without going through the building state.
-    it("increments completed counter", function()
-        local out = run_tracker(3, "", {
-            { type = progress.SKIPPED, name = "pkg-b" },
-        })
-        assert.truthy(out:find("1/3", 1, true))
-    end)
-
-    it("does not add to building set", function()
-        local writer = MockWriter()
-        local tracker = progress.new(3, writer, "")
-        tracker:start()
-        tracker:send({ type = progress.SKIPPED, name = "pkg-b" })
-        assert.is_nil(tracker.building["pkg-b"])
-    end)
+add_test("started_event/shows_item_name_in_building_list", function()
+    local out = run_tracker(5, "", {
+        { type = progress.STARTED, name = "pkg-a" },
+    })
+    expect(out).to_contain("pkg-a")
 end)
 
-describe("mixed events", function()
-    -- TestMixedEvents: a realistic sequence with some started+finished,
-    -- some skipped.
-    it("counts all completed items correctly", function()
-        local out = run_tracker(3, "", {
-            { type = progress.SKIPPED, name = "pkg-a" },
-            { type = progress.SKIPPED, name = "pkg-b" },
-            { type = progress.STARTED, name = "pkg-c" },
-            { type = progress.FINISHED, name = "pkg-c", status = "built" },
-        })
-        assert.truthy(out:find("3/3", 1, true))
-    end)
+add_test("started_event/shows_building_prefix", function()
+    local out = run_tracker(5, "", {
+        { type = progress.STARTED, name = "pkg-a" },
+    })
+    expect(out).to_contain("Building:")
+end)
 
-    it("shows 'done' when all items processed", function()
-        local out = run_tracker(3, "", {
-            { type = progress.SKIPPED, name = "pkg-a" },
-            { type = progress.SKIPPED, name = "pkg-b" },
-            { type = progress.STARTED, name = "pkg-c" },
-            { type = progress.FINISHED, name = "pkg-c", status = "built" },
-        })
-        assert.truthy(out:find("done", 1, true))
-    end)
+add_test("finished_event/increments_completed_counter", function()
+    local out = run_tracker(1, "", {
+        { type = progress.STARTED, name = "pkg-a" },
+        { type = progress.FINISHED, name = "pkg-a", status = "built" },
+    })
+    expect(out).to_contain("1/1")
+end)
+
+add_test("finished_event/shows_done_when_all_items_complete", function()
+    local out = run_tracker(1, "", {
+        { type = progress.STARTED, name = "pkg-a" },
+        { type = progress.FINISHED, name = "pkg-a", status = "built" },
+    })
+    expect(out).to_contain("done")
+end)
+
+add_test("finished_event/removes_item_from_building_set", function()
+    local writer = MockWriter()
+    local tracker = progress.new(2, writer, "")
+    tracker:start()
+    tracker:send({ type = progress.STARTED, name = "pkg-a" })
+    tracker:send({ type = progress.FINISHED, name = "pkg-a", status = "built" })
+    expect(tracker.building["pkg-a"]).to_be_nil()
+end)
+
+add_test("skipped_event/increments_completed_counter", function()
+    local out = run_tracker(3, "", {
+        { type = progress.SKIPPED, name = "pkg-b" },
+    })
+    expect(out).to_contain("1/3")
+end)
+
+add_test("skipped_event/does_not_add_to_building_set", function()
+    local writer = MockWriter()
+    local tracker = progress.new(3, writer, "")
+    tracker:start()
+    tracker:send({ type = progress.SKIPPED, name = "pkg-b" })
+    expect(tracker.building["pkg-b"]).to_be_nil()
+end)
+
+add_test("mixed_events/counts_all_completed_items_correctly", function()
+    local out = run_tracker(3, "", {
+        { type = progress.SKIPPED, name = "pkg-a" },
+        { type = progress.SKIPPED, name = "pkg-b" },
+        { type = progress.STARTED, name = "pkg-c" },
+        { type = progress.FINISHED, name = "pkg-c", status = "built" },
+    })
+    expect(out).to_contain("3/3")
+end)
+
+add_test("mixed_events/shows_done_when_all_items_processed", function()
+    local out = run_tracker(3, "", {
+        { type = progress.SKIPPED, name = "pkg-a" },
+        { type = progress.SKIPPED, name = "pkg-b" },
+        { type = progress.STARTED, name = "pkg-c" },
+        { type = progress.FINISHED, name = "pkg-c", status = "built" },
+    })
+    expect(out).to_contain("done")
 end)
 
 -- ---------------------------------------------------------------------------
 -- Tests for bar rendering
 -- ---------------------------------------------------------------------------
 
-describe("bar characters", function()
-    -- TestBarCharacters: the bar contains Unicode block characters.
-    it("contains filled block character", function()
-        local out = run_tracker(4, "", {
-            { type = progress.SKIPPED, name = "a" },
-            { type = progress.SKIPPED, name = "b" },
-        })
-        -- 2/4 = 50% -> 10 filled, 10 empty
-        assert.truthy(out:find("\u{2588}"))
-    end)
-
-    it("contains empty block character", function()
-        local out = run_tracker(4, "", {
-            { type = progress.SKIPPED, name = "a" },
-            { type = progress.SKIPPED, name = "b" },
-        })
-        assert.truthy(out:find("\u{2591}"))
-    end)
+add_test("bar_characters/contains_filled_block_character", function()
+    local out = run_tracker(4, "", {
+        { type = progress.SKIPPED, name = "a" },
+        { type = progress.SKIPPED, name = "b" },
+    })
+    expect(out).to_contain("\u{2588}")
 end)
 
-describe("bar fully filled", function()
-    -- TestBarFullyFilled: the bar is 100% filled when all items are complete.
-    it("shows 20 filled blocks", function()
-        local out = run_tracker(1, "", {
-            { type = progress.SKIPPED, name = "a" },
-        })
-        local full_bar = string.rep("\u{2588}", 20)
-        assert.truthy(out:find(full_bar, 1, true))
-    end)
+add_test("bar_characters/contains_empty_block_character", function()
+    local out = run_tracker(4, "", {
+        { type = progress.SKIPPED, name = "a" },
+        { type = progress.SKIPPED, name = "b" },
+    })
+    expect(out).to_contain("\u{2591}")
 end)
 
-describe("bar empty", function()
-    -- TestBarEmpty: the bar is 0% filled when no items are complete.
-    it("shows 20 empty blocks", function()
-        local out = run_tracker(5, "", nil)
-        local empty_bar = string.rep("\u{2591}", 20)
-        assert.truthy(out:find(empty_bar, 1, true))
-    end)
+add_test("bar_fully_filled/shows_20_filled_blocks", function()
+    local out = run_tracker(1, "", {
+        { type = progress.SKIPPED, name = "a" },
+    })
+    local full_bar = string.rep("\u{2588}", 20)
+    expect(out).to_contain(full_bar)
 end)
 
-describe("bar proportional fill", function()
-    it("fills half the bar at 50%", function()
-        local out = run_tracker(4, "", {
-            { type = progress.SKIPPED, name = "a" },
-            { type = progress.SKIPPED, name = "b" },
-        })
-        -- 2/4 = 50% -> 10 filled, 10 empty
-        local half_bar = string.rep("\u{2588}", 10) .. string.rep("\u{2591}", 10)
-        assert.truthy(out:find(half_bar, 1, true))
-    end)
-
-    it("fills quarter of bar at 25%", function()
-        local out = run_tracker(4, "", {
-            { type = progress.SKIPPED, name = "a" },
-        })
-        -- 1/4 = 25% -> 5 filled, 15 empty
-        local quarter_bar = string.rep("\u{2588}", 5) .. string.rep("\u{2591}", 15)
-        assert.truthy(out:find(quarter_bar, 1, true))
-    end)
-
-    it("caps filled at bar width when completed exceeds total", function()
-        -- Edge case: more events than total shouldn't overflow the bar.
-        local out = run_tracker(2, "", {
-            { type = progress.SKIPPED, name = "a" },
-            { type = progress.SKIPPED, name = "b" },
-            { type = progress.SKIPPED, name = "c" },  -- exceeds total
-        })
-        local full_bar = string.rep("\u{2588}", 20)
-        assert.truthy(out:find(full_bar, 1, true))
-    end)
+add_test("bar_empty/shows_20_empty_blocks", function()
+    local out = run_tracker(5, "", nil)
+    local empty_bar = string.rep("\u{2591}", 20)
+    expect(out).to_contain(empty_bar)
 end)
 
-describe("bar with zero total", function()
-    -- Edge case: total of 0 should not cause division by zero.
-    it("shows empty bar without crashing", function()
-        local out = run_tracker(0, "", nil)
-        local empty_bar = string.rep("\u{2591}", 20)
-        assert.truthy(out:find(empty_bar, 1, true))
-    end)
+add_test("bar_proportional_fill/fills_half_the_bar_at_50_percent", function()
+    local out = run_tracker(4, "", {
+        { type = progress.SKIPPED, name = "a" },
+        { type = progress.SKIPPED, name = "b" },
+    })
+    local half_bar = string.rep("\u{2588}", 10) .. string.rep("\u{2591}", 10)
+    expect(out).to_contain(half_bar)
+end)
+
+add_test("bar_proportional_fill/fills_quarter_of_bar_at_25_percent", function()
+    local out = run_tracker(4, "", {
+        { type = progress.SKIPPED, name = "a" },
+    })
+    local quarter_bar = string.rep("\u{2588}", 5) .. string.rep("\u{2591}", 15)
+    expect(out).to_contain(quarter_bar)
+end)
+
+add_test("bar_proportional_fill/caps_filled_at_bar_width_when_completed_exceeds_total", function()
+    local out = run_tracker(2, "", {
+        { type = progress.SKIPPED, name = "a" },
+        { type = progress.SKIPPED, name = "b" },
+        { type = progress.SKIPPED, name = "c" },
+    })
+    local full_bar = string.rep("\u{2588}", 20)
+    expect(out).to_contain(full_bar)
+end)
+
+add_test("bar_zero_total/shows_empty_bar_without_crashing", function()
+    local out = run_tracker(0, "", nil)
+    local empty_bar = string.rep("\u{2591}", 20)
+    expect(out).to_contain(empty_bar)
 end)
 
 -- ---------------------------------------------------------------------------
 -- Tests for name truncation
 -- ---------------------------------------------------------------------------
 
-describe("name truncation", function()
-    -- TestNameTruncation: when more than 3 items are in-flight, only the
-    -- first 3 (alphabetically) are shown with a "+N more" suffix.
-    it("shows first 3 names alphabetically with +N more", function()
-        local out = run_tracker(10, "", {
-            { type = progress.STARTED, name = "delta" },
-            { type = progress.STARTED, name = "alpha" },
-            { type = progress.STARTED, name = "charlie" },
-            { type = progress.STARTED, name = "bravo" },
-            { type = progress.STARTED, name = "echo" },
-        })
-        assert.truthy(out:find("alpha", 1, true))
-        assert.truthy(out:find("bravo", 1, true))
-        assert.truthy(out:find("charlie", 1, true))
-        assert.truthy(out:find("+2 more", 1, true))
-    end)
+add_test("name_truncation/shows_first_3_names_alphabetically_with_plus_n_more", function()
+    local out = run_tracker(10, "", {
+        { type = progress.STARTED, name = "delta" },
+        { type = progress.STARTED, name = "alpha" },
+        { type = progress.STARTED, name = "charlie" },
+        { type = progress.STARTED, name = "bravo" },
+        { type = progress.STARTED, name = "echo" },
+    })
+    expect(out).to_contain("alpha")
+    expect(out).to_contain("bravo")
+    expect(out).to_contain("charlie")
+    expect(out).to_contain("+2 more")
+end)
 
-    -- TestThreeNamesNoTruncation: exactly 3 in-flight items are shown
-    -- without the "+N more" suffix.
-    it("shows all 3 names without truncation suffix", function()
-        local out = run_tracker(10, "", {
-            { type = progress.STARTED, name = "a" },
-            { type = progress.STARTED, name = "b" },
-            { type = progress.STARTED, name = "c" },
-        })
-        assert.falsy(out:find("more", 1, true))
-    end)
+add_test("name_truncation/shows_all_3_names_without_truncation_suffix", function()
+    local out = run_tracker(10, "", {
+        { type = progress.STARTED, name = "a" },
+        { type = progress.STARTED, name = "b" },
+        { type = progress.STARTED, name = "c" },
+    })
+    expect(out).is_not.to_contain("more")
+end)
 
-    it("shows single name without truncation", function()
-        local out = run_tracker(10, "", {
-            { type = progress.STARTED, name = "solo" },
-        })
-        assert.truthy(out:find("Building: solo", 1, true))
-        assert.falsy(out:find("more", 1, true))
-    end)
+add_test("name_truncation/shows_single_name_without_truncation", function()
+    local out = run_tracker(10, "", {
+        { type = progress.STARTED, name = "solo" },
+    })
+    expect(out).to_contain("Building: solo")
+    expect(out).is_not.to_contain("more")
+end)
 
-    it("shows two names without truncation", function()
-        local out = run_tracker(10, "", {
-            { type = progress.STARTED, name = "zeta" },
-            { type = progress.STARTED, name = "alpha" },
-        })
-        -- Should be sorted: alpha, zeta
-        assert.truthy(out:find("alpha", 1, true))
-        assert.truthy(out:find("zeta", 1, true))
-        assert.falsy(out:find("more", 1, true))
-    end)
+add_test("name_truncation/shows_two_names_without_truncation", function()
+    local out = run_tracker(10, "", {
+        { type = progress.STARTED, name = "zeta" },
+        { type = progress.STARTED, name = "alpha" },
+    })
+    expect(out).to_contain("alpha")
+    expect(out).to_contain("zeta")
+    expect(out).is_not.to_contain("more")
+end)
 
-    it("shows +1 more for 4 items", function()
-        local out = run_tracker(10, "", {
-            { type = progress.STARTED, name = "a" },
-            { type = progress.STARTED, name = "b" },
-            { type = progress.STARTED, name = "c" },
-            { type = progress.STARTED, name = "d" },
-        })
-        assert.truthy(out:find("+1 more", 1, true))
-    end)
+add_test("name_truncation/shows_plus_1_more_for_4_items", function()
+    local out = run_tracker(10, "", {
+        { type = progress.STARTED, name = "a" },
+        { type = progress.STARTED, name = "b" },
+        { type = progress.STARTED, name = "c" },
+        { type = progress.STARTED, name = "d" },
+    })
+    expect(out).to_contain("+1 more")
 end)
 
 -- ---------------------------------------------------------------------------
 -- Tests for elapsed time
 -- ---------------------------------------------------------------------------
 
-describe("elapsed time", function()
-    -- TestElapsedTimeFormat: elapsed time appears in the output in the
-    -- expected format (parenthesized, with 's' suffix).
-    it("shows elapsed time with 's)' suffix", function()
-        local out = run_tracker(1, "", nil)
-        assert.truthy(out:find("s)", 1, true))
-    end)
+add_test("elapsed_time/shows_elapsed_time_with_s_suffix", function()
+    local out = run_tracker(1, "", nil)
+    expect(out).to_contain("s)")
+end)
 
-    it("shows elapsed time in parentheses", function()
-        local out = run_tracker(1, "", nil)
-        -- Should match pattern like (0.0s) or (1.2s)
-        assert.truthy(out:find("%(.*s%)"))
-    end)
+add_test("elapsed_time/shows_elapsed_time_in_parentheses", function()
+    local out = run_tracker(1, "", nil)
+    expect(out:find("%(.*s%)")).to_be_truthy()
 end)
 
 -- ---------------------------------------------------------------------------
 -- Tests for labeled (flat) mode
 -- ---------------------------------------------------------------------------
 
-describe("labeled tracker", function()
-    -- TestLabeledTracker: a label prefix appears in the output.
-    it("shows the label prefix", function()
-        local out = run_tracker(3, "Level", {
-            { type = progress.SKIPPED, name = "a" },
-        })
-        assert.truthy(out:find("Level", 1, true))
-    end)
+add_test("labeled_tracker/shows_the_label_prefix", function()
+    local out = run_tracker(3, "Level", {
+        { type = progress.SKIPPED, name = "a" },
+    })
+    expect(out).to_contain("Level")
+end)
 
-    it("shows the counter with label", function()
-        local out = run_tracker(3, "Level", {
-            { type = progress.SKIPPED, name = "a" },
-        })
-        assert.truthy(out:find("1/3", 1, true))
-    end)
+add_test("labeled_tracker/shows_the_counter_with_label", function()
+    local out = run_tracker(3, "Level", {
+        { type = progress.SKIPPED, name = "a" },
+    })
+    expect(out).to_contain("1/3")
+end)
 
-    it("shows label before the bar", function()
-        local out = run_tracker(3, "Level", {
-            { type = progress.SKIPPED, name = "a" },
-        })
-        -- Label should appear before the bar bracket
-        local label_pos = out:find("Level", 1, true)
-        local bar_pos = out:find("%[")
-        assert.truthy(label_pos)
-        assert.truthy(bar_pos)
-        assert.truthy(label_pos < bar_pos)
-    end)
+add_test("labeled_tracker/shows_label_before_the_bar", function()
+    local out = run_tracker(3, "Level", {
+        { type = progress.SKIPPED, name = "a" },
+    })
+    local label_pos = out:find("Level", 1, true)
+    local bar_pos = out:find("%[")
+    expect(label_pos).to_be_defined()
+    expect(bar_pos).to_be_defined()
+    expect(label_pos).to_be_less_than(bar_pos)
 end)
 
 -- ---------------------------------------------------------------------------
 -- Tests for hierarchical progress
 -- ---------------------------------------------------------------------------
 
-describe("hierarchical progress", function()
-    -- TestHierarchicalProgress: a child tracker shows the parent's label
-    -- and count alongside the child's progress.
-    it("shows parent label in child output", function()
-        local writer = MockWriter()
-        local parent = progress.new(3, writer, "Level")
-        parent:start()
+add_test("hierarchical_progress/shows_parent_label_in_child_output", function()
+    local writer = MockWriter()
+    local parent = progress.new(3, writer, "Level")
+    parent:start()
 
-        local child = parent:child(2, "Package")
-        child:send({ type = progress.STARTED, name = "pkg-a" })
-        child:send({ type = progress.FINISHED, name = "pkg-a", status = "built" })
-        child:send({ type = progress.SKIPPED, name = "pkg-b" })
-        child:finish()
+    local child = parent:child(2, "Package")
+    child:send({ type = progress.STARTED, name = "pkg-a" })
+    child:send({ type = progress.FINISHED, name = "pkg-a", status = "built" })
+    child:send({ type = progress.SKIPPED, name = "pkg-b" })
+    child:finish()
 
-        parent:stop()
+    parent:stop()
 
-        local out = writer.buffer
-        assert.truthy(out:find("Level", 1, true))
-    end)
+    expect(writer.buffer).to_contain("Level")
+end)
 
-    it("shows item names in child output", function()
-        local writer = MockWriter()
-        local parent = progress.new(3, writer, "Level")
-        parent:start()
+add_test("hierarchical_progress/shows_item_names_in_child_output", function()
+    local writer = MockWriter()
+    local parent = progress.new(3, writer, "Level")
+    parent:start()
 
-        local child = parent:child(2, "Package")
-        child:send({ type = progress.STARTED, name = "pkg-a" })
-        child:send({ type = progress.FINISHED, name = "pkg-a", status = "built" })
-        child:finish()
+    local child = parent:child(2, "Package")
+    child:send({ type = progress.STARTED, name = "pkg-a" })
+    child:send({ type = progress.FINISHED, name = "pkg-a", status = "built" })
+    child:finish()
 
-        parent:stop()
+    parent:stop()
 
-        local out = writer.buffer
-        assert.truthy(out:find("pkg-a", 1, true))
-    end)
+    expect(writer.buffer).to_contain("pkg-a")
+end)
 
-    -- TestHierarchicalParentAdvances: calling :finish() on a child
-    -- advances the parent's completed count.
-    it("advances parent completed count on child finish", function()
-        local writer = MockWriter()
-        local parent = progress.new(2, writer, "Level")
-        parent:start()
+add_test("hierarchical_progress/advances_parent_completed_count_on_child_finish", function()
+    local writer = MockWriter()
+    local parent = progress.new(2, writer, "Level")
+    parent:start()
 
-        local child1 = parent:child(1, "Pkg")
-        child1:send({ type = progress.SKIPPED, name = "a" })
-        child1:finish()
+    local child1 = parent:child(1, "Pkg")
+    child1:send({ type = progress.SKIPPED, name = "a" })
+    child1:finish()
 
-        local child2 = parent:child(1, "Pkg")
-        child2:send({ type = progress.SKIPPED, name = "b" })
-        child2:finish()
+    local child2 = parent:child(1, "Pkg")
+    child2:send({ type = progress.SKIPPED, name = "b" })
+    child2:finish()
 
-        parent:stop()
+    parent:stop()
 
-        local out = writer.buffer
-        assert.truthy(out:find("2/2", 1, true))
-    end)
+    expect(writer.buffer).to_contain("2/2")
+end)
 
-    it("child shares parent start time", function()
-        local writer = MockWriter()
-        local parent = progress.new(2, writer, "Level")
-        parent:start()
+add_test("hierarchical_progress/child_shares_parent_start_time", function()
+    local writer = MockWriter()
+    local parent = progress.new(2, writer, "Level")
+    parent:start()
 
-        local child = parent:child(1, "Pkg")
-        assert.are.equal(parent.start_time, child.start_time)
+    local child = parent:child(1, "Pkg")
+    expect(child.start_time).to_be(parent.start_time)
 
-        child:finish()
-        parent:stop()
-    end)
+    child:finish()
+    parent:stop()
+end)
 
-    it("child shares parent writer", function()
-        local writer = MockWriter()
-        local parent = progress.new(2, writer, "Level")
-        parent:start()
+add_test("hierarchical_progress/child_shares_parent_writer", function()
+    local writer = MockWriter()
+    local parent = progress.new(2, writer, "Level")
+    parent:start()
 
-        local child = parent:child(1, "Pkg")
-        assert.are.equal(writer, child.writer)
+    local child = parent:child(1, "Pkg")
+    expect(child.writer).to_be(writer)
 
-        child:finish()
-        parent:stop()
-    end)
+    child:finish()
+    parent:stop()
+end)
 
-    it("child is automatically started", function()
-        local writer = MockWriter()
-        local parent = progress.new(2, writer, "Level")
-        parent:start()
+add_test("hierarchical_progress/child_is_automatically_started", function()
+    local writer = MockWriter()
+    local parent = progress.new(2, writer, "Level")
+    parent:start()
 
-        local child = parent:child(1, "Pkg")
-        assert.is_true(child._started)
+    local child = parent:child(1, "Pkg")
+    expect(child._started).to_be(true)
 
-        child:finish()
-        parent:stop()
-    end)
+    child:finish()
+    parent:stop()
+end)
 
-    it("shows parent count as current+1 for active child", function()
-        local writer = MockWriter()
-        local parent = progress.new(3, writer, "Level")
-        parent:start()
+add_test("hierarchical_progress/shows_parent_count_as_current_plus_1_for_active_child", function()
+    local writer = MockWriter()
+    local parent = progress.new(3, writer, "Level")
+    parent:start()
 
-        -- First child — parent.completed is 0, display should show 1/3
-        local child = parent:child(1, "Pkg")
-        child:send({ type = progress.SKIPPED, name = "a" })
+    local child = parent:child(1, "Pkg")
+    child:send({ type = progress.SKIPPED, name = "a" })
 
-        -- The last draw from child should contain "Level 1/3"
-        assert.truthy(writer.buffer:find("Level 1/3", 1, true))
+    expect(writer.buffer).to_contain("Level 1/3")
 
-        child:finish()
-        parent:stop()
-    end)
+    child:finish()
+    parent:stop()
 end)
 
 -- ---------------------------------------------------------------------------
 -- Tests for :send() before :start()
 -- ---------------------------------------------------------------------------
 
-describe("send before start", function()
-    it("is a no-op", function()
-        local writer = MockWriter()
-        local tracker = progress.new(5, writer, "")
-        -- Send without calling :start() first
-        tracker:send({ type = progress.STARTED, name = "pkg-a" })
-        -- Nothing should have been written
-        assert.are.equal("", writer.buffer)
-    end)
+add_test("send_before_start/is_a_noop", function()
+    local writer = MockWriter()
+    local tracker = progress.new(5, writer, "")
+    tracker:send({ type = progress.STARTED, name = "pkg-a" })
+    expect(writer.buffer).to_be("")
+end)
 
-    it("does not modify state", function()
-        local writer = MockWriter()
-        local tracker = progress.new(5, writer, "")
-        tracker:send({ type = progress.FINISHED, name = "pkg-a", status = "built" })
-        assert.are.equal(0, tracker.completed)
-    end)
+add_test("send_before_start/does_not_modify_state", function()
+    local writer = MockWriter()
+    local tracker = progress.new(5, writer, "")
+    tracker:send({ type = progress.FINISHED, name = "pkg-a", status = "built" })
+    expect(tracker.completed).to_be(0)
 end)
 
 -- ---------------------------------------------------------------------------
 -- Tests for carriage return
 -- ---------------------------------------------------------------------------
 
-describe("carriage return", function()
-    it("each draw starts with \\r for line overwriting", function()
-        local out = run_tracker(3, "", {
-            { type = progress.SKIPPED, name = "a" },
-        })
-        assert.truthy(out:find("\r", 1, true))
-    end)
+add_test("carriage_return/each_draw_starts_with_cr_for_line_overwriting", function()
+    local out = run_tracker(3, "", {
+        { type = progress.SKIPPED, name = "a" },
+    })
+    expect(out).to_contain("\r")
 end)
 
 -- ---------------------------------------------------------------------------
 -- Tests for output padding
 -- ---------------------------------------------------------------------------
 
-describe("output padding", function()
-    it("pads output to at least 80 characters per draw", function()
-        local writer = MockWriter()
-        local tracker = progress.new(1, writer, "")
-        tracker:start()
-        tracker:send({ type = progress.SKIPPED, name = "a" })
+add_test("output_padding/pads_output_to_at_least_80_characters_per_draw", function()
+    local writer = MockWriter()
+    local tracker = progress.new(1, writer, "")
+    tracker:start()
+    tracker:send({ type = progress.SKIPPED, name = "a" })
 
-        -- The last write before stop should be padded.
-        -- Each draw produces a string formatted with %-80s.
-        -- We check that the output contains spaces for padding.
-        local out = writer.buffer
-        -- The output should contain trailing spaces from padding.
-        assert.truthy(#out >= 80)
-        tracker:stop()
-    end)
+    expect(#writer.buffer).to_be_greater_than_or_equal(80)
+    tracker:stop()
 end)
 
 -- ---------------------------------------------------------------------------
 -- Tests for :stop()
 -- ---------------------------------------------------------------------------
 
-describe("stop", function()
-    it("appends a newline at the end", function()
-        local out = run_tracker(1, "", nil)
-        assert.truthy(out:sub(-1) == "\n")
-    end)
+add_test("stop/appends_a_newline_at_the_end", function()
+    local out = run_tracker(1, "", nil)
+    expect(out:sub(-1)).to_be("\n")
+end)
 
-    it("performs a final draw before newline", function()
-        local out = run_tracker(1, "", {
-            { type = progress.SKIPPED, name = "a" },
-        })
-        -- Should show the final state (1/1 done) before the newline
-        assert.truthy(out:find("1/1", 1, true))
-        assert.truthy(out:find("done", 1, true))
-    end)
+add_test("stop/performs_a_final_draw_before_newline", function()
+    local out = run_tracker(1, "", {
+        { type = progress.SKIPPED, name = "a" },
+    })
+    expect(out).to_contain("1/1")
+    expect(out).to_contain("done")
 end)
 
 -- ---------------------------------------------------------------------------
 -- Tests for format_activity helper (direct unit tests)
 -- ---------------------------------------------------------------------------
 
-describe("format_activity", function()
-    -- TestFormatActivityEmpty: empty building set with incomplete items
-    -- returns "waiting..."
-    it("returns 'waiting...' when empty and not done", function()
-        local result = progress._format_activity({}, 0, 5)
-        assert.are.equal("waiting...", result)
-    end)
+add_test("format_activity/returns_waiting_when_empty_and_not_done", function()
+    local result = progress._format_activity({}, 0, 5)
+    expect(result).to_be("waiting...")
+end)
 
-    -- TestFormatActivityDone: empty building set with all items complete
-    -- returns "done"
-    it("returns 'done' when empty and all complete", function()
-        local result = progress._format_activity({}, 5, 5)
-        assert.are.equal("done", result)
-    end)
+add_test("format_activity/returns_done_when_empty_and_all_complete", function()
+    local result = progress._format_activity({}, 5, 5)
+    expect(result).to_be("done")
+end)
 
-    it("returns 'done' when completed exceeds total", function()
-        local result = progress._format_activity({}, 6, 5)
-        assert.are.equal("done", result)
-    end)
+add_test("format_activity/returns_done_when_completed_exceeds_total", function()
+    local result = progress._format_activity({}, 6, 5)
+    expect(result).to_be("done")
+end)
 
-    -- TestFormatActivityOneItem: single in-flight item
-    it("returns 'Building: name' for single item", function()
-        local result = progress._format_activity({ alpha = true }, 0, 5)
-        assert.are.equal("Building: alpha", result)
-    end)
+add_test("format_activity/returns_building_name_for_single_item", function()
+    local result = progress._format_activity({ alpha = true }, 0, 5)
+    expect(result).to_be("Building: alpha")
+end)
 
-    it("returns sorted names for two items", function()
-        local result = progress._format_activity(
-            { zeta = true, alpha = true }, 0, 5)
-        assert.are.equal("Building: alpha, zeta", result)
-    end)
+add_test("format_activity/returns_sorted_names_for_two_items", function()
+    local result = progress._format_activity({ zeta = true, alpha = true }, 0, 5)
+    expect(result).to_be("Building: alpha, zeta")
+end)
 
-    it("returns sorted names for three items", function()
-        local result = progress._format_activity(
-            { charlie = true, alpha = true, bravo = true }, 0, 5)
-        assert.are.equal("Building: alpha, bravo, charlie", result)
-    end)
+add_test("format_activity/returns_sorted_names_for_three_items", function()
+    local result = progress._format_activity({ charlie = true, alpha = true, bravo = true }, 0, 5)
+    expect(result).to_be("Building: alpha, bravo, charlie")
+end)
 
-    -- TestFormatActivityTruncated: more than 3 items shows "+N more"
-    it("truncates with '+N more' for 5 items", function()
-        local building = {
-            alpha = true, bravo = true, charlie = true,
-            delta = true, echo = true,
-        }
-        local result = progress._format_activity(building, 0, 10)
-        assert.truthy(result:find("+2 more", 1, true))
-        assert.truthy(result:find("^Building: alpha"))
-    end)
+add_test("format_activity/truncates_with_plus_n_more_for_5_items", function()
+    local building = {
+        alpha = true, bravo = true, charlie = true,
+        delta = true, echo = true,
+    }
+    local result = progress._format_activity(building, 0, 10)
+    expect(result).to_contain("+2 more")
+    expect(result:find("^Building: alpha")).to_be_truthy()
+end)
 
-    it("truncates with '+1 more' for 4 items", function()
-        local building = {
-            alpha = true, bravo = true, charlie = true, delta = true,
-        }
-        local result = progress._format_activity(building, 0, 10)
-        assert.truthy(result:find("+1 more", 1, true))
-    end)
+add_test("format_activity/truncates_with_plus_1_more_for_4_items", function()
+    local building = {
+        alpha = true, bravo = true, charlie = true, delta = true,
+    }
+    local result = progress._format_activity(building, 0, 10)
+    expect(result).to_contain("+1 more")
+end)
 
-    it("shows exactly 3 names in truncated output", function()
-        local building = {
-            alpha = true, bravo = true, charlie = true,
-            delta = true, echo = true, foxtrot = true,
-        }
-        local result = progress._format_activity(building, 0, 10)
-        assert.truthy(result:find("alpha", 1, true))
-        assert.truthy(result:find("bravo", 1, true))
-        assert.truthy(result:find("charlie", 1, true))
-        assert.falsy(result:find("delta", 1, true))
-        assert.falsy(result:find("echo", 1, true))
-        assert.falsy(result:find("foxtrot", 1, true))
-        assert.truthy(result:find("+3 more", 1, true))
-    end)
+add_test("format_activity/shows_exactly_3_names_in_truncated_output", function()
+    local building = {
+        alpha = true, bravo = true, charlie = true,
+        delta = true, echo = true, foxtrot = true,
+    }
+    local result = progress._format_activity(building, 0, 10)
+    expect(result).to_contain("alpha")
+    expect(result).to_contain("bravo")
+    expect(result).to_contain("charlie")
+    expect(result).is_not.to_contain("delta")
+    expect(result).is_not.to_contain("echo")
+    expect(result).is_not.to_contain("foxtrot")
+    expect(result).to_contain("+3 more")
 end)
 
 -- ---------------------------------------------------------------------------
 -- Tests for line format (flat vs hierarchical vs labeled)
 -- ---------------------------------------------------------------------------
 
-describe("line format", function()
-    it("flat mode starts with \\r[ (bar first)", function()
-        local out = run_tracker(3, "", {
-            { type = progress.SKIPPED, name = "a" },
-        })
-        -- Flat mode: \r[bar]  N/M  activity  (Xs)
-        assert.truthy(out:find("\r%["))
-    end)
+add_test("line_format/flat_mode_starts_with_cr_bracket", function()
+    local out = run_tracker(3, "", {
+        { type = progress.SKIPPED, name = "a" },
+    })
+    expect(out:find("\r%[")).to_be_truthy()
+end)
 
-    it("labeled mode starts with \\rLabel", function()
-        local out = run_tracker(3, "Level", {
-            { type = progress.SKIPPED, name = "a" },
-        })
-        assert.truthy(out:find("\rLevel"))
-    end)
+add_test("line_format/labeled_mode_starts_with_cr_label", function()
+    local out = run_tracker(3, "Level", {
+        { type = progress.SKIPPED, name = "a" },
+    })
+    expect(out).to_contain("\rLevel")
+end)
 
-    it("hierarchical mode shows parent label and child bar", function()
-        local writer = MockWriter()
-        local parent = progress.new(3, writer, "Level")
-        parent:start()
+add_test("line_format/hierarchical_mode_shows_parent_label_and_child_bar", function()
+    local writer = MockWriter()
+    local parent = progress.new(3, writer, "Level")
+    parent:start()
 
-        local child = parent:child(5, "Package")
-        child:send({ type = progress.SKIPPED, name = "a" })
+    local child = parent:child(5, "Package")
+    child:send({ type = progress.SKIPPED, name = "a" })
 
-        local out = writer.buffer
-        -- Should contain parent label, parent counter display,
-        -- child bar, and child counter
-        assert.truthy(out:find("Level", 1, true))
-        assert.truthy(out:find("1/5", 1, true))
+    local out = writer.buffer
+    expect(out).to_contain("Level")
+    expect(out).to_contain("1/5")
 
-        child:finish()
-        parent:stop()
-    end)
+    child:finish()
+    parent:stop()
 end)
 
 -- ---------------------------------------------------------------------------
 -- Tests for multiple sequential operations
 -- ---------------------------------------------------------------------------
 
-describe("sequential operations", function()
-    it("tracks multiple start-finish pairs", function()
-        local out = run_tracker(3, "", {
-            { type = progress.STARTED, name = "pkg-a" },
-            { type = progress.FINISHED, name = "pkg-a", status = "built" },
-            { type = progress.STARTED, name = "pkg-b" },
-            { type = progress.FINISHED, name = "pkg-b", status = "built" },
-            { type = progress.STARTED, name = "pkg-c" },
-            { type = progress.FINISHED, name = "pkg-c", status = "built" },
-        })
-        assert.truthy(out:find("3/3", 1, true))
-        assert.truthy(out:find("done", 1, true))
-    end)
+add_test("sequential_operations/tracks_multiple_start_finish_pairs", function()
+    local out = run_tracker(3, "", {
+        { type = progress.STARTED, name = "pkg-a" },
+        { type = progress.FINISHED, name = "pkg-a", status = "built" },
+        { type = progress.STARTED, name = "pkg-b" },
+        { type = progress.FINISHED, name = "pkg-b", status = "built" },
+        { type = progress.STARTED, name = "pkg-c" },
+        { type = progress.FINISHED, name = "pkg-c", status = "built" },
+    })
+    expect(out).to_contain("3/3")
+    expect(out).to_contain("done")
+end)
 
-    it("handles interleaved starts and finishes", function()
-        local writer = MockWriter()
-        local tracker = progress.new(3, writer, "")
-        tracker:start()
+add_test("sequential_operations/handles_interleaved_starts_and_finishes", function()
+    local writer = MockWriter()
+    local tracker = progress.new(3, writer, "")
+    tracker:start()
 
-        tracker:send({ type = progress.STARTED, name = "a" })
-        tracker:send({ type = progress.STARTED, name = "b" })
-        -- Both should be in building
-        assert.is_true(tracker.building["a"] == true)
-        assert.is_true(tracker.building["b"] == true)
+    tracker:send({ type = progress.STARTED, name = "a" })
+    tracker:send({ type = progress.STARTED, name = "b" })
+    expect(tracker.building["a"]).to_be(true)
+    expect(tracker.building["b"]).to_be(true)
 
-        tracker:send({ type = progress.FINISHED, name = "a", status = "ok" })
-        -- Only b should remain
-        assert.is_nil(tracker.building["a"])
-        assert.is_true(tracker.building["b"] == true)
-        assert.are.equal(1, tracker.completed)
+    tracker:send({ type = progress.FINISHED, name = "a", status = "ok" })
+    expect(tracker.building["a"]).to_be_nil()
+    expect(tracker.building["b"]).to_be(true)
+    expect(tracker.completed).to_be(1)
 
-        tracker:send({ type = progress.FINISHED, name = "b", status = "ok" })
-        assert.is_nil(tracker.building["b"])
-        assert.are.equal(2, tracker.completed)
+    tracker:send({ type = progress.FINISHED, name = "b", status = "ok" })
+    expect(tracker.building["b"]).to_be_nil()
+    expect(tracker.completed).to_be(2)
 
-        tracker:stop()
-    end)
+    tracker:stop()
 end)
 
 -- ---------------------------------------------------------------------------
 -- Tests for edge cases
 -- ---------------------------------------------------------------------------
 
-describe("edge cases", function()
-    it("handles finishing an item that was never started", function()
-        -- This shouldn't crash — FINISHED on unknown name just increments
-        -- completed (the delete from building is a no-op for missing keys).
-        local out = run_tracker(2, "", {
-            { type = progress.FINISHED, name = "phantom", status = "ok" },
-        })
-        assert.truthy(out:find("1/2", 1, true))
-    end)
+add_test("edge_cases/handles_finishing_item_that_was_never_started", function()
+    local out = run_tracker(2, "", {
+        { type = progress.FINISHED, name = "phantom", status = "ok" },
+    })
+    expect(out).to_contain("1/2")
+end)
 
-    it("handles total of 1", function()
-        local out = run_tracker(1, "", {
-            { type = progress.SKIPPED, name = "only" },
-        })
-        assert.truthy(out:find("1/1", 1, true))
-        assert.truthy(out:find("done", 1, true))
-    end)
+add_test("edge_cases/handles_total_of_1", function()
+    local out = run_tracker(1, "", {
+        { type = progress.SKIPPED, name = "only" },
+    })
+    expect(out).to_contain("1/1")
+    expect(out).to_contain("done")
+end)
 
-    it("handles very large total", function()
-        local out = run_tracker(10000, "", {
-            { type = progress.SKIPPED, name = "first" },
-        })
-        assert.truthy(out:find("1/10000", 1, true))
-    end)
+add_test("edge_cases/handles_very_large_total", function()
+    local out = run_tracker(10000, "", {
+        { type = progress.SKIPPED, name = "first" },
+    })
+    expect(out).to_contain("1/10000")
+end)
 
-    it("handles empty name", function()
-        local out = run_tracker(1, "", {
-            { type = progress.STARTED, name = "" },
-        })
-        -- Should not crash; building set has "" as a key
-        assert.truthy(out:find("Building:", 1, true))
-    end)
+add_test("edge_cases/handles_empty_name", function()
+    local out = run_tracker(1, "", {
+        { type = progress.STARTED, name = "" },
+    })
+    expect(out).to_contain("Building:")
+end)
 
-    it("handles special characters in name", function()
-        local out = run_tracker(1, "", {
-            { type = progress.STARTED, name = "pkg/sub-module" },
-        })
-        assert.truthy(out:find("pkg/sub-module", 1, true))
-    end)
+add_test("edge_cases/handles_special_characters_in_name", function()
+    local out = run_tracker(1, "", {
+        { type = progress.STARTED, name = "pkg/sub-module" },
+    })
+    expect(out).to_contain("pkg/sub-module")
 end)
 
 -- ---------------------------------------------------------------------------
 -- Tests for multiple children in sequence
 -- ---------------------------------------------------------------------------
 
-describe("multiple children", function()
-    it("each child finish advances parent", function()
-        local writer = MockWriter()
-        local parent = progress.new(3, writer, "Level")
-        parent:start()
+add_test("multiple_children/each_child_finish_advances_parent", function()
+    local writer = MockWriter()
+    local parent = progress.new(3, writer, "Level")
+    parent:start()
 
-        for i = 1, 3 do
-            local child = parent:child(1, "Pkg")
-            child:send({ type = progress.SKIPPED, name = "item-" .. i })
-            child:finish()
-        end
+    for i = 1, 3 do
+        local child = parent:child(1, "Pkg")
+        child:send({ type = progress.SKIPPED, name = "item-" .. i })
+        child:finish()
+    end
 
-        -- Parent should now be at 3/3
-        assert.are.equal(3, parent.completed)
-        parent:stop()
-    end)
+    expect(parent.completed).to_be(3)
+    parent:stop()
 end)
 
 -- ---------------------------------------------------------------------------
 -- Tests for draw state after each event type
 -- ---------------------------------------------------------------------------
 
-describe("internal state tracking", function()
-    it("STARTED adds name to building set", function()
-        local writer = MockWriter()
-        local tracker = progress.new(5, writer, "")
-        tracker:start()
-        tracker:send({ type = progress.STARTED, name = "foo" })
-        assert.is_true(tracker.building["foo"] == true)
-        tracker:stop()
-    end)
-
-    it("FINISHED removes name from building set", function()
-        local writer = MockWriter()
-        local tracker = progress.new(5, writer, "")
-        tracker:start()
-        tracker:send({ type = progress.STARTED, name = "foo" })
-        tracker:send({ type = progress.FINISHED, name = "foo", status = "ok" })
-        assert.is_nil(tracker.building["foo"])
-        tracker:stop()
-    end)
-
-    it("SKIPPED does not affect building set", function()
-        local writer = MockWriter()
-        local tracker = progress.new(5, writer, "")
-        tracker:start()
-        tracker:send({ type = progress.SKIPPED, name = "foo" })
-        assert.is_nil(tracker.building["foo"])
-        tracker:stop()
-    end)
-
-    it("completed count matches expected after mixed events", function()
-        local writer = MockWriter()
-        local tracker = progress.new(10, writer, "")
-        tracker:start()
-        tracker:send({ type = progress.SKIPPED, name = "a" })     -- +1
-        tracker:send({ type = progress.SKIPPED, name = "b" })     -- +1
-        tracker:send({ type = progress.STARTED, name = "c" })     -- no change
-        tracker:send({ type = progress.FINISHED, name = "c" })    -- +1
-        tracker:send({ type = progress.STARTED, name = "d" })     -- no change
-        tracker:send({ type = progress.STARTED, name = "e" })     -- no change
-        tracker:send({ type = progress.FINISHED, name = "d" })    -- +1
-        assert.are.equal(4, tracker.completed)
-        tracker:stop()
-    end)
+add_test("internal_state_tracking/started_adds_name_to_building_set", function()
+    local writer = MockWriter()
+    local tracker = progress.new(5, writer, "")
+    tracker:start()
+    tracker:send({ type = progress.STARTED, name = "foo" })
+    expect(tracker.building["foo"]).to_be(true)
+    tracker:stop()
 end)
+
+add_test("internal_state_tracking/finished_removes_name_from_building_set", function()
+    local writer = MockWriter()
+    local tracker = progress.new(5, writer, "")
+    tracker:start()
+    tracker:send({ type = progress.STARTED, name = "foo" })
+    tracker:send({ type = progress.FINISHED, name = "foo", status = "ok" })
+    expect(tracker.building["foo"]).to_be_nil()
+    tracker:stop()
+end)
+
+add_test("internal_state_tracking/skipped_does_not_affect_building_set", function()
+    local writer = MockWriter()
+    local tracker = progress.new(5, writer, "")
+    tracker:start()
+    tracker:send({ type = progress.SKIPPED, name = "foo" })
+    expect(tracker.building["foo"]).to_be_nil()
+    tracker:stop()
+end)
+
+add_test("internal_state_tracking/completed_count_matches_expected_after_mixed_events", function()
+    local writer = MockWriter()
+    local tracker = progress.new(10, writer, "")
+    tracker:start()
+    tracker:send({ type = progress.SKIPPED, name = "a" })
+    tracker:send({ type = progress.SKIPPED, name = "b" })
+    tracker:send({ type = progress.STARTED, name = "c" })
+    tracker:send({ type = progress.FINISHED, name = "c" })
+    tracker:send({ type = progress.STARTED, name = "d" })
+    tracker:send({ type = progress.STARTED, name = "e" })
+    tracker:send({ type = progress.FINISHED, name = "d" })
+    expect(tracker.completed).to_be(4)
+    tracker:stop()
+end)
+
+os.exit(Harness.run_main(suite), true)

@@ -7,7 +7,7 @@
  * produces the right output.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { propertyToCss } from "../src/index.js";
 import {
   PROPERTY_KINDS, emptyTokenSet,
@@ -57,7 +57,7 @@ describe("color family", () => {
   });
   it("color unresolved warns", () => {
     expect(emit({ kind: "color", value: { kind: "token-ref", path: "colors.nope" } }).warn)
-      .toMatch(/color: unresolved/);
+      .toContain("color: unresolved");
   });
   it("background → background-color", () => {
     expect(emit({ kind: "background", value: { kind: "named", name: "white" } }).decl)
@@ -82,7 +82,7 @@ describe("typography family", () => {
   });
   it("font-family unresolved warns", () => {
     expect(emit({ kind: "font-family", value: { kind: "token-ref", path: "typography.families.nope" } }).warn)
-      .toMatch(/unresolved/);
+      .toContain("unresolved");
   });
   it("font-size from Length", () => {
     expect(emit({ kind: "font-size", value: { unit: "rem", value: 1.25 } }).decl)
@@ -150,7 +150,7 @@ describe("layout / spacing", () => {
       right:  { kind: "token-ref", path: "space.nope" },
       bottom: { unit: "px", value: 3 },
       left:   { unit: "px", value: 4 },
-    } }).warn).toMatch(/padding: unresolved/);
+    } }).warn).toContain("padding: unresolved");
   });
   it("max-width / min-height", () => {
     expect(emit({ kind: "max-width", value: { unit: "rem", value: 38 } }).decl)
@@ -232,6 +232,12 @@ describe("visibility", () => {
   it("visible: false → visibility: hidden", () => {
     expect(emit({ kind: "visible", value: false }).decl).toBe("visibility: hidden");
   });
+  it("containment kinds map to overflow-x / overflow-wrap / margins", () => {
+    expect(emit({ kind: "overflow-x", value: "auto" }).decl).toBe("overflow-x: auto");
+    expect(emit({ kind: "overflow-wrap", value: "anywhere" }).decl).toBe("overflow-wrap: anywhere");
+    expect(emit({ kind: "margin-inline", value: "auto" }).decl).toBe("margin-left: auto; margin-right: auto");
+    expect(emit({ kind: "margin-inline", value: "zero" }).decl).toBe("margin-left: 0; margin-right: 0");
+  });
   it("visible: true → visibility: visible", () => {
     expect(emit({ kind: "visible", value: true }).decl).toBe("visibility: visible");
   });
@@ -289,6 +295,9 @@ describe("exhaustive coverage check", () => {
       "widow-orphan":    { kind: "widow-orphan", value: 3 },
       "display":         { kind: "display", value: "block" },
       "visible":         { kind: "visible", value: true },
+      "overflow-x":      { kind: "overflow-x", value: "auto" },
+      "overflow-wrap":   { kind: "overflow-wrap", value: "anywhere" },
+      "margin-inline":   { kind: "margin-inline", value: "auto" },
     };
     for (const k of PROPERTY_KINDS) {
       const prop = dummyByKind[k];

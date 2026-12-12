@@ -84,17 +84,20 @@ const INDUCTIVE: &[&str] = &["inductive.rs"];
 /// every check of VER32 5.3). SHA-256, the import resolver and `nat` parsing are counted
 /// separately, in the trusted base but outside this row.
 const READER: &[&str] = &["pif.rs"];
+/// Default-off, non-authoritative test observation API: at most 40 lines.
+const OBSERVER: &[&str] = &["pif_observer.rs"];
 /// Files that belong to no budget row.
 const UNBUDGETED: &[&str] = &["lib.rs", "name_tests.rs"];
 
 #[test]
 fn line_budgets_hold() {
-    let rows: [(&str, &[&str], usize); 5] = [
+    let rows: [(&str, &[&str], usize); 6] = [
         ("expressions and levels", TERM_LAYER, 1_200),
         ("type inference and checking", INFERENCE, 1_500),
         ("reduction and definitional equality", REDUCTION, 2_200),
         ("inductive types", INDUCTIVE, 1_800),
         ("export reader (PIF)", READER, 600),
+        ("PIF test observer", OBSERVER, 40),
     ];
     for (row, files, limit) in rows {
         let total: usize = files.iter().map(|f| counted_lines(f)).sum();
@@ -114,6 +117,7 @@ fn every_source_file_is_counted() {
         .chain(REDUCTION)
         .chain(INDUCTIVE)
         .chain(READER)
+        .chain(OBSERVER)
         .chain(UNBUDGETED)
         .copied()
         .collect();

@@ -1,12 +1,12 @@
 #!/bin/sh
-# Build and run the C++ test-bootstrap tests under EVERY available C++ compiler
-# (pure ISO C++17), then once more under AddressSanitizer + UndefinedBehaviorSanitizer.
+# Build and run the C++ test-bootstrap tests (TF01k L0/L1, VER05j PBT, VER06k Fuzz)
+# under EVERY available C++ compiler (pure ISO C++17), then once more under
+# AddressSanitizer + UndefinedBehaviorSanitizer.
 #
-# The binding links the C engine of c/test-bootstrap (VER05i), so for each C++
-# compiler the C sources are compiled with its C partner (g++ -> gcc, clang++ ->
-# clang) in strict ISO C17, the tests in strict ISO C++17, and the C++ driver
-# links both.  The harness's one-command helper would compile the .c files as C++,
-# so this script drives the compilers itself, with the harness's own flags.
+# The binding links the C engines of c/test-bootstrap (TF01j, VER05i, VER06j), so
+# for each C++ compiler the C sources are compiled with its C partner (g++ -> gcc,
+# clang++ -> clang) in strict ISO C17, the tests in strict ISO C++17, and the
+# C++ driver links both.
 set -e
 SELF=$(cd "$(dirname "$0")/.." && pwd)
 case "$SELF" in
@@ -24,7 +24,7 @@ while [ "$d" != "/" ] && [ ! -d "$d/code/packages/c/iso-harness" ]; do
 done
 HARNESS="$d/code/packages/c/iso-harness"
 CENG="$d/code/packages/c/test-bootstrap"
-if [ ! -f "$HARNESS/lib/iso-lib.sh" ] || [ ! -f "$CENG/include/pbt.h" ]; then
+if [ ! -f "$HARNESS/lib/iso-lib.sh" ] || [ ! -f "$CENG/include/pbt.h" ] || [ ! -f "$CENG/include/tf_harness.h" ]; then
     echo "iso-harness or c/test-bootstrap not found (searched upward from $SELF)" >&2
     exit 1
 fi
@@ -43,10 +43,11 @@ fi
 . "$HARNESS/lib/iso-lib.sh"
 iso__require_check cpp || exit 1
 
-# The fuzz engine (VER06j) is linked too, EXCEPT fuzz_corpus.c (the C lane's corpus runner: the C++ replay must
-# never reach it) and fuzz_sancov.c (not ISO C).  libm: the power schedule uses sqrt and floor.
-C_LIB="pbt_big pbt_prng pbt_val pbt_budget pbt_shrink pbt_gen pbt_runner pbt_json pbt_tfv pbt_hooks fuzz_hooks fuzz_mutate fuzz_bitmap fuzz_sig fuzz_engine"
-TESTS="test_api test_exceptions test_alloc_throw test_corpus test_fuzz_corpus test_fuzz_vectors test_fuzz_pinned test_fuzz_exceptions test_fuzz_handle test_fuzz_alloc"
+# Link TF01j L0/L1, VER05i PBT, and VER06j Fuzz C modules EXCEPT fuzz_corpus.c
+# (C++ fuzz replay must never reach it) and fuzz_sancov.c (not ISO C).
+TF_LIB="tf_types tf_verdict tf_tfv tf_prng tf_harness tf_corpus tf_assert"
+C_LIB="$TF_LIB pbt_big pbt_prng pbt_val pbt_budget pbt_shrink pbt_gen pbt_runner pbt_json pbt_tfv pbt_hooks fuzz_hooks fuzz_mutate fuzz_bitmap fuzz_sig fuzz_engine"
+TESTS="test_tf_tfv test_tf_verdict test_tf_harness test_tf_assert test_tf_corpus test_api test_exceptions test_alloc_throw test_corpus test_fuzz_corpus test_fuzz_vectors test_fuzz_pinned test_fuzz_exceptions test_fuzz_handle test_fuzz_alloc"
 # Linux needs -pthread for the one test that starts a thread; elsewhere it is not needed.
 THREAD_FLAGS=""
 if [ "$(uname)" = "Linux" ]; then THREAD_FLAGS="-pthread"; fi
@@ -65,9 +66,9 @@ c_partner() {
     esac
 }
 
-# run_pass LABEL CXX EXTRA_FLAGS: compile the C engine and every test, run each test.
+# run_pass LABEL CXX EXTRA_FLAGS RUN_NEGCTL: compile the C engine, tests, and self_corpus_runner.
 run_pass() {
-    _label="$1"; _cxx="$2"; _extra="$3"
+    _label="$1"; _cxx="$2"; _extra="$3"; _negctl="$4"
     _cc=$(c_partner "$_cxx")
     if ! command -v "$_cc" >/dev/null 2>&1; then
         echo "iso-harness: ERROR C partner $_cc of $_cxx not found" >&2
@@ -87,10 +88,21 @@ run_pass() {
         "$_cxx" $CXXFLAGS_ISO $_extra $THREAD_FLAGS $INC "tests/$_t.cpp" $_objs -lm -o "$ISO_BUILD_DIR/$_label-$_t"
         "$ISO_BUILD_DIR/$_label-$_t"
     done
+    _runner="$ISO_BUILD_DIR/$_label-self_corpus_runner"
+    echo "iso-harness: [$_label] self_corpus_runner"
+    # shellcheck disable=SC2086
+    "$_cxx" $CXXFLAGS_ISO $_extra $INC tools/self_corpus_runner.cpp $_objs -lm -o "$_runner"
+    "$_runner"
+    if [ "$_negctl" = "1" ]; then
+        echo "iso-harness: [$_label] warrant_negctl.py on self_corpus_runner --sabotage always-pass"
+        PY=python3
+        if ! command -v python3 >/dev/null 2>&1; then PY=python; fi
+        "$PY" ../../../scripts/warrant_negctl.py -- "$_runner" --sabotage always-pass
+    fi
 }
 
 for cxx in $(iso_compilers cpp); do
-    run_pass "$cxx" "$cxx" ""
+    run_pass "$cxx" "$cxx" "" 1
 done
 
 # ---- ASan + UBSan pass ---------------------------------------------------------------
@@ -99,7 +111,7 @@ san_ran=0
 for cxx in $(iso_compilers cpp); do
     # shellcheck disable=SC2086
     if "$cxx" $SAN "$ISO_BUILD_DIR/san_probe.cpp" -o "$ISO_BUILD_DIR/san_probe" >/dev/null 2>&1 && "$ISO_BUILD_DIR/san_probe" >/dev/null 2>&1; then
-        run_pass "$cxx+asan+ubsan" "$cxx" "$SAN"
+        run_pass "$cxx+asan+ubsan" "$cxx" "$SAN" 0
         san_ran=1
     else
         echo "iso-harness: [$cxx] cannot link the sanitizer runtime; skipping the ASan+UBSan pass for it"

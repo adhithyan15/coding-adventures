@@ -2,7 +2,7 @@
 // Source SHA-256: efd6c3a85a0c1d0676c31bf709d7c3d7eb5f4aef6b31ac2f904ebad6d76ad02c
 // Cases: classical-ciphers-v1-atbash-empty, classical-ciphers-v1-atbash-uppercase-alphabet, classical-ciphers-v1-atbash-lowercase-alphabet, classical-ciphers-v1-atbash-passthrough, classical-ciphers-v1-atbash-involution-forward, classical-ciphers-v1-atbash-involution-reverse
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import { encrypt } from "../src/index.js";
 
 const s = (...codePoints: number[]): string => String.fromCodePoint(...codePoints);
@@ -18,7 +18,7 @@ describe("classical-ciphers-v1 Atbash", () => {
     { id: "classical-ciphers-v1-atbash-involution-reverse", input: s(83, 86, 79, 79, 76), expected: s(72, 69, 76, 76, 79) },
     ];
     for (const fixtureCase of cases) {
-      expect(encrypt(fixtureCase.input), fixtureCase.id).toBe(fixtureCase.expected);
+      expect(encrypt(fixtureCase.input)).toBe(fixtureCase.expected);
     }
   });
 });

@@ -19,7 +19,7 @@ import json
 from dataclasses import FrozenInstanceError
 from pathlib import Path
 
-import pytest
+from _harness import raises
 
 from lunar_lander import (
     DRY_MASS_LBS,
@@ -92,7 +92,7 @@ def test_isqrt_u128_exactness() -> None:
     u128_max = (1 << 128) - 1
     assert isqrt_u128(u128_max) == u64_max
 
-    with pytest.raises(ArithmeticOverflow):
+    with raises(ArithmeticOverflow):
         isqrt_u128(-1)
 
 
@@ -108,7 +108,7 @@ def test_div_euclid() -> None:
     assert div_euclid(6, -2) == -3
     assert div_euclid(-6, -2) == 3
 
-    with pytest.raises(ArithmeticOverflow):
+    with raises(ArithmeticOverflow):
         div_euclid(10, 0)
 
 
@@ -125,10 +125,10 @@ def test_adversarial_cwe369_division_by_zero_prevention() -> None:
     )
     cmd = BurnCommand(burn_rate_lbs_s=100, duration_seconds=5)
 
-    with pytest.raises(ArithmeticOverflow):
+    with raises(ArithmeticOverflow):
         validate_burn(hostile_state, cmd)
 
-    with pytest.raises(ArithmeticOverflow):
+    with raises(ArithmeticOverflow):
         step_burn(hostile_state, cmd)
 
 
@@ -153,7 +153,7 @@ def test_adversarial_cwe190_integer_overflow_prevention() -> None:
             dry_mass_lbs=16500,
             status=InFlight(),
         )
-        with pytest.raises(ArithmeticOverflow):
+        with raises(ArithmeticOverflow):
             step_burn(state, valid_cmd)
 
     # Velocity boundaries
@@ -171,7 +171,7 @@ def test_adversarial_cwe190_integer_overflow_prevention() -> None:
             dry_mass_lbs=16500,
             status=InFlight(),
         )
-        with pytest.raises(ArithmeticOverflow):
+        with raises(ArithmeticOverflow):
             step_burn(state, valid_cmd)
 
     # Fuel boundaries
@@ -184,7 +184,7 @@ def test_adversarial_cwe190_integer_overflow_prevention() -> None:
             dry_mass_lbs=16500,
             status=InFlight(),
         )
-        with pytest.raises(ArithmeticOverflow):
+        with raises(ArithmeticOverflow):
             step_burn(state, valid_cmd)
 
     # Time boundaries
@@ -196,7 +196,7 @@ def test_adversarial_cwe190_integer_overflow_prevention() -> None:
         dry_mass_lbs=16500,
         status=InFlight(),
     )
-    with pytest.raises(ArithmeticOverflow):
+    with raises(ArithmeticOverflow):
         step_burn(state, valid_cmd)
 
     # Time + duration overflow
@@ -209,7 +209,7 @@ def test_adversarial_cwe190_integer_overflow_prevention() -> None:
         status=InFlight(),
     )
     add_one = BurnCommand(burn_rate_lbs_s=0, duration_seconds=1)
-    with pytest.raises(ArithmeticOverflow):
+    with raises(ArithmeticOverflow):
         step_burn(state, add_one)
 
     # Impact velocity set while in flight
@@ -222,27 +222,27 @@ def test_adversarial_cwe190_integer_overflow_prevention() -> None:
         status=InFlight(),
         impact_velocity_mft_s=-3000,
     )
-    with pytest.raises(ArithmeticOverflow):
+    with raises(ArithmeticOverflow):
         step_burn(state, valid_cmd)
 
     # Command bounds
     state = new_flight()
-    with pytest.raises(ExcessiveBurnRate):
+    with raises(ExcessiveBurnRate):
         step_burn(
             state,
             BurnCommand(burn_rate_lbs_s=MAX_BURN_RATE_LBS_S + 1, duration_seconds=5),
         )
 
-    with pytest.raises(InvalidDuration):
+    with raises(InvalidDuration):
         step_burn(state, BurnCommand(burn_rate_lbs_s=50, duration_seconds=0))
 
-    with pytest.raises(InvalidDuration):
+    with raises(InvalidDuration):
         step_burn(
             state,
             BurnCommand(burn_rate_lbs_s=50, duration_seconds=MAX_DURATION_S + 1),
         )
 
-    with pytest.raises(InvalidDuration):
+    with raises(InvalidDuration):
         step_burn(state, BurnCommand(burn_rate_lbs_s=50, duration_seconds=0xFFFFFFFF))
 
 
@@ -250,13 +250,13 @@ def test_cwe_843_type_confusion_hardening() -> None:
     """Verifies strict type enforcement (rejecting bool, float, str, None)."""
     for invalid in [True, False, 1.5, "100", None, complex(1, 2)]:
         # BurnCommand rejection
-        with pytest.raises(ArithmeticOverflow):
+        with raises(ArithmeticOverflow):
             BurnCommand(burn_rate_lbs_s=invalid, duration_seconds=5)  # type: ignore[arg-type]
-        with pytest.raises(ArithmeticOverflow):
+        with raises(ArithmeticOverflow):
             BurnCommand(burn_rate_lbs_s=50, duration_seconds=invalid)  # type: ignore[arg-type]
 
         # LanderState rejection
-        with pytest.raises(ArithmeticOverflow):
+        with raises(ArithmeticOverflow):
             LanderState(
                 time_seconds=invalid,  # type: ignore[arg-type]
                 altitude_mft=120_000_000,
@@ -265,7 +265,7 @@ def test_cwe_843_type_confusion_hardening() -> None:
                 dry_mass_lbs=16500,
                 status=InFlight(),
             )
-        with pytest.raises(ArithmeticOverflow):
+        with raises(ArithmeticOverflow):
             LanderState(
                 time_seconds=0,
                 altitude_mft=invalid,  # type: ignore[arg-type]
@@ -274,7 +274,7 @@ def test_cwe_843_type_confusion_hardening() -> None:
                 dry_mass_lbs=16500,
                 status=InFlight(),
             )
-        with pytest.raises(ArithmeticOverflow):
+        with raises(ArithmeticOverflow):
             LanderState(
                 time_seconds=0,
                 altitude_mft=120_000_000,
@@ -283,7 +283,7 @@ def test_cwe_843_type_confusion_hardening() -> None:
                 dry_mass_lbs=16500,
                 status=InFlight(),
             )
-        with pytest.raises(ArithmeticOverflow):
+        with raises(ArithmeticOverflow):
             LanderState(
                 time_seconds=0,
                 altitude_mft=120_000_000,
@@ -292,7 +292,7 @@ def test_cwe_843_type_confusion_hardening() -> None:
                 dry_mass_lbs=16500,
                 status=InFlight(),
             )
-        with pytest.raises(ArithmeticOverflow):
+        with raises(ArithmeticOverflow):
             LanderState(
                 time_seconds=0,
                 altitude_mft=120_000_000,
@@ -303,28 +303,28 @@ def test_cwe_843_type_confusion_hardening() -> None:
             )
 
     # Hostile objects passed to validate_burn
-    with pytest.raises(ArithmeticOverflow):
+    with raises(ArithmeticOverflow):
         validate_burn("not_state", BurnCommand(0, 1))  # type: ignore[arg-type]
-    with pytest.raises(ArithmeticOverflow):
+    with raises(ArithmeticOverflow):
         validate_burn(new_flight(), "not_cmd")  # type: ignore[arg-type]
 
     # Hostile status type in LanderState
-    with pytest.raises(ArithmeticOverflow):
+    with raises(ArithmeticOverflow):
         LanderState(0, 1000, -100, 1000, 16500, status=123)  # type: ignore[arg-type]
 
     # Hostile outcome type in Landed
-    with pytest.raises(ArithmeticOverflow):
+    with raises(ArithmeticOverflow):
         Landed(123)  # type: ignore[arg-type]
 
 
 def test_immutability_frozen_slots() -> None:
     """Verifies that LanderState and BurnCommand are completely immutable."""
     state = new_flight()
-    with pytest.raises(FrozenInstanceError):
+    with raises(FrozenInstanceError):
         state.fuel_lbs = 10000  # type: ignore[misc]
 
     cmd = BurnCommand(burn_rate_lbs_s=50, duration_seconds=5)
-    with pytest.raises(FrozenInstanceError):
+    with raises(FrozenInstanceError):
         cmd.burn_rate_lbs_s = 100  # type: ignore[misc]
 
 
@@ -458,11 +458,11 @@ def test_status_parsing_and_equality() -> None:
         assert repr(status) == f"Landed({outcome.value})"
         assert status != 123
 
-    with pytest.raises(ArithmeticOverflow):
+    with raises(ArithmeticOverflow):
         parse_status("InvalidStatus")
-    with pytest.raises(ArithmeticOverflow):
+    with raises(ArithmeticOverflow):
         parse_status("Landed(Unknown)")
-    with pytest.raises(ArithmeticOverflow):
+    with raises(ArithmeticOverflow):
         parse_status(123)  # type: ignore[arg-type]
 
 

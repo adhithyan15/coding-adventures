@@ -17,7 +17,7 @@ pip install -e ".[dev]"
 ## Testing
 
 ```bash
-pytest
+PYTHONPATH="src:../test-bootstrap/src:../arithmetic/src:../logic-gates/src:../cpu-simulator/src:../riscv-simulator/src" python3 tests/test_bootloader.py
 ```
 
 ## Where It Fits

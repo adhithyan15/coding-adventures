@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- Port test suite from `pytest` / `pytest-cov` to zero-dependency `coding_adventures_test_bootstrap` TAP v14 runner (`tests/run_tests.py`).
+
 ### Security
 
 - Hardening (CWE-789): _deserialise_tokens clamps the untrusted header token count to the number of complete tokens present instead of looping over the claimed count. Not previously exploitable (the loop broke at the first missing token) but no longer depends on that.

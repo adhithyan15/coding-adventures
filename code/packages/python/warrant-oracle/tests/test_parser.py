@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections import Counter
 
-import pytest
+import _harness as pytest
 from conftest import ADOPTERS, adopter_bytes
 
 from coding_adventures_warrant_oracle import ast as A

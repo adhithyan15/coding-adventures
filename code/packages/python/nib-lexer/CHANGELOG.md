@@ -5,6 +5,10 @@ All notable changes to `coding-adventures-nib-lexer` will be documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+- Port test suite from `pytest` / `pytest-cov` to zero-dependency `coding_adventures_test_bootstrap` TAP v14 runner (`tests/test_nib_lexer.py`).
+
 ## [0.1.1] - 2026-08-17
 
 ### Fixed

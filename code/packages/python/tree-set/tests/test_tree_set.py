@@ -1,5 +1,9 @@
 from __future__ import annotations
 
+from collections.abc import Callable
+
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
+
 from tree_set import TreeSet, from_values
 
 
@@ -54,9 +58,11 @@ def test_set_algebra() -> None:
 def test_custom_comparator_and_delete() -> None:
     by_length = TreeSet[str](
         [],
-        lambda left, right: (len(left) > len(right)) - (len(left) < len(right))
-        if len(left) != len(right)
-        else ((left > right) - (left < right)),
+        lambda left, right: (
+            (len(left) > len(right)) - (len(left) < len(right))
+            if len(left) != len(right)
+            else ((left > right) - (left < right))
+        ),
     )
     by_length.add("banana")
     by_length.add("fig")
@@ -94,3 +100,29 @@ def test_empty_set_and_protocol_edge_cases() -> None:
     assert TreeSet.from_values([2, 4]).is_disjoint(TreeSet.from_values([1]))
     assert TreeSet.from_values([1, 2]).range(5, 1) == []
     assert (object() in TreeSet.from_values([1])) is False
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    """Adapt a plain assertion test function to a ``Suite`` callback."""
+
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def build_suite() -> Suite:
+    """Collect all tree-set tests into one deterministic Suite."""
+    suite = Suite()
+    for name, obj in list(globals().items()):
+        if name.startswith("test_") and callable(obj):
+            suite.add(name, _wrap(obj))
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))

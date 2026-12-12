@@ -15,6 +15,7 @@
 use std::collections::BTreeSet;
 use std::io::Write;
 use std::process::{Command, Stdio};
+use std::sync::{Mutex, MutexGuard};
 
 use coding_adventures_sha256::sha256_hex;
 use coding_adventures_test_bootstrap::tfv;
@@ -55,8 +56,32 @@ mod harness {
     pub fn results_holds(env: &[V], fault: Fault) -> bool {
         table_synthetic_results_holds(env, fault)
     }
+    pub fn run_table_serial(
+        name: &str,
+        bytes: &[u8],
+        pinned: &str,
+        rows_pinned: usize,
+        cols: &[(&str, Ty)],
+        holds: Holds,
+        fault: Fault,
+    ) -> (Verdict, TableStats) {
+        let _guard = super::table_stats_test_guard();
+        run_table(name, bytes, pinned, rows_pinned, cols, holds, fault)
+    }
 }
+
 use harness::{Fault, V};
+
+// The generated harness owns one process-global table-statistics map. Hold a
+// single test-only guard across both its suite/manifest path and direct helper
+// calls so unrelated libtest functions cannot overwrite a manifest snapshot.
+static TABLE_STATS_TEST_GUARD: Mutex<()> = Mutex::new(());
+
+fn table_stats_test_guard() -> MutexGuard<'static, ()> {
+    TABLE_STATS_TEST_GUARD
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
 
 include!("support/wxv_runner.rs");
 
@@ -76,7 +101,7 @@ fn message_of(v: &Verdict) -> String {
 /// `pin` says otherwise.
 fn run_digests(bytes: &[u8], pin: Option<&str>, rows: usize) -> Verdict {
     let own = sha256_hex(bytes);
-    harness::run_table(
+    harness::run_table_serial(
         "synthetic_digests",
         bytes,
         pin.unwrap_or(&own),
@@ -135,12 +160,24 @@ fn a_table_row_is_a_case_and_the_manifest_has_one_entry_per_table() {
     assert!(d.contains("\"kind\":\"table\""), "{d}");
     assert!(d.contains("\"cases\":23"), "{d}");
     assert!(d.contains("\"rows_pinned\":23"), "{d}");
-    assert!(d.contains(&format!("\"table_sha256\":\"{}\"", harness::digests_pin())), "{d}");
+    assert!(
+        d.contains(&format!("\"table_sha256\":\"{}\"", harness::digests_pin())),
+        "{d}"
+    );
     assert!(d.contains("\"verdict\":\"pass\""), "{d}");
-    assert!(d.contains("\"op\":\"digest\"") && d.contains("\"claim\":\"synthetic_digests\""), "{d}");
-    assert!(!d.contains("failed_ids"), "a passing table lists no failures: {d}");
+    assert!(
+        d.contains("\"op\":\"digest\"") && d.contains("\"claim\":\"synthetic_digests\""),
+        "{d}"
+    );
+    assert!(
+        !d.contains("failed_ids"),
+        "a passing table lists no failures: {d}"
+    );
     let r = entry("\"warrant/wxv/table/synthetic_results\"");
-    assert!(r.contains("\"cases\":8") && r.contains("\"rows_pinned\":8"), "{r}");
+    assert!(
+        r.contains("\"cases\":8") && r.contains("\"rows_pinned\":8"),
+        "{r}"
+    );
     // The table's own pin is the SHA-256 of the checked-in copy.
     assert_eq!(sha256_hex(harness::digests_copy()), harness::digests_pin());
     // One entry per table, not one per row.
@@ -154,6 +191,7 @@ fn a_table_row_is_a_case_and_the_manifest_has_one_entry_per_table() {
 
 #[test]
 fn every_fault_fails_rows_of_the_shipped_tables() {
+    let _stats_guard = table_stats_test_guard();
     // The generated runner deliberately keeps NO failed row ids when the `CI`
     // environment variable is set (the same log-size and data-exposure choice
     // that prints `repro-fnv` hashes instead of counterexamples there). The
@@ -169,8 +207,15 @@ fn every_fault_fails_rows_of_the_shipped_tables() {
         let msg = message_of(&v);
         assert!(msg.contains("23 of 23 rows failed"), "{msg}");
         if in_ci {
-            assert!(stats.failed_ids.is_empty(), "CI keeps no row ids: {:?}", stats.failed_ids);
-            assert!(!msg.contains("vectors/synthetic_digests/"), "CI names no rows: {msg}");
+            assert!(
+                stats.failed_ids.is_empty(),
+                "CI keeps no row ids: {:?}",
+                stats.failed_ids
+            );
+            assert!(
+                !msg.contains("vectors/synthetic_digests/"),
+                "CI names no rows: {msg}"
+            );
         } else {
             assert_eq!(stats.failed_ids.len(), 16, "the first 16 ids are kept");
             assert_eq!(stats.failed_ids[0], "vectors/synthetic_digests/len-0");
@@ -184,11 +229,20 @@ fn every_fault_fails_rows_of_the_shipped_tables() {
     if in_ci {
         assert!(stats.failed_ids.is_empty(), "{:?}", stats.failed_ids);
     } else {
-        assert_eq!(stats.failed_ids, vec!["vectors/synthetic_results/case-0".to_string()]);
+        assert_eq!(
+            stats.failed_ids,
+            vec!["vectors/synthetic_results/case-0".to_string()]
+        );
     }
     // No fault, no failure; and the honest run is what the manifest records.
-    assert!(matches!(harness::tab_synthetic_digests(Fault::None).0, Verdict::Pass));
-    assert!(matches!(harness::tab_synthetic_results(Fault::None).0, Verdict::Pass));
+    assert!(matches!(
+        harness::tab_synthetic_digests(Fault::None).0,
+        Verdict::Pass
+    ));
+    assert!(matches!(
+        harness::tab_synthetic_results(Fault::None).0,
+        Verdict::Pass
+    ));
 }
 
 // ---------------------------------------------------------------------------
@@ -198,7 +252,10 @@ fn every_fault_fails_rows_of_the_shipped_tables() {
 #[test]
 fn the_shipped_copy_runs_and_a_flipped_byte_is_corpus_malformed() {
     let copy = harness::digests_copy();
-    assert!(matches!(run_digests(copy, Some(harness::digests_pin()), DIGESTS_ROWS), Verdict::Pass));
+    assert!(matches!(
+        run_digests(copy, Some(harness::digests_pin()), DIGESTS_ROWS),
+        Verdict::Pass
+    ));
     // One flipped byte in the data: the pin no longer matches, no row is used.
     let mut bad = copy.to_vec();
     let at = bad.iter().position(|b| *b == b'e').unwrap();
@@ -253,13 +310,21 @@ fn columns_must_be_exactly_the_declared_ones_and_fit_their_types() {
         // a missing field (the record has one field, the table two)
         (
             "missing field",
-            text.replacen(&format!("len-1 R2 Kmsg X01 Kmd X{md1}"), "len-1 R1 Kmsg X01", 1),
+            text.replacen(
+                &format!("len-1 R2 Kmsg X01 Kmd X{md1}"),
+                "len-1 R1 Kmsg X01",
+                1,
+            ),
             "declared columns",
         ),
         // an extra field
         (
             "extra field",
-            text.replacen("len-1 R2 Kmsg X01 Kmd", "len-1 R3 Kmsg X01 Kextra I1 Kmd", 1),
+            text.replacen(
+                "len-1 R2 Kmsg X01 Kmd",
+                "len-1 R3 Kmsg X01 Kextra I1 Kmd",
+                1,
+            ),
             "declared columns",
         ),
         // a misnamed field
@@ -293,7 +358,7 @@ fn columns_must_be_exactly_the_declared_ones_and_fit_their_types() {
 fn a_value_outside_a_columns_range_is_refused_not_narrowed() {
     // The results table's `out` is a Result<U8, _>: 256 does not fit a U8.
     let ok256 = format!("tfv 1\nr R2 Kmsg X01 Kout M1 S{} I256\n", hex(b"ok"));
-    let v = harness::run_table(
+    let v = harness::run_table_serial(
         "synthetic_results",
         ok256.as_bytes(),
         &sha256_hex(ok256.as_bytes()),
@@ -307,11 +372,15 @@ fn a_value_outside_a_columns_range_is_refused_not_narrowed() {
     assert!(message_of(&v).contains("out of range"), "{v:?}");
     // An unknown error case, an unknown Result key and a two-entry map.
     for bad in [
-        format!("tfv 1\nr R2 Kmsg X Kout M1 S{} S{}\n", hex(b"err"), hex(b"NOPE")),
+        format!(
+            "tfv 1\nr R2 Kmsg X Kout M1 S{} S{}\n",
+            hex(b"err"),
+            hex(b"NOPE")
+        ),
         format!("tfv 1\nr R2 Kmsg X Kout M1 S{} I1\n", hex(b"maybe")),
         "tfv 1\nr R2 Kmsg X Kout I1\n".to_string(),
     ] {
-        let v = harness::run_table(
+        let v = harness::run_table_serial(
             "synthetic_results",
             bad.as_bytes(),
             &sha256_hex(bad.as_bytes()),
@@ -341,8 +410,13 @@ fn a_non_utf8_copy_is_corpus_malformed_and_never_parsed() {
 fn a_panicking_row_fails_instead_of_aborting_the_table() {
     // A subject that panics on a row (it is not trusted to be total) fails that
     // row; the table still runs the others and reports them all.
-    let text: String = digests_text().lines().take(4).collect::<Vec<_>>().join("\n") + "\n";
-    let v = harness::run_table(
+    let text: String = digests_text()
+        .lines()
+        .take(4)
+        .collect::<Vec<_>>()
+        .join("\n")
+        + "\n";
+    let v = harness::run_table_serial(
         "synthetic_digests",
         text.as_bytes(),
         &sha256_hex(text.as_bytes()),
@@ -363,10 +437,21 @@ fn rows_decode_to_the_values_the_holds_expression_sees() {
     let records = tfv::parse_file(&digests_text()).unwrap();
     assert_eq!(records.len(), DIGESTS_ROWS);
     assert_eq!(records[0].id, "len-0");
-    let msg = records[0].field("msg").unwrap().as_bytes().unwrap().to_vec();
+    let msg = records[0]
+        .field("msg")
+        .unwrap()
+        .as_bytes()
+        .unwrap()
+        .to_vec();
     let md = records[0].field("md").unwrap().as_bytes().unwrap().to_vec();
-    assert!(harness::digests_holds(&[V::Bytes(msg), V::Bytes(md.clone())], Fault::None));
-    assert!(!harness::digests_holds(&[V::Bytes(vec![1]), V::Bytes(md)], Fault::None));
+    assert!(harness::digests_holds(
+        &[V::Bytes(msg), V::Bytes(md.clone())],
+        Fault::None
+    ));
+    assert!(!harness::digests_holds(
+        &[V::Bytes(vec![1]), V::Bytes(md)],
+        Fault::None
+    ));
 }
 
 // ---------------------------------------------------------------------------
@@ -376,6 +461,7 @@ fn rows_decode_to_the_values_the_holds_expression_sees() {
 
 #[test]
 fn the_pinned_digests_agree_with_python_hashlib_over_the_same_messages() {
+    let _stats_guard = table_stats_test_guard();
     let records = tfv::parse_file(&digests_text()).unwrap();
     let messages: Vec<Vec<u8>> = records
         .iter()
@@ -395,7 +481,11 @@ fn the_pinned_digests_agree_with_python_hashlib_over_the_same_messages() {
     drop(stdin);
     let out = child.wait_with_output().unwrap();
     assert!(out.status.success());
-    let python: Vec<String> = String::from_utf8(out.stdout).unwrap().lines().map(String::from).collect();
+    let python: Vec<String> = String::from_utf8(out.stdout)
+        .unwrap()
+        .lines()
+        .map(String::from)
+        .collect();
     assert_eq!(python.len(), messages.len());
     for ((rec, m), py) in records.iter().zip(&messages).zip(&python) {
         // The data is hashlib's, and the subject (an independent Rust
@@ -405,5 +495,8 @@ fn the_pinned_digests_agree_with_python_hashlib_over_the_same_messages() {
         assert_eq!(hex(&harness::wxv_subject::digest(m)), *py, "row {}", rec.id);
     }
     // ... and so the runner's verdict on the shipped rows is `pass`.
-    assert!(matches!(harness::tab_synthetic_digests(Fault::None).0, Verdict::Pass));
+    assert!(matches!(
+        harness::tab_synthetic_digests(Fault::None).0,
+        Verdict::Pass
+    ));
 }

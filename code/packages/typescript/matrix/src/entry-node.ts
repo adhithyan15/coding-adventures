@@ -18,7 +18,7 @@ export {
   getMatrixBackend,
   setMatrixBackend,
   resetMatrixBackend,
-} from "./matrix";
+} from "./matrix.js";
 
 // Node-side: napi-backed CpuMatrixBackend.
-export { CpuMatrixBackend } from "./backends/cpu-rust-napi";
+export { CpuMatrixBackend } from "./backends/cpu-rust-napi.js";

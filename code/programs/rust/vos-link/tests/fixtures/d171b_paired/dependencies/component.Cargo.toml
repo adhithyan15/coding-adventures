@@ -1,0 +1,6 @@
+[package]
+name = "d171b-paired-fixture"
+version = "0.0.0"
+
+[dependencies]
+d171b-paired-contract = { path = "../d171b-paired-contract" }

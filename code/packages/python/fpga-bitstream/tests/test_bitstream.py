@@ -1,8 +1,15 @@
 """Tests for fpga-bitstream emitter."""
 
+from __future__ import annotations
+
+import inspect
+import re
+import tempfile
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
-import pytest
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
 
 from fpga_bitstream import (
     PART_SPECS,
@@ -13,6 +20,20 @@ from fpga_bitstream import (
     write_bin,
 )
 from fpga_bitstream.bitstream import _cmd
+
+
+@contextmanager
+def _raises(
+    exc_type: type[BaseException],
+    match: str | None = None,
+) -> Iterator[None]:
+    try:
+        yield
+    except exc_type as exc:
+        if match is not None and not re.search(match, str(exc)):
+            raise AssertionError(f"Pattern {match!r} did not match {str(exc)!r}") from exc
+        return
+    raise AssertionError(f"Expected {exc_type.__name__} to be raised")
 
 
 def test_part_specs_complete():
@@ -75,7 +96,7 @@ def test_write_bin_creates_file(tmp_path: Path):
 
 
 def test_cmd_payload_too_long():
-    with pytest.raises(ValueError, match="too long"):
+    with _raises(ValueError, match="too long"):
         _cmd(0x05, b"x" * 256)
 
 
@@ -113,3 +134,35 @@ def test_4bit_adder_smoke(tmp_path: Path):
     # Preamble + at least 20 OFFSET + DATA records + end marker
     assert data[:2] == b"\xff\x00"
     assert data[-2:] == b"\xff\xff"
+
+
+def _wrap(fn: Callable[..., None]) -> Callable[[Ctx], HarnessVerdict]:
+    """Adapt a test function (optionally taking ``tmp_path``) to a ``Suite`` callback."""
+    needs_tmp = "tmp_path" in inspect.signature(fn).parameters
+
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            if needs_tmp:
+                with tempfile.TemporaryDirectory() as tmp:
+                    fn(Path(tmp))
+            else:
+                fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def build_suite() -> Suite:
+    """Collect all fpga-bitstream tests into a deterministic Suite."""
+    suite = Suite()
+    for name, obj in list(globals().items()):
+        if name.startswith("test_") and callable(obj):
+            suite.add(name, _wrap(obj))
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))
+

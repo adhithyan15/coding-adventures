@@ -1,14 +1,14 @@
 """Tests for the optimizers module."""
 
-import pytest
 from ml_framework_core import Parameter, Tensor
 
+from _harness import raises
 from ml_framework_keras.optimizers import (
+    SGD,
     Adam,
     AdamW,
     Optimizer,
     RMSprop,
-    SGD,
     get_optimizer,
 )
 
@@ -167,18 +167,18 @@ class TestGetOptimizer:
         assert result is opt
 
     def test_unknown_string_raises(self):
-        with pytest.raises(ValueError, match="Unknown optimizer"):
+        with raises(ValueError, match="Unknown optimizer"):
             get_optimizer("nonexistent")
 
     def test_invalid_type_raises(self):
-        with pytest.raises(TypeError):
+        with raises(TypeError):
             get_optimizer(42)
 
 
 class TestOptimizerBase:
     def test_apply_gradients_not_implemented(self):
         opt = Optimizer(learning_rate=0.01)
-        with pytest.raises(NotImplementedError):
+        with raises(NotImplementedError):
             opt.apply_gradients([])
 
     def test_get_config(self):

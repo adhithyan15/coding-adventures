@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
-from typing import Any
+import re
+from contextlib import contextmanager
+from typing import TYPE_CHECKING, Any
 
-import pytest
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
 
 import coding_adventures_sir_runtime_pairs.pairs as pairs_mod
 from coding_adventures_sir_runtime_pairs import (
@@ -15,6 +17,9 @@ from coding_adventures_sir_runtime_pairs import (
     is_pair,
     set_display,
 )
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Iterator
 
 
 class TestConsCarCdr:
@@ -30,11 +35,11 @@ class TestConsCarCdr:
         assert p.cdr == "b"
 
     def test_car_on_non_pair_raises_type_error(self) -> None:
-        with pytest.raises(TypeError, match="car on non-pair"):
+        with _raises(TypeError, match="car on non-pair"):
             car(42)
 
     def test_cdr_on_non_pair_raises_type_error(self) -> None:
-        with pytest.raises(TypeError, match="cdr on non-pair"):
+        with _raises(TypeError, match="cdr on non-pair"):
             cdr(None)
 
 
@@ -97,3 +102,51 @@ class TestSetDisplay:
         # back: elements print via plain str, not the custom <...> form.
         assert repr(cons(1, cons(2, None))) == "(1 2)"
         assert pairs_mod._display is pairs_mod._default_display
+
+
+@contextmanager
+def _raises(
+    exc_type: type[BaseException],
+    match: str | None = None,
+) -> Iterator[None]:
+    try:
+        yield
+    except exc_type as exc:
+        if match is not None and not re.search(match, str(exc)):
+            raise AssertionError(
+                f"Pattern {match!r} did not match {str(exc)!r}"
+            ) from exc
+        return
+    raise AssertionError(f"Expected {exc_type} to be raised")
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    """Adapt a plain test function to a ``Suite`` callback."""
+
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def build_suite() -> Suite:
+    """Collect all sir-runtime-pairs tests into a deterministic Suite."""
+    suite = Suite()
+    for attr_name, obj in list(globals().items()):
+        if attr_name.startswith("Test") and isinstance(obj, type):
+            for name, member in obj.__dict__.items():
+                if name.startswith("test_") and callable(member):
+
+                    def _call(cls: type[Any] = obj, method_name: str = name) -> None:
+                        getattr(cls(), method_name)()
+
+                    suite.add(f"{obj.__name__}.{name}", _wrap(_call))
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))

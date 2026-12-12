@@ -16,272 +16,289 @@ require_relative "test_helper"
 #   - Recover from behavior exceptions
 #   - Reject duplicate IDs
 #
-class TestActor < Minitest::Test
-  Message = CodingAdventures::Actor::Message
-  ActorResult = CodingAdventures::Actor::ActorResult
-  ActorSpec = CodingAdventures::Actor::ActorSpec
-  ActorSystem = CodingAdventures::Actor::ActorSystem
+module CodingAdventures
+  module ActorTests
+    module ActorUnitTests
+      extend Matchers
 
-  # ─── Helper behaviors ──────────────────────────────────────
+      Message = CodingAdventures::Actor::Message
+      ActorResult = CodingAdventures::Actor::ActorResult
+      ActorSpec = CodingAdventures::Actor::ActorSpec
+      ActorSystem = CodingAdventures::Actor::ActorSystem
+      suite = ActorTests.suite
 
-  # Echo behavior: replies to sender with "echo: <payload>"
-  ECHO_BEHAVIOR = ->(state, msg) {
-    reply = Message.text(
-      sender_id: "echo",
-      payload: "echo: #{msg.payload_text}"
-    )
-    ActorResult.new(
-      new_state: state,
-      messages_to_send: [[msg.sender_id, reply]]
-    )
-  }
+      # ─── Helper behaviors ──────────────────────────────────────
 
-  # Counter behavior: increments state by 1 for each message
-  COUNTER_BEHAVIOR = ->(state, _msg) {
-    ActorResult.new(new_state: state + 1)
-  }
+      # Echo behavior: replies to sender with "echo: <payload>"
+      ECHO_BEHAVIOR = ->(state, msg) {
+        reply = Message.text(
+          sender_id: "echo",
+          payload: "echo: #{msg.payload_text}"
+        )
+        ActorResult.new(
+          new_state: state,
+          messages_to_send: [[msg.sender_id, reply]]
+        )
+      }
 
-  # Spawner behavior: creates a new echo actor when told "spawn"
-  SPAWNER_BEHAVIOR = ->(state, msg) {
-    if msg.payload_text == "spawn"
-      new_id = "echo_#{state}"
-      ActorResult.new(
-        new_state: state + 1,
-        actors_to_create: [
-          ActorSpec.new(
-            actor_id: new_id,
-            initial_state: nil,
-            behavior: ECHO_BEHAVIOR
+      # Counter behavior: increments state by 1 for each message
+      COUNTER_BEHAVIOR = ->(state, _msg) {
+        ActorResult.new(new_state: state + 1)
+      }
+
+      # Spawner behavior: creates a new echo actor when told "spawn"
+      SPAWNER_BEHAVIOR = ->(state, msg) {
+        if msg.payload_text == "spawn"
+          new_id = "echo_#{state}"
+          ActorResult.new(
+            new_state: state + 1,
+            actors_to_create: [
+              ActorSpec.new(
+                actor_id: new_id,
+                initial_state: nil,
+                behavior: ECHO_BEHAVIOR
+              )
+            ]
           )
-        ]
-      )
-    else
-      ActorResult.new(new_state: state)
-    end
-  }
+        else
+          ActorResult.new(new_state: state)
+        end
+      }
 
-  # Stop behavior: stops when told "stop"
-  STOP_BEHAVIOR = ->(state, msg) {
-    if msg.payload_text == "stop"
-      ActorResult.new(new_state: state, stop: true)
-    else
-      ActorResult.new(new_state: state)
-    end
-  }
+      # Stop behavior: stops when told "stop"
+      STOP_BEHAVIOR = ->(state, msg) {
+        if msg.payload_text == "stop"
+          ActorResult.new(new_state: state, stop: true)
+        else
+          ActorResult.new(new_state: state)
+        end
+      }
 
-  # Exploding behavior: raises on messages containing "bomb"
-  EXPLODING_BEHAVIOR = ->(state, msg) {
-    if msg.payload_text == "bomb"
-      raise "BOOM! The actor exploded!"
-    end
-    ActorResult.new(new_state: state + 1)
-  }
+      # Exploding behavior: raises on messages containing "bomb"
+      EXPLODING_BEHAVIOR = ->(state, msg) {
+        raise "BOOM! The actor exploded!" if msg.payload_text == "bomb"
 
-  # ─── Test 37: Create actor ─────────────────────────────────
-  def test_create_actor
-    system = ActorSystem.new
-    system.create_actor("test", 0, COUNTER_BEHAVIOR)
+        ActorResult.new(new_state: state + 1)
+      }
 
-    assert_equal "idle", system.get_actor_status("test")
-    assert_includes system.actor_ids, "test"
-  end
+      # ─── Test 37: Create actor ─────────────────────────────────
+      suite.add("actor/create_actor") do |_ctx|
+        Matchers.verify do
+          system = ActorSystem.new
+          system.create_actor("test", 0, COUNTER_BEHAVIOR)
 
-  # ─── Test 38: Send message ─────────────────────────────────
-  def test_send_message
-    system = ActorSystem.new
-    system.create_actor("test", 0, COUNTER_BEHAVIOR)
+          expect(system.get_actor_status("test")).to_equal("idle")
+          expect(system.actor_ids).to_contain("test")
+        end
+      end
 
-    msg = Message.text(sender_id: "sender", payload: "hello")
-    system.send_message("test", msg)
+      # ─── Test 38: Send message ─────────────────────────────────
+      suite.add("actor/send_message") do |_ctx|
+        Matchers.verify do
+          system = ActorSystem.new
+          system.create_actor("test", 0, COUNTER_BEHAVIOR)
 
-    assert_equal 1, system.mailbox_size("test")
-  end
+          msg = Message.text(sender_id: "sender", payload: "hello")
+          system.send_message("test", msg)
 
-  # ─── Test 39: Process message ──────────────────────────────
-  def test_process_message
-    system = ActorSystem.new
-    system.create_actor("counter", 0, COUNTER_BEHAVIOR)
+          expect(system.mailbox_size("test")).to_equal(1)
+        end
+      end
 
-    msg = Message.text(sender_id: "sender", payload: "tick")
-    system.send_message("counter", msg)
+      # ─── Test 39: Process message ──────────────────────────────
+      suite.add("actor/process_message") do |_ctx|
+        Matchers.verify do
+          system = ActorSystem.new
+          system.create_actor("counter", 0, COUNTER_BEHAVIOR)
 
-    result = system.process_next("counter")
-    assert result, "Should have processed a message"
-    assert_equal 0, system.mailbox_size("counter")
-  end
+          msg = Message.text(sender_id: "sender", payload: "tick")
+          system.send_message("counter", msg)
 
-  # ─── Test 40: State update ─────────────────────────────────
-  #
-  # A counter actor receiving 3 messages should have state = 3.
-  def test_state_update
-    system = ActorSystem.new
-    system.create_actor("counter", 0, COUNTER_BEHAVIOR)
+          result = system.process_next("counter")
+          expect(result).to_be_truthy
+          expect(system.mailbox_size("counter")).to_equal(0)
+        end
+      end
 
-    3.times do |i|
-      system.send_message("counter", Message.text(sender_id: "s", payload: "tick_#{i}"))
-    end
+      # ─── Test 40: State update ─────────────────────────────────
+      suite.add("actor/state_update") do |_ctx|
+        Matchers.verify do
+          system = ActorSystem.new
+          system.create_actor("counter", 0, COUNTER_BEHAVIOR)
 
-    3.times { system.process_next("counter") }
+          3.times do |i|
+            system.send_message("counter", Message.text(sender_id: "s", payload: "tick_#{i}"))
+          end
 
-    # We can't directly access actor state through the system,
-    # but we can verify indirectly through behavior. Let's use a
-    # behavior that reports state instead.
-    reporter_behavior = ->(state, _msg) {
-      ActorResult.new(new_state: state + 1)
-    }
+          3.times { system.process_next("counter") }
 
-    system2 = ActorSystem.new
-    system2.create_actor("c", 0, reporter_behavior)
-    3.times { system2.send_message("c", Message.text(sender_id: "s", payload: "x")) }
-    3.times { system2.process_next("c") }
+          reporter_behavior = ->(state, _msg) {
+            ActorResult.new(new_state: state + 1)
+          }
 
-    # After 3 messages, mailbox should be empty
-    assert_equal 0, system2.mailbox_size("c")
-  end
+          system2 = ActorSystem.new
+          system2.create_actor("c", 0, reporter_behavior)
+          3.times { system2.send_message("c", Message.text(sender_id: "s", payload: "x")) }
+          3.times { system2.process_next("c") }
 
-  # ─── Test 41: Messages to send ─────────────────────────────
-  #
-  # Echo actor receives a message, the reply should be delivered
-  # to the sender's mailbox.
-  def test_messages_to_send
-    system = ActorSystem.new
-    system.create_actor("echo", nil, ECHO_BEHAVIOR)
-    system.create_actor("sender", nil, ->(state, _msg) { ActorResult.new(new_state: state) })
+          expect(system2.mailbox_size("c")).to_equal(0)
+        end
+      end
 
-    msg = Message.text(sender_id: "sender", payload: "hello")
-    system.send_message("echo", msg)
-    system.process_next("echo")
+      # ─── Test 41: Messages to send ─────────────────────────────
+      #
+      # Echo actor receives a message, the reply should be delivered
+      # to the sender's mailbox.
+      suite.add("actor/messages_to_send") do |_ctx|
+        Matchers.verify do
+          system = ActorSystem.new
+          system.create_actor("echo", nil, ECHO_BEHAVIOR)
+          system.create_actor("sender", nil, ->(state, _msg) { ActorResult.new(new_state: state) })
 
-    # The echo actor should have sent a reply to "sender"
-    assert_equal 1, system.mailbox_size("sender")
-  end
+          msg = Message.text(sender_id: "sender", payload: "hello")
+          system.send_message("echo", msg)
+          system.process_next("echo")
 
-  # ─── Test 42: Actor creation ────────────────────────────────
-  def test_actor_creation
-    system = ActorSystem.new
-    system.create_actor("spawner", 0, SPAWNER_BEHAVIOR)
+          expect(system.mailbox_size("sender")).to_equal(1)
+        end
+      end
 
-    msg = Message.text(sender_id: "requester", payload: "spawn")
-    system.send_message("spawner", msg)
-    system.process_next("spawner")
+      # ─── Test 42: Actor creation ────────────────────────────────
+      suite.add("actor/actor_creation") do |_ctx|
+        Matchers.verify do
+          system = ActorSystem.new
+          system.create_actor("spawner", 0, SPAWNER_BEHAVIOR)
 
-    assert_includes system.actor_ids, "echo_0"
-    assert_equal "idle", system.get_actor_status("echo_0")
-  end
+          msg = Message.text(sender_id: "requester", payload: "spawn")
+          system.send_message("spawner", msg)
+          system.process_next("spawner")
 
-  # ─── Test 43: Stop actor ───────────────────────────────────
-  def test_stop_actor
-    system = ActorSystem.new
-    system.create_actor("stopper", nil, STOP_BEHAVIOR)
+          expect(system.actor_ids).to_contain("echo_0")
+          expect(system.get_actor_status("echo_0")).to_equal("idle")
+        end
+      end
 
-    msg = Message.text(sender_id: "s", payload: "stop")
-    system.send_message("stopper", msg)
-    system.process_next("stopper")
+      # ─── Test 43: Stop actor ───────────────────────────────────
+      suite.add("actor/stop_actor") do |_ctx|
+        Matchers.verify do
+          system = ActorSystem.new
+          system.create_actor("stopper", nil, STOP_BEHAVIOR)
 
-    assert_equal "stopped", system.get_actor_status("stopper")
-  end
+          msg = Message.text(sender_id: "s", payload: "stop")
+          system.send_message("stopper", msg)
+          system.process_next("stopper")
 
-  # ─── Test 44: Stopped actor rejects messages ────────────────
-  def test_stopped_actor_rejects_messages
-    system = ActorSystem.new
-    system.create_actor("stopper", nil, STOP_BEHAVIOR)
+          expect(system.get_actor_status("stopper")).to_equal("stopped")
+        end
+      end
 
-    system.send_message("stopper", Message.text(sender_id: "s", payload: "stop"))
-    system.process_next("stopper")
+      # ─── Test 44: Stopped actor rejects messages ────────────────
+      suite.add("actor/stopped_actor_rejects_messages") do |_ctx|
+        Matchers.verify do
+          system = ActorSystem.new
+          system.create_actor("stopper", nil, STOP_BEHAVIOR)
 
-    # Now send another message — it should go to dead letters
-    rejected_msg = Message.text(sender_id: "s", payload: "too late")
-    system.send_message("stopper", rejected_msg)
+          system.send_message("stopper", Message.text(sender_id: "s", payload: "stop"))
+          system.process_next("stopper")
 
-    assert_equal 1, system.dead_letters.length
-    assert_equal "too late", system.dead_letters.last.payload_text
-  end
+          rejected_msg = Message.text(sender_id: "s", payload: "too late")
+          system.send_message("stopper", rejected_msg)
 
-  # ─── Test 45: Dead letters ─────────────────────────────────
-  def test_dead_letters
-    system = ActorSystem.new
+          expect(system.dead_letters).to_have_length(1)
+          expect(system.dead_letters.last.payload_text).to_equal("too late")
+        end
+      end
 
-    msg = Message.text(sender_id: "s", payload: "to nobody")
-    system.send_message("nonexistent", msg)
+      # ─── Test 45: Dead letters ─────────────────────────────────
+      suite.add("actor/dead_letters") do |_ctx|
+        Matchers.verify do
+          system = ActorSystem.new
 
-    assert_equal 1, system.dead_letters.length
-    assert_equal "to nobody", system.dead_letters[0].payload_text
-  end
+          msg = Message.text(sender_id: "s", payload: "to nobody")
+          system.send_message("nonexistent", msg)
 
-  # ─── Test 46: Sequential processing (FIFO) ─────────────────
-  #
-  # Messages are processed in the order they were received.
-  def test_sequential_processing
-    processed_order = []
+          expect(system.dead_letters).to_have_length(1)
+          expect(system.dead_letters[0].payload_text).to_equal("to nobody")
+        end
+      end
 
-    ordered_behavior = ->(state, msg) {
-      processed_order << msg.payload_text
-      ActorResult.new(new_state: state)
-    }
+      # ─── Test 46: Sequential processing (FIFO) ─────────────────
+      #
+      # Messages are processed in the order they were received.
+      suite.add("actor/sequential_processing") do |_ctx|
+        Matchers.verify do
+          processed_order = []
 
-    system = ActorSystem.new
-    system.create_actor("fifo", nil, ordered_behavior)
+          ordered_behavior = ->(state, msg) {
+            processed_order << msg.payload_text
+            ActorResult.new(new_state: state)
+          }
 
-    %w[first second third].each do |text|
-      system.send_message("fifo", Message.text(sender_id: "s", payload: text))
-    end
+          system = ActorSystem.new
+          system.create_actor("fifo", nil, ordered_behavior)
 
-    3.times { system.process_next("fifo") }
+          %w[first second third].each do |text|
+            system.send_message("fifo", Message.text(sender_id: "s", payload: text))
+          end
 
-    assert_equal %w[first second third], processed_order
-  end
+          3.times { system.process_next("fifo") }
 
-  # ─── Test 47: Mailbox drains on stop ────────────────────────
-  def test_mailbox_drains_on_stop
-    system = ActorSystem.new
-    system.create_actor("drainer", nil, COUNTER_BEHAVIOR)
+          expect(processed_order).to_equal(%w[first second third])
+        end
+      end
 
-    # Enqueue 3 messages
-    3.times { |i| system.send_message("drainer", Message.text(sender_id: "s", payload: "msg_#{i}")) }
-    assert_equal 3, system.mailbox_size("drainer")
+      # ─── Test 47: Mailbox drains on stop ────────────────────────
+      suite.add("actor/mailbox_drains_on_stop") do |_ctx|
+        Matchers.verify do
+          system = ActorSystem.new
+          system.create_actor("drainer", nil, COUNTER_BEHAVIOR)
 
-    # Stop the actor — all pending messages go to dead letters
-    system.stop_actor("drainer")
+          3.times { |i| system.send_message("drainer", Message.text(sender_id: "s", payload: "msg_#{i}")) }
+          expect(system.mailbox_size("drainer")).to_equal(3)
 
-    assert_equal "stopped", system.get_actor_status("drainer")
-    assert_equal 3, system.dead_letters.length
-  end
+          system.stop_actor("drainer")
 
-  # ─── Test 48: Behavior exception ───────────────────────────
-  #
-  # When a behavior function raises an exception:
-  #   - State is unchanged
-  #   - The failing message goes to dead_letters
-  #   - The actor continues processing subsequent messages
-  def test_behavior_exception
-    system = ActorSystem.new
-    system.create_actor("exploder", 0, EXPLODING_BEHAVIOR)
+          expect(system.get_actor_status("drainer")).to_equal("stopped")
+          expect(system.dead_letters).to_have_length(3)
+        end
+      end
 
-    # Send a normal message, then a bomb, then another normal message
-    system.send_message("exploder", Message.text(sender_id: "s", payload: "safe_1"))
-    system.send_message("exploder", Message.text(sender_id: "s", payload: "bomb"))
-    system.send_message("exploder", Message.text(sender_id: "s", payload: "safe_2"))
+      # ─── Test 48: Behavior exception ───────────────────────────
+      #
+      # When a behavior function raises an exception:
+      #   - State is unchanged
+      #   - The failing message goes to dead_letters
+      #   - The actor continues processing subsequent messages
+      suite.add("actor/behavior_exception") do |_ctx|
+        Matchers.verify do
+          system = ActorSystem.new
+          system.create_actor("exploder", 0, EXPLODING_BEHAVIOR)
 
-    # Process all three
-    system.process_next("exploder")  # safe_1: state -> 1
-    system.process_next("exploder")  # bomb: exception, state unchanged (still 1)
-    system.process_next("exploder")  # safe_2: state -> 2
+          system.send_message("exploder", Message.text(sender_id: "s", payload: "safe_1"))
+          system.send_message("exploder", Message.text(sender_id: "s", payload: "bomb"))
+          system.send_message("exploder", Message.text(sender_id: "s", payload: "safe_2"))
 
-    # The bomb message should be in dead_letters
-    assert_equal 1, system.dead_letters.length
-    assert_equal "bomb", system.dead_letters[0].payload_text
+          system.process_next("exploder")
+          system.process_next("exploder")
+          system.process_next("exploder")
 
-    # Actor should still be alive and idle
-    assert_equal "idle", system.get_actor_status("exploder")
-  end
+          expect(system.dead_letters).to_have_length(1)
+          expect(system.dead_letters[0].payload_text).to_equal("bomb")
+          expect(system.get_actor_status("exploder")).to_equal("idle")
+        end
+      end
 
-  # ─── Test 49: Duplicate actor ID ───────────────────────────
-  def test_duplicate_actor_id
-    system = ActorSystem.new
-    system.create_actor("unique", nil, COUNTER_BEHAVIOR)
+      # ─── Test 49: Duplicate actor ID ───────────────────────────
+      suite.add("actor/duplicate_actor_id") do |_ctx|
+        Matchers.verify do
+          system = ActorSystem.new
+          system.create_actor("unique", nil, COUNTER_BEHAVIOR)
 
-    assert_raises(ArgumentError) do
-      system.create_actor("unique", nil, COUNTER_BEHAVIOR)
+          expect(-> { system.create_actor("unique", nil, COUNTER_BEHAVIOR) }).to_raise(ArgumentError)
+        end
+      end
     end
   end
 end
+
+exit(CodingAdventures::TestBootstrap::Harness.run_main(CodingAdventures::ActorTests.suite, ARGV)) if __FILE__ == $PROGRAM_NAME

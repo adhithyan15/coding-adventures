@@ -53,9 +53,8 @@ import json
 import pathlib
 from typing import Any
 
-import pytest
-
 import mini_sqlite
+from _harness import fail, parametrize, raises
 from mini_sqlite.errors import (
     NotSupportedError,
     OperationalError,
@@ -134,10 +133,10 @@ def _run_fixture(fixture_path: pathlib.Path) -> None:
                 assert exc_class is not None, (
                     f"{step_label}: unknown error_type {error_type_name!r}"
                 )
-                with pytest.raises(exc_class):
+                with raises(exc_class):
                     mini_sqlite.connect(db)
             else:
-                pytest.fail(f"{step_label}: unknown op in connect_steps {op!r}")
+                fail(f"{step_label}: unknown op in connect_steps {op!r}")
         return  # connect_steps fixtures are fully handled above
 
     # ── regular steps fixtures ────────────────────────────────────────────────
@@ -187,7 +186,7 @@ def _run_fixture(fixture_path: pathlib.Path) -> None:
             assert exc_class is not None, (
                 f"{step_label}: unknown error_type {error_type_name!r}"
             )
-            with pytest.raises(exc_class):
+            with raises(exc_class):
                 conn.execute(sql, params)
 
         elif op == "commit":
@@ -250,11 +249,11 @@ def _run_fixture(fixture_path: pathlib.Path) -> None:
             assert exc_class is not None, (
                 f"{step_label}: unknown error_type {error_type_name!r}"
             )
-            with pytest.raises(exc_class):
+            with raises(exc_class):
                 mini_sqlite.connect(db)
 
         else:
-            pytest.fail(f"{step_label}: unknown op {op!r}")
+            fail(f"{step_label}: unknown op {op!r}")
 
     conn.close()
 
@@ -281,7 +280,7 @@ def _load_fixtures() -> list[tuple[str, pathlib.Path]]:
 _FIXTURES = _load_fixtures()
 
 
-@pytest.mark.parametrize("fixture_id,fixture_path", _FIXTURES, ids=[f[0] for f in _FIXTURES])
+@parametrize("fixture_id,fixture_path", _FIXTURES, ids=[f[0] for f in _FIXTURES])
 def test_conformance_fixture(fixture_id: str, fixture_path: pathlib.Path) -> None:
     """Run a single conformance fixture end-to-end.
 

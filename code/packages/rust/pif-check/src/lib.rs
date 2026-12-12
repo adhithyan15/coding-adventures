@@ -55,5 +55,9 @@ pub mod registry;
 pub mod report;
 pub mod resolver;
 
+pub(crate) mod dependency_closure;
+#[cfg(test)]
+pub(crate) mod dependency_closure_fixture;
+
 pub use digest::Digest;
 pub use error::CheckError;

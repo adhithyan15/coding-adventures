@@ -16,7 +16,7 @@ import hashlib
 import pathlib
 import types as pytypes
 
-import pytest
+import _harness as pytest
 
 from coding_adventures_warrant_oracle import conformance as C
 from coding_adventures_warrant_oracle import corpus_v2 as V

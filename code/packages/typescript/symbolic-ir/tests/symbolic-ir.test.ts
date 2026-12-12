@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import {
   ADD,
   COTH,
@@ -24,7 +24,13 @@ describe("symbolic-ir", () => {
   });
 
   it("rejects zero rational denominator", () => {
-    expect(() => rational(1, 0)).toThrow(RangeError);
+    let caught: unknown;
+    try {
+      rational(1, 0);
+    } catch (err) {
+      caught = err;
+    }
+    expect(caught instanceof RangeError).toBe(true);
   });
 
   it("supports arbitrary precision integer inputs", () => {

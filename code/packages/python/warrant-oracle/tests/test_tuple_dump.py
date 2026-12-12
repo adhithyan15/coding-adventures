@@ -15,7 +15,7 @@ import pathlib
 import subprocess
 import sys
 
-import pytest
+import _harness as pytest
 
 from coding_adventures_warrant_oracle.cli import run
 from coding_adventures_warrant_oracle.corpus_v2 import canonical

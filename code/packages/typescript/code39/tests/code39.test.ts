@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import {
   VERSION,
   BarcodeError,
@@ -13,6 +13,16 @@ import {
   drawCode39,
 } from "../src/index.js";
 
+function expectThrows(fn: () => unknown, ErrorClass: new (message: string) => Error): void {
+  let caught: unknown;
+  try {
+    fn();
+  } catch (err) {
+    caught = err;
+  }
+  expect(caught instanceof ErrorClass).toBe(true);
+}
+
 describe("VERSION", () => {
   it("is 0.1.0", () => {
     expect(VERSION).toBe("0.1.0");
@@ -21,15 +31,15 @@ describe("VERSION", () => {
 
 describe("errors", () => {
   it("BarcodeError extends Error", () => {
-    expect(new BarcodeError("bad")).toBeInstanceOf(Error);
+    expect(new BarcodeError("bad") instanceof Error).toBe(true);
   });
 
   it("InvalidCharacterError extends BarcodeError", () => {
-    expect(new InvalidCharacterError("bad")).toBeInstanceOf(BarcodeError);
+    expect(new InvalidCharacterError("bad") instanceof BarcodeError).toBe(true);
   });
 
   it("InvalidConfigurationError extends BarcodeError", () => {
-    expect(new InvalidConfigurationError("bad")).toBeInstanceOf(BarcodeError);
+    expect(new InvalidConfigurationError("bad") instanceof BarcodeError).toBe(true);
   });
 });
 
@@ -43,7 +53,7 @@ describe("normalizeCode39()", () => {
   });
 
   it("rejects unsupported characters", () => {
-    expect(() => normalizeCode39("ABC@123")).toThrow(InvalidCharacterError);
+    expectThrows(() => normalizeCode39("ABC@123"), InvalidCharacterError);
   });
 });
 
@@ -67,8 +77,12 @@ describe("expandCode39Runs()", () => {
   it("expands one data character into three encoded symbols with gaps", () => {
     const runs = expandCode39Runs("A");
     expect(runs).toHaveLength(29);
-    expect(runs[0]).toMatchObject({ color: "bar", sourceLabel: "*", sourceIndex: 0, role: "start" });
-    expect(runs[9]).toMatchObject({ color: "space", role: "inter-character-gap" });
+    expect(runs[0].color).toBe("bar");
+    expect(runs[0].sourceLabel).toBe("*");
+    expect(runs[0].sourceIndex).toBe(0);
+    expect(runs[0].role).toBe("start");
+    expect(runs[9].color).toBe("space");
+    expect(runs[9].role).toBe("inter-character-gap");
   });
 });
 
@@ -81,19 +95,19 @@ describe("layoutCode39()", () => {
   });
 
   it("rejects invalid configuration", () => {
-    expect(() =>
-      layoutCode39("A", {
-        renderConfig: { moduleWidth: 0 },
-      }),
-    ).toThrow(InvalidConfigurationError);
+    expectThrows(
+      () =>
+        layoutCode39("A", {
+          renderConfig: { moduleWidth: 0 },
+        }),
+      InvalidConfigurationError,
+    );
   });
 
   it("inherits the shared 1D defaults", () => {
-    expect(DEFAULT_RENDER_CONFIG).toMatchObject({
-      moduleWidth: 4,
-      barHeight: 120,
-      includeHumanReadableText: false,
-    });
+    expect(DEFAULT_RENDER_CONFIG.moduleWidth).toBe(4);
+    expect(DEFAULT_RENDER_CONFIG.barHeight).toBe(120);
+    expect(DEFAULT_RENDER_CONFIG.includeHumanReadableText).toBe(false);
   });
 });
 

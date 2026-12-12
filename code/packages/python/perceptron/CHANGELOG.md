@@ -3,6 +3,10 @@
 All notable changes to the Python perceptron package will be documented in this
 file.
 
+## [Unreleased]
+
+- Port test suite from `pytest` / `pytest-cov` to zero-dependency `coding_adventures_test_bootstrap` TAP v14 runner (`tests/test_perceptron.py`).
+
 ## [0.2.0] - 2026-09-30
 
 ### Added

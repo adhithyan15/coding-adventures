@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Migrate `tests/test_trig.lua` and `tests/test_conformance.lua` off external `busted` onto `coding_adventures.test_bootstrap` (`Harness.Suite`, `Expect.expect`, TAP v14), preserving all 62,154 `TRIG-REF-1` vectors and PHY00a conformance checks and updating `BUILD`, `BUILD_windows`, and `README.md`.
+
 ## [0.3.0] - 2026-11-16
 
 Converges this port on the TRIG-REF-1 reference algorithm of

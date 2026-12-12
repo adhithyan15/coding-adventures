@@ -33,10 +33,12 @@ from __future__ import annotations
 
 import sys
 import types
+from contextlib import contextmanager
 from fractions import Fraction
 from unittest.mock import patch
 
-import pytest
+from _harness import register_class_tests
+from coding_adventures_test_bootstrap import Suite, run_main
 from symbolic_ir import (
     ADD,
     ASINH,
@@ -110,7 +112,7 @@ def _eq(lhs, rhs) -> IRApply:
 # ---------------------------------------------------------------------------
 
 
-@pytest.fixture
+@contextmanager
 def mock_bridge():
     """Inject a fake ``symbolic_vm.polynomial_bridge`` into ``sys.modules``.
 
@@ -781,3 +783,37 @@ class TestTrySolveTranscendental:
         """sin(y) = 0, solving for x — x never appears → None."""
         result = try_solve_transcendental(_eq(_sin(Y), IRInteger(0)), X)
         assert result is None
+
+
+_TEST_CLASSES: tuple[type[object], ...] = (
+    TestFracIr,
+    TestIsConstWrt,
+    TestSplitEqual,
+    TestSolveLinearForVal,
+    TestSubstWalk,
+    TestSubstituteFunc,
+    TestSolvePoly,
+    TestTryFuncEqConstEarlyReturns,
+    TestTryFuncEqConst,
+    TestTryLambert,
+    TestTryCompound,
+    TestExtractLinear,
+    TestPolyCoeffs,
+    TestTrySolveTranscendental,
+)
+
+
+def register_tests(suite: Suite) -> None:
+    """Register all transcendental solver tests into ``suite``."""
+    register_class_tests(
+        suite,
+        "transcendental",
+        _TEST_CLASSES,
+        fixtures={"mock_bridge": mock_bridge},
+    )
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))

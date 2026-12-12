@@ -30,9 +30,11 @@
  * compiler. This also doubles as documentation of the binary format.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { WasmModuleParser, WasmParseError } from "../src/index.js";
 import { VERSION } from "../src/index.js";
+
+const WasmParseErrorCtor = WasmParseError as unknown as new (...args: unknown[]) => Error;
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Test Helpers
@@ -573,11 +575,11 @@ describe("wasm-module-parser", () => {
 
   it("15. throws WasmParseError on bad magic bytes", () => {
     const badMagic = new Uint8Array([0x00, 0x61, 0x73, 0x6e, 0x01, 0x00, 0x00, 0x00]); // 'n' not 'm'
-    expect(() => parser.parse(badMagic)).toThrow(WasmParseError);
+    expect(() => parser.parse(badMagic)).toThrow(WasmParseErrorCtor);
     try {
       parser.parse(badMagic);
     } catch (e) {
-      expect(e).toBeInstanceOf(WasmParseError);
+      expect(e).toBeInstanceOf(WasmParseErrorCtor);
       expect((e as WasmParseError).offset).toBe(3);
     }
   });
@@ -598,7 +600,7 @@ describe("wasm-module-parser", () => {
 
   it("16. throws WasmParseError on wrong version bytes", () => {
     const wrongVersion = new Uint8Array([0x00, 0x61, 0x73, 0x6d, 0x02, 0x00, 0x00, 0x00]); // version=2
-    expect(() => parser.parse(wrongVersion)).toThrow(WasmParseError);
+    expect(() => parser.parse(wrongVersion)).toThrow(WasmParseErrorCtor);
     try {
       parser.parse(wrongVersion);
     } catch (e) {
@@ -610,17 +612,17 @@ describe("wasm-module-parser", () => {
 
   it("17. throws WasmParseError on truncated header (< 8 bytes)", () => {
     const truncated = new Uint8Array([0x00, 0x61, 0x73, 0x6d]); // only 4 bytes
-    expect(() => parser.parse(truncated)).toThrow(WasmParseError);
+    expect(() => parser.parse(truncated)).toThrow(WasmParseErrorCtor);
     try {
       parser.parse(truncated);
     } catch (e) {
-      expect(e).toBeInstanceOf(WasmParseError);
+      expect(e).toBeInstanceOf(WasmParseErrorCtor);
       expect((e as WasmParseError).offset).toBe(0);
     }
   });
 
   it("17b. throws on completely empty input", () => {
-    expect(() => parser.parse(new Uint8Array([]))).toThrow(WasmParseError);
+    expect(() => parser.parse(new Uint8Array([]))).toThrow(WasmParseErrorCtor);
   });
 
   // ── Test 18: Error: truncated section ────────────────────────────────────
@@ -633,7 +635,7 @@ describe("wasm-module-parser", () => {
       100, // payload size = 100 (lies)
       1, // only 1 byte of actual payload
     ]);
-    expect(() => parser.parse(truncated)).toThrow(WasmParseError);
+    expect(() => parser.parse(truncated)).toThrow(WasmParseErrorCtor);
   });
 
   // ── Test 19: Round-trip test ──────────────────────────────────────────────
@@ -752,7 +754,7 @@ describe("wasm-module-parser", () => {
     expect(err.name).toBe("WasmParseError");
     expect(err.message).toBe("test");
     expect(err.offset).toBe(42);
-    expect(err).toBeInstanceOf(Error);
+    expect(err instanceof Error).toBe(true);
   });
 
   it("handles empty sections gracefully (zero-count vectors)", () => {
@@ -848,7 +850,7 @@ describe("wasm-module-parser", () => {
       ...makeSection(SEC_EXPORT, exportPayload), // id=7
       ...makeSection(SEC_FUNCTION, funcPayload), // id=3 after id=7 → error
     ]);
-    expect(() => parser.parse(bytes)).toThrow(WasmParseError);
+    expect(() => parser.parse(bytes)).toThrow(WasmParseErrorCtor);
   });
 
   it("silently skips unknown section IDs (forward-compat)", () => {
@@ -864,13 +866,13 @@ describe("wasm-module-parser", () => {
   it("throws WasmParseError on invalid type prefix (not 0x60)", () => {
     const typePayload = [1, 0x61, 0, 0]; // 0x61 instead of 0x60
     const wasm = makeWasm(makeSection(SEC_TYPE, typePayload));
-    expect(() => parser.parse(wasm)).toThrow(WasmParseError);
+    expect(() => parser.parse(wasm)).toThrow(WasmParseErrorCtor);
   });
 
   it("throws WasmParseError on invalid value type byte in params", () => {
     const typePayload = [1, 0x60, 1, 0x00, 0]; // 0x00 is not a valid value type
     const wasm = makeWasm(makeSection(SEC_TYPE, typePayload));
-    expect(() => parser.parse(wasm)).toThrow(WasmParseError);
+    expect(() => parser.parse(wasm)).toThrow(WasmParseErrorCtor);
   });
 
   it("throws WasmParseError on invalid export kind", () => {
@@ -885,7 +887,7 @@ describe("wasm-module-parser", () => {
       makeSection(SEC_EXPORT, exportPayload),
       makeSection(SEC_CODE, codePayload)
     );
-    expect(() => parser.parse(wasm)).toThrow(WasmParseError);
+    expect(() => parser.parse(wasm)).toThrow(WasmParseErrorCtor);
   });
 
   it("throws WasmParseError on invalid import kind", () => {
@@ -895,7 +897,7 @@ describe("wasm-module-parser", () => {
       makeSection(SEC_TYPE, typePayload),
       makeSection(SEC_IMPORT, importPayload)
     );
-    expect(() => parser.parse(wasm)).toThrow(WasmParseError);
+    expect(() => parser.parse(wasm)).toThrow(WasmParseErrorCtor);
   });
 
   it("throws WasmParseError on init expr with no end opcode (truncated)", () => {
@@ -906,26 +908,26 @@ describe("wasm-module-parser", () => {
       0x41, 42,  // i32.const 42 — but NO 0x0B terminator
     ];
     const wasm = makeWasm(makeSection(SEC_GLOBAL, globalPayload));
-    expect(() => parser.parse(wasm)).toThrow(WasmParseError);
+    expect(() => parser.parse(wasm)).toThrow(WasmParseErrorCtor);
   });
 
   it("throws WasmParseError on invalid table element type", () => {
     const tablePayload = [1, 0x6F, 0x00, 1]; // 0x6F = externref, not valid in WASM 1.0 here
     const wasm = makeWasm(makeSection(SEC_TABLE, tablePayload));
-    expect(() => parser.parse(wasm)).toThrow(WasmParseError);
+    expect(() => parser.parse(wasm)).toThrow(WasmParseErrorCtor);
   });
 
   it("throws WasmParseError on code body exceeding data bounds", () => {
     // Claim body size=50 but only provide 2 bytes
     const codePayload = [1, 50, 0, 0x0b]; // 1 body, size=50, but short
     const wasm = makeWasm(makeSection(SEC_CODE, codePayload));
-    expect(() => parser.parse(wasm)).toThrow(WasmParseError);
+    expect(() => parser.parse(wasm)).toThrow(WasmParseErrorCtor);
   });
 
   it("throws WasmParseError on truncated read (readByte at end)", () => {
     // A section whose payload is 0 bytes, but we declared count=1 (expects at least 1 byte)
     const startPayload: number[] = []; // start section with no bytes — but expected u32leb
     const wasm = makeWasm(makeSection(SEC_START, startPayload));
-    expect(() => parser.parse(wasm)).toThrow(WasmParseError);
+    expect(() => parser.parse(wasm)).toThrow(WasmParseErrorCtor);
   });
 });

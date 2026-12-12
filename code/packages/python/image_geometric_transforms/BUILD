@@ -1,4 +1,2 @@
-uv venv --quiet --clear
-uv pip install -e ../pixel_container --quiet
-uv pip install -e ".[dev]" --quiet
-.venv/bin/python -m pytest tests/ -v --cov=image_geometric_transforms --cov-report=term-missing --cov-fail-under=80
+# build-tool: deps=python/test-bootstrap,python/pixel_container
+PYTHONPATH="src:../test-bootstrap/src:../pixel_container/src" python3 tests/test_image_geometric_transforms.py

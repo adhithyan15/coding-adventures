@@ -1,3 +1,2 @@
-uv venv --quiet --clear
-uv pip install -e ../graph -e ../directed-graph -e ../grammar-tools -e ../lexer -e ../parser -e ../state-machine -e ../oct-lexer -e ".[dev]" --quiet
-.venv/bin/python -m pytest tests/ -v
+# build-tool: deps=python/directed-graph,python/grammar-tools,python/graph,python/lexer,python/oct-lexer,python/parser,python/state-machine
+PYTHONPATH="src:../test-bootstrap/src:../graph/src:../directed-graph/src:../grammar-tools/src:../lexer/src:../parser/src:../state-machine/src:../oct-lexer/src" python3 tests/test_oct_parser.py

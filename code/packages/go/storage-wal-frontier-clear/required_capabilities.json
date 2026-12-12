@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "package": "go/storage-wal-frontier-clear",
+  "capabilities": [],
+  "justification": "This package clears only an explicitly admitted WAL suffix through the sequential block device contract."
+}

@@ -2,7 +2,7 @@
  * autolink.test.ts — end-to-end autolinkHeadings transform.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import type { BlockNode, DocumentNode, InlineNode } from "@coding-adventures/document-ast";
 import { autolinkHeadings } from "../src/index.js";
 
@@ -245,8 +245,8 @@ describe("autolinkHeadings — reproducibility (FM03)", () => {
 describe("autolinkHeadings — security / hostile inputs", () => {
   it("heading text with script tag → slug stripped, no markup leaks", () => {
     const out = autolinkHeadings(doc(h(2, "<script>alert(1)</script>")));
-    expect(out[0]!.slug).toMatch(/^[a-z0-9-]+$/);
-    expect(out[0]!.anchorHref).toMatch(/^#[a-z0-9-]+$/);
+    expect(/^[a-z0-9-]+$/.test(out[0]!.slug)).toBe(true);
+    expect(/^#[a-z0-9-]+$/.test(out[0]!.anchorHref)).toBe(true);
     expect(out[0]!.slug).not.toContain("<");
     expect(out[0]!.slug).not.toContain(">");
   });
@@ -260,6 +260,6 @@ describe("autolinkHeadings — security / hostile inputs", () => {
     const out = autolinkHeadings(doc(h(2, `evil"onload=alert(1)//`)));
     expect(out[0]!.slug).not.toContain('"');
     expect(out[0]!.slug).not.toContain("=");
-    expect(out[0]!.slug).toMatch(/^[a-z0-9-]+$/);
+    expect(/^[a-z0-9-]+$/.test(out[0]!.slug)).toBe(true);
   });
 });

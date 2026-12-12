@@ -28,7 +28,7 @@ from __future__ import annotations
 import math
 from fractions import Fraction
 
-import pytest
+from _harness import importorskip
 from symbolic_ir import (
     ADD,
     DIV,
@@ -683,8 +683,6 @@ class TestPhase40_ApartTelescope:
         ``1/k² − 1/(k+1)²``.  The Phase 41/42 telescope detector
         (g(k) = 1/k² vanishes at ∞) closes the sum to ``g(1) = 1``.
         """
-        import pytest
-
         k_sq = IRApply(POW, (K, _int(2)))
         kp1_sq = IRApply(POW, (IRApply(ADD, (K, _int(1))), _int(2)))
         denom = IRApply(MUL, (k_sq, kp1_sq))
@@ -1010,7 +1008,7 @@ class TestPhase25_Macsyma:
     """Surface-syntax tests via the compiler + runtime stack."""
 
     def _run(self, src: str) -> IRNode:
-        pytest.importorskip(
+        importorskip(
             "macsyma_runtime",
             reason="macsyma-runtime not installed; skipping MACSYMA e2e test",
         )

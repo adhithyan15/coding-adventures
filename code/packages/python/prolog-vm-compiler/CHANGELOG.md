@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Migrated test runner from `pytest` / `pytest-cov` to `coding_adventures_test_bootstrap` TAP v14 runner (`tests/run_tests.py`).
 - Run standard stream aliases and richer accepted stream options through
   structured and bytecode VM paths, including `user_input`, `user_output`,
   `user_error`, `reposition/1`, `eof_action/1`, `buffer/1`, and

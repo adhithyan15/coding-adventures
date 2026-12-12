@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "package": "go/storage-wal-frontier-admission",
+  "capabilities": [],
+  "justification": "This package reads already-authenticated checkpoint, frontier, and WAL state through the sequential block device contract."
+}

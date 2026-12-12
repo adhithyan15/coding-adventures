@@ -4,6 +4,10 @@ All notable changes to this package will be documented in this file.
 
 ## [Unreleased]
 
+### Changed
+
+- Port test suite from `pytest` / `pytest-cov` to zero-dependency `coding_adventures_test_bootstrap` TAP v14 runner (`tests/test_micro_qr.py`).
+
 ### Fixed
 
 - Added `BUILD_windows`. The Unix `BUILD` calls `.venv/bin/python`, which does not

@@ -1,300 +1,321 @@
 -- Tests for coding_adventures.interrupt_handler
 -- Coverage target: 95%+
 
+package.path = table.concat({
+    "../src/?.lua",
+    "../src/?/init.lua",
+    "../../test_bootstrap/src/?.lua",
+    "../../test_bootstrap/src/?/init.lua",
+    package.path,
+}, ";")
+
+local tb = require("coding_adventures.test_bootstrap")
+local Harness = tb.Harness
+local Verdict = tb.Verdict
+local expect = tb.Expect.expect
+
 local IH = require("coding_adventures.interrupt_handler")
+
+local suite = Harness.Suite.new()
+
+local function test(id, fn)
+    suite:add(id, function(ctx)
+        local ok, err = pcall(fn, ctx)
+        if not ok then
+            if getmetatable(err) == tb.Expect.AssertionError then
+                return Verdict.fail("not-deep-equal", err.message)
+            end
+            error(err, 0)
+        end
+        return Verdict.pass()
+    end)
+end
 
 -- ============================================================================
 -- IDT tests
 -- ============================================================================
 
-describe("IDT", function()
-  it("creates empty IDT", function()
+test("IDT/creates_empty_idt", function()
     local idt = IH.IDT.new()
-    assert.are.equal(type(idt), "table")
-  end)
+    expect(type(idt)).to_be("table")
+end)
 
-  it("set_entry and get_entry round-trip", function()
+test("IDT/set_entry_and_get_entry_round_trip", function()
     local idt = IH.IDT.new()
     idt = idt:set_entry(32, { isr_address = 0x2000, present = true, privilege_level = 0 })
     local e = idt:get_entry(32)
-    assert.are.equal(e.isr_address, 0x2000)
-    assert.is_true(e.present)
-    assert.are.equal(e.privilege_level, 0)
-  end)
+    expect(e.isr_address).to_be(0x2000)
+    expect(e.present).to_be(true)
+    expect(e.privilege_level).to_be(0)
+end)
 
-  it("get_entry returns default for unset interrupt", function()
+test("IDT/get_entry_default_for_unset", function()
     local idt = IH.IDT.new()
     local e = idt:get_entry(5)
-    assert.are.equal(e.isr_address, 0)
-    assert.is_false(e.present)
-    assert.are.equal(e.privilege_level, 0)
-  end)
+    expect(e.isr_address).to_be(0)
+    expect(e.present).to_be(false)
+    expect(e.privilege_level).to_be(0)
+end)
 
-  it("set_entry is immutable — original unchanged", function()
+test("IDT/set_entry_is_immutable", function()
     local idt1 = IH.IDT.new()
     local idt2 = idt1:set_entry(10, { isr_address = 0x5000, present = true })
-    assert.are.equal(idt1:get_entry(10).present, false)
-    assert.are.equal(idt2:get_entry(10).isr_address, 0x5000)
-  end)
+    expect(idt1:get_entry(10).present).to_be(false)
+    expect(idt2:get_entry(10).isr_address).to_be(0x5000)
+end)
 
-  it("set_entry rejects out-of-range number", function()
+test("IDT/set_entry_rejects_out_of_range", function()
     local idt = IH.IDT.new()
-    assert.has_error(function() idt:set_entry(256, { isr_address = 0 }) end)
-    assert.has_error(function() idt:set_entry(-1, { isr_address = 0 }) end)
-  end)
+    expect(function() idt:set_entry(256, { isr_address = 0 }) end).to_throw()
+    expect(function() idt:set_entry(-1, { isr_address = 0 }) end).to_throw()
+end)
 
-  it("get_entry rejects out-of-range number", function()
+test("IDT/get_entry_rejects_out_of_range", function()
     local idt = IH.IDT.new()
-    assert.has_error(function() idt:get_entry(256) end)
-  end)
+    expect(function() idt:get_entry(256) end).to_throw()
+end)
 
-  it("set_entry overwrites existing entry", function()
+test("IDT/set_entry_overwrites_existing", function()
     local idt = IH.IDT.new()
     idt = idt:set_entry(0, { isr_address = 0x100, present = true })
     idt = idt:set_entry(0, { isr_address = 0x200, present = true })
-    assert.are.equal(idt:get_entry(0).isr_address, 0x200)
-  end)
+    expect(idt:get_entry(0).isr_address).to_be(0x200)
+end)
 
-  it("multiple entries coexist", function()
+test("IDT/multiple_entries_coexist", function()
     local idt = IH.IDT.new()
     for i = 0, 10 do
-      idt = idt:set_entry(i, { isr_address = i * 16, present = true })
+        idt = idt:set_entry(i, { isr_address = i * 16, present = true })
     end
     for i = 0, 10 do
-      assert.are.equal(idt:get_entry(i).isr_address, i * 16)
+        expect(idt:get_entry(i).isr_address).to_be(i * 16)
     end
-  end)
 end)
 
 -- ============================================================================
 -- ISRRegistry tests
 -- ============================================================================
 
-describe("ISRRegistry", function()
-  it("creates empty registry", function()
+test("ISRRegistry/creates_empty_registry", function()
     local r = IH.ISRRegistry.new()
-    assert.is_false(r:has_handler(0))
-  end)
+    expect(r:has_handler(0)).to_be(false)
+end)
 
-  it("register and has_handler", function()
+test("ISRRegistry/register_and_has_handler", function()
     local r = IH.ISRRegistry.new()
     r = r:register(32, function() end)
-    assert.is_true(r:has_handler(32))
-    assert.is_false(r:has_handler(33))
-  end)
+    expect(r:has_handler(32)).to_be(true)
+    expect(r:has_handler(33)).to_be(false)
+end)
 
-  it("dispatch calls handler with frame and kernel", function()
+test("ISRRegistry/dispatch_calls_handler_with_frame_and_kernel", function()
     local r = IH.ISRRegistry.new()
     local called_with = {}
     r = r:register(32, function(frame, kernel)
-      called_with.frame  = frame
-      called_with.kernel = kernel
-      return { ticks = kernel.ticks + 1 }
+        called_with.frame  = frame
+        called_with.kernel = kernel
+        return { ticks = kernel.ticks + 1 }
     end)
     local frame  = IH.Frame.new(0x1000, {}, 0, 32)
     local kernel = { ticks = 5 }
     local result = r:dispatch(32, frame, kernel)
-    assert.are.equal(result.ticks, 6)
-    assert.are.equal(called_with.frame.pc, 0x1000)
-  end)
+    expect(result.ticks).to_be(6)
+    expect(called_with.frame.pc).to_be(0x1000)
+end)
 
-  it("dispatch raises error when no handler registered", function()
+test("ISRRegistry/dispatch_errors_when_no_handler", function()
     local r = IH.ISRRegistry.new()
-    assert.has_error(function()
-      r:dispatch(99, IH.Frame.new(0, {}, 0, 99), {})
-    end)
-  end)
+    expect(function()
+        r:dispatch(99, IH.Frame.new(0, {}, 0, 99), {})
+    end).to_throw()
+end)
 
-  it("register is immutable", function()
+test("ISRRegistry/register_is_immutable", function()
     local r1 = IH.ISRRegistry.new()
     local r2 = r1:register(1, function() end)
-    assert.is_false(r1:has_handler(1))
-    assert.is_true(r2:has_handler(1))
-  end)
+    expect(r1:has_handler(1)).to_be(false)
+    expect(r2:has_handler(1)).to_be(true)
+end)
 
-  it("overwrite handler with re-register", function()
+test("ISRRegistry/overwrite_handler_on_reregister", function()
     local r = IH.ISRRegistry.new()
     r = r:register(5, function(_, k) return { v = k.v + 1 } end)
     r = r:register(5, function(_, k) return { v = k.v + 10 } end)
     local result = r:dispatch(5, IH.Frame.new(0, {}, 0, 5), { v = 0 })
-    assert.are.equal(result.v, 10)
-  end)
+    expect(result.v).to_be(10)
 end)
 
 -- ============================================================================
 -- Frame tests
 -- ============================================================================
 
-describe("Frame", function()
-  it("new creates frame with all fields", function()
+test("Frame/new_creates_with_all_fields", function()
     local f = IH.Frame.new(0xCAFE, { x1 = 42 }, 0xDEAD, 32)
-    assert.are.equal(f.pc, 0xCAFE)
-    assert.are.equal(f.registers.x1, 42)
-    assert.are.equal(f.mstatus, 0xDEAD)
-    assert.are.equal(f.mcause, 32)
-  end)
+    expect(f.pc).to_be(0xCAFE)
+    expect(f.registers.x1).to_be(42)
+    expect(f.mstatus).to_be(0xDEAD)
+    expect(f.mcause).to_be(32)
+end)
 
-  it("new defaults zeros for missing args", function()
+test("Frame/new_defaults_zeros", function()
     local f = IH.Frame.new()
-    assert.are.equal(f.pc, 0)
-    assert.are.equal(f.mstatus, 0)
-    assert.are.equal(f.mcause, 0)
-  end)
+    expect(f.pc).to_be(0)
+    expect(f.mstatus).to_be(0)
+    expect(f.mcause).to_be(0)
+end)
 
-  it("save_context is alias for new", function()
+test("Frame/save_context_alias_for_new", function()
     local regs = { pc = 0, sp = 0xFF }
     local f = IH.Frame.save_context(regs, 0x1000, 0x3, 32)
-    assert.are.equal(f.pc, 0x1000)
-    assert.are.equal(f.mstatus, 0x3)
-    assert.are.equal(f.mcause, 32)
-  end)
+    expect(f.pc).to_be(0x1000)
+    expect(f.mstatus).to_be(0x3)
+    expect(f.mcause).to_be(32)
+end)
 
-  it("restore_context returns registers, pc, mstatus", function()
+test("Frame/restore_context_returns_fields", function()
     local regs = { a0 = 7, a1 = 8 }
     local f = IH.Frame.new(0x2000, regs, 0xFF, 33)
     local r, pc, ms = f:restore_context()
-    assert.are.equal(pc, 0x2000)
-    assert.are.equal(ms, 0xFF)
-    assert.are.equal(r.a0, 7)
-  end)
+    expect(pc).to_be(0x2000)
+    expect(ms).to_be(0xFF)
+    expect(r.a0).to_be(7)
 end)
 
 -- ============================================================================
 -- Controller tests
 -- ============================================================================
 
-describe("Controller", function()
-  it("new creates controller with defaults", function()
+test("Controller/new_defaults", function()
     local c = IH.Controller.new()
-    assert.are.equal(c:pending_count(), 0)
-    assert.is_false(c:has_pending())
-    assert.are.equal(c:next_pending(), -1)
-    assert.is_true(c.enabled)
-  end)
+    expect(c:pending_count()).to_be(0)
+    expect(c:has_pending()).to_be(false)
+    expect(c:next_pending()).to_be(-1)
+    expect(c.enabled).to_be(true)
+end)
 
-  it("raise adds interrupt to pending", function()
-    local c = IH.Controller.new()
-    c = c:raise(32)
-    assert.are.equal(c:pending_count(), 1)
-  end)
-
-  it("raise is idempotent — duplicate ignored", function()
+test("Controller/raise_adds_pending", function()
     local c = IH.Controller.new()
     c = c:raise(32)
-    c = c:raise(32)
-    assert.are.equal(c:pending_count(), 1)
-  end)
+    expect(c:pending_count()).to_be(1)
+end)
 
-  it("raise sorts by priority (lower number = higher priority)", function()
+test("Controller/raise_is_idempotent", function()
+    local c = IH.Controller.new()
+    c = c:raise(32)
+    c = c:raise(32)
+    expect(c:pending_count()).to_be(1)
+end)
+
+test("Controller/raise_sorts_by_priority", function()
     local c = IH.Controller.new()
     c = c:raise(33)
     c = c:raise(32)
     c = c:raise(35)
-    assert.are.equal(c:next_pending(), 32)
-  end)
+    expect(c:next_pending()).to_be(32)
+end)
 
-  it("has_pending is true when interrupts queued and enabled", function()
+test("Controller/has_pending_when_queued_and_enabled", function()
     local c = IH.Controller.new()
     c = c:raise(10)
-    assert.is_true(c:has_pending())
-  end)
+    expect(c:has_pending()).to_be(true)
+end)
 
-  it("has_pending is false when disabled", function()
+test("Controller/has_pending_false_when_disabled", function()
     local c = IH.Controller.new()
     c = c:raise(10)
     c = c:disable()
-    assert.is_false(c:has_pending())
-  end)
+    expect(c:has_pending()).to_be(false)
+end)
 
-  it("next_pending returns -1 when disabled", function()
+test("Controller/next_pending_negative_one_when_disabled", function()
     local c = IH.Controller.new()
     c = c:raise(5)
     c = c:disable()
-    assert.are.equal(c:next_pending(), -1)
-  end)
+    expect(c:next_pending()).to_be(-1)
+end)
 
-  it("acknowledge removes interrupt from pending", function()
+test("Controller/acknowledge_removes_pending", function()
     local c = IH.Controller.new()
     c = c:raise(32):raise(33)
     c = c:acknowledge(32)
-    assert.are.equal(c:pending_count(), 1)
-    assert.are.equal(c:next_pending(), 33)
-  end)
+    expect(c:pending_count()).to_be(1)
+    expect(c:next_pending()).to_be(33)
+end)
 
-  it("enable/disable toggles global interrupt flag", function()
+test("Controller/enable_disable_toggles_flag", function()
     local c = IH.Controller.new()
     c = c:disable()
-    assert.is_false(c.enabled)
+    expect(c.enabled).to_be(false)
     c = c:enable()
-    assert.is_true(c.enabled)
-  end)
+    expect(c.enabled).to_be(true)
+end)
 
-  it("set_mask masks an IRQ line", function()
+test("Controller/set_mask_masks_irq", function()
     local c = IH.Controller.new()
     c = c:raise(0)
     c = c:set_mask(0, true)
-    assert.is_false(c:has_pending())
-    assert.are.equal(c:next_pending(), -1)
-  end)
+    expect(c:has_pending()).to_be(false)
+    expect(c:next_pending()).to_be(-1)
+end)
 
-  it("set_mask unmask restores IRQ", function()
+test("Controller/set_mask_unmask_restores_irq", function()
     local c = IH.Controller.new()
     c = c:raise(1)
     c = c:set_mask(1, true)
-    assert.is_false(c:has_pending())
+    expect(c:has_pending()).to_be(false)
     c = c:set_mask(1, false)
-    assert.is_true(c:has_pending())
-  end)
+    expect(c:has_pending()).to_be(true)
+end)
 
-  it("is_masked returns true/false correctly", function()
+test("Controller/is_masked_returns_bool", function()
     local c = IH.Controller.new()
-    assert.is_false(c:is_masked(5))
+    expect(c:is_masked(5)).to_be(false)
     c = c:set_mask(5, true)
-    assert.is_true(c:is_masked(5))
-  end)
+    expect(c:is_masked(5)).to_be(true)
+end)
 
-  it("is_masked returns false for numbers > 31", function()
+test("Controller/is_masked_false_above_31", function()
     local c = IH.Controller.new()
-    assert.is_false(c:is_masked(32))
-    assert.is_false(c:is_masked(100))
-  end)
+    expect(c:is_masked(32)).to_be(false)
+    expect(c:is_masked(100)).to_be(false)
+end)
 
-  it("set_mask no-ops for numbers > 31", function()
+test("Controller/set_mask_noop_above_31", function()
     local c = IH.Controller.new()
     local c2 = c:set_mask(32, true)
-    assert.are.equal(c2.mask_register, c.mask_register)
-  end)
+    expect(c2.mask_register).to_be(c.mask_register)
+end)
 
-  it("clear_all empties pending queue", function()
+test("Controller/clear_all_empties_pending", function()
     local c = IH.Controller.new()
     c = c:raise(10):raise(20):raise(30)
     c = c:clear_all()
-    assert.are.equal(c:pending_count(), 0)
-    assert.is_false(c:has_pending())
-  end)
+    expect(c:pending_count()).to_be(0)
+    expect(c:has_pending()).to_be(false)
+end)
 
-  it("dispatch calls ISR and acknowledges interrupt", function()
+test("Controller/dispatch_calls_isr_and_acknowledges", function()
     local c = IH.Controller.new()
-    c = c:register(32, function(frame, kernel)
-      return { ticks = kernel.ticks + 1 }
+    c = c:register(32, function(_, kernel)
+        return { ticks = kernel.ticks + 1 }
     end)
     c = c:raise(32)
     local frame  = IH.Frame.new(0x1000, {}, 0, 32)
     local kernel = { ticks = 0 }
     local c2, k2 = c:dispatch(frame, kernel)
-    assert.are.equal(k2.ticks, 1)
-    assert.are.equal(c2:pending_count(), 0)
-  end)
+    expect(k2.ticks).to_be(1)
+    expect(c2:pending_count()).to_be(0)
+end)
 
-  it("dispatch returns unchanged state when no pending", function()
+test("Controller/dispatch_unchanged_when_none_pending", function()
     local c = IH.Controller.new()
     local frame  = IH.Frame.new(0, {}, 0, 0)
     local kernel = { x = 99 }
-    local c2, k2 = c:dispatch(frame, kernel)
-    assert.are.equal(k2.x, 99)
-  end)
+    local _, k2 = c:dispatch(frame, kernel)
+    expect(k2.x).to_be(99)
+end)
 
-  it("dispatch handles priority — dispatches lowest number first", function()
+test("Controller/dispatch_priority_lowest_first", function()
     local order = {}
     local c = IH.Controller.new()
     c = c:register(32, function(_, k) table.insert(order, 32); return k end)
@@ -304,41 +325,42 @@ describe("Controller", function()
     local k = {}
     c, k = c:dispatch(frame, k)
     c, k = c:dispatch(frame, k)
-    assert.are.same(order, { 32, 33 })
-  end)
+    expect(order).to_equal({ 32, 33 })
+end)
 
-  it("nested interrupt scenario: raise during dispatch", function()
+test("Controller/nested_interrupt_raise_during_dispatch", function()
     -- While handling IRQ 32, the handler raises IRQ 33
     local handled = {}
     local c = IH.Controller.new()
     c = c:register(32, function(_, k)
-      table.insert(handled, 32)
-      k.ctrl = k.ctrl:raise(33)
-      return k
+        table.insert(handled, 32)
+        k.ctrl = k.ctrl:raise(33)
+        return k
     end)
     c = c:register(33, function(_, k)
-      table.insert(handled, 33)
-      return k
+        table.insert(handled, 33)
+        return k
     end)
     c = c:raise(32)
     local frame = IH.Frame.new(0, {}, 0, 0)
     local k = { ctrl = c }
     c, k = c:dispatch(frame, k)
     -- Now dispatch the nested 33 from k.ctrl
-    c2, k = k.ctrl:dispatch(frame, k)
-    assert.are.same(handled, { 32, 33 })
-  end)
+    local _, _ = k.ctrl:dispatch(frame, k)
+    expect(handled).to_equal({ 32, 33 })
+end)
 
-  it("register convenience wrapper", function()
+test("Controller/register_convenience_wrapper", function()
     local c = IH.Controller.new()
     c = c:register(5, function(_, k) return k end)
-    assert.is_true(c.registry:has_handler(5))
-  end)
+    expect(c.registry:has_handler(5)).to_be(true)
+end)
 
-  it("immutability: raise does not mutate original", function()
+test("Controller/immutability_raise", function()
     local c1 = IH.Controller.new()
     local c2 = c1:raise(10)
-    assert.are.equal(c1:pending_count(), 0)
-    assert.are.equal(c2:pending_count(), 1)
-  end)
+    expect(c1:pending_count()).to_be(0)
+    expect(c2:pending_count()).to_be(1)
 end)
+
+os.exit(Harness.run_main(suite), true)

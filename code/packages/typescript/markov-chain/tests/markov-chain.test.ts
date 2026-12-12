@@ -20,7 +20,7 @@
  * 10. Multi-train     — two train() calls accumulate counts
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { MarkovChain } from "../src/index.js";
 
 // ---------------------------------------------------------------------------
@@ -352,7 +352,7 @@ describe("Test 9 — Unknown state throws", () => {
   it("error message mentions the unknown state", () => {
     const chain = new MarkovChain();
     chain.train(["A", "B"]);
-    expect(() => chain.nextState("Z")).toThrowError(/Z/);
+    expect(() => chain.nextState("Z")).toThrow(/Z/);
   });
 
   it("generate throws if start state is unknown", () => {

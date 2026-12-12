@@ -118,10 +118,7 @@ CMP06: brotli         ← [YOU ARE HERE]
 ## Development
 
 ```bash
-uv venv .venv --no-project --clear
-uv pip install --python .venv ../heap ../huffman-tree
-uv pip install --python .venv -e .[dev]
-.venv/bin/python -m pytest tests/ -v
+PYTHONPATH="src:../test-bootstrap/src:../heap/src:../huffman-tree/src" python3 tests/test_brotli.py
 ```
 
 ## Performance

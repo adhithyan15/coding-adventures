@@ -1,3 +1,7 @@
+---
+category: Testing & coverage
+---
+
 # A deletion regex must be verified on its OUTPUT, not on the token's absence
 
 Removing nine cross-volume lesson ids (`TE-C29`, `AR-C27`, …) from prose, I checked the

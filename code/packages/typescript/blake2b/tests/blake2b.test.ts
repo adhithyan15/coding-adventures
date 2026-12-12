@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { Blake2bHasher, blake2b, blake2bHex } from "../src/index";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
+import { Blake2bHasher, blake2b, blake2bHex } from "../src/index.js";
 
 // All expected values in this file are pre-computed from Python's
 // hashlib.blake2b, which wraps the reference implementation.  The same KATs
@@ -86,11 +86,13 @@ const sizeKATs: Array<[number, string]> = [
 ];
 
 describe("block-boundary sizes", () => {
-  it.each(sizeKATs)("size %d", (size, want) => {
-    const data = new Uint8Array(size);
-    for (let i = 0; i < size; i++) data[i] = (i * 7 + 3) & 0xff;
-    expect(blake2bHex(data)).toBe(want);
-  });
+  for (const [size, want] of sizeKATs) {
+    it(`size ${size}`, () => {
+      const data = new Uint8Array(size);
+      for (let i = 0; i < size; i++) data[i] = (i * 7 + 3) & 0xff;
+      expect(blake2bHex(data)).toBe(want);
+    });
+  }
 });
 
 // ----------------------------------------------------------------------
@@ -107,11 +109,13 @@ describe("digest sizes", () => {
     [48, "b7c81b228b6bd912930e8f0b5387989691c1cee1e65aade4da3b86a3c9f678fc8018f6ed9e2906720c8d2a3aeda9c03d"],
     [64, "a8add4bdddfd93e4877d2746e62817b116364a1fa7bc148d95090bc7333b3673f82401cf7aa2e4cb1ecd90296e3f14cb5413f8ed77be73045b13914cdcd6a918"],
   ];
-  it.each(cases)("digestSize %d", (ds, want) => {
-    const out = blake2b(data, { digestSize: ds });
-    expect(out.length).toBe(ds);
-    expect(hex(out)).toBe(want);
-  });
+  for (const [ds, want] of cases) {
+    it(`digestSize ${ds}`, () => {
+      const out = blake2b(data, { digestSize: ds });
+      expect(out.length).toBe(ds);
+      expect(hex(out)).toBe(want);
+    });
+  }
 });
 
 // ----------------------------------------------------------------------
@@ -126,10 +130,12 @@ describe("keyed", () => {
     [32, "88a78036d5890e91b5e3d70ba4738d2be302b76e0857d8ee029dc56dfa04fe67"],
     [64, "df7eab2ec9135ab8c58f48c288cdc873bac245a7fa46ca9f047cab672bd1eabb"],
   ];
-  it.each(cases)("keyLen %d", (keyLen, want) => {
-    const key = bytesFromRange(1, keyLen + 1);
-    expect(blake2bHex(data, { key, digestSize: 32 })).toBe(want);
-  });
+  for (const [keyLen, want] of cases) {
+    it(`keyLen ${keyLen}`, () => {
+      const key = bytesFromRange(1, keyLen + 1);
+      expect(blake2bHex(data, { key, digestSize: 32 })).toBe(want);
+    });
+  }
 });
 
 it("salt and personal", () => {
@@ -206,21 +212,33 @@ describe("streaming", () => {
 // Argument validation
 // ----------------------------------------------------------------------
 
+function expectRangeError(fn: () => unknown): void {
+  let caught: unknown;
+  try {
+    fn();
+  } catch (err) {
+    caught = err;
+  }
+  expect(caught instanceof RangeError).toBe(true);
+}
+
 describe("validation", () => {
-  it.each([0, -1, 65, 100, 1.5, NaN])("rejects digestSize=%s", (bad) => {
-    expect(() => blake2b(new Uint8Array(0), { digestSize: bad })).toThrow(RangeError);
-  });
+  for (const bad of [0, -1, 65, 100, 1.5, NaN]) {
+    it(`rejects digestSize=${bad}`, () => {
+      expectRangeError(() => blake2b(new Uint8Array(0), { digestSize: bad }));
+    });
+  }
 
   it("rejects key > 64 bytes", () => {
-    expect(() => blake2b(new Uint8Array(0), { key: new Uint8Array(65) })).toThrow(RangeError);
+    expectRangeError(() => blake2b(new Uint8Array(0), { key: new Uint8Array(65) }));
   });
 
   it("rejects salt of wrong length", () => {
-    expect(() => blake2b(new Uint8Array(0), { salt: new Uint8Array(8) })).toThrow(RangeError);
+    expectRangeError(() => blake2b(new Uint8Array(0), { salt: new Uint8Array(8) }));
   });
 
   it("rejects personal of wrong length", () => {
-    expect(() => blake2b(new Uint8Array(0), { personal: new Uint8Array(20) })).toThrow(RangeError);
+    expectRangeError(() => blake2b(new Uint8Array(0), { personal: new Uint8Array(20) }));
   });
 
   it("accepts max-length 64-byte key", () => {

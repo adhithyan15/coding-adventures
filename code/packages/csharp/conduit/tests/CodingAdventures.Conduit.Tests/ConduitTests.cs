@@ -1,4 +1,4 @@
-// ConduitTests.cs — 35 tests for CodingAdventures.Conduit (WEB15)
+// ConduitTests.cs — 36 Level 0 TAP v14 tests for CodingAdventures.Conduit (WEB15)
 //
 // Tests are organised in four groups:
 //   1. Response unit tests        — pure managed code, no native library
@@ -10,254 +10,439 @@
 // ─────────────
 // A 30-second System.Threading.Timer fires Environment.Exit(1) to prevent the
 // test run from hanging in CI if a deadlock occurs. The timer is cancelled once
-// all E2E tests complete (ServerFixture.Dispose).
+// the E2E fixture is disposed at the end of Main.
 
 using System.Net;
 using System.Text;
 using System.Text.Json;
 using CodingAdventures.Conduit;
-using Xunit;
+using CodingAdventures.TestBootstrap.L0;
+using static CodingAdventures.TestBootstrap.L0.Assertions;
 
 namespace CodingAdventures.Conduit.Tests;
 
-// ═══════════════════════════════════════════════════════════════════════════════
-// GROUP 1 — Response unit tests (pure managed; native library NOT required)
-// ═══════════════════════════════════════════════════════════════════════════════
-
-public sealed class ResponseUnitTests
+/// <summary>
+/// Standalone Level 0 TAP v14 test runner for <see cref="CodingAdventures.Conduit"/>.
+/// Exercises response factories, native handle management, server lifecycle,
+/// and end-to-end HTTP routing without external test framework dependencies.
+/// </summary>
+public static class ConduitTests
 {
-    [Fact]
-    public void Html_DefaultStatus_Is200()
+    public static int Main(string[] args)
     {
-        var r = Response.Html("<p>hi</p>");
-        Assert.Equal(200, r.Status);
-    }
-
-    [Fact]
-    public void Html_SetsContentTypeHeader()
-    {
-        var r = Response.Html("<p>hi</p>");
-        Assert.Contains(r.Headers, h =>
-            h.Name == "content-type" &&
-            h.Value.StartsWith("text/html"));
-    }
-
-    [Fact]
-    public void Html_ExplicitStatus()
-    {
-        var r = Response.Html("<p>created</p>", 201);
-        Assert.Equal(201, r.Status);
-    }
-
-    [Fact]
-    public void Json_SetsContentTypeHeader()
-    {
-        var r = Response.Json("{}", 200);
-        Assert.Contains(r.Headers, h =>
-            h.Name == "content-type" &&
-            h.Value == "application/json");
-    }
-
-    [Fact]
-    public void Text_SetsContentTypeHeader()
-    {
-        var r = Response.Text("hello");
-        Assert.Contains(r.Headers, h =>
-            h.Name == "content-type" &&
-            h.Value.StartsWith("text/plain"));
-    }
-
-    [Fact]
-    public void Respond_PreservesArbitraryHeaders()
-    {
-        var r = Response.Respond(418, "teapot",
-            ("x-custom", "value1"),
-            ("x-other", "value2"));
-        Assert.Equal(418, r.Status);
-        Assert.Equal("teapot", r.Body);
-        Assert.Contains(r.Headers, h => h.Name == "x-custom" && h.Value == "value1");
-        Assert.Contains(r.Headers, h => h.Name == "x-other"  && h.Value == "value2");
-    }
-
-    [Fact]
-    public void Redirect_Default302WithLocation()
-    {
-        var r = Response.Redirect("/new-path");
-        Assert.Equal(302, r.Status);
-        Assert.Contains(r.Headers, h =>
-            h.Name == "location" && h.Value == "/new-path");
-    }
-
-    [Fact]
-    public void Redirect_RejectsCR()
-    {
-        Assert.Throws<ArgumentException>(() => Response.Redirect("/path\r\nX-Injected: bad"));
-    }
-
-    [Fact]
-    public void Redirect_RejectsLF()
-    {
-        Assert.Throws<ArgumentException>(() => Response.Redirect("/path\nX-Injected: bad"));
-    }
-}
-
-// ═══════════════════════════════════════════════════════════════════════════════
-// GROUP 2 — Application unit tests (native library required)
-// ═══════════════════════════════════════════════════════════════════════════════
-
-public sealed class ApplicationUnitTests
-{
-    [Fact]
-    public void SetAndGetSetting_RoundTrip()
-    {
-        using var app = new Application();
-        app.Set("key", "value");
-        Assert.Equal("value", app.GetSetting("key"));
-    }
-
-    [Fact]
-    public void GetSetting_MissingKey_ReturnsNull()
-    {
-        using var app = new Application();
-        Assert.Null(app.GetSetting("nonexistent-key-xyz"));
-    }
-
-    [Fact]
-    public void Get_ReturnsSameApplicationForChaining()
-    {
-        using var app = new Application();
-        var result = app.Get("/", req => Response.Text("ok"));
-        Assert.Same(app, result);
-    }
-
-    [Fact]
-    public void Before_ReturnsSameApplicationForChaining()
-    {
-        using var app = new Application();
-        var result = app.Before(req => null);
-        Assert.Same(app, result);
-    }
-
-    [Fact]
-    public void After_ReturnsSameApplicationForChaining()
-    {
-        using var app = new Application();
-        var result = app.After((req, resp) => resp);
-        Assert.Same(app, result);
-    }
-
-    [Fact]
-    public void NotFound_ReturnsSameApplicationForChaining()
-    {
-        using var app = new Application();
-        var result = app.NotFound(req => Response.Text("not found", 404));
-        Assert.Same(app, result);
-    }
-
-    [Fact]
-    public void OnError_ReturnsSameApplicationForChaining()
-    {
-        using var app = new Application();
-        var result = app.OnError(req => Response.Text("error", 500));
-        Assert.Same(app, result);
-    }
-
-    // Disposing an Application must release each registered GCHandle exactly
-    // once (Rust's CtxFree does it). The old Dispose freed them a second time,
-    // which .NET does not detect: the slot went back to the handle table twice,
-    // so the next two GCHandle.Alloc calls returned the *same* handle and a
-    // trampoline could dispatch to the wrong delegate (the intermittent wrong
-    // statuses and "Test host process crashed" this suite used to show).
-    [Fact]
-    public void Dispose_ReleasesEachHandlerHandleExactlyOnce()
-    {
-        for (var i = 0; i < 8; i++)
+        try
         {
-            using (var app = new Application())
-            {
-                app.Get("/", req => Response.Text("ok"));
-            }
+            Console.OutputEncoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
+        }
+        catch (IOException)
+        {
+            // RunMain reports unusable standard output cleanly.
+        }
 
-            var a = System.Runtime.InteropServices.GCHandle.Alloc(new object());
-            var b = System.Runtime.InteropServices.GCHandle.Alloc(new object());
-            try
-            {
-                Assert.NotEqual(
-                    System.Runtime.InteropServices.GCHandle.ToIntPtr(a),
-                    System.Runtime.InteropServices.GCHandle.ToIntPtr(b));
-            }
-            finally
-            {
-                a.Free();
-                b.Free();
-            }
+        ServerFixture? e2eFixture = null;
+        ServerFixture GetFixture() => e2eFixture ??= new ServerFixture();
+
+        try
+        {
+            return RunMain.Run(BuildSuite(GetFixture), args);
+        }
+        finally
+        {
+            e2eFixture?.Dispose();
         }
     }
 
-    [Fact]
-    public void MultipleSet_LastValueWins()
+    public static Suite BuildSuite(Func<ServerFixture>? fixtureProvider = null)
     {
-        using var app = new Application();
-        app.Set("key", "first");
-        app.Set("key", "second");
-        Assert.Equal("second", app.GetSetting("key"));
-    }
+        Suite suite = new();
 
-    [Fact]
-    public void GetSetting_AfterBind_Throws()
-    {
-        var app = new Application();
-        app.Get("/", req => Response.Text("ok"));
-        using var server = app.Bind("127.0.0.1", 0);
-        Assert.Throws<InvalidOperationException>(() => app.GetSetting("x"));
+        ServerFixture? ownedFixture = null;
+        ServerFixture GetFixture() => fixtureProvider is not null
+            ? fixtureProvider()
+            : (ownedFixture ??= new ServerFixture());
+
+        // ═══════════════════════════════════════════════════════════════════════
+        // GROUP 1 — Response unit tests (pure managed; native library NOT required)
+        // ═══════════════════════════════════════════════════════════════════════
+
+        suite.Add("conduit/response/html-default-status-is-200", _ =>
+        {
+            var r = Response.Html("<p>hi</p>");
+            Expect(r.Status).ToBe(200);
+            return Verdict.Pass;
+        });
+
+        suite.Add("conduit/response/html-sets-content-type-header", _ =>
+        {
+            var r = Response.Html("<p>hi</p>");
+            Expect(r.Headers.Any(h =>
+                h.Name == "content-type" &&
+                h.Value.StartsWith("text/html", StringComparison.Ordinal))).ToBeTrue();
+            return Verdict.Pass;
+        });
+
+        suite.Add("conduit/response/html-explicit-status", _ =>
+        {
+            var r = Response.Html("<p>created</p>", 201);
+            Expect(r.Status).ToBe(201);
+            return Verdict.Pass;
+        });
+
+        suite.Add("conduit/response/json-sets-content-type-header", _ =>
+        {
+            var r = Response.Json("{}", 200);
+            Expect(r.Headers.Any(h =>
+                h.Name == "content-type" &&
+                h.Value == "application/json")).ToBeTrue();
+            return Verdict.Pass;
+        });
+
+        suite.Add("conduit/response/text-sets-content-type-header", _ =>
+        {
+            var r = Response.Text("hello");
+            Expect(r.Headers.Any(h =>
+                h.Name == "content-type" &&
+                h.Value.StartsWith("text/plain", StringComparison.Ordinal))).ToBeTrue();
+            return Verdict.Pass;
+        });
+
+        suite.Add("conduit/response/respond-preserves-arbitrary-headers", _ =>
+        {
+            var r = Response.Respond(418, "teapot",
+                ("x-custom", "value1"),
+                ("x-other", "value2"));
+            Expect(r.Status).ToBe(418);
+            Expect(r.Body).ToBe("teapot");
+            Expect(r.Headers.Any(h => h.Name == "x-custom" && h.Value == "value1")).ToBeTrue();
+            Expect(r.Headers.Any(h => h.Name == "x-other" && h.Value == "value2")).ToBeTrue();
+            return Verdict.Pass;
+        });
+
+        suite.Add("conduit/response/redirect-default-302-with-location", _ =>
+        {
+            var r = Response.Redirect("/new-path");
+            Expect(r.Status).ToBe(302);
+            Expect(r.Headers.Any(h =>
+                h.Name == "location" && h.Value == "/new-path")).ToBeTrue();
+            return Verdict.Pass;
+        });
+
+        suite.Add("conduit/response/redirect-rejects-cr", _ =>
+        {
+            Expect(() => Response.Redirect("/path\r\nX-Injected: bad")).ToThrow<ArgumentException>();
+            return Verdict.Pass;
+        });
+
+        suite.Add("conduit/response/redirect-rejects-lf", _ =>
+        {
+            Expect(() => Response.Redirect("/path\nX-Injected: bad")).ToThrow<ArgumentException>();
+            return Verdict.Pass;
+        });
+
+        // ═══════════════════════════════════════════════════════════════════════
+        // GROUP 2 — Application unit tests (native library required)
+        // ═══════════════════════════════════════════════════════════════════════
+
+        suite.Add("conduit/application/set-and-get-setting-round-trip", _ =>
+        {
+            using var app = new Application();
+            app.Set("key", "value");
+            Expect(app.GetSetting("key")).ToBe("value");
+            return Verdict.Pass;
+        });
+
+        suite.Add("conduit/application/get-setting-missing-key-returns-null", _ =>
+        {
+            using var app = new Application();
+            Expect(app.GetSetting("nonexistent-key-xyz")).ToBeNull();
+            return Verdict.Pass;
+        });
+
+        suite.Add("conduit/application/get-returns-same-application-for-chaining", _ =>
+        {
+            using var app = new Application();
+            var result = app.Get("/", req => Response.Text("ok"));
+            Expect(ReferenceEquals(app, result)).ToBeTrue();
+            return Verdict.Pass;
+        });
+
+        suite.Add("conduit/application/before-returns-same-application-for-chaining", _ =>
+        {
+            using var app = new Application();
+            var result = app.Before(req => null);
+            Expect(ReferenceEquals(app, result)).ToBeTrue();
+            return Verdict.Pass;
+        });
+
+        suite.Add("conduit/application/after-returns-same-application-for-chaining", _ =>
+        {
+            using var app = new Application();
+            var result = app.After((req, resp) => resp);
+            Expect(ReferenceEquals(app, result)).ToBeTrue();
+            return Verdict.Pass;
+        });
+
+        suite.Add("conduit/application/not-found-returns-same-application-for-chaining", _ =>
+        {
+            using var app = new Application();
+            var result = app.NotFound(req => Response.Text("not found", 404));
+            Expect(ReferenceEquals(app, result)).ToBeTrue();
+            return Verdict.Pass;
+        });
+
+        suite.Add("conduit/application/on-error-returns-same-application-for-chaining", _ =>
+        {
+            using var app = new Application();
+            var result = app.OnError(req => Response.Text("error", 500));
+            Expect(ReferenceEquals(app, result)).ToBeTrue();
+            return Verdict.Pass;
+        });
+
+        // Disposing an Application must release each registered GCHandle exactly
+        // once (Rust's CtxFree does it). The old Dispose freed them a second time,
+        // which .NET does not detect: the slot went back to the handle table twice,
+        // so the next two GCHandle.Alloc calls returned the *same* handle and a
+        // trampoline could dispatch to the wrong delegate (the intermittent wrong
+        // statuses and "Test host process crashed" this suite used to show).
+        suite.Add("conduit/application/dispose-releases-each-handler-handle-exactly-once", _ =>
+        {
+            for (var i = 0; i < 8; i++)
+            {
+                using (var app = new Application())
+                {
+                    app.Get("/", req => Response.Text("ok"));
+                }
+
+                var a = System.Runtime.InteropServices.GCHandle.Alloc(new object());
+                var b = System.Runtime.InteropServices.GCHandle.Alloc(new object());
+                try
+                {
+                    Expect(System.Runtime.InteropServices.GCHandle.ToIntPtr(a))
+                        .Not.ToBe(System.Runtime.InteropServices.GCHandle.ToIntPtr(b));
+                }
+                finally
+                {
+                    a.Free();
+                    b.Free();
+                }
+            }
+
+            return Verdict.Pass;
+        });
+
+        suite.Add("conduit/application/multiple-set-last-value-wins", _ =>
+        {
+            using var app = new Application();
+            app.Set("key", "first");
+            app.Set("key", "second");
+            Expect(app.GetSetting("key")).ToBe("second");
+            return Verdict.Pass;
+        });
+
+        suite.Add("conduit/application/get-setting-after-bind-throws", _ =>
+        {
+            var app = new Application();
+            app.Get("/", req => Response.Text("ok"));
+            using var server = app.Bind("127.0.0.1", 0);
+            Expect(() => app.GetSetting("x")).ToThrow<InvalidOperationException>();
+            return Verdict.Pass;
+        });
+
+        // ═══════════════════════════════════════════════════════════════════════
+        // GROUP 3 — Server lifecycle tests
+        // ═══════════════════════════════════════════════════════════════════════
+
+        suite.Add("conduit/lifecycle/bind-returns-server-with-positive-port", _ =>
+        {
+            var app = new Application();
+            app.Get("/", req => Response.Text("ok"));
+            using var server = app.Bind("127.0.0.1", 0);
+            Expect(server.LocalPort).ToBeGreaterThan(0);
+            return Verdict.Pass;
+        });
+
+        suite.Add("conduit/lifecycle/is-running-true-after-serve-background", _ =>
+        {
+            var app = new Application();
+            app.Get("/", req => Response.Text("ok"));
+            using var server = app.Bind("127.0.0.1", 0);
+            server.ServeBackground();
+            Expect(server.IsRunning).ToBeTrue();
+            return Verdict.Pass;
+        });
+
+        suite.Add("conduit/lifecycle/dispose-stops-running-server", _ =>
+        {
+            Server srv;
+            var app = new Application();
+            app.Get("/", req => Response.Text("ok"));
+            srv = app.Bind("127.0.0.1", 0);
+            srv.ServeBackground();
+            srv.Dispose();
+            Expect(srv.IsRunning).ToBeFalse();
+            return Verdict.Pass;
+        });
+
+        // ═══════════════════════════════════════════════════════════════════════
+        // GROUP 4 — End-to-end HTTP tests
+        // ═══════════════════════════════════════════════════════════════════════
+
+        suite.Add("conduit/e2e/root-returns-html", _ =>
+        {
+            var fx = GetFixture();
+            var resp = fx.Http.GetAsync("/").GetAwaiter().GetResult();
+            Expect(resp.StatusCode).ToBe(HttpStatusCode.OK);
+            var body = resp.Content.ReadAsStringAsync().GetAwaiter().GetResult();
+            Expect(body).ToContain("Hello from conduit-test");
+            return Verdict.Pass;
+        });
+
+        suite.Add("conduit/e2e/route-param-json-response-contains-id", _ =>
+        {
+            var fx = GetFixture();
+            var resp = fx.Http.GetAsync("/api/42").GetAwaiter().GetResult();
+            Expect(resp.StatusCode).ToBe(HttpStatusCode.OK);
+            var body = resp.Content.ReadAsStringAsync().GetAwaiter().GetResult();
+            using var doc = JsonDocument.Parse(body);
+            Expect(doc.RootElement.GetProperty("id").GetString()).ToBe("42");
+            return Verdict.Pass;
+        });
+
+        suite.Add("conduit/e2e/post-echo-reflects-body", _ =>
+        {
+            var fx = GetFixture();
+            var content = new StringContent(
+                "{\"hello\":\"world\"}", Encoding.UTF8, "application/json");
+            var resp = fx.Http.PostAsync("/api/echo", content).GetAwaiter().GetResult();
+            Expect(resp.StatusCode).ToBe(HttpStatusCode.OK);
+            var body = resp.Content.ReadAsStringAsync().GetAwaiter().GetResult();
+            Expect(body).ToContain("hello");
+            return Verdict.Pass;
+        });
+
+        suite.Add("conduit/e2e/query-param-round-trip", _ =>
+        {
+            var fx = GetFixture();
+            var resp = fx.Http.GetAsync("/search?q=dotnet").GetAwaiter().GetResult();
+            Expect(resp.StatusCode).ToBe(HttpStatusCode.OK);
+            var body = resp.Content.ReadAsStringAsync().GetAwaiter().GetResult();
+            using var doc = JsonDocument.Parse(body);
+            Expect(doc.RootElement.GetProperty("query").GetString()).ToBe("dotnet");
+            return Verdict.Pass;
+        });
+
+        suite.Add("conduit/e2e/before-filter-maintenance-route-returns-503", _ =>
+        {
+            var fx = GetFixture();
+            var resp = fx.Http.GetAsync("/maintenance").GetAwaiter().GetResult();
+            Expect(resp.StatusCode).ToBe(HttpStatusCode.ServiceUnavailable);
+            return Verdict.Pass;
+        });
+
+        suite.Add("conduit/e2e/before-filter-normal-route-passes-through", _ =>
+        {
+            // Before-filter only blocks /maintenance; all other routes should work.
+            var fx = GetFixture();
+            var resp = fx.Http.GetAsync("/").GetAwaiter().GetResult();
+            Expect(resp.StatusCode).ToBe(HttpStatusCode.OK);
+            return Verdict.Pass;
+        });
+
+        suite.Add("conduit/e2e/after-hook-stamps-x-served-by-header", _ =>
+        {
+            var fx = GetFixture();
+            var resp = fx.Http.GetAsync("/").GetAwaiter().GetResult();
+            Expect(resp.Headers.TryGetValues("x-served-by", out var vals)).ToBeTrue();
+            Expect(vals!.Contains("conduit-test/0.1.0")).ToBeTrue();
+            return Verdict.Pass;
+        });
+
+        suite.Add("conduit/e2e/after-hook-applies-to-all-routes", ctx =>
+        {
+            _ = ctx;
+            // After-hook must run even on 404 responses.
+            var fx = GetFixture();
+            var resp = fx.Http.GetAsync("/nonexistent-path-abc").GetAwaiter().GetResult();
+            Expect(resp.Headers.TryGetValues("x-served-by", out _)).ToBeTrue();
+            return Verdict.Pass;
+        });
+
+        suite.Add("conduit/e2e/redirect-returns-302-with-location-header", _ =>
+        {
+            // Disable auto-redirect to observe the 3xx.
+            var fx = GetFixture();
+            var handler = new HttpClientHandler { AllowAutoRedirect = false };
+            using var client = new HttpClient(handler) { BaseAddress = new Uri(fx.BaseUrl) };
+            var resp = client.GetAsync("/redirect").GetAwaiter().GetResult();
+            Expect(resp.StatusCode).ToBe(HttpStatusCode.Redirect);
+            Expect(resp.Headers.Location).ToNotBeNull();
+            return Verdict.Pass;
+        });
+
+        suite.Add("conduit/e2e/halt-exception-short-circuits-with-expected-status", _ =>
+        {
+            var fx = GetFixture();
+            var resp = fx.Http.GetAsync("/halt-418").GetAwaiter().GetResult();
+            Expect((int)resp.StatusCode).ToBe(418);
+            var body = resp.Content.ReadAsStringAsync().GetAwaiter().GetResult();
+            Expect(body).ToContain("teapot");
+            return Verdict.Pass;
+        });
+
+        // When a C# handler throws a non-Halt exception, the trampoline catches it,
+        // logs server-side, and returns a generic 500 JSON response directly.
+        // conduit-capi routes the raw error string as plain-text when a C handler
+        // returns NULL + conduit_capi_report_error, bypassing the C# error handler
+        // callback — so the trampoline handles exceptions internally instead.
+
+        suite.Add("conduit/e2e/throwing-handler-returns-500-with-json-body", _ =>
+        {
+            var fx = GetFixture();
+            var resp = fx.Http.GetAsync("/error-trigger").GetAwaiter().GetResult();
+            Expect(resp.StatusCode).ToBe(HttpStatusCode.InternalServerError);
+            var body = resp.Content.ReadAsStringAsync().GetAwaiter().GetResult();
+            using var doc = JsonDocument.Parse(body);
+            Expect(doc.RootElement.GetProperty("error").GetString()).ToBe("internal server error");
+            return Verdict.Pass;
+        });
+
+        suite.Add("conduit/e2e/throwing-handler-body-does-not-leak-exception-details", _ =>
+        {
+            // Exception details must not reach the client — log server-side only.
+            var fx = GetFixture();
+            var resp = fx.Http.GetAsync("/error-trigger").GetAwaiter().GetResult();
+            var body = resp.Content.ReadAsStringAsync().GetAwaiter().GetResult();
+            Expect(body).Not.ToContain("InvalidOperationException");
+            Expect(body).Not.ToContain("test error from handler");
+            return Verdict.Pass;
+        });
+
+        suite.Add("conduit/e2e/not-found-custom-handler-returns-404-with-json-body", _ =>
+        {
+            var fx = GetFixture();
+            var resp = fx.Http.GetAsync("/path/that/does/not/exist").GetAwaiter().GetResult();
+            Expect(resp.StatusCode).ToBe(HttpStatusCode.NotFound);
+            var body = resp.Content.ReadAsStringAsync().GetAwaiter().GetResult();
+            using var doc = JsonDocument.Parse(body);
+            Expect(doc.RootElement.GetProperty("error").GetString()).ToBe("not found");
+            return Verdict.Pass;
+        });
+
+        suite.Add("conduit/e2e/echo-endpoint-unknown-content-type-normalised", _ =>
+        {
+            // Sending text/html (not in whitelist) — handler maps it to octet-stream.
+            var fx = GetFixture();
+            var content = new StringContent("data", Encoding.UTF8, "text/html");
+            var resp = fx.Http.PostAsync("/api/echo", content).GetAwaiter().GetResult();
+            Expect(resp.StatusCode).ToBe(HttpStatusCode.OK);
+            var ct = resp.Content.Headers.ContentType?.MediaType ?? "";
+            Expect(ct).Not.ToBe("text/html");
+            return Verdict.Pass;
+        });
+
+        return suite;
     }
 }
-
-// ═══════════════════════════════════════════════════════════════════════════════
-// GROUP 3 — Server lifecycle tests
-// ═══════════════════════════════════════════════════════════════════════════════
-
-public sealed class ServerLifecycleTests
-{
-    [Fact]
-    public void Bind_ReturnsServerWithPositivePort()
-    {
-        var app = new Application();
-        app.Get("/", req => Response.Text("ok"));
-        using var server = app.Bind("127.0.0.1", 0);
-        Assert.True(server.LocalPort > 0);
-    }
-
-    [Fact]
-    public void IsRunning_TrueAfterServeBackground()
-    {
-        var app = new Application();
-        app.Get("/", req => Response.Text("ok"));
-        using var server = app.Bind("127.0.0.1", 0);
-        server.ServeBackground();
-        Assert.True(server.IsRunning);
-    }
-
-    [Fact]
-    public void Dispose_StopsRunningServer()
-    {
-        Server srv;
-        var app = new Application();
-        app.Get("/", req => Response.Text("ok"));
-        srv = app.Bind("127.0.0.1", 0);
-        srv.ServeBackground();
-        srv.Dispose();
-        Assert.False(srv.IsRunning);
-    }
-}
-
-// ═══════════════════════════════════════════════════════════════════════════════
-// GROUP 4 — End-to-end HTTP tests
-//
-// A single server is shared across all E2E tests via ServerFixture (IClassFixture).
-// The fixture wires up a realistic application with multiple routes and hooks,
-// starts it on an OS-assigned port, and tears it down after the test class.
-// ═══════════════════════════════════════════════════════════════════════════════
 
 /// <summary>
 /// Shared server and HttpClient for E2E tests.
@@ -385,166 +570,5 @@ public sealed class ServerFixture : IDisposable
         _watchdog.Dispose(); // disarm before tearing down
         Http.Dispose();
         _server.Dispose();
-    }
-}
-
-[Collection("E2E")]
-public sealed class EndToEndTests : IClassFixture<ServerFixture>
-{
-    private readonly ServerFixture _fx;
-    public EndToEndTests(ServerFixture fx) => _fx = fx;
-
-    // ── Basic routes ─────────────────────────────────────────────────────────
-
-    [Fact]
-    public async Task Root_ReturnsHtml()
-    {
-        var resp = await _fx.Http.GetAsync("/");
-        Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
-        var body = await resp.Content.ReadAsStringAsync();
-        Assert.Contains("Hello from conduit-test", body);
-    }
-
-    [Fact]
-    public async Task RouteParam_JsonResponseContainsId()
-    {
-        var resp = await _fx.Http.GetAsync("/api/42");
-        Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
-        var body = await resp.Content.ReadAsStringAsync();
-        using var doc = JsonDocument.Parse(body);
-        Assert.Equal("42", doc.RootElement.GetProperty("id").GetString());
-    }
-
-    [Fact]
-    public async Task Post_EchoReflectsBody()
-    {
-        var content = new StringContent(
-            "{\"hello\":\"world\"}", Encoding.UTF8, "application/json");
-        var resp = await _fx.Http.PostAsync("/api/echo", content);
-        Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
-        var body = await resp.Content.ReadAsStringAsync();
-        Assert.Contains("hello", body);
-    }
-
-    [Fact]
-    public async Task QueryParam_RoundTrip()
-    {
-        var resp = await _fx.Http.GetAsync("/search?q=dotnet");
-        Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
-        var body = await resp.Content.ReadAsStringAsync();
-        using var doc = JsonDocument.Parse(body);
-        Assert.Equal("dotnet", doc.RootElement.GetProperty("query").GetString());
-    }
-
-    // ── Before-filter ─────────────────────────────────────────────────────────
-
-    [Fact]
-    public async Task BeforeFilter_MaintenanceRoute_Returns503()
-    {
-        var resp = await _fx.Http.GetAsync("/maintenance");
-        Assert.Equal(HttpStatusCode.ServiceUnavailable, resp.StatusCode);
-    }
-
-    [Fact]
-    public async Task BeforeFilter_NormalRoute_PassesThrough()
-    {
-        // Before-filter only blocks /maintenance; all other routes should work.
-        var resp = await _fx.Http.GetAsync("/");
-        Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
-    }
-
-    // ── After-hook ────────────────────────────────────────────────────────────
-
-    [Fact]
-    public async Task AfterHook_StampsXServedByHeader()
-    {
-        var resp = await _fx.Http.GetAsync("/");
-        Assert.True(resp.Headers.TryGetValues("x-served-by", out var vals));
-        Assert.Contains("conduit-test/0.1.0", vals);
-    }
-
-    [Fact]
-    public async Task AfterHook_AppliesToAllRoutes()
-    {
-        // After-hook must run even on 404 responses.
-        var resp = await _fx.Http.GetAsync("/nonexistent-path-abc");
-        Assert.True(resp.Headers.TryGetValues("x-served-by", out _));
-    }
-
-    // ── Redirect ──────────────────────────────────────────────────────────────
-
-    [Fact]
-    public async Task Redirect_Returns302WithLocationHeader()
-    {
-        // Disable auto-redirect to observe the 3xx.
-        var handler = new HttpClientHandler { AllowAutoRedirect = false };
-        using var client = new HttpClient(handler) { BaseAddress = new Uri(_fx.BaseUrl) };
-        var resp = await client.GetAsync("/redirect");
-        Assert.Equal(HttpStatusCode.Redirect, resp.StatusCode);
-        Assert.NotNull(resp.Headers.Location);
-    }
-
-    // ── HaltException ─────────────────────────────────────────────────────────
-
-    [Fact]
-    public async Task HaltException_ShortCircuitsWithExpectedStatus()
-    {
-        var resp = await _fx.Http.GetAsync("/halt-418");
-        Assert.Equal(418, (int)resp.StatusCode);
-        var body = await resp.Content.ReadAsStringAsync();
-        Assert.Contains("teapot", body);
-    }
-
-    // ── Error handler ─────────────────────────────────────────────────────────
-    //
-    // When a C# handler throws a non-Halt exception, the trampoline catches it,
-    // logs server-side, and returns a generic 500 JSON response directly.
-    // conduit-capi routes the raw error string as plain-text when a C handler
-    // returns NULL + conduit_capi_report_error, bypassing the C# error handler
-    // callback — so the trampoline handles exceptions internally instead.
-
-    [Fact]
-    public async Task ThrowingHandler_Returns500WithJsonBody()
-    {
-        var resp = await _fx.Http.GetAsync("/error-trigger");
-        Assert.Equal(HttpStatusCode.InternalServerError, resp.StatusCode);
-        var body = await resp.Content.ReadAsStringAsync();
-        using var doc = JsonDocument.Parse(body);
-        Assert.Equal("internal server error", doc.RootElement.GetProperty("error").GetString());
-    }
-
-    [Fact]
-    public async Task ThrowingHandler_BodyDoesNotLeakExceptionDetails()
-    {
-        // Exception details must not reach the client — log server-side only.
-        var resp = await _fx.Http.GetAsync("/error-trigger");
-        var body = await resp.Content.ReadAsStringAsync();
-        Assert.DoesNotContain("InvalidOperationException", body);
-        Assert.DoesNotContain("test error from handler", body);
-    }
-
-    // ── Custom not-found handler ──────────────────────────────────────────────
-
-    [Fact]
-    public async Task NotFound_CustomHandler_Returns404WithJsonBody()
-    {
-        var resp = await _fx.Http.GetAsync("/path/that/does/not/exist");
-        Assert.Equal(HttpStatusCode.NotFound, resp.StatusCode);
-        var body = await resp.Content.ReadAsStringAsync();
-        using var doc = JsonDocument.Parse(body);
-        Assert.Equal("not found", doc.RootElement.GetProperty("error").GetString());
-    }
-
-    // ── Content-type whitelist on echo ────────────────────────────────────────
-
-    [Fact]
-    public async Task EchoEndpoint_UnknownContentType_Normalised()
-    {
-        // Sending text/html (not in whitelist) — handler maps it to octet-stream.
-        var content = new StringContent("data", Encoding.UTF8, "text/html");
-        var resp    = await _fx.Http.PostAsync("/api/echo", content);
-        Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
-        var ct = resp.Content.Headers.ContentType?.MediaType ?? "";
-        Assert.NotEqual("text/html", ct);
     }
 }

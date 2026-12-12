@@ -1,5 +1,12 @@
 # Changelog — coding_adventures_md5
 
+## [Unreleased]
+
+### Changed
+
+- Migrated `test/md5_test.dart` off external `package:test` onto `coding_adventures_test_bootstrap` (`Suite`, `runMain`, `expect`).
+- Updated `BUILD` and `README.md`, and added `BUILD_windows` and `.gitignore`, to run `dart pub get --offline`, `dart format --output=none --set-exit-if-changed test`, `dart analyze --fatal-infos`, and `dart run test/md5_test.dart`.
+
 ## 0.1.0 — 2026-07-11
 
 ### Added

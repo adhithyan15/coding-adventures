@@ -1,0 +1,11 @@
+[package]
+name = "synth-subtractive"
+version = "0.1.0"
+edition = "2021"
+description = "SYN01: PolyBLEP oscillators with unison, resonant ZDF SVF and 24 dB/oct ladder filters, and deterministic polyphonic subtractive synthesizer"
+license = "MIT"
+readme = "README.md"
+
+[dependencies]
+
+[dev-dependencies]

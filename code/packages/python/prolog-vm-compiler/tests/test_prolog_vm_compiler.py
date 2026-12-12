@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import pytest
+from _harness import raises
 from logic_engine import atom, num, relation
 from logic_instructions import (
     DynamicRelationDefInstruction,
@@ -465,5 +465,5 @@ class TestPrologVMCompiler:
             """,
         )
 
-        with pytest.raises(IndexError, match="out of range"):
+        with raises(IndexError, match="out of range"):
             compiled.source_query_vm_index(0)

@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from fractions import Fraction
 
+from _harness import register_module_tests
+from coding_adventures_test_bootstrap import Suite, run_main
 from symbolic_ir import IRApply, IRInteger, IRRational, IRSymbol
 
 from cas_solve import solve_quartic
@@ -148,3 +150,14 @@ def test_quartic_find_rational_root_zero_constant() -> None:
     roots = solve_quartic(a, b, c, d, e)
     assert isinstance(roots, list)
     assert IRInteger(0) in roots
+
+
+def register_tests(suite: Suite) -> None:
+    """Register all quartic solver tests into ``suite``."""
+    register_module_tests(suite, "quartic", globals())
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))

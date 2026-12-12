@@ -1,0 +1,102 @@
+{
+  "schema_version": 1,
+  "bridge": {
+    "name": "mermaid-diagram-ir-json",
+    "version": "0.1.0"
+  },
+  "parser": {
+    "name": "mermaid-parser",
+    "version": "0.172.0",
+    "mermaid_compat": "11.16.1"
+  },
+  "source": {
+    "bytes": 88,
+    "sha256": "76774b4d92db16abf5106935d0cca90bb74cc6a33558f021e5a4fcd02f5f6b5f"
+  },
+  "status": "ok",
+  "family": "flowchart",
+  "diagram": {
+    "kind": "graph",
+    "direction": "lr",
+    "nodes": [
+      {
+        "id": "A",
+        "label": {
+          "text": "Start"
+        },
+        "shape": "rect",
+        "sourceShape": "rect"
+      },
+      {
+        "id": "B",
+        "label": {
+          "text": "Done?"
+        },
+        "shape": "diamond",
+        "sourceShape": "diamond"
+      },
+      {
+        "id": "C",
+        "label": {
+          "text": "Finish"
+        },
+        "shape": "ellipse",
+        "sourceShape": "ellipse"
+      },
+      {
+        "id": "D",
+        "label": {
+          "text": "Retry"
+        },
+        "shape": "rounded_rect",
+        "sourceShape": "rounded_rect"
+      }
+    ],
+    "edges": [
+      {
+        "from": {
+          "node": "A"
+        },
+        "to": {
+          "node": "B"
+        },
+        "label": {
+          "text": "go"
+        },
+        "kind": "directed",
+        "sourceKind": "directed"
+      },
+      {
+        "from": {
+          "node": "B"
+        },
+        "to": {
+          "node": "C"
+        },
+        "kind": "directed",
+        "sourceKind": "directed"
+      },
+      {
+        "from": {
+          "node": "B"
+        },
+        "to": {
+          "node": "D"
+        },
+        "kind": "undirected",
+        "sourceKind": "undirected"
+      },
+      {
+        "from": {
+          "node": "D"
+        },
+        "to": {
+          "node": "A"
+        },
+        "kind": "directed",
+        "sourceKind": "directed"
+      }
+    ],
+    "hideEmptyDescriptions": false
+  }
+}

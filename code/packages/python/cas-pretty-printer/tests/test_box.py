@@ -24,7 +24,8 @@ Unicode box-drawing characters used
 
 from __future__ import annotations
 
-import pytest
+from _harness import assert_raises, register_module_tests
+from coding_adventures_test_bootstrap import Suite, run_main
 from symbolic_ir import (
     ADD,
     DIV,
@@ -368,14 +369,12 @@ def test_2d_style_no_longer_raises() -> None:
 
 def test_3d_style_still_raises() -> None:
     """style='3d' (unknown) must still raise ValueError."""
-    with pytest.raises(ValueError, match="unsupported style"):
-        pretty(_X, D, style="3d")
+    assert_raises(ValueError, lambda: pretty(_X, D, style="3d"), "unsupported style")
 
 
 def test_unknown_style_raises() -> None:
     """Any unknown style must raise ValueError."""
-    with pytest.raises(ValueError):
-        pretty(_X, D, style="ascii-art")
+    assert_raises(ValueError, lambda: pretty(_X, D, style="ascii-art"))
 
 
 # ---------------------------------------------------------------------------
@@ -397,3 +396,14 @@ def test_mnewton_function_name_in_2d() -> None:
     expr = IRApply(IRSymbol("MNewton"), (f, _X, IRFloat(0.0)))
     result = pretty(expr, D, style="2d")
     assert "mnewton" in result
+
+
+def register_tests(suite: Suite) -> None:
+    """Register all box layout tests into ``suite``."""
+    register_module_tests(suite, "box", globals())
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))

@@ -1,0 +1,7 @@
+{
+  "$schema": "https://raw.githubusercontent.com/adhithyan15/coding-adventures/main/code/specs/schemas/required_capabilities.schema.json",
+  "version": 1,
+  "package": "go/storage-sst-open-data-block",
+  "capabilities": [],
+  "justification": "The opener performs a bounded read only through the supplied ReaderAt and validates bytes with local codecs."
+}

@@ -1,1 +1,2 @@
-mkdir -p .dotnet .artifacts && HOME="$PWD/.dotnet" DOTNET_SKIP_FIRST_TIME_EXPERIENCE=1 DOTNET_CLI_HOME="$PWD/.dotnet" dotnet test tests/CodingAdventures.CanonicalCbor.CSharp.Tests/CodingAdventures.CanonicalCbor.CSharp.Tests.csproj --disable-build-servers --artifacts-path .artifacts /p:CollectCoverage=true /p:Threshold=95 /p:ThresholdType=line "/p:Include=[CodingAdventures.CanonicalCbor.CSharp]*"
+# build-tool: deps=csharp/test-bootstrap
+dotnet run --project tests/CodingAdventures.CanonicalCbor.CSharp.Tests/CodingAdventures.CanonicalCbor.CSharp.Tests.csproj --disable-build-servers

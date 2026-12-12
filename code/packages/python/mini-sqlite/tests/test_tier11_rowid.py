@@ -25,9 +25,8 @@ from __future__ import annotations
 
 import sqlite3
 
-import pytest
-
 import mini_sqlite
+from _harness import mark_skip
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -158,7 +157,7 @@ class TestRowIdSelect:
         ref_rows = _rows(ref.execute(sql))
         assert mini_rows == ref_rows
 
-    @pytest.mark.skip(reason="SELECT expr, * mixed projection not yet supported by parser")
+    @mark_skip(reason="SELECT expr, * mixed projection not yet supported by parser")
     def test_select_rowid_star(self) -> None:
         """SELECT rowid, * — rowid prepended to all real columns.
 

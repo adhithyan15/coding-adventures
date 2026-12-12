@@ -16,7 +16,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-import pytest
+from _harness import raises
 
 # The spec file lives alongside the main script.
 SPEC_FILE = str(Path(__file__).parent.parent / "sleep.json")
@@ -134,43 +134,43 @@ class TestParseDurationErrors:
     def test_empty_string(self) -> None:
         from sleep_tool import parse_duration
 
-        with pytest.raises(ValueError, match="invalid time interval"):
+        with raises(ValueError, match="invalid time interval"):
             parse_duration("")
 
     def test_only_suffix(self) -> None:
         from sleep_tool import parse_duration
 
-        with pytest.raises(ValueError, match="invalid time interval"):
+        with raises(ValueError, match="invalid time interval"):
             parse_duration("s")
 
     def test_unknown_suffix(self) -> None:
         from sleep_tool import parse_duration
 
-        with pytest.raises(ValueError, match="invalid time interval"):
+        with raises(ValueError, match="invalid time interval"):
             parse_duration("5x")
 
     def test_letters_only(self) -> None:
         from sleep_tool import parse_duration
 
-        with pytest.raises(ValueError, match="invalid time interval"):
+        with raises(ValueError, match="invalid time interval"):
             parse_duration("abc")
 
     def test_multiple_dots(self) -> None:
         from sleep_tool import parse_duration
 
-        with pytest.raises(ValueError, match="invalid time interval"):
+        with raises(ValueError, match="invalid time interval"):
             parse_duration("1.2.3")
 
     def test_negative_number(self) -> None:
         from sleep_tool import parse_duration
 
-        with pytest.raises(ValueError, match="invalid time interval"):
+        with raises(ValueError, match="invalid time interval"):
             parse_duration("-5")
 
     def test_spaces(self) -> None:
         from sleep_tool import parse_duration
 
-        with pytest.raises(ValueError, match="invalid time interval"):
+        with raises(ValueError, match="invalid time interval"):
             parse_duration("5 s")
 
 
@@ -210,7 +210,7 @@ class TestParseDurations:
     def test_invalid_in_list_raises(self) -> None:
         from sleep_tool import parse_durations
 
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             parse_durations(["1", "abc", "3"])
 
     def test_all_suffixes(self) -> None:
@@ -288,5 +288,5 @@ class TestDurationArgument:
     def test_missing_duration_raises(self) -> None:
         from cli_builder import ParseErrors
 
-        with pytest.raises(ParseErrors):
+        with raises(ParseErrors):
             parse_argv(["sleep"])

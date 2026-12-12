@@ -1,17 +1,24 @@
 -- Comprehensive tests for the transistors package.
 --
 -- Covers: types, NMOS, PMOS, NPN, PNP, CMOS gates (inverter, NAND, NOR,
--- AND, OR, XOR), TTL NAND, RTL inverter, amplifier analysis, noise margins,
+-- AND, OR, XOR, XNOR), TTL NAND, RTL inverter, amplifier analysis, noise margins,
 -- power analysis, timing analysis, CMOS-vs-TTL comparison, and CMOS scaling.
 
--- Add src/ to the module search path so we can require the package.
-package.path = "../src/?.lua;" .. "../src/?/init.lua;" .. package.path
+package.path = "../src/?.lua;../src/?/init.lua;../../test_bootstrap/src/?.lua;../../test_bootstrap/src/?/init.lua;" .. package.path
 
 local T = require("coding_adventures.transistors")
+local tb = require("coding_adventures.test_bootstrap")
+local Harness = tb.Harness
+local Verdict = tb.Verdict
+local expect = tb.Expect.expect
 
--- =========================================================================
--- Helper: approximate equality for floating-point comparisons
--- =========================================================================
+local suite = Harness.Suite.new()
+local function test(id, fn)
+    suite:add(id, function()
+        fn()
+        return Verdict.pass()
+    end)
+end
 
 local function approx(a, b, tol)
     tol = tol or 1e-9
@@ -22,1260 +29,1103 @@ end
 -- types
 -- =========================================================================
 
-describe("types", function()
-    it("exports MOSFET operating region constants", function()
-        assert.are.equal("cutoff",     T.MOSFET_CUTOFF)
-        assert.are.equal("linear",     T.MOSFET_LINEAR)
-        assert.are.equal("saturation", T.MOSFET_SATURATION)
-    end)
+test("types/mosfet-region-constants", function()
+    expect(T.MOSFET_CUTOFF).to_be("cutoff")
+    expect(T.MOSFET_LINEAR).to_be("linear")
+    expect(T.MOSFET_SATURATION).to_be("saturation")
+end)
 
-    it("exports BJT operating region constants", function()
-        assert.are.equal("cutoff",     T.BJT_CUTOFF)
-        assert.are.equal("active",     T.BJT_ACTIVE)
-        assert.are.equal("saturation", T.BJT_SATURATION)
-    end)
+test("types/bjt-region-constants", function()
+    expect(T.BJT_CUTOFF).to_be("cutoff")
+    expect(T.BJT_ACTIVE).to_be("active")
+    expect(T.BJT_SATURATION).to_be("saturation")
+end)
 
-    it("has a version", function()
-        assert.are.equal("0.1.0", T.VERSION)
-    end)
+test("types/version", function()
+    expect(T.VERSION).to_be("0.1.0")
+end)
 
-    describe("MOSFETParams", function()
-        it("returns 180 nm defaults with no arguments", function()
-            local p = T.MOSFETParams()
-            assert.are.equal(0.4,      p.vth)
-            assert.are.equal(0.001,    p.k)
-            assert.are.equal(1e-6,     p.w)
-            assert.are.equal(180e-9,   p.l)
-            assert.are.equal(1e-15,    p.c_gate)
-            assert.are.equal(0.5e-15,  p.c_drain)
-        end)
+test("types/MOSFETParams-defaults", function()
+    local p = T.MOSFETParams()
+    expect(p.vth).to_be(0.4)
+    expect(p.k).to_be(0.001)
+    expect(p.w).to_be(1e-6)
+    expect(p.l).to_be(180e-9)
+    expect(p.c_gate).to_be(1e-15)
+    expect(p.c_drain).to_be(0.5e-15)
+end)
 
-        it("allows overrides", function()
-            local p = T.MOSFETParams({ vth = 0.3, k = 0.002 })
-            assert.are.equal(0.3,   p.vth)
-            assert.are.equal(0.002, p.k)
-            -- defaults still set for non-overridden fields
-            assert.are.equal(1e-6,  p.w)
-        end)
-    end)
+test("types/MOSFETParams-overrides", function()
+    local p = T.MOSFETParams({ vth = 0.3, k = 0.002 })
+    expect(p.vth).to_be(0.3)
+    expect(p.k).to_be(0.002)
+    expect(p.w).to_be(1e-6)
+end)
 
-    describe("BJTParams", function()
-        it("returns 2N2222 defaults", function()
-            local p = T.BJTParams()
-            assert.are.equal(100.0, p.beta)
-            assert.are.equal(0.7,   p.vbe_on)
-            assert.are.equal(0.2,   p.vce_sat)
-            assert.are.equal(1e-14, p.is)
-            assert.are.equal(5e-12, p.c_base)
-        end)
+test("types/BJTParams-defaults", function()
+    local p = T.BJTParams()
+    expect(p.beta).to_be(100.0)
+    expect(p.vbe_on).to_be(0.7)
+    expect(p.vce_sat).to_be(0.2)
+    expect(p.is).to_be(1e-14)
+    expect(p.c_base).to_be(5e-12)
+end)
 
-        it("allows overrides", function()
-            local p = T.BJTParams({ beta = 200 })
-            assert.are.equal(200, p.beta)
-            assert.are.equal(0.7, p.vbe_on)
-        end)
-    end)
+test("types/BJTParams-overrides", function()
+    local p = T.BJTParams({ beta = 200 })
+    expect(p.beta).to_be(200)
+    expect(p.vbe_on).to_be(0.7)
+end)
 
-    describe("CircuitParams", function()
-        it("returns 3.3 V / 300 K defaults", function()
-            local p = T.CircuitParams()
-            assert.are.equal(3.3,   p.vdd)
-            assert.are.equal(300.0, p.temperature)
-        end)
+test("types/CircuitParams-defaults", function()
+    local p = T.CircuitParams()
+    expect(p.vdd).to_be(3.3)
+    expect(p.temperature).to_be(300.0)
+end)
 
-        it("allows overrides", function()
-            local p = T.CircuitParams({ vdd = 5.0 })
-            assert.are.equal(5.0, p.vdd)
-        end)
-    end)
+test("types/CircuitParams-overrides", function()
+    local p = T.CircuitParams({ vdd = 5.0 })
+    expect(p.vdd).to_be(5.0)
+end)
 
-    describe("GateOutput", function()
-        it("creates output with defaults", function()
-            local g = T.GateOutput({})
-            assert.are.equal(0,   g.logic_value)
-            assert.are.equal(0.0, g.voltage)
-            assert.are.equal(0,   g.transistor_count)
-        end)
+test("types/GateOutput-defaults", function()
+    local g = T.GateOutput({})
+    expect(g.logic_value).to_be(0)
+    expect(g.voltage).to_be(0.0)
+    expect(g.transistor_count).to_be(0)
+end)
 
-        it("accepts explicit fields", function()
-            local g = T.GateOutput({ logic_value = 1, voltage = 3.3, transistor_count = 4 })
-            assert.are.equal(1,   g.logic_value)
-            assert.are.equal(3.3, g.voltage)
-            assert.are.equal(4,   g.transistor_count)
-        end)
-    end)
+test("types/GateOutput-explicit-fields", function()
+    local g = T.GateOutput({ logic_value = 1, voltage = 3.3, transistor_count = 4 })
+    expect(g.logic_value).to_be(1)
+    expect(g.voltage).to_be(3.3)
+    expect(g.transistor_count).to_be(4)
+end)
 
-    describe("validate_bit", function()
-        it("returns nil for valid bits", function()
-            assert.is_nil(T.validate_bit(0, "x"))
-            assert.is_nil(T.validate_bit(1, "x"))
-        end)
+test("types/validate_bit-valid", function()
+    expect(T.validate_bit(0, "x")).to_be_nil()
+    expect(T.validate_bit(1, "x")).to_be_nil()
+end)
 
-        it("returns error string for invalid values", function()
-            local err = T.validate_bit(2, "x")
-            assert.is_not_nil(err)
-            assert.truthy(err:find("x must be 0 or 1"))
-        end)
+test("types/validate_bit-invalid", function()
+    local err = T.validate_bit(2, "x")
+    expect(err).is_not.to_be_nil()
+    expect(err:find("x must be 0 or 1")).to_be_truthy()
+end)
 
-        it("returns error for negative values", function()
-            assert.is_not_nil(T.validate_bit(-1, "a"))
-        end)
-    end)
+test("types/validate_bit-negative", function()
+    expect(T.validate_bit(-1, "a")).is_not.to_be_nil()
 end)
 
 -- =========================================================================
 -- NMOS
 -- =========================================================================
 
-describe("NMOS", function()
-    local nmos
+test("NMOS/region-cutoff", function()
+    local nmos = T.NMOS()
+    expect(nmos:region(0.0, 0.0)).to_be("cutoff")
+    expect(nmos:region(0.3, 1.0)).to_be("cutoff")
+end)
 
-    before_each(function()
-        nmos = T.NMOS()
-    end)
+test("NMOS/region-linear", function()
+    local nmos = T.NMOS()
+    expect(nmos:region(1.0, 0.3)).to_be("linear")
+end)
 
-    describe("region", function()
-        it("is cutoff when Vgs < Vth", function()
-            assert.are.equal("cutoff", nmos:region(0.0, 0.0))
-            assert.are.equal("cutoff", nmos:region(0.3, 1.0))
-        end)
+test("NMOS/region-saturation", function()
+    local nmos = T.NMOS()
+    expect(nmos:region(1.0, 1.0)).to_be("saturation")
+end)
 
-        it("is linear when Vgs >= Vth and Vds < Vov", function()
-            -- Vgs=1.0, Vth=0.4, Vov=0.6, Vds=0.3 < 0.6
-            assert.are.equal("linear", nmos:region(1.0, 0.3))
-        end)
+test("NMOS/region-boundary-at-vth", function()
+    local nmos = T.NMOS()
+    expect(nmos:region(0.4, 0.0)).to_be("saturation")
+end)
 
-        it("is saturation when Vgs >= Vth and Vds >= Vov", function()
-            -- Vgs=1.0, Vth=0.4, Vov=0.6, Vds=1.0 >= 0.6
-            assert.are.equal("saturation", nmos:region(1.0, 1.0))
-        end)
+test("NMOS/drain_current-cutoff", function()
+    local nmos = T.NMOS()
+    expect(nmos:drain_current(0.0, 0.0)).to_be(0.0)
+    expect(nmos:drain_current(0.3, 1.0)).to_be(0.0)
+end)
 
-        it("boundary: Vgs exactly at Vth is not cutoff", function()
-            -- Vgs=0.4=Vth, Vov=0, Vds=0 -> linear (vds < vov is false since 0 < 0 is false)
-            assert.are.equal("saturation", nmos:region(0.4, 0.0))
-        end)
-    end)
+test("NMOS/drain_current-linear-positive", function()
+    local nmos = T.NMOS()
+    expect(nmos:drain_current(1.0, 0.3) > 0).to_be(true)
+end)
 
-    describe("drain_current", function()
-        it("is zero in cutoff", function()
-            assert.are.equal(0.0, nmos:drain_current(0.0, 0.0))
-            assert.are.equal(0.0, nmos:drain_current(0.3, 1.0))
-        end)
+test("NMOS/drain_current-saturation-positive", function()
+    local nmos = T.NMOS()
+    expect(nmos:drain_current(1.0, 1.0) > 0).to_be(true)
+end)
 
-        it("is positive in linear region", function()
-            local ids = nmos:drain_current(1.0, 0.3)
-            assert.is_true(ids > 0)
-        end)
+test("NMOS/drain_current-shockley-linear", function()
+    local nmos = T.NMOS()
+    local vgs, vds = 1.0, 0.3
+    local k, vth = 0.001, 0.4
+    local vov = vgs - vth
+    local expected = k * (vov * vds - 0.5 * vds * vds)
+    expect(approx(expected, nmos:drain_current(vgs, vds))).to_be(true)
+end)
 
-        it("is positive in saturation", function()
-            local ids = nmos:drain_current(1.0, 1.0)
-            assert.is_true(ids > 0)
-        end)
+test("NMOS/drain_current-shockley-saturation", function()
+    local nmos = T.NMOS()
+    local vgs, vds = 1.0, 1.0
+    local k, vth = 0.001, 0.4
+    local vov = vgs - vth
+    local expected = 0.5 * k * vov * vov
+    expect(approx(expected, nmos:drain_current(vgs, vds))).to_be(true)
+end)
 
-        it("matches Shockley model in linear region", function()
-            local vgs, vds = 1.0, 0.3
-            local k, vth = 0.001, 0.4
-            local vov = vgs - vth
-            local expected = k * (vov * vds - 0.5 * vds * vds)
-            assert.is_true(approx(expected, nmos:drain_current(vgs, vds)))
-        end)
+test("NMOS/is_conducting-below-threshold", function()
+    local nmos = T.NMOS()
+    expect(nmos:is_conducting(0.0)).to_be(false)
+    expect(nmos:is_conducting(0.39)).to_be(false)
+end)
 
-        it("matches Shockley model in saturation", function()
-            local vgs, vds = 1.0, 1.0
-            local k, vth = 0.001, 0.4
-            local vov = vgs - vth
-            local expected = 0.5 * k * vov * vov
-            assert.is_true(approx(expected, nmos:drain_current(vgs, vds)))
-        end)
-    end)
+test("NMOS/is_conducting-at-and-above-threshold", function()
+    local nmos = T.NMOS()
+    expect(nmos:is_conducting(0.4)).to_be(true)
+    expect(nmos:is_conducting(3.3)).to_be(true)
+end)
 
-    describe("is_conducting", function()
-        it("false below threshold", function()
-            assert.is_false(nmos:is_conducting(0.0))
-            assert.is_false(nmos:is_conducting(0.39))
-        end)
+test("NMOS/output_voltage-conducting", function()
+    local nmos = T.NMOS()
+    expect(nmos:output_voltage(3.3, 3.3)).to_be(0.0)
+end)
 
-        it("true at and above threshold", function()
-            assert.is_true(nmos:is_conducting(0.4))
-            assert.is_true(nmos:is_conducting(3.3))
-        end)
-    end)
+test("NMOS/output_voltage-not-conducting", function()
+    local nmos = T.NMOS()
+    expect(nmos:output_voltage(0.0, 3.3)).to_be(3.3)
+end)
 
-    describe("output_voltage", function()
-        it("is 0 when conducting", function()
-            assert.are.equal(0.0, nmos:output_voltage(3.3, 3.3))
-        end)
+test("NMOS/transconductance-cutoff", function()
+    local nmos = T.NMOS()
+    expect(nmos:transconductance(0.0, 0.0)).to_be(0.0)
+end)
 
-        it("is Vdd when not conducting", function()
-            assert.are.equal(3.3, nmos:output_voltage(0.0, 3.3))
-        end)
-    end)
+test("NMOS/transconductance-active", function()
+    local nmos = T.NMOS()
+    local vgs = 1.0
+    local gm = nmos:transconductance(vgs, 1.0)
+    local expected = 0.001 * (vgs - 0.4)
+    expect(approx(expected, gm)).to_be(true)
+end)
 
-    describe("transconductance", function()
-        it("is zero in cutoff", function()
-            assert.are.equal(0.0, nmos:transconductance(0.0, 0.0))
-        end)
-
-        it("equals K * Vov in saturation/linear", function()
-            local vgs = 1.0
-            local gm = nmos:transconductance(vgs, 1.0)
-            local expected = 0.001 * (vgs - 0.4)
-            assert.is_true(approx(expected, gm))
-        end)
-    end)
-
-    it("accepts custom params", function()
-        local custom = T.MOSFETParams({ vth = 0.2 })
-        local n = T.NMOS(custom)
-        assert.is_true(n:is_conducting(0.2))
-        assert.is_false(n:is_conducting(0.1))
-    end)
+test("NMOS/custom-params", function()
+    local custom = T.MOSFETParams({ vth = 0.2 })
+    local n = T.NMOS(custom)
+    expect(n:is_conducting(0.2)).to_be(true)
+    expect(n:is_conducting(0.1)).to_be(false)
 end)
 
 -- =========================================================================
 -- PMOS
 -- =========================================================================
 
-describe("PMOS", function()
-    local pmos
+test("PMOS/region-cutoff", function()
+    local pmos = T.PMOS()
+    expect(pmos:region(0.0, 0.0)).to_be("cutoff")
+    expect(pmos:region(-0.3, -0.5)).to_be("cutoff")
+end)
 
-    before_each(function()
-        pmos = T.PMOS()
-    end)
+test("PMOS/region-linear", function()
+    local pmos = T.PMOS()
+    expect(pmos:region(-1.0, -0.3)).to_be("linear")
+end)
 
-    describe("region", function()
-        it("is cutoff when |Vgs| < Vth", function()
-            assert.are.equal("cutoff", pmos:region(0.0, 0.0))
-            assert.are.equal("cutoff", pmos:region(-0.3, -0.5))
-        end)
+test("PMOS/region-saturation", function()
+    local pmos = T.PMOS()
+    expect(pmos:region(-1.0, -1.0)).to_be("saturation")
+end)
 
-        it("is linear when |Vgs| >= Vth and |Vds| < |Vgs| - Vth", function()
-            -- |Vgs|=1.0, Vov=0.6, |Vds|=0.3 < 0.6
-            assert.are.equal("linear", pmos:region(-1.0, -0.3))
-        end)
+test("PMOS/drain_current-cutoff", function()
+    local pmos = T.PMOS()
+    expect(pmos:drain_current(0.0, 0.0)).to_be(0.0)
+end)
 
-        it("is saturation when |Vgs| >= Vth and |Vds| >= |Vgs| - Vth", function()
-            assert.are.equal("saturation", pmos:region(-1.0, -1.0))
-        end)
-    end)
+test("PMOS/drain_current-linear-positive", function()
+    local pmos = T.PMOS()
+    expect(pmos:drain_current(-1.0, -0.3) > 0).to_be(true)
+end)
 
-    describe("drain_current", function()
-        it("is zero in cutoff", function()
-            assert.are.equal(0.0, pmos:drain_current(0.0, 0.0))
-        end)
+test("PMOS/drain_current-saturation-positive", function()
+    local pmos = T.PMOS()
+    expect(pmos:drain_current(-1.0, -1.0) > 0).to_be(true)
+end)
 
-        it("is positive in linear region", function()
-            assert.is_true(pmos:drain_current(-1.0, -0.3) > 0)
-        end)
+test("PMOS/drain_current-shockley-saturation", function()
+    local pmos = T.PMOS()
+    local vgs, vds = -1.0, -1.0
+    local k, vth = 0.001, 0.4
+    local vov = math.abs(vgs) - vth
+    local expected = 0.5 * k * vov * vov
+    expect(approx(expected, pmos:drain_current(vgs, vds))).to_be(true)
+end)
 
-        it("is positive in saturation", function()
-            assert.is_true(pmos:drain_current(-1.0, -1.0) > 0)
-        end)
+test("PMOS/is_conducting-below-threshold", function()
+    local pmos = T.PMOS()
+    expect(pmos:is_conducting(0.0)).to_be(false)
+    expect(pmos:is_conducting(-0.3)).to_be(false)
+end)
 
-        it("matches Shockley model in saturation", function()
-            local vgs, vds = -1.0, -1.0
-            local k, vth = 0.001, 0.4
-            local vov = math.abs(vgs) - vth
-            local expected = 0.5 * k * vov * vov
-            assert.is_true(approx(expected, pmos:drain_current(vgs, vds)))
-        end)
-    end)
+test("PMOS/is_conducting-at-and-above-threshold", function()
+    local pmos = T.PMOS()
+    expect(pmos:is_conducting(-0.4)).to_be(true)
+    expect(pmos:is_conducting(-3.3)).to_be(true)
+end)
 
-    describe("is_conducting", function()
-        it("false when |Vgs| below threshold", function()
-            assert.is_false(pmos:is_conducting(0.0))
-            assert.is_false(pmos:is_conducting(-0.3))
-        end)
+test("PMOS/output_voltage-conducting", function()
+    local pmos = T.PMOS()
+    expect(pmos:output_voltage(-3.3, 3.3)).to_be(3.3)
+end)
 
-        it("true when |Vgs| at/above threshold", function()
-            assert.is_true(pmos:is_conducting(-0.4))
-            assert.is_true(pmos:is_conducting(-3.3))
-        end)
-    end)
+test("PMOS/output_voltage-not-conducting", function()
+    local pmos = T.PMOS()
+    expect(pmos:output_voltage(0.0, 3.3)).to_be(0.0)
+end)
 
-    describe("output_voltage", function()
-        it("is Vdd when conducting", function()
-            assert.are.equal(3.3, pmos:output_voltage(-3.3, 3.3))
-        end)
+test("PMOS/transconductance-cutoff", function()
+    local pmos = T.PMOS()
+    expect(pmos:transconductance(0.0, 0.0)).to_be(0.0)
+end)
 
-        it("is 0 when not conducting", function()
-            assert.are.equal(0.0, pmos:output_voltage(0.0, 3.3))
-        end)
-    end)
-
-    describe("transconductance", function()
-        it("is zero in cutoff", function()
-            assert.are.equal(0.0, pmos:transconductance(0.0, 0.0))
-        end)
-
-        it("is positive when conducting", function()
-            assert.is_true(pmos:transconductance(-1.0, -1.0) > 0)
-        end)
-    end)
+test("PMOS/transconductance-conducting", function()
+    local pmos = T.PMOS()
+    expect(pmos:transconductance(-1.0, -1.0) > 0).to_be(true)
 end)
 
 -- =========================================================================
 -- NPN
 -- =========================================================================
 
-describe("NPN", function()
-    local npn
+test("NPN/region-cutoff", function()
+    local npn = T.NPN()
+    expect(npn:region(0.0, 5.0)).to_be("cutoff")
+    expect(npn:region(0.6, 3.0)).to_be("cutoff")
+end)
 
-    before_each(function()
-        npn = T.NPN()
-    end)
+test("NPN/region-active", function()
+    local npn = T.NPN()
+    expect(npn:region(0.7, 1.0)).to_be("active")
+    expect(npn:region(0.7, 5.0)).to_be("active")
+end)
 
-    describe("region", function()
-        it("is cutoff when Vbe < VbeOn", function()
-            assert.are.equal("cutoff", npn:region(0.0, 5.0))
-            assert.are.equal("cutoff", npn:region(0.6, 3.0))
-        end)
+test("NPN/region-saturation", function()
+    local npn = T.NPN()
+    expect(npn:region(0.7, 0.2)).to_be("saturation")
+    expect(npn:region(0.7, 0.1)).to_be("saturation")
+end)
 
-        it("is active when Vbe >= VbeOn and Vce > VceSat", function()
-            assert.are.equal("active", npn:region(0.7, 1.0))
-            assert.are.equal("active", npn:region(0.7, 5.0))
-        end)
+test("NPN/collector_current-cutoff", function()
+    local npn = T.NPN()
+    expect(npn:collector_current(0.0, 5.0)).to_be(0.0)
+end)
 
-        it("is saturation when Vbe >= VbeOn and Vce <= VceSat", function()
-            assert.are.equal("saturation", npn:region(0.7, 0.2))
-            assert.are.equal("saturation", npn:region(0.7, 0.1))
-        end)
-    end)
+test("NPN/collector_current-active-positive", function()
+    local npn = T.NPN()
+    expect(npn:collector_current(0.7, 5.0) > 0).to_be(true)
+end)
 
-    describe("collector_current", function()
-        it("is zero in cutoff", function()
-            assert.are.equal(0.0, npn:collector_current(0.0, 5.0))
-        end)
+test("NPN/collector_current-ebers-moll", function()
+    local npn = T.NPN()
+    local vbe = 0.7
+    local vt = 0.026
+    local expected = 1e-14 * (math.exp(math.min(vbe / vt, 40.0)) - 1.0)
+    expect(approx(expected, npn:collector_current(vbe, 5.0))).to_be(true)
+end)
 
-        it("is positive in active region", function()
-            assert.is_true(npn:collector_current(0.7, 5.0) > 0)
-        end)
+test("NPN/collector_current-clamps-exponent", function()
+    local npn = T.NPN()
+    local ic = npn:collector_current(2.0, 5.0)
+    expect(ic > 0).to_be(true)
+    expect(ic < 1e10).to_be(true)
+end)
 
-        it("follows Ebers-Moll exponential model", function()
-            local vbe = 0.7
-            local vt  = 0.026
-            local expected = 1e-14 * (math.exp(math.min(vbe / vt, 40.0)) - 1.0)
-            assert.is_true(approx(expected, npn:collector_current(vbe, 5.0)))
-        end)
+test("NPN/base_current-cutoff", function()
+    local npn = T.NPN()
+    expect(npn:base_current(0.0, 5.0)).to_be(0.0)
+end)
 
-        it("clamps exponent to prevent overflow", function()
-            -- Vbe = 2.0 -> exponent = 2.0/0.026 ~ 77, clamped to 40
-            local ic = npn:collector_current(2.0, 5.0)
-            assert.is_true(ic > 0)
-            assert.is_true(ic < 1e10)  -- finite, not inf
-        end)
-    end)
+test("NPN/base_current-equals-ic-over-beta", function()
+    local npn = T.NPN()
+    local ic = npn:collector_current(0.7, 5.0)
+    local ib = npn:base_current(0.7, 5.0)
+    expect(approx(ic / 100.0, ib)).to_be(true)
+end)
 
-    describe("base_current", function()
-        it("is zero in cutoff", function()
-            assert.are.equal(0.0, npn:base_current(0.0, 5.0))
-        end)
+test("NPN/is_conducting-below-vbe-on", function()
+    local npn = T.NPN()
+    expect(npn:is_conducting(0.0)).to_be(false)
+    expect(npn:is_conducting(0.69)).to_be(false)
+end)
 
-        it("equals Ic / beta", function()
-            local ic = npn:collector_current(0.7, 5.0)
-            local ib = npn:base_current(0.7, 5.0)
-            assert.is_true(approx(ic / 100.0, ib))
-        end)
-    end)
+test("NPN/is_conducting-at-and-above-vbe-on", function()
+    local npn = T.NPN()
+    expect(npn:is_conducting(0.7)).to_be(true)
+    expect(npn:is_conducting(1.0)).to_be(true)
+end)
 
-    describe("is_conducting", function()
-        it("false below VbeOn", function()
-            assert.is_false(npn:is_conducting(0.0))
-            assert.is_false(npn:is_conducting(0.69))
-        end)
+test("NPN/transconductance-cutoff", function()
+    local npn = T.NPN()
+    expect(npn:transconductance(0.0, 5.0)).to_be(0.0)
+end)
 
-        it("true at/above VbeOn", function()
-            assert.is_true(npn:is_conducting(0.7))
-            assert.is_true(npn:is_conducting(1.0))
-        end)
-    end)
+test("NPN/transconductance-active", function()
+    local npn = T.NPN()
+    local ic = npn:collector_current(0.7, 5.0)
+    local gm = npn:transconductance(0.7, 5.0)
+    expect(approx(ic / 0.026, gm)).to_be(true)
+end)
 
-    describe("transconductance", function()
-        it("is zero in cutoff", function()
-            assert.are.equal(0.0, npn:transconductance(0.0, 5.0))
-        end)
-
-        it("equals Ic / Vt in active region", function()
-            local ic = npn:collector_current(0.7, 5.0)
-            local gm = npn:transconductance(0.7, 5.0)
-            assert.is_true(approx(ic / 0.026, gm))
-        end)
-    end)
-
-    it("accepts custom params", function()
-        local custom = T.BJTParams({ beta = 200, vbe_on = 0.6 })
-        local n = T.NPN(custom)
-        assert.is_true(n:is_conducting(0.6))
-        assert.is_false(n:is_conducting(0.5))
-    end)
+test("NPN/custom-params", function()
+    local custom = T.BJTParams({ beta = 200, vbe_on = 0.6 })
+    local n = T.NPN(custom)
+    expect(n:is_conducting(0.6)).to_be(true)
+    expect(n:is_conducting(0.5)).to_be(false)
 end)
 
 -- =========================================================================
 -- PNP
 -- =========================================================================
 
-describe("PNP", function()
-    local pnp
+test("PNP/region-cutoff", function()
+    local pnp = T.PNP()
+    expect(pnp:region(0.0, 0.0)).to_be("cutoff")
+    expect(pnp:region(-0.5, -3.0)).to_be("cutoff")
+end)
 
-    before_each(function()
-        pnp = T.PNP()
-    end)
+test("PNP/region-active", function()
+    local pnp = T.PNP()
+    expect(pnp:region(-0.7, -1.0)).to_be("active")
+end)
 
-    describe("region", function()
-        it("is cutoff when |Vbe| < VbeOn", function()
-            assert.are.equal("cutoff", pnp:region(0.0, 0.0))
-            assert.are.equal("cutoff", pnp:region(-0.5, -3.0))
-        end)
+test("PNP/region-saturation", function()
+    local pnp = T.PNP()
+    expect(pnp:region(-0.7, -0.1)).to_be("saturation")
+end)
 
-        it("is active when |Vbe| >= VbeOn and |Vce| > VceSat", function()
-            assert.are.equal("active", pnp:region(-0.7, -1.0))
-        end)
+test("PNP/collector_current-cutoff", function()
+    local pnp = T.PNP()
+    expect(pnp:collector_current(0.0, 0.0)).to_be(0.0)
+end)
 
-        it("is saturation when |Vbe| >= VbeOn and |Vce| <= VceSat", function()
-            assert.are.equal("saturation", pnp:region(-0.7, -0.1))
-        end)
-    end)
+test("PNP/collector_current-conducting", function()
+    local pnp = T.PNP()
+    expect(pnp:collector_current(-0.7, -1.0) > 0).to_be(true)
+end)
 
-    describe("collector_current", function()
-        it("is zero in cutoff", function()
-            assert.are.equal(0.0, pnp:collector_current(0.0, 0.0))
-        end)
+test("PNP/base_current-cutoff", function()
+    local pnp = T.PNP()
+    expect(pnp:base_current(0.0, 0.0)).to_be(0.0)
+end)
 
-        it("is positive when conducting", function()
-            assert.is_true(pnp:collector_current(-0.7, -1.0) > 0)
-        end)
-    end)
+test("PNP/base_current-equals-ic-over-beta", function()
+    local pnp = T.PNP()
+    local ic = pnp:collector_current(-0.7, -1.0)
+    local ib = pnp:base_current(-0.7, -1.0)
+    expect(approx(ic / 100.0, ib)).to_be(true)
+end)
 
-    describe("base_current", function()
-        it("is zero in cutoff", function()
-            assert.are.equal(0.0, pnp:base_current(0.0, 0.0))
-        end)
+test("PNP/is_conducting-below-vbe-on", function()
+    local pnp = T.PNP()
+    expect(pnp:is_conducting(0.0)).to_be(false)
+    expect(pnp:is_conducting(-0.5)).to_be(false)
+end)
 
-        it("equals Ic / beta", function()
-            local ic = pnp:collector_current(-0.7, -1.0)
-            local ib = pnp:base_current(-0.7, -1.0)
-            assert.is_true(approx(ic / 100.0, ib))
-        end)
-    end)
+test("PNP/is_conducting-at-and-above-vbe-on", function()
+    local pnp = T.PNP()
+    expect(pnp:is_conducting(-0.7)).to_be(true)
+    expect(pnp:is_conducting(-1.0)).to_be(true)
+end)
 
-    describe("is_conducting", function()
-        it("false when |Vbe| below VbeOn", function()
-            assert.is_false(pnp:is_conducting(0.0))
-            assert.is_false(pnp:is_conducting(-0.5))
-        end)
+test("PNP/transconductance-cutoff", function()
+    local pnp = T.PNP()
+    expect(pnp:transconductance(0.0, 0.0)).to_be(0.0)
+end)
 
-        it("true when |Vbe| at/above VbeOn", function()
-            assert.is_true(pnp:is_conducting(-0.7))
-            assert.is_true(pnp:is_conducting(-1.0))
-        end)
-    end)
-
-    describe("transconductance", function()
-        it("is zero in cutoff", function()
-            assert.are.equal(0.0, pnp:transconductance(0.0, 0.0))
-        end)
-
-        it("is positive when conducting", function()
-            assert.is_true(pnp:transconductance(-0.7, -1.0) > 0)
-        end)
-    end)
+test("PNP/transconductance-conducting", function()
+    local pnp = T.PNP()
+    expect(pnp:transconductance(-0.7, -1.0) > 0).to_be(true)
 end)
 
 -- =========================================================================
 -- CMOS Inverter
 -- =========================================================================
 
-describe("CMOSInverter", function()
-    local inv
+test("CMOSInverter/has-2-transistors", function()
+    local inv = T.CMOSInverter()
+    local out = inv:evaluate(0.0)
+    expect(out.transistor_count).to_be(2)
+end)
 
-    before_each(function()
-        inv = T.CMOSInverter()
-    end)
+test("CMOSInverter/not-0-is-1", function()
+    local inv = T.CMOSInverter()
+    local val, err = inv:evaluate_digital(0)
+    expect(err).to_be_nil()
+    expect(val).to_be(1)
+end)
 
-    it("has 2 transistors", function()
-        local out = inv:evaluate(0.0)
-        assert.are.equal(2, out.transistor_count)
-    end)
+test("CMOSInverter/not-1-is-0", function()
+    local inv = T.CMOSInverter()
+    local val, err = inv:evaluate_digital(1)
+    expect(err).to_be_nil()
+    expect(val).to_be(0)
+end)
 
-    describe("truth table", function()
-        it("NOT 0 = 1", function()
-            local val, err = inv:evaluate_digital(0)
-            assert.is_nil(err)
-            assert.are.equal(1, val)
-        end)
+test("CMOSInverter/analog-0-to-vdd", function()
+    local inv = T.CMOSInverter()
+    local out = inv:evaluate(0.0)
+    expect(out.voltage).to_be(3.3)
+    expect(out.logic_value).to_be(1)
+end)
 
-        it("NOT 1 = 0", function()
-            local val, err = inv:evaluate_digital(1)
-            assert.is_nil(err)
-            assert.are.equal(0, val)
-        end)
-    end)
+test("CMOSInverter/analog-vdd-to-0", function()
+    local inv = T.CMOSInverter()
+    local out = inv:evaluate(3.3)
+    expect(out.voltage).to_be(0.0)
+    expect(out.logic_value).to_be(0)
+end)
 
-    describe("analog evaluation", function()
-        it("input 0 V -> output Vdd", function()
-            local out = inv:evaluate(0.0)
-            assert.are.equal(3.3, out.voltage)
-            assert.are.equal(1, out.logic_value)
-        end)
+test("CMOSInverter/analog-midpoint", function()
+    local inv = T.CMOSInverter()
+    local out = inv:evaluate(1.65)
+    expect(out.voltage).to_be(1.65)
+end)
 
-        it("input Vdd -> output 0 V", function()
-            local out = inv:evaluate(3.3)
-            assert.are.equal(0.0, out.voltage)
-            assert.are.equal(0, out.logic_value)
-        end)
+test("CMOSInverter/static-power-zero", function()
+    local inv = T.CMOSInverter()
+    expect(inv:static_power()).to_be(0.0)
+end)
 
-        it("input at midpoint -> output Vdd/2 (transition)", function()
-            local out = inv:evaluate(1.65)
-            assert.are.equal(1.65, out.voltage)
-        end)
-    end)
+test("CMOSInverter/dynamic-power", function()
+    local inv = T.CMOSInverter()
+    local p = inv:dynamic_power(1e9, 1e-15)
+    local expected = 1e-15 * 3.3 * 3.3 * 1e9
+    expect(approx(expected, p)).to_be(true)
+end)
 
-    it("static power is zero for CMOS", function()
-        assert.are.equal(0.0, inv:static_power())
-    end)
+test("CMOSInverter/vtc-point-count", function()
+    local inv = T.CMOSInverter()
+    local points = inv:voltage_transfer_characteristic(10)
+    expect(#points).to_be(11)
+    expect(points[1][1]).to_be(0.0)
+    expect(points[1][2]).to_be(3.3)
+    expect(approx(3.3, points[11][1])).to_be(true)
+    expect(points[11][2]).to_be(0.0)
+end)
 
-    it("dynamic power equals C * Vdd^2 * f", function()
-        local p = inv:dynamic_power(1e9, 1e-15)
-        local expected = 1e-15 * 3.3 * 3.3 * 1e9
-        assert.is_true(approx(expected, p))
-    end)
+test("CMOSInverter/rejects-invalid-digital-inputs", function()
+    local inv = T.CMOSInverter()
+    local val, err = inv:evaluate_digital(2)
+    expect(val).to_be_nil()
+    expect(err).is_not.to_be_nil()
+end)
 
-    it("voltage transfer characteristic returns correct point count", function()
-        local points = inv:voltage_transfer_characteristic(10)
-        assert.are.equal(11, #points)  -- 0..10 inclusive
-        -- First point: Vin=0 -> Vout=Vdd
-        assert.are.equal(0.0, points[1][1])
-        assert.are.equal(3.3, points[1][2])
-        -- Last point: Vin=Vdd -> Vout=0
-        assert.is_true(approx(3.3, points[11][1]))
-        assert.are.equal(0.0, points[11][2])
-    end)
-
-    it("rejects invalid digital inputs", function()
-        local val, err = inv:evaluate_digital(2)
-        assert.is_nil(val)
-        assert.is_not_nil(err)
-    end)
-
-    it("accepts custom circuit params", function()
-        local circuit = T.CircuitParams({ vdd = 5.0 })
-        local inv5 = T.CMOSInverter(circuit)
-        local out = inv5:evaluate(0.0)
-        assert.are.equal(5.0, out.voltage)
-    end)
+test("CMOSInverter/accepts-custom-circuit-params", function()
+    local circuit = T.CircuitParams({ vdd = 5.0 })
+    local inv5 = T.CMOSInverter(circuit)
+    local out = inv5:evaluate(0.0)
+    expect(out.voltage).to_be(5.0)
 end)
 
 -- =========================================================================
 -- CMOS NAND
 -- =========================================================================
 
-describe("CMOSNand", function()
-    local gate
+test("CMOSNand/has-4-transistors", function()
+    local gate = T.CMOSNand()
+    expect(gate:transistor_count()).to_be(4)
+end)
 
-    before_each(function()
-        gate = T.CMOSNand()
+for _, c in ipairs({ { 0, 0, 1 }, { 0, 1, 1 }, { 1, 0, 1 }, { 1, 1, 0 } }) do
+    test(string.format("CMOSNand/truth-table/%d-%d", c[1], c[2]), function()
+        local gate = T.CMOSNand()
+        local val, err = gate:evaluate_digital(c[1], c[2])
+        expect(err).to_be_nil()
+        expect(val).to_be(c[3])
     end)
+end
 
-    it("has 4 transistors", function()
-        assert.are.equal(4, gate:transistor_count())
-    end)
+test("CMOSNand/rejects-invalid-inputs", function()
+    local gate = T.CMOSNand()
+    local val, err = gate:evaluate_digital(0, 3)
+    expect(val).to_be_nil()
+    expect(err).is_not.to_be_nil()
+end)
 
-    describe("truth table (NAND)", function()
-        -- NAND truth table:
-        --   0 NAND 0 = 1
-        --   0 NAND 1 = 1
-        --   1 NAND 0 = 1
-        --   1 NAND 1 = 0
-        local cases = {
-            { 0, 0, 1 },
-            { 0, 1, 1 },
-            { 1, 0, 1 },
-            { 1, 1, 0 },
-        }
-        for _, c in ipairs(cases) do
-            it(string.format("%d NAND %d = %d", c[1], c[2], c[3]), function()
-                local val, err = gate:evaluate_digital(c[1], c[2])
-                assert.is_nil(err)
-                assert.are.equal(c[3], val)
-            end)
-        end
-    end)
+test("CMOSNand/analog-both-high", function()
+    local gate = T.CMOSNand()
+    local out = gate:evaluate(3.3, 3.3)
+    expect(out.logic_value).to_be(0)
+    expect(out.voltage).to_be(0.0)
+end)
 
-    it("rejects invalid inputs", function()
-        local val, err = gate:evaluate_digital(0, 3)
-        assert.is_nil(val)
-        assert.is_not_nil(err)
-    end)
-
-    describe("analog evaluation", function()
-        it("both inputs HIGH -> output LOW", function()
-            local out = gate:evaluate(3.3, 3.3)
-            assert.are.equal(0, out.logic_value)
-            assert.are.equal(0.0, out.voltage)
-        end)
-
-        it("both inputs LOW -> output HIGH", function()
-            local out = gate:evaluate(0.0, 0.0)
-            assert.are.equal(1, out.logic_value)
-            assert.are.equal(3.3, out.voltage)
-        end)
-    end)
+test("CMOSNand/analog-both-low", function()
+    local gate = T.CMOSNand()
+    local out = gate:evaluate(0.0, 0.0)
+    expect(out.logic_value).to_be(1)
+    expect(out.voltage).to_be(3.3)
 end)
 
 -- =========================================================================
 -- CMOS NOR
 -- =========================================================================
 
-describe("CMOSNor", function()
-    local gate
-
-    before_each(function()
-        gate = T.CMOSNor()
+for _, c in ipairs({ { 0, 0, 1 }, { 0, 1, 0 }, { 1, 0, 0 }, { 1, 1, 0 } }) do
+    test(string.format("CMOSNor/truth-table/%d-%d", c[1], c[2]), function()
+        local gate = T.CMOSNor()
+        local val, err = gate:evaluate_digital(c[1], c[2])
+        expect(err).to_be_nil()
+        expect(val).to_be(c[3])
     end)
+end
 
-    describe("truth table (NOR)", function()
-        local cases = {
-            { 0, 0, 1 },
-            { 0, 1, 0 },
-            { 1, 0, 0 },
-            { 1, 1, 0 },
-        }
-        for _, c in ipairs(cases) do
-            it(string.format("%d NOR %d = %d", c[1], c[2], c[3]), function()
-                local val, err = gate:evaluate_digital(c[1], c[2])
-                assert.is_nil(err)
-                assert.are.equal(c[3], val)
-            end)
-        end
-    end)
-
-    it("rejects invalid inputs", function()
-        local val, err = gate:evaluate_digital(5, 0)
-        assert.is_nil(val)
-        assert.is_not_nil(err)
-    end)
+test("CMOSNor/rejects-invalid-inputs", function()
+    local gate = T.CMOSNor()
+    local val, err = gate:evaluate_digital(5, 0)
+    expect(val).to_be_nil()
+    expect(err).is_not.to_be_nil()
 end)
 
 -- =========================================================================
 -- CMOS AND
 -- =========================================================================
 
-describe("CMOSAnd", function()
-    local gate
-
-    before_each(function()
-        gate = T.CMOSAnd()
+for _, c in ipairs({ { 0, 0, 0 }, { 0, 1, 0 }, { 1, 0, 0 }, { 1, 1, 1 } }) do
+    test(string.format("CMOSAnd/truth-table/%d-%d", c[1], c[2]), function()
+        local gate = T.CMOSAnd()
+        local val, err = gate:evaluate_digital(c[1], c[2])
+        expect(err).to_be_nil()
+        expect(val).to_be(c[3])
     end)
+end
 
-    describe("truth table (AND)", function()
-        local cases = {
-            { 0, 0, 0 },
-            { 0, 1, 0 },
-            { 1, 0, 0 },
-            { 1, 1, 1 },
-        }
-        for _, c in ipairs(cases) do
-            it(string.format("%d AND %d = %d", c[1], c[2], c[3]), function()
-                local val, err = gate:evaluate_digital(c[1], c[2])
-                assert.is_nil(err)
-                assert.are.equal(c[3], val)
-            end)
-        end
-    end)
+test("CMOSAnd/analog-6-transistors", function()
+    local gate = T.CMOSAnd()
+    local out = gate:evaluate(3.3, 3.3)
+    expect(out.transistor_count).to_be(6)
+end)
 
-    it("analog: reports 6 transistors", function()
-        local out = gate:evaluate(3.3, 3.3)
-        assert.are.equal(6, out.transistor_count)
-    end)
-
-    it("rejects invalid inputs", function()
-        local val, err = gate:evaluate_digital(-1, 0)
-        assert.is_nil(val)
-        assert.is_not_nil(err)
-    end)
+test("CMOSAnd/rejects-invalid-inputs", function()
+    local gate = T.CMOSAnd()
+    local val, err = gate:evaluate_digital(-1, 0)
+    expect(val).to_be_nil()
+    expect(err).is_not.to_be_nil()
 end)
 
 -- =========================================================================
 -- CMOS OR
 -- =========================================================================
 
-describe("CMOSOr", function()
-    local gate
-
-    before_each(function()
-        gate = T.CMOSOr()
+for _, c in ipairs({ { 0, 0, 0 }, { 0, 1, 1 }, { 1, 0, 1 }, { 1, 1, 1 } }) do
+    test(string.format("CMOSOr/truth-table/%d-%d", c[1], c[2]), function()
+        local gate = T.CMOSOr()
+        local val, err = gate:evaluate_digital(c[1], c[2])
+        expect(err).to_be_nil()
+        expect(val).to_be(c[3])
     end)
+end
 
-    describe("truth table (OR)", function()
-        local cases = {
-            { 0, 0, 0 },
-            { 0, 1, 1 },
-            { 1, 0, 1 },
-            { 1, 1, 1 },
-        }
-        for _, c in ipairs(cases) do
-            it(string.format("%d OR %d = %d", c[1], c[2], c[3]), function()
-                local val, err = gate:evaluate_digital(c[1], c[2])
-                assert.is_nil(err)
-                assert.are.equal(c[3], val)
-            end)
-        end
-    end)
+test("CMOSOr/analog-6-transistors", function()
+    local gate = T.CMOSOr()
+    local out = gate:evaluate(0.0, 3.3)
+    expect(out.transistor_count).to_be(6)
+end)
 
-    it("analog: reports 6 transistors", function()
-        local out = gate:evaluate(0.0, 3.3)
-        assert.are.equal(6, out.transistor_count)
-    end)
-
-    it("rejects invalid inputs", function()
-        local val, err = gate:evaluate_digital(0, 2)
-        assert.is_nil(val)
-        assert.is_not_nil(err)
-    end)
+test("CMOSOr/rejects-invalid-inputs", function()
+    local gate = T.CMOSOr()
+    local val, err = gate:evaluate_digital(0, 2)
+    expect(val).to_be_nil()
+    expect(err).is_not.to_be_nil()
 end)
 
 -- =========================================================================
 -- CMOS XOR
 -- =========================================================================
 
-describe("CMOSXor", function()
-    local gate
-
-    before_each(function()
-        gate = T.CMOSXor()
+for _, c in ipairs({ { 0, 0, 0 }, { 0, 1, 1 }, { 1, 0, 1 }, { 1, 1, 0 } }) do
+    test(string.format("CMOSXor/truth-table/%d-%d", c[1], c[2]), function()
+        local gate = T.CMOSXor()
+        local val, err = gate:evaluate_digital(c[1], c[2])
+        expect(err).to_be_nil()
+        expect(val).to_be(c[3])
     end)
+end
 
-    describe("truth table (XOR)", function()
-        local cases = {
-            { 0, 0, 0 },
-            { 0, 1, 1 },
-            { 1, 0, 1 },
-            { 1, 1, 0 },
-        }
-        for _, c in ipairs(cases) do
-            it(string.format("%d XOR %d = %d", c[1], c[2], c[3]), function()
-                local val, err = gate:evaluate_digital(c[1], c[2])
-                assert.is_nil(err)
-                assert.are.equal(c[3], val)
-            end)
-        end
-    end)
+test("CMOSXor/evaluate_from_nands-matches-evaluate_digital", function()
+    local gate = T.CMOSXor()
+    for _, c in ipairs({{0,0},{0,1},{1,0},{1,1}}) do
+        local v1, _ = gate:evaluate_digital(c[1], c[2])
+        local v2, _ = gate:evaluate_from_nands(c[1], c[2])
+        expect(v2).to_be(v1)
+    end
+end)
 
-    it("evaluate_from_nands matches evaluate_digital", function()
-        for _, c in ipairs({{0,0},{0,1},{1,0},{1,1}}) do
-            local v1, _ = gate:evaluate_digital(c[1], c[2])
-            local v2, _ = gate:evaluate_from_nands(c[1], c[2])
-            assert.are.equal(v1, v2)
-        end
-    end)
+test("CMOSXor/analog-6-transistors", function()
+    local gate = T.CMOSXor()
+    local out = gate:evaluate(0.0, 3.3)
+    expect(out.transistor_count).to_be(6)
+end)
 
-    it("analog: reports 6 transistors", function()
-        local out = gate:evaluate(0.0, 3.3)
-        assert.are.equal(6, out.transistor_count)
-    end)
-
-    it("rejects invalid inputs", function()
-        local val, err = gate:evaluate_digital(0, 3)
-        assert.is_nil(val)
-        assert.is_not_nil(err)
-    end)
+test("CMOSXor/rejects-invalid-inputs", function()
+    local gate = T.CMOSXor()
+    local val, err = gate:evaluate_digital(0, 3)
+    expect(val).to_be_nil()
+    expect(err).is_not.to_be_nil()
 end)
 
 -- =========================================================================
 -- CMOS XNOR
 -- =========================================================================
 
-describe("CMOSXnor", function()
-    local gate
-
-    before_each(function()
-        gate = T.CMOSXnor()
+for _, c in ipairs({ { 0, 0, 1 }, { 0, 1, 0 }, { 1, 0, 0 }, { 1, 1, 1 } }) do
+    test(string.format("CMOSXnor/truth-table/%d-%d", c[1], c[2]), function()
+        local gate = T.CMOSXnor()
+        local val, err = gate:evaluate_digital(c[1], c[2])
+        expect(err).to_be_nil()
+        expect(val).to_be(c[3])
     end)
+end
 
-    describe("truth table (XNOR)", function()
-        local cases = {
-            { 0, 0, 1 },
-            { 0, 1, 0 },
-            { 1, 0, 0 },
-            { 1, 1, 1 },
-        }
-        for _, c in ipairs(cases) do
-            it(string.format("%d XNOR %d = %d", c[1], c[2], c[3]), function()
-                local val, err = gate:evaluate_digital(c[1], c[2])
-                assert.is_nil(err)
-                assert.are.equal(c[3], val)
-            end)
-        end
-    end)
+test("CMOSXnor/inverse-of-xor", function()
+    local gate = T.CMOSXnor()
+    local xor_gate = T.CMOSXor()
+    local inv = T.CMOSInverter()
+    for _, c in ipairs({{0,0},{0,1},{1,0},{1,1}}) do
+        local xnor_val, _ = gate:evaluate_digital(c[1], c[2])
+        local xor_val, _  = xor_gate:evaluate_digital(c[1], c[2])
+        local not_xor, _  = inv:evaluate_digital(xor_val)
+        expect(xnor_val).to_be(not_xor)
+    end
+end)
 
-    it("XNOR is inverse of XOR", function()
-        -- XNOR(a, b) = NOT(XOR(a, b)) for all input combinations.
-        local xor_gate = T.CMOSXor()
-        local inv      = T.CMOSInverter()
-        for _, c in ipairs({{0,0},{0,1},{1,0},{1,1}}) do
-            local xnor_val, _ = gate:evaluate_digital(c[1], c[2])
-            local xor_val, _  = xor_gate:evaluate_digital(c[1], c[2])
-            local not_xor, _  = inv:evaluate_digital(xor_val)
-            assert.are.equal(not_xor, xnor_val)
-        end
-    end)
+test("CMOSXnor/analog-8-transistors", function()
+    local gate = T.CMOSXnor()
+    local out = gate:evaluate(0.0, 3.3)
+    expect(out.transistor_count).to_be(8)
+end)
 
-    it("analog: reports 8 transistors", function()
-        local out = gate:evaluate(0.0, 3.3)
-        assert.are.equal(8, out.transistor_count)
-    end)
-
-    it("rejects invalid inputs", function()
-        local val, err = gate:evaluate_digital(0, 3)
-        assert.is_nil(val)
-        assert.is_not_nil(err)
-    end)
+test("CMOSXnor/rejects-invalid-inputs", function()
+    local gate = T.CMOSXnor()
+    local val, err = gate:evaluate_digital(0, 3)
+    expect(val).to_be_nil()
+    expect(err).is_not.to_be_nil()
 end)
 
 -- =========================================================================
 -- TTL NAND
 -- =========================================================================
 
-describe("TTLNand", function()
-    local gate
-
-    before_each(function()
-        gate = T.TTLNand(5.0)
+for _, c in ipairs({ { 0, 0, 1 }, { 0, 1, 1 }, { 1, 0, 1 }, { 1, 1, 0 } }) do
+    test(string.format("TTLNand/truth-table/%d-%d", c[1], c[2]), function()
+        local gate = T.TTLNand(5.0)
+        local val, err = gate:evaluate_digital(c[1], c[2])
+        expect(err).to_be_nil()
+        expect(val).to_be(c[3])
     end)
+end
 
-    describe("truth table (NAND)", function()
-        local cases = {
-            { 0, 0, 1 },
-            { 0, 1, 1 },
-            { 1, 0, 1 },
-            { 1, 1, 0 },
-        }
-        for _, c in ipairs(cases) do
-            it(string.format("%d NAND %d = %d", c[1], c[2], c[3]), function()
-                local val, err = gate:evaluate_digital(c[1], c[2])
-                assert.is_nil(err)
-                assert.are.equal(c[3], val)
-            end)
-        end
-    end)
+test("TTLNand/has-3-transistors", function()
+    local gate = T.TTLNand(5.0)
+    local out = gate:evaluate(5.0, 5.0)
+    expect(out.transistor_count).to_be(3)
+end)
 
-    it("has 3 transistors", function()
-        local out = gate:evaluate(5.0, 5.0)
-        assert.are.equal(3, out.transistor_count)
-    end)
+test("TTLNand/analog-both-high", function()
+    local gate = T.TTLNand(5.0)
+    local out = gate:evaluate(5.0, 5.0)
+    expect(out.voltage).to_be(0.2)
+    expect(out.logic_value).to_be(0)
+end)
 
-    describe("analog evaluation", function()
-        it("both HIGH -> output ~VceSat (0.2 V)", function()
-            local out = gate:evaluate(5.0, 5.0)
-            assert.are.equal(0.2, out.voltage)
-            assert.are.equal(0, out.logic_value)
-        end)
+test("TTLNand/analog-one-low", function()
+    local gate = T.TTLNand(5.0)
+    local out = gate:evaluate(0.0, 5.0)
+    expect(approx(4.3, out.voltage)).to_be(true)
+    expect(out.logic_value).to_be(1)
+end)
 
-        it("at least one LOW -> output ~Vcc - VbeOn", function()
-            local out = gate:evaluate(0.0, 5.0)
-            assert.is_true(approx(4.3, out.voltage))
-            assert.are.equal(1, out.logic_value)
-        end)
-    end)
+test("TTLNand/static-power-milliwatts", function()
+    local gate = T.TTLNand(5.0)
+    local p = gate:static_power()
+    expect(p > 0.001).to_be(true)
+end)
 
-    it("static power is significant (milliwatts)", function()
-        local p = gate:static_power()
-        assert.is_true(p > 0.001)  -- > 1 mW
-    end)
+test("TTLNand/rejects-invalid-inputs", function()
+    local gate = T.TTLNand(5.0)
+    local val, err = gate:evaluate_digital(2, 0)
+    expect(val).to_be_nil()
+    expect(err).is_not.to_be_nil()
+end)
 
-    it("rejects invalid inputs", function()
-        local val, err = gate:evaluate_digital(2, 0)
-        assert.is_nil(val)
-        assert.is_not_nil(err)
-    end)
+test("TTLNand/propagation-delay-10ns", function()
+    local gate = T.TTLNand(5.0)
+    local out = gate:evaluate(5.0, 5.0)
+    expect(approx(10e-9, out.propagation_delay)).to_be(true)
+end)
 
-    it("propagation delay is 10 ns", function()
-        local out = gate:evaluate(5.0, 5.0)
-        assert.is_true(approx(10e-9, out.propagation_delay))
-    end)
-
-    it("default Vcc is used when argument provided", function()
-        local g2 = T.TTLNand(3.3)
-        assert.are.equal(3.3, g2.vcc)
-    end)
+test("TTLNand/custom-vcc", function()
+    local g2 = T.TTLNand(3.3)
+    expect(g2.vcc).to_be(3.3)
 end)
 
 -- =========================================================================
 -- RTL Inverter
 -- =========================================================================
 
-describe("RTLInverter", function()
-    local gate
+test("RTLInverter/not-0-is-1", function()
+    local gate = T.RTLInverter(5.0, 10000, 1000)
+    local val, err = gate:evaluate_digital(0)
+    expect(err).to_be_nil()
+    expect(val).to_be(1)
+end)
 
-    before_each(function()
-        gate = T.RTLInverter(5.0, 10000, 1000)
-    end)
+test("RTLInverter/not-1-is-0", function()
+    local gate = T.RTLInverter(5.0, 10000, 1000)
+    local val, err = gate:evaluate_digital(1)
+    expect(err).to_be_nil()
+    expect(val).to_be(0)
+end)
 
-    describe("truth table", function()
-        it("NOT 0 = 1", function()
-            local val, err = gate:evaluate_digital(0)
-            assert.is_nil(err)
-            assert.are.equal(1, val)
-        end)
+test("RTLInverter/has-1-transistor", function()
+    local gate = T.RTLInverter(5.0, 10000, 1000)
+    local out = gate:evaluate(0.0)
+    expect(out.transistor_count).to_be(1)
+end)
 
-        it("NOT 1 = 0", function()
-            local val, err = gate:evaluate_digital(1)
-            assert.is_nil(err)
-            assert.are.equal(0, val)
-        end)
-    end)
+test("RTLInverter/output-vcc-when-low", function()
+    local gate = T.RTLInverter(5.0, 10000, 1000)
+    local out = gate:evaluate(0.0)
+    expect(out.voltage).to_be(5.0)
+end)
 
-    it("has 1 transistor", function()
-        local out = gate:evaluate(0.0)
-        assert.are.equal(1, out.transistor_count)
-    end)
+test("RTLInverter/output-near-vcesat-when-high", function()
+    local gate = T.RTLInverter(5.0, 10000, 1000)
+    local out = gate:evaluate(5.0)
+    expect(out.voltage <= 0.3).to_be(true)
+end)
 
-    it("output is Vcc when input is LOW", function()
-        local out = gate:evaluate(0.0)
-        assert.are.equal(5.0, out.voltage)
-    end)
+test("RTLInverter/propagation-delay-50ns", function()
+    local gate = T.RTLInverter(5.0, 10000, 1000)
+    local out = gate:evaluate(5.0)
+    expect(approx(50e-9, out.propagation_delay)).to_be(true)
+end)
 
-    it("output is near VceSat when input is HIGH", function()
-        local out = gate:evaluate(5.0)
-        assert.is_true(out.voltage <= 0.3)
-    end)
-
-    it("propagation delay is 50 ns", function()
-        local out = gate:evaluate(5.0)
-        assert.is_true(approx(50e-9, out.propagation_delay))
-    end)
-
-    it("rejects invalid digital inputs", function()
-        local val, err = gate:evaluate_digital(5)
-        assert.is_nil(val)
-        assert.is_not_nil(err)
-    end)
+test("RTLInverter/rejects-invalid-digital-inputs", function()
+    local gate = T.RTLInverter(5.0, 10000, 1000)
+    local val, err = gate:evaluate_digital(5)
+    expect(val).to_be_nil()
+    expect(err).is_not.to_be_nil()
 end)
 
 -- =========================================================================
 -- Amplifier Analysis
 -- =========================================================================
 
-describe("amplifier analysis", function()
-    describe("common-source (MOSFET)", function()
-        it("has negative (inverting) voltage gain", function()
-            local nmos = T.NMOS()
-            local result = T.analyze_common_source(nmos, 1.0, 3.3, 10000, 1e-12)
-            assert.is_true(result.voltage_gain < 0)
-        end)
+test("amplifier/common-source/negative-gain", function()
+    local nmos = T.NMOS()
+    local result = T.analyze_common_source(nmos, 1.0, 3.3, 10000, 1e-12)
+    expect(result.voltage_gain < 0).to_be(true)
+end)
 
-        it("has very high input impedance", function()
-            local nmos = T.NMOS()
-            local result = T.analyze_common_source(nmos, 1.0, 3.3, 10000, 1e-12)
-            assert.are.equal(1e12, result.input_impedance)
-        end)
+test("amplifier/common-source/high-input-impedance", function()
+    local nmos = T.NMOS()
+    local result = T.analyze_common_source(nmos, 1.0, 3.3, 10000, 1e-12)
+    expect(result.input_impedance).to_be(1e12)
+end)
 
-        it("output impedance equals drain resistor", function()
-            local nmos = T.NMOS()
-            local result = T.analyze_common_source(nmos, 1.0, 3.3, 10000, 1e-12)
-            assert.are.equal(10000, result.output_impedance)
-        end)
+test("amplifier/common-source/output-impedance-equals-rd", function()
+    local nmos = T.NMOS()
+    local result = T.analyze_common_source(nmos, 1.0, 3.3, 10000, 1e-12)
+    expect(result.output_impedance).to_be(10000)
+end)
 
-        it("has positive bandwidth", function()
-            local nmos = T.NMOS()
-            local result = T.analyze_common_source(nmos, 1.0, 3.3, 10000, 1e-12)
-            assert.is_true(result.bandwidth > 0)
-        end)
+test("amplifier/common-source/positive-bandwidth", function()
+    local nmos = T.NMOS()
+    local result = T.analyze_common_source(nmos, 1.0, 3.3, 10000, 1e-12)
+    expect(result.bandwidth > 0).to_be(true)
+end)
 
-        it("operating point contains vgs, vds, ids, gm", function()
-            local nmos = T.NMOS()
-            local result = T.analyze_common_source(nmos, 1.0, 3.3, 10000, 1e-12)
-            assert.is_not_nil(result.operating_point.vgs)
-            assert.is_not_nil(result.operating_point.vds)
-            assert.is_not_nil(result.operating_point.ids)
-            assert.is_not_nil(result.operating_point.gm)
-        end)
-    end)
+test("amplifier/common-source/operating-point-fields", function()
+    local nmos = T.NMOS()
+    local result = T.analyze_common_source(nmos, 1.0, 3.3, 10000, 1e-12)
+    expect(result.operating_point.vgs).is_not.to_be_nil()
+    expect(result.operating_point.vds).is_not.to_be_nil()
+    expect(result.operating_point.ids).is_not.to_be_nil()
+    expect(result.operating_point.gm).is_not.to_be_nil()
+end)
 
-    describe("common-emitter (BJT)", function()
-        it("has negative (inverting) voltage gain", function()
-            local npn = T.NPN()
-            local result = T.analyze_common_emitter(npn, 0.7, 5.0, 1000, 1e-12)
-            assert.is_true(result.voltage_gain < 0)
-        end)
+test("amplifier/common-emitter/negative-gain", function()
+    local npn = T.NPN()
+    local result = T.analyze_common_emitter(npn, 0.7, 5.0, 1000, 1e-12)
+    expect(result.voltage_gain < 0).to_be(true)
+end)
 
-        it("has finite input impedance (r_pi)", function()
-            local npn = T.NPN()
-            local result = T.analyze_common_emitter(npn, 0.7, 5.0, 1000, 1e-12)
-            assert.is_true(result.input_impedance > 0)
-            assert.is_true(result.input_impedance < 1e12)
-        end)
+test("amplifier/common-emitter/finite-input-impedance", function()
+    local npn = T.NPN()
+    local result = T.analyze_common_emitter(npn, 0.7, 5.0, 1000, 1e-12)
+    expect(result.input_impedance > 0).to_be(true)
+    expect(result.input_impedance < 1e12).to_be(true)
+end)
 
-        it("output impedance equals collector resistor", function()
-            local npn = T.NPN()
-            local result = T.analyze_common_emitter(npn, 0.7, 5.0, 1000, 1e-12)
-            assert.are.equal(1000, result.output_impedance)
-        end)
+test("amplifier/common-emitter/output-impedance-equals-rc", function()
+    local npn = T.NPN()
+    local result = T.analyze_common_emitter(npn, 0.7, 5.0, 1000, 1e-12)
+    expect(result.output_impedance).to_be(1000)
+end)
 
-        it("operating point contains vbe, vce, ic, ib, gm", function()
-            local npn = T.NPN()
-            local result = T.analyze_common_emitter(npn, 0.7, 5.0, 1000, 1e-12)
-            local op = result.operating_point
-            assert.is_not_nil(op.vbe)
-            assert.is_not_nil(op.vce)
-            assert.is_not_nil(op.ic)
-            assert.is_not_nil(op.ib)
-            assert.is_not_nil(op.gm)
-        end)
+test("amplifier/common-emitter/operating-point-fields", function()
+    local npn = T.NPN()
+    local result = T.analyze_common_emitter(npn, 0.7, 5.0, 1000, 1e-12)
+    local op = result.operating_point
+    expect(op.vbe).is_not.to_be_nil()
+    expect(op.vce).is_not.to_be_nil()
+    expect(op.ic).is_not.to_be_nil()
+    expect(op.ib).is_not.to_be_nil()
+    expect(op.gm).is_not.to_be_nil()
+end)
 
-        it("has very high impedance in cutoff", function()
-            local npn = T.NPN()
-            local result = T.analyze_common_emitter(npn, 0.0, 5.0, 1000, 1e-12)
-            assert.are.equal(1e12, result.input_impedance)
-        end)
-    end)
+test("amplifier/common-emitter/high-impedance-in-cutoff", function()
+    local npn = T.NPN()
+    local result = T.analyze_common_emitter(npn, 0.0, 5.0, 1000, 1e-12)
+    expect(result.input_impedance).to_be(1e12)
 end)
 
 -- =========================================================================
 -- Noise Margins
 -- =========================================================================
 
-describe("noise margins", function()
-    it("CMOS inverter has symmetric margins", function()
-        local inv = T.CMOSInverter()
-        local nm, err = T.compute_noise_margins(inv)
-        assert.is_nil(err)
-        assert.are.equal(0.0, nm.vol)
-        assert.are.equal(3.3, nm.voh)
-        assert.is_true(approx(0.4 * 3.3, nm.vil))
-        assert.is_true(approx(0.6 * 3.3, nm.vih))
-        assert.is_true(nm.nml > 0)
-        assert.is_true(nm.nmh > 0)
-    end)
+test("noise-margins/cmos-inverter", function()
+    local inv = T.CMOSInverter()
+    local nm, err = T.compute_noise_margins(inv)
+    expect(err).to_be_nil()
+    expect(nm.vol).to_be(0.0)
+    expect(nm.voh).to_be(3.3)
+    expect(approx(0.4 * 3.3, nm.vil)).to_be(true)
+    expect(approx(0.6 * 3.3, nm.vih)).to_be(true)
+    expect(nm.nml > 0).to_be(true)
+    expect(nm.nmh > 0).to_be(true)
+end)
 
-    it("TTL NAND has defined margins", function()
-        local gate = T.TTLNand(5.0)
-        local nm, err = T.compute_noise_margins(gate)
-        assert.is_nil(err)
-        assert.are.equal(0.2, nm.vol)
-        assert.is_true(approx(4.3, nm.voh))
-        assert.are.equal(0.8, nm.vil)
-        assert.are.equal(2.0, nm.vih)
-        assert.is_true(approx(0.6, nm.nml))
-        assert.is_true(approx(2.3, nm.nmh))
-    end)
+test("noise-margins/ttl-nand", function()
+    local gate = T.TTLNand(5.0)
+    local nm, err = T.compute_noise_margins(gate)
+    expect(err).to_be_nil()
+    expect(nm.vol).to_be(0.2)
+    expect(approx(4.3, nm.voh)).to_be(true)
+    expect(nm.vil).to_be(0.8)
+    expect(nm.vih).to_be(2.0)
+    expect(approx(0.6, nm.nml)).to_be(true)
+    expect(approx(2.3, nm.nmh)).to_be(true)
+end)
 
-    it("returns error for unsupported gate type", function()
-        local nm, err = T.compute_noise_margins({ foo = "bar" })
-        assert.is_nil(nm)
-        assert.is_not_nil(err)
-    end)
+test("noise-margins/unsupported-gate-error", function()
+    local nm, err = T.compute_noise_margins({ foo = "bar" })
+    expect(nm).to_be_nil()
+    expect(err).is_not.to_be_nil()
 end)
 
 -- =========================================================================
 -- Power Analysis
 -- =========================================================================
 
-describe("power analysis", function()
-    it("CMOS has zero static power", function()
-        local inv = T.CMOSInverter()
-        local pa, err = T.analyze_power(inv, 1e9, 1e-15, 0.5)
-        assert.is_nil(err)
-        assert.are.equal(0.0, pa.static_power)
-        assert.is_true(pa.dynamic_power > 0)
-        assert.are.equal(pa.static_power + pa.dynamic_power, pa.total_power)
-    end)
+test("power-analysis/cmos-zero-static-power", function()
+    local inv = T.CMOSInverter()
+    local pa, err = T.analyze_power(inv, 1e9, 1e-15, 0.5)
+    expect(err).to_be_nil()
+    expect(pa.static_power).to_be(0.0)
+    expect(pa.dynamic_power > 0).to_be(true)
+    expect(pa.total_power).to_be(pa.static_power + pa.dynamic_power)
+end)
 
-    it("TTL has significant static power", function()
-        local gate = T.TTLNand(5.0)
-        local pa, err = T.analyze_power(gate, 1e6, 1e-12, 0.5)
-        assert.is_nil(err)
-        assert.is_true(pa.static_power > 0)
-    end)
+test("power-analysis/ttl-significant-static-power", function()
+    local gate = T.TTLNand(5.0)
+    local pa, err = T.analyze_power(gate, 1e6, 1e-12, 0.5)
+    expect(err).to_be_nil()
+    expect(pa.static_power > 0).to_be(true)
+end)
 
-    it("energy per switch = C * Vdd^2", function()
-        local inv = T.CMOSInverter()
-        local pa, _ = T.analyze_power(inv, 1e9, 1e-15, 0.5)
-        local expected = 1e-15 * 3.3 * 3.3
-        assert.is_true(approx(expected, pa.energy_per_switch))
-    end)
+test("power-analysis/energy-per-switch", function()
+    local inv = T.CMOSInverter()
+    local pa, _ = T.analyze_power(inv, 1e9, 1e-15, 0.5)
+    local expected = 1e-15 * 3.3 * 3.3
+    expect(approx(expected, pa.energy_per_switch)).to_be(true)
+end)
 
-    it("CMOS NAND power analysis works", function()
-        local gate = T.CMOSNand()
-        local pa, err = T.analyze_power(gate, 1e9, 1e-15, 0.5)
-        assert.is_nil(err)
-        assert.are.equal(0.0, pa.static_power)
-    end)
+test("power-analysis/cmos-nand", function()
+    local gate = T.CMOSNand()
+    local pa, err = T.analyze_power(gate, 1e9, 1e-15, 0.5)
+    expect(err).to_be_nil()
+    expect(pa.static_power).to_be(0.0)
+end)
 
-    it("CMOS NOR power analysis works", function()
-        local gate = T.CMOSNor()
-        local pa, err = T.analyze_power(gate, 1e9, 1e-15, 0.5)
-        assert.is_nil(err)
-        assert.are.equal(0.0, pa.static_power)
-    end)
+test("power-analysis/cmos-nor", function()
+    local gate = T.CMOSNor()
+    local pa, err = T.analyze_power(gate, 1e9, 1e-15, 0.5)
+    expect(err).to_be_nil()
+    expect(pa.static_power).to_be(0.0)
+end)
 
-    it("returns error for unsupported gate type", function()
-        local pa, err = T.analyze_power({}, 1e9, 1e-15, 0.5)
-        assert.is_nil(pa)
-        assert.is_not_nil(err)
-    end)
+test("power-analysis/unsupported-gate-error", function()
+    local pa, err = T.analyze_power({}, 1e9, 1e-15, 0.5)
+    expect(pa).to_be_nil()
+    expect(err).is_not.to_be_nil()
 end)
 
 -- =========================================================================
 -- Timing Analysis
 -- =========================================================================
 
-describe("timing analysis", function()
-    it("CMOS inverter has positive delays", function()
-        local inv = T.CMOSInverter()
-        local ta, err = T.analyze_timing(inv, 1e-15)
-        assert.is_nil(err)
-        assert.is_true(ta.tphl > 0)
-        assert.is_true(ta.tplh > 0)
-        assert.is_true(ta.tpd > 0)
-        assert.is_true(ta.rise_time > 0)
-        assert.is_true(ta.fall_time > 0)
-        assert.is_true(ta.max_frequency > 0)
-    end)
+test("timing-analysis/cmos-inverter-positive-delays", function()
+    local inv = T.CMOSInverter()
+    local ta, err = T.analyze_timing(inv, 1e-15)
+    expect(err).to_be_nil()
+    expect(ta.tphl > 0).to_be(true)
+    expect(ta.tplh > 0).to_be(true)
+    expect(ta.tpd > 0).to_be(true)
+    expect(ta.rise_time > 0).to_be(true)
+    expect(ta.fall_time > 0).to_be(true)
+    expect(ta.max_frequency > 0).to_be(true)
+end)
 
-    it("tpd is average of tphl and tplh", function()
-        local inv = T.CMOSInverter()
-        local ta, _ = T.analyze_timing(inv, 1e-15)
-        assert.is_true(approx((ta.tphl + ta.tplh) / 2.0, ta.tpd))
-    end)
+test("timing-analysis/tpd-average-of-tphl-and-tplh", function()
+    local inv = T.CMOSInverter()
+    local ta, _ = T.analyze_timing(inv, 1e-15)
+    expect(approx((ta.tphl + ta.tplh) / 2.0, ta.tpd)).to_be(true)
+end)
 
-    it("max_frequency = 1 / (2 * tpd)", function()
-        local inv = T.CMOSInverter()
-        local ta, _ = T.analyze_timing(inv, 1e-15)
-        assert.is_true(approx(1.0 / (2.0 * ta.tpd), ta.max_frequency))
-    end)
+test("timing-analysis/max-frequency", function()
+    local inv = T.CMOSInverter()
+    local ta, _ = T.analyze_timing(inv, 1e-15)
+    expect(approx(1.0 / (2.0 * ta.tpd), ta.max_frequency)).to_be(true)
+end)
 
-    it("TTL has fixed timing characteristics", function()
-        local gate = T.TTLNand(5.0)
-        local ta, err = T.analyze_timing(gate, 1e-12)
-        assert.is_nil(err)
-        assert.is_true(approx(7e-9, ta.tphl))
-        assert.is_true(approx(11e-9, ta.tplh))
-        assert.is_true(approx(15e-9, ta.rise_time))
-        assert.is_true(approx(10e-9, ta.fall_time))
-    end)
+test("timing-analysis/ttl-fixed-characteristics", function()
+    local gate = T.TTLNand(5.0)
+    local ta, err = T.analyze_timing(gate, 1e-12)
+    expect(err).to_be_nil()
+    expect(approx(7e-9, ta.tphl)).to_be(true)
+    expect(approx(11e-9, ta.tplh)).to_be(true)
+    expect(approx(15e-9, ta.rise_time)).to_be(true)
+    expect(approx(10e-9, ta.fall_time)).to_be(true)
+end)
 
-    it("CMOS NAND timing works", function()
-        local gate = T.CMOSNand()
-        local ta, err = T.analyze_timing(gate, 1e-15)
-        assert.is_nil(err)
-        assert.is_true(ta.tpd > 0)
-    end)
+test("timing-analysis/cmos-nand", function()
+    local gate = T.CMOSNand()
+    local ta, err = T.analyze_timing(gate, 1e-15)
+    expect(err).to_be_nil()
+    expect(ta.tpd > 0).to_be(true)
+end)
 
-    it("CMOS NOR timing works", function()
-        local gate = T.CMOSNor()
-        local ta, err = T.analyze_timing(gate, 1e-15)
-        assert.is_nil(err)
-        assert.is_true(ta.tpd > 0)
-    end)
+test("timing-analysis/cmos-nor", function()
+    local gate = T.CMOSNor()
+    local ta, err = T.analyze_timing(gate, 1e-15)
+    expect(err).to_be_nil()
+    expect(ta.tpd > 0).to_be(true)
+end)
 
-    it("returns error for unsupported gate type", function()
-        local ta, err = T.analyze_timing({}, 1e-15)
-        assert.is_nil(ta)
-        assert.is_not_nil(err)
-    end)
+test("timing-analysis/unsupported-gate-error", function()
+    local ta, err = T.analyze_timing({}, 1e-15)
+    expect(ta).to_be_nil()
+    expect(err).is_not.to_be_nil()
 end)
 
 -- =========================================================================
 -- CMOS vs TTL Comparison
 -- =========================================================================
 
-describe("compare_cmos_vs_ttl", function()
-    it("returns cmos and ttl sections", function()
-        local result = T.compare_cmos_vs_ttl(1e6, 1e-12)
-        assert.is_not_nil(result.cmos)
-        assert.is_not_nil(result.ttl)
-    end)
+test("compare_cmos_vs_ttl/returns-sections", function()
+    local result = T.compare_cmos_vs_ttl(1e6, 1e-12)
+    expect(result.cmos).is_not.to_be_nil()
+    expect(result.ttl).is_not.to_be_nil()
+end)
 
-    it("CMOS has lower static power than TTL", function()
-        local result = T.compare_cmos_vs_ttl(1e6, 1e-12)
-        assert.is_true(result.cmos.static_power_w < result.ttl.static_power_w)
-    end)
+test("compare_cmos_vs_ttl/cmos-lower-static-power", function()
+    local result = T.compare_cmos_vs_ttl(1e6, 1e-12)
+    expect(result.cmos.static_power_w < result.ttl.static_power_w).to_be(true)
+end)
 
-    it("CMOS uses 4 transistors, TTL uses 3", function()
-        local result = T.compare_cmos_vs_ttl(1e6, 1e-12)
-        assert.are.equal(4, result.cmos.transistor_count)
-        assert.are.equal(3, result.ttl.transistor_count)
-    end)
+test("compare_cmos_vs_ttl/transistor-counts", function()
+    local result = T.compare_cmos_vs_ttl(1e6, 1e-12)
+    expect(result.cmos.transistor_count).to_be(4)
+    expect(result.ttl.transistor_count).to_be(3)
+end)
 
-    it("both have positive propagation delay", function()
-        local result = T.compare_cmos_vs_ttl(1e6, 1e-12)
-        assert.is_true(result.cmos.propagation_delay_s > 0)
-        assert.is_true(result.ttl.propagation_delay_s > 0)
-    end)
+test("compare_cmos_vs_ttl/positive-propagation-delay", function()
+    local result = T.compare_cmos_vs_ttl(1e6, 1e-12)
+    expect(result.cmos.propagation_delay_s > 0).to_be(true)
+    expect(result.ttl.propagation_delay_s > 0).to_be(true)
 end)
 
 -- =========================================================================
 -- CMOS Scaling
 -- =========================================================================
 
-describe("demonstrate_cmos_scaling", function()
-    it("returns data for default 6 process nodes", function()
-        local results = T.demonstrate_cmos_scaling()
-        assert.are.equal(6, #results)
-    end)
+test("demonstrate_cmos_scaling/6-default-nodes", function()
+    local results = T.demonstrate_cmos_scaling()
+    expect(#results).to_be(6)
+end)
 
-    it("first node is 180 nm", function()
-        local results = T.demonstrate_cmos_scaling()
-        assert.is_true(approx(180, results[1].node_nm))
-    end)
+test("demonstrate_cmos_scaling/first-node-180nm", function()
+    local results = T.demonstrate_cmos_scaling()
+    expect(approx(180, results[1].node_nm)).to_be(true)
+end)
 
-    it("last node is 3 nm", function()
-        local results = T.demonstrate_cmos_scaling()
-        assert.is_true(approx(3, results[6].node_nm))
-    end)
+test("demonstrate_cmos_scaling/last-node-3nm", function()
+    local results = T.demonstrate_cmos_scaling()
+    expect(approx(3, results[6].node_nm)).to_be(true)
+end)
 
-    it("Vdd decreases with scaling", function()
-        local results = T.demonstrate_cmos_scaling()
-        assert.is_true(results[1].vdd_v > results[6].vdd_v)
-    end)
+test("demonstrate_cmos_scaling/vdd-decreases", function()
+    local results = T.demonstrate_cmos_scaling()
+    expect(results[1].vdd_v > results[6].vdd_v).to_be(true)
+end)
 
-    it("leakage current increases with scaling", function()
-        local results = T.demonstrate_cmos_scaling()
-        assert.is_true(results[6].leakage_current_a > results[1].leakage_current_a)
-    end)
+test("demonstrate_cmos_scaling/leakage-increases", function()
+    local results = T.demonstrate_cmos_scaling()
+    expect(results[6].leakage_current_a > results[1].leakage_current_a).to_be(true)
+end)
 
-    it("accepts custom node list", function()
-        local results = T.demonstrate_cmos_scaling({ 180e-9, 45e-9 })
-        assert.are.equal(2, #results)
-        assert.is_true(approx(180, results[1].node_nm))
-        assert.is_true(approx(45, results[2].node_nm))
-    end)
+test("demonstrate_cmos_scaling/custom-node-list", function()
+    local results = T.demonstrate_cmos_scaling({ 180e-9, 45e-9 })
+    expect(#results).to_be(2)
+    expect(approx(180, results[1].node_nm)).to_be(true)
+    expect(approx(45, results[2].node_nm)).to_be(true)
+end)
 
-    it("all results have positive max_frequency", function()
-        local results = T.demonstrate_cmos_scaling()
-        for _, r in ipairs(results) do
-            assert.is_true(r.max_frequency_hz > 0)
-        end
-    end)
+test("demonstrate_cmos_scaling/positive-max-frequency", function()
+    local results = T.demonstrate_cmos_scaling()
+    for _, r in ipairs(results) do
+        expect(r.max_frequency_hz > 0).to_be(true)
+    end
 end)
 
 -- =========================================================================
 -- Result type constructors
 -- =========================================================================
 
-describe("result type constructors", function()
-    it("AmplifierAnalysis defaults", function()
-        local a = T.AmplifierAnalysis({})
-        assert.are.equal(0.0, a.voltage_gain)
-        assert.are.equal(0.0, a.transconductance)
-    end)
-
-    it("NoiseMargins defaults", function()
-        local nm = T.NoiseMargins({})
-        assert.are.equal(0.0, nm.vol)
-        assert.are.equal(0.0, nm.nml)
-    end)
-
-    it("PowerAnalysis defaults", function()
-        local pa = T.PowerAnalysis({})
-        assert.are.equal(0.0, pa.static_power)
-        assert.are.equal(0.0, pa.total_power)
-    end)
-
-    it("TimingAnalysis defaults", function()
-        local ta = T.TimingAnalysis({})
-        assert.are.equal(0.0, ta.tpd)
-        assert.are.equal(0.0, ta.max_frequency)
-    end)
+test("result-constructors/AmplifierAnalysis-defaults", function()
+    local a = T.AmplifierAnalysis({})
+    expect(a.voltage_gain).to_be(0.0)
+    expect(a.transconductance).to_be(0.0)
 end)
+
+test("result-constructors/NoiseMargins-defaults", function()
+    local nm = T.NoiseMargins({})
+    expect(nm.vol).to_be(0.0)
+    expect(nm.nml).to_be(0.0)
+end)
+
+test("result-constructors/PowerAnalysis-defaults", function()
+    local pa = T.PowerAnalysis({})
+    expect(pa.static_power).to_be(0.0)
+    expect(pa.total_power).to_be(0.0)
+end)
+
+test("result-constructors/TimingAnalysis-defaults", function()
+    local ta = T.TimingAnalysis({})
+    expect(ta.tpd).to_be(0.0)
+    expect(ta.max_frequency).to_be(0.0)
+end)
+
+os.exit(Harness.run_main(suite), true)

@@ -2,9 +2,11 @@
  * Tests for ConfigurableBRAM.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { ConfigurableBRAM } from "../src/index.js";
 import type { Bit } from "@coding-adventures/logic-gates";
+
+const RangeErrorCtor = RangeError as unknown as new (...args: unknown[]) => Error;
 
 // Helper: perform a write cycle on port A
 function writeA(
@@ -84,24 +86,24 @@ describe("ConfigurableBRAM", () => {
   });
 
   it("rejects totalBits < 1", () => {
-    expect(() => new ConfigurableBRAM(0, 8)).toThrow(RangeError);
+    expect(() => new ConfigurableBRAM(0, 8)).toThrow(RangeErrorCtor);
   });
 
   it("rejects width < 1", () => {
-    expect(() => new ConfigurableBRAM(1024, 0)).toThrow(RangeError);
+    expect(() => new ConfigurableBRAM(1024, 0)).toThrow(RangeErrorCtor);
   });
 
   it("rejects width that doesn't divide totalBits", () => {
-    expect(() => new ConfigurableBRAM(100, 7)).toThrow(RangeError);
+    expect(() => new ConfigurableBRAM(100, 7)).toThrow(RangeErrorCtor);
   });
 
   it("reconfigure rejects width < 1", () => {
     const bram = new ConfigurableBRAM(256, 4);
-    expect(() => bram.reconfigure(0)).toThrow(RangeError);
+    expect(() => bram.reconfigure(0)).toThrow(RangeErrorCtor);
   });
 
   it("reconfigure rejects non-divisible width", () => {
     const bram = new ConfigurableBRAM(256, 4);
-    expect(() => bram.reconfigure(3)).toThrow(RangeError);
+    expect(() => bram.reconfigure(3)).toThrow(RangeErrorCtor);
   });
 });

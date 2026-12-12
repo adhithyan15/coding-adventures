@@ -1,0 +1,5 @@
+  model abs_create(s: Thread, id: U8) -> (Reply, Thread) = (
+    if id >= 2u8 then (OutOfRange, s)
+    else (if id == 0u8 then
+      (if s.life0 == Free then (Created(id), set0(s, Running)) else (InvalidTransition, s))
+    else (if s.life1 == Free then (Created(id), set1(s, Running)) else (InvalidTransition, s))))

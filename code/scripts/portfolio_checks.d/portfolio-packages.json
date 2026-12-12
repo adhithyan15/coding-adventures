@@ -1,0 +1,7 @@
+{
+  "description": "PF-020b: the package pages' committed data (README text, manifests, floor checks, release-gate rung) matches what portfolio_packages.py computes from git; a hand edit or a stale regeneration fails here",
+  "commands": [
+    ["code/scripts/portfolio_packages.py", "--check"],
+    ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_portfolio_packages.py"]
+  ]
+}

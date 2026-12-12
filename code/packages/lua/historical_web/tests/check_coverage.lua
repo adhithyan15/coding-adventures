@@ -1,0 +1,11 @@
+-- The coverage producer is LuaCov; this gate reads its emitted source report.
+local report = assert(io.open("luacov.report.out", "rb"), "LuaCov report is missing")
+local contents = report:read("*a")
+report:close()
+local hits, missed, percent = contents:match("Total%s+(%d+)%s+(%d+)%s+([%d%.]+)%%")
+assert(hits and missed and percent, "could not read LuaCov summary")
+hits, missed, percent = tonumber(hits), tonumber(missed), tonumber(percent)
+local requested = tonumber(os.getenv("HWEB_LINECOV_MIN") or "95")
+assert(requested and requested >= 95 and requested <= 100, "HWEB_LINECOV_MIN must be between 95 and 100")
+print(string.format("Historical Web Lua line coverage: %d hits, %d missed (%.2f%%); gate %.2f%%", hits, missed, percent, requested))
+assert(percent >= requested, string.format("coverage %.2f%% is below required %.2f%%", percent, requested))

@@ -1,0 +1,1 @@
+fn main() { let x: u8 = 100; let y: u8 = 27; }

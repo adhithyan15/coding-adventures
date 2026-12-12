@@ -140,7 +140,7 @@ sh tools/run-tests.sh
 ```
 
 The script builds `conduit-capi` (Rust cdylib), sets `CONDUIT_CAPI_PATH`, then runs
-`dotnet test` with coverage.
+the `CodingAdventures.TestBootstrap` L0 TAP v14 test suite via `dotnet run`.
 
 ## Security properties
 
@@ -154,11 +154,11 @@ The C# layer adds:
 
 ## Test coverage
 
-35 tests across four groups:
+36 tests across four groups:
 
 | Group | Count |
 |-------|-------|
 | Response factory (pure managed) | 9 |
-| Application configuration | 9 |
+| Application configuration | 10 |
 | Server lifecycle | 3 |
 | End-to-end HTTP | 14 |

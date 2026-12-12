@@ -9,4 +9,5 @@ environment:
 dependencies: {}
 
 dev_dependencies:
-  test: ^1.25.0
+  coding_adventures_test_bootstrap:
+    path: ../test-bootstrap

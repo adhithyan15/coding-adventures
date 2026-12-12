@@ -1,0 +1,433 @@
+package com.codingadventures.historicalweb;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+import com.codingadventures.testbootstrap.fuzz.Fuzz;
+import com.codingadventures.testbootstrap.fuzz.Handle;
+import com.codingadventures.testbootstrap.fuzz.Options;
+import com.codingadventures.testbootstrap.fuzz.Report;
+import com.codingadventures.testbootstrap.pbt.Gen;
+import com.codingadventures.testbootstrap.pbt.Gens;
+import com.codingadventures.testbootstrap.pbt.Runner;
+import com.codingadventures.testbootstrap.pbt.Verdict;
+import com.codingadventures.testbootstrap.corpusjson.StrictJson;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Map;
+import java.util.OptionalInt;
+import org.junit.jupiter.api.Test;
+
+/** Public-API assurance against HWEB00, with independent byte and arena invariants. */
+final class HistoricalWebAssuranceTest {
+  private static final int HTTP_CASES = (1 + 256 + 256 * 256) * 2;
+
+  private static byte[] ascii(String text) {
+    return text.getBytes(StandardCharsets.US_ASCII);
+  }
+
+  private static byte[] bytes(String hex) {
+    if ((hex.length() & 1) != 0) {
+      throw new AssertionError("odd-length fixture hex: " + hex);
+    }
+    byte[] out = new byte[hex.length() / 2];
+    for (int i = 0; i < out.length; i++) {
+      int high = Character.digit(hex.charAt(2 * i), 16);
+      int low = Character.digit(hex.charAt(2 * i + 1), 16);
+      if (high < 0 || low < 0) {
+        throw new AssertionError("invalid fixture hex: " + hex);
+      }
+      out[i] = (byte) ((high << 4) | low);
+    }
+    return out;
+  }
+
+  private static Map<?, ?> object(Object value, String where) {
+    assertInstanceOf(Map.class, value, "expected fixture object at " + where);
+    return (Map<?, ?>) value;
+  }
+
+  private static List<?> array(Object value, String where) {
+    assertInstanceOf(List.class, value, "expected fixture array at " + where);
+    return (List<?>) value;
+  }
+
+  private static Object required(Map<?, ?> object, String key) {
+    assertTrue(object.containsKey(key), "missing fixture property: " + key);
+    return object.get(key);
+  }
+
+  private static String string(Object value, String where) {
+    assertInstanceOf(String.class, value, "expected fixture string at " + where);
+    return (String) value;
+  }
+
+  private static Map<?, ?> fixture() throws IOException {
+    Path current = Path.of(System.getProperty("user.dir")).toAbsolutePath();
+    while (current != null) {
+      Path candidate = current.resolve("code/specs/fixtures/historical-web-v1/vectors.json");
+      if (Files.isRegularFile(candidate)) {
+        Object parsed = StrictJson.parse(Files.readAllBytes(candidate));
+        return object(parsed, "root");
+      }
+      current = current.getParent();
+    }
+    throw new AssertionError("cannot locate canonical historical-web-v1 fixture");
+  }
+
+  private static void assertTree(HtmlDocument document, List<?> expectedRoots) {
+    assertEquals(expectedRoots.size(), document.rootCount());
+    assertEquals(expectedRoots.isEmpty() ? -1 : 0, document.firstRoot());
+    int root = document.rootCount() == 0 ? -1 : document.firstRoot();
+    for (Object expected : expectedRoots) {
+      assertTrue(root >= 0);
+      assertNode(document, expected, root);
+      root = document.nodeAt(root).nextSiblingIndex();
+    }
+    assertEquals(-1, root);
+  }
+
+  private static void assertNode(HtmlDocument document, Object expected, int index) {
+    HtmlNode actual = document.nodeAt(index);
+    if (expected instanceof String text) {
+      assertEquals(HtmlNodeKind.TEXT, actual.kind());
+      assertEquals(text, actual.text());
+      assertEquals(-1, actual.firstChildIndex());
+      assertEquals(0, actual.attributeCount());
+      return;
+    }
+    Map<?, ?> element = object(expected, "tree element");
+    assertEquals(HtmlNodeKind.ELEMENT, actual.kind());
+    assertEquals(string(required(element, "tag"), "tag"), actual.tag());
+    Map<?, ?> expectedAttributes = object(required(element, "attributes"), "attributes");
+    assertEquals(expectedAttributes.size(), actual.attributeCount());
+    int attrIndex = actual.firstAttributeIndex();
+    for (Map.Entry<?, ?> entry : expectedAttributes.entrySet()) {
+      HtmlAttribute attr = document.attributeAt(attrIndex++);
+      assertEquals(entry.getKey(), attr.name());
+      assertEquals(entry.getValue(), attr.value());
+    }
+    List<?> children = array(required(element, "children"), "children");
+    int child = actual.firstChildIndex();
+    for (Object expectedChild : children) {
+      assertTrue(child >= 0);
+      assertNode(document, expectedChild, child);
+      child = document.nodeAt(child).nextSiblingIndex();
+    }
+    assertEquals(-1, child);
+  }
+
+  private static boolean validArena(HtmlDocument document) {
+    int count = document.nodeCount();
+    if (document.nodes().size() != count || document.attributes().size() != document.attributeCount()) return false;
+    if (count == 0 ? document.rootCount() != 0 || document.firstRoot() != -1 : document.firstRoot() != 0) return false;
+    for (int i = 0; i < count; i++) {
+      HtmlNode node = document.nodeAt(i);
+      if (node.parentIndex() != -1 && (node.parentIndex() < 0 || node.parentIndex() >= i)) return false;
+      if (node.firstChildIndex() != -1 && (node.firstChildIndex() <= i || node.firstChildIndex() >= count)) return false;
+      if (node.nextSiblingIndex() != -1 && (node.nextSiblingIndex() <= i || node.nextSiblingIndex() >= count)) return false;
+      if (node.attributeCount() == 0 ? node.firstAttributeIndex() != -1 : node.firstAttributeIndex() < 0) return false;
+      if (node.firstAttributeIndex() >= 0 && node.firstAttributeIndex() + node.attributeCount() > document.attributeCount()) return false;
+      int child = node.firstChildIndex();
+      while (child >= 0) {
+        if (child >= count || document.nodeAt(child).parentIndex() != i) return false;
+        child = document.nodeAt(child).nextSiblingIndex();
+      }
+    }
+    return true;
+  }
+
+  /** Oracle takes the complete wire so CR consumption depends on its actual terminator. */
+  private static byte[] httpOracle(byte[] wire) {
+    if (wire.length < 4 || wire[0] != 'G' || wire[1] != 'E' || wire[2] != 'T' || wire[3] != ' ') return null;
+    int end;
+    if (wire.length >= 6 && wire[wire.length - 2] == '\r' && wire[wire.length - 1] == '\n') {
+      end = wire.length - 2;
+    } else if (wire.length >= 5 && wire[wire.length - 1] == '\n') {
+      end = wire.length - 1;
+      if (end > 4 && wire[end - 1] == '\r') end--;
+    } else {
+      return null;
+    }
+    if (end <= 4) return null;
+    byte[] address = Arrays.copyOfRange(wire, 4, end);
+    for (byte raw : address) {
+      int value = raw & 0xff;
+      if (value < 0x21 || value > 0x7e) return null;
+    }
+    return address;
+  }
+
+  @Test
+  void sharedHttpAndExchangeFixturesReplayExactly() throws IOException {
+    Map<?, ?> root = fixture();
+    Map<?, ?> http = object(required(root, "http-0.9"), "http-0.9");
+    List<?> requests = array(required(http, "requests"), "requests");
+    assertFalse(requests.isEmpty());
+    for (Object raw : requests) {
+      Map<?, ?> request = object(raw, "request");
+      byte[] address = string(required(request, "address"), "address").getBytes(StandardCharsets.US_ASCII);
+      byte[] fixtureWire = bytes(string(required(request, "wire_hex"), "wire_hex"));
+      byte[] canonical = new byte[address.length + 6];
+      System.arraycopy(ascii("GET "), 0, canonical, 0, 4);
+      System.arraycopy(address, 0, canonical, 4, address.length);
+      canonical[canonical.length - 2] = '\r';
+      canonical[canonical.length - 1] = '\n';
+      assertArrayEquals(canonical, Http09.encodeRequest(address));
+      assertArrayEquals(address, Http09.parseRequest(fixtureWire));
+    }
+    List<?> invalidAddresses = array(required(http, "invalid_addresses"), "invalid_addresses");
+    List<?> invalidRequests = array(required(http, "invalid_request_hex"), "invalid_request_hex");
+    List<?> responses = array(required(http, "responses"), "responses");
+    List<?> invalidResponses = array(required(http, "invalid_response_hex"), "invalid_response_hex");
+    assertFalse(invalidAddresses.isEmpty());
+    assertFalse(invalidRequests.isEmpty());
+    assertFalse(responses.isEmpty());
+    assertFalse(invalidResponses.isEmpty());
+    for (Object value : invalidAddresses) {
+      HistoricalWebException error = assertThrows(HistoricalWebException.class,
+          () -> Http09.encodeRequest(string(value, "invalid address").getBytes(StandardCharsets.UTF_8)));
+      assertEquals(HistoricalWebErrorKind.INVALID_ADDRESS, error.kind());
+    }
+    for (Object value : invalidRequests) {
+      HistoricalWebException error = assertThrows(HistoricalWebException.class,
+          () -> Http09.parseRequest(bytes(string(value, "invalid request"))));
+      assertEquals(HistoricalWebErrorKind.INVALID_REQUEST, error.kind());
+    }
+    for (Object value : responses) {
+      Map<?, ?> response = object(value, "response");
+      assertEquals(string(required(response, "body"), "body"),
+          Http09.decodeResponse(bytes(string(required(response, "wire_hex"), "wire_hex"))));
+    }
+    for (Object value : invalidResponses) {
+      HistoricalWebException error = assertThrows(HistoricalWebException.class,
+          () -> Http09.decodeResponse(bytes(string(value, "invalid response"))));
+      assertEquals(HistoricalWebErrorKind.INVALID_RESPONSE, error.kind());
+    }
+
+    List<?> htmlCases = array(required(root, "html-tags-1992"), "html-tags-1992");
+    assertFalse(htmlCases.isEmpty());
+    for (Object value : htmlCases) {
+      Map<?, ?> html = object(value, "html case");
+      HtmlDocument document = HtmlTags1992.parse(string(required(html, "source"), "source"));
+      assertTrue(validArena(document), "invalid arena for " + required(html, "id"));
+      assertTree(document, array(required(html, "tree"), "tree"));
+    }
+    List<?> exchanges = array(required(root, "exchanges"), "exchanges");
+    assertFalse(exchanges.isEmpty());
+    for (Object value : exchanges) {
+      Map<?, ?> exchange = object(value, "exchange");
+      byte[] address = string(required(exchange, "address"), "address").getBytes(StandardCharsets.US_ASCII);
+      assertArrayEquals(address, Http09.parseRequest(bytes(string(required(exchange, "request_hex"), "request_hex"))));
+      String body = Http09.decodeResponse(bytes(string(required(exchange, "response_hex"), "response_hex")));
+      assertTree(HtmlTags1992.parse(body), array(required(exchange, "tree"), "tree"));
+    }
+  }
+
+  @Test
+  void allUtf16CodeUnitsAndTwoUnitScalarsHaveExactAdmission() {
+    for (int value = 0; value <= 0xffff; value++) {
+      char codeUnit = (char) value;
+      String input = String.valueOf(codeUnit);
+      if (Character.isSurrogate(codeUnit)) {
+        HistoricalWebException error = assertThrows(HistoricalWebException.class, () -> HtmlTags1992.parse(input));
+        assertEquals(HistoricalWebErrorKind.INVALID_UNICODE, error.kind());
+        assertEquals(OptionalInt.of(0), error.offset());
+      } else {
+        HtmlDocument parsed = HtmlTags1992.parse(input);
+        assertEquals(1, parsed.rootCount());
+        assertEquals(input, parsed.nodeAt(parsed.firstRoot()).text());
+      }
+    }
+    assertEquals("\u0000😀", HtmlTags1992.parse("\u0000😀").nodeAt(0).text());
+    assertThrows(NullPointerException.class, () -> HtmlTags1992.parse(null));
+  }
+
+  @Test
+  void allIsolatedResponseOctetsUseUnsignedAsciiAdmission() {
+    for (int value = 0; value < 256; value++) {
+      byte[] octet = { (byte) value };
+      if (value <= 0x7f) {
+        assertEquals(String.valueOf((char) value), Http09.decodeResponse(octet));
+      } else {
+        HistoricalWebException error = assertThrows(HistoricalWebException.class, () -> Http09.decodeResponse(octet));
+        assertEquals(HistoricalWebErrorKind.INVALID_RESPONSE, error.kind());
+        assertEquals(OptionalInt.of(0), error.offset());
+      }
+    }
+  }
+
+  @Test
+  void exhaustiveShortRequestPayloadsMatchIndependentFullWireOracle() {
+    int checked = 0;
+    for (int length = 0; length <= 2; length++) {
+      int words = 1 << (8 * length);
+      for (int word = 0; word < words; word++) {
+        byte[] payload = new byte[length];
+        for (int i = 0; i < length; i++) payload[i] = (byte) (word >>> (8 * i));
+        for (byte[] ending : List.of(new byte[] { '\n' }, new byte[] { '\r', '\n' })) {
+          byte[] wire = new byte[4 + payload.length + ending.length];
+          System.arraycopy(ascii("GET "), 0, wire, 0, 4);
+          System.arraycopy(payload, 0, wire, 4, payload.length);
+          System.arraycopy(ending, 0, wire, wire.length - ending.length, ending.length);
+          byte[] expected = httpOracle(wire);
+          try {
+            byte[] actual = Http09.parseRequest(wire);
+            assertNotNull(expected, "unexpected accept " + hex(wire));
+            assertArrayEquals(expected, actual);
+          } catch (HistoricalWebException error) {
+            assertNull(expected, "unexpected rejection " + hex(wire));
+            assertEquals(HistoricalWebErrorKind.INVALID_REQUEST, error.kind());
+          }
+          checked++;
+        }
+      }
+    }
+    assertEquals(HTTP_CASES, checked);
+  }
+
+  private static String hex(byte[] bytes) {
+    return java.util.HexFormat.of().formatHex(bytes);
+  }
+
+  private static void edge(Handle handle, String label) {
+    handle.edge(Handle.edgeId(label));
+  }
+
+  @Test
+  void seededPbtChecksArbitraryAndGuaranteedValidAddresses() {
+    Verdict arbitrary = Runner.check(0x48454211L, Gens.bytes(0, 48), bytes -> {
+      byte[] expected = httpOracle(bytes);
+      try {
+        byte[] parsed = Http09.parseRequest(bytes);
+        return expected != null && Arrays.equals(expected, parsed)
+            && Arrays.equals(parsed, Http09.parseRequest(Http09.encodeRequest(parsed)));
+      } catch (HistoricalWebException error) {
+        return expected == null && error.kind() == HistoricalWebErrorKind.INVALID_REQUEST;
+      }
+    }, new com.codingadventures.testbootstrap.pbt.Options(500, 1000,
+        com.codingadventures.testbootstrap.pbt.CiMode.UNSET));
+    arbitrary.assertPassed();
+
+    Gen<byte[]> addresses = Gens.map(Gens.bytes(1, 64), source -> {
+      byte[] address = source.clone();
+      for (int i = 0; i < address.length; i++) address[i] = (byte) (0x21 + Byte.toUnsignedInt(address[i]) % 94);
+      return address;
+    });
+    Runner.check(0x48454213L, addresses, address ->
+        Arrays.equals(address, Http09.parseRequest(Http09.encodeRequest(address))),
+        new com.codingadventures.testbootstrap.pbt.Options(400, 1000,
+            com.codingadventures.testbootstrap.pbt.CiMode.UNSET)).assertPassed();
+  }
+
+  @Test
+  void deterministicFuzzUsesSemanticEdgesOracleAndArenaChecks() {
+    List<byte[]> seeds = List.of(
+        ascii("GET /x\r\n"),
+        ascii("<UL><LI>a<LI>b</UL>"),
+        ascii("<A HREF=x>t</A>"),
+        "<XMP>é</XMP>".getBytes(StandardCharsets.UTF_8),
+        ascii("<"));
+    Report report = Fuzz.run(seeds, new Options(2500, 0x48454212L, 512, 10, 500, 100_000, 1 << 20), (data, handle) -> {
+      byte[] expected = httpOracle(data);
+      try {
+        byte[] actual = Http09.parseRequest(data);
+        edge(handle, "http:accepted");
+        if (!Arrays.equals(expected, actual)) throw new AssertionError("HTTP oracle mismatch");
+      } catch (HistoricalWebException error) {
+        edge(handle, "http:rejected");
+        if (expected != null || error.kind() != HistoricalWebErrorKind.INVALID_REQUEST) throw error;
+      }
+      HtmlDocument document = HtmlTags1992.parse(new String(data, StandardCharsets.ISO_8859_1));
+      edge(handle, document.rootCount() == 0 ? "html:empty" : "html:root");
+      if (document.attributeCount() > 0) edge(handle, "html:attributes");
+      if (document.nodeCount() > document.rootCount()) edge(handle, "html:children");
+      if (!validArena(document)) throw new AssertionError("invalid arena");
+    });
+    assertTrue(report.isClean(), report.toString());
+    assertEquals(2500, report.iterations());
+    assertEquals(Report.TIER_REPORTED, report.coverageTier());
+  }
+
+  @Test
+  void arenaOwnershipAnchorAttributesRawTextAndDeepMalformedEnds() {
+    String source = "\u0000😀prefix<TITLE>head</TITLE>suffix<A NAME HREF=/index NAME='' TYPE=x HREF=/ignored>left<!-- c --><unknown>right</A>";
+    HtmlDocument document = HtmlTags1992.parse(source);
+    assertTrue(validArena(document));
+    assertEquals("\u0000😀prefix", document.nodeAt(document.firstRoot()).text());
+    HtmlNode anchor = document.nodes().stream().filter(n -> n.kind() == HtmlNodeKind.ELEMENT && n.tag().equals("a")).findFirst().orElseThrow();
+    assertEquals(3, anchor.attributeCount());
+    assertNull(document.attributeAt(anchor.firstAttributeIndex()).value());
+    assertEquals("/index", document.attributeAt(anchor.firstAttributeIndex() + 1).value());
+    assertEquals("x", document.attributeAt(anchor.firstAttributeIndex() + 2).value());
+    assertEquals("leftright", document.nodeAt(anchor.firstChildIndex()).text());
+
+    assertThrows(UnsupportedOperationException.class, () -> document.nodes().add(anchor));
+    assertThrows(UnsupportedOperationException.class, () -> document.attributes().clear());
+    assertThrows(IndexOutOfBoundsException.class, () -> document.nodeAt(-1));
+    assertThrows(IndexOutOfBoundsException.class, () -> document.attributeAt(document.attributeCount()));
+
+    HtmlDocument raw = HtmlTags1992.parse("<XMP><A>&amp;</xMp><LISTING>a\r\nb</LISTING><PLAINTEXT><P>&lt;");
+    assertTrue(validArena(raw));
+    List<String> literals = raw.nodes().stream().filter(n -> n.kind() == HtmlNodeKind.TEXT).map(HtmlNode::text).toList();
+    assertTrue(literals.contains("<A>&amp;"));
+    assertTrue(literals.contains("a\nb"));
+    assertTrue(literals.contains("<P>&lt;"));
+
+    int depth = 12000;
+    String deep = "<ADDRESS>".repeat(depth) + "x</A></A>" + "</ADDRESS>".repeat(depth);
+    HtmlDocument nested = HtmlTags1992.parse(deep);
+    assertEquals(depth + 1, nested.nodeCount());
+    assertTrue(validArena(nested));
+    assertEquals("x", nested.nodeAt(nested.nodeCount() - 1).text());
+
+    HtmlDocument scopes = HtmlTags1992.parse("<UL><LI>outer<MENU><LI>inner</MENU><LI>next</UL><DL><DT>a<DL><DD>b<DT>c</DL><DD>d</DL>");
+    assertTrue(validArena(scopes));
+    assertEquals(7, scopes.nodes().stream().filter(n -> n.kind() == HtmlNodeKind.ELEMENT
+        && List.of("li", "dt", "dd").contains(n.tag())).count());
+  }
+
+  @Test
+  void rawModesUseAbsoluteSourceOffsetsAndPreserveSupplementaryText() {
+    String source = "<TITLE>pre</TITLE>prefix<XMP>é😀</XMP>tail<LISTING>水</LISTING>end<PLAINTEXT>🛰";
+    HtmlDocument document = HtmlTags1992.parse(source);
+    assertTrue(validArena(document));
+    for (String[] expected : List.of(
+        new String[] { "xmp", "é😀" },
+        new String[] { "listing", "水" },
+        new String[] { "plaintext", "🛰" })) {
+      HtmlNode element = document.nodes().stream()
+          .filter(node -> node.kind() == HtmlNodeKind.ELEMENT && node.tag().equals(expected[0]))
+          .findFirst().orElseThrow();
+      assertTrue(element.firstChildIndex() >= 0);
+      assertEquals(expected[1], document.nodeAt(element.firstChildIndex()).text());
+      assertEquals(-1, document.nodeAt(element.firstChildIndex()).nextSiblingIndex());
+    }
+  }
+
+  @Test
+  void exactErrorOffsetsAndInputOutputSnapshots() {
+    HistoricalWebException badAddress = assertThrows(HistoricalWebException.class, () -> Http09.encodeRequest(new byte[0]));
+    assertEquals(HistoricalWebErrorKind.INVALID_ADDRESS, badAddress.kind());
+    assertEquals(OptionalInt.empty(), badAddress.offset());
+    HistoricalWebException mismatch = assertThrows(HistoricalWebException.class, () -> Http09.parseRequest(ascii("GEt /x\n")));
+    assertEquals(OptionalInt.of(2), mismatch.offset());
+    HistoricalWebException shortPrefix = assertThrows(HistoricalWebException.class, () -> Http09.parseRequest(ascii("GE")));
+    assertEquals(OptionalInt.of(2), shortPrefix.offset());
+    assertEquals("A\u0000", Http09.decodeResponse(new byte[] { 65, 0 }));
+    assertThrows(NullPointerException.class, () -> Http09.encodeRequest(null));
+
+    byte[] address = ascii("/snapshot");
+    byte[] encoded = Http09.encodeRequest(address);
+    address[0] = '!';
+    assertArrayEquals(ascii("GET /snapshot\r\n"), encoded);
+    byte[] wire = ascii("GET /copy\n");
+    byte[] parsed = Http09.parseRequest(wire);
+    wire[4] = '!';
+    assertArrayEquals(ascii("/copy"), parsed);
+  }
+}

@@ -6,10 +6,10 @@
  * parity with the Python reference.
  */
 
-import { describe, expect, it } from "vitest";
-import { tryBivariateHensel, BiRational } from "../src/index";
-import type { BiPoly } from "../src/index";
-import { _internals } from "../src/hensel";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
+import { tryBivariateHensel, BiRational } from "../src/index.js";
+import type { BiPoly } from "../src/index.js";
+import { _internals } from "../src/hensel.js";
 
 function make(terms: Array<[number, number, number]>): BiPoly {
   const out: BiPoly = new Map();

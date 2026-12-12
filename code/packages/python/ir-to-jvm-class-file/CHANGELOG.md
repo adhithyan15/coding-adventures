@@ -1,5 +1,9 @@
 # ir-to-jvm-class-file
 
+## Unreleased
+
+- Port test suite from `pytest` / `pytest-cov` to zero-dependency `coding_adventures_test_bootstrap` TAP v14 runner (`tests/run_tests.py`).
+
 ## 0.17.0 — 2026-05-04 — TW04 Phase 4d — cross-module invokestatic + TwigRuntime
 
 ### Added — `JvmBackendConfig.external_runtime_class`

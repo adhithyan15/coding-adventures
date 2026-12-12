@@ -2,13 +2,19 @@
 --
 -- Covers: all response helpers, request delegation, json_body error handling.
 
-package.path  = "../?.lua;../?/init.lua;" .. package.path
+package.path  = "../?.lua;../?/init.lua;../../test_bootstrap/src/?.lua;../../test_bootstrap/src/?/init.lua;" .. package.path
 package.cpath = "../?.so;../?.dll;" .. package.cpath
 
 local hc_mod   = require("conduit.handler_context")
 local halt_mod = require("conduit.halt")
-
 local HandlerContext = hc_mod.HandlerContext
+
+local tb = require("coding_adventures.test_bootstrap")
+local Harness = tb.Harness
+local Verdict = tb.Verdict
+local expect = tb.Expect.expect
+
+local suite = Harness.Suite.new()
 
 -- Build a synthetic env table for test contexts.
 local function make_env(overrides)
@@ -30,219 +36,226 @@ local function make_ctx(overrides)
     return HandlerContext.new(make_env(overrides))
 end
 
-describe("conduit.handler_context.HandlerContext", function()
+-- ---------------------------------------------------------------------------
+-- Request-inspection methods (inherited from Request)
+-- ---------------------------------------------------------------------------
 
-    -- -----------------------------------------------------------------------
-    -- Request-inspection methods (inherited from Request)
-    -- -----------------------------------------------------------------------
-
-    describe("request delegation", function()
-        it("method() returns the HTTP method", function()
-            assert.equal("GET", make_ctx():method())
-        end)
-
-        it("path() returns PATH_INFO", function()
-            assert.equal("/test", make_ctx():path())
-        end)
-
-        it("params() returns route params", function()
-            local p = make_ctx():params()
-            assert.equal("7",   p.id)
-            assert.equal("Bob", p.name)
-        end)
-
-        it("query() returns query params", function()
-            assert.equal("lua", make_ctx():query().search)
-        end)
-
-        it("headers() returns headers table (lowercase keys)", function()
-            assert.equal("header-value", make_ctx():headers()["x-custom"])
-        end)
-
-        it("body() returns the raw body", function()
-            assert.equal('{"msg":"hello"}', make_ctx():body())
-        end)
-
-        it("content_type() returns content type", function()
-            assert.equal("application/json", make_ctx():content_type())
-        end)
-    end)
-
-    -- -----------------------------------------------------------------------
-    -- json_body()
-    -- -----------------------------------------------------------------------
-
-    describe("json_body()", function()
-        it("parses valid JSON body", function()
-            local result = make_ctx():json_body()
-            assert.equal("hello", result.msg)
-        end)
-
-        it("raises 400 HaltError on invalid JSON", function()
-            local ctx = make_ctx({ ["conduit.body"] = "}{invalid" })
-            local ok, err = pcall(function() ctx:json_body() end)
-            assert.is_false(ok)
-            assert.is_true(halt_mod.is_halt_error(err))
-            assert.equal(400, err.status)
-        end)
-    end)
-
-    -- -----------------------------------------------------------------------
-    -- html()
-    -- -----------------------------------------------------------------------
-
-    describe("html()", function()
-        it("returns a 200 response table by default", function()
-            local r = make_ctx():html("<p>Hello</p>")
-            assert.equal(200, r[1])
-            assert.same({{"content-type", "text/html"}}, r[2])
-            assert.equal("<p>Hello</p>", r[3])
-        end)
-
-        it("accepts a custom status code", function()
-            local r = make_ctx():html("<p>Not Found</p>", 404)
-            assert.equal(404, r[1])
-        end)
-
-        it("defaults body to empty string when nil", function()
-            local r = make_ctx():html(nil, 200)
-            assert.equal("", r[3])
-        end)
-    end)
-
-    -- -----------------------------------------------------------------------
-    -- json()
-    -- -----------------------------------------------------------------------
-
-    describe("json()", function()
-        it("returns a 200 response with application/json content-type", function()
-            local r = make_ctx():json({ a = 1 })
-            assert.equal(200, r[1])
-            assert.same({{"content-type", "application/json"}}, r[2])
-        end)
-
-        it("serialises the table to a JSON string", function()
-            local r = make_ctx():json({ key = "val" })
-            -- The JSON body must contain "key":"val" (key order may vary).
-            assert.truthy(r[3]:find('"key"'))
-            assert.truthy(r[3]:find('"val"'))
-        end)
-
-        it("accepts a custom status code", function()
-            local r = make_ctx():json({ err = "not found" }, 404)
-            assert.equal(404, r[1])
-        end)
-
-        it("serialises arrays correctly", function()
-            local r = make_ctx():json({10, 20, 30})
-            assert.equal("[10,20,30]", r[3])
-        end)
-    end)
-
-    -- -----------------------------------------------------------------------
-    -- text()
-    -- -----------------------------------------------------------------------
-
-    describe("text()", function()
-        it("returns a 200 text/plain response", function()
-            local r = make_ctx():text("hello world")
-            assert.equal(200, r[1])
-            assert.same({{"content-type", "text/plain"}}, r[2])
-            assert.equal("hello world", r[3])
-        end)
-
-        it("accepts a custom status code", function()
-            local r = make_ctx():text("error", 500)
-            assert.equal(500, r[1])
-        end)
-    end)
-
-    -- -----------------------------------------------------------------------
-    -- redirect()
-    -- -----------------------------------------------------------------------
-
-    describe("redirect()", function()
-        it("returns a 301 response with Location header by default", function()
-            local r = make_ctx():redirect("/home")
-            assert.equal(301, r[1])
-            assert.same({{"location", "/home"}}, r[2])
-            assert.equal("", r[3])
-        end)
-
-        it("accepts a custom 302 status", function()
-            local r = make_ctx():redirect("/home", 302)
-            assert.equal(302, r[1])
-        end)
-
-        it("stores the redirect location correctly", function()
-            local r = make_ctx():redirect("/other/page")
-            assert.equal("/other/page", r[2][1][2])
-        end)
-    end)
-
-    -- -----------------------------------------------------------------------
-    -- halt()
-    -- -----------------------------------------------------------------------
-
-    describe("halt()", function()
-        it("raises a HaltError via pcall", function()
-            local ok, err = pcall(function()
-                make_ctx():halt(403, "Forbidden")
-            end)
-            assert.is_false(ok)
-            assert.is_true(halt_mod.is_halt_error(err))
-        end)
-
-        it("sets the correct status on the HaltError", function()
-            local ok, err = pcall(function()
-                make_ctx():halt(503, "Down")
-            end)
-            assert.is_false(ok)
-            assert.equal(503, err.status)
-        end)
-
-        it("sets the correct body on the HaltError", function()
-            local ok, err = pcall(function()
-                make_ctx():halt(403, "Access denied")
-            end)
-            assert.is_false(ok)
-            assert.equal("Access denied", err.body)
-        end)
-
-        it("accepts custom headers", function()
-            local ok, err = pcall(function()
-                make_ctx():halt(401, "", {{"www-authenticate", "Basic"}})
-            end)
-            assert.is_false(ok)
-            assert.same({{"www-authenticate", "Basic"}}, err.headers)
-        end)
-    end)
-
-    -- -----------------------------------------------------------------------
-    -- Module-level helpers (exported from handler_context module)
-    -- -----------------------------------------------------------------------
-
-    describe("module-level html()", function()
-        it("works as a standalone function", function()
-            local r = hc_mod.html("<b>test</b>")
-            assert.equal(200, r[1])
-            assert.equal("<b>test</b>", r[3])
-        end)
-    end)
-
-    describe("module-level json()", function()
-        it("works as a standalone function", function()
-            local r = hc_mod.json({ x = 1 })
-            assert.equal(200, r[1])
-            assert.truthy(r[3]:find('"x"'))
-        end)
-    end)
-
-    describe("module-level redirect()", function()
-        it("works as a standalone function", function()
-            local r = hc_mod.redirect("/foo")
-            assert.equal(301, r[1])
-            assert.equal("/foo", r[2][1][2])
-        end)
-    end)
+suite:add("request/method", function()
+    expect(make_ctx():method()).to_be("GET")
+    return Verdict.pass()
 end)
+
+suite:add("request/path", function()
+    expect(make_ctx():path()).to_be("/test")
+    return Verdict.pass()
+end)
+
+suite:add("request/params", function()
+    local p = make_ctx():params()
+    expect(p.id).to_be("7")
+    expect(p.name).to_be("Bob")
+    return Verdict.pass()
+end)
+
+suite:add("request/query", function()
+    expect(make_ctx():query().search).to_be("lua")
+    return Verdict.pass()
+end)
+
+suite:add("request/headers", function()
+    expect(make_ctx():headers()["x-custom"]).to_be("header-value")
+    return Verdict.pass()
+end)
+
+suite:add("request/body", function()
+    expect(make_ctx():body()).to_be('{"msg":"hello"}')
+    return Verdict.pass()
+end)
+
+suite:add("request/content_type", function()
+    expect(make_ctx():content_type()).to_be("application/json")
+    return Verdict.pass()
+end)
+
+-- ---------------------------------------------------------------------------
+-- json_body()
+-- ---------------------------------------------------------------------------
+
+suite:add("json_body/valid", function()
+    local result = make_ctx():json_body()
+    expect(result.msg).to_be("hello")
+    return Verdict.pass()
+end)
+
+suite:add("json_body/invalid_raises_400_halt", function()
+    local ctx = make_ctx({ ["conduit.body"] = "}{invalid" })
+    local ok, err = pcall(function() ctx:json_body() end)
+    expect(ok).to_be(false)
+    expect(halt_mod.is_halt_error(err)).to_be(true)
+    expect(err.status).to_be(400)
+    return Verdict.pass()
+end)
+
+-- ---------------------------------------------------------------------------
+-- html()
+-- ---------------------------------------------------------------------------
+
+suite:add("html/default_200", function()
+    local r = make_ctx():html("<p>Hello</p>")
+    expect(r[1]).to_be(200)
+    expect(r[2]).to_equal({{"content-type", "text/html"}})
+    expect(r[3]).to_be("<p>Hello</p>")
+    return Verdict.pass()
+end)
+
+suite:add("html/custom_status", function()
+    local r = make_ctx():html("<p>Not Found</p>", 404)
+    expect(r[1]).to_be(404)
+    return Verdict.pass()
+end)
+
+suite:add("html/nil_body_defaults_empty", function()
+    local r = make_ctx():html(nil, 200)
+    expect(r[3]).to_be("")
+    return Verdict.pass()
+end)
+
+-- ---------------------------------------------------------------------------
+-- json()
+-- ---------------------------------------------------------------------------
+
+suite:add("json/default_200_content_type", function()
+    local r = make_ctx():json({ a = 1 })
+    expect(r[1]).to_be(200)
+    expect(r[2]).to_equal({{"content-type", "application/json"}})
+    return Verdict.pass()
+end)
+
+suite:add("json/serialises_table", function()
+    local r = make_ctx():json({ key = "val" })
+    expect(r[3]).to_contain('"key"')
+    expect(r[3]).to_contain('"val"')
+    return Verdict.pass()
+end)
+
+suite:add("json/custom_status", function()
+    local r = make_ctx():json({ err = "not found" }, 404)
+    expect(r[1]).to_be(404)
+    return Verdict.pass()
+end)
+
+suite:add("json/serialises_arrays", function()
+    local r = make_ctx():json({10, 20, 30})
+    expect(r[3]).to_be("[10,20,30]")
+    return Verdict.pass()
+end)
+
+-- ---------------------------------------------------------------------------
+-- text()
+-- ---------------------------------------------------------------------------
+
+suite:add("text/default_200", function()
+    local r = make_ctx():text("hello world")
+    expect(r[1]).to_be(200)
+    expect(r[2]).to_equal({{"content-type", "text/plain"}})
+    expect(r[3]).to_be("hello world")
+    return Verdict.pass()
+end)
+
+suite:add("text/custom_status", function()
+    local r = make_ctx():text("error", 500)
+    expect(r[1]).to_be(500)
+    return Verdict.pass()
+end)
+
+-- ---------------------------------------------------------------------------
+-- redirect()
+-- ---------------------------------------------------------------------------
+
+suite:add("redirect/default_301", function()
+    local r = make_ctx():redirect("/home")
+    expect(r[1]).to_be(301)
+    expect(r[2]).to_equal({{"location", "/home"}})
+    expect(r[3]).to_be("")
+    return Verdict.pass()
+end)
+
+suite:add("redirect/custom_302", function()
+    local r = make_ctx():redirect("/home", 302)
+    expect(r[1]).to_be(302)
+    return Verdict.pass()
+end)
+
+suite:add("redirect/stores_location", function()
+    local r = make_ctx():redirect("/other/page")
+    expect(r[2][1][2]).to_be("/other/page")
+    return Verdict.pass()
+end)
+
+-- ---------------------------------------------------------------------------
+-- halt()
+-- ---------------------------------------------------------------------------
+
+suite:add("halt/raises_halt_error", function()
+    local ok, err = pcall(function()
+        make_ctx():halt(403, "Forbidden")
+    end)
+    expect(ok).to_be(false)
+    expect(halt_mod.is_halt_error(err)).to_be(true)
+    return Verdict.pass()
+end)
+
+suite:add("halt/sets_status", function()
+    local ok, err = pcall(function()
+        make_ctx():halt(503, "Down")
+    end)
+    expect(ok).to_be(false)
+    expect(err.status).to_be(503)
+    return Verdict.pass()
+end)
+
+suite:add("halt/sets_body", function()
+    local ok, err = pcall(function()
+        make_ctx():halt(403, "Access denied")
+    end)
+    expect(ok).to_be(false)
+    expect(err.body).to_be("Access denied")
+    return Verdict.pass()
+end)
+
+suite:add("halt/custom_headers", function()
+    local ok, err = pcall(function()
+        make_ctx():halt(401, "", {{"www-authenticate", "Basic"}})
+    end)
+    expect(ok).to_be(false)
+    expect(err.headers).to_equal({{"www-authenticate", "Basic"}})
+    return Verdict.pass()
+end)
+
+-- ---------------------------------------------------------------------------
+-- Module-level helpers
+-- ---------------------------------------------------------------------------
+
+suite:add("module/html", function()
+    local r = hc_mod.html("<b>test</b>")
+    expect(r[1]).to_be(200)
+    expect(r[3]).to_be("<b>test</b>")
+    return Verdict.pass()
+end)
+
+suite:add("module/json", function()
+    local r = hc_mod.json({ x = 1 })
+    expect(r[1]).to_be(200)
+    expect(r[3]).to_contain('"x"')
+    return Verdict.pass()
+end)
+
+suite:add("module/redirect", function()
+    local r = hc_mod.redirect("/foo")
+    expect(r[1]).to_be(301)
+    expect(r[2][1][2]).to_be("/foo")
+    return Verdict.pass()
+end)
+
+local code = Harness.run_main(suite)
+os.exit(code, true)

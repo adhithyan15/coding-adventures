@@ -2,6 +2,12 @@
 
 All notable changes to this package are documented here.
 
+## [Unreleased]
+
+### Changed
+
+- Port test suite from `pytest` / `pytest-cov` to zero-dependency `coding_adventures_test_bootstrap` TAP v14 runner (`tests/test_intel_8008_assembler.py`).
+
 ## [0.1.1] — 2026-04-21
 
 ### Fixed

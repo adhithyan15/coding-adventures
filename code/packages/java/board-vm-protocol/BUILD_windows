@@ -1,0 +1,5 @@
+# needs-toolchain: python
+# build-tool: deps=java/test-bootstrap
+python ../../../fixtures/board-vm/protocol/v1/reference.py --check
+
+gradle --no-daemon --no-build-cache --max-workers=1 test check

@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "package": "go/storage-schedule-replay",
+  "capabilities": [],
+  "justification": "The deterministic replay model uses only Go values and the standard library plus the pure local scheduler-state package."
+}

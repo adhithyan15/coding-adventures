@@ -5,12 +5,12 @@ use std::collections::{BTreeMap, HashMap};
 use coding_adventures_warrant_grammar::{
     binding::{BindingManifest, OpBinding},
     checker::check_warrant,
-    driver::parse_driver_record,
     codegen::{
-        compile_rust_l0_harness, compile_warrant_to_tfv, extract_claim_cases, extract_example_case,
-        hex_decode, verify_regeneration, CodegenErrorKind, CodegenLimits,
-        DiagnosticCode, EvalValue, Evaluator, RustL0Options,
+        classify_claims, compile_rust_l0_harness, compile_warrant_to_tfv, extract_claim_cases,
+        extract_example_case, hex_decode, verify_regeneration, ClaimKind, CodegenErrorKind,
+        CodegenLimits, DiagnosticCode, EvalValue, Evaluator, RustL0Options,
     },
+    driver::parse_driver_record,
     layout::{capture_layout, LayoutLimits},
     parser::{
         parse_document, Declaration, Expression, Literal, ParserLimits, QualifiedName, WarrantFile,
@@ -1934,8 +1934,7 @@ fn test_security_remediations() {
         with_parsed(CT_COMPARE_WARRANT, |ct_file| {
             let checked = check_warrant(ct_file).unwrap();
             let mut manifest = ct_compare_bindings();
-            manifest.bindings.get_mut("eq").unwrap().export =
-                Some("custom_eq_export".to_string());
+            manifest.bindings.get_mut("eq").unwrap().export = Some("custom_eq_export".to_string());
             manifest.bindings.get_mut("select_bytes").unwrap().export =
                 Some("custom_select_export".to_string());
             manifest
@@ -2020,7 +2019,9 @@ fn test_claim_validation_errors() {
     with_parsed(no_op_claim, |file| {
         let err = extract_claim_cases(file).unwrap_err();
         assert_eq!(err.code, DiagnosticCode::W0702);
-        assert!(err.to_string().contains("does not invoke a recognized subject operation"));
+        assert!(err
+            .to_string()
+            .contains("does not invoke a recognized subject operation"));
     });
 
     // 4. Missing binding for operation in manifest (W0704)
@@ -2039,6 +2040,34 @@ fn test_claim_validation_errors() {
 }
 
 #[test]
+fn claim_classification_uses_complete_applied_call_ast() {
+    let src = "warrant t v1\n  op f(x: Bool) -> Bool\n  op g(x: Bool) -> Bool\n  model wrap(x: Bool) -> Bool = x\n  claim nested:\n    forall x: Bool. match x with false -> [f(x)] == [x] | true -> [g(f(x))] == [x]\n  claim bare_name:\n    forall f: Bool. f == f\n  claim nested_primary:\n    forall x: Bool. wrap(f(x)) == g(x)\n  claim bare_candidate_fallback:\n    forall f: Bool, x: Bool. f == f and g(x) == x\n  claim closed_true:\n    true\n";
+    with_parsed(src, |file| {
+        let claims = classify_claims(file).expect("classification succeeds");
+        assert_eq!(claims.len(), 5);
+        assert_eq!(claims[0].kind, ClaimKind::Subject);
+        assert_eq!(claims[0].operations, ["f", "g"]);
+        assert_eq!(claims[0].primary_op.as_deref(), Some("f"));
+        assert_eq!(claims[1].kind, ClaimKind::Lemma);
+        assert!(claims[1].operations.is_empty());
+        assert_eq!(claims[2].operations, ["f", "g"]);
+        assert_eq!(claims[2].primary_op.as_deref(), Some("g"));
+        assert_eq!(claims[3].operations, ["g"]);
+        assert_eq!(claims[3].primary_op.as_deref(), Some("g"));
+        assert_eq!(claims[4].kind, ClaimKind::Lemma);
+        assert!(claims[4].binders.is_empty());
+    });
+
+    let with_refinement = "warrant t v1\n  op f(x: Bool) -> Bool\n  claim refinement_call:\n    forall x: Bool | f(x) == x. x == x\n";
+    with_parsed(with_refinement, |file| {
+        let claims = classify_claims(file).expect("classification includes refinement calls");
+        assert_eq!(claims[0].kind, ClaimKind::Subject);
+        assert_eq!(claims[0].operations, ["f"]);
+        assert_eq!(claims[0].primary_op.as_deref(), Some("f"));
+    });
+}
+
+#[test]
 fn driver_only_manifest_refuses_instead_of_falling_back() {
     // WX-F slice 1: a parsed driver-only op (export None) must refuse with
     // W0704 — never silently fall back to the default export and drop its
@@ -2047,9 +2076,13 @@ fn driver_only_manifest_refuses_instead_of_falling_back() {
         with_parsed(CT_COMPARE_WARRANT, |ct_file| {
             let checked = check_warrant(ct_file).unwrap();
             let mut manifest = ct_compare_bindings();
-            let record = parse_driver_record(
-                &["state=s::T", "new=new()", "drive=x", "step=s(mut)", "result=finish"],
-            )
+            let record = parse_driver_record(&[
+                "state=s::T",
+                "new=new()",
+                "drive=x",
+                "step=s(mut)",
+                "result=finish",
+            ])
             .expect("valid record");
             let op = manifest.bindings.get_mut("eq").unwrap();
             op.driver = Some(record);
@@ -2060,11 +2093,9 @@ fn driver_only_manifest_refuses_instead_of_falling_back() {
                 package_crate: "test_pkg".to_string(),
                 spec_path: "test.warrant".to_string(),
             };
-            let err =
-                compile_rust_l0_harness(ct_file, &checked, &manifest, &opts).unwrap_err();
+            let err = compile_rust_l0_harness(ct_file, &checked, &manifest, &opts).unwrap_err();
             assert_eq!(err.code, DiagnosticCode::W0704);
             assert!(err.to_string().contains("WX-F driver"), "{err}");
         });
     }
 }
-

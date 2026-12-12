@@ -2,7 +2,7 @@
  * generate.test.ts — end-to-end generatePageBundle.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { generatePageBundle } from "../src/index.js";
 
 describe("generatePageBundle — shape", () => {
@@ -26,13 +26,11 @@ describe("generatePageBundle — single page", () => {
     const out = generatePageBundle({ pages: [{ route: "/", html: "<!doctype html>" }] });
     const m = JSON.parse(out);
     expect(m.version).toBe(1);
-    expect(m.routes["/"]).toMatchObject({
-      route: "/",
-      outputPath: "index.html",
-      contentType: "text/html; charset=utf-8",
-      sizeBytes: 15, // "<!doctype html>" = 15 bytes
-    });
-    expect(m.routes["/"].sha256).toMatch(/^[A-Za-z0-9+/]+=*$/);
+    expect(m.routes["/"].route).toBe("/");
+    expect(m.routes["/"].outputPath).toBe("index.html");
+    expect(m.routes["/"].contentType).toBe("text/html; charset=utf-8");
+    expect(m.routes["/"].sizeBytes).toBe(15); // "<!doctype html>" = 15 bytes
+    expect(/^[A-Za-z0-9+/]+=*$/.test(m.routes["/"].sha256)).toBe(true);
   });
   it("custom contentType", () => {
     const m = JSON.parse(generatePageBundle({

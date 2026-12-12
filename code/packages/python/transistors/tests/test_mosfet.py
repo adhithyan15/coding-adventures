@@ -1,7 +1,5 @@
 """Tests for MOSFET transistors (NMOS and PMOS)."""
 
-import pytest
-
 from transistors.mosfet import NMOS, PMOS
 from transistors.types import MOSFETParams, MOSFETRegion
 

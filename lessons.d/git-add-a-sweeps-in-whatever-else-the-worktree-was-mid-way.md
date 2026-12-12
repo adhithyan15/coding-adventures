@@ -1,3 +1,7 @@
+---
+category: Repo policy / workflow reminders
+---
+
 # `git add -A` sweeps in whatever else the worktree was mid-way through
 
 Two work streams in one worktree — a deck-list fix and a new glyph-parser crate

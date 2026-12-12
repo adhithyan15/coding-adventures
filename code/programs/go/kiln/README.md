@@ -88,7 +88,43 @@ a soak.
 go build -o kiln .
 ./kiln version                                   # kiln 0.1.0 (key schema 1)
 ./kiln verify-vectors ../../../specs/fixtures/kiln/key-vectors-v1.json
+./kiln plan --root /path/to/repository --package code/packages/go/example
 ```
+
+`kiln plan` accepts one `kiln 1` one-off BUILD file and emits an
+`unresolved-structural` JSON plan. It uses the shared grammar lexer/parser,
+matches source files through `Source`, and never resolves or executes tools.
+The initial profile supports `inputs`, `test-inputs`, `tools`, `outputs`,
+`build`, `test`, and the `copy`, `mkdir`, `remove`, and `write` built-ins.
+Rules, overlays, interpolation, fetch, shell blocks, and action keys are not
+part of this bootstrap profile. See
+[`KILN05`](../../../specs/KILN05-native-bootstrap.md) for its exact limits.
+
+`kiln build --check` runs one admitted target on Linux/amd64. Pin every
+declared tool by lowercase SHA-256 and absolute executable path:
+
+```
+./kiln build --check --root /path/to/repository --package code/packages/go/example \
+  --tool "compiler=${COMPILER_SHA256}@${COMPILER_PATH}"
+```
+
+Set `COMPILER_SHA256` to the tool's lowercase SHA-256 and `COMPILER_PATH` to
+its absolute executable path; repeat `--tool` for every declared tool.
+The command stages the static runner and tools privately, executes build and
+the required nonempty test phase in separate disposable workspaces, and emits
+a compact receipt only after successful testing and cleanup. It is uncached
+and does not copy outputs into the checkout. The accepted execution and
+receipt contract is in [`KILN05`](../../../specs/KILN05-native-bootstrap.md).
+
+Native checkout/control and caller-tool reads first pin each leaf without
+opening its device driver, require a regular inode and expected snapshot, then
+read only that exact held inode. Parent admission requires trusted kernel
+current-process procfs for owned-descriptor reopening; it never follows a caller
+procfs/link path or adds a sandbox-visible host root. Only an initial missing
+`.kilnignore` lookup uses default ignores; later admission failures refuse.
+The native build command checks its actual runtime host before parsing flags or
+accessing inputs. Android/amd64 is refused with the existing `SANDBOX` status,
+while N1 planning remains available. This adds no Android or SDK support.
 
 ```go
 k, err := key.Key(action)   // [32]byte
@@ -109,8 +145,12 @@ in KILN02 first.
 ## Testing
 
 ```
-go vet ./... && go test ./... -cover
+go vet ./... && go test ./... -cover -count=1
 ```
+
+All three BUILD fronts run the complete test suite with `-count=1`, so fixture
+changes outside the Go module cannot be hidden by a cached test result. Go's
+compilation cache remains enabled, and coverage is still collected.
 
 Source paths are stricter than KILN02 keys: a backslash, a colon or a Windows
 reserved device name (`CON`, `NUL`, `COM1`, ...) in any path is refused on
@@ -529,11 +569,16 @@ when it exits (it is PID 1) the kernel kills everything left behind.
 - **linux/amd64 only.** Elsewhere the command prints why and exits 125.
 - **Needs unprivileged user namespaces.** On hosted Ubuntu runners:
   `sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0`.
+  Generic Linux CI workers apply this prerequisite when Go packages are
+  selected, before PR, shard or full package execution; the strict sandbox
+  lanes configure it independently. Setup errors remain fatal.
 - The pure parts (configuration, mount plan, BPF program, privilege-drop
   sequence) are tested on every OS. The end-to-end tests are Linux-only and
   skip when namespaces are unavailable.
-- CI: the required `kiln-sandbox` job runs `KILN_REQUIRE_SANDBOX=1 go test -run
-  Sandbox` (a skip is a failure) including a run under the real `strace`.
+- CI: the required `kiln-sandbox` job runs one `-count=1` full Sandbox suite
+  on every affected PR (a skip is a failure), including real `strace`, the
+  grammar cross-check and G1 throughput gate. Repeated probe, restart, signal
+  and dying-thread stress runs remain enabled on scheduled and manual full builds.
 - Exit status: the step's; 125 when the sandbox could not be built; 127 when the
   step's command was not found.
 

@@ -2,10 +2,9 @@
 
 from __future__ import annotations
 
-import pytest
+from _harness import raises
 from clock import Clock, ClockEdge
 from gpu_core import blt, fmul, halt, limm, nop
-
 from parallel_execution_engine import (
     DivergenceStackEntry,
     ExecutionModel,
@@ -170,9 +169,9 @@ class TestWarpEngineExecution:
     def test_thread_register_out_of_range(self) -> None:
         """Setting register for invalid thread raises IndexError."""
         engine = WarpEngine(WarpConfig(warp_width=4), Clock())
-        with pytest.raises(IndexError):
+        with raises(IndexError):
             engine.set_thread_register(4, 0, 1.0)
-        with pytest.raises(IndexError):
+        with raises(IndexError):
             engine.set_thread_register(-1, 0, 1.0)
 
     def test_step_produces_traces(self) -> None:

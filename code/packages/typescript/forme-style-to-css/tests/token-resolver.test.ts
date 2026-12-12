@@ -2,7 +2,7 @@
  * token-resolver.test.ts — TokenRef path walking + cycle detection.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import {
   resolveRef, resolveColor, resolveLength, resolveShadow,
   resolveFontStack, resolveNumber,

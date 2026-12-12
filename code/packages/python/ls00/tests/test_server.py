@@ -14,8 +14,6 @@ import json
 import threading
 from typing import Any
 
-import pytest
-
 from json_rpc import (
     MessageReader,
     MessageWriter,
@@ -24,6 +22,12 @@ from json_rpc import (
     Response,
 )
 from ls00 import (
+    CONTENT_MODIFIED,
+    REQUEST_CANCELLED,
+    REQUEST_FAILED,
+    SERVER_CANCELLED,
+    SERVER_NOT_INITIALIZED,
+    UNKNOWN_ERROR_CODE,
     CompletionItem,
     CompletionItemKind,
     Diagnostic,
@@ -33,24 +37,18 @@ from ls00 import (
     HoverResult,
     Location,
     LspServer,
+    ParameterInformation,
     ParseCache,
     Position,
     Range,
     SemanticToken,
     SignatureHelpResult,
     SignatureInformation,
-    ParameterInformation,
     SymbolKind,
     TextEdit,
     Token,
     WorkspaceEdit,
     build_capabilities,
-    SERVER_NOT_INITIALIZED,
-    UNKNOWN_ERROR_CODE,
-    REQUEST_FAILED,
-    SERVER_CANCELLED,
-    CONTENT_MODIFIED,
-    REQUEST_CANCELLED,
 )
 
 

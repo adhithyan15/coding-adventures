@@ -5,7 +5,7 @@
  * on `D:` and the corpus on `C:`, `relative` returns an ABSOLUTE path.
  */
 import { posix, win32 } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import { asciiFold, refusedComponent, relativeInside } from "../src/containment.ts";
 
 describe("relativeInside", () => {
@@ -60,10 +60,10 @@ describe("relativeInside", () => {
 describe("WD-100b: reserved names and ASCII-only folding", () => {
   it("refuses reserved device names and trailing dots or spaces", () => {
     for (const name of ["CON", "con", "CON.txt", "NUL.", "nul ", "COM1", "com9.log", "LPT1", "com1.tar.gz", "x.", "CON .txt", "NUL  .tar", "CON:stream", "CON:", "nul::$DATA", "file.txt:NUL", "COM\u00b9", "LPT\u00b2.txt", "CONIN$", "conout$"]) {
-      expect(refusedComponent(name), name).toBe(true);
+      expect(refusedComponent(name)).toBe(true);
     }
     for (const name of ["console.txt", "COM10", "LPT0", "COM0", "CONx", "xCON", ".hidden", "a.CON.b", "\u017fon", "CONsole", "CLOCK$", "\uff23\uff2f\uff2e", "CONIN$x", "COM\u2074"]) {
-      expect(refusedComponent(name), name).toBe(false);
+      expect(refusedComponent(name)).toBe(false);
     }
   });
 
@@ -76,7 +76,7 @@ describe("WD-100b: reserved names and ASCII-only folding", () => {
     expect(relativeInside("D:\\repo", "d:\\REPO\\x", win32)).toBe("x");
     expect(relativeInside("D:\\repo", "D:\\repo\\console.txt", win32)).toBe("console.txt");
     for (const child of ["D:\\repo\\NUL", "D:\\repo\\con.txt", "D:\\repo\\AUX\\x", "D:\\repo\\a."]) {
-      expect(relativeInside("D:\\repo", child, win32), child).toBeNull();
+      expect(relativeInside("D:\\repo", child, win32)).toBeNull();
     }
     expect(relativeInside("D:\\\u212a", "D:\\k\\x", win32)).toBeNull();
     expect(relativeInside("/\u212a", "/k/x", posix)).toBeNull();

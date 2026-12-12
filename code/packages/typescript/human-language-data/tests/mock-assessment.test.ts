@@ -98,10 +98,32 @@ describe("full-mock coverage measurement", () => {
     const statuses = listMockAssessmentStatuses(root);
     expect(statuses.find((status) => status.level === "A1")).toMatchObject({
       requiredMocks: 2, completeMocks: 1, missingMocks: ["a1-mock-2"], blockedBy: [],
+      forms: [
+        { id: "a1-mock-1", complete: true, blockedBy: [] },
+        { id: "a1-mock-2", complete: false, blockedBy: ["mock-evidence/spanish/A1/a1-mock-2"] },
+      ],
     });
     expect(statuses.find((status) => status.level === "A2")).toMatchObject({
       completeMocks: 0, blockedBy: ["task-shape/spanish/A2"],
     });
+  });
+
+  it("reports extra declared forms even when the policy minimum hides an incomplete sibling", () => {
+    const contract = JSON.parse(readFileSync(join(root, "spanish/assessment.json"), "utf8"));
+    const rung = contract.levels.find((entry: { level: string }) => entry.level === "A1");
+    const extra = { ...rung.fullMocks[0], id: "a1-mock-extra", paper: "mocks/a1/extra-paper.md",
+      answerKey: "mocks/a1/extra-key.md", manifest: "mocks/a1/extra-manifest.json" };
+    rung.fullMocks.push(extra);
+    write("spanish/assessment.json", JSON.stringify(contract));
+    write("spanish/" + extra.paper, readFileSync(join(root, "spanish", rung.fullMocks[0].paper), "utf8"));
+    write("spanish/" + extra.answerKey, readFileSync(join(root, "spanish", rung.fullMocks[0].answerKey), "utf8"));
+    const manifest = JSON.parse(readFileSync(join(root, "spanish", rung.fullMocks[0].manifest), "utf8"));
+    write("spanish/" + extra.manifest, JSON.stringify({ ...manifest, mockId: extra.id }));
+    const status = listMockAssessmentStatuses(root).find((entry) => entry.level === "A1")!;
+    expect(status).toMatchObject({ requiredMocks: 2, completeMocks: 2, missingMocks: [] });
+    expect(status.forms.map((entry) => [entry.id, entry.complete])).toEqual([
+      ["a1-mock-1", true], ["a1-mock-2", false], ["a1-mock-extra", true],
+    ]);
   });
 
   it("round-trips non-Latin mock text through the anchored reader", () => {

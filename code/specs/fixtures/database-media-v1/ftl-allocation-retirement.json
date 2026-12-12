@@ -1,0 +1,538 @@
+{
+  "schema": "coding-adventures.database-media.ftl-allocation-retirement.v1",
+  "description": "Factory defects and in-service retirement monotonically exclude physical blocks from allocation.",
+  "cases": [
+    {
+      "name": "factory defect and empty retirement preserve neighboring blocks",
+      "physical_pages": 6,
+      "pages_per_block": 2,
+      "factory_bad": [
+        1
+      ],
+      "steps": [
+        {
+          "command": {
+            "op": "status",
+            "block": 1
+          },
+          "expected": {
+            "error": null,
+            "status": "factory_bad",
+            "statuses": [
+              "available",
+              "factory_bad",
+              "available"
+            ],
+            "excluded_pages": [
+              false,
+              false,
+              true,
+              true,
+              false,
+              false
+            ]
+          }
+        },
+        {
+          "command": {
+            "op": "begin_retirement",
+            "block": 0
+          },
+          "expected": {
+            "error": null,
+            "status": null,
+            "statuses": [
+              "draining",
+              "factory_bad",
+              "available"
+            ],
+            "excluded_pages": [
+              true,
+              true,
+              true,
+              true,
+              false,
+              false
+            ]
+          }
+        },
+        {
+          "command": {
+            "op": "begin_retirement",
+            "block": 0
+          },
+          "expected": {
+            "error": null,
+            "status": null,
+            "statuses": [
+              "draining",
+              "factory_bad",
+              "available"
+            ],
+            "excluded_pages": [
+              true,
+              true,
+              true,
+              true,
+              false,
+              false
+            ]
+          }
+        },
+        {
+          "command": {
+            "op": "complete_retirement",
+            "block": 0,
+            "occupancy": {
+              "live_pages": 1,
+              "reserved_pages": 0
+            }
+          },
+          "expected": {
+            "error": "block_occupied",
+            "status": null,
+            "statuses": [
+              "draining",
+              "factory_bad",
+              "available"
+            ],
+            "excluded_pages": [
+              true,
+              true,
+              true,
+              true,
+              false,
+              false
+            ]
+          }
+        },
+        {
+          "command": {
+            "op": "complete_retirement",
+            "block": 1,
+            "occupancy": {
+              "live_pages": 0,
+              "reserved_pages": 0
+            }
+          },
+          "expected": {
+            "error": "factory_bad",
+            "status": null,
+            "statuses": [
+              "draining",
+              "factory_bad",
+              "available"
+            ],
+            "excluded_pages": [
+              true,
+              true,
+              true,
+              true,
+              false,
+              false
+            ]
+          }
+        },
+        {
+          "command": {
+            "op": "complete_retirement",
+            "block": 2,
+            "occupancy": {
+              "live_pages": 2,
+              "reserved_pages": 1
+            }
+          },
+          "expected": {
+            "error": "occupancy",
+            "status": null,
+            "statuses": [
+              "draining",
+              "factory_bad",
+              "available"
+            ],
+            "excluded_pages": [
+              true,
+              true,
+              true,
+              true,
+              false,
+              false
+            ]
+          }
+        },
+        {
+          "command": {
+            "op": "complete_retirement",
+            "block": 0,
+            "occupancy": {
+              "live_pages": 0,
+              "reserved_pages": 0
+            }
+          },
+          "expected": {
+            "error": null,
+            "status": null,
+            "statuses": [
+              "retired",
+              "factory_bad",
+              "available"
+            ],
+            "excluded_pages": [
+              true,
+              true,
+              true,
+              true,
+              false,
+              false
+            ]
+          }
+        },
+        {
+          "command": {
+            "op": "complete_retirement",
+            "block": 0,
+            "occupancy": {
+              "live_pages": 0,
+              "reserved_pages": 0
+            }
+          },
+          "expected": {
+            "error": null,
+            "status": null,
+            "statuses": [
+              "retired",
+              "factory_bad",
+              "available"
+            ],
+            "excluded_pages": [
+              true,
+              true,
+              true,
+              true,
+              false,
+              false
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "every block may be factory bad",
+      "physical_pages": 4,
+      "pages_per_block": 1,
+      "factory_bad": [
+        0,
+        1,
+        2,
+        3
+      ],
+      "steps": [
+        {
+          "command": {
+            "op": "excluded_pages"
+          },
+          "expected": {
+            "error": null,
+            "status": null,
+            "statuses": [
+              "factory_bad",
+              "factory_bad",
+              "factory_bad",
+              "factory_bad"
+            ],
+            "excluded_pages": [
+              true,
+              true,
+              true,
+              true
+            ]
+          }
+        },
+        {
+          "command": {
+            "op": "begin_retirement",
+            "block": 2
+          },
+          "expected": {
+            "error": "factory_bad",
+            "status": null,
+            "statuses": [
+              "factory_bad",
+              "factory_bad",
+              "factory_bad",
+              "factory_bad"
+            ],
+            "excluded_pages": [
+              true,
+              true,
+              true,
+              true
+            ]
+          }
+        },
+        {
+          "command": {
+            "op": "complete_retirement",
+            "block": 0,
+            "occupancy": {
+              "live_pages": 0,
+              "reserved_pages": 0
+            }
+          },
+          "expected": {
+            "error": "factory_bad",
+            "status": null,
+            "statuses": [
+              "factory_bad",
+              "factory_bad",
+              "factory_bad",
+              "factory_bad"
+            ],
+            "excluded_pages": [
+              true,
+              true,
+              true,
+              true
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "independent drains, reserved-only occupancy, and address precedence",
+      "physical_pages": 6,
+      "pages_per_block": 1,
+      "factory_bad": [],
+      "steps": [
+        {
+          "command": {
+            "op": "complete_retirement",
+            "block": 0,
+            "occupancy": {
+              "live_pages": 0,
+              "reserved_pages": 0
+            }
+          },
+          "expected": {
+            "error": "not_draining",
+            "status": null,
+            "statuses": [
+              "available",
+              "available",
+              "available",
+              "available",
+              "available",
+              "available"
+            ],
+            "excluded_pages": [
+              false,
+              false,
+              false,
+              false,
+              false,
+              false
+            ]
+          }
+        },
+        {
+          "command": {
+            "op": "begin_retirement",
+            "block": 0
+          },
+          "expected": {
+            "error": null,
+            "status": null,
+            "statuses": [
+              "draining",
+              "available",
+              "available",
+              "available",
+              "available",
+              "available"
+            ],
+            "excluded_pages": [
+              true,
+              false,
+              false,
+              false,
+              false,
+              false
+            ]
+          }
+        },
+        {
+          "command": {
+            "op": "begin_retirement",
+            "block": 2
+          },
+          "expected": {
+            "error": null,
+            "status": null,
+            "statuses": [
+              "draining",
+              "available",
+              "draining",
+              "available",
+              "available",
+              "available"
+            ],
+            "excluded_pages": [
+              true,
+              false,
+              true,
+              false,
+              false,
+              false
+            ]
+          }
+        },
+        {
+          "command": {
+            "op": "complete_retirement",
+            "block": 0,
+            "occupancy": {
+              "live_pages": 0,
+              "reserved_pages": 1
+            }
+          },
+          "expected": {
+            "error": "block_occupied",
+            "status": null,
+            "statuses": [
+              "draining",
+              "available",
+              "draining",
+              "available",
+              "available",
+              "available"
+            ],
+            "excluded_pages": [
+              true,
+              false,
+              true,
+              false,
+              false,
+              false
+            ]
+          }
+        },
+        {
+          "command": {
+            "op": "complete_retirement",
+            "block": 99,
+            "occupancy": {
+              "live_pages": -1,
+              "reserved_pages": 0
+            }
+          },
+          "expected": {
+            "error": "block",
+            "status": null,
+            "statuses": [
+              "draining",
+              "available",
+              "draining",
+              "available",
+              "available",
+              "available"
+            ],
+            "excluded_pages": [
+              true,
+              false,
+              true,
+              false,
+              false,
+              false
+            ]
+          }
+        },
+        {
+          "command": {
+            "op": "complete_retirement",
+            "block": 0,
+            "occupancy": {
+              "live_pages": 0,
+              "reserved_pages": 0
+            }
+          },
+          "expected": {
+            "error": null,
+            "status": null,
+            "statuses": [
+              "retired",
+              "available",
+              "draining",
+              "available",
+              "available",
+              "available"
+            ],
+            "excluded_pages": [
+              true,
+              false,
+              true,
+              false,
+              false,
+              false
+            ]
+          }
+        },
+        {
+          "command": {
+            "op": "complete_retirement",
+            "block": 2,
+            "occupancy": {
+              "live_pages": 0,
+              "reserved_pages": 0
+            }
+          },
+          "expected": {
+            "error": null,
+            "status": null,
+            "statuses": [
+              "retired",
+              "available",
+              "retired",
+              "available",
+              "available",
+              "available"
+            ],
+            "excluded_pages": [
+              true,
+              false,
+              true,
+              false,
+              false,
+              false
+            ]
+          }
+        },
+        {
+          "command": {
+            "op": "begin_retirement",
+            "block": 0
+          },
+          "expected": {
+            "error": null,
+            "status": null,
+            "statuses": [
+              "retired",
+              "available",
+              "retired",
+              "available",
+              "available",
+              "available"
+            ],
+            "excluded_pages": [
+              true,
+              false,
+              true,
+              false,
+              false,
+              false
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

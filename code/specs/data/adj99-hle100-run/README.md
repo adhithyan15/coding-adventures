@@ -1,5 +1,7 @@
 # ADJ99 — HLE-100 run (in progress, autonomous, 5 questions/batch)
 
+> **Item text removed 2026-12** because the source dataset's terms do not permit redistribution; re-fetch by ID from the official release to reproduce. Removed here: raw per-item run files and item/gold text. Aggregates, analysis code and our own findings are kept. See `code/specs/data/BENCHMARK-CONTENT-POLICY.md`. Scripts that need the removed files read them from the directory named by an environment variable (`ADJ99_EXTERNAL_DIR` / `E2_EXTERNAL_DIR`) and exit with a clear message when it is absent.
+
 Goal: test whether **Haiku + framework is as DEFENSIBLE as plain Opus**, and **Opus + framework is slightly more defensible than plain Opus**. Accuracy is measured but NOT the target. The deliverable is an **audit trail a human can inspect to find where reasoning went wrong — or a CAS fact that was extracted incorrectly that can be overridden and fixed**.
 
 ## Arms (per question)

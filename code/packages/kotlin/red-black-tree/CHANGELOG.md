@@ -1,5 +1,10 @@
 # Changelog — kotlin/red-black-tree
 
+## [Unreleased]
+
+### Changed
+- Migrated unit tests off JUnit 5 / `kotlin.test` onto internal `kotlin/test-bootstrap` (`Suite`, `L0Runner`, `Expect`, TAP v14 output) with shared `.build-locks/jvm-test-bootstrap.lock` in `BUILD` and `BUILD_windows`.
+
 ## [0.1.0] — 2026-04-25
 
 ### Added

@@ -1,3 +1,7 @@
+---
+category: Repo policy / workflow reminders
+---
+
 # Count repository-relative validation paths from the package before composing a chained command
 
 A chained package-validation command guessed that the repository lesson tool

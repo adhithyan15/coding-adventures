@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import { createDeployPlan, parseDeployManifest } from "../src/index.js";
 
 const sha = (value: string): string => createHash("sha256").update(value).digest("base64");
@@ -33,22 +33,22 @@ describe("createDeployPlan", () => {
       ["update.txt", "before"],
     ]);
 
-    expect(createDeployPlan(current, previous).entries).toEqual([
-      expect.objectContaining({ outputPath: "create.txt", action: "create" }),
-      expect.objectContaining({ outputPath: "delete.txt", action: "delete" }),
-      expect.objectContaining({ outputPath: "skip.txt", action: "skip" }),
-      expect.objectContaining({ outputPath: "update.txt", action: "update" }),
+    const plan = createDeployPlan(current, previous);
+    expect(plan.entries.map((e) => ({ outputPath: e.outputPath, action: e.action }))).toEqual([
+      { outputPath: "create.txt", action: "create" },
+      { outputPath: "delete.txt", action: "delete" },
+      { outputPath: "skip.txt", action: "skip" },
+      { outputPath: "update.txt", action: "update" },
     ]);
   });
 
   it("treats every current file as create without a previous manifest", () => {
-    expect(createDeployPlan(parsed([["b", "2"], ["a", "1"]]))).toEqual({
-      entries: [
-        expect.objectContaining({ outputPath: "a", action: "create" }),
-        expect.objectContaining({ outputPath: "b", action: "create" }),
-      ],
-      summary: { created: 2, updated: 0, skipped: 0, deleted: 0 },
-    });
+    const plan = createDeployPlan(parsed([["b", "2"], ["a", "1"]]));
+    expect(plan.entries.map((e) => ({ outputPath: e.outputPath, action: e.action }))).toEqual([
+      { outputPath: "a", action: "create" },
+      { outputPath: "b", action: "create" },
+    ]);
+    expect(plan.summary).toEqual({ created: 2, updated: 0, skipped: 0, deleted: 0 });
   });
 
   it("never gives a previous manifest deletion authority over unlisted siblings", () => {

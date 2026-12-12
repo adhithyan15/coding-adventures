@@ -2,7 +2,7 @@
  * validate.test.ts — href URL + type allowlist.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import {
   escapeHtmlAttr,
   validateFeedHref,
@@ -43,14 +43,16 @@ describe("validateFeedHref — rejects", () => {
   it("null", () => expect(() => validateFeedHref(null)).toThrow(/null/));
   it("long URL truncated", () => {
     const long = "ftp://" + "x".repeat(500);
+    let caught: unknown;
     try {
       validateFeedHref(long);
-      expect.fail("expected throw");
     } catch (e) {
-      const msg = (e as Error).message;
-      expect(msg).toMatch(/…/);
-      expect(msg.length).toBeLessThan(400);
+      caught = e;
     }
+    expect(caught instanceof Error).toBe(true);
+    const msg = (caught as Error).message;
+    expect(msg.includes("…")).toBe(true);
+    expect(msg.length).toBeLessThan(400);
   });
 });
 

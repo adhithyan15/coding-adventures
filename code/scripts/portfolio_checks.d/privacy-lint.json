@@ -1,0 +1,7 @@
+{
+  "description": "PF-008: published portfolio content does not leak home paths, e-mail addresses, private terms or unpublishable benchmark markers",
+  "commands": [
+    ["code/scripts/portfolio_privacy_lint.py", "code/sites"],
+    ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_portfolio_privacy_lint.py"]
+  ]
+}

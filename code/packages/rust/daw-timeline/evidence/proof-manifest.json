@@ -1,0 +1,131 @@
+{
+  "max_len": 0,
+  "module": "daw_timeline",
+  "proofs": [
+    {
+      "certificates": [],
+      "function": "quantize_tick_swung_checked",
+      "id": "warrant/daw_timeline/proof/quantize_tick_swung_checked/depth-bound",
+      "kind": "depth-bound",
+      "label": "unchecked",
+      "max_len": 0,
+      "note": "the pilot prover does not track this resource",
+      "op": "quantize_tick_swung_checked",
+      "runs": 0,
+      "verdict": "unchecked"
+    },
+    {
+      "certificates": [],
+      "function": "quantize_tick_swung_checked",
+      "id": "warrant/daw_timeline/proof/quantize_tick_swung_checked/steps-bound",
+      "kind": "steps-bound",
+      "label": "not-live",
+      "max_len": 0,
+      "note": "Rust-subset WIR front end refuses src/lib.rs (inner attribute #![forbid(unsafe_code)], pub mod submodules, `f64`/String/Vec/trait types); recorded not-live per evidence.bindings proofs_not_live=frontend-refuses-lib",
+      "op": "quantize_tick_swung_checked",
+      "runs": 0,
+      "verdict": "not-live"
+    },
+    {
+      "certificates": [],
+      "function": "split_clip_bounds",
+      "id": "warrant/daw_timeline/proof/split_clip_bounds/depth-bound",
+      "kind": "depth-bound",
+      "label": "unchecked",
+      "max_len": 0,
+      "note": "the pilot prover does not track this resource",
+      "op": "split_clip_bounds",
+      "runs": 0,
+      "verdict": "unchecked"
+    },
+    {
+      "certificates": [],
+      "function": "split_clip_bounds",
+      "id": "warrant/daw_timeline/proof/split_clip_bounds/steps-bound",
+      "kind": "steps-bound",
+      "label": "not-live",
+      "max_len": 0,
+      "note": "Rust-subset WIR front end refuses src/lib.rs (inner attribute #![forbid(unsafe_code)], pub mod submodules, `f64`/String/Vec/trait types); recorded not-live per evidence.bindings proofs_not_live=frontend-refuses-lib",
+      "op": "split_clip_bounds",
+      "runs": 0,
+      "verdict": "not-live"
+    },
+    {
+      "certificates": [],
+      "function": "tala_position_at_tick",
+      "id": "warrant/daw_timeline/proof/tala_position_at_tick/depth-bound",
+      "kind": "depth-bound",
+      "label": "unchecked",
+      "max_len": 0,
+      "note": "the pilot prover does not track this resource",
+      "op": "tala_position_at_tick",
+      "runs": 0,
+      "verdict": "unchecked"
+    },
+    {
+      "certificates": [],
+      "function": "tala_position_at_tick",
+      "id": "warrant/daw_timeline/proof/tala_position_at_tick/steps-bound",
+      "kind": "steps-bound",
+      "label": "not-live",
+      "max_len": 0,
+      "note": "Rust-subset WIR front end refuses src/lib.rs (inner attribute #![forbid(unsafe_code)], pub mod submodules, `f64`/String/Vec/trait types); recorded not-live per evidence.bindings proofs_not_live=frontend-refuses-lib",
+      "op": "tala_position_at_tick",
+      "runs": 0,
+      "verdict": "not-live"
+    },
+    {
+      "certificates": [],
+      "function": "tick_to_bar_beat_tick",
+      "id": "warrant/daw_timeline/proof/tick_to_bar_beat_tick/depth-bound",
+      "kind": "depth-bound",
+      "label": "unchecked",
+      "max_len": 0,
+      "note": "the pilot prover does not track this resource",
+      "op": "tick_to_bar_beat_tick",
+      "runs": 0,
+      "verdict": "unchecked"
+    },
+    {
+      "certificates": [],
+      "function": "tick_to_bar_beat_tick",
+      "id": "warrant/daw_timeline/proof/tick_to_bar_beat_tick/steps-bound",
+      "kind": "steps-bound",
+      "label": "not-live",
+      "max_len": 0,
+      "note": "Rust-subset WIR front end refuses src/lib.rs (inner attribute #![forbid(unsafe_code)], pub mod submodules, `f64`/String/Vec/trait types); recorded not-live per evidence.bindings proofs_not_live=frontend-refuses-lib",
+      "op": "tick_to_bar_beat_tick",
+      "runs": 0,
+      "verdict": "not-live"
+    },
+    {
+      "certificates": [],
+      "function": "ticks_to_sample_count",
+      "id": "warrant/daw_timeline/proof/ticks_to_sample_count/depth-bound",
+      "kind": "depth-bound",
+      "label": "unchecked",
+      "max_len": 0,
+      "note": "the pilot prover does not track this resource",
+      "op": "ticks_to_sample_count",
+      "runs": 0,
+      "verdict": "unchecked"
+    },
+    {
+      "certificates": [],
+      "function": "ticks_to_sample_count",
+      "id": "warrant/daw_timeline/proof/ticks_to_sample_count/steps-bound",
+      "kind": "steps-bound",
+      "label": "not-live",
+      "max_len": 0,
+      "note": "Rust-subset WIR front end refuses src/lib.rs (inner attribute #![forbid(unsafe_code)], pub mod submodules, `f64`/String/Vec/trait types); recorded not-live per evidence.bindings proofs_not_live=frontend-refuses-lib",
+      "op": "ticks_to_sample_count",
+      "runs": 0,
+      "verdict": "not-live"
+    }
+  ],
+  "schema": "warrant-proof-evidence-v1",
+  "source": "code/packages/rust/daw-timeline/src/lib.rs",
+  "source_sha256": "a2bb805e0a0bdc225d507331967ad736f5cd3277657d51062ab9bca490d3a94d",
+  "spec": "code/specs/daw-timeline.warrant",
+  "spec_sha256": "67de06d0b660d3b13fd0e049fe9ccec3134e77b3c1a4d15daf5a51eb4089287b"
+}

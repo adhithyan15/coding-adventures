@@ -1,1 +1,1 @@
-python -m pytest tests
+set PYTHONPATH=src;..\test-bootstrap\src&& python tests\test_multi_directed_graph.py

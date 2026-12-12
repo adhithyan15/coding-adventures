@@ -13,7 +13,8 @@ from __future__ import annotations
 import ast
 from pathlib import Path
 
-import pytest
+from _harness import assert_raises, register_module_tests
+from coding_adventures_test_bootstrap import Suite
 
 from dsp_dct import (
     MAX_DCT_LEN,
@@ -29,54 +30,68 @@ from dsp_dct import (
 
 
 def test_empty_inputs_rejected() -> None:
-    with pytest.raises(EmptyInputError):
-        dct([])
-    with pytest.raises(EmptyInputError):
-        idct([])
-    with pytest.raises(EmptyInputError):
-        dst([])
-    with pytest.raises(EmptyInputError):
-        idst([])
-    with pytest.raises(EmptyInputError):
-        dct_2d([], 0, 0)
-    with pytest.raises(EmptyInputError):
-        idct_2d([], 0, 0)
+    assert_raises(EmptyInputError, lambda: dct([]))
+    assert_raises(EmptyInputError, lambda: idct([]))
+    assert_raises(EmptyInputError, lambda: dst([]))
+    assert_raises(EmptyInputError, lambda: idst([]))
+    assert_raises(EmptyInputError, lambda: dct_2d([], 0, 0))
+    assert_raises(EmptyInputError, lambda: idct_2d([], 0, 0))
 
 
 def test_cwe20_nan_and_inf_fail_closed() -> None:
     for bad in [float("nan"), float("inf"), float("-inf")]:
         bad_sig = [1.0, bad, 2.0]
-        with pytest.raises(InvalidInputError, match="non-finite"):
-            dct(bad_sig)
-        with pytest.raises(InvalidInputError, match="non-finite"):
-            idct(bad_sig)
-        with pytest.raises(InvalidInputError, match="non-finite"):
-            dst(bad_sig)
-        with pytest.raises(InvalidInputError, match="non-finite"):
-            idst(bad_sig)
-        with pytest.raises(InvalidInputError, match="non-finite"):
-            dct_2d([1.0, bad, 2.0, 3.0], 2, 2)
-        with pytest.raises(InvalidInputError, match="non-finite"):
-            idct_2d([1.0, bad, 2.0, 3.0], 2, 2)
+        assert_raises(InvalidInputError, lambda s=bad_sig: dct(s), match="non-finite")
+        assert_raises(InvalidInputError, lambda s=bad_sig: idct(s), match="non-finite")
+        assert_raises(InvalidInputError, lambda s=bad_sig: dst(s), match="non-finite")
+        assert_raises(InvalidInputError, lambda s=bad_sig: idst(s), match="non-finite")
+        assert_raises(
+            InvalidInputError,
+            lambda bad=bad: dct_2d([1.0, bad, 2.0, 3.0], 2, 2),
+            match="non-finite",
+        )
+        assert_raises(
+            InvalidInputError,
+            lambda bad=bad: idct_2d([1.0, bad, 2.0, 3.0], 2, 2),
+            match="non-finite",
+        )
 
 
 def test_2d_dimension_validation() -> None:
     data = [1.0, 2.0, 3.0, 4.0]
-    with pytest.raises(InvalidInputError, match="height must be at least 1"):
-        dct_2d(data, 0, 4)
-    with pytest.raises(InvalidInputError, match="width must be at least 1"):
-        dct_2d(data, 4, 0)
-    with pytest.raises(InvalidInputError, match="does not match height \\* width"):
-        dct_2d(data, 2, 3)  # 2 * 3 = 6 != 4
+    assert_raises(
+        InvalidInputError,
+        lambda: dct_2d(data, 0, 4),
+        match="height must be at least 1",
+    )
+    assert_raises(
+        InvalidInputError,
+        lambda: dct_2d(data, 4, 0),
+        match="width must be at least 1",
+    )
+    assert_raises(
+        InvalidInputError,
+        lambda: dct_2d(data, 2, 3),
+        match="does not match height \\* width",
+    )
 
 
 def test_unknown_type_and_norm() -> None:
-    with pytest.raises(InvalidInputError, match="unknown DCT type"):
-        dct([1.0, 2.0], dct_type=99)
-    with pytest.raises(InvalidInputError, match="unknown DCT normalization"):
-        dct([1.0, 2.0], norm="invalid_norm")
-    with pytest.raises(InvalidInputError, match="unknown DST type"):
-        dst([1.0, 2.0], dst_type=99)
+    assert_raises(
+        InvalidInputError,
+        lambda: dct([1.0, 2.0], dct_type=99),
+        match="unknown DCT type",
+    )
+    assert_raises(
+        InvalidInputError,
+        lambda: dct([1.0, 2.0], norm="invalid_norm"),
+        match="unknown DCT normalization",
+    )
+    assert_raises(
+        InvalidInputError,
+        lambda: dst([1.0, 2.0], dst_type=99),
+        match="unknown DST type",
+    )
 
 
 def test_cwe400_bounds_rejection() -> None:
@@ -89,21 +104,26 @@ def test_cwe400_bounds_rejection() -> None:
             return self._size
 
     huge = FakeHugeSequence(MAX_DCT_LEN + 1)
-    with pytest.raises(InvalidInputError, match="exceeds MAX_DCT_LEN"):
-        dct(huge)
-    with pytest.raises(InvalidInputError, match="exceeds MAX_DCT_LEN"):
-        idct(huge)
-    with pytest.raises(InvalidInputError, match="exceeds MAX_DCT_LEN"):
-        dst(huge)
-    with pytest.raises(InvalidInputError, match="exceeds MAX_DCT_LEN"):
-        idst(huge)
+    assert_raises(InvalidInputError, lambda: dct(huge), match="exceeds MAX_DCT_LEN")
+    assert_raises(InvalidInputError, lambda: idct(huge), match="exceeds MAX_DCT_LEN")
+    assert_raises(InvalidInputError, lambda: dst(huge), match="exceeds MAX_DCT_LEN")
+    assert_raises(InvalidInputError, lambda: idst(huge), match="exceeds MAX_DCT_LEN")
 
-    with pytest.raises(InvalidInputError, match="exceeds MAX_DCT_LEN"):
-        dct_2d([1.0], MAX_DCT_LEN + 1, 1)
-    with pytest.raises(InvalidInputError, match="exceeds MAX_DCT_LEN"):
-        dct_2d([1.0], 1, MAX_DCT_LEN + 1)
-    with pytest.raises(InvalidInputError, match="exceeds MAX_SAMPLES"):
-        dct_2d([1.0], 5000, 5000)  # 25,000,000 > MAX_SAMPLES
+    assert_raises(
+        InvalidInputError,
+        lambda: dct_2d([1.0], MAX_DCT_LEN + 1, 1),
+        match="exceeds MAX_DCT_LEN",
+    )
+    assert_raises(
+        InvalidInputError,
+        lambda: dct_2d([1.0], 1, MAX_DCT_LEN + 1),
+        match="exceeds MAX_DCT_LEN",
+    )
+    assert_raises(
+        InvalidInputError,
+        lambda: dct_2d([1.0], 5000, 5000),
+        match="exceeds MAX_SAMPLES",
+    )
 
 
 def test_cwe1333_zero_regex_imports() -> None:
@@ -116,3 +136,8 @@ def test_cwe1333_zero_regex_imports() -> None:
                     assert alias.name != "re", f"re imported in {py_file}"
             elif isinstance(node, ast.ImportFrom):
                 assert node.module != "re", f"re imported in {py_file}"
+
+
+def register_tests(suite: Suite, prefix: str = "hostile_inputs") -> None:
+    """Register all hostile input tests on ``suite``."""
+    register_module_tests(suite, prefix, globals())

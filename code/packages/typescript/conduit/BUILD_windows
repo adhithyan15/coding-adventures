@@ -2,7 +2,9 @@
 # node.exe through node-bridge's raw-dylib table, so no node.lib is needed.
 cd ext\conduit_native_node && cargo build --release && cd ..\..
 node -e "const {execSync}=require('child_process'),p='ext/conduit_native_node/target/release/',os=process.platform,src=os==='darwin'?p+'libconduit_native_node.dylib':os==='win32'?p+'conduit_native_node.dll':p+'libconduit_native_node.so',fs=require('fs');if(!fs.existsSync(src))throw new Error('Built .node not found at '+src);fs.copyFileSync(src,'conduit_native_node.node');console.log('Copied',src,'-> conduit_native_node.node');"
+npm ci --prefix ../test-bootstrap --silent
+npm run build --prefix ../test-bootstrap
 npm ci --quiet
-npx tsc --project tsconfig.json
-npx tsc --project tsconfig.test.json --noEmit
-npx vitest run
+node node_modules/typescript/bin/tsc --project tsconfig.json
+node node_modules/typescript/bin/tsc --project tsconfig.test.json --noEmit
+npm test

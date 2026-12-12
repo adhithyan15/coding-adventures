@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import pytest
+from _harness import raises
 
 from sql_planner import (
     BinaryExpr,
@@ -113,7 +113,7 @@ class TestCrossJoin:
                 ),
             ),
         )
-        with pytest.raises(UnsupportedStatement):
+        with raises(UnsupportedStatement):
             plan(ast, schema())
 
     def test_inner_without_on_rejected(self) -> None:
@@ -124,7 +124,7 @@ class TestCrossJoin:
                 JoinClause(kind=JoinKind.INNER, right=TableRef(table="orders"), on=None),
             ),
         )
-        with pytest.raises(UnsupportedStatement):
+        with raises(UnsupportedStatement):
             plan(ast, schema())
 
 
@@ -177,7 +177,7 @@ class TestDuplicateAliasRejected:
                 ),
             ),
         )
-        with pytest.raises(UnsupportedStatement):
+        with raises(UnsupportedStatement):
             plan(ast, schema())
 
 
@@ -289,7 +289,7 @@ class TestJoinUsing:
                 ),
             ),
         )
-        with pytest.raises(UnknownColumn):
+        with raises(UnknownColumn):
             plan(ast, sp)
 
     def test_using_left_join(self) -> None:

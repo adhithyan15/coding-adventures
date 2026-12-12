@@ -1,0 +1,4 @@
+  model life_of(hi: Bool, lo: Bool) -> Life = (
+    if not hi and not lo then Runnable else
+    (if not hi and lo then Runnable else
+    (if hi and not lo then Blocked else Running)))

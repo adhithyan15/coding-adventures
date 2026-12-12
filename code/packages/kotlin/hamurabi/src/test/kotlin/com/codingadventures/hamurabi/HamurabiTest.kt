@@ -1,41 +1,75 @@
 package com.codingadventures.hamurabi
 
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertFalse
-import kotlin.test.assertIs
-import kotlin.test.assertTrue
+import com.codingadventures.testbootstrapkt.l0.BootstrapAssertionError
+import com.codingadventures.testbootstrapkt.l0.FailureIds
+import com.codingadventures.testbootstrapkt.l0.L0Runner
+import com.codingadventures.testbootstrapkt.l0.Suite
+import com.codingadventures.testbootstrapkt.l0.Verdict
+import com.codingadventures.testbootstrapkt.l0.expect
+import kotlin.system.exitProcess
+
+fun main(args: Array<String>) {
+    val suite = Suite()
+    HamurabiTest().register(suite)
+    ConformanceTest().register(suite)
+    exitProcess(L0Runner.runMain(suite, args))
+}
+
+internal fun addTest(suite: Suite, id: String, body: () -> Unit) {
+    suite.add(id) {
+        try {
+            body()
+            Verdict.Pass
+        } catch (e: BootstrapAssertionError) {
+            Verdict.Fail(FailureIds.NOT_DEEP_EQUAL, e.message)
+        }
+    }
+}
 
 class HamurabiTest {
 
-    @Test
-    fun testNewGameInitialState() {
-        val state = newGame(42L)
-        assertEquals(1, state.year)
-        assertEquals(100L, state.population)
-        assertEquals(2800L, state.bushels)
-        assertEquals(1000L, state.acres)
-        assertTrue(state.landPrice in 17L..26L)
-        assertEquals(3L, state.harvestPerAcre)
-        assertEquals(200L, state.ratsEaten)
-        assertEquals(0L, state.starvedLastYear)
-        assertEquals(0L, state.starvedTotal)
-        assertEquals(0L, state.percentStarvedSum)
-        assertEquals(5L, state.immigrantsLastYear)
-        assertFalse(state.plagueStruck)
-        assertIs<GameStatus.Playing>(state.status)
-        assertEquals(109L, state.rngInc)
+    fun register(suite: Suite) {
+        addTest(suite, "unit/testNewGameInitialState", ::testNewGameInitialState)
+        addTest(suite, "unit/testOrderValidationSuccess", ::testOrderValidationSuccess)
+        addTest(suite, "unit/testValidateGameAlreadyEnded", ::testValidateGameAlreadyEnded)
+        addTest(suite, "unit/testValidateInvalidOrderBoundsOddInc", ::testValidateInvalidOrderBoundsOddInc)
+        addTest(suite, "unit/testValidateInvalidOrderBoundsMinInt", ::testValidateInvalidOrderBoundsMinInt)
+        addTest(suite, "unit/testValidateInsufficientBushelsForLand", ::testValidateInsufficientBushelsForLand)
+        addTest(suite, "unit/testValidateInsufficientAcresToSell", ::testValidateInsufficientAcresToSell)
+        addTest(suite, "unit/testValidateInsufficientBushelsToFeed", ::testValidateInsufficientBushelsToFeed)
+        addTest(suite, "unit/testValidateInsufficientAcresToPlant", ::testValidateInsufficientAcresToPlant)
+        addTest(suite, "unit/testValidateInsufficientPopulationToPlant", ::testValidateInsufficientPopulationToPlant)
+        addTest(suite, "unit/testValidateInsufficientGrainForSeed", ::testValidateInsufficientGrainForSeed)
+        addTest(suite, "unit/testFormatReportPlaying", ::testFormatReportPlaying)
+        addTest(suite, "unit/testFormatReportImpeached", ::testFormatReportImpeached)
+        addTest(suite, "unit/testFormatReportExtinct", ::testFormatReportExtinct)
     }
 
-    @Test
+    fun testNewGameInitialState() {
+        val state = newGame(42L)
+        expect(state.year).toBe(1)
+        expect(state.population).toBe(100L)
+        expect(state.bushels).toBe(2800L)
+        expect(state.acres).toBe(1000L)
+        expect(state.landPrice in 17L..26L).toBeTrue()
+        expect(state.harvestPerAcre).toBe(3L)
+        expect(state.ratsEaten).toBe(200L)
+        expect(state.starvedLastYear).toBe(0L)
+        expect(state.starvedTotal).toBe(0L)
+        expect(state.percentStarvedSum).toBe(0L)
+        expect(state.immigrantsLastYear).toBe(5L)
+        expect(state.plagueStruck).toBeFalse()
+        expect(state.status).toBeInstanceOf<GameStatus.Playing>()
+        expect(state.rngInc).toBe(109L)
+    }
+
     fun testOrderValidationSuccess() {
         val state = newGame(42L)
         val validOrder = TurnOrder(0L, 2000L, 1000L)
         val res = validateOrder(state, validOrder)
-        assertTrue(res.isOk)
+        expect(res.isOk).toBeTrue()
     }
 
-    @Test
     fun testValidateGameAlreadyEnded() {
         val state = HamurabiState(
             year = 11, population = 80L, bushels = 2000L, acres = 1000L,
@@ -46,11 +80,10 @@ class HamurabiTest {
         )
         val order = TurnOrder(0L, 1600L, 800L)
         val res = validateOrder(state, order)
-        assertTrue(res.isErr)
-        assertEquals(HamurabiError.GAME_ALREADY_ENDED, res.unwrapErr())
+        expect(res.isErr).toBeTrue()
+        expect(res.unwrapErr()).toBe(HamurabiError.GAME_ALREADY_ENDED)
     }
 
-    @Test
     fun testValidateInvalidOrderBoundsOddInc() {
         val state = HamurabiState(
             year = 1, population = 100L, bushels = 2800L, acres = 1000L,
@@ -61,83 +94,74 @@ class HamurabiTest {
         )
         val order = TurnOrder(0L, 2000L, 1000L)
         val res = validateOrder(state, order)
-        assertTrue(res.isErr)
-        assertEquals(HamurabiError.INVALID_ORDER_BOUNDS, res.unwrapErr())
+        expect(res.isErr).toBeTrue()
+        expect(res.unwrapErr()).toBe(HamurabiError.INVALID_ORDER_BOUNDS)
     }
 
-    @Test
     fun testValidateInvalidOrderBoundsMinInt() {
         val state = newGame(42L)
         val order = TurnOrder(Int.MIN_VALUE.toLong() - 1L, 2000L, 1000L)
         val res = validateOrder(state, order)
-        assertTrue(res.isErr)
-        assertEquals(HamurabiError.INVALID_ORDER_BOUNDS, res.unwrapErr())
+        expect(res.isErr).toBeTrue()
+        expect(res.unwrapErr()).toBe(HamurabiError.INVALID_ORDER_BOUNDS)
     }
 
-    @Test
     fun testValidateInsufficientBushelsForLand() {
         val state = newGame(42L)
         val order = TurnOrder(200L, 0L, 0L)
         val res = validateOrder(state, order)
-        assertTrue(res.isErr)
-        assertEquals(HamurabiError.INSUFFICIENT_BUSHELS_FOR_LAND, res.unwrapErr())
+        expect(res.isErr).toBeTrue()
+        expect(res.unwrapErr()).toBe(HamurabiError.INSUFFICIENT_BUSHELS_FOR_LAND)
     }
 
-    @Test
     fun testValidateInsufficientAcresToSell() {
         val state = newGame(42L)
         val order = TurnOrder(-1001L, 0L, 0L)
         val res = validateOrder(state, order)
-        assertTrue(res.isErr)
-        assertEquals(HamurabiError.INSUFFICIENT_ACRES_TO_SELL, res.unwrapErr())
+        expect(res.isErr).toBeTrue()
+        expect(res.unwrapErr()).toBe(HamurabiError.INSUFFICIENT_ACRES_TO_SELL)
     }
 
-    @Test
     fun testValidateInsufficientBushelsToFeed() {
         val state = newGame(42L)
         val order = TurnOrder(0L, 2801L, 0L)
         val res = validateOrder(state, order)
-        assertTrue(res.isErr)
-        assertEquals(HamurabiError.INSUFFICIENT_BUSHELS_TO_FEED, res.unwrapErr())
+        expect(res.isErr).toBeTrue()
+        expect(res.unwrapErr()).toBe(HamurabiError.INSUFFICIENT_BUSHELS_TO_FEED)
     }
 
-    @Test
     fun testValidateInsufficientAcresToPlant() {
         val state = newGame(42L)
         val order = TurnOrder(0L, 2000L, 1001L)
         val res = validateOrder(state, order)
-        assertTrue(res.isErr)
-        assertEquals(HamurabiError.INSUFFICIENT_ACRES_TO_PLANT, res.unwrapErr())
+        expect(res.isErr).toBeTrue()
+        expect(res.unwrapErr()).toBe(HamurabiError.INSUFFICIENT_ACRES_TO_PLANT)
     }
 
-    @Test
     fun testValidateInsufficientPopulationToPlant() {
         val state = newGame(42L)
         val order = TurnOrder(10L, 2000L, 1001L)
         val res = validateOrder(state, order)
-        assertTrue(res.isErr)
-        assertEquals(HamurabiError.INSUFFICIENT_POPULATION_TO_PLANT, res.unwrapErr())
+        expect(res.isErr).toBeTrue()
+        expect(res.unwrapErr()).toBe(HamurabiError.INSUFFICIENT_POPULATION_TO_PLANT)
     }
 
-    @Test
     fun testValidateInsufficientGrainForSeed() {
         val state = newGame(42L)
         val order = TurnOrder(0L, 2700L, 300L)
         val res = validateOrder(state, order)
-        assertTrue(res.isErr)
-        assertEquals(HamurabiError.INSUFFICIENT_GRAIN_FOR_SEED, res.unwrapErr())
+        expect(res.isErr).toBeTrue()
+        expect(res.unwrapErr()).toBe(HamurabiError.INSUFFICIENT_GRAIN_FOR_SEED)
     }
 
-    @Test
     fun testFormatReportPlaying() {
         val state = newGame(42L)
         val report = formatReport(state)
-        assertTrue(report.startsWith("HAMURABI: I BEG TO REPORT TO YOU,\n"))
-        assertTrue(report.contains("POPULATION IS NOW 100.\n"))
-        assertTrue(report.contains("THE CITY NOW OWNS 1000 ACRES.\n"))
+        expect(report.startsWith("HAMURABI: I BEG TO REPORT TO YOU,\n")).toBeTrue()
+        expect(report.contains("POPULATION IS NOW 100.\n")).toBeTrue()
+        expect(report.contains("THE CITY NOW OWNS 1000 ACRES.\n")).toBeTrue()
     }
 
-    @Test
     fun testFormatReportImpeached() {
         val state = HamurabiState(
             year = 2, population = 0L, bushels = 0L, acres = 1000L,
@@ -147,10 +171,9 @@ class HamurabiTest {
             status = GameStatus.Impeached(100L, 100L), rngState = 12345L, rngInc = 109L
         )
         val report = formatReport(state)
-        assertTrue(report.contains("YOU STARVED 100 PEOPLE IN ONE YEAR!!!\n"))
+        expect(report.contains("YOU STARVED 100 PEOPLE IN ONE YEAR!!!\n")).toBeTrue()
     }
 
-    @Test
     fun testFormatReportExtinct() {
         val state = HamurabiState(
             year = 2, population = 0L, bushels = 0L, acres = 1000L,
@@ -160,6 +183,6 @@ class HamurabiTest {
             status = GameStatus.GameOverExtinction, rngState = 12345L, rngInc = 109L
         )
         val report = formatReport(state)
-        assertEquals("EVERYONE HAS DIED. THE CITY OF LAGASH IS EXTINCT!\n", report)
+        expect(report).toBe("EVERYONE HAS DIED. THE CITY OF LAGASH IS EXTINCT!\n")
     }
 }

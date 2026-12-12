@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "@coding-adventures/test-bootstrap";
 import { CorpusError } from "../src/errors.ts";
 import { sha256Hex } from "../src/jsonio.ts";
 import { deriveLabels, domainLabel, NOTE } from "../src/labels.ts";
@@ -15,7 +15,7 @@ import {
   validateManifest,
 } from "../src/manifest.ts";
 import { execute, prepare } from "../src/session.ts";
-import { CORPUS_DIR, REPO_ROOT, newLibrary, realCorpus, tempDir } from "./helpers.ts";
+import { CORPUS_DIR, REPO_ROOT, expectMatch, expectThrows, newLibrary, realCorpus, tempDir } from "./helpers.ts";
 
 const corpus = realCorpus();
 const enc = (text: string): Uint8Array => new TextEncoder().encode(text);
@@ -86,7 +86,7 @@ describe("sourceDigest", () => {
 
   // A symlink needs a privilege Windows grants only to administrators or to
   // developer mode, so creating one there would fail for the wrong reason.
-  it.skipIf(process.platform === "win32")("refuses a symlink, even to a file inside the tree", () => {
+  it("refuses a symlink, even to a file inside the tree", { skip: process.platform === "win32" }, () => {
     const root = tree({ "a.ts": "x" });
     symlinkSync(join(root, "a.ts"), join(root, "b.ts"));
     expect(() => readSourceTree(root)).toThrow(/is a symlink/);
@@ -97,7 +97,7 @@ describe("sourceDigest", () => {
 
   // Only Linux lets a file name be arbitrary bytes: Windows names are UTF-16 and
   // macOS rejects an invalid UTF-8 name outright.
-  it.skipIf(process.platform !== "linux")("refuses a file name that is not UTF-8", () => {
+  it("refuses a file name that is not UTF-8", { skip: process.platform !== "linux" }, () => {
     const root = tempDir();
     writeFileSync(Buffer.concat([Buffer.from(`${root}/`), Buffer.from([0x61, 0xff, 0x2e, 0x74, 0x73])]), "x");
     expect(() => readSourceTree(root)).toThrow(/non-UTF-8/);
@@ -106,7 +106,7 @@ describe("sourceDigest", () => {
   it("digests the runner's own source tree", () => {
     const here = join(dirname(fileURLToPath(import.meta.url)), "..", "src");
     expect(runnerDigest()).toBe(sourceDigest(here));
-    expect(runnerDigest()).toMatch(/^[0-9a-f]{64}$/);
+    expectMatch(runnerDigest(), /^[0-9a-f]{64}$/);
     expect(readSourceTree(here).map(([path]) => path)).toContain("manifest.ts");
     expect(readSourceTree(here).some(([path]) => path.endsWith(".test.ts"))).toBe(false);
   });
@@ -121,7 +121,7 @@ describe("domain labels", () => {
     ] as const) {
       expect(domainLabel(domain)).toBe(label);
     }
-    expect(() => domainLabel("sampled")).toThrow(CorpusError);
+    expectThrows(() => domainLabel("sampled"), CorpusError);
   });
 
   it("splits the real corpus into 65,537 full and 506,572 bounded-set cases", () => {
@@ -151,7 +151,7 @@ describe("validateManifest", () => {
     const lib = newLibrary();
     const prepared = await prepare({ repoRoot: REPO_ROOT, corpusDir: CORPUS_DIR, bindingPath: lib.binding, packageDir: lib.packageDir });
     manifest = execute(prepared, () => undefined).manifest as Record<string, unknown>;
-  }, 600_000);
+  }, { timeout: 600_000 });
 
   const bytesOf = (document: unknown): Uint8Array => enc(JSON.stringify(document));
   const copy = (): Record<string, any> => JSON.parse(JSON.stringify(manifest)); // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -168,15 +168,15 @@ describe("validateManifest", () => {
     validateManifest(bytesOf(manifest), corpus, RELATIVE, registry([row("planned")]));
     validateManifest(bytesOf(manifest), corpus, RELATIVE, registry([row("active")]), true);
     const refuse = (rows: unknown[], active = false): void => {
-      expect(() => validateManifest(bytesOf(manifest), corpus, RELATIVE, registry(rows), active)).toThrow(CorpusError);
+      expectThrows(() => validateManifest(bytesOf(manifest), corpus, RELATIVE, registry(rows), active), CorpusError);
     };
     refuse([row("planned")], true);
     refuse([]);
     refuse([row("planned"), row("planned")]);
     refuse([row("planned", { module: "other" })]);
     refuse([{ ...row("planned"), lane: "python", package: "python/ct-compare" }]);
-    expect(() => validateManifest(bytesOf(manifest), corpus, RELATIVE, bytesOf({ consumers: 3 }))).toThrow(CorpusError);
-    expect(() => validateManifest(bytesOf(manifest), corpus, RELATIVE, bytesOf([]))).toThrow(CorpusError);
+    expectThrows(() => validateManifest(bytesOf(manifest), corpus, RELATIVE, bytesOf({ consumers: 3 })), CorpusError);
+    expectThrows(() => validateManifest(bytesOf(manifest), corpus, RELATIVE, bytesOf([])), CorpusError);
   });
 
   it("rejects every kind of disagreement", () => {
@@ -225,7 +225,7 @@ describe("validateManifest", () => {
     for (const [name, mutate] of mutations) {
       const changed = copy();
       mutate(changed);
-      expect(() => validateManifest(bytesOf(changed), corpus, RELATIVE), name).toThrow(CorpusError);
+      expectThrows(() => validateManifest(bytesOf(changed), corpus, RELATIVE), CorpusError);
     }
   });
 
@@ -263,7 +263,7 @@ describe("validateManifest", () => {
   });
 
   it("rejects malformed JSON", () => {
-    expect(() => validateManifest(enc("{"), corpus, RELATIVE)).toThrow(CorpusError);
-    expect(() => validateManifest(enc("[]"), corpus, RELATIVE)).toThrow(CorpusError);
+    expectThrows(() => validateManifest(enc("{"), corpus, RELATIVE), CorpusError);
+    expectThrows(() => validateManifest(enc("[]"), corpus, RELATIVE), CorpusError);
   });
 });

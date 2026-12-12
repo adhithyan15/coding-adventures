@@ -20,13 +20,23 @@ tasks.withType<JavaCompile> {
 }
 
 dependencies {
-    testImplementation("org.junit.jupiter:junit-jupiter:5.11.4")
-    testRuntimeOnly("org.junit.platform:junit-platform-launcher")
+    testImplementation("com.codingadventures:test-bootstrap:0.5.0")
 }
 
-tasks.test {
-    useJUnitPlatform()
+val runTests = tasks.register<JavaExec>("runTests") {
+    group = "verification"
+    description = "Run the TF01 test-bootstrap suite"
+    dependsOn(tasks.testClasses)
+    classpath = sourceSets["test"].runtimeClasspath
+    mainClass.set("com.codingadventures.sqlplanner.SqlPlannerTest")
+    outputs.upToDateWhen { false }
     finalizedBy(tasks.jacocoTestReport)
+}
+jacoco.applyTo(runTests.get())
+
+tasks.test {
+    enabled = false
+    dependsOn(runTests)
 }
 
 jacoco {
@@ -34,7 +44,10 @@ jacoco {
 }
 
 tasks.jacocoTestReport {
-    dependsOn(tasks.test)
+    dependsOn(runTests)
+    executionData.setFrom(
+        files(runTests.map { it.extensions.getByType(JacocoTaskExtension::class.java).destinationFile })
+    )
     reports {
         xml.required.set(true)
         html.required.set(true)
@@ -43,6 +56,9 @@ tasks.jacocoTestReport {
 
 tasks.jacocoTestCoverageVerification {
     dependsOn(tasks.jacocoTestReport)
+    executionData.setFrom(
+        files(runTests.map { it.extensions.getByType(JacocoTaskExtension::class.java).destinationFile })
+    )
     violationRules {
         rule {
             limit {

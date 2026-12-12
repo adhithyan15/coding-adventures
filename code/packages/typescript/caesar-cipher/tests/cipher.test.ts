@@ -6,7 +6,7 @@
  * large shifts, and non-alphabetic characters.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { encrypt, decrypt, rot13 } from "../src/index.js";
 
 // ─── Encrypt ───────────────────────────────────────────────────────────────────

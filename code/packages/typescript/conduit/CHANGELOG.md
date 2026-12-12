@@ -7,6 +7,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### Changed
 
+- Migrated test runner from Vitest (`vitest`) to `@coding-adventures/test-bootstrap` + native Node test runner (`node --experimental-test-coverage --test-coverage-lines=80 --test`) via `tsconfig.test.json` (`dist-test/`).
+- Updated `src/server.ts` native addon loader to resolve `conduit_native_node.node` from both `dist/` and `dist-test/src/`.
+- Updated `BUILD`, `BUILD_windows`, `.gitignore`, `README.md`, and `package-lock.json` to install/build `@coding-adventures/test-bootstrap` first.
 - `BUILD_windows` now builds the N-API addon and runs the tests on Windows (same steps as the Unix `BUILD`) instead of skipping. The N-API symbols are imported from `node.exe` through `node-bridge`'s `raw-dylib` table, so no `node.lib` is needed; the stale `build.rs` comment saying otherwise is corrected.
 
 ### Fixed

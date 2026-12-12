@@ -12,7 +12,14 @@ Test coverage:
 
 from __future__ import annotations
 
-import pytest
+import re
+from contextlib import contextmanager
+from typing import TYPE_CHECKING
+
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Iterator
 
 from coding_adventures_scrypt import (
     scrypt,
@@ -57,7 +64,6 @@ def test_rfc7914_vector1() -> None:
     )
 
 
-@pytest.mark.slow
 def test_rfc7914_vector2() -> None:
     """RFC 7914 test vector 2: real-world-ish parameters (N=1024, r=8, p=16).
 
@@ -190,79 +196,79 @@ def test_scrypt_single_byte_output() -> None:
 
 def test_error_invalid_password_type() -> None:
     """Non-bytes password raises TypeError."""
-    with pytest.raises(TypeError, match="password must be bytes"):
+    with _raises(TypeError, match="password must be bytes"):
         scrypt("not bytes", b"salt", n=16, r=1, p=1, dk_len=32)  # type: ignore[arg-type]
 
 
 def test_error_invalid_salt_type() -> None:
     """Non-bytes salt raises TypeError."""
-    with pytest.raises(TypeError, match="salt must be bytes"):
+    with _raises(TypeError, match="salt must be bytes"):
         scrypt(b"key", "not bytes", n=16, r=1, p=1, dk_len=32)  # type: ignore[arg-type]
 
 
 def test_error_n_too_small() -> None:
     """N < 2 raises ValueError."""
-    with pytest.raises(ValueError, match="N must be a power of 2"):
+    with _raises(ValueError, match="N must be a power of 2"):
         scrypt(b"key", b"salt", n=1, r=1, p=1, dk_len=32)
 
 
 def test_error_n_not_power_of_two() -> None:
     """N that is not a power of 2 raises ValueError."""
-    with pytest.raises(ValueError, match="N must be a power of 2"):
+    with _raises(ValueError, match="N must be a power of 2"):
         scrypt(b"key", b"salt", n=3, r=1, p=1, dk_len=32)
 
 
 def test_error_n_not_power_of_two_large() -> None:
     """N=6 is not a power of 2."""
-    with pytest.raises(ValueError, match="N must be a power of 2"):
+    with _raises(ValueError, match="N must be a power of 2"):
         scrypt(b"key", b"salt", n=6, r=1, p=1, dk_len=32)
 
 
 def test_error_n_exceeds_limit() -> None:
     """N > 2^20 raises ValueError."""
-    with pytest.raises(ValueError, match="N must not exceed"):
+    with _raises(ValueError, match="N must not exceed"):
         scrypt(b"key", b"salt", n=2**21, r=1, p=1, dk_len=32)
 
 
 def test_error_r_zero() -> None:
     """r=0 raises ValueError."""
-    with pytest.raises(ValueError, match="r must be a positive integer"):
+    with _raises(ValueError, match="r must be a positive integer"):
         scrypt(b"key", b"salt", n=16, r=0, p=1, dk_len=32)
 
 
 def test_error_r_negative() -> None:
     """Negative r raises ValueError."""
-    with pytest.raises(ValueError, match="r must be a positive integer"):
+    with _raises(ValueError, match="r must be a positive integer"):
         scrypt(b"key", b"salt", n=16, r=-1, p=1, dk_len=32)
 
 
 def test_error_p_zero() -> None:
     """p=0 raises ValueError."""
-    with pytest.raises(ValueError, match="p must be a positive integer"):
+    with _raises(ValueError, match="p must be a positive integer"):
         scrypt(b"key", b"salt", n=16, r=1, p=0, dk_len=32)
 
 
 def test_error_p_negative() -> None:
     """Negative p raises ValueError."""
-    with pytest.raises(ValueError, match="p must be a positive integer"):
+    with _raises(ValueError, match="p must be a positive integer"):
         scrypt(b"key", b"salt", n=16, r=1, p=-1, dk_len=32)
 
 
 def test_error_dk_len_zero() -> None:
     """dk_len=0 raises ValueError."""
-    with pytest.raises(ValueError, match="dk_len must be between"):
+    with _raises(ValueError, match="dk_len must be between"):
         scrypt(b"key", b"salt", n=16, r=1, p=1, dk_len=0)
 
 
 def test_error_dk_len_too_large() -> None:
     """dk_len > 2^20 raises ValueError."""
-    with pytest.raises(ValueError, match="dk_len must be between"):
+    with _raises(ValueError, match="dk_len must be between"):
         scrypt(b"key", b"salt", n=16, r=1, p=1, dk_len=2**20 + 1)
 
 
 def test_error_p_r_product_exceeds_limit() -> None:
     """p*r > 2^30 raises ValueError."""
-    with pytest.raises(ValueError, match="p \\* r exceeds limit"):
+    with _raises(ValueError, match="p \\* r exceeds limit"):
         scrypt(b"key", b"salt", n=16, r=2**20, p=2**11, dk_len=32)
 
 
@@ -272,7 +278,7 @@ def test_error_p_128_r_memory_limit() -> None:
     With p=1 and r=2^24, p*r = 2^24 (passes the p*r guard) but
     p*128*r = 2^31 which exceeds the 1 GiB memory cap.
     """
-    with pytest.raises(ValueError, match="p \\* 128 \\* r exceeds memory limit"):
+    with _raises(ValueError, match="p \\* 128 \\* r exceeds memory limit"):
         scrypt(b"key", b"salt", n=16, r=2**24, p=1, dk_len=32)
 
 
@@ -450,3 +456,45 @@ def test_scrypt_large_password() -> None:
     password = b"a" * 256
     result = scrypt(password, b"salt", n=16, r=1, p=1, dk_len=32)
     assert len(result) == 32
+
+
+@contextmanager
+def _raises(
+    exc_type: type[BaseException],
+    match: str | None = None,
+) -> Iterator[None]:
+    try:
+        yield
+    except exc_type as exc:
+        if match is not None and not re.search(match, str(exc)):
+            raise AssertionError(
+                f"Pattern {match!r} did not match {str(exc)!r}"
+            ) from exc
+        return
+    raise AssertionError(f"Expected {exc_type} to be raised")
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    """Adapt a plain assertion test function to a ``Suite`` callback."""
+
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def build_suite() -> Suite:
+    """Collect all scrypt tests into a deterministic Suite."""
+    suite = Suite()
+    for name, obj in list(globals().items()):
+        if name.startswith("test_") and callable(obj):
+            suite.add(name, _wrap(obj))
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))

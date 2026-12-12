@@ -18,7 +18,8 @@
  *  - Dropout p=0: pure passthrough even in train mode.
  */
 
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach } from "@coding-adventures/test-bootstrap";
+import assert from "node:assert/strict";
 import {
   Tensor,
   LayerNormOp,
@@ -48,7 +49,7 @@ describe("ModelMode global toggle", () => {
 
   it("rejects garbage values", () => {
     // @ts-expect-error — testing runtime guard
-    expect(() => setMode("foo")).toThrow(TypeError);
+    assert.throws(() => setMode("foo"), TypeError);
   });
 });
 
@@ -103,7 +104,7 @@ describe("LayerNorm — forward", () => {
     const x = Tensor.zeros(2, 4);
     const gamma = new Tensor([1, 1, 1]); // wrong size
     const beta = new Tensor([0, 0, 0, 0]);
-    expect(() => LayerNormOp.apply(x, gamma, beta)).toThrow(RangeError);
+    assert.throws(() => LayerNormOp.apply(x, gamma, beta), RangeError);
   });
 });
 
@@ -239,9 +240,9 @@ describe("Dropout — eval mode", () => {
 
   it("rejects p outside [0, 1)", () => {
     const x = new Tensor([1, 2, 3]);
-    expect(() => DropoutOp.apply(x, -0.1)).toThrow(RangeError);
-    expect(() => DropoutOp.apply(x, 1)).toThrow(RangeError);
-    expect(() => DropoutOp.apply(x, 1.5)).toThrow(RangeError);
+    assert.throws(() => DropoutOp.apply(x, -0.1), RangeError);
+    assert.throws(() => DropoutOp.apply(x, 1), RangeError);
+    assert.throws(() => DropoutOp.apply(x, 1.5), RangeError);
   });
 });
 

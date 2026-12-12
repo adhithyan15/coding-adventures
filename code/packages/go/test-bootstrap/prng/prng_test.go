@@ -2,6 +2,7 @@ package prng
 
 import (
 	"math/big"
+	"slices"
 	"testing"
 )
 
@@ -226,5 +227,31 @@ func TestSubSeedVectors(t *testing.T) {
 	// what the TypeScript and Dart lanes compute; this lane must differ.
 	if SubSeed(0, "x") == FNV1a64String("x") {
 		t.Fatal("SubSeed must scramble with a final NextU64")
+	}
+}
+
+func TestShuffleOrderVectors(t *testing.T) {
+	if got := ShuffleOrder(0, nil); len(got) != 0 {
+		t.Fatalf("empty shuffle = %v", got)
+	}
+	if got := ShuffleOrder(0, []string{"only"}); !slices.Equal(got, []string{"only"}) {
+		t.Fatalf("single shuffle = %v", got)
+	}
+	ten := []string{"t00", "t01", "t02", "t03", "t04", "t05", "t06", "t07", "t08", "t09"}
+	tenCopy := slices.Clone(ten)
+	if got := ShuffleOrder(0, ten); !slices.Equal(got, []string{"t06", "t03", "t02", "t09", "t08", "t01", "t04", "t07", "t00", "t05"}) {
+		t.Fatalf("seed 0 shuffle = %v", got)
+	}
+	if !slices.Equal(ten, tenCopy) {
+		t.Fatal("ShuffleOrder mutated caller's input slice")
+	}
+	if got := ShuffleOrder(^uint64(0), ten); !slices.Equal(got, []string{"t03", "t04", "t02", "t07", "t05", "t00", "t08", "t01", "t09", "t06"}) {
+		t.Fatalf("seed max shuffle = %v", got)
+	}
+	// Unsorted inputs must be sorted by UTF-8 byte order before Fisher-Yates.
+	a := ShuffleOrder(7, []string{"zeta", "alpha", "mu", "beta"})
+	b := ShuffleOrder(7, []string{"alpha", "beta", "mu", "zeta"})
+	if !slices.Equal(a, []string{"beta", "mu", "alpha", "zeta"}) || !slices.Equal(a, b) {
+		t.Fatalf("unsorted shuffle = %v / %v", a, b)
 	}
 }

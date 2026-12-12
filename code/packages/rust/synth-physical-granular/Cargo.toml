@@ -1,0 +1,11 @@
+[package]
+name = "synth-physical-granular"
+version = "0.1.0"
+edition = "2021"
+description = "SYN03: Extended Karplus-Strong, Bidirectional Digital Waveguide, Modal Body Resonator Bank, and Granular Cloud Synthesizer"
+license = "MIT"
+readme = "README.md"
+
+[dependencies]
+
+[dev-dependencies]

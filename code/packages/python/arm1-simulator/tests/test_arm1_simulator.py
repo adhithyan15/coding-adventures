@@ -12,6 +12,8 @@ from __future__ import annotations
 
 import struct
 
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
+
 from arm1_simulator import (
     ARM1,
     COND_AL,
@@ -30,7 +32,6 @@ from arm1_simulator import (
     COND_PL,
     COND_VC,
     COND_VS,
-    Flags,
     HALT_SWI,
     INST_DATA_PROCESSING,
     INST_SWI,
@@ -38,12 +39,12 @@ from arm1_simulator import (
     MODE_MASK,
     MODE_SVC,
     MODE_USR,
-    OP_ADD,
     OP_ADC,
+    OP_ADD,
     OP_AND,
     OP_BIC,
-    OP_CMP,
     OP_CMN,
+    OP_CMP,
     OP_EOR,
     OP_MOV,
     OP_MVN,
@@ -58,6 +59,7 @@ from arm1_simulator import (
     SHIFT_LSL,
     SHIFT_LSR,
     SHIFT_ROR,
+    Flags,
     alu_execute,
     barrel_shift,
     cond_string,
@@ -68,11 +70,11 @@ from arm1_simulator import (
     encode_branch,
     encode_data_processing,
     encode_halt,
-    encode_ldr,
     encode_ldm,
+    encode_ldr,
     encode_mov_imm,
-    encode_str,
     encode_stm,
+    encode_str,
     evaluate_condition,
     is_logical_op,
     is_test_op,
@@ -80,7 +82,6 @@ from arm1_simulator import (
     op_string,
     shift_string,
 )
-
 
 # =========================================================================
 # Helper: load a program from uint32 instruction words
@@ -885,4 +886,76 @@ class TestAdditionalCoverage:
 
     def test_version(self) -> None:
         from arm1_simulator import __version__
+
         assert __version__ == "0.1.0"
+
+
+_TEST_CLASSES: tuple[type[object], ...] = (
+    TestModeString,
+    TestOpString,
+    TestIsTestOp,
+    TestIsLogicalOp,
+    TestShiftString,
+    TestCondString,
+    TestEvaluateCondition,
+    TestBarrelShiftLSL,
+    TestBarrelShiftLSR,
+    TestBarrelShiftASR,
+    TestBarrelShiftROR,
+    TestBarrelShiftRRX,
+    TestDecodeImmediate,
+    TestALUAdd,
+    TestALUSub,
+    TestALURSB,
+    TestALUADC,
+    TestALUSBC,
+    TestALULogical,
+    TestALUTestOps,
+    TestDecodeDataProcessing,
+    TestDecodeMovImmediate,
+    TestDecodeBranch,
+    TestDecodeSWI,
+    TestDisassemble,
+    TestNewCPU,
+    TestMOVImmediate,
+    TestOnePlusTwo,
+    TestSUBSWithFlags,
+    TestConditionalExecution,
+    TestBarrelShifterInInstruction,
+    TestLoopSumOneToTen,
+    TestLDRSTR,
+    TestSTMLDM,
+    TestBranchAndLink,
+    TestFibonacci,
+    TestRegisterBanking,
+    TestMemoryOperations,
+    TestCPUString,
+    TestHalt,
+    TestTraceFields,
+    TestSWI,
+    TestEncodeHelpers,
+    TestAdditionalCoverage,
+)
+
+
+def register_tests(suite: Suite) -> None:
+    """Register all ARM1 behavioral tests into ``suite``."""
+    for cls in _TEST_CLASSES:
+        prefix = cls.__name__
+        for name in sorted(dir(cls)):
+            if not name.startswith("test_"):
+                continue
+
+            def _run(
+                _ctx: Ctx, _cls: type[object] = cls, _name: str = name
+            ) -> HarnessVerdict:
+                getattr(_cls(), _name)()
+                return PASS
+
+            suite.add(f"{prefix}/{name}", _run)
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))

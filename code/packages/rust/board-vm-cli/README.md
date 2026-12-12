@@ -94,3 +94,29 @@ language frontends can stay thin over the Rust-owned artifact contract instead
 of parsing generated Rust constants. The output is intentionally board-agnostic
 so Uno R4, ESP32, Pico, and future firmware backends can consume the same
 ejected artifact format while owning their own HAL and startup behavior.
+
+## Try it without hardware
+
+`board-vm sim` (shorthand for `board-vm repl --endpoint sim://`) runs the REPL
+against a simulated board built from `board-vm-loopback`. It speaks the real
+protocol and runs the real runtime; only the pins are fake, and every change is
+printed as it happens:
+
+```text
+$ board-vm sim
+connected sim://loopback (simulated board, no hardware) timeout_ms=1000
+board-vm> caps
+board-vm> blink
+upload program_id=1 bytes=36 crc32=0xBAD6949E
+[sim] D13 open Output
+[sim] D13 HIGH
+[sim] sleep 250 ms
+[sim] D13 LOW
+run program_id=1 status=Running instructions=12 elapsed_ms=250 ...
+board-vm> stop
+board-vm> quit
+$ board-vm eject blink --out blink.rs   # standalone artifact; needs no board
+```
+
+`--endpoint sim://` also works on `smoke` and `bootloader-reboot`. A mistyped
+REPL line prints an error and re-prompts instead of ending the session.

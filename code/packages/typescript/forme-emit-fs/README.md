@@ -129,7 +129,7 @@ interface EmitFsConfig {
 ## Tests
 
 ```
-npx vitest run --coverage
+npm test
 ```
 
 Coverage target 90%+ line. Tests run against real `os.tmpdir()`

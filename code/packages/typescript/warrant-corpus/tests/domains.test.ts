@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
+import { expectMatchObject, expectThrows } from "./helpers.ts";
 import { binderDomain, binderShape, domainShape, domainValues, product } from "../src/domains.ts";
 import { CorpusError } from "../src/errors.ts";
 import { toHex } from "../src/values.ts";
@@ -58,15 +59,15 @@ describe("domainValues", () => {
     expect(four.slice(0, 4)).toEqual(["00000000", "01010101", "80808080", "ffffffff"]);
     expect(four.slice(4, 7)).toEqual(["01000000", "80000000", "ff000000"]);
     expect(four).toHaveLength(16);
-    expect(domainValues("bytes_n(16)")).toMatchObject({ type: "Bytes<16>" });
+    expectMatchObject(domainValues("bytes_n(16)"), { type: "Bytes<16>" });
     expect(domainValues("bytes_n(16)").values).toHaveLength(52);
   });
 
   it("refuses unknown and out-of-bounds descriptors", () => {
     for (const bad of ["", "bytes", "BOOL", "bytes_n()", "bytes_n(-1)", "bytes_n(4097)", "bytes_n(1.5)", "u64"]) {
-      expect(() => domainValues(bad)).toThrow(CorpusError);
+      expectThrows(() => domainValues(bad), CorpusError);
     }
-    expect(() => domainShape("bytes_n(99999999999999999999)")).toThrow(CorpusError);
+    expectThrows(() => domainShape("bytes_n(99999999999999999999)"), CorpusError);
   });
 
   it("shapes agree with the enumerated domains", () => {
@@ -86,8 +87,8 @@ describe("binder descriptors", () => {
 
   it("refuses a disagreeing type, extra keys and non-objects", () => {
     for (const bad of [{ domain: "bool", type: "U8" }, { domain: "bool", extra: 1 }, { type: "Bool" }, { domain: 1 }, "bool", null, [], undefined]) {
-      expect(() => binderDomain(bad)).toThrow(CorpusError);
-      expect(() => binderShape(bad)).toThrow(CorpusError);
+      expectThrows(() => binderDomain(bad), CorpusError);
+      expectThrows(() => binderShape(bad), CorpusError);
     }
   });
 });

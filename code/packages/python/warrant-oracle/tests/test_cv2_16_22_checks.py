@@ -12,7 +12,7 @@
 
 from __future__ import annotations
 
-import pytest
+import _harness as pytest
 
 from coding_adventures_warrant_oracle import bindings_v2 as BV
 from coding_adventures_warrant_oracle import conformance as C

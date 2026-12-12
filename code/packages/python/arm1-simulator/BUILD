@@ -1,5 +1,2 @@
-uv venv --quiet --clear
-uv pip install --no-deps -e ../simulator-protocol --quiet
-uv pip install --no-deps -e .[dev] --quiet
-uv pip install pytest pytest-cov ruff mypy --quiet
-uv run --no-project python -m pytest tests/ -v
+# build-tool: deps=python/test-bootstrap,python/simulator-protocol
+PYTHONPATH="src:../test-bootstrap/src:../simulator-protocol/src" python3 tests/run_tests.py

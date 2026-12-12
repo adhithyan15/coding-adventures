@@ -17,7 +17,7 @@
  * 11. graph property -- accessing the underlying Graph
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { Graph } from "@coding-adventures/directed-graph";
 import {
   Tree,

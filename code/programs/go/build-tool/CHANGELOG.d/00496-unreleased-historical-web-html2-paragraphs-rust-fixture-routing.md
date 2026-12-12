@@ -1,0 +1,1 @@
+- Route the shared HWEB06 HTML 2.0 paragraph vectors to `rust/historical-web` for change selection, package cache keys, and Kiln repository inputs.

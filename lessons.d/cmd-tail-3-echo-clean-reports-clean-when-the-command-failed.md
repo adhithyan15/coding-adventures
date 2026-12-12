@@ -1,3 +1,7 @@
+---
+category: Repo policy / workflow reminders
+---
+
 # `cmd | tail -3 && echo clean` reports clean when the command failed
 
 Running clippy on a new crate:

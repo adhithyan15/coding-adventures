@@ -2,6 +2,11 @@
 
 All notable changes to the C# Parser package will be documented in this file.
 
+## [Unreleased]
+
+### Changed
+- Ported test suite from `pytest` to `coding-adventures-test-bootstrap` TAP v14 runner (`tests/test_csharp_parser.py`) and updated `BUILD` / `BUILD_windows` to run directly with `PYTHONPATH`.
+
 ## [0.1.0] - 2026-04-11
 
 ### Added

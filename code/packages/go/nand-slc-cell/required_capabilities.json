@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "package": "go/nand-slc-cell",
+  "capabilities": [],
+  "justification": "The cell is a pure value model. Its test-only DB01 bridge uses an in-memory device; runtime performs no I/O."
+}

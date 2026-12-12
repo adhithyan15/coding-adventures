@@ -8,7 +8,7 @@
  * `macsyma-truly-finish-plan` Track J1/J2 spec.
  */
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import {
   ADD,
   COS,
@@ -28,7 +28,7 @@ import {
   sym,
   type IRNode,
 } from "@coding-adventures/symbolic-ir";
-import { limitAdvanced, trySeriesLimit } from "../src/index";
+import { limitAdvanced, trySeriesLimit } from "../src/index.js";
 
 // ---------------------------------------------------------------------------
 // helpers
@@ -39,10 +39,10 @@ function x(): IRNode {
 }
 
 function eq(actual: IRNode, expected: IRNode): void {
-  expect(
-    equals(actual, expected),
-    `actual: ${display(actual)} expected: ${display(expected)}`,
-  ).toBe(true);
+  if (!equals(actual, expected)) {
+    expect(display(actual)).toBe(display(expected));
+  }
+  expect(equals(actual, expected)).toBe(true);
 }
 
 function display(node: IRNode): string {

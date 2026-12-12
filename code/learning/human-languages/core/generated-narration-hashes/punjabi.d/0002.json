@@ -1,7 +1,7 @@
 {
   "language": "punjabi",
   "chapter": 2,
-  "sourceHash": "fnv1a64:cb18dbd7889361a7",
+  "sourceHash": "fnv1a64:afb6084cd479a386",
   "lessonIds": [
     "PA-C02-naam",
     "PA-C02-mera",
@@ -20,6 +20,6 @@
   "text": "punjabi/narration/ch02.txt",
   "json": "punjabi/narration/ch02.json",
   "textHash": "fnv1a64:01ed6a9b7e726569",
-  "jsonHash": "fnv1a64:62cb6da19cacb730",
+  "jsonHash": "fnv1a64:131b95b06e4ba325",
   "findings": []
 }

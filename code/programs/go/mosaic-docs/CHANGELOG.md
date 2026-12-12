@@ -2,6 +2,34 @@
 
 ## [Unreleased]
 
+### Changed -- Gallery drift check runs on pull requests
+
+`deploy-mosaic-docs.yml` now also triggers on `pull_request` for the same
+paths. PRs run the build, the fail-closed golden-snapshot/nine-pane tests and
+the site assertions with `contents: read` only; publishing moved to a separate
+`deploy` job that runs only on push to main or manual dispatch.
+
+### Added -- "One component, nine hosts" gallery (PF-038)
+
+A `gallery.html` page, linked from the index, showing the Mosaic source of
+`mosaic-pkg-card` (`Card.mil`, `Card.mll`, `Card.light.msl`) beside the source
+the real emitters generate for it on all nine backends: react, electron,
+swiftui, qt, webcomponent, html, xaml, flutter, compose. Each backend is a plain
+section (heading, then one `<pre><code>` per file) so it works with JavaScript
+off; the html and webcomponent sections add a live preview frame. All emitted
+text goes through `html/template`, never string concatenation.
+
+Produced by `mosaic-compile pkg <package> --backend <b>` once per backend,
+because `electron` exists only in `pkg` mode. The generator now exits non-zero
+if any backend yields no source, so the published gallery cannot silently show
+fewer than nine hosts.
+
+First tests for this program: an escaping test, a nine-panes-in-the-built-site
+test, and golden snapshots of every backend (`testdata/gallery/`, refresh with
+`go test -run Golden -update`). The compiler tests skip when `mosaic-compile`
+is not built, unless `MOSAIC_DOCS_REQUIRE_COMPILER=1`, which the deploy
+workflow sets.
+
 ### Added — per-backend style coverage, measured on every build (#14709)
 
 A `coverage.html` page, linked from the index, recording which mosstyle

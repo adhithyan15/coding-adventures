@@ -16,8 +16,7 @@ from __future__ import annotations
 import datetime
 import math
 
-import pytest
-
+from _harness import approx_equal, raises
 from toml_parser import TOMLConversionError, TOMLDocument, parse_toml
 
 # =============================================================================
@@ -190,23 +189,23 @@ class TestFloatConversion:
     def test_simple_float(self) -> None:
         """Simple decimal float."""
         doc = parse_toml("key = 3.14")
-        assert doc["key"] == pytest.approx(3.14)
+        assert approx_equal(doc["key"], 3.14)
         assert isinstance(doc["key"], float)
 
     def test_negative_float(self) -> None:
         """Negative float."""
         doc = parse_toml("key = -0.5")
-        assert doc["key"] == pytest.approx(-0.5)
+        assert approx_equal(doc["key"], -0.5)
 
     def test_scientific_notation(self) -> None:
         """Scientific notation."""
         doc = parse_toml("key = 1e10")
-        assert doc["key"] == pytest.approx(1e10)
+        assert approx_equal(doc["key"], 1e10)
 
     def test_scientific_with_decimal(self) -> None:
         """Scientific notation with decimal."""
         doc = parse_toml("key = 6.022e23")
-        assert doc["key"] == pytest.approx(6.022e23)
+        assert approx_equal(doc["key"], 6.022e23)
 
     def test_positive_inf(self) -> None:
         """Positive infinity."""
@@ -231,7 +230,7 @@ class TestFloatConversion:
     def test_float_with_underscores(self) -> None:
         """Float with underscore separators."""
         doc = parse_toml("key = 1_000.000_1")
-        assert doc["key"] == pytest.approx(1000.0001)
+        assert approx_equal(doc["key"], 1000.0001)
 
 
 # =============================================================================
@@ -532,47 +531,47 @@ class TestSemanticErrors:
 
     def test_duplicate_key(self) -> None:
         """Duplicate key in the same table."""
-        with pytest.raises(TOMLConversionError, match="Duplicate key"):
+        with raises(TOMLConversionError, match="Duplicate key"):
             parse_toml("a = 1\na = 2")
 
     def test_duplicate_key_in_table(self) -> None:
         """Duplicate key within a table section."""
-        with pytest.raises(TOMLConversionError, match="Duplicate key"):
+        with raises(TOMLConversionError, match="Duplicate key"):
             parse_toml("[t]\na = 1\na = 2")
 
     def test_duplicate_table(self) -> None:
         """Defining the same table twice."""
-        with pytest.raises(TOMLConversionError, match="already defined"):
+        with raises(TOMLConversionError, match="already defined"):
             parse_toml("[a]\nx = 1\n[a]\ny = 2")
 
     def test_key_overwrites_table(self) -> None:
         """A key that would overwrite a table."""
-        with pytest.raises(TOMLConversionError, match="non-table"):
+        with raises(TOMLConversionError, match="non-table"):
             parse_toml("a = 1\n[a]\nb = 2")
 
     def test_table_overwrites_key(self) -> None:
         """A table that would overwrite a scalar key."""
-        with pytest.raises(TOMLConversionError):
+        with raises(TOMLConversionError):
             parse_toml("[a]\nb = 1\n[a.b]\nc = 2")
 
     def test_inline_table_immutable(self) -> None:
         """Cannot extend an inline table with a table header."""
-        with pytest.raises(TOMLConversionError, match="inline table"):
+        with raises(TOMLConversionError, match="inline table"):
             parse_toml("a = { b = 1 }\n[a]\nc = 2")
 
     def test_inline_table_immutable_dotted(self) -> None:
         """Cannot extend an inline table with a dotted key."""
-        with pytest.raises(TOMLConversionError, match="inline table"):
+        with raises(TOMLConversionError, match="inline table"):
             parse_toml("a = { b = 1 }\na.c = 2")
 
     def test_array_table_conflicts_with_table(self) -> None:
         """Array of tables conflicts with regular table."""
-        with pytest.raises(TOMLConversionError):
+        with raises(TOMLConversionError):
             parse_toml("[a]\nb = 1\n[[a]]\nc = 2")
 
     def test_table_conflicts_with_array_table(self) -> None:
         """Regular table conflicts with array of tables."""
-        with pytest.raises(TOMLConversionError):
+        with raises(TOMLConversionError):
             parse_toml("[[a]]\nb = 1\n[a]\nc = 2")
 
 

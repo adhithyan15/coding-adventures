@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "./test-helpers.js";
 import {
   makeEntry,
   memoryCache,
@@ -27,9 +27,8 @@ import {
 const CHECKPOINT_KEY = "ab".repeat(32);
 
 describe("bounded stream checkpoints", () => {
-  it.each([0, 1, 2, 3, 63, 64, 65, 257])(
-    "round-trips %i ordered values with an O(log n) writer frontier",
-    async itemCount => {
+  for (const itemCount of [0, 1, 2, 3, 63, 64, 65, 257]) {
+    it(`round-trips ${itemCount} ordered values with an O(log n) writer frontier`, async () => {
       const cache = memoryCache();
       const writer = createStreamCheckpointWriter(cache, neverCancelledToken());
       let largestFrontier = 0;
@@ -59,8 +58,8 @@ describe("bounded stream checkpoints", () => {
         itemCount === 0 ? 0 : Math.floor(Math.log2(itemCount)) + 1,
       );
       await cache.dispose();
-    },
-  );
+    });
+  }
 
   it("deduplicates equal content without losing duplicate positions", async () => {
     const cache = countingCache(memoryCache());
@@ -236,23 +235,25 @@ describe("bounded stream checkpoints", () => {
     await cache.dispose();
   });
 
-  it.each([
+  for (const [label, rawManifest] of ([
     ["unsupported schema", { schema: "other", rootKey: null, itemCount: 0, outputRevision: "blake2b:" + "00".repeat(32) }],
     ["malformed root", { schema: "forme-stream-checkpoint-v1", rootKey: "not-a-key", itemCount: 1, outputRevision: "blake2b:" + "00".repeat(32) }],
     ["malformed count", { schema: "forme-stream-checkpoint-v1", rootKey: null, itemCount: -1, outputRevision: "blake2b:" + "00".repeat(32) }],
     ["malformed revision", { schema: "forme-stream-checkpoint-v1", rootKey: null, itemCount: 0, outputRevision: "wrong" }],
-  ])("fails open on a %s manifest", async (_label, rawManifest) => {
-    const cache = memoryCache();
-    await cache.put(CHECKPOINT_KEY, makeEntry(encodeCacheValue(rawManifest)));
-    expect(await loadStreamCheckpoint(
-      cache,
-      CHECKPOINT_KEY,
-      "blake2b:" + "00".repeat(32) as never,
-      neverCancelledToken(),
-      silentLogger(),
-    )).toBeNull();
-    await cache.dispose();
-  });
+  ] as const)) {
+    it(`fails open on a ${label} manifest`, async () => {
+      const cache = memoryCache();
+      await cache.put(CHECKPOINT_KEY, makeEntry(encodeCacheValue(rawManifest)));
+      expect(await loadStreamCheckpoint(
+        cache,
+        CHECKPOINT_KEY,
+        "blake2b:" + "00".repeat(32) as never,
+        neverCancelledToken(),
+        silentLogger(),
+      )).toBeNull();
+      await cache.dispose();
+    });
+  }
 
   it("rejects inconsistent empty/non-empty root metadata", async () => {
     const cache = memoryCache();
@@ -283,7 +284,7 @@ describe("bounded stream checkpoints", () => {
     await cache.dispose();
   });
 
-  it.each([
+  for (const [label, rawNode, itemCount] of ([
     ["unsupported node schema", { schema: "other", type: "leaf", count: 1, value: 0 }, 1],
     ["malformed leaf", { schema: "forme-stream-checkpoint-node-v1", type: "leaf", count: 2, value: 0 }, 2],
     ["unsupported node type", { schema: "forme-stream-checkpoint-node-v1", type: "other", count: 1, value: 0 }, 1],
@@ -295,28 +296,30 @@ describe("bounded stream checkpoints", () => {
       left: { key: "bad", count: 1 },
       right: { key: "01".repeat(32), count: 1 },
     }, 2],
-  ])("fails open on an %s", async (_label, rawNode, itemCount) => {
-    const cache = memoryCache();
-    const payload = encodeCacheValue(rawNode);
-    const rootKey = streamCheckpointNodeKey(payload);
-    await cache.put(rootKey, makeEntry(payload));
-    const manifest: StreamCheckpointManifest = {
-      schema: "forme-stream-checkpoint-v1",
-      rootKey,
-      itemCount,
-      outputRevision: streamCheckpointRevision(rootKey, itemCount),
-    };
-    await commitStreamCheckpoint(cache, CHECKPOINT_KEY, manifest);
+  ] as const)) {
+    it(`fails open on an ${label}`, async () => {
+      const cache = memoryCache();
+      const payload = encodeCacheValue(rawNode);
+      const rootKey = streamCheckpointNodeKey(payload);
+      await cache.put(rootKey, makeEntry(payload));
+      const manifest: StreamCheckpointManifest = {
+        schema: "forme-stream-checkpoint-v1",
+        rootKey,
+        itemCount,
+        outputRevision: streamCheckpointRevision(rootKey, itemCount),
+      };
+      await commitStreamCheckpoint(cache, CHECKPOINT_KEY, manifest);
 
-    expect(await loadStreamCheckpoint(
-      cache,
-      CHECKPOINT_KEY,
-      manifest.outputRevision,
-      neverCancelledToken(),
-      silentLogger(),
-    )).toBeNull();
-    await cache.dispose();
-  });
+      expect(await loadStreamCheckpoint(
+        cache,
+        CHECKPOINT_KEY,
+        manifest.outputRevision,
+        neverCancelledToken(),
+        silentLogger(),
+      )).toBeNull();
+      await cache.dispose();
+    });
+  }
 
   it("reports but still fails open when manifest invalidation fails", async () => {
     const inner = memoryCache();

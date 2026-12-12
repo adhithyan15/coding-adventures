@@ -1,0 +1,157 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/adhithyan15/coding-adventures/main/code/specs/fixtures/gmnaa-batch-monitor-v1/schema.json",
+  "title": "HOS05 GM-NAA batch-monitor teaching fixture v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "profile", "provenance", "cases"],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "profile": { "const": "gm-naa-io-batch-monitor-v1" },
+    "provenance": {
+      "type": "object", "additionalProperties": false,
+      "required": ["kind", "primarySources", "note"],
+      "properties": {
+        "kind": { "const": "source-grounded-teaching-model" },
+        "primarySources": {
+          "type": "array", "minItems": 2, "maxItems": 2,
+          "items": {
+            "type": "object", "additionalProperties": false,
+            "required": ["title", "url", "supports"],
+            "properties": {
+              "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+              "url": { "type": "string", "format": "uri", "maxLength": 500 },
+              "supports": { "type": "string", "minLength": 1, "maxLength": 400 }
+            }
+          }
+        },
+        "note": { "type": "string", "minLength": 1, "maxLength": 700 }
+      }
+    },
+    "cases": { "type": "array", "minItems": 1, "maxItems": 8, "items": { "$ref": "#/$defs/case" } }
+  },
+  "$defs": {
+    "deckItem": {
+      "type": "object", "additionalProperties": false,
+      "required": ["kind"],
+      "properties": { "kind": { "enum": ["accounting", "control", "program", "data"] } }
+    },
+    "jobInput": {
+      "type": "object", "additionalProperties": false,
+      "required": ["jobId", "accountingTag", "coreMapDeclared", "deckItems"],
+      "properties": {
+        "jobId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$" },
+        "accountingTag": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "coreMapDeclared": { "const": true },
+        "deckItems": { "type": "array", "minItems": 1, "maxItems": 64, "items": { "$ref": "#/$defs/deckItem" } }
+      }
+    },
+    "jobState": {
+      "type": "object", "additionalProperties": false,
+      "required": ["jobId", "accountingTag", "coreMapDeclared", "deckItems", "result"],
+      "properties": {
+        "jobId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$" },
+        "accountingTag": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "coreMapDeclared": { "const": true },
+        "deckItems": { "type": "array", "minItems": 1, "maxItems": 64, "items": { "$ref": "#/$defs/deckItem" } },
+        "result": { "oneOf": [{ "type": "null" }, { "enum": ["success", "failure"] }] }
+      }
+    },
+    "record": {
+      "type": "object", "additionalProperties": false,
+      "required": ["jobId", "kind"],
+      "properties": {
+        "jobId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "kind": { "enum": ["program-output-marker", "selective-core-map-dump-marker"] }
+      }
+    },
+    "decimalRecord": {
+      "type": "object", "additionalProperties": false,
+      "required": ["jobId", "kind", "format"],
+      "properties": {
+        "jobId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "kind": { "enum": ["program-output-marker", "selective-core-map-dump-marker"] },
+        "format": { "const": "decimal" }
+      }
+    },
+    "state": {
+      "type": "object", "additionalProperties": false,
+      "required": ["phase", "batchId", "jobs", "nextJobIndex", "binaryRecords", "decimalRecords"],
+      "properties": {
+        "phase": { "enum": ["idle", "input-translation", "compute", "output-translation", "complete"] },
+        "batchId": { "oneOf": [{ "type": "null" }, { "type": "string", "minLength": 1, "maxLength": 64 }] },
+        "jobs": { "type": "array", "maxItems": 16, "items": { "$ref": "#/$defs/jobState" } },
+        "nextJobIndex": { "type": "integer", "minimum": 0, "maximum": 16 },
+        "binaryRecords": { "type": "array", "maxItems": 16, "items": { "$ref": "#/$defs/record" } },
+        "decimalRecords": { "type": "array", "maxItems": 16, "items": { "$ref": "#/$defs/decimalRecord" } }
+      }
+    },
+    "stimulus": {
+      "oneOf": [
+        {
+          "type": "object", "additionalProperties": false, "required": ["kind", "data"],
+          "properties": {
+            "kind": { "const": "batch.submit" },
+            "data": {
+              "type": "object", "additionalProperties": false, "required": ["batchId", "jobs"],
+              "properties": {
+                "batchId": { "type": "string", "minLength": 1, "maxLength": 64 },
+                "jobs": { "type": "array", "minItems": 1, "maxItems": 16, "items": { "$ref": "#/$defs/jobInput" } }
+              }
+            }
+          }
+        },
+        {
+          "type": "object", "additionalProperties": false, "required": ["kind", "data"],
+          "properties": {
+            "kind": { "const": "job.result" },
+            "data": {
+              "type": "object", "additionalProperties": false, "required": ["jobId", "outcome"],
+              "properties": {
+                "jobId": { "type": "string", "minLength": 1, "maxLength": 64 },
+                "outcome": { "enum": ["success", "failure"] }
+              }
+            }
+          }
+        },
+        {
+          "type": "object", "additionalProperties": false, "required": ["kind", "data"],
+          "properties": { "kind": { "const": "clock.tick" }, "data": { "type": "object", "maxProperties": 0 } }
+        },
+        {
+          "type": "object", "additionalProperties": false, "required": ["kind", "data"],
+          "properties": { "kind": { "const": "job.cancel" }, "data": { "type": "object", "maxProperties": 0 } }
+        }
+      ]
+    },
+    "effect": {
+      "type": "object", "additionalProperties": false,
+      "required": ["tick", "profile", "kind", "data"],
+      "properties": {
+        "tick": { "type": "integer", "minimum": 1 },
+        "profile": { "const": "gm-naa-io-batch-monitor-v1" },
+        "kind": { "enum": ["batch.accepted", "batch.rejected", "batch.input-translated", "job.result.rejected", "job.completed", "job.failed", "memory.dump-marked", "job.accounted", "monitor.continued", "batch.output-phase-ready", "batch.output-translated", "stimulus.ignored"] },
+        "data": { "type": "object" }
+      }
+    },
+    "step": {
+      "type": "object", "additionalProperties": false,
+      "required": ["stimulus", "expectedState", "expectedEffects"],
+      "properties": {
+        "stimulus": { "$ref": "#/$defs/stimulus" },
+        "expectedState": { "$ref": "#/$defs/state" },
+        "expectedEffects": { "type": "array", "maxItems": 8, "items": { "$ref": "#/$defs/effect" } }
+      }
+    },
+    "case": {
+      "type": "object", "additionalProperties": false,
+      "required": ["id", "initialState", "steps", "restoreAfterStep"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,63}$" },
+        "initialState": { "$ref": "#/$defs/state" },
+        "steps": { "type": "array", "minItems": 1, "maxItems": 32, "items": { "$ref": "#/$defs/step" } },
+        "restoreAfterStep": { "type": "integer", "minimum": 1, "maximum": 31 }
+      }
+    }
+  }
+}

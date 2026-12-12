@@ -1,3 +1,7 @@
+---
+category: CI & GitHub Actions
+---
+
 # A green step that installs nothing looks exactly like a green step
 
 Two CI sites ran `sudo apt-get install -q libreadline-dev libncurses-dev`. `-q`

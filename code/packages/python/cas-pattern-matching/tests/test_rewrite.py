@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-import pytest
+from _harness import assert_raises, register_module_tests
+from coding_adventures_test_bootstrap import Suite, run_main
 from symbolic_ir import ADD, MUL, POW, IRApply, IRInteger, IRSymbol
 
 from cas_pattern_matching import Blank, Pattern, RewriteCycleError, Rule, rewrite
@@ -62,5 +63,17 @@ def test_cycle_detection() -> None:
     # Rule: x_ -> Add(x_, 0). This expands forever because the rewritten
     # form still matches its own LHS.
     grow = Rule(X, IRApply(ADD, (X, IRInteger(0))))
-    with pytest.raises(RewriteCycleError):
-        rewrite(IRSymbol("z"), [grow], max_iterations=10)
+    assert_raises(
+        RewriteCycleError, lambda: rewrite(IRSymbol("z"), [grow], max_iterations=10)
+    )
+
+
+def register_tests(suite: Suite) -> None:
+    """Register all rewrite tests into ``suite``."""
+    register_module_tests(suite, "rewrite", globals())
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))

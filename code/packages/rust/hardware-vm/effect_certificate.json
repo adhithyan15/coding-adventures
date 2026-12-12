@@ -1,0 +1,47 @@
+{
+  "schema_version": "ver24-effect-cert-v1",
+  "package": "rust/hardware-vm",
+  "source_digest": "34720d181b38d937ccdde1fec948fa1074b3523e9bb47d95c07b9bf0df9b0535",
+  "manifest_digest": "188c90bde0ca9cb02af30f2ddd9d00a1d983e83a1d131274c24632b463ab2788",
+  "declared_effects": [],
+  "entry_points": [
+    {
+      "name": "new",
+      "signature": "pub fn new(hir: Hir) -> Result<Self, VmError>",
+      "effects": []
+    },
+    {
+      "name": "set_input",
+      "signature": "pub fn set_input(&mut self, signal: &str, value: i64) -> Result<(), VmError>",
+      "effects": []
+    },
+    {
+      "name": "read",
+      "signature": "pub fn read(&self, signal: &str) -> i64",
+      "effects": []
+    },
+    {
+      "name": "force",
+      "signature": "pub fn force(&mut self, signal: &str, value: i64)",
+      "effects": []
+    },
+    {
+      "name": "release",
+      "signature": "pub fn release(&mut self, signal: &str)",
+      "effects": []
+    },
+    {
+      "name": "subscribe",
+      "signature": "pub fn subscribe<F: Fn(&Event) + Send + 'static>(&mut self, cb: F)",
+      "effects": []
+    },
+    {
+      "name": "stats",
+      "signature": "pub fn stats(&self) -> RunResult",
+      "effects": []
+    }
+  ],
+  "unconditional_roots": [],
+  "banned_construct_exceptions": [],
+  "label": "proved"
+}

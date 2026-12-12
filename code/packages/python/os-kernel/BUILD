@@ -1,3 +1,1 @@
-uv venv --quiet --clear
-uv pip install -e ../riscv-simulator -e ../cpu-simulator -e ../logic-gates -e ../arithmetic -e ../display -e ../interrupt-handler -e ".[dev]" --quiet
-.venv/bin/python -m pytest tests/ -v
+PYTHONPATH="src:../test-bootstrap/src:../arithmetic/src:../logic-gates/src:../cpu-simulator/src:../simulator-protocol/src:../riscv-simulator/src:../display/src:../interrupt-handler/src" python3 tests/test_os_kernel.py

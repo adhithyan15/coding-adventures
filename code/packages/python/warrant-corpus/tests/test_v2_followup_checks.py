@@ -9,7 +9,7 @@ from __future__ import annotations
 import copy
 import hashlib
 
-import pytest
+import _harness as pytest
 from test_v2_chunks import (
     A_AND_B,
     REFINED,

@@ -22,15 +22,18 @@ The command line
 
     [FAULT/FILTER ENVIRONMENT] python3 warrant_negctl.py -- CMD [ARG ...]
 
-* Everything after ``--`` is the sabotage command.  It is run **directly**:
-  no shell, no ``2>/dev/null``, no pipe, no temporary file.  Quoting
+* Optional checker options (currently ``--expect-failure-id ID``) precede ``--``.
+  Everything after ``--`` is the sabotage command.  It is run **directly**:
+  no shell, no ``2>/dev/null`` or shell pipe.  Quoting
   therefore cannot differ between ``sh`` and ``cmd``.
 * The fault and the filter are **not** arguments.  They travel in the
   environment, exactly as the existing BUILD lines already pass them, and the
   child inherits them unchanged.
-* stdout and stderr are captured **in memory**.  Nothing is written to
-  ``%TEMP%``, so a stale file from an earlier run can never satisfy the check
-  and two builds of one package on one machine cannot race.
+* stdout and stderr are captured in private temporary files. The deadline is
+  measured against the direct command process, so a descendant retaining an
+  inherited Windows output handle cannot keep the checker waiting for pipe EOF.
+  TemporaryFile creates and removes the capture files; parallel builds do not
+  race or reuse stale output.
 * Exit status of this script: ``0`` the control caught the fault; ``1`` it did
   not (the reasons and the captured output are printed); ``2`` bad usage.
 
@@ -153,11 +156,16 @@ Stdlib only; Python 3.9+.
 from __future__ import annotations
 
 import argparse
+import math
 import os
 import re
 import subprocess
 import sys
-from collections.abc import Sequence
+import tempfile
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from enum import Enum
+from typing import Protocol
 
 # A plan is the whole line "1..N".  The TF01 runner always starts at 1.
 _PLAN = re.compile(r"1\.\.(\d+)[ \t]*\Z")
@@ -166,6 +174,12 @@ _PLAN = re.compile(r"1\.\.(\d+)[ \t]*\Z")
 _POINT = re.compile(r"(not ok|ok) (\d+)(.*)")
 # A TODO directive: "# TODO" after the description, any case.
 _TODO = re.compile(r"#\s*todo\b", re.IGNORECASE)
+_TARGET_DIRECTIVE = re.compile(r"(?<!\S)#\s*(TODO|SKIP)\b", re.IGNORECASE)
+_EXPECTED_ID = re.compile(
+    r"warrant/([A-Za-z0-9_-]+)/(?P<tier>exhaustive|example)/"
+    r"([A-Za-z0-9_-]+)\Z"
+)
+_EXPECTED_ID_MAX_BYTES = 255
 
 _BAIL = "Bail out!"
 
@@ -180,9 +194,67 @@ def _lines(text: str) -> list[str]:
     return [line.removesuffix("\r") for line in text.split("\n")]
 
 
-def judge(returncode: int, stdout: str, stderr: str = "") -> list[str]:
-    """Apply the pass rule; return the failed rules (empty means the fault was caught)."""
+def _decimal_token_equals(token: str, value: int) -> bool:
+    r"""Compare a ``\d+`` token with a non-negative observed count or position.
+
+    Convert at most one Unicode decimal digit at a time. Parsing the whole token
+    with ``int`` is subject to Python's configurable integer-string digit limit.
+    """
+    expected = str(value)
+    first_nonzero = 0
+    while first_nonzero < len(token) and int(token[first_nonzero]) == 0:
+        first_nonzero += 1
+    if first_nonzero == len(token):
+        return value == 0
+    significant = len(token) - first_nonzero
+    if significant != len(expected):
+        return False
+    return all(
+        int(token[first_nonzero + index]) == ord(digit) - ord("0")
+        for index, digit in enumerate(expected)
+    )
+
+
+def _decimal_token_for_message(token: str) -> str:
+    """Render a numeric token without echoing an arbitrarily large attacker token."""
+    if len(token) > 64:
+        return f"<{len(token)}-digit decimal>"
+    canonical = "".join(str(int(digit)) for digit in token).lstrip("0")
+    return canonical or "0"
+
+
+def _valid_expected_id(value: str) -> bool:
+    """The bounded positive-claim/example ID accepted by VOS-D165."""
+    try:
+        size = len(value.encode("ascii"))
+    except UnicodeEncodeError:
+        return False
+    return 0 < size <= _EXPECTED_ID_MAX_BYTES and _EXPECTED_ID.fullmatch(value) is not None
+
+
+def _point_description_and_directive(point: re.Match[str]) -> tuple[str, str | None]:
+    """Separate a TAP description from an optional trailing TODO/SKIP directive."""
+    tail = point.group(3).strip()
+    tail = tail.removeprefix("- ")
+    directive = _TARGET_DIRECTIVE.search(tail)
+    if directive is None:
+        return tail, None
+    return tail[: directive.start()].rstrip(), directive.group(1).upper()
+
+
+def judge(
+    returncode: int,
+    stdout: str,
+    stderr: str = "",
+    expected_failure_id: str | None = None,
+) -> list[str]:
+    """Apply the pass rule; empty means the fault was caught at the expected target."""
     problems: list[str] = []
+    if expected_failure_id is not None and not _valid_expected_id(expected_failure_id):
+        problems.append(
+            "invalid expected failure ID (expected warrant/<module>/<tier>/<name>, "
+            "1 to 255 ASCII bytes)"
+        )
     if returncode == 0:
         problems.append(
             "the command did not exit non-zero (exit status: 0); a sabotaged "
@@ -205,18 +277,45 @@ def judge(returncode: int, stdout: str, stderr: str = "") -> list[str]:
         problems.append(
             "no 'not ok' test point (other than TODO): the injected fault was not detected"
         )
+    if expected_failure_id is not None and _valid_expected_id(expected_failure_id):
+        matches = [
+            (point, *_point_description_and_directive(point))
+            for point in points
+            if _point_description_and_directive(point)[0] == expected_failure_id
+        ]
+        if len(matches) != 1:
+            problems.append(
+                f"expected exactly one TAP point with description {expected_failure_id!r}, "
+                f"found {len(matches)}"
+            )
+        else:
+            point, _description, directive = matches[0]
+            if point.group(1) != "not ok" or directive in {"TODO", "SKIP"}:
+                reason = f" with {directive}" if directive else ""
+                problems.append(
+                    f"expected TAP point {expected_failure_id!r} to be a non-TODO/non-SKIP "
+                    f"'not ok' failure; got {point.group(1)}{reason}"
+                )
     if _BAIL in stdout or _BAIL in stderr:
         problems.append(
             "output contains 'Bail out!': the harness gave up, so the run proves nothing"
         )
     if len(plans) == 1:
-        planned = int(plans[0].group(1))
-        numbers = [int(m.group(2)) for m in points]
-        if numbers != list(range(1, planned + 1)):
+        plan_token = plans[0].group(1)
+        plan_matches_count = _decimal_token_equals(plan_token, len(points))
+        positions_match = plan_matches_count and all(
+            _decimal_token_equals(point.group(2), position)
+            for position, point in enumerate(points, start=1)
+        )
+        if not positions_match:
+            plan_display = _decimal_token_for_message(plan_token)
+            point_displays = [
+                _decimal_token_for_message(point.group(2)) for point in points[:20]
+            ]
             problems.append(
-                f"plan says {planned} test points numbered 1..{planned} in order, "
-                f"but the run reported {numbers[:20]}"
-                f"{'...' if len(numbers) > 20 else ''} (cut short or malformed)"
+                f"plan says {plan_display} test points numbered 1..{plan_display} in order, "
+                f"but the run reported [{', '.join(point_displays)}]"
+                f"{'...' if len(points) > 20 else ''} (cut short or malformed)"
             )
     return problems
 
@@ -305,56 +404,318 @@ def _restore_term_handler(previous) -> None:
     signal.signal(signal.SIGTERM, previous)
 
 
-def run_command(
-    argv: Sequence[str], timeout: float | None = None
-) -> tuple[int, str, str, str | None, bool]:
-    """Run ``argv`` with no shell.
+# The bounded capture API is a contract at the reusable helper boundary.  The
+# concrete host adapter is injected by the consumer; this module never chooses a
+# native backend, reads ambient environment, or launches a process for it.
+_MAX_CAPTURE_BYTES = 64 * 1024 * 1024
+_MAX_CAPTURE_TIMEOUT_SECS = 24 * 60 * 60
+_RESOURCE_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,254}\Z")
 
-    Return (returncode, stdout, stderr, launch_error, timed_out).
-    ``launch_error`` is set when the program could not be started at all.
-    ``timed_out`` is set when ``timeout`` seconds passed: the whole process
-    tree is then killed and whatever it had printed so far is returned, so a
-    hang is a loud, diagnosable failure rather than a silent 90-minute wait.
-    The command runs in its own session (Unix) so the kill reaches its
-    grandchildren: a kill of the command alone cannot bound a grandchild that
-    still holds the output pipes.
+
+class CaptureRole(str, Enum):
+    """Closed roles the CRC handoff consumer may bind to exact commands."""
+
+    ORACLE_VERIFY_V2 = "oracle_verify_v2"
+    RUST_MANIFEST_BUILD = "rust_manifest_build"
+    RUST_MANIFEST_SUBJECT = "rust_manifest_subject"
+    RUST_CRC_ROWS_BUILD = "rust_crc_rows_build"
+    RUST_CRC_ROWS_SUBJECT = "rust_crc_rows_subject"
+    HOST_SNAPSHOT_BRIDGE_BUILD = "host_snapshot_bridge_build"
+    HOST_SNAPSHOT_BRIDGE = "host_snapshot_bridge"
+
+
+class ChildTermination(str, Enum):
+    """Provider-neutral way the child ended; no OS status encoding is implied."""
+
+    EXITED = "exited"
+    SIGNALED = "signaled"
+    TERMINATED = "terminated"
+
+
+@dataclass(frozen=True)
+class CaptureRequest:
+    """An application-bound role and its exact command/output authority.
+
+    The application boundary constructs this value from its closed role table.
+    It supplies argv, cwd, and the full allowlisted environment explicitly; no
+    value is filled from ``os.environ``.  Resource IDs are opaque IDs for the
+    raw stdout/stderr artifacts, not paths which this helper opens.
     """
+
+    role: CaptureRole
+    argv: tuple[str, ...]
+    cwd: str
+    env: tuple[tuple[str, str], ...]
+    stdout_resource_id: str
+    stderr_resource_id: str
+    max_stdout_bytes: int
+    max_stderr_bytes: int
+    max_total_bytes: int
+    timeout_seconds: float
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.role, CaptureRole):
+            raise TypeError("capture role must be a closed CaptureRole value")
+        if not isinstance(self.argv, tuple) or not self.argv or any(
+            not isinstance(arg, str) or not arg or "\0" in arg for arg in self.argv
+        ):
+            raise ValueError("argv must be a non-empty tuple of NUL-free strings")
+        if not isinstance(self.cwd, str) or not os.path.isabs(self.cwd) or "\0" in self.cwd:
+            raise ValueError("cwd must be an explicit absolute path")
+        if not isinstance(self.env, tuple):
+            raise TypeError("env must be an explicit tuple of key/value pairs")
+        keys: list[str] = []
+        for pair in self.env:
+            if (
+                not isinstance(pair, tuple)
+                or len(pair) != 2
+                or not isinstance(pair[0], str)
+                or not isinstance(pair[1], str)
+                or not pair[0]
+                or "=" in pair[0]
+                or "\0" in pair[0]
+                or "\0" in pair[1]
+            ):
+                raise ValueError("env entries must be NUL-free string pairs with valid keys")
+            keys.append(pair[0].casefold())
+        if len(set(keys)) != len(keys) or keys != sorted(keys):
+            raise ValueError("env keys must be unique and sorted case-insensitively")
+        for resource_id in (self.stdout_resource_id, self.stderr_resource_id):
+            if (
+                not isinstance(resource_id, str)
+                or _RESOURCE_ID.fullmatch(resource_id) is None
+            ):
+                raise ValueError("stream resource IDs must be exact safe identifiers")
+        if self.stdout_resource_id == self.stderr_resource_id:
+            raise ValueError("stdout and stderr require distinct resource IDs")
+        for name, value in (
+            ("max_stdout_bytes", self.max_stdout_bytes),
+            ("max_stderr_bytes", self.max_stderr_bytes),
+            ("max_total_bytes", self.max_total_bytes),
+        ):
+            if (
+                not isinstance(value, int)
+                or isinstance(value, bool)
+                or value < 1
+                or value > _MAX_CAPTURE_BYTES
+            ):
+                raise ValueError(f"{name} must be between 1 and {_MAX_CAPTURE_BYTES}")
+        if self.max_total_bytes > self.max_stdout_bytes + self.max_stderr_bytes:
+            raise ValueError("aggregate cap cannot exceed the sum of the stream caps")
+        if (
+            not isinstance(self.timeout_seconds, (int, float))
+            or isinstance(self.timeout_seconds, bool)
+            or not 0 < self.timeout_seconds <= _MAX_CAPTURE_TIMEOUT_SECS
+            or not math.isfinite(self.timeout_seconds)
+        ):
+            raise ValueError("timeout_seconds must be finite and bounded")
+
+
+@dataclass(frozen=True)
+class CaptureAttempt:
+    """Raw result returned by an injected capture capability.
+
+    These fields are an observation record, not an authority boolean.  The
+    adapter must drain stdout/stderr concurrently and enforce each stream cap
+    and the aggregate cap while the child runs.  On any overflow it stops the
+    owned process, reaps it, and returns partial bytes with incomplete flags.
+    """
+
+    role: CaptureRole
+    argv: tuple[str, ...]
+    cwd: str
+    env: tuple[tuple[str, str], ...]
+    stdout_resource_id: str
+    stderr_resource_id: str
+    stdout: bytes
+    stderr: bytes
+    termination: ChildTermination | None
+    exit_code: int | None
+    signal_name: str | None
+    platform_status: str | None
+    launch_error: str | None
+    timed_out: bool
+    stdout_complete: bool
+    stderr_complete: bool
+    aggregate_complete: bool
+    child_reaped: bool
+    cleanup_error: str | None
+    limit_breach: str | None
+
+
+class CaptureDenied(Exception):
+    """The injected role-bound capability denied a request before launch."""
+
+
+class ByteCaptureCapability(Protocol):
+    """Consumer-supplied capability; implementations own all host operations.
+
+    A concrete application-bound adapter must map each closed role to its exact
+    argv, cwd, and allowlisted env, reject any changed request before launch,
+    and must not merge ``os.environ``.  It owns process creation, concurrent
+    bounded stream draining, timeout/termination/reap, and cleanup.
+    """
+
+    def capture(self, request: CaptureRequest) -> CaptureAttempt:
+        ...
+
+
+class CaptureRefused(RuntimeError):
+    """Fail-closed result; retain ``attempt`` for the caller's failure artifact."""
+
+    def __init__(
+        self, request: CaptureRequest, reason: str, attempt: CaptureAttempt | None = None
+    ) -> None:
+        super().__init__(reason)
+        self.request = request
+        self.reason = reason
+        self.attempt = attempt
+
+
+def capture_command_bytes(
+    request: CaptureRequest, *, capability: ByteCaptureCapability
+) -> CaptureAttempt:
+    """Capture one explicitly granted role, refusing any incomplete custody record.
+
+    No default capability exists.  A refusal includes the partial attempt when
+    one exists so the application boundary can persist a durable failure
+    artifact.  A successful return means only that the injected provider
+    reported a complete, bounded byte capture; it does not prove the provider
+    is native, confined, or independent.
+    """
+    if not isinstance(request, CaptureRequest):
+        raise TypeError("request must be a CaptureRequest")
+    if capability is None:
+        raise CaptureRefused(request, "missing injected byte-capture capability")
     try:
-        proc = subprocess.Popen(
-            list(argv),
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            env=os.environ.copy(),
-            start_new_session=(os.name != "nt"),
-        )
-    except (OSError, ValueError) as error:  # not found, not executable, NUL in argv ...
-        return -1, "", "", f"cannot run {argv[0]!r}: {error}", False
-    timed_out = False
-    previous = _install_term_handler()
-    try:
+        attempt = capability.capture(request)
+    except CaptureDenied as error:
+        raise CaptureRefused(request, f"capability denied before launch: {error}") from error
+    except Exception as error:
+        raise CaptureRefused(
+            request, f"capture capability failed without a complete receipt: {type(error).__name__}"
+        ) from error
+    if not isinstance(attempt, CaptureAttempt):
+        raise CaptureRefused(request, "capability returned no typed CaptureAttempt")
+
+    problems: list[str] = []
+    if (
+        not isinstance(attempt.role, CaptureRole)
+        or attempt.role != request.role
+        or attempt.argv != request.argv
+        or attempt.cwd != request.cwd
+        or attempt.env != request.env
+        or attempt.stdout_resource_id != request.stdout_resource_id
+        or attempt.stderr_resource_id != request.stderr_resource_id
+    ):
+        problems.append("returned role/argv/cwd/env/resource IDs differ from the request")
+    if type(attempt.stdout) is not bytes or type(attempt.stderr) is not bytes:
+        problems.append("stdout and stderr must be exact built-in bytes objects")
+    else:
+        if len(attempt.stdout) > request.max_stdout_bytes:
+            problems.append("stdout exceeded its byte cap")
+        if len(attempt.stderr) > request.max_stderr_bytes:
+            problems.append("stderr exceeded its byte cap")
+        if len(attempt.stdout) + len(attempt.stderr) > request.max_total_bytes:
+            problems.append("aggregate output exceeded its byte cap")
+    if attempt.launch_error is None:
+        if not isinstance(attempt.termination, ChildTermination):
+            problems.append("child termination kind is missing or malformed")
+        elif attempt.termination is ChildTermination.EXITED:
+            if not isinstance(attempt.exit_code, int) or isinstance(attempt.exit_code, bool):
+                problems.append("normal child exit code is missing or malformed")
+            if attempt.signal_name is not None:
+                problems.append("normal child exit cannot carry a signal name")
+        elif attempt.termination is ChildTermination.SIGNALED:
+            if not isinstance(attempt.signal_name, str) or not attempt.signal_name:
+                problems.append("signaled child must carry a provider-reported signal name")
+            if attempt.exit_code is not None:
+                problems.append("signaled child cannot carry a normal exit code")
+        else:
+            problems.append("externally terminated child cannot qualify as a complete capture")
+            if attempt.exit_code is not None or attempt.signal_name is not None:
+                problems.append("externally terminated child cannot carry an exit or signal code")
+    elif attempt.termination is not None or attempt.exit_code is not None or attempt.signal_name is not None:
+        problems.append("failed launch cannot carry child termination status")
+    if attempt.platform_status is not None and not isinstance(attempt.platform_status, str):
+        problems.append("platform status must be opaque text or absent")
+    if attempt.launch_error is not None:
+        problems.append("child launch failed")
+    if attempt.timed_out is not False:
+        problems.append("child timed out or timeout state is malformed")
+    if attempt.limit_breach is not None:
+        problems.append("a stream or aggregate limit was breached")
+    if (
+        attempt.stdout_complete is not True
+        or attempt.stderr_complete is not True
+        or attempt.aggregate_complete is not True
+    ):
+        problems.append("captured stream is partial or completeness state is malformed")
+    if attempt.child_reaped is not True:
+        problems.append("owned child was not reaped or reap state is malformed")
+    if attempt.cleanup_error is not None:
+        problems.append("child cleanup failed")
+    if problems:
+        raise CaptureRefused(request, "; ".join(problems), attempt)
+    return attempt
+
+
+
+def run_command(
+    argv: Sequence[str],
+    timeout: float | None = None,
+    *,
+    cwd: str | os.PathLike[str] | None = None,
+    env: Mapping[str, str] | None = None,
+) -> tuple[int, str, str, str | None, bool]:
+    """Run ``argv`` with no shell and capture output without waiting for pipe EOF.
+
+    Return (returncode, stdout, stderr, launch_error, timed_out). The timeout
+    measures the direct command's lifetime. Temporary-file capture prevents a
+    descendant's inherited Windows output handle from keeping a pipe open after
+    that process exits. `cwd` and a complete child `env` mapping are optional;
+    omitting them preserves the original inherited process context.
+    """
+    with tempfile.TemporaryFile(mode="w+b") as stdout_file, tempfile.TemporaryFile(
+        mode="w+b"
+    ) as stderr_file:
         try:
-            out, err = proc.communicate(timeout=timeout)
-        except subprocess.TimeoutExpired as expired:
-            timed_out = True
-            _kill_tree(proc)
-            # communicate() after the kill returns everything accumulated so
-            # far (not just the new part), so it replaces, never appends.
+            proc = subprocess.Popen(
+                list(argv),
+                stdin=subprocess.DEVNULL,
+                stdout=stdout_file,
+                stderr=stderr_file,
+                cwd=cwd,
+                env=os.environ.copy() if env is None else dict(env),
+                start_new_session=(os.name != "nt"),
+            )
+        except (OSError, ValueError) as error:  # not found, not executable, NUL in argv ...
+            return -1, "", "", f"cannot run {argv[0]!r}: {error}", False
+        timed_out = False
+        previous = _install_term_handler()
+        try:
             try:
-                out, err = proc.communicate(timeout=30)
+                code = proc.wait(timeout=timeout)
             except subprocess.TimeoutExpired:
-                # A survivor still holds a pipe; report what the first wait saw.
-                out, err = expired.stdout or b"", expired.stderr or b""
-    except BaseException:
-        # Any abnormal exit of the checker (SIGTERM from a CI cancel or the
-        # build tool, Ctrl-C, an unexpected error): the command runs in its own
-        # session, so nothing else would ever stop it.
-        _kill_tree(proc)
-        raise
-    finally:
-        _restore_term_handler(previous)
+                timed_out = True
+                _kill_tree(proc)
+                try:
+                    code = proc.wait(timeout=30)
+                except subprocess.TimeoutExpired:
+                    # The process could not be reaped even after tree kill.
+                    code = -1
+        except BaseException:
+            _kill_tree(proc)
+            raise
+        finally:
+            _restore_term_handler(previous)
+
+        stdout_file.seek(0)
+        stderr_file.seek(0)
+        out = stdout_file.read()
+        err = stderr_file.read()
     return (
-        proc.returncode if proc.returncode is not None else -1,
+        code,
         out.decode("utf-8", errors="replace"),
         err.decode("utf-8", errors="replace"),
         None,
@@ -367,13 +728,33 @@ def main(argv: Sequence[str] | None = None) -> int:
         prog="warrant_negctl.py",
         description="Pass only if the sabotaged command fails loudly with a well-formed TAP "
         "stream containing a 'not ok' (see the module docstring for the full rule).",
-        usage="%(prog)s -- COMMAND [ARG ...]",
+        usage="%(prog)s [--expect-failure-id ID] -- COMMAND [ARG ...]",
+        allow_abbrev=False,
     )
-    _, rest = parser.parse_known_args(argv)
-    if rest and rest[0] == "--":
-        rest = rest[1:]
-    elif rest:
+    parser.add_argument(
+        "--expect-failure-id",
+        action="append",
+        metavar="ID",
+        help="require exactly one matching non-TODO/non-SKIP failing TAP point",
+    )
+    supplied = list(sys.argv[1:] if argv is None else argv)
+    if "--" not in supplied:
+        # Preserve argparse's ordinary standalone --help behavior while still
+        # refusing to launch a command when the separator is missing.
+        parser.parse_args(supplied)
         parser.error("put '--' before the command")
+    separator = supplied.index("--")
+    options, rest = supplied[:separator], supplied[separator + 1 :]
+    parsed = parser.parse_args(options)
+    targets = parsed.expect_failure_id or []
+    if len(targets) > 1:
+        parser.error("--expect-failure-id may be supplied only once")
+    expected_failure_id = targets[0] if targets else None
+    if expected_failure_id is not None and not _valid_expected_id(expected_failure_id):
+        parser.error(
+            "invalid --expect-failure-id (expected warrant/<module>/<tier>/<name>, "
+            "1 to 255 ASCII bytes; no whitespace, controls, '#', or extra '/')"
+        )
     if not rest:
         parser.error("no command given after '--'")
 
@@ -388,13 +769,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     if launch_error is not None:
         problems = [launch_error]
     else:
-        problems = judge(code, stdout, stderr)
+        problems = judge(code, stdout, stderr, expected_failure_id)
         if timed_out:
             problems.insert(
                 0,
-                f"the command did not finish within {bound:g} s and its process tree "
-                "was killed (a hang is never a detection); the output below is what "
-                "it had printed",
+                f"the direct command did not exit within {bound:g} s; process-tree "
+                "termination was requested (a hang is never a detection); the "
+                "output below is the captured snapshot",
             )
 
     if not problems:

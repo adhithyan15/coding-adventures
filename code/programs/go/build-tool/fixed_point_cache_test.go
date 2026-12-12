@@ -23,9 +23,10 @@ import (
 
 func writeFixedPointCacheFixture(t *testing.T) (string, discovery.Package, *directedgraph.Graph) {
 	t.Helper()
-	root := t.TempDir()
+	root := canonicalBluetoothTempDir(t)
 	repositoryRoot := toolchainFixtureRepoRoot(t)
 	copyFixedPointReaderInputs(t, repositoryRoot, root)
+	ensureBoardVMBluetoothFixturePackage(t, root)
 	for _, input := range []string{"code/specs/fixtures/game-clock-v1/cases.json", "code/specs/game-clock.warrant"} {
 		original, err := os.ReadFile(filepath.Join(repositoryRoot, filepath.FromSlash(input)))
 		if err != nil {
@@ -61,6 +62,7 @@ func writeFixedPointCacheFixture(t *testing.T) (string, discovery.Package, *dire
 		t.Fatal(err)
 	}
 	ensureFixedPointReaderPackages(t, root)
+	ensureBoardVMIRDependencyPackage(t, root)
 	packageRoot := filepath.Join(root, "code/packages/rust/fixed-point")
 	warrantRoot := filepath.Join(root, "code/packages/rust/warrant-grammar")
 	for _, entry := range []struct{ path, contents string }{
@@ -88,9 +90,147 @@ func writeFixedPointCacheFixture(t *testing.T) (string, discovery.Package, *dire
 	return root, pkg, graph
 }
 
+func ensureBoardVMIRDependencyPackage(t *testing.T, root string) {
+	t.Helper()
+	packageRoot := filepath.Join(root, "code/packages/rust/board-vm-ir")
+	if err := os.MkdirAll(packageRoot, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range []struct{ path, contents string }{
+		{"Cargo.toml", "[package]\nname = \"board-vm-ir\"\nversion = \"0.1.0\"\nedition = \"2021\"\n"},
+		{"BUILD", "# build-tool: deps=rust/warrant-grammar\necho board-vm-ir-cache-probe\n"},
+		{"BUILD_windows", "# build-tool: deps=rust/warrant-grammar\necho board-vm-ir-cache-probe\n"},
+		{"src/lib.rs", "pub fn cache_probe() -> u8 { 1 }\n"},
+	} {
+		path := filepath.Join(packageRoot, filepath.FromSlash(entry.path))
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(entry.contents), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, input := range repositoryFileInputsExcludingTrees(boardVMIREvidencePaths, boardVMIREvidenceTreePaths) {
+		if containsString(boardVMIREvidenceTreePaths, input) {
+			continue
+		}
+		path := filepath.Join(root, filepath.FromSlash(input))
+		if _, err := os.Stat(path); err == nil {
+			continue
+		}
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		contents := []byte("synthetic board-vm-ir cache input\n")
+		if strings.HasSuffix(input, "/Cargo.toml") {
+			name := filepath.Base(filepath.Dir(path))
+			contents = []byte("[package]\nname = \"" + name + "\"\nversion = \"0.1.0\"\nedition = \"2021\"\n")
+		}
+		if err := os.WriteFile(path, contents, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, tree := range warrantGrammarTreePaths {
+		treeRoot := filepath.Join(root, filepath.FromSlash(tree))
+		if err := os.MkdirAll(treeRoot, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(treeRoot, "synthetic-input"), []byte("synthetic Warrant input\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, tree := range boardVMIREvidenceTreePaths {
+		treeRoot := filepath.Join(root, filepath.FromSlash(tree))
+		if err := os.MkdirAll(treeRoot, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(treeRoot, "synthetic-ir-input"), []byte("synthetic IR dependency input\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, input := range warrantGrammarPaths[len(warrantGrammarTreePaths):] {
+		path := filepath.Join(root, filepath.FromSlash(input))
+		if _, err := os.Stat(path); err == nil {
+			continue
+		}
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte("synthetic Warrant file input\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, input := range repositoryFileInputsExcludingTrees(boardVMIREvidencePaths, boardVMIREvidenceTreePaths) {
+		if !strings.HasSuffix(input, "/Cargo.toml") {
+			continue
+		}
+		packageRoot := filepath.Dir(filepath.Join(root, filepath.FromSlash(input)))
+		buildPath := filepath.Join(packageRoot, "BUILD")
+		if _, err := os.Stat(buildPath); err == nil {
+			continue
+		}
+		if err := os.WriteFile(buildPath, []byte("echo synthetic dependency\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestFixedPointSyntheticWindowsFrontKeepsWarrantDependency(t *testing.T) {
+	root, _, _ := writeFixedPointCacheFixture(t)
+	irRoot := filepath.Join(root, "code", "packages", "rust", "board-vm-ir")
+	windowsFront := discovery.GetBuildFileForPlatform(irRoot, "windows")
+	if filepath.Base(windowsFront) != "BUILD_windows" {
+		t.Fatalf("Windows selected build front %q; want BUILD_windows", windowsFront)
+	}
+	content, err := os.ReadFile(windowsFront)
+	if err != nil {
+		t.Fatalf("read selected Windows build front: %v", err)
+	}
+	if strings.Contains(string(content), "synthetic board-vm-ir cache input") {
+		t.Fatalf("Windows selected the unexecutable placeholder instead of a package recipe: %q", content)
+	}
+
+	windowsIR := discovery.Package{
+		Name: "rust/board-vm-ir", Language: "rust", Path: irRoot,
+		BuildCommands: discovery.ReadLines(windowsFront), BuildContent: string(content),
+	}
+	if !reflect.DeepEqual(windowsIR.BuildCommands, []string{"echo board-vm-ir-cache-probe"}) {
+		t.Fatalf("Windows selected commands %q; want the executable cache probe", windowsIR.BuildCommands)
+	}
+	warrantRoot := filepath.Join(root, "code", "packages", "rust", "warrant-grammar")
+	warrantFront := filepath.Join(warrantRoot, "BUILD")
+	warrantContent, err := os.ReadFile(warrantFront)
+	if err != nil {
+		t.Fatalf("read synthetic Warrant provider front: %v", err)
+	}
+	warrant := discovery.Package{
+		Name: "rust/warrant-grammar", Language: "rust", Path: warrantRoot,
+		BuildCommands: discovery.ReadLines(warrantFront), BuildContent: string(warrantContent),
+	}
+	graph, err := resolver.ResolveDependencies([]discovery.Package{warrant, windowsIR})
+	if err != nil {
+		t.Fatalf("resolve Windows synthetic dependency graph: %v", err)
+	}
+	if !graph.HasEdge("rust/warrant-grammar", "rust/board-vm-ir") {
+		t.Fatal("Windows-selected IR front lost its Warrant provider dependency")
+	}
+}
+
 func copyFixedPointReaderInputs(t *testing.T, repositoryRoot, root string) {
 	t.Helper()
 	inputs := append(append(append(append([]string{}, fixedPointInputPaths...), fixedPointReporterInputs...), fixedPointWarrantIRInputs...), warrantAssurancePaths...)
+	// Cache-plan subprocess fixtures now include the real Warrant provider as a
+	// prerequisite. Its typed external trees must exist in the synthetic repo
+	// root so the production package hasher can exercise the declared closure.
+	inputs = append(inputs, warrantGrammarPaths...)
+	inputs = append(inputs, warrantGrammarBoardVMCompatPaths...)
+	inputs = append(inputs,
+		boardVMResponseExchangesPath,
+		boardVMClientResetControlsPath,
+		boardVMClientResetControlsTestPath,
+		boardVMTypeScriptInputSupervisorPath,
+		boardVMClientRustCargoConfigPath,
+	)
 	seen := map[string]bool{}
 	for _, input := range inputs {
 		if seen[input] {
@@ -99,11 +239,35 @@ func copyFixedPointReaderInputs(t *testing.T, repositoryRoot, root string) {
 		seen[input] = true
 		copyFixedPointFixturePath(t, repositoryRoot, root, input)
 	}
+	readerInventory, err := discoverWarrantGrammarReaderInputs(repositoryRoot)
+	if err != nil {
+		t.Fatalf("discover real Warrant grammar reader inventory: %v", err)
+	}
+	for _, input := range readerInventory.files {
+		if strings.HasPrefix(input, "code/specs/") {
+			copyFixedPointFixturePath(t, repositoryRoot, root, input)
+			continue
+		}
+		if !strings.HasSuffix(input, "/evidence.bindings") {
+			continue
+		}
+		targetBinding := filepath.Join(root, filepath.FromSlash(input))
+		if _, err := os.Stat(targetBinding); err != nil {
+			continue
+		}
+		copyFixedPointFixturePath(t, repositoryRoot, root, input)
+		packagePrefix := strings.TrimSuffix(input, "/evidence.bindings") + "/tests/generated/"
+		for _, output := range readerInventory.files {
+			if strings.HasPrefix(output, packagePrefix) {
+				copyFixedPointFixturePath(t, repositoryRoot, root, output)
+			}
+		}
+	}
 }
 
 func ensureFixedPointReaderPackages(t *testing.T, root string) {
 	t.Helper()
-	for _, packageName := range []string{"fixed-point", "ca-assurance-report", "warrant-ir"} {
+	for _, packageName := range []string{"board-vm-client", "fixed-point", "ca-assurance-report", "warrant-ir", "warrant-grammar"} {
 		packageRoot := filepath.Join(root, "code/packages/rust", packageName)
 		if err := os.MkdirAll(packageRoot, 0o755); err != nil {
 			t.Fatal(err)
@@ -320,7 +484,15 @@ func TestFixedPointRustFilteredPlanEmitAndReplaySelectsAllInputs(t *testing.T) {
 		wantAffected := []string{"rust/fixed-point"}
 		switch input {
 		case ".cargo/config.toml", "code/packages/rust/.cargo/config.toml", "code/packages/rust/Cargo.lock", "code/packages/rust/Cargo.toml":
-			wantAffected = []string{"rust/ca-assurance-report", "rust/fixed-point", "rust/game-clock", "rust/warrant-ir"}
+			wantAffected = []string{"rust/board-vm-bluetooth", "rust/ca-assurance-report", "rust/fixed-point", "rust/game-clock", "rust/warrant-ir"}
+			if input == "code/packages/rust/Cargo.lock" {
+				wantAffected = append(wantAffected, "rust/board-vm-ir", "rust/warrant-grammar")
+				sort.Strings(wantAffected)
+			}
+			if input == "code/packages/rust/.cargo/config.toml" {
+				wantAffected = append(wantAffected, "rust/board-vm-client")
+				sort.Strings(wantAffected)
+			}
 		case "code/specs/fixed-point.warrant":
 			wantAffected = []string{"rust/ca-assurance-report", "rust/fixed-point", "rust/warrant-grammar", "rust/warrant-ir"}
 		}
@@ -362,7 +534,7 @@ func TestFixedPointVerifierInputsSelectExactConsumersInRustPlans(t *testing.T) {
 	}{
 		{"code/packages/rust/fixed-point/src/lib.rs", "const SCALE: i128 = 65_536;", "const SCALE: i128 = 65_535;", []string{"rust/ca-assurance-report", "rust/fixed-point", "rust/warrant-ir"}},
 		{"code/packages/rust/fixed-point/evidence/proof-manifest.json", "\"max_len\": 0", "\"max_len\": 1", []string{"rust/ca-assurance-report", "rust/fixed-point"}},
-		{"code/packages/rust/fixed-point/evidence.bindings", "fuzz_iterations 4096", "fuzz_iterations 4097", []string{"rust/ca-assurance-report", "rust/fixed-point", "rust/warrant-ir"}},
+		{"code/packages/rust/fixed-point/evidence.bindings", "fuzz_iterations 4096", "fuzz_iterations 4097", []string{"rust/ca-assurance-report", "rust/fixed-point", "rust/warrant-grammar", "rust/warrant-ir"}},
 	}
 	for _, probe := range probes {
 		fixedPointGit(t, root, "reset", "--hard", base)

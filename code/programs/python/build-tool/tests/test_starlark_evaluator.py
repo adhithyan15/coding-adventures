@@ -8,7 +8,7 @@ Covers three areas:
 
 from __future__ import annotations
 
-import pytest
+from _harness import raises
 
 from build_tool.starlark_evaluator import (
     BuildResult,
@@ -266,12 +266,12 @@ class TestExtractTargets:
 
     def test_targets_not_a_list_raises(self):
         """_targets must be a list; a non-list value raises TypeError."""
-        with pytest.raises(TypeError, match="not a list"):
+        with raises(TypeError, match="not a list"):
             extract_targets({"_targets": "not-a-list"})
 
     def test_target_not_a_dict_raises(self):
         """Each element of _targets must be a dict; non-dict raises TypeError."""
-        with pytest.raises(TypeError, match="not a dict"):
+        with raises(TypeError, match="not a dict"):
             extract_targets({"_targets": ["not-a-dict"]})
 
     def test_target_with_extra_keys(self):
@@ -566,7 +566,7 @@ class TestEvaluateBuildFile:
         """Trying to evaluate a non-existent file raises FileNotFoundError."""
         from build_tool.starlark_evaluator import evaluate_build_file
 
-        with pytest.raises(FileNotFoundError):
+        with raises(FileNotFoundError):
             evaluate_build_file(
                 tmp_path / "nonexistent_BUILD", tmp_path, tmp_path
             )
@@ -591,5 +591,5 @@ class TestEvaluateBuildFile:
 
         from build_tool.starlark_evaluator import evaluate_build_file
 
-        with pytest.raises(RuntimeError, match="parse error"):
+        with raises(RuntimeError, match="parse error"):
             evaluate_build_file(build_file, tmp_path, tmp_path)

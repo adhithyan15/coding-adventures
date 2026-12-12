@@ -64,5 +64,5 @@ var plan = planner.Plan(stmt);  // throws PlanException on error
 ## Running tests
 
 ```
-dotnet test tests/CodingAdventures.SqlPlanner.Tests/ --disable-build-servers
+dotnet run --project tests/CodingAdventures.SqlPlanner.Tests/CodingAdventures.SqlPlanner.Tests.csproj --disable-build-servers
 ```

@@ -86,11 +86,12 @@ fn finding_1_an_unvetted_base_is_refused_unless_explicitly_allowed() {
     let out = run(&with(&["--allow", &allow]));
     assert_eq!(out.code, 0, "{}", out.stdout);
     assert!(out.stdout.contains("\"base_trust\":\"allow-listed\""));
-    // Signed.
+    // The fixture has a structurally matching sign-off but no authenticated
+    // detached signature, so the report must not call it signed.
     let so = w.t.put("so.txt", signoff_text(&w).as_bytes());
     let out = run(&with(&["--signoff", &so]));
     assert_eq!(out.code, 0, "{}", out.stdout);
-    assert!(out.stdout.contains("\"base_trust\":\"signed\""));
+    assert!(out.stdout.contains("\"base_trust\":\"signoff-checked\""));
     // The refusal comes before any file is read: a missing chain file is still exit 3.
     let out = run(&raw(&["--store", "x", "--chain", "/nonexistent"]));
     assert_eq!(out.code, 3);

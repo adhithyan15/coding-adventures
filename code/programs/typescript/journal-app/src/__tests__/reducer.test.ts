@@ -5,7 +5,7 @@
  * verify correctness, immutability, and edge cases for all four action types.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "./test-utils.js";
 import { reducer, initialState } from "../reducer.js";
 import type { AppState } from "../types.js";
 import {

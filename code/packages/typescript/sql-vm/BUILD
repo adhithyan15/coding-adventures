@@ -1,3 +1,5 @@
+npm ci --prefix ../test-bootstrap --silent
+npm run build --prefix ../test-bootstrap
 cd ../sql-lexer && npm ci --quiet
 cd ../sql-parser && npm ci --quiet
 cd ../lexer && npm ci --quiet

@@ -1,3 +1,7 @@
+---
+category: Repo policy / workflow reminders
+---
+
 # A concept_tag matching /(^|-)VERB-/ registers as a verb even on a review
 
 `ES-VERB-ETYMOLOGY-CERTAINTY-REVIEW` on a review lesson that introduces no verb

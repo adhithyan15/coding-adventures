@@ -1,5 +1,12 @@
 # Changelog — @coding-adventures/aes
 
+## [Unreleased]
+
+### Changed
+
+- Migrated test runner from Vitest (`vitest`, `@vitest/coverage-v8`) to `@coding-adventures/test-bootstrap` + native Node test runner (`node --experimental-test-coverage --test-coverage-lines=80 --test`) via `tsconfig.test.json` (`dist-test/`).
+- Added `tests/resolve-ts.mjs`, `BUILD_windows`, `.gitignore`, and regenerated `package-lock.json` with zero Vitest/Vite dependencies.
+
 ## [0.1.0] — 2026-04-11
 
 ### Added

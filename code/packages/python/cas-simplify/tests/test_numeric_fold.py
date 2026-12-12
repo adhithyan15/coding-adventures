@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from _harness import register_module_tests
+from coding_adventures_test_bootstrap import Suite, run_main
 from symbolic_ir import ADD, MUL, IRApply, IRFloat, IRInteger, IRRational, IRSymbol
 
 from cas_simplify import numeric_fold
@@ -70,3 +72,14 @@ def test_no_fold_when_no_literals() -> None:
     """Add(a, b) — no numerics, unchanged."""
     expr = IRApply(ADD, (IRSymbol("a"), IRSymbol("b")))
     assert numeric_fold(expr) == expr
+
+
+def register_tests(suite: Suite) -> None:
+    """Register all numeric_fold tests into ``suite``."""
+    register_module_tests(suite, "numeric_fold", globals())
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))

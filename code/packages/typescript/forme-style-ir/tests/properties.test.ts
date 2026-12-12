@@ -3,7 +3,7 @@
  * `isExtensionKind` predicate.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { PROPERTY_KINDS, isExtensionKind } from "../src/index.js";
 
 describe("PROPERTY_KINDS", () => {
@@ -17,6 +17,7 @@ describe("PROPERTY_KINDS", () => {
       "border", "border-radius", "shadow", "opacity",
       "column-break", "page-break", "widow-orphan",
       "display", "visible",
+      "overflow-x", "overflow-wrap", "margin-inline",
     ]);
   });
 
@@ -24,8 +25,8 @@ describe("PROPERTY_KINDS", () => {
     expect(() => (PROPERTY_KINDS as unknown as string[]).push("zz")).toThrow();
   });
 
-  it("matches the documented count (29 closed-list kinds)", () => {
-    expect(PROPERTY_KINDS.length).toBe(29);
+  it("matches the documented count (32 closed-list kinds)", () => {
+    expect(PROPERTY_KINDS.length).toBe(32);
   });
 });
 

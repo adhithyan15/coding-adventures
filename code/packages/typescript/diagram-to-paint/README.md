@@ -14,5 +14,5 @@ graph diagrams and lowers them into:
 ## Running tests
 
 ```bash
-npx vitest run --coverage
+npm test
 ```

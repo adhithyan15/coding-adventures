@@ -1,0 +1,155 @@
+{
+  "schema": "rv32i-pipeline-topology-input-v1",
+  "id": "register-only-four-vs-classic-five",
+  "entry_pc": 0,
+  "program_bytes_hex": "930070001301b0007300000013000000130000001300000013000000",
+  "register_count": 32,
+  "initial_registers": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+  ],
+  "ram_bytes": 64,
+  "initial_ram_fill": 0,
+  "max_cycles": 16,
+  "core_configuration": {
+    "hazard_detection": false
+  },
+  "topologies": [
+    {
+      "id": "register-only-four-stage",
+      "execution_width": 1,
+      "stages": [
+        {
+          "name": "IF",
+          "category": "fetch"
+        },
+        {
+          "name": "ID",
+          "category": "decode"
+        },
+        {
+          "name": "EX",
+          "category": "execute"
+        },
+        {
+          "name": "WB",
+          "category": "writeback"
+        }
+      ],
+      "expected_retirement_cycles": [
+        4,
+        5,
+        6
+      ],
+      "expected_total_cycles": 6,
+      "expected_stall_cycles": 0,
+      "expected_flush_cycles": 0
+    },
+    {
+      "id": "classic-five-stage",
+      "execution_width": 1,
+      "stages": [
+        {
+          "name": "IF",
+          "category": "fetch"
+        },
+        {
+          "name": "ID",
+          "category": "decode"
+        },
+        {
+          "name": "EX",
+          "category": "execute"
+        },
+        {
+          "name": "MEM",
+          "category": "memory"
+        },
+        {
+          "name": "WB",
+          "category": "writeback"
+        }
+      ],
+      "expected_retirement_cycles": [
+        5,
+        6,
+        7
+      ],
+      "expected_total_cycles": 7,
+      "expected_stall_cycles": 0,
+      "expected_flush_cycles": 0
+    }
+  ],
+  "expected_retired_pcs": [
+    0,
+    4,
+    8
+  ],
+  "expected_halt_pc": 8,
+  "expected_registers": [
+    0,
+    7,
+    11,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+  ],
+  "expected_data_memory_requests": 0,
+  "expected_memory_bytes_hex": "930070001301b0007300000013000000130000001300000013000000000000000000000000000000000000000000000000000000000000000000000000000000"
+}

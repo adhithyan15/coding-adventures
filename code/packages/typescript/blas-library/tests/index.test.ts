@@ -2,7 +2,7 @@
  * Tests for the barrel export (index.ts) and auto-registration.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import {
   createBlas,
   useBackend,

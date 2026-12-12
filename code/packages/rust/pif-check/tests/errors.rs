@@ -18,6 +18,12 @@ fn every_variant_has_a_distinct_code_and_a_one_line_detail() {
             actual: s("b"),
         },
         CheckError::FileTooLarge(s("d")),
+        CheckError::UnsignedChainBytesExceeded {
+            index: 2,
+            role: "claim",
+            attempted: 11,
+            limit: 10,
+        },
         CheckError::NotRegularFile(s("d")),
         CheckError::Io {
             digest: s("d"),
@@ -75,6 +81,7 @@ fn every_variant_has_a_distinct_code_and_a_one_line_detail() {
             actual: s("b"),
         },
         CheckError::GoalConstantRedeclared(s("n")),
+        CheckError::DependencyClosureRefused("work fuel exhausted"),
         CheckError::UnknownConstant(s("n")),
         CheckError::GoalNames {
             claim: s("c"),

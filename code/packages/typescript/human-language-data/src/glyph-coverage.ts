@@ -48,6 +48,8 @@
 // See BACKLOG HL-C214, HL-C223.
 // ---------------------------------------------------------------------------
 
+import { scanFontDeclarations } from "./font-declarations.js";
+
 /** One character that will not render. */
 export interface GlyphGap {
   /** File the character appears in, repo-relative. */
@@ -65,11 +67,14 @@ export interface GlyphGap {
 
 export interface GlyphCoverageReport {
   gaps: GlyphGap[];
+  /** Referenced script fonts whose character coverage could not be measured. */
+  unmeasuredFonts: { language: string; file: string; font: string }[];
   summary: {
     filesScanned: number;
     mainCharacters: number;
     scriptCharacters: number;
     gaps: number;
+    unmeasuredFontUses: number;
   };
 }
 
@@ -83,51 +88,15 @@ export interface BookFonts {
   scriptFonts: Record<string, ReadonlySet<number>>;
 }
 
-// Only the DECLARATION HEAD is a regex. `\w+` and `\\newfontfamily` are both
-// unambiguous, so this part is linear; the option block and the braced argument
-// are found by scanning, below.
-const FONT_FAMILY_HEAD = /\\newfontfamily\\(\w+)/g;
 // Two declaration forms are in use and BOTH must be read. Reading only the first
 // is what made Sanskrit's `\sk` invisible to an earlier probe.
 const WRAPPER_BRACE = /\\newcommand\{\\(\w+)\}\[1\]\{\{\\(\w+)\s*#1\}\}/g;
 const WRAPPER_TEXT = /\\newcommand\{\\(\w+)\}\[1\]\{\\text(\w+)\{#1\}\}/g;
 const UNICODE_CHAR = /\\newunicodechar\{(.)\}/gu;
 
-/**
- * Font family name to the file it names, found by scanning rather than by regex.
- *
- * The obvious pattern is `\\newfontfamily\\(\w+)\s*(?:\[[^\]]*\])?\{([^}]*)\}`,
- * and CodeQL flags it as polynomial ReDoS for a reason the earlier fix here did
- * not address: `[^\]]*` inside `\[...\]` rescans to end-of-input from EVERY
- * unterminated `[`, so N declaration heads with no closing bracket cost O(N^2).
- * Moving the whitespace into the optional group fixed a different ambiguity and
- * left this one standing.
- *
- * A scan has no backtracking to exploit: find the head, step over one optional
- * `[...]` block with `indexOf`, take the next `{...}`. Same result, linear, and
- * easier to read than the pattern it replaces.
- */
+/** Shared forward-only static declaration scan; malformed input refuses measurement. */
 function fontFamilies(preamble: string): Map<string, string> {
-  const families = new Map<string, string>();
-  FONT_FAMILY_HEAD.lastIndex = 0;
-  let head: RegExpExecArray | null;
-  while ((head = FONT_FAMILY_HEAD.exec(preamble)) !== null) {
-    let cursor = head.index + head[0].length;
-    while (cursor < preamble.length && /\s/.test(preamble[cursor]!)) cursor += 1;
-    if (preamble[cursor] === "[") {
-      const close = preamble.indexOf("]", cursor);
-      // An unterminated option block is a malformed preamble, not a puzzle to
-      // solve: abandon this declaration and carry on from the head.
-      if (close === -1) continue;
-      cursor = close + 1;
-      while (cursor < preamble.length && /\s/.test(preamble[cursor]!)) cursor += 1;
-    }
-    if (preamble[cursor] !== "{") continue;
-    const close = preamble.indexOf("}", cursor);
-    if (close === -1) continue;
-    families.set(head[1]!, preamble.slice(cursor + 1, close).trim());
-  }
-  return families;
+  return new Map(scanFontDeclarations(preamble).map(({ family, file }) => [family, file]));
 }
 
 /** Wrapper command name to the font file it selects. */
@@ -250,6 +219,7 @@ export function measureGlyphCoverage(
   mainCharset: ReadonlySet<string>,
 ): GlyphCoverageReport {
   const gaps: GlyphGap[] = [];
+  const unmeasured = new Map<string, { language: string; file: string; font: string }>();
   let filesScanned = 0;
   const mainChars = new Set<string>();
   const scriptChars = new Set<string>();
@@ -282,7 +252,12 @@ export function measureGlyphCoverage(
         const cover = Object.hasOwn(book.scriptFonts, run.font) ? book.scriptFonts[run.font] : undefined;
         // A font we cannot resolve is UNMEASURED, never clean. Skipping quietly
         // is how a gate reports success for work it did not do.
-        if (!cover) continue;
+        if (!cover) {
+          unmeasured.set(JSON.stringify([book.language, file.path, run.font]), {
+            language: book.language, file: file.path, font: run.font,
+          });
+          continue;
+        }
         for (const [ch, n] of tally(run.text)) {
           scriptChars.add(ch);
           if (cover.has(ch.codePointAt(0)!)) continue;
@@ -305,11 +280,13 @@ export function measureGlyphCoverage(
   );
   return {
     gaps,
+    unmeasuredFonts: [...unmeasured.values()],
     summary: {
       filesScanned,
       mainCharacters: mainChars.size,
       scriptCharacters: scriptChars.size,
       gaps: gaps.length,
+      unmeasuredFontUses: unmeasured.size,
     },
   };
 }
@@ -317,13 +294,16 @@ export function measureGlyphCoverage(
 /** Render for a terminal. */
 export function renderGlyphCoverage(report: GlyphCoverageReport): string[] {
   const { filesScanned, mainCharacters, scriptCharacters, gaps } = report.summary;
-  if (gaps === 0) {
+  if (gaps === 0 && report.unmeasuredFonts.length === 0) {
     return [
       `glyph coverage: every character renders -- ${mainCharacters} main-font and ` +
         `${scriptCharacters} script characters across ${filesScanned} generated files`,
     ];
   }
-  const lines = [`glyph coverage: ${gaps} character(s) will not render`];
+  const lines = [`glyph coverage: ${gaps} character(s) missing; ${report.unmeasuredFonts.length} script-font use(s) unmeasured`];
+  for (const font of report.unmeasuredFonts.slice(0, 20)) {
+    lines.push(`  ${font.file}: coverage unavailable for script font ${font.font}`);
+  }
   for (const gap of report.gaps.slice(0, 20)) {
     const where = gap.layer === "main" ? "main font" : `script font ${gap.font}`;
     lines.push(`  ${gap.file}: ${gap.codepoint} '${gap.char}' x${gap.occurrences} -- absent from the ${where}`);

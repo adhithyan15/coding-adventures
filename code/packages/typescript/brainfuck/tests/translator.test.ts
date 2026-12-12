@@ -10,10 +10,12 @@
  * 6. Produces empty constant and name pools (BF doesn't use them).
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 
 import { Op } from "../src/opcodes.js";
 import { translate, TranslationError } from "../src/translator.js";
+
+const TranslationErrorCtor = TranslationError as unknown as new (...args: unknown[]) => Error;
 
 // =========================================================================
 // Basic Translation
@@ -127,7 +129,7 @@ describe("BracketMatching", () => {
     const loops = code.instructions
       .map((inst, i) => ({ i, inst }))
       .filter(({ inst }) =>
-        inst.opcode === Op.LOOP_START || inst.opcode === Op.LOOP_END,
+        (inst.opcode as number) === Op.LOOP_START || (inst.opcode as number) === Op.LOOP_END,
       );
 
     // Should have 2 LOOP_STARTs and 2 LOOP_ENDs
@@ -182,27 +184,27 @@ describe("BracketErrors", () => {
   /** Mismatched brackets are caught during translation. */
 
   it("detects unmatched open bracket", () => {
-    expect(() => translate("[")).toThrow(TranslationError);
+    expect(() => translate("[")).toThrow(TranslationErrorCtor);
     expect(() => translate("[")).toThrow(/Unmatched '\['/);
   });
 
   it("detects unmatched close bracket", () => {
-    expect(() => translate("]")).toThrow(TranslationError);
+    expect(() => translate("]")).toThrow(TranslationErrorCtor);
     expect(() => translate("]")).toThrow(/Unmatched '\]'/);
   });
 
   it("detects extra open bracket", () => {
-    expect(() => translate("[[]")).toThrow(TranslationError);
+    expect(() => translate("[[]")).toThrow(TranslationErrorCtor);
     expect(() => translate("[[]")).toThrow(/Unmatched '\['/);
   });
 
   it("detects extra close bracket", () => {
-    expect(() => translate("[]]")).toThrow(TranslationError);
+    expect(() => translate("[]]")).toThrow(TranslationErrorCtor);
     expect(() => translate("[]]")).toThrow(/Unmatched '\]'/);
   });
 
   it("detects multiple unmatched open brackets", () => {
-    expect(() => translate("[[")).toThrow(TranslationError);
+    expect(() => translate("[[")).toThrow(TranslationErrorCtor);
     expect(() => translate("[[")).toThrow(/2 unclosed/);
   });
 });

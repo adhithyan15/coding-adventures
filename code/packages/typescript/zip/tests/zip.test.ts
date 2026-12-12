@@ -4,7 +4,7 @@
  * Each test case exercises a distinct capability of the ZIP writer/reader.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { deflateRawSync } from "node:zlib";
 import {
   crc32,
@@ -486,7 +486,7 @@ describe("rawDeflate / rawInflate", () => {
     const data = enc.encode("abcabcabcabc".repeat(200));
     for (let level = 0; level <= 9; level++) {
       const foreign = new Uint8Array(deflateRawSync(data, { level }));
-      expect(rawInflate(foreign), `level ${level}`).toEqual(data);
+      expect(rawInflate(foreign)).toEqual(data);
     }
   });
 
@@ -653,7 +653,7 @@ describe("rawInflate output cap", () => {
     expect(() => rawInflate(compressed, 256 * 1024 * 1024 + 1)).toThrow(/hard ceiling/);
   });
 
-  it("counts the cap in BYTES, so a real bomb is stopped at the stated size", () => {
+  it("counts the cap in BYTES, so a real bomb is stopped at the stated size", { timeout: 60_000 }, () => {
     // Built with zlib rather than our own encoder, because zlib gets far closer
     // to DEFLATE's 1032:1 ceiling and this test is about what a hostile input
     // can actually do. The cap used to count entries of a number[], where each
@@ -665,7 +665,7 @@ describe("rawInflate output cap", () => {
 
     expect(() => rawInflate(bomb, 1_000_000)).toThrow(/output size limit exceeded/);
     expect(rawInflate(bomb, run.length).length).toBe(run.length);
-  }, 60_000);
+  });
 });
 
 // --- Regressions from security review ----------------------------------------

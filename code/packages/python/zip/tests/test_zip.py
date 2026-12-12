@@ -6,8 +6,7 @@ vectors, DEFLATE round-trips, dos_datetime encoding, and read_by_name.
 
 from __future__ import annotations
 
-import pytest
-
+from _harness import raises
 from coding_adventures_zip import (
     DOS_EPOCH,
     ZipEntry,
@@ -153,7 +152,7 @@ def test_zip_crc_mismatch_detected() -> None:
     # Corrupting the actual data byte changes what we decompress.
     corrupted[35] ^= 0xFF
 
-    with pytest.raises(ValueError, match="CRC"):
+    with raises(ValueError, match="CRC"):
         unzip(bytes(corrupted))
 
 
@@ -269,7 +268,7 @@ def test_zip_read_by_name() -> None:
     archive = zip_bytes([("alpha.txt", b"AAA"), ("beta.txt", b"BBB")])
     reader = ZipReader(archive)
     assert reader.read_by_name("beta.txt") == b"BBB"
-    with pytest.raises(ValueError, match="not found"):
+    with raises(ValueError, match="not found"):
         reader.read_by_name("nope.txt")
 
 
@@ -349,7 +348,7 @@ def test_deflate_decompress_btype11_raises() -> None:
     from coding_adventures_zip import _deflate_decompress
 
     # BFINAL=1, BTYPE=11 → bits 0-2 = 0b111 = 0x07
-    with pytest.raises(ValueError, match="reserved-block-type"):
+    with raises(ValueError, match="reserved-block-type"):
         _deflate_decompress(bytes([0x07]))
 
 
@@ -357,7 +356,7 @@ def test_deflate_decompress_eof_raises() -> None:
     """Empty input raises on missing BFINAL."""
     from coding_adventures_zip import _deflate_decompress
 
-    with pytest.raises(ValueError, match="unexpected-eof"):
+    with raises(ValueError, match="unexpected-eof"):
         _deflate_decompress(b"")
 
 
@@ -368,13 +367,13 @@ def test_deflate_decompress_eof_raises() -> None:
 
 def test_zipreader_no_eocd_raises() -> None:
     """ZipReader raises ValueError when data has no EOCD signature."""
-    with pytest.raises(ValueError, match="End of Central Directory"):
+    with raises(ValueError, match="End of Central Directory"):
         ZipReader(b"\x00" * 100)
 
 
 def test_zipreader_too_short_raises() -> None:
     """ZipReader raises on data shorter than minimum EOCD."""
-    with pytest.raises(ValueError, match="End of Central Directory"):
+    with raises(ValueError, match="End of Central Directory"):
         ZipReader(b"\x00" * 10)
 
 
@@ -393,7 +392,7 @@ def test_zipreader_unsupported_method_raises() -> None:
         is_directory=False,
         local_offset=entry.local_offset,
     )
-    with pytest.raises(ValueError, match="unsupported compression method"):
+    with raises(ValueError, match="unsupported compression method"):
         reader.read(bad_entry)
 
 

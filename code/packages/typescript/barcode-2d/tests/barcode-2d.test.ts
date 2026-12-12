@@ -12,7 +12,7 @@
  *   6. Constants — VERSION and DEFAULT_BARCODE_2D_LAYOUT_CONFIG
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import {
   VERSION,
   DEFAULT_BARCODE_2D_LAYOUT_CONFIG,
@@ -26,6 +26,10 @@ import {
 // ============================================================================
 // Helpers
 // ============================================================================
+
+const RangeErrorCtor = RangeError as unknown as new (...args: unknown[]) => Error;
+const Barcode2DErrorCtor = Barcode2DError as unknown as new (...args: unknown[]) => Error;
+const InvalidBarcode2DConfigErrorCtor = InvalidBarcode2DConfigError as unknown as new (...args: unknown[]) => Error;
 
 /** Extract all PaintRect instructions from a PaintScene. */
 function rects(scene: ReturnType<typeof layout>) {
@@ -124,22 +128,22 @@ describe("setModule", () => {
 
   it("throws RangeError for negative row", () => {
     const g = makeModuleGrid(3, 3);
-    expect(() => setModule(g, -1, 0, true)).toThrow(RangeError);
+    expect(() => setModule(g, -1, 0, true)).toThrow(RangeErrorCtor);
   });
 
   it("throws RangeError for row >= rows", () => {
     const g = makeModuleGrid(3, 3);
-    expect(() => setModule(g, 3, 0, true)).toThrow(RangeError);
+    expect(() => setModule(g, 3, 0, true)).toThrow(RangeErrorCtor);
   });
 
   it("throws RangeError for negative col", () => {
     const g = makeModuleGrid(3, 3);
-    expect(() => setModule(g, 0, -1, true)).toThrow(RangeError);
+    expect(() => setModule(g, 0, -1, true)).toThrow(RangeErrorCtor);
   });
 
   it("throws RangeError for col >= cols", () => {
     const g = makeModuleGrid(3, 3);
-    expect(() => setModule(g, 0, 3, true)).toThrow(RangeError);
+    expect(() => setModule(g, 0, 3, true)).toThrow(RangeErrorCtor);
   });
 });
 
@@ -355,21 +359,21 @@ describe("layout validation", () => {
   it("throws InvalidBarcode2DConfigError for moduleSizePx = 0", () => {
     const g = makeModuleGrid(3, 3);
     expect(() => layout(g, { moduleSizePx: 0 })).toThrow(
-      InvalidBarcode2DConfigError,
+      InvalidBarcode2DConfigErrorCtor,
     );
   });
 
   it("throws InvalidBarcode2DConfigError for moduleSizePx < 0", () => {
     const g = makeModuleGrid(3, 3);
     expect(() => layout(g, { moduleSizePx: -5 })).toThrow(
-      InvalidBarcode2DConfigError,
+      InvalidBarcode2DConfigErrorCtor,
     );
   });
 
   it("throws InvalidBarcode2DConfigError for quietZoneModules < 0", () => {
     const g = makeModuleGrid(3, 3);
     expect(() => layout(g, { quietZoneModules: -1 })).toThrow(
-      InvalidBarcode2DConfigError,
+      InvalidBarcode2DConfigErrorCtor,
     );
   });
 
@@ -377,14 +381,14 @@ describe("layout validation", () => {
     // Grid is square, config says hex
     const g = makeModuleGrid(3, 3, "square");
     expect(() => layout(g, { moduleShape: "hex" })).toThrow(
-      InvalidBarcode2DConfigError,
+      InvalidBarcode2DConfigErrorCtor,
     );
   });
 
   it("throws InvalidBarcode2DConfigError when grid is hex but config is square", () => {
     const g = makeModuleGrid(3, 3, "hex");
     expect(() => layout(g, { moduleShape: "square" })).toThrow(
-      InvalidBarcode2DConfigError,
+      InvalidBarcode2DConfigErrorCtor,
     );
   });
 
@@ -393,8 +397,8 @@ describe("layout validation", () => {
     try {
       layout(g, { moduleSizePx: 0 });
     } catch (e) {
-      expect(e).toBeInstanceOf(Barcode2DError);
-      expect(e).toBeInstanceOf(InvalidBarcode2DConfigError);
+      expect(e).toBeInstanceOf(Barcode2DErrorCtor);
+      expect(e).toBeInstanceOf(InvalidBarcode2DConfigErrorCtor);
     }
   });
 

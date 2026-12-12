@@ -1,0 +1,11 @@
+{
+  "schema_version": "ver24-effect-cert-v1",
+  "package": "rust/indian-music-theory",
+  "source_digest": "3992dbf4650619decc941933955d8c75127669f92ef1e1b890329bcfdf272f7b",
+  "manifest_digest": "673be2b46991a7924d1b76032f626a948d1b23973af1efa3c52a36d0169d82b5",
+  "declared_effects": [],
+  "entry_points": [],
+  "unconditional_roots": [],
+  "banned_construct_exceptions": [],
+  "label": "proved"
+}

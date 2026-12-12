@@ -1,0 +1,361 @@
+{
+  "evidence_seed": "4913480198763201618",
+  "module": "d171_role_driver",
+  "ops": {
+    "digest_chunks": {
+      "driver": {
+        "obligations": [
+          "shape",
+          "empty",
+          "empty-element",
+          "deterministic",
+          "finish-observational",
+          "steps-cap"
+        ],
+        "steps_max_observed": 65536
+      }
+    }
+  },
+  "schema": "warrant-test-evidence-v1",
+  "source_sha256": "8baab6b3639f5018e70a5f8d8ef599a733f382106b12d84ed59b7d28ed06007a",
+  "spec": "code/specs/d171_role_driver.warrant",
+  "spec_sha256": "ef27b3752292b2f98d0c5eab45ad3658896c2619d48e380bce885c3fb4f5d68f",
+  "state_role_bindings_sha256": "05996acc8f3252e047e5dd891a10f831e23fb305b3a2606f91d4a61dfb0bc6a5",
+  "tests": [
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/d171_role_driver/example/start_honest",
+      "kind": "example",
+      "op": "start",
+      "state_role_observations": [
+        {
+          "calls_attempted": 1,
+          "calls_completed": 1,
+          "init_admitted_completed": 1,
+          "init_example": "start_honest",
+          "init_example_sha256": "f3057f29439b963a7b07e367acc34554fbe3ebc2fcea72a44bac2a51799403f7",
+          "init_no_argument": true,
+          "op": "start",
+          "role": "init",
+          "role_inv": "valid",
+          "state_type": "State"
+        }
+      ],
+      "verdict": "pass"
+    },
+    {
+      "cases": 120062,
+      "claim": "split_independent",
+      "demoted": [],
+      "discarded": 347,
+      "domain": "a: Bytes set(347); b: Bytes set(347)",
+      "id": "warrant/d171_role_driver/exhaustive/split_independent",
+      "kind": "exhaustive",
+      "op": "digest_chunks",
+      "state_role_observations": [],
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "cases": 32,
+      "claim": "split_independent",
+      "discarded": 176,
+      "equal_cases": 0,
+      "id": "warrant/d171_role_driver/property/split_independent",
+      "kind": "property",
+      "op": "digest_chunks",
+      "seed": "4667060584727007366",
+      "state_role_observations": [],
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "admitted": 22,
+      "claim": "split_independent",
+      "id": "warrant/d171_role_driver/fuzz/split_independent",
+      "iterations": 32,
+      "kind": "fuzz",
+      "op": "digest_chunks",
+      "seed": "3440872614775953231",
+      "state_role_observations": [],
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "cases": 0,
+      "claim": "",
+      "id": "warrant/d171_role_driver/driver/digest_chunks/shape",
+      "kind": "driver",
+      "note": "signatures pinned at compile time",
+      "op": "digest_chunks",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/d171_role_driver/driver/digest_chunks/empty",
+      "kind": "driver",
+      "note": "",
+      "op": "digest_chunks",
+      "verdict": "pass"
+    },
+    {
+      "cases": 14,
+      "claim": "",
+      "id": "warrant/d171_role_driver/driver/digest_chunks/empty-element",
+      "kind": "driver",
+      "note": "",
+      "op": "digest_chunks",
+      "verdict": "pass"
+    },
+    {
+      "cases": 32,
+      "claim": "",
+      "id": "warrant/d171_role_driver/driver/digest_chunks/deterministic",
+      "kind": "driver",
+      "note": "",
+      "op": "digest_chunks",
+      "verdict": "pass"
+    },
+    {
+      "cases": 16,
+      "claim": "",
+      "id": "warrant/d171_role_driver/driver/digest_chunks/finish-observational",
+      "kind": "driver",
+      "note": "",
+      "op": "digest_chunks",
+      "verdict": "pass"
+    },
+    {
+      "cases": 2,
+      "claim": "",
+      "id": "warrant/d171_role_driver/driver/digest_chunks/steps-cap",
+      "kind": "driver",
+      "note": "",
+      "op": "digest_chunks",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "split_independent",
+      "claim": "",
+      "fault": "drop-last-chunk",
+      "id": "warrant/d171_role_driver/negctl/exhaustive/digest_chunks/drop-last-chunk",
+      "kind": "negctl",
+      "op": "digest_chunks",
+      "target": "exhaustive",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "split_independent",
+      "claim": "",
+      "fault": "reorder-chunks",
+      "id": "warrant/d171_role_driver/negctl/exhaustive/digest_chunks/reorder-chunks",
+      "kind": "negctl",
+      "op": "digest_chunks",
+      "target": "exhaustive",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "split_independent",
+      "claim": "",
+      "fault": "duplicate-last-chunk",
+      "id": "warrant/d171_role_driver/negctl/exhaustive/digest_chunks/duplicate-last-chunk",
+      "kind": "negctl",
+      "op": "digest_chunks",
+      "target": "exhaustive",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "split_independent",
+      "claim": "",
+      "fault": "early-finish",
+      "id": "warrant/d171_role_driver/negctl/exhaustive/digest_chunks/early-finish",
+      "kind": "negctl",
+      "op": "digest_chunks",
+      "target": "exhaustive",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "split_independent",
+      "claim": "",
+      "fault": "reset-per-step",
+      "id": "warrant/d171_role_driver/negctl/exhaustive/digest_chunks/reset-per-step",
+      "kind": "negctl",
+      "op": "digest_chunks",
+      "target": "exhaustive",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "split_independent",
+      "claim": "",
+      "fault": "drop-last-chunk",
+      "id": "warrant/d171_role_driver/negctl/property/digest_chunks/drop-last-chunk",
+      "kind": "negctl",
+      "op": "digest_chunks",
+      "target": "property",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "split_independent",
+      "claim": "",
+      "fault": "reorder-chunks",
+      "id": "warrant/d171_role_driver/negctl/property/digest_chunks/reorder-chunks",
+      "kind": "negctl",
+      "op": "digest_chunks",
+      "target": "property",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "split_independent",
+      "claim": "",
+      "fault": "duplicate-last-chunk",
+      "id": "warrant/d171_role_driver/negctl/property/digest_chunks/duplicate-last-chunk",
+      "kind": "negctl",
+      "op": "digest_chunks",
+      "target": "property",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "split_independent",
+      "claim": "",
+      "fault": "early-finish",
+      "id": "warrant/d171_role_driver/negctl/property/digest_chunks/early-finish",
+      "kind": "negctl",
+      "op": "digest_chunks",
+      "target": "property",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "split_independent",
+      "claim": "",
+      "fault": "reset-per-step",
+      "id": "warrant/d171_role_driver/negctl/property/digest_chunks/reset-per-step",
+      "kind": "negctl",
+      "op": "digest_chunks",
+      "target": "property",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "split_independent",
+      "claim": "",
+      "fault": "drop-last-chunk",
+      "id": "warrant/d171_role_driver/negctl/fuzz/digest_chunks/drop-last-chunk",
+      "kind": "negctl",
+      "op": "digest_chunks",
+      "target": "fuzz",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "split_independent",
+      "claim": "",
+      "fault": "reorder-chunks",
+      "id": "warrant/d171_role_driver/negctl/fuzz/digest_chunks/reorder-chunks",
+      "kind": "negctl",
+      "op": "digest_chunks",
+      "target": "fuzz",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "split_independent",
+      "claim": "",
+      "fault": "duplicate-last-chunk",
+      "id": "warrant/d171_role_driver/negctl/fuzz/digest_chunks/duplicate-last-chunk",
+      "kind": "negctl",
+      "op": "digest_chunks",
+      "target": "fuzz",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "split_independent",
+      "claim": "",
+      "fault": "early-finish",
+      "id": "warrant/d171_role_driver/negctl/fuzz/digest_chunks/early-finish",
+      "kind": "negctl",
+      "op": "digest_chunks",
+      "target": "fuzz",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "split_independent",
+      "claim": "",
+      "fault": "reset-per-step",
+      "id": "warrant/d171_role_driver/negctl/fuzz/digest_chunks/reset-per-step",
+      "kind": "negctl",
+      "op": "digest_chunks",
+      "target": "fuzz",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "start_honest",
+      "claim": "",
+      "fault": "record-change",
+      "id": "warrant/d171_role_driver/negctl/example/start/record-change",
+      "kind": "negctl",
+      "op": "start",
+      "target": "example",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "split_independent",
+      "claim": "",
+      "fault": "flip-result-bit",
+      "id": "warrant/d171_role_driver/negctl/exhaustive/sum1/flip-result-bit",
+      "kind": "negctl",
+      "op": "sum1",
+      "target": "exhaustive",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "split_independent",
+      "claim": "",
+      "fault": "drop-last-result-byte",
+      "id": "warrant/d171_role_driver/negctl/exhaustive/sum1/drop-last-result-byte",
+      "kind": "negctl",
+      "op": "sum1",
+      "target": "exhaustive",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "split_independent",
+      "claim": "",
+      "fault": "flip-result-bit",
+      "id": "warrant/d171_role_driver/negctl/property/sum1/flip-result-bit",
+      "kind": "negctl",
+      "op": "sum1",
+      "target": "property",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "split_independent",
+      "claim": "",
+      "fault": "drop-last-result-byte",
+      "id": "warrant/d171_role_driver/negctl/property/sum1/drop-last-result-byte",
+      "kind": "negctl",
+      "op": "sum1",
+      "target": "property",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "split_independent",
+      "claim": "",
+      "fault": "flip-result-bit",
+      "id": "warrant/d171_role_driver/negctl/fuzz/sum1/flip-result-bit",
+      "kind": "negctl",
+      "op": "sum1",
+      "target": "fuzz",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "split_independent",
+      "claim": "",
+      "fault": "drop-last-result-byte",
+      "id": "warrant/d171_role_driver/negctl/fuzz/sum1/drop-last-result-byte",
+      "kind": "negctl",
+      "op": "sum1",
+      "target": "fuzz",
+      "verdict": "pass"
+    }
+  ],
+  "warrant_version": "v1"
+}

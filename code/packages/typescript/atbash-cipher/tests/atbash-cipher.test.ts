@@ -6,7 +6,7 @@
  * characters, and satisfies the self-inverse property.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { VERSION, encrypt, decrypt } from "../src/index.js";
 
 describe("atbash-cipher", () => {

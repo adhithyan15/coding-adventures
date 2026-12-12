@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Migrated test suite from Vitest to `@coding-adventures/test-bootstrap` and native Node `--test --experimental-transform-types --experimental-test-coverage`.
+
 - Derive reserved and accepted kernel kind names from `forme-types`' canonical
   `KINDS` roster, admitting the shipped `TerminalBuffer` kind and preventing
   future manifest/kernel inventory drift.

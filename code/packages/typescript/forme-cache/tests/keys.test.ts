@@ -2,7 +2,7 @@
  * forme-cache — key derivation tests
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import {
   CACHE_KEY_DIGEST_BYTES,
   CACHE_KEY_VERSION,
@@ -27,7 +27,7 @@ function input(overrides: Partial<Parameters<typeof cacheKey>[0]> = {}) {
 describe("cacheKey", () => {
   it("returns a 64-char lower-case hex digest", () => {
     const key = cacheKey(input());
-    expect(key).toMatch(/^[0-9a-f]{64}$/);
+    expect(/^[0-9a-f]{64}$/.test(key)).toBe(true);
     expect(key.length).toBe(CACHE_KEY_DIGEST_BYTES * 2);
   });
 
@@ -82,7 +82,7 @@ describe("cacheKey", () => {
 describe("capabilitySetHash", () => {
   it("returns a 64-char hex digest", () => {
     const h = capabilitySetHash(["storage:read", "network:*"]);
-    expect(h).toMatch(/^[0-9a-f]{64}$/);
+    expect(/^[0-9a-f]{64}$/.test(h)).toBe(true);
   });
 
   it("empty input is a valid hash (not empty string)", () => {

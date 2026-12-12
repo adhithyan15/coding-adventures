@@ -1,5 +1,10 @@
-import pytest
+from __future__ import annotations
 
+import re
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
 from multi_directed_graph import (
     DuplicateEdgeIdError,
     EdgeNotFoundError,
@@ -35,7 +40,7 @@ def test_rejects_duplicate_edge_ids():
     graph = MultiDirectedGraph[str]()
     graph.add_edge("A", "B", edge_id="w")
 
-    with pytest.raises(DuplicateEdgeIdError):
+    with _raises(DuplicateEdgeIdError):
         graph.add_edge("B", "C", edge_id="w")
 
 
@@ -103,7 +108,7 @@ def test_cycle_detection_and_cycle_errors():
     graph.add_edge("B", "A")
 
     assert graph.has_cycle()
-    with pytest.raises(MultiDirectedGraphCycleError):
+    with _raises(MultiDirectedGraphCycleError):
         graph.topological_sort()
 
 
@@ -123,7 +128,47 @@ def test_removes_nodes_and_incident_edges():
 def test_missing_node_and_edge_raise_specific_errors():
     graph = MultiDirectedGraph[str]()
 
-    with pytest.raises(NodeNotFoundError):
+    with _raises(NodeNotFoundError):
         graph.incoming_edges("missing")
-    with pytest.raises(EdgeNotFoundError):
+    with _raises(EdgeNotFoundError):
         graph.edge("missing")
+
+
+@contextmanager
+def _raises(
+    exc_type: type[BaseException] | tuple[type[BaseException], ...],
+    match: str | None = None,
+) -> Iterator[None]:
+    try:
+        yield
+    except exc_type as exc:
+        if match is not None and not re.search(match, str(exc)):
+            raise AssertionError(
+                f"Pattern {match!r} did not match {str(exc)!r}"
+            ) from exc
+        return
+    raise AssertionError(f"Expected {exc_type} to be raised")
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def build_suite() -> Suite:
+    """Collect all multi-directed-graph tests into one deterministic Suite."""
+    suite = Suite()
+    for name, obj in list(globals().items()):
+        if name.startswith("test_") and callable(obj):
+            suite.add(name, _wrap(obj))
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))

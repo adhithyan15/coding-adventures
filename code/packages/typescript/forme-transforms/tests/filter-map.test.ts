@@ -2,7 +2,7 @@
  * filter-map.test.ts — filter, map, flatMap pure-transform behaviour.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { filter, map, flatMap } from "../src/index.js";
 
 describe("filter", () => {

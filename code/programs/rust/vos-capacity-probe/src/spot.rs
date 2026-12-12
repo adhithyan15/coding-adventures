@@ -201,7 +201,7 @@ pub fn rerun_one_row(
         );
     }
     let v = if timing {
-        compare_verify(rec, &now)
+        compare_verify(rec, &now).differences
     } else {
         compare_rerun(rec, &now)
     };

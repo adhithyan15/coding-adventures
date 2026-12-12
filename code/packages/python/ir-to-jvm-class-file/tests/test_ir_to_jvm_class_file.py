@@ -5,8 +5,16 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-import pytest
-from compiler_ir import IrDataDecl, IrImmediate, IrInstruction, IrLabel, IrOp, IrProgram, IrRegister
+from _harness import raises
+from compiler_ir import (
+    IrDataDecl,
+    IrImmediate,
+    IrInstruction,
+    IrLabel,
+    IrOp,
+    IrProgram,
+    IrRegister,
+)
 from jvm_class_file import parse_class_file
 
 from ir_to_jvm_class_file import (
@@ -16,7 +24,7 @@ from ir_to_jvm_class_file import (
     validate_for_jvm,
     write_class_file,
 )
-from ir_to_jvm_class_file.backend import JvmBackendError, _JVM_SUPPORTED_OPCODES
+from ir_to_jvm_class_file.backend import _JVM_SUPPORTED_OPCODES, JvmBackendError
 
 
 def compile_brainfuck_program(source: str) -> bytes:
@@ -61,8 +69,13 @@ def test_brainfuck_source_compiles_to_parseable_class_file() -> None:
 
 
 def test_nib_source_compiles_to_parseable_class_file() -> None:
+    # The program used to read the static `x`, which nib-ir-compiler silently
+    # lowered as the constant 0 (a wrong value). The compiler now refuses
+    # unresolved names instead (fail closed), so this smoke test keeps the
+    # static declaration but reads a local; it still checks that Nib source
+    # becomes a parseable class file with the runtime helpers.
     parsed = parse_class_file(
-        compile_nib_program("static x: u4 = 7; fn main() { let y: u4 = x; }")
+        compile_nib_program("static x: u4 = 7; fn main() { let y: u4 = 3; }")
     )
 
     assert parsed.this_class_name == "NibProgram"
@@ -84,7 +97,7 @@ def test_write_class_file_uses_classpath_layout() -> None:
 
 
 def test_invalid_class_name_is_rejected() -> None:
-    with pytest.raises(JvmBackendError, match="legal Java binary name"):
+    with raises(JvmBackendError, match="legal Java binary name"):
         lower_ir_to_jvm_class_file(
             program=_simple_program(),
             config=JvmBackendConfig(class_name=".Example"),
@@ -101,7 +114,7 @@ def test_write_class_file_rejects_path_escaping_artifact() -> None:
 
     with (
         tempfile.TemporaryDirectory() as tempdir,
-        pytest.raises(JvmBackendError, match="escapes the requested"),
+        raises(JvmBackendError, match="escapes the requested"),
     ):
         write_class_file(artifact, tempdir)
 
@@ -116,8 +129,13 @@ def test_write_class_file_rejects_symlinked_parent_directory() -> None:
         tempfile.TemporaryDirectory() as tempdir,
         tempfile.TemporaryDirectory() as sink,
     ):
-        os.symlink(sink, Path(tempdir) / "demo")
-        with pytest.raises(JvmBackendError, match="symlinked or invalid directory"):
+        try:
+            os.symlink(sink, Path(tempdir) / "demo")
+        except OSError as exc:
+            if getattr(exc, "winerror", None) == 1314:
+                return
+            raise
+        with raises(JvmBackendError, match="symlinked or invalid directory"):
             write_class_file(artifact, tempdir)
 
 
@@ -125,18 +143,16 @@ def test_large_static_data_is_rejected() -> None:
     program = _simple_program()
     program.add_data(IrDataDecl(label="huge", size=(16 * 1024 * 1024) + 1, init=1))
 
-    with pytest.raises(JvmBackendError, match="Total static data exceeds"):
+    with raises(JvmBackendError, match="Total static data exceeds"):
         lower_ir_to_jvm_class_file(
             program=program,
             config=JvmBackendConfig(class_name="TooMuchData"),
         )
 
 
-@pytest.mark.skipif(
-    "GRAALVM_HOME" not in os.environ,
-    reason="GRAALVM_HOME is not set for local runtime smoke tests",
-)
 def test_generated_brainfuck_class_runs_on_graalvm_java() -> None:
+    if "GRAALVM_HOME" not in os.environ:
+        return
     artifact = lower_ir_to_jvm_class_file(
         program=_brainfuck_ir_for_output_a(),
         config=JvmBackendConfig(class_name="BrainfuckA"),
@@ -156,11 +172,9 @@ def test_generated_brainfuck_class_runs_on_graalvm_java() -> None:
     assert result.stdout == b"A"
 
 
-@pytest.mark.skipif(
-    "GRAALVM_HOME" not in os.environ,
-    reason="GRAALVM_HOME is not set for local runtime smoke tests",
-)
 def test_generated_brainfuck_class_can_build_native_image() -> None:
+    if "GRAALVM_HOME" not in os.environ:
+        return
     artifact = lower_ir_to_jvm_class_file(
         program=_brainfuck_ir_for_output_a(),
         config=JvmBackendConfig(class_name="BrainfuckNativeA"),
@@ -193,11 +207,9 @@ def test_generated_brainfuck_class_can_build_native_image() -> None:
     assert result.stdout == b"A"
 
 
-@pytest.mark.skipif(
-    "GRAALVM_HOME" not in os.environ,
-    reason="GRAALVM_HOME is not set for local runtime smoke tests",
-)
 def test_generated_nib_class_runs_on_graalvm_java_via_driver() -> None:
+    if "GRAALVM_HOME" not in os.environ:
+        return
     artifact = lower_nib_program(
         "fn main() -> u4 { return 7; }",
         "NibReturn",
@@ -226,11 +238,9 @@ def test_generated_nib_class_runs_on_graalvm_java_via_driver() -> None:
     assert result.stdout == b"7"
 
 
-@pytest.mark.skipif(
-    "GRAALVM_HOME" not in os.environ,
-    reason="GRAALVM_HOME is not set for local runtime smoke tests",
-)
 def test_generated_nib_class_can_build_native_image_via_driver() -> None:
+    if "GRAALVM_HOME" not in os.environ:
+        return
     artifact = lower_nib_program(
         "fn main() -> u4 { return 7; }",
         "NibNativeReturn",
@@ -725,7 +735,7 @@ class TestValidateForJvm:
         """lower_ir_to_jvm_class_file must raise JvmBackendError (not silently
         corrupt data) when the IR contains a constant that overflows 32 bits."""
         program = _prog(_instr(IrOp.LOAD_IMM, _reg(1), _imm(5_000_000_000)))
-        with pytest.raises(JvmBackendError, match="pre-flight"):
+        with raises(JvmBackendError, match="pre-flight"):
             lower_ir_to_jvm_class_file(program, JvmBackendConfig(class_name="Bad"))
 
     def test_compile_raises_on_unsupported_syscall(self) -> None:
@@ -735,7 +745,7 @@ class TestValidateForJvm:
             _instr(IrOp.SYSCALL, _imm(42), _reg(0)),
             _instr(IrOp.HALT),
         )
-        with pytest.raises(JvmBackendError, match="pre-flight"):
+        with raises(JvmBackendError, match="pre-flight"):
             lower_ir_to_jvm_class_file(program, JvmBackendConfig(class_name="Bad"))
 
 
@@ -843,7 +853,7 @@ class TestPhase2bMultiClass:
             JVMMultiClassArtifact,
         )
         empty = JVMMultiClassArtifact(classes=())
-        with pytest.raises(JvmBackendError, match="at least the main"):
+        with raises(JvmBackendError, match="at least the main"):
             _ = empty.main
 
 
@@ -871,16 +881,9 @@ def _java_available_for_jar() -> bool:
 
 
 _JAVA_AVAILABLE = _java_available_for_jar()
-_skip_if_no_java = pytest.mark.skipif(
-    not _JAVA_AVAILABLE,
-    reason="java not on PATH — skipping real-java JAR conformance test",
-)
 
 
-@_skip_if_no_java
-def test_phase2b_jar_with_closure_interface_loads_under_real_java(
-    tmp_path: pytest.TempPathFactory,
-) -> None:
+def test_phase2b_jar_with_closure_interface_loads_under_real_java() -> None:
     """Pack the main user class + ``Closure`` interface into a JAR
     and prove that real ``java -jar`` loads both classes (the
     interface side via ``Class.forName`` from main).
@@ -891,6 +894,8 @@ def test_phase2b_jar_with_closure_interface_loads_under_real_java(
     2c can then add MAKE_CLOSURE / APPLY_CLOSURE lowering on top
     without re-litigating the basic load path.
     """
+    if not _JAVA_AVAILABLE:
+        return
     import subprocess
     from pathlib import Path
 
@@ -931,16 +936,17 @@ def test_phase2b_jar_with_closure_interface_loads_under_real_java(
     manifest = JarManifest(main_class=main_class_name)
     jar_bytes = write_jar(classes, manifest)
 
-    jar_path = Path(tmp_path) / "phase2b.jar"
-    jar_path.write_bytes(jar_bytes)
+    with tempfile.TemporaryDirectory() as tmpdir:
+        jar_path = Path(tmpdir) / "phase2b.jar"
+        jar_path.write_bytes(jar_bytes)
 
-    result = subprocess.run(
-        ["java", "-jar", str(jar_path)],
-        capture_output=True,
-        text=True,
-        timeout=15,
-        check=False,
-    )
+        result = subprocess.run(
+            ["java", "-jar", str(jar_path)],
+            capture_output=True,
+            text=True,
+            timeout=15,
+            check=False,
+        )
 
     # The main class halts cleanly (returncode 0); a malformed
     # Closure interface .class would surface as ClassFormatError /
@@ -1075,6 +1081,7 @@ class TestPhase2cClosureLowering:
         the layout is well-formed.
         """
         from jvm_class_file import parse_class_file
+
         from ir_to_jvm_class_file import build_closure_subclass_artifact
         artifact = build_closure_subclass_artifact("_lambda_0", num_free=2)
         cf = parse_class_file(artifact.class_bytes)
@@ -1098,6 +1105,7 @@ class TestPhase2cClosureLowering:
         """A function-value-style closure (no captures) still emits
         a valid Closure subclass — empty-field-list, ()V ctor."""
         from jvm_class_file import parse_class_file
+
         from ir_to_jvm_class_file import build_closure_subclass_artifact
         artifact = build_closure_subclass_artifact("_lambda_0", num_free=0)
         cf = parse_class_file(artifact.class_bytes)
@@ -1126,7 +1134,7 @@ class TestPhase2cClosureLowering:
             )
         )
         program.add_instruction(IrInstruction(IrOp.HALT, []))
-        with pytest.raises(JvmBackendError, match=r"closure region"):
+        with raises(JvmBackendError, match=r"closure region"):
             lower_ir_to_jvm_class_file(
                 program,
                 JvmBackendConfig(
@@ -1152,7 +1160,7 @@ class TestPhase2cClosureLowering:
             )
         )
         program.add_instruction(IrInstruction(IrOp.HALT, []))
-        with pytest.raises(JvmBackendError, match=r"num_captured=2"):
+        with raises(JvmBackendError, match=r"num_captured=2"):
             lower_ir_to_jvm_class_file(
                 program,
                 JvmBackendConfig(
@@ -1183,10 +1191,7 @@ class TestPhase2cClosureLowering:
         assert b"\xb9" in artifact.main.class_bytes
 
 
-@_skip_if_no_java
-def test_phase2c_make_adder_closure_returns_42_on_real_java(
-    tmp_path: pytest.TempPathFactory,
-) -> None:
+def test_phase2c_make_adder_closure_returns_42_on_real_java() -> None:
     """Headline JVM02 Phase 2c.5 end-to-end:
     ``((make-adder 7) 35) → 42`` on real ``java -jar``.
 
@@ -1209,6 +1214,8 @@ def test_phase2c_make_adder_closure_returns_42_on_real_java(
     * SYSCALL 1 prints r1 (= 42) as a byte; ``stdout == b'*'``
       (= 42 = 0x2a).
     """
+    if not _JAVA_AVAILABLE:
+        return
     import subprocess
     from pathlib import Path
 
@@ -1270,12 +1277,13 @@ def test_phase2c_make_adder_closure_returns_42_on_real_java(
     jar_bytes = write_jar(
         classes, JarManifest(main_class="MakeAdderMain"),
     )
-    jar_path = Path(tmp_path) / "make_adder.jar"
-    jar_path.write_bytes(jar_bytes)
-    result = subprocess.run(
-        ["java", "-jar", str(jar_path)],
-        capture_output=True, timeout=15, check=False,
-    )
+    with tempfile.TemporaryDirectory() as tmpdir:
+        jar_path = Path(tmpdir) / "make_adder.jar"
+        jar_path.write_bytes(jar_bytes)
+        result = subprocess.run(
+            ["java", "-jar", str(jar_path)],
+            capture_output=True, timeout=15, check=False,
+        )
     assert result.stdout == b"*", (
         f"closure pipeline broke at runtime.\n"
         f"  stdout: {result.stdout!r}\n"
@@ -1333,6 +1341,7 @@ class TestPhase2c5TypedPool:
         """The main class gains an ``Object[] __ca_objregs`` field
         when at least one closure is declared."""
         from jvm_class_file import parse_class_file
+
         from ir_to_jvm_class_file import lower_ir_to_jvm_classes
         artifact = lower_ir_to_jvm_classes(
             self._make_adder_program(), self._config(),
@@ -1364,6 +1373,7 @@ class TestPhase2c5TypedPool:
         it from a different package.  Its descriptor is widened to
         ``(II)I`` (1 capture + 1 explicit arg)."""
         from jvm_class_file import parse_class_file
+
         from ir_to_jvm_class_file import lower_ir_to_jvm_classes
         artifact = lower_ir_to_jvm_classes(
             self._make_adder_program(), self._config(),
@@ -1642,7 +1652,7 @@ class TestHeapOpLowering:
         program = self._make_main_only_program([
             IrInstruction(IrOp.MAKE_CONS, [IrRegister(1)]),  # missing 2 ops
         ])
-        with pytest.raises(JvmBackendError, match=r"MAKE_CONS expects"):
+        with raises(JvmBackendError, match=r"MAKE_CONS expects"):
             lower_ir_to_jvm_classes(
                 program, JvmBackendConfig(class_name="Bad"),
             )
@@ -1650,19 +1660,20 @@ class TestHeapOpLowering:
 
 # Real-java end-to-end — list-of-ints length.
 
-requires_java = pytest.mark.skipif(
-    subprocess.call(
-        ["java", "-version"],
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-    ) != 0
-    if os.environ.get("CODING_ADVENTURES_REQUIRE_JAVA") != "1"
-    else False,
-    reason="java runtime not available",
-)
+
+def _has_real_java_for_length() -> bool:
+    if os.environ.get("CODING_ADVENTURES_REQUIRE_JAVA") == "1":
+        return True
+    return (
+        subprocess.call(
+            ["java", "-version"],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        == 0
+    )
 
 
-@requires_java
 def test_real_java_list_of_ints_length() -> None:
     """Hand-written IR for the program::
 
@@ -1683,6 +1694,8 @@ def test_real_java_list_of_ints_length() -> None:
         a classpath here for simplicity since the test doesn't
         depend on Main-Class manifest semantics).
     """
+    if not _has_real_java_for_length():
+        return
     from ir_to_jvm_class_file import (
         JvmBackendConfig,
         lower_ir_to_jvm_classes,

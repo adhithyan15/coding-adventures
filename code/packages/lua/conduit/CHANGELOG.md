@@ -7,6 +7,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- Ported all five test files (`test_halt.lua`, `test_request.lua`, `test_handler_context.lua`, `test_application.lua`, `test_server.lua`) from `busted` to `coding_adventures.test_bootstrap` (`Harness.Suite`, `Expect.expect`, TAP v14 output) and updated `BUILD`, `BUILD_windows`, `tools/run-tests.ps1`, and `README.md` to declare `deps=lua/test_bootstrap` and run `luac -p` + `lua`.
+
 ### Changed — Windows build
 
 - `BUILD_windows` now runs `tools\run-tests.ps1`, which builds the extension, installs

@@ -1,4 +1,21 @@
+from __future__ import annotations
+
+from collections.abc import Callable
+
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
+
 from avl_tree import AVLNode, AVLTree
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    def _body(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _body
 
 
 def test_rotations_rebalance_the_tree() -> None:
@@ -86,3 +103,21 @@ def test_delete_with_nested_successor_and_order_branches() -> None:
     assert tree.kth_smallest(1) == 3
     assert tree.kth_smallest(6) == 9
     assert tree.rank(5) == 1
+
+
+def build_suite() -> Suite:
+    """Register all AVL tree tests on a deterministic TAP v14 Suite."""
+    suite = Suite()
+    for fn in (
+        test_rotations_rebalance_the_tree,
+        test_search_and_order_statistics_work,
+        test_edge_cases_and_duplicates,
+        test_double_rotations_and_validation_failures,
+        test_delete_with_nested_successor_and_order_branches,
+    ):
+        suite.add(f"avl-tree/{fn.__name__}", _wrap(fn))
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))

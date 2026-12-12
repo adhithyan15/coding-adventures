@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { BSTNode, BinarySearchTree } from "../src/index";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
+import { BSTNode, BinarySearchTree } from "../src/index.js";
 
 function populated(): BinarySearchTree<number> {
   let tree = BinarySearchTree.empty<number>();

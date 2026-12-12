@@ -8,7 +8,7 @@
  * and produce NEWLINE tokens (indentation mode is active).
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { tokenizePython, SUPPORTED_VERSIONS } from "../src/tokenizer.js";
 
 // ---------------------------------------------------------------------------

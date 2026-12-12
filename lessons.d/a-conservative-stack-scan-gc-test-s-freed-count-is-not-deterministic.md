@@ -1,3 +1,7 @@
+---
+category: Testing & coverage
+---
+
 # A conservative-stack-scan GC test's "freed" count is not deterministic in a debug build — assert on a non-conservative signal instead (gc-core-capi, AOT00-T8)
 
 Writing a capi-level test for the new `__gc_collect_minor_precise` entry (AOT00-T8,

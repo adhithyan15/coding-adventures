@@ -7,7 +7,7 @@ These tests cover the wrapper's contract — bounds checks, fuel cap,
 
 from __future__ import annotations
 
-import pytest
+from _bootstrap_helpers import raises
 from interpreter_ir import IIRModule
 
 from brainfuck_iir_compiler import BrainfuckError, BrainfuckVM
@@ -37,16 +37,16 @@ def test_jit_false_default() -> None:
 
 
 def test_invalid_tape_size_rejected() -> None:
-    with pytest.raises(ValueError):
+    with raises(ValueError):
         BrainfuckVM(tape_size=0)
-    with pytest.raises(ValueError):
+    with raises(ValueError):
         BrainfuckVM(tape_size=-1)
 
 
 def test_invalid_max_steps_rejected() -> None:
-    with pytest.raises(ValueError):
+    with raises(ValueError):
         BrainfuckVM(max_steps=0)
-    with pytest.raises(ValueError):
+    with raises(ValueError):
         BrainfuckVM(max_steps=-5)
 
 
@@ -79,7 +79,7 @@ def test_pointer_walking_off_right_edge_raises() -> None:
     vm = BrainfuckVM(tape_size=4)
     # Move the pointer right 5 times, then store — the store at position
     # 4 (out of [0, 4)) must raise.
-    with pytest.raises(BrainfuckError) as excinfo:
+    with raises(BrainfuckError) as excinfo:
         vm.run(">>>>+")
     assert "out of bounds" in str(excinfo.value)
 
@@ -88,7 +88,7 @@ def test_pointer_walking_off_left_edge_raises_on_store() -> None:
     vm = BrainfuckVM(tape_size=8)
     # Move left from cell 0; the read returns 0 (lazy infinite tape) but
     # the subsequent store to addr=-1 must raise.
-    with pytest.raises(BrainfuckError):
+    with raises(BrainfuckError):
         vm.run("<+")
 
 
@@ -108,7 +108,7 @@ def test_max_steps_terminates_runaway_loop() -> None:
     # `+[]` is the canonical infinite loop (cell stays nonzero forever).
     # max_steps caps the number of label crossings.
     vm = BrainfuckVM(max_steps=50)
-    with pytest.raises(BrainfuckError) as excinfo:
+    with raises(BrainfuckError) as excinfo:
         vm.run("+[]")
     assert "max_steps" in str(excinfo.value)
 

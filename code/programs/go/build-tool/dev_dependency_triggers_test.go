@@ -1,13 +1,12 @@
 package main
 
 import (
-	"path/filepath"
 	"reflect"
 	"runtime"
 	"testing"
 
 	directedgraph "github.com/adhithyan15/coding-adventures/code/packages/go/directed-graph"
-	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/discovery"
+	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/hasher"
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/resolver"
 )
 
@@ -118,14 +117,7 @@ func TestWithDevDependentsEdgeCases(t *testing.T) {
 // artifact builder. Before dev-dependency triggers, neither was selected.
 func TestRealRepositoryEmitterChangeSelectsMosaicSuites(t *testing.T) {
 	root := toolchainFixtureRepoRoot(t)
-	packages, err := discovery.DiscoverPackages(filepath.Join(root, "code"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	graph, triggers, err := resolver.ResolveWithTestTriggers(packages)
-	if err != nil {
-		t.Fatalf("the repository's Cargo dev-dependency tables must all be readable: %v", err)
-	}
+	packages, graph, triggers := repositoryTriggerSnapshotFor(t)
 	if _, err := graph.IndependentGroups(); err != nil {
 		t.Fatalf("the build graph must stay acyclic: %v", err)
 	}
@@ -165,14 +157,7 @@ func TestRealRepositoryEmitterChangeSelectsMosaicSuites(t *testing.T) {
 // to engram-core is linked into engram-app's tests, so it must select it.
 func TestRealRepositoryOrphanCrateDependenciesAreFollowed(t *testing.T) {
 	root := toolchainFixtureRepoRoot(t)
-	packages, err := discovery.DiscoverPackages(filepath.Join(root, "code"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	graph, triggers, err := resolver.ResolveWithTestTriggers(packages)
-	if err != nil {
-		t.Fatal(err)
-	}
+	packages, graph, triggers := repositoryTriggerSnapshotFor(t)
 	changedFile := "code/packages/rust/engram-core/src/lib.rs"
 	changed, err := changedPackageRootsForPlatformAndLanguage([]string{changedFile}, packages, root, runtime.GOOS, "all")
 	if err != nil {
@@ -181,4 +166,67 @@ func TestRealRepositoryOrphanCrateDependenciesAreFollowed(t *testing.T) {
 	if !affectedForGraphWithTriggers(graph, triggers, changed, nil, false)["mosaic/programs/engram-app"] {
 		t.Fatalf("mosaic/programs/engram-app must be affected by a change to %s", changedFile)
 	}
+}
+
+// TestCRCOracleFollowsItsRealGeneratorDependency pins the external tool used by
+// the Python CRC checker's regenerated-model control. Toolchain availability is
+// not a package dependency: the real graph must select the Python consumer and
+// its dependency hash must include the generator package.
+func TestCRCOracleFollowsItsRealGeneratorDependency(t *testing.T) {
+	root := toolchainFixtureRepoRoot(t)
+	packages, graph, _ := repositoryTriggerSnapshotFor(t)
+	const oracle = "python/warrant-oracle"
+	const generator = "rust/warrant-corpus-gen"
+
+	predecessors, err := graph.Predecessors(oracle)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !crcContainsString(predecessors, generator) || !crcContainsString(predecessors, "python/test-bootstrap") {
+		t.Fatalf("%s direct dependencies = %v, want generator and existing bootstrap", oracle, predecessors)
+	}
+
+	changed, err := changedPackageRootsForPlatformAndLanguage(
+		[]string{"code/packages/rust/warrant-corpus-gen/src/cli.rs"}, packages, root, runtime.GOOS, "all",
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !changed[generator] || changed[oracle] {
+		t.Fatalf("source change roots = %v, want generator root and Python selected through graph", changed)
+	}
+	selected := affectedForGraph(graph, changed, nil, false)
+	if !selected[oracle] {
+		t.Fatalf("generator source change did not select dependent Python checker: %v", selected)
+	}
+
+	// Hold all other package hashes fixed and change only the generator hash.
+	// The oracle's dependency hash must move because the resolver included the
+	// edge in its transitive hash closure.
+	packageHashes := make(map[string]string, len(graph.Nodes()))
+	for _, name := range graph.Nodes() {
+		packageHashes[name] = "fixed-package-hash"
+	}
+	packageHashes[generator] = "generator-hash-a"
+	depsA, err := hasher.HashDeps(oracle, graph, packageHashes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	packageHashes[generator] = "generator-hash-b"
+	depsB, err := hasher.HashDeps(oracle, graph, packageHashes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if depsA == depsB {
+		t.Fatalf("changing %s hash left %s dependency hash unchanged: %s", generator, oracle, depsA)
+	}
+}
+
+func crcContainsString(values []string, want string) bool {
+	for _, value := range values {
+		if value == want {
+			return true
+		}
+	}
+	return false
 }

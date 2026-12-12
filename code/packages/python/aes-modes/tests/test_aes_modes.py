@@ -8,7 +8,7 @@ test vectors that every AES implementation must pass.
 
 from __future__ import annotations
 
-import pytest
+from collections.abc import Callable
 
 from coding_adventures_aes_modes import (
     cbc_decrypt,
@@ -21,6 +21,14 @@ from coding_adventures_aes_modes import (
     gcm_encrypt,
     pkcs7_pad,
     pkcs7_unpad,
+)
+from coding_adventures_test_bootstrap import (
+    PASS,
+    Ctx,
+    HarnessVerdict,
+    Suite,
+    expect,
+    run_main,
 )
 
 # =============================================================================
@@ -41,6 +49,17 @@ NIST_PLAINTEXT_BLOCKS = [
     bytes.fromhex("30c81c46a35ce411e5fbc1191a0a52ef"),
     bytes.fromhex("f69f2445df4f9b17ad2b417be66c3710"),
 ]
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    def _body(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _body
 
 
 # =============================================================================
@@ -86,26 +105,30 @@ class TestPKCS7Padding:
 
     def test_unpad_invalid_empty(self) -> None:
         """Unpadding empty data raises ValueError."""
-        with pytest.raises(ValueError, match="not a positive multiple"):
-            pkcs7_unpad(b"")
+        expect(lambda: pkcs7_unpad(b"")).to_raise(
+            ValueError, "not a positive multiple"
+        )
 
     def test_unpad_invalid_length(self) -> None:
         """Unpadding data with wrong length raises ValueError."""
-        with pytest.raises(ValueError, match="not a positive multiple"):
-            pkcs7_unpad(b"hello")  # Not a multiple of 16
+        expect(lambda: pkcs7_unpad(b"hello")).to_raise(
+            ValueError, "not a positive multiple"
+        )  # Not a multiple of 16
 
     def test_unpad_invalid_padding_value(self) -> None:
         """Unpadding with mismatched padding bytes raises ValueError."""
         # Last byte says 3, but padding bytes don't match
         bad = b"0123456789abc" + bytes([3, 2, 3])
-        with pytest.raises(ValueError, match="Invalid PKCS#7 padding"):
-            pkcs7_unpad(bad)
+        expect(lambda: pkcs7_unpad(bad)).to_raise(
+            ValueError, "Invalid PKCS#7 padding"
+        )
 
     def test_unpad_zero_padding_value(self) -> None:
         """Padding value of 0 is invalid."""
         bad = b"0123456789abcde" + b"\x00"
-        with pytest.raises(ValueError, match="Invalid PKCS#7 padding"):
-            pkcs7_unpad(bad)
+        expect(lambda: pkcs7_unpad(bad)).to_raise(
+            ValueError, "Invalid PKCS#7 padding"
+        )
 
 
 # =============================================================================
@@ -155,8 +178,7 @@ class TestECBMode:
 
     def test_ecb_decrypt_invalid_length(self) -> None:
         """Decrypting non-block-aligned data raises ValueError."""
-        with pytest.raises(ValueError):
-            ecb_decrypt(b"short", NIST_KEY)
+        expect(lambda: ecb_decrypt(b"short", NIST_KEY)).to_raise(ValueError)
 
     def test_ecb_various_lengths(self) -> None:
         """ECB handles various plaintext lengths correctly."""
@@ -217,13 +239,15 @@ class TestCBCMode:
 
     def test_cbc_invalid_iv_length(self) -> None:
         """IV must be exactly 16 bytes."""
-        with pytest.raises(ValueError, match="IV must be 16 bytes"):
-            cbc_encrypt(b"test", NIST_KEY, b"short")
+        expect(lambda: cbc_encrypt(b"test", NIST_KEY, b"short")).to_raise(
+            ValueError, "IV must be 16 bytes"
+        )
 
     def test_cbc_decrypt_invalid_iv_length(self) -> None:
         """Decrypt also validates IV length."""
-        with pytest.raises(ValueError, match="IV must be 16 bytes"):
-            cbc_decrypt(b"\x00" * 16, NIST_KEY, b"short")
+        expect(lambda: cbc_decrypt(b"\x00" * 16, NIST_KEY, b"short")).to_raise(
+            ValueError, "IV must be 16 bytes"
+        )
 
     def test_cbc_empty_plaintext(self) -> None:
         """Encrypting empty plaintext works with CBC."""
@@ -307,8 +331,9 @@ class TestCTRMode:
 
     def test_ctr_invalid_nonce_length(self) -> None:
         """Nonce must be exactly 12 bytes."""
-        with pytest.raises(ValueError, match="Nonce must be 12 bytes"):
-            ctr_encrypt(b"test", NIST_KEY, b"short")
+        expect(lambda: ctr_encrypt(b"test", NIST_KEY, b"short")).to_raise(
+            ValueError, "Nonce must be 12 bytes"
+        )
 
     def test_ctr_empty_plaintext(self) -> None:
         """Encrypting empty plaintext returns empty ciphertext."""
@@ -427,8 +452,9 @@ class TestGCMMode:
 
         # Flip a bit in the ciphertext
         tampered = bytes([ct[0] ^ 1]) + ct[1:]
-        with pytest.raises(ValueError, match="tag mismatch"):
-            gcm_decrypt(tampered, self.GCM_KEY, self.GCM_IV, b"", tag)
+        expect(lambda: gcm_decrypt(tampered, self.GCM_KEY, self.GCM_IV, b"", tag)).to_raise(
+            ValueError, "tag mismatch"
+        )
 
     def test_gcm_tampered_aad_detected(self) -> None:
         """Modifying the AAD causes authentication failure."""
@@ -436,8 +462,9 @@ class TestGCMMode:
         aad = b"metadata"
         ct, tag = gcm_encrypt(plaintext, self.GCM_KEY, self.GCM_IV, aad)
 
-        with pytest.raises(ValueError, match="tag mismatch"):
-            gcm_decrypt(ct, self.GCM_KEY, self.GCM_IV, b"wrong", tag)
+        expect(lambda: gcm_decrypt(ct, self.GCM_KEY, self.GCM_IV, b"wrong", tag)).to_raise(
+            ValueError, "tag mismatch"
+        )
 
     def test_gcm_tampered_tag_detected(self) -> None:
         """A wrong tag causes authentication failure."""
@@ -445,8 +472,9 @@ class TestGCMMode:
         ct, tag = gcm_encrypt(plaintext, self.GCM_KEY, self.GCM_IV)
 
         bad_tag = bytes([tag[0] ^ 1]) + tag[1:]
-        with pytest.raises(ValueError, match="tag mismatch"):
-            gcm_decrypt(ct, self.GCM_KEY, self.GCM_IV, b"", bad_tag)
+        expect(lambda: gcm_decrypt(ct, self.GCM_KEY, self.GCM_IV, b"", bad_tag)).to_raise(
+            ValueError, "tag mismatch"
+        )
 
     def test_gcm_empty_plaintext(self) -> None:
         """GCM works with empty plaintext (authentication-only mode)."""
@@ -459,13 +487,15 @@ class TestGCMMode:
 
     def test_gcm_invalid_iv_length(self) -> None:
         """IV must be exactly 12 bytes."""
-        with pytest.raises(ValueError, match="IV must be 12 bytes"):
-            gcm_encrypt(b"test", self.GCM_KEY, b"short")
+        expect(lambda: gcm_encrypt(b"test", self.GCM_KEY, b"short")).to_raise(
+            ValueError, "IV must be 12 bytes"
+        )
 
     def test_gcm_invalid_tag_length(self) -> None:
         """Tag must be exactly 16 bytes for decryption."""
-        with pytest.raises(ValueError, match="Tag must be 16 bytes"):
-            gcm_decrypt(b"test", self.GCM_KEY, self.GCM_IV, b"", b"short")
+        expect(
+            lambda: gcm_decrypt(b"test", self.GCM_KEY, self.GCM_IV, b"", b"short")
+        ).to_raise(ValueError, "Tag must be 16 bytes")
 
     def test_gcm_nist_test_case_2(self) -> None:
         """NIST GCM Test Case 2: AES-128, 12-byte IV, no AAD, zero-length plaintext.
@@ -482,3 +512,19 @@ class TestGCMMode:
         ct, tag = gcm_encrypt(b"", key, iv)
         assert ct == b""
         assert tag == bytes.fromhex("58e2fccefa7e3061367f1d57a4e7455a")
+
+
+def build_suite() -> Suite:
+    """Register all AES mode tests on a deterministic TAP v14 Suite."""
+    suite = Suite()
+    for cls in (TestPKCS7Padding, TestECBMode, TestCBCMode, TestCTRMode, TestGCMMode):
+        instance = cls()
+        prefix = cls.__name__
+        for attr in dir(instance):
+            if attr.startswith("test_"):
+                suite.add(f"{prefix}/{attr}", _wrap(getattr(instance, attr)))
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))

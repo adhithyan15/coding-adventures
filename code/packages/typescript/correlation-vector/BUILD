@@ -1,2 +1,15 @@
-cd ../directed-graph && npm ci --silent && cd ../state-machine && npm ci --silent && cd ../cli-builder && npm ci --silent && cd ../lexer && npm ci --silent && cd ../parser && npm ci --silent && cd ../json-lexer && npm ci --silent && cd ../json-parser && npm ci --silent && cd ../json-value && npm ci --silent && cd ../json-serializer && npm ci --silent && cd ../correlation-vector && npm ci --silent && npx vitest run --coverage
-cd ../directed-graph && npm ci --silent && cd ../state-machine && npm ci --silent && cd ../grammar-tools && npm ci --silent && cd ../lexer && npm ci --silent && cd ../parser && npm ci --silent && cd ../json-lexer && npm ci --silent && cd ../json-parser && npm ci --silent && cd ../json-value && npm ci --silent && cd ../json-serializer && npm ci --silent && cd ../correlation-vector && npm ci --silent && npx vitest run --coverage
+npm ci --prefix ../test-bootstrap --silent
+npm run build --prefix ../test-bootstrap
+npm ci --prefix ../directed-graph --silent
+npm ci --prefix ../state-machine --silent
+npm ci --prefix ../cli-builder --silent
+npm ci --prefix ../grammar-tools --silent
+npm ci --prefix ../lexer --silent
+npm ci --prefix ../parser --silent
+npm ci --prefix ../json-lexer --silent
+npm ci --prefix ../json-parser --silent
+npm ci --prefix ../json-value --silent
+npm ci --prefix ../json-serializer --silent
+npm ci --quiet
+npm run build
+npm test

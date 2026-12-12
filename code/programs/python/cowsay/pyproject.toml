@@ -16,6 +16,3 @@ select = ["E", "W", "F", "I", "UP", "B", "SIM", "ANN"]
 # is fully annotated.
 "main.py" = ["ANN"]
 "tests/*" = ["ANN"]
-
-[tool.pytest.ini_options]
-testpaths = ["tests"]

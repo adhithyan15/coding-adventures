@@ -1,0 +1,19 @@
+module github.com/adhithyan15/coding-adventures/code/packages/go/storage-bplus-leaf-page
+
+go 1.26
+
+require (
+	github.com/adhithyan15/coding-adventures/code/packages/go/storage-key-value-record v0.0.0
+	github.com/adhithyan15/coding-adventures/code/packages/go/storage-page-layout v0.0.0
+	github.com/adhithyan15/coding-adventures/code/packages/go/storage-slotted-page v0.0.0
+)
+
+require github.com/adhithyan15/coding-adventures/code/packages/go/block-device-contract v0.0.0 // indirect
+
+replace github.com/adhithyan15/coding-adventures/code/packages/go/storage-key-value-record => ../storage-key-value-record
+
+replace github.com/adhithyan15/coding-adventures/code/packages/go/storage-page-layout => ../storage-page-layout
+
+replace github.com/adhithyan15/coding-adventures/code/packages/go/storage-slotted-page => ../storage-slotted-page
+
+replace github.com/adhithyan15/coding-adventures/code/packages/go/block-device-contract => ../block-device-contract

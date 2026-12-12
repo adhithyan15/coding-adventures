@@ -1,8 +1,7 @@
 """Parameter binding — unit-level coverage for ``binding.substitute``."""
 
-import pytest
-
 import mini_sqlite
+from _harness import raises
 from mini_sqlite.binding import substitute
 
 
@@ -41,12 +40,12 @@ def test_placeholders_inside_block_comments_are_ignored():
 
 
 def test_too_few_params():
-    with pytest.raises(mini_sqlite.ProgrammingError):
+    with raises(mini_sqlite.ProgrammingError):
         substitute("VALUES (?, ?)", (1,))
 
 
 def test_too_many_params():
-    with pytest.raises(mini_sqlite.ProgrammingError):
+    with raises(mini_sqlite.ProgrammingError):
         substitute("VALUES (?)", (1, 2))
 
 
@@ -82,7 +81,7 @@ def test_bytes_subclass_cannot_inject_via_hex():
 
 
 def test_unsupported_type():
-    with pytest.raises(mini_sqlite.ProgrammingError):
+    with raises(mini_sqlite.ProgrammingError):
         substitute("VALUES (?)", (object(),))
 
 
@@ -114,7 +113,7 @@ def test_str_subclass_cannot_inject_via_replace():
 
 def test_non_finite_floats_rejected():
     for bad in (float("inf"), float("-inf"), float("nan")):
-        with pytest.raises(mini_sqlite.ProgrammingError):
+        with raises(mini_sqlite.ProgrammingError):
             substitute("VALUES (?)", (bad,))
 
 
@@ -148,7 +147,7 @@ class TestNamedParameters:
         assert out == "SELECT 1"
 
     def test_missing_key_raises(self):
-        with pytest.raises(mini_sqlite.ProgrammingError, match=":missing"):
+        with raises(mini_sqlite.ProgrammingError, match=":missing"):
             substitute("SELECT :missing", {"x": 1})
 
     def test_named_inside_string_literal_is_ignored(self):
@@ -185,21 +184,21 @@ class TestNamedParameters:
 
     def test_leading_digit_with_mapping_raises(self):
         """``:1`` is numeric style — using it with a Mapping raises."""
-        with pytest.raises(mini_sqlite.ProgrammingError, match="numeric"):
+        with raises(mini_sqlite.ProgrammingError, match="numeric"):
             substitute("SELECT :1", {})
 
     def test_qmark_with_mapping_raises(self):
-        with pytest.raises(mini_sqlite.ProgrammingError, match="mapping"):
+        with raises(mini_sqlite.ProgrammingError, match="mapping"):
             substitute("SELECT ?", {"x": 1})
 
     def test_named_with_sequence_raises(self):
-        with pytest.raises(mini_sqlite.ProgrammingError, match="not a mapping"):
+        with raises(mini_sqlite.ProgrammingError, match="not a mapping"):
             substitute("SELECT :x", (1,))
 
     def test_mixed_paramstyles_raise(self):
         # Order :name then ? with a mapping: :name binds first, then ? hits
         # the "cannot mix" check before the wrong-container check.
-        with pytest.raises(mini_sqlite.ProgrammingError, match="mix"):
+        with raises(mini_sqlite.ProgrammingError, match="mix"):
             substitute("SELECT :x, ?", {"x": 1})
 
     def test_named_value_types(self):
@@ -248,12 +247,12 @@ class TestNumericParameters:
         assert out == "SELECT 5"
 
     def test_out_of_range_raises(self):
-        with pytest.raises(mini_sqlite.ProgrammingError, match="out of range"):
+        with raises(mini_sqlite.ProgrammingError, match="out of range"):
             substitute("SELECT :3", (1, 2))
 
     def test_zero_index_raises(self):
         """Numeric style is 1-indexed; ``:0`` is invalid."""
-        with pytest.raises(mini_sqlite.ProgrammingError, match="1-indexed"):
+        with raises(mini_sqlite.ProgrammingError, match="1-indexed"):
             substitute("SELECT :0", (1,))
 
     def test_numeric_inside_string_literal_is_ignored(self):
@@ -279,17 +278,17 @@ class TestNumericParameters:
         assert out == "SELECT 11"  # 1-indexed → parameters[11]
 
     def test_numeric_with_mapping_raises(self):
-        with pytest.raises(mini_sqlite.ProgrammingError, match="numeric"):
+        with raises(mini_sqlite.ProgrammingError, match="numeric"):
             substitute("SELECT :1", {"1": "a"})
 
     def test_numeric_mixed_with_qmark_raises(self):
-        with pytest.raises(mini_sqlite.ProgrammingError, match="mix"):
+        with raises(mini_sqlite.ProgrammingError, match="mix"):
             substitute("SELECT ?, :1", (1, 2))
 
     def test_numeric_mixed_with_named_raises(self):
         # ``:n`` (named) must come first so the mixing check fires before
         # the wrong-container check.
-        with pytest.raises(mini_sqlite.ProgrammingError, match="mix"):
+        with raises(mini_sqlite.ProgrammingError, match="mix"):
             substitute("SELECT :n, :1", {"n": 5})
 
     def test_numeric_value_types(self):

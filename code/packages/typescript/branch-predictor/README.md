@@ -112,5 +112,5 @@ npm install
 ## Running Tests
 
 ```bash
-npx vitest run --coverage
+npm run test:coverage
 ```

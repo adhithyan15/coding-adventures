@@ -2,17 +2,19 @@
 
 from __future__ import annotations
 
+import os
 import pathlib
+import select
 import socket
 import subprocess
 import sys
 import time
+from collections.abc import Iterable
 from dataclasses import dataclass
-from typing import Any, Iterable
+from typing import Any
 from urllib.parse import urlparse
 
 from . import board_vm_native as _native
-
 
 DEFAULT_RUST_WORKSPACE = pathlib.Path(__file__).resolve().parents[4] / "rust"
 DEFAULT_HOST_NAME = "python-board-vm"
@@ -20,6 +22,8 @@ DEFAULT_HOST_NONCE = 0xB0A2D001
 DEFAULT_PROGRAM_ID = 1
 DEFAULT_INSTRUCTION_BUDGET = 12
 DEFAULT_TIMEOUT_MS = 1_000
+DEFAULT_MAX_FRAME_PAYLOAD = 4_096
+MAX_PROTOCOL_FRAME_PAYLOAD = 65_535
 DEFAULT_PICO_RUNTIME_PORT_WAIT_MS = 5_000
 DEFAULT_PICO_RUNTIME_PORT_POLL_MS = 250
 BOOT_POLICIES = {
@@ -53,6 +57,95 @@ GPIO_MODES = {
     **GPIO_READ_MODES,
     "output": 1,
 }
+
+
+class FrameLimitConfigurationError(ValueError):
+    """Raised when a host-local BVM frame payload limit is invalid."""
+
+
+class FrameTooLargeError(OSError):
+    """Raised when a received or outgoing frame exceeds the configured bound."""
+
+
+class UnsupportedTimeoutError(OSError):
+    """Raised when a stream cannot provide the requested bounded-read behavior."""
+
+
+def _validate_max_frame_payload(value: Any) -> int:
+    if (
+        type(value) is bool
+        or not issubclass(type(value), int)
+    ):
+        raise FrameLimitConfigurationError(
+            f"max_frame_payload must be an integer from 1 to {MAX_PROTOCOL_FRAME_PAYLOAD}"
+        )
+    normalized = int.__int__(value)
+    if not 1 <= normalized <= MAX_PROTOCOL_FRAME_PAYLOAD:
+        raise FrameLimitConfigurationError(
+            f"max_frame_payload must be an integer from 1 to {MAX_PROTOCOL_FRAME_PAYLOAD}"
+        )
+    return normalized
+
+
+def _wire_frame_limit(payload_limit: int) -> int:
+    payload_limit = _validate_max_frame_payload(payload_limit)
+    raw_max = 5 + 5 + payload_limit + 2
+    return raw_max + (raw_max + 253) // 254 + 1
+
+
+def _try_wire_payload_length(wire: bytes | bytearray) -> int | None:
+    """Return a payload length from a minimally parsed COBS envelope, if valid."""
+    if not wire or wire[-1] != 0:
+        return None
+    encoded = wire[:-1]
+    raw = bytearray()
+    cursor = 0
+    while cursor < len(encoded):
+        code = encoded[cursor]
+        if code == 0:
+            return None
+        end = cursor + code
+        if end > len(encoded):
+            return None
+        raw.extend(encoded[cursor + 1 : end])
+        cursor = end
+        if code != 0xFF and cursor < len(encoded):
+            raw.append(0)
+
+    if len(raw) < 8:
+        return None
+    length = 0
+    shift = 0
+    cursor = 5
+    for _ in range(5):
+        if cursor >= len(raw) - 2:
+            return None
+        byte = raw[cursor]
+        cursor += 1
+        chunk = byte & 0x7F
+        if shift == 28 and chunk > 0x0F:
+            return None
+        length |= chunk << shift
+        if byte & 0x80 == 0:
+            return length
+        shift += 7
+    return None
+
+
+def _outgoing_payload_length(wire: bytes) -> int:
+    payload_length = _try_wire_payload_length(wire)
+    if payload_length is None:
+        raise ValueError("Rust-built Board VM request has an invalid wire envelope")
+    return payload_length
+
+
+def _snapshot_bounded_response(wire: Any, wire_limit: int) -> bytes:
+    """Bound actual immutable bytes storage before normalizing away overrides."""
+    if not issubclass(type(wire), bytes):
+        raise TypeError("Board VM transport responses must be bytes")
+    if bytes.__len__(wire) > wire_limit:
+        raise FrameTooLargeError("Board VM response exceeded the configured wire-frame limit")
+    return bytes.__getitem__(wire, slice(None))
 
 
 @dataclass(frozen=True)
@@ -468,28 +561,57 @@ class SessionResult:
 class TcpTransport:
     FRAME_DELIMITER = b"\x00"
 
-    def __init__(self, endpoint: str, *, timeout_ms: int = DEFAULT_TIMEOUT_MS):
+    def __init__(
+        self,
+        endpoint: str,
+        *,
+        timeout_ms: int = DEFAULT_TIMEOUT_MS,
+        max_frame_payload: int = DEFAULT_MAX_FRAME_PAYLOAD,
+    ):
         self.endpoint = str(endpoint)
         self.timeout_ms = int(timeout_ms)
+        self.set_max_frame_payload(max_frame_payload)
         self.host, self.port = _parse_tcp_endpoint(self.endpoint)
         self._socket: socket.socket | None = None
+        self._closed_after_failure = False
 
     def transact(self, frame: bytes, timeout_ms: int | None = None) -> bytes:
-        self.write(frame)
+        try:
+            self.write(frame)
+        except OSError:
+            self._close_after_failure()
+            raise
         return self._read_frame(timeout_ms=self.timeout_ms if timeout_ms is None else int(timeout_ms))
 
     def write(self, frame: bytes) -> None:
         try:
-            self._io().sendall(bytes(frame))
+            stream = self._io()
+            stream.settimeout(self.timeout_ms / 1000.0)
+            stream.sendall(bytes(frame))
         except OSError as error:
             raise OSError(f"failed to write Board VM frame to {self.endpoint}: {error}") from error
+
+    def set_max_frame_payload(self, value: int) -> None:
+        self.max_frame_payload = _validate_max_frame_payload(value)
+        self.max_wire_bytes = _wire_frame_limit(self.max_frame_payload)
 
     def close(self) -> None:
         if self._socket is not None:
             self._socket.close()
             self._socket = None
 
+    def _close_after_failure(self) -> None:
+        self._closed_after_failure = True
+        try:
+            self.close()
+        except Exception:  # noqa: BLE001, S110 - preserve the original exchange failure
+            pass
+
     def _io(self) -> socket.socket:
+        if self._closed_after_failure:
+            raise OSError(
+                f"Board VM TCP transport {self.endpoint} is closed after a failed exchange"
+            )
         if self._socket is None:
             try:
                 self._socket = socket.create_connection(
@@ -504,19 +626,34 @@ class TcpTransport:
 
     def _read_frame(self, *, timeout_ms: int) -> bytes:
         stream = self._io()
-        stream.settimeout(timeout_ms / 1000.0)
+        deadline = time.monotonic() + max(0, timeout_ms) / 1000.0
         response = bytearray()
         try:
             while True:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise TimeoutError("response frame deadline expired")
+                stream.settimeout(remaining)
                 byte = stream.recv(1)
+                if time.monotonic() >= deadline:
+                    raise TimeoutError("response frame deadline expired")
                 if not byte:
                     raise OSError(f"Board VM TCP endpoint {self.endpoint} closed")
                 response.extend(byte)
                 if byte == self.FRAME_DELIMITER:
                     return bytes(response)
-        except socket.timeout as error:
+                if len(response) >= self.max_wire_bytes:
+                    raise FrameTooLargeError(
+                        f"Board VM TCP response exceeded {self.max_wire_bytes} wire bytes"
+                    )
+        except TimeoutError as error:
+            self._close_after_failure()
             raise TimeoutError(f"timed out waiting for Board VM response on {self.endpoint}") from error
+        except FrameTooLargeError:
+            self._close_after_failure()
+            raise
         except OSError as error:
+            self._close_after_failure()
             raise OSError(f"failed to read Board VM response from {self.endpoint}: {error}") from error
 
 
@@ -529,15 +666,18 @@ class BluetoothTransport:
         *,
         timeout_ms: int = DEFAULT_TIMEOUT_MS,
         backend: dict[str, Any] | None = None,
+        max_frame_payload: int = DEFAULT_MAX_FRAME_PAYLOAD,
     ):
         self.endpoint = str(endpoint)
         self.timeout_ms = int(timeout_ms)
+        self.set_max_frame_payload(max_frame_payload)
         self.backend = dict(backend or bluetooth_backend(self.endpoint) or {})
         if not self.backend:
             raise ValueError(f"unsupported Board VM Bluetooth endpoint: {self.endpoint}")
         self.stream_path = self.backend.get("stream_path")
         self.native_transport = bool(self.backend.get("native_transport"))
         self._stream: Any = None
+        self._closed_after_failure = False
 
     @property
     def status(self) -> str:
@@ -547,8 +687,16 @@ class BluetoothTransport:
         if self.native_transport:
             return bluetooth_transact(self.endpoint, bytes(frame))
 
-        self.write(frame)
+        try:
+            self.write(frame)
+        except OSError:
+            self._close_after_failure()
+            raise
         return self._read_frame(timeout_ms=self.timeout_ms if timeout_ms is None else int(timeout_ms))
+
+    def set_max_frame_payload(self, value: int) -> None:
+        self.max_frame_payload = _validate_max_frame_payload(value)
+        self.max_wire_bytes = _wire_frame_limit(self.max_frame_payload)
 
     def write(self, frame: bytes) -> None:
         if self.native_transport:
@@ -565,13 +713,26 @@ class BluetoothTransport:
             self._stream.close()
             self._stream = None
 
+    def _close_after_failure(self) -> None:
+        self._closed_after_failure = True
+        try:
+            self.close()
+        except Exception:  # noqa: BLE001, S110 - preserve the original exchange failure
+            pass
+
     def _io(self) -> Any:
+        if self._closed_after_failure:
+            raise OSError(
+                f"Board VM Bluetooth transport {self.endpoint} is closed after a failed exchange"
+            )
         if self._stream is None:
             if self.status != "ready" or not self.stream_path:
                 message = self.backend.get("message") or "Bluetooth backend is not ready"
                 raise OSError(f"failed to open Board VM Bluetooth endpoint {self.endpoint}: {message}")
             try:
-                self._stream = open(str(self.stream_path), "r+b", buffering=0)
+                self._stream = open(  # noqa: SIM115 - owned until BluetoothTransport.close()
+                    str(self.stream_path), "r+b", buffering=0
+                )
             except OSError as error:
                 raise OSError(
                     f"failed to open Board VM Bluetooth stream {self.stream_path}: {error}"
@@ -579,24 +740,103 @@ class BluetoothTransport:
         return self._stream
 
     def _read_frame(self, *, timeout_ms: int) -> bytes:
+        stream = self._io()
+        try:
+            descriptor = stream.fileno()
+            original_blocking = os.get_blocking(descriptor)
+        except (AttributeError, OSError, ValueError) as error:
+            self._close_after_failure()
+            raise UnsupportedTimeoutError(
+                f"Board VM Bluetooth stream {self.endpoint} cannot provide bounded reads"
+            ) from error
+
+        deadline = time.monotonic() + max(0, timeout_ms) / 1000.0
         response = bytearray()
         try:
             while True:
-                byte = self._io().read(1)
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise TimeoutError("response frame deadline expired")
+                try:
+                    readable, _, _ = select.select([descriptor], [], [], remaining)
+                except (OSError, ValueError) as error:
+                    raise UnsupportedTimeoutError(
+                        f"Board VM Bluetooth stream {self.endpoint} cannot wait with a deadline"
+                    ) from error
+                if not readable:
+                    raise TimeoutError("response frame deadline expired")
+                changed_blocking = False
+                try:
+                    if original_blocking:
+                        try:
+                            os.set_blocking(descriptor, False)
+                        except OSError as error:
+                            raise UnsupportedTimeoutError(
+                                f"Board VM Bluetooth stream {self.endpoint} cannot use nonblocking reads"
+                            ) from error
+                        changed_blocking = True
+                    byte = stream.read(1)
+                except BlockingIOError:
+                    continue
+                finally:
+                    if changed_blocking:
+                        os.set_blocking(descriptor, original_blocking)
+                if time.monotonic() >= deadline:
+                    raise TimeoutError("response frame deadline expired")
+                if byte is None:
+                    continue
                 if not byte:
                     raise OSError(f"Board VM Bluetooth endpoint {self.endpoint} closed")
                 response.extend(byte)
                 if byte == self.FRAME_DELIMITER:
                     return bytes(response)
+                if len(response) >= self.max_wire_bytes:
+                    raise FrameTooLargeError(
+                        f"Board VM Bluetooth response exceeded {self.max_wire_bytes} wire bytes"
+                    )
+        except TimeoutError as error:
+            self._close_after_failure()
+            raise TimeoutError(f"timed out waiting for Board VM response on {self.endpoint}") from error
+        except FrameTooLargeError:
+            self._close_after_failure()
+            raise
+        except UnsupportedTimeoutError:
+            self._close_after_failure()
+            raise
         except OSError as error:
+            self._close_after_failure()
             raise OSError(f"failed to read Board VM response from {self.endpoint}: {error}") from error
 
 
+def _validate_raw_module_byte_inputs(code: Any, const_pool: Any) -> None:
+    """Validate actual bytes-like runtime types before taking either snapshot."""
+    for name, value in (("code", code), ("const_pool", const_pool)):
+        if not issubclass(type(value), (bytes, bytearray)):
+            raise TypeError(f"{name} must be bytes or bytearray")
+
+
+def _snapshot_raw_module_bytes(value: bytes | bytearray) -> bytes:
+    """Copy built-in byte storage without dispatching subclass conversion hooks."""
+    if issubclass(type(value), bytes):
+        return bytes.__getitem__(value, slice(None))
+    return bytes(bytearray.__getitem__(value, slice(None)))
+
+
 class Session:
-    def __init__(self, *, next_request_id: int = 1, transport: Any = None, timeout_ms: int = 1000):
+    def __init__(
+        self,
+        *,
+        next_request_id: int = 1,
+        transport: Any = None,
+        timeout_ms: int = 1000,
+        max_frame_payload: int = DEFAULT_MAX_FRAME_PAYLOAD,
+    ):
         self.next_request_id = next_request_id
         self.transport = transport
         self.timeout_ms = timeout_ms
+        self.local_max_frame_payload = _validate_max_frame_payload(max_frame_payload)
+        self.effective_payload_limit = self.local_max_frame_payload
+        self._set_builtin_transport_limit(self.effective_payload_limit)
 
     def hello(self, host_name: str = DEFAULT_HOST_NAME, host_nonce: int = DEFAULT_HOST_NONCE) -> ProtocolResult:
         frame = self._call_native(_native.hello_wire, host_name, host_nonce)
@@ -658,7 +898,10 @@ class Session:
         flags: int = 0,
         const_pool: bytes | bytearray = b"",
     ) -> bytes:
-        return _native.raw_module(flags, max_stack, bytes(code), bytes(const_pool))
+        _validate_raw_module_byte_inputs(code, const_pool)
+        code_bytes = _snapshot_raw_module_bytes(code)
+        const_pool_bytes = _snapshot_raw_module_bytes(const_pool)
+        return _native.raw_module(flags, max_stack, code_bytes, const_pool_bytes)
 
     module = raw_module
 
@@ -1158,18 +1401,65 @@ class Session:
         return bytes(result["frame"])
 
     def _dispatch(self, command: str, frame: bytes) -> ProtocolResult:
+        enforce_limit = self._frame_limit_enabled()
+        if enforce_limit and _outgoing_payload_length(frame) > self.effective_payload_limit:
+            raise FrameTooLargeError(
+                f"outgoing Board VM payload exceeds {self.effective_payload_limit} bytes"
+            )
         response = None
         decoded = None
-        if self.transport is not None:
-            if hasattr(self.transport, "transact"):
-                response = self.transport.transact(frame, timeout_ms=self.timeout_ms)
-            elif hasattr(self.transport, "write"):
-                self.transport.write(frame)
-            else:
-                raise TypeError("Board VM transport must expose transact(frame, timeout_ms=...) or write(frame)")
-        if response is not None:
-            decoded = self.decode_response(response)
+        try:
+            if self.transport is not None:
+                if hasattr(self.transport, "transact"):
+                    response = self.transport.transact(frame, timeout_ms=self.timeout_ms)
+                elif hasattr(self.transport, "write"):
+                    self.transport.write(frame)
+                else:
+                    raise TypeError(
+                        "Board VM transport must expose transact(frame, timeout_ms=...) or write(frame)"
+                    )
+            if response is not None:
+                if enforce_limit:
+                    response = _snapshot_bounded_response(
+                        response,
+                        _wire_frame_limit(self.effective_payload_limit),
+                    )
+                    payload_length = _try_wire_payload_length(response)
+                    if payload_length is not None and payload_length > self.effective_payload_limit:
+                        raise FrameTooLargeError(
+                            f"Board VM response payload exceeds {self.effective_payload_limit} bytes"
+                        )
+                decoded = self.decode_response(response)
+                if enforce_limit and command == "hello" and decoded.get("kind") == "hello_ack":
+                    advertised = int(decoded["payload"]["max_frame_payload"])
+                    if advertised == 0:
+                        raise RuntimeError("HELLO_ACK max_frame_payload must be nonzero")
+                    self.effective_payload_limit = min(self.local_max_frame_payload, advertised)
+                    self._set_builtin_transport_limit(self.effective_payload_limit)
+        except Exception:
+            self._close_builtin_transport_after_failure()
+            raise
         return ProtocolResult(command=command, frame=frame, response=response, decoded_response=decoded)
+
+    def _frame_limit_enabled(self) -> bool:
+        transport_type = type(self.transport)
+        return not (
+            issubclass(transport_type, BluetoothTransport) and self.transport.native_transport
+        )
+
+    def _set_builtin_transport_limit(self, value: int) -> None:
+        transport_type = type(self.transport)
+        if issubclass(transport_type, TcpTransport) or (
+            issubclass(transport_type, BluetoothTransport) and not self.transport.native_transport
+        ):
+            self.transport.set_max_frame_payload(value)
+
+    def _close_builtin_transport_after_failure(self) -> None:
+        transport_type = type(self.transport)
+        if issubclass(transport_type, TcpTransport) or (
+            issubclass(transport_type, BluetoothTransport) and not self.transport.native_transport
+        ):
+            self.transport._close_after_failure()
 
     @staticmethod
     def _ensure_no_extra(words: Iterable[str], command: str) -> None:
@@ -1413,6 +1703,7 @@ class Connection:
         pico_runtime_port_wait_ms: int = DEFAULT_PICO_RUNTIME_PORT_WAIT_MS,
         pico_runtime_port_poll_ms: int = DEFAULT_PICO_RUNTIME_PORT_POLL_MS,
         timeout_ms: int = DEFAULT_TIMEOUT_MS,
+        max_frame_payload: int = DEFAULT_MAX_FRAME_PAYLOAD,
         bluetooth_backend_plan: dict[str, Any] | None = None,
         esp_upload_options: dict[str, Any] | None = None,
         pico_uf2_upload_options: dict[str, Any] | None = None,
@@ -1432,6 +1723,7 @@ class Connection:
         self.pico_runtime_port_wait_ms = int(pico_runtime_port_wait_ms)
         self.pico_runtime_port_poll_ms = int(pico_runtime_port_poll_ms)
         self.timeout_ms = int(timeout_ms)
+        self.max_frame_payload = _validate_max_frame_payload(max_frame_payload)
         self.bluetooth_backend_plan = None if bluetooth_backend_plan is None else dict(bluetooth_backend_plan)
         self.esp_upload_options = dict(esp_upload_options or {})
         self.pico_uf2_upload_options = dict(pico_uf2_upload_options or {})
@@ -1463,6 +1755,7 @@ class Connection:
 
     def session(self, **options: Any) -> Session:
         options.setdefault("transport", self._active_transport())
+        options.setdefault("max_frame_payload", self.max_frame_payload)
         return Session(**options)
 
     def smoke(
@@ -1519,7 +1812,11 @@ class Connection:
                     f"{display_name} requires a Board VM TCP endpoint; "
                     "pass endpoint='tcp://host:port' or choose via='serial'"
                 )
-            self.transport = TcpTransport(self.endpoint, timeout_ms=self.timeout_ms)
+            self.transport = TcpTransport(
+                self.endpoint,
+                timeout_ms=self.timeout_ms,
+                max_frame_payload=self.max_frame_payload,
+            )
             return self.transport
         if self._bluetooth_endpoint_connection():
             if self.endpoint is None or not self.endpoint:
@@ -1532,6 +1829,7 @@ class Connection:
                 self.endpoint,
                 timeout_ms=self.timeout_ms,
                 backend=self.bluetooth_backend_plan,
+                max_frame_payload=self.max_frame_payload,
             )
             return self.transport
         return None
@@ -2207,6 +2505,7 @@ def connect(
     pico_runtime_port: bool = True,
     pico_runtime_port_wait_ms: int = DEFAULT_PICO_RUNTIME_PORT_WAIT_MS,
     pico_runtime_port_poll_ms: int = DEFAULT_PICO_RUNTIME_PORT_POLL_MS,
+    max_frame_payload: int = DEFAULT_MAX_FRAME_PAYLOAD,
     esp_upload_options: dict[str, Any] | None = None,
     pico_uf2_upload_options: dict[str, Any] | None = None,
 ) -> Connection:
@@ -2284,6 +2583,7 @@ def connect(
         pico_runtime_port_wait_ms=pico_runtime_port_wait_ms,
         pico_runtime_port_poll_ms=pico_runtime_port_poll_ms,
         timeout_ms=timeout_ms,
+        max_frame_payload=max_frame_payload,
         bluetooth_backend_plan=bluetooth_backend_plan,
         esp_upload_options=esp_upload_options,
         pico_uf2_upload_options=pico_uf2_upload_options,
@@ -2413,26 +2713,26 @@ def device_list(device_candidates: Iterable[BoardDevice | dict[str, Any]] | None
 
 
 __all__ = [
-    "BoardDevice",
-    "BoardDescriptor",
-    "BoardTarget",
     "BOOT_POLICIES",
-    "BluetoothTransport",
-    "Capability",
-    "Connection",
     "DEFAULT_PICO_RUNTIME_PORT_POLL_MS",
     "DEFAULT_PICO_RUNTIME_PORT_WAIT_MS",
     "DEFAULT_RUN_FLAGS",
     "DEFAULT_RUST_WORKSPACE",
-    "EspUploadOptions",
     "GPIO_MODES",
     "GPIO_READ_MODES",
-    "PicoUf2UploadOptions",
-    "ProtocolResult",
+    "RUN_FLAGS",
     "RUN_FLAG_BACKGROUND_RUN",
     "RUN_FLAG_KEEP_HANDLES_AFTER_RUN",
     "RUN_FLAG_RESET_VM_BEFORE_RUN",
-    "RUN_FLAGS",
+    "BluetoothTransport",
+    "BoardDescriptor",
+    "BoardDevice",
+    "BoardTarget",
+    "Capability",
+    "Connection",
+    "EspUploadOptions",
+    "PicoUf2UploadOptions",
+    "ProtocolResult",
     "Session",
     "SessionResult",
     "TcpTransport",
@@ -2442,27 +2742,27 @@ __all__ = [
     "bluetooth_endpoint",
     "bluetooth_endpoint_candidates",
     "bluetooth_transact",
-    "connection_option_list",
     "connect",
+    "connection_option_list",
     "connection_options",
+    "detect_target",
     "device_list",
     "devices",
-    "detect_target",
     "esp32",
     "esp32_devkit_v1",
     "esp_upload_command",
     "esp_upload_options",
     "find_target",
     "known_targets",
-    "pico",
-    "pico_w",
     "pick_bluetooth_endpoint",
     "pick_connection_option",
-    "pico_uf2_mount",
-    "pico_uf2_upload_command",
-    "pico_uf2_mounts",
-    "pico_uf2_upload_options",
     "pick_device",
+    "pico",
+    "pico_uf2_mount",
+    "pico_uf2_mounts",
+    "pico_uf2_upload_command",
+    "pico_uf2_upload_options",
+    "pico_w",
     "raspberry_pi_pico",
     "raspberry_pi_pico_w",
     "runtime_devices",

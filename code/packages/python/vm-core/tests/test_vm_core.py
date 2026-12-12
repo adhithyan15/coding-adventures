@@ -33,7 +33,7 @@ Each section targets a specific subsystem:
 
 from __future__ import annotations
 
-import pytest
+from _harness import raises
 from interpreter_ir import IIRFunction, IIRInstr, IIRModule
 
 from vm_core import (
@@ -178,7 +178,7 @@ class TestVMFrame:
     def test_resolve_undefined_raises(self):
         fn = self._make_fn()
         frame = VMFrame.for_function(fn)
-        with pytest.raises(UndefinedVariableError, match="z"):
+        with raises(UndefinedVariableError, match="z"):
             frame.resolve("z")
 
     def test_assign_new_variable(self):
@@ -298,7 +298,7 @@ class TestBuiltinRegistry:
 
     def test_assert_eq_fails(self):
         r = BuiltinRegistry()
-        with pytest.raises(AssertionError, match="assert_eq"):
+        with raises(AssertionError, match="assert_eq"):
             r.call("assert_eq", [1, 2])
 
     def test_register_and_call(self):
@@ -308,7 +308,7 @@ class TestBuiltinRegistry:
 
     def test_call_unknown_raises_key_error(self):
         r = BuiltinRegistry()
-        with pytest.raises(KeyError, match="undefined builtin"):
+        with raises(KeyError, match="undefined builtin"):
             r.call("undefined", [])
 
     def test_is_registered_false(self):
@@ -383,7 +383,7 @@ class TestVMCoreInit:
     def test_execute_unknown_fn_raises(self):
         vm = VMCore()
         mod = _mod(_simple_fn("main", _ret_void()))
-        with pytest.raises(KeyError, match="missing"):
+        with raises(KeyError, match="missing"):
             vm.execute(mod, fn="missing")
 
 
@@ -744,7 +744,7 @@ class TestExecuteCalls:
             _ret("r"))
         vm = VMCore()
         mod = _mod(fn)
-        with pytest.raises(UnknownOpcodeError, match="missing"):
+        with raises(UnknownOpcodeError, match="missing"):
             vm.execute(mod, fn="main")
 
     def test_call_with_args_passed_from_execute(self):
@@ -872,7 +872,7 @@ class TestInterrupt:
             _i("jmp", None, ["loop"]))
 
         mod = _mod(fn)
-        with pytest.raises(VMInterrupt):
+        with raises(VMInterrupt):
             vm.execute(mod, fn="main")
 
     def test_interrupt_flag_cleared_after_raise(self):
@@ -880,7 +880,7 @@ class TestInterrupt:
         vm.register_builtin("stop", lambda args: vm.interrupt())
         fn = _simple_fn("main", _i("call_builtin", None, ["stop"]), _ret_void())
         mod = _mod(fn)
-        with pytest.raises(VMInterrupt):
+        with raises(VMInterrupt):
             vm.execute(mod, fn="main")
         # After exception, internal flag should be False.
         assert vm._interrupted is False
@@ -933,7 +933,7 @@ class TestFrameOverflow:
             _ret_void())
         mod = _mod(recurse)
         vm = VMCore(max_frames=10)
-        with pytest.raises(FrameOverflowError, match="10"):
+        with raises(FrameOverflowError, match="10"):
             vm.execute(mod, fn="recurse")
 
 
@@ -945,13 +945,13 @@ class TestErrors:
     def test_unknown_opcode_raises(self):
         fn = _simple_fn("main", _i("bogus_op"))
         vm = VMCore()
-        with pytest.raises(UnknownOpcodeError, match="bogus_op"):
+        with raises(UnknownOpcodeError, match="bogus_op"):
             vm.execute(_mod(fn), fn="main")
 
     def test_undefined_variable_raises(self):
         fn = _simple_fn("main", _ret("undefined_var"))
         vm = VMCore()
-        with pytest.raises(UndefinedVariableError, match="undefined_var"):
+        with raises(UndefinedVariableError, match="undefined_var"):
             vm.execute(_mod(fn), fn="main")
 
     def test_vm_error_is_base(self):
@@ -1013,7 +1013,7 @@ class TestExecuteCoercions:
             _const("v", 3.14),
             _i("type_assert", None, ["v", "u8"]),
             _ret("v"))
-        with pytest.raises(VMError, match="type_assert"):
+        with raises(VMError, match="type_assert"):
             run(fn)
 
     def test_cast_uses_type_hint_when_no_second_src(self):

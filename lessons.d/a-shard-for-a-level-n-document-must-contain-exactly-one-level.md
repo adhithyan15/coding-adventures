@@ -1,3 +1,7 @@
+---
+category: Repo policy / workflow reminders
+---
+
 # A shard for a level-N document must contain exactly one level-N heading
 
 `BACKLOG.md` is doc-sharded at heading level 2, so each `BACKLOG.d/*.md` holds one `##`

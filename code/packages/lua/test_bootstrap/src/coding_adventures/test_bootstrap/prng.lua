@@ -11,9 +11,10 @@
 
 -- Standard functions are captured at load so that a property that patches the
 -- string metatable or a library table cannot make the engine raise (VER05o 4).
-local m_max, s_byte = math.max, string.byte
-local type, error, setmetatable = type, error, setmetatable
+local m_max, s_byte, t_sort = math.max, string.byte, table.sort
+local type, error, rawget, rawlen, setmetatable = type, error, rawget, rawlen, setmetatable
 
+local Canon = require("coding_adventures.test_bootstrap.canon")
 local Int = require("coding_adventures.test_bootstrap.int")
 local Hooks = require("coding_adventures.test_bootstrap.hooks")
 local Limits = require("coding_adventures.test_bootstrap.limits")
@@ -87,7 +88,7 @@ function Prng.new_rng(seed)
 end
 
 --- The state IS the stream: never printed.
-function Rng:__tostring()
+Rng.__tostring = function()
   return "#<Prng.SplitMix64>"
 end
 
@@ -211,6 +212,36 @@ function Prng.sub_seed(run_seed, property_id)
   end
   local rng = Prng.new(Int.from_u64(Int.to_u64(run_seed) ~ Prng.fnv1a64_word(property_id)))
   return rng:next_u64()
+end
+
+--- Deterministic execution order for a list of test IDs (TF01 section 5.2):
+--
+--   1. Sort a copy of `ids` by exact UTF-8 byte order (`Canon.byte_less`).
+--   2. Shuffle by Fisher-Yates driven by `SplitMix64(seed)`: for 0-based
+--      `k = n - 1` down to `1`, swap item `k` with `bounded(k + 1)`.
+function Prng.shuffle_order(seed, ids)
+  Int.check(seed, "seed")
+  if type(ids) ~= "table" then
+    error("ids must be a list of strings", 2)
+  end
+  local n = rawlen(ids)
+  local order = {}
+  for i = 1, n do
+    local id = rawget(ids, i)
+    if type(id) ~= "string" then
+      error("ids[" .. i .. "] must be a string", 2)
+    end
+    order[i] = id
+  end
+  t_sort(order, Canon.byte_less)
+  if n > 1 then
+    local rng = Prng.new(seed)
+    for i = n, 2, -1 do
+      local j = rng:bounded_word(i) + 1
+      order[i], order[j] = order[j], order[i]
+    end
+  end
+  return order
 end
 
 Prng.TWO64 = TWO64

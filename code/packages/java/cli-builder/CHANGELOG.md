@@ -1,5 +1,9 @@
 # Changelog
 
+## [Unreleased]
+
+- Migrate test suite from JUnit 5 to `java/test-bootstrap` (`Suite`, `L0Runner`, `Expect`) emitting TAP v14.
+
 ## 0.1.0
 
 - Add initial Java implementation of `cli-builder`

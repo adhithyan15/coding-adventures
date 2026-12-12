@@ -1,5 +1,8 @@
 """Tests for SIM00 protocol compliance of the AArch64 simulator."""
 
+from coding_adventures_test_bootstrap import Suite, run_main
+from conftest import register_module_tests
+
 from aarch64_simulator import (
     HALT,
     MEM_SIZE,
@@ -217,3 +220,14 @@ def test_make_initial_state_is_all_zero():
     assert len(s.memory) == MEM_SIZE
     assert all(b == 0 for b in s.memory)
     assert not s.halted
+
+
+def register_tests(suite: Suite, prefix: str = "protocol") -> None:
+    """Register all protocol tests on ``suite``."""
+    register_module_tests(suite, prefix, globals())
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))

@@ -28,7 +28,7 @@
  *  14. Non-primitive (imported) components
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { MosaicReactRenderer } from "../src/react-renderer.js";
 import { MosaicVM } from "@coding-adventures/mosaic-vm";
 import { analyzeMosaic } from "@coding-adventures/mosaic-analyzer";
@@ -385,7 +385,7 @@ describe("visual properties", () => {
     // Check it's numeric (no string quotes around the number)
     const opacityMatch = code.match(/opacity: (\S+)/);
     expect(opacityMatch).not.toBeNull();
-    expect(opacityMatch![1]).not.toMatch(/^"/);
+    expect(/^"/.test(opacityMatch![1])).toBe(false);
   });
 
   it("shadow elevation.none → none", () => {

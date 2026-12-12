@@ -1,0 +1,3 @@
+REM # build-tool: deps=python/test-bootstrap,python/ca-capability-analyzer
+set PYTHONPATH=src;..\ca-capability-analyzer\src&& python -m coding_adventures_ca_capability_analyzer.cli --strict src --manifest required_capabilities.json
+set PYTHONPATH=src;..\test-bootstrap\src&& python tests\run_tests.py

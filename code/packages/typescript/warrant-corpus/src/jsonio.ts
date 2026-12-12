@@ -26,8 +26,8 @@
  */
 
 import { createHash } from "node:crypto";
-import { closeSync, fstatSync, lstatSync, openSync, readSync } from "node:fs";
-import { basename } from "node:path";
+import { closeSync, constants, fstatSync, lstatSync, openSync, readSync, realpathSync } from "node:fs";
+import { basename, relative, sep } from "node:path";
 import { CorpusError, need } from "./errors.ts";
 
 export const MAX_CORPUS_BYTES = 32 * 1024 * 1024;
@@ -72,6 +72,38 @@ export function readBytes(path: string, limit: number): Uint8Array {
   } catch (error) {
     if (error instanceof CorpusError) throw error;
     throw new CorpusError("io", `cannot read ${name}`);
+  } finally {
+    if (descriptor !== undefined) closeSync(descriptor);
+  }
+}
+
+/** Read one bounded regular file only when its resolved path remains under root. */
+export function readConfinedBytes(path: string, root: string, limit: number): Uint8Array {
+  const name = basename(path);
+  let descriptor: number | undefined;
+  try {
+    const rootPath = realpathSync(root);
+    const before = lstatSync(path);
+    const resolved = realpathSync(path);
+    const rel = relative(rootPath, resolved);
+    if (!before.isFile() || before.isSymbolicLink() || rel === "" || rel === ".." || rel.startsWith(`..${sep}`) || relative(rootPath, resolved).startsWith(sep)) {
+      throw new CorpusError("io", `${name} is not a confined regular file`);
+    }
+    descriptor = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW);
+    const opened = fstatSync(descriptor);
+    if (!opened.isFile() || opened.size > limit) throw new CorpusError("input-limit", `${name} exceeds ${limit} bytes`);
+    const buffer = new Uint8Array(opened.size + 1);
+    let filled = 0;
+    while (filled < buffer.length) {
+      const count = readSync(descriptor, buffer, filled, buffer.length - filled, null);
+      if (count === 0) break;
+      filled += count;
+    }
+    if (filled > limit) throw new CorpusError("input-limit", `${name} exceeds ${limit} bytes`);
+    return buffer.slice(0, filled);
+  } catch (error) {
+    if (error instanceof CorpusError) throw error;
+    throw new CorpusError("io", `cannot read ${name} as a confined regular file`);
   } finally {
     if (descriptor !== undefined) closeSync(descriptor);
   }

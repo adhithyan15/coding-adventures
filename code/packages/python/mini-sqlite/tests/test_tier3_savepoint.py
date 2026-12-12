@@ -13,11 +13,11 @@ The test structure mirrors test_tier3_views.py.
 
 from __future__ import annotations
 
-import pytest
 from sql_parser import parse_sql
 from sql_planner import ReleaseSavepointStmt, RollbackToStmt, SavepointStmt
 
 import mini_sqlite
+from _harness import raises
 from mini_sqlite.adapter import to_statement
 from mini_sqlite.errors import NotSupportedError
 
@@ -273,12 +273,12 @@ class TestSavepointErrors:
 
     def test_rollback_to_unknown_savepoint_raises(self):
         self.conn.execute("BEGIN")
-        with pytest.raises(NotSupportedError):
+        with raises(NotSupportedError):
             self.conn.execute("ROLLBACK TO no_such_sp")
 
     def test_release_unknown_savepoint_raises(self):
         self.conn.execute("BEGIN")
-        with pytest.raises(NotSupportedError):
+        with raises(NotSupportedError):
             self.conn.execute("RELEASE no_such_sp")
 
     def test_plain_rollback_not_intercepted_as_savepoint(self):

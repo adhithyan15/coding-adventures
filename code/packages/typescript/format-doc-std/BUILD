@@ -1,4 +1,7 @@
-cd ../format-doc && npm ci --include=dev --silent
-npm ci --include=dev --silent
-npx tsc --noEmit
-npx vitest run --coverage
+# build-tool: deps=typescript/test-bootstrap
+npm ci --prefix ../test-bootstrap --silent
+npm run build --prefix ../test-bootstrap
+cd ../format-doc && npm ci --silent
+npm ci --silent
+npm run build
+npm test

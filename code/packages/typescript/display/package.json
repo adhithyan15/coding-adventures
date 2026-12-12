@@ -1,11 +1,19 @@
 {
   "name": "@coding-adventures/display",
   "version": "0.1.0",
-  "description": "VGA text-mode framebuffer display simulator",
+  "description": "VGA text-mode framebuffer display driver simulator",
   "type": "module",
   "main": "src/index.ts",
-  "scripts": { "build": "tsc", "test": "vitest run" },
+  "scripts": {
+    "build": "node node_modules/typescript/bin/tsc",
+    "test": "node node_modules/typescript/bin/tsc -p tsconfig.test.json && node --experimental-test-coverage --test-coverage-exclude=../** --test-coverage-exclude=dist-test/tests/** --test-coverage-lines=80 --test dist-test/tests/*.test.js",
+    "test:coverage": "node node_modules/typescript/bin/tsc -p tsconfig.test.json && node --experimental-test-coverage --test-coverage-exclude=../** --test-coverage-exclude=dist-test/tests/** --test-coverage-lines=80 --test dist-test/tests/*.test.js"
+  },
   "author": "Adhithya Rajasekaran",
   "license": "MIT",
-  "devDependencies": { "typescript": "^5.0.0", "vitest": "^4.1.11", "@vitest/coverage-v8": "^4.1.11" }
+  "dependencies": {},
+  "devDependencies": {
+    "@coding-adventures/test-bootstrap": "file:../test-bootstrap",
+    "typescript": "^5.0.0"
+  }
 }

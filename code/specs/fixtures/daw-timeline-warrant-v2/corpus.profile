@@ -1,0 +1,16 @@
+fault quantize_tick_swung_checked drop-consumed
+fault quantize_tick_swung_checked missing-error
+fault quantize_tick_swung_checked off-by-one-consumed
+fault quantize_tick_swung_checked ok-as-err
+fault quantize_tick_swung_checked swap-components
+fault split_clip_bounds drop-consumed
+fault split_clip_bounds missing-error
+fault split_clip_bounds off-by-one-consumed
+fault split_clip_bounds ok-as-err
+fault split_clip_bounds swap-components
+fault tala_position_at_tick field-zero
+fault tala_position_at_tick missing-error
+fault tick_to_bar_beat_tick field-zero
+fault tick_to_bar_beat_tick missing-error
+fault ticks_to_sample_count field-zero
+fault ticks_to_sample_count missing-error

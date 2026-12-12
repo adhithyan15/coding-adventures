@@ -1,0 +1,11 @@
+[package]
+name = "daw-envelope-lfo"
+version = "0.1.0"
+edition = "2021"
+description = "DAW01: Sample-accurate DAHDSR, MSEG, LFO, zipper-free smoothers, and acyclic modulation matrix"
+license = "MIT"
+readme = "README.md"
+
+[dependencies]
+
+[dev-dependencies]

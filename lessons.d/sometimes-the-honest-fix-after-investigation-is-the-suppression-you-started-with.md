@@ -1,3 +1,7 @@
+---
+category: Repo policy / workflow reminders
+---
+
 # Sometimes the honest fix after investigation IS the suppression you started with — don't force a "real" fix past what the evidence supports
 
 Follow-on to the `embeddable-http-server` correction above. The instinct from

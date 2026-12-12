@@ -2,45 +2,47 @@
 // Source SHA-256: efd6c3a85a0c1d0676c31bf709d7c3d7eb5f4aef6b31ac2f904ebad6d76ad02c
 // Cases: classical-ciphers-v1-atbash-empty, classical-ciphers-v1-atbash-uppercase-alphabet, classical-ciphers-v1-atbash-lowercase-alphabet, classical-ciphers-v1-atbash-passthrough, classical-ciphers-v1-atbash-involution-forward, classical-ciphers-v1-atbash-involution-reverse
 
-import 'package:coding_adventures_atbash_cipher/atbash_cipher.dart';
-import 'package:test/test.dart';
+import 'dart:io';
 
-void main() {
-  test('executes complete normative Atbash objects', () {
-    final cases = <({String id, String input, String expected})>[
-      (id: 'classical-ciphers-v1-atbash-empty', input: '', expected: ''),
-      (
-        id: 'classical-ciphers-v1-atbash-uppercase-alphabet',
-        input: 'ABCDEFGHIJKLMNOPQRSTUVWXYZ',
-        expected: 'ZYXWVUTSRQPONMLKJIHGFEDCBA',
-      ),
-      (
-        id: 'classical-ciphers-v1-atbash-lowercase-alphabet',
-        input: 'abcdefghijklmnopqrstuvwxyz',
-        expected: 'zyxwvutsrqponmlkjihgfedcba',
-      ),
-      (
-        id: 'classical-ciphers-v1-atbash-passthrough',
-        input: 'Hello, World! 123\u0000 é\u{1f600}',
-        expected: 'Svool, Dliow! 123\u0000 é\u{1f600}',
-      ),
-      (
-        id: 'classical-ciphers-v1-atbash-involution-forward',
-        input: 'HELLO',
-        expected: 'SVOOL',
-      ),
-      (
-        id: 'classical-ciphers-v1-atbash-involution-reverse',
-        input: 'SVOOL',
-        expected: 'HELLO',
-      ),
-    ];
-    for (final fixtureCase in cases) {
-      expect(
-        encrypt(fixtureCase.input),
-        fixtureCase.expected,
-        reason: fixtureCase.id,
-      );
-    }
-  });
+import 'package:coding_adventures_atbash_cipher/atbash_cipher.dart';
+import 'package:coding_adventures_test_bootstrap/test_bootstrap.dart';
+
+Future<void> main(List<String> args) async {
+  final suite = Suite()
+    ..add('classical_ciphers_v1/executes-complete-normative-atbash-objects',
+        (_) {
+      final cases = <({String id, String input, String expected})>[
+        (id: 'classical-ciphers-v1-atbash-empty', input: '', expected: ''),
+        (
+          id: 'classical-ciphers-v1-atbash-uppercase-alphabet',
+          input: 'ABCDEFGHIJKLMNOPQRSTUVWXYZ',
+          expected: 'ZYXWVUTSRQPONMLKJIHGFEDCBA',
+        ),
+        (
+          id: 'classical-ciphers-v1-atbash-lowercase-alphabet',
+          input: 'abcdefghijklmnopqrstuvwxyz',
+          expected: 'zyxwvutsrqponmlkjihgfedcba',
+        ),
+        (
+          id: 'classical-ciphers-v1-atbash-passthrough',
+          input: 'Hello, World! 123\u0000 é\u{1f600}',
+          expected: 'Svool, Dliow! 123\u0000 é\u{1f600}',
+        ),
+        (
+          id: 'classical-ciphers-v1-atbash-involution-forward',
+          input: 'HELLO',
+          expected: 'SVOOL',
+        ),
+        (
+          id: 'classical-ciphers-v1-atbash-involution-reverse',
+          input: 'SVOOL',
+          expected: 'HELLO',
+        ),
+      ];
+      for (final fixtureCase in cases) {
+        expect(encrypt(fixtureCase.input)).toBe(fixtureCase.expected);
+      }
+      return const Pass();
+    });
+  exitCode = await runMain(suite, args);
 }

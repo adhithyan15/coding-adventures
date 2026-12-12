@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import {
   Circuit,
   SpiceError,
@@ -19,6 +19,16 @@ import {
 
 const BOLTZMANN = 1.380_649e-23;
 const MOSFET_CHANNEL_NOISE_GAMMA = 2.0 / 3.0;
+
+function expectThrowsSpiceError(fn: () => unknown): void {
+  let caught: unknown;
+  try {
+    fn();
+  } catch (err) {
+    caught = err;
+  }
+  expect(caught instanceof SpiceError).toBe(true);
+}
 
 describe("noiseAc", () => {
   it("adds inverse-frequency JFET flicker noise from KF", () => {
@@ -470,10 +480,8 @@ describe("noiseAc", () => {
     expect(result.points).toHaveLength(1);
     expect(result.points[0].frequencyHz).toBe(1_000.0);
     expect(result.points[0].entries).toHaveLength(1);
-    expect(result.points[0].entries[0]).toMatchObject({
-      elementName: "Rload",
-      noiseType: "thermal",
-    });
+    expect(result.points[0].entries[0].elementName).toBe("Rload");
+    expect(result.points[0].entries[0].noiseType).toBe("thermal");
     expect(result.points[0].entries[0].sourcePsd).toBeCloseTo(
       4.0 * BOLTZMANN * 300.0 / 1_000.0,
       30,
@@ -615,9 +623,11 @@ describe("noiseAc", () => {
 
     expect(flickerPsds[0]).toBeGreaterThan(0.0);
     expect(flickerPsds[0]! / flickerPsds[1]!).toBeCloseTo(10.0, 12);
-    expect(result.points[0]!.entries).toContainEqual(
-      expect.objectContaining({ elementName: "M1", noiseType: "thermal" }),
-    );
+    expect(
+      result.points[0]!.entries.some(
+        (entry) => entry.elementName === "M1" && entry.noiseType === "thermal",
+      ),
+    ).toBe(true);
   });
 
   it("rejects an invalid MOSFET flicker-noise coefficient", () => {
@@ -739,16 +749,14 @@ describe("noiseAc", () => {
     circuit.add(voltageSource("Vin", "in", "0", 1.0));
     circuit.add(resistor("Rload", "in", "0", 1_000.0));
 
-    expect(() => noiseAc(circuit, "missing", "Vin", [1.0])).toThrowError(
-      SpiceError,
-    );
-    expect(() => noiseAc(circuit, "in", "Rload", [1.0])).toThrowError(
+    expectThrowsSpiceError(() => noiseAc(circuit, "missing", "Vin", [1.0]));
+    expect(() => noiseAc(circuit, "in", "Rload", [1.0])).toThrow(
       "input element must be an independent voltage or current source",
     );
-    expect(() => noiseAc(circuit, "in", "Vin", [0.0])).toThrowError(
+    expect(() => noiseAc(circuit, "in", "Vin", [0.0])).toThrow(
       "frequencies must be finite and positive",
     );
-    expect(() => noiseAc(circuit, "in", "Vin", [1.0], 0.0)).toThrowError(
+    expect(() => noiseAc(circuit, "in", "Vin", [1.0], 0.0)).toThrow(
       "temperature must be finite and positive",
     );
   });

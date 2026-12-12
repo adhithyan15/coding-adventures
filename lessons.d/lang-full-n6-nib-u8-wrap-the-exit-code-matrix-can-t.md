@@ -1,3 +1,7 @@
+---
+category: Compiler / VM / language pipeline
+---
+
 # LANG-FULL N6 (Nib u8 wrap) — the exit-code matrix can't prove a u8 wrap
 
 **Date:** 2026-06-15
