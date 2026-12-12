@@ -7,6 +7,10 @@
 
 ## Unreleased
 
+- Add a reproducible Linux Cairo capture of the pinned early CERN project page
+  and verify readable ASCII text, all 25 link targets, whitespace geometry,
+  deterministic repaint, and scrolling through the production bridge.
+
 - Map the shared Page Information event and disabled state through one typed
   retained-response snapshot for Qt, Flutter, and Compose.
 

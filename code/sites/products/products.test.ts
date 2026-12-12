@@ -230,11 +230,29 @@ describe("screenshots (PF01 section 7)", () => {
   };
   const dir = "code/sites/products/data/screenshots/venture/";
 
-  it("parses Venture's reproducible screenshots, each with a recipe and a synthetic-font caveat", () => {
-    expect(venture.screenshots.length).toBeGreaterThanOrEqual(2);
+  it("parses Venture's historical capture and synthetic layout screenshots with purpose-matched evidence", () => {
+    const historical = venture.screenshots.find(shot => shot.src.endsWith("/historical-cern-project.png"));
+    expect(historical).toBeDefined();
+    expect(historical!.command).toContain("capture_historical_cern");
+    expect(historical!.caption).toContain("http://info.cern.ch/hypertext/WWW/TheProject.html");
+    expect(historical!.caption).toContain("2013 archive response");
+    expect(historical!.caption).toContain("page-only frame");
+    expect(historical!.caption).not.toMatch(/synthetic font/i);
+    expect(historical!.alt.length).toBeGreaterThan(20);
+    expect(historical!.width).toBe(800);
+    expect(historical!.height).toBe(600);
+
+    const layoutFixtures = venture.screenshots.filter(shot => shot !== historical);
+    expect(layoutFixtures).toHaveLength(4);
+    for (const shot of layoutFixtures) {
+      expect(shot.width).toBe(240);
+      expect(shot.height).toBe(120);
+    }
     for (const shot of venture.screenshots) {
       expect(shot.src.startsWith(dir)).toBe(true);
       expect(shot.commit).toMatch(/^[0-9a-f]{7,40}$/);
+    }
+    for (const shot of layoutFixtures) {
       expect(shot.command).toContain("--example capture");
       expect(shot.caption).toMatch(/synthetic font/);
     }
@@ -282,7 +300,9 @@ describe("screenshots (PF01 section 7)", () => {
     const placeholders = new Map(venture.screenshots.map((shot, i) => [shot.src, `forme-asset:id-${i}`]));
     const html = renderProductPage(venture, models, "", undefined, null, placeholders);
     const first = venture.screenshots[0]!;
-    expect(html).toContain(`<img src="forme-asset:id-0" alt="${first.alt}" width="240" height="120" loading="lazy"`);
+    expect(html).toContain(
+      `<img src="forme-asset:id-0" alt="${first.alt}" width="${first.width}" height="${first.height}" loading="lazy"`,
+    );
     expect(html.match(/<figure class="screenshot">/g)!.length).toBe(venture.screenshots.length);
     expect(html).toContain("synthetic font");
     expect(html).toContain(first.commit);

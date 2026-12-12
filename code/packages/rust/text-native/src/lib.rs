@@ -16,6 +16,9 @@ pub use text_interfaces;
 #[cfg(target_vendor = "apple")]
 pub use text_native_coretext as backend;
 
+#[cfg(target_os = "linux")]
+pub use text_native_cairo as backend;
+
 #[cfg(target_vendor = "apple")]
 pub type NativeResolver = text_native_coretext::CoreTextResolver;
 #[cfg(target_vendor = "apple")]
@@ -24,6 +27,15 @@ pub type NativeMetrics = text_native_coretext::CoreTextMetrics;
 pub type NativeShaper = text_native_coretext::CoreTextShaper;
 #[cfg(target_vendor = "apple")]
 pub type NativeHandle = text_native_coretext::CoreTextHandle;
+
+#[cfg(target_os = "linux")]
+pub type NativeResolver = text_native_cairo::CairoFontResolver;
+#[cfg(target_os = "linux")]
+pub type NativeMetrics = text_native_cairo::CairoFontMetrics;
+#[cfg(target_os = "linux")]
+pub type NativeShaper = text_native_cairo::CairoTextShaper;
+#[cfg(target_os = "linux")]
+pub type NativeHandle = text_native_cairo::CairoFontHandle;
 
 #[cfg(target_os = "windows")]
 mod directwrite {
@@ -374,33 +386,65 @@ pub use directwrite::{
     DirectWriteResolver as NativeResolver, DirectWriteShaper as NativeShaper,
 };
 
-#[cfg(all(not(target_vendor = "apple"), not(target_os = "windows")))]
+#[cfg(all(
+    not(target_vendor = "apple"),
+    not(target_os = "windows"),
+    not(target_os = "linux")
+))]
 pub type NativeResolver = UnimplementedNativeBackend;
-#[cfg(all(not(target_vendor = "apple"), not(target_os = "windows")))]
+#[cfg(all(
+    not(target_vendor = "apple"),
+    not(target_os = "windows"),
+    not(target_os = "linux")
+))]
 pub type NativeMetrics = UnimplementedNativeBackend;
-#[cfg(all(not(target_vendor = "apple"), not(target_os = "windows")))]
+#[cfg(all(
+    not(target_vendor = "apple"),
+    not(target_os = "windows"),
+    not(target_os = "linux")
+))]
 pub type NativeShaper = UnimplementedNativeBackend;
-#[cfg(all(not(target_vendor = "apple"), not(target_os = "windows")))]
+#[cfg(all(
+    not(target_vendor = "apple"),
+    not(target_os = "windows"),
+    not(target_os = "linux")
+))]
 pub type NativeHandle = ();
 
-#[cfg(all(not(target_vendor = "apple"), not(target_os = "windows")))]
+#[cfg(all(
+    not(target_vendor = "apple"),
+    not(target_os = "windows"),
+    not(target_os = "linux")
+))]
 pub struct UnimplementedNativeBackend;
 
-#[cfg(all(not(target_vendor = "apple"), not(target_os = "windows")))]
+#[cfg(all(
+    not(target_vendor = "apple"),
+    not(target_os = "windows"),
+    not(target_os = "linux")
+))]
 impl UnimplementedNativeBackend {
     pub fn new() -> Self {
         Self
     }
 }
 
-#[cfg(all(not(target_vendor = "apple"), not(target_os = "windows")))]
+#[cfg(all(
+    not(target_vendor = "apple"),
+    not(target_os = "windows"),
+    not(target_os = "linux")
+))]
 impl Default for UnimplementedNativeBackend {
     fn default() -> Self {
         Self::new()
     }
 }
 
-#[cfg(all(not(target_vendor = "apple"), not(target_os = "windows")))]
+#[cfg(all(
+    not(target_vendor = "apple"),
+    not(target_os = "windows"),
+    not(target_os = "linux")
+))]
 impl text_interfaces::FontResolver for UnimplementedNativeBackend {
     type Handle = ();
 
@@ -414,7 +458,11 @@ impl text_interfaces::FontResolver for UnimplementedNativeBackend {
     }
 }
 
-#[cfg(all(not(target_vendor = "apple"), not(target_os = "windows")))]
+#[cfg(all(
+    not(target_vendor = "apple"),
+    not(target_os = "windows"),
+    not(target_os = "linux")
+))]
 impl text_interfaces::FontMetrics for UnimplementedNativeBackend {
     type Handle = ();
 
@@ -441,7 +489,11 @@ impl text_interfaces::FontMetrics for UnimplementedNativeBackend {
     }
 }
 
-#[cfg(all(not(target_vendor = "apple"), not(target_os = "windows")))]
+#[cfg(all(
+    not(target_vendor = "apple"),
+    not(target_os = "windows"),
+    not(target_os = "linux")
+))]
 impl text_interfaces::TextShaper for UnimplementedNativeBackend {
     type Handle = ();
 
@@ -497,12 +549,31 @@ mod tests {
         assert!(shaped.runs[0].font_ref.starts_with("directwrite:"));
     }
 
-    #[cfg(all(not(target_vendor = "apple"), not(target_os = "windows")))]
+    #[cfg(all(
+        not(target_vendor = "apple"),
+        not(target_os = "windows"),
+        not(target_os = "linux")
+    ))]
     #[test]
     fn unsupported_resolver_returns_load_failed() {
         use text_interfaces::{FontQuery, FontResolutionError, FontResolver};
         let r = NativeResolver::new();
         let err = r.resolve(&FontQuery::named("Helvetica")).unwrap_err();
         assert!(matches!(err, FontResolutionError::LoadFailed(_)));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn linux_backend_shapes_ascii_with_cairo_binding() {
+        use text_interfaces::{FontQuery, FontResolver, ShapeOptions, TextShaper};
+        let font = NativeResolver::new()
+            .resolve(&FontQuery::named("serif"))
+            .unwrap();
+        let shaped = NativeShaper::new()
+            .shape("World Wide Web", &font, 16.0, &ShapeOptions::default())
+            .unwrap();
+        assert_eq!(shaped.total_glyph_count(), 14);
+        assert!(shaped.total_advance() > 0.0);
+        assert!(shaped.runs[0].font_ref.starts_with("cairo:serif@w400;"));
     }
 }

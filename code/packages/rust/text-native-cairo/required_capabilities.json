@@ -1,0 +1,20 @@
+{
+  "$schema": "https://raw.githubusercontent.com/adhithyan15/coding-adventures/main/code/specs/schemas/required_capabilities.schema.json",
+  "version": 1,
+  "package": "rust/text-native-cairo",
+  "capabilities": [
+    {
+      "category": "ffi",
+      "action": "call",
+      "target": "libcairo",
+      "justification": "Cairo provides real font face selection, text extents, ASCII-to-glyph mapping, and glyph painting for this Linux backend."
+    },
+    {
+      "category": "ffi",
+      "action": "load",
+      "target": "libcairo",
+      "justification": "The cairo-rs binding links the system Cairo implementation used by the text backend."
+    }
+  ],
+  "justification": "This Linux-only backend delegates font lookup and rendering to the system Cairo library and rejects text outside its declared ASCII LTR baseline."
+}

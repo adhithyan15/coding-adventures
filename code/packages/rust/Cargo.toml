@@ -1076,6 +1076,7 @@ members = [
     "text-interfaces",
     "text-flow",
     "text-native",
+    "text-native-cairo",
     "text-native-coretext",
     "layout-ir",
     "layout-inline",

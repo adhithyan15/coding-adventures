@@ -2,7 +2,7 @@
 name = "text-native"
 version = "0.2.0"
 edition = "2021"
-description = "TXT03 wrapper crate: dispatches to the per-OS native text backend (CoreText on macOS/iOS, DirectWrite on Windows, Pango on Linux) via cfg-gated re-exports."
+description = "TXT03 facade over CoreText and the Linux Cairo ASCII/LTR baseline."
 
 [dependencies]
 text-interfaces = { path = "../text-interfaces" }
@@ -15,3 +15,6 @@ windows = { version = "0.58", features = [
     "Win32_Foundation",
     "Win32_Graphics_DirectWrite",
 ] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+text-native-cairo = { path = "../text-native-cairo" }
