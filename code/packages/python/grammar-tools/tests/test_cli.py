@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-import pytest
+from _harness import Capsys
 
 from grammar_tools.cli import main
 from grammar_tools.parser_grammar import ParserGrammar
@@ -56,7 +56,7 @@ def test_compile_grammar_writes_python_module(tmp_path: Path) -> None:
 
 def test_compile_tokens_writes_stdout(
     tmp_path: Path,
-    capsys: pytest.CaptureFixture[str],
+    capsys: Capsys,
 ) -> None:
     source = tmp_path / "mini.tokens"
     source.write_text("NAME = /[a-z]+/", encoding="utf-8")
@@ -70,7 +70,7 @@ def test_compile_tokens_writes_stdout(
 
 
 def test_command_help_is_generated_by_cli_builder(
-    capsys: pytest.CaptureFixture[str],
+    capsys: Capsys,
 ) -> None:
     result = main(["compile-tokens", "--help"])
 
@@ -81,7 +81,7 @@ def test_command_help_is_generated_by_cli_builder(
     assert captured.err == ""
 
 
-def test_root_invocation_requires_command(capsys: pytest.CaptureFixture[str]) -> None:
+def test_root_invocation_requires_command(capsys: Capsys) -> None:
     result = main([])
 
     captured = capsys.readouterr()
@@ -92,7 +92,7 @@ def test_root_invocation_requires_command(capsys: pytest.CaptureFixture[str]) ->
 
 def test_compile_grammar_reports_parse_errors(
     tmp_path: Path,
-    capsys: pytest.CaptureFixture[str],
+    capsys: Capsys,
 ) -> None:
     source = tmp_path / "broken.grammar"
     source.write_text("program = NAME", encoding="utf-8")
