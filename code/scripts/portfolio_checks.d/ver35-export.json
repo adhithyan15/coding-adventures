@@ -1,0 +1,6 @@
+{
+  "description": "VER35e closed codec export correspondence without executing candidate packaging inputs.",
+  "commands": [
+    ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_ver35_export.py"]
+  ]
+}
