@@ -1,5 +1,5 @@
 ---
-category: Rust & Native Extensions
+category: Native extensions & FFI
 ---
 
 # Cairo font bindings must reject decoded NUL before FFI
