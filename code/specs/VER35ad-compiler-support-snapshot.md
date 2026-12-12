@@ -37,7 +37,8 @@ compiler/linker resources; reject staging collisions, count/byte overflow and
 unknown profile. Fit the existing proposed driver-only384file/1GiB bound or
 refuse; no global limit increase. Pair the exact full driver rmeta with the
 already snapshotted driver dylib under fixed /opt/rust/lib paths. Explicit
-extern/search policy selects that pair; it must not duplicate the dylib or use
+extern/search policy explicitly selects both paths through repeated exact-path
+extern options (an rmeta-only binding excludes dynamic linkage); it must not duplicate the dylib or use
 host paths. Stage other selected metadata/support under the fixed input root.
 
 Only trusted driver build receives these support assets and command-local

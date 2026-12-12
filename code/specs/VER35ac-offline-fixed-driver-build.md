@@ -34,8 +34,13 @@ discovery, never candidate paths. Stage source /input/fixed-driver.rs and
 metadata/support /input/compiler-metadata/FIXED_BASENAME, except pair the full
 driver metadata beside the existing dylib under /opt/rust/lib. Existing driver shared object
 remains /opt/rust/lib/librustc_driver-62d0ff9ea62999cc.so; explicit rustc_driver
-extern selects the paired full metadata with the existing runtime available in
-the fixed /opt/rust/lib dependency search directory, not an additional arbitrary library.
+extern set explicitly names both paired full metadata and existing runtime
+using two fixed rustc_driver extern options, not an additional arbitrary library.
+Rust1.100's exact-path extern set excludes search-directory alternatives: an
+rmeta-only binding resolved types but refused dynamic linkage. Its pinned
+parse_externs implementation merges repeated exact-path externs, and the crate
+locator reads full rmeta before the dylib metadata stub. Keep the fixed runtime
+dependency directory for the remaining explicitly selected lookup context.
 Explicit fixed compiler metadata externs supply rustc_interface, rustc_middle
 and rustc_span. The separately pinned conservative support profile includes
 trusted prebuilt shared proc-macro metadata dependencies/static archives needed
