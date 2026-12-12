@@ -50,9 +50,11 @@
 //! ```
 //!
 //! `SUB` is two's-complement subtraction with an inverted carry: `a - b - borrow
-//! = a + ~b + (1 - borrow)`, and the 4004 stores the *inverse* of the borrow in
-//! `CY`, so `borrow = ~cy` and the carry-in is `~cy`.  The adder's carry-out is
-//! then "no borrow", which is exactly what `CY` must hold afterwards.
+//! = a + ~b + (1 - borrow)`.  The incoming `CY` is used as the borrow (the 4004
+//! complements the carry before adding), so `borrow = cy`, the carry-in of the
+//! adder is `~cy`, and the result is `a - b - cy` (mod 16).  The adder's
+//! carry-out is then "no borrow" (1 when no borrow occurred), which is exactly
+//! what `CY` must hold afterwards.
 //!
 //! Everything else is routing: the `op` is decoded to one-hot lines and each
 //! result bit is an AND-OR of the candidates that can drive it:
