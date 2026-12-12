@@ -71,6 +71,10 @@ Apply bounds before unbounded enumeration, allocation or decompression:
 | Total regular payload bytes retained | 64 MiB |
 | One PAX header payload | 64 KiB |
 | One GNU long-name payload | 1,025 bytes (path plus final NUL) |
+| Path depth, including root | 32 components |
+| Explicit/inferred path-index nodes | 40,000 |
+| UTF-8 bytes of unique path-index keys | 16 MiB |
+| Read operations at each compressed/expanded budget layer | 100,000 |
 
 Stream compressed hashing and gzip/tar reads within those budgets. A bounded
 read wrapper must cap a requested allocation before delegating to gzip, since
@@ -80,6 +84,10 @@ before checking their count. Use bounded gzip reads and fixed-block
 `TarInfo.frombuf` header parsing, rather than depending on the streaming tar
 parser's permissive EOF or private extension-normalization behavior. Empty
 archives are not release artifacts.
+Budget inferred parent-directory metadata as well as payloads; many deep
+paths must not amplify into an oversized ancestor index. Bound read operations
+as well as bytes so gzip filename/comment fields or many empty gzip segments
+cannot turn a modest byte budget into an excessive small-read loop.
 
 The inspection result contains exact member bytes, compressed `sha256` and
 `length`. `gate.json`'s existing artifact object keeps `file` and `sha256` and
