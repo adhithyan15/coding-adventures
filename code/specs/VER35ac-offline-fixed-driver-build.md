@@ -20,7 +20,8 @@ caller-pinned/unauthenticated. A source hash does not prove produced bytecode.
 
 Introduce a separate trusted-driver-build resource profile384files/1GiB total,
 with the existing256MiB per-file bound. Normal profiles remain256files/768MiB.
-Reserve all234 metadata files,20 support assets and fixed source bytes/counts before compiler
+Reserve all234 metadata files,20 support assets, fixed source and a fixed LLVM
+linker-script alias (256 inputs total) before compiler
 and native-linker snapshots. Reuse the GNU14.2/BFD driver selection and exact
 runtime/resources; enforce the selected profile during both snapshot helpers
 and after final assembly. Reject unknown resource profiles, collisions and
@@ -59,11 +60,22 @@ panic_unwind runtime. The real build refused the inherited panic=abort
 setting; preserve panic=abort for every previous profile and future artifact
 analysis context unless its own reviewed policy changes. This is a trusted
 compiler-tool ABI requirement, not a candidate package grant.
-GNU BFD/strip flags, fixed prefer-dynamic and dependency search directory. It
+Use GNU BFD/strip flags, fixed prefer-dynamic and dependency search directories. It
 reads the fixed source and writes /out/fixed-driver. Enable RUSTC_BOOTSTRAP=1
 only on this trusted driver-build compiler command to admit rustc_private.
 The surrounding shell, other compiler cases and future candidate analysis must
 not inherit that variable. Source/caller data cannot choose it or another flag.
+
+The compiler's native metadata requests -lLLVM-23-rust-1.100.0-stable. Runtime
+discovery selected only its already snapshotted libLLVM.so.23.1-rust-1.100.0-stable
+file, so the first otherwise type-correct/unwind-compatible link refused that
+lookup. Add only a fixed trusted INPUT linker script at
+/opt/rust/lib/libLLVM-23-rust-1.100.0-stable.so referring to that exact staged
+file, plus native search directory /opt/rust/lib. Require the target to be
+present in the immutable tool bundle; reject aliases/collisions and record the
+script identity. Do not duplicate the208MB runtime, create a host symlink or
+resolve a candidate/host path. The tiny script is a trusted compiler build
+input, never a package hook or alternative native runtime provenance claim.
 
 Reuse offline nonroot/read-only/no-network/capability/host-mount confinement,
 bounded noexec output,180s session/60s commands and separately bounded cleanup.
