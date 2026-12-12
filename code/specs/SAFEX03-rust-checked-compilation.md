@@ -34,12 +34,16 @@ implementation. The initial compile limits include:
 - parser steps and AST nodes, charged before parsing work and before adding
   nodes to owned collections. Preflight charges a conservative 16 scalar
   inspections per source scalar; explicit class normalization uses insertion
-  sort and merge, charging every comparison and move before it occurs;
+  sort and merge, charging every comparison and move before it occurs. Since
+  all ranges originate in the bounded source, total normalization work is
+  prebounded by three times the square of its scalar length;
 - maximum nesting depth;
 - maximum capture groups retained in the current VM representation;
 - maximum quantifier bound, including the minimum in `{m,}`;
 - maximum emitted instructions and compiler steps, charged before emission or
-  traversal work;
+  traversal work. One compiler step unit is an AST visit, an expanded repeat
+  copy, or an emitted instruction; the checked compiler calculates and admits
+  a conservative expansion-aware ceiling before invoking the emitter;
 - maximum conservative compiled-program bytes, including instructions,
   class ranges duplicated by repetition expansion, and capture metadata. The
   compiler checks this weighted bound before cloning class ranges into bytecode.
