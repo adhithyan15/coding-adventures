@@ -16,11 +16,11 @@
     "Symlinks, non-regular files, over-limit files, binary files, unsupported-safe-open platforms and read races are skipped and counted."
   ],
   "scanner": "code/scripts/text_diagram_inventory.py",
-  "filesScanned": 132050,
-  "trackedPathsEnumerated": 411926,
-  "scannablePathsEnumerated": 132074,
+  "filesScanned": 132065,
+  "trackedPathsEnumerated": 411941,
+  "scannablePathsEnumerated": 132089,
   "outOfScopePaths": 279852,
-  "bytesRead": 711061995,
+  "bytesRead": 711501527,
   "scanBudgets": {
     "maxTrackedPaths": 500000,
     "maxTrackedPathBytes": 67108864,
@@ -45,10 +45,10 @@
     "upgraded_existing_renderer": 1
   },
   "excludedBlocks": {
-    "code_or_transcript_fence": 28188,
+    "code_or_transcript_fence": 28191,
     "comment_markdown_or_ascii_table": 802,
     "comment_terminal_transcript": 703,
-    "markdown_table": 12548,
+    "markdown_table": 12549,
     "terminal_transcript": 31
   },
   "reviewManifest": "code/specs/data/text-diagram-inventory-review.json",
@@ -12592,29 +12592,29 @@
     },
     {
       "path": "code/packages/rust/hw-proof/README.md",
-      "lineStart": 13,
-      "lineEnd": 19,
+      "lineStart": 26,
+      "lineEnd": 32,
       "context": "fenced_text_drawing",
       "kind": "ascii",
-      "sourceSha256": "12dc32a2033de6f5b4aa86d65590b669c7779a9803324a416416e37ed8abf432",
+      "sourceSha256": "0a15e0e366d6cefe025cf8a9f4d41fc8cfd9baa4d91c6ad58f801688e189cc11",
       "review": "needs_review"
     },
     {
       "path": "code/packages/rust/hw-proof/src/lib.rs",
       "lineStart": 1,
-      "lineEnd": 77,
+      "lineEnd": 80,
       "context": "source_comment",
       "kind": "ascii",
-      "sourceSha256": "e5a95f151c0b3e3650e6b819684a10a2bb1519055aed78b8b00ccc14f42fd78c",
+      "sourceSha256": "3d718b020cc871af784130e016cb927a43a0044b3b6ac36bf07cbc7c1d5a9ba7",
       "review": "needs_review"
     },
     {
       "path": "code/packages/rust/hw-proof/src/receipt.rs",
       "lineStart": 1,
-      "lineEnd": 53,
+      "lineEnd": 66,
       "context": "source_comment",
       "kind": "ascii",
-      "sourceSha256": "b14e9fdfb2368fc6a31755cde29d42c5b433c3af1775de4219794aa08a3c1bb9",
+      "sourceSha256": "ddd5b720236c3722fabf1b465439267ab173cf3665dd58def0fdf65004c4cbc7",
       "review": "needs_review"
     },
     {
@@ -36820,8 +36820,8 @@
     },
     {
       "path": "code/specs/VER18-hardware-proofs.md",
-      "lineStart": 672,
-      "lineEnd": 685,
+      "lineStart": 685,
+      "lineEnd": 698,
       "context": "fenced_text_drawing",
       "kind": "ascii",
       "sourceSha256": "e8d57fe9b796f6179de14d61a6358b12c822f3a1d5c779a59990b8a033913a9e",
@@ -36829,8 +36829,8 @@
     },
     {
       "path": "code/specs/VER18-hardware-proofs.md",
-      "lineStart": 1437,
-      "lineEnd": 1442,
+      "lineStart": 1486,
+      "lineEnd": 1491,
       "context": "fenced_text_drawing",
       "kind": "ascii",
       "sourceSha256": "dc90a68a01172f12937f8ade9b63cdd66efcf384209a369a2248469bccbe3404",
