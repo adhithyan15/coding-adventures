@@ -104,6 +104,7 @@ class_item      = class_scalar | class_scalar , "-" , class_scalar | class_escap
 class_escape    = "\\]" | "\\\\" | "\\-" | "\\^" ;
 literal         = scalar | "\\" , escaped_metacharacter ;
 decimal         = digit , { digit } ;
+digit           = "0" | "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" ;
 ```
 
 Outside a class, `scalar` is any Unicode scalar other than the unescaped
@@ -121,7 +122,9 @@ finite upper bound must also satisfy `max <= max_repeat`, and finite bounds
 must satisfy `min <= max`. For `{m,}`, the upper bound is unbounded in the
 regular-language sense, but its mandatory minimum `m` is still capped by
 `max_repeat`; runtime work is separately limited by the operation budget.
-These checks happen before compiler expansion.
+Repetition integers use only ASCII digits U+0030 through U+0039; other
+Unicode decimal characters are not digits in this grammar. All repetition
+checks happen before compiler expansion.
 
 The first profile is case-sensitive and has no flags, Unicode properties,
 shorthand classes, or word-boundary assertions. Dot always excludes LF.
