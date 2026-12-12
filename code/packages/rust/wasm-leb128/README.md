@@ -148,7 +148,7 @@ operand is public.
 ## Runtime capability conformance
 
 The library is pure (`required_capabilities.json` declares no capabilities).
-On Linux, the runtime test exercises every public operation under the
+On Linux, the runtime test exercises the six public free functions under the
 manifest-derived seccomp filter while an independent `strace` observer checks
 attempted syscalls against the versioned runtime baseline (VER08b). Landlock
 adds filesystem scoping where supported; this pure package receives no file
