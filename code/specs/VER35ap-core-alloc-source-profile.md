@@ -23,7 +23,7 @@ effects or supply scoped host interfaces; the pure library accepts no host
 grant, and existing allocator/sink/implicit dependency limits remain open.
 
 Add src/capabilities.rs to the exact Cargo include list. Keep version0.2.0,
-edition2021, rust-version1.83, no runtime/build dependencies/hooks/features and
+edition2021, rust-version1.85, no runtime/build dependencies/hooks/features and
 the original validation-only monorepo targets. Run generation/check-module
 before actual emit-cert/verify-cert; verify against the same final source.
 The v1 certificate excludes exactly this generated file from source_digest
@@ -40,7 +40,7 @@ its own explicit entry points instead of candidate-selected extra paths.
 Add CORE_ALLOC_SELECTED, exactly the legacy13 names plus
 src/capabilities.rs immediately after src/lib.rs. Public
 check_core_alloc_export mirrors check_codec_export but fixes this14-source/
-17-archive-member profile and requires exact rust-version="1.83". Legacy
+17-archive-member profile and requires exact rust-version="1.85". Legacy
 check_codec_export retains its existing signature/behavior and absent MSRV.
 Both share private bounded logic, not arbitrary caller names or build authority.
 All exact source/original/normalized metadata, target/dependency/lock/VCS,
