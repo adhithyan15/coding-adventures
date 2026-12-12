@@ -1,0 +1,1 @@
+- `site-shell.ts` holds the shared document frame; the header and every footer now link `/factory/` ("How it's built") and `/about/`, and the catalog introduction links both.

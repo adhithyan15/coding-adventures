@@ -346,8 +346,12 @@ language-neutral process-free oracle.
 The primary change detection mode uses git:
 
 ```
-git diff --name-only <base>...HEAD
+git diff --no-renames --name-only -z <base>...HEAD --
 ```
+
+Every implementation MUST read paths as raw, NUL-delimited records (`-z`). Without it Git C-quotes any path holding non-ASCII bytes, `"`, `\` or a control character, the quoted text matches no package prefix, and the owning package is silently not selected. Paths are never trimmed or split on newlines. Rename detection MUST be off (`--no-renames`), so a rename lists both its old and its new path. A tool that needs each path's status uses `--name-status` in place of `--name-only`. The revisions MUST be closed with `--`, so that a committed file named like a revision cannot make Git refuse to answer.
+
+An implementation MUST keep two outcomes apart: Git **answered with no paths** (an empty diff: the branch's tree equals its base) and Git **gave no usable answer** (it exited non-zero, or its output could not be decoded completely). An empty diff is a real answer and selects nothing ("nothing to build"). Only a failure may take the conservative fallback (the hash-based cache, or a `null` affected set in a plan), and a failure MUST be reported loudly, because on a fresh CI runner that fallback rebuilds every package. A change source that returns the same empty list for both, leaving the caller to test its length, turns every empty pull request into a full rebuild; the Go tool's `gitdiff.GetChangedFilesWithStatus` returns an `error` for this reason.
 
 This produces the list of files that changed relative to the base branch (typically `origin/main`). Changed files are mapped to packages by path prefix matching. The dependency graph is then used to find all affected packages — both directly changed packages and their transitive dependents. A package whose only changes are additions or edits of package-local metadata (its root changelog, capability manifest or assurance evidence; see below) is rebuilt without its dependents.
 
@@ -530,6 +534,16 @@ outside it:
   continuing past 256 lines or 64 KiB. The file is opened once, and the open
   handle must be the very regular file the size check saw (`os.SameFile`),
   so a symlink swapped in between is refused rather than followed.
+
+The regression test for these limits constructs its manifest before starting
+the parser timer. Its strict one-second budget measures refusal of the
+oversized continued entry, not temporary-directory creation or writing the
+1 MiB fixture. Repository-backed resolver tests may reuse a discovered package
+and graph snapshot only within the same checked-out repository root. The
+cached snapshot is immutable: tests that vary platform-selected BUILD content
+or otherwise mutate packages must work on deep copies, and discovery or
+resolution errors must still fail the test. Hand-built temporary repository
+fixtures remain isolated per test.
 
 A leading UTF-8 byte-order mark is stripped, as TOML allows.
 

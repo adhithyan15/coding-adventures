@@ -2,10 +2,9 @@
 
 from __future__ import annotations
 
-import pytest
+from _harness import raises
 from clock import Clock, ClockEdge
 from gpu_core import fmul, halt, limm
-
 from parallel_execution_engine import (
     ExecutionModel,
     ScalarRegisterFile,
@@ -175,16 +174,16 @@ class TestWavefrontEngineExecution:
 
     def test_lane_register_out_of_range(self) -> None:
         engine = WavefrontEngine(WavefrontConfig(wave_width=4), Clock())
-        with pytest.raises(IndexError):
+        with raises(IndexError):
             engine.set_lane_register(4, 0, 1.0)
-        with pytest.raises(IndexError):
+        with raises(IndexError):
             engine.set_lane_register(-1, 0, 1.0)
 
     def test_scalar_register_out_of_range(self) -> None:
         engine = WavefrontEngine(WavefrontConfig(wave_width=4, num_sgprs=8), Clock())
-        with pytest.raises(IndexError):
+        with raises(IndexError):
             engine.set_scalar_register(8, 1.0)
-        with pytest.raises(IndexError):
+        with raises(IndexError):
             engine.set_scalar_register(-1, 1.0)
 
 
@@ -201,7 +200,7 @@ class TestWavefrontEngineExecMask:
 
     def test_exec_mask_wrong_length(self) -> None:
         engine = WavefrontEngine(WavefrontConfig(wave_width=4), Clock())
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             engine.set_exec_mask([True, False])
 
     def test_masked_lanes_dont_update(self) -> None:

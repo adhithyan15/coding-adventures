@@ -1,0 +1,59 @@
+# Retire the Language Ladder web app from the gh-pages site.
+#
+# Language Ladder was deployed with keep_files: true. Vite fingerprints every
+# build's assets, so each deploy left one more ~13 MB lesson-sources-<hash>.js
+# behind and nothing ever removed the old ones. gh-pages grew to ~8 GB (1,271
+# stale bundles), the Pages artifact passed the 1 GB limit, and every
+# "pages build and deployment" run timed out in `syncing_files`.
+#
+# The app is deprecated: the curriculum is published as books under
+# /human-languages/books/. This workflow deletes the language-ladder/
+# directory from gh-pages once (it is idempotent, so a re-run is a no-op) and
+# is safe to delete after it has succeeded on main.
+
+name: Retire Language Ladder
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/retire-language-ladder.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  retire:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      # Share the lock every other gh-pages writer uses so two pushes never race.
+      group: gh-pages-deployment
+      cancel-in-progress: false
+      queue: max
+    steps:
+      - name: Remove language-ladder/ from gh-pages
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          # Pass the token as a per-command header so it is never written to
+          # .git/config (a token in the clone URL would be).
+          AUTH="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          echo "::add-mask::${AUTH}"
+          git -c http.extraheader="$AUTH" clone --quiet --depth 1 --branch gh-pages --single-branch \
+            "https://github.com/${GITHUB_REPOSITORY}.git" site
+          cd site
+          if [ ! -d language-ladder ]; then
+            echo "language-ladder/ is already gone; nothing to do."
+            exit 0
+          fi
+          du -sh language-ladder
+          git rm -r --quiet language-ladder
+          git -c user.name="github-actions[bot]" \
+              -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+              commit --quiet -m "chore: retire Language Ladder (deprecated; books are published separately)"
+          git -c http.extraheader="$AUTH" push --quiet origin HEAD:gh-pages

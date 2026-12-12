@@ -260,6 +260,18 @@ readers, not a claim that every front replays every fixture in its subfamily.
 The shared `contracts-build-tool-conformance` gate remains responsible for
 all cases, including cases with no native reader.
 
+### Content-only PRs and the source-input registry
+
+The language source-input registry enumerates blog, products and landing-page
+data files one by one, and the conformance runner test
+`test_language_source_input_registry_covers_reviewed_repository_inputs` fails
+when one is missing. A post maps to no build-tool package and running the full
+`contracts-build-tool-conformance` job per post is too heavy, so the step gate
+`contracts-build-tool-source-registry` selects those directories and runs only
+that single test in `consumer-validation`. The step is skipped when the full
+conformance step already runs, requires exactly one test to run, and the
+`ci-gate` roll-up rejects a missing or malformed selector output.
+
 Only a flat filename with a nonempty stem after its most specific prefix and
 a final `.json` extension belongs to one of these subfamilies. Classify
 `repository-` and `shared-input-` before the package-local fallback; empty
@@ -516,6 +528,42 @@ Linux, so without the gate that walk runs natively only when some unrelated
 gated package happens to share the PR. That is how its original breakage sat
 latent from #829 until #17722.
 
+### Go capability analyzer native Windows acceptance
+
+The `build-windows-os-suites` gate MUST include only
+`go/ca-capability-analyzer` for this addition. Its
+`ordering_windows_test.go` contains path-ordering behavior that requires
+native Windows semantics; the exact affected analyzer package must reach the
+Windows `BUILD_windows` test recipe. Do not enable the general Windows suite
+for all Go packages. Keep the existing Windows suite package owners unchanged.
+
+The gate's package list controls a runner flag; the build plan independently
+controls which packages that runner builds. An analyzer-only plan must set
+`RUN_WINDOWS_OS_SUITES`, select exactly one unsharded `windows-2025` matrix
+row, and make the ordinary `Build and test affected packages` step condition
+true. Its populated Windows affected-package list must contain the analyzer so
+the selected build dispatches `BUILD_windows`. An unrelated Go-only plan must
+keep that gate false and produce zero Windows rows; populate the Linux, macOS
+and Windows affected-package lists so the workflow's missing-plan fail-safe
+cannot mask a routing failure. Test both plans with the production registry
+evaluator and CI selector, not hard-coded gate values. Existing macOS/Windows
+owners and normal Linux/macOS selection must remain intact.
+
+A registry-only route change may not place the analyzer in its own affected
+package set, because the registry lives outside the analyzer package. Its
+selector replay proves the package-owner rule, Windows matrix and build-step
+condition only; it does not prove the analyzer recipe ran. The route remains
+pending native analyzer acceptance until the route and the Windows-specific
+analyzer regression coexist on one exact tested head. That native run must show
+the analyzer in the Windows plan, a non-skipped affected-package step, the
+actual `BUILD_windows` recipe and native test command/result. A queued,
+skipped or zero-job result, matrix inclusion alone, Linux replay or
+cross-compilation is not native Windows evidence.
+
+Related work: issue #21041 is part of #20869. Completed macOS route #20974 is
+separate; #20955 tracks the front-path identity regression. Do not duplicate
+#21005 source or claim it ran on Windows until the exact combined head does.
+
 ### Windows recipe changes prove themselves on the pull request
 
 The `build-windows-recipes` gate (BUILD-002) has no `packages`, only `paths`:
@@ -615,6 +663,18 @@ Rust-setup, selector-to-runtime-command, and strict outcome-to-required-build
 rollup behavior, including false-green mutations. They must cover Windows
 override/fallback, empty/unbounded/malformed selections, an unrelated Rust
 package, and preservation of the two/three-shard adaptive Linux matrix.
+
+### Go capability analyzer native macOS tests
+
+The `build-macos-os-suites` gate MUST include `go/ca-capability-analyzer`.
+Its package tests exercise path and architecture behavior that differs on macOS,
+including physical test-owned temporary roots and the native architecture
+selector. An affected analyzer package MUST set `RUN_MACOS_OS_SUITES`, which
+retains `macos-latest` in the PR build matrix; the normal affected-package build
+then runs the module tests on that runner. This is package-specific: unrelated
+Go-only changes MUST NOT add the macOS leg. The real registry evaluator MUST
+have a positive analyzer-package case and an unrelated-Go negative case, and
+the production build-matrix planner MUST replay both selections.
 
 ### Portable evaluation boundary
 
@@ -863,3 +923,4 @@ language.
 4. `code/scripts/tests/test_ci_gate_registry.py` fails if steps 1 and 2
    disagree, so a gate name that does not match a job — or a gated job with no
    registry entry — cannot merge.
+

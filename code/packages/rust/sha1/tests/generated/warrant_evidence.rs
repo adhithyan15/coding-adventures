@@ -831,6 +831,9 @@ pub enum Ty {
     Nat,
     Bytes,
     BytesN(usize),
+    /// WX-F: a `Bytes` binder plus the `00`/`a5` fills at each hinted length
+    /// (VER04k 3.7).
+    BytesHinted(&'static [u64]),
     /// A fixed-width binder at its default domain: every value of a narrow
     /// type (`U8 I8 U16 I16`), the edge set of a wide one.
     Fx(F),
@@ -909,6 +912,16 @@ pub fn domain(ty: Ty) -> Vec<V> {
             }
             v.into_iter().map(V::Bytes).collect()
         }
+        // The base domain plus the `00`/`a5` fills at each hinted length,
+        // in that order (`domain.rs` mirrors it).
+        Ty::BytesHinted(ls) => {
+            let mut v = domain(Ty::Bytes);
+            for &l in ls.iter() {
+                v.push(V::Bytes(vec![0x00; l as usize]));
+                v.push(V::Bytes(vec![0xa5; l as usize]));
+            }
+            v
+        }
     }
 }
 
@@ -944,11 +957,18 @@ pub fn domain_size(ty: Ty) -> Option<u64> {
         Ty::BytesN(1) => Some(256),
         Ty::BytesN(n) if n <= 3 => 4u64.checked_pow(n as u32),
         Ty::BytesN(n) => 3u64.checked_mul(n as u64)?.checked_add(4),
+        Ty::BytesHinted(ls) => 347u64.checked_add((ls.len() as u64).checked_mul(2)?),
     }
 }
 
 /// Upper bound on the memory [`domain`] materialises, in bytes.
 pub fn domain_bytes(ty: Ty) -> Option<u64> {
+    // Mirror of the generator's `elem_cost` for hinted binders: the longest
+    // fill (or the base 8-byte payload) plus the node, times the size.
+    if let Ty::BytesHinted(ls) = ty {
+        let longest = ls.iter().copied().max().unwrap_or(0).max(8);
+        return domain_size(ty)?.checked_mul(VALUE_OVERHEAD.checked_add(longest)?);
+    }
     if is_comp(ty) {
         return domain_size(ty)?.checked_mul(elem_cost(ty)?);
     }
@@ -1129,6 +1149,17 @@ fn describe(tys: &[Ty], names: &[&str]) -> String {
         .map(|(t, n)| {
             if is_comp(*t) {
                 return format!("{n}: {}", describe_ty(*t));
+            }
+            if let Ty::BytesHinted(ls) = t {
+                let mut s = String::from("bytes_d1+lengths(");
+                for (i, l) in ls.iter().enumerate() {
+                    if i > 0 {
+                        s.push(',');
+                    }
+                    s.push_str(&l.to_string());
+                }
+                s.push(')');
+                return format!("{n}: {s}");
             }
             let size = domain_size(*t).map_or_else(|| "over-budget".to_string(), |n| n.to_string());
             let (ty, kind) = match t {
@@ -1364,6 +1395,18 @@ fn fresh(ty: Ty, src: &mut dyn Src) -> V {
             V::Bytes((0..len).map(|_| src.byte()).collect())
         }
         Ty::BytesN(n) => V::Bytes((0..n).map(|_| src.byte()).collect()),
+        // A hinted length with probability 1/4 (VER04k 3.7): uniform over
+        // the fills, else the base byte-string draw.
+        Ty::BytesHinted(ls) => {
+            if !ls.is_empty() && src.bounded(4) == 0 {
+                let i = src.bounded((ls.len() * 2) as u64) as usize;
+                let l = ls[i / 2] as usize;
+                V::Bytes(vec![if i % 2 == 0 { 0x00 } else { 0xa5 }; l])
+            } else {
+                let len = src.bounded(65) as usize;
+                V::Bytes((0..len).map(|_| src.byte()).collect())
+            }
+        }
     }
 }
 
@@ -1929,15 +1972,15 @@ fn seed_of(tag: &str) -> u64 {
     SplitMix64::new(EVIDENCE_SEED ^ fnv1a64(tag.as_bytes())).next_u64()
 }
 
-fn write_manifest(outcomes: &[Outcome]) {
+fn write_manifest(outcomes: &[Outcome]) -> std::io::Result<()> {
     let Some(path) = manifest::output_path("WARRANT_EVIDENCE_OUT") else {
-        return;
+        return Ok(());
     };
     if std::env::var("WARRANT_EVIDENCE_FAULT").is_ok()
         || std::env::var("WARRANT_EVIDENCE_FILTER").is_ok()
     {
         eprintln!("refusing to write an evidence manifest from a sabotaged or filtered run");
-        return;
+        return Ok(());
     }
     let metas = lock_or_recover(&META).clone();
     let stats = lock_or_recover(&STATS).clone();
@@ -2011,16 +2054,14 @@ fn write_manifest(outcomes: &[Outcome]) {
             top.insert("ops".into(), Json::Obj(ops));
         }
     }
-    if let Err(e) = manifest::write(&path, &doc) {
-        eprintln!("cannot write evidence manifest: {e}");
-    }
+    manifest::write(&path, &doc)
 }
 
 /// Write the manifest of an in-process run (`Suite::run_recorded`) to
 /// `WARRANT_EVIDENCE_OUT`; the generated test target does this through
 /// `run_main`, a test of the generator does it through this wrapper.
-pub fn write_manifest_for(outcomes: &[Outcome]) {
-    write_manifest(outcomes);
+pub fn write_manifest_for(outcomes: &[Outcome]) -> std::io::Result<()> {
+    write_manifest(outcomes)
 }
 
 /// Decide the injected fault from the two sabotage variables.
@@ -2083,7 +2124,19 @@ pub fn run_main(src_dir: &std::path::Path) -> i32 {
         eprintln!("{msg}");
         return 2;
     }
-    run::main_recorded(&suite, write_manifest)
+    let mut manifest_write_result = None;
+    let finish = |outcomes: &[Outcome]| {
+        manifest_write_result = Some(write_manifest(outcomes));
+    };
+    let status =
+        run::main_recorded(&suite, finish)
+    ;
+    if matches!(manifest_write_result, Some(Err(_))) {
+        eprintln!("warrant: cannot write evidence manifest");
+        1
+    } else {
+        status
+    }
 }
 
 impl Meta {
@@ -2159,7 +2212,7 @@ const CLAIM_ONE_SHOT_AGREES_NAMES: &[&str] = &["m"];
 
 const CLAIM_ONE_SHOT_AGREES_DEMOTED: &[&str] = &[];
 
-const CLAIM_ONE_SHOT_AGREES_TYS: &[Ty] = &[Ty::Bytes];
+const CLAIM_ONE_SHOT_AGREES_TYS: &[Ty] = &[Ty::BytesHinted(&[55, 56, 63, 64, 65, 119, 120, 127, 128, 129])];
 
 #[allow(unused_variables)]
 fn claim_one_shot_agrees_admit(env: &[V]) -> bool {
@@ -2205,7 +2258,7 @@ const CLAIM_SPLIT_INDEPENDENT_NAMES: &[&str] = &["a", "b"];
 
 const CLAIM_SPLIT_INDEPENDENT_DEMOTED: &[&str] = &[];
 
-const CLAIM_SPLIT_INDEPENDENT_TYS: &[Ty] = &[Ty::Bytes, Ty::Bytes];
+const CLAIM_SPLIT_INDEPENDENT_TYS: &[Ty] = &[Ty::BytesHinted(&[55, 56, 63, 64, 65, 119, 120, 127, 128, 129]), Ty::BytesHinted(&[55, 56, 63, 64, 65, 119, 120, 127, 128, 129])];
 
 #[allow(unused_variables)]
 fn claim_split_independent_admit(env: &[V]) -> bool {
@@ -2253,7 +2306,7 @@ const CLAIM_ANY_TWO_WAY_SPLIT_NAMES: &[&str] = &["m", "k"];
 
 const CLAIM_ANY_TWO_WAY_SPLIT_DEMOTED: &[&str] = &[];
 
-const CLAIM_ANY_TWO_WAY_SPLIT_TYS: &[Ty] = &[Ty::Bytes, Ty::Nat];
+const CLAIM_ANY_TWO_WAY_SPLIT_TYS: &[Ty] = &[Ty::BytesHinted(&[55, 56, 63, 64, 65, 119, 120, 127, 128, 129]), Ty::Nat];
 
 #[allow(unused_variables)]
 fn claim_any_two_way_split_admit(env: &[V]) -> bool {

@@ -468,6 +468,8 @@ console.log(prose, nested);
         # +1: unix-history-simulator, the reusable First Edition Unix kernel model.
         # +1: unix-history-simulator browser program, which exercises shared
         # trace fixtures through the simulator's public API.
+        # +2: rank-statistics and microbenchmark, the VER07c/VER07f TypeScript
+        # packages with explicit src/dist roots.
         # -4 shared_projects: note-frequency, audio-device-sink, pcm-audio, and
         # web-audio-sink migrated from tsconfig.base.json to standalone configs
         # (TS-W7-A; total_projects unchanged because they already had build scripts).
@@ -487,6 +489,7 @@ console.log(prose, nested);
         # and indian-percussion (PAR-W15-D standalone packages).
         # +1: loss-functions added a standalone TypeScript `build` script when
         # migrating off Jest onto @coding-adventures/test-bootstrap.
+        # +1: TypeScript microbenchmark is a standalone package.
         # +1: document-ast-sanitizer added a shared TypeScript `build` script
         # and `tsconfig.json` extending `../tsconfig.base.json` when migrating
         # off Vitest onto @coding-adventures/test-bootstrap.
@@ -498,8 +501,11 @@ console.log(prose, nested);
         self.assertEqual(client_manifest["name"], "@coding-adventures/board-vm-client")
         self.assertIn("build", client_manifest["scripts"])
         self.assertTrue((client_manifest_path.parent / "tsconfig.json").is_file())
-        self.assertEqual(summary.total_projects, 542)
-        self.assertEqual(summary.shared_projects, 309)
+        # +1: mermaid-diagram-image is a compiled package extending the shared
+        # config (it sets its own rootDir/outDir, so the inherited counts hold).
+        # +1: forme-style-lattice (FM04 9.7) is another such package.
+        self.assertEqual(summary.total_projects, 545)
+        self.assertEqual(summary.shared_projects, 311)
         self.assertEqual(summary.inherited_root_dir, 139)
         self.assertEqual(summary.inherited_out_dir, 142)
         adapter_config_path = (
@@ -537,6 +543,7 @@ console.log(prose, nested);
         # are isolated standalone emitters (TS-W7-A).
         # +3: wave, analog-waveform, and discrete-waveform are isolated
         # standalone emitters (PHY-W8-E).
+        # +1: TypeScript microbenchmark is a standalone emitter.
         # +1: historical-web has an isolated TypeScript output configuration.
         # +6: daw-envelope-lfo, daw-mixer, midi-core, daw-timeline,
         # daw-eq-dynamics, and daw-time-fx are isolated standalone emitters
@@ -546,9 +553,10 @@ console.log(prose, nested);
         # +1: loss-functions is an isolated standalone emitter (`outDir: ./dist`).
         # +1: eniac is an isolated standalone emitter (`outDir: dist`) after
         # migrating off vitest onto @coding-adventures/test-bootstrap.
+        # +1: TypeScript microbenchmark is an isolated standalone emitter.
         # +1: aes-modes is an isolated standalone emitter (`outDir: ./dist`).
-        self.assertEqual(summary.standalone_emit_projects, 200)
-        self.assertEqual(summary.isolated_standalone_projects, 200)
+        self.assertEqual(summary.standalone_emit_projects, 201)
+        self.assertEqual(summary.isolated_standalone_projects, 201)
         self.assertEqual(summary.unbounded_root_projects, 0)
         self.assertEqual(summary.outside_root_inputs, 0)
         # 94: +1 for script-ductus. Nothing the package SHIPS touches a Node
@@ -603,12 +611,13 @@ console.log(prose, nested);
         # -1: the retired checklist-app (its Electron shell used Node APIs).
         # +1: neural-framework reads fixtures and checkpoint stdin in tests/CLI.
         # +1: ca-capability-analyzer reads TypeScript packages off disk via Node APIs.
+        # +1: microbenchmark's shipped CLI/collector uses Node APIs in src.
         # +1: os-architecture-simulator uses node:test and node:assert in its inline tests; shipped src stays Node-API-free.
         # -1: chief-of-staff-channel-store moved tests/**/*.ts into tsconfig.test.json
         # so tsconfig.json emits dist/index.js from src/ only.
         # +1: unix-history-simulator reads its shared JSON fixture via Node fs/path/url APIs in tests; shipped src stays Node-API-free.
         # +1: board-vm-client's Node TCP adapter and node:test suite use Node APIs.
-        self.assertEqual(summary.node_api_projects, 91)
+        self.assertEqual(summary.node_api_projects, 92)
         # +1: script-ductus owns `@types/node` directly, because its tests
         # read the shipped fonts off disk to verify the pen paths.
         # +1: chief-of-staff-channel-store owns the test-only Node provider.
@@ -642,12 +651,13 @@ console.log(prose, nested);
         # -1: the retired checklist-app (its Electron shell used Node APIs).
         # +1: neural-framework directly owns its test/CLI Node type provider.
         # +1: ca-capability-analyzer owns `@types/node` directly.
+        # +1: microbenchmark directly owns its shipped CLI/collector Node types.
         # +1: os-architecture-simulator directly owns @types/node for those test compiler inputs.
         # -1: see node_api_projects -- chief-of-staff-channel-store moved tests/**/*.ts
         # into tsconfig.test.json (shipped src uses no Node APIs).
         # +1: unix-history-simulator directly owns @types/node for its test fixture reader.
         # +1: board-vm-client owns its Node compiler types for the TCP adapter.
-        self.assertEqual(summary.node_provider_projects, 91)
+        self.assertEqual(summary.node_provider_projects, 92)
         self.assertEqual(summary.missing_node_provider_projects, 0)
         self.assertEqual(summary.stale_node_provider_locks, 0)
         # 0: matrix-rust-napi's lock exemption is retired; it commits a lock.
@@ -722,6 +732,8 @@ console.log(prose, nested);
         # +1: hdd-simulator locks its compiler, Node test types, and Vitest.
         # +1: unix-history-simulator locks its standalone compiler and test graph.
         # +1: the browser program locks its standalone compiler and test graph.
+        # +2: TypeScript rank-statistics and microbenchmark lock their compiler
+        # and test toolchains.
         # +1: os-architecture-simulator locks its standalone TypeScript compiler.
         # +1: rank-statistics locks its standalone compiler and test graph.
         # +1: historical-web locks its standalone compiler and local test harness.
@@ -735,7 +747,9 @@ console.log(prose, nested);
         # +1: document-ast-sanitizer locks its shared compiler and test-bootstrap graph.
         # +1: scrypt locks its standalone compiler and test-bootstrap graph.
         # +1: board-vm-client locks its shared TypeScript compiler.
-        self.assertEqual(summary.locked_compilers, 554)
+        # +1: mermaid-diagram-image locks its own TypeScript compiler.
+        # +1: forme-style-lattice (FM04 9.7) locks its compiler and test graph.
+        self.assertEqual(summary.locked_compilers, 557)
 
 
 if __name__ == "__main__":

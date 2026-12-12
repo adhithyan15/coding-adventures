@@ -8,7 +8,8 @@ import { promisify } from "node:util";
 import { describe, expect, it } from "vitest";
 import { checkLinks, productsLinkOptions } from "./link-check.ts";
 import { parseProductModel } from "./model.ts";
-import { docsRoutes } from "./render-docs.ts";
+import { diagramRoutes, docsRoutes } from "./render-docs.ts";
+import { gitRepoIo } from "./docs-generators.ts";
 import { indexPackages, loadPackages, parsePackages, slugsOfLine } from "./packages-model.ts";
 import { PACKAGES_LINE } from "./packages-scope.ts";
 import { packageRoutes } from "./render-packages.ts";
@@ -35,8 +36,16 @@ describe("reproducible build", () => {
         "products/index.html", "products/build-report.json", "products/build-report/index.html", "products/wayback/index.html", "products/wayback/gate-level/index.html",
         ...slugs.map(slug => `products/${slug}/index.html`),
         ...pageRoutes.map(route => `${route}/index.html`),
+        // Forme copies each declared screenshot under a content hash (PF01 section 7).
+        ...models.flatMap(model => model.screenshots).map(shot => {
+          const name = shot.src.slice(shot.src.lastIndexOf("/") + 1);
+          const dot = name.lastIndexOf(".");
+          const sha = createHash("sha256").update(readFileSync(resolve(here, "../../..", shot.src))).digest("hex");
+          return `products/assets/${name.slice(0, dot)}.${sha}${name.slice(dot)}`;
+        }),
         "factory/now-building/index.html", // a constant page (now-building-page.ts), not a data file
         ...docsRoutes(models).map(route => route.slice(1)),
+        ...diagramRoutes(models, gitRepoIo(resolve(here, "../../.."))).map(route => route.slice(1)),
         ...packageRoutes(packages).map(route => route.slice(1)),
       ].sort(),
     );
@@ -60,7 +69,10 @@ async function cleanBuild(): Promise<Record<string, string>> {
 }
 
 async function run(...args: string[]): Promise<void> {
-  const result = await execFileAsync(process.execPath, [forme, ...args], { cwd: here });
+  const configArgs = process.env.PRODUCTS_BUILD_ACTIVITY_FIXTURE === "1"
+    ? ["--config", "forme.activity-test.config.ts"]
+    : [];
+  const result = await execFileAsync(process.execPath, [forme, ...args, ...configArgs], { cwd: here });
   expect(result.stderr).toBe("");
 }
 

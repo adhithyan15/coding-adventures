@@ -2,6 +2,10 @@
 
 All notable changes to `indian-music-theory` will be documented in this file.
 
+## Unreleased
+
+- Regenerate the source-bound Warrant evidence harness for the shared manifest writer contract: requested manifest write failures now produce exit status 1 after complete TAP output.
+
 ## 0.1.0
 
 - Added `code/specs/IND01-indian-music-theory-shruti-raga-tala.md`, `code/specs/indian-music-theory.warrant`, and local `indian-music-theory.warrant`.

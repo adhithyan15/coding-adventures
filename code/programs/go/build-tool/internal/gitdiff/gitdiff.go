@@ -10,6 +10,8 @@ package gitdiff
 
 import (
 	"bytes"
+	"errors"
+	"fmt"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -105,36 +107,93 @@ func (statuses ChangeStatuses) WithClearedFronts(paths map[string]bool) ChangeSt
 // Uses three-dot diff which shows changes since the merge base — exactly
 // what we want for PR builds. Disabling rename detection includes both the
 // deleted source and added destination, so consumers of either path rebuild.
-// Falls back to two-dot diff if three-dot fails.
-func GetChangedFiles(repoRoot, diffBase string) []string {
-	files, _ := GetChangedFilesWithStatus(repoRoot, diffBase)
-	return files
+// Falls back to two-dot diff if three-dot fails. The revisions are closed
+// with "--" (spec 12, Change Detection), so a committed file named like a
+// revision cannot make Git refuse to answer.
+//
+// The two outcomes a caller must never confuse are kept apart:
+//
+//	Git answered, nothing changed   non-nil empty slice, nil error
+//	Git gave no usable answer       nil slice, non-nil error
+//
+// See GetChangedFilesWithStatus for why that distinction matters.
+func GetChangedFiles(repoRoot, diffBase string) ([]string, error) {
+	files, _, err := GetChangedFilesWithStatus(repoRoot, diffBase)
+	return files, err
 }
 
 // GetChangedFilesWithStatus is GetChangedFiles plus each path's status.
 //
 // With --no-renames a rename is reported as the deletion of its old path (D)
 // and the addition of its new path (A), so a rename out of, into or within a
-// metadata location always carries a D and therefore propagates. If Git
-// gives no answer, both results are nil (the caller falls back to hashing).
-func GetChangedFilesWithStatus(repoRoot, diffBase string) ([]string, ChangeStatuses) {
+// metadata location always carries a D and therefore propagates.
+//
+// It has three outcomes, and the error is the ONLY way to tell the first two
+// apart from each other:
+//
+//	Outcome                      | files          | statuses         | err
+//	-----------------------------|----------------|------------------|--------
+//	paths changed                | the paths      | one per path     | nil
+//	empty diff (tree == base)    | []string{}     | ChangeStatuses{} | nil
+//	git failed / undecodable     | nil            | nil              | non-nil
+//
+// An empty diff is a real answer: "this branch changes nothing relative to
+// its base", so nothing needs building. That happens, for example, when a pull
+// request's change lands on main through another pull request first, and the
+// branch is then merged up to main. A failure is no answer at all, and the
+// caller falls back to something conservative (hashing in run(), a full plan
+// in -emit-plan).
+//
+// These used to share one return value (nil, nil). The caller tested
+// len(files) > 0, so every empty diff took the failure fallback, and on a
+// fresh CI runner, where the hash cache is empty, that fallback rebuilds and
+// re-tests every package in the repository: hours of CI for a pull request
+// that changed nothing.
+func GetChangedFilesWithStatus(repoRoot, diffBase string) ([]string, ChangeStatuses, error) {
 	// Try three-dot diff first (merge base)
-	cmd := exec.Command("git", "diff", "--no-renames", "--name-status", "-z", diffBase+"...HEAD")
-	cmd.Dir = repoRoot
-	out, err := cmd.Output()
+	out, threeDotErr := runGit(repoRoot, "diff", "--no-renames", "--name-status", "-z", diffBase+"...HEAD", "--")
 	threeDot := true
-	if err != nil {
-		// Fallback: two-dot diff
+	if threeDotErr != nil {
+		// Fallback: two-dot diff. A shallow clone that lacks the merge base
+		// can still compare the two tips directly.
 		threeDot = false
-		cmd = exec.Command("git", "diff", "--no-renames", "--name-status", "-z", diffBase, "HEAD")
-		cmd.Dir = repoRoot
-		out, err = cmd.Output()
-		if err != nil {
-			return nil, nil
+		var twoDotErr error
+		out, twoDotErr = runGit(repoRoot, "diff", "--no-renames", "--name-status", "-z", diffBase, "HEAD", "--")
+		if twoDotErr != nil {
+			return nil, nil, fmt.Errorf(
+				"git diff against %q failed both ways: three-dot (%s...HEAD): %v; two-dot (%s HEAD): %v",
+				diffBase, diffBase, threeDotErr, diffBase, twoDotErr)
 		}
 	}
-	files, statuses := parseNameStatus(out)
-	return files, withMarkerTouchedFronts(repoRoot, diffBase, threeDot, files, statuses)
+	files, statuses, err := parseNameStatus(out)
+	if err != nil {
+		return nil, nil, fmt.Errorf("git diff against %q: %w", diffBase, err)
+	}
+	return files, withMarkerTouchedFronts(repoRoot, diffBase, threeDot, files, statuses), nil
+}
+
+// runGit runs git in dir and returns its standard output. On failure the
+// error carries git's own standard error (trimmed and bounded), so a log says
+// WHY the diff failed (unknown revision, not a repository, shallow clone)
+// instead of only "exit status 128".
+func runGit(dir string, args ...string) ([]byte, error) {
+	cmd := exec.Command("git", args...)
+	cmd.Dir = dir
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
+	if err != nil {
+		detail := strings.TrimSpace(stderr.String())
+		const maxDetail = 512
+		if len(detail) > maxDetail {
+			detail = detail[:maxDetail] + "..."
+		}
+		if detail != "" {
+			return nil, fmt.Errorf("%w: %s", err, detail)
+		}
+		return nil, err
+	}
+	return out, nil
 }
 
 // buildFrontPathspecs select every BUILD front at any depth.
@@ -193,25 +252,30 @@ func withMarkerTouchedFronts(repoRoot, diffBase string, threeDot bool, files []s
 //
 //	"M\x00a/x.go\x00D\x00b/CHANGELOG.md\x00" → [a/x.go b/CHANGELOG.md], {M, D}
 //
-// Two inputs give nil, nil, the same answer as "Git gave no answer", so every
-// caller takes its existing fallback (hashing in run(), a full plan in
-// -emit-plan) exactly as it did before statuses existed:
+// Empty output is an empty diff, which is a successful answer: a non-nil
+// empty slice and a non-nil empty map, so callers that test for nil ("did Git
+// answer?") and callers that test for length ("did anything change?") agree.
 //
-//	empty output   An empty diff. Callers test for nil, not for length, so a
-//	               non-nil empty slice here would make -emit-plan's per-platform
-//	               overrides say "build nothing" while the top-level set says
-//	               "build everything".
-//	undecodable    A truncated record or an empty path. Returning the paths
-//	               read so far would silently drop the rest of the diff.
-func parseNameStatus(out []byte) ([]string, ChangeStatuses) {
-	var files []string
+// Undecodable output (a truncated record, an empty path, or an empty field
+// anywhere but the end) is an error, never
+// the paths read so far: a partial list would silently drop the rest of the
+// diff, and the packages it names would not be rebuilt.
+func parseNameStatus(out []byte) ([]string, ChangeStatuses, error) {
+	files := []string{}
 	statuses := ChangeStatuses{}
 	fields := bytes.Split(out, []byte{0})
 	for index := 0; index < len(fields); {
 		token := fields[index]
 		index++
 		if len(token) == 0 {
-			continue
+			// Every record ends in a NUL, so splitting leaves exactly one
+			// empty field, at the very end. An empty field anywhere else
+			// ("\x00\x00", a stray NUL between records) is not output Git
+			// produces, and reading it as "nothing changed" would fail open.
+			if index == len(fields) {
+				break
+			}
+			return nil, nil, errUndecodableDiff
 		}
 		status := token[0]
 		paths := 1
@@ -220,11 +284,11 @@ func parseNameStatus(out []byte) ([]string, ChangeStatuses) {
 			status = 'R'
 		}
 		if index+paths > len(fields) {
-			return nil, nil
+			return nil, nil, errUndecodableDiff
 		}
 		for _, path := range fields[index : index+paths] {
 			if len(path) == 0 {
-				return nil, nil
+				return nil, nil, errUndecodableDiff
 			}
 			files = append(files, string(path))
 			// A path listed twice keeps its least additive status.
@@ -234,11 +298,12 @@ func parseNameStatus(out []byte) ([]string, ChangeStatuses) {
 		}
 		index += paths
 	}
-	if files == nil {
-		return nil, nil
-	}
-	return files, statuses
+	return files, statuses, nil
 }
+
+// errUndecodableDiff reports `--name-status -z` output that parseNameStatus
+// could not decode completely.
+var errUndecodableDiff = errors.New("undecodable `git diff --name-status -z` output (truncated record, empty path or stray NUL)")
 
 // MapFilesToPackages maps changed file paths to package names: every package
 // whose own BUILD must re-run. It is the union of the two sets

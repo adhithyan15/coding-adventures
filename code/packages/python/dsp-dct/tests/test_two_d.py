@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import math
 
+from _harness import register_module_tests
+from coding_adventures_test_bootstrap import Suite
+
 from dsp_dct import DctNorm, DctType, dct_2d, idct_2d
 
 
@@ -22,3 +25,8 @@ def test_dct_2d_round_trip() -> None:
         coeffs = dct_2d(image, h, w, DctType.II, DctNorm.ORTHO)
         rec = idct_2d(coeffs, h, w, DctType.III, DctNorm.ORTHO)
         _assert_close(image, rec, tol=1e-4)
+
+
+def register_tests(suite: Suite, prefix: str = "two_d") -> None:
+    """Register all 2-D DCT tests on ``suite``."""
+    register_module_tests(suite, prefix, globals())

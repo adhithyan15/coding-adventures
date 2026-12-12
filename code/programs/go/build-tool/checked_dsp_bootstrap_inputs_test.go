@@ -36,9 +36,9 @@ func TestDSPFiltersBootstrapChangesSelectTheirConsumers(t *testing.T) {
 		t.Fatalf("actual repository BUILD files must declare graph prerequisites: %v", err)
 	}
 	for _, recipe := range []struct{ path, command string }{
-		{"code/packages/python/dsp-filters/BUILD_windows", "# build-tool: deps=python/test-bootstrap"},
-		{"code/packages/python/dsp-filters/BUILD_windows", "uv pip install --no-deps -e ../test-bootstrap"},
-		{"code/packages/python/dsp-stft/BUILD_windows", "uv pip install --no-deps -e ../test-bootstrap"},
+		{"code/packages/python/dsp-filters/BUILD_windows", "# build-tool: deps=python/test-bootstrap,python/dsp-complex,python/dsp-fft"},
+		{"code/packages/python/dsp-filters/BUILD_windows", `..\test-bootstrap\src`},
+		{"code/packages/python/dsp-stft/BUILD_windows", `..\test-bootstrap\src`},
 		{"code/packages/typescript/dsp-filters/BUILD_windows", "npm ci --prefix ../test-bootstrap"},
 		{"code/packages/typescript/dsp-filters/BUILD_windows", "npm run build --prefix ../test-bootstrap"},
 	} {
@@ -88,11 +88,11 @@ func TestDSPFiltersBootstrapChangesSelectTheirConsumers(t *testing.T) {
 		if withoutWindowsAnnotation[i].Name != "python/dsp-filters" {
 			continue
 		}
-		const annotation = "# build-tool: deps=python/test-bootstrap"
+		const annotation = "python/test-bootstrap,"
 		if !strings.Contains(withoutWindowsAnnotation[i].BuildContent, annotation) {
 			t.Fatal("Windows Python DSP filters recipe has no prerequisite annotation to mutate")
 		}
-		withoutWindowsAnnotation[i].BuildContent = strings.Replace(withoutWindowsAnnotation[i].BuildContent, annotation+"\n", "", 1)
+		withoutWindowsAnnotation[i].BuildContent = strings.Replace(withoutWindowsAnnotation[i].BuildContent, annotation, "", 1)
 		withoutWindowsAnnotation[i].BuildCommands = strings.Split(withoutWindowsAnnotation[i].BuildContent, "\n")
 	}
 	withoutGraph, withoutTriggers, err := resolver.ResolveWithTestTriggersAgainst(withoutWindowsAnnotation, withoutWindowsAnnotation)
@@ -100,7 +100,7 @@ func TestDSPFiltersBootstrapChangesSelectTheirConsumers(t *testing.T) {
 		t.Fatalf("the mutated Windows graph must resolve: %v", err)
 	}
 	if withoutGraph.HasEdge("python/test-bootstrap", "python/dsp-filters") {
-		t.Fatal("removing the Windows-only annotation must remove the bootstrap edge")
+		t.Fatal("removing the Windows-only annotation must remove the direct bootstrap edge")
 	}
 	for _, source := range []struct{ language, path string }{
 		{"python", "code/packages/python/test-bootstrap/src/coding_adventures_test_bootstrap/pbt.py"},
@@ -125,8 +125,12 @@ func TestDSPFiltersBootstrapChangesSelectTheirConsumers(t *testing.T) {
 				t.Fatalf("resolve mutated Windows Python roots: %v", err)
 			}
 			withoutAffected := affectedForGraphWithTriggers(withoutGraph, withoutTriggers, withoutRoots, nil, false)
-			if withoutAffected[consumer] {
-				t.Fatal("Python filters must not be selected after its Windows-only edge is removed")
+			// DSP filters remains a prerequisite of independently selected
+			// dsp-stft and music-analysis; selection closure must retain it.
+			for _, selected := range []string{"python/dsp-stft", "python/music-analysis", "python/dsp-filters"} {
+				if !withoutAffected[selected] {
+					t.Errorf("Windows bootstrap change must retain independently selected %s (affected %v)", selected, withoutAffected)
+				}
 			}
 		}
 	}

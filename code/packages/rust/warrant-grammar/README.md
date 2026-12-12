@@ -349,6 +349,14 @@ The shipped fixtures are synthetic (`warrant-vectors-synthetic-v1`, README there
 records provenance); adding a NIST/RFC set is an owner decision and the loader is
 the hook.
 
+The repository-wide `tests/v0_compat.rs` regeneration sweep also loads each
+bound document's declared tables before compiling its harness. It compares
+table-bearing harnesses and their checked-in copies byte-for-byte with the
+existing table-aware generator; copies are read through the bounded,
+symlink-refusing fixture reader. This covers the CRC adopter and, when
+integrated, the IR adopter without changing their generated output or the v0
+goldens.
+
 ## Warrant v1: sequence built-ins, checker and evaluator (VER04k WX-D1)
 
 ```text
@@ -466,6 +474,11 @@ evidence. Run the focused fixture and exact regeneration check with:
 cargo test -p coding_adventures_warrant_grammar --test d197_single_transition_evidence
 cargo test -p coding_adventures_warrant_grammar --test d197_single_transition_regen
 ```
+
+When a generated harness is asked to write `WARRANT_EVIDENCE_OUT`, a manifest I/O
+failure is reported as process exit status 1 after the complete TAP output has been
+flushed. The runner prints a fixed diagnostic without echoing the output path; a
+successful TAP run therefore cannot hide a stale or unwritten manifest.
 
 From the Rust workspace:
 

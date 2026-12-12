@@ -37,7 +37,7 @@ import {
 import { createOutputProvenance } from "@coding-adventures/forme-identity";
 import { defineStage } from "@coding-adventures/forme-stage";
 import { REPORT_JSON_ROUTE, REPORT_PAGE_ROUTE, REPORT_SLUG, buildReport, describeOutput, reportJson, type PublishedBuildReport } from "./build-report.ts";
-import { BASE, FORME_LINK, REPO_URL, SITE_ORIGIN, attr, document, html } from "./site-shell.ts";
+import { BASE, FORME_LINK, REPO_URL, SITE_ORIGIN, attr, document, html, preOpen } from "./site-shell.ts";
 import { parsePageModel, type PageModel } from "./page-model.ts";
 import { WAYBACK_ROUTE, WAYBACK_SLUG, parseWaybackCollection, waybackEntries, type WaybackCollection } from "./wayback-model.ts";
 import { renderWayback, renderWaybackSubpage } from "./render-wayback.ts";
@@ -50,20 +50,26 @@ import { loadWordlist } from "./claims.ts";
 import { renderRecentActivity } from "./render-activity.ts";
 import { gitRepoIo } from "./docs-generators.ts";
 import { docsHref, docsInventory, docsRoutes, renderDocs } from "./render-docs.ts";
-import { LINES, MEASURED_AT, lineId, parseProductModel, type ProductModel } from "./model.ts";
+import { createSiteDiagrams, diagramRoute } from "./diagrams.ts";
+import { DATA_ROOT, LINES, MEASURED_AT, lineId, parseProductModel, type ProductModel } from "./model.ts";
 import { indexPackages, loadPackages, parsePackages, slugsOfLine, type PackagesIndex } from "./packages-model.ts";
+import { createTranspilerLatticeCompiler } from "@coding-adventures/forme-style-lattice/src/transpiler.ts";
+import { loadSiteCss } from "./site-styles.ts";
 import { PACKAGES_ROUTE, packageRoutes, productPackageLinks, renderPackages } from "./render-packages.ts";
 
 export { BASE, FORME_LINK, REPO_URL, SITE_ORIGIN };
 
 interface RenderProductsConfig {
   readonly cssPath: string;
+  /** Lattice sources compiled in front of `cssPath` (tokens.lattice); see site-styles.ts. */
+  readonly latticePaths?: readonly string[];
   /** Directory of `*.page` prose pages. */
   readonly pagesDir: string;
   /** The wayback collection (`data/wayback.collection`), rendered at /products/wayback/. */
   readonly waybackPath: string;
   /** Directory holding portfolio-stats.json and ci-time-series.json. */
   readonly statsDir: string;
+  readonly activityDir?: string;
   /**
    * Render the package pages (PF-020b) for only the packages of this product line
    * (the staged rollout), or for every package when null.
@@ -92,9 +98,11 @@ const renderProducts = defineStage({
     required: ["cssPath", "pagesDir", "waybackPath", "statsDir", "repoRoot"],
     properties: {
       cssPath: { type: "string" },
+      latticePaths: { type: "array", items: { type: "string" } },
       pagesDir: { type: "string" },
       waybackPath: { type: "string" },
       statsDir: { type: "string" },
+      activityDir: { type: "string" },
       packagesLine: { type: ["string", "null"] },
       repoRoot: { type: "string" },
       repoStateDigest: { type: "string" },
@@ -105,8 +113,22 @@ const renderProducts = defineStage({
     if (typeof config?.cssPath !== "string" || config.cssPath.length === 0) {
       throw new Error("site-products-render: config.cssPath must be a non-empty string");
     }
-    const css = await readFile(resolve(config.cssPath), "utf8");
-    if (css.includes("</style")) throw new Error("site-products-render: CSS must not contain a closing style tag");
+    // The reader is scoped to exactly the files the config names: the CSS
+    // fallback and the Lattice sources. Anything else is refused, so the
+    // style loader cannot be talked into reading another file.
+    const latticePaths = config.latticePaths ?? [];
+    const readable = new Set([config.cssPath, ...latticePaths].map(path => resolve(path)));
+    const css = await loadSiteCss({
+      cssPath: config.cssPath,
+      latticePaths,
+      readText: path => {
+        const full = resolve(path);
+        if (!readable.has(full)) return Promise.reject(new Error(`site-products-render: ${path} is not a configured style source`));
+        return readFile(full, "utf8");
+      },
+      compiler: createTranspilerLatticeCompiler(),
+    });
+    if (/<\/style/i.test(css)) throw new Error("site-products-render: CSS must not contain a closing style tag");
 
     // The catalog needs every product, so drain the stream first, then sort
     // by slug: output order never depends on file-system or stage timing.
@@ -157,7 +179,7 @@ const renderProducts = defineStage({
     const lessons = readLessons(repoLessonIo(resolve(config.repoRoot)));
     // Optional feed files (PF-019): absent in a plain checkout, written by the
     // deploy workflow.  A build without them is complete, just without a feed.
-    const activity = loadActivity(config.statsDir, loadWordlist());
+    const activity = loadActivity(config.activityDir ?? config.statsDir, loadWordlist());
     const published: ReturnType<typeof describeOutput>[] = [];
     const catalogHtml = renderCatalog(models, css);
     published.push(describeOutput("/products/index.html", catalogHtml));
@@ -173,14 +195,15 @@ const renderProducts = defineStage({
 
     for (const [index, node] of nodes.entries()) {
       const model = models[index]!;
-      const pageHtml = renderProductPage(model, models, css, activity, packages);
+      const placeholders = screenshotPlaceholders(node);
+      const pageHtml = renderProductPage(model, models, css, activity, packages, placeholders);
       published.push(describeOutput(node.route!, pageHtml));
       yield {
         route: node.route!,
         html: pageHtml,
         usedStyle: [],
         usedIslands: [],
-        usedAssets: [],
+        usedAssets: node.assetRefs.filter(ref => ref.role === "image").map(ref => ref.id),
         meta: meta(model.name, model.pitch, `${SITE_ORIGIN}${BASE}/products/${model.slug}/`),
         provenance: createOutputProvenance([node]),
       } satisfies RenderedPage as never;
@@ -216,8 +239,10 @@ const renderProducts = defineStage({
     }
 
     // The documentation sites.
+    const repoIo = gitRepoIo(resolve(config.repoRoot));
+    const diagrams = createSiteDiagrams(repoIo);
     const docsPages = models.some(model => model.docs.length > 0)
-      ? renderDocs(models, gitRepoIo(resolve(config.repoRoot)), inventory, css)
+      ? renderDocs(models, repoIo, inventory, css, diagrams)
       : [];
     for (const docs of docsPages) {
       published.push(describeOutput(docs.route, docs.html));
@@ -228,6 +253,21 @@ const renderProducts = defineStage({
         usedIslands: [],
         usedAssets: [],
         meta: meta(docs.title, docs.description, docs.canonicalUrl),
+        provenance: createOutputProvenance(nodes),
+      } satisfies RenderedPage as never;
+    }
+
+    // The diagram images the docs pages reference (MD05): content-hash named SVG routes.
+    for (const asset of diagrams.assets()) {
+      const route = diagramRoute(asset.fileName);
+      published.push(describeOutput(route, asset.svg));
+      yield {
+        route,
+        html: asset.svg,
+        usedStyle: [],
+        usedIslands: [],
+        usedAssets: [],
+        meta: meta("Diagram", "A diagram drawn at build time from Mermaid source.", `${SITE_ORIGIN}${BASE}${route}`),
         provenance: createOutputProvenance(nodes),
       } satisfies RenderedPage as never;
     }
@@ -374,14 +414,38 @@ function card(model: ProductModel): string {
     <ul class="badges" aria-label="Status and evidence">${badges(model)}</ul></li>`;
 }
 
-export function renderProductPage(model: ProductModel, all: readonly ProductModel[], css: string, activity: ActivityContext = NO_ACTIVITY, packages: PackagesIndex | null = null): string {
+/**
+ * Map each screenshot's repository path to the `forme-asset:<id>` placeholder
+ * Forme's emitter rewrites to the content-hashed public URL.  The ids come from
+ * the AssetRefs that the resolve-assets stage attached to the page's node, so
+ * a screenshot the pipeline did not resolve is a build error, never a broken
+ * image on the live site.
+ */
+export function screenshotPlaceholders(node: ContentNode): ReadonlyMap<string, string> {
+  const placeholders = new Map<string, string>();
+  for (const ref of node.assetRefs) {
+    if (ref.role === "image" && ref.sourcePath !== undefined) {
+      placeholders.set(`${DATA_ROOT}/${ref.sourcePath}`, `forme-asset:${encodeURIComponent(ref.id)}`);
+    }
+  }
+  return placeholders;
+}
+
+export function renderProductPage(model: ProductModel, all: readonly ProductModel[], css: string, activity: ActivityContext = NO_ACTIVITY, packages: PackagesIndex | null = null, assets: ReadonlyMap<string, string> = new Map()): string {
   const known = new Set(all.map(item => item.slug));
   const line = LINES.find(item => item.name === model.line)!;
   const sections: string[] = [];
 
+  if (model.showcase !== undefined) {
+    sections.push(section("benefits", "Why it matters", `<div class="benefit-grid">${model.showcase.benefits.map((card, i) =>
+      `<div class="benefit-card"><p class="benefit-number" aria-hidden="true">0${i + 1}</p><h3>${html(card.title)}</h3><p>${html(card.body)}</p></div>`).join("")}</div>`));
+  }
   sections.push(section("why", "Why we built it", paragraphs([model.why])));
   sections.push(section("how", "How it works", paragraphs(model.how)));
   sections.push(section("try-it", "Try it", tryIt(model)));
+  if (model.screenshots.length > 0) {
+    sections.push(section("screenshots", "What it renders today", screenshotFigures(model, assets)));
+  }
   sections.push(section("evidence", "Evidence", `<p class="asof">As of <code>${html(MEASURED_AT.sha)}</code>, ${html(MEASURED_AT.date)}.</p>
     <ul class="evidence">${model.evidence.map(e => `<li>${evidenceBadge(e.badge, "span")} <span>${html(e.note)}</span> ${sourceLink(e.path)}</li>`).join("")}</ul>`));
   if (model.limitations.length > 0) {
@@ -403,11 +467,11 @@ export function renderProductPage(model: ProductModel, all: readonly ProductMode
 
   const main = `<main id="main">
     <article>
-    <header class="hero"><p class="crumb"><a href="${BASE}/products/">Products</a> / ${html(line.name)}</p>
+    ${model.showcase === undefined ? `<header class="hero"><p class="crumb"><a href="${BASE}/products/">Products</a> / ${html(line.name)}</p>
     <h1>${html(model.name)}</h1>
     <p class="lede">${html(model.pitch)}</p>
     <ul class="badges" aria-label="Status and evidence">${badges(model)}</ul>${model.docs.length === 0 ? "" : `
-    <p><a class="button" href="${docsHref(model.slug, null)}">Read the ${html(model.name)} docs</a></p>`}</header>
+    <p><a class="button" href="${docsHref(model.slug, null)}">Read the ${html(model.name)} docs</a></p>`}</header>` : showcaseHero(model, line.name)}
     ${sections.join("\n    ")}
     </article>
   </main>`;
@@ -420,12 +484,48 @@ export function renderProductPage(model: ProductModel, all: readonly ProductMode
   });
 }
 
+/** A data-driven introduction: no product-specific claims or I/O in the renderer. */
+function showcaseHero(model: ProductModel, line: string): string {
+  const copy = model.showcase!;
+  return `<header class="hero showcase">
+    <p class="crumb"><a href="${BASE}/products/">Products</a> / ${html(line)}</p>
+    <div class="showcase-grid"><div class="showcase-copy">
+      <p class="showcase-wordmark">${html(model.name)}<span class="showcase-dot" aria-hidden="true">.</span></p>
+      <p class="showcase-eyebrow">${html(copy.eyebrow)}</p>
+      <h1>${html(copy.headline)}</h1><p class="showcase-summary">${html(copy.summary)}</p>
+      <div class="showcase-actions">${model.docs.length === 0 ? "" : `<a class="button" href="${docsHref(model.slug, null)}">Explore the docs</a>`}
+      ${model.demo.kind === "none" ? "" : `<a class="showcase-secondary" href="${attr(model.demo.href)}">${html(model.demo.label)}</a>`}</div>
+    </div><aside class="showcase-flow" aria-labelledby="delivery-title">
+      <p class="showcase-eyebrow">From source to delivery</p><h2 id="delivery-title">A page takes shape.</h2>
+      <ol>${copy.workflow.map((step, i) => `<li><span class="flow-index" aria-hidden="true">0${i + 1}</span><div><h3>${html(step.title)}</h3><p>${html(step.body)}</p></div></li>`).join("")}</ol>
+    </aside></div><ul class="badges" aria-label="Status and evidence">${badges(model)}</ul>
+  </header>`;
+}
+
+/**
+ * One `<figure>` per screenshot.  `width` and `height` are the intrinsic pixel
+ * size (they reserve space and prevent layout shift); the stylesheet scales the
+ * image with `max-width: 100%; height: auto`, so no inline style is needed and a
+ * strict Content-Security-Policy still holds.  The commit and command are shown
+ * so a reader can regenerate the picture themselves.
+ */
+function screenshotFigures(model: ProductModel, assets: ReadonlyMap<string, string>): string {
+  return model.screenshots.map(shot => {
+    const placeholder = assets.get(shot.src);
+    if (placeholder === undefined) {
+      throw new Error(`site-products-render: ${model.slug} screenshot ${shot.src} was not resolved by the asset stages`);
+    }
+    return `<figure class="screenshot"><img src="${attr(placeholder)}" alt="${attr(shot.alt)}" width="${shot.width}" height="${shot.height}" loading="lazy" decoding="async">
+      <figcaption>${html(shot.caption)} <span class="recorded">Captured at <code>${html(shot.commit)}</code> with <code>${html(shot.command)}</code></span></figcaption></figure>`;
+  }).join("");
+}
+
 function tryIt(model: ProductModel): string {
   const demo = model.demo.kind === "none"
     ? ""
     : `<p><a class="button" href="${attr(model.demo.href)}">${html(model.demo.label)}</a></p>`;
   const commands = model.commands.map(c => `<figure class="command">
-      <pre tabindex="0"><code>${html(c.cmd)}</code></pre>
+      ${preOpen("Terminal command")}<code>${html(c.cmd)}</code></pre>
       <figcaption><strong>Expected:</strong> ${html(c.expected)} <span class="recorded">Recorded by hand from the PF00 audit; CI does not run it yet.</span></figcaption></figure>`).join("");
   return demo + commands || `<p class="empty">No commands recorded yet.</p>`;
 }
