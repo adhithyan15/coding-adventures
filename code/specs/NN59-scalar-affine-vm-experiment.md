@@ -232,14 +232,16 @@ compact-JSON size calculation uses the maximum 24-byte squared-error sum, the
 actual 1-to-3 digit epoch values, one-digit bounded confusion counts, and a
 threefold allowance for escaping the 4,096-byte embedded snapshot. The 100
 completed-record case is only possible at step 400 and has no partial record:
-its record bodies total 13,092 bytes, plus 99 array commas (13,191 bytes). If a
-partial record exists, there are at most 99 completed records; the largest
-case is step 399, with a 13,058-byte completed array and a 149-byte partial
-record. The fixed envelope header, including 64-character hashes and the
-64-byte sequence-ID maximum, contributes 623 bytes with empty array, null
-partial, and empty snapshot placeholders. Replacing those placeholders and
-allowing 3 x 4,096 bytes for embedded-snapshot escaping gives maximum envelope
-sizes of 26,096 bytes at step 400 and 26,112 bytes at step 399. Both fit the
+its record bodies total 13,092 bytes, plus 99 array commas (13,191 bytes),
+and 13,193 bytes including the array brackets. If a partial record exists,
+there are at most 99 completed records; at step 399, the completed array
+contents are 13,058 bytes plus brackets (13,060 bytes), and the partial record
+is at most 149 bytes. The fixed envelope header, including 64-character
+hashes and the 64-byte sequence-ID maximum, contributes 623 bytes with an
+empty array, null partial, and empty snapshot placeholders. Replacing those
+placeholders and allowing 3 x 4,096 bytes for embedded-snapshot escaping gives
+maximum envelope sizes of 26,102 bytes at step 400 and 26,114 bytes at step
+399. Both fit the
 32,768-byte cap. This is a format-size bound, not a claim about runtime
 behavior. The implementation enforces the outer cap before parsing. It then
 checks the snapshot digest and verifies every outer identity/cursor field
