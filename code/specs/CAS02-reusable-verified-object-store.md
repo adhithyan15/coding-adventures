@@ -76,6 +76,10 @@ no root from the environment. `max_object_bytes` is an explicit positive
 integer bound. The initial qualified profile is Linux/POSIX; unsupported hosts
 refuse explicitly rather than use a weaker fallback.
 
+The adapter owns its held descriptor and exposes `close` plus context-manager
+entry/exit. Close is idempotent; operations after close refuse. Consumers bind
+one adapter for a scope, rather than leak a new descriptor for every object.
+
 Objects use `<root>/<algorithm>/<hex>`, matching the pilot's current SHA-256
 layout. The adapter pins the root, uses root-relative descriptor operations and
 no-follow namespace/object opens, refuses special/unbounded/unstable objects,
@@ -86,6 +90,12 @@ verification. Symlink entries, namespace replacement, corrupt existing objects
 and partial writes must not become successful insertions or out-of-root access.
 Document the precise held-root and concurrent-writer assumptions; this is not
 a general hostile-host sandbox or a proof that filesystem APIs cannot fail.
+The first profile requires descriptor-relative opens, no-follow/nonblocking
+flags and hard-link no-replace publication. Temporary names may use a local
+counter with a bounded 64-attempt exclusive-create retry; they need no ambient
+clock, randomness or process identifier. Predictable names never authorize
+replacing/following an existing entry. Only a successfully owned temporary is
+eligible for removal.
 
 The package's capability manifest must use the existing schema's fs operation
 objects. Relative object-name patterns describe the selected backend's needed
