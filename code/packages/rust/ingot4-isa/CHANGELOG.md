@@ -63,3 +63,12 @@
   each broken rule.
 - Each of the 25 broken rules the oracles can see is caught by the footprint run and by
   `cpu_lockstep::mutation_sweep`; the other 4 are caught by the directed netlist sweep.
+
+### Security
+
+- `State::check` (and so `Isa::step`, `Isa::step_with` and `concrete::unpack_states`) now
+  refuses a state whose register and stack lists have the wrong lengths with the new
+  `IsaError::SlotCount`, through the new `State::check_slots`. Before, only the total of 24
+  fields was checked, so a state with 17 registers and 2 slots (or 0 and 19) passed and then
+  panicked in the step, and `unpack_states` zero-filled or truncated it. Found by the
+  pre-push security review; the regression cases are in `tests/model.rs`.

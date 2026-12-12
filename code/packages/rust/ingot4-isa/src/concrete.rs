@@ -121,6 +121,8 @@ pub fn pack_states(isa: &Isa, states: &[ArchState]) -> Result<State<Lanes>, IsaE
 /// The first `n` lanes of a bit-sliced [`State`] as scalar states. `n` over [`LANES`] is
 /// refused.
 pub fn unpack_states(state: &State<Lanes>, n: usize) -> Result<Vec<ArchState>, IsaError> {
+    // A mis-split state would otherwise be zero-filled or truncated: refuse it instead.
+    state.check_slots()?;
     let pc = values_of(&state.pc, n)?;
     let acc = values_of(&state.acc, n)?;
     let cy = values_of(&state.cy, n)?;
