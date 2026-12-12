@@ -50,6 +50,18 @@ context. No generic source override or execution of input code. Sources:
 - unrelated type-error fixture returns compiler1 with structured root E0308
   and no artifact. Prose or child/rendered diagnostic text is insufficient.
 
+Pinned native observation corrected an initial coordinator assumption before
+changing its model: the successful valid source has six unknown slots, all
+three slots in one compiler-injected prelude glob and all three in one nested
+container. Require exactly these two all-unknown container shapes (one glob,
+one nested), retaining every unknown. The primitive control adds exactly one
+unknown type slot at Byte; unknown single bindings elsewhere still refuse the
+fixed premise. A successful compilation does not close these prefix gaps.
+The native mapping and pure receiver are unchanged: no present resolution is
+changed to absent, inferred from spelling or accepted as an effects pass.
+Pinned lowering maps glob/nested full resolutions through in_namespace; the
+projected non-definition cases remain unknown rather than inventing targets.
+
 Profiles use-valid/use-std/use-unknown/use-unsupported/use-budget/use-type-error
 are explicit compiler transport entries, same isolated root and bounded frame
 admission. Re-admit each successful raw artifact through _stream and the pure
