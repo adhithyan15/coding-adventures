@@ -10594,6 +10594,7 @@ version = "0.1.0"
 dependencies = [
  "mosaic-app-runtime",
  "regex",
+ "regex-engine",
  "serde",
  "serde_json",
  "toml 0.8.23",
