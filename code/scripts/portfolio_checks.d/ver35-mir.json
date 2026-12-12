@@ -1,0 +1,6 @@
+{
+  "description": "VER35z fixed offline installed MIR capture, exact source admission, bounded text framing and cleanup; no semantic certificate.",
+  "commands": [
+    ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_ver35_mir.py"]
+  ]
+}

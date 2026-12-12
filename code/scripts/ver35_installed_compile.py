@@ -26,12 +26,20 @@ class InstalledCompileError(Exception):
     """Fixed refusal, never raw tool output or input paths."""
 
 
-def _stage(toolchain, run, members):
+def _stage(toolchain, run, members, *, include_mir_fixture=False):
+    if type(include_mir_fixture) is not bool:
+        raise compiler.CompilerError("installed fixture selection is unsupported")
+    # Only the trusted MIR assembler can request this one fixed premise. Reserve
+    # it before selecting tools; never accept arbitrary extra source from callers.
+    fixed = {"input/valid.rs": compiler.FIXTURES["valid"]} if include_mir_fixture else {}
     payloads, identities = compiler._toolchain_bundle(
-        toolchain, run, input_bytes=sum(map(len, members.values())), input_files=len(members)
+        toolchain, run, input_bytes=sum(map(len, members.values())) + sum(map(len, fixed.values())),
+        input_files=len(members) + len(fixed)
     )
-    for name, payload in sorted(members.items()):
-        destination = compiler.outer._image_path("/input/codec/" + name)
+    inputs = [("/input/codec/" + name, payload) for name, payload in sorted(members.items())]
+    inputs += [("/" + name, payload) for name, payload in fixed.items()]
+    for name, payload in inputs:
+        destination = compiler.outer._image_path(name)
         if destination in payloads or len(payloads) >= compiler.MAX_FILES:
             raise compiler.CompilerError("installed codec staging collides or exceeds file limit")
         payloads[destination] = payload

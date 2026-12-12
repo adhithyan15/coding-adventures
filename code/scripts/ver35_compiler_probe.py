@@ -48,11 +48,15 @@ CASES = {
     "read-only": ("/input/valid.rs", "/sealed-output/fixture.rlib"),
 }
 PROFILES = CASES | {"installed-codec": ("/input/codec/src/lib.rs", "/out/codec.rlib"),
+                    "mir-valid": ("/input/valid.rs", "/out/fixture.mir"),
+                    "installed-codec-mir": ("/input/codec/src/lib.rs", "/out/codec.mir"),
                     "native-positive": ("/input/native.rs", "/out/native-fixture"),
                     "native-missing": ("/input/native.rs", "/out/native-fixture"),
                     "installed-validator": ("/input/validator/tests/runtime_capability.rs", "/out/codec-validator")}
 UNUSED_SANITIZERS = {f"librustc-stable_rt.{name}.a" for name in
                      ("tsan", "dfsan", "ubsan", "msan", "safestack", "lsan", "rtsan", "asan")}
+MIR_PREFIX = (b"// WARNING: This output format is intended for human consumers only\n"
+              b"// and is subject to change without notice.")
 
 
 class CompilerError(Exception):
@@ -162,7 +166,9 @@ def decode_compiler_frame(payload, *, profile="valid"):
 def _rustc_argv(case):
     source, output = PROFILES[case]
     native = case in ("native-positive", "native-missing", "installed-validator")
-    crate = "ver35_native_fixture" if native else "wasm_leb128" if case == "installed-codec" else "ver35_fixed_fixture"
+    crate = ("ver35_native_fixture" if native else "wasm_leb128"
+             if case in ("installed-codec", "installed-codec-mir") else "ver35_fixed_fixture")
+    emit = "--emit=mir" if case in ("mir-valid", "installed-codec-mir") else "--emit=link"
     extra = ("-C", "linker=/usr/bin/cc", "-C", "linker-features=-lld",
              "-C", "link-arg=-fuse-ld=bfd", "-C", "strip=symbols") if native else ()
     if case == "native-missing":
@@ -172,7 +178,7 @@ def _rustc_argv(case):
                   "--extern", "capability_runtime_conformance=/input/validator/libcapability_runtime_conformance.rlib",
                   "-L", "dependency=/input/validator-libs")
     return ("/opt/rust/bin/rustc", "--edition=2021", "--crate-name", crate, "--crate-type=bin" if native else "--crate-type=rlib",
-            "--emit=link", "--sysroot", "/opt/rust", "-C", "opt-level=0", "-C", "debuginfo=0",
+            emit, "--sysroot", "/opt/rust", "-C", "opt-level=0", "-C", "debuginfo=0",
             "-C", "panic=abort", "-C", "metadata=ver35_fixture", *extra, source, "-o", output)
 
 
@@ -207,7 +213,18 @@ def _case(case, frame):
     status, stdout, stderr, artifact = frame
     projection = None
     valid = status == 0 and not stdout and not stderr and len(artifact) >= 256 and artifact.startswith(b"!<arch>\n")
-    if case == "type-error":
+    if case in ("mir-valid", "installed-codec-mir"):
+        # The compiler itself warns that this format is for humans. Check only
+        # its transport envelope. Even syntactically plausible text establishes
+        # no item inventory, unique definition identity, call graph or effects.
+        try:
+            artifact.decode("utf-8", errors="strict")
+        except UnicodeError:
+            raise CompilerError("compiler MIR text encoding is invalid") from None
+        valid = (status == 0 and not stdout and not stderr and len(MIR_PREFIX) < len(artifact) <= MAX_CAPTURE
+                 and artifact.startswith(MIR_PREFIX) and artifact.endswith(b"\n")
+                 and not any(value < 32 and value not in (9, 10) or value == 127 for value in artifact))
+    elif case == "type-error":
         valid = status == 1 and not stdout and not artifact and b"error[E0308]" in stderr
     elif case == "read-only":
         valid = status == 1 and not stdout and not artifact and b"Read-only file system" in stderr
@@ -233,7 +250,7 @@ def _case(case, frame):
 
 
 def _cleanup(name, cli):
-    if not re.fullmatch(r"ver35-compiler-[0-9a-f]{32}-(?:valid|type-error|read-only|installed-codec|native-positive|native-missing|installed-validator)", name):
+    if not re.fullmatch(r"ver35-compiler-[0-9a-f]{32}-(?:valid|type-error|read-only|installed-codec|native-positive|native-missing|installed-validator|mir-valid|installed-codec-mir)", name):
         raise CompilerError("compiler cleanup scope is unsupported")
     cli(["rm", "-f", name], 64 * 1024, cleanup=True)
     absent = cli(["ps", "-a", "--filter", f"name=^/{name}$", "--format", "{{.ID}}"], 4096, cleanup=True)
