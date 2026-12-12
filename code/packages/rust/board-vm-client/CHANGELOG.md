@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Configure the disposable RESET lockfile fixture to disable Git auto garbage
+  collection and maintenance in its local repository config before committing.
+  The test still makes a real Git commit and keeps its byte-strict source and
+  lock checks; no global Git config is changed.
+
 - Fix the Windows RESET controls compile ("could not open 'kernel32.lib'"):
   when `LIB` is unset, forward only the validated MSVC discovery location
   variables (`ProgramFiles`, `ProgramFiles(x86)`, `ProgramW6432`,

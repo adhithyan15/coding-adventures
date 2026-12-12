@@ -114,8 +114,9 @@ print(embedding.weight.data)
 # [0.9, 0.9, 1.0, 1.0, 0.8, 0.8, 1.0, 1.0]
 ```
 
-The current `ml-framework-core` `Function.apply` path does not yet honor its
-`no_grad()` context; see [follow-up #21135](https://github.com/adhithyan15/coding-adventures/issues/21135).
+The shared `ml-framework-core` `Function.apply` path honors `no_grad()`;
+its synchronous, process-global context semantics are specified in
+[NN53](../../../specs/NN53-gradient-tracking-context.md).
 NN52's Warrant file has three illustrative integer-bound examples only; it does
 not cover this layer's public operation, gradients, or source equivalence.
 

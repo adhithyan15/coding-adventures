@@ -5,7 +5,7 @@ use ingot4_proofs::cli::{
     main_with, parse, read_receipt, report, run, run_with, temp_name, validate_path, write_receipt,
     Cmd, DEFAULT_RECEIPT, MAX_RECEIPT, TEMP_ATTEMPTS,
 };
-use ingot4_proofs::{check_bytes, generate, Blocks, Specs};
+use ingot4_proofs::{check_bytes, compare_receipt, generate, Blocks, Specs};
 use std::fs;
 use std::path::PathBuf;
 
@@ -15,8 +15,61 @@ fn blocks() -> Blocks {
     Blocks::build().expect("the blocks build")
 }
 
+/// The receipt the program regenerates, **once** for the whole test binary: regenerating means
+/// re-solving and re-checking every certificate (about 0.8 s in release, several seconds in debug),
+/// so the tamper cases below compare against this text instead of regenerating each time.
+/// `committed_receipt_is_the_generated_one` and the end-to-end `check_bytes` cases keep the
+/// regeneration path itself under test.
+fn generated() -> &'static str {
+    static G: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    G.get_or_init(|| {
+        generate(&blocks(), &Specs::default())
+            .expect("the claims pass")
+            .text
+    })
+}
+
 fn refused(bytes: &[u8]) -> hw_proof::Failure {
-    check_bytes(&blocks(), &Specs::default(), bytes).expect_err("a bad receipt is refused")
+    compare_receipt(generated(), bytes).expect_err("a bad receipt is refused")
+}
+
+#[test]
+fn the_committed_receipt_is_the_generated_one_and_check_bytes_regenerates() {
+    assert_eq!(generated(), COMMITTED);
+    compare_receipt(generated(), COMMITTED.as_bytes()).unwrap();
+    // End to end through `check_bytes` (which regenerates): current, one stale byte, one
+    // non-UTF-8 byte (refused without regenerating).
+    let (b, s) = (blocks(), Specs::default());
+    check_bytes(&b, &s, COMMITTED.as_bytes()).unwrap();
+    let mut t = COMMITTED.as_bytes().to_vec();
+    t[40] = if t[40] == b'x' { b'y' } else { b'x' };
+    let e = check_bytes(&b, &s, &t).unwrap_err();
+    assert_eq!(e.code(), Some(Code::Hw09));
+    assert!(e.to_string().contains("stale"), "{e}");
+    t[40] = 0xFF;
+    let e = check_bytes(&b, &s, &t).unwrap_err();
+    assert!(e.to_string().contains("UTF-8"), "{e}");
+}
+
+#[test]
+fn a_difference_message_masks_a_forbidden_word_and_marks_an_overlong_line() {
+    let e = refused(
+        COMMITTED
+            .replacen("hw-proof 1", &format!("all {}ified ok", "ver"), 1)
+            .as_bytes(),
+    );
+    // The engine's echo overwrites the forbidden word with `*`: it never reaches the message.
+    let m = e.to_string();
+    assert!(
+        !m.to_ascii_lowercase().contains(&format!("{}ified", "ver")),
+        "{m}"
+    );
+    assert!(m.contains("********"), "{m}");
+    let long = format!("{}{}", "z".repeat(300), COMMITTED);
+    let e = refused(long.as_bytes()).to_string();
+    assert!(e.contains("..."), "{e}");
+    let e = refused(COMMITTED.replacen("chip", "ch\u{e9}ip", 1).as_bytes()).to_string();
+    assert!(e.is_ascii() && e.contains('?'), "{e}");
 }
 
 /// A fresh empty directory for one test: an unpredictable name, created with `create_dir`, so
@@ -44,34 +97,21 @@ fn args(v: &[&str]) -> Vec<String> {
 
 #[test]
 fn a_tampered_receipt_fails_with_hw09_naming_the_line() {
-    let b = blocks();
     let bytes = COMMITTED.as_bytes();
     let mut tried = 0;
-    // Every `check_bytes` regenerates the whole receipt (about 0.3 s in release, 3.4 s in the
-    // debug profile that BUILD runs for its overflow checks). Release flips one byte in every
-    // 700th (17 positions) and forges a digest in all 18 rows; debug (the overflow-checked
-    // BUILD run) uses every 1400th byte (9 positions) and every other row (9). The code under
-    // test is the same.
-    let (step, at_least, row_stride) = if cfg!(debug_assertions) {
-        (1400, 8, 2)
-    } else {
-        (700, 15, 1)
-    };
-    for pos in (0..bytes.len()).step_by(step) {
+    // One byte flipped at every 100th position. Each case is a comparison against the receipt
+    // generated once (`generated`), so every case is cheap and none is sampled down per profile.
+    for pos in (0..bytes.len()).step_by(100) {
         let mut t = bytes.to_vec();
         t[pos] = if t[pos] == b'x' { b'y' } else { b'x' };
-        let e = check_bytes(&b, &Specs::default(), &t).unwrap_err();
+        let e = refused(&t);
         assert_eq!(e.code(), Some(Code::Hw09), "byte {pos}: {e}");
         assert!(e.to_string().contains("stale"), "{e}");
         tried += 1;
     }
-    assert!(tried >= at_least, "{tried} positions tried");
-    // One digit of one digest, in each of the 18 rows (every other one in debug).
-    for row in COMMITTED
-        .lines()
-        .filter(|l| l.starts_with("claim "))
-        .step_by(row_stride)
-    {
+    assert!(tried >= 100, "{tried} positions tried");
+    // One digit of one digest, in every row.
+    for row in COMMITTED.lines().filter(|l| l.starts_with("claim ")) {
         let at = row.find("cnf ").or_else(|| row.find("spec ")).unwrap() + 6;
         let mut forged = row.to_string();
         forged.replace_range(at..at + 1, if &row[at..at + 1] == "0" { "1" } else { "0" });
@@ -384,8 +424,8 @@ fn the_report_names_every_row_and_the_uncommitted_evidence() {
     let lines = report(&g);
     assert_eq!(
         lines.len(),
-        29,
-        "18 rows (the W = 12 counter, the two real stacks and the 16 x 4 register file have only a miter row) and an evidence line per claim"
+        61,
+        "36 rows (18 of the first eleven claims, 8 resets, 6 invariant rows, 4 rows under the invariant) and an evidence line per claim (25)"
     );
     assert!(lines[2].trim_start().starts_with("conflicts "));
     assert!(lines[2].contains("certificate ") && lines[2].contains("control M-"));

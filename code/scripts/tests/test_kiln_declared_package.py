@@ -413,6 +413,10 @@ class CommandAdapterTests(unittest.TestCase):
             address = component["objects"][name]
             self.assertEqual(address, m.digest(path.read_bytes()))
             self.assertEqual((cas / address).read_bytes(), path.read_bytes())
+        ci = json.loads((cas / graph["build"]["stages"]["ci"]).read_bytes())
+        self.assertEqual(graph["build"]["stages"]["ci"], manifest["ci_component_sha256"])
+        self.assertEqual(set(ci["objects"]), set(m.ci_source_paths()))
+        self.assertIn("output_results.py", ci["objects"])
 
     def test_dependency_discovery_refuses_foreign_modules(self):
         sdk = self.root / "sdk"
@@ -470,24 +474,52 @@ class CommandAdapterTests(unittest.TestCase):
     def execution_fixture(self):
         kiln = self.root / "unit-kiln"
         kiln.write_bytes(b"unit executor")
-        destination = self.root / "execution"
-        destination.mkdir()
+        destination = pathlib.Path(tempfile.mkdtemp(prefix="execution-", dir=self.root))
         manifest = {"executor_sha256": m.digest(kiln.read_bytes()),
                     "tools": {}, "outputs": ["bitset.test"], "graph_sha256": "1" * 64}
         receipt = {"schema": "kiln.native-run.v1", "package": "bitset", "target": "bitset",
                    "build_steps": 1, "test_steps": 1, "tools": [],
-                   "outputs": [{"path": "bitset.test", "size": 3, "sha256": "0" * 64}]}
+                   "outputs": [{"path": "bitset.test", "size": 3, "sha256": m.digest(b"out")}]}
         return kiln, destination, manifest, receipt
 
-    def test_execution_retains_validated_receipt_but_does_not_claim_output_bytes(self):
+    def native_process(self, receipt, payload=b"out", *, extra=False, returncode=0):
+        # A host protocol fixture, not native execution/sandbox qualification.
+        def run(argv, **_):
+            exports = pathlib.Path(argv[argv.index("--export-dir") + 1])
+            (exports / "000000.blob").write_bytes(payload)
+            if extra:
+                (exports / "extra").write_bytes(b"unlisted")
+            return types.SimpleNamespace(returncode=returncode,
+                                         stdout=json.dumps(receipt, separators=(",", ":")).encode() + b"\n",
+                                         stderr=b"")
+        return run
+
+    def test_execution_stores_actual_output_and_commits_read_verified_product_record(self):
         kiln, destination, manifest, receipt = self.execution_fixture()
-        process = types.SimpleNamespace(returncode=0, stdout=m.canonical(receipt), stderr=b"")
-        with mock.patch.object(m.subprocess, "run", return_value=process):
+        with mock.patch.object(m.subprocess, "run", side_effect=self.native_process(receipt)):
             self.assertEqual(m.execute(kiln, destination, manifest), receipt)
         journal = json.loads((destination / "execution.json").read_bytes())
         self.assertEqual(journal["exit_code"], 0)
-        products = [json.loads(path.read_bytes()) for path in (destination / "cas/sha256").iterdir()]
-        self.assertFalse(products[0]["output_blobs_available"])
+        raw = (destination / "products.json").read_bytes()
+        products = json.loads(raw)
+        self.assertTrue(products["output_blobs_available"])
+        self.assertEqual(products["schema"], "kiln-pilot-products/2")
+        self.assertEqual(products["graph"], manifest["graph_sha256"])
+        self.assertEqual(products["native_receipt_sha256"], m.digest((destination / "kiln.stdout").read_bytes()))
+        cas = destination / "cas/sha256"
+        self.assertEqual((cas / m.digest(b"out")).read_bytes(), b"out")
+        self.assertEqual((cas / m.digest(raw)).read_bytes(), raw)
+        self.assertFalse((destination / ".products.pending").exists())
+
+    def test_export_tampering_extra_files_and_nonzero_exit_never_finalize_a_result(self):
+        for payload, extra, returncode in [(b"bad", False, 0), (b"out", True, 0), (b"out", False, 1)]:
+            with self.subTest(payload=payload, extra=extra, returncode=returncode):
+                kiln, destination, manifest, receipt = self.execution_fixture()
+                with mock.patch.object(m.subprocess, "run", side_effect=self.native_process(
+                        receipt, payload, extra=extra, returncode=returncode)):
+                    with self.assertRaises(ValueError):
+                        m.execute(kiln, destination, manifest)
+                self.assertFalse((destination / "products.json").exists())
 
     def test_timeout_retains_partial_streams_and_explicit_failure(self):
         kiln, destination, manifest, _ = self.execution_fixture()
@@ -502,14 +534,102 @@ class CommandAdapterTests(unittest.TestCase):
         self.assertEqual((destination / "kiln.stderr").read_bytes(), b"error")
 
     def test_malformed_success_receipt_never_becomes_product_evidence(self):
-        kiln, destination, manifest, receipt = self.execution_fixture()
         for output in [{"path": "bitset.test"}, {"path": "bitset.test", "size": True, "sha256": "bad"}]:
+            kiln, destination, manifest, receipt = self.execution_fixture()
             receipt["outputs"] = [output]
             with mock.patch.object(m.subprocess, "run", return_value=types.SimpleNamespace(
-                    returncode=0, stdout=m.canonical(receipt), stderr=b"")):
+                    returncode=0, stdout=json.dumps(receipt, separators=(",", ":")).encode() + b"\n", stderr=b"")):
                 with self.assertRaises(ValueError):
                     m.execute(kiln, destination, manifest)
             self.assertFalse((destination / "cas").exists())
+
+    def test_product_file_publication_never_overwrites_or_finalizes_a_failed_write(self):
+        destination = pathlib.Path(tempfile.mkdtemp(dir=self.root))
+        with mock.patch.object(m.os, "write", return_value=1):
+            with self.assertRaisesRegex(OSError, "short"):
+                m.publish_products(destination, b"a complete result")
+        self.assertFalse((destination / "products.json").exists())
+        m.publish_products(destination, b"first result")
+        with self.assertRaises(FileExistsError):
+            m.publish_products(destination, b"replacement")
+        self.assertEqual((destination / "products.json").read_bytes(), b"first result")
+
+    def test_postcommit_auxiliary_cleanup_failure_does_not_abort_valid_result(self):
+        destination = pathlib.Path(tempfile.mkdtemp(dir=self.root))
+        with mock.patch.object(m.os, "unlink", side_effect=OSError("unit cleanup failure")):
+            m.publish_products(destination, b"committed result")
+        self.assertEqual((destination / "products.json").read_bytes(), b"committed result")
+
+    def test_product_record_readback_failure_and_existing_blob_corruption_never_finalize(self):
+        library, _ = m.cas_implementation()
+        for corruption in (False, True):
+            kiln, destination, manifest, receipt = self.execution_fixture()
+            if corruption:
+                namespace = destination / "cas/sha256"
+                namespace.mkdir(parents=True)
+                (namespace / m.digest(b"out")).write_bytes(b"bad")
+                scope = contextlib.nullcontext()
+            else:
+                scope = mock.patch.object(library.VerifiedCAS, "get", side_effect=[
+                    b"out", library.BackendError("unit record readback failure")])
+            with self.subTest(corruption=corruption), scope:
+                with mock.patch.object(m.subprocess, "run", side_effect=self.native_process(receipt)):
+                    with self.assertRaises((ValueError, OSError)):
+                        m.execute(kiln, destination, manifest)
+            self.assertFalse((destination / "products.json").exists())
+
+    def test_products_close_failure_and_preexisting_pending_file_preserve_no_commit(self):
+        destination = pathlib.Path(tempfile.mkdtemp(dir=self.root))
+        original_close = m.os.close
+        count = 0
+
+        def close(fd):
+            nonlocal count
+            count += 1
+            original_close(fd)
+            if count == 1:
+                raise OSError("unit precommit close failure")
+
+        with mock.patch.object(m.os, "close", side_effect=close):
+            with self.assertRaisesRegex(OSError, "close failure"):
+                m.publish_products(destination, b"not committed")
+        self.assertFalse((destination / "products.json").exists())
+        (destination / ".products.pending").write_bytes(b"unrelated pending bytes")
+        with self.assertRaises(FileExistsError):
+            m.publish_products(destination, b"replacement")
+        self.assertEqual((destination / ".products.pending").read_bytes(), b"unrelated pending bytes")
+
+    def test_native_ordinal_reader_refuses_links_special_files_and_aliases(self):
+        for kind in ("missing", "symlink", "fifo", "directory", "extra"):
+            directory = pathlib.Path(tempfile.mkdtemp(dir=self.root))
+            leaf = directory / "000000.blob"
+            if kind == "symlink":
+                leaf.symlink_to(self.package / "a.go")
+            elif kind == "fifo":
+                m.os.mkfifo(leaf)
+            elif kind == "directory":
+                leaf.mkdir()
+            elif kind == "extra":
+                leaf.write_bytes(b"out")
+                (directory / "extra").write_bytes(b"extra")
+            with self.subTest(kind=kind), self.assertRaises(ValueError):
+                m.ExportedOutputs(directory, [{"path": "opaque", "size": 3}])
+        directory = pathlib.Path(tempfile.mkdtemp(dir=self.root))
+        alias = self.root / "export-alias"
+        alias.symlink_to(directory, target_is_directory=True)
+        with self.assertRaises(ValueError):
+            m.ExportedOutputs(alias, [])
+
+    def test_native_ordinal_reader_supports_empty_set_empty_bytes_and_explicit_scope(self):
+        directory = pathlib.Path(tempfile.mkdtemp(dir=self.root))
+        with m.ExportedOutputs(directory, []) as source:
+            with self.assertRaises(KeyError):
+                source.read("outside", 0)
+        (directory / "000000.blob").write_bytes(b"")
+        with m.ExportedOutputs(directory, [{"path": "../opaque/name", "size": 0}]) as source:
+            self.assertEqual(source.read("../opaque/name", 0), b"")
+        with self.assertRaisesRegex(ValueError, "closed"):
+            source.read("../opaque/name", 0)
 
 
 class ContentGraphTests(unittest.TestCase):
@@ -686,6 +806,58 @@ with tempfile.TemporaryDirectory() as temporary:
         raise AssertionError('selected source alias accepted')
     assert not marker.exists(), 'aliased source package executed before refusal'
 """)
+
+    def test_output_consumer_binds_cas_and_owned_helper_before_ambient_code_runs(self):
+        self.binding_process("""
+with tempfile.TemporaryDirectory() as temporary:
+    root = Path(temporary)
+    marker = root / 'ambient-ran'
+    foreign = root / m.CAS_PACKAGE_NAME
+    foreign.mkdir()
+    code = f'from pathlib import Path; Path({str(marker)!r}).write_text("foreign ran")'
+    (foreign / '__init__.py').write_text(code)
+    (root / 'output_results.py').write_text(code)
+    selected = str(m.CAS_SOURCE_ROOT)
+    sys.path[:] = [str(root)] + [entry for entry in sys.path if entry != selected] + [selected]
+    consumer = m.output_implementation()
+    assert not marker.exists(), 'foreign CAS or consumer module executed'
+    assert Path(consumer.__file__) == adapter.parent / 'output_results.py'
+    source = root / 'cached.py'
+    source.write_text(code)
+    spec = importlib.util.spec_from_file_location('output_results', source)
+    sys.modules['output_results'] = importlib.util.module_from_spec(spec)
+    try:
+        m.output_implementation()
+    except ValueError:
+        pass
+    else:
+        raise AssertionError('foreign cached consumer accepted')
+    assert not marker.exists()
+""")
+
+    @unittest.skipUnless(sys.platform == "linux", "pilot CAS host binding is Linux-only")
+    def test_ci_source_glob_addresses_new_helpers_without_a_registry_edit(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = pathlib.Path(temporary)
+            directory, cas = root / "ci", root / "cas"
+            directory.mkdir()
+            (directory / "adapter.py").write_bytes(b"# selected adapter\n")
+
+            def address():
+                sources = {name: path.read_bytes() for name, path in m.ci_source_paths(directory).items()}
+                return m.store_ci_sources(cas, sources)
+
+            first = address()
+            (directory / "nested").mkdir()
+            (directory / "nested/helper.py").write_bytes(b"# added automatically\n")
+            second = address()
+            self.assertNotEqual(first, second)
+            index = json.loads((cas / "sha256" / second).read_bytes())
+            self.assertEqual(index["source_patterns"], ["**/*.py"])
+            self.assertIn("nested/helper.py", index["objects"])
+            (directory / "linked").symlink_to(root, target_is_directory=True)
+            with self.assertRaisesRegex(ValueError, "subtree"):
+                m.ci_source_paths(directory)
 
     @unittest.skipUnless(sys.platform == "linux", "pilot CAS host binding is Linux-only")
     def test_new_component_helper_is_addressed_and_invalidates_actions_without_a_registry_edit(self):
