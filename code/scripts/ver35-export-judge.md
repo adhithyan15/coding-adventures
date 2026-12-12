@@ -1,7 +1,7 @@
 # Data-only pilot export judge
 
-`ver35_export_judge.py` composes the bounded archive reader, authenticated raw
-Git object reader and closed codec export checker. The release workflow loads
+`ver35_export_judge.py` composes bounded archive inspection, verified raw Git
+object correspondence and the closed codec export checker. The release workflow loads
 this entry and its sibling helpers from the separate trusted-main checkout,
 using isolated Python. It supplies the expected source revision from GitHub's
 commit context and the validated package/version from the tag parser.
@@ -11,6 +11,10 @@ before artifact inspection or Git execution. The entry never invokes Cargo,
 evaluates candidate packaging configuration or runs candidate code. Trusted Git
 metadata and executable preconditions still apply; a caller-provided hash alone
 does not authenticate a release decision.
+
+The expected root comes from the trusted workflow context. Object identity
+checks rely on the reader's stated Git/SHA-1 collision assumptions; they do
+not authenticate the producer, owner approval or a qualification receipt.
 
 Success emits the artifact SHA-256/length and expected source identity with
 `correspondence: matched` and `eligibility: not-evaluated`. This checks a closed
