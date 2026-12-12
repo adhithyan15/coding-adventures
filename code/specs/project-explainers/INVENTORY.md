@@ -21,7 +21,6 @@ The inventory counts tracked directories. A program may have sibling ports. A gr
 | [engram/](https://adhithyan15.github.io/coding-adventures/engram/) | [deploy-engram&#46;yml](../../../.github/workflows/deploy-engram.yml) |
 | [eniac/](https://adhithyan15.github.io/coding-adventures/eniac/) | [deploy-eniac&#46;yml](../../../.github/workflows/deploy-eniac.yml) |
 | [journal/](https://adhithyan15.github.io/coding-adventures/journal/) | [deploy-journal&#46;yml](../../../.github/workflows/deploy-journal.yml) |
-| [language-ladder/](https://adhithyan15.github.io/coding-adventures/language-ladder/) | [deploy-language-ladder&#46;yml](../../../.github/workflows/deploy-language-ladder.yml) |
 | [lattice/](https://adhithyan15.github.io/coding-adventures/lattice/) | [deploy-lattice-docs&#46;yml](../../../.github/workflows/deploy-lattice-docs.yml) |
 | [logic-gates/](https://adhithyan15.github.io/coding-adventures/logic-gates/) | [deploy-logic-gates&#46;yml](../../../.github/workflows/deploy-logic-gates.yml) |
 | [ml-learning/](https://adhithyan15.github.io/coding-adventures/ml-learning/) | [deploy-ml-learning&#46;yml](../../../.github/workflows/deploy-ml-learning.yml) |

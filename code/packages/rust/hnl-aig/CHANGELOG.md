@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.1.0] - issue #20799 (review fixes included)
 
+### CI
+
+- The ceiling symbol-view test no longer asserts a bare 2 s. It took 5.9 s on
+  the shared macOS runner (about 1 s locally), which ran the ceiling chain
+  faster than local, so the cause is the machine (memory pressure on the 1.3 GB
+  of names), not the algorithm. The test now times a floor on the same input
+  (an untimed warm-up pass, then one read of every name word and one sort of
+  the 16-byte keys, least of three samples) and asserts `secs < max(2 s, 4 x floor)`. Locally the floor
+  is about 0.48 s, so the bar stays 2 s; a quadratic path still fails it by orders
+  of magnitude, a sort on whole names or a fingerprint that collides on honest
+  names (13-20 s) by an order of magnitude. The 256 MB heap bound is unchanged
+  (the counting allocator makes it exact).
+
 ### Toolchain
 
 - The symbol fingerprint reads its 8-byte words with `as_chunks::<8>` instead
