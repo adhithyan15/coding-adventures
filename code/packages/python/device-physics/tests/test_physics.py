@@ -1,8 +1,18 @@
 """Tests for device-physics."""
 
+from __future__ import annotations
+
+from collections.abc import Callable
 from math import isclose
 
-import pytest
+from coding_adventures_test_bootstrap import (
+    PASS,
+    Ctx,
+    HarnessVerdict,
+    Suite,
+    expect,
+    run_main,
+)
 
 from device_physics import (
     MOSFETParams,
@@ -11,7 +21,6 @@ from device_physics import (
     intrinsic_concentration,
     thermal_voltage,
 )
-
 
 # ---- Thermal voltage ----
 
@@ -37,8 +46,9 @@ def test_n_i_increases_with_T():
 
 
 def test_n_i_below_min_T_rejected():
-    with pytest.raises(ValueError, match="below model validity"):
-        intrinsic_concentration(50.0)
+    expect(lambda: intrinsic_concentration(50.0)).to_raise(
+        ValueError, "below model validity"
+    )
 
 
 # ---- Fermi potential ----
@@ -62,13 +72,11 @@ def test_fermi_potential_magnitude_matches_handcalc():
 
 
 def test_fermi_potential_invalid_kind():
-    with pytest.raises(ValueError, match="kind must be"):
-        fermi_potential(1e23, kind="x")
+    expect(lambda: fermi_potential(1e23, kind="x")).to_raise(ValueError, "kind must be")
 
 
 def test_fermi_potential_zero_doping_rejected():
-    with pytest.raises(ValueError, match="must be > 0"):
-        fermi_potential(0.0, kind="p")
+    expect(lambda: fermi_potential(0.0, kind="p")).to_raise(ValueError, "must be > 0")
 
 
 # ---- PNJunction ----
@@ -136,13 +144,13 @@ def test_pn_current_reverse_bias_saturates():
 
 
 def test_pn_invalid_doping():
-    with pytest.raises(ValueError, match="doping"):
-        PNJunction(N_A=0.0, N_D=1e23, A=1e-8)
+    expect(lambda: PNJunction(N_A=0.0, N_D=1e23, A=1e-8)).to_raise(
+        ValueError, "doping"
+    )
 
 
 def test_pn_invalid_area():
-    with pytest.raises(ValueError, match="area"):
-        PNJunction(N_A=1e23, N_D=1e23, A=0.0)
+    expect(lambda: PNJunction(N_A=1e23, N_D=1e23, A=0.0)).to_raise(ValueError, "area")
 
 
 # ---- MOSFETParams ----
@@ -222,29 +230,34 @@ def test_higher_doping_raises_vt():
 
 
 def test_mosfet_invalid_type():
-    with pytest.raises(ValueError, match="type must be"):
-        MOSFETParams("BJT", 1e-6, 1e-6, 4e-9, 1e23, -0.95)
+    expect(lambda: MOSFETParams("BJT", 1e-6, 1e-6, 4e-9, 1e23, -0.95)).to_raise(
+        ValueError, "type must be"
+    )
 
 
 def test_mosfet_zero_dimensions():
-    with pytest.raises(ValueError, match="L and W"):
-        MOSFETParams("NMOS", 0.0, 1e-6, 4e-9, 1e23, -0.95)
+    expect(lambda: MOSFETParams("NMOS", 0.0, 1e-6, 4e-9, 1e23, -0.95)).to_raise(
+        ValueError, "L and W"
+    )
 
 
 def test_mosfet_zero_oxide():
-    with pytest.raises(ValueError, match="T_ox"):
-        MOSFETParams("NMOS", 1e-6, 1e-6, 0.0, 1e23, -0.95)
+    expect(lambda: MOSFETParams("NMOS", 1e-6, 1e-6, 0.0, 1e23, -0.95)).to_raise(
+        ValueError, "T_ox"
+    )
 
 
 def test_mosfet_zero_doping():
-    with pytest.raises(ValueError, match="N_body"):
-        MOSFETParams("NMOS", 1e-6, 1e-6, 4e-9, 0.0, -0.95)
+    expect(lambda: MOSFETParams("NMOS", 1e-6, 1e-6, 4e-9, 0.0, -0.95)).to_raise(
+        ValueError, "N_body"
+    )
 
 
 def test_mosfet_v_sb_too_negative_rejected():
     nmos = MOSFETParams("NMOS", 130e-9, 1e-6, 4e-9, 1e23, -0.95)
-    with pytest.raises(ValueError, match="forward biased"):
-        nmos.threshold_voltage(V_SB=-10.0)
+    expect(lambda: nmos.threshold_voltage(V_SB=-10.0)).to_raise(
+        ValueError, "forward biased"
+    )
 
 
 def test_mosfet_derived_properties():
@@ -253,3 +266,27 @@ def test_mosfet_derived_properties():
     assert nmos.V_FB == nmos.phi_MS  # Q_ox=0
     assert nmos.phi_F > 0
     assert nmos.gamma > 0
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def build_suite() -> Suite:
+    """Register all device-physics tests into a deterministic TAP v14 Suite."""
+    suite = Suite()
+    for name, obj in list(globals().items()):
+        if name.startswith("test_") and callable(obj):
+            suite.add(f"device_physics/{name}", _wrap(obj))
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))

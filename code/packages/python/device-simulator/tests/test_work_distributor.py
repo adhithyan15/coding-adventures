@@ -1,23 +1,25 @@
 """Tests for work distributors — GPU, TPU, and ANE strategies."""
 
-import pytest
+from __future__ import annotations
 
-from device_simulator import (
-    GPUWorkDistributor,
-    TPUSequencer,
-    ANEScheduleReplayer,
-    KernelDescriptor,
-)
+from _harness import register_class_tests
+from clock import Clock
+from coding_adventures_test_bootstrap import Suite
 from compute_unit import (
-    StreamingMultiprocessor,
-    SMConfig,
+    ANECoreConfig,
     MatrixMultiplyUnit,
     MXUConfig,
     NeuralEngineCore,
-    ANECoreConfig,
+    SMConfig,
+    StreamingMultiprocessor,
 )
-from clock import Clock
 
+from device_simulator import (
+    ANEScheduleReplayer,
+    GPUWorkDistributor,
+    KernelDescriptor,
+    TPUSequencer,
+)
 
 # =========================================================================
 # Helper: create small CUs for testing
@@ -62,7 +64,7 @@ class TestGPUWorkDistributor:
     def test_step_dispatches_blocks(self) -> None:
         sms, _ = make_sms(2)
         dist = GPUWorkDistributor(sms)
-        from gpu_core import limm, halt
+        from gpu_core import halt, limm
         kernel = KernelDescriptor(
             name="test",
             program=[limm(0, 1.0), halt()],
@@ -77,7 +79,7 @@ class TestGPUWorkDistributor:
     def test_round_robin_distributes_evenly(self) -> None:
         sms, _ = make_sms(4)
         dist = GPUWorkDistributor(sms, policy="round_robin")
-        from gpu_core import limm, halt
+        from gpu_core import halt, limm
         kernel = KernelDescriptor(
             name="test",
             program=[limm(0, 1.0), halt()],
@@ -92,7 +94,7 @@ class TestGPUWorkDistributor:
     def test_total_dispatched_tracks(self) -> None:
         sms, _ = make_sms(2)
         dist = GPUWorkDistributor(sms)
-        from gpu_core import limm, halt
+        from gpu_core import halt, limm
         kernel = KernelDescriptor(
             name="test",
             program=[limm(0, 1.0), halt()],
@@ -125,7 +127,7 @@ class TestGPUWorkDistributor:
     def test_fill_first_policy(self) -> None:
         sms, _ = make_sms(2)
         dist = GPUWorkDistributor(sms, policy="fill_first")
-        from gpu_core import limm, halt
+        from gpu_core import halt, limm
         kernel = KernelDescriptor(
             name="test",
             program=[limm(0, 1.0), halt()],
@@ -139,7 +141,7 @@ class TestGPUWorkDistributor:
     def test_least_loaded_policy(self) -> None:
         sms, _ = make_sms(2)
         dist = GPUWorkDistributor(sms, policy="least_loaded")
-        from gpu_core import limm, halt
+        from gpu_core import halt, limm
         kernel = KernelDescriptor(
             name="test",
             program=[limm(0, 1.0), halt()],
@@ -301,3 +303,16 @@ class TestANEScheduleReplayer:
             if replayer.idle:
                 break
         assert replayer.total_dispatched > 0
+
+
+def register_tests(suite: Suite) -> None:
+    """Register all work distributor tests."""
+    register_class_tests(
+        suite,
+        "work_distributor",
+        (
+            TestGPUWorkDistributor,
+            TestTPUSequencer,
+            TestANEScheduleReplayer,
+        ),
+    )

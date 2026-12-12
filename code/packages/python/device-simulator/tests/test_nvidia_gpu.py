@@ -1,10 +1,12 @@
 """Tests for NVIDIA GPU device simulator."""
 
-import pytest
+from __future__ import annotations
 
-from gpu_core import limm, halt
+from _harness import register_class_tests
+from coding_adventures_test_bootstrap import Suite
+from gpu_core import halt, limm
 
-from device_simulator import NvidiaGPU, KernelDescriptor, DeviceConfig
+from device_simulator import DeviceConfig, KernelDescriptor, NvidiaGPU
 
 
 class TestConstruction:
@@ -181,3 +183,19 @@ class TestReset:
         gpu.reset()
         stats = gpu.stats
         assert stats.global_memory_stats.host_to_device_bytes == 0
+
+
+def register_tests(suite: Suite) -> None:
+    """Register all NVIDIA GPU tests."""
+    register_class_tests(
+        suite,
+        "nvidia_gpu",
+        (
+            TestConstruction,
+            TestMemoryManagement,
+            TestKernelLaunch,
+            TestTraces,
+            TestStats,
+            TestReset,
+        ),
+    )

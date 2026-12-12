@@ -1,5 +1,10 @@
 """Tests for SimulatedKeyboard."""
 
+from __future__ import annotations
+
+from _harness import register_class_tests
+from coding_adventures_test_bootstrap import Suite
+
 from device_driver_framework.device import DeviceType
 from device_driver_framework.simulated_keyboard import SimulatedKeyboard
 
@@ -78,3 +83,8 @@ class TestSimulatedKeyboard:
         kb = SimulatedKeyboard(name="keyboard1", minor=1)
         assert kb.name == "keyboard1"
         assert kb.minor == 1
+
+
+def register_tests(suite: Suite) -> None:
+    """Register all simulated keyboard tests."""
+    register_class_tests(suite, "simulated_keyboard", (TestSimulatedKeyboard,))
