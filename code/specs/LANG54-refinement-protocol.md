@@ -50,6 +50,16 @@ pub trait RefinementBridge {
     /// implies nothing useful (conservative: no narrowing).
     fn narrowing_facts(&self, guard: &Self::Expr) -> Vec<(String, Predicate)>;
 
+    /// Extract facts justified when the guard evaluates to false.
+    ///
+    /// The default is empty because true-branch facts are often necessary
+    /// consequences rather than an exact description of the guard. A bridge
+    /// must justify false-branch facts independently; it must not obtain them
+    /// by negating `narrowing_facts`.
+    fn false_branch_facts(&self, _guard: &Self::Expr) -> Vec<(String, Predicate)> {
+        Vec::new()
+    }
+
     /// Narrow a variable's kind by adding a guard predicate.
     ///
     /// - `Int + p` → `RefinedInt(p)`    (add refinement)
@@ -107,9 +117,38 @@ where
     B: RefinementBridge;
 ```
 
-Calls `bridge.narrowing_facts(guard)`, looks up each variable in the provided
-scope, and delegates to `bridge.narrow_kind` for true-branch narrowing and
-`bridge.narrow_kind(base, Predicate::not(pred))` for false-branch narrowing.
+Calls `bridge.narrowing_facts(guard)` and `bridge.false_branch_facts(guard)`
+separately, looks up each variable in the provided scope, and delegates to
+`bridge.narrow_kind` with each branch's justified predicates. No predicate is
+negated by the generic protocol.
+
+### Branch-fact soundness contract
+
+`narrowing_facts` reports consequences that hold whenever the guard evaluates
+true. These may be only necessary consequences. `false_branch_facts` reports
+consequences that hold whenever it evaluates false. Neither method promises
+that its facts are complete. The default false-branch implementation returns
+no facts, preserving source compatibility for existing bridge implementations
+while intentionally reducing their false-branch precision until they provide
+an independently justified implementation.
+
+For example, if `x < 1 AND y < 1` is false, it does not follow that either
+`x >= 1` or `y >= 1`: the other conjunct may be false. Negating each fact
+reported for the true branch is therefore unsound. A bridge that reports
+facts for both outcomes must reason about each outcome separately. It may
+conservatively report no facts for disjunctive alternatives, partial/opaque
+children, unknown operators, or effects. `not` may exchange independently
+derived true and false facts; it does not make a partial fact exact.
+
+The Twig bridge's initial admitted fragment is built-in integer comparison
+atoms over variables already represented as integer/refined-integer kinds,
+plus `not` and conjunction with short-circuit semantics. A direct comparison
+may supply independently derived facts for either outcome. For conjunction,
+the true outcome may combine facts from all conjuncts; the false outcome is
+empty in this slice. Thus negating a conjunction also supplies no fact for its
+true branch. Unknown, malformed, shadowed, or opaque calls do not become
+built-in facts. This contract does not establish runtime kinds for unrefined
+parameters and does not close the separate call-site base-kind issue.
 
 #### Supporting types
 
@@ -164,6 +203,10 @@ impl RefinementBridge for TwigRefinementBridge {
 
     fn narrowing_facts(&self, guard: &Expr) -> Vec<(String, Predicate)> {
         extract_narrowing_facts(guard)   // existing narrowing.rs function
+    }
+
+    fn false_branch_facts(&self, guard: &Expr) -> Vec<(String, Predicate)> {
+        extract_false_branch_facts(guard) // independently derived facts
     }
 
     fn narrow_kind(&self, base: &TwigKind, pred: Predicate) -> TwigKind {
@@ -266,7 +309,8 @@ Total: ~70 lines of language-specific code for full refinement checking.
 8. `compute_if_narrowing_extracts_true_and_false_branches`
 9. `compute_if_narrowing_no_facts_yields_empty`
 10. `compute_if_narrowing_variable_not_in_scope_skipped`
-11. `narrowed_bindings_false_branch_is_negated`
+11. `necessary_true_fact_does_not_become_a_false_branch_fact`
+12. `false_branch_facts_are_used_only_when_explicitly_justified`
 
 ### `twig-type-checker` regression (all 74 existing tests must still pass)
 
