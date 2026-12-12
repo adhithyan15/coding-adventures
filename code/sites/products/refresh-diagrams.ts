@@ -21,7 +21,7 @@
  */
 
 import type { BlockNode } from "@coding-adventures/document-ast";
-import { DEFAULT_BOUNDS, MAX_SOURCE_BYTES, readEnvelope, sourceSha256 } from "@coding-adventures/mermaid-diagram-image";
+import { boundedSourceSha256, DEFAULT_BOUNDS, MAX_SOURCE_BYTES, readEnvelope } from "@coding-adventures/mermaid-diagram-image";
 import { execFileSync } from "node:child_process";
 import { closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
@@ -207,57 +207,61 @@ export function writeEnvelopeCache(repoRoot: string, file: string, text: string)
   }
 }
 
-function run(check: boolean): number {
+export function runRefreshDiagrams(
+  check: boolean,
+  sourceEntries?: readonly { readonly path: string; readonly source: string }[],
+): number {
   // Resolved lazily: `--check` spawns nothing, so it must not need the binary.
   let executable: string | null = null;
   let problems = 0;
-  for (const path of docSources()) {
-    for (const source of mermaidFences(parseSource(path, readFileSync(resolve(repoRoot, path), "utf8")).children)) {
-      const hash = sourceSha256(source);
-      const file = resolve(repoRoot, envelopePath(hash));
-      let cached: string | null;
-      try { cached = readEnvelopeCache(repoRoot, file); } catch (error) {
-        console.log(`STALE    ${path} ${hash.slice(0, 12)}: cached envelope is not a usable envelope for this text (unreadable: ${(error as Error).message})`);
-        problems += 1;
-        continue;
-      }
-      if (cached !== null) {
-        const problem = envelopeProblem(cached, hash);
-        if (problem === null) { console.log(`ok       ${path} ${hash.slice(0, 12)}`); continue; }
-        console.log(`STALE    ${path} ${hash.slice(0, 12)}: cached envelope is not a usable envelope for this text (${problem})`);
-        problems += 1;
-        continue;
-      }
-      if (check) { console.log(`MISSING  ${path} ${hash.slice(0, 12)}`); problems += 1; continue; }
-      if (new TextEncoder().encode(source).length > MAX_SOURCE_BYTES) {
-        console.log(`REFUSED  ${path} ${hash.slice(0, 12)}: diagram source is larger than ${MAX_SOURCE_BYTES} bytes`);
-        problems += 1;
-        continue;
-      }
-      executable ??= resolveExecutable(process.env.MERMAID_TO_DIAGRAM_IR);
-      let stdout: string;
-      try {
-        stdout = execFileSync(executable, [], { input: source, encoding: "utf8", maxBuffer: 1 << 24, timeout: SPAWN_TIMEOUT_MS });
-      } catch (error) {
-        // Exit 1 (error) and 2 (unsupported) still print an envelope on stdout; show it.
-        stdout = String((error as { stdout?: unknown }).stdout ?? "");
-        if (stdout === "") throw new Error(`could not run ${executable}: ${(error as Error).message}`);
-      }
-      // Never write what the page renderer would refuse: run the renderer's own
-      // validator (schema, bounds, ids, hash binding), not just a status check.
-      const refusal = envelopeProblem(stdout, hash);
-      if (refusal !== null) {
-        console.log(`REFUSED  ${path} ${hash.slice(0, 12)}: ${refusal}`);
-        problems += 1;
-        continue;
-      }
-      writeEnvelopeCache(repoRoot, file, stdout);
-      console.log(`wrote    ${path} ${hash.slice(0, 12)}`);
+  const entries = sourceEntries ?? docSources().flatMap(path =>
+    mermaidFences(parseSource(path, readFileSync(resolve(repoRoot, path), "utf8")).children).map(source => ({ path, source })),
+  );
+  for (const { path, source } of entries) {
+    const hash = boundedSourceSha256(source);
+    if (hash === null) {
+      console.log(`REFUSED  ${path}: diagram source is larger than ${MAX_SOURCE_BYTES} bytes`);
+      problems += 1;
+      continue;
     }
+    const file = resolve(repoRoot, envelopePath(hash));
+    let cached: string | null;
+    try { cached = readEnvelopeCache(repoRoot, file); } catch (error) {
+      console.log(`STALE    ${path} ${hash.slice(0, 12)}: cached envelope is not a usable envelope for this text (unreadable: ${(error as Error).message})`);
+      problems += 1;
+      continue;
+    }
+    if (cached !== null) {
+      const problem = envelopeProblem(cached, hash);
+      if (problem === null) { console.log(`ok       ${path} ${hash.slice(0, 12)}`); continue; }
+      console.log(`STALE    ${path} ${hash.slice(0, 12)}: cached envelope is not a usable envelope for this text (${problem})`);
+      problems += 1;
+      continue;
+    }
+    if (check) { console.log(`MISSING  ${path} ${hash.slice(0, 12)}`); problems += 1; continue; }
+    executable ??= resolveExecutable(process.env.MERMAID_TO_DIAGRAM_IR);
+    let stdout: string;
+    try {
+      stdout = execFileSync(executable, [], { input: source, encoding: "utf8", maxBuffer: 1 << 24, timeout: SPAWN_TIMEOUT_MS });
+    } catch (error) {
+      // Exit 1 (error) and 2 (unsupported) still print an envelope on stdout; show it.
+      stdout = String((error as { stdout?: unknown }).stdout ?? "");
+      if (stdout === "") throw new Error(`could not run ${executable}: ${(error as Error).message}`);
+    }
+    // Never write what the page renderer would refuse: run the renderer's own
+    // validator (schema, bounds, ids, hash binding), not just a status check.
+    const refusal = envelopeProblem(stdout, hash);
+    if (refusal !== null) {
+      console.log(`REFUSED  ${path} ${hash.slice(0, 12)}: ${refusal}`);
+      problems += 1;
+      continue;
+    }
+    writeEnvelopeCache(repoRoot, file, stdout);
+    console.log(`wrote    ${path} ${hash.slice(0, 12)}`);
   }
   return problems;
 }
 
 if (process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  process.exit(run(process.argv.includes("--check")) === 0 ? 0 : 1);
+  process.exit(runRefreshDiagrams(process.argv.includes("--check")) === 0 ? 0 : 1);
 }

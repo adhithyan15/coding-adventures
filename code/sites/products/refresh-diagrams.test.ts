@@ -6,13 +6,40 @@ import { closeSync, existsSync, lstatSync, mkdirSync, mkdtempSync, openSync, rea
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
-import { DEFAULT_BOUNDS, sourceSha256 } from "@coding-adventures/mermaid-diagram-image";
-import { envelopeProblem, readEnvelopeCache, resolveExecutable, writeEnvelopeCache, type ReadChunk } from "./refresh-diagrams.ts";
+import { DEFAULT_BOUNDS, MAX_SOURCE_BYTES, sourceSha256 } from "@coding-adventures/mermaid-diagram-image";
+import { envelopeProblem, readEnvelopeCache, resolveExecutable, runRefreshDiagrams, writeEnvelopeCache, type ReadChunk } from "./refresh-diagrams.ts";
 
 function unsupportedSymlinkHost(error: unknown): boolean {
   const code = typeof error === "object" && error !== null && "code" in error ? (error as NodeJS.ErrnoException).code : undefined;
   return process.platform === "win32" && ["EPERM", "EACCES", "ENOTSUP", "EOPNOTSUPP"].includes(code ?? "");
 }
+
+describe("refresh source bound", () => {
+  it("refuses oversized source before UTF-8 encoding, cache lookup, or process execution", () => {
+    const source = "refresh-source-bound-control-" + "x".repeat(MAX_SOURCE_BYTES + 1);
+    const NativeEncoder = globalThis.TextEncoder;
+    const nativeEncode = NativeEncoder.prototype.encode;
+    const originalLog = console.log;
+    let encodedOversize = false;
+    const output: string[] = [];
+    Object.defineProperty(NativeEncoder.prototype, "encode", {
+      configurable: true,
+      value: function (this: TextEncoder, input?: string): ReturnType<typeof nativeEncode> {
+        if (input === source) encodedOversize = true;
+        return nativeEncode.call(this, input);
+      },
+    });
+    console.log = (...args: unknown[]) => output.push(args.join(" "));
+    try {
+      expect(runRefreshDiagrams(true, [{ path: "synthetic/oversized.md", source }])).toBe(1);
+      expect(encodedOversize).toBe(false);
+      expect(output).toEqual([`REFUSED  synthetic/oversized.md: diagram source is larger than ${MAX_SOURCE_BYTES} bytes`]);
+    } finally {
+      Object.defineProperty(NativeEncoder.prototype, "encode", { configurable: true, value: nativeEncode });
+      console.log = originalLog;
+    }
+  });
+});
 
 describe("envelope cache filesystem boundary", () => {
   const fileName = `${"a".repeat(64)}.envelope.json`;

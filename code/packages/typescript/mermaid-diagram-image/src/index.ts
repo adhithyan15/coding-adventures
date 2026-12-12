@@ -102,6 +102,16 @@ export function sourceSha256(text: string): string {
   return sha256Hex(new TextEncoder().encode(text));
 }
 
+/** Hash a fence only after its UTF-8 size has been checked within the byte cap. */
+export function boundedSourceSha256(text: string): string | null {
+  // UTF-8 uses at least one byte per UTF-16 code unit. This fast path prevents
+  // an oversized string from causing a correspondingly large encoded copy.
+  if (text.length > MAX_SOURCE_BYTES) return null;
+  const bytes = new TextEncoder().encode(text);
+  if (bytes.byteLength > MAX_SOURCE_BYTES) return null;
+  return sha256Hex(bytes);
+}
+
 /**
  * Turn envelope text into an artifact or a fallback.  Total: it never throws
  * on bad input, so a page build can always choose what to do next.
@@ -204,8 +214,7 @@ export function createDiagramProvider(options: ProviderOptions): DiagramProvider
   const figures = new Map<string, DiagramFigure>();
   const svgs = new Map<string, string>();
 
-  function build(source: string): DiagramFigure {
-    const hash = sourceSha256(source);
+  function build(source: string, hash: string): DiagramFigure {
     const envelope = options.irSource.envelopeFor(source, hash);
     if (envelope === null) return { kind: "fallback", reason: "no_ir", message: "no pre-built diagram data is available for this source" };
 
@@ -242,15 +251,15 @@ export function createDiagramProvider(options: ProviderOptions): DiagramProvider
       // Refuse oversized source *before hashing* or consulting the cache: the
       // same 64 KiB bound the MD04 CLI applies, so no later stage sees unbounded
       // text.  Not memoised (that would need the hash we are avoiding).
-      if (new TextEncoder().encode(source).length > MAX_SOURCE_BYTES) {
+      const key = boundedSourceSha256(source);
+      if (key === null) {
         const refused: DiagramFallback = { kind: "fallback", reason: "bound_exceeded", message: `the diagram source is larger than ${MAX_SOURCE_BYTES} bytes` };
         if (options.requireDiagrams === true) throw new DiagramBuildError(refused.reason, refused.message);
         return refused;
       }
-      const key = sourceSha256(source);
       let figure = figures.get(key);
       if (figure === undefined) {
-        figure = build(source);
+        figure = build(source, key);
         figures.set(key, figure);
       }
       if (figure.kind === "fallback" && options.requireDiagrams === true) throw new DiagramBuildError(figure.reason, figure.message);

@@ -27,7 +27,9 @@
   SVG namespace; reject repeated attributes and malformed closing tags such as
   `</svg foo>`.
 - `createDiagramProvider().figure()` refuses a fence source over `MAX_SOURCE_BYTES`
-  (64 KiB) with `bound_exceeded` before hashing it.
+  (64 KiB) with `bound_exceeded` before encoding oversized strings or hashing.
+- `boundedSourceSha256` applies the same exact UTF-8 byte limit after an early
+  UTF-16 code-unit guard, keeping the encoded copy bounded.
 
 ## [0.1.0] - 2026-12-09
 

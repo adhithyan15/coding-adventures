@@ -13,6 +13,8 @@ import {
   DiagramBuildError,
   RENDERER_VERSION,
   VERSION,
+  MAX_SOURCE_BYTES,
+  boundedSourceSha256,
   createDiagramProvider,
   describeAlt,
   describeRelations,
@@ -448,14 +450,40 @@ describe("validateSvgDialect (negative controls)", () => {
 });
 
 describe("createDiagramProvider source bound", () => {
-  it("refuses an oversized fence before hashing or consulting the source", () => {
+  it("refuses an oversized fence before encoding, hashing or consulting the source", () => {
+    const sourceText = "a".repeat(MAX_SOURCE_BYTES + 1);
+    const NativeEncoder = globalThis.TextEncoder;
+    const nativeEncode = NativeEncoder.prototype.encode;
+    let encodedOversize = false;
+    Object.defineProperty(NativeEncoder.prototype, "encode", {
+      configurable: true,
+      value: function (this: TextEncoder, input?: string): ReturnType<typeof nativeEncode> {
+        if (input === sourceText) encodedOversize = true;
+        return nativeEncode.call(this, input);
+      },
+    });
     let consulted = false;
-    const provider = createDiagramProvider({ irSource: { envelopeFor: () => { consulted = true; return null; } }, assetBase: "/d" });
-    const figure = provider.figure("a".repeat(64 * 1024 + 1));
-    assert.equal(figure.kind, "fallback");
-    assert.equal(consulted, false);
-    const strict = createDiagramProvider({ irSource: { envelopeFor: () => null }, assetBase: "/d", requireDiagrams: true });
-    assert.throws(() => strict.figure("a".repeat(64 * 1024 + 1)), /bound_exceeded/);
+    try {
+      const provider = createDiagramProvider({ irSource: { envelopeFor: () => { consulted = true; return null; } }, assetBase: "/d" });
+      const figure = provider.figure(sourceText);
+      assert.equal(figure.kind, "fallback");
+      assert.equal(consulted, false);
+      assert.equal(encodedOversize, false);
+      const strict = createDiagramProvider({ irSource: { envelopeFor: () => null }, assetBase: "/d", requireDiagrams: true });
+      assert.throws(() => strict.figure(sourceText), /bound_exceeded/);
+      assert.equal(encodedOversize, false);
+    } finally {
+      Object.defineProperty(NativeEncoder.prototype, "encode", { configurable: true, value: nativeEncode });
+    }
+  });
+
+  it("checks exact UTF-8 byte limits for multibyte and supplementary characters", () => {
+    assert.ok(boundedSourceSha256("a".repeat(MAX_SOURCE_BYTES)));
+    assert.equal(boundedSourceSha256("a".repeat(MAX_SOURCE_BYTES + 1)), null);
+    assert.ok(boundedSourceSha256("é".repeat(MAX_SOURCE_BYTES / 2)));
+    assert.equal(boundedSourceSha256("é".repeat(MAX_SOURCE_BYTES / 2 + 1)), null);
+    assert.ok(boundedSourceSha256("😀".repeat(MAX_SOURCE_BYTES / 4)));
+    assert.equal(boundedSourceSha256("😀".repeat(MAX_SOURCE_BYTES / 4 + 1)), null);
   });
 });
 
