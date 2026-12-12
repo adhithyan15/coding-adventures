@@ -1,8 +1,18 @@
 """Tests for tf.keras.layers — neural network building blocks."""
 
-from ml_framework_core import Tensor
+from coding_adventures_test_bootstrap import (
+    FuzzOptions,
+    PbtOptions,
+    check_property,
+    fuzz_function,
+    gen_constant,
+    gen_int,
+    gen_list,
+)
+from ml_framework_core import Tensor, no_grad
 
 import ml_framework_tf as tf
+import ml_framework_tf.keras.layers as layers_module
 from _harness import raises
 from ml_framework_tf.keras.layers import (
     BatchNormalization,
@@ -210,7 +220,9 @@ class TestEmbedding:
             output = embed(indices)
             loss = tf.reduce_sum(output * upstream)
 
-        weight_gradient = tape.gradient(loss, [embed.embeddings])[0]
+        weight_gradient, index_gradient = tape.gradient(
+            loss, [embed.embeddings, indices]
+        )
         assert output.data == [5.0, 6.0, 1.0, 2.0, 5.0, 6.0]
         assert output.shape == (3, 2)
         assert output.requires_grad is True and output.grad_fn is not None
@@ -219,6 +231,29 @@ class TestEmbedding:
         # Independent scatter-add oracle: selected row contributions sum.
         assert weight_gradient.shape == (4, 2)
         assert weight_gradient.data == [3.0, 4.0, 0.0, 0.0, 6.0, 8.0, 0.0, 0.0]
+        assert index_gradient is None
+
+        # Finite-difference every table coordinate against a separate scalar
+        # list-arithmetic objective, independent of the autograd operation.
+        def scalar_objective(table_values: list[float]) -> float:
+            return sum(
+                table_values[row * 2 + column]
+                * upstream.data[batch_index * 2 + column]
+                for batch_index, row in enumerate((2, 0, 2))
+                for column in range(2)
+            )
+
+        epsilon = 1e-5
+        base_table = list(embed.embeddings.data)
+        for coordinate, analytical in enumerate(weight_gradient.data):
+            plus = list(base_table)
+            minus = list(base_table)
+            plus[coordinate] += epsilon
+            minus[coordinate] -= epsilon
+            numerical = (
+                scalar_objective(plus) - scalar_objective(minus)
+            ) / (2 * epsilon)
+            assert abs(numerical - analytical) < 1e-7
 
     def test_empty_rank_one_indices_have_empty_output_and_zero_weight_gradient(self):
         embed = Embedding(3, 2)
@@ -232,6 +267,28 @@ class TestEmbedding:
         assert gradient is not None
         assert gradient.shape == (3, 2)
         assert gradient.data == [0.0] * 6
+
+    def test_public_sgd_step_updates_only_selected_rows(self):
+        embed = Embedding(3, 2)
+        embed.embeddings.data = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0]
+        indices = tf.constant([2.0, 0.0, 2.0])
+        with tf.GradientTape() as tape:
+            loss = tf.reduce_sum(embed(indices))
+        gradients = tape.gradient(loss, [embed.embeddings])
+        tf.keras.optimizers.SGD(learning_rate=0.1).apply_gradients(
+            zip(gradients, [embed.embeddings], strict=True)
+        )
+        assert embed.embeddings.data == [0.9, 1.9, 3.0, 4.0, 4.8, 5.8]
+
+    def test_core_no_grad_disables_lookup_graph_without_changing_forward(self):
+        embed = Embedding(3, 2)
+        embed.embeddings.data = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0]
+        indices = tf.constant([2.0, 0.0])
+        with no_grad():
+            output = embed(indices)
+        assert output.data == [5.0, 6.0, 1.0, 2.0]
+        assert output.requires_grad is False and output.grad_fn is None
+        assert embed.embeddings.requires_grad is True
 
     def test_output_owns_storage_and_backward_uses_forward_index_snapshot(self):
         embed = Embedding(3, 2)
@@ -258,6 +315,14 @@ class TestEmbedding:
         for value in (1.25, float("nan"), float("inf"), -float("inf")):
             with raises(ValueError):
                 embed(Tensor([value], (1,)))
+        for value in (True, "1"):
+            with raises(TypeError):
+                embed(Tensor([value], (1,)))
+
+    def test_negative_index_is_rejected_instead_of_using_python_from_end_indexing(self):
+        embed = Embedding(4, 2)
+        with raises(IndexError, match="out of range"):
+            embed(Tensor([-1.0], (1,)))
 
     def test_huge_exact_integer_indices_are_range_checked_without_float_conversion(self):
         embed = Embedding(4, 2)
@@ -266,9 +331,138 @@ class TestEmbedding:
                 embed(Tensor([value], (1,)))
 
     def test_constructor_requires_positive_non_boolean_integers(self):
-        for dimensions in ((True, 2), (2, False), (0, 2), (2, 0), (-1, 2), (2, -1)):
+        for dimensions in (
+            (True, 2),
+            (2, False),
+            (2.5, 2),
+            (0, 2),
+            (2, 0),
+            (-1, 2),
+            (2, -1),
+        ):
             with raises((TypeError, ValueError)):
                 Embedding(*dimensions)
+
+    def test_gradient_property_over_generated_index_sequences(self):
+        verdict = check_property(
+            20261212,
+            gen_list(gen_int(0, 3), min_len=0, max_len=6),
+            self._gradient_oracle_holds,
+            PbtOptions(num_tests=64, ci=False),
+        )
+        assert verdict.passed, verdict.message
+
+    def test_bounded_fuzz_campaign_checks_lookup_and_scatter(self):
+        def target(data: bytes) -> None:
+            # Every byte selects a valid row; repeated bytes exercise collisions.
+            rows = [byte % 4 for byte in data[:8]]
+            assert self._gradient_oracle_holds(rows)
+
+        report = fuzz_function(
+            target,
+            [b"", b"\x00", b"\x02\x00\x02", b"\x01\x01\x00\x01"],
+            FuzzOptions(
+                max_iterations=64,
+                seed=5512026,
+                max_input_len=8,
+                base_energy=1,
+                minimize_budget=0,
+            ),
+            coverage="auto",
+        )
+        assert report.iterations == 64
+        assert report.total_edges > 0
+        assert not report.crashes
+        assert report.timeouts == 0 and report.ooms == 0
+
+    def test_gradient_property_rejects_last_write_duplicate_mutant(self):
+        lookup_type = layers_module._EmbeddingLookupFunction
+        original_backward = lookup_type.backward
+
+        def last_write_mutant(function, grad_output):
+            embeddings = function.saved_tensors[0]
+            rows = function.saved_metadata["rows"]
+            output_dim = function.saved_metadata["output_dim"]
+            values = [0.0] * len(embeddings.data)
+            for batch_index, row in enumerate(rows):
+                source = batch_index * output_dim
+                destination = row * output_dim
+                for column in range(output_dim):
+                    values[destination + column] = grad_output.data[
+                        source + column
+                    ]
+            gradient = Tensor(values, function.saved_metadata["weight_shape"])
+            return gradient, None, None, None
+
+        try:
+            lookup_type.backward = last_write_mutant
+            verdict = check_property(
+                31,
+                gen_constant([2, 0, 2]),
+                self._gradient_oracle_holds,
+                PbtOptions(num_tests=1, ci=False),
+            )
+        finally:
+            lookup_type.backward = original_backward
+        assert verdict.passed is False
+
+    def test_gradient_property_rejects_wrong_row_mutant(self):
+        original_validate = layers_module._validate_embedding_indices
+
+        def wrong_row_mutant(indices, input_dim):
+            return [
+                (row + 1) % input_dim
+                for row in original_validate(indices, input_dim)
+            ]
+
+        try:
+            layers_module._validate_embedding_indices = wrong_row_mutant
+            verdict = check_property(
+                32,
+                gen_list(gen_int(0, 3), min_len=1, max_len=3),
+                self._gradient_oracle_holds,
+                PbtOptions(num_tests=1, ci=False),
+            )
+        finally:
+            layers_module._validate_embedding_indices = original_validate
+        assert verdict.passed is False
+
+    @staticmethod
+    def _gradient_oracle_holds(rows: list[int]) -> bool:
+        """Compare output and gradient with independent list arithmetic."""
+        embed = Embedding(4, 2)
+        table = [0.25 * (index + 1) for index in range(8)]
+        embed.embeddings.data = list(table)
+        indices = Tensor([float(row) for row in rows], (len(rows),))
+        upstream_data = [
+            float((batch_index + 1) * (column + 1))
+            for batch_index in range(len(rows))
+            for column in range(2)
+        ]
+        upstream = Tensor(upstream_data, (len(rows), 2))
+        with tf.GradientTape() as tape:
+            output = embed(indices)
+            loss = tf.reduce_sum(output * upstream)
+        gradient = tape.gradient(loss, [embed.embeddings])[0]
+        if gradient is None:
+            return False
+
+        expected_output = [
+            table[row * 2 + column]
+            for row in rows
+            for column in range(2)
+        ]
+        expected_gradient = [0.0] * len(table)
+        for batch_index, row in enumerate(rows):
+            for column in range(2):
+                expected_gradient[row * 2 + column] += upstream_data[
+                    batch_index * 2 + column
+                ]
+        return (
+            output.data == expected_output
+            and gradient.data == expected_gradient
+            and gradient.shape == (4, 2)
+        )
 
 
 class TestActivationLayers:

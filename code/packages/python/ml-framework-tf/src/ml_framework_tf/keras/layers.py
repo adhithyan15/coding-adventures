@@ -39,10 +39,9 @@ from __future__ import annotations
 import math
 import random as _random
 
-from ml_framework_core import Parameter, Tensor
+from ml_framework_core import Function, Parameter, Tensor
 
 from . import activations
-
 
 # =========================================================================
 # Base Layer
@@ -446,6 +445,92 @@ class LayerNormalization(Layer):
 # =========================================================================
 
 
+def _validate_embedding_indices(indices: Tensor, input_dim: int) -> list[int]:
+    """Convert a rank-one index tensor to exact, in-range table row numbers.
+
+    Tensor values normally arrive as floats, so an integral float is a valid
+    row number. The low-level Tensor constructor can also retain Python ints;
+    check those directly so huge integers are range errors, not float overflow.
+    """
+    if indices.ndim != 1:
+        raise ValueError(f"Embedding expects 1-D indices, got {indices.ndim}-D")
+
+    converted: list[int] = []
+    for value in indices.data:
+        if type(value) is int:
+            row = value
+        elif type(value) is float:
+            if not math.isfinite(value) or not value.is_integer():
+                raise ValueError(
+                    f"Embedding indices must be finite integers, got {value!r}"
+                )
+            row = int(value)
+        else:
+            raise TypeError(
+                f"Embedding indices must be Python ints or floats, got "
+                f"{type(value).__name__}"
+            )
+
+        if row < 0 or row >= input_dim:
+            raise IndexError(f"Index {row} out of range [0, {input_dim})")
+        converted.append(row)
+    return converted
+
+
+class _EmbeddingLookupFunction(Function):
+    """Differentiable table lookup with duplicate-safe scatter-add backward."""
+
+    def forward(
+        self,
+        embeddings: Tensor,
+        indices: Tensor,
+        input_dim: int,
+        output_dim: int,
+    ) -> Tensor:
+        rows = _validate_embedding_indices(indices, input_dim)
+        output_data: list[float] = []
+        for row in rows:
+            start = row * output_dim
+            output_data.extend(embeddings.data[start : start + output_dim])
+
+        # Keep an immutable lookup snapshot: Tensor.data is a mutable list and
+        # callers may edit it between forward and backward.
+        self.save_for_backward(embeddings, indices)
+        self.saved_metadata["rows"] = tuple(rows)
+        self.saved_metadata["weight_shape"] = embeddings.shape
+        self.saved_metadata["weight_device"] = embeddings.device
+        self.saved_metadata["output_dim"] = output_dim
+        return Tensor(
+            output_data,
+            (len(rows), output_dim),
+            device=indices.device,
+        )
+
+    def backward(self, grad_output: Tensor) -> tuple[Tensor | None, ...]:
+        rows = self.saved_metadata["rows"]
+        weight_shape = self.saved_metadata["weight_shape"]
+        output_dim = self.saved_metadata["output_dim"]
+        gradient_data = [0.0] * (weight_shape[0] * weight_shape[1])
+
+        # Each occurrence adds its own upstream contribution. In particular,
+        # repeated rows must sum, while unselected rows stay zero for this call.
+        for batch_index, row in enumerate(rows):
+            source_start = batch_index * output_dim
+            destination_start = row * output_dim
+            for column in range(output_dim):
+                gradient_data[destination_start + column] += (
+                    grad_output.data[source_start + column]
+                )
+
+        weight_gradient = Tensor(
+            gradient_data,
+            weight_shape,
+            device=self.saved_metadata["weight_device"],
+        )
+        # Embedding indices are discrete; there is no index derivative.
+        return weight_gradient, None, None, None
+
+
 class Embedding(Layer):
     """Maps integer indices to dense vectors.
 
@@ -469,27 +554,23 @@ class Embedding(Layer):
         **kwargs: object,
     ) -> None:
         super().__init__(**kwargs)
+        if type(input_dim) is not int or type(output_dim) is not int:
+            raise TypeError("input_dim and output_dim must be exact integers")
+        if input_dim <= 0 or output_dim <= 0:
+            raise ValueError("input_dim and output_dim must be positive")
         self.input_dim = input_dim
         self.output_dim = output_dim
         self.embeddings = Parameter(Tensor.randn(input_dim, output_dim))
         self._trainable_weights.append(self.embeddings)
 
     def call(self, indices: Tensor) -> Tensor:
-        if indices.ndim != 1:
-            raise ValueError(f"Embedding expects 1-D indices, got {indices.ndim}-D")
-
-        num_indices = indices.shape[0]
-        result = [0.0] * (num_indices * self.output_dim)
-
-        for k in range(num_indices):
-            idx = int(indices.data[k])
-            if idx < 0 or idx >= self.input_dim:
-                raise IndexError(f"Index {idx} out of range [0, {self.input_dim})")
-            row_start = idx * self.output_dim
-            for j in range(self.output_dim):
-                result[k * self.output_dim + j] = self.embeddings.data[row_start + j]
-
-        return Tensor(result, (num_indices, self.output_dim), device=indices.device)
+        assert self.embeddings is not None
+        return _EmbeddingLookupFunction.apply(
+            self.embeddings,
+            indices,
+            self.input_dim,
+            self.output_dim,
+        )
 
     def __repr__(self) -> str:
         return f"Embedding(input_dim={self.input_dim}, output_dim={self.output_dim})"
