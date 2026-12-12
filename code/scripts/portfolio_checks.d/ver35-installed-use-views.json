@@ -1,0 +1,6 @@
+{
+  "description": "VER35bh original installed source/import/loader/use composition: source-first immutable admission, six native identities, four independent raw views, own nested import policy, full stream/tool/runtime/cleanup controls; no ID joins, execution or qualification.",
+  "commands": [
+    ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_ver35_installed_use_views.py"]
+  ]
+}

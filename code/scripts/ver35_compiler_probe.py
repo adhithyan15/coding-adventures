@@ -56,7 +56,7 @@ NOSTD_CASES = frozenset(("nostd-positive", "nostd-generated-type", "nostd-missin
                          "nostd-ambient-std", "nostd-unsafe", "nostd-allow-override"))
 LOADER_RUNS = frozenset("loader-" + name for name in ("valid", "text-denied", "binary-denied", "string-denied",
                                                     "budget", "type-error", "source-budget", "installed"))
-USE_RUNS = frozenset("use-" + name for name in ("valid", "std", "unknown", "unsupported", "budget", "type-error"))
+USE_RUNS = frozenset("use-" + name for name in ("valid", "std", "unknown", "unsupported", "budget", "type-error", "installed"))
 PROFILES = CASES | {"installed-codec": ("/input/codec/src/lib.rs", "/out/codec.rlib"),
                     "mir-valid": ("/input/valid.rs", "/out/fixture.mir"),
                     "installed-codec-mir": ("/input/codec/src/lib.rs", "/out/codec.mir"),
@@ -87,7 +87,8 @@ PROFILES = CASES | {"installed-codec": ("/input/codec/src/lib.rs", "/out/codec.r
                         case: ("/input/codec/src/lib.rs", "/out/codec.rlib") for case in NOSTD_CASES} | {
                         case: ("/input/codec/src/lib.rs" if case == "loader-installed" else "/input/source-fixture.rs",
                                "/out/source-loader.json") for case in LOADER_RUNS} | {
-                        case: ("/input/use-fixture.rs", "/out/use-projection.json") for case in USE_RUNS}
+                        case: ("/input/codec/src/lib.rs" if case == "use-installed" else "/input/use-fixture.rs",
+                               "/out/use-projection.json") for case in USE_RUNS}
 UNUSED_SANITIZERS = {f"librustc-stable_rt.{name}.a" for name in
                      ("tsan", "dfsan", "ubsan", "msan", "safestack", "lsan", "rtsan", "asan")}
 MIR_PREFIX = (b"// WARNING: This output format is intended for human consumers only\n"
@@ -286,6 +287,8 @@ def _arguments(name, image, case):
 
 
 def _profile_argv(case):
+    if case == "use-installed":
+        return ("/opt/rust/bin/ver35-definition-driver", "use-installed")
     if case in USE_RUNS:
         return ("/opt/rust/bin/ver35-definition-driver", "use-fixture")
     if case == "loader-installed":

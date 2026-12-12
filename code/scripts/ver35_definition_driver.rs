@@ -1116,6 +1116,11 @@ fn main() -> std::process::ExitCode {
             "/input/use-fixture.rs",
             Output::Uses(ExternContext::Fixture),
         )),
+        (Some(mode), None) if mode == "use-installed" => Some((
+            "wasm_leb128",
+            "/input/codec/src/lib.rs",
+            Output::Uses(ExternContext::CoreAlloc),
+        )),
         (Some(mode), None) if mode == "extern-installed" => Some((
             "wasm_leb128",
             "/input/codec/src/lib.rs",

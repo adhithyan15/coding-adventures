@@ -40,6 +40,19 @@ def _states():
             "build_receipt": "not-authenticated"}
 
 
+def _decode_views(runtime, sources):
+    # Shared data admission only. Both assemblers own their native premises,
+    # immutable source staging, complete tools and runtime/cleanup boundaries.
+    source_map = decode_source_map(_stream(runtime["cases"][CASES[0]]["streams"]["artifact"], 64 * 1024),
+                                   profile="core-alloc-v1", sources=sources)
+    extern_bytes = _stream(runtime["cases"][CASES[1]]["streams"]["artifact"], compiler.MAX_CAPTURE)
+    projection = decode_extern_projection(extern_bytes, profile="core-alloc-v1")
+    import_policy = check_core_imports(extern_bytes)
+    journal_bytes = _stream(runtime["cases"][CASES[2]]["streams"]["artifact"], loader.MAX_BYTES)
+    journal = loader.require_preloaded_reads(journal_bytes, profile="core-alloc-v1", sources=sources)
+    return source_map, projection, import_policy, journal
+
+
 def capture_installed_loader_views(*, package, version, source_revision, artifact, git_dir, toolchain,
                                   metadata_pins, support_pins, source_sha256, docker=None):
     try:
@@ -59,13 +72,7 @@ def capture_installed_loader_views(*, package, version, source_revision, artifac
         if runtime["tools"] != fixed["runtime"]["valid"]["tools"]:
             raise LoaderCaptureError("installed source loader tool context differs")
         sources = {"/input/codec/" + name: members[name] for name in ("src/lib.rs", "src/capabilities.rs")}
-        source_map = decode_source_map(_stream(runtime["cases"][CASES[0]]["streams"]["artifact"], 64 * 1024),
-                                       profile="core-alloc-v1", sources=sources)
-        extern_bytes = _stream(runtime["cases"][CASES[1]]["streams"]["artifact"], compiler.MAX_CAPTURE)
-        projection = decode_extern_projection(extern_bytes, profile="core-alloc-v1")
-        import_policy = check_core_imports(extern_bytes)
-        journal_bytes = _stream(runtime["cases"][CASES[2]]["streams"]["artifact"], loader.MAX_BYTES)
-        journal = loader.require_preloaded_reads(journal_bytes, profile="core-alloc-v1", sources=sources)
+        source_map, projection, import_policy, journal = _decode_views(runtime, sources)
     except (probe.LoaderProbeError, views.ExternCaptureError, compiler.CompilerError, CaptureError, SourceMapError,
             ExternError, ImportPolicyError, loader.LoaderJournalError, NativeError, KeyError, ValueError, TypeError):
         raise LoaderCaptureError("isolated installed source loader views refused") from None
