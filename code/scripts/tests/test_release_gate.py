@@ -690,7 +690,12 @@ def _mini_repo(tmp: Path) -> tuple[Path, str]:
 
 
 class PipelineTests(unittest.TestCase):
-    def test_full_dry_run_passes_only_with_every_floor_check(self) -> None:
+    # Isolate the original F1-F12 and authorization regression with a trusted
+    # verifier stub. The real unavailable F13 and every public CLI mode are
+    # tested without this stub in test_ver35_release_floor.py.
+    @unittest.mock.patch.object(rg, "required_capability_floor", return_value=rg._check(
+        "F13", "independent capability qualification", "pass", "test-only trusted verifier"))
+    def test_full_dry_run_passes_only_with_every_floor_check(self, _qualification) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             repo, pkg = _mini_repo(Path(tmp))
             self.assertEqual(rg.main(["--repo-root", str(repo), "assurance", "--package", pkg, "--check"]), 1)
