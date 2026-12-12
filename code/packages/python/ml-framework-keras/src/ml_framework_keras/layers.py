@@ -45,7 +45,6 @@ from ml_framework_core import Function, Parameter, Tensor
 
 from .activations import get_activation
 
-
 # =========================================================================
 # Base Layer
 # =========================================================================
