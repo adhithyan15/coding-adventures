@@ -84,6 +84,17 @@ func prepareNativeCapture(run *nativePreparedRun) (*nativePreparedCapture, error
 	if run.Frozen == nil || run.Frozen.Source == nil || run.Build == nil || run.Test == nil {
 		return nil, errors.New("native capture requires owned preparation state")
 	}
+	// Native preparation already admitted these fixed headers. Repeat the
+	// small count guard before projecting them, then let the shared portable
+	// preflight examine borrowed operands before retaining effective argv.
+	if len(run.Plan.Phases) != 2 || len(run.Plan.Phases[0].Steps) > maxNativePlanSteps ||
+		len(run.Plan.Phases[1].Steps) > maxNativePlanSteps-len(run.Plan.Phases[0].Steps) {
+		return nil, errors.New("native capture phase/step headers exceed their profile")
+	}
+	plan := projectNativeCapturePlan(run.Plan)
+	if err := nativecapture.PreflightPlan(plan); err != nil {
+		return nil, err
+	}
 	build, ok := run.Frozen.Source.bytes[path.Join(run.Plan.Package, "BUILD")]
 	if !ok {
 		return nil, errors.New("native capture frozen BUILD is missing")
@@ -157,7 +168,7 @@ func prepareNativeCapture(run *nativePreparedRun) (*nativePreparedCapture, error
 		facts.Phases = append(facts.Phases, row)
 	}
 	var err error
-	capture.core, err = nativecapture.Prepare(projectNativeCapturePlan(run.Plan), facts)
+	capture.core, err = nativecapture.Prepare(plan, facts)
 	if err != nil {
 		return nil, err
 	}

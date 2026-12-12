@@ -341,3 +341,29 @@ func TestNativeCaptureProjectorUsesSealedToolBytesAndActualHandoff(t *testing.T)
 		t.Fatal("preparation executed a tool")
 	}
 }
+
+func TestNativeCaptureArgvCountRefusesBeforeFactRetention(t *testing.T) {
+	args := make([]string, 65535)
+	for i := range args {
+		args[i] = "x"
+	}
+	plan := NativePlan{Schema: 1, Status: "unresolved-structural", Package: "pkg", Target: "app",
+		Inputs: []string{}, Outputs: []string{}, Tools: []string{"fixture"},
+		Phases: []NativePlanPhase{
+			{Name: "build", Inputs: []string{}, Outputs: []string{}, DependsOn: []string{},
+				Steps: []NativePlanStep{{Kind: "tool", Name: "fixture", Argv: args}}},
+			{Name: "test", Inputs: []string{}, Outputs: []string{}, DependsOn: []string{"app:build"},
+				Steps: []NativePlanStep{{Kind: "tool", Name: "fixture", Argv: []string{}}}},
+		}}
+	// There are 65,537 effective strings including both tool names. Missing
+	// BUILD/executable facts deliberately follow the shared count guard: seeing
+	// their error would show the projector entered fact retention too early.
+	prepared := &nativePreparedRun{Plan: plan,
+		Frozen: &frozenNativePlan{Source: &frozenNativeSource{bytes: map[string][]byte{}}},
+		Build:  &nativeWorkspace{}, Test: &nativeWorkspace{}}
+	_, err := prepareNativeCapture(prepared)
+	var refusal *nativecapture.Error
+	if !errors.As(err, &refusal) || refusal.Field != "plan" || refusal.Kind != "argv_count" {
+		t.Fatalf("oversized borrowed argv reached capture retention: %v", err)
+	}
+}
