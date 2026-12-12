@@ -16,7 +16,8 @@
     "benchmark:release": "tsx release-benchmark.ts",
     "quality:release": "tsx release-web-quality.ts",
     "quality:products": "tsx release-web-quality.ts products",
-    "test": "vitest run surface-stage.test.ts interactivity-stage.test.ts pipeline-steps.test.ts product-build.test.ts release-benchmark.test.ts web-quality.test.ts release-web-quality.test.ts products-quality-targets.test.ts"
+    "quality:responsive": "tsx responsive-audit.ts",
+    "test": "vitest run surface-stage.test.ts interactivity-stage.test.ts pipeline-steps.test.ts product-build.test.ts release-benchmark.test.ts web-quality.test.ts release-web-quality.test.ts products-quality-targets.test.ts responsive-audit-core.test.ts responsive-probe.test.ts responsive-audit.test.ts responsive-audit.fixtures.test.ts"
   },
   "author": "Adhithya Rajasekaran",
   "license": "MIT",
@@ -46,6 +47,7 @@
   },
   "devDependencies": {
     "@coding-adventures/forme-cli": "file:../../packages/typescript/forme-cli",
+    "@playwright/test": "1.64.0",
     "@types/node": "^22.0.0",
     "@vitest/coverage-v8": "^4.1.11",
     "chrome-launcher": "1.2.2",

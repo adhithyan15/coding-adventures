@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import math
 
-import pytest
+from _harness import assert_raises, register_module_tests
+from coding_adventures_test_bootstrap import Suite
 
 from dsp_filters import (
     Biquad,
@@ -40,41 +41,63 @@ def test_biquad_factories() -> None:
 
 
 def test_biquad_invalid_parameters() -> None:
-    with pytest.raises(InvalidCoefficientError, match="cutoff_norm"):
-        Biquad.lowpass(-0.1)
-    with pytest.raises(InvalidCoefficientError, match="Q"):
-        Biquad.lowpass(0.1, q=-1.0)
+    assert_raises(
+        InvalidCoefficientError, lambda: Biquad.lowpass(-0.1), match="cutoff_norm"
+    )
+    assert_raises(
+        InvalidCoefficientError, lambda: Biquad.lowpass(0.1, q=-1.0), match="Q"
+    )
 
-    with pytest.raises(InvalidCoefficientError, match="cutoff_norm"):
-        Biquad.highpass(0.6)
-    with pytest.raises(InvalidCoefficientError, match="Q"):
-        Biquad.highpass(0.1, q=0.0)
+    assert_raises(
+        InvalidCoefficientError, lambda: Biquad.highpass(0.6), match="cutoff_norm"
+    )
+    assert_raises(
+        InvalidCoefficientError, lambda: Biquad.highpass(0.1, q=0.0), match="Q"
+    )
 
-    with pytest.raises(InvalidCoefficientError, match="center_norm"):
-        Biquad.bandpass(0.0)
-    with pytest.raises(InvalidCoefficientError, match="Q"):
-        Biquad.bandpass(0.2, q=-0.5)
+    assert_raises(
+        InvalidCoefficientError, lambda: Biquad.bandpass(0.0), match="center_norm"
+    )
+    assert_raises(
+        InvalidCoefficientError, lambda: Biquad.bandpass(0.2, q=-0.5), match="Q"
+    )
 
-    with pytest.raises(InvalidCoefficientError, match="center_norm"):
-        Biquad.notch(0.5)
-    with pytest.raises(InvalidCoefficientError, match="Q"):
-        Biquad.notch(0.2, q=0.0)
+    assert_raises(
+        InvalidCoefficientError, lambda: Biquad.notch(0.5), match="center_norm"
+    )
+    assert_raises(
+        InvalidCoefficientError, lambda: Biquad.notch(0.2, q=0.0), match="Q"
+    )
 
-    with pytest.raises(InvalidCoefficientError, match="center_norm"):
-        Biquad.allpass(-0.1)
-    with pytest.raises(InvalidCoefficientError, match="Q"):
-        Biquad.allpass(0.2, q=-1.0)
+    assert_raises(
+        InvalidCoefficientError, lambda: Biquad.allpass(-0.1), match="center_norm"
+    )
+    assert_raises(
+        InvalidCoefficientError, lambda: Biquad.allpass(0.2, q=-1.0), match="Q"
+    )
 
-    with pytest.raises(InvalidCoefficientError, match="center_norm"):
-        Biquad.peak(0.6, gain_db=1.0)
-    with pytest.raises(InvalidCoefficientError, match="gain_db"):
-        Biquad.peak(0.2, gain_db=float("nan"))
-    with pytest.raises(InvalidCoefficientError, match="Q"):
-        Biquad.peak(0.2, gain_db=2.0, q=-1.0)
+    assert_raises(
+        InvalidCoefficientError,
+        lambda: Biquad.peak(0.6, gain_db=1.0),
+        match="center_norm",
+    )
+    assert_raises(
+        InvalidCoefficientError,
+        lambda: Biquad.peak(0.2, gain_db=float("nan")),
+        match="gain_db",
+    )
+    assert_raises(
+        InvalidCoefficientError,
+        lambda: Biquad.peak(0.2, gain_db=2.0, q=-1.0),
+        match="Q",
+    )
 
     # Invalid coefficient values in constructor
-    with pytest.raises(InvalidCoefficientError, match="finite"):
-        Biquad(float("nan"), 0.0, 0.0, 1.0, 0.0, 0.0)
+    assert_raises(
+        InvalidCoefficientError,
+        lambda: Biquad(float("nan"), 0.0, 0.0, 1.0, 0.0, 0.0),
+        match="finite",
+    )
 
 
 def test_biquad_process_sample_matches_process() -> None:
@@ -106,8 +129,11 @@ def test_sos_empty_cascade_is_identity() -> None:
 
 
 def test_sos_invalid_section_length() -> None:
-    with pytest.raises(InvalidCoefficientError, match="must have 6 coefficients"):
-        sos_cascade([1.0, 2.0], [[1.0, 2.0, 3.0]])
+    assert_raises(
+        InvalidCoefficientError,
+        lambda: sos_cascade([1.0, 2.0], [[1.0, 2.0, 3.0]]),
+        match="must have 6 coefficients",
+    )
 
 
 def test_legacy_biquad_tiny_reciprocal_normalization_is_nonfinite() -> None:
@@ -153,8 +179,9 @@ def test_legacy_biquad_failed_block_commits_prefix_and_reset_replays() -> None:
     delay = Biquad(0.0, 0.0, 1.0, 1.0, 0.0, 0.0)
     assert delay.process([1.0, 2.0]) == [0.0, 0.0]
 
-    with pytest.raises(InvalidCoefficientError):
-        delay.process([3.0, math.nan, 4.0])
+    assert_raises(
+        InvalidCoefficientError, lambda: delay.process([3.0, math.nan, 4.0])
+    )
 
     # The valid prefix commits before NaN is rejected, and the suffix is not
     # processed. This is an observation of the current legacy API.
@@ -179,5 +206,11 @@ def test_legacy_sos_final_and_intermediate_overflow_are_distinct() -> None:
     assert math.isinf(after_identity[0])
     assert after_identity[0] > 0.0
 
-    with pytest.raises(InvalidCoefficientError):
-        sosfilt([gain_two, identity], [large_finite])
+    assert_raises(
+        InvalidCoefficientError, lambda: sosfilt([gain_two, identity], [large_finite])
+    )
+
+
+def register_tests(suite: Suite, prefix: str = "biquad_sos") -> None:
+    """Register all Biquad/SOS tests on ``suite``."""
+    register_module_tests(suite, prefix, globals())

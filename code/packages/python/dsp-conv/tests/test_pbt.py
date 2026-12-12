@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from _harness import register_module_tests
+from coding_adventures_test_bootstrap import Suite
+
 from dsp_conv import (
     BoundaryMode,
     ConvMode,
@@ -100,3 +103,8 @@ def test_pbt_separable_2d_equivalence() -> None:
     direct = conv2d(img, outer_ker, h, w, 3, 3, mode=BoundaryMode.ZERO)
     sep = sep_conv2d(img, h_ker, v_ker, h, w, mode=BoundaryMode.ZERO)
     _assert_close(direct, sep, tol=1e-4)
+
+
+def register_tests(suite: Suite, prefix: str = "pbt") -> None:
+    """Register all property-based convolution tests on ``suite``."""
+    register_module_tests(suite, prefix, globals())

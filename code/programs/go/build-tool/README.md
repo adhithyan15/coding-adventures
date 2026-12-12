@@ -742,6 +742,22 @@ and do not select it. That guard selects only `rust/warrant-grammar`, with
 its prerequisites; the Warrant adopters are selected by the per-crate rows
 below.
 
+The Go build-tool hash for `rust/warrant-grammar` also inventories the direct
+files read by its Warrant evidence tests: top-level `code/specs/*.warrant`,
+each immediate Rust package's `evidence.bindings`, and direct `.rs` files in
+the `tests/generated` directory of bound packages. It hashes the four exact
+recursive Warrant grammar/profile/vector trees and the BVMS-43/IR table files
+through their separately registered routes. The direct-file inventory is
+bounded by entry, path, per-file, and aggregate-byte limits; it rejects
+unstable or invalid bound-package paths, and compares the discovered file and
+directory snapshots before and after hashing. The bounded hasher verifies the
+opened file and final path against discovery-time identity while streaming,
+and keeps the existing direct-file hash frames.
+The broad `.warrant` change selector still schedules the repository-wide
+compatibility test, while this dynamic hash inventory covers the listed direct
+reader paths rather than claiming a recursive hash of every document selected
+by that guard.
+
 A third guard is the crate's **own spec**. Every Rust crate whose BUILD runs
 `gen_evidence -- --check <crate>` checks its committed evidence against
 `code/specs/<crate>.warrant`, a file outside the package. An edit to exactly
@@ -918,6 +934,35 @@ leaving Go's compiler cache available. The local timing observations and their
 environment limitation are recorded in
 [`KILN-S21-go-test-cache-boundary.md`](../../../specs/KILN-S21-go-test-cache-boundary.md);
 they are not a cross-platform performance claim.
+
+D199 adds a focused required native macOS and Windows run of
+`go test -timeout=15m -count=1 ./internal/resolver -v` for changes to this Go
+build-tool package and its CI selector. It keeps the resolver test's existing
+one-second assertion and input limits unchanged. The ordinary Linux `BUILD`
+continues to run the complete Go test suite; this targeted native job is not a
+full cross-platform build of every Go package. Its selector also covers the
+external `resolution-go-field-aware.json` fixture consumed by resolver tests.
+Selector tests pin the package and path inputs, keep unrelated Go packages out,
+and run the required roll-up against selected and unselected job outcomes.
+
+D203 corrects the resolver snapshot tests after a native Windows run exposed a
+spelling mismatch between the temporary fixture root and the guarded reader's
+physical path. Snapshot fixtures now canonicalize only the trusted `t.TempDir`
+root; deliberate aliases and package diagnostic paths remain as constructed.
+The mutation and alias-retarget callbacks are asserted before resolver results
+are inspected, and the filtered-run fixture also proves one selected read.
+Focused and full resolver tests plus `go vet ./internal/resolver` pass locally,
+including with `TMPDIR` set to a symlink. The new native run for this head is
+still pending; the previous Windows run's one-second test itself passed.
+
+D204 fixes three OCaml bootstrap mutation cases that had used a global last
+textual match after D199 added a later Go job with duplicate checkout literals.
+The tests now select the owning job and step, retain attacks against both the
+generic `build` and `ocaml-capability-gate` jobs, and prove the later Go job is
+unchanged while all three build mutations still fail validation. The complete
+OCaml toolchain-lock suite passes 60/60 locally; D199 selector, registry,
+roll-up, and Go gate tests also pass. Current-head native macOS/Windows CI is
+pending.
 
 ## How it fits in the stack
 

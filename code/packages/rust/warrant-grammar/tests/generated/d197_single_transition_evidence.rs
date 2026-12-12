@@ -1986,19 +1986,25 @@ fn is_detected(v: &Verdict) -> bool {
     }
 }
 
+/// A fuzz negative-control member with no admitted inputs did not evaluate
+/// its claim and cannot attribute a caught fault (VER04h 6.1, D202a).
+fn is_detected_fuzz(result: &(Verdict, Stats)) -> bool {
+    result.1.admitted > 0 && is_detected(&result.0)
+}
+
 fn seed_of(tag: &str) -> u64 {
     SplitMix64::new(EVIDENCE_SEED ^ fnv1a64(tag.as_bytes())).next_u64()
 }
 
-fn write_manifest(outcomes: &[Outcome]) {
+fn write_manifest(outcomes: &[Outcome]) -> std::io::Result<()> {
     let Some(path) = manifest::output_path("WARRANT_EVIDENCE_OUT") else {
-        return;
+        return Ok(());
     };
     if std::env::var("WARRANT_EVIDENCE_FAULT").is_ok()
         || std::env::var("WARRANT_EVIDENCE_FILTER").is_ok()
     {
         eprintln!("refusing to write an evidence manifest from a sabotaged or filtered run");
-        return;
+        return Ok(());
     }
     let metas = lock_or_recover(&META).clone();
     let stats = lock_or_recover(&STATS).clone();
@@ -2061,16 +2067,14 @@ fn write_manifest(outcomes: &[Outcome]) {
         ("evidence_seed", Json::Str(EVIDENCE_SEED.to_string())),
         ("tests", Json::Arr(tests)),
     ]);
-    if let Err(e) = manifest::write(&path, &doc) {
-        eprintln!("cannot write evidence manifest: {e}");
-    }
+    manifest::write(&path, &doc)
 }
 
 /// Write the manifest of an in-process run (`Suite::run_recorded`) to
 /// `WARRANT_EVIDENCE_OUT`; the generated test target does this through
 /// `run_main`, a test of the generator does it through this wrapper.
-pub fn write_manifest_for(outcomes: &[Outcome]) {
-    write_manifest(outcomes);
+pub fn write_manifest_for(outcomes: &[Outcome]) -> std::io::Result<()> {
+    write_manifest(outcomes)
 }
 
 /// Decide the injected fault from the two sabotage variables.
@@ -2183,7 +2187,19 @@ pub fn run_main(src_dir: &std::path::Path) -> i32 {
         eprintln!("{msg}");
         return 2;
     }
-    run::main_recorded(&suite, write_manifest)
+    let mut manifest_write_result = None;
+    let finish = |outcomes: &[Outcome]| {
+        manifest_write_result = Some(write_manifest(outcomes));
+    };
+    let status =
+        run::main_recorded(&suite, finish)
+    ;
+    if matches!(manifest_write_result, Some(Err(_))) {
+        eprintln!("warrant: cannot write evidence manifest");
+        1
+    } else {
+        status
+    }
 }
 
 impl Meta {
@@ -2329,8 +2345,8 @@ fn neg_prop_single_transition(fault: Fault) -> Verdict {
     prop_single_transition(fault).0
 }
 
-fn neg_fuz_single_transition(fault: Fault) -> Verdict {
-    fuz_single_transition(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_single_transition(fault: Fault) -> (Verdict, Stats) {
+    fuz_single_transition(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 pub fn build_suite(fault: Fault) -> Suite {
@@ -2358,8 +2374,8 @@ pub fn build_suite(fault: Fault) -> Suite {
         negctl_result(caught, "field-zero")
     });
     reg(&mut suite, Meta { fault: "field-zero".into(), target: "fuzz".into(), ..Meta::new("warrant/d197_single_transition/negctl/fuzz/alpha_w/field-zero", "negctl", "alpha_w", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("single_transition", neg_fuz_single_transition)];
-        let caught: Vec<&str> = attacking("alpha_w", || runs.iter().find(|(_, f)| is_detected(&f(Fault::FieldZero))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 1] = [("single_transition", neg_fuz_single_transition)];
+        let caught: Vec<&str> = attacking("alpha_w", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::FieldZero))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "field-zero")
     });
     reg(&mut suite, Meta { fault: "tuple0-wrong-ctor".into(), target: "exhaustive".into(), ..Meta::new("warrant/d197_single_transition/negctl/exhaustive/step/tuple0-wrong-ctor", "negctl", "step", "") }, || {
@@ -2393,18 +2409,18 @@ pub fn build_suite(fault: Fault) -> Suite {
         negctl_result(caught, "tuple1-bool-field-flip")
     });
     reg(&mut suite, Meta { fault: "tuple0-wrong-ctor".into(), target: "fuzz".into(), ..Meta::new("warrant/d197_single_transition/negctl/fuzz/step/tuple0-wrong-ctor", "negctl", "step", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("single_transition", neg_fuz_single_transition)];
-        let caught: Vec<&str> = attacking("step", || runs.iter().find(|(_, f)| is_detected(&f(Fault::Tuple0WrongCtor))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 1] = [("single_transition", neg_fuz_single_transition)];
+        let caught: Vec<&str> = attacking("step", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::Tuple0WrongCtor))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "tuple0-wrong-ctor")
     });
     reg(&mut suite, Meta { fault: "tuple1-field-flip-last".into(), target: "fuzz".into(), ..Meta::new("warrant/d197_single_transition/negctl/fuzz/step/tuple1-field-flip-last", "negctl", "step", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("single_transition", neg_fuz_single_transition)];
-        let caught: Vec<&str> = attacking("step", || runs.iter().find(|(_, f)| is_detected(&f(Fault::Tuple1FieldFlipLast))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 1] = [("single_transition", neg_fuz_single_transition)];
+        let caught: Vec<&str> = attacking("step", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::Tuple1FieldFlipLast))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "tuple1-field-flip-last")
     });
     reg(&mut suite, Meta { fault: "tuple1-bool-field-flip".into(), target: "fuzz".into(), ..Meta::new("warrant/d197_single_transition/negctl/fuzz/step/tuple1-bool-field-flip", "negctl", "step", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("single_transition", neg_fuz_single_transition)];
-        let caught: Vec<&str> = attacking("step", || runs.iter().find(|(_, f)| is_detected(&f(Fault::Tuple1BoolFieldFlip))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 1] = [("single_transition", neg_fuz_single_transition)];
+        let caught: Vec<&str> = attacking("step", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::Tuple1BoolFieldFlip))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "tuple1-bool-field-flip")
     });
     suite

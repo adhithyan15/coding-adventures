@@ -1,0 +1,14 @@
+{
+  "$schema": "https://raw.githubusercontent.com/adhithyan15/coding-adventures/main/code/specs/schemas/required_capabilities.schema.json",
+  "version": 1,
+  "package": "go/storage-bounded-directory-listing",
+  "capabilities": [
+    {
+      "category": "fs",
+      "action": "list",
+      "target": "one caller-provided directory stream",
+      "justification": "Collect reads directory entries through the caller's single stream callback using positive bounded batches. It does not access filesystem paths or open any additional streams."
+    }
+  ],
+  "justification": "The package lists one caller-provided directory stream with a bounded entry count and leaves path selection to the caller."
+}

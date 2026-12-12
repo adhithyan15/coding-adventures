@@ -1,0 +1,1 @@
+- `portfolio_activity.py`: NUL-delimited `git log` records, `--end-of-options` before the `--as-of` revision, `--days` bounded to 1..3650 with exit 2.

@@ -782,6 +782,11 @@ pre code {
   gap: 0.35rem;
 }
 
+.download-formats a {
+  color: inherit;
+  overflow-wrap: anywhere;
+}
+
 .download-formats li {
   font-size: 0.875rem;
   font-family: var(--font-mono);

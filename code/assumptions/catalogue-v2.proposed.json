@@ -3936,7 +3936,7 @@
       "used_by": "every kernel-checked claim and model theorem (G-M1 onwards)",
       "tier": "",
       "constrains_input_classes": [],
-      "notes": "Cannot be discharged by evidence (Goedel's second incompleteness theorem). Registered as bucket (c), open, which is the standing position of VER31 follow-up 2026-11-24 item V3. VER11a Q5 proposes bucket (a) as a mathematical floor; that is an owner decision and a VER31 section 3.4 amendment, and this proposal does not make it. The entry is already shaped as a floor (status floor, no discharge), so if the owner decides Q5 the only change is the bucket letter."
+      "notes": "Cannot be discharged by evidence (Goedel's second incompleteness theorem). Proposed bucket (a), a mathematical floor: the owner's decision on VER11a Q5 (2026-11-23, confirmed 2026-12-07). It takes effect only when the owner signs bucket-file revision 2; VER31 follow-up item V3's (c), open, was the standing position before that confirmation."
     },
     {
       "id": "spec.goal.faithful",

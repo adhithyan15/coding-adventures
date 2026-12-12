@@ -11,6 +11,8 @@ Versioning: [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- Migrate test suite off `pytest` / `pytest-cov` onto zero-dependency
+  `coding-adventures-test-bootstrap` (TAP v14 `# tf-lane: python`, `--seed` support).
 - Made the canonical and Windows BUILD fronts repeatable by clearing the
   package-local virtual environment, installing the local hash-functions
   dependency before this package, and running every tool through that exact

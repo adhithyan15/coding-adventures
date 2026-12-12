@@ -1,0 +1,11 @@
+{
+  "name": "G3",
+  "bytes": 18,
+  "steps": 15,
+  "halted": true,
+  "acc": 0,
+  "carry": 0,
+  "pc": 3,
+  "registers": [0, 6, 6, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+  "image": "500b01d1b1f1a281b1c0c0d5b25003a1b2c0"
+}

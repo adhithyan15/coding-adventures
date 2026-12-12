@@ -1,0 +1,26 @@
+{
+  "$schema": "https://raw.githubusercontent.com/adhithyan15/coding-adventures/main/code/specs/schemas/required_capabilities.schema.json",
+  "version": 1,
+  "package": "go/storage-leveldb-table-linux-directory",
+  "capabilities": [
+    {
+      "category": "fs",
+      "action": "read",
+      "target": "the caller-provided existing database directory identity",
+      "justification": "Open retains the same directory identity for later file creation and namespace sync."
+    },
+    {
+      "category": "fs",
+      "action": "create",
+      "target": "one canonical positive numbered .ldb basename under the retained directory",
+      "justification": "CreateExclusive creates only the table name selected by the durable writer and refuses existing entries."
+    },
+    {
+      "category": "fs",
+      "action": "write",
+      "target": "the created table file and its containing directory metadata",
+      "justification": "The durable writer writes and syncs the returned file; the adapter syncs namespace changes through the retained directory descriptor."
+    }
+  ],
+  "justification": "The adapter scopes exclusive file creation to canonical `.ldb` names and syncs the retained caller-provided database directory."
+}

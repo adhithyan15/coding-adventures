@@ -16,6 +16,7 @@ import (
 	"sort"
 	"strings"
 	"testing"
+	"time"
 
 	directedgraph "github.com/adhithyan15/coding-adventures/code/packages/go/directed-graph"
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/discovery"
@@ -44,6 +45,24 @@ type sourceCollectionFixture struct {
 			} `json:"files"`
 		} `json:"result"`
 	} `json:"expected"`
+}
+
+type windowsReparseFileInfo struct{ attributes uint32 }
+
+func (windowsReparseFileInfo) Name() string       { return "reparse" }
+func (windowsReparseFileInfo) Size() int64        { return 0 }
+func (windowsReparseFileInfo) Mode() os.FileMode  { return 0 }
+func (windowsReparseFileInfo) ModTime() time.Time { return time.Time{} }
+func (windowsReparseFileInfo) IsDir() bool        { return false }
+func (f windowsReparseFileInfo) Sys() any         { return struct{ FileAttributes uint32 }{f.attributes} }
+
+func TestWindowsReparsePointAttributeIsRecognized(t *testing.T) {
+	if !hasWindowsReparsePoint(windowsReparseFileInfo{attributes: 0x400}) {
+		t.Fatal("FILE_ATTRIBUTE_REPARSE_POINT was not recognized")
+	}
+	if hasWindowsReparsePoint(windowsReparseFileInfo{attributes: 0x20}) {
+		t.Fatal("ordinary Windows file attribute was treated as a reparse point")
+	}
 }
 
 type hashingCacheFixture struct {
@@ -1221,6 +1240,154 @@ func TestRepositoryInputKindIsExplicitAndRejectsSubstitution(t *testing.T) {
 	}
 }
 
+func TestBoundedRepositoryFileInputEnforcesRegisteredSizeLimit(t *testing.T) {
+	root := t.TempDir()
+	pkgPath := filepath.Join(root, "code/packages/rust/demo")
+	if err := os.MkdirAll(filepath.Join(pkgPath, "src"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for name, contents := range map[string]string{
+		"Cargo.toml": "[package]\nname='demo'\n",
+		"BUILD":      "echo test\n",
+		"src/lib.rs": "pub fn f() {}\n",
+	} {
+		path := filepath.Join(pkgPath, filepath.FromSlash(name))
+		if err := os.WriteFile(path, []byte(contents), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	pkg := discovery.Package{Name: "rust/demo", Language: "rust", Path: pkgPath}
+	input := "code/packages/rust/optional.toml"
+	path := filepath.Join(root, filepath.FromSlash(input))
+	if err := os.WriteFile(path, []byte("abc"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	limits := map[string]int64{input: 3}
+	if _, err := HashPackageWithRepositoryInputsBounded(pkg, root, []string{input}, limits); err != nil {
+		t.Fatalf("exact-limit regular file rejected: %v", err)
+	}
+	if err := os.WriteFile(path, []byte("abcd"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := HashPackageWithRepositoryInputsBounded(pkg, root, []string{input}, limits); err == nil {
+		t.Fatal("oversized optional repository input was accepted")
+	}
+}
+
+func TestBoundedMemoryRepositoryFileUsesAdmittedBytesAndLimit(t *testing.T) {
+	root := t.TempDir()
+	pkgPath := filepath.Join(root, "code/packages/rust/demo")
+	if err := os.MkdirAll(filepath.Join(pkgPath, "src"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for name, contents := range map[string]string{
+		"Cargo.toml": "[package]\nname='demo'\n",
+		"BUILD":      "echo test\n",
+		"src/lib.rs": "pub fn f() {}\n",
+	} {
+		if err := os.WriteFile(filepath.Join(pkgPath, filepath.FromSlash(name)), []byte(contents), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	input := "code/packages/rust/optional.toml"
+	path := filepath.Join(root, filepath.FromSlash(input))
+	if err := os.WriteFile(path, []byte("admitted A"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	pkg := discovery.Package{Name: "rust/demo", Language: "rust", Path: pkgPath}
+	inputs := []string{input}
+	limits := map[string]int64{input: 16}
+	hashAdmitted := func(content string) (string, error) {
+		return HashPackageWithRepositoryInputsBoundedAndMemoryFiles(
+			pkg, root, inputs, limits, map[string][]byte{input: []byte(content)},
+		)
+	}
+	baseline, err := hashAdmitted("admitted A")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("replacement B"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	stillAdmitted, err := hashAdmitted("admitted A")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stillAdmitted != baseline {
+		t.Fatal("memory-framed repository input changed when the live path changed")
+	}
+	replacement, err := hashAdmitted("replacement B")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if replacement == baseline {
+		t.Fatal("different admitted bytes did not change the package hash")
+	}
+	if _, err := hashAdmitted(strings.Repeat("x", 17)); err == nil {
+		t.Fatal("oversized immutable repository input was accepted")
+	}
+}
+
+func TestBoundedRepositoryFilesPreserveFramesAndEnforceBudget(t *testing.T) {
+	root := t.TempDir()
+	pkgRoot := filepath.Join(root, "code", "packages", "rust", "demo")
+	repositoryRoot := filepath.Join(root, "external")
+	if err := os.MkdirAll(filepath.Join(pkgRoot, "src"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(repositoryRoot, "code", "specs"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(pkgRoot, "src", "lib.rs"), []byte("pub fn demo() {}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	external := filepath.Join(repositoryRoot, "code", "specs", "demo.warrant")
+	if err := os.WriteFile(external, []byte("bounded input\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	pkg := discovery.Package{Name: "rust/demo", Language: "rust", Path: pkgRoot}
+	ordinary, err := HashPackageWithRepositoryInputsAndTrees(pkg, repositoryRoot, []string{"code/specs/demo.warrant"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Lstat(external)
+	if err != nil {
+		t.Fatal(err)
+	}
+	boundedFiles := []BoundedRepositoryFile{{Path: "code/specs/demo.warrant", Info: info}}
+	bounded, err := HashPackageWithRepositoryInputsAndTreesAndBoundedFiles(pkg, repositoryRoot, nil, boundedFiles, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bounded != ordinary {
+		t.Fatalf("bounded file changed the existing hash frames: bounded=%s ordinary=%s", bounded, ordinary)
+	}
+	replacement := filepath.Join(filepath.Dir(external), "replacement.warrant")
+	if err := os.WriteFile(replacement, []byte("bounded input\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(external); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(replacement, external); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := HashPackageWithRepositoryInputsAndTreesAndBoundedFiles(pkg, repositoryRoot, nil, boundedFiles, nil); err == nil {
+		t.Fatal("same-content replacement after discovery was accepted by bounded input hashing")
+	}
+	if err := os.Truncate(external, defaultRepositoryTreeLimits.maxFileBytes+1); err != nil {
+		t.Fatal(err)
+	}
+	tooLarge, err := os.Lstat(external)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := HashPackageWithRepositoryInputsAndTreesAndBoundedFiles(pkg, repositoryRoot, nil,
+		[]BoundedRepositoryFile{{Path: "code/specs/demo.warrant", Info: tooLarge}}, nil); err == nil {
+		t.Fatal("oversize bounded repository file was accepted")
+	}
+}
+
 func TestRepositoryTreeRejectsSymlinkedAncestorsForEmptyTree(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("symlink creation may require elevated privileges on Windows")
@@ -1350,6 +1517,53 @@ func TestStableContentFrameRejectsAtomicReplacementAndGrowth(t *testing.T) {
 			t.Fatal("file growth after open was accepted")
 		}
 	})
+}
+
+type boundedFrameCountingWriter struct {
+	writes       int
+	contentBytes int
+}
+
+func (w *boundedFrameCountingWriter) Write(p []byte) (int, error) {
+	if w.writes == 0 {
+		if len(p) != 8 {
+			return 0, fmt.Errorf("first frame write had %d bytes, want 8-byte length", len(p))
+		}
+	} else {
+		w.contentBytes += len(p)
+	}
+	w.writes++
+	return len(p), nil
+}
+
+func TestStableContentFrameGrowthBoundLimitsBytesActuallyWritten(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, "source.bin")
+	if err := os.WriteFile(path, []byte("tiny"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	writer := &boundedFrameCountingWriter{}
+	err := writeStableContentFrameBoundedWithHook(writer, root, path, nil, 8, nil, 8, func() error {
+		file, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0)
+		if err != nil {
+			return err
+		}
+		_, writeErr := file.Write(bytes.Repeat([]byte{'x'}, 128*1024))
+		closeErr := file.Close()
+		if writeErr != nil {
+			return writeErr
+		}
+		return closeErr
+	})
+	if err == nil {
+		t.Fatal("file growth after open was accepted")
+	}
+	if writer.contentBytes > 9 {
+		t.Fatalf("bounded read wrote %d content bytes, want at most 9 (8-byte limit plus sentinel byte)", writer.contentBytes)
+	}
+	if writer.contentBytes != 9 {
+		t.Fatalf("bounded read wrote %d content bytes, want 9 including the overflow sentinel", writer.contentBytes)
+	}
 }
 
 func TestHashPackageFramesAndSortsMultipleFilesByUTF8Bytes(t *testing.T) {

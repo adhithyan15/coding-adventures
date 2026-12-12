@@ -2,16 +2,46 @@
 
 ## Unreleased
 
+- Fix the Windows RESET controls compile ("could not open 'kernel32.lib'"):
+  when `LIB` is unset, forward only the validated MSVC discovery location
+  variables (`ProgramFiles`, `ProgramFiles(x86)`, `ProgramW6432`,
+  `ProgramData`, `SystemDrive`) into the isolated child environment so rustc
+  can find the Visual Studio/Windows SDK library directories. `SystemDrive`
+  must be a bare drive on the validated `SystemRoot`, and each location must equal its stock path on that
+  drive (for example `C:\Program Files (x86)`, compared case-insensitively)
+  and be a directory reached without a junction or symlink, because discovery executes `vswhere.exe` from there:
+  UNC shares, other trees, traversal and other drives are refused. The values
+  are read through `os.environ` itself, whose lookups are case-insensitive on
+  Windows. Names only are recorded in receipts. Linux/macOS environments are
+  unchanged.
+- Normalize the `board-vm-browser` entry in the tracked Rust workspace lockfile
+  to Cargo 1.100's dependency ordering. This preserves the dependency graph
+  while keeping the RESET source-bound check stable during unlocked workspace
+  resolution; the check remains byte-strict and now has a semantic-reorder
+  negative control.
+- Add `BoardVmClient::reset_vm`, which reuses `HostSession::reset_vm_frame`
+  and the checked response exchange. The method accepts only an empty,
+  response-marked `RESET_VM` with the matching request ID; correlated board
+  cleanup errors remain `ClientError::Board`, and nonempty successful payloads
+  return the existing `ProtocolError::PayloadLengthMismatch` refusal.
+- Include the canonical response-exchange TSV in every isolated RESET
+  baseline and mutant workspace, and retain its Git blob and SHA-256 in the
+  variant evidence; the client unit target now compiles from each reduced copy.
+- Test the operation against an independent raw-frame oracle, typed envelope
+  refusals and same-client retries, plus the real `BoardVmDevice` and runtime
+  cleanup path with a synthetic HAL that fails one close before retrying.
 - Bound RUN return-value reservation by the encoded report and validate
   transport response lengths, response markers, ERROR message types, and inner
   request ids.
 - Added bounded payload-count boundary cases and a 4,096-case response-envelope
   matrix covering all 256 flag bytes, core and opaque message types, and
-  outer/inner request-id relations. The matrix records that this client accepts
-  `FLAG_RESPONSE_REQUIRED` on replies while cross-implementation behavior
-  remains unspecified by v1.
+  outer/inner request-id relations. The matrix exercises the shared production
+  response-envelope validator directly; it is not 4,096 public end-to-end
+  sessions. High-level session responses now require flags exactly `0x02` for
+  success and `0x06` for ERROR, with matching outer and inner request ids.
+  Generic codecs remain structural and unchanged.
 - Validate high-level HELLO_ACK selections against the offered v1 version and
   require the returned host nonce to match the outstanding HELLO request.
-- Added the public `ClientError::HelloNonceMismatch` variant for a HELLO_ACK
-  that echoes a different host nonce. This is a source-breaking API addition
-  for downstream exhaustive matches on `ClientError`.
+- Added the public `ClientError::HelloNonceMismatch` and
+  `ClientError::ResponseFlagsMismatch` variants. These affect exhaustive
+  downstream matches on `ClientError`.
