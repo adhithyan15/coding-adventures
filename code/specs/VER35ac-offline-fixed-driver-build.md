@@ -8,7 +8,8 @@ bounded contiguous set of local definition indices and emit a diagnostic count;
 neither count nor compiler-success marker certifies semantic completeness.
 The built probe is not executed in this build increment, including on the host.
 
-Accept the existing trusted compiler root, VER35ab metadata pin path and an
+Accept the existing trusted compiler root, VER35ab metadata pin path, separately
+pinned VER35ad compiler-support assets and an
 externally expected lowercase64hex SHA-256 for the fixed reviewed probe source
 in the trusted tool checkout. No override source/path or caller compiler flags.
 Validate expected source hash syntax and metadata policy/snapshot, then read
@@ -19,7 +20,7 @@ caller-pinned/unauthenticated. A source hash does not prove produced bytecode.
 
 Introduce a separate trusted-driver-build resource profile384files/1GiB total,
 with the existing256MiB per-file bound. Normal profiles remain256files/768MiB.
-Reserve all234 metadata files plus fixed source bytes/counts before compiler
+Reserve all234 metadata files,20 support assets and fixed source bytes/counts before compiler
 and native-linker snapshots. Reuse the GNU14.2/BFD driver selection and exact
 runtime/resources; enforce the selected profile during both snapshot helpers
 and after final assembly. Reject unknown resource profiles, collisions and
@@ -30,12 +31,21 @@ observed commit0ef1bc386059596dada8fb65b50425aab2ea637a in this profile.
 Version output and file hashes do not authenticate the compiler's origin.
 Keep tools snapshotted through the current hardened readers and fixed runtime
 discovery, never candidate paths. Stage source /input/fixed-driver.rs and
-metadata /input/compiler-metadata/FIXED_BASENAME. Existing driver shared object
+metadata/support /input/compiler-metadata/FIXED_BASENAME, except pair the full
+driver metadata beside the existing dylib under /opt/rust/lib. Existing driver shared object
 remains /opt/rust/lib/librustc_driver-62d0ff9ea62999cc.so; explicit rustc_driver
-extern links that already selected runtime, not an additional arbitrary library.
+extern selects the paired full metadata with the existing runtime available in
+the fixed /opt/rust/lib dependency search directory, not an additional arbitrary library.
 Explicit fixed compiler metadata externs supply rustc_interface, rustc_middle
-and rustc_span. No source proc macro/plugin, extra shared/static component or
-bundled component installer. Additional prerequisites require reviewed changes.
+and rustc_span. The separately pinned conservative support profile includes
+trusted prebuilt shared proc-macro metadata dependencies/static archives needed
+for compiler dependency resolution. This does not invoke a new source proc
+macro/plugin or bundled component installer. Do not expose these build inputs
+or unstable feature environment to future candidate analysis. The initial
+metadata-only attempt failed before producing a driver: its selected dylib
+contained only a metadata stub, and compiler dependency resolution also needed
+derive_where and other support metadata. VER35ad explicitly expands only the
+trusted driver build TCB; do not silently widen VER35ab or ordinary profiles.
 
 The sole new closed invocation compiles crate ver35_fixed_driver as bin with
 edition2021, explicit sysroot, existing opt0/debug0/panic-abort/metadata settings,
