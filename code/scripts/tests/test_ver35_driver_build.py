@@ -160,9 +160,9 @@ class DriverTests(unittest.TestCase):
         self.assertEqual(script.splitlines()[1], "/usr/bin/env RUSTC_BOOTSTRAP=1 " + " ".join(argv)
                          + " > /out/stdout 2> /out/stderr || status=$?")
         self.assertNotIn("\n/out/fixed-driver", script)
-        for case in set(compiler.PROFILES) - {"trusted-driver-build"}:
+        for case in set(compiler.PROFILES) - compiler.DRIVER_BUILDS:
             self.assertNotIn("RUSTC_BOOTSTRAP", compiler._script(case))
-            if case not in ("fixed-driver-valid", "fixed-driver-type-error"):
+            if case not in compiler.DRIVER_RUNS:
                 self.assertIn("panic=abort", compiler._rustc_argv(case))
         arguments = compiler._arguments("fixture", "sha256:" + "a" * 64, "trusted-driver-build")
         self.assertIn("--read-only", arguments)

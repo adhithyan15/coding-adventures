@@ -51,6 +51,10 @@ PROFILES = CASES | {"installed-codec": ("/input/codec/src/lib.rs", "/out/codec.r
                     "mir-valid": ("/input/valid.rs", "/out/fixture.mir"),
                     "installed-codec-mir": ("/input/codec/src/lib.rs", "/out/codec.mir"),
                     "trusted-driver-build": ("/input/fixed-driver.rs", "/out/fixed-driver"),
+                    "trusted-definition-driver-build": ("/input/definition-driver.rs", "/out/definition-driver"),
+                    "definition-driver-valid": ("/input/definition-fixture.rs", "/out/definitions.json"),
+                    "definition-driver-unsupported": ("/input/definition-fixture.rs", "/out/definitions.json"),
+                    "definition-driver-type-error": ("/input/definition-fixture.rs", "/out/definitions.json"),
                     "fixed-driver-valid": ("/input/fixed-driver-fixture.rs", "/out/fixed-driver-observation.txt"),
                     "fixed-driver-type-error": ("/input/fixed-driver-fixture.rs", "/out/fixed-driver-observation.txt"),
                     "native-positive": ("/input/native.rs", "/out/native-fixture"),
@@ -60,6 +64,9 @@ UNUSED_SANITIZERS = {f"librustc-stable_rt.{name}.a" for name in
                      ("tsan", "dfsan", "ubsan", "msan", "safestack", "lsan", "rtsan", "asan")}
 MIR_PREFIX = (b"// WARNING: This output format is intended for human consumers only\n"
               b"// and is subject to change without notice.")
+DRIVER_BUILDS = frozenset(("trusted-driver-build", "trusted-definition-driver-build"))
+DEFINITION_RUNS = frozenset(("definition-driver-valid", "definition-driver-unsupported", "definition-driver-type-error"))
+DRIVER_RUNS = DEFINITION_RUNS | {"fixed-driver-valid", "fixed-driver-type-error"}
 
 
 class CompilerError(Exception):
@@ -152,7 +159,7 @@ def _compiler_bundle(toolchain, run):
 def _frame_limits(profile):
     if type(profile) is not str or profile not in PROFILES:
         raise CompilerError("compiler frame profile is unsupported")
-    return ((12 * 1024 * 1024, 8 * 1024 * 1024) if profile in ("installed-validator", "trusted-driver-build")
+    return ((12 * 1024 * 1024, 8 * 1024 * 1024) if profile in DRIVER_BUILDS | {"installed-validator"}
             else (MAX_FRAME, MAX_CAPTURE))
 
 
@@ -178,14 +185,15 @@ def decode_compiler_frame(payload, *, profile="valid"):
 
 
 def _rustc_argv(case):
-    if case in ("fixed-driver-valid", "fixed-driver-type-error"):
+    if case in DRIVER_RUNS:
         raise CompilerError("runtime driver profile is not a compiler invocation")
     source, output = PROFILES[case]
-    native = case in ("native-positive", "native-missing", "installed-validator", "trusted-driver-build")
-    crate = ("ver35_fixed_driver" if case == "trusted-driver-build" else "ver35_native_fixture" if native else "wasm_leb128"
+    native = case in DRIVER_BUILDS | {"native-positive", "native-missing", "installed-validator"}
+    crate = ("ver35_definition_driver" if case == "trusted-definition-driver-build" else
+             "ver35_fixed_driver" if case == "trusted-driver-build" else "ver35_native_fixture" if native else "wasm_leb128"
              if case in ("installed-codec", "installed-codec-mir") else "ver35_fixed_fixture")
     emit = "--emit=mir" if case in ("mir-valid", "installed-codec-mir") else "--emit=link"
-    panic = "panic=unwind" if case == "trusted-driver-build" else "panic=abort"
+    panic = "panic=unwind" if case in DRIVER_BUILDS else "panic=abort"
     extra = ("-C", "linker=/usr/bin/cc", "-C", "linker-features=-lld",
              "-C", "link-arg=-fuse-ld=bfd", "-C", "strip=symbols") if native else ()
     if case == "native-missing":
@@ -194,7 +202,7 @@ def _rustc_argv(case):
         extra += ("--extern", "wasm_leb128=/input/installed/libwasm_leb128.rlib",
                   "--extern", "capability_runtime_conformance=/input/validator/libcapability_runtime_conformance.rlib",
                   "-L", "dependency=/input/validator-libs")
-    elif case == "trusted-driver-build":
+    elif case in DRIVER_BUILDS:
         extra += ("-C", "prefer-dynamic", "-L", "dependency=/input/compiler-metadata", "-L", "dependency=/opt/rust/lib",
                   "-L", "native=/opt/rust/lib",
                   "--extern", "rustc_driver=/opt/rust/lib/librustc_driver-62d0ff9ea62999cc.rmeta",
@@ -202,6 +210,8 @@ def _rustc_argv(case):
                   "--extern", "rustc_interface=/input/compiler-metadata/librustc_interface-2ff20d798a9abd6d.rmeta",
                   "--extern", "rustc_middle=/input/compiler-metadata/librustc_middle-5f5f01726ed1ac24.rmeta",
                   "--extern", "rustc_span=/input/compiler-metadata/librustc_span-7b86c51b47708074.rmeta")
+        if case == "trusted-definition-driver-build":
+            extra += ("--extern", "rustc_hir=/input/compiler-metadata/librustc_hir-37dd0a62db566859.rmeta")
     return ("/opt/rust/bin/rustc", "--edition=2021", "--crate-name", crate, "--crate-type=bin" if native else "--crate-type=rlib",
             emit, "--sysroot", "/opt/rust", "-C", "opt-level=0", "-C", "debuginfo=0",
             "-C", panic, "-C", "metadata=ver35_fixture", *extra, source, "-o", output)
@@ -212,11 +222,11 @@ def _script(case):
     # Closed constants only. Compiler/exporter share the unprivileged identity:
     # this output is data, never an independent build receipt.
     command = " ".join(_profile_argv(case))
-    if case == "trusted-driver-build":
+    if case in DRIVER_BUILDS:
         # Scope unstable private-API access to compilation of this one trusted
         # fixed source. Neither the shell nor another invocation inherits it.
         command = "/usr/bin/env RUSTC_BOOTSTRAP=1 " + command
-    elif case in ("fixed-driver-valid", "fixed-driver-type-error"):
+    elif case in DRIVER_RUNS:
         command = ("/usr/bin/env LD_LIBRARY_PATH=/opt/rust/lib:/opt/rust/lib/rustlib/" + TARGET + "/lib " + command)
     return f'''status=0
 {command} > /out/stdout 2> /out/stderr || status=$?
@@ -242,6 +252,8 @@ def _arguments(name, image, case):
 
 
 def _profile_argv(case):
+    if case in DEFINITION_RUNS:
+        return ("/opt/rust/bin/ver35-definition-driver",)
     if case in ("fixed-driver-valid", "fixed-driver-type-error"):
         return ("/opt/rust/bin/ver35-fixed-driver",)
     return _rustc_argv(case)
@@ -252,7 +264,19 @@ def _case(case, frame):
     projection = None
     definition_count = None
     valid = status == 0 and not stdout and not stderr and len(artifact) >= 256 and artifact.startswith(b"!<arch>\n")
-    if case == "fixed-driver-valid":
+    if case == "definition-driver-valid":
+        # Independent pure receiver; raw producer strings cannot grant authority.
+        from ver35_definitions import InventoryError, decode_inventory
+        try:
+            decode_inventory(artifact, profile="fixed-fixture")
+        except InventoryError:
+            raise CompilerError("typed definition inventory refused") from None
+        valid = status == 0 and not stdout and not stderr
+    elif case == "definition-driver-unsupported":
+        valid = status == 3 and not stdout and not artifact and stderr == b"ver35 definition kind unsupported\n"
+    elif case == "definition-driver-type-error":
+        valid = status == 1 and not stdout and not artifact and b"error[E0308]" in stderr
+    elif case == "fixed-driver-valid":
         marker = re.fullmatch(rb"ver35-fixed-driver-observation-v1\n([1-9][0-9]{0,3})\n", artifact)
         valid = status == 0 and not stdout and not stderr and marker is not None
         if valid:
@@ -275,7 +299,7 @@ def _case(case, frame):
         valid = status == 1 and not stdout and not artifact and b"error[E0308]" in stderr
     elif case == "read-only":
         valid = status == 1 and not stdout and not artifact and b"Read-only file system" in stderr
-    elif case in ("native-positive", "installed-validator", "trusted-driver-build"):
+    elif case in DRIVER_BUILDS | {"native-positive", "installed-validator"}:
         valid = status == 0 and not stdout and not stderr
         if valid:
             try:
@@ -299,7 +323,7 @@ def _case(case, frame):
 
 
 def _cleanup(name, cli):
-    if not re.fullmatch(r"ver35-compiler-[0-9a-f]{32}-(?:valid|type-error|read-only|installed-codec|native-positive|native-missing|installed-validator|mir-valid|installed-codec-mir|trusted-driver-build|fixed-driver-valid|fixed-driver-type-error)", name):
+    if not any(re.fullmatch(r"ver35-compiler-[0-9a-f]{32}-" + re.escape(case), name) for case in PROFILES):
         raise CompilerError("compiler cleanup scope is unsupported")
     cli(["rm", "-f", name], 64 * 1024, cleanup=True)
     absent = cli(["ps", "-a", "--filter", f"name=^/{name}$", "--format", "{{.ID}}"], 4096, cleanup=True)

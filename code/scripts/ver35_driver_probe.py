@@ -29,8 +29,15 @@ class DriverProbeError(Exception):
 
 
 def _stage(toolchain, run, driver, fixture, expected_tools):
+    return _runtime_assets(toolchain, run, {"opt/rust/bin/ver35-fixed-driver": driver,
+                                          "input/fixed-driver-fixture.rs": fixture}, expected_tools)
+
+
+def _runtime_assets(toolchain, run, inputs, expected_tools):
+    # Only trusted fixed-profile assemblers select these image paths/bytes.
+    # This private shared seam has no public arbitrary-input application entry.
     payloads, identities = compiler._toolchain_bundle(
-        toolchain, run, input_files=2, input_bytes=len(driver) + len(fixture)
+        toolchain, run, input_files=len(inputs), input_bytes=sum(map(len, inputs.values()))
     )
     # Development/support inputs belong only to the build. The ordinary tool
     # snapshot must match the selected build context, including complete entry
@@ -41,7 +48,7 @@ def _stage(toolchain, run, driver, fixture, expected_tools):
     if (not identities or set(identities) != {"/" + name for name in payloads}
             or any(identity != expected_tools.get(name) for name, identity in identities.items())):
         raise compiler.CompilerError("fixed driver runtime tool context differs")
-    for name, payload in (("opt/rust/bin/ver35-fixed-driver", driver), ("input/fixed-driver-fixture.rs", fixture)):
+    for name, payload in inputs.items():
         if name in payloads or len(payloads) >= compiler.MAX_FILES:
             raise compiler.CompilerError("fixed driver runtime staging collides or exceeds file limit")
         payloads[name] = payload

@@ -1,0 +1,6 @@
+{
+  "description": "VER35ah pinned typed extractor build, canonical fixed fixture inventory, unsupported/type-error controls and isolated lifecycle; no package qualification.",
+  "commands": [
+    ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_ver35_definition_probe.py"]
+  ]
+}

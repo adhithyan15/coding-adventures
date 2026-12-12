@@ -14,3 +14,7 @@ pathlib in the import block; the follow-up lint run caught that ordering too.
 The separate inventory CLI also needed the configured multiline from-import
 layout. Run the targeted import fixer instead of guessing that a long manually
 assembled import matches the repository's formatter settings.
+
+VER35ah: adding a test-fixture module import after the initial lint pass
+invalidated import ordering. Rerun lint after final test refactors, including
+fixture-only imports.

@@ -20,6 +20,7 @@ from ver35_candidate import CandidateError, _read_identity
 
 SCHEMA = "ver35-fixed-driver-build-v1"
 SOURCE = Path(__file__).with_name("ver35_fixed_driver.rs")
+DEFINITION_SOURCE = Path(__file__).with_name("ver35_definition_driver.rs")
 MAX_SOURCE = 64 * 1024
 LLVM_TARGET = "opt/rust/lib/libLLVM.so.23.1-rust-1.100.0-stable"
 LLVM_ALIAS = "opt/rust/lib/libLLVM-23-rust-1.100.0-stable.so"
@@ -30,9 +31,20 @@ class DriverError(Exception):
     """Fixed refusal without payloads or host paths."""
 
 
-def _stage(toolchain, run, snapshot, support, source):
+def _profile(profile):
+    # Closed trusted sources, never a caller-supplied path or compiler command.
+    # Resolve SOURCE here so its original admission seam remains unchanged.
+    if profile == "fixed":
+        return SOURCE, "input/fixed-driver.rs", "trusted-driver-build", SCHEMA, "fixed-candidate-free-probe"
+    if profile == "definitions":
+        return (DEFINITION_SOURCE, "input/definition-driver.rs", "trusted-definition-driver-build",
+                "ver35-definition-driver-build-v1", "typed-local-definition-extractor")
+    raise DriverError("trusted driver profile is unsupported")
+
+
+def _stage(toolchain, run, snapshot, support, source, *, profile="fixed"):
     max_files, max_bundle = compiler._bundle_limits("trusted-driver-build")
-    inputs = {"input/fixed-driver.rs": source, LLVM_ALIAS: LLVM_SCRIPT}
+    inputs = {_profile(profile)[1]: source, LLVM_ALIAS: LLVM_SCRIPT}
     for asset in (*snapshot.assets, *support.assets):
         # This dylib has split full metadata. Pair it beside the existing driver
         # runtime; avoid adding a second164MB copy in the input directory.
@@ -55,29 +67,41 @@ def _stage(toolchain, run, snapshot, support, source):
     return payloads, identities
 
 
-def _states():
-    return {"schema": SCHEMA, "diagnostic_only": True, "driver_kind": "fixed-candidate-free-probe",
+def _states(profile="fixed"):
+    _, _, _, schema, kind = _profile(profile)
+    return {"schema": schema, "diagnostic_only": True, "driver_kind": kind,
             "build_receipt": "not-authenticated", "source_correspondence": "not-established",
             "eligibility": "not-evaluated", "capability_verdict": "not-evaluated"}
 
 
 def build_fixed_driver(*, toolchain, metadata_pins, support_pins, source_sha256, docker=None):
+    return _build(toolchain=toolchain, metadata_pins=metadata_pins, support_pins=support_pins,
+                  source_sha256=source_sha256, docker=docker, profile="fixed")
+
+
+def build_definition_driver(*, toolchain, metadata_pins, support_pins, source_sha256, docker=None):
+    return _build(toolchain=toolchain, metadata_pins=metadata_pins, support_pins=support_pins,
+                  source_sha256=source_sha256, docker=docker, profile="definitions")
+
+
+def _build(*, toolchain, metadata_pins, support_pins, source_sha256, docker, profile):
+    source_path, _, case, _, _ = _profile(profile)
     try:
         metadata.support._sha(source_sha256)
         snapshot = metadata.snapshot_compiler_metadata(metadata_pins)
         support = metadata.snapshot_compiler_support(support_pins)
-        source_id, source = _read_identity(SOURCE, MAX_SOURCE, collect=True)
+        source_id, source = _read_identity(source_path, MAX_SOURCE, collect=True)
         if source_id["sha256"] != source_sha256:
             raise DriverError("fixed driver source identity differs")
     except (metadata.support.SupportError, metadata.MetadataError, CandidateError, OSError, ValueError, TypeError):
         raise DriverError("trusted driver input admission refused") from None
     try:
         result = compiler._compiler_session(
-            toolchain, lambda root, run: _stage(root, run, snapshot, support, source), ("trusted-driver-build",), docker=docker
+            toolchain, lambda root, run: _stage(root, run, snapshot, support, source, profile=profile), (case,), docker=docker
         )
     except compiler.CompilerError:
         raise DriverError("isolated fixed driver build failed") from None
-    return _states() | {"source": source_id, "metadata": snapshot.describe(), "support": support.describe(),
+    return _states(profile) | {"source": source_id, "metadata": snapshot.describe(), "support": support.describe(),
                        "llvm_linker_input": {"file": "/" + LLVM_ALIAS, "sha256": hashlib.sha256(LLVM_SCRIPT).hexdigest(),
                                              "length": len(LLVM_SCRIPT)}, **result}
 
