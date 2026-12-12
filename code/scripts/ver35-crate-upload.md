@@ -32,6 +32,8 @@ Future sender/workflow migration must remove candidate package-manager access
 while credentials are available, independently verify full evidence/policy/
 artifact-bound hardware approval and transfer these exact bytes. Credential
 isolation, redirect/response semantics and old workflow trust remain open. The
-current publisher's Cargo path remains tracked under #21183 until that migration.
+Rust workflow is now quarantined by VER35x: preparation then unconditional
+refusal, with no publishing identity or Cargo path. The qualified sender
+remains tracked under #21183 and needs separate reviewed enablement.
 This preparer grants no qualification, approval or publication authority; F13
 stays unavailable. See #21227. No registry/account/key operation occurs here.

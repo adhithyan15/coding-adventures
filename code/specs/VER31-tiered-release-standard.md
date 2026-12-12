@@ -609,12 +609,16 @@ The gate's `verify-tag` job:
 
 ### 9.2 The `release` environment
 
-Every publish job runs in a protected GitHub environment named `release`, with
+Every enabled publish job runs in a protected GitHub environment named `release`, with
 the owner as required reviewer, deployment restricted to tags matching
 `rust/**`, `typescript/**`, `python/**` and `ruby/**` (in GitHub's patterns `*`
 stops at `/`, so `rust/*` would not match `rust/ct-compare/v0.1.0`), and
 administrator bypass off. The owner creates the release that triggers the
 workflow.
+
+VER35x quarantines the Rust lane: it has contents-read permission only, no
+release environment/OIDC capability, and prepares then refuses. It does not
+ask for environment approval while its qualified exact-byte sender is absent.
 
 GitHub runs `publish.yml` as it exists at the tagged commit, so the checks in that
 YAML are only as trustworthy as the commit. A tag on an unmerged commit could carry
@@ -664,7 +668,7 @@ tag carries.
 
 | Registry | Steady state | First version |
 |---|---|---|
-| crates.io | OIDC via `rust-lang/crates-io-auth-action` (SHA-pinned) in the `release` environment | crates.io has no pending publishers, so the owner publishes the first version by hand from the tagged commit. Steps: verify the gated `.crate` (below); confirm `cargo package --no-verify` reproduces its digest; run `cargo publish --no-verify`. The token has endpoint scope `publish-new` only, crate scope exactly that crate's name, and an expiry of one day or less. It is passed as `CARGO_REGISTRY_TOKEN` for that single command, never through `cargo login` or `~/.cargo/credentials.toml`, and revoked immediately afterwards. Then the owner registers the trusted publisher (repository, `publish.yml`, environment `release`). |
+| crates.io | Unavailable under VER35x: trusted-main preparation followed by unconditional refusal, without publishing identity or environment approval. A qualified exact-byte sender requires separate review. | Unavailable: no manual Cargo bootstrap escape. Registry/account setup is separate owner work after sender/evidence/artifact-bound approval qualification. |
 | npm | OIDC with `npm publish --provenance --access public`, no token | npm has no pending publishers either. The owner verifies the gate's tarball (below) and publishes it once (`npm publish <tarball>`, with security-key 2FA), then registers the trusted publisher (repository, `publish.yml`, environment `release`). The scope `@coding-adventures` requires the owner to create the npm organisation first. |
 | PyPI | OIDC (existing), with PyPI's attestations | Pending publishers make OIDC possible from the first version. Existing registrations that do not pin environment `release` are re-registered before LV-007a ships. |
 | RubyGems | API key (existing) | LV-007c: move to trusted publishing. |
@@ -677,8 +681,10 @@ from the same run. Pinning the signer workflow and the source ref matters: a pla
 `--repo` check would also accept an attestation minted by some other workflow or
 ref.
 
-The publish job checks whether the package already exists on the registry; if
-not, it stops with these first-version instructions instead of failing obscurely.
+Registry bootstrap instructions never waive mandatory floors. The Rust lane
+does not probe or publish and provides no manual first-version escape while its
+sender is unavailable. Other rows describe pre-existing transports, not VER35
+capability/evidence qualification or permission to publish.
 
 ### 9.4 Provenance
 
@@ -695,6 +701,10 @@ upgrade path: when it lands, it replaces the `release` environment approval and
 can approve exemptions (H4). Until then, signed tags plus environment approval are
 the release authorization, and exemptions stay unapproved.
 
+For the VER35 pilot, those legacy checks do not establish artifact-bound owner
+approval or independent capability evidence. No signature/environment approval
+waives F13, and Rust publication stays quarantined under VER35x.
+
 ### 9.6 Trust roots and tag protection
 
 These files decide what a release may claim or who may authorize it:
@@ -707,7 +717,8 @@ These files decide what a release may claim or who may authorize it:
 - the tools a report's numbers come from: `ca-assurance-report`, `drat-check`,
   `warrant-grammar`, `warrant-ir` (the judge also runs `main`'s copies, not the
   tagged tree's)
-- build configuration cargo reads while the crates.io token is held:
+- candidate preparation/build configuration (the quarantined Rust lane invokes
+  no Cargo and holds no publishing token):
   `.cargo/` directories, the workspace `Cargo.toml`, `rust-toolchain*`
 
 Auto-merge must not move them. The controls:

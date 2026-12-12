@@ -21,8 +21,9 @@
 #   attest       installs nothing, checks out nothing: re-hashes the gated
 #                artifact against gate.json and attests its provenance. The
 #                only job with id-token/attestations outside `release`.
-#   publish-*    environment `release` (the owner approves in the web UI),
-#                publish the gated bytes with OIDC trusted publishing.
+#   publish-*    other configured registry lanes retain environment `release`.
+#                The Rust lane prepares exact bytes and refuses; no identity or
+#                environment approval is granted while its sender is unavailable.
 #
 # Triggers:
 #
@@ -60,10 +61,10 @@
 # pinned to environment `release`, and the owner's informed approval. The gate
 # also runs release_gate.py as it exists on main, not the tagged copy.
 #
-# First version of a package: crates.io and npm have no pending publishers, so
-# OIDC cannot publish a package that does not exist yet. The publish job stops
-# with instructions; the owner publishes the gated, attested artifact by hand
-# once and registers the trusted publisher (VER31 section 9.3).
+# Rust publication is quarantined (VER35x): prepare exact admitted bytes from
+# trusted main tools, then refuse before publishing identity or owner approval.
+# A future independently qualified artifact-bound sender needs separate review;
+# there is no manual Cargo first-version escape in this lane.
 # ================================================================
 
 name: Publish
@@ -626,26 +627,23 @@ jobs:
         with:
           subject-path: judged/${{ needs.judge.outputs.artifact_file }}
 
-  # ── crates.io: OIDC, environment `release`, the judged bytes ──
+  # ── Rust: credential-free preparation; unavailable sender refuses ──
   publish-crates:
+    name: Rust upload preparation (publication unavailable)
     needs: [parse-tag, verify-tag, judge, attest]
     if: github.event_name == 'release' && needs.parse-tag.outputs.language == 'rust'
     runs-on: ubuntu-latest
-    environment: release
     permissions:
       contents: read
-      id-token: write
     steps:
-      - name: Checkout
+      - name: Checkout trusted main tools
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: refs/heads/main
           persist-credentials: false
-          ref: ${{ github.sha }}
-
-      - name: Set up Rust
-        uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c # stable
-        with:
-          toolchain: "1.100.0"
+          fetch-depth: 0
+          submodules: false
+          lfs: false
 
       - name: Download the judged artifact
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -653,94 +651,41 @@ jobs:
           name: judged-release
           path: ${{ runner.temp }}/judged
 
-      - name: Refuse cargo configuration that could act while a token is held
+      - name: Fetch candidate source as objects only
         env:
-          PKG_DIR: ${{ needs.parse-tag.outputs.pkg_dir }}
+          SOURCE_REVISION: ${{ github.sha }}
+          REPOSITORY: ${{ github.repository }}
         run: |
           set -euo pipefail
-          # cargo reads .cargo/config{,.toml} in every directory from the
-          # package up to the root. A credential provider, proxy, CA, source
-          # replacement, alias or env table there could run code or redirect
-          # the token. The repository's real configs only set a Windows linker.
-          DIR="$PKG_DIR"
-          while :; do
-            for f in "$DIR/.cargo/config" "$DIR/.cargo/config.toml"; do
-              if [ -e "$f" ] && grep -Eiq 'credential|proxy|cainfo|^\s*\[(http|net|source|registr|alias|env)|^\s*(http|net|source|registr|alias|env)\.' "$f"; then
-                echo "::error::$f configures something cargo could use while holding the token; refusing."
-                exit 1
-              fi
-            done
-            [ "$DIR" = "." ] && break
-            DIR=$(dirname "$DIR")
-          done
-
-      - name: Stop if this is the crate's first version (VER31 9.3)
-        env:
-          PKG_DIR: ${{ needs.parse-tag.outputs.pkg_dir }}
-        run: |
-          set -euo pipefail
-          NAME=$(python3 -I -c 'import sys,tomllib; print(tomllib.load(open(sys.argv[1],"rb"))["package"]["name"])' "$PKG_DIR/Cargo.toml")
-          CODE=$(curl -sS -o /dev/null -w '%{http_code}' -A 'coding-adventures-release-gate' "https://crates.io/api/v1/crates/${NAME}")
-          if [ "$CODE" = "404" ]; then
-            echo "::error::This crate is not on crates.io yet. crates.io has no pending publishers, so the first version is published by hand from the judged artifact (VER31 9.3): verify it with gh attestation verify, run cargo publish --no-verify with a publish-new token scoped to this crate (<= 1 day, env only), revoke it, then register this workflow and environment 'release' as the trusted publisher."
+          if ! [[ "$SOURCE_REVISION" =~ ^[0-9a-f]{40}$ ]] ||
+             ! [[ "$REPOSITORY" =~ ^[A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9][A-Za-z0-9_.-]*$ ]]; then
+            echo "::error::invalid source context"
             exit 1
           fi
-          if [ "$CODE" != "200" ]; then
-            echo "::error::crates.io answered HTTP $CODE"
-            exit 1
-          fi
-          echo "CRATE=$NAME" >> "$GITHUB_ENV"
+          env -i PATH=/usr/bin:/bin GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0 \
+            /usr/bin/git --no-replace-objects -c core.hooksPath=/dev/null -c core.fsmonitor=false \
+            -c protocol.file.allow=never -c protocol.ext.allow=never \
+            fetch --no-tags --no-recurse-submodules "https://github.com/$REPOSITORY.git" "$SOURCE_REVISION"
 
-      - name: Re-package without building and compare with the judged .crate
+      - name: Prepare exact crate bytes without credentials
         env:
+          SOURCE_REVISION: ${{ github.sha }}
           PKG_DIR: ${{ needs.parse-tag.outputs.pkg_dir }}
           VERSION: ${{ needs.parse-tag.outputs.version }}
           ARTIFACT_FILE: ${{ needs.judge.outputs.artifact_file }}
-          RUSTUP_TOOLCHAIN: "1.100.0"
         run: |
           set -euo pipefail
-          WANT=$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["artifact"]["sha256"])' "$RUNNER_TEMP/judged/gate.json")
-          (cd "$PKG_DIR" && cargo package -p "$CRATE" --no-verify)
-          GOT=$(sha256sum "code/packages/rust/target/package/${CRATE}-${VERSION}.crate" | cut -d' ' -f1)
-          if [ "$WANT" != "$GOT" ]; then
-            echo "::error::cargo package is not reproducible here ($GOT vs judged $WANT); refusing to publish."
-            exit 1
-          fi
-          echo "CRATE_SHA=$WANT" >> "$GITHUB_ENV"
+          python3 -I "$GITHUB_WORKSPACE/code/scripts/ver35_crate_upload.py" \
+            --package "$PKG_DIR" --version "$VERSION" \
+            --source-revision "$SOURCE_REVISION" --git-dir "$GITHUB_WORKSPACE/.git" \
+            --artifact "$RUNNER_TEMP/judged/$ARTIFACT_FILE" \
+            > "$RUNNER_TEMP/crate-upload-preparation.json"
+          cat "$RUNNER_TEMP/crate-upload-preparation.json" >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Exchange the OIDC token for a crates.io token
-        id: auth
-        uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
-
-      - name: Publish (verification already ran in the gate)
-        env:
-          PKG_DIR: ${{ needs.parse-tag.outputs.pkg_dir }}
-          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
-          # Environment variables override every config file: only the plain
-          # token provider, the pinned toolchain and the system CA bundle.
-          RUSTUP_TOOLCHAIN: "1.100.0"
-          CARGO_REGISTRY_GLOBAL_CREDENTIAL_PROVIDERS: "cargo:token"
-          CARGO_REGISTRY_CREDENTIAL_PROVIDER: "cargo:token"
-          CARGO_HTTP_CAINFO: /etc/ssl/certs/ca-certificates.crt
+      - name: Refuse unavailable exact-byte publisher authorization
         run: |
-          set -euo pipefail
-          (cd "$PKG_DIR" && cargo publish -p "$CRATE" --no-verify)
-
-      - name: Download the published crate and compare its digest
-        env:
-          VERSION: ${{ needs.parse-tag.outputs.version }}
-        run: |
-          set -euo pipefail
-          for attempt in 1 2 3 4 5 6; do
-            if curl -fsSL -A 'coding-adventures-release-gate' -o published.crate \
-              "https://static.crates.io/crates/${CRATE}/${CRATE}-${VERSION}.crate"; then break; fi
-            sleep 20
-          done
-          GOT=$(sha256sum published.crate | cut -d' ' -f1)
-          if [ "$GOT" != "$CRATE_SHA" ]; then
-            echo "::error::crates.io serves $GOT, the judge passed $CRATE_SHA. Yank ${CRATE} ${VERSION}."
-            exit 1
-          fi
+          echo "::error::Exact-byte publisher authorization is unavailable; preparation is not approval."
+          exit 1
 
   # ── npm: OIDC, environment `release`, the judged tarball, no build ──
   publish-npm:

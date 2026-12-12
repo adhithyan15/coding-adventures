@@ -1,0 +1,6 @@
+{
+  "description": "VER35x actual Rust publisher lane has trusted-main raw-object preparation, no publishing identity/Cargo/upload, closed wiring and unconditional authorization-unavailable refusal.",
+  "commands": [
+    ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_ver35_publisher_quarantine.py"]
+  ]
+}
