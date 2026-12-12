@@ -15,7 +15,7 @@ three things nobody is allowed to type by hand:
 * the package's **claim tier** (its weakest claim) and **release tier**
   (its claim tier, capped at ``Tested`` unless the higher-tier conditions
   H1-H4 hold, section 6);
-* the **floor checks** F1-F12 that any release, even ``Tested``, must pass
+* the **floor checks** F1-F13 that any release, even ``Tested``, must pass
   (section 5), and the **authorization** checks of section 9.
 
 The rule it exists to keep is VER31 section 1.1: *a tier is computed, never
@@ -590,6 +590,23 @@ def cargo_has_runtime_deps(text: str) -> list[str]:
             if isinstance(table, dict):
                 collect(table, f"target.{cfg}.")
     return sorted(found)
+
+
+def required_capability_floor() -> dict:
+    """VER35d: an unavailable independent qualifier cannot become permission.
+
+    A behavior tier and the builder's jail-live flag answer different questions.
+    No VER35 source/export/interface/static/runtime/artifact handoff is qualified
+    yet. State that as an unrun mandatory floor for every lane. Deliberately
+    accept no caller success flag or candidate-authored qualification record.
+    #21161 must specify and integrate a trusted verifier before this may pass.
+    """
+    return _check(
+        "F13", "independent capability qualification", "not-run",
+        "No independently verified VER35 candidate qualification is wired; "
+        "source/export, declaration, closure, interfaces, static/runtime evidence "
+        "and artifact/policy binding remain required before publication.",
+    )
 
 
 def cargo_package_field(text: str, key: str) -> str | None:
@@ -1507,6 +1524,10 @@ def run_check(ctx: Context) -> dict:
     floor.append(_check("F12", "trusted publishing and provenance", "pass" if ctx.trusted_publishing else "not-run",
                         "OIDC publish job and build-provenance attestation in publish.yml"
                         if ctx.trusted_publishing else "checked by the workflow, not in a local run"))
+    # This owner-required floor applies to every supported publication lane,
+    # including a Tested claim tier and dry runs. Diagnostic exit status never
+    # changes the resulting incomplete/refused decision into authorization.
+    floor.append(required_capability_floor())
     floor.sort(key=lambda c: (int(re.match(r"F([0-9]+)", c["id"]).group(1)), c["id"]))
 
     failures = [c for c in floor if c["status"] == "fail"]

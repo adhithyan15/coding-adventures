@@ -1,0 +1,6 @@
+{
+  "description": "VER35d mandatory capability floor blocks qualification gaps independently of tier or diagnostic exit status.",
+  "commands": [
+    ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_ver35_release_floor.py"]
+  ]
+}

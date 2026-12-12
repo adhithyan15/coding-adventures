@@ -42,7 +42,8 @@ remains blocked. Consumers must inspect the decision, never infer approval
 from diagnostic exit status or a claim tier.
 
 `publish.yml` obtains the gate from current `main`, builds only its fixed
-builder-fact flags, and invokes it in the credential-free judge job. Attest
+builder-fact flags, and invokes it in the judge job without publication
+credentials. Attest
 requires both `decision == "publishable"` and the matching artifact digest;
 publish jobs depend on that successful boundary. Test that actual refusal
 script locally with harmless fixture data. No publication workflow or registry
