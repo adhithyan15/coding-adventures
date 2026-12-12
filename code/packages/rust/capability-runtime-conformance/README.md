@@ -68,6 +68,12 @@ The pilot is `code/packages/rust/ct-compare/tests/runtime_capability.rs`.
 Environment switches: `RCG_STRICT=1` turns any not-live into a failure;
 `RCG_REQUIRE_DOCKER=1` makes an unavailable Docker ring a failure.
 
+The container runs as uid 65534. Its exported rootfs contains only the test
+executable and its loader/library closure, with directories normalized to 0755
+and payloads to 0555 even under a restrictive host umask. Links and special
+files in that export are refused. Source permissions are preserved, and the
+enclosing host staging directory remains private (0700).
+
 ## Modules
 
 | Module | Role |

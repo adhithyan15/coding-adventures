@@ -1343,6 +1343,37 @@ mod linux {
             .map_err(|e| format!("docker {args:?}: {e}"))
     }
 
+    /// The archive is consumed by uid 65534, not the host user who assembled
+    /// it. A private host umask must not make the loader or program unreachable.
+    /// Normalize only this tree: its enclosing ScratchDir remains mode 0700.
+    /// Reject links and special files rather than following them outside that
+    /// boundary. The tree is constructed by this process inside ScratchDir;
+    /// no untrusted process is given access while it is being assembled.
+    fn normalize_container_rootfs(root: &Path) -> Result<(), String> {
+        use std::os::unix::fs::PermissionsExt;
+
+        let metadata = std::fs::symlink_metadata(root).map_err(|e| format!("rootfs: {e}"))?;
+        if !metadata.is_dir() {
+            return Err("rootfs entry is not a directory".into());
+        }
+        for entry in std::fs::read_dir(root).map_err(|e| format!("read rootfs: {e}"))? {
+            let entry = entry.map_err(|e| format!("rootfs entry: {e}"))?;
+            let kind = entry.file_type().map_err(|e| format!("rootfs type: {e}"))?;
+            if kind.is_dir() {
+                normalize_container_rootfs(&entry.path())?;
+            } else if kind.is_file() {
+                // Exact modes clear write, setuid, setgid and sticky bits;
+                // neither source bytes nor source permissions are modified.
+                std::fs::set_permissions(entry.path(), std::fs::Permissions::from_mode(0o555))
+                    .map_err(|e| format!("rootfs payload permissions: {e}"))?;
+            } else {
+                return Err("rootfs contains a symlink or special file".into());
+            }
+        }
+        std::fs::set_permissions(root, std::fs::Permissions::from_mode(0o755))
+            .map_err(|e| format!("rootfs directory permissions: {e}"))
+    }
+
     fn container_ring(config: &GateConfig, policy: &RuntimePolicy, exe: &Path) -> ContainerResult {
         let not_live = |detail: String| ContainerResult {
             verdict: ContainerVerdict::NotLive,
@@ -1389,7 +1420,7 @@ mod linux {
                 }
                 std::fs::copy(&lib, &dest).map_err(|e| format!("copy {lib}: {e}"))?;
             }
-            Ok(())
+            normalize_container_rootfs(&rootfs)
         })();
         if let Err(error) = result {
             return not_live(error);
@@ -1508,6 +1539,93 @@ mod linux {
                 .join(format!("rcg-harness-unit-{name}-{}", std::process::id()));
             let _ = std::fs::remove_dir_all(&dir);
             dir
+        }
+
+        #[test]
+        fn rootfs_permissions_allow_the_unprivileged_uid_without_exposing_host_staging() {
+            use std::os::unix::fs::PermissionsExt;
+
+            let config = pure_config(scratch("rootfs-modes"), "{}");
+            let guard = ScratchDir::new(&config, "rootfs-modes").unwrap();
+            let rootfs = guard.path().join("rootfs");
+            let payload_dir = rootfs.join("rcg");
+            let library_dir = rootfs.join("lib/nested");
+            std::fs::create_dir_all(&payload_dir).unwrap();
+            std::fs::create_dir_all(&library_dir).unwrap();
+            let source = guard.path().join("source");
+            std::fs::write(&source, b"unchanged payload bytes").unwrap();
+            std::fs::set_permissions(&source, std::fs::Permissions::from_mode(0o700)).unwrap();
+            let payload = payload_dir.join("test");
+            std::fs::copy(&source, &payload).unwrap();
+            let library = library_dir.join("loader.so");
+            std::fs::write(&library, b"library bytes").unwrap();
+            // Model a restrictive umask and unsafe inherited mode bits without
+            // changing the process-global umask while other tests run.
+            for dir in [&rootfs, &payload_dir, &rootfs.join("lib"), &library_dir] {
+                std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700)).unwrap();
+            }
+            std::fs::set_permissions(&library, std::fs::Permissions::from_mode(0o6777)).unwrap();
+
+            normalize_container_rootfs(&rootfs).unwrap();
+
+            for dir in [&rootfs, &payload_dir, &rootfs.join("lib"), &library_dir] {
+                assert_eq!(
+                    std::fs::metadata(dir).unwrap().permissions().mode() & 0o7777,
+                    0o755
+                );
+            }
+            for file in [&payload, &library] {
+                assert_eq!(
+                    std::fs::metadata(file).unwrap().permissions().mode() & 0o7777,
+                    0o555
+                );
+            }
+            assert_eq!(
+                std::fs::read(&payload).unwrap(),
+                std::fs::read(&source).unwrap()
+            );
+            assert_eq!(std::fs::read(&library).unwrap(), b"library bytes");
+            assert_eq!(
+                std::fs::metadata(&source).unwrap().permissions().mode() & 0o7777,
+                0o700
+            );
+            assert_eq!(
+                std::fs::metadata(guard.path())
+                    .unwrap()
+                    .permissions()
+                    .mode()
+                    & 0o7777,
+                0o700
+            );
+        }
+
+        #[test]
+        fn rootfs_permission_normalization_refuses_links_without_touching_their_targets() {
+            use std::os::unix::fs::{symlink, PermissionsExt};
+
+            let config = pure_config(scratch("rootfs-links"), "{}");
+            let guard = ScratchDir::new(&config, "rootfs-links").unwrap();
+            let rootfs = guard.path().join("rootfs");
+            std::fs::create_dir(&rootfs).unwrap();
+            let outside = guard.path().join("outside");
+            std::fs::write(&outside, b"outside bytes").unwrap();
+            std::fs::set_permissions(&outside, std::fs::Permissions::from_mode(0o600)).unwrap();
+            symlink(&outside, rootfs.join("link")).unwrap();
+
+            assert!(normalize_container_rootfs(&rootfs).is_err());
+            assert_eq!(
+                std::fs::metadata(&outside).unwrap().permissions().mode() & 0o7777,
+                0o600
+            );
+            assert_eq!(std::fs::read(&outside).unwrap(), b"outside bytes");
+            let root_link = guard.path().join("root-link");
+            symlink(&rootfs, &root_link).unwrap();
+            assert!(normalize_container_rootfs(&root_link).is_err());
+            assert!(normalize_container_rootfs(&outside).is_err());
+
+            std::fs::remove_file(rootfs.join("link")).unwrap();
+            let _socket = std::os::unix::net::UnixListener::bind(rootfs.join("socket")).unwrap();
+            assert!(normalize_container_rootfs(&rootfs).is_err());
         }
 
         #[test]
