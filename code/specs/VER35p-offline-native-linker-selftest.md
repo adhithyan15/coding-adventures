@@ -10,7 +10,7 @@ linker or native dependency discovery.
 
 Initially admit only Rust1.100.0 Linux x86_64 GNU with caller-trusted system
 GCC14.2.0/binutils provenance and immutable configuration. Select the fixed cc
-and ld drivers, collect2/lto-wrapper/plugin, reviewed startup objects and named
+and ld.bfd drivers, collect2/lto-wrapper/plugin, reviewed startup objects and named
 runtime linker scripts/libraries. Query only fixed metadata arguments; require
 the expected canonical GCC14/system-library locations and absent custom specs.
 Snapshot the exact selected files and fixed trusted-tool native runtime closure
@@ -23,6 +23,9 @@ Add two closed private compiler profiles: native-positive and native-missing.
 Use fixed bin/strip/linker settings; the latter adds only a fixed nonexistent
 object input as a refusal control. No candidate flag/configuration/search path
 is accepted. Preserve the candidate-free public rlib compiler selftest.
+Select GNU BFD explicitly with Rust linker-features=-lld and the fixed
+-fuse-ld=bfd driver argument. The target's default self-contained linker is not
+part of this measured tool closure; no missing-tool fallback is permitted.
 
 Use the same offline/read-only/nonroot/capability-free/no-host-mount root,
 bounded noexec tmpfs, CPU/memory/pids/time/output limits, proxy clearing,
