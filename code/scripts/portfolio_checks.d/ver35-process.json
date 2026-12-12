@@ -1,0 +1,6 @@
+{
+  "description": "VER35h bounded trusted host tools, complete output and identity-safe child cleanup.",
+  "commands": [
+    ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_ver35_process.py"]
+  ]
+}
