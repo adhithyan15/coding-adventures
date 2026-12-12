@@ -7,6 +7,22 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+- Add CAS02's pure `Digest`, explicitly injected `HashAlgorithm`, narrow
+  `ObjectBackend`, verified `put`/`get` facade, public `MemoryBackend` and an
+  explicitly root-bound, context-managed Linux `FileBackend`.
+- Verify actual stored bytes on duplicate insertion/read; distinguish missing,
+  corrupt, backend, invalid-provider and bounded-size failures without exposing
+  payload bytes in diagnostics. Use owned exclusive temporaries and no-replace
+  publication; preserve uncertain replacement entries.
+- Preserve the complete legacy SHA-1 profile in a lazily loaded compatibility
+  module with original exported type identities and pickle module references.
+  Pure imports select no native adapter. Existing legacy test bodies are unchanged.
+- Document caller root authority, descriptor/concurrent-writer assumptions and
+  capability-generation gaps; replace obsolete capability strings with the
+  current schema's operation objects. No build/language/workflow policy is part
+  of the reusable brick.
+- Add package-level tests for the new profile while retaining legacy tests.
+
 - Port test suite from `pytest` / `pytest-cov` to zero-dependency `coding_adventures_test_bootstrap` TAP v14 runner (`tests/test_content_addressable_storage.py`).
 
 ## [0.1.0] — 2026-04-12

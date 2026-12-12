@@ -1,4 +1,134 @@
-# cas
+# Content-addressable storage
+
+CAS02 is a reusable opaque-byte store. It has no build graph, workflow,
+language, JSON or Git-object policy. The existing SHA-1 API remains available
+as a separate compatibility profile; other language ports keep that original
+contract until they explicitly adopt CAS02.
+
+## Explicit backend and algorithm
+
+```python
+import hashlib
+from coding_adventures_content_addressable_storage import (
+    HashAlgorithm, MemoryBackend, VerifiedCAS,
+)
+
+sha256 = HashAlgorithm("sha256", 32, lambda data: hashlib.sha256(data).digest())
+cas = VerifiedCAS(MemoryBackend(), sha256)
+address = cas.put(b"opaque bytes")
+assert address.hex == hashlib.sha256(b"opaque bytes").hexdigest()
+assert cas.get(address) == b"opaque bytes"
+```
+
+Hash providers are explicit, deterministic pure functions. `Digest` is an
+immutable algorithm-qualified address with strict lowercase `.hex` and
+`Digest.from_hex(algorithm, text)` conversion. It carries no native path or
+execution authority. There is no default hash or backend.
+
+The only backend operations are `read(address)` and
+`put_if_absent(address, data)`. The latter returns actual stored bytes without
+replacing an existing object. `VerifiedCAS` checks every returned object;
+put also checks exact requested-byte equality, including with a deliberately
+weak/colliding provider. A corrupt existing object is an error, not a cache hit
+or a repair opportunity.
+
+A Git-like consumer can supply SHA-1 or SHA-256 and serialize its own
+`b"blob 5\0hello"`; the CAS stores those opaque bytes unchanged. Compression,
+refs, commits, packs and consumer-specific object types belong elsewhere.
+
+## File-like and browser-style providers
+
+The same unchanged facade accepts a consumer-defined file container. For
+example, a virtual container may hold `io.BytesIO` streams and implement
+`lookup(address)` plus an atomic `insert_once(address, data)` operation:
+
+```python
+class FileLikeBackend:
+    def __init__(self, files):
+        self.files = files  # explicitly supplied virtual-file capability
+
+    def read(self, address):
+        return self.files.lookup(address).getvalue()
+
+    def put_if_absent(self, address, data):
+        return self.files.insert_once(address, data).getvalue()
+
+cas = VerifiedCAS(FileLikeBackend(my_virtual_files), sha256)
+```
+
+This provider needs no native paths, OS file descriptors or implicit filesystem
+selection. The container must supply atomic insert-if-absent and return the
+actual stored bytes; `VerifiedCAS` still checks round trips and corruption.
+The CAS02 API is synchronous. A browser binding must satisfy that contract;
+asynchronous storage/OPFS adapters and real browser runtime qualification need
+their own profile. A guarded isolated-interpreter test exercises this virtual
+file provider with known native-resource operations and adapter imports denied,
+including direct built-in/OS I/O during put/get. This is a regression guard,
+not exhaustive independent effect analysis or a proof against every possible
+bypass. It establishes host-free provider substitution, not production browser
+support; generated capability enforcement and independent analysis remain gaps.
+
+## Explicit filesystem binding
+
+```python
+from pathlib import Path
+from coding_adventures_content_addressable_storage import FileBackend
+
+root = Path("/absolute/path/to/my-private-objects")
+root.mkdir(mode=0o700)  # caller creates and grants this directory explicitly
+with FileBackend(root, max_object_bytes=128 << 20) as backend:
+    cas = VerifiedCAS(backend, sha256)
+    address = cas.put(b"same generic object API")
+    assert cas.get(address) == b"same generic object API"
+```
+
+The initial qualified file backend is Linux/POSIX. Unsupported hosts refuse;
+core and memory work independently. File objects live at
+`<root>/<algorithm>/<hex>`. The adapter holds the explicitly selected root
+descriptor and uses descriptor-relative, no-follow namespace/object operations,
+exclusive bounded-counter pending names and hard-link no-replace publication.
+Only an identified owned pending file may be removed. Existing corrupt bytes,
+symlinks, special files, unstable reads and observed namespace/name replacement
+fail instead of becoming success. `close()` is idempotent; operations after
+close refuse. Always use a context manager or close a bound backend explicitly.
+
+The root is a private caller-controlled store. Cooperative writers may insert
+but must not rename namespaces or replace another writer's pending entries.
+Checks detect observed replacement; this is not an adversarial-host sandbox or
+an atomic transaction against arbitrary hostile directory renames. Ancestor
+selection is trusted. Object opens use `O_NONBLOCK` before regular-type checks;
+this avoids FIFO blocking but does not promise metadata-first device admission.
+Directory-fsync crash durability, WAL/recovery, packing, GC, listing, remote
+backends and streaming are outside this first profile.
+
+`InvalidDigest`, `MissingObject`, `CorruptObject`, `BackendError` and
+`ObjectTooLarge` distinguish invalid selection/provider output, absence,
+corruption, I/O failure and explicit size refusal. Backend failures retain their
+cause. Errors identify addresses/failure kinds, never raw payload bytes.
+
+## Import and capability boundaries
+
+`core.py` and `memory.py` import no filesystem or legacy adapter. The package
+root lazily exposes `FileBackend` and legacy names; a pure import selects no
+host provider. The capability manifest's paths describe operations relative to
+an explicitly bound root, not global authority. The backend protocol is a narrow
+manual bridge: generated interfaces and runtime binding enforcement remain a
+documented gap. Legacy `LocalDiskStore` retains its historical clock and
+self-process metadata behavior; CAS02 uses neither. Existing legacy type names
+and pickle references remain rooted at the original package import path.
+
+## Verification
+
+Run `bash BUILD` (or BUILD_windows on Windows). The unchanged legacy TAP suite
+and new standard-library unittest suite are both required. New tests cover
+independent memory/filesystem use, generic Git-shaped payloads, strict hashes,
+corruption, imports, legacy identity, no-replace races, replacement refusals,
+partial writes, bounds and descriptor lifetime. Filesystem qualification is
+explicitly Linux-only; no skipped host case is native runtime evidence.
+
+---
+
+# Legacy SHA-1 compatibility profile
 
 Generic content-addressable storage (CAS) with a pluggable backend and SHA-1
 integrity verification.
