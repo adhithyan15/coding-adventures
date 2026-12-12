@@ -130,8 +130,7 @@ int _nibble(int code) => code <= 0x39 ? code - 0x30 : code - 0x61 + 10;
 /// The value bytes are copied on construction, so later mutation of the
 /// caller's buffer cannot move an address out from under a stored key.
 class Digest {
-  Digest(this.algorithm, Uint8List value)
-      : _value = Uint8List.fromList(value) {
+  Digest(this.algorithm, Uint8List value) : _value = Uint8List.fromList(value) {
     _checkAlgorithmName(algorithm);
     if (value.isEmpty || value.length > 64) {
       throw InvalidDigest('digest must contain 1 through 64 immutable bytes');
@@ -280,8 +279,7 @@ class VerifiedCAS {
     return data;
   }
 
-  static bool _sameBytes(Uint8List a, Uint8List b) =>
-      Digest._equalBytes(a, b);
+  static bool _sameBytes(Uint8List a, Uint8List b) => Digest._equalBytes(a, b);
 
   /// Verify new and existing stored bytes, including collision cases.
   Digest put(Uint8List data) {

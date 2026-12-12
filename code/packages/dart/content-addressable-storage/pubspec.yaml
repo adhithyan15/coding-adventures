@@ -11,5 +11,7 @@ environment:
   sdk: ^3.0.0
 
 dev_dependencies:
+  coding_adventures_sha256:
+    path: ../sha256
   coverage: ^1.15.0
   test: ^1.25.0

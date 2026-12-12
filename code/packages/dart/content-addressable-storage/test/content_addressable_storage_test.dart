@@ -89,7 +89,15 @@ void main() {
     test('fromHex round-trips and rejects sloppy encodings', () {
       final d = Digest.fromHex('x', '00abff10');
       expect(d.hex, equals('00abff10'));
-      for (final bad in ['', '0', '00A', '00ABFF10', 'zz', '00abff1', '0' * 130]) {
+      for (final bad in [
+        '',
+        '0',
+        '00A',
+        '00ABFF10',
+        'zz',
+        '00abff1',
+        '0' * 130
+      ]) {
         expect(() => Digest.fromHex('x', bad), throwsA(isA<InvalidDigest>()),
             reason: bad);
       }
@@ -109,14 +117,11 @@ void main() {
 
   group('HashAlgorithm', () {
     test('rejects bad descriptions', () {
-      expect(
-          () => HashAlgorithm(name: 'X', digestSize: 4, hashBytes: _fnv32),
+      expect(() => HashAlgorithm(name: 'X', digestSize: 4, hashBytes: _fnv32),
           throwsA(isA<InvalidDigest>()));
-      expect(
-          () => HashAlgorithm(name: 'ok', digestSize: 0, hashBytes: _fnv32),
+      expect(() => HashAlgorithm(name: 'ok', digestSize: 0, hashBytes: _fnv32),
           throwsA(isA<InvalidDigest>()));
-      expect(
-          () => HashAlgorithm(name: 'ok', digestSize: 65, hashBytes: _fnv32),
+      expect(() => HashAlgorithm(name: 'ok', digestSize: 65, hashBytes: _fnv32),
           throwsA(isA<InvalidDigest>()));
     });
 
@@ -135,22 +140,22 @@ void main() {
       final algo = _test32();
       final good = algo.digest(_bytes([7]));
       algo.validate(good);
-      final other =
-          HashAlgorithm(name: 'o', digestSize: 4, hashBytes: _fnv32).digest(
-              _bytes([7]));
+      final other = HashAlgorithm(name: 'o', digestSize: 4, hashBytes: _fnv32)
+          .digest(_bytes([7]));
       expect(() => algo.validate(other), throwsA(isA<InvalidDigest>()));
-      final wide =
-          HashAlgorithm(name: 'test32', digestSize: 5, hashBytes: (d) {
-        final out = _fnv32(d);
-        return Uint8List.fromList([...out, 0]);
-      }).digest(_bytes([7]));
+      final wide = HashAlgorithm(
+          name: 'test32',
+          digestSize: 5,
+          hashBytes: (d) {
+            final out = _fnv32(d);
+            return Uint8List.fromList([...out, 0]);
+          }).digest(_bytes([7]));
       expect(() => algo.validate(wide), throwsA(isA<InvalidDigest>()));
     });
   });
 
   group('VerifiedCAS', () {
-    VerifiedCAS cas(ObjectBackend backend) =>
-        VerifiedCAS(backend, _test32());
+    VerifiedCAS cas(ObjectBackend backend) => VerifiedCAS(backend, _test32());
 
     test('put and get round-trip with identical addresses', () {
       final memory = MemoryBackend();
@@ -180,8 +185,7 @@ void main() {
 
     test('wrong stored bytes are corrupt, never returned', () {
       final address = _test32().digest(_bytes([1]));
-      expect(
-          () => cas(_FixedBackend(_bytes([2, 2, 2, 2]))).get(address),
+      expect(() => cas(_FixedBackend(_bytes([2, 2, 2, 2]))).get(address),
           throwsA(isA<CorruptObject>()));
     });
 
@@ -203,8 +207,9 @@ void main() {
     test('wrong-algorithm get fails before backend access', () {
       var touched = false;
       final probe = _ProbeBackend(() => touched = true);
-      final foreign = HashAlgorithm(name: 'nope', digestSize: 4, hashBytes: _fnv32)
-          .digest(_bytes([1]));
+      final foreign =
+          HashAlgorithm(name: 'nope', digestSize: 4, hashBytes: _fnv32)
+              .digest(_bytes([1]));
       expect(() => cas(probe).get(foreign), throwsA(isA<InvalidDigest>()));
       expect(touched, isFalse);
     });

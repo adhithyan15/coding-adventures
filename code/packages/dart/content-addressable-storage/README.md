@@ -22,3 +22,10 @@ read returns `null` (the way Dart maps spell absence) instead of raising
 the spec's missing-key error, and all byte buffers are defensively
 copied because `Uint8List` is mutable. Facade errors, addresses, and
 verification order match Python exactly.
+
+`FileBackend` (import `src/file_backend.dart` directly, keeping the
+package root free of filesystem providers) stores blobs at the shared
+`root/algorithm/hex` layout with exclusive-create staging and rename
+publication. `openBackend` in `src/backends.dart` selects `file`,
+`memory`, or `auto` behind the interface. Cross-language conformance
+runs against `code/specs/fixtures/cas-addresses-v1/`.
