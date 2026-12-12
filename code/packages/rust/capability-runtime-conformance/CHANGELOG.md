@@ -11,6 +11,8 @@
   a private synthetic proxy configuration; no proxy values are logged.
 - Report the exit status and a bounded Docker error classification when the
   synthetic proxy probe fails. Keep both raw output streams private.
+- Preserve the probe's `env` basename so multicall coreutils runs the
+  environment applet rather than the `test` applet.
 - Normalize the exported container rootfs to traversable directories (0755)
   and read/execute-only payloads (0555). A restrictive host umask or a 0700
   source executable previously prevented uid 65534 from starting the test.

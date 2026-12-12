@@ -1668,7 +1668,9 @@ mod linux {
             let rootfs = guard.path().join("rootfs");
             std::fs::create_dir_all(rootfs.join("rcg")).unwrap();
             let env = which("env").expect("environment probe executable");
-            std::fs::copy(&env, rootfs.join("rcg/test")).unwrap();
+            // Multicall coreutils dispatches by the invoked basename. A
+            // copied env named "test" would run the test applet instead.
+            std::fs::copy(&env, rootfs.join("rcg/env")).unwrap();
             let ldd = Command::new("ldd").arg(env).output().unwrap();
             assert!(
                 ldd.status.success(),
@@ -1726,7 +1728,7 @@ mod linux {
                 &profile.to_string_lossy(),
                 &image,
                 &format!("rcg-proxy-{}", random_nonce("run")),
-                &["/rcg/test".into()],
+                &["/rcg/env".into()],
             );
             let output = run(&args);
             if !output.status.success() {
