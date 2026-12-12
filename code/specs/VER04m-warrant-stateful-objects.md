@@ -1917,3 +1917,9 @@ suspected defects found by reading are logged (SEC-010, SEC-011), each needing a
   effect sidecars or claiming strength, execution authenticity, compiled behavior or X1. Full
   `Evidence::load` and report-check requirements remain unchanged; VOS-specific configuration
   joins are the separate D171b gate.
+* VOS-D171b (2026-11-30): VOS02 section 8 specifies the separate closed adopter adapter over
+  E8b's `ValidatedHostRun`. It keeps concrete `inv_impl` distinct from abstract `inv`, requires
+  exact paired successor and initializer source shapes, and conditionally joins raw dependency
+  configuration to the exact bound getter and passing typed example. It adds no test-manifest
+  schema, execution-authentication, compiled-setting, full-report, strength, or X1 claim; current
+  split adopter wrappers remain ineligible until the D021b migration.
