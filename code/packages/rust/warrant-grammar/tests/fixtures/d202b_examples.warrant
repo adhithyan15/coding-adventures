@@ -1,0 +1,32 @@
+warrant d202b_examples v1
+  record Outcome(ok: Bool, value: U8)
+
+  op echo(value: U8) -> Outcome
+  op same_bytes(a: Bytes, b: Bytes) -> Bool
+
+  labels echo:
+    value public
+  labels same_bytes:
+    a public
+    b public
+
+  claim closed_true:
+    true
+
+  example echo_panics_first:
+    if echo(0u8).ok then echo(255u8).ok else true
+  example echo_always_true:
+    echo(0u8).ok or echo(1u8).ok
+  example echo_detect_later:
+    echo(1u8).ok
+  example echo_detect_after:
+    echo(2u8).ok
+
+  example bytes_panics_first:
+    if same_bytes(b"00", b"01") then same_bytes(b"ff", b"ff") else true
+  example bytes_always_true:
+    same_bytes(b"00", b"00") or same_bytes(b"00", b"01")
+  example bytes_detect_later:
+    same_bytes(b"01", b"01")
+  example bytes_detect_after:
+    same_bytes(b"02", b"02")
