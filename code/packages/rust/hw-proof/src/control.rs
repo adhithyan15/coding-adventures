@@ -32,14 +32,17 @@
 //! the same disagreement or the run is an internal error. The `hardware-vm` simulator (rule
 //! 4(c)) is a later slice.
 //!
-//! ## One reference for the predicates
+//! ## One reference for what the claim's code built
 //!
-//! Every control rebuilds the miter, so it re-runs the claim's `Env` and `Inv`. Each rebuild's
-//! predicate digests are compared with **one** reference, [`PredicateDigests`], taken by the
-//! caller from the build the proof itself used (`prove` passes its own miter's; a caller of
-//! this module alone gets one from [`predicate_digests`]). A predicate that is one thing for
-//! the proof and another for a control is `HW10`: the control would not be a control of the
-//! obligation that was proved.
+//! Every control rebuilds the miter, so it re-runs the claim's code: the specification, `Env`,
+//! `Inv` and `Rst`, each exactly once per build (a block miter is one clock, so no build needs
+//! any of them twice). Each rebuild's digests are compared with **one** reference,
+//! [`PredicateDigests`], taken by the caller from the build the proof itself used (`prove`
+//! passes its own miter's; a caller of this module alone gets one from
+//! [`predicate_digests`]). Claim code that is one thing for the proof and another for a
+//! control is `HW10`: the control would not be a control of the obligation that was proved.
+//! The specification is part of the reference: a symbolic form that compared nothing in the
+//! proof and something in the controls would otherwise buy a vacuous proof its controls.
 //!
 //! ## Per-conjunct controls (7.2 rule 2, "MUST")
 //!
@@ -48,6 +51,11 @@
 //! be SAT, the model must replay, and it must violate **that group and no other**. The receipt
 //! records `conj-controls k/n` and the run fails unless `k = n`: one control proves only that
 //! *something* is compared, not that *each* thing is.
+//!
+//! What this is evidence of: that the miter builder reads each group and that the replay
+//! agrees, nothing more. Once the miter is UNSAT and its constraints are witnessed, a negated
+//! group is satisfiable by logic alone, so `k = n` on every emitted row; the control that
+//! could have come out the other way is the netlist mutation.
 
 use crate::claim::Claim;
 use crate::error::{echo, Code, Failure};
@@ -107,7 +115,7 @@ fn attempt(
     if miter.predicates() != *reference {
         return Err(Failure::finding(
             Code::Hw10,
-            "the environment or invariant predicate changed between two builds of the same claim",
+            "the specification, or the environment, invariant or reset predicate, changed between two builds of the same claim: the build of a control does not reproduce what the proof was about",
         ));
     }
     let enc = miter.encode(true);
