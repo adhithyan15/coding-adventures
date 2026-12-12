@@ -39,3 +39,16 @@ actual attestation decision refusal controls. Cargo packaging in the producer
 and publisher remains outside this increment; the latter still needs an exact
 approved-byte upload boundary before any publication can be qualified. This
 does not protect old/untrusted workflow versions or modify registry accounts.
+
+## Clean-environment workflow controls
+
+The judge's unit tests and transitive fixture consumers must run using only
+the Python standard library. Do not depend on an undeclared YAML parser in the
+metadata CI interpreter. The workflow trust control may check the repository's
+fixed literal job/step indentation contract as text, refusing an absent,
+duplicated or unsupported boundary. It is not a general YAML interpreter or
+proof that arbitrary shell programs are safe. Preserve expected GitHub source,
+trusted-main isolated Python path, explicit raw Git path and absence of
+candidate Cargo/npm packaging commands inside the judge. Keep publisher scope
+separate. Harmless text mutations must demonstrate each assertion fails when
+its required wiring changes. Verify the suite with site packages disabled.
