@@ -1,9 +1,12 @@
 //! No label, message, id, source line, README or receipt carries a forbidden word (VER18 8.6).
 
+mod common;
+use common::wrong::AluFlipsCarry;
+
 use hw_proof::labels::{forbidden_word_in, forbidden_word_in_id, FORBIDDEN_WORDS};
 use hw_proof::{Claim, Failure, Limits};
 use ingot4_proofs::alu_spec::AluSpec;
-use ingot4_proofs::{alu_claim, generate, Blocks, Specs, ALU_ID, CHIP, DECODER_ID, JCN_ID};
+use ingot4_proofs::{generate, Blocks, Specs, ALU_ID, CHIP, DECODER_ID, JCN_ID};
 use std::fs;
 use std::path::Path;
 
@@ -43,10 +46,10 @@ fn every_failure_message_is_clean() {
     let b = Blocks::build().unwrap();
     let mut messages: Vec<String> = Vec::new();
     // A counterexample, a stale receipt, a refused id.
-    let wrong = AluSpec {
-        flip_carry_of: Some(2),
-    };
-    let e = hw_proof::prove(&alu_claim(&wrong), &b.alu, &Limits::default()).unwrap_err();
+    let wrong = AluFlipsCarry { op: 2 };
+    let claim =
+        Claim::comb(ALU_ID, "wrong", &wrong).with_native(ingot4_proofs::alu_spec::alu_native);
+    let e = hw_proof::prove(&claim, &b.alu, &Limits::default()).unwrap_err();
     assert!(matches!(e, Failure::Counterexample(_)));
     messages.push(e.to_string());
     messages.push(
@@ -59,7 +62,7 @@ fn every_failure_message_is_clean() {
             .unwrap_err()
             .to_string(),
     );
-    let spec = AluSpec::default();
+    let spec = AluSpec;
     let bad_id = Claim::comb("gate/ingot4/proved", "x", &spec);
     messages.push(
         hw_proof::prove(&bad_id, &b.alu, &Limits::default())
