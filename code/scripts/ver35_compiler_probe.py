@@ -29,7 +29,11 @@ import ver35_outer_probe as outer
 from ver35_candidate import CandidateError, _read_identity
 from ver35_elf import NativeError, project_elf64
 from ver35_process import ToolError, run_trusted_tool
-from ver35_rust_diagnostics import DiagnosticError, check_refusal_codes
+from ver35_rust_diagnostics import (
+    DiagnosticError,
+    check_refusal_codes,
+    decode_diagnostics,
+)
 
 SCHEMA = "ver35-rust-compiler-selftest-v1"
 LABEL = "org.coding-adventures.ver35-compiler-probe"
@@ -52,6 +56,7 @@ NOSTD_CASES = frozenset(("nostd-positive", "nostd-generated-type", "nostd-missin
                          "nostd-ambient-std", "nostd-unsafe", "nostd-allow-override"))
 LOADER_RUNS = frozenset("loader-" + name for name in ("valid", "text-denied", "binary-denied", "string-denied",
                                                     "budget", "type-error", "source-budget", "installed"))
+USE_RUNS = frozenset("use-" + name for name in ("valid", "std", "unknown", "unsupported", "budget", "type-error"))
 PROFILES = CASES | {"installed-codec": ("/input/codec/src/lib.rs", "/out/codec.rlib"),
                     "mir-valid": ("/input/valid.rs", "/out/fixture.mir"),
                     "installed-codec-mir": ("/input/codec/src/lib.rs", "/out/codec.mir"),
@@ -81,7 +86,8 @@ PROFILES = CASES | {"installed-codec": ("/input/codec/src/lib.rs", "/out/codec.r
                         for name in ("valid", "unsupported", "hash-control", "byte-budget", "type-error")} | {
                         case: ("/input/codec/src/lib.rs", "/out/codec.rlib") for case in NOSTD_CASES} | {
                         case: ("/input/codec/src/lib.rs" if case == "loader-installed" else "/input/source-fixture.rs",
-                               "/out/source-loader.json") for case in LOADER_RUNS}
+                               "/out/source-loader.json") for case in LOADER_RUNS} | {
+                        case: ("/input/use-fixture.rs", "/out/use-projection.json") for case in USE_RUNS}
 UNUSED_SANITIZERS = {f"librustc-stable_rt.{name}.a" for name in
                      ("tsan", "dfsan", "ubsan", "msan", "safestack", "lsan", "rtsan", "asan")}
 MIR_PREFIX = (b"// WARNING: This output format is intended for human consumers only\n"
@@ -92,7 +98,7 @@ DEFINITION_RUNS = frozenset(("definition-driver-valid", "definition-driver-unsup
 TYPED_MIR_RUNS = frozenset(("typed-mir-valid", "typed-mir-unsupported", "typed-mir-type-error", "typed-mir-definition-budget", "typed-mir-installed"))
 SOURCE_MAP_RUNS = frozenset("source-map-" + name for name in ("valid", "unsupported", "hash-control", "byte-budget", "type-error", "installed"))
 EXTERN_RUNS = frozenset(("extern-valid", "extern-unsupported", "extern-type-error", "extern-installed"))
-DRIVER_RUNS = DEFINITION_RUNS | TYPED_MIR_RUNS | SOURCE_MAP_RUNS | EXTERN_RUNS | LOADER_RUNS | {"fixed-driver-valid", "fixed-driver-type-error"}
+DRIVER_RUNS = DEFINITION_RUNS | TYPED_MIR_RUNS | SOURCE_MAP_RUNS | EXTERN_RUNS | LOADER_RUNS | USE_RUNS | {"fixed-driver-valid", "fixed-driver-type-error"}
 
 
 class CompilerError(Exception):
@@ -280,6 +286,8 @@ def _arguments(name, image, case):
 
 
 def _profile_argv(case):
+    if case in USE_RUNS:
+        return ("/opt/rust/bin/ver35-definition-driver", "use-fixture")
     if case == "loader-installed":
         return ("/opt/rust/bin/ver35-definition-driver", "loader-installed")
     if case in LOADER_RUNS:
@@ -312,7 +320,26 @@ def _case(case, frame):
     projection = None
     definition_count = None
     valid = status == 0 and not stdout and not stderr and len(artifact) >= 256 and artifact.startswith(b"!<arch>\n")
-    if case == "loader-source-budget":
+    if case in USE_RUNS:
+        if case in ("use-unsupported", "use-budget"):
+            budget = case == "use-budget"
+            valid = (status == (13 if budget else 12) and not stdout and not artifact
+                     and stderr == (b"ver35 use projection budget exceeded\n" if budget else b"ver35 use projection unsupported\n"))
+        elif case == "use-type-error":
+            valid = status == 1 and not stdout and not artifact
+            if valid:
+                try:
+                    records = decode_diagnostics(stderr)
+                except DiagnosticError:
+                    raise CompilerError("structured use fixture error refused") from None
+                errors = [row for row in records if row.level == "error"]
+                valid = (any(row.code == "E0308" for row in errors)
+                         and all(row.code == "E0308" or row.abort_summary for row in errors))
+        else:
+            # Byte admission and finite namespace observations belong to the
+            # independent receiver/application, not this transport envelope.
+            valid = status == 0 and not stdout and not stderr and 0 < len(artifact) <= MAX_CAPTURE
+    elif case == "loader-source-budget":
         valid = status == 11 and not stdout and not artifact and stderr == b"ver35 source loader refused\n"
     elif case in LOADER_RUNS:
         # Only transport. The application independently binds exact fixture

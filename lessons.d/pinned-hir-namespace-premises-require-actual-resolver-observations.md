@@ -16,3 +16,8 @@ native mapping and receiver strict. Require these explicit finite container
 shapes, with any primitive-control unknown accounted for separately; never
 map present unknowns to absent or infer a target from source spelling. A
 compiler success and zero diagnostic errors do not establish prefix closure.
+
+When updating inert controls for the observed injected glob, an old mutation
+targeted a different row and no longer caused the intended missing-container
+failure. Address fixture rows deliberately and retain exact finite container
+counts as well as unknown-slot shape checks; a partial lookalike must refuse.

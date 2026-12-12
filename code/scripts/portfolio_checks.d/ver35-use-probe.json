@@ -1,0 +1,6 @@
+{
+  "description": "VER35bg closed native use fixture coordinator: exact native/tool/stream context, type/value/macro targets, nested/glob prefix limits, explicit primitive unknown, actual std identity, bounded structured refusals and cleanup; no execution or qualification.",
+  "commands": [
+    ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_ver35_use_probe.py"]
+  ]
+}

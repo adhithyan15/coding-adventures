@@ -12,8 +12,8 @@ extern crate rustc_middle;
 extern crate rustc_span;
 
 use rustc_driver::{Callbacks, Compilation};
-use rustc_hir::def::{CtorKind, CtorOf, DefKind};
-use rustc_hir::{ItemKind, Node};
+use rustc_hir::def::{CtorKind, CtorOf, DefKind, Res};
+use rustc_hir::{ItemKind, Node, UseKind};
 use rustc_interface::interface::Compiler;
 use rustc_middle::mir::{Body, Operand, TerminatorKind};
 use rustc_middle::ty::{self, TyCtxt};
@@ -39,6 +39,8 @@ enum Refusal {
     SourceBudget,
     ExternUnsupported,
     ExternBudget,
+    UseUnsupported,
+    UseBudget,
     Premise,
 }
 
@@ -88,6 +90,7 @@ enum Output {
     Definitions,
     Mir,
     Externs(ExternContext),
+    Uses(ExternContext),
     Sources {
         context: SourceContext,
         wrong_hash: bool,
@@ -638,6 +641,98 @@ fn extern_projection(tcx: TyCtxt<'_>, context: ExternContext) -> Result<String, 
     Ok(output)
 }
 
+// Names and paths do not identify a target. Each namespace keeps the actual
+// resolver result; a present non-definition result remains explicitly unknown.
+fn use_resolution(resolution: Option<Res>) -> Result<String, Refusal> {
+    let Some(resolution) = resolution else {
+        return Ok(
+            "{\"crate\":null,\"definition\":null,\"kind\":\"absent\",\"target_kind\":null}"
+                .to_owned(),
+        );
+    };
+    let Res::Def(kind, id) = resolution else {
+        return Ok(
+            "{\"crate\":null,\"definition\":null,\"kind\":\"unknown\",\"target_kind\":null}"
+                .to_owned(),
+        );
+    };
+    let target = match kind {
+        DefKind::Static { .. } => "static",
+        DefKind::Macro(_) => "macro",
+        DefKind::TestBinderConstraints => "test_binder_constraints",
+        kind => classify(kind)?.0,
+    };
+    let kind = if id.is_local() { "local" } else { "external" };
+    Ok(format!("{{\"crate\":{number},\"definition\":{index},\"kind\":\"{kind}\",\"target_kind\":\"{target}\"}}",
+               number=id.krate.as_u32(), index=id.index.as_u32()))
+}
+
+fn use_projection(tcx: TyCtxt<'_>, context: ExternContext) -> Result<String, Refusal> {
+    let (crate_name, profile) = context.settings();
+    let mut rows = String::from("[");
+    let mut count = 0;
+    for (total, local) in tcx.iter_local_def_id().enumerate() {
+        if total >= MAX_ROWS as usize {
+            return Err(Refusal::DefinitionBudget);
+        }
+        if tcx.def_kind(local) != DefKind::Use {
+            continue;
+        }
+        if count >= 1024 {
+            return Err(Refusal::UseBudget);
+        }
+        let tree = match tcx.hir_node_by_def_id(local) {
+            Node::Item(item) => match &item.kind {
+                ItemKind::Use(tree) => tree,
+                _ => return Err(Refusal::UseUnsupported),
+            },
+            Node::NestedUseTree(tree) => tree,
+            _ => return Err(Refusal::UseUnsupported),
+        };
+        let (kind, alias) = match tree.kind {
+            UseKind::Single(ident) => {
+                let alias = checked_identifier(&ident.name.as_str())
+                    .map_err(|_| Refusal::UseUnsupported)?;
+                ("single", format!("\"{alias}\""))
+            }
+            UseKind::Glob => ("glob", "null".to_owned()),
+            UseKind::Nested { .. } => ("nested", "null".to_owned()),
+        };
+        // Explicit named fields avoid PerNS's value/type/macro iteration order.
+        // JSON keys themselves are sorted macro/type/value for canonical bytes.
+        let types = use_resolution(tree.prefix.res.type_ns)?;
+        let values = use_resolution(tree.prefix.res.value_ns)?;
+        let macros = use_resolution(tree.prefix.res.macro_ns)?;
+        if count > 0 {
+            rows.push(',');
+        }
+        write!(rows, "{{\"alias\":{alias},\"definition\":{index},\"kind\":\"{kind}\",\"namespaces\":{{\"macro\":{macros},\"type\":{types},\"value\":{values}}}}}",
+               index=local.local_def_index.as_u32()).map_err(|_| Refusal::Premise)?;
+        count += 1;
+        if rows.len() > MAX_BYTES {
+            return Err(Refusal::UseBudget);
+        }
+    }
+    rows.push(']');
+    // Collect complete loaded crate/inventory data only after resolution. The
+    // nested snapshot scopes IDs; it does not authenticate the producer.
+    let nested = extern_projection(tcx, context)?;
+    let nested = nested.strip_suffix('\n').ok_or(Refusal::Premise)?;
+    let output = format!(concat!(
+        "{{\"capability_verdict\":\"not-evaluated\",",
+        "\"compiler_commit\":\"0ef1bc386059596dada8fb65b50425aab2ea637a\",",
+        "\"crate_name\":\"{crate_name}\",\"edition\":\"2021\",\"eligibility\":\"not-evaluated\",",
+        "\"extern_projection\":{nested},\"optimization\":\"opt-level-0\",\"panic\":\"abort\",",
+        "\"profile\":\"{profile}\",\"schema\":\"ver35-resolved-local-uses-v1\",",
+        "\"scope\":\"resolved-local-use-prefixes\",\"semantic_completeness\":\"not-established\",",
+        "\"snapshot\":\"after-analysis\",\"target\":\"x86_64-unknown-linux-gnu\",\"uses\":{rows}}}\n"
+    ), crate_name=crate_name, nested=nested, profile=profile, rows=rows);
+    if output.len() > MAX_BYTES {
+        return Err(Refusal::UseBudget);
+    }
+    Ok(output)
+}
+
 struct Extractor {
     result: Option<Result<(), Refusal>>,
     crate_name: &'static str,
@@ -652,7 +747,7 @@ impl Callbacks for Extractor {
             } else {
                 SourceFileHashAlgorithm::Sha256
             });
-        } else if matches!(self.output, Output::Externs(_)) {
+        } else if matches!(self.output, Output::Externs(_) | Output::Uses(_)) {
             config.opts.unstable_opts.src_hash_algorithm = Some(SourceFileHashAlgorithm::Sha256);
         }
     }
@@ -668,6 +763,7 @@ impl Callbacks for Extractor {
                 extern_projection(tcx, context),
                 "/out/extern-projection.json",
             ),
+            Output::Uses(context) => (use_projection(tcx, context), "/out/use-projection.json"),
             Output::Sources { context, .. } => {
                 (source_snapshot(tcx, context), "/out/source-map.json")
             }
@@ -1015,6 +1111,11 @@ fn main() -> std::process::ExitCode {
             "/input/extern-fixture.rs",
             Output::Externs(ExternContext::Fixture),
         )),
+        (Some(mode), None) if mode == "use-fixture" => Some((
+            "ver35_definition_fixture",
+            "/input/use-fixture.rs",
+            Output::Uses(ExternContext::Fixture),
+        )),
         (Some(mode), None) if mode == "extern-installed" => Some((
             "wasm_leb128",
             "/input/codec/src/lib.rs",
@@ -1026,7 +1127,10 @@ fn main() -> std::process::ExitCode {
         eprintln!("ver35 definition producer refused");
         return std::process::ExitCode::from(4);
     };
-    let arguments = compiler_arguments(crate_name, source);
+    let mut arguments = compiler_arguments(crate_name, source);
+    if matches!(output, Output::Uses(_)) {
+        arguments.push("--error-format=json".to_owned());
+    }
     let mut extractor = Extractor {
         result: None,
         crate_name,
@@ -1067,6 +1171,14 @@ fn main() -> std::process::ExitCode {
         Some(Err(Refusal::ExternBudget)) => {
             eprintln!("ver35 extern projection budget exceeded");
             std::process::ExitCode::from(10)
+        }
+        Some(Err(Refusal::UseUnsupported)) => {
+            eprintln!("ver35 use projection unsupported");
+            std::process::ExitCode::from(12)
+        }
+        Some(Err(Refusal::UseBudget)) => {
+            eprintln!("ver35 use projection budget exceeded");
+            std::process::ExitCode::from(13)
         }
         Some(Err(Refusal::Premise)) | None => {
             eprintln!("ver35 definition producer refused");
