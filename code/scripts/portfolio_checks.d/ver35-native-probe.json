@@ -1,0 +1,6 @@
+{
+  "description": "VER35l passive native admission, fixed staging and bounded outer frame capture; no qualification verdict.",
+  "commands": [
+    ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_ver35_native_probe.py"]
+  ]
+}

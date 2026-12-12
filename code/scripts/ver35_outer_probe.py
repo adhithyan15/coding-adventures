@@ -1,7 +1,9 @@
-"""Fixed trusted-tool observer selftest, never candidate execution or eligibility.
+"""Outer frame capture and a fixed trusted-tool observer selftest.
 
 Host tool/configuration provenance and immutability are caller preconditions.
-ldd is used only on these fixed trusted tools. No candidate path is accepted.
+ldd is used only on these fixed trusted tools. The public selftest accepts no
+candidate path; a separate native admission entry reuses the private lifecycle.
+Neither frame capture nor fixture recognition grants eligibility.
 Contract: VER35g-outer-container-observer.md; F13 remains unavailable.
 """
 
@@ -206,7 +208,7 @@ def _observe(kind, frame):
 
 def cleanup_container(name, cli):
     if type(name) is not str or not re.fullmatch(
-        r"ver35-observer-[0-9a-f]{32}-(?:uid|status|environment|descriptors|trace-denial|signal-denial)", name
+        r"ver35-observer-[0-9a-f]{32}-(?:uid|status|environment|descriptors|trace-denial|signal-denial|pilot)", name
     ):
         raise ProbeError("observer cleanup name is outside the fixture scope")
     cli(["rm", "-f", name], 64 * 1024, cleanup=True)
@@ -215,8 +217,15 @@ def cleanup_container(name, cli):
         raise ProbeError("outer observer container cleanup is unconfirmed")
 
 
-def probe_outer_observer(*, docker=None):
-    """No candidate path/command argument exists in this fixed-tool selftest."""
+def _capture_outer(bundle, fixtures, *, docker=None):
+    """Shared trusted application boundary; capture frames, never grade subjects.
+
+    The caller admits immutable payloads and fixed invocations before entering
+    here. `bundle` is a trusted assembler, never candidate-supplied executable
+    code. Public native admission is a separate, narrower entry.
+    """
+    if not fixtures or not set(fixtures) <= set(FIXTURES) | {"pilot"}:
+        raise ProbeError("outer capture scope is unsupported")
     if os.name != "posix" or not Path("/proc/self/status").is_file():
         raise ProbeError("outer observer fixture requires Linux")
     if docker is None:
@@ -256,7 +265,7 @@ def probe_outer_observer(*, docker=None):
     try:
         if cli(["version", "--format", "{{.Server.Version}}"], 4096).returncode:
             raise ProbeError("Docker observer daemon is unavailable")
-        payloads, identities = _bundle(run)
+        payloads, identities = bundle(run)
         observations = {}
         with tempfile.TemporaryDirectory(prefix="ver35-outer-") as work:
             archive = Path(work) / "root.tar"
@@ -270,16 +279,15 @@ def probe_outer_observer(*, docker=None):
                 raise ProbeError("trusted fixture image identity is invalid")
             image = claimed_image
             inspect_tag()
-            for kind, fixture in FIXTURES.items():
+            for kind, fixture in fixtures.items():
                 active = nonce + "-" + kind
                 result = cli(_arguments(active, image, fixture))
                 if result.returncode:
                     raise ProbeError("trusted observer export failed")
-                observations[kind] = _observe(kind, decode_frame(result.stdout))
+                observations[kind] = decode_frame(result.stdout)
                 cleanup_container(active, cli)
                 active = None
-        return {"schema": "ver35-outer-observer-probe-v1", "diagnostic_only": True,
-                "image": image, "tools": identities, "fixtures": observations}
+        return {"image": image, "tools": identities, "frames": observations}
     except (ToolError, UnicodeError, OSError, ValueError, tarfile.TarError):
         raise ProbeError("outer observer fixture execution failed") from None
     finally:
@@ -298,6 +306,14 @@ def probe_outer_observer(*, docker=None):
                 problems.append(True)
         if problems:
             raise ProbeError("outer observer resource cleanup is unconfirmed")
+
+
+def probe_outer_observer(*, docker=None):
+    """No candidate path/command argument exists in this fixed-tool selftest."""
+    captured = _capture_outer(_bundle, FIXTURES, docker=docker)
+    return {"schema": "ver35-outer-observer-probe-v1", "diagnostic_only": True,
+            "image": captured["image"], "tools": captured["tools"],
+            "fixtures": {kind: _observe(kind, frame) for kind, frame in captured["frames"].items()}}
 
 
 if __name__ == "__main__":
