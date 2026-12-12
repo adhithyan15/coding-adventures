@@ -1,0 +1,6 @@
+{
+  "description": "VER35c bounded artifact inspection, same-open byte identity and archive refusal controls.",
+  "commands": [
+    ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_release_artifact_inspection.py"]
+  ]
+}
