@@ -43,7 +43,10 @@ def require_host():
 def directory(path):
     """Walk an explicit absolute directory without following any static link."""
     path = Path(path)
-    if (not path.is_absolute() or str(path) != os.path.normpath(str(path))
+    # POSIX preserves an exactly-double slash anchor lexically, while Linux
+    # resolves it like "/". Refuse that alias rather than normalize it through
+    # the outside-checkout guard or the descriptor walker.
+    if (not path.is_absolute() or path.anchor != "/" or str(path) != os.path.normpath(str(path))
             or any(char.isspace() or ord(char) < 32 or ord(char) == 127 or char in "=,;:\\<>"
                    for char in str(path))):
         raise ProbeFailure("invalid_directory_path")
@@ -100,10 +103,11 @@ def write_exclusive(path, data, limit=MAX_ARTIFACT, mode=0o600):
 
 def new_session(path, repo):
     path, repo = Path(path), Path(repo)
-    if (not path.is_absolute() or str(path) != os.path.normpath(str(path))
+    if (not path.is_absolute() or path.anchor != "/" or str(path) != os.path.normpath(str(path))
+            or not repo.is_absolute() or repo.anchor != "/" or str(repo) != os.path.normpath(str(repo))
             or path == repo or repo in path.parents or path in repo.parents
             or any(char.isspace() or ord(char) < 32 or ord(char) == 127 or char in "=,;:\\<>"
-                   for char in str(path))):
+                   for char in str(path) + str(repo))):
         raise ProbeFailure("invalid_session_location")
     parent = directory(path.parent)
     try:

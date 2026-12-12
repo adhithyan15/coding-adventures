@@ -331,6 +331,20 @@ class NativeProbeTests(unittest.TestCase):
                 n.directory(parent / "link")
             with self.assertRaises(p.ProbeFailure):
                 n.directory(Path("relative"))
+            checkout = parent / "checkout"
+            checkout.mkdir()
+            alias = Path("//" + str(checkout).lstrip("/"))
+            # Reject both output and checkout aliases before any host access,
+            # not after mkdir or by collapsing them into a permitted spelling.
+            with mock.patch.object(n.os, "open", side_effect=AssertionError("host access before anchor refusal")):
+                with self.assertRaises(p.ProbeFailure):
+                    n.new_session(alias / "must-not-exist", checkout)
+                with self.assertRaises(p.ProbeFailure):
+                    n.directory(alias)
+                with self.assertRaises(p.ProbeFailure):
+                    n.new_session(parent / "outside", alias)
+            self.assertFalse((checkout / "must-not-exist").exists())
+            self.assertFalse((parent / "outside").exists())
 
     def test_sdk_hash_precedes_tar_parser_and_links_are_not_extracted(self):
         with tempfile.TemporaryDirectory() as tmp:
