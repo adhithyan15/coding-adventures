@@ -57,6 +57,7 @@ NOSTD_CASES = frozenset(("nostd-positive", "nostd-generated-type", "nostd-missin
 LOADER_RUNS = frozenset("loader-" + name for name in ("valid", "text-denied", "binary-denied", "string-denied",
                                                     "budget", "type-error", "source-budget", "installed"))
 USE_RUNS = frozenset("use-" + name for name in ("valid", "std", "unknown", "unsupported", "budget", "type-error", "installed"))
+MODULE_RUNS = frozenset("module-" + name for name in ("valid", "std", "ambiguous", "unsupported", "budget", "type-error"))
 PROFILES = CASES | {"installed-codec": ("/input/codec/src/lib.rs", "/out/codec.rlib"),
                     "mir-valid": ("/input/valid.rs", "/out/fixture.mir"),
                     "installed-codec-mir": ("/input/codec/src/lib.rs", "/out/codec.mir"),
@@ -88,7 +89,8 @@ PROFILES = CASES | {"installed-codec": ("/input/codec/src/lib.rs", "/out/codec.r
                         case: ("/input/codec/src/lib.rs" if case == "loader-installed" else "/input/source-fixture.rs",
                                "/out/source-loader.json") for case in LOADER_RUNS} | {
                         case: ("/input/codec/src/lib.rs" if case == "use-installed" else "/input/use-fixture.rs",
-                               "/out/use-projection.json") for case in USE_RUNS}
+                               "/out/use-projection.json") for case in USE_RUNS} | {
+                        case: ("/input/module-fixture.rs", "/out/module-projection.json") for case in MODULE_RUNS}
 UNUSED_SANITIZERS = {f"librustc-stable_rt.{name}.a" for name in
                      ("tsan", "dfsan", "ubsan", "msan", "safestack", "lsan", "rtsan", "asan")}
 MIR_PREFIX = (b"// WARNING: This output format is intended for human consumers only\n"
@@ -99,7 +101,7 @@ DEFINITION_RUNS = frozenset(("definition-driver-valid", "definition-driver-unsup
 TYPED_MIR_RUNS = frozenset(("typed-mir-valid", "typed-mir-unsupported", "typed-mir-type-error", "typed-mir-definition-budget", "typed-mir-installed"))
 SOURCE_MAP_RUNS = frozenset("source-map-" + name for name in ("valid", "unsupported", "hash-control", "byte-budget", "type-error", "installed"))
 EXTERN_RUNS = frozenset(("extern-valid", "extern-unsupported", "extern-type-error", "extern-installed"))
-DRIVER_RUNS = DEFINITION_RUNS | TYPED_MIR_RUNS | SOURCE_MAP_RUNS | EXTERN_RUNS | LOADER_RUNS | USE_RUNS | {"fixed-driver-valid", "fixed-driver-type-error"}
+DRIVER_RUNS = DEFINITION_RUNS | TYPED_MIR_RUNS | SOURCE_MAP_RUNS | EXTERN_RUNS | LOADER_RUNS | USE_RUNS | MODULE_RUNS | {"fixed-driver-valid", "fixed-driver-type-error"}
 
 
 class CompilerError(Exception):
@@ -287,6 +289,8 @@ def _arguments(name, image, case):
 
 
 def _profile_argv(case):
+    if case in MODULE_RUNS:
+        return ("/opt/rust/bin/ver35-definition-driver", "module-fixture")
     if case == "use-installed":
         return ("/opt/rust/bin/ver35-definition-driver", "use-installed")
     if case in USE_RUNS:
@@ -323,12 +327,15 @@ def _case(case, frame):
     projection = None
     definition_count = None
     valid = status == 0 and not stdout and not stderr and len(artifact) >= 256 and artifact.startswith(b"!<arch>\n")
-    if case in USE_RUNS:
-        if case in ("use-unsupported", "use-budget"):
-            budget = case == "use-budget"
-            valid = (status == (13 if budget else 12) and not stdout and not artifact
-                     and stderr == (b"ver35 use projection budget exceeded\n" if budget else b"ver35 use projection unsupported\n"))
-        elif case == "use-type-error":
+    if case in USE_RUNS | MODULE_RUNS:
+        family = "use" if case in USE_RUNS else "module"
+        if case in (family + "-unsupported", family + "-budget"):
+            budget = case == family + "-budget"
+            expected_status = (12 if family == "use" else 14) + int(budget)
+            refusal = "budget exceeded" if budget else "unsupported"
+            valid = (status == expected_status and not stdout and not artifact
+                     and stderr == f"ver35 {family} projection {refusal}\n".encode("ascii"))
+        elif case == family + "-type-error":
             valid = status == 1 and not stdout and not artifact
             if valid:
                 try:

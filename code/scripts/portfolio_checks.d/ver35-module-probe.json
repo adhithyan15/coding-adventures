@@ -1,0 +1,6 @@
+{
+  "description": "VER35bj fixed native module coordinator: actual namespace/visibility/reexport/primitive/ambiguity controls, exact native/tool/stream context, structured refusals and scoped cleanup; no source execution or qualification.",
+  "commands": [
+    ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_ver35_module_probe.py"]
+  ]
+}

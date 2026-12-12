@@ -24,3 +24,8 @@ status call during this assembly and refused the lock; collecting status's
 final exit before retrying made the normal merge succeed. Batch reads only
 when their results are not prerequisites to the next mutation, and stop the
 batch's script if any relevant command is still running.
+
+The same race recurred while preparing VER35bj: a yielded merge/status chain
+was followed by staging the new spec. Git refused index.lock safely. Collecting
+the first successful exit before retrying committed only the intended spec; no
+lock was removed. Guard even commands whose early output says up to date.

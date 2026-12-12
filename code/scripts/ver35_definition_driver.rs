@@ -12,9 +12,10 @@ extern crate rustc_middle;
 extern crate rustc_span;
 
 use rustc_driver::{Callbacks, Compilation};
-use rustc_hir::def::{CtorKind, CtorOf, DefKind, Res};
+use rustc_hir::def::{CtorKind, CtorOf, DefKind, Namespace, Res};
 use rustc_hir::{ItemKind, Node, UseKind};
 use rustc_interface::interface::Compiler;
+use rustc_middle::middle::resolve::{ModChild, Reexport};
 use rustc_middle::mir::{Body, Operand, TerminatorKind};
 use rustc_middle::ty::{self, TyCtxt};
 use rustc_span::def_id::LOCAL_CRATE;
@@ -41,6 +42,8 @@ enum Refusal {
     ExternBudget,
     UseUnsupported,
     UseBudget,
+    ModuleUnsupported,
+    ModuleBudget,
     Premise,
 }
 
@@ -91,6 +94,7 @@ enum Output {
     Mir,
     Externs(ExternContext),
     Uses(ExternContext),
+    Modules(ExternContext),
     Sources {
         context: SourceContext,
         wrong_hash: bool,
@@ -643,7 +647,7 @@ fn extern_projection(tcx: TyCtxt<'_>, context: ExternContext) -> Result<String, 
 
 // Names and paths do not identify a target. Each namespace keeps the actual
 // resolver result; a present non-definition result remains explicitly unknown.
-fn use_resolution(resolution: Option<Res>) -> Result<String, Refusal> {
+fn use_resolution<Id>(resolution: Option<Res<Id>>) -> Result<String, Refusal> {
     let Some(resolution) = resolution else {
         return Ok(
             "{\"crate\":null,\"definition\":null,\"kind\":\"absent\",\"target_kind\":null}"
@@ -733,6 +737,143 @@ fn use_projection(tcx: TyCtxt<'_>, context: ExternContext) -> Result<String, Ref
     Ok(output)
 }
 
+struct ModuleBudget {
+    bindings: usize,
+    ambiguities: usize,
+    bytes: usize,
+}
+
+fn module_binding(
+    tcx: TyCtxt<'_>,
+    child: &ModChild,
+    budget: &mut ModuleBudget,
+) -> Result<String, Refusal> {
+    budget.bindings += 1;
+    if budget.bindings > 1024 || child.reexport_chain.len() > 16 {
+        return Err(Refusal::ModuleBudget);
+    }
+    let name =
+        checked_identifier(&child.ident.name.as_str()).map_err(|_| Refusal::ModuleUnsupported)?;
+    let namespace = match child.res.ns() {
+        Some(Namespace::TypeNS) => "type",
+        Some(Namespace::ValueNS) => "value",
+        Some(Namespace::MacroNS) => "macro",
+        None => "unknown",
+    };
+    let resolution = use_resolution(Some(child.res))?;
+    let visibility = match child.vis {
+        ty::Visibility::Public => "{\"kind\":\"public\",\"module\":null}".to_owned(),
+        ty::Visibility::Restricted(module) => {
+            let id = module.to_def_id();
+            format!("{{\"kind\":\"restricted\",\"module\":{{\"crate\":{number},\"definition\":{index}}}}}",
+                    number=id.krate.as_u32(), index=id.index.as_u32())
+        }
+    };
+    let mut reexports = Vec::new();
+    for export in &child.reexport_chain {
+        let (kind, target) = match export {
+            Reexport::Single(id) | Reexport::Glob(id) | Reexport::ExternCrate(id) => {
+                let (tag, expected) = match export {
+                    Reexport::Single(_) => ("single", DefKind::Use),
+                    Reexport::Glob(_) => ("glob", DefKind::Use),
+                    Reexport::ExternCrate(_) => ("extern-crate", DefKind::ExternCrate),
+                    _ => return Err(Refusal::ModuleUnsupported),
+                };
+                let kind = tcx.def_kind(*id);
+                if kind != expected {
+                    return Err(Refusal::ModuleUnsupported);
+                }
+                let target = use_resolution(Some(Res::<rustc_hir::HirId>::Def(kind, *id)))?;
+                (tag, target)
+            }
+            Reexport::MacroUse => ("macro-use", "null".to_owned()),
+            Reexport::MacroExport => ("macro-export", "null".to_owned()),
+        };
+        reexports.push(format!("{{\"kind\":\"{kind}\",\"target\":{target}}}"));
+    }
+    let output = format!("{{\"name\":\"{name}\",\"namespace\":\"{namespace}\",\"reexports\":[{reexports}],\"resolution\":{resolution},\"visibility\":{visibility}}}",
+                         reexports=reexports.join(","));
+    budget.bytes += output.len();
+    if budget.bytes > MAX_BYTES {
+        return Err(Refusal::ModuleBudget);
+    }
+    Ok(output)
+}
+
+fn ordered_module_rows(mut rows: Vec<String>) -> Result<String, Refusal> {
+    rows.sort();
+    if rows.windows(2).any(|pair| pair[0] == pair[1]) {
+        // Ident hygiene is not encoded. Never erase a collision by deduping.
+        return Err(Refusal::ModuleUnsupported);
+    }
+    Ok(format!("[{}]", rows.join(",")))
+}
+
+fn module_projection(tcx: TyCtxt<'_>, context: ExternContext) -> Result<String, Refusal> {
+    let (crate_name, profile) = context.settings();
+    let tables = tcx.resolutions(());
+    let mut budget = ModuleBudget {
+        bindings: 0,
+        ambiguities: 0,
+        bytes: 0,
+    };
+    let mut modules = Vec::new();
+    for (count, local) in tcx.iter_local_def_id().enumerate() {
+        if count >= MAX_ROWS as usize {
+            return Err(Refusal::DefinitionBudget);
+        }
+        if tcx.def_kind(local) != DefKind::Mod {
+            continue;
+        }
+        if modules.len() >= 256 {
+            return Err(Refusal::ModuleBudget);
+        }
+        let children = tables.module_children.get(&local);
+        let ambiguities = tables.ambig_module_children.get(&local);
+        let mut child_rows = Vec::new();
+        let mut ambiguity_rows = Vec::new();
+        if let Some(children) = children {
+            for child in children {
+                child_rows.push(module_binding(tcx, child, &mut budget)?);
+            }
+        }
+        if let Some(ambiguities) = ambiguities {
+            for ambiguity in ambiguities {
+                budget.ambiguities += 1;
+                if budget.ambiguities > 128 {
+                    return Err(Refusal::ModuleBudget);
+                }
+                let main = module_binding(tcx, &ambiguity.main, &mut budget)?;
+                let second = module_binding(tcx, &ambiguity.second, &mut budget)?;
+                if main == second {
+                    return Err(Refusal::ModuleUnsupported);
+                }
+                ambiguity_rows.push(format!("{{\"main\":{main},\"second\":{second}}}"));
+            }
+        }
+        modules.push(format!("{{\"ambiguities\":{ambiguities},\"ambiguities_present\":{ambiguities_present},\"children\":{children},\"children_present\":{children_present},\"definition\":{index}}}",
+            ambiguities=ordered_module_rows(ambiguity_rows)?, ambiguities_present=ambiguities.is_some(),
+            children=ordered_module_rows(child_rows)?, children_present=children.is_some(), index=local.local_def_index.as_u32()));
+    }
+    // The nested use projection collects extern crates last. No IDs from an
+    // independent compiler invocation are substituted for this snapshot.
+    let nested = use_projection(tcx, context)?;
+    let nested = nested.strip_suffix('\n').ok_or(Refusal::Premise)?;
+    let output = format!(concat!(
+        "{{\"capability_verdict\":\"not-evaluated\",",
+        "\"compiler_commit\":\"0ef1bc386059596dada8fb65b50425aab2ea637a\",",
+        "\"crate_name\":\"{crate_name}\",\"edition\":\"2021\",\"eligibility\":\"not-evaluated\",",
+        "\"modules\":[{modules}],\"optimization\":\"opt-level-0\",\"panic\":\"abort\",",
+        "\"profile\":\"{profile}\",\"schema\":\"ver35-resolver-local-modules-v1\",",
+        "\"scope\":\"local-resolver-module-children\",\"semantic_completeness\":\"not-established\",",
+        "\"snapshot\":\"after-analysis\",\"target\":\"x86_64-unknown-linux-gnu\",\"use_projection\":{nested}}}\n"
+    ), crate_name=crate_name, modules=modules.join(","), profile=profile, nested=nested);
+    if output.len() > MAX_BYTES {
+        return Err(Refusal::ModuleBudget);
+    }
+    Ok(output)
+}
+
 struct Extractor {
     result: Option<Result<(), Refusal>>,
     crate_name: &'static str,
@@ -747,7 +888,10 @@ impl Callbacks for Extractor {
             } else {
                 SourceFileHashAlgorithm::Sha256
             });
-        } else if matches!(self.output, Output::Externs(_) | Output::Uses(_)) {
+        } else if matches!(
+            self.output,
+            Output::Externs(_) | Output::Uses(_) | Output::Modules(_)
+        ) {
             config.opts.unstable_opts.src_hash_algorithm = Some(SourceFileHashAlgorithm::Sha256);
         }
     }
@@ -764,6 +908,10 @@ impl Callbacks for Extractor {
                 "/out/extern-projection.json",
             ),
             Output::Uses(context) => (use_projection(tcx, context), "/out/use-projection.json"),
+            Output::Modules(context) => (
+                module_projection(tcx, context),
+                "/out/module-projection.json",
+            ),
             Output::Sources { context, .. } => {
                 (source_snapshot(tcx, context), "/out/source-map.json")
             }
@@ -1116,6 +1264,11 @@ fn main() -> std::process::ExitCode {
             "/input/use-fixture.rs",
             Output::Uses(ExternContext::Fixture),
         )),
+        (Some(mode), None) if mode == "module-fixture" => Some((
+            "ver35_definition_fixture",
+            "/input/module-fixture.rs",
+            Output::Modules(ExternContext::Fixture),
+        )),
         (Some(mode), None) if mode == "use-installed" => Some((
             "wasm_leb128",
             "/input/codec/src/lib.rs",
@@ -1133,7 +1286,7 @@ fn main() -> std::process::ExitCode {
         return std::process::ExitCode::from(4);
     };
     let mut arguments = compiler_arguments(crate_name, source);
-    if matches!(output, Output::Uses(_)) {
+    if matches!(output, Output::Uses(_) | Output::Modules(_)) {
         arguments.push("--error-format=json".to_owned());
     }
     let mut extractor = Extractor {
@@ -1184,6 +1337,14 @@ fn main() -> std::process::ExitCode {
         Some(Err(Refusal::UseBudget)) => {
             eprintln!("ver35 use projection budget exceeded");
             std::process::ExitCode::from(13)
+        }
+        Some(Err(Refusal::ModuleUnsupported)) => {
+            eprintln!("ver35 module projection unsupported");
+            std::process::ExitCode::from(14)
+        }
+        Some(Err(Refusal::ModuleBudget)) => {
+            eprintln!("ver35 module projection budget exceeded");
+            std::process::ExitCode::from(15)
         }
         Some(Err(Refusal::Premise)) | None => {
             eprintln!("ver35 definition producer refused");
