@@ -694,6 +694,65 @@ mod tests {
     }
 
     #[test]
+    fn malformed_and_non_application_guards_produce_no_branch_facts() {
+        let variable_guard = match twig_parser::parse("x")
+            .expect("parse a variable-valued guard")
+            .forms
+            .into_iter()
+            .next()
+            .expect("one expression form")
+        {
+            twig_parser::Form::Expr(expr) => expr,
+            form => panic!("expected a parsed expression, got {form:?}"),
+        };
+        let computed_callee = Expr::Apply(Apply {
+            fn_expr: Box::new(Expr::IntLit(IntLit {
+                value: 0,
+                line: 1,
+                column: 1,
+            })),
+            args: vec![],
+            line: 1,
+            column: 1,
+        });
+        let malformed_comparison = Expr::Apply(Apply {
+            fn_expr: Box::new(Expr::VarRef(VarRef {
+                name: "<".to_owned(),
+                line: 1,
+                column: 1,
+            })),
+            args: vec![Expr::VarRef(VarRef {
+                name: "x".to_owned(),
+                line: 1,
+                column: 1,
+            })],
+            line: 1,
+            column: 1,
+        });
+        let malformed_not = Expr::Apply(Apply {
+            fn_expr: Box::new(Expr::VarRef(VarRef {
+                name: "not".to_owned(),
+                line: 1,
+                column: 1,
+            })),
+            args: vec![],
+            line: 1,
+            column: 1,
+        });
+
+        for guard in [variable_guard, computed_callee, malformed_comparison, malformed_not] {
+            assert!(extract_narrowing_facts(&guard).is_empty());
+            assert!(extract_false_branch_facts(&guard).is_empty());
+
+            let narrowed = compute_if_narrowing(&TwigRefinementBridge, &guard, |name| {
+                (name == "x").then_some(TwigKind::Int)
+            });
+            assert!(narrowed.true_branch.is_empty());
+            assert!(narrowed.false_branch.is_empty());
+        }
+    }
+
+    #[test]
     fn independent_finite_domain_oracle_checks_every_emitted_branch_fact() {
         let guards = [
             make_cmp("<", "x", 1),
