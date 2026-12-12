@@ -1,0 +1,6 @@
+{
+  "description": "VER35g fixed observer fixture framing, authority separation and cleanup controls; explicit live profile is separate.",
+  "commands": [
+    ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_ver35_outer_probe.py"]
+  ]
+}

@@ -67,11 +67,12 @@ registry publication or hardware enrollment.
 ## Fixed-tool selftest (#21195)
 
 The first reproducible selftest has no candidate program argument. It stages
-only fixed trusted `strace`, `env`, `dash`, `cat`, `id`, `kill` tools and their
+only fixed trusted `strace`, `env`, `dash`, `cat`, `id`, `kill`, `ls`, `base64` tools and their
 trusted runtime closure. Host tool/configuration provenance and immutability
 remain explicit application preconditions. Calling ldd on these trusted tools
 does not permit calling it on candidate binaries. Bound tool capture and tar
-construction, strip write/privilege bits in the imported rootfs, and use the
+construction, use regular payloads 0555, ordinary directories 0755 and the
+root-owned trace directory 0700 under a read-only rootfs, and use the
 exact image id returned by import rather than resolving a mutable run tag.
 
 The trusted root supervisor redirects subject stdout/stderr into separate
@@ -88,8 +89,8 @@ container absence after forced removal; remove only the selftest's imported
 tag, checking its image identity before cleanup. Unknown cleanup fails. Do not
 force-remove an arbitrary image id or affect another tag/container.
 
-Test five fixed fixtures: numeric uid, own process status/capabilities, empty
-environment, denied root trace-file read, and harmless signal0 to the root
+Test six fixed fixtures: numeric uid, own process status/capabilities, empty
+environment, inherited descriptors, denied root trace-file read, and harmless signal0 to the root
 supervisor. Require observation from successful exec through normal terminal
 exit, including the expected denied operation. This narrow fixture recognition
 is not a general trace parser or capability verifier. Retain raw trace byte
