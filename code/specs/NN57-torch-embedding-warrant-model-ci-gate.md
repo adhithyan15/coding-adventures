@@ -11,8 +11,13 @@ analysis, or validate floating-point and tensor behavior.
 ## Selection contract
 
 The required job gate is named `torch-embedding-warrant-model`. Its selector
-includes the `typescript/warrant-compiler` package and the explicit model,
-validator, gate-test, registry, and workflow files. It includes valid
+includes the `typescript/warrant-compiler` package and these explicit inputs:
+`code/specs/NN54-torch-embedding-bounded-warrant.md`,
+`code/specs/NN57-torch-embedding-warrant-model-ci-gate.md`,
+`code/scripts/validate_torch_embedding_warrant.mjs`,
+`code/scripts/tests/test_torch_embedding_warrant_ci_gate.py`,
+`code/programs/go/build-tool/internal/cigates/torch_embedding_warrant_test.go`,
+`code/specs/data/ci-gates.json`, and `.github/workflows/ci.yml`. It includes valid
 `*.warrant` model files under the Torch package, including additions, deletions,
 and rename destinations. It excludes draft or backup suffixes, unrelated
 documentation, sibling compiler packages, and ordinary Torch Python source
