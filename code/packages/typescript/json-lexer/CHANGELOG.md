@@ -6,6 +6,11 @@ All notable changes to the JSON Lexer package will be documented in this file.
 
 ### Changed
 
+- Exported the compiled `TOKEN_GRAMMAR` projection for explicit downstream
+  adapters; no grammar source is re-read at runtime.
+
+### Changed
+
 - Migrated test runner from Vitest (`vitest`, `@vitest/coverage-v8`) to
   `@coding-adventures/test-bootstrap` and Node's native test runner
   (`node --test --experimental-transform-types` with
