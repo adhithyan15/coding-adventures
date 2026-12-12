@@ -1,4 +1,4 @@
-# KILN07 — Build one real package from Markdown change shards
+# KILN07 — Build one real package from immutable change shards
 
 ## Scope
 
@@ -9,7 +9,7 @@ does not claim migration, cross-host execution, caching, interface cutoffs or
 Warrant verification. No generated Kiln BUILD, plan, hash registry, SDK closure
 or execution receipt is committed.
 
-The architecture is a staged pipeline: Markdown decode → generic per-key
+The architecture is a staged pipeline: JSON decode → generic per-key
 replay → a domain adapter → explicit action graph → content-addressed objects
 → execution. The replay/CAS/action-identity layer contains no Go, package-name
 or toolchain knowledge. The bitset Go adapter is the first selected domain
@@ -20,26 +20,28 @@ content store or graph reducer.
 
 ## Authored history, generated present state
 
-The package's immutable Markdown changelog shards are the build description.
-Each pilot shard has a normal level-three changelog heading and prose, followed
-by exactly one `kiln-change` fenced JSON block. Other ordinary changelog shards
-need no block. A recording command writes a new shard and calculates hashes;
-people do not maintain a second manifest or calculate hashes manually.
+The package's immutable JSON changelog shards are the build description.
+Each shard includes a human-readable `note`. Existing ordinary Markdown
+changelog entries remain readable release history and need no conversion.
+A recording command writes a new JSON shard and calculates hashes; people do
+not maintain a second manifest or calculate hashes manually.
 
-The block has the closed fields `schema` (`kiln-change/1`), `package`
-(`go/bitset`) and `changes` (a nonempty array). Each change has exactly `key`,
-`previous` and `value`. `key` is a package-relative file path or `@recipe`.
-`previous` is an empty list for the first change to that key, otherwise a
-sorted unique list of lowercase SHA-256 digests of canonical preceding change
-objects for that same key. Ordinarily it contains one digest. A deliberate
-`record --resolve` joins all conflicting tips, using the developer's current
-file bytes (or explicitly supplied recipe) as the resolution. File values are null
-(deletion) or `{ "sha256": HEX, "mode": 420 }`. The pilot admits only regular
-0644 source files. The recipe value declares `inputs` (flat package-relative
-glob patterns), `outputs` (literal paths), `tools` (logical identifiers),
-`build` and `test` (ordered arrays of literal argv arrays). Recipe deletion is
-not allowed. The entire Markdown shard is named `kiln-<sha256>.md`, using its
-exact UTF-8 bytes. Editing an old shard is an error; corrections append a shard.
+The object has the closed fields `schema` (`kiln-change/1`), `package`
+(`go/bitset`), `note` (nonempty explanatory text) and `changes` (a nonempty
+array). Each change has exactly `key`, `previous` and `value`. `key` is a
+package-relative file path or `@recipe`. `previous` is an empty list for the
+first change to that key, otherwise a sorted unique list of lowercase SHA-256
+digests of canonical preceding change objects for that same key. Ordinarily
+it contains one digest. A deliberate `record --resolve` joins all conflicting
+tips, using the developer's current file bytes (or explicitly supplied recipe)
+as the resolution. File values are null (deletion) or
+`{ "sha256": HEX, "mode": 420 }`. Source modes are normalized to 0644 for
+staging: readable owner-only checkout files are valid, executable/set-ID files
+are refused. The recipe value declares `inputs` (flat package-relative glob
+patterns), `outputs` (literal paths), `tools` (logical identifiers), `build`
+and `test` (ordered arrays of literal argv arrays). Recipe deletion is not
+allowed. The entire shard is named `kiln-<sha256>.json`, using its exact UTF-8
+bytes. Editing an old shard is an error; corrections append a shard.
 
 Canonical JSON uses sorted keys, compact separators, UTF-8 and no nonfinite
 numbers. Duplicate/unknown fields, malformed paths, unsupported versions,
@@ -47,7 +49,7 @@ duplicate keys inside a shard, missing predecessors, cycles and multiple
 unresolved tips for a key are errors. No timestamp, directory enumeration order or
 last-writer-wins rule chooses the result. Disjoint keys commute; concurrent
 changes to the same key require an explicit source/history reconciliation.
-The Markdown prose is not executable. Only the closed structured block is read.
+The note is not executable. Only the closed structured fields define build facts.
 
 `@recipe` has its own chain, so a source edit does not edit shared recipe
 metadata. After replay, glob expansion over the current package must equal the
@@ -67,7 +69,7 @@ For the first pilot the snapshot is inspected/compared with full replay, not
 trusted to bypass history validation. History deletion, durable snapshot trust,
 atomic snapshot publication, recovery, garbage collection and incremental
 filesystem hashing require separate specifications. Git remains the durable
-store for authored Markdown. A mutable WAL/database is unnecessary for this slice.
+store for authored change shards. A mutable WAL/database is unnecessary for this slice.
 
 ## Generation and execution
 
@@ -136,7 +138,7 @@ one adapter experiment.
 
 Pure reducer tests cover order-independent replay; disjoint branch edits;
 same-key and recipe forks; missing/cyclic predecessors; additions, deletion,
-rename and recreation; malformed/duplicate JSON; ignored prose; shard tampering;
+rename and recreation; malformed/duplicate JSON; non-executable notes; shard tampering;
 and snapshot equivalence. Adapter tests cover stale content/mode, glob additions
 and removals, missing history, path/link refusals, exclusive staging and exact
 generated recipe/input/output/argv correspondence. Real acceptance compiles and
