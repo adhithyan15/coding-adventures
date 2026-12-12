@@ -60,6 +60,7 @@ PROFILES = CASES | {"installed-codec": ("/input/codec/src/lib.rs", "/out/codec.r
                     "typed-mir-valid": ("/input/mir-fixture.rs", "/out/mir-projection.json"),
                     "typed-mir-unsupported": ("/input/mir-fixture.rs", "/out/mir-projection.json"),
                     "typed-mir-type-error": ("/input/mir-fixture.rs", "/out/mir-projection.json"),
+                    "typed-mir-definition-budget": ("/input/mir-fixture.rs", "/out/mir-projection.json"),
                     "fixed-driver-valid": ("/input/fixed-driver-fixture.rs", "/out/fixed-driver-observation.txt"),
                     "fixed-driver-type-error": ("/input/fixed-driver-fixture.rs", "/out/fixed-driver-observation.txt"),
                     "native-positive": ("/input/native.rs", "/out/native-fixture"),
@@ -72,7 +73,7 @@ MIR_PREFIX = (b"// WARNING: This output format is intended for human consumers o
 DRIVER_BUILDS = frozenset(("trusted-driver-build", "trusted-definition-driver-build"))
 DEFINITION_RUNS = frozenset(("definition-driver-valid", "definition-driver-unsupported", "definition-driver-type-error",
                             "definition-driver-argument-error", "definition-driver-installed"))
-TYPED_MIR_RUNS = frozenset(("typed-mir-valid", "typed-mir-unsupported", "typed-mir-type-error"))
+TYPED_MIR_RUNS = frozenset(("typed-mir-valid", "typed-mir-unsupported", "typed-mir-type-error", "typed-mir-definition-budget"))
 DRIVER_RUNS = DEFINITION_RUNS | TYPED_MIR_RUNS | {"fixed-driver-valid", "fixed-driver-type-error"}
 
 
@@ -286,6 +287,8 @@ def _case(case, frame):
         valid = status == 0 and not stdout and not stderr
     elif case == "typed-mir-unsupported":
         valid = status == 5 and not stdout and not artifact and stderr == b"ver35 MIR projection unsupported\n"
+    elif case == "typed-mir-definition-budget":
+        valid = status == 6 and not stdout and not artifact and stderr == b"ver35 definition budget exceeded\n"
     elif case == "typed-mir-type-error":
         valid = status == 1 and not stdout and not artifact and b"error[E0308]" in stderr
     elif case in ("definition-driver-valid", "definition-driver-installed"):

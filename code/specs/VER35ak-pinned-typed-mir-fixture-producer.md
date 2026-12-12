@@ -5,6 +5,10 @@ pure receiver. Extend the existing single fixed extractor source and expected
 source SHA/build entry. Preserve old inventory modes and framing. This slice
 exercises fixed fixtures only; installed MIR composition follows separately.
 
+VER35al later adds the specific native definition-budget exit6/control. It
+keeps all limits and modes, while distinguishing node overflow from generic
+premise exit4; the original ak slice below exercised three MIR roots.
+
 ## Closed native mode and compiler phase
 
 Add exactly mir-fixture to the existing bounded native mode selector. It selects

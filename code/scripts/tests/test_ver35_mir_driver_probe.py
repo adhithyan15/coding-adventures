@@ -53,6 +53,8 @@ class MirDocker(FakeDocker):
                 output = frame(artifact=b"{}\n" if self.failure == "projection" else projection())
             elif name.endswith("typed-mir-unsupported"):
                 output = frame(5, stderr=b"wrong" if self.failure == "control" else probe.UNSUPPORTED, artifact=b"")
+            elif name.endswith("typed-mir-definition-budget"):
+                output = frame(6, stderr=b"wrong" if self.failure == "budget-control" else probe.DEFINITION_BUDGET, artifact=b"")
             else:
                 output = frame(1, stderr=b"error[E0308]: deliberate mismatch", artifact=b"")
             return ToolResult(0, output, b"")
@@ -82,7 +84,7 @@ class MirDriverTests(unittest.TestCase):
         result, fake, premise = self.capture()
         self.assertEqual(result["capability_verdict"], "not-evaluated")
         self.assertEqual(result["projection"]["scope"], "structural-data-only")
-        self.assertEqual(len(fake.snapshots), 3)
+        self.assertEqual(len(fake.snapshots), 4)
         premise.assert_called_once_with(**self.arguments, docker="/trusted/docker")
         for snapshot, (name, fixture) in zip(fake.snapshots, probe.FIXTURES.items()):
             self.assertEqual(snapshot["opt/rust/bin/ver35-definition-driver"], ELF)
@@ -101,7 +103,7 @@ class MirDriverTests(unittest.TestCase):
             probe.probe_typed_mir(**self.arguments, source_override=b"outside")
 
     def test_specific_refusals_format_and_teardown_fail_closed(self):
-        for failure in ("projection", "control", "run", "framing", "export-status", "remaining", "identity", "image-rm-status"):
+        for failure in ("projection", "control", "budget-control", "run", "framing", "export-status", "remaining", "identity", "image-rm-status"):
             with self.subTest(failure=failure), self.assertRaises(probe.MirDriverError):
                 self.capture(failure)
         for record in ((139, b"", probe.UNSUPPORTED, b""), (5, b"", b"wrong", b""), (5, b"", probe.UNSUPPORTED, projection()),
@@ -150,6 +152,17 @@ class MirDriverTests(unittest.TestCase):
         with patch.object(sys, "argv", [probe.__file__, *args[:-1], "invalid"]), contextlib.redirect_stdout(io.StringIO()), self.assertRaises(SystemExit) as error:
             runpy.run_path(probe.__file__, run_name="__main__")
         self.assertEqual(error.exception.code, 1)
+
+    def test_native_definition_budget_control_is_fixed_bounded_and_specific(self):
+        source = probe.FIXTURES["definition-budget"]
+        self.assertEqual(source.count(b"pub u32"), 4097)
+        self.assertLess(len(source), 64 * 1024)
+        compiler._case("typed-mir-definition-budget", (6, b"", probe.DEFINITION_BUDGET, b""))
+        for record in ((4, b"", b"ver35 definition producer refused\n", b""),
+                       (6, b"", b"wrong", b""), (139, b"", probe.DEFINITION_BUDGET, b""),
+                       (6, b"noise", probe.DEFINITION_BUDGET, b""), (6, b"", probe.DEFINITION_BUDGET, projection())):
+            with self.assertRaises(compiler.CompilerError):
+                compiler._case("typed-mir-definition-budget", record)
 
 
 if __name__ == "__main__":

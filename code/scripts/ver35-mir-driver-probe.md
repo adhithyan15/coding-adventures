@@ -15,12 +15,13 @@ roots; no native extractor executes on the host. VER35ak, #21247/#21244.
 
 First run the original inventory fixture probe: one trusted build plus positive,
 unsupported-static, type-error and invalid-mode controls. Retain/re-admit its
-same exact immutable native bytes and passive ELF projection. Three additional
+same exact immutable native bytes and passive ELF projection. Four additional
 ordinary runtime roots run the MIR positive fixture, unsupported assembly
-fixture and deliberate type error. Runtime tools must match the build snapshot
+fixture, deliberate type error and definition-budget refusal. Runtime tools
+must match the build snapshot
 and equal the successful inventory fixture subset. Each root retains existing
 nonroot/offline/read-only/no-host-mount/bounded-noexec-output framing, finite
-deadlines and verified scoped cleanup. This is one build and seven runtime
+deadlines and verified scoped cleanup. This is one build and eight runtime
 sessions, with independent resource ownership and no development forwarding.
 
 The pinned driver queries optimized_mir only for Fn/AssocFn entries in the
@@ -47,6 +48,14 @@ positive output cannot satisfy a control. Invalid native arguments retain
 exit4, unsupported definition kinds exit3. Complete records are constructed
 before output writes, under the existing512KiB/4096-definition/2048-block/
 65536-statement-count/1024-external-crate/256-successor ceilings.
+
+VER35al adds a fixed public tuple struct with4097 public u32 fields. It must
+reach the distinct native definition-budget exit6, exact fixed budget message
+and no artifact, after the supported premise passes. Generic premise exit4,
+compiler errors or crashes cannot satisfy that control. Only definition/key
+count overflow uses this refusal; other resource bounds are not claimed to
+have separately exercised native controls. No constructor body or fixture
+machine code executes. The complete diagnostic has nine isolated frames.
 
 Detailed local diagnostics retain build/inventory premises, fixture/native/
 tool/image/invocation/script/stream context and structural counts. The compiler

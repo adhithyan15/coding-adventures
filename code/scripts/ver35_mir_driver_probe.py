@@ -22,6 +22,7 @@ from ver35_mir_projection import ProjectionError, decode_projection
 
 SCHEMA = "ver35-typed-mir-fixture-diagnostic-v1"
 UNSUPPORTED = b"ver35 MIR projection unsupported\n"
+DEFINITION_BUDGET = b"ver35 definition budget exceeded\n"
 FIXTURES = {
     "valid": (b"#[derive(Debug, PartialEq)]\npub struct Sample(pub u32);\n"
               b"impl Sample { pub fn read(&self) -> u32 { self.0 } }\n"
@@ -33,6 +34,7 @@ FIXTURES = {
               b"pub const SEED: u32 = 7;\n"),
     "unsupported": b'pub fn assembly() { unsafe { core::arch::asm!(""); } }\n',
     "type-error": compiler.FIXTURES["type-error"],
+    "definition-budget": b"pub struct DefinitionBudget(" + b",".join([b"pub u32"] * 4097) + b");\n",
 }
 
 

@@ -25,6 +25,7 @@ const MAX_BYTES: usize = 512 * 1024;
 enum Refusal {
     Unsupported,
     MirUnsupported,
+    DefinitionBudget,
     Premise,
 }
 
@@ -95,7 +96,10 @@ fn inventory(tcx: TyCtxt<'_>, crate_name: &'static str) -> Result<String, Refusa
     let mut count = 0_u32;
     for local in tcx.iter_local_def_id() {
         let index = local.local_def_index.as_u32();
-        if index != count || count >= MAX_ROWS {
+        if count >= MAX_ROWS {
+            return Err(Refusal::DefinitionBudget);
+        }
+        if index != count {
             return Err(Refusal::Premise);
         }
         let id = local.to_def_id();
@@ -259,7 +263,7 @@ fn project_body<'tcx>(
 fn mir_projection(tcx: TyCtxt<'_>, crate_name: &'static str) -> Result<String, Refusal> {
     let keys = tcx.mir_keys(());
     if keys.len() > MAX_ROWS as usize {
-        return Err(Refusal::Premise);
+        return Err(Refusal::DefinitionBudget);
     }
     let mut keys: Vec<_> = keys.iter().copied().collect();
     keys.sort_by_key(|key| key.local_def_index.as_u32());
@@ -419,6 +423,10 @@ fn main() -> std::process::ExitCode {
         Some(Err(Refusal::MirUnsupported)) => {
             eprintln!("ver35 MIR projection unsupported");
             std::process::ExitCode::from(5)
+        }
+        Some(Err(Refusal::DefinitionBudget)) => {
+            eprintln!("ver35 definition budget exceeded");
+            std::process::ExitCode::from(6)
         }
         Some(Err(Refusal::Premise)) | None => {
             eprintln!("ver35 definition producer refused");
