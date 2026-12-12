@@ -130,6 +130,14 @@ contains no Kiln, workflow, change-shard or Go policy. The selected brick's
 implementation identities are explicit graph inputs and its source bytes are
 CAS objects. The pilot adapter must not retain a duplicate object-store
 implementation. Existing SHA-1 clients of the shared package remain compatible.
+The selected CAS02 profile uses only its package code, the standard library and
+the explicitly injected provider; it does not select the legacy SHA-1 facade.
+Bind a conservative recursive `*.py` source glob under the selected CAS package
+plus its capability declaration, and address a canonical relative-path-to-digest
+index as a stage identity. Adding a component helper must change that identity
+without editing a central per-file registry. Origin checks on imported API
+modules complement this closure; they do not replace it. Inactive compatibility
+source may be keyed conservatively without importing its legacy dependencies.
 
 The adapter emits two versioned action nodes, compile and test, plus their
 dependency edge. Action identity covers canonical argv, inputs, tool digests,
