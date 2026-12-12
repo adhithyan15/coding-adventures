@@ -444,7 +444,7 @@ func (w *nativeWorkspace) collectOutputs(names []string) ([]nativeCollectedOutpu
 	return out, nil
 }
 
-func transferNativeOutputs(from, to *nativeWorkspace, names []string) ([]nativeReceiptOutput, error) {
+func transferNativeOutputs(from, to *nativeWorkspace, names []string) ([]nativeCollectedOutput, error) {
 	collected, err := from.collectOutputs(names)
 	if err != nil {
 		return nil, err
@@ -452,15 +452,23 @@ func transferNativeOutputs(from, to *nativeWorkspace, names []string) ([]nativeR
 	if err := to.checkStable(); err != nil {
 		return nil, err
 	}
-	rows := make([]nativeReceiptOutput, 0, len(collected))
 	for _, item := range collected {
 		if err := to.writeNew(item.Path, item.Bytes, 0o600, true); err != nil {
 			return nil, fmt.Errorf("transfer output %q: %w", item.Path, err)
 		}
+	}
+	// Keep the exact original bytes that passed collection and were copied to
+	// test. Test copies are writable and must never be recollected for export.
+	sort.Slice(collected, func(i, j int) bool { return collected[i].Path < collected[j].Path })
+	return collected, nil
+}
+
+func nativeOutputReceiptRows(collected []nativeCollectedOutput) []nativeReceiptOutput {
+	rows := make([]nativeReceiptOutput, 0, len(collected))
+	for _, item := range collected {
 		rows = append(rows, nativeReceiptOutput{Path: item.Path, Size: item.Size, SHA256: item.SHA256})
 	}
-	sort.Slice(rows, func(i, j int) bool { return rows[i].Path < rows[j].Path })
-	return rows, nil
+	return rows
 }
 
 func dupNativeCloexec(fd int) (int, error) {

@@ -16,8 +16,10 @@ on:
       - 'code/packages/go/state-machine/**'
       - 'code/packages/python/content_addressable_storage/**'
       - 'code/scripts/tests/test_kiln_declared_package.py'
+      - 'code/scripts/tests/test_kiln_output_results.py'
       - 'code/specs/KILN07-changelog-package-pilot.md'
       - 'code/specs/CAS02-reusable-verified-object-store.md'
+      - 'code/specs/KILN08-verified-output-cas.md'
 
 permissions:
   contents: read
@@ -57,6 +59,7 @@ jobs:
         run: |
           python3 --version
           python3 -m unittest discover -s code/scripts/tests -p test_kiln_declared_package.py -v
+          python3 -m unittest discover -s code/scripts/tests -p test_kiln_output_results.py -v
 
       - name: Check the fixed Go adapter
         working-directory: code/programs/go/kiln
@@ -93,6 +96,37 @@ jobs:
             2>&1 | tee "$RUNNER_TEMP/kiln-pilot-positive.command.log"
           status=${PIPESTATUS[0]}
           exit "$status"
+
+      - name: Recover the actual declared product from CAS
+        run: |
+          python3 - <<'PY'
+          import hashlib
+          import json
+          import os
+          from pathlib import Path
+
+          run = Path(os.environ["RUNNER_TEMP"]) / "kiln-pilot-positive"
+          raw = (run / "products.json").read_bytes()
+          products = json.loads(raw)
+          receipt_bytes = (run / "kiln.stdout").read_bytes()
+          receipt = json.loads(receipt_bytes)
+          if products["schema"] != "kiln-pilot-products/2" or products["output_blobs_available"] is not True:
+              raise SystemExit("missing verified product-availability record")
+          if products["native_receipt_sha256"] != hashlib.sha256(receipt_bytes).hexdigest():
+              raise SystemExit("product record does not bind the native receipt")
+          if products["outputs"] != receipt["outputs"]:
+              raise SystemExit("product record and native outputs differ")
+          cas = run / "cas/sha256"
+          if (cas / hashlib.sha256(raw).hexdigest()).read_bytes() != raw:
+              raise SystemExit("product record is not available in CAS")
+          for index, output in enumerate(receipt["outputs"]):
+              data = (cas / output["sha256"]).read_bytes()
+              if len(data) != output["size"] or hashlib.sha256(data).hexdigest() != output["sha256"]:
+                  raise SystemExit("declared output CAS bytes do not match the native receipt")
+              if data != (run / "exports" / f"{index:06d}.blob").read_bytes():
+                  raise SystemExit("CAS and native transport bytes differ")
+          print("Recovered every actual declared native product from CAS.")
+          PY
 
       - name: Require a recorded failing test to fail native testing
         run: |
@@ -154,6 +188,8 @@ jobs:
               raise SystemExit("negative control timed out or returned an unexpected status")
           if "STEP [phase=test step=1]" not in stderr or stdout:
               raise SystemExit("failure was not the required native test-phase refusal")
+          if (output / "products.json").exists() or any((output / "exports").iterdir()):
+              raise SystemExit("failed mandatory tests published payload or a finalized product result")
           print("Recorded negative test reached native testing and failed as required.")
           PY
 
@@ -171,6 +207,7 @@ jobs:
             ${{ runner.temp }}/kiln-pilot-positive/graph.json
             ${{ runner.temp }}/kiln-pilot-positive/snapshot.json
             ${{ runner.temp }}/kiln-pilot-positive/execution.json
+            ${{ runner.temp }}/kiln-pilot-positive/products.json
             ${{ runner.temp }}/kiln-pilot-positive/kiln.stdout
             ${{ runner.temp }}/kiln-pilot-positive/kiln.stderr
             ${{ runner.temp }}/kiln-pilot-negative/manifest.json
