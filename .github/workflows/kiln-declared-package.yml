@@ -1,0 +1,179 @@
+name: Kiln declared-package pilot
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/kiln-declared-package.yml'
+      - 'code/programs/go/kiln/**'
+      - 'code/packages/go/bitset/**'
+      - 'code/packages/go/grammar-tools/**'
+      - 'code/packages/go/lexer/**'
+      - 'code/packages/go/parser/**'
+      - 'code/packages/go/strace-lexer/**'
+      - 'code/packages/go/strace-parser/**'
+      - 'code/packages/go/directed-graph/**'
+      - 'code/packages/go/state-machine/**'
+      - 'code/scripts/tests/test_kiln_declared_package.py'
+      - 'code/specs/KILN07-changelog-package-pilot.md'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: kiln-declared-package-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  native-bitset:
+    name: Native bitset build and failure control
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      CGO_ENABLED: '0'
+      GOTOOLCHAIN: local
+      GOWORK: 'off'
+      GOENV: 'off'
+      GOFLAGS: ''
+      GOPROXY: 'off'
+      GOSUMDB: 'off'
+      GOTELEMETRY: 'off'
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version: '1.26.1'
+          cache: false
+
+      - name: Check shard replay and graph contracts
+        run: |
+          python3 --version
+          python3 -m unittest discover -s code/scripts/tests -p test_kiln_declared_package.py -v
+
+      - name: Check the fixed Go adapter
+        working-directory: code/programs/go/kiln
+        run: |
+          go test -count=1 -cover ./testdata/declared-package-tool
+          go vet ./testdata/declared-package-tool
+
+      - name: Allow unprivileged user namespaces
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+
+      - name: Build the actual static Kiln executable
+        working-directory: code/programs/go/kiln
+        run: go build -trimpath -o "$RUNNER_TEMP/kiln" .
+
+      - name: Obtain the explicitly pinned SDK archive
+        timeout-minutes: 5
+        run: |
+          curl --fail --location --retry 2 --connect-timeout 15 --max-time 180 \
+            https://go.dev/dl/go1.26.1.linux-amd64.tar.gz \
+            --output "$RUNNER_TEMP/go1.26.1.linux-amd64.tar.gz"
+          printf '%s  %s\n' \
+            '031f088e5d955bab8657ede27ad4e3bc5b7c1ba281f05f245bcc304f327c987a' \
+            "$RUNNER_TEMP/go1.26.1.linux-amd64.tar.gz" | sha256sum --check
+
+      - name: Build and test the real declared bitset package
+        shell: bash
+        run: |
+          set +e
+          python3 code/programs/go/kiln/ci/declared_package.py build \
+            --repo "$GITHUB_WORKSPACE" \
+            --sdk-archive "$RUNNER_TEMP/go1.26.1.linux-amd64.tar.gz" \
+            --kiln "$RUNNER_TEMP/kiln" \
+            --output "$RUNNER_TEMP/kiln-pilot-positive" \
+            2>&1 | tee "$RUNNER_TEMP/kiln-pilot-positive.command.log"
+          status=${PIPESTATUS[0]}
+          exit "$status"
+
+      - name: Require a recorded failing test to fail native testing
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+          import shutil
+          import subprocess
+          import sys
+
+          checkout = Path(os.environ["GITHUB_WORKSPACE"])
+          temporary = Path(os.environ["RUNNER_TEMP"])
+          repo = temporary / "kiln-pilot-negative-source"
+          package_path = Path("code/packages/go/bitset")
+          driver_path = Path("code/programs/go/kiln/testdata/declared-package-tool/main.go")
+          package = repo / package_path
+          shutil.copytree(checkout / package_path, package)
+          driver = repo / driver_path
+          driver.parent.mkdir(parents=True)
+          shutil.copyfile(checkout / driver_path, driver)
+          negative = package / "kiln_pilot_negative_test.go"
+          negative.write_text(
+              'package bitset\n\nimport "testing"\n\n'
+              'func TestKilnPilotNegativeControl(t *testing.T) {\n'
+              '    t.Fatal("intentional Kiln pilot negative control")\n'
+              '}\n',
+              encoding="utf-8",
+          )
+          negative.chmod(0o644)
+          adapter = checkout / "code/programs/go/kiln/ci/declared_package.py"
+          subprocess.run(
+              [sys.executable, str(adapter), "record", "--repo", str(repo),
+               "--note", "Add an intentional failing test in this disposable acceptance copy."],
+              check=True,
+          )
+          output = temporary / "kiln-pilot-negative"
+          result = subprocess.run(
+              [sys.executable, str(adapter), "build", "--repo", str(repo),
+               "--sdk-archive", str(temporary / "go1.26.1.linux-amd64.tar.gz"),
+               "--kiln", str(temporary / "kiln"), "--output", str(output)],
+              capture_output=True,
+              check=False,
+          )
+          (temporary / "kiln-pilot-negative.command.log").write_bytes(
+              result.stdout + result.stderr
+          )
+          sys.stdout.buffer.write(result.stdout)
+          sys.stderr.buffer.write(result.stderr)
+          if result.returncode != 1:
+              raise SystemExit("negative control did not return the expected failure")
+          journal_path = output / "execution.json"
+          if not journal_path.is_file():
+              raise SystemExit("negative control failed before native execution")
+          journal = json.loads(journal_path.read_bytes())
+          stderr = (output / "kiln.stderr").read_text(encoding="utf-8")
+          stdout = (output / "kiln.stdout").read_bytes()
+          if journal["exit_code"] != 1 or journal["timed_out"]:
+              raise SystemExit("negative control timed out or returned an unexpected status")
+          if "STEP [phase=test step=1]" not in stderr or stdout:
+              raise SystemExit("failure was not the required native test-phase refusal")
+          print("Recorded negative test reached native testing and failed as required.")
+          PY
+
+      - name: Retain small execution evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: kiln-declared-package-${{ github.run_id }}-${{ github.run_attempt }}
+          retention-days: 7
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/kiln-pilot-positive.command.log
+            ${{ runner.temp }}/kiln-pilot-negative.command.log
+            ${{ runner.temp }}/kiln-pilot-positive/manifest.json
+            ${{ runner.temp }}/kiln-pilot-positive/graph.json
+            ${{ runner.temp }}/kiln-pilot-positive/snapshot.json
+            ${{ runner.temp }}/kiln-pilot-positive/execution.json
+            ${{ runner.temp }}/kiln-pilot-positive/kiln.stdout
+            ${{ runner.temp }}/kiln-pilot-positive/kiln.stderr
+            ${{ runner.temp }}/kiln-pilot-negative/manifest.json
+            ${{ runner.temp }}/kiln-pilot-negative/graph.json
+            ${{ runner.temp }}/kiln-pilot-negative/snapshot.json
+            ${{ runner.temp }}/kiln-pilot-negative/execution.json
+            ${{ runner.temp }}/kiln-pilot-negative/kiln.stdout
+            ${{ runner.temp }}/kiln-pilot-negative/kiln.stderr

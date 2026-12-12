@@ -85,8 +85,9 @@ Go 1.26.1 Linux/amd64 is an explicit caller-provided SDK, verified against the
 official archive SHA-256
 `031f088e5d955bab8657ede27ad4e3bc5b7c1ba281f05f245bcc304f327c987a`.
 Preparation does not download or execute package code. A clean-environment
-`go list -deps -test -json` over the frozen package determines standard-library
-sources, assembler includes and embeds. Nonstandard dependencies other than
+`go list -cover -deps -test -json` over the frozen package determines standard-library
+sources, transitive literal assembler includes and embeds. Coverage-generated
+imports are part of discovery even though they are absent from ordinary builds. Nonstandard dependencies other than
 the bitset package and its generated test packages are refused. The SDK source
 closure is materialized and hashed as declared inputs; compiler, assembler,
 linker, cover, vet and Go command binaries are exact caller-pinned static tools.
