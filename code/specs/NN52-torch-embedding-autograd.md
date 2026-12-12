@@ -37,7 +37,8 @@ For output gradient `G` and index sequence `i`, the dense weight gradient is
 `dW[r, c] = sum(G[k, c] for k where i[k] == r)`.
 
 Repeated indices therefore add all contributions. Rows never selected receive
-zero gradients. The gradient has the weight shape and device. The forward pass
+zero contributions from this backward call; the core engine may add them to an
+existing accumulated gradient. The gradient has the weight shape and device. The forward pass
 captures index values so later mutation of the caller's index tensor cannot
 redirect the reverse pass.
 
