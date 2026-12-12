@@ -47,7 +47,17 @@ fn a_tampered_receipt_fails_with_hw09_naming_the_line() {
     let b = blocks();
     let bytes = COMMITTED.as_bytes();
     let mut tried = 0;
-    for pos in (0..bytes.len()).step_by(211) {
+    // Every `check_bytes` regenerates the whole receipt (about 0.3 s in release, 3.4 s in the
+    // debug profile that BUILD runs for its overflow checks). Release flips one byte in every
+    // 700th (17 positions) and forges a digest in all 18 rows; debug (the overflow-checked
+    // BUILD run) uses every 1400th byte (9 positions) and every other row (9). The code under
+    // test is the same.
+    let (step, at_least, row_stride) = if cfg!(debug_assertions) {
+        (1400, 8, 2)
+    } else {
+        (700, 15, 1)
+    };
+    for pos in (0..bytes.len()).step_by(step) {
         let mut t = bytes.to_vec();
         t[pos] = if t[pos] == b'x' { b'y' } else { b'x' };
         let e = check_bytes(&b, &Specs::default(), &t).unwrap_err();
@@ -55,9 +65,13 @@ fn a_tampered_receipt_fails_with_hw09_naming_the_line() {
         assert!(e.to_string().contains("stale"), "{e}");
         tried += 1;
     }
-    assert!(tried >= 15, "{tried} positions tried");
-    // One digit of one digest, in each of the six rows.
-    for row in COMMITTED.lines().filter(|l| l.starts_with("claim ")) {
+    assert!(tried >= at_least, "{tried} positions tried");
+    // One digit of one digest, in each of the 18 rows (every other one in debug).
+    for row in COMMITTED
+        .lines()
+        .filter(|l| l.starts_with("claim "))
+        .step_by(row_stride)
+    {
         let at = row.find("cnf ").or_else(|| row.find("spec ")).unwrap() + 6;
         let mut forged = row.to_string();
         forged.replace_range(at..at + 1, if &row[at..at + 1] == "0" { "1" } else { "0" });
@@ -368,7 +382,11 @@ fn a_sabotaged_block_is_exit_1_and_writes_nothing() {
 fn the_report_names_every_row_and_the_uncommitted_evidence() {
     let g = generate(&blocks(), &Specs::default()).unwrap();
     let lines = report(&g);
-    assert_eq!(lines.len(), 9, "two rows and one evidence line per block");
+    assert_eq!(
+        lines.len(),
+        29,
+        "18 rows (the W = 12 counter, the two real stacks and the 16 x 4 register file have only a miter row) and an evidence line per claim"
+    );
     assert!(lines[2].trim_start().starts_with("conflicts "));
     assert!(lines[2].contains("certificate ") && lines[2].contains("control M-"));
 }

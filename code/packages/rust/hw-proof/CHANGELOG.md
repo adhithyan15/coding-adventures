@@ -5,6 +5,74 @@ All notable changes to the `hw-proof` package will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.0] - issues #20803 and #20804
+
+### Security (review at push, after merging main's enumeration work budget)
+- `prove`, `calibrate` and `obligation_cnf` refuse a block claim stated under more than `Limits::max_conjuncts` invariant conjuncts (`HW01`) before any miter is built. Before, only `gen`'s job-list check and the transition path bounded them, while every conjunct costs a cone digest per predicate build and a concrete call per enumerated word. Pinned by `prove_refuses_a_block_claim_over_the_conjunct_limit`, which fails without the check.
+- `rungs` documents that it is advisory for hand-built rows: a row does not record its invariant's conjunct count, so the audit checks only the conjuncts a citing row names. Rows from `gen` cite every row of the target job.
+- Merged with main's `MAX_ENUM_WORK`/`enum_work`: every enumeration in the crate (two call sites, both in `prove`) is behind that budget, and the transition path never enumerates.
+
+### Added
+- `reset` claims, first form (VER18 5.3): `Claim::reset(id, src, &rst, &init)`. The second form and a non-empty don't-care set are refused (`HW10`).
+- `invariant` claims, 1-induction over a conjunct set (5.5): `Claim::invariant`, `with_conjunct(name, &p)` or one `with_predicate(&p)`. A `base_j` and a `step_j` row per conjunct; every step row uses the whole conjunction as its premise and no row assumes another conjunct on `d(s,i)`; `iface` carries the digest of the conjunct set.
+- `bmc(N)` claims: `Claim::bmc(id, src, &rst, n)`; rung and label `bounded(N)`, below `checked`; `N` at most `Limits::max_bmc_depth`.
+- Citation closure (8.8): `gen` emits a comb or step claim stated under an `Inv` only when the cited `invariant` claim and its `reset` claim are in the same job list and pass in the same run, with equal `inv` and `rst` `iface` parts; the citing row carries `cites`. `closure`, `Closure`, `Refusal`, `rungs` (a citing row ranks no higher than its weakest cited row).
+- Receipt trailer ` kind <k> bounded <n|-> cites <ids|->` on rows of a new kind and on citing rows; `RowKind`, `Row::{kind, bounded, cites}`, `Method::Induction`. Slice-1 rows are byte-identical, so the chip client's receipt is unchanged.
+- `Mutation::ResetNetwork` (every reset pin flipped at once) for reset, base and bmc obligations; `mutate::cone_of_flops`.
+- `Limits::{max_conjuncts, max_bmc_depth, max_state_bits}` with ceilings validated as `HW01`.
+- Tests: `reset`, `invariant`, `vacuity`, `citation`, `receipt_rows`, `transition_hostile`, `fuzz` (400 random designs against explicit-state BFS on `hnl_flat::Machine`), and unit tests in `induct` and `receipt`; an ignored measurement test (32 flops, 32 conjuncts, then `bmc(32)`).
+
+### Fixed (review of 0.2.0)
+- The citation closure compared the `inv` and `rst` parts of `iface` but not `env`: a step claim could cite an invariant proved under an `Env` it did not state (or the reverse). The closure now requires `env` equal (both absent or both the same digest) against every cited row, invariant and reset rows alike (`HW10`).
+- `gen` no longer panics when a citing job precedes a failing job that precedes the cited job; the first failure of the job list is returned before any citation is resolved.
+- `closure` refuses a job list with duplicate row ids; a comb-equiv claim stated under an invariant is `HW10` (`RowKind::CombEquiv` is removed: it could never be emitted).
+- `Row::render` refuses rows whose method, kind, `k`, `bounded`, citation and label contradict each other; `rungs` trusts a cite only to an existing reset or invariant row other than itself and is linear in the number of rows.
+- `Env` is checked to read no state bit at every clock of a `bmc(N)` unrolling.
+- New control kind `sat-reset-network` in the receipt's `control` field when the whole reset network flip was the killing control.
+- Dead guards removed by construction (fail-closed values in place of unreachable errors); a conjunct added to a claim that states no invariant is ignored.
+
+### Tests (review)
+- `review_slice2` (latch scenario, reordered failure, module check, duplicate ids, wrong-kind citations, exact collapse fields, conjunct sets, 22 forged row shapes, rung scale), wider `fuzz` (240 rounds, 1 to 5 flops, `DFF_R`/`DFF_S`/`DFF_RS`, random `Env` and `Rst`, 1 to 3 conjuncts, random init, a citation scenario, tallies asserted), hostile symbolic predicates (foreign edges, diverging forms, later-clock state reads, predicate drift), more unit tests in `induct`, `receipt`, `labels`.
+- Coverage (llvm-cov, own numbers): lines 97.47 percent, branches 95.15 percent (38 of 784 missed).
+
+### Fixed (second review of 0.2.0)
+- **Citation closure.** `closure` emitted a citing claim whose cited invariant claim had been refused for a duplicate row id (a `bmc` claim named like the invariant's base row): the citation was resolved against the cited job's `prove` result, not against what was emitted. Now (VER18 8.8, 14.4):
+  - the job list is checked before anything runs; two claims that could emit the same row id (known from the claims' shapes, `planned_row_ids`) are an error of the **whole list** (`HW10`), like a duplicate claim id. `closure` returns `Err` for it rather than refusing the later job;
+  - `gen`, `check` and `closure` share one resolver (`receipt::resolve`): a least fixed point over job positions, so a job is emitted only after the jobs it cites are in the emitted set, and a refusal of a cited job (its own failure, a citation that does not close, a row that is unplanned, repeated or unprintable) refuses every job that rests on it, transitively. A citation cycle emits nothing;
+  - the emitted rows are audited before printing (unique ids; every cited id an emitted reset or invariant row with equal module, `inv`, `rst`, `env`); a violation is an internal error.
+- `Ob::build` refuses (`HW10`) an obligation that needs `Rst` and has none, and a reset claim whose `init` is not one value per state bit. The first used to default to the constant FALSE, which makes the constraint set unsatisfiable (the passing direction); the second defaulted a missing bit to `false`. The concrete replay counts a state bit with no intended value as violated.
+- The message of a predicate drift caught on a control build says so (`the build of a control does not reproduce the predicates the obligation was solved with`).
+
+### Tests (second review)
+- `tests/closure.rs`: the reported job order and all 24 permutations; every order of a closed list and of a list with a failed cited claim; a citing claim under a strictly stronger `Env` against an invariant inductive without one (refused: exact digest equality, VER18 14.4); a citing claim whose `Rst` reads a state bit; a property test over 240 random job lists with an oracle written against the rows alone (every emitted citing row's cited rows are in the emitted set with matching kind and `iface` parts; a job that passed its own gates is emitted exactly when its citation closes; `gen` and `check` agree).
+- `receipt` unit tests: transitive refusal, cycles, self citation, each way a passing job can fail to be emitted, every clause of the audit, the planned row ids against `prove`.
+- `induct` unit tests for the refusals above and for the direction of every remaining default; `transition_hostile`: a predicate that flips during the controls, swept over every flip point of a run.
+- `fuzz`: 300 rounds; half of the designs are shift chains; predicate sets derived from the oracle's reachability (exact, loose supersets that are true and not inductive, the states within `r` clocks of reset); bmc depths on the oracle's first-violation depth and the one before; every tally a lower bound at about half the observed count. Verified to fail against a bmc that drops its last clock (both ways of dropping it).
+- Coverage (llvm-cov, own numbers): lines 97.64 percent, branches 95.35 percent (38 of 818 missed).
+
+### Fixed (third review of 0.2.0)
+- **An assumption without a citation.** `with_conjunct` / `with_predicate` accepted any claim; on a step claim the miter assumed the predicate and the row said nothing of it (`inv -`, `reset -`, no kind, no cites, plus an `/exhaustive` row with `domain restricted:` and no id). **API change:** `Claim::invariant` and `Claim::bmc` now return `PredicateClaim`, the only type with those two builders (it derefs to `&Claim`; `into()` gives the `Claim` a `Job` holds). Independently, a block claim with a predicate and no cited invariant is `HW10` in `prove`, `obligation_cnf`, `gen`, `check` and `closure`; `Row::render` requires an `inv=` part in `iface` exactly when the row is an invariant or bmc row or cites, and a `restricted:` domain that lists the row's `env` and `inv` ids.
+- **A predicate called twice could be two predicates.** `P(d)` in a step obligation and `Env` at the later clocks of a `bmc(N)` were further calls of the claim's code, and only the first call was digested. Each of `Env`, `Rst` and every conjunct is now called exactly once per build; the other instances are structural copies of that cone with its variables substituted (`induct::Template`). The cross-build comparison of block claims now includes the specification's compared bits (`PredicateDigests::spec`).
+- `rungs` runs the per-row audit `gen` runs on its output and ranks a failing row `tested`: one reset row, a base and a step row per cited conjunct, equal module and interface, cited rows that cite nothing, at most 256 sorted cites. It is linear.
+- Documentation: `conj-controls` is a self-check of the engine, always `n/n` on an emitted row, not independent evidence (README, `Row::conj_controls`, VER18 8.2 and 14.4). VER18 8.8 said "a comb or step claim stated under an `Inv`"; it is a step claim only.
+
+### Tests (third review)
+- `tests/single_call.rs`: both proofs of concept; predicates periodic in their symbolic call count (periods 2 to 7, every phase, invariant and bmc); a later-clock `Env`; call counts independent of the depth; a specification that differs between the proof and a control (swept over every build).
+- `tests/citation.rs`: a reset claim under a narrower `Rst` than its citers (the comparison against the reset row, which no test reached); 14 hand-built citation shapes that `rungs` ranks `tested`; nine million cites in under five seconds.
+- `tests/closure.rs`: 400 random lists on a counter with a spare input, with narrow reset claims and step claims that cite nothing; the oracle also asserts the `inv=` rule and the domain rule on every emitted row.
+- `tests/fuzz.rs`: a stateful mode every round (each conjunct honest on one symbolic call in `period`, TRUE on the others): 300 runs, 259 refused on the build comparison, none accepted.
+- Unit tests: the forged uncited claim through every entry point, every clause of the per-row audit, the domain grammar, `Template::over` and its two refusals, the UNSAT arm of the per-conjunct controls.
+- `tests/refusal_arms.rs`: refusal arms reached through the public API: two unnamed predicates; an AND budget swept from 0 so that every place a transition obligation reads it refuses once (inside a predicate, at a derived predicate instance, at the end of the build), always `HW01`; a block claim whose invariant is over the budget. Unit tests: a graph swapped in place (the prefix check of `Miter::build`), a control candidate with another interface.
+- Coverage (llvm-cov `report`, own numbers): lines 98.28 percent, branches 96.13 percent (33 of 852 missed). `induct.rs`: lines 97.78, branches 95.79 (8 of 190); `miter.rs`: lines 98.04, branches 96.97 (2 of 66). The report takes, per function, the best single instantiation (the library as the integration tests link it, or as the unit tests build it), so an arm only a unit test can reach counts as missed there: in `induct.rs` these are the builder's own re-checks (a variable added or the graph edited through crate-private access, a missing `Rst` or `init` that `check_claim` refuses first, a replayed point of the wrong shape), each said so in a comment. Taking the union of all runs, no branch of `induct.rs` or `miter.rs` is unexecuted.
+
+### Fixed (security review of 0.2.0)
+- The job-list check bounds its own work: an invariant or bmc claim with more conjuncts than `Limits::max_conjuncts` is refused (`HW01`) by `gen`, `check` and `closure` before any row id is planned (planning builds two strings per conjunct), with the same limit `check_claim` applies when the claim runs. Test: `citation::a_job_list_whose_invariant_has_too_many_conjuncts_is_refused_before_planning` (with the guard disabled, `closure` no longer refuses the list: the test fails).
+
+### Changed
+- `Claim::inv: Option<..>` became a conjunct vector; `with_inv` still sets the first conjunct, `with_inv_conjunct` adds more. `iface` is now `K=<n>[,env=..][,inv=..][,rst=..]`.
+- `gen` no longer refuses every claim that carries an `inv` or `reset` (the unconditional slice-1 refusal): it refuses one whose citation does not close.
+- VER18 gains section 14.4 (slice 2 notes) and inline fixes in 5.3, 5.5, 8.2 and 8.8.
+
 ## [0.1.0] - issues #20800 and #20801
 
 ### Security

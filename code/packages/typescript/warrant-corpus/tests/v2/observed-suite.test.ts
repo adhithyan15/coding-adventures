@@ -8,18 +8,11 @@ import type { V2Subject } from "../../src/v2/subject.ts";
 import { makeV2Subject } from "../../src/v2/subject.ts";
 import { parseV2Binding, BindingArgumentError, type V2BindingHost } from "../../src/v2/binding.ts";
 
+import { referenceCrc16 as crc16 } from "./support.ts";
+
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../../../../../../");
 const CORPUS = join(REPO_ROOT, "code", "specs", "fixtures", "board-vm-crc-warrant-v2");
 const PREDICATES = join(REPO_ROOT, "code", "specs", "fixtures", "logic-gates-basic-warrant-v2");
-
-function crc16(input: Uint8Array): number {
-  let crc = 0xffff;
-  for (const byte of input) {
-    crc ^= byte << 8;
-    for (let bit = 0; bit < 8; bit += 1) crc = ((crc << 1) ^ ((crc & 0x8000) === 0 ? 0 : 0x1021)) & 0xffff;
-  }
-  return crc;
-}
 
 const CRC_HOST: V2BindingHost = {
   values: { Bytes: ["Uint8Array"], U16: ["number"] },

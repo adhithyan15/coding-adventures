@@ -13,3 +13,5 @@
  */
 
 export { tokenizeJSON } from "./tokenizer.js";
+/** Compiled grammar projection for explicit downstream lexer adapters. */
+export { TOKEN_GRAMMAR } from "./_grammar.js";

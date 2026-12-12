@@ -58,9 +58,16 @@ fn an_environment_restricts_the_domain_and_is_listed() {
     );
     let iface = r.rows[0].iface.as_deref().unwrap();
     assert!(iface.contains(",env="), "iface binds the environment cone");
-    // Without the invariant citation the same row renders, with the environment listed.
+    // The row with its citation fields removed still carries the invariant's digest in its
+    // iface: an assumption with no citation, which does not render.
     let mut row = r.rows[0].clone();
-    (row.inv, row.reset) = (None, None);
+    (row.inv, row.reset, row.kind) = (None, None, None);
+    let e = row.render().unwrap_err();
+    assert_eq!(e.code(), Some(Code::Hw10), "{e}");
+    assert!(e.to_string().contains("inv digest"), "{e}");
+    // The row of the same claim without the invariant renders, with the environment listed.
+    let env_part = iface.split(',').find(|p| p.starts_with("env=")).unwrap();
+    row.iface = Some(format!("K=1,{env_part}"));
     let line = row.render().unwrap();
     assert!(line.contains(" env gate/t/env-no-reset "));
 }

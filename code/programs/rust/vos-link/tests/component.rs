@@ -1794,48 +1794,6 @@ fn m2_cc08_rejects_a_manifest_reached_through_a_symlinked_parent() {
     );
 }
 
-const MKLINK_JUNCTION_COMMAND: &str = concat!(
-    "\"mklink /J \"%VOS_JUNCTION_LINK%\" \"%VOS_JUNCTION_TARGET%\"",
-    "\""
-);
-
-#[cfg(windows)]
-fn cmd_junction_path(path: &std::path::Path) -> Result<std::path::PathBuf, &'static str> {
-    let text = path.to_str().ok_or("cmd path is not valid UTF-8")?;
-    let normalized = if let Some(rest) = text.strip_prefix(r"\\?\UNC\") {
-        format!(r"\\{rest}")
-    } else if let Some(rest) = text.strip_prefix(r"\\?\") {
-        let bytes = rest.as_bytes();
-        if bytes.len() >= 3
-            && bytes[0].is_ascii_alphabetic()
-            && bytes[1] == b':'
-            && bytes[2] == b'\\'
-        {
-            rest.to_string()
-        } else {
-            return Err("unexpected Windows namespace for cmd");
-        }
-    } else {
-        if text.starts_with(r"\\.\") || text.starts_with(r"\??\") {
-            return Err("unexpected Windows namespace for cmd");
-        }
-        text.to_string()
-    };
-    if normalized.contains('"') || normalized.chars().any(char::is_control) {
-        return Err("cmd path contains a quote or control character");
-    }
-    let bytes = normalized.as_bytes();
-    let drive_rooted =
-        bytes.len() >= 3 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' && bytes[2] == b'\\';
-    let unc_rooted = normalized.starts_with(r"\\")
-        && !normalized.starts_with(r"\\?\")
-        && !normalized.starts_with(r"\\.\");
-    if !drive_rooted && !unc_rooted {
-        return Err("cmd path is not a drive-rooted or UNC path");
-    }
-    Ok(std::path::PathBuf::from(normalized))
-}
-
 #[test]
 fn mklink_command_keeps_the_s_command_envelope_and_target_quotes() {
     let bytes = MKLINK_JUNCTION_COMMAND.as_bytes();

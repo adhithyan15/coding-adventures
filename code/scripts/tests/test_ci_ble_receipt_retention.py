@@ -5,6 +5,7 @@ import hashlib
 import importlib
 import io
 import json
+import os
 import runpy
 import shutil
 import sys
@@ -457,11 +458,13 @@ class ReceiptRetentionTests(unittest.TestCase):
         def run_bad_boundary(document: object, message: str) -> None:
             boundary = self.root / f"boundary-{message.replace(' ', '-')}.json"
             write_json(boundary, document)
+            github_output = self.root / f"status-{message.replace(' ', '-')}"
             with self.subTest(message=message), self.assertRaisesRegex(retention.ReceiptError, message):
                 retention.stage(
                     self.repo, boundary, HEAD, "success",
-                    self.root / f"bad-stage-{message.replace(' ', '-')}",
+                    self.root / f"bad-stage-{message.replace(' ', '-')}", github_output,
                 )
+            self.assertFalse(github_output.exists())
 
         base_boundary = {
             "schema": retention.BOUNDARY_SCHEMA,
@@ -487,6 +490,10 @@ class ReceiptRetentionTests(unittest.TestCase):
         (nonempty_output / "existing.json").write_text("{}", encoding="utf-8")
         with self.assertRaisesRegex(retention.ReceiptError, "staging directory"):
             retention.stage(self.repo, boundary, HEAD, "success", nonempty_output)
+        empty_output = self.root / "empty-output"
+        empty_output.mkdir()
+        with self.assertRaisesRegex(retention.ReceiptError, "staging directory"):
+            retention.stage(self.repo, boundary, HEAD, "success", empty_output)
         file_output = self.root / "file-output"
         file_output.write_text("not a directory", encoding="utf-8")
         with self.assertRaisesRegex(retention.ReceiptError, "staging directory"):
@@ -498,6 +505,91 @@ class ReceiptRetentionTests(unittest.TestCase):
         with self.assertRaisesRegex(retention.ReceiptError, "exactly one fresh"):
             retention.stage(self.repo, boundary, HEAD, "success", multi_output)
         self.assertTrue((multi_output / "attempts" / second.name / "control-baseline.json").is_file())
+
+    def test_stage_claim_is_private_and_readiness_is_written_only_after_completion(self) -> None:
+        write_json(self.plan, {"affected_packages": ["rust/board-vm-bluetooth"]})
+        self.inventory()
+        self.add_attempt()
+        output_status = self.root / "github-output-stage"
+        retention.stage(
+            self.repo, self.boundary, HEAD, "success", self.output, output_status
+        )
+        self.assertEqual(self.output.stat().st_mode & 0o777, 0o700)
+        self.assertEqual(output_status.read_text(encoding="utf-8"), "upload_ready=true\n")
+
+        stale_output = self.root / "stale-stage"
+        stale_output.mkdir()
+        (stale_output / "old.json").write_text("{}", encoding="utf-8")
+        stale_status = self.root / "github-output-stale"
+        with self.assertRaisesRegex(retention.ReceiptError, "staging directory"):
+            retention.stage(
+                self.repo, self.boundary, HEAD, "success", stale_output, stale_status
+            )
+        self.assertFalse(stale_status.exists())
+
+    def test_existing_empty_stage_is_rejected_before_any_boundary_copy(self) -> None:
+        write_json(self.plan, {"affected_packages": ["rust/board-vm-bluetooth"]})
+        self.inventory()
+        self.output.mkdir()
+
+        with self.assertRaisesRegex(retention.ReceiptError, "staging directory"):
+            retention.stage(self.repo, self.boundary, HEAD, "failure", self.output)
+
+        self.assertEqual(list(self.output.iterdir()), [])
+
+    def test_boundary_copy_race_does_not_create_an_upload_ready_output(self) -> None:
+        write_json(self.plan, {"affected_packages": ["rust/board-vm-bluetooth"]})
+        self.inventory()
+        output_status = self.root / "github-output-boundary-race"
+        copy_regular = retention._copy_regular
+
+        def disappear_boundary(source: Path, destination: Path) -> bool:
+            if source == self.boundary:
+                return False
+            return copy_regular(source, destination)
+
+        with (
+            mock.patch.object(retention, "_copy_regular", side_effect=disappear_boundary),
+            self.assertRaisesRegex(retention.ReceiptError, "stage workflow boundary"),
+        ):
+            retention.stage(
+                self.repo, self.boundary, HEAD, "failure", self.output, output_status
+            )
+        self.assertFalse(output_status.exists())
+        self.assertFalse((self.output / "workflow-boundary.json").exists())
+
+    def test_untrusted_stage_parent_and_failed_readiness_write_fail_closed(self) -> None:
+        write_json(self.plan, {"affected_packages": ["rust/board-vm-bluetooth"]})
+        self.inventory()
+        real_parent = self.root / "real-parent"
+        real_parent.mkdir()
+        linked_parent = self.root / "linked-parent"
+        linked_parent.symlink_to(real_parent, target_is_directory=True)
+        with self.assertRaisesRegex(
+            retention.ReceiptError, "parent must be an existing real directory"
+        ):
+            retention.stage(
+                self.repo,
+                self.boundary,
+                HEAD,
+                "failure",
+                linked_parent / "stage",
+                self.root / "github-output-parent-link",
+            )
+        output_status = self.root / "github-output-public-stage"
+        previous_umask = os.umask(0o777)
+        try:
+            with self.assertRaisesRegex(retention.ReceiptError, "not private"):
+                retention.stage(
+                    self.repo, self.boundary, HEAD, "failure", self.output, output_status
+                )
+        finally:
+            os.umask(previous_umask)
+            if self.output.exists():
+                self.output.chmod(0o700)
+        self.assertFalse(output_status.exists())
+        with self.assertRaisesRegex(retention.ReceiptError, "cannot record upload readiness"):
+            retention._set_upload_ready(self.root)
 
     def test_cli_parser_dispatch_and_receipt_error_exit(self) -> None:
         with self.assertRaises(SystemExit) as help_exit:
@@ -521,6 +613,7 @@ class ReceiptRetentionTests(unittest.TestCase):
                     "stage", "--repo", str(self.repo), "--boundary", str(cli_boundary),
                     "--checkout-head", HEAD, "--build-outcome", "success",
                     "--output-dir", str(self.root / "cli-stage"),
+                    "--github-output", str(self.root / "cli-stage-output"),
                 ]),
                 0,
             )
@@ -620,7 +713,6 @@ class ReceiptRetentionTests(unittest.TestCase):
         outside_command = self.root / "outside-command.json"
         write_json(outside_command, {"should": "not be staged"})
         (attempt / "commands" / "002-linked.json").symlink_to(outside_command)
-        self.output.mkdir()
         retention.stage(self.repo, self.boundary, HEAD, "success", self.output)
 
         staged_attempt = self.output / "attempts" / attempt.name
@@ -713,15 +805,45 @@ class ReceiptRetentionTests(unittest.TestCase):
         write_json(self.plan, {"affected_packages": ["rust/board-vm-bluetooth"]})
         self.inventory()
         attempt = self.add_attempt()
-        retention.stage(self.repo, self.boundary, HEAD, "failure", self.output)
+        retention.stage(
+            self.repo, self.boundary, HEAD, "failure", self.output, self.github_output
+        )
         self.assertTrue((self.output / "attempts" / attempt.name / "control-baseline.json").is_file())
+        self.assertIn("upload_ready=true\n", self.github_output.read_text(encoding="utf-8"))
+
+    def test_qualification_failure_keeps_complete_diagnostic_stage_uploadable(self) -> None:
+        write_json(self.plan, {"affected_packages": ["rust/board-vm-bluetooth"]})
+        self.inventory()
+        attempt = self.add_attempt()
+        latest = json.loads((attempt / "latest.json").read_text(encoding="utf-8"))
+        latest["status"] = "FAIL"
+        write_json(attempt / "latest.json", latest)
+        output_status = self.root / "github-output-qualification-failure"
+
+        with self.assertRaisesRegex(
+            retention.ReceiptError, "not a passing native waiter control"
+        ):
+            retention.stage(
+                self.repo, self.boundary, HEAD, "success", self.output, output_status
+            )
+
+        self.assertTrue(
+            output_status.is_file(),
+            "complete safe diagnostic bytes need an upload-ready workflow output",
+        )
+        self.assertEqual(output_status.read_text(encoding="utf-8"), "upload_ready=true\n")
+        staged_latest = self.output / "attempts" / attempt.name / "latest.json"
+        self.assertEqual(staged_latest.read_bytes(), (attempt / "latest.json").read_bytes())
 
     def test_indeterminate_selection_is_not_a_no_match(self) -> None:
         self.plan.write_text("{bad json", encoding="utf-8")
         self.assertEqual(self.inventory(), "indeterminate")
         with self.assertRaisesRegex(retention.ReceiptError, "indeterminate"):
-            retention.stage(self.repo, self.boundary, HEAD, "success", self.output)
+            retention.stage(
+                self.repo, self.boundary, HEAD, "success", self.output, self.github_output
+            )
         self.assertTrue((self.output / "workflow-boundary.json").is_file())
+        self.assertIn("upload_ready=true\n", self.github_output.read_text(encoding="utf-8"))
 
     def test_valid_no_match_keeps_unrelated_build_unqualified_and_unstaged(self) -> None:
         self.assertEqual(self.inventory(), "none")
@@ -745,8 +867,11 @@ class ReceiptRetentionTests(unittest.TestCase):
         self.assertIn("--shard-index \"$MATRIX_SHARD_INDEX\"", workflow[capture:build])
         self.assertIn("steps.pr_build.outcome", workflow[stage:upload])
         self.assertIn("steps.full_build.outcome", workflow[stage:upload])
+        self.assertIn("id: ble_receipt_stage", workflow[stage:upload])
+        self.assertIn('--github-output "$GITHUB_OUTPUT"', workflow[stage:upload])
         upload_block = workflow[upload:workflow.find("\n      - name:", upload + 1)]
         self.assertIn("if: always() && runner.os == 'macOS'", upload_block)
+        self.assertIn("steps.ble_receipt_stage.outputs.upload_ready == 'true'", upload_block)
         self.assertIn(
             "uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9",
             upload_block,

@@ -206,8 +206,9 @@ fn manifest_records_hinted_domains() {
         .expect("canonical temp directory")
         .join(format!("wxf_lengths_{}.json", std::process::id()));
     std::env::set_var("WARRANT_EVIDENCE_OUT", &out);
-    harness::write_manifest_for(&outcomes).expect("write evidence manifest");
+    let manifest_result = harness::write_manifest_for(&outcomes);
     std::env::remove_var("WARRANT_EVIDENCE_OUT");
+    manifest_result.expect("write lengths evidence manifest");
     let manifest = std::fs::read_to_string(&out).expect("manifest written");
     let _ = std::fs::remove_file(&out);
     assert!(
