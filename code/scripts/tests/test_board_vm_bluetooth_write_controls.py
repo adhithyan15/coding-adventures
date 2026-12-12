@@ -29,11 +29,11 @@ from board_vm_bluetooth_write_controls import (
     PASS_MARKER,
     TEST_TARGET,
     _artifact_path,
-    _repository_root_from_script_path,
     _cargo_command,
     _control_outcome,
     _copy_closure,
     _refresh_copy_manifest,
+    _repository_root_from_script_path,
     _selected_graph,
     _verify_copy_pair,
 )
