@@ -170,6 +170,14 @@ describe("markdown pipeline", () => {
     expect(out).not.toContain("etc/passwd");
     expect(renderBlocks(prepared.blocks, context)).toBe(out);   // deterministic
   });
+  it("binds qualified grammar spans through the shared safe renderer", () => {
+    const source = '```ts\nconst value = "<ok>";\n```\n';
+    const out = renderBlocks(parseSource("code.md", source).children, { sourcePath: "code.md", pages: new Map() });
+    expect(out).toContain('<figcaption>ts</figcaption><pre tabindex="0" role="region" aria-label="ts code sample, scrolls horizontally"><code class="language-ts"><span class="syntax-keyword">const</span>');
+    expect(out).toContain('<span class="syntax-string">&quot;&lt;ok&gt;&quot;</span>');
+    expect(out).not.toContain("<script>");
+    expect(out).toContain('tabindex="0" role="region"');
+  });
 });
 
 // ─── generators, against a fixture repository ──────────────────────────

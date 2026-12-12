@@ -3,5 +3,5 @@
   "version": 1,
   "package": "typescript/forme-doc-syntax-highlighter",
   "capabilities": [],
-  "justification": "v0 interface-first stub: pure transform.  Walks a DocumentNode and replaces every CodeBlockNode with a HighlightedCodeBlockNode (same shape + `highlighted: HighlightSpan[]`).  v0 emits one `plain` token per block; the TextMate-grammar engine is deferred to v1 — that v1 will also be pure-transform (TextMate grammars are static data, not code).  No eval, no Function, no JSON.parse-reviver, no fs/network/env/shell.  Depends only on @coding-adventures/document-ast."
+  "justification": "Pure source-to-span transformation with an injected narrow tokenizer interface. The optional first-party adapter uses immutable compiled grammar projections and GrammarLexer in memory; it does not read files, access the network, environment, clocks, randomness, or processes. No host capability is required."
 }

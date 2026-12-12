@@ -4,7 +4,7 @@ Tokenizes TypeScript source code using the grammar-driven lexer approach.
 
 ## What Is This?
 
-This package is a **thin wrapper** around the generic `grammarTokenize` from the `@coding-adventures/lexer` package. It loads the `typescript.tokens` grammar file and delegates all tokenization to the generic engine.
+This package is a **thin wrapper** around the generic `grammarTokenize` from the `@coding-adventures/lexer` package. It imports committed compiled grammar projections and delegates all tokenization to the generic engine. `TOKEN_GRAMMAR_TS5_8` exposes the exact TypeScript 5.8 projection for explicit downstream adapters; no source grammar is read at runtime.
 
 ## Usage
 

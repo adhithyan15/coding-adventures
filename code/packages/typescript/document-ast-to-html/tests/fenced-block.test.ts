@@ -1,5 +1,6 @@
 import { expect, it } from "vitest";
 import { toHtml } from "../src/index.js";
+import { renderHighlightedCode } from "../src/index.js";
 import type { DocumentNode, FencedBlockNode } from "@coding-adventures/document-ast";
 const doc = (node: FencedBlockNode): DocumentNode => ({type:"document",children:[node]});
 it("renders independent literal fences without interpolating info", () => {
@@ -17,4 +18,55 @@ it("opt-in focusableCodeBlocks makes scrollable code keyboard reachable and name
     .toBe(`<pre${attrs}><code class="language-ts">x\n</code></pre>\n`);
   expect(toHtml(doc({type:"fenced_block",name:null,info:null,value:"x\n"}), { focusableCodeBlocks: true }))
     .toBe(`<pre${attrs}><code>x\n</code></pre>\n`);
+});
+it("serializes only exact closed-token annotations and preserves source text", () => {
+  const source = "const rocket = \"🚀<&\";\r\n";
+  const spans = [
+    { type: "keyword" as const, value: "const" }, { type: "plain" as const, value: " rocket = " },
+    { type: "string" as const, value: "\"🚀<&\"" }, { type: "punctuation" as const, value: ";" },
+    { type: "plain" as const, value: "\r\n" },
+  ];
+  const html = toHtml({ type: "document", children: [{ type: "fenced_block", name: "ts", info: null, value: source, highlighted: spans }] });
+  expect(html).toContain('<span class="syntax-keyword">const</span>');
+  expect(html).toContain('<span class="syntax-string">&quot;🚀&lt;&amp;&quot;</span>');
+  const codeText = html.match(/<code[^>]*>([\s\S]*?)<\/code>/)?.[1] ?? "";
+  expect(codeText.replace(/<span class="syntax-[a-z]+">|<\/span>/g, "").replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&amp;", "&").replaceAll("&quot;", '"')).toBe(source);
+  expect(new TextDecoder().decode(new TextEncoder().encode("🚀"))).toBe("🚀");
+});
+it("fails closed for mismatched, split-surrogate, hostile-class, and over-count annotations", () => {
+  const source = "🚀<script>";
+  const invalid: unknown[] = [
+    null,
+    [undefined, { type: "plain", value: source }],
+    [{ type: "keyword", value: "" }],
+    [{ type: "unknown", value: source }],
+    [{ type: "keyword", value: "<script>" }],
+    [{ type: "plain", value: "🚀" }],
+    [{ type: "plain", value: `${source}x` }],
+    [{ type: "keyword", value: "\uD83D" }, { type: "string", value: "\uDE80<script>" }],
+    [{ type: "x\"><script>", value: source }],
+    [{ get type() { throw new Error("hostile annotation"); }, value: source }],
+    Array.from({ length: 32_769 }, () => ({ type: "plain", value: "x" })),
+  ];
+  for (const highlighted of invalid) {
+    const html = toHtml({ type: "document", children: [{ type: "code_block", language: null, value: source, highlighted: highlighted as never }] });
+    expect(html).toBe(`<pre><code>${source.replaceAll("<", "&lt;").replaceAll(">", "&gt;")}</code></pre>\n`);
+  }
+});
+it("reconstructs seeded HTML text content for valid span boundaries", () => {
+  let state = 0x21010;
+  for (let index = 0; index < 96; index++) {
+    state ^= state << 13; state ^= state >>> 17; state ^= state << 5;
+    const source = `🚀 <tag attr="${state}">&\r\n`;
+    const spans = [
+      { type: "string" as const, value: "🚀 " },
+      { type: "identifier" as const, value: `<tag attr="${state}">` },
+      { type: "operator" as const, value: "&\r\n" },
+    ];
+    const rendered = renderHighlightedCode(source, spans);
+    const text = rendered.replace(/<span class="syntax-[a-z]+">|<\/span>/g, "")
+      .replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&amp;", "&").replaceAll("&quot;", '"');
+    expect(text).toBe(source);
+    expect(new TextDecoder().decode(new TextEncoder().encode(text))).toBe(source);
+  }
 });

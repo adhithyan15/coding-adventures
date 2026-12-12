@@ -58,6 +58,7 @@ import type {
   TextNode,
   LinkNode, ImageNode, AutolinkNode, RawInlineNode,
 } from "@coding-adventures/document-ast";
+import type { CodeHighlightSpan } from "@coding-adventures/document-ast";
 import { escapeHtml } from "./entities.js";
 import { normalizeUrl } from "./scanner.js";
 
@@ -261,14 +262,53 @@ function renderParagraph(node: ParagraphNode, tight: boolean, options: RenderOpt
 function renderCodeBlock(node: CodeBlockNode | FencedBlockNode, options: RenderOptions): string {
   // Full info is never HTML: only the escaped language hint enters an attribute.
   const language = node.type === "fenced_block" ? node.name : node.language;
-  const escaped = escapeHtml(node.value);
+  const content = renderHighlightedCode(node.value, node.highlighted);
   const preAttrs = options.focusableCodeBlocks === true
     ? ` tabindex="0" role="region" aria-label="Code sample, scrolls horizontally"`
     : "";
   if (language) {
-    return `<pre${preAttrs}><code class="language-${escapeHtml(language)}">${escaped}</code></pre>\n`;
+    return `<pre${preAttrs}><code class="language-${escapeHtml(language)}">${content}</code></pre>\n`;
   }
-  return `<pre${preAttrs}><code>${escaped}</code></pre>\n`;
+  return `<pre${preAttrs}><code>${content}</code></pre>\n`;
+}
+
+const CODE_TOKEN_TYPES = new Set(["plain", "keyword", "string", "number", "comment", "operator", "punctuation", "identifier", "function", "type", "constant", "tag", "attribute", "regex"]);
+const MAX_HIGHLIGHT_SPANS = 32_768;
+
+/**
+ * Serialize optional AST token metadata only when it is a valid, bounded,
+ * exact tiling of the source. Invalid annotations are rendered as plain text.
+ * The class is derived solely from the closed Document AST token vocabulary.
+ */
+export function renderHighlightedCode(source: string, spans: unknown): string {
+  try {
+    if (!Array.isArray(spans) || spans.length === 0 || spans.length > MAX_HIGHLIGHT_SPANS) return escapeHtml(source);
+    const output: string[] = [];
+    let offset = 0;
+    for (const candidate of spans) {
+      if (candidate === null || typeof candidate !== "object") return escapeHtml(source);
+      const span = candidate as Partial<CodeHighlightSpan>;
+      if (typeof span.type !== "string" || !CODE_TOKEN_TYPES.has(span.type)
+        || typeof span.value !== "string" || span.value.length === 0
+        || span.value.length > source.length - offset
+        || source.slice(offset, offset + span.value.length) !== span.value) return escapeHtml(source);
+      const end = offset + span.value.length;
+      if (splitsSurrogatePair(source, offset) || splitsSurrogatePair(source, end)) return escapeHtml(source);
+      output.push(`<span class="syntax-${span.type}">${escapeHtml(span.value)}</span>`);
+      offset = end;
+    }
+    return offset === source.length ? output.join("") : escapeHtml(source);
+  } catch {
+    // Hostile or exotic annotations must never prevent escaped source output.
+    return escapeHtml(source);
+  }
+}
+
+function splitsSurrogatePair(source: string, offset: number): boolean {
+  if (offset <= 0 || offset >= source.length) return false;
+  const before = source.charCodeAt(offset - 1);
+  const after = source.charCodeAt(offset);
+  return before >= 0xD800 && before <= 0xDBFF && after >= 0xDC00 && after <= 0xDFFF;
 }
 
 /**

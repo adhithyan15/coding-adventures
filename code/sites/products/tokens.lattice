@@ -15,6 +15,9 @@ $light-card: #ffffff;    $light-line: #c9d1cc;
 $light-accent: #a82c10;  $light-link: #0b5a8f;     $light-focus: #0b5a8f;
 $light-live: #0b5a2b;    $light-ready: #0b5a8f;    $light-proto: #7a4a00;
 $light-research: #5a2a8a; $light-spec: #4a4a4a;
+$light-syntax-keyword: #7a4a00; $light-syntax-string: #0b5a2b; $light-syntax-number: #5a2a8a;
+$light-syntax-comment: #3f4f49; $light-syntax-operator: #15231f; $light-syntax-punctuation: #15231f;
+$light-syntax-identifier: #0b5a8f;
 
 // Dark palette.
 $dark-bg: #101816;       $dark-fg: #eef3f0;        $dark-muted: #b8c6bf;
@@ -22,27 +25,39 @@ $dark-card: #18221f;     $dark-line: #34443e;
 $dark-accent: #ff9b80;   $dark-link: #8cc8f5;      $dark-focus: #8cc8f5;
 $dark-live: #7fdc9f;     $dark-ready: #8cc8f5;     $dark-proto: #f0c070;
 $dark-research: #d2aef5; $dark-spec: #c8c8c8;
+$dark-syntax-keyword: #f0c070; $dark-syntax-string: #7fdc9f; $dark-syntax-number: #d2aef5;
+$dark-syntax-comment: #b8c6bf; $dark-syntax-operator: #eef3f0; $dark-syntax-punctuation: #eef3f0;
+$dark-syntax-identifier: #8cc8f5;
 
-// One scheme = the twelve colour tokens.  Light and dark differ only in the
-// values handed to this mixin, so a token can never be added to one scheme
-// and forgotten in the other.
+// One scheme contains both the site and syntax token palettes. Light and dark
+// differ only in the values handed to this mixin, so a token cannot be added
+// to one scheme and forgotten in the other.
 @mixin scheme($bg, $fg, $muted, $card, $line, $accent, $link, $focus,
-              $live, $ready, $proto, $research, $spec) {
+              $live, $ready, $proto, $research, $spec,
+              $syntax-keyword, $syntax-string, $syntax-number, $syntax-comment,
+              $syntax-operator, $syntax-punctuation, $syntax-identifier) {
   --bg: $bg; --fg: $fg; --muted: $muted; --card: $card; --line: $line;
   --accent: $accent; --link: $link; --focus: $focus;
   --live: $live; --ready: $ready; --proto: $proto; --research: $research; --spec: $spec;
+  --syntax-keyword: $syntax-keyword; --syntax-string: $syntax-string; --syntax-number: $syntax-number;
+  --syntax-comment: $syntax-comment; --syntax-operator: $syntax-operator;
+  --syntax-punctuation: $syntax-punctuation; --syntax-identifier: $syntax-identifier;
 }
 
 :root {
   @include scheme($light-bg, $light-fg, $light-muted, $light-card, $light-line,
     $light-accent, $light-link, $light-focus,
-    $light-live, $light-ready, $light-proto, $light-research, $light-spec);
+    $light-live, $light-ready, $light-proto, $light-research, $light-spec,
+    $light-syntax-keyword, $light-syntax-string, $light-syntax-number, $light-syntax-comment,
+    $light-syntax-operator, $light-syntax-punctuation, $light-syntax-identifier);
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
     @include scheme($dark-bg, $dark-fg, $dark-muted, $dark-card, $dark-line,
       $dark-accent, $dark-link, $dark-focus,
-      $dark-live, $dark-ready, $dark-proto, $dark-research, $dark-spec);
+      $dark-live, $dark-ready, $dark-proto, $dark-research, $dark-spec,
+      $dark-syntax-keyword, $dark-syntax-string, $dark-syntax-number, $dark-syntax-comment,
+      $dark-syntax-operator, $dark-syntax-punctuation, $dark-syntax-identifier);
   }
 }

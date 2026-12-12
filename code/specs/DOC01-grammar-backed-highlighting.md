@@ -25,11 +25,14 @@ parse. Lexically incomplete or rejected input falls back to plain text.
 ## Source contract and limits
 
 The registry returns token/trivia ranges in UTF-16 source offsets, with a closed
-presentation classification. The highlighter validates safe integer bounds,
-ordering, non-overlap and token count, fills unclassified gaps with plain source,
-and slices the ORIGINAL string. Decoded token values must never become displayed
-source. Concatenating spans must equal the original string exactly, including
-CRLF, tabs, escapes, comments, Unicode and trailing trivia.
+presentation classification. The first-party GrammarLexer enforces the token
+ceiling, including EOF; injected tokenizers receive that ceiling as part of the
+contract. The highlighter independently validates safe integer bounds,
+ordering, non-overlap, range and emitted-span counts, fills unclassified gaps
+with plain source, and slices the ORIGINAL string. Range boundaries may not
+bisect a valid UTF-16 surrogate pair. Decoded token values must never become
+displayed source. Concatenating spans must equal the original string exactly,
+including CRLF, tabs, escapes, comments, Unicode and trailing trivia.
 
 Default ceilings: 65,536 UTF-16 code units per block, 16,384 lexical tokens
 (including EOF), and 32,768 ranges including trivia. Oversize, malformed ranges,
@@ -42,8 +45,9 @@ Document AST owns the optional backend-neutral span/type contract below Forme.
 The highlighter preserves existing block metadata and recognises both legacy
 code blocks and TE04 fenced blocks, including nested lists and blockquotes.
 HTML rendering accepts only the closed type set, nonempty string spans, a bounded
-span count and exact source tiling. Invalid annotations fall back to escaped
-source. Every value is HTML escaped; class names come only from the closed set.
+span count and exact source tiling without splitting surrogate pairs. Invalid or
+throwing annotations fall back to escaped source. Every value is HTML escaped;
+class names come only from the closed set.
 Neither language hints nor token types may inject HTML or CSS.
 
 ## Products consumer and Lattice styling

@@ -133,6 +133,12 @@ This package is the foundation of a three-package pipeline:
 
 Exports the distinct readonly `FencedBlockNode` (`type`, `name`, `info`, `value`) in `BlockNode`. Legacy `CodeBlockNode` remains available for indented code and existing CommonMark/AsciiDoc producers.
 
+Both code node types can carry optional `highlighted: CodeHighlightSpan[]`
+metadata. Each nonempty span is a source slice with a closed `CodeTokenType`;
+consuming renderers must validate exact source tiling, reject invalid annotations,
+and escape span text before emitting markup. The annotation is optional so
+existing producers and non-HTML backends can ignore it.
+
 See [TE04](../../../specs/TE04-gfm-extensions.md) for normalization,
 source retention, compatibility and validation boundaries. Run package-local
 `npm run build` when supplied and `npm test -- --coverage` after installing

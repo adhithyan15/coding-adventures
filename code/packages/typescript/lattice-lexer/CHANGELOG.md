@@ -4,6 +4,11 @@ All notable changes to this package will be documented in this file.
 
 ## Unreleased
 
+### Changed
+
+- Exported the compiled `TOKEN_GRAMMAR` projection for explicit downstream
+  adapters.
+
 ### Fixed
 
 - Tokens now carry `startOffset`/`endOffset` (the lexer is created with

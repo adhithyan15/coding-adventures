@@ -1,54 +1,4 @@
-/**
- * highlighter.ts — DocumentNode → DocumentNode with `highlighted` spans
- * attached to every code block.
- *
- * =============================================================================
- * WHY A STUB IN v0?
- * =============================================================================
- *
- * A real TextMate-style syntax highlighter — the kind VS Code, Atom,
- * and Sublime ship — is THOUSANDS of lines of code that wouldn't get
- * meaningfully reviewed inside a single PR cycle.  It needs:
- *
- *   - A non-trivial grammar interpreter (TextMate uses Oniguruma
- *     regex with begin/end/while/captures/patterns; the spec runs
- *     to dozens of pages).
- *   - A grammar bundle per language (TypeScript's is ~3000 lines
- *     of JSON).
- *   - A theme system (TextMate themes map scope selectors to
- *     colours via a `tmTheme` plist file).
- *   - A scope-stack tokeniser that handles nested constructs
- *     correctly (a comment inside a string inside a template
- *     literal).
- *
- * That's a ~v1 effort.  What v0 ships is the TYPE-LEVEL CONTRACT
- * downstream consumers (HTML renderer, page-shell) can write against
- * RIGHT NOW, so v1 can swap in the real engine without rippling
- * type changes across the rest of the pipeline.
- *
- * =============================================================================
- * THE STUB's BEHAVIOUR
- * =============================================================================
- *
- * For every `CodeBlockNode` in the input document:
- *
- *   1. Recurse into blockquote / list / list_item / task_item
- *      containers (same as `forme-doc-code-block-decorator`).
- *   2. Replace the code block with a `HighlightedCodeBlockNode`
- *      that:
- *        - Preserves every existing field (object spread, so a
- *          `DecoratedCodeBlockNode` stays decorated).
- *        - Adds `highlighted: [{ type: "plain", value: block.value }]`.
- *
- * Edge case: an empty `value` (`""`) gets `highlighted: []` rather
- * than a span with an empty value.  Spans must always have non-empty
- * `value` to satisfy the v1 tiling invariant cleanly.
- *
- * Non-code, non-container blocks pass through by reference.
- *
- * @module highlighter
- */
-
+/** DOC01: source-preserving highlighting with an explicitly injected tokenizer. */
 import type {
   DocumentNode,
   BlockNode,
@@ -66,6 +16,7 @@ import type {
   HighlightedFencedBlockNode,
   HighlightSpan,
   HighlightOptions,
+  HighlightResult,
 } from "./types.js";
 
 // ─────────────────────────────────────────────────────────────────────
@@ -76,12 +27,11 @@ import type {
  * Walk a `DocumentNode` and attach a `highlighted` span sequence to
  * every code block.
  *
- * v0 stub: emits a single `plain` span per block (or an empty array
- * for empty blocks).  v1 will swap in a real TextMate-grammar engine
- * without changing this signature.
+ * Tokenization is optional and explicitly injected. Unsupported languages,
+ * rejected input, and absent adapters remain source-preserving plain text.
  *
  * @param doc - The input DocumentNode.
- * @param options - Reserved for v1; v0 accepts but ignores.
+ * @param options - Optional tokenizer and presentation configuration.
  * @returns A new DocumentNode with every `CodeBlockNode` replaced by
  *          a `HighlightedCodeBlockNode`.
  */
@@ -89,31 +39,75 @@ export function highlightCodeBlocks(
   doc: DocumentNode,
   options: HighlightOptions = {},
 ): DocumentNode {
-  // Touch `options` so future evolutions can lint for unused params
-  // without a dead-code warning blocking this call.  v0 has no
-  // option-driven behaviour.
-  void options;
   return {
     type: "document",
-    children: doc.children.map((child) => walkBlock(child)),
+    children: doc.children.map((child) => walkBlock(child, options)),
   };
 }
 
 /**
  * Stand-alone helper for callers who already have the raw code
- * string and just want the span array (no AST involved).  Useful
- * for unit tests, CLI tools, or other transforms that want to embed
- * v0's stub behaviour without wrapping/unwrapping nodes.
+ * string and just want the span array (no AST involved).
  *
  * @param value - The raw code text.
- * @param language - Reserved for v1; v0 ignores.
- * @returns A single-element span array `[{ type: "plain", value }]`,
- *          or `[]` if `value` is empty.
+ * @param language - Optional language hint; unsupported names remain plain.
+ * @returns Source-preserving spans, or `[]` if `value` is empty.
  */
-export function highlight(value: string, language: string | null = null): HighlightSpan[] {
-  void language;
-  if (value.length === 0) return [];
-  return [{ type: "plain", value }];
+export const MAX_SOURCE_UNITS = 65_536;
+export const MAX_TOKENS = 16_384;
+export const MAX_RANGES = 32_768;
+
+/** Never display token.value: grammar engines may decode escape spelling. */
+export function highlightDetailed(value: string, language: string | null = null, options: HighlightOptions = {}): HighlightResult {
+  const plain = (reason: HighlightResult["reason"]): HighlightResult => ({
+    spans: value.length === 0 ? [] : [{ type: "plain", value }], reason,
+  });
+  if (value.length === 0) return plain("empty");
+  if (value.length > MAX_SOURCE_UNITS) return plain("source-limit");
+  if (options.tokenizer === undefined) return plain("no-tokenizer");
+  if (language === null || language.length > 64) return plain("unsupported");
+  try {
+    const ranges = options.tokenizer.tokenize(value, language.trim().toLowerCase(), MAX_TOKENS);
+    if (ranges === null) return plain("unsupported");
+    if (!Array.isArray(ranges) || ranges.length > MAX_RANGES) return plain("invalid-ranges");
+    const spans: HighlightSpan[] = [];
+    let offset = 0;
+    for (const range of ranges) {
+      if (range === null || typeof range !== "object"
+        || !Number.isSafeInteger(range.start) || !Number.isSafeInteger(range.end)
+        || range.start < offset || range.end <= range.start || range.end > value.length
+        || splitsSurrogatePair(value, range.start) || splitsSurrogatePair(value, range.end)
+        || !TOKEN_TYPES.has(range.type)) return plain("invalid-ranges");
+      if (range.start > offset) {
+        if (spans.length >= MAX_RANGES) return plain("invalid-ranges");
+        spans.push({ type: "plain", value: value.slice(offset, range.start) });
+      }
+      if (spans.length >= MAX_RANGES) return plain("invalid-ranges");
+      spans.push({ type: range.type, value: value.slice(range.start, range.end) });
+      offset = range.end;
+    }
+    if (offset < value.length) {
+      if (spans.length >= MAX_RANGES) return plain("invalid-ranges");
+      spans.push({ type: "plain", value: value.slice(offset) });
+    }
+    return { spans, reason: "highlighted" };
+  } catch {
+    // Diagnostics are stable codes, never raw exception/source text.
+    return plain("lexer-rejected");
+  }
+}
+
+const TOKEN_TYPES = new Set(["plain", "keyword", "string", "number", "comment", "operator", "punctuation", "identifier", "function", "type", "constant", "tag", "attribute", "regex"]);
+
+function splitsSurrogatePair(source: string, offset: number): boolean {
+  if (offset <= 0 || offset >= source.length) return false;
+  const before = source.charCodeAt(offset - 1);
+  const after = source.charCodeAt(offset);
+  return before >= 0xD800 && before <= 0xDBFF && after >= 0xDC00 && after <= 0xDFFF;
+}
+
+export function highlight(value: string, language: string | null = null, options: HighlightOptions = {}): HighlightSpan[] {
+  return [...highlightDetailed(value, language, options).spans];
 }
 
 // ─────────────────────────────────────────────────────────────────────
@@ -121,56 +115,56 @@ export function highlight(value: string, language: string | null = null): Highli
 // so the pipeline stays consistent.
 // ─────────────────────────────────────────────────────────────────────
 
-function walkBlock(block: BlockNode): BlockNode {
+function walkBlock(block: BlockNode, options: HighlightOptions): BlockNode {
   switch (block.type) {
     case "fenced_block":
     case "code_block":
-      return decorate(block);
+      return decorate(block, options);
     case "blockquote":
-      return walkBlockquote(block);
+      return walkBlockquote(block, options);
     case "list":
-      return walkList(block);
+      return walkList(block, options);
     case "list_item":
-      return walkListItem(block);
+      return walkListItem(block, options);
     case "task_item":
-      return walkTaskItem(block);
+      return walkTaskItem(block, options);
     default:
       return block;
   }
 }
 
-function walkBlockquote(node: BlockquoteNode): BlockquoteNode {
-  return { type: "blockquote", children: node.children.map(walkBlock) };
+function walkBlockquote(node: BlockquoteNode, options: HighlightOptions): BlockquoteNode {
+  return { type: "blockquote", children: node.children.map(child => walkBlock(child, options)) };
 }
 
-function walkList(node: ListNode): ListNode {
+function walkList(node: ListNode, options: HighlightOptions): ListNode {
   return {
     type: "list",
     ordered: node.ordered,
     start: node.start,
     tight: node.tight,
-    children: node.children.map(walkListChild),
+    children: node.children.map(child => walkListChild(child, options)),
   };
 }
 
-function walkListChild(child: ListChildNode): ListChildNode {
-  return child.type === "task_item" ? walkTaskItem(child) : walkListItem(child);
+function walkListChild(child: ListChildNode, options: HighlightOptions): ListChildNode {
+  return child.type === "task_item" ? walkTaskItem(child, options) : walkListItem(child, options);
 }
 
-function walkListItem(node: ListItemNode): ListItemNode {
-  return { type: "list_item", children: node.children.map(walkBlock) };
+function walkListItem(node: ListItemNode, options: HighlightOptions): ListItemNode {
+  return { type: "list_item", children: node.children.map(child => walkBlock(child, options)) };
 }
 
-function walkTaskItem(node: TaskItemNode): TaskItemNode {
+function walkTaskItem(node: TaskItemNode, options: HighlightOptions): TaskItemNode {
   return {
     type: "task_item",
     checked: node.checked,
-    children: node.children.map(walkBlock),
+    children: node.children.map(child => walkBlock(child, options)),
   };
 }
 
 // ─────────────────────────────────────────────────────────────────────
-// The stub's core
+// Block annotation
 // ─────────────────────────────────────────────────────────────────────
 
 /**
@@ -178,12 +172,12 @@ function walkTaskItem(node: TaskItemNode): TaskItemNode {
  * (including subtypes like `DecoratedCodeBlockNode` — the spread
  * preserves their added fields).
  */
-function decorate(block: CodeBlockNode | FencedBlockNode): HighlightedCodeBlockNode | HighlightedFencedBlockNode {
+function decorate(block: CodeBlockNode | FencedBlockNode, options: HighlightOptions): HighlightedCodeBlockNode | HighlightedFencedBlockNode {
   return {
     // Preserve every field on the input node (incl. decorator fields
     // like `copyable`, `languageLabel`, `filename`, `lineNumbers`).
     ...block,
     // Add (or overwrite) the highlighted span sequence.
-    highlighted: highlight(block.value, block.type === "fenced_block" ? block.name : block.language),
+    highlighted: highlight(block.value, block.type === "fenced_block" ? block.name : block.language, options),
   };
 }

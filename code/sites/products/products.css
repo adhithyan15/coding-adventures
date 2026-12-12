@@ -243,3 +243,12 @@ figure.diagram { margin: 1.25rem 0; min-width: 0; max-width: 100%; }
 .diagram-source summary:focus-visible, details.diagram-relations summary:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
 .diagram-note { border-left: 4px solid var(--accent); background: var(--card); padding: 0.6rem 1rem; border-radius: 0 6px 6px 0; margin: 0.5rem 0 1rem; }
 @media print { .diagram-scroll { overflow: visible; } .diagram-scroll img { max-width: 100%; } }
+/* Closed, source-preserving DOC01 token vocabulary. Theme values live in
+   tokens.lattice and are sliced into a page only when its spans use them. */
+.syntax-keyword { color: var(--syntax-keyword); }
+.syntax-string { color: var(--syntax-string); }
+.syntax-number { color: var(--syntax-number); }
+.syntax-comment { color: var(--syntax-comment); }
+.syntax-operator { color: var(--syntax-operator); }
+.syntax-punctuation { color: var(--syntax-punctuation); }
+.syntax-identifier { color: var(--syntax-identifier); }

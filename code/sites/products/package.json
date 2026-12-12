@@ -22,6 +22,7 @@
   "dependencies": {
     "@coding-adventures/document-ast": "file:../../packages/typescript/document-ast",
     "@coding-adventures/document-ast-to-html": "file:../../packages/typescript/document-ast-to-html",
+    "@coding-adventures/forme-doc-syntax-highlighter": "file:../../packages/typescript/forme-doc-syntax-highlighter",
     "@coding-adventures/forme-doc-heading-anchors": "file:../../packages/typescript/forme-doc-heading-anchors",
     "@coding-adventures/forme-emit-site-fs": "file:../../packages/typescript/forme-emit-site-fs",
     "@coding-adventures/forme-identity": "file:../../packages/typescript/forme-identity",
