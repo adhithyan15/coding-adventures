@@ -1327,12 +1327,33 @@ manifest. It fixes the expected implementation package/module, Rust marker,
 trait, associated state and ghost image types; Warrant package and logical
 spec path; concrete `Impl` record and ordered fields; `inv_impl(Impl)` model
 and exact raw body span; canonical initializer; ordered paired step roles;
-and operation-to-export bindings. The optional configuration descriptor also
-fixes the contract package/path and identity, expected raw `contract.vos`
+and operation-to-export bindings. For every required role, the descriptor's
+`operation` MUST resolve in the exact parsed binding manifest to an ordinary
+export whose name equals that role's pinned `export`. The adapter MUST perform
+this operation-to-export equality check for every role before checking the
+pinned source body or returning a reviewed match; a same-snapshot binding to a
+sibling wrapper MUST NOT satisfy the role merely because that sibling's source
+body exists. The optional configuration descriptor also fixes the contract
+package/path and identity, expected raw `contract.vos`
 digest, key/value, direct getter operation/export, trait receiver/associated
 constant, and typed literal example identity. Unknown, duplicate,
 missing-required, or contradictory descriptor fields MUST refuse. Input
 manifest data MUST NOT select or redefine the expected descriptor.
+
+Every selected reviewed descriptor MUST also pin the exact typed implementation
+kind (`production`, `reference`, or `any`) and the canonical ordered list of
+component obligations. These are descriptor fields, independent of the
+optional configuration pin. Selecting a descriptor requires a captured
+dependency snapshot and exact equality with the component kind and ordered
+obligation list validated from those captured bytes against the captured
+contract. A missing snapshot, different kind, or different valid obligation
+list MUST refuse before any configuration label is considered. Generic E8b
+host-snapshot validation remains dependency-optional; this requirement applies
+only when matching a reviewed VOS descriptor. This comparison does not change
+GD02/GD05 admission, infer compiled behavior, or increase assurance strength.
+The reviewed-match fingerprint MUST include the expected kind and the
+obligation count and ordered canonical tier names in a length-delimited v2
+record. Generic host and dependency fingerprints remain unchanged.
 
 `inv_impl(Impl)` is a concrete implementation predicate and MUST remain
 distinct from the abstract contract invariant `inv(M)`. For example, a
@@ -1429,8 +1450,11 @@ field order/type, wrong role or export binding, split answer/image exports,
 second trait call, old-state or reconstructed successor, incomplete or
 reordered image fields, wrong getter receiver/binding, contract/config digest
 mismatch, altered typed literal/example identity, missing registered example,
-or nonpassing selected parent. A sibling observation MUST NOT donate a role or
-configuration witness. Include a getter example without B1/B2 counters and
+or nonpassing selected parent. Role-binding controls MUST include a missing
+role operation, a wrong export, and a binding to a sibling wrapper whose source
+body is present; the last case MUST be refused by the operation-to-export join,
+not only by source-body absence. A sibling observation MUST NOT donate a role
+or configuration witness. Include a getter example without B1/B2 counters and
 assert that the result carries no invented `A`/`C`; retain full
 `ca-assurance-report --check` sidecar refusals independently of D171b status.
 
