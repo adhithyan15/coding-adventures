@@ -45,6 +45,7 @@ def copy_working_set(destination: Path) -> None:
         *(projection.path for projection in sync.PROJECTIONS),
         *(path for path, _pattern in sync.DIGEST_PINS),
         *(path for path, _pattern in sync.REGISTRY_DIGEST_PINS),
+        *(path for path, _pattern, _metric in sync.NATIVE_COUNT_PINS),
         *sync.REGISTRY_BYTE_COPIES,
         sync.LUA_REGISTRY_PROJECTION,
         *(embed.path for embed in sync.GENERATED_EMBEDS),
@@ -162,6 +163,138 @@ class SyncBoundaryTests(unittest.TestCase):
         self.assertIn(
             (self.root / sync.FIXTURE_PATH).read_text("utf-8").rstrip("\n"), csharp
         )
+
+    def test_new_boundary_updates_all_derived_count_pins(self) -> None:
+        fixture_path = self.root / sync.FIXTURE_PATH
+        fixture = load_boundary(self.root)
+        fixture["boundaries"].append(
+            {
+                "id": "repository-source-input-count-pin-regression",
+                "input_origin": "repository",
+                "applies_to": {
+                    "exact_roots": ["code/packages/go/zz-count-pin-regression"],
+                    "descendant_roots": [],
+                    "excluded_roots": [],
+                },
+                "inputs": [
+                    {
+                        "path": "code/specs/fixtures/build-tool-v1/"
+                        "count-pin-regression-input.json",
+                        "role": "cross_package_exact",
+                    }
+                ],
+                "reason": "A unique synthetic input exercises every derived row count.",
+                "owner": "build-tool-shared-and-generated-boundary-source-input-contract",
+            }
+        )
+        fixture["boundaries"].sort(key=lambda entry: entry["id"].encode("utf-8"))
+        fixture_path.write_text(sync._dump(fixture), encoding="utf-8", newline="\n")
+
+        expected = runner._validate_repository_source_input_boundary(
+            fixture,
+            runner.load_document(self.root / sync.SCHEMA_PATH),
+            runner.load_document(self.root / sync.REGISTRY_PATH),
+        )
+        expected_paths = len(
+            {
+                item["path"]
+                for boundary in fixture["boundaries"]
+                for item in boundary["inputs"]
+            }
+        )
+        expected_boundary_count = expected["boundary_count"]
+        expected_input_count = expected["input_count"]
+        self.assertEqual(self.invoke()[0], 0)
+
+        swift = (
+            self.root
+            / next(
+                path
+                for path, _pattern, metric in sync.NATIVE_COUNT_PINS
+                if path.suffix == ".swift"
+            )
+        ).read_text("utf-8")
+        self.assertRegex(
+            swift,
+            rf"#expect\(checked\.boundaries\.count == {expected_boundary_count}\)",
+        )
+        self.assertRegex(
+            swift,
+            rf"#expect\(checked\.boundaries\.flatMap\(\\\.inputs\)"
+            rf"\.count == {expected_input_count}\)",
+        )
+        self.assertRegex(
+            swift,
+            rf"#expect\(Set\(checked\.boundaries\.flatMap\(\\\.inputs\)"
+            rf"\.map\(\\\.path\)\)\.count == {expected_paths}\)",
+        )
+        csharp = (
+            self.root
+            / next(
+                path
+                for path, _pattern, metric in sync.NATIVE_COUNT_PINS
+                if path.suffix == ".cs"
+            )
+        ).read_text("utf-8")
+        self.assertRegex(
+            csharp,
+            rf"Assert\.Equal\({expected_boundary_count},\s*checkedBoundary"
+            rf"\.RootElement\.GetProperty\(\"boundaries\"\)\.GetArrayLength\(\)\);",
+        )
+        corpus = (self.root / sync.PYTHON_TEST_PATH).read_text("utf-8")
+        self.assertIn(
+            'summary["repository_source_boundary_count"], '
+            f"{expected_boundary_count})",
+            corpus,
+        )
+        self.assertIn(
+            'summary["repository_source_input_count"], '
+            f"{expected_input_count})",
+            corpus,
+        )
+        self.assertIn(
+            f'"boundary_count": {expected_boundary_count},', corpus
+        )
+        self.assertIn(f'"input_count": {expected_input_count},', corpus)
+        self.assertIn(f'"scope_count": {expected["scope_count"]},', corpus)
+        self.assertIn(
+            f'"authorization_count": {expected["authorization_count"]},', corpus
+        )
+        new_digest = runner.repository_source_input_boundary_digest(
+            load_boundary(self.root)
+        )
+        self.assertEqual(self.pinned_digests(), {new_digest})
+        for path, _pattern in sync.DIGEST_PINS:
+            self.assertIn(new_digest, (self.root / path).read_text("utf-8"), path)
+        for projection in sync.PROJECTIONS:
+            self.assertIn(
+                "repository-source-input-count-pin-regression",
+                (self.root / projection.path).read_text("utf-8"),
+            )
+        after_first = snapshot(self.root)
+        code, out, _err = self.invoke()
+        self.assertEqual(code, 0)
+        self.assertIn("nothing to do", out)
+        self.assertEqual(snapshot(self.root), after_first)
+
+    def test_native_count_pins_fail_closed_when_missing_or_duplicated(self) -> None:
+        for path, pattern, _metric in sync.NATIVE_COUNT_PINS:
+            target = self.root / path
+            original = target.read_text("utf-8")
+            match = re.search(pattern, original)
+            self.assertIsNotNone(match, path)
+            assert match is not None
+            for state in ("missing", "duplicated"):
+                with self.subTest(path=path, state=state):
+                    if state == "missing":
+                        changed = original[: match.start()] + original[match.end() :]
+                    else:
+                        changed = original + "\n" + match.group(0) + "\n"
+                    target.write_text(changed, encoding="utf-8", newline="\n")
+                    self.assert_refuses_without_writing(
+                        "expected exactly one match of the pinned-format pattern"
+                    )
+            target.write_text(original, encoding="utf-8", newline="\n")
 
     def test_removed_root_is_dropped(self) -> None:
         dropped = self.discovered[TS_BOUNDARY].pop()
@@ -369,12 +502,44 @@ class SyncBoundaryTests(unittest.TestCase):
         self.assertIn("outside the repository", err)
 
     def test_write_is_atomic_and_leaves_no_temporary_files(self) -> None:
-        self.add_root()
-        self.assertEqual(self.invoke()[0], 0)
-        leftovers = [p for p in self.root.rglob(".*") if p.is_file()]
-        self.assertEqual(leftovers, [])
-        mode = (self.root / sync.FIXTURE_PATH).stat().st_mode & 0o777
-        self.assertEqual(mode, (REAL / sync.FIXTURE_PATH).stat().st_mode & 0o777)
+        requested_modes = (0o600, 0o644) if os.name == "posix" else (None,)
+        for requested_mode in requested_modes:
+            with self.subTest(requested_mode=requested_mode):
+                temporary = tempfile.TemporaryDirectory()
+                self.addCleanup(temporary.cleanup)
+                root = Path(temporary.name)
+                copy_working_set(root)
+                for scan_root in sync.SCAN_ROOTS:
+                    (root / scan_root).mkdir(parents=True, exist_ok=True)
+                discovered = {
+                    RUST_BOUNDARY: roots_of(root, RUST_BOUNDARY),
+                    TS_BOUNDARY: roots_of(root, TS_BOUNDARY),
+                }
+                new_root = "code/packages/rust/aaa-new-crate"
+                discovered[RUST_BOUNDARY] = sorted(
+                    [*discovered[RUST_BOUNDARY], new_root],
+                    key=lambda path: path.encode("utf-8"),
+                )
+                target = root / sync.FIXTURE_PATH
+                self.assertNotIn(new_root, roots_of(root, RUST_BOUNDARY))
+                if requested_mode is not None:
+                    target.chmod(requested_mode)
+                    actual_mode = target.stat().st_mode & 0o777
+                    self.assertEqual(actual_mode, requested_mode)
+                before_mode = target.stat().st_mode & 0o777
+                code = sync.run(
+                    [],
+                    root,
+                    discover=lambda _root: {
+                        key: list(value) for key, value in discovered.items()
+                    },
+                )
+                self.assertEqual(code, 0)
+                self.assertIn(new_root, roots_of(root, RUST_BOUNDARY))
+                after_mode = target.stat().st_mode & 0o777
+                self.assertEqual(after_mode, before_mode)
+                leftovers = [path for path in root.rglob(".*") if path.is_file()]
+                self.assertEqual(leftovers, [])
 
     def test_apply_replaces_a_swapped_in_symlink_instead_of_following_it(self) -> None:
         self.add_root()

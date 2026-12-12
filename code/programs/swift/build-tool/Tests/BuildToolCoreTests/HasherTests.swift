@@ -317,12 +317,12 @@ struct HasherTests {
         )
 
         #expect(checkedObject.isEqual(productionObject))
-        #expect(checked.boundaries.count == 46)
-        #expect(checked.boundaries.flatMap(\.inputs).count == 61)
-        #expect(Set(checked.boundaries.flatMap(\.inputs).map(\.path)).count == 52)
+        #expect(checked.boundaries.count == 47)
+        #expect(checked.boundaries.flatMap(\.inputs).count == 62)
+        #expect(Set(checked.boundaries.flatMap(\.inputs).map(\.path)).count == 53)
         #expect(
             Hasher.repositorySourceInputBoundaryDigest
-                == "a56059c7ee12333cf1ff88cc7fb4ac692260592578cbce7bfb7a71c7cacb1932"
+                == "4f97526530a9dd925afa21104068ad86040c6b3c5173e26fbc62259a13337406"
         )
         #expect(
             try Hasher.canonicalRepositorySourceInputBoundaryDigest(from: checkedData)

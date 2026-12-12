@@ -109,6 +109,8 @@ var mosaicRepositoryGlobs = []string{
 
 // Declared input path sets, one per predicate in this file. They mirror the
 // predicates exactly (see TestRepositoryInputPathsAgreeWithPredicates).
+const caAssuranceCompileInputPath = "code/specs/data/weakness-registry-v1.json"
+
 var (
 	nativePerlBuildPaths = []string{
 		"code/scripts/check-perl-extension-windows.ps1",
@@ -501,6 +503,10 @@ var (
 		"code/specs/fixed-point.warrant",
 	}...), rustWorkspaceCargoInputs...)
 	fixedPointReporterTreePaths  = append(append([]string{}, fixedPointSourceTreePaths...), fixedPointEvidenceTreePaths...)
+	// caAssuranceCompileInputPaths is the exact registry file compiled into
+	// rust/ca-assurance-report by include_str!. Runtime lane loading is a
+	// separate reader contract and is intentionally not broadened here.
+	caAssuranceCompileInputPaths = []string{caAssuranceCompileInputPath}
 	fixedPointWarrantIRTreePaths = append([]string{}, fixedPointSourceTreePaths...)
 	fixedPointReporterInputs     = append(append([]string{}, fixedPointReporterFileInputs...), fixedPointReporterTreePaths...)
 	fixedPointWarrantIRInputs    = append(append([]string{}, fixedPointWarrantIRFileInputs...), fixedPointWarrantIRTreePaths...)
@@ -3046,9 +3052,9 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 	{
 		name:      "rust/ca-assurance-report",
 		language:  "rust",
-		inputs:    "the Warrant lane inputs plus fixed-point package evidence consumed by its assurance sandbox",
+		inputs:    "the Warrant lane inputs, fixed-point evidence and compiled weakness registry consumed by its assurance sandbox",
 		matches:   isFixedPointReporterInput,
-		paths:     append(append([]string{}, warrantAssurancePaths...), fixedPointReporterInputs...),
+		paths:     caAssuranceReporterRepositoryInputs(),
 		treePaths: fixedPointReporterTreePaths,
 	},
 	{
@@ -3846,9 +3852,25 @@ func isUnderExactInputTree(changed, root string) bool {
 	return changed == root || strings.HasPrefix(changed, root+"/")
 }
 
+func caAssuranceReporterFileInputs() []string {
+	inputs := append([]string{}, warrantAssurancePaths...)
+	inputs = append(inputs, caAssuranceCompileInputPaths...)
+	return append(inputs, fixedPointReporterFileInputs...)
+}
+
+func caAssuranceReporterRepositoryInputs() []string {
+	inputs := caAssuranceReporterFileInputs()
+	return append(inputs, fixedPointReporterTreePaths...)
+}
+
+func isCaAssuranceCompileInput(changed string) bool {
+	return changed == caAssuranceCompileInputPath
+}
+
 func isFixedPointReporterInput(changed string) bool {
 	return isWarrantAssuranceInput(changed) || isFixedPointPackageFile(changed) ||
-		changed == "code/specs/fixed-point.warrant" || isRustWorkspaceCargoInput(changed)
+		changed == "code/specs/fixed-point.warrant" || isRustWorkspaceCargoInput(changed) ||
+		isCaAssuranceCompileInput(changed)
 }
 
 func isFixedPointWarrantIRInput(changed string) bool {

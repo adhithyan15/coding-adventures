@@ -97,6 +97,56 @@ keyed; the export lists it with `"repo_inputs_unknown": true`, and Kiln marks
 every package whose closure contains it `uncacheable` (reason
 `unknown-repo-inputs:<name>`).
 
+## 2.1 Compile-time repository includes
+
+A Rust `include_str!` or `include_bytes!` may read a repository file outside
+its Cargo package at compile time. Cargo's dependency graph does not represent
+that external source file, and the legacy source collector does not infer it
+from the macro. Register the exact path as a repository input for the package
+that compiles it, so the same path drives package selection, its own-input hash,
+and the `repo_inputs` export. Do not add it to consumers that only share its
+format or use another independent input contract. Keep compile-time includes
+distinct in the documentation and tests from runtime readers: both need
+correct routing, but one does not prove the other's behavior.
+
+The production `rust/ca-assurance-report` crate embeds
+`code/specs/data/weakness-registry-v1.json` through
+`WeaknessRegistry::embedded()`. This exact file is therefore an external
+compile-time input to that crate. The crate's CLI also tries the same canonical
+repository path at runtime before falling back to the embedded snapshot; that
+runtime read is a second read path to the same file, not a new consumer relation.
+Add the path only to `rust/ca-assurance-report`, preserving its existing Warrant
+and fixed-point inputs. The changed/deleted old path still selects that package;
+if the declared input is absent when package hashing runs, hashing fails closed
+instead of silently omitting it. The graph export continues to publish the path
+for that package. This does not claim that the build tool discovers every
+include macro elsewhere in the repository.
+
+Because the closed repository-source-input-boundary v1 fixture is an
+independent authority, registering this file in the Go repository-input
+consumer table alone is insufficient. Add a separate boundary record with
+`input_origin: "repository"`, `applies_to.exact_roots` containing only
+`code/packages/rust/ca-assurance-report` (and empty descendant/excluded root
+arrays), and one `inputs` item:
+`{"path":"code/specs/data/weakness-registry-v1.json","role":"cross_package_exact"}`.
+Keep the existing shared Warrant boundary record for the assurance reporter
+and grammar consumer unchanged, and leave the language source-input registry
+and its digest unchanged. The boundary record is a declaration in this separate
+authority; it does not replace the Go dynamic selection/hash relation or the
+compiled include implementation.
+
+Boundary acceptance uses the pinned
+`python code/scripts/build_tool_conformance.py sync-boundary` producer on a
+complete isolated repository input view. Its default mode writes generated
+outputs; `--check` validates without writing. Use the producer's generated
+plan and output ownership: do not hand-edit generated projections or digest
+pins. After the intended boundary change, validate the closed fixture, reconcile
+the complete producer output set and its actual C#/Swift embedded-data
+projections and digest pins, then rerun `sync-boundary --check` and the
+boundary conformance tests on the resulting view. Require a clean idempotent
+check and no stale pins. This does not imply general discovery of compile-time
+includes.
+
 ## 3. The legacy key
 
 For package P on platform OS, the key is a KILN02 key with schema 1 and
