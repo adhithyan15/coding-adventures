@@ -178,7 +178,7 @@ class CreationContract(unittest.TestCase):
                     process.args[0],
                     subprocess.list2cmdline(process.args),
                     True,
-                    0x08080600,
+                    0x00080608,  # Extended startup, Unicode, new group, detached.
                     r"D:\working dir",
                     b"env",
                 )

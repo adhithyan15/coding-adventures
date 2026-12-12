@@ -22,6 +22,10 @@ _BOOL = ct.c_int32
 _WORD = ct.c_uint16
 _HANDLE_LIST = 0x00020002
 _JOB_LIST = 0x0002000D
+_DETACHED_PROCESS = 0x00000008
+_CREATE_NEW_PROCESS_GROUP = 0x00000200
+_CREATE_UNICODE_ENVIRONMENT = 0x00000400
+_EXTENDED_STARTUPINFO_PRESENT = 0x00080000
 _MAX_WCHARS = 32767
 _WAIT_TIMEOUT = 258
 _INFINITE = 0xFFFFFFFF
@@ -304,8 +308,14 @@ def _create_in_job(api, job, stdio, process, command, cwd, environment):
         ) = stdio
         startup.lpAttributeList = ct.addressof(storage)
         info = _ProcessInfo()
-        # EXTENDED_STARTUPINFO_PRESENT | CREATE_UNICODE_ENVIRONMENT |
-        # CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP. No shell or breakaway.
+        # The child receives its explicit stdio handles without inheriting
+        # a console. Job admission and all later member checks still apply.
+        creation_flags = (
+            _EXTENDED_STARTUPINFO_PRESENT
+            | _CREATE_UNICODE_ENVIRONMENT
+            | _CREATE_NEW_PROCESS_GROUP
+            | _DETACHED_PROCESS
+        )
         try:
             api.check(
                 api.CreateProcessW(
@@ -314,7 +324,7 @@ def _create_in_job(api, job, stdio, process, command, cwd, environment):
                     None,
                     None,
                     True,
-                    0x00080000 | 0x400 | 0x08000000 | 0x200,
+                    creation_flags,
                     environment,
                     cwd,
                     ct.byref(startup),
