@@ -33,7 +33,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(REPO / "code" / "scripts"))
 
-import release_gate as rg  # noqa: E402 — the script directory is added above
+import release_gate as rg
 
 CT = REPO / "code" / "packages" / "rust" / "ct-compare"
 REPORT = json.loads((CT / "assurance_report.json").read_text("utf-8"))
@@ -403,7 +403,8 @@ class SignatureFormatTests(unittest.TestCase):
                             signature += signature_eol
                         captured: dict[str, object] = {}
 
-                        def fake_run(argv: list[str], cwd: Path, stdin: bytes | None = None, **_kwargs: object):
+                        def fake_run(argv: list[str], cwd: Path, stdin: bytes | None = None,
+                                     *, captured=captured, **_kwargs: object):
                             captured["argv"] = argv
                             captured["stdin"] = stdin
                             captured["allowed"] = Path(argv[argv.index("-f") + 1]).read_bytes()

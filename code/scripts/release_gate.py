@@ -97,12 +97,11 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import tomllib
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 from typing import Any
-
-import tomllib
 
 # ---------------------------------------------------------------------------
 # Constants
