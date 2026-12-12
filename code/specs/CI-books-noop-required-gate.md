@@ -64,14 +64,20 @@ run: |
   esac
 ```
 
-No conditional bypass or `continue-on-error` is permitted for validation. A
-successful `detect` therefore implies its actual exposed output is exactly
-the case-sensitive ASCII string `true` or `false`. Missing, empty, whitespace,
-newline, numeric, expression-like and case-variant values fail detection; do
+Call the validated producer P=`steps.changes.outputs.books` and the transported
+job output B=`needs.detect.outputs.books`. No conditional bypass or
+`continue-on-error` is permitted for validation. A successful `detect` therefore
+implies P is exactly the case-sensitive ASCII string `true` or `false`.
+GitHub evaluates job outputs at job end and can omit/redact an output then,
+even after validation succeeded. Thus B can be canonical or missing/empty;
+detect success alone does not establish that B was delivered. Missing, empty,
+whitespace, newline, numeric, expression-like and case-variant P values fail detection; do
 not trim, lowercase, coerce, replace, or reconstruct a second output. Pass
 untrusted output through env and quoted shell expansion, never expression
 interpolation into shell source. Existing changes-step failure still fails
-the detector whether or not a validation step subsequently runs.
+the detector whether or not a validation step subsequently runs. These
+producer rejection rules apply to P; missing/empty B after transport instead
+requires the admitted gate verifier to fail closed.
 
 This producer invariant is necessary: GitHub expression string equality
 ignores case. An expression comparing the output with `'false'` alone also
@@ -137,9 +143,9 @@ or replace it with `job.status`. The approved design uses the final step `if`.
 
 ## Complete state partition and cancellation boundary
 
-Let D be `detect.result`, B the exact detector output, and W the ordered three
-worker results. Let Cj and Cg mean cancellation observed at job-condition and
-final-guard evaluation respectively. Results are platform strings; the
+Let D be `detect.result`, B the transported job output defined above, and W
+the ordered three worker results. Let Cj and Cg mean cancellation observed at
+job-condition and final-guard evaluation respectively. Results are platform strings; the
 verifier treats every unlisted string, including empty/missing, as invalid.
 
 | State | Gate admission | Verifier if reached | Required verdict |
@@ -148,12 +154,14 @@ verifier treats every unlisted string, including empty/missing, as invalid.
 | No cancellation, D=success, B=true, W=success/success/success | Run | Pass | Success after final guard condition |
 | Cancellation observed at job or final guard, including either otherwise valid tuple | Run when observed at job; guard refuses when observed there | May pass a valid tuple | Non-success; never use no-op acceptance |
 | D is failure/cancelled/skipped/empty/other, any B or W | Run | Fail detector check | Non-success |
-| B missing/empty/noncanonical, any W | Detector validation must fail, so D cannot legitimately be success | Fail if reached | Non-success through failed detector |
+| P missing/empty/noncanonical, any W | Detector validation must fail; D cannot legitimately be success | Fail detector check | Non-success through failed detector |
+| D=success, B missing/empty after output omission/redaction, any W | Run | Fail tuple | Non-success despite successful producer validation |
+| D=success, B nonempty noncanonical, any W | Impossible with validated P and preserved direct binding | Fail if reached | Not a supported producer/transport state |
 | D=success, B=true, any W except all success | Run | Fail tuple | Non-success |
 | D=success, B=false, any W except all skipped | Run | Fail tuple | Non-success |
 | Any admitted state with verify outcome absent/skipped/failure/cancelled/other | Run | Not successful | Final guard refuses |
 
-These rows partition every canonical producer/result combination; malformed
+These rows partition every valid producer/transport/result combination; malformed
 producer states are negative controls rather than permitted scheduler inputs.
 If a fixture forges D=success together with B=`FALSE` and all workers skipped,
 the expression alone can skip the gate because equality ignores case. That is
@@ -186,6 +194,8 @@ newlines, `0`, `1` and expression/shell-looking data. Assert that the validated
 producer and job output remain the same direct reference. Test both accepted
 verifier tuples and replace each detector/worker field individually with
 success/failure/cancelled/skipped/empty/unknown to cover every partition.
+Include canonical P with D=success but B omitted/redacted to missing/empty:
+the gate must run and the real tuple verifier must fail, for any worker tuple.
 Enumerate the symbolic predicate's complete result cross-product; include
 the case-insensitive expression counterexample and verify producer rejection
 is what excludes it. Check verifier ID/always, last-guard exact expression,
@@ -211,7 +221,8 @@ Required hosted cases are:
    Windows workload and all-books build pass, then verifier and required gate
    succeed. Workflow edits are relevant by the existing detector, so this
    case cannot stand in for case 1. Keep PR and main-push context separation.
-3. Bounded GitHub-hosted negative fixtures for malformed producer, failed/
+3. Bounded GitHub-hosted negative fixtures for malformed producer, omitted/
+   redacted transported output after successful producer validation, failed/
    cancelled/skipped selected worker, inconsistent false tuple, and missing/
    skipped/failed verifier. Required behavior is non-success. Do not disable
    production tests or change production detector values to inject fixtures.
@@ -252,5 +263,6 @@ Official sources, inspected 2026-12-12:
 - [Job conditions](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-jobs-with-conditions): skipped jobs report success for required checks; this differs from a filtered-out workflow.
 - [Context availability](https://docs.github.com/en/actions/reference/workflows-and-actions/contexts#context-availability): job/step if status functions and unsupported step-env status functions; raw step outcome semantics.
 - [Expressions](https://docs.github.com/en/actions/reference/workflows-and-actions/expressions): case-insensitive string equality, implicit success filter, always and cancelled behavior.
+- [Job outputs](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#jobsjob_idoutputs): job-end evaluation and secret-related output redaction/omission can leave transported B missing despite validated producer P.
 - [Required status troubleshooting](https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/troubleshooting-required-status-checks): latest SHA/test-merge identity, skipped workflows versus skipped jobs and expected check sources.
 - [Runner schema at 75697f7](https://github.com/actions/runner/blob/75697f7df6b1104a47f8109b276e38f700fd921f/src/Sdk/DTPipelines/workflow-v1.0.json): `job-if`, `step-if`, `step-env` allowed function contexts. This parser evidence does not replace hosted semantics.
