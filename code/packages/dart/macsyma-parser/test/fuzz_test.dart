@@ -77,10 +77,13 @@ void main() {
       FuzzOptions(maxIterations: 2000, seed: BigInt.from(5420)),
       target,
     );
-    expect(report.crashes, isEmpty,
-        reason: report.crashes
-            .map((c) => '${c.kind} ${c.frames.join(',')}')
-            .join('\n'));
+    expect(
+      report.crashes,
+      isEmpty,
+      reason: report.crashes
+          .map((c) => '${c.kind} ${c.frames.join(',')}')
+          .join('\n'),
+    );
     expect(report.iterations, 2000);
   });
 }
