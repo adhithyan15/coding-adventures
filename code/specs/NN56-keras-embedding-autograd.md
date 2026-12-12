@@ -70,10 +70,14 @@ forward values, and the public optimizer/training path.
 
 ## Evidence limits
 
-The package-local Warrant model may describe bounded scalar lookup and
-scatter-add components. It is a separate oracle, not a Python binding, and
-does not cover tensor shapes, validation, mutation snapshots, optimizer
-integration, or source equivalence. Unit, property, fuzz, finite-difference,
-and negative-control results are implementation evidence, not a source proof.
-No CWE-400 resource bound, concurrency guarantee, native-memory claim, or
-class-wide CWE claim follows from this contract.
+The issue-level CWE-20 applicability is limited to exact dimension and index
+validation described above. This does not establish class-wide input safety.
+The package-local Warrant model covers bounded scalar row contributions only;
+it is a separate oracle, not a Python binding, and does not cover tensor
+shapes, validation, mutation snapshots, optimizer integration, source
+equivalence, or Python mutant behavior. The Python negative-control tests are
+the evidence that the implementation rejects the specified mutants. Unit,
+property, fuzz, finite-difference, and negative-control results are
+implementation evidence, not a source proof. No CWE-400 resource bound,
+concurrency guarantee, native-memory claim, or broader CWE claim follows from
+this contract.
