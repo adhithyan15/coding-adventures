@@ -1,0 +1,21 @@
+[package]
+name = "mermaid-to-diagram-ir"
+version = "0.1.0"
+edition = "2021"
+description = "CLI: read Mermaid from stdin or one file and write the MD04 JSON Diagram IR envelope to stdout"
+license = "MIT"
+
+# Programs in code/programs/rust/ each declare their own [workspace] so they stay
+# independent from the packages workspace at code/packages/rust/Cargo.toml.
+[workspace]
+
+[lib]
+name = "mermaid_to_diagram_ir"
+path = "src/lib.rs"
+
+[[bin]]
+name = "mermaid-to-diagram-ir"
+path = "src/main.rs"
+
+[dependencies]
+mermaid-diagram-ir-json = { path = "../../../packages/rust/mermaid-diagram-ir-json" }

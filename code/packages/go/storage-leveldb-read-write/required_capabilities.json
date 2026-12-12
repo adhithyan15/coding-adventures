@@ -13,7 +13,7 @@
       "category": "fs",
       "action": "read",
       "target": "caller-provided existing LevelDB directory and selected manifest, table, and WAL files",
-      "justification": "Open reads CURRENT and manifest metadata, verifies held live tables, and replays selected WAL contents; RetryLockedRoot reads bounded canonical bootstrap entries under the retained session."
+      "justification": "Open reads CURRENT and manifest metadata, verifies held live tables, and replays selected WAL contents. The opt-in bounded open also observes each selected WAL descriptor size before active repair; RetryLockedRoot reads bounded canonical bootstrap entries under the retained session."
     },
     {
       "category": "fs",

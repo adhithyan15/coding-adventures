@@ -4,8 +4,9 @@ This package owns one existing LevelDB directory view for latest point reads and
 durable writes. It discovers and eagerly holds live tables, replays the older
 WAL prefix, repairs the newest reusable WAL, and publishes the DB only after
 all admissions succeed. `CreateLockedRoot` is the opt-in Linux path for
-publishing a new minimal database under the kernel LOCK lease. The package
-does not rotate logs, compact tables, or replace existing names.
+publishing a new minimal database under the kernel LOCK lease. WAL rotation,
+flush, and obsolete-WAL cleanup are explicit operations; the package does not
+run automatic compaction or overwrite existing names.
 
 `Get`, `Write`, and `LastSequence` share lifecycle admission; `Close` waits for
 those calls and any registered flush or cleanup before closing WALs, tables,
@@ -98,3 +99,27 @@ adds names to the old target set, and syncs after retrying even when every
 target is already absent. A fresh DB owner starts with fresh discovery evidence.
 Unlocked owners, stale views, and poisoned MANIFEST state are refused before
 unlink or sync effects.
+
+
+## Bounded WAL open
+
+`OpenWithWALBudget`, `OpenRootWithWALBudget`, and
+`OpenLockedRootWithWALBudget` opt into the shared selected-WAL budget. The
+same one-pass directory discovery supplies the table bindings, selected exact
+WAL names, and file-number cursor. Referenced SSTables are still fully admitted
+before the WAL recovery call, so table errors precede active-WAL repair.
+
+The budget counts selected WALs and bounds each opened WAL's observed
+file-descriptor size, their aggregate bytes, decoded operations per WAL, and
+exact retained entries. Prefix WALs are opened/replayed/closed once and their
+usage is carried forward. The active exact basename is opened and statted once;
+its size checks happen before active reads. Remaining retained entries and the
+operation cap reach held-writer restore before truncate or sync. A budget
+refusal returns no DB or recovered prefix. Previously admitted tables close on
+refusal. The locked variant acquires LOCK before discovery and releases it on
+refusal, or retains the same lease until DB.Close after success.
+
+These explicit budgets cover the selected WAL catalog only. They do not bound
+the directory listing, manifest decoding, or SSTable verification. Existing
+Open, OpenRoot, OpenLockedRoot, CreateLockedRoot and RetryLockedRoot remain
+unchanged opt-in/unbounded paths.

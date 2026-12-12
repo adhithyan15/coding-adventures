@@ -84,7 +84,7 @@ fn test_adder_reactive_update() {
 fn test_and_gate_truth_table() {
     let hir = hdl_ir::Hir::from_json(and_hir_json()).unwrap();
     let mut vm = HardwareVm::new(hir).unwrap();
-    for (a, b, expected) in [(0,0,0),(0,1,0),(1,0,0),(1,1,1)] {
+    for (a, b, expected) in [(0, 0, 0), (0, 1, 0), (1, 0, 0), (1, 1, 1)] {
         vm.set_input("a", a).unwrap();
         vm.set_input("b", b).unwrap();
         assert_eq!(vm.read("y"), expected, "AND({a},{b})");
@@ -163,7 +163,9 @@ fn test_no_update_on_same_value() {
 
     let count = Arc::new(Mutex::new(0u32));
     let count_c = count.clone();
-    vm.subscribe(move |_| { *count_c.lock().unwrap() += 1; });
+    vm.subscribe(move |_| {
+        *count_c.lock().unwrap() += 1;
+    });
 
     vm.set_input("a", 0).unwrap(); // same value (0) — no event
     let c0 = *count.lock().unwrap();

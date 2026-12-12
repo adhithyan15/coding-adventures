@@ -14,7 +14,7 @@ will follow.
 src/
 ├── tokens.ts            — TokenSet, Color, Length, Shadow, TokenRef, typography
 ├── selectors.ts         — Selector union (13 forms) + sel.* constructors
-├── properties.ts        — StyleProperty union (29 kernel kinds + ext:*)
+├── properties.ts        — StyleProperty union (32 kernel kinds + ext:*)
 ├── contexts.ts          — CONTEXT_PRINT / SCREEN / DARK / NARROW / WIDE / …
 ├── style-document.ts    — StyleDocument, Theme, StyleRule, StyleRuleId
 ├── style-error.ts       — StyleError (throw), StyleWarning (return)

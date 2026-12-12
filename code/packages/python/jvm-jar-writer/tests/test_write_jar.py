@@ -10,8 +10,7 @@ from __future__ import annotations
 import io
 import zipfile
 
-import pytest
-
+from _harness import raises
 from jvm_jar_writer import JarManifest, JarWriterError, write_jar
 
 
@@ -83,32 +82,32 @@ class TestDeterminism:
 
 class TestRejectedInputs:
     def test_meta_inf_path_rejected(self) -> None:
-        with pytest.raises(JarWriterError, match="reserved prefix"):
+        with raises(JarWriterError, match="reserved prefix"):
             write_jar(
                 classes=(("META-INF/services/foo", b""),),
                 manifest=JarManifest(),
             )
 
     def test_empty_path_rejected(self) -> None:
-        with pytest.raises(JarWriterError, match="must not be empty"):
+        with raises(JarWriterError, match="must not be empty"):
             write_jar(classes=(("", _FAKE_CLASS),), manifest=JarManifest())
 
     def test_absolute_path_rejected(self) -> None:
-        with pytest.raises(JarWriterError, match="must not start with"):
+        with raises(JarWriterError, match="must not start with"):
             write_jar(
                 classes=(("/Foo.class", _FAKE_CLASS),),
                 manifest=JarManifest(),
             )
 
     def test_backslash_path_rejected(self) -> None:
-        with pytest.raises(JarWriterError, match="forward slashes"):
+        with raises(JarWriterError, match="forward slashes"):
             write_jar(
                 classes=((r"a\b\C.class", _FAKE_CLASS),),
                 manifest=JarManifest(),
             )
 
     def test_duplicate_path_rejected(self) -> None:
-        with pytest.raises(JarWriterError, match="duplicate"):
+        with raises(JarWriterError, match="duplicate"):
             write_jar(
                 classes=(
                     ("Foo.class", _FAKE_CLASS),

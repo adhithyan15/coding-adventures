@@ -1,11 +1,20 @@
 from __future__ import annotations
 
-import pytest
+from collections.abc import Callable
+
 from cil_bytecode_builder import CILBranchKind, CILBytecodeBuilder
 from cli_assembly_writer import write_cli_assembly
 from cli_runtime_model import CliValue
 from clr_pe_file import CLRMemberReference, CLRMethodSignature, decode_clr_pe_file
 from clr_pe_file.testing import hello_world_dll_bytes
+from coding_adventures_test_bootstrap import (
+    PASS,
+    Ctx,
+    HarnessVerdict,
+    Suite,
+    expect,
+    run_main,
+)
 from compiler_ir import IrImmediate, IrInstruction, IrLabel, IrOp, IrProgram, IrRegister
 from dartmouth_basic_ir_compiler import compile_basic
 from dartmouth_basic_parser import parse_dartmouth_basic
@@ -201,13 +210,15 @@ def test_default_host_supports_compiler_helpers() -> None:
         == CliValue.int32(0)
     )
 
-    with pytest.raises(CLRVMError, match="unsupported compiler helper syscall"):
-        host.call_member(
+    expect(
+        lambda: host.call_member(
             _member("__ca_syscall", ("int32", "int32"), "int32"),
             (CliValue.int32(99), CliValue.int32(0)),
         )
-    with pytest.raises(CLRVMError, match="unsupported CLR host call"):
-        host.call_member(_member("Missing", (), "void"), ())
+    ).to_raise(CLRVMError, "unsupported compiler helper syscall")
+    expect(lambda: host.call_member(_member("Missing", (), "void"), ())).to_raise(
+        CLRVMError, "unsupported CLR host call"
+    )
 
 
 def test_compiler_helper_exit_stops_execution() -> None:
@@ -302,8 +313,9 @@ def test_callvirt_static_member_ref_is_rejected() -> None:
         token_provider=SequentialCILTokenProvider(("Main",)),
     )
 
-    with pytest.raises(CLRVMError, match="callvirt cannot target static"):
-        run_clr_entry_point(write_cli_assembly(artifact).assembly_bytes)
+    expect(
+        lambda: run_clr_entry_point(write_cli_assembly(artifact).assembly_bytes)
+    ).to_raise(CLRVMError, "callvirt cannot target static")
 
 
 def test_runs_null_and_comparison_values() -> None:
@@ -370,8 +382,7 @@ def test_runs_relational_branch_forms() -> None:
 
 
 def test_vm_errors_are_deterministic() -> None:
-    with pytest.raises(CLRVMError, match="max_steps"):
-        CLRVM(max_steps=0)
+    expect(lambda: CLRVM(max_steps=0)).to_raise(CLRVMError, "max_steps")
 
     builder = CILBytecodeBuilder()
     builder.emit_ldc_i4(1).emit_ldc_i4(0).emit_div().emit_ret()
@@ -379,19 +390,24 @@ def test_vm_errors_are_deterministic() -> None:
         _artifact(CILMethodArtifact("Main", builder.assemble(), 8, ()))
     ).assembly_bytes
 
-    with pytest.raises(CLRVMError, match="division by zero"):
-        run_clr_entry_point(assembly_bytes)
+    expect(lambda: run_clr_entry_point(assembly_bytes)).to_raise(
+        CLRVMError, "division by zero"
+    )
 
     loop = CILMethodArtifact("Main", bytes([0x2B, 0xFE]), 8, (), "void")
-    with pytest.raises(CLRVMError, match="exceeded max_steps"):
-        run_clr_entry_point(
+    expect(
+        lambda: run_clr_entry_point(
             write_cli_assembly(_artifact(loop)).assembly_bytes,
             max_steps=2,
         )
+    ).to_raise(CLRVMError, "exceeded max_steps")
 
     missing_target = CILMethodArtifact("Main", bytes([0x2B, 0x08]), 8, (), "void")
-    with pytest.raises(CLRVMError, match="no instruction"):
-        run_clr_entry_point(write_cli_assembly(_artifact(missing_target)).assembly_bytes)
+    expect(
+        lambda: run_clr_entry_point(
+            write_cli_assembly(_artifact(missing_target)).assembly_bytes
+        )
+    ).to_raise(CLRVMError, "no instruction")
 
 
 def _artifact(*methods: CILMethodArtifact) -> CILProgramArtifact:
@@ -422,3 +438,27 @@ def _member(
             return_type=return_type,
         ),
     )
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def register_tests(suite: Suite) -> None:
+    """Register all clr-vm-simulator tests into ``suite``."""
+    for name, obj in list(globals().items()):
+        if name.startswith("test_") and callable(obj):
+            suite.add(f"vm/{name}", _wrap(obj))
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))
