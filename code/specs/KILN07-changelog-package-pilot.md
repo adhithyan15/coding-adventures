@@ -1,0 +1,120 @@
+# KILN07 — Build one real package from Markdown change shards
+
+## Scope
+
+This opt-in Linux/amd64 pilot builds the real `code/packages/go/bitset` package
+through the existing KILN05 `kiln build --check` executor. Existing package
+BUILD and BUILD_windows files remain authoritative for ordinary CI. The pilot
+does not claim migration, cross-host execution, caching, interface cutoffs or
+Warrant verification. No generated Kiln BUILD, plan, hash registry, SDK closure
+or execution receipt is committed.
+
+## Authored history, generated present state
+
+The package's immutable Markdown changelog shards are the build description.
+Each pilot shard has a normal level-three changelog heading and prose, followed
+by exactly one `kiln-change` fenced JSON block. Other ordinary changelog shards
+need no block. A recording command writes a new shard and calculates hashes;
+people do not maintain a second manifest or calculate hashes manually.
+
+The block has the closed fields `schema` (`kiln-change/1`), `package`
+(`go/bitset`) and `changes` (a nonempty array). Each change has exactly `key`,
+`previous` and `value`. `key` is a package-relative file path or `@recipe`.
+`previous` is null for the first change to that key, otherwise the lowercase
+SHA-256 of the canonical preceding change object. File values are null
+(deletion) or `{ "sha256": HEX, "mode": 420 }`. The pilot admits only regular
+0644 source files. The recipe value declares `inputs` (flat package-relative
+glob patterns), `outputs` (literal paths), `tools` (logical identifiers),
+`build` and `test` (ordered arrays of literal argv arrays). Recipe deletion is
+not allowed. The entire Markdown shard is named `kiln-<sha256>.md`, using its
+exact UTF-8 bytes. Editing an old shard is an error; corrections append a shard.
+
+Canonical JSON uses sorted keys, compact separators, UTF-8 and no nonfinite
+numbers. Duplicate/unknown fields, malformed paths, unsupported versions,
+duplicate keys inside a shard, missing predecessors, cycles and multiple
+successors for a key are errors. No timestamp, directory enumeration order or
+last-writer-wins rule chooses the result. Disjoint keys commute; concurrent
+changes to the same key require an explicit source/history reconciliation.
+The Markdown prose is not executable. Only the closed structured block is read.
+
+`@recipe` has its own chain, so a source edit does not edit shared recipe
+metadata. After replay, glob expansion over the current package must equal the
+live file keys and every selected file's mode and digest must match. Additions,
+deletions, renames and unrecorded edits refuse generation until recorded. A
+file update outside the declared selectors is refused. The initial recipe uses
+`*.go`, `go.mod` and `required_capabilities.json`, declares one build product
+`bitset.test`, and builds/runs that instrumented test executable. All package
+tests and the existing verbose coverage behavior are retained.
+
+## Compaction
+
+`compact` produces a derived, uncommitted snapshot: sorted current values,
+per-key predecessor heads and the digest of the represented immutable history.
+It is analogous to an SSTable, not a journal that must be edited in place.
+For the first pilot the snapshot is inspected/compared with full replay, not
+trusted to bypass history validation. History deletion, durable snapshot trust,
+atomic snapshot publication, recovery, garbage collection and incremental
+filesystem hashing require separate specifications. Git remains the durable
+store for authored Markdown. A mutable WAL/database is unnecessary for this slice.
+
+## Generation and execution
+
+The command-line adapter reads a trusted developer checkout, validates/replays
+the shards, and creates a new exclusive private destination outside that
+checkout. It stages the exact verified source bytes and emits a `BUILD` from
+the recipe. Validation and staging use the same captured source bytes. The
+generated BUILD adds only the declared toolchain source closure to `inputs`.
+The original checkout and its legacy BUILD_windows are not action-visible.
+Neither old plans nor generated build products are sources of authority.
+
+Go 1.26.1 Linux/amd64 is an explicit caller-provided SDK, verified against the
+official archive SHA-256
+`031f088e5d955bab8657ede27ad4e3bc5b7c1ba281f05f245bcc304f327c987a`.
+Preparation does not download or execute package code. A clean-environment
+`go list -deps -test -json` over the frozen package determines standard-library
+sources, assembler includes and embeds. Nonstandard dependencies other than
+the bitset package and its generated test packages are refused. The SDK source
+closure is materialized and hashed as declared inputs; compiler, assembler,
+linker, cover, vet and Go command binaries are exact caller-pinned static tools.
+All toolchain selection inputs and SDK identity are retained in the generated
+manifest. The archive must have its official digest and safe regular/directory
+members; extraction never follows links or permits path escapes.
+
+A small static pilot tool, built from reviewed repository source, assembles
+these declared SDK pieces inside the work root and invokes Go with an explicit
+environment: Linux/amd64, CGO disabled, workspace off, toolchain local, proxy
+and checksum network disabled, fresh private caches and no user GOENV. No
+host SDK, loader, libraries, shell or checkout is mounted into native actions.
+The tool has only fixed `build` and `test` operations. The test binary is
+transferred through KILN05's verified output path and run in the separate test
+workspace. SDK/cache intermediates are disposable scratch, not published
+products. Coverage is printed, as in the legacy BUILD; no coverage file is
+published. KILN05's admission limits and required sandbox behavior are retained.
+
+Every execution invokes the actual Kiln CLI and retains its raw stdout/stderr
+and exit status. Sandbox unavailability, incomplete toolchain closure or a
+nonzero child is a failure, never a successful fallback to an ambient host
+build. The receipt's declared product digest must be present on success. Native
+products remain disposable under KILN05; persistent artifact publication is not
+introduced. Host-side preparation is a trusted development adapter, not a
+new security boundary for hostile concurrent checkout mutation.
+
+## Acceptance
+
+Pure reducer tests cover order-independent replay; disjoint branch edits;
+same-key and recipe forks; missing/cyclic predecessors; additions, deletion,
+rename and recreation; malformed/duplicate JSON; ignored prose; shard tampering;
+and snapshot equivalence. Adapter tests cover stale content/mode, glob additions
+and removals, missing history, path/link refusals, exclusive staging and exact
+generated recipe/input/output/argv correspondence. Real acceptance compiles and
+runs the actual bitset tests through Kiln, retains the output digest and raw
+result, and exercises a deliberately failing package test. A failed native
+attempt is reported with its actual diagnostic and remaining gap, not called a
+completed migration or replaced by an unconfined build.
+
+## Future Warrant integration
+
+Warrant may generate contract, hostile-input, source and certificate facts as
+new typed shard entities. This profile grants none of them authority to skip
+consumer work. Semantic contracts, compilation interfaces and implementation
+products remain distinct future identities.
