@@ -7,7 +7,7 @@ cargo test -q -p wasm-leb128 --lib -- --nocapture
 cargo test -q -p wasm-leb128 --doc
 # The library is pure: no capability, test code included (the analyzer reads it).
 cargo run -q -p coding_adventures_ca_capability_analyzer -- --dir .
-# VER08b: the whole public API (including the max_bits > 64 rejection) runs inside a
+# VER08b: the six free functions and inventoried error trait paths (VER35k) runs inside a
 # seccomp/Landlock jail derived from required_capabilities.json (no capabilities),
 # watched by an independent strace; RCG_STRICT=1 makes a NOT-LIVE gate a failure.
 # VER35 requires the container ring too: an unavailable daemon fails this lane.

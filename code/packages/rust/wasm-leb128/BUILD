@@ -3,7 +3,7 @@ cargo test --locked -q -p wasm-leb128 --lib -- --nocapture
 cargo test --locked -q -p wasm-leb128 --doc
 # The library is pure: no capability, test code included (the analyzer reads it).
 cargo run --locked -q -p coding_adventures_ca_capability_analyzer -- --dir .
-# VER08b: the whole public API (including the max_bits > 64 rejection) runs inside a
+# VER08b: the six free functions and inventoried error trait paths (VER35k) runs inside a
 # seccomp/Landlock jail derived from required_capabilities.json (no capabilities),
 # watched by an independent strace.  The jail is Linux-only, so on macOS this plain run
 # reports the gate NOT-LIVE (RCG010) without failing; Linux uses BUILD_linux instead,

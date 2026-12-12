@@ -40,7 +40,7 @@ name = "warrant_evidence"
 path = "tests/warrant_evidence.rs"
 harness = false
 
-# VER08b: runs the full public API inside a process sandboxed, from
+# VER08b/VER35k: exercises free functions and inventoried error traits inside a process sandboxed, from
 # required_capabilities.json, to the minimal baseline (the library is pure).
 [[test]]
 name = "runtime_capability"

@@ -148,7 +148,8 @@ operand is public.
 ## Runtime capability conformance
 
 The library is pure (`required_capabilities.json` declares no capabilities).
-On Linux, the runtime test exercises every public operation under the
+On Linux, the runtime test exercises the six free functions and the error
+trait paths listed below under the
 manifest-derived seccomp filter while an independent `strace` observer checks
 attempted syscalls against the versioned runtime baseline (VER08b). Landlock
 adds filesystem scoping where supported; this pure package receives no file
@@ -166,6 +167,37 @@ Missing Docker/daemon or observer support fails that Linux lane. The plain
 a release. Runtime evidence covers exercised paths only. The known vDSO time
 gap and static-analysis limits remain explicit; this gate alone does not
 certify the package for publication (see VER35).
+
+### Error traits and supplied formatter authority
+
+`Leb128Error` also exposes caller-constructible `message: String` and
+`offset: usize` fields, explicit `Display::fmt`, derived `Debug::fmt` and
+`PartialEq::{eq, ne}`, and an `std::error::Error` implementation. These are
+part of its callable surface alongside the six free functions; the type does
+not implement `Clone`. The current effect certificate lists only the free
+functions and does not establish complete trait, macro or callback analysis.
+
+Formatting uses the sink the caller supplies through `fmt::Formatter`. That
+sink may carry caller authority; the codec does not acquire an ambient file
+grant or choose a native backend. Conditional callback effects must be modeled
+by the independent analyzer and qualified consumer. The empty capability
+declaration is preserved, without pretending every possible sink is pure.
+
+The runtime exercise constructs memory-only recording/refusing sinks before
+arming, then checks exact Display/Debug/pretty Debug output and escaping,
+immediate refusal, refusal after seven bytes, `fmt::Error` propagation and no
+callback after refusal. Inside the armed phase it also checks both equality
+fields, decode-produced errors, `ToString`, Error source/defaults and standard
+shared/mutable/owning downcasts. These std adapters/defaults belong to the
+runtime closure; they are not generated package interfaces. This inventory is
+not an exhaustive inventory of std blanket/auto traits or compiler/runtime
+entry points. See [VER35k](../../../specs/VER35k-codec-trait-runtime-surface.md).
+
+These are finite post-arm checks of the source-built validation target, not
+installed-archive or native-startup coverage. Independent source-bound static
+analysis, generated-interface policy, installed first-instruction confinement
+and full closure/evidence binding remain blockers under #21184/#21161/#21189.
+They add no Warrant proof, tier promotion or F13 pass.
 
 ## Development
 

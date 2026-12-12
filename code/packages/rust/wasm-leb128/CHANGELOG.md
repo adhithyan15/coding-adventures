@@ -2,6 +2,18 @@
 
 All notable changes to this package will be documented in this file.
 
+## Unreleased — error trait and supplied-sink runtime paths (VER35k)
+
+- Extend the armed runtime exercise to caller/decode-produced errors, derived
+  equality, Display/Debug/pretty Debug, memory recording/refusing sinks,
+  ToString and stable Error defaults/downcasts. Verify exact escaped output,
+  immediate/partial refusal propagation and no callback after refusal.
+- Document the callable-surface inventory and conditional supplied-sink
+  authority. The certificate's six free-function entries do not qualify the
+  trait/callback closure. Keep empty capabilities and unavailable F13; these
+  finite source-built post-arm checks do not qualify installed startup,
+  behavioral proofs or a release. No codec source/public API change.
+
 ## Unreleased — generated diagnostic assurance export (VER35b)
 
 - Generate ASSURANCE.md through the existing VER31 renderer from the reproduced
