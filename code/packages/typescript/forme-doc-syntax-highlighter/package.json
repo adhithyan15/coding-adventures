@@ -1,7 +1,7 @@
 {
   "name": "@coding-adventures/forme-doc-syntax-highlighter",
   "version": "1.0.0",
-  "description": "v0 interface-first stub: walk a DocumentNode AST and attach a `highlighted: HighlightSpan[]` field to every code block.  The v0 implementation emits a single `plain` token spanning the block's full value — the type system, AST shape, and renderer contract are settled; the actual TextMate-grammar engine ships in v1.  Pure transform, capability [], depends only on document-ast.",
+  "description": "Source-preserving grammar-backed lexical highlighting for Document AST code blocks with explicit tokenizer injection and bounded plain-text fallback.",
   "type": "module",
   "main": "src/index.ts",
   "scripts": {
@@ -12,7 +12,11 @@
   "author": "Adhithya Rajasekaran",
   "license": "MIT",
   "dependencies": {
-    "@coding-adventures/document-ast": "file:../document-ast"
+    "@coding-adventures/document-ast": "file:../document-ast",
+    "@coding-adventures/lexer": "file:../lexer",
+    "@coding-adventures/json-lexer": "file:../json-lexer",
+    "@coding-adventures/typescript-lexer": "file:../typescript-lexer",
+    "@coding-adventures/lattice-lexer": "file:../lattice-lexer"
   },
   "devDependencies": {
     "@coding-adventures/test-bootstrap": "file:../test-bootstrap",

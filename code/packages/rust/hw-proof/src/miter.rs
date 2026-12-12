@@ -71,8 +71,16 @@ pub(crate) struct Miter {
     pub bad: Edge,
     /// The environment predicate's edge, if the claim has one.
     pub env: Option<Edge>,
-    /// The invariant predicate's edge, if the claim has one.
+    /// The invariant predicate's edge (the conjunction of `inv_parts`), if the claim has one.
     pub inv: Option<Edge>,
+    /// The conjuncts of the invariant, in the claim's order.
+    pub inv_parts: Vec<Edge>,
+    /// The reset predicate of a citing claim: not a constraint of this miter, only digested
+    /// (the `rst` part of `iface`), so `gen` can compare it with the cited rows'.
+    pub rst: Option<Edge>,
+    /// What the specification returned: the bits of each compared group (each output port,
+    /// then the next state), unflipped. Only digested ([`Miter::predicates`]).
+    pub spec: Vec<Vec<Edge>>,
     /// Primary input bits (AIG inputs `0..n_i`).
     pub n_i: usize,
     /// State bits (AIG inputs `n_i..n_i+n_s`).
@@ -141,61 +149,132 @@ pub(crate) fn cone_reach(aig: &Aig, root: Edge, n_i: usize) -> (bool, bool) {
 /// topological order because [`Miter::build`] has checked that every AND reads only nodes
 /// below itself. The memo is one 32-byte hash per **cone** node, not per graph node.
 pub(crate) fn cone_digest(aig: &Aig, root: Edge) -> String {
-    const NOT_IN_CONE: u32 = u32::MAX;
-    let mut slot = vec![NOT_IN_CONE; aig.num_nodes()];
-    let mut stack = vec![root.node()];
-    let mut cone: Vec<usize> = Vec::new();
-    while let Some(n) = stack.pop() {
-        if slot[n] != NOT_IN_CONE {
-            continue;
-        }
-        slot[n] = 0;
-        cone.push(n);
-        if let Node::And(a, b) = aig.node(n) {
-            stack.push(a.node());
-            stack.push(b.node());
-        }
-    }
-    cone.sort_unstable();
-    let mut hashes: Vec<[u8; 32]> = Vec::with_capacity(cone.len());
-    // An operand as bytes: the hash of its node, then one byte for the complement.
-    let operand = |hashes: &[[u8; 32]], slot: &[u32], e: Edge| -> [u8; 33] {
-        let mut out = [0u8; 33];
-        out[..32].copy_from_slice(&hashes[slot[e.node()] as usize]);
-        out[32] = u8::from(e.is_complemented());
-        out
-    };
-    for (k, &n) in cone.iter().enumerate() {
-        let mut h = Sha256Hasher::new();
-        match aig.node(n) {
-            Node::False => h.update(&[0]),
-            Node::Input(i) => {
-                h.update(&[1]);
-                h.update(&(i as u64).to_be_bytes());
-            }
-            Node::And(a, b) => {
-                let (x, y) = (operand(&hashes, &slot, a), operand(&hashes, &slot, b));
-                let (lo, hi) = if x <= y { (x, y) } else { (y, x) };
-                h.update(&[2]);
-                h.update(&lo);
-                h.update(&hi);
-            }
-        }
-        hashes.push(h.digest());
-        slot[n] = k as u32;
-    }
-    let mut h = Sha256Hasher::new();
-    h.update(&[3]);
-    h.update(&operand(&hashes, &slot, root));
-    h.hex_digest()
+    let h = ConeHashes::of(aig, std::iter::once(root));
+    let mut out = Sha256Hasher::new();
+    out.update(&[3]);
+    out.update(&h.operand(root));
+    out.hex_digest()
 }
 
-/// The digests of a claim's constraint cones (`Env`, `Inv`) in one build of its miter. Two
-/// builds of the same claim must give equal values; see [`crate::control`].
+/// The Merkle hashes of the union of the cones of some roots (the `h` of [`cone_digest`]):
+/// one hash per cone node, computed once, in index order.
+struct ConeHashes {
+    /// `slot[n]`: the position of node `n` in `hashes`, or `NOT_IN_CONE`.
+    slot: Vec<u32>,
+    hashes: Vec<[u8; 32]>,
+}
+
+const NOT_IN_CONE: u32 = u32::MAX;
+
+impl ConeHashes {
+    fn of(aig: &Aig, roots: impl Iterator<Item = Edge>) -> ConeHashes {
+        let mut slot = vec![NOT_IN_CONE; aig.num_nodes()];
+        let mut stack: Vec<usize> = roots.map(Edge::node).collect();
+        let mut cone: Vec<usize> = Vec::new();
+        while let Some(n) = stack.pop() {
+            if slot[n] != NOT_IN_CONE {
+                continue;
+            }
+            slot[n] = 0;
+            cone.push(n);
+            if let Node::And(a, b) = aig.node(n) {
+                stack.push(a.node());
+                stack.push(b.node());
+            }
+        }
+        cone.sort_unstable();
+        let mut this = ConeHashes {
+            slot,
+            hashes: Vec::with_capacity(cone.len()),
+        };
+        for (k, &n) in cone.iter().enumerate() {
+            let mut h = Sha256Hasher::new();
+            match aig.node(n) {
+                Node::False => h.update(&[0]),
+                Node::Input(i) => {
+                    h.update(&[1]);
+                    h.update(&(i as u64).to_be_bytes());
+                }
+                Node::And(a, b) => {
+                    let (x, y) = (this.operand(a), this.operand(b));
+                    let (lo, hi) = if x <= y { (x, y) } else { (y, x) };
+                    h.update(&[2]);
+                    h.update(&lo);
+                    h.update(&hi);
+                }
+            }
+            this.hashes.push(h.digest());
+            this.slot[n] = k as u32;
+        }
+        this
+    }
+
+    /// An operand as bytes: the hash of its node, then one byte for the complement.
+    fn operand(&self, e: Edge) -> [u8; 33] {
+        let mut out = [0u8; 33];
+        out[..32].copy_from_slice(&self.hashes[self.slot[e.node()] as usize]);
+        out[32] = u8::from(e.is_complemented());
+        out
+    }
+}
+
+/// SHA-256 (hex) of the structure of **what a specification returned**: every bit of every
+/// compared group, in order, with the group boundaries.
+///
+/// ```text
+///   digest(groups) = H( 5 , u64be(#groups) , for each group: u64be(#bits) , operand(bit).. )
+/// ```
+///
+/// The same Merkle hashes as [`cone_digest`] (no node index enters), computed once for the
+/// union of all the cones, so a wide specification costs one walk and not one per bit.
+pub(crate) fn groups_digest(aig: &Aig, groups: &[Vec<Edge>]) -> String {
+    let h = ConeHashes::of(aig, groups.iter().flatten().copied());
+    let mut out = Sha256Hasher::new();
+    out.update(&[5]);
+    out.update(&(groups.len() as u64).to_be_bytes());
+    for g in groups {
+        out.update(&(g.len() as u64).to_be_bytes());
+        for &e in g {
+            out.update(&h.operand(e));
+        }
+    }
+    out.hex_digest()
+}
+
+/// The digests of **everything the claim's code built** in one build of its miter: the
+/// specification's compared bits and the constraint cones (`Env`, `Inv`, `Rst`). Two builds of
+/// the same claim must give equal values; see [`crate::control`].
+///
+/// Each of these is the result of exactly one call of claim code per build (the miter is one
+/// clock, so nothing is needed twice). What a build cannot see is another build: a
+/// specification or predicate with hidden state can be one thing for the proof and another
+/// for a control, and this is what catches it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PredicateDigests {
+    /// The digest of the specification's compared groups ([`groups_digest`]), before any
+    /// spec-side control flips one.
+    pub(crate) spec: String,
     pub(crate) env: Option<String>,
+    /// The digest of the conjunct **set** ([`set_digest`]).
     pub(crate) inv: Option<String>,
+    pub(crate) rst: Option<String>,
+}
+
+/// The digest of a conjunct set: SHA-256 of a tag, the count, and the **sorted** structural
+/// digests of the conjuncts. Sorted, so the order a claim lists its conjuncts in does not
+/// matter; counted and not deduplicated, so adding or removing a conjunct (even one
+/// structurally equal to another) changes it (VER18 5.5: "adding or removing a conjunct
+/// changes every row's identity").
+pub(crate) fn set_digest(parts: &[String]) -> String {
+    let mut sorted: Vec<&String> = parts.iter().collect();
+    sorted.sort();
+    let mut h = Sha256Hasher::new();
+    h.update(&[4]);
+    h.update(&(parts.len() as u64).to_be_bytes());
+    for p in sorted {
+        h.update(p.as_bytes());
+    }
+    h.hex_digest()
 }
 
 /// Is every node of `aig` from index `from` on well formed: an AND reads only nodes **below
@@ -250,13 +329,20 @@ impl Miter {
             &io,
             "environment",
         )?;
-        let inv = predicate_edge(
+        let mut inv_parts: Vec<Edge> = Vec::new();
+        for c in &claim.invs {
+            if let Some(e) = predicate_edge(&mut sym, sym_id, Some(&c.sym), &io, "invariant")? {
+                inv_parts.push(e);
+            }
+        }
+        let rst = predicate_edge(
             &mut sym,
             sym_id,
-            claim.inv.as_ref().map(|c| &c.sym),
+            claim.rst.as_ref().map(|c| &c.sym),
             &io,
-            "invariant",
+            "reset",
         )?;
+        let inv = (!inv_parts.is_empty()).then(|| sym.aig_mut().and_all(&inv_parts));
         if let Some(f) = sym.fault() {
             return Err(match f {
                 crate::domain::DomainFault::TooLarge { .. } => Failure::finding(
@@ -298,6 +384,8 @@ impl Miter {
             .flat_map(|g| g.bits.iter())
             .chain(env.iter())
             .chain(inv.iter())
+            .chain(inv_parts.iter())
+            .chain(rst.iter())
             .any(|e| e.node() >= nodes);
         if foreign || !nodes_are_ordered(sym.aig(), cut.aig.num_nodes()) {
             return Err(hw10(
@@ -313,10 +401,17 @@ impl Miter {
                 ));
             }
         }
-        if let Some(e) = inv {
+        for &e in &inv_parts {
             if cone_reach(sym.aig(), e, n_i).0 {
                 return Err(hw10(
                     "the invariant predicate reads a primary input bit; an input constraint belongs to the environment",
+                ));
+            }
+        }
+        if let Some(e) = rst {
+            if cone_reach(sym.aig(), e, n_i).1 {
+                return Err(hw10(
+                    "the reset predicate reads a state bit; Rst is a predicate over input bits only",
                 ));
             }
         }
@@ -327,6 +422,7 @@ impl Miter {
         if let Some(n) = next {
             spec_groups.push(n);
         }
+        let spec_edges: Vec<Vec<Edge>> = spec_groups.iter().map(|g| g.bits.clone()).collect();
         let mut diffs: Vec<Edge> = Vec::new();
         for (g, spec) in spec_groups.iter().enumerate() {
             let imp: &[Edge] = if g < cut.output_ports.len() {
@@ -356,19 +452,31 @@ impl Miter {
             bad,
             env,
             inv,
+            inv_parts,
+            rst,
+            spec: spec_edges,
             n_i,
             n_s,
         })
     }
 
-    /// The digests of the `Env` and `Inv` cones. Two builds of one claim must agree: a
-    /// predicate whose symbolic form changes from build to build (hidden state, a counter)
-    /// would let the receipt's `iface` digest the first build while a control or the
-    /// proof ran on another.
+    /// The digests of the specification's compared bits and of the `Env`, `Inv` and `Rst`
+    /// cones. Two builds of one claim must agree: claim code whose symbolic form changes from
+    /// build to build (hidden state, a counter) would let the receipt carry the first build
+    /// while a control ran on another.
     pub fn predicates(&self) -> PredicateDigests {
         PredicateDigests {
+            spec: groups_digest(&self.aig, &self.spec),
             env: self.env.map(|e| cone_digest(&self.aig, e)),
-            inv: self.inv.map(|e| cone_digest(&self.aig, e)),
+            inv: (!self.inv_parts.is_empty()).then(|| {
+                let parts: Vec<String> = self
+                    .inv_parts
+                    .iter()
+                    .map(|&e| cone_digest(&self.aig, e))
+                    .collect();
+                set_digest(&parts)
+            }),
+            rst: self.rst.map(|e| cone_digest(&self.aig, e)),
         }
     }
 
@@ -410,7 +518,7 @@ impl Miter {
 /// which would discard the sticky fault and the AND budget the builder installed. Every
 /// `Symbolic` has an identity the constructors hand out; a different one after the closure
 /// returns means the domain was replaced (`HW10`).
-fn ensure_same_domain(sym: &Symbolic, expected: u64) -> Result<(), Failure> {
+pub(crate) fn ensure_same_domain(sym: &Symbolic, expected: u64) -> Result<(), Failure> {
     if sym.id() == expected {
         Ok(())
     } else {
@@ -420,7 +528,7 @@ fn ensure_same_domain(sym: &Symbolic, expected: u64) -> Result<(), Failure> {
     }
 }
 
-fn predicate_edge(
+pub(crate) fn predicate_edge(
     sym: &mut Symbolic,
     sym_id: u64,
     f: Option<&crate::claim::SymPred<'_>>,
@@ -460,6 +568,7 @@ pub(crate) fn group_names(cut: &CutAig, claim: &Claim<'_>) -> Vec<String> {
 mod tests {
     use super::*;
     use crate::claim::Kind;
+    use crate::{Concrete, Lanes};
     use hnl_aig::import;
     use hnl_flat::{Cell, CellKind, FlatNetlist, InputPort, OutputPort};
 
@@ -539,9 +648,13 @@ mod tests {
         // predicate sharing a node with a mutated cell looks like to the controls.
         let (a, ra) = two_ands(true);
         let (b, rb) = two_ands(false);
-        let (Node::And(a0, a1), Node::And(b0, b1)) = (a.node(ra.node()), b.node(rb.node())) else {
-            panic!("an OR is a complemented AND")
+        // An OR is a complemented AND: both roots are AND nodes.
+        let operands = |g: &Aig, root: Edge| match g.node(root.node()) {
+            Node::And(x, y) => Some((x, y)),
+            _ => None,
         };
+        let (a0, a1) = operands(&a, ra).expect("an AND node");
+        let (b0, b1) = operands(&b, rb).expect("an AND node");
         assert_ne!(
             (a.node(a0.node()), a.node(a1.node())),
             (b.node(b0.node()), b.node(b1.node())),
@@ -571,10 +684,7 @@ mod tests {
                     outputs: vec![d.bit(&io.inputs[0], 0)],
                     next: None,
                 },
-                |d, io| SpecOut {
-                    outputs: vec![d.bit(&io.inputs[0], 0)],
-                    next: None,
-                },
+                NO_CONCRETE_SPEC,
             )
             .with_env_parts(
                 "gate/t/env",
@@ -582,10 +692,7 @@ mod tests {
                     let (a0, a1) = (d.bit(&io.inputs[0], 0), d.bit(&io.inputs[0], 1));
                     d.and(&a0, &a1)
                 },
-                |d, io| {
-                    let (a0, a1) = (d.bit(&io.inputs[0], 0), d.bit(&io.inputs[0], 1));
-                    d.and(&a0, &a1)
-                },
+                NO_CONCRETE_PRED,
             )
         };
         let net = and_net();
@@ -648,22 +755,23 @@ mod tests {
         assert!(!extends(&other, &g), "same length, a different node");
     }
 
-    /// A comb claim on `and_net` whose symbolic form is `sym`; the concrete form is honest.
+    /// The concrete form of a claim in these tests. `Miter::build` is the symbolic half of
+    /// the engine and never evaluates a concrete form, so the tests state that instead of
+    /// writing a second copy of each specification that nothing would run.
+    const NO_CONCRETE_SPEC: fn(&mut Concrete, &SpecIo<Lanes>) -> SpecOut<Lanes> =
+        |_, _| unreachable!("Miter::build does not evaluate the concrete form");
+    const NO_CONCRETE_PRED: fn(&mut Concrete, &SpecIo<Lanes>) -> Lanes =
+        |_, _| unreachable!("Miter::build does not evaluate the concrete form");
+
+    /// A comb claim on `and_net` whose symbolic form is `sym`; no concrete form is run.
     fn hostile(
         sym: impl Fn(&mut Symbolic, &SpecIo<BitVec>) -> SpecOut<BitVec> + 'static,
     ) -> Failure {
-        let claim = Claim::from_parts(Kind::Comb, "gate/t/and", "s", sym, |d, io| {
-            let (a0, a1) = (d.bit(&io.inputs[0], 0), d.bit(&io.inputs[0], 1));
-            SpecOut {
-                outputs: vec![d.and(&a0, &a1)],
-                next: None,
-            }
-        });
+        let claim = Claim::from_parts(Kind::Comb, "gate/t/and", "s", sym, NO_CONCRETE_SPEC);
         let cut = import(&and_net()).unwrap();
-        match Miter::build(&claim, &cut, None, &Limits::ROUTE) {
-            Err(e) => e,
-            Ok(_) => panic!("a hostile claim built a miter"),
-        }
+        Miter::build(&claim, &cut, None, &Limits::ROUTE)
+            .err()
+            .expect("a hostile claim is refused")
     }
 
     #[test]
@@ -710,6 +818,24 @@ mod tests {
             }
         });
         assert!(e.to_string().contains("replaced the"), "{e}");
+        // The same swap done IN PLACE, through the graph inside the same domain (crate code
+        // only: `aig_mut` is not public). The domain is the one that was handed out, so the
+        // identity check passes, and the prefix check is what refuses it.
+        let e = hostile(|d, _| {
+            let (mut g, x) = graph(2);
+            let y = g.and(x[0], !x[1]);
+            *d.aig_mut() = g;
+            SpecOut {
+                outputs: vec![BitVec { bits: vec![y] }],
+                next: None,
+            }
+        });
+        assert_eq!(e.code(), Some(Code::Hw10));
+        assert!(
+            e.to_string()
+                .contains("the netlist's part of the miter's graph"),
+            "{e}"
+        );
     }
 
     #[test]
@@ -792,19 +918,9 @@ mod tests {
                     next: None,
                 }
             },
-            |d, io| {
-                let (a0, a1) = (d.bit(&io.inputs[0], 0), d.bit(&io.inputs[0], 1));
-                SpecOut {
-                    outputs: vec![d.and(&a0, &a1)],
-                    next: None,
-                }
-            },
+            NO_CONCRETE_SPEC,
         )
-        .with_env_parts(
-            "gate/t/env",
-            |d, _| d.constant(2, 3),
-            |d, _| d.constant(2, 3),
-        );
+        .with_env_parts("gate/t/env", |d, _| d.constant(2, 3), NO_CONCRETE_PRED);
         let cut = import(&and_net()).unwrap();
         let e = Miter::build(&claim, &cut, None, &Limits::ROUTE)
             .err()

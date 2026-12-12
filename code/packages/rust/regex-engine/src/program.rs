@@ -64,7 +64,7 @@ pub struct Program {
 /// make the `captures` run's per-thread state (and its copy-on-write clones)
 /// enormous — a denial-of-service. A cap far above any real pattern (Engram's
 /// media-tag regex has 3) bounds it; over-limit patterns are rejected at compile.
-const MAX_GROUPS: usize = 1000;
+pub(crate) const MAX_GROUPS: usize = 1_000;
 
 /// Compile an AST into a [`Program`]. `group_count` is the number of capturing
 /// groups; `flags` carries case-insensitivity and dot-all. `max_insts` caps the
@@ -103,6 +103,157 @@ pub fn compile(
         unicode: flags.unicode,
         anchored_start,
         slot_count: 2 * (group_count + 1),
+    })
+}
+
+/// Checked-profile compilation. The caller has already charged source parsing
+/// and program storage; here we charge an expansion-aware upper bound for AST
+/// visits, repetition copies, and emitted instructions before running the legacy
+/// emitter. The bound is finite even for nullable repeats with zero instructions.
+pub(crate) fn compile_checked(
+    ast: &Ast,
+    group_count: usize,
+    flags: Flags,
+    max_compile_steps: usize,
+    max_insts: usize,
+) -> Result<Program, CheckedCompileError> {
+    let instructions = checked_instruction_count(ast)
+        .map_err(|_| CheckedCompileError::Instructions)?
+        .checked_add(3)
+        .ok_or(CheckedCompileError::Instructions)?;
+    if instructions > max_insts {
+        return Err(CheckedCompileError::Instructions);
+    }
+    let work = checked_compile_work(ast)
+        .map_err(|_| CheckedCompileError::CompileSteps)?
+        .checked_add(3)
+        .ok_or(CheckedCompileError::CompileSteps)?;
+    if work > max_compile_steps {
+        return Err(CheckedCompileError::CompileSteps);
+    }
+    compile(ast, group_count, flags, max_insts).map_err(CheckedCompileError::Invalid)
+}
+
+#[derive(Debug)]
+pub(crate) enum CheckedCompileError {
+    Instructions,
+    CompileSteps,
+    Invalid(ParseError),
+}
+
+/// Exact emitted-instruction count for the regular checked AST. This is computed
+/// before emission, so the configured instruction limit is never discovered by
+/// growing the instruction vector past its boundary.
+fn checked_instruction_count(ast: &Ast) -> Result<usize, ParseError> {
+    let overflow = || ParseError("resource limit: instructions".into());
+    Ok(match ast {
+        Ast::Empty => 0,
+        Ast::Literal(_) | Ast::AnyChar | Ast::Class(_) | Ast::Assert(_) => 1,
+        Ast::Concat(nodes) | Ast::Alternate(nodes) => {
+            let mut total = if matches!(ast, Ast::Alternate(_)) {
+                nodes
+                    .len()
+                    .saturating_sub(1)
+                    .checked_mul(2)
+                    .ok_or_else(overflow)?
+            } else {
+                0
+            };
+            for node in nodes {
+                total = total
+                    .checked_add(checked_instruction_count(node)?)
+                    .ok_or_else(overflow)?;
+            }
+            total
+        }
+        Ast::Group { inner, capture } => checked_instruction_count(inner)?
+            .checked_add(if capture.is_some() { 2 } else { 0 })
+            .ok_or_else(overflow)?,
+        Ast::Repeat {
+            inner, min, max, ..
+        } => {
+            let body = checked_instruction_count(inner)?;
+            match max {
+                None if *min == 0 => body.checked_add(2).ok_or_else(overflow)?,
+                None => (*min as usize)
+                    .checked_mul(body)
+                    .and_then(|n| n.checked_add(1))
+                    .ok_or_else(overflow)?,
+                Some(maximum) => {
+                    let required = (*min as usize).checked_mul(body).ok_or_else(overflow)?;
+                    let optional = (*maximum - *min) as usize;
+                    required
+                        .checked_add(
+                            optional
+                                .checked_mul(body.checked_add(1).ok_or_else(overflow)?)
+                                .ok_or_else(overflow)?,
+                        )
+                        .ok_or_else(overflow)?
+                }
+            }
+        }
+    })
+}
+
+fn checked_compile_work(ast: &Ast) -> Result<usize, ParseError> {
+    let overflow = || ParseError("resource limit: compile steps".into());
+    Ok(match ast {
+        Ast::Empty => 1,
+        Ast::Literal(_) | Ast::AnyChar | Ast::Class(_) | Ast::Assert(_) => 2,
+        Ast::Concat(nodes) => {
+            let mut total = 1usize;
+            for node in nodes {
+                total = total
+                    .checked_add(checked_compile_work(node)?)
+                    .ok_or_else(overflow)?;
+            }
+            total
+        }
+        Ast::Alternate(nodes) => {
+            let mut total = nodes
+                .len()
+                .checked_mul(2)
+                .and_then(|n| n.checked_add(1))
+                .ok_or_else(overflow)?;
+            for node in nodes {
+                total = total
+                    .checked_add(checked_compile_work(node)?)
+                    .ok_or_else(overflow)?;
+            }
+            total
+        }
+        Ast::Group { inner, capture } => {
+            let saves: usize = if capture.is_some() { 3 } else { 1 };
+            saves
+                .checked_add(checked_compile_work(inner)?)
+                .ok_or_else(overflow)?
+        }
+        Ast::Repeat {
+            inner, min, max, ..
+        } => {
+            let copies = max.unwrap_or(min.saturating_add(1)).max(*min) as usize;
+            let child = checked_compile_work(inner)?;
+            let ast_node = 1usize;
+            match max {
+                None if *min == 0 => copies
+                    .checked_mul(child)
+                    .and_then(|n| n.checked_add(2)) // entry + loop/exit splits
+                    .and_then(|n| n.checked_add(ast_node))
+                    .ok_or_else(overflow)?,
+                None => copies
+                    .checked_mul(child)
+                    .and_then(|n| n.checked_add(1)) // final loop split
+                    .and_then(|n| n.checked_add(ast_node))
+                    .ok_or_else(overflow)?,
+                Some(maximum) => {
+                    let optional = (*maximum - *min) as usize;
+                    (copies.checked_mul(child).ok_or_else(overflow)?)
+                        .checked_add(optional)
+                        .and_then(|n| n.checked_add(ast_node))
+                        .ok_or_else(overflow)?
+                }
+            }
+        }
     })
 }
 
