@@ -12,7 +12,10 @@ use safex_model::{
     INPUT_COUNT,
 };
 
-type RejectedCase = (&'static str, &'static str, fn(&CompileError) -> bool);
+enum ExpectedRejection {
+    Unsupported,
+    InvalidPattern,
+}
 
 #[test]
 fn checked_api_matches_the_pinned_bounded_domain() {
@@ -141,42 +144,40 @@ fn checked_parser_corpus_pins_supported_and_rejected_constructs() {
         );
     }
 
-    let rejected: &[RejectedCase] = &[
-        ("SFX-REJ-001", r"(a)\1", is_unsupported),
-        ("SFX-REJ-002", "(?=a)a", is_unsupported),
-        ("SFX-REJ-003", "(?R)", is_unsupported),
-        ("SFX-REJ-003", "(?>a)", is_unsupported),
-        ("SFX-REJ-004", r"\d", is_unsupported),
-        ("SFX-REJ-004", r"\p{L}", is_unsupported),
-        ("SFX-REJ-004", r"\#", is_unsupported),
-        ("SFX-REJ-004", r"\&", is_unsupported),
-        ("SFX-REJ-004", r"\~", is_unsupported),
-        ("SFX-REJ-003", "a++", is_unsupported),
-        ("SFX-REJ-005", "[z-a]", is_invalid),
-        ("SFX-REJ-005", "[]a]", is_invalid),
-        ("SFX-REJ-005", "[-a]", is_invalid),
-        ("SFX-REJ-005", "[a-]", is_invalid),
-        ("SFX-REJ-005", "]", is_invalid),
-        ("SFX-REJ-005", "}", is_invalid),
-        ("SFX-REJ-005", "a{", is_invalid),
-        ("SFX-REJ-005", "a{2,1}", is_invalid),
+    use ExpectedRejection::{InvalidPattern, Unsupported};
+    let rejected = [
+        ("SFX-REJ-001", r"(a)\1", Unsupported),
+        ("SFX-REJ-002", "(?=a)a", Unsupported),
+        ("SFX-REJ-003", "(?R)", Unsupported),
+        ("SFX-REJ-003", "(?>a)", Unsupported),
+        ("SFX-REJ-004", r"\d", Unsupported),
+        ("SFX-REJ-004", r"\p{L}", Unsupported),
+        ("SFX-REJ-004", r"\#", Unsupported),
+        ("SFX-REJ-004", r"\&", Unsupported),
+        ("SFX-REJ-004", r"\~", Unsupported),
+        ("SFX-REJ-003", "a++", Unsupported),
+        ("SFX-REJ-005", "[z-a]", InvalidPattern),
+        ("SFX-REJ-005", "[]a]", InvalidPattern),
+        ("SFX-REJ-005", "[-a]", InvalidPattern),
+        ("SFX-REJ-005", "[a-]", InvalidPattern),
+        ("SFX-REJ-005", "]", InvalidPattern),
+        ("SFX-REJ-005", "}", InvalidPattern),
+        ("SFX-REJ-005", "a{", InvalidPattern),
+        ("SFX-REJ-005", "a{2,1}", InvalidPattern),
     ];
     let mut corpus_failures = Vec::new();
     for (id, source, expected_error) in rejected {
         let result = CheckedPattern::compile(source, CompileLimits::default());
-        if !result.as_ref().is_err_and(expected_error) {
+        let matches_expectation = matches!(
+            (expected_error, &result),
+            (Unsupported, Err(CompileError::Unsupported { .. }))
+                | (InvalidPattern, Err(CompileError::InvalidPattern { .. }))
+        );
+        if !matches_expectation {
             corpus_failures.push(format!("{id} rejected source {source:?}, got {result:?}"));
         }
     }
     assert!(corpus_failures.is_empty(), "{}", corpus_failures.join("\n"));
-}
-
-fn is_unsupported(error: &CompileError) -> bool {
-    matches!(error, CompileError::Unsupported { .. })
-}
-
-fn is_invalid(error: &CompileError) -> bool {
-    matches!(error, CompileError::InvalidPattern { .. })
 }
 
 #[test]
