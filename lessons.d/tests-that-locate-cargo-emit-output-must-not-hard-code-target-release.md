@@ -22,3 +22,9 @@ out which test actually failed (read the `test ... FAILED` lines, not the
 panic text of should_panic tests), and reproduce with the new toolchain
 (`rustup toolchain install <ver> --profile minimal -c clippy`) before touching
 any assertion. Never hard-code Cargo's intermediate-file layout in tests.
+
+The VER35 native-validator inspection hit the same assumption for debug test
+executables: `debug/deps` did not exist under Cargo 1.100, while the binary was
+present at `debug/build/wasm-leb128/<hash>/out/runtime_capability-<hash>`. Discover
+the actual artifact under the selected target root before constructing a
+diagnostic command; an absent conventional directory is not a lost build cache.
