@@ -17,6 +17,9 @@ admitted members under /input/codec, with fixed canonical image paths and no
 host archive extraction. Preserve the byte/file/aggregate staging limits,
 refusing collisions and unsupported names. Record every staged installed input
 digest/length and the exact inspected archive/source/declaration identities.
+Reserve the admitted input byte/file counts before snapshotting toolchain files.
+Separate trusted-tool selection from the fixed selftest input assembler, so
+unused selftest sources do not enter the installed compilation root.
 
 Extract private compiler-session mechanics from the fixed selftest. Its public
 entry must still accept no candidate/source/command. The separate diagnostic
