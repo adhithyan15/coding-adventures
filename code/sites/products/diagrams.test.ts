@@ -22,7 +22,7 @@ const cliBuilderFixture = (name: string, ext: string) =>
   readFileSync(resolve(repoRoot, "code/packages/typescript/mermaid-diagram-image/tests/fixtures", `${name}.${ext}`), "utf8");
 
 const SOURCE = cliBuilderFixture("state", "mmd");
-const image = (over: Partial<Extract<DiagramFigure, { kind: "image" }>> = {}): DiagramFigure => ({
+const image = (over: Partial<Extract<DiagramFigure, { kind: "image" }>> = {}): Extract<DiagramFigure, { kind: "image" }> => ({
   kind: "image", src: "/coding-adventures/products/diagrams/abc.svg", width: 300, height: 200, alt: "State lifecycle",
   description: "Idle transitions to Busy, then Busy transitions to Done.", relations: ["Idle to Busy (start)", "Busy to Done (finish)"], title: "State lifecycle", dense: false, family: "state", ...over,
 });
