@@ -16,11 +16,11 @@
     "Symlinks, non-regular files, over-limit files, binary files, unsupported-safe-open platforms and read races are skipped and counted."
   ],
   "scanner": "code/scripts/text_diagram_inventory.py",
-  "filesScanned": 131986,
-  "trackedPathsEnumerated": 411847,
-  "scannablePathsEnumerated": 132010,
-  "outOfScopePaths": 279837,
-  "bytesRead": 710508356,
+  "filesScanned": 132027,
+  "trackedPathsEnumerated": 411902,
+  "scannablePathsEnumerated": 132051,
+  "outOfScopePaths": 279851,
+  "bytesRead": 710934527,
   "scanBudgets": {
     "maxTrackedPaths": 500000,
     "maxTrackedPathBytes": 67108864,
@@ -34,21 +34,21 @@
     "non_utf8": 2,
     "over_limit": 18
   },
-  "candidateCount": 4720,
+  "candidateCount": 4723,
   "candidateKinds": {
-    "ascii": 373,
+    "ascii": 376,
     "mermaid": 4,
     "unicode": 4343
   },
   "reviewCounts": {
-    "needs_review": 4719,
+    "needs_review": 4722,
     "upgraded_existing_renderer": 1
   },
   "excludedBlocks": {
-    "code_or_transcript_fence": 28176,
+    "code_or_transcript_fence": 28189,
     "comment_markdown_or_ascii_table": 802,
-    "comment_terminal_transcript": 701,
-    "markdown_table": 12527,
+    "comment_terminal_transcript": 703,
+    "markdown_table": 12549,
     "terminal_transcript": 31
   },
   "reviewManifest": "code/specs/data/text-diagram-inventory-review.json",
@@ -6481,8 +6481,8 @@
     },
     {
       "path": "code/packages/python/content_addressable_storage/README.md",
-      "lineStart": 36,
-      "lineEnd": 41,
+      "lineStart": 166,
+      "lineEnd": 171,
       "context": "fenced_text_drawing",
       "kind": "unicode",
       "sourceSha256": "8b3f2585c0e6934774cebdf20dc666bde46e39af74f6a3cd984d9c71b5e6748b",
@@ -6490,8 +6490,8 @@
     },
     {
       "path": "code/packages/python/content_addressable_storage/README.md",
-      "lineStart": 84,
-      "lineEnd": 91,
+      "lineStart": 214,
+      "lineEnd": 221,
       "context": "fenced_text_drawing",
       "kind": "unicode",
       "sourceSha256": "1321f0926f849559615863cff4a04c2478e3e2eb341b575ff68154ea6d530d5e",
@@ -13574,19 +13574,19 @@
     {
       "path": "code/packages/rust/intel4004-backend/src/lib.rs",
       "lineStart": 1,
-      "lineEnd": 27,
+      "lineEnd": 28,
       "context": "source_comment",
       "kind": "unicode",
-      "sourceSha256": "de2551cc916403239419d6d01c6615faf7644312d737895df89c43ec5bf103cd",
+      "sourceSha256": "a16ef0677b60dc9c3e889db2eb47ebfb5d3a699ac3db88f7ed97448d053cfd99",
       "review": "needs_review"
     },
     {
       "path": "code/packages/rust/intel4004-encoder/src/lib.rs",
       "lineStart": 1,
-      "lineEnd": 49,
+      "lineEnd": 55,
       "context": "source_comment",
       "kind": "unicode",
-      "sourceSha256": "ee5133d1afff38de312282c36e41c5f8db53f1b9b8198a1bea7de0d95b0ef981",
+      "sourceSha256": "573e4e2b8511ce976d03bb15e80d89875975960ac0832d2b6e2bad7301f638d3",
       "review": "needs_review"
     },
     {
@@ -25678,8 +25678,8 @@
     },
     {
       "path": "code/programs/rust/ingot4-proofs/README.md",
-      "lineStart": 25,
-      "lineEnd": 31,
+      "lineStart": 27,
+      "lineEnd": 33,
       "context": "fenced_text_drawing",
       "kind": "ascii",
       "sourceSha256": "469851efb0a1ae97b144d9982089a6ca35e619a526f7eb5b14ef52600389ac4c",
@@ -25687,8 +25687,8 @@
     },
     {
       "path": "code/programs/rust/ingot4-proofs/README.md",
-      "lineStart": 40,
-      "lineEnd": 54,
+      "lineStart": 42,
+      "lineEnd": 56,
       "context": "fenced_text_drawing",
       "kind": "ascii",
       "sourceSha256": "bf43f0f4f94d3f1f3bc2e853e4cf2ed49ecfaec9d54c639c637a97960cc45597",
@@ -32913,6 +32913,33 @@
       "review": "needs_review"
     },
     {
+      "path": "code/specs/ING01-ingot-scaling-roadmap.md",
+      "lineStart": 254,
+      "lineEnd": 264,
+      "context": "fenced_text_drawing",
+      "kind": "ascii",
+      "sourceSha256": "6a221c3c4bd8f0114c1d10388c274527f3bcfb9edc8e7877244b9d9ea052f342",
+      "review": "needs_review"
+    },
+    {
+      "path": "code/specs/ING01-ingot-scaling-roadmap.md",
+      "lineStart": 498,
+      "lineEnd": 504,
+      "context": "fenced_text_drawing",
+      "kind": "ascii",
+      "sourceSha256": "a3c853abc599e982dc408f7783fd9a752ad39f4e42b9ad173fb7e9ab2f77f659",
+      "review": "needs_review"
+    },
+    {
+      "path": "code/specs/ING01-ingot-scaling-roadmap.md",
+      "lineStart": 568,
+      "lineEnd": 576,
+      "context": "fenced_text_drawing",
+      "kind": "ascii",
+      "sourceSha256": "1398ef9830f4a12e30b9e0d51636c666b6089c2eccf7415d4be82186f6d3b323",
+      "review": "needs_review"
+    },
+    {
       "path": "code/specs/IR00-semantic-ir.md",
       "lineStart": 20,
       "lineEnd": 25,
@@ -34516,8 +34543,8 @@
     },
     {
       "path": "code/specs/PF46-ingot-4-cpu.md",
-      "lineStart": 594,
-      "lineEnd": 624,
+      "lineStart": 598,
+      "lineEnd": 628,
       "context": "fenced_text_drawing",
       "kind": "ascii",
       "sourceSha256": "0a03930ac1647aca922f79e2ccf52a14c2c26d13bf14287bb5767b8dfb22b858",

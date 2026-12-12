@@ -3,6 +3,7 @@
 //! `inv` or `reset` claim is cited (slice 1 refuses them) and none is established here.
 
 mod common;
+use common::wrong::{AccIgnoresCyWe, PcCountBeatsLoad};
 use common::*;
 
 use hnl_aig::import;
@@ -13,17 +14,9 @@ use ingot4_proofs::acc_spec::AccSpec;
 use ingot4_proofs::pc_spec::{flop_order, PcSpec};
 use ingot4_proofs::{acc_claim, limits, pc12_claim, pc8_claim, Blocks, Specs};
 
-static PC8: PcSpec = PcSpec {
-    w: 8,
-    count_beats_load: false,
-};
-static PC12: PcSpec = PcSpec {
-    w: 12,
-    count_beats_load: false,
-};
-static ACC: AccSpec = AccSpec {
-    ignore_cy_we: false,
-};
+static PC8: PcSpec = PcSpec { w: 8 };
+static PC12: PcSpec = PcSpec { w: 12 };
+static ACC: AccSpec = AccSpec;
 
 fn blocks() -> Blocks {
     Blocks::build().expect("the blocks build")
@@ -203,10 +196,7 @@ fn every_single_gate_edit_of_the_accumulator_is_caught() {
 #[test]
 fn a_wrong_pc_specification_is_caught_by_sat_and_by_enumeration_and_they_agree() {
     let b = blocks();
-    let wrong = PcSpec {
-        w: 8,
-        count_beats_load: true,
-    };
+    let wrong = PcCountBeatsLoad { w: 8 };
     let claim = Claim::step("gate/ingot4/pc-w8-wrong", "wrong", &wrong);
     let Err(Failure::Counterexample(c)) = hw_proof::prove(&claim, &b.pc8, &limits()) else {
         panic!("the wrong specification was accepted");
@@ -228,10 +218,7 @@ fn a_wrong_pc_specification_is_caught_by_sat_and_by_enumeration_and_they_agree()
 
 #[test]
 fn a_wrong_pc12_specification_is_caught_by_sat() {
-    let wrong = PcSpec {
-        w: 12,
-        count_beats_load: true,
-    };
+    let wrong = PcCountBeatsLoad { w: 12 };
     let claim = Claim::step("gate/ingot4/pc-w12-wrong", "wrong", &wrong);
     let e = hw_proof::prove(&claim, &blocks().pc12, &limits()).unwrap_err();
     assert!(matches!(e, Failure::Counterexample(_)), "{e}");
@@ -240,7 +227,7 @@ fn a_wrong_pc12_specification_is_caught_by_sat() {
 #[test]
 fn a_wrong_accumulator_specification_is_caught_by_sat_and_by_enumeration_and_they_agree() {
     let b = blocks();
-    let wrong = AccSpec { ignore_cy_we: true };
+    let wrong = AccIgnoresCyWe;
     let claim = Claim::step("gate/ingot4/acc-cy-wrong", "wrong", &wrong);
     let Err(Failure::Counterexample(c)) = hw_proof::prove(&claim, &b.acc, &limits()) else {
         panic!("the wrong specification was accepted");
@@ -537,10 +524,7 @@ fn a_too_wide_pc_native_form_is_refused() {
 #[should_panic(expected = "outside 1..=16")]
 fn a_pc_specification_with_a_bad_width_set_by_hand_is_refused_when_evaluated() {
     let b = blocks();
-    let bad = PcSpec {
-        w: 0,
-        count_beats_load: false,
-    };
+    let bad = PcSpec { w: 0 };
     let _ = hw_proof::prove(&pc12_claim(&bad), &b.pc12, &limits());
 }
 
