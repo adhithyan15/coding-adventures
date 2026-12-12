@@ -31,6 +31,7 @@ from coding_adventures_content_addressable_storage import (
 )
 from ver35_candidate import CandidateError, _read_identity, _validate_metadata
 from ver35_installed_capture import CaptureError, _stream
+from ver35_json import JSONError, decode_json
 from ver35_startup import StartupError, inspect_startup_envelope
 from ver35_trace import TraceError, frame_native_trace
 
@@ -53,40 +54,11 @@ def _canonical(value):
     return json.dumps(value,sort_keys=True,separators=(",",":"),allow_nan=False).encode()
 
 
-def _pairs(items):
-    result={}
-    for key,value in items:
-        if key in result:
-            raise EvidenceError("diagnostic JSON has duplicate fields")
-        result[key]=value
-    return result
-
-
-def _constant(_):
-    raise EvidenceError("diagnostic JSON numeric values are unsupported")
-
-
 def _json(payload,limit):
-    if type(payload) is not bytes or not payload or len(payload)>limit:
-        raise EvidenceError("diagnostic JSON bytes exceed profile bounds")
     try:
-        text=payload.decode("utf-8")
-        inside=escaped=False
-        depth=nodes=0
-        for char in text:
-            if inside:
-                if escaped: escaped=False
-                elif char=="\\": escaped=True
-                elif char=='"': inside=False
-            elif char=='"': inside=True
-            elif char in "[{": depth+=1; nodes+=1
-            elif char in "]}": depth-=1
-            elif char in ",:": nodes+=1
-            if depth>32 or nodes>20000:
-                raise EvidenceError("diagnostic JSON structure exceeds profile bounds")
-        return json.loads(text,object_pairs_hook=_pairs,parse_constant=_constant,parse_float=_constant)
-    except (UnicodeError,ValueError,RecursionError):
-        raise EvidenceError("diagnostic JSON is unsupported") from None
+        return decode_json(payload,max_bytes=limit,max_depth=32,max_nodes=20000)
+    except JSONError as error:
+        raise EvidenceError(str(error)) from None
 
 
 def _identity(payload):

@@ -11,3 +11,6 @@ CandidateError import left over from the fixture design. Remove unused imports
 and include every new test module in the lint command before review/push.
 When adding the fixed driver duplicate-asset control, place dataclasses before
 pathlib in the import block; the follow-up lint run caught that ordering too.
+The separate inventory CLI also needed the configured multiline from-import
+layout. Run the targeted import fixer instead of guessing that a long manually
+assembled import matches the repository's formatter settings.
