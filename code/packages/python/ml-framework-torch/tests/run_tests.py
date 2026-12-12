@@ -14,6 +14,7 @@ if str(_TESTS_DIR) not in sys.path:
 import test_activations  # noqa: E402
 import test_data  # noqa: E402
 import test_dropout  # noqa: E402
+import test_embedding  # noqa: E402
 import test_functional  # noqa: E402
 import test_integration  # noqa: E402
 import test_linear  # noqa: E402
@@ -32,6 +33,7 @@ def build_suite() -> Suite:
         test_activations,
         test_data,
         test_dropout,
+        test_embedding,
         test_functional,
         test_integration,
         test_linear,

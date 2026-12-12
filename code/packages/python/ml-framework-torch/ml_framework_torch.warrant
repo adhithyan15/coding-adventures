@@ -1,0 +1,13 @@
+-- NN52 arithmetic examples for the integer row-bound rule.
+-- This file does not bind Python tensor source or discharge implementation
+-- equivalence. Float integrality, rank checks and autograd are specified in
+-- code/specs/NN52-torch-embedding-autograd.md and exercised by package tests.
+
+warrant ml_framework_torch_embedding
+
+  example valid_last_row:
+    (4 > 0 and 3 < 4) == true
+  example rejects_first_out_of_range_row:
+    (4 > 0 and 4 < 4) == false
+  example rejects_empty_table:
+    (0 > 0 and 0 < 0) == false
