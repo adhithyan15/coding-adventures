@@ -30,7 +30,7 @@ pub(crate) enum CheckedParseResource {
 #[derive(Debug)]
 pub(crate) enum CheckedParseError {
     Invalid(ParseError),
-    Unsupported(ParseError),
+    Unsupported { feature: &'static str },
     Resource(CheckedParseResource),
 }
 
@@ -187,7 +187,9 @@ pub(crate) fn parse_checked(
     match parsed {
         Ok(tree) => Ok(tree),
         Err(error) => match p.checked_failure {
-            Some(CheckedFailureKind::Unsupported) => Err(CheckedParseError::Unsupported(error)),
+            Some(CheckedFailureKind::Unsupported(feature)) => {
+                Err(CheckedParseError::Unsupported { feature })
+            }
             Some(CheckedFailureKind::Resource(resource)) => {
                 Err(CheckedParseError::Resource(resource))
             }
@@ -214,7 +216,7 @@ struct Parser {
 #[derive(Clone, Copy, Debug)]
 enum CheckedFailureKind {
     Invalid,
-    Unsupported,
+    Unsupported(&'static str),
     Resource(CheckedParseResource),
 }
 
@@ -359,7 +361,7 @@ impl Parser {
                 && self.peek_at(1) == Some('?')
                 && self.peek_at(2) != Some(':')
             {
-                self.checked_failure = Some(CheckedFailureKind::Unsupported);
+                self.checked_failure = Some(CheckedFailureKind::Unsupported("inline flags"));
             }
             return;
         }
@@ -458,7 +460,11 @@ impl Parser {
         // rejects them at the parser site that recognizes the suffix.
         let suffix = self.peek();
         if self.checked_profile && matches!(suffix, Some('?' | '+')) {
-            self.checked_failure = Some(CheckedFailureKind::Unsupported);
+            self.checked_failure = Some(CheckedFailureKind::Unsupported(if suffix == Some('?') {
+                "lazy quantifier"
+            } else {
+                "possessive quantifier"
+            }));
             return Err(ParseError(format!(
                 "unsupported {} quantifier suffix",
                 if suffix == Some('?') {
@@ -508,11 +514,11 @@ impl Parser {
                 if lo > hi {
                     return Err(ParseError(format!("invalid bound {{{lo},{hi}}}")));
                 }
-                if hi > REPEAT_LIMIT {
+                if !self.checked_profile && hi > REPEAT_LIMIT {
                     return Err(ParseError(format!("repetition bound {hi} too large")));
                 }
             }
-            if lo > REPEAT_LIMIT {
+            if !self.checked_profile && lo > REPEAT_LIMIT {
                 return Err(ParseError(format!("repetition bound {lo} too large")));
             }
         }
@@ -591,7 +597,8 @@ impl Parser {
                 Some(':') => None,
                 other => {
                     if self.checked_profile {
-                        self.checked_failure = Some(CheckedFailureKind::Unsupported);
+                        self.checked_failure =
+                            Some(CheckedFailureKind::Unsupported("group construct"));
                     }
                     return Err(ParseError(format!(
                         "unsupported group flag `(?{}`",
@@ -637,8 +644,13 @@ impl Parser {
                     | '-'
             )
         {
-            self.checked_failure = Some(CheckedFailureKind::Unsupported);
-            return Err(ParseError(format!("unsupported escape `\\{c}`")));
+            let feature = if c.is_ascii_digit() {
+                "backreference"
+            } else {
+                "escape"
+            };
+            self.checked_failure = Some(CheckedFailureKind::Unsupported(feature));
+            return Err(ParseError(format!("unsupported {feature} `\\{c}`")));
         }
         let u = self.flags.unicode;
         Ok(match c {
@@ -792,7 +804,7 @@ impl Parser {
                     .bump()
                     .ok_or_else(|| ParseError("trailing backslash in class".to_string()))?;
                 if self.checked_profile && !matches!(c, ']' | '\\' | '-' | '^') {
-                    self.checked_failure = Some(CheckedFailureKind::Unsupported);
+                    self.checked_failure = Some(CheckedFailureKind::Unsupported("class escape"));
                     return Err(ParseError(format!("unsupported class escape `\\{c}`")));
                 }
                 Ok(match c {

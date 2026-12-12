@@ -135,8 +135,8 @@ impl CheckedPattern {
             return Err(limit(CompileResource::SourceBytes));
         }
 
-        // Check scalar-based workspace before syntax scanning allocates its
-        // offset table or the parser allocates its source vector.
+        // Check scalar-based workspace before the parser allocates its source
+        // vector and AST.
         let source_scalars = source.chars().count();
         let preprocessing_bytes = source_scalars
             .checked_mul(std::mem::size_of::<(usize, char)>())
@@ -157,7 +157,6 @@ impl CheckedPattern {
             .checked_mul(4)
             .and_then(|n| n.checked_add(1))
             .ok_or_else(|| limit(CompileResource::AstNodes))?;
-        strict_syntax(source, limits.max_repeat)?;
         check_source_nesting(source, limits.max_nesting)?;
         if count_capture_groups(source) > limits.max_capture_groups {
             return Err(limit(CompileResource::CaptureGroups));
@@ -213,8 +212,8 @@ impl CheckedPattern {
                 start: 0,
                 end: source.len(),
             },
-            ast::CheckedParseError::Unsupported(error) => CompileError::Unsupported {
-                feature: error.to_string(),
+            ast::CheckedParseError::Unsupported { feature } => CompileError::Unsupported {
+                feature: feature.into(),
                 start: 0,
                 end: source.len(),
             },
@@ -262,299 +261,6 @@ impl CheckedPattern {
 
 fn limit(resource: CompileResource) -> CompileError {
     CompileError::ResourceLimitExceeded { resource }
-}
-
-/// A checked profile rejects unknown escapes instead of treating them as
-/// escaped literals. This scanner is deliberately narrow: the compatibility
-/// parser still owns grammar and diagnostics for accepted constructs.
-fn strict_syntax(source: &str, max_repeat: u32) -> Result<(), CompileError> {
-    let chars: Vec<(usize, char)> = source.char_indices().collect();
-    let mut in_class = false;
-    let mut class_items = 0usize;
-    let mut trailing_unescaped_hyphen = false;
-    let mut class_first_position = false;
-    let mut i = 0;
-    while i < chars.len() {
-        let (byte, ch) = chars[i];
-        match ch {
-            '[' if !in_class => {
-                in_class = true;
-                class_items = 0;
-                trailing_unescaped_hyphen = false;
-                class_first_position = true;
-            }
-            ']' if in_class => {
-                if class_items == 0 {
-                    return Err(invalid_syntax("empty or leading-`]` class", byte, byte + 1));
-                }
-                if trailing_unescaped_hyphen {
-                    return Err(invalid_syntax(
-                        "unescaped trailing class hyphen",
-                        chars[i - 1].0,
-                        byte + 1,
-                    ));
-                }
-                in_class = false;
-            }
-            ']' => return Err(invalid_syntax("unescaped `]`", byte, byte + 1)),
-            '}' if !in_class => return Err(invalid_syntax("unescaped `}`", byte, byte + 1)),
-            '-' if in_class && class_items == 0 => {
-                return Err(invalid_syntax(
-                    "unescaped leading class hyphen",
-                    byte,
-                    byte + 1,
-                ));
-            }
-            '(' if !in_class && chars.get(i + 1).is_some_and(|entry| entry.1 == '?') => {
-                if chars.get(i + 2).is_none_or(|entry| entry.1 != ':') {
-                    return Err(CompileError::Unsupported {
-                        feature: "inline flag or lookaround".into(),
-                        start: byte,
-                        end: chars
-                            .get(i + 2)
-                            .map_or(source.len(), |entry| entry.0 + entry.1.len_utf8()),
-                    });
-                }
-            }
-            '*' | '+' | '?' | '}' if chars.get(i + 1).is_some_and(|entry| entry.1 == '?') => {
-                return Err(CompileError::Unsupported {
-                    feature: "lazy quantifier".into(),
-                    start: byte,
-                    end: chars[i + 1].0 + 1,
-                });
-            }
-            '*' | '+' | '?' | '}' if chars.get(i + 1).is_some_and(|entry| entry.1 == '+') => {
-                return Err(CompileError::Unsupported {
-                    feature: "possessive quantifier".into(),
-                    start: byte,
-                    end: chars[i + 1].0 + chars[i + 1].1.len_utf8(),
-                });
-            }
-            '\\' => {
-                let Some(&(_, escaped)) = chars.get(i + 1) else {
-                    return Err(CompileError::InvalidPattern {
-                        message: "trailing backslash".into(),
-                        start: byte,
-                        end: byte + 1,
-                    });
-                };
-                let accepted = if in_class {
-                    matches!(escaped, ']' | '\\' | '-' | '^')
-                } else {
-                    matches!(
-                        escaped,
-                        '.' | '*'
-                            | '+'
-                            | '?'
-                            | '('
-                            | ')'
-                            | '['
-                            | ']'
-                            | '{'
-                            | '}'
-                            | '|'
-                            | '^'
-                            | '$'
-                            | '\\'
-                            | '-'
-                    )
-                };
-                if !accepted {
-                    let feature = if escaped.is_ascii_digit() {
-                        "backreference"
-                    } else {
-                        "escape"
-                    };
-                    return Err(CompileError::Unsupported {
-                        feature: feature.into(),
-                        start: byte,
-                        end: chars[i + 1].0 + escaped.len_utf8(),
-                    });
-                }
-                if in_class {
-                    class_items += 1;
-                }
-                if in_class {
-                    trailing_unescaped_hyphen = false;
-                    class_first_position = false;
-                }
-                i += 1;
-            }
-            '{' if !in_class => {
-                let quantified_atom_precedes = i
-                    .checked_sub(1)
-                    .and_then(|p| chars.get(p))
-                    .is_some_and(|(_, previous)| {
-                        matches!(previous, '.' | '^' | '$' | ')' | ']')
-                            || !matches!(
-                                previous,
-                                '.' | '^'
-                                    | '$'
-                                    | '|'
-                                    | '?'
-                                    | '*'
-                                    | '+'
-                                    | '{'
-                                    | '}'
-                                    | '('
-                                    | '['
-                                    | ']'
-                                    | ')'
-                                    | '\\'
-                            )
-                            || (i >= 2 && chars[i - 2].1 == '\\')
-                    });
-                if !quantified_atom_precedes {
-                    return Err(invalid_syntax(
-                        "repetition has no preceding atom",
-                        byte,
-                        byte + 1,
-                    ));
-                }
-                let mut j = i + 1;
-                let first_start = j;
-                while chars.get(j).is_some_and(|entry| entry.1.is_ascii_digit()) {
-                    j += 1;
-                }
-                let first_digits = j > first_start;
-                if chars.get(j).is_some_and(|entry| entry.1 == ',') {
-                    j += 1;
-                    while chars.get(j).is_some_and(|entry| entry.1.is_ascii_digit()) {
-                        j += 1;
-                    }
-                } else if !first_digits {
-                    return Err(invalid_syntax("malformed repetition bound", byte, byte + 1));
-                }
-                if !chars.get(j).is_some_and(|entry| entry.1 == '}') {
-                    return Err(invalid_syntax(
-                        "malformed repetition bound",
-                        byte,
-                        chars
-                            .get(j)
-                            .map_or(source.len(), |entry| entry.0 + entry.1.len_utf8()),
-                    ));
-                }
-                if !first_digits {
-                    return Err(invalid_syntax(
-                        "repetition minimum is missing",
-                        byte,
-                        chars[j].0 + 1,
-                    ));
-                }
-                i = j;
-            }
-            '-' if in_class => {
-                class_items += 1;
-                trailing_unescaped_hyphen = true;
-                class_first_position = false;
-            }
-            '^' if in_class && class_first_position => {
-                class_first_position = false;
-            }
-            _ if in_class => {
-                class_items += 1;
-                trailing_unescaped_hyphen = false;
-                class_first_position = false;
-            }
-            _ => {}
-        }
-        i += 1;
-    }
-    // `parse_number` in the compatibility parser treats overflowing decimal
-    // text as if it were not a quantifier. Reject that ambiguity before calling
-    // it, so an overflowing bound cannot silently become literal syntax.
-    if in_class {
-        return Err(invalid_syntax(
-            "unclosed character class",
-            source.len().saturating_sub(1),
-            source.len(),
-        ));
-    }
-    let mut bounds_in_class = false;
-    let mut bounds_escaped = false;
-    for index in 0..chars.len() {
-        let current = chars[index].1;
-        if bounds_escaped {
-            bounds_escaped = false;
-            continue;
-        }
-        if current == '\\' {
-            bounds_escaped = true;
-            continue;
-        }
-        if current == '[' {
-            bounds_in_class = true;
-            continue;
-        }
-        if bounds_in_class && current == ']' {
-            bounds_in_class = false;
-            continue;
-        }
-        if bounds_in_class || current != '{' {
-            continue;
-        }
-        let mut j = index + 1;
-        let start = j;
-        let mut value = 0u32;
-        let mut overflow = false;
-        while let Some((_, digit)) = chars.get(j).copied().filter(|(_, c)| c.is_ascii_digit()) {
-            if let Some(next) = value
-                .checked_mul(10)
-                .and_then(|v| v.checked_add(digit as u32 - '0' as u32))
-            {
-                value = next;
-            } else {
-                overflow = true;
-            }
-            j += 1;
-        }
-        if start < j && matches!(chars.get(j).map(|pair| pair.1), Some('}' | ',')) {
-            if overflow {
-                return Err(CompileError::InvalidPattern {
-                    message: "repetition bound overflows u32".into(),
-                    start: chars[start].0,
-                    end: chars[j - 1].0 + chars[j - 1].1.len_utf8(),
-                });
-            }
-            if value > max_repeat {
-                return Err(limit(CompileResource::RepeatBound));
-            }
-            if chars.get(j).is_some_and(|pair| pair.1 == ',') {
-                j += 1;
-                let max_start = j;
-                let mut max_value = 0u32;
-                while let Some((_, digit)) =
-                    chars.get(j).copied().filter(|(_, c)| c.is_ascii_digit())
-                {
-                    max_value = max_value
-                        .checked_mul(10)
-                        .and_then(|v| v.checked_add(digit as u32 - '0' as u32))
-                        .ok_or_else(|| CompileError::InvalidPattern {
-                            message: "repetition bound overflows u32".into(),
-                            start: chars[max_start].0,
-                            end: chars[j].0 + digit.len_utf8(),
-                        })?;
-                    j += 1;
-                }
-                if max_start < j
-                    && chars.get(j).is_some_and(|pair| pair.1 == '}')
-                    && max_value > max_repeat
-                {
-                    return Err(limit(CompileResource::RepeatBound));
-                }
-            }
-            continue;
-        }
-    }
-    Ok(())
-}
-
-fn invalid_syntax(message: &str, start: usize, end: usize) -> CompileError {
-    CompileError::InvalidPattern {
-        message: message.into(),
-        start,
-        end,
-    }
 }
 
 fn tree_depth(ast: &ast::Ast) -> usize {
@@ -978,6 +684,14 @@ mod tests {
                 "{source:?}"
             );
         }
+        assert!(matches!(
+            CheckedPattern::compile(")(?=a", CompileLimits::default()),
+            Err(CompileError::InvalidPattern { .. })
+        ));
+        assert!(matches!(
+            CheckedPattern::compile("(?=a", CompileLimits::default()),
+            Err(CompileError::Unsupported { .. })
+        ));
     }
 
     #[test]
