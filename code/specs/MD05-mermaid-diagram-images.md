@@ -203,10 +203,10 @@ files itself.
 * `refresh-diagrams.ts` treats the cache path as repository-controlled input.
   It rejects symbolic-link/non-directory ancestors and symbolic-link/non-regular
   targets before reading or writing, creates missing cache directories one at a
-  time, and creates a new envelope with exclusive no-follow flags so it never
-  follows or replaces an existing target. These path-based checks reject links
-  already present when checked; they do not promise confinement against a
-  concurrent ancestor replacement.
+  time, and creates a new envelope exclusively with `O_NOFOLLOW` where the
+  platform exposes it. Existing symbolic-link targets are rejected on every
+  platform. These path-based checks reject links already present when checked;
+  they do not promise confinement against a concurrent ancestor replacement.
 * Unchanged diagrams are therefore not re-rendered when the identity is
   unchanged.
 

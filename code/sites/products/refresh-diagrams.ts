@@ -23,8 +23,8 @@
 import type { BlockNode } from "@coding-adventures/document-ast";
 import { MAX_SOURCE_BYTES, readEnvelope, sourceSha256 } from "@coding-adventures/mermaid-diagram-image";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, statSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
-import { dirname, isAbsolute, resolve } from "node:path";
+import { closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { DIAGRAM_CACHE_DIR, envelopePath } from "./diagrams.ts";
 import { parseSource } from "./docs-markdown.ts";
@@ -87,6 +87,92 @@ export function envelopeProblem(text: string, hash: string): string | null {
   return null;
 }
 
+function notFound(error: unknown): boolean {
+  return typeof error === "object" && error !== null && "code" in error && (error as { code?: unknown }).code === "ENOENT";
+}
+
+function refuseCachePath(path: string, expected: "directory" | "file"): void {
+  const info = lstatSync(path);
+  if (info.isSymbolicLink()) {
+    throw new Error(`refusing symbolic link in Mermaid cache ${expected}: ${path}`);
+  }
+  if (expected === "directory" ? !info.isDirectory() : !info.isFile()) {
+    throw new Error(`refusing non-regular Mermaid cache ${expected}: ${path}`);
+  }
+}
+
+/**
+ * Check cache ancestors from the checkout root down. The path-based checks
+ * reject links already present; they do not make concurrent ancestor swaps
+ * race-free.
+ */
+function ensureCacheParents(repoRoot: string, file: string, create: boolean): boolean {
+  const root = resolve(repoRoot);
+  const target = resolve(file);
+  const fromRoot = relative(root, target);
+  if (fromRoot === "" || fromRoot === ".." || fromRoot.startsWith(`..${sep}`) || isAbsolute(fromRoot)) {
+    throw new Error("Mermaid cache path escapes the repository root");
+  }
+  refuseCachePath(root, "directory");
+  const parentParts = dirname(fromRoot).split(sep).filter(part => part !== "" && part !== ".");
+  let current = root;
+  for (const component of parentParts) {
+    current = join(current, component);
+    try {
+      lstatSync(current);
+    } catch (error) {
+      if (!notFound(error)) throw error;
+      if (!create) return false;
+      try { mkdirSync(current); } catch (createError) {
+        if (!(typeof createError === "object" && createError !== null && "code" in createError && (createError as { code?: unknown }).code === "EEXIST")) throw createError;
+      }
+    }
+    refuseCachePath(current, "directory");
+  }
+  return true;
+}
+
+function cacheTargetExistsAsRegularFile(file: string): boolean {
+  try {
+    refuseCachePath(file, "file");
+    return true;
+  } catch (error) {
+    if (notFound(error)) return false;
+    throw error;
+  }
+}
+
+/** Read one cache entry without following a symlinked target or parent. */
+export function readEnvelopeCache(repoRoot: string, file: string): string | null {
+  if (!ensureCacheParents(repoRoot, file, false) || !cacheTargetExistsAsRegularFile(file)) return null;
+  const noFollow = constants.O_NOFOLLOW ?? 0;
+  const descriptor = openSync(file, constants.O_RDONLY | noFollow);
+  try {
+    if (!fstatSync(descriptor).isFile()) throw new Error(`refusing non-regular Mermaid cache file: ${file}`);
+    return readFileSync(descriptor, "utf8");
+  } finally {
+    closeSync(descriptor);
+  }
+}
+
+/**
+ * Publish a new envelope only. Each missing parent is created after its parent
+ * has been checked, and the final name must be absent and is opened exclusively
+ * with no-follow flags. Existing entries are never truncated or replaced.
+ */
+export function writeEnvelopeCache(repoRoot: string, file: string, text: string): void {
+  ensureCacheParents(repoRoot, file, true);
+  if (cacheTargetExistsAsRegularFile(file)) throw new Error(`refusing to replace existing Mermaid cache file: ${file}`);
+  const noFollow = constants.O_NOFOLLOW ?? 0;
+  const descriptor = openSync(file, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | noFollow, 0o644);
+  try {
+    if (!fstatSync(descriptor).isFile()) throw new Error(`refusing non-regular Mermaid cache file: ${file}`);
+    writeFileSync(descriptor, text);
+  } finally {
+    closeSync(descriptor);
+  }
+}
+
 function run(check: boolean): number {
   // Resolved lazily: `--check` spawns nothing, so it must not need the binary.
   let executable: string | null = null;
@@ -95,9 +181,14 @@ function run(check: boolean): number {
     for (const source of mermaidFences(parseSource(path, readFileSync(resolve(repoRoot, path), "utf8")).children)) {
       const hash = sourceSha256(source);
       const file = resolve(repoRoot, envelopePath(hash));
-      if (existsSync(file)) {
-        let problem: string | null;
-        try { problem = envelopeProblem(readFileSync(file, "utf8"), hash); } catch (error) { problem = `unreadable: ${(error as Error).message}`; }
+      let cached: string | null;
+      try { cached = readEnvelopeCache(repoRoot, file); } catch (error) {
+        console.log(`STALE    ${path} ${hash.slice(0, 12)}: cached envelope is not a usable envelope for this text (unreadable: ${(error as Error).message})`);
+        problems += 1;
+        continue;
+      }
+      if (cached !== null) {
+        const problem = envelopeProblem(cached, hash);
         if (problem === null) { console.log(`ok       ${path} ${hash.slice(0, 12)}`); continue; }
         console.log(`STALE    ${path} ${hash.slice(0, 12)}: cached envelope is not a usable envelope for this text (${problem})`);
         problems += 1;
@@ -126,8 +217,7 @@ function run(check: boolean): number {
         problems += 1;
         continue;
       }
-      mkdirSync(resolve(repoRoot, DIAGRAM_CACHE_DIR), { recursive: true });
-      writeFileSync(file, stdout);
+      writeEnvelopeCache(repoRoot, file, stdout);
       console.log(`wrote    ${path} ${hash.slice(0, 12)}`);
     }
   }
