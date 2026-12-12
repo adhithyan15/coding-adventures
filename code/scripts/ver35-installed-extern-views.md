@@ -6,6 +6,14 @@ native inventory/MIR/source-map/alias sequence. It re-admits the same native
 bytes, four retained identities, ELF projection and complete tool context.
 No legacy installed capture profile is changed.
 
+Version2 additionally requires the closed core/alloc import snapshot policy
+over the exact re-admitted extern artifact bytes. The independent policy
+receiver refuses loaded/declared std (including aliased or unbound std),
+unresolved bindings and unreviewed/duplicate loaded names. Core/self aliases
+called std remain distinct from loading the std crate. No caller can choose a
+different policy, profile, allowlist or data-only fallback. A violation refuses
+the complete capture even when source correspondence and compiler status pass.
+
     python3 -I /trusted/main/code/scripts/ver35_installed_extern_views.py \
       --package code/packages/rust/wasm-leb128 --version 0.2.0 \
       --source-revision EXPECTED_COMMITTED_SOURCE \
@@ -35,9 +43,13 @@ whole diagnostic, even when the other view succeeds.
 The relation is same-immutable-input-image; compiler-local IDs are not joined
 across invocations. This does not establish one compiler execution, a complete
 loader/module/use/cfg/dependency/body/effect proof, native coverage, authenticated
-output or publication approval. Counts from an invented packet, including std
-or unresolved entries, remain data; this collector is not the separate known-
-std policy checker. All capability/eligibility/semantic/receipt states remain
+output or publication approval. Policy metadata and counts from an invented
+baseline packet remain data; even an empty invented snapshot can satisfy this
+finite predicate. The new import_policy description binds its projection
+identity to the retained packet; historical data-only v1 captures are not
+upgraded. All capability/eligibility/semantic/receipt states remain
 explicitly unqualified. Expected context and evidence truth/canonical generation
 remain separate trusted checks. F13 stays unavailable. See
 [VER35av](../specs/VER35av-installed-extern-views.md) and #21265/#21256/#21161.
+Policy hardening: [VER35az](../specs/VER35az-core-import-refusal-policy.md),
+[VER35ba](../specs/VER35ba-installed-import-policy.md) and #21270.

@@ -14,6 +14,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import test_ver35_core_import_policy as policy_data
 import test_ver35_export_judge as fixtures
 import test_ver35_extern_projection as imports
 import test_ver35_source_map as sources
@@ -56,7 +57,7 @@ class InstalledViewsTests(unittest.TestCase):
                                                 "support_pins": "/support", "source_sha256": "a" * 64}
         _, value = sources.fixture("core-alloc-v1", values=(self.source.members["src/capabilities.rs"], self.source.members["src/lib.rs"]))
         self.source_packet = sources.encode(value)
-        self.import_packet = imports.encode(imports.fixture("core-alloc-v1"))
+        self.import_packet = imports.encode(policy_data.fixture())
         identity = {"sha256": hashlib.sha256(ELF).hexdigest(), "length": len(ELF)}
         native = compiler._case("trusted-definition-driver-build", (0, b"", b"", ELF))
         built = {"tools": copy.deepcopy(TOOLS), "cases": {"trusted-definition-driver-build": native}}
@@ -81,9 +82,11 @@ class InstalledViewsTests(unittest.TestCase):
         self.assertEqual(result["compiler_local_ids"], "not-joined")
         self.assertEqual(result["source_map"]["profile"], "core-alloc-v1")
         self.assertEqual(result["extern_projection"]["profile"], "core-alloc-v1")
-        # This invented packet even includes std/unknowns. The collector is not
-        # a policy approver and cannot relabel it as pure or publication-ready.
-        self.assertEqual(result["extern_projection"]["resolved_std_binding_count"], 1)
+        self.assertEqual(result["schema"], "ver35-installed-extern-views-diagnostic-v2")
+        self.assertEqual(result["extern_projection"]["resolved_std_binding_count"], 0)
+        self.assertEqual(result["import_policy"]["projection"], result["extern_projection"]["identity"])
+        self.assertEqual(result["import_policy"]["producer_origin"], "not-authenticated")
+        self.assertEqual(result["import_policy"]["capability_verdict"], "not-evaluated")
         self.assertEqual(result["capability_verdict"], "not-evaluated")
         self.assertEqual(result["build_receipt"], "not-authenticated")
         commands = [argv[2] for argv, _ in fake.calls]
@@ -155,6 +158,35 @@ class InstalledViewsTests(unittest.TestCase):
         with patch.object(sys, "argv", [capture.__file__, *args[:-1], "invalid"]), contextlib.redirect_stdout(io.StringIO()), self.assertRaises(SystemExit) as error:
             runpy.run_path(capture.__file__, run_name="__main__")
         self.assertEqual(error.exception.code, 1)
+
+    def test_valid_source_and_compiler_data_cannot_hide_import_policy_violations(self):
+        for name in ("std", "unreviewed", "core"):
+            value = policy_data.fixture()
+            value["external_crates"][1]["name"] = name
+            self.import_packet = imports.encode(value)
+            with self.assertRaises(capture.ExternCaptureError):
+                self.run_capture()
+        value = policy_data.fixture()
+        value["bindings"][0].update(declared_name="core", alias="benign", crate=2)
+        value["external_crates"][1]["name"] = "std"
+        self.import_packet = imports.encode(value)
+        with self.assertRaises(capture.ExternCaptureError):
+            self.run_capture()
+        for mutation in ({"kind": "unresolved", "crate": None}, {"declared_name": "std", "crate": 1}):
+            value = policy_data.fixture()
+            value["bindings"][0].update(mutation)
+            self.import_packet = imports.encode(value)
+            with self.assertRaises(capture.ExternCaptureError):
+                self.run_capture()
+
+    def test_retained_packet_identity_is_readmitted_before_assigning_policy_role(self):
+        session = compiler._compiler_session
+        def drifted(*args, **kwargs):
+            result = session(*args, **kwargs)
+            result["cases"]["extern-installed"]["streams"]["artifact"]["sha256"] = "0" * 64
+            return result
+        with patch.object(compiler, "_compiler_session", side_effect=drifted), self.assertRaises(capture.ExternCaptureError):
+            self.run_capture()
 
 
 if __name__ == "__main__":

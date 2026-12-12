@@ -1,7 +1,8 @@
 """Admit one core archive, then collect independent source/import data views.
 
 One immutable input image, two isolated compiler invocations. Local numeric
-IDs are not joined; all results remain partial unauthenticated data. VER35av.
+IDs are not joined; a closed import policy refuses known snapshot violations.
+All results remain partial unauthenticated data. VER35av/VER35ba.
 """
 
 from __future__ import annotations
@@ -18,12 +19,13 @@ import ver35_compiler_probe as compiler
 import ver35_extern_probe as probe
 import ver35_installed_compile as installed
 import ver35_installed_definitions as staging
+from ver35_core_import_policy import ImportPolicyError, check_core_imports
 from ver35_elf import NativeError, project_elf64
 from ver35_extern_projection import ExternError, decode_extern_projection
 from ver35_installed_capture import CaptureError, _stream
 from ver35_source_map import SourceMapError, decode_source_map
 
-SCHEMA = "ver35-installed-extern-views-diagnostic-v1"
+SCHEMA = "ver35-installed-extern-views-diagnostic-v2"
 BUILD_CASE = "trusted-definition-driver-build"
 CASES = ("source-map-installed", "extern-installed")
 
@@ -68,9 +70,13 @@ def capture_installed_extern_views(*, package, version, source_revision, artifac
         sources = {"/input/codec/" + name: members[name] for name in ("src/lib.rs", "src/capabilities.rs")}
         source_map = decode_source_map(_stream(result["cases"][CASES[0]]["streams"]["artifact"], 64 * 1024),
                                        profile="core-alloc-v1", sources=sources)
-        projection = decode_extern_projection(_stream(result["cases"][CASES[1]]["streams"]["artifact"], compiler.MAX_CAPTURE),
-                                              profile="core-alloc-v1")
-    except (probe.ExternProbeError, compiler.CompilerError, CaptureError, SourceMapError, ExternError,
+        payload = _stream(result["cases"][CASES[1]]["streams"]["artifact"], compiler.MAX_CAPTURE)
+        projection = decode_extern_projection(payload, profile="core-alloc-v1")
+        # The policy owns its independent fixed-context byte admission. A
+        # plausible data snapshot cannot bypass known import refusals, and
+        # matching it still cannot establish dependency/body/effect closure.
+        import_policy = check_core_imports(payload)
+    except (probe.ExternProbeError, compiler.CompilerError, CaptureError, SourceMapError, ExternError, ImportPolicyError,
             NativeError, KeyError, ValueError, TypeError):
         raise ExternCaptureError("isolated installed extern views refused") from None
     return _states() | {"package": "rust/wasm-leb128", "version": version, "source_revision": source_revision,
@@ -79,7 +85,8 @@ def capture_installed_extern_views(*, package, version, source_revision, artifac
                        "installed_members": {name: _identity(raw) for name, raw in sorted(members.items())},
                        "view_relation": "same-immutable-input-image", "compiler_local_ids": "not-joined",
                        "fixtures": fixed, "runtime": result, "scripts": {case: compiler._script(case) for case in CASES},
-                       "source_map": source_map.describe(), "extern_projection": projection.describe()}
+                       "source_map": source_map.describe(), "extern_projection": projection.describe(),
+                       "import_policy": import_policy.describe()}
 
 
 def main(argv=None):

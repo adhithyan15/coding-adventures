@@ -5,3 +5,7 @@ category: Python
 # Run ruff
 
 before assuming hand-sorted imports are correct, especially around similarly named symbols (`callo`, `callableo`, `clauseo`).
+
+VER35ba integration hit I001 after inserting `ver35_core_import_policy` and
+its test fixture beneath export/ELF imports. Sort the complete import block
+with Ruff before freezing source for actual locked captures and review.
