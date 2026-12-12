@@ -2314,6 +2314,7 @@ internal static class SourceInputRegistryProjection
           "code/packages/typescript/lisp-lexer",
           "code/packages/typescript/lisp-parser",
           "code/packages/typescript/logic-gates",
+          "code/packages/typescript/macsyma-lexer",
           "code/packages/typescript/macsyma-runtime",
           "code/packages/typescript/markov-chain",
           "code/packages/typescript/mermaid-diagram-image",

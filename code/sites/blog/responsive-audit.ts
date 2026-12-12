@@ -33,6 +33,7 @@ import { pathToFileURL } from "node:url";
 import { chromium, type Browser, type BrowserContext, type Page, type Route } from "@playwright/test";
 import {
   AUDIT_WIDTHS,
+  AUDIT_CONTEXTS,
   DEFAULT_BOUNDS,
   FINDING_POLICY,
   MIN_RENDERED_FONT_PX,
@@ -50,6 +51,7 @@ import {
   recordLoadError,
   recordProbe,
   type Bounds,
+  type AuditContext,
   type HtmlFile,
   type Mount,
   type MountReconciliation,
@@ -122,6 +124,7 @@ export type Resolution =
 export interface RouteProbeRequest {
   readonly url: string;
   readonly widths: readonly number[];
+  readonly contexts: readonly AuditContext[];
   readonly probeOptionsFor: (width: number, first: boolean) => ProbeOptions;
   readonly resolve: (requestUrl: string) => Promise<Resolution>;
   readonly navigationTimeoutMs: number;
@@ -129,7 +132,7 @@ export interface RouteProbeRequest {
 }
 
 export interface RouteProbeOutcome {
-  readonly perWidth: { readonly width: number; readonly result: ProbeResult }[];
+  readonly perViewport: { readonly context: string; readonly width: number; readonly height: number; readonly result: ProbeResult }[];
   /** Rejected request URLs (de-duplicated). */
   readonly rejectedRequests: string[];
   /** Set when navigation, evaluation or a timeout failed. */
@@ -278,23 +281,38 @@ export async function runAudit(config: AuditConfig, host: AuditHost, driver: Bro
         const outcome = await session.probeRoute({
           url: AUDIT_ORIGIN + result.url,
           widths,
+          contexts: AUDIT_CONTEXTS,
           probeOptionsFor: (_width, first) => ({ minFont: MIN_RENDERED_FONT_PX, documentChecks: first, maxDetailsPerKind: bounds.maxDetailsPerKindPerRoute }),
           resolve: resolver,
           navigationTimeoutMs: bounds.navigationTimeoutMs,
           maxRequests: bounds.maxRequestsPerRoute,
         });
-        for (const entry of outcome.perWidth) recordProbe(result, entry.width, entry.result, bounds);
+        const seen = new Set<string>();
+        for (const entry of outcome.perViewport) {
+          const context = AUDIT_CONTEXTS.find((candidate) => candidate.id === entry.context);
+          const expected = context?.viewports.some((viewport) => viewport.width === entry.width && viewport.height === entry.height) === true;
+          const key = `${entry.context}@${entry.width}x${entry.height}`;
+          if (!expected) {
+            result.coverageIssues.push(`unexpected evidence ${key}`);
+            continue;
+          }
+          if (seen.has(key)) result.coverageIssues.push(`duplicate evidence ${key}`);
+          seen.add(key);
+          recordProbe(result, entry.width, entry.result, bounds, entry.context, entry.height);
+        }
         for (const requestUrl of outcome.rejectedRequests) {
-          recordFinding(result, "unexpected-request", widths[0] ?? 0, { url: requestUrl }, bounds);
+          recordFinding(result, "unexpected-request", widths[0] ?? 0, { url: requestUrl, context: "audit", height: 0 }, bounds);
           if (unexpected.size < MAX_UNEXPECTED_LISTED) unexpected.add(requestUrl.slice(0, 240));
         }
         if (outcome.error !== undefined) {
-          recordLoadError(result, outcome.perWidth.length === 0 ? (widths[0] ?? 0) : (widths[outcome.perWidth.length] ?? 0), outcome.error, bounds);
+          recordFinding(result, "load-error", widths[0] ?? 0, { message: outcome.error, context: "unknown", height: 0 }, bounds);
+          result.status = "load-error";
+          result.note = outcome.error.slice(0, 240);
           // A failed page may be wedged; replace its tab before continuing.
           await session.close().catch(() => undefined);
           session = await driver.openWorker();
         }
-        finalizeRoute(result, widths);
+        finalizeRoute(result, widths, AUDIT_CONTEXTS);
       }
     } finally {
       await session.close().catch(() => undefined);
@@ -451,23 +469,34 @@ export async function createPlaywrightDriver(chromePath: string): Promise<Browse
           active = request;
           rejected = new Set();
           requests = 0;
-          const perWidth: { width: number; result: ProbeResult }[] = [];
+          const perViewport: { context: string; width: number; height: number; result: ProbeResult }[] = [];
           let error: string | undefined;
           try {
-            const first = request.widths[0] ?? 320;
-            await page.setViewportSize({ width: first, height: 800 });
-            const response = await page.goto(request.url, { waitUntil: "load", timeout: request.navigationTimeoutMs });
-            if (response === null || !response.ok()) throw new Error(`navigation status ${response?.status() ?? "none"}`);
-            for (const [i, width] of request.widths.entries()) {
-              await page.setViewportSize({ width, height: 800 });
-              const result = (await withTimeout(page.evaluate(buildProbeExpression(request.probeOptionsFor(width, i === 0))), request.navigationTimeoutMs, "probe timed out")) as ProbeResult;
-              perWidth.push({ width, result });
+            let firstProbe = true;
+            for (const context of request.contexts) {
+              await page.emulateMedia({ colorScheme: context.theme });
+              const firstViewport = context.viewports[0];
+              if (firstViewport === undefined) continue;
+              await page.setViewportSize(firstViewport);
+              const response = await page.goto(request.url, { waitUntil: "load", timeout: request.navigationTimeoutMs });
+              if (response === null || !response.ok()) throw new Error(`navigation status ${response?.status() ?? "none"} in ${context.id}`);
+              for (const viewport of context.viewports) {
+                await page.setViewportSize(viewport);
+                const stateMatches = await page.evaluate(({ theme, orientation }) => ({
+                  theme: window.matchMedia(`(prefers-color-scheme: ${theme})`).matches,
+                  orientation: window.matchMedia(`(orientation: ${orientation})`).matches,
+                }), context);
+                if (!stateMatches.theme || !stateMatches.orientation) throw new Error(`browser state mismatch for ${context.id} at ${viewport.width}x${viewport.height}`);
+                const result = (await withTimeout(page.evaluate(buildProbeExpression(request.probeOptionsFor(viewport.width, firstProbe))), request.navigationTimeoutMs, "probe timed out")) as ProbeResult;
+                perViewport.push({ context: context.id, width: viewport.width, height: viewport.height, result });
+                firstProbe = false;
+              }
             }
           } catch (caught) {
             error = String(caught instanceof Error ? caught.message : caught).slice(0, 300);
           }
           active = undefined;
-          return { perWidth, rejectedRequests: [...rejected], ...(error === undefined ? {} : { error }) };
+          return { perViewport, rejectedRequests: [...rejected], ...(error === undefined ? {} : { error }) };
         },
         async close() {
           await context.close();
@@ -560,8 +589,8 @@ export function formatSummary(report: Report): string {
   const lines = [`PF02a responsive audit: ${report.verdict}  (${report.summary.routes} routes, ${report.widths.join("/")} px, ${report.browser?.product ?? "?"} ${report.browser?.version ?? "?"}, ${Math.round(report.elapsedMs / 1000)} s)`];
   for (const reason of report.verdictReasons) lines.push(`  - ${reason}`);
   for (const [kind, summary] of Object.entries(report.summary.byKind)) {
-    const widths = Object.entries(summary.byWidth).map(([w, n]) => `${w}:${n}`).join(" ");
-    lines.push(`  ${summary.blocking ? "blocking" : "reported"} ${kind}: ${summary.total} on ${summary.routes} route(s) [${widths}]`);
+    const evidence = Object.entries(summary.byEvidence).map(([state, n]) => `${state}:${n}`).join(" ");
+    lines.push(`  ${summary.blocking ? "blocking" : "reported"} ${kind}: ${summary.total} on ${summary.routes} route(s) [${evidence}]`);
   }
   lines.push(`  states not run: ${report.statesNotRun.map((s) => s.state).join(", ")}`);
   return lines.join("\n");

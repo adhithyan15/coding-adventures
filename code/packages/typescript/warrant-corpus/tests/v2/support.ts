@@ -20,6 +20,16 @@ export const CORPORA = ["ct-compare", "x25519", "lzw", "wasm-leb128"].map((name)
 
 type Json = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
+/** Independent CRC reference for tests that exercise the in-process adapter. */
+export function referenceCrc16(input: Uint8Array): number {
+  let crc = 0xffff;
+  for (const byte of input) {
+    crc ^= byte << 8;
+    for (let bit = 0; bit < 8; bit += 1) crc = ((crc << 1) ^ ((crc & 0x8000) === 0 ? 0 : 0x1021)) & 0xffff;
+  }
+  return crc;
+}
+
 /** A fresh temp directory removed when the test that created it finishes. */
 export function tempDir(prefix = "warrant-v2-"): string {
   const path = mkdtempSync(join(tmpdir(), prefix));

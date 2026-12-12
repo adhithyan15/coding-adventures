@@ -40,22 +40,38 @@ export const SITE_BASE = "/coding-adventures/";
 /** Smallest acceptable rendered font size, in CSS pixels. */
 export const MIN_RENDERED_FONT_PX = 12;
 
-export const REPORT_SCHEMA = "pf02a-responsive-report/1";
+export const REPORT_SCHEMA = "pf02a-responsive-report/2";
 
-export type ThemeName = "light";
-export const AUDIT_THEME: ThemeName = "light";
-
-/** States this slice executes.  Everything a report claims to have run is listed here. */
-export const STATES_RUN: readonly string[] = ["javascript-disabled", "theme:light", "orientation:portrait"];
+export type ThemeName = "light" | "dark";
+export type OrientationName = "portrait" | "landscape";
+export interface Viewport { readonly width: number; readonly height: number }
+export interface AuditContext {
+  readonly id: string;
+  readonly theme: ThemeName;
+  readonly orientation: OrientationName;
+  readonly viewports: readonly Viewport[];
+}
+const PORTRAIT_VIEWPORTS: readonly Viewport[] = Object.freeze([
+  { width: 320, height: 800 }, { width: 360, height: 800 }, { width: 390, height: 844 },
+  { width: 768, height: 1024 }, { width: 1280, height: 1600 },
+].map((viewport) => Object.freeze(viewport)));
+const LANDSCAPE_VIEWPORTS: readonly Viewport[] = Object.freeze([
+  { width: 568, height: 320 }, { width: 640, height: 360 }, { width: 844, height: 390 },
+  { width: 1024, height: 768 }, { width: 1280, height: 800 },
+].map((viewport) => Object.freeze(viewport)));
+export const AUDIT_CONTEXTS: readonly AuditContext[] = Object.freeze([
+  { id: "light-portrait", theme: "light", orientation: "portrait", viewports: PORTRAIT_VIEWPORTS },
+  { id: "dark-portrait", theme: "dark", orientation: "portrait", viewports: PORTRAIT_VIEWPORTS },
+  { id: "light-landscape", theme: "light", orientation: "landscape", viewports: LANDSCAPE_VIEWPORTS },
+  { id: "dark-landscape", theme: "dark", orientation: "landscape", viewports: LANDSCAPE_VIEWPORTS },
+].map((context) => Object.freeze(context as AuditContext)));
+export const AUDIT_THEME: "mixed" = "mixed";
 
 /**
- * PF02 states this slice does NOT execute.  They are copied into every report
- * as `NOT_RUN`, so a reader can never mistake a geometry pass for full PF02
- * acceptance.
+ * PF02 states this implementation never attempts. Context states that have no
+ * completed probes are added to each report's NOT_RUN list dynamically.
  */
 export const STATES_NOT_RUN: readonly { readonly state: string; readonly status: "NOT_RUN"; readonly reason: string }[] = [
-  ["theme:dark", "dark theme is not emulated in this slice"],
-  ["orientation:landscape", "landscape viewports are not run in this slice"],
   ["zoom:200%-text", "200% browser text zoom is not run in this slice"],
   ["reflow:400%@1280", "400% reflow equivalent is not run in this slice"],
   ["interaction:keyboard", "keyboard operation of navigation and controls is not exercised"],
@@ -371,11 +387,16 @@ export interface ProbeResult {
 
 export interface Finding {
   readonly kind: FindingKind;
+  readonly context: string;
   readonly width: number;
+  readonly height: number;
   readonly detail: Readonly<Record<string, string | number | boolean>>;
 }
 
 const MAX_DETAIL_STRING = 240;
+function defaultEvidenceHeight(width: number): number {
+  return AUDIT_CONTEXTS[0]!.viewports.find((viewport) => viewport.width === width)?.height ?? 800;
+}
 
 /** Keep only scalar, bounded detail values from probe/boundary output. */
 export function sanitizeDetail(raw: Readonly<Record<string, unknown>>): Record<string, string | number | boolean> {
@@ -398,8 +419,14 @@ export type RouteStatus = "audited" | "load-error" | "not-audited";
 export interface RouteResult extends RouteIdentity {
   status: RouteStatus;
   widthsAudited: number[];
+  /** Exact context/viewport pairs completed, keyed by context id. */
+  coverage: Record<string, string[]>;
+  /** Duplicate or unexpected probe evidence makes the route incomplete. */
+  coverageIssues: string[];
   /** kind -> width -> exact count (never capped). */
   counts: Partial<Record<FindingKind, Record<string, number>>>;
+  /** kind -> context/viewport -> exact count; never collapsed across states. */
+  evidenceCounts: Partial<Record<FindingKind, Record<string, number>>>;
   /** Capped details. */
   findings: Finding[];
   /** Details dropped by the per-kind cap or the report-size budget. */
@@ -409,7 +436,7 @@ export interface RouteResult extends RouteIdentity {
 }
 
 export function newRouteResult(identity: RouteIdentity): RouteResult {
-  return { ...identity, status: "not-audited", widthsAudited: [], counts: {}, findings: [], droppedDetails: 0 };
+  return { ...identity, status: "not-audited", widthsAudited: [], coverage: {}, coverageIssues: [], counts: {}, evidenceCounts: {}, findings: [], droppedDetails: 0 };
 }
 
 function bump(result: RouteResult, kind: FindingKind, width: number, by: number): void {
@@ -426,11 +453,16 @@ function recordedOfKind(result: RouteResult, kind: FindingKind): number {
 /** Record one finding: exact count always, detail only while under the per-kind cap. */
 export function recordFinding(result: RouteResult, kind: FindingKind, width: number, detail: Readonly<Record<string, unknown>>, bounds: Bounds, countOnly = false): void {
   bump(result, kind, width, 1);
+  const context = typeof detail.context === "string" ? detail.context : "light-portrait";
+  const height = typeof detail.height === "number" ? detail.height : defaultEvidenceHeight(width);
+  const key = `${context}@${width}x${height}`;
+  const perEvidence = (result.evidenceCounts[kind] ??= {});
+  perEvidence[key] = (perEvidence[key] ?? 0) + 1;
   if (countOnly || recordedOfKind(result, kind) >= bounds.maxDetailsPerKindPerRoute) {
     result.droppedDetails += 1;
     return;
   }
-  result.findings.push({ kind, width, detail: sanitizeDetail(detail) });
+  result.findings.push({ kind, context, width, height, detail: sanitizeDetail(detail) });
 }
 
 /**
@@ -438,7 +470,11 @@ export function recordFinding(result: RouteResult, kind: FindingKind, width: num
  * exact per-kind totals (the probe itself caps the details it sends), so the
  * count stays exact even when details were dropped at either layer.
  */
-export function recordProbe(result: RouteResult, width: number, probe: ProbeResult, bounds: Bounds): void {
+export function recordProbe(result: RouteResult, width: number, probe: ProbeResult, bounds: Bounds, context = "light-portrait", height = defaultEvidenceHeight(width)): void {
+  const evidenceKey = `${width}x${height}`;
+  const completed = (result.coverage[context] ??= []);
+  if (completed.includes(evidenceKey)) result.coverageIssues.push(`duplicate evidence ${context}@${evidenceKey}`);
+  else completed.push(evidenceKey);
   const detailsByKind = new Map<FindingKind, number>();
   for (const raw of probe.findings) {
     const kind = raw.kind;
@@ -447,7 +483,10 @@ export function recordProbe(result: RouteResult, width: number, probe: ProbeResu
     if (recordedOfKind(result, kind) >= bounds.maxDetailsPerKindPerRoute) {
       result.droppedDetails += 1;
     } else {
-      result.findings.push({ kind, width, detail: sanitizeDetail(raw) });
+      const perEvidence = (result.evidenceCounts[kind] ??= {});
+      const key = `${context}@${width}x${height}`;
+      perEvidence[key] = (perEvidence[key] ?? 0) + 1;
+      result.findings.push({ kind, context, width, height, detail: sanitizeDetail(raw) });
     }
   }
   for (const kind of FINDING_KINDS) {
@@ -455,9 +494,13 @@ export function recordProbe(result: RouteResult, width: number, probe: ProbeResu
     const total = typeof reported === "number" && Number.isFinite(reported) ? Math.max(0, Math.floor(reported)) : 0;
     // A probe that lists details but forgot the count must not under-report.
     const exact = Math.max(total, detailsByKind.get(kind) ?? 0);
-    if (exact > 0) bump(result, kind, width, exact);
+    if (exact > 0) {
+      bump(result, kind, width, exact);
+      const perEvidence = (result.evidenceCounts[kind] ??= {});
+      perEvidence[`${context}@${width}x${height}`] = Math.max(perEvidence[`${context}@${width}x${height}`] ?? 0, exact);
+    }
   }
-  if (!result.widthsAudited.includes(width)) result.widthsAudited.push(width);
+  if (context === "light-portrait" && !result.widthsAudited.includes(width)) result.widthsAudited.push(width);
 }
 
 /** Mark a route as failed to audit (navigation, timeout, probe error) with a blocking `load-error`. */
@@ -467,12 +510,66 @@ export function recordLoadError(result: RouteResult, width: number, message: str
   result.note = message.slice(0, MAX_DETAIL_STRING);
 }
 
-/** Close a route: `audited` only if every width ran and nothing failed to load. */
-export function finalizeRoute(result: RouteResult, widths: readonly number[]): RouteResult {
+/** Validate that context labels describe unique, real viewport/media-query states. */
+export function contextMatrixProblems(contexts: readonly AuditContext[]): string[] {
+  const problems: string[] = [];
+  const ids = new Set<string>();
+  if (!Array.isArray(contexts) || contexts.length === 0) return ["no responsive contexts were declared"];
+  for (const context of contexts) {
+    if (context === null || typeof context !== "object") {
+      problems.push("context entry is not an object");
+      continue;
+    }
+    if (typeof context.id !== "string" || context.id.trim() === "") problems.push("context id is empty");
+    else if (ids.has(context.id)) problems.push(`duplicate context id ${context.id}`);
+    else ids.add(context.id);
+    if (context.theme !== "light" && context.theme !== "dark") problems.push(`invalid theme for context ${context.id}`);
+    if (context.orientation !== "portrait" && context.orientation !== "landscape") problems.push(`invalid orientation for context ${context.id}`);
+    if (!Array.isArray(context.viewports) || context.viewports.length === 0) {
+      problems.push(`context ${context.id} has no viewports`);
+      continue;
+    }
+    const cells = new Set<string>();
+    for (const viewport of context.viewports) {
+      if (viewport === null || typeof viewport !== "object" || !Number.isSafeInteger(viewport.width) || !Number.isSafeInteger(viewport.height) || viewport.width <= 0 || viewport.height <= 0) {
+        problems.push(`context ${context.id} has an invalid viewport`);
+        continue;
+      }
+      const cell = `${viewport.width}x${viewport.height}`;
+      if (cells.has(cell)) problems.push(`context ${context.id} repeats viewport ${cell}`);
+      cells.add(cell);
+      const matches = context.orientation === "portrait" ? viewport.height > viewport.width : viewport.width > viewport.height;
+      if (!matches) problems.push(`context ${context.id} labels ${cell} with the wrong orientation`);
+    }
+  }
+  return problems;
+}
+
+/** Close a route: `audited` only if every declared context/viewport cell ran. */
+export function finalizeRoute(result: RouteResult, widths: readonly number[], contexts: readonly AuditContext[] = AUDIT_CONTEXTS): RouteResult {
   if (result.status === "load-error") return result;
-  const complete = widths.every((width) => result.widthsAudited.includes(width));
+  const contextErrors = contextMatrixProblems(contexts);
+  if (contextErrors.length > 0) {
+    result.status = "not-audited";
+    result.note = `invalid responsive evidence matrix: ${contextErrors[0]}`;
+    return result;
+  }
+  const expected = new Map(contexts.map((context) => [context.id, new Set(context.viewports.map(({ width, height }) => `${width}x${height}`))]));
+  for (const [contextId, cells] of Object.entries(result.coverage)) {
+    const allowed = expected.get(contextId);
+    if (allowed === undefined) result.coverageIssues.push(`unexpected context ${contextId}`);
+    const seen = new Set<string>();
+    for (const cell of cells) {
+      if (seen.has(cell)) result.coverageIssues.push(`duplicate evidence ${contextId}@${cell}`);
+      if (allowed === undefined || !allowed.has(cell)) result.coverageIssues.push(`unexpected evidence ${contextId}@${cell}`);
+      seen.add(cell);
+    }
+  }
+  const complete = widths.every((width) => result.widthsAudited.includes(width)) &&
+    contexts.every((context) => context.viewports.every(({ width, height }) => result.coverage[context.id]?.filter((item) => item === `${width}x${height}`).length === 1)) &&
+    result.coverageIssues.length === 0;
   result.status = complete ? "audited" : "not-audited";
-  if (!complete && result.note === undefined) result.note = "not audited at every width";
+  if (!complete && result.note === undefined) result.note = "not audited at every required context/viewport";
   return result;
 }
 
@@ -490,6 +587,7 @@ export interface VerdictInput {
   readonly browserVersion: string | undefined;
   /** Routes the bounds prevented from being audited are already `not-audited` in `routes`. */
   readonly rejected: readonly { readonly relativePath: string; readonly reason: string }[];
+  readonly coverageProblems?: readonly string[];
 }
 
 export interface VerdictResult {
@@ -529,7 +627,7 @@ export function decideVerdict(input: VerdictInput): VerdictResult {
   if (input.routes.length === 0) gaps.push("no routes were inventoried");
   if (input.browserVersion === undefined || input.browserVersion === "") gaps.push("browser version unknown");
   const notAudited = input.routes.filter((route) => route.status !== "audited");
-  if (notAudited.length > 0) gaps.push(`${notAudited.length} route(s) not audited at every width`);
+  if (notAudited.length > 0) gaps.push(`${notAudited.length} route(s) missing required responsive evidence`);
   for (const reconciliation of input.reconciliations) {
     if (reconciliation.manifest === "absent") gaps.push(`mount ${reconciliation.mount}: no deploy manifest to reconcile against`);
     if (reconciliation.missingFromAudit.length > 0) gaps.push(`mount ${reconciliation.mount}: ${reconciliation.missingFromAudit.length} route(s) in the manifest but not audited`);
@@ -538,6 +636,7 @@ export function decideVerdict(input: VerdictInput): VerdictResult {
     if (reconciliation.manifest === "absent-allowed") reasons.push(`mount ${reconciliation.mount}: manifest absent (explicitly allowed); inventory not reconciled`);
   }
   if (input.rejected.length > 0) gaps.push(`${input.rejected.length} HTML file(s) could not be inventoried`);
+  for (const problem of input.coverageProblems ?? []) gaps.push(`invalid responsive evidence matrix: ${problem}`);
 
   if (blockingFindings > 0) {
     reasons.push(...gaps);
@@ -560,6 +659,8 @@ export interface KindSummary {
   total: number;
   /** Findings per width. */
   byWidth: Record<string, number>;
+  /** Findings keyed by context and complete viewport pair. */
+  byEvidence: Record<string, number>;
   /** Distinct routes with at least one. */
   routes: number;
   blocking: boolean;
@@ -571,11 +672,14 @@ export function summarize(routes: readonly RouteResult[], policy: Readonly<Recor
     for (const kind of FINDING_KINDS) {
       const perWidth = route.counts[kind];
       if (perWidth === undefined) continue;
-      const entry = (out[kind] ??= { total: 0, byWidth: {}, routes: 0, blocking: policy[kind].blocking });
+      const entry = (out[kind] ??= { total: 0, byWidth: {}, byEvidence: {}, routes: 0, blocking: policy[kind].blocking });
       entry.routes += 1;
       for (const [width, n] of Object.entries(perWidth)) {
         entry.total += n;
         entry.byWidth[width] = (entry.byWidth[width] ?? 0) + n;
+      }
+      for (const [evidence, n] of Object.entries(route.evidenceCounts[kind] ?? {})) {
+        entry.byEvidence[evidence] = (entry.byEvidence[evidence] ?? 0) + n;
       }
     }
   }
@@ -601,9 +705,11 @@ export interface Report {
   readonly verdictReasons: string[];
   readonly browser: { product: string; version: string } | null;
   readonly widths: readonly number[];
-  readonly theme: ThemeName;
+  readonly contexts: readonly AuditContext[];
+  readonly theme: ThemeName | "mixed";
   readonly statesRun: readonly string[];
-  readonly statesNotRun: typeof STATES_NOT_RUN;
+  readonly statesNotRun: readonly { readonly state: string; readonly status: "NOT_RUN"; readonly reason: string }[];
+  readonly coverageProblems: readonly string[];
   readonly policy: Readonly<Record<FindingKind, PolicyEntry>>;
   readonly bounds: Bounds;
   readonly mounts: readonly (Mount & { readonly dir?: string })[];
@@ -624,14 +730,42 @@ export interface Report {
 
 /** Assemble the report (before the size budget is applied). */
 export function buildReport(input: ReportInput): Report {
-  const routes = [...input.routes].sort((a, b) => (a.url < b.url ? -1 : a.url > b.url ? 1 : 0));
+  const contexts = AUDIT_CONTEXTS;
+  const coverageProblems = contextMatrixProblems(contexts);
+  const routes = input.routes.map((route) => {
+    const copy: RouteResult = {
+      ...route,
+      widthsAudited: [...route.widthsAudited],
+      coverage: Object.fromEntries(Object.entries(route.coverage).map(([id, cells]) => [id, [...cells]])),
+      coverageIssues: [...route.coverageIssues],
+      counts: Object.fromEntries(Object.entries(route.counts).map(([kind, counts]) => [kind, { ...counts }])),
+      evidenceCounts: Object.fromEntries(Object.entries(route.evidenceCounts).map(([kind, counts]) => [kind, { ...counts }])),
+      findings: [...route.findings],
+    };
+    return finalizeRoute(copy, input.widths, contexts);
+  }).sort((a, b) => (a.url < b.url ? -1 : a.url > b.url ? 1 : 0));
+  const browserIdentified = input.browser?.product !== undefined && input.browser.product !== "" && input.browser.version !== undefined && input.browser.version !== "";
+  const browser = browserIdentified ? input.browser : undefined;
+  const completedContexts = new Set(browserIdentified ? routes.flatMap((route) => Object.entries(route.coverage).filter(([, cells]) => cells.length > 0).map(([id]) => id)) : []);
+  const statesRun = browserIdentified && completedContexts.size > 0
+    ? ["javascript-disabled", ...contexts.filter((context) => completedContexts.has(context.id)).map((context) => `context:${context.id}`)]
+    : [];
+  const statesNotRun = [
+    ...STATES_NOT_RUN,
+    ...contexts.filter((context) => !completedContexts.has(context.id)).map((context) => ({
+      state: `context:${context.id}`,
+      status: "NOT_RUN" as const,
+      reason: browserIdentified ? "no probe completed in this context" : "browser was not identified, so no context is claimed as run",
+    })),
+  ];
   const decision = decideVerdict({
     routes,
     reconciliations: input.reconciliations,
     policy: input.policy,
     widths: input.widths,
-    browserVersion: input.browser?.version,
+    browserVersion: browser?.version,
     rejected: input.rejected,
+    coverageProblems,
   });
   const routesByStatus: Record<RouteStatus, number> = { audited: 0, "load-error": 0, "not-audited": 0 };
   for (const route of routes) routesByStatus[route.status] += 1;
@@ -639,11 +773,13 @@ export function buildReport(input: ReportInput): Report {
     schema: REPORT_SCHEMA,
     verdict: decision.verdict,
     verdictReasons: decision.reasons,
-    browser: input.browser ?? null,
-    widths: input.widths,
+    browser: browser ?? null,
+    widths: [...new Set(contexts.flatMap((context) => context.viewports.map((viewport) => viewport.width)))].sort((a, b) => a - b),
+    contexts,
     theme: AUDIT_THEME,
-    statesRun: STATES_RUN,
-    statesNotRun: STATES_NOT_RUN,
+    statesRun,
+    statesNotRun,
+    coverageProblems,
     policy: input.policy,
     bounds: input.bounds,
     mounts: input.mounts,

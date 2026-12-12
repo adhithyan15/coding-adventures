@@ -333,7 +333,9 @@ fn translate_unary(instr: &IIRInstr, min_obs: u32) -> Vec<CIRInstr> {
 /// underscore sequences could confuse backends that parse the mnemonic by
 /// splitting on `_`.  The allowlist ensures only safe, known types are used.
 const ALLOWED_TYPES: &[&str] = &[
-    "u8",  "u16", "u32",  "u64",
+    // Nib carries its four-bit result width separately from its i64 ABI.
+    // The generic compiled tier masks these operations modulo sixteen.
+    "u4", "u8",  "u16", "u32",  "u64",
     "i8",  "i16", "i32",  "i64",
     "f32", "f64",
     "bool", "str", "any",  "void",
