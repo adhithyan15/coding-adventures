@@ -11,8 +11,8 @@ the chip kit, the quality gates), [PF46](PF46-ingot-4-cpu.md) (Ingot-4),
 **Tracking:** GitHub issues (epic #20816, gate board #21027). This document says
 *what* and *why*. It carries no status table; each milestone below becomes an
 issue when it is started.
-**Proposed changes to ING00:** section 2 of this document proposes a revised
-ladder (ING00 section 2 rungs 4-9) and section 9 lists every point where this
+**Proposed changes to ING00:** section 2 keeps ING00's ladder (owner decision
+2026-12-12) and adds a microcontroller branch; section 9 lists every point where this
 document differs from ING00. Until the owner accepts them, ING00 wins.
 
 ---
@@ -42,8 +42,10 @@ on our own CPU" is checked by lock-step against independent simulators.
   1974  Ingot-80  16-bit address, SP, IRQs   <-------   C1 (stack C, recursion)
   1980  Ingot-51M Harvard MCU, peripherals   <-------   C1 + HAL
   1978  Ingot-86  16-bit, microcode, queue   <-------   C1 (near pointers)
-  1985+ Ingot-RV  32-bit: pipeline, caches,  <-------   freestanding C, then an OS
-                  MMU, superscalar, OoO
+  1985+ Ingot-A32 ARM1-class, first pipeline <------   freestanding C
+  1986  Ingot-R32 MIPS-class, 5 stages       <-------   freestanding C
+  2011+ Ingot-V32 RV32: caches, MMU,         <-------   freestanding C, then an OS
+                  superscalar, OoO, RV64
         Ingot-G   GPU branch (ING00 2.1)     <-------   shader DSL
 ```
 
@@ -58,15 +60,14 @@ on our own CPU" is checked by lock-step against independent simulators.
 2. **One new idea per rung, as in ING00.** Each rung adds *at most* one new
    architectural idea and one new verification technique. If a rung needs two,
    split it.
-3. **Follow history for the order of ideas, not for every ISA.** The order in
-   which CPUs met their problems is a good teaching order and a good
-   dependency order (you cannot pipeline what you cannot sequence). Where
-   following the exact historical ISA buys no new lesson and costs a lot (x86
-   decode at 32 bits), we change ISA. Section 2.2 explains the one place this
-   happens and asks the owner to decide.
+3. **Follow history for the order of ideas.** The order in which CPUs met
+   their problems is a good teaching order and a good dependency order (you
+   cannot pipeline what you cannot sequence). The ISA for each rung is the one
+   where its idea first appeared most clearly: the Intel line up to 16 bits,
+   then ARM1, MIPS and RISC-V (section 2.2).
 4. **Historical ISA subsets buy oracles.** The repository already has Rust
    behavioural and gate-level simulators for the 4004, 8008, 8080, 8085, 8051,
-   Z80 and 8086, and IIR backends for all of them plus RISC-V. Choosing a
+   Z80, 8086, ARM1, MIPS R2000 and RISC-V, and IIR backends for all of them. Choosing a
    compatible subset gives every rung *independent* oracles for lock-step (gate
    G4) and a compiler backend that already exists. That is the strongest reason
    to stay ISA-compatible.
@@ -99,46 +100,48 @@ still apply: products are `Ingot-<n>`, never a vendor name).
 | 3 | **Ingot-80** | 8080 / 8085 (1974-76) | **16-bit address, stack in memory, interrupts** | Bounded model checking and **k-induction**; precise interrupt entry |
 | 3M | **Ingot-51M** | 8051 (1980) | **Harvard MCU** with bit addressing, interrupt priority, timers, UART | Interrupt priority and nesting as a proof obligation; peripheral reuse proof |
 | 4 | **Ingot-86** | 8086 (1978) | **16-bit datapath, microcode, prefetch queue** (the BIU/EU split is the first decoupled front end) | **Microcode** as a proof obligation; queue refinement under flush |
-| 5 | **Ingot-RV32** | (32-bit era) | **32-bit load/store machine**, single-cycle then multi-cycle | A full modern ISA as a Warrant machine; compliance suites as extra votes |
-| 6 | **Ingot-RV32P** | 486 (1989) | **5-stage pipeline**, forwarding, stalls | **Burch-Dill** flushing refinement |
-| 7 | **Ingot-RV32C** | 486 (1989) | **On-chip caches** (I and D), a memory system with wait states | Cache transparency: the cached system refines the uncached one; timing kept in the VER13 `uarch.*` layer |
-| 8 | **Ingot-RV32S** | 386 (1985) | **Privilege, traps and paging** (Sv32 MMU, TLB, page walker) | Precise exceptions; address translation as a proof obligation |
-| 9 | **Ingot-RV32X** | Pentium (1993) | **Superscalar**: dual in-order issue, branch prediction | Issue-pair commutation; predictor is performance-only (proved not to affect architectural state) |
-| 10 | **Ingot-RV32O** | Pentium Pro (1995) | **Out-of-order**: renaming, reservation stations, reorder buffer | ROB-flush refinement (in the McMillan / Hosabettu style) |
-| 11 | **Ingot-RV64MC** | (2005 onward) | **64-bit and multicore**, cache coherence | Coherence protocol model checking (MSI, then MESI) |
+| 5 | **Ingot-A32** | ARM1 (1985) | **32-bit load/store machine** with the **first pipeline** (3 stages: fetch, decode, execute), barrel shifter, conditional execution | **Refinement under flush** |
+| 6 | **Ingot-R32** | MIPS R2000 (1986) | **5-stage pipeline** with forwarding, stalls, load and branch delay slots | **Burch-Dill** flushing refinement |
+| 7 | **Ingot-V32** | RV32I (2011 onward) | **A complete modern ISA**, cleanly specified | The whole ISA as a Warrant machine; compliance suites as extra votes |
+| 8 | **Ingot-V32C** | 486 (1989) | **RV32IM, pipelined, with on-chip caches** (I and D) and a multiplier; a memory system with wait states | Cache transparency (the cached system refines the uncached one); multiplier verification; timing kept in the VER13 `uarch.*` layer |
+| 9 | **Ingot-V32S** | 386 (1985) | **Privilege, traps and paging** (Sv32 MMU, TLB, page walker) | Precise exceptions; address translation as a proof obligation |
+| 10 | **Ingot-V32X** | Pentium (1993) | **Superscalar**: dual in-order issue, branch prediction | Issue-pair commutation; predictor proved not to affect architectural state |
+| 11 | **Ingot-V32O** | Pentium Pro (1995) | **Out-of-order**: renaming, reservation stations, reorder buffer | ROB-flush refinement (in the McMillan / Hosabettu style) |
+| 12 | **Ingot-V64** | (2005 onward) | **RV64 with an MMU (Sv39), then multicore** with cache coherence | Coherence protocol model checking (MSI, then MESI) |
 
 Rungs 5 onward are a direction, not a schedule (as in ING00). Each rung starts
-only when the one below is `checked` and its contract is published. Note that
-the 386's ideas (rung 8) come *after* the 486's (rungs 6-7) here: privilege and
-paging need precise exceptions, and precise exceptions are much easier to
-explain and prove once there is a pipeline to flush. History did them in the
-other order; dependency order wins.
+only when the one below is `checked` and its contract is published. Rungs 1-12
+keep ING00's ladder (owner decision 2026-12-12, section 2.2) and spell out its
+last rungs: ING00's rung 8 (RV32IM, pipeline, caches) and rung 9 (RV64 with an
+MMU) are split so that each new idea gets its own rung. Note that the 386's
+ideas (rung 9) come *after* the 486's (rung 8) here: privilege and paging need
+precise exceptions, and precise exceptions are much easier to explain and prove
+once there is a pipeline to flush. History did them in the other order;
+dependency order wins.
 
-### 2.2 The one deviation from history, and why
+### 2.2 Why three 32-bit ISAs (owner decision 2026-12-12)
 
-Rungs 1-4 stay on the Intel line, as the owner asked. At 32 bits the proposal
-switches to RV32I (RISC-V is an open standard, so "RV32I-compatible" is a
-plain ISA statement). The reasons:
+Rungs 1-4 follow the Intel line. At 32 bits the family follows ING00: an
+ARM1-class chip, a MIPS-class chip, then RISC-V for every later lesson. The
+owner chose this over two alternatives: a 386-class x86 chip (exact history,
+but variable-length decode and a micro-op layer before any pipeline) and
+switching straight to RV32I (fewer ISAs, but the ARM1 and MIPS lessons folded
+into one rung). What the choice buys and costs:
 
-- **The new lessons from rung 5 on are microarchitectural** (pipeline, caches,
-  paging, superscalar, out-of-order). They are the same lessons on any ISA,
-  and they are much easier to *prove* on a fixed-length load/store ISA. On a
-  386-class x86, most of the extra work would be variable-length decode and
-  legacy modes, which teach nothing new after Ingot-86.
-- **Toolchain:** the repository's `riscv-backend` and RISC-V simulators exist,
-  and freestanding C on RV32 is the well-trodden path.
-- **Proof tractability:** Burch-Dill and ROB refinement are routinely done on
-  RISC-style ISAs; on x86 they need a micro-op layer first.
-
-ING00 had separate ARM1-class and MIPS-class rungs for "first pipeline" and
-"forwarding". This proposal folds both lessons into rung 6 on RV32I, so the
-family has one 32-bit ISA instead of three. The cost is losing the ARM and
-MIPS oracles; the gain is one compiler backend, one Warrant ISA machine and
-one compliance suite carried through six rungs.
-
-The alternative, staying on x86 through a 386-class Ingot, is possible; it
-would add a micro-op translation brick before rung 6 and a much larger ISA
-machine. That choice belongs to the owner (owner question Q1, section 10).
+- **Each ISA is the clearest home for its lesson.** ARM1 is the first
+  commercial RISC pipeline and small enough to prove whole; MIPS was designed
+  around the classic 5-stage pipeline, with its hazards visible in the ISA
+  (delay slots); RISC-V is the cleanest modern specification to carry
+  privilege, caches and out-of-order execution.
+- **Every rung keeps independent oracles.** The repository has Rust
+  behavioural and gate-level simulators and IIR backends for all three
+  (`arm1-simulator`, `arm1-gatelevel`, `arm1-backend`; `mips-r2000-*`;
+  `riscv-simulator`, `riscv-gatelevel`, `riscv-backend`), so lock-step (G4) and
+  C compilation work at every rung.
+- **Cost:** three Warrant ISA machines and three `isa-table`s instead of one.
+  The bricks (section 4) are what keeps this affordable: the 32-bit datapath,
+  barrel shifter, regfile, pipeline registers and hazard unit are shared; only
+  decode tables, ISA machines and control differ.
 
 ### 2.3 The GPU branch
 
@@ -269,7 +272,7 @@ Ingot-8 and *on-chip peripherals* on Ingot-8M (section 5).
 - **The ALU is two 4-bit slices.** The Ingot-4 adder and logic become the
   `alu-slice` brick (a 4-bit slice with carry in, carry out, generate and
   propagate, in the tradition of the 74181 and Am2901). Ingot-8 instantiates
-  two; Ingot-86 four; Ingot-RV32 eight with a lookahead unit. This is the
+  two; Ingot-86 four; the 32-bit chips eight with a lookahead unit. This is the
   first payoff of bricks: the 4-bit work is reused, not redone.
 
 ### 3.6 Bricks used by Ingot-8
@@ -366,7 +369,7 @@ oracles** for the bricks, not bricks themselves.
 | `rotate-unit`, then `barrel-shifter` | 2 / 4 | Barrel shifter: log-depth mux layers |
 | `flags-unit` (zero, sign, parity, overflow, aux carry) | 2 / 3 | Overflow and aux carry arrive with 8080/8086 |
 | `bcd-adjust` (DAA) | 3 | |
-| `multiplier`: iterative (shift-add), then array, then Booth radix-4 | 4 / 5 / 9 | **Risk:** SAT is notoriously weak on multiplier equivalence; see 4.3 |
+| `multiplier`: iterative (shift-add), then array, then Booth radix-4 | 4 / 8 / 10 | **Risk:** SAT is notoriously weak on multiplier equivalence; see 4.3 |
 | `divider`: iterative restoring, then non-restoring | 4 | |
 | `priority-encoder`, `comparator`, `mux_tree` (exists), `decoder` (exists) | 1-3 | |
 | `decode-pla` (generated from `isa-table`) | 2 | Replaces hand-written decoders from Ingot-8 on |
@@ -375,7 +378,7 @@ oracles** for the bricks, not bricks themselves.
 
 | Brick | First rung | Notes |
 |---|---|---|
-| `register`, `regfile` N-read M-write (exist), `up_counter` (exists), `stack` (exists) | 1 | Regfile gains bypass options at rung 6 |
+| `register`, `regfile` N-read M-write (exist), `up_counter` (exists), `stack` (exists) | 1 | Regfile gains bypass options at rung 5-6 |
 | `seq-fsm`: generic multi-cycle sequencer from a state table | 2 | |
 | `fifo` (parameter depth, width) | 4 | The 8086 prefetch queue; later UART buffers, store buffers |
 | `shift-register` (serial in/out) | 2M | UART, SPI |
@@ -390,20 +393,20 @@ oracles** for the bricks, not bricks themselves.
 | `bus-sync` (valid/ready handshake, separate address and data) | 5 | The internal bus of the 32-bit chips |
 | `mmio-decoder`, `port-decoder` | 2M | Address ranges to peripheral selects, proved disjoint and total |
 | `irq-controller`: single line, then vectored with priority and masking | 3 / 3M | |
-| `bus-arbiter` (round robin, fixed priority) | 7 | Instruction and data caches sharing one memory |
-| `cache`: direct-mapped, then set-associative; write-through, then write-back | 7 | `cpu-cache` is its oracle |
-| `tlb` and `page-walker` | 8 | |
-| `coherence-node` (MSI, MESI) | 11 | |
+| `bus-arbiter` (round robin, fixed priority) | 8 | Instruction and data caches sharing one memory |
+| `cache`: direct-mapped, then set-associative; write-through, then write-back | 8 | `cpu-cache` is its oracle |
+| `tlb` and `page-walker` | 9 | |
+| `coherence-node` (MSI, MESI) | 12 | |
 
 **Pipeline and speculation bricks**
 
 | Brick | First rung | Notes |
 |---|---|---|
-| `pipe-reg` (stage register with stall and flush) | 6 | `cpu-pipeline` is its oracle |
+| `pipe-reg` (stage register with stall and flush) | 5 | `cpu-pipeline` is its oracle |
 | `hazard-unit`, `forward-mux` | 6 | |
-| `branch-predictor`: static, then 2-bit counters, then BTB | 6 / 9 | `branch-predictor` crate is its oracle; proved to affect timing only |
-| `issue-pair` (dual issue checker) | 9 | |
-| `rename-table`, `free-list`, `rob`, `reservation-station` | 10 | |
+| `branch-predictor`: static, then 2-bit counters, then BTB | 6 / 10 | `branch-predictor` crate is its oracle; proved to affect timing only |
+| `issue-pair` (dual issue checker) | 10 | |
+| `rename-table`, `free-list`, `rob`, `reservation-station` | 11 | |
 
 **Peripheral bricks** (section 5)
 
@@ -419,7 +422,7 @@ oracles** for the bricks, not bricks themselves.
 | `isa-stream-gen`: constrained-random instruction streams from `isa-table` | 2 | Stimulus for lock-step and fuzzing |
 | protocol monitors: a checker per interface brick, usable in simulation and as a proof property | 2 | |
 | `k-induction` in `hw-proof` | 2 or 3 | ING00 places it at rung 3; Ingot-8's sequencer may need it earlier |
-| flushing refinement (Burch-Dill) in `hw-proof` | 6 | |
+| refinement under flush (rung 5), then Burch-Dill (rung 6) in `hw-proof` | 5 / 6 | |
 
 ### 4.3 How brick proofs scale with width
 
@@ -465,7 +468,7 @@ existing hand-written decoder: a cheap first test of the idea.
 
 ### 4.5 Which bricks each design takes
 
-| Brick group | 4 | 8 | 8M | 80 | 51M | 86 | RV32..RV32O | G1 | G2 |
+| Brick group | 4 | 8 | 8M | 80 | 51M | 86 | A32, R32, V32.. | G1 | G2 |
 |---|---|---|---|---|---|---|---|---|---|
 | adders, ALU slice, flags | x | x | x | x | x | x | x (lookahead) | x | x |
 | regfile, counter, stack | x | x | x | x | x | x | x | x (per lane) | x |
@@ -532,7 +535,7 @@ peripheral's Warrant contract.
 
 ### 5.3 Later MCU rungs
 
-An RV32 microcontroller (rung 5 core plus the same peripherals, memory-mapped
+An RV32 microcontroller (the Ingot-V32 core plus the same peripherals, memory-mapped
 through `mmio-decoder` and `bus-sync`) is the long-term target for "C runs on
 our own MCU" with a standard toolchain shape. It needs no new peripheral work,
 only a new bus adapter, which is the test of whether the bricks really are
@@ -557,7 +560,9 @@ from `isa-table` (section 4.4).
         --semantic-ir-to-iir (planned, LANG-PLATFORM-VISION)            --> intel8080-backend   (Ingot-80 profile)
                                                 --> intel8051-backend   (Ingot-51M profile)
                                                 --> intel8086-backend   (Ingot-86 profile)
-                                                --> riscv-backend       (Ingot-RV profiles)
+                                                --> arm1-backend        (Ingot-A32 profile)
+                                                --> mips-r2000-backend  (Ingot-R32 profile)
+                                                --> riscv-backend       (Ingot-V32 profiles)
                     then: assembler / encoder --> image --> lock-step (netlist sim, ISA sims)
 ```
 
@@ -579,7 +584,7 @@ compiler emits nothing else.
 | **C0** | Ingot-8, Ingot-8M | The SIR27 integer core: `uint8_t`, `uint16_t` (as pairs), globals and static arrays in RAM, functions with **static frames** (no recursion; the compiler rejects call cycles), `if`/`while`/`for`/`switch`, port intrinsics through a header (`__in(p)`, `__out(p, v)`). Freestanding: no libc, no heap | The 8008 has no addressable stack, so automatic storage must be static; this is how early 8-bit C subsets worked |
 | **C1** | Ingot-80, Ingot-51M | A real stack in memory: recursion, pointers (16-bit), `int` is 16 bits, structs, a small runtime (multiply, divide, shifts as helpers), `crt0`, a linker map, interrupt handlers through an attribute, HAL headers | The 8080's SP makes C calling conventions ordinary (as Small-C did historically) |
 | **C2** | Ingot-86 | Near pointers in one segment, 16-bit `int`, hardware multiply and divide | Segmentation beyond one segment is out of scope |
-| **C3** | Ingot-RV32 and later | Freestanding C on RV32I (then RV32IM), a libc subset in the repository, then the HOS work (historical OS simulator) as the first operating system | The standard target; nothing special |
+| **C3** | Ingot-A32, Ingot-R32, Ingot-V32 and later | Freestanding C through `arm1-backend`, `mips-r2000-backend` and `riscv-backend`; a libc subset in the repository; then the HOS work (historical OS simulator) as the first operating system on Ingot-V32S | Standard 32-bit targets; the same C corpus runs on all three ISAs, which is itself a differential check of the three backends |
 
 Each stage needs, in order: the SIR-to-IIR bridge for the constructs it
 accepts (planned in LANG-PLATFORM-VISION); backend coverage of the IIR
@@ -613,9 +618,9 @@ operations those constructs lower to; the profile check; a corpus.
 | `k-induction` and BMC in `hw-proof` | Multi-cycle sequencers and interrupts | Ingot-8 or Ingot-80 |
 | Memory abstraction in refinement | RAM is outside the netlist from Ingot-8 on | Ingot-8 |
 | Composition of proofs (core + peripherals, core + cache) | Microcontrollers and memory systems | Ingot-8M |
-| Simulator speed | Ingot-RV32 with caches runs many cycles; `hardware-vm::hnl` has 64-way lanes; a compiled-simulation backend may be needed, and its result must be differential-tested against the interpreter | Rung 5 |
-| HNL scale limits | ING00 limits are sized to 10x the planned chip (100k cells); a pipelined RV32 with caches may exceed that. Limits grow per rung, each time with a re-measured worst case under the ~2 s / 256 MB target | Rung 5-7 |
-| FPGA as the main platform above Ingot-86 | Tiny Tapeout tile budgets fit rungs 1-3 (perhaps 4); larger rungs run on FPGA through `hnl-verilog` and `real-fpga-export` | Rung 4 |
+| Simulator speed | Ingot-V32C with caches runs many cycles; `hardware-vm::hnl` has 64-way lanes; a compiled-simulation backend may be needed, and its result must be differential-tested against the interpreter | Rung 5-8 |
+| HNL scale limits | ING00 limits are sized to 10x the planned chip (100k cells); a pipelined chip with caches may exceed that. Limits grow per rung, each time with a re-measured worst case under the ~2 s / 256 MB target | Rung 5-7 |
+| FPGA as the main platform from Ingot-86 up | Tiny Tapeout tile budgets fit rungs 1-3 (perhaps 4); larger rungs run on FPGA through `hnl-verilog` and `real-fpga-export` | Rung 4 |
 | LRAT checked by the kernel | The only road to `proved` (ING00 section 3.1) | Independent |
 
 ---
@@ -638,8 +643,8 @@ The order below keeps every step small, gated and useful on its own.
 5. **Ingot-8M** and **C0**, in parallel: they share the corpus and the port
    intrinsics.
 6. **Ingot-80**, **C1**, then **Ingot-51M** with the HAL.
-7. **Ingot-86**, then the owner's decision on section 2.2, then the 32-bit
-   rungs.
+7. **Ingot-86**, then the 32-bit rungs in order: Ingot-A32, Ingot-R32,
+   Ingot-V32 and up.
 8. **Ingot-G1** whenever bricks for it exist (after step 4 it needs only the
    mask unit and `vga-timing`).
 
@@ -647,9 +652,10 @@ The order below keeps every step small, gated and useful on its own.
 
 ## 9. Differences from ING00 (proposals, need owner acceptance)
 
-1. ING00 section 2 rungs 4-9 (16-bit, ARM1, MIPS, RV32I, RV32IM, RV64) become
-   rungs 4-11 of section 2.1 here: one 16-bit rung on the Intel line, then
-   RV32I for every later lesson; ARM1 and MIPS rungs are dropped (Q1).
+1. ING00 section 2's ladder is kept (owner decision 2026-12-12). Its rung 4
+   is fixed as the 8086-class chip, and its rungs 8-9 are split into rungs 8-12
+   here (caches, privilege and paging, superscalar, out-of-order, RV64 and
+   multicore), one idea per rung.
 2. New microcontroller branch (Ingot-8M, Ingot-51M) beside the CPU ladder and
    the GPU branch.
 3. `k-induction` may be needed at Ingot-8 rather than rung 3.
@@ -664,7 +670,7 @@ The order below keeps every step small, gated and useful on its own.
 
 | # | Question | Recommendation |
 |---|---|---|
-| Q1 | At 32 bits, stay on the Intel line (a 386-class Ingot) or switch to RV32I for pipeline, caches, MMU, superscalar and out-of-order? | Switch to RV32I (section 2.2) |
+| Q1 | ~~At 32 bits, Intel line, RV32I, or ING00's ARM1/MIPS/RV ladder?~~ | **Decided 2026-12-12: keep ING00's ladder** (section 2.2) |
 | Q2 | First microcontroller on Ingot-8 (port-mapped peripherals, polled) or wait for Ingot-80 (interrupts)? | Ingot-8M on Ingot-8: it reuses the 8008 port space and gives an early demo |
 | Q3 | Ingot-8 stack depth: full 7 levels (8008-compatible) or a depth parameter sized to measured compiler use? | Full 7 unless the Yosys estimate forces a cut |
 | Q4 | Where do bricks live: grow `hnl-builder::datapath`, or separate `hnl-bricks-*` crates? | Separate crates for brick families that carry proofs; keep tiny helpers in `datapath` |
