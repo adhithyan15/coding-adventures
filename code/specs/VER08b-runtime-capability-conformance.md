@@ -150,7 +150,8 @@ docker run --rm --network none           (omitted only when a net capability is 
   --read-only --cap-drop ALL --security-opt no-new-privileges
   --security-opt seccomp=<generated profile.json>
   --pids-limit 16 --memory 256m --user 65534:65534
-  (no -v, no -e, no --env-file, environment is empty)  <image> /rcg/test --rcg-child …
+  (no -v, no --env-file; only unset directives for configured proxy defaults)
+  <image> /rcg/test --rcg-child …
 ```
 
 The generated profile has `defaultAction: SCMP_ACT_KILL_PROCESS` and an allowlist of **startup set ∪ baseline ∪ declared**. The startup set (`execve`, loader `openat`/`read`/`mmap`/`mprotect`/`arch_prctl`/…) is larger than the in-process baseline because the container filter applies from the first instruction, which is exactly why ring 1 exists and is stricter. Ring 0 therefore proves "the container has exactly these permissions" at the kernel/container boundary; ring 1 proves the library *within* that process makes no more.
@@ -160,6 +161,16 @@ The image is built offline (`docker import` of a rootfs tarball containing the t
 * The container filter must also allow what `runc init` does after the filter is installed. Bisecting a `KILL_PROCESS` profile showed that, beyond the usual start-up calls, `openat2` is required (runc's safe `/proc` access). Without it the container dies before `main` and Docker reports a misleading `bind-mount /proc/<pid>/ns/net` error. `STARTUP_SYSCALLS` records this.
 * The test binary installs ring 1 from *inside* the container, so ring 0 must also allow the arming calls (`prctl`, `seccomp`, `landlock_*`): `ARMING_SYSCALLS`. Ring 1 forbids them again for everything after arming.
 * Docker injects `PATH`, `HOSTNAME` and `HOME` into every container no matter what. In container mode the child removes exactly those three in phase A (before the environment audit), so the library still sees an empty environment; the evidence records this.
+* Clearing the Docker client environment does not suppress its configuration's
+  proxy defaults. Emit `--env NAME` (without `=` or a value) for upper- and
+  lower-case `HTTP_PROXY`, `HTTPS_PROXY`, `FTP_PROXY`, `ALL_PROXY`, `NO_PROXY`.
+  With the client environment cleared, these are unset directives: Docker
+  removes the defaults from the process environment. Do not pass empty values,
+  allowlist these names in the child, modify the owner's configuration, or
+  change daemon/context selection to hide the injection. The child audit
+  remains authoritative, and configured-proxy regression evidence must come
+  from executing the container, not just inspecting Docker's stored `Config.Env`
+  (which can retain the unset directives).
 * The container-ring negative control runs the sabotage `io-uring` with the in-process filter **off**; the container's profile alone must kill it (exit status 159 = 128 + SIGSYS). `socket` is deliberately not used for this: it is in the start-up set because runc needs it.
 * The profile has no argument predicates (`write` fd, `PROT_EXEC`): those are ring 1's job.
 
