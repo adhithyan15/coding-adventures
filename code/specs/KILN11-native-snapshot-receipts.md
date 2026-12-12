@@ -192,7 +192,9 @@ workspace cleanup; never reconstruct the snapshot by reopening test copies.
 
 The application explicitly selects existing native adapters. The existing
 receipt `io.Writer` and KILN08 output sink are sufficient publication ports.
-No native handle/path crosses into the portable encoder. Declare changed
+No filesystem handle or native-path resource authority/interface crosses into
+the portable encoder; path strings in plan/argv values remain opaque data.
+Declare changed
 adapter operations through existing capability metadata where needed; a
 manual bridge is not generated enforcement or an OS confinement proof.
 
