@@ -35,7 +35,9 @@ attempt to write valid output under the read-only input root. Require the
 positive result before interpreting controls. Valid compilation requires exit0,
 empty diagnostic streams and a nonempty ar-format output. Type refusal requires
 exit1, E0308 and no artifact; read-only refusal requires exit1, the specific
-permission/read-only diagnostic and no artifact. Arbitrary failure is not a
+read-only-filesystem diagnostic and no artifact. Stage its otherwise writable
+sealed output directory owned by uid/gid65534 with mode0700, so DAC alone does
+not explain the refusal. Arbitrary failure is not a
 successful control. Inputs are fixed trusted text, never an adversarial payload.
 
 Export only a canonical bounded five-line diagnostic frame (protocol/status/
