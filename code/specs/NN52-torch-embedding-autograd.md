@@ -67,9 +67,10 @@ currently has no general Python tensor-op source binding and discharge path;
 these examples must not be presented as proof that the Python implementation
 matches the contract. Full Warrant operation claims, typed bindings, source
 equivalence and discharge remain open.
-The shared core `Function.apply` path also currently ignores the `no_grad()`
-state ([follow-up #21135](https://github.com/adhithyan15/coding-adventures/issues/21135));
-this package change does not alter that core behavior.
+The shared core `Function.apply` path now honors the `no_grad()` state as
+specified by [NN53](NN53-gradient-tracking-context.md). Gradient tracking state
+is process-global and only synchronous lexical nesting is covered; it is not
+thread- or task-local.
 CWE-20 applies only to the specified index validation behavior. No memory-
 safety, concurrency, or resource-exhaustion claim follows from this contract
 alone.
