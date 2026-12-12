@@ -2,6 +2,16 @@
 
 All notable changes to this package will be documented in this file.
 
+## Unreleased — pure crate export boundary (VER35b)
+
+- Select an explicit Cargo include list for the codec and assurance data.
+  Keep host runtime/Warrant validation targets and BUILD files in the monorepo;
+  their sources are excluded from the crate, so Cargo removes their installed
+  target declarations. Preserve monorepo tests and dev dependencies.
+- Add MIT/repository metadata and a copy of the repository LICENSE. The absent
+  generated `ASSURANCE.md` and independent installed-artifact qualification
+  remain release blockers; this packaging correction grants no eligibility.
+
 ## Unreleased — required runtime rings (VER35)
 
 - `BUILD_linux` now sets `RCG_REQUIRE_DOCKER=1` alongside `RCG_STRICT=1`.
