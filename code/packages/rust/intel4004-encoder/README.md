@@ -11,7 +11,7 @@ Pure-Rust Intel 4004 instruction encoder.  Mirror of
   the 4004 has no formal HLT)
 - Capacity consts (`GP_REGISTER_COUNT`, `LDM_MAX`,
   `LDM_MIN_SIGNED`)
-- `encode_*` helpers for `LDM`, `LD`, `XCH`, `JUN`, `FIM`, `SRC`, `DCL`,
+- `encode_*` helpers for `LDM`, `LD`, `XCH`, `ADD`, `CLC`, `JUN`, `FIM`, `SRC`, `DCL`,
   main-memory `WRM`/`RDM`, and status-character `WR0..3`/`RD0..3`.
 
 No IR knowledge.  No `jit-core` dependency.

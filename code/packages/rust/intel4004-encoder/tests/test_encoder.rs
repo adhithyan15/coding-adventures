@@ -9,7 +9,9 @@ fn opcode_high_nibbles_pinned() {
     assert_eq!(LDM_OPCODE, 0xD0);
     assert_eq!(LD_OPCODE, 0xA0);
     assert_eq!(XCH_OPCODE, 0xB0);
+    assert_eq!(ADD_OPCODE, 0x80);
     assert_eq!(JUN_OPCODE, 0x40);
+    assert_eq!(CLC_OPCODE, 0xF1);
 }
 
 #[test]
@@ -57,6 +59,20 @@ fn encode_ld_and_xch() {
     // Mask high bits.
     assert_eq!(encode_ld(0xFF), 0xAF);
     assert_eq!(encode_xch(0xFF), 0xBF);
+}
+
+#[test]
+fn encode_add_covers_every_register_and_masks_invalid_high_bits() {
+    for register in 0..GP_REGISTER_COUNT as u8 {
+        assert_eq!(encode_add(register), 0x80 | register);
+    }
+    assert_eq!(encode_add(0x10), 0x80);
+    assert_eq!(encode_add(0xff), 0x8f);
+}
+
+#[test]
+fn encode_clc_is_fixed() {
+    assert_eq!(encode_clc(), 0xf1);
 }
 
 #[test]

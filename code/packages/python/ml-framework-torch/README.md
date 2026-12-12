@@ -87,6 +87,38 @@ class MyModel(torch.nn.Module):
 | `Flatten()` | Reshape to 2-D |
 | `Sequential(*layers)` | Chain layers in order |
 
+### Training an Embedding
+
+Embedding lookup keeps the selected row connected to its learnable table. If a
+token appears more than once in a batch, its row receives the sum of those
+positions' gradients. This small example starts with every table value at one;
+the repeated token `2` receives twice the update of token `0`:
+
+```python
+from ml_framework_core import Tensor
+from ml_framework_torch.nn import Embedding
+from ml_framework_torch.optim import SGD
+
+embedding = Embedding(4, 2)
+embedding.weight.data = [1.0] * 8
+optimizer = SGD([embedding.weight], lr=0.1)
+tokens = Tensor.from_list([2.0, 0.0, 2.0])
+
+optimizer.zero_grad()
+loss = embedding(tokens).sum()
+loss.backward()
+print(embedding.weight.grad.data)
+# [1.0, 1.0, 0.0, 0.0, 2.0, 2.0, 0.0, 0.0]
+optimizer.step()
+print(embedding.weight.data)
+# [0.9, 0.9, 1.0, 1.0, 0.8, 0.8, 1.0, 1.0]
+```
+
+The current `ml-framework-core` `Function.apply` path does not yet honor its
+`no_grad()` context; see [follow-up #21135](https://github.com/adhithyan15/coding-adventures/issues/21135).
+NN52's Warrant file has three illustrative integer-bound examples only; it does
+not cover this layer's public operation, gradients, or source equivalence.
+
 ### Loss Functions
 
 | Loss | Use Case |

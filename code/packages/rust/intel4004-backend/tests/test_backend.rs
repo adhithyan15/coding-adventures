@@ -108,6 +108,24 @@ fn const_out_of_range_errors() {
 }
 
 #[test]
+fn wider_addition_remains_an_unsupported_op() {
+    let cir = vec![
+        ci("const_u8", Some("lhs"), vec![CIROperand::Int(5)], "u8"),
+        ci("const_u8", Some("rhs"), vec![CIROperand::Int(6)], "u8"),
+        ci(
+            "add_u8",
+            Some("sum"),
+            vec![CIROperand::Var("lhs".into()), CIROperand::Var("rhs".into())],
+            "u8",
+        ),
+        ci("ret_u8", None, vec![CIROperand::Var("sum".into())], "u8"),
+    ];
+    let error = compile(&ctx("wide_add", &[], "u8"), &cir)
+        .expect_err("this change adds only modulo-16 Nib addition");
+    assert_eq!(error, BackendError::UnsupportedOp("add_u8".into()));
+}
+
+#[test]
 fn trivial_const_bool_true() {
     let cir = vec![
         ci("const_bool", Some("b"), vec![CIROperand::Bool(true)], "bool"),

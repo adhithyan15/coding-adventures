@@ -157,6 +157,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import re
 import subprocess
@@ -164,7 +165,10 @@ import sys
 import tempfile
 import time
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from enum import Enum
 from pathlib import Path
+from typing import Protocol
 
 # A plan is the whole line "1..N".  The TF01 runner always starts at 1.
 _PLAN = re.compile(r"1\.\.(\d+)[ \t]*\Z")
@@ -561,6 +565,263 @@ def _restore_term_handler(previous) -> None:
     import signal
 
     signal.signal(signal.SIGTERM, previous)
+
+
+# The bounded capture API is a contract at the reusable helper boundary.  The
+# concrete host adapter is injected by the consumer; this module never chooses a
+# native backend, reads ambient environment, or launches a process for it.
+_MAX_CAPTURE_BYTES = 64 * 1024 * 1024
+_MAX_CAPTURE_TIMEOUT_SECS = 24 * 60 * 60
+_RESOURCE_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,254}\Z")
+
+
+class CaptureRole(str, Enum):
+    """Closed roles the CRC handoff consumer may bind to exact commands."""
+
+    ORACLE_VERIFY_V2 = "oracle_verify_v2"
+    RUST_MANIFEST_BUILD = "rust_manifest_build"
+    RUST_MANIFEST_SUBJECT = "rust_manifest_subject"
+    RUST_CRC_ROWS_BUILD = "rust_crc_rows_build"
+    RUST_CRC_ROWS_SUBJECT = "rust_crc_rows_subject"
+    HOST_SNAPSHOT_BRIDGE_BUILD = "host_snapshot_bridge_build"
+    HOST_SNAPSHOT_BRIDGE = "host_snapshot_bridge"
+
+
+class ChildTermination(str, Enum):
+    """Provider-neutral way the child ended; no OS status encoding is implied."""
+
+    EXITED = "exited"
+    SIGNALED = "signaled"
+    TERMINATED = "terminated"
+
+
+@dataclass(frozen=True)
+class CaptureRequest:
+    """An application-bound role and its exact command/output authority.
+
+    The application boundary constructs this value from its closed role table.
+    It supplies argv, cwd, and the full allowlisted environment explicitly; no
+    value is filled from ``os.environ``.  Resource IDs are opaque IDs for the
+    raw stdout/stderr artifacts, not paths which this helper opens.
+    """
+
+    role: CaptureRole
+    argv: tuple[str, ...]
+    cwd: str
+    env: tuple[tuple[str, str], ...]
+    stdout_resource_id: str
+    stderr_resource_id: str
+    max_stdout_bytes: int
+    max_stderr_bytes: int
+    max_total_bytes: int
+    timeout_seconds: float
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.role, CaptureRole):
+            raise TypeError("capture role must be a closed CaptureRole value")
+        if not isinstance(self.argv, tuple) or not self.argv or any(
+            not isinstance(arg, str) or not arg or "\0" in arg for arg in self.argv
+        ):
+            raise ValueError("argv must be a non-empty tuple of NUL-free strings")
+        if not isinstance(self.cwd, str) or not os.path.isabs(self.cwd) or "\0" in self.cwd:
+            raise ValueError("cwd must be an explicit absolute path")
+        if not isinstance(self.env, tuple):
+            raise TypeError("env must be an explicit tuple of key/value pairs")
+        keys: list[str] = []
+        for pair in self.env:
+            if (
+                not isinstance(pair, tuple)
+                or len(pair) != 2
+                or not isinstance(pair[0], str)
+                or not isinstance(pair[1], str)
+                or not pair[0]
+                or "=" in pair[0]
+                or "\0" in pair[0]
+                or "\0" in pair[1]
+            ):
+                raise ValueError("env entries must be NUL-free string pairs with valid keys")
+            keys.append(pair[0].casefold())
+        if len(set(keys)) != len(keys) or keys != sorted(keys):
+            raise ValueError("env keys must be unique and sorted case-insensitively")
+        for resource_id in (self.stdout_resource_id, self.stderr_resource_id):
+            if (
+                not isinstance(resource_id, str)
+                or _RESOURCE_ID.fullmatch(resource_id) is None
+            ):
+                raise ValueError("stream resource IDs must be exact safe identifiers")
+        if self.stdout_resource_id == self.stderr_resource_id:
+            raise ValueError("stdout and stderr require distinct resource IDs")
+        for name, value in (
+            ("max_stdout_bytes", self.max_stdout_bytes),
+            ("max_stderr_bytes", self.max_stderr_bytes),
+            ("max_total_bytes", self.max_total_bytes),
+        ):
+            if (
+                not isinstance(value, int)
+                or isinstance(value, bool)
+                or value < 1
+                or value > _MAX_CAPTURE_BYTES
+            ):
+                raise ValueError(f"{name} must be between 1 and {_MAX_CAPTURE_BYTES}")
+        if self.max_total_bytes > self.max_stdout_bytes + self.max_stderr_bytes:
+            raise ValueError("aggregate cap cannot exceed the sum of the stream caps")
+        if (
+            not isinstance(self.timeout_seconds, (int, float))
+            or isinstance(self.timeout_seconds, bool)
+            or not 0 < self.timeout_seconds <= _MAX_CAPTURE_TIMEOUT_SECS
+            or not math.isfinite(self.timeout_seconds)
+        ):
+            raise ValueError("timeout_seconds must be finite and bounded")
+
+
+@dataclass(frozen=True)
+class CaptureAttempt:
+    """Raw result returned by an injected capture capability.
+
+    These fields are an observation record, not an authority boolean.  The
+    adapter must drain stdout/stderr concurrently and enforce each stream cap
+    and the aggregate cap while the child runs.  On any overflow it stops the
+    owned process, reaps it, and returns partial bytes with incomplete flags.
+    """
+
+    role: CaptureRole
+    argv: tuple[str, ...]
+    cwd: str
+    env: tuple[tuple[str, str], ...]
+    stdout_resource_id: str
+    stderr_resource_id: str
+    stdout: bytes
+    stderr: bytes
+    termination: ChildTermination | None
+    exit_code: int | None
+    signal_name: str | None
+    platform_status: str | None
+    launch_error: str | None
+    timed_out: bool
+    stdout_complete: bool
+    stderr_complete: bool
+    aggregate_complete: bool
+    child_reaped: bool
+    cleanup_error: str | None
+    limit_breach: str | None
+
+
+class CaptureDenied(Exception):
+    """The injected role-bound capability denied a request before launch."""
+
+
+class ByteCaptureCapability(Protocol):
+    """Consumer-supplied capability; implementations own all host operations.
+
+    A concrete application-bound adapter must map each closed role to its exact
+    argv, cwd, and allowlisted env, reject any changed request before launch,
+    and must not merge ``os.environ``.  It owns process creation, concurrent
+    bounded stream draining, timeout/termination/reap, and cleanup.
+    """
+
+    def capture(self, request: CaptureRequest) -> CaptureAttempt:
+        ...
+
+
+class CaptureRefused(RuntimeError):
+    """Fail-closed result; retain ``attempt`` for the caller's failure artifact."""
+
+    def __init__(
+        self, request: CaptureRequest, reason: str, attempt: CaptureAttempt | None = None
+    ) -> None:
+        super().__init__(reason)
+        self.request = request
+        self.reason = reason
+        self.attempt = attempt
+
+
+def capture_command_bytes(
+    request: CaptureRequest, *, capability: ByteCaptureCapability
+) -> CaptureAttempt:
+    """Capture one explicitly granted role, refusing any incomplete custody record.
+
+    No default capability exists.  A refusal includes the partial attempt when
+    one exists so the application boundary can persist a durable failure
+    artifact.  A successful return means only that the injected provider
+    reported a complete, bounded byte capture; it does not prove the provider
+    is native, confined, or independent.
+    """
+    if not isinstance(request, CaptureRequest):
+        raise TypeError("request must be a CaptureRequest")
+    if capability is None:
+        raise CaptureRefused(request, "missing injected byte-capture capability")
+    try:
+        attempt = capability.capture(request)
+    except CaptureDenied as error:
+        raise CaptureRefused(request, f"capability denied before launch: {error}") from error
+    except Exception as error:
+        raise CaptureRefused(
+            request, f"capture capability failed without a complete receipt: {type(error).__name__}"
+        ) from error
+    if not isinstance(attempt, CaptureAttempt):
+        raise CaptureRefused(request, "capability returned no typed CaptureAttempt")
+
+    problems: list[str] = []
+    if (
+        not isinstance(attempt.role, CaptureRole)
+        or attempt.role != request.role
+        or attempt.argv != request.argv
+        or attempt.cwd != request.cwd
+        or attempt.env != request.env
+        or attempt.stdout_resource_id != request.stdout_resource_id
+        or attempt.stderr_resource_id != request.stderr_resource_id
+    ):
+        problems.append("returned role/argv/cwd/env/resource IDs differ from the request")
+    if type(attempt.stdout) is not bytes or type(attempt.stderr) is not bytes:
+        problems.append("stdout and stderr must be exact built-in bytes objects")
+    else:
+        if len(attempt.stdout) > request.max_stdout_bytes:
+            problems.append("stdout exceeded its byte cap")
+        if len(attempt.stderr) > request.max_stderr_bytes:
+            problems.append("stderr exceeded its byte cap")
+        if len(attempt.stdout) + len(attempt.stderr) > request.max_total_bytes:
+            problems.append("aggregate output exceeded its byte cap")
+    if attempt.launch_error is None:
+        if not isinstance(attempt.termination, ChildTermination):
+            problems.append("child termination kind is missing or malformed")
+        elif attempt.termination is ChildTermination.EXITED:
+            if not isinstance(attempt.exit_code, int) or isinstance(attempt.exit_code, bool):
+                problems.append("normal child exit code is missing or malformed")
+            if attempt.signal_name is not None:
+                problems.append("normal child exit cannot carry a signal name")
+        elif attempt.termination is ChildTermination.SIGNALED:
+            if not isinstance(attempt.signal_name, str) or not attempt.signal_name:
+                problems.append("signaled child must carry a provider-reported signal name")
+            if attempt.exit_code is not None:
+                problems.append("signaled child cannot carry a normal exit code")
+        else:
+            problems.append("externally terminated child cannot qualify as a complete capture")
+            if attempt.exit_code is not None or attempt.signal_name is not None:
+                problems.append("externally terminated child cannot carry an exit or signal code")
+    elif attempt.termination is not None or attempt.exit_code is not None or attempt.signal_name is not None:
+        problems.append("failed launch cannot carry child termination status")
+    if attempt.platform_status is not None and not isinstance(attempt.platform_status, str):
+        problems.append("platform status must be opaque text or absent")
+    if attempt.launch_error is not None:
+        problems.append("child launch failed")
+    if attempt.timed_out is not False:
+        problems.append("child timed out or timeout state is malformed")
+    if attempt.limit_breach is not None:
+        problems.append("a stream or aggregate limit was breached")
+    if (
+        attempt.stdout_complete is not True
+        or attempt.stderr_complete is not True
+        or attempt.aggregate_complete is not True
+    ):
+        problems.append("captured stream is partial or completeness state is malformed")
+    if attempt.child_reaped is not True:
+        problems.append("owned child was not reaped or reap state is malformed")
+    if attempt.cleanup_error is not None:
+        problems.append("child cleanup failed")
+    if problems:
+        raise CaptureRefused(request, "; ".join(problems), attempt)
+    return attempt
+
 
 
 def run_command(

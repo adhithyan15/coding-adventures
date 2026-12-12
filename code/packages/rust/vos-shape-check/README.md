@@ -27,6 +27,16 @@ shapes) is heuristic and **fails closed**: a scan that gives up is a `VT03` find
 never a skipped item. See VOS03 section 0 for the architecture and the one-lexer
 per run design.
 
+The TOML module keeps its original flattened `parse` interface. Consumers that
+must bind a particular Cargo table can use `parse_with_headers`, which also
+retains regular-table versus array-of-tables header syntax from the parsed AST.
+`parse_with_origins` adds a parallel origin vector that marks header entries or
+groups nested inline-table members by their defining key/value statement. It
+also returns entry intervals for each inline-table AST node, so consumers can
+distinguish members of a nested closed table from sibling dotted keys in the
+same outer assignment. These helpers leave the original flattened APIs
+unchanged.
+
 ## Where it fits
 
 ```text

@@ -8,6 +8,29 @@ Everything that decides anything is the pure library
 
 ## What it does
 
+### D171b host snapshot adapter foundation
+
+The library's `adopter` module can validate one captured host snapshot and
+derive checked Warrant state-role identities from the same specification,
+bindings, and native source-frame bytes. It does not reread paths or accept a
+second manifest after D171a validation. The generic host snapshot alone does
+not establish a paired-step contract, configuration identity, implementation
+invariant, full-report strength, or compiled-code result.
+
+A synthetic paired `(Out, State)` fixture exercises the generated writer and
+the first closed descriptor path. That descriptor pins exact Warrant/binding
+identities, source bytes, wrapper tokens, and one contract configuration. It is
+fixture-only: none of the current split-wrapper adopters is registered as a
+paired adapter. The base host snapshot remains unlabelled; only a successful
+closed descriptor match returns the fixture's `B = 8` configuration label.
+
+`capture_dependency_files` can also capture the component and sibling contract
+metadata through the host tool's bounded path reader. It checks their existing
+VOS/Cargo/contract syntax and incorporates the raw file digests into the
+snapshot fingerprint. A reviewed descriptor can issue a configuration label
+only after joining the pinned contract value, direct getter, typed example,
+and that example's actual validated parent verdict from the same snapshot.
+
 An implementation of a contract package (VOS02 R1-R4) does not write its own
 `.warrant`.  The document is **generated**: the contract package's contract block, the
 implementation's hand-written block, and the obligation blocks the implementation carries,

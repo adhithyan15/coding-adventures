@@ -18,6 +18,7 @@ import tempfile
 import time
 import unittest
 import unittest.mock
+from dataclasses import replace
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 
@@ -687,6 +688,323 @@ class RunCommandContext(unittest.TestCase):
             self.assertNotEqual(code, 0)
             time.sleep(0.7)
             self.assertFalse(marker.exists(), "grandchild survived process-tree timeout cleanup")
+
+
+class ByteCaptureCapabilityTests(unittest.TestCase):
+    """Contract tests only; fake providers do not establish native custody."""
+
+    def request(self, **changes):
+        values = {
+            "role": negctl.CaptureRole.ORACLE_VERIFY_V2,
+            "argv": (sys.executable, "-c", "print('unused')"),
+            "cwd": os.path.abspath(os.curdir),
+            "env": (("LANG", "C"),),
+            "stdout_resource_id": "run.verifier.stdout",
+            "stderr_resource_id": "run.verifier.stderr",
+            "max_stdout_bytes": 8,
+            "max_stderr_bytes": 8,
+            "max_total_bytes": 12,
+            "timeout_seconds": 5.0,
+        }
+        values.update(changes)
+        return negctl.CaptureRequest(**values)
+
+    def attempt(self, request, **changes):
+        values = {
+            "role": request.role,
+            "argv": request.argv,
+            "cwd": request.cwd,
+            "env": request.env,
+            "stdout_resource_id": request.stdout_resource_id,
+            "stderr_resource_id": request.stderr_resource_id,
+            "stdout": b"\xff\x00",
+            "stderr": b"\xfe",
+            "termination": negctl.ChildTermination.EXITED,
+            "exit_code": 7,
+            "signal_name": None,
+            "platform_status": None,
+            "launch_error": None,
+            "timed_out": False,
+            "stdout_complete": True,
+            "stderr_complete": True,
+            "aggregate_complete": True,
+            "child_reaped": True,
+            "cleanup_error": None,
+            "limit_breach": None,
+        }
+        values.update(changes)
+        return negctl.CaptureAttempt(**values)
+
+    class FakeCapability:
+        def __init__(self, attempt=None, error=None):
+            self.attempt = attempt
+            self.error = error
+            self.requests = []
+
+        def capture(self, request):
+            self.requests.append(request)
+            if self.error is not None:
+                raise self.error
+            return self.attempt
+
+    def test_fixed_role_grant_denies_modified_request_before_fake_start(self):
+        granted = self.request()
+        attempt = self.attempt(granted)
+
+        class FixedGrantFake:
+            def __init__(self):
+                self.starts = 0
+
+            def capture(self, request):
+                if request != granted:
+                    raise negctl.CaptureDenied("request differs from fixed role grant")
+                self.starts += 1
+                return attempt
+
+        for changes in (
+            {"argv": (sys.executable, "-c", "changed")},
+            {"cwd": os.path.abspath(os.path.join(os.curdir, ".."))},
+            {"env": (("LANG", "C.UTF-8"),)},
+            {"stdout_resource_id": "run.other.stdout"},
+        ):
+            with self.subTest(changes=changes):
+                provider = FixedGrantFake()
+                changed = replace(granted, **changes)
+                with self.assertRaises(negctl.CaptureRefused):
+                    negctl.capture_command_bytes(changed, capability=provider)
+                self.assertEqual(provider.starts, 0)
+
+    def test_missing_capability_refuses_without_launch_or_fallback(self):
+        request = self.request()
+        with self.assertRaises(TypeError):
+            negctl.capture_command_bytes(object(), capability=self.FakeCapability())
+        with self.assertRaises(negctl.CaptureRefused) as raised:
+            negctl.capture_command_bytes(request, capability=None)
+        self.assertEqual(raised.exception.request, request)
+        self.assertIsNone(raised.exception.attempt)
+        self.assertIn("missing injected", raised.exception.reason)
+
+    def test_injected_result_preserves_bytes_and_exact_request_even_nonzero(self):
+        request = self.request()
+        attempt = self.attempt(request)
+        provider = self.FakeCapability(attempt=attempt)
+        result = negctl.capture_command_bytes(request, capability=provider)
+        self.assertEqual(provider.requests, [request])
+        self.assertEqual(result.stdout, b"\xff\x00")
+        self.assertEqual(result.stderr, b"\xfe")
+        self.assertEqual(result.exit_code, 7)
+        self.assertEqual(result.stdout_resource_id, request.stdout_resource_id)
+        self.assertEqual(result.stderr_resource_id, request.stderr_resource_id)
+
+    def test_provider_neutral_signaled_completion_is_reported_for_outer_judgment(self):
+        request = self.request()
+        attempt = self.attempt(
+            request,
+            termination=negctl.ChildTermination.SIGNALED,
+            exit_code=None,
+            signal_name="SIGTERM",
+        )
+        result = negctl.capture_command_bytes(
+            request, capability=self.FakeCapability(attempt=attempt)
+        )
+        self.assertEqual(result.termination, negctl.ChildTermination.SIGNALED)
+        self.assertEqual(result.signal_name, "SIGTERM")
+
+    def test_denied_or_raising_capability_fails_closed_before_any_result(self):
+        request = self.request()
+        for error in (negctl.CaptureDenied("role not granted"), RuntimeError("provider failed")):
+            with self.subTest(error=type(error).__name__):
+                provider = self.FakeCapability(error=error)
+                with self.assertRaises(negctl.CaptureRefused) as raised:
+                    negctl.capture_command_bytes(request, capability=provider)
+                self.assertEqual(provider.requests, [request])
+                self.assertIsNone(raised.exception.attempt)
+
+    def test_untyped_provider_result_refuses(self):
+        request = self.request()
+        with self.assertRaises(negctl.CaptureRefused) as raised:
+            negctl.capture_command_bytes(
+                request, capability=self.FakeCapability(attempt={"stdout": b"ok"})
+            )
+        self.assertIsNone(raised.exception.attempt)
+
+    def test_partial_timeout_limit_and_cleanup_outcomes_refuse_with_receipt(self):
+        request = self.request()
+        complete = self.attempt(request)
+        incomplete = (
+            {"launch_error": "not found", "termination": None, "exit_code": None},
+            {"termination": negctl.ChildTermination.TERMINATED},
+            {"timed_out": True},
+            {"limit_breach": "stdout"},
+            {"stdout_complete": False},
+            {"stderr_complete": False},
+            {"aggregate_complete": False},
+            {"child_reaped": False},
+            {"cleanup_error": "child still alive"},
+            {"termination": None},
+            {"termination": "signal"},
+            {"termination": negctl.ChildTermination.SIGNALED, "signal_name": None, "exit_code": None},
+            {"termination": negctl.ChildTermination.SIGNALED, "signal_name": "TERM", "exit_code": 7},
+            {"timed_out": 1},
+            {"stdout_complete": 1},
+        )
+        for changes in incomplete:
+            attempt = replace(complete, **changes)
+            with self.subTest(changes=changes):
+                with self.assertRaises(negctl.CaptureRefused) as raised:
+                    negctl.capture_command_bytes(
+                        request, capability=self.FakeCapability(attempt=attempt)
+                    )
+                self.assertIs(raised.exception.attempt, attempt)
+                self.assertIs(raised.exception.request, request)
+                self.assertTrue(raised.exception.reason)
+                if changes.get("cleanup_error") is not None:
+                    self.assertIn("child cleanup failed", raised.exception.reason)
+
+    def test_inconsistent_child_and_platform_statuses_have_specific_refusals(self):
+        request = self.request()
+        complete = self.attempt(request)
+        malformed = (
+            ({"exit_code": None}, "normal child exit code is missing or malformed"),
+            ({"exit_code": True}, "normal child exit code is missing or malformed"),
+            ({"signal_name": "TERM"}, "normal child exit cannot carry a signal name"),
+            (
+                {"launch_error": "spawn failed", "termination": negctl.ChildTermination.EXITED},
+                "failed launch cannot carry child termination status",
+            ),
+            ({"platform_status": 17}, "platform status must be opaque text or absent"),
+        )
+        for changes, expected_reason in malformed:
+            attempt = replace(complete, **changes)
+            with self.subTest(changes=changes):
+                with self.assertRaises(negctl.CaptureRefused) as raised:
+                    negctl.capture_command_bytes(
+                        request, capability=self.FakeCapability(attempt=attempt)
+                    )
+                self.assertIs(raised.exception.attempt, attempt)
+                self.assertIs(raised.exception.request, request)
+                self.assertIn(expected_reason, raised.exception.reason)
+                if changes.get("launch_error") is not None:
+                    self.assertIn("child launch failed", raised.exception.reason)
+
+    def test_request_rejects_malformed_argv_env_stream_ids_and_aggregate_cap(self):
+        request = self.request()
+        invalid = (
+            ({"argv": ()}, ValueError, "argv must be a non-empty tuple"),
+            ({"argv": ("",)}, ValueError, "argv must be a non-empty tuple"),
+            ({"argv": ("tool", "bad\x00arg")}, ValueError, "argv must be a non-empty tuple"),
+            ({"env": [("LANG", "C")]}, TypeError, "env must be an explicit tuple"),
+            ({"env": (("LANG", "bad\x00value"),)}, ValueError, "env entries must be NUL-free"),
+            ({"env": (("bad\x00key", "value"),)}, ValueError, "env entries must be NUL-free"),
+            (
+                {"stdout_resource_id": "run.same", "stderr_resource_id": "run.same"},
+                ValueError,
+                "stdout and stderr require distinct resource IDs",
+            ),
+            (
+                {"max_stdout_bytes": 1, "max_stderr_bytes": 1, "max_total_bytes": 3},
+                ValueError,
+                "aggregate cap cannot exceed the sum of the stream caps",
+            ),
+        )
+        for changes, error_type, expected_reason in invalid:
+            with self.subTest(changes=changes), self.assertRaisesRegex(
+                error_type, expected_reason
+            ):
+                replace(request, **changes)
+
+    def test_each_stream_and_aggregate_caps_are_checked(self):
+        request = self.request(max_stdout_bytes=1, max_stderr_bytes=1, max_total_bytes=1)
+        for changes, expected_reason in (
+            ({"stdout": b"ab", "stderr": b""}, "stdout exceeded its byte cap"),
+            ({"stdout": b"", "stderr": b"ab"}, "stderr exceeded its byte cap"),
+            ({"stdout": b"a", "stderr": b"b"}, "aggregate output exceeded its byte cap"),
+            ({"stdout": bytearray(b"x")}, "exact built-in bytes objects"),
+        ):
+            with self.subTest(changes=changes):
+                attempt = self.attempt(request, **changes)
+                with self.assertRaises(negctl.CaptureRefused) as raised:
+                    negctl.capture_command_bytes(
+                        request, capability=self.FakeCapability(attempt=attempt)
+                    )
+                self.assertIs(raised.exception.attempt, attempt)
+                self.assertIs(raised.exception.request, request)
+                self.assertIn(expected_reason, raised.exception.reason)
+
+    def test_bytes_subclass_cannot_hide_oversized_buffer_with_len_override(self):
+        class LyingLengthBytes(bytes):
+            def __len__(self):
+                return 0
+
+        stdout = LyingLengthBytes(b"xy")
+        self.assertEqual(len(stdout), 0)
+        self.assertEqual(memoryview(stdout).nbytes, 2)
+        for streams in (
+            {"stdout": stdout, "stderr": b""},
+            {"stdout": b"", "stderr": stdout},
+        ):
+            with self.subTest(streams=tuple(streams)):
+                request = self.request(
+                    max_stdout_bytes=1, max_stderr_bytes=1, max_total_bytes=1
+                )
+                attempt = self.attempt(request, **streams)
+                with self.assertRaises(negctl.CaptureRefused):
+                    negctl.capture_command_bytes(
+                        request, capability=self.FakeCapability(attempt=attempt)
+                    )
+
+    def test_returned_role_command_environment_and_resource_ids_must_match(self):
+        request = self.request()
+        base = self.attempt(request)
+        mutations = (
+            {"role": negctl.CaptureRole.RUST_MANIFEST_SUBJECT},
+            {"role": "oracle_verify_v2"},
+            {"argv": (sys.executable, "-c", "changed")},
+            {"cwd": os.path.abspath(os.path.join(os.curdir, ".."))},
+            {"env": (("LANG", "C.UTF-8"),)},
+            {"stdout_resource_id": "run/other/stdout"},
+            {"stderr_resource_id": "run/other/stderr"},
+        )
+        for changes in mutations:
+            attempt = replace(base, **changes)
+            with self.subTest(changes=changes):
+                with self.assertRaises(negctl.CaptureRefused) as raised:
+                    negctl.capture_command_bytes(
+                        request, capability=self.FakeCapability(attempt=attempt)
+                    )
+                self.assertIs(raised.exception.attempt, attempt)
+                self.assertIn("differ from the request", raised.exception.reason)
+
+    def test_request_rejects_unclosed_role_bad_env_and_unbounded_caps(self):
+        request = self.request()
+        invalid = (
+            ({"role": "arbitrary-command"}, TypeError, "closed CaptureRole"),
+            ({"cwd": "relative/path"}, ValueError, "absolute path"),
+            ({"env": (("Z", "1"), ("A", "2"))}, ValueError, "unique and sorted"),
+            ({"env": (("PATH", "one"), ("path", "two"))}, ValueError, "unique and sorted"),
+            ({"stdout_resource_id": "../outside"}, ValueError, "safe identifiers"),
+            ({"stdout_resource_id": "run/invocations/verifier/stdout"}, ValueError, "safe identifiers"),
+            ({"max_total_bytes": negctl._MAX_CAPTURE_BYTES + 1}, ValueError, "between 1 and"),
+            ({"timeout_seconds": float("inf")}, ValueError, "finite and bounded"),
+            ({"timeout_seconds": 10**1000}, ValueError, "finite and bounded"),
+        )
+        for changes, error_type, reason in invalid:
+            with self.subTest(changes=changes), self.assertRaisesRegex(error_type, reason):
+                replace(request, **changes)
+
+    def test_capability_instances_have_no_shared_provider_state(self):
+        request = self.request()
+        first = self.FakeCapability(attempt=self.attempt(request, stdout=b"first"))
+        second = self.FakeCapability(attempt=self.attempt(request, stdout=b"second"))
+        self.assertEqual(
+            negctl.capture_command_bytes(request, capability=first).stdout, b"first"
+        )
+        self.assertEqual(
+            negctl.capture_command_bytes(request, capability=second).stdout, b"second"
+        )
+        self.assertEqual(first.requests, [request])
+        self.assertEqual(second.requests, [request])
+
 
 
 class WorkflowIntegration(unittest.TestCase):

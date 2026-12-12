@@ -2,6 +2,49 @@
   "$schema": "https://raw.githubusercontent.com/adhithyan15/coding-adventures/main/code/specs/schemas/required_capabilities.schema.json",
   "version": 1,
   "package": "python/content_addressable_storage",
-  "capabilities": ["filesystem"],
-  "justification": "LocalDiskStore reads and writes files in a configurable root directory. Tests create temporary directories. No network, process, or environment access needed."
+  "capabilities": [
+    {
+      "category": "fs",
+      "action": "read",
+      "target": "**",
+      "justification": "Explicit selected filesystem backends read metadata and object bytes beneath the caller-bound existing root; pure core and memory perform no filesystem access."
+    },
+    {
+      "category": "fs",
+      "action": "create",
+      "target": "**",
+      "justification": "Data-derived algorithm namespaces, exclusively owned temporary files and addressed objects are created only within the explicitly selected backend root."
+    },
+    {
+      "category": "fs",
+      "action": "write",
+      "target": "**",
+      "justification": "Selected backends write owned staging files beneath their configured root. CAS02 publishes immutable addressed objects; the legacy compatibility backend retains its historical temporary layout."
+    },
+    {
+      "category": "fs",
+      "action": "delete",
+      "target": "*/.pending-*",
+      "justification": "CAS02 removes only a temporary file whose held identity matches the exclusively created file; unknown replacements and addressed objects are preserved."
+    },
+    {
+      "category": "fs",
+      "action": "delete",
+      "target": "**/*.tmp",
+      "justification": "The legacy LocalDiskStore compatibility profile retains cleanup of its own historical temporary files."
+    },
+    {
+      "category": "fs",
+      "action": "list",
+      "target": "**",
+      "justification": "Only the separately selected legacy prefix-lookup backend enumerates its configured object root; the new CAS02 facade and backend require no enumeration."
+    },
+    {
+      "category": "time",
+      "action": "read",
+      "target": "*",
+      "justification": "Only the retained legacy compatibility backend reads time_ns for its historical temporary filename. The CAS02 core, memory and new file backend use no clock."
+    }
+  ],
+  "justification": "CAS02 core and memory have no ambient host access. Filesystem operations are relative to a caller-selected existing root, not an all-host grant. Dynamic object names require relative patterns. The narrow backend protocol is a manual bridge: interface/capability generation and runtime binding enforcement are not yet provided. Legacy compatibility retains its previous clock and self-process metadata use; schema v1 has no self-process-metadata action, so that legacy analysis gap remains explicit."
 }

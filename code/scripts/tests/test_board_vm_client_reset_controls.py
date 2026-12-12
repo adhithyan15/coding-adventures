@@ -353,6 +353,7 @@ class ResetControlSourceTests(unittest.TestCase):
     def test_verified_supervisor_matches_committed_git_blob(self):
         supervisor, digest = MODULE.load_verified_supervisor()
         self.assertTrue(callable(supervisor))
+        self.assertNotIn("warrant_negctl_verified", sys.modules)
         self.assertEqual(digest, MODULE.sha256((MODULE.CODE_ROOT / "scripts/warrant_negctl.py").read_bytes()))
         committed = b"def run_command(argv):\n    return 'committed-buffer'\n"
         module, buffer_digest = MODULE.verified_module_from_source(committed, committed, Path("supervisor.py"))
@@ -360,6 +361,15 @@ class ResetControlSourceTests(unittest.TestCase):
         self.assertEqual(buffer_digest, MODULE.sha256(committed))
         with self.assertRaisesRegex(RuntimeError, "differs from its committed Git blob"):
             MODULE.verified_module_from_source(committed, committed + b"# changed\n", Path("supervisor.py"))
+
+    def test_verified_supervisor_restores_module_entry_on_execution_failure(self):
+        name = "warrant_negctl_verified"
+        committed = b'raise RuntimeError("supervisor initialization failed")\n'
+        with patch.dict(sys.modules, {name: None}):
+            with self.assertRaisesRegex(RuntimeError, "supervisor initialization failed"):
+                MODULE.verified_module_from_source(committed, committed, Path("supervisor.py"))
+            self.assertIn(name, sys.modules)
+            self.assertIsNone(sys.modules[name])
 
     def test_windows_msvc_discovery_settings_are_pinned_and_minimal(self):
         system_root = "C:\\Windows"

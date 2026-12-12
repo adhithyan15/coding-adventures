@@ -5,12 +5,14 @@
 import { describe, expect, it } from "vitest";
 import {
   AUDIT_WIDTHS,
+  AUDIT_CONTEXTS,
   DEFAULT_BOUNDS,
   FINDING_KINDS,
   FINDING_POLICY,
   STATES_NOT_RUN,
   buildInventory,
   buildReport,
+  contextMatrixProblems,
   buildServeIndex,
   decideVerdict,
   enforceReportBudget,
@@ -50,8 +52,16 @@ function identity(relativePath: string, text = relativePath): RouteIdentity {
 
 function audited(relativePath: string): RouteResult {
   const route = newRouteResult(identity(relativePath));
-  for (const width of AUDIT_WIDTHS) recordProbe(route, width, { findings: [], counts: {} }, bounds);
-  return finalizeRoute(route, AUDIT_WIDTHS);
+  for (const context of AUDIT_CONTEXTS) {
+    for (const viewport of context.viewports) recordProbe(route, viewport.width, { findings: [], counts: {} }, bounds, context.id, viewport.height);
+  }
+  return finalizeRoute(route, AUDIT_WIDTHS, AUDIT_CONTEXTS);
+}
+
+function baselineOnly(relativePath: string): RouteResult {
+  const route = newRouteResult(identity(relativePath));
+  for (const viewport of AUDIT_CONTEXTS[0]!.viewports) recordProbe(route, viewport.width, { findings: [], counts: {} }, bounds, "light-portrait", viewport.height);
+  return finalizeRoute(route, AUDIT_WIDTHS, [AUDIT_CONTEXTS[0]!]);
 }
 
 const okRecon: MountReconciliation = { mount: "root", manifest: "reconciled", missingFromAudit: [], notInManifest: [], hashMismatch: [], ok: true };
@@ -199,7 +209,7 @@ describe("findings and bounds", () => {
     recordProbe(route, 320, { findings: [{ kind: "small-text", selector: "p", fontSize: 9 }, { kind: "bogus", x: 1 }], counts: { "small-text": 40, bogus: 3 } }, bounds);
     expect(route.counts["small-text"]).toEqual({ "320": 40 });
     expect(route.counts).not.toHaveProperty("bogus");
-    expect(route.findings).toEqual([{ kind: "small-text", width: 320, detail: { selector: "p", fontSize: 9 } }]);
+    expect(route.findings).toEqual([{ kind: "small-text", context: "light-portrait", width: 320, height: 800, detail: { selector: "p", fontSize: 9 } }]);
     expect(route.widthsAudited).toEqual([320]);
   });
   it("never under-reports when the probe lists details but forgets the count", () => {
@@ -222,7 +232,41 @@ describe("findings and bounds", () => {
     const partial = newRouteResult(identity("b.html"));
     recordProbe(partial, 320, { findings: [], counts: {} }, bounds);
     expect(finalizeRoute(partial, AUDIT_WIDTHS).status).toBe("not-audited");
-    expect(partial.note).toMatch(/every width/);
+    expect(partial.note).toMatch(/required context\/viewport/);
+    const portraitOnly = newRouteResult(identity("portrait.html"));
+    for (const viewport of AUDIT_CONTEXTS[0]!.viewports) recordProbe(portraitOnly, viewport.width, { findings: [], counts: {} }, bounds, "light-portrait", viewport.height);
+    expect(finalizeRoute(portraitOnly, AUDIT_WIDTHS).status).toBe("not-audited");
+  });
+  it("rejects missing, duplicate and extra context cells", () => {
+    const complete = (path: string): RouteResult => {
+      const route = newRouteResult(identity(path));
+      for (const context of AUDIT_CONTEXTS) {
+        for (const viewport of context.viewports) recordProbe(route, viewport.width, { findings: [], counts: {} }, bounds, context.id, viewport.height);
+      }
+      return finalizeRoute(route, AUDIT_WIDTHS, AUDIT_CONTEXTS);
+    };
+    const missing = complete("missing.html");
+    missing.coverage["dark-portrait"]!.pop();
+    expect(finalizeRoute(missing, AUDIT_WIDTHS, AUDIT_CONTEXTS).status).toBe("not-audited");
+
+    const duplicate = complete("duplicate.html");
+    duplicate.coverage["dark-portrait"]!.push(duplicate.coverage["dark-portrait"]![0]!);
+    expect(finalizeRoute(duplicate, AUDIT_WIDTHS, AUDIT_CONTEXTS).status).toBe("not-audited");
+    expect(duplicate.coverageIssues.some((issue) => issue.includes("duplicate evidence"))).toBe(true);
+
+    const extra = complete("extra.html");
+    extra.coverage["unknown-state"] = ["320x800"];
+    expect(finalizeRoute(extra, AUDIT_WIDTHS, AUDIT_CONTEXTS).status).toBe("not-audited");
+    expect(extra.coverageIssues).toContain("unexpected context unknown-state");
+  });
+  it("validates state ids, viewport uniqueness and orientation labels", () => {
+    const valid = contextMatrixProblems(AUDIT_CONTEXTS);
+    expect(valid).toEqual([]);
+    const duplicate = { ...AUDIT_CONTEXTS[0]!, viewports: [AUDIT_CONTEXTS[0]!.viewports[0]!, AUDIT_CONTEXTS[0]!.viewports[0]!] };
+    expect(contextMatrixProblems([duplicate])).toContain("context light-portrait repeats viewport 320x800");
+    const mislabeled = { ...AUDIT_CONTEXTS[0]!, viewports: [{ width: 1280, height: 800 }] };
+    expect(contextMatrixProblems([mislabeled])).toContain("context light-portrait labels 1280x800 with the wrong orientation");
+    expect(contextMatrixProblems([AUDIT_CONTEXTS[0]!, AUDIT_CONTEXTS[0]!])).toContain("duplicate context id light-portrait");
   });
   it("keeps a note set earlier and records load errors as blocking evidence", () => {
     const route = newRouteResult(identity("a.html"));
@@ -238,6 +282,13 @@ describe("findings and bounds", () => {
 describe("verdict", () => {
   it("PASS: everything audited, reconciled, nothing found", () => {
     expect(verdictOf([audited("a.html")])).toMatchObject({ verdict: "PASS", reasons: [] });
+  });
+  it("baseline-only route evidence cannot pass the default four-context report", () => {
+    const report = buildReport({ browser: { product: "Chrome", version: "158.0" }, widths: AUDIT_WIDTHS, bounds: DEFAULT_BOUNDS, policy: FINDING_POLICY, mounts: [mount], routes: [baselineOnly("baseline.html")], reconciliations: [okRecon], rejected: [], unexpectedRequests: [], elapsedMs: 0 });
+    expect(report.verdict).toBe("INCOMPLETE");
+    expect(report.statesRun).toEqual(["javascript-disabled", "context:light-portrait"]);
+    expect(report.statesNotRun.map((state) => state.state)).toEqual(expect.arrayContaining(["context:dark-portrait", "context:light-landscape", "context:dark-landscape"]));
+    expect(report.routes[0]!.status).toBe("not-audited");
   });
   it("FAIL on a blocking finding", () => {
     const route = audited("a.html");
@@ -290,7 +341,7 @@ describe("verdict", () => {
     recordFinding(route, "page-overflow", 320, {}, bounds);
     const result = verdictOf([route, newRouteResult(identity("b.html"))]);
     expect(result.verdict).toBe("FAIL");
-    expect(result.reasons.join()).toMatch(/not audited at every width/);
+    expect(result.reasons.join()).toMatch(/missing required responsive evidence/);
   });
   it("a load error fails", () => {
     const route = newRouteResult(identity("a.html"));
@@ -309,7 +360,7 @@ describe("summary and report", () => {
     return [a, b];
   }
   it("summarizes counts by kind and width", () => {
-    expect(summarize(sampleRoutes(), FINDING_POLICY)).toEqual({ clipped: { total: 3, byWidth: { "320": 2, "360": 1 }, routes: 2, blocking: true } });
+    expect(summarize(sampleRoutes(), FINDING_POLICY)).toEqual({ clipped: { total: 3, byWidth: { "320": 2, "360": 1 }, byEvidence: { "light-portrait@320x800": 2, "light-portrait@360x800": 1 }, routes: 2, blocking: true } });
   });
   it("assembles a report that states what did not run", () => {
     const report = buildReport({
@@ -324,23 +375,26 @@ describe("summary and report", () => {
       unexpectedRequests: [],
       elapsedMs: 5,
     });
-    expect(report.schema).toBe("pf02a-responsive-report/1");
+    expect(report.schema).toBe("pf02a-responsive-report/2");
     expect(report.verdict).toBe("FAIL");
     expect(report.routes.map((r) => r.relativePath)).toEqual(["a.html", "b.html"]);
     expect(report.summary.routesByStatus).toEqual({ audited: 2, "load-error": 0, "not-audited": 0 });
-    expect(report.statesNotRun).toBe(STATES_NOT_RUN);
-    for (const required of ["theme:dark", "zoom:200%-text", "reflow:400%@1280", "orientation:landscape", "interaction:keyboard", "media:print"]) {
+    expect(report.statesNotRun.slice(0, STATES_NOT_RUN.length)).toEqual(STATES_NOT_RUN);
+    for (const required of ["zoom:200%-text", "reflow:400%@1280", "interaction:keyboard", "interaction:touch", "media:print"]) {
       expect(report.statesNotRun.map((s) => s.state)).toContain(required);
     }
     expect(report.statesNotRun.every((s) => s.status === "NOT_RUN")).toBe(true);
     expect(report.statesRun).toContain("javascript-disabled");
-    expect(report.statesRun.join()).not.toMatch(/dark/);
+    expect(report.statesRun).toEqual(expect.arrayContaining(["context:dark-portrait", "context:light-landscape", "context:dark-landscape"]));
+    expect(report.contexts).toEqual(AUDIT_CONTEXTS);
     expect(report.browser).toEqual({ product: "Chrome", version: "158.0.0.0" });
   });
   it("records a missing browser as null (and the verdict cannot be PASS)", () => {
     const report = buildReport({ browser: undefined, widths: AUDIT_WIDTHS, bounds: DEFAULT_BOUNDS, policy: FINDING_POLICY, mounts: [mount], routes: [audited("a.html")], reconciliations: [okRecon], rejected: [], unexpectedRequests: [], elapsedMs: 0 });
     expect(report.browser).toBeNull();
     expect(report.verdict).toBe("INCOMPLETE");
+    expect(report.statesRun).toEqual([]);
+    expect(report.statesNotRun.map((state) => state.state)).toEqual(expect.arrayContaining(AUDIT_CONTEXTS.map((context) => `context:${context.id}`)));
   });
   it("enforces the report size bound by dropping details from the last routes first, keeping counts", () => {
     const routes = Array.from({ length: 6 }, (_, i) => {
