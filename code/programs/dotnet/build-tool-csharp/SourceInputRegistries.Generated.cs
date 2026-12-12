@@ -818,9 +818,9 @@ internal static class SourceInputRegistryProjection
           "decision": "include",
           "scope": "subtree",
           "path_prefix": "tests",
-          "suffixes": [".apkg", ".csv", ".dat", ".js", ".json", ".mil", ".mll", ".msl", ".stdout", ".test", ".toml", ".ts", ".txt", ".wast", ".xls", ".xlsx"],
+          "suffixes": [".apkg", ".csv", ".dat", ".js", ".json", ".mil", ".mll", ".mmd", ".msl", ".stdout", ".test", ".toml", ".ts", ".txt", ".wast", ".xls", ".xlsx"],
           "exact_basenames": ["echo_agent.py"],
-          "reason": "Tracked Rust tests consume reviewed archive, TypeScript proof source, parser, compiler-diff, Mosaic, spreadsheet, subprocess, and WebAssembly fixtures below tests.",
+          "reason": "Tracked Rust tests consume reviewed archive, TypeScript proof source, parser, compiler-diff, Mermaid, Mosaic, spreadsheet, subprocess, and WebAssembly fixtures below tests.",
           "owner": "build-tool-language-source-input-registry-corpus-and-engine-audit"
         }
       ]
@@ -995,9 +995,9 @@ internal static class SourceInputRegistryProjection
           "decision": "include",
           "scope": "subtree",
           "path_prefix": "tests",
-          "suffixes": [".csv", ".json", ".lattice", ".md"],
+          "suffixes": [".csv", ".json", ".lattice", ".md", ".mmd"],
           "exact_basenames": [],
-          "reason": "Tracked TypeScript tests consume reviewed CSV, JSON, lattice, and Markdown fixtures below tests.",
+          "reason": "Tracked TypeScript tests consume reviewed CSV, JSON, lattice, Markdown, and Mermaid fixtures below tests.",
           "owner": "build-tool-language-source-input-registry-corpus-and-engine-audit"
         }
       ]
@@ -1042,7 +1042,7 @@ internal static class SourceInputRegistryProjection
     internal const string RepositoryBoundaryJson = """
 {
   "schema_version": 1,
-  "language_source_input_registry_sha256": "5bf18dbca3ee10a1c655027fd8cc695222fff5f289aadd54809045fc306bcb91",
+  "language_source_input_registry_sha256": "0071378775f3e774820d25bf1629f4fb47a402ed6f1892049966fb02d6716bc4",
   "boundaries": [
     {
       "id": "dart-hash-map-v1-corpus-input",

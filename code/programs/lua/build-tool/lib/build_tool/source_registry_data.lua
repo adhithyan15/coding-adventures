@@ -1,6 +1,6 @@
 -- Generated from the reviewed language source-input registry.
 -- Reviewed package-data projection; tests check the full registry and digest.
-return { digest = "5bf18dbca3ee10a1c655027fd8cc695222fff5f289aadd54809045fc306bcb91", data = {
+return { digest = "0071378775f3e774820d25bf1629f4fb47a402ed6f1892049966fb02d6716bc4", data = {
   ["languages"] = {
     {
       ["case_alias_groups"] = {
@@ -1541,7 +1541,7 @@ return { digest = "5bf18dbca3ee10a1c655027fd8cc695222fff5f289aadd54809045fc306bc
           ["id"] = "rust-tests-resource-inputs",
           ["owner"] = "build-tool-language-source-input-registry-corpus-and-engine-audit",
           ["path_prefix"] = "tests",
-          ["reason"] = "Tracked Rust tests consume reviewed archive, TypeScript proof source, parser, compiler-diff, Mosaic, spreadsheet, subprocess, and WebAssembly fixtures below tests.",
+          ["reason"] = "Tracked Rust tests consume reviewed archive, TypeScript proof source, parser, compiler-diff, Mermaid, Mosaic, spreadsheet, subprocess, and WebAssembly fixtures below tests.",
           ["role"] = "resource",
           ["scope"] = "subtree",
           ["suffixes"] = {
@@ -1552,6 +1552,7 @@ return { digest = "5bf18dbca3ee10a1c655027fd8cc695222fff5f289aadd54809045fc306bc
             ".json",
             ".mil",
             ".mll",
+            ".mmd",
             ".msl",
             ".stdout",
             ".test",
@@ -1977,7 +1978,7 @@ return { digest = "5bf18dbca3ee10a1c655027fd8cc695222fff5f289aadd54809045fc306bc
           ["id"] = "typescript-test-resource-inputs",
           ["owner"] = "build-tool-language-source-input-registry-corpus-and-engine-audit",
           ["path_prefix"] = "tests",
-          ["reason"] = "Tracked TypeScript tests consume reviewed CSV, JSON, lattice, and Markdown fixtures below tests.",
+          ["reason"] = "Tracked TypeScript tests consume reviewed CSV, JSON, lattice, Markdown, and Mermaid fixtures below tests.",
           ["role"] = "resource",
           ["scope"] = "subtree",
           ["suffixes"] = {
@@ -1985,6 +1986,7 @@ return { digest = "5bf18dbca3ee10a1c655027fd8cc695222fff5f289aadd54809045fc306bc
             ".json",
             ".lattice",
             ".md",
+            ".mmd",
           },
         },
       },
