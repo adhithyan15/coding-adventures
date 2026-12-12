@@ -1,3 +1,2 @@
-uv venv .venv --quiet --no-project --clear
-uv pip install --python .venv -e ../clr-pe-file -e .[dev] --quiet
-.venv\Scripts\python -m pytest tests/ -v
+REM # build-tool: deps=python/clr-pe-file
+set PYTHONPATH=src;..\test-bootstrap\src;..\clr-pe-file\src&& python tests\test_disassembler.py

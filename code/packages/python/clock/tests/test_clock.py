@@ -7,10 +7,19 @@ division, and multi-phase generation.
 
 from __future__ import annotations
 
-import pytest
+from collections.abc import Callable
+from functools import partial
+
+from coding_adventures_test_bootstrap import (
+    PASS,
+    Ctx,
+    HarnessVerdict,
+    Suite,
+    expect,
+    run_main,
+)
 
 from clock import Clock, ClockDivider, ClockEdge, MultiPhaseClock
-
 
 # ---------------------------------------------------------------------------
 # Basic clock behavior
@@ -220,8 +229,7 @@ class TestClockListeners:
         def dummy(_edge: ClockEdge) -> None:
             pass
 
-        with pytest.raises(ValueError):
-            clk.unregister_listener(dummy)
+        expect(lambda: clk.unregister_listener(dummy)).to_raise(ValueError)
 
 
 # ---------------------------------------------------------------------------
@@ -327,20 +335,23 @@ class TestClockDivider:
     def test_divisor_too_small(self) -> None:
         """Divisor must be >= 2."""
         master = Clock()
-        with pytest.raises(ValueError, match="Divisor must be >= 2"):
-            ClockDivider(master, divisor=1)
+        expect(lambda: ClockDivider(master, divisor=1)).to_raise(
+            ValueError, "Divisor must be >= 2"
+        )
 
     def test_divisor_zero(self) -> None:
         """Divisor of 0 is invalid."""
         master = Clock()
-        with pytest.raises(ValueError, match="Divisor must be >= 2"):
-            ClockDivider(master, divisor=0)
+        expect(lambda: ClockDivider(master, divisor=0)).to_raise(
+            ValueError, "Divisor must be >= 2"
+        )
 
     def test_divisor_negative(self) -> None:
         """Negative divisor is invalid."""
         master = Clock()
-        with pytest.raises(ValueError, match="Divisor must be >= 2"):
-            ClockDivider(master, divisor=-1)
+        expect(lambda: ClockDivider(master, divisor=-1)).to_raise(
+            ValueError, "Divisor must be >= 2"
+        )
 
     def test_output_value_returns_to_zero(self) -> None:
         """Output clock value returns to 0 after each output cycle."""
@@ -418,14 +429,16 @@ class TestMultiPhaseClock:
     def test_phases_too_small(self) -> None:
         """Phases must be >= 2."""
         master = Clock()
-        with pytest.raises(ValueError, match="Phases must be >= 2"):
-            MultiPhaseClock(master, phases=1)
+        expect(lambda: MultiPhaseClock(master, phases=1)).to_raise(
+            ValueError, "Phases must be >= 2"
+        )
 
     def test_phases_zero(self) -> None:
         """Zero phases is invalid."""
         master = Clock()
-        with pytest.raises(ValueError, match="Phases must be >= 2"):
-            MultiPhaseClock(master, phases=0)
+        expect(lambda: MultiPhaseClock(master, phases=0)).to_raise(
+            ValueError, "Phases must be >= 2"
+        )
 
     def test_two_phase_clock(self) -> None:
         """A 2-phase clock alternates between two phases."""
@@ -463,3 +476,36 @@ class TestClockEdge:
         a = ClockEdge(cycle=1, value=1, is_rising=True, is_falling=False)
         b = ClockEdge(cycle=1, value=1, is_rising=True, is_falling=False)
         assert a == b
+
+
+def _wrap_test(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def _run_method(cls: type[object], method_name: str) -> None:
+    getattr(cls(), method_name)()
+
+
+def register_tests(suite: Suite) -> None:
+    """Register all clock test classes into ``suite``."""
+    for name, obj in list(globals().items()):
+        if name.startswith("Test") and isinstance(obj, type):
+            for attr in sorted(dir(obj)):
+                if attr.startswith("test_") and callable(getattr(obj, attr)):
+                    suite.add(
+                        f"clock/{name}.{attr}",
+                        _wrap_test(partial(_run_method, obj, attr)),
+                    )
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))

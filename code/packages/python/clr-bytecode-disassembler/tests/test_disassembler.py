@@ -1,11 +1,19 @@
 from __future__ import annotations
 
 import struct
+from collections.abc import Callable
 from dataclasses import dataclass
 
-import pytest
 from clr_pe_file import decode_clr_pe_file
 from clr_pe_file.testing import hello_world_dll_bytes
+from coding_adventures_test_bootstrap import (
+    PASS,
+    Ctx,
+    HarnessVerdict,
+    Suite,
+    expect,
+    run_main,
+)
 
 from clr_bytecode_disassembler import disassemble_clr_method
 
@@ -165,8 +173,33 @@ def test_disassemble_synthetic_instruction_mix() -> None:
 
 
 def test_disassemble_unknown_opcode_raises() -> None:
-    with pytest.raises(ValueError, match="Unknown CLR opcode"):
-        disassemble_clr_method(
+    expect(
+        lambda: disassemble_clr_method(
             _FakeAssembly(),
             _FakeMethod("Program", "Broken", _FakeHeader(), 0, bytes([0xFF])),
         )
+    ).to_raise(ValueError, "Unknown CLR opcode")
+
+
+def _wrap_test(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def register_tests(suite: Suite) -> None:
+    """Register all clr-bytecode-disassembler tests into ``suite``."""
+    for name, obj in list(globals().items()):
+        if name.startswith("test_") and callable(obj):
+            suite.add(f"disassembler/{name}", _wrap_test(obj))
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))

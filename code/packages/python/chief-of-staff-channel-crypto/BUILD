@@ -1,3 +1,2 @@
-uv venv --quiet --clear
-uv pip install -e ../md5 -e ../sha1 -e ../sha256 -e ../sha512 -e ../hmac -e ../hkdf -e ../uuid -e ../ed25519 -e ../x25519 -e ../chacha20-poly1305 -e ".[dev]" --quiet
-.venv/bin/python -m pytest tests/ -v
+# build-tool: deps=python/test-bootstrap,python/md5,python/sha1,python/sha256,python/sha512,python/hmac,python/hkdf,python/uuid,python/ed25519,python/x25519,python/chacha20-poly1305
+PYTHONPATH="src:../test-bootstrap/src:../md5/src:../sha1/src:../sha256/src:../sha512/src:../hmac/src:../hkdf/src:../uuid/src:../ed25519/src:../x25519/src:../chacha20-poly1305/src" python3 tests/run_tests.py

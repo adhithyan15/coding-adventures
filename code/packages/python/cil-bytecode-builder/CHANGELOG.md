@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Port test suite off `pytest` onto `python/test-bootstrap` (`tests/test_builder.py`).
+
 ## 0.3.0 — 2026-05-04 — conv.u2 opcode (TW04 Phase 4c)
 
 - Add `CILOpcode.CONV_U2 = 0xD3` to the opcode enum.

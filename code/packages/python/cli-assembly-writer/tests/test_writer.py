@@ -1,10 +1,18 @@
 from __future__ import annotations
 
-import pytest
-from cil_bytecode_builder import CILBytecodeBuilder
-from clr_bytecode_disassembler import disassemble_clr_method
-from clr_pe_file import decode_clr_pe_file
-from compiler_ir import (
+import sys
+from pathlib import Path
+
+_TESTS_DIR = Path(__file__).resolve().parent
+if str(_TESTS_DIR) not in sys.path:
+    sys.path.insert(0, str(_TESTS_DIR))
+
+from _harness import register_module_tests  # noqa: E402
+from cil_bytecode_builder import CILBytecodeBuilder  # noqa: E402
+from clr_bytecode_disassembler import disassemble_clr_method  # noqa: E402
+from clr_pe_file import decode_clr_pe_file  # noqa: E402
+from coding_adventures_test_bootstrap import Suite, expect, run_main  # noqa: E402
+from compiler_ir import (  # noqa: E402
     IrDataDecl,
     IrImmediate,
     IrInstruction,
@@ -13,9 +21,8 @@ from compiler_ir import (
     IrProgram,
     IrRegister,
 )
-from ir_to_cil_bytecode import (
+from ir_to_cil_bytecode import (  # noqa: E402
     CILBackendConfig,
-    CILFieldArtifact,
     CILHelper,
     CILMethodArtifact,
     CILProgramArtifact,
@@ -24,7 +31,7 @@ from ir_to_cil_bytecode import (
     lower_ir_to_cil_bytecode,
 )
 
-from cli_assembly_writer import (
+from cli_assembly_writer import (  # noqa: E402
     CLIAssemblyConfig,
     CLIAssemblyWriterError,
     write_cli_assembly,
@@ -144,8 +151,8 @@ def test_signature_supports_string_array_parameter() -> None:
 
 
 def test_validation_errors_are_deterministic() -> None:
-    with pytest.raises(CLIAssemblyWriterError, match="program must contain"):
-        write_cli_assembly(
+    expect(
+        lambda: write_cli_assembly(
             CILProgramArtifact(
                 entry_label="Main",
                 methods=(),
@@ -155,17 +162,21 @@ def test_validation_errors_are_deterministic() -> None:
                 token_provider=SequentialCILTokenProvider(()),
             )
         )
+    ).to_raise(CLIAssemblyWriterError, "program must contain")
 
     method = CILMethodArtifact("Main", bytes([0x2A]), 8, ())
-    with pytest.raises(CLIAssemblyWriterError, match="method names must be unique"):
-        write_cli_assembly(_artifact(method, method))
+    expect(lambda: write_cli_assembly(_artifact(method, method))).to_raise(
+        CLIAssemblyWriterError, "method names must be unique"
+    )
 
-    with pytest.raises(CLIAssemblyWriterError, match="type_name must not be empty"):
-        write_cli_assembly(_artifact(method), CLIAssemblyConfig(type_name=""))
+    expect(
+        lambda: write_cli_assembly(_artifact(method), CLIAssemblyConfig(type_name=""))
+    ).to_raise(CLIAssemblyWriterError, "type_name must not be empty")
 
     bad_type = CILMethodArtifact("Main", bytes([0x2A]), 8, (), return_type="nativeint")
-    with pytest.raises(CLIAssemblyWriterError, match="Unsupported CLI signature"):
-        write_cli_assembly(_artifact(bad_type))
+    expect(lambda: write_cli_assembly(_artifact(bad_type))).to_raise(
+        CLIAssemblyWriterError, "Unsupported CLI signature"
+    )
 
 
 def _artifact(*methods: CILMethodArtifact) -> CILProgramArtifact:
@@ -226,7 +237,9 @@ def test_extra_interface_appears_in_typedef_table() -> None:
         is_interface=True,
         extends=None,
     )
-    asm = decode_clr_pe_file(write_cli_assembly(_program_with((iclosure,))).assembly_bytes)
+    asm = decode_clr_pe_file(
+        write_cli_assembly(_program_with((iclosure,))).assembly_bytes
+    )
     typedef_names = [t.full_name for t in asm.type_definitions]
     assert "CodingAdventures.IClosure" in typedef_names
 
@@ -249,7 +262,9 @@ def test_extra_class_method_appears_in_method_definitions() -> None:
             ),
         ),
     )
-    asm = decode_clr_pe_file(write_cli_assembly(_program_with((closure,))).assembly_bytes)
+    asm = decode_clr_pe_file(
+        write_cli_assembly(_program_with((closure,))).assembly_bytes
+    )
     method_names = [m.name for m in asm.method_definitions]
     assert "Main" in method_names
     assert "MarkerMethod" in method_names
@@ -261,8 +276,9 @@ def test_implements_unresolved_interface_rejected() -> None:
         namespace="CodingAdventures",
         implements=("CodingAdventures.NotDeclared",),
     )
-    with pytest.raises(CLIAssemblyWriterError, match="not declared in this assembly"):
-        write_cli_assembly(_program_with((closure,)))
+    expect(lambda: write_cli_assembly(_program_with((closure,)))).to_raise(
+        CLIAssemblyWriterError, "not declared in this assembly"
+    )
 
 
 def test_extends_unresolved_class_rejected() -> None:
@@ -271,5 +287,17 @@ def test_extends_unresolved_class_rejected() -> None:
         namespace="CodingAdventures",
         extends="Some.External.Base",
     )
-    with pytest.raises(CLIAssemblyWriterError, match="unsupported ``extends``"):
-        write_cli_assembly(_program_with((weird,)))
+    expect(lambda: write_cli_assembly(_program_with((weird,)))).to_raise(
+        CLIAssemblyWriterError, "unsupported ``extends``"
+    )
+
+
+def register_tests(suite: Suite) -> None:
+    """Register all writer tests into ``suite``."""
+    register_module_tests(suite, "writer", globals())
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))

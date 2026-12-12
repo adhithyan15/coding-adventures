@@ -2,6 +2,12 @@
 
 All notable changes to the `coding-adventures-clock` package will be documented in this file.
 
+## [Unreleased]
+
+### Changed
+
+- Port test suite off `pytest` onto `python/test-bootstrap` (`tests/test_clock.py`).
+
 ## [0.1.0] - 2026-03-18
 
 ### Added

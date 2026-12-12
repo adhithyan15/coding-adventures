@@ -8,14 +8,23 @@ variadic_max enforcement, and defaults filling.
 from __future__ import annotations
 
 import os
+import sys
 import tempfile
 from pathlib import Path
 from typing import Any
 
-import pytest
+_TESTS_DIR = Path(__file__).resolve().parent
+if str(_TESTS_DIR) not in sys.path:
+    sys.path.insert(0, str(_TESTS_DIR))
 
-from cli_builder.errors import ParseError
-from cli_builder.positional_resolver import PositionalResolver, coerce_value
+from _harness import register_module_tests  # noqa: E402
+from coding_adventures_test_bootstrap import Suite, run_main  # noqa: E402
+
+from cli_builder.errors import ParseError  # noqa: E402
+from cli_builder.positional_resolver import (  # noqa: E402
+    PositionalResolver,
+    coerce_value,
+)
 
 
 # =========================================================================
@@ -527,3 +536,14 @@ def test_context_passed_to_errors() -> None:
     assert errors
     for e in errors:
         assert e.context == ctx
+
+
+def register_tests(suite: Suite) -> None:
+    """Register all positional-resolver tests into ``suite``."""
+    register_module_tests(suite, "positional_resolver", globals())
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))

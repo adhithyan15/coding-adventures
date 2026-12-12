@@ -1,6 +1,15 @@
 from __future__ import annotations
 
-import pytest
+from collections.abc import Callable
+
+from coding_adventures_test_bootstrap import (
+    PASS,
+    Ctx,
+    HarnessVerdict,
+    Suite,
+    expect,
+    run_main,
+)
 
 from cli_runtime_model import (
     CLI_BOOLEAN,
@@ -50,21 +59,25 @@ def test_type_and_default_value_helpers_cover_core_cli_shapes() -> None:
     assert CliValue.default_for(CLI_STRING).is_null
     assert CliValue.default_for(custom_value) == CliValue(custom_value, {})
 
-    with pytest.raises(CliRuntimeModelError, match="void is not"):
-        CliValue(CLI_VOID)
-    with pytest.raises(CliRuntimeModelError, match="boxed values"):
-        CliValue(CLI_INT32, 1, boxed_type=CLI_INT32)
-    with pytest.raises(CliRuntimeModelError, match="cannot create"):
-        CliValue.default_for(CLI_VOID)
+    expect(lambda: CliValue(CLI_VOID)).to_raise(CliRuntimeModelError, "void is not")
+    expect(lambda: CliValue(CLI_INT32, 1, boxed_type=CLI_INT32)).to_raise(
+        CliRuntimeModelError, "boxed values"
+    )
+    expect(lambda: CliValue.default_for(CLI_VOID)).to_raise(
+        CliRuntimeModelError, "cannot create"
+    )
 
 
 def test_heap_reference_and_value_validation_errors_are_deterministic() -> None:
-    with pytest.raises(CliRuntimeModelError, match="must be positive"):
-        ClrHeapRef(0, CLI_OBJECT)
-    with pytest.raises(CliRuntimeModelError, match="reference-like"):
-        ClrHeapRef(1, CLI_INT32)
-    with pytest.raises(CliRuntimeModelError, match="not a heap reference"):
-        _ = CliValue.int32(1).heap_ref_value
+    expect(lambda: ClrHeapRef(0, CLI_OBJECT)).to_raise(
+        CliRuntimeModelError, "must be positive"
+    )
+    expect(lambda: ClrHeapRef(1, CLI_INT32)).to_raise(
+        CliRuntimeModelError, "reference-like"
+    )
+    expect(lambda: CliValue.int32(1).heap_ref_value).to_raise(
+        CliRuntimeModelError, "not a heap reference"
+    )
 
 
 def test_evaluation_stack_preserves_typed_values_and_bounds() -> None:
@@ -72,8 +85,9 @@ def test_evaluation_stack_preserves_typed_values_and_bounds() -> None:
     stack.push(CliValue.int32(10))
     stack.push(CliValue.string("hello"))
 
-    with pytest.raises(CliRuntimeModelError, match="overflow"):
-        stack.push(CliValue.int32(30))
+    expect(lambda: stack.push(CliValue.int32(30))).to_raise(
+        CliRuntimeModelError, "overflow"
+    )
 
     assert stack.peek() == CliValue.string("hello")
     assert stack.pop(CLI_STRING) == CliValue.string("hello")
@@ -81,21 +95,18 @@ def test_evaluation_stack_preserves_typed_values_and_bounds() -> None:
     assert stack.snapshot() == (CliValue.int32(10),)
     assert stack.pop(CLI_INT32) == CliValue.int32(10)
 
-    with pytest.raises(CliRuntimeModelError, match="underflow"):
-        stack.pop()
+    expect(stack.pop).to_raise(CliRuntimeModelError, "underflow")
 
-    with pytest.raises(CliRuntimeModelError, match="non-negative"):
-        CliEvaluationStack(max_depth=-1)
+    expect(lambda: CliEvaluationStack(max_depth=-1)).to_raise(
+        CliRuntimeModelError, "non-negative"
+    )
 
     stack.push(CliValue.int32(1))
-    with pytest.raises(CliRuntimeModelError, match="count must"):
-        stack.pop_many(-1)
-    with pytest.raises(CliRuntimeModelError, match="cannot pop 2"):
-        stack.pop_many(2)
+    expect(lambda: stack.pop_many(-1)).to_raise(CliRuntimeModelError, "count must")
+    expect(lambda: stack.pop_many(2)).to_raise(CliRuntimeModelError, "cannot pop 2")
     stack.clear()
     assert len(stack) == 0
-    with pytest.raises(CliRuntimeModelError, match="empty"):
-        stack.peek()
+    expect(stack.peek).to_raise(CliRuntimeModelError, "empty")
 
 
 def test_frame_and_thread_state_expose_immutable_snapshots() -> None:
@@ -113,8 +124,7 @@ def test_frame_and_thread_state_expose_immutable_snapshots() -> None:
     )
 
     assert frame.load_argument(0) == CliValue.int32(7)
-    with pytest.raises(CliRuntimeModelError, match="uninitialized"):
-        frame.load_local(0)
+    expect(lambda: frame.load_local(0)).to_raise(CliRuntimeModelError, "uninitialized")
 
     frame.store_local(0, CliValue.int32(11))
     frame.evaluation_stack.push(CliValue.int32(18))
@@ -134,18 +144,20 @@ def test_frame_and_thread_state_expose_immutable_snapshots() -> None:
     assert thread.current_frame is frame
     assert thread.pop_frame() is frame
 
-    with pytest.raises(CliRuntimeModelError, match="current frame"):
-        _ = thread.current_frame
-    with pytest.raises(CliRuntimeModelError, match="cannot pop"):
-        thread.pop_frame()
-    with pytest.raises(CliRuntimeModelError, match="positive"):
-        ClrThreadState(managed_thread_id=0)
-    with pytest.raises(CliRuntimeModelError, match="got 0"):
-        ClrFrame.create(method)
-    with pytest.raises(CliRuntimeModelError, match="out of range"):
-        frame.load_argument(4)
-    with pytest.raises(CliRuntimeModelError, match="out of range"):
-        frame.store_argument(4, CliValue.int32(1))
+    expect(lambda: thread.current_frame).to_raise(
+        CliRuntimeModelError, "current frame"
+    )
+    expect(thread.pop_frame).to_raise(CliRuntimeModelError, "cannot pop")
+    expect(lambda: ClrThreadState(managed_thread_id=0)).to_raise(
+        CliRuntimeModelError, "positive"
+    )
+    expect(lambda: ClrFrame.create(method)).to_raise(CliRuntimeModelError, "got 0")
+    expect(lambda: frame.load_argument(4)).to_raise(
+        CliRuntimeModelError, "out of range"
+    )
+    expect(lambda: frame.store_argument(4, CliValue.int32(1))).to_raise(
+        CliRuntimeModelError, "out of range"
+    )
 
 
 def test_heap_allocates_objects_fields_and_boxed_values() -> None:
@@ -161,16 +173,21 @@ def test_heap_allocates_objects_fields_and_boxed_values() -> None:
     assert boxed.boxed_type == CLI_INT32
     assert heap.unbox(boxed.heap_ref_value, CLI_INT32) == CliValue.int32(123)
 
-    with pytest.raises(CliRuntimeModelError, match="not int64"):
-        heap.unbox(boxed.heap_ref_value, CliType.primitive("int64"))
-    with pytest.raises(CliRuntimeModelError, match="non-reference"):
-        heap.allocate(CLI_INT32)
-    with pytest.raises(CliRuntimeModelError, match="unknown heap reference"):
-        heap.get(ClrHeapRef(999, point_type))
-    with pytest.raises(CliRuntimeModelError, match="unknown field"):
-        heap.get_field(point_ref, "missing")
-    with pytest.raises(CliRuntimeModelError, match="does not contain"):
-        heap.unbox(point_ref, CLI_INT32)
+    expect(
+        lambda: heap.unbox(boxed.heap_ref_value, CliType.primitive("int64"))
+    ).to_raise(CliRuntimeModelError, "not int64")
+    expect(lambda: heap.allocate(CLI_INT32)).to_raise(
+        CliRuntimeModelError, "non-reference"
+    )
+    expect(lambda: heap.get(ClrHeapRef(999, point_type))).to_raise(
+        CliRuntimeModelError, "unknown heap reference"
+    )
+    expect(lambda: heap.get_field(point_ref, "missing")).to_raise(
+        CliRuntimeModelError, "unknown field"
+    )
+    expect(lambda: heap.unbox(point_ref, CLI_INT32)).to_raise(
+        CliRuntimeModelError, "does not contain"
+    )
 
 
 def test_map_token_resolver_validates_token_kinds() -> None:
@@ -202,8 +219,9 @@ def test_map_token_resolver_validates_token_kinds() -> None:
     assert resolver.resolve_type(0x01000001) == CLI_STRING
     assert resolver.resolve_user_string(0x70000001) == "hello"
 
-    with pytest.raises(CliRuntimeModelError, match="not a method token"):
-        resolver.resolve_method(0x70000001)
+    expect(lambda: resolver.resolve_method(0x70000001)).to_raise(
+        CliRuntimeModelError, "not a method token"
+    )
 
     resolver.add_method(method).add_field(field)
     resolver.add_type(0x02000001, CliType.reference("Program"))
@@ -212,26 +230,34 @@ def test_map_token_resolver_validates_token_kinds() -> None:
     assert resolver.resolve_user_string(0x70000002) == "world"
 
     for bad_token in (-1, 0x1_0000_0000, 0x99000001, 0x06000000):
-        with pytest.raises(CliRuntimeModelError):
-            decode_cli_token(bad_token)
-    with pytest.raises(CliRuntimeModelError, match="not a type token"):
-        resolver.add_type(0x06000001, CLI_OBJECT)
-    with pytest.raises(CliRuntimeModelError, match="not a user string token"):
-        resolver.add_user_string(0x06000001, "bad")
-    with pytest.raises(CliRuntimeModelError, match="unknown method"):
-        resolver.resolve_method(0x06000001)
-    with pytest.raises(CliRuntimeModelError, match="not a field token"):
-        resolver.resolve_field(0x06000001)
-    with pytest.raises(CliRuntimeModelError, match="unknown field"):
-        resolver.resolve_field(0x04000002)
-    with pytest.raises(CliRuntimeModelError, match="not a type token"):
-        resolver.resolve_type(0x04000001)
-    with pytest.raises(CliRuntimeModelError, match="unknown type"):
-        resolver.resolve_type(0x01000002)
-    with pytest.raises(CliRuntimeModelError, match="not a user string token"):
-        resolver.resolve_user_string(0x01000001)
-    with pytest.raises(CliRuntimeModelError, match="unknown user string"):
-        resolver.resolve_user_string(0x70000003)
+        expect(lambda bt=bad_token: decode_cli_token(bt)).to_raise(CliRuntimeModelError)
+    expect(lambda: resolver.add_type(0x06000001, CLI_OBJECT)).to_raise(
+        CliRuntimeModelError, "not a type token"
+    )
+    expect(lambda: resolver.add_user_string(0x06000001, "bad")).to_raise(
+        CliRuntimeModelError, "not a user string token"
+    )
+    expect(lambda: resolver.resolve_method(0x06000001)).to_raise(
+        CliRuntimeModelError, "unknown method"
+    )
+    expect(lambda: resolver.resolve_field(0x06000001)).to_raise(
+        CliRuntimeModelError, "not a field token"
+    )
+    expect(lambda: resolver.resolve_field(0x04000002)).to_raise(
+        CliRuntimeModelError, "unknown field"
+    )
+    expect(lambda: resolver.resolve_type(0x04000001)).to_raise(
+        CliRuntimeModelError, "not a type token"
+    )
+    expect(lambda: resolver.resolve_type(0x01000002)).to_raise(
+        CliRuntimeModelError, "unknown type"
+    )
+    expect(lambda: resolver.resolve_user_string(0x01000001)).to_raise(
+        CliRuntimeModelError, "not a user string token"
+    )
+    expect(lambda: resolver.resolve_user_string(0x70000003)).to_raise(
+        CliRuntimeModelError, "unknown user string"
+    )
 
 
 def test_collect_call_arguments_models_call_and_callvirt() -> None:
@@ -264,8 +290,11 @@ def test_collect_call_arguments_models_call_and_callvirt() -> None:
     stack.push(CliValue.null(program_type))
     stack.push(CliValue.int32(2))
     stack.push(CliValue.int32(3))
-    with pytest.raises(CliRuntimeModelError, match="target is null"):
-        collect_call_arguments(stack, instance_method, kind=CliCallKind.CALLVIRT)
+    expect(
+        lambda: collect_call_arguments(
+            stack, instance_method, kind=CliCallKind.CALLVIRT
+        )
+    ).to_raise(CliRuntimeModelError, "target is null")
 
     static_method = CliMethodDescriptor(
         token=0x06000002,
@@ -273,26 +302,29 @@ def test_collect_call_arguments_models_call_and_callvirt() -> None:
         name="Static",
         signature=CliMethodSignature(()),
     )
-    with pytest.raises(CliRuntimeModelError, match="static method"):
-        collect_call_arguments(
+    expect(
+        lambda: collect_call_arguments(
             CliEvaluationStack(),
             static_method,
             kind=CliCallKind.CALLVIRT,
         )
+    ).to_raise(CliRuntimeModelError, "static method")
 
     wrong_receiver = CliEvaluationStack()
     wrong_receiver.push(CliValue.string("not a Program"))
     wrong_receiver.push(CliValue.int32(2))
     wrong_receiver.push(CliValue.int32(3))
-    with pytest.raises(CliRuntimeModelError, match="instance type"):
-        collect_call_arguments(wrong_receiver, instance_method)
+    expect(lambda: collect_call_arguments(wrong_receiver, instance_method)).to_raise(
+        CliRuntimeModelError, "instance type"
+    )
 
     wrong_parameter = CliEvaluationStack()
     wrong_parameter.push(receiver)
     wrong_parameter.push(CliValue.string("bad"))
     wrong_parameter.push(CliValue.int32(3))
-    with pytest.raises(CliRuntimeModelError, match="not assignable"):
-        collect_call_arguments(wrong_parameter, instance_method)
+    expect(lambda: collect_call_arguments(wrong_parameter, instance_method)).to_raise(
+        CliRuntimeModelError, "not assignable"
+    )
 
 
 def test_exception_handler_lookup_matches_protected_regions_and_types() -> None:
@@ -359,43 +391,48 @@ def test_exception_handler_lookup_matches_protected_regions_and_types() -> None:
         == object_handler
     )
 
-    with pytest.raises(CliRuntimeModelError, match="invalid try"):
-        CliExceptionHandler(
+    expect(
+        lambda: CliExceptionHandler(
             kind=CliExceptionClauseKind.FINALLY,
             try_start=5,
             try_end=4,
             handler_start=0,
             handler_end=1,
         )
-    with pytest.raises(CliRuntimeModelError, match="invalid handler"):
-        CliExceptionHandler(
+    ).to_raise(CliRuntimeModelError, "invalid try")
+    expect(
+        lambda: CliExceptionHandler(
             kind=CliExceptionClauseKind.FINALLY,
             try_start=0,
             try_end=1,
             handler_start=5,
             handler_end=4,
         )
-    with pytest.raises(CliRuntimeModelError, match="catch_type"):
-        CliExceptionHandler(
+    ).to_raise(CliRuntimeModelError, "invalid handler")
+    expect(
+        lambda: CliExceptionHandler(
             kind=CliExceptionClauseKind.CATCH,
             try_start=0,
             try_end=1,
             handler_start=2,
             handler_end=3,
         )
-    with pytest.raises(CliRuntimeModelError, match="filter_start"):
-        CliExceptionHandler(
+    ).to_raise(CliRuntimeModelError, "catch_type")
+    expect(
+        lambda: CliExceptionHandler(
             kind=CliExceptionClauseKind.FILTER,
             try_start=0,
             try_end=1,
             handler_start=2,
             handler_end=3,
         )
+    ).to_raise(CliRuntimeModelError, "filter_start")
 
 
 def test_assignability_rejects_non_reference_nulls_and_wrong_slot_types() -> None:
-    with pytest.raises(CliRuntimeModelError, match="null requires"):
-        CliValue.null(CLI_INT32)
+    expect(lambda: CliValue.null(CLI_INT32)).to_raise(
+        CliRuntimeModelError, "null requires"
+    )
 
     frame = ClrFrame.create(
         CliMethodDescriptor(
@@ -406,5 +443,30 @@ def test_assignability_rejects_non_reference_nulls_and_wrong_slot_types() -> Non
         ),
         local_types=[CLI_INT32],
     )
-    with pytest.raises(CliRuntimeModelError, match="not assignable"):
-        frame.store_local(0, CliValue.null(CLI_OBJECT))
+    expect(lambda: frame.store_local(0, CliValue.null(CLI_OBJECT))).to_raise(
+        CliRuntimeModelError, "not assignable"
+    )
+
+
+def _wrap_test(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def register_tests(suite: Suite) -> None:
+    """Register all cli-runtime-model tests into ``suite``."""
+    for name, obj in list(globals().items()):
+        if name.startswith("test_") and callable(obj):
+            suite.add(f"model/{name}", _wrap_test(obj))
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))
