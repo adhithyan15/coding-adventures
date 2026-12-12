@@ -64,15 +64,15 @@ rule for this Python application, not a cross-language canonical JSON claim.
 | Run configuration JSON | 4,096 | Exact schema below; no unbounded arrays |
 | Run context JSON | 4,096 | Exact schema below; at most 16 source files and 8 package records |
 | NN58 graph JSON | 4,096 | Exactly 4 nodes and 3 edges |
-| NN58 instruction trace JSON | 4,096 | Exactly 18 ordered instructions |
+| NN58 instruction trace JSON | 8,192 | Exactly 18 ordered instructions |
 | NN58 state snapshot | 4,096 | Inherited NN58-v1 strict schema and bound |
-| NN59 checkpoint envelope | 16,384 | Exact schema below; inner NN58 snapshot at most 4,096 bytes |
+| NN59 checkpoint envelope | 32,768 | Exact schema below; inner NN58 snapshot at most 4,096 bytes; at most 100 completed-epoch records and one partial record |
 | Bundle inventory JSON | 4,096 | Exactly 2 payload records |
 | Complete inference bundle | 16,384 | Exactly 3 files: graph, state, inventory |
 | Inference input JSON | 4,096 | At most 8 rows |
 | Inference output JSON | 4,096 | At most 8 results |
 | Complete run receipt JSON | 32,768 | Exactly 100 training-curve records |
-| Complete run output payloads | 81,920 | Exactly 10 named files, including the receipt |
+| Complete run output payloads | 102,400 | Exactly 10 named files, including the receipt |
 
 These are local format bounds. They do not establish CWE-400 resource
 exhaustion safety or a general safe-parser result. Validation tests cover
@@ -198,6 +198,15 @@ values are ASCII at most 64 bytes; `inputs` is null or an array of at most 4
 such strings; `value` is null or a finite binary64 decimal/exponent token.
 The trace must equal the NN58 module's inspectable instruction sequence, not a
 host-authored substitute. Its digest is SHA-256 of these exact compact bytes.
+The 8,192-byte ceiling exceeds the measured 4,439-byte serialization of this
+exact 18-instruction template with all 14 fields per instruction and the two
+parameter IDs. The measurement used reviewed NN58 dependency
+`5fe8286165694c21d048aae9c7c21fc9a97852c9` and source file SHA-256
+`cab99bde196c546b4942afed2fbd089db5e1a72a19e5a7fc109104a531eb101d`; see
+`21271-nn59-instruction-trace-sizing-20261212T232100Z.json` in the warehouse
+receipts. This static sizing is tied to the admitted template; the
+implementation must enforce the byte cap before publication and test the
+exact serialized trace size.
 
 ## Exact checkpoint, receipt, and inference schemas
 
@@ -209,25 +218,69 @@ dataset_sha256, config_sha256, graph_sha256: lowercase SHA-256 strings
 model_id: NN58 compiler-derived lowercase SHA-256 identity
 sequence_id: bounded NN58 sequence ID
 next_step: integer token in [0, 400]
+completed_epoch_prefix: ordered array of completed online epoch accumulators
+partial_epoch_accumulator: null or the current incomplete epoch accumulator
 state_snapshot_utf8: string containing the exact NN58 snapshot JSON bytes
 state_sha256: SHA-256 of the UTF-8 snapshot bytes
 ```
 
-The parser checks the 16,384-byte outer limit, exact keys/types, and the
-4,096-byte UTF-8 length of `state_snapshot_utf8` before parsing the nested
-NN58 snapshot. It then checks the snapshot digest and verifies every outer
-identity/cursor field against the strict NN58 state and this configuration.
-No extra field or alternate version is accepted.
+The parser checks the 32,768-byte outer limit, exact keys/types, prefix-array
+count, and the 4,096-byte UTF-8 length of `state_snapshot_utf8` before parsing
+the nested NN58 snapshot. Prefix and partial numeric values obey the common
+24-byte numeric-token and strict binary64/integer token rules. A conservative
+static size calculation using 24-byte tokens even for bounded integer fields
+and threefold expansion for the 4,096-byte embedded snapshot is 31,408 bytes,
+within the 32,768-byte envelope. The implementation enforces this outer cap
+before parsing. It then checks the snapshot digest and verifies every
+outer identity/cursor field against the strict NN58 state and this
+configuration. No extra field or alternate version is accepted.
 
 The checkpoint directly carries the dataset, configuration, graph and
-compiler-derived model identities, sequence identity, cursor, and exact VM
-state bytes. It does not repeat generator version, row IDs, split membership,
-parameter IDs, initial parameter values, learning rate, or schedule version:
-restore reads the bounded dataset/config/graph inputs and derives those values
-using the rules above, then compares model ID, sequence ID, cursor, parameter
-IDs, values, and learning rate with the inner NN58 snapshot. The config's
-dataset and schedule identities determine the train row order. Restore fails
-before constructing state if any direct or derived identity disagrees.
+compiler-derived model identities, sequence identity, cursor, exact VM state
+bytes, and prefix accumulators. It does not repeat generator version, row IDs,
+split membership, parameter IDs, initial parameter values, learning rate, or
+schedule version: restore reads the bounded dataset/config/graph inputs and
+derives those values using the rules above, then compares model ID, sequence
+ID, cursor, parameter IDs, values, and learning rate with the inner NN58
+snapshot. The config's dataset and schedule identities determine the train
+row order. Restore fails before constructing state if any direct or derived
+identity disagrees.
+
+`completed_epoch_prefix` contains exactly `floor(next_step / 4)` records, up
+to 100. Each record is a closed object with keys in this order:
+`epoch`, `squared_error_sum`, `true_negative`, `false_positive`,
+`false_negative`, `true_positive`. Epochs are exactly `1..floor(next_step/4)`;
+each sum is a finite nonnegative binary64 JSON number, and the four integer
+counts are in `[0,4]` and sum to 4. The completed epoch metric in the receipt
+is derived as `mean_squared_error = squared_error_sum / 4` and accuracy from
+these exact counts. The sum is the left-to-right sum of the four observed
+NN58 pre-update step losses for that epoch.
+
+`partial_epoch_accumulator` is null exactly when `next_step` is a multiple of
+4 (including 400). Otherwise it is a closed object with keys in this order:
+`epoch`, `sample_count`, `squared_error_sum`, `true_negative`,
+`false_positive`, `false_negative`, `true_positive`. Its epoch is
+`floor(next_step/4)+1`, sample count is `next_step mod 4` in `[1,3]`, the sum
+is finite and nonnegative, and its integer counts are in `[0,sample_count]`
+and sum to `sample_count`. At `next_step=137`, the checkpoint therefore has
+34 completed records and an epoch-35 partial accumulator for one observed
+sample (global step 136). The next VM call is global step 137. When the epoch
+finishes, the runner combines the accumulator with the remaining observed VM
+results and appends exactly one completed prefix record.
+
+The producer creates these accumulators only from the actual loss and
+prediction values returned by each NN58 training call; it never fabricates
+missing prefix values or replays the prefix on restore. On resume, the new
+process uses the stored completed-prefix aggregates for the receipt curve and
+continues with actual VM calls from `next_step`. The receipt's full 100-epoch
+curve and final metrics must match an uninterrupted run; run-specific fields
+such as a new `run_id` need not make the entire receipt byte-identical. The
+checkpoint can validate schema, finite sums, count consistency, exact cursor
+relation, and epoch order. Since the checkpoint is data-only and has no
+signature, a consumer cannot cryptographically prove that a self-consistent
+prefix was actually observed by the VM; that provenance is established by
+producer execution tests that capture and compare every VM return against the
+serialized accumulators. Hashes remain integrity labels, not attestations.
 
 The run receipt is a closed JSON object with exactly these fields in order:
 `format`, `status`, `run_id`, `context`, `context_sha256`, `dataset_id`,
@@ -313,7 +366,7 @@ The run output directory has exactly these ten permitted logical files:
 `instruction-trace.json`, `vm-state.json`, `inventory.json`,
 `inference-input.json`, `inference-output.json`, and `run_receipt.json`. Their
 individual bounds are the corresponding limits in the table above and sum to
-exactly 81,920 bytes.
+exactly 102,400 bytes.
 Any extra, missing, or oversized file makes the run incomplete. The receipt
 is the only completion record and is the final atomic publication; its
 acceptance boolean separately says whether the task target was met.
@@ -521,8 +574,10 @@ executable deserialization, or custom object hooks. Failed restore does not
 mutate another state.
 
 The resume demonstration checkpoints with `next_step = 137`, meaning 137
-calls are complete and zero-based sample index 137 is next. That row is
-`train-neg-1` with `x = -1`. An uninterrupted run and a fresh Python process
+calls are complete and zero-based sample index 137 is next. Its prefix contains
+34 completed online epoch accumulators and a one-sample partial accumulator
+for epoch 35, as defined above; no prefix VM calls are replayed after
+restore. That row is `train-neg-1` with `x = -1`. An uninterrupted run and a fresh Python process
 restoring that checkpoint must select the same next row and produce identical
 NN58 serialized state and step outputs after one next step; the next cursor is
 138 and its upcoming row is `train-pos-1` with `x = 1`. Both runs then reach
@@ -647,11 +702,14 @@ The application package must provide:
 - tests for the specified outcome, training-only baseline, fit/evaluation
   separation, exact row identity and order, zero input rejection, and
   train/validation/test disjointness;
-- a saved-checkpoint fresh-process continuation test at step 137, plus exact
-  offline inference parity;
+- a saved-checkpoint fresh-process continuation test at step 137, including
+  comparison of captured prefix VM returns with checkpoint accumulators, plus
+  exact offline inference parity;
 - malformed, tampered, oversized, wrong-identity, wrong-cursor/order,
-  duplicate-row, leakage, altered-config, duplicate/unknown JSON field,
-  wrong JSON numeric-token type, non-finite token, and every byte/count
+  missing/extra/reordered prefix epochs, inconsistent prefix or partial
+  counts/sums, cursor-to-prefix mismatch, duplicate-row, leakage,
+  altered-config, duplicate/unknown JSON field, wrong JSON numeric-token type,
+  non-finite token, and every byte/count
   boundary and one-over-limit negatives for the listed formats;
 - output-backend tests for disk-full/write/close/readback/atomic-receipt
   failures, proving no successful receipt appears on failure and no existing
@@ -667,6 +725,9 @@ The application package must provide:
   derivative/update and is rejected by an independent numerical oracle. This
   is test instrumentation against executable behavior, not a forged-trace
   attestation or source-binding claim;
+- a static assertion that the exact compiled instruction trace serializes to
+  4,439 bytes under the specified local serializer, plus an 8,192-byte
+  pre-publication cap check and one-over-limit rejection;
 - scoped package tests, Ruff on every changed Python file after the final
   test edit, and line/branch coverage reports with source scope and uncovered
   cases stated separately;
