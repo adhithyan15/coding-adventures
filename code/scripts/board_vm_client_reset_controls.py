@@ -220,10 +220,20 @@ def verified_module_from_source(committed: bytes, current: bytes, source_path: P
     digest = sha256(committed)
     if sha256(current) != digest:
         raise RuntimeError("RESET control supervisor differs from its committed Git blob")
-    module = types.ModuleType("warrant_negctl_verified")
+    name = "warrant_negctl_verified"
+    module = types.ModuleType(name)
     module.__file__ = str(source_path)
-    # This is deliberately limited to Git-blob bytes already SHA-verified above.
-    exec(compile(committed, str(source_path), "exec"), module.__dict__)  # noqa: S102
+    registered = name in sys.modules
+    previous = sys.modules.get(name)
+    sys.modules[name] = module
+    try:
+        # Dataclass annotations need this module while the verified bytes execute.
+        exec(compile(committed, str(source_path), "exec"), module.__dict__)  # noqa: S102
+    finally:
+        if registered:
+            sys.modules[name] = previous
+        else:
+            sys.modules.pop(name, None)
     if not callable(getattr(module, "run_command", None)):
         raise TypeError("verified RESET control supervisor does not expose run_command")
     return module, digest
