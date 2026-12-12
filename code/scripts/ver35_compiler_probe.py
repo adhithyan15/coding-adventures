@@ -65,6 +65,9 @@ PROFILES = CASES | {"installed-codec": ("/input/codec/src/lib.rs", "/out/codec.r
                     "typed-mir-definition-budget": ("/input/mir-fixture.rs", "/out/mir-projection.json"),
                     "typed-mir-installed": ("/input/codec/src/lib.rs", "/out/mir-projection.json"),
                     "source-map-installed": ("/input/codec/src/lib.rs", "/out/source-map.json"),
+                    "extern-valid": ("/input/extern-fixture.rs", "/out/extern-projection.json"),
+                    "extern-unsupported": ("/input/extern-fixture.rs", "/out/extern-projection.json"),
+                    "extern-type-error": ("/input/extern-fixture.rs", "/out/extern-projection.json"),
                     "fixed-driver-valid": ("/input/fixed-driver-fixture.rs", "/out/fixed-driver-observation.txt"),
                     "fixed-driver-type-error": ("/input/fixed-driver-fixture.rs", "/out/fixed-driver-observation.txt"),
                     "native-positive": ("/input/native.rs", "/out/native-fixture"),
@@ -82,7 +85,8 @@ DEFINITION_RUNS = frozenset(("definition-driver-valid", "definition-driver-unsup
                             "definition-driver-argument-error", "definition-driver-installed"))
 TYPED_MIR_RUNS = frozenset(("typed-mir-valid", "typed-mir-unsupported", "typed-mir-type-error", "typed-mir-definition-budget", "typed-mir-installed"))
 SOURCE_MAP_RUNS = frozenset("source-map-" + name for name in ("valid", "unsupported", "hash-control", "byte-budget", "type-error", "installed"))
-DRIVER_RUNS = DEFINITION_RUNS | TYPED_MIR_RUNS | SOURCE_MAP_RUNS | {"fixed-driver-valid", "fixed-driver-type-error"}
+EXTERN_RUNS = frozenset(("extern-valid", "extern-unsupported", "extern-type-error"))
+DRIVER_RUNS = DEFINITION_RUNS | TYPED_MIR_RUNS | SOURCE_MAP_RUNS | EXTERN_RUNS | {"fixed-driver-valid", "fixed-driver-type-error"}
 
 
 class CompilerError(Exception):
@@ -268,6 +272,8 @@ def _arguments(name, image, case):
 
 
 def _profile_argv(case):
+    if case in EXTERN_RUNS:
+        return ("/opt/rust/bin/ver35-definition-driver", "extern-fixture")
     if case == "source-map-installed":
         return ("/opt/rust/bin/ver35-definition-driver", "source-installed")
     if case in SOURCE_MAP_RUNS:
@@ -292,7 +298,15 @@ def _case(case, frame):
     projection = None
     definition_count = None
     valid = status == 0 and not stdout and not stderr and len(artifact) >= 256 and artifact.startswith(b"!<arch>\n")
-    if case in ("source-map-valid", "source-map-installed"):
+    if case == "extern-valid":
+        # Only transport; the application must validate complete declaration
+        # coverage/identities and its finite alias obligations independently.
+        valid = status == 0 and not stdout and not stderr and bool(artifact)
+    elif case == "extern-unsupported":
+        valid = status == 9 and not stdout and not artifact and stderr == b"ver35 extern projection unsupported\n"
+    elif case == "extern-type-error":
+        valid = status == 1 and not stdout and not artifact and b"error[E0308]" in stderr
+    elif case in ("source-map-valid", "source-map-installed"):
         # Transport only. The fixed application must independently compare the
         # packet with exact original fixture bytes using the pure receiver.
         valid = status == 0 and not stdout and not stderr and 0 < len(artifact) <= 64 * 1024

@@ -13,6 +13,7 @@ extern crate rustc_span;
 
 use rustc_driver::{Callbacks, Compilation};
 use rustc_hir::def::{CtorKind, CtorOf, DefKind};
+use rustc_hir::{ItemKind, Node};
 use rustc_interface::interface::Compiler;
 use rustc_middle::mir::{Body, Operand, TerminatorKind};
 use rustc_middle::ty::{self, TyCtxt};
@@ -32,6 +33,8 @@ enum Refusal {
     DefinitionBudget,
     SourceUnsupported,
     SourceBudget,
+    ExternUnsupported,
+    ExternBudget,
     Premise,
 }
 
@@ -65,6 +68,7 @@ impl SourceContext {
 enum Output {
     Definitions,
     Mir,
+    Externs,
     Sources {
         context: SourceContext,
         wrong_hash: bool,
@@ -508,6 +512,112 @@ fn source_snapshot(tcx: TyCtxt<'_>, context: SourceContext) -> Result<String, Re
     Ok(output)
 }
 
+fn checked_identifier(value: &str) -> Result<String, Refusal> {
+    if value.is_empty()
+        || value.len() > 128
+        || !(value.as_bytes()[0].is_ascii_alphabetic() || value.as_bytes()[0] == b'_')
+        || !value
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
+    {
+        return Err(Refusal::ExternUnsupported);
+    }
+    Ok(value.to_owned())
+}
+
+fn extern_projection(tcx: TyCtxt<'_>) -> Result<String, Refusal> {
+    let mut declarations = Vec::new();
+    for (count, local) in tcx.iter_local_def_id().enumerate() {
+        if count >= MAX_ROWS as usize {
+            return Err(Refusal::DefinitionBudget);
+        }
+        if tcx.def_kind(local) == DefKind::ExternCrate {
+            declarations.push(local);
+        }
+    }
+    declarations.sort_by_key(|local| local.local_def_index.as_u32());
+    let mut bindings = String::from("[");
+    for (position, local) in declarations.iter().copied().enumerate() {
+        let Node::Item(item) = tcx.hir_node_by_def_id(local) else {
+            return Err(Refusal::ExternUnsupported);
+        };
+        let ItemKind::ExternCrate(original, ident) = &item.kind else {
+            return Err(Refusal::ExternUnsupported);
+        };
+        let declared = checked_identifier(&original.unwrap_or(ident.name).as_str())?;
+        let alias = checked_identifier(&ident.name.as_str())?;
+        let resolved = tcx.extern_mod_stmt_cnum(local);
+        let (kind, number) = if declared == "self" {
+            if resolved.is_some_and(|number| number != LOCAL_CRATE) {
+                return Err(Refusal::ExternUnsupported);
+            }
+            ("local-self", Some(0_u32))
+        } else {
+            match resolved {
+                Some(number) if number == LOCAL_CRATE => return Err(Refusal::ExternUnsupported),
+                Some(number) => ("external", Some(number.as_u32())),
+                None => ("unresolved", None),
+            }
+        };
+        let number = number.map_or_else(|| "null".to_owned(), |number| number.to_string());
+        if position > 0 {
+            bindings.push(',');
+        }
+        // Only checked ASCII names, integers/null and closed tags are emitted.
+        write!(bindings, "{{\"alias\":\"{alias}\",\"crate\":{number},\"declared_name\":\"{declared}\",\"definition\":{definition},\"kind\":\"{kind}\"}}",
+               definition=local.local_def_index.as_u32()).map_err(|_| Refusal::Premise)?;
+        if bindings.len() > MAX_BYTES {
+            return Err(Refusal::Premise);
+        }
+    }
+    bindings.push(']');
+    // Collect after resolver queries. Loaded-but-unbound crates are retained;
+    // their contents/effects and these64-bit IDs remain unauthenticated.
+    let loaded = tcx.crates(());
+    if loaded.len() > 1024 {
+        return Err(Refusal::ExternBudget);
+    }
+    let mut crates = BTreeMap::new();
+    let mut identities = BTreeSet::new();
+    for number in loaded.iter().copied() {
+        if number == LOCAL_CRATE {
+            return Err(Refusal::ExternUnsupported);
+        }
+        let name = checked_identifier(&tcx.crate_name(number).as_str())?;
+        let stable = tcx.stable_crate_id(number).as_u64();
+        if !identities.insert(stable) || crates.insert(number.as_u32(), (name, stable)).is_some() {
+            return Err(Refusal::ExternUnsupported);
+        }
+    }
+    let mut external = String::from("[");
+    for (position, (index, (name, stable))) in crates.iter().enumerate() {
+        if position > 0 {
+            external.push(',');
+        }
+        write!(
+            external,
+            "{{\"index\":{index},\"name\":\"{name}\",\"stable_crate_id\":\"{stable:016x}\"}}"
+        )
+        .map_err(|_| Refusal::Premise)?;
+    }
+    external.push(']');
+    let nested = inventory(tcx, "ver35_definition_fixture")?;
+    let nested = nested.strip_suffix('\n').ok_or(Refusal::Premise)?;
+    let output = format!(concat!(
+        "{{\"bindings\":{bindings},\"capability_verdict\":\"not-evaluated\",",
+        "\"compiler_commit\":\"0ef1bc386059596dada8fb65b50425aab2ea637a\",",
+        "\"crate_name\":\"ver35_definition_fixture\",\"edition\":\"2021\",\"eligibility\":\"not-evaluated\",",
+        "\"external_crates\":{external},\"inventory\":{nested},\"optimization\":\"opt-level-0\",",
+        "\"panic\":\"abort\",\"profile\":\"fixed-fixture\",\"schema\":\"ver35-resolved-extern-crates-v1\",",
+        "\"scope\":\"resolved-local-extern-crate-declarations\",\"semantic_completeness\":\"not-established\",",
+        "\"snapshot\":\"after-analysis\",\"target\":\"x86_64-unknown-linux-gnu\"}}\n"
+    ), bindings=bindings, external=external, nested=nested);
+    if output.len() > MAX_BYTES {
+        return Err(Refusal::Premise);
+    }
+    Ok(output)
+}
+
 struct Extractor {
     result: Option<Result<(), Refusal>>,
     crate_name: &'static str,
@@ -522,6 +632,8 @@ impl Callbacks for Extractor {
             } else {
                 SourceFileHashAlgorithm::Sha256
             });
+        } else if matches!(self.output, Output::Externs) {
+            config.opts.unstable_opts.src_hash_algorithm = Some(SourceFileHashAlgorithm::Sha256);
         }
     }
 
@@ -532,6 +644,7 @@ impl Callbacks for Extractor {
                 "/out/mir-projection.json",
             ),
             Output::Definitions => (inventory(tcx, self.crate_name), "/out/definitions.json"),
+            Output::Externs => (extern_projection(tcx), "/out/extern-projection.json"),
             Output::Sources { context, .. } => {
                 (source_snapshot(tcx, context), "/out/source-map.json")
             }
@@ -581,6 +694,11 @@ fn main() -> std::process::ExitCode {
                 context: SourceContext::CoreAlloc,
                 wrong_hash: false,
             },
+        )),
+        (Some(mode), None) if mode == "extern-fixture" => Some((
+            "ver35_definition_fixture",
+            "/input/extern-fixture.rs",
+            Output::Externs,
         )),
         _ => None,
     };
@@ -639,6 +757,14 @@ fn main() -> std::process::ExitCode {
         Some(Err(Refusal::SourceBudget)) => {
             eprintln!("ver35 local source map budget exceeded");
             std::process::ExitCode::from(8)
+        }
+        Some(Err(Refusal::ExternUnsupported)) => {
+            eprintln!("ver35 extern projection unsupported");
+            std::process::ExitCode::from(9)
+        }
+        Some(Err(Refusal::ExternBudget)) => {
+            eprintln!("ver35 extern projection budget exceeded");
+            std::process::ExitCode::from(10)
         }
         Some(Err(Refusal::Premise)) | None => {
             eprintln!("ver35 definition producer refused");

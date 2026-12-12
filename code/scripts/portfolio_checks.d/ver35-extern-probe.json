@@ -1,0 +1,6 @@
+{
+  "description": "VER35au exact source-tested native identity, independent resolved-extern receiver and alias/self/core obligations, representation/type controls and isolated lifecycle; partial unauthenticated diagnostics.",
+  "commands": [
+    ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_ver35_extern_probe.py"]
+  ]
+}
