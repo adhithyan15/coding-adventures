@@ -249,7 +249,11 @@ pub fn parse_font_ref(binding: &str) -> Option<(String, CssFontWeight, FontStyle
         "oblique" => FontStyle::Oblique,
         _ => return None,
     };
-    Some((decode_family(encoded_family)?, CssFontWeight(weight), style))
+    let family = decode_family(encoded_family)?;
+    if family.trim().is_empty() || family.contains('\0') {
+        return None;
+    }
+    Some((family, CssFontWeight(weight), style))
 }
 
 /// Create a tiny in-memory target and select the face recipe once for Cairo.
@@ -486,6 +490,10 @@ mod tests {
         assert_eq!(parse_font_ref("directwrite:Segoe UI@16"), None);
         assert_eq!(parse_font_ref("cairo:bad@w0;snormal"), None);
         assert_eq!(parse_font_ref("cairo:bad@w700;sunknown"), None);
+        assert_eq!(parse_font_ref("cairo:%00@w400;snormal"), None);
+        assert_eq!(parse_font_ref("cairo:\0@w400;snormal"), None);
+        assert_eq!(parse_font_ref("cairo:@w400;snormal"), None);
+        assert_eq!(parse_font_ref("cairo:%20%20@w400;snormal"), None);
 
         let family = "Times@New Roman; Serif";
         let mut font = font;

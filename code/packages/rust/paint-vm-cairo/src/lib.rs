@@ -2115,6 +2115,32 @@ mod tests {
         assert_eq!(pixels.pixel_at(1, 1), (17, 17, 17, 255));
     }
 
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn linux_painter_rejects_nul_font_family_without_unwinding() {
+        use paint_instructions::{GlyphPosition, PaintGlyphRun};
+
+        let mut scene = transparent_scene(80.0, 40.0);
+        scene
+            .instructions
+            .push(PaintInstruction::GlyphRun(PaintGlyphRun {
+                base: PaintBase::default(),
+                glyphs: vec![GlyphPosition {
+                    glyph_id: 87,
+                    x: 4.0,
+                    y: 30.0,
+                }],
+                font_ref: "cairo:%00@w400;snormal".into(),
+                font_size: 24.0,
+                fill: Some("#000000".into()),
+            }));
+
+        let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| render(&scene)));
+        let result =
+            outcome.expect("malformed Cairo font names must not unwind across the painter API");
+        assert!(matches!(result, Err(PaintRenderError::RenderFailed { .. })));
+    }
+
     #[test]
     fn renders_linear_gradient_fills() {
         let mut scene = transparent_scene(20.0, 4.0);

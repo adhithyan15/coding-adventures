@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Reject empty or NUL-containing decoded font-family bindings before they
+  reach Cairo's C string API.
+
 ## 0.1.0
 
 - Add a Cairo-backed Linux font resolver and metrics provider.

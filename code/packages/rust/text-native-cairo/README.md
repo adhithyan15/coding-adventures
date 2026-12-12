@@ -12,7 +12,10 @@ does not perform kerning or ligature shaping, and does not promise the same
 physical system font on different Linux installations. The requested family
 and style are carried in the `cairo:` paint binding so measurement, shaping,
 and painting use one font-selection recipe. Fontconfig supplies the actual
-physical face and remains platform-dependent.
+physical face and remains platform-dependent. Cairo and Fontconfig may consult
+host font files and configuration outside the package; this package's
+capability manifest records its direct Cairo FFI, not that transitive host
+filesystem access, and the lookup is not confined or attested to one file.
 
 Linux builds need Cairo development files (`libcairo2-dev` on Debian-family
 systems) as well as the Cairo, FreeType, and Fontconfig runtime libraries.
