@@ -1,20 +1,29 @@
 # regex-engine — zero-dependency, linear-time regex (`is_match` core)
 
-## Checked SafeX compilation (initial Rust slice)
+## Checked SafeX compile and boolean execution
 
-The additive `regex_engine::checked` module provides a separate checked compile
-boundary. Use `CheckedPattern::compile(source, CompileLimits::default())`. It enforces independent
-source, parser-work, AST-size, nesting, capture-group, compiler-work, instruction,
-and conservative program-storage ceilings before compilation proceeds. Its v0
-grammar is case-sensitive and excludes shorthands, Unicode properties, word
-boundaries, inline flags, and lazy quantifiers. It rejects unknown escapes and unsupported constructs with typed errors instead of turning
-them into literal matches. Invalid syntax, unsupported syntax, and exhausted
-budgets are distinct `CompileError` variants.
+The additive `regex_engine::checked` module exposes a separate typed path:
+`CheckedPattern::compile(source, CompileLimits::default())`, followed by
+`CheckedPattern::is_match(text, mode, limits) -> Result<bool, MatchError>`.
+The checked v0 grammar is case-sensitive and accepts scalar literals, explicit
+scalar-range classes, grouping, alternation, greedy repetition, dot, and
+`^`/`$`. It rejects shorthand classes, Unicode properties, word boundaries,
+inline flags, lazy quantifiers, lookaround, backreferences, and unknown escapes.
+Invalid syntax, unsupported syntax, and exhausted compile or runtime budgets
+remain distinct typed errors.
 
-This initial slice only creates a private compiled value. It does not yet expose
-SafeX matching, captures, iteration, or replacement; those operations require
-separate runtime accounting. The pre-existing `Regex` and `RegexBuilder` APIs
-remain the compatibility profile and are not covered by this checked boundary.
+Boolean execution exposes `MatchMode::FullMatch` and `MatchMode::Search`. The
+runtime checks UTF-8 input bytes before decoding, uses an independent scalar
+decode budget and VM work budget, bounds live threads and VM workspace, and
+returns `Ok(false)` only after a completed no-match. Its borrowed `&str` path
+does not build a second input string, character vector, or offset vector. The
+`MatchLimits::default()` profile is finite; callers may choose smaller limits.
+The decoded-storage budget is currently unused for this borrowed-input API.
+
+This slice does not qualify captures, match extents, iteration, or replacement.
+It makes no exhaustive-language or cross-language safety claim. The pre-existing
+`Regex` and `RegexBuilder` APIs remain the compatibility profile and are not
+covered by the checked boundary.
 
 A from-scratch regular-expression engine covering the subset the Engram
 flashcard search needs, built so the Engram stack needs no third-party regex
