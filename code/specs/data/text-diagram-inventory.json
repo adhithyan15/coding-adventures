@@ -20,7 +20,7 @@
   "trackedPathsEnumerated": 411926,
   "scannablePathsEnumerated": 132074,
   "outOfScopePaths": 279852,
-  "bytesRead": 711059165,
+  "bytesRead": 711061995,
   "scanBudgets": {
     "maxTrackedPaths": 500000,
     "maxTrackedPathBytes": 67108864,
