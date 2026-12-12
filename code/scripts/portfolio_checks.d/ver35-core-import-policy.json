@@ -1,0 +1,6 @@
+{
+  "description": "VER35az pure closed core/alloc import snapshot policy: known/aliased/unbound std, unresolved/unreviewed/duplicate loaded names and schema refusals; no effect or release verdict.",
+  "commands": [
+    ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_ver35_core_import_policy.py"]
+  ]
+}
