@@ -55,7 +55,7 @@ export const LINES = [
   { name: "Interfaces & Apps", planned: ["mosaic", "trestle", "engram", "journal", "visicalc", "venture", "mermaid", "documents", "paint-text-fonts", "barcodes"] },
   { name: "Systems & Data", planned: ["database", "sql", "mini-redis", "compression", "conduit", "unix-tools-irc", "chief-of-staff", "board-vm", "smart-home"] },
   { name: "Machines", planned: ["build-a-computer", "vintage-cpus", "nibble-cpu", "spice", "silicon", "gpu-matrix", "neural"] },
-  { name: "Learn", planned: ["Human-language curriculum", "Language Ladder", "Books", "visualizers", "code/learning"] },
+  { name: "Learn", planned: ["Human-language curriculum", "Books", "visualizers", "code/learning"] },
 ] as const;
 export type LineName = (typeof LINES)[number]["name"];
 
