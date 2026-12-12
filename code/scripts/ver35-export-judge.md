@@ -28,6 +28,9 @@ python3 -m unittest discover -s code/scripts/tests -p test_ver35_export_judge.py
 
 The tests use actual harmless Git/archive inputs, drift/refusal controls and
 inert import/configuration markers. They check the workflow's trusted entry
-path and commit context. Producer/publisher Cargo execution and old/untrusted
+path and commit context with standard-library literal layout assertions and
+harmless wiring mutations, not a general YAML/shell interpreter. Run the suite
+with Python's -S flag to verify its fixture imports without site packages.
+Producer/publisher Cargo execution and old/untrusted
 workflow versions remain separate boundaries; exact approved-byte upload is
 still required before publication can be qualified. See VER35j and #21183.

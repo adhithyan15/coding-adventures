@@ -14,8 +14,6 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-import yaml
-
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import ver35_export_judge as judge
 from test_release_gate import _tgz
@@ -120,20 +118,58 @@ class JudgeTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(json.loads(result.stdout)["correspondence"], "matched")
 
-    def test_workflow_uses_trusted_entry_and_expected_github_source(self):
-        workflow = yaml.safe_load((ROOT / ".github/workflows/publish.yml").read_text())
-        steps = workflow["jobs"]["judge"]["steps"]
-        entry = next(step for step in steps if "without Cargo" in step.get("name", ""))
-        self.assertEqual(entry["env"]["SOURCE_REVISION"], "${{ github.sha }}")
-        self.assertIn('python3 -I "$RUNNER_TEMP/main/code/scripts/ver35_export_judge.py"', entry["run"])
-        self.assertIn('--git-dir "$GITHUB_WORKSPACE/.git"', entry["run"])
+    def assert_workflow_wiring(self, workflow):
+        # This checks our fixed literal workflow layout, not arbitrary YAML or
+        # shell semantics. Unexpected boundaries fail rather than broadening the
+        # scope. Keeping fixtures standard-library-only matters: later installed
+        # tests import this module in the clean metadata CI interpreter too.
+        judge_header, attest_header = "\n  judge:\n", "\n  attest:\n"
+        self.assertEqual(workflow.count(judge_header), 1)
+        self.assertEqual(workflow.count(attest_header), 1)
+        judge = workflow.split(judge_header)[1].split(attest_header)[0]
+        self.assertNotRegex(judge, r"(?m)^  [^ #\r\n][^\n]*:")
+        step_header = "\n      - "
+        self.assertIn("\n    steps:", judge)
+        steps = judge.split(step_header)[1:]
+        entry_header = "name: Check pilot source and crate correspondence without Cargo (Rust)\n"
+        entries = [step for step in steps if step.startswith(entry_header)]
+        self.assertEqual(len(entries), 1)
+        entry = entries[0]
+        self.assertEqual(entry.count("\n        run: |\n"), 1)
+        environment, run = entry.split("\n        run: |\n")
+        self.assertIn("\n        env:\n", environment)
+        self.assertIn("\n          SOURCE_REVISION: ${{ github.sha }}\n", environment+"\n")
+        self.assertIn('python3 -I "$RUNNER_TEMP/main/code/scripts/ver35_export_judge.py"', run)
+        self.assertIn('--git-dir "$GITHUB_WORKSPACE/.git"', run)
         for step in steps:
-            run = step.get("run", "")
-            self.assertNotIn("cargo package", run)
-            self.assertNotIn("cargo publish", run)
-            self.assertNotIn("npm run", run)
-            if "cargo run" in run:
-                self.assertIn('cd "$RUNNER_TEMP/main/code/packages/rust"', run)
+            self.assertNotIn("cargo package", step)
+            self.assertNotIn("cargo publish", step)
+            self.assertNotIn("npm run", step)
+            if "cargo run" in step:
+                self.assertIn('cd "$RUNNER_TEMP/main/code/packages/rust"', step)
+
+    def test_workflow_uses_trusted_entry_and_expected_github_source(self):
+        self.assert_workflow_wiring((ROOT / ".github/workflows/publish.yml").read_text())
+
+    def test_workflow_wiring_mutations_fail_without_parsing_candidate_code(self):
+        workflow = (ROOT / ".github/workflows/publish.yml").read_text()
+        changes = [("\n  judge:\n", "\n  renamed-judge:\n"),
+                   ("\n  attest:\n", "\n  renamed-attest:\n"),
+                   ("          SOURCE_REVISION: ${{ github.sha }}", "          SOURCE_REVISION: candidate"),
+                   ('python3 -I "$RUNNER_TEMP/main/code/scripts/ver35_export_judge.py"', 'python3 candidate.py'),
+                   ('--git-dir "$GITHUB_WORKSPACE/.git"', '--git-dir candidate'),
+                   ('--git-dir "$GITHUB_WORKSPACE/.git"', 'cargo package'),
+                   ('--git-dir "$GITHUB_WORKSPACE/.git"', 'cargo publish'),
+                   ('--git-dir "$GITHUB_WORKSPACE/.git"', 'npm run build')]
+        for before, after in changes:
+            self.assertIn(before, workflow)
+            with self.subTest(before=before), self.assertRaises(AssertionError):
+                self.assert_workflow_wiring(workflow.replace(before, after))
+        with self.assertRaises(AssertionError):
+            self.assert_workflow_wiring(workflow.replace("\n  attest:\n", "\n  outside:\n    steps: []\n\n  attest:\n"))
+        # Publisher commands are outside this bounded judge contract. Their
+        # exact-byte/credential boundary remains a separate release requirement.
+        self.assert_workflow_wiring(workflow+"\n# publisher cargo publish is separately checked\n")
 
 
 if __name__ == "__main__":
