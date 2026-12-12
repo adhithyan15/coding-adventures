@@ -1,0 +1,6 @@
+{
+  "description": "VER35ao exact core/alloc source admission, immutable private construction controls, specific compiler refusals and isolated lifecycle; no effects or release verdict.",
+  "commands": [
+    ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_ver35_nostd_probe.py"]
+  ]
+}

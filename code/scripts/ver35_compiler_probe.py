@@ -47,6 +47,8 @@ CASES = {
     "type-error": ("/input/type-error.rs", "/out/fixture.rlib"),
     "read-only": ("/input/valid.rs", "/sealed-output/fixture.rlib"),
 }
+NOSTD_CASES = frozenset(("nostd-positive", "nostd-generated-type", "nostd-missing-module",
+                         "nostd-ambient-std", "nostd-unsafe", "nostd-allow-override"))
 PROFILES = CASES | {"installed-codec": ("/input/codec/src/lib.rs", "/out/codec.rlib"),
                     "mir-valid": ("/input/valid.rs", "/out/fixture.mir"),
                     "installed-codec-mir": ("/input/codec/src/lib.rs", "/out/codec.mir"),
@@ -66,7 +68,8 @@ PROFILES = CASES | {"installed-codec": ("/input/codec/src/lib.rs", "/out/codec.r
                     "fixed-driver-type-error": ("/input/fixed-driver-fixture.rs", "/out/fixed-driver-observation.txt"),
                     "native-positive": ("/input/native.rs", "/out/native-fixture"),
                     "native-missing": ("/input/native.rs", "/out/native-fixture"),
-                    "installed-validator": ("/input/validator/tests/runtime_capability.rs", "/out/codec-validator")}
+                    "installed-validator": ("/input/validator/tests/runtime_capability.rs", "/out/codec-validator")} | {
+                        case: ("/input/codec/src/lib.rs", "/out/codec.rlib") for case in NOSTD_CASES}
 UNUSED_SANITIZERS = {f"librustc-stable_rt.{name}.a" for name in
                      ("tsan", "dfsan", "ubsan", "msan", "safestack", "lsan", "rtsan", "asan")}
 MIR_PREFIX = (b"// WARNING: This output format is intended for human consumers only\n"
@@ -200,7 +203,7 @@ def _rustc_argv(case):
     native = case in DRIVER_BUILDS | {"native-positive", "native-missing", "installed-validator"}
     crate = ("ver35_definition_driver" if case == "trusted-definition-driver-build" else
              "ver35_fixed_driver" if case == "trusted-driver-build" else "ver35_native_fixture" if native else "wasm_leb128"
-             if case in ("installed-codec", "installed-codec-mir") else "ver35_fixed_fixture")
+             if case in NOSTD_CASES | {"installed-codec", "installed-codec-mir"} else "ver35_fixed_fixture")
     emit = "--emit=mir" if case in ("mir-valid", "installed-codec-mir") else "--emit=link"
     panic = "panic=unwind" if case in DRIVER_BUILDS else "panic=abort"
     extra = ("-C", "linker=/usr/bin/cc", "-C", "linker-features=-lld",
@@ -327,6 +330,16 @@ def _case(case, frame):
         valid = (status == 0 and not stdout and not stderr and len(MIR_PREFIX) < len(artifact) <= MAX_CAPTURE
                  and artifact.startswith(MIR_PREFIX) and artifact.endswith(b"\n")
                  and not any(value < 32 and value not in (9, 10) or value == 127 for value in artifact))
+    elif case in NOSTD_CASES - {"nostd-positive", "nostd-generated-type"}:
+        # These fixed sources must fail for the intended reason. A compiler
+        # crash, disabled compilation, warning or stray artifact proves nothing.
+        diagnostics = {
+            "nostd-missing-module": (b"error[E0433]", b"capabilities"),
+            "nostd-ambient-std": (b"error[E0433]", b"`std`"),
+            "nostd-unsafe": (b"usage of an `unsafe` block", b"unsafe_code"),
+            "nostd-allow-override": (b"error[E0453]", b"unsafe_code"),
+        }
+        valid = status == 1 and not stdout and not artifact and all(marker in stderr for marker in diagnostics[case])
     elif case == "type-error":
         valid = status == 1 and not stdout and not artifact and b"error[E0308]" in stderr
     elif case == "read-only":

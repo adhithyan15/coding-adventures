@@ -51,3 +51,10 @@ unavailable. See VER35n and #21211. No registry operation or key/account change.
 The private fixed-profile lifecycle is shared by separately specified
 installed-source and native-linker entries. This public selftest retains only
 its three candidate-free rlib cases; it does not expose those other inputs.
+
+VER35ao adds six closed ordinary-rustc cases solely for the separately admitted
+[core/alloc construction application](ver35-nostd-probe.md). They retain the
+ordinary frame/tool/input limits and fixed crate/sysroot/output settings. Two
+positive cases must compile; module/std/unsafe/override controls require their
+specific diagnostics, exit1 and no stdout/artifact. No general source/flag
+selector, bootstrap setting, candidate execution or eligibility pass is added.
