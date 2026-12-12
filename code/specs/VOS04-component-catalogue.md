@@ -1174,6 +1174,11 @@ other evidence-mutating child. An orderly success or failure may restore
 `IDLE` only after every launched process tree is confirmed quiescent and no
 dispatch can follow. Success also requires all gates and manifest/source checks,
 including immediately before and after Linux coverage and final CC08.
+If the held Windows Git metadata directory admits a forbidden namespace
+modification, the refusal identifies lease admission or private-parent
+recheck, the coarse refusing rights, and whether the grant was inherited.
+It does not disclose principal identifiers, paths, or raw access masks.
+The same ACL checks and cleanup rules apply in both stages.
 Interrupted or inconclusive teardown leaves `DIRTY`; later owners refuse before
 clear and do not use PID/time recovery. The lease remains held through CC08,
 which is last; no package receipt or cross-run receipt cache exists.
