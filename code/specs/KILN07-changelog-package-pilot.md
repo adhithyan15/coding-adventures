@@ -9,6 +9,15 @@ does not claim migration, cross-host execution, caching, interface cutoffs or
 Warrant verification. No generated Kiln BUILD, plan, hash registry, SDK closure
 or execution receipt is committed.
 
+The architecture is a staged pipeline: Markdown decode → generic per-key
+replay → a domain adapter → explicit action graph → content-addressed objects
+→ execution. The replay/CAS/action-identity layer contains no Go, package-name
+or toolchain knowledge. The bitset Go adapter is the first selected domain
+adapter. Stages have versioned data contracts; their implementation digests
+are explicit action inputs. Future languages and non-language workflows should
+provide adapters at this boundary, rather than add language dispatch to the
+content store or graph reducer.
+
 ## Authored history, generated present state
 
 The package's immutable Markdown changelog shards are the build description.
@@ -101,6 +110,27 @@ build. The receipt's declared product digest must be present on success. Native
 products remain disposable under KILN05; persistent artifact publication is not
 introduced. Host-side preparation is a trusted development adapter, not a
 new security boundary for hostile concurrent checkout mutation.
+
+## Content-addressed graph
+
+The generated directory contains an append-only local `cas/sha256/` store.
+An object's address is SHA-256 of its exact bytes. Source files, SDK source
+files, executable tools and canonical action/graph documents are objects.
+Existing addresses are verified and never overwritten. Repeating an insert
+of the same bytes has the same result. Paths and modes remain in action input
+manifests: equal bytes at different paths are not equal action inputs.
+
+The adapter emits two versioned action nodes, compile and test, plus their
+dependency edge. Action identity covers canonical argv, inputs, tool digests,
+platform, recipe and selected stage/executor implementation identities. The
+test node names the compile action's declared product. Execution adds the
+actual output digest from the native receipt as a CAS record; KILN05 does not
+export the product bytes, so the pilot must report that output-blob storage is
+still missing. The store does not pretend a digest-only receipt is a reusable
+artifact. No cache hit or cross-run product reuse is implemented. Incremental
+hashing, durable CAS publication, graph mutation services, remote transport,
+plugin loading and scheduling are subsequent work, not prerequisites for this
+one adapter experiment.
 
 ## Acceptance
 
