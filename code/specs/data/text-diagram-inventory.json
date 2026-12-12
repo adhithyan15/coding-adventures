@@ -16,11 +16,11 @@
     "Symlinks, non-regular files, over-limit files, binary files, unsupported-safe-open platforms and read races are skipped and counted."
   ],
   "scanner": "code/scripts/text_diagram_inventory.py",
-  "filesScanned": 131976,
-  "trackedPathsEnumerated": 411837,
-  "scannablePathsEnumerated": 132000,
+  "filesScanned": 131978,
+  "trackedPathsEnumerated": 411839,
+  "scannablePathsEnumerated": 132002,
   "outOfScopePaths": 279837,
-  "bytesRead": 710482148,
+  "bytesRead": 710482828,
   "scanBudgets": {
     "maxTrackedPaths": 500000,
     "maxTrackedPathBytes": 67108864,
