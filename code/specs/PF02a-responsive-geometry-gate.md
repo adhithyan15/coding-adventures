@@ -13,6 +13,31 @@ It deliberately does **not** claim PF02 is satisfied. Every PF02 state that this
 slice does not execute is written into each report as `NOT_RUN` (see
 [States](#states)).
 
+## Next slice: dark theme and landscape
+
+The next slice extends PF02a with independently recorded dark-theme and
+landscape evidence for **every inventoried route**. Each route is loaded under
+four contexts: light portrait (the existing baseline), dark portrait, light
+landscape and dark landscape. Each context measures the route at five viewport
+pairs. Portrait pairs are `320x800`, `360x800`, `390x844`, `768x1024` and
+`1280x1600`; landscape pairs are `568x320`, `640x360`, `844x390`, `1024x768` and
+`1280x800`. Widths are recorded with their corresponding heights, so landscape
+evidence cannot be inferred from a width-only resize of a tall portrait page.
+JavaScript stays disabled in this slice.
+
+The report schema advances to `pf02a-responsive-report/2`. Every probe result
+and finding is keyed by context id and viewport dimensions. Every route records
+the exact context/viewport pairs completed; missing, duplicate or failed pairs
+make the report `INCOMPLETE` (a blocking finding still makes it `FAIL`). The
+route HTML sha256 continues to identify the exact bytes served. Report-level
+`statesRun` lists only states with at least one completed browser probe. A
+context with no completed probe is added to `statesNotRun`; route coverage shows
+partial cells even when that context ran on another route. If the browser is
+unknown, `statesRun` is empty. Every remaining PF02 state stays `NOT_RUN` with a
+reason. A `PASS` requires complete evidence
+for all four contexts and every viewport pair, reconciliation of each manifest,
+and no blocking findings. This slice still does not claim full PF02 acceptance.
+
 ## Components
 
 All files live in `code/sites/blog/` next to the existing browser-quality
@@ -70,12 +95,17 @@ the loop is testable without Chrome.
 
 ## Measurement
 
-For each route the browser loads the page once at the narrowest width with
-JavaScript disabled, then resizes through **320, 360, 390, 768 and 1280** CSS
-pixels (narrowest first) and runs the probe at each width. Theme: light
-(Chrome's default `prefers-color-scheme`). Viewport emulation is a plain
-non-mobile viewport of the stated width, so `meta viewport` problems are
-reported separately as findings instead of changing layout.
+For each route the browser loads the page with JavaScript disabled once for
+each of four contexts: light portrait, dark portrait, light landscape and dark
+landscape. It checks the browser's actual
+`matchMedia('(prefers-color-scheme: dark)')` and
+`matchMedia('(orientation: landscape)')` values at every probe and rejects
+mismatched context labels. Portrait viewports are **320x800, 360x800, 390x844,
+768x1024 and 1280x1600**; landscape viewports are **568x320, 640x360, 844x390,
+1024x768 and 1280x800**. These pairs are independent evidence cells; the report
+records both dimensions, theme and orientation. Viewport emulation is a plain
+non-mobile viewport, so `meta viewport` problems are reported separately as
+findings instead of changing layout.
 
 ### Finding kinds
 
@@ -94,7 +124,8 @@ reported separately as findings instead of changing layout.
 | `unexpected-request` | A request that does not map to an audited file: another origin, an unmapped path inside the origin (a missing asset), or beyond the per-route request cap. The request is aborted. Exempt: `data:` URLs (no network) and the browser's own implicit `/favicon.ico` probe, which is answered 404 unrecorded. |
 
 Document-level kinds (`no-viewport-meta`, `zoom-disabled`, `stylesheet-missing`)
-are width-independent and recorded once, at the first width.
+are width-independent and recorded once, at the first viewport of the first
+context.
 
 ### Policy table
 
@@ -110,10 +141,11 @@ reason.
 * `FAIL` — at least one blocking finding (reported even when other evidence is
   also missing, so a failure is never masked by incompleteness).
 * `INCOMPLETE` — no blocking findings, but evidence is missing: reconciliation
-  mismatch or missing/unallowed manifest, a route not audited at every width
+  mismatch or missing/unallowed manifest, a route missing any required
+  context/viewport cell
   (timeout, run-time cap, route cap), an empty inventory, or a browser that could
   not be identified.
-* `PASS` — every inventoried route was audited at every width, the inventory
+* `PASS` — every inventoried route was audited at every context/viewport cell, the inventory
   reconciles, and there are no blocking findings.
 
 `load-error` is both a finding and an unaudited route; it therefore yields
@@ -134,10 +166,11 @@ reason.
 
 ### States
 
-Run in this slice: JavaScript disabled, light theme, widths 320/360/390/768/1280.
-Written as `NOT_RUN` with a reason, never as passed: dark theme, landscape, 200%
-text zoom, 400% reflow at 1280, keyboard and touch interaction, print, high
-contrast, JavaScript-enabled interaction of interactive pages.
+Run in this slice: JavaScript disabled, light/dark theme, portrait/landscape,
+and the viewport pairs specified above. Written as `NOT_RUN` with a reason,
+never as passed: 200% text zoom, 400% reflow at 1280, keyboard and touch
+interaction, print, high contrast, and JavaScript-enabled interaction of
+interactive pages.
 
 ## Command line
 
@@ -152,12 +185,15 @@ Exit status: 0 `PASS`, 1 `FAIL`, 2 `INCOMPLETE`, 3 usage/environment error
 
 ## Report
 
-`schema: "pf02a-responsive-report/1"`. Fields: `verdict`, `verdictReasons`,
-`browser` (product/version), `widths`, `theme`, `statesRun`, `statesNotRun`,
+`schema: "pf02a-responsive-report/2"`. Fields: `verdict`, `verdictReasons`,
+`browser` (product/version), `widths`, `contexts` (id, theme, orientation and
+viewport pairs), `theme: "mixed"`, `statesRun`, `statesNotRun`,
 `policy`, `bounds`, `mounts` (with manifest status), `reconciliation`, `summary`
-(counts by kind and width, routes by status), `routes[]` (relative path, URL,
-sha256, size, status, per-kind/per-width counts, capped details) and
-`unexpectedRequests`.
+(counts by kind and context/viewport, routes by status), `coverageProblems`
+(invalid declared context matrix), `routes[]` (relative path, URL, sha256, size,
+status, per-kind width aggregates, exact
+per-context/per-viewport counts, completed coverage cells, coverage errors,
+capped details) and `unexpectedRequests`.
 
 ## Negative controls
 
@@ -176,6 +212,7 @@ come from any page producer. Each fixture is `<name>/dist/index.html` (plus a `m
 | `zoom-disabled/` | `zoom-disabled` |
 | `scroll-region/` | `scroll-region-inaccessible` (and an accessible region that is not reported) |
 | `clean/` | verdict `PASS` |
+| `dark-only-overflow/` | light portrait is clean; dark portrait has `page-overflow` at 320px |
 
 Without `CHROME_PATH` the test reports itself **skipped, NOT_RUN** with an
 explicit message; it never passes silently. The fixture pages live in
