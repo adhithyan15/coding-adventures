@@ -1,0 +1,6 @@
+{
+  "description": "VER35r exact admitted installed library and caller-pinned validator support in distinct offline guest roles; passive native output only, no execution or eligibility claim.",
+  "commands": [
+    ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_ver35_installed_validator.py"]
+  ]
+}

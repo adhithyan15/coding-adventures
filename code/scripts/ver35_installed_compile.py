@@ -40,7 +40,7 @@ def _stage(toolchain, run, members):
     return payloads, identities
 
 
-def compile_installed_codec(*, package, version, source_revision, artifact, git_dir, toolchain, docker=None):
+def _admit_codec(*, package, version, source_revision, artifact, git_dir):
     if package != "code/packages/rust/wasm-leb128":
         raise InstalledCompileError("unsupported installed compilation profile")
     try:
@@ -54,6 +54,12 @@ def compile_installed_codec(*, package, version, source_revision, artifact, git_
     # Carry the original immutable inspected payloads, never re-open a checked
     # archive path. The trusted assembler owns this dictionary; source never runs.
     members = dict(inspected.members)
+    return inspected, members
+
+
+def compile_installed_codec(*, package, version, source_revision, artifact, git_dir, toolchain, docker=None):
+    inspected, members = _admit_codec(package=package, version=version, source_revision=source_revision,
+                                    artifact=artifact, git_dir=git_dir)
     try:
         result = compiler._compiler_session(
             toolchain, lambda root, run: _stage(root, run, members), ("installed-codec",), docker=docker

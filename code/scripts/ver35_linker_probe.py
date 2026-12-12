@@ -44,7 +44,7 @@ def _path_query(run, option, expected):
         raise compiler.CompilerError("trusted native linker layout is unsupported")
 
 
-def _linker_bundle(toolchain, run):
+def _linker_tools_bundle(toolchain, run, *, input_bytes, input_files):
     if _query(run, "-dumpfullversion") != "14.2.0" or _query(run, "-print-file-name=specs") != "specs":
         raise compiler.CompilerError("trusted native linker profile is unsupported")
     _path_query(run, "-print-prog-name=collect2", LIBEXEC + "/collect2")
@@ -53,14 +53,14 @@ def _linker_bundle(toolchain, run):
         raise compiler.CompilerError("trusted linker driver selection is unsupported")
     for name, expected in RESOURCES.items():
         _path_query(run, "-print-file-name=" + name, expected)
-    payloads, identities = compiler._toolchain_bundle(toolchain, run, input_bytes=len(SOURCE), input_files=1)
+    payloads, identities = compiler._toolchain_bundle(toolchain, run, input_bytes=input_bytes, input_files=input_files)
     total = sum(map(len, payloads.values()))
 
     def add(logical):
         nonlocal total
         name = compiler.outer._image_path(logical)
-        remaining = min(compiler.MAX_FILE, compiler.MAX_BUNDLE - total - len(SOURCE))
-        if remaining <= 0 or len(payloads) >= compiler.MAX_FILES - 1:
+        remaining = min(compiler.MAX_FILE, compiler.MAX_BUNDLE - total - input_bytes)
+        if remaining <= 0 or len(payloads) >= compiler.MAX_FILES - input_files:
             raise compiler.CompilerError("native linker bundle exceeds limits")
         identity, payload = _read_identity(Path(logical).resolve(strict=True), remaining, collect=True)
         if name in payloads:
@@ -86,6 +86,11 @@ def _linker_bundle(toolchain, run):
     for path in RESOURCES.values():
         add(path)
     add("/lib/x86_64-linux-gnu/libmvec.so.1")
+    return payloads, identities
+
+
+def _linker_bundle(toolchain, run):
+    payloads, identities = _linker_tools_bundle(toolchain, run, input_bytes=len(SOURCE), input_files=1)
     payloads["input/native.rs"] = SOURCE
     return payloads, identities
 

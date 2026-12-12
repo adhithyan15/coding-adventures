@@ -49,7 +49,8 @@ CASES = {
 }
 PROFILES = CASES | {"installed-codec": ("/input/codec/src/lib.rs", "/out/codec.rlib"),
                     "native-positive": ("/input/native.rs", "/out/native-fixture"),
-                    "native-missing": ("/input/native.rs", "/out/native-fixture")}
+                    "native-missing": ("/input/native.rs", "/out/native-fixture"),
+                    "installed-validator": ("/input/validator/tests/runtime_capability.rs", "/out/codec-validator")}
 UNUSED_SANITIZERS = {f"librustc-stable_rt.{name}.a" for name in
                      ("tsan", "dfsan", "ubsan", "msan", "safestack", "lsan", "rtsan", "asan")}
 
@@ -131,8 +132,15 @@ def _compiler_bundle(toolchain, run):
     return payloads, identities
 
 
-def decode_compiler_frame(payload):
-    if type(payload) is not bytes or len(payload) > MAX_FRAME:
+def _frame_limits(profile):
+    if type(profile) is not str or profile not in PROFILES:
+        raise CompilerError("compiler frame profile is unsupported")
+    return (12 * 1024 * 1024, 8 * 1024 * 1024) if profile == "installed-validator" else (MAX_FRAME, MAX_CAPTURE)
+
+
+def decode_compiler_frame(payload, *, profile="valid"):
+    transport, capture = _frame_limits(profile)
+    if type(payload) is not bytes or len(payload) > transport:
         raise CompilerError("compiler frame exceeds transport limit")
     fields = payload.split(b"\n")
     if (len(fields) != 6 or fields[0] != b"ver35-compiler-fixture-v1" or fields[-1]
@@ -145,7 +153,7 @@ def decode_compiler_frame(payload):
         except (ValueError, binascii.Error):
             raise CompilerError("compiler frame encoding is invalid") from None
         total += len(value)
-        if base64.b64encode(value) != field or total > MAX_CAPTURE:
+        if base64.b64encode(value) != field or total > capture:
             raise CompilerError("compiler frame is noncanonical or oversized")
         decoded.append(value)
     return int(fields[1]), *decoded
@@ -153,12 +161,16 @@ def decode_compiler_frame(payload):
 
 def _rustc_argv(case):
     source, output = PROFILES[case]
-    native = case in ("native-positive", "native-missing")
+    native = case in ("native-positive", "native-missing", "installed-validator")
     crate = "ver35_native_fixture" if native else "wasm_leb128" if case == "installed-codec" else "ver35_fixed_fixture"
     extra = ("-C", "linker=/usr/bin/cc", "-C", "linker-features=-lld",
              "-C", "link-arg=-fuse-ld=bfd", "-C", "strip=symbols") if native else ()
     if case == "native-missing":
         extra += ("-C", "link-arg=/input/missing.o")
+    elif case == "installed-validator":
+        extra += ("--extern", "wasm_leb128=/input/installed/libwasm_leb128.rlib",
+                  "--extern", "capability_runtime_conformance=/input/validator/libcapability_runtime_conformance.rlib",
+                  "-L", "dependency=/input/validator-libs")
     return ("/opt/rust/bin/rustc", "--edition=2021", "--crate-name", crate, "--crate-type=bin" if native else "--crate-type=rlib",
             "--emit=link", "--sysroot", "/opt/rust", "-C", "opt-level=0", "-C", "debuginfo=0",
             "-C", "panic=abort", "-C", "metadata=ver35_fixture", *extra, source, "-o", output)
@@ -199,7 +211,7 @@ def _case(case, frame):
         valid = status == 1 and not stdout and not artifact and b"error[E0308]" in stderr
     elif case == "read-only":
         valid = status == 1 and not stdout and not artifact and b"Read-only file system" in stderr
-    elif case == "native-positive":
+    elif case in ("native-positive", "installed-validator"):
         valid = status == 0 and not stdout and not stderr
         if valid:
             try:
@@ -221,7 +233,7 @@ def _case(case, frame):
 
 
 def _cleanup(name, cli):
-    if not re.fullmatch(r"ver35-compiler-[0-9a-f]{32}-(?:valid|type-error|read-only|installed-codec|native-positive|native-missing)", name):
+    if not re.fullmatch(r"ver35-compiler-[0-9a-f]{32}-(?:valid|type-error|read-only|installed-codec|native-positive|native-missing|installed-validator)", name):
         raise CompilerError("compiler cleanup scope is unsupported")
     cli(["rm", "-f", name], 64 * 1024, cleanup=True)
     absent = cli(["ps", "-a", "--filter", f"name=^/{name}$", "--format", "{{.ID}}"], 4096, cleanup=True)
@@ -291,10 +303,10 @@ def _compiler_session(toolchain, bundle, profiles, *, docker=None):
             inspect()
             for case in profiles:
                 active = nonce + "-" + case
-                result = cli(_arguments(active, image, case))
+                result = cli(_arguments(active, image, case), _frame_limits(case)[0])
                 if result.returncode:
                     raise CompilerError("compiler diagnostic export failed")
-                cases[case] = _case(case, decode_compiler_frame(result.stdout))
+                cases[case] = _case(case, decode_compiler_frame(result.stdout, profile=case))
                 _cleanup(active, cli)
                 active = None
         return {"image": image, "tools": identities, "cases": cases,
