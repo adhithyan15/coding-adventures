@@ -1,0 +1,6 @@
+{
+  "description": "VER35a candidate byte identity capture and refusal controls; no publication authority.",
+  "commands": [
+    ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_ver35_candidate.py"]
+  ]
+}
