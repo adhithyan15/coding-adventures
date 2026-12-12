@@ -53,7 +53,12 @@ derive_where and other support metadata. VER35ad explicitly expands only the
 trusted driver build TCB; do not silently widen VER35ab or ordinary profiles.
 
 The sole new closed invocation compiles crate ver35_fixed_driver as bin with
-edition2021, explicit sysroot, existing opt0/debug0/panic-abort/metadata settings,
+edition2021, explicit sysroot, existing opt0/debug0/metadata settings,
+but panic=unwind for this trusted tool to match the compiler library's linked
+panic_unwind runtime. The real build refused the inherited panic=abort
+setting; preserve panic=abort for every previous profile and future artifact
+analysis context unless its own reviewed policy changes. This is a trusted
+compiler-tool ABI requirement, not a candidate package grant.
 GNU BFD/strip flags, fixed prefer-dynamic and dependency search directory. It
 reads the fixed source and writes /out/fixed-driver. Enable RUSTC_BOOTSTRAP=1
 only on this trusted driver-build compiler command to admit rustc_private.
