@@ -2,6 +2,11 @@
 
 ## 0.4.0
 
+Security review at push (INFO items taken): `stack_mod_native` no longer indexes past the three
+slots on a push at `ptr = 3` (outside the invariant, never compared; it now writes no slot, as the
+bit-vector form does), and `tests/words.rs` accepts a row with `inv` only at rung `tested` (read
+alone). Receipt: only the `spec` source digests of the ten rows citing `stack_inv.rs` changed.
+
 Review fixes (slice 2):
 
 - `tests/reset_inv.rs`: the "reset removed" test was mislabelled (`FlopSibling` makes a DFF_S, which
