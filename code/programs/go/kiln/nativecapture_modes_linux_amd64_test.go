@@ -3,6 +3,7 @@
 package main
 
 import (
+	"bytes"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -65,7 +66,8 @@ func TestNativeCaptureUmaskChild(t *testing.T) {
 	}
 	workspacePath := t.TempDir()
 	// Umask is process-global. Only this disposable test child changes it.
-	syscall.Umask(0o200)
+	old := syscall.Umask(0o200)
+	defer syscall.Umask(old)
 	w, err := openNativeWorkspace(workspacePath)
 	if err != nil {
 		t.Fatal(err)
@@ -93,5 +95,40 @@ func TestNativeCapturePreparationVersionRefusesBeforeSourceAccess(t *testing.T) 
 		if _, err := prepareNativeRunVersion("/unopened", "pkg", "", nil, version); err == nil {
 			t.Fatal("unsupported receipt version was admitted")
 		}
+	}
+}
+
+func TestNativeSnapshotProductModeHelper(t *testing.T) {
+	if os.Getenv("KILN_CAPTURE_PRODUCT_MODE_CHILD") != "1" {
+		return
+	}
+	old := syscall.Umask(0o022)
+	defer syscall.Umask(old)
+	prepared, err := prepareNativeRunVersion(makeNativeBuiltinFixture(t), "pkg", "", nil, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Preparation has already created all private parent directories. Reduce
+	// only later regular output/copy permissions in this disposable child.
+	syscall.Umask(0o200)
+	var stdout bytes.Buffer
+	if err := executePreparedNativeBuild(nativeExportControl(t), prepared, &stdout, nil); err != nil {
+		t.Fatal(err)
+	}
+	receipt, err := readNativeCaptureFixtureReceipt(stdout.Bytes())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if receipt.Snapshot.Phases[0].SourceInputs[0].Mode != 0o600 || receipt.Snapshot.Phases[1].ProductInputs[0].Mode != 0o400 {
+		t.Fatal("snapshot replaced observed product-copy mode with requested permissions")
+	}
+}
+
+func TestNativeCaptureTransferredProductModeIsObserved(t *testing.T) {
+	requireStaticNativeTest(t)
+	cmd := exec.Command(os.Args[0], "-test.run=^TestNativeSnapshotProductModeHelper$")
+	cmd.Env = append(os.Environ(), "KILN_CAPTURE_PRODUCT_MODE_CHILD=1")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("isolated product mode fixture failed: %v %s", err, out)
 	}
 }

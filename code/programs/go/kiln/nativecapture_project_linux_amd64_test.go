@@ -312,7 +312,14 @@ func TestNativeCaptureProjectorUsesSealedToolBytesAndActualHandoff(t *testing.T)
 		t.Fatalf("staged tool identity differs: %v", err)
 	}
 	for phaseIndex, phase := range prepared.Plan.Phases {
-		config := prepared.Configs[nativeCaptureStepID(phase.Name, 0)]
+		key := nativeCaptureStepID(phase.Name, 0)
+		config := prepared.Configs[key]
+		delete(prepared.Configs, key)
+		_, missingErr := prepareNativeCapture(prepared)
+		prepared.Configs[key] = config
+		if missingErr == nil {
+			t.Fatal("missing native sealed configuration acquired a default")
+		}
 		row := snapshot.Phases[phaseIndex].Steps[0]
 		if row.Configuration == nil || *row.Configuration != nativeCaptureFixtureIdentity(config.Bytes) || row.Action != "." {
 			t.Fatal("sealed configuration bytes differ")
@@ -365,5 +372,52 @@ func TestNativeCaptureArgvCountRefusesBeforeFactRetention(t *testing.T) {
 	var refusal *nativecapture.Error
 	if !errors.As(err, &refusal) || refusal.Field != "plan" || refusal.Kind != "argv_count" {
 		t.Fatalf("oversized borrowed argv reached capture retention: %v", err)
+	}
+}
+
+func TestNativeCaptureMissingOwnedObservationsNeverAcquireDefaults(t *testing.T) {
+	requireStaticNativeTest(t)
+	prepared, err := prepareNativeRunVersion(makeNativeBuiltinFixture(t), "pkg", "", nil, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = cleanupPreparedNativeRun(prepared) })
+	for _, name := range []string{"state", "raw BUILD", "source bytes", "creation mode"} {
+		t.Run(name, func(t *testing.T) {
+			var restore func()
+			switch name {
+			case "state":
+				old := prepared.Frozen
+				prepared.Frozen = nil
+				restore = func() { prepared.Frozen = old }
+			case "raw BUILD", "source bytes":
+				key := "pkg/BUILD"
+				if name == "source bytes" {
+					key = "pkg/input.txt"
+				}
+				old := prepared.Frozen.Source.bytes[key]
+				delete(prepared.Frozen.Source.bytes, key)
+				restore = func() { prepared.Frozen.Source.bytes[key] = old }
+			case "creation mode":
+				old := prepared.Build.creationModes["input.txt"]
+				delete(prepared.Build.creationModes, "input.txt")
+				restore = func() { prepared.Build.creationModes["input.txt"] = old }
+			}
+			defer restore()
+			if _, err := prepareNativeCapture(prepared); err == nil {
+				t.Fatalf("missing %s observation acquired a fallback", name)
+			}
+		})
+	}
+	item := nativeCollectedOutput{Path: "artifact.bin", Size: 1, SHA256: nativeDigest([]byte("a")), Bytes: []byte("a")}
+	if err := prepared.Capture.takeProducts([]nativeCollectedOutput{item}, prepared.Test); err == nil {
+		t.Fatal("unobserved product-copy mode acquired requested permissions")
+	}
+	if err := prepared.Capture.enterPhase(0, "build"); err != nil {
+		t.Fatal(err)
+	}
+	step := prepared.Plan.Phases[0].Steps[0]
+	if err := prepared.Capture.checkInvocation("build", 0, step, append([]string{step.Name}, step.Argv...), prepared.Build.Path, &nativeSealedConfig{}); err == nil {
+		t.Fatal("builtin acquired a tool configuration")
 	}
 }
