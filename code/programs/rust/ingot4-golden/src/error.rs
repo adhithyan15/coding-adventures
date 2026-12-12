@@ -26,6 +26,20 @@ pub enum GoldenError {
     BadImage { name: String, len: usize },
     /// The lock-step harness refused or failed the run.
     Lockstep { name: String, error: LockstepError },
+    /// The Ingot-4 netlist oracle could not be built.
+    Netlist {
+        name: String,
+        width: usize,
+        message: String,
+    },
+    /// The netlist hit a PF46d section 10.2 case where it legitimately differs from the
+    /// 4004 models (an out-of-subset opcode, a wrapped PC, a truncated jump target):
+    /// an agreeing run must have none.
+    Undefined {
+        name: String,
+        width: usize,
+        detail: String,
+    },
     /// The program did not halt within the step bound.
     NotHalted { name: String, steps: u64 },
     /// The final state, byte count or step count differs from the recorded PF46 section 10.3 expectation.
@@ -49,6 +63,19 @@ impl std::fmt::Display for GoldenError {
             Self::BadHex { file, message } => write!(f, "{file}: unusable Intel HEX: {message}"),
             Self::BadImage { name, len } => write!(f, "{name}: unusable image of {len} bytes"),
             Self::Lockstep { name, error } => write!(f, "{name}: lock-step: {error}"),
+            Self::Netlist {
+                name,
+                width,
+                message,
+            } => write!(f, "{name}: netlist oracle (W={width}): {message}"),
+            Self::Undefined {
+                name,
+                width,
+                detail,
+            } => write!(
+                f,
+                "{name}: netlist (W={width}) hit undefined behaviour: {detail}"
+            ),
             Self::NotHalted { name, steps } => {
                 write!(f, "{name}: did not halt within {steps} steps")
             }
