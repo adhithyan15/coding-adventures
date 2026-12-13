@@ -27,7 +27,10 @@ actual compiler LLVM bytes/identity and ordinary runtime context must match.
 Use a separately cleaned unchanged nonroot/read-only/offline/tmpfs root, never
 a host profile parser, extra mount, generic command or directory authority.
 
-Decode stdout through VER35bs with the retained source. Reconstruct the prior
+Decode stdout through VER35bs/VER35bu's explicitly named LLVM file-line entry
+with the retained source. VER35bu corrects the initial same-count assumption:
+function-group summary aggregates and merged unique-file counts remain distinct,
+with mapping completeness/reconciliation unestablished. Reconstruct the prior
 bounded summary bytes independently from the owned summary export and require
 exact byte equality with the detailed receiver's normalized summary. Refuse
 even internally valid changed counts/context, extra source/function/branch

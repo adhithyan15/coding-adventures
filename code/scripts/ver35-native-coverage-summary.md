@@ -7,8 +7,12 @@ host service, threshold or profile override is acquired by this receiver.
 
 Exactly one SF/FNF/FNH/BRF/BRH/LF/LH/end record is accepted in pinned order,
 with canonical bounded unsigned counts. Found counts must be positive; hits
-cannot exceed totals and mapped lines cannot exceed the supplied source's raw
-physical LF bound. Zero-hit data stays valid low-coverage data. Branch counts
+cannot exceed totals. This closed admission profile also caps LF by the
+supplied source's raw physical LF bound. In pinned LLVM, LF/LH sum coverage over
+function groups and do not enumerate unique file lines; that cap does not
+establish mapping completeness. Detailed file metrics remain separately named
+under [VER35bu](../specs/VER35bu-distinct-llvm-file-line-metrics.md)/#21303.
+Zero-hit data stays valid low-coverage data. Branch counts
 must be zero in this line-only profile, and branch/region coverage remain
 unmeasured. Reported function/line basis points use downward-rounded integer
 arithmetic, with no floating percentages or zero-denominator perfect scores.

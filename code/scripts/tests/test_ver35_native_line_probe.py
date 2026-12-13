@@ -18,9 +18,9 @@ from ver35_process import ToolResult
 compiler = probe.compiler
 
 
-def detail(*, hits=6):
-    rows = b"".join(f"DA:{line},{int(line <= hits)}\n".encode() for line in range(1, 13))
-    summary = fixtures.SUMMARY.replace(b"LH:6", f"LH:{hits}".encode())
+def detail(*, hits=6, mapped=12, summary_hits=None):
+    rows = b"".join(f"DA:{line},{int(line <= hits)}\n".encode() for line in range(1, mapped+1))
+    summary = fixtures.SUMMARY.replace(b"LH:6", f"LH:{hits if summary_hits is None else summary_hits}".encode())
     return summary.replace(b"BRF:0\n", rows+b"BRF:0\n")
 
 
@@ -29,6 +29,8 @@ class LineDocker(FakeDocker):
         if argv[2] == "run" and self.failure not in ("run", "framing", "export-status"):
             self.calls.append((argv, kwargs))
             payload = b"bad detail" if self.failure == "detail" else detail(hits=5 if self.failure == "summary-drift" else 6)
+            if self.failure == "overlap":
+                payload = detail(hits=3, mapped=6, summary_hits=6)
             return ToolResult(0, frame(stdout=payload, artifact=b""), b"")
         return super().__call__(argv, **kwargs)
 
@@ -78,6 +80,15 @@ class NativeLineProbeTests(unittest.TestCase):
             compiler._script(probe.CASE, capture="definition-coverage")
         with self.assertRaises(TypeError):
             probe.probe_native_lines(**self.arguments, report_override=detail())
+
+    def test_overlapping_function_metrics_remain_separate_unreconciled_data(self):
+        result, _ = self.run_probe("overlap")
+        self.assertEqual(result["lines"]["function_group_line_coverage"], {"found": 12, "hit": 6, "basis_points": 5000})
+        self.assertEqual(result["lines"]["unique_file_line_coverage"], {"found": 6, "hit": 3, "basis_points": 5000})
+        self.assertEqual(result["summary_correspondence"], "exact-normalized-bytes")
+        self.assertEqual(result["mapping_completeness"], "not-established")
+        self.assertEqual(result["summary_reconciliation"], "not-established")
+        self.assertEqual(result["eligibility"], "not-evaluated")
 
     def test_source_and_pinned_inputs_refuse_before_summary_or_detail_tools(self):
         self.arguments["source_sha256"] = "b"*64

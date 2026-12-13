@@ -14,8 +14,11 @@ All other flags/paths match summary export. Runtime library bytes/identities,
 ordinary compiler context, input reservations, budgets and verified cleanup
 remain mandatory; Rust compilation and raw profile-capture use refuse.
 
-The detailed receiver independently validates bounded LCOV mapped lines using
-the retained source. Its normalized summary must equal the original measured
+The explicitly selected LLVM file-line receiver independently validates bounded
+LCOV mapped lines using the retained source. Function-group-summed summary
+lines and merged unique whole-file lines retain separate counts; their
+independent reconciliation/mapping completeness stays unestablished under
+#21303. Its normalized summary must equal the original measured
 summary **byte for byte**. Internally valid changed counts, unsupported records,
 unconfirmed cleanup or changed context refuse. No native profile/ELF parser
 runs on the host, and no caller supplies native/profile/report/command data.
@@ -33,4 +36,5 @@ controls, without lowering a gate. F13 remains unavailable; no package,
 registry or real key/account action occurs.
 
 See [VER35bt](../specs/VER35bt-isolated-native-line-export.md),
+[VER35bu metric correction](../specs/VER35bu-distinct-llvm-file-line-metrics.md),
 [reported mapped lines](ver35-native-coverage-lines.md) and #21300.

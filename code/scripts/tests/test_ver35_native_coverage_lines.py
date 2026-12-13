@@ -121,6 +121,40 @@ class NativeCoverageLinesTests(unittest.TestCase):
             lines.decode_native_lines(b"private-malformed-marker", source=SOURCE)
         self.assertNotIn("private-malformed-marker", str(error.exception))
 
+    def test_explicit_llvm_profile_retains_distinct_function_group_and_file_counts(self):
+        raw = report(found=6, hit=4)
+        with self.assertRaises(lines.NativeLinesError):
+            lines.decode_native_lines(raw, source=SOURCE)
+        result = lines.decode_llvm_file_lines(raw, source=SOURCE)
+        description = result.describe()
+        self.assertEqual(description["profile"], "llvm23-function-sum-and-file-lines-v1")
+        self.assertEqual(description["function_group_line_coverage"], {"found": 6, "hit": 4, "basis_points": 6666})
+        self.assertEqual(description["unique_file_line_coverage"], {"found": 4, "hit": 2, "basis_points": 5000})
+        self.assertEqual(description["mapping_completeness"], "not-established")
+        self.assertEqual(description["summary_reconciliation"], "not-established")
+        self.assertEqual(description["measurement_status"], "data-only")
+        self.assertEqual(description["uncovered_mapped_lines"], [2, 8])
+        # Different main-file/expansion selection is not a proved inequality.
+        reverse = lines.decode_llvm_file_lines(report(found=2, hit=1), source=SOURCE)
+        self.assertEqual(len(reverse.rows), 4)
+        self.assertEqual(reverse.summary.lines_found, 2)
+        with self.assertRaises(dataclasses.FrozenInstanceError):
+            result.rows = ()
+        with self.assertRaises(TypeError):
+            lines.decode_llvm_file_lines(raw, source=SOURCE, allow_mismatch=True)
+
+    def test_explicit_llvm_profile_preserves_shared_format_source_order_and_budget_guards(self):
+        raw = report(found=6, hit=4)
+        for changed in (raw[:-1], raw+b"extra", raw.replace(b"DA:2,0", b"DA:2,00"),
+                        raw.replace(b"DA:4,7", b"DA:2,7"), raw.replace(b"DA:2,0", b"DA:13,0"),
+                        raw.replace(b"BRF:0", b"BRF:1"), raw.replace(b"DA:2,0", b"DA:2,18446744073709551616")):
+            with self.subTest(changed=changed[:32]), self.assertRaises(lines.NativeLinesError):
+                lines.decode_llvm_file_lines(changed, source=SOURCE)
+        with self.assertRaises(lines.NativeLinesError):
+            lines.decode_llvm_file_lines(raw, source=b"\0")
+        with patch.object(lines, "MAX_ROWS", 3), self.assertRaises(lines.NativeLinesError):
+            lines.decode_llvm_file_lines(raw, source=SOURCE)
+
     def test_import_and_computation_have_no_implicit_host_backend(self):
         name = "ver35_native_lines_pure_import"
         spec = importlib.util.spec_from_file_location(name, lines.__file__)
@@ -132,6 +166,7 @@ class NativeCoverageLinesTests(unittest.TestCase):
         ), patch("builtins.open", side_effect=AssertionError("no file")), patch("subprocess.Popen", side_effect=AssertionError("no process")):
             spec.loader.exec_module(module)
             self.assertEqual(module.decode_native_lines(report(), source=SOURCE).describe()["uncovered_mapped_lines"], [2, 8])
+            self.assertEqual(module.decode_llvm_file_lines(report(found=6, hit=4), source=SOURCE).describe()["measurement_status"], "data-only")
 
 
 if __name__ == "__main__":

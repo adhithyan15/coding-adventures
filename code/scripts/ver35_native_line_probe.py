@@ -16,7 +16,7 @@ from ver35_elf import NativeError
 from ver35_installed_capture import CaptureError, _stream
 from ver35_llvm_tools import LLVMToolsError
 from ver35_llvm_tools_snapshot import snapshot_llvm_tools
-from ver35_native_coverage_lines import NativeLinesError, decode_native_lines
+from ver35_native_coverage_lines import NativeLinesError, decode_llvm_file_lines
 
 compiler, builder = summary.compiler, summary.builder
 CASE = "llvm-coverage-lines"
@@ -56,7 +56,7 @@ def probe_native_lines(*, toolchain, metadata_pins, support_pins, source_sha256,
         if exported["tools"] != versioned["tools"]:
             raise NativeLineProbeError("native line runtime context differs")
         raw = _stream(exported["cases"][CASE]["streams"]["stdout"], 256*1024)
-        lines = decode_native_lines(raw, source=source)
+        lines = decode_llvm_file_lines(raw, source=source)
         original = _stream(measured["export"]["cases"]["llvm-coverage-export"]["streams"]["stdout"], 1024)
         if lines.summary.summary != original:
             raise NativeLineProbeError("native line normalized summary differs")
@@ -64,5 +64,6 @@ def probe_native_lines(*, toolchain, metadata_pins, support_pins, source_sha256,
         raise NativeLineProbeError("isolated native line export refused") from None
     return {"schema": "ver35-native-line-probe-v1", "summary": measured, "export": exported, "lines": lines.describe(),
             "summary_correspondence": "exact-normalized-bytes", "measurement_status": "measured-instrumented-source-lines",
+            "mapping_completeness": "not-established", "summary_reconciliation": "not-established",
             "measurement_origin": "local-tools-not-authenticated", "production_artifact_coverage": "not-established",
             "semantic_completeness": "not-established", "capability_verdict": "not-evaluated", "eligibility": "not-evaluated"}
