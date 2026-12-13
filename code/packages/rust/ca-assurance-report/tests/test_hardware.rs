@@ -760,10 +760,12 @@ fn the_manifest_header_is_checked() {
         "{\"schema\": \"hw-claims-v1\", \"chip\": \"c\", \"receipts\": [], \"claims\": 3}",
         "`claims` must be an array",
     );
-    refuses(
-        &first("\"sha256\": \"6ccf", "\"sha256\": \"6CCF"),
-        "64-hex sha256",
-    );
+    // The first receipt hash in upper case. It is read from the manifest, not written out,
+    // so the test does not go stale when a receipt is regenerated.
+    let at = text.find("\"sha256\": \"").expect("a receipt hash") + "\"sha256\": \"".len();
+    let hash = &text[at..at + 64];
+    assert!(hash.bytes().any(|b| b.is_ascii_lowercase()), "{hash}");
+    refuses(&first(hash, &hash.to_ascii_uppercase()), "64-hex sha256");
     refuses(
         &first(
             "{\"file\": \"receipts/blocks.txt\", ",
