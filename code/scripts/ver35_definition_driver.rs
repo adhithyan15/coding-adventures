@@ -93,6 +93,7 @@ enum Output {
     Definitions,
     Mir,
     Callees,
+    CalleeImports,
     Externs(ExternContext),
     Uses(ExternContext),
     Modules(ExternContext),
@@ -520,6 +521,27 @@ fn mir_callee_projection(tcx: TyCtxt<'_>, crate_name: &'static str) -> Result<St
         "\"schema\":\"ver35-mir-external-definitions-v1\",\"scope\":\"projected-nonlocal-fndef-identities\",",
         "\"semantic_completeness\":\"not-established\",\"target\":\"x86_64-unknown-linux-gnu\"}}\n"
     ), crate_name=crate_name, definitions=definitions, nested=nested);
+    if output.len() > MAX_BYTES {
+        return Err(Refusal::Premise);
+    }
+    Ok(output)
+}
+
+// VER35cp: both unchanged nested packets originate from this one TyCtxt.
+// The pure receiver still refuses unequal inventories or referenced crate
+// identities; a shared-context marker is not source or effect authentication.
+fn callee_import_context(tcx: TyCtxt<'_>, crate_name: &'static str) -> Result<String, Refusal> {
+    let callees = mir_callee_projection(tcx, crate_name)?;
+    let imports = extern_projection(tcx, ExternContext::CoreAlloc)?;
+    let callees = callees.strip_suffix('\n').ok_or(Refusal::Premise)?;
+    let imports = imports.strip_suffix('\n').ok_or(Refusal::Premise)?;
+    let output = format!(concat!(
+        "{{\"callees\":{callees},\"capability_verdict\":\"not-evaluated\",",
+        "\"context_relation\":\"single-compiler-context-data\",\"eligibility\":\"not-evaluated\",",
+        "\"extern_projection\":{imports},\"profile\":\"core-alloc-v1\",",
+        "\"schema\":\"ver35-callee-import-context-v1\",\"scope\":\"single-context-callee-import-data\",",
+        "\"semantic_completeness\":\"not-established\"}}\n"
+    ), callees=callees, imports=imports);
     if output.len() > MAX_BYTES {
         return Err(Refusal::Premise);
     }
@@ -1005,7 +1027,7 @@ impl Callbacks for Extractor {
             });
         } else if matches!(
             self.output,
-            Output::Externs(_) | Output::Uses(_) | Output::Modules(_)
+            Output::Externs(_) | Output::Uses(_) | Output::Modules(_) | Output::CalleeImports
         ) {
             config.opts.unstable_opts.src_hash_algorithm = Some(SourceFileHashAlgorithm::Sha256);
         }
@@ -1013,6 +1035,10 @@ impl Callbacks for Extractor {
 
     fn after_analysis<'tcx>(&mut self, _compiler: &Compiler, tcx: TyCtxt<'tcx>) -> Compilation {
         let (result, output) = match self.output {
+            Output::CalleeImports => (
+                callee_import_context(tcx, self.crate_name),
+                "/out/callee-context.json",
+            ),
             Output::Callees => (
                 mir_callee_projection(tcx, self.crate_name),
                 "/out/mir-callees.json",
@@ -1369,6 +1395,20 @@ fn main() -> std::process::ExitCode {
                 "ver35_definition_fixture",
                 "/input/mir-fixture.rs",
                 Output::Callees,
+            ))
+        }
+        (Some(mode), None)
+            if mode == "callee-context-fixture" || mode == "callee-context-installed" =>
+        {
+            json_diagnostics = true;
+            Some((
+                "wasm_leb128",
+                if mode == "callee-context-fixture" {
+                    "/input/mir-fixture.rs"
+                } else {
+                    "/input/codec/src/lib.rs"
+                },
+                Output::CalleeImports,
             ))
         }
         (Some(mode), None) if mode == "mir-callees-installed" => {

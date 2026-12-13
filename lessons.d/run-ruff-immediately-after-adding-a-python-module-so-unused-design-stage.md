@@ -26,3 +26,6 @@ import sort before running the new fixture suite and measuring coverage.
 Renaming the copied native measurement module from resolver to callee also
 changes import ordering relative to the LLVM probe. Run the same import sort
 before focused tests; renamed aliases do not preserve the old sorted block.
+
+The same-context compiler control added another long two-name refusal import;
+focused Ruff again required the multiline import form before fixture tests.

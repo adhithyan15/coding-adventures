@@ -107,6 +107,11 @@ PROFILES = CASES | {"installed-codec": ("/input/codec/src/lib.rs", "/out/codec.r
                         case: ("/input/unused-version-source", "/out/unused-version-artifact") for case in LLVM_VERSION_RUNS} | {
                         case: ("/input/definition-driver.rs", "/out/unused-coverage-artifact" if case in {"llvm-coverage-export", "llvm-coverage-lines"}
                                else "/out/merged.profdata") for case in LLVM_PROCESS_RUNS}
+CALLEE_CONTEXT_RUNS = frozenset("callee-context-"+name for name in ("valid", "std", "core-alias", "self-alias", "unsupported", "type-error", "definition-budget"))
+CALLEE_CONTEXT_POSITIVES = frozenset("callee-context-"+name for name in ("valid", "std", "core-alias", "self-alias"))
+CALLEE_CONTEXT_INSTALLED_CASE = "callee-context-installed"
+PROFILES |= {case: ("/input/mir-fixture.rs", "/out/callee-context.json") for case in CALLEE_CONTEXT_RUNS}
+PROFILES[CALLEE_CONTEXT_INSTALLED_CASE] = ("/input/codec/src/lib.rs", "/out/callee-context.json")
 INSTALLED_CALLEE_CASE = "mir-callees-installed"
 PROFILES[INSTALLED_CALLEE_CASE] = ("/input/codec/src/lib.rs", "/out/mir-callees.json")
 MIR_CALLEE_RUNS = frozenset("mir-callees-" + name for name in ("valid", "unsupported", "type-error", "definition-budget"))
@@ -127,7 +132,7 @@ FIXTURE_JSON_RUNS = frozenset(("source-map-json-type-error", "extern-json-type-e
 FIXTURE_COVERAGE_RUNS = MIR_COVERAGE_RUNS | (SOURCE_MAP_RUNS - {"source-map-installed"}) | (EXTERN_RUNS - {"extern-installed"}) | FIXTURE_JSON_RUNS
 RESOLVER_COVERAGE_RUNS = FIXTURE_COVERAGE_RUNS | (LOADER_RUNS - {"loader-installed"}) | (USE_RUNS - {"use-installed"}) | (MODULE_RUNS - {"module-installed"})
 CALLEE_COVERAGE_RUNS = RESOLVER_COVERAGE_RUNS | MIR_CALLEE_RUNS
-DRIVER_RUNS = {INSTALLED_CALLEE_CASE} | MIR_CALLEE_RUNS | DEFINITION_RUNS | TYPED_MIR_RUNS | SOURCE_MAP_RUNS | EXTERN_RUNS | LOADER_RUNS | USE_RUNS | MODULE_RUNS | FIXTURE_JSON_RUNS | {"fixed-driver-valid", "fixed-driver-type-error", "typed-mir-json-type-error"}
+DRIVER_RUNS = CALLEE_CONTEXT_RUNS | {CALLEE_CONTEXT_INSTALLED_CASE, INSTALLED_CALLEE_CASE} | MIR_CALLEE_RUNS | DEFINITION_RUNS | TYPED_MIR_RUNS | SOURCE_MAP_RUNS | EXTERN_RUNS | LOADER_RUNS | USE_RUNS | MODULE_RUNS | FIXTURE_JSON_RUNS | {"fixed-driver-valid", "fixed-driver-type-error", "typed-mir-json-type-error"}
 
 
 class CompilerError(Exception):
@@ -338,6 +343,10 @@ def _arguments(name, image, case, *, capture="standard"):
 
 
 def _profile_argv(case):
+    if case == CALLEE_CONTEXT_INSTALLED_CASE:
+        return ("/opt/rust/bin/ver35-definition-driver", "callee-context-installed")
+    if case in CALLEE_CONTEXT_RUNS:
+        return ("/opt/rust/bin/ver35-definition-driver", "callee-context-fixture")
     if case == INSTALLED_CALLEE_CASE:
         return ("/opt/rust/bin/ver35-definition-driver", "mir-callees-installed")
     if case in MIR_CALLEE_RUNS:
@@ -438,6 +447,29 @@ def _case(case, frame):
         else:
             expected = LLVM_MISSING_REFUSAL if case == "llvm-profile-missing" else LLVM_MALFORMED_REFUSAL
             valid = status == 1 and not stdout and not artifact and stderr == expected
+    elif case in CALLEE_CONTEXT_RUNS or case == CALLEE_CONTEXT_INSTALLED_CASE:
+        if case in CALLEE_CONTEXT_POSITIVES or case == CALLEE_CONTEXT_INSTALLED_CASE:
+            from ver35_callee_import_context import CalleeContextError, decode_context
+            try:
+                decode_context(artifact)
+            except CalleeContextError:
+                raise CompilerError("callee/import context projection refused") from None
+            valid = status == 0 and not stdout and not stderr
+        elif case == "callee-context-type-error":
+            from ver35_callee_context_refusal import (
+                ContextRefusalError,
+                require_context_type_error,
+            )
+            valid = type(status) is int and status == 1 and not stdout and not artifact
+            if valid:
+                try:
+                    require_context_type_error(stderr)
+                except ContextRefusalError:
+                    raise CompilerError("callee/import fixed source refusal differed") from None
+        else:
+            budget = case == "callee-context-definition-budget"
+            valid = (status == (6 if budget else 5) and not stdout and not artifact
+                     and stderr == (b"ver35 definition budget exceeded\n" if budget else b"ver35 MIR projection unsupported\n"))
     elif case in MIR_CALLEE_RUNS or case == INSTALLED_CALLEE_CASE:
         if case in ("mir-callees-valid", INSTALLED_CALLEE_CASE):
             from ver35_mir_callees import CalleeError, decode_callees

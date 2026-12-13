@@ -1,0 +1,16 @@
+---
+category: Testing & coverage
+---
+
+# Admission negatives need a complete positive premise first
+
+The one-context probe added independent checks of all four inherited MIR
+fixture source identities. Its unit test reused an older mocked parent whose
+MIR view omitted the `fixtures` identity map. The positive path failed before
+tools, and other admission negatives could appear to pass for that unrelated
+missing field rather than the field they intended to test.
+
+Complete the inherited mock with identities for the exact immutable original
+sources and prove the positive pipeline first. Then deep-copy and mutate one
+source, native, role or catalog per negative. Do not remove the stronger
+production check or accept incomplete parent data to accommodate an old mock.

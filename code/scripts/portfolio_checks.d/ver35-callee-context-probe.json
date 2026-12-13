@@ -1,0 +1,6 @@
+{
+  "description": "VER35cp seven owned one-TyCtxt callee/import controls: original43-frame premises/ten IDs/fourteen catalogs/source context, strict nested data/alias/body obligations and own-import policy/disabled-policy negatives, direct fixed source witness and mandatory lifecycle; no purity or eligibility authority.",
+  "commands": [
+    ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_ver35_callee_context_probe.py"]
+  ]
+}
