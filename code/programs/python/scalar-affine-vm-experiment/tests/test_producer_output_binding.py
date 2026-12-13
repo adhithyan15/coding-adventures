@@ -14,6 +14,7 @@ import sys
 import tracemalloc
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import test_public_cli as cli_tests
 
@@ -441,6 +442,18 @@ class InstalledProducerOutputTests(unittest.TestCase):
             run_local_producer_output_check(b" " * 65537, capture=lambda _: None)
         with self.assertRaisesRegex(ValueError, "byte/type cap"):
             run_local_producer_output_check(raw, capture=lambda _: (b" " * 1048577, *self.actual[1:]))
+
+
+class InstalledControllerSkipTests(unittest.TestCase):
+    def test_real_skipped_target_oracle_is_not_reported_pass(self):
+        config = json.loads(Path(os.environ["NN59_INSTALLED_PROFILE"]).read_text())
+        profile = cli_tests.InstalledCliProfile(Path(config["executable"]), Path(config["cwd"]), tuple(Path(p) for p in config["inputs"]),
+                                               os.environ["NN59_LOCAL_SOURCE_REVISION"], "Python 3.13.17", Path(config["captures"] + "-skip-control"))
+        plan, callback, _ = actual_controller(profile, config)
+        def skipped(case):
+            case.skipTest("actual skip negative control")
+        with patch.object(cli_tests.PublicLifecycleCliTests, TESTS[1].split(".")[-1], skipped), self.assertRaisesRegex(AssertionError, "wrong_vm_target"):
+            callback(compact_bytes(plan))
 
 
 class CapturedProducerOutputTests(unittest.TestCase):
