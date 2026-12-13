@@ -15,8 +15,8 @@ proof of class-wide resource safety or a sandbox.
 
 Apply the same order to container cardinality. Independent review found that
 copying every supplied key into a set before checking exactly ten keys allocated
-about8.39MB for a caller-preallocated200,000-key map. Two public-API regressions
-then measured about2.10MB for50,000 keys against a coarse262,144-byte helper-only
+about 8.39 MB for a caller-preallocated 200,000-key map. Two public-API regressions
+then measured about 2.10 MB for 50,000 keys against a coarse 262,144-byte helper-only
 budget. Check exact dict type and length before input-sized copies or iteration.
 Exclude caller allocation from the probe; do not claim timing, total process
 memory or allocator/platform independence from this bounded observation.
