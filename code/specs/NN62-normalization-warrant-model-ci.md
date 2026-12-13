@@ -77,6 +77,15 @@ valid-extra-step rejection and any accepted masked-bootstrap regression before
 repairing these existing oracles. These bounded text/YAML profiles do not prove
 arbitrary shell programs or the complete hosted workflow correct.
 
+The dependency-step accepted profile consists of exactly its canonical plain
+name and plain pinned run command, ignoring only blank lines and whole-line
+comments. Reject every other logical header field before or after that command,
+including quoted/escaped conditions, flow/alias/merge mappings, duplicate keys
+and unexpected keys. A substring ban on one spelling of `if` is insufficient.
+Retain actual observer-dispatched quoted-condition failure before this repair;
+declared PyYAML parses the bounded control fixtures, while the already registered
+observer itself may continue to use only the standard library.
+
 ## Dependency composition and promotion
 
 Reviewed NN60 runtime 74d02d97a927 and NN62 CI 99227a7fd67a remain immutable
