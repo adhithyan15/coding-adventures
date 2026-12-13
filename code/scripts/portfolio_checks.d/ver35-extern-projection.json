@@ -1,0 +1,6 @@
+{
+  "description": "VER35at pure canonical resolved extern declaration coverage, alias/self/unknown/loaded crate identity controls and bounded refusals; no source/effect or authority verdict.",
+  "commands": [
+    ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_ver35_extern_projection.py"]
+  ]
+}
