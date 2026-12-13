@@ -45,8 +45,8 @@ bounded no-follow descriptor reader:
 CLI output contains only unqualified identity/count/kind-count metadata, never
 raw definitions or paths. A digest description is not a restorable cache.
 Future producer and CAS02 static persistence require separate reviewed profiles.
-The existing seven-role diagnostic store reuses the shared JSON decoder while
-retaining its original schema,32depth/20000node limits and report-byte handling.
+The standalone receiver consumes the independently merged shared JSON helper;
+diagnostic-store consumer migration and static CAS02 profiles remain separate.
 
 External/monomorphized definitions, call graphs, dispatch/callback/native/
 intrinsic/assembly/drop/panic/allocation and dependency effects remain unresolved.

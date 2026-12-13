@@ -115,5 +115,3 @@ def decode_inventory(payload, *, profile):
     if payload != encoded:
         raise InventoryError("definition inventory encoding is noncanonical")
     return DefinitionInventory(profile, tuple(result), encoded)
-
-
