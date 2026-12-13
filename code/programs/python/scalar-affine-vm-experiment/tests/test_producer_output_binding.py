@@ -10,6 +10,7 @@ import hashlib
 import json
 import os
 import random
+import shutil
 import sys
 import tracemalloc
 import unittest
@@ -47,7 +48,9 @@ def read_ten(path):
     return result
 
 
-def actual_controller():
+def actual_controller(profile=None, artifact_reference=None):
+    if profile is not None:
+        return installed_controller(profile, artifact_reference)
     revision = os.environ.get("NN59_LOCAL_SOURCE_REVISION")
     if revision is None:
         raise AssertionError("controller must supply exact local source revision")
@@ -183,6 +186,135 @@ def actual_controller():
             cleanup()
 
     return plan, capture, captured
+
+
+def installed_controller(profile, artifact_reference):
+    """Observe final physical records and reuse all three existing oracle bodies.
+
+    Artifact references name external byte qualification, not core ZIP checks.
+    The independently selected profile/bindings exist before callback execution.
+    """
+    revision = os.environ["NN59_LOCAL_SOURCE_REVISION"]
+    case = cli_tests.PublicLifecycleCliTests(TESTS[0].split(".")[-1])
+    case.execution_profile = profile
+    case.setUp()
+    cleanup = case.doCleanups
+    case.doCleanups = lambda: None
+    case.setUp = lambda: None
+    original_teardown = case.tearDown
+    case.tearDown = lambda: None
+    context = json.loads(cli_tests._context("full-run", profile))
+    assert context["source_revision"] == revision
+    paths = (TEST_PATH, INSTRUMENT_PATH, CONTROLLER_PATH)
+    sources = sorted(context["source_files"] + [{"path": p, "sha256": sha((ROOT / p).read_bytes())} for p in paths], key=lambda r: r["path"])
+    origin_specs = [(test, TEST_PATH) for test in TESTS] + [("nn59-instrumented-cli", INSTRUMENT_PATH), ("nn59-local-output-controller", CONTROLLER_PATH)]
+    origins = [{"test_id": test, "path": path, "sha256": sha((ROOT / path).read_bytes())} for test, path in origin_specs]
+    installed = dict(format="NN59-installed-zip-profile-v1", executable=str(profile.executable), cwd=str(profile.cwd),
+                     site_root=str(profile.executable.parent.parent / "lib/python3.13/site-packages"),
+                     instrumenter=str(cli_tests.TEST_ROOT / "instrumented_cli.py"), log_root=str(case.root),
+                     input_files=[{"name": n, "path": str(p)} for n, p in sorted(zip(("dataset.jsonl", "run-config.json", "graph.json"), profile.inputs, strict=True))],
+                     artifact_manifest_sha256=artifact_reference["artifact_manifest_sha256"], qualification_sha256=artifact_reference["qualification_sha256"])
+    input_flags = [token for flag, path in zip(("--dataset-file", "--config-file", "--graph-file"), profile.inputs, strict=True) for token in (flag, str(path))]
+    purposes = ("train-full-run", "train-checkpoint-137", "train-prefix-137", "resume-resumed-run", "infer-exact-asset-infer")
+    argv_rows = []
+    for index, run_id in enumerate(("full-run", "checkpoint-137", "prefix-137", "resumed-run")):
+        prefix = [str(profile.executable), "-B", "-I"]
+        prefix += ["-m", "scalar_affine_vm_experiment"] if index == 1 else [installed["instrumenter"]]
+        args = ["resume" if index == 3 else "train", "--run-root", str(case.run_root)]
+        if index == 3:
+            args += ["--source-run-id", "checkpoint-137"]
+        args += ["--context-json", cli_tests._context(run_id, profile)]
+        if index in (1, 2):
+            args += ["--checkpoint-at", "137"]
+        argv_rows.append(prefix + args + input_flags)
+    argv_rows.append([str(profile.executable), "-B", "-I", installed["instrumenter"], "infer", "--bundle-root", str(case.run_root / "full-run"),
+                      "--input-file", str(case.run_root / "full-run/inference-input.json"), "--output-root", str(case.root / "exact-asset-infer"),
+                      "--expected-inventory-sha256", "<inventory-sha256>"])
+    def environment(purpose):
+        return dict(PATH="/usr/bin:/bin", LC_ALL="C.UTF-8", NN59_TEST_STEP_LOG=str(case.root / ("steps-" + purpose + ".json")),
+                    NN59_TEST_FORWARD_LOG=str(case.root / ("forwards-" + purpose + ".json")),
+                    NN59_TEST_COMPILE_LOG=str(case.root / ("compiles-" + purpose + ".json")),
+                    NN59_TEST_ORIGIN_LOG=str(case.root / ("origins-" + purpose + ".json")))
+    names = ("full", "checkpoint", "prefix", "resume", "infer")
+    commands = [dict(command_id=name, test_id=TESTS[0], purpose=purpose, argv=argv, cwd=str(profile.cwd), env=environment(purpose))
+                for name, purpose, argv in zip(names, purposes, argv_rows, strict=True)]
+    plan = dict(format="NN59-local-installed-output-plan-v1", mode="LOCAL_DEVELOPMENT", source_revision=revision, source_files=sources,
+                tool=dict(name="python", version="3.13.17", abi="cpython-313", platform="linux", sha256=sha(profile.executable.read_bytes())),
+                context=context, inputs=[dict(name=r["name"], bytes=len(Path(r["path"]).read_bytes()), sha256=sha(Path(r["path"]).read_bytes())) for r in installed["input_files"]],
+                test_origins=origins, commands=commands, installed=installed)
+    captured = []
+    def capture(raw):
+        assert raw == compact_bytes(plan), "independently selected installed plan changed"
+        outcomes = []
+        try:
+            for test_id in TESTS:
+                selected = case if test_id == TESTS[0] else cli_tests.PublicLifecycleCliTests(test_id.split(".")[-1])
+                selected.execution_profile = profile
+                result = unittest.TestResult()
+                selected.run(result)
+                outcome = "pass" if result.testsRun == 1 and not result.failures and not result.errors else "fail"
+                outcomes.append(dict(id=test_id, outcome=outcome))
+                assert outcome == "pass", (test_id, result.failures, result.errors)
+            full = case.run_root / "full-run"
+            result, _ = case._invoke(["infer", "--bundle-root", str(full), "--input-file", str(full / "inference-input.json"),
+                                     "--output-root", str(case.root / "exact-asset-infer"), "--expected-inventory-sha256", sha((full / "inventory.json").read_bytes())], instrumented=True)
+            case._require_success(result, "installed exact captured-asset inference")
+            original_teardown()
+            records = []
+            for command in commands:
+                matches = [r for r in case.physical_invocations if (r["test_id"], r["purpose"]) == (command["test_id"], command["purpose"])]
+                assert len(matches) == 1, "stable installed purpose must occur once"
+                row = matches[0]
+                records.append(dict(command_id=command["command_id"], test_id=row["test_id"], purpose=row["purpose"], argv=row["argv"], cwd=row["cwd"], env=row["env"],
+                                    returncode=row["returncode"], stdout=row["stdout"], stderr=row["stderr"], steps=row["steps"], compilations=row["compilations"],
+                                    forwards=row["forwards"], module_origins=row["module_origins"]))
+            observation = dict(format="NN59-local-installed-output-observation-v1", **{k: plan[k] for k in ("source_revision", "source_files", "tool", "test_origins")},
+                               tests=outcomes, commands=records, installed=installed,
+                               events=dict(format="NN59-local-test-events-v1", collected_tests=list(TESTS), tests=outcomes))
+            output = (compact_bytes(observation), read_ten(full), (case.run_root / "checkpoint-137/resume-checkpoint.json").read_bytes(),
+                      read_ten(case.run_root / "resumed-run"), (case.root / "exact-asset-infer/inference-output.json").read_bytes())
+            captured.append(output)
+            return output
+        finally:
+            cleanup()
+    return plan, capture, captured
+
+
+class InstalledProducerOutputTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        # The caller supplies a concrete qualified installed runtime profile.
+        config = json.loads(Path(os.environ["NN59_INSTALLED_PROFILE"]).read_text())
+        profile = cli_tests.InstalledCliProfile(Path(config["executable"]), Path(config["cwd"]), tuple(Path(p) for p in config["inputs"]),
+                                                os.environ["NN59_LOCAL_SOURCE_REVISION"], "Python 3.13.17", Path(config["captures"]))
+        cls.plan, callback, cls.captures = actual_controller(profile, config)
+        # Retain pre-code complete canonical measurement, without claiming admission.
+        cls.actual = callback(compact_bytes(cls.plan))
+        cls.measure = dict(plan_bytes=len(compact_bytes(cls.plan)), observation_bytes=len(cls.actual[0]),
+                           command_identity_bytes=[len(compact_bytes(r)) for r in cls.plan["commands"]])
+        assert cls.measure["plan_bytes"] <= 65536 and cls.measure["observation_bytes"] <= 1048576
+        assert max(cls.measure["command_identity_bytes"]) <= 8192
+        print("NN59_INSTALLED_OUTPUT_MEASURES " + json.dumps(cls.measure))
+        destination = Path(config["captures"])
+        (destination / "installed-plan.json").write_bytes(compact_bytes(cls.plan))
+        (destination / "installed-observation.json").write_bytes(cls.actual[0])
+        for label, payloads in (("accepted-full", cls.actual[1]), ("accepted-resumed", cls.actual[3])):
+            (destination / label).mkdir()
+            for name, raw in payloads.items():
+                (destination / label / name).write_bytes(raw)
+        (destination / "checkpoint137.json").write_bytes(cls.actual[2])
+        (destination / "fresh-inference.json").write_bytes(cls.actual[4])
+
+    def test_actual_installed_entry_accepts_physical_capture_and_keeps_local(self):
+        calls = []
+        result = json.loads(run_local_producer_output_check(compact_bytes(self.plan), capture=lambda raw: (calls.append(raw), self.actual)[1]))
+        self.assertEqual(calls, [compact_bytes(self.plan)])
+        self.assertEqual(result["format"], "NN59-local-installed-output-admission-v1")
+        self.assertFalse(result["publishable"])
+        self.assertFalse(result["producer_qualified"])
+        self.assertFalse(result["descriptor_admitted"])
+        self.assertIsNone(result["evidence_commit"])
+        self.assertEqual(result["artifact_manifest_sha256"], self.plan["installed"]["artifact_manifest_sha256"])
 
 
 class CapturedProducerOutputTests(unittest.TestCase):

@@ -226,6 +226,10 @@ class PublicLifecycleCliTests(unittest.TestCase):
     ) -> tuple[subprocess.CompletedProcess[str], list[dict[str, object]]]:
         profile = self.execution_profile
         env = _environment() if profile is None else {"PATH": "/usr/bin:/bin", "LC_ALL": "C.UTF-8"}
+        if argv[0] in {"train", "resume"}:
+            purpose = argv[0] + "-" + json.loads(argv[argv.index("--context-json") + 1])["run_id"]
+        else:
+            purpose = "infer-" + Path(argv[argv.index("--output-root") + 1]).name
         if profile is not None and argv[0] in {"train", "resume"}:
             argv = [*argv, *[token for flag, path in zip(
                 ("--dataset-file", "--config-file", "--graph-file"), profile.inputs, strict=True
@@ -237,6 +241,14 @@ class PublicLifecycleCliTests(unittest.TestCase):
         env["NN59_TEST_FORWARD_LOG"] = str(forward_log)
         env["NN59_TEST_COMPILE_LOG"] = str(compile_log)
         origin_log = self.root / f"origins-{len(self.physical_invocations)}.json"
+        if profile is not None:
+            step_log = self.root / f"steps-{purpose}.json"
+            forward_log = self.root / f"forwards-{purpose}.json"
+            compile_log = self.root / f"compiles-{purpose}.json"
+            origin_log = self.root / f"origins-{purpose}.json"
+            env["NN59_TEST_STEP_LOG"] = str(step_log)
+            env["NN59_TEST_FORWARD_LOG"] = str(forward_log)
+            env["NN59_TEST_COMPILE_LOG"] = str(compile_log)
         env["NN59_TEST_ORIGIN_LOG"] = str(origin_log)
         if mutate_first_target:
             env["NN59_TEST_MUTATE_FIRST_TARGET"] = "1"
@@ -261,7 +273,7 @@ class PublicLifecycleCliTests(unittest.TestCase):
         self.last_forwards = json.loads(forward_log.read_text(encoding="utf-8")) if forward_log.exists() else []
         self.last_compilations = json.loads(compile_log.read_text(encoding="utf-8")) if compile_log.exists() else []
         self.physical_invocations.append({
-            "argv": command, "cwd": str(REPO_ROOT if profile is None else profile.cwd), "env": env,
+            "test_id": self.id(), "purpose": purpose, "argv": command, "cwd": str(REPO_ROOT if profile is None else profile.cwd), "env": env,
             "returncode": result.returncode, "stdout": result.stdout, "stderr": result.stderr,
             "steps": calls, "forwards": self.last_forwards, "compilations": self.last_compilations,
             "module_origins": json.loads(origin_log.read_text(encoding="utf-8")) if origin_log.exists() else [],
