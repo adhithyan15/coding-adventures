@@ -10,10 +10,12 @@ source = (PACKAGE / "src/ml_framework_torch/nn/normalization.py").read_text()
 controls = (
     ("epsilon_checks_only_original_positive_value", "if normalized <= 0:",
      "if eps <= 0:", "LayerNorm",
-     "test_epsilon_rejects_positive_fraction_underflow", "expected ValueError"),
+     "test_epsilon_rejects_positive_fraction_underflow",
+     "positive epsilon rounds to zero: expected ValueError"),
     ("momentum_rounds_before_range_check", "or not 0 <= momentum <= 1",
      "or not 0 <= float(momentum) <= 1", "BatchNorm1d",
-     "test_fraction_momentum_bounds_do_not_round_into_acceptance", "expected ValueError"),
+     "test_fraction_momentum_bounds_do_not_round_into_acceptance",
+     "original rational momentum: expected ValueError"),
 )
 for name, before, after, target_class, test_name, expected in controls:
     assert source.count(before) == 1, f"{name}: mutation anchor must be unique"
@@ -26,7 +28,7 @@ for name, before, after, target_class, test_name, expected in controls:
     try:
         getattr(tests.TestNormalizationNumericBoundary(), test_name)()
     except AssertionError as exc:
-        assert expected in str(exc), f"{name}: unrelated assertion: {exc}"
+        assert str(exc) == expected, f"{name}: unrelated assertion: {exc}"
         print(f"REJECTED {name}: {exc}")
     else:
         raise AssertionError(f"{name}: mutant escaped")
