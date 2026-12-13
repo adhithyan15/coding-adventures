@@ -75,3 +75,12 @@ statement count instead, then independently admit the combined packet, original
 body/import obligations and its own policy before testing peer equality. This
 exercises the intended guard without weakening the pure receiver or inventing
 an unrelated incomplete function surface.
+
+The JSON/LCOV aggregate-segment boundary fixture used pretty JSON, so8192 valid
+segments exceeded the independent raw-byte cap before the intended aggregate
+check. Encode the positive and +1 in compact JSON, prove each remains under the
+unchanged byte/node limits, then exercise the segment guard. Do not raise limits.
+Its direct summary-premise check also passed a pre-serialization Python float
+where the real numeric decoder produces Decimal. Admit the fixture through the
+actual bounded decoder before testing the private post-parser summary contract;
+otherwise an unrelated numeric-type refusal can hide the intended disagreement.

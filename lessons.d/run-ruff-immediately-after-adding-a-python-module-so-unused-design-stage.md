@@ -57,3 +57,8 @@ The archive's borrowed BinaryIO adapter repeated SIM117 with two nested
 resource contexts. Combine them while keeping pinned-owner entry first and
 wrapper exit first, so descriptor lifetime stays unchanged. The lint guard
 must pass before any subsequent archive/gate checks are counted as run.
+
+The JSON/LCOV correspondence fixture copied a `copy` import but constructed
+fresh literal objects for every mutation. Focused Ruff caught the unused
+import before any tests ran. Remove copied imports that the actual fixture
+strategy does not use; do not add artificial deep copies merely to satisfy lint.
