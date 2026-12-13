@@ -16,7 +16,8 @@ against the fixture by the corpus test.  Every new package therefore changed:
 4. the boundary digest, which is pinned in 27 files across five languages
    (and, since the registry digest feeds it, the registry digest and its
    copies; see below),
-5. ``scope_count`` / ``authorization_count`` in the Python corpus test.
+5. the summary and scalar boundary/input counts in the Python corpus test,
+   plus the boundary, input, and distinct-path count assertions in Swift and C#.
 
 Doing that by hand was error-prone (it needed four follow-up PRs) and, worse,
 the corpus test only runs on PRs the CI gate thinks are relevant, so the PR that
@@ -372,6 +373,66 @@ COUNT_PIN = (
     r'(,\n\s+"scope_count": )\d+'
     r'(,\n\s+"authorization_count": )\d+'
     r"(,\n)"
+)
+
+#: Count assertions that describe the canonical boundary in native or corpus
+#: tests.  These are not copies of the digest: they are independently useful
+#: shape checks, and therefore remain literal assertions in each test.  The
+#: producer owns only their numeric expectations.  Each pattern is anchored
+#: on the assertion's subject and must match exactly once before any output is
+#: planned.
+SWIFT_BOUNDARY_COUNT_PIN = (
+    r'(#expect\(checked\.boundaries\.count == )\d+(\))'
+)
+SWIFT_INPUT_COUNT_PIN = (
+    r'(#expect\(checked\.boundaries\.flatMap\(\\\.inputs\)\.count == )\d+(\))'
+)
+SWIFT_DISTINCT_PATH_COUNT_PIN = (
+    r'(#expect\(Set\(checked\.boundaries\.flatMap\(\\\.inputs\)'
+    r'\.map\(\\\.path\)\)\.count == )\d+(\))'
+)
+CSHARP_BOUNDARY_COUNT_PIN = (
+    r'(Assert\.Equal\()\d+(,\s*checkedBoundary\.RootElement'
+    r'\.GetProperty\("boundaries"\)\.GetArrayLength\(\)\);)'
+)
+PYTHON_BOUNDARY_COUNT_PIN = (
+    r'(self\.assertEqual\(summary\["repository_source_boundary_count"\], )\d+(\))'
+)
+PYTHON_INPUT_COUNT_PIN = (
+    r'(self\.assertEqual\(summary\["repository_source_input_count"\], )\d+(\))'
+)
+NATIVE_COUNT_PINS: tuple[tuple[Path, str, str], ...] = (
+    (
+        Path(
+            "code/programs/swift/build-tool/Tests/BuildToolCoreTests/HasherTests.swift"
+        ),
+        SWIFT_BOUNDARY_COUNT_PIN,
+        "boundary_count",
+    ),
+    (
+        Path(
+            "code/programs/swift/build-tool/Tests/BuildToolCoreTests/HasherTests.swift"
+        ),
+        SWIFT_INPUT_COUNT_PIN,
+        "input_count",
+    ),
+    (
+        Path(
+            "code/programs/swift/build-tool/Tests/BuildToolCoreTests/HasherTests.swift"
+        ),
+        SWIFT_DISTINCT_PATH_COUNT_PIN,
+        "distinct_path_count",
+    ),
+    (
+        Path(
+            "code/programs/dotnet/build-tool-csharp/tests/BuildTool.CSharp.Tests/"
+            "HasherConformanceTests.cs"
+        ),
+        CSHARP_BOUNDARY_COUNT_PIN,
+        "boundary_count",
+    ),
+    (PYTHON_TEST_PATH, PYTHON_BOUNDARY_COUNT_PIN, "boundary_count"),
+    (PYTHON_TEST_PATH, PYTHON_INPUT_COUNT_PIN, "input_count"),
 )
 
 #: The directories scanned for *unregistered* copies of a stale digest.  Every
@@ -907,8 +968,8 @@ def plan(
             f"{CASES_DIR}: no case fixture pins registry_sha256; unexpected"
         )
 
-    # 7. Counts the Python test pins: one four-line dict, anchored on the
-    #    `self.assertEqual(summary, {...})` that precedes the digest assertion.
+    # 7. Counts in the Python producer-test pin: one four-line dict, anchored
+    #    on the `self.assertEqual(summary, {...})` before the digest assertion.
     test_text = replace_exactly_once(
         PYTHON_TEST_PATH,
         current_text(PYTHON_TEST_PATH),
@@ -917,6 +978,29 @@ def plan(
         r"\g<4>{authorization_count}\g<5>".format(**summary),
     )
     targets[PYTHON_TEST_PATH] = test_text
+
+    # 7b. Every other literal test-count assertion describing this canonical
+    #     model is also a producer-owned output.  Keep the assertions literal
+    #     so each language independently checks its decoded production table;
+    #     derive their values from the same validated desired document.
+    native_counts = {
+        "boundary_count": summary["boundary_count"],
+        "input_count": summary["input_count"],
+        "distinct_path_count": len(
+            {
+                entry["path"]
+                for boundary in desired["boundaries"]
+                for entry in boundary["inputs"]
+            }
+        ),
+    }
+    for path, pattern, metric in NATIVE_COUNT_PINS:
+        replacement = r"\g<1>{value}\g<2>".format(
+            value=native_counts[metric]
+        )
+        targets[path] = replace_exactly_once(
+            path, current_text(path), pattern, replacement
+        )
 
     # 8. Safety net.  A digest that is being replaced must not survive
     #    anywhere: not in a second place inside a file we rewrite (another key

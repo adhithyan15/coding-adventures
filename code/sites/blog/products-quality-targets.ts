@@ -164,7 +164,7 @@ export const productsTargets: readonly QualityTarget[] = [
     //   + response headers (< 1 KiB) + 3 KiB for edits to the shared shell and CSS
     //   = 48 KiB. The worst case measured 42.7 KB and the real page 38.5 KB on
     //   2026-12-13 (it was 65.8 KB on 2026-12-12 with count caps alone, which forced
-    //   the ceiling from 48 to 64 KiB and then a proposed 80 KiB).
+    //   the ceiling from 48 to 64 KiB (#21117) and then to 80 KiB (#21266)).
     // products-quality-targets.test.ts keeps this ceiling above the bound.
     { id: "factory-now-building", path: "factory/now-building", total: 48 * 1024, selectors: ["main#main section#now-building ul.recent", "main#main ul.stats"], text: 3_000 },
     { id: "factory-lessons", path: "factory/lessons", total: 128 * 1024, selectors: ["main#main section#recent ol.recent", "main#main section#categories table", "main#main ol.lessons li.lesson"], text: 4_000 },

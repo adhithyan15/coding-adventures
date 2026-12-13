@@ -13,7 +13,7 @@
  * item count alone (8 changes per product line, 25 backlog rows, 30 open PRs)
  * did not bound the page: one merged change named 26 spec files and 9 products,
  * and that single row cost 3.5 KB.  The page-weight ceiling kept having to be
- * raised (48 -> 64 KiB, then a proposed 80 KiB) and every overflow failed the
+ * raised (48 -> 64 -> 80 KiB) and every overflow failed the
  * next pull request that rebuilt the products site.
  *
  * ## The three layers

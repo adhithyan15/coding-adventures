@@ -1,5 +1,5 @@
 - Lowered the `factory-now-building` byte ceiling in `products-quality-targets.ts`
-  from 64 KiB to 48 KiB. The products site now bounds the page by construction
+  from 80 KiB (#21266) to 48 KiB. The products site now bounds the page by construction
   (`code/sites/products/now-building-budget.ts`): 32 KiB of list rows plus at
   most 12 KiB of chrome gives a 44 KiB document bound, proved on hostile input
   by the products test `now-building-size.test.ts`; the ceiling adds under

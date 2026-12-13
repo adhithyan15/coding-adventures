@@ -9,7 +9,7 @@ list. Its lists were capped by count (8 changes per product line, 25 backlog
 rows, 30 open PRs), so it looked bounded, but each row's size was not: one
 merged change named 26 spec files and 9 products and rendered as a 3.5 KB row.
 The page-weight ceiling in `code/sites/blog/products-quality-targets.ts` was
-raised from 48 to 64 KiB, then 80 KiB was proposed, and every overflow failed
+raised from 48 to 64 KiB and then to 80 KiB, and every overflow failed
 whichever unrelated PR next rebuilt the products site.
 
 The fix bounds the page by construction (`code/sites/products/now-building-budget.ts`):
