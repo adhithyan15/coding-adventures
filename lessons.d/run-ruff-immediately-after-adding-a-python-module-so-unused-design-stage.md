@@ -40,3 +40,7 @@ member-role loop variable and captured a loop-specific refusal entry in a
 context-manager closure. Focused Ruff caught both. Give directory labels and
 member roles distinct names and bind each closure's loop value explicitly;
 do not rely on today's immediate execution to preserve a future delayed test.
+
+The installed statement tests copied a base64 import while their final drift
+checks changed only recorded hashes. Focused lint caught that stale dependency;
+remove it before broader validation instead of adding an artificial use.
