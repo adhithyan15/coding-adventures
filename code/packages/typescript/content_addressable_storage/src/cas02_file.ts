@@ -6,7 +6,8 @@
  * hard-links it to the final name without replacing an existing entry;
  * only the adapter's own temporary is ever removed. The root must already
  * exist as a real directory — no implicit ancestors, no environment-derived
- * root. Reads are bounded: at most max+1 bytes are ever buffered.
+ * root. Reads are bounded: bytes past max+1 trip the bound (buffering
+ * adds one 64 KiB window on top of the counted bytes).
  *
  * Symlinks at the object and namespace positions are refused. Opens use
  * O_NOFOLLOW|O_NONBLOCK where the platform offers them (zero where it does
@@ -106,10 +107,24 @@ export class FileBackend implements ObjectBackend {
         throw new BackendError("namespace", `namespace creation failed: ${messageOf(error)}`);
       }
     }
+    if (this.checkedNamespace(dir) === null) {
+      throw new BackendError("namespace", "namespace is unavailable");
+    }
+    return dir;
+  }
+
+  /**
+   * Refuse symlinked namespaces without creating anything. Missing
+   * namespaces report null so reads map them to MissingObject.
+   */
+  private checkedNamespace(dir: string): string | null {
     let info: fs.Stats;
     try {
       info = fs.lstatSync(dir);
     } catch (error) {
+      if (isErrno(error, "ENOENT")) {
+        return null;
+      }
       throw new BackendError("namespace", `namespace is unavailable: ${messageOf(error)}`);
     }
     if (!info.isDirectory() || info.isSymbolicLink()) {
@@ -140,22 +155,34 @@ export class FileBackend implements ObjectBackend {
       }
       throw new BackendError("read", `object open failed: ${messageOf(error)}`);
     }
+    let opened: fs.Stats;
     try {
-      const opened = fs.fstatSync(fd);
+      opened = fs.fstatSync(fd);
+    } catch (error) {
+      throw new BackendError("read", `object stat failed: ${messageOf(error)}`);
+    }
+    try {
       if (!opened.isFile()) {
         throw new BackendError("read", "object is not a regular file");
       }
+      // Copy each chunk out of the reused window: subarray() is a view,
+      // and the next readSync would overwrite earlier chunks.
       const chunks: Buffer[] = [];
       let total = 0;
       const buf = Buffer.alloc(Math.min(65536, this.maxBytes + 1));
-      for (;;) {
-        const n = fs.readSync(fd, buf, 0, buf.length, null);
-        if (n === 0) break;
-        chunks.push(buf.subarray(0, n));
-        total += n;
-        if (total > this.maxBytes) {
-          throw new ObjectTooLarge(total, this.maxBytes);
+      try {
+        for (;;) {
+          const n = fs.readSync(fd, buf, 0, buf.length, null);
+          if (n === 0) break;
+          chunks.push(Buffer.from(buf.subarray(0, n)));
+          total += n;
+          if (total > this.maxBytes) {
+            throw new ObjectTooLarge(total, this.maxBytes);
+          }
         }
+      } catch (error) {
+        if (error instanceof ObjectTooLarge) throw error;
+        throw new BackendError("read", `object read failed: ${messageOf(error)}`);
       }
       return { found: true, data: Buffer.concat(chunks) };
     } finally {
@@ -168,8 +195,14 @@ export class FileBackend implements ObjectBackend {
   }
 
   read(address: Digest): Uint8Array {
-    const target = path.join(this.liveRoot(), address.algorithm, address.hex);
-    const result = this.readFile(target);
+    const root = this.liveRoot();
+    const namespace = path.join(root, address.algorithm);
+    // Symlinked namespaces refuse on reads exactly as on puts; a missing
+    // namespace simply holds no objects. Reads never create directories.
+    if (this.checkedNamespace(namespace) === null) {
+      throw new MissingObject(address);
+    }
+    const result = this.readFile(path.join(namespace, address.hex));
     if (!result.found) {
       throw new MissingObject(address);
     }
@@ -197,7 +230,7 @@ export class FileBackend implements ObjectBackend {
         throw new BackendError("put_if_absent", `object staging failed: ${messageOf(error)}`);
       }
       try {
-        fs.writeSync(fd, data);
+        writeAll(fd, data);
         fs.fsyncSync(fd);
       } catch (error) {
         closeQuiet(fd);
@@ -229,6 +262,18 @@ export class FileBackend implements ObjectBackend {
       return data.slice();
     }
     throw new BackendError("put_if_absent", "could not stage object after 64 attempts");
+  }
+}
+
+/** Write every byte: a short write must never link a truncated object. */
+function writeAll(fd: number, data: Uint8Array): void {
+  let offset = 0;
+  while (offset < data.length) {
+    const written = fs.writeSync(fd, data, offset);
+    if (written === 0) {
+      throw new Error("short write with no progress");
+    }
+    offset += written;
   }
 }
 

@@ -7,10 +7,12 @@
  * This module imports nothing: no filesystem, no legacy adapters, no
  * environment.
  *
- * TypeScript translations of the profile: bytes are `Uint8Array`, copied
- * defensively on every boundary crossing; missing reads throw
- * `MissingObject`; a throwing hash provider propagates as a host bug
- * (never converted into a typed error).
+ * TypeScript translations of the profile: bytes are `Uint8Array`;
+ * `Digest`, `MemoryBackend` and `FileBackend` copy defensively on every
+ * boundary crossing, and the facade returns the backend's verified bytes
+ * as-is (custom backends must uphold the copy discipline); missing reads
+ * throw `MissingObject`; a throwing hash provider propagates as a host
+ * bug (never converted into a typed error).
  */
 
 /** Invalid address, algorithm, payload or provider output. */

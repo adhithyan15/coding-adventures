@@ -220,6 +220,31 @@ describe("FileBackend", () => {
     expect(error.message).toContain("64 attempts");
   });
 
+  it("round-trips objects larger than one read chunk", () => {
+    // 200 KiB varying per 64 KiB chunk: chunk views aliased to one reused
+    // buffer corrupt exactly this shape. (The pattern must NOT repeat
+    // every 64 KiB — a 64 KiB-periodic payload reads back identical even
+    // when corrupted, hiding the bug.)
+    const size = 200 * 1024;
+    const payload = new Uint8Array(size);
+    for (let i = 0; i < size; i++) {
+      payload[i] = ((i >> 16) ^ i) & 0xff;
+    }
+    const { facade } = fileFacade(scratch(), 1 << 20);
+    const address = facade.put(payload);
+    expect(facade.get(address)).toEqual(payload);
+  });
+
+  it("refuses symlinked namespaces on reads too", () => {
+    const root = scratch();
+    const backend = FileBackend.create(root, 1 << 20);
+    const outside = scratch();
+    fs.writeFileSync(path.join(outside, "planted"), enc.encode("OUTSIDE-BYTES"));
+    fs.symlinkSync(outside, path.join(root, "sha256"));
+    const address = Digest.create("sha256", new Uint8Array(32).fill(0x11));
+    expectThrowType(() => backend.read(address), BackendError);
+  });
+
   it("reads small objects under a huge bound", () => {
     const backend = FileBackend.create(scratch(), Number.MAX_SAFE_INTEGER);
     const address = Digest.create("sha256", new Uint8Array(32).fill(0x0d));
@@ -276,7 +301,12 @@ interface AddressVector {
 }
 
 function loadAddressVectors(): AddressVector[] {
-  const url = new URL("../../../specs/fixtures/cas-addresses-v1/vectors.json", import.meta.url);
+  // Five levels up from dist-test/tests/ to the repo root (the sha512
+  // lane's convention); the count log below proves the gate really ran.
+  const url = new URL(
+    "../../../../../specs/fixtures/cas-addresses-v1/vectors.json",
+    import.meta.url,
+  );
   let raw: string;
   try {
     raw = fs.readFileSync(url, "utf8");
@@ -290,6 +320,7 @@ function loadAddressVectors(): AddressVector[] {
   }
   const family = JSON.parse(raw) as { vectors: AddressVector[] };
   if (family.vectors.length === 0) throw new Error("no vectors in family");
+  console.log(`conformance: ${family.vectors.length} vectors`);
   return family.vectors;
 }
 
