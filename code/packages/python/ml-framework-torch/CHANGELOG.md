@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+- **Bootstrap header admission** — Admit only the canonical dependency-step name and pinned plain run command, ignoring comments/blanks. Reject quoted/encoded conditions, aliases/merges, duplicate and unexpected header fields through the independent registered observer.
+
 - **Composable model guards** — Dispatch failure controls by the four required named payloads, permit independent additional model steps, and enforce exact normalization commands/helper environment. Reject masked dependency bootstrap commands; retain compatibility and suppression RED evidence.
 
 - **Normalization guard dependency** — Pin the required metadata guard's CI-only PyYAML dependency and qualify its actual catalogue entry in an isolated declared-dependency environment.

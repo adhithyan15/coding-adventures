@@ -37,20 +37,22 @@ class TorchEmbeddingWarrantCIGateTests(unittest.TestCase):
 
     def test_normalization_guard_declares_yaml_dependency(self) -> None:
         contracts = job(self.ci, "contracts")
+        marker = "      - name: Install Python contract dependencies\n"
+        self.assertEqual(contracts.count(marker), 1, "bootstrap needs its unique canonical name")
         dependency_step = contracts.split(
-            "      - name: Install Python contract dependencies\n", 1
+            marker, 1
         )[1].split("\n      - name:", 1)[0]
-        self.assertNotIn("        if:", dependency_step)
-        self.assertNotIn("continue-on-error", dependency_step)
-        self.assertIn(
-            "run: python3 -m pip install --disable-pip-version-check --quiet "
-            "jsonschema==4.26.0 PyYAML==6.0.3", dependency_step
-        )
+        # Whitelist the entire logical mapping, including fields after run.
+        # Ignore only whole-line comments/blank lines between named steps;
+        # quoted/encoded keys, aliases, merges and duplicates remain visible.
+        logical_lines = [line for line in (marker + dependency_step).splitlines()
+                         if line.strip() and not line.lstrip().startswith("#")]
         self.assertEqual(
-            re.findall(r"(?m)^        run: (.*)$", dependency_step),
-            [("python3 -m pip install --disable-pip-version-check --quiet "
+            logical_lines,
+            [marker.rstrip("\n"),
+             ("        run: python3 -m pip install --disable-pip-version-check --quiet "
               "jsonschema==4.26.0 PyYAML==6.0.3")],
-            "declared bootstrap must be one plain command without failure masking",
+            "bootstrap accepts only its canonical name and plain pinned run command",
         )
         self.assertLess(contracts.index("Install Python contract dependencies"),
                         contracts.index("Verify repo-wide metadata contracts"))
