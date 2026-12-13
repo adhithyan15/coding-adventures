@@ -1,0 +1,11 @@
+{
+  "schema_version": "ver24-effect-cert-v1",
+  "package": "rust/hnl-verilog",
+  "source_digest": "12e5ae9dc8aeec916e02fd0acc2f052dd035e52baacf1b1fc1a33aa81f4722c9",
+  "manifest_digest": "2269285c533c24b7f9a8dc0696096f0286c601414b5f18d3de473a960e8ba466",
+  "declared_effects": [],
+  "entry_points": [],
+  "unconditional_roots": [],
+  "banned_construct_exceptions": [],
+  "label": "proved"
+}
