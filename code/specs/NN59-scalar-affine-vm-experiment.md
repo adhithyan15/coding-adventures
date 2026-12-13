@@ -1267,6 +1267,13 @@ CWE-20/22/400 checks are bounded protocol/path/resource tests, not general CWE,
 source/SAT/OS-confinement proof. Actual producer, authenticated service truth,
 publisher, payload re-download, Forme and CI remain separate incomplete gates.
 
+### Capability-adopter dependency
+
+[#21360](https://github.com/adhithyan15/coding-adventures/issues/21360) and
+[NN59a](NN59a-release-read-capability-adopter.md) specify the consumer identity,
+effect closure and future denial obligations. Live binding remains blocked;
+this spec-only contract grants no net/DNS/time authority or runtime pass.
+
 ## Non-goals and limits
 
 This contract does not add a general experiment framework, multiple tasks,

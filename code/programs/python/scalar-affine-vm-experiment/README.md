@@ -221,3 +221,10 @@ on a separately reviewed scoped capability profile and backend qualification;
 explicit Python callbacks/manual URL checks are not a sandbox. Existing19/4
 Warrant suites do not model the network protocol; source/SAT/CWE proof remains
 incomplete. Tests use fake transports/openers and mechanical envelopes only.
+
+The blocked adopter contract is specified in
+[NN59a](../../../specs/NN59a-release-read-capability-adopter.md) under
+[#21360](https://github.com/adhithyan15/coding-adventures/issues/21360).
+It defines future backend-identity/closure denials without granting authority
+or implementing a qualification gate. Actual Python emitter/effect/DNS broker/
+confinement support remains missing; #21007 is TypeScript-only related work.

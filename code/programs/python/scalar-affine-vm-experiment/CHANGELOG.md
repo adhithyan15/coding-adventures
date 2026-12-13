@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Specify the blocked #21360 release-read adopter identity, native/effect
+  closure and future Unsupported/denial matrix in NN59a. No backend, grant,
+  manifest, generated code, test or runtime qualification changes.
+
 - Add a closed injected metadata-read protocol and fixed anonymous HTTPS app
   binding with mocked qualification only. Bound body/JSON/observed request
   budgets, dedicated asset pages and drift checks; live capability-profile,
