@@ -25,7 +25,7 @@
       "category": "stdout",
       "action": "write",
       "target": "*",
-      "justification": "The CLI prints its version and verification results."
+      "justification": "The CLI prints its version and verification results. Explicit native receipt version 2 prints bounded canonical audit identities after the existing success/cleanup/publication decision; no raw source, argv, environment, configuration or absolute host path is printed."
     },
     {
       "category": "proc",
@@ -44,6 +44,12 @@
       "action": "write",
       "target": "OS temp directory",
       "justification": "The Local Host creates a private work directory under the OS temp dir."
+    },
+    {
+      "category": "fs",
+      "action": "read",
+      "target": "already-held creation descriptors for original source and transferred product files in this invocation's private native build/test workspaces",
+      "justification": "Only the opt-in native snapshot projector observes regular-file type and initial mode with fstat after successful writing and before closing the exact creation descriptor. It never reopens a source/test pathname or reads ambient umask. The portable nativecapture core receives value facts and requests no host service; the scoped manual native bridge is not generated enforcement or an OS sandbox."
     },
     {
       "category": "fs",

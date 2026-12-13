@@ -21,6 +21,15 @@ call-site proof obligations for annotated parameters (`(Int 0 128)`,
 | Non-exhaustive match | `non-exhaustive match on union 'Expr': unmatched variants: 'NameRef'` |
 | Refinement violation (TW05-C) | `refinement error: argument 0 to 'ascii-info' violates annotation: value 200 violates (Int 0 128)` |
 | Refinement unknown in strict mode | `refinement error: argument 0 to 'ascii-info' cannot be proven to satisfy annotation (strict mode)` |
+| Direct-call base-kind mismatch (LANG86) | `type mismatch in call to 'needs-int': argument 1 has kind Bool, expected Int` |
+| Unknown actual at concrete direct formal | Strict error / lenient warning (`Any` actual is unresolved at the checked boundary) |
+
+LANG86 checks direct named calls to same-program top-level functions. Explicit
+`Any` and unannotated formals opt out; a concrete formal with an `Any` actual
+uses the strict/lenient boundary policy in LANG49. Refined formals continue to
+use only the TW05-C proof checker. A `fn` formal checks only that the actual is
+a function value; it does not check higher-order argument or return signatures.
+Imported/indirect calls and function return kinds are outside this increment.
 
 ## Typed modes
 

@@ -45,6 +45,8 @@ import math
 import re
 import sys
 
+REQUIRED_SUBTESTS = ("TestSandboxNativeBuildCheck/captured-static-tool",)
+
 REQUIRED = (
     "TestSandboxIdentityAndPrivileges",
     "TestSandboxFilesystem",
@@ -302,7 +304,7 @@ def check(lines: list[str]) -> list[str]:
         action = event.get("Action")
         if test and action in FINAL:
             final[test] = action
-    for name in REQUIRED:
+    for name in (*REQUIRED, *REQUIRED_SUBTESTS):
         outcome = final.get(name)
         if outcome is None:
             problems.append(f"{name}: did not run")
@@ -311,7 +313,7 @@ def check(lines: list[str]) -> list[str]:
     for name, outcome in sorted(final.items()):
         if outcome == "skip":
             problems.append(f"{name}: skipped (a required sandbox run may not skip)")
-        elif outcome == "fail" and name not in REQUIRED:
+        elif outcome == "fail" and name not in (*REQUIRED, *REQUIRED_SUBTESTS):
             problems.append(f"{name}: fail")
         if "/" not in name and "Sandbox" in name and name not in REQUIRED:
             problems.append(f"{name}: a sandbox test that assert_sandbox_tests.py does not name")
@@ -591,7 +593,7 @@ def main(argv: list[str]) -> int:
         print(f"::error::{printable(problem)}")
     if problems:
         return 1
-    print(f"all {len(REQUIRED)} sandbox tests ran and passed, none skipped")
+    print(f"all {len(REQUIRED)} sandbox tests and {len(REQUIRED_SUBTESTS)} required subtests ran and passed, none skipped")
     return 0
 
 

@@ -8,7 +8,7 @@ then tiny reusable implementations in later pieces.
 
 | # | Year | Paper | State |
 |---|------|-------|-------|
-| 1 | 1936 | Turing, On Computable Numbers | piece 1 (execution PR to follow) |
+| 1 | 1936 | Turing, On Computable Numbers | [noted](./1936-01-turing-computable-numbers.md) |
 | 2 | 1965 | Corbato and Vyssotsky, Multics overview | queued (paper read 12-12) |
 | 3 | 1973 | Hewitt et al., Actor formalism | queued |
 | 4 | 1984 | Birrell and Nelson, Implementing RPCs | queued |
