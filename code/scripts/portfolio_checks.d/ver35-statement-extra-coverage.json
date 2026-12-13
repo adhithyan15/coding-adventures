@@ -1,0 +1,6 @@
+{
+  "description": "VER35dd owned original22 plus3extra production/3instrumented roots: strict old-role re-admission, retained sources/native roles, own-policy witnesses, copied staged catalogs/finite peers and new closed profile schema; opaque/unmeasured/unqualified only.",
+  "commands": [
+    ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_ver35_statement_extra_coverage.py"]
+  ]
+}

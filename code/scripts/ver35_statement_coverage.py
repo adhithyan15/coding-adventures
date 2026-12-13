@@ -62,9 +62,9 @@ def _reference(reference, source):
     return original
 
 
-def _case(result, case):
+def _admit_case(result, case, *, schema, mode):
     if (type(result) is not dict or set(result) != {"schema", "capture_mode", "image", "tools", "cases", "invocations", "coverage_profiles"}
-            or result["schema"] != SCHEMA or result["capture_mode"] != MODE
+            or result["schema"] != schema or result["capture_mode"] != mode
             or set(result["cases"]) != {case} or result["invocations"] != {case: list(compiler._profile_argv(case))}
             or set(result["coverage_profiles"]) != {case}):
         raise StatementCoverageError("statement coverage runtime fields differ")
@@ -77,6 +77,12 @@ def _case(result, case):
             or compiler._case(case, values) != row
             or CoverageFrame(*values, profile).describe() != captured["diagnostic"]):
         raise StatementCoverageError("statement coverage packet or opaque profile differs")
+
+
+def _case(result, case):
+    # Preserve the original closed role; another owner must name its own
+    # explicit schema/mode at the private data-only admission seam.
+    _admit_case(result, case, schema=SCHEMA, mode=MODE)
 
 
 def probe_statement_coverage(*, toolchain, metadata_pins, support_pins, source_bundle_sha256, docker=None):
