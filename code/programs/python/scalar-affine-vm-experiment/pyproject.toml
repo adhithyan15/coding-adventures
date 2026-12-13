@@ -1,0 +1,26 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "coding-adventures-scalar-affine-vm-experiment"
+version = "0.1.0"
+description = "Reproducible bounded scalar-affine Neural Graph VM lifecycle"
+requires-python = ">=3.12"
+license = "MIT"
+authors = [{ name = "Adhithya Rajasekaran" }]
+readme = "README.md"
+dependencies = [
+  "coding-adventures-neural-graph-vm",
+  "coding-adventures-neural-network",
+  "coding-adventures-multi-directed-graph",
+]
+
+[project.scripts]
+scalar-affine-vm-experiment = "scalar_affine_vm_experiment.cli:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/scalar_affine_vm_experiment"]
+
+[tool.ruff]
+line-length = 160

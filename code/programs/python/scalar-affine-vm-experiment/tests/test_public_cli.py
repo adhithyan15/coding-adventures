@@ -34,11 +34,7 @@ def _source_inventory() -> list[dict[str, str]]:
     }
     app_src = APP_ROOT / "src"
     if app_src.exists():
-        paths.update(
-            path.relative_to(REPO_ROOT).as_posix()
-            for path in app_src.rglob("*.py")
-            if "__pycache__" not in path.parts
-        )
+        paths.update(path.relative_to(REPO_ROOT).as_posix() for path in app_src.rglob("*.py") if "__pycache__" not in path.parts)
     if not any(path.startswith("code/programs/python/scalar-affine-vm-experiment/src/") for path in paths):
         paths.add("code/programs/python/scalar-affine-vm-experiment/src/scalar_affine_vm_experiment/__main__.py")
 
@@ -94,9 +90,7 @@ def _environment() -> dict[str, str]:
         REPO_ROOT / "code/packages/python/test-bootstrap/src",
     )
     prior = env.get("PYTHONPATH")
-    env["PYTHONPATH"] = os.pathsep.join(
-        [*(str(path) for path in source_paths), *([prior] if prior else [])]
-    )
+    env["PYTHONPATH"] = os.pathsep.join([*(str(path) for path in source_paths), *([prior] if prior else [])])
     return env
 
 
@@ -187,9 +181,7 @@ class PublicLifecycleCliTests(unittest.TestCase):
         if mutate_first_update:
             env["NN59_TEST_MUTATE_FIRST_UPDATE"] = "1"
         command = (
-            [sys.executable, str(TEST_ROOT / "instrumented_cli.py"), *argv]
-            if instrumented
-            else [sys.executable, "-m", "scalar_affine_vm_experiment", *argv]
+            [sys.executable, str(TEST_ROOT / "instrumented_cli.py"), *argv] if instrumented else [sys.executable, "-m", "scalar_affine_vm_experiment", *argv]
         )
         result = subprocess.run(
             command,
@@ -216,8 +208,7 @@ class PublicLifecycleCliTests(unittest.TestCase):
         self.assertEqual(
             result.returncode,
             0,
-            f"public CLI {action} failed (exit {result.returncode})\n"
-            f"stdout:\n{result.stdout}\nstderr:\n{result.stderr}",
+            f"public CLI {action} failed (exit {result.returncode})\nstdout:\n{result.stdout}\nstderr:\n{result.stderr}",
         )
 
     def _train(self, run_id: str, *extra: str, instrumented: bool = False, mutant: bool = False, update_mutant: bool = False):
@@ -276,9 +267,7 @@ class PublicLifecycleCliTests(unittest.TestCase):
         self.assertEqual(checkpoint["next_step"], 137)
         self.assertEqual(len(checkpoint["completed_epoch_prefix"]), 34)
         self.assertEqual(checkpoint["partial_epoch_accumulator"]["sample_count"], 1)
-        prefix_result, prefix_calls = self._train(
-            "prefix-137", "--checkpoint-at", "137", instrumented=True
-        )
+        prefix_result, prefix_calls = self._train("prefix-137", "--checkpoint-at", "137", instrumented=True)
         self._require_success(prefix_result, "instrumented 137-step prefix")
         self.assertEqual(len(prefix_calls), 137)
         self.assertEqual(
@@ -419,12 +408,7 @@ class PublicLifecycleCliTests(unittest.TestCase):
         expected_scores = [float(weight * x + bias) for x in (-3, 3)]
         mutant_scores = [result["score"] for result in mutant_output["results"]]
         self.assertNotEqual(mutant_scores, expected_scores)
-        self.assertTrue(
-            all(
-                abs(actual - expected) > 1e-12
-                for actual, expected in zip(mutant_scores, expected_scores, strict=True)
-            )
-        )
+        self.assertTrue(all(abs(actual - expected) > 1e-12 for actual, expected in zip(mutant_scores, expected_scores, strict=True)))
         self.assertTrue(
             all(
                 any(edge["id"] == "00-weight" and edge["weight"] == state["parameters"]["weight"] + 0.5 for edge in forward["edges"])
@@ -459,17 +443,10 @@ class PublicLifecycleCliTests(unittest.TestCase):
         result, calls = self._train("mutant-run", instrumented=True, mutant=True)
         self._require_success(result, "mutated train")
         self.assertEqual(calls[0]["target"], 0.0)
-        mutant_state = json.loads(
-            (self.run_root / "mutant-run" / "vm-state.json").read_text(encoding="utf-8")
-        )
+        mutant_state = json.loads((self.run_root / "mutant-run" / "vm-state.json").read_text(encoding="utf-8"))
         expected_weight, expected_bias = _fraction_state(400)
-        self.assertNotAlmostEqual(
-            mutant_state["parameters"]["weight"], float(expected_weight), delta=1e-12
-        )
-        self.assertNotAlmostEqual(
-            mutant_state["parameters"]["bias"], float(expected_bias), delta=1e-12
-        )
-
+        self.assertNotAlmostEqual(mutant_state["parameters"]["weight"], float(expected_weight), delta=1e-12)
+        self.assertNotAlmostEqual(mutant_state["parameters"]["bias"], float(expected_bias), delta=1e-12)
 
     def test_wrong_vm_update_mutant_fails_independent_fraction_state_oracle(self) -> None:
         result, calls = self._train("wrong-update", instrumented=True, update_mutant=True)

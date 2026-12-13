@@ -3,17 +3,294 @@
   "version": 1,
   "package": "python/scalar-affine-vm-experiment",
   "capabilities": [
-    {"category":"fs","action":"read","target":"code/datasets/scalar-threshold-v1/rows.jsonl","justification":"The train and resume CLI modes read the one fixed bounded dataset fixture."},
-    {"category":"fs","action":"read","target":"code/programs/python/scalar-affine-vm-experiment/run-config.json","justification":"The train and resume CLI modes read the fixed bounded schedule and digest configuration."},
-    {"category":"fs","action":"read","target":"code/programs/python/scalar-affine-vm-experiment/graph.json","justification":"Training and inference validate the fixed four-node NN58 graph."},
-    {"category":"fs","action":"read","target":"runs/*/resume-checkpoint.json","justification":"Resume reads only the selected source run checkpoint."},
-    {"category":"fs","action":"read","target":"bundle/{graph.json,vm-state.json,inventory.json}","justification":"Offline inference reads the exact three bounded bundle files."},
-    {"category":"fs","action":"read","target":"inference-input.json","justification":"Offline inference reads the caller-selected bounded input artifact."},
-    {"category":"fs","action":"create","target":"runs/*","justification":"Train and resume exclusively create a new run directory."},
-    {"category":"fs","action":"create","target":"runs/*/{dataset.jsonl,run-config.json,graph.json,resume-checkpoint.json,instruction-trace.json,vm-state.json,inventory.json,inference-input.json,inference-output.json,run_receipt.json}","justification":"The run writes only its fixed allowlisted payload names with exclusive creation; the receipt is published last."},
-    {"category":"fs","action":"create","target":"inference-output-root/inference-output.json","justification":"Inference exclusively creates one bounded result artifact."},
-    {"category":"fs","action":"write","target":"runs/*/*","justification":"The CLI writes bytes into newly created files within one exclusive run directory."},
-    {"category":"fs","action":"write","target":"inference-output-root/inference-output.json","justification":"The CLI writes one newly created offline inference result."}
+    {
+      "category": "fs",
+      "action": "read",
+      "target": "code/datasets/scalar-threshold-v1/rows.jsonl",
+      "justification": "Train/resume read this one fixed bounded input, with no sibling or directory listing grant."
+    },
+    {
+      "category": "fs",
+      "action": "read",
+      "target": "code/programs/python/scalar-affine-vm-experiment/run-config.json",
+      "justification": "Train/resume read this one fixed bounded input, with no sibling or directory listing grant."
+    },
+    {
+      "category": "fs",
+      "action": "read",
+      "target": "code/programs/python/scalar-affine-vm-experiment/graph.json",
+      "justification": "Train/resume read this one fixed bounded input, with no sibling or directory listing grant."
+    },
+    {
+      "category": "fs",
+      "action": "read",
+      "target": "runs/<selected-source-run-id>/resume-checkpoint.json",
+      "justification": "Resume binds the explicit validated source ID to exactly this bounded checkpoint."
+    },
+    {
+      "category": "fs",
+      "action": "read",
+      "target": "selected-bundle/graph.json",
+      "justification": "Infer binds this exact member under one pinned selected bundle directory; no sibling reads."
+    },
+    {
+      "category": "fs",
+      "action": "read",
+      "target": "selected-bundle/vm-state.json",
+      "justification": "Infer binds this exact member under one pinned selected bundle directory; no sibling reads."
+    },
+    {
+      "category": "fs",
+      "action": "read",
+      "target": "selected-bundle/inventory.json",
+      "justification": "Infer binds this exact member under one pinned selected bundle directory; no sibling reads."
+    },
+    {
+      "category": "fs",
+      "action": "read",
+      "target": "selected-input/inference-input.json",
+      "justification": "Infer binds only the caller-selected bounded input file; its native basename is attenuated at binding."
+    },
+    {
+      "category": "fs",
+      "action": "create",
+      "target": "runs/<new-run-id>",
+      "justification": "Train/resume exclusively create this new 0700 child under the caller-selected existing run root."
+    },
+    {
+      "category": "fs",
+      "action": "create",
+      "target": "selected-inference-output-root",
+      "justification": "Infer exclusively creates this one new 0700 output directory under an existing selected parent."
+    },
+    {
+      "category": "fs",
+      "action": "create",
+      "target": "runs/<new-run-id>/dataset.jsonl",
+      "justification": "Only this allowlisted new payload is exclusively created, bounded-written and read back before receipt commit."
+    },
+    {
+      "category": "fs",
+      "action": "write",
+      "target": "runs/<new-run-id>/dataset.jsonl",
+      "justification": "Only this allowlisted new payload is exclusively created, bounded-written and read back before receipt commit."
+    },
+    {
+      "category": "fs",
+      "action": "read",
+      "target": "runs/<new-run-id>/dataset.jsonl",
+      "justification": "Only this allowlisted new payload is exclusively created, bounded-written and read back before receipt commit."
+    },
+    {
+      "category": "fs",
+      "action": "create",
+      "target": "runs/<new-run-id>/run-config.json",
+      "justification": "Only this allowlisted new payload is exclusively created, bounded-written and read back before receipt commit."
+    },
+    {
+      "category": "fs",
+      "action": "write",
+      "target": "runs/<new-run-id>/run-config.json",
+      "justification": "Only this allowlisted new payload is exclusively created, bounded-written and read back before receipt commit."
+    },
+    {
+      "category": "fs",
+      "action": "read",
+      "target": "runs/<new-run-id>/run-config.json",
+      "justification": "Only this allowlisted new payload is exclusively created, bounded-written and read back before receipt commit."
+    },
+    {
+      "category": "fs",
+      "action": "create",
+      "target": "runs/<new-run-id>/graph.json",
+      "justification": "Only this allowlisted new payload is exclusively created, bounded-written and read back before receipt commit."
+    },
+    {
+      "category": "fs",
+      "action": "write",
+      "target": "runs/<new-run-id>/graph.json",
+      "justification": "Only this allowlisted new payload is exclusively created, bounded-written and read back before receipt commit."
+    },
+    {
+      "category": "fs",
+      "action": "read",
+      "target": "runs/<new-run-id>/graph.json",
+      "justification": "Only this allowlisted new payload is exclusively created, bounded-written and read back before receipt commit."
+    },
+    {
+      "category": "fs",
+      "action": "create",
+      "target": "runs/<new-run-id>/resume-checkpoint.json",
+      "justification": "Only this allowlisted new payload is exclusively created, bounded-written and read back before receipt commit."
+    },
+    {
+      "category": "fs",
+      "action": "write",
+      "target": "runs/<new-run-id>/resume-checkpoint.json",
+      "justification": "Only this allowlisted new payload is exclusively created, bounded-written and read back before receipt commit."
+    },
+    {
+      "category": "fs",
+      "action": "read",
+      "target": "runs/<new-run-id>/resume-checkpoint.json",
+      "justification": "Only this allowlisted new payload is exclusively created, bounded-written and read back before receipt commit."
+    },
+    {
+      "category": "fs",
+      "action": "create",
+      "target": "runs/<new-run-id>/instruction-trace.json",
+      "justification": "Only this allowlisted new payload is exclusively created, bounded-written and read back before receipt commit."
+    },
+    {
+      "category": "fs",
+      "action": "write",
+      "target": "runs/<new-run-id>/instruction-trace.json",
+      "justification": "Only this allowlisted new payload is exclusively created, bounded-written and read back before receipt commit."
+    },
+    {
+      "category": "fs",
+      "action": "read",
+      "target": "runs/<new-run-id>/instruction-trace.json",
+      "justification": "Only this allowlisted new payload is exclusively created, bounded-written and read back before receipt commit."
+    },
+    {
+      "category": "fs",
+      "action": "create",
+      "target": "runs/<new-run-id>/vm-state.json",
+      "justification": "Only this allowlisted new payload is exclusively created, bounded-written and read back before receipt commit."
+    },
+    {
+      "category": "fs",
+      "action": "write",
+      "target": "runs/<new-run-id>/vm-state.json",
+      "justification": "Only this allowlisted new payload is exclusively created, bounded-written and read back before receipt commit."
+    },
+    {
+      "category": "fs",
+      "action": "read",
+      "target": "runs/<new-run-id>/vm-state.json",
+      "justification": "Only this allowlisted new payload is exclusively created, bounded-written and read back before receipt commit."
+    },
+    {
+      "category": "fs",
+      "action": "create",
+      "target": "runs/<new-run-id>/inventory.json",
+      "justification": "Only this allowlisted new payload is exclusively created, bounded-written and read back before receipt commit."
+    },
+    {
+      "category": "fs",
+      "action": "write",
+      "target": "runs/<new-run-id>/inventory.json",
+      "justification": "Only this allowlisted new payload is exclusively created, bounded-written and read back before receipt commit."
+    },
+    {
+      "category": "fs",
+      "action": "read",
+      "target": "runs/<new-run-id>/inventory.json",
+      "justification": "Only this allowlisted new payload is exclusively created, bounded-written and read back before receipt commit."
+    },
+    {
+      "category": "fs",
+      "action": "create",
+      "target": "runs/<new-run-id>/inference-input.json",
+      "justification": "Only this allowlisted new payload is exclusively created, bounded-written and read back before receipt commit."
+    },
+    {
+      "category": "fs",
+      "action": "write",
+      "target": "runs/<new-run-id>/inference-input.json",
+      "justification": "Only this allowlisted new payload is exclusively created, bounded-written and read back before receipt commit."
+    },
+    {
+      "category": "fs",
+      "action": "read",
+      "target": "runs/<new-run-id>/inference-input.json",
+      "justification": "Only this allowlisted new payload is exclusively created, bounded-written and read back before receipt commit."
+    },
+    {
+      "category": "fs",
+      "action": "create",
+      "target": "runs/<new-run-id>/inference-output.json",
+      "justification": "Only this allowlisted new payload is exclusively created, bounded-written and read back before receipt commit."
+    },
+    {
+      "category": "fs",
+      "action": "write",
+      "target": "runs/<new-run-id>/inference-output.json",
+      "justification": "Only this allowlisted new payload is exclusively created, bounded-written and read back before receipt commit."
+    },
+    {
+      "category": "fs",
+      "action": "read",
+      "target": "runs/<new-run-id>/inference-output.json",
+      "justification": "Only this allowlisted new payload is exclusively created, bounded-written and read back before receipt commit."
+    },
+    {
+      "category": "fs",
+      "action": "create",
+      "target": "runs/<new-run-id>/run_receipt.json",
+      "justification": "Successful same-directory no-replace link creates only this final receipt; never overwritten, written or deleted afterward."
+    },
+    {
+      "category": "fs",
+      "action": "create",
+      "target": "selected-inference-output-root/inference-output.json",
+      "justification": "Successful same-directory no-replace link creates only this final inference result; no postcommit mutation."
+    },
+    {
+      "category": "fs",
+      "action": "create",
+      "target": "runs/<new-run-id>/.nn59-private-stage-<payload-sha256-first16>.tmp",
+      "justification": "Exactly one deterministic exclusive private stage. Delete releases only its invocation-owned alias after identity confirmation, including when it aliases the accepted inode; no general delete(path)."
+    },
+    {
+      "category": "fs",
+      "action": "write",
+      "target": "runs/<new-run-id>/.nn59-private-stage-<payload-sha256-first16>.tmp",
+      "justification": "Exactly one deterministic exclusive private stage. Delete releases only its invocation-owned alias after identity confirmation, including when it aliases the accepted inode; no general delete(path)."
+    },
+    {
+      "category": "fs",
+      "action": "read",
+      "target": "runs/<new-run-id>/.nn59-private-stage-<payload-sha256-first16>.tmp",
+      "justification": "Exactly one deterministic exclusive private stage. Delete releases only its invocation-owned alias after identity confirmation, including when it aliases the accepted inode; no general delete(path)."
+    },
+    {
+      "category": "fs",
+      "action": "delete",
+      "target": "runs/<new-run-id>/.nn59-private-stage-<payload-sha256-first16>.tmp",
+      "justification": "Exactly one deterministic exclusive private stage. Delete releases only its invocation-owned alias after identity confirmation, including when it aliases the accepted inode; no general delete(path)."
+    },
+    {
+      "category": "fs",
+      "action": "create",
+      "target": "selected-inference-output-root/.nn59-private-stage-<payload-sha256-first16>.tmp",
+      "justification": "Exactly one deterministic exclusive private stage. Delete releases only its invocation-owned alias after identity confirmation, including when it aliases the accepted inode; no general delete(path)."
+    },
+    {
+      "category": "fs",
+      "action": "write",
+      "target": "selected-inference-output-root/.nn59-private-stage-<payload-sha256-first16>.tmp",
+      "justification": "Exactly one deterministic exclusive private stage. Delete releases only its invocation-owned alias after identity confirmation, including when it aliases the accepted inode; no general delete(path)."
+    },
+    {
+      "category": "fs",
+      "action": "read",
+      "target": "selected-inference-output-root/.nn59-private-stage-<payload-sha256-first16>.tmp",
+      "justification": "Exactly one deterministic exclusive private stage. Delete releases only its invocation-owned alias after identity confirmation, including when it aliases the accepted inode; no general delete(path)."
+    },
+    {
+      "category": "fs",
+      "action": "delete",
+      "target": "selected-inference-output-root/.nn59-private-stage-<payload-sha256-first16>.tmp",
+      "justification": "Exactly one deterministic exclusive private stage. Delete releases only its invocation-owned alias after identity confirmation, including when it aliases the accepted inode; no general delete(path)."
+    },
+    {
+      "category": "stdout",
+      "action": "write",
+      "target": "*",
+      "justification": "CLI writes status and bounded diagnostics to standard output/error. Broken output streams cannot revoke committed artifacts."
+    }
   ],
-  "justification": "Only the CLI adapter performs bounded reads and create-only writes. Pure lifecycle logic consumes byte strings and narrow operation results; it does not use ambient filesystem, process, clock, network, or random services. This manifest declares needed access but is not an OS sandbox claim."
+  "justification": "CLI-only native adapter; pure lifecycle accepts bytes. Angle-bracket resources are exact per-invocation logical bindings, not wildcard grants: validated IDs, selected roots/input and deterministic digest are bound once. Ancestor metadata opens only pin these selected resources and do not authorize listing or sibling payload access. Existing selected roots/parents are required; only their new output child is created. No clock, entropy, network, environment or process operation is required by application code. Python consumer-bound interface generation and independent effect-analysis support for this atomic owned-alias bridge are unsupported gaps; this manifest is a declaration and the private narrow bridge is hand-written, not generated, signed enforcement or OS confinement. Same-authority concurrent namespace mutation is excluded; no power-fail durability claim."
 }

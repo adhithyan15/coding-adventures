@@ -65,11 +65,7 @@ def record_compile(graph: object) -> object:
                 }
                 for edge in getattr(module, "edges", [])
             ],
-            "opcodes": [
-                instruction.op
-                for function in getattr(module, "functions", [])
-                for instruction in function.instructions
-            ],
+            "opcodes": [instruction.op for function in getattr(module, "functions", []) for instruction in function.instructions],
         }
     )
     return module
@@ -78,12 +74,7 @@ def record_compile(graph: object) -> object:
 def record_forward(module: object, inputs: dict[str, float]) -> dict[str, float]:
     executed_module = module
     if mutate_forward_weight:
-        changed_edges = [
-            replace(edge, weight=edge.weight + 0.5)
-            if edge.id == "00-weight"
-            else edge
-            for edge in getattr(module, "edges", [])
-        ]
+        changed_edges = [replace(edge, weight=edge.weight + 0.5) if edge.id == "00-weight" else edge for edge in getattr(module, "edges", [])]
         executed_module = replace(module, edges=changed_edges)
     outputs = original_forward(executed_module, inputs)
     forwards.append(
@@ -92,15 +83,8 @@ def record_forward(module: object, inputs: dict[str, float]) -> dict[str, float]
             "training_version": getattr(executed_module, "training_version", None),
             "inputs": dict(inputs),
             "outputs": dict(outputs),
-            "edges": [
-                {"id": edge.id, "weight": edge.weight}
-                for edge in getattr(executed_module, "edges", [])
-            ],
-            "opcodes": [
-                instruction.op
-                for function in getattr(executed_module, "functions", [])
-                for instruction in function.instructions
-            ],
+            "edges": [{"id": edge.id, "weight": edge.weight} for edge in getattr(executed_module, "edges", [])],
+            "opcodes": [instruction.op for function in getattr(executed_module, "functions", []) for instruction in function.instructions],
         }
     )
     return outputs

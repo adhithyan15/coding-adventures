@@ -1,4 +1,10 @@
-"""Bounded NN59 lifecycle logic for the fixed scalar-affine experiment."""
+"""Bounded NN59 lifecycle logic for the fixed scalar-affine experiment.
+
+Think of the lifecycle as three gates: admit exact bytes, advance one VM cursor,
+then describe the frozen result. This module owns none of the host services.
+The CLI supplies bytes, and receives bytes to publish. Dataset membership is
+fixed before scheduling; only the four training rows can reach a training call.
+"""
 
 from __future__ import annotations
 
@@ -68,6 +74,8 @@ def _reject_constant(token: str) -> None:
 
 
 def _unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    if len(pairs) > 32:
+        raise ContractError("JSON object exceeds 32-field limit")
     result: dict[str, Any] = {}
     for key, value in pairs:
         if key in result:
@@ -76,18 +84,69 @@ def _unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     return result
 
 
+def _check_json_depth(text: str) -> None:
+    # Scan structural delimiters before recursive JSON decoding. Delimiters
+    # inside a quoted string are data, and an escaped quote does not end it.
+    depth = 0
+    in_string = False
+    escaped = False
+    for character in text:
+        if in_string:
+            if escaped:
+                escaped = False
+            elif character == "\\":
+                escaped = True
+            elif character == '"':
+                in_string = False
+            continue
+        if character == '"':
+            in_string = True
+        elif character in "[{":
+            depth += 1
+            if depth > 6:
+                raise ContractError("JSON nesting exceeds six levels")
+        elif character in "]}":
+            depth -= 1
+            if depth < 0:
+                raise ContractError("unbalanced JSON structure")
+    if in_string or depth != 0:
+        raise ContractError("unterminated JSON structure")
+
+
+def _validate_json_shape(value: Any, depth: int = 1, *, allow_snapshot_string: bool = False) -> None:
+    if depth > 6:
+        raise ContractError("JSON nesting exceeds six levels")
+    if type(value) is str:
+        maximum = 4096 if allow_snapshot_string else 128
+        if len(value.encode("utf-8")) > maximum:
+            raise ContractError("JSON string exceeds its byte limit")
+    elif type(value) is list:
+        for child in value:
+            _validate_json_shape(child, depth + 1)
+    elif type(value) is dict:
+        if len(value) > 32:
+            raise ContractError("JSON object exceeds 32-field limit")
+        for key, child in value.items():
+            if len(key.encode("utf-8")) > 128:
+                raise ContractError("JSON key exceeds 128-byte limit")
+            _validate_json_shape(child, depth + 1, allow_snapshot_string=key == "state_snapshot_utf8")
+
+
 def parse_json_bytes(data: bytes, limit: int = MAX_INPUT) -> Any:
     if type(data) is not bytes or len(data) > limit:
         raise ContractError("JSON input is oversized or not bytes")
     try:
         text = data.decode("utf-8", errors="strict")
-        return json.loads(
+        _check_json_depth(text)
+        value = json.loads(
             text,
             parse_float=_float_token,
             parse_int=_int_token,
             parse_constant=_reject_constant,
             object_pairs_hook=_unique_object,
         )
+        _validate_json_shape(value)
+        return value
     except (UnicodeDecodeError, json.JSONDecodeError, ValueError) as exc:
         raise ContractError(f"invalid JSON input: {exc}") from exc
 
@@ -105,6 +164,15 @@ def _keys(value: Any, expected: tuple[str, ...], label: str) -> dict[str, Any]:
     return value
 
 
+def _parse_canonical_json(data: bytes, limit: int, label: str) -> Any:
+    # Parsing validates values; re-encoding additionally fixes token spelling,
+    # whitespace and escaping. Ordered-key checks enforce each schema afterward.
+    value = parse_json_bytes(data, limit)
+    if compact_bytes(value) != data:
+        raise ContractError(f"{label} must use the exact compact JSON encoding")
+    return value
+
+
 def _sha(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
@@ -118,17 +186,14 @@ def _require_sha(value: object, expected: str | None = None) -> str:
 
 
 def expected_dataset_bytes() -> bytes:
-    return b"".join(
-        compact_bytes({"id": row_id, "partition": partition, "x": x, "target": target}) + b"\n"
-        for row_id, partition, x, target in ALL_ROWS
-    )
+    return b"".join(compact_bytes({"id": row_id, "partition": partition, "x": x, "target": target}) + b"\n" for row_id, partition, x, target in ALL_ROWS)
 
 
 def validate_context(raw: bytes) -> dict[str, Any]:
     if len(raw) > MAX_INPUT:
         raise ContractError("context exceeds 4096 bytes")
     context = _keys(
-        parse_json_bytes(raw),
+        _parse_canonical_json(raw, MAX_INPUT, "context"),
         ("format", "run_id", "source_revision", "source_files", "runtime", "packages", "platform"),
         "context",
     )
@@ -154,7 +219,13 @@ def validate_context(raw: bytes) -> dict[str, Any]:
     required = {
         "code/datasets/scalar-threshold-v1/generate.py",
         "code/packages/python/neural-graph-vm/src/neural_graph_vm/__init__.py",
-        "code/programs/python/scalar-affine-vm-experiment/src/scalar_affine_vm_experiment/__main__.py",
+        "code/packages/python/neural-network/src/neural_network/__init__.py",
+        "code/packages/python/multi-directed-graph/src/multi_directed_graph/__init__.py",
+        "code/packages/python/multi-directed-graph/src/multi_directed_graph/multi_directed_graph.py",
+        *(
+            "code/programs/python/scalar-affine-vm-experiment/src/scalar_affine_vm_experiment/" + name
+            for name in ("__init__.py", "__main__.py", "cli.py", "lifecycle.py")
+        ),
     }
     if not required.issubset({item["path"] for item in files}):
         raise ContractError("context omits required identity paths")
@@ -167,7 +238,7 @@ def validate_context(raw: bytes) -> dict[str, Any]:
     prior = ""
     for package in packages:
         _keys(package, ("name", "version"), "package")
-        if type(package["name"]) is not str or not package["name"].isascii() or package["name"] <= prior:
+        if type(package["name"]) is not str or not package["name"].isascii() or package["name"] <= prior or len(package["name"].encode()) > 48:
             raise ContractError("packages must be sorted by unique name")
         if type(package["version"]) is not str or not package["version"].isascii() or len(package["version"].encode()) > 32:
             raise ContractError("invalid package version")
@@ -191,7 +262,7 @@ def _load_dataset(raw: bytes) -> list[dict[str, Any]]:
 
 def _load_config(raw: bytes, dataset_raw: bytes, graph_raw: bytes) -> dict[str, Any]:
     config = _keys(
-        parse_json_bytes(raw),
+        _parse_canonical_json(raw, MAX_INPUT, "config"),
         ("format", "dataset_id", "dataset_sha256", "graph_sha256", "learning_rate", "epochs", "steps_per_epoch", "schedule_version", "acceptance"),
         "config",
     )
@@ -218,7 +289,7 @@ def _load_config(raw: bytes, dataset_raw: bytes, graph_raw: bytes) -> dict[str, 
 
 
 def _load_graph(raw: bytes) -> tuple[MultiDirectedGraph[str], dict[str, Any]]:
-    doc = _keys(parse_json_bytes(raw), ("format", "nodes", "edges"), "graph")
+    doc = _keys(_parse_canonical_json(raw, MAX_INPUT, "graph"), ("format", "nodes", "edges"), "graph")
     if doc["format"] != "NN58-graph-v1" or type(doc["nodes"]) is not list or type(doc["edges"]) is not list:
         raise ContractError("invalid graph header")
     expected_nodes = (
@@ -233,7 +304,7 @@ def _load_graph(raw: bytes) -> tuple[MultiDirectedGraph[str], dict[str, Any]]:
     graph.set_graph_property("nn.version", "0")
     for item, (node_id, node_annotations) in zip(doc["nodes"], expected_nodes, strict=True):
         _keys(item, ("id", "annotations"), "graph node")
-        if item["id"] != node_id or item["annotations"] != node_annotations:
+        if item["id"] != node_id or compact_bytes(item["annotations"]) != compact_bytes(node_annotations):
             raise ContractError("graph node differs from admitted template")
         graph.add_node(node_id, node_annotations)
     expected_edges = (
@@ -246,7 +317,13 @@ def _load_graph(raw: bytes) -> tuple[MultiDirectedGraph[str], dict[str, Any]]:
     for index, item in enumerate(doc["edges"]):
         _keys(item, ("from", "to", "weight", "annotations"), "graph edge")
         source, target, expected_weight, edge_annotations = expected_edges[index]
-        if item["from"] != source or item["to"] != target or type(item["weight"]) is not float or item["weight"] != expected_weight or item["annotations"] != edge_annotations:
+        if (
+            item["from"] != source
+            or item["to"] != target
+            or type(item["weight"]) is not float
+            or item["weight"] != expected_weight
+            or compact_bytes(item["annotations"]) != compact_bytes(edge_annotations)
+        ):
             raise ContractError("graph edge differs from admitted template")
         if index == 2 and item["weight"] != 1.0:
             raise ContractError("output edge must have unit weight")
@@ -257,7 +334,20 @@ def _load_graph(raw: bytes) -> tuple[MultiDirectedGraph[str], dict[str, Any]]:
 
 def _trace(module: NeuralBytecodeModule) -> bytes:
     fields = (
-        "op", "dst", "input_name", "output_name", "edge_id", "value", "left", "right", "inputs", "input", "activation", "source_node", "source_edge", "parameter_id"
+        "op",
+        "dst",
+        "input_name",
+        "output_name",
+        "edge_id",
+        "value",
+        "left",
+        "right",
+        "inputs",
+        "input",
+        "activation",
+        "source_node",
+        "source_edge",
+        "parameter_id",
     )
     fn = next(function for function in module.functions if function.kind == "training")
     document = {
@@ -266,10 +356,7 @@ def _trace(module: NeuralBytecodeModule) -> bytes:
         "model_id": module.model_id,
         "parameter_ids": [binding.parameter_id for binding in module.parameter_bindings],
         "instruction_count": len(fn.instructions),
-        "instructions": [
-            {name: (getattr(instruction, name) if name != "op" else instruction.op) for name in fields}
-            for instruction in fn.instructions
-        ],
+        "instructions": [{name: (getattr(instruction, name) if name != "op" else instruction.op) for name in fields} for instruction in fn.instructions],
     }
     return compact_bytes(document)
 
@@ -279,7 +366,16 @@ def _sequence_id(dataset_hash: str, config_hash: str) -> str:
     return "nn59-" + hashlib.sha256(payload).hexdigest()[:24]
 
 
+def _scheduled_row(rows: tuple[tuple[str, int, int], ...], cursor: int) -> tuple[str, int, int]:
+    if len(rows) != 4 or type(cursor) is not int or not 0 <= cursor < 400:
+        raise ContractError("scheduler cursor or train partition is out of bounds")
+    return rows[cursor % 4]
+
+
 def _make_projection(module: NeuralBytecodeModule, state: NeuralTrainingState) -> NeuralBytecodeModule:
+    # Parameter order is not parameter meaning. Resolve the admitted IDs/roles,
+    # then copy values into a fresh forward-only graph. The original training
+    # graph/model provenance stays separate from this derived module.
     params = state.parameters
     bindings = {binding.parameter_id: binding for binding in module.parameter_bindings}
     if set(bindings) != {"weight", "bias"} or bindings["weight"].role != "w" or bindings["bias"].role != "b":
@@ -325,7 +421,12 @@ def _metrics(rows: list[tuple[str, int, int]], scores: list[float]) -> dict[str,
     for (_, _, target), score in zip(rows, scores, strict=True):
         if type(score) is not float or not math.isfinite(score):
             raise ContractError("score is non-finite")
-        squared_sum += (score - target) ** 2
+        try:
+            squared_sum += (score - target) ** 2
+        except OverflowError:
+            raise ContractError("derived metric is non-finite") from None
+        if not math.isfinite(squared_sum):
+            raise ContractError("derived metric is non-finite")
         prediction = 1 if score >= 0.0 else -1
         if target == -1 and prediction == -1:
             tn += 1
@@ -355,29 +456,6 @@ def _baseline(rows: list[tuple[str, int, int]]) -> tuple[int, dict[str, Any]]:
     for name, partition in (("train", TRAIN_ROWS), ("validation", VALIDATION_ROWS), ("test", TEST_ROWS)):
         metrics[name] = _metrics(list(partition), [float(fitted)] * len(partition))
     return fitted, {"fit_partition": "train", "fitted_class": fitted, **metrics}
-
-
-def _record_metrics(record: dict[str, Any], epoch: int) -> dict[str, Any]:
-    return {"epoch": epoch, "pre_update_metrics": record}
-
-
-def _accumulate(records: list[dict[str, Any]], rows: list[tuple[str, int, int]], results: list[dict[str, Any]], start: int) -> tuple[float, dict[str, int]]:
-    squared_sum = 0.0
-    tn = fp = fn = tp = 0
-    for offset, (row, result) in enumerate(zip(rows, results, strict=True), start=start):
-        score = float(result["prediction"])
-        target = row[2]
-        squared_sum += float(result["loss"])
-        pred = 1 if score >= 0.0 else -1
-        if target == -1 and pred == -1:
-            tn += 1
-        elif target == -1:
-            fp += 1
-        elif pred == -1:
-            fn += 1
-        else:
-            tp += 1
-    return squared_sum, {"true_negative": tn, "false_positive": fp, "false_negative": fn, "true_positive": tp}
 
 
 @dataclass
@@ -420,13 +498,31 @@ class TrainingRun:
         if len(raw) > MAX_CHECKPOINT:
             raise ContractError("checkpoint exceeds byte limit")
         checkpoint = _keys(
-            parse_json_bytes(raw, MAX_CHECKPOINT),
-            ("format", "dataset_sha256", "config_sha256", "graph_sha256", "model_id", "sequence_id", "next_step", "completed_epoch_prefix", "partial_epoch_accumulator", "state_snapshot_utf8", "state_sha256"),
+            _parse_canonical_json(raw, MAX_CHECKPOINT, "checkpoint"),
+            (
+                "format",
+                "dataset_sha256",
+                "config_sha256",
+                "graph_sha256",
+                "model_id",
+                "sequence_id",
+                "next_step",
+                "completed_epoch_prefix",
+                "partial_epoch_accumulator",
+                "state_snapshot_utf8",
+                "state_sha256",
+            ),
             "checkpoint",
         )
         if checkpoint["format"] != "NN59-checkpoint-v1":
             raise ContractError("unsupported checkpoint format")
-        for name, expected in (("dataset_sha256", self.dataset_sha), ("config_sha256", self.config_sha), ("graph_sha256", self.graph_sha), ("model_id", self.module.model_id), ("sequence_id", self.sequence_id)):
+        for name, expected in (
+            ("dataset_sha256", self.dataset_sha),
+            ("config_sha256", self.config_sha),
+            ("graph_sha256", self.graph_sha),
+            ("model_id", self.module.model_id),
+            ("sequence_id", self.sequence_id),
+        ):
             if checkpoint[name] != expected:
                 raise ContractError(f"checkpoint {name} mismatch")
         cursor = checkpoint["next_step"]
@@ -438,6 +534,8 @@ class TrainingRun:
         state_bytes = snapshot.encode("utf-8")
         _require_sha(checkpoint["state_sha256"], _sha(state_bytes))
         state = restore_neural_training_state(self.module, snapshot)
+        if serialize_neural_training_state(self.module, state) != snapshot:
+            raise ContractError("checkpoint snapshot is not canonical NN58 JSON")
         if state.next_sample_index != cursor or state.sequence_id != self.sequence_id or state.learning_rate != 0.01:
             raise ContractError("checkpoint inner state mismatch")
         prefix = checkpoint["completed_epoch_prefix"]
@@ -457,8 +555,15 @@ class TrainingRun:
             if partial is not None:
                 raise ContractError("unexpected partial checkpoint epoch")
         else:
-            _keys(partial, ("epoch", "sample_count", "squared_error_sum", "true_negative", "false_positive", "false_negative", "true_positive"), "partial record")
-            if partial["epoch"] != cursor // 4 + 1 or partial["sample_count"] != cursor % 4:
+            _keys(
+                partial, ("epoch", "sample_count", "squared_error_sum", "true_negative", "false_positive", "false_negative", "true_positive"), "partial record"
+            )
+            if (
+                type(partial["epoch"]) is not int
+                or type(partial["sample_count"]) is not int
+                or partial["epoch"] != cursor // 4 + 1
+                or partial["sample_count"] != cursor % 4
+            ):
                 raise ContractError("checkpoint partial cursor mismatch")
             if type(partial["squared_error_sum"]) is not float or not math.isfinite(partial["squared_error_sum"]) or partial["squared_error_sum"] < 0:
                 raise ContractError("invalid partial loss")
@@ -492,11 +597,14 @@ class TrainingRun:
 
     def run(self, stop_at: int = 400) -> dict[str, bytes]:
         cursor = self.state.next_sample_index
-        if not 0 <= stop_at <= 400 or stop_at < cursor:
+        if type(stop_at) is not int or not 0 <= stop_at <= 400 or stop_at < cursor:
             raise ContractError("invalid stop cursor")
         partial = self.partial
+        # A cursor is the next global sample position, not the last completed
+        # one. At137, restore keeps34 whole epochs plus one observed sample;
+        # this loop resumes at137 without replaying or inventing that prefix.
         while cursor < stop_at:
-            row = TRAIN_ROWS[cursor % 4]
+            row = _scheduled_row(TRAIN_ROWS, cursor)
             row_id, x, target = row
             if row_id != self.rows_doc[cursor % 4]["id"] or x != self.rows_doc[cursor % 4]["x"] or target != self.rows_doc[cursor % 4]["target"]:
                 raise ContractError("scheduler row does not match validated dataset order")
@@ -508,29 +616,66 @@ class TrainingRun:
                 sequence_id=self.sequence_id,
                 sample_index=cursor,
             )
-            loss = float(result["loss"])
-            score = float(result["prediction"])
+            if (
+                type(result) is not dict
+                or type(result.get("loss")) is not float
+                or type(result.get("prediction")) is not float
+                or not math.isfinite(result["loss"])
+                or not math.isfinite(result["prediction"])
+                or result["loss"] < 0
+            ):
+                raise ContractError("training VM returned invalid score or loss")
+            loss = result["loss"]
+            score = result["prediction"]
             prediction = 1 if score >= 0.0 else -1
             if partial is None:
-                partial = {"epoch": cursor // 4 + 1, "sample_count": 0, "squared_error_sum": 0.0, "true_negative": 0, "false_positive": 0, "false_negative": 0, "true_positive": 0}
+                partial = {
+                    "epoch": cursor // 4 + 1,
+                    "sample_count": 0,
+                    "squared_error_sum": 0.0,
+                    "true_negative": 0,
+                    "false_positive": 0,
+                    "false_negative": 0,
+                    "true_positive": 0,
+                }
             partial["sample_count"] += 1
             partial["squared_error_sum"] += loss
-            key = ("true_negative" if target == -1 and prediction == -1 else
-                   "false_positive" if target == -1 else
-                   "false_negative" if prediction == -1 else "true_positive")
+            key = (
+                "true_negative"
+                if target == -1 and prediction == -1
+                else "false_positive"
+                if target == -1
+                else "false_negative"
+                if prediction == -1
+                else "true_positive"
+            )
             partial[key] += 1
             cursor += 1
             if cursor % 4 == 0:
-                self.prefix.append({"epoch": partial["epoch"], "squared_error_sum": partial["squared_error_sum"], "true_negative": partial["true_negative"], "false_positive": partial["false_positive"], "false_negative": partial["false_negative"], "true_positive": partial["true_positive"]})
+                self.prefix.append(
+                    {
+                        "epoch": partial["epoch"],
+                        "squared_error_sum": partial["squared_error_sum"],
+                        "true_negative": partial["true_negative"],
+                        "false_positive": partial["false_positive"],
+                        "false_negative": partial["false_negative"],
+                        "true_positive": partial["true_positive"],
+                    }
+                )
                 partial = None
             self.partial = partial
         checkpoint = self._checkpoint()
         snapshot = serialize_neural_training_state(self.module, self.state).encode("utf-8")
         graph_raw = self.inputs.graph_raw
-        inventory = compact_bytes({"format": "NN59-inventory-v1", "files": [
-            {"name": "graph.json", "bytes": len(graph_raw), "sha256": _sha(graph_raw)},
-            {"name": "vm-state.json", "bytes": len(snapshot), "sha256": _sha(snapshot)},
-        ]})
+        inventory = compact_bytes(
+            {
+                "format": "NN59-inventory-v1",
+                "files": [
+                    {"name": "graph.json", "bytes": len(graph_raw), "sha256": _sha(graph_raw)},
+                    {"name": "vm-state.json", "bytes": len(snapshot), "sha256": _sha(snapshot)},
+                ],
+            }
+        )
         files = {
             "dataset.jsonl": self.inputs.dataset_raw,
             "run-config.json": self.inputs.config_raw,
@@ -553,30 +698,56 @@ class TrainingRun:
         curve = []
         for record in self.prefix:
             count = record["true_negative"] + record["false_positive"] + record["false_negative"] + record["true_positive"]
-            curve.append({"epoch": record["epoch"], "pre_update_metrics": {
-                "row_count": count,
-                "mean_squared_error": record["squared_error_sum"] / count,
-                "accuracy": (record["true_negative"] + record["true_positive"]) / count,
-                "true_negative": record["true_negative"],
-                "false_positive": record["false_positive"],
-                "false_negative": record["false_negative"],
-                "true_positive": record["true_positive"],
-            }})
+            curve.append(
+                {
+                    "epoch": record["epoch"],
+                    "pre_update_metrics": {
+                        "row_count": count,
+                        "mean_squared_error": record["squared_error_sum"] / count,
+                        "accuracy": (record["true_negative"] + record["true_positive"]) / count,
+                        "true_negative": record["true_negative"],
+                        "false_positive": record["false_positive"],
+                        "false_negative": record["false_negative"],
+                        "true_positive": record["true_positive"],
+                    },
+                }
+            )
         source_files = {item["path"]: item["sha256"] for item in self.context["source_files"]}
         receipt = {
-            "format": "NN59-receipt-v1", "status": "complete", "run_id": self.context["run_id"],
-            "context": self.context, "context_sha256": _sha(self.inputs.context_raw),
-            "dataset_id": DATASET_ID, "dataset_sha256": self.dataset_sha, "generator_id": GENERATOR_ID,
+            "format": "NN59-receipt-v1",
+            "status": "complete",
+            "run_id": self.context["run_id"],
+            "context": self.context,
+            "context_sha256": _sha(self.inputs.context_raw),
+            "dataset_id": DATASET_ID,
+            "dataset_sha256": self.dataset_sha,
+            "generator_id": GENERATOR_ID,
             "generator_source_sha256": source_files["code/datasets/scalar-threshold-v1/generate.py"],
-            "partition_ids": {"train": [row[0] for row in TRAIN_ROWS], "validation": [row[0] for row in VALIDATION_ROWS], "test": [row[0] for row in TEST_ROWS]},
-            "config_sha256": self.config_sha, "graph_sha256": self.graph_sha, "model_id": self.module.model_id,
-            "parameter_ids": [binding.parameter_id for binding in self.module.parameter_bindings], "sequence_id": self.sequence_id,
-            "schedule_version": "train-order-v1", "epochs": 100, "training_steps": 400, "next_step": 400,
-            "instruction_trace_sha256": _sha(self.trace_raw), "instruction_count": 18,
-            "vm_executor_id": EXECUTOR_ID, "vm_executor_source_sha256": source_files["code/packages/python/neural-graph-vm/src/neural_graph_vm/__init__.py"],
-            "training_curve": curve, "baseline": baseline, "train_metrics": train_metrics,
-            "validation_metrics": validation_metrics, "test_metrics": test_metrics,
-            "checkpoint_sha256": _sha(checkpoint), "inference_bundle_inventory_sha256": _sha(inventory),
+            "partition_ids": {
+                "train": [row[0] for row in TRAIN_ROWS],
+                "validation": [row[0] for row in VALIDATION_ROWS],
+                "test": [row[0] for row in TEST_ROWS],
+            },
+            "config_sha256": self.config_sha,
+            "graph_sha256": self.graph_sha,
+            "model_id": self.module.model_id,
+            "parameter_ids": [binding.parameter_id for binding in self.module.parameter_bindings],
+            "sequence_id": self.sequence_id,
+            "schedule_version": "train-order-v1",
+            "epochs": 100,
+            "training_steps": 400,
+            "next_step": 400,
+            "instruction_trace_sha256": _sha(self.trace_raw),
+            "instruction_count": 18,
+            "vm_executor_id": EXECUTOR_ID,
+            "vm_executor_source_sha256": source_files["code/packages/python/neural-graph-vm/src/neural_graph_vm/__init__.py"],
+            "training_curve": curve,
+            "baseline": baseline,
+            "train_metrics": train_metrics,
+            "validation_metrics": validation_metrics,
+            "test_metrics": test_metrics,
+            "checkpoint_sha256": _sha(checkpoint),
+            "inference_bundle_inventory_sha256": _sha(inventory),
             "acceptance": {"test_accuracy": 1.0, "minimum_accuracy_delta": 0.25, "passed": passed},
             "failure": None if passed else {"stage": "acceptance", "code": "both_acceptance_targets_missed"},
         }
@@ -584,24 +755,33 @@ class TrainingRun:
         if len(receipt_raw) > MAX_RECEIPT:
             raise ContractError("receipt exceeds byte limit")
         inference_input = compact_bytes({"format": "NN59-inference-input-v1", "rows": [{"id": row_id, "x": x} for row_id, x, _ in TEST_ROWS]})
-        infer_results = [{"id": row_id, "score": score, "prediction": 1 if score >= 0.0 else -1} for (row_id, _, _), score in zip(TEST_ROWS, _scores(self.module, self.state, list(TEST_ROWS)), strict=True)]
+        infer_results = [
+            {"id": row_id, "score": score, "prediction": 1 if score >= 0.0 else -1}
+            for (row_id, _, _), score in zip(TEST_ROWS, _scores(self.module, self.state, list(TEST_ROWS)), strict=True)
+        ]
         inference_output = compact_bytes({"format": "NN59-inference-output-v1", "results": infer_results})
         files["inference-input.json"] = inference_input
         files["inference-output.json"] = inference_output
         files["run_receipt.json"] = receipt_raw
+        if sum(map(len, files.values())) > 102400:
+            raise ContractError("complete run output exceeds 102400-byte limit")
         return files
 
 
 def infer(bundle_files: dict[str, bytes], input_raw: bytes, expected_inventory_sha: str) -> bytes:
     if set(bundle_files) != {"graph.json", "vm-state.json", "inventory.json"}:
         raise ContractError("bundle must contain exactly graph, state, and inventory")
+    if any(type(value) is not bytes or len(value) > MAX_INPUT for value in bundle_files.values()):
+        raise ContractError("bundle member exceeds 4096 bytes")
     if sum(len(value) for value in bundle_files.values()) > MAX_BUNDLE:
         raise ContractError("bundle exceeds aggregate limit")
     _require_sha(expected_inventory_sha, _sha(bundle_files["inventory.json"]))
-    inventory = _keys(parse_json_bytes(bundle_files["inventory.json"]), ("format", "files"), "inventory")
+    inventory = _keys(_parse_canonical_json(bundle_files["inventory.json"], MAX_INPUT, "inventory"), ("format", "files"), "inventory")
     if inventory["format"] != "NN59-inventory-v1" or type(inventory["files"]) is not list or len(inventory["files"]) != 2:
         raise ContractError("invalid inventory")
-    for item, name, payload in zip(inventory["files"], ("graph.json", "vm-state.json"), (bundle_files["graph.json"], bundle_files["vm-state.json"]), strict=True):
+    for item, name, payload in zip(
+        inventory["files"], ("graph.json", "vm-state.json"), (bundle_files["graph.json"], bundle_files["vm-state.json"]), strict=True
+    ):
         _keys(item, ("name", "bytes", "sha256"), "inventory entry")
         if item["name"] != name or type(item["bytes"]) is not int or item["bytes"] != len(payload) or item["sha256"] != _sha(payload):
             raise ContractError("bundle inventory mismatch")
@@ -609,9 +789,11 @@ def infer(bundle_files: dict[str, bytes], input_raw: bytes, expected_inventory_s
     module = compile_neural_graph_to_training_bytecode(graph)
     state_text = bundle_files["vm-state.json"].decode("utf-8", errors="strict")
     state = restore_neural_training_state(module, state_text)
+    if serialize_neural_training_state(module, state) != state_text:
+        raise ContractError("inference state snapshot is not canonical NN58 JSON")
     if state.next_sample_index != 400 or state.learning_rate != 0.01 or any(state.gradient_buffers.values()):
         raise ContractError("inference state is not a frozen completed run")
-    request = _keys(parse_json_bytes(input_raw), ("format", "rows"), "inference input")
+    request = _keys(_parse_canonical_json(input_raw, MAX_INPUT, "inference input"), ("format", "rows"), "inference input")
     if request["format"] != "NN59-inference-input-v1" or type(request["rows"]) is not list or not 1 <= len(request["rows"]) <= 8:
         raise ContractError("invalid inference request")
     rows = []
@@ -626,10 +808,12 @@ def infer(bundle_files: dict[str, bytes], input_raw: bytes, expected_inventory_s
         ids.add(row_id)
         rows.append((row_id, x, 0))
     scores = _scores(module, state, rows)
-    result = compact_bytes({"format": "NN59-inference-output-v1", "results": [
-        {"id": row_id, "score": score, "prediction": 1 if score >= 0.0 else -1}
-        for (row_id, _, _), score in zip(rows, scores, strict=True)
-    ]})
+    result = compact_bytes(
+        {
+            "format": "NN59-inference-output-v1",
+            "results": [{"id": row_id, "score": score, "prediction": 1 if score >= 0.0 else -1} for (row_id, _, _), score in zip(rows, scores, strict=True)],
+        }
+    )
     if len(result) > MAX_INPUT:
         raise ContractError("inference output exceeds bound")
     return result
