@@ -862,6 +862,8 @@ Status: done (#20893).
 
 **Freshness.** The products/factory deploy gets a `schedule` trigger (daily) in addition to push, so the feed updates even when no products-site file changes.
 
+**Size (added 2026-12-13).** The full feed at `/factory/now-building/` has a byte bound that holds for any input the parsers accept, so its page-weight ceiling never has to follow activity upward. Count caps alone (8 changes per product line, 25 backlog rows, 30 open PRs) did not bound it: one change naming 26 specs cost 3.5 KB, and the ceiling was raised from 48 to 64 KiB, with 80 KiB proposed next. The renderer now applies three layers (`code/sites/products/now-building-budget.ts`): count caps (the 10 most active product lines, 8 newest changes each, 3 product and 3 spec links per change); text clips (titles and backlog text to 120 code points, labels to 40, the full text one click away in the linked PR or backlog file); and byte budgets (a row over 1 KiB falls back to its bare form, and each list takes rows newest first until its budget, 20 + 5 + 7 KiB, is spent, so the oldest drop first). The document bound is 44 KiB, proved by `now-building-size.test.ts` on hostile input; the gate ceiling is 48 KiB.
+
 **Privacy.**
 - Commit subjects are already public, but the feed passes every rendered string through the privacy lint.
 - Bot commits (dependabot) are grouped, not itemised.
