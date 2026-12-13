@@ -19,8 +19,32 @@
       "category": "fs",
       "action": "create",
       "target": "*",
-      "justification": "Namespace directories and exclusively owned temporary files are created only within the explicitly selected backend root."
+      "justification": "Namespace directories, exclusively owned temporary files and addressed objects are created only within the explicitly selected backend root."
+    },
+    {
+      "category": "fs",
+      "action": "delete",
+      "target": "*/.pending-*",
+      "justification": "CAS02 removes only the staging file its ScopedTemp guard exclusively created; addressed objects are never deleted."
+    },
+    {
+      "category": "fs",
+      "action": "delete",
+      "target": "**/*.tmp",
+      "justification": "The legacy LocalDiskStore compatibility profile retains cleanup of its own historical temporary files."
+    },
+    {
+      "category": "fs",
+      "action": "list",
+      "target": "*",
+      "justification": "Only the separately selected legacy prefix-lookup backend enumerates its configured object root; the new CAS02 facade and backend require no enumeration."
+    },
+    {
+      "category": "time",
+      "action": "read",
+      "target": "*",
+      "justification": "Only the retained legacy compatibility backend reads the clock for its historical temporary filename. The CAS02 core, memory and file backend use no clock."
     }
   ],
-  "justification": "CAS02 core and memory have no ambient host access. Filesystem operations are relative to caller-selected existing roots. No network, process, clock, randomness, or environment access."
+  "justification": "CAS02 core and memory have no ambient host access. Filesystem operations are relative to caller-selected existing roots. No network, randomness, or environment access. Legacy compatibility retains its previous clock and self-process-id use for temp names; schema v1 has no self-process-metadata action, so that legacy analysis gap remains explicit."
 }
