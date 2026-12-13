@@ -265,7 +265,10 @@ jobs:
           # it explicitly. TAG was pattern-checked in parse-tag.
           git fetch --no-tags origin "+refs/tags/$TAG:refs/tags/$TAG"
           # Run the gate as it exists on main, not the tagged copy.
-          git show refs/remotes/origin/main:code/scripts/release_gate.py > "$RUNNER_TEMP/release_gate.py"
+          set -euo pipefail
+          GATE_REV=$(git rev-parse --verify refs/remotes/origin/main^{commit})
+          git show "$GATE_REV:code/scripts/release_gate.py" > "$RUNNER_TEMP/release_gate.py"
+          git show "$GATE_REV:code/scripts/ver35_candidate.py" > "$RUNNER_TEMP/ver35_candidate.py"
           python3 -I "$RUNNER_TEMP/release_gate.py" --repo-root "$GITHUB_WORKSPACE" verify-tag \
             --tag "$TAG" --commit "$GITHUB_SHA" --signers-ref refs/remotes/origin/main
 
@@ -300,7 +303,10 @@ jobs:
       - name: Fetch main and take the gate script from it
         run: |
           git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
-          git show refs/remotes/origin/main:code/scripts/release_gate.py > "$RUNNER_TEMP/release_gate.py"
+          set -euo pipefail
+          GATE_REV=$(git rev-parse --verify refs/remotes/origin/main^{commit})
+          git show "$GATE_REV:code/scripts/release_gate.py" > "$RUNNER_TEMP/release_gate.py"
+          git show "$GATE_REV:code/scripts/ver35_candidate.py" > "$RUNNER_TEMP/ver35_candidate.py"
 
       - name: Set up Python
         uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
@@ -467,7 +473,9 @@ jobs:
         run: |
           set -euo pipefail
           git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
-          git show refs/remotes/origin/main:code/scripts/release_gate.py > "$RUNNER_TEMP/release_gate.py"
+          GATE_REV=$(git rev-parse --verify refs/remotes/origin/main^{commit})
+          git show "$GATE_REV:code/scripts/release_gate.py" > "$RUNNER_TEMP/release_gate.py"
+          git show "$GATE_REV:code/scripts/ver35_candidate.py" > "$RUNNER_TEMP/ver35_candidate.py"
           # main's tree, outside the tagged checkout, so no config file of the
           # tagged tree applies to building or running the checker.
           git worktree add --detach "$RUNNER_TEMP/main" refs/remotes/origin/main

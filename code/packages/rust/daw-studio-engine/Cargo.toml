@@ -1,0 +1,27 @@
+[package]
+name = "daw-studio-engine"
+version = "0.1.0"
+edition = "2021"
+description = "DAW07: Pure multi-track DAW studio session engine composing synthesis, Indian classical, MIDI, timeline, EQ/dynamics, time FX, mixing, and PCM/WAV"
+license = "MIT"
+readme = "README.md"
+
+[dependencies]
+daw-envelope-lfo = { path = "../daw-envelope-lfo" }
+daw-eq-dynamics = { path = "../daw-eq-dynamics" }
+daw-mixer = { path = "../daw-mixer" }
+daw-time-fx = { path = "../daw-time-fx" }
+daw-timeline = { path = "../daw-timeline" }
+indian-music-theory = { path = "../indian-music-theory" }
+indian-percussion = { path = "../indian-percussion" }
+indian-plucked-drone = { path = "../indian-plucked-drone" }
+indian-wind-bowed-reed = { path = "../indian-wind-bowed-reed" }
+midi-core = { path = "../midi-core" }
+pcm-audio = { path = "../pcm-audio" }
+synth-fm-wavetable = { path = "../synth-fm-wavetable" }
+synth-physical-granular = { path = "../synth-physical-granular" }
+synth-subtractive = { path = "../synth-subtractive" }
+
+[dev-dependencies]
+coding_adventures_sha256 = { path = "../sha256" }
+coding_adventures_test_bootstrap = { path = "../test-bootstrap" }
