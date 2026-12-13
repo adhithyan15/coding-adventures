@@ -31,11 +31,14 @@ fn debug_format_leaks_no_payload() {
     let at = address(b"secret");
     backend.put_if_absent(&at, &payload).unwrap();
     let rendered = format!("{backend:?}");
+    // Exact shape: a derived `Debug` would render the map with decimal
+    // bytes (`[116, ...]` for 't'), so substring absence alone would pass
+    // pre-fix. The exact match fails on any payload-bearing format.
+    assert_eq!(rendered, "MemoryBackend { objects: 1 }");
     assert!(
-        !rendered.contains("topsecret"),
-        "no payload bytes: {rendered}"
+        !rendered.contains("116"),
+        "no decimal payload bytes: {rendered}"
     );
-    assert!(rendered.contains("objects"), "still identifies: {rendered}");
 }
 
 #[test]
