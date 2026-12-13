@@ -25,3 +25,11 @@ Only18verified ignored/regenerable Python cache files were removed to make room
 for Git's recovery, then sparse patterns were reapplied. The checkout was clean
 and223,754inodes free afterward; broad tests/full registry remain pending until
 merged-worktree cleanup provides enough file capacity. No guard was waived.
+
+The final recovery rotated materialization: an older clean PR worktree had
+already completed full local validation, so retaining its exact reviewed commit
+with sparse cones released duplicate learning/document inodes while CI ran.
+The new delivery's full checkout then completed cleanly. Broad checks run only
+after full materialization; any new head on the older branch needs its relevant
+full validation restored before another push. Worktree removal still waits for
+verified merge and preserved remote history.
