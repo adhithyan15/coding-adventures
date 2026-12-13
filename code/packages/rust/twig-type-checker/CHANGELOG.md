@@ -1,5 +1,23 @@
 # Changelog — twig-type-checker
 
+## Unreleased — LANG86 same-program direct-call base-kind checks
+
+### Added
+
+- Same-program direct calls compare argument kinds with non-refined annotated
+  formals. Known mismatches diagnose; `Any` actuals at concrete formals follow
+  LANG49's strict error / lenient warning boundary policy. Explicit `Any` and
+  unannotated formals opt out; refined formals remain on the TW05-C proof path.
+- Parameter contracts follow the final top-level binding. Lexical shadowing and
+  replacement by generated record/union type names, constructors, predicates,
+  or accessors cannot inherit stale base-kind or refinement metadata.
+
+### Tests
+
+- Parsed-source tests cover known positive/negative cases, `Any` policies,
+  refinement delegation, lexical shadowing, generated-name collisions,
+  redefinitions, arity, builtin/special-form dispatch, and lenient diagnostics.
+
 ## Unreleased — #20996 compound-guard branch facts
 
 ### Fixed

@@ -75,17 +75,55 @@ pub fn compile(
     flags: Flags,
     max_insts: usize,
 ) -> Result<Program, ParseError> {
+    let anchored_start = anchor_after_group_limit(ast, group_count, starts_with_start_anchor)
+        .map_err(StaticCompileError::into_parse_error)?;
+    compile_with_anchor_static(ast, group_count, flags, max_insts, anchored_start)
+        .map_err(StaticCompileError::into_parse_error)
+}
+
+fn anchor_after_group_limit(
+    ast: &Ast,
+    group_count: usize,
+    derive_anchor: impl FnOnce(&Ast) -> bool,
+) -> Result<bool, StaticCompileError> {
     if group_count > MAX_GROUPS {
-        return Err(ParseError(format!(
-            "too many capture groups (> {MAX_GROUPS})"
-        )));
+        return Err(StaticCompileError::TooManyGroups);
+    }
+    Ok(derive_anchor(ast))
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum StaticCompileError {
+    TooManyGroups,
+    TooManyInstructions { limit: usize },
+}
+
+impl StaticCompileError {
+    fn into_parse_error(self) -> ParseError {
+        match self {
+            Self::TooManyGroups => ParseError(format!("too many capture groups (> {MAX_GROUPS})")),
+            Self::TooManyInstructions { limit } => ParseError(format!(
+                "compiled program too large (> {limit} instructions)"
+            )),
+        }
+    }
+}
+
+fn compile_with_anchor_static(
+    ast: &Ast,
+    group_count: usize,
+    flags: Flags,
+    max_insts: usize,
+    anchored_start: bool,
+) -> Result<Program, StaticCompileError> {
+    if group_count > MAX_GROUPS {
+        return Err(StaticCompileError::TooManyGroups);
     }
     let mut c = Compiler {
         insts: Vec::new(),
         dot_all: flags.dot_matches_new_line,
         cap: max_insts,
     };
-    let anchored_start = starts_with_start_anchor(ast);
     // Bracket the whole program with the overall-match saves (slots 0/1). These are
     // epsilon no-ops for `is_match`/`find`; only `captures` records them.
     c.insts.push(Inst::Save(0));
@@ -93,9 +131,7 @@ pub fn compile(
     c.insts.push(Inst::Save(1));
     c.insts.push(Inst::Match);
     if c.insts.len() > c.cap {
-        return Err(ParseError(format!(
-            "compiled program too large (> {max_insts} instructions)"
-        )));
+        return Err(StaticCompileError::TooManyInstructions { limit: max_insts });
     }
     Ok(Program {
         insts: c.insts,
@@ -124,21 +160,230 @@ pub(crate) fn compile_checked(
     if instructions > max_insts {
         return Err(CheckedCompileError::Instructions);
     }
-    let work = checked_compile_work(ast)
+    let emitter_work = checked_compile_work(ast)
         .map_err(|_| CheckedCompileError::CompileSteps)?
         .checked_add(3)
+        .ok_or(CheckedCompileError::CompileSteps)?;
+    let pre_range_work = emitter_work
+        .checked_add(instructions)
+        .and_then(|work| work.checked_add(1))
+        .ok_or(CheckedCompileError::CompileSteps)?;
+    if pre_range_work > max_compile_steps {
+        return Err(CheckedCompileError::CompileSteps);
+    }
+    let mut remaining_range_summary_visits = max_compile_steps - pre_range_work;
+    let (ranges, range_summary_ast_visits) =
+        checked_emitted_range_summary(ast, &mut remaining_range_summary_visits)
+            .ok_or(CheckedCompileError::CompileSteps)?;
+    let work = pre_range_work
+        .checked_add(range_summary_ast_visits)
+        .and_then(|work| work.checked_add(ranges))
         .ok_or(CheckedCompileError::CompileSteps)?;
     if work > max_compile_steps {
         return Err(CheckedCompileError::CompileSteps);
     }
-    compile(ast, group_count, flags, max_insts).map_err(CheckedCompileError::Invalid)
+    let expected_slots = group_count
+        .checked_add(1)
+        .and_then(|count| count.checked_mul(2))
+        .ok_or(CheckedCompileError::CompileSteps)?;
+    let expected_anchored_start = starts_with_start_anchor(ast);
+    let program =
+        compile_with_anchor_static(ast, group_count, flags, max_insts, expected_anchored_start)
+            .map_err(map_checked_emit_error)?;
+    validate_checked_program(
+        &program,
+        instructions,
+        ranges,
+        expected_slots,
+        expected_anchored_start,
+    )
+    .map_err(|_| CheckedCompileError::Invariant)?;
+    Ok(program)
 }
 
-#[derive(Debug)]
+fn map_checked_emit_error(_error: StaticCompileError) -> CheckedCompileError {
+    CheckedCompileError::Invariant
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum CheckedCompileError {
     Instructions,
     CompileSteps,
-    Invalid(ParseError),
+    Invariant,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ProgramInvariant {
+    TooShort,
+    EntryWrapper,
+    ExitWrapper,
+    MatchWrapper,
+    InstructionCount,
+    RangeCount,
+    JumpTarget,
+    SplitTarget,
+    Fallthrough,
+    SlotCount,
+    SaveSlot,
+    EmptyClass,
+    ClassRangeOrder,
+    UnsupportedAssertion,
+    CaseInsensitive,
+    UnicodeMode,
+    DotAll,
+    AnchoredStart,
+}
+
+/// Return the expanded class-range count and exact AST visits used to derive it.
+/// Every source-tree node is visited once, even below a zero-copy repeat.
+fn checked_emitted_range_summary(
+    ast: &Ast,
+    remaining_visits: &mut usize,
+) -> Option<(usize, usize)> {
+    *remaining_visits = remaining_visits.checked_sub(1)?;
+    let (ranges, ast_visits) = match ast {
+        Ast::Class(class) => (class.ranges.len(), 1),
+        Ast::Concat(nodes) | Ast::Alternate(nodes) => {
+            let mut total_ranges = 0usize;
+            let mut total_visits = 1usize;
+            for node in nodes {
+                let (ranges, visits) = checked_emitted_range_summary(node, remaining_visits)?;
+                total_ranges = total_ranges.checked_add(ranges)?;
+                total_visits = total_visits.checked_add(visits)?;
+            }
+            (total_ranges, total_visits)
+        }
+        Ast::Group { inner, .. } => {
+            let (ranges, visits) = checked_emitted_range_summary(inner, remaining_visits)?;
+            (ranges, visits.checked_add(1)?)
+        }
+        Ast::Repeat {
+            inner, min, max, ..
+        } => {
+            let copies = max.unwrap_or((*min).max(1)) as usize;
+            let (ranges, visits) = checked_emitted_range_summary(inner, remaining_visits)?;
+            (ranges.checked_mul(copies)?, visits.checked_add(1)?)
+        }
+        _ => (0, 1),
+    };
+    Some((ranges, ast_visits))
+}
+
+fn validate_checked_program(
+    program: &Program,
+    expected_instructions: usize,
+    expected_ranges: usize,
+    expected_slots: usize,
+    expected_anchored_start: bool,
+) -> Result<(), ProgramInvariant> {
+    let len = program.insts.len();
+    if len != expected_instructions {
+        return Err(ProgramInvariant::InstructionCount);
+    }
+    if len < 3 {
+        return Err(ProgramInvariant::TooShort);
+    }
+    let mut inspected_ranges = 0usize;
+    for (pc, instruction) in program.insts.iter().enumerate() {
+        match instruction {
+            Inst::Char(_) => check_fallthrough(pc, len)?,
+            Inst::Any { dot_all } => {
+                if *dot_all {
+                    return Err(ProgramInvariant::DotAll);
+                }
+                check_fallthrough(pc, len)?;
+            }
+            Inst::Class(class) => {
+                check_fallthrough(pc, len)?;
+                if class.ranges.is_empty() {
+                    return Err(ProgramInvariant::EmptyClass);
+                }
+                let remaining_ranges = expected_ranges
+                    .checked_sub(inspected_ranges)
+                    .ok_or(ProgramInvariant::RangeCount)?;
+                if class.ranges.len() > remaining_ranges {
+                    return Err(ProgramInvariant::RangeCount);
+                }
+                let mut previous_end: Option<u32> = None;
+                for range in &class.ranges {
+                    let start = range.start as u32;
+                    let end = range.end as u32;
+                    if start > end
+                        || previous_end.is_some_and(|previous| previous.saturating_add(1) >= start)
+                    {
+                        return Err(ProgramInvariant::ClassRangeOrder);
+                    }
+                    previous_end = Some(end);
+                }
+                inspected_ranges = inspected_ranges
+                    .checked_add(class.ranges.len())
+                    .ok_or(ProgramInvariant::RangeCount)?;
+            }
+            Inst::Assert(assertion) => {
+                check_fallthrough(pc, len)?;
+                if !matches!(assertion, Assertion::StartText | Assertion::EndText) {
+                    return Err(ProgramInvariant::UnsupportedAssertion);
+                }
+            }
+            Inst::Split(first, second) => {
+                if *first >= len || *second >= len {
+                    return Err(ProgramInvariant::SplitTarget);
+                }
+            }
+            Inst::Jmp(target) => {
+                if *target >= len {
+                    return Err(ProgramInvariant::JumpTarget);
+                }
+            }
+            Inst::Save(slot) => {
+                check_fallthrough(pc, len)?;
+                if *slot >= program.slot_count {
+                    return Err(ProgramInvariant::SaveSlot);
+                }
+            }
+            Inst::Match => {}
+        }
+    }
+    if inspected_ranges != expected_ranges {
+        return Err(ProgramInvariant::RangeCount);
+    }
+    if program
+        .insts
+        .first()
+        .is_none_or(|inst| !matches!(inst, Inst::Save(0)))
+    {
+        return Err(ProgramInvariant::EntryWrapper);
+    }
+    if !matches!(program.insts[len - 2], Inst::Save(1)) {
+        return Err(ProgramInvariant::ExitWrapper);
+    }
+    if !matches!(program.insts[len - 1], Inst::Match) {
+        return Err(ProgramInvariant::MatchWrapper);
+    }
+    if program.slot_count < 2
+        || !program.slot_count.is_multiple_of(2)
+        || program.slot_count != expected_slots
+    {
+        return Err(ProgramInvariant::SlotCount);
+    }
+    if program.case_insensitive {
+        return Err(ProgramInvariant::CaseInsensitive);
+    }
+    if !program.unicode {
+        return Err(ProgramInvariant::UnicodeMode);
+    }
+    if program.anchored_start != expected_anchored_start {
+        return Err(ProgramInvariant::AnchoredStart);
+    }
+    Ok(())
+}
+
+fn check_fallthrough(pc: usize, len: usize) -> Result<(), ProgramInvariant> {
+    if pc.checked_add(1).is_none_or(|next| next >= len) {
+        Err(ProgramInvariant::Fallthrough)
+    } else {
+        Ok(())
+    }
 }
 
 /// Exact emitted-instruction count for the regular checked AST. This is computed
@@ -1486,5 +1731,312 @@ impl Program {
             }
         }
         Ok(())
+    }
+}
+#[cfg(test)]
+mod checked_program_validation_tests {
+    use super::{
+        anchor_after_group_limit, compile_with_anchor_static, map_checked_emit_error,
+        validate_checked_program, CheckedCompileError, Inst, Program, ProgramInvariant,
+        StaticCompileError, MAX_GROUPS,
+    };
+    use crate::ast::{self, Assertion, Class, ClassRange};
+
+    fn program(body: Vec<Inst>) -> Program {
+        let mut insts = Vec::with_capacity(body.len() + 3);
+        insts.push(Inst::Save(0));
+        insts.extend(body);
+        insts.push(Inst::Save(1));
+        insts.push(Inst::Match);
+        Program {
+            insts,
+            case_insensitive: false,
+            unicode: true,
+            anchored_start: false,
+            slot_count: 2,
+        }
+    }
+
+    fn expect(program: &Program, slots: usize, anchored: bool, expected: ProgramInvariant) {
+        assert_eq!(
+            validate(
+                program,
+                program.insts.len(),
+                range_count(program),
+                slots,
+                anchored
+            ),
+            Err(expected)
+        );
+    }
+
+    fn range_count(program: &Program) -> usize {
+        program
+            .insts
+            .iter()
+            .map(|inst| match inst {
+                Inst::Class(class) => class.ranges.len(),
+                _ => 0,
+            })
+            .sum()
+    }
+
+    fn validate(
+        program: &Program,
+        expected_instructions: usize,
+        expected_ranges: usize,
+        slots: usize,
+        anchored: bool,
+    ) -> Result<(), ProgramInvariant> {
+        validate_checked_program(
+            program,
+            expected_instructions,
+            expected_ranges,
+            slots,
+            anchored,
+        )
+    }
+
+    fn range(start: char, end: char) -> ClassRange {
+        ClassRange { start, end }
+    }
+
+    fn class(ranges: Vec<ClassRange>) -> Inst {
+        Inst::Class(Class {
+            negated: false,
+            ranges,
+        })
+    }
+
+    #[test]
+    fn validates_minimal_program_and_epsilon_cycles() {
+        let empty = program(Vec::new());
+        assert!(validate(&empty, empty.insts.len(), 0, 2, false).is_ok());
+        let cycle = program(vec![Inst::Split(1, 2), Inst::Jmp(1)]);
+        assert!(validate(&cycle, cycle.insts.len(), 0, 2, false).is_ok());
+    }
+
+    #[test]
+    fn rejects_program_framing_and_each_control_edge_kind() {
+        let too_short = Program {
+            insts: vec![Inst::Save(0), Inst::Match],
+            ..program(Vec::new())
+        };
+        expect(&too_short, 2, false, ProgramInvariant::TooShort);
+        expect(
+            &Program {
+                insts: vec![Inst::Save(1), Inst::Save(1), Inst::Match],
+                ..program(Vec::new())
+            },
+            2,
+            false,
+            ProgramInvariant::EntryWrapper,
+        );
+        expect(
+            &Program {
+                insts: vec![Inst::Save(0), Inst::Save(0), Inst::Match],
+                ..program(Vec::new())
+            },
+            2,
+            false,
+            ProgramInvariant::ExitWrapper,
+        );
+        expect(
+            &Program {
+                insts: vec![Inst::Save(0), Inst::Save(1), Inst::Jmp(2)],
+                ..program(Vec::new())
+            },
+            2,
+            false,
+            ProgramInvariant::MatchWrapper,
+        );
+        expect(
+            &Program {
+                insts: vec![Inst::Save(0), Inst::Save(1), Inst::Char('x')],
+                ..program(Vec::new())
+            },
+            2,
+            false,
+            ProgramInvariant::Fallthrough,
+        );
+        expect(
+            &program(vec![Inst::Jmp(usize::MAX)]),
+            2,
+            false,
+            ProgramInvariant::JumpTarget,
+        );
+        expect(
+            &program(vec![Inst::Split(usize::MAX, 1)]),
+            2,
+            false,
+            ProgramInvariant::SplitTarget,
+        );
+        expect(
+            &program(vec![Inst::Split(1, usize::MAX)]),
+            2,
+            false,
+            ProgramInvariant::SplitTarget,
+        );
+    }
+
+    #[test]
+    fn rejects_slot_and_class_payload_invariants() {
+        let bad_count = Program {
+            slot_count: 3,
+            ..program(Vec::new())
+        };
+        expect(&bad_count, 2, false, ProgramInvariant::SlotCount);
+        expect(
+            &program(vec![Inst::Save(2)]),
+            2,
+            false,
+            ProgramInvariant::SaveSlot,
+        );
+        expect(
+            &program(vec![class(Vec::new())]),
+            2,
+            false,
+            ProgramInvariant::EmptyClass,
+        );
+        for ranges in [
+            vec![range('z', 'a')],
+            vec![range('a', 'd'), range('c', 'e')],
+            vec![range('a', 'b'), range('b', 'c')],
+            vec![range('m', 'n'), range('a', 'b')],
+        ] {
+            expect(
+                &program(vec![class(ranges)]),
+                2,
+                false,
+                ProgramInvariant::ClassRangeOrder,
+            );
+        }
+    }
+
+    #[test]
+    fn checks_unreachable_instructions_assertions_and_closed_flags() {
+        let unreachable = program(vec![Inst::Jmp(4), Inst::Split(usize::MAX, 1)]);
+        expect(&unreachable, 2, false, ProgramInvariant::SplitTarget);
+        expect(
+            &program(vec![Inst::Assert(Assertion::WordBoundary)]),
+            2,
+            false,
+            ProgramInvariant::UnsupportedAssertion,
+        );
+        let casefold = Program {
+            case_insensitive: true,
+            ..program(Vec::new())
+        };
+        expect(&casefold, 2, false, ProgramInvariant::CaseInsensitive);
+        let unicode_off = Program {
+            unicode: false,
+            ..program(Vec::new())
+        };
+        expect(&unicode_off, 2, false, ProgramInvariant::UnicodeMode);
+        expect(
+            &program(vec![Inst::Any { dot_all: true }]),
+            2,
+            false,
+            ProgramInvariant::DotAll,
+        );
+        let wrong_anchor = Program {
+            anchored_start: true,
+            ..program(Vec::new())
+        };
+        expect(&wrong_anchor, 2, false, ProgramInvariant::AnchoredStart);
+    }
+
+    #[test]
+    fn checks_group_slot_count_and_allows_valid_group_saves() {
+        let grouped = Program {
+            slot_count: 4,
+            ..program(vec![Inst::Save(2), Inst::Char('g'), Inst::Save(3)])
+        };
+        assert!(validate(&grouped, grouped.insts.len(), 0, 4, false).is_ok());
+        expect(&grouped, 6, false, ProgramInvariant::SlotCount);
+    }
+
+    #[test]
+    fn count_guards_stop_before_scanning_unprecharged_output() {
+        let base = program(Vec::new());
+        expect_count(
+            &base,
+            base.insts.len() + 1,
+            0,
+            ProgramInvariant::InstructionCount,
+        );
+        expect_count(
+            &base,
+            base.insts.len() - 1,
+            0,
+            ProgramInvariant::InstructionCount,
+        );
+
+        let extra_ranges = program(vec![class(vec![range('a', 'b'), range('d', 'e')])]);
+        expect_count(
+            &extra_ranges,
+            extra_ranges.insts.len(),
+            1,
+            ProgramInvariant::RangeCount,
+        );
+
+        let fewer_ranges = program(vec![class(vec![range('a', 'b')])]);
+        expect_count(
+            &fewer_ranges,
+            fewer_ranges.insts.len(),
+            2,
+            ProgramInvariant::RangeCount,
+        );
+    }
+
+    #[test]
+    fn checked_emitter_failure_maps_without_a_legacy_string() {
+        let failure =
+            compile_with_anchor_static(&ast::Ast::Literal('x'), 0, ast::Flags::default(), 3, false)
+                .unwrap_err();
+        assert_eq!(
+            failure,
+            StaticCompileError::TooManyInstructions { limit: 3 }
+        );
+        assert_eq!(
+            map_checked_emit_error(failure),
+            CheckedCompileError::Invariant
+        );
+        assert_eq!(
+            StaticCompileError::TooManyInstructions { limit: 3 }
+                .into_parse_error()
+                .0,
+            "compiled program too large (> 3 instructions)"
+        );
+        assert_eq!(
+            StaticCompileError::TooManyGroups.into_parse_error().0,
+            "too many capture groups (> 1000)"
+        );
+    }
+
+    #[test]
+    fn public_group_limit_short_circuits_anchor_derivation() {
+        let result = anchor_after_group_limit(&ast::Ast::Empty, MAX_GROUPS + 1, |_| {
+            panic!("anchor traversal must not run after the group limit fails")
+        });
+        assert_eq!(result, Err(StaticCompileError::TooManyGroups));
+        assert_eq!(
+            super::compile(&ast::Ast::Empty, MAX_GROUPS + 1, ast::Flags::default(), 16,)
+                .unwrap_err()
+                .0,
+            "too many capture groups (> 1000)"
+        );
+    }
+
+    fn expect_count(
+        program: &Program,
+        expected_instructions: usize,
+        expected_ranges: usize,
+        expected: ProgramInvariant,
+    ) {
+        assert_eq!(
+            validate(program, expected_instructions, expected_ranges, 2, false),
+            Err(expected)
+        );
     }
 }

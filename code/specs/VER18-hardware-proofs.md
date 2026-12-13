@@ -1491,9 +1491,9 @@ come from PF46 sections 4 to 7; the netlist does not exist yet (#20797), so ever
 | `gate/ingot4/acc-carry/step` | `step-equiv` | sat-drat (+ enumerated, about 15 bits) | `ACC`, `CY`, operand, result select | `checked` |
 | `gate/ingot4/regfile/step` | `step-equiv` | sat-drat only (64 state bits: not enumerable) | 64 state bits, write enable, write index, data, read index | `checked` |
 | `gate/ingot4/stack/step` | `step-equiv` under `Inv` | sat-drat only (3W + 2 state bits) | stack slots, pointer, push, pop, data | `checked` (under `gate/ingot4/inv/stack-ptr`) |
-| `gate/ingot4/reset` | `reset` | sat-drat | all 113 or 129 state bits, `rst` | `checked` |
+| `gate/ingot4/reset` | `reset` | sat-drat | all 113 or 129 state bits, `rst` | `checked` (as built at CPU level: `gate/ingot4/cpu-w{8,12}/reset-all`, first form, every flop; and `.../reset`, the second form the refinement cites; see 12.4.2) |
 | `gate/ingot4/inv/stack-ptr/{base,step}` | `invariant` (1-induction) | sat-drat | pointer `!= 3` | `checked` |
-| `gate/ingot4/step-refinement` | `refine`, `K = 2`, **including the address-bus observation at each clock** (section 5.6; there is no separate observation-free row to cite) | sat-drat (case-split on failure to fit the budget) | state, two ROM bytes, `TEST`, reset input | `checked`; supports `gate.isa-equivalence` and `uarch.fetch.pc-trace` |
+| `gate/ingot4/step-refinement` (as built: `gate/ingot4/cpu-w{8,12}/refine`, with `.../inv/stack-ptr/{base,step}`, `.../reset`, `.../reset-all` and, for the debug pin, `.../dbg/miter`: 12.4.2) | `refine`, `K = 2`, **including the address-bus observation at each clock** (section 5.6; there is no separate observation-free row to cite) | sat-drat (case-split on failure to fit the budget) | state, two ROM bytes, `TEST`, reset input | `checked`; supports `gate.isa-equivalence` and `uarch.fetch.pc-trace` |
 | `gate/ingot4/bmc/...` | `bmc(N)` for any invariant that is not inductive | sat-drat | | `bounded(N)` only |
 
 As built in `ingot4-proofs` (slice 2), the three stack rows above are one per stack width, because an
@@ -1584,6 +1584,71 @@ The case split of section 11.2 would be: `halted`, then one case per implemented
 In the two-byte case the intermediate state `s_1` has `phase = 1` and `IR = b1`. The claim does not
 say what it equals beyond "the second clock leaves it". If a later chip adds an observable mid-state
 (a wait state, a debug probe), the claim kind gains an `obs` entry for it; nothing here changes.
+
+### 12.4.2 As built (`ingot4-proofs` 0.5.0, #20806)
+
+**Claim ids.** The ids differ from the sketch of 12.2 (the engine wants `gate/<chip>/` and the claims of
+one netlist share a prefix); downstream composition cites these, per width W = 8 and W = 12
+(`receipts/cpu.txt`, commands `gen-cpu` and `check-cpu`; six rows a width, emitted together, section 8.8):
+
+| row | kind | what it says |
+|---|---|---|
+| `gate/ingot4/cpu-w{W}/inv/stack-ptr/base`, `.../step` | `invariant` | pointer `!= 3`, 1-induction on the top |
+| `gate/ingot4/cpu-w{W}/reset` | `reset`, second form | one `rst` clock reaches `Boundary`, `Inv` and `Init_A` (cited by the refinement) |
+| `gate/ingot4/cpu-w{W}/refine` | `refine`, `K = 2` | the step refinement (cites the three rows above) |
+| `gate/ingot4/cpu-w{W}/reset-all` | `reset`, first form | one `rst` clock clears **every** flop, `IR` included (PF46d section 7) |
+| `gate/ingot4/cpu-w{W}/dbg/miter` | `comb-equiv` | `dbg = halted ? R[rom_data[3:0]] : ACC`, on the netlist with its flops cut to inputs |
+
+The settled design above was built as written; what differs, and what the refinement does **not** say:
+
+* **Separate receipt and budget.** The receipt header prints the budget, so the CPU rows are generated under
+  their own `Limits` (10,000 conflicts, 2^27 checker work, 8,192 refine ANDs, 80 candidates,
+  200 solves, `max_refine_k` 2, 4 observed ports), a little above the measured need, and
+  `receipts/blocks.txt` stays byte for byte unchanged.
+* **Monolithic.** No case split (11.2) was needed. Measured, release build: `refine` 5,173 AND nodes at W = 8
+  (4,198 conflicts) and 5,837 at W = 12 (4,218); about 1 s each; 13 MB; the `dbg` miter 1,363 / 1,471 ANDs, 144
+  conflicts, about 40 ms. The whole `gen-cpu` takes about 3.4 s (2.3 s was measured before
+  the two added claims per width, on a machine of unknown relative speed): the two first-form
+  `reset-all` claims cost about 0.4 s each, spent by the engine on one DRAT-checked obligation per flop.
+* **Scope: `dbg` and `phase`.** The refinement observes `rom_addr` (memory port), `cy`, `halted` and
+  **`phase`** (0 at clock 1, 1 at clock 2, the only case in which clock 2 is observed). It does **not** observe
+  `dbg`: while halted the pin reads the same clock's `rom_data`, which `obs_k` may not read (the ROM has zero
+  latency), so no observation can state it and `dbg` is `ignore_output`. A swapped debug mux
+  leaves every refinement row UNSAT. It has its own claim, `dbg/miter`, a `comb-equiv` over
+  `dbg_cut(top)`: the CPU netlist with every flop turned into an input bit of a new port `q` (the ids do not
+  change: flop `k` and bit `k` of `q` have the same id) and only the `dbg` output kept. It is a claim about
+  that derived netlist, whose digest is in the row; the cut is mechanical (`tests/cpu_reset_dbg.rs` simulates cut and
+  whole CPU on random states and compares `dbg`), it holds for every state, and it needs no engine change.
+  The swapped mux is SAT; every single-gate edit of the cut is SAT except the four low `cur` mux bits, which
+  only matter while running (when `dbg = ACC`) and are checked equal by simulation.
+* **The reset of `IR`.** An earlier draft said the second-form reset "zeroes `IR`". It does not: that claim
+  reaches `Boundary`, `Inv` and `Init_A`, none of which reads `IR`, so flipping the reset value of any `IR` flop
+  leaves the second form, the invariant and the refinement UNSAT (tested). `IR` is a don't-care **in
+  substance**, and what justifies that is the refine row itself: `IR` is free on every boundary state, so a
+  stale `IR` read at a boundary is SAT (a swapped byte mux). `D` stays empty (`IR` is a control flop). PF46d
+  section 7 (`rst` clears every flop) is the first-form `reset-all` claim, which sees all 113 / 129 flops
+  (flipping any one reset value is SAT, tested for every flop).
+* **`Inv` is decorative here, and the necessity control of 12.3 cannot be shown.** The invariant is
+  re-established on the CPU netlist (the citation rule needs the cited claim and the citing claim to be about
+  one netlist) and stated as 12.4 asks, but the refinement is UNSAT with a constant-true `Inv` as well
+  (tested). Dropping the invariant therefore cannot be a failing control: the ISA model's `sp = 3` clause says
+  what the netlist does there (the pointer indexes like 2), so it agrees with the netlist even at the
+  unreachable value, and the pointer invariant is 1-inductive anyway. Harmless: the clause is unreachable and
+  the invariant is shown (`checked`) on this netlist.
+* **`Rst`** is the `rst` pin high (this kit's reset is active high, not `rst_n` low). `Init_A` is the ISA
+  model's own `State::reset` (every field 0), derived, not rewritten; a test ties it to the scalar reset state
+  of the ISA crate.
+* **Stack rotation.** Oracle slot `k` is netlist slot `(k + 1) mod 3`; a wrong rotation is SAT at `(c) abs`.
+* **Layout by name.** Each abstract field is found in the flat netlist's symbol table; a renamed flop is a refusal.
+* **Controls and mutation.** Every single-gate edit of the cone of `Bad` at W = 8 (2,594 edits) is caught
+  (2,536) or shown equivalent by the same engine (58, UNSAT with a certificate). The equivalents are checked by
+  a second method that does not use the claim's own `Boundary` or `Inv`: from every program-reachable state shape
+  (`phase = 0` with any `halted`, byte and `IR`; `phase = 1` running with a two-byte `IR`), comparing all outputs
+  (`dbg`, `phase` included) and all flops (`IR` included) after every clock; the only differences allowed are in
+  `dbg` (then the `dbg` claim must catch it) or in the `IR` flops. W = 12 is swept at every sixth edit in the tests
+  (2,750 edits in a full run, 2,692 caught, 58 equivalent). All 29 `ingot4_isa::Defect` rules are SAT at W = 12; at
+  W = 8 two change only bits above bit 7 and are shown harmless. Reset-value flop edits are the controls of the two reset claims, not the
+  refinement's (`rst` is low there).
 
 ### 12.5 Dependencies of the items
 
