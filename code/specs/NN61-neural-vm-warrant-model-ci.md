@@ -56,6 +56,33 @@ pass and unexpected failure fails. Existing head/plan and other gates remain.
 
 ## Evidence
 
+### Composable named payloads and the NN60 binding
+
+Local delivery may use the published, still pending Norm head as an explicit
+dependency base. Preserve its canonical three normalization payloads, the
+independent Torch/metadata observers, the complete dependency-bootstrap header
+whitelist, and all incoming selectors. This does not imply that Norm has merged.
+Only the six NN58 feature commits and fourteen NN61 adoption commits belong to
+the initial combined range; subsequent integration repairs are recorded apart.
+
+The NN58 observer must not count all Node commands in the shared job as three.
+Dispatch failure probes only to the named Torch payload and the two named NN58
+payloads, in actual workflow order. Additional independent plain model steps
+are compatible; they still execute in the real production job. A grammar
+compatibility fixture does not establish implementation of another model.
+
+Admit the NN60 helper environment only with its exact canonical step name,
+plain command and sole current-job `NN60_WARRANT_COMPILER` entry. Admit each
+NN58 environment only on its unique canonical own step with the exact plain
+command and sole current-job `WARRANT_COMPILER_ENTRY` entry. Unknown, duplicate,
+quoted, merged, conditional, masked or redirected own mappings fail closed.
+Retain the standard-library-only import boundary; this bounded text profile is
+not a general YAML parser or arbitrary-shell proof.
+
+Commit this amendment before running the actual composed source regression.
+Retain its genuine count/observer failure and valid additional-model/own-field
+negative controls before repair. Parser/setup failures are not semantic RED.
+
 Retain actual empty/weakened-suite CLI REDs and actual production-selector and
 job-contract REDs before implementation. Execute real evaluator and actual
 roll-up shell controls, full registry disk predicates with tracked markers,
