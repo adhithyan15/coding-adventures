@@ -8,12 +8,16 @@ import { pathToFileURL } from 'node:url';
 import { spawnSync } from 'node:child_process';
 const compiler = resolve(process.argv[2] ?? '');
 assert(process.argv[2], 'supply compiler dist/index.js');
+const { parseWarrant } = await import(pathToFileURL(compiler).href);
 const source = readFileSync(new URL('../ml_framework_torch_normalization.warrant', import.meta.url), 'utf8');
 const embedding = readFileSync(new URL('../ml_framework_torch.warrant', import.meta.url), 'utf8');
 // A minimal valid historical model isolates admission failures from the separately
 // reproduced merged-host integration failure; this is never installed as source.
-const arithmeticEmbedding = 'warrant isolated_embedding\n  example arithmetic: 1 == 1\n';
+const arithmeticEmbedding = 'warrant isolated_embedding\n  example arithmetic:\n    1 == 1\n';
 function run(model = source, transform = '', embeddingFixture = arithmeticEmbedding) {
+  // A fixture parser error must never masquerade as admission rejection.
+  parseWarrant(model);
+  parseWarrant(embeddingFixture);
   const dir = mkdtempSync(join(tmpdir(), 'nn60-admission-'));
   try {
     mkdirSync(join(dir, 'tools'));
@@ -40,7 +44,7 @@ test('merged embedding is validated separately; normalization CLI succeeds', () 
 test('missing example rejected', () => refused(run(source.replace(/  example ln_nonuniform_row2_dx0_is_210_over_1331:\n[^\n]*\n/, ''))));
 test('missing claim rejected', () => refused(run(source.replace(/  claim layer_norm_bias_gradient_adds_rows:\n[^\n]*\n/, ''))));
 test('renamed example rejected', () => refused(run(source.replace('example ln_bias_gradient_sums_rows:', 'example renamed_check:'))));
-test('extra passing example rejected', () => refused(run(source + '\n  example extra_check: 2 == 2\n')));
+test('extra passing example rejected', () => refused(run(source + '\n  example extra_check:\n    2 == 2\n')));
 test('duplicate example name rejected', () => refused(run(source.replace('example ln_bias_gradient_sums_rows:', 'example ln_weight_gradient_feature0_is_36_over_143:'))));
 test('claim downgraded to passing example rejected', () => refused(run(source.replace(/  claim layer_norm_bias_gradient_adds_rows:\n[^\n]*\n/, '  example layer_norm_bias_gradient_adds_rows:\n    layer_norm_dbias(1, 2) == 3\n'))));
 test('empty results rejected', () => refused(run(source, 'return [];')));
