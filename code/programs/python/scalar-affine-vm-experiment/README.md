@@ -177,3 +177,20 @@ four integer-model results do not establish Python/source/resource/CWE proof;
 SAT/typecheck, signed evidence, actual producer qualification and public delivery
 remain incomplete. Development runner filesystem/import bindings are manual;
 whole dependency effect analysis and host confinement remain unavailable.
+
+## Local release-state capsule
+
+`release_state.classify_local_release_state(descriptor_raw, run_files,
+state_raw)` returns `"create"` or `"noop"` only for the NN59 spec's bounded
+caller-supplied metadata capsule. It reuses descriptor envelope validation,
+checks exact eleven-asset metadata including the descriptor's own digest,
+and rejects collisions, unconfirmed flags, branch commitish and size coercion.
+Asset-array order is irrelevant; object key order and compact encoding are fixed.
+There is no filesystem/network/token/clock/process authority and no input mutation.
+Neither result authenticates GitHub, qualifies a producer or authorizes release.
+HTTP acquisition/pagination/404 handling, actual producer/source evidence,
+publishing/re-download and Forme remain unimplemented. CWE-20/22/400 tests cover
+only this bounded schema/logical-name/resource boundary; filesystem/TOCTOU,
+class-wide safety and source/SAT proof remain separate. Existing nineteen- and
+four-result Warrant suites are unchanged and do not model this state machine;
+its model/source/SAT obligation remains incomplete.

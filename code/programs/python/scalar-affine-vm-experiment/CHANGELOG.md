@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add the pure local release-state classifier with an exact bounded metadata
+  capsule, create/no-op collision table, strict flags and eleven asset digests.
+  Metadata remains caller-supplied; no HTTP, producer or publishing gate is
+  completed and existing Warrant/CI/runtime evidence stays separate.
+
 - Execute the separate four-result release-size Warrant projection with strict
   seed590060/128 admission, two named semantic controls and boundary-grid
   qualification. Keep primary nineteen-result/CI/runtime contracts unchanged;
