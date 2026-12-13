@@ -1,4 +1,4 @@
-package key
+package actionkey
 
 // This file is the ENCODING half of the traced legacy key (KILN04 section 3
 // and section 11, semantics version 2).  Everything here is a pure function

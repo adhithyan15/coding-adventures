@@ -644,6 +644,7 @@
       "description": "Kiln sandbox-exec end to end on linux/amd64: user, mount, PID, network, IPC and UTS namespaces, seccomp, and the real-strace trace parse. Required, never skipped, because the sandbox tests skip silently where namespaces are unavailable.",
       "packages": [
         "go/programs/kiln",
+        "go/action-key",
         "go/strace-lexer",
         "go/strace-parser",
         "go/lexer",
@@ -655,6 +656,7 @@
       "paths": [
         "code/kiln/legacy/**",
         "code/programs/go/kiln/**",
+        "code/packages/go/action-key/**",
         "code/packages/go/strace-lexer/**",
         "code/packages/go/strace-parser/**",
         "code/packages/go/lexer/**",

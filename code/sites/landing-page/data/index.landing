@@ -456,6 +456,16 @@
       ]
     },
     {
+      "kicker": "Learning lab",
+      "title": "Classical ciphers",
+      "href": "/coding-adventures/crypto/",
+      "description": "Encrypt with the Caesar and Atbash ciphers step by step, then break Caesar with frequency analysis and brute force.",
+      "tags": [
+        "Cryptography",
+        "Ciphers"
+      ]
+    },
+    {
       "kicker": "Collection",
       "title": "Electronics",
       "href": "/coding-adventures/electronics-visualizers/",
