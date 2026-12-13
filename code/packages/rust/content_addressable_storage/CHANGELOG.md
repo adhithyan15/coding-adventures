@@ -1,5 +1,13 @@
 # Changelog
 
+## [Unreleased]
+
+- New `cas02` module: CAS02 core plus memory backend (Digest, HashAlgorithm,
+  ObjectBackend, VerifiedCas, MemoryBackend, closed error vocabulary) beside
+  the untouched legacy SHA-1 API. Missing reads return `None`; bytes clone
+  on the way in and out. Tested: identifiers, digests, algorithms, facade
+  paths including collision and failure preservation, and memory hygiene.
+
 ## [0.1.0] - 2026-04-12
 
 ### Added
