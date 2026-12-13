@@ -124,14 +124,35 @@ fn the_refine_rows_say_what_they_cover_and_cite_what_they_rest_on() {
         assert_eq!(row.inv.as_deref(), Some(inv_id(w).as_str()));
         assert_eq!(row.reset.as_deref(), Some(reset_id(w).as_str()));
         // Basis for `gate.isa-equivalence`: the fetch address is observed.
-        assert!(row.supports_isa_equivalence(&["rom_addr"]), "w{w}");
-        assert!(!row.supports_isa_equivalence(&["not_a_port"]), "w{w}");
+        // and the ROM byte is the data input, and `rst` is the only reset input.
+        assert!(
+            row.supports_isa_equivalence(&["rom_addr"], &["rom_data"], &["rst"]),
+            "w{w}"
+        );
+        assert!(
+            !row.supports_isa_equivalence(&["not_a_port"], &["rom_data"], &["rst"]),
+            "w{w}"
+        );
+        // Another data input, or a reset set that is not exactly `rst`, is no basis.
+        assert!(
+            !row.supports_isa_equivalence(&["rom_addr"], &["test"], &["rst"]),
+            "w{w}"
+        );
+        assert!(
+            !row.supports_isa_equivalence(&["rom_addr"], &["rom_data"], &["rst", "test"]),
+            "w{w}"
+        );
+        assert!(
+            !row.supports_isa_equivalence(&["rom_addr"], &["rom_data"], &["test"]),
+            "w{w}"
+        );
         let iface = row.iface.as_deref().unwrap();
         for part in [
             "memory=rom_addr",
             "optional=cy+halted+phase",
             "ignored=dbg",
             "data=rom_data",
+            "reset=rst",
             ",bonly=phase0:",
         ] {
             assert!(iface.contains(part), "{iface}");
@@ -147,7 +168,7 @@ fn the_refine_rows_say_what_they_cover_and_cite_what_they_rest_on() {
         );
         let second: &Row = g.rows.iter().find(|r| r.id == reset_id(w)).unwrap();
         assert_eq!(second.kind, Some(RowKind::ResetSecondForm));
-        assert!(!second.supports_isa_equivalence(&[]));
+        assert!(!second.supports_isa_equivalence(&["rom_addr"], &["rom_data"], &["rst"]));
         // The same edges: the second form and the refinement agree on every shared digest.
         for key in [
             "boundary=",

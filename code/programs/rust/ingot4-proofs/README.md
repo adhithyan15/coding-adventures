@@ -382,6 +382,7 @@ instruction register and `HALTED`, **refines** the ISA step model `ingot4-isa` (
 | `Rst`, `Init_A` | the `rst` pin high (this kit's reset is active high; the task text says `rst_n` low); `Init_A` is the ISA model's own reset state (`State::reset`, every field 0) |
 | don't-care `D` | empty: `IR` is a *control* flop. It is a don't-care **in substance**, and what justifies that is the refine row itself: `IR` is free on every boundary state (a stale `IR` read at a boundary is SAT). The second-form reset does **not** see `IR`'s reset value; `reset-all` below does |
 | halted step | the identity on the whole state, `c = 1` (the ISA model's rule; the netlist holds every flop) |
+| inputs | every input is classified (VER18 5.6): `rom_data` is the data input, `rst` the only reset input (`Rst` reads nothing else), `test` a control input; there is no `Env`, so the claim covers every ROM byte and both `TEST` values. The row reads `data=rom_data,reset=rst`, and `Row::supports_isa_equivalence(&["rom_addr"], &["rom_data"], &["rst"])` holds |
 
 Per width (W = 8, the Tiny Tapeout profile, and W = 12), **six rows, emitted together or not at
 all** (VER18 8.8): `inv/stack-ptr/base`, `inv/stack-ptr/step`, `reset` (the second form), `refine`,
