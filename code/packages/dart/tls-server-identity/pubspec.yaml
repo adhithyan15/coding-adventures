@@ -1,0 +1,16 @@
+name: coding_adventures_tls_server_identity
+version: 0.1.0
+description: 'Bounded RFC 9525 DNS-ID and IP-ID server identity matching.'
+repository: https://github.com/adhithyan15/coding-adventures/tree/main/code/packages/dart/tls-server-identity
+publish_to: none
+
+environment:
+  sdk: ^3.0.0
+
+dev_dependencies:
+  test: ^1.24.0
+  coverage: ^1.6.0
+  coding_adventures_pbt:
+    path: ../pbt
+  coding_adventures_fuzz:
+    path: ../fuzz
