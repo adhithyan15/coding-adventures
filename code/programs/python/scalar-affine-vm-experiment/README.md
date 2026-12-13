@@ -194,3 +194,30 @@ only this bounded schema/logical-name/resource boundary; filesystem/TOCTOU,
 class-wide safety and source/SAT proof remain separate. Existing nineteen- and
 four-result Warrant suites are unchanged and do not model this state machine;
 its model/source/SAT obligation remains incomplete.
+
+## Read-only metadata protocol (local mocks only)
+
+`release_read.read_release_state_capsule(tag, get=..., now=...)` uses explicit
+GET/monotonic-clock capabilities and two bounded read fences. The optional
+`release_read_http.anonymous_github_get` app binding accepts only fixed public
+GitHub repository paths, disables redirects/proxy discovery, supplies fixed
+headers, verifies TLS and never obtains credentials. Neither module is called
+by the existing train/resume/infer CLI or BUILD. Transport exceptions propagate
+as failure, never as absent resources. No live backend execution is qualified.
+
+The body/JSON limits are not total TLS/header/DNS memory limits. Cooperative
+clock checks and socket timeouts cannot prove hard wall-clock liveness for DNS,
+stalled reads or native calls. Equal fences are not atomic/CAS/ABA protection.
+Anonymous404 means observed public-view absence only, assuming separately
+qualified origin/access; it cannot prove repository existence, permissions or
+absence of hidden drafts. It is not permission to create a release. Only the
+existing classifier compares the capsule to accepted local artifact bytes;
+producer/source/authentication/publisher/download/Forme gates remain incomplete.
+
+The new developer binding's net/DNS/time capability declarations, generated
+bindings, effect analysis and confinement are not integrated into the existing
+production FS-only manifest, which is unchanged. Live integration is blocked
+on a separately reviewed scoped capability profile and backend qualification;
+explicit Python callbacks/manual URL checks are not a sandbox. Existing19/4
+Warrant suites do not model the network protocol; source/SAT/CWE proof remains
+incomplete. Tests use fake transports/openers and mechanical envelopes only.

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add a closed injected metadata-read protocol and fixed anonymous HTTPS app
+  binding with mocked qualification only. Bound body/JSON/observed request
+  budgets, dedicated asset pages and drift checks; live capability-profile,
+  hard liveness, producer/authentication/publication gates remain incomplete.
+
 - Add the pure local release-state classifier with an exact bounded metadata
   capsule, create/no-op collision table, strict flags and eleven asset digests.
   Metadata remains caller-supplied; no HTTP, producer or publishing gate is
