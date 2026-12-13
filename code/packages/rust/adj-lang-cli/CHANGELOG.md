@@ -10,6 +10,12 @@
   computations, and unprovable goals render exactly as before. The ranked
   warnings now also render exhaustively (no-prior, no-contributions, and
   degenerate arms join the two predicate arms).
+- Quote byte-anchors are visible in CLI output. A `quote TEXT at OFFSET
+  snapshot SHA256` pin was parsed and validated but reached neither the JSON
+  nor `--explain` (#14979). Citations now carry `"quote":{"text","byte_offset"}`
+  plus the `"snapshot"` hash in JSON, and `--explain` appends
+  `quote "TEXT" @OFFSET` to the citing line. Clauses without a pin omit every
+  new field, so quoteless output stays byte-for-byte unchanged.
 
 ## [0.37.0] - 2026-08-06 - comparison formulas (FL-8) and formula audit v2 guard witnesses
 

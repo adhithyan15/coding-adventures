@@ -175,6 +175,8 @@ class NeuralFrameworkCIGateTests(unittest.TestCase):
             CONSUMER_VALIDATION_RESULT="skipped",
             GO_BUILD_TOOL_NATIVE_RESOLVER_REQUIRED="false",
             GO_BUILD_TOOL_NATIVE_RESOLVER_RESULT="skipped",
+            TORCH_EMBEDDING_WARRANT_MODEL_REQUIRED="false",
+            TORCH_EMBEDDING_WARRANT_MODEL_RESULT="skipped",
         )
         cases = [
             ("true", "success", True),
@@ -261,6 +263,8 @@ class NeuralFrameworkCIGateTests(unittest.TestCase):
             NEURAL_FRAMEWORK_RESULT="skipped",
             GO_BUILD_TOOL_NATIVE_RESOLVER_REQUIRED="false",
             GO_BUILD_TOOL_NATIVE_RESOLVER_RESULT="skipped",
+            TORCH_EMBEDDING_WARRANT_MODEL_REQUIRED="false",
+            TORCH_EMBEDDING_WARRANT_MODEL_RESULT="skipped",
             PR_SHARDED="false",
         )
         # (adj, conformance, source registry, consumer result, accepted)

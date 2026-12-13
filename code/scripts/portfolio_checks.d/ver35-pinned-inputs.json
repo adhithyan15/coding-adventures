@@ -1,0 +1,6 @@
+{
+  "description": "VER35cu shared input hardening: regular O_PATH pin before readable open, exact current-process procfs inode binding, no readable special-file probes, no-follow ancestors, scoped leaf names, finite stamp/limit/closure controls. Host/procfs trust remains explicit.",
+  "commands": [
+    ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_ver35_pinned_inputs.py"]
+  ]
+}

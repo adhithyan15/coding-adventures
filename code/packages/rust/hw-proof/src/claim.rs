@@ -86,8 +86,9 @@ pub enum Kind {
     Step,
     /// `reset` (5.3, first form): from any state, one reset clock reaches `init`.
     Reset,
-    /// The second form of `reset` (5.3: `Boundary`, `Inv`, `Init_A`). It belongs to the
-    /// `refine` claim, which does not exist yet: a claim of this kind is refused (`HW10`).
+    /// The second form of `reset` (5.3: from any state with `Rst`, one clock reaches
+    /// `Boundary`, `Inv` and `Init_A(abs)`). It is built from a [`crate::Refinement`] (the same
+    /// edges as the `refine` claim that cites it); one built without one is refused (`HW10`).
     ResetSecondForm,
     /// `invariant` (5.5): a conjunct set proved 1-inductive (a base row and a step row per
     /// conjunct).
@@ -95,6 +96,9 @@ pub enum Kind {
     /// `bmc(N)` (5.5): the conjunction holds on the first `N` states after the reset image;
     /// the rung is `bounded(N)`.
     Bmc,
+    /// `refine` (5.6): the variable-cycle refinement of a specification machine, with a bound
+    /// `K`. One row. It cites an `invariant` claim and a `ResetSecondForm` claim.
+    Refine,
 }
 
 impl Kind {
@@ -103,7 +107,7 @@ impl Kind {
     pub fn is_transition(self) -> bool {
         matches!(
             self,
-            Kind::Reset | Kind::ResetSecondForm | Kind::Invariant | Kind::Bmc
+            Kind::Reset | Kind::ResetSecondForm | Kind::Invariant | Kind::Bmc | Kind::Refine
         )
     }
 }
@@ -170,6 +174,8 @@ pub struct Claim<'a> {
     /// `with_env_parts`): the two forms are then only known to agree where something compares
     /// them, which is enumeration.
     pub(crate) separate_forms: bool,
+    /// `refine` and the second form of `reset`: the refinement they are about (VER18 5.6).
+    pub(crate) refinement: Option<&'a crate::Refinement<'a>>,
 }
 
 impl<'a> Claim<'a> {
@@ -191,6 +197,7 @@ impl<'a> Claim<'a> {
             conj_names: Vec::new(),
             native: None,
             separate_forms: false,
+            refinement: None,
         }
     }
 
@@ -237,10 +244,40 @@ impl<'a> Claim<'a> {
         self
     }
 
-    /// The second form of the reset claim (`Boundary`, `Inv`, `Init_A`, VER18 5.3). It is a
-    /// `refine` obligation and is not implemented: `prove` refuses it with `HW10`.
+    /// A second-form reset claim **with no refinement attached**: the shell. It cannot be
+    /// proved (`HW10`: the second form is stated over the `Boundary`, `Inv`, `abs` and `Rst`
+    /// of a refinement) and exists so a job list can name the kind. Use
+    /// [`Claim::reset_second_form_of`].
     pub fn reset_second_form(id: &str, source: &str) -> Claim<'a> {
         Claim::transition(Kind::ResetSecondForm, id, source)
+    }
+
+    /// The second form of the reset claim (VER18 5.3): for all `s, i` with `Env(i)` and
+    /// `Rst(i)`, the next state satisfies `Boundary and Inv and Init_A(abs)`. It is built from
+    /// the same [`crate::Refinement`] as the [`Claim::refine`] claim that cites it, so the two
+    /// are about the same edges. One row, id = the claim id.
+    pub fn reset_second_form_of(id: &str, r: &'a crate::Refinement<'a>) -> Claim<'a> {
+        let mut c = Claim::transition(Kind::ResetSecondForm, id, &r.source);
+        c.refinement = Some(r);
+        c
+    }
+
+    /// A `refine` claim (VER18 5.6): the netlist, clocked, implements the machine of `r`. It
+    /// cites the `invariant` claim `inv_id` that proves `Inv` and the second-form `reset`
+    /// claim `reset_id` (built with [`Claim::reset_second_form_of`] from the same `r`); both
+    /// must be in the job list and be emitted in the same run, with equal `iface` parts
+    /// (VER18 8.8). One row, id = the claim id.
+    pub fn refine(
+        id: &str,
+        r: &'a crate::Refinement<'a>,
+        inv_id: &str,
+        reset_id: &str,
+    ) -> Claim<'a> {
+        let mut c = Claim::transition(Kind::Refine, id, &r.source);
+        c.refinement = Some(r);
+        c.inv_id = Some(inv_id.to_string());
+        c.reset = Some(reset_id.to_string());
+        c
     }
 
     /// An `invariant` claim (VER18 5.5, 1-induction). Add its conjuncts with

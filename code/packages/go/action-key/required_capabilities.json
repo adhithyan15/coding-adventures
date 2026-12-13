@@ -1,0 +1,7 @@
+{
+  "$schema": "../../../specs/schemas/required_capabilities.schema.json",
+  "version": 1,
+  "package": "go/action-key",
+  "capabilities": [],
+  "justification": "Pure computation over caller-supplied values and bytes: protocol validation, canonical framing, SHA-256 and hexadecimal formatting. No host resource is read or written and no native backend is selected."
+}
