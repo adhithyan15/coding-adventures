@@ -15,6 +15,12 @@
   static-tool fixture whose exact subtest is independently required by the
   hosted JSON validator. Expected synthetic facts use retained original
   values and an independent standard JSON/SHA implementation.
+- Retain the existing hosted sandbox Go test JSON events for seven days,
+  identified by OS/run/attempt, including failed runs; missing evidence fails
+  retention. Preserve the exact strict subtest outcome and completion marker
+  without adding raw config/argv, separate strace or product uploads. The
+  marker reports in-memory fixture checks, not externally reconstructible
+  configuration identities.
 - Keep Python/products adoption deferred and KILN02 schema-1 keys/vectors
   unchanged. Audit identities grant no authentication, deterministic execution,
   complete host/read closure, cache/cutoff, release or Warrant authority.

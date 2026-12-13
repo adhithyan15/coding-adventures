@@ -155,6 +155,15 @@ strict hosted static-tool fixture is independently required as the exact
 the existing JSON gate. Local builtin execution or tool preparation alone
 does not qualify that hosted execution requirement.
 
+The hosted sandbox job retains its complete Go test JSON stream for seven
+days as `kiln-native-capture-<OS>-<run>-<attempt>`, even on failure; a missing
+stream fails evidence retention. Review that stream for the exact subtest's
+passing outcome, absence of skips and `KILN11_CAPTURE_VERIFIED` marker. The
+marker reports the fixture's independent checks using facts held in memory;
+the archive does not supply complete raw config/cwd/argv preimages for external
+identity reconstruction. Events can include fixture diagnostics on failure;
+retention adds no separate raw-strace, configuration, source or product files.
+
 The separate [compiler contract experiment](ci/COMPILER_CONTRACT.md) examines
 one fixed Go provider/consumer pair. It compares complete compiler-facing
 archives and consumer context, conditionally avoids a second consumer compile,

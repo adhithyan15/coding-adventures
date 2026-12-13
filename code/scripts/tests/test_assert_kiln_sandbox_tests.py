@@ -660,6 +660,26 @@ class CiWiring(unittest.TestCase):
         # now runs its tests (they need no sandbox, only python3).
         self.assertIn("python3 -m unittest discover -s code/scripts/tests -p 'test_assert_kiln_sandbox_tests.py'", self.job())
 
+    def test_strict_native_capture_stream_retention_is_complete_and_pinned(self) -> None:
+        # A passing fixture's completion marker is not among passing_facts'
+        # selected log markers. Keep the original events after both the test
+        # and independent assertion steps, without uploading their temp parent.
+        job = self.job()
+        marker = "      - name: Retain strict native capture test evidence\n"
+        self.assertEqual(job.count(marker), 1)
+        before, step = job.split(marker)
+        self.assertIn("go test -count=1 -run Sandbox -v -json . > \"$RUNNER_TEMP/kiln-sandbox.json\"", before)
+        self.assertIn('ci/assert_sandbox_tests.py" "$RUNNER_TEMP/kiln-sandbox.json"', before)
+        self.assertEqual(step, (
+            "        if: always()\n"
+            "        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7\n"
+            "        with:\n"
+            "          name: kiln-native-capture-${{ inputs.os }}-${{ github.run_id }}-${{ github.run_attempt }}\n"
+            "          retention-days: 7\n"
+            "          if-no-files-found: error\n"
+            "          path: ${{ runner.temp }}/kiln-sandbox.json\n"
+        ))
+
     def test_scheduled_and_dispatched_full_builds_force_every_gate(self) -> None:
         # The job's `if:` is the registry flag; detect makes every flag true on a
         # forced full build (schedule, workflow_dispatch, ci-full-build label).

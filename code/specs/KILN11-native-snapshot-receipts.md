@@ -286,9 +286,10 @@ The retained events must allow a reviewer to check the exact required
 `TestSandboxNativeBuildCheck/captured-static-tool` execution and passing
 outcome, absence of skips, and `KILN11_CAPTURE_VERIFIED` completion marker.
 That marker reports the fixture's independent recomputation from owned facts
-held in memory; the stream does not retain the raw config/cwd/argv bytes needed
-for an external reader to reconstruct those identities. This retention adds no
-separate raw-strace, configuration, source, product or compiler-archive upload.
+held in memory; the stream does not provide complete raw config/cwd/argv
+preimages for an external reader to reconstruct those identities. Events may
+include fixture diagnostics on failure. This retention adds no separate
+raw-strace, configuration, source, product or compiler-archive upload.
 
 The producer statement concerns owned phase-entry facts. It is not an atomic
 whole-machine snapshot, continuous file observation, complete intermediate
