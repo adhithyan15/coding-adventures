@@ -46,6 +46,13 @@ void main() {
     expect(backend.read(at), equals([5, 6]));
   });
 
+  test('putIfAbsent return is a copy, not the stored buffer', () {
+    final backend = MemoryBackend();
+    final at = address([1, 2]);
+    backend.putIfAbsent(at, _bytes([4, 5]))[0] = 0;
+    expect(backend.read(at), equals([4, 5]));
+  });
+
   test('implements the narrow protocol', () {
     expect(MemoryBackend(), isA<ObjectBackend>());
   });

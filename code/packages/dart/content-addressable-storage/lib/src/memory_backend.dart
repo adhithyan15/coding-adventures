@@ -21,6 +21,7 @@ class MemoryBackend implements ObjectBackend {
 
   @override
   Uint8List putIfAbsent(Digest address, Uint8List data) {
-    return _objects.putIfAbsent(address, () => Uint8List.fromList(data));
+    _objects.putIfAbsent(address, () => Uint8List.fromList(data));
+    return Uint8List.fromList(_objects[address]!);
   }
 }

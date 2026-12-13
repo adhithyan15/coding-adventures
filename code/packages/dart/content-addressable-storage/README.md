@@ -29,3 +29,7 @@ package root free of filesystem providers) stores blobs at the shared
 publication. `openBackend` in `src/backends.dart` selects `file`,
 `memory`, or `auto` behind the interface. Cross-language conformance
 runs against `code/specs/fixtures/cas-addresses-v1/`.
+
+Deployments must restrict store-root writes to the owner: every residual
+check-then-act window in the path-based backend needs directory-write
+access to exploit.

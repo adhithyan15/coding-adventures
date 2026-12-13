@@ -70,6 +70,32 @@ void main() {
       expect(backend().putIfAbsent(at, _bytes([1])), equals([1]));
     });
 
+    test('empty objects round-trip', () {
+      final at = addressOf([]);
+      backend().putIfAbsent(at, _bytes([]));
+      expect(backend().read(at), equals([]));
+    });
+
+    test('multi-chunk objects round-trip past the read quantum', () {
+      final big = List.filled(70000, 7);
+      final at = addressOf(big);
+      backend().putIfAbsent(at, _bytes(big));
+      expect(backend().read(at), equals(big));
+    });
+
+    test('reads crossing the bound report the witnessed size', () {
+      final roomy = backend(max: 1 << 20);
+      final at = addressOf([1, 2, 3, 4, 5, 6]);
+      roomy.putIfAbsent(at, _bytes([1, 2, 3, 4, 5, 6]));
+      try {
+        backend(max: 4).read(at);
+        fail('must throw');
+      } on ObjectTooLarge catch (error) {
+        expect(error.size, equals(5));
+        expect(error.limit, equals(4));
+      }
+    });
+
     test('corrupt existing bytes refuse on put and get', () {
       final at = addressOf([1]);
       backend().putIfAbsent(at, _bytes([1]));

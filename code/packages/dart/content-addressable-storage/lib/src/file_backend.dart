@@ -16,14 +16,23 @@
 ///
 /// Staged temporaries (`.pending-<counter>`) use exclusive create with a
 /// bounded 64-attempt retry per the spec; only an owned temporary is ever
-/// removed. Bytes are flushed before publication. Correctness never rests
-/// on the bound checks: oversized or grown bytes fail hashing at the facade.
+/// removed. Bytes are flushed before publication. Reads stream bounded, so
+/// at most `maxBytes + 1` is ever allocated and growth races trip the bound
+/// instead of the allocator; anything that still slips through fails hashing
+/// at the facade.
+///
+/// Deployment requirement: restrict store-root writes to the owner.
+/// `dart:io` offers no no-follow opens or directory descriptors, so every
+/// residual check-then-act window needs directory-write access to exploit.
 library;
 
 import 'dart:io';
 import 'dart:typed_data';
 
 import 'core.dart';
+
+// Chosen read quantum for the bounded streaming read below.
+const int _readQuantum = 65536;
 
 /// Exclusive-create attempts before staging gives up (spec: bounded 64).
 const int _stageAttempts = 64;
@@ -87,11 +96,29 @@ class FileBackend implements ObjectBackend {
     if (type != FileSystemEntityType.file) {
       throw BackendError('object is not a regular file');
     }
-    final size = File(path).lengthSync();
-    if (size > _maxBytes) {
-      throw ObjectTooLarge(size, _maxBytes);
+    // Bounded streaming read: no stat-then-read gap for a concurrent
+    // writer to grow through. At most maxBytes + 1 is ever allocated,
+    // and the bound trips with the witnessed size.
+    final out = BytesBuilder();
+    var remaining = _maxBytes + 1;
+    final input = File(path).openSync();
+    try {
+      while (true) {
+        final want = remaining < _readQuantum ? remaining : _readQuantum;
+        final chunk = input.readSync(want);
+        if (chunk.isEmpty) {
+          break;
+        }
+        out.add(chunk);
+        remaining -= chunk.length;
+        if (remaining <= 0) {
+          throw ObjectTooLarge(_maxBytes + 1, _maxBytes);
+        }
+      }
+    } finally {
+      input.closeSync();
     }
-    return File(path).readAsBytesSync();
+    return out.takeBytes();
   }
 
   void _writeTemp(File staged, Uint8List data) {
