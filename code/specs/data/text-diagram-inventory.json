@@ -16,11 +16,11 @@
     "Symlinks, non-regular files, over-limit files, binary files, unsupported-safe-open platforms and read races are skipped and counted."
   ],
   "scanner": "code/scripts/text_diagram_inventory.py",
-  "filesScanned": 132168,
-  "trackedPathsEnumerated": 412065,
-  "scannablePathsEnumerated": 132192,
-  "outOfScopePaths": 279873,
-  "bytesRead": 712199725,
+  "filesScanned": 132280,
+  "trackedPathsEnumerated": 412209,
+  "scannablePathsEnumerated": 132304,
+  "outOfScopePaths": 279905,
+  "bytesRead": 713264116,
   "scanBudgets": {
     "maxTrackedPaths": 500000,
     "maxTrackedPathBytes": 67108864,
@@ -34,21 +34,21 @@
     "non_utf8": 2,
     "over_limit": 18
   },
-  "candidateCount": 4724,
+  "candidateCount": 4730,
   "candidateKinds": {
-    "ascii": 377,
+    "ascii": 383,
     "mermaid": 4,
     "unicode": 4343
   },
   "reviewCounts": {
-    "needs_review": 4723,
+    "needs_review": 4729,
     "upgraded_existing_renderer": 1
   },
   "excludedBlocks": {
-    "code_or_transcript_fence": 28211,
-    "comment_markdown_or_ascii_table": 802,
-    "comment_terminal_transcript": 704,
-    "markdown_table": 12564,
+    "code_or_transcript_fence": 28230,
+    "comment_markdown_or_ascii_table": 803,
+    "comment_terminal_transcript": 705,
+    "markdown_table": 12575,
     "terminal_transcript": 31
   },
   "reviewManifest": "code/specs/data/text-diagram-inventory-review.json",
@@ -7120,8 +7120,8 @@
     },
     {
       "path": "code/packages/python/ml-framework-tf/README.md",
-      "lineStart": 115,
-      "lineEnd": 131,
+      "lineStart": 140,
+      "lineEnd": 156,
       "context": "fenced_text_drawing",
       "kind": "unicode",
       "sourceSha256": "d7b7aef6332737ca6948bd7f5aee883c96f86ee062bc321614018aff328b6a5d",
@@ -12592,8 +12592,8 @@
     },
     {
       "path": "code/packages/rust/hw-proof/README.md",
-      "lineStart": 26,
-      "lineEnd": 32,
+      "lineStart": 132,
+      "lineEnd": 138,
       "context": "fenced_text_drawing",
       "kind": "ascii",
       "sourceSha256": "0a15e0e366d6cefe025cf8a9f4d41fc8cfd9baa4d91c6ad58f801688e189cc11",
@@ -12602,10 +12602,10 @@
     {
       "path": "code/packages/rust/hw-proof/src/lib.rs",
       "lineStart": 1,
-      "lineEnd": 80,
+      "lineEnd": 84,
       "context": "source_comment",
       "kind": "ascii",
-      "sourceSha256": "3d718b020cc871af784130e016cb927a43a0044b3b6ac36bf07cbc7c1d5a9ba7",
+      "sourceSha256": "ad47f5d9bbfe9b1f165d424f4dc8b81ad8286a606fbb7e34d2bac46d3a109c8d",
       "review": "needs_review"
     },
     {
@@ -12627,12 +12627,30 @@
       "review": "needs_review"
     },
     {
+      "path": "code/packages/rust/hw-proof/src/refine.rs",
+      "lineStart": 1,
+      "lineEnd": 156,
+      "context": "source_comment",
+      "kind": "ascii",
+      "sourceSha256": "80a3d6118cddfa06a7567d17c112b8d89943d88945c75af2b9ffd7e6ffe8a595",
+      "review": "needs_review"
+    },
+    {
       "path": "code/packages/rust/hw-proof/src/solve.rs",
       "lineStart": 1,
       "lineEnd": 28,
       "context": "source_comment",
       "kind": "ascii",
       "sourceSha256": "856718eb4eefc31e4dc8adfd8af911a4a7b7687b511933c00c4554866bd122f8",
+      "review": "needs_review"
+    },
+    {
+      "path": "code/packages/rust/hw-proof/tests/common/toy.rs",
+      "lineStart": 1,
+      "lineEnd": 35,
+      "context": "source_comment",
+      "kind": "ascii",
+      "sourceSha256": "2620ba70b713cfa1c4724deae25a703c3c834c75a0a1c44262ad841415ed50cd",
       "review": "needs_review"
     },
     {
@@ -13434,6 +13452,33 @@
       "context": "source_comment",
       "kind": "unicode",
       "sourceSha256": "d37614e32e354cef56ace8f601675a9402e20d75a0cfb19121eecfbb157c2c8a",
+      "review": "needs_review"
+    },
+    {
+      "path": "code/packages/rust/ingot4-isa/README.md",
+      "lineStart": 7,
+      "lineEnd": 18,
+      "context": "fenced_text_drawing",
+      "kind": "ascii",
+      "sourceSha256": "a9d9913fb5cef28e10de72443be3e4f21e8d3f4b079b10d369642981b3ab4b67",
+      "review": "needs_review"
+    },
+    {
+      "path": "code/packages/rust/ingot4-isa/README.md",
+      "lineStart": 102,
+      "lineEnd": 107,
+      "context": "fenced_text_drawing",
+      "kind": "ascii",
+      "sourceSha256": "78975fc18c5442628c0bf7e21ce3b8bbbb0f1dc92d47a3bbdad0d89f3d5034c4",
+      "review": "needs_review"
+    },
+    {
+      "path": "code/packages/rust/ingot4-isa/src/lib.rs",
+      "lineStart": 1,
+      "lineEnd": 83,
+      "context": "source_comment",
+      "kind": "ascii",
+      "sourceSha256": "9f35499ce4626b25e70515594ab52762454a2f84a2a187f56e74a64533e002aa",
       "review": "needs_review"
     },
     {
@@ -33003,6 +33048,15 @@
       "review": "needs_review"
     },
     {
+      "path": "code/specs/ISA-ingot4-step-model.md",
+      "lineStart": 29,
+      "lineEnd": 39,
+      "context": "fenced_text_drawing",
+      "kind": "ascii",
+      "sourceSha256": "a6a13380730f7614067827abf31970d32e4af5ea9ca783f3a38dcfd680062f3b",
+      "review": "needs_review"
+    },
+    {
       "path": "code/specs/JV02-java-to-semantic-ir.md",
       "lineStart": 13,
       "lineEnd": 138,
@@ -34534,8 +34588,8 @@
     },
     {
       "path": "code/specs/PF46-ingot-4-cpu.md",
-      "lineStart": 378,
-      "lineEnd": 393,
+      "lineStart": 396,
+      "lineEnd": 411,
       "context": "fenced_text_drawing",
       "kind": "ascii",
       "sourceSha256": "171e357334b40479c023b9036e765ef2b99467d87a74e4defa23c06284100a7f",
@@ -34543,8 +34597,8 @@
     },
     {
       "path": "code/specs/PF46-ingot-4-cpu.md",
-      "lineStart": 406,
-      "lineEnd": 410,
+      "lineStart": 424,
+      "lineEnd": 428,
       "context": "fenced_text_drawing",
       "kind": "ascii",
       "sourceSha256": "7a9d4348167b086d7a91429324c6f51eb41c1af79966d8cba6aa7ecff3e2927a",
@@ -34552,8 +34606,8 @@
     },
     {
       "path": "code/specs/PF46-ingot-4-cpu.md",
-      "lineStart": 598,
-      "lineEnd": 628,
+      "lineStart": 616,
+      "lineEnd": 646,
       "context": "fenced_text_drawing",
       "kind": "ascii",
       "sourceSha256": "0a03930ac1647aca922f79e2ccf52a14c2c26d13bf14287bb5767b8dfb22b858",
@@ -35668,8 +35722,8 @@
     },
     {
       "path": "code/specs/TF01h-csharp-test-bootstrap.md",
-      "lineStart": 23,
-      "lineEnd": 41,
+      "lineStart": 25,
+      "lineEnd": 43,
       "context": "fenced_text_drawing",
       "kind": "unicode",
       "sourceSha256": "7262879313f0223805bb40f12fc3727ff16f0d1b37ef2bddc0cbc2c2b828539a",
@@ -36829,8 +36883,8 @@
     },
     {
       "path": "code/specs/VER18-hardware-proofs.md",
-      "lineStart": 685,
-      "lineEnd": 698,
+      "lineStart": 699,
+      "lineEnd": 712,
       "context": "fenced_text_drawing",
       "kind": "ascii",
       "sourceSha256": "e8d57fe9b796f6179de14d61a6358b12c822f3a1d5c779a59990b8a033913a9e",
@@ -36838,8 +36892,8 @@
     },
     {
       "path": "code/specs/VER18-hardware-proofs.md",
-      "lineStart": 1508,
-      "lineEnd": 1513,
+      "lineStart": 1590,
+      "lineEnd": 1595,
       "context": "fenced_text_drawing",
       "kind": "ascii",
       "sourceSha256": "dc90a68a01172f12937f8ade9b63cdd66efcf384209a369a2248469bccbe3404",

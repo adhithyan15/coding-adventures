@@ -12,7 +12,7 @@
       "language": "dart",
       "package_root": "code/packages/dart/source-collection-fixture",
       "mode": "extension",
-      "registry_sha256": "be69b6032e7219f30fd56d9e11bef847b226f1b964d1d5166d5beb0c9eea1e60",
+      "registry_sha256": "22871ca6120fd6b5dc1ef7a7454962629993a083ca6578dd797f1e6a0bbc6d6e",
       "declared_srcs": [],
       "candidates": [
         {"path": "BUILD", "kind": "file", "content_hex": "736f757263650a"},

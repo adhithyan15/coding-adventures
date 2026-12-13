@@ -1351,6 +1351,7 @@ members = [
     "hnl-builder",
     "ingot4-netlist",
     "ingot4-oracles",
+    "ingot4-isa",
     "hnl-flat",
     "hnl-aig",
     "hw-proof",

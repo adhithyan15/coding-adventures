@@ -11,6 +11,13 @@ scalar-range classes, grouping, alternation, greedy repetition, dot, and
 inline flags, lazy quantifiers, lookaround, backreferences, and unknown escapes.
 Invalid syntax, unsupported syntax, and exhausted compile or runtime budgets
 remain distinct typed errors.
+Compile errors expose a stable `DiagnosticId` through `diagnostic_id()` and an
+optional half-open UTF-8 byte `SourceSpan` through `source_span()`. Source syntax
+and unsupported-construct errors identify their source bytes; global configured
+resource ceilings can have no span. `ResourceLimitExceeded` stays distinct from
+invalid syntax and from a completed `Ok(false)` match. The diagnostic catalog,
+ID mapping, and span rules are specified in
+[SAFEX13](../../specs/SAFEX13-rust-compile-diagnostics.md).
 
 Boolean execution exposes `MatchMode::FullMatch` and `MatchMode::Search`. The
 runtime checks UTF-8 input bytes before decoding, uses an independent scalar
@@ -140,6 +147,25 @@ and **84k+** replaced-output comparisons — all exact.
 ```
 cargo test -p regex-engine
 ```
+
+## SafeX language evidence
+
+The `safex_language_conformance` test compares an independent, test-only
+denotational model to the checked production API over a bounded SafeX AST and
+scalar-input domain. It compiles 4,329 AST renderings and checks 57 input
+strings (246,753 AST/input pairs; two boolean modes produce 493,506 oracle
+results and production comparisons). Compile and runtime errors fail the test.
+This is bounded-domain conformance evidence, not a proof for all patterns or
+assurance-report evidence. The model covers only selected class cases; the
+representative alphabet, length bounds, and omissions are listed in
+[SAFEX05](../../../specs/SAFEX05-rust-language-evidence.md).
+
+The separate `safex_source_language` test uses an independent grammar
+recognizer and the explicit 40-token fixture to check all 65,641 token-sequence
+attempts through length three. This is bounded source-domain evidence, not an
+all-source proof. On the current parser baseline the test intentionally records
+source-language mismatches as failing regressions; it is not a release-ready
+conformance result until that gate passes.
 
 The package `BUILD` command passes invocation-local Cargo `--config`
 test-profile overrides to `regex-engine` and its five named reference-regex
