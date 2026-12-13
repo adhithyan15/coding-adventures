@@ -1,0 +1,17 @@
+[package]
+name = "daw-studio-ffi"
+version = "0.1.0"
+edition = "2021"
+description = "DAW07: Confined C ABI FFI boundary for daw-studio-engine"
+license = "MIT"
+readme = "README.md"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+daw-studio-engine = { path = "../daw-studio-engine" }
+
+[dev-dependencies]
+coding_adventures_test_bootstrap = { path = "../test-bootstrap" }
+pcm-audio = { path = "../pcm-audio" }

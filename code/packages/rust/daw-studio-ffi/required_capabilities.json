@@ -1,0 +1,26 @@
+{
+  "$schema": "https://raw.githubusercontent.com/adhithyan15/coding-adventures/main/code/specs/schemas/required_capabilities.schema.json",
+  "version": 1,
+  "package": "rust/daw-studio-ffi",
+  "capabilities": [
+    {
+      "category": "ffi",
+      "action": "call",
+      "target": "daw_studio_ffi",
+      "justification": "Confined in-memory C-ABI facade exposing 8 #[no_mangle] extern \"C\" entry points (using std::ffi::c_char) over pure daw-studio-engine with zero OS, filesystem, network, process, or environment calls."
+    }
+  ],
+  "justification": "Confined in-memory C-ABI facade over daw-studio-engine. Performs zero OS, filesystem, network, process, or environment calls.",
+  "banned_construct_exceptions": [
+    {
+      "construct": "unsafe_code",
+      "language": "rust",
+      "justification": "All unsafe blocks are strictly confined inside the 8 extern \"C\" ABI boundary functions (#![deny(unsafe_op_in_unsafe_fn)]) to validate and dereference caller-supplied C pointers, Box::into_raw/from_raw handle ownership, and volatile zeroing on free."
+    },
+    {
+      "construct": "foreign_linkage",
+      "language": "rust",
+      "justification": "Exports 8 #[no_mangle] extern \"C\" C-ABI symbols declared in include/daw_studio_ffi.h for cross-language host integration."
+    }
+  ]
+}
