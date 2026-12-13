@@ -1,0 +1,6 @@
+{
+  "description": "VER35cq installed seven-view same-context admission: original retained sources, fifty owned controls, eleven native/source identities and twenty-one catalogs, seven exact cases, independent same-context import policy, no borrowed cross-invocation IDs/policies, negative controls and lifecycle cleanup. No effect or release qualification.",
+  "commands": [
+    ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_ver35_installed_callee_context.py"]
+  ]
+}

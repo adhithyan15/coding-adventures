@@ -15,3 +15,8 @@ Use `neural-framework/src/*`, retain integration tests and the 95% threshold,
 and regression-test that library sources match while dependencies/tests do not.
 Check the tool's path normalization, not just whether a flag exists. Windows
 LLVM coverage evidence does not replace the actual Linux tarpaulin CI run.
+
+For coverage.py, `--source` accepts an importable module name or a directory,
+not a Python filename. A focused installed-context run passed its tests but
+collected no data when given the `.py` path. Rerun with the imported module
+name and inspect the coverage report before claiming measured coverage.
