@@ -205,6 +205,10 @@ class ReleaseReadTests(unittest.TestCase):
             rng.shuffle(rows)
             responses[ASSETS + "1"] = (200, compact(rows))
             self.assertEqual(read_release_state_capsule(TAG, get=Transcript(responses).get, now=lambda: 0), expected)
+            corrupted = bytearray(responses[ASSETS + "1"][1])
+            corrupted[rng.randrange(len(corrupted))] = 255
+            responses[ASSETS + "1"] = (200, bytes(corrupted))
+            self.assertEqual(self.rejected(responses, "invalid upstream JSON")[-1], ASSETS + "1")
         for tag in (None, True, "x" * 100, TAG + "?x", TAG.replace("fixture", "../x")):
             t = Transcript(fixture())
             with self.assertRaises(ValueError):
