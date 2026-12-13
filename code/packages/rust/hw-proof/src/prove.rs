@@ -41,7 +41,7 @@
 
 use crate::claim::{Claim, Kind};
 use crate::enumerate::{enum_work, enumerate, EnumResult};
-use crate::error::{Code, Counterexample, Failure};
+use crate::error::{echo, Code, Counterexample, Failure};
 use crate::eval::{machine_confirms, point_eval};
 use crate::labels::{
     label_sat_collapsed, CollapseReason, LABEL_ENUM_FULL, LABEL_ENUM_RESTRICTED, LABEL_SAT_DRAT,
@@ -338,8 +338,21 @@ pub fn obligation_cnf(
     limits: &Limits,
 ) -> Result<Cnf, Failure> {
     limits.validate()?;
-    let cut =
-        import(net).map_err(|e| hw(Code::Hw01, format!("the netlist cannot be imported: {e}")))?;
+    if matches!(claim.kind, Kind::Refine | Kind::ResetSecondForm) {
+        // A refine obligation is built from the edges of a `Refinement` and several graphs (the
+        // proof, the controls, the witnesses); there is no one CNF that is "the" obligation to
+        // hand out. Refused, not answered with some other claim's CNF.
+        return Err(hw(
+            Code::Hw10,
+            "obligation_cnf has no form for a refine or second-form reset claim: its CNF is built by prove",
+        ));
+    }
+    let cut = import(net).map_err(|e| {
+        hw(
+            Code::Hw01,
+            format!("the netlist cannot be imported: {}", echo(&e.to_string())),
+        )
+    })?;
     check_shape(claim, &cut, limits)?;
     let miter = Miter::build(claim, &cut, None, limits)?;
     Ok(miter.encode(true).cnf)
@@ -350,6 +363,9 @@ pub fn prove(claim: &Claim<'_>, net: &FlatNetlist, limits: &Limits) -> Result<Re
     // The claim id is caller text that every message and row will carry: validate it first.
     crate::receipt::id_token("a claim id", &claim.id)?;
     limits.validate()?;
+    if matches!(claim.kind, Kind::Refine | Kind::ResetSecondForm) {
+        return crate::refine_prove::prove_refine(claim, net, limits);
+    }
     if claim.kind.is_transition() {
         return crate::induct::prove_transition(claim, net, limits);
     }
@@ -357,12 +373,19 @@ pub fn prove(claim: &Claim<'_>, net: &FlatNetlist, limits: &Limits) -> Result<Re
     let hnlf = hnl_flat::write(net).map_err(|e| {
         hw(
             Code::Hw01,
-            format!("the netlist is not a valid HNLF value: {e}"),
+            format!(
+                "the netlist is not a valid HNLF value: {}",
+                echo(&e.to_string())
+            ),
         )
     })?;
     let netlist_id = hnl_flat::identity(&hnlf);
-    let cut =
-        import(net).map_err(|e| hw(Code::Hw01, format!("the netlist cannot be imported: {e}")))?;
+    let cut = import(net).map_err(|e| {
+        hw(
+            Code::Hw01,
+            format!("the netlist cannot be imported: {}", echo(&e.to_string())),
+        )
+    })?;
 
     check_shape(claim, &cut, limits)?;
 
