@@ -10,7 +10,6 @@ import hashlib
 import json
 import os
 import random
-import shutil
 import sys
 import tracemalloc
 import unittest
@@ -209,11 +208,11 @@ def installed_controller(profile, artifact_reference):
     sources = sorted(context["source_files"] + [{"path": p, "sha256": sha((ROOT / p).read_bytes())} for p in paths], key=lambda r: r["path"])
     origin_specs = [(test, TEST_PATH) for test in TESTS] + [("nn59-instrumented-cli", INSTRUMENT_PATH), ("nn59-local-output-controller", CONTROLLER_PATH)]
     origins = [{"test_id": test, "path": path, "sha256": sha((ROOT / path).read_bytes())} for test, path in origin_specs]
-    installed = dict(format="NN59-installed-zip-profile-v1", executable=str(profile.executable), cwd=str(profile.cwd),
-                     site_root=str(profile.executable.parent.parent / "lib/python3.13/site-packages"),
-                     instrumenter=str(cli_tests.TEST_ROOT / "instrumented_cli.py"), log_root=str(case.root),
-                     input_files=[{"name": n, "path": str(p)} for n, p in sorted(zip(("dataset.jsonl", "run-config.json", "graph.json"), profile.inputs, strict=True))],
-                     artifact_manifest_sha256=artifact_reference["artifact_manifest_sha256"], qualification_sha256=artifact_reference["qualification_sha256"])
+    installed = {"format": "NN59-installed-zip-profile-v1", "executable": str(profile.executable), "cwd": str(profile.cwd),
+                     "site_root": str(profile.executable.parent.parent / "lib/python3.13/site-packages"),
+                     "instrumenter": str(cli_tests.TEST_ROOT / "instrumented_cli.py"), "log_root": str(case.root),
+                     "input_files": [{"name": n, "path": str(p)} for n, p in sorted(zip(("dataset.jsonl", "run-config.json", "graph.json"), profile.inputs, strict=True))],
+                     "artifact_manifest_sha256": artifact_reference["artifact_manifest_sha256"], "qualification_sha256": artifact_reference["qualification_sha256"]}
     input_flags = [token for flag, path in zip(("--dataset-file", "--config-file", "--graph-file"), profile.inputs, strict=True) for token in (flag, str(path))]
     purposes = ("train-full-run", "train-checkpoint-137", "train-prefix-137", "resume-resumed-run", "infer-exact-asset-infer")
     argv_rows = []
@@ -231,17 +230,17 @@ def installed_controller(profile, artifact_reference):
                       "--input-file", str(case.run_root / "full-run/inference-input.json"), "--output-root", str(case.root / "exact-asset-infer"),
                       "--expected-inventory-sha256", "<inventory-sha256>"])
     def environment(purpose):
-        return dict(PATH="/usr/bin:/bin", LC_ALL="C.UTF-8", NN59_TEST_STEP_LOG=str(case.root / ("steps-" + purpose + ".json")),
-                    NN59_TEST_FORWARD_LOG=str(case.root / ("forwards-" + purpose + ".json")),
-                    NN59_TEST_COMPILE_LOG=str(case.root / ("compiles-" + purpose + ".json")),
-                    NN59_TEST_ORIGIN_LOG=str(case.root / ("origins-" + purpose + ".json")))
+        return {"PATH": "/usr/bin:/bin", "LC_ALL": "C.UTF-8", "NN59_TEST_STEP_LOG": str(case.root / ("steps-" + purpose + ".json")),
+                    "NN59_TEST_FORWARD_LOG": str(case.root / ("forwards-" + purpose + ".json")),
+                    "NN59_TEST_COMPILE_LOG": str(case.root / ("compiles-" + purpose + ".json")),
+                    "NN59_TEST_ORIGIN_LOG": str(case.root / ("origins-" + purpose + ".json"))}
     names = ("full", "checkpoint", "prefix", "resume", "infer")
-    commands = [dict(command_id=name, test_id=TESTS[0], purpose=purpose, argv=argv, cwd=str(profile.cwd), env=environment(purpose))
+    commands = [{"command_id": name, "test_id": TESTS[0], "purpose": purpose, "argv": argv, "cwd": str(profile.cwd), "env": environment(purpose)}
                 for name, purpose, argv in zip(names, purposes, argv_rows, strict=True)]
-    plan = dict(format="NN59-local-installed-output-plan-v1", mode="LOCAL_DEVELOPMENT", source_revision=revision, source_files=sources,
-                tool=dict(name="python", version="3.13.17", abi="cpython-313", platform="linux", sha256=sha(profile.executable.read_bytes())),
-                context=context, inputs=[dict(name=r["name"], bytes=len(Path(r["path"]).read_bytes()), sha256=sha(Path(r["path"]).read_bytes())) for r in installed["input_files"]],
-                test_origins=origins, commands=commands, installed=installed)
+    plan = {"format": "NN59-local-installed-output-plan-v1", "mode": "LOCAL_DEVELOPMENT", "source_revision": revision, "source_files": sources,
+                "tool": {"name": "python", "version": "3.13.17", "abi": "cpython-313", "platform": "linux", "sha256": sha(profile.executable.read_bytes())},
+                "context": context, "inputs": [{"name": r["name"], "bytes": len(Path(r["path"]).read_bytes()), "sha256": sha(Path(r["path"]).read_bytes())} for r in installed["input_files"]],
+                "test_origins": origins, "commands": commands, "installed": installed}
     captured = []
     def capture(raw):
         assert raw == compact_bytes(plan), "independently selected installed plan changed"
@@ -253,7 +252,7 @@ def installed_controller(profile, artifact_reference):
                 result = unittest.TestResult()
                 selected.run(result)
                 outcome = "pass" if result.testsRun == 1 and not result.failures and not result.errors else "fail"
-                outcomes.append(dict(id=test_id, outcome=outcome))
+                outcomes.append({"id": test_id, "outcome": outcome})
                 assert outcome == "pass", (test_id, result.failures, result.errors)
             full = case.run_root / "full-run"
             result, _ = case._invoke(["infer", "--bundle-root", str(full), "--input-file", str(full / "inference-input.json"),
@@ -265,12 +264,12 @@ def installed_controller(profile, artifact_reference):
                 matches = [r for r in case.physical_invocations if (r["test_id"], r["purpose"]) == (command["test_id"], command["purpose"])]
                 assert len(matches) == 1, "stable installed purpose must occur once"
                 row = matches[0]
-                records.append(dict(command_id=command["command_id"], test_id=row["test_id"], purpose=row["purpose"], argv=row["argv"], cwd=row["cwd"], env=row["env"],
-                                    returncode=row["returncode"], stdout=row["stdout"], stderr=row["stderr"], steps=row["steps"], compilations=row["compilations"],
-                                    forwards=row["forwards"], module_origins=row["module_origins"]))
+                records.append({"command_id": command["command_id"], "test_id": row["test_id"], "purpose": row["purpose"], "argv": row["argv"], "cwd": row["cwd"], "env": row["env"],
+                                    "returncode": row["returncode"], "stdout": row["stdout"], "stderr": row["stderr"], "steps": row["steps"], "compilations": row["compilations"],
+                                    "forwards": row["forwards"], "module_origins": row["module_origins"]})
             observation = dict(format="NN59-local-installed-output-observation-v1", **{k: plan[k] for k in ("source_revision", "source_files", "tool", "test_origins")},
                                tests=outcomes, commands=records, installed=installed,
-                               events=dict(format="NN59-local-test-events-v1", collected_tests=list(TESTS), tests=outcomes))
+                               events={"format": "NN59-local-test-events-v1", "collected_tests": list(TESTS), "tests": outcomes})
             output = (compact_bytes(observation), read_ten(full), (case.run_root / "checkpoint-137/resume-checkpoint.json").read_bytes(),
                       read_ten(case.run_root / "resumed-run"), (case.root / "exact-asset-infer/inference-output.json").read_bytes())
             captured.append(output)
@@ -290,8 +289,8 @@ class InstalledProducerOutputTests(unittest.TestCase):
         cls.plan, callback, cls.captures = actual_controller(profile, config)
         # Retain pre-code complete canonical measurement, without claiming admission.
         cls.actual = callback(compact_bytes(cls.plan))
-        cls.measure = dict(plan_bytes=len(compact_bytes(cls.plan)), observation_bytes=len(cls.actual[0]),
-                           command_identity_bytes=[len(compact_bytes(r)) for r in cls.plan["commands"]])
+        cls.measure = {"plan_bytes": len(compact_bytes(cls.plan)), "observation_bytes": len(cls.actual[0]),
+                           "command_identity_bytes": [len(compact_bytes(r)) for r in cls.plan["commands"]]}
         assert cls.measure["plan_bytes"] <= 65536 and cls.measure["observation_bytes"] <= 1048576
         assert max(cls.measure["command_identity_bytes"]) <= 8192
         print("NN59_INSTALLED_OUTPUT_MEASURES " + json.dumps(cls.measure))
@@ -315,6 +314,108 @@ class InstalledProducerOutputTests(unittest.TestCase):
         self.assertFalse(result["descriptor_admitted"])
         self.assertIsNone(result["evidence_commit"])
         self.assertEqual(result["artifact_manifest_sha256"], self.plan["installed"]["artifact_manifest_sha256"])
+
+
+    def _changed(self, edit):
+        observation = json.loads(self.actual[0])
+        edit(observation)
+        return (compact_bytes(observation), *self.actual[1:])
+
+    def _refuse(self, edit, marker):
+        with self.assertRaisesRegex(ValueError, marker):
+            run_local_producer_output_check(compact_bytes(self.plan), capture=lambda _: self._changed(edit))
+
+    def _bad_plan(self, edit, marker):
+        plan = copy.deepcopy(self.plan)
+        edit(plan)
+        called = []
+        with self.assertRaisesRegex(ValueError, marker):
+            run_local_producer_output_check(compact_bytes(plan), capture=lambda _: called.append(1))
+        self.assertEqual(called, [])
+
+    def test_old_v1_still_refuses_unstripped_physical_argv(self):
+        plan = copy.deepcopy(self.plan)
+        plan["format"] = "NN59-local-output-plan-v1"
+        plan.pop("installed")
+        plan["test_origins"] = [plan["test_origins"][i] for i in (0, 3, 4)]
+        plan["commands"] = [{"command_id": r["command_id"], "argv": r["argv"], "cwd_id": "nn59-root"} for r in plan["commands"]]
+        with self.assertRaisesRegex(ValueError, "fixed full command profile"):
+            run_local_producer_output_check(compact_bytes(plan), capture=lambda _: self.fail("must not capture"))
+
+    def test_each_primary_selector_and_isolation_token_is_bound_before_capture(self):
+        for index in range(4):
+            for flag in ("--dataset-file", "--config-file", "--graph-file", "-B", "-I"):
+                def edit(plan, index=index, flag=flag):
+                    plan["commands"][index]["argv"].remove(flag)
+                with self.subTest(command=index, flag=flag):
+                    self._bad_plan(edit, "installed physical argv/cwd")
+        for index in range(5):
+            with self.subTest(observed=index):
+                self._refuse(lambda obs, index=index: obs["commands"][index]["argv"].remove("-I"), "captured command/argv/cwd")
+        self._bad_plan(lambda p: p["commands"][0]["argv"].append("--repo-root"), "installed physical argv/cwd")
+        self._bad_plan(lambda p: p["commands"][0]["argv"].append("x" * 4097), "installed argv bounds")
+
+    def test_stable_purpose_cwd_environment_and_profile_refusals(self):
+        for field, value, marker in (("purpose", "infer-inference-results", "installed stable purpose"),
+                                     ("test_id", TESTS[1], "installed stable purpose"), ("cwd", "/wrong", "installed physical argv/cwd")):
+            with self.subTest(field=field):
+                self._bad_plan(lambda p, field=field, value=value: p["commands"][0].update({field: value}), marker)
+                self._refuse(lambda o, field=field, value=value: o["commands"][0].update({field: value}), "installed observed " + field)
+        self._bad_plan(lambda p: p["commands"][0]["env"].update(NN59_TEST_MUTATE_FIRST_TARGET="1"), "record type/count")
+        self._bad_plan(lambda p: p["commands"][0]["env"].update(PATH="/other"), "installed environment")
+        self._refuse(lambda o: o["commands"][0]["env"].update(PYTHONPATH="/checkout"), "installed observed env")
+        for field, value in (("artifact_manifest_sha256", "a" * 64), ("qualification_sha256", "b" * 64), ("site_root", "/foreign")):
+            with self.subTest(binding=field):
+                self._refuse(lambda o, field=field, value=value: o["installed"].update({field: value}), "installed binding/reference mismatch")
+        self._bad_plan(lambda p: p["installed"].update(executable="../python"), "installed absolute path")
+        self._bad_plan(lambda p: p["installed"].update(qualification_sha256="0" * 64), "installed external reference")
+        self._bad_plan(lambda p: p["tool"].update(abi="other"), "installed runtime profile")
+        self._bad_plan(lambda p: p["installed"]["input_files"].reverse(), "installed input binding name/order")
+
+    def test_consumed_outcome_events_and_origin_bytes_are_crosschecked(self):
+        self._refuse(lambda o: o["events"].update(collected_tests=[]), "installed collected tests")
+        self._refuse(lambda o: o["events"].update(tests=[]), "installed event count")
+        self._refuse(lambda o: o["events"]["tests"][1].update(outcome="fail"), "installed event outcome contradiction")
+        self._refuse(lambda o: o["tests"].pop(), "output test observation count")
+        for index in (0, 2, 3, 4):
+            for field, value in (("file", "/checkout/cli.py"), ("sha256", "0" * 64), ("module", "foreign")):
+                with self.subTest(command=index, field=field):
+                    self._refuse(lambda o, index=index, field=field, value=value: o["commands"][index]["module_origins"][0].update({field: value}), "installed origin/source identity")
+            self._refuse(lambda o, index=index: o["commands"][index].update(module_origins=None), "installed origin count")
+        self._refuse(lambda o: o["commands"][1].update(module_origins=[{}]), "installed origin count")
+        self._refuse(lambda o: o["commands"][1].update(steps=[{}]), "plain checkpoint diagnostics")
+
+    def test_six_numeric_tampers_still_reach_shared_transition_observer(self):
+        for field, parameter in (("prediction", None), ("loss", None), ("before_parameters", "weight"), ("before_parameters", "bias"),
+                                 ("after_parameters", "weight"), ("after_parameters", "bias")):
+            def edit(obs, field=field, parameter=parameter):
+                step = obs["commands"][0]["steps"][0]
+                if parameter is None:
+                    step[field] += 0.125
+                else:
+                    step[field][parameter] += 0.125
+            with self.subTest(field=field, parameter=parameter):
+                self._refuse(edit, "full")
+        self._refuse(lambda o: o["commands"][4]["forwards"][0]["inputs"].update(x=-3.0), "frozen observed input")
+        self._refuse(lambda o: o["commands"].reverse(), "installed observed command_id")
+        self._refuse(lambda o: o["commands"][0].update(returncode=True), "captured command failed")
+
+    def test_seeded_physical_profile_property_and_bounded_parser_fuzz(self):
+        rng = random.Random(590068)
+        for case in range(64):
+            index = rng.randrange(5)
+            token = rng.randrange(len(self.plan["commands"][index]["argv"]))
+            with self.subTest(case=case):
+                self._bad_plan(lambda p, index=index, token=token: p["commands"][index]["argv"].__setitem__(token, "tampered-" + str(case)), "installed physical argv/cwd")
+        raw = compact_bytes(self.plan)
+        for case in range(64):
+            damaged = b"\xff" + raw[rng.randrange(len(raw)):]
+            with self.subTest(fuzz=case), self.assertRaises(ValueError):
+                run_local_producer_output_check(damaged, capture=lambda _: self.fail("malformed plan must not capture"))
+        with self.assertRaisesRegex(ValueError, "byte/type cap"):
+            run_local_producer_output_check(b" " * 65537, capture=lambda _: None)
+        with self.assertRaisesRegex(ValueError, "byte/type cap"):
+            run_local_producer_output_check(raw, capture=lambda _: (b" " * 1048577, *self.actual[1:]))
 
 
 class CapturedProducerOutputTests(unittest.TestCase):

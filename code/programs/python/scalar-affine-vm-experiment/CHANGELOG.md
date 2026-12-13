@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Add a separately versioned LOCAL installed-output admission branch with
+  physical argv/env/cwd, stable test/purpose IDs, consumed events and installed
+  origins. Share original step/checkpoint/resume/inference semantic validation;
+  keep oldv1 strict. Artifact hashes remain external-observer references.
+- Retain actual closed-schema/unsupported-format RED, pre-code record measures,
+  exact captured ±4 inference, three existing installed oracle bodies and
+  named physical/event/origin/numeric denials plus seed590068 finite campaigns.
+
 - Add all-or-none `--dataset-file`, `--config-file`, `--graph-file` bindings to
   train/resume, preserving checkout defaults and the existing4096-byte exact
   read adapter. Reject explicit empty/repeated selectors before reads; retain

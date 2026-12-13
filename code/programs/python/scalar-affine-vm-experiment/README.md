@@ -340,3 +340,21 @@ registration. Ordinary Python/config/data changes are not abstract-model source
 proof. This local candidate still needs independent review and fresh actual-main
 promotion/protected CI; it does not qualify producer output, evidence E, release
 bytes, public re-download or Forme. Existing functional BUILD has no Node dependency.
+
+
+The separately versioned `NN59-local-installed-output-plan-v1` branch of
+`run_local_producer_output_check` binds complete physical `-B -I` commands,
+selected env/cwd and three input selectors. It reuses the original semantic
+observer; old output-v1 stays strict and rejects these physical commands.
+Primary records use stable test+purpose IDs, and admitted inference executes
+on the captured ±4 input asset. The existing ±3 probes remain diagnostics.
+The8192-byte command identity cap excludes traces; whole observation is1MiB.
+
+Consumed events/origins/step/payload bytes are checked by the pure entry.
+Artifact-manifest and qualification hashes only reference separate external
+four-wheel/13-source/RECORD/installed-byte evidence; the core does not inspect
+those sidecars or attest a controller. All result flags remain LOCAL false,
+E null. No generated enforcement, source/SAT/general CWE/native/public claim
+is added. Existing19+4 Warrant projections do not model this installed profile.
+The installed test controller requires explicit `NN59_INSTALLED_PROFILE` JSON
+and exact `NN59_LOCAL_SOURCE_REVISION`, alongside the ordinary source suite.

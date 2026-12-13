@@ -263,7 +263,7 @@ def _output_commands(rows, context):
     )
 
 
-def _output_context(plan):
+def _output_context(plan, installed=False):
     from .lifecycle import validate_context
 
     context = validate_context(compact_bytes(plan["context"]))
@@ -272,7 +272,7 @@ def _output_context(plan):
     sources = {r["path"]: r["sha256"] for r in plan["source_files"]}
     _need(all(sources.get(r["path"]) == r["sha256"] for r in context["source_files"]), "planned context sources")
     expected = [
-        {"test_id": TESTS[0], "path": TEST_PATH, "sha256": sources.get(TEST_PATH)},
+        *[{"test_id": test, "path": TEST_PATH, "sha256": sources.get(TEST_PATH)} for test in (TESTS if installed else TESTS[:1])],
         {"test_id": "nn59-instrumented-cli", "path": INSTRUMENT_PATH, "sha256": sources.get(INSTRUMENT_PATH)},
         {"test_id": "nn59-local-output-controller", "path": CONTROLLER_PATH, "sha256": sources.get(CONTROLLER_PATH)},
     ]
@@ -439,58 +439,111 @@ def _projection_weight(value, label):
     _need(type(value) in (int, float) and math.isfinite(value), label + " numeric weight")
 
 
-def run_local_producer_output_check(plan_raw, *, capture):
-    """Bind ONE supplied actual-output capture, retaining strict LOCAL limits.
+INSTALLED_KEYS = ("format", "executable", "cwd", "site_root", "instrumenter", "log_root", "input_files", "artifact_manifest_sha256", "qualification_sha256")
+INSTALLED_ID_KEYS = ("command_id", "test_id", "purpose", "argv", "cwd", "env")
+INSTALLED_OBS_KEYS = (*INSTALLED_ID_KEYS, "returncode", "stdout", "stderr", "steps", "compilations", "forwards", "module_origins")
+INSTALLED_PURPOSES = ("train-full-run", "train-checkpoint-137", "train-prefix-137", "resume-resumed-run", "infer-exact-asset-infer")
+INSTALLED_MODULES = (
+    ("multi_directed_graph", "code/packages/python/multi-directed-graph/src/", "multi_directed_graph/__init__.py"),
+    ("multi_directed_graph.multi_directed_graph", "code/packages/python/multi-directed-graph/src/", "multi_directed_graph/multi_directed_graph.py"),
+    ("neural_graph_vm", "code/packages/python/neural-graph-vm/src/", "neural_graph_vm/__init__.py"),
+    ("neural_network", "code/packages/python/neural-network/src/", "neural_network/__init__.py"),
+    ("scalar_affine_vm_experiment", "code/programs/python/scalar-affine-vm-experiment/src/", "scalar_affine_vm_experiment/__init__.py"),
+    ("scalar_affine_vm_experiment.cli", "code/programs/python/scalar-affine-vm-experiment/src/", "scalar_affine_vm_experiment/cli.py"),
+    ("scalar_affine_vm_experiment.lifecycle", "code/programs/python/scalar-affine-vm-experiment/src/", "scalar_affine_vm_experiment/lifecycle.py"),
+)
 
-    Plan identities come from an independent controller; callback data cannot
-    authenticate that controller or its processes. No native service is acquired.
-    This fixed arithmetic observer is not a new training implementation.
-    """
-    from .lifecycle import RunInputs, TrainingRun, infer
-    from .release_descriptor import _files
 
-    plan = _record(_output_parse(plan_raw, 65536), OUTPUT_PLAN_KEYS)
-    _need(plan["format"] == "NN59-local-output-plan-v1" and plan["mode"] == "LOCAL_DEVELOPMENT", "output mode/format")
-    revision = plan["source_revision"]
-    _need(type(revision) is str and re.fullmatch(r"[0-9a-f]{40}", revision) is not None and revision != "0" * 40, "output zero/invalid source")
-    _sources(plan["source_files"], 17)
-    _tool(plan["tool"])
-    context = _output_context(plan)
-    _output_commands(plan["commands"], context)
-    _need(type(plan["inputs"]) is list and len(plan["inputs"]) == 3, "three input identities")
-    for row, name in zip(plan["inputs"], sorted(("dataset.jsonl", "run-config.json", "graph.json")), strict=True):
-        _record(row, ("name", "bytes", "sha256"))
-        _need(row["name"] == name and type(row["bytes"]) is int and 0 < row["bytes"] <= 4096, "input identity")
-        _hash(row["sha256"])
-    _need(callable(capture), "capture capability required")
-    result = capture(plan_raw)
-    _need(type(result) is tuple and len(result) == 5, "output capture shape")
-    raw, files, prefix_raw, resumed, fresh_inference = result
-    _files(files)
-    _files(resumed)
-    _need(
-        type(prefix_raw) is bytes and 0 < len(prefix_raw) <= 32768 and type(fresh_inference) is bytes and 0 < len(fresh_inference) <= 4096, "capture byte caps"
-    )
-    observation = _record(_output_parse(raw, 1048576), ("format", "source_revision", "source_files", "tool", "test_origins", "tests", "commands"))
-    _need(observation["format"] == "NN59-local-output-observation-v1", "output observation format")
-    _sources(observation["source_files"], 17)
-    _tool(observation["tool"])
-    _origins(observation["test_origins"], plan["test_origins"])
-    for key in ("source_revision", "source_files", "tool", "test_origins"):
-        _need(observation[key] == plan[key], "captured " + key + " differs")
-    _need(type(observation["tests"]) is list and len(observation["tests"]) == 1, "output test observation count")
-    _record(observation["tests"][0], ("id", "outcome"))
-    _need(observation["tests"] == [{"id": TESTS[0], "outcome": "pass"}], "output test observation")
+def _installed_path(value):
+    # Paths are bounded identity data, never a filesystem service in this core.
+    _need(type(value) is str and 0 < len(value.encode()) <= 4096 and value.startswith("/")
+          and "\\" not in value and all(p not in ("", ".", "..") for p in value[1:].split("/")), "installed absolute path")
+
+
+def _installed_commands(plan, context):
+    """Validate a fixed physical profile without normalizing any argv token."""
+    binding = _record(plan["installed"], INSTALLED_KEYS)
+    _need(binding["format"] == "NN59-installed-zip-profile-v1", "installed profile format")
+    _need((plan["tool"]["version"], plan["tool"]["abi"], plan["tool"]["platform"]) == ("3.13.17", "cpython-313", "linux"), "installed runtime profile")
+    for key in ("executable", "cwd", "site_root", "instrumenter", "log_root"):
+        _installed_path(binding[key])
+    for key in ("artifact_manifest_sha256", "qualification_sha256"):
+        _hash(binding[key])
+        _need(binding[key] != "0" * 64, "installed external reference")
+    inputs = binding["input_files"]
+    _need(type(inputs) is list and len(inputs) == 3, "installed input bindings")
+    for row, name in zip(inputs, ("dataset.jsonl", "graph.json", "run-config.json"), strict=True):
+        _record(row, ("name", "path"))
+        _need(row["name"] == name, "installed input binding name/order")
+        _installed_path(row["path"])
+    paths = {r["name"]: r["path"] for r in inputs}
+    flags = ["--dataset-file", paths["dataset.jsonl"], "--config-file", paths["run-config.json"], "--graph-file", paths["graph.json"]]
+    rows = plan["commands"]
+    _need(type(rows) is list and len(rows) == 5, "installed primary count")
+    root = binding["log_root"] + "/runs"
+    for index, (row, command_id, purpose) in enumerate(zip(rows, OUTPUT_IDS, INSTALLED_PURPOSES, strict=True)):
+        _record(row, INSTALLED_ID_KEYS)
+        _need(row["command_id"] == command_id and row["test_id"] == TESTS[0] and row["purpose"] == purpose, "installed stable purpose")
+        prefix = [binding["executable"], "-B", "-I"]
+        prefix += ["-m", "scalar_affine_vm_experiment"] if index == 1 else [binding["instrumenter"]]
+        if index < 4:
+            run_id = ("full-run", "checkpoint-137", "prefix-137", "resumed-run")[index]
+            args = ["resume" if index == 3 else "train", "--run-root", root]
+            if index == 3:
+                args += ["--source-run-id", "checkpoint-137"]
+            args += ["--context-json", compact_bytes(dict(context, run_id=run_id)).decode()]
+            if index in (1, 2):
+                args += ["--checkpoint-at", "137"]
+            args += flags
+        else:
+            args = ["infer", "--bundle-root", root + "/full-run", "--input-file", root + "/full-run/inference-input.json",
+                    "--output-root", binding["log_root"] + "/exact-asset-infer", "--expected-inventory-sha256", "<inventory-sha256>"]
+        argv = row["argv"]
+        _need(type(argv) is list and 0 < len(argv) <= 32 and all(type(t) is str and 0 < len(t.encode()) <= 4096 for t in argv), "installed argv bounds")
+        _need(argv == prefix + args and row["cwd"] == binding["cwd"], "installed physical argv/cwd")
+        env = {"PATH": "/usr/bin:/bin", "LC_ALL": "C.UTF-8"}
+        for key, kind in (("STEP", "steps"), ("FORWARD", "forwards"), ("COMPILE", "compiles"), ("ORIGIN", "origins")):
+            env["NN59_TEST_" + key + "_LOG"] = binding["log_root"] + "/" + kind + "-" + purpose + ".json"
+        _record(row["env"], tuple(env))
+        _need(row["env"] == env, "installed environment")
+        # Identity cap excludes all numeric diagnostic arrays in observation.
+        _need(len(compact_bytes(row)) <= 8192, "installed command identity cap")
+
+
+def _installed_observation(observation, plan):
+    """Consume event/origin bytes; external artifact references are hash-only."""
+    _record(observation["installed"], INSTALLED_KEYS)
+    _need(observation["installed"] == plan["installed"], "installed binding/reference mismatch")
+    events = _record(observation["events"], ("format", "collected_tests", "tests"))
+    _need(events["format"] == "NN59-local-test-events-v1" and events["collected_tests"] == list(TESTS), "installed collected tests")
+    _need(type(events["tests"]) is list and len(events["tests"]) == 3, "installed event count")
+    for event in events["tests"]:
+        _record(event, ("id", "outcome"))
+    _need(events["tests"] == observation["tests"], "installed event outcome contradiction")
     commands = observation["commands"]
-    _need(type(commands) is list and len(commands) == 5, "captured command count")
-    for row, expected in zip(commands, plan["commands"], strict=True):
-        _record(row, OUTPUT_COMMAND_KEYS)
-        argv = [(_digest(files["inventory.json"]) if token == "<inventory-sha256>" else token) for token in expected["argv"]]
-        _need(row["command_id"] == expected["command_id"] and row["argv"] == argv and row["cwd_id"] == expected["cwd_id"], "captured command/argv/cwd")
-        _need(type(row["returncode"]) is int and row["returncode"] == 0, "captured command failed")
-        for key in ("stdout", "stderr"):
-            _need(type(row[key]) is str and len(row[key].encode()) <= 4096, "captured status cap")
-    run, receipt, inventory = _output_run(files, context, plan["inputs"])
+    _need(type(commands) is list and len(commands) == 5, "installed observed primary count")
+    sources = {r["path"]: r["sha256"] for r in plan["source_files"]}
+    for index, (row, expected) in enumerate(zip(commands, plan["commands"], strict=True)):
+        _record(row, INSTALLED_OBS_KEYS)
+        for key in INSTALLED_ID_KEYS:
+            if key != "argv":
+                _need(row[key] == expected[key], "installed observed " + key)
+        origins = row["module_origins"]
+        _need(type(origins) is list and len(origins) == (0 if index == 1 else 7), "installed origin count")
+        if index == 1:
+            _need(all(row[key] == [] for key in ("steps", "compilations", "forwards")), "plain checkpoint diagnostics")
+        else:
+            for origin, (module, source_root, relative) in zip(origins, INSTALLED_MODULES, strict=True):
+                _record(origin, ("module", "file", "sha256"))
+                _need(origin == {"module": module, "file": plan["installed"]["site_root"] + "/" + relative,
+                                 "sha256": sources.get(source_root + relative)}, "installed origin/source identity")
+
+
+def _check_output_semantics(files, prefix_raw, resumed, fresh_inference, context, inputs, commands):
+    """One shared semantic observer; validated physical argv stays intact."""
+    from .lifecycle import RunInputs, TrainingRun, infer
+
+    run, receipt, inventory = _output_run(files, context, inputs)
     final = _output_steps(commands[0]["steps"], 0, 400, run.sequence_id, {"weight": 0.0, "bias": 0.0}, "full")
     _need(final == dict(run.state.parameters), "final observed state")
     _output_metrics(run, receipt, commands[0]["steps"])
@@ -501,7 +554,7 @@ def run_local_producer_output_check(plan_raw, *, capture):
     _need(prefix_final == dict(prefix.state.parameters) and commands[0]["steps"][:137] == commands[2]["steps"], "prefix137 observation/state")
     _output_checkpoint_metrics(prefix, commands[2]["steps"], "prefix")
     resumed_context = dict(context, run_id="resumed-run")
-    resumed_run, resumed_receipt, _ = _output_run(resumed, resumed_context, plan["inputs"])
+    resumed_run, resumed_receipt, _ = _output_run(resumed, resumed_context, inputs)
     suffix = _output_steps(commands[3]["steps"], 137, 400, run.sequence_id, prefix_final, "resume")
     _output_checkpoint_metrics(resumed_run, commands[0]["steps"], "resume")
     _need(suffix == dict(resumed_run.state.parameters) and commands[0]["steps"][137:] == commands[3]["steps"], "resume suffix/state")
@@ -560,9 +613,75 @@ def run_local_producer_output_check(plan_raw, *, capture):
             and [(e["id"], e["weight"]) for e in observed["edges"]] == expected_edges,
             "frozen forward observation",
         )
+    return inventory
+
+
+def run_local_producer_output_check(plan_raw, *, capture):
+    """Bind ONE supplied actual-output capture, retaining strict LOCAL limits.
+
+    Plan identities come from an independent controller; callback data cannot
+    authenticate that controller or its processes. No native service is acquired.
+    This fixed arithmetic observer is not a new training implementation.
+    """
+    from .release_descriptor import _files
+
+    parsed = _output_parse(plan_raw, 65536)
+    installed = type(parsed) is dict and parsed.get("format") == "NN59-local-installed-output-plan-v1"
+    plan = _record(parsed, (*OUTPUT_PLAN_KEYS, "installed") if installed else OUTPUT_PLAN_KEYS)
+    _need(plan["format"] == ("NN59-local-installed-output-plan-v1" if installed else "NN59-local-output-plan-v1")
+          and plan["mode"] == "LOCAL_DEVELOPMENT", "output mode/format")
+    revision = plan["source_revision"]
+    _need(type(revision) is str and re.fullmatch(r"[0-9a-f]{40}", revision) is not None and revision != "0" * 40, "output zero/invalid source")
+    _sources(plan["source_files"], 17)
+    _tool(plan["tool"])
+    context = _output_context(plan, installed)
+    if installed:
+        _installed_commands(plan, context)
+    else:
+        _output_commands(plan["commands"], context)
+    _need(type(plan["inputs"]) is list and len(plan["inputs"]) == 3, "three input identities")
+    for row, name in zip(plan["inputs"], sorted(("dataset.jsonl", "run-config.json", "graph.json")), strict=True):
+        _record(row, ("name", "bytes", "sha256"))
+        _need(row["name"] == name and type(row["bytes"]) is int and 0 < row["bytes"] <= 4096, "input identity")
+        _hash(row["sha256"])
+    _need(callable(capture), "capture capability required")
+    result = capture(plan_raw)
+    _need(type(result) is tuple and len(result) == 5, "output capture shape")
+    raw, files, prefix_raw, resumed, fresh_inference = result
+    _files(files)
+    _files(resumed)
+    _need(
+        type(prefix_raw) is bytes and 0 < len(prefix_raw) <= 32768 and type(fresh_inference) is bytes and 0 < len(fresh_inference) <= 4096, "capture byte caps"
+    )
+    keys = ("format", "source_revision", "source_files", "tool", "test_origins", "tests", "commands")
+    observation = _record(_output_parse(raw, 1048576), (*keys, "installed", "events") if installed else keys)
+    _need(observation["format"] == ("NN59-local-installed-output-observation-v1" if installed else "NN59-local-output-observation-v1"), "output observation format")
+    _sources(observation["source_files"], 17)
+    _tool(observation["tool"])
+    _origins(observation["test_origins"], plan["test_origins"])
+    for key in ("source_revision", "source_files", "tool", "test_origins"):
+        _need(observation[key] == plan[key], "captured " + key + " differs")
+    _need(type(observation["tests"]) is list and len(observation["tests"]) == (3 if installed else 1), "output test observation count")
+    for test in observation["tests"]:
+        _record(test, ("id", "outcome"))
+    _need(observation["tests"] == [{"id": test, "outcome": "pass"} for test in (TESTS if installed else TESTS[:1])], "output test observation")
+    if installed:
+        _installed_observation(observation, plan)
+    commands = observation["commands"]
+    _need(type(commands) is list and len(commands) == 5, "captured command count")
+    for row, expected in zip(commands, plan["commands"], strict=True):
+        if not installed:
+            _record(row, OUTPUT_COMMAND_KEYS)
+        argv = [(_digest(files["inventory.json"]) if token == "<inventory-sha256>" else token) for token in expected["argv"]]
+        _need(row["command_id"] == expected["command_id"] and row["argv"] == argv
+              and (installed or row["cwd_id"] == expected["cwd_id"]), "captured command/argv/cwd")
+        _need(type(row["returncode"]) is int and row["returncode"] == 0, "captured command failed")
+        for key in ("stdout", "stderr"):
+            _need(type(row[key]) is str and len(row[key].encode()) <= 4096, "captured status cap")
+    inventory = _check_output_semantics(files, prefix_raw, resumed, fresh_inference, context, plan["inputs"], commands)
     return compact_bytes(
         {
-            "format": "NN59-local-output-admission-v1",
+            "format": "NN59-local-installed-output-admission-v1" if installed else "NN59-local-output-admission-v1",
             "status": "LOCAL_DEVELOPMENT",
             "publishable": False,
             "producer_qualified": False,
@@ -571,5 +690,6 @@ def run_local_producer_output_check(plan_raw, *, capture):
             "source_revision": revision,
             "observation_sha256": _digest(raw),
             "payloads": inventory,
+            **({"artifact_manifest_sha256": plan["installed"]["artifact_manifest_sha256"]} if installed else {}),
         }
     )
