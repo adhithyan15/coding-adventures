@@ -31,3 +31,11 @@ For a new `--no-checkout` worktree, the worktree-private `info/` directory may n
 yet exist. Create that owned metadata parent before writing its sparse patterns;
 a missing parent is setup failure, not a source/test RED. Check effective
 worktree configuration and measured bounds before the first materialization.
+
+A prior worktree may contain real files hydrated outside its sparse pattern file.
+Copying only those patterns omitted the Torch validator and1731 real Go BUILD/
+module files in NN59 CI setup. Preflight the actual job argv/import/model files
+and `go list -deps -test` source closure plus discovery/resolver metadata, against
+candidate HEAD. Hydrate only those real bytes and retain missing-file/closure
+diagnostics separately. Reuse an unchanged qualified compiler by input/artifact
+identity; rerun affected steps rather than calling setup failure a model refusal.
