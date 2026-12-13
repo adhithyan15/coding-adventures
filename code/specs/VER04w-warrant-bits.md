@@ -1,0 +1,1011 @@
+# VER04w — Warrant `Bits<N>` and the hardware profile (WX-HW)
+
+**Status:** Specification only. Nothing here is implemented and no code changes
+with it. It is the normative text for the first slice of GitHub issue #20810
+(`Bits<N>`, the first of the three Warrant features that ING00 section 5 says
+the Ingot chip family needs). The implementation slices are 2 to 6 (section 14).
+Every code line number in this document was read from `origin/main` at
+`45d01dd04b8` (2026-12-13) and is a pointer, not a promise: a slice that finds a
+line moved updates the pointer in its own PR. Claims about what a crate does are
+"from reading" unless a test is named.
+
+**Numbering note.** The design memo for this work asked for the identifier
+`VER04v`. That identifier was taken on `origin/main` by
+[VER04v](VER04v-warrant-guardian-byte-capture.md) (merged as #21379) while the
+memo was being written. This document is therefore **VER04w**, the next free
+letter. Every earlier reference to "VER04v" in the issue, the memo or the commit
+history of this branch means this document.
+
+**Parent:** [VER04 sections 2 to 8](VER04-warrant-language.md),
+[VER04d](VER04d-warrant-type-system.md) (types and the W03 family),
+[VER04h](VER04h-warrant-derived-evidence.md) (domains, budget, labels),
+[VER04i](VER04i-polyglot-warrant-evidence.md) (the diagnostic-code registry,
+section 2.6.1, which this document extends),
+[VER04j](VER04j-warrant-v1-extensions.md) (the `v1` header, fixed-width types,
+WX-B bitwise, WX-C shifts),
+[VER04o](VER04o-warrant-collections-generics.md) (section 6.8: no arithmetic in
+types),
+[VER33](VER33-warrant-algorithm-definition-language.md) (the `profile` clause,
+the pattern this document copies),
+[ING00](ING00-ingot-cpu-family.md) (section 5: the `hardware` profile),
+[VER10](VER10-bit-blasting.md) (the circuit semantics, section 9.2 "F1").
+
+**What this document does not edit.** It does not change
+`code/grammars/warrant/`, the syntax corpus
+`code/specs/fixtures/warrant-syntax-v1/cases.json`, any Python or TypeScript
+package, or any Rust source. It adds rows to the registry in VER04i section
+2.6.1 and a one-line pointer in ING00 section 5 and VER04 section 10.
+
+## 0. Why this exists
+
+The Ingot chips (ING00) are small CPUs whose state is a handful of registers a
+few bits wide: a 4-bit accumulator, a 12-bit program counter, a carry flag. The
+plan for them is to write the *architecture* once as a Warrant document, run
+that document as a program (the evaluator), turn the same document into a
+circuit (the bit-blaster), and later prove that a gate-level netlist refines it
+(issues #20811 and #20812). Warrant today has no type for a value that is
+"exactly 12 bits, wrapping". It has `Int` and `Nat` (unbounded), the eight
+fixed-width integers `U8..I64`, and `Bytes<N>`. None of these is a bit-vector:
+a `U8` is a value in a range, and there is no `U12`, no `extract`, no `concat`.
+
+This document adds one type and a small set of operations on it, and it does so
+under four constraints.
+
+1. **Opt-in.** A document says `warrant NAME v1 profile hardware`. A document
+   without that clause means exactly what it meant before, byte for byte. This
+   is the pattern VER33 used for `profile algorithm`.
+2. **Rust lane only.** Only the Rust `warrant-grammar` parser, checker and
+   evaluator, plus one new Rust crate (`warrant-bitblast`), understand it. Every
+   other lane already refuses the header (section 9), and this document makes
+   the Rust lanes that are *not* the hardware lane refuse it too, with one
+   named diagnostic. That keeps the digest-equal cross-lane guarantee of the
+   Warrant corpus intact, which is exactly what ING00 section 5 requires:
+   "every other Warrant lane rejects such a document with a clear diagnostic
+   instead of silently ignoring a claim it cannot check."
+3. **Nothing implicit.** No width inference, no implicit conversion in either
+   direction, no operator that has two meanings.
+4. **The two meanings agree, and we say how we know.** The evaluator and the
+   bit-blaster compute one function. Section 8 states the argument, and
+   section 13 states which part of it is a test and what the test is called.
+
+| Added | Where |
+|---|---|
+| type `Bits<N>`, `1 <= N <= 16`, `N` a literal | 3.2, 3.3 |
+| literal `bits<N>(k)`; no inference | 3.4 |
+| `+ - == != < <= > >=`, `if`, `bit_and bit_or bit_xor bit_not shl shr sar`, `extract concat zext sext bit to_nat to_bits` | 3.5, 5 |
+| `profile hardware` header clause and the gate | 2, 9 |
+| refusals by name: `*`, division, variable shifts, rotates, signed order, negation | 6 |
+| diagnostics W0808 to W0813 | 4.2 |
+| evaluator semantics (`src/bits.rs`) | 7 |
+| bit-blast semantics (`warrant-bitblast`) and the agreement argument | 8 |
+| limits | 12 |
+| differential, mutation and hostile test plan | 13 |
+
+## 1. Decisions of record
+
+### 1.1 Owner decisions (2026-12-13)
+
+These override the design memo wherever they differ.
+
+1. **The maximum width is 16.** `1 <= N <= 16`. The memo proposed 32. Section
+   3.3 justifies 16 from need, and every bound that depended on 32 is restated
+   for 16 in this document (the width cap, the `concat` result, the `zext` and
+   `sext` targets, the exhaustive-test thresholds, the shift-count and
+   bit-index tests, the hostile cases).
+2. **"Generator" in issue #20810 means the bit-blast generator.** The VER04h
+   evidence generator and the L0 harness generator *refuse* a hardware-profile
+   document, with the lane diagnostic of section 9.
+3. **Other lanes keep their existing refusal of unknown profiles for now.**
+   TypeScript raises `UnsupportedProfile` and the Python oracle says "the only
+   profile is `algorithm`". Both already refuse a `profile hardware` header.
+   Aligning their wording with the Rust W0809 text is a follow-up issue,
+   `TODO(issue)` (the owner replaces this marker with the issue number).
+4. **Deferred:** the `x[hi:lo]` bracket sugar and `0b` binary literals
+   (section 16.1).
+5. **The Ingot-4 Warrant machine is written at `W = 12` only** (section 15.3).
+
+### 1.2 Departures from the design memo
+
+| Memo said | This document says | Why |
+|---|---|---|
+| `N <= 32` | `N <= 16` | owner decision 1 |
+| spec file `VER04v-warrant-bits.md` | `VER04w-warrant-bits.md` | `VER04v` is taken on `origin/main` |
+| lowering depth default 64, ceiling 128 | default 64, ceiling 64 | the evaluator's depth limit is 64; a circuit builder that accepts what the evaluator refuses would let the two sides disagree about which models exist |
+| `max_input_bits` ceiling 256 | ceiling 160 | Ingot-4 needs 137 (section 12); 160 is 137 rounded up to a multiple of 32; "tightened to need" |
+| three open questions about width and wording | none of those remain open | decided by the owner; section 16 lists only what is left |
+
+## 2. The profile header clause
+
+The Rust parser already accepts an optional clause after the version word:
+
+```text
+warrant NAME v1 profile algorithm      -- VER33, implemented
+warrant NAME v1 profile hardware       -- this document
+```
+
+`parse_profile_clause` (`warrant-grammar/src/parser.rs:993`) accepts only
+`algorithm` today; any other name is W0801 (`:1003-1009`), and a profile
+requires `v1`. This document adds one accepted name, `hardware`, and one
+`Profile` variant, `Profile::Hardware`. Nothing else about the clause changes:
+it is still at most one clause, still requires `v1`, and `pure` is still the
+absence of a clause and is never spelled.
+
+**The grammar files do not change.** `profile` takes a `NAME`, and `hardware` is
+a `NAME`, so `code/grammars/warrant/warrant.grammar`, `warrant.tokens`, the
+syntax corpus and the `.tokens`/`.grammar` hash pins stay byte-identical. A
+slice that finds it needs to edit one of them has found a mistake in this
+document and must stop. (The lesson behind this rule: the syntax corpus is read
+by the guarded Rust parser, two TypeScript parsers and a hard-coded case count,
+so a grammar change is a four-lane change.)
+
+**A profile selects a rule set, not a different language.** In a hardware
+document every v1 form that section 4.3 does not exclude means what it always
+meant. `Profile::Hardware` is one more enum variant, not a new field on
+`WarrantFile`, so the pinned v0 `Debug` hashes do not move.
+
+## 3. Surface syntax
+
+### 3.1 A complete example
+
+```text
+warrant nibble_alu v1 profile hardware
+  model Nibble = Bits<4>
+
+  -- 4-bit add with carry in and carry out: a 5-bit sum, then split.
+  model add_c(a: Nibble, b: Nibble, cin: Bool) -> Bits<5> =
+    zext<5>(a) + zext<5>(b) + (if cin then bits<5>(1) else bits<5>(0))
+
+  model sum_of(a: Nibble, b: Nibble, cin: Bool) -> Nibble = extract<3,0>(add_c(a, b, cin))
+  model carry_of(a: Nibble, b: Nibble, cin: Bool) -> Bool = bit(add_c(a, b, cin), 4)
+
+  example add_r3:   -- 9 + 8 + carry 1 = 18 = 1 0010
+    sum_of(bits<4>(9), bits<4>(8), true) == bits<4>(2) and carry_of(bits<4>(9), bits<4>(8), true)
+```
+
+Walk the arithmetic once, because the whole profile is this idea repeated:
+`zext<5>` widens each nibble to 5 bits so the sum cannot wrap (9 + 8 + 1 = 18
+fits in 5 bits, 18 < 32); `extract<3,0>` keeps the low four bits (18 mod 16 =
+2); `bit(_, 4)` reads the fifth bit, the carry (18 >= 16, so bit 4 is set).
+
+### 3.2 The type
+
+`Bits<N>` is written with the angle brackets of `Bytes<N>`. `N` must be an `INT`
+token. A name (`Bits<W>`), an expression (`Bits<N + 1>`), a negative number, or
+a missing number is **W0811**. A name for a width is given by the existing alias
+form: `model Pc = Bits<12>`.
+
+**`N` is a literal, not a const generic.** Reasons: static parameters exist only
+on `op` declarations (`operation = "op" NAME [ LT static_parameters GT ]` in
+`warrant.grammar`), not on models, and a hardware document has no `op` (4.3);
+VER04o section 6.8 item 6 forbids arithmetic in types (`Bytes<N + 1>` is
+refused) while `concat` needs `A + B`; and a literal width lets the checker
+decide every width rule without a solver. Aliases cover readability.
+
+`Bits<N>` and `Bool` are different types. `bit(x, 0)` takes you one way;
+`if c then bits<1>(1) else bits<1>(0)` the other.
+
+### 3.3 The width cap, and why it is 16
+
+`MAX_BITS_WIDTH = 16`. `Bits<0>` and `Bits<17>` and above are W0811.
+
+The cap is justified from what the planned chips need, not from a power of two.
+
+| Need | Widest value | Source |
+|---|---|---|
+| Ingot-4 state fields: accumulator, carry, register file entries, stack entries, program counter | 12 bits (the architectural PC; the model runs at `W = 12`) | `ingot4-isa/src/state.rs:56-67`; `W` is `8..=12` at run time (`src/lib.rs:63-66`) |
+| Ingot-8, an 8008 subset | a 14-bit address | ING01 (`code/specs/ING01-ingot-scaling-roadmap.md:207`, PC row) |
+| the planned GPU lanes | 8-bit lanes; 10-bit VGA pixel counters | the GPU lane plan; 10 bits counts 0 to 1023, enough for 640 columns |
+| a two-byte fetch (`concat` of two bytes) | 16 bits | follows from 8 + 8 |
+
+The largest need is therefore 14 for certain and 16 with a little room (a
+16-bit fetch or a 16-bit address, both of which an Ingot-80 style chip uses).
+A cap of 16 also keeps the arithmetic cheap to reason about: every value fits in
+a `u32` with no wide intermediate (`a + b < 2^17`), an adder is at most 16 full
+adders, and an exhaustive sweep of one full-width operand is 65,536 cases.
+
+**Raising the cap is a one-constant change.** When a chip needs more (the
+20-bit address of an 8086-style chip, or 32 for a 32-bit rung), the change is
+one constant in `src/bits.rs`, the sentence in this section, and the restated
+bounds of section 12 and 13. Raising a cap later is compatible with every
+document accepted before it; lowering one is not, which is why the cap starts
+at need and not at a round number. This is also why no limit in this document
+is expressed as a literal anywhere except as a function of `MAX_BITS_WIDTH`
+in the slice that implements it.
+
+### 3.4 Literals
+
+`bits<N>(k)`: `k` is an unsuffixed decimal or lowercase-hex literal token with
+`0 <= k < 2^N`. The form already parses: `Expression::Reference { widths, args }`
+(`parser.rs:573-578`) covers `name<static>(args)`, with the lookahead
+`is_widths_ahead` (`:911`, used at `:2693-2737`). Out of range is **W0301** (a
+literal never reduces: the WX-B rule of VER04j 2.2).
+
+There is no suffix form: `9b4` would need a new token and `b` is a hex digit.
+There is **no width inference, ever**: an unsuffixed `INT` is `Int` (or `Nat`
+where `Nat` is expected), never `Bits`. So with `a: Bits<4>`, the expression
+`a + 1` is W0301, by the same rule as `U8 + Int` (VER04j 2.3: no implicit
+conversion in either direction).
+
+| Text | Result |
+|---|---|
+| `bits<4>(9)` | the 4-bit value 9 (`1001`) |
+| `bits<4>(0xf)` | 15 (`1111`) |
+| `bits<4>(16)` | W0301: 16 needs 5 bits |
+| `bits<16>(65535)` | the largest 16-bit value |
+| `bits<16>(65536)` | W0301 |
+| `bits<17>(0)` | W0811: width above the cap |
+
+### 3.5 Operations
+
+`a, b: Bits<N>`; `c: Bool`; `n, i`: `Nat`. Every operation is total: it returns a
+value for every input, with no `Option` and no trap. Operations reuse existing
+tokens and the existing `name<static>(args)` call form, so no new token is
+needed.
+
+| Form | Operands | Result |
+|---|---|---|
+| `a + b`, `a - b` | same `N` | `Bits<N>` |
+| `bit_and(a, b)`, `bit_or(a, b)`, `bit_xor(a, b)` | same `N` | `Bits<N>` |
+| `bit_not(a)` | | `Bits<N>` |
+| `shl(a, n)`, `shr(a, n)`, `sar(a, n)` | `n: Nat` | `Bits<N>` |
+| `a == b`, `a != b` | same `N` | `Bool` |
+| `a < b`, `a <= b`, `a > b`, `a >= b` | same `N` | `Bool`, **unsigned** |
+| `if c then a else b` | same `N` | `Bits<N>` |
+| `extract<hi,lo>(a)` | literals, `lo <= hi < N` | `Bits<hi-lo+1>` |
+| `concat(a, b)` | `a: Bits<A>`, `b: Bits<B>`, `A + B <= 16` | `Bits<A+B>`; `a` is the **high** part |
+| `zext<M>(a)`, `sext<M>(a)` | literal `M`, `N <= M <= 16` | `Bits<M>`; `M` is the **target** width |
+| `bit(a, i)` | `i: Nat` | `Bool`; `false` for `i >= N` |
+| `to_nat(a)` | | `Nat`, the unsigned value |
+| `to_bits<N>(x)` | `x`: `Nat`, `Int` or any of the eight fixed types | `Bits<N>`, the value modulo `2^N` |
+
+Notes.
+
+- **Shift counts are `Nat`**, as WX-C already types them (VER04j 3.2). `sar` is
+  admitted on `Bits` although it is refused on the unsigned fixed types: a
+  `Bits` value has no signedness, so the operator names the interpretation.
+- **Existing built-ins are overloaded by operand type**, the precedent being
+  `rem` on `U` versus `Int` (VER04j 2.3). `V1_FUNCTIONS` (`checker.rs:69`) keeps
+  its names; `concat` (`checker.rs:2837`, today on `Bytes`) gains a `Bits` arm.
+- **Conversions to the fixed types** compose from what exists:
+  `wrap<U8>(to_nat(x))`. `wrap<Bits<4>>(x)` cannot be written because a static
+  argument is `INT | NAME`; hence the separate `to_bits<N>`.
+
+### 3.6 Reserved names
+
+`bits`, `to_bits`, `extract`, `zext`, `sext` are reserved **only inside a
+document that declares `profile hardware`**. A pure v1 document may keep using
+them as its own model names, so no existing document changes meaning. A slice-3
+test pins this (a pure v1 document that names a model `extract` still checks).
+
+## 4. Typing rules and diagnostics
+
+### 4.1 Where each check lives
+
+Width checking is entirely in the checker and needs no solver, because every
+width is a literal. A check that fails is reported with the code below and a
+span on the offending token. All of these are decided before evaluation or
+bit-blasting, so neither downstream stage ever sees an ill-typed expression.
+
+### 4.2 The rules, with their codes
+
+| Rule | Refusal | Code |
+|---|---|---|
+| `Bits<` appears in a document with no `profile hardware` | construct needs the profile | **W0808** |
+| `Bits<N>` with `N = 0`, `N > 16`, `N` not an integer literal, or `N` not representable | bad width | **W0811** |
+| `bits<N>(k)` with `k >= 2^N`; `bits<N>(k)` with `k` not a literal | out of range | W0301 |
+| `bits<N>` with `N` not in `1..=16` | bad width | W0811 |
+| operands of `+ - == != < <= > >=`, `bit_and`, `bit_or`, `bit_xor` of different widths | width mismatch | W0301 |
+| `if c then a else b` with arms of different widths, or `c` not `Bool` | width or type mismatch | W0301 |
+| `Bits` mixed with `Int`, `Nat`, a fixed type or `Bool` in an operator | no implicit conversion | W0301 |
+| `extract<hi,lo>` with `hi < lo` or `hi >= N` | range error | W0301 |
+| `extract` static argument not an `INT` literal, or one that does not fit a `u32` | bad static argument | W0301 |
+| `concat(a, b)` with `A + B > 16` | result too wide | W0301 |
+| `zext<M>` or `sext<M>` with `M < N` or `M > 16` | narrowing, or too wide | W0301 |
+| a hardware construct (section 4.3) | not in the profile | **W0810** |
+| a model leaves the blastable fragment (section 8.4) | not bit-blastable | **W0812** |
+| the circuit exceeds a budget (section 12) | budget exhausted | **W0813** |
+| an operator of section 6 on `Bits` | excluded by name | W0301 |
+| any hardware document, in a lane that is not the hardware lane | lane gate | **W0809** |
+
+W0301 keeps its existing meaning, "type, arity or width", so no existing
+diagnostic changes. The six new codes are the profile's own.
+
+### 4.3 What a hardware document may contain (W0810)
+
+A hardware document is a **model file**: models (including aliases), records,
+variants, `example` and claim declarations over models. W0810 refuses, by name,
+the declarations and clauses that make a document into a binding, a harness or a
+corpus source: `op`, `inout`, `fresh`, `vectors`, `ensures`, `driver`, `input`,
+`bound`, `labels`, and the types `F32` and `F64`. The scan follows the pattern of
+`refuse_outside_algorithm_profile` (`parser.rs:1034`, W0802 to W0805) and its AST
+form `check_algorithm_profile` (`checker.rs:4405`).
+
+W0810 is what keeps a hardware document out of every binding, harness and corpus
+by construction: those are all built from `op`s, bindings and `corpus.profile`,
+and a hardware document has none. `assume` stays available, so a later claim can
+name a netlist digest (section 15) without a new header form.
+
+### 4.4 The diagnostic registry
+
+The registry is VER04i section 2.6.1 ("Diagnostic codes"). This document adds:
+
+| Code | Raised by | Meaning |
+|---|---|---|
+| `W0808` | parsing | a hardware construct (`Bits<..>`) in a document that did not declare `profile hardware` |
+| `W0809` | every non-hardware Rust entry point | unsupported in this lane (section 9; exact text in 9.2) |
+| `W0810` | parsing, checking | a construct the hardware profile does not admit (4.3) |
+| `W0811` | parsing, checking | a `Bits` width that is 0, above 16, or not a literal |
+| `W0812` | bit-blasting | not bit-blastable: the expression leaves the `Bool`/`Bits` fragment, or a shift count or bit index is not a constant |
+| `W0813` | bit-blasting | bit-blast budget exhausted (AND gates or input bits, section 12) |
+
+`W0814` to `W0819` are **reserved** for #20811 (`machine` and `refines`) and are
+assigned by nothing in this document. The next specification that needs a code
+takes from `W0820`.
+
+## 5. The operator table
+
+### 5.1 One table, three columns
+
+A `Bits<N>` value is an integer `v` with `0 <= v < 2^N`. Bit `i` is
+`floor(v / 2^i) mod 2`; bit 0 is the least significant. `sgn(v) = v - 2^N` if
+bit `N-1` is set, else `v` (the two's-complement reading).
+
+The three right-hand columns are three descriptions of one function: the SMT-LIB
+QF_BV term, the value (the integer semantics the evaluator computes), and the
+`bit-blaster` call. Worked values use `N = 4` unless stated.
+
+| Warrant | SMT-LIB QF_BV | Value | `bit-blaster` | Worked |
+|---|---|---|---|---|
+| `bits<N>(k)` | `(_ bvk N)` | `k` | `BitVec::constant(N, k)` | `bits<4>(9)` = 9 = `1001` |
+| `a + b` | `(bvadd a b)` | `(a + b) mod 2^N` | `bv::add` | `9 + 8` = 17 mod 16 = 1 |
+| `a - b` | `(bvsub a b)` | `(a - b) mod 2^N` | `bv::sub` | `3 - 5` = -2 mod 16 = 14 |
+| `bit_and`, `bit_or`, `bit_xor` | `bvand`, `bvor`, `bvxor` | per bit | `bv::and`, `or`, `xor` | `1100 and 1010` = `1000` (8); `or` = `1110` (14); `xor` = `0110` (6) |
+| `bit_not(a)` | `(bvnot a)` | `2^N - 1 - a` | `bv::not` | `bit_not(0101)` = `1010` = 10 |
+| `shl(a, n)`, `n < N` | `(bvshl a (_ bvn N))` | `(a * 2^n) mod 2^N` | `bv::shl_const(a, n)` | `shl(1001, 1)` = 18 mod 16 = 2 |
+| `shl(a, n)`, `n >= N` | `(_ bv0 N)` | `0` | same call | `shl(1001, 4)` = 0; `shl(1001, 70)` = 0 |
+| `shr(a, n)`, `n < N` | `(bvlshr a (_ bvn N))` | `floor(a / 2^n)` | `bv::lshr_const(a, n)` | `shr(1001, 1)` = 4 |
+| `shr(a, n)`, `n >= N` | `(_ bv0 N)` | `0` | same call | `shr(1001, 4)` = 0 |
+| `sar(a, n)` | `(bvashr a (_ bvm N))`, `m = min(n, N-1)` | `floor(sgn(a) / 2^m) mod 2^N` | `bv::ashr_const(a, n)` | `sar(1001, 1)`: sgn = -7, floor(-7/2) = -4, mod 16 = 12 (`1100`) |
+| `sar(a, n)`, `n >= N` | same, `m = N-1` | `0` if top bit clear, else `2^N - 1` | same call | `sar(1001, 9)`: m = 3, floor(-7/8) = -1, mod 16 = 15; `sar(0110, 5)` = 0 |
+| `sar` at `N = 1` | `m = 0` | `a` | same call | `sar(bits<1>(1), 5)`: m = 0, sgn = -1, -1 mod 2 = 1; `sar(bits<1>(0), 5)` = 0 |
+| `a == b`, `a != b` | `(= a b)`, `(distinct a b)` | | `bv::eq`, its complement | `1001 == 1001` true |
+| `a < b`, `<=`, `>`, `>=` | `bvult`, `bvule`, `bvugt`, `bvuge` | unsigned order | `bv::ult`, `ule`, `ugt`, `uge` | `3 < 12` true; `1001 < 0011` false (9 > 3, unsigned) |
+| `if c then a else b` | `(ite c a b)` | | `bv::ite` | `if true then 9 else 3` = 9 |
+| `extract<hi,lo>(a)` | `((_ extract hi lo) a)` | `floor(a / 2^lo) mod 2^(hi-lo+1)` | `bv::extract(a, hi, lo)` | `extract<2,1>(1011)` = floor(11/2) = 5, mod 4 = 1 (`01`) |
+| `concat(a, b)` | `(concat a b)` | `a * 2^B + b` | `bv::concat(a, b)` | `concat(bits<2>(2), bits<3>(5))` = 2 * 8 + 5 = 21: `Bits<5>` `10101` |
+| `zext<M>(a)` | `((_ zero_extend M-N) a)` | `a` | `bv::zext(a, M - N)` | `zext<8>(1001)` = 9; `zext<4>` of 4 bits = `a` |
+| `sext<M>(a)` | `((_ sign_extend M-N) a)` | `sgn(a) mod 2^M` | `bv::sext(a, M - N)` | `sext<8>(1001)`: sgn = -7, mod 256 = 249 (`11111001`) |
+| `sext` from `N = 1` | same | `0` or `2^M - 1` | same call | `sext<4>(bits<1>(1))` = 15; `sext<4>(bits<1>(0))` = 0 |
+| `bit(a, i)`, `i < N` | `(= ((_ extract i i) a) #b1)` | bit `i` | `a.bits[i]` | `bit(1001, 0)` true; `bit(1001, 1)` false; `bit(1001, 3)` true |
+| `bit(a, i)`, `i >= N` | `false` | `false` | `Edge::FALSE` | `bit(1001, 4)` false; `bit(1001, 2^70)` false |
+| `to_nat(a)` | `(bv2nat a)` | `a` | not blastable | `to_nat(1001)` = 9 |
+| `to_bits<N>(x)` | `((_ int2bv N) x)` | `x mod 2^N`, Euclidean | constant `x` only | `to_bits<4>(19)` = 3; `to_bits<4>(-1)` = 15; `to_bits<4>(-17)` = 15 |
+
+The `bit-blaster` column names the crate's public API as read from `origin/main`
+(`src/bv.rs`: `constant :59`, `not and or xor :90-105`, `add :125`, `sub :130`,
+`shl_const lshr_const ashr_const :156-168`, `eq :223`, `ult ule ugt uge
+:230-245`, `ite :280`, `extract :376`, `concat :382`, `zext :387`, `sext :394`).
+`BitVec` is least-significant-bit first (`:47`). Width mismatch and a bad
+`extract` **panic** in that crate (`:79`, `:373-376`); the lowering therefore
+checks every width itself first, and section 13.4 pins that a panic is
+unreachable from source text.
+
+### 5.2 Three traps
+
+These are the three places where two correct-looking implementations disagree.
+Each has a test (section 13.3).
+
+1. **A shift count is not always a valid QF_BV constant.** For `N = 2` and
+   `n = 5`, the term `(_ bv5 2)` is the constant 1 (5 mod 4), which shifts by
+   *one*. The mapping therefore splits on `n < N` and never truncates a count;
+   when `n >= N` the mapping is the constant zero (or, for `sar`, the clamp
+   `m = N - 1`). `shl_const`, `lshr_const` and `ashr_const` take a `usize` and
+   are already total past the width (`bv.rs:155-172`, test
+   `huge_constant_shifts_are_total` at `:445`), and they agree with Warrant's
+   existing total shifts (`fixed.rs:334-359`). A `Nat` count that does not fit a
+   `usize` is compared against `N` *as a `Nat`* before any cast, so `2^70` is
+   "at least N", never a truncated small number.
+2. **`zext` and `sext` take the *target* width here and the *extra* width in
+   `bit-blaster` and SMT-LIB.** `zext<8>(a)` on a 4-bit `a` is
+   `bv::zext(a, 4)`, and `((_ zero_extend 4) a)`. The lowering computes
+   `M - N` in exactly one place.
+3. **`concat` puts its first argument high**, as SMT-LIB, `bv::concat(hi, lo)`
+   and `BvDomain::concat` do. `warrant-ir`'s `sym::concat(low, high)`
+   (`warrant-ir/src/sym.rs:61`) takes the *low* half first, the opposite of
+   the other three. The lowering never calls the `warrant-ir` function.
+
+A fourth, smaller point: `bit(a, i)` for `i >= N` is `false`, not a panic and not
+an error, and is the one operation whose result is defined by a convention
+rather than by an arithmetic identity; it matches the existing total behaviour
+of `bit` on the fixed-width types.
+
+### 5.3 Reserved mappings
+
+Division, multiplication and variable shifts are not in the profile (section 6)
+but each has a reserved QF_BV row, so adding one later is a table row and not a
+redesign. `bit-blaster` already has the circuits.
+
+| Excluded operation | Reserved QF_BV | Note |
+|---|---|---|
+| `a * b` | `bvmul` | wraps modulo `2^N`; quadratic in gates |
+| `div`, `rem` on `Bits` | `bvudiv`, `bvurem` | SMT-LIB: `bvudiv a 0 = 2^N - 1`, `bvurem a 0 = a` |
+| `shl(a, s)`, `s: Bits` | `bvshl a s` | the amount is itself a vector |
+| `rotl`, `rotr` | `(_ rotate_left k)`, `(_ rotate_right k)` | constant `k` only |
+| signed order | `bvslt bvsle bvsgt bvsge` | |
+| unary minus | `bvneg` | |
+
+## 6. Excluded operators
+
+The v1 operator set is exactly what is derivable **by wiring** from the twelve
+primitives of `hw-proof`'s `BvDomain` (`src/domain.rs:134-170`: `constant not
+and or xor add sub eq ult mux slice concat fault`), plus the constant-shift,
+extension and `bit` forms that are wiring of those. That property is what lets
+#20811 run a Warrant machine unchanged in `hw-proof` (section 15). Everything
+else is refused **by name**, never by silently failing to parse:
+
+| Text | Code and message | Why excluded |
+|---|---|---|
+| `a * b` on `Bits` | W0301 "multiplication on Bits is not in the hardware profile" | no chip on the planned path multiplies; `BvDomain` has no `mul`; a multiplier is quadratic in gates |
+| `div`, `rem`, `div_trunc`, `rem_trunc` on `Bits` | W0301 "division on Bits is not in the hardware profile" | Warrant division returns `Option` (`None` for a zero divisor); SMT-LIB `bvudiv a 0 = 2^N - 1`. Admitting it would create two meanings for one word |
+| `shl`, `shr`, `sar` whose amount is a `Bits` value | W0301 "shift by a Bits amount is not in the hardware profile" | needs a barrel shifter; not in `BvDomain`; no need yet |
+| `rotl`, `rotr`, `popcount`, `clz`, `ctz` on `Bits` | W0301 "<name> on Bits is not in the hardware profile" | no need. A rotate through carry is `concat` and `extract` (section 13.2) |
+| unary `- a` | W0301 "negation on Bits is not in the hardware profile" | same rule as the unsigned fixed types: write `bits<N>(0) - a` |
+| `<` and friends meaning *signed* order | not spelled; no token exists | the order operators are unsigned; the sign bit is `bit(a, N-1)` |
+
+Each refusal has a negative fixture that asserts the code **and** the message,
+so a later change that makes the operator "almost work" fails a test instead of
+shipping a second meaning.
+
+## 7. Evaluator semantics
+
+A new module `warrant-grammar/src/bits.rs`, beside `src/fixed.rs`, is the single
+host-independent definition used by the checker (range tests, constant folding)
+and the evaluator. The ground evaluator (`Evaluator` at `codegen.rs:651`, `eval`
+at `:931`, v1 calls at `:1750`) gains one enum variant,
+`EvalValue::Bits { width: u32, value: u32 }`, with the invariant
+`value < 2^width` (the canonical form, as `Fixed` at `codegen.rs:277` keeps its
+value in range). Adding a **variant** and not a field is deliberate: it keeps
+the pinned v0 `Debug` hashes still.
+
+`fixed.rs` is the model for the sibling module, not a thing to extend:
+`FixedTy` is a closed set of eight (`fixed.rs:50`) and is matched everywhere.
+
+```text
+mask(N) = (1u32 << N) - 1            N <= 16, so the shift is always defined
+add     = (a + b) & mask             a, b < 2^16: a + b < 2^17, no u32 overflow
+sub     = a.wrapping_sub(b) & mask
+shl     = if n >= N { 0 } else { (a << n) & mask }      decided before any host shift
+shr     = if n >= N { 0 } else { a >> n }
+sar     = m = min(n, N-1); fill = if top bit { mask & !(mask >> m) } else { 0 }; (a >> m) | fill
+extract = (a >> lo) & mask(hi - lo + 1)
+concat  = (a << B) | b               A + B <= 16, so the result fits
+zext    = a
+sext    = if top bit { a | (mask(M) & !mask(N)) } else { a }
+bit     = if i >= N { false } else { (a >> i) & 1 == 1 }
+```
+
+Three consequences of the cap that the 32-bit design did not have: every value
+and every intermediate fits a `u32`; the `u128` reference used by the tests
+(section 13.1) is far wider than needed, which is the point of a reference; and
+the host-shift guard "decide `n >= N` before shifting" still matters even though
+`N <= 16`, because `n` is an arbitrary `Nat` and `a << n` with `n >= 32` is
+undefined or panics in a host language.
+
+Examples run in the ordinary way (`example` blocks evaluate their `Bool`
+expression). Each node charges one work unit, as the fixed-width nodes do
+(VER04j 2.5); the existing `CodegenLimits` (`codegen.rs:128`: depth 64, work
+1,000,000) apply unchanged. A budget breach is the existing W0703.
+Quantifiers remain refused (W0702, `codegen.rs:1163`). The evaluator runs the
+whole language; the bit-blaster runs the fragment of 8.4.
+
+## 8. Bit-blast semantics
+
+### 8.1 The target is `bit-blaster`, not `hnl-aig`
+
+`bit-blaster` (`Aig` plus `bv`) is where a *specification* becomes a circuit:
+`hw-proof`'s `Symbolic` domain (`domain.rs:367`) and
+`ingot4-isa::symbolic::bit_blast` (`symbolic.rs:145`) both build through
+`bit_blaster::bv`. `hnl-aig` turns a *netlist* into a cut AIG
+(`import(&FlatNetlist) -> CutAig`); it is the implementation side and has no
+bit-vector builder. A Warrant model is a specification, so it goes the first
+way, and in #20812 it meets the `hnl-aig` import of a netlist in a miter built
+by `hw-proof`. `warrant-ir` is **not** reused: WIR is the implementation-side IR
+(machine types only, memory and provenance), and routing a specification
+through it would put the specification and the implementation on one code path.
+
+### 8.2 The crate and the backend trait
+
+A new crate `code/packages/rust/warrant-bitblast` depends on `warrant-grammar`
+and `bit-blaster` only. `warrant-grammar` keeps its three dependencies
+(`grammar-tools`, `test-bootstrap`, `sha256`), so no adopter's generated
+evidence is disturbed. The lowering is written against a small trait whose shape
+is `hw-proof`'s `BvDomain`, so #20811 can implement it for any `BvDomain`
+without this crate depending on `hw-proof`:
+
+```rust
+/// What a lowering needs from a circuit builder. Booleans are 1-bit values.
+pub trait Backend {
+    type V: Clone;
+    fn input(&mut self, width: u32) -> Self::V;
+    fn constant(&mut self, width: u32, value: u64) -> Self::V;
+    fn not(&mut self, a: &Self::V) -> Self::V;
+    fn and(&mut self, a: &Self::V, b: &Self::V) -> Self::V;   // or, xor likewise
+    fn add(&mut self, a: &Self::V, b: &Self::V) -> Self::V;   // sub likewise
+    fn eq(&mut self, a: &Self::V, b: &Self::V) -> Self::V;    // ult likewise
+    fn mux(&mut self, c: &Self::V, t: &Self::V, e: &Self::V) -> Self::V;
+    fn slice(&mut self, a: &Self::V, hi: u32, lo: u32) -> Self::V;
+    fn concat(&mut self, hi: &Self::V, lo: &Self::V) -> Self::V;
+}
+
+pub struct Blasted { pub aig: Aig, pub inputs: Vec<Port>, pub outputs: Vec<Port> }
+pub struct Port { pub name: String, pub bits: BitVec }       // LSB first
+
+pub fn blast_model(file: &WarrantFile<'_>, checked: &CheckedWarrantModule,
+                   model: &str, limits: BlastLimits) -> Result<Blasted, BlastError>;
+```
+
+This signature is a **sketch** for slice 5 to confirm; the normative parts are
+the dependency direction and the property below.
+
+Every v1 operator is expressible in those primitives by wiring: `ule` is `not
+ult` with swapped arguments; a constant shift is `slice`, `concat` and
+`constant`; `sext` is `concat` of copies of the top bit. This is the reason the
+operator set is what it is (section 6), and it is the property #20811 depends on.
+Port order is by name, never by position: parameters in declaration order, each
+least-significant bit first. Tests and #20811 look ports up by name.
+
+### 8.3 The agreement argument
+
+For every circuit operation `op`, every bit `i` and every input assignment `s`,
+VER10 section 9.2 (F1) states:
+
+```text
+eval(op(a, b)[i], s) = bit i of [[op]](s(a), s(b))
+```
+
+where `[[op]]` is the QF_BV meaning, the middle columns of 5.1. The lowering
+maps each Warrant form to the `bit-blaster` call in the last column of 5.1 and
+nothing else. The evaluator computes the same integer by section 7. So both
+sides compute `[[e]]`, by structural induction on the expression `e`:
+
+- constants and inputs agree by the least-significant-bit-first encoding;
+- each operator preserves agreement, by F1 on the circuit side and by section 7
+  on the evaluator side, because section 7 and the QF_BV column of 5.1 define one
+  integer function.
+
+The induction has **two premises that are code, not mathematics**: that section
+7 is implemented as written, and that the lowering picks the right call with the
+right argument order (the three traps of 5.2 are exactly the ways to get this
+wrong). The differential test of section 13 is the check of those two premises.
+**It is a test, and it is labelled as one.** It is not a proof (section 17).
+
+The two sides share no arithmetic: the evaluator is `u32` arithmetic in
+`bits.rs`; the circuit is `bv.rs`. That independence is the rule `hw-proof`
+states for `Concrete` (`domain.rs:33-37`: its own adder, not the AIG's). It is
+what gives agreement any meaning: two sides that call one adder agree by
+construction.
+
+### 8.4 The bit-blastable fragment
+
+Blastable:
+
+- parameters and results of type `Bool` or `Bits<N>` (slice 6 adds tuples and
+  records of them);
+- literals;
+- the `Bool` operators `and`, `or`, `not`, `=>`, and `if`;
+- every row of 5.1 except `to_nat` and a non-constant `to_bits`;
+- calls to other models, which are **inlined** (models are already
+  non-recursive, W0203);
+- a shift count or bit index that is a **constant expression** (a literal, or
+  built from literals by `Nat` arithmetic the checker already folds).
+
+Anything else is **W0812** and names the model and the construct. The evaluator
+runs the whole language; the bit-blaster runs this fragment. A model that
+evaluates but cannot be blasted is not an error in the evaluator: `to_nat` is the
+standing example.
+
+## 9. The lane gate
+
+### 9.1 Mechanism
+
+The opt-in is the header word, and the gate is that word. Three layers:
+
+1. **Header.** `profile hardware` sets `WarrantFile.profile =
+   Profile::Hardware`. A document without it that writes `Bits<` gets W0808.
+2. **One refusal function** in `warrant-grammar`, called first by every entry
+   point that is not the hardware lane:
+
+   ```rust
+   /// parser.rs
+   pub fn refuse_in_lane(file: &WarrantFile<'_>, lane: &'static str)
+       -> Result<(), LaneRefusal>
+   ```
+
+3. **The type system as a backstop.** `Type::Bits`, `TypeExpr::Bits` and
+   `EvalValue::Bits` are new enum variants, so every exhaustive `match` in a
+   consumer must add an arm or fail to compile, and that arm returns the same
+   refusal. A consumer that forgets layer 2 therefore still cannot silently
+   mishandle a `Bits` value.
+
+"The Rust lane", for this document, means the `warrant-grammar` parser, checker
+and evaluator plus `warrant-bitblast`. Slice 2 defines the term in the crate
+documentation.
+
+### 9.2 The exact diagnostic
+
+```text
+W0809 unsupported in this lane: this document uses the `hardware` profile, which only the Rust lane implements (lane: <lane-id>)
+```
+
+The middle clause is ING00 section 5's sentence, word for word. `<lane-id>` is
+one of `rust-l0`, `rust-evidence`, `corpus-v1`, `corpus-v2`,
+`realizes-binding`.
+
+### 9.3 Who reads Warrant source, and what each does
+
+| Reader | Today, on `warrant m v1 profile hardware` | After this work | Test |
+|---|---|---|---|
+| Rust guarded parser, checker, evaluator | W0801 (`parser.rs:1003-1009`) | accepts | `tests/profile_hardware.rs` |
+| Rust L0 generator (`compile_rust_l0_harness`, `compile_warrant_to_tfv`) | n/a | W0809, `rust-l0` | `tests/hardware_lane_gate.rs` |
+| Rust evidence generator (`compile_rust_evidence_harness*`, `generate_evidence_harness*`) | n/a | W0809, `rust-evidence` | same |
+| Rust v1 corpus compiler (`corpus::generate_corpus`) | n/a | W0809, `corpus-v1` | same |
+| `warrant-corpus-gen` (`analyse`, the CLI) | n/a | `GenError` code `level`, message = the W0809 sentence, lane `corpus-v2`; writes nothing | `warrant-corpus-gen/tests/hardware_refused.rs` |
+| `realizes` model modules (`binding.rs`) | W0806 "model module is not algorithm profile" | unchanged; one fixture added | `bind-neg-model-module-is-hardware-profile.bindings` |
+| TypeScript `warrant-compiler` and `test-bootstrap` | `UnsupportedProfile`, for **any** profile (`warrant-compiler/src/warrant.ts:499-512`) | unchanged | exists: `test-bootstrap/tests/warrant.test.ts:71` |
+| Python `warrant-oracle` | parse failure, "the only profile is `algorithm`" (`parser.py:147-157`) | unchanged | exists: `tests/test_profile_header.py:37-42` |
+| Go and the other corpus lanes | never read source; they read `corpus.json` | never see one | by the generator rows above |
+
+So **every non-Rust source reader already refuses the header**, because each
+refuses any profile it does not know. No non-Rust file needs to change for the
+gate to hold, and this document changes none. Their wording differs from 9.2;
+aligning TypeScript's `UnsupportedProfile` text and the Python oracle's "the
+only profile is `algorithm`" with the Rust W0809 sentence is a follow-up,
+**`TODO(issue)`**, recorded here so it is not forgotten and deliberately not
+done in this lane. Until it lands, the guarantee is "refused", not "refused with
+one wording".
+
+**Ordering rule.** The gate lands in the same PR as the parser change (slice 2):
+from that PR on a hardware document parses, so no later PR may be the first to
+refuse it.
+
+## 10. Corpus and evidence exclusions
+
+Three independent barriers keep `Bits` out of every non-Rust lane and out of the
+polyglot corpus (VER04r):
+
+1. `warrant-corpus-gen` refuses the document at `analyse` and writes nothing
+   (9.3).
+2. W0810 forbids `op` in a hardware document (4.3), and a corpus is built from
+   ops, bindings and `corpus.profile`. There is nothing to emit.
+3. **No IR level is added.** There is no `ir.bits` in VER04r section 4.1, so no
+   lane could declare it and no suite could require it. This is deliberate. A
+   later feature that wants `Bits` in a corpus must add that level through
+   VER04r and every lane, with its own specification.
+
+The VER04h evidence generator and the L0 harness generator refuse the document
+by name (9.3) instead of failing construct by construct. The reason, recorded
+because it will be asked: supporting `Bits` there would mean editing
+`evidence_prelude.rs.txt` (about 5,225 lines, copied into every adopter) and
+regenerating every adopter's evidence, for a profile that has no `op`s. This is
+the lesson that "the checker accepts more than the generator emits" turned into
+a rule: where the generator cannot emit a construct, it refuses the whole
+profile by name.
+
+Nothing in the hardware profile contributes to a `corpus.json`, a digest-equal
+guarantee, or a `warrant-lane-evidence-v2` record.
+
+## 11. Document location
+
+Hardware documents live in **`code/specs/hardware/`** and in the fixture
+directory **`code/specs/fixtures/warrant-profile-hardware-v1/`**, never at the
+top level of `code/specs/`. The reason is concrete: two Rust tests read every
+top-level `code/specs/*.warrant`, non-recursively
+(`warrant-grammar/tests/wxd_checker.rs:590-596`, `tests/v0_compat.rs:173-181`),
+and a changelog entry of the Python oracle describes a test that emits every
+top-level document as well. A hardware document at the top level would be fed to
+readers that must not see one.
+
+Slice 2 adds a test that no top-level `code/specs/*.warrant` declares
+`profile hardware`. Fixtures follow `warrant-profile-algorithm-v1`: one file per
+case with `-- expect:` on line 1. One shared fixture, `lane-refusal.warrant`,
+is the document every lane test uses, so a later non-Rust change can pin the
+same case.
+
+This slice creates the directory `code/specs/hardware/` with no documents in it;
+the first (the nibble ALU of 3.1) arrives with slice 4, where it can be run.
+
+## 12. Resource limits
+
+A width cap is an amplification factor: a width that sets an output size must be
+bounded before any shift or allocation. Every limit below is tightened to a need
+that is named, and is checked *before* the work it bounds.
+
+| Limit | Default | Ceiling | Need |
+|---|---|---|---|
+| `MAX_BITS_WIDTH` | 16 | 16 | section 3.3 |
+| `max_ands` (counted on `Aig::and_calls`, the work, not the node count) | `1 << 16` | `1 << 20` | the ceiling equals `ingot4-isa`'s `DEFAULT_MAX_ANDS` (`symbolic.rs:36`), so the Ingot-4 step fits |
+| `max_input_bits` | 64 | 160 | Ingot-4 at `W = 12` is 120 state bits plus 17 input bits = 137; 160 is 137 rounded up to a multiple of 32. The nibble ALU is 9 |
+| lowering depth | 64 | 64 | equal to the evaluator's depth limit (`CodegenLimits`, `codegen.rs:128`): the circuit never accepts what the evaluator refuses |
+| evaluator work | 1,000,000 | existing | `CodegenLimits`, unchanged |
+| bit-blast fan-in of a model call | inlined, counted in `max_ands` | | models are non-recursive |
+
+W0811 is the width cap's own code, the way `MAX_FIXED_WIDTH = 4096`
+(`evidence.rs:70`) has its own. W0813 is a budget breach. The pre-existing
+`EXHAUSTIVE_BUDGET = 400_000` (`evidence.rs:64`) is not used by this profile.
+Test the cap at 16, at 17, and at a value that is the host word width (64), in
+both debug and release builds.
+
+Exhaustive-test thresholds (section 13) restated for the cap: a total of at most
+16 input bits is exhaustive (`2^16 = 65,536` cases); above that, sampled.
+
+## 13. The differential and hostile test plan
+
+### 13.1 What is compared
+
+For a model `f` and an input assignment `s`: `Evaluator::eval(f(s))` against
+`Aig::simulate` of `blast_model(f)` (64 assignments per call, `aig.rs:250`),
+read with `edge_value`. Three sources of models, all as **source text** through
+the real parser and checker:
+
+1. **Per-operator models**, generated for every row of 5.1 at each width.
+2. **Hand-written composites** in `code/specs/hardware/`: the nibble ALU of 3.1,
+   a 12-bit program-counter increment with a page-relative jump (`concat` plus
+   `extract`), a rotate-through-carry, a sign-extended branch offset.
+3. **Seeded random well-typed expressions** (depth at most 6, at most 3
+   parameters), printed to text.
+
+| Regime | When | Cases |
+|---|---|---|
+| Exhaustive | total input bits `<= 16` | all `2^k`; the run asserts the count equals `2^k` exactly |
+| Corners | always | the cross product of `{0, 1, 2^(N-1)-1, 2^(N-1), 2^N-2, 2^N-1}` per input, capped at 4,096 |
+| Seeded random | total input bits `> 16` | 4,096 assignments from a fixed xorshift seed printed in the failure message |
+
+Widths: exhaustive per-operator runs at `N = 1..=16` for one-operand forms (up
+to `2^16` cases) and `N = 1..=8` for two-operand forms (16 bits in total);
+sampled two-operand forms at `N` in `{9, 12, 15, 16}`. For shifts, the constant
+counts are `{0, 1, N-1, N, N+1, 2N, 15, 16, 17, 2^64, 2^70}` at each width, so
+the `n >= N` rows and the trap of 5.2 item 1 are always exercised. This mirrors
+`bit-blaster/tests/exhaustive.rs` (exhaustive to width 8, random above).
+
+A **third witness** for the per-operator rows: a plain Rust closure on `u128`,
+written in the test from 5.1 alone and not from `bits.rs`. Two implementations
+that share one misreading of the specification agree with each other; the
+closure is what catches that.
+
+### 13.2 Hand-written composites
+
+| Composite | Why it is in the plan |
+|---|---|
+| nibble ALU (3.1) | all 512 inputs (4 + 4 + 1 bits); `zext`, `extract`, `bit` and `if` together |
+| 12-bit PC increment with a page jump | `concat` plus `extract` at the widest Ingot-4 width; 12 + 12 + ... input bits, sampled |
+| rotate through carry | the "rotate is `concat` and `extract`" claim of section 6, as a model |
+| sign-extended branch offset | `sext` at `N` of 1 and of 8 to 12 |
+
+### 13.3 Controls
+
+1. **Circuit mutants.** A `Sabotaged<B: Backend>` wrapper, test-only, with one
+   mutant per primitive and per derived operator: `add` drops the carry into
+   the top bit, `sub` becomes `add`, `ult` becomes `ule`, `mux` swaps its arms,
+   `slice` is off by one, `concat` swaps its halves, `zext` becomes `sext`,
+   each shift is off by one, a constant has its low bit flipped, `and` becomes
+   `or`, a shift count is truncated to `N` bits (the trap of 5.2 item 1).
+   **Every mutant must be killed** by the exhaustive regime; a survivor fails
+   the build.
+2. **Source mutants.** Mutate the model text (`+` to `-`, `<` to `<=`,
+   `extract<3,0>` to `extract<4,1>`) and compare the evaluator on the original
+   with the circuit of the mutant. This shows the harness sees a fault on either
+   side without adding a hook to production code.
+3. **Different-circuit assertion.** Before a mutant counts as killed, build it
+   and the primary in one AIG and assert at least one output edge differs. A
+   mutant that hash-conses into the primary is reported as *equivalent*, never
+   as *killed* (two spellings of one circuit can be the same AIG nodes).
+4. **Harness sabotage.** The differential binary is `harness = false` and takes
+   `--sabotage always-pass`; BUILD runs it under
+   `code/scripts/warrant_negctl.py`, the existing negative-control wrapper
+   (`warrant-grammar/BUILD`), which requires the sabotaged run to be detected.
+5. **Vacuity guards.** The case count equals `2^k`; every output bit takes both
+   values over the exhaustive domain unless the model is a declared constant.
+
+### 13.4 Hostile and fuzz tests
+
+- **Types:** `Bits<>`, `Bits<0>`, `Bits<17>`, `Bits<32>`, `Bits<64>`,
+  `Bits<18446744073709551616>`, `Bits<N>`, `Bits<-1>`, `Bits<4`, `Bits<4,4>`,
+  `Bits<Bits<4>>`, `Bits` alone.
+- **Static arguments:** `extract<3,5>`, `extract<16,0>` on 16 bits,
+  `extract<99999999999999999999,0>`, `zext<3>` of 4 bits, `zext<17>`,
+  `sext<17>`, `sext<33>`, `bits<16>(65536)`, `bits<4>(16)`, `bits<4>(x)`.
+- **Width traps:** `concat` to 17 bits (for example `Bits<9>` with `Bits<8>`);
+  mixed-width `+`, `==`, `if` arms; `shl(a, 2^70)`; `bit(a, 2^70)`.
+- **Resources:** nesting to the depth limit and one past it; an adder chain that
+  crosses `max_ands`; input bits one past `max_input_bits`.
+- **Panics:** the panics of `bit-blaster` (`bv.rs:79`, `:373`) must be
+  unreachable from any source text. The hostile file runs under
+  `cargo test --release` as well, from this crate's own BUILD, because a width
+  guard that is a `debug_assert!` disappears there.
+- **Mutation fuzz:** byte-level mutation of the fixture documents (flip, insert,
+  delete, duplicate a line), seeded, 10,000 iterations: the pipeline returns
+  `Ok` or a coded error, never panics, and never returns `Ok` with a width above
+  16.
+
+## 14. Slice plan
+
+Each slice is one PR. Sizes are source plus test lines, roughly. Every slice:
+coverage at or above 95% for touched files, literate module headers with a truth
+table or worked example, a `CHANGELOG.d` shard, and `/security-review` before
+the push.
+
+### Slice 1: this specification (no code)
+
+`code/specs/VER04w-warrant-bits.md`; registry rows for W0808 to W0813 (and the
+W0814 to W0819 reservation) in VER04i; a pointer from ING00 section 5 and from
+VER04 section 10.
+
+*Acceptance:* owner review. The table of 5.1 has a worked value for every row,
+including `n >= N` for each shift and `N = 1` for `sar` and `sext`.
+
+### Slice 2: grammar and parser, with the lane gate (about 350 + 500)
+
+- `Profile::Hardware`; `TypeExpr::Bits`; W0808, W0810, W0811.
+- `refuse_in_lane` and its call in every non-hardware Rust entry point, and the
+  `warrant-corpus-gen` refusal. **The gate lands in the same PR as the parser
+  change** (9.3, ordering rule).
+- The checker answers a `Bits` type with "not yet implemented in this version",
+  the WX-D2 precedent (`checker.rs:60-68`).
+- Fixture corpus `code/specs/fixtures/warrant-profile-hardware-v1/`.
+- No change to `code/grammars/warrant/`, to `warrant-syntax-v1/cases.json`, or
+  to the hash pin in `tests/wxd_syntax.rs`.
+
+*Acceptance:*
+- every fixture gives its expected code and span;
+- every lane row of 9.3 returns the exact W0809 text of 9.2;
+- `tests/v0_compat.rs` hashes are unchanged;
+- the syntax corpus and its case count are unchanged;
+- no top-level `code/specs/*.warrant` declares the profile;
+- `cargo build --workspace --all-targets` passes (eight crates depend on
+  `warrant-grammar`: `ca-assurance-report`, `game-clock`, `vos-manifest`,
+  `warrant-corpus-gen`, `warrant-ir`, `vos-capacity-probe`, `vos-link`,
+  `vos-model-sat`).
+
+### Slice 3: checker (about 600 + 700)
+
+`src/bits.rs` (`BitsTy`, `MAX_BITS_WIDTH`, the functions of section 7);
+`Type::Bits(u32)`; every rule of 3.5, 4.2 and section 6.
+
+*Acceptance:* a positive and a negative fixture per row of 3.5; every refusal of
+section 6 by name, with its message; `bits.rs` against a `u128` reference,
+exhaustively at `N = 1..=6`; the cap tested at 16, 17 and 64 in debug and
+release; a pure v1 document that names a model `extract` still checks.
+
+### Slice 4: evaluator (about 350 + 500)
+
+`EvalValue::Bits`; evaluation of every form; `example`s in hardware documents
+run; the nibble ALU document lands in `code/specs/hardware/`.
+
+*Acceptance:* every worked value of 5.1 as an `example` in a fixture document;
+exhaustive agreement with the `u128` reference at `N = 1..=4` for every
+operator through the real parser; work and depth budgets return W0703;
+`size_of::<EvalValue>()` still within `READ_COPY_NODE_BYTES` (the const assert
+at `codegen.rs:300`). The issue's "can be executed" is met here.
+
+### Slice 5: bit-blast and differential (about 700 + 900, new crate)
+
+`warrant-bitblast` with `Backend`, the `bit-blaster` implementation,
+`blast_model`, W0812, W0813 and all of section 13. Package files: BUILD,
+BUILD_windows, README, CHANGELOG (or `CHANGELOG.d/_meta.md`),
+`required_capabilities.json` (pure).
+
+*Acceptance:* all of 13.1 to 13.4; every mutant killed; the nibble ALU agrees on
+all 512 inputs. The issue's done condition is met here: a Warrant model over
+`Bits` is executed and bit-blasted, and the two agree, **`exhaustive`** at small
+widths and **`sampled`** above.
+
+### Slice 6: aggregates (about 300 + 400)
+
+Tuples and records of `Bool` and `Bits` as model parameters and results:
+projection, construction, flattening into named ports (`state.pc`,
+`state.regs_3`). This is the bridge to #20811 and can be deferred into it if the
+owner prefers a smaller #20810.
+
+*Acceptance:* a record-in, record-out step model agrees exhaustively; port names
+and order are pinned by a golden file; a record with a non-blastable field is
+W0812 naming the field.
+
+## 15. Forward compatibility with `machine` and `refines` (#20811)
+
+What #20811 (`machine`, `refines`), the Ingot-4 machine and #20812 (the HNL
+binding) need, and what this design already gives them.
+
+| Later need | Provided by |
+|---|---|
+| **A state type**: a record of `Bits` fields | Slice 6. Records allow 32 fields (`MAX_FIELDS`, `parser.rs:346`); Ingot-4 has 24 (`pc acc cy regs[16] stack[3] sp halted`). Flattening is by field name, which is what `hw_proof::Machine::fields() -> Vec<FieldDef>` wants (`refine.rs:164-194`): a name and a width per field |
+| **Next-state functions** | A `machine` step is a pure model `step(s: State, e: Ext) -> State`. `init`, `done`, `ext` and `obs` of `hw_proof::Machine` are pure models returning `Bool` or `Bits`. No new expression form is needed; `machine` is a declaration that names existing models |
+| **Running the same model in `hw-proof`** | `Backend` has the shape of `BvDomain`, so #20811 adds `impl<D: BvDomain> Backend for DomainBackend<D>` in a crate that already depends on `hw-proof`. A Warrant machine then runs in `Concrete` and `Symbolic` unchanged, and `warrant-bitblast` never depends on `hw-proof` |
+| **Comparison with the Rust `BvDomain` ISA** | Both become AIGs over the same named inputs; #20812 builds one miter. The operator set is closed under `BvDomain`'s primitives, so nothing in a Warrant machine is inexpressible on the other side |
+| **`refines(impl, spec, abs, inv, steps)`** | `abs` in `hw-proof` is wiring only (`AbsMap`, `refine.rs:368`: "no inversion, no arithmetic"), which `extract` and `concat` express. `inv` is a `Bool` model. `steps` is a literal bound, like `Refinement::new(machine, source, k)` |
+| **HNL binding by SHA-256** | W0810 leaves `assume` available in the profile, so a claim can name a netlist digest in a declaration without a new header form |
+| **Diagnostics** | W0814 to W0819 are reserved for `machine` and `refines` (4.4) |
+
+### 15.1 Things #20811 must decide
+
+Flagged now so nothing here blocks them:
+
+- **Register files.** A 16-register file is 16 record fields plus a 16-arm `if`
+  ladder to read `regs[r]`. That works within every limit here but is verbose. A
+  fixed-size array type or a `select` built-in is a #20811 addition; both lower
+  to `mux` and need no new backend primitive.
+- **Widths above 16.** Packing a register file into one value would need far more
+  than 16 bits. This design does not need it (records are the state), and the cap
+  can be raised without changing any accepted document (3.3).
+- **Sequential depth.** `Blasted` is one combinational evaluation. Unrolling
+  `steps` copies is `hw-proof`'s job, as it is today for netlists.
+
+### 15.2 The 12-bit ceiling and the 16-bit cap
+
+The widest Ingot-4 field is 12 bits and the cap is 16, so a `machine` may carry
+a field or two of headroom, and `concat` of a 12-bit address with a 4-bit page
+nibble is exactly 16 and is accepted.
+
+### 15.3 Note for #20811: the Ingot-4 machine is written at `W = 12` only
+
+`ingot4-isa` takes `W` as a run-time value in `8..=12` (`src/lib.rs:63-66`). A
+Warrant machine has literal widths, so it is one document per `W`. **The Ingot-4
+Warrant machine is written at `W = 12` only**, the architectural width, with
+`model Pc = Bits<12>` as the single point of change. A narrower `W` is not a
+second machine; if one is ever needed it is another document. A width-generic
+machine would need const generics on models, which section 3.2 declines. This is
+a decision recorded for #20811, not a limitation of `Bits<N>`.
+
+## 16. Open questions and deferred work
+
+### 16.1 Deferred (future work, not open)
+
+- **`x[hi:lo]` bracket sugar.** `extract<hi,lo>(x)` follows the "named functions,
+  no new operator tokens" rule of VER04j 3.2. The bracket form is a parser-only
+  desugaring that could be added later.
+- **`0b` binary literals.** `0b1010` needs a new token and so a re-pin of the
+  `.tokens` hash and the syntax corpus in both TypeScript lanes. Until then
+  `bits<4>(10)` and `bits<4>(0xa)` are the spellings.
+- **Operators of section 6.** Each has a reserved QF_BV row (5.3).
+- **Widths above 16** (3.3): one constant, when a chip needs it.
+
+### 16.2 Open
+
+1. **The follow-up for non-Rust wording.** `TODO(issue)`: TypeScript's
+   `UnsupportedProfile` and the Python oracle's "the only profile is
+   `algorithm`" are refusals but do not say "unsupported in this lane".
+   Aligning them is a change to non-Rust packages and is a separate issue the
+   owner will number.
+2. **`to_bits` from `F32`/`F64`.** Excluded here because W0810 refuses the float
+   types in a hardware document; revisit only if a chip model needs a float
+   constant, which none planned does.
+3. **Whether slice 6 belongs to #20810 or #20811** (14, slice 6). The owner
+   chooses at slice 5 review.
+
+### 16.3 Risks
+
+- **A shared misreading.** If 5.1 is wrong, the evaluator and the circuit can
+  agree on the wrong answer. Mitigation: the third witness of 13.1, and in
+  #20812 the independent `BvDomain` model.
+- **New enum variants break downstream matches.** Eight crates depend on
+  `warrant-grammar` (14, slice 2). Slice 2 builds the whole workspace.
+
+## 17. Status words
+
+This document uses the labels of VER04h and VER18 and uses them narrowly.
+
+- **`exhaustive`** is the label for evaluator and circuit agreement over the
+  *full* input domain of a model (total input bits at most 16).
+- **`sampled`** is the label for a seeded or corner-case run above that.
+- **`checked`** is the word for a claim discharged by a checker that replays a
+  certificate (VER18 section 2.1 (`VER18-hardware-proofs.md`)), for example a `refines` claim discharged by
+  `sat-drat` in #20811. It is the strongest word any part of this profile can
+  claim.
+- **`proved`** is **never used** by this document or by anything built from it.
+  It is reserved, in VER18, for the `kernel` method, which does not exist yet.
+
+Nothing in #20810 is `checked` or `proved`. The differential of section 13 shows
+that the evaluator and the circuit agree on the inputs tried; it does not show
+that either matches the QF_BV meaning on inputs not tried (the third witness
+and the exhaustive regime narrow that gap, and the mutants show the harness can
+see a fault; they do not close it). #20811 should carry the label per *method*,
+not per claim kind.
