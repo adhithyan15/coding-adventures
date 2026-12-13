@@ -3,6 +3,18 @@ import { toHtml } from "../src/index.js";
 import { renderHighlightedCode } from "../src/index.js";
 import type { DocumentNode, FencedBlockNode } from "@coding-adventures/document-ast";
 const doc = (node: FencedBlockNode): DocumentNode => ({type:"document",children:[node]});
+const HTML_ENTITIES: Record<string, string> = {
+  "&lt;": "<",
+  "&gt;": ">",
+  "&amp;": "&",
+  "&quot;": '"',
+  "&#13;": "\r",
+};
+function decodeSyntaxSpanText(html: string): string {
+  return html
+    .replace(/<span class="syntax-[a-z]+">|<\/span>/g, "")
+    .replace(/&(?:lt|gt|amp|quot|#13);/g, (entity) => HTML_ENTITIES[entity] ?? entity);
+}
 it("renders independent literal fences without interpolating info", () => {
   for (const info of ["typescript linenos", "typescript theme=dark"]) {
     expect(toHtml(doc({type:"fenced_block",name:"typescript",info,value:"<script>&x</script>\n"}))).toBe('<pre><code class="language-typescript">&lt;script&gt;&amp;x&lt;/script&gt;\n</code></pre>\n');
@@ -30,7 +42,8 @@ it("serializes only exact closed-token annotations and preserves source text", (
   expect(html).toContain('<span class="syntax-keyword">const</span>');
   expect(html).toContain('<span class="syntax-string">&quot;🚀&lt;&amp;&quot;</span>');
   const codeText = html.match(/<code[^>]*>([\s\S]*?)<\/code>/)?.[1] ?? "";
-  expect(codeText.replace(/<span class="syntax-[a-z]+">|<\/span>/g, "").replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&amp;", "&").replaceAll("&quot;", '"').replaceAll("&#13;", "\r")).toBe(source);
+  expect(decodeSyntaxSpanText(codeText)).toBe(source);
+  expect(decodeSyntaxSpanText("&amp;lt;")).toBe("&lt;");
   expect(new TextDecoder().decode(new TextEncoder().encode("🚀"))).toBe("🚀");
 });
 it("fails closed for mismatched, split-surrogate, hostile-class, and over-count annotations", () => {
@@ -64,8 +77,7 @@ it("reconstructs seeded HTML text content for valid span boundaries", () => {
       { type: "operator" as const, value: "&\r\n" },
     ];
     const rendered = renderHighlightedCode(source, spans);
-    const text = rendered.replace(/<span class="syntax-[a-z]+">|<\/span>/g, "")
-      .replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&amp;", "&").replaceAll("&quot;", '"').replaceAll("&#13;", "\r");
+    const text = decodeSyntaxSpanText(rendered);
     expect(text).toBe(source);
     expect(new TextDecoder().decode(new TextEncoder().encode(text))).toBe(source);
   }
