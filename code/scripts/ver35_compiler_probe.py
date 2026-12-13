@@ -109,6 +109,9 @@ PROFILES = CASES | {"installed-codec": ("/input/codec/src/lib.rs", "/out/codec.r
                                else "/out/merged.profdata") for case in LLVM_PROCESS_RUNS}
 BUNDLED_LLVM_MERGE = "llvm-profile-merge-statements"
 BUNDLED_LLVM_EXTRA_MERGE = "llvm-profile-merge-statement-extras"
+BUNDLED_LLVM_LOADER_MERGE = "llvm-profile-merge-statement-loader"
+LLVM_PROCESS_RUNS |= {BUNDLED_LLVM_LOADER_MERGE}
+PROFILES[BUNDLED_LLVM_LOADER_MERGE] = ("/input/profiles/statement-categories-valid.profraw", "/out/merged.profdata")
 LLVM_PROCESS_RUNS |= {BUNDLED_LLVM_EXTRA_MERGE}
 PROFILES[BUNDLED_LLVM_EXTRA_MERGE] = ("/input/profiles/statement-categories-valid.profraw", "/out/merged.profdata")
 BUNDLED_LLVM_EXPORTS = frozenset(("llvm-bundled-coverage-export", "llvm-bundled-coverage-lines"))
@@ -372,6 +375,13 @@ def _arguments(name, image, case, *, capture="standard"):
 
 
 def _profile_argv(case):
+    if case == BUNDLED_LLVM_LOADER_MERGE:
+        statements = ("statement-categories-"+name for name in
+                      ("valid", "std", "core-alias", "self-alias", "unsupported", "type-error", "definition-budget", "pointer", "sdk-copy", "intrinsic"))
+        extras = ("statement-extra-"+name for name in ("scalar", "enum", "assume"))
+        loaders = ("loader-"+name for name in ("valid", "text-denied", "binary-denied", "string-denied", "budget", "type-error", "source-budget"))
+        return ("/opt/coverage/bin/llvm-profdata", "merge", "--failure-mode=any", "--sparse", "--num-threads=1",
+                *("/input/profiles/"+name+".profraw" for name in (*statements, *extras, *loaders)), "-o", "/out/merged.profdata")
     if case == BUNDLED_LLVM_EXTRA_MERGE:
         names = ("statement-categories-"+name for name in
                  ("valid", "std", "core-alias", "self-alias", "unsupported", "type-error", "definition-budget", "pointer", "sdk-copy", "intrinsic"))
@@ -487,7 +497,7 @@ def _case(case, frame):
     if case in LLVM_VERSION_RUNS:
         valid = status == 0 and stdout == LLVM_VERSION and not stderr and not artifact
     elif case in LLVM_PROCESS_RUNS:
-        if case in {"llvm-profile-merge", "llvm-profile-merge-mir", "llvm-profile-merge-fixtures", "llvm-profile-merge-resolver", "llvm-profile-merge-callees", BUNDLED_LLVM_MERGE, BUNDLED_LLVM_EXTRA_MERGE}:
+        if case in {"llvm-profile-merge", "llvm-profile-merge-mir", "llvm-profile-merge-fixtures", "llvm-profile-merge-resolver", "llvm-profile-merge-callees", BUNDLED_LLVM_MERGE, BUNDLED_LLVM_EXTRA_MERGE, BUNDLED_LLVM_LOADER_MERGE}:
             valid = status == 0 and not stdout and not stderr and 0 < len(artifact) <= MAX_CAPTURE
         elif case in {"llvm-coverage-export", "llvm-coverage-lines"} | BUNDLED_LLVM_EXPORTS:
             limit = {"llvm-coverage-export": 1024, "llvm-coverage-lines": 256*1024,

@@ -48,3 +48,11 @@ statement-probe fixture, which does not define it. That AttributeError prevented
 native-output and empty-profile mutations from reaching admission. Import the
 encoder from its actual statement-coverage fixture module; re-run both intended
 negative controls with the unchanged positive premise and production guards.
+
+The combined measurement fixture compared all arguments from two independently
+owned temporary fixtures. Their metadata/support pin file locations correctly
+differed, so that setup assertion blocked every test before admission. Compare
+the original source digest and exact three source-member bytes in the fixture;
+the positive owner then checks the full admitted native/build/tool identities.
+Assert both mocked owners receive the one actual application's argument set.
+Never weaken the production context comparison to equate unlike handoffs.

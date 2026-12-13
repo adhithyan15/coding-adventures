@@ -1,0 +1,6 @@
+{
+  "description": "VER35di twenty original statement/loader profiles: exact native/build/own-packet correspondence, aggregate bounds, fixed isolated LLVM merge/export and normalized two-source metrics; mapping/source/effect/origin/eligibility gaps remain.",
+  "commands": [
+    ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_ver35_statement_loader_native_coverage.py"]
+  ]
+}
