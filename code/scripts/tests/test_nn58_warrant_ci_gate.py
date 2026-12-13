@@ -47,6 +47,10 @@ class NN58WarrantCI(unittest.TestCase):
             self.assertNotIn('continue-on-error', found[0])
         self.assertEqual(sum('npm run build' in s['run'] for s in command_steps), 1)
         self.assertEqual(sum('npm ci --ignore-scripts' in s['run'] for s in command_steps), 1)
+        for step in command_steps:
+            if 'tests/test_nn58_warrant.mjs' in step['run'] or 'tests/run_nn58_warrant.mjs' in step['run']:
+                self.assertEqual(step['env']['WARRANT_COMPILER_ENTRY'],
+                                 '${{ github.workspace }}/code/packages/typescript/warrant-compiler/dist/index.js')
 
     def test_real_validation_commands_propagate_each_failure(self):
         job = yaml.safe_load((ROOT / '.github/workflows/ci.yml').read_text())['jobs']['torch-embedding-warrant-model']
@@ -64,7 +68,7 @@ class NN58WarrantCI(unittest.TestCase):
                 env = {**os.environ, 'PATH': str(directory) + os.pathsep + os.environ['PATH'],
                        'TRACE': str(trace), 'REJECT': reject,
                        'WARRANT_COMPILER_ENTRY': str(directory / 'compiler.js')}
-                result = subprocess.run(['bash', '--noprofile', '--norc', '-c', script], env=env,
+                result = subprocess.run(['bash', '--noprofile', '--norc', '-c', script], env=env, check=False,
                                         capture_output=True, text=True, timeout=10)
                 self.assertEqual(result.returncode == 0, reject == 'NONE', result.stderr)
                 self.assertEqual(len(trace.read_text().splitlines()), 3 if reject == 'NONE' else

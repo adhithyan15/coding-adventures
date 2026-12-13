@@ -72,3 +72,12 @@ WARRANT_COMPILER_ENTRY="$PWD/code/packages/typescript/warrant-compiler/dist/inde
 The runner executes eight examples and four claims with seed 58 and 128 claim
 samples. This is model evidence only; the numerical derivative mutant is
 tested against the Python VM's independent oracle in the package suite.
+
+## NN61 model admission and CI
+
+The development runner pins twelve identities/kinds and seed58/128, and requires
+two actual arithmetic mutants to fail their named semantic checks. NN61 batches
+its admission tests and model with Torch validation under one existing required
+Node job/compiler build. Ordinary Python changes do not imply source-bound proof.
+Development host bindings, dependency effect analysis and confinement remain
+manual/incomplete. Integer model checks are not Python/binary64/SAT/CWE proofs.

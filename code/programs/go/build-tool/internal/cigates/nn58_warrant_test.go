@@ -19,6 +19,7 @@ func TestNN58WarrantModelSelection(t *testing.T) {
 		"code/specs/NN58-vm-scalar-affine-training-step.md",
 		"code/packages/python/neural-graph-vm/tests/nn58_warrant_contract.mjs",
 		"code/packages/python/neural-graph-vm/tests/test_nn58_warrant.mjs",
+		"code/packages/python/neural-graph-vm/required_capabilities.json",
 		"code/specs/NN61-neural-vm-warrant-model-ci.md",
 		"code/scripts/tests/test_nn58_warrant_ci_gate.py",
 		"code/programs/go/build-tool/internal/cigates/nn58_warrant_test.go",
@@ -50,6 +51,9 @@ func TestNN58WarrantModelSelection(t *testing.T) {
 	}
 	for _, path := range []string{
 		"README.md",
+		"code/packages/python/neural-graph-vm/neural-graph-vm.warrant.bak",
+		"code/packages/python/neural-graph-vm/tests/nn58_warrant_contract.mjs.draft",
+		"code/packages/python/neural-graph-vm/tests/test_nn58_warrant.mjs.bak",
 		"code/packages/python/neural-graph-vm/src/neural_graph_vm/interpreter.py",
 		"code/packages/typescript/neural-framework/src/other.ts",
 		"code/packages/python/ml-framework-torch/models/embedding.warrant.draft",
@@ -180,4 +184,49 @@ func TestNN58WarrantSelectionUsesDeletedAndRenamedGitPaths(t *testing.T) {
 			t.Fatalf("renamed model paths did not select the model check: %#v", files)
 		}
 	})
+}
+
+// Test the production selector with actual Git D/A paths for development inputs,
+// rather than claiming one model-file rename covers every new helper boundary.
+func TestNN58HelperDeletionAndRename(t *testing.T) {
+	for _, input := range []string{"code/packages/python/neural-graph-vm/tests/nn58_warrant_contract.mjs", "code/packages/python/neural-graph-vm/tests/test_nn58_warrant.mjs"} {
+		for _, rename := range []bool{false, true} {
+			t.Run(input+map[bool]string{false: "-delete", true: "-rename"}[rename], func(t *testing.T) {
+				root := t.TempDir()
+				git := func(args ...string) string {
+					t.Helper()
+					c := exec.Command("git", args...)
+					c.Dir = root
+					b, e := c.CombinedOutput()
+					if e != nil {
+						t.Fatalf("git %v: %v %s", args, e, b)
+					}
+					return strings.TrimSpace(string(b))
+				}
+				git("init", "--quiet")
+				git("config", "user.name", "NN61 test")
+				git("config", "user.email", "nn61@example.invalid")
+				path := filepath.Join(root, filepath.FromSlash(input))
+				if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(path, []byte("export {};\n"), 0600); err != nil {
+					t.Fatal(err)
+				}
+				git("add", input)
+				git("commit", "--quiet", "-m", "base")
+				base := git("rev-parse", "HEAD")
+				if rename {
+					git("mv", input, input+".moved")
+				} else {
+					git("rm", input)
+				}
+				git("commit", "--quiet", "-m", "change")
+				files := strings.Split(git("diff", "--no-renames", "--name-only", base+"...HEAD", "--"), "\n")
+				if !mustEvaluate(t, loadRealRegistry(t), nil, files, false)["torch-embedding-warrant-model"] {
+					t.Fatalf("changed helper omitted model job: %v", files)
+				}
+			})
+		}
+	}
 }
