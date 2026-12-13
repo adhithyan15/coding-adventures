@@ -59,6 +59,8 @@ LOADER_RUNS = frozenset("loader-" + name for name in ("valid", "text-denied", "b
                                                     "budget", "type-error", "source-budget", "installed"))
 USE_RUNS = frozenset("use-" + name for name in ("valid", "std", "unknown", "unsupported", "budget", "type-error", "installed"))
 MODULE_RUNS = frozenset("module-" + name for name in ("valid", "std", "ambiguous", "unsupported", "budget", "type-error", "installed"))
+LLVM_VERSION_RUNS = {"llvm-profdata-version": "llvm-profdata", "llvm-cov-version": "llvm-cov"}
+LLVM_VERSION = b"LLVM (http://llvm.org/):\n  LLVM version 23.1.5-rust-1.100.0-stable\n  Optimized build.\n"
 PROFILES = CASES | {"installed-codec": ("/input/codec/src/lib.rs", "/out/codec.rlib"),
                     "mir-valid": ("/input/valid.rs", "/out/fixture.mir"),
                     "installed-codec-mir": ("/input/codec/src/lib.rs", "/out/codec.mir"),
@@ -93,7 +95,8 @@ PROFILES = CASES | {"installed-codec": ("/input/codec/src/lib.rs", "/out/codec.r
                         case: ("/input/codec/src/lib.rs" if case == "use-installed" else "/input/use-fixture.rs",
                                "/out/use-projection.json") for case in USE_RUNS} | {
                         case: ("/input/codec/src/lib.rs" if case == "module-installed" else "/input/module-fixture.rs",
-                               "/out/module-projection.json") for case in MODULE_RUNS}
+                               "/out/module-projection.json") for case in MODULE_RUNS} | {
+                        case: ("/input/unused-version-source", "/out/unused-version-artifact") for case in LLVM_VERSION_RUNS}
 UNUSED_SANITIZERS = {f"librustc-stable_rt.{name}.a" for name in
                      ("tsan", "dfsan", "ubsan", "msan", "safestack", "lsan", "rtsan", "asan")}
 MIR_PREFIX = (b"// WARNING: This output format is intended for human consumers only\n"
@@ -224,7 +227,7 @@ def decode_compiler_frame(payload, *, profile="valid"):
 
 
 def _rustc_argv(case):
-    if case in DRIVER_RUNS:
+    if case in DRIVER_RUNS or case in LLVM_VERSION_RUNS:
         raise CompilerError("runtime driver profile is not a compiler invocation")
     source, output = PROFILES[case]
     native = case in DRIVER_BUILDS | {"native-positive", "native-missing", "installed-validator"}
@@ -279,7 +282,7 @@ def _script(case, *, capture="standard"):
         # Scope unstable private-API access to compilation of this one trusted
         # fixed source. Neither the shell nor another invocation inherits it.
         command = "/usr/bin/env RUSTC_BOOTSTRAP=1 " + command
-    elif case in DRIVER_RUNS:
+    elif case in DRIVER_RUNS or case in LLVM_VERSION_RUNS:
         command = ("/usr/bin/env LD_LIBRARY_PATH=/opt/rust/lib:/opt/rust/lib/rustlib/" + TARGET + "/lib " + command)
     if capture == "definition-coverage":
         command = command.replace("/usr/bin/env ", "/usr/bin/env LLVM_PROFILE_FILE=/out/native.profraw ", 1)
@@ -312,6 +315,8 @@ def _arguments(name, image, case, *, capture="standard"):
 
 
 def _profile_argv(case):
+    if case in LLVM_VERSION_RUNS:
+        return ("/opt/coverage/bin/" + LLVM_VERSION_RUNS[case], "--version")
     if case == "module-installed":
         return ("/opt/rust/bin/ver35-definition-driver", "module-installed")
     if case in MODULE_RUNS:
@@ -352,7 +357,9 @@ def _case(case, frame):
     projection = None
     definition_count = None
     valid = status == 0 and not stdout and not stderr and len(artifact) >= 256 and artifact.startswith(b"!<arch>\n")
-    if case in USE_RUNS | MODULE_RUNS:
+    if case in LLVM_VERSION_RUNS:
+        valid = status == 0 and stdout == LLVM_VERSION and not stderr and not artifact
+    elif case in USE_RUNS | MODULE_RUNS:
         family = "use" if case in USE_RUNS else "module"
         if case in (family + "-unsupported", family + "-budget"):
             budget = case == family + "-budget"

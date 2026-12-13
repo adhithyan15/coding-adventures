@@ -1,0 +1,6 @@
+{
+  "description": "VER35bq isolated fixed LLVM versions: owned pinned roles, exact compiler-library payload/identity correspondence, stricter image limits, two closed version commands and refusal/cleanup controls; no profile parser or measurement.",
+  "commands": [
+    ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_ver35_llvm_probe.py"]
+  ]
+}
