@@ -7,9 +7,13 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+- Rename the descriptor-held filesystem backend to `LinuxFileBackend`,
+  keeping `FileBackend` as a backwards-compatible alias.
+- Add the Mac-specific `MacFileBackend` profile (same layout and
+  protocol over portable POSIX operations) with its own test module.
 - Add CAS02's pure `Digest`, explicitly injected `HashAlgorithm`, narrow
   `ObjectBackend`, verified `put`/`get` facade, public `MemoryBackend` and an
-  explicitly root-bound, context-managed Linux `FileBackend`.
+  explicitly root-bound, context-managed Linux `LinuxFileBackend`.
 - Verify actual stored bytes on duplicate insertion/read; distinguish missing,
   corrupt, backend, invalid-provider and bounded-size failures without exposing
   payload bytes in diagnostics. Use owned exclusive temporaries and no-replace
