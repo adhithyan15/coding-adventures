@@ -8,6 +8,7 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from test_torch_embedding_warrant_ci_gate import job as workflow_job
 
@@ -70,6 +71,57 @@ def model_command_steps(source: str) -> list[dict]:
 
 
 class NN58WarrantCI(unittest.TestCase):
+    def check_workflow(self, source, oracle):
+        """Run the existing oracle on an invocation-owned workflow fixture."""
+        with tempfile.TemporaryDirectory(prefix='nn58-composition-') as temp:
+            root = Path(temp)
+            target = root / '.github/workflows/ci.yml'
+            target.parent.mkdir(parents=True)
+            target.write_text(source)
+            with patch(__name__ + '.ROOT', root):
+                oracle()
+
+    def test_named_dispatch_allows_public_norm_and_additional_models(self):
+        source = (ROOT / '.github/workflows/ci.yml').read_text()
+        anchor = '      - name: Validate NN58 scalar VM Warrant model\n'
+        extra = ('      - name: Additional compatibility model\n'
+                 '        run: node independent-compatibility-model.mjs\n')
+        self.check_workflow(source.replace(anchor, extra + anchor),
+                            self.test_real_validation_commands_propagate_each_failure)
+
+    def test_owned_payload_oracle_rejects_renaming_masking_and_extra_fields(self):
+        source = (ROOT / '.github/workflows/ci.yml').read_text()
+        for name in ('Test NN58 model admission', 'Validate NN58 scalar VM Warrant model'):
+            marker = '      - name: ' + name + '\n'
+            body = source.split(marker, 1)[1].split('\n      - name:', 1)[0]
+            command = re.search(r'^        run: .+$', body, re.MULTILINE)[0]
+            variants = {
+                'renamed': source.replace(marker, marker.replace(name, 'Removed own payload')),
+                'masked': source.replace(command, command + ' || true'),
+                'wrong argv': source.replace(command, command + ' --unexpected'),
+                'redirected cwd': source.replace(marker, marker + '        working-directory: elsewhere\n'),
+                'extra env': source.replace(marker + '        env:\n',
+                    marker + '        env:\n          EXTRA_COMPILER: elsewhere.js\n'),
+            }
+            for label, altered in variants.items():
+                with self.subTest(step=name, case=label), self.assertRaises(AssertionError):
+                    self.check_workflow(altered,
+                        self.test_actual_selected_job_runs_both_models_and_admission_suite)
+
+    def test_foreign_norm_environment_requires_its_exact_binding(self):
+        source = (ROOT / '.github/workflows/ci.yml').read_text()
+        anchor = '      - name: Test normalization model helper admission\n'
+        body = source.split(anchor, 1)[1].split('\n      - name:', 1)[0]
+        variants = {
+            'wrong compiler': body.replace('NN60_WARRANT_COMPILER: ${{ github.workspace }}',
+                                            'NN60_WARRANT_COMPILER: elsewhere/${{ github.workspace }}'),
+            'extra env': body.replace('        env:\n', '        env:\n          EXTRA_COMPILER: elsewhere.js\n'),
+            'wrong command': body.replace('        run: node ', '        run: node --unexpected '),
+        }
+        for label, altered in variants.items():
+            with self.subTest(case=label), self.assertRaises(AssertionError):
+                model_command_steps(source.replace(body, altered))
+
     def test_scalar_profile_rejects_quoted_conditions_merges_and_unnamed_steps(self):
         source = (ROOT / '.github/workflows/ci.yml').read_text()
         anchor = '      - name: Validate NN58 scalar VM Warrant model\n'
