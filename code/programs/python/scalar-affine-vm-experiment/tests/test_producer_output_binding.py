@@ -252,7 +252,7 @@ def installed_controller(profile, artifact_reference):
                 selected.execution_profile = profile
                 result = unittest.TestResult()
                 selected.run(result)
-                outcome = "pass" if result.testsRun == 1 and not result.failures and not result.errors else "fail"
+                outcome = "pass" if result.testsRun == 1 and not any((result.failures, result.errors, result.skipped, result.expectedFailures, result.unexpectedSuccesses)) else "fail"
                 outcomes.append({"id": test_id, "outcome": outcome})
                 assert outcome == "pass", (test_id, result.failures, result.errors)
             full = case.run_root / "full-run"
