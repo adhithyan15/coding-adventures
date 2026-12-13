@@ -142,6 +142,7 @@ class RealRegistryTests(unittest.TestCase):
             tests.mkdir()
             for name in ("test_nn58_warrant_ci_gate.py", "test_other.py"):
                 (tests / name).write_text("# existing target for catalogue admission\n")
+            (registry / "other.json").write_text(json.dumps({"description": "unrelated valid check", "commands": [[*UNITTEST, "test_other.py"]]}))
             entry = registry / (NN58_CHECK + ".json")
             entry.write_text(json.dumps({"description": "NN58 wiring guard", "commands": [list(NN58_COMMAND)]}))
             assert_nn58_registration(self, root)
@@ -151,7 +152,7 @@ class RealRegistryTests(unittest.TestCase):
             entry.write_text(json.dumps({"description": "redirected", "commands": [[*UNITTEST, "test_other.py"]]}))
             # A valid but wrong target is accepted by the generic loader, then
             # rejected by this separately required exact-registration oracle.
-            self.assertEqual(len(pc.load_registry(root)), 1)
+            self.assertEqual(len(pc.load_registry(root)), 2)
             with self.assertRaises(AssertionError):
                 assert_nn58_registration(self, root)
 

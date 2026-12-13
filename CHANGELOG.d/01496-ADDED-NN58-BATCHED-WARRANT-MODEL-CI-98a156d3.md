@@ -5,3 +5,5 @@
   build. Select all consumed helper/test/model/spec and compiler inputs.
 - Pin twelve NN58 identities/kinds, seed58/128 and two named arithmetic model
   mutants. This is bounded integer model admission, not Python source proof.
+
+Register the NN58 wiring guard through the canonical required portfolio catalogue. Independently required catalogue tests reject absent or valid-but-wrong target registration and pin the unconditional metadata path; private payload-removal controls exercise actual loader/runner failure. Existing Node model/admission inputs remain unchanged.

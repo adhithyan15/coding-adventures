@@ -21,6 +21,8 @@ INPUTS = (
     'code/specs/NN58-vm-scalar-affine-training-step.md',
     'code/specs/NN61-neural-vm-warrant-model-ci.md',
     'code/scripts/tests/test_nn58_warrant_ci_gate.py',
+    'code/scripts/portfolio_checks.d/nn58-warrant-ci-guard.json',
+    'code/scripts/tests/test_portfolio_checks.py',
     'code/programs/go/build-tool/internal/cigates/nn58_warrant_test.go',
 )
 
