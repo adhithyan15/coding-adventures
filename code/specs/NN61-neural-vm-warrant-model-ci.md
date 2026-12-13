@@ -99,3 +99,18 @@ The guard pins named steps with plain scalar `run` fields and known unquoted
 job/step mapping keys. Quoted conditions, merge/alias fields, unnamed steps and
 other run representations fail closed until explicitly reviewed. This is a
 check of this workflow contract, not a general YAML parser.
+
+## Metadata failure-suppression profile
+
+The required repo-wide metadata step uses its exact reviewed name and block
+`run` body without any additional step header keys. The independent catalogue
+oracle rejects `continue-on-error`, conditional `if`, merge/alias fields and
+other unreviewed metadata headers. Both required catalogue and independent-test
+invocations must remain exact plain command lines; appending `|| true` to the
+catalogue invocation fails this profile. This is bounded wiring assurance of
+these recognized forms, not an arbitrary shell or general YAML proof.
+
+Retain actual checker acceptance RED for the private `continue-on-error: true`
+metadata-step mutation before fixing the oracle. The unchanged baseline must
+pass; continue-on-error, conditional and exact-command-suppression controls must
+produce assertion failures rather than setup errors.
