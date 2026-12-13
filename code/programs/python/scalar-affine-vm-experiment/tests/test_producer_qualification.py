@@ -339,3 +339,22 @@ class LocalProducerAdmissionTests(unittest.TestCase):
                 sort_keys=True,
             )
         )
+
+    def test_oversized_inventory_rejects_with_bounded_admission_work(self):
+        import tracemalloc
+
+        plan, payloads = inputs()
+        raw = compact(plan)
+        # Warm parsing and fixed metadata. The caller map is outside tracing.
+        run_local_command_check(raw, payloads, execute=lambda data: response(plan))
+        huge = {str(index): b"x" for index in range(50_000)}
+        calls = []
+        tracemalloc.start()
+        try:
+            with self.assertRaisesRegex(ValueError, "exact ten payloads"):
+                run_local_command_check(raw, huge, execute=lambda data: calls.append(data))
+            _, peak = tracemalloc.get_traced_memory()
+        finally:
+            tracemalloc.stop()
+        self.assertFalse(calls)
+        self.assertLess(peak, 262_144)
