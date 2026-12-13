@@ -35,6 +35,20 @@ class TorchEmbeddingWarrantCIGateTests(unittest.TestCase):
             (ROOT / "code/specs/data/ci-gates.json").read_text(encoding="utf-8")
         )
 
+    def test_normalization_guard_declares_yaml_dependency(self) -> None:
+        contracts = job(self.ci, "contracts")
+        dependency_step = contracts.split(
+            "      - name: Install Python contract dependencies\n", 1
+        )[1].split("\n      - name:", 1)[0]
+        self.assertNotIn("        if:", dependency_step)
+        self.assertNotIn("continue-on-error", dependency_step)
+        self.assertIn(
+            "run: python3 -m pip install --disable-pip-version-check --quiet "
+            "jsonschema==4.26.0 PyYAML==6.0.3", dependency_step
+        )
+        self.assertLess(contracts.index("Install Python contract dependencies"),
+                        contracts.index("Verify repo-wide metadata contracts"))
+
     def test_normalization_guard_runs_on_required_metadata_path(self) -> None:
         contracts = job(self.ci, "contracts")
         metadata = contracts.split("      - name: Verify repo-wide metadata contracts\n", 1)[1]
