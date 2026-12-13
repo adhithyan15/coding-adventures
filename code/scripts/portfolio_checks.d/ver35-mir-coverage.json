@@ -1,0 +1,6 @@
+{
+  "description": "VER35bx nine closed instrumented definition/MIR peers: preserved original capture surface, owned source/build/ELF plans, exact ordinary output/argv/tools, strong JSON witness and bounded opaque profiles with mandatory cleanup; no measurement.",
+  "commands": [
+    ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_ver35_mir_coverage.py"]
+  ]
+}

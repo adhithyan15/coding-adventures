@@ -114,6 +114,7 @@ DEFINITION_RUNS = frozenset(("definition-driver-valid", "definition-driver-unsup
                             "definition-driver-argument-error", "definition-driver-installed"))
 COVERAGE_RUNS = DEFINITION_RUNS - {"definition-driver-installed"}
 TYPED_MIR_RUNS = frozenset(("typed-mir-valid", "typed-mir-unsupported", "typed-mir-type-error", "typed-mir-definition-budget", "typed-mir-installed"))
+MIR_COVERAGE_RUNS = COVERAGE_RUNS | (TYPED_MIR_RUNS - {"typed-mir-installed"}) | {"typed-mir-json-type-error"}
 SOURCE_MAP_RUNS = frozenset("source-map-" + name for name in ("valid", "unsupported", "hash-control", "byte-budget", "type-error", "installed"))
 EXTERN_RUNS = frozenset(("extern-valid", "extern-unsupported", "extern-type-error", "extern-installed"))
 DRIVER_RUNS = DEFINITION_RUNS | TYPED_MIR_RUNS | SOURCE_MAP_RUNS | EXTERN_RUNS | LOADER_RUNS | USE_RUNS | MODULE_RUNS | {"fixed-driver-valid", "fixed-driver-type-error", "typed-mir-json-type-error"}
@@ -273,10 +274,13 @@ def _rustc_argv(case):
 
 
 def _capture_mode(profiles, capture):
-    # This selector only adds transport for the four fixed definition controls.
-    # It cannot turn an installed/compiler profile into arbitrary execution.
-    if (type(capture) is not str or capture not in {"standard", "definition-coverage"}
-            or capture == "definition-coverage" and not set(profiles) <= COVERAGE_RUNS):
+    # Separate closed selectors preserve the original four-case surface while
+    # adding exactly the nine definition/MIR controls. Neither grants a generic
+    # source, installed-code or compiler-execution entry.
+    if type(capture) is not str or capture not in {"standard", "definition-coverage", "mir-coverage"}:
+        raise CompilerError("compiler capture mode is unsupported")
+    allowed = COVERAGE_RUNS if capture == "definition-coverage" else MIR_COVERAGE_RUNS
+    if capture != "standard" and not set(profiles) <= allowed:
         raise CompilerError("compiler capture mode is unsupported")
 
 
@@ -292,13 +296,13 @@ def _script(case, *, capture="standard"):
         command = "/usr/bin/env RUSTC_BOOTSTRAP=1 " + command
     elif case in DRIVER_RUNS or case in LLVM_VERSION_RUNS or case in LLVM_PROCESS_RUNS:
         command = ("/usr/bin/env LD_LIBRARY_PATH=/opt/rust/lib:/opt/rust/lib/rustlib/" + TARGET + "/lib " + command)
-    if capture == "definition-coverage":
+    if capture != "standard":
         command = command.replace("/usr/bin/env ", "/usr/bin/env LLVM_PROFILE_FILE=/out/native.profraw ", 1)
-    magic = "ver35-instrumented-native-frame-v1" if capture == "definition-coverage" else "ver35-compiler-fixture-v1"
+    magic = "ver35-instrumented-native-frame-v1" if capture != "standard" else "ver35-compiler-fixture-v1"
     profile = '''[ -s /out/native.profraw ] || exit 125
 /usr/bin/base64 -w 0 /out/native.profraw || exit 125
 printf '\\n' || exit 125
-''' if capture == "definition-coverage" else ""
+''' if capture != "standard" else ""
     return f'''status=0
 {command} > /out/stdout 2> /out/stderr || status=$?
 printf '{magic}\\n%s\\n' "$status" || exit 125
@@ -599,11 +603,11 @@ def _compiler_session(toolchain, bundle, profiles, *, docker=None, capture="stan
             inspect()
             for case in profiles:
                 active = nonce + "-" + case
-                limit = 2 * 1024 * 1024 if capture == "definition-coverage" else _frame_limits(case)[0]
+                limit = 2 * 1024 * 1024 if capture != "standard" else _frame_limits(case)[0]
                 result = cli(_arguments(active, image, case, capture=capture), limit)
                 if result.returncode:
                     raise CompilerError("compiler diagnostic export failed")
-                if capture == "definition-coverage":
+                if capture != "standard":
                     frame = decode_coverage_frame(result.stdout)
                     cases[case] = _case(case, frame.ordinary())
                     coverage[case] = {"diagnostic": frame.describe(), "raw_profile": {
@@ -615,8 +619,9 @@ def _compiler_session(toolchain, bundle, profiles, *, docker=None, capture="stan
                 active = None
         result = {"image": image, "tools": identities, "cases": cases,
                   "invocations": {case: list(_profile_argv(case)) for case in profiles}}
-        if capture == "definition-coverage":
-            result.update(schema="ver35-instrumented-definition-session-v1", capture_mode=capture, coverage_profiles=coverage)
+        if capture != "standard":
+            schema = "ver35-instrumented-definition-session-v1" if capture == "definition-coverage" else "ver35-instrumented-mir-session-v1"
+            result.update(schema=schema, capture_mode=capture, coverage_profiles=coverage)
         return result
     except (CoverageFrameError, ToolError, CandidateError, outer.ProbeError, UnicodeError, OSError, RuntimeError, ValueError, TypeError, tarfile.TarError):
         raise CompilerError("compiler selftest execution failed") from None
