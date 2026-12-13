@@ -1,5 +1,7 @@
 # VER35ag — Typed local definition inventory data contract
 
+Bounded receiver extraction: #21295; parent native-inventory program: #21236.
+
 First bounded implementation slice of #21236 under VER35aa/#21161/#21184.
 Define an independent receiver before the native compiler producer. This
 receiver establishes canonical structure only, not that an untrusted producer
