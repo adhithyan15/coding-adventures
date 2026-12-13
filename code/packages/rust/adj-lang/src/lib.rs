@@ -48,6 +48,7 @@ pub mod adapter;
 pub mod ast;
 pub mod lower;
 pub mod resolve;
+pub mod resolve_evidence;
 pub mod statemachine;
 pub mod symbolic_backend;
 
