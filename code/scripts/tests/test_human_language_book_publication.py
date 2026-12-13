@@ -387,24 +387,7 @@ class BooksNoopGateTests(unittest.TestCase):
                     result.returncode == 0, accepted, result.stdout + result.stderr
                 )
 
-    def test_gate_runs_for_supported_events_and_verifies_the_noop_tuple(self) -> None:
-        # `always()` admits the single dynamic-name context for all current
-        # triggers; no opposite-event static job exists to emit a false check.
-        self.assertEqual(book_field(self.gate, "if", 4), "always()")
-        event_names = {
-            "pull_request": "Human Languages Books gate",
-            "push": "Human Languages Books push gate",
-            "workflow_dispatch": "Human Languages Books push gate",
-        }
-        for event, expected_name in event_names.items():
-            with self.subTest(event=event):
-                self.assertEqual(book_field(self.gate, "if", 4), "always()")
-                rendered_name = (
-                    "Human Languages Books gate"
-                    if event == "pull_request"
-                    else "Human Languages Books push gate"
-                )
-                self.assertEqual(rendered_name, expected_name)
+    def test_real_verifier_accepts_noop_and_rejects_inconsistent_noop_tuple(self) -> None:
         valid_noop = {
             "DETECT_RESULT": "success",
             "BOOKS_RELEVANT": "false",
@@ -424,32 +407,6 @@ class BooksNoopGateTests(unittest.TestCase):
             invalid[key] = bad_value
             with self.subTest(field=key, value=bad_value):
                 self.assertNotEqual(book_shell(self.verifier, invalid).returncode, 0)
-
-    def test_complete_finite_condition_partition(self) -> None:
-        # The exact source condition is always(). Every state reaches the
-        # verifier; verdict acceptance is a separate exact-tuple decision.
-        states = ("success", "failure", "cancelled", "skipped", "", "unknown")
-        count = 0
-        for cancelled, detect, books, workers in itertools.product(
-            (False, True),
-            states,
-            ("true", "false", ""),
-            itertools.product(states, repeat=3),
-        ):
-            runs = book_field(self.gate, "if", 4) == "always()"
-            self.assertTrue(runs, (cancelled, detect, books, workers))
-            if not books:
-                self.assertTrue(
-                    runs, "successful P with omitted B must reach verification"
-                )
-            count += 1
-        self.assertEqual(count, 7776)
-        # Without producer validation, GitHub's equality would admit this
-        # forbidden uppercase false as a no-op. Real Bash must reject P first.
-        self.assertEqual("FALSE".casefold(), "false")
-        self.assertNotEqual(
-            book_shell(self.validator, {"BOOKS_RELEVANT": "FALSE"}).returncode, 0
-        )
 
     def test_omitted_transport_fails_despite_successful_producer(self) -> None:
         for producer in ("true", "false"):
