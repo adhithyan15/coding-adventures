@@ -16,6 +16,9 @@ read from the artifact as their own authority. Use the tagged checkout's trusted
 Git object database for exact raw objects, never its checkout configuration,
 package manager, native loader or executable source. Preserve the source
 reader's trusted metadata/executable preconditions and no-lazy-fetch behavior.
+Content correspondence to that separately trusted root retains the reader's
+Git/SHA-1 collision assumptions. It does not authenticate a producer, owner
+approval or qualification receipt.
 
 Load the entry and all sibling helpers from the separate trusted-main tool
 checkout. Isolated Python must explicitly add only that trusted sibling root;
