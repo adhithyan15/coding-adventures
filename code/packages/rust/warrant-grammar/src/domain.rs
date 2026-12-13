@@ -723,6 +723,7 @@ pub fn op_post_slot<'a>(
     file: &WarrantFile<'a>,
     op: &str,
 ) -> Result<Option<OpPostSlot>, CodegenError> {
+    crate::parser::refuse_in_lane(file, crate::parser::Lane::RustEvidence)?;
     let Some(decl) = file.declarations.iter().find_map(|d| match d {
         Declaration::Op(o) if o.name == op => Some(o),
         _ => None,

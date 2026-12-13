@@ -9,6 +9,18 @@
 //! and CRLF/original-byte relation. A protected lexer/parser, significant-layout
 //! origins and parser quotas remain P006b2/b3; admission does not establish
 //! syntax/type/proof checking.
+//!
+//! ## The Rust lane of the hardware profile
+//!
+//! A document that says `warrant NAME v1 profile hardware` (VER04w) is read by one
+//! lane only.  "The Rust lane" means exactly these entry points of this crate:
+//! [`parser::parse_hardware_document`], [`checker::check_hardware`],
+//! [`codegen::Evaluator::new_hardware`], plus the `warrant-bitblast` crate that a
+//! later slice adds.  Every other public entry that takes a document
+//! ([`parser::parse_document`], [`checker::check_warrant`], [`codegen::Evaluator::new`],
+//! the L0, evidence and corpus generators) **refuses** a hardware document with
+//! `W0809`, so a forgotten or future entry point refuses instead of accepting
+//! (VER04w 9.1).  [`parser::refuse_in_lane`] is the one shared check.
 
 #[rustfmt::skip]
 mod _parser;
@@ -16,6 +28,7 @@ mod _parser;
 mod _tokens;
 
 pub mod binding;
+pub mod bits;
 pub mod checker;
 pub mod codegen;
 pub mod corpus;

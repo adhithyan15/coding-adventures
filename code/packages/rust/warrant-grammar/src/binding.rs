@@ -1414,7 +1414,25 @@ pub fn validate_bindings(
                         });
                     }
                 }
-                _ => {
+                Type::Bool
+                | Type::Int
+                | Type::Nat
+                | Type::U8
+                | Type::U64
+                | Type::U16
+                | Type::U32
+                | Type::I8
+                | Type::I16
+                | Type::I32
+                | Type::I64
+                | Type::Bytes
+                | Type::FixedBytes(_)
+                | Type::FixedBytesParam(_)
+                | Type::List(_)
+                | Type::Option(_)
+                | Type::ErrorVariant(_)
+                | Type::Tuple(_)
+                | Type::Adt(_) => {
                     return Err(CheckerError {
                         code: DiagnosticCode::W0501,
                         kind: CheckerErrorKind::InvalidErrorNormalization(format!(

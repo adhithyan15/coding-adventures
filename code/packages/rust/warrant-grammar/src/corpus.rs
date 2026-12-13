@@ -139,7 +139,11 @@ fn canonical_type(ty: &TypeExpr<'_>) -> Result<String, CorpusError> {
         TypeExpr::Result {
             ok_type, err_name, ..
         } => Ok(format!("Result<{},{}>", canonical_type(ok_type)?, err_name)),
-        _ => Err(err(
+        TypeExpr::List { .. }
+        | TypeExpr::Option { .. }
+        | TypeExpr::Named { .. }
+        | TypeExpr::Tuple { .. }
+        | TypeExpr::Bits { .. } => Err(err(
             "W0701: unsupported type in warrant-corpus-v1 v0 profile",
         )),
     }
@@ -230,7 +234,13 @@ fn domain(ty: &TypeExpr<'_>) -> Result<(String, Vec<EvalValue>), CorpusError> {
         TypeExpr::Named { name: "Nat", .. } => {
             Ok(("nat_0_64".into(), (0u64..=64).map(EvalValue::Nat).collect()))
         }
-        _ => Err(err(
+        TypeExpr::Bytes { .. }
+        | TypeExpr::List { .. }
+        | TypeExpr::Option { .. }
+        | TypeExpr::Result { .. }
+        | TypeExpr::Named { .. }
+        | TypeExpr::Tuple { .. }
+        | TypeExpr::Bits { .. } => Err(err(
             "W0701: unsupported binder in warrant-corpus-v1 v0 profile",
         )),
     }
@@ -261,7 +271,14 @@ fn encode_stream_value(value: &EvalValue, out: &mut Vec<u8>) -> Result<(), Corpu
             out.push(0x51);
             put_string(out, variant)?;
         }
-        _ => return Err(err("W0701: unsupported stream value in v0 profile")),
+        EvalValue::Int(_)
+        | EvalValue::Fixed(..)
+        | EvalValue::List(_)
+        | EvalValue::Option(_)
+        | EvalValue::Tuple(_)
+        | EvalValue::Con { .. } => {
+            return Err(err("W0701: unsupported stream value in v0 profile"))
+        }
     }
     Ok(())
 }
@@ -310,7 +327,12 @@ fn typed_json(value: &EvalValue, ty: &str) -> Result<String, CorpusError> {
             json_string(ty),
             json_string(variant)
         )),
-        _ => Err(err("W0701: unsupported example value in v0 profile")),
+        EvalValue::Int(_)
+        | EvalValue::Fixed(..)
+        | EvalValue::List(_)
+        | EvalValue::Option(_)
+        | EvalValue::Tuple(_)
+        | EvalValue::Con { .. } => Err(err("W0701: unsupported example value in v0 profile")),
     }
 }
 
@@ -532,6 +554,10 @@ pub fn generate_corpus(
     file: &WarrantFile<'_>,
     spec_bytes: &[u8],
 ) -> Result<(String, String), CorpusError> {
+    // The lane gate (VER04w 9.1): the v1 corpus is a digest-equal cross-lane
+    // guarantee, and the hardware profile has no part in it (VER04w 10).
+    crate::parser::refuse_in_lane(file, crate::parser::Lane::CorpusV1)
+        .map_err(|r| err(r.to_string()))?;
     if file.version != Version::V0 || file.name != "ct_compare" {
         return Err(err(
             "W0701: only warrant ct_compare v0 is supported by warrant-corpus-v1 WD-003",
