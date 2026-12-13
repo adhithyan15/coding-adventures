@@ -1,0 +1,6 @@
+{
+  "description": "VER35dq original sealed-source callee/reference/import-context witnesses: exact native/build/source/catalog/case data, original canonical MIR and own alias/policy/refusal predicates with teardown; no source/effect/origin/capability authority.",
+  "commands": [
+    ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_ver35_bundled_callee_probe.py"]
+  ]
+}
