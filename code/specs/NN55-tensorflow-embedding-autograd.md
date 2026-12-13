@@ -19,7 +19,8 @@ rejected. The index tensor must have rank one, preserving the current
 non-finite values raise `ValueError`; values of any other Python type raise
 `TypeError`. Finite integral values outside
 `[0, input_dim)` raise `IndexError`; this includes arbitrarily large Python
-integers without first converting them to float. The shape check occurs before
+integers without first converting them to float. Range-error text stays bounded
+and does not decimal-format the rejected ID. The shape check occurs before
 lookup. An empty rank-one index tensor is valid and produces shape
 `(0, output_dim)`.
 

@@ -472,7 +472,10 @@ def _validate_embedding_indices(indices: Tensor, input_dim: int) -> list[int]:
             )
 
         if row < 0 or row >= input_dim:
-            raise IndexError(f"Index {row} out of range [0, {input_dim})")
+            # Rejected IDs can contain arbitrarily many decimal digits. Keep
+            # diagnostics bounded: formatting row could raise ValueError under
+            # Python's integer-string guard before IndexError is constructed.
+            raise IndexError("Embedding index out of range")
         converted.append(row)
     return converted
 
