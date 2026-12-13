@@ -2,15 +2,19 @@
 
 ## 0.6.0 — Unreleased
 
-### Checked SafeX compilation boundary
+### Checked SafeX compile and boolean runtime
 
 - Added an additive `checked` API with private `CheckedPattern` construction,
-  an explicit case-sensitive grammar, independent compile limits, and typed invalid,
-  unsupported, and resource-limit errors. The checked profile rejects unknown
-  escapes rather than silently treating them as literals.
-- The checked value does not expose matching or other runtime operations yet;
-  those remain outside this compile-only slice until their independent budgets
-  are implemented.
+  an explicit case-sensitive v0 grammar, independent compile limits, and typed
+  invalid, unsupported, and resource-limit errors. The checked profile rejects
+  unknown escapes rather than silently treating them as literals.
+- Added bounded `FullMatch` and single-pass `Search` boolean operations with
+  independent UTF-8 input admission, scalar decode steps, VM work steps, live
+  thread, and VM workspace limits. The borrowed `&str` path does not allocate a
+  decoded copy. `Ok(false)` is reserved for a completed no-match; limit errors
+  remain typed errors with no legacy-engine fallback.
+- Captures, extents, iteration, and replacement remain outside the checked v0
+  runtime until their own resource accounting is implemented.
 
 Adds **`replace_all`** and the match **iterators** — the last engine capability
 before engram-core can point its media-tag `replace_all` at this engine and drop
