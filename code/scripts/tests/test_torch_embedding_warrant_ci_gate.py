@@ -51,6 +51,7 @@ class TorchEmbeddingWarrantCIGateTests(unittest.TestCase):
             "code/packages/typescript/tsconfig.base.json",
             "code/scripts/validate_torch_embedding_warrant.mjs",
             "code/scripts/tests/test_torch_embedding_warrant_ci_gate.py",
+            "code/scripts/tests/test_ci_metadata_consumer_split.py",
             "code/programs/go/build-tool/internal/cigates/torch_embedding_warrant_test.go",
             "code/specs/data/ci-gates.json",
             ".github/workflows/ci.yml",
@@ -126,10 +127,32 @@ class TorchEmbeddingWarrantCIGateTests(unittest.TestCase):
         self.assertIn("npm test", caller)
         self.assertIn("node code/scripts/validate_torch_embedding_warrant.mjs", caller)
         self.assertNotIn("continue-on-error", caller)
+        # Admit our own literal payload, not a substring in another step or a
+        # command whose shell suffix turns validator failure into success.
+        # Other model steps may share this job and its one current compiler.
+        marker = "      - name: Validate Torch embedding Warrant model\n"
+        self.assertEqual(caller.count(marker), 1, "Torch payload must be unique")
+        payload = caller.split(marker, 1)[1].split("\n      - name:", 1)[0]
+        self.assertEqual(
+            payload.strip(),
+            "working-directory: .\n        run: node code/scripts/validate_torch_embedding_warrant.mjs",
+            "Torch payload must be unconditional, root-scoped and failure-propagating",
+        )
         self.assertIn(GATE_ID, rollup.split("if: always()", 1)[0])
         self.assertIn(f"{REQUIRED}: ${{{{ needs.detect.outputs.{FLAG} }}}}", rollup)
         self.assertIn(f"{RESULT}: ${{{{ needs['{GATE_ID}'].result }}}}", rollup)
         self.assertIn(f"case \"${REQUIRED}:${RESULT}\" in", rollup)
+
+    def test_own_payload_oracle_allows_additional_model_steps(self) -> None:
+        original = self.ci
+        command = "        run: node code/scripts/validate_torch_embedding_warrant.mjs\n"
+        self.ci = original.replace(
+            command, command + "      - name: Additional independent model\n        run: node another-model.mjs\n"
+        )
+        try:
+            self.test_one_selected_node_job_and_required_rollup_dependency()
+        finally:
+            self.ci = original
 
     @unittest.skipUnless(shutil.which("bash"), "roll-up uses Bash on CI")
     def test_payload_oracle_rejects_skipped_or_masked_validator(self) -> None:

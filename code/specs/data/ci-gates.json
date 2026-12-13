@@ -65,6 +65,7 @@
         "code/packages/typescript/tsconfig.base.json",
         "code/scripts/validate_torch_embedding_warrant.mjs",
         "code/scripts/tests/test_torch_embedding_warrant_ci_gate.py",
+        "code/scripts/tests/test_ci_metadata_consumer_split.py",
         "code/programs/go/build-tool/internal/cigates/torch_embedding_warrant_test.go",
         "code/specs/data/ci-gates.json",
         ".github/workflows/ci.yml"
