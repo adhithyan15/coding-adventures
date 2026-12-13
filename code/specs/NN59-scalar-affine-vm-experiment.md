@@ -1203,6 +1203,70 @@ here cover local schema/logical-name/cap rejection only; no filesystem or
 class-wide safety proof. Existing19/4 Warrant suites remain unchanged; a
 release-state model/source/SAT obligation remains separately incomplete.
 
+### Bounded read-only metadata adapter
+
+Implement only `read_release_state_capsule(tag, *, get, now) -> bytes`, with
+explicit caller capabilities `get(relative_path, *, max_bytes,
+timeout_seconds) -> (status, body_bytes)` and monotonic `now() -> seconds`.
+These callbacks are not hostile-Python isolation. The core imports no network,
+clock or filesystem service. `release_read_http.anonymous_github_get` is the
+separate fixed anonymous HTTPS application binding; no arbitrary host, method,
+headers, token, cookies, netrc or ambient proxy is admitted. TLS certificate/
+hostname verification remains enabled; reject every redirect and TLS downgrade.
+
+Validate the exact NN59 tag grammar before requests. Fixed repo paths are only
+release-by-tag, tag ref, at most four annotated-tag objects by40-hex SHA, and
+release-assets by positive non-bool integer ID at most2**53-1 with literal
+`per_page=100&page=1` or2. Never follow URLs supplied by server JSON. Use fixed
+GitHub JSON Accept/APIversion2022-11-28/UserAgent headers and the public
+`https://api.github.com` origin. No write/payload/settings endpoints are allowed.
+
+Cap at16GETs,65536 body bytes per response and1048576 aggregate body bytes;
+read at most limit+one and reject oversize before decoding. Before each request
+check the injected monotonic clock, no more than30 observed seconds total,
+and supply timeout at most3 seconds/remaining budget. Recheck after requests;
+zero automatic retries. These are body/JSON and cooperative observed-time
+bounds, NOT total transport/TLS/header/DNS allocations or a universal hard
+wallclock/liveness guarantee. DNS and stalled/blocking stdlib reads can exceed
+expectations; hard interruption, header/TLS memory and live backend liveness
+remain explicitly unqualified. The HTTP binding rejects oversized declared
+Content-Length and response bodies but does not claim total transport memory.
+
+Decode bounded raw GitHub UTF-8 JSON with duplicate rejection, nesting at most
+eight, finite numbers and numeric-token length at most24. This upstream parser
+is distinct from the capsule's128-byte-string parser; irrelevant bounded JSON
+fields are ignored only after decoding. Validate projected field types before
+request construction/collections. Only release-by-tag/tag-ref404 with a valid
+JSON `message: "Not Found"` may mean public-view absence. A malformed404 or any
+other404, denied/rate-limited/5xx/unknown status, parse/transport/timeout error
+fails closed; absence is not inferred from an error. Anonymous public-view404
+cannot rule out hidden drafts and is never permission to publish.
+
+For an existing release, require full source/tag agreement and actual boolean
+immutable/published flags, then dedicated assets page1 exactly11 and page2 empty.
+Embedded asset arrays are not authoritative. Validate every dedicated record,
+including starter/null/extra fields as observed: reject unconfirmed states,
+missing/null digest or extra/duplicate names, never filter them into success.
+Project only the existing exact capsule fields, sorted by asset name; size
+must be positive non-bool integer, digest canonical SHA-256. The existing
+classifier still owns comparison to admitted descriptor/run bytes.
+
+Read two complete fences (release, peeled tag, dedicated asset pages). Require
+matching release ID, source/tag/flags, peeled target and normalized complete
+asset tuples; repeat absence too. Reject drift without retry. Equality of two
+reads is NOT atomic/CAS/linearizability or protection against ABA. The retained
+17-vs23 observations prove neither their cause nor a snapshot; this protocol
+only refuses inconsistent observations and never invents service capability.
+
+Retain missing-public-API RED before code, independent endpoint transcripts,
+404/error/deadline/call/body/depth/tag-cycle/page/drift controls, finite
+property/fuzz and scoped coverage. Binding tests use fake openers, not network.
+No current live backend or immutable-target qualification is claimed. Existing
+classifier, descriptor, primary19/new4 Warrant/runtime/BUILD stay unchanged.
+CWE-20/22/400 checks are bounded protocol/path/resource tests, not general CWE,
+source/SAT/OS-confinement proof. Actual producer, authenticated service truth,
+publisher, payload re-download, Forme and CI remain separate incomplete gates.
+
 ## Non-goals and limits
 
 This contract does not add a general experiment framework, multiple tasks,
