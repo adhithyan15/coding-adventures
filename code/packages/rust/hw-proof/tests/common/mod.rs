@@ -3,6 +3,8 @@
 //! inside `hw_proof::prove`.
 #![allow(dead_code)]
 
+pub mod toy;
+
 use gate_netlist_format::Netlist;
 use hnl_builder::{NetlistBuilder, Sig};
 use hnl_flat::{from_netlist, FlatNetlist};
@@ -611,4 +613,13 @@ pub fn conj_controls(
     clean(hw_proof::control::conj_controls(
         claim, net, cut, &r, limits,
     ))
+}
+
+/// `state[k]`.
+pub struct StateHigh(pub usize);
+
+impl Pred for StateHigh {
+    fn eval<D: BvDomain>(&self, d: &mut D, io: &SpecIo<D::V>) -> D::V {
+        d.bit(&io.state, self.0)
+    }
 }

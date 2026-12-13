@@ -26,6 +26,12 @@
 //! | `max_conjuncts` | conjuncts of one invariant (2 rows, 2 controls each) | 32 |
 //! | `max_bmc_depth` | `N` of a `bmc(N)` claim (N copies of the cut, N control solves) | 32 |
 //! | `max_state_bits` | state bits a `reset` claim covers (one control solve per bit) | 1024 |
+//! | `max_refine_k` | `K` of a `refine` claim (K copies of the cut, one clause group per clock) | 8 |
+//! | `max_refine_ands` | AND nodes of the unrolled `refine` miter (K copies of the cut, the spec step, the cones) | 2^22 |
+//! | `max_obs_ports` | netlist output ports a `refine` claim observes (one conjunct control each) | 64 |
+//! | `max_cases` | specification classes a `refine` claim witnesses (one non-vacuity solve each) | 256 |
+//! | `max_refine_ports` | output ports, and input ports, of a netlist a `refine` claim must classify | 4096 |
+//! | `max_refine_solves` | solves one `refine` or second-form claim may need (non-vacuity witnesses, the proof, the first-kill candidates, one control per conjunct) | 4096 |
 //!
 //! One more bound is a constant, not a field, because nothing should ever want it larger:
 //! [`MAX_ENUM_WORK`] caps the work of one enumeration, measured as 64-lane words times
@@ -65,6 +71,22 @@ pub const MAX_CONJUNCTS: usize = 32;
 pub const MAX_BMC_DEPTH: u32 = 32;
 /// The most state bits a `reset` claim may cover: it has one spec-side control per state bit.
 pub const MAX_STATE_BITS: usize = 1024;
+/// The largest `K` of a `refine` claim (VER18 5.6). Ingot-4 has `K = 2`; the unrolled miter is
+/// `K` copies of the cut, so `max_refine_ands` binds first for a big design.
+pub const MAX_REFINE_K: u32 = 8;
+/// The hard ceiling of `max_refine_ands`: the unrolled graph of a `refine` miter.
+pub const MAX_REFINE_ANDS_CEILING: usize = 1 << 22;
+/// The most output ports a `refine` claim may observe (memory ports and optional pins).
+pub const MAX_OBS_PORTS: usize = 64;
+/// The most specification classes a `refine` claim may witness (VER18 6.4 (ii)).
+pub const MAX_CASES: usize = 256;
+/// The most output ports a `refine` claim must classify (every port is named, so the claim's
+/// own text grows with the netlist's port list; the structural scans are linear in it).
+pub const MAX_REFINE_PORTS: usize = 4096;
+/// The most solves one `refine` or second-form claim may need: the non-vacuity witnesses,
+/// the proof, the first-kill candidates and one control per compared conjunct. Refused as
+/// `HW01` before the first solve.
+pub const MAX_REFINE_SOLVES: usize = 4096;
 
 /// The budgets of one run. See the module documentation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -85,6 +107,19 @@ pub struct Limits {
     pub max_bmc_depth: u32,
     /// At most this many state bits in a `reset` claim.
     pub max_state_bits: usize,
+    /// At most this large a `K` in a `refine` claim.
+    pub max_refine_k: u32,
+    /// At most this many AND nodes in the unrolled graph of a `refine` miter.
+    pub max_refine_ands: usize,
+    /// At most this many observed output ports in a `refine` claim.
+    pub max_obs_ports: usize,
+    /// At most this many specification classes a `refine` claim witnesses.
+    pub max_cases: usize,
+    /// At most this many output ports, and this many input ports, in a netlist a `refine`
+    /// claim (or its second form) classifies.
+    pub max_refine_ports: usize,
+    /// At most this many solves in one `refine` or second-form claim (counted before the first).
+    pub max_refine_solves: usize,
 }
 
 impl Limits {
@@ -98,6 +133,12 @@ impl Limits {
         max_conjuncts: MAX_CONJUNCTS,
         max_bmc_depth: MAX_BMC_DEPTH,
         max_state_bits: MAX_STATE_BITS,
+        max_refine_k: MAX_REFINE_K,
+        max_refine_ands: 1 << 21,
+        max_obs_ports: MAX_OBS_PORTS,
+        max_cases: MAX_CASES,
+        max_refine_ports: MAX_REFINE_PORTS,
+        max_refine_solves: MAX_REFINE_SOLVES,
     };
 
     /// Refuse a limit above its ceiling (`HW01`). Called at the top of every public run.
@@ -150,6 +191,44 @@ impl Limits {
                 "max_state_bits",
                 self.max_state_bits as u64,
                 MAX_STATE_BITS as u64,
+            );
+        }
+        if self.max_refine_k > MAX_REFINE_K {
+            return over(
+                "max_refine_k",
+                u64::from(self.max_refine_k),
+                u64::from(MAX_REFINE_K),
+            );
+        }
+        if self.max_refine_ands > MAX_REFINE_ANDS_CEILING {
+            return over(
+                "max_refine_ands",
+                self.max_refine_ands as u64,
+                MAX_REFINE_ANDS_CEILING as u64,
+            );
+        }
+        if self.max_obs_ports > MAX_OBS_PORTS {
+            return over(
+                "max_obs_ports",
+                self.max_obs_ports as u64,
+                MAX_OBS_PORTS as u64,
+            );
+        }
+        if self.max_cases > MAX_CASES {
+            return over("max_cases", self.max_cases as u64, MAX_CASES as u64);
+        }
+        if self.max_refine_ports > MAX_REFINE_PORTS {
+            return over(
+                "max_refine_ports",
+                self.max_refine_ports as u64,
+                MAX_REFINE_PORTS as u64,
+            );
+        }
+        if self.max_refine_solves > MAX_REFINE_SOLVES {
+            return over(
+                "max_refine_solves",
+                self.max_refine_solves as u64,
+                MAX_REFINE_SOLVES as u64,
             );
         }
         Ok(())
