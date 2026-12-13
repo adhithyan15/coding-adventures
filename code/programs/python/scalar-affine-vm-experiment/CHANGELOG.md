@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Add the pure offline descriptor envelope API and bounded projection checks;
+  producer, HTTP/publication and full artifact semantics remain separate.
+
 - Specify the NN59-only release descriptor, exact bounded assets, read-only
   preflight, no-overwrite version policy and independent public-byte inference
   acceptance. Release implementation, producer qualification and Forme remain
