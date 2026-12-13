@@ -1,0 +1,6 @@
+{
+  "description": "VER35cd pure fixed use/module error data: unique structured E0308 root and direct case-specific literal span, immutable identities, duplicate/abort/substitution/expansion/text/schema/privacy/no-host controls; no live receipt.",
+  "commands": [
+    ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_ver35_resolver_refusal.py"]
+  ]
+}
