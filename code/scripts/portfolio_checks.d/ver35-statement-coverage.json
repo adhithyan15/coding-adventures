@@ -1,0 +1,6 @@
+{
+  "description": "VER35cz ten closed bundled statement instrumented peers: source-set/role/native/tool/finite output correspondence, independently re-admitted opaque profiles, fixture-only feature scope and teardown; no measured coverage or eligibility.",
+  "commands": [
+    ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_ver35_statement_coverage.py"]
+  ]
+}

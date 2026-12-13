@@ -303,11 +303,12 @@ def _rustc_argv(case):
 def _capture_mode(profiles, capture):
     # Separate closed selectors preserve the four/nine-case surfaces. The new
     # wider surfaces grant no installed or compiler-execution entry.
-    if type(capture) is not str or capture not in {"standard", "definition-coverage", "mir-coverage", "fixture-coverage", "resolver-coverage", "callee-coverage"}:
+    if type(capture) is not str or capture not in {"standard", "definition-coverage", "mir-coverage", "fixture-coverage", "resolver-coverage", "callee-coverage", "statement-coverage"}:
         raise CompilerError("compiler capture mode is unsupported")
     allowed = {"standard": (), "definition-coverage": COVERAGE_RUNS,
                "mir-coverage": MIR_COVERAGE_RUNS, "fixture-coverage": FIXTURE_COVERAGE_RUNS,
-               "resolver-coverage": RESOLVER_COVERAGE_RUNS, "callee-coverage": CALLEE_COVERAGE_RUNS}[capture]
+               "resolver-coverage": RESOLVER_COVERAGE_RUNS, "callee-coverage": CALLEE_COVERAGE_RUNS,
+               "statement-coverage": STATEMENT_RUNS}[capture]
     if capture != "standard" and not set(profiles) <= allowed:
         raise CompilerError("compiler capture mode is unsupported")
 
@@ -778,7 +779,8 @@ def _compiler_session(toolchain, bundle, profiles, *, docker=None, capture="stan
                       "mir-coverage": "ver35-instrumented-mir-session-v1",
                       "fixture-coverage": "ver35-instrumented-fixture-session-v1",
                       "resolver-coverage": "ver35-instrumented-resolver-session-v1",
-                      "callee-coverage": "ver35-instrumented-callee-session-v1"}[capture]
+                      "callee-coverage": "ver35-instrumented-callee-session-v1",
+                      "statement-coverage": "ver35-instrumented-statement-session-v1"}[capture]
             result.update(schema=schema, capture_mode=capture, coverage_profiles=coverage)
         return result
     except (CoverageFrameError, ToolError, CandidateError, outer.ProbeError, UnicodeError, OSError, RuntimeError, ValueError, TypeError, tarfile.TarError):

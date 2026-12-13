@@ -21,3 +21,12 @@ unrelated facility check before reaching their intended guard. Use the same
 complete wrapper fixture as the positive path, preserve supported membership,
 and fail if the forbidden open is reached. Coverage exposed the unexercised
 traversal branch; fix the premise rather than removing the facility admission.
+
+The instrumented-statement fixture assumed a full catalog's env key in an
+inert one-tool catalog and invented lifecycle failure labels that its fake
+never recognized. The catalog mutation raised KeyError, while the lifecycle
+cases correctly remained successful because no fault was injected. Use the
+fixture's declared TOOL identity (import it from its defining module rather
+than assuming a neighboring fixture re-exports it) and the inherited fake's
+exact failure selectors; prove the positive premise and actual injected fault before calling
+a negative control meaningful. Production admission remains unchanged.

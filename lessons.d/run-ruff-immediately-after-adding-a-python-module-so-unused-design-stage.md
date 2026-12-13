@@ -44,3 +44,7 @@ do not rely on today's immediate execution to preserve a future delayed test.
 The installed statement tests copied a base64 import while their final drift
 checks changed only recorded hashes. Focused lint caught that stale dependency;
 remove it before broader validation instead of adding an artificial use.
+
+The instrumented-statement source-before-tools test repeated SIM117 by nesting
+an exception assertion under the mocked owner. Combine those contexts before
+running the first tests; keep lint as the first guard in the validation bundle.
