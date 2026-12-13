@@ -5,7 +5,35 @@
     <link>https://adhithyan15.github.io/coding-adventures/blog/index.html</link>
     <description>Small systems, built from first principles.</description>
     <language>en-US</language>
-    <lastBuildDate>Wed, 09 Dec 2026 00:00:00 +0000</lastBuildDate>
+    <lastBuildDate>Sat, 12 Dec 2026 00:00:00 +0000</lastBuildDate>
+    <item>
+      <title>From NAND to Nib on our own 4-bit CPU</title>
+      <link>https://adhithyan15.github.io/coding-adventures/blog/2026-12-18-from-nand-to-nib-on-our-own-4-bit-cpu.html</link>
+      <guid isPermaLink="true">https://adhithyan15.github.io/coding-adventures/blog/2026-12-18-from-nand-to-nib-on-our-own-4-bit-cpu.html</guid>
+      <description>Ingot-4 is a CPU we designed and wired ourselves, gate by gate, in Rust. It runs programs from our own Nib compiler, and three independent models must agree after every instruction. Here is how it was built, what is checked, and what is still a plan.</description>
+      <pubDate>Sat, 12 Dec 2026 00:00:00 +0000</pubDate>
+    </item>
+    <item>
+      <title>Building a CPU the way we build software</title>
+      <link>https://adhithyan15.github.io/coding-adventures/blog/2026-12-19-building-a-cpu-the-way-we-build-software.html</link>
+      <guid isPermaLink="true">https://adhithyan15.github.io/coding-adventures/blog/2026-12-19-building-a-cpu-the-way-we-build-software.html</guid>
+      <description>A usual chip project writes a hardware description, synthesises it and tests it with benches. We generate gate netlists from Rust, check each brick against independent models and SAT proofs that must also reject sabotage, and climb the same ladder historical CPUs did. What that buys, and what it costs.</description>
+      <pubDate>Sat, 12 Dec 2026 00:00:00 +0000</pubDate>
+    </item>
+    <item>
+      <title>Small languages as historical snapshots</title>
+      <link>https://adhithyan15.github.io/coding-adventures/blog/2026-12-20-small-languages-as-historical-snapshots.html</link>
+      <guid isPermaLink="true">https://adhithyan15.github.io/coding-adventures/blog/2026-12-20-small-languages-as-historical-snapshots.html</guid>
+      <description>Nib is shaped by a 4-bit chip from 1971 and Oct by an 8-bit chip from 1972. Beside them sit implementations of ALGOL 60, COBOL-60, Dartmouth BASIC and early Lisp. Why we grow programming languages one hardware generation at a time, and what each one teaches.</description>
+      <pubDate>Sat, 12 Dec 2026 00:00:00 +0000</pubDate>
+    </item>
+    <item>
+      <title>How far are we from C?</title>
+      <link>https://adhithyan15.github.io/coding-adventures/blog/2026-12-21-how-far-are-we-from-c.html</link>
+      <guid isPermaLink="true">https://adhithyan15.github.io/coding-adventures/blog/2026-12-21-how-far-are-we-from-c.html</guid>
+      <description>The repository has a C lexer, a C parser and a C frontend with a preprocessor. It would be easy to think only the preprocessor stands between us and real C. We tested that, and the gap is wider: the grammar, the type system, the route to our own CPUs and the CPUs themselves all have work to do.</description>
+      <pubDate>Sat, 12 Dec 2026 00:00:00 +0000</pubDate>
+    </item>
     <item>
       <title>Dijkstra, exhausted</title>
       <link>https://adhithyan15.github.io/coding-adventures/blog/2026-12-09-dijkstra-exhausted.html</link>

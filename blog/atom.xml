@@ -2,9 +2,41 @@
 <feed xmlns="http://www.w3.org/2005/Atom">
   <id>https://adhithyan15.github.io/coding-adventures/blog/atom.xml</id>
   <title>Coding Adventures</title>
-  <updated>2026-12-09T00:00:00Z</updated>
+  <updated>2026-12-12T00:00:00Z</updated>
   <link rel="self" href="https://adhithyan15.github.io/coding-adventures/blog/atom.xml"/>
   <subtitle>Small systems, built from first principles.</subtitle>
+  <entry>
+    <id>https://adhithyan15.github.io/coding-adventures/blog/2026-12-18-from-nand-to-nib-on-our-own-4-bit-cpu.html</id>
+    <title>From NAND to Nib on our own 4-bit CPU</title>
+    <link href="https://adhithyan15.github.io/coding-adventures/blog/2026-12-18-from-nand-to-nib-on-our-own-4-bit-cpu.html"/>
+    <updated>2026-12-12T00:00:00Z</updated>
+    <summary>Ingot-4 is a CPU we designed and wired ourselves, gate by gate, in Rust. It runs programs from our own Nib compiler, and three independent models must agree after every instruction. Here is how it was built, what is checked, and what is still a plan.</summary>
+    <content type="text">Ingot-4 is a CPU we designed and wired ourselves, gate by gate, in Rust. It runs programs from our own Nib compiler, and three independent models must agree after every instruction. Here is how it was built, what is checked, and what is still a plan.</content>
+  </entry>
+  <entry>
+    <id>https://adhithyan15.github.io/coding-adventures/blog/2026-12-19-building-a-cpu-the-way-we-build-software.html</id>
+    <title>Building a CPU the way we build software</title>
+    <link href="https://adhithyan15.github.io/coding-adventures/blog/2026-12-19-building-a-cpu-the-way-we-build-software.html"/>
+    <updated>2026-12-12T00:00:00Z</updated>
+    <summary>A usual chip project writes a hardware description, synthesises it and tests it with benches. We generate gate netlists from Rust, check each brick against independent models and SAT proofs that must also reject sabotage, and climb the same ladder historical CPUs did. What that buys, and what it costs.</summary>
+    <content type="text">A usual chip project writes a hardware description, synthesises it and tests it with benches. We generate gate netlists from Rust, check each brick against independent models and SAT proofs that must also reject sabotage, and climb the same ladder historical CPUs did. What that buys, and what it costs.</content>
+  </entry>
+  <entry>
+    <id>https://adhithyan15.github.io/coding-adventures/blog/2026-12-20-small-languages-as-historical-snapshots.html</id>
+    <title>Small languages as historical snapshots</title>
+    <link href="https://adhithyan15.github.io/coding-adventures/blog/2026-12-20-small-languages-as-historical-snapshots.html"/>
+    <updated>2026-12-12T00:00:00Z</updated>
+    <summary>Nib is shaped by a 4-bit chip from 1971 and Oct by an 8-bit chip from 1972. Beside them sit implementations of ALGOL 60, COBOL-60, Dartmouth BASIC and early Lisp. Why we grow programming languages one hardware generation at a time, and what each one teaches.</summary>
+    <content type="text">Nib is shaped by a 4-bit chip from 1971 and Oct by an 8-bit chip from 1972. Beside them sit implementations of ALGOL 60, COBOL-60, Dartmouth BASIC and early Lisp. Why we grow programming languages one hardware generation at a time, and what each one teaches.</content>
+  </entry>
+  <entry>
+    <id>https://adhithyan15.github.io/coding-adventures/blog/2026-12-21-how-far-are-we-from-c.html</id>
+    <title>How far are we from C?</title>
+    <link href="https://adhithyan15.github.io/coding-adventures/blog/2026-12-21-how-far-are-we-from-c.html"/>
+    <updated>2026-12-12T00:00:00Z</updated>
+    <summary>The repository has a C lexer, a C parser and a C frontend with a preprocessor. It would be easy to think only the preprocessor stands between us and real C. We tested that, and the gap is wider: the grammar, the type system, the route to our own CPUs and the CPUs themselves all have work to do.</summary>
+    <content type="text">The repository has a C lexer, a C parser and a C frontend with a preprocessor. It would be easy to think only the preprocessor stands between us and real C. We tested that, and the gap is wider: the grammar, the type system, the route to our own CPUs and the CPUs themselves all have work to do.</content>
+  </entry>
   <entry>
     <id>https://adhithyan15.github.io/coding-adventures/blog/2026-12-09-dijkstra-exhausted.html</id>
     <title>Dijkstra, exhausted</title>

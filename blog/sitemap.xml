@@ -2,9 +2,33 @@
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
 <url>
   <loc>https://adhithyan15.github.io/coding-adventures/blog/index.html</loc>
-  <lastmod>2026-12-09</lastmod>
+  <lastmod>2026-12-12</lastmod>
   <changefreq>weekly</changefreq>
   <priority>1.0</priority>
+</url>
+<url>
+  <loc>https://adhithyan15.github.io/coding-adventures/blog/2026-12-18-from-nand-to-nib-on-our-own-4-bit-cpu.html</loc>
+  <lastmod>2026-12-12</lastmod>
+  <changefreq>monthly</changefreq>
+  <priority>0.8</priority>
+</url>
+<url>
+  <loc>https://adhithyan15.github.io/coding-adventures/blog/2026-12-19-building-a-cpu-the-way-we-build-software.html</loc>
+  <lastmod>2026-12-12</lastmod>
+  <changefreq>monthly</changefreq>
+  <priority>0.8</priority>
+</url>
+<url>
+  <loc>https://adhithyan15.github.io/coding-adventures/blog/2026-12-20-small-languages-as-historical-snapshots.html</loc>
+  <lastmod>2026-12-12</lastmod>
+  <changefreq>monthly</changefreq>
+  <priority>0.8</priority>
+</url>
+<url>
+  <loc>https://adhithyan15.github.io/coding-adventures/blog/2026-12-21-how-far-are-we-from-c.html</loc>
+  <lastmod>2026-12-12</lastmod>
+  <changefreq>monthly</changefreq>
+  <priority>0.8</priority>
 </url>
 <url>
   <loc>https://adhithyan15.github.io/coding-adventures/blog/2026-12-09-dijkstra-exhausted.html</loc>

@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>How far are we from C?</title>
+<meta name="description" content="The repository has a C lexer, a C parser and a C frontend with a preprocessor. It would be easy to think only the preprocessor stands between us and real C. We tested that, and the gap is wider: the grammar, the type system, the route to our own CPUs and the CPUs themselves all have work to do.">
+<link rel="canonical" href="https://adhithyan15.github.io/coding-adventures/blog/2026-12-21-how-far-are-we-from-c.html">
+<link rel="alternate" type="application/rss+xml" title="Coding Adventures RSS" href="https://adhithyan15.github.io/coding-adventures/blog/rss.xml">
+<link rel="alternate" type="application/atom+xml" title="Coding Adventures Atom" href="https://adhithyan15.github.io/coding-adventures/blog/atom.xml">
+<meta name="color-scheme" content="light dark">
+<style>
+html {
+  text-align: center;
+}
+
+body {
+  display: block;
+  max-width: 72ch;
+  margin-left: auto; margin-right: auto;
+  text-align: start;
+  overflow-wrap: anywhere;
+  font-family: ui-sans-serif, system-ui, "-apple-system", BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-size: 1rem;
+  line-height: 1.65;
+  color: #1f2937;
+  background-color: #ffffff;
+  padding: 2rem 1.25rem 4rem 1.25rem;
+}
+
+main {
+  max-width: 72ch;
+}
+
+header {
+  max-width: 72ch;
+  margin-bottom: 2rem;
+  color: #64748b;
+  font-size: 0.9rem;
+}
+
+h1, h2, h3, h4, h5, h6 {
+  line-height: 1.2;
+  font-weight: 650;
+  margin-top: 2rem;
+  margin-bottom: 1rem;
+}
+
+h1 {
+  font-size: 2.25rem;
+  margin-top: 0px;
+}
+
+h2 {
+  font-size: 1.55rem;
+  border-bottom: 1px solid #cbd5e1;
+  padding: 0px 0px 0.35rem 0px;
+}
+
+p {
+  margin-bottom: 1rem;
+}
+
+a {
+  color: #2563eb;
+  text-decoration: underline 1px;
+}
+
+strong {
+  font-weight: 650;
+}
+
+em {
+  font-style: italic;
+}
+
+code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.9em;
+  padding: 0.15em 0.35em 0.15em 0.35em;
+  background-color: #f1f5f9;
+  border-radius: 5px;
+}
+
+blockquote {
+  color: #64748b;
+  padding: 0.25rem 1rem 0.25rem 1rem;
+  border-left: 4px solid #cbd5e1;
+}
+
+ul, ol {
+  padding: 0px 0px 0px 1.5rem;
+  margin-bottom: 1rem;
+}
+
+li {
+  margin-bottom: 0.25rem;
+}
+
+th, td {
+  border: 1px solid #cbd5e1;
+  padding: 0.45rem 0.7rem 0.45rem 0.7rem;
+  text-align: start;
+}
+
+th {
+  background-color: #f1f5f9;
+  font-weight: 650;
+}
+
+@media (prefers-color-scheme: dark) {
+  body, main {
+    color: #e5e7eb;
+    background-color: #111827;
+  }
+  header, blockquote, #post-index time, #post-index p {
+    color: #a8b3c5;
+  }
+  a {
+    color: #7dd3fc;
+  }
+  code, pre, th {
+    background-color: #1f2937;
+  }
+  h2, blockquote, hr, th, td, #post-index li {
+    border-color: #475569;
+  }
+}
+
+@media (max-width: 40rem) {
+  body {
+    padding: 1.25rem 0.85rem 3rem 0.85rem;
+  }
+}
+
+@media (prefers-contrast: more) {
+  a {
+    text-decoration: underline 2px;
+  }
+}
+</style>
+</head>
+<body>
+<header><a href="https://adhithyan15.github.io/coding-adventures/blog/index.html">Coding Adventures</a></header>
+<main>
+<h1>How far are we from C?</h1>
+<blockquote>
+<p><strong>How this post was written.</strong> AI coding agents drafted this post from the repository's own history: its commits, pull requests, specs and lessons. Its figures cite pull requests or reproducible commands. Adhithya Rajasekaran reviewed and approved it for publication.</p>
+</blockquote>
+<p>The long-term goal for our CPU family is that ordinary C compiles to chips we designed. The repository already contains <code>c-lexer</code>, <code>c-parser</code> and <code>c-to-semantic-ir</code> crates in Rust, and a generic preprocessor engine with a C dialect in progress. It is tempting to conclude that C already lexes and parses, and that only the preprocessor stands in the way. We tested that belief against the code. It does not hold, and the reasons are a useful map of what is left. Everything was checked against <code>origin/main</code> at <code>9a64a98004</code>.</p>
+<h2>What exists</h2>
+<p>The C frontend is specified in <code>code/specs/SIR27-c-to-semantic-ir.md</code>. Its own title for the language it accepts is the <strong>C integer-core subset</strong>, and it is honest about the scope:</p>
+<ul>
+<li><strong>Top level:</strong> a sequence of function definitions, nothing else.</li>
+<li><strong>Types:</strong> the integer types (<code>char</code>, <code>short</code>, <code>int</code>, <code>long</code>, <code>signed</code>, <code>unsigned</code> and their combinations), the <code>&lt;stdint.h&gt;</code> fixed-width names and <code>size_t</code> as built-in keywords, and <code>float</code>/<code>double</code>, which are both treated as a 64-bit double.</li>
+<li><strong>Declarations:</strong> one local variable per declaration with an optional initialiser, and fixed-size one-dimensional arrays.</li>
+<li><strong>Statements:</strong> expression statements, <code>if</code>/<code>else</code>, <code>while</code>, <code>for</code>, <code>return</code> and blocks.</li>
+<li><strong>Expressions:</strong> the full precedence cascade from <code>||</code> down to unary <code>- ~ !</code>, casts, calls and array indexing, with simple <code>=</code> assignment only.</li>
+<li><strong>Output:</strong> a faithful <code>printf</code> for <code>%d</code>, <code>%i</code>, <code>%u</code>, <code>%f</code>, <code>%e</code> and <code>%g</code> with precision, and <code>putchar</code>.</li>
+</ul>
+<p>Within that subset the frontend is careful. It assigns an exact integer type to every expression and inserts a conversion everywhere C's integer promotions and usual arithmetic conversions change a width, so <code>uint8_t c = a + b;</code> with 200 and 100 gives 44. A conformance test runs a corpus of programs three ways (the reference compiled by a system C compiler with <code>-fwrapv</code>, the generated Ruby and the generated C) and requires byte-identical output.</p>
+<p>The whole grammar is 117 lines (<code>code/grammars/c/c.grammar</code>), and the token file is 128 (<code>code/grammars/c/c.tokens</code>).</p>
+<h2>The probe</h2>
+<p>We wrote 28 small programs, each using one common C feature, and passed them to <code>try_parse_c</code> from the <code>c-parser</code> crate. The results:</p>
+<table>
+<thead>
+<tr>
+<th>Result</th>
+<th>Features</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Parsed</strong></td>
+<td>a function with locals and arithmetic; a <code>for</code> loop over an initialised array; an <code>#include</code> line (the source-input parser skips directive lines)</td>
+</tr>
+<tr>
+<td><strong>Parsed, but only by accident</strong></td>
+<td><code>break;</code> and <code>continue;</code>. They are not keywords in the token file, so each is read as an expression statement naming a variable. The frontend then rejects <code>break</code> as &quot;use of undeclared variable&quot;</td>
+</tr>
+<tr>
+<td><strong>Rejected by the parser</strong></td>
+<td>global variables, function prototypes, <code>int a, b;</code>, pointer declarations, <code>&amp;</code> and <code>*</code> on values, <code>struct</code>, member access, <code>typedef</code>, <code>enum</code>, <code>++</code>, <code>+=</code>, <code>do</code>/<code>while</code>, <code>sizeof</code>, <code>const</code>, <code>static</code>, <code>char *</code> strings, two-dimensional arrays, the comma operator, variadic prototypes, K&amp;R-style definitions</td>
+</tr>
+<tr>
+<td><strong>Rejected by the lexer</strong></td>
+<td>the conditional operator <code>? :</code>, <code>switch</code>/<code>case</code> and <code>goto</code> labels, because <code>?</code> and <code>:</code> are not tokens at all</td>
+</tr>
+</tbody>
+</table>
+<p>So three of the 28 parse as intended. That is not a defect in the parser: it does exactly what its grammar says, and the grammar's header lists pointers, structs, the preprocessor and <code>typedef</code> as deliberately excluded. It does mean that &quot;C lexes and parses&quot; is true only of a subset that most real C programs leave on their first line.</p>
+<h2>The preprocessor is real, and partial</h2>
+<p>The preprocessor is the part furthest along relative to its scope. The PREP01 engine (<code>code/specs/PREP01-generic-source-preprocessor.md</code>) owns the shared hard parts once: the source map, include resolution with cycle and depth bounds, the conditional-compilation stack, non-recursive macro expansion and resource bounds. It was proven first on two non-C dialects of our small languages, MacroNib and MacroOct. The C dialect, according to the <code>c-to-semantic-ir</code> README, now handles object-like and function-like macros, local <code>#include &quot;...&quot;</code> files from declared roots, <code>#ifdef</code>, <code>defined</code>, a bounded subset of <code>#if</code> conditions and <code>#elif</code>, and narrow forms of stringizing and token pasting.</p>
+<p>We confirmed that <code>#define N 3</code> followed by <code>return N;</code> compiles. We also found that <code>#include &lt;stdio.h&gt;</code> is now refused (only a quoted local path is accepted), although SIR27 still describes such lines as ignored. Full <code>#if</code> expressions, general stringizing and pasting, and system headers remain open. PREP01 also records a deliberate priority: the near-term work follows what MacroNib and MacroOct need, and completing C preprocessing is a long-term horizon.</p>
+<h2>The other gaps, in the order you would hit them</h2>
+<p><strong>1. The grammar.</strong> Everything in the &quot;rejected&quot; rows above has to be added: declarations at file scope, prototypes, declarator lists, pointers and the full declarator syntax, <code>struct</code>, <code>union</code> and <code>enum</code>, the missing statements (<code>switch</code>, <code>do</code>, <code>break</code>, <code>continue</code>, <code>goto</code>, labels) and the missing operators (<code>?:</code>, <code>++</code>, <code>--</code>, compound assignment, comma, <code>sizeof</code>, <code>-&gt;</code>, <code>.</code>, unary <code>&amp;</code> and <code>*</code>), plus qualifiers and storage classes.</p>
+<p><strong>2. <code>typedef</code>, the part that is not context-free.</strong> In C, <code>T * x;</code> is a declaration if <code>T</code> names a type and a multiplication otherwise. A parser cannot decide without knowing which names are types at that point in the file. The current subset side-steps this by making the <code>&lt;stdint.h&gt;</code> names keywords and banning user <code>typedef</code>. Real C needs symbol-table feedback into tokenising or parsing. The repository's frontend contract (LANG84) forbids hand-written lexers but allows small hooks around the generated ones, so how to express this feedback inside the grammar-driven design is an open design question, not just more grammar rules.</p>
+<p><strong>3. The type system and memory model.</strong> The frontend's types are integers and one double. Pointers, arrays as values, pointer arithmetic, structs with layout and alignment, unions, function pointers, string literals as <code>char</code> arrays, 32-bit <code>float</code> rounding and multiple translation units are all out of scope today (SIR27, &quot;Out of scope (v1)&quot;). Pointers in particular are not a parsing feature; they require a model of addressable memory that the current target does not have.</p>
+<p><strong>4. The route to our CPUs.</strong> This is the gap that matters most for the CPU goal. C lowers to <strong>Semantic IR</strong>, whose backends emit host-language source: Ruby, C, Go, Rust, Python, JavaScript and TypeScript. Our compilers that reach machine code use a different IR, the interpreter IR (IIR), which feeds the native, WebAssembly, JVM, CLR, BEAM, VM and JIT backends and the historical-CPU backends. The two are separate on purpose: Semantic IR keeps enough of the source's structure to emit idiomatic code in another language, which a machine-oriented IR does not need to do. So the C frontend needs a second consumer of the same parse, not a replacement. There is no path from C to IIR today, so there is no path from C to a 4004, an 8008 or an Ingot chip. Those CPU backends are also early on the IIR route: the 4004 backend covers constants, returns, moves and global loads and stores, and the 8008 backend covers only constants and returns.</p>
+<p><strong>5. The C library.</strong> No standard headers exist for our targets. <code>printf</code> and <code>putchar</code> are recognised specially by the lowering pass. Even freestanding C needs a few headers and a startup sequence for each target.</p>
+<p><strong>6. The hardware.</strong> C requires an <code>int</code> of at least 16 bits and supports recursion, which needs a call stack in memory, and pointers, which need addressable RAM. Ingot-4 has none of these: 4-bit registers, no RAM and a 3-level return stack that wraps silently. Its successor Ingot-8 is planned with memory outside the netlist, and an 8080-class chip, with a real memory stack, is the first rung where conventional C fits comfortably. History agrees: one of the best-known early microcomputer C compilers, Ron Cain's Small-C of 1980, targeted the 8080, and even it was a deliberate subset.</p>
+<h2>So what is the plan?</h2>
+<p>The direction, in a roadmap now in review, is to grow C the same way we grow everything else: in stages that each match a rung of the CPU ladder. A first dialect with static frames and no recursion for the Ingot-8 class, a stack-based C for the 8080 class, and freestanding C at 32 bits, each compiled through IIR and checked three ways: on the host through the existing Semantic IR path, on the instruction-set simulator, and on the netlist simulator. Random well-defined C programs are proposed as an extra source of tests. None of that is built yet.</p>
+<p>The honest summary is that the repository has a careful, well-tested C <em>subset</em> frontend aimed at host languages, and a preprocessor engine that is real but partial. Between that and C running on our own chips are a much larger grammar, the <code>typedef</code> problem, pointers and a memory model, a route into the IR our CPU backends use, a small C library, and hardware with RAM and a stack. None of these is mysterious. Each is a brick, and we know how we like to build bricks.</p>
+</main>
+</body>
+</html>

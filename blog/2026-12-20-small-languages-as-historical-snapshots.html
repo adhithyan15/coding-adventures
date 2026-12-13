@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Small languages as historical snapshots</title>
+<meta name="description" content="Nib is shaped by a 4-bit chip from 1971 and Oct by an 8-bit chip from 1972. Beside them sit implementations of ALGOL 60, COBOL-60, Dartmouth BASIC and early Lisp. Why we grow programming languages one hardware generation at a time, and what each one teaches.">
+<link rel="canonical" href="https://adhithyan15.github.io/coding-adventures/blog/2026-12-20-small-languages-as-historical-snapshots.html">
+<link rel="alternate" type="application/rss+xml" title="Coding Adventures RSS" href="https://adhithyan15.github.io/coding-adventures/blog/rss.xml">
+<link rel="alternate" type="application/atom+xml" title="Coding Adventures Atom" href="https://adhithyan15.github.io/coding-adventures/blog/atom.xml">
+<meta name="color-scheme" content="light dark">
+<style>
+html {
+  text-align: center;
+}
+
+body {
+  display: block;
+  max-width: 72ch;
+  margin-left: auto; margin-right: auto;
+  text-align: start;
+  overflow-wrap: anywhere;
+  font-family: ui-sans-serif, system-ui, "-apple-system", BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-size: 1rem;
+  line-height: 1.65;
+  color: #1f2937;
+  background-color: #ffffff;
+  padding: 2rem 1.25rem 4rem 1.25rem;
+}
+
+main {
+  max-width: 72ch;
+}
+
+header {
+  max-width: 72ch;
+  margin-bottom: 2rem;
+  color: #64748b;
+  font-size: 0.9rem;
+}
+
+h1, h2, h3, h4, h5, h6 {
+  line-height: 1.2;
+  font-weight: 650;
+  margin-top: 2rem;
+  margin-bottom: 1rem;
+}
+
+h1 {
+  font-size: 2.25rem;
+  margin-top: 0px;
+}
+
+h2 {
+  font-size: 1.55rem;
+  border-bottom: 1px solid #cbd5e1;
+  padding: 0px 0px 0.35rem 0px;
+}
+
+p {
+  margin-bottom: 1rem;
+}
+
+a {
+  color: #2563eb;
+  text-decoration: underline 1px;
+}
+
+strong {
+  font-weight: 650;
+}
+
+code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.9em;
+  padding: 0.15em 0.35em 0.15em 0.35em;
+  background-color: #f1f5f9;
+  border-radius: 5px;
+}
+
+pre {
+  font-size: 0.9rem;
+  line-height: 1.5;
+  padding: 1rem 1rem 1rem 1rem;
+  background-color: #f1f5f9;
+  border-radius: 9px;
+  overflow-x: auto;
+  overflow-wrap: normal;
+}
+
+pre code {
+  padding: 0px 0px 0px 0px;
+  background-color: transparent;
+  border-radius: 0px;
+}
+
+blockquote {
+  color: #64748b;
+  padding: 0.25rem 1rem 0.25rem 1rem;
+  border-left: 4px solid #cbd5e1;
+}
+
+ul, ol {
+  padding: 0px 0px 0px 1.5rem;
+  margin-bottom: 1rem;
+}
+
+li {
+  margin-bottom: 0.25rem;
+}
+
+@media (prefers-color-scheme: dark) {
+  body, main {
+    color: #e5e7eb;
+    background-color: #111827;
+  }
+  header, blockquote, #post-index time, #post-index p {
+    color: #a8b3c5;
+  }
+  a {
+    color: #7dd3fc;
+  }
+  code, pre, th {
+    background-color: #1f2937;
+  }
+  h2, blockquote, hr, th, td, #post-index li {
+    border-color: #475569;
+  }
+}
+
+@media (max-width: 40rem) {
+  body {
+    padding: 1.25rem 0.85rem 3rem 0.85rem;
+  }
+}
+
+@media (prefers-contrast: more) {
+  a {
+    text-decoration: underline 2px;
+  }
+}
+</style>
+</head>
+<body>
+<header><a href="https://adhithyan15.github.io/coding-adventures/blog/index.html">Coding Adventures</a></header>
+<main>
+<h1>Small languages as historical snapshots</h1>
+<blockquote>
+<p><strong>How this post was written.</strong> AI coding agents drafted this post from the repository's own history: its commits, pull requests, specs and lessons. Its figures cite pull requests or reproducible commands. Adhithya Rajasekaran reviewed and approved it for publication.</p>
+</blockquote>
+<p>Our CPUs climb the historical ladder one chip at a time. Our languages do the same. Instead of starting with a large language and cutting it down to fit small hardware, we design small languages that fit a particular machine exactly, and add one idea at a time as the hardware grows. Each one is a snapshot of what programming that machine could reasonably be. Facts below were checked against <code>origin/main</code> at <code>9a64a98004</code>.</p>
+<h2>Nib: what a 4-bit machine allows</h2>
+<p>Nib (<code>code/specs/NIB00-nib-language.md</code>) was designed to compile to the 4004 instruction set, the first commercial microprocessor, released in 1971. The name is a pun on the nibble, its 4-bit word. The spec explains each language feature by pointing at the hardware:</p>
+<ul>
+<li><strong>Types:</strong> <code>u4</code>, <code>u8</code>, <code>bcd</code> and <code>bool</code>, and nothing else. A <code>bcd</code> addition emits the decimal-adjust instruction for you.</li>
+<li><strong>Overflow is spelled out.</strong> <code>+%</code> wraps and <code>+?</code> saturates, so the programmer chooses what a 4-bit overflow means instead of meeting it by surprise.</li>
+<li><strong>Hardware limits are compile errors.</strong> The chip has a 3-level hardware call stack and no stack in RAM, so Nib limits call depth, forbids recursion, has no heap, limits static RAM to 160 bytes and requires loop bounds to be constants.</li>
+<li><strong>What is missing is missing for a reason.</strong> There is no multiply or divide (the chip has neither), no pointers, arrays, strings, signed integers or floating point. The spec has a table giving the hardware reason for each.</li>
+</ul>
+<p>Here is a whole Nib program from the Ingot-4 golden corpus (<code>code/specs/data/ingot4/golden/G6.nib</code>), multiplication by repeated addition, because there is no multiply instruction:</p>
+<pre tabindex="0" role="region" aria-label="Code sample, scrolls horizontally"><code class="language-text">fn mul(a: u4) -&gt; u4 { let r: u4 = 0; for i: u4 in 0..4 { r = r +% a; } return r; }
+fn main() { let p: u4 = mul(3); }
+</code></pre>
+<p>Nib is no longer only a curiosity. It is the language that chose Ingot-4's instruction set: the chip implements exactly the 21 opcodes the Nib compiler emits. Building the chip also found four miscompilations in that compiler, from a carry flag that leaked between additions to loops that never ended. They were fixed in the compiler before any hardware was built. A small language with a small, exact target is easy to check end to end, and that is the point.</p>
+<p>Nib also has the tooling a modern language has. The Rust lane alone carries a lexer, parser, type checker, formatter, language server bridge, debug adapter and semantic-token highlighter, and Nib runs through the shared execution matrix described in our earlier post &quot;Eight backends, one answer&quot;.</p>
+<h2>Oct: what an 8-bit machine adds</h2>
+<p>Oct (<code>code/specs/OCT00-oct-language.md</code>) is Nib's sibling for the 8008, released in 1972. It keeps Nib's discipline and adds what the new chip made possible:</p>
+<ul>
+<li><strong>An 8-bit native type</strong>, <code>u8</code>, which wraps modulo 256.</li>
+<li><strong>Port I/O as expressions.</strong> <code>in(port)</code> and <code>out(port, value)</code> reflect the 8008's separate I/O space of 8 input and 24 output ports, and port numbers are range-checked at compile time.</li>
+<li><strong>Carry arithmetic.</strong> <code>adc()</code> and <code>sbb()</code> expose the carry flag, which is how 16- and 32-bit arithmetic is done on an 8-bit machine.</li>
+<li><strong>Rotations.</strong> The four accumulator rotate instructions are first-class.</li>
+<li><strong>Register discipline.</strong> Only four registers (B, C, D, E) hold locals, so a function has at most four locals and four parameters, and call depth is limited to 7 because the 8008's internal stack has 8 levels and one holds the program counter.</li>
+</ul>
+<p>The spec's third design principle is &quot;a path to 8080&quot;. Oct v2 is planned to add a <code>u16</code> type backed by register pairs and stack-based locals, because the 8080 has a real stack in memory where the 8008 had an internal one. The spec is careful about one thing: an 8008 image is not an 8080 image. The two chips assign different bytes to the same operations (an unconditional jump starts with <code>0x7C</code> on one and <code>0xC3</code> on the other), so source compatibility has to be earned with a separate code generator and tests.</p>
+<p>Oct is the language the second chip in the family, Ingot-8, is planned to run. Its full compile chain to 8008 machine code was built in the Python lane, which is now frozen. In Rust, Oct compiles to the shared IR, and the IR-based 8008 backend covers only constants and returns so far. Moving Oct onto that route is the first job on the way to Ingot-8.</p>
+<h2>MacroNib and MacroOct: a preprocessor proving ground</h2>
+<p>Real languages grow a preprocessor, and C's is famously hard to get right. Rather than start with C, the repository's generic preprocessor engine (<code>code/specs/PREP01-generic-source-preprocessor.md</code>) was built against two new dialects of these small languages, each with its own deliberately non-C directive syntax:</p>
+<ul>
+<li><strong>MacroNib</strong>, assembler-flavoured: <code>.include</code>, <code>.set</code>, <code>.ifdef</code>, <code>.else</code>, <code>.endif</code>.</li>
+<li><strong>MacroOct</strong>, with <code>@</code>-prefixed directives.</li>
+</ul>
+<p>Nib and Oct themselves are never modified. Each dialect's preprocessor runs first, and the unchanged Nib or Oct parser takes over. That gives a clean test: a MacroOct program must compile to the same IR as its hand-expanded Oct equivalent. Two different directive syntaxes keep the engine from quietly becoming C-shaped. The hard shared parts (the source map, include cycles, non-recursive macro expansion and resource bounds against expansion bombs) are written once.</p>
+<h2>The historical languages</h2>
+<p>Beside the languages we invented sit implementations of languages that really existed, each written from its period definition. The shared IR's language list (<code>code/packages/rust/lang-aot/src/lib.rs</code>) includes FLOW-MATIC, COBOL-60, ALGOL 60, Dartmouth BASIC and McCarthy's Lisp, alongside modern ones such as Python, Ruby and JavaScript. Some of these have their own period hardware too: <code>dartmouth-basic-ge225-compiler</code> compiles BASIC for a simulated GE-225, recreating the 1964 Dartmouth time-sharing experience, and an earlier post ran a 1960s game on a simulated PDP-8.</p>
+<p>The repository's frontend contract (<code>code/specs/LANG84-grammar-driven-versioned-frontends.md</code>) makes the snapshot idea explicit. Every language is defined by a tokens file and a grammar file, and &quot;every tagged release of every language&quot; is in scope, written earliest release first. A language is not one target that moves; it is a sequence of snapshots, each one fixed and testable.</p>
+<h2>Why grow languages this way</h2>
+<ul>
+<li><strong>Each language teaches one generation of ideas.</strong> Nib teaches what you cannot do without RAM or a stack. Oct adds I/O and carry chains. The next step, on an 8080-class chip, is 16-bit values and a real stack, which is roughly where C first became practical on microcomputers.</li>
+<li><strong>Small targets make exact checks cheap.</strong> Nib's addition is checked on every pair of nibbles, and Oct's <code>u8</code> addition on all 65,536 byte pairs (<code>nib-iir-compiler</code> and <code>oct-iir-compiler</code> tests). Exhaustive checks like these do not survive contact with a large language.</li>
+<li><strong>The hardware and the language check each other.</strong> The CPU's instruction set is measured from the compiler, and the compiler's output is run on three CPU models in lock step. A bug in either shows up as a disagreement.</li>
+<li><strong>They are useful as history.</strong> A Nib program reads like modern code and runs on a 1971 instruction set. Reading the generated code next to the source shows why early programmers made the choices they did.</li>
+</ul>
+<h2>Where this goes</h2>
+<p>The direction is to keep climbing: a language for each rung of the CPU ladder, each a little richer, until the platform can compile a real systems language to our own chips. The obvious candidate is C. The next post looks at exactly how far the repository is from that today, which turns out to be further than the existence of a C lexer and parser suggests.</p>
+</main>
+</body>
+</html>

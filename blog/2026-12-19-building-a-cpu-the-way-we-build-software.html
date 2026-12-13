@@ -1,0 +1,301 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Building a CPU the way we build software</title>
+<meta name="description" content="A usual chip project writes a hardware description, synthesises it and tests it with benches. We generate gate netlists from Rust, check each brick against independent models and SAT proofs that must also reject sabotage, and climb the same ladder historical CPUs did. What that buys, and what it costs.">
+<link rel="canonical" href="https://adhithyan15.github.io/coding-adventures/blog/2026-12-19-building-a-cpu-the-way-we-build-software.html">
+<link rel="alternate" type="application/rss+xml" title="Coding Adventures RSS" href="https://adhithyan15.github.io/coding-adventures/blog/rss.xml">
+<link rel="alternate" type="application/atom+xml" title="Coding Adventures Atom" href="https://adhithyan15.github.io/coding-adventures/blog/atom.xml">
+<meta name="color-scheme" content="light dark">
+<style>
+html {
+  text-align: center;
+}
+
+body {
+  display: block;
+  max-width: 72ch;
+  margin-left: auto; margin-right: auto;
+  text-align: start;
+  overflow-wrap: anywhere;
+  font-family: ui-sans-serif, system-ui, "-apple-system", BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-size: 1rem;
+  line-height: 1.65;
+  color: #1f2937;
+  background-color: #ffffff;
+  padding: 2rem 1.25rem 4rem 1.25rem;
+}
+
+main {
+  max-width: 72ch;
+}
+
+header {
+  max-width: 72ch;
+  margin-bottom: 2rem;
+  color: #64748b;
+  font-size: 0.9rem;
+}
+
+h1, h2, h3, h4, h5, h6 {
+  line-height: 1.2;
+  font-weight: 650;
+  margin-top: 2rem;
+  margin-bottom: 1rem;
+}
+
+h1 {
+  font-size: 2.25rem;
+  margin-top: 0px;
+}
+
+h2 {
+  font-size: 1.55rem;
+  border-bottom: 1px solid #cbd5e1;
+  padding: 0px 0px 0.35rem 0px;
+}
+
+p {
+  margin-bottom: 1rem;
+}
+
+a {
+  color: #2563eb;
+  text-decoration: underline 1px;
+}
+
+strong {
+  font-weight: 650;
+}
+
+em {
+  font-style: italic;
+}
+
+code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.9em;
+  padding: 0.15em 0.35em 0.15em 0.35em;
+  background-color: #f1f5f9;
+  border-radius: 5px;
+}
+
+blockquote {
+  color: #64748b;
+  padding: 0.25rem 1rem 0.25rem 1rem;
+  border-left: 4px solid #cbd5e1;
+}
+
+ul, ol {
+  padding: 0px 0px 0px 1.5rem;
+  margin-bottom: 1rem;
+}
+
+li {
+  margin-bottom: 0.25rem;
+}
+
+th, td {
+  border: 1px solid #cbd5e1;
+  padding: 0.45rem 0.7rem 0.45rem 0.7rem;
+  text-align: start;
+}
+
+th {
+  background-color: #f1f5f9;
+  font-weight: 650;
+}
+
+@media (prefers-color-scheme: dark) {
+  body, main {
+    color: #e5e7eb;
+    background-color: #111827;
+  }
+  header, blockquote, #post-index time, #post-index p {
+    color: #a8b3c5;
+  }
+  a {
+    color: #7dd3fc;
+  }
+  code, pre, th {
+    background-color: #1f2937;
+  }
+  h2, blockquote, hr, th, td, #post-index li {
+    border-color: #475569;
+  }
+}
+
+@media (max-width: 40rem) {
+  body {
+    padding: 1.25rem 0.85rem 3rem 0.85rem;
+  }
+}
+
+@media (prefers-contrast: more) {
+  a {
+    text-decoration: underline 2px;
+  }
+}
+</style>
+</head>
+<body>
+<header><a href="https://adhithyan15.github.io/coding-adventures/blog/index.html">Coding Adventures</a></header>
+<main>
+<h1>Building a CPU the way we build software</h1>
+<blockquote>
+<p><strong>How this post was written.</strong> AI coding agents drafted this post from the repository's own history: its commits, pull requests, specs and lessons. Its figures cite pull requests or reproducible commands. Adhithya Rajasekaran reviewed and approved it for publication.</p>
+</blockquote>
+<p>The previous post walked through Ingot-4, our first CPU, step by step. This one is about method. We are not hardware engineers by trade, and the way we built the chip looks more like the way this repository builds compilers and libraries than the way a chip team works. Some of the differences are deliberate choices with real costs. All facts were checked against <code>origin/main</code> at <code>9a64a98004</code>.</p>
+<h2>The usual shape of a chip project</h2>
+<p>A typical digital design project, in very broad strokes, writes register-transfer level code in Verilog or VHDL, simulates it against testbenches, sometimes adds formal property checks, and hands it to a synthesis tool that turns the description into gates. Physical tools then place and route those gates for a target such as an FPGA or a standard-cell process. The source of truth is the hardware description; the gate netlist is an output nobody reads by hand.</p>
+<p>We turned several parts of that upside down.</p>
+<h2>Difference one: the netlist is the source, written by Rust</h2>
+<p>Ingot-4 has no hardware description language source. Each block is a Rust function that appends cells to a builder (<code>hnl-builder</code>), and the cells are the ones the repository's own netlist format defines (<code>AND2</code>, <code>OR2</code>, <code>XOR2</code>, <code>MUX2</code>, <code>DFF_R</code> and so on). The output is deterministic: the same code gives the same netlist, byte for byte, in the canonical HNLF format, whose SHA-256 is the design's name.</p>
+<p>What that buys: every gate is a line someone can review, every block is explained in the source the way the rest of the repository is (truth tables, diagrams, then wiring), and a proof can cite the exact circuit it is about by hash. What it costs: there is no synthesis optimiser. The 803 cells of Ingot-4 at W = 8 include 58 plain buffer cells of glue, and the mutation sweep found logic that a synthesiser would have deleted, such as redundant write-enable trees in the decoder. A real fabrication run will still go through external tools (the Tiny Tapeout flow hardens designs with OpenLane on the sky130 process), and those tools will rewrite our gates. We plan to use Yosys and Verilator as independent <em>votes</em> on our netlist, not as the source of it, and that writer (<code>hnl-verilog</code>) does not exist yet.</p>
+<h2>Difference two: validated bricks, written once</h2>
+<p>ING00 (<code>code/specs/ING00-ingot-cpu-family.md</code>) splits the work into a <strong>kit</strong> that knows nothing about any particular chip and a <strong>chip contract</strong> that does. The kit on main today:</p>
+<table>
+<thead>
+<tr>
+<th>Brick</th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>gate-netlist-format</code></td>
+<td>the hierarchical netlist data model and its well-formedness rules</td>
+</tr>
+<tr>
+<td><code>hnl-flat</code></td>
+<td>HNLF, the canonical flat format, with a strict reader and a hash identity</td>
+</tr>
+<tr>
+<td><code>hnl-builder</code></td>
+<td>the typed Rust builder that blocks are written with</td>
+</tr>
+<tr>
+<td><code>hardware-vm</code> (<code>hnl</code> module)</td>
+<td>a cycle-accurate gate simulator</td>
+</tr>
+<tr>
+<td><code>cpu-lockstep</code></td>
+<td>an N-way lock-step harness with first-divergence reports and a mutation hook</td>
+</tr>
+<tr>
+<td><code>hnl-aig</code></td>
+<td>lowers a netlist to an and-inverter graph, with flip-flops cut into state and next-state</td>
+</tr>
+<tr>
+<td><code>hw-proof</code></td>
+<td>the proof engine: miters, SAT with DRAT certificates, enumeration, sabotage controls, receipts</td>
+</tr>
+</tbody>
+</table>
+<p><code>hw-proof</code> contains no chip names at all; <code>ingot4-proofs</code> supplies the netlists, specifications and claim ids. <code>cpu-lockstep</code> knows nothing about netlists; <code>ingot4-oracles</code> adapts the netlist to it. The bet is that Ingot-8 should then cost mostly data: a block wiring, an ISA step model, a port map and a golden corpus.</p>
+<p>Every brick is validated before anything stands on it, and each block of the chip is checked alone before it is wired in. That is the same discipline this repository applies to libraries: a package is a brick with a contract, and you do not build on a brick you have not tested.</p>
+<h2>Difference three: evidence, not trust</h2>
+<p>ING00 section 9 defines a ladder of quality gates for every Ingot crate, each building on the ones below it:</p>
+<table>
+<thead>
+<tr>
+<th>Gate</th>
+<th>What it demands</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>G1</td>
+<td>unit tests with at least 95% line <em>and</em> branch coverage</td>
+</tr>
+<tr>
+<td>G2</td>
+<td>fuzz and hostile-input tests on every untrusted-input surface, plus property tests</td>
+</tr>
+<tr>
+<td>G-sec</td>
+<td>whole vulnerability classes shown impossible or bounded, per the language's weakness matrix</td>
+</tr>
+<tr>
+<td>G3</td>
+<td>integration tests across crates</td>
+</tr>
+<tr>
+<td>G4</td>
+<td>lock-step against <strong>independent</strong> oracles, meaning written separately, not wrappers of the thing under test</td>
+</tr>
+<tr>
+<td>G5</td>
+<td>exhaustive checking wherever the input space allows</td>
+</tr>
+<tr>
+<td>G6</td>
+<td>SAT/DRAT-checked claims, each with a sabotage control</td>
+</tr>
+<tr>
+<td>G7</td>
+<td>contracts stated in Warrant, bound to the artefact by hash and published for other layers to cite</td>
+</tr>
+</tbody>
+</table>
+<p>The crates report their numbers. <code>cpu-lockstep</code> measures 99.22% line and 100% branch coverage; <code>ingot4-netlist</code> 99.32% line and 98.75% branch across the six blocks; <code>hnl-flat</code> 99.83% line and 99.55% branch (each from its README, measured with LLVM source-based coverage). Hostile-input suites run every single-byte ROM, random garbage and degenerate loops against the harness.</p>
+<p>Three habits matter more than the numbers.</p>
+<p><strong>A check must be able to fail.</strong> Every proof in <code>ingot4-proofs</code> is paired with a broken netlist that the same proof must reject. The lock-step harness is mutation-tested: at W = 8, 2,447 single-cell mutants, 96.2% killed by the golden corpus plus 400 random programs, and every survivor explained. The sweep refuses to report a kill rate at all if the healthy design does not agree first.</p>
+<p><strong>Fix the thing that disagrees, never the referee.</strong> When the netlist and the reference models differ, the harness never edits an oracle. When the survey found the Nib compiler miscompiling, the compiler was fixed before the chip existed, because a CPU that matches a wrong reference is wrong.</p>
+<p><strong>Say exactly what was shown.</strong> Claims use a fixed ladder: <code>tested &lt; bounded(N) &lt; exhaustive &lt; checked &lt; proved</code>. A golden program agreeing in lock step is <code>tested</code>. A block compared on every input is <code>exhaustive</code>. A SAT result whose certificate our own <code>drat-check</code> accepts is <code>checked</code>. Hardware stops there, because nobody has proved that checker correct, or that the translation from netlist to clauses preserves meaning. Both are recorded as open assumptions, and the planned way to close them is certificates checked by the repository's own proof kernel.</p>
+<h2>Difference four: bounded, capability-free tools</h2>
+<p>The kit crates are pure computation. <code>cpu-lockstep</code>, for example, declares an empty capability list in its <code>required_capabilities.json</code>: no filesystem, network, process or environment access; the program bytes and the step bound are injected by the caller. There is no unbounded variant of the lock-step runner; the step bound is a required argument. <code>hw-proof</code> caps one enumeration at a fixed work budget (2^30 units, about a second in release) and runs <code>drat-check</code> under its default limits, which are never raised. These rules come from the repository's capability-security specs rather than from hardware practice, and they mean a hostile netlist, certificate or ROM image can at worst produce a typed error.</p>
+<h2>Difference five: Rust only, and one source of fixtures</h2>
+<p>All new Ingot work is in Rust (owner decision, 2026-12-07). That is unusual for this repository, which often ships a package in many language lanes. An earlier Python lane for the same CPU (<code>python/nibble4-netlist</code> and a Python HNL simulator) is frozen: it keeps its names, is not extended, and nothing new depends on it. Other lanes and the site consume committed fixtures that Rust programs generate, with a <code>check</code> mode that fails CI if they drift. Ports of the kit to other languages are deferred. One implementation, checked hard, beats eight implementations checked lightly when the goal is a chain of evidence.</p>
+<h2>Difference six: follow history up the ladder</h2>
+<p>The family climbs the same ladder the industry did, because each historical step introduced one new problem, and each problem forces one new verification technique:</p>
+<table>
+<thead>
+<tr>
+<th>Rung</th>
+<th>Compatible with</th>
+<th>What it forces us to learn</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td>4004 subset (Ingot-4)</td>
+<td>stuttering refinement, inductive invariants, the whole proof stack end to end</td>
+</tr>
+<tr>
+<td>2</td>
+<td>8008 subset (Ingot-8), running Oct</td>
+<td>memory and I/O as ports outside the netlist</td>
+</tr>
+<tr>
+<td>3</td>
+<td>an 8080-class chip</td>
+<td>interrupts and multi-cycle control: bounded model checking and k-induction</td>
+</tr>
+<tr>
+<td>4</td>
+<td>one 16-bit chip</td>
+<td>microcode or privilege levels as proof obligations</td>
+</tr>
+<tr>
+<td>5 onwards</td>
+<td>ARM1-class, MIPS-class, RV32I and up</td>
+<td>pipelines, forwarding, caches, address translation</td>
+</tr>
+</tbody>
+</table>
+<p>That table is from ING00 section 2, which calls rungs 3 and above &quot;a direction, not a schedule&quot;. A rung starts only when the one below is <code>checked</code> and its contract is published. The repository already contains simulators, many of them gate-level, for most of these historical machines, so each rung arrives with its reference models already built. A roadmap now in review extends the plan with microcontrollers on the same platform and a path for compiling C to these chips.</p>
+<h2>What this approach costs</h2>
+<ul>
+<li><strong>Speed.</strong> Ingot-4 took roughly two weeks from survey (2026-11-30) to block proofs (2026-12-12) and is still not in Verilog. A synthesised RTL design of the same size would be faster to get onto an FPGA.</li>
+<li><strong>Area.</strong> Hand-structured netlists without optimisation are larger than synthesised ones. For a 4-bit teaching chip that is acceptable; for later rungs it will matter.</li>
+<li><strong>Trust in our own tools.</strong> The solver, the certificate checker, the simulator and the encoder are all ours. That is why the claims stop at <code>checked</code>, and why external tools are planned as extra votes.</li>
+<li><strong>Scope.</strong> Ingot-4 cannot run an operating system. The method has only been exercised on the smallest chip in the plan.</li>
+</ul>
+<p>What it buys is a CPU where every gate is ours, every claim names the exact circuit it covers, and every check has been shown to catch a broken design. That is the property we want to carry up the ladder.</p>
+</main>
+</body>
+</html>
