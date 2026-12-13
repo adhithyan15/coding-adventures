@@ -16,6 +16,10 @@ literals (3.5, 4.2); one width rule gives W0811 everywhere (4.2); the vacuity
 guard and the mutant-killing rule were made precise (13.3); the `2^64` and
 `2^70` examples became `4294967296` and `18446744073709551615`, because a
 literal is a `u64`.
+2026-12-13: security review applied (F1–F5): the lane gate refuses by default
+and hardware is an explicit opt-in (9.1); a lowering node budget `max_lower_nodes`
+(8.4, 12); range checks before narrowing (4.2); edge behaviour of the provided
+backend methods (8.2); reserved names refused (3.6).
 
 **Numbering note.** The design memo for this work asked for the identifier
 `VER04v`. That identifier was taken on `origin/main` by
@@ -292,6 +296,14 @@ document that declares `profile hardware`**. A pure v1 document may keep using
 them as its own model names, so no existing document changes meaning. A slice-3
 test pins this (a pure v1 document that names a model `extract` still checks).
 
+In a hardware document, a user **model** or **binding** (a `let`, a parameter or
+a quantifier binder) whose name is one of the five is refused with **W0810**
+("name reserved by the hardware profile"), with a span on the name. The parser's
+existing `DuplicateName` (`W0201`, `parser.rs:106`) does not apply: it fires on
+two declarations of one name, and the builtin forms are not declarations, so
+there is nothing to collide with. Without this rule the name would shadow the
+builtin or be shadowed by it, and a reader could not tell which `extract` ran.
+
 ## 4. Typing rules and diagnostics
 
 ### 4.1 Where each check lives
@@ -333,6 +345,14 @@ result over 16) is W0301. The ranges are `1..=16` for widths and target widths,
 `Bits` with no argument is W0811 (the width is missing); a malformed generic
 that the parser cannot form into a width at all is the existing parse error,
 the same for `Bytes<..>`.
+
+**No narrowing before the range check (normative).** Every width, static
+argument, literal value, shift count and bit index is range-checked, or clamped,
+as a `u64`, the type the parser produces, **before** any narrowing to `u32` or
+`usize`. Narrowing uses `u32::try_from` (or `usize::try_from`) and a failure is
+the code of the rule being checked, never `as`: `as` truncates, so a width of
+`4294967297` would become `1` and pass. This holds in the checker, the
+evaluator, `bits.rs` and the lowering alike.
 
 **Precedence.** The profile gate runs before width checking. `Bits<17>` in a
 document without `profile hardware` is therefore **W0808**, not W0811; the same
@@ -517,7 +537,7 @@ add     = (a + b) & mask             a, b < 2^16: a + b < 2^17, no u32 overflow
 sub     = a.wrapping_sub(b) & mask
 shl     = if n >= N { 0 } else { (a << n) & mask }      decided before any host shift
 shr     = if n >= N { 0 } else { a >> n }
-sar     = m = min(n, N-1); fill = if top bit { mask & !(mask >> m) } else { 0 }; (a >> m) | fill
+sar     = m = min(n, N-1) (computed in u64 before narrowing); fill = if top bit { mask & !(mask >> m) } else { 0 }; (a >> m) | fill
 extract = (a >> lo) & mask(hi - lo + 1)
 concat  = (a << B) | b               A + B <= 16, so the result fits
 zext    = a
@@ -618,6 +638,27 @@ arguments; a constant shift is `slice`, `concat` and `constant`; `sext` is
 `concat` of copies of the top bit. This is the reason the operator set is what
 it is (section 6), and it is the property #20811 depends on.
 
+**Edge behaviour of the provided methods (normative).** Every default body
+handles its edges explicitly, and no default ever builds a width-0 value or a
+`slice` with `hi < lo`:
+
+| Method | Edge | Result |
+|---|---|---|
+| `shl_const`, `shr_const` | `n == 0` | `a` |
+| `shl_const`, `shr_const` | `n >= N` | `constant(N, 0)` |
+| `sar_const` | `n >= N` | behaves as `n = N - 1` |
+| `zext`, `sext` | `to == N` | `a` |
+| `zext`, `sext` | `to < N` | returned error |
+
+The count `n` is a `u64` at the lowering's call and is compared with `N` before
+it is narrowed (4.2). A precondition breach through the public trait (`to < N`,
+`hi < lo`, `hi >= N`, a width over 16, a width-0 request) is a **returned
+error**: the provided methods return `Result<Self::V, BlastError>` (the
+primitives stay infallible, as in `BvDomain`). It is never a `debug_assert!`
+and never wrapping arithmetic, because both vanish or mislead in release. The
+lowering never triggers the error for a checked document; the error exists so a
+caller of the public trait cannot reach a panic.
+
 **The `bit-blaster` backend** (the implementation `blast_model` uses) overrides
 the provided methods with exactly the calls of the last column of 5.1, names
 checked against `bit-blaster/src/bv.rs`: `ne` is the complement of `bv::eq`;
@@ -681,10 +722,20 @@ Blastable:
   on `Bool`, where `Bool == Bool` is XNOR (`eq` on 1-bit values);
 - every row of 5.1 except `to_nat` and a non-constant `to_bits`;
 - calls to other models, which are **inlined** (models are already
-  non-recursive, W0203);
+  non-recursive, W0203), under the node budget below;
 - a shift count or bit index, which is an integer **literal** by 4.2. The
   checker does no constant folding, so a non-literal count is already W0811
   and never reaches the blaster.
+
+**Lowering work budget.** `max_ands` counts only AND gates. `not`, `extract`,
+`concat`, `zext`, `sext`, constant shifts, `bit` and constants cost no ANDs
+(they are wiring in `bit-blaster/src/bv.rs`), so a chain of inlined model calls
+that double at each level could do exponential work while charging zero. The
+lowering therefore also counts `max_lower_nodes` (12): **one unit per expression
+node visited, the nodes of inlined bodies included, checked before the node is
+lowered**. A breach is **W0813**. Memoizing an inlined call by (model, argument
+identity) is a permitted optimisation; it does not replace the budget, because
+a hostile chain can vary the arguments.
 
 Anything else is **W0812** and names the model and the construct. The evaluator
 runs the whole language; the bit-blaster runs this fragment. A model that
@@ -695,28 +746,51 @@ standing example.
 
 ### 9.1 Mechanism
 
-The opt-in is the header word, and the gate is that word. Three layers:
+The opt-in is the header word, and the gate **refuses by default**. Three
+layers:
 
 1. **Header.** `profile hardware` sets `WarrantFile.profile =
    Profile::Hardware`. A document without it that writes `Bits<` gets W0808.
-2. **One refusal function** in `warrant-grammar`, called first by every entry
-   point that is not the hardware lane:
+2. **Refuse by default, accept by explicit opt-in.** The ordinary public entry
+   points of `warrant-grammar` (`parse_document`, `check_warrant`,
+   `Evaluator::new` and every other public function that takes a
+   `WarrantFile`) return **W0809** when the document is `Profile::Hardware`.
+   Only a separate, explicitly named entry accepts it. The chosen design is
+   separate entry points, not an options flag, so that a caller cannot enable
+   hardware by a defaulted or forwarded struct field:
 
    ```rust
-   /// parser.rs
-   pub fn refuse_in_lane(file: &WarrantFile<'_>, lane: &'static str)
-       -> Result<(), LaneRefusal>
+   /// parser.rs: parse_document returns W0809 (lane "rust-parse") for a
+   /// hardware document; this one accepts it.
+   pub fn parse_hardware_document(..) -> Result<WarrantFile<'_>, ParserError>;
+   /// checker.rs
+   pub fn check_hardware(file: &WarrantFile<'_>) -> Result<CheckedWarrantModule, CheckError>;
+   /// codegen.rs: Evaluator::new returns W0809 (lane "rust-eval").
+   pub fn Evaluator::new_hardware(file: &WarrantFile<'_>, limits: CodegenLimits) -> Evaluator<'_>;
    ```
 
-3. **The type system as a backstop.** `Type::Bits`, `TypeExpr::Bits` and
-   `EvalValue::Bits` are new enum variants, so every exhaustive `match` in a
-   consumer must add an arm or fail to compile, and that arm returns the same
-   refusal. A consumer that forgets layer 2 therefore still cannot silently
-   mishandle a `Bits` value.
+   `check_warrant` and `Evaluator::new` read `file.profile` and refuse when it
+   is `Hardware` (lanes `rust-check`, `rust-eval`), so a hardware `WarrantFile`
+   obtained any other way is still refused. The only callers of the `_hardware`
+   entries are `warrant-bitblast` and the hardware tests. A forgotten or future
+   entry point therefore **refuses** rather than accepts. `refuse_in_lane(file,
+   lane) -> Result<(), LaneRefusal>` (in `parser.rs`) is the one shared check
+   those entries call; the non-Rust-lane generators of 9.3 call it too.
+3. **Exhaustiveness inside `warrant-grammar`.** `Type::Bits`, `TypeExpr::Bits`
+   and `EvalValue::Bits` are new enum variants. Every `match` over `TypeExpr`,
+   `Type` or `EvalValue` **in `warrant-grammar`'s own code** must be exhaustive,
+   with no wildcard arm, so the compiler lists every site that needs a `Bits`
+   arm. Slice 2 audits the existing wildcards in `warrant-grammar` and removes
+   them from those three enums. This is a statement about the crate's own code
+   only. **Downstream crates are protected by the default refusal of layer 2,
+   not by exhaustiveness**: a downstream wildcard arm (for example
+   `_ => EvalValue::U8(bits as u8)` at `vos-model-sat/src/oracle.rs:265`)
+   compiles unchanged, and that is acceptable only because a hardware document
+   never reaches it.
 
 "The Rust lane", for this document, means the `warrant-grammar` parser, checker
-and evaluator plus `warrant-bitblast`. Slice 2 defines the term in the crate
-documentation.
+and evaluator `_hardware` entries plus `warrant-bitblast`. Slice 2 defines the
+term in the crate documentation.
 
 ### 9.2 The exact diagnostic
 
@@ -725,14 +799,15 @@ W0809 unsupported in this lane: this document uses the `hardware` profile, which
 ```
 
 The middle clause is ING00 section 5's sentence, word for word. `<lane-id>` is
-one of `rust-l0`, `rust-evidence`, `corpus-v1`, `corpus-v2`,
-`realizes-binding`.
+one of `rust-parse`, `rust-check`, `rust-eval`, `rust-l0`, `rust-evidence`,
+`corpus-v1`, `corpus-v2`, `realizes-binding`.
 
 ### 9.3 Who reads Warrant source, and what each does
 
 | Reader | Today, on `warrant m v1 profile hardware` | After this work | Test |
 |---|---|---|---|
-| Rust guarded parser, checker, evaluator | W0801 (`parser.rs:1003-1009`) | accepts | `tests/profile_hardware.rs` |
+| Rust ordinary `parse_document`, `check_warrant`, `Evaluator::new` | W0801 (`parser.rs:1003-1009`) | W0809, `rust-parse` / `rust-check` / `rust-eval` | `tests/hardware_lane_gate.rs` |
+| Rust `parse_hardware_document`, `check_hardware`, `Evaluator::new_hardware` | W0801 | accepts | `tests/profile_hardware.rs` |
 | Rust L0 generator (`compile_rust_l0_harness`, `compile_warrant_to_tfv`) | n/a | W0809, `rust-l0` | `tests/hardware_lane_gate.rs` |
 | Rust evidence generator (`compile_rust_evidence_harness*`, `generate_evidence_harness*`) | n/a | W0809, `rust-evidence` | same |
 | Rust v1 corpus compiler (`corpus::generate_corpus`) | n/a | W0809, `corpus-v1` | same |
@@ -741,6 +816,24 @@ one of `rust-l0`, `rust-evidence`, `corpus-v1`, `corpus-v2`,
 | TypeScript `warrant-compiler` and `test-bootstrap` | `UnsupportedProfile`, for **any** profile (`warrant-compiler/src/warrant.ts:499-512`) | unchanged | exists: `test-bootstrap/tests/warrant.test.ts:71` |
 | Python `warrant-oracle` | parse failure, "the only profile is `algorithm`" (`parser.py:147-157`) | unchanged | exists: `tests/test_profile_header.py:37-42` |
 | Go and the other corpus lanes | never read source; they read `corpus.json` | never see one | by the generator rows above |
+
+**Every Rust crate that depends on `warrant-grammar`.**
+`git grep -l 'warrant.grammar\|coding_adventures_warrant_grammar' origin/main
+-- '*Cargo.toml'` lists ten files; removing the workspace manifest
+(`code/packages/rust/Cargo.toml`) and `warrant-grammar`'s own leaves **eight
+dependent crates**: `ca-assurance-report`, `game-clock`, `vos-manifest`,
+`warrant-corpus-gen`, `warrant-ir`, `vos-capacity-probe`, `vos-link` and
+`vos-model-sat`. Two of them read Warrant source and call the ordinary entry
+points directly, and are not in the table above:
+
+| Crate | Call sites (from reading) | After this work |
+|---|---|---|
+| `vos-model-sat` | `src/oracle.rs`: `parse_document` (~248), `check_warrant` (~371), `Evaluator::new` (~323); wildcard `_ => EvalValue::U8(bits as u8)` (~265) | the ordinary entries return W0809 for a hardware document, which the crate reports as its existing load error; no code change needed |
+| `vos-link` | `src/contract_check.rs`: `parse_document` (~370), `check_warrant` (~377, ~385), `Evaluator::new` (~424) | same |
+
+The other six either wrap the ordinary entries or never see a document the
+user supplies; slice 2 confirms each (acceptance criteria). Downstream crates
+are protected by the default refusal (9.1), not by exhaustiveness.
 
 So **every non-Rust source reader already refuses the header**, because each
 refuses any profile it does not know. No non-Rust file needs to change for the
@@ -813,9 +906,10 @@ that is named, and is checked *before* the work it bounds.
 | `MAX_BITS_WIDTH` | 16 | 16 | section 3.3 |
 | `max_ands` (counted on `Aig::and_calls`, the work, not the node count) | `1 << 16` | `1 << 20` | the ceiling equals `ingot4-isa`'s `DEFAULT_MAX_ANDS` (`symbolic.rs:36`), so the Ingot-4 step fits |
 | `max_input_bits` | 64 | 160 | Ingot-4 at `W = 12` is 120 state bits plus 17 input bits = 137; 160 is 137 rounded up to a multiple of 32. The nibble ALU is 9. Ingot-8's ISA state is about 173 bits (ING01's register table: 56 + 4 + 14 + 98 + 1), so the 160 ceiling will have to be raised when Ingot-8 comes: a one-constant change |
+| `max_lower_nodes` (one unit per expression node visited, inlined bodies included, checked before each node) | 1,000,000 | 1,000,000 | equal to the evaluator's work budget (`CodegenLimits`, `codegen.rs:128`), so the circuit never accepts what the evaluator refuses; tightened to need: the largest legitimate model (Ingot-4's step) is orders of magnitude below it. Breach is W0813 |
 | lowering depth | 64 | 64 | equal to the evaluator's depth limit (`CodegenLimits`, `codegen.rs:128`): the circuit never accepts what the evaluator refuses |
 | evaluator work | 1,000,000 | existing | `CodegenLimits`, unchanged |
-| bit-blast fan-in of a model call | inlined, counted in `max_ands` | | models are non-recursive |
+| bit-blast fan-in of a model call | inlined, counted in `max_ands` and `max_lower_nodes` | | models are non-recursive; `max_ands` alone does not bound wiring-only work (8.4) |
 
 W0811 is the width cap's own code, the way `MAX_FIXED_WIDTH = 4096`
 (`evidence.rs:70`) has its own. W0813 is a budget breach. The pre-existing
@@ -931,18 +1025,40 @@ closure is what catches that.
   parse error); `zext<3>` of 4 bits (W0301); `zext<17>` and `sext<17>`
   (W0811); `bits<16>(65536)`, `bits<4>(16)` and `bits<4>(x)` (W0301);
   `shl(a, n)` and `bit(a, i)` with a non-literal `n` or `i` (W0811).
+- **Narrowing (4.2):** `Bits<4294967297>`, `zext<4294967312>`,
+  `sext<4294967312>`, `to_bits<4294967297>` and `extract<4294967299,0>` each
+  give W0811 (each would wrap to a valid value if narrowed with `as`);
+  `bits<4>(4294967296)` and `bits<16>(4294967297)` each give W0301.
 - **Width traps:** `concat` to 17 bits (for example `Bits<9>` with `Bits<8>`);
   mixed-width `+`, `==`, `if` arms; `shl(a, 4294967296)`;
   `shl(a, 18446744073709551615)`; `bit(a, 18446744073709551615)`; counts of 32
   at `N = 16`.
 - **Resources:** nesting to the depth limit and one past it; an adder chain that
-  crosses `max_ands`; input bits one past `max_input_bits`.
-- **Panics:** the panics of `bit-blaster` (`bv.rs:79`, `:373`) must be
-  unreachable from any source text. The hostile file runs under
+  crosses `max_ands`; input bits one past `max_input_bits`; and a
+  **wiring-only doubling chain**, about 30 levels, where each model calls the
+  one below it twice and contains no AND gate:
+
+  ```text
+  model m0(x: Bits<8>) -> Bits<8> = x
+  model m1(x: Bits<8>) -> Bits<8> = extract<7,0>(concat(m0(x), m0(x)))
+  model m2(x: Bits<8>) -> Bits<8> = extract<7,0>(concat(m1(x), m1(x)))
+  ...                                   -- through m30
+  ```
+
+  (each level is pure wiring, so `max_ands` stays at 0 while the visited nodes reach `2^30`). It
+  must return **W0813** promptly: the test's time bound is the repository's
+  per-test limit of about 2 s, and a run that finishes only because memoization
+  is on must still hold with memoization disabled in the test build.
+- **Panics:** the panics of `bit-blaster` (`bv.rs:79`, `:373`) and every
+  breach of a `Backend` precondition (8.2) must be unreachable from any source
+  text, through **both** the `bit-blaster` backend and a `WiringOnly` backend
+  (a test backend that implements only the primitives and takes every default
+  body). The hostile file runs under
   `cargo test --release` as well, from this crate's own BUILD, because a width
   guard that is a `debug_assert!` disappears there.
 - **Mutation fuzz:** byte-level mutation of the fixture documents (flip, insert,
-  delete, duplicate a line), seeded, 10,000 iterations: the pipeline returns
+  delete, duplicate a line), seeded, 10,000 iterations, run against the
+  `bit-blaster` backend and against `WiringOnly`: the pipeline returns
   `Ok` or a coded error, never panics, and never returns `Ok` with a width above
   16.
 
@@ -984,7 +1100,18 @@ including `n >= N` for each shift and `N = 1` for `sar` and `sext`.
 - `cargo build --workspace --all-targets` passes (eight crates depend on
   `warrant-grammar`: `ca-assurance-report`, `game-clock`, `vos-manifest`,
   `warrant-corpus-gen`, `warrant-ir`, `vos-capacity-probe`, `vos-link`,
-  `vos-model-sat`).
+  `vos-model-sat`);
+- each of those eight crates' entry points refuses the fixture
+  `lane-refusal.warrant` (a hardware document) with W0809, or is shown, by a
+  test or by a read of its call graph recorded in the PR, never to see a
+  hardware document; `vos-model-sat` and `vos-link` have a test each;
+- the ordinary `parse_document`, `check_warrant` and `Evaluator::new` return
+  W0809 for a hardware document, and only the `_hardware` entries accept it;
+- no `match` over `TypeExpr`, `Type` or `EvalValue` in `warrant-grammar` has a
+  wildcard arm (the audit of 9.1 layer 3 is recorded in the PR);
+- fixture `reserved-name-model.warrant`: a hardware document with a model named
+  `extract` (and another with a binding named `bits`) gives W0810 on the name;
+  the same text without the profile still checks.
 
 ### Slice 3: checker (about 600 + 700)
 
