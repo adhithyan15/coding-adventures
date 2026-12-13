@@ -1,0 +1,23 @@
+[package]
+name = "hnl-verilog"
+version = "0.1.0"
+edition = "2021"
+description = "Writes structural Verilog-2001 from an HNLF flat netlist: one spelling, every name escaped, bounded work, no unsafe and no third-party dependency"
+license = "MIT"
+readme = "README.md"
+
+# The only dependency is the in-repo HNLF crate (the value model, the limits,
+# the identity function). No third-party crate: no serde, no rand, no regex.
+[dependencies]
+hnl-flat = { path = "../hnl-flat" }
+
+# Test-only. The read-back tests parse the emitted text with the repository's
+# own Verilog parser and rebuild a `FlatNetlist` from its syntax tree; the
+# differential tests compare an evaluation of that tree with
+# `hnl_flat::Machine`. The Ingot-4 tops come from `ingot4-netlist` through the
+# `hnl` conversion of `hnl-flat`. None of these is linked into the library.
+[dev-dependencies]
+hnl-flat = { path = "../hnl-flat", features = ["hnl"] }
+ingot4-netlist = { path = "../ingot4-netlist" }
+coding-adventures-verilog-parser = { path = "../verilog-parser" }
+parser = { path = "../parser" }
