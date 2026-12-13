@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -118,6 +119,24 @@ class RegistryTests(unittest.TestCase):
 
 
 class RealRegistryTests(unittest.TestCase):
+    def test_new_required_guards_import_without_undeclared_yaml(self) -> None:
+        code = """import sys, runpy
+from pathlib import Path
+root = Path.cwd()
+class DenyYaml:
+    def find_spec(self, fullname, path=None, target=None):
+        if fullname == 'yaml' or fullname.startswith('yaml.'):
+            raise ImportError('undeclared yaml dependency denied')
+sys.meta_path.insert(0, DenyYaml())
+sys.path[:0] = [str(root / 'code/scripts'), str(root / 'code/scripts/tests')]
+for name in ['test_nn58_warrant_ci_gate.py', 'test_portfolio_checks.py']:
+    runpy.run_path(str(root / 'code/scripts/tests' / name), run_name='registration_probe')
+print('required guard imports use declared stdlib/repository closure')
+"""
+        result = subprocess.run([sys.executable, "-I", "-c", code], cwd=pc.REPO_ROOT,
+                                capture_output=True, text=True, check=False, timeout=10)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_nn58_guard_has_exact_canonical_registration(self) -> None:
         assert_nn58_registration(self, pc.REPO_ROOT)
 
