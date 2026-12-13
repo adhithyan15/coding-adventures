@@ -967,6 +967,112 @@ the exact CPU environment, and describes unsupported claims. The post remains
 static; no browser runtime is promised. No public artifact, post, or
 publication is part of this specification-only stage.
 
+### NN59-only release descriptor and acceptance (specification only)
+
+This stage adds no implementation, workflow, producer run, upload or article.
+It reuses the ten run files, `NN59-receipt-v1`, `NN59-inventory-v1` and existing
+`infer` CLI; it does not introduce a registry, archive format or downloader.
+The actual merged NN58 and NN59 source must first qualify, including #21301.
+Reviewed local commits and dummy test contexts do not satisfy that condition.
+
+**Version and exact assets.** Use repository `adhithyan15/coding-adventures`
+and tag `nn59-affine-v1-<source_revision>-<run_id>`, with the existing full
+40-hex source revision and existing bounded run ID. The tag must target that
+exact admitted source commit. The release has exactly eleven flat assets:
+`dataset.jsonl`, `run-config.json`, `graph.json`, `resume-checkpoint.json`,
+`instruction-trace.json`, `vm-state.json`, `inventory.json`,
+`inference-input.json`, `inference-output.json`, `run_receipt.json`, and
+`release-descriptor.json`. No archive, path separator, symlink, private stage,
+extra file or executable loader is admitted. Preserve each existing per-file
+cap and the current **102,400-byte** aggregate ten-file run cap. The complete
+three-file inference bundle remains at most 16,384 bytes; checkpoint and run
+receipt remain at most 32,768 bytes each. The descriptor is at most 8,192 bytes;
+the eleven assets together are at most 110,592 bytes. Earlier planning's
+77,824-byte run cap is superseded by the current checkpoint-size contract.
+
+`release-descriptor.json` is compact UTF-8 JSON with exactly these keys:
+`format`, `source_revision`, `run_id`, `tag`, `licenses`, `assets`,
+`intended_use`, `limitations`, and `producer_evidence`. Its format is
+`NN59-release-v1`; source/run/tag must agree with the complete accepted receipt.
+`assets` lists exactly the other ten assets in ascending name order, each an
+exact `{name, bytes, sha256}` record: positive integer byte count, actual
+bounded file length and 64 lowercase hex SHA-256 of the exact uploaded bytes.
+The descriptor does not hash itself. A separate expected descriptor digest
+from the reviewed publication job and release API binds its downloaded bytes;
+replacing both content and an untrusted expected digest is not authentication.
+Reuse the existing inventory's two graph/state records and receipt's inventory
+and checkpoint digests; all overlapping identities must agree.
+
+`licenses` is exactly `{code_and_bundle: "MIT", dataset: "CC0-1.0", blog:
+"CC-BY-SA-4.0"}`. Release notes include these notices and links to the license
+texts at the exact source revision; dataset licensing alone does not license
+learned outputs. `intended_use` and `limitations` are nonempty strings of at
+most 1,024 UTF-8 bytes each. State the eight-row teaching task, sign baseline,
+CPU reference environment and absence of real-world/generalization claims.
+`producer_evidence` is exactly `{url, sha256}`: a public, immutable evidence
+record pinned to a full evidence commit in this repository, with a 64-hex
+digest. That record names the actual source revision; its evidence commit is
+separate, avoiding a self-referential run/commit requirement. The selected
+record must be published before release creation; missing or
+unverified evidence blocks publication. This is an unsigned evidence link,
+not a signature, source binding or self-authenticating descriptor assertion.
+Unknown/duplicate keys, wrong token types and nonfinite numbers fail closed.
+
+**Producer and read-only preflight.** A separately reviewed qualification step
+checks actual merged-source/dependency identities and the real caller context,
+executes this fixed experiment and its independent oracle/resume/inference
+acceptance, and records exact code/tool/data/config/receipt/artifact digests
+and the named environment in that public evidence record. The caller context
+remains supplied identity data, never independent attestation. A complete run
+receipt must have passing task acceptance; a decreasing loss is insufficient.
+The future preflight takes the accepted bounded files and explicit read-only
+repository/release metadata. It has no write token. Follow the existing
+`check_human_language_book_publication.py` separation and collision rules;
+reuse its design, not its PDF-specific asset contract.
+
+An absent release permits creation only when the tag is also absent. An
+existing tag without its release, wrong source/tag target, missing/extra/
+duplicate assets, size/digest mismatch, draft/prerelease state or unconfirmed
+`immutable: true` blocks publication. An identical published immutable release
+is a verified no-op. Never delete/overwrite assets, retarget a tag or repair a
+collision in place; corrections require a fresh accepted run/version. Retain
+accepted versions without scheduled expiry. GitHub administration can still
+remove them; this retention policy is not a permanence guarantee.
+
+**Write boundary and independent acquisition.** Only a separate least-authority
+publisher may create the reviewed release/tag and upload the exact accepted
+assets. Grant only the repository-scoped `contents: write` permission needed
+by GitHub; it is broader than release-only authority. The reviewed publisher
+binding admits only the selected tag/release/asset calls and runs no checkout
+or repository-controlled code; this manual boundary is not an OS sandbox.
+Authenticate and re-read
+the real release state/assets after publishing before reporting success.
+Then a separate read-only acquisition step, without a write token, downloads
+all eleven actual public assets from that selected release into a new owned
+bounded directory. Do not reuse producer files, Actions artifacts or cached
+bytes as the round trip. Enforce exact names/caps before parsing, check the
+API and independently supplied descriptor digest and every asset digest, and
+validate receipt/inventory cross-links. No arbitrary URL/redirect host,
+archive extraction, executable deserialization or package installation from
+an artifact is admitted; implementation must specify its narrow HTTP binding.
+
+A fresh process uses the existing offline `infer` command with downloaded
+graph/state/inventory, downloaded input and the accepted inventory digest.
+Compare exact result row IDs/order/predictions and finite scores within the
+existing 1e-12 scoped tolerance against downloaded accepted output. Retain
+actual missing/altered bytes, wrong expected digest, collision/replay and
+failed-inference controls before implementation; setup errors are not faulty
+model rejection. Public bytes passing this check do not prove provenance,
+all inputs, source equivalence, SAT or general CWE absence.
+
+**Forme follow-on.** Only after that public round trip, add the static post,
+persisted-identity sidecar and exact authored-input registration/projections
+under the existing blog/Pages route. Include primary historical context,
+commands, sign baseline, actual results/failures, release/evidence links and
+unsupported claims. Qualify deterministic assets, existing route checks and
+PF02a accessibility/mobile behavior. No browser inference, Mac measurement or
+completed publication is implied by this specification.
+
 ## Non-goals and limits
 
 This contract does not add a general experiment framework, multiple tasks,
