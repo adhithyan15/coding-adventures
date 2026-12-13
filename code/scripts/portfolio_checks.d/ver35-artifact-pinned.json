@@ -1,6 +1,7 @@
 {
   "description": "VER35dg archive type-before-readable-open: reuse qualified held-inode reader, borrow BinaryIO descriptor, preserve parser errors/byte results and enforce guarded device/proc/link/identity/replacement/closure refusals; host/procfs trust explicit, no release authority.",
   "commands": [
-    ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_ver35_artifact_pinned.py"]
+    ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_ver35_artifact_pinned.py"],
+    ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_ver35_artifact_entry.py"]
   ]
 }

@@ -25,6 +25,12 @@ operations. Host/procfs trust, immutable staging and unseen ABA limits remain;
 no source/effect/origin/publication qualification or new authority follows.
 
 Thin security delivery depends on the shared hardened reader in #21356.
+The isolated Python entry loads only its resolved trusted sibling directory;
+all three publishing gate stages extract the gate and shared reader from one
+resolved main commit. Real copied-entry subprocess tests keep hostile CWD and
+PYTHONPATH shadows excluded, refuse a missing reader, and execute the actual
+paired staging commands against a separate inert Git fixture. Paths alone do
+not authenticate the trusted stage or protect it against its owning host.
 It must preserve main's existing inspector API without importing unrelated
 warehouse compressed-capture changes. See
 [VER35dg](../specs/VER35dg-pinned-release-artifact-input.md),

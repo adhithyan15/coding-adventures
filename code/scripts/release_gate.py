@@ -108,6 +108,10 @@ from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 from typing import Any, BinaryIO
 
+# -I excludes script/CWD/PYTHONPATH imports. The application entry and this
+# resolved sibling directory must come from the same trusted-main snapshot;
+# never discover a helper in the tagged checkout or the caller's directory.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 import ver35_candidate as pinned_input
 
 # ---------------------------------------------------------------------------
