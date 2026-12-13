@@ -3,12 +3,13 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import tempfile
 import unittest
 from pathlib import Path
 
-import yaml
+from test_torch_embedding_warrant_ci_gate import job as workflow_job
 
 ROOT = Path(__file__).resolve().parents[3]
 PREFIX = 'code/packages/python/neural-graph-vm/'
@@ -23,11 +24,66 @@ INPUTS = (
     'code/scripts/tests/test_nn58_warrant_ci_gate.py',
     'code/scripts/portfolio_checks.d/nn58-warrant-ci-guard.json',
     'code/scripts/tests/test_portfolio_checks.py',
+    'code/scripts/portfolio_checks.py',
+    'code/scripts/tests/test_ci_metadata_consumer_split.py',
     'code/programs/go/build-tool/internal/cigates/nn58_warrant_test.go',
 )
 
 
+def model_command_steps(source: str) -> list[dict]:
+    """Read the existing plain-scalar run-step profile with stdlib helpers.
+
+    GitHub validates YAML syntax. This independent guard deliberately pins the
+    reviewed scalar profile rather than acquiring an undeclared YAML package.
+    A different run representation is rejected until its contract is reviewed.
+    """
+    block = workflow_job(source, 'torch-embedding-warrant-model')
+    allowed_job = {'name', 'needs', 'if', 'runs-on', 'timeout-minutes', 'permissions', 'steps'}
+    allowed_step = {'uses', 'with', 'working-directory', 'env', 'run'}
+    for line in block.splitlines()[1:]:
+        if re.match(r'^    [^ ]', line):
+            key = re.fullmatch(r'    ([a-z-]+):.*', line)
+            if key is None or key[1] not in allowed_job:
+                raise AssertionError('unreviewed model job mapping key')
+        if line.startswith('      - ') and not line.startswith('      - name: '):
+            raise AssertionError('model job uses only explicitly named steps')
+        if re.match(r'^        [^ ]', line):
+            key = re.fullmatch(r'        ([a-z-]+):.*', line)
+            if key is None or key[1] not in allowed_step:
+                raise AssertionError('unreviewed or conditional model step key')
+    steps = []
+    for part in re.split(r'(?m)(?=^      - name: )', block):
+        runs = re.findall(r'^        run:(.*)$', part, re.MULTILINE)
+        if not runs:
+            continue
+        if len(runs) != 1 or not runs[0].strip() or runs[0].strip() in ('|', '>'):
+            raise AssertionError('model job run must use the reviewed scalar profile')
+        entry = {'run': runs[0].strip(), 'env': {}}
+        for key in ('if', 'continue-on-error'):
+            if re.search(r'^        ' + key + ':', part, re.MULTILINE):
+                entry[key] = True
+        paths = re.findall(r'^          WARRANT_COMPILER_ENTRY: (.+)$', part, re.MULTILINE)
+        if len(paths) == 1:
+            entry['env']['WARRANT_COMPILER_ENTRY'] = paths[0]
+        steps.append(entry)
+    return steps
+
+
 class NN58WarrantCI(unittest.TestCase):
+    def test_scalar_profile_rejects_quoted_conditions_merges_and_unnamed_steps(self):
+        source = (ROOT / '.github/workflows/ci.yml').read_text()
+        anchor = '      - name: Validate NN58 scalar VM Warrant model\n'
+        self.assertEqual(source.count(anchor), 1)
+        for replacement in (
+            anchor + '        "if": false\n',
+            anchor + "        'continue-on-error': true\n",
+            anchor + '        <<: *hidden_step_fields\n',
+            '      - run: node hidden.mjs\n' + anchor,
+        ):
+            with self.subTest(replacement=replacement):
+                with self.assertRaises(AssertionError):
+                    model_command_steps(source.replace(anchor, replacement))
+
     def test_consumed_paths_select_existing_gate(self):
         data = json.loads((ROOT / 'code/specs/data/ci-gates.json').read_text())
         paths = data['gates']['torch-embedding-warrant-model']['paths']
@@ -36,11 +92,7 @@ class NN58WarrantCI(unittest.TestCase):
                 self.assertIn(path, paths)
 
     def test_actual_selected_job_runs_both_models_and_admission_suite(self):
-        jobs = yaml.safe_load((ROOT / '.github/workflows/ci.yml').read_text())['jobs']
-        job = jobs['torch-embedding-warrant-model']
-        self.assertNotIn('continue-on-error', job)
-        steps = job['steps']
-        command_steps = [s for s in steps if 'run' in s]
+        command_steps = model_command_steps((ROOT / '.github/workflows/ci.yml').read_text())
         for needle in ['validate_torch_embedding_warrant.mjs',
                        'tests/test_nn58_warrant.mjs', 'tests/run_nn58_warrant.mjs']:
             found = [s for s in command_steps if needle in s['run']]
@@ -55,8 +107,8 @@ class NN58WarrantCI(unittest.TestCase):
                                  '${{ github.workspace }}/code/packages/typescript/warrant-compiler/dist/index.js')
 
     def test_real_validation_commands_propagate_each_failure(self):
-        job = yaml.safe_load((ROOT / '.github/workflows/ci.yml').read_text())['jobs']['torch-embedding-warrant-model']
-        commands = [s['run'] for s in job['steps'] if 'run' in s and 'node ' in s['run']]
+        steps = model_command_steps((ROOT / '.github/workflows/ci.yml').read_text())
+        commands = [s['run'] for s in steps if 'node ' in s['run']]
         self.assertEqual(len(commands), 3)
         script = 'set -e\n' + '\n'.join(commands)
         with tempfile.TemporaryDirectory(prefix='nn58-job-') as temp:

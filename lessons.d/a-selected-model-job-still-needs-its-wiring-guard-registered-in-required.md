@@ -17,3 +17,9 @@ A selector input is not an executable registration. Keep sparse setup errors
 separate: the first local catalogue test lacked tracked JSON files and had three
 errors; after restoring thirteen exact tracked files, the actual RED had twelve
 tests and one missing-registration failure, with no errors.
+
+Registration also exposes the guard's import closure to the required metadata
+job. Its previous developer-only PyYAML import was undeclared there. Retain an
+actual denied-import RED; reuse the existing standard-library workflow-block
+helpers and reject unreviewed YAML key/step profiles rather than silently
+assuming a hosted dependency or weakening conditional-step checks.

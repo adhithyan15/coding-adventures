@@ -9,7 +9,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-import yaml
+from test_ci_metadata_consumer_split import step as workflow_step
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -141,12 +141,14 @@ print('required guard imports use declared stdlib/repository closure')
         assert_nn58_registration(self, pc.REPO_ROOT)
 
     def test_required_metadata_invokes_the_catalogue_and_independent_guard(self) -> None:
-        ci = yaml.safe_load((pc.REPO_ROOT / ".github/workflows/ci.yml").read_text())
-        metadata = [step for step in ci["jobs"]["contracts"]["steps"]
-                    if step.get("name") == "Verify repo-wide metadata contracts"]
-        self.assertEqual(len(metadata), 1)
-        self.assertNotIn("if", metadata[0])
-        commands = [line.strip() for line in metadata[0]["run"].splitlines()]
+        ci = (pc.REPO_ROOT / ".github/workflows/ci.yml").read_text()
+        metadata = workflow_step(ci, "Verify repo-wide metadata contracts")
+        header, run = metadata.split("        run: |\n", 1)
+        for line in header.splitlines():
+            if line.startswith("        ") and ":" in line:
+                key = line.split(":", 1)[0].strip().strip("\"'")
+                self.assertNotIn(key, ("if", "<<"))
+        commands = [line.strip() for line in run.splitlines()]
         self.assertEqual(commands.count("python3 code/scripts/portfolio_checks.py"), 1)
         self.assertEqual(commands.count(
             "python3 -m unittest discover -s code/scripts/tests -p 'test_portfolio_checks.py'"

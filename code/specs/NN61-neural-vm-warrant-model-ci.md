@@ -94,3 +94,8 @@ PyYAML in the metadata job. Preserve exact payload/env and failure-propagation
 checks by reusing the existing Torch/metadata workflow-block extractors. An
 isolated import probe denies `yaml` and must load both the catalogue tests and
 NN58 guard, independently of developer-machine installed packages.
+
+The guard pins named steps with plain scalar `run` fields and known unquoted
+job/step mapping keys. Quoted conditions, merge/alias fields, unnamed steps and
+other run representations fail closed until explicitly reviewed. This is a
+check of this workflow contract, not a general YAML parser.
