@@ -4,7 +4,7 @@ category: CI & GitHub Actions
 
 # Set GET explicitly when GitHub API form flags are used for inventory calls
 
-I ran this read-only run inventory command:
+I intended this command to read the workflow-run inventory:
 
 ```sh
 gh api --paginate repos/adhithyan15/coding-adventures/actions/runs \
@@ -15,7 +15,8 @@ When `gh api` receives `-f` or `-F` fields, it defaults to `POST` unless the
 method is explicitly set. The command therefore sent a POST to the Actions
 runs collection and returned `gh: Not Found (HTTP 404)`. This was not a
 workflow dispatch request and consumed no fixture attempt. Do not infer an
-authentication, permission, or endpoint problem from that response.
+authentication failure or that the GET endpoint is unavailable from that
+response.
 
 For an inventory read, set `--method GET` explicitly and encode filters in the
 URL. The supported corrected form was:
