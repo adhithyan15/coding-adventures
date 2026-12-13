@@ -964,6 +964,38 @@ mod tests {
         assert!(r.errors.is_empty());
     }
 
+    #[test]
+    fn check_program_with_globals_off_override_skips_strict_module() {
+        let program = parse("(module m (typed strict)) undefined-var")
+            .expect("strict module source should parse");
+        let result = check_program_with_globals(
+            &program,
+            Some(TypedMode::Off),
+            &std::collections::HashMap::new(),
+        );
+
+        assert_eq!(result.typed_ast.program, program);
+        assert_eq!(result.typed_ast.env.globals, TypeEnv::new().globals);
+        assert!(result.errors.is_empty());
+        assert!(result.ok);
+    }
+
+    #[test]
+    fn check_program_with_globals_lenient_override_keeps_diagnostics_but_is_ok() {
+        let program = parse("(module m (typed strict)) (define x 1) undefined-var")
+            .expect("strict module source should parse");
+        let result = check_program_with_globals(
+            &program,
+            Some(TypedMode::Lenient),
+            &std::collections::HashMap::new(),
+        );
+
+        assert!(result.typed_ast.env.globals.contains_key("x"));
+        assert_eq!(result.errors.len(), 1);
+        assert!(result.errors[0].message.contains("undefined-var"));
+        assert!(result.ok);
+    }
+
     // ── Direct check_program path ─────────────────────────────────────────
 
     #[test]
@@ -1248,6 +1280,50 @@ mod tests {
             r.errors
         );
         assert!(r.errors.is_empty(), "unexpected errors: {:?}", r.errors);
+    }
+
+    #[test]
+    fn compound_false_branch_does_not_promote_necessary_facts_to_proofs() {
+        let src = "\
+            (module branch-facts (typed strict))
+            (define (upper (x : (Int 128 256))) x)
+            (define (f (x : (Int 0 256)) (y : (Int 0 256)))
+              (if (and (< x 128) (< y 128)) 0 (upper x)))
+            (f 5 200)";
+        let r = tc_strict(src);
+        assert!(
+            !r.ok && has_refinement_error(&r),
+            "x=5,y=200 falsifies only the second conjunct, so the false branch\
+             cannot prove x>=128; errors: {:?}",
+            r.errors
+        );
+    }
+
+    #[test]
+    fn exact_atomic_and_nested_not_controls_still_narrow() {
+        let atomic_false = "\
+            (module atomic-false (typed strict))
+            (define (upper (x : (Int 128 256))) x)
+            (define (f (x : (Int 0 256)))
+              (if (< x 128) 0 (upper x)))";
+        let r = tc_strict(atomic_false);
+        assert!(r.ok, "an exact atomic false fact should prove the call: {:?}", r.errors);
+
+        let negated_true = "\
+            (module negated-true (typed strict))
+            (define (upper (x : (Int 128 256))) x)
+            (define (f (x : (Int 0 256)))
+              (if (not (< x 128)) (upper x) 0))";
+        let r = tc_strict(negated_true);
+        assert!(r.ok, "not must swap exact branch facts: {:?}", r.errors);
+
+        let negated_and_false = "\
+            (module negated-and (typed strict))
+            (define (lower (x : (Int 0 128))) x)
+            (define (f (x : (Int 0 256)) (y : (Int 0 256)))
+              (if (not (and (< x 128) (< y 128))) 0 (lower x)))";
+        let r = tc_strict(negated_and_false);
+        assert!(r.ok, "false of not(and ...) means and is true: {:?}", r.errors);
     }
 
     #[test]
