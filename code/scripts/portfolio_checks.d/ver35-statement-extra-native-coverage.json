@@ -1,0 +1,6 @@
+{
+  "description": "VER35de expanded owned36-frame isolated LLVM scope: thirteen explicit profiles, recomputed extra witnesses/own policies/observations, actual tool context and exact normalized two-source exports; old low scope and mapping/SDK/effect/origin/eligibility gaps preserved.",
+  "commands": [
+    ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_ver35_statement_extra_native_coverage.py"]
+  ]
+}
